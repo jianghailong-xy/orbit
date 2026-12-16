@@ -136,9 +136,9 @@ const sandboxMemoryAdvice = "A sandbox's size is its cpu, in cores in steps of 0
 	"in Admin (16 cores unless they changed it): a larger cpu is refused, and says the largest. A full TypeScript build of a large " +
 	"repository can exceed 8 GiB, so compile only what you run. For this repository's apiserver pg specs, ask for cpu 2 and run them " +
 	"with the specs-only compile, `RUN_PG_SPEC_COMPILE=specs scripts/run-pg-spec.sh` (it peaks at about 6 GiB); the whole apiserver " +
-	"test tree's tsc does not fit 8 GiB. A checkout in /work is its own main checkout, not a worktree, so the script installs and " +
-	"generates nothing there: run `npm ci` in /work and `npx prisma generate` in src/apiserver first. With no Docker in the sandbox, " +
-	"the script runs the image's own PostgreSQL. A sandbox over its memory limit stops whole (every process and service; its files are " +
+	"test tree's tsc does not fit 8 GiB. In /work, a main checkout rather than a worktree, the script installs and generates " +
+	"nothing: run `npm ci` in /work and `npx prisma generate` in src/apiserver first. It runs the image's own PostgreSQL, as a sandbox " +
+	"has no Docker. A sandbox over its memory limit stops whole (every process and service; its files are " +
 	"kept) and can be woken with more cpu, which brings more memory."
 
 // sandboxMemoryNotAnInput answers a call that still names memoryGiB, an input until memory followed cpu, as the server

@@ -127,9 +127,10 @@ const RESEARCH_REFS_MAX = 8;
  * whose last answer could not be read (`failuresMax` runs in a row at most) or was not applied for want of room.
  */
 export async function openWikiChallenges(db: Pick<Prisma.TransactionClient, 'wikiChangesetOp'>, ownerId: string, spaceId: string,
-  snapshot: ChallengeSnapshot, limit: number = WIKI_CHALLENGE_TRIAGE.max) {
+  snapshot: ChallengeSnapshot, limit: number = WIKI_CHALLENGE_TRIAGE.max, excluded: string[] = []) {
+  if (limit <= 0) return [];
   const open = await db.wikiChangesetOp.findMany({
-    where: { ownerId, op: 'challenge', decision: 'pending', changeset: { spaceId }, entry: { status: 'active' } },
+    where: { ownerId, id: { notIn: excluded }, op: 'challenge', decision: 'pending', changeset: { spaceId }, entry: { status: 'active' } },
     orderBy: [{ changeset: { createdAt: 'asc' } }, { seq: 'asc' }, { id: 'asc' }],
     select: { id: true, payload: true, entry: { select: { currentRevision: true, anchors: true } } },
   });
@@ -166,7 +167,16 @@ export async function openWikiChallenges(db: Pick<Prisma.TransactionClient, 'wik
   const age = (ref: string) => repo.order.get(ref.toLowerCase()) ?? Number.MAX_SAFE_INTEGER;
   const ids = [...fresh.map((row) => row.id), ...before.filter(({ row }) => again.has(row.id)).sort((a, b) => age(b.ref) - age(a.ref)).map(({ row }) => row.id)]
     .slice(0, limit);
-  const rows = await db.wikiChangesetOp.findMany({ where: { ownerId, id: { in: ids } }, include: CHALLENGE_INCLUDE });
+  return readOpenWikiChallenges(db, ownerId, spaceId, ids);
+}
+
+/** Read the remaining challenges in the order the run originally selected them. */
+export async function readOpenWikiChallenges(db: Pick<Prisma.TransactionClient, 'wikiChangesetOp'>,
+  ownerId: string, spaceId: string, ids: string[]) {
+  if (!ids.length) return [];
+  const rows = await db.wikiChangesetOp.findMany({ where: {
+    ownerId, id: { in: ids }, op: 'challenge', decision: 'pending', changeset: { spaceId }, entry: { status: 'active' },
+  }, include: CHALLENGE_INCLUDE });
   return ids.flatMap((id) => rows.find((row) => row.id === id) ?? []);
 }
 

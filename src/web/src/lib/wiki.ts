@@ -420,6 +420,18 @@ export function wikiDecisionRefusal(decision: WikiOpDecision | null, op: string,
   }
 }
 export const WIKI_ACCEPT_NOTE = 'Accepting makes it Confirmed';
+/**
+ * A spot check (contract `reviewModes.spotChecks`): an add or an amend the space's review mode already applied,
+ * drawn into Review for the owner to check. Its effect stands until they answer, and stays if they never do.
+ * Reject undoes it (`spotChecks.answers.reject`): an add's entry is taken out, an amend's put back as it was.
+ */
+export const WIKI_SPOT_CHECK_LABEL = 'Spot check · already applied';
+export const wikiSpotCheckNote = (op: string): string =>
+  op === 'amend'
+    ? 'This change is already live: the wiki applied it on its own and picked it for you to check. '
+      + 'Accept confirms it, Reject puts back the version before it, and if you leave it, it stays.'
+    : 'This entry is already live: the wiki applied it on its own and picked it for you to check. '
+      + 'Accept confirms it, Reject takes it out, and if you leave it, it stays.';
 export const WIKI_WEB_DERIVED_NOTE = 'Web-derived is never auto-accepted';
 export const WIKI_REJECT_REASON_FOOT = 'The reason goes back to the session that proposed it.';
 export const WIKI_SIMILAR_NONE = 'None';

@@ -187,6 +187,17 @@ public enum WikiCopy {
     public static let reviewRetire = "Retire"                               // WIKI_REVIEW_RETIRE
     public static let acceptNote = "Accepting makes it Confirmed"           // WIKI_ACCEPT_NOTE
     public static let webDerivedNote = "Web-derived is never auto-accepted" // WIKI_WEB_DERIVED_NOTE
+    /// A spot check: an add or an amend the review mode already applied, drawn into Review to be checked.
+    public static let spotCheckLabel = "Spot check · already applied"       // WIKI_SPOT_CHECK_LABEL
+    /// What each answer does to a spot check (`wikiSpotCheckNote`): Reject takes an add's entry out and puts
+    /// an amend's entry back as it was.
+    public static func spotCheckNote(_ op: WikiOpKind?) -> String {
+        op == .amend
+            ? "This change is already live: the wiki applied it on its own and picked it for you to check. "
+                + "Accept confirms it, Reject puts back the version before it, and if you leave it, it stays."
+            : "This entry is already live: the wiki applied it on its own and picked it for you to check. "
+                + "Accept confirms it, Reject takes it out, and if you leave it, it stays."
+    }
     public static let rejectReasonFoot = "The reason goes back to the session that proposed it."
     public static let similarNone = "None"                                  // WIKI_SIMILAR_NONE
     public static let similarEntries = "Similar entries"                    // WIKI_SIMILAR_ENTRIES
