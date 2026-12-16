@@ -8,12 +8,12 @@
 .fail .w{margin-top:6px;font-size:11.5px;color:var(--text-3)}
 .crowd{display:flex;gap:8px;justify-content:flex-end;margin-top:10px}
 </style></head><body>
-<h1>连接 API key 失败 · 让 Agent 去修（简化版）</h1>
+<h1>连接 API key 失败 · 让 Agent 去修（简化版 · 跳到会话区）</h1>
 <div class="sub">
-上一版把 Fix with an agent 和 Save anyway、Cancel、Connect 挤在同一排，新 key 还要换成另一个更长的按钮——太复杂。<br>
+前一版把 Fix with an agent 和 Save anyway、Cancel、Connect 挤在同一排，新 key 还要换成另一个更长的按钮——太复杂。<br>
 这一版只做一件事：<b>测试失败时，表单底部出现一个失败面板</b>，里面只有<b>一个按钮</b> Fix with an agent，Save anyway 降为旁边的文字链接；
 底部操作栏恢复成平时的 <b>Cancel / Connect</b>（再按 Connect 就是重测）。新 key 和已有 key 用<b>同一个按钮、同一个文案</b>，差别只在按钮下面那一行小字。<br>
-<b>Key 本身绝不进 prompt</b>；agent 用 <code>provider_update</code> 提修改，会弹确认卡，你点了才生效。黄色虚线框是新增，灰色虚线框是上一版。界面文字为英文，说明为中文。
+按下 Fix with an agent <b>跳到会话区的 New Session 并预填</b>，由你在那里选 workspace 和模型再发送。<b>Key 本身绝不进 prompt</b>；agent 用 <code>provider_update</code> 提修改，会弹确认卡，你点了才生效。黄色虚线框是新增，灰色虚线框是上一版。界面文字为英文，说明为中文。
 </div>
 <div class="grid">
 
@@ -32,45 +32,28 @@
     <div class="t">Couldn't connect</div>
     <div class="e">404 Not Found from https://llm.example.internal/v1/messages — model "qwen3.8-27b" does not exist</div>
     <div class="a"><button class="btn pri">Fix with an agent</button><a class="q">Save anyway</a></div>
-    <div class="w">Saves “My endpoint” turned off, then starts a session in orbit-develop on ws03 with Claude Code.</div>
+    <div class="w">Saves “My endpoint” turned off, then opens a new session with the details filled in.</div>
   </div>
   <div class="acts"><button class="btn">Cancel</button><button class="btn">Connect</button></div>
 </div></div>
 
-<div class="f"><div class="fh"><b>3</b>按下之后：面板变成进行中</div>
-<div class="fc">按钮和链接都收起来，只剩一行进度和会话链接。agent 提出修改时，确认卡出现在会话里；确认后回来按 Connect 重测，成功了面板消失、key 自动打开。</div>
-<div class="form">
-  <div class="fail new">
-    <div class="t">Couldn't connect</div>
-    <div class="e">404 Not Found from https://llm.example.internal/v1/messages — model "qwen3.8-27b" does not exist</div>
-    <div class="a" style="color:var(--text-2)"><span><span class="spin"></span>An agent is working on it in orbit-develop</span><a class="link" href="#">Open session →</a></div>
-  </div>
-  <div class="acts"><button class="btn">Cancel</button><button class="btn">Connect</button></div>
-</div></div>
+<div class="f" style="grid-column:1/-1"><div class="fh"><b>3</b>按下之后：跳到会话区的 New Session，由你来配</div>
+<div class="fc">不在后台直接起会话。页面跳到会话区的 New Session（最近用过的 workspace），composer 里已经填好给 agent 的话；
+workspace、engine、provider、模型都在 composer 上照常可改，你看过、配好再按 Send。之前那套“机器不在线就置灰”也不需要了——能不能起由 New Session 自己照常说明。
+填好的话只有非机密信息：key 的名字、类型、协议、endpoint、测试用的模型、报错原文，<b>不含 key</b>。</div>
+<div class="composer new" style="width:100%">
+  <div style="font-size:13px;line-height:1.6;color:var(--text-1);min-height:90px">The API key “My endpoint” (custom endpoint, Anthropic Messages protocol, base URL https://llm.example.internal/v1) failed its connection test with model qwen3.8-27b:
+  <i>404 Not Found from https://llm.example.internal/v1/messages — model "qwen3.8-27b" does not exist</i>.
+  Find out why and fix its settings with provider_update (endpoint, protocol or models). You cannot see the key itself: if the key is what's wrong, tell me instead.</div>
+  <div class="bar"><span class="chip">orbit-develop ▾</span><span class="chip">Claude Code ▾</span><span class="chip">Default ▾</span><span class="chip">Claude Opus 5 ▾</span><span class="send">↑</span></div>
+</div>
+<div class="why">光标停在末尾；Send 由你按。agent 提出的 provider_update 会在会话里弹确认卡，你确认后回到 key 页按 Connect 重测，通过后 key 自动打开。</div>
+</div>
 
-<div class="f"><div class="fh"><b>4</b>起不了的时候：按钮置灰，小字说原因</div>
-<div class="fc">同一个位置，不另起样式。原因文字沿用其它 Fix with an agent 的那一套。Save anyway 照样可用。</div>
-<div class="form">
-  <div class="fail new">
-    <div class="t">Couldn't connect</div>
-    <div class="e">404 Not Found from https://llm.example.internal/v1/messages — model "qwen3.8-27b" does not exist</div>
-    <div class="a"><button class="btn" disabled>Fix with an agent</button><a class="q">Save anyway</a></div>
-    <div class="w">No machine of yours is online to start a session on.</div>
-  </div>
-</div></div>
-
-<div class="f"><div class="fh"><b>5</b>agent 收到的第一句话</div>
-<div class="fc">只有非机密信息：key 的名字、类型、协议、endpoint、测试用的模型、报错原文。不含 key。</div>
-<div class="msg new"><div class="who">You · via Fix with an agent</div>
-The API key “My endpoint” (custom endpoint, Anthropic Messages protocol, base URL https://llm.example.internal/v1) failed its connection test with model qwen3.8-27b:
-<i>404 Not Found from https://llm.example.internal/v1/messages — model "qwen3.8-27b" does not exist</i>.
-Find out why and fix its settings with provider_update (endpoint, protocol or models). You cannot see the key itself: if the key is what's wrong, tell me instead.
-</div></div>
-
-<div class="f"><div class="fh"><b>6</b>编辑已有 key、其它客户端</div>
+<div class="f"><div class="fh"><b>4</b>编辑已有 key、其它客户端</div>
 <div class="fc">
-• <b>编辑已有 key</b>：同一个面板、同一个按钮，小字去掉 “Saves … turned off”，只说在哪儿起：<i>Starts a session in orbit-develop on ws03 with Claude Code.</i><br>
-• <b>iOS / macOS / Android</b>：同一个面板放在表单底部，按钮占满一行，Save anyway 在它下面作为文字按钮。
+• <b>编辑已有 key</b>：同一个面板、同一个按钮，小字只剩 <i>Opens a new session with the details filled in.</i><br>
+• <b>iOS / macOS / Android</b>：同一个面板放在表单底部，按钮占满一行，Save anyway 在它下面作为文字按钮；按下去同样跳到各自的 New Session 并预填。
 </div></div>
 </div>
 
@@ -79,11 +62,7 @@ Find out why and fix its settings with provider_update (endpoint, protocol or mo
 <div class="opt rec"><span class="tag">推荐</span><b>面板里的文字链接</b>如 ②：主次分明，一眼只看到一个按钮。</div>
 <div class="opt"><b>收进 Connect 的下拉</b>失败后 Connect 变成 “Connect ▾”，下拉里是 Save anyway。更干净，但不容易被发现。</div>
 <div class="opt"><b>去掉 Save anyway</b>只留 Fix with an agent。最简单，但测不了的端点就存不进来了。</div></div>
-<div class="d"><div><b>B. 按下去</b></div>
-<div class="opt rec"><span class="tag">推荐</span><b>直接起会话</b>和已批的 Fix with an agent 一致：最近用过的 workspace、默认设置，不弹窗。</div>
-<div class="opt"><b>打开预填的 New Session</b>带着 ⑤ 的文字跳到 composer，你确认后再发。多一步。</div>
-<div class="opt"><b>—</b></div></div>
-<div class="d"><div><b>C. agent 能不能自己测</b></div>
+<div class="d"><div><b>B. agent 能不能自己测</b></div>
 <div class="opt rec"><span class="tag">推荐</span><b>给 agent 一个按 slug 测试的工具</b>服务端拿存着的 key 去探测，只回结果，key 不出服务端。agent 改完自己验证。</div>
 <div class="opt"><b>不给，只靠报错推理</b>agent 改完由你回表单按 Connect 验证。</div>
 <div class="opt"><b>—</b></div></div>
