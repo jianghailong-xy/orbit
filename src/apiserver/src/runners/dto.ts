@@ -81,7 +81,7 @@ export class SignOutDefaultDto {
 /** Which CLI to install on the runner. Required — there is no historical default here. Cursor CLI's
  *  goes only to a runner that knows Cursor CLI (RunnersService.startInstall). */
 export class StartInstallDto {
-  @IsIn(['claude', 'codex', 'kimi', 'antigravity', 'opencode', 'dsh', 'cursor', 'grok']) engine!: InstallEngine;
+  @IsIn(['claude', 'codex', 'kimi', 'antigravity', 'opencode', 'dsh', 'cursor', 'grok', 'pi']) engine!: InstallEngine;
 }
 
 /** What an in-session agent asks a runner's engine relay for (POST /runner/runners/:id/engine-install):
