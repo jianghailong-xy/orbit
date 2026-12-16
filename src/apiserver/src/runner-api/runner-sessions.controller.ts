@@ -312,7 +312,7 @@ export class RunnerSessionsController {
     @Headers('x-orbit-session-token') orchestrationToken: string | undefined,
     @Query('status') status: string | undefined,
     @Query('parentSessionId', PublicIdPipe) parentSessionId: string | undefined,
-    @Query('folderId', PublicIdPipe) folderId: string | undefined,
+    @Query('folderId', PublicIdPipe) folderId?: string,
   ) {
     // Ignore an unknown status rather than letting Prisma 500 on a bad enum value.
     const s =
