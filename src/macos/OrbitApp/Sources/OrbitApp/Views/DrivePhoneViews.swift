@@ -149,6 +149,7 @@ struct DriveFolderPage: View {
                         selected = []
                         model.selecting = true
                     }
+                    DriveAgentsToolbarButton()
                 }
             }
             ToolbarItemGroup(placement: .bottomBar) {
@@ -1045,6 +1046,7 @@ struct DriveFilePage: View {
                 Button { download(model, entry) } label: { Image(systemName: "square.and.arrow.up") }
                     .accessibilityLabel("Share")
                 moreMenu(model, entry)
+                DriveAgentsToolbarButton()
             }
         }
         .driveActionSheets(model: model, actions: $actions, here: nil)

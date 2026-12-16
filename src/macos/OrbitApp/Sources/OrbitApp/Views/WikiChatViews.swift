@@ -505,7 +505,10 @@ struct WikiChatPanel: View {
                 }
             }
             // ✕ is the owner saying no: the page no longer opens with the panel until the button opens it (board 45).
-            headButton("xmark", WikiChatCopy.close) { chat.closeByOwner() }
+            // Drive's docked panel has none: the page's Agents button opens and folds it (board drive-chat 03 ② ①).
+            if chat.origin != .drive || chat.asSheet {
+                headButton("xmark", WikiChatCopy.close) { chat.closeByOwner() }
+            }
         }
         // The web's `.wk-chat-head`: 9 above and below, 14 in on the left, 10 on the right.
         .padding(.leading, wide ? 14 : 16)
@@ -1303,6 +1306,8 @@ struct WikiChatComposer: View {
             }
             ComposerView(console: console,
                          emptyPlaceholder: creates == nil ? chat.placeholder : chat.copy.placeholder,
+                         // Drive's composer is + and Send (board drive-chat 03 ② ③, the web's `bare`).
+                         bare: drive,
                          leadingAttachments: drive || (shown.page == nil && shown.quote == nil && WikiChatLogic.shownFiles(chat.attachments) == nil)
                              ? nil : AnyView(WikiChatChips(chat: chat)))
             if drive, let scope = DriveChatLogic.scopeLine(chat.attachments) {
