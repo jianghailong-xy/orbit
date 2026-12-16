@@ -385,4 +385,16 @@ off the VM runner's path, and has one FUSE hop. (B) adds a process, a device and
 attribution, and has an untested remount story. (B) is worth its cost only if the runner credential is later taken out
 of the guest too. Nothing in §8 plans that.
 
-**Decision:** pending the owner's card.
+**Decision (owner, 2026-12-16): (A), the Drive client runs in the guest.** The owner chose option 0, "A: client in
+the guest (recommended)", on Orbit decision card 35Fcafq7jMbgtNHg7NTlB (request 01a27e49-3bd4-7641-96b4-9dd397eb7e19,
+resolved DONE at 2026-12-16T09:58:21Z).
+
+- **Scope.** This applies to the VM runner Pod shape only. Its mount credential (token, generation, Pod UID) reaches the
+  guest on the read-only config disk, readable by guest root. The credential itself is unchanged: the owner's Drive
+  through `/runner/drive/*` only, for one generation and one Pod UID, revoked when the generation advances or is
+  retired. The runc Pod shape keeps today's rule: CSI plugin on the host, and the credential never in the Pod.
+- **Rules out.** Exporting the host daemon's mount over virtio-fs (B): no `virtiofsd` or `--fs` device per runner, and
+  no `drive.orbit.dev` `csi` volume on the VM Pod shape. It also ends the "never enters the user's container" rule for
+  VM runners (Drive design §4.3, §6; `managed-runner-resources.ts:97`), which the build must amend.
+- **Still open for the build.** Where the spool and chunk cache live in the guest, and a walk of the real client with a
+  real credential, which the spike did not do.
