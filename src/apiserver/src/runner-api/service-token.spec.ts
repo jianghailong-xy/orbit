@@ -325,6 +325,7 @@ test('every headless route is confined to the scopes and the workspace its token
   assert.deepEqual((calls.at(-1)?.args as never[])[1], {
     status: undefined,
     parentSessionId: undefined,
+    folderId: undefined,
     scope: { assignedRunnerId: 'runner-1', workspaceId: 'workspace-1' },
   });
 
@@ -357,6 +358,7 @@ test('the runner credential alone can observe and message but never create', asy
   assert.deepEqual((calls.at(-1)?.args as never[])[1], {
     status: undefined,
     parentSessionId: undefined,
+    folderId: undefined,
     scope: { assignedRunnerId: 'runner-1', workspaceId: null },
   });
 

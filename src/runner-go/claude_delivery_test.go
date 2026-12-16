@@ -58,7 +58,9 @@ func TestWriteReceiptStaysOpenWhileTheChildIsNotReading(t *testing.T) {
 	}
 
 	// Drain the pipe: the parked write completes, the queue moves, and the frame lands.
+	drained := make(chan struct{})
 	go func() {
+		defer close(drained)
 		buf := make([]byte, 64*1024)
 		for {
 			if _, err := rt.r.Read(buf); err != nil {
@@ -66,6 +68,11 @@ func TestWriteReceiptStaysOpenWhileTheChildIsNotReading(t *testing.T) {
 			}
 		}
 	}()
+	// The reader is out of the pipe before its read end is closed; see newPipeRuntime.
+	t.Cleanup(func() {
+		rt.close()
+		<-drained
+	})
 	if err := receipt.wait(testContext(t)); err != nil {
 		t.Fatalf("receipt once the child resumed reading: %v", err)
 	}

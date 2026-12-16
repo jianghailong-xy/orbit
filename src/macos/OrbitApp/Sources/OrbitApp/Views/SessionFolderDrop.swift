@@ -1,17 +1,18 @@
 import SwiftUI
 import OrbitKit
+import UniformTypeIdentifiers
 #if os(macOS)
 import AppKit
-import UniformTypeIdentifiers
 #endif
 
-// Dragging a session row onto a folder row, on the Mac: a shortcut for the Move panel's first group
+// Dragging a session row onto a folder row, on the Mac and the iPad: a shortcut for the Move panel's first group
 // (docs/session-folders-move-design.md §4). Dropping a row on a folder row files it there; on a
 // folder's page, dropping it on the title or the back button takes it out of the folder (No
 // Folder). Either way it is `AppModel.moveSession`, the panel's own request and toast. The rules —
 // which rows can be picked up, which targets take them — are `SessionFolderDrag`'s. The panel stays
-// the complete way to move, to another workspace too; the phone keeps its long press and swipes, so
-// none of this is drawn there.
+// the complete way to move, to another workspace too. The iPad picks a row up the system's way (press
+// and move); the phone keeps its long press and swipes, so its rows are never picked up
+// (`SessionListRow` asks for the three-column shell).
 
 /// The drag in flight in one list: the row picked up, and the target under the pointer that would
 /// take it. A list holds one, as it holds its sheets.
@@ -99,7 +100,6 @@ final class SessionDragState {
     #endif
 }
 
-#if os(macOS)
 extension UTType {
     /// A session row in flight: the app's own type, so the composer and the image drops never read
     /// a dragged row as text or a file of theirs.
@@ -142,6 +142,7 @@ private struct SessionFolderDropDelegate: DropDelegate {
     }
 }
 
+#if os(macOS)
 /// Finds the `NSScrollView` backing a session `List` once per list (instead of attaching an
 /// `NSViewRepresentable` to every draggable row), for the drag's autoscroll.
 private struct EnclosingScrollViewProbe: NSViewRepresentable {
@@ -203,6 +204,7 @@ private struct SessionDragOpacity: ViewModifier {
         content.opacity(drag.session?.id == sessionID ? 0.5 : 1)
     }
 }
+#endif
 
 /// The card a row drag carries: the row's title alone, in a small pill, so the pointer's tip and the
 /// folder it is over stay visible (owner 2026-11-21). macOS centers a SwiftUI drag preview on the
@@ -229,16 +231,26 @@ struct SessionDragPreview: View {
             .padding(.horizontal, 10)
             .padding(.vertical, 6)
             .frame(width: Self.width, alignment: .leading)
-            .background(Color(nsColor: .controlBackgroundColor), in: Capsule())
-            .overlay { Capsule().strokeBorder(Color(nsColor: .separatorColor), lineWidth: 1) }
+            .background(Self.fill, in: Capsule())
+            .overlay { Capsule().strokeBorder(Self.stroke, lineWidth: 1) }
             .shadow(color: .black.opacity(0.18), radius: 3, x: 0, y: 1)
+            #if os(macOS)
             // Transparent space: the preview is centered on the pointer, so these two paddings move
-            // the card down-right of it by `offset`.
+            // the card down-right of it by `offset`. The iPad lifts the card from under the finger
+            // itself, so it carries the pill alone.
             .padding(.leading, Self.width + Self.offset * 2)
             .padding(.top, Self.expectedHeight + Self.offset * 2)
+            #endif
     }
+
+    #if os(macOS)
+    private static let fill = Color(nsColor: .controlBackgroundColor)
+    private static let stroke = Color(nsColor: .separatorColor)
+    #else
+    private static let fill = Color(uiColor: .secondarySystemBackground)
+    private static let stroke = Color(uiColor: .separator)
+    #endif
 }
-#endif
 
 extension View {
     /// Attaches one scroll-view probe per session `List` so dragging a row near the list's edge
@@ -252,13 +264,12 @@ extension View {
         #endif
     }
 
-    /// A session row that can be picked up and dropped on a folder (the Mac only): `enabled` is
+    /// A session row that can be picked up and dropped on a folder (the Mac and the iPad): `enabled` is
     /// `SessionFolderDrag.draggable` for it. The drag carries its own preview — a small card with the
     /// row's title — so the pointer and the folder it is over stay visible (`SessionDragPreview`).
     @ViewBuilder
     func sessionDragSource(_ session: Session?, enabled: Bool, drag: SessionDragState?,
                            title: String) -> some View {
-        #if os(macOS)
         if enabled, let session, let drag {
             self
                 .onDrag {
@@ -273,31 +284,37 @@ extension View {
                 } preview: {
                     SessionDragPreview(title: title)
                 }
+                #if os(macOS)
+                // iOS tells the source nothing when a drag ends away from a target, so a dimmed row
+                // would stay dim; the iPad's own lift already marks the row in flight.
                 .modifier(SessionDragOpacity(drag: drag, sessionID: session.id))
+                #endif
         } else {
             self
         }
-        #else
-        self
-        #endif
     }
 
     /// A folder row (`folderID`), or a folder page's head (`folderID` nil, No Folder), as a place to
-    /// drop a session row of `workspaceID` (the Mac only). Lit while it would take the row under the pointer.
+    /// drop a session row of `workspaceID` (the Mac and the iPad). Lit while it would take the row under
+    /// the pointer or finger.
     @ViewBuilder
     func sessionFolderDropTarget(folderID: String?, workspaceID: String, drag: SessionDragState,
                                  app: AppModel) -> some View {
-        #if os(macOS)
         let target = SessionDragState.Target(folderID: folderID)
         let isHead = folderID == nil
         self
             .background {
                 if drag.hover == target {
-                    RoundedRectangle(cornerRadius: OrbitTokens.Radius.row, style: .continuous)
+                    #if os(macOS)
+                    let radius = OrbitTokens.Radius.row
+                    #else
+                    let radius: CGFloat = 6
+                    #endif
+                    let outline = RoundedRectangle(cornerRadius: radius, style: .continuous)
+                    outline
                         .fill(Color.indigo.opacity(0.16))
                         .overlay {
-                            RoundedRectangle(cornerRadius: OrbitTokens.Radius.row, style: .continuous)
-                                .strokeBorder(Color.indigo, lineWidth: 1.5)
+                            outline.strokeBorder(Color.indigo, lineWidth: 1.5)
                         }
                         .padding(.horizontal, isHead ? -6 : 0)
                         .padding(.vertical, isHead ? -3 : 1)
@@ -305,8 +322,5 @@ extension View {
             }
             .onDrop(of: [.orbitSessionRow],
                     delegate: SessionFolderDropDelegate(target: target, workspaceID: workspaceID, drag: drag, app: app))
-        #else
-        self
-        #endif
     }
 }

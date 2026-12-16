@@ -191,7 +191,8 @@ func storeOrchestrationCredential(sessionID, token string) error {
 	if err := tmp.Close(); err != nil {
 		return err
 	}
-	if err := os.Rename(tmpPath, path); err != nil {
+	// On Windows a scanner can still hold the file just written, which refuses the rename for a moment.
+	if err := retryWhileFileBusy(func() error { return os.Rename(tmpPath, path) }); err != nil {
 		return err
 	}
 	keepTemp = false

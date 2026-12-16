@@ -233,6 +233,8 @@ struct MainCheckoutResultRow: View {
     @State private var showingDiff = false
     #if os(macOS)
     @Environment(\.openWindow) private var openWindow
+    #else
+    @Environment(\.horizontalSizeClass) private var horizontalSizeClass
     #endif
 
     /// The form shows until a set_identity written after this line saved an identity.
@@ -275,9 +277,20 @@ struct MainCheckoutResultRow: View {
         }
         .frame(maxWidth: .infinity, alignment: .leading)
         #if os(iOS)
-        .sheet(isPresented: $showingDiff) { DiffSheet(console: console, startOnAllChanges: true) }
+        // A wide iPad shows the diff in columns, full screen; the phone and a narrow window, as a sheet.
+        .sheet(isPresented: showingDiff(fullScreen: false)) { DiffSheet(console: console, startOnAllChanges: true) }
+        .fullScreenCover(isPresented: showingDiff(fullScreen: true)) {
+            DiffSheet(console: console, startOnAllChanges: true)
+        }
         #endif
     }
+
+    #if os(iOS)
+    private func showingDiff(fullScreen: Bool) -> Binding<Bool> {
+        Binding(get: { showingDiff && WorktreeChangesColumns.fillsScreen(horizontalSizeClass) == fullScreen },
+                set: { showingDiff = $0 })
+    }
+    #endif
 
     private func attributed(_ line: MainCheckoutCopy.ResultLine) -> AttributedString {
         var lead = AttributedString(line.lead)

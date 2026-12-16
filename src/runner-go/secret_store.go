@@ -226,7 +226,8 @@ func (s *secretStore) writeLedgerLocked() error {
 	if err := tmp.Close(); err != nil {
 		return err
 	}
-	return os.Rename(tmp.Name(), s.ledgerPath)
+	// On Windows a scanner can still hold the file just written, which refuses the rename for a moment.
+	return retryWhileFileBusy(func() error { return os.Rename(tmp.Name(), s.ledgerPath) })
 }
 
 func (s *secretStore) ledgerIndexLocked(id string) int {

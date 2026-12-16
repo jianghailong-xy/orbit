@@ -12,6 +12,7 @@ import {
   SESSION_EXECUTING_WHERE,
   SESSION_HOLDS_SLOT_WHERE,
   SESSION_WILL_WAKE_WHERE,
+  SANDBOX_ON_ITS_WAY_STATES,
   isSessionExecuting,
   sessionExecutingSql,
   sessionHoldsSlot,
@@ -29,20 +30,21 @@ import { WORD_SELECT } from '../test-support/session-word';
  *
  *   bash scripts/run-pg-spec.sh src/apiserver/src/common/session-working.pg.spec.ts
  *
- * One owner, and one session per status (all seven) and per combination of seven bits: the engine's
+ * One owner, and one session per status (all seven) and per combination of eight bits: the engine's
  * own turn, a subagent, a background job, a background SHELL (which must count for nothing), an
- * ACTIVE RESUME_SESSION watch, a PENDING scheduled wake-up and an armed retry — 896 rows, each written as its facts
+ * ACTIVE RESUME_SESSION watch, a PENDING scheduled wake-up, a sandbox not started yet (each of its states in turn)
+ * and an armed retry — 1792 rows, each written as its facts
  * (the turn state of a held word, the release of a released one), so the facts select what the stored word selected
  * (docs/session-status-retirement-plan.md §1.4). Every
  * session also carries the near misses that must not count: a CANCELLED RESUME_SESSION watch, an
- * ACTIVE NOTIFY_USER watch it observes, and a DELIVERED wake-up. Each row is then asked each
+ * ACTIVE NOTIFY_USER watch it observes, a DELIVERED wake-up, and a RUNNING and a CANCELLED sandbox. Each row is then asked each
  * question three ways, and the answers are compared with each other and with the expectation stated
  * here independently of the module.
  */
 const URL = process.env.COORDINATOR_PG_URL;
 const skip = !URL;
 
-const BITS = ['engine', 'subagent', 'job', 'shell', 'watch', 'wakeup', 'retry'] as const;
+const BITS = ['engine', 'subagent', 'job', 'shell', 'watch', 'wakeup', 'sandbox', 'retry'] as const;
 type Bit = (typeof BITS)[number];
 const NOT_ENDED = new Set<string>(['PENDING', 'RUNNING', 'AWAITING_INPUT', 'INTERRUPTED']);
 
@@ -78,7 +80,7 @@ test('predicate, Prisma filter and SQL fragment agree on every status and fact c
         fixtures.push({ id: randomUUID(), status, on: new Set(BITS.filter((_, bit) => mask & (1 << bit))) });
       }
     }
-    assert.equal(fixtures.length, 7 * 128);
+    assert.equal(fixtures.length, 7 * 256);
 
     await db.session.createMany({
       data: fixtures.map((f) => ({
@@ -100,7 +102,7 @@ test('predicate, Prisma filter and SQL fragment agree on every status and fact c
     });
     assert.deepEqual(
       Object.fromEntries(stored.map((g) => [String(g.turnState), g._count._all])),
-      { QUEUED: 128, IN_FLIGHT: 128, ABANDONED: 128 },
+      { QUEUED: 256, IN_FLIGHT: 256, ABANDONED: 256 },
       'each held word that names a turn, with its turn state',
     );
     await db.watch.createMany({
@@ -119,6 +121,17 @@ test('predicate, Prisma filter and SQL fragment agree on every status and fact c
         ...(f.on.has('wakeup')
           ? [{ sessionId: f.id, delaySeconds: 1800, reason: 'later', dueAt: new Date(Date.now() + 1_800_000) }]
           : []),
+      ]),
+    });
+    const sandbox = (sessionId: string, state: (typeof SANDBOX_ON_ITS_WAY_STATES)[number] | 'RUNNING' | 'CANCELLED') => ({
+      accountId: ownerId, runsForSessionId: sessionId, deploymentId: 'session-working', imageRef: 'orbit-sandbox:latest',
+      pvcName: `sandbox-${randomUUID()}`, cpu: 1000, memoryMiB: 4096, diskGiB: 10, state,
+    });
+    await db.managedSandbox.createMany({
+      data: fixtures.flatMap((f, i) => [
+        sandbox(f.id, 'RUNNING'),
+        sandbox(f.id, 'CANCELLED'),
+        ...(f.on.has('sandbox') ? [sandbox(f.id, SANDBOX_ON_ITS_WAY_STATES[i % SANDBOX_ON_ITS_WAY_STATES.length])] : []),
       ]),
     });
 
@@ -153,6 +166,7 @@ test('predicate, Prisma filter and SQL fragment agree on every status and fact c
           select: {
             observingWatches: { where: { state: 'ACTIVE', action: 'RESUME_SESSION' } },
             scheduledWakeups: { where: { state: 'PENDING' } },
+            runningManagedSandboxes: { where: { state: { in: [...SANDBOX_ON_ITS_WAY_STATES] } } },
           },
         },
       },
@@ -162,6 +176,7 @@ test('predicate, Prisma filter and SQL fragment agree on every status and fact c
       engineTurnActive: r.engineTurnActive, runningSubagents: r.runningSubagents,
       runningBgJobs: r.runningBgJobs, retryAt: r.retryAt,
       hasResumeWatch: r._count.observingWatches > 0, hasPendingWakeup: r._count.scheduledWakeups > 0,
+      hasSandboxOnItsWay: r._count.runningManagedSandboxes > 0,
     }]));
 
     const counts = { executing: 0, willWake: 0, holdsSlot: 0 };
@@ -169,7 +184,7 @@ test('predicate, Prisma filter and SQL fragment agree on every status and fact c
       const label = `${f.status}: ${[...f.on].join(', ') || 'nothing'}`;
       const row = rows.get(f.id)!;
       const outsideTurn = f.on.has('engine') || f.on.has('subagent') || f.on.has('job');
-      const wake = f.on.has('watch') || f.on.has('wakeup') || f.on.has('retry');
+      const wake = f.on.has('watch') || f.on.has('wakeup') || f.on.has('sandbox') || f.on.has('retry');
       const expected = {
         executing: f.status === RunStatus.RUNNING || (NOT_ENDED.has(f.status) && outsideTurn),
         holdsSlot: f.status === RunStatus.RUNNING,
