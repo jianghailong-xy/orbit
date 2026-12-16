@@ -38,7 +38,7 @@ ns=\$(kubectl get namespaces -o name); echo "ns \$(grep -x namespace/orbit-micro
 pv=\$(kubectl get pv -o json | jq -r '.items[] | select(.spec.claimRef.namespace == "orbit-microvm-spike" or .metadata.name == "$PV") | .metadata.name')
 echo "pv "\$pv
 units=\$(systemctl list-units --all --no-legend --plain 'orbit-microvm-spike*' | awk '{ print \$1 }'); echo "units "\$units
-procs=\$(ps -eo pid,args); echo "procs "\$(grep -E '[q]emu-storage-daemon|/[c]loud-hypervisor |[k]vm-yield.sh' <<<"\$procs" | cut -c1-60 || true)
+procs=\$(ps -eo pid,args); echo "procs "\$(grep -E '[q]emu-storage-daemon|/[c]loud-hypervisor |[k]vm-yield.sh|orbit-microvm-spike' <<<"\$procs" | cut -c1-60 || true)
 images=\$(k3s ctr -n k8s.io images ls -q); echo "image "\$(grep orbit-microvm-spike <<<"\$images" || true)
 files=; for d in /etc /run /var/lib /root; do if [ -e \$d/orbit-microvm-spike ]; then files+=" \$d/orbit-microvm-spike"; fi; done; echo "files\$files "
 echo asked
@@ -63,7 +63,7 @@ EOF
   say "the namespace orbit-microvm-spike, with every Pod, PVC, ConfigMap and policy in it" ns
   say "its PersistentVolumes" pv
   say "the storage daemons' units" units
-  say "qemu-storage-daemon, cloud-hypervisor and yield watcher processes" procs
+  say "qemu-storage-daemon, cloud-hypervisor and yield watcher processes, and any other that names the spike" procs
   say "the spike's container image" image
   say "its files on .3, the key's included" files
   say "the RBD namespace kubernetes/microvm-spike and its images" rbdns

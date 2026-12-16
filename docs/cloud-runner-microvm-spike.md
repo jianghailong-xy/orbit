@@ -866,8 +866,8 @@ The first four are the ones the task names. The rest came up during the spike.
 ## Clean-up
 
 Everything the spike made on .3 and in Ceph is gone. `host/teardown.sh remove` deleted it on 2026-12-16 from 08:34Z
-(bgj_71f50c25881d). At 08:41:06Z `host/teardown.sh check` asked .3 and Ceph for each item again, and found none left
-(bgj_aca5917f9e3f):
+(bgj_71f50c25881d). At 08:49:00Z `host/teardown.sh check` asked .3 and Ceph for each item again, and found none left
+(bgj_9a64d5b325cd):
 - **the scratch Pods and the namespace** `orbit-microvm-spike`, with everything in it, and the runc volume's
   PersistentVolume;
 - **the RBD images:** the RBD namespace `kubernetes/microvm-spike` with the guest's volume and the eight idle VMs' volumes, and
@@ -875,6 +875,10 @@ Everything the spike made on .3 and in Ceph is gone. `host/teardown.sh remove` d
 - **the Ceph key** `client.orbit-microvm-spike`, in Ceph and on .3;
 - **the storage daemons** and every other process and unit of the spike's, so it holds no KVM slot;
 - **the spike's container images and files** on .3.
+
+An earlier check, at 08:41Z (bgj_aca5917f9e3f), also found nothing left, but it missed two of the spike's own shell loops on
+.3, which were still waiting for its deleted log files. They were ended at 08:47Z, and the check now looks for any process
+that names the spike.
 
 Its images and build files on HPC are gone too (bgj_ae52c727b81a). What stays is this report and `scripts/microvm-spike/`.
 
