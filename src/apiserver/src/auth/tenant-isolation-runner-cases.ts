@@ -1633,6 +1633,15 @@ export const RUNNER_ISOLATION_FIELD_CASES: Readonly<Record<string, RunnerFieldCa
     request: (of, mine) => ({ params: { id: mine.workspaceId }, body: { runnerId: of.runnerId } }),
   },
   'POST /runner/notify header x-orbit-session-id': fromTheirSession(RUNNER, () => ({ params: {}, body: { message: 'from the census' } })),
+  // A CHANGE names the runner whose Max Concurrent it proposes: another account's is the 404 of a runner that is not
+  // there, and no request is filed (owner-requests/owner-requests.service.ts#changeFiling reads it by (id, the owner)).
+  'POST /runner/owner-requests body change.runnerId': {
+    as: SESSION,
+    request: (of) => ({
+      params: {},
+      body: { kind: 'CHANGE', title: 'census change', why: 'census', change: { runnerId: of.runnerId, maxConcurrent: 7 } },
+    }),
+  },
 
   // ── the wiki ────────────────────────────────────────────────────────────────────────────────────
   // The four help reads answer an Ask session of the runner's own (help/help-ask-reads.ts): another account's Ask in the
