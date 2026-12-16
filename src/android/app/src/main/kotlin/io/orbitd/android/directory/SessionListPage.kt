@@ -24,10 +24,14 @@ import androidx.compose.material3.*
 import androidx.compose.runtime.*
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.draw.drawWithContent
 import androidx.compose.ui.draw.rotate
+import androidx.compose.ui.graphics.BlendMode
 import androidx.compose.ui.graphics.Brush
 import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.graphics.CompositingStrategy
 import androidx.compose.ui.graphics.SolidColor
+import androidx.compose.ui.graphics.graphicsLayer
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.platform.testTag
 import androidx.compose.ui.res.painterResource
@@ -106,6 +110,8 @@ internal object SessionListCopy {
     fun startSessionIn(folder: String) = "Start a new session in $folder"
     fun noSessions(view: SessionView) = "No ${view.label.lowercase()} sessions"
     fun folderSessions(count: Int) = "$count sessions"
+    /** The folder clock's words for sessions a full runner holds (OrbitKit `QueuedCapacity.waitingMarkHint`, no machine named). */
+    fun heldByFullRunner(count: Int) = "$count ${if (count == 1) "session" else "sessions"} waiting for a free slot"
     /** A folder page's ≡ (iOS `SessionFolderPage.folderMenu`). */
     fun folderMenu(view: SessionView) = "Folder view, filters and actions, ${view.label}"
     /** What an empty folder page says: the folder, and the view or tag that emptied it (iOS `SessionFolderPage.emptyTitle`). */
@@ -241,6 +247,9 @@ internal fun FolderRow(folder: Folder, sessions: List<DirectorySession>, count: 
         previewTitle = picked?.name,
         previewTimestamp = if (waiting.isNotEmpty()) null else picked?.let { it.listedAt ?: it.lastTurnAt ?: it.createdAt },
         previewNeedsYou = waiting.isNotEmpty(),
+        heldByFullRunner = if (runnerOffline || running.isNotEmpty()) 0
+            else sessions.count { it.effectiveRunState == RunState.QUEUED && it.queuedReason == "runner_at_capacity" },
+        queued = !runnerOffline && sessions.any { it.isQueuedTurn() },
     ), onOpen, onOptions, isPinned = folder.isPinned)
 }
 
@@ -248,27 +257,34 @@ internal fun FolderRow(folder: Folder, sessions: List<DirectorySession>, count: 
 @Composable
 internal fun FolderRow(id: String, name: String, summary: FolderRowSummary, onOpen: () -> Unit, onOptions: (() -> Unit)? = null, isPinned: Boolean = false) {
     val muted = MaterialTheme.colorScheme.onSurfaceVariant
-    val (count, waiting, running, previewTitle, previewTimestamp, previewNeedsYou) = summary
+    val (count, waiting, running, previewTitle, previewTimestamp, previewNeedsYou, held, queued) = summary
+    // The grey clock in the running dot's corner while nothing runs (iOS `SessionFolderRowView`, board queue-on-folder-and-workspace ③).
+    val clock = !running && (held > 0 || queued)
+    val clockWords = if (!clock) "" else ". " + (if (held > 0) SessionListCopy.heldByFullRunner(held) else SessionLineCopy.queued)
     val statusWords = when {
-        waiting > 0 -> "${DrawerCopy.waitingForYou(waiting)}. ${SessionListCopy.folderSessions(count)}"
+        waiting > 0 -> "${DrawerCopy.waitingForYou(waiting)}. ${SessionListCopy.folderSessions(count)}$clockWords"
         running -> SessionListCopy.FOLDER_RUNNING
-        else -> SessionListCopy.folderSessions(count)
+        else -> SessionListCopy.folderSessions(count) + clockWords
     }
     val words = if (isPinned) "Pinned. $statusWords" else statusWords
     val openFolder = if (onOptions == null) Modifier.clickable(role = Role.Button, onClick = onOpen)
         else Modifier.combinedClickable(role = Role.Button, onLongClickLabel = "Options for $name",
             onLongClick = onOptions, onClick = onOpen)
-    val folderTint = when {
-        waiting > 0 -> SwipePalette.orange()
-        count == 0 -> muted.copy(alpha = 0.7f)
-        else -> MaterialTheme.colorScheme.primary
-    }
+    // iOS's Files-style folder: a top-to-bottom gradient, amber while it waits on you, grey while empty, else blue.
+    val folderFill = Brush.verticalGradient(when {
+        waiting > 0 -> listOf(Color(0xFFFFB340), Color(0xFFF59E0A))
+        count == 0 -> listOf(Color(0xFFADADB3), Color(0xFF8F8F94))
+        else -> listOf(Color(0xFF3DA1FF), MaterialTheme.colorScheme.primary)
+    })
     Row(Modifier.fillMaxWidth().heightIn(min = 68.dp)
         .then(openFolder).semantics { stateDescription = words }.testTag("folder-row:$id")
         .padding(horizontal = 16.dp, vertical = 12.dp), verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(13.dp)) {
-        Box(Modifier.size(30.dp), contentAlignment = Alignment.Center) {
+        Box(Modifier.size(30.dp, 26.dp), contentAlignment = Alignment.Center) {
+            // The vector's folder spans 20 × 17 of its 24 units: at 36dp it fills iOS's 30 × 26 glyph frame.
             Icon(painterResource(R.drawable.ic_folder_filled), null,
-                Modifier.size(28.dp), tint = folderTint)
+                Modifier.requiredSize(36.dp).graphicsLayer(compositingStrategy = CompositingStrategy.Offscreen)
+                    .drawWithContent { drawContent(); drawRect(folderFill, blendMode = BlendMode.SrcIn) }
+                    .testTag("folder-icon"))
             if (isPinned) {
                 Box(Modifier.align(Alignment.TopEnd).size(14.dp).background(SwipePalette.indigo(), CircleShape),
                     contentAlignment = Alignment.Center) {
@@ -276,9 +292,14 @@ internal fun FolderRow(id: String, name: String, summary: FolderRowSummary, onOp
                 }
             }
             if (running && waiting == 0) {
-                Box(Modifier.align(Alignment.BottomEnd).size(14.dp).background(MaterialTheme.colorScheme.surface, CircleShape),
+                Box(Modifier.align(Alignment.BottomEnd).offset(3.dp, 3.dp).size(14.dp).background(MaterialTheme.colorScheme.surface, CircleShape),
                     contentAlignment = Alignment.Center) {
                     Box(Modifier.size(10.dp).background(MaterialTheme.colorScheme.primary, CircleShape).testTag("folder-running-dot"))
+                }
+            } else if (clock) {
+                Box(Modifier.align(Alignment.BottomEnd).offset(4.dp, 3.dp).size(14.dp).background(MaterialTheme.colorScheme.surface, CircleShape),
+                    contentAlignment = Alignment.Center) {
+                    Icon(painterResource(R.drawable.ic_clock), null, Modifier.size(12.dp).testTag("folder-waiting-clock"), tint = muted)
                 }
             }
         }

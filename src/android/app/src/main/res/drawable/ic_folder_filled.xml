@@ -1,3 +1,4 @@
+<!-- Apple's `folder.fill`, as the iOS folder rows and Drive draw it: a rounded body with the tab rising softly on the left. -->
 <vector xmlns:android="http://schemas.android.com/apk/res/android" android:width="24dp" android:height="24dp" android:viewportWidth="24" android:viewportHeight="24">
-    <path android:pathData="M3,6.5C3,5.67 3.67,5 4.5,5H9.2L11.2,7H19.5C20.33,7 21,7.67 21,8.5V18.5C21,19.33 20.33,20 19.5,20H4.5C3.67,20 3,19.33 3,18.5Z" android:fillColor="#FF000000" />
+    <path android:pathData="M4.6,3.5H8.9C9.75,3.5 10.3,3.75 10.9,4.35L11.6,5.05C12.05,5.5 12.45,5.65 13.1,5.65H19.4C21.05,5.65 22,6.6 22,8.25V17.9C22,19.55 21.05,20.5 19.4,20.5H4.6C2.95,20.5 2,19.55 2,17.9V6.1C2,4.45 2.95,3.5 4.6,3.5Z" android:fillColor="#FF000000" />
 </vector>
