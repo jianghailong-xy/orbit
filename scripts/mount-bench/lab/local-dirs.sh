@@ -17,9 +17,11 @@ set -euo pipefail
 : "${LAB:?LAB must name the lab directory}"
 here=$(cd "$(dirname "$0")" && pwd)
 rig=$1 stress=${2:-120}
-wt=$LAB/locals-wt out=$LAB/results/local-dirs
+out=$LAB/results/local-dirs
 dirs="node_modules src/web/node_modules"
-rm -rf "$wt" "$out" && mkdir -p "$wt/src/web" "$out"
+# The sandbox keeps local directories per worktree path, and they outlive a mount: a new path starts them empty.
+mkdir -p "$LAB" && wt=$(mktemp -d "$LAB/locals-wt.XXXXXX")
+rm -rf "$out" && mkdir -p "$wt/src/web" "$out"
 git -C "$wt" init -q && echo '{}' >"$wt/package.json" && echo '{}' >"$wt/src/web/package.json"
 (cd "$wt" && find . -path ./.git -prune -o -print | sort) >"$out/host-before.txt"
 
