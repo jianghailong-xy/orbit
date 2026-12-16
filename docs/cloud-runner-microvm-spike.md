@@ -21,6 +21,25 @@ commit 01c1f89c87) on .3 itself, with no change to .3's runtime or k3s. Orbit ta
 | 7 | Pod terminal ≤ 10 s after `kill -9` of the daemon; clean XFS replay on the next boot | terminal after 3.24 s; clean replay, twice | pass | bgj_bae89daa9e69, bgj_37dbdcd6b54d |
 | 8 | Codex's bwrap sandbox runs in the guest | runs, with a system bwrap and with Codex's bundled one | pass | bgj_edb88d45c155, bgj_8f43d9667ca4 |
 
+### The evaluation's questions, answered
+
+§8 of the evaluation lists risks to settle cheaply, and makes two claims worth checking. The numbers are the findings
+below.
+
+| Question | Answer | See |
+| --- | --- | --- |
+| Do flushes reach Ceph? | Not out of the box: the guest never sends one. With a small guest-kernel patch they do, and an fsync costs what it costs runc | 14 |
+| Does discard reach Ceph? | Yes, both online and by fstrim. It leaves emptied objects behind | 9 |
+| Does reclaim give the file cache back? | Yes, in 0.1 s. The balloon alone does not | gate 1 |
+| Does passt work with Cloud Hypervisor? | Yes. PENDING | 5, 12 |
+| Are the default seccomp profiles enough? | For Cloud Hypervisor, yes. passt needs the Localhost profiles the Windows sandbox already put on the node | 5 |
+| Can Drive run in the guest? | FUSE works there once root mounts it. Who holds the credential is still open | 7 |
+| What does an idle VM burn? | PENDING | Idle |
+| Does erofs with DAX work? | Yes, if the image is built for it. All VMs on the node then share one copy of the root | 3 |
+| Is owning a guest kernel a burden? | Yes. Its configuration alone cost the spike two wrong results that looked like the design's own slowness | 15, 16 |
+| How many Ceph monitors are there? | Three, one of them on .3 itself (192.168.1.11) | gate 6 |
+| Does a terminal Pod prove the daemon is gone too? | PENDING | 17 |
+
 ## What ran
 
 ### The guest
@@ -306,6 +325,9 @@ unmapped). The end is the runner's first `online` log line.
   pairs).
 - **The VM pays in CPU what it does not pay in time.** The same install cost .3 about 38% more CPU in the VM. The wall
   time hides it because the install mostly waits for storage. On a faster Ceph, more of it would show.
+- **On quieter storage the VM may miss the limit.** runc's fastest install of the night took 31.8 s, alone on a calmer node
+  at 00:29Z. The VM's fastest took 38.1 s, at 02:39Z, beside a runc run of 93.9 s. That is 1.20 times, but the two are
+  not a pair.
 
 **Web suite**: a fixed twelfth of it (`npm test -- --shard=1/12`: 69 files, 1,096 tests). All 819 files are too many:
 in 20 minutes, the runc Pod finished 252 of them.
@@ -425,7 +447,44 @@ PENDING: after npm ci
 
 ## How many awake runners .3 could hold
 
-PENDING
+**About 20 (18 to 22)**: with two of them building at once, no sandbox running, and idle runners giving their file cache
+back. Memory sets the number. It is the low end of the evaluation's estimate (20–24).
+
+| What sandboxes hold | Runners building at once | Awake runners | If idle runners kept their cache |
+| --- | --- | --- | --- |
+| nothing | 2 | **18–22** | 13–16 |
+| nothing | 4 | 8–12 | 7–9 |
+| 6 GiB | 2 | 11–15 | 8–11 |
+| nothing, and ZFS's cache on .3 held to 4 GiB | 2 | 33 | 23 |
+
+**How it is worked out.** Awake = building + (available − 6 − sandboxes − 5.0 × building) ÷ idle, in GiB:
+- **Available: 30–33 GiB** on .3 with no runner, sandbox or spike Pod (`probes/node-memory.sh`, PENDING job). The node has
+  62.5 GiB and no swap. GitLab, Ceph's monitor, the database standby, k3s and the kernel hold part of the rest, and ZFS's read
+  cache holds 16 GiB.
+- **6 GiB stays free.** Below that line the spike's own watcher gave its memory back.
+- **A VM that builds: 5.0 GiB**, the highest figure in the Go compile, with a 4.5 GiB guest.
+- **An idle VM: 0.83 GiB.** That is the 0.72 GiB measured after the reclaim, plus 0.1 GiB for what a live runner's own
+  processes hold. The spike's runner has no server to talk to, so it runs almost nothing. Without the reclaim, 1.2 GiB.
+
+**What would raise it:**
+- **ZFS's cache.** It sits at its configured maximum of 16 GiB (`zfs_arc_max`), for the five-disk pool .3 also serves. A limit
+  of 4 GiB would make room for about 12 more idle VMs, at the price of slower reads from that pool.
+- **More RAM.** Every GiB is one idle VM and a bit.
+
+**What else limits it:**
+- **CPU requests already stop runc short of 32.** The platform budgets 32 awake runners (250m of CPU and 1 GiB each, against
+  8 CPUs and 32 GiB). But .3's other Pods request 2.3 CPUs, so its scheduler fits 22 such runners when no sandbox runs.
+  During the window the sandboxes requested another 4 CPUs, which left room for 6.
+- **The CPUs themselves.** Two building runners take 4 of .3's 8 hardware threads, and everything else on the node used 1–8
+  during the runs. More than two or three builds at once would slow each other down in either design.
+- **KVM slots.** Every awake runner holds one, and .3 offers 2 (risk 9).
+
+**What it assumes:**
+- Something limits how many runners build at once. If all of them did, .3 would hold 4 or 5 VMs, or 5 or 6 runc Pods at
+  their 4 GiB limit. The designs differ in what an idle runner costs, not in what a busy one does: a live runc runner with
+  nothing running held 0.14–0.18 GiB.
+- Idle runners stay idle after the reclaim. One that reads a large repository takes the memory again.
+- All are 4 GiB runners. An 8 GiB one that builds counts about twice.
 
 ## What the design has to change
 

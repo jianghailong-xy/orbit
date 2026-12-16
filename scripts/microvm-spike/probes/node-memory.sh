@@ -6,6 +6,9 @@
 set -u
 echo "on $(hostname), wg1 $(ip -4 -o addr show wg1 | awk '{print $4}'), $(date -u +%FT%TZ), load $(cut -d' ' -f1-3 /proc/loadavg)"
 awk '/^(MemTotal|MemAvailable|AnonPages|Cached|Shmem|SUnreclaim|SwapTotal):/ { printf "%s %.1f GiB  ", $1, $2 / 1048576 } END { print "" }' /proc/meminfo
+# ZFS's own read cache is outside "available", although ZFS gives part of it back when memory runs short.
+[ ! -r /proc/spl/kstat/zfs/arcstats ] || awk '{ v[$1] = $3 / 2^30 } END {
+  printf "ZFS read cache: %.1f GiB; its limits: %.1f to %.1f GiB\n", v["size"], v["c_min"], v["c_max"] }' /proc/spl/kstat/zfs/arcstats
 cg=/sys/fs/cgroup
 gib() { awk -v b="$1" 'BEGIN { printf "%.2f", b / 1073741824 }'; }
 held() { awk '$1 == "anon" || $1 == "shmem" { s += $2 } END { printf "%.0f", s }' "$1/memory.stat"; }
