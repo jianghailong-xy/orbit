@@ -117,6 +117,51 @@ func TestReplayMessagesFromEvents(t *testing.T) {
 	}
 }
 
+// A subagent's events nest under the Task call that launched it (parentToolUseId). None of them
+// belongs in the main conversation; the Task call and its result do, answered by each other
+// rather than by a synthetic result forced out by the subagent's interleaved text.
+func TestReplayDropsSubagentEvents(t *testing.T) {
+	sub := func(p map[string]interface{}) map[string]interface{} {
+		p["parentToolUseId"] = "task1"
+		return p
+	}
+	msgs, _, _ := replayMessagesFromEvents([]StoredEvent{
+		ev(1, evUser, map[string]interface{}{"text": "investigate the parser"}),
+		ev(2, evToolUse, map[string]interface{}{"id": "task1", "name": "Task", "input": map[string]interface{}{
+			"description": "Find the parser", "prompt": "SUBAGENT-PROMPT find it"}}),
+		ev(3, evAssistant, sub(map[string]interface{}{"text": "SUBAGENT-TEXT looking"})),
+		ev(4, evThinking, sub(map[string]interface{}{"text": "SUBAGENT-THINKING"})),
+		ev(5, evToolUse, sub(map[string]interface{}{"id": "subgrep", "name": "Grep", "input": map[string]interface{}{"pattern": "SUBAGENT-PATTERN"}})),
+		ev(6, evToolResult, sub(map[string]interface{}{"toolUseId": "subgrep", "content": "SUBAGENT-RESULT parser.go"})),
+		ev(7, evToolResult, map[string]interface{}{"toolUseId": "task1", "content": "TASK-RESULT it is in parser.go"}),
+		ev(8, evAssistant, map[string]interface{}{"text": "it is in parser.go"}),
+	})
+
+	var got []string
+	for _, m := range msgs {
+		b := m.blocks[0]
+		got = append(got, m.role+"/"+b["type"].(string))
+		raw, _ := json.Marshal(m.blocks)
+		for _, marker := range []string{"SUBAGENT-TEXT", "SUBAGENT-THINKING", "SUBAGENT-PATTERN", "SUBAGENT-RESULT", "subgrep"} {
+			if strings.Contains(string(raw), marker) {
+				t.Fatalf("subagent event leaked into the replay: %s", raw)
+			}
+		}
+	}
+	want := []string{"user/text", "assistant/tool_use", "user/tool_result", "assistant/text"}
+	if strings.Join(got, ",") != strings.Join(want, ",") {
+		t.Fatalf("blocks = %v, want %v", got, want)
+	}
+	if call := msgs[1].blocks[0]; call["id"] != "task1" || call["name"] != "Task" {
+		t.Fatalf("parent call = %v, want the Task call", call)
+	}
+	// The real result answers the Task call, slimmed like any other: not a synthetic error.
+	if res := msgs[2].blocks[0]; res["tool_use_id"] != "task1" || res["is_error"] != false ||
+		res["content"] != replayToolOutputOmitted {
+		t.Fatalf("parent result = %v, want task1's slimmed result", res)
+	}
+}
+
 // A log that opens mid-tool-call (the tail of an older run) must not start the replay on the
 // tool_result: splitForReplay snaps budget cuts forward to a user turn and would have nowhere to
 // land, and the API rejects a conversation that doesn't open on a user message.
