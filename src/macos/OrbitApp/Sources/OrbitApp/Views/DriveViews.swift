@@ -1161,8 +1161,10 @@ private struct DriveInspector: View {
                 .task(id: "\(entry.id):\(entry.currentVersionId ?? ""):\(entry.seq)") { await model.inspect(entry) }
             }
         }
-        // The popover has its own ground: the viewer's white words stop at it.
+        // Dark as the viewer is in either appearance; the ground reaches past the edges to fill the popover's arrow.
         .foregroundStyle(Color.primary)
+        .background(Color(red: 38 / 255, green: 38 / 255, blue: 41 / 255).padding(-80))
+        .environment(\.colorScheme, .dark)
         .accessibilityIdentifier("drive-inspector")
     }
 
