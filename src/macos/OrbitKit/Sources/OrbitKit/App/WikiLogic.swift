@@ -173,6 +173,8 @@ public enum WikiCopy {
     public static let rejected = "Rejected"                                 // WIKI_DECIDED_REJECTED
     public static let decidedKept = "Kept"                                  // WIKI_DECIDED_KEPT
     public static let decidedAmended = "Amended"                            // WIKI_DECIDED_AMENDED
+    /// A challenge's question answered: the answer goes back to maintenance, which continues from what it found.
+    public static let decidedAnswered = "Answer sent to maintenance"        // WIKI_DECIDED_ANSWERED
     /// A Review answer the server refused: what failed, with its reason under it.
     public static let decideFailed = "Couldn't record your answer"          // WIKI_DECIDE_FAILED
     /// A Review answer the server recorded without applying it (`WikiLogic.decisionRefusal`): the reason
@@ -830,6 +832,7 @@ public enum WikiLogic {
         case .retire:    return WikiCopy.retired
         case .reject:    return op == .retire ? WikiCopy.decidedKept : WikiCopy.rejected
         case .accept:    return op == .retire ? WikiCopy.retired : WikiCopy.decidedAccepted
+        case .answer:    return WikiCopy.decidedAnswered
         }
     }
 
