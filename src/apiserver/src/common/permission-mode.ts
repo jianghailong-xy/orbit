@@ -140,21 +140,35 @@ export function isWiderThanStarter(starter: SessionModeStarter, mode: string, en
   return wider.has(runsAsBypass(mode, engine) ? PermissionMode.BYPASS : mode);
 }
 
-// Antigravity SubAgents use agy's skip-permissions flag in Auto and have no approval hook.
-function antigravitySubagentRunsAsBypass(mode: string, engine: string | null): boolean {
-  return mode === PermissionMode.AUTO && engine === AgentProvider.ANTIGRAVITY;
+/**
+ * The engines whose Auto starts every shell command and background job without a card and with no reviewer, as
+ * Claude Code's does (owner decision, 2026-12-16). Their Auto is still Auto, not Bypass: an Antigravity SubAgent in
+ * Auto runs agy with --dangerously-skip-permissions and no approval hook, but agy keeps the session's deny rules
+ * under that flag (docs/antigravity-runtime-contract.md §5) and Orbit's own tools still file their cards. What it is
+ * wider than is Don't Ask, which runs nothing that was not allowed, so under a SubAgent's rule it counts as
+ * running commands unasked.
+ */
+const AUTO_RUNS_COMMANDS_UNASKED: ReadonlySet<string> = new Set([
+  AgentProvider.ANTIGRAVITY, AgentProvider.CURSOR, AgentProvider.GROK, AgentProvider.DSH,
+]);
+
+function subagentAutoRunsCommandsUnasked(mode: string, engine: string | null): boolean {
+  return mode === PermissionMode.AUTO && engine !== null && AUTO_RUNS_COMMANDS_UNASKED.has(engine);
 }
 
 /**
  * A SubAgent's rule (docs/subagent-design.md §5.3): never wider than its parent, with no exemption. The order
  * is isWiderThanStarter's, but an Auto parent is held to it too — its SubAgent may not run Bypass, nor a mode
- * that runs as Bypass on the child's engine. Only a Bypass parent's may run anything. Sessions starting
- * sessions keep isWiderThanStarter's rule.
+ * that runs as Bypass on the child's engine — and a Don't Ask parent may not start one in Auto on an engine whose
+ * Auto runs commands unasked (AUTO_RUNS_COMMANDS_UNASKED). An Auto parent may start one in Auto on any engine
+ * whose Auto is not Bypass. Only a Bypass parent's may run anything. Sessions starting sessions keep
+ * isWiderThanStarter's rule.
  */
 export function isWiderThanParent(parent: SessionModeStarter, mode: string, engine: string | null): boolean {
   if (parent.mode === PermissionMode.BYPASS) return false;
-  if (antigravitySubagentRunsAsBypass(mode, engine)) mode = PermissionMode.BYPASS;
-  if (parent.mode !== PermissionMode.AUTO) return isWiderThanStarter(parent, mode, engine);
+  if (parent.mode !== PermissionMode.AUTO) {
+    return subagentAutoRunsCommandsUnasked(mode, engine) || isWiderThanStarter(parent, mode, engine);
+  }
   if (mode === parent.mode && engine !== null && engine === parent.engine) return false;
   return (runsAsBypass(mode, engine) ? PermissionMode.BYPASS : mode) === PermissionMode.BYPASS;
 }
@@ -199,10 +213,16 @@ export function modesItMayStart(starter: SessionModeStarter, engine: string | nu
 
 export const PERMISSION_MODE_WIDER_THAN_SESSION = 'PERMISSION_MODE_WIDER_THAN_SESSION';
 
-/** What a mode comes to on an engine that runs it as Bypass, said after the sentence naming it. */
+/**
+ * What a mode comes to on its engine, said after the sentence naming it: on an engine that runs it as Bypass, that;
+ * for a SubAgent in Auto on an engine whose Auto runs commands unasked, that.
+ */
 export function whatItRunsAs(mode: string, engine: string | null, scope: 'session' | 'subagent' = 'session'): string {
-  return runsAsBypass(mode, engine) || (scope === 'subagent' && antigravitySubagentRunsAsBypass(mode, engine))
-    ? ` On ${ENGINE_CLI_NAMES[engine as AgentProvider]} that mode runs as ${PermissionMode.BYPASS}: nothing is reviewed or sandboxed.`
+  if (runsAsBypass(mode, engine)) {
+    return ` On ${ENGINE_CLI_NAMES[engine as AgentProvider]} that mode runs as ${PermissionMode.BYPASS}: nothing is reviewed or sandboxed.`;
+  }
+  return scope === 'subagent' && subagentAutoRunsCommandsUnasked(mode, engine)
+    ? ` On ${ENGINE_CLI_NAMES[engine as AgentProvider]} that mode starts every shell command and background job without asking.`
     : '';
 }
 
