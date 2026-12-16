@@ -75,8 +75,9 @@ setup)
   "$0" scripts ;;
 scripts)
   s3 "mkdir -p $REMOTE/pod"
-  scp -q -P 1522 -o BatchMode=yes "$HERE/pod/launcher.sh" "$HERE/pod/guest-exec" "$HERE/host/qsd-start.sh" root@10.66.0.3:"$REMOTE/pod/"
-  s3 "mv $REMOTE/pod/qsd-start.sh $REMOTE/qsd-start.sh && kubectl -n $NS create configmap spike-scripts \
+  scp -q -P 1522 -o BatchMode=yes "$HERE/pod/launcher.sh" "$HERE/pod/guest-exec" "$HERE/host/qsd-start.sh" \
+    "$HERE/host/qsd-librbd.conf" root@10.66.0.3:"$REMOTE/pod/"
+  s3 "mv $REMOTE/pod/qsd-start.sh $REMOTE/pod/qsd-librbd.conf $REMOTE/ && kubectl -n $NS create configmap spike-scripts \
       --from-file=launcher.sh=$REMOTE/pod/launcher.sh --from-file=guest-exec=$REMOTE/pod/guest-exec \
       --dry-run=client -o yaml | kubectl apply -f -" ;;
 pin)
