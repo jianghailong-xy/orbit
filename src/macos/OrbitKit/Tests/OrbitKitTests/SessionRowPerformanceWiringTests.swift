@@ -228,4 +228,28 @@ final class SessionRowPerformanceWiringTests: XCTestCase {
                        "AccountPauseControls must not tick at 1 Hz unconditionally; use .explicit([until])")
         XCTAssertTrue(pauseControls.contains("TimelineView(.explicit(["))
     }
+
+    /// iOS 26's circle swipe builds a row's buttons only while it is held or slid, and learns each
+    /// slot's width from cached text measurement rather than a hidden face per action in every row,
+    /// so a scrolling list of shut rows lays out none of them. VoiceOver keeps the same actions.
+    func testCircleSwipeRowBuildsButtonsOnlyWhileSwiping() throws {
+        let source = try repoSource("src/macos/OrbitApp/Sources/OrbitApp/Views/RowSwipeActions.swift")
+        let row = try slice(source, from: "private struct CircleSwipeRow: ViewModifier {", to: "\n}\n")
+        XCTAssertTrue(row.contains(".background { if offset != 0 || shownSide != nil || dragStart != nil { buttons } }"),
+                      "a shut row must not build its swipe buttons")
+        let side = try slice(row, from: "private func side(", to: "\n    }\n")
+        XCTAssertTrue(side.contains("if shownSide == edge {"), "only the shown side is laid out")
+        XCTAssertFalse(side.contains(".hidden()"), "no hidden faces to measure slots")
+        XCTAssertFalse(row.contains("onGeometryChange(for: CGFloat.self)"), "slot widths are not learned from views")
+        XCTAssertTrue(row.contains("SlotWidths.width(of: $0.title"))
+        XCTAssertTrue(source.contains("private static var cache: [Key: CGFloat] = [:]"),
+                      "slot widths are measured once per title and size")
+        XCTAssertTrue(row.contains("""
+            .accessibilityActions {
+                ForEach(leading + trailing) { action in
+                    if action.isEnabled { Button(action.title, role: action.role, action: action.perform) }
+                }
+            }
+"""), "VoiceOver still offers every enabled action on a shut row")
+    }
 }

@@ -68,6 +68,8 @@ Why:
 | Secure Boot | disabled (EFI boot) | bgj_cf212cb1c9b7 |
 | Out-of-tree modules | `zfs-dkms` 2.1.11-1+deb12u1, built for every installed kernel; pool `data`, 72.8 TB | bgj_cf212cb1c9b7 |
 
+**2026-12-16: microcode loaded.** With the owner's OK, `intel-microcode` 3.20251111.1~deb12u1 was installed and .3 rebooted: microcode **0xc6 → 0x100** (kernel: `microcode updated early to revision 0x100`), k3s node Ready and Ceph mon quorum including `mon.gateway` (192.168.1.11) after the reboot (bgj_bbf128eb02e1 before, bgj_d9b3cf044745 reboot and after).
+
 What the kernel reports (`/sys/devices/system/cpu/vulnerabilities`, bgj_3f3a9aebca23). Every other entry reads `Not
 affected` or `Mitigation`:
 

@@ -1907,7 +1907,15 @@ func runLoop(cfg *RunnerConfig) (bool, func()) {
 		}
 	}()
 	// The runner link (link_mode.go), which carries t's daemon calls. Started before anything sends on t.
-	stopLink := startLink(t)
+	// Closed by the stop, or on the way out of an early return. Once: a close the stop stopped waiting for is not
+	// waited for again on the way out.
+	closeLink := startLink(t)
+	var linkClosed atomic.Bool
+	stopLink := func() {
+		if linkClosed.CompareAndSwap(false, true) {
+			closeLink()
+		}
+	}
 	defer stopLink()
 
 	// This machine's free-space floor (Runner.minFreeDiskMb), kept in sync the same way and for
@@ -1945,6 +1953,9 @@ func runLoop(cfg *RunnerConfig) (bool, func()) {
 
 	loopCtx, stopLoop := context.WithCancelCause(context.Background())
 	loopCancel := func() { stopLoop(nil) }
+	// The stop's budget counts from here, the moment it is asked for, not from the end of the claim loop
+	// (THE BUDGETS, shutdown_drain.go).
+	context.AfterFunc(loopCtx, func() { beginRunnerStop() })
 	defer startMemoryWatchdog(loopCtx, currentManagedInstance() != nil)()
 	// A managed runner takes no new work while its data volume is below its free-space reserve
 	// (managed_disk_reserve.go). Checked once now, before the reclaim and the first claim.
@@ -3813,13 +3824,7 @@ func runLoop(cfg *RunnerConfig) (bool, func()) {
 	// The sweep stops after the checkout it is on, which is waited for below: killed halfway, that would be left half
 	// there under its session's name.
 	pool.stopSweeping()
-	// A start still running registers its supervisor (it observes the cancelled loop context and
-	// detaches), and the drain below must see it.
-	startupStarts.wait()
-	// The remote SubAgents this process hosts end with it, reported INTERRUPTED; beside the sessions' drain, which
-	// keeps the heartbeat beating meanwhile. One not reported in time is reported by the next start.
-	go remoteSubagents.stopAll(subagentStopRunnerStopped)
-	logln("runner stopping; draining session supervisors...")
+	endHandedOn := func() { pool.endHostlessJobs(bgRunnerShutdownReason) }
 	// Keep the heartbeat goroutine alive through the drain: the server's reaper force-fails
 	// any live session whose runner has been silent >90s, so going quiet while we finish an
 	// in-flight turn would get the very session we're trying to preserve marked FAILED.
@@ -3827,74 +3832,51 @@ func runLoop(cfg *RunnerConfig) (bool, func()) {
 	// terminal finalization — and the heartbeat's own operations, which keep it beating too
 	// until they are done or stopped (shutdownSequence). The service manager's stop limit
 	// remains above this whole envelope (THE BUDGETS, shutdown_drain.go).
-	drainStart := time.Now()
-	drainDeadline := drainStart.Add(shutdownSupervisorTimeout)
-	// A landing being handed back is sent until the deadline and no longer: past it, the lease
-	// hands the job on, as it did before there were hand-backs.
-	handBacksEnd := time.AfterFunc(time.Until(drainDeadline), stopHandBacks)
-	defer handBacksEnd.Stop()
-	heartbeatStopped := false
-	left := shutdownSequence{
-		sessions:   pool.count,
-		operations: operationsInFlight,
+	stop := runnerStop{
+		phases:     beginRunnerStop(),
+		waitStarts: startupStarts.wait,
+		// The remote SubAgents this process hosts end with it, reported INTERRUPTED; beside the sessions' drain, which
+		// keeps the heartbeat beating meanwhile. One not reported in time is reported by the next start.
+		stopRemoteSubagents: func() { go remoteSubagents.stopAll(subagentStopRunnerStopped) },
+		sessions:            pool.count,
+		operations:          operationsInFlight,
 		// A reset step still waiting on a receipt gives up once the sessions have drained rather than
 		// holding the stop: this process is handed nothing more, and its claim goes to the successor
 		// under the same key.
 		stopResets: stopResets,
 		interrupt:  interruptOps,
-		stopHeartbeat: func() {
+		stopHeartbeat: func() bool {
 			close(hbStop)
 			select {
 			case <-hbDone:
-				heartbeatStopped = true
+				return true
 			case <-time.After(shutdownLastBeatWait):
 				logln("the last heartbeat did not finish within", shutdownLastBeatWait, "; stopping without waiting for it")
+				return false
 			}
 		},
-		poll: shutdownPollInterval,
-	}.run(drainStart.Add(shutdownOperationsTimeout), drainDeadline)
-	sweepEnded := worktreeGC.waitUntil(drainDeadline)
-	if !sweepEnded {
-		logln("the worktree sweep is still removing a checkout; stopping without waiting for it")
+		stopHandBacks: stopHandBacks,
+		sweep:         worktreeGC.waitUntil,
+		joins: []stopJoin{
+			{"session telemetry", telemetry.wait},
+			{"agent directories", agentDirs.wait},
+			{"sign-ins", login.stop},
+		},
+		stopInstall: func() {
+			install.stop()
+			heartbeatOps.Wait()
+		},
+		stopSignals: func() { signal.Stop(sig) },
+		restart: func(drainTimedOut bool) bool {
+			return restartForUpdate(updateRequested.Load(), drainTimedOut, sig)
+		},
+		endHandedOn: endHandedOn,
+		closeLink:   stopLink,
 	}
-	drainTimedOut := left.sessions > 0 || left.operations > 0 || !sweepEnded
-	telemetry.wait()
-	agentDirs.wait()
-	login.stop()
-	if left.operations == 0 && heartbeatStopped {
-		// An installer already running is joined, not killed: a half-applied `curl | bash` is worse
-		// than one that finishes while the runner shuts down. Joined only once the wait above has
-		// seen it finish: past the drain deadline, the runner's own stop is what is at stake. What
-		// the heartbeat's last answers started since is a hand-back, sent until the deadline.
-		install.stop()
-		heartbeatOps.Wait()
-	}
-	stopHandBacks()
-	// A SIGTERM delivered after update discovery still means "stop", not
-	// "install". Stop signal forwarding first so this final channel check cannot
-	// miss a delivery racing with the return value.
-	signal.Stop(sig)
-	// A managed runner may stop before its adoption of the jobs the image before handed on has ended
-	// (startStartupReads): what it adopts is ended with the rest, so the stop waits for it, until its deadline. With no
-	// job to adopt, as after every start of a container, it does not wait.
 	if mayAdoptJobs {
-		adoptWait, adoptWaitDone := context.WithDeadline(context.Background(), drainDeadline)
-		awaitStartupReads(adoptWait, startupReads, "the stop")
-		adoptWaitDone()
+		stop.awaitAdoption = func(ctx context.Context) { awaitStartupReads(ctx, startupReads, "the stop") }
 	}
-	// Never enter another run loop in this process while an old session goroutine
-	// may still own its credential or worktree. The service manager can restart a
-	// timed-out daemon; foreground mode exits cleanly for operator intervention.
-	restart := restartForUpdate(updateRequested.Load(), drainTimedOut, sig)
-	endHandedOn := func() { pool.endHostlessJobs(bgRunnerShutdownReason) }
-	if !restart {
-		// No re-exec after all — a signal came during the drain, or the drain ran out of time. What the
-		// sessions handed on for one is ended now, as a runner stop ends every job it hosts.
-		endHandedOn()
-	}
-	logln(fmt.Sprintf("stop finished after %s: %d session supervisor(s) and %d heartbeat operation(s) left behind",
-		time.Since(drainStart).Round(100*time.Millisecond), left.sessions, left.operations))
-	return restart, endHandedOn
+	return stop.run(), endHandedOn
 }
 
 func uploadLegacyArtifact(ctx context.Context, t *Transport, req ArtifactCommand) ArtifactResultRequest {

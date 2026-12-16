@@ -1,10 +1,13 @@
 import assert from 'node:assert/strict';
 import { test } from 'node:test';
 import { WIKI_CHALLENGE_TRIAGE, type WikiChallengeQuestion } from '@orbit/shared';
+import type { Prisma } from '@prisma/client';
 import {
   ChallengeRepo, challengeSnapshotOf, excerpt, lookAt, termsOf, type ChallengeSnapshot, type RepoChange, type ShownText,
 } from './wiki-challenge-evidence';
-import { researchWikiChallenge, researchWikiStaleness, type openWikiChallenges } from './wiki-challenge-research';
+import {
+  lookAnswerable, researchWikiChallenge, researchWikiStaleness, wikiQuestionRetaken, type openWikiChallenges, type WikiInvestigation,
+} from './wiki-challenge-research';
 
 /**
  * How maintenance investigates a challenged entry (contract `reviewModes.challenge.triage`): the agent chooses what to read,
@@ -275,7 +278,7 @@ test('the agent can stop to ask the owner one question, never a bare one: what i
   assert.equal(found.question!.answers[0]!.label, 'Keep the decision', 'the suggested answer first');
   assert.equal(found.investigation!.rounds, 1);
   assert.equal(found.investigation!.looks.length, 1, 'where it stood: what it read');
-  assert.match(model.prompts[0]!, /When only the owner can settle it/u, 'asking is offered inside the investigation');
+  assert.match(model.prompts[0]!, /Only when the answer is the owner's own/u, 'asking is offered inside the investigation');
 
   // A question with one answer, or without what it found, is told and asked for again.
   const thin = agent((_prompt, call) => (call === 1 ? { ask: { ...QUESTION, answers: [QUESTION.answers[0]] } } : call === 2 ? { ask: { ...QUESTION, found: '' } } : { ask: QUESTION }));
@@ -308,6 +311,80 @@ test('the owner\'s answer goes back to the agent, which continues from what it h
     assert.equal(found.verdict, 'keep');
     assert.equal(resumed.prompts.length, 2, 'no reading again: it concluded, and the second reader agreed');
   }
+});
+
+/** The three questions the first production run asked (qwen3.8-27b, 2026-12-16), each one the repository answers. */
+const PRODUCTION_QUESTIONS = [
+  'Was the \'export don\'t copy\' rule a change that happened to absTime, or a standing house style?',
+  'Does the convention still apply as two single-layer sections rather than three?',
+  'Do the parity tests that used [\'"] still exist and still use that delimiter?',
+];
+/** A question only the owner answers: what their principle is meant to cover. */
+const INTENT_QUESTION = 'Should the principle cover model names too, or only the provider\'s display name?';
+
+test('a question reading answers is not asked: each of the three production questions is sent back, and the agent looks or decides', async () => {
+  for (const question of PRODUCTION_QUESTIONS) {
+    assert.notEqual(lookAnswerable(question), null, question);
+    const model = agent((prompt, call) => (isSecond(prompt) ? AGREE : call === 1 ? { look: [{ read: 'src/web/src/lib/sessionProviderChoices.ts' }] }
+      : call === 2 ? { ask: { ...QUESTION, question } } : {
+      verdict: 'keep', reason: 'sessionProviderChoices.ts still holds the decision.',
+      evidence: [{ path: 'src/web/src/lib/sessionProviderChoices.ts', quote: CHOICE_LINE }],
+    }));
+    const found = await researchWikiChallenge(challenge(ANTIGRAVITY), snapshot(), [], model.ask);
+    assert.match(model.prompts[2]!, /Your last answer was not taken: its question/u, `${question} goes back to the model as a wrong answer`);
+    assert.equal(found.question, undefined, question);
+    assert.equal(found.verdict, 'keep', 'it settled instead');
+  }
+  // What else a look answers: a file, a directory or a commit named in the question, or whether something still holds.
+  for (const question of ['Should queue.ts keep refusing a running turn?', 'Should src/web/src/lib keep the names?',
+    'Do you want the rule that 3f2a9c1d took out back?', 'Is the helper currently called from the hero?']) {
+    assert.notEqual(lookAnswerable(question), null, question);
+  }
+});
+
+test('a question about what the owner means, wants or prefers is still asked, with its suggestion first', async () => {
+  for (const question of [INTENT_QUESTION, QUESTION.question, 'Do you want the decision to cover the menu as well as the hero?',
+    'Which of the two names would you rather people read in Settings?']) {
+    assert.equal(lookAnswerable(question), null, question);
+  }
+  const model = agent((prompt) => (partsOf(prompt).state.looks ? { ask: { ...QUESTION, question: INTENT_QUESTION } }
+    : { look: [{ read: 'src/web/src/lib/sessionProviderChoices.ts' }] }));
+  const found = await researchWikiChallenge(challenge(ANTIGRAVITY), snapshot(), [], model.ask);
+  assert.equal(found.question!.text, INTENT_QUESTION);
+  assert.equal(model.prompts.length, 2, 'taken at once');
+  assert.match(model.prompts[0]!, /Never ask about a fact: what the code or the tests say, what a commit or the history did, or whether something still exists or still applies/u);
+  assert.match(model.prompts[0]!, /When the evidence leans one way, even without certainty, decide that way yourself/u);
+});
+
+test('a question an earlier method asked that nobody answered is taken up again from what it had read; a principle\'s stays the owner\'s', async () => {
+  const stopped: WikiInvestigation = { method: 3, ref: HEAD, rounds: 1, asked: [], looks: [{
+    look: { read: 'src/web/src/lib/sessionProviderChoices.ts' }, path: 'src/web/src/lib/sessionProviderChoices.ts', text: CHOICES,
+  } as WikiInvestigation['looks'][number]] };
+  const question: WikiChallengeQuestion = { id: 'q1', text: PRODUCTION_QUESTIONS[1]!, found: 'The hero names the provider.', why: 'It holds.',
+    answers: QUESTION.answers, revision: 3, askedAt: '2026-12-16T00:00:00.000Z' };
+  const payload = { question, investigation: stopped, research: { method: 3, asked: true } };
+  const retaken = (held: object, entry: { kind: string; currentRevision: number }) => wikiQuestionRetaken(held as Prisma.JsonValue, entry);
+  assert.equal(retaken(payload, { kind: 'decision', currentRevision: 3 }), true);
+  assert.equal(retaken(payload, { kind: 'principle', currentRevision: 3 }), false, 'a principle\'s question stays a question');
+  assert.equal(retaken({ ...payload, question: { ...question, reply: { text: 'Keep', picked: 0, at: '2026-12-16T01:00:00.000Z' } } },
+    { kind: 'decision', currentRevision: 3 }), false, 'an answered one is continued, not retaken');
+  assert.equal(retaken({ ...payload, investigation: { ...stopped, method: WIKI_CHALLENGE_TRIAGE.method } },
+    { kind: 'decision', currentRevision: 3 }), false, 'one asked under this rule waits for the owner');
+  assert.equal(retaken(payload, { kind: 'decision', currentRevision: 4 }), false, 'one about an earlier revision is stale, investigated anew');
+  assert.equal(retaken({ ...payload, researchFailure: { method: WIKI_CHALLENGE_TRIAGE.method, count: WIKI_CHALLENGE_TRIAGE.failuresMax } },
+    { kind: 'decision', currentRevision: 3 }), false, 'a retake that never gave an answer stops after failuresMax runs');
+
+  const model = agent((prompt) => (isSecond(prompt) ? AGREE : { verdict: 'keep', reason: 'sessionProviderChoices.ts holds the decision.',
+    evidence: [{ path: 'src/web/src/lib/sessionProviderChoices.ts', quote: CHOICE_LINE }] }));
+  const found = await researchWikiChallenge(challenge({ ...ANTIGRAVITY, payload }), snapshot(), [], model.ask);
+  const { state } = partsOf(model.prompts[0]!);
+  assert.equal((state.looks as unknown[]).length, 1, 'from the looks it had saved');
+  assert.equal(state.withdrawn, PRODUCTION_QUESTIONS[1]);
+  assert.equal(state.round, 2);
+  assert.match(model.prompts[0]!, /stopped to ask the owner "withdrawn"/u);
+  assert.equal(found.retaken, true);
+  assert.equal(found.answered, undefined);
+  assert.equal(found.verdict, 'keep');
 });
 
 test('a principle\'s wording changes only after the owner was asked; its file reference may be repaired without asking', async () => {

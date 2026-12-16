@@ -1435,6 +1435,8 @@ func (b *bgTailer) drainOnRunnerShutdown(shutdown context.Context) {
 		stopSubagents := b.stopSubagents
 		b.mu.Unlock()
 		defer b.wg.Done()
+		// Timed as the stop's "jobs" phase, which it starts with (stopPhases).
+		defer beginRunnerStop().begin("jobs")()
 		// The session's SubAgents end with the runner too, beside its jobs: INTERRUPTED, and the server wakes
 		// the parent with why (subagent.go).
 		var subagents sync.WaitGroup

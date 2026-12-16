@@ -102,8 +102,17 @@ func (s *bgJobService) startSandboxSeed(args map[string]interface{}) bgSocketRes
 		checkout: s.execDir,
 		scratch:  s.scratchDir,
 	}
+	// The queue can outlast a cold supervisor. Keep its context and checkout alive until the seed
+	// ends, without occupying a turn slot while waiting for capacity.
+	watch := "sandbox_seed:" + id
+	if s.pool != nil {
+		s.pool.holdWorktreeForRunnerWatch(s.sessionID, watch, "sandbox seed "+id)
+	}
 	go func() {
 		defer sandboxSeeds.Delete(id)
+		if s.pool != nil {
+			defer s.pool.releaseWorktreeBackgroundJob(s.sessionID, watch)
+		}
 		seeder.run(ctx)
 	}()
 	return bgSocketResponse{OK: true, Result: map[string]string{"seed": "starts when the sandbox takes commands"}}

@@ -36,7 +36,6 @@ import { BetaHeldCard } from '../BetaHeldCard';
 import { managedVersionLine, readUpdateOutcome } from '../../lib/managedRunnerUpdate';
 import { machineEmpty, START_A_SESSION } from '../../lib/machineSetupCopy';
 import { publishedRunnerVersionQuery, workspaceSessionCountsQuery } from '../../lib/queries';
-import { AbandonedCheckouts } from '../AbandonedCheckouts';
 import {
   MachineEngines,
   accountsGroup,
@@ -1140,10 +1139,6 @@ export function MachineSettingsPage() {
 
       {/* Copies of the owner's secrets on this machine (Settings → Secrets, filtered). Renders nothing while there are none. */}
       <MachineSecrets runnerId={runner.id} />
-
-      {/* What worktree GC may never remove: finished sessions' checkouts that still hold uncommitted
-          work. Renders nothing while there are none. */}
-      <AbandonedCheckouts runnerId={runner.id} canDiscard={runner.capabilities?.includes('abandoned-checkout-v1') === true} />
 
       <SettingsSection title={RUNNER_ABOUT} className="machine-section-about">
         <SettingsCard>

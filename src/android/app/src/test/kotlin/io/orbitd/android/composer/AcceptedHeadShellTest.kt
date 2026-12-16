@@ -10,8 +10,8 @@ import org.junit.Test
 
 /**
  * A07-14 (iOS 0588fe262; OrbitKit AcceptedTurnPlaceholderTests, AcceptedTurnWiringTests) over the controlled server: the conversation
- * reads its turns in the active view, and the head a runner has taken is drawn at the transcript's end as the person's turn — no
- * Cancel, no "Queued" — until its echo takes its place or its own turn_end ends it, a listing read before either notwithstanding.
+ * reads its turns in the active view, and the accepted head is drawn at the transcript's end as the person's turn — with Cancel
+ * (2b6a8aae49), no "Queued" — until its echo takes its place or its own turn_end ends it, a listing read before either notwithstanding.
  * The composer's queue is what is still waiting: neither the head nor a steer's receipt.
  */
 class AcceptedHeadShellTest : ComposerShellTest() {
@@ -40,7 +40,7 @@ class AcceptedHeadShellTest : ComposerShellTest() {
         // The person's turn, where its echo will land: after the history, as the transcript draws one.
         assertTrue(has(hasText("Write the release notes") and hasAnyAncestor(drawn)))
         assertTrue("the person's bubble", has(hasTestTag("user-bubble") and hasAnyAncestor(drawn), unmerged = true))
-        assertFalse("the runner has it: nothing withdraws it", has(hasText("Cancel")))
+        assertTrue("no echo yet: Cancel withdraws it", has(hasTestTag("accepted-cancel") and hasAnyAncestor(drawn), unmerged = true))
         assertFalse(shows("Queued"))
         val order = compose.onNodeWithTag("transcript-list").fetchSemanticsNode().children.map { it.config.getOrNull(SemanticsProperties.TestTag) }
         assertTrue("after the history: $order", order.indexOf("accepted:$headId") > order.indexOf("event:2"))

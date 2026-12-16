@@ -29,7 +29,7 @@ In an Automatic space with maintenance on, maintenance settles challenges itself
 
 ## Answer maintenance's question
 
-When maintenance needs you, for example to know what you meant or want, it asks one question in Review. The question says what maintenance found and which answer it suggests, and why. The suggested answer is listed first. Press an answer, or type your own and press **Send**. Your answer goes back to maintenance, which continues from what it found and settles the entry soon after.
+Maintenance asks you only what the repository can't tell it: what you mean, want or prefer. It looks up facts about the code, the tests and the history itself, and when the evidence leans one way it decides that way. You can undo each change. When it needs you, it asks one question in Review. The question says what maintenance found and which answer it suggests, and why. The suggested answer is listed first. Press an answer, or type your own and press **Send**. Your answer goes back to maintenance, which continues from what it found and settles the entry soon after.
 
 On the web, the question shows in Review. The macOS, iOS and Android apps show the challenge with **Keep**, **Amend…** and **Retire…**, so you can settle it yourself there.
 

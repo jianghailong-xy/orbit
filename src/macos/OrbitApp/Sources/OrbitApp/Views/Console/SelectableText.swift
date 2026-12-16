@@ -165,20 +165,28 @@ struct SelectableText: UIViewRepresentable {
     }
 
     func makeUIView(context: Context) -> UITextView {
-        // TextKit 1, as the composer's `GrowingTextEditor` opts into and for the same reason: its
-        // `sizeThatFits` lays the whole text out and gives the same height every time it is asked.
-        // TextKit 2 lays out lazily and estimates the rest, so a tall reply measured differently from
-        // one pass to the next — and inside the transcript's self-sizing `List` that never settled:
-        // opening the session froze the main thread until the watchdog killed the app.
-        let tv = SelectableTextView(usingTextLayoutManager: false)
+        // TextKit 1 (`ChipLayoutManager` + `NSTextContainer`), as the composer's `GrowingTextEditor`
+        // opts into and for the same reason: its `sizeThatFits` lays the whole text out and gives
+        // the same height every time it is asked. TextKit 2 lays out lazily and estimates the rest,
+        // so a tall reply measured differently from one pass to the next — and inside the
+        // transcript's self-sizing `List` that never settled: opening the session froze the main
+        // thread until the watchdog killed the app. Using a custom `NSLayoutManager` also lets us
+        // draw rounded, bordered inline code and file chips without breaking native selection.
+        let storage = NSTextStorage()
+        let layout = ChipLayoutManager()
+        let container = NSTextContainer(size: CGSize(width: 0, height: CGFloat.greatestFiniteMagnitude))
+        container.widthTracksTextView = wraps
+        container.lineFragmentPadding = 0
+        container.maximumNumberOfLines = 0
+        container.lineBreakMode = wraps ? .byWordWrapping : .byClipping
+        layout.addTextContainer(container)
+        storage.addLayoutManager(layout)
+        let tv = SelectableTextView(frame: .zero, textContainer: container)
         tv.isEditable = false
         tv.isSelectable = true
         tv.isScrollEnabled = false            // self-sizes; the transcript List does the scrolling
         tv.backgroundColor = .clear
         tv.textContainerInset = .zero
-        tv.textContainer.lineFragmentPadding = 0
-        tv.textContainer.maximumNumberOfLines = 0
-        tv.textContainer.lineBreakMode = wraps ? .byWordWrapping : .byClipping
         tv.adjustsFontForContentSizeCategory = false   // fonts are baked per build (see dynamicTypeSize)
         tv.dataDetectorTypes = []             // links come from the Markdown, not from detection
         tv.delegate = context.coordinator     // an `orbit-attachment:` link downloads instead of opening
@@ -326,6 +334,8 @@ struct SelectableText: UIViewRepresentable {
         // so a pasted link is tappable: a selectable, non-editable UITextView opens `.link` runs on tap
         // and each is tinted here, on its own run (`linkTextAttributes` is empty so a tail's stays grey).
         let source = seg.markdown ? inlineMarkdownAttributed(seg.text) : AttributedString(seg.text)
+        let contentStart = result.length
+        var chipSpans: [(range: NSRange, kind: InlineChipKind)] = []
         var previousLink: URL?
         for run in source.runs {
             // Soft breaks inside a paragraph become LINE SEPARATORs so they wrap without picking up
@@ -333,29 +343,39 @@ struct SelectableText: UIViewRepresentable {
             // `SelectableTextView.copy` restores them to `\n` so pasted prose keeps normal newlines.
             let piece = String(source[run.range].characters).replacingOccurrences(of: "\n", with: "\u{2028}")
             let intent = run.inlinePresentationIntent
+            let isStrong = intent?.contains(.stronglyEmphasized) == true
+            let isItalic = intent?.contains(.emphasized) == true
+            let isCode = intent?.contains(.code) == true
+            let isFileRef = run.link.map { AttachmentLink.isFileReference($0) } == true
+
             var font = base
-            var traits: UIFontDescriptor.SymbolicTraits = []
-            if intent?.contains(.stronglyEmphasized) == true { traits.insert(.traitBold) }
-            if intent?.contains(.emphasized) == true { traits.insert(.traitItalic) }
-            if intent?.contains(.code) == true { font = monoFont(matching: base) }
-            if !traits.isEmpty { font = font.withTraits(traits) }
+            if isFileRef {
+                font = fileChipFont(matching: base)
+            } else if isCode {
+                font = monoFont(matching: base, scale: 0.88, weight: isStrong ? .medium : .regular)
+            } else if isStrong && isItalic {
+                font = base.withWeight(.semibold).withTraits(.traitItalic)
+            } else if isStrong {
+                font = base.withWeight(.semibold)
+            } else if isItalic {
+                font = base.withTraits(.traitItalic)
+            }
 
             var attrs: [NSAttributedString.Key: Any] = [
                 .font: font, .foregroundColor: color, .paragraphStyle: para,
             ]
-            if intent?.contains(.code) == true, seg.codeBackground {
-                attrs[.backgroundColor] = UIColor.secondaryLabel.withAlphaComponent(0.08)
+            if isCode, seg.codeBackground, !isFileRef {
+                attrs[.orbitInlineChip] = InlineChipKind.code.rawValue
             }
             if intent?.contains(.strikethrough) == true {
                 attrs[.strikethroughStyle] = NSUnderlineStyle.single.rawValue
             }
+            let runStart = result.length
             if let link = run.link {
-                if AttachmentLink.isFileReference(link) {
-                    // A source or attachment link is a file affordance, not a web link. Paragraphs
-                    // promote these into full cards; lists, headings and table cells stay in this
-                    // selectable text view, so keep their compact paperclip treatment here too.
-                    if link != previousLink { result.append(paperclip(font: font, para: para)) }
-                    attrs[.foregroundColor] = ProseInk.secondary.uiColor
+                if isFileRef {
+                    // A source or attachment link is a compact paperclip chip on the baseline,
+                    // keeping taps active when the session can serve the bytes without loud blue
+                    // underlined link styling overpowering surrounding prose.
                     let servesAttachment = AttachmentLink.attachmentID(link) != nil
                     let servesArtifact: Bool
                     if let sessionID = sessionPreview?.sessionID,
@@ -364,9 +384,21 @@ struct SelectableText: UIViewRepresentable {
                     } else {
                         servesArtifact = false
                     }
-                    if servesAttachment || servesArtifact {
+                    let tappable = servesAttachment || servesArtifact
+                    attrs[.orbitInlineChip] = InlineChipKind.file.rawValue
+                    attrs[.foregroundColor] = tappable ? UIColor.transcriptInk : ProseInk.secondary.uiColor
+                    attrs[.underlineStyle] = 0
+                    if tappable {
                         attrs[.link] = link
-                        attrs[.foregroundColor] = UIColor.tintColor
+                    }
+                    if link != previousLink {
+                        let clip = paperclip(
+                            font: font,
+                            para: para,
+                            tint: tappable ? UIColor.tintColor.withAlphaComponent(0.75) : ProseInk.secondary.uiColor,
+                            chipKind: .file
+                        )
+                        result.append(clip)
                     }
                 } else if ReferenceLink.isInert(link) || ExternalLink.isDead(link) {
                     // A project or task list this app has no screen for, or a link that may not
@@ -378,6 +410,44 @@ struct SelectableText: UIViewRepresentable {
             }
             previousLink = run.link
             result.append(NSAttributedString(string: piece, attributes: attrs))
+            if isFileRef {
+                if let last = chipSpans.last, last.kind == .file,
+                   last.range.location + last.range.length == runStart {
+                    chipSpans[chipSpans.count - 1].range = NSRange(
+                        location: last.range.location,
+                        length: result.length - last.range.location
+                    )
+                } else {
+                    chipSpans.append((NSRange(location: runStart, length: result.length - runStart), .file))
+                }
+            } else if isCode, seg.codeBackground, result.length > runStart {
+                chipSpans.append((NSRange(location: runStart, length: result.length - runStart), .code))
+            }
+        }
+
+        // Reserve horizontal padding + breathing room around each inline chip via kerning (no
+        // extra characters inserted, so copy/paste and selection offsets stay untouched).
+        if !chipSpans.isEmpty {
+            let fullNS = result.string as NSString
+            for span in chipSpans where span.range.length > 0 {
+                let pad = span.kind.padding
+                let space = pad + InlineChipKind.outerGap
+                if span.range.location > contentStart {
+                    let prevIndex = span.range.location - 1
+                    let prevChar = fullNS.character(at: prevIndex)
+                    if prevChar != 0x09 && prevChar != 0x0A && prevChar != 0x2028 {
+                        let existing = (result.attribute(.kern, at: prevIndex, effectiveRange: nil) as? CGFloat) ?? 0
+                        result.addAttribute(.kern, value: existing + space, range: NSRange(location: prevIndex, length: 1))
+                    }
+                } else if seg.leadingMarker == nil && seg.markerSymbol == nil {
+                    // A chip starting a non-list paragraph indents the first line by `pad` so its
+                    // left border lands flush at `x = indentBase` without clipping.
+                    para.firstLineHeadIndent = indentBase + pad
+                }
+                let lastIndex = span.range.location + span.range.length - 1
+                let existingLast = (result.attribute(.kern, at: lastIndex, effectiveRange: nil) as? CGFloat) ?? 0
+                result.addAttribute(.kern, value: existingLast + space, range: NSRange(location: lastIndex, length: 1))
+            }
         }
 
         if trailingNewline {
@@ -391,15 +461,16 @@ struct SelectableText: UIViewRepresentable {
     /// Nil when the paragraph isn't a list item.
     private func markerRun(for seg: ProseSegment, font: UIFont) -> NSMutableAttributedString? {
         guard seg.leadingMarker != nil || seg.markerSymbol != nil else { return nil }
+        let markerColor = UIColor.transcriptInk.withAlphaComponent(0.72)
         let run = NSMutableAttributedString()
         if let marker = seg.leadingMarker {
             run.append(NSAttributedString(string: seg.markerSymbol == nil ? marker : marker + " ",
-                                          attributes: [.foregroundColor: ProseInk.secondary.uiColor]))
+                                          attributes: [.foregroundColor: markerColor]))
         }
         if let symbol = seg.markerSymbol {
             let attachment = NSTextAttachment()
             if let glyph = UIImage(systemName: symbol, withConfiguration: UIImage.SymbolConfiguration(font: font))?
-                .withTintColor(ProseInk.secondary.uiColor, renderingMode: .alwaysOriginal) {
+                .withTintColor(markerColor, renderingMode: .alwaysOriginal) {
                 attachment.image = glyph
                 attachment.bounds = CGRect(x: 0, y: font.descender, width: glyph.size.width, height: glyph.size.height)
             }
@@ -410,38 +481,49 @@ struct SelectableText: UIViewRepresentable {
         return run
     }
 
-    /// The paperclip that opens an unreachable file link, sized to the surrounding type and sitting
-    /// on the baseline (a symbol image otherwise lays out from its own origin and rides high).
-    private func paperclip(font: UIFont, para: NSParagraphStyle) -> NSAttributedString {
+    /// The paperclip that opens an inline file reference chip, sized to the surrounding type and
+    /// sitting on the baseline (a symbol image otherwise lays out from its own origin and rides high).
+    private func paperclip(font: UIFont, para: NSParagraphStyle,
+                           tint: UIColor = ProseInk.secondary.uiColor,
+                           chipKind: InlineChipKind? = nil) -> NSAttributedString {
         let attachment = NSTextAttachment()
-        if let glyph = UIImage(systemName: "paperclip", withConfiguration: UIImage.SymbolConfiguration(font: font))?
-            .withTintColor(ProseInk.secondary.uiColor, renderingMode: .alwaysOriginal) {
+        let symbolFont = UIFont.systemFont(ofSize: max(11, font.pointSize * 0.86), weight: .regular)
+        if let glyph = UIImage(systemName: "paperclip", withConfiguration: UIImage.SymbolConfiguration(font: symbolFont))?
+            .withTintColor(tint, renderingMode: .alwaysOriginal) {
             attachment.image = glyph
-            attachment.bounds = CGRect(x: 0, y: font.descender, width: glyph.size.width, height: glyph.size.height)
+            let yOffset = (font.capHeight - glyph.size.height) / 2
+            attachment.bounds = CGRect(x: 0, y: yOffset, width: glyph.size.width, height: glyph.size.height)
         }
         let clip = NSMutableAttributedString(attachment: attachment)
         clip.append(NSAttributedString(string: "\u{2009}"))   // thin space between clip and label
-        clip.addAttributes([.font: font, .paragraphStyle: para],
-                           range: NSRange(location: 0, length: clip.length))
+        var attrs: [NSAttributedString.Key: Any] = [.font: font, .paragraphStyle: para]
+        if let chipKind { attrs[.orbitInlineChip] = chipKind.rawValue }
+        clip.addAttributes(attrs, range: NSRange(location: 0, length: clip.length))
         return clip
     }
 
     private func baseFont(for role: ProseRole) -> UIFont {
         switch role {
-        case .body:      return preferredFont(.body)
-        case .aside:     return preferredFont(.callout)
+        case .body:      return preferredFont(.callout)
+        case .aside:     return preferredFont(.subheadline)
         case .label, .bilingual: return preferredFont(.footnote)
         case .tableCell: return preferredFont(.subheadline)
-        case .code:      return monoFont(matching: preferredFont(.footnote))
+        case .code:      return monoFont(matching: preferredFont(.footnote), scale: 1.0)
         case .heading(let level):
-            // Mirror `Font.orbitHeading(_:)` + the call site's `.bold()`.
+            // Mirror `Font.orbitHeading(_:)`: 22 / 20 / 17 semibold over 16pt .callout prose.
             let style: UIFont.TextStyle = level == 1 ? .title2 : (level == 2 ? .title3 : .headline)
-            return preferredFont(style).withTraits(.traitBold)
+            return preferredFont(style).withWeight(.semibold)
         }
     }
 
-    private func monoFont(matching f: UIFont) -> UIFont {
-        UIFont.monospacedSystemFont(ofSize: f.pointSize, weight: .regular)
+    private func monoFont(matching f: UIFont, scale: CGFloat = 0.88, weight: UIFont.Weight = .regular) -> UIFont {
+        let scaled = round(f.pointSize * scale * 2) / 2
+        return UIFont.monospacedSystemFont(ofSize: scaled, weight: weight)
+    }
+
+    private func fileChipFont(matching f: UIFont) -> UIFont {
+        let scaled = round(f.pointSize * 0.88 * 2) / 2
+        return UIFont.systemFont(ofSize: scaled, weight: .medium)
     }
 }
 
@@ -629,6 +711,115 @@ private extension ProseInk {
     }
 }
 
+private extension NSAttributedString.Key {
+    static let orbitInlineChip = NSAttributedString.Key("orbitInlineChip")
+}
+
+private enum InlineChipKind: Int {
+    case code = 1
+    case file = 2
+
+    static let outerGap: CGFloat = 1.5
+
+    var padding: CGFloat {
+        switch self {
+        case .code: return 4.5
+        case .file: return 5.5
+        }
+    }
+
+    var cornerRadius: CGFloat {
+        switch self {
+        case .code: return 4
+        case .file: return 6
+        }
+    }
+
+    var fillColor: UIColor {
+        switch self {
+        case .code: return .orbitCodeChipFill
+        case .file: return .orbitFileChipFill
+        }
+    }
+
+    var borderColor: UIColor {
+        switch self {
+        case .code: return .orbitCodeChipBorder
+        case .file: return .orbitFileChipBorder
+        }
+    }
+}
+
+/// TextKit 1 layout manager that paints subtle rounded, bordered chips behind inline `code` and
+/// inline file references (`ProseChips` parity on iOS) while keeping native `UITextView` selection
+/// and copy untouched. Vertically anchored to each run's exact baseline + font metrics so
+/// `ProseLayout.lineSpacing` never stretches chips into the inter-line gap.
+private final class ChipLayoutManager: NSLayoutManager {
+    override func drawBackground(forGlyphRange glyphsToShow: NSRange, at origin: CGPoint) {
+        super.drawBackground(forGlyphRange: glyphsToShow, at: origin)
+        guard let storage = textStorage, let ctx = UIGraphicsGetCurrentContext() else { return }
+        let charRange = characterRange(forGlyphRange: glyphsToShow, actualGlyphRange: nil)
+        storage.enumerateAttribute(.orbitInlineChip, in: charRange, options: []) { value, range, _ in
+            guard let raw = value as? Int, let kind = InlineChipKind(rawValue: raw) else { return }
+            let gRange = glyphRange(forCharacterRange: range, actualCharacterRange: nil)
+            guard gRange.length > 0,
+                  let container = textContainer(forGlyphAt: gRange.location, effectiveRange: nil) else { return }
+            let font = (storage.attribute(.font, at: range.location, effectiveRange: nil) as? UIFont)
+                ?? UIFont.preferredFont(forTextStyle: .callout)
+            var slices: [(firstGlyph: Int, rect: CGRect, lineOrigin: CGPoint)] = []
+            var idx = gRange.location
+            let end = NSMaxRange(gRange)
+            while idx < end {
+                var lineRange = NSRange(location: 0, length: 0)
+                let lineFrag = lineFragmentRect(forGlyphAt: idx, effectiveRange: &lineRange)
+                let sliceStart = max(idx, lineRange.location)
+                let sliceEnd = min(end, NSMaxRange(lineRange))
+                if sliceEnd > sliceStart {
+                    let sliceRange = NSRange(location: sliceStart, length: sliceEnd - sliceStart)
+                    let box = boundingRect(forGlyphRange: sliceRange, in: container)
+                    // Clamp to the actual first glyph's x so wrapped continuation lines in a
+                    // hanging-indented list never stretch the chip back into the bullet/number gutter.
+                    let glyphStartX = lineFrag.origin.x + location(forGlyphAt: sliceStart).x
+                    let tightMinX = max(box.minX, glyphStartX)
+                    let tightWidth = box.maxX - tightMinX
+                    if tightWidth > 0 {
+                        let tightBox = CGRect(x: tightMinX, y: box.minY, width: tightWidth, height: box.height)
+                        slices.append((sliceStart, tightBox, lineFrag.origin))
+                    }
+                }
+                let next = NSMaxRange(lineRange)
+                if next <= idx { break }
+                idx = next
+            }
+            guard !slices.isEmpty else { return }
+            ctx.saveGState()
+            let strokeWidth: CGFloat = 0.75
+            kind.fillColor.setFill()
+            kind.borderColor.setStroke()
+            for (index, slice) in slices.enumerated() {
+                let rect = slice.rect
+                let baseline = slice.lineOrigin.y + location(forGlyphAt: slice.firstGlyph).y
+                let chipTop = baseline - font.ascender - 1.5
+                let chipHeight = max(14, (font.ascender - font.descender) + 3.0)
+                let leftPad = min(kind.padding, max(0, rect.minX))
+                let isLastLine = index == slices.count - 1
+                let rightAdjust = isLastLine ? -InlineChipKind.outerGap : 2.0
+                let chipRect = CGRect(
+                    x: origin.x + rect.minX - leftPad,
+                    y: origin.y + chipTop,
+                    width: max(8, rect.width + leftPad + rightAdjust),
+                    height: chipHeight
+                ).insetBy(dx: strokeWidth / 2, dy: strokeWidth / 2)
+                let path = UIBezierPath(roundedRect: chipRect, cornerRadius: kind.cornerRadius)
+                path.lineWidth = strokeWidth
+                path.fill()
+                path.stroke()
+            }
+            ctx.restoreGState()
+        }
+    }
+}
+
 private extension UIColor {
     /// The dynamic UIKit twin of `Color.transcriptInk` (web `--text-1`: #1F2329 light / #C9CED5 dark),
     /// so a selected reply keeps the right ink in both appearances.
@@ -637,6 +828,30 @@ private extension UIColor {
             ? UIColor(red: 0xC9 / 255, green: 0xCE / 255, blue: 0xD5 / 255, alpha: 1)
             : UIColor(red: 0x1F / 255, green: 0x23 / 255, blue: 0x29 / 255, alpha: 1)
     }
+
+    static let orbitCodeChipFill = UIColor { traits in
+        traits.userInterfaceStyle == .dark
+            ? UIColor.white.withAlphaComponent(0.07)
+            : UIColor(red: 0xF7 / 255, green: 0xF8 / 255, blue: 0xFA / 255, alpha: 1)
+    }
+
+    static let orbitCodeChipBorder = UIColor { traits in
+        traits.userInterfaceStyle == .dark
+            ? UIColor(red: 0x34 / 255, green: 0x34 / 255, blue: 0x38 / 255, alpha: 1)
+            : UIColor(red: 0xDE / 255, green: 0xE0 / 255, blue: 0xE3 / 255, alpha: 1)
+    }
+
+    static let orbitFileChipFill = UIColor { traits in
+        traits.userInterfaceStyle == .dark
+            ? UIColor.white.withAlphaComponent(0.055)
+            : UIColor.white
+    }
+
+    static let orbitFileChipBorder = UIColor { traits in
+        traits.userInterfaceStyle == .dark
+            ? UIColor(red: 0x3C / 255, green: 0x3C / 255, blue: 0x42 / 255, alpha: 1)
+            : UIColor(red: 0xDE / 255, green: 0xE0 / 255, blue: 0xE3 / 255, alpha: 1)
+    }
 }
 
 private extension UIFont {
@@ -644,6 +859,10 @@ private extension UIFont {
         let merged = fontDescriptor.symbolicTraits.union(traits)
         guard let descriptor = fontDescriptor.withSymbolicTraits(merged) else { return self }
         return UIFont(descriptor: descriptor, size: 0)   // 0 keeps the descriptor's point size
+    }
+
+    func withWeight(_ weight: UIFont.Weight) -> UIFont {
+        UIFont.systemFont(ofSize: pointSize, weight: weight)
     }
 }
 #elseif os(macOS)
