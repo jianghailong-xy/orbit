@@ -188,6 +188,19 @@ test('the evidence stays within its bound, and a long file is shown where it men
   assert.match(view, /staleAfterSeconds = 90/u, 'line 901, far past where files used to be cut');
 });
 
+test('a finding records where each missing anchored file went, and the files its quotes are from as they are now', async () => {
+  const found = await researchWikiChallenge(challenge({
+    title: 'A failed balance query never shows zero', summary: 'BalancePanel shows the reason and a retry when the balance query fails.', paths: ['src/pages/BalancePage.tsx'], state: 'missing',
+    reason: `Anchor re-verification on the repository's default branch at ${HEAD}: path src/pages/BalancePage.tsx is missing. Quarantined.`,
+  }), snapshot(), [], async (_id, _system, prompt) => (prompt.includes('{"proposal":') ? confirming('true') : answer({
+    verdict: 'keep', evidence: [{ path: 'src/settings/BalancePanel.tsx', quote: 'A failed balance query never draws a zero: it says why, and offers a retry.' }],
+    answersReason: 'What the missing page held is in BalancePanel.tsx now.', rationale: 'src/settings/BalancePanel.tsx never draws a zero for a failed balance query: it gives the reason and a retry.',
+  })));
+  assert.equal(found.verdict, 'keep', found.rationale);
+  assert.deepEqual(found.moved, { 'src/pages/BalancePage.tsx': ['src/settings/BalancePanel.tsx'] });
+  assert.deepEqual(found.quoted, ['src/settings/BalancePanel.tsx']);
+});
+
 /** The research of an answer the second reading would confirm: what is left of its verdict is what the code holds it to. */
 async function settled(over: Record<string, unknown>, about: Parameters<typeof challenge>[0] = {}): Promise<{ verdict: string; rationale: string }> {
   return researchWikiChallenge(challenge(about), snapshot(), [], async (_id, _system, prompt) => (prompt.includes('{"proposal":') ? confirming((JSON.parse(answer(over)) as { titleNow: string }).titleNow) : answer(over)));
