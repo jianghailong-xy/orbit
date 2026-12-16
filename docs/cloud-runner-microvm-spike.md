@@ -18,7 +18,7 @@ by side, the VM was no slower than runc.
 **What it costs:**
 - **Memory.** An idle VM runner holds 0.5–0.6 GiB on the host, and 0.72 GiB after a build, once the guest has given its
   file cache back. An idle runc runner holds 0.06 GiB. So .3 would hold about 20 awake runners, if only two build at once.
-- **CPU.** The same builds used 6–54% more CPU in the VM. They were still no slower on .3 that night, because the node takes
+- **CPU.** The same builds used 6–59% more CPU in the VM. They were still no slower on .3 that night, because the node takes
   a runc runner's file cache away and Ceph was slow. A build that needs no storage took a tenth longer.
 - **A guest kernel of our own.** The spike's first two each had a gap that slowed every build, and neither reported an
   error.
@@ -39,7 +39,7 @@ by side, the VM was no slower than runc.
 | # | Gate | Measured on .3 | Pass | Where |
 | --- | --- | --- | --- | --- |
 | 1 | Host RSS ≤ 0.9 GiB per runner 30 min after a build | 0.72 GiB after the design's proactive reclaim; 1.10 GiB without it | pass, only with the reclaim | bgj_371aaf499885 |
-| 2 | `npm ci`, vitest, `go test` ≤ 1.15× runc; fsync p99 ≤ 1.5× | PENDING (window); fsync p99 0.99× | | bgj_8f43d9667ca4 |
+| 2 | `npm ci`, vitest, `go test` ≤ 1.15× runc; fsync p99 ≤ 1.5× | `npm ci` 0.85×, a shard of the web suite 0.78×, Go compile 0.58×, a slice of the Go tests 0.99×; fsync p99 0.99× | pass | bgj_b91eb1bdbe21, bgj_371aaf499885, bgj_088d529d93ec, bgj_6acc78db84b6, bgj_71a1b09dc6b0, bgj_8f43d9667ca4 |
 | 3 | 32 reflink checkouts ≤ 4m30s | 5m34s, 5m17s and 8m29s, all in storage storms; runc 4m58s, 3m54s and 8m58s | **fail** | bgj_8f43d9667ca4, bgj_b0734f08a229, bgj_278f11e428b9 |
 | 4 | Wake ≤ today's + 2 s | median 13.4 s from the storage daemon's start, 7.9 s from Pod create; runc 20.5 s in the same minutes | pass | bgj_143deaddec82, bgj_5457cd0b9570 |
 | 5 | No nbd/rbd device, RBD mapping or tenant XFS mount on the host while the guest runs | none of the three | pass | bgj_c0e20b142b80, bgj_8f43d9667ca4 |
@@ -414,7 +414,25 @@ in 20 minutes, the runc Pod finished 252 of them.
 - In pair 2 a storage storm on Ceph began as the VM finished, so it slowed only runc's run. From pair 4 on, each pair
   first waited up to five minutes for a calm moment.
 
-PENDING: the tests themselves
+**Go, the tests themselves**: the small packages' tests, and a fixed slice of the main package's. That is about 230 of
+runner-go's 5,300 tests: those of merges, integrations, worktrees, clones, checkouts and landings, which run git and write to
+the disk much as a session does (`goslice` in `bench.sh`).
+
+| Pair | runc | VM | VM / runc | CPU time, VM / runc |
+| --- | --- | --- | --- | --- |
+| 1, nothing cached | 450.1 s | 411.0 s | 0.91 | 1.52 |
+| 2, not counted | ended at 871.9 s | 188.2 s | | |
+| 3, not counted | ended at 99.1 s | failed at 52.7 s | | |
+| 4, nothing cached | 385.3 s | 381.8 s | 0.99 | 1.59 |
+| 5 | 126.9 s | 131.4 s | 1.04 | 1.43 |
+| **Median of the three that count** | | | **0.99** | **1.52** |
+
+- Pairs 1–3 are z-goslice in bgj_6acc78db84b6, and pairs 4 and 5 are z-goslice2 in bgj_71a1b09dc6b0.
+- In pair 2, runc's run was cut off by mistake after 14.5 minutes. The VM's had passed in 3.1, before storage got worse.
+- Pair 3 fell in the worst of a storm, when one flush took the VM 2.4 s. A test of the mount daemon
+  (`TestMountWriteBehindWindowGrown`) lost its connection after 11 s. It passed in the VM in every other pair. runc's run was
+  ended, because the pair could no longer count.
+- These tests start many short processes, and they cost the VM the most CPU of all: half as much again as runc.
 
 **Why the VM is faster here.** It is not that a VM runs code faster: its CPU time is higher in every fair pair. The
 difference is the file cache, and how slow Ceph was whenever a file had to be read again.
