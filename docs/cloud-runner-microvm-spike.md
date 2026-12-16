@@ -43,7 +43,7 @@ by side, the VM was no slower than runc.
 | 2 | `npm ci`, vitest, `go test` ≤ 1.15× runc; fsync p99 ≤ 1.5× | `npm ci` 0.85×, a shard of the web suite 0.78×, Go compile 0.58×, a slice of the Go tests 0.99×; fsync p99 0.99× | pass | bgj_b91eb1bdbe21, bgj_371aaf499885, bgj_088d529d93ec, bgj_6acc78db84b6, bgj_71a1b09dc6b0, bgj_8f43d9667ca4 |
 | 3 | 32 reflink checkouts ≤ 4m30s | 5m34s, 5m17s and 8m29s, all in storage storms; runc 4m58s, 3m54s and 8m58s | **fail** | bgj_8f43d9667ca4, bgj_b0734f08a229, bgj_278f11e428b9 |
 | 4 | Wake ≤ today's + 2 s | median 13.4 s from the storage daemon's start, 7.9 s from Pod create; runc 20.5 s in the same minutes | pass | bgj_143deaddec82, bgj_5457cd0b9570 |
-| 5 | No nbd/rbd device, RBD mapping or tenant XFS mount on the host while the guest runs | none of the three | pass | bgj_c0e20b142b80, bgj_8f43d9667ca4 |
+| 5 | No nbd/rbd device, RBD mapping or tenant XFS mount on the host while the guest runs | none of the three for the guest's volume; the nbd devices and XFS mounts on .3 were the runc runners' | pass | bgj_c0e20b142b80, bgj_8f43d9667ca4 |
 | 6 | Every Ceph mon and OSD refused from the guest; no key or config in it | 38 of 38 refused; no key, config or variable | pass | bgj_edb88d45c155, bgj_9493b61a4d10, bgj_8f43d9667ca4 |
 | 7 | Pod terminal ≤ 10 s after `kill -9` of the daemon; clean XFS replay on the next boot | terminal after 3.24 s, and after 6.10 s on a busier node; clean replay, three times | pass | bgj_bae89daa9e69, bgj_37dbdcd6b54d, bgj_694d9591d886 |
 | 8 | Codex's bwrap sandbox runs in the guest | runs, with a system bwrap and with Codex's bundled one | pass | bgj_edb88d45c155, bgj_8f43d9667ca4 |
