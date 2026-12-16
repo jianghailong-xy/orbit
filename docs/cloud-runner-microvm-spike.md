@@ -614,6 +614,13 @@ The first four are the ones the task names. The rest came up during the spike.
 9. **KVM slots.** The node's device plugin offers 2, shared with the Android and Windows sandboxes. Every awake runner
    would hold one. Raising the count is a change to the plugin's DaemonSet, and the sandboxes' own limit on KVM then
    needs to come from somewhere else.
-10. **The guest's clock.** The guest has no time source but its boot time and the TSC. PENDING: the drift.
+10. **The guest's clock.** Nothing corrects it, so it drifts.
+    - The guest sets its clock once, at boot, and then keeps time by the TSC. NTP speeds .3's own clock up by 10.9 ppm,
+      and the guest gets none of that.
+    - In one boot it was 87.6 ms behind after 964 s and 88.4 ms behind after 1,018 s (bgj_4945d0970bf4). That is 15 ppm,
+      or about 1.3 s a day, so a runner awake for weeks would be half a minute off or worse.
+    - *The fix is at hand:* KVM gives the guest the host's clock as `/dev/ptp0` (`CONFIG_PTP_1588_CLOCK_KVM`, which the
+      spike's kernel has), and those readings came from it, exact to 2 µs. The production guest needs a time daemon that
+      follows it, such as chrony with `refclock PHC /dev/ptp0`. The spike did not run one.
 11. **Not tested:** a node crash or reboot with VMs running, a runner volume growing while the guest runs, and a
     runner awake for days.
