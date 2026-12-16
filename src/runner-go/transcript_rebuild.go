@@ -653,6 +653,23 @@ func withCompactPreamble(summary string) string {
 	return rebuiltSummaryPreamble + s
 }
 
+// movedSessionNote tells the agent of a rebuilt conversation that the session is not where that
+// conversation happened: what it read there may not be what is on disk here. "" when this machine's
+// record of the session shows no change of directory.
+func movedSessionNote(job *ClaimedSession, cwd string) string {
+	meta := readSessionMeta(filepath.Join(runDir(job.SessionID), "meta.json"))
+	if meta == nil || !meta.ArrivedWithHistory && (meta.PreviousWorkDir == "" || meta.PreviousWorkDir == cwd) {
+		return ""
+	}
+	earlier := "Changes you made earlier were left in the previous workspace"
+	if job.Branch != "" {
+		earlier = "Changes you made earlier are on branch " + job.Branch + " in the previous workspace"
+	}
+	return "Note from Orbit: the working directory of this session has changed. It is now " + cwd + ". " +
+		earlier + " and may not be present here. File contents shown earlier in this conversation may be " +
+		"stale, so re-read files before relying on their contents."
+}
+
 // renderTranscriptJSONL writes the replay as Claude Code's transcript format: one JSON record per
 // line, each pointing at its predecessor through parentUuid. When `cut` > 0 the records before it
 // are still written — the transcript UI shows the whole history — but a compact boundary sits
@@ -662,6 +679,13 @@ func renderTranscriptJSONL(msgs []replayMessage, cut int, summary string, job *C
 	compacting := cut > 0 && strings.TrimSpace(summary) != ""
 	if !compacting {
 		cut = 0
+	}
+	// The note goes where the model starts reading: after the summary when there is one, else ahead
+	// of the first replayed message.
+	note := movedSessionNote(job, cwd)
+	if note != "" && !compacting {
+		msgs = append([]replayMessage(nil), msgs...)
+		msgs[0].blocks = append([]map[string]interface{}{{"type": "text", "text": note}}, msgs[0].blocks...)
 	}
 	base := map[string]interface{}{
 		"isSidechain": false,
@@ -709,6 +733,10 @@ func renderTranscriptJSONL(msgs []replayMessage, cut int, summary string, job *C
 		for _, m := range msgs[:cut] {
 			headTokens += m.tokens
 		}
+		content := withCompactPreamble(summary)
+		if note != "" {
+			content += "\n\n" + note
+		}
 		boundaryID, summaryID := nextUUID(), nextUUID()
 		// cut == len(msgs) when the session compacted and then ended: a summary with no tail.
 		boundaryAt := msgs[len(msgs)-1]
@@ -742,7 +770,7 @@ func renderTranscriptJSONL(msgs []replayMessage, cut int, summary string, job *C
 			"timestamp":                 ts,
 			"message": map[string]interface{}{
 				"role":    "user",
-				"content": withCompactPreamble(summary),
+				"content": content,
 			},
 		}))
 		parent = summaryID
