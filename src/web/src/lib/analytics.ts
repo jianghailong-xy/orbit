@@ -124,6 +124,9 @@ const SLUG_PARENTS: ReadonlySet<string> = new Set(['articles', 'docs', 'topics']
 const CORE_EVENTS: Record<string, string> = {
   'POST /sessions': 'session_create',
   'POST /sessions/:id/turns/current-work-routing': 'message_send',
+  'POST /sessions/:id/turns': 'message_send',
+  'POST /sessions/:id/resume': 'message_send',
+  'POST /guest-sessions/:id/turns': 'message_send',
   'POST /sessions/:id/end': 'session_end',
   'POST /sessions/:id/archive': 'session_archive',
   'POST /tasks': 'task_create',

@@ -54,6 +54,9 @@ object UsageAnalytics {
     private val CORE_EVENTS = mapOf(
         "POST /sessions" to "session_create",
         "POST /sessions/:id/turns/current-work-routing" to "message_send",
+        "POST /sessions/:id/turns" to "message_send",
+        "POST /sessions/:id/resume" to "message_send",
+        "POST /guest-sessions/:id/turns" to "message_send",
         "POST /sessions/:id/end" to "session_end",
         "POST /sessions/:id/archive" to "session_archive",
         "POST /tasks" to "task_create",
