@@ -167,6 +167,9 @@ Step 'restore-time tasks off' {
         # 2026-12-15 (W9/W11, task 35EzXwQ2TVuuHXSORmZcE): the next tier of the restore burst. These also fire on a
         # restored clock jump (measured live: LastRunTime within minutes of ready), and they write and stage-delete
         # gigabytes (Store/appx updates, model caches, NGEN) or churn the volume (chkdsk, cleanup, index maintenance).
+        # ScheduledDefrag is the burst itself (run A, 2026-12-16): started 1.5 min after ready with the maintenance
+        # batch, its 5-minute defragmentation of C: put 11 GiB into the overlay, because every moved cluster is a new
+        # allocation there and the pass's closing retrim never returned the old ones.
         '\Microsoft\Windows\.NET Framework\.NET Framework NGEN v4.0.30319'
         '\Microsoft\Windows\.NET Framework\.NET Framework NGEN v4.0.30319 64'
         '\Microsoft\Windows\Application Experience\StartupAppTask'
@@ -255,10 +258,11 @@ Step 'background services off' {
 }
 
 Step 'NGEN queue drain' {
-    # 2026-12-15: on a restored guest, NGEN regenerates native images in bursts (the clock jump makes its queue
-    # overdue; the leading suspect for the restore burst, run A of 35EzXwQ2TVuuHXSORmZcE decides). The tasks are
-    # disabled above; drain the queue here so a restored guest has nothing left. A single bad assembly must not
-    # fail the bake: log failures and verify what remains, don't throw on a nonzero exit.
+    # 2026-12-15: on a restored guest, NGEN's tasks fire on the clock jump and regenerate native images. They are
+    # not the restore burst (run A of 35EzXwQ2TVuuHXSORmZcE had them off and the burst unchanged: the defrag pass
+    # is it), but they are disabled above, so drain the queue here: what the installers queued is compiled once, at
+    # bake. A single bad assembly must not fail the bake: log failures and verify what remains, don't throw on a
+    # nonzero exit.
     $ngen = 'C:\Windows\Microsoft.NET\Framework\v4.0.30319\ngen.exe'
     $ngen64 = 'C:\Windows\Microsoft.NET\Framework64\v4.0.30319\ngen.exe'
     foreach ($n in $ngen64, $ngen) {

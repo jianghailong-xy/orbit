@@ -612,16 +612,18 @@ The Pod's supervisor (`orbit-win-init`) ends the machine and the row goes `LOST`
 ([design §6](windows-sandbox-design.md#6-the-supervisor) has the whole table):
 
 - `DISK_FULL`: the writable overlay reached 14 GiB of the 15 GiB emptyDir. On the first production image this fired
-  on ordinary work: a restored guest's idle burst wrote ~15 GiB in ten minutes from restore-time scheduled work
-  (NGEN, Store/appx staging, cleanups), and freed space never returned, because the guest's bulk retrim failed with
-  the Windows defragsvc regression against virtio's default discard granularity (guest error 40004 / Defrag event
-  264). The fix is in the image and supervisor from 2026-12-16: the burst writers are off at bake and the virtio-blk
-  device reports `discard_granularity=64K`, so `Optimize-Volume -ReTrim` completes and the overlay can shrink. On
-  the fixed image a guest that still grows into the guard is a regression: capture its overlay series and report it.
+  on ordinary work. About 1.5 min after a restore, the storage optimizer's overdue `ScheduledDefrag` task
+  defragmented `C:` for five minutes and put ~11 GiB into the overlay. Each moved cluster is new overlay space, and
+  the old ones never came back because the guest's bulk retrim failed with the Windows defragsvc regression against
+  virtio's default discard granularity (guest error 40004 / Defrag event 264). NTFS makes the moves for defragsvc,
+  so no process is charged for the writes. The fix is in the image and supervisor from 2026-12-16: `ScheduledDefrag`
+  and the other burst writers are off at bake and the virtio-blk device reports `discard_granularity=64K`, so
+  `Optimize-Volume -ReTrim` completes and the overlay can shrink. On the fixed image a guest that still grows into
+  the guard is a regression: capture its overlay series and its Defrag events (258 = a pass ran) and report it.
 - `AGENT_OFFLINE`: three consecutive 5 s heartbeats went unanswered. A guest under extreme CPU pressure can stop
-  answering; so can a guest that hangs. On this image a warm `Restart-Computer` hangs the guest in that shape (it
-  never finishes booting), so **restarting Windows inside a sandbox ends the sandbox: use
-  `orbit sandbox reset <id>`, which is the supported way to a clean machine.**
+  answering; so can a guest that hangs. On this image a warm `Restart-Computer` ends in that shape: the guest boots
+  back to the desktop, but the agent's channel never reconnects, so **restarting Windows inside a sandbox ends the
+  sandbox: use `orbit sandbox reset <id>`, which is the supported way to a clean machine.**
 - `BOOT_TIMEOUT`, `RESTORE_FAILED`, `GUEST_PANIC`, `QEMU_EXIT`, `HELPER_EXIT`, `RESET_FAILED`,
   `GUEST_CHECK_FAILED`, `IMAGE_EXPIRED`, `NETWORK_UNCONFINED`: read the message; for a recurring one, the node's
   KVM, the image's machine/CPU pins and the canary's log are the first places to look.

@@ -134,9 +134,13 @@ machine with `DISK_FULL` when it reaches 14 GiB of the 15 GiB emptyDir. Three fa
 production (W9, 2026-12-15), and the image and supervisor answer one each:
 
 1. **The restore burst.** A restored guest left idle wrote about 15 GiB in its first ten minutes (overlay 0.2 →
-   ~12 GiB), nearly no change in `C:` free space: the restore's clock jump makes the restore-time scheduled tasks
-   overdue, and an idle-gated burst of NGEN recompilation, Store/appx staging, cleanups and index maintenance then
-   churns the volume. The burst is suppressed at bake: the tasks are disabled by name (the list is in the image
+   ~12 GiB), nearly no change in `C:` free space. The restore's clock jump makes the scheduled maintenance overdue,
+   and 1.5 min after ready a batch of about 40 tasks starts. The one that fills the overlay is the storage
+   optimizer's `ScheduledDefrag`, which defragments `C:` for about five minutes: in run A (2026-12-16, NGEN tasks
+   off) the overlay went 0.25 → 11.1 GiB during that pass. Every cluster it moves is a new allocation in the
+   overlay, and the old one stays allocated because the pass's closing retrim fails (fact 2). NTFS moves the data on
+   defragsvc's behalf, so no process's write counter is charged. The burst is suppressed at bake: the tasks are
+   disabled by name (the list is in the image
    [README](../deploy/managed-runner/windows-sandbox-image/README.md#restore-time-tasks)), the NGEN queue is drained
    with `ngen.exe executeQueuedItems`, and `WSearch`, `SysMain` and `DoSvc` are off. Measured on .3: 15.43 GiB of
    guest writes on an untouched guest against 4.50 GiB on one with the list applied in the first minute.
