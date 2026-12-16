@@ -156,7 +156,8 @@ async function space(h: Harness, mode: Mode, filler = 0) {
   return { ownerId, spaceId, set, challenged, run, queue };
 }
 
-const decisionFields = { context: 'The engine was renamed.', decision: 'Show Antigravity in the UI and keep Gemini in model ids.', consequences: 'Model ids are unchanged.' };
+const decisionFields = { context: 'The engine was renamed.', decision: 'Show Antigravity in the UI and keep Gemini in model ids.',
+  alternatives: [{ option: 'Rename the model ids too.', whyRejected: 'Stored ids would break.' }], consequences: 'Model ids are unchanged.', decidedAt: '2026-11-12' };
 
 /** What a repair may not touch, as the entry stood before it. */
 async function wording(h: Harness, entryId: string) {
@@ -237,7 +238,8 @@ test('everything else about a confirmed entry is not changed by maintenance and 
     ['owner revision', await fx.challenged([missing(GONE)], { ownerRevision: true }), {}],
   ];
   const run = await fx.run(cases.map(([, one]) => one));
-  for (const [name, one] of cases) assert.equal(await fx.queue(one), 'owner', `${name}: the owner's before research, as today`);
+  // The first three are challenges a keep would repair, so they wait for research as maintenance's; the rest are the owner's from the start, as today.
+  for (const [i, [name, one]] of cases.entries()) assert.equal(await fx.queue(one), i < 3 ? 'maintenance' : 'owner', `${name}: before research`);
   for (const [name, one, over] of cases) {
     const before = await h.prisma.wikiEntry.findUniqueOrThrow({ where: { id: one.entryId } });
     await run.apply(one, over);
@@ -272,7 +274,8 @@ test('repairs count in the run\'s breaker, a deferred one stays maintenance\'s, 
   await fx.set({ reviewMode: 'automatic', enabled: true });
 
   const [set] = await h.prisma.wikiChangeset.findMany({ where: { jobId: run.jobId } });
-  await h.service.revertChangeset(fx.ownerId, fx.ownerId, set!.id, null);
+  const reverted = await h.service.revertChangeset(fx.ownerId, fx.ownerId, set!.id, null) as { ops: Array<{ status: string }>; skipped: unknown[] };
+  assert.deepEqual([reverted.ops.map((op) => op.status), reverted.skipped], [repaired.map(() => 'applied'), []], 'every repair is put back');
   for (const one of repaired) {
     const entry = await h.prisma.wikiEntry.findUniqueOrThrow({ where: { id: one.entryId } });
     assert.deepEqual(pathsOf(entry.anchors), [GONE], 'the old anchor is back');
