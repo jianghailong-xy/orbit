@@ -371,9 +371,7 @@ final class AppModel {
             if let id = newValue {
                 focusConsoleOnOwnerItem(id)
                 nav.selectConsole(.console(sessionID: id, origin: .list))
-                #if os(macOS)
-                syncMacProjectColumn(for: id)
-                #endif
+                syncProjectColumn(for: id)
             } else if case .console = nav.path.last {
                 nav.pop()
             }
@@ -4398,7 +4396,7 @@ final class AppModel {
             if let coordinator {
                 openProjectMember(coordinator, push: false)
             } else {
-                openMacProjectDefaultSession(address)
+                openProjectDefaultSession(address)
             }
             return
         }
@@ -4617,16 +4615,15 @@ final class AppModel {
         }
     }
 
-    #if os(macOS)
-    /// A row clicked in the Mac's right-hand project column: only the conversation switches. The
-    /// sidebar and the session list stay on the workspace they show, even for a member filed in
-    /// another one, as on web desktop (owner 2026-12-14, docs/mocks/project-column-member-switch).
-    /// The console reads the member's workspace from its stored record (`agentID(for:)`).
+    /// A row clicked in the right-hand project column (the Mac's and the iPad's): only the
+    /// conversation switches. The sidebar and the session list stay on the workspace they show, even
+    /// for a member filed in another one, as on web desktop (owner 2026-12-14,
+    /// docs/mocks/project-column-member-switch). The console reads the member's workspace from its
+    /// stored record (`agentID(for:)`).
     func selectProjectColumnMember(_ session: Session) {
         sessionDetails.store(session)
         nav.selectConsole(.console(sessionID: session.id, origin: .list))
     }
-    #endif
 
     /// A project row whose line says a member is waiting on you (owner 2026-11-14,
     /// `SessionProjectSheet.RowTap.waitingMember`): that member's conversation, opened at the top of
@@ -4934,7 +4931,7 @@ final class AppModel {
             openProjectMember(coordinator, push: false)
         case .columnOnly:
             nav.enterProjectSessions(address)
-            openMacProjectDefaultSession(address)
+            openProjectDefaultSession(address)
         }
     }
 
@@ -4946,7 +4943,7 @@ final class AppModel {
         if let coordinator = row.coordinator {
             openProjectMember(coordinator, push: false)
         } else {
-            openMacProjectDefaultSession(address)
+            openProjectDefaultSession(address)
         }
     }
 
@@ -4968,7 +4965,7 @@ final class AppModel {
         if let coordinator = heldCoordinator(for: address.projectID) {
             openProjectMember(coordinator, push: false)
         } else {
-            openMacProjectDefaultSession(address)
+            openProjectDefaultSession(address)
         }
     }
 
@@ -4979,10 +4976,16 @@ final class AppModel {
         nav.enterProjectSessions(macProjectButtonAddress(for: projectID, session: session))
     }
 
-    /// Keep the Mac's right-hand project column aligned with the newly selected conversation: a
-    /// session in no project closes it; a member of another project switches it; a member of the
-    /// same project keeps it.
-    private func syncMacProjectColumn(for sessionID: String) {
+    #endif
+
+    /// Keep the right-hand project column (the Mac's and the iPad's) aligned with the newly selected
+    /// conversation: a session in no project closes it; a member of another project switches it; a
+    /// member of the same project keeps it. The iPad's session column showing a project the drawer
+    /// opened is that destination's own page, and is left alone.
+    private func syncProjectColumn(for sessionID: String) {
+        #if os(iOS)
+        guard nav.projectSessionsColumnDestination == nil else { return }
+        #endif
         guard let current = nav.projectSessionsColumn else { return }
         let view = selectedAgentID.map { sessionListView(for: $0) } ?? .open
         let next = SessionProjectSheet.columnFollowingSelection(
@@ -5005,7 +5008,9 @@ final class AppModel {
         }
     }
 
-    private func openMacProjectDefaultSession(_ address: SessionProjectAddress) {
+    /// A project column opened with no coordinator held: once the project's sessions are read, open
+    /// its coordinator, or its first member, unless the conversation is already one of them.
+    func openProjectDefaultSession(_ address: SessionProjectAddress) {
         Task {
             await loadProjectSessions(address)
             guard nav.projectSessionsColumn == address else { return }
@@ -5022,9 +5027,92 @@ final class AppModel {
             openProjectMember(target, push: false)
         }
     }
-    #endif
 
     #if os(iOS)
+    /// Whether the iPad's right-hand Project sessions column was folded by hand (web and the Mac's
+    /// `orbit.projectColumnFolded`). Stays folded across session and project switches until the
+    /// conversation header's Project sessions button unfolds it.
+    private(set) var iPadProjectColumnFolded: Bool = UserDefaults.standard.bool(forKey: "orbit.projectColumnFolded")
+    /// Unfolded by the header button while the conversation is too narrow to dock the column beside
+    /// it (docs/mocks/project-sessions-column, board 4): it floats over the conversation's right edge
+    /// until folded or the pane widens.
+    private(set) var iPadProjectColumnOnDemand = false
+    /// Last measured width of the iPad's detail pane (untracked, so resizing only invalidates when
+    /// `iPadProjectColumnCrowds` flips).
+    @ObservationIgnored private var iPadProjectColumnDetailWidth: Double?
+    private var iPadProjectColumnCrowds = false
+    /// The iPad column's width: the web's and the Mac's default.
+    static let iPadProjectColumnWidth: Double = 320
+
+    func updateIPadProjectColumnLayout(detailWidth: Double) {
+        iPadProjectColumnDetailWidth = detailWidth > 0 ? detailWidth : nil
+        let crowds = SessionProjectSheet.desktopColumnVisibility(
+            hasProject: true, handFolded: false, detailWidth: iPadProjectColumnDetailWidth,
+            columnWidth: Self.iPadProjectColumnWidth, onDemand: false).crowds
+        if iPadProjectColumnCrowds != crowds { iPadProjectColumnCrowds = crowds }
+        if !crowds && iPadProjectColumnOnDemand { iPadProjectColumnOnDemand = false }
+    }
+
+    func setIPadProjectColumnFolded(_ folded: Bool) {
+        if iPadProjectColumnFolded != folded { iPadProjectColumnFolded = folded }
+        let onDemand = !folded && iPadProjectColumnCrowds
+        if iPadProjectColumnOnDemand != onDemand { iPadProjectColumnOnDemand = onDemand }
+        UserDefaults.standard.set(folded, forKey: "orbit.projectColumnFolded")
+    }
+
+    /// The project a session list's row put beside the conversation. Not the project the drawer
+    /// opened, whose page the session column shows instead.
+    private var iPadProjectColumnProject: SessionProjectAddress? {
+        guard nav.projectSessionsColumnDestination == nil, !composingAgentSession,
+              guestSessionID == nil, machineDraftRunnerID == nil else { return nil }
+        return nav.projectSessionsColumn
+    }
+
+    var iPadProjectColumnVisibility: SessionProjectSheet.DesktopColumnVisibility {
+        _ = iPadProjectColumnCrowds
+        return SessionProjectSheet.desktopColumnVisibility(
+            hasProject: iPadProjectColumnProject != nil, handFolded: iPadProjectColumnFolded,
+            detailWidth: iPadProjectColumnDetailWidth, columnWidth: Self.iPadProjectColumnWidth,
+            onDemand: iPadProjectColumnOnDemand)
+    }
+
+    /// The project sessions column drawn on the right of the iPad's conversation, or nil while it is
+    /// folded (by hand, or for a pane too narrow), or the pane shows no conversation.
+    var iPadProjectColumnAddress: SessionProjectAddress? {
+        iPadProjectColumnVisibility.open ? iPadProjectColumnProject : nil
+    }
+
+    func isIPadProjectColumnShowing(_ projectID: String) -> Bool {
+        iPadProjectColumnAddress.map { PublicID.storageKey($0.projectID) == PublicID.storageKey(projectID) } ?? false
+    }
+
+    /// The iPad conversation header's Project sessions button (web's title-bar button): folds and
+    /// unfolds the column of the open conversation's project, or attaches it if another project's
+    /// (or none) is attached.
+    func toggleIPadProjectColumn(projectID: String, session: Session?) {
+        if let current = iPadProjectColumnProject,
+           PublicID.storageKey(current.projectID) == PublicID.storageKey(projectID) {
+            setIPadProjectColumnFolded(iPadProjectColumnVisibility.open)
+        } else {
+            nav.enterProjectSessions(projectSheetAddress(projectID, session: session))
+            setIPadProjectColumnFolded(false)
+        }
+    }
+
+    /// A project row's Sessions or Open Session on iPad: attaches and unfolds the right-hand column,
+    /// opening `target` (or the coordinator, or a member once read), as `openMacProjectSessions` does.
+    func openIPadProjectSessions(_ address: SessionProjectAddress, opening target: Session? = nil) {
+        setIPadProjectColumnFolded(false)
+        nav.enterProjectSessions(address)
+        if let target {
+            selectProjectColumnMember(target)
+        } else if let coordinator = heldCoordinator(for: address.projectID) {
+            openProjectMember(coordinator, push: false)
+        } else {
+            openProjectDefaultSession(address)
+        }
+    }
+
     /// A member picked in the project sessions sheet over a phone's conversation (board 5): its
     /// conversation takes the place of the one the sheet was opened over (`NavState.switchConsole`).
     func openProjectMemberFromSheet(_ session: Session) {

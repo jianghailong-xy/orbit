@@ -1180,6 +1180,13 @@ struct ConsoleView: View {
                     iPadTaskBadge(session)
                 }
                 Spacer(minLength: 8)
+                // The project's sessions, left of ⋯, as web's title bar and the Mac's header place
+                // them: fold and unfold the right-hand column. Not while the session column already
+                // shows the project the drawer opened.
+                if appModel.projectSessionsColumnDestination == nil,
+                   let session, let projectID = SessionProjectSheet.projectID(of: session) {
+                    iPadProjectSessionsButton(projectID, session: session)
+                }
                 if let session {
                     sessionMenu(session)
                         .tint(.primary)
@@ -1197,6 +1204,35 @@ struct ConsoleView: View {
             Divider()
         }
         .background(Color(uiColor: .systemBackground))
+    }
+
+    /// The iPad header's Project sessions button: the project glyph (the spinner while anything in
+    /// the project is active) and the session count, tinted while the column shows this project.
+    private func iPadProjectSessionsButton(_ projectID: String, session: Session) -> some View {
+        let count = appModel.projectSessionCount(projectID)
+        let active = appModel.projectActive(projectID)
+        let shown = appModel.isIPadProjectColumnShowing(projectID)
+        return Button {
+            appModel.toggleIPadProjectColumn(projectID: projectID, session: session)
+        } label: {
+            HStack(spacing: 4) {
+                if active {
+                    SpinnerGlyph(color: .accentColor).frame(width: 20, height: 20)
+                } else {
+                    Image(systemName: SessionProjectSheet.glyph)
+                }
+                if let count { Text("\(count)").monospacedDigit() }
+            }
+            .font(.subheadline)
+            .foregroundStyle(shown ? Color.accentColor : Color.primary)
+            .padding(.horizontal, 6)
+            .frame(height: 32)
+        }
+        .buttonStyle(.plain)
+        .accessibilityLabel(SessionProjectSheet.buttonLabel)
+        .accessibilityValue([count.map { "\($0) sessions" }, active ? "Active" : nil, shown ? "Shown" : nil]
+            .compactMap { $0 }.joined(separator: ", "))
+        .accessibilityIdentifier("project-sessions-button")
     }
 
     /// The `Task ›` pill beside a task run's title on iPad (mirroring `macTaskBadge` and web).

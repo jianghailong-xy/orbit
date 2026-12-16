@@ -323,7 +323,10 @@ struct AgentContentColumn: View {
             // folder's page carrying the column's own back button, while the detail pane beside it
             // goes on following the selected session. A phone never reads this — its folder page is
             // a frame the compact stack pushes (`CompactSections`).
-            if let address = app.projectSessionsColumn, rowNavigation == .selection {
+            // A project the drawer opened is the column's page; one a session list's row opened sits
+            // in a column at the conversation's right edge instead (`AgentConsoleDetail`), with the
+            // list kept here, as on the Mac and web desktop.
+            if let address = app.projectSessionsColumnDestination, rowNavigation == .selection {
                 SessionProjectPage(address: address, rowNavigation: rowNavigation)
             } else {
                 // `rowNavigation == .selection` for the same reason as the project page above: a
@@ -392,7 +395,7 @@ struct AgentContentColumn: View {
         .sessionListSearch(text: $searchQuery,
                            fromBottom: SessionListPresentation.resolve(
                                isCompactWidth: horizontalSizeClass == .compact).searchesFromBottom,
-                           isEnabled: rowNavigation != .selection || app.projectSessionsColumn == nil)
+                           isEnabled: rowNavigation != .selection || app.projectSessionsColumnDestination == nil)
         // The query outlives `AgentPanes`' rebuild on a workspace switch (`.id(a.id)`), and a switch
         // keeps it: search mode ends only at the field's close button, and the hits span every
         // workspace anyway.
@@ -2216,16 +2219,43 @@ struct AgentConsoleDetail: View {
         // active conversation is showing, hide the split detail's outer nav bar because
         // `ConsoleView.iPadHeader` draws the conversation's own header (title, `Task ›`, `⋯`)
         // strictly across the conversation column.
+        // The project's sessions sit in a column at the conversation's right edge, as on the Mac and
+        // web desktop (docs/mocks/project-sessions-column): docked while the conversation keeps its
+        // 480pt beside it, otherwise floating over its edge once the header's button asks for it.
+        // A docked task holds the right-hand slot first, as on the Mac.
+        let projectColumn: SessionProjectAddress? = showsActiveConversation && iPadTaskSidebarWidth == nil
+            ? app.iPadProjectColumnAddress : nil
+        let projectOverlay = projectColumn != nil && app.iPadProjectColumnVisibility.overlay
+        let projectWidth = CGFloat(AppModel.iPadProjectColumnWidth)
         HStack(spacing: 0) {
             detailContent
                 .frame(maxWidth: .infinity, maxHeight: .infinity)
+                .overlay(alignment: .trailing) {
+                    if projectOverlay, let address = projectColumn {
+                        SessionProjectPage(address: address, rowNavigation: .selection,
+                                           onClose: { app.setIPadProjectColumnFolded(true) }, rightColumn: true)
+                            .frame(width: projectWidth)
+                            .frame(maxHeight: .infinity)
+                            .background(Color(uiColor: .systemBackground).ignoresSafeArea())
+                            .shadow(color: .black.opacity(0.18), radius: 12)
+                    }
+                }
             if showsActiveConversation, let sidebarWidth = iPadTaskSidebarWidth {
                 Divider()
                 TaskOverPagePanel(docked: true, hereSessionID: app.selectedAgentSessionID)
                     .frame(width: sidebarWidth)
                     .frame(maxHeight: .infinity)
                     .background(Color(uiColor: .systemGroupedBackground).ignoresSafeArea())
+            } else if !projectOverlay, let address = projectColumn {
+                Divider()
+                SessionProjectPage(address: address, rowNavigation: .selection, rightColumn: true)
+                    .frame(width: projectWidth)
+                    .frame(maxHeight: .infinity)
+                    .background(Color(uiColor: .systemBackground).ignoresSafeArea())
             }
+        }
+        .onGeometryChange(for: Double.self) { Double($0.size.width) } action: { width in
+            app.updateIPadProjectColumnLayout(detailWidth: width)
         }
         .toolbar(showsActiveConversation ? .hidden : .automatic, for: .navigationBar)
         #else
