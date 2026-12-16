@@ -265,7 +265,9 @@ const TASK = 'Decide what should become of the entry: keep it, amend it, or reti
   + 'when it changes>", "summary": "<amend: the new summary, when it changes>", "fields": {<amend: only the fields that change, with their '
   + 'new values>}}. Keep: what the entry says is still so (a file reference that went stale is repaired with it). Amend: part of it is no '
   + 'longer so, and your exact new text, in the entry\'s own language, says what is. Retire: what it says is no longer so or no longer exists, '
-  + 'and no amend would leave something worth keeping. Give one to four quotes copied character for character from what you were shown, or '
+  + 'and no amend would leave something worth keeping. A lesson about how something still behaves (a tool, a library, the data, the tests) '
+  + 'is worth keeping even when the bug it came from is fixed or its file is gone: repair or drop the stale reference instead. '
+  + 'Give one to four quotes copied character for character from what you were shown, or '
   + 'from the owner\'s answers.';
 
 const ASK = '- When only the owner can settle it, for instance what they meant or want, and reading cannot tell you: {"ask": {"question": '
