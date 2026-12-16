@@ -71,7 +71,7 @@ final class ProviderMenuIconTests: XCTestCase {
         XCTAssertFalse(deepseek.isTemplate)
         XCTAssertGreaterThan(opaquePixelCount(in: try bitmap(of: deepseek)), 40)
 
-        for (engine, label) in [("codex", "Codex"), ("cursor", "Cursor CLI"), ("grok", "Grok"), ("opencode", "OpenCode")] {
+        for (engine, label) in [("codex", "Codex"), ("cursor", "Cursor CLI"), ("grok", "Grok"), ("pi", "Pi"), ("opencode", "OpenCode")] {
             let glyph = ProviderMenuIcon.engineTitleGlyph(engine: engine, label: label)
             XCTAssertTrue(glyph.isTemplate, "\(engine) title glyph should be template for light/dark menu adaptation")
             XCTAssertGreaterThan(opaquePixelCount(in: try bitmap(of: glyph)), 20, "\(engine) title glyph must draw ink")
@@ -82,5 +82,28 @@ final class ProviderMenuIconTests: XCTestCase {
         XCTAssertEqual(AgentBrand.from("grok"), .grok)
         XCTAssertEqual(AgentBrand.from("xai"), .grok)
         XCTAssertNotNil(AgentBrand.grok.markPath)
+    }
+
+    /// Pi wears its own official mark (pi.dev/favicon.svg) on #111111, not the neutral "P" monogram.
+    func testPiBrandResolvesToPisOfficialMark() throws {
+        XCTAssertEqual(AgentBrand.from("pi"), .pi)
+        XCTAssertEqual(AgentBrand.from("Pi"), .pi)
+        XCTAssertEqual(AgentBrand.pi.markPath, AgentBrand.piMark)
+        // The three subpaths of the 560-unit favicon, scaled by 0.0375 and inset 1.5.
+        XCTAssertEqual(AgentBrand.piMark.components(separatedBy: "Z").count - 1, 3)
+        XCTAssertTrue(AgentBrand.piMark.hasPrefix("M17.25 12 L12 12 L12 6.75 L1.5 6.75 L1.5 1.5 L17.25 1.5 L17.25 12 Z"))
+        let rgb = AgentBrand.pi.gradientRGB
+        XCTAssertEqual(rgb.from.0, 0.067, accuracy: 0.001)
+        XCTAssertEqual(rgb.to.2, 0.067, accuracy: 0.001)
+
+        let tile = ProviderMenuIcon.tile(provider: "pi", label: "Pi")
+        XCTAssertFalse(tile.isTemplate)
+        let rep = try bitmap(of: tile)
+        // Top-left block of the mark is white; the tile's right edge at that height is the dark ground.
+        let ink = try XCTUnwrap(rep.colorAt(x: 10, y: 9))
+        XCTAssertGreaterThan(ink.redComponent, 0.9)
+        let ground = try XCTUnwrap(rep.colorAt(x: 27, y: 9))
+        XCTAssertLessThan(ground.redComponent, 0.2)
+        XCTAssertFalse(tile === ProviderMenuIcon.tile(provider: "pmodel", label: "P"), "Pi is not the generic P monogram")
     }
 }

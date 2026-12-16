@@ -113,7 +113,7 @@ test('parity: flag on — only the OpenAI key\'s engines and its Claude Code ses
 
   // Claude Code on the OpenAI key: refused before; now dispatched through the gateway, on a minted token.
   assert.equal(before[claude].env, null);
-  assert.equal(before[claude].refusal, 'provider "openai" cannot run on Claude Code; it runs on Codex, OpenCode, PI');
+  assert.equal(before[claude].refusal, 'provider "openai" cannot run on Claude Code; it runs on Codex, OpenCode, Pi');
   assert.equal(before[claude].resolution.dispatchable, false);
   assert.equal(now[claude].refusal, null);
   const env = now[claude].env!;
@@ -161,7 +161,7 @@ test('parity: ORBIT_CLAUDE_CODEX_LOGIN_GATEWAY on — only the own Codex login p
   // Claude Code on the owner's own pool: refused before; now dispatched through /api/gw/anthropic on the pool's
   // session token — never an account's token, and no Codex endpoint or key variable.
   assert.equal(before[OWN].env, null);
-  assert.equal(before[OWN].refusal, 'provider "codex-pool" cannot run on Claude Code; it runs on Codex, OpenCode, PI');
+  assert.equal(before[OWN].refusal, 'provider "codex-pool" cannot run on Claude Code; it runs on Codex, OpenCode, Pi');
   assert.equal(now[OWN].refusal, null);
   const env = now[OWN].env!;
   assert.ok(env.ANTHROPIC_AUTH_TOKEN.startsWith(POOL_LOGIN_TOKEN_PREFIX));

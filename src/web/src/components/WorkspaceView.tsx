@@ -12480,7 +12480,10 @@ export function WorkspaceView({
         onToggleTag: toggleTag,
         tagsSaving: setTagsMut.isPending,
         engineName: selectedSession?.engine ? engineTitle.name : null,
-        runnerName: runner ? runnerShownName : null,
+        // The machine the session itself runs on: a workspace with several machines may have put it on
+        // another than the one this page is for.
+        runnerName: (selectedSession?.assignedRunner ? machineName(selectedSession.assignedRunner, managedRunnerId) : '')
+          || (runner ? runnerShownName : null),
         accountLabel:
           // An engine's own sign-in by the account it is on, as the composer's Provider row names it.
           shownProviderRow?.kind === 'login'
@@ -16567,11 +16570,11 @@ export function composerModelMenuItems({
       className: 'composer-engine-title',
       label: (
         <span className="composer-engine-title-row">
-          {/* In the brand's colour — except Cursor's and xAI's, which are black and would vanish on a dark menu:
-              the text's own colour carries its mark. */}
+          {/* In the brand's colour — except Cursor's, xAI's and Pi's, which are black and would vanish on a dark
+              menu: the text's own colour carries its mark. */}
           <span
             className="composer-engine-title-glyph"
-            style={{ color: shownEngine === AgentProvider.CURSOR || shownEngine === AgentProvider.GROK ? 'var(--text-1)' : engineTitle.brand.from }}
+            style={{ color: shownEngine === AgentProvider.CURSOR || shownEngine === AgentProvider.GROK || shownEngine === AgentProvider.PI ? 'var(--text-1)' : engineTitle.brand.from }}
           >
             {engineTitleGlyph ? (
               <svg

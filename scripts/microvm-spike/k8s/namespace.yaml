@@ -1,0 +1,8 @@
+# The spike's scratch namespace (owner's decision, task 35EqyxmPSVD0viFi3rn0e). spike.sh setup also copies
+# orbit-cloud/runner-egress into it verbatim, so the runners' egress policy applies to both spike Pods.
+apiVersion: v1
+kind: Namespace
+metadata:
+  name: orbit-microvm-spike
+  labels:
+    app.kubernetes.io/name: orbit-microvm-spike

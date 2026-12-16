@@ -279,7 +279,8 @@ test('a challenge maintenance has or will take up is not the owner\'s to-do, and
       leaseOwner: randomUUID(), leaseGeneration: generation, leaseDeadlineAt: new Date(Date.now() + 600_000), startedAt: new Date(),
       report: { carry: { triage: fresh.ops } } } });
     assert.equal(await h.service.applyChallengeResearch(owner.id, fx.spaceId, jobId, { ...asked, challengeId: fresh.ops[0]!,
-      anchorFingerprint: JSON.stringify(entry.anchors), source: 'git', paths: [], verdict: 'keep', rationale: 'It still holds.', evidence: [] },
+      anchorFingerprint: JSON.stringify(entry.anchors), source: 'git', paths: [], verdict: 'keep', rationale: 'It still holds.', evidence: [],
+      moved: {}, quoted: [] },
     { generation, carry: { triage: [] } }), true);
     const settled = await h.prisma.wikiChangesetOp.findUniqueOrThrow({ where: { id: fresh.ops[0]! } });
     assert.deepEqual([settled.decision, settled.answeredBy], ['accepted', 'research']);

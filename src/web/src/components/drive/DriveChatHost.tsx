@@ -64,7 +64,7 @@ export function DriveChatHost({
   /** The rows selected in the list: they ride in the composer's attachment row as one chip. */
   selection: WikiChatFiles | null;
   /** The page, given whether the chat panel is open (file details overlay the list while it is). */
-  children: ReactNode | ((state: { chatOpen: boolean; agents: DriveAgents }) => ReactNode);
+  children: ReactNode | ((state: { agents: DriveAgents }) => ReactNode);
 }) {
   const me = useQuery(meQuery());
   const list = useQuery(driveChatsQuery());
@@ -142,7 +142,7 @@ export function DriveChatHost({
     [],
   );
 
-  return host.render(typeof children === 'function' ? children({ chatOpen: host.open, agents }) : children, {
+  return host.render(typeof children === 'function' ? children({ agents }) : children, {
     origin,
     attachments,
     dispatch,

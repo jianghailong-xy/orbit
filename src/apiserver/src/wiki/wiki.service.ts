@@ -90,6 +90,7 @@ import {
   anchorsWithoutChecks,
   entryAnchorState,
   rebaselinedAnchors,
+  repairedAnchors,
   storedAnchors,
   type AnchorReportEntry,
 } from './wiki-anchors';
@@ -107,7 +108,7 @@ import {
 } from './wiki-neighbours';
 import { checkWikiMaintenanceInput, setWikiMaintenance, type WikiMaintenanceInput } from './wiki-maintenance-settings';
 import { requestWikiPlanJob, resumeWikiPlanJobs } from './wiki-plan-job';
-import { wikiMachineTier, wikiMaintenanceChallenges, wikiReviewTargets, type WikiReviewTarget } from './wiki-owner-queue';
+import { wikiAnchorRepairs, wikiMachineTier, wikiMaintenanceChallenges, wikiReviewTargets, type WikiReviewTarget } from './wiki-owner-queue';
 import { wikiPlanWaitingOfSpaces } from './wiki-plan-waiting';
 import { isOrbitAuthoredTurn } from '../sessions/orbit-authored-turn';
 import { resultLanded, type MergeReceiptResult } from '../sessions/merge-receipt';
@@ -2711,11 +2712,13 @@ export class WikiService {
         where: { entryId, ownerId, revision: span.from },
         select: { id: true, title: true, summary: true, fields: true, topics: true, aliases: true, anchors: true },
       });
+      // A repaired file reference is the one write a run makes to a confirmed entry: it is put back as the owner confirmed it.
+      const repaired = !chat && entry.trust === 'confirmed';
       restorations.set(entryId, {
         sources: await this.sourcesOfRevision(tx, ownerId, before.id),
         // What a review mode applied comes back unreviewed; what a chat's press changed, with the trust it had before it.
-        trust: chat ? (chat.trustBefore[entryId] ?? 'unreviewed') : 'unreviewed',
-        ...(unretired.has(entryId) ? { restoration: true as const } : {}),
+        trust: chat ? (chat.trustBefore[entryId] ?? 'unreviewed') : repaired ? 'confirmed' : 'unreviewed',
+        ...(unretired.has(entryId) || repaired ? { restoration: true as const } : {}),
       });
       ops.push({
         op: 'amend',
@@ -3961,19 +3964,23 @@ export class WikiService {
       let changesetId = changeset?.id;
       const challenge = await tx.wikiChangesetOp.findFirst({ where: {
         id: result.challengeId, ownerId, op: 'challenge', decision: 'pending', changeset: { spaceId },
-      } });
+      }, include: { changeset: { select: { origin: true, sessionId: true, jobId: true } } } });
       if (!challenge?.entryId) return true;
       const entry = await this.ownEntry(tx, ownerId, spaceId, challenge.entryId);
       if (entry.currentRevision !== result.revision || entry.status !== 'active'
         || JSON.stringify(entry.anchors) !== result.anchorFingerprint) return true;
       const trust = await this.reviewTarget(tx, ownerId, entry);
       const machine = wikiMachineTier(trust);
-      const rebaseline = rebaselinedAnchors(storedAnchors(entry.anchors));
+      const { anchorFingerprint, failed, ...metadata } = result;
+      // A confirmed entry whose anchored file is gone and still holds: the keep repairs its file reference alone.
+      const repair = !machine && !failed && result.verdict === 'keep' && (await wikiAnchorRepairs(tx, ownerId, [{ ...challenge, entry }])).size > 0
+        ? repairedAnchors(storedAnchors(entry.anchors), result) : null;
+      const fixes = machine || repair !== null;
+      const rebaseline = repair ? { anchors: repair, changed: true } : rebaselinedAnchors(storedAnchors(entry.anchors));
       const changes: WikiEntryChanges = {};
       if (result.verdict === 'amend' && result.summary) changes.summary = result.summary;
       if (rebaseline.changed) changes.anchors = rebaseline.anchors;
       const amend = result.verdict === 'amend' || (result.verdict === 'keep' && rebaseline.changed);
-      const { anchorFingerprint, failed, ...metadata } = result;
       const { research: _before, researchFailure, ...asked } = challenge.payload as Prisma.JsonObject;
       if (failed) {
         // A question without an answer is kept as that, and what an earlier run researched is not left standing for it.
@@ -3995,7 +4002,7 @@ export class WikiService {
         where: { ownerId, idempotencyKey: `revert:${changesetId}` }, select: { id: true },
       });
       // No room left in this run: the next one takes the challenge up again.
-      const deferred = machine && (amend || result.verdict === 'retire')
+      const deferred = fixes && (amend || result.verdict === 'retire')
         && (Boolean(reverted) || seq >= WIKI_LIMITS.opsPerChangeset || (!changed.has(entry.id) && changed.size >= limit));
       const payload = { ...asked, research: { ...metadata, jobId, ...(deferred ? { deferred } : {}) } } as unknown as Prisma.InputJsonObject;
       const close = machine && result.verdict === 'keep' && !rebaseline.changed
@@ -4010,9 +4017,11 @@ export class WikiService {
         await this.settleChangeset(tx, ownerId, challenge.changesetId);
         return true;
       }
-      if (!machine || (!amend && result.verdict !== 'retire') || deferred) return true;
-      if (amend && (!KIND_SPECS[entry.kind as WikiKind].amendable
-        || (result.verdict === 'amend' && (!changes.summary || validateWikiEntryChanges({ summary: changes.summary }, entry.kind as WikiKind, 'changes').length)))) return true;
+      if (!fixes || (!amend && result.verdict !== 'retire') || deferred) return true;
+      // A repair changes the anchors alone, which Re-confirm writes on every kind.
+      if (amend && ((!repair && !KIND_SPECS[entry.kind as WikiKind].amendable)
+        || (result.verdict === 'amend' && (!changes.summary || validateWikiEntryChanges({ summary: changes.summary }, entry.kind as WikiKind, 'changes').length))
+        || (repair && validateWikiEntryChanges({ anchors: anchorsWithoutChecks(repair) }, entry.kind as WikiKind, 'changes').length))) return true;
       if (!changesetId) {
         const row = await tx.wikiChangeset.create({ data: { ownerId, spaceId, jobId, origin: 'maintenance',
           rationale: 'Resolve challenges against the maintenance repository snapshot.', status: 'settled', decidedAt: new Date(),

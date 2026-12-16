@@ -69,8 +69,7 @@ final class DriveChatWiringTests: XCTestCase {
 
     // MARK: where the panel is (frames 1-4, 5-8)
 
-    /// iPad at a regular width and the Mac: the third column, in place of the empty detail (iPad) or the inspector
-    /// (Mac). iPhone and a compact iPad: the two-height sheet the round button opens.
+    /// iPad at a regular width and the Mac: the third column, in place of the empty detail (iPad). iPhone and a compact iPad: the two-height sheet the round button opens.
     func testTheThirdColumnOnIPadAndMacAndASheetOnIPhone() throws {
         let main = code(try source("Views/MainView.swift"))
         let detail = try slice(main, from: "struct SectionDetail: View {", to: "case .scheduled:")
@@ -190,60 +189,55 @@ final class DriveChatWiringTests: XCTestCase {
         XCTAssertTrue(mac.contains("app.driveChat?.commitShown(in: markScope)"))
     }
 
-    /// On a Mac a video plays over the whole window, as the web's viewer (board drive-mac-video-play, Q2 A): a plain
-    /// click, a double click, Space and the menu's Open all open it, and Esc closes it before anything under it.
-    func testMacVideoPlaysInTheFullWindowViewer() throws {
+    /// On a Mac a file opens over the whole window, as the web's viewer (boards drive-mac-video-play Q2 A,
+    /// drive-file-details 02 C): a plain click, a double click, Space and the menu's Open all open it, and Esc closes it before anything under it.
+    func testMacFilesOpenInTheFullWindowViewer() throws {
         let mac = code(try source("Views/DriveViews.swift"))
         XCTAssertTrue(mac.contains("clickToPlay.armed { model.view(entry) }"), "a plain click")
         let primary = try slice(mac, from: "} primaryAction: { ids in", to: ".onKeyPress(.space) {")
-        assertOrder(primary, ["} else if DriveLogic.isViewable(entry) {", "model.view(entry)"], "double click")
+        assertOrder(primary, ["if entry.isFolder {", "} else {", "model.view(entry)"], "double click")
         let space = try slice(mac, from: ".onKeyPress(.space) {", to: ".onKeyPress(.return)")
-        assertOrder(space, ["DriveLogic.isVideo(entry.name)", "model.view(entry)"], "Space")
+        assertOrder(space, ["entry.isFile else", "model.view(entry)"], "Space")
         let open = try slice(mac, from: "private func openFromMenu(", to: "private var header: some View")
         XCTAssertTrue(open.contains("model.view(entry)"), "the menu's Open")
         let viewer = try slice(mac, from: "struct DriveFileViewer: View {", to: "private func step(")
         assertOrder(viewer, ["DriveLogic.viewerFiles(model.rows)", "Button { model.viewing = nil }",
                              ".keyboardShortcut(.cancelAction)",
-                             "DriveVideoBox(model: model, entry: entry, inViewer: true)",
+                             "if !DriveLogic.hasPreview(entry.name) {",
+                             "DriveNoPreviewPage(model: model, entry: entry) { sharing = entry }",
+                             "DriveVideoBox(model: model, entry: entry)",
                              "DriveViewerPage(model: model, entry: entry)",
                              "DriveLogic.viewerCounter(", "pill(entry)"], "the viewer")
         let main = code(try source("Views/MainView.swift"))
         XCTAssertTrue(main.contains("DriveFileViewer(model: drive)"), "over the whole window")
     }
 
-    /// On a Mac a plain click on a folder's row opens it, and on a file with a preview opens the viewer, as the web's
-    /// row press does; neither just selects the row and shows its details. The menu's Open does the same.
-    func testMacPlainClickOpensAFolderOrAPreview() throws {
+    /// On a Mac a plain click on a folder's row opens it, and on a file opens the viewer, as the web's row press
+    /// does; neither just selects the row. The menu's Open does the same.
+    func testMacPlainClickOpensAFolderOrAFile() throws {
         let mac = code(try source("Views/DriveViews.swift"))
         let change = try slice(mac, from: ".onChange(of: model.selection) { _, selection in",
                                to: ".onChange(of: visibleMarkKeys, initial: true)")
         assertOrder(change, ["if entry.isFolder {", "clickToPlay.armed { model.open(folder: entry.id) }",
-                             "} else if DriveLogic.isViewable(entry) {", "clickToPlay.armed { model.view(entry) }"],
+                             "} else {", "clickToPlay.armed { model.view(entry) }"],
                     "a plain click")
         let open = try slice(mac, from: "private func openFromMenu(", to: "private var header: some View")
-        assertOrder(open, ["} else if DriveLogic.isViewable(entry) {", "model.view(entry)"], "the menu's Open")
+        assertOrder(open, ["if entry.isFolder {", "} else {", "model.view(entry)"], "the menu's Open")
     }
 
-    /// On a Mac, while the chat holds the third column, a file's details overlay the list's right side — 280 wide,
-    /// closed by ✕ or Esc, never for several rows — and stand beside the chat at 1760 or wider (frame 3).
-    func testMacDetailsOverlayTheListWhileTheChatIsOpen() throws {
+    /// On a Mac a file has no details column or card (owner, 2026-12-16): its name, size, writer and date are under it in
+    /// the viewer, and a link to a file opens it there (board drive-file-details 02, C).
+    func testMacFilesHaveNoDetails() throws {
         let mac = code(try source("Views/DriveViews.swift"))
-        let overlay = try slice(mac, from: ".overlay(alignment: .trailing) {", to: ".onChange(of: model.selection)")
-        assertOrder(overlay, ["if overlaysDetails {", "MacRightSidebarOverlay(width: 280, onDismiss: { overlayClosedFor = model.selection })",
-                              "DriveInspector(model: model)",
-                              "Button { overlayClosedFor = model.selection }",
-                              ".keyboardShortcut(model.viewing == nil ? .cancelAction : nil)"],
-                    "the overlay")
-        let rule = try slice(mac, from: "private var overlaysDetails: Bool {", to: "private var table: some View {")
-        assertOrder(rule, ["chat.presented, !chat.asSheet, model.selection.count == 1",
-                           "DriveChatLogic.detailsOverlay(chatOpen: true, windowWidth: Double(chat.windowWidth))"], "when it overlays")
+        let viewer = try slice(mac, from: "struct DriveFileViewer: View {", to: "private func step(")
+        XCTAssertFalse(mac.contains("DriveInspector"), "no details beside the list, or beside or over the file")
+        XCTAssertTrue(viewer.contains(".onChange(of: index == nil && (model.listing != nil || model.loadError != nil), initial: true)"),
+                      "a file a link names waits for its folder to be read")
         let main = code(try source("Views/MainView.swift"))
         let panel = try slice(main, from: "struct MacPagePanel: View {", to: "private var showsDetail: Bool")
-        assertOrder(panel, ["if !DriveChatLogic.detailsOverlay(chatOpen: true, windowWidth: Double(chat.windowWidth)),",
-                            "drive.selection.count == 1 {",
-                            "MacRightSidebarDocked(sizing: .fixed(280), radius: panelRadius)",
-                            "DriveDetailColumn()",
-                            "MacRightSidebarDocked(sizing: .resizable(width: driveChatWidthBinding, range: driveChatRange),"],
-                    "four columns at 1760 in the unified macOS right sidebar shell")
+        XCTAssertFalse(panel.contains("drive.selection"), "a selected row adds no column")
+        let model = code(try source("DriveModel.swift"))
+        let reveal = try slice(model, from: "func reveal(_ entry: DriveEntry) {", to: "private func go(to")
+        assertOrder(reveal, ["open(folder: entry.parentId)", "selection = [entry.id]", "if entry.isFile { viewing = entry.id }"], "a link")
     }
 }

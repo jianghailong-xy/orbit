@@ -36,7 +36,7 @@ const openaiRow: ProviderRow = {
   hasApiKey: true,
 };
 
-const CODEX_LINE = 'Sessions on Codex, OpenCode and PI hand this key to the CLI in its environment, where commands the agent runs can read it.';
+const CODEX_LINE = 'Sessions on Codex, OpenCode and Pi hand this key to the CLI in its environment, where commands the agent runs can read it.';
 const CLAUDE_LINE =
   'Sessions on Claude Code never get it: the key stays on the Orbit server, which sends their requests on. Their runner gets a token that works only for that session.';
 const SERVER_LINE = "Orbit's server uses it to test it when you connect.";

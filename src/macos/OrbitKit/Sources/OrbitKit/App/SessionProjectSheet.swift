@@ -10,26 +10,24 @@ public enum SessionProjectSheet {
     /// The project glyph the button draws beside its count.
     public static let glyph = "square.grid.2x2"
 
-    /// What a tap on a project row opens.
+    /// What a tap on a project row opens on a phone. A column shell (the iPad, the Mac) follows
+    /// `desktopRowTap` instead.
     public enum RowTap: Equatable, Sendable {
-        /// The member whose card the row's line says is waiting on you (owner 2026-11-14): pushed
-        /// over the list on a phone, and selected beside the project's page in a column shell.
+        /// The member whose card the row's line says is waiting on you (owner 2026-11-14), pushed
+        /// over the list.
         case waitingMember(Session)
-        /// The coordinator's conversation, pushed over the list (a phone only).
+        /// The coordinator's conversation, pushed over the list.
         case coordinator(Session)
-        /// The project's sessions page: a column shell's tap on any other row, and a phone's on a
-        /// row whose coordinator the app does not hold.
+        /// The project's sessions page: a row whose coordinator the app does not hold.
         case sessions
     }
 
     /// A row whose line says a member is waiting on you (the approval tone, aimed at a session
     /// other than the coordinator — the oldest waiting member, `SessionProjectGrouping`) opens that
     /// member, found among the row's members or the sessions the app holds; the row's own words
-    /// and the card are both in it. Every other row opens what it always did: the coordinator on a
-    /// phone (`push`, owner 2026-11-11, board 5), the project's page in a column shell.
-    public static func rowTap(_ row: SessionProjectRow, held: [Session] = [], push: Bool = true) -> RowTap {
+    /// and the card are both in it. Every other row opens the coordinator (owner 2026-11-11, board 5).
+    public static func rowTap(_ row: SessionProjectRow, held: [Session] = []) -> RowTap {
         if let member = waitingMember(row, held: held) { return .waitingMember(member) }
-        guard push else { return .sessions }
         return row.coordinator.map(RowTap.coordinator) ?? .sessions
     }
 
@@ -39,7 +37,7 @@ public enum SessionProjectSheet {
         return (row.members + held).first { $0.id == id }
     }
 
-    /// What a click on a project row opens on the Mac, matching web desktop
+    /// What a click on a project row opens in a column shell (the Mac and the iPad), matching web desktop
     /// (`WorkspaceView.openProjectRow`, owner 2026-11-11 / 2026-11-14 / 2026-11-16): the workspace's
     /// session list stays put, the conversation opens beside it, and the project's sessions sit in a
     /// column at the conversation's right edge.

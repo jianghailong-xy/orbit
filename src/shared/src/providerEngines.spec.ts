@@ -33,7 +33,7 @@ describe('engines', () => {
       dsh: 'DeepSeek Harness',
       cursor: 'Cursor CLI',
       grok: 'Grok Build',
-      pi: 'PI',
+      pi: 'Pi',
     });
     for (const engine of ALL_ENGINES) expect(isEngine(engine)).toBe(true);
     expect(isEngine('deepseek-harness')).toBe(false);
@@ -65,7 +65,7 @@ describe('credentialEngines', () => {
     expect(credentialEngines({ kind: 'pool', engine: AgentProvider.CLAUDE, ownLogin: true }, on)).toEqual(['claude']);
   });
 
-  it('runs a key on its dialect’s own engine first, then OpenCode and PI', () => {
+  it('runs a key on its dialect’s own engine first, then OpenCode and Pi', () => {
     expect(credentialEngines(GLM)).toEqual(['claude', 'opencode', 'pi']);
     expect(credentialEngines(key('codex', 'openai', 'https://api.openai.com/v1'))).toEqual(['codex', 'opencode', 'pi']);
     expect(credentialEngines(key('kimi', 'moonshot', 'https://api.moonshot.ai/v1'))).toEqual(['kimi', 'opencode', 'pi']);

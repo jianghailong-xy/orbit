@@ -97,7 +97,7 @@ func piAgentMCPServer(name string, entry map[string]interface{}) (map[string]int
 	}
 	url := firstString(entry, "url")
 	if transport := strings.ToLower(firstString(entry, "type", "transport")); transport == "sse" {
-		return nil, fmt.Errorf("PI_MCP_UNSUPPORTED: SSE MCP server %q is not supported by PI; use its streamable HTTP endpoint", name)
+		return nil, fmt.Errorf("PI_MCP_UNSUPPORTED: SSE MCP server %q is not supported by Pi; use its streamable HTTP endpoint", name)
 	}
 	if !strings.HasPrefix(url, "https://") && !strings.HasPrefix(url, "http://") {
 		return nil, fmt.Errorf("PI_MCP_INVALID: MCP server %q names neither an absolute command nor an HTTP URL", name)

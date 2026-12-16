@@ -219,7 +219,7 @@ test('T3 provider-engine API on PostgreSQL', { timeout: 600_000 }, async (t) => 
     await ranAndFailed(session.id);
     const refused = await refusal(resume(owner, session.id, { provider: glm.slug }));
     assert.equal(refused.code, 'PROVIDER_ENGINE_INCOMPATIBLE');
-    assert.equal(refused.message, `provider "${glm.slug}" cannot run on DeepSeek Harness; it runs on Claude Code, OpenCode, PI`);
+    assert.equal(refused.message, `provider "${glm.slug}" cannot run on DeepSeek Harness; it runs on Claude Code, OpenCode, Pi`);
     assert.deepEqual(await stored(session.id), { engine: AgentProvider.DSH, provider: second.slug, providerBuiltin: false });
   });
 
@@ -259,11 +259,11 @@ test('T3 provider-engine API on PostgreSQL', { timeout: 600_000 }, async (t) => 
     const subscription = await connect(owner, 'anthropic', { apiKey: SUBSCRIPTION_TOKEN });
     const gemini = await connect(owner, 'gemini');
     for (const [engine, key, message, engines] of [
-      [AgentProvider.DSH, glm.slug, `provider "${glm.slug}" cannot run on DeepSeek Harness; it runs on Claude Code, OpenCode, PI`,
+      [AgentProvider.DSH, glm.slug, `provider "${glm.slug}" cannot run on DeepSeek Harness; it runs on Claude Code, OpenCode, Pi`,
         [AgentProvider.CLAUDE, AgentProvider.OPENCODE, AgentProvider.PI]],
       [AgentProvider.OPENCODE, subscription.slug, `provider "${subscription.slug}" cannot run on OpenCode; it runs on Claude Code`,
         [AgentProvider.CLAUDE]],
-      [AgentProvider.CLAUDE, gemini.slug, `provider "${gemini.slug}" cannot run on Claude Code; it runs on Antigravity CLI, OpenCode, PI`,
+      [AgentProvider.CLAUDE, gemini.slug, `provider "${gemini.slug}" cannot run on Claude Code; it runs on Antigravity CLI, OpenCode, Pi`,
         [AgentProvider.ANTIGRAVITY, AgentProvider.OPENCODE, AgentProvider.PI]],
     ] as const) {
       const refused = await refusal(create(at, { engine, provider: key }));
@@ -291,7 +291,7 @@ test('T3 provider-engine API on PostgreSQL', { timeout: 600_000 }, async (t) => 
     assert.deepEqual(await stored(session.id), { engine: AgentProvider.CLAUDE, provider: AgentProvider.CLAUDE, providerBuiltin: true });
     // A key, or a sign-in, of another engine: refused, the session where it was.
     const onCodexKey = await refusal(sessions.updateConfig(owner, session.id, { provider: codexKey.slug } as never));
-    assert.equal(onCodexKey.message, `provider "${codexKey.slug}" cannot run on Claude Code; it runs on Codex, OpenCode, PI`);
+    assert.equal(onCodexKey.message, `provider "${codexKey.slug}" cannot run on Claude Code; it runs on Codex, OpenCode, Pi`);
     const onCodexLogin = await refusal(sessions.updateConfig(owner, session.id, { provider: AgentProvider.CODEX } as never));
     assert.equal(onCodexLogin.message, 'provider "codex" cannot run on Claude Code; it runs on Codex');
     // Another engine, however it is asked for.
@@ -409,7 +409,7 @@ test('T3 provider-engine API on PostgreSQL', { timeout: 600_000 }, async (t) => 
     assert.equal(refused.code, 'PROVIDER_ENGINE_INCOMPATIBLE');
     // An update: the engine alone is checked against the provider kept; null clears one pin only.
     assert.equal((await refusal(tasks.update(owner, providerOnly.id, { engine: AgentProvider.CLAUDE } as never))).message,
-      `provider "${codexKey.slug}" cannot run on Claude Code; it runs on Codex, OpenCode, PI`);
+      `provider "${codexKey.slug}" cannot run on Claude Code; it runs on Codex, OpenCode, Pi`);
     await tasks.update(owner, providerOnly.id, { engine: AgentProvider.OPENCODE } as never);
     assert.deepEqual(await pins(providerOnly.id), { engine: AgentProvider.OPENCODE, provider: codexKey.slug, model: null });
     await tasks.update(owner, providerOnly.id, { engine: null } as never);

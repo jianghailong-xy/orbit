@@ -53,8 +53,16 @@ function signupLineFor(methods: SignInMethods | null): string | null {
   return null;
 }
 
+/**
+ * The email of this browser's last password sign-in, prefilled on the next visit (iPhone LoginView
+ * remembers it the same way). Only the email: never the password, and nothing for Apple or Google.
+ */
+export const REMEMBERED_EMAIL_KEY = 'orbit_login_email';
+
 export function LoginPage() {
-  const [email, setEmail] = useState('');
+  // Read once: with an email already there, the password is the only field left to type.
+  const [remembered] = useState(() => localStorage.getItem(REMEMBERED_EMAIL_KEY) ?? '');
+  const [email, setEmail] = useState(remembered);
   const [password, setPassword] = useState('');
   const [showsPassword, setShowsPassword] = useState(false);
   const [busy, setBusy] = useState(false);
@@ -207,6 +215,7 @@ export function LoginPage() {
     try {
       const res = await api<AuthResponse>('/auth/login', { method: 'POST', body: { email, password } });
       setSession(res);
+      localStorage.setItem(REMEMBERED_EMAIL_KEY, email);
       const next = new URLSearchParams(window.location.search).get('next');
       // Back to the page that sent the visitor here (`next`), else land at the root and let
       // <DefaultLanding> resolve the destination — the first workspace's session list, or
@@ -241,7 +250,7 @@ export function LoginPage() {
               name="email"
               autoComplete="username"
               placeholder="you@example.com"
-              autoFocus
+              autoFocus={!remembered}
               value={email}
               onChange={(e) => setEmail(e.target.value)}
             />
@@ -254,6 +263,7 @@ export function LoginPage() {
                 name="password"
                 autoComplete="current-password"
                 placeholder="Enter your password"
+                autoFocus={Boolean(remembered)}
                 value={password}
                 onChange={(e) => setPassword(e.target.value)}
               />

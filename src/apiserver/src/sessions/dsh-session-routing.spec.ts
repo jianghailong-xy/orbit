@@ -252,8 +252,8 @@ test('dsh compatibility: Claude and Harness histories switch between DeepSeek ke
   // Onto a key its engine cannot run, it is refused, naming the engines that key runs on, and nothing is written:
   // DeepSeek Harness runs on DeepSeek keys only, Claude Code on no OpenAI Responses key.
   for (const direction of [
-    { provider: 'dsh', providerBuiltin: true, target: 'glm', engine: 'DeepSeek Harness', runsOn: 'Claude Code, OpenCode, PI' },
-    { provider: 'deepseek', providerBuiltin: false, target: 'openai-key', engine: 'Claude Code', runsOn: 'Codex, OpenCode, PI' },
+    { provider: 'dsh', providerBuiltin: true, target: 'glm', engine: 'DeepSeek Harness', runsOn: 'Claude Code, OpenCode, Pi' },
+    { provider: 'deepseek', providerBuiltin: false, target: 'openai-key', engine: 'Claude Code', runsOn: 'Codex, OpenCode, Pi' },
   ]) {
     for (const operation of ['resume', 'config']) {
       const fixture = historyFixture([providerRow('deepseek'), glm, codexKey], {

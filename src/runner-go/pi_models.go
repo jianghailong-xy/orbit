@@ -40,7 +40,7 @@ func piByokModels(raw string) (data []byte, keys []string, err error) {
 		Providers map[string]map[string]interface{} `json:"providers"`
 	}
 	if err := json.Unmarshal([]byte(raw), &doc); err != nil || len(doc.Providers) == 0 {
-		return nil, nil, errors.New("PI_KEY_INVALID: the PI key configuration Orbit sent is not a models.json with a provider")
+		return nil, nil, errors.New("PI_KEY_INVALID: the Pi key configuration Orbit sent is not a models.json with a provider")
 	}
 	for name, provider := range doc.Providers {
 		if !strings.HasPrefix(name, "orbit-") || !piProviderNamePattern.MatchString(name) {
@@ -138,7 +138,7 @@ func preparePiAgentDir(job *ClaimedSession, agentDir string) error {
 		}
 		// A link, not a copy: PI refreshes a sign-in's tokens in place, and locks the file it resolves to.
 		if err := os.Symlink(target, filepath.Join(agentDir, name)); err != nil {
-			return fmt.Errorf("PI_CONFIG_UNAVAILABLE: cannot link the runner's PI %s: %w", name, err)
+			return fmt.Errorf("PI_CONFIG_UNAVAILABLE: cannot link the runner's Pi %s: %w", name, err)
 		}
 	}
 	// The runner's default model, and nothing else of its settings: tools, shell, packages and MCP stay Orbit's.

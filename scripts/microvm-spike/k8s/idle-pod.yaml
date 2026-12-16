@@ -1,0 +1,88 @@
+# The idle-CPU and idle-memory test: @COUNT@ Cloud Hypervisor runners in one Pod holding one KVM slot (/dev/kvm serves
+# any number of VMs), each with its own storage daemon (/run/orbit-microvm-spike/iN) and its own passt. The security
+# shape is clh-pod.yaml's. Placeholders (spike.sh idle-up): @IMAGE@ @COUNT@ @MEM@ @ROOT@ @GUEST_ARGS@
+apiVersion: v1
+kind: Pod
+metadata:
+  name: spike-idle
+  namespace: orbit-microvm-spike
+  labels:
+    app.kubernetes.io/name: orbit-microvm-spike
+    orbit.dev/spike-pod: idle
+spec:
+  nodeSelector:
+    kubernetes.io/hostname: workstation
+  restartPolicy: Never
+  terminationGracePeriodSeconds: 60
+  automountServiceAccountToken: false
+  enableServiceLinks: false
+  dnsPolicy: ClusterFirst
+  securityContext:
+    runAsNonRoot: true
+    runAsUser: 10001
+    runAsGroup: 10001
+    fsGroup: 10001
+    supplementalGroups: [105]
+    seccompProfile:
+      type: RuntimeDefault
+  containers:
+  - name: net
+    image: @IMAGE@
+    imagePullPolicy: Never
+    command:
+    - /bin/sh
+    - -c
+    - |
+      for i in $(seq 1 @COUNT@); do
+        passt --vhost-user --foreground --quiet --ipv4-only --socket /run/vm/passt-$i.sock --address 10.0.2.15 \
+          --netmask 24 --gateway 10.0.2.2 --no-map-gw --tcp-ports none --udp-ports none --no-dhcp --no-dhcpv6 \
+          --no-ndp --no-ra --dns-forward 10.0.2.3 --one-off &
+      done
+      wait
+    resources:
+      requests: {cpu: 5m, memory: 64Mi}
+      limits: {memory: 1Gi}
+    securityContext:
+      allowPrivilegeEscalation: false
+      readOnlyRootFilesystem: true
+      capabilities: {drop: [ALL]}
+      seccompProfile: {type: Localhost, localhostProfile: profiles/orbit-win-passt.json}
+      appArmorProfile: {type: Localhost, localhostProfile: orbit-win-passt}
+    volumeMounts:
+    - {name: vm, mountPath: /run/vm}
+  - name: vmm
+    image: @IMAGE@
+    imagePullPolicy: Never
+    command:
+    - /bin/sh
+    - -c
+    - |
+      for i in $(seq 1 @COUNT@); do
+        VM_NAME=vm$i BLK_SOCKET=/run/orbit-blk/i$i/blk.sock NET_SOCKET=/run/vm/passt-$i.sock \
+          /opt/spike-scripts/launcher.sh &
+      done
+      wait
+    env:
+    - {name: VCPUS, value: "2"}
+    - {name: MEM, value: "@MEM@"}
+    - {name: ROOT, value: "@ROOT@"}
+    - {name: GUEST_ARGS, value: "@GUEST_ARGS@"}
+    resources:
+      requests: {cpu: 10m, memory: 1Gi, devices.kubevirt.io/kvm: "1"}
+      # 12 GiB bounds what eight idle guests can take from .3 (no swap, about 24 GiB available on 2026-12-15).
+      limits: {cpu: "4", memory: 12Gi, devices.kubevirt.io/kvm: "1"}
+    securityContext:
+      allowPrivilegeEscalation: false
+      readOnlyRootFilesystem: true
+      capabilities: {drop: [ALL]}
+    volumeMounts:
+    - {name: vm, mountPath: /run/vm}
+    - {name: blk, mountPath: /run/orbit-blk, readOnly: true}
+    - {name: scripts, mountPath: /opt/spike-scripts, readOnly: true}
+  volumes:
+  - name: vm
+    emptyDir: {medium: Memory, sizeLimit: 32Mi}
+  - name: blk
+    hostPath: {path: /run/orbit-microvm-spike, type: Directory}
+  - name: scripts
+    configMap: {name: spike-scripts, defaultMode: 0555}
