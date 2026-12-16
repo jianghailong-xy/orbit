@@ -6,9 +6,9 @@ import { useEffect, useRef, useState, type RefObject } from 'react';
  * WHY ONE MODULE
  * --------------
  * Enter confirms the primary action. Chat about this has no shortcut; the approval card's always
- * allow and the project settlement card's delegation keep their ⌘/Ctrl chord, and the two cards
- * whose primary press is hard to take back — `Merge to main` and `Approve & re-seal` — take the
- * chord for it instead of the bare key. The same predicate leaves every key to a focused field with
+ * allow and the project settlement card's delegation keep their ⌘/Ctrl chord, and `Merge to main`,
+ * whose primary press is hard to take back, takes the chord for it instead of the bare key
+ * (`Approve & re-seal` took it too until the owner gave it Enter on 2026-12-16). The same predicate leaves every key to a focused field with
  * text and the bare key to a focused element whose own Enter activates it. An empty field has no
  * typing to protect, so the card can still answer.
  *
