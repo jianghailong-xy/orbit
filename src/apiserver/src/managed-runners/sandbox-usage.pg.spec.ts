@@ -10,7 +10,8 @@
  *   (2) a run across a month's end is split there (UTC), a run still going counts up to now, a delete while it runs
  *       ends it, and the months are the current one first with the account's total and each sandbox's share; this
  *       month's days are split at UTC midnight the same way;
- *   (3) a run that ends by itself (its Pod killed at its memory limit) ends at that moment;
+ *   (3) a run that ends by itself (its Pod killed at its memory limit) ends at that moment, as Kubernetes recorded it,
+ *       not when the apiserver saw it;
  *   (4) the figure is recorded, not sampled: another apiserver of the deployment, started later, answers the same;
  *   (5) the history is every line in order (created, each stop with its reason, each wake, the delete with its date)
  *       and the list keeps a deleted sandbox;
@@ -149,14 +150,15 @@ test('sandbox core-hours and history, from recorded runs', { skip: !URL, concurr
     assert.deepEqual((await control.usage(me, w.clock.now)).months.map((month) => [month.month, month.coreHours]), [['2027-02', 0], ['2027-01', 2.25], ['2026-12', 4]]);
   });
 
-  await t.test('(3) a run that ends by itself ends when that is seen', async () => {
+  await t.test('(3) a run that ends by itself ends when its Pod ended, not when that is seen', async () => {
     const w = await sandboxWorld(db);
     const accountId = await w.account();
     at(w, '2026-12-05T08:00:00.000Z');
     await ready(w);
     const sandbox = await w.running(accountId, null);
-    at(w, '2026-12-05T08:20:00.000Z');
-    w.cluster.stopPod(sandboxRunPodName(sandbox.id), 137, 'OOMKilled');
+    w.cluster.stopPod(sandboxRunPodName(sandbox.id), 137, 'OOMKilled', new Date('2026-12-05T08:20:00.000Z'));
+    // The apiserver sees it 40 minutes later (it was down): those 40 minutes are not billed.
+    at(w, '2026-12-05T09:00:00.000Z');
     const stopped = await w.drive(sandbox.id, 'STOPPED');
     assert.equal(stopped.stopReason, 'OUT_OF_MEMORY');
     assert.deepEqual(await runsOf(sandbox.id), [[1000, '2026-12-05T08:00:00.000Z', '2026-12-05T08:20:00.000Z']]);

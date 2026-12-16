@@ -1,6 +1,7 @@
 /**
  * Core-hours (docs/sandbox-design.md §9): CPU cores requested × hours running, summed from each run's recorded
- * interval (`managed_sandbox_run`: from RUNNING or SEEDING to the moment its stop is recorded), never sampled, so the
+ * interval (`managed_sandbox_run`: from RUNNING or SEEDING to the moment its stop is recorded, or its Pod's own end
+ * for one that ended by itself), never sampled, so the
  * figure is the same after an apiserver restart. A run with no end is still going and counts up to `now`. A run that
  * crosses a month's end is split there: calendar months are UTC's. This month is also split by UTC day, for the day
  * chart of Settings → Sandboxes (docs/mocks/sandboxes-page-rethink board 03).

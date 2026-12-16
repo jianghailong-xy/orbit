@@ -943,8 +943,10 @@ export class SandboxLifecycle {
     const breach = row.kind === 'WINDOWS' ? !!pod && windowsReason(pod) === 'NETWORK_UNCONFINED' : detail?.includes('NETWORK_UNCONFINED');
     const reason: ManagedSandboxStopReason = breach ? 'NETWORK_UNCONFINED' : pod && oomKilled(pod) ? 'OUT_OF_MEMORY' : 'LOST';
     const now = this.now();
+    // Its run is billed to the moment its Pod ended, when Kubernetes says when, not to the moment this step saw it.
+    const ended = pod ? podEndedAt(pod, row.runStartedAt, now) : now;
     const moved = await inSandboxAccount(this.prisma, row.accountId, async tx => {
-      if (!(await this.stopIn(tx, row, reason, now))) return false;
+      if (!(await this.stopIn(tx, row, reason, now, ended))) return false;
       if (detail) await tx.managedSandbox.update({ where: { id: row.id }, data: { failure: detail.slice(0, 4000), ...(breach && { networkBreachAt: now }) } });
       return true;
     });
@@ -1308,9 +1310,10 @@ export class SandboxLifecycle {
 
   /**
    * A stop is recorded, in the account's transaction: STOPPING for `reason`, its line of history written, and its run,
-   * if it had started one, ended here: core-hours count a run up to the moment its stop is recorded.
+   * if it had started one, ended here: core-hours count a run up to the moment its stop is recorded, or to `runEndedAt`
+   * for a run whose Pod had already ended by itself.
    */
-  private async stopIn(tx: Prisma.TransactionClient, row: ManagedSandbox, reason: ManagedSandboxStopReason, now: Date): Promise<boolean> {
+  private async stopIn(tx: Prisma.TransactionClient, row: ManagedSandbox, reason: ManagedSandboxStopReason, now: Date, runEndedAt = now): Promise<boolean> {
     const queued = row.state === 'QUEUED';
     const moved = await this.move(tx, row, {
       state: 'STOPPING',
@@ -1323,7 +1326,7 @@ export class SandboxLifecycle {
     if (queued) await this.queueEndedIn(tx, row, 'CANCELLED', now);
     await recordSandboxEvent(tx, { sandboxId: row.id, kind: 'STOPPED', stopReason: reason, at: now });
     if (isEphemeralSandbox(row.kind)) await this.endExecs(tx, row.id, execEndOf(reason), now);
-    await closeSandboxRun(tx, row.id, now);
+    await closeSandboxRun(tx, row.id, runEndedAt);
     return true;
   }
 
@@ -2054,6 +2057,20 @@ function stopReasonOfPurge(reason: ManagedSandboxPurgeReason): ManagedSandboxSto
 export function oomKilled(pod: Pod): boolean {
   const all = [...(pod.status?.initContainerStatuses ?? []), ...(pod.status?.containerStatuses ?? [])];
   return pod.status?.reason === 'OOMKilled' || all.some((c) => c.state?.terminated?.reason === 'OOMKilled');
+}
+
+/**
+ * When a run Pod that ended by itself stopped holding its compute: the last of its containers' recorded ends, or for one
+ * being deleted under it, the moment its deletion takes effect. A time Kubernetes does not give, or one outside the run
+ * (before `runStartedAt` or after `now`, as a skewed clock would give), is `now`, the moment the end was seen.
+ */
+export function podEndedAt(pod: Pod, runStartedAt: Date | null, now: Date): Date {
+  const ends = (pod.status?.containerStatuses ?? []).map((c) => c.state?.terminated?.finishedAt);
+  const at = pod.status?.phase === 'Succeeded' || pod.status?.phase === 'Failed'
+    ? (ends.every(Boolean) && ends.length > 0 ? Math.max(...ends.map((end) => Date.parse(end!))) : NaN)
+    : Date.parse(pod.metadata.deletionTimestamp ?? '');
+  if (Number.isNaN(at) || at > now.getTime() || (runStartedAt && at < runStartedAt.getTime())) return now;
+  return new Date(at);
 }
 
 /** What a Pod that ended said of itself: the exit, the reason and the termination message. */
