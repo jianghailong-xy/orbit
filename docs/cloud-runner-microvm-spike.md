@@ -295,9 +295,40 @@ unmapped). The end is the runner's first `online` log line.
 - **The VM pays in CPU what it does not pay in time.** The same install cost .3 about 38% more CPU in the VM. The wall
   time hides it because the install mostly waits for storage. On a faster Ceph, more of it would show.
 
-**Web suite** PENDING
+**Web suite**: a fixed twelfth of it (`npm test -- --shard=1/12`: 69 files, 1,096 tests). All 819 files are too many:
+in 20 minutes, the runc Pod finished 252 of them.
 
-**Go** PENDING
+| Pair | runc | VM | VM / runc | CPU time, VM / runc |
+| --- | --- | --- | --- | --- |
+| 1, nothing cached | 904.8 s | 508.4 s | 0.56 | 1.14 |
+| 2, not counted | 477.5 s | 159.5 s | (0.33) | (0.80) |
+| 3, not counted | failed at 896 s | 336.1 s | | |
+
+- Pair 2 did not run side by side: runc's run began 90 s late, and the owner-approved clean-up of .3's disk
+  (03:01:16–03:07Z) fell on most of it.
+- In pair 3, four of runc's 69 files never ran. Their test workers did not start within vitest's 60 s.
+- Every other run passed all 1,096 tests.
+
+PENDING: more pairs
+
+**Go**: every test binary of `src/runner-go` built from an empty build cache (`go test -count=1 -run '^$' ./...`).
+
+| Pair | runc | VM | VM / runc | CPU time, VM / runc |
+| --- | --- | --- | --- | --- |
+| 1, nothing cached | 333.2 s | 310.1 s | 0.93 | 1.11 |
+| 2 | 590.7 s | 222.9 s | 0.38 | 1.06 |
+| 3 | 604.0 s | 255.6 s | 0.42 | 1.22 |
+
+PENDING: the fourth pair, and the tests themselves
+
+**Why the VM is faster here.** It is not that a VM runs code faster: its CPU time is higher in every fair pair. The
+difference is who owns the file cache.
+- A runc runner's cache belongs to the host, and .3 takes it back even with memory to spare. PENDING: the numbers.
+- So runc kept reading the same files from Ceph. In the Go compile's second pair it read 754 MiB, and the VM 147 MiB.
+- A VM's cache is guest memory, which the host cannot take. The time it saves here is paid for in memory, which is
+  what gate 1 measures.
+- On a host with memory to spare and quiet storage, expect the VM to be slower than runc by some part of its extra CPU
+  time. PENDING: a calm series.
 
 **fsync** PENDING
 
@@ -428,12 +459,11 @@ HPC's background jobs first, and a phase's driver would have died with them.
       passes in the 4 GiB runc Pod (bgj_a6fa726381f3).
       - The job that ran it (bgj_1c4e4f09ac17) did not print that log line. An unrelated OOM on HPC killed the job
         first, and the log line was read from the guest by hand at 05:38Z.
-    - With 4.5 GiB (MemTotal 4427 MiB), the build passed. The guest's lowest MemAvailable during it was 193 MiB,
-      with no OOM kill (bgj_2e7c29a33fd7).
-    - The timed window's guests have 4.5 GiB. Every timed step records its tightest memory: the guest's lowest
-      MemAvailable, and the runc container's cgroup peak.
-    - So the most a building runner can hold is 0.5 GiB higher as a VM than as a runc Pod. How much the host
-      actually holds is what gate 1 measures.
+    - With 4.5 GiB (MemTotal 4427 MiB), the build passes, but barely. In the timed window, with both CPUs working, the
+      guest's lowest MemAvailable was 47, 194 and 269 MiB in three runs (bgj_b91eb1bdbe21). runc's Pod sat at its 4 GiB
+      limit in the same build, 3.8 GiB of it the build's own memory rather than file cache.
+    - So the same build needs about 5 GiB in a VM, or some swap inside the guest (zram), to have runc's margin.
+    - A building VM held up to 4.8 GiB on the host in that build, and the runc Pod 4.1 GiB.
 14. **The guest never flushes its disk, and turning that on from inside ends the VM.**
     - qemu-storage-daemon offers the guest flushes, but says the disk has no write cache (`wce` starts at 0, in 7.2.22
       and in QEMU's master today). So the guest kernel drops every flush. PENDING: the count.
