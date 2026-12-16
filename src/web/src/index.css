@@ -11566,6 +11566,22 @@ button.chat-jump-start:focus-visible {
   border-radius: 8px;
   background: #fff;
 }
+.file-preview-styles-note {
+  flex: none;
+  padding: 6px 10px;
+  border: 1px solid var(--warning-border);
+  border-radius: 6px;
+  background: var(--warning-bg);
+  color: var(--text-1);
+  font-size: 12.5px;
+  line-height: 1.45;
+}
+.html-panel-styles-note {
+  margin-top: 12px;
+}
+.chat-html-preview-styles-note {
+  margin-bottom: 10px;
+}
 .chat-html-preview-state {
   padding: 24px 0;
   color: var(--text-secondary);
