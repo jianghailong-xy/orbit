@@ -22,6 +22,10 @@ private struct WikiChatWideKey: EnvironmentKey {
     static let defaultValue = false
 }
 
+private struct WikiChatBesideShellKey: EnvironmentKey {
+    static let defaultValue = false
+}
+
 extension EnvironmentValues {
     /// Whether the view is inside a wiki chat's panel: a card's way to another page folds a phone's sheet first.
     var inWikiChatPanel: Bool {
@@ -40,6 +44,13 @@ extension EnvironmentValues {
     var wikiChatWide: Bool {
         get { self[WikiChatWideKey.self] }
         set { self[WikiChatWideKey.self] = newValue }
+    }
+
+    /// Set by the iPad's wide shell, which draws the chat as a card beside its split view (`WikiChatSideCard`):
+    /// there the chat is never a sheet, whatever size class the narrowed page column reports.
+    var wikiChatBesideShell: Bool {
+        get { self[WikiChatBesideShellKey.self] }
+        set { self[WikiChatBesideShellKey.self] = newValue }
     }
 }
 
@@ -148,14 +159,13 @@ struct WikiChatHost: ViewModifier {
     @Environment(AppModel.self) private var model
     #if os(iOS)
     @Environment(\.horizontalSizeClass) private var hSize
+    @Environment(\.wikiChatBesideShell) private var besideShell
     #endif
     @State private var detent: PresentationDetent = .medium
-    /// The width the Wiki has, the column included: what the column's width is a share of (owner 11-11).
-    @State private var available: CGFloat = 1440
 
     private var compact: Bool {
         #if os(iOS)
-        return hSize == .compact
+        return hSize == .compact && !besideShell
         #else
         return false
         #endif
@@ -210,7 +220,6 @@ struct WikiChatHost: ViewModifier {
                 }
             }
             .animation(.snappy(duration: 0.25), value: chat.presented)
-            .onGeometryChange(for: CGFloat.self, of: { $0.size.width }) { width in available = width }
             .task(id: space.id) {
                 await chat.load(spaceID: space.id)
                 // Board 45: where the panel is the third column, a Wiki page opens with it shown.
@@ -277,12 +286,9 @@ struct WikiChatHost: ViewModifier {
                         .presentationDragIndicator(.visible)
                 }
         } else {
-            let panel = WikiChatPanel(chat: chat, scope: space.id, compact: false)
+            // The iPad's shell draws the panel as its own card beside the split view (`WikiChatSideCard`), as the
+            // Mac's does beside its page panel, so the page's toolbar stays over the page.
             content
-                .inspector(isPresented: Binding(get: { chat.presented }, set: { if !$0 { chat.closeByOwner() } })) {
-                    panel.inspectorColumnWidth(min: CGFloat(WikiChatLogic.Column.min), ideal: CGFloat(WikiChatLogic.Column.ideal(Double(available))),
-                                           max: CGFloat(WikiChatLogic.Column.max(Double(available))))
-                }
         }
         #else
         // macOS renders the Wiki chat in MacPagePanel's unified MacRightSidebar shell
@@ -291,6 +297,35 @@ struct WikiChatHost: ViewModifier {
         #endif
     }
 }
+
+#if os(iOS)
+/// The iPad's wiki chat beside the whole split view, as the web and the Mac draw their right sidebar: a rounded
+/// `--bg-raised` card on the canvas, its head at the top of the window, its type at the web's smaller sizes —
+/// three Dynamic Type steps under the reader's own (Large's 17pt body becomes 14), so a larger choice still grows it.
+struct WikiChatSideCard: View {
+    let chat: WikiChatModel
+    let space: WikiSpace
+    let width: CGFloat
+    @Environment(\.dynamicTypeSize) private var typeSize
+
+    private var smaller: DynamicTypeSize {
+        let sizes = DynamicTypeSize.allCases
+        let index = sizes.firstIndex(of: typeSize) ?? 0
+        return sizes[max(0, index - 3)]
+    }
+
+    var body: some View {
+        let shape = RoundedRectangle(cornerRadius: 12, style: .continuous)
+        WikiChatPanel(chat: chat, scope: space.id, compact: false)
+            .dynamicTypeSize(smaller)
+            .clipShape(shape)
+            .overlay(shape.strokeBorder(WikiChatInk.borderSubtle))
+            .frame(width: width)
+            .padding(.vertical, 8)
+            .padding(.trailing, 8)
+    }
+}
+#endif
 
 extension View {
     /// The wiki chat on this page: its button, its panel, and the line a rewrite floats (`WikiChatHost`).

@@ -69,38 +69,50 @@ struct MainView: View {
         @Bindable var model = model
         Group {
             #if os(iOS)
-            NavigationSplitView(columnVisibility: $columnVisibility) {
-                sidebar
-                    // Wide enough that a workspace and its runner both survive: two rows can share a
-                    // name ("orbit" on two different runners) and the runner is what tells them apart,
-                    // so truncating it costs the only distinguishing text on the row.
-                    .navigationSplitViewColumnWidth(min: 260, ideal: 320, max: 360)
-            } content: {
-                SectionContent(section: model.selectedSection)
-                    .orbitPaneBackground()
-                    // The regular-iPad session column carries a visible three-way scope control and
-                    // two-line rows — but SwiftUI reads *this column's own* width for the size class
-                    // the column sees. At the previous 330 ideal it settled near 282pt and reported
-                    // `.compact`, which quietly routed the column through the iPhone layout: large
-                    // title instead of inline, no scope control, iPhone row density. Ask for width
-                    // that clears the regular threshold, and leave SwiftUI free to collapse the split
-                    // when the window narrows.
-                    .navigationSplitViewColumnWidth(min: 320, ideal: 420, max: 480)
-            } detail: {
-                // The page is kept mounted under the task, so the conversation's scroll position and
-                // its live transcript are exactly what closing returns to. Over an active conversation
-                // on a roomy iPad window, the task docks as a trailing column beside the conversation
-                // (`AgentConsoleDetail`) instead of covering it; narrow windows and other pages keep
-                // the overlay here.
-                let dockedTask = iPadTaskSidebarDocked
-                ZStack {
-                    SectionDetail(section: model.selectedSection)
-                        .environment(\.iPadTaskSidebarWidth, iPadTaskSidebarWidth)
+            // The wiki chat's card stands beside the whole split view, not inside the page's column, so the page's
+            // toolbar stays over the page and the chat's head is the top of its card (the web's and the Mac's).
+            HStack(spacing: 0) {
+                NavigationSplitView(columnVisibility: $columnVisibility) {
+                    sidebar
+                        // Wide enough that a workspace and its runner both survive: two rows can share a
+                        // name ("orbit" on two different runners) and the runner is what tells them apart,
+                        // so truncating it costs the only distinguishing text on the row.
+                        .navigationSplitViewColumnWidth(min: 260, ideal: 320, max: 360)
+                } content: {
+                    SectionContent(section: model.selectedSection)
                         .orbitPaneBackground()
-                        .accessibilityHidden(model.taskOverPageID != nil && !dockedTask)
-                    if model.taskOverPageID != nil && !dockedTask { TaskOverPagePanel() }
+                        // The regular-iPad session column carries a visible three-way scope control and
+                        // two-line rows — but SwiftUI reads *this column's own* width for the size class
+                        // the column sees. At the previous 330 ideal it settled near 282pt and reported
+                        // `.compact`, which quietly routed the column through the iPhone layout: large
+                        // title instead of inline, no scope control, iPhone row density. Ask for width
+                        // that clears the regular threshold, and leave SwiftUI free to collapse the split
+                        // when the window narrows.
+                        .navigationSplitViewColumnWidth(min: 320, ideal: 420, max: 480)
+                } detail: {
+                    // The page is kept mounted under the task, so the conversation's scroll position and
+                    // its live transcript are exactly what closing returns to. Over an active conversation
+                    // on a roomy iPad window, the task docks as a trailing column beside the conversation
+                    // (`AgentConsoleDetail`) instead of covering it; narrow windows and other pages keep
+                    // the overlay here.
+                    let dockedTask = iPadTaskSidebarDocked
+                    ZStack {
+                        SectionDetail(section: model.selectedSection)
+                            .environment(\.iPadTaskSidebarWidth, iPadTaskSidebarWidth)
+                            .environment(\.wikiChatBesideShell, true)
+                            .orbitPaneBackground()
+                            .accessibilityHidden(model.taskOverPageID != nil && !dockedTask)
+                        if model.taskOverPageID != nil && !dockedTask { TaskOverPagePanel() }
+                    }
+                }
+                if let open = iPadWikiChat {
+                    WikiChatSideCard(chat: open.chat, space: open.space,
+                                     width: CGFloat(WikiChatLogic.Column.ideal(Double(windowWidth))))
+                        .transition(.move(edge: .trailing).combined(with: .opacity))
                 }
             }
+            .background(Color(uiColor: .systemGroupedBackground))
+            .animation(.snappy(duration: 0.25), value: iPadWikiChat != nil)
             #else
             // The web's shell (board docs/mocks/macos-web-alignment, Shared foundation): a flat sidebar sitting
             // directly on the grey canvas (not `NavigationSplitView`, which macOS 26 wraps in a floating Liquid Glass
@@ -458,6 +470,16 @@ struct MainView: View {
         return chat.presented && !chat.asSheet
         #endif
     }
+
+    #if os(iOS)
+    /// The wiki chat open beside the iPad's page: the Wiki's own host decided it is a column, not a phone's sheet.
+    private var iPadWikiChat: (chat: WikiChatModel, space: WikiSpace)? {
+        guard model.selectedSection == .wiki, let chat = model.wikiChat, chat.presented, !chat.asSheet,
+              let space = model.wiki?.currentSpace,
+              WikiChatLogic.fabShown(settingsOnTop: model.nav.wikiSettingsOnTop, hasSpace: true) else { return nil }
+        return (chat, space)
+    }
+    #endif
 
     /// A drawer row tapped in portrait folds the sidebar laid over the list. It folds as the shell's
     /// portrait fold does (`folded`), so it is not saved as the reader's choice and comes back once
