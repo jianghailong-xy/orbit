@@ -362,9 +362,11 @@ struct SessionProjectListRow: View {
                 menu: { menu(pin: SessionRowAction.pin(coordinator, in: app)) })
             #if os(iOS)
             // The row is a button, which the list does not draw as selected, so it draws the
-            // selected row's fill itself while its coordinator or any member is the open
-            // conversation (web's `active`, the Mac's `MacSessionRowHighlight`).
-            .listRowBackground(isOpenInColumnShell ? Color(uiColor: .systemGray4) : nil)
+            // list's own selection (the accent fill, its text on a prominent background) while its
+            // coordinator or any member is the open conversation (web's `active`, the Mac's
+            // `MacSessionRowHighlight`).
+            .listRowBackground(isOpenInColumnShell ? Color.accentColor : nil)
+            .environment(\.backgroundProminence, isOpenInColumnShell ? .increased : .standard)
             #endif
         } else {
             // No session to back a shell row, a swipe or a drag: the same content in a plain button,

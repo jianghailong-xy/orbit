@@ -5079,14 +5079,26 @@ final class AppModel {
         iPadProjectColumnVisibility.open ? iPadProjectColumnProject : nil
     }
 
+    /// Whether the column is on screen for this project: a task docked beside the conversation holds
+    /// the right-hand slot first.
     func isIPadProjectColumnShowing(_ projectID: String) -> Bool {
-        iPadProjectColumnAddress.map { PublicID.storageKey($0.projectID) == PublicID.storageKey(projectID) } ?? false
+        guard taskOverPageID == nil else { return false }
+        return iPadProjectColumnAddress.map { PublicID.storageKey($0.projectID) == PublicID.storageKey(projectID) } ?? false
     }
 
     /// The iPad conversation header's Project sessions button (web's title-bar button): folds and
     /// unfolds the column of the open conversation's project, or attaches it if another project's
     /// (or none) is attached.
     func toggleIPadProjectColumn(projectID: String, session: Session?) {
+        // A task in the right-hand slot gives it back to the project's sessions.
+        if taskOverPageID != nil {
+            closeTaskOverPage()
+            if iPadProjectColumnProject.map({ PublicID.storageKey($0.projectID) }) != PublicID.storageKey(projectID) {
+                nav.enterProjectSessions(projectSheetAddress(projectID, session: session))
+            }
+            setIPadProjectColumnFolded(false)
+            return
+        }
         if let current = iPadProjectColumnProject,
            PublicID.storageKey(current.projectID) == PublicID.storageKey(projectID) {
             setIPadProjectColumnFolded(iPadProjectColumnVisibility.open)
@@ -5815,8 +5827,11 @@ final class AppModel {
         let resolved = sessionID.flatMap { session(id: $0) }
         let trashed = resolved?.effectiveLifecycleState == .trash
         var closed = sessionID.map { TaskRunSidebarMemory.isClosed(sessionID: $0) } ?? false
+        // A task's run does not dock its task over an open project column, which holds the slot.
         #if os(macOS)
         if macProjectColumnAddress != nil { closed = true }
+        #else
+        if iPadProjectColumnAddress != nil { closed = true }
         #endif
         let autoTask = TaskRunSidebarLogic.autoOpenTaskID(
             sessionID: sessionID,
