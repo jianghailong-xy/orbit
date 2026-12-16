@@ -95,6 +95,9 @@ public final class SessionListingMemo<Value> {
 
     public init() {}
 
+    /// The grouping last handed out: what a covered list goes on drawing.
+    public var held: Value? { last?.value }
+
     public func value(for inputs: SessionListInputs,
                       compute: (SessionListInputs, SessionLineCache) -> Value) -> Value {
         if let last, last.inputs == inputs { return last.value }
@@ -102,6 +105,44 @@ public final class SessionListingMemo<Value> {
         lines.endPass()
         computations += 1
         last = (inputs, value)
+        return value
+    }
+
+    /// The same, for a list that can be covered: a page pushed over it on the phone's stack, or
+    /// Settings' sheet, leaves it mounted with not a pixel of it on screen. While it is not
+    /// `showing`, the grouping it holds comes back and `inputs` is never built. Building them is
+    /// what reads the models, and a body that reads none is one that no session update invalidates,
+    /// so a covered list stops regrouping and re-diffing. Once it shows again, the first pass reads
+    /// the models and regroups once, if anything moved meanwhile. A list that has never grouped
+    /// groups even while covered: it has nothing else to draw.
+    public func value(for inputs: @autoclosure () -> SessionListInputs, showing: Bool,
+                      compute: (SessionListInputs, SessionLineCache) -> Value) -> Value {
+        if !showing, let held { return held }
+        return value(for: inputs(), compute: compute)
+    }
+}
+
+/// What a session list's body reads off the models besides its grouping (its scope, the tag
+/// library, whether it is loading, its toolbar's status line …), held the way `SessionListingMemo`
+/// holds the grouping. Any one model read left in a covered list's body keeps that body subscribed
+/// to the model, so the body reads these through here and nothing else while it is covered.
+///
+/// A plain class, not observable, for the memo's reason: it is written while the body runs.
+public final class SessionListReadings<Value> {
+    /// The last reading, nil until the first.
+    public private(set) var current: Value?
+    /// How many times `read` has run, which the tests count.
+    public private(set) var reads = 0
+
+    public init() {}
+
+    /// A fresh reading while the list is `showing`, and the one it holds while it is covered. A list
+    /// that has never read reads even while covered.
+    public func value(showing: Bool, read: () -> Value) -> Value {
+        if !showing, let current { return current }
+        let value = read()
+        reads += 1
+        current = value
         return value
     }
 }
