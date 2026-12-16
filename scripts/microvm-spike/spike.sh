@@ -12,6 +12,8 @@
 #   spike.sh clh-up NAME QSD ROOT MEM [GUEST_ARGS]   create a Cloud Hypervisor Pod (ROOT blk|pmem, MEM e.g. 4G or
 #                                                    4608M) from image $SPIKE_IMAGE
 #   spike.sh idle-up COUNT ROOT MEM [GUEST_ARGS]     COUNT runners in one Pod (k8s/idle-pod.yaml), VM N on qsd iN
+#   spike.sh pages-up NAME runc REPS                     probes/page-size.sh: guest/go-std.sh natively, or in a VM
+#   spike.sh pages-up NAME vm SHARED INIT_ON_ALLOC REPS  whose memory is SHARED on (the design's) or off
 #   spike.sh runc-init                       the baseline's PVC and its one-time root init Pod
 #   spike.sh runc-up                         create the runc baseline Pod
 #   spike.sh push NAME|runc PAYLOAD_TAR      unpack the payload (build-payload.sh) into the runner's /home/orbit/spike
@@ -102,6 +104,18 @@ idle-up)
   kvm_ok || exit 1
   render idle-pod.yaml IMAGE="${SPIKE_IMAGE:?SPIKE_IMAGE=orbit-microvm-spike:TAG}" COUNT="$count" ROOT="$root" MEM="$mem" \
     GUEST_ARGS="$args" | s3 "$CREATE" ;;
+pages-up)
+  name=${1:?NAME} kind=${2:?runc or vm}; shift 2
+  # The script doubles as the VM's read-only disk, so it is padded to whole sectors.
+  (cat "$HERE/guest/go-std.sh"; head -c 512 /dev/zero | tr '\0' '\n') | head -c "$(( ($(stat -c %s "$HERE/guest/go-std.sh") + 511) / 512 * 512 ))" \
+    | s3 "cat > /tmp/go-std.img && kubectl -n $NS create configmap spike-bench --from-file=go-std.img=/tmp/go-std.img --dry-run=client -o yaml | kubectl apply -f - >/dev/null && rm /tmp/go-std.img"
+  if [ "$kind" = runc ]; then
+    render pages-runc-pod.yaml NAME="$name" RUNNER_IMAGE="$RUNNER_IMAGE" REPS="${1:?REPS}" | s3 "$CREATE"
+  else
+    kvm_ok || exit 1
+    render pages-vm-pod.yaml NAME="$name" IMAGE="${SPIKE_IMAGE:?SPIKE_IMAGE=orbit-microvm-spike:TAG}" SHARED="${1:?SHARED}" \
+      INIT_ON_ALLOC="${2:?INIT_ON_ALLOC}" REPS="${3:?REPS}" | s3 "$CREATE"
+  fi ;;
 runc-init)
   render runc-pvc.yaml | s3 kubectl apply -f -
   render runc-init-pod.yaml RUNNER_IMAGE="$RUNNER_IMAGE" | s3 kubectl apply -f -
