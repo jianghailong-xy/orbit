@@ -455,7 +455,7 @@ back. Memory sets the number. It is the low end of the evaluation's estimate (20
 | nothing | 2 | **18–22** | 13–16 |
 | nothing | 4 | 8–12 | 7–9 |
 | 6 GiB | 2 | 11–15 | 8–11 |
-| nothing, and ZFS's cache on .3 held to 4 GiB | 2 | 33 | 23 |
+| nothing, and ZFS's cache on .3 held to 4 GiB | 2 | 33–36 | 23–26 |
 
 **How it is worked out.** Awake = building + (available − 6 − sandboxes − 5.0 × building) ÷ idle, in GiB:
 - **Available: 30–33 GiB** on .3 with no runner, sandbox or spike Pod (`probes/node-memory.sh`, PENDING job). The node has
@@ -468,7 +468,7 @@ back. Memory sets the number. It is the low end of the evaluation's estimate (20
 
 **What would raise it:**
 - **ZFS's cache.** It sits at its configured maximum of 16 GiB (`zfs_arc_max`), for the five-disk pool .3 also serves. A limit
-  of 4 GiB would make room for about 12 more idle VMs, at the price of slower reads from that pool.
+  of 4 GiB would make room for about 14 more idle VMs, at the price of slower reads from that pool.
 - **More RAM.** Every GiB is one idle VM and a bit.
 
 **What else limits it:**
