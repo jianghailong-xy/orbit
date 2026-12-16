@@ -37,6 +37,8 @@ export default defineConfig(({ command }) => ({
   define: {
     __PUBLIC_ORIGIN__: JSON.stringify(process.env.PUBLIC_ORIGIN || 'http://localhost:2086'),
     __APP_VERSION__: JSON.stringify(APP_VERSION),
+    // Google Analytics 4 measurement ID (lib/analytics.ts). Empty, the default, sends nothing to Google.
+    __GA_MEASUREMENT_ID__: JSON.stringify(process.env.GA_MEASUREMENT_ID || ''),
   },
   resolve: {
     alias: [
