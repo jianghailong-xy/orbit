@@ -8,6 +8,7 @@ commit 01c1f89c87) on .3 itself, with no change to .3's runtime or k3s. Orbit ta
   2026-12-16 00:00–08:45Z.
 - **Scripts:** in [`scripts/microvm-spike/`](../scripts/microvm-spike). Each number names the job that produced it
   (`bgj_…`). Orbit keeps that job's command and output with the task.
+- **Clean-up:** everything the spike made on .3 and in Ceph is gone ([Clean-up](#clean-up)).
 
 ## Verdict
 
@@ -392,7 +393,7 @@ in 20 minutes, the runc Pod finished 252 of them.
 | **Median of the two that count** | | | **0.78** | **1.15** |
 
 - Pairs 1–3 are z-vitest in bgj_b91eb1bdbe21, and pairs 4 and 5 are z-vitest2 in bgj_088d529d93ec.
-- Pair 2 did not run side by side: runc's run began 90 s late, and the owner-approved clean-up of .3's disk
+- Pair 2 did not run side by side: runc's run began 90 s late, and another session's clean-up of .3's disk
   (03:01:16–03:07Z) fell on most of it.
 - In pairs 3 and 4 some files never ran. Storage was so slow that their test workers did not start within vitest's 60 s.
   It happened to both runners.
@@ -500,8 +501,9 @@ The figures are in bgj_8f43d9667ca4, bgj_b0734f08a229 and bgj_278f11e428b9.
   minutes and runc 11 and 18, so their timed parts ran minutes apart. For run 3 the workspace was made beforehand, and both started at
   07:53:44Z. Some task on .3 was then waiting for storage 97% of the time.
 - **Would it pass on a quiet cluster?** Probably. Side by side the VM was no slower than runc, and runc took 3m44s on the day
-  of the baseline. The spike could not show it: a fourth run, of the VM alone, was slower still. It was ended after 14
-  checkouts in 4.6 minutes, because a live runner's own git work was filling Ceph's queue.
+  of the baseline. The spike could not show it. Two more runs, of the VM alone, were slower still and were ended: one
+  after 14 checkouts in 4.6 minutes, while a live runner's own git work filled Ceph's queue, and one at 08:30Z, still in its
+  first checkout after 2.5 minutes.
 - runc's clones took longer because it read the repository twice. In run 1 it read about 7.4 GiB from the disk and the VM 3 GiB.
   That is the lost file cache again (see "Why the VM is faster here").
 
@@ -858,3 +860,24 @@ The first four are the ones the task names. The rest came up during the spike.
     - a runner volume that grows while the guest runs;
     - handing the guest its bootstrap credential on a config disk (the spike's runner has a fake identity);
     - the CSI driver, the manager's changes and admission: the daemon was started by hand.
+
+## Clean-up
+
+Everything the spike made on .3 and in Ceph is gone. `host/teardown.sh remove` deleted it on 2026-12-16 from 08:34Z
+(bgj_71f50c25881d). At 08:41:06Z `host/teardown.sh check` asked .3 and Ceph for each item again, and found none left
+(bgj_aca5917f9e3f):
+- **the scratch Pods and the namespace** `orbit-microvm-spike`, with everything in it, and the runc volume's
+  PersistentVolume;
+- **the RBD images:** the RBD namespace `kubernetes/microvm-spike` with the guest's volume and the eight idle VMs' volumes, and
+  the runc volume's image `csi-vol-e5123f9c-ebf6-49f7-bddb-3d6fbc174837`, also from Ceph's trash;
+- **the Ceph key** `client.orbit-microvm-spike`, in Ceph and on .3;
+- **the storage daemons** and every other process and unit of the spike's, so it holds no KVM slot;
+- **the spike's container images and files** on .3.
+
+Its images and build files on HPC are gone too (bgj_ae52c727b81a). What stays is this report and `scripts/microvm-spike/`.
+
+**.3 itself is as the spike found it** (`probes/rules-3-4.sh`, bgj_6a781d029405):
+- k3s has not restarted since 2026-12-02.
+- k3s's and containerd's configuration files, and all 11 RuntimeClasses, were last written on 2026-12-03 or before.
+- Three NetworkPolicies were written since the spike began, none by the spike: two are the platform's own, for sandbox mounts,
+  and one is the Windows sandbox lab's. The runners' and sandboxes' policies are older.
