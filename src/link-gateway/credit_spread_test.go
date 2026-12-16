@@ -21,6 +21,18 @@ func TestACreditChangeIsToldToTheConnectionsAFewAtATime(t *testing.T) {
 	for i := range tcs {
 		tcs[i], _ = h.connectLink(fmt.Sprintf("0190a0b0-0000-7000-8000-%012x", 0x500+i), fmt.Sprintf("0190a0b0-0000-4000-8000-%012x", 0x500+i))
 	}
+	// A connection still between its Welcome and its start is told a change by start, beside the walk.
+	eventually(t, 5*time.Second, "every connection started", func() bool {
+		started := 0
+		for _, c := range h.g.reg.snapshot() {
+			c.link.mu.Lock()
+			if c.link.credit != (creditLevel{}) {
+				started++
+			}
+			c.link.mu.Unlock()
+		}
+		return started == conns
+	})
 	book := h.g.credit
 	credits := func() int { return int(h.g.metrics.framesSent.get("credit")) }
 	if credits() != 0 {

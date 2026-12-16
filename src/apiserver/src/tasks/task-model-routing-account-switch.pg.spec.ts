@@ -69,12 +69,12 @@ const RESETS = new Date(Date.now() + 3 * 24 * 3600_000).toISOString();
 const WEEK_MINS = 7 * 24 * 60;
 /**
  * The router's lines when claude's spent week takes it out of the pool and codex, a subscription with 90% of its week
- * left, is picked at M: one candidate at M, and claude with the five built-in engines this runner lacks removed.
+ * left, is picked at M: one candidate at M, and claude with the built-in engines this runner lacks removed.
  */
 const MOVED_OFF_SPENT_CLAUDE = [
   `Picked ${CODEX} · medium on codex (Cost): a subscription with 90% of its quota left until ${RESETS.slice(0, 16)}Z, used before any metered key`,
   "1 candidate in tier M, 1 more in other tiers or untiered; ties go by the owner's provider order",
-  '7 candidates removed, each with its reason',
+  '8 candidates removed, each with its reason',
 ];
 /** What each tier routes a claude run to (the router's tier table on this runner's catalogue). */
 const TIERS: Record<string, { model: string; effort: string }> = {

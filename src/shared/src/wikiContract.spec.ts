@@ -1556,6 +1556,8 @@ describe('wiki contract', () => {
     expect(challenge.ownerQueue.leftOut).toMatch(/pendingOps, run\.counts\.toReview/u);
     expect(challenge.ownerQueue.read).toMatch(/GET \/api\/wiki\/review\?handled=true/u);
     expect(challenge.triage.max).toBe(WIKI_CHALLENGE_TRIAGE.max);
+    expect(challenge.triage.selection).toMatch(/across all attempts.*replay on a newer snapshot resumes the same selection/u);
+    expect(challenge.triage.apply).toMatch(/Each finding is recorded atomically.*one automatic maintenance changeset.*run's circuit breaker/u);
     expect(challenge.triage.verdicts).toEqual(WIKI_CHALLENGE_TRIAGE.verdicts);
     expect(challenge.triage.method).toBe(WIKI_CHALLENGE_TRIAGE.method);
     expect(challenge.triage.asksMax).toBe(WIKI_CHALLENGE_TRIAGE.asksMax);

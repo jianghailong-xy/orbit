@@ -1,10 +1,10 @@
 import {
   listStaleMachineCandidates,
   openWikiChallenges,
+  readOpenWikiChallenges,
   researchWikiChallenge,
   researchWikiStaleness,
   type ChallengeSnapshot,
-  type WikiChallengeResearch,
   type WikiStalenessCandidate,
   type WikiStalenessResearch,
 } from './wiki-challenge-research';
@@ -46,8 +46,9 @@ import { stripNul } from '../runner-api/strip-nul';
 import type { WikiPlans } from '../wiki/wiki-plan';
 import { WikiRefusalError, type WikiPrincipal, type WikiService } from '../wiki/wiki.service';
 import { isWikiJobCancellation, WikiJobContentError, WikiJobInfraError, type WikiJobContext, type WikiJobRunner } from './wiki-job-executor';
-import { readWikiJobCarry, wikiJobCarryWriter } from './wiki-jobs';
+import { readWikiJobCarry, wikiJobCarryWriter, writeWikiJobCarry } from './wiki-jobs';
 import { wikiJobModelCalls, wikiModelRequestsAsked, type WikiModelRequestCall } from './wiki-model-queue';
+import { WikiModelWaitCancelled } from './wiki-model-queue.service';
 import {
   buildWikiMaintainOps,
   mergeWikiMaintainBuilt,
@@ -315,6 +316,8 @@ interface WikiMaintainCarry {
   /** The verdicts recorded: the run's own ops', and the adopted ones'. */
   verification?: { verified: number; adopted: number };
   docs?: WikiMaintainDocsCarry;
+  /** The remainder of the single ordered triage selection for this run. */
+  triage?: string[];
 }
 
 /** The carry as the job's row holds it, a copy: a job nothing was carried for reads as one with nothing in it. */
@@ -2034,17 +2037,42 @@ class WikiMaintainRun {
       where: { id: spaceId, ownerId, settings: { path: ['reviewMode'], equals: 'automatic' } }, select: { id: true },
     });
     if (!automatic) return;
+    const { prisma } = this.deps;
+    const generation = this.jobContext.job.leaseGeneration;
     const repo = this.challengeSnapshot(snapshot);
-    const challenges = await openWikiChallenges(this.deps.prisma, ownerId, spaceId, repo, this.deps.triageChallengesMax);
-    if (!challenges.length) return;
-    const literals = await ownerEnvLiterals(this.deps.prisma, ownerId);
-    const research: WikiChallengeResearch[] = [];
-    for (const challenge of challenges) {
-      research.push(await researchWikiChallenge(challenge, repo, literals, (id, system, prompt, maxTokens) =>
-        this.askResearch('triageChallenges', id, system, prompt, maxTokens)));
-      if (this.snapshot?.sha !== snapshot.sha) return;
+    let pending = this.carry.triage;
+    let challenges: Awaited<ReturnType<typeof openWikiChallenges>>;
+    if (pending === undefined) {
+      // A job handed back by an older worker may already have saved a batch, even without a changeset.
+      const recorded = await prisma.wikiChangesetOp.findMany({
+        where: { ownerId, op: 'challenge', changeset: { spaceId }, OR: [
+          { payload: { path: ['research', 'jobId'], equals: jobId } },
+          { payload: { path: ['researchFailure', 'jobId'], equals: jobId } },
+        ] },
+        select: { id: true },
+      });
+      const max = this.deps.triageChallengesMax ?? WIKI_CHALLENGE_TRIAGE.max;
+      challenges = await openWikiChallenges(prisma, ownerId, spaceId, repo, max - recorded.length, recorded.map(({ id }) => id));
+      pending = challenges.map(({ id }) => id);
+      if (!await writeWikiJobCarry(prisma, { id: jobId, generation, carry: { ...this.carry, triage: pending } })) {
+        throw new WikiModelWaitCancelled();
+      }
+      this.carry.triage = pending;
+    } else {
+      challenges = await readOpenWikiChallenges(prisma, ownerId, spaceId, pending);
     }
-    await this.deps.wiki.applyChallengeResearch(ownerId, spaceId, jobId, research);
+    if (!challenges.length) return;
+    const literals = await ownerEnvLiterals(prisma, ownerId);
+    for (const challenge of challenges) {
+      const finding = await researchWikiChallenge(challenge, repo, literals, (id, system, prompt, maxTokens) =>
+        this.askResearch('triageChallenges', id, system, prompt, maxTokens));
+      if (this.snapshot?.sha !== snapshot.sha) return;
+      const remaining = pending.slice(pending.indexOf(challenge.id) + 1);
+      if (!await this.deps.wiki.applyChallengeResearch(ownerId, spaceId, jobId, finding, {
+        generation, carry: { ...this.carry, triage: remaining },
+      })) throw new WikiModelWaitCancelled();
+      this.carry.triage = remaining;
+    }
   }
 
   /** The snapshot as the challenge and staleness research reads it, the same one for both steps. */
