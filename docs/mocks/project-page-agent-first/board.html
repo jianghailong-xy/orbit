@@ -1,0 +1,256 @@
+<!doctype html><html><head><meta charset="utf-8"><title>Project page, Agent First</title><style>
+*{box-sizing:border-box}
+body{margin:0;background:#e7e7ec;font-family:-apple-system,Inter,'Segoe UI',sans-serif;color:#111}
+.board{padding:40px 44px 48px;width:1560px}
+h1{font-size:28px;margin:0 0 8px}
+.sub{color:#555;font-size:15px;line-height:1.55;max-width:1440px;margin-bottom:10px}
+h2{font-size:20px;margin:34px 0 4px}
+.h2sub{color:#555;font-size:14px;line-height:1.5;margin-bottom:14px;max-width:1440px}
+.tag{display:inline-block;font-size:12px;font-weight:600;border-radius:5px;padding:1px 6px;margin-left:6px;vertical-align:3px}
+.tag.today{background:#dcdce1;color:#444}.tag.new{background:#e7ddff;color:#5b2fd6}
+.notes{font-size:13.5px;color:#444;line-height:1.5;margin:10px 0 0 4px;padding-left:18px}
+.notes li{margin-bottom:4px}
+.q{display:flex;gap:14px;margin:14px 0 4px}
+.q div{background:#fff;border-radius:10px;padding:10px 14px;font-size:14px;line-height:1.45;flex:1}
+.q b{color:#5b2fd6;margin-right:6px}
+
+.cols{display:grid;grid-template-columns:1fr 1fr;gap:28px;align-items:start}
+.col h3{font-size:16px;margin:0 0 8px}
+.col .cap{font-size:13px;color:#666;margin:-4px 0 10px;line-height:1.45}
+
+/* the page */
+.page{background:#fff;border-radius:14px;padding:22px 26px 24px;box-shadow:0 1px 4px rgba(0,0,0,.08);font-size:14px;position:relative}
+.back{color:#3b6cf6;font-size:13px;margin-bottom:8px}
+.title{font-size:22px;font-weight:750;letter-spacing:-.3px;line-height:1.2;margin:0 0 8px}
+.hrow{display:flex;align-items:center;gap:8px;margin-bottom:14px}
+.pill{font-size:12.5px;font-weight:600;border-radius:999px;padding:2px 9px}
+.p-plan{background:#eef2ff;color:#3b5bdb}.p-run{background:#e6f4ea;color:#1e7b34}.p-acc{background:#fff4e0;color:#a15c00}.p-done{background:#eceff1;color:#37474f}
+.hbtn{font-size:12.5px;border:1px solid #dcdce1;border-radius:7px;padding:2px 9px;color:#333;background:#fff}
+.sp{flex:1}
+.more{font-size:16px;color:#666;padding:0 6px}
+.goal{font-size:14px;line-height:1.5;color:#222;border-left:3px solid #c9d4ff;padding:2px 0 2px 12px;margin-bottom:14px}
+.goal .lbl,.sec .lbl{display:block;font-size:11.5px;font-weight:700;letter-spacing:.5px;color:#8a8a8e;text-transform:uppercase;margin-bottom:3px}
+.status{display:flex;gap:10px;align-items:flex-start;background:#f6f7fb;border-radius:10px;padding:10px 12px;margin-bottom:14px;line-height:1.45}
+.status .dot{width:9px;height:9px;border-radius:50%;margin-top:6px;flex:none}
+.status .s1{font-weight:600}
+.status .s2{color:#666;font-size:13px}
+.bar{height:6px;background:#ececf0;border-radius:3px;overflow:hidden;margin-top:7px;display:flex}
+.bar i{display:block;height:100%}
+.calm{display:flex;align-items:center;gap:8px;color:#555;font-size:13.5px;padding:6px 2px 12px}
+.calm .ck{color:#1e7b34;font-weight:700}
+.decide{border:1.5px solid #3b6cf6;border-radius:11px;padding:12px 14px;margin-bottom:14px;background:#fbfcff}
+.decide .k{font-size:11.5px;font-weight:700;color:#3b5bdb;letter-spacing:.5px;text-transform:uppercase}
+.decide .t{font-weight:650;font-size:15px;margin:3px 0 5px}
+.decide .why{color:#444;font-size:13px;line-height:1.45;margin-bottom:9px}
+.decide .facts{display:flex;gap:6px;flex-wrap:wrap;margin-bottom:10px}
+.fact{font-size:12px;background:#f0f0f3;border-radius:6px;padding:2px 7px;color:#444}
+.fact.g{background:#e6f4ea;color:#1e7b34}
+.btns{display:flex;gap:8px}
+.b1{background:#3b6cf6;color:#fff;border-radius:8px;padding:6px 14px;font-weight:600;font-size:13.5px}
+.b2{border:1px solid #d0d0d6;border-radius:8px;padding:6px 14px;font-size:13.5px;color:#222}
+.sec{margin-bottom:14px}
+.crit{display:flex;gap:9px;align-items:flex-start;padding:7px 0;border-top:1px solid #f0f0f3;line-height:1.4}
+.crit:first-of-type{border-top:none}
+.crit .st{flex:none;width:18px;height:18px;border-radius:50%;font-size:11px;font-weight:800;color:#fff;display:inline-flex;align-items:center;justify-content:center;margin-top:1px}
+.st.met{background:#2e7d32}.st.met::after{content:'✓'}
+.st.prog{background:#fff;border:2px solid #3b6cf6}
+.st.todo{background:#fff;border:2px dashed #c4c4ca}
+.st.miss{background:#d97706}.st.miss::after{content:'!'}
+.crit .c{flex:1}
+.crit .ev{font-size:12.5px;color:#666}
+.crit .ev a{color:#3b6cf6;text-decoration:none}
+.act{font-size:13px;color:#444;line-height:1.5}
+.act div{display:flex;gap:8px;padding:2px 0}
+.act .tm{color:#999;width:44px;flex:none;text-align:right}
+.act .who{font-weight:600}
+.exc{display:flex;gap:8px;align-items:center;background:#fff6f5;border-radius:8px;padding:7px 10px;font-size:13px;margin-bottom:14px;color:#7a2a22}
+.details{border-top:1px solid #ececf0;padding-top:10px;display:flex;gap:6px;flex-wrap:wrap;font-size:13px;color:#555}
+.details span{border:1px solid #e4e4e8;border-radius:7px;padding:3px 9px;background:#fafafc}
+.details span b{font-weight:600;color:#222}
+.note{font-style:italic;color:#555;font-size:13px;line-height:1.45;border-left:2px solid #e4e4e8;padding-left:9px;margin-top:6px}
+.note .by{font-style:normal;font-size:12px;color:#999}
+.menu{position:absolute;right:20px;top:72px;background:#fff;border:1px solid #e4e4e8;border-radius:9px;box-shadow:0 6px 18px rgba(0,0,0,.12);padding:5px;font-size:13px;width:206px;z-index:2}
+.menu div{padding:5px 9px;border-radius:6px}
+.menu .hl{background:#eef2ff}
+.menu hr{border:none;border-top:1px solid #ececf0;margin:4px 0}
+.menu .red{color:#c62828}
+.pin{position:absolute;background:#5b2fd6;color:#fff;font-size:12px;font-weight:700;width:20px;height:20px;border-radius:50%;display:flex;align-items:center;justify-content:center;z-index:3}
+.today img{width:100%;border-radius:12px;display:block;box-shadow:0 1px 4px rgba(0,0,0,.08)}
+.x{position:absolute;border:2.5px solid #d93025;border-radius:8px}
+.xl{position:absolute;background:#d93025;color:#fff;font-size:12px;font-weight:700;border-radius:5px;padding:1px 6px}
+</style></head><body><div class="board">
+
+<h1>Project page, Agent First</h1>
+<div class="sub">The owner stated a goal and handed it over. The page reports on that handover instead of acting as a control panel. It answers three questions, in this order, in every phase. Everything else is one click below. Example data is this project's real goal; tasks, times and evidence are invented.</div>
+<div class="q">
+  <div><b>1</b>What did I ask for, and is it on track? <span style="color:#777">Goal, then one status sentence computed by the server.</span></div>
+  <div><b>2</b>Does anything need me? <span style="color:#777">Only decisions whose buttons the server will accept. Otherwise one line.</span></div>
+  <div><b>3</b>What have the agents done? <span style="color:#777">Progress against the acceptance criteria, then recent activity.</span></div>
+</div>
+
+<h2>Today <span class="tag today">current web</span> vs. before start <span class="tag new">proposed</span></h2>
+<div class="h2sub">The same project at the same moment: just created, with the coordinator drafting a plan.</div>
+<div class="cols">
+  <div class="col today"><h3>Today</h3>
+    <div class="cap">17 blocks; the goal is below seven zero tiles. The parts in red contradict each other or say nothing.</div>
+    <div style="position:relative">
+      <img src="00-today.png">
+      <div class="x" style="left:20.5%;top:8.6%;width:73%;height:3.6%"></div><div class="xl" style="left:76%;top:5.6%">A</div>
+      <div class="x" style="left:9.5%;top:21.5%;width:30%;height:13%"></div><div class="xl" style="left:40.6%;top:22%">B</div>
+      <div class="x" style="left:9.5%;top:39.8%;width:51%;height:22%"></div><div class="xl" style="left:58%;top:36.8%">C</div>
+      <div class="x" style="left:62.4%;top:56.6%;width:24.5%;height:5.5%"></div><div class="xl" style="left:83.5%;top:53.6%">D</div>
+      <div class="x" style="left:9.5%;top:84.5%;width:78%;height:14.2%"></div><div class="xl" style="left:84.5%;top:81.5%">E</div>
+    </div>
+    <ul class="notes">
+      <li><b>A</b> Done, Cancelled and a red Delete get the same weight as Share on a project that hasn't started.</li>
+      <li><b>B</b> “0 need you” sits above two “Needs you” rows that nobody asked for (<code>ProjectProgressStatus.tsx:3397</code>).</li>
+      <li><b>C</b> Seven tiles of zeros fill the top of the page; the goal is below them.</li>
+      <li><b>D</b> “No open tasks remain.” on a project that has no plan yet reads as finished (<code>ProjectCoordinatorCard.tsx:562</code>).</li>
+      <li><b>E</b> An empty graph placeholder.</li>
+    </ul>
+  </div>
+
+  <div class="col"><h3>Before start: the coordinator is drafting</h3>
+    <div class="cap">Same moment. Nothing needs the owner, so the page says so in one line and shows what the coordinator is doing.</div>
+    <div class="page">
+      <div class="back">← Projects</div>
+      <div class="title">Session move: lean Claude rebuild and moves for every engine</div>
+      <div class="hrow"><span class="pill p-plan">Planning</span><span class="sp"></span><span class="hbtn">Share</span><span class="hbtn">Copy link</span><span class="more">⋯</span></div>
+      <div class="pin" style="right:6px;top:66px">1</div>
+      <div class="menu">
+        <div class="hl">Start project…</div>
+        <div>Edit goal</div>
+        <div>How it runs</div>
+        <hr><div>Record as done…</div><div>Record as cancelled…</div><hr>
+        <div class="red">Delete project…</div>
+      </div>
+      <div class="goal"><span class="lbl">Goal</span>When a session moves to another workspace, the agent keeps the conversation that matters, whatever engine it runs on. Claude's rebuild from Orbit's record keeps user and assistant text whole and strips tool traffic down instead of filling the ~100k-token budget with tool output. Codex across machines, Kimi, OpenCode, Antigravity, DeepSeek Harness, Cursor CLI and Grok can all move…</div>
+      <div class="status"><span class="dot" style="background:#3b6cf6"></span><div>
+        <div class="s1">The coordinator is drafting the plan. Nothing has run yet.</div>
+        <div class="s2">It will ask you to start once the criteria and plan are ready · working now on orbit-ws01</div></div></div>
+      <div class="pin" style="left:6px;top:334px">2</div>
+      <div class="calm"><span class="ck">✓</span>Nothing needs you.</div>
+      <div class="sec"><span class="lbl">Coordinator activity</span>
+        <div class="act">
+          <div><span class="tm">now</span><span>Reading <code>src/runner-go/handoff</code> and the session record format</span></div>
+          <div><span class="tm">2m</span><span>Probed native resume on Codex and Kimi on this machine</span></div>
+          <div><span class="tm">4m</span><span>Opened the project</span></div>
+        </div>
+        <div class="note">“Codex resume works across machines only from the shared record; I'll plan that as the common path.” <span class="by">— coordinator, 1m ago</span></div>
+      </div>
+      <div class="pin" style="left:6px;top:524px">3</div>
+      <div class="details"><span>Open coordinator</span><span>How it runs</span><span>Instructions</span></div>
+    </div>
+    <ul class="notes">
+      <li><b>1</b> The owner can still start the project themselves, from the menu (Astra's point). The finishing actions and Delete live there too.</li>
+      <li><b>2</b> The status sentence is derived from server state (project not started + coordinator turn active), not written by the model.</li>
+      <li><b>3</b> The coordinator's own words are shown only quoted, attributed and timed.</li>
+    </ul>
+  </div>
+</div>
+
+<h2>The other phases <span class="tag new">proposed</span></h2>
+<div class="h2sub">Same skeleton: header, goal (folds to two lines after the start), status, the owner's decisions, work against the criteria, details. Blocks with nothing to say are not drawn.</div>
+<div class="cols">
+
+  <div class="col"><h3>Before start: the proposal is ready</h3>
+    <div class="cap">The coordinator asked to start. That request is the one decision, carrying everything the owner is agreeing to.</div>
+    <div class="page">
+      <div class="title">Session move: lean Claude rebuild and moves for every engine</div>
+      <div class="hrow"><span class="pill p-plan">Ready to start</span><span class="sp"></span><span class="hbtn">Share</span><span class="hbtn">Copy link</span><span class="more">⋯</span></div>
+      <div class="goal" style="max-height:44px;overflow:hidden"><span class="lbl">Goal</span>When a session moves to another workspace, the agent keeps the conversation that matters, whatever engine it runs on…</div>
+      <div class="decide">
+        <div class="k">Needs you</div>
+        <div class="t">Start this project?</div>
+        <div class="why">9 tasks on orbit-ws01 and the Mac. Landings to <b>main</b> ask you first (your policy). Nothing runs until you start.</div>
+        <div class="facts"><span class="fact">4 criteria</span><span class="fact">9 tasks · 3 run in parallel</span><span class="fact">Claude + Codex</span><span class="fact">Lands on main · Ask me</span></div>
+        <div class="btns"><span class="b1">Review and start</span><span class="b2">Ask for changes</span></div>
+      </div>
+      <div class="sec"><span class="lbl">Done means (proposed)</span>
+        <div class="crit"><span class="st todo"></span><div class="c">Claude's rebuild keeps all user and assistant text and stays under 40k tokens on the 3 reference sessions</div></div>
+        <div class="crit"><span class="st todo"></span><div class="c">A Codex session moves between two machines and continues the same thread</div></div>
+        <div class="crit"><span class="st todo"></span><div class="c">Kimi, OpenCode, Antigravity, DeepSeek Harness, Cursor CLI and Grok each move by the shared handoff</div></div>
+        <div class="crit"><span class="st todo"></span><div class="c">Native same-machine carry-over on for each engine whose probe passed</div></div>
+      </div>
+      <div class="details"><span><b>Plan</b> · 9 tasks</span><span>Graph</span><span>Instructions</span><span>How it runs</span></div>
+    </div>
+  </div>
+
+  <div class="col"><h3>Running</h3>
+    <div class="cap">One status line with a progress bar. A problem appears only while one exists, and says who is handling it.</div>
+    <div class="page">
+      <div class="title">Session move: lean Claude rebuild and moves for every engine</div>
+      <div class="hrow"><span class="pill p-run">Running</span><span class="sp"></span><span class="hbtn">Share</span><span class="hbtn">Copy link</span><span class="more">⋯</span></div>
+      <div class="status"><span class="dot" style="background:#2e7d32"></span><div style="flex:1">
+        <div class="s1">On track: 4 of 9 tasks done, 2 running.</div>
+        <div class="s2">1 criterion met · next: Codex cross-machine move · started 2 days ago</div>
+        <div class="bar"><i style="width:44%;background:#2e7d32"></i><i style="width:22%;background:#3b6cf6"></i></div></div></div>
+      <div class="decide">
+        <div class="k">Needs you</div>
+        <div class="t">Land 3 tasks on main?</div>
+        <div class="why"><b>What changes for you:</b> moving a Claude session now rebuilds a shorter conversation. Tool output older than the last 20 calls is summarised, not replayed.</div>
+        <div class="facts"><span class="fact g">All 7 checks passed</span><span class="fact">3 tasks · +1,240 −310</span><span class="fact">Your policy asks you</span></div>
+        <div class="btns"><span class="b1">Merge</span><span class="b2">Decline…</span></div>
+      </div>
+      <div class="exc">⚠ 1 task failed (Grok resume probe). The coordinator is retrying it; nothing needed from you.</div>
+      <div class="sec"><span class="lbl">Done means</span>
+        <div class="crit"><span class="st met"></span><div class="c">Claude's rebuild keeps all text, under 40k tokens<div class="ev">Met · <a>3 reference sessions, 31k–38k tokens</a></div></div></div>
+        <div class="crit"><span class="st prog"></span><div class="c">Codex moves between two machines<div class="ev">In progress · <a>Codex cross-machine handoff</a></div></div></div>
+        <div class="crit"><span class="st prog"></span><div class="c">Six other engines move by the shared handoff<div class="ev">4 of 6 · Cursor CLI, Grok left</div></div></div>
+        <div class="crit"><span class="st todo"></span><div class="c">Native same-machine carry-over where probes pass<div class="ev">Not started</div></div></div>
+      </div>
+      <div class="details"><span><b>Plan</b> · 9 tasks</span><span>Graph</span><span>Activity</span><span>Landings · 1</span><span>Instructions</span><span>How it runs</span></div>
+    </div>
+  </div>
+
+  <div class="col"><h3>Awaiting acceptance</h3>
+    <div class="cap">The settlement is the decision: evidence for each criterion, and any gaps named before the button.</div>
+    <div class="page">
+      <div class="title">Session move: lean Claude rebuild and moves for every engine</div>
+      <div class="hrow"><span class="pill p-acc">Awaiting your acceptance</span><span class="sp"></span><span class="hbtn">Share</span><span class="hbtn">Copy link</span><span class="more">⋯</span></div>
+      <div class="decide">
+        <div class="k">Needs you</div>
+        <div class="t">The coordinator reports the goal is met. Accept?</div>
+        <div class="why">3 of 4 criteria have evidence. <b>One is missing:</b> no run shows Grok continuing after a move. 1 follow-up task is still open.</div>
+        <div class="btns"><span class="b1">Record as done</span><span class="b2">Continue work…</span></div>
+      </div>
+      <div class="sec"><span class="lbl">Evidence</span>
+        <div class="crit"><span class="st met"></span><div class="c">Claude's rebuild keeps all text, under 40k tokens<div class="ev"><a>Token report</a> · <a>3 transcripts</a></div></div></div>
+        <div class="crit"><span class="st met"></span><div class="c">Codex moves between two machines<div class="ev"><a>Session moved orbit-ws01 → orbit-ws05, same thread</a></div></div></div>
+        <div class="crit"><span class="st miss"></span><div class="c">Six other engines move by the shared handoff<div class="ev">5 of 6 shown · <b style="color:#a15c00">Grok: no evidence</b></div></div></div>
+        <div class="crit"><span class="st met"></span><div class="c">Native carry-over where probes pass<div class="ev"><a>Probe table</a> · on for Codex, Kimi</div></div></div>
+      </div>
+      <div class="details"><span><b>Open</b> · 1 follow-up</span><span>Plan</span><span>Landings · 4</span><span>Activity</span></div>
+    </div>
+  </div>
+
+  <div class="col"><h3>Done</h3>
+    <div class="cap">A record of the outcome: who closed it and why, what landed, and what was left open.</div>
+    <div class="page">
+      <div class="title">Session move: lean Claude rebuild and moves for every engine</div>
+      <div class="hrow"><span class="pill p-done">Done</span><span class="sp"></span><span class="hbtn">Share</span><span class="hbtn">Copy link</span><span class="more">⋯</span></div>
+      <div class="status"><span class="dot" style="background:#2e7d32"></span><div>
+        <div class="s1">Recorded as done by you on Dec 22.</div>
+        <div class="s2">“Grok follow-up tracked separately.” · 10 tasks · 4 landings on main · 6 days</div></div></div>
+      <div class="calm"><span class="ck">✓</span>Nothing needs you.</div>
+      <div class="sec"><span class="lbl">Outcome</span>
+        <div class="crit"><span class="st met"></span><div class="c">Claude's rebuild keeps all text, under 40k tokens</div></div>
+        <div class="crit"><span class="st met"></span><div class="c">Codex moves between two machines</div></div>
+        <div class="crit"><span class="st miss"></span><div class="c">Six other engines move by the shared handoff<div class="ev">Accepted without Grok · <a>Follow-up: Grok resume after move</a></div></div></div>
+        <div class="crit"><span class="st met"></span><div class="c">Native carry-over where probes pass</div></div>
+      </div>
+      <div class="btns" style="margin-bottom:12px"><span class="b2">Reopen…</span></div>
+      <div class="details"><span>Plan</span><span>Landings · 4</span><span>Activity</span><span>Instructions</span></div>
+    </div>
+  </div>
+</div>
+
+<h2>What goes where</h2>
+<ul class="notes" style="font-size:14px">
+  <li><b>Removed:</b> the “not asked yet” rows, the seven-tile overview (one bar remains; failed or stuck appear only above zero), and the empty-graph placeholder.</li>
+  <li><b>Into the ⋯ menu:</b> Start project…, Record as done…, Record as cancelled…, Delete project…. Each goes through a confirmation and a server-side check.</li>
+  <li><b>Into details:</b> plan and graph, task list, run queue, blockers detail, instructions, How it runs (workspace, wake-ups, self-start budget), crossings. Deep links still open them directly. A crossing or promotion that needs the owner rises to “Needs you”.</li>
+  <li><b>Public share page:</b> keeps title, goal, status sentence, Done means and plan. No “Needs you”, no menu.</li>
+</ul>
+
+</div></body></html>
