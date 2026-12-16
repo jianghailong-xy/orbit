@@ -4020,6 +4020,8 @@ export class WikiService {
       const { research: _research, researchFailure, question: earlier, investigation: stopped, ...base } = challenge.payload as Prisma.JsonObject;
       // An answered question and the investigation it stopped stay until the challenge is settled: a later run continues from them.
       const kept = { ...(earlier ? { question: earlier } : {}), ...(stopped ? { investigation: stopped } : {}) };
+      // A verdict settles past a question nobody answered (a retake's): it no longer waits for the owner.
+      const settledKept = earlier && !(earlier as { reply?: unknown }).reply ? {} : kept;
       const where = { id: challenge.id, ownerId, decision: 'pending' as const };
       const { method, revision, state, ref } = result;
       /** No answer to take: kept as that, for the next run to investigate again, and what an earlier run researched is not left standing. */
@@ -4083,7 +4085,7 @@ export class WikiService {
       const close = verdict === 'keep' && !amend;
       const wrote = await tx.wikiChangesetOp.updateMany({
         where,
-        data: { payload: { ...base, ...kept, research } as unknown as Prisma.InputJsonObject,
+        data: { payload: { ...base, ...settledKept, research } as unknown as Prisma.InputJsonObject,
           ...(close ? { decision: 'accepted', decidedAt: new Date(), answeredBy: 'research' } : {}) },
       });
       if (!wrote.count) return true;

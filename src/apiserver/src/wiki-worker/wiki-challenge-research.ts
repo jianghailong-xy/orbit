@@ -73,6 +73,8 @@ export interface WikiChallengeResearch extends Finding {
   quoted: string[];
   /** It continued from the owner's answer. */
   answered?: true;
+  /** It took up again a question asked under an earlier method that no owner answered (`retake`). */
+  retaken?: true;
 }
 
 export interface WikiStalenessCandidate {
@@ -155,12 +157,30 @@ interface Researched { method?: unknown; revision?: unknown; state?: unknown; re
 /** The earlier commits a run compares with the snapshot to see whose anchored files changed. */
 const RESEARCH_REFS_MAX = 8;
 
+/** The earliest method whose stopped investigation an answer continues, or a retake takes up: its looks and rounds read the same since. */
+const RESUMES_FROM = 3;
+
 /**
- * The open challenges a run takes up, `limit` at most: those whose question the owner answered first, then the ones never
+ * Whether research takes a challenge's question up again (`retake`): it waits for the owner, nobody answered it, an earlier
+ * method asked it, and the entry is not a principle, whose questions stay the owner's. A retake that gave no answer to read
+ * is tried `failuresMax` runs in a row at most, and the question waits for the owner as it did.
+ */
+export function wikiQuestionRetaken(payload: Prisma.JsonValue, entry: { kind: string; currentRevision: number }): boolean {
+  if (entry.kind === 'principle' || !wikiQuestionOpen(payload, entry.currentRevision)) return false;
+  const held = payload as { investigation?: { method?: unknown }; researchFailure?: Researched };
+  const method = held.investigation?.method;
+  if (typeof method !== 'number' || method < RESUMES_FROM || method === WIKI_CHALLENGE_TRIAGE.method) return false;
+  const failure = held.researchFailure;
+  return !(failure?.method === WIKI_CHALLENGE_TRIAGE.method && Number(failure.count ?? 0) >= WIKI_CHALLENGE_TRIAGE.failuresMax);
+}
+
+/**
+ * The open challenges a run takes up, `limit` at most: those whose question the owner answered first, then the questions an
+ * earlier method asked that nobody answered and research takes up again (`wikiQuestionRetaken`), then the ones never
  * researched, oldest first, then those researched before where something that could change the answer has changed — how
  * research asks (`method`), the entry's revision or anchors, one of its anchored files since `research.ref` — or whose last
  * answer could not be read (`failuresMax` runs in a row at most) or was not applied for want of room. One whose question waits
- * for the owner is not taken up. `answeredOnly` takes the answered ones alone, as a run an answer made does.
+ * for the owner otherwise is not taken up. `answeredOnly` takes the answered ones alone, as a run an answer made does.
  */
 export async function openWikiChallenges(db: Pick<Prisma.TransactionClient, 'wikiChangesetOp'>, ownerId: string, spaceId: string,
   snapshot: ChallengeSnapshot, limit: number = WIKI_CHALLENGE_TRIAGE.max, excluded: string[] = [], answeredOnly = false) {
@@ -168,10 +188,11 @@ export async function openWikiChallenges(db: Pick<Prisma.TransactionClient, 'wik
   const all = await db.wikiChangesetOp.findMany({
     where: { ownerId, id: { notIn: excluded }, op: 'challenge', decision: 'pending', changeset: { spaceId }, entry: { status: 'active' } },
     orderBy: [{ changeset: { createdAt: 'asc' } }, { seq: 'asc' }, { id: 'asc' }],
-    select: { id: true, payload: true, entry: { select: { currentRevision: true, anchors: true } } },
+    select: { id: true, payload: true, entry: { select: { kind: true, currentRevision: true, anchors: true } } },
   });
   const answered = all.filter((row) => wikiQuestionAnswered(row.payload, row.entry!.currentRevision)).map((row) => row.id);
   if (answeredOnly) return readOpenWikiChallenges(db, ownerId, spaceId, answered.slice(0, limit));
+  const retaken = all.filter((row) => wikiQuestionRetaken(row.payload, row.entry!)).map((row) => row.id);
   const open = all.filter((row) => !answered.includes(row.id) && !wikiQuestionOpen(row.payload, row.entry!.currentRevision));
   const repo = repoOf(snapshot);
   const before = open.flatMap((row) => {
@@ -190,7 +211,7 @@ export async function openWikiChallenges(db: Pick<Prisma.TransactionClient, 'wik
   // Whose anchored files changed takes a diff from each commit research was made at: only for the room left, and from
   // another place in the list each run, so that no commit is passed over for good.
   const still = before.filter(({ row, ref }) => !again.has(row.id) && snapshot.source === 'git' && ref !== snapshot.sha);
-  if (answered.length + fresh.length + again.size < limit && still.length > 0) {
+  if (answered.length + retaken.length + fresh.length + again.size < limit && still.length > 0) {
     const refs = [...new Set(still.map(({ ref }) => ref))];
     const start = Number.parseInt(snapshot.sha.slice(0, 8), 16) % refs.length || 0;
     for (const ref of [...refs.slice(start), ...refs.slice(0, start)].slice(0, RESEARCH_REFS_MAX)) {
@@ -203,7 +224,7 @@ export async function openWikiChallenges(db: Pick<Prisma.TransactionClient, 'wik
     }
   }
   const age = (ref: string) => repo.order.get(ref.toLowerCase()) ?? Number.MAX_SAFE_INTEGER;
-  const ids = [...answered, ...fresh.map((row) => row.id),
+  const ids = [...answered, ...retaken, ...fresh.map((row) => row.id),
     ...before.filter(({ row }) => again.has(row.id)).sort((a, b) => age(b.ref) - age(a.ref)).map(({ row }) => row.id)].slice(0, limit);
   return readOpenWikiChallenges(db, ownerId, spaceId, ids);
 }
@@ -265,15 +286,23 @@ const TASK = 'Decide what should become of the entry: keep it, amend it, or reti
   + 'when it changes>", "summary": "<amend: the new summary, when it changes>", "fields": {<amend: only the fields that change, with their '
   + 'new values>}}. Keep: what the entry says is still so (a file reference that went stale is repaired with it). Amend: part of it is no '
   + 'longer so, and your exact new text, in the entry\'s own language, says what is. Retire: what it says is no longer so or no longer exists, '
-  + 'and no amend would leave something worth keeping. A lesson about how something still behaves (a tool, a library, the data, the tests) '
-  + 'is worth keeping even when the bug it came from is fixed or its file is gone: repair or drop the stale reference instead. '
+  + 'and no amend would leave something worth keeping. A convention the code still follows, or a lesson about how something still behaves '
+  + '(a language, a tool, a library, the data, the tests), is worth keeping even when its example, the bug it came from or its file is gone: '
+  + 'repair or drop the stale reference instead. '
   + 'Give one to four quotes copied character for character from what you were shown, or '
   + 'from the owner\'s answers.';
 
-const ASK = '- When only the owner can settle it, for instance what they meant or want, and reading cannot tell you: {"ask": {"question": '
-  + '"<one specific question>", "found": "<what you found, in a sentence or two>", "why": "<why you suggest the first answer, in a sentence>", '
+const ASK = '- Only when the answer is the owner\'s own, what they mean, want or prefer, or a decision of theirs that nothing you can read '
+  + 'records: {"ask": {"question": "<one specific question to the owner, in English, such as Should …? or Do you want …?>", '
+  + '"found": "<what you found, in a sentence or two>", "why": "<why you suggest the first answer, in a sentence>", '
   + '"answers": [{"label": "<a few words>", "description": "<what it means for the entry>"}, …]}} with 2 to 4 answers, the one you suggest '
-  + 'first. The owner may also answer in their own words. Never ask what reading the repository can tell you.';
+  + 'first. The owner may also answer in their own words. Never ask about a fact: what the code or the tests say, what a commit or the '
+  + 'history did, or whether something still exists or still applies. Look those up with more looks. When the evidence leans one way, even '
+  + 'without certainty, decide that way yourself: your verdict is applied, and each change can be undone.';
+
+/** The question an earlier investigation asked under a looser rule, which this one takes up again (`retake`). */
+const RETAKE = 'An investigation before this one stopped to ask the owner "withdrawn". Unless only the owner can answer it, it is a '
+  + 'question of fact: answer it from the entry\'s own words and the repository, with looks if you need them, then decide.';
 
 const PRINCIPLE = 'This entry is a principle, the owner\'s own rule: you may keep it and repair what it refers to, but change or retire its '
   + 'wording only after asking the owner, with the change you suggest as the first answer.';
@@ -350,6 +379,26 @@ function described({ look, path }: LookResult): string {
 const text = (value: unknown, max: number, clean: (text: string) => string) =>
   (typeof value === 'string' && value.trim() !== '' ? clean(value.trim()).slice(0, max) : null);
 
+/**
+ * Why a question is one reading answers rather than the owner, or null when it may be asked: it names a file, a directory or
+ * a commit, asks whether something still exists or still applies, or is not put to the owner at all (Should, Shall, Would,
+ * May, or addressed to them). The ask rule says it in full; this holds the model to its plainest form, which a model ignored
+ * in production (2026-12-16, three questions the repository answered).
+ */
+export function lookAnswerable(question: string): string | null {
+  if (/(?:^|[^\w/])[\w.-]+\/[\w.-]+\/[\w.-]+|\b[\w-]+\.(?:tsx?|jsx?|cjs|mjs|go|swift|kts?|py|rs|java|rb|json|ya?ml|md|sql|sh|css|html|prisma|toml)\b/iu.test(question)) {
+    return 'its question names a file or a directory: read it with a look instead of asking the owner';
+  }
+  if (/\b(?=[0-9a-f]*\d)(?=[0-9a-f]*[a-f])[0-9a-f]{7,40}\b/u.test(question)) return 'its question names a commit: look at the commit instead of asking the owner';
+  if (/\b(?:still|exists?|existed|existing|anymore|any longer|no longer|currently)\b/iu.test(question)) {
+    return 'its question asks whether something still exists or still applies, which the repository tells: look it up, or decide';
+  }
+  if (!/^\W*(?:should|shall|would|may)\b/iu.test(question) && !/\byou(?:rs?)?\b/iu.test(question)) {
+    return 'its question is not put to the owner (Should …? Do you want …?): ask only what they mean, want or prefer, and look facts up or decide';
+  }
+  return null;
+}
+
 /** The question of an `ask` answer, or why it is not one. */
 function questionOf(value: unknown, clean: (text: string) => string): NonNullable<Finding['question']> | string {
   if (value === null || typeof value !== 'object' || Array.isArray(value)) return 'its "ask" is not an object';
@@ -358,6 +407,8 @@ function questionOf(value: unknown, clean: (text: string) => string): NonNullabl
   const found = text(held.found, 800, clean);
   const why = text(held.why, 600, clean);
   if (question === null) return 'its question is empty';
+  const answerable = lookAnswerable(question);
+  if (answerable !== null) return answerable;
   if (found === null) return 'it does not say what it found';
   if (why === null) return 'it does not say why it suggests its first answer';
   const answers = Array.isArray(held.answers) ? held.answers.flatMap((one) => {
@@ -399,6 +450,7 @@ function changesOf(value: Record<string, unknown>, entry: Subject['entry'], clea
 async function investigate(subject: Subject, repo: ChallengeRepo, ask: Ask, clean: (value: string) => string, options: {
   mayAsk: boolean;
   resume?: { investigation: WikiInvestigation; question: string; answer: string };
+  retake?: { investigation: WikiInvestigation; question: string };
 }): Promise<Finding & { paths: string[]; evidenceOf: ChallengeEvidence }> {
   const { snapshot } = repo;
   const entryText = [subject.entry.title, subject.entry.summary, ...strings(subject.entry.fields)].join('\n');
@@ -416,14 +468,15 @@ async function investigate(subject: Subject, repo: ChallengeRepo, ask: Ask, clea
     anchored: subject.anchors.flatMap((anchor) => ('path' in anchor ? [anchor.path] : [])),
   };
   const shown: ShownText[] = [...evidence.shown];
-  const { resume } = options;
-  const looks: LookResult[] = resume ? [...resume.investigation.looks] : [];
-  const asked = resume ? [...resume.investigation.asked, { question: resume.question, answer: resume.answer }] : [];
+  const { resume, retake } = options;
+  const from = resume?.investigation ?? retake?.investigation;
+  const looks: LookResult[] = from ? [...from.looks] : [];
+  const asked = resume ? [...resume.investigation.asked, { question: resume.question, answer: resume.answer }] : [...(from?.asked ?? [])];
   for (const one of looks) shown.push({ path: one.path ?? '', kind: 'current', text: one.text });
   for (const one of asked) shown.push({ path: 'owner', kind: 'current', text: one.answer });
-  let objection = resume?.investigation.objection;
-  let rounds = resume?.investigation.rounds ?? 0;
-  let limit = resume ? Math.max(WIKI_CHALLENGE_TRIAGE.roundsMax, rounds + WIKI_CHALLENGE_TRIAGE.roundsAfterReply) : WIKI_CHALLENGE_TRIAGE.roundsMax;
+  let objection = from?.objection;
+  let rounds = from?.rounds ?? 0;
+  let limit = from ? Math.max(WIKI_CHALLENGE_TRIAGE.roundsMax, rounds + WIKI_CHALLENGE_TRIAGE.roundsAfterReply) : WIKI_CHALLENGE_TRIAGE.roundsMax;
   const principle = subject.entry.kind === 'principle';
   const kind = subject.entry.kind as WikiKind;
   const fixed = KIND_SPECS[kind]?.amendable === false;
@@ -445,13 +498,14 @@ async function investigate(subject: Subject, repo: ChallengeRepo, ask: Ask, clea
     const canAsk = options.mayAsk && asked.length < WIKI_CHALLENGE_TRIAGE.questionsMax;
     const state = cleanly({
       ...(looks.length > 0 ? { looks: looks.map(({ look, text: result }) => ({ look, result })) } : {}),
-      ...(resume && resume.investigation.ref !== snapshot.sha ? { looksReadAt: resume.investigation.ref } : {}),
+      ...(from && from.ref !== snapshot.sha ? { looksReadAt: from.ref } : {}),
       ...(asked.length > 0 ? { owner: asked } : {}),
+      ...(retake ? { withdrawn: retake.question } : {}),
       ...(objection ? { objection } : {}),
       round: rounds + 1,
       roundsLeft: Math.max(1, limit - rounds),
     });
-    const task = [TASK, ...(canAsk ? [ASK] : []), ...(principle ? [PRINCIPLE] : []), ...(fixed ? [FIXED] : []), ...(last ? [LAST] : [])].join('\n');
+    const task = [TASK, ...(canAsk ? [ASK] : []), ...(principle ? [PRINCIPLE] : []), ...(fixed ? [FIXED] : []), ...(retake ? [RETAKE] : []), ...(last ? [LAST] : [])].join('\n');
     // Each try is worded apart: a job answers a prompt it asked before from its own rows, so a repeat would never reach the model.
     const again = refusal === '' ? '' : `\n\nYour last answer was not taken: ${clean(refusal)}. Answer again with one JSON object and nothing else `
       + `(try ${RETRIES_MAX - retries + 1} of ${RETRIES_MAX + 1}).`;
@@ -570,18 +624,20 @@ export async function researchWikiChallenge(
   const question = payload.question as WikiChallengeQuestion | undefined;
   const investigation = payload.investigation as WikiInvestigation | undefined;
   const answer = question ? replyText(question) : null;
-  const resume = answer !== null && investigation?.method === WIKI_CHALLENGE_TRIAGE.method && question!.revision === entry.currentRevision
-    ? { investigation, question: question!.text, answer } : undefined;
+  const resume = answer !== null && Number(investigation?.method) >= RESUMES_FROM && question!.revision === entry.currentRevision
+    ? { investigation: investigation!, question: question!.text, answer } : undefined;
+  // A question an earlier method asked, which nobody answered, is taken up again from what that investigation had read.
+  const retake = !resume && wikiQuestionRetaken(payload, entry) ? { investigation: investigation!, question: question!.text } : undefined;
   const { paths, evidenceOf, ...finding } = await investigate({
     id: challenge.id, entry, anchors, reason, base,
     material: { entry: { kind: entry.kind, title: entry.title, summary: entry.summary, fields: entry.fields }, reason, anchors,
       source: snapshot.source, ref: snapshot.sha, replacement: entry.supersededBy ?? entry.replacedBy },
-  }, repo, ask, clean, { mayAsk: true, ...(resume ? { resume } : {}) });
+  }, repo, ask, clean, { mayAsk: true, ...(resume ? { resume } : {}), ...(retake ? { retake } : {}) });
   return { challengeId: challenge.id, revision: entry.currentRevision, anchorFingerprint: JSON.stringify(entry.anchors),
     source: snapshot.source, ref: snapshot.sha, paths, ...finding, method: WIKI_CHALLENGE_TRIAGE.method, state: challengeState(entry.anchors, snapshot),
     moved: Object.fromEntries(evidenceOf.missing.map(({ path, movedTo }) => [path, movedTo])),
     quoted: [...new Set(finding.evidence.map(({ path }) => path).filter((path) => snapshot.paths.has(path)))],
-    ...(resume ? { answered: true as const } : {}) };
+    ...(resume ? { answered: true as const } : {}), ...(retake ? { retaken: true as const } : {}) };
 }
 
 /**

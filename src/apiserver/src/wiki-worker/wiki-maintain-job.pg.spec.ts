@@ -5431,7 +5431,7 @@ const researched = (verdict: string, over: Record<string, unknown> = {}): string
 });
 /** A question for the owner, never a bare one: what the agent found, its suggestion first and why. */
 const ASKING = JSON.stringify({ ask: {
-  question: 'Is src/app.go still where the app starts?', found: 'src/app.go says main starts the app, and nothing else names a start.',
+  question: 'Should the entry go on describing how the app starts, though only one comment says so?', found: 'src/app.go says main starts the app, and nothing else names a start.',
   why: 'The file says so in as many words.', answers: [{ label: 'Yes', description: 'Keep the entry.' }, { label: 'No', description: 'Retire it.' }],
 } });
 
@@ -5615,7 +5615,7 @@ test('challenge triage resumes at a newer snapshot within the same cap, breaker 
   assert.deepEqual(before.map((op) => op.decision).slice(0, completed), ['pending', 'edited', 'edited', 'edited']);
   assert.ok(before.slice(0, completed).every((op) => (op.payload as { research?: { ref: string } }).research?.ref === REPO.sha),
     'each finished finding is already stored, including the question waiting for the owner');
-  assert.equal((before[0]!.payload as { question?: { text: string } }).question?.text, 'Is src/app.go still where the app starts?');
+  assert.equal((before[0]!.payload as { question?: { text: string } }).question?.text, 'Should the entry go on describing how the app starts, though only one comment says so?');
   assert.equal((before[completed]!.payload as Prisma.JsonObject).research, undefined);
   const previous = new Set((await requests()).map((row) => row.unit));
 
@@ -5769,7 +5769,7 @@ test('the agent asks the owner where it needs them; the run goes on; the answer 
   const payload = waiting.payload as { question: { id: string; text: string; found: string; why: string; answers: Array<{ label: string }> };
     investigation: { rounds: number; looks: unknown[] } };
   assert.deepEqual([payload.question.text, payload.question.found, payload.question.why, payload.question.answers.map((one) => one.label)],
-    ['Is src/app.go still where the app starts?', 'src/app.go says main starts the app, and nothing else names a start.', 'The file says so in as many words.', ['Yes', 'No']],
+    ['Should the entry go on describing how the app starts, though only one comment says so?', 'src/app.go says main starts the app, and nothing else names a start.', 'The file says so in as many words.', ['Yes', 'No']],
     'one specific question, with what it found, its suggestion first and why');
   assert.deepEqual([payload.investigation.rounds, payload.investigation.looks.length], [1, 1], 'kept where the investigation stood');
   assert.deepEqual([(await opOf(1)).decision, (await opOf(2)).decision], ['edited', 'edited'], 'the run went on with its other challenges');
@@ -5787,7 +5787,7 @@ test('the agent asks the owner where it needs them; the run goes on; the answer 
   const resumed = asks.slice(before);
   assert.deepEqual(resumed.map((one) => one.title), ['the app starts in src/app.go'], 'that run takes up the answered challenge alone, once');
   assert.deepEqual([resumed[0]!.state.owner, resumed[0]!.state.looks?.length, resumed[0]!.state.round],
-    [[{ question: 'Is src/app.go still where the app starts?', answer: 'Yes (Keep the entry.)' }], 1, 2],
+    [[{ question: 'Should the entry go on describing how the app starts, though only one comment says so?', answer: 'Yes (Keep the entry.)' }], 1, 2],
     'the answer goes back to the agent with what it had read, in the round it stopped at');
   const settled = await opOf(0);
   assert.deepEqual([settled.decision, settled.answeredBy], ['accepted', 'research'], 'it concludes and applies');
