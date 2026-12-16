@@ -13,7 +13,7 @@
 set -euo pipefail
 S=$(cd "$(dirname "$0")/.." && pwd)/spike.sh
 ROUNDS=${1:?ROUNDS} REPS=${2:-2} NAME=spike-pages
-export SPIKE_IMAGE=${SPIKE_IMAGE:-orbit-microvm-spike:17a11ff4545e}
+export SPIKE_IMAGE=${SPIKE_IMAGE:-orbit-microvm-spike:8a647333c448}
 [ "$(hostname)" = gateway ] || { echo "run it on .3, through on3.sh" >&2; exit 2; }
 "$S" check-host
 grep -H . /sys/kernel/mm/transparent_hugepage/{enabled,shmem_enabled}

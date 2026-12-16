@@ -15,11 +15,12 @@
 #
 # Memory lines are mem-sample.sh's (MiB); the runc runner's include its rbd-nbd process (nbd_rss, nbd_pss).
 # build, pair and after first bring the VM back if the KVM watcher (probes/kvm-yield.sh) has given its slot away, or if
-# it was booted with other kernel arguments than GUEST_ARGS (virtio_blk.ignore_wce=1: a write-back disk, finding 14).
+# it was booted with other kernel arguments than GUEST_ARGS. The default makes the guest flush its disk, as the runc
+# runner's kernel does (finding 14); GUEST_ARGS= takes the disk as the storage daemon presents it.
 set -euo pipefail
 HERE=$(cd "$(dirname "$0")" && pwd)
 S=$HERE/spike.sh P=$HERE/probes
-export SPIKE_IMAGE=${SPIKE_IMAGE:-orbit-microvm-spike:17a11ff4545e}
+export SPIKE_IMAGE=${SPIKE_IMAGE:-orbit-microvm-spike:8a647333c448}
 # The guest gets 4.5 GiB, not the runc runner's 4 GiB: a 4 GiB guest (MemTotal 3929 MiB) OOM-killed the Go compiler
 # building runner-go's root package (3.6 GB anon) on 2026-12-15, a build the 4 GiB runc Pod completes.
 CLH=spike-clh QSD=r1 IMAGE=runner-1 MEM=4608M
@@ -44,12 +45,24 @@ cpu() { # LABEL SECONDS clh|runc
   esac
 }
 running() { [ "$("$S" k get pod "$CLH" -o "jsonpath={.status.phase}" 2>/dev/null)" = Running ]; }
-export GUEST_ARGS=${GUEST_ARGS:-}
+export GUEST_ARGS=${GUEST_ARGS-virtio_blk.ignore_wce=1}
 booted_with() { "$S" k get pod "$CLH" -o json 2>/dev/null | jq -r '.spec.containers[] | select(.name == "vmm").env[] | select(.name == "GUEST_ARGS").value // ""'; }
+# The guest's disk as the runc runner's nbd device is on .3, where Ceph-CSI and the kernel set it up. A production init
+# would do this at every boot. DISK=asis leaves the guest kernel's defaults (finding 16).
+tune_disk() {
+  [ "${DISK:-tuned}" = tuned ] || return 0
+  echo 'cd /sys/block/vda/queue && echo mq-deadline > scheduler && echo 0 > rotational && echo 4096 > read_ahead_kb \
+    && echo 4096 > max_sectors_kb && echo 2000 > wbt_lat_usec' | "$S" guest "$CLH"
+}
+disks() {
+  local s='d=/sys/dev/block/$(awk "\$5 == \"/home/orbit\" { x = \$3 } END { print x }" /proc/self/mountinfo)/queue
+    for k in write_cache scheduler rotational read_ahead_kb max_sectors_kb wbt_lat_usec nr_requests; do printf "%s=%s " $k "$(cat $d/$k 2>/dev/null || echo -)"; done; echo'
+  echo "VM disk: $(echo "$s" | "$S" guest "$CLH")"; echo "runc disk: $(echo "$s" | "$S" runc)"
+}
 same_cpus() { # what both runners have to work with; a VM short of a CPU is not timed (finding 15)
   local cpus
   cpus=$(echo nproc | "$S" guest "$CLH")
-  echo 'echo "VM: $(nproc) CPUs, $(awk "/^MemTotal/ { print int(\$2 / 1024) }" /proc/meminfo) MiB, Linux $(uname -r), huge pages $(cat /sys/kernel/mm/transparent_hugepage/enabled), volume $(cat /sys/block/vda/queue/write_cache)"' | "$S" guest "$CLH"
+  echo 'echo "VM: $(nproc) CPUs, $(awk "/^MemTotal/ { print int(\$2 / 1024) }" /proc/meminfo) MiB, Linux $(uname -r), huge pages $(cat /sys/kernel/mm/transparent_hugepage/enabled)"' | "$S" guest "$CLH"
   echo 'echo "runc: cpu.max $(cat /sys/fs/cgroup/cpu.max), memory.max $(($(cat /sys/fs/cgroup/memory.max) / 1048576)) MiB, Linux $(uname -r), huge pages $(cat /sys/kernel/mm/transparent_hugepage/enabled)"' | "$S" runc
   [ "$cpus" = 2 ] || { echo "the VM has $cpus CPU(s), not 2" >&2; exit 1; }
 }
@@ -70,8 +83,8 @@ echo "runc volume: $RUNC_IMAGE; clh volume: kubernetes/microvm-spike/$IMAGE (dae
 phase=${1:?wake|idle|build|pair|after|idle8}; shift
 case $phase in
 build|pair) # both from a sleep: a guest that has just booted has no file metadata cached, a Pod that has been up has it all
-  "$S" down "$CLH"; "$P/wake.sh" runc fresh | grep -a '^WAKE'; up; same_cpus ;;
-after) up; same_cpus ;;
+  "$S" down "$CLH"; "$P/wake.sh" runc fresh | grep -a '^WAKE'; up; tune_disk; same_cpus; disks ;;
+after) up; tune_disk; same_cpus; disks ;;
 esac
 case $phase in
 wake)

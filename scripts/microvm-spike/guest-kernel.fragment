@@ -89,10 +89,16 @@ CONFIG_IP_PNP=y
 # CONFIG_IP_PNP_RARP is not set
 
 # As .3's own kernel (Debian 12's 6.1) has them, so that the two runners' kernels differ in nothing that costs a build
-# time: x86_64_defconfig has no transparent huge pages, a 1000 Hz tick and two debugging options.
+# time: x86_64_defconfig has no transparent huge pages, a 1000 Hz tick and two debugging options, no throttling of
+# background writes (without it a build's reads and log writes queue behind some 240 of them), no hardware CRC32C (XFS
+# checksums its metadata with it) and no BPF JIT (seccomp filters).
 CONFIG_TRANSPARENT_HUGEPAGE=y
 CONFIG_TRANSPARENT_HUGEPAGE_ALWAYS=y
 CONFIG_HZ_250=y
+CONFIG_BLK_WBT=y
+CONFIG_BLK_WBT_MQ=y
+CONFIG_CRYPTO_CRC32C_INTEL=y
+CONFIG_BPF_JIT=y
 # CONFIG_DEBUG_ENTRY is not set
 # CONFIG_DEBUG_STACK_USAGE is not set
 CONFIG_PSI=y

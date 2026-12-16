@@ -16,7 +16,7 @@ set -euo pipefail
 S=$(cd "$(dirname "$0")/.." && pwd)/spike.sh
 ROUNDS=${1:?ROUNDS} POD=spike-clh QSD=i1 IMAGE=idle-1 MEM=4608M
 UNIT=orbit-microvm-spike-qsd-$QSD
-export SPIKE_IMAGE=${SPIKE_IMAGE:-orbit-microvm-spike:17a11ff4545e} QSD_CEPH_CONF=
+export SPIKE_IMAGE=${SPIKE_IMAGE:-orbit-microvm-spike:8a647333c448} QSD_CEPH_CONF=
 [ "$(hostname)" = gateway ] || { echo "run it on .3, through on3.sh" >&2; exit 2; }
 "$S" check-host
 boot() { # [GUEST_ARGS]: from nothing to the runner's first "online ->" line

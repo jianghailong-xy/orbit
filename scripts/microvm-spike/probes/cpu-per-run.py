@@ -8,7 +8,7 @@ start= and end=. Prints one CPU line per run: its wall time; the runner's CPU ti
 how long any of its threads waited for a CPU; and how many CPUs everything else on the node used meanwhile. For the VM,
 also KVM's counts: exits, guest memory the host faulted in (4 KiB a fault), halts, halt polling and interrupts. Then
 the two runners' wall and CPU times side by side: the first run, which both make right after a wake with nothing
-cached, and the median and the least of the repeats. A run that failed is left out.
+cached, the median and the least of the repeats, and each pair's ratio. A run that failed is left out.
 """
 import bisect
 import re
@@ -61,3 +61,6 @@ for name, by in runs.items():
         ):
             if c and r:
                 print(f"RATIO\t{name}\t{what}\t{how}\tclh={pick(c):.1f}s runc={pick(r):.1f}s clh/runc={pick(c) / pick(r):.3f}")
+        pairs = [clh[rep] / runc[rep] for rep in sorted(clh) if rep in runc]
+        if pairs:  # in window.sh pair, the runs of a pair shared the same minutes
+            print(f"RATIO\t{name}\t{what}\tpair by pair\t{' '.join(f'{x:.3f}' for x in pairs)} median {statistics.median(pairs):.3f}")
