@@ -951,13 +951,13 @@ struct SectionSidebar: View {
                     waiting: model.agentNeedsYou[agent.id] ?? 0,
                     capacityHeld: model.capacityHeldByWorkspace[agent.id] ?? 0,
                     shortcut: commandHeld ? shortcutIndex[agent.id] : nil,
-                    runnerOnHover: !sharedNames.contains(agent.name)
+                    runnerOnHover: !sharedNames.contains(agent.name),
+                    // What the two-line row used to say under the name: what its next session starts on, and where.
+                    hint: SessionProviderChoices.engineVia(engine: agent.defaultEngine(configured: configured),
+                                                           provider: agent.defaultProvider,
+                                                           configured: configured)
+                        + (agent.workDir.map { " · \($0)" } ?? "")
                 )
-                // What the two-line row used to say under the name: what its next session starts on, and where.
-                .help(SessionProviderChoices.engineVia(engine: agent.defaultEngine(configured: configured),
-                                                       provider: agent.defaultProvider,
-                                                       configured: configured)
-                      + (agent.workDir.map { " · \($0)" } ?? ""))
                 .sidebarRow(.agent(agent.id), selection: $selection, frames: rowFrames)
                 .contextMenu { workspaceMenu(agent) }
             case .setUp(let machine):

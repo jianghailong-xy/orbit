@@ -166,6 +166,10 @@ struct WorkspaceNavigationRow: View {
     var runnerOnHover: Bool = false
     /// A multi-machine workspace's "· 2 machines"; the iPhone drawer and iPad sidebar leave it off with the runner.
     var showsMachineCount: Bool = true
+    /// The Mac's hover line for the row (what its next session starts on, and where). It sits on the
+    /// row's words only: a `.help` around the whole row outranks the corner badge's and the routing
+    /// warning's own, so hovering them showed this line instead of their reason.
+    var hint: String? = nil
     @Environment(AppModel.self) private var app
     @State private var hovering = false
 
@@ -190,6 +194,7 @@ struct WorkspaceNavigationRow: View {
                                 managed: managedRow, runnerLabel: runnerLabel)
             HStack(spacing: 0) {
                 workspaceName
+                    .help(hint ?? "")
                 disabledBadge
                 if let warning {
                     Image(systemName: "exclamationmark.circle")
@@ -203,11 +208,13 @@ struct WorkspaceNavigationRow: View {
                     Text(" · \(count)")
                         .font(.orbitMeta)
                         .foregroundStyle(.secondary)
+                        .help(hint ?? "")
                 } else if !runnerLabel.isEmpty && (!runnerOnHover || hovering) {
                     Text(" · \(runnerLabel)")
                         .lineLimit(1)
                         .foregroundStyle(.secondary)
                         .layoutPriority(runnerOnHover ? 3 : 0)
+                        .help(hint ?? "")
                 }
             }
             Spacer(minLength: 6)
