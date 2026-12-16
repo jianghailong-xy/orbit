@@ -148,11 +148,20 @@ async function moveCase(name, to) {
   return r;
 }
 
-// runner-b installs PI on its first PI session; until then it reports PI as not installed and is no target.
-const warm = await call('POST', '/sessions', T, { workspaceId: seed.workspaces['ws-b'].id, engine: 'pi', permissionMode: 'bypassPermissions',
-  title: 'PI install on runner-b', prompt: 'Reply OK.' });
-await settled(warm.id, 1);
-log('runner-b has PI', warm.id);
+// A runner installs PI on its first PI session; until its next engine report says so, a move to it is refused
+// ("can't run Pi"). Warm both runners, then wait for each to report PI installed.
+for (const [runner, ws] of [['runner-a', 'ws-a1'], ['runner-b', 'ws-b']]) {
+  const warm = await call('POST', '/sessions', T, { workspaceId: seed.workspaces[ws].id, engine: 'pi', permissionMode: 'bypassPermissions',
+    title: `PI install on ${runner}`, prompt: 'Reply OK.' });
+  await settled(warm.id, 1);
+  for (let i = 0; ; i++) {
+    const r = await call('GET', `/runners/${seed.runners[runner].id}`, T);
+    if (r.engines?.some((e) => e.engine === 'pi' && e.installed)) break;
+    if (i >= 120) throw new Error(`${runner} never reported PI installed`);
+    await sleep(5000);
+  }
+  log(runner, 'has PI', warm.id);
+}
 
 const results = { commit: env.PI_STACK_SHA };
 const save = () => writeFileSync(`${S}/results.json`, JSON.stringify(results, null, 2) + '\n');
