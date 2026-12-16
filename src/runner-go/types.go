@@ -2313,6 +2313,8 @@ type RunFinalizeRequest struct {
 	// WorktreeDirty reports pending changes or detached work that still needs to reach the branch.
 	// No omitempty: a clean checkout has to say false, or a server reads the field as unreported.
 	WorktreeDirty bool `json:"worktreeDirty"`
+	// The pushed tip includes any park checkpoint. Only set for machine switches.
+	MoveSyncReport
 }
 
 // RunFinalizeResponse is the control plane's reply when the runner finalizes a run through

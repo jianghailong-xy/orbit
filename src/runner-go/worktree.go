@@ -1273,15 +1273,7 @@ func freshWorkspaceBaseFailure(target, base string) string {
 }
 
 func fetchWorkspaceBase(ctx context.Context, repo, localRef, fetchedRef string) error {
-	args := []string{"fetch", "--no-tags", "--refmap=", "origin", localRef + ":" + fetchedRef}
-	_, err := networkGitWithContext(ctx, repo, nil, args)
-	if !errors.Is(err, errGitAuthFailed) || ctx.Err() != nil {
-		return err
-	}
-	// The machine's GitHub App credential retry shares the fetch's original deadline.
-	if credential, _ := orbitGitCredentialForContext(ctx, repo); credential != nil {
-		_, err = networkGitWithContext(ctx, repo, credential, args)
-	}
+	_, err := networkGitContext(ctx, repo, "fetch", "--no-tags", "--refmap=", "origin", localRef+":"+fetchedRef)
 	return err
 }
 

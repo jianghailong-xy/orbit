@@ -161,6 +161,17 @@ func networkGit(dir string, timeout time.Duration, args ...string) (string, erro
 	return networkGitWith(dir, timeout, credential, args)
 }
 
+// networkGitContext shares the caller's deadline across the command and its GitHub App credential retry.
+func networkGitContext(ctx context.Context, repo string, args ...string) (string, error) {
+	out, err := networkGitWithContext(ctx, repo, nil, args)
+	if errors.Is(err, errGitAuthFailed) && ctx.Err() == nil {
+		if credential, _ := orbitGitCredentialForContext(ctx, repo); credential != nil {
+			return networkGitWithContext(ctx, repo, credential, args)
+		}
+	}
+	return out, err
+}
+
 // pushSyncRef changes only the handoff ref, even with push.followTags enabled.
 // An empty expected tip requires the ref to be new. Cleanup compares with the
 // tip the parent fetched so it cannot discard a later write.

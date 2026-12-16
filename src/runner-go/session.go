@@ -1982,8 +1982,10 @@ func runInteractiveSession(t *Transport, job *ClaimedSession, ctx context.Contex
 	defer cancelFinalize()
 	// Check the process fence before touching the shared git worktree. /finalize checks it
 	// again transactionally, but computing its payload can itself commit a park checkpoint.
+	var confirmation takeoverResponse
 	confirmErr := retryTakeoverTurnLeases(finalizeCtx, func(attemptCtx context.Context) error {
-		_, err := t.takeoverTurnLeases(attemptCtx, job.SessionID, t.leaseOwner)
+		var err error
+		confirmation, err = t.takeoverTurnLeases(attemptCtx, job.SessionID, t.leaseOwner)
 		return err
 	})
 	if isLeaseOwnershipError(confirmErr) {
@@ -2047,8 +2049,16 @@ func runInteractiveSession(t *Transport, job *ClaimedSession, ctx context.Contex
 			finalizeCodelessCheckout(job)
 		}
 		if job.WT != nil {
-			finalizeWorktreeReport(&finalizeRequest, job.SessionID, job.WT, status)
+			captureStatus := status
+			if confirmation.MoveSyncID != "" {
+				// Use the same fast checkpoint whether the end arrived by inbox or heartbeat.
+				captureStatus = stCancelled
+			}
+			finalizeWorktreeReport(&finalizeRequest, job.SessionID, job.WT, captureStatus)
 		}
+	}
+	if confirmation.MoveSyncID != "" {
+		finalizeRequest.MoveSyncReport = pushReleasedSession(finalizeCtx, confirmation.MoveSyncID, job, &finalizeRequest)
 	}
 	// The finalize commit and the engine's last writes are on the volume before the end is reported.
 	syncManagedVolume("the session's end", execDir)
@@ -2070,7 +2080,7 @@ func runInteractiveSession(t *Transport, job *ClaimedSession, ctx context.Contex
 		// After the end is on the record and still inside the finalization fence, so no claim of this
 		// session can be setting its checkout up meanwhile. A finalize that failed keeps everything: the
 		// branch is then the only record of what the chat was on.
-		if !ownershipLost.Load() {
+		if !ownershipLost.Load() && confirmation.MoveSyncID == "" {
 			dropEmptyChatBranch(job)
 		}
 	}
