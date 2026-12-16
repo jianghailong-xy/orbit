@@ -229,7 +229,7 @@ func TestKimiACPSubprocessRunsAgainstTheOverlayHome(t *testing.T) {
 	deadline := time.Now().Add(5 * time.Second)
 	for {
 		got, err := os.ReadFile(capture)
-		if err == nil {
+		if err == nil && len(got) > 0 { // the shell creates the file before it writes it
 			if string(got) != overlay {
 				t.Fatalf("kimi acp ran with KIMI_CODE_HOME=%q, want the overlay %q", got, overlay)
 			}

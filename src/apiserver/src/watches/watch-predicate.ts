@@ -34,6 +34,7 @@ import {
   isSessionExecuting,
   PENDING_WAKEUP,
   RESUME_WATCH,
+  SANDBOX_ON_ITS_WAY,
   type SessionWorkingRow,
 } from '../common/session-working';
 import { sessionHasEnded } from '../runner-api/background-job-wake';
@@ -160,6 +161,8 @@ export type WatchTargetFact =
       hasResumeWatch: boolean;
       /** A PENDING scheduled wake-up is queued for this session. */
       hasPendingWakeup: boolean;
+      /** A sandbox that runs for this session has not started yet (`SANDBOX_ON_ITS_WAY`). */
+      hasSandboxOnItsWay: boolean;
     };
 
 type WatchSessionFact = Extract<WatchTargetFact, { kind: 'SESSION' }>;
@@ -173,6 +176,7 @@ function workingRow(fact: WatchSessionFact): SessionWorkingRow {
     runningBgJobs: fact.jobs.map((job) => job.id),
     hasResumeWatch: fact.hasResumeWatch,
     hasPendingWakeup: fact.hasPendingWakeup,
+    hasSandboxOnItsWay: fact.hasSandboxOnItsWay,
     retryAt: fact.retryAt,
   };
 }
@@ -195,7 +199,8 @@ export function sessionFactExecuting(fact: WatchSessionFact): boolean {
  *
  * - a RESUME_SESSION watch and a scheduled wake-up reach a session only while it has not ended
  *   (`sessionHasEnded`, which every machine wake asks first), so on an ended or filed session either one is
- *   stale and wakes nobody;
+ *   stale and wakes nobody; so does a sandbox not started yet, which the sandbox sweep cancels once its
+ *   session has ended;
  * - an armed retry is re-sent by the auto-retry sweep to a session that is not filed away, a FAILED one
  *   included (the sweep's own `completedAt`/`deletedAt` filter), so it counts while the session is Open.
  */
@@ -203,7 +208,7 @@ export function sessionFactWakeArmed(fact: WatchSessionFact): boolean {
   if (sessionFactExecuting(fact)) return false;
   const row = workingRow(fact);
   if (ARMED_RETRY.holds(row) && deriveSessionLifecycleState(fact) === SessionLifecycleState.OPEN) return true;
-  return !sessionHasEnded(fact) && (RESUME_WATCH.holds(row) || PENDING_WAKEUP.holds(row));
+  return !sessionHasEnded(fact) && (RESUME_WATCH.holds(row) || PENDING_WAKEUP.holds(row) || SANDBOX_ON_ITS_WAY.holds(row));
 }
 
 /** The latest instant a `Date` can hold, either side of the epoch: a stored number past it names no time. */

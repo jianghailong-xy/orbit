@@ -15,6 +15,7 @@ import { attribute, type RequestForBlock } from './session-message';
 import { readRunQuestionCard, RUN_QUESTION_PREFIX } from './run-question';
 import { SESSION_REPLY_TURN_KEY_PREFIX } from './watch-turn-key';
 import { isReleased, releaseWasFailure, type ReleaseFailureFacts } from '../common/session-release';
+import { SANDBOX_ON_ITS_WAY_STATES } from '../common/session-working';
 import { LEGACY_STATUS_SELECT, legacySessionStatus } from './session-legacy-words';
 import { isParked, type TurnStateFacts } from './session-turn-state';
 
@@ -438,7 +439,7 @@ export async function moveSessionRequestToTurn(
 
 /**
  * §4.1: whether a session still has something that will wake it by itself — and so may yet answer.
- * Any one of the six keeps the requests waiting on it OPEN; with none of them, a request it received
+ * Any one of the seven keeps the requests waiting on it OPEN; with none of them, a request it received
  * and has not answered never will be, and is closed NO_REPLY. Whatever is not on this list is left to
  * the deadline.
  *
@@ -463,7 +464,9 @@ export async function moveSessionRequestToTurn(
  *   6. an auto-retry armed (`session.retry_at`): a turn a quota or the provider killed stopped it, and
  *      the sweep re-sends that turn's message — a request it carried goes with it
  *      (`moveSessionRequestToTurn`) — so it runs again. `retryAt` is the row as the caller has just
- *      written it.
+ *      written it;
+ *   7. a sandbox it asked for that has not started yet (`SANDBOX_ON_ITS_WAY`): queued for room or still
+ *      being made. The sandbox sweep tells the session when it runs or fails, as a turn.
  */
 export async function hasPendingWakeSource(
   tx: Prisma.TransactionClient,
@@ -482,6 +485,11 @@ export async function hasPendingWakeSource(
     select: { id: true },
   });
   if (wakeup) return true;
+  const sandbox = await tx.managedSandbox.findFirst({
+    where: { runsForSessionId: sessionId, state: { in: [...SANDBOX_ON_ITS_WAY_STATES] } },
+    select: { id: true },
+  });
+  if (sandbox) return true;
   const asked = await tx.sessionRequest.findMany({
     where: { fromSessionId: sessionId, state: 'OPEN', kind: 'MESSAGE' },
     select: { toSessionId: true },

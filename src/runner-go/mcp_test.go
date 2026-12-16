@@ -938,6 +938,9 @@ func TestSessionListQuery(t *testing.T) {
 	if q := sessionListQuery(map[string]interface{}{"status": "RUNNING"}); q != "?status=RUNNING" {
 		t.Fatalf("status query = %q", q)
 	}
+	if q := sessionListQuery(map[string]interface{}{"folderId": "351vZpKmunBa7lCNW7dqh"}); q != "?folderId=351vZpKmunBa7lCNW7dqh" {
+		t.Fatalf("folder query = %q", q)
+	}
 }
 
 func TestSessionSearchQuery(t *testing.T) {

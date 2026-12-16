@@ -432,7 +432,7 @@ export class SessionsController {
    * The compact rows `orbit session list` prints when it acts as the person
    * (docs/personal-access-token-design.md §7.3): SessionsService.listForOrchestration, the answer the
    * runner door gives the same command, so a script reads one shape whichever credential runs it.
-   * `status` and `parentSessionId` narrow it as they do there — every session but Trash, latest turn
+   * `status`, `parentSessionId` and `folderId` narrow it as they do there — every session but Trash, latest turn
    * first, at most 100 — where the list above is the browser's, one view at a time and with previews.
    * Above `:id` for the reason `search` is.
    */
@@ -442,11 +442,12 @@ export class SessionsController {
     @CurrentUser() user: AuthUser,
     @Query('status') status?: string,
     @Query('parentSessionId', PublicIdPipe) parentSessionId?: string,
+    @Query('folderId', PublicIdPipe) folderId?: string,
   ) {
     // An unknown status is ignored, as on the runner door, rather than handed to Prisma as an enum value
     // it would answer with a 500.
     const known = status && (Object.values(RunStatus) as string[]).includes(status) ? (status as RunStatus) : undefined;
-    return this.sessions.listForOrchestration(user.userId, { status: known, parentSessionId });
+    return this.sessions.listForOrchestration(user.userId, { status: known, parentSessionId, folderId });
   }
 
   @PatScope('sessions:read', { workspaceConfinable: { params: { id: 'session' } } })

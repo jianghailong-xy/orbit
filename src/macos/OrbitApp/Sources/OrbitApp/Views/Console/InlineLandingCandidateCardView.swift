@@ -9,6 +9,9 @@ import OrbitKit
 /// coordinator question bound to it and the project's coordinator; a decline reads its resubmission (frames C–G).
 struct InlineLandingCandidateCardView: View {
     let call: LandingCandidateCall
+    /// The `landing_submit_candidate` line over the card: the tool call's own header in a
+    /// conversation, left off where the card stands alone (the project's sessions page).
+    var showsToolHeader = true
 
     @Environment(AppModel.self) private var app
     #if os(iOS)
@@ -50,7 +53,7 @@ struct InlineLandingCandidateCardView: View {
 
     var body: some View {
         VStack(alignment: .leading, spacing: 6) {
-            toolHeaderBar
+            if showsToolHeader { toolHeaderBar }
             if let candidate {
                 if isCompactPhone && candidate.state == .landed && !expandedWhenSettled {
                     compactSettledReceipt(candidate)

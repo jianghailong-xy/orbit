@@ -61,6 +61,20 @@ final class SessionProjectNavigationTests: XCTestCase {
         XCTAssertEqual(nav.focusedConsoleSessionID, "s1")
     }
 
+    /// The draft an iPad draws beside a project's page has no frame: picking its place opens one, and
+    /// the project stays the column's page under it and under the session it creates.
+    func testADraftOverTheProjectPageKeepsTheProjectBeneath() {
+        var nav = NavState(section: .agents)
+        nav.enterProjectSessions(project)
+
+        nav.fileDraft(agentID: "a1", folderID: "f1")
+
+        XCTAssertEqual(nav.path, [.sessionProject(project), .compose(agentID: "a1", folderID: "f1")])
+        XCTAssertEqual(nav.projectSessionsColumn, project)
+        nav.replaceTop(with: .console(sessionID: "s9", origin: .list))
+        XCTAssertEqual(nav.projectSessionsColumn, project)
+    }
+
     func testEnteringUnderAConsoleKeepsItsFolderBeneathTheProject() {
         var nav = NavState(section: .agents)
         nav.enterFolder(folder)
