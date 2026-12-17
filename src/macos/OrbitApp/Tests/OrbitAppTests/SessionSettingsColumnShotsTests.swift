@@ -33,6 +33,9 @@ private struct FixtureSettingsAPI: SessionSettingsAPI {
       "engineVersion": "2.4.1"
     }
     """#
+    func sessionMoveTargets(_ id: String) async throws -> SessionMoveTargets { SessionMoveTargets() }
+    func moveSession(_ id: String, toMachine machineID: String) async throws { throw Unused() }
+
     func sessionSettingsDetail(_ id: String) async throws -> SessionSettingsDetail {
         try JSONDecoder().decode(SessionSettingsDetail.self, from: Data(Self.detail.utf8))
     }

@@ -52,7 +52,6 @@ public enum SessionSettingsPanel {
 
     public static let infoGroup = "Info"
     public static let engine = "Engine"
-    public static let runner = "Runner"
     public static let account = "Account"
     public static let branch = "Branch"
     public static let created = "Created"
@@ -139,6 +138,34 @@ public enum SessionSettingsPanel {
     /// The choice that follows Settings, with what Settings says (web `As in Settings (Notify)`).
     public static func notifyLabel(_ value: SessionNotifyOverride, inherited: Bool) -> String {
         value == .inherit ? "\(notifyLabel(.inherit)) (\(notifyLabel(inherited ? .on : .off)))" : notifyLabel(value)
+    }
+
+    // MARK: Machine
+
+    public static let machine = "Machine"
+    public static let machineHint = "Where this session runs"
+    public static let onlyMachine = "The only machine in this workspace"
+    public static let moving = "Moving…"
+    public static func movingTo(_ name: String) -> String { "Moving to \(name)…" }
+    public static func movedFrom(_ name: String) -> String { "Moved from \(name) just now" }
+    public static let move = "Move"
+    public static let machinePickerFooter = "Moving takes the conversation and the code on this session's branch to the machine you pick."
+
+    public static func moveTitle(_ destination: String) -> String { "Move to \(destination)?" }
+
+    public static func moveMessage(from source: String, to destination: String, branch: String?, claude: Bool) -> String {
+        var lines = [
+            branch.map { "The conversation and the code on branch \($0) go with it. \(source) pushes the branch and \(destination) checks it out." }
+                ?? "The conversation goes with it."
+        ]
+        if claude { lines.append("Earlier parts of the conversation are summarized for the agent.") }
+        lines.append("The next reply starts without the engine's cache, so it uses more tokens.")
+        return lines.joined(separator: "\n\n")
+    }
+
+    public static func machineStatus(_ machine: SessionMoveMachine) -> String? {
+        guard let online = machine.runnerOnline else { return nil }
+        return (online ? "Online" : "Offline") + (machine.current ? " · this session" : "")
     }
 
     // MARK: working directory
@@ -313,6 +340,8 @@ public enum SessionSettingsPanel {
 
 /// What the Settings sheet reads and writes through: `APIClient` in the app, a fake in tests.
 public protocol SessionSettingsAPI: Sendable {
+    func sessionMoveTargets(_ id: String) async throws -> SessionMoveTargets
+    func moveSession(_ id: String, toMachine machineID: String) async throws
     func sessionSettingsDetail(_ id: String) async throws -> SessionSettingsDetail
     func patchSessionSettings(_ id: String, _ patch: SessionSettingsPatch) async throws -> SessionSettingsValues
     func restartSession(_ id: String) async throws -> SessionRestartResponse
@@ -331,6 +360,24 @@ extension APIClient: SessionSettingsAPI {}
 public final class SessionSettingsModel {
     public let sessionID: String
     @ObservationIgnored private let api: SessionSettingsAPI
+
+    public private(set) var moveTargets: SessionMoveTargets?
+    public private(set) var movingTo: String?
+    public private(set) var movedFrom: String?
+    public var moving: Bool { movingTo != nil }
+    public private(set) var moveError: String?
+    private var lastMovedMachine: SessionMoveMachine?
+
+    public var currentMachine: SessionMoveMachine? {
+        moveTargets?.machines.first(where: \.current) ?? lastMovedMachine
+    }
+
+    public var offersMachinePicker: Bool { (moveTargets?.machines.count ?? 0) > 1 }
+
+    public func canMove(to machine: SessionMoveMachine) -> Bool {
+        offersMachinePicker && !moving && moveTargets?.machineReason == nil
+            && moveTargets?.machines.contains { $0.id == machine.id && !$0.current && $0.available } == true
+    }
 
     public private(set) var detail: SessionSettingsDetail?
     public private(set) var settings: SessionSettingsValues?
@@ -361,6 +408,7 @@ public final class SessionSettingsModel {
     public func load() async {
         loading = true
         defer { loading = false }
+        async let targets = try? api.sessionMoveTargets(sessionID)
         do {
             let read = try await api.sessionSettingsDetail(sessionID)
             detail = read
@@ -369,7 +417,13 @@ public final class SessionSettingsModel {
         } catch {
             loadError = APIClient.failureReason(error)
         }
+        moveTargets = await targets
         if let read = try? await api.shareLink(.session, sessionID) { shareLink = read.link }
+    }
+
+    public func refreshMachineTargets() async {
+        guard !moving, let targets = try? await api.sessionMoveTargets(sessionID), !moving else { return }
+        moveTargets = targets
     }
 
     public var publicLinkOn: Bool { shareLink.map { $0.state == .active } ?? false }
@@ -382,6 +436,27 @@ public final class SessionSettingsModel {
     }
 
     // MARK: writes — each one at once
+
+    public func move(to machine: SessionMoveMachine) async {
+        guard canMove(to: machine) else { return }
+        let source = currentMachine?.runnerName
+        movingTo = machine.runnerName
+        moveError = nil
+        defer { movingTo = nil }
+        do {
+            try await api.moveSession(sessionID, toMachine: machine.id)
+            movedFrom = source
+            lastMovedMachine = machine
+            moveTargets = try? await api.sessionMoveTargets(sessionID)
+            if let read = try? await api.sessionSettingsDetail(sessionID) { detail = read }
+        } catch {
+            moveError = APIClient.failureReason(error)
+            if case APIError.http(409, _) = error,
+               let targets = try? await api.sessionMoveTargets(sessionID) {
+                moveTargets = targets
+            }
+        }
+    }
 
     public func setNotifyTurnFinished(_ value: SessionNotifyOverride) async {
         await write(SessionSettingsPatch(notifyTurnFinished: value)) { $0.notifyTurnFinished = value }
