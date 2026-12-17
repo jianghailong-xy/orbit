@@ -52,22 +52,17 @@ internal object WikiSpaceLogic {
     fun waitingIn(space: WikiSpace) = maxOf(0, space.pendingOps ?: 0) + maxOf(0, space.planWaiting ?: 0)
 
     /** What waits on the owner across every space (`wikiWaiting`, §12.3.3): the drawer's Wiki row and the bar's Activity
-     * badge, both from here, and what Activity's amber banners add up to. */
+     * badge, both from here. */
     fun waiting(spaces: List<WikiSpace>) = spaces.sumOf(::waitingIn)
 
-    /** The proposals alone, across every space (`wikiProposalsWaiting`): Activity's first banner, and Review's head. */
-    fun proposalsWaiting(spaces: List<WikiSpace>) = spaces.sumOf { maxOf(0, it.pendingOps ?: 0) }
+    /** The proposals waiting in one space: Activity's first banner, and its Review's head. Each space is reviewed in its own
+     * Review (owner, 2026-12-17). */
+    fun proposalsWaiting(spaces: List<WikiSpace>, currentId: String?) = maxOf(0, spaces.firstOrNull { it.id == currentId }?.pendingOps ?: 0)
 
-    /** Activity's first banner (`wikiProposalsBanner`, mock 31 ⑤): every space's proposals, with each other space's share
-     * on the same line — `3 proposals to review · 2 in wikova` — and nothing after the count when they are all the current
-     * space's. Null with none waiting anywhere. */
-    fun proposalsBanner(spaces: List<WikiSpace>, currentId: String?, names: Map<String, String> = names(spaces)): String? {
-        val total = proposalsWaiting(spaces)
-        if (total <= 0) return null
-        val elsewhere = spaces.filter { it.id != currentId && (it.pendingOps ?: 0) > 0 }
-            .map { WikiCopy.countInSpace(it.pendingOps ?: 0, names[it.id] ?: it.title ?: it.slug) }
-        return (listOf(WikiCopy.proposalsToReview(total)) + elsewhere).joinToString(" ")
-    }
+    /** Activity's first banner (`wikiProposalsBanner`, mock 31 ⑤): the current space's proposals — `1 proposal to review`
+     * — and no other space's. Null with none waiting here. */
+    fun proposalsBanner(spaces: List<WikiSpace>, currentId: String?): String? =
+        proposalsWaiting(spaces, currentId).takeIf { it > 0 }?.let(WikiCopy::proposalsToReview)
 
     /** A space as the web's picker lists it (`wikiSpaceOption`): its name, and what waits in it — `wikova · 2 waiting`. */
     fun option(name: String, space: WikiSpace): String = waitingIn(space).let { if (it > 0) "$name ${WikiCopy.spaceWaiting(it)}" else name }
@@ -78,7 +73,7 @@ internal object WikiSpaceLogic {
      * owner it is — none for a blue one — and where a press goes. */
     data class ActivityBanner(val id: String, val band: WikiLogic.ActivityBand, val text: String, val amber: Boolean, val count: Int, val to: To) {
         sealed interface To {
-            /** Review, over every space. */
+            /** The current space's Review. */
             data object Review : To
             /** A space's plan page. */
             data class Plan(val slug: String) : To
@@ -87,18 +82,18 @@ internal object WikiSpaceLogic {
         }
     }
 
-    /** Activity's banners, in its order (`WikiActivityPage.tsx`): every space's proposals, each other space's share on the
-     * line, into Review over every space; then the space's plan, one banner for each kind of thing that waits — or, with
+    /** Activity's banners, in its order (`WikiActivityPage.tsx`): this space's proposals, into its own Review; then the
+     * space's plan, one banner for each kind of thing that waits — or, with
      * nothing waiting, the plan's blue banner as the home drew it; then the plans of the other spaces where something
      * waits (`planWaiting`), only what waits, each saying which space. The amber banners' counts add up to [waiting] —
-     * the drawer's number and the Activity badge's — as long as each plan read counts what the server's `planWaiting`
-     * counts. A space's plan is in [plans] by the space's id; one not read draws nothing. */
+     * the drawer's number and the Activity badge's — but for the other spaces' proposals, which are reviewed in those
+     * spaces, as long as each plan read counts what the server's `planWaiting` counts. A space's plan is in [plans] by the space's id; one not read draws nothing. */
     fun activityBanners(spaces: List<WikiSpace>, current: WikiSpace, plans: Map<String, WikiPlanState>, now: Instant,
         docs: Pair<Int, Int>?, runnerOnline: (WikiSpace) -> Boolean?): List<ActivityBanner> {
         val names = names(spaces)
         val banners = mutableListOf<ActivityBanner>()
-        proposalsBanner(spaces, current.id, names)?.let {
-            banners += ActivityBanner("review", WikiLogic.ActivityBand.REVIEW_BANNER, it, true, proposalsWaiting(spaces), ActivityBanner.To.Review)
+        proposalsBanner(spaces, current.id)?.let {
+            banners += ActivityBanner("review", WikiLogic.ActivityBand.REVIEW_BANNER, it, true, proposalsWaiting(spaces, current.id), ActivityBanner.To.Review)
         }
         fun plan(banner: WikiPlanLogic.Banner, look: WikiPlanLogic.Look, count: Int, space: WikiSpace, band: WikiLogic.ActivityBand, text: String) =
             ActivityBanner("${band.name}:${space.id}:${look.name}", band, text, banner.amber, if (banner.amber) count else 0,
