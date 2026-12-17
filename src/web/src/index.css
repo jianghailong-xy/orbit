@@ -25972,6 +25972,13 @@ button.chat-jump-start:focus-visible {
   gap: 10px;
   margin-bottom: 12px;
 }
+.feishu-agent-code-entry {
+  margin-top: 8px;
+}
+.feishu-inline-fix {
+  margin-top: 0;
+  font-size: inherit;
+}
 .feishu-stepper-wrap {
   margin-bottom: 16px;
 }
