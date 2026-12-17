@@ -242,6 +242,9 @@ func writeClaudeSettingsForEnv(scratchDir, orbitExe string, fastMode, guardPDFRe
 			{"matcher": "Monitor|" + claudeToolName("bg_run"), "hooks": guard},
 			// A SubAgent's questions and plans (subagentAsksNobodyReason); no verdict in any other session.
 			{"matcher": "AskUserQuestion|ExitPlanMode", "hooks": guard},
+			// Claude's own Workflow launch, which Auto's classifier otherwise refuses in a session whose Agent and
+			// Task tools Orbit denied (bgGuardDecision).
+			{"matcher": "Workflow", "hooks": guard},
 		}
 		if guardPDFRead {
 			// Non-Anthropic endpoints reject base64 PDF `document` blocks emitted by Read (claude_pdf.go).

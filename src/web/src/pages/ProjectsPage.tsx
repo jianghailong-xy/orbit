@@ -1142,6 +1142,38 @@ export function projectMenuItems(
   return items;
 }
 
+/**
+ * Scroll to the card a link's `#fragment` names once it is drawn (the Brief's rows link to
+ * `#blocker-<id>`, `#question-<id>`, `#promotion`, …): the router does not scroll to a fragment, and
+ * the card usually arrives after the page's reads. Gives up after ten seconds.
+ */
+function useRevealAnchor(hash: string, key: string): void {
+  useEffect(() => {
+    let anchor: string;
+    try {
+      anchor = decodeURIComponent(hash.slice(1));
+    } catch {
+      return;
+    }
+    if (!anchor) return;
+    const reveal = (): boolean => {
+      const el = document.getElementById(anchor);
+      el?.scrollIntoView?.({ block: 'center' });
+      return el != null;
+    };
+    if (reveal()) return;
+    const observer = new MutationObserver(() => {
+      if (reveal()) observer.disconnect();
+    });
+    observer.observe(document.body, { childList: true, subtree: true });
+    const giveUp = setTimeout(() => observer.disconnect(), 10_000);
+    return () => {
+      observer.disconnect();
+      clearTimeout(giveUp);
+    };
+  }, [hash, key]);
+}
+
 /** Detail for one project: what it's for, how anyone would know it got there, and where its tasks
  *  stand — down to a row per top-level task, and from there down to whichever levels the reader
  *  opens. Every row stays read-only; the writes on the page are the project's own — its status,
@@ -1199,6 +1231,17 @@ export function ProjectDetailPage() {
   const [doneDialogOpen, setDoneDialogOpen] = useState(false);
   const [statusPress, setStatusPress] = useState<ProjectStatusPress | null>(null);
   const [confirmDelete, setConfirmDelete] = useState(false);
+  // Whether "Review" on the done request opens the dialog here (the Open items row's own condition).
+  const doneReviewable = Boolean(p && p.status === 'OPEN' && p.derivedDone && 'counts' in p.derivedDone);
+  useRevealAnchor(location.hash, location.key);
+  // A Brief DONE row lands on `#done-request` (contract §13.5): the same dialog the row's Review opens.
+  const doneAnchorOpenedFor = useRef<string | null>(null);
+  useEffect(() => {
+    if (location.hash !== '#done-request' || !doneReviewable) return;
+    if (doneAnchorOpenedFor.current === location.key) return;
+    doneAnchorOpenedFor.current = location.key;
+    setDoneDialogOpen(true);
+  }, [location.hash, location.key, doneReviewable]);
 
   return (
     // 1040 rather than the list page's 900: the panorama's middle row is two cards side by side,
@@ -1342,7 +1385,7 @@ export function ProjectDetailPage() {
               started={p.status === 'OPEN' ? started : null}
               onReviewStart={() => reviewStart.mutate()}
               reviewingStart={reviewStart.isPending}
-              onReviewDone={p.status === 'OPEN' && p.derivedDone && 'counts' in p.derivedDone ? () => setDoneDialogOpen(true) : undefined}
+              onReviewDone={doneReviewable ? () => setDoneDialogOpen(true) : undefined}
               sayWhenEmpty
             />
           </ProjectPageBlock>

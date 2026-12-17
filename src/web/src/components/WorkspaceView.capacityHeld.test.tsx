@@ -6,7 +6,7 @@ import { slotWaitGate, type CapacityGate } from '../lib/queuedCapacity';
 import { waitingNoticeFor } from '../lib/runnerSlots';
 import { PendingTray } from './PendingTray';
 import type { AcceptedUserTurn } from '../lib/acceptedUserTurn';
-import { cancellableHeldTurn, CapacityHeldTag, HeldFoot, QueuedTurnMeta, sessionLine, statusLabel } from './WorkspaceView';
+import { cancellableHeldTurn, CapacityHeldTag, HeldFoot, QueuedTurnMeta, sessionLine, statusLabel, WaitingChip } from './WorkspaceView';
 
 (globalThis as { IS_REACT_ACT_ENVIRONMENT?: boolean }).IS_REACT_ACT_ENVIRONMENT = true;
 
@@ -215,5 +215,37 @@ describe('a claim a full runner keeps waiting for its slot', () => {
   it('is no wait once the slot is granted and the phase is gone', () => {
     expect(slotWaitGate({ ...waiting, enginePhase: null })).toBeNull();
     expect(slotWaitGate({ ...waiting, status: 'AWAITING_INPUT' })).toBeNull();
+  });
+});
+
+// The list header's chip counts every row drawn with the waiting clock, not only what a full runner holds.
+describe('the list header chip', () => {
+  it('counts plain Queued and a sandbox waiting for room beside a full runner, a line a reason', async () => {
+    const el = mount(<WaitingChip tally={{ queued: 2, capacityHeld: 1, sandboxQueued: 1 }} gate={gate} machine="HPC" />);
+    expect(el.textContent).toBe('3 waiting');
+    await act(async () => (el.querySelector('button.session-waiting-chip') as HTMLButtonElement).click());
+    const pop = document.querySelector('.runner-updating-pop');
+    expect([...pop!.querySelectorAll('p')].map((p) => p.textContent)).toEqual([
+      '1 waiting for a free slot',
+      '1 queued',
+      '1 sandbox waiting for room',
+      'HPC is using all 16 slots',
+      '10 running a turn6 background jobs',
+      'Each starts as soon as a slot frees up.',
+    ]);
+  });
+
+  it('leaves the slot count out when no full runner holds any of them', async () => {
+    const el = mount(<WaitingChip tally={{ queued: 1, capacityHeld: 0, sandboxQueued: 1 }} gate={null} machine="HPC" />);
+    expect(el.textContent).toBe('2 waiting');
+    await act(async () => (el.querySelector('button.session-waiting-chip') as HTMLButtonElement).click());
+    const pop = document.querySelector('.runner-updating-pop');
+    expect([...pop!.querySelectorAll('p')].map((p) => p.textContent)).toEqual(['1 queued', '1 sandbox waiting for room']);
+    expect(pop!.querySelector('.capacity-meter')).toBeNull();
+  });
+
+  it('draws nothing when none wait', () => {
+    const el = mount(<WaitingChip tally={{ queued: 0, capacityHeld: 0, sandboxQueued: 0 }} gate={null} />);
+    expect(el.textContent).toBe('');
   });
 });

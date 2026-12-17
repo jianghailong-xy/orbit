@@ -343,7 +343,8 @@ function BlockerRow({
   const sourceRefusal = blockerSourceRefusalLine(blocker);
   const refusedTaskIds = blockerRefusedTaskIds(blocker);
   return (
-    <li className="project-blockers-row">
+    // `blocker-<id>` is where a Brief BLOCKER row lands (contract §13.5).
+    <li className="project-blockers-row" id={`blocker-${blocker.id}`}>
       <div className="project-blockers-main">
         <div className="project-blockers-headline">
           <Badge tone={headline.color}>{headline.tag}</Badge>

@@ -1271,13 +1271,13 @@ struct AgentPanes: View {
         .background(OrbitTokens.Palette.bgBase)
     }
 
-    /// `2 waiting` beside the workspace's name while a full runner holds its sessions (board
-    /// docs/mocks/queue-on-folder-and-workspace ②, web `WaitingChip`); nothing when none are held or the
-    /// runner is offline.
+    /// `3 waiting` beside the workspace's name: every session here drawn with the waiting clock (board
+    /// docs/mocks/queue-on-folder-and-workspace ②, web `WaitingChip`); nothing when none wait or the runner is offline.
     @ViewBuilder private var waitingChip: some View {
-        let count = agents.runnerIsOffline(agent.runnerId) ? 0 : app.capacityHeldByWorkspace[agent.id] ?? 0
-        if count > 0 {
-            MacWaitingChip(count: count,
+        let tally = agents.runnerIsOffline(agent.runnerId) ? QueuedCapacity.WaitingTally()
+            : WorkspaceActivityLogic.waitingTally(app.sessions, workspaceID: agent.id)
+        if tally.total > 0 {
+            MacWaitingChip(tally: tally,
                            gate: app.sessions.first {
                                QueuedCapacity.heldByFullRunner($0) && ($0.agent?.id ?? $0.agentId) == agent.id
                            },
@@ -4153,11 +4153,11 @@ private struct SessionListPlaceholder: View {
 #endif
 
 #if os(macOS)
-/// The list header's chip while a full runner holds this workspace's sessions (board
-/// docs/mocks/queue-on-folder-and-workspace ②, web `WaitingChip`): a clock and `2 waiting`, opening the
-/// runner-full popover's slot count. Run now stays on each held message, the one it starts.
+/// The list header's chip (board docs/mocks/queue-on-folder-and-workspace ②, web `WaitingChip`): a clock and
+/// `3 waiting`, every session here drawn with the waiting clock. It opens a line a reason and, while a full runner
+/// holds some of them, the runner-full popover's slot count. Run now stays on each held message, the one it starts.
 private struct MacWaitingChip: View {
-    let count: Int
+    let tally: QueuedCapacity.WaitingTally
     /// A held session, for the popover's slot count; nil draws the headline alone.
     let gate: Session?
     let machine: String?
@@ -4167,7 +4167,7 @@ private struct MacWaitingChip: View {
         Button { open = true } label: {
             HStack(spacing: 4) {
                 Image(systemName: "clock")
-                Text(QueuedCapacity.waitingChipText(count))
+                Text(QueuedCapacity.waitingChipText(tally.total))
             }
             .font(.orbitMeta)
             .foregroundStyle(OrbitTokens.Palette.text2)
@@ -4177,17 +4177,23 @@ private struct MacWaitingChip: View {
             .fixedSize()
         }
         .buttonStyle(.plain)
-        .help(QueuedCapacity.waitingMarkHint(count, machine: machine))
-        .accessibilityLabel(QueuedCapacity.waitingMarkHint(count, machine: machine))
+        .help(QueuedCapacity.waitingChipHint(tally))
+        .accessibilityLabel(QueuedCapacity.waitingChipHint(tally))
         .popover(isPresented: $open) {
             VStack(alignment: .leading, spacing: 6) {
-                Text(QueuedCapacity.RUNNER_FULL_TITLE).font(.headline)
-                CapacityHeldPopBody(
-                    pop: gate.map { QueuedCapacity.pop($0, machine: machine) }
-                        ?? QueuedCapacity.pop(reason: "runner_at_capacity", active: nil, limit: nil,
-                                              heldByJobs: nil, machine: machine),
-                    waited: nil,
-                    note: QueuedCapacity.waitingChipNote(count))
+                Text(QueuedCapacity.WAITING_CHIP_TITLE).font(.headline)
+                ForEach(QueuedCapacity.waitingChipLines(tally), id: \.self) { line in
+                    Text(line).font(.callout).foregroundStyle(.secondary)
+                }
+                if tally.capacityHeld > 0 {
+                    Divider().padding(.vertical, 4)
+                    CapacityHeldPopBody(
+                        pop: gate.map { QueuedCapacity.pop($0, machine: machine) }
+                            ?? QueuedCapacity.pop(reason: "runner_at_capacity", active: nil, limit: nil,
+                                                  heldByJobs: nil, machine: machine),
+                        waited: nil,
+                        note: QueuedCapacity.WAITING_CHIP_SLOT_NOTE)
+                }
             }
             .fixedSize(horizontal: false, vertical: true)
             .frame(idealWidth: 300, maxWidth: 320, alignment: .leading)
