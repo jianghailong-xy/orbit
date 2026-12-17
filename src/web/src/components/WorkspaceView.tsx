@@ -361,6 +361,7 @@ import {
   type ChoiceSources,
   type ProviderChoice,
 } from '../lib/sessionProviderChoices';
+import { clearKeyFixHandoff, readKeyFixHandoff, type KeyFixHandoff } from '../lib/keyFixPrompt';
 import { BackgroundShellsTray } from './BackgroundShellsTray';
 import { SessionCreatedTasksStrip } from './SessionCreatedTasksStrip';
 import { SessionAgentsStrip } from './SessionAgentsStrip';
@@ -5391,6 +5392,9 @@ export function WorkspaceView({
   }, [coordinatorIntentProjectId, navigate]);
   const coordinatorIntentTitle = coordinatorIntentProject.data?.title ?? null;
   const prefilledCoordinatorFor = useRef<string | null>(null);
+  // A Fix with an agent message waiting while the New Session already holds a draft (docs/mocks/
+  // provider-connect-fix-with-agent ④): offered above the composer rather than put over what was typed.
+  const [pendingKeyFix, setPendingKeyFix] = useState<KeyFixHandoff | null>(null);
 
   // Remember the open session as this workspace's last-viewed one, so returning to the workspace
   // (a workspace-switch away and back, or clicking it in the sidebar) restores it below.
@@ -6732,6 +6736,23 @@ export function WorkspaceView({
       ta.setSelectionRange(ta.value.length, ta.value.length);
     }, 0);
   }, [coordinatorIntentProjectId, coordinatorIntentTitle, draftKey]);
+
+  // Fix with an agent (docs/mocks/provider-connect-fix-with-agent ②④): the message the connect page left
+  // for this tab fills an empty New Session draft once, and is gone from storage when it does, so a reload
+  // does not put it back. Over a draft already typed it waits in a bar to be used or dismissed. Runs after
+  // the target switch above, for the same reason as the coordinator's prefill.
+  useEffect(() => {
+    if (draftKey !== 'new') return;
+    const handoff = readKeyFixHandoff();
+    if (!handoff) return;
+    if ((drafts.current.get('new') ?? '').trim()) {
+      setPendingKeyFix(handoff);
+      return;
+    }
+    clearKeyFixHandoff();
+    setText(handoff.text);
+    setTimeout(() => taRef.current?.focus(), 0);
+  }, [draftKey]);
 
   // What this view keeps beside the conversation belongs to the session it was kept for: reset it
   // when the selection changes, in the same commit as the stream's own reset (useSessionStream).
@@ -14842,6 +14863,34 @@ export function WorkspaceView({
         {composerProviderNote && (
           <div className="composer-provider-note" role="status">
             {composerProviderNote}
+          </div>
+        )}
+        {pendingKeyFix && draftKey === 'new' && (
+          <div className="composer-provider-note is-key-fix" role="status">
+            A message to fix “{pendingKeyFix.label}” is ready.{' '}
+            <button
+              type="button"
+              className="link-button"
+              onClick={() => {
+                setText(pendingKeyFix.text);
+                setPendingKeyFix(null);
+                clearKeyFixHandoff();
+                taRef.current?.focus();
+              }}
+            >
+              Use it
+            </button>
+            {' · '}
+            <button
+              type="button"
+              className="link-button"
+              onClick={() => {
+                setPendingKeyFix(null);
+                clearKeyFixHandoff();
+              }}
+            >
+              Dismiss
+            </button>
           </div>
         )}
         {shownNoModelsKey && (
