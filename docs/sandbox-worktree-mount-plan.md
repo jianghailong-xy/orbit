@@ -1093,7 +1093,13 @@ What §3 hides (`.git`, a repository, an excluded or local path) is no entry at 
   a process's own request never queues behind more than 16 of them, nor behind more than about 250 ms of their bytes
   from a Cloud session (180 ms from the Mac, at B1a.3's rates). On the runner, prefetch draws on a bucket of its own
   and a request a process waits on never waits for prefetch's debt (§4; review finding 7). **Settled** (B1c §9.5):
-  a cap of 4 MiB bought nothing over 8 MiB.
+  a cap of 4 MiB bought nothing over 8 MiB. The daemon sizes the bytes loads may ask for from the stream's
+  measured rate, and a runner slow on its disk still measures as a slow link. A daemon-only fix, leaving the
+  stream's silences out of the rate, was tried and **not taken** (2026-12-17): the relay and the sandbox's `ctl`
+  hand the daemon each message whole, so the wait for a message's own bytes looks the same as a runner busy on its
+  disk. On the bench rig under a 12 MB/s relay it measured **26 to 47 MB/s** and let PONGs wait up to **3.2 s**
+  behind what prefetch then asked for. Leaving disk time out needs the runner to report how long each reply waited
+  to be sent (task 35GNk8AHJ4LkDh8OqjuUD).
 - **Mutations are never answered from the cache**, with the one exception §6.3.6 gives. They go to the runner, and
   their replies update it. A reply of `ESTALE` (the runner replaced the object before its change arrived) refreshes
   that node from the reply. For a request that names a **path** (UNLINK, RMDIR, RENAME, and a SETATTR without a file
