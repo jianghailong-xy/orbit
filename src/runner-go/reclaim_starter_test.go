@@ -473,7 +473,7 @@ func TestRunLoopDefersHeartbeatWorktreeOperationsForReclaimingSessions(t *testin
 	body := string(src)
 	for _, loop := range []struct{ snapshot, check, busy string }{
 		{"snapshot := supervisors[m.SessionID]", `reclaimDeferred.deferForReclaim(pool, m.SessionID, "merge", snapshot, beatNow)`, "busy := mergingNow[m.SessionID]"},
-		{"snapshot := supervisors[c.SessionID]", "reclaimDeferred.deferForReclaim(pool, c.SessionID, operation, snapshot, beatNow)", "busy := committingNow[c.SessionID]"},
+		{"snapshot := supervisors[c.SessionID]", `reclaimDeferred.deferForReclaim(pool, c.SessionID, "commit", snapshot, beatNow)`, "busy := committingNow[c.SessionID]"},
 	} {
 		at, check, busy := strings.Index(body, loop.snapshot), strings.Index(body, loop.check), strings.Index(body, loop.busy)
 		if at < 0 || check < at || busy < check {

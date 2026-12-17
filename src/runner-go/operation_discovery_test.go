@@ -427,7 +427,8 @@ func TestTheOrdinaryCreateExamplesArePinned(t *testing.T) {
 func cliExampleNamesField(op *operation, field string) bool {
 	for _, argument := range runtimeCLIArguments(op) {
 		a := parseCLIArgument(argument)
-		if a.flag == "--input" || cliArgumentField(op, a) == field {
+		top, _, _ := strings.Cut(cliArgumentField(op, a), ".")
+		if a.flag == "--input" || top == field {
 			return true
 		}
 	}
