@@ -2357,11 +2357,9 @@ func runLoop(cfg *RunnerConfig) (bool, func()) {
 	// A managed instance's side of idle sleep (managed_sleep.go); unused by a self-managed runner.
 	sleeper := newManagedSleep()
 	defer func() { dedupe.Load().stop() }()
-	// What the workload report says: a dedupe pass is one of its operations, so the runner is not put to sleep under it.
+	// What the workload report says, the dedupe pass included (withDedupe).
 	managedWorkload := func() ManagedWorkload {
-		counts := managedWorkloadCounts(pool, &heartbeatOps, login, install)
-		counts.Operations += dedupe.Load().inFlight()
-		return counts
+		return withDedupe(managedWorkloadCounts(pool, &heartbeatOps, login, install), dedupe.Load())
 	}
 	// Closed once a managed instance's first heartbeat has been taken, or given up on
 	// (managedStartupBeat); its claims wait for it.
@@ -2408,10 +2406,7 @@ func runLoop(cfg *RunnerConfig) (bool, func()) {
 			sent := time.Now()
 			var workload *ManagedWorkload
 			if currentManagedInstance() != nil {
-				// The pass itself left out: whether anything else is at work. One is not started for a stop already
-				// under way, nor once a sleep request has been accepted.
-				dedupe.Load().tick(managedWorkloadCounts(pool, &heartbeatOps, login, install).idle() && !draining && !sleeper.hasAccepted())
-				report := sleeper.report(managedWorkload())
+				report := managedBeatWorkload(sleeper, dedupe.Load(), managedWorkloadCounts(pool, &heartbeatOps, login, install), draining)
 				workload = &report
 			}
 			probes := agentDirs.snapshot()

@@ -935,54 +935,57 @@ func (b *containerBootstrap) managedInstance() (managedInstanceMarker, string, e
 	}, credential, nil
 }
 
-func (b *containerBootstrap) adoptManagedCredential(instance managedInstanceMarker, credential string) error {
+// adoptManagedCredential checks that instance may run on this volume with credential and returns the writes that record
+// both on it: the credential in the runner's config and the instance in its marker, each durably. Nothing is written
+// until record runs.
+func (b *containerBootstrap) adoptManagedCredential(instance managedInstanceMarker, credential string) (record func() error, err error) {
 	_, orbit, workspace := b.paths()
 	if pathExistsOrSymlink(filepath.Join(orbit, "registration-pending.json")) {
-		return errors.New("this volume holds an uncertain enrollment; reconcile it before a managed start")
+		return nil, errors.New("this volume holds an uncertain enrollment; reconcile it before a managed start")
 	}
 	markerPath := filepath.Join(orbit, "managed-instance.json")
 	if pathExistsOrSymlink(markerPath) {
 		previous, err := b.readJSON(markerPath)
 		if err != nil {
-			return err
+			return nil, err
 		}
 		if prevID, _ := previous["runnerId"].(string); prevID != instance.RunnerID {
-			return errors.New("this volume belongs to another managed runner")
+			return nil, errors.New("this volume belongs to another managed runner")
 		}
 		prevGen, okGen := jsonExactInt(previous["generation"])
 		if !okGen || prevGen > instance.Generation {
-			return errors.New("a later generation of this runner has already run on this volume; this Pod is stale")
+			return nil, errors.New("a later generation of this runner has already run on this volume; this Pod is stale")
 		}
 		if prevGen == instance.Generation {
 			if prevUID, _ := previous["podUid"].(string); prevUID != instance.PodUID {
-				return errors.New("another Pod of this generation has already run on this volume")
+				return nil, errors.New("another Pod of this generation has already run on this volume")
 			}
 		}
 	}
 	server, err := b.serverURL()
 	if err != nil {
-		return err
+		return nil, err
 	}
 	configPath := filepath.Join(orbit, "config.json")
 	var config map[string]any
 	if pathExistsOrSymlink(configPath) {
 		config, err = b.readJSON(configPath)
 		if err != nil {
-			return err
+			return nil, err
 		}
 		cfgID, _ := config["runnerId"].(string)
 		cfgSrv, _ := config["serverUrl"].(string)
 		cfgWD, _ := config["workDir"].(string)
 		if cfgID != instance.RunnerID || cfgSrv != server || !b.sameWorkdir(cfgWD) ||
 			!jsonAutoInstallEnginesDisabled(config) {
-			return errors.New("retained config does not match this managed runner")
+			return nil, errors.New("retained config does not match this managed runner")
 		}
 	} else {
 		name := strings.TrimSpace(b.getenv("ORBIT_RUNNER_NAME"))
 		concurrencyStr := b.getenv("ORBIT_RUNNER_MAX_CONCURRENT")
 		concurrency, err := strconv.Atoi(concurrencyStr)
 		if name == "" || !isASCIIDigits(concurrencyStr) || err != nil || concurrency < 1 {
-			return errors.New("a managed runner needs its name and a positive max concurrency")
+			return nil, errors.New("a managed runner needs its name and a positive max concurrency")
 		}
 		config = map[string]any{
 			"serverUrl":          server,
@@ -994,13 +997,15 @@ func (b *containerBootstrap) adoptManagedCredential(instance managedInstanceMark
 			"autoInstallEngines": false,
 		}
 	}
-	if curTok, _ := config["runnerToken"].(string); curTok != credential {
-		config["runnerToken"] = credential
-		if err := b.durableJSON(configPath, config); err != nil {
-			return err
+	return func() error {
+		if curTok, _ := config["runnerToken"].(string); curTok != credential {
+			config["runnerToken"] = credential
+			if err := b.durableJSON(configPath, config); err != nil {
+				return err
+			}
 		}
-	}
-	return b.durableJSON(markerPath, instance)
+		return b.durableJSON(markerPath, instance)
+	}, nil
 }
 
 func containerClaudeSlug(path string) string {
@@ -1445,6 +1450,8 @@ func (b *containerBootstrap) run() error {
 		return errors.New("init-volume requires root; run/check require UID 10001")
 	}
 	unix.Umask(0o077)
+	// Each step says how long it took (logStartupStep), so that a slow wake's log shows which of them its time went to.
+	stepBegan := time.Now()
 	lockFd, err := b.moveEarlierHome()
 	if err != nil {
 		return err
@@ -1469,16 +1476,34 @@ func (b *containerBootstrap) run() error {
 	if err := b.retireLegacyWorkdir(); err != nil {
 		return err
 	}
+	logStartupStep("checking the volume's layout and locking it", stepBegan)
 	_, orbit, _ := b.paths()
 	configPath := filepath.Join(orbit, "config.json")
 	var instance *managedInstanceMarker
 	if b.getenv("ORBIT_RUNNER_CREDENTIAL_FILE") != "" {
+		stepBegan = time.Now()
 		inst, cred, err := b.managedInstance()
 		if err != nil {
 			return err
 		}
-		if err := b.adoptManagedCredential(inst, cred); err != nil {
+		retained := pathExistsOrSymlink(configPath)
+		record, err := b.adoptManagedCredential(inst, cred)
+		if err != nil {
 			return err
+		}
+		if retained {
+			// A wake: the volume's config already names this runner, and only its credential and the instance marker
+			// change. Their durable writes took 2.4 s of a 3.1 s start on a volume with 200 ms writes (dm-delay,
+			// 2026-12-17); the runner does them beside its link and its first heartbeat, and before anything else uses
+			// the volume (managedStartRecord).
+			managedStartRecord.token, managedStartRecord.write = cred, record
+			logStartupStep("checking the managed runner credential", stepBegan)
+		} else {
+			// A first start: the identity checks below read the config these write.
+			if err := record(); err != nil {
+				return err
+			}
+			logStartupStep("adopting the managed runner credential", stepBegan)
 		}
 		instance = &inst
 	} else if !pathExistsOrSymlink(configPath) {
@@ -1486,6 +1511,7 @@ func (b *containerBootstrap) run() error {
 			return err
 		}
 	}
+	stepBegan = time.Now()
 	identity, err := b.loadIdentity()
 	if err != nil {
 		return err
@@ -1502,6 +1528,7 @@ func (b *containerBootstrap) run() error {
 			return err
 		}
 	}
+	logStartupStep("checking the volume's runner identity", stepBegan)
 	env := b.cleanEnv()
 	if instance != nil {
 		env[envManagedRunnerGeneration] = strconv.Itoa(instance.Generation)

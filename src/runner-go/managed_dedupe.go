@@ -23,9 +23,9 @@ import (
 // user's volume is a filesystem of its own, so nothing is ever shared between two users.
 //
 // A pass starts once the runner has been idle for homeDedupeIdleDelay, after work of any kind (the volume may have
-// changed) and at start (what an earlier generation wrote). It is counted among the workload report's operations, so
-// the manager does not put the runner to sleep under it, and it is stopped the moment work comes back, or the process
-// stops. Its hashfile lives on the volume, so the next pass re-reads only what changed since; one cut short resumes.
+// changed) and at start (what an earlier generation wrote). The workload report counts it as maintenance, so the
+// manager begins no idle sleep under it; it is stopped the moment work comes back, a sleep request is accepted, or the
+// process stops. Its hashfile lives on the volume, so the next pass re-reads only what changed since; one cut short resumes.
 
 const (
 	// One heartbeat of idle, and under the manager's shortest idle interval (lifecycle.idleSeconds, 60 at least): the
@@ -122,6 +122,23 @@ func (d *homeDedupe) tick(idle bool) {
 	ctx, cancel := context.WithTimeout(context.Background(), homeDedupeBudget)
 	d.pass, d.cancel, d.dirty = pass, cancel, false
 	go d.finish(ctx, cancel, pass, now)
+}
+
+// withDedupe is counts as the workload report says them: a dedupe pass is the runner's own upkeep (Maintenance), not
+// one of its operations. The control plane begins no idle sleep under it, but a drain to sleep that is already under
+// way is not called off for it: the drain can begin between two heartbeats, and the beat that starts a pass may be the
+// first one after it. The pass is stopped instead, on the beat that carries the acceptance (managedBeatWorkload).
+func withDedupe(counts ManagedWorkload, d *homeDedupe) ManagedWorkload {
+	counts.Maintenance = d.inFlight()
+	return counts
+}
+
+// managedBeatWorkload is a managed instance's workload report for one heartbeat. counts leave the pass out: whether
+// anything else is at work, which starts or stops it. One is not started for a stop already under way (draining), nor
+// once a sleep request has been accepted.
+func managedBeatWorkload(sleeper *managedSleep, d *homeDedupe, counts ManagedWorkload, draining bool) ManagedWorkload {
+	d.tick(counts.idle() && !draining && !sleeper.hasAccepted())
+	return sleeper.report(withDedupe(counts, d))
 }
 
 // stop ends a running pass; the volume is looked at again by the next process.

@@ -60,6 +60,8 @@ type fakeLinkRequest struct {
 	method, path string
 	body         []byte
 	leaseOwner   string // a link-token request's
+	// The credential it carried.
+	authorization string
 }
 
 func newFakeLinkControlPlane(t *testing.T, linkURL string) *fakeLinkControlPlane {
@@ -74,7 +76,7 @@ func (cp *fakeLinkControlPlane) serve(w http.ResponseWriter, r *http.Request) {
 	body, _ := io.ReadAll(r.Body)
 	cp.mu.Lock()
 	defer cp.mu.Unlock()
-	rec := fakeLinkRequest{method: r.Method, path: r.URL.Path, body: body}
+	rec := fakeLinkRequest{method: r.Method, path: r.URL.Path, body: body, authorization: r.Header.Get("Authorization")}
 	if r.URL.Path == "/api/runner/link-token" {
 		var req struct {
 			LeaseOwner string `json:"leaseOwner"`
