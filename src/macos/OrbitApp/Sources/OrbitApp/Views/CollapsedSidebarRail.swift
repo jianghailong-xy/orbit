@@ -3,7 +3,8 @@ import SwiftUI
 import OrbitKit
 
 /// macOS's collapsed sidebar icon rail, mirroring the web's `.app-nav.collapsed .tp-rail`:
-/// the Show Sidebar button (the web's `.tp-collapse-btn`), the fixed top navigation icons (Projects, Tasks, Scheduled, Wiki, Drive) with amber needs-you
+/// a 52pt top spacer below the grey window bar (which holds the traffic lights and the stationary
+/// shell-level Show Sidebar button), the fixed top navigation icons (Projects, Tasks, Scheduled, Wiki, Drive) with amber needs-you
 /// badges, a short divider, scrollable circular workspace monogram avatars with activity/attention
 /// marks, and the account avatar pinned to the foot. Shown on the leading edge of the detail pane
 /// whenever the sidebar is collapsed outside Settings (board docs/mocks/macos-collapsed-rail Ⓐ).

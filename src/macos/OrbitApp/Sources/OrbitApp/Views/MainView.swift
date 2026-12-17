@@ -175,7 +175,7 @@ struct MainView: View {
             // When collapsed, the left drawer glides to the web's 56pt icon rail (`CollapsedSidebarRail`), windowed
             // and fullscreen alike: the lights reach past it onto the bar, never over a white card. Settings has no
             // rail on the web: there the drawer glides to 0pt while `MacPagePanel` keeps its 8pt canvas frame (gliding
-            // only its leading margin 0 -> 8pt), and `[◧]` anchors beside the traffic lights (or at x=20pt in
+            // only its leading margin 0 -> 8pt), and `[◧]` anchors beside the traffic lights (or at x=14pt in
             // fullscreen) on the bar unless the drawer is peeking.
             let sidebarOpen = columnVisibility == .all
             let railShown = !sidebarOpen && !inSettings
@@ -1042,19 +1042,19 @@ struct SectionSidebar: View {
     }
 }
 
-/// Shared geometry constants for macOS's unified single-horizon header inside the invariant 8pt framed card.
+/// Shared geometry constants for macOS's unified window-bar header on the grey canvas (y = 8..52pt).
 /// Every top-bar control (`● ● ●`, `[🔍]`, `[◧]`) and every column header sits on `horizonCenterY`
-/// (30pt from the window top = 22pt inside the 8pt card), and every column body starts at y = 52pt.
+/// (30pt from the window top), and every white panel card starts below the bar at y = 52pt (`panelTop`).
 enum MacChromeLayout {
-    /// Window top-down Y of the unified header centerline (8pt panel top inset + 22pt half of 44pt header band).
+    /// Window top-down Y of the unified window-bar centerline (8pt `windowBarTop` + 22pt half of 44pt `windowBarHeight`).
     static let horizonCenterY: CGFloat = 30
     /// Total height of the sidebar's top chrome band (8pt top offset + 44pt row = 52pt, matching body start).
     static let sidebarTopBarHeight: CGFloat = 52
-    /// Height of the unified header band inside `MacPagePanel` (y_card = 0..44pt -> y_window = 8..52pt). It grows with
+    /// Height of the window-bar header band above `MacPagePanel` (y_window = 8..52pt). It grows with
     /// the text size (⌘+ / ⌘−), so a column's or page's title keeps room above what it heads.
     static var panelHeaderHeight: CGFloat { OrbitTextScale.points(44) }
-    /// The open sidebar's top row (`[🔍] [◧]`), level with the traffic lights: window chrome, so it keeps its
-    /// size at every text size.
+    /// The open sidebar's top row (`[🔍]`, level with `● ● ●` and the stationary `[◧]`): window chrome, so it
+    /// keeps its size at every text size.
     static let sidebarTopRowHeight: CGFloat = 44
     /// The web's sidebar as it opens: `DEFAULT_SIDEBAR_WIDTH` (src/web/src/lib/sidebarWidth.ts), which the app's rail
     /// and the Settings nav take at run time over `.app-nav`'s 264 (`OrbitTokens.Sidebar.width`). With it the panel
@@ -1062,9 +1062,9 @@ enum MacChromeLayout {
     /// web's columns (task 35CVXGwW: 284 / 318 against the web's 301 / 337 at 264).
     static let webSidebarWidth: CGFloat = 280
 
-    /// Horizontal gap between `[🔍]` and `[◧]` at the trailing edge of the open sidebar's top bar.
+    /// Horizontal gap between top-bar action buttons in the open sidebar.
     static let sidebarTopBarActionGap: CGFloat = 4
-    /// Trailing inset of the open sidebar's top-bar controls (`[🔍] [◧]`).
+    /// Trailing inset of the open sidebar's top-bar action (`[🔍]`).
     static let sidebarTopBarTrailingInset: CGFloat = 10
     /// Size and stationary window-bar leading origin of the `[◧]` sidebar toggle button.
     static let toggleSize: CGFloat = 28
@@ -1079,7 +1079,7 @@ enum MacChromeLayout {
     static let collapsedHeaderLeadingFullScreen: CGFloat = 42
     /// Extra width added to the Agents session list column while collapsed in windowed mode so
     /// `< folderName  Open ⌄  ⋯` has comfortable room beside `● ● ●  [◧]` without truncating.
-    /// Not needed in fullscreen, where no traffic lights exist and collapsed leading clearance is only 48pt.
+    /// Not needed in fullscreen, where no traffic lights exist and collapsed leading clearance is only 42pt.
     static let collapsedAgentsListExtraWidth: CGFloat = 64
     /// Width of the collapsed icon rail: the web's 56pt (`.app-nav.collapsed`) windowed and fullscreen alike. The
     /// traffic lights (x 13…67pt) reach past it, but they sit on the grey window bar above the panels (y 8…52pt),
