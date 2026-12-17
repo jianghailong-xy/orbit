@@ -25662,6 +25662,33 @@ button.chat-jump-start:focus-visible {
 .projects-brief-subline {
   display: block;
 }
+/* Refresh failed: what was last true stays on the page, dimmed under the warning bar. */
+.projects-brief-stale .projects-brief-headline,
+.projects-brief-stale .projects-brief-chips,
+.projects-brief-stale .projects-brief-group {
+  opacity: 0.7;
+}
+.projects-brief-chips {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 8px;
+  margin: -8px 0 10px;
+}
+.projects-brief-chip {
+  padding: 1px 10px;
+  border: 1px solid var(--border);
+  border-radius: 14px;
+  background: none;
+  color: var(--text-2);
+  font: inherit;
+  font-size: 12px;
+  cursor: pointer;
+}
+.projects-brief-chip-on {
+  border-color: var(--brand-border);
+  background: var(--brand-tint);
+  color: var(--brand);
+}
 .projects-brief-group {
   margin-bottom: 14px;
 }
