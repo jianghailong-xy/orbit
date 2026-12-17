@@ -321,6 +321,10 @@ export async function subagentRouteInput(
         signedOut,
         ...(authUnknown ? { authUnknown: true } : {}),
         ...(state?.regionBlocked ? { regionBlocked: true } : {}),
+        // Why the runner's accounts read as they do, where they disagree (engineState): provider_list's note on a usable
+        // pair, and the reason a workspace pinned to a signed-out account is refused.
+        ...(state?.signInNote && !signedOut ? { signInNote: state.signInNote } : {}),
+        ...(state?.pinnedSignedOut && signedOut ? { pinnedSignedOut: state.pinnedSignedOut } : {}),
       }];
     }))
     : null;
