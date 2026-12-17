@@ -288,7 +288,11 @@ final class PlanUsageIndicatorClickTests: XCTestCase {
         // Once the pointer genuinely leaves both the pill and popover, mouseExited closes it after closeDelay.
         OrbitHoverPopoverController.shared.mouseLocationProvider = { NSPoint(x: 10, y: 10) }
         planAnchor.mouseExited(with: exitEvent)
-        RunLoop.main.run(until: Date().addingTimeInterval(0.25))
+        // The close runs after closeDelay on the main actor: a loaded Mac can take longer than 0.25 s.
+        let deadline = Date().addingTimeInterval(2)
+        while OrbitHoverPopoverController.shared.activePanel != nil, Date() < deadline {
+            RunLoop.main.run(until: Date().addingTimeInterval(0.05))
+        }
         XCTAssertNil(OrbitHoverPopoverController.shared.activePanel,
                      "Popover should dismiss once the pointer leaves the pill and popover hover zone")
     }
