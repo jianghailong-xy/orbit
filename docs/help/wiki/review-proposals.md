@@ -2,18 +2,18 @@
 title: Review proposals
 summary: Accept, edit or reject what sessions propose for the wiki, and choose how much waits for you.
 category: wiki
-routes: [/wiki/review, /wiki/:space/review, /wiki/:space/settings]
+routes: [/wiki/:space/review, /wiki/:space/settings]
 errors: []
 platforms: [web, macos, ios, android]
 common: false
-updated: 2026-12-16
+updated: 2026-12-17
 ---
 
-Sessions propose new wiki entries and changes as they work. Proposals that need a person wait in [Review](orbit:/wiki/review).
+Sessions propose new wiki entries and changes as they work. Proposals that need a person wait in **Review**. Each [wiki](orbit:/wiki) has its own Review, for its own proposals: open it from that wiki's **Activity**.
 
 ## Decide a proposal
 
-Each proposal shows the entry, what it is based on and the session that proposed it. When Review lists every wiki, each card also names the wiki it belongs to.
+Each proposal shows the entry, what it is based on and the session that proposed it.
 
 - **Accept** applies it. Accepting makes it Confirmed.
 - **Edit** lets you fix the wording before it applies.
