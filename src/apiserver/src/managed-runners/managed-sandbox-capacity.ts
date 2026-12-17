@@ -20,16 +20,18 @@ import { coresText, diskGiBOfCpu, isSandboxCpu, memoryMiBOfCpu, sandboxSizes, SA
  * cannot say lives here: the caps per account and the size of each sandbox.
  *
  * CPU is the one size a create or a wake chooses, in half cores; memory follows it at the profile's
- * `memoryGiBPerCore`, and a create's volume at its `diskGiBPerCore` (sandbox-sizes.ts). No CPU, memory or disk
+ * `memoryGiBPerCore`, and the volume at its `diskGiBPerCore` (sandbox-sizes.ts). No CPU, memory or disk
  * ceiling is held here or in the profile: the largest sandbox is the administrators' setting (Admin → Sandboxes,
  * sandbox-admin-setting.ts), read in the transaction of every create and wake, and with it cleared the namespace's
- * quota is the only bound. A wake keeps the volume it has: it is never resized.
+ * quota is the only bound. A wake with more CPU than the sandbox had grows its volume to what that CPU gives, when that
+ * is larger; a volume never shrinks (XFS cannot), so a wake with less CPU keeps the volume it has (S26).
  *
  * A sandbox records what it holds in its `reserved_*` columns, in two halves:
  *   compute (CPU, memory, ephemeral, one Pod, one attachment): taken on create and on wake, given back in the
  *   transaction that marks it STOPPED, CANCELLED, FAILED or PURGED;
- *   disk (its volume's size): taken on create, given back in the transaction that purges it, or that deletes the
- *   volume of a sandbox that was cancelled or failed before it first ran.
+ *   disk (its volume's size): taken on create, raised by a wake that grows the volume (in the wake's transaction), given
+ *   back in the transaction that purges it, or that deletes the volume of a sandbox that was cancelled or failed
+ *   before it first ran.
  * So a row holding compute is a running or queued sandbox and a row holding disk is a kept one: the kept limit counts
  * those columns, and a sandbox's Pods are sized from them (managed-sandbox-pods.ts). A sandbox queued for room keeps
  * its columns (§16.1): they are the size its Pods will be made at, and mark it active so it is never the one recycled.
@@ -399,11 +401,15 @@ export interface SandboxWake {
 
 /**
  * Admit a wake: a kept sandbox that holds no compute (STOPPED, or FAILED after it had run) takes compute again and
- * is WAKING, running for the waking session or for none (S17). Its disk it already holds, at the size it was made
- * with: a volume is never resized. It may come back with more or less CPU than it had, and its memory follows: a sandbox that ran out of memory comes back larger with its
+ * is WAKING, running for the waking session or for none (S17). It may come back with more or less CPU than it had, and its memory follows: a sandbox that ran out of memory comes back larger with its
  * 30-day state, and the compute reserved is the new size's, before any Pod is made for it. One that asks for no new
  * size keeps the CPU and memory its row has, whatever ratio it was made at. Either way the run's CPU is held to the
  * administrators' largest as it is now.
+ *
+ * Its disk follows only upward (`grownDisk`): a wake with more CPU than the row had, whose CPU gives more disk than the
+ * volume has, raises `diskGiB` and `reservedDiskGiB` to that disk here, in the wake's transaction; the manager raises the
+ * claim's request before the run Pod mounts it (sandbox-lifecycle.ts, `growVolume`), and the namespace's quota counts it
+ * then. A wake with the same or less CPU leaves the disk as it is: the volume never shrinks.
  */
 export async function wakeSandbox(
   prisma: TransactionRunner<Prisma.TransactionClient>,
@@ -427,10 +433,11 @@ export async function wakeSandbox(
       : computeOfCpu(wake.cpuMillis ?? found.cpu, wake.memoryMiB, sizes);
     await refuseOverLargest(tx, size.cpuMillis);
     const compute = computeOfSize(size, sizes.ephemeralMiB);
+    const diskGiB = grownDisk(found, size.cpuMillis, sizes);
     const at = wake.at ?? new Date();
     // The compute gate, at the call (§16.2), as a create's.
     const queued = wake.queue !== undefined
-      && (wake.queue.noRoom || await queuedAheadNoLarger(tx, found.deploymentId, 'compute', { ...compute, diskGiB: found.diskGiB }));
+      && (wake.queue.noRoom || await queuedAheadNoLarger(tx, found.deploymentId, 'compute', { ...compute, diskGiB }));
     await recordSandboxEvent(tx, { sandboxId: found.id, kind: 'WOKEN', at, sessionId: wake.runsForSessionId });
     if (queued) {
       await recordSandboxEvent(tx, { sandboxId: found.id, kind: 'QUEUED', queueCause: 'BEHIND', at });
@@ -442,6 +449,8 @@ export async function wakeSandbox(
         ...compute,
         cpu: size.cpuMillis,
         memoryMiB: size.memoryMiB,
+        diskGiB,
+        reservedDiskGiB: diskGiB,
         ...(queued
           ? { state: 'QUEUED', queuedFrom: 'WAKING', queuedAt: at, queueCause: 'BEHIND', stateDeadlineAt: null, stopsAt: null }
           : { state: 'WAKING', queuedFrom: null, queuedAt: null, queueCause: null, stateDeadlineAt: wake.stateDeadlineAt }),
@@ -461,6 +470,16 @@ export async function wakeSandbox(
       },
     });
   });
+}
+
+/**
+ * The disk a wake at `cpuMillis` leaves the sandbox with (S26): what that CPU gives, when the wake asks for more CPU
+ * than the row had and that is more than the volume has; otherwise the volume as it is. Only a CPU larger than the
+ * row's grows it, so a sandbox made at an earlier, smaller `diskGiBPerCore` is not grown by a wake at the same CPU.
+ */
+export function grownDisk(found: Pick<ManagedSandbox, 'cpu' | 'diskGiB'>, cpuMillis: number, sizes: SandboxSizes): number {
+  if (cpuMillis <= found.cpu) return found.diskGiB;
+  return Math.max(found.diskGiB, diskOfCpu(cpuMillis, undefined, sizes));
 }
 
 /**

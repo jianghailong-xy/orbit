@@ -47,11 +47,11 @@ test('Pod requests and limits follow the profile: CPU request = requestFactor x 
   }
 });
 
-test('absent sizes are today\'s figures: 1 core, 4 GiB of memory and 50 GiB of disk per core, and no ceiling among them', () => {
+test('absent sizes are today\'s figures: 1 core, 4 GiB of memory and 128 GiB of disk per core, and no ceiling among them', () => {
   assert.deepEqual(sandboxSizes(undefined), {
-    defaults: { cpuMillis: 1000, memoryMiB: 4096, diskGiB: 50 },
+    defaults: { cpuMillis: 1000, memoryMiB: 4096, diskGiB: 128 },
     memoryGiBPerCore: 4,
-    diskGiBPerCore: 50,
+    diskGiBPerCore: 128,
     ephemeralMiB: 1024,
     cpuRequestFactor: 0.5,
     cpuLimitFactor: 2,
@@ -66,8 +66,8 @@ test('memory follows CPU at the profile\'s memoryGiBPerCore', () => {
   // The ratio is the profile's: another one changes the memory a CPU gives, the default sandbox's included.
   assert.equal(memoryMiBOfCpu(4000, 2), 8 * 1024);
   assert.equal(memoryMiBOfCpu(1500, 3), 4608);
-  assert.deepEqual(sandboxSizes({ sizes: { memoryGiBPerCore: 2 } }).defaults, { cpuMillis: 1000, memoryMiB: 2048, diskGiB: 50 });
-  assert.deepEqual(sandboxSizes({ sizes: { memoryGiBPerCore: 8, cpuMillis: { default: 500 } } }).defaults, { cpuMillis: 500, memoryMiB: 4096, diskGiB: 25 });
+  assert.deepEqual(sandboxSizes({ sizes: { memoryGiBPerCore: 2 } }).defaults, { cpuMillis: 1000, memoryMiB: 2048, diskGiB: 128 });
+  assert.deepEqual(sandboxSizes({ sizes: { memoryGiBPerCore: 8, cpuMillis: { default: 500 } } }).defaults, { cpuMillis: 500, memoryMiB: 4096, diskGiB: 64 });
 });
 
 test('disk follows CPU at the profile\'s diskGiBPerCore, in whole GiB rounded up', () => {
@@ -114,7 +114,7 @@ test('the profile holds no CPU, memory or disk ceiling: one that names any is to
 test('the example profile and the code name no CPU, memory or disk ceiling', () => {
   const repo = path.resolve(__dirname, '..', '..', '..', '..');
   const example = JSON.parse(readFileSync(path.join(repo, 'deploy/managed-runner/manager-profile-sandbox.example.json'), 'utf8')) as { sizes: Record<string, unknown> };
-  assert.deepEqual(example.sizes, { cpuMillis: { default: 1000 }, memoryGiBPerCore: 4, diskGiBPerCore: 50, ephemeralMiB: 1024, cpuRequestFactor: 0.5, cpuLimitFactor: 2 });
+  assert.deepEqual(example.sizes, { cpuMillis: { default: 1000 }, memoryGiBPerCore: 4, diskGiBPerCore: 128, ephemeralMiB: 1024, cpuRequestFactor: 0.5, cpuLimitFactor: 2 });
   const problems: string[] = [];
   parseSandboxSizes(example.sizes, problems);
   assert.deepEqual(problems, []);

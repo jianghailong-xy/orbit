@@ -51,6 +51,7 @@
             "get",
             "list",
             "create",
+            "patch",
             "delete"
           ]
         },

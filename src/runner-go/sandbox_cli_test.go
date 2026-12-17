@@ -822,8 +822,11 @@ func TestSandboxControlCommandsCallTheSandboxRoutes(t *testing.T) {
 			t.Errorf("orbit sandbox %s --help does not say memory follows --cpu: %s", action, help)
 		}
 	}
-	if help := sandboxActionHelp["create"]; !strings.Contains(help, "disk at 50 GiB") || !strings.Contains(help, "a wake never grows it") {
-		t.Errorf("orbit sandbox create --help does not say disk follows --cpu and is fixed at create: %s", help)
+	if help := sandboxActionHelp["create"]; !strings.Contains(help, "disk at 128 GiB") || !strings.Contains(help, "A wake with more cpu grows the disk; none shrinks it") {
+		t.Errorf("orbit sandbox create --help does not say disk follows --cpu, grown by a larger wake: %s", help)
+	}
+	if help := sandboxActionHelp["wake"]; !strings.Contains(help, "More cpu grows its disk") || !strings.Contains(help, "never shrinks it") {
+		t.Errorf("orbit sandbox wake --help does not say more cpu grows the disk and less never shrinks it: %s", help)
 	}
 	off = true
 	var errb bytes.Buffer
