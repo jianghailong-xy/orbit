@@ -40,6 +40,7 @@ import io.orbitd.android.core.cards.ToolReceiptLinks
 import io.orbitd.android.core.realtime.RunEvent
 import io.orbitd.android.core.realtime.Transcript
 import io.orbitd.android.text.LongTextDialog
+import io.orbitd.android.text.LocalCreatedTasks
 import io.orbitd.android.text.MarkdownText
 import io.orbitd.android.text.TaskLinkCard
 import io.orbitd.android.text.TaskLinkList
@@ -125,6 +126,10 @@ internal fun ToolCardView(
     LaunchedEffect(row.key, createCall, result?.truncated) {
         if (createCall && !isOpen && result?.truncated == true) onLoadFull()
     }
+    // A clipped receipt is only read here, once loaded whole: tell the conversation, so the reply's own link to the task is not a
+    // second card.
+    val createdTasks = LocalCreatedTasks.current
+    LaunchedEffect(created) { if (created.isNotEmpty()) createdTasks?.note(created.map { it.id }) }
 
     val liveLine = if (taskKind != null && !isOpen && (taskRunning || result == null)) SubagentLiveLine.of(nested) else null
     val status = when {

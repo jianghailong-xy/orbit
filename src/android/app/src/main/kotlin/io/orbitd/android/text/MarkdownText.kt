@@ -96,8 +96,9 @@ fun MarkdownText(source: String, modifier: Modifier = Modifier, open: (String) -
     val nodes = remember(mended) { markdownParser.parse(mended).children() }
     // In a conversation view a paragraph that is nothing but a task reference is its card, and two or more in a row one list.
     val taskCards = LocalTaskLinkCards.current != null
-    val blocks = remember(nodes, taskCards) {
-        if (taskCards) TaskLinkPlacement.blocks(nodes, mended) else nodes.map { TaskLinkPlacement.Run.Item(it) }
+    val created = LocalCreatedTasks.current?.ids.orEmpty()
+    val blocks = remember(nodes, taskCards, created) {
+        if (taskCards) TaskLinkPlacement.blocks(nodes, mended, created) else nodes.map { TaskLinkPlacement.Run.Item(it) }
     }
     val sessionId = LocalReaderResources.current?.sessionId
     val docImages = remember(nodes, sessionId) { collectMarkdownImages(nodes, sessionId) }
