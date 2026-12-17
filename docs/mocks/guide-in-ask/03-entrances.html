@@ -1,0 +1,220 @@
+<!doctype html>
+<html lang="en"><head><meta charset="utf-8"><title>Guide in Ask · 03 · Entrances</title>
+<link rel="stylesheet" href="kit.css"><link rel="stylesheet" href="board.css">
+<style>
+.lane { display: grid; grid-template-columns: repeat(5, 1fr); gap: 12px; margin-bottom: 6px; }
+.ent { background: #fff; border-radius: 10px; padding: 12px 14px; font-size: 12.5px; line-height: 1.5; }
+.ent .h { display: flex; align-items: center; gap: 8px; font-weight: 600; font-size: 13.5px; margin-bottom: 4px; }
+.ent .rk { display: inline-grid; place-items: center; width: 22px; height: 22px; border-radius: 50%; background: var(--new); color: #fff; font: 700 11px/1 Inter, sans-serif; }
+.ent.later .rk { background: var(--text-4); }
+.ent .s { color: var(--text-2); }
+.ent .w { margin-top: 6px; font-size: 11.5px; color: var(--text-3); }
+.side-mini { width: 250px; background: var(--bg-subtle); border: 1px solid var(--border-subtle); border-radius: 12px; padding: 10px; font-size: 12.5px; box-shadow: 0 1px 2px rgba(0,0,0,.06), 0 8px 26px rgba(0,0,0,.07); }
+.side-mini .opt { font-weight: 600; margin: 0 0 8px; font-size: 12px; color: var(--text-2); }
+.lock { background: linear-gradient(160deg,#4b5d7a,#26324a); }
+.notif { margin: 0 10px 8px; background: rgba(245,245,247,.92); border-radius: 16px; padding: 10px 12px; font-size: 12px; line-height: 1.4; color: #111; }
+.notif .ap { display: flex; align-items: center; gap: 6px; font-size: 11px; color: #555; margin-bottom: 3px; }
+.notif .ap i { width: 16px; height: 16px; border-radius: 4px; background: linear-gradient(135deg,#3370ff,#7b61ff); display: inline-block; }
+.notif .ap span { margin-left: auto; }
+.fs { width: 420px; background: #fff; border-radius: 10px; border: 1px solid var(--border); box-shadow: 0 1px 2px rgba(0,0,0,.06), 0 8px 26px rgba(0,0,0,.07); font-size: 13px; }
+.fs .fh { border-radius: 10px 10px 0 0; background: #fff4e5; padding: 10px 14px; font-weight: 600; border-bottom: 1px solid #ffe2bf; }
+.fs .fb { padding: 10px 14px; line-height: 1.55; color: var(--text-1); }
+.fs .ff { display: flex; gap: 8px; padding: 0 14px 12px; }
+.fs .fbtn { border: 1px solid var(--border); border-radius: 6px; padding: 3px 12px; font-size: 12.5px; }
+.fs .fbtn.p { background: #3370ff; border-color: #3370ff; color: #fff; }
+.crossed { position: relative; opacity: .8; }
+.crossed::after { content: ''; position: absolute; inset: -6px; border: 2px dashed var(--mark); border-radius: 14px; pointer-events: none; }
+.nope { position: absolute; z-index: 9; top: -12px; left: -12px; background: var(--mark); color: #fff; font: 600 11.5px/1 Inter, sans-serif; padding: 5px 8px; border-radius: 6px; }
+.bubble { position: absolute; right: 18px; bottom: 18px; width: 46px; height: 46px; border-radius: 50%; background: var(--brand); color: #fff; display: grid; place-items: center; font-size: 20px; box-shadow: 0 6px 16px rgba(51,112,255,.35); }
+.dimmed { opacity: .55; }
+</style></head>
+<body><div class="board">
+<h1>Guide in Ask · 03 · Entrances: where a person opens Ask</h1>
+<p class="lede">Rule: <b>Ask opens where the person already is when they need it</b>, holding what they are looking at. Most entrances sit on the problem itself. Only one is always there, and it adds no new button: a permanent <b>?</b> beside the avatar was built and then removed on 2026-11-21 (<code>43d6998a37</code>: "the account menu's Help center row and the ? key already open help"). Bringing it back is drawn as an option (② B), not assumed.<br>
+Today Ask is reached only through the <code>?</code> key, which nothing on screen mentions, or through Account menu → Help center → Ask. Web first. Native entrances are drawn faded: they wait for Q7. Names are made up.</p>
+<div class="legend"><span><i style="background:var(--new)"></i>New</span><span><i style="background:var(--mark)"></i>Note / not doing</span><span><span class="tag same">Today</span>exists already</span><span><span class="tag dec">Q</span>open decision</span></div>
+
+<div class="lane">
+  <div class="ent"><div class="h"><span class="rk">1</span>On the problem</div><div class="s">Why? on a failure card, beside the recovery action and Learn more.</div><div class="w">Holds: the failed object and its cause · board 01 ①</div></div>
+  <div class="ent"><div class="h"><span class="rk">2</span>In the alert</div><div class="s">Why? on the Feishu card; a push opens the page with Ask already open.</div><div class="w">Holds: the account or machine · ③</div></div>
+  <div class="ent"><div class="h"><span class="rk">3</span>On a setup step</div><div class="s">Ask about this step, on the welcome card and the machine setup card.</div><div class="w">Holds: the step's state · ④</div></div>
+  <div class="ent"><div class="h"><span class="rk">4</span>Always there</div><div class="s">Account menu: Help center opens the drawer, and says <b>?</b>.</div><div class="w">Holds: the current page · ②</div></div>
+  <div class="ent later"><div class="h"><span class="rk">5</span>Native apps</div><div class="s">macOS Help menu; Help in iPhone and Android settings.</div><div class="w">After Q7 · ⑤</div></div>
+</div>
+
+<!-- ============ 1 on the problem ============ -->
+<div class="part"><div class="part-h"><span class="no">1</span><h2>On the problem: the strongest entrance</h2><small>drawn in full on board 01 ①–②; here, the path in one line</small></div>
+<div class="split"><div class="frames" style="align-items:center">
+<div class="win" style="width:540px;height:auto;padding:16px 20px;display:block">
+  <div class="fail m"><span class="mk g" style="right:-10px;top:-10px">1</span>
+    <div class="t">This run stopped: Claude's usage limit is reached</div>
+    <div class="s">The work account can run again at 18:00. Orbit retries then on its own.</div>
+    <div class="acts"><span class="btn sm">Retry now on another account</span><span class="lnk" style="font-size:12px">Learn more →</span><span class="why" style="outline:2px dashed var(--new);outline-offset:2px">? Why?</span></div>
+  </div>
+</div>
+<div style="font-size:26px;color:var(--text-3)">→</div>
+<div class="win" style="width:330px;height:250px">
+  <div class="drawer" style="width:100%;border-left:0">
+    <div class="dh"><span class="ib">‹</span><span class="ttl">Why did this run stop?</span><span class="ib">✕</span></div>
+    <div class="db">
+      <div style="margin-bottom:8px"><span class="origin">▣ Run · Fix the login redirect</span></div>
+      <div class="cause"><span class="k">Known cause</span><div class="t">Claude's usage limit is reached</div><div class="s" style="font-size:12px">It can run again at 18:00…</div></div>
+    </div>
+  </div>
+</div>
+</div>
+<div class="side">
+<div class="it"><span class="n g">1</span><div>The entrance most people will use: it is in front of them at the moment something fails, and Ask opens already knowing what failed. First on the tagged surfaces of board 01: an offline machine, a signed-out engine, a stopped run.</div></div>
+</div></div></div>
+
+<!-- ============ 2 always there ============ -->
+<div class="part"><div class="part-h"><span class="no">2</span><h2>Always there: the account menu, without a new button</h2><small>for a question that is not about a failure on screen</small></div>
+<div class="split"><div class="frames">
+<div class="side-mini m"><span class="mk g" style="right:-10px;top:-10px">1</span>
+  <div class="opt">A · Recommended: keep the footer as it is</div>
+  <div style="position:relative;height:270px">
+    <div class="menu" style="position:absolute;left:0;top:0;width:228px">
+      <div>Profile</div><hr>
+      <div>Download apps</div>
+      <div class="hl">⊙ Help center<span class="k"><span class="kbd l" style="margin:0">?</span></span></div>
+      <div>Settings</div><div>Admin</div><hr>
+      <div class="danger">Log out</div>
+    </div>
+    <div style="position:absolute;left:0;right:0;bottom:0;display:flex;align-items:center;gap:8px;padding:6px 4px;border-top:1px solid var(--border-subtle)"><span class="av">MC</span>Mia Chen</div>
+  </div>
+</div>
+<div class="win" style="width:400px;height:330px">
+  <div class="drawer m" style="width:100%;border-left:0"><span class="mk g" style="right:10px;top:50px">2</span>
+    <div class="dh"><span class="ttl">Help</span><span class="seg"><span>Articles</span><span class="on">Ask</span></span><span class="ib">↗</span><span class="ib">✕</span></div>
+    <div class="db">
+      <div class="sugg">Why is build-box offline?</div>
+      <div class="sugg">How do I add a second machine?</div>
+    </div>
+    <div class="composer"><div style="margin-bottom:6px"><span class="ctx">▣ Settings → Machines ✕</span></div><div class="ph2">Ask a question</div><div class="bar"><span style="color:var(--text-3);font-size:12px">Read-only</span><span class="send off">↑</span></div></div>
+  </div>
+</div>
+<div class="side-mini m" style="height:auto"><span class="mk" style="right:-10px;top:-10px">3</span>
+  <div class="opt">B · Bring back the ? beside the avatar</div>
+  <div style="display:flex;align-items:center;gap:8px;padding:6px 4px;border-top:1px solid var(--border-subtle);margin-top:200px;position:relative">
+    <span class="av">MC</span>Mia Chen<span style="margin-left:auto;position:relative" class="ib on"><span class="qm">?</span></span>
+    <span class="tip" style="right:-6px;top:-30px">Help <span class="kbd">?</span></span>
+  </div>
+</div>
+</div>
+<div class="side">
+<div class="it"><span class="n g">1</span><div><b>A, the menu row says its shortcut.</b> The account menu's Help center row shows <span class="kbd l" style="margin:0">?</span>, so the key stops being a secret. No new control in the footer, which keeps the 11-21 decision.</div></div>
+<div class="it"><span class="n g">2</span><div><b>It opens the drawer, not a page.</b> Today the row goes to <code>/help</code> and leaves what you were doing. It opens the drawer instead, holding the current page; the drawer's ↗ still goes to <code>/help</code>. On Ask when the page shows a tagged error, otherwise on Articles.</div></div>
+<div class="it"><span class="n">3</span><div><b>B, the removed button.</b> One click from anywhere, but it was taken out on 2026-11-21 because the menu row and the key already did its job. Worth revisiting only if stage 0's numbers show people don't find help <span class="tag dec">Q8</span>.</div></div>
+</div></div></div>
+
+<!-- ============ 3 alerts ============ -->
+<div class="part"><div class="part-h"><span class="no">3</span><h2>In the alert: where many people first learn something broke</h2><small>the account-needs-action alert, in Feishu and as a push</small></div>
+<div class="split"><div class="frames" style="align-items:flex-start">
+<div>
+<div class="cap">Feishu, the owner's direct chat <span class="tag same">Today</span> card and Open in Orbit <span class="tag new">New</span> Why?</div>
+<div class="fs m"><span class="mk g" style="right:-10px;top:-10px">1</span>
+  <div class="fh">build-box · Cursor needs you</div>
+  <div class="fb">Cursor can't run on this account: "Add a payment method to continue". Orbit is using your other accounts and tries this one again from time to time.</div>
+  <div class="ff"><span class="fbtn">Open in Orbit</span><span class="fbtn p">Why?</span></div>
+</div>
+<div class="cap" style="margin-top:20px">→ Orbit in the browser</div>
+<div class="win" style="width:420px;height:190px">
+  <div class="drawer" style="width:100%;border-left:0">
+    <div class="dh"><span class="ib">‹</span><span class="ttl">Why can't Cursor run?</span><span class="ib">✕</span></div>
+    <div class="db"><div style="margin-bottom:8px"><span class="origin">▣ Account · Cursor on build-box</span></div>
+      <div class="cause"><span class="k">Known cause</span><div class="t">The account needs a change only you can make</div></div></div>
+  </div>
+</div>
+</div>
+<div class="phone m"><span class="mk g" style="right:-10px;top:-10px">2</span><div class="island"></div><div class="scr lock">
+  <div style="color:#fff;text-align:center;padding-top:56px;font-size:46px;font-weight:300">9:41</div>
+  <div style="color:#dfe5f0;text-align:center;font-size:13px;margin-bottom:180px">Thursday 18 December</div>
+  <div class="notif"><div class="ap"><i></i>ORBIT<span>now</span></div><b>build-box</b><br>Cursor can't run on this account: "Add a payment method to continue". Orbit is using your other accounts…</div>
+</div></div>
+<div class="phone dimmed"><div class="island"></div><div class="scr grouped">
+  <div class="inav" style="margin-top:34px"><span>‹ Machines</span><b>build-box</b><span></span></div>
+  <div class="igroup" style="margin-top:10px"><div class="irow" style="display:block;background:#fff4e5"><b>Cursor needs you</b><div class="s" style="margin-top:3px">Add a payment method to continue.</div><div style="margin-top:8px;color:#007aff;font-size:13px">Why? ↗</div></div></div>
+  <div class="ihd">Engines</div>
+  <div class="igroup"><div class="irow"><div class="b">Claude Code</div><span class="s">Signed in</span></div><div class="irow"><div class="b">Cursor</div><span class="s" style="color:#c2710c">Needs you</span></div></div>
+</div></div>
+</div>
+<div class="side">
+<div class="it"><span class="n g">1</span><div><b>Feishu.</b> The card already carries Open in Orbit. <b>Why?</b> beside it opens Orbit in the browser with the drawer on Ask, holding that account (the alert's own object). It never answers inside Feishu: Ask stays one surface.</div></div>
+<div class="it"><span class="n g">2</span><div><b>Push.</b> No button on the banner itself. A tap opens the app on that machine's screen as today. Until the apps have a help center <span class="tag dec">Q7</span>, its Why? opens the web help center with the same object (faded frame). The push text is the one the account-health contract sends today.</div></div>
+<div class="it"><span class="n">!</span><div>Other alerts (machine offline, a session that failed) follow the same rule once their cards are tagged: the alert's object becomes Ask's chip.</div></div>
+</div></div></div>
+
+<!-- ============ 4 setup ============ -->
+<div class="part"><div class="part-h"><span class="no">4</span><h2>On a setup step: where a new person gets stuck</h2><small>the welcome card's step 1 is drawn on board 01 ④; here, the machine setup card</small></div>
+<div class="split"><div class="frames">
+<div class="win" style="width:540px;height:auto;display:block;padding:20px 24px">
+  <div class="ph"><h3>mia-macbook</h3><span class="dot">Online</span></div>
+  <div class="sub">No workspace yet. Pick the folder the agent works in.</div>
+  <div class="card m" style="padding:14px 16px"><span class="mk g" style="right:-10px;top:-10px">1</span>
+    <div style="font-weight:600;margin-bottom:8px">Your first workspace</div>
+    <div style="color:var(--text-2);font-size:12px;margin-bottom:4px">Folder on mia-macbook</div>
+    <div class="search focus">~/Code/shop</div>
+    <div style="margin-top:8px;font-size:12.5px;color:var(--error)">✕ There's no folder at ~/Code/shop on mia-macbook.</div>
+    <div style="margin-top:4px;font-size:12.5px;display:flex;gap:14px"><span class="lnk">Learn more →</span><span class="lnk">? Ask about this step</span></div>
+    <div style="display:flex;justify-content:flex-end;margin-top:14px;gap:8px"><span class="btn sm">Cancel</span><span class="btn sm primary" style="opacity:.5">Create workspace</span></div>
+  </div>
+</div>
+<div class="win" style="width:360px;height:300px">
+  <div class="drawer" style="width:100%;border-left:0">
+    <div class="dh"><span class="ttl">Help</span><span class="seg"><span>Articles</span><span class="on">Ask</span></span><span class="ib">✕</span></div>
+    <div class="db">
+      <div class="sugg">Which folders can I see on mia-macbook?</div>
+      <div class="sugg">Can Orbit create the folder for me?</div>
+    </div>
+    <div class="composer"><div style="margin-bottom:6px"><span class="ctx">▣ Setup · folder not found ✕</span></div><div class="ph2">Ask a question</div><div class="bar"><span style="color:var(--text-3);font-size:12px">Read-only</span><span class="send off">↑</span></div></div>
+  </div>
+</div>
+</div>
+<div class="side">
+<div class="it"><span class="n g">1</span><div>The link appears <b>only when a step is stuck</b>: a folder the probe rejected, a machine that hasn't connected after a while, an engine that isn't signed in. A step that is going fine shows nothing extra. Ask holds the step's state, so its suggestions are about this folder on this machine.</div></div>
+</div></div></div>
+
+<!-- ============ 5 native ============ -->
+<div class="part"><div class="part-h"><span class="no">5</span><h2>Native apps, after Q7: the platform's own Help place</h2><small>faded: not built until the web has shown stage 1 works</small></div>
+<div class="split"><div class="frames dimmed">
+<div class="mac" style="width:560px;height:250px">
+  <div class="mbar"><b>Orbit</b><span>File</span><span>Edit</span><span>View</span><span>Window</span><span class="on">Help</span></div>
+  <div class="mmenu" style="left:250px;top:26px;width:270px">
+    <div class="ms">⌕ Search</div>
+    <div class="hl">Orbit Help<span class="k">⌘?</span></div>
+    <div>Ask Orbit…</div>
+    <hr><div>What's New</div>
+  </div>
+</div>
+<div class="phone" style="height:330px"><div class="island"></div><div class="scr grouped">
+  <div class="ilarge" style="margin-top:40px">Settings</div>
+  <div class="igroup"><div class="irow"><span class="ico" style="background:#8e8e93">⚙</span><div class="b">General</div><span class="chev">›</span></div><div class="irow"><span class="ico" style="background:#3370ff">▣</span><div class="b">Machines</div><span class="chev">›</span></div></div>
+  <div class="igroup"><div class="irow"><span class="ico" style="background:#34c759">?</span><div class="b">Help</div><span class="chev">›</span></div></div>
+</div></div>
+</div>
+<div class="side">
+<div class="it"><span class="n">!</span><div><b>macOS:</b> the Help menu every Mac app has, with ⌘? and Ask Orbit…. Today the account menu opens the web help center in a browser. <b>iPhone, Android:</b> a Help row in Settings. Each needs a help center in the app first <span class="tag dec">Q7</span>.</div></div>
+</div></div></div>
+
+<!-- ============ 6 not entrances ============ -->
+<div class="part"><div class="part-h"><span class="no">6</span><h2>Not entrances</h2><small>two common patterns that don't fit Orbit</small></div>
+<div class="split"><div class="frames">
+<div class="crossed"><span class="nope">Not doing</span>
+<div class="win" style="width:420px;height:230px;display:block;padding:18px 20px">
+  <div class="msg-u" style="margin-left:auto">Fix the login redirect and run the tests.</div>
+  <div class="msg-a" style="color:var(--text-2)">I'll start by reading the account page…</div>
+  <div class="composer" style="position:absolute;left:8px;right:80px;bottom:8px;margin:0"><div class="ph2">Reply…</div></div>
+  <span class="bubble">?</span>
+</div></div>
+<div class="crossed"><span class="nope">Not doing</span>
+<div class="win" style="width:420px;height:230px;display:block;padding:18px 20px">
+  <div class="msg-a" style="color:var(--text-2)">The tests pass on the account page.</div>
+  <div class="composer" style="position:absolute;left:8px;right:8px;bottom:8px;margin:0"><div class="ph2" style="color:var(--text-1)">/ask why did my last run stop?</div><div class="bar"><span class="seg"><span>Agent</span><span class="on">Orbit help</span></span><span class="send">↑</span></div></div>
+</div></div>
+</div>
+<div class="side">
+<div class="it"><span class="n">!</span><div><b>A floating chat bubble.</b> Orbit's main screen is already a conversation with an agent; a second chat in the corner blurs "talk to my agent" and "ask Orbit", and covers the composer. Help sits on the failure instead (Netlify's button is on the failed deploy, not in a corner).</div></div>
+<div class="it"><span class="n">!</span><div><b>Ask inside the agent's composer.</b> Asking your own agent already works, on your engine and quota. Ask's value is that it works when no agent can run, so it stays its own surface in the drawer.</div></div>
+</div></div></div>
+
+</div></body></html>

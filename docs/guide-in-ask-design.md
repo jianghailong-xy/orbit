@@ -1,7 +1,7 @@
 # A guide in Ask: setup, workspaces and problems, from one conversation
 
 **Status:** **proposed** (2026-12-17), nothing built. Boards: [`docs/mocks/guide-in-ask`](mocks/guide-in-ask/README.md)
-(01 stages 0–1 and setup, 02 stages 2–3 and the decisions). §8 lists the decisions the owner has not made.
+(01 stages 0–1 and setup, 02 stages 2–3 and the decisions, 03 entrances). §8 lists the decisions the owner has not made.
 
 **Revision 2 (2026-12-17).** Revision 1 was reviewed by Claude Fable 5.2 and Gemini 4 Carbon against the code
 (§9). This revision corrects what they found:
@@ -224,8 +224,28 @@ folder the probe rejected), the step offers Ask holding that step's state. Step 
 this for the person's own agent. Whether Ask sits beside it or replaces it is decided on the board, and steps 2 and 3
 need real content before they can hold anything.
 
-### 4.6 Not proposed
+### 4.6 Entrances
 
+Ask opens where the person already is when they need it, holding what they are looking at (board 03). Today it is
+reached only by the `?` key, which nothing on screen mentions, or by Account menu → Help center → Ask. A `?` button
+beside the avatar was built and removed on 2026-11-21 (`43d6998a37`), because the menu row and the key already opened
+help. This design keeps that decision.
+
+| # | Entrance | Ask holds |
+|---|---|---|
+| 1 | **Why?** on a tagged failure card (§4.2) | the failed object and its cause |
+| 2 | **Why?** on the Feishu alert card, beside Open in Orbit; it opens Orbit in the browser with the drawer on Ask. A push notification has no button: a tap opens the object's screen, whose Why? applies. | the alert's account or machine |
+| 3 | **Ask about this step**, shown only when a setup step is stuck (§4.5) | the step's state |
+| 4 | **Account menu → Help center** shows its `?` shortcut and opens the drawer instead of leaving for `/help` | the current page |
+| 5 | macOS Help menu (⌘?, Ask Orbit…); Help in iPhone and Android Settings, after Q7 | the current screen |
+
+Ask never answers inside Feishu or a notification: the drawer stays its one surface.
+
+### 4.7 Not proposed
+
+- A floating chat bubble: Orbit's main screen is already a conversation with an agent, and a second chat in the corner
+  blurs the two and covers the composer.
+- Ask inside the agent's composer: asking your own agent already works; Ask's value is that it works when no agent can.
 - A bot with its own name and persona, separate from Ask.
 - A setup flow that is only a chat.
 - Any write that does not go through an owner-only approval.
@@ -273,6 +293,7 @@ Ask's actions, or Ask could offer it where it applies, but that is §8 Q2, not s
 | Q5 | What comes after stage 0? | **A:** Why? (stage 1), then probes (stage 3), then action cards (stage 2): evidence before proposed fixes (Fable's order). **B:** the smallest action card first, with Why? as a presentation change on top: by §1's own evidence, diagnosis alone rarely unblocks anyone (Carbon's order). |
 | Q6 | For stage 2, where does an Ask's card live? | **A:** an Ask origin for owner requests (migration). **B:** a session that files it (§4.3). |
 | Q7 | When do the native clients get a help center? | **A:** with stage 1. **B (recommended):** after the web has shown stage 1 works; meanwhile their failure cards deep-link to the web help center, as macOS's menu already does. |
+| Q8 | Should the `?` button beside the avatar come back? | **A (recommended):** no; the account menu row shows its `?` shortcut and opens the drawer (§4.6). **B:** yes, if stage 0's numbers show people don't find help. It was removed on 2026-11-21. |
 
 ## 9. Review of revision 1
 

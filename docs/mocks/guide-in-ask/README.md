@@ -6,6 +6,7 @@ Interaction design for [`docs/guide-in-ask-design.md`](../../guide-in-ask-design
 | --- | --- |
 | [`01-ask-at-the-failure.png`](01-ask-at-the-failure.png) | Stages 0 and 1: failure cards tagged with their error, Learn more and **Why?** (offline machine, signed-out engine, stopped run); Ask opened holding the failed object, a known cause answered without a model, an unclassified one answered by the model; Admin → Help feedback by origin, the test set, the rate limit; **Ask about this step** on the welcome card |
 | [`02-actions-and-probes.png`](02-actions-and-probes.png) | Stages 2 and 3: an action card the server writes and the owner approves (setting change, re-send, copy a command); the first workspace through the existing setup card; probes collected on the machine, shown, then sent; when probes can't run; **Why?** beside **Fix with an agent**; the open decisions Q1–Q7 |
+| [`03-entrances.png`](03-entrances.png) | Where a person opens Ask: on the failure card, in the Feishu alert and from a push, on a stuck setup step, from the account menu (the removed `?` button drawn as option B, Q8), the native apps after Q7, and two patterns not used: a floating bubble and Ask inside the agent's composer |
 
 Web, light theme only. The native clients have no help center yet; when they get one is decision Q7. Every
 string in the frames and the notes is English. People and machine names are made up.
@@ -18,4 +19,5 @@ Re-render with a local Google Chrome (no Playwright needed; `CHROME` overrides t
 ```bash
 node capture/render.mjs 01-ask-at-the-failure.html 01-ask-at-the-failure.png
 node capture/render.mjs 02-actions-and-probes.html 02-actions-and-probes.png
+node capture/render.mjs 03-entrances.html 03-entrances.png
 ```
