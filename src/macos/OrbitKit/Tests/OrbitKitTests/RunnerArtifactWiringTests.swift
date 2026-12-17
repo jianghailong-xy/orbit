@@ -121,10 +121,10 @@ final class RunnerArtifactWiringTests: XCTestCase {
                "the coordinator no longer learns which session to ask about a path")
     }
 
-    /// Where the session id comes from: the console builds the value every transcript surface reads.
+    /// Where the session id comes from: `TranscriptHost` builds the value every transcript surface reads.
     func testTheConsoleNamesTheSessionForPathFetches() throws {
-        let console = try source("src/macos/OrbitApp/Sources/OrbitApp/Views/Console/ConsoleView.swift")
-        let builder = try section(console, from: "private func sessionImagePreview(_ console: ConsoleModel)",
+        let host = try source("src/macos/OrbitApp/Sources/OrbitApp/Views/Console/TranscriptHost.swift")
+        let builder = try section(host, from: "private var sessionImagePreview: SessionImagePreview {",
                                   to: "/// Screenshot bytes that open tool cards fetched back")
         expect(builder, "sessionID: console.sessionID",
                "the console no longer tells the transcript which session its paths belong to")

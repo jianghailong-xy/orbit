@@ -5,6 +5,7 @@ import { KEEP_BACKGROUND_WORK_END_CONTENT } from '../sessions/running-work';
 import { readMergeRecovery, type MergeRecoveryAction, type SessionPhaseFields } from '@orbit/shared';
 import { readOneSessionPhaseFields } from '../sessions/session-phase';
 import { readCreatedTasksActive, readOneSessionBackgroundFields } from '../sessions/task-work-carrier';
+import { sandboxQueuedSessions } from '../managed-runners/sandbox-queue';
 import { Injectable, Logger, OnModuleDestroy, OnModuleInit, Optional } from '@nestjs/common';
 import { EventEmitter } from 'events';
 import { randomUUID } from 'crypto';
@@ -1960,6 +1961,8 @@ export class RealtimeService implements OnModuleInit, OnModuleDestroy {
       ...(await readOneSessionBackgroundFields(this.prisma, sessionId)),
       // The tasks it created that are running or queued now, as the list row reads them.
       createdTasksActive: (await readCreatedTasksActive(this.prisma, s.ownerId, [sessionId])).get(sessionId) ?? null,
+      // Its sandboxes all waiting for room, as the list row reads it.
+      sandboxQueued: (await sandboxQueuedSessions(this.prisma, [sessionId])).has(sessionId),
       confirmationUnderReview: underReview
         ? {
           ...underReview,

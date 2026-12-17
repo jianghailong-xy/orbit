@@ -17,25 +17,11 @@ struct ConsoleView: View {
     let sessionID: String
     var agentID: String? = nil
     let registry: ConsoleRegistry
-    /// The transcript's one full-screen image viewer (see `SessionImagePreview`): the image it's open
-    /// on, and the pages it was opened over.
-    @Namespace private var imagePreviewNS
-    @State private var imagePreviewTarget: ImagePreviewTarget?
-    @State private var imagePreviewPages: [PreviewImage] = []
-    @State private var fetchedToolImages = FetchedToolImages()
     // Routes to the run a message followed (`handedOverSessionID`) and to the one a refusal names
     // — both platforms — and, on iOS, the session the ⋯ menu acts on.
     @Environment(AppModel.self) private var appModel
     /// The public read-only link's sheet — opened from the nav bar on iOS, the window toolbar on macOS.
     @State private var showShare = false
-    @State private var promotionReview: PromotionReviewTarget?
-    @State private var promotionReceipt: PromotionReceiptTarget?
-    @State private var ownerAnswerTold: OwnerAnswerTold?
-    @State private var coordinatorDeliveryTold: CoordinatorDeliveryTold?
-    @State private var approvalReview: ApprovalReviewTarget?
-    @State private var evidenceFiles: EvidenceFilesTarget?
-    @State private var filePreview: TextFilePreviewTarget?
-    @State private var approvalReviewDrafts = ApprovalReviewDrafts()
     @State private var startingReplacementCoordinator = false
     /// Whether the reader has gone back far enough through the history for a phone's composer band to
     /// fold to its bar (`foldsBand`): written by the transcript's scroll tracker, off the same reading
@@ -110,56 +96,6 @@ struct ConsoleView: View {
         #endif
     }
 
-    /// Gathers the session's pages when a thumbnail is tapped — never while the transcript renders or
-    /// streams — and opens the viewer on the tapped one.
-    /// Read through the observed model, so an Agent or Workflow card re-renders when the progress,
-    /// the tray or a sub-agent's list moves — and no other row does.
-    private func taskActivity(_ console: ConsoleModel) -> TaskActivityLookup {
-        TaskActivityLookup(
-            consoleID: ObjectIdentifier(console),
-            progress: { console.state.taskProgress[$0] },
-            isRunning: { id in console.state.background.contains { $0.id == id && $0.status == "running" } },
-            subagentItems: { console.state.subagentItems[$0] ?? [] },
-            subagentRun: { console.subagentRuns[$0] },
-            workflowRun: { console.workflowRuns[$0] },
-            workflows: { Array(console.workflowRuns.values) },
-            reveal: { console.revealAgent($0) },
-            parentEngine: appModel.session(id: console.sessionID)?.engine,
-            fullPayload: { await console.fullPayload(seq: $0) })
-    }
-
-    private func sessionImagePreview(_ console: ConsoleModel) -> SessionImagePreview {
-        let fetched = fetchedToolImages
-        return SessionImagePreview(
-            consoleID: ObjectIdentifier(console),
-            sessionID: console.sessionID,
-            ns: imagePreviewNS,
-            open: { key, fallback, fallbackIndex in
-                let pages = SessionPreviewImages
-                    .collect(console.state.items,
-                             isAttachmentImage: { console.attachments.image(for: $0) != nil }) {
-                        fetched.byCard[$0.id] ?? $0.resultImages
-                    }
-                    .compactMap { PreviewImage($0) }
-                if let index = pages.firstIndex(where: { $0.id == key }) {
-                    imagePreviewPages = pages
-                    imagePreviewTarget = ImagePreviewTarget(index: index, id: key)
-                } else if fallback.indices.contains(fallbackIndex) {
-                    imagePreviewPages = fallback
-                    imagePreviewTarget = ImagePreviewTarget(index: fallbackIndex, id: key)
-                }
-            },
-            rememberToolImages: { cardID, images in fetched.byCard[cardID] = images },
-            toolImages: { fetched.byCard[$0] })
-    }
-
-    /// Screenshot bytes that open tool cards fetched back, by card. A reference, not state: filling it
-    /// needn't re-render the console, only be there when the viewer next gathers its pages — and for a
-    /// card the List has since recycled, to be there in the first place (see `ToolCardView.images`).
-    private final class FetchedToolImages {
-        var byCard: [String: [Data]] = [:]
-    }
-
     /// Whether the conversation gets the screen while you type: on a phone (compact width), while
     /// the composer holds the keyboard. The band's cards, the bars under the nav bar and the nav bar
     /// itself fold away together, and come back when the keyboard goes. The wide shells keep all of it.
@@ -205,7 +141,6 @@ struct ConsoleView: View {
         let showsStatusBar = true
         #endif
         let base = TranscriptView(console: console, hidesStickyQuestion: foldsChrome(console),
-                                  reviewingCard: approvalReview != nil || promotionReview != nil,
                                   questionWidth: navTitleWidth,
                                   readingBack: $readingBack, bandFolded: foldsBand(console),
                                   bandOpened: $bandOpened, showsStatusBar: showsStatusBar,
@@ -794,104 +729,8 @@ struct ConsoleView: View {
                 .onChange(of: appModel.ownerRequests?.forSession(sessionID), initial: true) { _, requests in
                     console.adoptOwnerRequests(requests ?? [])
                 }
-                // Image cache for user-turn attachments, read by `UserBubbleView` down the tree.
-                .environment(registry.attachments)
-                // The tasks this conversation filed, which a watch's wake line names its targets by.
-                .environment(console.createdTasks)
-                // One full-screen viewer for the whole transcript: a thumbnail anywhere in it opens here
-                // and pages across every image in the session, in transcript order (web parity).
-                .environment(\.sessionImagePreview, sessionImagePreview(console))
-                // The workspace's background agents and workflows, for the cards that draw them.
-                .environment(\.taskActivity, taskActivity(console))
-                // Settings › Translation: an answered question keeps the language its card was in.
-                .environment(\.questionTranslations, console.questionTranslations)
-                // Settings › Translation: what a translated message's foot can do (frames 4–6).
-                .environment(\.translationActions, TranslationActions(
-                    on: SessionTranslation.isOn(appModel.user),
-                    bilingual: SessionTranslation.bilingual(appModel.user?.preferences),
-                    agentLanguage: SessionTranslation.agentLanguage(appModel.user?.preferences),
-                    retryTurn: { id in Task { await console.retryTurnTranslation(id) } },
-                    sendAsWritten: { id in Task { await console.sendTurnAsWritten(id) } },
-                    cancelTurn: { bubble in Task { await console.cancelUntranslated(bubble) } },
-                    retryReply: { seq in Task { await console.retryReplyTranslation(seq) } },
-                    consoleID: ObjectIdentifier(console)))
-                // A task link in this conversation — prose on the Mac, a card's own button —
-                // opens over the conversation on a wide shell (owner decision 2026-11-12). With
-                // the flag false (every phone) this is the app's own door, word for word.
-                .environment(\.openURL, OpenURLAction { url in
-                    if appModel.openHtmlPreviewLink(url, sessionID: sessionID) { return .handled }
-                    return appModel.openOrbitLink(url, overPage: opensTasksOverPage) ? .handled : .leaving(url)
-                })
-                // A landing card under its call says whether it waits on the owner, for the capsule.
-                .environment(\.landingCardWaits, EquatableAction(id: ObjectIdentifier(console)) { report in
-                    console.noteLandingCard(report.0, waitsOnOwner: report.1)
-                })
-                .environment(\.openPromotionReview, EquatableAction(id: ObjectIdentifier(console)) { promotionID in
-                    promotionReview = PromotionReviewTarget(id: promotionID)
-                })
-                .sheet(item: $promotionReview) { target in
-                    PromotionReviewSheet(source: console, promotionID: target.id)
-                }
-                .environment(\.openPromotionReceipt, EquatableAction(id: ObjectIdentifier(console)) { promotion in
-                    promotionReceipt = PromotionReceiptTarget(promotion: promotion)
-                })
-                .sheet(item: $promotionReceipt) { target in
-                    PromotionReceiptSheet(promotion: target.promotion)
-                }
-                // The words an answer's line stands for (`OwnerAnswerLineView`), hosted here for the
-                // reason the receipt is: a recycled row cannot dismiss it.
-                .environment(\.openOwnerAnswer, EquatableAction(id: ObjectIdentifier(console)) { told in
-                    ownerAnswerTold = told
-                })
-                .sheet(item: $ownerAnswerTold) { told in
-                    OwnerAnswerSheet(told: told)
-                }
-                // And the words a fact told to this session stands for (`CoordinatorDeliveryLineView`).
-                .environment(\.openCoordinatorDelivery, EquatableAction(id: ObjectIdentifier(console)) { told in
-                    coordinatorDeliveryTold = told
-                })
-                .sheet(item: $coordinatorDeliveryTold) { told in
-                    CoordinatorDeliverySheet(told: told)
-                }
-                .environment(approvalReviewDrafts)
-                .environment(\.openApprovalReview, EquatableAction(id: ObjectIdentifier(console)) { target in
-                    approvalReview = target
-                })
-                .sheet(item: $approvalReview) { target in
-                    ApprovalReviewSheet(console: console, target: target)
-                        .environment(approvalReviewDrafts)
-                        // A sheet sits outside the transcript's environment, and a card's Markdown
-                        // file link or image requires the store (TestFlight 0.1.261 (18940), 2026-12-05).
-                        .environment(registry.attachments)
-                }
-                // What a card's file area opens, here for the reason the receipt's sheet is.
-                .environment(\.openEvidenceFiles, EquatableAction(id: ObjectIdentifier(console)) { target in
-                    evidenceFiles = target
-                })
-                .sheet(item: $evidenceFiles) { target in
-                    EvidenceFilesPage(console: console, target: target)
-                }
-                .environment(\.openTextFilePreview, EquatableAction(id: ObjectIdentifier(console)) { target in
-                    filePreview = target
-                })
-                .monospaceOutputViewer(
-                    isPresented: Binding(
-                        get: { filePreview != nil },
-                        set: { if !$0 { filePreview = nil } }
-                    ),
-                    text: filePreview?.preview.text ?? "",
-                    lineCount: filePreview?.preview.lineCount ?? 0,
-                    title: filePreview?.title ?? "File",
-                    previewKind: filePreview?.preview.kind ?? .plain,
-                    onOpenFile: {
-                        if let target = filePreview,
-                           !FileHandoff.deliver(target.data, named: target.title, app: appModel) {
-                            appModel.showToast("Couldn't open that file", detail: target.title, tone: .error)
-                        }
-                    }
-                )
-                .imagePreview($imagePreviewTarget, images: imagePreviewPages, ns: imagePreviewNS,
-                              store: registry.attachments)
+                // What the transcript's rows ask the view around them for, as the panels give it.
+                .transcriptHost(console)
             } else {
                 DelayedConsoleProgressView()
             }
@@ -907,14 +746,6 @@ struct ConsoleView: View {
             await appModel.ensureOwnerRequestsLoaded(for: sessionID)
         }
         .onChange(of: sessionID) { _, _ in
-            promotionReview = nil
-            promotionReceipt = nil
-            ownerAnswerTold = nil
-            coordinatorDeliveryTold = nil
-            approvalReview = nil
-            evidenceFiles = nil
-            filePreview = nil
-            approvalReviewDrafts = ApprovalReviewDrafts()
             readingBack = false
             bandOpened = false
             findState.close()
@@ -1570,8 +1401,8 @@ struct TranscriptView: View {
     /// The sticky "↑ Your question" header folds away while a phone's composer holds the keyboard,
     /// with the rest of the console's chrome (`ConsoleView.foldsChrome`).
     var hidesStickyQuestion = false
-    /// Keep the preview's place while its sheet refreshes or the conversation keeps streaming.
-    var reviewingCard = false
+    /// Keep the preview's place while its sheet refreshes or the conversation keeps streaming (`TranscriptHost`).
+    @Environment(\.transcriptReviewingCard) private var reviewingCard
     /// The nav bar's centre slot on iOS, which the sticky question's capsule truncates within — a
     /// `.principal` item is otherwise sized to its ideal width (`ConsoleView.body`). Unused on macOS.
     var questionWidth: CGFloat = 0

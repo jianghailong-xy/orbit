@@ -84,7 +84,12 @@ export function SessionSandboxesStrip({ sessionId }: { sessionId: string }) {
   const refresh = () => client.invalidateQueries({ queryKey: [QUERY_KEY] });
   const stop = useMutation({
     mutationFn: (id: string) => stopSandbox(id),
-    onSuccess: refresh,
+    onSuccess: () => {
+      void refresh();
+      // A stopped wait leaves the session's list row reading "Sandbox waiting for room" until it is read again: no
+      // session event follows a stop.
+      void client.invalidateQueries({ queryKey: ['sessions'] });
+    },
     onError: (error: Error) => toast.error(error.message),
   });
   // The server narrows the list to this session; an apiserver from before that parameter answers the whole account's.
