@@ -5806,6 +5806,8 @@ export interface SandboxView {
   createdAt: string;
   queuePosition?: number | null;
   queuedAt?: string | null;
+  /** While it runs (SEEDING or RUNNING): when this run started. Absent on apiservers from before it. */
+  runStartedAt?: string | null;
   message?: string;
 }
 

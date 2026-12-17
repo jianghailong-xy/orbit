@@ -251,6 +251,23 @@ describe('requested resources and persisted disk strip', () => {
   });
 });
 
+describe('a running sandbox: when its run started and how long it has left', () => {
+  const runStartedAt = '2026-12-05T12:40:00.000Z';
+  const hhmm = new Date(runStartedAt).toLocaleTimeString('en-GB', { hour: '2-digit', minute: '2-digit' });
+  const row = { state: 'RUNNING', runStartedAt, stopsAt: '2026-12-05T14:40:00.000Z' } as unknown as SandboxView;
+
+  it('says its start before its time left', () => {
+    expect(timeLine(row, Date.parse('2026-12-05T13:22:30.000Z'))).toBe(`started ${hhmm} · 1h 18m left`);
+    expect(timeLine(row, Date.parse('2026-12-05T14:40:00.000Z'))).toBe(`started ${hhmm} · stops now`);
+  });
+
+  it('says only its time left from an apiserver that does not send its start', () => {
+    const old = { ...row, runStartedAt: undefined } as unknown as SandboxView;
+    expect(timeLine(old, Date.parse('2026-12-05T14:30:00.000Z'))).toBe('10m left');
+    expect(timeLine(old, Date.parse('2026-12-05T14:40:00.000Z'))).toBe('Stops now');
+  });
+});
+
 describe('a queued sandbox since S35 (docs/sandbox-design.md §16.8): since when, never until', () => {
   const queuedAt = '2026-12-05T14:02:00.000Z';
   const hhmm = new Date(queuedAt).toLocaleTimeString('en-GB', { hour: '2-digit', minute: '2-digit' });

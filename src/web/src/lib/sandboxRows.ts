@@ -152,8 +152,9 @@ export function stateLine(row: SandboxView): string {
 /** "14:32", in the reader's own time zone. */
 const clock = (iso: string): string => new Date(iso).toLocaleTimeString('en-GB', { hour: '2-digit', minute: '2-digit' });
 
-/** "1h 50m left" for a running one; "Waiting for room · position 2 · since 14:02" for a queued one (§16.8: since S35
- *  no time it stops waiting); "Disk kept until Jan 3, 2027" for a stopped one; null when it has none of these. */
+/** "started 12:40 · 1h 50m left" for a running one ("1h 50m left" from an apiserver that does not send its run's
+ *  start); "Waiting for room · position 2 · since 14:02" for a queued one (§16.8: since S35 no time it stops waiting);
+ *  "Disk kept until Jan 3, 2027" for a stopped one; null when it has none of these. */
 export function timeLine(row: SandboxView, now: number): string | null {
   if (row.state === 'QUEUED') {
     return ['Waiting for room', row.queuePosition && `position ${row.queuePosition}`, row.queuedAt && `since ${clock(row.queuedAt)}`]
@@ -161,11 +162,12 @@ export function timeLine(row: SandboxView, now: number): string | null {
       .join(' · ');
   }
   if (row.state === 'RUNNING' && row.stopsAt) {
+    const started = row.runStartedAt ? `started ${clock(row.runStartedAt)}` : null;
     const minutes = Math.max(0, Math.ceil((Date.parse(row.stopsAt) - now) / 60_000));
-    if (minutes < 1) return 'Stops now';
     const h = Math.floor(minutes / 60);
     const m = minutes % 60;
-    return `${h > 0 ? `${h}h ` : ''}${m}m left`.replace(/^0h /, '');
+    const left = minutes < 1 ? (started ? 'stops now' : 'Stops now') : `${h > 0 ? `${h}h ` : ''}${m}m left`;
+    return [started, left].filter(Boolean).join(' · ');
   }
   if (!isEphemeral(row) && row.state === 'STOPPED' && row.purgeAt) {
     return `Disk kept until ${new Date(row.purgeAt).toLocaleDateString('en-US', { month: 'short', day: 'numeric', year: 'numeric' })}`;
