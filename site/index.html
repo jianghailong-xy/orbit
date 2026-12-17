@@ -60,19 +60,19 @@
             <p class="hero-problem"><strong>The problem</strong> Agent work outlives one chat and one machine. Plans, history, and approvals scatter across sessions, checkouts, and provider consoles.</p>
             <ul class="proofs" aria-label="Three core proofs">
               <li><strong>Durable work</strong><span>Task graphs, dependencies, and resumable sessions survive restarts.</span></li>
-              <li><strong>Local execution</strong><span>Runners poll out from the machines that hold your code and credentials.</span></li>
+              <li><strong>Local execution</strong><span>Runners connect out from the machines that hold your code and credentials.</span></li>
               <li><strong>Supervised parallelism</strong><span>Worktrees reduce collisions; people approve risky commands and merges.</span></li>
             </ul>
             <div class="hero-meta" aria-label="Project status">
               <span class="pill">Pre-1.0, active development</span>
               <span class="pill">MIT licensed</span>
-              <span class="pill">Web + macOS + iPhone/iPad</span>
+              <span class="pill">Web + macOS + iPhone/iPad + Android</span>
             </div>
             <div class="hero-actions">
               <a class="button" href="#quick-start" data-funnel="quick-start">Start with Quick Start <span aria-hidden="true">→</span></a>
               <a class="button secondary" href="#demo">See the four-step demo</a>
             </div>
-            <p class="hero-note">You operate the control plane, runners, credentials, TLS, backups, and access controls. Orbit is not a managed SaaS or a no-setup autonomous service.</p>
+            <p class="hero-note">When you self-host, you operate the control plane, runners, credentials, TLS, backups, and access controls. Orbit is not a no-setup autonomous service.</p>
           </div>
           <figure class="hero-art" data-asset-slot="product-screenshot">
             <img src="assets/product/screenshot-task-graph.png" width="2880" height="2102" alt="Current Orbit web UI: a project page with a task graph whose arrows point from prerequisites to dependent tasks, a run queue, and acceptance criteria." fetchpriority="high">
@@ -106,7 +106,7 @@
             <article class="card">
               <span class="number" aria-hidden="true">3</span>
               <h3>Access to private infrastructure</h3>
-              <p>Run a runner beside the repository, internal CLI, VPN, or cluster access it needs. Runners poll outward, and a risky command can stop at an approval card before it proceeds.</p>
+              <p>Run a runner beside the repository, internal CLI, VPN, or cluster access it needs. Runners connect outward, and a risky command can stop at an approval card before it proceeds.</p>
               <p class="show-line"><strong>Show</strong><br>private-network runner → command approval → transcript and outcome</p>
             </article>
           </div>
@@ -201,13 +201,13 @@ docker compose ps</code></pre>
           <div class="boundary-grid">
             <article class="architecture">
               <h3>How the pieces connect</h3>
-              <div class="diagram" aria-label="Architecture diagram">Web / macOS / iOS ── REST + SSE ──▶ Control plane + PostgreSQL
-  tasks · history · approvals       queue · audit · usage
-                                      ▲
-                                      │ outbound poll
-                                      │
-                               Runner + local agent runtime
-                               optional git worktree</div>
+              <div class="diagram" aria-label="Architecture diagram">Web / macOS / iOS / Android ── REST + SSE ──▶ Control plane + PostgreSQL
+  tasks · history · approvals                 queue · audit · usage
+                                                ▲
+                                                │ one outbound WebSocket (runner link)
+                                                │
+                                         Runner + local agent runtime
+                                         optional git worktree</div>
               <ul>
                 <li>The control plane owns users, workspaces, projects, tasks, sessions, approvals, runners, and history.</li>
                 <li>Runners make outbound connections; the control plane does not require inbound access to a runner.</li>
@@ -220,7 +220,7 @@ docker compose ps</code></pre>
               <ul>
                 <li>Use least-privilege runner accounts and credentials; isolate hosts when the trust boundary requires it.</li>
                 <li>Use HTTPS before network exposure, protect unique secrets, restrict the gateway, and test off-host backups and restore.</li>
-                <li>This is not a hosted service, HA guarantee, zero-data-loss promise, SLA, compliance certification, or enterprise support contract.</li>
+                <li>Running it yourself is not a hosted service, HA guarantee, zero-data-loss promise, SLA, compliance certification, or enterprise support contract; orbitd.io, which we host, is pre-1.0 and best effort, with no SLA.</li>
                 <li>Provider billing, model features, resume behavior, and usage data vary by engine; the provider's bill is authoritative.</li>
               </ul>
               <div class="button-row"><a class="button secondary" href="https://github.com/jianghailong-xy/orbit/blob/main/SECURITY.md?utm_source=github&utm_medium=website&utm_campaign=launch&utm_content=security">Security policy</a><a class="button secondary" href="https://github.com/jianghailong-xy/orbit/blob/main/docs/architecture.md?utm_source=github&utm_medium=website&utm_campaign=launch&utm_content=architecture">Architecture notes</a></div>
@@ -236,11 +236,11 @@ docker compose ps</code></pre>
             <p>Short answers for the first visit. The repository docs carry configuration and troubleshooting detail.</p>
           </div>
           <div class="faq-grid">
-            <details><summary>Is Orbit hosted for me?</summary><p>No. You run the control plane and PostgreSQL, decide where it is reachable, and put TLS and access controls in front of the included HTTP gateway before exposing it to a network.</p></details>
+            <details><summary>Is Orbit hosted for me?</summary><p>You can choose. orbitd.io is the instance we host: anyone can sign up, and it includes Orbit Cloud runners; it is pre-1.0 and best effort, with no SLA. Or run the control plane and PostgreSQL yourself, decide where it is reachable, and put TLS and access controls in front of the included HTTP gateway before exposing it to a network.</p></details>
             <details><summary>Do credentials leave the runner?</summary><p>Supported agent CLIs use the runner's local configuration and credentials. The control plane stores coordination metadata and transcripts; provider behavior and billing remain the provider's responsibility.</p></details>
             <details><summary>Is a worktree a security sandbox?</summary><p>No. It reduces checkout collisions. Processes run as the runner OS account and can access whatever that account can access.</p></details>
             <details><summary>What if a runner or browser goes away?</summary><p>The task graph and session history live in the control plane. A runner that loses heartbeats is treated as offline; exact resume behavior varies by engine and provider, so verify the behavior you need.</p></details>
-            <details><summary>Which runtimes are supported?</summary><p>The control plane and runner know about Claude Code, Codex, Kimi Code, and OpenCode, plus configured compatible providers. Install and authenticate the runtime on the runner and start with <code>orbit doctor</code>.</p></details>
+            <details><summary>Which runtimes are supported?</summary><p>The control plane and runner know about Claude Code, Codex, Kimi Code, Antigravity CLI, OpenCode, DeepSeek Harness, Cursor CLI, Grok Build, and Pi, plus configured compatible providers. Install and authenticate the runtime on the runner and start with <code>orbit doctor</code>.</p></details>
             <details><summary>What should I run in production?</summary><p>Orbit is pre-1.0. Pin a tagged release, review upgrade notes and the hardening guide, and treat <code>main</code> as a development branch rather than a supported release.</p></details>
           </div>
         </div>
