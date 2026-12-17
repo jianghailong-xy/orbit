@@ -5,7 +5,7 @@
 模型一栏还写着 <b>Claude Opus 5</b>——因为 web 在列表为空时退回到 Claude Code 的默认模型（<code>workspaceDefaults.ts rowDefaultModel → DEFAULT_MODEL_BY_PROVIDER</code>），
 发出去就是拿 Opus 的 id 打一个自建端点，必然失败。<br>
 你定的规则：<b>保存照样允许</b>，但<b>选它的时候要提醒</b>。只针对“模型表是 key 自己的”那类：Custom endpoint，和手动改过列表的 vendor key；
-Anthropic / OpenAI / Gemini / xAI / Cursor 这类从 runner 读模型的 key 不受影响。黄色虚线框是新增/改动，灰色虚线框是今天的样子。界面文字为英文，说明为中文。
+Anthropic / OpenAI / Gemini / xAI / Cursor 这类从 runner 读模型的 key 不受影响。已按 GPT-6.3-Astra 的评审修订（统一用 “No models configured”、补上删最后一个模型时的影响、已有会话 / 定时任务 / OpenCode / PI / 手机的行为）。黄色虚线框是新增/改动，灰色虚线框是今天的样子。界面文字为英文，说明为中文。
 </div>
 <div class="grid">
 
@@ -18,23 +18,24 @@ Anthropic / OpenAI / Gemini / xAI / Cursor 这类从 runner 读模型的 key 不
   <div class="row"><div class="tile" style="background:#8f959e">M</div><div class="nm"><div>My endpoint</div><div>Claude Opus 5</div></div></div>
 </div></div>
 
-<div class="f"><div class="fh"><b>2</b>菜单里先说清楚：No models</div>
-<div class="fc">模型那一行改成琥珀色 <b>No models</b>。这一行仍然可以点（你要求的是提醒，不是禁选），点了之后进入 ③。</div>
+<div class="f"><div class="fh"><b>2</b>菜单里先说清楚：No models configured</div>
+<div class="fc">模型那一行改成琥珀色 <b>No models configured</b>。这一行仍然可以点（你要的是提醒，不是禁选），点了进入 ③。
+它是一个<b>新的状态</b>，不复用今天的 “unavailable”：那一套点了会跳走、自动选择也会跳过它，和“能选但提醒”相反。</div>
 <div class="menu">
   <div class="mh">Claude Code · provider</div>
   <div class="row"><div class="tile" style="background:#d97757">C</div><div class="nm"><div>Default</div><div>Claude Opus 5</div></div></div>
   <div class="row"><div class="tile" style="background:#4d6bfe">D</div><div class="nm"><div>DeepSeek</div><div>DeepSeek V4.1 Flash 1214</div></div></div>
-  <div class="row new"><div class="tile" style="background:#8f959e">M</div><div class="nm"><div>My endpoint</div><div class="amber">⚠ No models</div></div></div>
+  <div class="row new"><div class="tile" style="background:#8f959e">M</div><div class="nm"><div>My endpoint</div><div class="amber">⚠ No models configured</div></div></div>
 </div></div>
 
 <div class="f"><div class="fh"><b>3</b>选中之后：模型 chip 和 composer 下方的提醒</div>
-<div class="fc">模型 chip 变成琥珀色 <b>No model</b>；composer 下面一行提醒，链接直达这个 key 的编辑页。Send 置灰，悬停说明原因——
-不让它带着 Opus 的 id 发出去再失败。换别的 provider，提醒自动消失；草稿文字保留。</div>
+<div class="fc">chip 写 <b>No models configured</b>（不写 “No model”，那读起来像只是还没选）。下面一行提醒，带两个出路：去加模型，或换一个 provider。
+Send 置灰，<b>回车也发不出去</b>。草稿文字保留。</div>
 <div class="composer">
   <div class="ta">Ask anything…</div>
-  <div class="bar"><span class="chip">Claude Code</span><span class="chip">My endpoint</span><span class="chip warn new">⚠ No model ▾</span><span class="send off" title="Add a model to “My endpoint” first">↑</span></div>
+  <div class="bar"><span class="chip">Claude Code</span><span class="chip">My endpoint</span><span class="chip warn new">⚠ No models configured ▾</span><span class="send off" title="Add a model to “My endpoint” first">↑</span></div>
 </div>
-<div class="remind new">⚠ “My endpoint” has no models, so a session can't start on it. <a href="#">Add a model →</a></div>
+<div class="remind new">⚠ “My endpoint” has no models configured, so a session can't start on it. <a href="#">Add a model →</a> · <a href="#">Use another provider</a></div>
 <div class="why">Send 悬停：<i>Add a model to “My endpoint” first</i></div>
 </div>
 
@@ -42,30 +43,40 @@ Anthropic / OpenAI / Gemini / xAI / Cursor 这类从 runner 读模型的 key 不
 <div class="fc">不再列一个假的 “Claude Opus 5”。菜单只有一段说明和同一个链接。</div>
 <div class="menu new">
   <div class="mh">My endpoint · model</div>
-  <div class="empty">This key offers no models yet. Sessions on it need at least one.<br><a class="link" href="#">Add a model in Settings →</a></div>
+  <div class="empty">No models configured on this key. Sessions on it need at least one.<br><a class="link" href="#">Add a model in Settings →</a></div>
 </div></div>
 
-<div class="f"><div class="fh"><b>5</b>key 的编辑页：照样能保存，只是把后果说出来</div>
-<div class="fc">Models 一步的空状态今天写 “No models yet — the picker will have nothing to offer.”，改成琥珀色并说清后果。Save 不拦。</div>
+<div class="f"><div class="fh"><b>5</b>key 的编辑页：照样能保存，先说清楚会影响谁</div>
+<div class="fc">Models 一步为空时琥珀色说明后果。如果是<b>删掉了最后一个模型</b>，而这个 key 还有会话或钉住的任务在用，保存前在同一处列出数量和链接
+（复用今天 key 页已有的用量查询）。Save 不拦。</div>
 <div class="form">
   <div class="lbl">Models</div>
-  <div class="box new"><span class="amber">⚠ No models yet. You can save this key, but no session can start on it until you add one.</span></div>
+  <div class="box new"><span class="amber">⚠ No models configured. You can save this key, but no session can start on it until you add one.</span>
+  <div style="margin-top:6px;color:var(--text-2)">2 sessions and 1 pinned task use this key. Their next turn won't start. <a class="link" href="#">See them</a></div></div>
   <div class="acts"><button class="btn">+ Add model</button><span style="flex:1"></span><button class="btn">Cancel</button><button class="btn pri">Save</button></div>
 </div></div>
 
-<div class="f"><div class="fh"><b>6</b>其它地方：同一句话，不进自动路由</div>
+<div class="f"><div class="fh"><b>6</b>已有会话、排队、定时任务</div>
 <div class="fc">
-• <b>New Session 顶部的 engine 列表</b>：落到这个 key 时，引擎行写 <i>No models</i>，和 ② 一样带链接。<br>
-• <b>Task 详情的 provider pin</b>：这行写 <i>No models →</i>，点了去 key 编辑页。<br>
-• <b>SubAgent / 模型路由</b>：不把它当候选（今天的 “unavailable” 规则同一处过滤）。<br>
-• <b>iOS / macOS / Android</b>：② ③ ④ 同样的文字和行为，各自的 picker 里落实。<br>
-• <b>服务端</b>：建 session / task / delegate 点名这个 key 时拒绝，消息 <code>provider “My endpoint” has no models configured</code>（见决策 C）。
+• <b>已有会话</b>：打开时 composer 显示 ③ 的提醒；下一回合不发。换到别的 provider 后照常继续。<br>
+• <b>把会话切到这个 key</b>：允许切，切过去就是 ③ 的样子。<br>
+• <b>已排队的回合、定时任务的运行、钉住这个 key 的任务</b>：不启动，原因写 <i>“My endpoint” has no models configured</i>，带去加模型的链接。<br>
+• <b>自动路由 / SubAgent</b>：不把它当候选。
+</div></div>
+
+<div class="f"><div class="fh"><b>7</b>OpenCode / PI、其它客户端、服务端</div>
+<div class="fc">
+• <b>OpenCode 和 PI</b> 用同一个 key 时，同样的状态和文字（模型表跟着 key 走，不分 engine）。<br>
+• <b>New Session 的 engine 列表、Task 的 provider pin</b>：同一句 <i>No models configured</i>，带去加模型的链接。<br>
+• <b>iOS / macOS / Android</b>：② ③ ④ 同样文字和行为；手机上提醒固定在键盘上方，键盘的发送键同样拦住。<br>
+• <b>服务端</b>：建 session / task / delegate 点名这个 key 时拒绝，消息 <code>provider “My endpoint” has no models configured</code>；
+从 provider_list（agent 能选的）去掉，但留在 picker 的列表里，并带上 key 的 id，好让 “Add a model →” 直达它的编辑页。
 </div></div>
 </div>
 
 <div class="dec"><h2>需要你定的</h2>
 <div class="d"><div><b>A. 选中这个 key 之后</b></div>
-<div class="opt rec"><span class="tag">推荐</span><b>可选 + 提醒 + 禁 Send</b>按 ②③④：能选，提醒清楚，Send 置灰直到加了模型。符合“选的时候提醒”，也不会发出一个注定失败的回合。</div>
+<div class="opt rec"><span class="tag">推荐</span><b>可选 + 提醒 + 禁 Send</b>按 ②③④：能选，提醒清楚，Send 和回车都拦住，直到加了模型。符合“选的时候提醒”，也不会发出一个注定失败的回合。</div>
 <div class="opt"><b>可选 + 提醒，Send 不拦</b>只提醒，发出去让 CLI 用它自己的默认模型——对自建端点基本必然报错，等于把提醒推迟到失败之后。</div>
 <div class="opt"><b>不可选，点了跳设置页</b>沿用今天 “Not installed” 那套：行置灰，点了直接去 key 编辑页。最省事，但不是你说的“选的时候提醒”。</div></div>
 <div class="d"><div><b>B. 哪些 key 算“没配模型”</b></div>
@@ -73,7 +84,7 @@ Anthropic / OpenAI / Gemini / xAI / Cursor 这类从 runner 读模型的 key 不
 <div class="opt"><b>所有列表为空的</b>连 runner 还没报 catalogue 的 vendor key 也提醒——会在新机器刚上线时误报。</div>
 <div class="opt"><b>—</b></div></div>
 <div class="d"><div><b>C. 服务端要不要一起拦</b></div>
-<div class="opt rec"><span class="tag">推荐</span><b>拦，并从 provider_list 去掉</b>agent、CLI、定时任务不经过 picker，不拦它们照样会用 Opus 的 id 去打这个端点。web 和服务端一个口径。</div>
+<div class="opt rec"><span class="tag">推荐</span><b>拦，并从 provider_list 去掉</b>agent、CLI、定时任务不经过 picker，不拦它们照样会用 Opus 的 id 去打这个端点。picker 仍列出它（带提醒）。web 和服务端一个口径。</div>
 <div class="opt"><b>只改客户端</b>改动小，但 agent 和 API 仍能用这个 key——正是今天你看到的“还能用”。</div>
 <div class="opt"><b>—</b></div></div>
 </div>
