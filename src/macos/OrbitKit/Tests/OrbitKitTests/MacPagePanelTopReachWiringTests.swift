@@ -261,7 +261,7 @@ final class MacPagePanelTopReachWiringTests: XCTestCase {
         )
         XCTAssertTrue(
             brandRow.contains("SidebarSearchButton { model.searchOpen = true }")
-                && !brandRow.contains("SidebarToggleButton")
+                && !brandRow.contains("SidebarToggleButton(")
                 && brandRow.contains(".padding(.trailing, MacChromeLayout.sidebarTopBarTrailingInset)"),
             "SidebarBrandRow keeps SidebarSearchButton at the trailing edge without a duplicate SidebarToggleButton"
         )

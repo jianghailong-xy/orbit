@@ -2001,6 +2001,7 @@ struct AccountFooter: View {
 struct MacPagePanel: View {
     @Environment(AppModel.self) private var model
     @Environment(\.macWindowFullScreen) private var macWindowFullScreen
+    @Environment(\.macWindowBarLeadingClearance) private var windowBarClearance
     let section: AppSection
     /// Set while Settings or a machine is open: the panel is then the web's settings page, with no list and no detail.
     var settingsNav: SettingsMacNav? = nil
@@ -2248,7 +2249,8 @@ struct MacPagePanel: View {
         )
         let range = Self.listWidth(section)
         let extraListWidth: CGFloat = (!sidebarVisible && !macWindowFullScreen && section == .agents)
-            ? MacChromeLayout.collapsedAgentsListExtraWidth : 0
+            ? MacChromeLayout.collapsedAgentsListExtraWidth
+            : (section == .wiki && windowBarClearance > 0 ? max(0, windowBarClearance - 16) : 0)
         let baseWidth = listWidths[section] ?? range.ideal
         // The list column's widths are kept at actual size and drawn at the text size (⌘+ / ⌘−).
         let width = OrbitTextScale.column(baseWidth, share: 0.42, of: panelWidth) + extraListWidth
