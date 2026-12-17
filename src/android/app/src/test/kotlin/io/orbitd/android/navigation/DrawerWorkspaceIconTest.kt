@@ -18,10 +18,16 @@ class DrawerWorkspaceIconTest {
 
     @Test fun anOrbitCloudWorkspaceWearsTheCloudAndEveryOtherTheFolder() {
         val chrome = source("app/src/main/kotlin/io/orbitd/android/navigation/DrawerChrome.kt")
-        assertTrue(chrome.contains("icon = if (cloud) R.drawable.ic_cloud else R.drawable.ic_workspace,"))
+        assertTrue(chrome.contains("icon = if (cloud) R.drawable.ic_cloud else R.drawable.ic_folder,"))
         val shell = source("app/src/main/kotlin/io/orbitd/android/MainActivity.kt")
         assertTrue(shell.contains("val onCloud = runner != null && RunnerPage.isManaged(runner.id, managed = runner.managed)"))
         assertTrue(shell.contains("cloud = onCloud,"))
+    }
+
+    /** The Projects row wears the 2×2 grid, as iOS draws `AppSection.projects` (`square.grid.2x2`). */
+    @Test fun theProjectsRowWearsTheGrid() {
+        val shell = source("app/src/main/kotlin/io/orbitd/android/MainActivity.kt")
+        assertTrue(shell.contains("Triple(\"Projects\", Destination.PROJECTS, R.drawable.ic_grid)"))
     }
 
     /** Board docs/mocks/workspace-disk-low-mark, B: a workspace with a session Keep Free holds wears the amber badge, unless its
