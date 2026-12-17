@@ -332,7 +332,7 @@ final class SessionSettingsTests: XCTestCase {
         let model = SessionSettingsModel(sessionID: "s1", api: api)
         await model.load()
         let destination = api.targets.machines[1]
-        api.moveError = APIError.http(409, #"{"message":"Stop the session first."}"#)
+        api.moveError = APIError.http(status: 409, body: #"{"message":"Stop the session first."}"#)
         await model.move(to: destination)
         XCTAssertEqual(api.machineMoves, ["cloud"])
         XCTAssertEqual(model.moveError, "Stop the session first.")

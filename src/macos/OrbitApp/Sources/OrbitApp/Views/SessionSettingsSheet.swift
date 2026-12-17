@@ -941,30 +941,40 @@ struct SessionMachinePicker: View {
             ProgressView(SessionSettingsPanel.moving)
         }
         ForEach(model.moveTargets?.machines ?? []) { machine in
-            Button { destination = machine } label: {
-                HStack(spacing: 10) {
-                    MachineStatusDot(online: machine.runnerOnline)
-                    VStack(alignment: .leading, spacing: 3) {
-                        Text(machine.runnerName)
-                        if let status = SessionSettingsPanel.machineStatus(machine) {
-                            Text(status).font(.orbitLabel).foregroundStyle(.secondary)
-                        }
-                        if !machine.current, model.moveTargets?.machineReason == nil, let reason = machine.reason {
-                            Text(reason).font(.orbitLabel).foregroundStyle(.secondary)
-                        }
-                    }
-                    Spacer()
-                    if machine.current {
-                        Image(systemName: "checkmark")
-                            .foregroundStyle(Color.accentColor)
-                            .accessibilityHidden(true)
-                    }
-                }
-                .contentShape(Rectangle())
-                .foregroundStyle(machine.current || model.canMove(to: machine) ? Color.primary : Color.secondary)
-            }
-            .buttonStyle(.plain)
-            .disabled(!model.canMove(to: machine))
+            machineRow(machine)
         }
+    }
+
+    @ViewBuilder private func machineRow(_ machine: SessionMoveMachine) -> some View {
+        if machine.current {
+            machineLabel(machine)
+        } else {
+            Button { destination = machine } label: { machineLabel(machine) }
+                .buttonStyle(.plain)
+                .disabled(!model.canMove(to: machine))
+        }
+    }
+
+    private func machineLabel(_ machine: SessionMoveMachine) -> some View {
+        HStack(spacing: 10) {
+            MachineStatusDot(online: machine.runnerOnline)
+            VStack(alignment: .leading, spacing: 3) {
+                Text(machine.runnerName)
+                if let status = SessionSettingsPanel.machineStatus(machine) {
+                    Text(status).font(.orbitLabel).foregroundStyle(.secondary)
+                }
+                if !machine.current, model.moveTargets?.machineReason == nil, let reason = machine.reason {
+                    Text(reason).font(.orbitLabel).foregroundStyle(.secondary)
+                }
+            }
+            Spacer()
+            if machine.current {
+                Image(systemName: "checkmark")
+                    .foregroundStyle(Color.accentColor)
+                    .accessibilityHidden(true)
+            }
+        }
+        .contentShape(Rectangle())
+        .foregroundStyle(machine.current || model.canMove(to: machine) ? Color.primary : Color.secondary)
     }
 }
