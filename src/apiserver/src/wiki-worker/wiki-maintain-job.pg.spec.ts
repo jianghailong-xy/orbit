@@ -6231,7 +6231,12 @@ test('phase 4 · bounded proactive staleness sweep catches path-modified Machine
 
   const doneJob = await jobOf(h, fx.jobId);
   assert.equal(doneJob.state, 'succeeded', doneJob.error ?? '');
-  assert.equal(stalenessPrompts.length, 2, 'swept both path-modified Machine-Tier entries (excluding confirmed and principle)');
+  const reasked = stalenessPrompts.filter((prompt) => prompt.includes('\n\nYour answer was:\n<<<\n'));
+  assert.equal(stalenessPrompts.length - reasked.length, 2, 'swept both path-modified Machine-Tier entries (excluding confirmed and principle)');
+  // Method 7: the retire quotes only the line the change took out, no file that is there now, so it is re-asked once in the
+  // same round about its grounds (reviewModes.challenge.triage.answers); the retire it holds to is taken.
+  assert.equal(reasked.length, 1, 'the retire no file that is there now backs was re-asked once');
+  assert.match(reasked[0]!, /Client workflow runs macOS Swift tests[^]*It retires the entry, but nothing you quoted from a file that is there now/u);
 
   // Obsolete entry retired via automatic maintenance changeset, and reversible via Revert run!
   const obsoleteAfter = await h.prisma.wikiEntry.findUniqueOrThrow({ where: { id: obsoleteId } });

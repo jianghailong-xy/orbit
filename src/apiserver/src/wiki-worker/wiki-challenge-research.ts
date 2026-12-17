@@ -286,8 +286,9 @@ const TASK = 'Decide what should become of the entry: keep it, amend it, or reti
   + 'when it changes>", "summary": "<amend: the new summary, when it changes>", "fields": {<amend: only the fields that change, with their '
   + 'new values>}}. Keep: what the entry says is still so (a file reference that went stale is repaired with it). Amend: part of it is no '
   + 'longer so, and your exact new text, in the entry\'s own language, says what is. Retire: what it says is no longer so or no longer exists, '
-  + 'and no amend would leave something worth keeping. A convention the code still follows, or a lesson about how something still behaves '
-  + '(a language, a tool, a library, the data, the tests), is worth keeping even when its example, the bug it came from or its file is gone: '
+  + 'and no amend would leave something worth keeping. A retire needs all of what the entry says to be gone: when only part of it is '
+  + '(one of several things it lists, one case of its rule), amend it to drop that part and keep the rest. A convention the code still '
+  + 'follows, or a lesson about how something still behaves (a language, a tool, a library, the data, the tests), is worth keeping even when its example, the bug it came from or its file is gone: '
   + 'repair or drop the stale reference instead. '
   + 'Give one to four quotes copied character for character from what you were shown, or '
   + 'from the owner\'s answers.';
@@ -313,28 +314,45 @@ const FIXED = 'This entry\'s words are never rewritten: keep it (a stale file re
 const LAST = 'This is your last round: decide now from what you have. When that leaves it open, prefer keep or amend to retire.';
 
 /**
- * Asked again in the same round when a retire rests on nothing but its anchored files being gone (`goneOnly`): production
- * (method 4) retired a pitfall about how a library behaves because its test file was removed, and a convention because its example was.
+ * What the re-ask about a retire's grounds and the second reader say of an entry that states a general rule. Production
+ * (method 6, the staleness sweep) retired a pitfall that a ternary retry label fails the operation-label census, because the
+ * function it named (writePause) was gone, while the census spec still asserted the rule.
  */
-function goneGrounds(fixed: boolean): string {
-  return 'It retires the entry, but every file the entry is anchored to is gone and nothing you quoted shows that what it says is no '
-    + 'longer so. A missing file is not grounds by itself. Without that file, is what the entry says about a library, a tool, a language, '
-    + 'a data shape or a convention of the code still true? If so, '
+const GENERAL_RULE = 'When the entry states a general rule (a convention, a test or a census that enforces something, how a tool, a '
+  + 'library or a language behaves), find where that rule is enforced or followed today before retiring it: search for and read the '
+  + 'census, spec or check that asserts it, or code that follows it. A retire stands only when the rule itself no longer holds or nothing '
+  + 'enforces or follows it anymore, shown by a quote or a search; that the function, file or example it mentions is gone is not enough.';
+
+/**
+ * Asked again in the same round when a retire quotes nothing from a file that is there now, nor the owner's answer
+ * (`unbacked`), whatever its anchors are: production (method 4) retired a pitfall about how a library behaves because its test
+ * file was removed, and a convention because its example was; method 6 a rule a census enforces, because the function it named was gone.
+ */
+function goneGrounds(fixed: boolean, allGone: boolean): string {
+  return `It retires the entry, but ${allGone ? 'every file the entry is anchored to is gone and ' : ''}nothing you quoted from a file that is `
+    + 'there now shows that what it says is no longer so. A missing file is not grounds by itself, nor is a function, a name or an example '
+    + 'it mentions that is gone. Without them, is what the entry says about a library, a tool, a language, a data shape or a convention of '
+    + `the code still true? ${GENERAL_RULE} If it still holds, `
     + (fixed ? 'keep it: its stale reference is repaired' : 'keep it (its stale reference is repaired) or amend it to drop or repair the reference')
     + '. Retire it only when the thing itself is gone or replaced, and show it: quote the file that replaced it, or search for it and find '
-    + 'no remaining use.';
+    + 'no remaining use. A retire needs all of what the entry says to be gone: '
+    + (fixed ? 'when only part of it is, keep it.' : 'when only part of it is (one of several things it lists, one case of its rule), amend it to drop that part and keep the rest.');
 }
 
 /**
  * The second reading. It carries the principle `TASK` and `goneGrounds` do: production (method 5) took a retire of a general testing
- * lesson whose only grounds were its deleted spec file, after its re-ask, and this reader agreed.
+ * lesson whose only grounds were its deleted spec file, after its re-ask, and this reader agreed; method 6 one of a rule a census
+ * still enforced, because the function it named was gone, and one of a rule naming six registries, because one of them was removed.
  */
 const CONFIRM = 'A reader investigated the challenge and concluded as "conclusion" says. Check it against everything above: is what it says '
-  + 'shown, does the verdict follow from it, and is an amend\'s new text true and complete? That the entry\'s files, its example or the bug '
-  + 'it came from are gone does not make it untrue: a convention the code still follows, or a lesson about how a language, a tool, a library, '
-  + 'the data or the tests behave, is worth keeping without them. So object to a retire whose only grounds are that its files or example '
-  + 'are gone, unless it shows the thing itself is gone or replaced, such as a removed feature with no remaining use or the file that '
-  + 'replaced it. Answer with one JSON object and nothing else: '
+  + 'shown, does the verdict follow from it, and is an amend\'s new text true and complete? That the entry\'s files, its example, a function '
+  + 'or name it mentions, or the bug it came from are gone does not make it untrue: a convention the code still follows, or a lesson about '
+  + 'how a language, a tool, a library, the data or the tests behave, is worth keeping without them. '
+  + `${GENERAL_RULE} So object to a retire whose only grounds are that its files, its example or a name it mentions are gone, unless it `
+  + 'shows the thing itself is gone or replaced, such as a removed feature with no remaining use or the file that replaced it. '
+  + 'A retire needs all of what the entry says to be gone: object to a retire when only part of it is (one of several things it lists, one '
+  + 'case of its rule), since that is an amend that drops the part and keeps the rest. '
+  + 'Answer with one JSON object and nothing else: '
   + '{"agree": true} or {"agree": false, "objection": "<what is wrong or not shown, in one or two sentences>"}.';
 
 /** The answers that are not taken and asked for again in one investigation, before it ends as one that gave none to read. */
@@ -535,16 +553,22 @@ async function investigate(subject: Subject, repo: ChallengeRepo, ask: Ask, clea
   }, kind, 'changes').map(({ path, message }) => `${path} ${message}`).join('; ') : '');
   const anchoredPaths = context.anchored.map((path) => path.replace(/\/+$/u, ''));
   const gone = new Set(evidence.missing.map(({ path }) => path.replace(/\/+$/u, '')));
+  const allGone = anchoredPaths.length > 0 && anchoredPaths.every((path) => gone.has(path));
   /**
-   * A retire whose only grounds are that its anchored files are gone: every anchored path is missing, none of its quotes stands
-   * in a file that is there now (or in the owner's answer). An empty search is no exemption: a search reads paths and declared
-   * names alone, so a library's API word (mutationFn) finds none in almost any repository. Asked about once in an
-   * investigation, where a retire that shows the thing gone still stands; a principle's retire is the owner's question already.
+   * A retire whose quotes are in what it was shown, but none of them in a file that is there now (or in the owner's answer),
+   * whatever its anchors are: every anchored path gone, or a file that is there with only the function, name or example it
+   * mentions gone (the writePause case, the staleness sweep, method 6). An empty search is no exemption: a search reads paths
+   * and declared names alone, so a library's API word (mutationFn) finds none in almost any repository. A retire with no quote
+   * that was shown is refused as any answer first. Asked about once in an investigation, where a retire that shows the thing
+   * gone still stands; a principle's retire is the owner's question already.
    */
   let groundsAsked = false;
-  const goneOnly = (value: Record<string, unknown>): boolean => value.verdict === 'retire' && !principle && !groundsAsked
-    && anchoredPaths.length > 0 && anchoredPaths.every((path) => gone.has(path))
-    && !quotesOf(value, shown).some((quote) => placesOf(quote, shown).some((one) => one.kind === 'current' && one.path !== '' && !gone.has(one.path)));
+  const unbacked = (value: Record<string, unknown>): boolean => {
+    if (value.verdict !== 'retire' || principle || groundsAsked) return false;
+    const quotes = quotesOf(value, shown);
+    return quotes.length > 0
+      && !quotes.some((quote) => placesOf(quote, shown).some((one) => one.kind === 'current' && one.path !== '' && !gone.has(one.path)));
+  };
   let retries = RETRIES_MAX;
   let refusal = '';
   /** The answer `refusal` is about, as the next try shows it. */
@@ -586,9 +610,9 @@ async function investigate(subject: Subject, repo: ChallengeRepo, ask: Ask, clea
         + 'decide now from what you have, keep, amend or retire.', jsonOnly(false, canAsk), clean), WIKI_CHALLENGE_TRIAGE.answerMaxTokens);
       value = lastObject(said, ANSWER_KEYS);
     }
-    if (value !== null && goneOnly(value)) {
+    if (value !== null && unbacked(value)) {
       groundsAsked = true;
-      said = await ask(subject.id, SYSTEM, reask(prompt, said, `${goneGrounds(fixed)}${last ? ' This is your last round and no look is '
+      said = await ask(subject.id, SYSTEM, reask(prompt, said, `${goneGrounds(fixed, allGone)}${last ? ' This is your last round and no look is '
         + 'taken: decide now from what you have.' : ''}`, jsonOnly(!last, canAsk), clean), WIKI_CHALLENGE_TRIAGE.answerMaxTokens);
       value = lastObject(said, ANSWER_KEYS);
     }
