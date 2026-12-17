@@ -336,7 +336,7 @@ describe('Inline live Landing Card in Coordinator chat (§11.3)', () => {
     expect(text).toContain('Verify 2/3');
     expect(text).toContain('Judge');
     expect(text).toContain('Land');
-    expect(text).toContain('QUIET · Quiet for 16m');
+    expect(text).toContain('Quiet · no output for 16m');
     expect(text).not.toContain('Web typecheck & affected vitest');
 
     const popup = await openDetails(wrap!);

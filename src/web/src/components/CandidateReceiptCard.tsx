@@ -39,6 +39,7 @@ import {
   ownerReviewStagePills,
   projectLandingsQuery,
   quietLivenessLabel,
+  quietMinutes,
   resolveLineageCandidate,
   shellStepSandboxBadge,
   shortSha,
@@ -1258,7 +1259,7 @@ export function CandidateReceiptCard({
     } else if (hasActiveJob && candidate.quiet) {
       line = (
         <span className="candidate-quiet-badge" data-quiet="true">
-          {`${COPY.QUIET_BADGE} · ${quietLivenessLabel(candidate.quietSeconds)}`}
+          {COMPACT.QUIET_NO_OUTPUT(quietMinutes(candidate.quietSeconds))}
         </span>
       );
     } else if (runningSteps.length > 0) {

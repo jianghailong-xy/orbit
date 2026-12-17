@@ -781,6 +781,14 @@
   color: #b91c1c;
 }
 
+/* Details › on the compact card (board landing-card-compact-popup). */
+.candidate-receipt-card.is-compact-card .candidate-link-btn[data-landing-details] {
+  margin-left: 14px;
+  font-size: 13px;
+  font-weight: 600;
+  white-space: nowrap;
+}
+
 .candidate-compact-now {
   color: var(--accent, #2563eb);
 }

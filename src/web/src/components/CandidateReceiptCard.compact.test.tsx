@@ -144,7 +144,7 @@ describe('the compact card in the conversation', () => {
 
   it('quiet: the quiet badge stays on the card in place of the running check', async () => {
     await mount(verifying({ quiet: true, quietSeconds: 360 }));
-    expect(host.querySelector('[data-quiet="true"]')).not.toBeNull();
+    expect(host.querySelector('[data-quiet="true"]')?.textContent).toBe('Quiet · no output for 6m');
     expect(host.querySelector('[data-running-step]')).toBeNull();
   });
 
