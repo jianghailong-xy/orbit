@@ -325,8 +325,16 @@ function goneGrounds(fixed: boolean): string {
     + 'no remaining use.';
 }
 
+/**
+ * The second reading. It carries the principle `TASK` and `goneGrounds` do: production (method 5) took a retire of a general testing
+ * lesson whose only grounds were its deleted spec file, after its re-ask, and this reader agreed.
+ */
 const CONFIRM = 'A reader investigated the challenge and concluded as "conclusion" says. Check it against everything above: is what it says '
-  + 'shown, does the verdict follow from it, and is an amend\'s new text true and complete? Answer with one JSON object and nothing else: '
+  + 'shown, does the verdict follow from it, and is an amend\'s new text true and complete? That the entry\'s files, its example or the bug '
+  + 'it came from are gone does not make it untrue: a convention the code still follows, or a lesson about how a language, a tool, a library, '
+  + 'the data or the tests behave, is worth keeping without them. So object to a retire whose only grounds are that its files or example '
+  + 'are gone, unless it shows the thing itself is gone or replaced, such as a removed feature with no remaining use or the file that '
+  + 'replaced it. Answer with one JSON object and nothing else: '
   + '{"agree": true} or {"agree": false, "objection": "<what is wrong or not shown, in one or two sentences>"}.';
 
 /** The answers that are not taken and asked for again in one investigation, before it ends as one that gave none to read. */
