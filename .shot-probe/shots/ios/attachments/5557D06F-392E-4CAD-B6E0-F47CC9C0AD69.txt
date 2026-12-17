@@ -1,0 +1,8 @@
+ios-ax-xl-title: in view after 0 move(s) at (-28.499999999999993, 382.83333333333337, 329.66666666666663, 86.0)
+ios-ax-xl: card exists=true frame=(-85.33333333333333, 370.99999999999994, 573.6666870117188, 940.6666870117188)
+ios-ax-xl: title frame=(-28.499999999999993, 382.83333333333337, 329.66666666666663, 86.0)
+ios-ax-xl: screen (0.0, 0.0, 402.0, 874.0) width=402.0
+ios-ax-xl: card frame=(-85.33333333333333, -694.6666666666667, 573.6666870117188, 940.6666870117188)
+ios-ax-xl: seal exists=true label=4 checks done on tree 4fa1906 frame=(-58.66666793823242, 133.1666717529297, 502.5, 39.66667175292969)
+ios-ax-xl: decline exists=false hittable=none label=none frame=none
+ios-ax-xl: approve exists=false hittable=none label=none frame=none
