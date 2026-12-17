@@ -9,6 +9,8 @@ import {
   isRateLimitApiErrorText,
   DROPPED_CONNECTION_ERROR_PREFIX,
   isDroppedConnectionErrorText,
+  NETWORK_ISSUE_ERROR_PREFIX,
+  isNetworkIssueErrorText,
   isRetryableApiErrorText,
   isUsageLimitErrorText,
   quotaLimitModel,
@@ -210,6 +212,22 @@ describe('isRetryableApiErrorText', () => {
     expect(isDroppedConnectionErrorText(null)).toBe(false);
     // Spelled twice for the parity checks (see the rate-limit case below): the two must stay equal.
     expect(RETRYABLE_ENGINE_ERROR_PREFIXES).toContain(DROPPED_CONNECTION_ERROR_PREFIX);
+  });
+
+  it('retries Antigravity saying it could not reach Google’s server', () => {
+    // A user's session, 2026-12-16: agy's own sentence, three times in one turn, nothing else stored.
+    const error = 'There was a network issue connecting to the server, please try again.';
+    expect(isRetryableApiErrorText(error)).toBe(true);
+    expect(isRetryableApiErrorText(`  ${error}`)).toBe(true);
+    expect(isNetworkIssueErrorText(error)).toBe(true);
+    // It is not the dropped-connection wrapper, whose card promises that nothing ran.
+    expect(isDroppedConnectionErrorText(error)).toBe(false);
+    // A reply that only mentions the sentence is not one.
+    expect(isRetryableApiErrorText(`agy said "${error}" twice before it answered.`)).toBe(false);
+    expect(isNetworkIssueErrorText(`agy said "${error}"`)).toBe(false);
+    expect(isNetworkIssueErrorText(null)).toBe(false);
+    // Spelled twice for the parity checks: the two must stay equal.
+    expect(RETRYABLE_ENGINE_ERROR_PREFIXES).toContain(NETWORK_ISSUE_ERROR_PREFIX);
   });
 
   it('retries Antigravity giving up after the model’s reply failed to generate', () => {

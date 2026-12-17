@@ -37,7 +37,9 @@ internal object EngineErrors {
         // Antigravity giving up a turn after the model's reply failed to generate on every attempt.
         "agent executor error: generating and executing: a response attempt was discarded due to a generation error",
         // Antigravity refusing to start on a model and effort Google's model list briefly did not offer.
-        "invalid model selection (")
+        "invalid model selection (",
+        // Antigravity's own sentence for a request to Google that failed (networkIssueErrorPrefix).
+        "there was a network issue connecting to the server")
 
     /** Antigravity's wrapper around a model request whose connection broke before Google answered (web
      * `DROPPED_CONNECTION_ERROR_PREFIX`): nothing ran, so it is retried, and the card says the connection dropped. */
@@ -46,6 +48,14 @@ internal object EngineErrors {
     /** Is this a request the runner's own connection dropped before the provider answered? */
     fun isDroppedConnectionErrorText(text: String?): Boolean =
         text != null && text.trimStart().lowercase().startsWith(droppedConnectionErrorPrefix)
+
+    /** Antigravity's other sentence for a request to Google that failed (web `NETWORK_ISSUE_ERROR_PREFIX`): retried, and the
+     * card names the runner reaching Google — without the dropped connection's promise that nothing ran, which it doesn't make. */
+    internal const val networkIssueErrorPrefix = "there was a network issue connecting to the server"
+
+    /** Is this Antigravity saying it could not reach Google's server? */
+    fun isNetworkIssueErrorText(text: String?): Boolean =
+        text != null && text.trimStart().lowercase().startsWith(networkIssueErrorPrefix)
 
     /** Wording of a failure in the *connection* to the API rather than a credential it rejected: Cloudflare's
      * block page at the edge, and a socket the request died on. Claude Code wraps both in "Failed to authenticate",
