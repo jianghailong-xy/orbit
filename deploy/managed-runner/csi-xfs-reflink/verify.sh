@@ -1,5 +1,6 @@
 #!/usr/bin/env bash
-# Apply xfs-reflink.patch to a clean Ceph-CSI v3.18.2 checkout and run its unit test.
+# Apply xfs-reflink.patch, then nbd-skip-cgroup-qos.patch, to a clean Ceph-CSI v3.18.2 checkout and run
+# their unit tests.
 # Needs git and a Go toolchain; the ceph-csi go.mod asks for Go 1.26.4, so
 # GOTOOLCHAIN=auto may download it on first use.
 set -euo pipefail
@@ -24,10 +25,12 @@ if [ "$got" != "$commit" ]; then
   exit 1
 fi
 
-git apply --check "$here/xfs-reflink.patch"
-git apply "$here/xfs-reflink.patch"
+for patch in xfs-reflink.patch nbd-skip-cgroup-qos.patch; do
+  git apply --check "$here/$patch"
+  git apply "$here/$patch"
+done
 
-unformatted=$(gofmt -l internal/rbd/nodeserver.go internal/rbd/xfs_reflink_test.go)
+unformatted=$(gofmt -l internal/rbd/nodeserver.go internal/rbd/xfs_reflink_test.go internal/rbd/cgroup_qos_nbd_test.go)
 if [ -n "$unformatted" ]; then
   echo "verify.sh: gofmt needed: $unformatted" >&2
   exit 1
@@ -39,5 +42,5 @@ if [ ! -f /usr/include/rados/librados.h ] && [ ! -f /usr/include/rbd/librbd.h ];
   exit 2
 fi
 
-GOTOOLCHAIN=auto go test -mod=vendor ./internal/rbd -run '^TestXfsReflinkArgs$'
-echo "verify.sh: patch applies and TestXfsReflinkArgs passes"
+GOTOOLCHAIN=auto go test -mod=vendor ${GO_TAGS:-} ./internal/rbd -run '^(TestXfsReflinkArgs|TestApplyCgroupQoSIfConfiguredSkipsNbd)$' -v
+echo "verify.sh: both patches apply; TestXfsReflinkArgs and TestApplyCgroupQoSIfConfiguredSkipsNbd pass"

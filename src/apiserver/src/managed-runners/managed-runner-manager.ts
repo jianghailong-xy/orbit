@@ -48,7 +48,7 @@ import { ownerAccountDisabled } from './managed-runner-eligibility';
 import { stopProofFor, wasOutOfMemoryStop, type ManagedRunnerPredecessor, type ManagedRunnerStopProof } from './managed-runner-fencing';
 import type { ManagedRunnerProfile } from './managed-runner-profile';
 import { MANAGED_RUNNER_UNSCHEDULABLE, ownSize, pendingResize, sizeText, unschedulableMessage, type ManagedRunnerSizeAmounts } from './managed-runner-size';
-import { freshInstanceReport, workloadIdle, type StoredManagedWorkload } from './managed-runner-sleep';
+import { freshInstanceReport, noUserWork, workloadIdle, type StoredManagedWorkload } from './managed-runner-sleep';
 import { acceptsBetaUpdates, heldBetaVersion, runsNewerBeta } from './managed-runner-beta';
 import { ownerUpdateDrain, ownerUpdatePending } from './managed-runner-status';
 import { SANDBOX_UNSCHEDULABLE_AFTER_MS } from './sandbox-queue';
@@ -1387,7 +1387,8 @@ export class ManagedRunnerManager {
     const quietSince = Math.max(mapping.stateEnteredAt.getTime(), mapping.lastDemandAt?.getTime() ?? 0);
     if (!asked && now.getTime() - quietSince < idleMs) return null;
     const report = await this.instanceReport(mapping, now);
-    if (!report || !workloadIdle(report) || report.draining) return null;
+    // The runner's own upkeep (a dedupe pass) holds off only the idle interval's sleep: asked, the instance stops it.
+    if (!report || !(asked ? noUserWork(report) : workloadIdle(report)) || report.draining) return null;
     if (asked && mapping.sleepRequestedAt && Date.parse(report.receivedAt) <= mapping.sleepRequestedAt.getTime()) return null;
     if (!asked && Date.parse(report.receivedAt) - report.idleSeconds * 1000 > now.getTime() - idleMs) return null;
     if ((await managedRunnerWork(this.prisma, mapping.runnerId)).length > 0) return null;
@@ -1507,7 +1508,9 @@ export class ManagedRunnerManager {
     if (!owners && (await managedRunnerWork(this.prisma, mapping.runnerId)).length > 0) return 'WORK';
     const report = await this.instanceReport(mapping, now);
     if (!report) return 'TELEMETRY_MISSING';
-    if (!workloadIdle(report)) return 'RUNNER_BUSY';
+    // Its own upkeep (a dedupe pass) is not work: one can start in the beat after the drain began, before the instance
+    // has seen the request, and the instance stops it once it accepts.
+    if (!noUserWork(report)) return 'RUNNER_BUSY';
     const asked = mapping.stopRequestedAt ?? mapping.stateEnteredAt;
     if (now.getTime() - asked.getTime() > this.profile.lifecycle.drainSeconds * 1000) return 'NOT_ACKNOWLEDGED';
     return null;

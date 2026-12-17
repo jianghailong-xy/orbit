@@ -30,18 +30,42 @@ func TestManagedRunnerProcess(t *testing.T) {
 	if os.Getenv("ORBIT_TEST_RUNNER_PROCESS") != "1" {
 		t.Skip("the runner process of the managed wake tests")
 	}
+	takeRunnerProcessTestHooks()
+	cmdRun()
+}
+
+// takeRunnerProcessTestHooks sets, in a runner process the tests below start, what their environment asks for: the
+// volume's /tmp, and a file whose existence the startup volume work waits for.
+func takeRunnerProcessTestHooks() {
 	managedTmpDir = os.Getenv("ORBIT_TEST_MANAGED_TMP")
 	if hold := os.Getenv("ORBIT_TEST_HOLD_VOLUME_WORK"); hold != "" {
-		startupVolumeWorkHook = func() {
-			for {
-				if _, err := os.Stat(hold); err == nil {
-					return
-				}
-				time.Sleep(10 * time.Millisecond)
+		startupVolumeWorkHook = func() { waitForFile(hold) }
+	}
+	// The start's record of a woken instance's credential and its drive link wait until this file exists.
+	if hold := os.Getenv("ORBIT_TEST_HOLD_START_RECORD"); hold != "" {
+		startupReadsHook = func(what string) {
+			if what == "recording the instance's credential on the volume" || what == "making the drive link" {
+				waitForFile(hold)
 			}
 		}
 	}
-	cmdRun()
+	// The drive's mount directory under this root, and ~/Drive in the volume's home.
+	if root := os.Getenv("ORBIT_TEST_DRIVE_ROOT"); root != "" {
+		driveParentPath = filepath.Join(root, "run", "orbit-drive")
+		driveMountPath = filepath.Join(driveParentPath, "drive")
+		driveHomePath = filepath.Join(os.Getenv("ORBIT_TEST_CONTAINER_ROOT"), "Drive")
+		driveStaleHomePaths = nil
+	}
+}
+
+// waitForFile returns once path exists.
+func waitForFile(path string) {
+	for {
+		if _, err := os.Stat(path); err == nil {
+			return
+		}
+		time.Sleep(10 * time.Millisecond)
+	}
 }
 
 // wakeVolume is a managed runner's data volume: HOME, with ORBIT_HOME, the repositories, the session worktrees and
@@ -159,14 +183,31 @@ func (p *runnerProcess) waitFor(t *testing.T, d time.Duration, what string, cond
 // runner's startup volume work waits until that file exists.
 func startManagedRunner(t *testing.T, v wakeVolume, hold string) *runnerProcess {
 	t.Helper()
+	g, cp, certs := newWakeLink(t)
+	config, err := json.Marshal(RunnerConfig{ServerURL: cp.URL, RunnerID: "runner-1", RunnerToken: "runner-token", Name: "wake-test", MaxConcurrent: 2})
+	must(t, err)
+	must(t, os.WriteFile(filepath.Join(v.orbitHome(), "config.json"), config, 0o600))
+	env := append(wakeProcessEnv(),
+		"ORBIT_TEST_RUNNER_PROCESS=1", "ORBIT_TEST_MANAGED_TMP="+v.tmp(), "ORBIT_TEST_HOLD_VOLUME_WORK="+hold,
+		"HOME="+v.home, "ORBIT_HOME="+v.orbitHome(), "PATH=/usr/bin:/bin", "SSL_CERT_FILE="+certs, "NO_PROXY=127.0.0.1,localhost",
+		"ORBIT_NO_SELFUPDATE=1", "ORBIT_NO_ENGINE_UPDATE=1",
+		envManagedRunnerGeneration+"=4", envManagedRunnerPodUID+"="+testManagedPodUID)
+	return spawnRunnerProcess(t, g, cp, env, v.home, "TestManagedRunnerProcess")
+}
+
+// newWakeLink is a fresh link gateway, the control plane that hands out its link, and a file holding the
+// gateway's certificate for SSL_CERT_FILE.
+func newWakeLink(t *testing.T) (*fakeWorkGateway, *fakeLinkControlPlane, string) {
+	t.Helper()
 	g := newFakeWorkGateway(t)
 	cp := newFakeLinkControlPlane(t, g.linkURL())
 	certs := filepath.Join(t.TempDir(), "gateway.pem")
 	must(t, os.WriteFile(certs, pem.EncodeToMemory(&pem.Block{Type: "CERTIFICATE", Bytes: g.Certificate().Raw}), 0o644))
-	config, err := json.Marshal(RunnerConfig{ServerURL: cp.URL, RunnerID: "runner-1", RunnerToken: "runner-token", Name: "wake-test", MaxConcurrent: 2})
-	must(t, err)
-	must(t, os.WriteFile(filepath.Join(v.orbitHome(), "config.json"), config, 0o600))
+	return g, cp, certs
+}
 
+// wakeProcessEnv is this test process's environment without what a runner process is given its own of.
+func wakeProcessEnv() []string {
 	env := []string{}
 	for _, entry := range os.Environ() {
 		key, _, _ := strings.Cut(entry, "=")
@@ -180,14 +221,15 @@ func startManagedRunner(t *testing.T, v wakeVolume, hold string) *runnerProcess 
 		}
 		env = append(env, entry)
 	}
-	env = append(env,
-		"ORBIT_TEST_RUNNER_PROCESS=1", "ORBIT_TEST_MANAGED_TMP="+v.tmp(), "ORBIT_TEST_HOLD_VOLUME_WORK="+hold,
-		"HOME="+v.home, "ORBIT_HOME="+v.orbitHome(), "PATH=/usr/bin:/bin", "SSL_CERT_FILE="+certs, "NO_PROXY=127.0.0.1,localhost",
-		"ORBIT_NO_SELFUPDATE=1", "ORBIT_NO_ENGINE_UPDATE=1",
-		envManagedRunnerGeneration+"=4", envManagedRunnerPodUID+"="+testManagedPodUID)
-	cmd := exec.Command(os.Args[0], "-test.run=^TestManagedRunnerProcess$", "-test.timeout=0")
+	return env
+}
+
+// spawnRunnerProcess runs the test binary's test named run, in dir with env, as a runner process linked through g.
+func spawnRunnerProcess(t *testing.T, g *fakeWorkGateway, cp *fakeLinkControlPlane, env []string, dir, run string) *runnerProcess {
+	t.Helper()
+	cmd := exec.Command(os.Args[0], "-test.run=^"+run+"$", "-test.timeout=0")
 	cmd.Env = env
-	cmd.Dir = v.home
+	cmd.Dir = dir
 	out, err := cmd.StdoutPipe()
 	must(t, err)
 	cmd.Stderr = cmd.Stdout
