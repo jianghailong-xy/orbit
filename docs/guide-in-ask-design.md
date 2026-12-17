@@ -248,7 +248,8 @@ can use a free model for now instead of connecting one (board 05).
      composer starts on the free model with the trial's pill. Its first message is a trial session carrying
      `freeTrialConsent: true`, which records the acceptance as today. The option is shown only where
      `GET /api/free-model-trial` answers eligible: on Orbit Cloud that needs `ORBIT_OPENCODE_FREE_TRIAL_CLOUD`, which
-     stays off until OpenCode approves Orbit Cloud's use of its free models in writing (Q11).
+     stays off until OpenCode approves Orbit Cloud's use of its free models in writing. Until then the step
+     offers a plain **Skip for now** in its place (Q11 = A); the workspace then asks for a model with today's notice.
   2. **A workspace**: Orbit Cloud's setup card: clone from GitHub or a new folder, a name, **Create workspace**.
 - **It ends on Create workspace.** The person lands in the new workspace, and `/` opens it from then on, as today. A
   first task is the workspace's own, as today; on the free model, its composer shows the trial's pill and Connect
@@ -350,7 +351,7 @@ Ask's actions, or Ask could offer it where it applies, but that is §8 Q2, not s
 | Q8 | Where is the guide's always-visible entrance? (board 04) | **Decided 2026-12-18: B**, a ✦ button beside the avatar. Not chosen: A, a row in the sidebar's top group; C, a button at the top right of each page. |
 | Q9 | What is the guide called? | **Decided 2026-12-18: no separate name.** It is "the guide" in copy and "Guide" on its panel, with the ✦ mark. Not chosen: Beacon, Compass, Tower, Relay (board 04 ⑤). |
 | Q10 | After **Skip setup** on the first run (board 05), does the guide open again at the next sign-in? | **A (recommended):** no; the skip is stored on the account and `/` lands on today's Orbit Cloud setup card. **B:** yes, until a workspace exists; nothing is stored. |
-| Q11 | While Orbit Cloud's free-model switch (`ORBIT_OPENCODE_FREE_TRIAL_CLOUD`) is off, waiting on OpenCode's written approval, the model step has no free option. What does it offer someone with no subscription or key? | **A (recommended):** a plain **Skip for now** until the switch is on; the workspace then asks for a model with today's notice. **B:** nothing; the walk-through waits for a model. **C:** first run in the guide waits for the approval. |
+| Q11 | While Orbit Cloud's free-model switch (`ORBIT_OPENCODE_FREE_TRIAL_CLOUD`) is off, waiting on OpenCode's written approval, the model step has no free option. What does it offer someone with no subscription or key? | **Decided 2026-12-18: A.** A plain **Skip for now** in place of the free option until the switch is on; the workspace then asks for a model with today's notice. Not chosen: B, the walk-through waits for a model; C, first run in the guide waits for the approval. |
 
 ## 9. Review of revision 1
 
