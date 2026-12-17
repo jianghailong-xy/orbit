@@ -16,9 +16,57 @@ final class LandedItemCardShotsTests: XCTestCase {
         try capture(card(subject: "5 tasks", sessionLink: nil), named: "group")
         #if os(iOS)
         try capture(single.environment(\.dynamicTypeSize, .accessibility2), named: "accessibility2")
+        try captureListSections(single.row)
         #endif
         try capture(single, named: "dark", scheme: .dark)
     }
+
+    #if os(iOS)
+    /// Stand-ins for the two list sections, using the production card and session preview.
+    private func captureListSections(_ row: ProjectOpenItemRow) throws {
+        let card = LandedItemCard(row: row, sessionLink: ExceptionCards.landedSessionLink(row),
+                                  canAccept: ExceptionCards.landedAcceptable(row), sending: false,
+                                  accept: {}, chat: {})
+        let project = List {
+            Section("OPEN ITEMS") {
+                card
+                    .listRowInsets(EdgeInsets(top: 6, leading: 0, bottom: 6, trailing: 0))
+                    .listRowBackground(Color.clear)
+            }
+        }.listStyle(.insetGrouped)
+        try capture(project, named: "open-items", fullScreen: true)
+
+        let item = SessionOwnerItem(itemId: row.itemId, kind: .landedWithoutConfirmation,
+                                    title: row.title, since: row.waitingSince)
+        let session = Session(id: "34nkUBJx4xYwNbGqVojH7", title: "Storage migration", status: .awaitingInput,
+                              agentId: nil, assignedRunnerId: nil, pendingApprovals: 1, waitingKind: .ownerItem,
+                              ownerItems: [item], branch: nil, updatedAt: row.waitingSince, projectId: "storage")
+        let rows = Group {
+            AgentSessionRow(session: session)
+                .environment(\.showsLandedCard, true)
+            VStack(alignment: .leading, spacing: 6) { card }
+                .listRowInsets(EdgeInsets(top: 4, leading: 16, bottom: 10, trailing: 16))
+                .listRowBackground(Color.clear)
+                .listRowSeparator(.hidden)
+        }.environment(AppModel())
+        let sessions = List {
+            Section("NEEDS YOU") { rows }
+        }.listStyle(.insetGrouped)
+        try capture(sessions, named: "needs-you", fullScreen: true)
+
+        // AgentPanes uses a plain list, which leaves the card more room than the grouped example.
+        let plain = List {
+            TitledListSection { rows } title: {
+                HStack {
+                    Text("Needs you")
+                    Spacer()
+                    Image(systemName: "chevron.down")
+                }
+            }
+        }.listStyle(.plain)
+        try capture(plain, named: "needs-you-plain", fullScreen: true)
+    }
+    #endif
 
     private func card(subject: String, sessionLink: URL?) throws -> LandedItemCard {
         let since = ISO8601DateFormatter().string(from: Date().addingTimeInterval(-60))
@@ -38,17 +86,18 @@ final class LandedItemCardShotsTests: XCTestCase {
                               accept: {}, chat: {})
     }
 
-    private func capture<V: View>(_ card: V, named name: String, scheme: ColorScheme = .light) throws {
+    private func capture<V: View>(_ card: V, named name: String, scheme: ColorScheme = .light,
+                                  fullScreen: Bool = false) throws {
         #if os(iOS)
         let platform = "ios"
         let width = UIScreen.main.bounds.width
-        let root = card.fixedSize(horizontal: false, vertical: true)
-            .padding(12).frame(width: width).background(Color(uiColor: .systemBackground))
+        let root = card.fixedSize(horizontal: false, vertical: !fullScreen)
+            .padding(fullScreen ? 0 : 12).frame(width: width).background(Color(uiColor: .systemBackground))
             .environment(\.horizontalSizeClass, .compact)
             .environment(\.colorScheme, scheme)
         let host = UIHostingController(rootView: root)
         host.safeAreaRegions = []
-        let size = host.sizeThatFits(in: CGSize(width: width, height: 2_000))
+        let size = fullScreen ? UIScreen.main.bounds.size : host.sizeThatFits(in: CGSize(width: width, height: 2_000))
         let window = UIWindow(frame: CGRect(origin: .zero, size: size))
         window.overrideUserInterfaceStyle = scheme == .dark ? .dark : .light
         window.rootViewController = host

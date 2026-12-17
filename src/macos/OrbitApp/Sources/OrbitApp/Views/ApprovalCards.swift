@@ -6690,6 +6690,7 @@ struct LandedItemCard: View {
         }
         .buttonStyle(.bordered)
         #if os(iOS)
+        .labelStyle(.titleAndIcon)
         .controlSize(.large)
         .fixedSize(horizontal: inRow, vertical: false)
         #endif

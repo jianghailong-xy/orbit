@@ -1139,11 +1139,13 @@ struct AgentPanes: View {
             // in the sidebar list style.
             TitledListSection {
                 ForEach(folded.wrappedValue ? [] : section.sessions) { session in
+                    let cards = section.title == "Needs you" ? landedRows[session.id] ?? [] : []
                     listRow(session, projects: projectRows, marks: projectMarks)
+                        .environment(\.showsLandedCard, !cards.isEmpty)
                         .task(id: section.title == "Needs you" ? Self.landedItemIDs(session) : []) {
                             await loadLanded(session, inNeedsYou: section.title == "Needs you")
                         }
-                    ForEach(landedRows[session.id] ?? []) { row in landedCard(row, session: session) }
+                    ForEach(cards) { row in landedCard(row, session: session) }
                 }
             } title: {
                 foldSectionHeader(section.title, folded: folded)
@@ -3129,9 +3131,16 @@ struct SessionOriginTagView: View {
     }
 }
 
+#if os(iOS)
+extension EnvironmentValues {
+    @Entry var showsLandedCard = false
+}
+#endif
+
 struct AgentSessionRow: View {
     #if os(iOS)
     @Environment(\.horizontalSizeClass) private var horizontalSizeClass
+    @Environment(\.showsLandedCard) private var showsLandedCard
     #endif
     let session: Session
     /// True when the Trash tab is showing this row; the preview goes static because nothing in
@@ -3245,6 +3254,14 @@ struct AgentSessionRow: View {
     }
 
     #if os(iOS)
+    /// Keep the waiting line until the card below the row can speak for it.
+    @ViewBuilder private var preview: some View {
+        let line = line
+        if !(showsLandedCard && line.tone == .approval && line.text == NeedsYouLogic.kindWord(.landedWithoutConfirmation)) {
+            Text(line.text).font(.orbitListSubtitle).foregroundStyle(lineColor(line.tone)).lineLimit(1)
+        }
+    }
+
     /// The regular-width iPad row: two stable scan lines. Title and time own the first line; live
     /// state takes the timestamp's slot while working. The second line is the preview, truncated.
     private var regularIOSRow: some View {
@@ -3264,10 +3281,7 @@ struct AgentSessionRow: View {
             HStack(spacing: 7) {
                 if let projectMark { SessionProjectMarkChip(mark: projectMark) }
                 SessionCoordinatorBadge(session: session)
-                Text(line.text)
-                    .font(.orbitListSubtitle)
-                    .foregroundStyle(lineColor(line.tone))
-                    .lineLimit(1)
+                preview
                 phoneMarks
             }
         }
@@ -3296,7 +3310,7 @@ struct AgentSessionRow: View {
             HStack(spacing: 7) {
                 if let projectMark { SessionProjectMarkChip(mark: projectMark) }
                 SessionCoordinatorBadge(session: session)
-                Text(line.text).font(.orbitListSubtitle).foregroundStyle(lineColor(line.tone)).lineLimit(1)
+                preview
                 phoneMarks
             }
         }
