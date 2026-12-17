@@ -352,11 +352,12 @@ describe('ProjectDetailPage — the panorama, assembled', () => {
     // the outcome measure, then the queue that turns that context into action.
     expect(blockers).toBeGreaterThan(coordinator);
     expect(acceptance).toBeGreaterThan(blockers);
-    expect(ready).toBeGreaterThan(acceptance);
-    // The details follow, past the "Details" links: the graph, its chain reading, then the tasks.
-    expect(graph).toBeGreaterThan(ready);
+    // The plan comes right after the criteria it serves: the graph, then its chain reading.
+    expect(graph).toBeGreaterThan(acceptance);
     expect(chain).toBeGreaterThan(graph);
-    expect(tasks).toBeGreaterThan(chain);
+    expect(ready).toBeGreaterThan(chain);
+    // The task list is detail, past the "Details" links.
+    expect(tasks).toBeGreaterThan(ready);
 
     // The actionable queue is full width and stands on its own directly after chain progress.
     expect(container.querySelector('.project-panorama-pair')).toBeNull();

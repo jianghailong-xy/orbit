@@ -1310,6 +1310,21 @@ export function ProjectDetailPage() {
             <ProjectAcceptanceCard projectId={id} />
           </ProjectPageBlock>
 
+          <div id="project-plan" className="project-details-anchor" />
+          {/* The plan, drawn right after the criteria it serves: the picture the status line above
+              counts, before the details. Every project gets one, at any size: the section draws
+              whatever the graph endpoint serves and says so when the server truncates. */}
+          <ProjectPageBlock name="task-graph">
+            <ProjectTasksGraph projectId={id} />
+          </ProjectPageBlock>
+
+          {/* Draws nothing at all unless this project is a chain: it reads the same shape the
+              header above does and returns null for a mesh, so the strip is not something this
+              page decides to show — it is something a chain-shaped project has. */}
+          <ProjectPageBlock name="chain-progress">
+            <ProjectChainProgress projectId={id} />
+          </ProjectPageBlock>
+
           {/* After the graph, its chain-specific reading and the blockers standing in front of
               it, this queue turns that context into action. Full width, with active work retained
               above the remaining runnable tasks so a Run press changes the row's state instead of
@@ -1319,10 +1334,9 @@ export function ProjectDetailPage() {
           </ProjectPageBlock>
 
           {/* Everything below is detail the owner opens when they need it: each block stays drawn
-              where links into it land (a task, the plan, How it runs), and these jump to them. */}
+              where links into it land (a task, How it runs), and these jump to them. */}
           <nav className="project-details-nav" aria-label="Project details">
             <span className="project-details-title">Details</span>
-            <a href="#project-plan">Plan</a>
             <a href="#project-tasks">Tasks</a>
             {started !== false ? <a href="#project-how-it-runs">How it runs</a> : null}
             <a href="#project-instructions">Instructions</a>
@@ -1344,21 +1358,6 @@ export function ProjectDetailPage() {
               <ProjectRunSettings projectId={id} project={p} />
             </ProjectPageBlock>
           ) : null}
-
-          <div id="project-plan" className="project-details-anchor" />
-          {/* The graph is the picture summarized by the overview above. Every project gets one,
-              at any size: the section draws whatever the graph endpoint serves and says so when
-              the server truncates. */}
-          <ProjectPageBlock name="task-graph">
-            <ProjectTasksGraph projectId={id} />
-          </ProjectPageBlock>
-
-          {/* Draws nothing at all unless this project is a chain: it reads the same shape the
-              header above does and returns null for a mesh, so the strip is not something this
-              page decides to show — it is something a chain-shaped project has. */}
-          <ProjectPageBlock name="chain-progress">
-            <ProjectChainProgress projectId={id} />
-          </ProjectPageBlock>
 
           <div id="project-instructions" className="project-details-anchor" />
           <ProjectPageBlock name="instructions">

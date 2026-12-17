@@ -22,11 +22,11 @@ export const PROJECT_PAGE_BLOCKS = [
   { key: 'blockers', label: 'Blockers', public: false },
   { key: 'crossings', label: 'Crossings', public: false },
   { key: 'acceptance-criteria', label: 'Acceptance criteria', public: true },
+  { key: 'task-graph', label: 'Task graph', public: true },
+  { key: 'chain-progress', label: 'Chain progress', public: true },
   { key: 'run-queue', label: 'Run queue', public: false },
   { key: 'integration-line', label: 'Integration line', public: false },
   { key: 'run-settings', label: 'How it runs', public: false },
-  { key: 'task-graph', label: 'Task graph', public: true },
-  { key: 'chain-progress', label: 'Chain progress', public: true },
   { key: 'instructions', label: 'Instructions', public: false },
   { key: 'tasks', label: 'Tasks', public: true },
 ] as const;
