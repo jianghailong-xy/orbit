@@ -73,6 +73,7 @@ func runGrokChild(ctx context.Context, c subagentChild) (ExecResult, string, err
 	)
 	bridge.uploads = uploadsDir(child.SessionID)
 	bridge.subagent = child
+	bridge.explain = mapper.explain
 
 	app, err := startGrokACP(ctx, launch, mapper, bridge, c.emit)
 	if err != nil {
@@ -121,24 +122,33 @@ func runGrokChild(ctx context.Context, c subagentChild) (ExecResult, string, err
 		app.images, nil, instructions, false)
 	bridge.begin(grokChildTurnID)
 	promptDone := make(chan grokPromptResult, 1)
-	go func() {
-		result, err := app.prompt(ctx, conversation, blocks)
-		promptDone <- grokPromptResult{turnID: grokChildTurnID, result: result, err: err}
-	}()
-
 	stopped := false
 	var done grokPromptResult
-	select {
-	case done = <-promptDone:
-	case <-ctx.Done():
-		stopped = true
-		bridge.stop(func() { app.cancelNotification(conversation) })
+	// A prompt Grok Build ended because Orbit refused a call without asking anyone is followed by one that
+	// tells the agent why (grokRefusalPrompt), as the session loop does.
+	for prompts := 0; ; prompts++ {
+		go func(blocks []map[string]interface{}) {
+			result, err := app.prompt(ctx, conversation, blocks)
+			promptDone <- grokPromptResult{turnID: grokChildTurnID, result: result, err: err}
+		}(blocks)
 		select {
 		case done = <-promptDone:
-		case <-time.After(grokStopGrace):
-			app.fail(errors.New("Grok Build did not answer a stopped prompt"))
-			done = <-promptDone
+		case <-ctx.Done():
+			stopped = true
+			bridge.stop(func() { app.cancelNotification(conversation) })
+			select {
+			case done = <-promptDone:
+			case <-time.After(grokStopGrace):
+				app.fail(errors.New("Grok Build did not answer a stopped prompt"))
+				done = <-promptDone
+			}
 		}
+		reasons := bridge.takeUnasked()
+		if stopped || !grokRefusalEndedPrompt(done) || len(reasons) == 0 || prompts >= grokRefusalPromptLimit {
+			break
+		}
+		mapper.carry(grokChildTurnID, done.result)
+		blocks = []map[string]interface{}{{"type": "text", "text": grokRefusalPrompt(reasons)}}
 	}
 	bridge.close()
 	end := grokTurnEnd{result: done.result, err: done.err, stopped: stopped}

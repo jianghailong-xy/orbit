@@ -36,6 +36,7 @@ type grokTool struct {
 	toolNotRun      string
 	emitted, done   bool
 	refused         bool
+	refusal         string // why Orbit refused it without asking anyone (explain); "" for a person's no
 	withdrawn       bool
 }
 
@@ -52,6 +53,10 @@ type grokTurn struct {
 	plans         int
 	produced      bool
 	contextWindow int
+	// carried is what the turn's earlier prompts used: a prompt Grok Build ended because Orbit refused a
+	// call is followed, in the same turn, by one that tells the agent why (carry).
+	carried      *TokenUsage
+	carriedTurns int
 }
 
 type grokEventMapper struct {
@@ -414,6 +419,41 @@ func (m *grokEventMapper) refuse(turnID, toolUseID string) {
 	}
 }
 
+// explain records why Orbit refused the active turn's call toolUseID without asking anyone: its result
+// says so in place of Grok Build's "User rejected the execution".
+func (m *grokEventMapper) explain(turnID, toolUseID, reason string) {
+	m.mu.Lock()
+	defer m.mu.Unlock()
+	if m.active != nil && m.active.id == turnID {
+		if tool := m.active.tools[toolUseID]; tool != nil {
+			tool.refusal = reason
+		}
+	}
+}
+
+// carry keeps the usage of one of the turn's prompts that ended without settling it, so the turn's
+// settlement counts every prompt it sent.
+func (m *grokEventMapper) carry(turnID string, result map[string]interface{}) {
+	m.mu.Lock()
+	defer m.mu.Unlock()
+	turn := m.active
+	if turn == nil || turn.id != turnID {
+		return
+	}
+	usage, _, _, numTurns := grokExtractUsage(result)
+	turn.carriedTurns += max(numTurns, 1)
+	if usage == nil {
+		return
+	}
+	if turn.carried == nil {
+		turn.carried = &TokenUsage{}
+	}
+	turn.carried.InputTokens += usage.InputTokens
+	turn.carried.OutputTokens += usage.OutputTokens
+	turn.carried.CacheReadInputTokens += usage.CacheReadInputTokens
+	turn.carried.CacheCreationInputTokens += usage.CacheCreationInputTokens
+}
+
 func (m *grokEventMapper) withdraw(turnID, toolUseID string) {
 	m.mu.Lock()
 	defer m.mu.Unlock()
@@ -488,6 +528,16 @@ func (m *grokEventMapper) settle(turnID string, result map[string]interface{}, e
 	if numTurns <= 0 {
 		numTurns = 1
 	}
+	numTurns += turn.carriedTurns
+	if carried := turn.carried; carried != nil {
+		if usage == nil {
+			usage = &TokenUsage{}
+		}
+		usage.InputTokens += carried.InputTokens
+		usage.OutputTokens += carried.OutputTokens
+		usage.CacheReadInputTokens += carried.CacheReadInputTokens
+		usage.CacheCreationInputTokens += carried.CacheCreationInputTokens
+	}
 
 	request := TurnCompleteRequest{
 		TurnID:           turnID,
@@ -549,6 +599,8 @@ func (m *grokEventMapper) settle(turnID string, result map[string]interface{}, e
 		if !tool.done {
 			content, isError := grokUnfinishedTool(request.Status), true
 			switch {
+			case tool.refusal != "":
+				content, isError = tool.refusal, true
 			case tool.refused:
 				content, isError = "Not run: the tool call was rejected.", true
 			case tool.withdrawn:
@@ -761,6 +813,9 @@ func grokEditCall(tool *grokTool) (string, map[string]interface{}) {
 }
 
 func grokToolResult(tool *grokTool, statusFailed bool) (string, bool) {
+	if tool.refusal != "" {
+		return tool.refusal, true
+	}
 	if tool.refused || tool.toolNotRun == "cancelled" || tool.toolNotRun == "rejected" {
 		return "Not run: the tool call was rejected.", true
 	}
