@@ -1,7 +1,7 @@
 # A guide in Ask: setup, workspaces and problems, from one conversation
 
 **Status:** **proposed** (2026-12-17), nothing built. Boards: [`docs/mocks/guide-in-ask`](mocks/guide-in-ask/README.md)
-(01 stages 0–1 and setup, 02 stages 2–3 and the decisions, 03 entrances, 04 the guide's own entrance: three options, 05 a new account's first run in the guide). §8 lists the decisions the owner has not made.
+(01 stages 0–1 and setup, 02 stages 2–3 and the decisions, 03 entrances, 04 the guide's own entrance: three options, 05 a new account's first run in the guide). §8 lists the owner's decisions and the one still open (Q7, Q10). Being built as an Orbit project (2026-12-17).
 
 **Revision 3 (2026-12-18).** The owner's direction: the Help center is for reading docs; the guide is there to guide
 you; they work together. The guide is no longer a tab inside the Help drawer: it gets its own panel and
@@ -344,11 +344,11 @@ Ask's actions, or Ask could offer it where it applies, but that is §8 Q2, not s
 | # | Question | Options |
 |---|---|---|
 | Q1 | How does a deployment without `DEEPSEEK_API_KEY` get Ask? | **Decided 2026-12-18: A.** The guide answers only on the server's configured DeepSeek key; without it, an admin sets the key. Not chosen: B, a second answering path on the person's own engine. |
-| Q2 | Should an Ask action need an approval card when Fix with an agent does not? | **A (recommended):** yes; Ask's actions change account state from a model's proposal. **B:** a press is consent for both, and the two converge. |
-| Q3 | May an Ask opened with a personal access token propose cards? | **A (recommended):** no; its answers carry links only. **B:** yes; approval is owner-only anyway. |
-| Q4 | Does any raw upstream error text stay in Ask's prompt? | **A (recommended):** no, classified causes only. **B:** yes, trimmed, for causes Orbit has not classified. |
-| Q5 | What comes after stage 0? | **A:** Why? (stage 1), then probes (stage 3), then action cards (stage 2): evidence before proposed fixes (Fable's order). **B:** the smallest action card first, with Why? as a presentation change on top: by §1's own evidence, diagnosis alone rarely unblocks anyone (Carbon's order). |
-| Q6 | For stage 2, where does an Ask's card live? | **A:** an Ask origin for owner requests (migration). **B:** a session that files it (§4.3). |
+| Q2 | Should an Ask action need an approval card when Fix with an agent does not? | **Decided 2026-12-17: A.** Yes: the guide's actions change account state from a model's proposal, so each is carried out only on the owner's approval. Not chosen: B, a press is consent for both. |
+| Q3 | May an Ask opened with a personal access token propose cards? | **Decided 2026-12-17: A.** No: its answers carry links and explanations only. Not chosen: B. |
+| Q4 | Does any raw upstream error text stay in Ask's prompt? | **Decided 2026-12-17: A.** No, classified causes only; an unknown cause gets a generic answer and Still stuck. Not chosen: B, trimmed raw text. |
+| Q5 | What comes after stage 0? | **Decided 2026-12-17: A.** Why? (stage 1), then probes (stage 3), then action cards (stage 2): Fable's order. Not chosen: B, the smallest action card first (Carbon's order). |
+| Q6 | For stage 2, where does an Ask's card live? | **Decided 2026-12-17: A.** The guide files its own approval request: an Ask origin for owner requests (migration). Not chosen: B, a session that files it. |
 | Q7 | When do the native clients get a help center? | **A:** with stage 1. **B (recommended):** after the web has shown stage 1 works; meanwhile their failure cards deep-link to the web help center, as macOS's menu already does. |
 | Q8 | Where is the guide's always-visible entrance? (board 04) | **Decided 2026-12-18: B**, a ✦ button beside the avatar. Not chosen: A, a row in the sidebar's top group; C, a button at the top right of each page. |
 | Q9 | What is the guide called? | **Decided 2026-12-18: no separate name.** It is "the guide" in copy and "Guide" on its panel, with the ✦ mark. Not chosen: Beacon, Compass, Tower, Relay (board 04 ⑤). |
