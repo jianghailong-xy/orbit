@@ -42,15 +42,15 @@
 .ok { color: var(--success); } .warnc { color: var(--warning); }
 </style></head>
 <body><div class="board">
-<h1>Guide · 05 · A new account lands in the guide, which walks them through setup on Orbit Cloud</h1>
-<p class="lede">Owner's direction (2026-12-18): <b>when a new user signs in, they land on the guide's chat page, and the guide walks them through onboarding</b>; and <b>every account has an Orbit Cloud runner from the moment it signs in</b>. So there is no "a computer" step: the guide starts with a model. Each step is a <b>card inside the chat</b>, the cards Orbit already has (Connect a model, the setup card, the first-task examples). Cards show progress Orbit can check, and write only when their own button is pressed. The guide's words between steps are fixed text, so the walk-through costs nothing and still works if the model doesn't answer; the model is called only when the person asks something.<br>
-The guide has no name of its own (owner, 2026-12-18): it is "the guide", with the ✦ mark. Web, light theme. Names are made up.</p>
+<h1>Guide · 05 · A new account lands in the guide, which walks them to their first workspace</h1>
+<p class="lede">Owner's direction (2026-12-18): <b>when a new user signs in, they land on the guide's chat page, and the guide walks them through onboarding</b>; <b>every account has an Orbit Cloud runner from the moment it signs in</b>; and <b>the guide only takes the person as far as a created workspace</b>. So first run is one step: the guide's welcome, and Orbit Cloud's setup card inside the chat. It ends on <b>Create workspace</b>; from there the workspace itself asks for a model, as it does today. The guide's words are fixed text, so the walk-through costs nothing and still works if the model doesn't answer; the model is called only when the person asks something.<br>
+The guide has no name of its own: it is "the guide", with the ✦ mark. Web, light theme. Names are made up.</p>
 <div class="legend"><span><i style="background:var(--new)"></i>New</span><span><i style="background:var(--mark)"></i>Note</span><span><span class="tag same">Today</span>exists already</span><span><span class="tag dec">Q</span>open decision</span></div>
 
 <!-- ============ 1 landing ============ -->
-<div class="part"><div class="part-h"><span class="no">1</span><h2>First sign-in: the guide's page, Orbit Cloud already there, step 1 a model</h2><small>Mia's account is a minute old: Orbit Cloud is being prepared, nothing is signed in</small></div>
+<div class="part"><div class="part-h"><span class="no">1</span><h2>First sign-in: the guide's page, with Orbit Cloud's setup card in the chat</h2><small>Mia's account is a minute old: Orbit Cloud is being prepared, no workspace yet</small></div>
 <div class="split"><div class="frames">
-<div class="win app">
+<div class="win app" style="height:640px">
   <div class="nav">
     <div class="ws"><span class="logo"></span>Orbit</div>
     <div class="ni"><span class="ic">▣</span>Projects</div><div class="ni"><span class="ic">☑</span>Tasks</div><div class="ni"><span class="ic">◷</span>Scheduled</div><div class="ni"><span class="ic">◎</span>Wiki</div><div class="ni"><span class="ic">▤</span>Drive</div>
@@ -61,129 +61,97 @@ The guide has no name of its own (owner, 2026-12-18): it is "the guide", with th
   <div class="gpage">
     <div class="gtop m"><span class="t"><span class="gmark">✦</span>Getting started</span><span class="skip">Skip setup</span><span class="mk g" style="right:-2px;top:2px">2</span></div>
     <div class="gcol"><div class="gin">
-      <div class="prog m" style="position:relative"><span class="now">1 · A model</span><span>2 · A workspace</span><span>3 · A first task</span><span class="mk g" style="right:-34px;top:-8px">3</span></div>
-      <div class="cl m"><span class="ic2">☁</span><b>Orbit Cloud</b><span style="color:var(--text-2)">your computer, in Orbit's cloud</span><span class="r"><span class="spin"></span> Preparing · about a minute</span><span class="mk g" style="right:-34px;top:2px">4</span></div>
-      <div class="gsay"><div class="who"><span class="gmark" style="width:16px;height:16px;font-size:9px;border-radius:5px">✦</span>Guide</div>Welcome to Orbit, Mia. Orbit gives a coding agent a computer and a task, and keeps the conversation and its results here. Your computer is ready to go: <b>Orbit Cloud</b>, in Orbit's cloud. Three steps to a first finished task. First, a model for the agent to think with.</div>
-      <div class="ob m"><span class="mk g" style="right:-10px;top:-10px">5</span>
-        <div class="oh">A model to think with<span class="st">Step 1 of 3</span></div>
-        <div class="obd">Sign in with a subscription you already have, or use an API key. A sign-in stays on Orbit Cloud.
-          <div style="margin-top:8px">
-            <div class="eng"><div><b>Claude Code</b><div class="s">Subscription · sign in on Orbit Cloud</div></div><span class="btn sm">Sign in</span></div>
-            <div class="eng"><div><b>Codex</b><div class="s">ChatGPT subscription · sign in on Orbit Cloud</div></div><span class="btn sm">Sign in</span></div>
-            <div class="eng"><div><b>Antigravity</b><div class="s">Google account</div></div><span class="btn sm">Sign in</span></div>
-            <div class="eng"><div><b>Add an API key ↗</b><div class="s">Anthropic, OpenAI, DeepSeek and others · usable at once</div></div><span class="btn sm">Add key</span></div>
-          </div>
-          <div class="wait"><span class="spin"></span>Sign-ins open when Orbit Cloud is ready. A key works now.</div>
-        </div>
-      </div>
-      <div class="chips m"><span class="chip">What is Orbit Cloud?</span><span class="chip">Can I use my own computer?</span><span class="chip">Which model should I pick?</span><span class="mk g" style="right:-26px;top:0">6</span></div>
-    </div></div>
-    <div class="gcomp"><div class="composer"><div class="ph2">Ask the guide</div><div class="bar"><span style="color:var(--text-3);font-size:12px">Reads only · asks before changing</span><span class="send off">↑</span></div></div></div>
-  </div>
-</div>
-</div>
-<div class="side">
-<div class="it"><span class="n g">1</span><div><b>The guide is the landing page.</b> <code>/</code> opens <code>/guide</code> for an account that has never had a session, the rule the welcome card uses today (<code>useNewAccount</code>; nothing stored). The ✦ button beside the avatar shows it is open.</div></div>
-<div class="it"><span class="n g">2</span><div><b>Full width, not the side panel:</b> on first run the guide is the page. It is the same conversation the ✦ panel shows later. <b>Skip setup</b> leaves for today's Orbit Cloud setup card <span class="tag dec">Q10</span>.</div></div>
-<div class="it"><span class="n g">3</span><div><b>Three steps Orbit can check:</b> a model connected, a workspace, a session. A step is done when Orbit sees it done, never because the guide says so.</div></div>
-<div class="it"><span class="n g">4</span><div><span class="tag same">Today</span> <b>Orbit Cloud is already the account's machine</b>, made at sign-in. Its state is the managed runner's own line (Preparing, Ready, Asleep). Nothing to install, so no step for it.</div></div>
-<div class="it"><span class="n g">5</span><div><span class="tag same">Today</span> <b>Connect a model, inside the chat</b>: the dialog the Orbit Cloud banner and the composer's "No model" chip open today. A sign-in runs on Orbit Cloud once it is up; a key works at once.</div></div>
-<div class="it"><span class="n g">6</span><div>Suggested questions for this step. Asking one is the only thing that calls the model; the walk-through itself is fixed text.</div></div>
-</div></div></div>
-
-<!-- ============ 2 a question, then signed in ============ -->
-<div class="part"><div class="part-h"><span class="no">2</span><h2>A question in the middle of a step, then the step completes itself</h2><small>Mia asks about her own laptop; then Claude Code is signed in on Orbit Cloud</small></div>
-<div class="split"><div class="frames">
-<div class="win app" style="height:620px">
-  <div class="gpage">
-    <div class="gtop"><span class="t"><span class="gmark">✦</span>Getting started</span><span class="skip">Skip setup</span></div>
-    <div class="gcol"><div class="gin">
-      <div class="prog"><span class="now">1 · A model</span><span>2 · A workspace</span><span>3 · A first task</span></div>
-      <div class="cl"><span class="ic2">☁</span><b>Orbit Cloud</b><span style="color:var(--text-2)">your computer, in Orbit's cloud</span><span class="r">✓ Ready</span></div>
-      <div class="ob" style="opacity:.55"><div class="oh">A model to think with<span class="st">Signing in to Claude Code…</span></div></div>
-      <div class="msg-u">Can I use my own laptop instead?</div>
-      <div class="gsay m"><span class="mk g" style="left:-26px;top:0">1</span><div class="who"><span class="gmark" style="width:16px;height:16px;font-size:9px;border-radius:5px">✦</span>Guide · read 1 article</div>
-        Yes, any time: Settings › Machines › Add a machine connects your own computer <span class="ref">1</span>, and a workspace can live on either. Nothing here has to change for that; finishing on Orbit Cloud is the quickest way to see a task run.
-        <div style="margin-top:6px"><span class="go">Add my own computer later ›</span></div></div>
-      <div class="ob done m"><span class="mk g" style="right:-10px;top:-10px">2</span><div class="oh">✓ Claude Code is signed in on Orbit Cloud<span class="st" style="color:var(--success)">step 1 done</span></div></div>
-      <div class="gsay m"><span class="mk g" style="left:-26px;top:0">3</span><div class="who"><span class="gmark" style="width:16px;height:16px;font-size:9px;border-radius:5px">✦</span>Guide</div>Claude Code is ready on Orbit Cloud. Next, a workspace: the project the agent works in.</div>
-    </div></div>
-    <div class="gcomp"><div class="composer"><div class="ph2">Ask the guide</div><div class="bar"><span style="color:var(--text-3);font-size:12px">Reads only · asks before changing</span><span class="send off">↑</span></div></div></div>
-  </div>
-</div>
-</div>
-<div class="side">
-<div class="it"><span class="n g">1</span><div><b>Any question, any time.</b> The answer is an ordinary guide answer: the help center and the account's reads, cited, on the server's key. Its link only opens a page; the step card stays where it was.</div></div>
-<div class="it"><span class="n g">2</span><div><b>The step completes itself</b> when Orbit Cloud reports the engine signed in (or the key is saved). The card folds to one line.</div></div>
-<div class="it"><span class="n g">3</span><div>The guide's line between steps is fixed text, so the walk-through goes on even if the model is slow or failing.</div></div>
-</div></div></div>
-
-<!-- ============ 3 workspace + first task ============ -->
-<div class="part"><div class="part-h"><span class="no">3</span><h2>Steps 2 and 3: a workspace on Orbit Cloud, then a first task, each on its own button</h2><small>then the person is in the session, and onboarding is over</small></div>
-<div class="split"><div class="frames">
-<div class="win app" style="height:700px">
-  <div class="gpage">
-    <div class="gtop"><span class="t"><span class="gmark">✦</span>Getting started</span><span class="skip">Skip setup</span></div>
-    <div class="gcol"><div class="gin">
-      <div class="prog"><span class="done">1 · A model ✓</span><span class="now">2 · A workspace</span><span>3 · A first task</span></div>
-      <div class="ob m"><span class="mk g" style="right:-10px;top:-10px">1</span>
-        <div class="oh">A workspace on Orbit Cloud<span class="st">Step 2 of 3</span></div>
-        <div class="obd">A workspace is one project. The agent works only there.
+      <div class="cl m"><span class="ic2">☁</span><b>Orbit Cloud</b><span style="color:var(--text-2)">your computer, in Orbit's cloud</span><span class="r"><span class="spin"></span> Preparing · about a minute</span><span class="mk g" style="right:-34px;top:2px">3</span></div>
+      <div class="gsay"><div class="who"><span class="gmark" style="width:16px;height:16px;font-size:9px;border-radius:5px">✦</span>Guide</div>Welcome to Orbit, Mia. Orbit gives a coding agent a computer and a project, and keeps the conversation and its results here. Your computer is ready to go: <b>Orbit Cloud</b>, in Orbit's cloud. All that's left is a workspace: the project the agent works in.</div>
+      <div class="ob m"><span class="mk g" style="right:-10px;top:-10px">4</span>
+        <div class="oh">A workspace on Orbit Cloud</div>
+        <div class="obd">A workspace is one project: a repository or a folder. The agent works only there.
           <div class="row2" style="margin:8px 0 6px"><span class="seg"><span class="on">Clone from GitHub</span><span>New folder</span></span></div>
-          <div style="color:var(--text-2);font-size:12px;margin:0 0 4px">Repository</div>
-          <div class="search focus">github.com/miachen/shop</div>
-          <div style="margin-top:6px;color:var(--text-2)">Name: <b style="color:var(--text)">shop</b></div>
+          <div style="color:var(--text-2);font-size:12px;margin:0 0 4px">Repository</div><div class="search focus">github.com/miachen/shop</div><div style="margin-top:6px;color:var(--text-2)">Name: <b style="color:var(--text)">shop</b></div>
           <div class="row2" style="justify-content:flex-end;margin-top:8px"><span class="btn sm primary">Create workspace</span></div>
         </div>
       </div>
+      <div class="chips m"><span class="chip">What is a workspace?</span><span class="chip">I don't have a repository yet</span><span class="chip">Can I use my own computer?</span><span class="mk g" style="right:-26px;top:0">5</span></div>
+    </div></div>
+    <div class="gcomp"><div class="composer"><div class="ph2">Ask the guide</div><div class="bar"><span style="color:var(--text-3);font-size:12px">Reads only · asks before changing</span><span class="send off">↑</span></div></div></div>
+  </div>
+</div>
+</div>
+<div class="side">
+<div class="it"><span class="n g">1</span><div><b>The guide is the landing page.</b> <code>/</code> opens <code>/guide</code> for an account with no workspace, where today it opens Orbit Cloud's setup card. Nothing new is stored. The ✦ button beside the avatar shows it is open.</div></div>
+<div class="it"><span class="n g">2</span><div><b>Full width, not the side panel:</b> on first run the guide is the page. It is the same conversation the ✦ panel shows later. <b>Skip setup</b> opens today's setup card on its own <span class="tag dec">Q10</span>.</div></div>
+<div class="it"><span class="n g">3</span><div><span class="tag same">Today</span> <b>Orbit Cloud is already the account's machine</b>, made at sign-in. Its state is the managed runner's own line (Preparing, Ready, Asleep, or its failure with Retry). Nothing to install.</div></div>
+<div class="it"><span class="n g">4</span><div><span class="tag same">Today</span> <b>Orbit Cloud's setup card, inside the chat:</b> clone a repository or make a new folder, a name, <b>Create workspace</b>. It works while Orbit Cloud is still preparing, as today: the folder is taken unchecked.</div></div>
+<div class="it"><span class="n g">5</span><div>Suggested questions. Asking one is the only thing that calls the model; the welcome and the card are fixed.</div></div>
+</div></div></div>
+
+<!-- ============ 2 a question ============ -->
+<div class="part"><div class="part-h"><span class="no">2</span><h2>A question before the button</h2><small>Mia has no repository yet</small></div>
+<div class="split"><div class="frames">
+<div class="win app" style="height:640px">
+  <div class="gpage">
+    <div class="gtop"><span class="t"><span class="gmark">✦</span>Getting started</span><span class="skip">Skip setup</span></div>
+    <div class="gcol"><div class="gin">
+      <div class="cl"><span class="ic2">☁</span><b>Orbit Cloud</b><span style="color:var(--text-2)">your computer, in Orbit's cloud</span><span class="r">✓ Ready</span></div>
+      <div class="msg-u">I don't have a repository yet</div>
+      <div class="gsay m"><span class="mk g" style="left:-26px;top:0">1</span><div class="who"><span class="gmark" style="width:16px;height:16px;font-size:9px;border-radius:5px">✦</span>Guide · read 1 article</div>
+        Then start with a new folder: the agent creates the files there, and you can push it to GitHub later <span class="ref">1</span>. Choose <b>New folder</b> on the card, pick a name, and press Create workspace.</div>
       <div class="ob m"><span class="mk g" style="right:-10px;top:-10px">2</span>
-        <div class="oh">Your first task<span class="st">Step 3 of 3 · opens after step 2</span></div>
-        <div class="obd">Pick one to try, or write your own.
-          <div style="margin-top:6px"><div class="ex on">Read this repository and explain how it is put together</div><div class="ex">Build a one-page site that shows today's weather for a city</div></div>
-          <div class="row2" style="justify-content:flex-end;margin-top:6px"><span class="btn sm primary" style="opacity:.5">Start task</span></div>
+        <div class="oh">A workspace on Orbit Cloud</div>
+        <div class="obd">A workspace is one project: a repository or a folder. The agent works only there.
+          <div class="row2" style="margin:8px 0 6px"><span class="seg"><span>Clone from GitHub</span><span class="on">New folder</span></span></div>
+          <div style="color:var(--text-2);font-size:12px;margin:0 0 4px">Folder on Orbit Cloud</div><div class="search focus">~/weather-site</div><div style="margin-top:6px;color:var(--text-2)">Name: <b style="color:var(--text)">weather-site</b></div>
+          <div class="row2" style="justify-content:flex-end;margin-top:8px"><span class="btn sm primary">Create workspace</span></div>
         </div>
       </div>
     </div></div>
     <div class="gcomp"><div class="composer"><div class="ph2">Ask the guide</div><div class="bar"><span style="color:var(--text-3);font-size:12px">Reads only · asks before changing</span><span class="send off">↑</span></div></div></div>
   </div>
 </div>
-<div class="win" style="width:1200px;height:300px">
+</div>
+<div class="side">
+<div class="it"><span class="n g">1</span><div><b>Any question, any time.</b> An ordinary guide answer: the help center and the account's reads, cited, on the server's key.</div></div>
+<div class="it"><span class="n g">2</span><div><b>The answer only says what to choose.</b> The person switches the card to New folder; only <b>Create workspace</b> writes, and only the person presses it.</div></div>
+</div></div></div>
+
+<!-- ============ 3 done ============ -->
+<div class="part"><div class="part-h"><span class="no">3</span><h2>Create workspace: onboarding is over, and the person is in the workspace</h2><small>the workspace asks for a model the way it does today</small></div>
+<div class="split"><div class="frames">
+<div class="win app" style="height:420px">
   <div class="nav">
     <div class="ws"><span class="logo"></span>Orbit</div>
-    <div class="ni"><span class="ic">▣</span>Projects</div><div class="ni"><span class="ic">☑</span>Tasks</div>
-    <div class="grp">Workspaces</div><div class="ni on"># shop</div>
+    <div class="ni"><span class="ic">▣</span>Projects</div><div class="ni"><span class="ic">☑</span>Tasks</div><div class="ni"><span class="ic">◷</span>Scheduled</div><div class="ni"><span class="ic">◎</span>Wiki</div><div class="ni"><span class="ic">▤</span>Drive</div>
+    <div class="grp">Workspaces</div><div class="ni on"># weather-site</div>
     <div class="grow"></div>
-    <div class="foot"><div class="user"><span class="av">MC</span>Mia Chen</div><span class="gbtn m">✦<span class="mk g" style="right:-14px;top:-14px">3</span></span></div>
+    <div class="foot"><div class="user"><span class="av">MC</span>Mia Chen</div><span class="gbtn m">✦<span class="mk g" style="right:-14px;top:-14px">2</span></span></div>
   </div>
-  <span class="tip" style="left:120px;bottom:58px">You're set up. Ask the guide here if anything goes wrong.</span>
+  <span class="tip" style="left:120px;bottom:58px">You're set up. Ask the guide here any time.</span>
   <div class="main">
-    <div class="ph"><h3>Read this repository and explain how it is put together</h3><span class="dot">Running</span></div>
-    <div class="sub">shop · Orbit Cloud · Claude Code · Sonnet 5.5</div>
-    <div class="msg-u" style="margin-left:auto">Read this repository and explain how it is put together</div>
-    <div class="msg-a" style="color:var(--text-2)">I'll start with the README and the top-level folders…</div>
+    <div class="ph"><h3># weather-site</h3><span style="color:var(--text-3);font-size:12px">Orbit Cloud</span></div>
+    <div class="m" style="margin-top:14px;border:1px solid #f3d19e;background:#fff8ec;border-radius:10px;padding:10px 14px;display:flex;align-items:center;gap:12px"><span class="mk g" style="left:-12px;top:-10px">1</span><div><b>Orbit Cloud needs a model</b><div style="color:var(--text-2);font-size:12.5px">Nothing is signed in here, and none of your API keys runs here. Connect one and you can start right away.</div></div><span class="btn sm primary" style="margin-left:auto">Connect a model</span></div>
+    <div style="flex:1"></div>
+    <div class="composer" style="margin-top:150px"><div class="ph2">Message the agent</div><div class="bar"><span class="ctx">No model</span><span class="send off">↑</span></div></div>
   </div>
 </div>
 </div>
 <div class="side">
-<div class="it"><span class="n g">1</span><div><span class="tag same">Today</span> <b>Orbit Cloud's setup card, inside the chat:</b> clone a repository or make a new folder, a name, <b>Create workspace</b>. While Orbit Cloud is still preparing it works as today: the folder is taken unchecked and the first session waits for the runner.</div></div>
-<div class="it"><span class="n g">2</span><div><b>The first task:</b> today's examples. <b>Start task</b> starts an ordinary session in the new workspace and opens it. The guide doesn't start it; the person does.</div></div>
-<div class="it"><span class="n g">3</span><div><b>Onboarding ends when the first session starts.</b> From then on <code>/</code> lands as it does today. The getting-started conversation stays in the guide's history (◷), and the ✦ button says once where the guide lives.</div></div>
+<div class="it"><span class="n g">1</span><div><span class="tag same">Today</span> <b>The workspace asks for a model</b>: Orbit Cloud's own notice and Connect a model, as they are today. The guide doesn't repeat them.</div></div>
+<div class="it"><span class="n g">2</span><div><b>Onboarding ends when the workspace is created.</b> From then on <code>/</code> lands on the first workspace, as today. The getting-started conversation stays in the guide's history (◷), and the ✦ button says once where the guide lives.</div></div>
 </div></div></div>
 
 <!-- ============ 4 rules ============ -->
 <div class="part"><div class="part-h"><span class="no">4</span><h2>Rules</h2><small>who lands in the guide, and what happens around it</small></div>
 <table class="dec">
 <tr><th>Case</th><th>What happens</th></tr>
-<tr><td style="width:300px"><b>New account</b>: no session ever (open or completed)</td><td><code>/</code> opens <code>/guide</code> at the first step not yet done. The admin's own first account, right after <code>/setup</code>, counts as new too.</td></tr>
-<tr><td><b>Orbit Cloud</b></td><td>Made at sign-in for every account; never a step. While it is preparing, a key and a workspace can be set up already; a sign-in waits until it is ready. If it fails, its own notice (cause, Retry) shows in its line, and the guide can say why.</td></tr>
-<tr><td><b>Own computer</b></td><td>Not a step. Add a machine stays in Settings › Machines; the guide links there when asked. Once added, step 2 offers it beside Orbit Cloud.</td></tr>
-<tr><td><b>Comes back before finishing</b></td><td>Lands in the guide again, on the step it stopped at. Steps already done show done; nothing is asked twice.</td></tr>
-<tr><td><b>First session started</b></td><td>Onboarding is over. <code>/</code> lands as today: the first workspace.</td></tr>
-<tr><td><b>Skip setup</b></td><td>Opens today's Orbit Cloud setup card. Whether the skip is remembered for this account, or the guide opens again at the next sign-in, is <span class="tag dec">Q10</span>.</td></tr>
+<tr><td style="width:300px"><b>Account with no workspace</b></td><td><code>/</code> opens <code>/guide</code>. The admin's own first account, right after <code>/setup</code>, too. Coming back before finishing lands there again.</td></tr>
+<tr><td><b>Workspace created</b></td><td>Onboarding is over; <code>/</code> opens the workspace, as today. A model and a first task are the workspace's own, as today.</td></tr>
+<tr><td><b>Orbit Cloud</b></td><td>Made at sign-in for every account; never a step. If it fails, its own notice (cause, Retry) shows in its line, and the guide can say why.</td></tr>
+<tr><td><b>Own computer</b></td><td>Not a step. Add a machine stays in Settings › Machines; the guide links there when asked.</td></tr>
+<tr><td><b>Skip setup</b></td><td>Opens today's Orbit Cloud setup card. Whether the skip is remembered, or the guide opens again at the next sign-in, is <span class="tag dec">Q10</span>.</td></tr>
 <tr><td><b>Server without a DeepSeek key</b></td><td>No guide (Q1 = A), so a new account lands on today's setup card, as now. Nothing in setup depends on the guide.</td></tr>
-<tr><td><b>What can write</b></td><td>Only each card's own button: Sign in, Add key, Create workspace, Start task. The guide's text never changes anything.</td></tr>
-<tr><td><b>Cost</b></td><td>The walk-through is fixed text and cards drawn from state: no model call. Only the person's own questions use the server's key, under stage 0's rate limit.</td></tr>
-<tr><td><b>Phone and desktop apps</b></td><td>Not drawn: they keep their own setup cards until they have the guide (Q7).</td></tr>
+<tr><td><b>What can write</b></td><td>Only Create workspace, pressed by the person. The guide's text never changes anything.</td></tr>
+<tr><td><b>Cost</b></td><td>The welcome is fixed text and the card is drawn from state: no model call. Only the person's own questions use the server's key, under stage 0's rate limit.</td></tr>
+<tr><td><b>Phone and desktop apps</b></td><td>Not drawn: they keep their own setup card until they have the guide (Q7).</td></tr>
 </table>
 </div>
 

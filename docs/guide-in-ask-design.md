@@ -9,8 +9,8 @@ its own always-visible entrance (§4.6, board 04). The read-only Ask underneath,
 unchanged. The owner then decided two of §8's questions on 2026-12-18: the entrance is a ✦ button beside the avatar
 (Q8 = B), and the guide answers only on the server's configured DeepSeek key (Q1 = A). Later the same day the owner added: **a new account lands in the guide, and
 the guide walks it through onboarding**; **the guide needs no name of its own** (Q9: it is "the guide", with the ✦
-mark); and **every account has an Orbit Cloud runner as soon as it signs in**, so onboarding has no computer step
-(§4.5, board 05).
+mark); and **every account has an Orbit Cloud runner as soon as it signs in**, so onboarding has no computer step;
+and **the guide takes a new account only as far as a created workspace** (§4.5, board 05).
 
 **Revision 2 (2026-12-17).** Revision 1 was reviewed by Claude Fable 5.2 and Gemini 4 Carbon against the code
 (§9). This revision corrects what they found:
@@ -229,39 +229,34 @@ Instead:
 ### 4.5 First run: a new account lands in the guide
 
 Owner's direction (2026-12-18): when a new user signs in, they land on the guide's chat page, and the guide walks them
-through onboarding (board 05).
+through onboarding; it takes them only as far as a created workspace (board 05).
 
-- **Who lands there.** An account that has never had a session, the rule the welcome card uses today
-  (`useNewAccount` in `WelcomeCard.tsx`; nothing new stored). `/` opens `/guide` at the first step not yet done; the
-  admin's own first account right after `/setup` counts too. Coming back before finishing lands on the same step.
-  Onboarding ends when the first session starts; from then on `/` lands as today (`DefaultLanding` in `App.tsx`), the
-  getting-started conversation stays in the guide's history, and the ✦ button shows once where the guide lives.
-- **The page.** Full width, not the side panel; the same conversation the ✦ panel shows later. A progress strip shows
-  three steps: a model, a workspace, a first task.
+- **Who lands there.** An account with no workspace: where `/` opens Orbit Cloud's setup card today (`DefaultLanding`
+  in `App.tsx`), it opens `/guide`. Nothing new is stored. The admin's own first account right after `/setup` counts
+  too, and coming back before finishing lands there again.
+- **One step: a workspace.** The page is full width, not the side panel, and is the same conversation the ✦ panel
+  shows later. It holds the guide's welcome and Orbit Cloud's setup card inside the chat: clone from GitHub or a new
+  folder, a name, **Create workspace**. The card writes only on that button, pressed by the person; an answer can say
+  which option to choose but never changes the card.
+- **It ends on Create workspace.** The person lands in the new workspace, and `/` opens it from then on, as today. A
+  model and a first task are the workspace's own, as today: Orbit Cloud's "needs a model" notice with Connect a model,
+  and the composer. The getting-started conversation stays in the guide's history, and the ✦ button shows once where
+  the guide lives.
 - **No computer step.** Every account has an Orbit Cloud runner from sign-in (owner, 2026-12-18; the managed runner,
   `MANAGED_RUNNER_LABEL`). The page shows its state in one line (Preparing, Ready, Asleep, or its failure with Retry,
-  from the managed runner's own display), never as a step. The person's own computer is not a step either: Settings ›
-  Machines › Add a machine stays where it is, the guide links there when asked, and once one is added step 2 offers it
-  beside Orbit Cloud. Today's welcome card steps (`RunnerRegisterGuide.tsx`) remain the way to add a machine.
-- **The chat leads; each step is a card inside it.** The steps stay fixed and checkable, like Cursor's and Devin's,
-  and each card is one Orbit already has: step 1 is **Connect a model** (`ConnectModelDialog.tsx`: sign in on Orbit
-  Cloud with a subscription, or add an API key), step 2 is Orbit Cloud's setup card (clone from GitHub or a new
-  folder, a name, Create workspace), step 3 is today's first-task examples. A step is done when Orbit sees it done (a
-  model connected, a workspace, a session), never because the guide says so. A card writes only on its own button
-  (Sign in, Add key, Create workspace, Start task).
-- **While Orbit Cloud is preparing.** A key and a workspace can be set up already, as today's setup card allows (the
-  folder taken unchecked, the first session queued until the runner is ready); a sign-in waits until it is up.
-- **Fixed text between steps.** The guide's lines between steps are written in the product, not generated: the
-  walk-through costs no model call and goes on when the model is slow or failing. The model is called only when the
-  person asks something (suggested questions per step, or the composer); that answer is an ordinary guide answer on
-  the server's key, under stage 0's limit, and the step card stays where it was.
+  from the managed runner's own display), never as a step. The setup card works while it is preparing, as today: the
+  folder is taken unchecked. The person's own computer is not a step either: Settings › Machines › Add a machine stays
+  where it is (today's welcome card steps, `RunnerRegisterGuide.tsx`), and the guide links there when asked.
+- **Fixed text.** The welcome is written in the product, not generated: first run costs no model call and works when
+  the model is slow or failing. The model is called only when the person asks something (suggested questions, or the
+  composer); that answer is an ordinary guide answer on the server's key, under stage 0's limit.
 - **Ways out.** **Skip setup** opens today's Orbit Cloud setup card; whether the skip is remembered is Q10. A server
   without a DeepSeek key has no guide (Q1 = A), so a new account lands on today's setup card: nothing in setup depends
   on the guide.
 - **Native clients** keep their own setup cards until they get the guide (Q7).
 
-This replaces the earlier rule that setup stays on the welcome card with Ask beside it: the cards are the ones Orbit
-has, and the chat around them is new.
+This replaces the earlier rule that setup stays on the welcome card with Ask beside it: the card is the one Orbit has,
+and the chat around it is new.
 
 ### 4.6 Entrances
 
@@ -341,7 +336,7 @@ Ask's actions, or Ask could offer it where it applies, but that is §8 Q2, not s
 | Q7 | When do the native clients get a help center? | **A:** with stage 1. **B (recommended):** after the web has shown stage 1 works; meanwhile their failure cards deep-link to the web help center, as macOS's menu already does. |
 | Q8 | Where is the guide's always-visible entrance? (board 04) | **Decided 2026-12-18: B**, a ✦ button beside the avatar. Not chosen: A, a row in the sidebar's top group; C, a button at the top right of each page. |
 | Q9 | What is the guide called? | **Decided 2026-12-18: no separate name.** It is "the guide" in copy and "Guide" on its panel, with the ✦ mark. Not chosen: Beacon, Compass, Tower, Relay (board 04 ⑤). |
-| Q10 | After **Skip setup** on the first run (board 05), does the guide open again at the next sign-in? | **A (recommended):** no; the skip is stored on the account and `/` lands on today's Orbit Cloud setup card. **B:** yes, until the first session starts; nothing is stored. |
+| Q10 | After **Skip setup** on the first run (board 05), does the guide open again at the next sign-in? | **A (recommended):** no; the skip is stored on the account and `/` lands on today's Orbit Cloud setup card. **B:** yes, until a workspace exists; nothing is stored. |
 
 ## 9. Review of revision 1
 
