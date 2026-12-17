@@ -270,7 +270,8 @@ function BriefRowItem({
     <li className="projects-brief-row" data-kind={row.kind}>
       <span className={`projects-brief-kind projects-brief-kind-${KIND_TONE[row.kind]}`}>{row.kindLabel}</span>
       <div className="projects-brief-text">
-        <span className="projects-brief-question">{row.question}</span>
+        {/* Two lines at most, so no row outweighs another; the whole question is its title. */}
+        <span className="projects-brief-question" title={row.question}>{row.question}</span>
         {phone ? (
           <div className="projects-brief-foot">
             {context}

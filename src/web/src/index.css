@@ -25718,7 +25718,11 @@ button.chat-jump-start:focus-visible {
   min-width: 0;
 }
 .projects-brief-question {
-  display: block;
+  display: -webkit-box;
+  -webkit-box-orient: vertical;
+  -webkit-line-clamp: 2;
+  line-clamp: 2;
+  overflow: hidden;
   font-size: 14px;
   font-weight: 600;
   overflow-wrap: anywhere;
