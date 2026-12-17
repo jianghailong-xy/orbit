@@ -217,6 +217,7 @@ func TestMountW3RunnerRefusalSurfacedAtFsyncAndClose(t *testing.T) {
 
 func TestMountW3LinkCutReattachAndUnappliedPersistence(t *testing.T) {
 	r := newRig(t, testOpen())
+	r.autoStatfs.Store(true)
 	enableWB(t, r)
 
 	// Create 2 files; cut the link before runner acknowledges them; reattach and verify exact ID resend.
