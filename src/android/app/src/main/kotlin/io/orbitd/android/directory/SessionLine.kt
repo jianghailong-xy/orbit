@@ -91,6 +91,7 @@ data class SessionLine(val text: String, val tone: Tone) {
             }
             // Parked while a sub-agent or workflow it started works on: the workspace itself is still working.
             if (live) s.runningSubagentCount?.takeIf { it > 0 }?.let { return SessionLine(SessionLineCopy.subagentRunningLine(it, s.runningSubagentTitle), Tone.RUNNING) }
+            if (live && SessionDisplay.sandboxQueued(s.displayFacts)) return SessionLine(SessionDisplayState.SANDBOX_QUEUED.word, Tone.QUEUED)
             // Parked on a live watch that will resume it, in the Watching strip's own line. Not for a session the server calls
             // IDLE: a wake to come needs no words of its own (the owner, 2026-11-27; web `resumeWords`).
             val idle = SessionDisplay.state(s.displayFacts) == SessionDisplayState.IDLE
@@ -109,7 +110,9 @@ data class SessionLine(val text: String, val tone: Tone) {
             // reply (the owner, 2026-11-16; OrbitKit parity): the glyph already says a process is up.
             if (live) s.runningBgCount?.takeIf { it > 0 }?.let { return SessionLine(SessionLineCopy.ongoing(SessionLineCopy.bgRunning(it)), Tone.BACKGROUND) }
             // Nothing to preview: the run's own state word, so the row still says what happened.
-            return SessionLine(SessionHeader.statusWord(s, now = now), Tone.PREVIEW)
+            val word = if (!live && SessionDisplay.sandboxQueued(s.displayFacts)) SessionDisplayState.IDLE.word
+                else SessionHeader.statusWord(s, now = now)
+            return SessionLine(word, Tone.PREVIEW)
         }
 
         private fun sentLine(text: String, from: SessionMessageFrom?) = SessionLine(SessionLineCopy.sent(sender(from), plainPreview(text)), Tone.PREVIEW)

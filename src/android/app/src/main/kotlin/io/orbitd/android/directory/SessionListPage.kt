@@ -207,8 +207,14 @@ internal fun SessionRow(session: DirectorySession, machine: String?, onOpen: () 
 internal fun SessionLiveMark(session: DirectorySession, watching: WatchSessionSummary?) {
     // With the session facts, the state icon from `phase` alone (the board); the facts are the marks on the line. Idle draws nothing
     // (owner, 2026-11-27, as on iOS): a settled row is said by its line and its TalkBack value, and the circle read as a control.
-    SessionDisplay.state(session.displayFacts)?.let { if (it != SessionDisplayState.IDLE) SessionStateGlyph(it); return }
     val muted = MaterialTheme.colorScheme.onSurfaceVariant
+    SessionDisplay.state(session.displayFacts)?.let { state ->
+        if (state != SessionDisplayState.IDLE) SessionStateGlyph(state)
+        if (state == SessionDisplayState.SANDBOX_QUEUED && watching != null && session.waitingOn != "WAKE") {
+            Icon(painterResource(R.drawable.ic_eye), null, Modifier.size(14.dp).testTag("session-mark-watching"), tint = muted)
+        }
+        return
+    }
     val parked = session.effectiveRunState == RunState.AWAITING_INPUT
     when {
         session.pendingApprovals > 0 -> Box(Modifier.size(7.dp).background(LocalOrbitColors.current.needsYou, CircleShape).testTag("session-mark-needs-you"))

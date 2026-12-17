@@ -638,6 +638,7 @@ func startSessionBgJobService(ctx context.Context, t *Transport, bg *bgTailer, j
 	bg.stopSubagents = svc.stopSubagents
 	bg.keepSubagents = svc.keepSubagentsPastEnd
 	bg.announceSubagents = svc.announceSubagents
+	bg.runningSubagentCalls = svc.runningSubagentCalls
 	bg.mu.Unlock()
 	key := decodeSessionID(job.SessionID)
 	bgSessionServices.Store(key, svc)

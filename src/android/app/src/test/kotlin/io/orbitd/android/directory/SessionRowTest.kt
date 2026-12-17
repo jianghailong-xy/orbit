@@ -8,6 +8,7 @@ import androidx.compose.ui.semantics.SemanticsProperties
 import androidx.compose.ui.semantics.getOrNull
 import androidx.compose.ui.test.*
 import androidx.compose.ui.test.junit4.createComposeRule
+import io.orbitd.android.core.protocol.Wire
 import io.orbitd.android.ui.OrbitTheme
 import io.orbitd.android.watch.WatchFixture
 import io.orbitd.android.watch.WatchSessionSummary
@@ -75,6 +76,37 @@ class SessionRowTest {
     @Test fun aSessionQueuedForASlotDrawsTheClock() {
         draw(parked().copy(runState = "QUEUED", status = "QUEUED")); assertEquals(listOf("session-mark-queued"), mark())
     }
+    @Test fun sandboxQueueShowsTheClockAndLineAndKeepsTheWatchEye() {
+        val queued = parked().copy(phase = "IDLE", released = false, sandboxQueued = true, recapText = "The recap")
+        val watching = WatchSessionSummary(listOf(WatchFixture.watch(observer = "s")))
+        draw(queued, watching)
+        compose.onNodeWithTag("session-state-icon:SANDBOX_QUEUED", useUnmergedTree = true).assertExists()
+        assertEquals(listOf("session-mark-watching"), mark())
+        val row = compose.onNode(hasText("Row") and hasClickAction()).fetchSemanticsNode().config
+        assertEquals("Sandbox waiting for room", row.getOrNull(SemanticsProperties.StateDescription))
+        assertEquals("Sandbox waiting for room", line())
+        assertEquals(SessionLine.Tone.QUEUED, SessionLine.make(queued, live = true, watching = watching).tone)
+    }
+
+    @Test fun approvalTakesTheLineFromTheSandboxQueue() {
+        val queued = parked().copy(phase = "IDLE", released = false, sandboxQueued = true, pendingApprovals = 1)
+        assertEquals(SessionLine("Waiting for approval", SessionLine.Tone.APPROVAL), SessionLine.make(queued, live = true))
+    }
+
+    @Test fun sandboxQueueRequiresTheWireFlagAndAnIdlePhase() {
+        val idle = """{"id":"s","phase":"IDLE","released":false,"recapText":"The recap"}"""
+        val queued = Wire.json.decodeFromString<DirectorySession>(idle.dropLast(1) + ""","sandboxQueued":true}""")
+        assertEquals(SessionDisplayState.Icon.CLOCK, SessionDisplay.state(queued.displayFacts)?.icon)
+        val running = queued.copy(phase = "RUNNING", runState = "RUNNING", status = "RUNNING")
+        assertEquals(SessionDisplayState.RUNNING, SessionDisplay.state(running.displayFacts))
+        assertNotEquals("Sandbox waiting for room", SessionLine.make(running, live = true).text)
+        val unqueued = Wire.json.decodeFromString<DirectorySession>(idle.dropLast(1) + ""","sandboxQueued":false}""")
+        for (row in listOf(unqueued, Wire.json.decodeFromString<DirectorySession>(idle))) {
+            assertEquals(SessionDisplayState.IDLE, SessionDisplay.state(row.displayFacts))
+            assertEquals("The recap", SessionLine.make(row, live = true).text)
+        }
+    }
+
     @Test fun aQueuedSessionWaitingOnYouDrawsTheAmberDot() {
         draw(parked().copy(runState = "QUEUED", status = "QUEUED", pendingApprovals = 1)); assertEquals(listOf("session-mark-needs-you"), mark())
     }
