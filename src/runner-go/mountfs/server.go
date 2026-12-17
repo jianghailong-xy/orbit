@@ -446,7 +446,10 @@ func (s *Server) end(reason uint8, text string, tell bool) {
 		close(s.done)
 		s.cancel()
 		s.outCond.Broadcast()
+		// Pair the shutdown wakeup with the worker's context check before Wait.
+		s.mutMu.Lock()
 		s.mutCond.Broadcast()
+		s.mutMu.Unlock()
 		go func() {
 			if st != nil {
 				// The reader detaches once the daemon closes the stream; a stream that takes nothing, or a
