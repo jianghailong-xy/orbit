@@ -62,6 +62,8 @@ test('the sandbox queue: an Android or Windows canary goes first only ahead of i
   /** A world whose Linux, Android and Windows canaries have all passed, and whose later KVM canaries hold their Pods. */
   const provenWorld = async () => {
     const w = await queueWorld(db, { kvm: true });
+    // Reproduce the 2026-12-15 pool: a 2-core Linux sandbox requests 1.5 CPU. The shared fixture defaults to 1 CPU.
+    w.sandbox.sizes = { ...w.sandbox.sizes, cpuRequestFactor: 0.75 };
     await Promise.all([w.readiness!.refreshAndroid(), w.readiness!.refreshWindows()]);
     assert.deepEqual(await refusals(w), [null, null, null, null], 'every profile is proven');
     w.canary.kvmHolds = true;
@@ -222,6 +224,7 @@ test('the sandbox queue: an Android or Windows canary goes first only ahead of i
     w.quota({ 'requests.cpu': '2200m' });
     const holder = await w.made(x, { cpuMillis: 2000 });
     const queued = await w.made(a, { cpuMillis: 2000 });
+    assert.equal(queued.state, 'QUEUED');
     w.later(10 * MINUTE);
     w.cluster.runtimeClasses.delete('gvisor');
     await w.stopped(x, holder.id);
