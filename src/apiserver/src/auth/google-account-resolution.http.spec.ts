@@ -586,6 +586,6 @@ test('POST /admin/users with passwordless: an account without a password and non
   const reset = await create({ email: row.email, force: true });
   assert.equal(reset.status, 201, reset.text);
   assert.equal(reset.json.reset, true);
-  assert.ok(verifyPassword(reset.json.generatedPassword, db.users.find((user) => user.id === row.id)?.passwordHash));
+  assert.ok(await verifyPassword(reset.json.generatedPassword, db.users.find((user) => user.id === row.id)?.passwordHash));
   assert.equal((await login(row.email, reset.json.generatedPassword)).status, 201);
 });

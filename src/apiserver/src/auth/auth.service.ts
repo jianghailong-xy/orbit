@@ -11,6 +11,7 @@ import { randomBytes, randomUUID } from 'node:crypto';
 import { generateToken, hashPassword, sha256, verifyPassword } from '../common/crypto.util';
 import { MANAGED_RUNNER_SIGN_IN, type ManagedRunnerSignIn } from '../managed-runners/managed-runner-sign-in';
 import { PrismaService } from '../prisma/prisma.service';
+import { SharedRateLimiter } from '../shared/public-surface.guard';
 import { accountDisabled } from './disabled-accounts';
 import { PatService } from './pat.service';
 
@@ -24,6 +25,18 @@ const REFRESH_TTL_MS = 30 * 24 * 60 * 60 * 1000; // 30 days
  */
 const NO_PASSWORD = `${randomBytes(16).toString('hex')}:${randomBytes(64).toString('hex')}`;
 
+/**
+ * How many wrong passwords the password login takes before it answers 429. Only wrong ones count: an
+ * attempt is given back when its password is right, so signing in correctly is never slowed. An
+ * address's budget is loose, as the other sign-in doors' is, because one address can be a whole
+ * office; an account's is what bounds guessing that arrives from many addresses. It is a window that
+ * slides, not a lock: an account somebody else keeps guessing at is refused for minutes at a time,
+ * and its signed-in sessions and its Google or Apple sign-in go on working. Each apiserver process
+ * counts on its own, as every limiter here does.
+ */
+export const PASSWORD_LOGIN_ADDRESS_LIMIT = { max: 30, windowMs: 60_000 };
+export const PASSWORD_LOGIN_ACCOUNT_LIMIT = { max: 10, windowMs: 10 * 60_000 };
+
 @Injectable()
 export class AuthService {
   constructor(
@@ -34,11 +47,27 @@ export class AuthService {
     @Optional() @Inject(MANAGED_RUNNER_SIGN_IN) private readonly managedRunners?: ManagedRunnerSignIn,
   ) {}
 
-  async login(email: string, password: string) {
+  private readonly addressAttempts = new SharedRateLimiter(
+    PASSWORD_LOGIN_ADDRESS_LIMIT,
+    'too many failed sign-in attempts from this address, try again in a minute',
+  );
+  private readonly accountAttempts = new SharedRateLimiter(
+    PASSWORD_LOGIN_ACCOUNT_LIMIT,
+    'too many failed sign-in attempts for this account, try again in a few minutes',
+  );
+
+  async login(email: string, password: string, visitor: string) {
+    // Spent before the account is read or a key derived, so attempts sent at once share one budget
+    // and an attempt past it costs nothing. The account's is keyed by the email as typed, whether or
+    // not there is such an account, so the refusal says nothing about that either.
+    this.addressAttempts.take(visitor);
+    this.accountAttempts.take(email);
     const user = await this.prisma.user.findUnique({ where: { email } });
-    if (!user || !verifyPassword(password, user.passwordHash ?? NO_PASSWORD)) {
+    if (!user || !(await verifyPassword(password, user.passwordHash ?? NO_PASSWORD))) {
       throw new UnauthorizedException('invalid credentials');
     }
+    this.addressAttempts.refund(visitor);
+    this.accountAttempts.refund(email);
     // Only past the password (docs/google-sign-in-design.md §5.5): that an account is disabled is said
     // to whoever holds its password, and to nobody guessing one.
     if (user.disabledAt) throw accountDisabled();
@@ -111,10 +140,10 @@ export class AuthService {
     }
     // Wrong current password returns 400, not 401: the web client treats any 401 as an
     // expired session and force-logs-out, which must not happen while filling this form.
-    if (!user?.passwordHash || !verifyPassword(currentPassword, user.passwordHash)) {
+    if (!user?.passwordHash || !(await verifyPassword(currentPassword, user.passwordHash))) {
       throw new BadRequestException('current password is incorrect');
     }
-    if (verifyPassword(newPassword, user.passwordHash)) {
+    if (await verifyPassword(newPassword, user.passwordHash)) {
       throw new BadRequestException('new password must be different from the current password');
     }
     // The tokens before the password: a request that fails between the two has ended the tokens it
