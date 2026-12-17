@@ -31,7 +31,7 @@ public enum WikiCopy {
     /// The Activity page and the number waiting on the owner (design §12.3.2–§12.3.4, §12.3.7). The
     /// number is every space's proposals and the things each plan waits on the owner for
     /// (`WikiSpaceLogic.waiting`); the drawer's Wiki row and the bar's Activity badge show it, and say it
-    /// the way the Projects row says its own.
+    /// as "3 waiting on you".
     public static let activity = "Activity"                                             // WIKI_ACTIVITY
     public static func waitingOnYou(_ count: Int) -> String { "\(count) waiting on you" }   // wikiWaitingOnYou
     /// Beside Recently changed: how many of its rows came after the reader last looked.

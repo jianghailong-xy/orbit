@@ -49,6 +49,13 @@ export class SharedRateLimiter {
     this.hits.set(key, recent);
   }
 
+  /** Give back the request `key` last spent: for a door that counts only the requests that fail. */
+  refund(key: string): void {
+    const times = this.hits.get(key);
+    times?.pop();
+    if (times?.length === 0) this.hits.delete(key);
+  }
+
   /** How many keys are tracked — what the sweep keeps bounded. */
   get size(): number {
     return this.hits.size;

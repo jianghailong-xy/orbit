@@ -2954,7 +2954,7 @@ JSON 里是 `repoOps` 一节；设计见 `docs/wiki-server-execution-design.md` 
   `workspace_id`（复合外键到 `workspace`：读的是它的 `work_dir`，路由按它的 `runner_id`）、`runner_id`（领取时写入，接管时刷新）、
   `kind`、`input`（JSONB，从不含地址和 key）、`state`、租约四列（`lease_owner` / `claim_generation` / `claimed_at` / `heartbeat_at`）、
   `result`、`error`、`created_at` / `updated_at` / `ended_at`。
-- `state`：`queued` / `running` / `succeeded` / `failed` / `cancelled`；`kind`：`snapshot` / `read` / `diff` / `anchors` / `probe`（0530 加 `probe`）。
+- `state`：`queued` / `running` / `succeeded` / `failed` / `cancelled`；`kind`：`snapshot` / `read` / `diff` / `anchors` / `probe` / `grep`（0530 加 `probe`，2312 加 `grep`）。
 - CHECK：租约三列（owner、claimed_at、heartbeat_at）与 `running` 互为条件；只有结束态有 `ended_at`；`succeeded` 没有 `error`；
   `input` / `result` 是对象。
 - 领取**不占槽位**：仓库操作不是任务也不是会话，`runnerActiveTurns`（runner 上 RUNNING 的会话数）在领取前后不变
@@ -2972,6 +2972,7 @@ JSON 里是 `repoOps` 一节；设计见 `docs/wiki-server-execution-design.md` 
   入队时（`enqueueWikiRepoOp`）只有 workspace 的 runner 声明了它，服务端才在操作的 `input` 里写 `allowFolder: true`，**每一种操作都写**。
   带它的 runner 遇到不是 git checkout 的工作目录，按文件夹读（26.8），而不是以 `not_git` 失败。没声明它的 runner 照旧答 `not_git`，
   维护运行按 `sessions` 档跑，运行行的 detail 写 `Upgrade the runner to read folders`。
+- 第五个能力 `wiki-repo-op-grep/v1`（`repoOps.grepCapability`，`WIKI_REPO_OP_GREP_CAPABILITY`）：只有声明了它的 runner 领得到 `grep`——wiki 研究的内容搜索（`repoOps.kindRuns.grep`，上限见 `repoOps.grep`；git 上是 `git grep` 在快照 commit，文件夹上读文件夹的现状）。没声明的 runner，研究不提供 grep 这一看法。
 - 第四个能力 `wiki-repo-op-probe/v1`（`repoOps.probeCapability`，`WIKI_REPO_OP_PROBE_CAPABILITY`）：只有声明了它的 runner 领得到 `probe`（26.9）；
   旧 runner 不认识这个种类，会先 fetch 再报错，所以服务端根本不问它。
 - 领取照集成作业：一条 `WITH candidate AS (SELECT … JOIN workspace w ON w.id = o.workspace_id

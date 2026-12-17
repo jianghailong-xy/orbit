@@ -236,6 +236,7 @@ TestPermissionMatrixExamplesAreValidCalls | engines | Unix-only file: permission
 TestPermissionMatrixIsWhatTheCodeDoes | engines | Unix-only file: permission matrix through the scripted fake engines [permission_matrix_test.go]
 TestPermissionMatrixKeepsItsPromises | engines | Unix-only file: permission matrix through the scripted fake engines [permission_matrix_test.go]
 TestPruneAntigravityBrainScratchRefusesIntermediateSymlinks | shells/process | Unix-only file: remote SubAgent with /bin/sh fakes and symlinks [subagent_remote_test.go]
+TestRealClaudeAutoStartsAWorkflowWithoutAskingItsClassifier | engines | Unix-only file: real Claude CLI Workflow launch through the Unix-only driveRealClaude harness [claude_workflow_auto_real_cli_test.go]
 TestRealClaudeConditionRunControls | engines | Unix-only file: real Claude CLI condition run through the Unix-only plan mode harness [claude_condition_run_real_cli_test.go]
 TestRealClaudeConditionRunIsHeldToItsDiagnosticCommands | engines | Unix-only file: real Claude CLI condition run through the Unix-only plan mode harness [claude_condition_run_real_cli_test.go]
 TestRealClaudeConditionRunIsNotWidenedByAlwaysAllowOrSettingsRules | engines | Unix-only file: real Claude CLI condition run through the Unix-only plan mode harness [claude_condition_run_real_cli_test.go]

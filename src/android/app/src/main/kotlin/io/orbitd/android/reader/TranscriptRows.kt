@@ -224,7 +224,12 @@ internal class EngineReading(events: List<RunEvent>) {
     private class Stderr(val event: RunEvent, var message: String)
     private class Diagnostic(val event: RunEvent, val diagnostic: EngineStderr.Diagnostic) { var repeats = 1 }
     private class Failure(val seq: Long, val toolId: String, var message: String)
-    private class Retry(val event: RunEvent, val message: String, val quota: Boolean, val afterUserMsg: Boolean) { var stale = false }
+    private class Retry(val event: RunEvent, val message: String, val quota: Boolean, val afterUserMsg: Boolean) {
+        var stale = false
+        /** Identical failures in a row this card stands for, and the newest of them (web `times`). */
+        var times = 1
+        var lastSeq = event.seq
+    }
 
     init {
         val stderrRows = mutableListOf<Stderr>()
@@ -251,7 +256,14 @@ internal class EngineReading(events: List<RunEvent>) {
         fun authFailed(e: RunEvent) { supersede(); openAuth = e }
         fun agentWorked() { openAuth?.let { settledAuth[it.seq] = it to true }; openAuth = null; settleSwitches() }
         fun retry(e: RunEvent, message: String, quota: Boolean) {
-            retries.lastOrNull()?.stale = true
+            // The same failure again, straight after the last one, is the same outage: one card, counted
+            // (docs/mocks/agy-network-issue-retry). The repeat draws no row of its own.
+            val last = retries.lastOrNull()
+            if (last != null && !last.stale && lastRow?.seq == last.lastSeq && last.message == message && last.quota == quota) {
+                last.times++; last.lastSeq = e.seq; rows[e.seq] = null; lastRow = e
+                return
+            }
+            last?.stale = true
             val afterUserMsg = lastRow?.let { it.type == "user" && it.personWords().isNotBlank() } == true
             retries += Retry(e, message, quota, afterUserMsg); lastRow = e
         }
@@ -401,7 +413,7 @@ internal class EngineReading(events: List<RunEvent>) {
         } }
         retries.forEach { r -> rows[r.event.seq] = r.event.row("auto_retry") {
             put("text", r.message); put("variant", if (r.quota) "quota" else "apiError")
-            put("stale", r.stale); put("afterUserMsg", r.afterUserMsg)
+            put("stale", r.stale); put("afterUserMsg", r.afterUserMsg); put("times", r.times)
         } }
     }
 

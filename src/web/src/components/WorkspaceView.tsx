@@ -830,7 +830,6 @@ import {
   capacityHeldWaited,
   heldByFullRunner,
   isCapacityHeld,
-  RUNNER_FULL_TITLE,
   RUN_NOW,
   RUN_NOW_FAILED,
   runNowNote,
@@ -840,8 +839,13 @@ import {
   type RunningOverLimit,
   type SlotMeter,
   slotWaitGate,
+  WAITING_CHIP_SLOT_NOTE,
+  WAITING_CHIP_TITLE,
+  waitingChipHint,
+  waitingChipLines,
   waitingChipText,
-  waitingMarkHint,
+  waitingTotal,
+  type WaitingTally,
 } from '../lib/queuedCapacity';
 import { type QueuedTurn, type RunEvent, useSessionStream } from '../lib/useSessionStream';
 import { SessionConversation } from './SessionConversation';
@@ -3121,40 +3125,45 @@ function CapacityMeter({ meter }: { meter: SlotMeter }) {
 }
 
 /**
- * The list header's chip while a full runner holds this workspace's sessions (board queue-on-folder-and-workspace ②):
- * `2 waiting`, opening the slot count the runner-full popover draws. Run now stays on each held message, the
- * one it starts; the header names the cause.
+ * The list header's chip: `3 waiting`, every session here drawn with the waiting clock — queued for any reason, or
+ * parked while its sandbox waits for room. It opens a line a reason, and, while a full runner holds some of them,
+ * the slot count the runner-full popover draws (board queue-on-folder-and-workspace ②). Run now stays on each held
+ * message, the one it starts.
  */
-export function WaitingChip({ count, gate, machine }: { count: number; gate: CapacityGate | null; machine?: string | null }) {
+export function WaitingChip({ tally, gate, machine }: { tally: WaitingTally; gate: CapacityGate | null; machine?: string | null }) {
   const [open, setOpen] = useState(false);
+  const count = waitingTotal(tally);
   if (count <= 0) return null;
-  const pop = capacityHeldPop(gate ?? { queuedReason: 'runner_at_capacity' }, machine);
+  const pop = tally.capacityHeld > 0 ? capacityHeldPop(gate ?? { queuedReason: 'runner_at_capacity' }, machine) : null;
   return (
     <Popover
       open={open}
       onOpenChange={setOpen}
-      title={RUNNER_FULL_TITLE}
+      title={WAITING_CHIP_TITLE}
       side="bottom"
       align="start"
       trigger={
-        <button type="button" className="session-waiting-chip" aria-label={waitingMarkHint(count, machine)}>
+        <button type="button" className="session-waiting-chip" aria-label={waitingChipHint(tally)}>
           <ClockCircleOutlined aria-hidden="true" />
           {waitingChipText(count)}
         </button>
       }
     >
       <div className="runner-updating-pop">
-        <p className="capacity-held-headline">{pop.headline}</p>
-        {pop.meter && <CapacityMeter meter={pop.meter} />}
-        {pop.legend.length > 0 && (
-          <p className="capacity-held-legend">
-            <span><i className="is-turn" />{pop.legend[0]}</span>
-            <span><i className="is-job" />{pop.legend[1]}</span>
-          </p>
+        {waitingChipLines(tally).map((line) => <p key={line} className="waiting-chip-line">{line}</p>)}
+        {pop && (
+          <div className="waiting-chip-runner">
+            <p className="capacity-held-headline">{pop.headline}</p>
+            {pop.meter && <CapacityMeter meter={pop.meter} />}
+            {pop.legend.length > 0 && (
+              <p className="capacity-held-legend">
+                <span><i className="is-turn" />{pop.legend[0]}</span>
+                <span><i className="is-job" />{pop.legend[1]}</span>
+              </p>
+            )}
+            <p className="capacity-held-when">{WAITING_CHIP_SLOT_NOTE}</p>
+          </div>
         )}
-        <p className="capacity-held-when">
-          {count === 1 ? '1 session here is waiting.' : `${count} sessions here are waiting.`} Each starts as soon as a slot frees up.
-        </p>
       </div>
     </Popover>
   );
@@ -4924,16 +4933,21 @@ export function WorkspaceView({
   // not the open conversation's fresher detail, so a frame of any of them leaves it as it is; what a
   // row says about them is the row's own to work out when it is drawn (SessionEntryRow), and the
   // folder and project rows' live readings are `liveListing`'s below.
-  // The list header's chip (board queue-on-folder-and-workspace): how many of this workspace's sessions a full runner
-  // holds, counted by the server as the sidebar's row counts them, and a held row's gate for the popover's slot count.
+  // The list header's chip (board queue-on-folder-and-workspace): every session of this workspace drawn with the
+  // waiting clock, counted by the server, and a held row's gate for the popover's slot count.
   const waitingCountsQ = useQuery(workspaceSessionCountsQuery());
-  const waitingHere = runner.online === false || !resolvedWorkspaceId ? 0
-    : (waitingCountsQ.data ?? []).find((c) => routeId(c.workspaceId) === routeId(resolvedWorkspaceId))?.capacityHeld ?? 0;
+  const waitingHere = useMemo((): WaitingTally => {
+    const counts = runner.online === false || !resolvedWorkspaceId ? undefined
+      : (waitingCountsQ.data ?? []).find((c) => routeId(c.workspaceId) === routeId(resolvedWorkspaceId));
+    const capacityHeld = counts?.capacityHeld ?? 0;
+    // A control plane from before `queued` counted only the full runner's.
+    return { capacityHeld, queued: counts?.queued ?? capacityHeld, sandboxQueued: counts?.sandboxQueued ?? 0 };
+  }, [runner.online, resolvedWorkspaceId, waitingCountsQ.data]);
   const waitingGate = useMemo(
     () => (visibleSessions.find((s) => heldByFullRunner(s as CapacityGate)) as CapacityGate | undefined) ?? null,
     [visibleSessions],
   );
-  const waitingChip = <WaitingChip count={waitingHere} gate={waitingGate} machine={runnerShownName} />;
+  const waitingChip = <WaitingChip tally={waitingHere} gate={waitingGate} machine={runnerShownName} />;
   const listingOptions = useMemo(() => ({
     view: effectiveView,
     byTag: listByTag,
@@ -10538,7 +10552,10 @@ export function WorkspaceView({
           label:
             !shownProviderCapabilitiesResolved && !selected
               ? 'Runtime default'
-              : shownEngine === AgentProvider.CLAUDE
+              : // No model named (Pi's own config with no catalogue reported): the engine picks its own.
+                !shownModelName
+                ? 'Default'
+                : shownEngine === AgentProvider.CLAUDE
                 ? claudeModelName(shownModelName)
                 : shownModelName,
         },

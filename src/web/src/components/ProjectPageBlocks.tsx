@@ -13,22 +13,22 @@ import type { ReactNode } from 'react';
  */
 export const PROJECT_PAGE_BLOCKS = [
   { key: 'header', label: 'Header', public: true },
-  { key: 'integration-line', label: 'Integration line', public: false },
+  { key: 'goal', label: 'Goal', public: true },
+  { key: 'work-overview', label: 'Work overview', public: true },
+  { key: 'coordinator', label: 'Coordinator', public: false },
   { key: 'open-items', label: 'Open items', public: false },
   { key: 'promotion', label: 'Promotion card', public: false },
   { key: 'coordinator-questions', label: 'Coordinator questions', public: false },
-  { key: 'work-overview', label: 'Work overview', public: true },
-  { key: 'coordinator', label: 'Coordinator', public: false },
-  { key: 'run-settings', label: 'How it runs', public: false },
-  { key: 'goal', label: 'Goal', public: true },
+  { key: 'blockers', label: 'Blockers', public: false },
+  { key: 'crossings', label: 'Crossings', public: false },
+  { key: 'acceptance-criteria', label: 'Acceptance criteria', public: true },
   { key: 'task-graph', label: 'Task graph', public: true },
   { key: 'chain-progress', label: 'Chain progress', public: true },
-  { key: 'blockers', label: 'Blockers', public: false },
   { key: 'run-queue', label: 'Run queue', public: false },
-  { key: 'acceptance-criteria', label: 'Acceptance criteria', public: true },
+  { key: 'integration-line', label: 'Integration line', public: false },
+  { key: 'run-settings', label: 'How it runs', public: false },
   { key: 'instructions', label: 'Instructions', public: false },
   { key: 'tasks', label: 'Tasks', public: true },
-  { key: 'crossings', label: 'Crossings', public: false },
 ] as const;
 
 export type ProjectPageBlockKey = (typeof PROJECT_PAGE_BLOCKS)[number]['key'];

@@ -74,6 +74,23 @@ class AutoRetryLogicTest {
         assertEquals("Provider unavailable", state(notice(false), retryAt = now + 30_000).title)
     }
 
+    /** Antigravity's network-issue sentence (a user's session, 2026-12-16): the card names the runner reaching Google but, unlike a
+     * dropped connection, does not promise that nothing ran; it quotes the sentence with its count (web and OrbitKit parity). */
+    @Test fun aNetworkIssueNamesTheRunnerReachingGoogle() {
+        val issue = AutoRetryNotice("There was a network issue connecting to the server, please try again.", false, false, false, times = 3)
+        val armed = state(issue, retryAt = now + 30_000)
+        assertEquals("Can’t reach Google", armed.title)
+        assertEquals("“wikova” couldn’t reach Google’s server — nothing about your message caused it. " +
+            "If this keeps happening, check that machine’s proxy or VPN.", armed.body)
+        assertEquals("The connection may still drop — this could fail again.", armed.retryNowNote)
+        assertFalse("no model fixes the network", armed.offersOtherModel)
+        assertEquals("There was a network issue connecting to the server, please try again.  ×3", issue.shownMessage)
+        assertEquals(issue.message, issue.copy(times = 1).shownMessage)
+        val gaveUp = state(issue, attempts = 3)
+        assertEquals("Auto-retry gave up", gaveUp.title)
+        assertEquals("Tried 3 times — “wikova” still can’t reach Google. Check its network, then retry.", gaveUp.body)
+    }
+
     @Test fun switchedOffCanBePutBack() {
         val s = state(notice(true), attempts = 1)
         assertFalse(s.armed); assertTrue(s.needsYou); assertTrue(s.canArm); assertTrue(s.showsAutoRow)

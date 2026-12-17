@@ -163,6 +163,7 @@ fun AuthScreen(
 internal fun AuthMessage.sentence(): Int = when (this) {
     AuthMessage.INVALID_ADDRESS -> R.string.auth_address_error
     AuthMessage.INVALID_CREDENTIALS -> R.string.auth_credentials_error
+    AuthMessage.TOO_MANY_ATTEMPTS -> R.string.auth_too_many_attempts
     AuthMessage.NETWORK -> R.string.auth_network_error
     AuthMessage.STORAGE -> R.string.auth_storage_error
     AuthMessage.SERVER -> R.string.auth_server_error
