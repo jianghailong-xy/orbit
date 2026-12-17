@@ -195,10 +195,10 @@ fun InterleavedReply(pairs: List<Translation.BilingualPair>, open: (String) -> U
             }
             val pair = when (run) {
                 is TaskLinkPlacement.Run.Item -> run.item
-                is TaskLinkPlacement.Run.Card -> { InterleavedWords(run.item, open, Modifier.padding(start = (run.item.depth * 24).dp, top = topGap)); return@forEachIndexed }
+                is TaskLinkPlacement.Run.Card -> { InterleavedWords(run.item, open, Modifier.padding(start = (run.item.depth * 16).dp, top = topGap)); return@forEachIndexed }
                 is TaskLinkPlacement.Run.Group -> { Column(Modifier.padding(top = topGap)) { TaskLinkList(run.refs, open) }; return@forEachIndexed }
             }
-            val indent = Modifier.padding(start = (pair.depth * 24).dp, top = topGap)
+            val indent = Modifier.padding(start = (pair.depth * 16).dp, top = topGap)
             when (pair.kind) {
                 // The marker drawn here, as MarkdownText draws a list's, so the original sits under the item's words.
                 Translation.BlockKind.ITEM -> Row(indent) {
