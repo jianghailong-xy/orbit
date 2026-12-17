@@ -108,6 +108,10 @@ func TestManagedSleepWireShapeMatchesTheSharedContract(t *testing.T) {
 	if !strings.Contains(string(body), `"managedWorkload":{"activeTurns":0,"backgroundJobs":0,"operations":2,"unflushedEvents":0,"idleSeconds":0}`) {
 		t.Fatalf("heartbeat body %s", body)
 	}
+	upkeep, _ := json.Marshal(ManagedWorkload{Maintenance: 1, IdleSeconds: 40})
+	if string(upkeep) != `{"activeTurns":0,"backgroundJobs":0,"operations":0,"unflushedEvents":0,"maintenance":1,"idleSeconds":40}` {
+		t.Fatalf("a dedupe pass is sent as %s", upkeep)
+	}
 	plain, _ := json.Marshal(HeartbeatRequest{Status: "ONLINE"})
 	if strings.Contains(string(plain), "managedWorkload") {
 		t.Fatalf("a runner with no report sends none: %s", plain)

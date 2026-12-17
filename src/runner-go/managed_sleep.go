@@ -30,11 +30,16 @@ type ManagedWorkload struct {
 	UnflushedEvents int `json:"unflushedEvents"`
 	// DriveWrites is how many handles of the drive hold bytes no commit has taken yet (status.json's
 	// uncommittedHandles): a runner with one is not idle, so it is neither drained nor put to sleep with them pending.
-	DriveWrites int    `json:"driveWrites,omitempty"`
+	DriveWrites int `json:"driveWrites,omitempty"`
+	// Maintenance is the runner's own upkeep of its volume in progress (a dedupe pass, managed_dedupe.go). It is not
+	// work: idle() leaves it out, the idle duration runs through it, and a sleep request is accepted during it, which
+	// stops it. Only drains the control plane begins on its own (an idle sleep, a roll, a resize) wait for it.
+	Maintenance int    `json:"maintenance,omitempty"`
 	IdleSeconds int64  `json:"idleSeconds"`
 	SleepReady  string `json:"sleepReady,omitempty"`
 }
 
+// idle: nothing of the runner's users is in flight. Maintenance is left out.
 func (w ManagedWorkload) idle() bool {
 	return w.ActiveTurns == 0 && w.BackgroundJobs == 0 && w.Operations == 0 && w.UnflushedEvents == 0 && w.DriveWrites == 0
 }
