@@ -1,6 +1,9 @@
+import { readFileSync } from 'node:fs';
+import path from 'node:path';
 import { describe, expect, it } from 'vitest';
 import {
   BRIEF_BUTTON,
+  BRIEF_QUIET_MS,
   BRIEF_GROUP_OF,
   BRIEF_GROUP_ROW_LIMIT,
   BRIEF_ITEM_KINDS,
@@ -24,6 +27,7 @@ import {
   type BriefItem,
   type BriefItemKind,
   type BriefProject,
+  type BriefView,
   type OwnerItemKind,
 } from './index';
 
@@ -273,6 +277,54 @@ describe('states', () => {
       rest: null,
       closing: "Can't say whether anything else is asking for you.",
       checked: 'Last checked 18:10',
+    });
+  });
+});
+
+interface BriefCase {
+  case: string;
+  covers: string[];
+  input: BriefInput;
+  expect: BriefView;
+}
+
+const fixture = JSON.parse(readFileSync(path.join(__dirname, 'projects-brief.fixture.json'), 'utf8')) as {
+  rules: Record<string, string>;
+  order: { kinds: BriefItemKind[] };
+  limits: { perProjectRows: number; groupRows: number; quietMs: number };
+  cases: BriefCase[];
+};
+
+describe('projects-brief.fixture.json', () => {
+  it.each(fixture.cases.map((c) => [c.case, c] as const))('%s', (_name, c) => {
+    expect(briefView(c.input)).toEqual(c.expect);
+  });
+
+  it('has at least one case for every rule, and tags only known rules', () => {
+    const covered = new Set(fixture.cases.flatMap((c) => c.covers));
+    for (const rule of Object.keys(fixture.rules)) expect(covered.has(rule), rule).toBe(true);
+    for (const tag of covered) expect(Object.keys(fixture.rules), tag).toContain(tag);
+  });
+
+  it('covers the normal, zero, many and failed states', () => {
+    const views = fixture.cases.map((c) => c.expect);
+    expect(views.some((v) => v.state === 'NORMAL' && !v.stale)).toBe(true);
+    expect(views.some((v) => v.state === 'ZERO' && !v.stale)).toBe(true);
+    expect(views.some((v) => v.state === 'MANY' && !v.stale)).toBe(true);
+    expect(views.some((v) => v.stale)).toBe(true);
+  });
+
+  it('draws a row of every kind somewhere', () => {
+    const drawn = new Set(fixture.cases.flatMap((c) => c.expect.groups.flatMap((g) => g.rows.map((r) => r.kind))));
+    expect([...drawn].sort()).toEqual([...BRIEF_ITEM_KINDS].sort());
+  });
+
+  it('states the order and limits the module uses', () => {
+    expect(fixture.order.kinds).toEqual(BRIEF_ITEM_KINDS);
+    expect(fixture.limits).toEqual({
+      perProjectRows: BRIEF_PER_PROJECT_ROWS,
+      groupRows: BRIEF_GROUP_ROW_LIMIT,
+      quietMs: BRIEF_QUIET_MS,
     });
   });
 });

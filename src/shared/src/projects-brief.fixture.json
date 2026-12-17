@@ -1,0 +1,2539 @@
+{
+  "about": [
+    "The Projects page's Brief (docs/project-integration-line-contract.md section 13, revision 48; design board",
+    "docs/mocks/projects-brief/, revision 3): `briefView(input)` in projects-brief.ts. The web, OrbitKit and Android",
+    "tests load this file by path and must produce exactly `expect` for every case. A missing fixture is a failure,",
+    "never a skip.",
+    "",
+    "`input.projects`: the OPEN projects, cut to the fields the Brief reads. Each item is an owner-facing item:",
+    "BLOCKER (a USER-owned open blocker; `id` is the blocker id, `waitingSince` is coalesce(escalatedAt, firstSeenAt),",
+    "`text` its requiredAction), one of the five OwnerItemKinds, START_REQUEST or DONE_REQUEST (`id` is the open item's",
+    "itemId). `lastActivityAt` is the later of the project's last task write and its coordinator's last turn.",
+    "`input.now` is the instant ages are measured to; `checkedAt` the last successful read; `checkedClock` that read as",
+    "the client's short local clock, which the failed state prints as given.",
+    "",
+    "Ages: `<1m`, `<n>m`, `<n>h`, `<n>d` (floor). Order: earliest waitingSince first, then the kind order",
+    "`order.kinds`, then project title, project id and item id by code unit. Strings carry U+203A (›) and the",
+    "straight apostrophe exactly as written here."
+  ],
+  "rules": {
+    "groups": "START_REQUEST is drawn under Not started yet; every other kind under Work already under way. Empty groups are not drawn; a group's count is its items.",
+    "order": "Inside a group the longest wait comes first.",
+    "tieOrder": "Equal waits are settled by `order.kinds`, then project title, project id and item id.",
+    "perProjectCap": "A project draws one row per group, at its oldest item there.",
+    "moreSameKind": "The rest of that project's items in the group are counted on its row as '+N more <kind noun> on this project' when they share one kind.",
+    "moreMixed": "...and as '+N more item(s) on this project' when they are of several kinds.",
+    "rowBlocker": "BLOCKER: the blocker's requiredAction; '<project> · <Severity> · <age>'; 'Open blocker ›'.",
+    "rowQuestion": "COORDINATOR_QUESTION: the question; '<project> · from the coordinator · <age>'; 'Answer ›'.",
+    "rowMerge": "PROMOTION_APPROVAL: 'Merge \"<project>\" to <main>?'; 'Landing policy Ask me · candidate includes <n> tasks · <age>'; 'Review merge ›'.",
+    "rowEscalated": "ESCALATED: 'Now yours: <item title>'; '<project> · <age>'; 'Open item ›'.",
+    "rowFuse": "FUSE_PAUSED: 'The coordinator paused itself at its spend limit'; '<project> · <age>'; 'Review spend ›'.",
+    "rowLanded": "LANDED_WITHOUT_CONFIRMATION: 'Work landed on <main> without your confirmation'; '<project> · <age>'; 'Review landing ›'.",
+    "rowDone": "DONE_REQUEST: 'Record \"<project>\" done?' plus the declared gaps; 'requested <age> ago'; 'Review done ›'.",
+    "rowStart": "START_REQUEST: 'Start \"<project>\"?'; '<n> tasks · requested <age> ago'; 'Review start ›'.",
+    "requestedJustNow": "A request younger than a minute says 'requested just now'.",
+    "singular": "One task, one thing, one project, one more blocker are singular.",
+    "targets": "Each row names the existing review surface it opens: a project page anchor, or the coordinator conversation.",
+    "secondary": "BLOCKER, ESCALATED and START_REQUEST rows offer 'Reply to coordinator' when a coordinator is bound...",
+    "secondaryNoCoordinator": "...and 'Start a coordinator' when none is.",
+    "headline": "'<n> things need you, across <p> projects.'",
+    "subline": "'<m> other projects moved today.' ('<m> projects moved today.' with nothing open), not drawn at zero.",
+    "rest": "Projects without items split at 24 hours of quiet into '<m> moved today ›' and '<q> quiet for a day or more ›'.",
+    "restEmpty": "A rest segment with a count of 0 is not drawn, and with both at 0 the line is not drawn.",
+    "closing": "'No other project is asking for you.'",
+    "checked": "'Checked <age> ago', by the second under a minute, 'Checked just now' under five seconds.",
+    "normal": "Some items, no group over five rows: every row drawn, no chips.",
+    "zero": "No items: 'Nothing needs you.', no groups, 'No project is asking for you.'",
+    "many": "A group over five rows after the cap: filter chips, the group cut to five rows.",
+    "chips": "'All <n>' then Blockers, Questions, Start, Merge, Escalated, Spend fuse, Landed, Done with their item counts, zero counts left out.",
+    "groupLimit": "A cut group's note is 'first 5 shown'...",
+    "showAll": "...and it ends in 'Show all <items> ›'.",
+    "failed": "Refresh failed: the last rows, the banner with Retry, no subline or rest, 'Can't say whether anything else is asking for you.', 'Last checked <clock>'.",
+    "headlinePast": "Failed: the headline in the past tense, 'Nothing needed you.' at zero."
+  },
+  "order": {
+    "kinds": [
+      "PROMOTION_APPROVAL",
+      "COORDINATOR_QUESTION",
+      "ESCALATED",
+      "FUSE_PAUSED",
+      "LANDED_WITHOUT_CONFIRMATION",
+      "DONE_REQUEST",
+      "BLOCKER",
+      "START_REQUEST"
+    ]
+  },
+  "limits": {
+    "perProjectRows": 1,
+    "groupRows": 5,
+    "quietMs": 86400000
+  },
+  "cases": [
+    {
+      "case": "normal: the board, 19 things across 6 projects",
+      "covers": [
+        "groups",
+        "order",
+        "perProjectCap",
+        "moreSameKind",
+        "rowBlocker",
+        "rowStart",
+        "secondary",
+        "headline",
+        "subline",
+        "rest",
+        "closing",
+        "checked",
+        "normal"
+      ],
+      "input": {
+        "now": "2026-12-16T18:10:40.000Z",
+        "checkedAt": "2026-12-16T18:10:00.000Z",
+        "refreshFailed": false,
+        "checkedClock": "18:10",
+        "projects": [
+          {
+            "id": "ios-perf",
+            "title": "iOS client performance and memory",
+            "lastActivityAt": "2026-12-16T15:10:40.000Z",
+            "hasCoordinator": true,
+            "items": [
+              {
+                "kind": "BLOCKER",
+                "id": "ios-perf-blocker-1",
+                "waitingSince": "2026-08-22T18:10:40.000Z",
+                "text": "Allow background refresh on cellular data?",
+                "severity": "CRITICAL"
+              },
+              {
+                "kind": "BLOCKER",
+                "id": "ios-perf-blocker-2",
+                "waitingSince": "2026-08-23T18:10:40.000Z",
+                "text": "Sample blocker 2",
+                "severity": "CRITICAL"
+              },
+              {
+                "kind": "BLOCKER",
+                "id": "ios-perf-blocker-3",
+                "waitingSince": "2026-08-24T18:10:40.000Z",
+                "text": "Sample blocker 3",
+                "severity": "CRITICAL"
+              },
+              {
+                "kind": "BLOCKER",
+                "id": "ios-perf-blocker-4",
+                "waitingSince": "2026-08-25T18:10:40.000Z",
+                "text": "Sample blocker 4",
+                "severity": "CRITICAL"
+              },
+              {
+                "kind": "BLOCKER",
+                "id": "ios-perf-blocker-5",
+                "waitingSince": "2026-08-26T18:10:40.000Z",
+                "text": "Sample blocker 5",
+                "severity": "CRITICAL"
+              },
+              {
+                "kind": "BLOCKER",
+                "id": "ios-perf-blocker-6",
+                "waitingSince": "2026-08-27T18:10:40.000Z",
+                "text": "Sample blocker 6",
+                "severity": "CRITICAL"
+              },
+              {
+                "kind": "BLOCKER",
+                "id": "ios-perf-blocker-7",
+                "waitingSince": "2026-08-28T18:10:40.000Z",
+                "text": "Sample blocker 7",
+                "severity": "CRITICAL"
+              },
+              {
+                "kind": "BLOCKER",
+                "id": "ios-perf-blocker-8",
+                "waitingSince": "2026-08-29T18:10:40.000Z",
+                "text": "Sample blocker 8",
+                "severity": "CRITICAL"
+              }
+            ]
+          },
+          {
+            "id": "new-project-dialog",
+            "title": "New project merged into New session",
+            "lastActivityAt": "2026-12-14T18:10:40.000Z",
+            "hasCoordinator": true,
+            "items": [
+              {
+                "kind": "BLOCKER",
+                "id": "new-project-dialog-blocker-1",
+                "waitingSince": "2026-08-27T18:10:40.000Z",
+                "text": "Confirm the old New project dialog can be removed on every client",
+                "severity": "CRITICAL"
+              }
+            ]
+          },
+          {
+            "id": "werewolf",
+            "title": "Wikids AI game module: Werewolf MVP",
+            "lastActivityAt": "2026-12-11T18:10:40.000Z",
+            "hasCoordinator": true,
+            "items": [
+              {
+                "kind": "BLOCKER",
+                "id": "werewolf-blocker-1",
+                "waitingSince": "2026-09-19T18:10:40.000Z",
+                "text": "Provide the voice provider's API key for the staging stack",
+                "severity": "CRITICAL"
+              },
+              {
+                "kind": "BLOCKER",
+                "id": "werewolf-blocker-2",
+                "waitingSince": "2026-09-20T18:10:40.000Z",
+                "text": "Sample blocker 2",
+                "severity": "CRITICAL"
+              },
+              {
+                "kind": "BLOCKER",
+                "id": "werewolf-blocker-3",
+                "waitingSince": "2026-09-21T18:10:40.000Z",
+                "text": "Sample blocker 3",
+                "severity": "CRITICAL"
+              },
+              {
+                "kind": "BLOCKER",
+                "id": "werewolf-blocker-4",
+                "waitingSince": "2026-09-22T18:10:40.000Z",
+                "text": "Sample blocker 4",
+                "severity": "CRITICAL"
+              },
+              {
+                "kind": "BLOCKER",
+                "id": "werewolf-blocker-5",
+                "waitingSince": "2026-09-23T18:10:40.000Z",
+                "text": "Sample blocker 5",
+                "severity": "CRITICAL"
+              },
+              {
+                "kind": "BLOCKER",
+                "id": "werewolf-blocker-6",
+                "waitingSince": "2026-09-24T18:10:40.000Z",
+                "text": "Sample blocker 6",
+                "severity": "CRITICAL"
+              },
+              {
+                "kind": "BLOCKER",
+                "id": "werewolf-blocker-7",
+                "waitingSince": "2026-09-25T18:10:40.000Z",
+                "text": "Sample blocker 7",
+                "severity": "CRITICAL"
+              }
+            ]
+          },
+          {
+            "id": "wiki-run-failures",
+            "title": "Wiki run failures: show a cause, never the upstream dump",
+            "lastActivityAt": "2026-11-16T18:10:40.000Z",
+            "hasCoordinator": true,
+            "items": [
+              {
+                "kind": "START_REQUEST",
+                "id": "wiki-run-failures-start",
+                "waitingSince": "2026-11-16T18:10:40.000Z",
+                "taskCount": 8
+              }
+            ]
+          },
+          {
+            "id": "macos-sandboxes",
+            "title": "Orbit Cloud macOS sandboxes v1",
+            "lastActivityAt": "2026-12-13T18:10:40.000Z",
+            "hasCoordinator": true,
+            "items": [
+              {
+                "kind": "START_REQUEST",
+                "id": "macos-sandboxes-start",
+                "waitingSince": "2026-12-13T17:10:40.000Z",
+                "taskCount": 14
+              }
+            ]
+          },
+          {
+            "id": "one-ui",
+            "title": "One UI across web, Mac, iPhone and Android",
+            "lastActivityAt": "2026-12-13T18:10:40.000Z",
+            "hasCoordinator": true,
+            "items": [
+              {
+                "kind": "START_REQUEST",
+                "id": "one-ui-start",
+                "waitingSince": "2026-12-13T18:10:40.000Z",
+                "taskCount": 10
+              }
+            ]
+          },
+          {
+            "id": "other-moved-1",
+            "title": "Moved project 1",
+            "lastActivityAt": "2026-12-16T17:10:40.000Z",
+            "hasCoordinator": true,
+            "items": []
+          },
+          {
+            "id": "other-moved-2",
+            "title": "Moved project 2",
+            "lastActivityAt": "2026-12-16T16:10:40.000Z",
+            "hasCoordinator": true,
+            "items": []
+          },
+          {
+            "id": "other-moved-3",
+            "title": "Moved project 3",
+            "lastActivityAt": "2026-12-16T15:10:40.000Z",
+            "hasCoordinator": true,
+            "items": []
+          },
+          {
+            "id": "other-moved-4",
+            "title": "Moved project 4",
+            "lastActivityAt": "2026-12-16T14:10:40.000Z",
+            "hasCoordinator": true,
+            "items": []
+          },
+          {
+            "id": "other-moved-5",
+            "title": "Moved project 5",
+            "lastActivityAt": "2026-12-16T13:10:40.000Z",
+            "hasCoordinator": true,
+            "items": []
+          },
+          {
+            "id": "other-quiet-1",
+            "title": "Quiet project 1",
+            "lastActivityAt": null,
+            "hasCoordinator": true,
+            "items": []
+          },
+          {
+            "id": "other-quiet-2",
+            "title": "Quiet project 2",
+            "lastActivityAt": "2026-12-14T18:10:40.000Z",
+            "hasCoordinator": true,
+            "items": []
+          },
+          {
+            "id": "other-quiet-3",
+            "title": "Quiet project 3",
+            "lastActivityAt": "2026-12-13T18:10:40.000Z",
+            "hasCoordinator": true,
+            "items": []
+          },
+          {
+            "id": "other-quiet-4",
+            "title": "Quiet project 4",
+            "lastActivityAt": "2026-12-12T18:10:40.000Z",
+            "hasCoordinator": true,
+            "items": []
+          },
+          {
+            "id": "other-quiet-5",
+            "title": "Quiet project 5",
+            "lastActivityAt": "2026-12-11T18:10:40.000Z",
+            "hasCoordinator": true,
+            "items": []
+          },
+          {
+            "id": "other-quiet-6",
+            "title": "Quiet project 6",
+            "lastActivityAt": "2026-12-10T18:10:40.000Z",
+            "hasCoordinator": true,
+            "items": []
+          },
+          {
+            "id": "other-quiet-7",
+            "title": "Quiet project 7",
+            "lastActivityAt": "2026-12-09T18:10:40.000Z",
+            "hasCoordinator": true,
+            "items": []
+          },
+          {
+            "id": "other-quiet-8",
+            "title": "Quiet project 8",
+            "lastActivityAt": "2026-12-08T18:10:40.000Z",
+            "hasCoordinator": true,
+            "items": []
+          },
+          {
+            "id": "other-quiet-9",
+            "title": "Quiet project 9",
+            "lastActivityAt": "2026-12-07T18:10:40.000Z",
+            "hasCoordinator": true,
+            "items": []
+          },
+          {
+            "id": "other-quiet-10",
+            "title": "Quiet project 10",
+            "lastActivityAt": "2026-12-06T18:10:40.000Z",
+            "hasCoordinator": true,
+            "items": []
+          },
+          {
+            "id": "other-quiet-11",
+            "title": "Quiet project 11",
+            "lastActivityAt": "2026-12-05T18:10:40.000Z",
+            "hasCoordinator": true,
+            "items": []
+          },
+          {
+            "id": "other-quiet-12",
+            "title": "Quiet project 12",
+            "lastActivityAt": "2026-12-04T18:10:40.000Z",
+            "hasCoordinator": true,
+            "items": []
+          },
+          {
+            "id": "other-quiet-13",
+            "title": "Quiet project 13",
+            "lastActivityAt": "2026-12-03T18:10:40.000Z",
+            "hasCoordinator": true,
+            "items": []
+          },
+          {
+            "id": "other-quiet-14",
+            "title": "Quiet project 14",
+            "lastActivityAt": "2026-12-02T18:10:40.000Z",
+            "hasCoordinator": true,
+            "items": []
+          }
+        ]
+      },
+      "expect": {
+        "state": "NORMAL",
+        "stale": false,
+        "banner": null,
+        "headline": "19 things need you, across 6 projects.",
+        "subline": "5 other projects moved today.",
+        "chips": null,
+        "groups": [
+          {
+            "group": "UNDER_WAY",
+            "title": "Work already under way",
+            "note": "blockers, questions, merges and other items on running projects · longest wait first",
+            "count": 16,
+            "rows": [
+              {
+                "kind": "BLOCKER",
+                "projectId": "ios-perf",
+                "itemId": "ios-perf-blocker-1",
+                "kindLabel": "BLOCKER",
+                "question": "Allow background refresh on cellular data?",
+                "context": "iOS client performance and memory · Critical · 116d",
+                "more": "+7 more blockers on this project",
+                "moreCount": 7,
+                "button": "Open blocker ›",
+                "buttonCompact": "Open ›",
+                "target": {
+                  "surface": "PROJECT_PAGE",
+                  "projectId": "ios-perf",
+                  "anchor": "blocker-ios-perf-blocker-1"
+                },
+                "secondary": "Reply to coordinator",
+                "secondaryTarget": {
+                  "surface": "COORDINATOR",
+                  "projectId": "ios-perf",
+                  "intent": null
+                }
+              },
+              {
+                "kind": "BLOCKER",
+                "projectId": "new-project-dialog",
+                "itemId": "new-project-dialog-blocker-1",
+                "kindLabel": "BLOCKER",
+                "question": "Confirm the old New project dialog can be removed on every client",
+                "context": "New project merged into New session · Critical · 111d",
+                "more": null,
+                "moreCount": 0,
+                "button": "Open blocker ›",
+                "buttonCompact": "Open ›",
+                "target": {
+                  "surface": "PROJECT_PAGE",
+                  "projectId": "new-project-dialog",
+                  "anchor": "blocker-new-project-dialog-blocker-1"
+                },
+                "secondary": "Reply to coordinator",
+                "secondaryTarget": {
+                  "surface": "COORDINATOR",
+                  "projectId": "new-project-dialog",
+                  "intent": null
+                }
+              },
+              {
+                "kind": "BLOCKER",
+                "projectId": "werewolf",
+                "itemId": "werewolf-blocker-1",
+                "kindLabel": "BLOCKER",
+                "question": "Provide the voice provider's API key for the staging stack",
+                "context": "Wikids AI game module: Werewolf MVP · Critical · 88d",
+                "more": "+6 more blockers on this project",
+                "moreCount": 6,
+                "button": "Open blocker ›",
+                "buttonCompact": "Open ›",
+                "target": {
+                  "surface": "PROJECT_PAGE",
+                  "projectId": "werewolf",
+                  "anchor": "blocker-werewolf-blocker-1"
+                },
+                "secondary": "Reply to coordinator",
+                "secondaryTarget": {
+                  "surface": "COORDINATOR",
+                  "projectId": "werewolf",
+                  "intent": null
+                }
+              }
+            ],
+            "showAll": null
+          },
+          {
+            "group": "NOT_STARTED",
+            "title": "Not started yet",
+            "note": "Start requests · longest wait first",
+            "count": 3,
+            "rows": [
+              {
+                "kind": "START_REQUEST",
+                "projectId": "wiki-run-failures",
+                "itemId": "wiki-run-failures-start",
+                "kindLabel": "START",
+                "question": "Start \"Wiki run failures: show a cause, never the upstream dump\"?",
+                "context": "8 tasks · requested 30d ago",
+                "more": null,
+                "moreCount": 0,
+                "button": "Review start ›",
+                "buttonCompact": "Review ›",
+                "target": {
+                  "surface": "COORDINATOR",
+                  "projectId": "wiki-run-failures",
+                  "intent": "start-project"
+                },
+                "secondary": "Reply to coordinator",
+                "secondaryTarget": {
+                  "surface": "COORDINATOR",
+                  "projectId": "wiki-run-failures",
+                  "intent": null
+                }
+              },
+              {
+                "kind": "START_REQUEST",
+                "projectId": "macos-sandboxes",
+                "itemId": "macos-sandboxes-start",
+                "kindLabel": "START",
+                "question": "Start \"Orbit Cloud macOS sandboxes v1\"?",
+                "context": "14 tasks · requested 3d ago",
+                "more": null,
+                "moreCount": 0,
+                "button": "Review start ›",
+                "buttonCompact": "Review ›",
+                "target": {
+                  "surface": "COORDINATOR",
+                  "projectId": "macos-sandboxes",
+                  "intent": "start-project"
+                },
+                "secondary": "Reply to coordinator",
+                "secondaryTarget": {
+                  "surface": "COORDINATOR",
+                  "projectId": "macos-sandboxes",
+                  "intent": null
+                }
+              },
+              {
+                "kind": "START_REQUEST",
+                "projectId": "one-ui",
+                "itemId": "one-ui-start",
+                "kindLabel": "START",
+                "question": "Start \"One UI across web, Mac, iPhone and Android\"?",
+                "context": "10 tasks · requested 3d ago",
+                "more": null,
+                "moreCount": 0,
+                "button": "Review start ›",
+                "buttonCompact": "Review ›",
+                "target": {
+                  "surface": "COORDINATOR",
+                  "projectId": "one-ui",
+                  "intent": "start-project"
+                },
+                "secondary": "Reply to coordinator",
+                "secondaryTarget": {
+                  "surface": "COORDINATOR",
+                  "projectId": "one-ui",
+                  "intent": null
+                }
+              }
+            ],
+            "showAll": null
+          }
+        ],
+        "rest": {
+          "movedToday": "5 moved today ›",
+          "quiet": "14 quiet for a day or more ›"
+        },
+        "closing": "No other project is asking for you.",
+        "checked": "Checked 40s ago"
+      }
+    },
+    {
+      "case": "normal: question, merge, escalated, spend fuse and landed rows",
+      "covers": [
+        "rowQuestion",
+        "rowMerge",
+        "rowEscalated",
+        "rowFuse",
+        "rowLanded",
+        "targets",
+        "secondaryNoCoordinator",
+        "normal"
+      ],
+      "input": {
+        "now": "2026-12-16T18:10:40.000Z",
+        "checkedAt": "2026-12-16T18:10:00.000Z",
+        "refreshFailed": false,
+        "checkedClock": "18:10",
+        "projects": [
+          {
+            "id": "k-sync",
+            "title": "iOS background sync",
+            "lastActivityAt": "2026-12-16T13:10:40.000Z",
+            "hasCoordinator": true,
+            "items": [
+              {
+                "kind": "COORDINATOR_QUESTION",
+                "id": "k-sync-q",
+                "waitingSince": "2026-12-14T18:10:40.000Z",
+                "text": "How often should iOS sync in the background?"
+              }
+            ]
+          },
+          {
+            "id": "k-windows",
+            "title": "Orbit Cloud Windows Sandboxes",
+            "mainBranch": "trunk",
+            "lastActivityAt": "2026-12-16T17:10:40.000Z",
+            "hasCoordinator": true,
+            "items": [
+              {
+                "kind": "PROMOTION_APPROVAL",
+                "id": "k-windows-merge",
+                "waitingSince": "2026-12-16T17:10:40.000Z",
+                "taskCount": 24,
+                "promotionId": "promo-7"
+              }
+            ]
+          },
+          {
+            "id": "k-feishu",
+            "title": "Feishu bot integration",
+            "lastActivityAt": "2026-11-20T18:10:40.000Z",
+            "hasCoordinator": false,
+            "items": [
+              {
+                "kind": "ESCALATED",
+                "id": "k-feishu-e",
+                "waitingSince": "2026-11-20T18:10:40.000Z",
+                "text": "the coordinator conversation ended with 1 item open"
+              }
+            ]
+          },
+          {
+            "id": "k-crawl",
+            "title": "FineWeb × Common Crawl",
+            "lastActivityAt": "2026-12-16T14:10:40.000Z",
+            "hasCoordinator": true,
+            "items": [
+              {
+                "kind": "FUSE_PAUSED",
+                "id": "k-crawl-fuse",
+                "waitingSince": "2026-12-16T14:10:40.000Z"
+              }
+            ]
+          },
+          {
+            "id": "k-handoff",
+            "title": "Session handoff",
+            "lastActivityAt": "2026-12-16T12:10:40.000Z",
+            "hasCoordinator": true,
+            "items": [
+              {
+                "kind": "LANDED_WITHOUT_CONFIRMATION",
+                "id": "k-handoff-landed",
+                "waitingSince": "2026-12-16T12:10:40.000Z"
+              }
+            ]
+          }
+        ]
+      },
+      "expect": {
+        "state": "NORMAL",
+        "stale": false,
+        "banner": null,
+        "headline": "5 things need you, across 5 projects.",
+        "subline": null,
+        "chips": null,
+        "groups": [
+          {
+            "group": "UNDER_WAY",
+            "title": "Work already under way",
+            "note": "blockers, questions, merges and other items on running projects · longest wait first",
+            "count": 5,
+            "rows": [
+              {
+                "kind": "ESCALATED",
+                "projectId": "k-feishu",
+                "itemId": "k-feishu-e",
+                "kindLabel": "ESCALATED",
+                "question": "Now yours: the coordinator conversation ended with 1 item open",
+                "context": "Feishu bot integration · 26d",
+                "more": null,
+                "moreCount": 0,
+                "button": "Open item ›",
+                "buttonCompact": "Open ›",
+                "target": {
+                  "surface": "PROJECT_PAGE",
+                  "projectId": "k-feishu",
+                  "anchor": "open-item-k-feishu-e"
+                },
+                "secondary": "Start a coordinator",
+                "secondaryTarget": {
+                  "surface": "COORDINATOR",
+                  "projectId": "k-feishu",
+                  "intent": null
+                }
+              },
+              {
+                "kind": "COORDINATOR_QUESTION",
+                "projectId": "k-sync",
+                "itemId": "k-sync-q",
+                "kindLabel": "QUESTION",
+                "question": "How often should iOS sync in the background?",
+                "context": "iOS background sync · from the coordinator · 2d",
+                "more": null,
+                "moreCount": 0,
+                "button": "Answer ›",
+                "buttonCompact": "Answer ›",
+                "target": {
+                  "surface": "PROJECT_PAGE",
+                  "projectId": "k-sync",
+                  "anchor": "question-k-sync-q"
+                },
+                "secondary": null,
+                "secondaryTarget": null
+              },
+              {
+                "kind": "LANDED_WITHOUT_CONFIRMATION",
+                "projectId": "k-handoff",
+                "itemId": "k-handoff-landed",
+                "kindLabel": "LANDED",
+                "question": "Work landed on main without your confirmation",
+                "context": "Session handoff · 6h",
+                "more": null,
+                "moreCount": 0,
+                "button": "Review landing ›",
+                "buttonCompact": "Review ›",
+                "target": {
+                  "surface": "PROJECT_PAGE",
+                  "projectId": "k-handoff",
+                  "anchor": "open-item-k-handoff-landed"
+                },
+                "secondary": null,
+                "secondaryTarget": null
+              },
+              {
+                "kind": "FUSE_PAUSED",
+                "projectId": "k-crawl",
+                "itemId": "k-crawl-fuse",
+                "kindLabel": "SPEND FUSE",
+                "question": "The coordinator paused itself at its spend limit",
+                "context": "FineWeb × Common Crawl · 4h",
+                "more": null,
+                "moreCount": 0,
+                "button": "Review spend ›",
+                "buttonCompact": "Review ›",
+                "target": {
+                  "surface": "PROJECT_PAGE",
+                  "projectId": "k-crawl",
+                  "anchor": "fuse-k-crawl-fuse"
+                },
+                "secondary": null,
+                "secondaryTarget": null
+              },
+              {
+                "kind": "PROMOTION_APPROVAL",
+                "projectId": "k-windows",
+                "itemId": "k-windows-merge",
+                "kindLabel": "MERGE",
+                "question": "Merge \"Orbit Cloud Windows Sandboxes\" to trunk?",
+                "context": "Landing policy Ask me · candidate includes 24 tasks · 1h",
+                "more": null,
+                "moreCount": 0,
+                "button": "Review merge ›",
+                "buttonCompact": "Review ›",
+                "target": {
+                  "surface": "PROJECT_PAGE",
+                  "projectId": "k-windows",
+                  "anchor": "promotion-promo-7"
+                },
+                "secondary": null,
+                "secondaryTarget": null
+              }
+            ],
+            "showAll": null
+          }
+        ],
+        "rest": null,
+        "closing": "No other project is asking for you.",
+        "checked": "Checked 40s ago"
+      }
+    },
+    {
+      "case": "normal: done rows, and a project whose other items are of several kinds",
+      "covers": [
+        "rowDone",
+        "rowBlocker",
+        "moreMixed",
+        "targets",
+        "normal"
+      ],
+      "input": {
+        "now": "2026-12-16T18:10:40.000Z",
+        "checkedAt": "2026-12-16T18:10:00.000Z",
+        "refreshFailed": false,
+        "checkedClock": "18:10",
+        "projects": [
+          {
+            "id": "k-wiki",
+            "title": "Wiki space isolation",
+            "lastActivityAt": "2026-12-15T18:10:40.000Z",
+            "hasCoordinator": true,
+            "items": [
+              {
+                "kind": "DONE_REQUEST",
+                "id": "k-wiki-done",
+                "waitingSince": "2026-12-15T18:10:40.000Z",
+                "gapCount": 0
+              }
+            ]
+          },
+          {
+            "id": "k-mixed",
+            "title": "Mixed kinds",
+            "lastActivityAt": "2026-12-15T18:10:40.000Z",
+            "hasCoordinator": true,
+            "items": [
+              {
+                "kind": "BLOCKER",
+                "id": "k-mixed-b",
+                "waitingSince": "2026-11-06T18:10:40.000Z",
+                "text": "Approve the new scope",
+                "severity": "WARNING"
+              },
+              {
+                "kind": "COORDINATOR_QUESTION",
+                "id": "k-mixed-q",
+                "waitingSince": "2026-12-06T18:10:40.000Z",
+                "text": "Split it in two?"
+              },
+              {
+                "kind": "DONE_REQUEST",
+                "id": "k-mixed-done",
+                "waitingSince": "2026-12-11T18:10:40.000Z",
+                "gapCount": 2
+              }
+            ]
+          }
+        ]
+      },
+      "expect": {
+        "state": "NORMAL",
+        "stale": false,
+        "banner": null,
+        "headline": "4 things need you, across 2 projects.",
+        "subline": null,
+        "chips": null,
+        "groups": [
+          {
+            "group": "UNDER_WAY",
+            "title": "Work already under way",
+            "note": "blockers, questions, merges and other items on running projects · longest wait first",
+            "count": 4,
+            "rows": [
+              {
+                "kind": "BLOCKER",
+                "projectId": "k-mixed",
+                "itemId": "k-mixed-b",
+                "kindLabel": "BLOCKER",
+                "question": "Approve the new scope",
+                "context": "Mixed kinds · Warning · 40d",
+                "more": "+2 more items on this project",
+                "moreCount": 2,
+                "button": "Open blocker ›",
+                "buttonCompact": "Open ›",
+                "target": {
+                  "surface": "PROJECT_PAGE",
+                  "projectId": "k-mixed",
+                  "anchor": "blocker-k-mixed-b"
+                },
+                "secondary": "Reply to coordinator",
+                "secondaryTarget": {
+                  "surface": "COORDINATOR",
+                  "projectId": "k-mixed",
+                  "intent": null
+                }
+              },
+              {
+                "kind": "DONE_REQUEST",
+                "projectId": "k-wiki",
+                "itemId": "k-wiki-done",
+                "kindLabel": "DONE",
+                "question": "Record \"Wiki space isolation\" done? No gaps declared.",
+                "context": "requested 1d ago",
+                "more": null,
+                "moreCount": 0,
+                "button": "Review done ›",
+                "buttonCompact": "Review ›",
+                "target": {
+                  "surface": "PROJECT_PAGE",
+                  "projectId": "k-wiki",
+                  "anchor": "done-request"
+                },
+                "secondary": null,
+                "secondaryTarget": null
+              }
+            ],
+            "showAll": null
+          }
+        ],
+        "rest": null,
+        "closing": "No other project is asking for you.",
+        "checked": "Checked 40s ago"
+      }
+    },
+    {
+      "case": "normal: ties, singulars and no other project",
+      "covers": [
+        "tieOrder",
+        "singular",
+        "restEmpty",
+        "requestedJustNow",
+        "normal"
+      ],
+      "input": {
+        "now": "2026-12-16T18:10:40.000Z",
+        "checkedAt": "2026-12-16T18:10:40.000Z",
+        "refreshFailed": false,
+        "checkedClock": "18:10",
+        "projects": [
+          {
+            "id": "t-b",
+            "title": "Beta",
+            "lastActivityAt": "2026-12-15T18:11:40.000Z",
+            "hasCoordinator": true,
+            "items": [
+              {
+                "kind": "BLOCKER",
+                "id": "t-b-blocker",
+                "waitingSince": "2026-12-09T18:10:40.000Z",
+                "text": "Grant access to the staging bucket",
+                "severity": "INFO"
+              }
+            ]
+          },
+          {
+            "id": "t-a",
+            "title": "Alpha",
+            "lastActivityAt": "2026-12-15T18:09:40.000Z",
+            "hasCoordinator": true,
+            "items": [
+              {
+                "kind": "BLOCKER",
+                "id": "t-a-blocker",
+                "waitingSince": "2026-12-09T18:10:40.000Z",
+                "text": "Rotate the deploy key",
+                "severity": null
+              }
+            ]
+          },
+          {
+            "id": "t-c",
+            "title": "Gamma",
+            "lastActivityAt": null,
+            "hasCoordinator": true,
+            "items": [
+              {
+                "kind": "DONE_REQUEST",
+                "id": "t-c-done",
+                "waitingSince": "2026-12-09T18:10:40.000Z"
+              },
+              {
+                "kind": "BLOCKER",
+                "id": "t-c-blocker",
+                "waitingSince": "2026-12-15T18:10:40.000Z",
+                "text": "Confirm the release notes",
+                "severity": "WARNING"
+              }
+            ]
+          },
+          {
+            "id": "t-d",
+            "title": "Delta",
+            "lastActivityAt": null,
+            "hasCoordinator": true,
+            "items": [
+              {
+                "kind": "PROMOTION_APPROVAL",
+                "id": "t-d-merge",
+                "waitingSince": "2026-12-09T18:10:40.000Z"
+              }
+            ]
+          },
+          {
+            "id": "t-e",
+            "title": "Epsilon",
+            "lastActivityAt": "2026-12-16T18:10:40.000Z",
+            "hasCoordinator": true,
+            "items": [
+              {
+                "kind": "START_REQUEST",
+                "id": "t-e-start",
+                "waitingSince": "2026-12-16T18:10:10.000Z",
+                "taskCount": 1
+              }
+            ]
+          }
+        ]
+      },
+      "expect": {
+        "state": "NORMAL",
+        "stale": false,
+        "banner": null,
+        "headline": "6 things need you, across 5 projects.",
+        "subline": null,
+        "chips": null,
+        "groups": [
+          {
+            "group": "UNDER_WAY",
+            "title": "Work already under way",
+            "note": "blockers, questions, merges and other items on running projects · longest wait first",
+            "count": 5,
+            "rows": [
+              {
+                "kind": "PROMOTION_APPROVAL",
+                "projectId": "t-d",
+                "itemId": "t-d-merge",
+                "kindLabel": "MERGE",
+                "question": "Merge \"Delta\" to main?",
+                "context": "Landing policy Ask me · 7d",
+                "more": null,
+                "moreCount": 0,
+                "button": "Review merge ›",
+                "buttonCompact": "Review ›",
+                "target": {
+                  "surface": "PROJECT_PAGE",
+                  "projectId": "t-d",
+                  "anchor": "open-item-t-d-merge"
+                },
+                "secondary": null,
+                "secondaryTarget": null
+              },
+              {
+                "kind": "DONE_REQUEST",
+                "projectId": "t-c",
+                "itemId": "t-c-done",
+                "kindLabel": "DONE",
+                "question": "Record \"Gamma\" done?",
+                "context": "requested 7d ago",
+                "more": "+1 more blocker on this project",
+                "moreCount": 1,
+                "button": "Review done ›",
+                "buttonCompact": "Review ›",
+                "target": {
+                  "surface": "PROJECT_PAGE",
+                  "projectId": "t-c",
+                  "anchor": "done-request"
+                },
+                "secondary": null,
+                "secondaryTarget": null
+              },
+              {
+                "kind": "BLOCKER",
+                "projectId": "t-a",
+                "itemId": "t-a-blocker",
+                "kindLabel": "BLOCKER",
+                "question": "Rotate the deploy key",
+                "context": "Alpha · 7d",
+                "more": null,
+                "moreCount": 0,
+                "button": "Open blocker ›",
+                "buttonCompact": "Open ›",
+                "target": {
+                  "surface": "PROJECT_PAGE",
+                  "projectId": "t-a",
+                  "anchor": "blocker-t-a-blocker"
+                },
+                "secondary": "Reply to coordinator",
+                "secondaryTarget": {
+                  "surface": "COORDINATOR",
+                  "projectId": "t-a",
+                  "intent": null
+                }
+              },
+              {
+                "kind": "BLOCKER",
+                "projectId": "t-b",
+                "itemId": "t-b-blocker",
+                "kindLabel": "BLOCKER",
+                "question": "Grant access to the staging bucket",
+                "context": "Beta · Info · 7d",
+                "more": null,
+                "moreCount": 0,
+                "button": "Open blocker ›",
+                "buttonCompact": "Open ›",
+                "target": {
+                  "surface": "PROJECT_PAGE",
+                  "projectId": "t-b",
+                  "anchor": "blocker-t-b-blocker"
+                },
+                "secondary": "Reply to coordinator",
+                "secondaryTarget": {
+                  "surface": "COORDINATOR",
+                  "projectId": "t-b",
+                  "intent": null
+                }
+              }
+            ],
+            "showAll": null
+          },
+          {
+            "group": "NOT_STARTED",
+            "title": "Not started yet",
+            "note": "Start requests · longest wait first",
+            "count": 1,
+            "rows": [
+              {
+                "kind": "START_REQUEST",
+                "projectId": "t-e",
+                "itemId": "t-e-start",
+                "kindLabel": "START",
+                "question": "Start \"Epsilon\"?",
+                "context": "1 task · requested just now",
+                "more": null,
+                "moreCount": 0,
+                "button": "Review start ›",
+                "buttonCompact": "Review ›",
+                "target": {
+                  "surface": "COORDINATOR",
+                  "projectId": "t-e",
+                  "intent": "start-project"
+                },
+                "secondary": "Reply to coordinator",
+                "secondaryTarget": {
+                  "surface": "COORDINATOR",
+                  "projectId": "t-e",
+                  "intent": null
+                }
+              }
+            ],
+            "showAll": null
+          }
+        ],
+        "rest": null,
+        "closing": "No other project is asking for you.",
+        "checked": "Checked just now"
+      }
+    },
+    {
+      "case": "zero: nothing needs you, 5 projects moved today",
+      "covers": [
+        "zero",
+        "subline",
+        "rest",
+        "checked"
+      ],
+      "input": {
+        "now": "2026-12-16T18:10:40.000Z",
+        "checkedAt": "2026-12-16T18:10:00.000Z",
+        "refreshFailed": false,
+        "checkedClock": "18:10",
+        "projects": [
+          {
+            "id": "other-moved-1",
+            "title": "Moved project 1",
+            "lastActivityAt": "2026-12-16T17:10:40.000Z",
+            "hasCoordinator": true,
+            "items": []
+          },
+          {
+            "id": "other-moved-2",
+            "title": "Moved project 2",
+            "lastActivityAt": "2026-12-16T16:10:40.000Z",
+            "hasCoordinator": true,
+            "items": []
+          },
+          {
+            "id": "other-moved-3",
+            "title": "Moved project 3",
+            "lastActivityAt": "2026-12-16T15:10:40.000Z",
+            "hasCoordinator": true,
+            "items": []
+          },
+          {
+            "id": "other-moved-4",
+            "title": "Moved project 4",
+            "lastActivityAt": "2026-12-16T14:10:40.000Z",
+            "hasCoordinator": true,
+            "items": []
+          },
+          {
+            "id": "other-moved-5",
+            "title": "Moved project 5",
+            "lastActivityAt": "2026-12-16T13:10:40.000Z",
+            "hasCoordinator": true,
+            "items": []
+          },
+          {
+            "id": "other-quiet-1",
+            "title": "Quiet project 1",
+            "lastActivityAt": null,
+            "hasCoordinator": true,
+            "items": []
+          },
+          {
+            "id": "other-quiet-2",
+            "title": "Quiet project 2",
+            "lastActivityAt": "2026-12-14T18:10:40.000Z",
+            "hasCoordinator": true,
+            "items": []
+          },
+          {
+            "id": "other-quiet-3",
+            "title": "Quiet project 3",
+            "lastActivityAt": "2026-12-13T18:10:40.000Z",
+            "hasCoordinator": true,
+            "items": []
+          },
+          {
+            "id": "other-quiet-4",
+            "title": "Quiet project 4",
+            "lastActivityAt": "2026-12-12T18:10:40.000Z",
+            "hasCoordinator": true,
+            "items": []
+          },
+          {
+            "id": "other-quiet-5",
+            "title": "Quiet project 5",
+            "lastActivityAt": "2026-12-11T18:10:40.000Z",
+            "hasCoordinator": true,
+            "items": []
+          },
+          {
+            "id": "other-quiet-6",
+            "title": "Quiet project 6",
+            "lastActivityAt": "2026-12-10T18:10:40.000Z",
+            "hasCoordinator": true,
+            "items": []
+          },
+          {
+            "id": "other-quiet-7",
+            "title": "Quiet project 7",
+            "lastActivityAt": "2026-12-09T18:10:40.000Z",
+            "hasCoordinator": true,
+            "items": []
+          },
+          {
+            "id": "other-quiet-8",
+            "title": "Quiet project 8",
+            "lastActivityAt": "2026-12-08T18:10:40.000Z",
+            "hasCoordinator": true,
+            "items": []
+          },
+          {
+            "id": "other-quiet-9",
+            "title": "Quiet project 9",
+            "lastActivityAt": "2026-12-07T18:10:40.000Z",
+            "hasCoordinator": true,
+            "items": []
+          },
+          {
+            "id": "other-quiet-10",
+            "title": "Quiet project 10",
+            "lastActivityAt": "2026-12-06T18:10:40.000Z",
+            "hasCoordinator": true,
+            "items": []
+          },
+          {
+            "id": "other-quiet-11",
+            "title": "Quiet project 11",
+            "lastActivityAt": "2026-12-05T18:10:40.000Z",
+            "hasCoordinator": true,
+            "items": []
+          },
+          {
+            "id": "other-quiet-12",
+            "title": "Quiet project 12",
+            "lastActivityAt": "2026-12-04T18:10:40.000Z",
+            "hasCoordinator": true,
+            "items": []
+          },
+          {
+            "id": "other-quiet-13",
+            "title": "Quiet project 13",
+            "lastActivityAt": "2026-12-03T18:10:40.000Z",
+            "hasCoordinator": true,
+            "items": []
+          },
+          {
+            "id": "other-quiet-14",
+            "title": "Quiet project 14",
+            "lastActivityAt": "2026-12-02T18:10:40.000Z",
+            "hasCoordinator": true,
+            "items": []
+          }
+        ]
+      },
+      "expect": {
+        "state": "ZERO",
+        "stale": false,
+        "banner": null,
+        "headline": "Nothing needs you.",
+        "subline": "5 projects moved today.",
+        "chips": null,
+        "groups": [],
+        "rest": {
+          "movedToday": "5 moved today ›",
+          "quiet": "14 quiet for a day or more ›"
+        },
+        "closing": "No project is asking for you.",
+        "checked": "Checked 40s ago"
+      }
+    },
+    {
+      "case": "zero: nothing open at all",
+      "covers": [
+        "zero",
+        "restEmpty"
+      ],
+      "input": {
+        "now": "2026-12-16T18:10:40.000Z",
+        "checkedAt": "2026-12-16T18:05:40.000Z",
+        "refreshFailed": false,
+        "checkedClock": "18:10",
+        "projects": []
+      },
+      "expect": {
+        "state": "ZERO",
+        "stale": false,
+        "banner": null,
+        "headline": "Nothing needs you.",
+        "subline": null,
+        "chips": null,
+        "groups": [],
+        "rest": null,
+        "closing": "No project is asking for you.",
+        "checked": "Checked 5m ago"
+      }
+    },
+    {
+      "case": "many: 43 things across 9 projects",
+      "covers": [
+        "many",
+        "chips",
+        "groupLimit",
+        "showAll",
+        "moreSameKind"
+      ],
+      "input": {
+        "now": "2026-12-16T18:10:40.000Z",
+        "checkedAt": "2026-12-16T18:10:00.000Z",
+        "refreshFailed": false,
+        "checkedClock": "18:10",
+        "projects": [
+          {
+            "id": "m-ios",
+            "title": "iOS client performance",
+            "lastActivityAt": "2026-12-16T16:10:40.000Z",
+            "hasCoordinator": true,
+            "items": [
+              {
+                "kind": "BLOCKER",
+                "id": "m-ios-blocker-1",
+                "waitingSince": "2026-08-22T18:10:40.000Z",
+                "text": "Allow background refresh on cellular data?",
+                "severity": "CRITICAL"
+              },
+              {
+                "kind": "BLOCKER",
+                "id": "m-ios-blocker-2",
+                "waitingSince": "2026-08-23T18:10:40.000Z",
+                "text": "Sample blocker 2",
+                "severity": "CRITICAL"
+              },
+              {
+                "kind": "BLOCKER",
+                "id": "m-ios-blocker-3",
+                "waitingSince": "2026-08-24T18:10:40.000Z",
+                "text": "Sample blocker 3",
+                "severity": "CRITICAL"
+              },
+              {
+                "kind": "BLOCKER",
+                "id": "m-ios-blocker-4",
+                "waitingSince": "2026-08-25T18:10:40.000Z",
+                "text": "Sample blocker 4",
+                "severity": "CRITICAL"
+              },
+              {
+                "kind": "BLOCKER",
+                "id": "m-ios-blocker-5",
+                "waitingSince": "2026-08-26T18:10:40.000Z",
+                "text": "Sample blocker 5",
+                "severity": "CRITICAL"
+              },
+              {
+                "kind": "BLOCKER",
+                "id": "m-ios-blocker-6",
+                "waitingSince": "2026-08-27T18:10:40.000Z",
+                "text": "Sample blocker 6",
+                "severity": "CRITICAL"
+              },
+              {
+                "kind": "BLOCKER",
+                "id": "m-ios-blocker-7",
+                "waitingSince": "2026-08-28T18:10:40.000Z",
+                "text": "Sample blocker 7",
+                "severity": "CRITICAL"
+              },
+              {
+                "kind": "BLOCKER",
+                "id": "m-ios-blocker-8",
+                "waitingSince": "2026-08-29T18:10:40.000Z",
+                "text": "Sample blocker 8",
+                "severity": "CRITICAL"
+              },
+              {
+                "kind": "BLOCKER",
+                "id": "m-ios-blocker-9",
+                "waitingSince": "2026-08-30T18:10:40.000Z",
+                "text": "Sample blocker 9",
+                "severity": "CRITICAL"
+              },
+              {
+                "kind": "BLOCKER",
+                "id": "m-ios-blocker-10",
+                "waitingSince": "2026-08-31T18:10:40.000Z",
+                "text": "Sample blocker 10",
+                "severity": "CRITICAL"
+              },
+              {
+                "kind": "BLOCKER",
+                "id": "m-ios-blocker-11",
+                "waitingSince": "2026-09-01T18:10:40.000Z",
+                "text": "Sample blocker 11",
+                "severity": "CRITICAL"
+              },
+              {
+                "kind": "BLOCKER",
+                "id": "m-ios-blocker-12",
+                "waitingSince": "2026-09-02T18:10:40.000Z",
+                "text": "Sample blocker 12",
+                "severity": "CRITICAL"
+              },
+              {
+                "kind": "BLOCKER",
+                "id": "m-ios-blocker-13",
+                "waitingSince": "2026-09-03T18:10:40.000Z",
+                "text": "Sample blocker 13",
+                "severity": "CRITICAL"
+              },
+              {
+                "kind": "BLOCKER",
+                "id": "m-ios-blocker-14",
+                "waitingSince": "2026-09-04T18:10:40.000Z",
+                "text": "Sample blocker 14",
+                "severity": "CRITICAL"
+              },
+              {
+                "kind": "BLOCKER",
+                "id": "m-ios-blocker-15",
+                "waitingSince": "2026-09-05T18:10:40.000Z",
+                "text": "Sample blocker 15",
+                "severity": "CRITICAL"
+              }
+            ]
+          },
+          {
+            "id": "m-feishu",
+            "title": "Feishu bot integration",
+            "lastActivityAt": "2026-12-15T18:10:40.000Z",
+            "hasCoordinator": true,
+            "items": [
+              {
+                "kind": "COORDINATOR_QUESTION",
+                "id": "m-feishu-q1",
+                "waitingSince": "2026-12-04T18:10:40.000Z",
+                "text": "Sample question 1"
+              },
+              {
+                "kind": "COORDINATOR_QUESTION",
+                "id": "m-feishu-q2",
+                "waitingSince": "2026-12-05T18:10:40.000Z",
+                "text": "Sample question 2"
+              },
+              {
+                "kind": "COORDINATOR_QUESTION",
+                "id": "m-feishu-q3",
+                "waitingSince": "2026-12-06T18:10:40.000Z",
+                "text": "Sample question 3"
+              },
+              {
+                "kind": "COORDINATOR_QUESTION",
+                "id": "m-feishu-q4",
+                "waitingSince": "2026-12-07T18:10:40.000Z",
+                "text": "Sample question 4"
+              }
+            ]
+          },
+          {
+            "id": "m-werewolf",
+            "title": "Werewolf MVP",
+            "lastActivityAt": "2026-12-12T18:10:40.000Z",
+            "hasCoordinator": true,
+            "items": [
+              {
+                "kind": "BLOCKER",
+                "id": "m-werewolf-blocker-1",
+                "waitingSince": "2026-09-19T18:10:40.000Z",
+                "text": "Voice provider API key for staging",
+                "severity": "CRITICAL"
+              },
+              {
+                "kind": "BLOCKER",
+                "id": "m-werewolf-blocker-2",
+                "waitingSince": "2026-09-20T18:10:40.000Z",
+                "text": "Sample blocker 2",
+                "severity": "CRITICAL"
+              },
+              {
+                "kind": "BLOCKER",
+                "id": "m-werewolf-blocker-3",
+                "waitingSince": "2026-09-21T18:10:40.000Z",
+                "text": "Sample blocker 3",
+                "severity": "CRITICAL"
+              },
+              {
+                "kind": "BLOCKER",
+                "id": "m-werewolf-blocker-4",
+                "waitingSince": "2026-09-22T18:10:40.000Z",
+                "text": "Sample blocker 4",
+                "severity": "CRITICAL"
+              },
+              {
+                "kind": "BLOCKER",
+                "id": "m-werewolf-blocker-5",
+                "waitingSince": "2026-09-23T18:10:40.000Z",
+                "text": "Sample blocker 5",
+                "severity": "CRITICAL"
+              },
+              {
+                "kind": "BLOCKER",
+                "id": "m-werewolf-blocker-6",
+                "waitingSince": "2026-09-24T18:10:40.000Z",
+                "text": "Sample blocker 6",
+                "severity": "CRITICAL"
+              },
+              {
+                "kind": "BLOCKER",
+                "id": "m-werewolf-blocker-7",
+                "waitingSince": "2026-09-25T18:10:40.000Z",
+                "text": "Sample blocker 7",
+                "severity": "CRITICAL"
+              },
+              {
+                "kind": "BLOCKER",
+                "id": "m-werewolf-blocker-8",
+                "waitingSince": "2026-09-26T18:10:40.000Z",
+                "text": "Sample blocker 8",
+                "severity": "CRITICAL"
+              },
+              {
+                "kind": "BLOCKER",
+                "id": "m-werewolf-blocker-9",
+                "waitingSince": "2026-09-27T18:10:40.000Z",
+                "text": "Sample blocker 9",
+                "severity": "CRITICAL"
+              },
+              {
+                "kind": "BLOCKER",
+                "id": "m-werewolf-blocker-10",
+                "waitingSince": "2026-09-28T18:10:40.000Z",
+                "text": "Sample blocker 10",
+                "severity": "CRITICAL"
+              }
+            ]
+          },
+          {
+            "id": "m-dialog",
+            "title": "New project merged into New session",
+            "lastActivityAt": "2026-12-14T18:10:40.000Z",
+            "hasCoordinator": true,
+            "items": [
+              {
+                "kind": "BLOCKER",
+                "id": "m-dialog-blocker-1",
+                "waitingSince": "2026-10-17T18:10:40.000Z",
+                "text": "Remove the old New project dialog?",
+                "severity": "WARNING"
+              },
+              {
+                "kind": "BLOCKER",
+                "id": "m-dialog-blocker-2",
+                "waitingSince": "2026-10-18T18:10:40.000Z",
+                "text": "Sample blocker 2",
+                "severity": "WARNING"
+              },
+              {
+                "kind": "BLOCKER",
+                "id": "m-dialog-blocker-3",
+                "waitingSince": "2026-10-19T18:10:40.000Z",
+                "text": "Sample blocker 3",
+                "severity": "WARNING"
+              },
+              {
+                "kind": "BLOCKER",
+                "id": "m-dialog-blocker-4",
+                "waitingSince": "2026-10-20T18:10:40.000Z",
+                "text": "Sample blocker 4",
+                "severity": "WARNING"
+              },
+              {
+                "kind": "BLOCKER",
+                "id": "m-dialog-blocker-5",
+                "waitingSince": "2026-10-21T18:10:40.000Z",
+                "text": "Sample blocker 5",
+                "severity": "WARNING"
+              },
+              {
+                "kind": "BLOCKER",
+                "id": "m-dialog-blocker-6",
+                "waitingSince": "2026-10-22T18:10:40.000Z",
+                "text": "Sample blocker 6",
+                "severity": "WARNING"
+              }
+            ]
+          },
+          {
+            "id": "m-windows",
+            "title": "Orbit Cloud Windows Sandboxes",
+            "mainBranch": "main",
+            "lastActivityAt": "2026-12-16T17:10:40.000Z",
+            "hasCoordinator": true,
+            "items": [
+              {
+                "kind": "PROMOTION_APPROVAL",
+                "id": "m-windows-merge",
+                "waitingSince": "2026-12-16T17:10:40.000Z",
+                "taskCount": 24,
+                "landingCandidateId": "cand-1"
+              },
+              {
+                "kind": "COORDINATOR_QUESTION",
+                "id": "m-windows-q1",
+                "waitingSince": "2026-12-14T18:10:40.000Z",
+                "text": "Which regions first?"
+              },
+              {
+                "kind": "COORDINATOR_QUESTION",
+                "id": "m-windows-q2",
+                "waitingSince": "2026-12-15T18:10:40.000Z",
+                "text": "Keep the old image?"
+              }
+            ]
+          },
+          {
+            "id": "m-crawl",
+            "title": "FineWeb × Common Crawl",
+            "lastActivityAt": "2026-11-20T18:10:40.000Z",
+            "hasCoordinator": false,
+            "items": [
+              {
+                "kind": "ESCALATED",
+                "id": "m-crawl-e1",
+                "waitingSince": "2026-11-20T18:10:40.000Z",
+                "text": "the coordinator conversation ended with 1 item open"
+              },
+              {
+                "kind": "ESCALATED",
+                "id": "m-crawl-e2",
+                "waitingSince": "2026-11-26T18:10:40.000Z",
+                "text": "Landing check failed twice"
+              }
+            ]
+          },
+          {
+            "id": "m-start-1",
+            "title": "Wiki run failures",
+            "lastActivityAt": "2026-11-16T18:10:40.000Z",
+            "hasCoordinator": true,
+            "items": [
+              {
+                "kind": "START_REQUEST",
+                "id": "m-start-1-start",
+                "waitingSince": "2026-11-16T18:10:40.000Z",
+                "taskCount": 8
+              }
+            ]
+          },
+          {
+            "id": "m-start-2",
+            "title": "Orbit Cloud macOS sandboxes v1",
+            "lastActivityAt": "2026-12-13T18:10:40.000Z",
+            "hasCoordinator": true,
+            "items": [
+              {
+                "kind": "START_REQUEST",
+                "id": "m-start-2-start",
+                "waitingSince": "2026-12-13T18:10:40.000Z",
+                "taskCount": 14
+              }
+            ]
+          },
+          {
+            "id": "m-start-3",
+            "title": "One UI everywhere",
+            "lastActivityAt": "2026-12-13T18:10:40.000Z",
+            "hasCoordinator": true,
+            "items": [
+              {
+                "kind": "START_REQUEST",
+                "id": "m-start-3-start",
+                "waitingSince": "2026-12-14T18:10:40.000Z",
+                "taskCount": 10
+              }
+            ]
+          },
+          {
+            "id": "other-moved-1",
+            "title": "Moved project 1",
+            "lastActivityAt": "2026-12-16T17:10:40.000Z",
+            "hasCoordinator": true,
+            "items": []
+          },
+          {
+            "id": "other-moved-2",
+            "title": "Moved project 2",
+            "lastActivityAt": "2026-12-16T16:10:40.000Z",
+            "hasCoordinator": true,
+            "items": []
+          },
+          {
+            "id": "other-quiet-1",
+            "title": "Quiet project 1",
+            "lastActivityAt": null,
+            "hasCoordinator": true,
+            "items": []
+          },
+          {
+            "id": "other-quiet-2",
+            "title": "Quiet project 2",
+            "lastActivityAt": "2026-12-14T18:10:40.000Z",
+            "hasCoordinator": true,
+            "items": []
+          },
+          {
+            "id": "other-quiet-3",
+            "title": "Quiet project 3",
+            "lastActivityAt": "2026-12-13T18:10:40.000Z",
+            "hasCoordinator": true,
+            "items": []
+          }
+        ]
+      },
+      "expect": {
+        "state": "MANY",
+        "stale": false,
+        "banner": null,
+        "headline": "43 things need you, across 9 projects.",
+        "subline": "2 other projects moved today.",
+        "chips": [
+          {
+            "kind": "ALL",
+            "label": "All 43"
+          },
+          {
+            "kind": "BLOCKER",
+            "label": "Blockers 31"
+          },
+          {
+            "kind": "COORDINATOR_QUESTION",
+            "label": "Questions 6"
+          },
+          {
+            "kind": "START_REQUEST",
+            "label": "Start 3"
+          },
+          {
+            "kind": "PROMOTION_APPROVAL",
+            "label": "Merge 1"
+          },
+          {
+            "kind": "ESCALATED",
+            "label": "Escalated 2"
+          }
+        ],
+        "groups": [
+          {
+            "group": "UNDER_WAY",
+            "title": "Work already under way",
+            "note": "first 5 shown",
+            "count": 40,
+            "rows": [
+              {
+                "kind": "BLOCKER",
+                "projectId": "m-ios",
+                "itemId": "m-ios-blocker-1",
+                "kindLabel": "BLOCKER",
+                "question": "Allow background refresh on cellular data?",
+                "context": "iOS client performance · Critical · 116d",
+                "more": "+14 more blockers on this project",
+                "moreCount": 14,
+                "button": "Open blocker ›",
+                "buttonCompact": "Open ›",
+                "target": {
+                  "surface": "PROJECT_PAGE",
+                  "projectId": "m-ios",
+                  "anchor": "blocker-m-ios-blocker-1"
+                },
+                "secondary": "Reply to coordinator",
+                "secondaryTarget": {
+                  "surface": "COORDINATOR",
+                  "projectId": "m-ios",
+                  "intent": null
+                }
+              },
+              {
+                "kind": "BLOCKER",
+                "projectId": "m-werewolf",
+                "itemId": "m-werewolf-blocker-1",
+                "kindLabel": "BLOCKER",
+                "question": "Voice provider API key for staging",
+                "context": "Werewolf MVP · Critical · 88d",
+                "more": "+9 more blockers on this project",
+                "moreCount": 9,
+                "button": "Open blocker ›",
+                "buttonCompact": "Open ›",
+                "target": {
+                  "surface": "PROJECT_PAGE",
+                  "projectId": "m-werewolf",
+                  "anchor": "blocker-m-werewolf-blocker-1"
+                },
+                "secondary": "Reply to coordinator",
+                "secondaryTarget": {
+                  "surface": "COORDINATOR",
+                  "projectId": "m-werewolf",
+                  "intent": null
+                }
+              },
+              {
+                "kind": "BLOCKER",
+                "projectId": "m-dialog",
+                "itemId": "m-dialog-blocker-1",
+                "kindLabel": "BLOCKER",
+                "question": "Remove the old New project dialog?",
+                "context": "New project merged into New session · Warning · 60d",
+                "more": "+5 more blockers on this project",
+                "moreCount": 5,
+                "button": "Open blocker ›",
+                "buttonCompact": "Open ›",
+                "target": {
+                  "surface": "PROJECT_PAGE",
+                  "projectId": "m-dialog",
+                  "anchor": "blocker-m-dialog-blocker-1"
+                },
+                "secondary": "Reply to coordinator",
+                "secondaryTarget": {
+                  "surface": "COORDINATOR",
+                  "projectId": "m-dialog",
+                  "intent": null
+                }
+              },
+              {
+                "kind": "ESCALATED",
+                "projectId": "m-crawl",
+                "itemId": "m-crawl-e1",
+                "kindLabel": "ESCALATED",
+                "question": "Now yours: the coordinator conversation ended with 1 item open",
+                "context": "FineWeb × Common Crawl · 26d",
+                "more": "+1 more escalated item on this project",
+                "moreCount": 1,
+                "button": "Open item ›",
+                "buttonCompact": "Open ›",
+                "target": {
+                  "surface": "PROJECT_PAGE",
+                  "projectId": "m-crawl",
+                  "anchor": "open-item-m-crawl-e1"
+                },
+                "secondary": "Start a coordinator",
+                "secondaryTarget": {
+                  "surface": "COORDINATOR",
+                  "projectId": "m-crawl",
+                  "intent": null
+                }
+              },
+              {
+                "kind": "COORDINATOR_QUESTION",
+                "projectId": "m-feishu",
+                "itemId": "m-feishu-q1",
+                "kindLabel": "QUESTION",
+                "question": "Sample question 1",
+                "context": "Feishu bot integration · from the coordinator · 12d",
+                "more": "+3 more questions on this project",
+                "moreCount": 3,
+                "button": "Answer ›",
+                "buttonCompact": "Answer ›",
+                "target": {
+                  "surface": "PROJECT_PAGE",
+                  "projectId": "m-feishu",
+                  "anchor": "question-m-feishu-q1"
+                },
+                "secondary": null,
+                "secondaryTarget": null
+              }
+            ],
+            "showAll": "Show all 40 ›"
+          },
+          {
+            "group": "NOT_STARTED",
+            "title": "Not started yet",
+            "note": "Start requests · longest wait first",
+            "count": 3,
+            "rows": [
+              {
+                "kind": "START_REQUEST",
+                "projectId": "m-start-1",
+                "itemId": "m-start-1-start",
+                "kindLabel": "START",
+                "question": "Start \"Wiki run failures\"?",
+                "context": "8 tasks · requested 30d ago",
+                "more": null,
+                "moreCount": 0,
+                "button": "Review start ›",
+                "buttonCompact": "Review ›",
+                "target": {
+                  "surface": "COORDINATOR",
+                  "projectId": "m-start-1",
+                  "intent": "start-project"
+                },
+                "secondary": "Reply to coordinator",
+                "secondaryTarget": {
+                  "surface": "COORDINATOR",
+                  "projectId": "m-start-1",
+                  "intent": null
+                }
+              },
+              {
+                "kind": "START_REQUEST",
+                "projectId": "m-start-2",
+                "itemId": "m-start-2-start",
+                "kindLabel": "START",
+                "question": "Start \"Orbit Cloud macOS sandboxes v1\"?",
+                "context": "14 tasks · requested 3d ago",
+                "more": null,
+                "moreCount": 0,
+                "button": "Review start ›",
+                "buttonCompact": "Review ›",
+                "target": {
+                  "surface": "COORDINATOR",
+                  "projectId": "m-start-2",
+                  "intent": "start-project"
+                },
+                "secondary": "Reply to coordinator",
+                "secondaryTarget": {
+                  "surface": "COORDINATOR",
+                  "projectId": "m-start-2",
+                  "intent": null
+                }
+              },
+              {
+                "kind": "START_REQUEST",
+                "projectId": "m-start-3",
+                "itemId": "m-start-3-start",
+                "kindLabel": "START",
+                "question": "Start \"One UI everywhere\"?",
+                "context": "10 tasks · requested 2d ago",
+                "more": null,
+                "moreCount": 0,
+                "button": "Review start ›",
+                "buttonCompact": "Review ›",
+                "target": {
+                  "surface": "COORDINATOR",
+                  "projectId": "m-start-3",
+                  "intent": "start-project"
+                },
+                "secondary": "Reply to coordinator",
+                "secondaryTarget": {
+                  "surface": "COORDINATOR",
+                  "projectId": "m-start-3",
+                  "intent": null
+                }
+              }
+            ],
+            "showAll": null
+          }
+        ],
+        "rest": {
+          "movedToday": "2 moved today ›",
+          "quiet": "3 quiet for a day or more ›"
+        },
+        "closing": "No other project is asking for you.",
+        "checked": "Checked 40s ago"
+      }
+    },
+    {
+      "case": "failed: what was true at 18:10",
+      "covers": [
+        "failed",
+        "headlinePast"
+      ],
+      "input": {
+        "now": "2026-12-16T18:25:00.000Z",
+        "checkedAt": "2026-12-16T18:10:00.000Z",
+        "refreshFailed": true,
+        "checkedClock": "18:10",
+        "projects": [
+          {
+            "id": "ios-perf",
+            "title": "iOS client performance and memory",
+            "lastActivityAt": "2026-12-16T15:10:40.000Z",
+            "hasCoordinator": true,
+            "items": [
+              {
+                "kind": "BLOCKER",
+                "id": "ios-perf-blocker-1",
+                "waitingSince": "2026-08-22T18:10:40.000Z",
+                "text": "Allow background refresh on cellular data?",
+                "severity": "CRITICAL"
+              },
+              {
+                "kind": "BLOCKER",
+                "id": "ios-perf-blocker-2",
+                "waitingSince": "2026-08-23T18:10:40.000Z",
+                "text": "Sample blocker 2",
+                "severity": "CRITICAL"
+              },
+              {
+                "kind": "BLOCKER",
+                "id": "ios-perf-blocker-3",
+                "waitingSince": "2026-08-24T18:10:40.000Z",
+                "text": "Sample blocker 3",
+                "severity": "CRITICAL"
+              },
+              {
+                "kind": "BLOCKER",
+                "id": "ios-perf-blocker-4",
+                "waitingSince": "2026-08-25T18:10:40.000Z",
+                "text": "Sample blocker 4",
+                "severity": "CRITICAL"
+              },
+              {
+                "kind": "BLOCKER",
+                "id": "ios-perf-blocker-5",
+                "waitingSince": "2026-08-26T18:10:40.000Z",
+                "text": "Sample blocker 5",
+                "severity": "CRITICAL"
+              },
+              {
+                "kind": "BLOCKER",
+                "id": "ios-perf-blocker-6",
+                "waitingSince": "2026-08-27T18:10:40.000Z",
+                "text": "Sample blocker 6",
+                "severity": "CRITICAL"
+              },
+              {
+                "kind": "BLOCKER",
+                "id": "ios-perf-blocker-7",
+                "waitingSince": "2026-08-28T18:10:40.000Z",
+                "text": "Sample blocker 7",
+                "severity": "CRITICAL"
+              },
+              {
+                "kind": "BLOCKER",
+                "id": "ios-perf-blocker-8",
+                "waitingSince": "2026-08-29T18:10:40.000Z",
+                "text": "Sample blocker 8",
+                "severity": "CRITICAL"
+              }
+            ]
+          },
+          {
+            "id": "new-project-dialog",
+            "title": "New project merged into New session",
+            "lastActivityAt": "2026-12-14T18:10:40.000Z",
+            "hasCoordinator": true,
+            "items": [
+              {
+                "kind": "BLOCKER",
+                "id": "new-project-dialog-blocker-1",
+                "waitingSince": "2026-08-27T18:10:40.000Z",
+                "text": "Confirm the old New project dialog can be removed on every client",
+                "severity": "CRITICAL"
+              }
+            ]
+          },
+          {
+            "id": "werewolf",
+            "title": "Wikids AI game module: Werewolf MVP",
+            "lastActivityAt": "2026-12-11T18:10:40.000Z",
+            "hasCoordinator": true,
+            "items": [
+              {
+                "kind": "BLOCKER",
+                "id": "werewolf-blocker-1",
+                "waitingSince": "2026-09-19T18:10:40.000Z",
+                "text": "Provide the voice provider's API key for the staging stack",
+                "severity": "CRITICAL"
+              },
+              {
+                "kind": "BLOCKER",
+                "id": "werewolf-blocker-2",
+                "waitingSince": "2026-09-20T18:10:40.000Z",
+                "text": "Sample blocker 2",
+                "severity": "CRITICAL"
+              },
+              {
+                "kind": "BLOCKER",
+                "id": "werewolf-blocker-3",
+                "waitingSince": "2026-09-21T18:10:40.000Z",
+                "text": "Sample blocker 3",
+                "severity": "CRITICAL"
+              },
+              {
+                "kind": "BLOCKER",
+                "id": "werewolf-blocker-4",
+                "waitingSince": "2026-09-22T18:10:40.000Z",
+                "text": "Sample blocker 4",
+                "severity": "CRITICAL"
+              },
+              {
+                "kind": "BLOCKER",
+                "id": "werewolf-blocker-5",
+                "waitingSince": "2026-09-23T18:10:40.000Z",
+                "text": "Sample blocker 5",
+                "severity": "CRITICAL"
+              },
+              {
+                "kind": "BLOCKER",
+                "id": "werewolf-blocker-6",
+                "waitingSince": "2026-09-24T18:10:40.000Z",
+                "text": "Sample blocker 6",
+                "severity": "CRITICAL"
+              },
+              {
+                "kind": "BLOCKER",
+                "id": "werewolf-blocker-7",
+                "waitingSince": "2026-09-25T18:10:40.000Z",
+                "text": "Sample blocker 7",
+                "severity": "CRITICAL"
+              }
+            ]
+          },
+          {
+            "id": "wiki-run-failures",
+            "title": "Wiki run failures: show a cause, never the upstream dump",
+            "lastActivityAt": "2026-11-16T18:10:40.000Z",
+            "hasCoordinator": true,
+            "items": [
+              {
+                "kind": "START_REQUEST",
+                "id": "wiki-run-failures-start",
+                "waitingSince": "2026-11-16T18:10:40.000Z",
+                "taskCount": 8
+              }
+            ]
+          },
+          {
+            "id": "macos-sandboxes",
+            "title": "Orbit Cloud macOS sandboxes v1",
+            "lastActivityAt": "2026-12-13T18:10:40.000Z",
+            "hasCoordinator": true,
+            "items": [
+              {
+                "kind": "START_REQUEST",
+                "id": "macos-sandboxes-start",
+                "waitingSince": "2026-12-13T17:10:40.000Z",
+                "taskCount": 14
+              }
+            ]
+          },
+          {
+            "id": "one-ui",
+            "title": "One UI across web, Mac, iPhone and Android",
+            "lastActivityAt": "2026-12-13T18:10:40.000Z",
+            "hasCoordinator": true,
+            "items": [
+              {
+                "kind": "START_REQUEST",
+                "id": "one-ui-start",
+                "waitingSince": "2026-12-13T18:10:40.000Z",
+                "taskCount": 10
+              }
+            ]
+          },
+          {
+            "id": "other-moved-1",
+            "title": "Moved project 1",
+            "lastActivityAt": "2026-12-16T17:10:40.000Z",
+            "hasCoordinator": true,
+            "items": []
+          },
+          {
+            "id": "other-moved-2",
+            "title": "Moved project 2",
+            "lastActivityAt": "2026-12-16T16:10:40.000Z",
+            "hasCoordinator": true,
+            "items": []
+          },
+          {
+            "id": "other-moved-3",
+            "title": "Moved project 3",
+            "lastActivityAt": "2026-12-16T15:10:40.000Z",
+            "hasCoordinator": true,
+            "items": []
+          },
+          {
+            "id": "other-moved-4",
+            "title": "Moved project 4",
+            "lastActivityAt": "2026-12-16T14:10:40.000Z",
+            "hasCoordinator": true,
+            "items": []
+          },
+          {
+            "id": "other-moved-5",
+            "title": "Moved project 5",
+            "lastActivityAt": "2026-12-16T13:10:40.000Z",
+            "hasCoordinator": true,
+            "items": []
+          },
+          {
+            "id": "other-quiet-1",
+            "title": "Quiet project 1",
+            "lastActivityAt": null,
+            "hasCoordinator": true,
+            "items": []
+          },
+          {
+            "id": "other-quiet-2",
+            "title": "Quiet project 2",
+            "lastActivityAt": "2026-12-14T18:10:40.000Z",
+            "hasCoordinator": true,
+            "items": []
+          },
+          {
+            "id": "other-quiet-3",
+            "title": "Quiet project 3",
+            "lastActivityAt": "2026-12-13T18:10:40.000Z",
+            "hasCoordinator": true,
+            "items": []
+          },
+          {
+            "id": "other-quiet-4",
+            "title": "Quiet project 4",
+            "lastActivityAt": "2026-12-12T18:10:40.000Z",
+            "hasCoordinator": true,
+            "items": []
+          },
+          {
+            "id": "other-quiet-5",
+            "title": "Quiet project 5",
+            "lastActivityAt": "2026-12-11T18:10:40.000Z",
+            "hasCoordinator": true,
+            "items": []
+          },
+          {
+            "id": "other-quiet-6",
+            "title": "Quiet project 6",
+            "lastActivityAt": "2026-12-10T18:10:40.000Z",
+            "hasCoordinator": true,
+            "items": []
+          },
+          {
+            "id": "other-quiet-7",
+            "title": "Quiet project 7",
+            "lastActivityAt": "2026-12-09T18:10:40.000Z",
+            "hasCoordinator": true,
+            "items": []
+          },
+          {
+            "id": "other-quiet-8",
+            "title": "Quiet project 8",
+            "lastActivityAt": "2026-12-08T18:10:40.000Z",
+            "hasCoordinator": true,
+            "items": []
+          },
+          {
+            "id": "other-quiet-9",
+            "title": "Quiet project 9",
+            "lastActivityAt": "2026-12-07T18:10:40.000Z",
+            "hasCoordinator": true,
+            "items": []
+          },
+          {
+            "id": "other-quiet-10",
+            "title": "Quiet project 10",
+            "lastActivityAt": "2026-12-06T18:10:40.000Z",
+            "hasCoordinator": true,
+            "items": []
+          },
+          {
+            "id": "other-quiet-11",
+            "title": "Quiet project 11",
+            "lastActivityAt": "2026-12-05T18:10:40.000Z",
+            "hasCoordinator": true,
+            "items": []
+          },
+          {
+            "id": "other-quiet-12",
+            "title": "Quiet project 12",
+            "lastActivityAt": "2026-12-04T18:10:40.000Z",
+            "hasCoordinator": true,
+            "items": []
+          },
+          {
+            "id": "other-quiet-13",
+            "title": "Quiet project 13",
+            "lastActivityAt": "2026-12-03T18:10:40.000Z",
+            "hasCoordinator": true,
+            "items": []
+          },
+          {
+            "id": "other-quiet-14",
+            "title": "Quiet project 14",
+            "lastActivityAt": "2026-12-02T18:10:40.000Z",
+            "hasCoordinator": true,
+            "items": []
+          }
+        ]
+      },
+      "expect": {
+        "state": "NORMAL",
+        "stale": true,
+        "banner": {
+          "text": "Couldn't refresh. Showing what was true at 18:10.",
+          "action": "Retry"
+        },
+        "headline": "19 things needed you, across 6 projects.",
+        "subline": null,
+        "chips": null,
+        "groups": [
+          {
+            "group": "UNDER_WAY",
+            "title": "Work already under way",
+            "note": "blockers, questions, merges and other items on running projects · longest wait first",
+            "count": 16,
+            "rows": [
+              {
+                "kind": "BLOCKER",
+                "projectId": "ios-perf",
+                "itemId": "ios-perf-blocker-1",
+                "kindLabel": "BLOCKER",
+                "question": "Allow background refresh on cellular data?",
+                "context": "iOS client performance and memory · Critical · 116d",
+                "more": "+7 more blockers on this project",
+                "moreCount": 7,
+                "button": "Open blocker ›",
+                "buttonCompact": "Open ›",
+                "target": {
+                  "surface": "PROJECT_PAGE",
+                  "projectId": "ios-perf",
+                  "anchor": "blocker-ios-perf-blocker-1"
+                },
+                "secondary": "Reply to coordinator",
+                "secondaryTarget": {
+                  "surface": "COORDINATOR",
+                  "projectId": "ios-perf",
+                  "intent": null
+                }
+              },
+              {
+                "kind": "BLOCKER",
+                "projectId": "new-project-dialog",
+                "itemId": "new-project-dialog-blocker-1",
+                "kindLabel": "BLOCKER",
+                "question": "Confirm the old New project dialog can be removed on every client",
+                "context": "New project merged into New session · Critical · 111d",
+                "more": null,
+                "moreCount": 0,
+                "button": "Open blocker ›",
+                "buttonCompact": "Open ›",
+                "target": {
+                  "surface": "PROJECT_PAGE",
+                  "projectId": "new-project-dialog",
+                  "anchor": "blocker-new-project-dialog-blocker-1"
+                },
+                "secondary": "Reply to coordinator",
+                "secondaryTarget": {
+                  "surface": "COORDINATOR",
+                  "projectId": "new-project-dialog",
+                  "intent": null
+                }
+              },
+              {
+                "kind": "BLOCKER",
+                "projectId": "werewolf",
+                "itemId": "werewolf-blocker-1",
+                "kindLabel": "BLOCKER",
+                "question": "Provide the voice provider's API key for the staging stack",
+                "context": "Wikids AI game module: Werewolf MVP · Critical · 88d",
+                "more": "+6 more blockers on this project",
+                "moreCount": 6,
+                "button": "Open blocker ›",
+                "buttonCompact": "Open ›",
+                "target": {
+                  "surface": "PROJECT_PAGE",
+                  "projectId": "werewolf",
+                  "anchor": "blocker-werewolf-blocker-1"
+                },
+                "secondary": "Reply to coordinator",
+                "secondaryTarget": {
+                  "surface": "COORDINATOR",
+                  "projectId": "werewolf",
+                  "intent": null
+                }
+              }
+            ],
+            "showAll": null
+          },
+          {
+            "group": "NOT_STARTED",
+            "title": "Not started yet",
+            "note": "Start requests · longest wait first",
+            "count": 3,
+            "rows": [
+              {
+                "kind": "START_REQUEST",
+                "projectId": "wiki-run-failures",
+                "itemId": "wiki-run-failures-start",
+                "kindLabel": "START",
+                "question": "Start \"Wiki run failures: show a cause, never the upstream dump\"?",
+                "context": "8 tasks · requested 30d ago",
+                "more": null,
+                "moreCount": 0,
+                "button": "Review start ›",
+                "buttonCompact": "Review ›",
+                "target": {
+                  "surface": "COORDINATOR",
+                  "projectId": "wiki-run-failures",
+                  "intent": "start-project"
+                },
+                "secondary": "Reply to coordinator",
+                "secondaryTarget": {
+                  "surface": "COORDINATOR",
+                  "projectId": "wiki-run-failures",
+                  "intent": null
+                }
+              },
+              {
+                "kind": "START_REQUEST",
+                "projectId": "macos-sandboxes",
+                "itemId": "macos-sandboxes-start",
+                "kindLabel": "START",
+                "question": "Start \"Orbit Cloud macOS sandboxes v1\"?",
+                "context": "14 tasks · requested 3d ago",
+                "more": null,
+                "moreCount": 0,
+                "button": "Review start ›",
+                "buttonCompact": "Review ›",
+                "target": {
+                  "surface": "COORDINATOR",
+                  "projectId": "macos-sandboxes",
+                  "intent": "start-project"
+                },
+                "secondary": "Reply to coordinator",
+                "secondaryTarget": {
+                  "surface": "COORDINATOR",
+                  "projectId": "macos-sandboxes",
+                  "intent": null
+                }
+              },
+              {
+                "kind": "START_REQUEST",
+                "projectId": "one-ui",
+                "itemId": "one-ui-start",
+                "kindLabel": "START",
+                "question": "Start \"One UI across web, Mac, iPhone and Android\"?",
+                "context": "10 tasks · requested 3d ago",
+                "more": null,
+                "moreCount": 0,
+                "button": "Review start ›",
+                "buttonCompact": "Review ›",
+                "target": {
+                  "surface": "COORDINATOR",
+                  "projectId": "one-ui",
+                  "intent": "start-project"
+                },
+                "secondary": "Reply to coordinator",
+                "secondaryTarget": {
+                  "surface": "COORDINATOR",
+                  "projectId": "one-ui",
+                  "intent": null
+                }
+              }
+            ],
+            "showAll": null
+          }
+        ],
+        "rest": null,
+        "closing": "Can't say whether anything else is asking for you.",
+        "checked": "Last checked 18:10"
+      }
+    },
+    {
+      "case": "failed: nothing needed you",
+      "covers": [
+        "failed",
+        "headlinePast",
+        "zero"
+      ],
+      "input": {
+        "now": "2026-12-16T18:10:40.000Z",
+        "checkedAt": "2026-12-16T18:10:00.000Z",
+        "refreshFailed": true,
+        "checkedClock": "18:10",
+        "projects": [
+          {
+            "id": "other-moved-1",
+            "title": "Moved project 1",
+            "lastActivityAt": "2026-12-16T17:10:40.000Z",
+            "hasCoordinator": true,
+            "items": []
+          },
+          {
+            "id": "other-quiet-1",
+            "title": "Quiet project 1",
+            "lastActivityAt": null,
+            "hasCoordinator": true,
+            "items": []
+          }
+        ]
+      },
+      "expect": {
+        "state": "ZERO",
+        "stale": true,
+        "banner": {
+          "text": "Couldn't refresh. Showing what was true at 18:10.",
+          "action": "Retry"
+        },
+        "headline": "Nothing needed you.",
+        "subline": null,
+        "chips": null,
+        "groups": [],
+        "rest": null,
+        "closing": "Can't say whether anything else is asking for you.",
+        "checked": "Last checked 18:10"
+      }
+    }
+  ]
+}
