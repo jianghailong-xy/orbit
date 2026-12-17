@@ -384,9 +384,9 @@ final class SessionFolderPageWiringTests: XCTestCase {
         XCTAssertTrue(workspaceList.contains("app.folderColumn?.agentID ?? app.selectedAgentID"),
                       "a folder column resolves its own workspace")
 
-        let macHeader = try slice(agents, from: "private var macListHeader: some View {", to: "private var scopeMenu: some View {")
-        XCTAssertTrue(macHeader.contains("if let folder {\n                macFolderHead(folder, leadingPadding: headerLeading)"),
-                      "the unified Mac header swaps only its top row for a folder")
+        let macHeader = try slice(agents, from: "@ViewBuilder private var macListHead: some View {", to: "private var scopeMenu: some View {")
+        XCTAssertTrue(macHeader.contains("if let folder {\n            macFolderHead(folder)"),
+                      "the unified Mac header swaps only its top row (on the window bar) for a folder")
         XCTAssertTrue(macHeader.contains("app.startComposingSession(inFolder: folder.folderID, of: agent.id)"),
                       "the shared New session button files into the open folder on macOS")
         XCTAssertTrue(macHeader.contains("app.leaveFolder(folder.folderID)"),

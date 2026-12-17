@@ -181,29 +181,34 @@ final class TailPinningWiringTests: XCTestCase {
         XCTAssertTrue(title.contains("Button { openSettings(session) }"), "the title opens the session's settings")
         XCTAssertTrue(title.contains(".buttonStyle(.plain)"), "and looks the same hovered as at rest")
         let band = try section(source, from: "private func transcriptAndBand(", to: "private func composerBand(")
-        XCTAssertTrue(band.contains("macHeader.padding(.bottom, Self.headerFade)"),
+        XCTAssertTrue(band.contains(".safeAreaInset(edge: .top, spacing: 0) {\n                        macHeaderFade"),
                       "the first message starts below the fade, not under it")
+        let fade = try section(source, from: "private var macHeaderFade: some View {", to: "private static let headerFade")
+        XCTAssertTrue(fade.contains(".frame(height: Self.headerFade)"), "the fade's room is the web's 16")
         XCTAssertTrue(source.contains("private static let headerFade: CGFloat = 16"), "the web's 16px fade")
     }
 
-    /// On macOS, `macHeader` is mounted as a top safe-area inset over `transcript` with a
-    /// within-window frosted glass backdrop (`MacFrostedHeaderBackdrop` / `NSVisualEffectView`
-    /// `.withinWindow` + faded `maskImage`) so scrolled transcript rows blur and fade softly
-    /// beneath the title row instead of bleeding unblurred behind transparent header text.
+    /// On macOS, `macHeader` sits on the window bar above the conversation's card (project "macOS one window bar"),
+    /// and the card's top carries a top safe-area inset over `transcript` with a within-window frosted glass fade
+    /// (`MacFrostedHeaderBackdrop` / `NSVisualEffectView` `.withinWindow` + faded `maskImage`) so scrolled transcript
+    /// rows blur and fade softly out under the card's top edge instead of being cut at it.
     func testTheMacHeaderDrawsFrostedGlassOverSafeAreaInset() throws {
         let source = try source("src/macos/OrbitApp/Sources/OrbitApp/Views/Console/ConsoleView.swift")
         let band = try section(source, from: "private func transcriptAndBand(", to: "private func composerBand(")
         XCTAssertTrue(band.contains(".safeAreaInset(edge: .top, spacing: 0)"),
-                      "macHeader sits in a top safe-area inset over the scrolling transcript")
-        let header = try section(source, from: "@ViewBuilder private var macHeader: some View {", to: "private static let headerFade")
-        XCTAssertTrue(header.contains("MacFrostedHeaderBackdrop("),
-                      "macHeader paints a frosted glass backdrop behind the title row")
-        XCTAssertTrue(header.contains(".padding(.bottom, -Self.headerFade)"),
-                      "the backdrop feathers below the header row across headerFade")
-        XCTAssertTrue(header.contains(".ignoresSafeArea(edges: .top)"),
-                      "the backdrop extends through any top safe area so scrolled rows never peek above the header")
-        XCTAssertTrue(header.contains(".allowsHitTesting(false)"),
-                      "the feather overhang never intercepts clicks on transcript rows")
+                      "the fade sits in a top safe-area inset over the scrolling transcript")
+        let header = try section(source, from: "@ViewBuilder private var macHeader: some View {", to: "private var macHeaderFade: some View {")
+        XCTAssertTrue(header.contains(".macWindowBarHead(leading: OrbitTokens.Space.paneGutter)"),
+                      "macHeader sits on the window bar, above the card the transcript scrolls in")
+        XCTAssertFalse(header.contains("MacFrostedHeaderBackdrop("),
+                       "the title row is on the grey bar, with no backdrop of its own")
+        let fade = try section(source, from: "private var macHeaderFade: some View {", to: "private static let headerFade")
+        XCTAssertTrue(fade.contains("MacFrostedHeaderBackdrop("),
+                      "the card's top paints a frosted glass fade over scrolled rows")
+        XCTAssertTrue(fade.contains("fadeHeight: Self.headerFade"),
+                      "the backdrop feathers out across headerFade")
+        XCTAssertTrue(fade.contains(".allowsHitTesting(false)"),
+                      "the fade never intercepts clicks on transcript rows")
         let blur = try section(source, from: "private struct MacWithinWindowBlurView:", to: "\n#endif")
         XCTAssertTrue(blur.contains("view.blendingMode = .withinWindow"),
                       "blends in-window scrolling content rather than the desktop behind the window")

@@ -585,6 +585,10 @@ struct SessionProjectPage: View {
     /// title bar's button: folds the column (`✕`, web `Hide project sessions`). The docked column has
     /// no ✕ (owner 2026-12-15).
     var onClose: (() -> Void)? = nil
+    #if os(macOS)
+    /// Docked: the column's head stands on the window bar above its card; floating, it heads the card.
+    @Environment(\.macRightCardHeadOnBar) private var headOnBar
+    #endif
 
     #if os(iOS)
     @State private var rowSwipe = RowSwipeState()
@@ -759,9 +763,15 @@ struct SessionProjectPage: View {
         .orbitRevealSurface()
         .orbitListSelectionByRows()
         .environment(\.orbitListRowHorizontalInset, OrbitTokens.Space.sessionColGutter)
-        .background(OrbitTokens.Palette.bgBase)
+        // Not into the top safe area: windowed, that is the window bar's band, where the docked column's head sits.
+        .background(OrbitTokens.Palette.bgBase, ignoresSafeAreaEdges: [])
         .safeAreaInset(edge: .top, spacing: 0) {
-            macColumnHeader
+            if !headOnBar { macColumnHeader }
+        }
+        // Docked, the head stands on the window bar above the card, outside the list's frame so no scrolled row
+        // shows through it.
+        .macWindowBarHeadAbove {
+            if headOnBar { macColumnHeader }
         }
         #endif
         #if os(iOS)
@@ -1229,9 +1239,7 @@ struct SessionProjectPage: View {
                     .padding(.trailing, -6)
             }
         }
-        .frame(height: MacChromeLayout.panelHeaderHeight)
-        .padding(.horizontal, OrbitTokens.Space.sessionColGutter)
-        .background(OrbitTokens.Palette.bgBase)
+        .modifier(MacProjectColumnHeadPlacement(onBar: headOnBar))
     }
     #endif
 
@@ -1771,6 +1779,27 @@ private struct MacProjectColumnHeaderIconButton: View {
         .onHover { hovering = $0 }
         .help(label)
         .accessibilityLabel(label)
+    }
+}
+#endif
+
+#if os(macOS)
+/// Where the project sessions column's head stands: docked, on the window bar above the column's card
+/// (`macWindowBarHead`); floating over a narrow conversation, as the card's own first row, as before the bar.
+private struct MacProjectColumnHeadPlacement: ViewModifier {
+    let onBar: Bool
+
+    func body(content: Content) -> some View {
+        if onBar {
+            content
+                .padding(.trailing, OrbitTokens.Space.sessionColGutter)
+                .macWindowBarHead(leading: OrbitTokens.Space.sessionColGutter)
+        } else {
+            content
+                .frame(height: MacChromeLayout.panelHeaderHeight)
+                .padding(.horizontal, OrbitTokens.Space.sessionColGutter)
+                .background(OrbitTokens.Palette.bgBase)
+        }
     }
 }
 #endif

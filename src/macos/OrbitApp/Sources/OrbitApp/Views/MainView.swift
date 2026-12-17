@@ -168,12 +168,15 @@ struct MainView: View {
             // card), beside one white rounded panel holding the section's list and detail (`MacPagePanel`, which keeps
             // the page mounted under a task opened over it).
             //
-            // When collapsed, the left drawer glides to the web's icon rail (`CollapsedSidebarRail`, board
-            // docs/mocks/macos-collapsed-rail Ⓐ): 80pt while the traffic lights show, so they sit on canvas above the
-            // rail, and the web's 56pt in fullscreen. Settings has no rail on the web: there the drawer glides to 0pt
-            // while `MacPagePanel` stays an invariant 8pt-framed, 12pt-rounded card (gliding only its leading margin
-            // 0 -> 8pt), and `[◧]` anchors beside the traffic lights (or at x=20pt in fullscreen) on the universal
-            // center_y = 30pt horizon unless the drawer is peeking.
+            // One window bar (project "macOS one window bar", layout A): the 44pt band from y = 8 to 52pt is grey
+            // canvas across the whole window. The traffic lights and each column's head sit on it (center_y = 30pt);
+            // every white card starts under it at y = 52pt (`MacChromeLayout.panelTop`).
+            //
+            // When collapsed, the left drawer glides to the web's 56pt icon rail (`CollapsedSidebarRail`), windowed
+            // and fullscreen alike: the lights reach past it onto the bar, never over a white card. Settings has no
+            // rail on the web: there the drawer glides to 0pt while `MacPagePanel` keeps its 8pt canvas frame (gliding
+            // only its leading margin 0 -> 8pt), and `[◧]` anchors beside the traffic lights (or at x=20pt in
+            // fullscreen) on the bar unless the drawer is peeking.
             let sidebarOpen = columnVisibility == .all
             let railShown = !sidebarOpen && !inSettings
             let railWidth = MacChromeLayout.railWidth(fullScreen: macWindowFullScreen)
@@ -260,6 +263,10 @@ struct MainView: View {
             .background(OrbitTokens.Palette.canvas.ignoresSafeArea())
             .environment(\.macWindowFullScreen, macWindowFullScreen)
             .environment(\.macSidebarCollapsed, !sidebarOpen && !railShown)
+            .environment(\.macWindowBarLeadingClearance,
+                         MacChromeLayout.windowBarLeadingClearance(railShown: railShown,
+                                                                   collapsed: !sidebarOpen && !railShown,
+                                                                   fullScreen: macWindowFullScreen))
             .onChange(of: model.selectedSection) { old, now in
                 // "Back to Orbit" returns to what was showing when Settings (or one of its machines) opened.
                 let was = old == .settings || old == .runners
@@ -1051,19 +1058,6 @@ enum MacChromeLayout {
     /// The open sidebar's top row (`[🔍] [◧]`), level with the traffic lights: window chrome, so it keeps its
     /// size at every text size.
     static let sidebarTopRowHeight: CGFloat = 44
-    /// Where the web's page starts inside the framed card: the panel's 1pt edge and the page's 24pt top padding
-    /// (`.page`, the session column), 33pt down the window. The web draws its page heads there, under the traffic
-    /// lights' horizon rather than on it, so a page whose web head is a padded page starts its head at this inset
-    /// (project "macOS client matches the web", task 35BppJGi).
-    static let webPageTop: CGFloat = 25
-
-    /// How far the 44pt band reaches above and below a head row of `rowHeight` it is centred on. A head padded by
-    /// minus this keeps the band's height and centre but takes only the row's height in its stack, so the head sits on
-    /// the web's line and the rows under it keep the web's spacing.
-    static func bandOverhang(onRow rowHeight: CGFloat) -> CGFloat {
-        (panelHeaderHeight - rowHeight) / 2
-    }
-
     /// The web's sidebar as it opens: `DEFAULT_SIDEBAR_WIDTH` (src/web/src/lib/sidebarWidth.ts), which the app's rail
     /// and the Settings nav take at run time over `.app-nav`'s 264 (`OrbitTokens.Sidebar.width`). With it the panel
     /// starts where the web's does, 280 across the window, so the session list's day head and titles are on the
@@ -1089,50 +1083,59 @@ enum MacChromeLayout {
     /// `< folderName  Open ⌄  ⋯` has comfortable room beside `● ● ●  [◧]` without truncating.
     /// Not needed in fullscreen, where no traffic lights exist and collapsed leading clearance is only 48pt.
     static let collapsedAgentsListExtraWidth: CGFloat = 64
-    /// Width of the collapsed icon rail while the traffic lights show (x 14…66pt): wide enough that they sit on canvas
-    /// 14pt clear of the panel, the middle light over the rail's icon column (board macos-collapsed-rail Ⓐ). In
-    /// fullscreen there are no lights and the rail is the web's 56pt (`.app-nav.collapsed`).
-    static let railWidthWindowed: CGFloat = 80
-
+    /// Width of the collapsed icon rail: the web's 56pt (`.app-nav.collapsed`) windowed and fullscreen alike. The
+    /// traffic lights (x 13…67pt) reach past it, but they sit on the grey window bar above the panels (y 8…52pt),
+    /// so no light ever overlaps a white panel (project "macOS one window bar", layout A).
     static func railWidth(fullScreen: Bool) -> CGFloat {
-        fullScreen ? OrbitTokens.Sidebar.collapsedWidth : railWidthWindowed
+        OrbitTokens.Sidebar.collapsedWidth
+    }
+
+    /// The window bar: the 44pt grey band on the canvas from y = 8 to 52pt, centred on `horizonCenterY`. The traffic
+    /// lights and each column's head row sit on it; every white panel card starts below it, at `panelTop`. It is window
+    /// chrome, so it keeps its height at every text size.
+    static let windowBarHeight: CGFloat = 44
+    /// Window top-down Y of every white panel card's top edge (8pt canvas + the 44pt window bar).
+    static let panelTop: CGFloat = 52
+    /// Window top-down Y of the window bar's top edge: the canvas above it. Window chrome, so it keeps its 8pt at every
+    /// text size, where the panels' side and bottom gaps (`OrbitTokens.Space.panelGap`) grow and shrink with ⌘+ / ⌘−.
+    static let windowBarTop: CGFloat = panelTop - windowBarHeight
+    /// Right edge of the traffic lights (centres 20/40/60, 14pt wide).
+    static let trafficLightsMaxX: CGFloat = 67
+
+    /// How far into the panel (from its leading edge) the leftmost column's window-bar row must start to clear the
+    /// chrome sharing that column's bar segment:
+    /// - Rail shown, windowed: the traffic lights reach 11pt past the 56pt rail, so the row starts where the
+    ///   collapsed toggle would, x = 78pt (22pt into the panel).
+    /// - Collapsed to 0pt (Settings), the reopen toggle (and the lights when windowed) share the segment:
+    ///   `collapsedHeaderLeadingWindowed` / `collapsedHeaderLeadingFullScreen`.
+    /// - Sidebar open, or the rail in fullscreen: nothing to clear.
+    static func windowBarLeadingClearance(railShown: Bool, collapsed: Bool, fullScreen: Bool) -> CGFloat {
+        if collapsed {
+            return fullScreen ? collapsedHeaderLeadingFullScreen : collapsedHeaderLeadingWindowed
+        }
+        if railShown && !fullScreen {
+            return toggleLeadingWindowed - railWidth(fullScreen: false)
+        }
+        return 0
     }
 
     static func toggleLeading(fullScreen: Bool) -> CGFloat {
         fullScreen ? toggleLeadingFullScreen : toggleLeadingWindowed
     }
 
-    static func headerLeading(
-        collapsed: Bool,
-        fullScreen: Bool,
-        natural: CGFloat = OrbitTokens.Space.paneGutter
-    ) -> CGFloat {
-        guard collapsed else { return natural }
-        let clearance = fullScreen ? collapsedHeaderLeadingFullScreen : collapsedHeaderLeadingWindowed
-        return max(natural, clearance)
-    }
-
-    /// Extra leading padding for Row 1 of a centered max-width page (`MacProjectsPage`, `ProjectDetailPane`,
-    /// `SettingsMacContent`) so it clears `[◧]` (and `● ● ●` when windowed) on narrow windows without shifting
-    /// when the centered column already starts past the chrome on wide displays.
-    static func centeredRowExtraLeading(
-        collapsed: Bool,
-        fullScreen: Bool,
+    /// Where a centered max-width page's column starts inside its panel: its side padding, then half of what the
+    /// panel has past `maxColumnWidth`. A window-bar head (`macWindowBarHead`) of such a page passes this as its
+    /// leading (and trailing) inset, so the head sits over the column on wide windows and moves only as far as the
+    /// lights and the toggle need on narrow ones, never past the column's start plus that clearance.
+    static func centeredColumnLeading(
         containerWidth: CGFloat,
         maxColumnWidth: CGFloat,
         horizontalPadding: CGFloat,
         innerLeading: CGFloat = 0
     ) -> CGFloat {
-        guard collapsed else { return 0 }
-        let clearance = fullScreen ? collapsedHeaderLeadingFullScreen : collapsedHeaderLeadingWindowed
-        let naturalLeft: CGFloat
-        if containerWidth > 0 {
-            let innerWidth = max(0, containerWidth - 2 * horizontalPadding)
-            naturalLeft = horizontalPadding + max(0, (innerWidth - maxColumnWidth) / 2) + innerLeading
-        } else {
-            naturalLeft = horizontalPadding + innerLeading
-        }
-        return max(0, clearance - naturalLeft)
+        guard containerWidth > 0 else { return horizontalPadding + innerLeading }
+        let innerWidth = max(0, containerWidth - 2 * horizontalPadding)
+        return horizontalPadding + max(0, (innerWidth - maxColumnWidth) / 2) + innerLeading
     }
 }
 
@@ -1261,6 +1264,178 @@ extension EnvironmentValues {
 
 extension Notification.Name {
     static let orbitToggleMacSidebar = Notification.Name("orbit.toggleMacSidebar")
+}
+
+private struct MacWindowBarLeadingClearanceKey: EnvironmentKey {
+    static let defaultValue: CGFloat = 0
+}
+
+extension EnvironmentValues {
+    /// How far into the panel the leftmost column's window-bar row must start to clear the traffic lights and the
+    /// sidebar toggle (`MacChromeLayout.windowBarLeadingClearance`). It knows about the rail, which
+    /// `macSidebarCollapsed` (and the padding it drives) does not.
+    var macWindowBarLeadingClearance: CGFloat {
+        get { self[MacWindowBarLeadingClearanceKey.self] }
+        set { self[MacWindowBarLeadingClearanceKey.self] = newValue }
+    }
+}
+
+/// Says a column drew its head on the window bar (`macWindowBarHead`), so `macWindowBarColumn` lets it start there.
+struct MacWindowBarHeadKey: PreferenceKey {
+    static let defaultValue = false
+    static func reduce(value: inout Bool, nextValue: () -> Bool) { value = value || nextValue() }
+}
+
+/// A column's head row on the window bar: 44pt high, centred on y = 30pt above the column's white card, at the
+/// column's leading inset. The leftmost column passes `leftmost: true` to clear the traffic lights and the sidebar
+/// toggle where they share its bar segment.
+private struct MacWindowBarHead: ViewModifier {
+    @Environment(\.macWindowBarLeadingClearance) private var clearance
+    let leading: CGFloat
+    let leftmost: Bool
+
+    func body(content: Content) -> some View {
+        content
+            .padding(.leading, leftmost ? max(leading, clearance) : leading)
+            .frame(height: MacChromeLayout.windowBarHeight)
+            // Behind the head's content: lets its controls hear clicks through the title bar, and its empty space
+            // still move the window (`MacWindowBarDragView`).
+            .background(MacWindowBarDragArea())
+            // A scroll view or form below the head reaches up under the window bar on macOS, and as the later sibling
+            // it would draw over the head and take its clicks: the head stands in front, on the bar's own grey, so
+            // nothing scrolled up under it shows through.
+            .background(OrbitTokens.Palette.canvas, ignoresSafeAreaEdges: [])
+            .zIndex(1)
+            .preference(key: MacWindowBarHeadKey.self, value: true)
+    }
+}
+
+/// What stands behind a head on the window bar (`MacWindowBarHead`). AppKit's title bar lies over the bar's 52pt (the
+/// unified toolbar the window keeps for that height) and takes every click there, so a button in a head would never
+/// hear its click. Where one of these views lies, the title bar lets the click through to the page
+/// (`MacWindowBarClickThrough`): the head's controls get it, and a press on the head's empty space lands here and moves
+/// the window, as the title bar's would; a double-click does what the title bar's does (Desktop & Dock settings).
+final class MacWindowBarDragView: NSView {
+    private static let all = NSHashTable<MacWindowBarDragView>.weakObjects()
+
+    override var mouseDownCanMoveWindow: Bool { true }
+
+    override func viewDidMoveToWindow() {
+        super.viewDidMoveToWindow()
+        if window != nil {
+            Self.all.add(self)
+            MacWindowBarClickThrough.install()
+        } else {
+            Self.all.remove(self)
+        }
+    }
+
+    override func mouseDown(with event: NSEvent) {
+        guard let window else { return }
+        guard event.clickCount == 2 else {
+            window.performDrag(with: event)
+            return
+        }
+        switch UserDefaults.standard.string(forKey: "AppleActionOnDoubleClick") {
+        case "Minimize": window.performMiniaturize(nil)
+        case "None": break
+        default: window.performZoom(nil)
+        }
+    }
+
+    /// Whether a head on the window bar stands at `point` (window coordinates) in `window`.
+    static func covers(_ point: NSPoint, in window: NSWindow) -> Bool {
+        all.allObjects.contains { view in
+            view.window === window && !view.isHiddenOrHasHiddenAncestor
+                && view.convert(view.bounds, to: nil).contains(point)
+        }
+    }
+}
+
+private struct MacWindowBarDragArea: NSViewRepresentable {
+    func makeNSView(context: Context) -> MacWindowBarDragView { MacWindowBarDragView() }
+    func updateNSView(_ nsView: MacWindowBarDragView, context: Context) {}
+}
+
+/// Lets a click on the window bar through AppKit's title bar to a head standing there (`MacWindowBarDragView`); the
+/// title bar's own controls (the traffic lights) keep theirs, and the rest of the bar stays the title bar's. Added once
+/// to `NSTitlebarContainerView`, the view that holds the title bar and its toolbar over a full-size content view.
+enum MacWindowBarClickThrough {
+    private static var installed = false
+
+    static func install() {
+        guard !installed else { return }
+        installed = true
+        let selector = #selector(NSView.hitTest(_:))
+        guard let cls = NSClassFromString("NSTitlebarContainerView"),
+              let inherited = class_getInstanceMethod(cls, selector) else { return }
+        typealias HitTest = @convention(c) (NSView, Selector, NSPoint) -> NSView?
+        let original = unsafeBitCast(method_getImplementation(inherited), to: HitTest.self)
+        let hitTest: @convention(block) (NSView, NSPoint) -> NSView? = { container, point in
+            let hit = original(container, selector, point)
+            guard let hit, let window = container.window, let frame = container.superview else { return hit }
+            var view: NSView? = hit
+            while let current = view, current !== container {
+                if current is NSControl { return hit }
+                view = current.superview
+            }
+            return MacWindowBarDragView.covers(frame.convert(point, to: nil), in: window) ? nil : hit
+        }
+        let imp = imp_implementationWithBlock(hitTest)
+        // Its own method when it has one; otherwise one added to it alone, never NSView's for every view.
+        if !class_addMethod(cls, selector, imp, method_getTypeEncoding(inherited)) {
+            method_setImplementation(inherited, imp)
+        }
+    }
+}
+
+/// One column of a white panel whose card starts at `MacChromeLayout.panelTop` while the column's frame starts on the
+/// window bar 44pt higher: a column that heads itself with `macWindowBarHead` keeps that band for its head; any other
+/// column starts at the card's top, so nothing of it is drawn on the bar.
+private struct MacWindowBarColumn: ViewModifier {
+    @State private var headOnBar = false
+
+    func body(content: Content) -> some View {
+        content
+            .padding(.top, headOnBar ? 0 : MacChromeLayout.windowBarHeight)
+            .onPreferenceChange(MacWindowBarHeadKey.self) { headOnBar = $0 }
+    }
+}
+
+extension View {
+    /// Places this row on the window bar above its column (see `MacWindowBarHead`).
+    func macWindowBarHead(leading: CGFloat, leftmost: Bool = false) -> some View {
+        modifier(MacWindowBarHead(leading: leading, leftmost: leftmost))
+    }
+
+    /// Lets this column's `macWindowBarHead` sit on the window bar, and starts it at the card's top otherwise.
+    func macWindowBarColumn() -> some View {
+        modifier(MacWindowBarColumn())
+    }
+
+    /// Stacks a window-bar head row (`macWindowBarHead`) above this view, outside its frame: a scroll view's rows then
+    /// never scroll under the head on the bar.
+    func macWindowBarHeadAbove<Head: View>(@ViewBuilder _ head: () -> Head) -> some View {
+        VStack(spacing: 0) {
+            // In front of the scroll view, which reaches up under the bar (see `MacWindowBarHead`).
+            head().zIndex(1)
+            self
+        }
+    }
+}
+
+/// The clip of a white panel whose columns may head themselves on the window bar: the 44pt bar band above the card,
+/// and the card itself (12pt continuous corners) from `MacChromeLayout.windowBarHeight` down.
+struct MacWindowBarPanelShape: Shape {
+    var radius: CGFloat = OrbitTokens.Radius.panel
+
+    func path(in rect: CGRect) -> Path {
+        let bar = min(MacChromeLayout.windowBarHeight, rect.height)
+        let band = Path(CGRect(x: rect.minX, y: rect.minY, width: rect.width, height: bar))
+        let card = RoundedRectangle(cornerRadius: radius, style: .continuous)
+            .path(in: CGRect(x: rect.minX, y: rect.minY + bar, width: rect.width, height: rect.height - bar))
+        return band.union(card)
+    }
 }
 
 /// A sidebar row's icon (`.tp-ico`): 16pt, grey, the brand colour on the selected row.
@@ -2017,13 +2192,16 @@ struct MacPagePanel: View {
                 SectionContent(section: section)
                     .frame(maxHeight: .infinity)
             }
+            .macWindowBarColumn()
             // The list gives way to the task panel: what no longer fits is cut at its right edge, as the web's is.
             .frame(minWidth: 0, maxWidth: .infinity, alignment: .leading)
-            // Inside the card's four 12pt corners, from its top, as `page` lays out every other list.
-            .clipShape(RoundedRectangle(cornerRadius: OrbitTokens.Radius.panel, style: .continuous))
-            .padding(.top, OrbitTokens.Space.panelGap)
+            // Inside the card's four 12pt corners, from the window bar, as `page` lays out every other list.
+            .clipShape(MacWindowBarPanelShape(radius: OrbitTokens.Radius.panel))
+            .padding(.top, MacChromeLayout.windowBarTop)
             .background { panelCard }
             SectionDetail(section: section)
+                // Under the window bar: the panel's top bar keeps its place 8 above its card, as before the bar.
+                .padding(.top, MacChromeLayout.windowBarHeight)
                 .frame(width: taskPanelWidth)
                 .frame(maxHeight: .infinity)
                 .layoutPriority(1)
@@ -2053,7 +2231,7 @@ struct MacPagePanel: View {
                     .strokeBorder(OrbitTokens.Palette.borderSubtle, lineWidth: 1)
             )
             .shadow(color: .black.opacity(0.04), radius: 1, y: 1)
-            .padding(.top, OrbitTokens.Space.panelGap)
+            .padding(.top, MacChromeLayout.panelTop)
             .ignoresSafeArea(.container, edges: .top)
     }
 
@@ -2153,6 +2331,7 @@ struct MacPagePanel: View {
                                 .frame(maxHeight: .infinity)
                         }
                     }
+                    .macWindowBarColumn()
                     .frame(width: detail && !scheduleColumn ? width : nil)
                     .frame(minWidth: detail && !scheduleColumn ? nil : 0,
                            maxWidth: detail && !scheduleColumn ? nil : .infinity)
@@ -2162,8 +2341,11 @@ struct MacPagePanel: View {
                         ListColumnDivider(width: Binding(get: { width },
                                                          set: { listWidths[section] = max(range.min, ($0 - extraListWidth) / OrbitTextScale.shared.factor) }),
                                           range: (OrbitTextScale.points(range.min) + extraListWidth)...(OrbitTextScale.points(range.max) + extraListWidth))
+                            // The line runs down the card, not across the window bar above it.
+                            .padding(.top, MacChromeLayout.windowBarHeight)
                     }
                     SectionDetail(section: section)
+                        .macWindowBarColumn()
                         .accessibilityHidden(filePreviewExpanded || (model.taskOverPageID != nil && !dockedTask))
                         .frame(minWidth: 0, maxWidth: .infinity, maxHeight: .infinity)
                         .frame(width: filePreviewExpanded ? 0 : nil)
@@ -2178,9 +2360,10 @@ struct MacPagePanel: View {
             .frame(minWidth: filePreviewExpanded && !pageOnly ? nil : 0,
                    maxWidth: filePreviewExpanded && !pageOnly ? nil : .infinity,
                    maxHeight: .infinity, alignment: .leading)
-            // Content and column dividers always clip cleanly inside all four 12pt rounded corners of the card.
-            .clipShape(RoundedRectangle(cornerRadius: panelRadius, style: .continuous))
-            .background { MacPanelSurface(radius: panelRadius) }
+            // Content and column dividers clip cleanly inside all four 12pt rounded corners of the card, which starts
+            // under the window bar (y = 52pt); a column's head row may sit on the bar above it (`macWindowBarHead`).
+            .clipShape(MacWindowBarPanelShape(radius: panelRadius))
+            .background { MacPanelSurface(radius: panelRadius).padding(.top, MacChromeLayout.windowBarHeight) }
 
             if scheduleColumn {
                 MacRightSidebarDocked(sizing: .resizable(width: scheduleInspectorWidthBinding, range: 320...1400),
@@ -2208,9 +2391,12 @@ struct MacPagePanel: View {
                         onExpandedChange: { model.macFilePreviewExpanded = $0 },
                         onClose: filePreviewOnClose
                     )
+                    // Its own stretch of the window bar above it, as a docked card's (`MacRightSidebarDocked`).
+                    .environment(\.macRightCardHeadOnBar, true)
+                    .macWindowBarColumn()
                     .frame(minWidth: 0, maxWidth: .infinity, maxHeight: .infinity)
-                    .clipShape(RoundedRectangle(cornerRadius: panelRadius, style: .continuous))
-                    .background { MacPanelSurface(radius: panelRadius) }
+                    .clipShape(MacWindowBarPanelShape(radius: panelRadius))
+                    .background { MacPanelSurface(radius: panelRadius).padding(.top, MacChromeLayout.windowBarHeight) }
                 } else {
                     let maxDocked = CGFloat(max(FilePreviewLogic.columnMinWidth, layout.maxDockedWidth))
                     let widthBinding = Binding<CGFloat>(
@@ -2401,7 +2587,7 @@ struct MacPagePanel: View {
                 overlayDetailWidth = nil
             }
         }
-        .padding(.top, panelInset)
+        .padding(.top, MacChromeLayout.windowBarTop)
         .padding(.leading, leadingInset)
         .padding(.trailing, panelInset)
         .padding(.bottom, panelInset)
@@ -2544,8 +2730,6 @@ final class WidthBox {
 /// the Wiki, a machine's page) get none.
 private struct MacPageHeader: View {
     @Environment(AppModel.self) private var model
-    @Environment(\.macSidebarCollapsed) private var macSidebarCollapsed
-    @Environment(\.macWindowFullScreen) private var macWindowFullScreen
     let section: AppSection
 
     var body: some View {
@@ -2562,10 +2746,10 @@ private struct MacPageHeader: View {
                     .lineLimit(1)
                 Spacer(minLength: 0)
             }
-            .frame(height: MacChromeLayout.panelHeaderHeight)
-            .padding(.leading, MacChromeLayout.headerLeading(collapsed: macSidebarCollapsed,
-                                                             fullScreen: macWindowFullScreen))
             .padding(.trailing, OrbitTokens.Space.paneGutter)
+            // On the window bar above the list's card (project "macOS one window bar", layout A): the list is the
+            // leftmost column, so the row clears the traffic lights and the sidebar toggle where they share the bar.
+            .macWindowBarHead(leading: OrbitTokens.Space.paneGutter, leftmost: true)
             .accessibilityAddTraits(.isHeader)
         }
     }

@@ -135,7 +135,7 @@ final class SidebarLogicTests: XCTestCase {
                        "orbit-ws01")
     }
 
-    /// Mac shell collapses the left drawer to the web's icon rail (80pt windowed, 56pt fullscreen) with Show Sidebar on
+    /// Mac shell collapses the left drawer to the web's 56pt icon rail (windowed and fullscreen) with Show Sidebar on
     /// the rail; only Settings collapses to 0pt with hover-to-peek. `CollapsedSidebarRail.swift` stays macOS-only.
     func testMacCollapsedSidebarRailWiring() throws {
         let root = URL(fileURLWithPath: #filePath)

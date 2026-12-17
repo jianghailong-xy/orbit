@@ -113,12 +113,32 @@ struct MacRightSidebarDocked<Content: View>: View {
         }
     }
 
+    /// The card starts under the window bar (y = 52pt), as the main panel's does. The card has its own stretch of the
+    /// bar above it, so a head that stands there (`macWindowBarHead`, where `macRightCardHeadOnBar` says so) is drawn
+    /// on the bar; any other content starts at the card's top (`macWindowBarColumn`).
     private func card(width: CGFloat) -> some View {
         content()
+            .environment(\.macRightCardHeadOnBar, true)
+            .macWindowBarColumn()
             .frame(width: width)
             .frame(maxHeight: .infinity)
-            .clipShape(RoundedRectangle(cornerRadius: radius, style: .continuous))
-            .background { MacPanelSurface(radius: radius) }
+            .clipShape(MacWindowBarPanelShape(radius: radius))
+            .background { MacPanelSurface(radius: radius).padding(.top, MacChromeLayout.windowBarHeight) }
+    }
+}
+
+private struct MacRightCardHeadOnBarKey: EnvironmentKey {
+    static let defaultValue = false
+}
+
+extension EnvironmentValues {
+    /// Set for a docked right-hand card (`MacRightSidebarDocked`) and the expanded file preview: the card has its own
+    /// stretch of the window bar above it, so its head (project sessions, session settings, the task, the file
+    /// preview) stands on the bar there. A floating card (`MacRightSidebarOverlay`) has none: it floats over the
+    /// conversation, whose own head holds the bar above it, so the floating card keeps its head inside, under the bar.
+    var macRightCardHeadOnBar: Bool {
+        get { self[MacRightCardHeadOnBarKey.self] }
+        set { self[MacRightCardHeadOnBarKey.self] = newValue }
     }
 }
 
@@ -136,6 +156,8 @@ struct MacRightSidebarOverlay<Content: View>: View {
             .frame(maxHeight: .infinity)
             .clipShape(RoundedRectangle(cornerRadius: radius, style: .continuous))
             .background { MacFloatingPanelSurface(radius: radius) }
+            // Under the window bar (y = 52pt), as the docked cards are.
+            .padding(.top, MacChromeLayout.windowBarHeight)
             .onExitCommand { onDismiss?() }
     }
 }

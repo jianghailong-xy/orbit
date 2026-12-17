@@ -50,27 +50,23 @@ struct SessionSettingsSheet: View {
 /// Esc, the conversation readable and live beside it. Over the web's sheet it adds the session's Name.
 struct SessionSettingsColumn: View {
     @Environment(AppModel.self) private var app
+    /// Docked: the title and × stand on the window bar above the card; floating, they head the card.
+    @Environment(\.macRightCardHeadOnBar) private var headOnBar
     let sessionID: String
     /// What the column reads and writes through; nil is the server's (`APIClient`). The evidence shots pass a fixture.
     var api: SessionSettingsAPI? = nil
 
     var body: some View {
         VStack(spacing: 0) {
-            HStack(spacing: 8) {
-                Text(SessionSettingsPanel.columnTitle)
-                    .font(.orbitHeader)
-                    .foregroundStyle(OrbitTokens.Palette.text1)
-                    .accessibilityAddTraits(.isHeader)
-                Spacer()
-                Button { app.closeMacSessionSettings() } label: {
-                    Image(systemName: "xmark").font(.orbitLabel).frame(width: 28, height: 28).contentShape(Rectangle())
-                }
-                .buttonStyle(.plain)
-                .foregroundStyle(.secondary)
-                .accessibilityLabel(SessionSettingsPanel.close)
+            if headOnBar {
+                head
+                    .padding(.trailing, 12)
+                    .macWindowBarHead(leading: 20)
+            } else {
+                head
+                    .padding(.leading, 20).padding(.trailing, 12).padding(.vertical, 12)
+                Divider()
             }
-            .padding(.leading, 20).padding(.trailing, 12).padding(.vertical, 12)
-            Divider()
             // One model per session: switching conversations reads the new one's settings afresh.
             if let api {
                 SessionSettingsColumnBody(sessionID: sessionID, api: api).id(sessionID)
@@ -79,6 +75,22 @@ struct SessionSettingsColumn: View {
                                           api: APIClient(baseURL: baseURL, tokenStore: app.tokenStore))
                     .id(sessionID)
             }
+        }
+    }
+
+    private var head: some View {
+        HStack(spacing: 8) {
+            Text(SessionSettingsPanel.columnTitle)
+                .font(.orbitHeader)
+                .foregroundStyle(OrbitTokens.Palette.text1)
+                .accessibilityAddTraits(.isHeader)
+            Spacer()
+            Button { app.closeMacSessionSettings() } label: {
+                Image(systemName: "xmark").font(.orbitLabel).frame(width: 28, height: 28).contentShape(Rectangle())
+            }
+            .buttonStyle(.plain)
+            .foregroundStyle(.secondary)
+            .accessibilityLabel(SessionSettingsPanel.close)
         }
     }
 }

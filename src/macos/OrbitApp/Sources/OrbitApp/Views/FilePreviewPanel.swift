@@ -35,6 +35,9 @@ struct FilePreviewPanel: View {
     @State private var attempt = 0
     @State private var zoom: FilePreviewZoom
     @State private var bodyWidth: CGFloat = 0
+    /// Docked (or expanded) beside the conversation: the name, its line and the buttons stand on the window bar above
+    /// the card, and the back link starts the card. Floating, or as a dialog, the whole head heads the card.
+    @Environment(\.macRightCardHeadOnBar) private var headOnBar
 
     init(
         file: FilePreviewRequest,
@@ -68,38 +71,69 @@ struct FilePreviewPanel: View {
 
     var body: some View {
         VStack(spacing: 0) {
-            header
-            if let note = missingStylesNote {
-                Text(note)
-                    .font(.orbitSubtext)
-                    .foregroundStyle(OrbitTokens.Palette.text1)
-                    .frame(maxWidth: .infinity, alignment: .leading)
-                    .padding(.horizontal, 10)
-                    .padding(.vertical, 6)
-                    .background(OrbitTokens.Palette.warningBg, in: RoundedRectangle(cornerRadius: 6, style: .continuous))
-                    .overlay {
-                        RoundedRectangle(cornerRadius: 6, style: .continuous)
-                            .strokeBorder(OrbitTokens.Palette.warningBorder, lineWidth: 1)
+            if headOnBar && !isDialog {
+                headRow(showsBack: false)
+                    .padding(.trailing, OrbitTokens.Space.paneGutter)
+                    .macWindowBarHead(leading: OrbitTokens.Space.paneGutter)
+                VStack(spacing: 0) {
+                    if let back {
+                        FilePreviewBackButton(label: back.label, action: back.onBack)
+                            .frame(maxWidth: .infinity, alignment: .leading)
+                            .padding(.horizontal, OrbitTokens.Space.paneGutter)
+                            .padding(.bottom, 8)
                     }
-                    .padding(.horizontal, OrbitTokens.Space.paneGutter)
-                    .padding(.bottom, 10)
+                    cardBody
+                }
+                .padding(.top, 12)
+                // The card's white under the head, not across the window bar it stands on.
+                .background(OrbitTokens.Palette.bgBase, ignoresSafeAreaEdges: [])
+            } else {
+                header
+                cardBody
             }
-            bodyContainer
-                .padding(.horizontal, OrbitTokens.Space.paneGutter)
-                .padding(.bottom, 12)
         }
         .frame(maxWidth: .infinity, maxHeight: .infinity)
-        .background(OrbitTokens.Palette.bgBase)
+        .background(headOnBar && !isDialog ? Color.clear : OrbitTokens.Palette.bgBase)
         .task(id: "\(file.key):\(attempt)") { await load() }
         .onChange(of: file.key) { _, _ in
             zoom = .fit
         }
     }
 
+    @ViewBuilder private var cardBody: some View {
+        if let note = missingStylesNote {
+            Text(note)
+                .font(.orbitSubtext)
+                .foregroundStyle(OrbitTokens.Palette.text1)
+                .frame(maxWidth: .infinity, alignment: .leading)
+                .padding(.horizontal, 10)
+                .padding(.vertical, 6)
+                .background(OrbitTokens.Palette.warningBg, in: RoundedRectangle(cornerRadius: 6, style: .continuous))
+                .overlay {
+                    RoundedRectangle(cornerRadius: 6, style: .continuous)
+                        .strokeBorder(OrbitTokens.Palette.warningBorder, lineWidth: 1)
+                }
+                .padding(.horizontal, OrbitTokens.Space.paneGutter)
+                .padding(.bottom, 10)
+        }
+        bodyContainer
+            .padding(.horizontal, OrbitTokens.Space.paneGutter)
+            .padding(.bottom, 12)
+    }
+
     private var header: some View {
+        headRow(showsBack: true)
+            .padding(.horizontal, OrbitTokens.Space.paneGutter)
+            .padding(.top, back != nil ? 10 : 12)
+            .padding(.bottom, 10)
+            .background(OrbitTokens.Palette.bgBase)
+    }
+
+    /// The name and its line (under the back link when `showsBack`), the zoom, Download, Expand and Close.
+    private func headRow(showsBack: Bool) -> some View {
         HStack(alignment: .center, spacing: 6) {
             VStack(alignment: .leading, spacing: 2) {
-                if let back {
+                if showsBack, let back {
                     FilePreviewBackButton(label: back.label, action: back.onBack)
                 }
                 Text(file.name)
@@ -160,10 +194,6 @@ struct FilePreviewPanel: View {
             )
             .padding(.trailing, -6)
         }
-        .padding(.horizontal, OrbitTokens.Space.paneGutter)
-        .padding(.top, back != nil ? 10 : 12)
-        .padding(.bottom, 10)
-        .background(OrbitTokens.Palette.bgBase)
     }
 
     private var bodyContainer: some View {

@@ -63,6 +63,25 @@ private struct MacWikiCrumbLink: View {
     }
 }
 
+/// A full-panel Wiki page's crumb (Settings, Trash, Review) on the window bar above the page's card (project "macOS
+/// one window bar", layout A), over the page's centered column of `columnWidth`: on a wide panel it starts where the
+/// column does, and on a narrow one it moves only as far as the traffic lights and the sidebar toggle need. The page
+/// is the panel's only column, so the leftmost; its title stays the first line in the card.
+struct MacWikiBarCrumb: View {
+    let items: [MacWikiCrumb.Item]
+    let columnWidth: CGFloat
+    @State private var width: CGFloat = 0
+
+    var body: some View {
+        let side = MacChromeLayout.centeredColumnLeading(containerWidth: width, maxColumnWidth: columnWidth,
+                                                         horizontalPadding: OrbitTokens.Space.pageSide)
+        MacWikiCrumb(items: items)
+            .padding(.trailing, side)
+            .macWindowBarHead(leading: side, leftmost: true)
+            .onGeometryChange(for: CGFloat.self) { $0.size.width } action: { width = $0 }
+    }
+}
+
 /// Hoverable row wrapper for the macOS Wiki directory column (`.wk-toc-item`): 32pt tall (or custom), 6pt corners,
 /// `--bg-hover` on hover and `--brand-tint` when active.
 struct MacWikiTocButton<Label: View>: View {

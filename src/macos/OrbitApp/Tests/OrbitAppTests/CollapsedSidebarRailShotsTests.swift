@@ -46,8 +46,9 @@ final class CollapsedSidebarRailShotsTests: XCTestCase {
         XCTAssertGreaterThan(png.count, 1_000, "\(name) looks empty")
     }
 
-    /// The collapsed shell as the board's Ⓐ draws it: windowed, an 80pt rail under the traffic lights with Show Sidebar
-    /// as its first item; fullscreen, the web's 56pt rail with the button in the top band.
+    /// The collapsed shell on one window bar (project "macOS one window bar", layout A): the web's 56pt rail windowed and
+    /// fullscreen alike, the traffic lights and the column's head on the grey bar (center_y = 30pt), the white card from
+    /// y = 52pt. Windowed, Show Sidebar is the rail's first item under the lights; fullscreen, it is in the top band.
     private func sampleRailAndPanel(fullScreen: Bool) -> some View {
         let sections: [SidebarSectionRow] = [
             SidebarSectionRow(.projects, waiting: 0),
@@ -110,17 +111,18 @@ final class CollapsedSidebarRailShotsTests: XCTestCase {
                 .frame(width: MacChromeLayout.railWidth(fullScreen: fullScreen))
                 .background(OrbitTokens.Palette.canvas)
 
-                // White page panel beside the rail, 8pt from the window top with Row 1 on the 30pt horizon
+                // White page panel beside the rail: its head on the window bar (center_y = 30pt), its card from y = 52pt.
                 VStack(alignment: .leading, spacing: 10) {
                     HStack(spacing: 8) {
                         Circle().fill(OrbitTokens.Palette.successSolid).frame(width: 8, height: 8)
                         Text("orbit-ws01").font(.orbitHeader).foregroundStyle(OrbitTokens.Palette.text1)
                     }
-                    .padding(.horizontal, OrbitTokens.Space.paneGutter)
-                    .frame(height: MacChromeLayout.panelHeaderHeight)
+                    .macWindowBarHead(leading: OrbitTokens.Space.sessionColGutter, leftmost: true)
                     Spacer()
                 }
+                .macWindowBarColumn()
                 .frame(maxWidth: .infinity, maxHeight: .infinity, alignment: .topLeading)
+                .clipShape(MacWindowBarPanelShape())
                 .background(
                     RoundedRectangle(cornerRadius: OrbitTokens.Radius.panel, style: .continuous)
                         .fill(OrbitTokens.Palette.bgBase)
@@ -128,14 +130,17 @@ final class CollapsedSidebarRailShotsTests: XCTestCase {
                             RoundedRectangle(cornerRadius: OrbitTokens.Radius.panel, style: .continuous)
                                 .strokeBorder(OrbitTokens.Palette.borderSubtle, lineWidth: 1)
                         )
+                        .padding(.top, MacChromeLayout.windowBarHeight)
                 )
                 .padding(.top, OrbitTokens.Space.panelGap)
                 .padding(.bottom, OrbitTokens.Space.panelGap)
                 .padding(.trailing, OrbitTokens.Space.panelGap)
                 .background(OrbitTokens.Palette.canvas)
             }
+            .environment(\.macWindowBarLeadingClearance,
+                         MacChromeLayout.windowBarLeadingClearance(railShown: true, collapsed: false, fullScreen: fullScreen))
 
-            // Simulated traffic lights (x = 20/40/60, center_y = 30) on the rail's canvas when windowed
+            // Simulated traffic lights (centres x = 20/40/60, center_y = 30) on the grey window bar when windowed
             if !fullScreen {
                 HStack(spacing: 8) {
                     Circle().fill(Color(red: 1, green: 0.37, blue: 0.34)).frame(width: 12, height: 12)
@@ -153,6 +158,7 @@ final class CollapsedSidebarRailShotsTests: XCTestCase {
         try write("collapsed-rail-light", sampleRailAndPanel(fullScreen: false), size: size, scheme: .light)
         try write("collapsed-rail-dark", sampleRailAndPanel(fullScreen: false), size: size, scheme: .dark)
         try write("collapsed-rail-fullscreen-light", sampleRailAndPanel(fullScreen: true), size: size, scheme: .light)
+        try write("collapsed-rail-fullscreen-dark", sampleRailAndPanel(fullScreen: true), size: size, scheme: .dark)
     }
 
     /// Regression test: hosting the real `CollapsedSidebarRail` inside an `HStack` beside a
@@ -190,11 +196,18 @@ final class CollapsedSidebarRailShotsTests: XCTestCase {
                        "The page panel beside the collapsed rail must get the remaining width")
     }
 
-    /// Windowed, the rail is 80pt so the traffic lights (x 14…66) sit on canvas 14pt clear of the panel;
-    /// fullscreen has no lights and keeps the web's 56pt (board macos-collapsed-rail Ⓐ).
-    func testCollapsedRailWidthClearsTrafficLights() {
-        XCTAssertEqual(MacChromeLayout.railWidth(fullScreen: false), 80)
-        XCTAssertEqual(MacChromeLayout.railWidth(fullScreen: true), OrbitTokens.Sidebar.collapsedWidth)
-        XCTAssertEqual(MacChromeLayout.railWidth(fullScreen: false) - 66, 14)
+    /// The rail is the web's 56pt windowed and fullscreen alike. The traffic lights (x 13…67) reach past it, but on the
+    /// grey window bar: their foot (y 37) is above every white card's top (y 52), so no light overlaps a panel.
+    func testCollapsedRailIs56BothStatesAndTheLightsStayOnTheBar() {
+        XCTAssertEqual(MacChromeLayout.railWidth(fullScreen: false), 56)
+        XCTAssertEqual(MacChromeLayout.railWidth(fullScreen: true), 56)
+        XCTAssertEqual(MacChromeLayout.railWidth(fullScreen: false), OrbitTokens.Sidebar.collapsedWidth)
+        XCTAssertEqual(MacChromeLayout.panelTop, 52)
+        XCTAssertLessThan(MacChromeLayout.horizonCenterY + 7, MacChromeLayout.panelTop)
+        // The column head beside the windowed rail starts past the lights (x 78 > 67).
+        XCTAssertGreaterThan(
+            MacChromeLayout.railWidth(fullScreen: false)
+                + MacChromeLayout.windowBarLeadingClearance(railShown: true, collapsed: false, fullScreen: false),
+            MacChromeLayout.trafficLightsMaxX)
     }
 }
