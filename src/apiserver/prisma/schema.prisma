@@ -9986,7 +9986,8 @@ model WikiChangesetOp {
   /// `verification_duplicate_of` is: it outlives the op it names. Set exactly on an amend.
   answersChallenge String? @map("answers_challenge") @db.Uuid
   /// Who closed a challenge: `owner` | `agent` | `research` (0488). NULL on every row recorded before it and on
-  /// every answer given in Review, which read as the owner's. Set exactly on a challenge.
+  /// every answer given in Review, which read as the owner's. Set on a challenge, and `research` on a spot check an
+  /// automatic space's maintenance settled (contract `reviewModes.spotChecks.settled`).
   answeredBy       String? @map("answered_by")
 
   @@unique([changesetId, seq], map: "wiki_changeset_op_changeset_seq_key")
