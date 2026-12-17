@@ -134,6 +134,7 @@ data class DirectorySession(
     val runnerUnreachable: Boolean? = null,
     /** Tasks this session created that are still running or queued; null when none and from an older server. */
     val createdTasksActive: SessionCreatedTasksActive? = null,
+    val sandboxQueued: Boolean = false,
     /** What the newest running sub-agent is doing, as its launch call described it; null when none is or it said nothing. */
     val runningSubagentTitle: String? = null,
     /** What a parked session is still doing (`TURN`, `BACKGROUND_JOB`, `WAITING`), as the server decides it; null when none and
@@ -304,7 +305,19 @@ internal data class FolderRowSummary(
     val previewTitle: String? = null,
     val previewTimestamp: String? = null,
     val previewNeedsYou: Boolean = false,
+    /** How many of its sessions a full runner holds while nothing in it runs: the grey clock (OrbitKit `SessionFolderRow.waiting`). */
+    val heldByFullRunner: Int = 0,
+    /** A session in it has a queued turn, for any reason: the same clock while nothing in it runs (OrbitKit `SessionFolderRow.queued`). */
+    val queued: Boolean = false,
 )
+
+/** A turn waiting to be claimed (OrbitKit `SessionFolderGrouping.isQueued`, web `isSessionQueued`): phase PENDING but not a wake or an
+ *  armed retry; from an older server, the run state Queued. */
+internal fun DirectorySession.isQueuedTurn(): Boolean {
+    val phase = phase ?: return effectiveRunState == RunState.QUEUED
+    if (phase != "PENDING" || waitingOn == "WAKE") return false
+    return !(waitingOn == "PERSON" && retryAt != null && effectiveRunState != RunState.QUEUED)
+}
 
 /** Whether this session counts toward the menu badge, the drawer's workspace badge and a folder row's badge
  *  (OrbitKit `NeedsYouLogic.isCounted` + `SessionGrouping.bucket`, Android [NeedsYouLogic.needsYou]): one per waiting

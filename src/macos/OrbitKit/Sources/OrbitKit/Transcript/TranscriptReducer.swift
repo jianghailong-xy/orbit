@@ -2207,6 +2207,15 @@ public struct TranscriptReducer: Sendable, Codable {
     /// error line: nothing is being asked of the reader, and the message will go out again on its
     /// own (web parity: `autoRetry`).
     private mutating func appendAutoRetry(_ message: String, variant: AutoRetryNotice.Variant, seq: Int, ts: String? = nil) {
+        // The same failure again, straight after the last one, is the same outage: one card, counted
+        // (web parity, docs/mocks/agy-network-issue-retry). It takes the newer seq and time and stays live.
+        if case .autoRetry(let prev)? = state.items.last, !prev.stale,
+           prev.message == message, prev.variant == variant {
+            state.items[state.items.count - 1] = .autoRetry(AutoRetryNotice(
+                id: prev.id, message: message, variant: variant, seq: seq, afterUserMsg: prev.afterUserMsg,
+                ts: ts.flatMap(RelativeTime.parse) ?? prev.ts, times: (prev.times ?? 1) + 1))
+            return
+        }
         markOutageOver()
         // A quota is usually spent on the message that just went out, which puts that bubble
         // directly above the card — quoting it there is the same sentence twice, and it is the

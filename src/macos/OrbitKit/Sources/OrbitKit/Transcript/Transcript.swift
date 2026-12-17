@@ -190,9 +190,13 @@ public struct AutoRetryNotice: Equatable, Sendable, Codable, Identifiable {
     public var afterUserMsg: Bool
     /// Event timestamp, used to anchor relative reset durations like "Resets in 40m27s.".
     public let ts: Date?
+    /// How many identical failures in a row this card stands for (web `times`): agy says its network
+    /// sentence up to three times a turn, and that is one outage. Nil for one — and for a snapshot
+    /// written before the count existed, which decodes without it.
+    public var times: Int?
 
     public init(id: String, message: String, variant: Variant, seq: Int,
-                stale: Bool = false, afterUserMsg: Bool = false, ts: Date? = nil) {
+                stale: Bool = false, afterUserMsg: Bool = false, ts: Date? = nil, times: Int? = nil) {
         self.id = id
         self.message = message
         self.variant = variant
@@ -200,6 +204,13 @@ public struct AutoRetryNotice: Equatable, Sendable, Codable, Identifiable {
         self.stale = stale
         self.afterUserMsg = afterUserMsg
         self.ts = ts
+        self.times = times
+    }
+
+    /// The runtime's sentence as the card quotes it: with its count when it came more than once.
+    public var shownMessage: String {
+        guard let times, times > 1 else { return message }
+        return "\(message)  ×\(times)"
     }
 }
 

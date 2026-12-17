@@ -2487,6 +2487,39 @@ final class TranscriptReducerTests: XCTestCase {
         XCTAssertFalse(cards[1].stale, "the newest card is the live one")
     }
 
+    /// agy says its network sentence up to three times in one turn (a user's session, 2026-12-16): that is
+    /// one outage, so one card, counted, carrying the newest seq — still the live card. A different failure
+    /// after it, or the same one after a user message, gets a card of its own.
+    func testRepeatedFailureIsOneCountedCard() {
+        let issue = "There was a network issue connecting to the server, please try again."
+        var r = TranscriptReducer()
+        r.apply(RunEvent(seq: 1, type: .user, payload: .object(["text": .string("move it")])))
+        for seq in 2...4 { r.apply(RunEvent(seq: seq, type: .error, payload: .object(["message": .string(issue)]))) }
+        var cards = r.state.items.compactMap { item -> AutoRetryNotice? in
+            if case .autoRetry(let n) = item { return n }
+            return nil
+        }
+        XCTAssertEqual(cards.count, 1)
+        XCTAssertEqual(cards[0].times, 3)
+        XCTAssertEqual(cards[0].seq, 4)
+        XCTAssertTrue(cards[0].afterUserMsg)
+        XCTAssertFalse(cards[0].stale)
+        XCTAssertEqual(cards[0].shownMessage, "\(issue)  ×3")
+
+        r.apply(RunEvent(seq: 5, type: .error, payload: .object([
+            "message": .string("Selected model is at capacity. Please try a different model.")])))
+        r.apply(RunEvent(seq: 6, type: .user, payload: .object(["text": .string("again")])))
+        r.apply(RunEvent(seq: 7, type: .error, payload: .object(["message": .string(issue)])))
+        cards = r.state.items.compactMap { item -> AutoRetryNotice? in
+            if case .autoRetry(let n) = item { return n }
+            return nil
+        }
+        XCTAssertEqual(cards.count, 3)
+        XCTAssertNil(cards[1].times)
+        XCTAssertNil(cards[2].times)
+        XCTAssertEqual(cards[2].shownMessage, issue)
+    }
+
     /// The terminal `status` the server broadcasts when a turn is finalized (a spent quota, the
     /// reaper) rides `RunEvent.sentinelSeq`. Letting it advance the reconnect cursor is how a
     /// session goes permanently blind: every later reconnect asks for `?sinceSeq=2^53-1`, the

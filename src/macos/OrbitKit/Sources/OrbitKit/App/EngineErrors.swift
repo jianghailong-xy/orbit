@@ -65,6 +65,8 @@ public enum EngineErrors {
         "agent executor error: generating and executing: a response attempt was discarded due to a generation error",
         // Antigravity refusing to start on a model and effort Google's model list briefly did not offer.
         "invalid model selection (",
+        // Antigravity's own sentence for a request to Google that failed (networkIssueErrorPrefix).
+        "there was a network issue connecting to the server",
     ]
 
     /// Antigravity's wrapper around a model request whose connection broke before Google answered
@@ -76,6 +78,17 @@ public enum EngineErrors {
     static func isDroppedConnectionErrorText(_ text: String?) -> Bool {
         guard let text else { return false }
         return text.drop(while: { $0.isWhitespace }).lowercased().hasPrefix(droppedConnectionErrorPrefix)
+    }
+
+    /// Antigravity's other sentence for a request to Google that failed (web `NETWORK_ISSUE_ERROR_PREFIX`):
+    /// "There was a network issue connecting to the server, please try again." Retried, and the card names the
+    /// runner reaching Google — without the dropped connection's promise that nothing ran, which it doesn't make.
+    static let networkIssueErrorPrefix = "there was a network issue connecting to the server"
+
+    /// Is this Antigravity saying it could not reach Google's server?
+    static func isNetworkIssueErrorText(_ text: String?) -> Bool {
+        guard let text else { return false }
+        return text.drop(while: { $0.isWhitespace }).lowercased().hasPrefix(networkIssueErrorPrefix)
     }
 
     /// Wording of a failure in the *connection* to the API rather than a credential it rejected:

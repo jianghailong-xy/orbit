@@ -48,7 +48,7 @@ import io.orbitd.android.ui.LocalOrbitColors
 
 /** A list row's facts. */
 internal val DirectorySession.displayFacts: SessionDisplay.Facts get() = SessionDisplay.Facts(phase, released, lastTurnOutcome, waitingOn,
-    endReason, workFinished, activity, pendingApprovals, runningBgCount ?: 0, runnerUnreachable, holdReason)
+    endReason, workFinished, activity, pendingApprovals, runningBgCount ?: 0, runnerUnreachable, holdReason, sandboxQueued)
 
 /** A search hit's facts. A hit carries no approval count: `waitingOn` says who it waits on. */
 internal val SearchHit.displayFacts: SessionDisplay.Facts get() = SessionDisplay.Facts(phase, released, lastTurnOutcome, waitingOn,

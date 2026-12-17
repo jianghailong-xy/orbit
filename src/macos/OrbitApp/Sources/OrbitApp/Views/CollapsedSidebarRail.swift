@@ -39,7 +39,6 @@ struct CollapsedSidebarRail: View {
         let sections = AgentListLogic.sidebarSections(
             AppSection.workSections,
             wiki: model.wiki?.shown == true,
-            projectsWaiting: model.projects?.needsYouCount ?? 0,
             wikiWaiting: model.wiki?.waiting ?? 0,
             scheduled: model.scheduled.map { !$0.unsupported } ?? false,
             scheduledNeedsYou: model.scheduled?.needsYouCount ?? 0,

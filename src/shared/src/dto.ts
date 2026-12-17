@@ -4044,7 +4044,7 @@ export interface ClaimedSession {
   sessionUuid: string;
   /** Provider-neutral runtime session/thread id. For Claude this mirrors sessionUuid. */
   runtimeSessionId?: string;
-  /** The seed-from-record flag (migration 2312): the session was moved by handoff and its new conversation has not
+  /** The seed-from-record flag (migration 2313): the session was moved by handoff and its new conversation has not
    *  taken the handoff yet. The runner starts the engine's new-session path whatever `runtimeSessionId` names, and
    *  opens that conversation's first prompt with Orbit's record of the old one (runner session_handoff.go). Absent on
    *  every other claim. */

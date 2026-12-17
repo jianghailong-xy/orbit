@@ -1,0 +1,178 @@
+<!doctype html>
+<!-- Design board (2026-12-17): say why a new session stayed on a full first machine, or why it moved.
+     Prompted by orbit-ws01: Orbit Cloud full with 7 waiting, while long's Mac mini (4.4 GB free, below
+     its 10 GiB Keep Free) could not take the overflow, and nothing on screen said so.
+     Drawn from the shipped tokens in src/web/src/index.css. Sample names and numbers from that workspace. -->
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<title>Orbit · Why a session waits on a full machine</title>
+<link rel="stylesheet" href="../../../src/web/src/index.css">
+<style>
+  body { margin: 0; background: #e9ebef; }
+  .board { width: 1480px; padding: 36px 40px 44px; background: #e9ebef; font: 14px/1.6 Inter, sans-serif; color: var(--text-1); }
+  h1 { margin: 0 0 6px; font-size: 26px; }
+  .lede { margin: 0 0 24px; font-size: 13px; color: var(--text-2); max-width: 1100px; }
+  .card { background: #fff; border-radius: 14px; padding: 22px 26px 24px; box-shadow: 0 1px 3px rgba(15,23,42,.06); }
+  .card + .card { margin-top: 22px; }
+  .tag { display: inline-block; padding: 1px 8px; border-radius: 5px; background: #eef0f3; color: var(--text-2); font-size: 12px; font-weight: 600; margin-right: 8px; }
+  .tag.new { background: #e8f7ee; color: #16833a; }
+  .h { display: flex; align-items: center; margin: 0 0 12px; font-size: 15px; font-weight: 600; }
+  .cols { display: grid; grid-template-columns: minmax(0,1fr) minmax(0,1fr); gap: 30px; align-items: start; }
+  .stage { position: relative; height: 430px; background: var(--bg-subtle); border-radius: 10px; box-shadow: 0 0 0 1px rgba(15,23,42,.08); }
+  .stage.conv { height: 300px; }
+  .comp { position: absolute; left: 16px; right: 16px; bottom: 16px; padding: 10px 14px 8px; border: 1px solid var(--border); border-radius: 14px; background: var(--bg-raised); font-size: 15px; color: var(--text-3); }
+  .comp-foot { display: flex; align-items: center; gap: 18px; margin-top: 10px; font-size: 13px; color: var(--text-2); }
+  .pill { display: inline-flex; align-items: center; gap: 6px; padding: 2px 8px; border-radius: 7px; }
+  .pill.open { background: var(--bg-hover, #f0f1f4); }
+  .pill .badge { padding: 0 6px; border-radius: 5px; font-size: 11.5px; font-weight: 600; background: color-mix(in srgb, var(--warning-solid, #d97706) 14%, transparent); color: var(--warning, #b45309); }
+  .chev { color: var(--text-3); font-size: 11px; }
+  .menu { position: absolute; left: 90px; bottom: 96px; width: 540px; padding: 6px; border-radius: 12px; background: var(--bg-raised);
+          border: 1px solid var(--border); box-shadow: 0 8px 24px rgba(15,23,42,.12), 0 1px 3px rgba(15,23,42,.08); }
+  .opt { padding: 7px 12px; border-radius: 8px; }
+  .opt.sel { background: color-mix(in srgb, var(--brand) 9%, transparent); }
+  .opt .t { font-size: 14px; }
+  .opt small { display: block; font-size: 12.5px; color: var(--text-3); line-height: 1.45; }
+  .opt small b { font-weight: 600; color: var(--text-2); }
+  .opt small .warn { color: var(--warning, #b45309); }
+  .msg { position: absolute; right: 18px; top: 18px; max-width: 70%; padding: 9px 13px; border-radius: 14px; background: var(--brand-tint, #eef2ff); font-size: 14px; }
+  .wait { position: absolute; left: 18px; right: 18px; top: 78px; padding: 14px 16px; border-radius: 12px; background: var(--bg-raised); border: 1px solid var(--border); }
+  .wait .tt { display: flex; align-items: center; gap: 8px; font-weight: 600; font-size: 14px; }
+  .wait .tt .clk { color: var(--text-3); }
+  .wait .el { margin-left: auto; font-weight: 400; font-size: 12.5px; color: var(--text-3); }
+  .wait p { margin: 6px 0 0; font-size: 13px; color: var(--text-2); }
+  .why { margin: 10px 0 0; padding: 8px 12px; border-radius: 8px; background: var(--bg-subtle); font-size: 12.5px; color: var(--text-2); }
+  .why .k { font-size: 11px; font-weight: 600; letter-spacing: .04em; text-transform: uppercase; color: var(--text-3); margin-bottom: 2px; }
+  .why .r { display: grid; grid-template-columns: 150px minmax(0,1fr); gap: 10px; padding: 2px 0; }
+  .why .r b { font-weight: 600; color: var(--text-1); }
+  .why a { color: var(--brand); text-decoration: none; }
+  .placed { position: absolute; left: 18px; right: 18px; top: 78px; display: flex; gap: 10px; align-items: baseline; font-size: 12.5px; color: var(--text-3); }
+  .placed b { color: var(--text-2); font-weight: 600; }
+  .ghost { position: absolute; left: 18px; right: 18px; top: 112px; height: 120px; border-radius: 10px;
+           background: repeating-linear-gradient(180deg, #fff 0 18px, transparent 18px 28px); opacity: .7; }
+  .notes { margin: 14px 0 0; padding: 12px 16px; list-style: none; background: #f5f6f8; border-radius: 8px; font-size: 13px; line-height: 1.7; color: #3f4652; }
+  .notes li { display: flex; gap: 8px; } .notes li + li { margin-top: 6px; }
+  .notes b { color: var(--text-1); }
+  .n { flex: none; width: 20px; height: 20px; margin-top: 2px; border-radius: 50%; background: #16833a; color: #fff; font: 700 12px/20px Inter; text-align: center; }
+  .n.o { background: var(--warning-solid, #d97706); }
+  code { font-size: 12px; background: #eef0f3; padding: 0 4px; border-radius: 4px; }
+</style>
+</head>
+<body>
+<div class="board">
+  <h1>Why a new session waits on a full machine, or why it moved</h1>
+  <p class="lede">A new session overflows to the next AUTO machine when the first has no free slot, but only to a machine that is
+    online, ready, has a free slot and runs the same model. When none qualifies it waits on the first, and today nothing says why.
+    Sample: <b>orbit-ws01</b>, Orbit Cloud (8 slots, all busy, 9 queued) and long's Mac mini (4.4 GB free, below its 10 GiB Keep Free).</p>
+
+  <!-- 1. Composer menu -->
+  <div class="card">
+    <div class="h"><span class="tag">1</span>Composer: the machine menu before sending</div>
+    <div class="cols">
+      <div>
+        <div class="h"><span class="tag">Today</span></div>
+        <div class="stage">
+          <div class="menu">
+            <div class="opt sel"><div class="t">Pick for me</div><small>Now: Orbit Cloud · first ready machine in priority order</small></div>
+            <div class="opt"><div class="t">Orbit Cloud</div><small>Online</small></div>
+            <div class="opt"><div class="t">long's Mac mini</div><small>Online · The checkout has less free disk space than the runner's Keep Free setting (10240 MiB).</small></div>
+          </div>
+          <div class="comp">Send this workspace a task…
+            <div class="comp-foot"><span>+</span><span>Auto</span><span class="pill open">▭ Orbit Cloud <span class="chev">⌄</span></span></div>
+          </div>
+        </div>
+      </div>
+      <div>
+        <div class="h"><span class="tag new">Proposed</span></div>
+        <div class="stage">
+          <div class="menu">
+            <div class="opt sel"><div class="t">Pick for me</div><small>Now: Orbit Cloud · <span class="warn">all 8 slots busy, so it waits for one</span>. No other machine can take it.</small></div>
+            <div class="opt"><div class="t">Orbit Cloud</div><small>Online · <span class="warn">All 8 slots busy · 9 waiting</span></small></div>
+            <div class="opt"><div class="t">long's Mac mini</div><small>Online · The checkout has less free disk space than the runner's Keep Free setting (10240 MiB).</small></div>
+          </div>
+          <div class="comp">Send this workspace a task…
+            <div class="comp-foot"><span>+</span><span>Auto</span><span class="pill open">▭ Orbit Cloud <span class="badge">Full</span> <span class="chev">⌄</span></span></div>
+          </div>
+        </div>
+      </div>
+    </div>
+    <ul class="notes">
+      <li><span class="n">1</span><span><b>The pill says Full</b> when the machine it names has no free slot, so "7 waiting" and "Orbit Cloud" stop looking like a contradiction. Hover text: <i>Runs on Orbit Cloud. All 8 slots are busy, so this session waits for one. No other machine can take it; open the menu to see why.</i></span></li>
+      <li><span class="n">2</span><span><b>The first machine's row gets a reason too:</b> <i>All 8 slots busy · 9 waiting</i>. Today a full machine reads just "Online", and only the other machines carry a reason.</span></li>
+      <li><span class="n">3</span><span><b>Each other machine's existing reason stays as the server words it</b> (disk below Keep Free, model missing, signed out, different model). A machine that would run a different model says <i>It would run a different model than the first machine.</i></span></li>
+    </ul>
+  </div>
+
+  <!-- 2. Waiting card -->
+  <div class="card">
+    <div class="h"><span class="tag">2</span>Conversation: the waiting card after sending, when nothing could take the overflow</div>
+    <div class="cols">
+      <div>
+        <div class="h"><span class="tag">Today</span></div>
+        <div class="stage conv">
+          <div class="msg">Make the Android sidebar icons match iOS</div>
+          <div class="wait">
+            <div class="tt"><span class="clk">◷</span>Waiting for a free slot<span class="el">12 min</span></div>
+            <p>This session starts when a slot frees up.</p>
+          </div>
+        </div>
+      </div>
+      <div>
+        <div class="h"><span class="tag new">Proposed</span></div>
+        <div class="stage conv">
+          <div class="msg">Make the Android sidebar icons match iOS</div>
+          <div class="wait">
+            <div class="tt"><span class="clk">◷</span>Waiting for a free slot on Orbit Cloud<span class="el">12 min</span></div>
+            <p>All 8 of Orbit Cloud's slots were busy, and no other machine in this workspace could start it.</p>
+            <div class="why">
+              <div class="k">Other machines</div>
+              <div class="r"><b>long's Mac mini</b><span>The checkout has less free disk space than the runner's Keep Free setting (10240 MiB). <a href="#">Machine settings</a></span></div>
+            </div>
+          </div>
+        </div>
+      </div>
+    </div>
+    <ul class="notes">
+      <li><span class="n">4</span><span><b>The card names the machine it waits on,</b> and lists why each other AUTO machine could not take the session, as recorded when it was created. These are the reasons that held then, like today's skipped-machines record, not live readings.</span></li>
+      <li><span class="n">5</span><span><b>Settings link</b> goes to that machine's row in the workspace's Machines settings, where Keep Free and sign-in are fixed.</span></li>
+      <li><span class="n o">!</span><span><b>Only for a new session's first turn.</b> A follow-up turn on a session that already ran never moves (prompt cache), so its card stays as today: no "other machines" block.</span></li>
+    </ul>
+  </div>
+
+  <!-- 3. Moved -->
+  <div class="card">
+    <div class="h"><span class="tag">3</span>Conversation: when the session did move to the next machine</div>
+    <div class="cols">
+      <div>
+        <div class="h"><span class="tag">Today</span></div>
+        <div class="stage conv">
+          <div class="msg">Make the Android sidebar icons match iOS</div>
+          <div class="placed"><span>Nothing says it ran on the Mac rather than Orbit Cloud.</span></div>
+          <div class="ghost" style="top: 112px"></div>
+        </div>
+      </div>
+      <div>
+        <div class="h"><span class="tag new">Proposed</span></div>
+        <div class="stage conv">
+          <div class="msg">Make the Android sidebar icons match iOS</div>
+          <div class="placed"><span>Started on <b>long's Mac mini</b> · Orbit Cloud's slots were all busy</span></div>
+          <div class="ghost"></div>
+        </div>
+      </div>
+    </div>
+    <ul class="notes">
+      <li><span class="n">6</span><span><b>One quiet line under the first message,</b> from the session's skipped-machines record, which the web does not show today. Hover lists every machine passed over with its reason.</span></li>
+    </ul>
+  </div>
+
+  <div class="card">
+    <div class="h"><span class="tag">Server</span>What changes behind it</div>
+    <ul class="notes" style="margin:0">
+      <li><span class="n">a</span><span>When the first machine is full and no other qualifies, the session records the same skipped-machines list it records on a move: the first machine with <i>All of its slots are busy.</i>, then each other AUTO machine's reason. Today the list is written only when the session moves.</span></li>
+      <li><span class="n">b</span><span>The placement preview (<code>POST /workspaces/:id/resolve-machine</code>) returns <code>full: true</code> and the slot counts for the machine it picks, so the pill can say Full and the row can say <i>All 8 slots busy · 9 waiting</i>.</span></li>
+      <li><span class="n">c</span><span>Web first; macOS/iOS and Android follow the same copy.</span></li>
+    </ul>
+  </div>
+</div>
+</body>
+</html>

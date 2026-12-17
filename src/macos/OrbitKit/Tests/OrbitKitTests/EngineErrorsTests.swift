@@ -56,6 +56,14 @@ final class EngineErrorsTests: XCTestCase {
         XCTAssertFalse(EngineErrors.isRetryableApiErrorText("agent executor error: generating and executing: Error 400, Message: API key not valid."))
         XCTAssertFalse(EngineErrors.isDroppedConnectionErrorText("The run failed with \"" + dropped + "\"."))
         XCTAssertFalse(EngineErrors.isDroppedConnectionErrorText(nil))
+        // Antigravity's own sentence for a request to Google that failed is retried, as its own kind.
+        let issue = "There was a network issue connecting to the server, please try again."
+        XCTAssertTrue(EngineErrors.isRetryableApiErrorText(issue))
+        XCTAssertTrue(EngineErrors.isNetworkIssueErrorText("  " + issue))
+        XCTAssertFalse(EngineErrors.isDroppedConnectionErrorText(issue))
+        XCTAssertTrue(EngineErrors.retryableEngineErrorPrefixes.contains(EngineErrors.networkIssueErrorPrefix))
+        XCTAssertFalse(EngineErrors.isRetryableApiErrorText("agy said \"" + issue + "\" twice."))
+        XCTAssertFalse(EngineErrors.isNetworkIssueErrorText(nil))
         // Antigravity refusing a model and effort Google's model list briefly left out is retried.
         let refusedEffort = "invalid model selection (--model \"gemini-4-neon\" --effort \"high\"): --effort is not supported for model \"gemini-4-neon\""
         XCTAssertTrue(EngineErrors.isRetryableApiErrorText(refusedEffort))

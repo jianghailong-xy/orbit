@@ -4036,9 +4036,13 @@ test('the ledger stays append-only, and every later migration is accounted for',
       // Automatic space's maintenance now settles itself. Catalog-only: DROP IF EXISTS + ADD NOT VALID + VALIDATE, no row
       // written, and no `task`, preserved relation, trigger, function, or DONE fence is named.
       '2311_wiki_spot_check_answered_by',
-      // 2312 adds the nullable `session.seed_from_record` (a session moved by handoff). No row is written, and no
+      // 2312 widens `wiki_repo_op_kind_chk` (0530) to admit the `grep` kind, wiki research's content search. Catalog-only:
+      // DROP IF EXISTS + ADD NOT VALID + VALIDATE, no row written, and no `task`, preserved relation, trigger, function,
+      // or DONE fence is named.
+      '2312_wiki_repo_op_grep',
+      // 2313 adds the nullable `session.seed_from_record` (a session moved by handoff). No row is written, and no
       // task, preserved relation, trigger, function, or DONE fence is named.
-      '2312_session_seed_from_record'],
+      '2313_session_seed_from_record'],
 
     'a later migration exists; re-read it before trusting the assertions above');
   // Stated rather than described: 0230's fence differs from 0228's by exactly one added lane.

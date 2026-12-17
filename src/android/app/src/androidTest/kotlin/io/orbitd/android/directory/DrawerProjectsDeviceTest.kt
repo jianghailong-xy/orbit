@@ -70,7 +70,7 @@ class DrawerProjectsDeviceTest {
                 assertTrue(exists(drawerRow("Launch") and hasContentDescription("Running")))
                 assertFalse(exists(hasTestTag("drawer-project-running:$docs"), unmerged = true))
                 assertFalse(exists(hasTestTag("drawer-project-needs-you:$docs"), unmerged = true))
-                assertTrue(exists(drawerRow("Projects") and hasContentDescription("2 waiting on you")))
+                assertFalse(exists(hasTestTag("projects-drawer-count"), unmerged = true))
                 // The spinner in this capture is its first frame: while the test clock advances itself, compose-ui-test holds every
                 // infinite animation there ("Infinite animations are disabled on tests").
                 capture("01-drawer")

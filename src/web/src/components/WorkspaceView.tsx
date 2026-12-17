@@ -81,6 +81,8 @@ import {
   type ReferenceMap,
 } from '../lib/composerRefs';
 import { publicId, targetForPageURL } from '../lib/orbitLink';
+import { machinePlacementStory, waitedDescription, waitedTitle, type SkippedMachine } from '../lib/machinePlacement';
+import { MovedMachineLine, OtherMachines } from './MachinePlacementNotes';
 import {
   ContextActions,
   CoordinatorHandedOverBanner,
@@ -828,7 +830,6 @@ import {
   capacityHeldWaited,
   heldByFullRunner,
   isCapacityHeld,
-  RUNNER_FULL_TITLE,
   RUN_NOW,
   RUN_NOW_FAILED,
   runNowNote,
@@ -838,8 +839,13 @@ import {
   type RunningOverLimit,
   type SlotMeter,
   slotWaitGate,
+  WAITING_CHIP_SLOT_NOTE,
+  WAITING_CHIP_TITLE,
+  waitingChipHint,
+  waitingChipLines,
   waitingChipText,
-  waitingMarkHint,
+  waitingTotal,
+  type WaitingTally,
 } from '../lib/queuedCapacity';
 import { type QueuedTurn, type RunEvent, useSessionStream } from '../lib/useSessionStream';
 import { SessionConversation } from './SessionConversation';
@@ -3041,11 +3047,13 @@ export function RunnerUpdatingTag({
  * `Queued · runner full`, drawn as RunnerUpdatingTag draws its tag (and in its classes), the popover
  * counting how the slots are taken and offering Run now where the server supports it.
  */
-export function CapacityHeldTag({ gate, machine, runnerActive, runnerLimit, onRunNow, pending }: {
+export function CapacityHeldTag({ gate, machine, runnerActive, runnerLimit, otherMachines, onRunNow, pending }: {
   gate: CapacityGate;
   machine?: string | null;
   runnerActive?: number;
   runnerLimit?: number;
+  /** A new session's record of why no other machine in its workspace could take it. */
+  otherMachines?: SkippedMachine[];
   onRunNow?: () => void;
   pending?: boolean;
 }) {
@@ -3084,6 +3092,7 @@ export function CapacityHeldTag({ gate, machine, runnerActive, runnerLimit, onRu
             {pop.when}
             {waited && ` ${waited}.`}
           </p>
+          {otherMachines && <OtherMachines others={otherMachines} />}
           {note && (
             <div className="queued-run-now-action">
               <p className="queued-run-now-note">{note}</p>
@@ -3116,40 +3125,45 @@ function CapacityMeter({ meter }: { meter: SlotMeter }) {
 }
 
 /**
- * The list header's chip while a full runner holds this workspace's sessions (board queue-on-folder-and-workspace ②):
- * `2 waiting`, opening the slot count the runner-full popover draws. Run now stays on each held message, the
- * one it starts; the header names the cause.
+ * The list header's chip: `3 waiting`, every session here drawn with the waiting clock — queued for any reason, or
+ * parked while its sandbox waits for room. It opens a line a reason, and, while a full runner holds some of them,
+ * the slot count the runner-full popover draws (board queue-on-folder-and-workspace ②). Run now stays on each held
+ * message, the one it starts.
  */
-export function WaitingChip({ count, gate, machine }: { count: number; gate: CapacityGate | null; machine?: string | null }) {
+export function WaitingChip({ tally, gate, machine }: { tally: WaitingTally; gate: CapacityGate | null; machine?: string | null }) {
   const [open, setOpen] = useState(false);
+  const count = waitingTotal(tally);
   if (count <= 0) return null;
-  const pop = capacityHeldPop(gate ?? { queuedReason: 'runner_at_capacity' }, machine);
+  const pop = tally.capacityHeld > 0 ? capacityHeldPop(gate ?? { queuedReason: 'runner_at_capacity' }, machine) : null;
   return (
     <Popover
       open={open}
       onOpenChange={setOpen}
-      title={RUNNER_FULL_TITLE}
+      title={WAITING_CHIP_TITLE}
       side="bottom"
       align="start"
       trigger={
-        <button type="button" className="session-waiting-chip" aria-label={waitingMarkHint(count, machine)}>
+        <button type="button" className="session-waiting-chip" aria-label={waitingChipHint(tally)}>
           <ClockCircleOutlined aria-hidden="true" />
           {waitingChipText(count)}
         </button>
       }
     >
       <div className="runner-updating-pop">
-        <p className="capacity-held-headline">{pop.headline}</p>
-        {pop.meter && <CapacityMeter meter={pop.meter} />}
-        {pop.legend.length > 0 && (
-          <p className="capacity-held-legend">
-            <span><i className="is-turn" />{pop.legend[0]}</span>
-            <span><i className="is-job" />{pop.legend[1]}</span>
-          </p>
+        {waitingChipLines(tally).map((line) => <p key={line} className="waiting-chip-line">{line}</p>)}
+        {pop && (
+          <div className="waiting-chip-runner">
+            <p className="capacity-held-headline">{pop.headline}</p>
+            {pop.meter && <CapacityMeter meter={pop.meter} />}
+            {pop.legend.length > 0 && (
+              <p className="capacity-held-legend">
+                <span><i className="is-turn" />{pop.legend[0]}</span>
+                <span><i className="is-job" />{pop.legend[1]}</span>
+              </p>
+            )}
+            <p className="capacity-held-when">{WAITING_CHIP_SLOT_NOTE}</p>
+          </div>
         )}
-        <p className="capacity-held-when">
-          {count === 1 ? '1 session here is waiting.' : `${count} sessions here are waiting.`} Each starts as soon as a slot frees up.
-        </p>
       </div>
     </Popover>
   );
@@ -4919,16 +4933,21 @@ export function WorkspaceView({
   // not the open conversation's fresher detail, so a frame of any of them leaves it as it is; what a
   // row says about them is the row's own to work out when it is drawn (SessionEntryRow), and the
   // folder and project rows' live readings are `liveListing`'s below.
-  // The list header's chip (board queue-on-folder-and-workspace): how many of this workspace's sessions a full runner
-  // holds, counted by the server as the sidebar's row counts them, and a held row's gate for the popover's slot count.
+  // The list header's chip (board queue-on-folder-and-workspace): every session of this workspace drawn with the
+  // waiting clock, counted by the server, and a held row's gate for the popover's slot count.
   const waitingCountsQ = useQuery(workspaceSessionCountsQuery());
-  const waitingHere = runner.online === false || !resolvedWorkspaceId ? 0
-    : (waitingCountsQ.data ?? []).find((c) => routeId(c.workspaceId) === routeId(resolvedWorkspaceId))?.capacityHeld ?? 0;
+  const waitingHere = useMemo((): WaitingTally => {
+    const counts = runner.online === false || !resolvedWorkspaceId ? undefined
+      : (waitingCountsQ.data ?? []).find((c) => routeId(c.workspaceId) === routeId(resolvedWorkspaceId));
+    const capacityHeld = counts?.capacityHeld ?? 0;
+    // A control plane from before `queued` counted only the full runner's.
+    return { capacityHeld, queued: counts?.queued ?? capacityHeld, sandboxQueued: counts?.sandboxQueued ?? 0 };
+  }, [runner.online, resolvedWorkspaceId, waitingCountsQ.data]);
   const waitingGate = useMemo(
     () => (visibleSessions.find((s) => heldByFullRunner(s as CapacityGate)) as CapacityGate | undefined) ?? null,
     [visibleSessions],
   );
-  const waitingChip = <WaitingChip count={waitingHere} gate={waitingGate} machine={runnerShownName} />;
+  const waitingChip = <WaitingChip tally={waitingHere} gate={waitingGate} machine={runnerShownName} />;
   const listingOptions = useMemo(() => ({
     view: effectiveView,
     byTag: listByTag,
@@ -6154,6 +6173,11 @@ export function WorkspaceView({
     selectedIsQueued && isCapacityHeld(selectedStartingSession)
       ? (selectedStartingSession as CapacityGate)
       : slotWaitGate(selectedStartingSession);
+  // A new session that waits on a full machine because no other could take it: which, and why the others could not
+  // (board workspace-overflow-reasons ②). Only before its first start; it never moves after that.
+  const placementStory = useMemo(() => machinePlacementStory(detailForSelected), [detailForSelected]);
+  const waitedStory = placementStory?.kind === 'waited' && capacityGate && !detailForSelected?.startedAt
+    ? placementStory : null;
   const selectedIsStarting = selected ? sessionIsStarting(selectedStartingSession) : false;
   // Starting or compacting — see waitingNoticeFor. Its `since` is the clock the notice counts from.
   const selectedWaiting = selected ? waitingNoticeFor(selectedStartingSession) : null;
@@ -6590,6 +6614,7 @@ export function WorkspaceView({
       machine={runnerShownName}
       runnerActive={activeSlots}
       runnerLimit={runner.maxConcurrent}
+      otherMachines={waitedStory?.others}
       onRunNow={selectedId && !selectedTrashed ? () => runNowMut.mutate(selectedId) : undefined}
       pending={runNowMut.isPending && runNowMut.variables === selectedId}
     />
@@ -7638,11 +7663,26 @@ export function WorkspaceView({
     ],
   );
 
+  // A new session that started on a later machine because the first was full: one quiet line under its first
+  // message (board workspace-overflow-reasons ③). Only once that message is loaded.
+  const movedStory = placementStory?.kind === 'moved' ? placementStory : null;
+  const firstUserSeq = movedStory && !hasMoreOlder ? transcriptEvents.find((event) => event.type === 'user')?.seq : undefined;
+  const movedInserts = useMemo(
+    () => movedStory && firstUserSeq !== undefined && selectedSession?.createdAt
+      ? [{
+          anchor: firstUserSeq,
+          moment: selectedSession.createdAt,
+          key: `moved-machine:${selectedId}`,
+          element: <MovedMachineLine story={movedStory} machine={runnerShownName} />,
+        }]
+      : [],
+    [movedStory, firstUserSeq, selectedSession?.createdAt, selectedId, runnerShownName],
+  );
   // One array for the transcript, memoized: a fresh array on every render would rebuild the whole
   // conversation with it (`Transcript` memoizes on this prop).
   const transcriptInserts = useMemo(
-    () => [...decisionReceipts, ...questionRecords, ...ownerRequestCards, ...scheduleInserts, ...crossingCards.inserts, ...blockedPromotionCard, ...exceptionCards, ...permissionModeInserts],
-    [decisionReceipts, questionRecords, ownerRequestCards, scheduleInserts, crossingCards.inserts, blockedPromotionCard, exceptionCards, permissionModeInserts],
+    () => [...movedInserts, ...decisionReceipts, ...questionRecords, ...ownerRequestCards, ...scheduleInserts, ...crossingCards.inserts, ...blockedPromotionCard, ...exceptionCards, ...permissionModeInserts],
+    [movedInserts, decisionReceipts, questionRecords, ownerRequestCards, scheduleInserts, crossingCards.inserts, blockedPromotionCard, exceptionCards, permissionModeInserts],
   );
 
   // Follow `/sessions/<id>?item=<itemId>` only after the open-item insert has been rendered. The
@@ -10512,7 +10552,10 @@ export function WorkspaceView({
           label:
             !shownProviderCapabilitiesResolved && !selected
               ? 'Runtime default'
-              : shownEngine === AgentProvider.CLAUDE
+              : // No model named (Pi's own config with no catalogue reported): the engine picks its own.
+                !shownModelName
+                ? 'Default'
+                : shownEngine === AgentProvider.CLAUDE
                 ? claudeModelName(shownModelName)
                 : shownModelName,
         },
@@ -13995,8 +14038,9 @@ export function WorkspaceView({
                       <CloneWaitNotice clone={cloneWait} machine={runnerShownName} />
                     ) : (
                       <>
-                        <div className="chat-queued-title">{queuedTitle(selectedSession ?? selected)}</div>
-                        <div className="chat-queued-desc">{slotWaitDescription}</div>
+                        <div className="chat-queued-title">{waitedStory ? waitedTitle(waitedStory.full) : queuedTitle(selectedSession ?? selected)}</div>
+                        <div className="chat-queued-desc">{waitedStory ? waitedDescription(waitedStory.full) : slotWaitDescription}</div>
+                        {waitedStory && <OtherMachines others={waitedStory.others} />}
                         {startAnywayAction}
                       </>
                     )
@@ -14247,8 +14291,8 @@ export function WorkspaceView({
                     {startAnywayAction}
                   </div>
                 ) : <div className="chat-note chat-slot-wait">
-                  <span>{queuedTitle(selectedSession ?? selected)}</span>
-                  <span>{slotWaitDescription}</span>
+                  <span>{waitedStory ? waitedTitle(waitedStory.full) : queuedTitle(selectedSession ?? selected)}</span>
+                  <span>{waitedStory ? waitedDescription(waitedStory.full) : slotWaitDescription}</span>
                 </div>
               )}
               {/* Held by its paused account: what it is and the ways out, with or without a transcript above it. */}

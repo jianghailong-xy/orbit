@@ -54,6 +54,7 @@ import {
   isAuthErrorText,
   isBenignEngineStderr,
   isDroppedConnectionErrorText,
+  isNetworkIssueErrorText,
   isRetryableApiErrorText,
   isUsageLimitErrorText,
   quotaLimitModel,
@@ -981,6 +982,8 @@ type AutoRetryNode = {
   afterUserMsg?: boolean;
   /** Event timestamp (ISO), used to anchor relative reset durations like "Resets in 40m27s." */
   ts?: string;
+  /** How many identical failures in a row this card stands for (agy says its network sentence up to three times a turn). */
+  times?: number;
 };
 /** A turn an OpenCode free model could not run (the runner's FREE_MODEL_UNAVAILABLE). `stale` once the
  *  conversation has moved on, as on AutoRetryNode: the line stays, the offer does not. */
@@ -1440,8 +1443,18 @@ function buildTranscript(
     ts?: string,
   ) => {
     armTaskStartRetry(parentId);
-    if (liveRetry) liveRetry.stale = true;
     const list = into(parentId);
+    // The same failure again, straight after the last one, is the same outage: one card, counted
+    // (docs/mocks/agy-network-issue-retry). It takes the newer seq and time, so it is still the live card.
+    const last = list[list.length - 1];
+    if (last?.kind === 'autoRetry' && !last.stale && last.message === message && last.variant === variant) {
+      last.seq = seq;
+      last.times = (last.times ?? 1) + 1;
+      if (ts) last.ts = ts;
+      liveRetry = last;
+      return;
+    }
+    if (liveRetry) liveRetry.stale = true;
     // A quota is usually spent on the message that just went out, which puts that bubble
     // directly above the card — quoting it there is the same sentence twice, and it is the
     // tallest thing in the card. A textless bubble (image-only turn) is not what
@@ -3328,6 +3341,7 @@ function NodeView({ node, live, queued }: { node: Node; live?: boolean; queued?:
           message={node.message}
           seq={node.seq}
           stale={node.stale}
+          times={node.times}
           ts={node.ts}
           variant={node.variant}
         />
@@ -3722,6 +3736,7 @@ function AutoRetryCard({
   message,
   seq,
   stale,
+  times,
   ts,
   variant,
 }: {
@@ -3729,6 +3744,7 @@ function AutoRetryCard({
   message: string;
   seq?: number;
   stale?: boolean;
+  times?: number;
   ts?: string;
   variant: AutoRetryVariant;
 }) {
@@ -3791,8 +3807,12 @@ function AutoRetryCard({
   // The runner's own connection broke before the provider answered (Antigravity's `request failed:`): the
   // card names the machine and its network instead of blaming the provider's API.
   const dropped = !quota && isDroppedConnectionErrorText(message);
+  // Antigravity's own "network issue" sentence: Google could not be reached, but unlike a dropped
+  // connection it does not say nothing ran, so the card does not promise that.
+  const unreachable = !quota && isNetworkIssueErrorText(message);
   const runner = help?.runnerName ? `“${help.runnerName}”` : null;
-  const onNextModel = !quota && !dropped ? (help?.retryOnNextModel ?? null) : null;
+  // The next model is the same engine's, behind the same network: no model fixes the runner's connection.
+  const onNextModel = !quota && !dropped && !unreachable ? (help?.retryOnNextModel ?? null) : null;
 
   return (
     <div className="chat-quota" data-seq={seq} data-needs-you={needsYou}>
@@ -3803,7 +3823,15 @@ function AutoRetryCard({
           <ClockCircleFilled className="chat-quota-icon" />
         )}
         <div className="chat-quota-title">
-          {gaveUp ? 'Auto-retry gave up' : quota ? window.title : dropped ? 'Connection dropped' : 'Provider unavailable'}
+          {gaveUp
+            ? 'Auto-retry gave up'
+            : quota
+              ? window.title
+              : dropped
+                ? 'Connection dropped'
+                : unreachable
+                  ? 'Can’t reach Google'
+                  : 'Provider unavailable'}
         </div>
       </div>
       <div className="chat-quota-msg">
@@ -3816,7 +3844,9 @@ function AutoRetryCard({
             ? `Tried ${help?.attempts} times — the quota still reports as spent. Over to you.`
             : dropped
               ? `Tried ${help?.attempts} times — the connection to Google still drops. Check ${runner ? `${runner}’s` : 'the runner’s'} network, then retry.`
-              : `Tried ${help?.attempts} times — the API is still failing. Over to you.`
+              : unreachable
+                ? `Tried ${help?.attempts} times — ${runner ?? 'the runner'} still can’t reach Google. Check its network, then retry.`
+                : `Tried ${help?.attempts} times — the API is still failing. Over to you.`
           : quota
             ? `${window.what} for ${cursor ? `${cursor.account} (${ENGINE_CLI_NAMES[AgentProvider.CURSOR]})` : (help?.provider ?? 'this provider')}${
                 help?.runnerName ? ` on “${help.runnerName}”` : ''
@@ -3825,7 +3855,9 @@ function AutoRetryCard({
                 : needsYou && !window.model ? ' Auto-retry is off.' : ''}`
             : `${dropped
                 ? `The connection from ${runner ?? 'this runner'} to Google broke before the model answered — nothing about your message caused it, and nothing ran. If this keeps happening, check that machine’s proxy or VPN.`
-                : `The ${help?.provider ?? 'provider'} API could not answer — nothing about your message caused it.`}${continues
+                : unreachable
+                  ? `${runner ?? 'This runner'} couldn’t reach Google’s server — nothing about your message caused it. If this keeps happening, check that machine’s proxy or VPN.`
+                  : `The ${help?.provider ?? 'provider'} API could not answer — nothing about your message caused it.`}${continues
                  ? ` Nothing to re-send — the failure landed on a turn that wasn’t yours.`
                  : needsYou ? ' Auto-retry is off.' : ''}`}
       </div>
@@ -3850,7 +3882,12 @@ function AutoRetryCard({
       )}
       {/* The error verbatim. Which one it was is the only actionable detail if it keeps
           recurring, and unlike a quota's sentence it is not restated by anything above. */}
-      {!quota && <div className="chat-quota-err">{message}</div>}
+      {!quota && (
+        <div className="chat-quota-err">
+          {message}
+          {times && times > 1 ? `  ×${times}` : ''}
+        </div>
+      )}
       {!armed && !firing && !gaveUp && live && window.model && rearmAt() && (
         <div className="chat-quota-when">
           Resets <b>{formatClock(rearmAt()!)}</b>{' '}
@@ -3971,7 +4008,7 @@ function AutoRetryCard({
               <span className="chat-quota-note">
                 {quota
                   ? 'The quota hasn’t reset yet — this will likely fail again.'
-                  : dropped
+                  : dropped || unreachable
                     ? 'The connection may still drop — this could fail again.'
                     : 'The API may still be failing — this could fail again.'}
               </span>
@@ -3982,7 +4019,7 @@ function AutoRetryCard({
             ) : null}
           </div>
           )}
-          {(onNextModel || (!quota && !dropped && help.onOtherModel)) && (
+          {(onNextModel || (!quota && !dropped && !unreachable && help.onOtherModel)) && (
             // The provider could not answer on this model; another may (docs/mocks/agy-output-retries). The
             // same words go out on it, and the session stays on that model. A row of its own, so the note
             // beside Retry ("this could fail again") is not read as said of the other model.

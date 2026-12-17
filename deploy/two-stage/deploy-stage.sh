@@ -49,6 +49,11 @@
 #   ORBIT_DEPLOY_STOP_THEN_START
 #                            1 stops the running apiserver and web before their replacements start, as every release did
 #                            before releases were handed over without a gap (upgrade.sh --stop-then-start)
+#   ORBIT_DEPLOY_RUNNING     the commit this host ran when release.sh's ancestry guard read .upgrade/history: empty
+#                            for a first deploy, not passed at all for a plan or a --rollback. This host runs each
+#                            deploy under its lock, so the history can move between the guard's read and this one
+#                            only if another deploy landed between them; this script reads it again under the lock
+#                            and stops, changing nothing, when it is not what the guard answered for
 #
 # Nothing is built here. Every image is pulled before anything is recreated, every `up` says --no-build, and a release
 # that names an image anywhere but the registry is refused.
@@ -149,6 +154,21 @@ if ! mkdir "$LOCK_DIR" 2>/dev/null; then
 fi
 trap 'rm -rf "$LOCK_DIR"' EXIT
 echo "$$" >"$LOCK_DIR/pid"
+
+# The ancestry guard's commit, read again only now, under the lock: release.sh refused a deploy that would roll
+# this host back and passed the commit this host ran when it read .upgrade/history. Every deploy runs under this
+# lock, so the history can have moved since only by another deploy landing between the two reads, and this
+# deploy's guard answered for that older one. Nothing has been put in place yet, so a plain stop changes nothing.
+if [ -n "${ORBIT_DEPLOY_RUNNING+x}" ]; then
+  RUNNING_NOW=""
+  if [ -s .upgrade/history ]; then RUNNING_NOW="$(tail -n 1 .upgrade/history | cut -d' ' -f2)"; fi
+  if [ "$RUNNING_NOW" != "$ORBIT_DEPLOY_RUNNING" ]; then
+    echo "error: this host ran ${ORBIT_DEPLOY_RUNNING:-no release yet} when the ancestry guard read its history, and" >&2
+    echo "       runs ${RUNNING_NOW:-no release yet} now: another deploy landed between the two, and this deploy's guard" >&2
+    echo "       answered for that older one. Nothing was changed; deploy again." >&2
+    exit 1
+  fi
+fi
 
 if [ ! -f "$STAGE/docker-compose.yml" ]; then
   echo "error: $DIR/$STAGE holds no docker-compose.yml: the build host ships it before it starts this script." >&2

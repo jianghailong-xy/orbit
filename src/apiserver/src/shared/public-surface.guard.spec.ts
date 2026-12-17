@@ -35,6 +35,19 @@ test('keys whose window has ended are dropped, so made-up keys cannot pile up', 
   assert.equal(limiter.size, 1);
 });
 
+test('a request given back is not counted, and a key with nothing left to count is dropped', () => {
+  const limiter = new SharedRateLimiter({ max: 2, windowMs: 1_000 });
+  limiter.take('a', 0);
+  limiter.take('a', 100);
+  limiter.refund('a');
+  limiter.take('a', 200);
+  refused(() => limiter.take('a', 300));
+  limiter.take('b', 300);
+  limiter.refund('b');
+  limiter.refund('b'); // nothing left to give back
+  assert.equal(limiter.size, 1);
+});
+
 // Where a visitor is, read behind the proxies. 198.51.100.0/24 and 2001:db8:cf::/48 stand for a CDN's edge,
 // 10.0.0.0/8 for a load balancer behind it; 203.0.113.24 is the person, 203.0.113.66 what they claim to be.
 const NOTHING = trustedProxies('');

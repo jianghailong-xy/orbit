@@ -256,12 +256,30 @@ async function click(element: HTMLElement): Promise<void> {
   });
 }
 
-/** A status entry on the page itself, found by the accessible name a reader's assistive technology
- *  announces rather than by the class the button happens to carry. */
-const entry = (label: RegExp): HTMLButtonElement | undefined =>
-  [...container.querySelectorAll<HTMLButtonElement>('button[aria-label]')].find((button) =>
-    label.test(button.getAttribute('aria-label') ?? ''),
-  );
+/** The header's ⋯ menu, opened, and its entries by role: the menu is a portal, never `container`. */
+async function menuItems(): Promise<HTMLElement[]> {
+  const more = container.querySelector<HTMLButtonElement>('button[aria-label="More project actions"]');
+  expect(more, 'the header has its ⋯ menu').toBeTruthy();
+  if (!document.body.querySelector('[role="menu"].project-more-menu')) await click(more!);
+  await vi.waitFor(() => expect(document.body.querySelector('[role="menu"].project-more-menu')).not.toBeNull());
+  return [...document.body.querySelectorAll<HTMLElement>('[role="menu"].project-more-menu [role="menuitem"]')];
+}
+
+async function closeMenu(): Promise<void> {
+  const menu = document.body.querySelector<HTMLElement>('[role="menu"].project-more-menu');
+  if (!menu) return;
+  await act(async () => {
+    menu.dispatchEvent(new KeyboardEvent('keydown', { key: 'Escape', bubbles: true }));
+  });
+}
+
+/** A status entry in the header's ⋯ menu, by the words the reader reads on it; the menu is closed
+ *  again after looking. */
+async function entry(label: RegExp): Promise<HTMLElement | undefined> {
+  const found = (await menuItems()).find((item) => label.test((item.textContent ?? '').trim()));
+  await closeMenu();
+  return found;
+}
 
 /** The open confirmation, by its role, in the portal it is drawn in — never `container`. */
 const dialog = (): HTMLElement | null => document.body.querySelector('[role="dialog"]');
@@ -275,7 +293,7 @@ const confirmButton = (label: RegExp): HTMLButtonElement | undefined =>
 
 /** Open one of the page's status confirmations and hand back what it drew. */
 async function open(label: RegExp): Promise<string> {
-  const press = entry(label);
+  const press = (await menuItems()).find((item) => label.test((item.textContent ?? '').trim()));
   expect(press, `the project page offers no ${label} entry`).toBeTruthy();
   await click(press!);
   return dialogText();
@@ -288,8 +306,8 @@ describe('ProjectDetailPage — recording the project’s own status', () => {
     await mount(page());
 
     // An open project can be recorded either way, from the page that shows what it is for.
-    expect(entry(/Record .* as done/), 'no way to record the goal as met').toBeTruthy();
-    expect(entry(/Record .* as cancelled/), 'no way to stop pursuing the goal').toBeTruthy();
+    expect(await entry(/^Record as done/), 'no way to record the goal as met').toBeTruthy();
+    expect(await entry(/^Record as cancelled/), 'no way to stop pursuing the goal').toBeTruthy();
     // Rendering the page writes nothing, and neither does finding the button.
     expect(writes()).toEqual([]);
 
@@ -319,8 +337,8 @@ describe('ProjectDetailPage — recording the project’s own status', () => {
     // twice: the correction path is what a written status needs, not a second press of itself.
     serve(detail({ status: 'DONE' }));
     await mount(page());
-    expect(entry(/Reopen/), 'a completed project offers no way back').toBeTruthy();
-    expect(entry(/Record .* as done/)).toBeUndefined();
+    expect(await entry(/^Reopen/), 'a completed project offers no way back').toBeTruthy();
+    expect(await entry(/^Record as done/)).toBeUndefined();
     expect(container.textContent).not.toContain('Record as done');
   });
 
@@ -328,7 +346,7 @@ describe('ProjectDetailPage — recording the project’s own status', () => {
     serve(detail());
     await mount(page());
 
-    const asked = await open(/Record .* as done/);
+    const asked = await open(/^Record as done/);
 
     // The count of settled criteria — and, in the same breath, the count with no receipt proving
     // the work reached the default branch. Settlement alone is the false green this exists to
@@ -348,7 +366,7 @@ describe('ProjectDetailPage — recording the project’s own status', () => {
     serve(detail());
     await mount(page());
 
-    const asked = await open(/Record .* as done/);
+    const asked = await open(/^Record as done/);
 
     // UNKNOWN is the absence of evidence, and the server's own type omits NOT_LANDED so that
     // nobody can assert it. The confirmation may not assert it in prose either.
@@ -362,7 +380,7 @@ describe('ProjectDetailPage — recording the project’s own status', () => {
   it('leaves the press enabled with a receipt missing, and sends PATCH {status: DONE}', async () => {
     serve(detail());
     await mount(page());
-    await open(/Record .* as done/);
+    await open(/^Record as done/);
 
     // A claim is the person's to make on incomplete evidence. Missing receipts are something they
     // are told, never something that takes the decision off them.
@@ -386,7 +404,7 @@ describe('ProjectDetailPage — recording the project’s own status', () => {
     serve(detail());
     await mount(page());
 
-    const asked = await open(/Record .* as cancelled/);
+    const asked = await open(/^Record as cancelled/);
 
     // Giving up on a goal is not a statement about whether it was met, so the evidence behind that
     // claim has no place here...
@@ -412,7 +430,7 @@ describe('ProjectDetailPage — recording the project’s own status', () => {
     serve(detail({ status: 'DONE' }));
     await mount(page());
 
-    const asked = await open(/Reopen/);
+    const asked = await open(/^Reopen/);
 
     // Reopening is reversible and is the correction path. Making somebody read an evidence table
     // to undo a status they wrote by mistake would strand exactly the person it is there for.
@@ -441,16 +459,16 @@ describe('ProjectDetailPage — recording the project’s own status', () => {
     serve(detail());
     await mount(page());
     drawn.push(container.textContent ?? '');
-    drawn.push(await open(/Record .* as done/));
+    drawn.push(await open(/^Record as done/));
     await click(confirmButton(/^Back$/)!);
-    drawn.push(await open(/Record .* as cancelled/));
+    drawn.push(await open(/^Record as cancelled/));
     await act(async () => root.unmount());
     container.remove();
 
     serve(detail({ status: 'DONE' }));
     await mount(page());
     drawn.push(container.textContent ?? '');
-    drawn.push(await open(/Reopen/));
+    drawn.push(await open(/^Reopen/));
 
     const copy = drawn.join('\n');
     // `mark` reads as filing a status the system already holds. A task's DONE is derived

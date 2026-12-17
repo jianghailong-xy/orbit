@@ -10,7 +10,7 @@ import { type ProjectPanoramaBuckets, projectPanoramaQuery } from './ProjectPano
 import { ShareModal, shareLinkQueryKey } from './ShareModal';
 import { taskStatusLabel } from './TaskStatusPill';
 import { Button } from './ui/Button';
-import { Menu } from './ui/Menu';
+import { Menu, type MenuItem } from './ui/Menu';
 import { Tooltip } from './ui/Tooltip';
 
 /** The signed-in address of a project — what Copy link hands its owner, never the public one. */
@@ -123,13 +123,18 @@ export function projectMarkdown(
  * not; Copy link, the signed-in address for yourself; and the ⋯ menu with Copy link, Share… and Copy
  * as Markdown. Whether a public link is open is read under the dialog's own key, so the dialog opens
  * on it and every change made there shows here at once.
+ *
+ * `moreItems` are the project's own actions (Start, Record as done, Delete…), listed under the share
+ * items in the same ⋯ menu, so the header has one menu rather than two side by side.
  */
 export function ProjectShareControls({
   projectId,
   project,
+  moreItems = [],
 }: {
   projectId: string;
   project: ProjectMarkdownSource;
+  moreItems?: MenuItem[];
 }) {
   const toast = useToast();
   const qc = useQueryClient();
@@ -212,6 +217,7 @@ export function ProjectShareControls({
             label: 'Copy as Markdown',
             onSelect: copyMarkdown,
           },
+          ...(moreItems.length > 0 ? [{ type: 'separator' as const, key: 'project-actions' }, ...moreItems] : []),
         ]}
         trigger={<Button ref={moreButton} size="small" variant="text" icon={<MoreOutlined />} aria-label="More project actions" />}
       />
