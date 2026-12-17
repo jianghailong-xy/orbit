@@ -301,13 +301,25 @@ const SYSTEM = 'You settle a challenge to one entry of a repository\'s wiki: a p
   + 'asked to read in earlier rounds and what you got; "owner", the questions you asked the owner and their answers; and "objection", what a '
   + 'second reader found wrong with a conclusion of yours.';
 
-const TASK = 'Decide what should become of the entry: keep it, amend it, or retire it. A missing file decides nothing by itself: find out what '
+/**
+ * What the agent is told to do, and the looks it may ask for. `contents`: the runner can search what files say (a grep look,
+ * method 8). Production (method 7, 2026-12-17) retired three entries whose rule still held because no look could see inside a
+ * file: a steer refusal test a search for its name did not find, the source-pin tests of the Android app ("no Android test
+ * file was found that asserts on source code text"), and the screenshot tests that write under build/evidence.
+ */
+const taskText = (contents: boolean) => 'Decide what should become of the entry: keep it, amend it, or retire it. A missing file decides nothing by itself: find out what '
   + 'became of what the entry says. It may live on in another file, or in something a file you were shown calls or imports: follow those names '
   + 'and read them.\n'
   + 'Answer with one JSON object and nothing else, one of:\n'
   + '- To read more: {"look": [<1 to 4 looks>], "why": "<what you want to find out>"}. A look is {"read": "<path>"} for a file or a directory '
   + '(add "lines": "120-180" for a part, or "at": "<commit>" for how it was then), {"search": "<word>"} for the paths and declared names that '
-  + 'have it (not what files say), {"history": "<path>"} for what became of a path that is gone, or what changed in one since the entry was '
+  + 'have it (not what files say), '
+  + (contents ? '{"grep": "<text>"} for the lines of the files that hold a text, with their paths and line numbers (add "in": "<path>" to '
+    + 'search under a directory or in a file, or "regex": true for an extended regular expression; case is ignored), which is how to find '
+    + 'where a rule is enforced or followed: the spec, census or check that asserts it and the code that follows it, by the words it turns '
+    + 'on (a name it pins, a path it writes to, a string it asserts), '
+    : '')
+  + '{"history": "<path>"} for what became of a path that is gone, or what changed in one since the entry was '
   + 'last checked, or {"commit": "<sha>"} for what a commit changed.\n'
   + '- When you know: {"verdict": "keep" | "amend" | "retire", "reason": "<one to three plain sentences: what you found, naming the files>", '
   + '"evidence": [{"path": "<a path you were shown>", "quote": "<a line or two copied exactly from it>"}], "title": "<amend: the new title, '
@@ -320,6 +332,7 @@ const TASK = 'Decide what should become of the entry: keep it, amend it, or reti
   + 'repair or drop the stale reference instead. '
   + 'Give one to four quotes copied character for character from what you were shown, or '
   + 'from the owner\'s answers.';
+const TASK = taskText(false);
 
 const ASK = '- Only when the answer is the owner\'s own, what they mean, want or prefer, or a decision of theirs that nothing you can read '
   + 'records: {"ask": {"question": "<one specific question to the owner, in English, such as Should …? or Do you want …?>", '
@@ -352,15 +365,36 @@ const GENERAL_RULE = 'When the entry states a general rule (a convention, a test
   + 'enforces or follows it anymore, shown by a quote or a search; that the function, file or example it mentions is gone is not enough.';
 
 /**
+ * The general rule where the runner can search what files say (method 8): a search reads paths and declared names alone, so
+ * where a rule is enforced is found with a grep look for its key text, and "no search found it" shows nothing without one.
+ */
+const GENERAL_RULE_CONTENTS = `${GENERAL_RULE} A search finds paths and declared names only, never what a file says: find where the rule `
+  + 'is enforced with a grep look for the words it turns on (a name it pins, a path it writes to, a string it asserts), and do not rest '
+  + 'a retire on "no search found it" without one.';
+
+const generalRule = (contents: boolean) => (contents ? GENERAL_RULE_CONTENTS : GENERAL_RULE);
+
+/**
+ * Asked again in the same round when a retire was concluded with no grep look in the investigation, where the runner can search
+ * what files say (method 8): the production retires of method 7 rested on searches for paths and names that could not see the
+ * spec, the source-pin tests or the screenshot tests that still enforced each rule.
+ */
+const UNSEARCHED = 'It retires the entry, but no look of yours searched what the files say. A search finds paths and declared names only, '
+  + 'and a read or a history sees the files you name: a spec, a census or a test that enforces a rule, and code that follows it, are '
+  + 'found by what they say. Before you retire it, make a grep look for the entry\'s key text (a name it pins, a path it writes to, a '
+  + 'string it asserts) and read where it is found. If a file still enforces or follows what the entry says, keep it or amend it; retire '
+  + 'it only when the grep finds nothing left of it, or what it finds shows the rule no longer holds.';
+
+/**
  * Asked again in the same round when a retire quotes nothing from a file that is there now, nor the owner's answer
  * (`unbacked`), whatever its anchors are: production (method 4) retired a pitfall about how a library behaves because its test
  * file was removed, and a convention because its example was; method 6 a rule a census enforces, because the function it named was gone.
  */
-function goneGrounds(fixed: boolean, allGone: boolean): string {
+function goneGrounds(fixed: boolean, allGone: boolean, contents: boolean): string {
   return `It retires the entry, but ${allGone ? 'every file the entry is anchored to is gone and ' : ''}nothing you quoted from a file that is `
     + 'there now shows that what it says is no longer so. A missing file is not grounds by itself, nor is a function, a name or an example '
     + 'it mentions that is gone. Without them, is what the entry says about a library, a tool, a language, a data shape or a convention of '
-    + `the code still true? ${GENERAL_RULE} If it still holds, `
+    + `the code still true? ${generalRule(contents)} If it still holds, `
     + (fixed ? 'keep it: its stale reference is repaired' : 'keep it (its stale reference is repaired) or amend it to drop or repair the reference')
     + '. Retire it only when the thing itself is gone or replaced, and show it: quote the file that replaced it, or search for it and find '
     + 'no remaining use. A retire needs all of what the entry says to be gone: '
@@ -372,12 +406,15 @@ function goneGrounds(fixed: boolean, allGone: boolean): string {
  * lesson whose only grounds were its deleted spec file, after its re-ask, and this reader agreed; method 6 one of a rule a census
  * still enforced, because the function it named was gone, and one of a rule naming six registries, because one of them was removed.
  */
-const CONFIRM = 'A reader investigated the challenge and concluded as "conclusion" says. Check it against everything above: is what it says '
+const confirm = (contents: boolean) => 'A reader investigated the challenge and concluded as "conclusion" says. Check it against everything above: is what it says '
   + 'shown, does the verdict follow from it, and is an amend\'s new text true and complete? That the entry\'s files, its example, a function '
   + 'or name it mentions, or the bug it came from are gone does not make it untrue: a convention the code still follows, or a lesson about '
   + 'how a language, a tool, a library, the data or the tests behave, is worth keeping without them. '
-  + `${GENERAL_RULE} So object to a retire whose only grounds are that its files, its example or a name it mentions are gone, unless it `
+  + `${generalRule(contents)} So object to a retire whose only grounds are that its files, its example or a name it mentions are gone, unless it `
   + 'shows the thing itself is gone or replaced, such as a removed feature with no remaining use or the file that replaced it. '
+  + (contents ? 'Object as well to a retire that rests on a search, a read or a history finding nothing ("no file asserts it", "nothing '
+    + 'enforces it", "no such test exists") when no grep look in "looks" searched what the files say for the rule\'s key text: a search '
+    + 'reads paths and declared names alone, so the spec or the test that enforces the rule may still be there. ' : '')
   + 'A retire needs all of what the entry says to be gone: object to a retire when only part of it is (one of several things it lists, one '
   + 'case of its rule), since that is an amend that drops the part and keeps the rest. '
   + 'Answer with one JSON object and nothing else: '
@@ -466,6 +503,7 @@ function strings(value: unknown): string[] {
 function described({ look, path }: LookResult): string {
   if ('read' in look) return `${path ?? look.read}${look.lines ? `:${look.lines}` : ''}${look.at ? `@${look.at.slice(0, 12)}` : ''}`;
   if ('search' in look) return `search "${look.search}"`;
+  if ('grep' in look) return `grep "${look.grep}"${look.in ? ` in ${look.in}` : ''}`;
   if ('history' in look) return `history of ${look.history}`;
   return `commit ${look.commit.slice(0, 12)}`;
 }
@@ -579,6 +617,8 @@ async function investigate(subject: Subject, repo: ChallengeRepo, ask: Ask, clea
   const invalid = (changes: WikiResearchChanges) => (KIND_SPECS[kind] ? validateWikiEntryChanges({
     ...changes, ...(changes.fields ? { fields: { ...(subject.entry.fields as Record<string, unknown>), ...changes.fields } } : {}),
   }, kind, 'changes').map(({ path, message }) => `${path} ${message}`).join('; ') : '');
+  /** The runner can search what files say (method 8): the looks offer a grep, and a retire with none is asked about it once. */
+  const contents = typeof snapshot.grep === 'function';
   const anchoredPaths = context.anchored.map((path) => path.replace(/\/+$/u, ''));
   const gone = new Set(evidence.missing.map(({ path }) => path.replace(/\/+$/u, '')));
   const allGone = anchoredPaths.length > 0 && anchoredPaths.every((path) => gone.has(path));
@@ -597,6 +637,15 @@ async function investigate(subject: Subject, repo: ChallengeRepo, ask: Ask, clea
     return quotes.length > 0
       && !quotes.some((quote) => placesOf(quote, shown).some((one) => one.kind === 'current' && one.path !== '' && !gone.has(one.path)));
   };
+  /**
+   * A retire concluded with no grep look in the investigation, where one could be made (method 8): production (method 7) retired
+   * rules a spec or a test still enforced because a search for paths and names found nothing. Asked about once, while a look can
+   * still be taken; a principle's retire is the owner's question already, and on the last round the second reader holds it to
+   * the same rule.
+   */
+  let contentsAsked = false;
+  const unsearched = (value: Record<string, unknown>, last: boolean): boolean => value.verdict === 'retire' && contents && !principle
+    && !contentsAsked && !last && !looks.some(({ look }) => 'grep' in look);
   let retries = RETRIES_MAX;
   let refusal = '';
   /** The answer `refusal` is about, as the next try shows it. */
@@ -620,7 +669,7 @@ async function investigate(subject: Subject, repo: ChallengeRepo, ask: Ask, clea
       round: rounds + 1,
       roundsLeft: Math.max(1, limit - rounds),
     });
-    const task = [TASK, ...(canAsk ? [ASK] : []), ...(principle ? [PRINCIPLE] : []), ...(fixed ? [FIXED] : []), ...(retake ? [RETAKE] : []), ...(last ? [LAST] : [])].join('\n');
+    const task = [contents ? taskText(true) : TASK, ...(canAsk ? [ASK] : []), ...(principle ? [PRINCIPLE] : []), ...(fixed ? [FIXED] : []), ...(retake ? [RETAKE] : []), ...(last ? [LAST] : [])].join('\n');
     // Each try is worded apart: a job answers a prompt it asked before from its own rows, so a repeat would never reach the model.
     // It shows the answer that was not taken, so that the agent mends it rather than starting over.
     const again = refusal === '' ? '' : `\n\nYour last answer was:\n<<<\n${refused}\n>>>\nYour last answer was not taken: ${clean(refusal)}. `
@@ -640,8 +689,17 @@ async function investigate(subject: Subject, repo: ChallengeRepo, ask: Ask, clea
     }
     if (value !== null && unbacked(value)) {
       groundsAsked = true;
-      said = await ask(subject.id, SYSTEM, reask(prompt, said, `${goneGrounds(fixed, allGone)}${last ? ' This is your last round and no look is '
-        + 'taken: decide now from what you have.' : ''}`, jsonOnly(!last, canAsk), clean), WIKI_CHALLENGE_TRIAGE.answerMaxTokens);
+      // One re-ask says both when both hold: its grounds, and that no grep was made.
+      const alsoUnsearched = unsearched(value, last);
+      if (alsoUnsearched) contentsAsked = true;
+      said = await ask(subject.id, SYSTEM, reask(prompt, said, `${goneGrounds(fixed, allGone, contents)}${alsoUnsearched ? ` ${UNSEARCHED}` : ''}`
+        + `${last ? ' This is your last round and no look is taken: decide now from what you have.' : ''}`, jsonOnly(!last, canAsk), clean),
+      WIKI_CHALLENGE_TRIAGE.answerMaxTokens);
+      value = lastObject(said, ANSWER_KEYS);
+    }
+    if (value !== null && unsearched(value, last)) {
+      contentsAsked = true;
+      said = await ask(subject.id, SYSTEM, reask(prompt, said, UNSEARCHED, jsonOnly(true, canAsk), clean), WIKI_CHALLENGE_TRIAGE.answerMaxTokens);
       value = lastObject(said, ANSWER_KEYS);
     }
     const wrong = (why: string): boolean => {
@@ -659,7 +717,7 @@ async function investigate(subject: Subject, repo: ChallengeRepo, ask: Ask, clea
 
     if ('look' in value && !('verdict' in value)) {
       const wanted = (Array.isArray(value.look) ? value.look : [value.look]).map(lookOf).filter((one): one is ChallengeLook => one !== null);
-      const why = last ? 'this was your last round: decide now from what you have' : wanted.length === 0 ? 'none of its looks is a read, a search, a history or a commit' : '';
+      const why = last ? 'this was your last round: decide now from what you have' : wanted.length === 0 ? 'none of its looks is a read, a search, a grep, a history or a commit' : '';
       if (why !== '') {
         if (wrong(why)) continue;
         return failed(why);
@@ -723,7 +781,7 @@ async function investigate(subject: Subject, repo: ChallengeRepo, ask: Ask, clea
     let second: Record<string, unknown> | null = null;
     for (let tries = 0; tries < 2 && second === null; tries += 1) {
       const note = tries === 0 ? '' : '\n\nYour last answer was not taken: there was no JSON object with "agree" in it. Answer again with one JSON object and nothing else.';
-      second = lastObject(await ask(subject.id, SYSTEM, `${material}\n\n${state}\n\n${proposed}\n\n${CONFIRM}${note}`, 400), ['agree']);
+      second = lastObject(await ask(subject.id, SYSTEM, `${material}\n\n${state}\n\n${proposed}\n\n${confirm(contents)}${note}`, 400), ['agree']);
     }
     if (second === null) return failed('the second reader gave no answer that could be read');
     if (second.agree === true) return done(conclusion);
