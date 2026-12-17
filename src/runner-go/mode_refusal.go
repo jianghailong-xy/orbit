@@ -37,6 +37,24 @@ func modeRefusalNote(modeLabel, engineSays string) string {
 		"it another way. In your reply, quote the refusal as: \"" + modeRefusalWhy(modeLabel, "the call") + "\"\n</orbit-permission-mode>"
 }
 
+// modeRefusalPromptLimit bounds how many times one turn is carried on past a refusal (modeRefusalPrompt), so
+// an agent that keeps trying refused calls still ends its turn.
+const modeRefusalPromptLimit = 5
+
+// modeRefusalPrompt carries a turn on after Orbit refused a call without asking anyone, on an engine that ends
+// the turn at a refusal (engine) and tells the agent only its own words for it (engineSays), which name a user.
+// It says what refused the calls (reasons, one per call) and why.
+func modeRefusalPrompt(engine, engineSays string, reasons []string) string {
+	var b strings.Builder
+	b.WriteString("<orbit-refusal>\nOrbit refused your last tool call without asking anyone, and " + engine + " ended your turn there. " +
+		"The " + engineSays + " you saw was not a person. Orbit's refusal:\n")
+	for _, reason := range reasons {
+		b.WriteString("- " + reason + "\n")
+	}
+	b.WriteString("Do not retry the call or make it another way. Go on with the turn without it, and quote the refusal in your reply.\n</orbit-refusal>")
+	return b.String()
+}
+
 // withModeRefusalNote puts note ahead of a prompt's text, or ahead of its other blocks when it has no text.
 func withModeRefusalNote(blocks []map[string]interface{}, note string) []map[string]interface{} {
 	if note == "" {

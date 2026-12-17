@@ -1010,27 +1010,9 @@ func prepareGrokPrompt(
 
 var grokStopGrace = 10 * time.Second
 
-// grokRefusalPromptLimit bounds how many times one turn is carried on past a refusal (grokRefusalPrompt),
-// so an agent that keeps trying refused calls still ends its turn.
-const grokRefusalPromptLimit = 5
-
 // grokRefusalEndedPrompt is whether a prompt ended the way Grok Build ends one whose call was refused.
 func grokRefusalEndedPrompt(done grokPromptResult) bool {
 	return done.err == nil && firstString(done.result, "stopReason") == "cancelled"
-}
-
-// grokRefusalPrompt is the prompt that carries a turn on after Orbit refused a call without asking anyone:
-// Grok Build stops the turn at the refusal and tells the agent only "User rejected the execution", which
-// names nobody who did. This says what refused it and why.
-func grokRefusalPrompt(reasons []string) string {
-	var b strings.Builder
-	b.WriteString("<orbit-refusal>\nOrbit refused your last tool call without asking anyone, and Grok Build stopped your turn there. " +
-		"The \"User rejected\" you saw was not a person. Orbit's refusal:\n")
-	for _, reason := range reasons {
-		b.WriteString("- " + reason + "\n")
-	}
-	b.WriteString("Do not retry the call or make it another way. Go on with the turn without it, and quote the refusal in your reply.\n</orbit-refusal>")
-	return b.String()
 }
 
 const grokExitGrace = 2 * time.Second
@@ -1537,10 +1519,10 @@ func runGrokSessionProcess(p sessionProcessArgs) (string, bool, bool) {
 			// Orbit refused one without asking anyone, and nobody stopped the turn, the turn goes on: the next
 			// prompt tells the agent why, as a refusal it can read and quote.
 			if reasons := bridge.takeUnasked(); !stopped && grokRefusalEndedPrompt(done) && len(reasons) > 0 &&
-				refusalPrompts < grokRefusalPromptLimit {
+				refusalPrompts < modeRefusalPromptLimit {
 				refusalPrompts++
 				mapper.carry(done.turnID, done.result)
-				send(done.turnID, []map[string]interface{}{{"type": "text", "text": grokRefusalPrompt(reasons)}})
+				send(done.turnID, []map[string]interface{}{{"type": "text", "text": modeRefusalPrompt("Grok Build", `"User rejected the execution"`, reasons)}})
 				continue
 			}
 			if status := settle(done); app.connectionClosed() {

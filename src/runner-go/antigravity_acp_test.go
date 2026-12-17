@@ -1984,3 +1984,111 @@ func TestAntigravityACPPromptNamesTheRefusingMode(t *testing.T) {
 		})
 	}
 }
+
+// agy ends a turn at a call it was refused and says nothing (acceptance 35G1i087ddD4DGh8neG5x, F5: Antigravity's
+// Plan and Don't Ask shell turns ended with an empty reply). When the mode refused it, the turn goes on: the next
+// prompt tells the agent which mode refused and why, the turn settles on the agent's reply to it with both
+// prompts' usage, and a turn the agent already answered, or one that was stopped, is not carried on.
+func TestAntigravityACPModeRefusalCarriesTheTurnOn(t *testing.T) {
+	options := []interface{}{
+		map[string]interface{}{"optionId": "allow-1", "kind": "allow_once"},
+		map[string]interface{}{"optionId": "deny-1", "kind": "reject_once"},
+	}
+	endTurn := func(in, out int) json.RawMessage {
+		raw, _ := json.Marshal(map[string]interface{}{"stopReason": "end_turn", "usage": map[string]interface{}{"inputTokens": in, "outputTokens": out}})
+		return raw
+	}
+	for _, tc := range []struct {
+		name, mode string
+		saidAfter  string // what the agent says after the refusal, before the prompt ends
+		stopped    bool
+		carried    bool
+	}{
+		{name: "plan", mode: "plan", carried: true},
+		{name: "dontAsk", mode: "dontAsk", carried: true},
+		{name: "answered", mode: "plan", saidAfter: "Plan mode refused it."},
+		{name: "stopped", mode: "dontAsk", stopped: true},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			client, seen := newMockAgyACPClient(t, nil)
+			var completed []TurnCompleteRequest
+			d := &agyACPDriver{
+				ctx:       context.Background(),
+				job:       &ClaimedSession{SessionID: "s-carry", Provider: providerAntigravity, Agent: AgentExecConfig{PermissionMode: tc.mode}},
+				client:    client,
+				inbox:     newInboxPoller(NewTransport("http://127.0.0.1:0", "tok"), "s-carry", ""),
+				sessionID: "acp-s1",
+				emit:      func(string, map[string]interface{}) {},
+				emitFor:   func(string, string, map[string]interface{}) {},
+				setTurn:   func(string) {},
+				completeTurn: func(req TurnCompleteRequest, _ ...context.Context) error {
+					completed = append(completed, req)
+					return nil
+				},
+				turn: newAgyACPActiveTurn(context.Background(), "t1", "1"),
+			}
+			d.handleUpdate(map[string]interface{}{"update": map[string]interface{}{"sessionUpdate": "agent_message_chunk",
+				"content": map[string]interface{}{"type": "text", "text": "I'll run it."}}})
+			d.handlePermissionRequest(agyACPPermReq{id: 5, params: map[string]interface{}{
+				"toolCall": map[string]interface{}{"toolCallId": "tc-1", "name": "run_command",
+					"rawInput": map[string]interface{}{"CommandLine": "docker pull alpine:latest"}},
+				"options": options,
+			}})
+			if outcome, opt := agyACPReadPermOutcome(t, seen); outcome != "selected" || opt != "deny-1" {
+				t.Fatalf("permission answered (%q, %q), want deny-1", outcome, opt)
+			}
+			if tc.saidAfter != "" {
+				d.handleUpdate(map[string]interface{}{"update": map[string]interface{}{"sessionUpdate": "agent_message_chunk",
+					"content": map[string]interface{}{"type": "text", "text": tc.saidAfter}}})
+			}
+			if tc.stopped {
+				d.turn.interrupted = true
+			}
+			d.handlePromptSettled(agyACPPromptSettled{reqID: "1", result: endTurn(10, 2)})
+			if !tc.carried {
+				if len(completed) != 1 {
+					t.Fatalf("completions = %+v, want the turn settled without carrying it on", completed)
+				}
+				select {
+				case msg := <-seen:
+					t.Fatalf("sent %s %s, want nothing more", msg.Method, msg.Params)
+				default:
+				}
+				return
+			}
+			if len(completed) != 0 || d.turn == nil {
+				t.Fatalf("the turn settled (%+v) instead of going on", completed)
+			}
+			var prompt string
+			select {
+			case msg := <-seen:
+				var params map[string]interface{}
+				_ = json.Unmarshal(msg.Params, &params)
+				if msg.Method != "session/prompt" {
+					t.Fatalf("sent %s, want session/prompt", msg.Method)
+				}
+				prompt = firstString(mapValue(params["prompt"].([]interface{})[0]), "text")
+			case <-time.After(2 * time.Second):
+				t.Fatal("no prompt carried the turn on")
+			}
+			want := modeRefusal(agyACPModeName(tc.mode), "Bash")
+			if !strings.HasPrefix(prompt, "<orbit-refusal>") || !strings.Contains(prompt, "- Bash: "+want) || !strings.Contains(prompt, agyRefusalWords) {
+				t.Fatalf("carry-on prompt %q, want Orbit's refusal %q", prompt, want)
+			}
+			next := d.turn.ownerReqID
+			d.handleUpdate(map[string]interface{}{"update": map[string]interface{}{"sessionUpdate": "agent_message_chunk",
+				"content": map[string]interface{}{"type": "text", "text": " Refused: " + want}}})
+			d.handlePromptSettled(agyACPPromptSettled{reqID: next, result: endTurn(30, 5)})
+			if len(completed) != 1 {
+				t.Fatalf("completions = %+v, want one", completed)
+			}
+			req := completed[0]
+			if req.Status != stSucceeded || !strings.Contains(req.Result, "Refused: "+want) {
+				t.Fatalf("turn settled %s with %q, want SUCCEEDED quoting %q", req.Status, req.Result, want)
+			}
+			if req.Usage == nil || req.Usage.InputTokens != 40 || req.Usage.OutputTokens != 7 {
+				t.Fatalf("usage %+v, want both prompts' (40 in, 7 out)", req.Usage)
+			}
+		})
+	}
+}

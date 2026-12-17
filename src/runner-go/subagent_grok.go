@@ -125,7 +125,7 @@ func runGrokChild(ctx context.Context, c subagentChild) (ExecResult, string, err
 	stopped := false
 	var done grokPromptResult
 	// A prompt Grok Build ended because Orbit refused a call without asking anyone is followed by one that
-	// tells the agent why (grokRefusalPrompt), as the session loop does.
+	// tells the agent why (modeRefusalPrompt), as the session loop does.
 	for prompts := 0; ; prompts++ {
 		go func(blocks []map[string]interface{}) {
 			result, err := app.prompt(ctx, conversation, blocks)
@@ -144,11 +144,11 @@ func runGrokChild(ctx context.Context, c subagentChild) (ExecResult, string, err
 			}
 		}
 		reasons := bridge.takeUnasked()
-		if stopped || !grokRefusalEndedPrompt(done) || len(reasons) == 0 || prompts >= grokRefusalPromptLimit {
+		if stopped || !grokRefusalEndedPrompt(done) || len(reasons) == 0 || prompts >= modeRefusalPromptLimit {
 			break
 		}
 		mapper.carry(grokChildTurnID, done.result)
-		blocks = []map[string]interface{}{{"type": "text", "text": grokRefusalPrompt(reasons)}}
+		blocks = []map[string]interface{}{{"type": "text", "text": modeRefusalPrompt("Grok Build", `"User rejected the execution"`, reasons)}}
 	}
 	bridge.close()
 	end := grokTurnEnd{result: done.result, err: done.err, stopped: stopped}
