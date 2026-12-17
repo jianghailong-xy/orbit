@@ -522,6 +522,60 @@ describe('folders in the session list', { timeout: 60_000 }, () => {
   });
 });
 
+describe('opening a folder in place', { timeout: 60_000 }, () => {
+  const toggle = (name: string) => folderRow(name).querySelector<HTMLButtonElement>('.session-folder-toggle');
+  const childTitles = (): string[] =>
+    [...mounted().querySelectorAll('.session-folder-preview .session-row .session-title')].map((el) => el.textContent ?? '');
+
+  it('opens under its row from the triangle, drawing the list’s own rows, and the rest of the row still opens the page', async () => {
+    await mountOnLoose();
+    expect(toggle('Release')?.getAttribute('aria-expanded')).toBe('false');
+
+    await click(toggle('Release'), 'the Release triangle');
+    await until(() => expect(childTitles()).toEqual(['Release notes', 'Tag the build']));
+    expect(toggle('Release')?.getAttribute('aria-expanded')).toBe('true');
+    // Still the workspace's own list: no folder page opened.
+    expect(mounted().querySelector('.session-folder-title')).toBeNull();
+    expect(folderNames()).toEqual(['Release', 'Wiki']);
+    // The rows are the list's own: two lines, the status glyph, and the row's ⋯.
+    const first = mounted().querySelector('.session-folder-preview .session-row');
+    expect(first?.querySelector('.session-icon')).toBeTruthy();
+    expect(first?.querySelector('.session-kebab')).toBeTruthy();
+    // A folder with a triangle has no ›; the main list's sessions are still only the loose one.
+    expect(folderRow('Release').querySelector('.session-folder-chev')).toBeNull();
+    expect(sessionTitles().filter((t) => !childTitles().includes(t))).toEqual(['Loose one']);
+    // Two sessions, both shown: no Show all.
+    expect(mounted().querySelector('.session-folder-show-all')).toBeNull();
+
+    const rowNode = folderRow('Release');
+    rowNode.focus();
+    await press(rowNode, 'ArrowLeft');
+    expect(childTitles()).toEqual([]);
+    // The row is the same node, still focused, so ← and → keep working on it.
+    expect(folderRow('Release')).toBe(rowNode);
+    expect(document.activeElement).toBe(rowNode);
+    await press(folderRow('Release'), 'ArrowRight');
+    await until(() => expect(childTitles()).toEqual(['Release notes', 'Tag the build']));
+
+    await click(folderRow('Release'), 'the Release folder row');
+    await until(() => expect(mounted().querySelector('.session-folder-title')?.textContent).toBe('Release'));
+  });
+
+  it('opens a session from under its folder', async () => {
+    await mountOnLoose();
+    await click(toggle('Wiki'), 'the Wiki triangle');
+    await until(() => expect(childTitles()).toEqual(['Wiki cursor']));
+
+    const child = mounted().querySelector('.session-folder-preview .session-row');
+    await click(child, 'the Wiki cursor row');
+    await until(() => expect(location).toBe(`/sessions/${CURSOR.id}`));
+    await settle();
+    // The list stays as it was, the folder open with the session marked in it, not on the folder's page.
+    expect(mounted().querySelector('.session-folder-title')).toBeNull();
+    expect(mounted().querySelector('.session-folder-preview .session-row.active .session-title')?.textContent).toBe('Wiki cursor');
+  });
+});
+
 describe('scoping a folder’s page', { timeout: 60_000 }, () => {
   it('keeps the scope menu at the page’s head, without New Folder…', async () => {
     await mountOnLoose();

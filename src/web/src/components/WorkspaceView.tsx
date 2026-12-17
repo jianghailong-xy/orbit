@@ -24,6 +24,7 @@ import {
   ArrowUpOutlined,
   CheckCircleFilled,
   CheckCircleOutlined,
+  CaretRightFilled,
   CheckOutlined,
   ClockCircleOutlined,
   CloseCircleFilled,
@@ -230,6 +231,7 @@ import {
   type SessionFolderRow,
 } from '../lib/sessionFolders';
 import { rememberListFolder } from '../lib/workspaceListFolder';
+import { folderPreview, readOpenFolders, writeOpenFolders } from '../lib/sessionFolderPreview';
 import {
   SESSION_PROJECT_COPY,
   PROJECT_ROW_FULL_SWIPE,
@@ -2647,6 +2649,65 @@ export function statusGlyphMotion(session: any, watching?: string | null): 'spin
 export const sessionNeedsYou = (session: any): boolean =>
   (session.pendingApprovals ?? 0) > 0 && session.waitingKind !== 'START_REQUEST';
 
+/**
+ * An open folder's rows under its row (board docs/mocks/session-folder-expand/03-web): the first page of the folder
+ * page's own read, so opening the page after draws at once. Each row is the list's own (`entries`, `renderEntry`:
+ * the same entries and the same row a session or a project draws outside a folder), then Show all when the
+ * folder holds more. A refresh that fails keeps the rows it had.
+ */
+function FolderPreviewRows({ folderId, label, total, runnerId, workspaceId, view, selectedId, poll, entries, renderEntry, onShowAll }: {
+  folderId: string;
+  label: string;
+  total: number;
+  runnerId: string | null;
+  workspaceId: string | null;
+  view: 'open' | 'completed' | 'all';
+  selectedId: string | null;
+  poll: (query: { queryHash: string }) => number;
+  entries: (pages: readonly SessionListingPage[]) => Array<SessionProjectEntry<SessionListItem>>;
+  renderEntry: (entry: SessionProjectEntry<SessionListItem>) => ReactNode;
+  onShowAll: () => void;
+}) {
+  const q = useInfiniteQuery({
+    ...sessionListingQuery({ runnerId, workspaceId, view, folderId }),
+    refetchInterval: poll,
+  });
+  if (!q.data) {
+    return (
+      <div className="session-folder-preview" role="group" aria-label={label} aria-busy={q.isPending}>
+        {q.isPending
+          ? [0, 1].map((i) => <div key={i} className="session-folder-note"><span className="session-folder-skeleton" /></div>)
+          : (
+            <div className="session-folder-note failed">
+              Couldn’t load sessions.
+              <button type="button" className="session-folder-retry" onClick={() => void q.refetch()}>Try again</button>
+            </div>
+          )}
+      </div>
+    );
+  }
+  const rows = entries(q.data.pages);
+  const shown = folderPreview(rows, (e) => (e.kind === 'project' ? e.needsYou : sessionNeedsYou(e)), selectedId);
+  const count = Math.max(total, rows.length);
+  return (
+    <div className="session-folder-preview" role="group" aria-label={label}>
+      {shown.length ? shown.map(renderEntry) : <div className="session-folder-note">No sessions</div>}
+      {q.isError && (
+        <div className="session-folder-note failed">
+          Couldn’t refresh.
+          <button type="button" className="session-folder-retry" onClick={() => void q.refetch()}>Try again</button>
+        </div>
+      )}
+      {(count > shown.length || q.hasNextPage) && (
+        <button type="button" className="session-folder-show-all" onClick={onShowAll}>
+          Show all {count}
+          <RightOutlined aria-hidden />
+        </button>
+      )}
+    </div>
+  );
+}
+
 // The spinner turns, and so does its box: its tip is placed once, as the replaced tip was, instead of bobbing with it.
 function RunningStatusIcon() {
   return (
@@ -4160,6 +4221,21 @@ export function WorkspaceView({
   // they can never drift apart; it's also the exact key the BootGate splash pre-warms.
   const workspaceAcrossMachines = workspacesQ.data?.some(w => w.id === scopeWorkspaceId && w.source === 'GITHUB');
   const listRunnerId = workspaceAcrossMachines ? null : runner.id;
+  // The folders opened in place on this workspace's list (board session-folder-expand 02), kept on this device.
+  const [openFolders, setOpenFolders] = useState<{ workspaceId: string | null; ids: Set<string> }>(() => ({
+    workspaceId: scopeWorkspaceId, ids: scopeWorkspaceId ? readOpenFolders(scopeWorkspaceId) : new Set(),
+  }));
+  if (openFolders.workspaceId !== scopeWorkspaceId) {
+    setOpenFolders({ workspaceId: scopeWorkspaceId, ids: scopeWorkspaceId ? readOpenFolders(scopeWorkspaceId) : new Set() });
+  }
+  const setFolderOpen = (folderId: string, open: boolean): void => {
+    if (!scopeWorkspaceId || openFolders.ids.has(folderId) === open) return;
+    const ids = new Set(openFolders.ids);
+    if (open) ids.add(folderId);
+    else ids.delete(folderId);
+    writeOpenFolders(scopeWorkspaceId, ids);
+    setOpenFolders({ workspaceId: scopeWorkspaceId, ids });
+  };
   const sessionsOpts = sessionsQuery({
     runnerId: listRunnerId,
     workspaceId: scopeWorkspaceId,
@@ -4948,6 +5024,12 @@ export function WorkspaceView({
     if (selectedRole && selectedRole !== 'COORDINATOR' && selectedRole !== 'LANDING' && headerCoordinator == null && !headerCoordinatorRead) return;
     placedSessionId.current = selectedId;
     if (listProjectId || listedSessions.some((s) => s.id === selectedId)) return;
+    // Its folder is open in place on this list and has it read: the folder's rows show it (folderPreview keeps the
+    // open one). One the folder's read doesn't hold yet is placed on the folder's page, as before.
+    const openHere = selectedSession.folderId && openFolders.ids.has(selectedSession.folderId) ? selectedSession.folderId : null;
+    if (!folderParam && openHere && listingRows(qc.getQueryData(sessionListingQuery({
+      runnerId: listRunnerId, workspaceId: scopeWorkspaceId, view: listingView, folderId: openHere,
+    }).queryKey)).some((s) => s.id === selectedId)) return;
     const memberOf = selectedSession.projectMembership?.projectId;
     if (memberOf && folderListing.entries.some((entry) => entry.kind === 'project' && entry.projectId === memberOf)) return;
     // The project's row stands for its coordinator, so a member opened from elsewhere (a link, a notification, a
@@ -4958,7 +5040,7 @@ export function WorkspaceView({
     if (place !== folderParam) setConversationPage(place);
   }, [selectedId, selectedSession, scopeWorkspaceId, resolvedWorkspaceId, sessionsQ.isSuccess,
     sessionsQ.isPlaceholderData, foldersQ.isSuccess, listProjectId, listedSessions, folderListing, folderParam,
-    selectedRole, headerCoordinator, headerCoordinatorRead]);
+    selectedRole, headerCoordinator, headerCoordinatorRead, openFolders, qc, listRunnerId, listingView]);
   // The list's page on a list's own address (a workspace's list, its New session), so a reload keeps it.
   const folderSearch = openFolder ? `?folder=${encodeId(openFolder.id)}` : '';
   // The project's page on a list's own address (a phone's list): beside a conversation the console
@@ -11423,23 +11505,48 @@ export function WorkspaceView({
   // only a background job does. Its ⋯ takes the chevron's place on hover.
   const folderRowView = (row: SessionFolderRow): ReactNode => {
     const enter = (): void => enterFolder(row.folder);
+    // The triangle opens the folder in place; the rest of the row still opens its page. An empty folder has none.
+    const expandable = row.sessionCount > 0;
+    const expanded = expandable && openFolders.ids.has(row.folder.id);
     // One number on the row: who waits on you takes the total's place, which moves into its label.
     const waiting = `${row.needsYou} ${row.needsYou === 1 ? 'session needs' : 'sessions need'} your reply · ${row.sessionCount} ${row.sessionCount === 1 ? 'session' : 'sessions'}`;
-    return (
+    const folderRow = (
       <div
-        key={row.folder.id}
         className={`session-folder-row${folderMenuOpenId === row.folder.id ? ' menu-open' : ''}${
-          dropHover === row.folder.id ? ' drop-target' : ''}`}
+          dropHover === row.folder.id ? ' drop-target' : ''}${expanded ? ' expanded' : ''}${
+          !expanded && selectedSession?.folderId === row.folder.id ? ' holds-active' : ''}`}
         role="button"
         tabIndex={0}
         onClick={enter}
         {...folderDropProps(row.folder)}
         onKeyDown={(e) => {
-          if (e.target !== e.currentTarget || (e.key !== 'Enter' && e.key !== ' ')) return;
+          if (e.target !== e.currentTarget) return;
+          if (expandable && (e.key === 'ArrowRight' || e.key === 'ArrowLeft')) {
+            e.preventDefault();
+            setFolderOpen(row.folder.id, e.key === 'ArrowRight');
+            return;
+          }
+          if (e.key !== 'Enter' && e.key !== ' ') return;
           e.preventDefault();
           enter();
         }}
       >
+        {expandable ? (
+          <button
+            type="button"
+            className="session-folder-toggle"
+            aria-expanded={expanded}
+            aria-label={`${expanded ? 'Collapse' : 'Expand'} ${row.folder.name}`}
+            onClick={(e) => {
+              e.stopPropagation();
+              setFolderOpen(row.folder.id, !expanded);
+            }}
+          >
+            <CaretRightFilled aria-hidden />
+          </button>
+        ) : (
+          <span className="session-folder-toggle" aria-hidden="true" />
+        )}
         <span className="session-icon session-folder-icon">
           <FolderOutlined />
           {row.folder.pinnedAt ? (
@@ -11470,7 +11577,8 @@ export function WorkspaceView({
           </Tooltip>
         ) : null}
         <span className="session-folder-end">
-          <RightOutlined className="session-folder-chev" />
+          {/* A folder with a triangle has no ›: two arrows on one row would mean two things. */}
+          {expandable ? null : <RightOutlined className="session-folder-chev" />}
           <Menu
             side="bottom"
             align="end"
@@ -11491,6 +11599,33 @@ export function WorkspaceView({
             }
           />
         </span>
+      </div>
+    );
+    // One wrapper, open or not, so the row keeps its node (and keyboard focus) as it opens and closes.
+    return (
+      <div key={row.folder.id} className="session-folder-group">
+        {folderRow}
+        {expanded && (
+          <FolderPreviewRows
+            folderId={row.folder.id}
+            label={row.folder.name}
+            total={row.sessionCount}
+            runnerId={listRunnerId}
+            workspaceId={scopeWorkspaceId}
+            view={listingView}
+            selectedId={selectedId}
+            poll={(query) => listPollMs(controlLive, query)}
+            entries={(pages) => sessionListingView(pages, workspaceFolders, projectsQ.data ?? [], {
+              ...listingOptions,
+              view: listingView,
+              folderId: row.folder.id,
+              motion: (s) => statusGlyphMotion(s),
+              line: (s) => sessionLine(s, effectiveView !== 'trash', null, recapsEnabled, runnerShownName),
+            }).entries}
+            renderEntry={(entry) => entryRow(entry, null)}
+            onShowAll={enter}
+          />
+        )}
       </div>
     );
   };
