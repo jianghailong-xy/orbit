@@ -3484,9 +3484,14 @@ function AuthErrorCard({ message, seq, settled }: { message: string; seq?: numbe
   const provider = help?.provider;
   const local = !!provider && LOCAL_LOGIN.has(provider);
   const relayable = !!provider && RELAY_LOGIN.has(provider);
+  // A session on Pi's own configuration that holds no key (the runner's "Pi has no API key for …"): no key
+  // of Orbit's was rejected, so the remedy is a key to run on, not an update to one.
+  const piKeyless = provider === 'pi' && message.includes('Pi has no API key');
   const title = !help
     ? 'Authentication failed'
-    : local
+    : piKeyless
+      ? `Pi has no API key${help.runnerName ? ` on “${help.runnerName}”` : ''}`
+      : local
         ? `Sign-in expired${help.accountLabel ? ` for ${help.accountLabel}` : ''}${help.runnerName ? ` on “${help.runnerName}”` : ''}`
         : 'Provider authentication failed';
   // The session moved past it: one muted line, the runtime's words a click away, and no actions —
@@ -3512,7 +3517,19 @@ function AuthErrorCard({ message, seq, settled }: { message: string; seq?: numbe
         <div className="chat-authfix-title">{title}</div>
       </div>
       <div className="chat-authfix-msg">{message}</div>
-      {local ? (
+      {piKeyless ? (
+        <>
+          <div className="chat-authfix-desc">
+            Pi's own configuration there has no key. Pick one of your API keys in this session's Provider menu,
+            or add one to <code>~/.pi/agent</code> on that machine, then send your message again.
+          </div>
+          {help?.onUseApiKey && (
+            <button className="chat-authfix-go" onClick={help.onUseApiKey} type="button">
+              Use an API key
+            </button>
+          )}
+        </>
+      ) : local ? (
         relayable ? (
           help?.runnerId && (
             <RunnerSignIn
