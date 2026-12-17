@@ -259,8 +259,6 @@ final class WikiCopyParityTests: XCTestCase {
         XCTAssertEqual(WikiCopy.newSinceLastLooked(4), "4 new since you last looked")
         assertSays(web, "wikiNewSinceLastLooked = (count: number): string => `${count} new since you last looked`",
                    in: Self.lib)
-        XCTAssertEqual(WikiCopy.countInSpace(2, "wikova"), "· 2 in wikova")
-        assertSays(web, "wikiCountInSpace = (count: number, space: string): string => `· ${count} in ${space}`", in: Self.lib)
         XCTAssertEqual(WikiCopy.inSpace("wikova"), "· in wikova")
         assertSays(web, "wikiInSpace = (space: string): string => `· in ${space}`", in: Self.lib)
         XCTAssertEqual(WikiCopy.spaceWaiting(2), "· 2 waiting")
@@ -405,7 +403,7 @@ final class WikiCopyParityTests: XCTestCase {
         let page = try source(Self.activity)
         let body = try slice(page, from: "<div className=\"wk-act\">", to: "export function WikiActivityButton")
         assertOrder(body, ["{status}",
-                           "<Link className=\"wk-banner\" to={WIKI_REVIEW_PATH} data-waiting={wikiProposalsWaiting(spaces)}>",
+                           "<Link className=\"wk-banner\" to={`${wikiSpacePath(space.slug)}/review`} data-waiting={here.pendingOps ?? 0}>",
                            "<WikiPlanBanners space={space} />",
                            "<WikiPlanBanners key={row.id} space={row} elsewhere={names.get(row.id) ?? row.title} />",
                            "<WikiPlanCard space={space} />", "<WikiRunsCard space={space} />",
@@ -422,9 +420,9 @@ final class WikiCopyParityTests: XCTestCase {
         }
         // The Runs card is no desktop card: a phone draws it as the native band is drawn.
         XCTAssertFalse(css.contains(".wk-jobs-card { display: none; }"), "a phone keeps the Runs card")
-        // The first banner: every space's proposals, the others' shares on its line; the other spaces' plans
-        // that wait come after the space's own.
-        assertSays(page, "const proposals = wikiProposalsBanner(spaces, space.id, names);", in: Self.activity)
+        // The first banner: this space's proposals alone, into its own Review; the other spaces' plans that
+        // wait come after the space's own.
+        assertSays(page, "const proposals = wikiProposalsBanner(spaces, space.id);", in: Self.activity)
         assertSays(page, "const elsewhere = spaces.filter((row) => row.id !== space.id && (row.planWaiting ?? 0) > 0);",
                    in: Self.activity)
         let card = try source(Self.planCard)

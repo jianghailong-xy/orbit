@@ -38,8 +38,6 @@ public enum WikiCopy {
     public static func newSinceLastLooked(_ count: Int) -> String {                     // wikiNewSinceLastLooked
         "\(count) new since you last looked"
     }
-    /// The share of Activity's first banner that is another space's: `3 proposals to review · 2 in wikova`.
-    public static func countInSpace(_ count: Int, _ space: String) -> String { "· \(count) in \(space)" }   // wikiCountInSpace
     /// After another space's plan banner, which space it is: `Plan draft ready to confirm · in wikova`.
     public static func inSpace(_ space: String) -> String { "· in \(space)" }           // wikiInSpace
     /// After a space's name in the picker, what waits on the owner in it: `wikova · 2 waiting`.
