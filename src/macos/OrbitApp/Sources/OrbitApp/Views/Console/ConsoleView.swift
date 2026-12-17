@@ -803,18 +803,7 @@ struct ConsoleView: View {
                 .environment(\.sessionImagePreview, sessionImagePreview(console))
                 // The workspace's background agents and workflows, for the cards that draw them.
                 .environment(\.taskActivity, taskActivity(console))
-                // Settings › Translation: an answered question keeps the language its card was in.
-                .environment(\.questionTranslations, console.questionTranslations)
-                // Settings › Translation: what a translated message's foot can do (frames 4–6).
-                .environment(\.translationActions, TranslationActions(
-                    on: SessionTranslation.isOn(appModel.user),
-                    bilingual: SessionTranslation.bilingual(appModel.user?.preferences),
-                    agentLanguage: SessionTranslation.agentLanguage(appModel.user?.preferences),
-                    retryTurn: { id in Task { await console.retryTurnTranslation(id) } },
-                    sendAsWritten: { id in Task { await console.sendTurnAsWritten(id) } },
-                    cancelTurn: { bubble in Task { await console.cancelUntranslated(bubble) } },
-                    retryReply: { seq in Task { await console.retryReplyTranslation(seq) } },
-                    consoleID: ObjectIdentifier(console)))
+                .sessionTranslation(console, user: appModel.user)
                 // A task link in this conversation — prose on the Mac, a card's own button —
                 // opens over the conversation on a wide shell (owner decision 2026-11-12). With
                 // the flag false (every phone) this is the app's own door, word for word.

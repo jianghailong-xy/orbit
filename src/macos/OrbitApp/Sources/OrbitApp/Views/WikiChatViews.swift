@@ -1246,8 +1246,10 @@ private struct WikiChatEndedLine: View {
 }
 
 /// The chat's conversation: the session page's own transcript, with what its rows ask the page around them for — the
-/// attachment images, the tasks the session made, and the approval sheet its cards open.
+/// attachment images, the tasks the session made, the account's translation settings, and the approval sheet its cards
+/// open.
 struct WikiChatConversation: View {
+    @Environment(AppModel.self) private var model
     let console: ConsoleModel
     let registry: ConsoleRegistry?
     @State private var approvalReview: ApprovalReviewTarget?
@@ -1258,6 +1260,7 @@ struct WikiChatConversation: View {
             TranscriptView(wikiChat: console)
                 .environment(registry.attachments)
                 .environment(console.createdTasks)
+                .sessionTranslation(console, user: model.user)
                 .environment(approvalReviewDrafts)
                 .environment(\.openApprovalReview, EquatableAction(id: ObjectIdentifier(console)) { target in approvalReview = target })
                 .sheet(item: $approvalReview) { target in
