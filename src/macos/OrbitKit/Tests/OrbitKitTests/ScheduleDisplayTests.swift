@@ -114,7 +114,7 @@ final class ScheduleDisplayTests: XCTestCase {
         }
         XCTAssertTrue(ScheduleDisplay.running([run(sweep, "QUEUED", sh("2025-11-14T13:00")),
                                                run(sweep, "RUNNING", sh("2025-11-14T12:00"))]))
-        let rows = AgentListLogic.sidebarSections(AppSection.workSections, wiki: false, projectsWaiting: 0,
+        let rows = AgentListLogic.sidebarSections(AppSection.workSections, wiki: false,
                                                   wikiWaiting: 0, scheduled: true, scheduledNeedsYou: 2,
                                                   scheduledRunning: true)
         let scheduled = rows.first { $0.section == .scheduled }

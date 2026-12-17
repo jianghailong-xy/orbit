@@ -260,17 +260,27 @@ class BackgroundTrayTest {
         assertEquals(listOf(BackgroundRow.CountPart("running", "1 running")), row.countParts)
     }
 
-    @Test fun tappingAJobInTheOpenedListGoesToItsCard() {
+    @Test fun tappingAJobInTheOpenedListOpensItInPlaceAndOffersItsCard() {
         val jumped = mutableListOf<String>()
-        setJobTray(listOf(job("bgj_a", "running"), running("s", 10, "web suite")), JobCards()) { id -> if (id == "bgj_a") ({ jumped += id }) else null }
+        setJobTray(listOf(job("bgj_a", "running"), job("bgj_b", "done"), running("s", 10, "web suite")), JobCards()) { id ->
+            if (id == "bgj_a") ({ jumped += id }) else null
+        }
         compose.onNodeWithTag("background-tray:row").performClick(); settle()
+        // The tap opens the row to its output, as any row (2026-12-17, replacing R1's tap-to-scroll).
         compose.onNodeWithText("Job bgj_a").performClick(); settle()
+        compose.onNodeWithTag("background-proc:bgj_a:output").assertExists()
+        assertEquals(emptyList<String>(), jumped)
+        // Go to card closes the list onto the card.
+        compose.onNodeWithTag("background-proc:bgj_a:go-to-card").performClick(); settle()
         assertEquals(listOf("bgj_a"), jumped)
-        // The list closes onto the card; a shell row (or a job whose card is not drawn) still opens to its output.
         compose.onNodeWithTag("background-tray:list").assertDoesNotExist()
+        // A job whose card is not drawn, and a shell, open without one.
         compose.onNodeWithTag("background-tray:row").performClick(); settle()
+        compose.onNodeWithText("Job bgj_b").performClick(); settle()
+        compose.onNodeWithTag("background-proc:bgj_b:output").assertExists()
+        compose.onNodeWithTag("background-proc:bgj_b:go-to-card").assertDoesNotExist()
         compose.onNodeWithText("web suite").performClick(); settle()
-        compose.onNodeWithTag("background-proc:s:output").assertExists()
+        compose.onNodeWithTag("background-proc:s:go-to-card").assertDoesNotExist()
     }
 
     @Test fun aRunningStoppableJobTakesStopBehindTheCardsConfirmation() {

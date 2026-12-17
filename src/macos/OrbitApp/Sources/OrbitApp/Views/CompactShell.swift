@@ -1057,12 +1057,10 @@ struct NavigationDrawer: View {
 
     // MARK: Projects
 
-    /// The rail's first row: the Projects index. The amber number is how many projects have something
-    /// waiting on the reader in person — a merge to confirm, a question, an escalation, a pause —
-    /// and nothing at all when none has; a project that merely went quiet is not counted.
+    /// The rail's first row: the Projects index. No count, as the web's Projects row has none: each
+    /// project's own row below carries what waits on the reader there.
     private var projectsRow: some View {
         let selected = model.drawerDestination == .section(.projects)
-        let waiting = model.projects?.needsYouCount ?? 0
         return Button {
             open(.section(.projects))
         } label: {
@@ -1075,12 +1073,6 @@ struct NavigationDrawer: View {
                         .fontWeight(selected ? .semibold : .regular)
                         .foregroundStyle(.primary)
                     Spacer(minLength: 0)
-                    if waiting > 0 {
-                        Text("\(waiting)")
-                            .font(.orbitMeta.weight(.semibold))
-                            .foregroundStyle(.orange)
-                            .accessibilityLabel("\(waiting) waiting on you")
-                    }
                 }
             }
         }
@@ -1092,8 +1084,8 @@ struct NavigationDrawer: View {
 
     /// The Wiki: what the work learned, after the work itself. The amber number is what waits on the
     /// owner across every space — the proposals in Review and what each plan waits for (design
-    /// §12.3.3) — the web sidebar's count and the Wiki bar's Activity badge, written and said the way the
-    /// Projects row writes and says its own, and nothing at all at zero. Opening the Wiki never clears
+    /// §12.3.3) — the web sidebar's count and the Wiki bar's Activity badge, in amber, said as
+    /// "3 waiting on you", and nothing at all at zero. Opening the Wiki never clears
     /// it: only answering what waits does. Selected whenever the Wiki is what is showing, since the
     /// drawer has no rows below it for the Wiki's pages.
     private var wikiRow: some View {
@@ -1125,7 +1117,7 @@ struct NavigationDrawer: View {
     }
 
     /// Scheduled (board 01 ①): under Tasks, with the number of schedules that need the owner — failing or held —
-    /// in red, written and said the way the Projects row writes its own, and nothing at zero.
+    /// in red, written the way the Wiki row writes its own, and nothing at zero.
     private var scheduledRow: some View {
         let selected = model.drawerDestination == .section(.scheduled)
         let needs = model.scheduled?.needsYouCount ?? 0

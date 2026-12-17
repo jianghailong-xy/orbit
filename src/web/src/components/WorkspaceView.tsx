@@ -10538,7 +10538,10 @@ export function WorkspaceView({
           label:
             !shownProviderCapabilitiesResolved && !selected
               ? 'Runtime default'
-              : shownEngine === AgentProvider.CLAUDE
+              : // No model named (Pi's own config with no catalogue reported): the engine picks its own.
+                !shownModelName
+                ? 'Default'
+                : shownEngine === AgentProvider.CLAUDE
                 ? claudeModelName(shownModelName)
                 : shownModelName,
         },

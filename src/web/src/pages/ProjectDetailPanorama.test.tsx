@@ -337,34 +337,27 @@ describe('ProjectDetailPage — the panorama, assembled', () => {
     const graph = at('>Task graph<');
     const chain = at('aria-label="Chain progress"');
     const goal = at('Ship the new marketing site');
-    const tasks = at('>Tasks<');
+    // The Tasks block itself: the Details nav above it carries a ">Tasks<" link of its own.
+    const tasks = at('data-project-block="tasks"');
     const ready = at('Run queue');
     const blockers = at('aria-label="Blockers"');
     const acceptance = at('Acceptance criteria</h2>');
 
-    // The changing work account and its Coordinator lead. The stable goal follows both as one
-    // full-width card, before the graph of the work it defines.
+    // The goal frames the page, right under the header. Then the command centre: the overview's one
+    // status line, and the coordinator row that acts on it.
     expect(goal).toBeGreaterThan(-1);
-    expect(goal).toBeGreaterThan(coordinator);
-    expect(goal).toBeLessThan(graph);
-    // Work state then establishes context, and the coordinator offers the action on it. Both
-    // belong to one command-centre grid and stay ahead of the graph.
-    expect(coordinator).toBeGreaterThan(-1);
+    expect(goal).toBeLessThan(header);
     expect(coordinator).toBeGreaterThan(header);
-    expect(coordinator).toBeLessThan(graph);
-    // The picture the counts above summarize is followed by the chain-specific reading of the same
-    // shape, then the reader's own work in the order they do it: what is standing in the way, and
-    // the queue that turns that context into action. The blockers sit WITH the queue, not leading
-    // the page.
-    expect(graph).toBeGreaterThan(header);
+    // What needs a decision comes next, in the order the reader acts on it: what stands in the way,
+    // the outcome measure, then the queue that turns that context into action.
+    expect(blockers).toBeGreaterThan(coordinator);
+    expect(acceptance).toBeGreaterThan(blockers);
+    // The plan comes right after the criteria it serves: the graph, then its chain reading.
+    expect(graph).toBeGreaterThan(acceptance);
     expect(chain).toBeGreaterThan(graph);
-    expect(blockers).toBeGreaterThan(chain);
-    expect(ready).toBeGreaterThan(blockers);
-    // After the graph's actionable and chain readings comes the outcome measure, then the work
-    // itself. Acceptance leads the task list rather than trailing it:
-    // "did this meet its bar" is the question the counts below cannot answer.
-    expect(acceptance).toBeGreaterThan(ready);
-    expect(tasks).toBeGreaterThan(acceptance);
+    expect(ready).toBeGreaterThan(chain);
+    // The task list is detail, past the "Details" links.
+    expect(tasks).toBeGreaterThan(ready);
 
     // The actionable queue is full width and stands on its own directly after chain progress.
     expect(container.querySelector('.project-panorama-pair')).toBeNull();
@@ -468,12 +461,10 @@ describe('ProjectDetailPage — the panorama, assembled', () => {
     expect(shows('Every page scores 90 or better')).toBe(true);
     expect(shows('No console errors on load')).toBe(true);
 
-    // Goal follows the changing work account and the Coordinator action, while the task list still
-    // follows the outcome measure.
-    expect(at('Ship the new marketing site')).toBeGreaterThan(at('Work overview'));
+    // Goal leads the changing work account and the Coordinator action; the task list comes last.
+    expect(at('Ship the new marketing site')).toBeLessThan(at('Work overview'));
     expect(at('Ship the new marketing site')).toBeLessThan(at('>Tasks<'));
-    expect(at('>Goal</h5>')).toBeGreaterThan(at('aria-label="Coordinator"'));
-    expect(at('Ship the new marketing site')).toBeGreaterThan(at('aria-label="Coordinator"'));
+    expect(at('>Goal</h5>')).toBeLessThan(at('aria-label="Coordinator"'));
 
     // Once each — the assembly places these, it does not repeat them. Ordering assertions read the
     // first match and stay green on a page that draws the whole block a second time lower down.
@@ -487,7 +478,7 @@ describe('ProjectDetailPage — the panorama, assembled', () => {
     expect(countOf('aria-label="Chain progress"')).toBe(1);
   });
 
-  it('shows a long goal in full without a disclosure control or a second copy', async () => {
+  it('folds a long goal behind one control, without a second copy', async () => {
     const longGoal = [
       '## Outcome',
       '',
@@ -502,9 +493,11 @@ describe('ProjectDetailPage — the panorama, assembled', () => {
     const card = container.querySelector<HTMLElement>('.project-goal-card');
 
     expect(card).not.toBeNull();
-    expect(card?.querySelector('.project-goal-toggle')).toBeNull();
-    expect(card?.textContent).not.toContain('Hide details');
-    expect(card?.textContent).not.toContain('Show details');
+    // Folded to its opening lines, with one control to read the rest — the same Markdown, not an excerpt.
+    const toggle = card?.querySelector<HTMLButtonElement>('.project-goal-toggle');
+    expect(toggle?.textContent).toBe('Show full goal');
+    expect(toggle?.getAttribute('aria-expanded')).toBe('false');
+    expect(card?.querySelector('.project-goal-content.is-folded')).not.toBeNull();
     // It is real Markdown rather than a second plain-text excerpt.
     expect(card?.querySelector('h2')?.textContent).toBe('Outcome');
     expect(card?.querySelectorAll('li')).toHaveLength(2);
@@ -524,7 +517,9 @@ describe('ProjectDetailPage — the panorama, assembled', () => {
     expect(shows('OPEN 2')).toBe(false);
     expect(shows('DONE 3')).toBe(false);
     expect(at(running.parentElement!.outerHTML)).toBeGreaterThan(at('Work overview'));
-    expect(countOf('>Running</div>')).toBe(1);
+    const statusCounts = [...container.querySelectorAll('.project-status-line .project-status-count')]
+      .map((cell) => cell.textContent?.trim());
+    expect(statusCounts.filter((text) => text?.endsWith('1 running'))).toHaveLength(1);
     // One overview reader, one request.
     expect(panoramaCalls().filter((path) => path === `${base}/panorama`)).toHaveLength(1);
   });

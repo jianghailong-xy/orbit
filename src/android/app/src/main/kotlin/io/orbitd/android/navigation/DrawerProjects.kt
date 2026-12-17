@@ -1,14 +1,8 @@
 package io.orbitd.android.navigation
 
-import androidx.compose.material3.MaterialTheme
-import androidx.compose.material3.Text
 import androidx.compose.runtime.*
 import androidx.compose.ui.Modifier
-import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.platform.testTag
-import androidx.compose.ui.semantics.contentDescription
-import androidx.compose.ui.semantics.semantics
-import androidx.compose.ui.text.font.FontWeight
 import io.orbitd.android.OrbitApplication
 import io.orbitd.android.core.auth.SessionHandle
 import io.orbitd.android.core.cards.text
@@ -98,22 +92,10 @@ fun DrawerProjects(state: DrawerProjectsState, coordinators: Map<String, Coordin
     }
 }
 
-/** The Projects row's amber number (iOS `CompactShell.projectsRow`): how many projects have something waiting on the reader in person
- * — a merge to confirm, a question, an escalation, a pause, a coordinator asking to start the project or to record it done
- * (`ProjectsModel.needsYouCount`) — and nothing at all when none has; a project that merely went quiet is not counted. Written and
- * said as the Wiki row writes and says its own ([io.orbitd.android.wiki.WikiDrawerCount]), as iOS draws the two alike. */
-@Composable
-fun ProjectsDrawerCount(state: DrawerProjectsState) {
-    val waiting = ProjectAttention.needsYouCount(state.projects)
-    if (waiting > 0) Text("$waiting", Modifier.testTag("projects-drawer-count").semantics { contentDescription = DrawerCopy.waitingOnYou(waiting) },
-        color = Color(0xFFFF9500), style = MaterialTheme.typography.labelSmall.copy(fontWeight = FontWeight.SemiBold))
-}
-
-/** The drawer's words, as iOS says them: a project row's count (`NeedsYouCountCapsule`'s label) and spinner, the Projects row's count
- * (`CompactShell.projectsRow`) and the project rows' group (`AppSection.projects.title`). */
+/** The drawer's words, as iOS says them: a project row's count (`NeedsYouCountCapsule`'s label) and spinner, and the project rows'
+ * group (`AppSection.projects.title`). */
 internal object DrawerCopy {
     fun waitingForYou(count: Int) = "$count waiting for you"
-    fun waitingOnYou(count: Int) = "$count waiting on you"
     const val running = "Running"
     const val projects = "Projects"
 }
