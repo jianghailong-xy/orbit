@@ -200,7 +200,6 @@ export const wikiTopicPath = (spaceSlug: string, topicSlug: string): string =>
   `${WIKI_PATH}/${spaceSlug}/t/${topicSlug}`;
 export const wikiEntryPath = (spaceSlug: string, entryId: string): string =>
   `${WIKI_PATH}/${spaceSlug}/e/${encodeId(entryId)}`;
-export const WIKI_REVIEW_PATH = `${WIKI_PATH}/review`;
 /** The space's Activity page (design §12.3.2): what used to stand on the home besides its content. */
 export const wikiActivityPath = (spaceSlug: string): string => `${WIKI_PATH}/${spaceSlug}/activity`;
 
@@ -223,8 +222,6 @@ export const WIKI_ACTIVITY = 'Activity';
 export const wikiWaitingOnYou = (count: number): string => `${count} waiting on you`;
 /** Beside Recently changed: how many of its rows came after the reader last looked. */
 export const wikiNewSinceLastLooked = (count: number): string => `${count} new since you last looked`;
-/** The share of Activity's first banner that is another space's: `3 proposals to review · 2 in wikova`. */
-export const wikiCountInSpace = (count: number, space: string): string => `· ${count} in ${space}`;
 /** After another space's plan banner, which space it is: `Plan draft ready to confirm · in wikova`. */
 export const wikiInSpace = (space: string): string => `· in ${space}`;
 /** After a space's name in the picker, what waits on the owner in it: `wikova · 2 waiting`. */

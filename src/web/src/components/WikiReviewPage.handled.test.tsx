@@ -88,12 +88,12 @@ afterEach(() => {
   vi.unstubAllGlobals();
 });
 
-async function mount(at = '/wiki/review', spaceSlug: string | null = null): Promise<void> {
+async function mount(at = '/wiki/orbit/review'): Promise<void> {
   const client = new QueryClient({ defaultOptions: { queries: { retry: false, gcTime: 0 } } });
   await act(async () => {
     root.render(
       <QueryClientProvider client={client}>
-        <MemoryRouter initialEntries={[at]}><WikiReviewPage spaceSlug={spaceSlug} /></MemoryRouter>
+        <MemoryRouter initialEntries={[at]}><WikiReviewPage spaceSlug="orbit" /></MemoryRouter>
       </QueryClientProvider>,
     );
   });
@@ -140,26 +140,8 @@ describe('the challenges maintenance handles', () => {
   });
 
   it('open at the one a link names', async () => {
-    await mount('/wiki/review#rv-handled-3');
+    await mount('/wiki/orbit/review#rv-handled-3');
     await vi.waitFor(() => expect(container.querySelector('.approval-card')?.id).toBe('rv-handled-3'));
     expect(container.querySelectorAll('.approval-card')).toHaveLength(1);
-  });
-
-  it('name their wiki on Review across every wiki, and not on that wiki’s own', async () => {
-    await mount();
-    await press(line()!);
-    await vi.waitFor(() => expect(rows()).toHaveLength(5));
-    expect(rows().map((row) => row.querySelector('.rv-space')?.textContent)).toEqual(['Orbit', 'Orbit', 'Orbit', 'Orbit', 'Orbit']);
-    await press(rows()[0]!);
-    expect(container.querySelector('.approval-head .rv-space')!.textContent).toBe('Orbit');
-
-    act(() => root.unmount());
-    root = createRoot(container);
-    await mount('/wiki/orbit/review', 'orbit');
-    await press(line()!);
-    await vi.waitFor(() => expect(rows()).toHaveLength(5));
-    await press(rows()[0]!);
-    expect(container.querySelector('.approval-card')).not.toBeNull();
-    expect(container.querySelector('.rv-space')).toBeNull();
   });
 });

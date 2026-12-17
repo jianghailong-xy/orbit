@@ -267,7 +267,6 @@ async function open(path: string): Promise<void> {
           <HelpDrawerProvider>
           <HelpToggle />
           <Routes>
-            <Route path="/wiki/review" element={<WikiPage route="review" />} />
             <Route path="/wiki/:space" element={<WikiPage route="home" />} />
             <Route path="/wiki/:space/activity" element={<WikiPage route="activity" />} />
             <Route path="/wiki/:space/review" element={<WikiPage route="review" />} />

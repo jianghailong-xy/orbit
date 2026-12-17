@@ -506,23 +506,13 @@ export function App() {
                 </DocView>
               }
             />
-            {/* The Wiki: one page component, ten routes. `/wiki/review` is declared before
-                `/wiki/:space` for the reader's sake rather than the router's — a static segment
-                already outranks a dynamic one, but the two together are what the design's URL
-                scheme means (a space is a codebase; Review is the account's queue). */}
+            {/* The Wiki: one page component, its routes. Each space is a wiki of its own and is reviewed
+                in its own Review (`/wiki/:space/review`): there is no Review across spaces (owner, 2026-12-17). */}
             <Route
               path="wiki"
               element={
                 <BareView>
                   <WikiPage route="home" />
-                </BareView>
-              }
-            />
-            <Route
-              path="wiki/review"
-              element={
-                <BareView>
-                  <WikiPage route="review" />
                 </BareView>
               }
             />

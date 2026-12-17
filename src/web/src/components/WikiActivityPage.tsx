@@ -34,7 +34,6 @@ import {
   WIKI_RECENT_DECISIONS,
   WIKI_RECENT_DECISIONS_HINT,
   WIKI_RECENTLY_CHANGED,
-  WIKI_REVIEW_PATH,
   WIKI_TITLE,
   moveWikiSeen,
   readWikiSeenBefore,
@@ -49,7 +48,7 @@ import {
   type WikiSpaceRow,
 } from '../lib/wiki';
 import { wikiRecentRows } from '../lib/wikiReviewMode';
-import { wikiProposalsBanner, wikiProposalsElsewhere, wikiProposalsWaiting, wikiSpaceNames } from '../lib/wikiSpace';
+import { wikiProposalsBanner, wikiSpaceNames } from '../lib/wikiSpace';
 import { Tooltip, TEXT_TOOLTIP_DELAY_MS } from './ui/Tooltip';
 
 /**
@@ -119,9 +118,8 @@ export function WikiActivityPage({
   const fresh = (at: string): boolean => seen <= 0 || Date.parse(at) > seen;
   const freshRows = rows.filter((row) => fresh(row.at)).length;
 
-  const proposals = wikiProposalsBanner(spaces, space.id, names);
+  const proposals = wikiProposalsBanner(spaces, space.id);
   const elsewhere = spaces.filter((row) => row.id !== space.id && (row.planWaiting ?? 0) > 0);
-  const reviewElsewhere = wikiProposalsElsewhere(spaces, space.id, names);
   // W's chat part (contract `chat.waiting.banner`): this space's rewrites that wait, then every other space's.
   const here = spaces.find((row) => row.id === space.id) ?? space;
   const chatElsewhere = spaces.filter((row) => row.id !== space.id && (row.chatWaiting ?? 0) > 0);
@@ -142,10 +140,10 @@ export function WikiActivityPage({
       </div>
       {status}
 
-      {/* A phone's banners (mock 31 ②): the proposals of every space, then what each plan waits for — another
-          space's on a desktop too, over the cards. */}
+      {/* A phone's banners (mock 31 ②): this space's proposals, into its own Review, then what each plan waits for —
+          another space's on a desktop too, over the cards. */}
       {proposals && (
-        <Link className="wk-banner" to={WIKI_REVIEW_PATH} data-waiting={wikiProposalsWaiting(spaces)}>
+        <Link className="wk-banner" to={`${wikiSpacePath(space.slug)}/review`} data-waiting={here.pendingOps ?? 0}>
           <WikiDot tone="amber" />
           <span className="t">{proposals}</span>
           <RightOutlined className="ic" />
@@ -161,7 +159,7 @@ export function WikiActivityPage({
       ))}
 
       <div className="wk-act-cards">
-        <ReviewCard space={space} pending={pending} changesets={review.data ?? []} elsewhere={reviewElsewhere} />
+        <ReviewCard space={space} pending={pending} changesets={review.data ?? []} />
         <WikiPlanCard space={space} />
         <WikiRunsCard space={space} />
         <WikiCard

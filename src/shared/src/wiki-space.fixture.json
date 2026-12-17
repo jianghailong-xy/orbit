@@ -13,9 +13,9 @@
     "last looked at (`lastSlug`) — and the slug `/wiki` opens: the space bound to that workspace, else the last",
     "one looked at, else the one with the most documents written, the list's first on a tie; null with no space.",
     "`waiting`: the list (pendingOps, planWaiting) and the space on screen (`current`): `waiting` is the number",
-    "waiting on the owner — the drawer's and the sidebar's Wiki row and the head's Activity badge, which",
-    "Activity's amber banners add up to; `proposals` the proposals alone — Activity's first banner and Review's",
-    "head; `banner` that first banner's words (null with none); `options` the picker's, one per space."
+    "waiting on the owner across every space — the drawer's and the sidebar's Wiki row and the head's Activity",
+    "badge; `banner` Activity's first banner: the current space's proposals alone, since each space is reviewed in",
+    "its own Review (owner, 2026-12-17), null with none waiting there; `options` the picker's, one per space."
   ],
   "names": [
     {
@@ -158,7 +158,6 @@
       "spaces": [{ "id": "s1", "title": "orbit", "repoUrlNorm": "github.com/jianghailong-xy/orbit", "pendingOps": 0, "planWaiting": 0 }],
       "current": "s1",
       "waiting": 0,
-      "proposals": 0,
       "banner": null,
       "options": ["orbit"]
     },
@@ -167,7 +166,6 @@
       "spaces": [{ "id": "s1", "title": "orbit", "repoUrlNorm": "github.com/jianghailong-xy/orbit", "pendingOps": 1, "planWaiting": 0 }],
       "current": "s1",
       "waiting": 1,
-      "proposals": 1,
       "banner": "1 proposal to review",
       "options": ["orbit · 1 waiting"]
     },
@@ -180,12 +178,11 @@
       ],
       "current": "s1",
       "waiting": 3,
-      "proposals": 3,
-      "banner": "3 proposals to review · 2 in wikova",
+      "banner": "1 proposal to review",
       "options": ["orbit · 1 waiting", "wikova · 2 waiting", "wikids"]
     },
     {
-      "name": "the same, on wikova: the other share is orbit's",
+      "name": "the same, on wikova: wikova's own two",
       "spaces": [
         { "id": "s1", "title": "orbit", "repoUrlNorm": "github.com/jianghailong-xy/orbit", "pendingOps": 1, "planWaiting": 0 },
         { "id": "s2", "title": "wikova", "repoUrlNorm": "github.com/jianghailong-xy/wikova", "pendingOps": 2, "planWaiting": 0 },
@@ -193,12 +190,11 @@
       ],
       "current": "s2",
       "waiting": 3,
-      "proposals": 3,
-      "banner": "3 proposals to review · 1 in orbit",
+      "banner": "2 proposals to review",
       "options": ["orbit · 1 waiting", "wikova · 2 waiting", "wikids"]
     },
     {
-      "name": "a plan waits too: the number counts it, the first banner and Review's head do not",
+      "name": "a plan waits too: the number counts it, the first banner does not",
       "spaces": [
         { "id": "s1", "title": "orbit", "repoUrlNorm": "github.com/jianghailong-xy/orbit", "pendingOps": 1, "planWaiting": 1 },
         { "id": "s2", "title": "wikova", "repoUrlNorm": "github.com/jianghailong-xy/wikova", "pendingOps": 2, "planWaiting": 2 },
@@ -206,8 +202,7 @@
       ],
       "current": "s1",
       "waiting": 6,
-      "proposals": 3,
-      "banner": "3 proposals to review · 2 in wikova",
+      "banner": "1 proposal to review",
       "options": ["orbit · 2 waiting", "wikova · 4 waiting", "wikids"]
     },
     {
@@ -215,24 +210,22 @@
       "spaces": [{ "id": "s1", "title": "orbit", "repoUrlNorm": "github.com/jianghailong-xy/orbit", "pendingOps": 0, "planWaiting": 2 }],
       "current": "s1",
       "waiting": 2,
-      "proposals": 0,
       "banner": null,
       "options": ["orbit · 2 waiting"]
     },
     {
-      "name": "the proposals are all another space's",
+      "name": "the proposals are all another space's: no banner here",
       "spaces": [
         { "id": "s1", "title": "orbit", "repoUrlNorm": "github.com/jianghailong-xy/orbit", "pendingOps": 0, "planWaiting": 0 },
         { "id": "s2", "title": "wikova", "repoUrlNorm": "github.com/jianghailong-xy/wikova", "pendingOps": 2, "planWaiting": 0 }
       ],
       "current": "s1",
       "waiting": 2,
-      "proposals": 2,
-      "banner": "2 proposals to review · 2 in wikova",
+      "banner": null,
       "options": ["orbit", "wikova · 2 waiting"]
     },
     {
-      "name": "two other spaces' shares, in the list's order",
+      "name": "two other spaces wait too: the banner says this space's alone",
       "spaces": [
         { "id": "s1", "title": "orbit", "repoUrlNorm": "github.com/jianghailong-xy/orbit", "pendingOps": 1, "planWaiting": 0 },
         { "id": "s2", "title": "wikova", "repoUrlNorm": "github.com/jianghailong-xy/wikova", "pendingOps": 2, "planWaiting": 0 },
@@ -240,8 +233,7 @@
       ],
       "current": "s1",
       "waiting": 4,
-      "proposals": 4,
-      "banner": "4 proposals to review · 2 in wikova · 1 in wikids",
+      "banner": "1 proposal to review",
       "options": ["orbit · 1 waiting", "wikova · 2 waiting", "wikids · 1 waiting"]
     },
     {
@@ -249,20 +241,18 @@
       "spaces": [{ "id": "s1", "title": "orbit", "repoUrlNorm": "github.com/jianghailong-xy/orbit", "pendingOps": 2 }],
       "current": "s1",
       "waiting": 2,
-      "proposals": 2,
       "banner": "2 proposals to review",
       "options": ["orbit · 2 waiting"]
     },
     {
-      "name": "names that need the segment before, in the banner and the picker",
+      "name": "names that need the segment before, in the picker",
       "spaces": [
         { "id": "s1", "title": "orbit", "repoUrlNorm": "github.com/jianghailong-xy/orbit", "pendingOps": 1, "planWaiting": 0 },
         { "id": "s2", "title": "orbit fork", "repoUrlNorm": "github.com/wikova/orbit", "pendingOps": 2, "planWaiting": 0 }
       ],
       "current": "s1",
       "waiting": 3,
-      "proposals": 3,
-      "banner": "3 proposals to review · 2 in wikova/orbit",
+      "banner": "1 proposal to review",
       "options": ["jianghailong-xy/orbit · 1 waiting", "wikova/orbit · 2 waiting"]
     }
   ]
