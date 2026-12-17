@@ -1096,6 +1096,11 @@ export function CandidateReceiptCard({
     baseSha7 ? `base ${baseSha7}` : null,
     `${taskCount} ${taskCount === 1 ? 'task' : 'tasks'}`,
   ].filter(Boolean).join(' · ');
+  // The compact card's title already counts the tasks (board docs/mocks/landing-card-compact-popup).
+  const compactMetaLine = [
+    treeSha7 ? `candidate tree ${treeSha7}` : null,
+    baseSha7 ? `base ${baseSha7}` : null,
+  ].filter(Boolean).join(' · ');
 
   const decisionStep = steps.find(stepNeedsDecision);
   // A step the coordinator handles gives "Why it stopped" its first sentence only; the rest is in its note.
@@ -1310,7 +1315,7 @@ export function CandidateReceiptCard({
               {glyph}
               <span>{title}</span>
             </div>
-            {isDeclined || isLanded ? null : <div className="candidate-receipt-meta">{agentsFixing ? agentsFixingMeta : metaLine}</div>}
+            {isDeclined || isLanded || !(agentsFixing || compactMetaLine) ? null : <div className="candidate-receipt-meta">{agentsFixing ? agentsFixingMeta : compactMetaLine}</div>}
           </div>
           <span className={`candidate-status-pill ${pill.cls}`}>{pill.text}</span>
         </div>

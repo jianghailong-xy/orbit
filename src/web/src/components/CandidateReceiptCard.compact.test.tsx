@@ -109,6 +109,8 @@ describe('the compact card in the conversation', () => {
     const card = host.querySelector('[data-candidate-id]')!;
     expect(card.getAttribute('data-collapsed')).toBe('true');
     expect(card.textContent).toContain('Landing into main');
+    // The title counts the tasks; the gray row under it does not repeat them.
+    expect(card.querySelector('.candidate-receipt-meta')?.textContent).toMatch(/^candidate tree \w+ · base \w+$/);
     expect(card.querySelector('[data-stage-strip="true"]')).not.toBeNull();
     expect(card.querySelector('[data-running-step="s5"]')?.textContent).toContain('Run native unit and UI tests on iPhone');
     expect(card.textContent).toContain(COPY.MORE_RUNNING(1));
