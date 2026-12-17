@@ -674,10 +674,12 @@ public enum RunnerPageFormat {
         let usage = CodexAccounts.usage(engine, planUsage: runner.planUsage, engines: runner.engines)
         guard let failed = CodexAccounts.reportedSnapshot(usage, account: account)?.readError,
               !failed.message.isEmpty else { return nil }
-        let tried = RunnerAttention.ago(failed.at, nowMs: nowMs(now))
-        return QuotaReadFailure(title: RunnerPageCopy.runnerEngineQuotaUnread(network: failed.network),
-                                message: failed.message,
-                                hint: RunnerPageCopy.runnerEngineQuotaUnreadHint(network: failed.network, tried: tried))
+        let tried = RunnerPageCopy.runnerEngineQuotaTried(when: RunnerAttention.ago(failed.at, nowMs: nowMs(now)))
+        return QuotaReadFailure(
+            title: failed.network ? RunnerPageCopy.RUNNER_ENGINE_QUOTA_NO_ANSWER : RunnerPageCopy.RUNNER_ENGINE_QUOTA_UNREAD,
+            message: failed.message,
+            hint: failed.network
+                ? RunnerPageCopy.RUNNER_ENGINE_QUOTA_CHECK_NETWORK + RunnerPageCopy.RUNNER_LINE_SEPARATOR + tried : tried)
     }
 
     /// The engines whose quota a runner reads: the ones Orbit signs in.
