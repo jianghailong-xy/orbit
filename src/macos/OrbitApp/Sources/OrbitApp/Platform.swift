@@ -613,6 +613,9 @@ private struct WebWindowChrome: NSViewRepresentable {
         var onFullScreenTransition: ((Bool) -> Void)?
         var onToolbarSuppressionChange: ((Bool) -> Void)?
         private weak var configuredWindow: NSWindow?
+        /// Identity of `configuredWindow`, kept without a reference so a window whose weak reference has already
+        /// been zeroed (it is deallocating) can still be recognised while `self.window` returns it.
+        private var configuredWindowID: ObjectIdentifier?
         private weak var cachedSplit: NSSplitView?
         private weak var observedTitlebarView: NSView?
         private let windowObservers = ObserverBag()
@@ -632,17 +635,23 @@ private struct WebWindowChrome: NSViewRepresentable {
             guard let window else {
                 windowObservers.clear()
                 titlebarObservers.clear()
+                configuredWindowID = nil
                 observedTitlebarView = nil
                 lastReportedToolbarSuppression = nil
                 enteringFullScreen = false
                 return
             }
+            // `-[NSWindow dealloc]` detaches its views, and the first-responder change it posts can make SwiftUI
+            // call `updateNSView` while `self.window` still returns the dying window. Its weak reference is already
+            // zeroed, and storing it again (`configuredWindow = window`) aborts in `weak_register_no_lock`.
+            if configuredWindow == nil, configuredWindowID == ObjectIdentifier(window) { return }
             if !window.styleMask.contains(.fullSizeContentView) { window.styleMask.insert(.fullSizeContentView) }
             if window.titleVisibility != .hidden { window.titleVisibility = .hidden }
             if !window.titlebarAppearsTransparent { window.titlebarAppearsTransparent = true }
             if window.titlebarSeparatorStyle != .none { window.titlebarSeparatorStyle = .none }
             if configuredWindow !== window {
                 configuredWindow = window
+                configuredWindowID = ObjectIdentifier(window)
                 cachedSplit = nil
                 observedTitlebarView = nil
                 lastReportedToolbarSuppression = nil

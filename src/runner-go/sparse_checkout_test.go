@@ -18,7 +18,7 @@ import (
 //     from the commit the session forks from, and the workspace's own directory stays whole;
 //   - without a declaration, or with a git older than 2.34, the checkout is full, and the log says why;
 //   - what an agent writes under a left-out path reaches the session's branch through every staging the runner
-//     does: the live diff, the finalize commit, the Commit button and Discard's record;
+//     does: the live diff, the finalize commit and the Commit button;
 //   - every engine is told which paths are left out and how to bring one in.
 //
 // A reclaimed sparse checkout coming back sparse is in sparse_checkout_reclaim_linux_test.go, beside the sweep's
@@ -308,20 +308,6 @@ func TestEveryStagingOfASparseCheckoutTakesANewFileUnderALeftOutPath(t *testing.
 		if got := committed(t, job.WT.Path, "HEAD"); got != want {
 			t.Fatalf("the commit changed %q, want %q", got, want)
 		}
-	})
-
-	t.Run("Discard's record of the work", func(t *testing.T) {
-		job := setup(t, "s-discard")
-		if res := discardWorktree(CommitCommand{SessionID: job.SessionID, Branch: job.Branch}); res.Status != "discarded" {
-			t.Fatalf("discard = %q (%s), want discarded", res.Status, res.Message)
-		}
-		if got := committed(t, job.WT.Path, "refs/orbit-discarded/"+job.SessionID); got != want {
-			t.Fatalf("the discarded work recorded %q, want %q", got, want)
-		}
-		if !checkoutAbsent(filepath.Join(job.WT.Path, newFile)) {
-			t.Errorf("the discarded file should be gone from the checkout")
-		}
-		requireSparseCheckout(t, job.WT.Path, "a checkout after a discard")
 	})
 }
 

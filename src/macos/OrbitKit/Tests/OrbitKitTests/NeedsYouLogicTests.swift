@@ -600,6 +600,20 @@ final class NeedsYouLogicTests: XCTestCase {
         XCTAssertNil(NeedsYouLogic.here(rows: [], approvalIDs: [], side: .below))
     }
 
+    /// A landing card waiting for Merge into main is found like an approval: counted, pressed to,
+    /// and marked with the merge's glyph.
+    func testALandingCardWaitingOnTheOwnerLeadsWithTheMergeMark() throws {
+        let landing = BelowRow(rowID: "toolu_land", isQuestion: false, glyph: .merge)
+        let alone = try XCTUnwrap(NeedsYouLogic.here(rows: [landing], approvalIDs: [], side: .above))
+        XCTAssertEqual(alone.text, "1 waiting above")
+        XCTAssertEqual(alone.rowID, "toolu_land")
+        XCTAssertEqual(alone.glyph, .merge)
+
+        let after = try XCTUnwrap(NeedsYouLogic.here(rows: [questionRow("q1"), landing], approvalIDs: [], side: .below))
+        XCTAssertEqual(after.text, "2 waiting below")
+        XCTAssertEqual(after.glyph, .question, "the first row's mark")
+    }
+
     // MARK: an approval that came in after the reader left the workspace (the owner, 2026-12-16)
 
     func testFirstVisitOpensAnyWaitingApprovalOfThatWorkspace() {

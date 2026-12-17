@@ -565,3 +565,114 @@ test('the evidence an investigation starts from stays within its bound', async (
   assert.ok(view.length <= 1_000);
   assert.match(view, /staleAfterSeconds = 90/u, 'line 901, far past where files used to be cut');
 });
+
+/**
+ * The TanStack case (production, method 4): a pitfall about how a library behaves, anchored to a file that was taken out,
+ * retired only because the file was. Every anchored path is gone here.
+ */
+const LIBRARY = {
+  title: 'TanStack mutationFn gets the mutation context as its second argument',
+  summary: 'useMutation calls mutationFn(variables, context): an API function that takes an optional second parameter receives the context.',
+  reason: `Anchor re-verification on the repository's default branch at ${HEAD}: path src/pages/LegacyPanel.tsx is missing.`,
+  anchors: [{ path: 'src/pages/LegacyPanel.tsx', state: 'missing' as const }],
+};
+const LEGACY_LINE = 'export function LegacyPanel() { return waitForSlowServer(30); }';
+const GONE_RETIRE = { verdict: 'retire', reason: 'The file this pitfall was anchored to, src/pages/LegacyPanel.tsx, was removed.',
+  evidence: [{ path: 'src/pages/LegacyPanel.tsx', quote: LEGACY_LINE }] };
+const GROUNDS = 'A missing file is not grounds by itself.';
+
+test('a retire whose only grounds are that its anchored file is gone is asked once more in the same round, and ends as keep or amend (the TanStack case)', async () => {
+  for (const mended of [
+    { verdict: 'keep', reason: 'The pitfall is about TanStack Query, which still passes the context; only its file reference went stale.',
+      evidence: [{ path: 'src/pages/LegacyPanel.tsx', quote: LEGACY_LINE }] },
+    { verdict: 'amend', reason: 'The library still behaves so; the example file is gone, so the summary no longer leans on it.',
+      summary: 'TanStack Query calls mutationFn(variables, context): pass an API function that takes an optional second parameter through a wrapper.', evidence: [{ path: 'src/pages/LegacyPanel.tsx', quote: LEGACY_LINE }] },
+  ]) {
+    const model = agent((prompt) => (isSecond(prompt) ? AGREE : prompt.includes(GROUNDS) ? mended : GONE_RETIRE));
+    const found = await researchWikiChallenge(challenge(LIBRARY), snapshot(), [], model.ask);
+    assert.equal(found.verdict, mended.verdict, found.rationale);
+    assert.equal(found.failed, undefined);
+    assert.equal(found.rounds, 1, 'the re-ask is in the same round');
+    assert.equal(model.prompts.length, 3, 'the retire, the one re-ask, the second reading');
+    const reask = model.prompts[1]!;
+    assert.deepEqual(partsOf(reask), partsOf(model.prompts[0]!), 'the round\'s own prompt, with the answer after it');
+    assert.match(reask, /Your answer was:\n<<<\n[^]*"verdict":"retire"[^]*\n>>>\nIt retires the entry, but every file the entry is anchored to is gone and nothing you quoted shows that what it says is no longer so\. A missing file is not grounds by itself\. Without that file, is what the entry says about a library, a tool, a language, a data shape or a convention of the code still true\? If so, keep it \(its stale reference is repaired\) or amend it/u);
+    assert.match(reask, /Reply now with only the JSON object, nothing before or after it: a look/u, 'not the last round: it may still look');
+    assert.ok(!model.prompts.some((prompt) => prompt.includes('Your last answer was not taken')), 'not counted as an answer not taken');
+  }
+
+  // Asked once: a retire it holds to after the re-ask is taken like any answer.
+  const firm = agent((prompt) => (isSecond(prompt) ? AGREE : GONE_RETIRE));
+  const held = await researchWikiChallenge(challenge(LIBRARY), snapshot(), [], firm.ask);
+  assert.equal(held.verdict, 'retire');
+  assert.equal(firm.prompts.filter((prompt) => prompt.includes(GROUNDS)).length, 1, 'one re-ask in an investigation');
+});
+
+test('a search for a library\'s API word that finds no path and no declared name is no exemption: the retire is still re-asked (the TanStack case)', async () => {
+  const model = agent((prompt) => {
+    if (isSecond(prompt)) return AGREE;
+    if (prompt.includes(GROUNDS)) {
+      return { verdict: 'keep', reason: 'mutationFn is TanStack Query\'s own option, not a name of this repository: a search cannot find it, '
+        + 'and the library still passes the context. Only the file reference was stale.', evidence: [{ path: 'src/pages/LegacyPanel.tsx', quote: LEGACY_LINE }] };
+    }
+    if (!partsOf(prompt).state.looks) return { look: [{ search: 'mutationFn' }], why: 'Does anything still use mutationFn?' };
+    return { verdict: 'retire', reason: 'src/pages/LegacyPanel.tsx was removed, and no path or declared name has mutationFn any more.',
+      evidence: [{ path: 'src/pages/LegacyPanel.tsx', quote: LEGACY_LINE }] };
+  });
+  const found = await researchWikiChallenge(challenge(LIBRARY), snapshot(), [], model.ask);
+  assert.match(String((partsOf(model.prompts[1]!).state.looks as Array<{ result: string }>)[0]!.result),
+    /^Paths with "mutationFn": none\nDeclared names with "mutationFn": none\n/u, 'the search found nothing');
+  assert.equal(model.prompts.filter((prompt) => prompt.includes(GROUNDS)).length, 1, 'the retire was re-asked all the same');
+  assert.equal(found.verdict, 'keep', found.rationale);
+  assert.equal(found.rounds, 2, 'a round of looks, then the conclusion, its re-ask in the same round');
+});
+
+test('a retire that shows the thing itself is gone stands: after a search with nothing left it holds through its one re-ask, and a quote from a file that is there needs none', async () => {
+  const FEATURE = { ...LIBRARY, title: 'The legacy panel waits 30 seconds for a slow server',
+    summary: 'LegacyPanel calls waitForSlowServer(30), so the terminal credential page hangs for half a minute.' };
+  const searched = agent((prompt) => {
+    if (isSecond(prompt)) return AGREE;
+    if (!partsOf(prompt).state.looks) return { look: [{ search: 'LegacyPanel' }, { search: 'waitForSlowServer' }], why: 'Is anything of it left?' };
+    return { verdict: 'retire', reason: 'The terminal credential feature was removed with src/pages/LegacyPanel.tsx; no references remain: '
+      + 'neither LegacyPanel nor waitForSlowServer is a path or a declared name now.', evidence: [{ path: 'src/pages/LegacyPanel.tsx', quote: LEGACY_LINE }] };
+  });
+  const gone = await researchWikiChallenge(challenge(FEATURE), snapshot(), [], searched.ask);
+  assert.equal(gone.verdict, 'retire', gone.rationale);
+  assert.match(String((partsOf(searched.prompts[1]!).state.looks as Array<{ result: string }>)[0]!.result), /^Paths with "LegacyPanel": none\nDeclared names with "LegacyPanel": none\n/u);
+  assert.equal(searched.prompts.filter((prompt) => prompt.includes(GROUNDS)).length, 1, 'an empty search exempts nothing: one re-ask');
+  assert.equal(searched.prompts.length, 4, 'a round of looks, the conclusion, its re-ask, the second reading');
+  assert.equal(gone.rounds, 2);
+
+  const replaced = agent((prompt) => (isSecond(prompt) ? AGREE : partsOf(prompt).state.looks
+    ? { verdict: 'retire', reason: 'The legacy panel was replaced: src/queue.ts queues the work at once instead of waiting for the server.',
+      evidence: [{ path: 'src/queue.ts', quote: 'A merge is queued at once, whether or not the turn of its session is over.' }] }
+    : { look: [{ read: 'src/queue.ts' }] }));
+  const shown = await researchWikiChallenge(challenge(FEATURE), snapshot(), [], replaced.ask);
+  assert.equal(shown.verdict, 'retire', shown.rationale);
+  assert.ok(!replaced.prompts.some((prompt) => prompt.includes(GROUNDS)), 'a quote from a file that is there now is more than a missing file');
+
+  // A principle's retire is the owner's question already: it is not asked about its grounds.
+  const principle = agent((prompt) => (isSecond(prompt) ? AGREE : GONE_RETIRE));
+  await researchWikiChallenge(challenge({ ...LIBRARY, kind: 'principle' }), snapshot(), [], principle.ask);
+  assert.ok(!principle.prompts.some((prompt) => prompt.includes(GROUNDS)));
+});
+
+test('on the last round the re-ask about a retire\'s grounds takes no look and forces a decision', async () => {
+  const model = agent((prompt) => {
+    if (isSecond(prompt)) return AGREE;
+    if (prompt.includes(GROUNDS)) {
+      return { verdict: 'keep', reason: 'TanStack Query still passes the context as the second argument; only the file reference was stale.',
+        evidence: [{ path: 'src/pages/LegacyPanel.tsx', quote: LEGACY_LINE }] };
+    }
+    return partsOf(prompt).state.roundsLeft === 1 ? GONE_RETIRE : { look: [{ history: 'src/pages/LegacyPanel.tsx' }] };
+  });
+  const found = await researchWikiChallenge(challenge(LIBRARY), snapshot(), [], model.ask);
+  assert.equal(found.verdict, 'keep', found.rationale);
+  assert.equal(found.rounds, WIKI_CHALLENGE_TRIAGE.roundsMax);
+  const reasks = model.prompts.filter((prompt) => prompt.includes(GROUNDS));
+  assert.equal(reasks.length, 1);
+  assert.match(reasks[0]!, /This is your last round: decide now from what you have\./u, 'it is the last round\'s own prompt');
+  assert.match(reasks[0]!, /show it: quote the file that replaced it, or search for it and find no remaining use\. This is your last round and no look is taken: decide now from what you have\. Reply now with only the JSON object, nothing before or after it: a question \(\{"ask": \{\.\.\.\}\}\) or a verdict/u);
+  assert.doesNotMatch(reasks[0]!, /a look \(\{"look"/u, 'a look is not among what it may answer with');
+  assert.ok(!model.prompts.some((prompt) => prompt.includes('Your last answer was not taken')));
+});

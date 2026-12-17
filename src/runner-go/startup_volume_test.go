@@ -262,7 +262,7 @@ func TestRunLoopStartsTheVolumeWorkWithoutWaitingForIt(t *testing.T) {
 	body := runLoopSource(t)
 	adopt := strings.Index(body, "startupReads := startStartupReads(pool, secrets)")
 	start := strings.Index(body, "startManagedVolumeWork(pool)")
-	link := strings.Index(body, "stopLink := startLink(t)")
+	link := strings.Index(body, "startLink(t)")
 	beat := strings.Index(body, "close(startupBeatDone)")
 	if adopt < 0 || start < adopt || link < start || beat < link {
 		t.Fatal("the volume work is not started between adopting handed-on jobs and the link")

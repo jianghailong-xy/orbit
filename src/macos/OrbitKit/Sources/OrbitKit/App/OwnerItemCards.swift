@@ -1041,6 +1041,37 @@ public enum ExceptionCards {
         if isPause { return pauseTitle }
         return kind == .landedWithoutConfirmation ? landedTitle : escalatedTitle
     }
+
+    /// Whether a row is drawn as the landed card (the browser's `LandedItemCard`): work that reached
+    /// the branch without the owner's confirmation, theirs, with no repair task on it.
+    public static func landedCardHere(_ row: ProjectOpenItemRow) -> Bool {
+        row.kind == .landedWithoutConfirmation && row.assignee == .owner && !fixing(row)
+    }
+
+    /// Where the landed card's `Open task session` link goes, or nil when the row offers no session.
+    public static func landedSessionLink(_ row: ProjectOpenItemRow) -> URL? {
+        presses(row).contains { $0.action == .openTaskSession } ? openTaskSessionLink(row) : nil
+    }
+
+    /// Whether the landed card draws Accept: the server listed it and the row carries its address.
+    public static func landedAcceptable(_ row: ProjectOpenItemRow) -> Bool {
+        presses(row).contains { $0.action == .accept } && addressed(row, .accept)
+    }
+
+    /// A `LANDED_WITHOUT_CONFIRMATION` title — `Reached <branch> without your confirmation: <work>` —
+    /// as its card's two lines: the status, and the work it is about. A title that does not read
+    /// that way keeps whole as the heading under the kind word. The browser's `landedTitleParts`.
+    public static func landedTitleParts(_ title: String) -> (status: String, subject: String) {
+        let prefix = "Reached "
+        let marker = " without your confirmation: "
+        guard title.hasPrefix(prefix), let range = title.range(of: marker),
+              range.lowerBound > title.index(title.startIndex, offsetBy: prefix.count),
+              range.upperBound < title.endIndex else {
+            return (landedTitle, title)
+        }
+        return (String(title[..<range.lowerBound]) + " without your confirmation",
+                String(title[range.upperBound...]))
+    }
     /// §7.5's provenance mark, the same one the merge and question cards carry.
     public static let provenance = "FROM ORBIT"
     public static let provenanceTitle =

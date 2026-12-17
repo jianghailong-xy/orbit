@@ -74,7 +74,9 @@ final class LaunchAtLoginTests: XCTestCase {
         XCTAssertTrue(pane.contains("SettingsMacSection(title: LaunchAtLoginCopy.sectionTitle)"))
         XCTAssertTrue(pane.contains("title: LaunchAtLoginCopy.runnerTitle"))
         XCTAssertTrue(pane.contains("SettingsMacSwitch(label: LaunchAtLoginCopy.toggleTitle, isOn: toggleBinding)"))
-        XCTAssertTrue(pane.contains(".onAppear { launchAtLogin.refresh() }"))
+        XCTAssertTrue(pane.contains(".task { await launchAtLogin.refresh() }"))
+        XCTAssertTrue(pane.contains("set: { enabled in Task { await launchAtLogin.setEnabled(enabled) } }"),
+                      "the switch must not call SMAppService on the main thread")
         XCTAssertTrue(pane.contains(".onChange(of: scenePhase)"))
 
         let shell = try repoSource("src/macos/OrbitApp/Sources/OrbitApp/Views/SettingsMacShell.swift")

@@ -1,6 +1,7 @@
 # Owner request changes: an agent proposes a setting, the owner applies it with one press
 
-> Status: approved by the owner on 2026-11-14 with all three recommendations in §8. Nothing here is built yet.
+> Status: approved by the owner on 2026-11-14 with all three recommendations in §8, and built. §9 (2026-12-16) adds
+> the managed runner ceiling and the routes that send an agent here.
 > Code baseline: main `87c394579`. Line numbers refer to that commit.
 > Mockups: `docs/mocks/owner-request-change/board.html` (web, macOS, iPhone, Android).
 
@@ -33,7 +34,7 @@ The agent still never writes the setting. What changes is that the owner's part 
 |---|---|---|
 | Max Concurrent is written only by `PATCH /runners/:id`, owner sign-in only | `runners.controller.ts:91`, `runners.service.ts:505` | Agents cannot write it, and this design keeps it that way. |
 | A new value takes effect at the next claim; running turns are not stopped | `runners.service.ts:517` | Lowering is safe to apply at any time. The card has to say that nothing running stops. |
-| `maxConcurrent` has a floor of 1 and no ceiling | `src/apiserver/src/runners/dto.ts:24` | The filing applies the same rule. |
+| `maxConcurrent` has a floor of 1, and no ceiling except a managed runner's (§9) | `src/apiserver/src/runners/dto.ts:24` | The filing applies the same rule. |
 | Agents already read `maxConcurrent` from `runner_list` | `src/runner-go/mcp.go:5315` | An agent can name the current value; the server records it anyway. |
 | Owner requests have four kinds, enforced by a CHECK | `prisma/migrations/0503_owner_request/migration.sql:57` | `CHANGE` needs a migration. |
 | Every ending enqueues exactly one turn to the asker, in the ending's transaction | `owner-requests/owner-request-endings.ts:15` | Apply reuses this, so the agent is told without new plumbing. |
@@ -63,6 +64,8 @@ Rules, checked by the server when the request is filed:
   `GET /runners/:id` gives.
 - The value must differ from the current one. Asking for the value already set is refused with
   `OWNER_REQUEST_CHANGE_NOOP`, so no card is ever shown that would change nothing.
+- On a managed runner the value must not pass its ceiling (§9). A higher one is refused 409
+  `OWNER_REQUEST_CHANGE_ABOVE_CEILING`, naming the ceiling, and nothing is filed.
 - The server stores `change_spec = { runnerId, field: "maxConcurrent", requested: 6, before: 12 }`. `before` is read
   by the server when the request is filed, never taken from the caller.
 - **One pending change per runner setting.** A new filing for the same `(owner, runnerId, field)` ends the older one
@@ -118,7 +121,8 @@ New door: `POST /owner-requests/:id/apply` with body `{ "maxConcurrent": 6 }`.
      doors do.
   2. Lock the runner row; refuse with 404 if it is gone (the owner can still Decline).
   3. Read `actualBefore`, write `runner.max_concurrent`.
-  4. End the request DONE with `answer = { applied: 6, actualBefore: 12 }`, then `enqueueResolutions`.
+  4. End the request DONE with `answer = { applied: 6, actualBefore: 12 }`, then `enqueueResolutions`. On a managed
+     runner the value is clamped to its ceiling first (§9): `applied` is the value stored, and `notice` says why.
 - The write goes through the same service method the runner page uses (`RunnersService.updateRunner`), so there is
   one place that writes the setting and both paths share its rules.
 - `POST /:id/done` is refused for `CHANGE`. The only way to DONE is Apply, so a DONE change request always means the
@@ -174,3 +178,46 @@ PAT refused at `/apply`; runner deleted while pending.
 3. **Changed since asked.** Recommended: apply anyway and show `Was 12 when asked.` The owner is looking at the live
    value when pressing Apply, so a refusal would only make them file the request again. The turn reports
    `actualBefore` so the agent can see that the value had moved.
+
+## 9. Managed runner ceiling, and routing agents here (2026-12-16)
+
+Two gaps, found after an agent asked to raise a runner's Max Concurrent told the person it could not be done, and a
+design review of what Apply writes.
+
+**Routing.** The request existed, but nothing an agent reads pointed at it. Now four places do, each held by a Go test
+(`src/runner-go/runner_capacity_routing_test.go`):
+
+- the primer (1.8.2): a runner's own settings (Max Concurrent) are not account Settings and are proposed with
+  `request_owner_action` kind `CHANGE`;
+- `runner_list`'s description: no tool writes a runner's settings; to change `maxConcurrent`, file kind `CHANGE`, and
+  the owner applies it;
+- the guide (1.3.0): route R1.15, "change a runner's capacity", Agent Contract 1.16.0, answered by the
+  `owner-request` topic, which gains a `CHANGE` step with its example and the ceiling rule;
+- `settings_propose`'s refusal of an unknown key that looks like a runner's (`maxConcurrent`, `runner…`,
+  `concurrency`): the refusal adds a note naming `request_owner_action` kind `CHANGE`
+  (`owner-requests/settings-change.ts`, `RUNNER_SETTING_NOTE`).
+
+No `runner_update` tool is added, and `settings_propose` still takes no runner keys.
+
+**Ceiling.** `PATCH /runners/:id` clamps a managed runner's Max Concurrent to its memory's ceiling (one session per GiB,
+`managed-runners/managed-runner-concurrency.ts`) and answers with a `notice`. Apply wrote the owner's number as it was,
+so a CHANGE could store more than the runner's memory allows. Both doors now read the ceiling through one helper,
+`managedRunnerConcurrencyCeiling`, and clamp through `clampedManagedConcurrency`:
+
+- **Filing.** A number above a managed runner's ceiling is refused 409 `OWNER_REQUEST_CHANGE_ABOVE_CEILING`, with
+  `ceiling` in the body and a message that states it (the agent's retry is `fix_input`). Nothing is filed. A runner the
+  owner runs themselves has no ceiling and is not affected.
+- **Apply.** The owner's number (decision 1 lets them type one) is clamped to the ceiling. `answer.applied` is the value
+  stored. When it was lowered, the answer carries `notice`, as does the response to `POST /owner-requests/:id/apply`
+  and the `change` in the agent's resolution turn. The mapping is a plain read in the apply transaction
+  (`db-write-inventory.ts`).
+
+With managed runners off (no profile), nothing is read and nothing is clamped, as on the runner page.
+
+Out of scope, unless the owner decides otherwise: an `orbit-runner:` link scheme, adding `minFreeDiskMb` to the
+allow-list, and a stronger warning on large increases.
+
+Tests: `owner-request-change.pg.spec.ts` (13) covers refusal at filing, the self-run runner and clamping at Apply.
+`settings-change.spec.ts` covers the refusal note. `tenant-isolation-runner-cases.ts` covers `POST /runner/owner-requests`
+with another account's `change.runnerId`; the census now reads the declared type of an `@IsObject()` DTO property.
+`tenant-isolation-cases.ts` covers `POST /owner-requests/:id/apply` with another account's request.

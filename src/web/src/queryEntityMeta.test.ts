@@ -57,8 +57,6 @@ const ENTITIES = new Set(['task', 'session', 'project', 'workspace', 'checkout',
  * site the census finds, and every listed site must be otherwise undeclared.
  */
 const EXEMPT: Record<string, string> = {
-  'src/components/AbandonedCheckouts.tsx#1': "runner-side abandoned-checkout state, announced by no control-plane event and polled by the runner page",
-  'src/components/AbandonedCheckouts.tsx#2': "runner-side checkout diff, announced by no control-plane event",
   'src/components/CodexResetCredit.tsx#1': "runner-local codex reset operation list, announced by no control-plane event",
   'src/components/CodexResetCredit.tsx#2': "runner-local codex reset operation detail, announced by no control-plane event",
   'src/components/KeyImpact.tsx#1': "reads a provider key's upstream usage; no control-plane event announces it",

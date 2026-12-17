@@ -88,8 +88,7 @@ final class AgentsModel {
                 skipProjectFilterOnNextAllSessionsWrite = false
                 return
             }
-            let projectRows = allSessions.filter { $0.projectMembership != nil }
-            if projectRows != allProjectSessions { allProjectSessions = projectRows }
+            refreshProjectSessions()
         }
     }
     /// Set by `applyOpenRow` when neither the old nor new row carries `projectMembership`, so
@@ -101,7 +100,16 @@ final class AgentsModel {
     /// Project-affiliated rows from `allSessions` only, so workspace lists that need cross-workspace
     /// project coordinators / member summaries do not invalidate when an unrelated non-project
     /// session updates in another workspace.
+    /// In Open, also the coordinators `openPlaced` brings.
     private(set) var allProjectSessions: [Session] = []
+    /// Open's coordinators that the account's Open list does not hold, because they are Completed:
+    /// where one runs still decides whether its project is a row in this workspace or its Open
+    /// members are rows of their own, as the web's Open list reads it (`useSessionProjectData`).
+    /// Without it a member of a project whose coordinator was completed in another workspace
+    /// became a project row saying "No coordinator".
+    @ObservationIgnored private var openPlaced: [Session] = []
+    /// The projects `openPlaced` was last read for, so an unchanged list does not read again.
+    @ObservationIgnored private var openPlacedKey: String?
     private(set) var sessionsLoading = false
     /// How many rows a Completed / Trash / All read of this pane asks for: a page
     /// (`SessionListPage.size`, as the web's list), grown a page at a time by Show more.
@@ -650,6 +658,8 @@ final class AgentsModel {
             cancelPendingOpenRowFlush()
             sessionLimit = SessionListPage.size
             placedSessions = []
+            openPlaced = []
+            openPlacedKey = nil
             assignIfChanged(\.hasMoreSessions, false)
         }
         lastSessionQuery = (agentID, view)
@@ -763,6 +773,8 @@ final class AgentsModel {
         skipProjectFilterOnNextAllSessionsWrite = (old.projectMembership == nil && new.projectMembership == nil)
         allSessions = all
         skipProjectFilterOnNextAllSessionsWrite = false
+        // A coordinator completed in another workspace leaves the Open list without touching this one.
+        if old.projectMembership != nil || new.projectMembership != nil { placeOpenCoordinators(all, agentID: q.agentID) }
         guard workspaceIDs.contains(q.agentID) else { return }
         scheduleCoalescedOpenRowFlush(for: q.agentID)
     }
@@ -779,6 +791,7 @@ final class AgentsModel {
                   let latest = self.openSnapshot else { return }
             let mine = SessionFilter.forAgent(latest, agentID: agentID, view: .open)
             if self.agentSessions != mine { self.agentSessions = mine }
+            self.placeOpenCoordinators(latest, agentID: agentID)
         }
     }
 
@@ -794,6 +807,46 @@ final class AgentsModel {
         if allSessions != all { allSessions = all }
         let mine = SessionFilter.forAgent(all, agentID: agentID, view: .open)
         if agentSessions != mine { agentSessions = mine }
+        placeOpenCoordinators(all, agentID: agentID)
+    }
+
+    private func refreshProjectSessions() {
+        var projectRows = allSessions.filter { $0.projectMembership != nil }
+        if !openPlaced.isEmpty {
+            let held = Set(projectRows.map(\.id))
+            projectRows += openPlaced.filter { !held.contains($0.id) }
+        }
+        if projectRows != allProjectSessions { allProjectSessions = projectRows }
+    }
+
+    /// Read where the coordinators of this workspace's Open projects run when the account's Open
+    /// list does not hold them (`openPlaced`). Only those projects are asked about, and only when
+    /// that set changes.
+    private func placeOpenCoordinators(_ all: [Session], agentID: String) {
+        let held = Set(all.compactMap { session in
+            session.projectMembership.flatMap { $0.role == .coordinator ? $0.projectId : nil }
+        })
+        let ids = ProjectPlacement.projectIds(in: agentSessions, view: .open).filter { !held.contains($0) }
+        let key = ids.joined(separator: ",")
+        guard key != openPlacedKey else { return }
+        openPlacedKey = key
+        guard !ids.isEmpty else {
+            if !openPlaced.isEmpty { openPlaced = []; refreshProjectSessions() }
+            return
+        }
+        let api = api
+        Task { @MainActor [weak self] in
+            guard let self else { return }
+            let answers = try? await self.placementReads.read("open|\(key)") {
+                try await api.projectPlacement(view: .open, projectIds: ids)
+            }
+            guard self.openPlacedKey == key, self.lastSessionQuery?.agentID == agentID,
+                  self.lastSessionQuery?.view == .open else { return }
+            // A failed read is asked again the next time the list changes.
+            guard let answers else { self.openPlacedKey = nil; return }
+            self.openPlaced = answers.compactMap(\.coordinator)
+            self.refreshProjectSessions()
+        }
     }
 
     private func friendly(_ error: Error) -> String {

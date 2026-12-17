@@ -24,7 +24,7 @@ import { managedRunnerWork } from './managed-runner-work';
  *
  * While the mapping drains, the route hands that instance no new heartbeat work, and its answer
  * carries the sleep request. The instance accepts by echoing the request's time in `sleepReady`,
- * while it is still idle by its own account; the route then records the acceptance — only if the
+ * while it is still idle by its own account (its own upkeep, `maintenance`, aside: it stops that once it accepts); the route then records the acceptance — only if the
  * drain still stands, the request is the same, no demand has come since the drain began and the
  * records show nothing for the runner — and answers `confirmed`. Only a confirmed instance exits.
  * The owner's Update Now drains the same way, and demand does not call it off (`ownerUpdateDrain`):
@@ -63,9 +63,13 @@ export function sanitizeManagedWorkload(value: unknown): (ManagedRunnerWorkload 
   const unflushedEvents = count(v.unflushedEvents);
   const idleSeconds = count(v.idleSeconds, MAX_IDLE_SECONDS);
   const driveWrites = v.driveWrites === undefined ? 0 : count(v.driveWrites);
-  if (activeTurns === null || backgroundJobs === null || operations === null || unflushedEvents === null || idleSeconds === null || driveWrites === null) return null;
+  const maintenance = v.maintenance === undefined ? 0 : count(v.maintenance);
+  if (activeTurns === null || backgroundJobs === null || operations === null || unflushedEvents === null || idleSeconds === null || driveWrites === null || maintenance === null) return null;
   const sleepReady = typeof v.sleepReady === 'string' && v.sleepReady.length <= 64 ? v.sleepReady : undefined;
-  return { activeTurns, backgroundJobs, operations, unflushedEvents, idleSeconds, ...(driveWrites ? { driveWrites } : {}), ...(sleepReady ? { sleepReady } : {}) };
+  return {
+    activeTurns, backgroundJobs, operations, unflushedEvents, idleSeconds,
+    ...(driveWrites ? { driveWrites } : {}), ...(maintenance ? { maintenance } : {}), ...(sleepReady ? { sleepReady } : {}),
+  };
 }
 
 /** What the heartbeat route writes for the instance that sent `workload`. */
@@ -75,10 +79,11 @@ export function storedWorkloadFor(
   draining: boolean,
   now: Date,
 ): StoredManagedWorkload {
-  const { activeTurns, backgroundJobs, operations, unflushedEvents, idleSeconds, driveWrites } = workload;
+  const { activeTurns, backgroundJobs, operations, unflushedEvents, idleSeconds, driveWrites, maintenance } = workload;
   return {
     activeTurns, backgroundJobs, operations, unflushedEvents, idleSeconds,
     ...(driveWrites ? { driveWrites } : {}),
+    ...(maintenance ? { maintenance } : {}),
     generation: instance.generation,
     podUid: instance.podUid,
     receivedAt: now.toISOString(),
@@ -116,8 +121,18 @@ export function freshInstanceReport(
   return now.getTime() - Date.parse(report.receivedAt) <= freshMs ? report : null;
 }
 
-/** Nothing in flight, by the runner's own account. */
+/** Nothing in flight, by the runner's own account, its own upkeep (`maintenance`) included. */
 export function workloadIdle(workload: ManagedRunnerWorkload): boolean {
+  return noUserWork(workload) && !workload.maintenance;
+}
+
+/**
+ * Nothing of its users' in flight, by the runner's own account: its own upkeep (`maintenance`, a dedupe pass) left out,
+ * which the instance stops once it accepts a sleep. What a sleep already asked for reads — the owner's, or a drain under
+ * way — so that a pass starting between the drain's beginning and the instance's first sight of the request neither
+ * calls the drain off nor keeps its acceptance from being taken.
+ */
+export function noUserWork(workload: ManagedRunnerWorkload): boolean {
   return workload.activeTurns === 0 && workload.backgroundJobs === 0 && workload.operations === 0 && workload.unflushedEvents === 0 && !workload.driveWrites;
 }
 
@@ -204,7 +219,7 @@ export async function managedRunnerHeartbeat(
   }
   const requestedAt = mapping.stopRequestedAt.toISOString();
   if (mapping.stopAcknowledgedAt) return { draining: true, ...cap, sleep: { requestedAt, confirmed: true } };
-  if (workload?.sleepReady === requestedAt && workloadIdle(workload) && mapping.drainDemandRevision !== null) {
+  if (workload?.sleepReady === requestedAt && noUserWork(workload) && mapping.drainDemandRevision !== null) {
     const owners = ownerUpdateDrain(mapping);
     const work = owners ? [] : await managedRunnerWork(prisma, mapping.runnerId);
     if (work.length === 0) {

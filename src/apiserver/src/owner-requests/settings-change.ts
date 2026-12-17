@@ -36,6 +36,22 @@ export interface SettingsChangePayload {
 export class SettingsProposalInvalid extends Error {}
 
 /**
+ * What a refusal adds when a key names a runner's own setting. A runner's settings are not the account's Settings: an
+ * agent that asked for maxConcurrent here was told no and stopped there, though request_owner_action kind CHANGE
+ * proposes exactly that (docs/design/owner-request-change.md).
+ */
+export const RUNNER_SETTING_NOTE =
+  "A runner's own settings, such as Max Concurrent, are not account Settings: propose a runner's Max Concurrent " +
+  'with request_owner_action kind CHANGE, change: { runnerId, maxConcurrent } (runner_list gives the id), and the ' +
+  'owner applies it.';
+
+/** A key that names a runner's setting rather than an account one: maxConcurrent, or anything starting `runner`. */
+function looksRunnerScoped(key: string): boolean {
+  const k = key.toLowerCase().replace(/[^a-z]/g, '');
+  return k.startsWith('runner') || k.includes('maxconcurrent') || k === 'concurrency';
+}
+
+/**
  * Step 1: every key is in the tier table and every value passes `UpdatePreferencesDto`'s rules, so a card never offers
  * a value the owner's PATCH would refuse. A key with no value is refused rather than read as a reset: a proposal names
  * what each setting becomes.
@@ -45,7 +61,8 @@ export async function validateSettingsChanges(changes: Record<string, unknown>):
   if (keys.length === 0) throw new SettingsProposalInvalid('changes names no setting');
   const unknown = keys.filter((key) => !isTieredSettingKey(key));
   if (unknown.length > 0) {
-    throw new SettingsProposalInvalid(`not a setting a conversation can propose: ${unknown.join(', ')}`);
+    const refusal = `not a setting a conversation can propose: ${unknown.join(', ')}`;
+    throw new SettingsProposalInvalid(unknown.some(looksRunnerScoped) ? `${refusal}. ${RUNNER_SETTING_NOTE}` : refusal);
   }
   const empty = keys.filter((key) => changes[key] === null || changes[key] === undefined);
   if (empty.length > 0) throw new SettingsProposalInvalid(`give each setting a value: ${empty.join(', ')}`);

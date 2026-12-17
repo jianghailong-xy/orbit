@@ -8,16 +8,20 @@ import androidx.compose.foundation.layout.*
 import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.lazy.itemsIndexed
 import androidx.compose.foundation.text.selection.SelectionContainer
+import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material3.*
 import androidx.compose.runtime.*
 import androidx.compose.runtime.saveable.rememberSaveable
+import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.draw.clip
 import androidx.compose.ui.draw.drawBehind
 import androidx.compose.ui.geometry.CornerRadius
 import androidx.compose.ui.geometry.Offset
 import androidx.compose.ui.geometry.Size
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.drawscope.Stroke
+import androidx.compose.ui.layout.Layout
 import androidx.compose.ui.platform.LocalClipboardManager
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.platform.testTag
@@ -29,6 +33,7 @@ import androidx.compose.ui.text.font.FontStyle
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextDecoration
 import androidx.compose.ui.text.style.TextAlign
+import androidx.compose.ui.unit.Constraints
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.em
 import androidx.compose.ui.unit.sp
@@ -162,19 +167,7 @@ private fun MarkdownNode(node: Node, open: (String) -> Unit, tail: AnnotatedStri
                 }
             }
         }
-        is TableBlock -> {
-            val rows = node.children().flatMap { it.children() }
-            val width = 180.dp
-            Column(Modifier.horizontalScroll(rememberScrollState()).border(1.dp, MaterialTheme.colorScheme.outlineVariant).testTag("markdown-table")) {
-                rows.forEach { row -> Row {
-                    row.children().filterIsInstance<TableCell>().forEach { cell ->
-                        Text(inline(cell, open), Modifier.width(width).border(0.5.dp, MaterialTheme.colorScheme.outlineVariant).padding(8.dp),
-                            style = MaterialTheme.typography.bodyMedium, fontWeight = if (cell.isHeader) FontWeight.Bold else FontWeight.Normal,
-                            textAlign = when (cell.alignment) { TableCell.Alignment.CENTER -> TextAlign.Center; TableCell.Alignment.RIGHT -> TextAlign.Right; else -> TextAlign.Start })
-                    }
-                } }
-            }
-        }
+        is TableBlock -> MarkdownTable(node, open, bodyStyle.color)
         is HtmlBlock -> Text(node.literal, style = bodyStyle)
         else -> {
             // A paragraph that is nothing but an `orbit-settings:` link is the Open in Settings row (design §6).
@@ -207,6 +200,156 @@ private fun MarkdownNode(node: Node, open: (String) -> Unit, tail: AnnotatedStri
             }
             // A paragraph that ends in an image or a file row: the tail under it.
             if (tail != null && !endsInText) Text(tail, style = bodyStyle)
+        }
+    }
+}
+
+private class TableLayoutMetrics {
+    var colWidths: IntArray = IntArray(0)
+    var rowHeights: IntArray = IntArray(0)
+}
+
+/**
+ * GFM table rendered as a 6dp rounded bordered grid matching iOS `MarkdownTableView`:
+ * content-hugging columns (capped at 240dp), full-row height with vertically centered cells,
+ * subtle tinted header fill with SemiBold header text, inner-only 1dp dividers, and chipped inline code.
+ */
+@Composable
+private fun MarkdownTable(table: TableBlock, open: (String) -> Unit, textColor: Color) {
+    val rows = remember(table) {
+        table.children().flatMap { section -> section.children() }.map { row ->
+            row.children().filterIsInstance<TableCell>()
+        }.filter { it.isNotEmpty() }
+    }
+    val colCount = rows.maxOfOrNull { it.size } ?: 0
+    if (rows.isEmpty() || colCount == 0) return
+
+    val borderColor = MaterialTheme.colorScheme.onSurfaceVariant.copy(alpha = 0.30f)
+    val headerFill = MaterialTheme.colorScheme.onSurface.copy(alpha = 0.06f)
+    val shape = RoundedCornerShape(6.dp)
+    val baseCellStyle = MaterialTheme.typography.bodyMedium
+    val metrics = remember(rows) { TableLayoutMetrics() }
+
+    Box(
+        Modifier
+            .fillMaxWidth()
+            .horizontalScroll(rememberScrollState())
+            .testTag("markdown-table")
+    ) {
+        Layout(
+            modifier = Modifier
+                .clip(shape)
+                .drawBehind {
+                    val widths = metrics.colWidths
+                    val heights = metrics.rowHeights
+                    if (widths.isEmpty() || heights.isEmpty()) return@drawBehind
+                    val dividerPx = 1.dp.toPx()
+                    var rowY = 0f
+                    for (r in rows.indices) {
+                        val rowH = heights[r].toFloat()
+                        if (rows[r].any { it.isHeader } && rowH > 0f) {
+                            drawRect(
+                                color = headerFill,
+                                topLeft = Offset(0f, rowY),
+                                size = Size(size.width, rowH),
+                            )
+                        }
+                        rowY += rowH
+                    }
+                    var x = 0f
+                    for (c in 0 until widths.lastIndex) {
+                        x += widths[c].toFloat()
+                        drawLine(
+                            color = borderColor,
+                            start = Offset(x, 0f),
+                            end = Offset(x, size.height),
+                            strokeWidth = dividerPx,
+                        )
+                    }
+                    var y = 0f
+                    for (r in 0 until heights.lastIndex) {
+                        y += heights[r].toFloat()
+                        drawLine(
+                            color = borderColor,
+                            start = Offset(0f, y),
+                            end = Offset(size.width, y),
+                            strokeWidth = dividerPx,
+                        )
+                    }
+                }
+                .border(1.dp, borderColor, shape),
+            content = {
+                rows.forEach { row ->
+                    for (c in 0 until colCount) {
+                        val cell = row.getOrNull(c)
+                        val alignment = when (cell?.alignment) {
+                            TableCell.Alignment.CENTER -> Alignment.Center
+                            TableCell.Alignment.RIGHT -> Alignment.CenterEnd
+                            else -> Alignment.CenterStart
+                        }
+                        val textAlign = when (cell?.alignment) {
+                            TableCell.Alignment.CENTER -> TextAlign.Center
+                            TableCell.Alignment.RIGHT -> TextAlign.Right
+                            else -> TextAlign.Start
+                        }
+                        Box(
+                            modifier = Modifier.padding(horizontal = 9.dp, vertical = 4.dp),
+                            contentAlignment = alignment,
+                        ) {
+                            if (cell != null) {
+                                ChippedText(
+                                    text = inline(cell, open),
+                                    color = textColor,
+                                    style = baseCellStyle.copy(
+                                        fontWeight = if (cell.isHeader) FontWeight.SemiBold else null,
+                                        textAlign = textAlign,
+                                    ),
+                                )
+                            }
+                        }
+                    }
+                }
+            },
+        ) { measurables, _ ->
+            val maxColWidthPx = 240.dp.roundToPx()
+            val minColWidthPx = 40.dp.roundToPx()
+            val widthSlackPx = 2.dp.roundToPx()
+            val colWidths = IntArray(colCount) { c ->
+                var maxW = minColWidthPx
+                for (r in rows.indices) {
+                    val intrinsic = measurables[r * colCount + c].maxIntrinsicWidth(Constraints.Infinity) + widthSlackPx
+                    if (intrinsic > maxW) maxW = intrinsic
+                }
+                maxW.coerceAtMost(maxColWidthPx)
+            }
+            val placeables = Array(rows.size) { r ->
+                Array(colCount) { c ->
+                    val w = colWidths[c]
+                    measurables[r * colCount + c].measure(Constraints(minWidth = w, maxWidth = w))
+                }
+            }
+            val rowHeights = IntArray(rows.size) { r ->
+                placeables[r].maxOf { it.height }
+            }
+            metrics.colWidths = colWidths
+            metrics.rowHeights = rowHeights
+
+            val totalWidth = colWidths.sum()
+            val totalHeight = rowHeights.sum()
+            layout(totalWidth, totalHeight) {
+                var y = 0
+                for (r in rows.indices) {
+                    var x = 0
+                    val rowH = rowHeights[r]
+                    for (c in 0 until colCount) {
+                        val p = placeables[r][c]
+                        val dy = (rowH - p.height) / 2
+                        p.placeRelative(x, y + dy)
+                        x += colWidths[c]
+                    }
+                    y += rowH
+                }
+            }
         }
     }
 }

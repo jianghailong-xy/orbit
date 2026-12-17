@@ -3,6 +3,7 @@ package main
 import (
 	"context"
 	"fmt"
+	"os"
 	"sync"
 	"time"
 )
@@ -124,6 +125,16 @@ func logStartupStep(what string, began time.Time) {
 	logln(fmt.Sprintf("startup: %s took %s", what, roundedDuration(time.Since(began))))
 }
 
+// managedStartRecord is what a managed runner's container bootstrap (container_bootstrap_linux.go) left its start to write
+// on the volume, on a wake: the instance's new credential in the runner's config, and the instance marker that refuses an
+// earlier generation this volume afterwards. The bootstrap has checked both may be written; the start runs on the token
+// in memory and writes them first among its reads (startStartupReads). Zero for a self-managed runner, and for a managed
+// runner's first start, whose bootstrap wrote both itself.
+var managedStartRecord struct {
+	token string
+	write func() error
+}
+
 // startStartupReads does what a start reads and writes on the data volume before any session may run: it adopts the
 // jobs the image before handed on (adoptRecordedJobs), removes the Antigravity sign-in copies a killed agy left in
 // session directories (pruneAntigravityTokenCopies), and removes the owner secrets that expired while the runner was
@@ -134,19 +145,33 @@ func logStartupStep(what string, began time.Time) {
 // A self-managed runner does them here, before the link, as it always has. A managed runner does them on the startup
 // volume gate (startupVolume), beside the link and the first heartbeat, and what they protect waits for them: what uses
 // a checkout for the gate, as it does for the volume check; and the startup reclaim, with every session start and claim
-// after it, and the secret reconciler for the returned channel, which closes once these reads alone have ended.
+// after it, and the secret reconciler for the returned channel, which closes once these reads alone have ended. Before
+// them a managed runner records its credential and instance on the volume (managedStartRecord), and makes the drive
+// link its agents' ~/Drive is (ensureDriveLink): neither is anything the link or a heartbeat needs, and every session
+// waits for both.
 func startStartupReads(pool *sessionPool, secrets *secretStore) <-chan struct{} {
 	done := make(chan struct{})
+	type step struct {
+		what string
+		run  func()
+	}
+	steps := []step{
+		{"adopting the background jobs the image before handed on", pool.adoptRecordedJobs},
+		{"removing leftover Antigravity sign-in copies", pruneAntigravityTokenCopies},
+		{"removing expired owner secrets", secrets.startup},
+	}
+	if currentManagedInstance() != nil {
+		steps = append([]step{
+			{"recording the instance's credential on the volume", recordManagedStart},
+			{"making the drive link", ensureDriveLinkLogged},
+		}, steps...)
+	}
 	reads := func() {
 		defer close(done)
-		for _, step := range []struct {
-			what string
-			run  func()
-		}{
-			{"adopting the background jobs the image before handed on", pool.adoptRecordedJobs},
-			{"removing leftover Antigravity sign-in copies", pruneAntigravityTokenCopies},
-			{"removing expired owner secrets", secrets.startup},
-		} {
+		for _, step := range steps {
+			if startupReadsHook != nil {
+				startupReadsHook(step.what)
+			}
 			began := time.Now()
 			step.run()
 			logStartupStep(step.what, began)
@@ -160,6 +185,27 @@ func startStartupReads(pool *sessionPool, secrets *secretStore) <-chan struct{} 
 	return done
 }
 
+// ensureDriveLinkLogged makes the drive link, saying on stderr what it moved or could not do.
+func ensureDriveLinkLogged() {
+	ensureDriveLink(func(format string, args ...interface{}) { fmt.Fprintf(os.Stderr, format+"\n", args...) })
+}
+
+// startupReadsHook, when set, runs before each of the start's reads (startStartupReads): a test slows them down with it.
+var startupReadsHook func(what string)
+
+// recordManagedStart writes what the container bootstrap left this start to write (managedStartRecord). A runner that
+// cannot record its instance on its volume does not go on to use the volume, as a bootstrap that could not did not
+// start the runner: it exits.
+func recordManagedStart() {
+	if managedStartRecord.write == nil {
+		return
+	}
+	if err := managedStartRecord.write(); err != nil {
+		fmt.Fprintf(os.Stderr, "orbit-container: recording this instance's credential on the volume: %v\n", err)
+		os.Exit(1)
+	}
+}
+
 // awaitStartupReads holds what until the start's reads (startStartupReads) have ended, or ctx has, false, and says so in
 // the log when it has to wait.
 func awaitStartupReads(ctx context.Context, done <-chan struct{}, what string) bool {
@@ -169,7 +215,7 @@ func awaitStartupReads(ctx context.Context, done <-chan struct{}, what string) b
 	default:
 	}
 	began := time.Now()
-	logln(what + " waits for the start's reads of the volume (job adoption, leftover sign-in copies, expired secrets)")
+	logln(what + " waits for the start's reads of the volume (credential record, drive link, job adoption, leftover sign-in copies, expired secrets)")
 	select {
 	case <-done:
 		logln(fmt.Sprintf("%s waited %s for the start's reads of the volume", what, roundedDuration(time.Since(began))))

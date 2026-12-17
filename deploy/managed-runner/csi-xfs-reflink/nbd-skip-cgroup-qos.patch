@@ -1,0 +1,127 @@
+diff --git a/internal/rbd/cgroup_qos_nbd_test.go b/internal/rbd/cgroup_qos_nbd_test.go
+new file mode 100644
+index 0000000..9b86738
+--- /dev/null
++++ b/internal/rbd/cgroup_qos_nbd_test.go
+@@ -0,0 +1,101 @@
++/*
++Copyright 2026 The Ceph-CSI Authors.
++
++Licensed under the Apache License, Version 2.0 (the "License");
++you may not use this file except in compliance with the License.
++You may obtain a copy of the License at
++
++    http://www.apache.org/licenses/LICENSE-2.0
++
++Unless required by applicable law or agreed to in writing, software
++distributed under the License is distributed on an "AS IS" BASIS,
++WITHOUT WARRANTIES OR CONDITIONS OF ANY KIND, either express or implied.
++See the License for the specific language governing permissions and
++limitations under the License.
++*/
++
++package rbd
++
++import (
++	"bytes"
++	"context"
++	"encoding/json"
++	"flag"
++	"os"
++	"path/filepath"
++	"strings"
++	"testing"
++
++	"github.com/container-storage-interface/spec/lib/go/csi"
++	"k8s.io/klog/v2"
++
++	"github.com/ceph/ceph-csi/internal/util"
++)
++
++// captureKlog sends klog's output, at debug verbosity, to a buffer for the test.
++func captureKlog(t *testing.T) *bytes.Buffer {
++	t.Helper()
++	fs := flag.NewFlagSet("klog", flag.ContinueOnError)
++	klog.InitFlags(fs)
++	for k, v := range map[string]string{"logtostderr": "false", "alsologtostderr": "false", "v": "4"} {
++		if err := fs.Set(k, v); err != nil {
++			t.Fatal(err)
++		}
++	}
++	var buf bytes.Buffer
++	klog.SetOutput(&buf)
++	t.Cleanup(func() {
++		klog.SetOutput(os.Stderr)
++		_ = fs.Set("logtostderr", "true")
++		_ = fs.Set("v", "0")
++	})
++
++	return &buf
++}
++
++// TestApplyCgroupQoSIfConfiguredSkipsNbd checks that NodePublishVolume's cgroup QoS step
++// returns before it reads credentials or opens the image for an rbd-nbd volume, and still
++// goes on to them for a krbd volume.
++func TestApplyCgroupQoSIfConfiguredSkipsNbd(t *testing.T) {
++	for _, tc := range []struct {
++		name     string
++		nbd      bool
++		wantSkip bool
++	}{
++		{name: "rbd-nbd", nbd: true, wantSkip: true},
++		{name: "krbd", nbd: false, wantSkip: false},
++	} {
++		t.Run(tc.name, func(t *testing.T) {
++			staging := t.TempDir()
++			stash, err := json.Marshal(rbdImageMetadataStash{
++				Version: 3, Pool: "pool", ImageName: "csi-vol-x", NbdAccess: tc.nbd, DevicePath: "/dev/nbd7",
++			})
++			if err != nil {
++				t.Fatal(err)
++			}
++			if err = os.WriteFile(filepath.Join(staging, stashFileName), stash, 0o600); err != nil {
++				t.Fatal(err)
++			}
++			logs := captureKlog(t)
++
++			ns := &NodeServer{}
++			err = ns.applyCgroupQoSIfConfigured(context.TODO(), &csi.NodePublishVolumeRequest{
++				VolumeId:          "0001-0024-fsid-0000000000000002-8a80a3c8-660c-4929-a150-42e9f06965d5",
++				StagingTargetPath: staging,
++				VolumeContext:     map[string]string{util.VolumeContextPodUIDKey: "3c1c8dce-aa95-41bb-a7bb-d0587b467a9f"},
++				// No userKey: had the step gone on, the credential lookup would refuse it.
++				Secrets: map[string]string{"userID": "kubernetes"},
++			})
++			klog.Flush()
++			if err != nil {
++				t.Fatalf("applyCgroupQoSIfConfigured() = %v, want nil", err)
++			}
++			out := logs.String()
++			skipped := strings.Contains(out, "cgroup QoS is not supported for rbd-nbd volume")
++			readCredentials := strings.Contains(out, "failed to get NodePublish credentials")
++			if skipped != tc.wantSkip || readCredentials == tc.wantSkip {
++				t.Fatalf("skipped=%v readCredentials=%v, want skipped=%v; log:\n%s", skipped, readCredentials, tc.wantSkip, out)
++			}
++		})
++	}
++}
+diff --git a/internal/rbd/nodeserver.go b/internal/rbd/nodeserver.go
+index 9bdfe23..bd216ce 100644
+--- a/internal/rbd/nodeserver.go
++++ b/internal/rbd/nodeserver.go
+@@ -984,6 +984,15 @@ func (ns *NodeServer) applyCgroupQoSIfConfigured(
+ 		return err
+ 	}
+ 
++	// Cgroup QoS is not supported for rbd-nbd volumes (cgroupQoSHandler.HasParams), so skip
++	// the Ceph connection and the image metadata reads that would only find it unset: on a
++	// loaded cluster they take seconds, and NodePublishVolume holds up the Pod's start.
++	if imgInfo.NbdAccess {
++		log.DebugLog(ctx, "cgroup QoS is not supported for rbd-nbd volume %s, skipping", volID)
++
++		return nil
++	}
++
+ 	devicePath := imgInfo.DevicePath
+ 	if devicePath == "" {
+ 		log.WarningLog(ctx, "device path not found in metadata, skipping cgroup QoS")

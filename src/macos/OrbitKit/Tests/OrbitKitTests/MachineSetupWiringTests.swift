@@ -71,7 +71,7 @@ final class MachineSetupWiringTests: XCTestCase {
         let rows = try slice(sidebar, from: "private func workspaceRows(", to: "private func workspaceMenu(")
         try assertInOrder(rows, ["ForEach(AgentListLogic.sidebarRows(agents?.orderedItems ?? [], machines: agents?.machinesToSetUp ?? []))",
                                  "case .agent(let agent):", "case .setUp(let machine):", "setUpRow(machine, separates:",
-                                 ".sidebarRow(.machine(machine.id), selection: $selection)", "case .placeholder:"],
+                                 ".sidebarRow(.machine(machine.id), selection: $selection, frames: rowFrames)", "case .placeholder:"],
                           "the workspaces, then the machines to set up")
         XCTAssertEqual(rows.components(separatedBy: "ForEach(").count - 1, 1, "one ForEach under the section")
         XCTAssertFalse(rows.contains("} else {"), "no if/else swapping the placeholder for the rows")

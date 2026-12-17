@@ -6200,8 +6200,12 @@ final class ConsoleModel {
     /// The direction word is the one part of the line this conversation cannot answer by itself: it
     /// is about the reader's own place, reported by the transcript (`topVisibleItemID`). Everything
     /// else is the count and what kind of thing it points at.
+    ///
+    /// The landing cards waiting for the owner's Merge or Decline come after the delivered cards: each
+    /// is drawn under its own `landing_submit_candidate` call, so it scrolls out of sight as an
+    /// approval would not (the owner, 2026-12-16: found as quickly as an approval).
     var waitingBelow: WaitingBelow? {
-        let rows = openBelowRows
+        let rows = openBelowRows + waitingLandingRows
         return NeedsYouLogic.here(rows: rows, approvalIDs: state.pendingApprovals.map(\.id),
                                   side: rows.first.flatMap { side(ofRow: $0.rowID) })
     }
@@ -6243,10 +6247,33 @@ final class ConsoleModel {
     /// of the window — and the bar then says the count and no direction (`NeedsYouLogic.below`).
     private func side(ofRow rowID: String) -> ReaderSide? {
         guard let top = topVisibleItemID,
-              let item = state.items.firstIndex(where: { $0.id == top }),
-              let card = decisionCards.first(where: { $0.id == rowID }) else { return nil }
+              let item = state.items.firstIndex(where: { $0.id == top }) else { return nil }
+        // A landing card is its call's own row, so it lies where that item does.
+        if waitingLandingIDs.contains(rowID) {
+            return state.items.firstIndex { $0.id == rowID }.map { $0 < item ? .above : .below }
+        }
+        guard let card = decisionCards.first(where: { $0.id == rowID }) else { return nil }
         var clocks: ReceiptAnchor.Clocks?
         return flowIndex(of: card, clocks: &clocks) < item ? .above : .below
+    }
+
+    /// The `landing_submit_candidate` calls whose landing card waits on the owner's press
+    /// (`OwnerReviewLanding.waitsOnOwner`), as each card last read its candidate. A card reports only
+    /// while it is drawn; one recycled off screen keeps its last answer until it is drawn again.
+    private(set) var waitingLandingIDs: Set<String> = []
+
+    /// What one landing card read of its candidate (`InlineLandingCandidateCardView`).
+    func noteLandingCard(_ rowID: String, waitsOnOwner: Bool) {
+        guard waitingLandingIDs.contains(rowID) != waitsOnOwner else { return }
+        if waitsOnOwner { waitingLandingIDs.insert(rowID) } else { waitingLandingIDs.remove(rowID) }
+    }
+
+    /// Those landing cards in the conversation's order, leaving out one whose call has been trimmed
+    /// out of the window: a press must scroll to a row that is there.
+    private var waitingLandingRows: [BelowRow] {
+        guard !waitingLandingIDs.isEmpty else { return [] }
+        return state.items.filter { waitingLandingIDs.contains($0.id) }
+            .map { BelowRow(rowID: $0.id, isQuestion: false, glyph: .merge) }
     }
 
     /// The item straddling the top edge of the reader's viewport, as `TranscriptView` reports it

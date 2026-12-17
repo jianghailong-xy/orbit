@@ -33,11 +33,11 @@ package main
 // a change to a word is a new agentPrimerVersion, reviewed as a diff.
 
 // agentPrimerVersion is the version of the primer's text. Any change to it is a new version.
-const agentPrimerVersion = "1.8.1"
+const agentPrimerVersion = "1.8.2"
 
 // agentContractVersion is the Agent Contract version the primer was written from: the header of
 // docs/orbit-agent-contract.md and contractVersion in contracts/orbit-agent.contract.json.
-const agentContractVersion = "1.15.0"
+const agentContractVersion = "1.16.0"
 
 // agentPrimerLeadMaxChars is the most the first paragraph may take. It is read on its own: by a
 // client that shows only the beginning of a server's instructions, and by a model skimming them.
@@ -95,8 +95,11 @@ const (
 		"orchestration switch is on. Without session_* tools, do not try `orbit session` and never claim a delegation: " +
 		"tell the user the switch is in Settings -> Session orchestration."
 
+	// Since 1.8.2: a runner's own settings are not account Settings. An agent asked to raise a runner's Max Concurrent
+	// told the person it could not, because nothing here said where that change is proposed.
 	agentPrimerSettings = "When a person's problem is one of their own Settings, call settings_get, then settings_propose " +
-		"the change; for a key it refuses, link the row it returns instead of describing where it is."
+		"the change; for a key it refuses, link the row it returns instead of describing where it is. A runner's own " +
+		"settings (Max Concurrent) are not account Settings: propose them with request_owner_action kind CHANGE."
 
 	agentPrimerRederive = "After compaction or a resume, read before you act -- task_get with no id reads this " +
 		"session's task -- and never rebuild an id, a status or an approval from memory or a summary."
