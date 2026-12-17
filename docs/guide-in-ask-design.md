@@ -6,7 +6,9 @@
 **Revision 3 (2026-12-18).** The owner's direction: the Help center is for reading docs; the guide is there to guide
 you; they work together. The guide is no longer a tab inside the Help drawer: it gets its own name, its own panel and
 its own always-visible entrance (§4.6, board 04). The read-only Ask underneath, its stages and its safeguards are
-unchanged. The name (Q9) and where the entrance goes (Q8) are open; *Beacon* on the boards is a working name.
+unchanged. The owner then decided two of §8's questions on 2026-12-18: the entrance is a ✦ button beside the avatar
+(Q8 = B), and the guide answers only on the server's configured DeepSeek key (Q1 = A). The name (Q9) is still open;
+*Beacon* on the boards is a working name.
 
 **Revision 2 (2026-12-17).** Revision 1 was reviewed by Claude Fable 5.2 and Gemini 4 Carbon against the code
 (§9). This revision corrects what they found:
@@ -136,7 +138,7 @@ Articles already declare slugs that no card emits, such as `engine.signed-out`, 
 | G1 | Ask only links. | Fix with an agent acts, but only on five machine warnings, and only by starting a full session. Ask cannot propose the small, exact change a person needs ("turn this setting off", "retry this session"). |
 | G2 | Failure cards do not lead to Ask. | The mechanism exists (§2.6), but one card uses it. Most failures offer neither the article nor Ask. |
 | G3 | Ask sees only what the server sees. | It cannot see the runner's own log or a workspace folder's state, which is where setup problems that leave the machine online are. (Engine state it already has.) |
-| G4 | Ask needs `DEEPSEEK_API_KEY` on the server. | A deployment without the key has no Ask at all. |
+| G4 | Ask needs `DEEPSEEK_API_KEY` on the server. | A deployment without the key has no Ask at all. Accepted (Q1 = A): the guide answers only on the server's key, so on such a deployment its button opens a panel that says the guide isn't set up and that an admin adds the key. |
 | G5 | Only the web has a help center. | No native client has Ask or an article reader. |
 | G6 | Nothing says whether Ask helps. | Answer votes are one total for all Asks (`help-feedback.ts`); an Ask does not record that it was opened from a failure; Still stuck presses other than the admin hand-off are not stored. |
 | G7 | Nothing limits Ask's cost. | No per-account limit on Asks, and each question sends the whole library. |
@@ -217,8 +219,8 @@ Instead:
   §2), under a versioned capability. A runner that has not declared it is never asked.
 - No model runs on the machine. The server's model explains the result, in the Ask, under the same rules as stage 1.
 - Before anything leaves the machine, the person sees what will be sent and agrees (§6).
-- Needs the machine online. It does **not** close G4: a deployment without the key still refuses every Ask. Closing
-  G4 means a second answering path (§8 Q1).
+- Needs the machine online. It does not change G4: the probes' results are explained by the server's model, on the
+  server's key, like every other answer (Q1 = A).
 - An on-machine diagnostic session stays a possible later step. It would be a new isolation mode beside the Ask mode,
   with its own fence for local reads, not a reuse of it.
 
@@ -299,14 +301,14 @@ Ask's actions, or Ask could offer it where it applies, but that is §8 Q2, not s
 
 | # | Question | Options |
 |---|---|---|
-| Q1 | How does a deployment without `DEEPSEEK_API_KEY` get Ask? | **A:** it doesn't; the admin sets a key. **B:** a second answering path on the person's own engine once a machine is connected. B is new work, not part of stage 3. |
+| Q1 | How does a deployment without `DEEPSEEK_API_KEY` get Ask? | **Decided 2026-12-18: A.** The guide answers only on the server's configured DeepSeek key; without it, an admin sets the key. Not chosen: B, a second answering path on the person's own engine. |
 | Q2 | Should an Ask action need an approval card when Fix with an agent does not? | **A (recommended):** yes; Ask's actions change account state from a model's proposal. **B:** a press is consent for both, and the two converge. |
 | Q3 | May an Ask opened with a personal access token propose cards? | **A (recommended):** no; its answers carry links only. **B:** yes; approval is owner-only anyway. |
 | Q4 | Does any raw upstream error text stay in Ask's prompt? | **A (recommended):** no, classified causes only. **B:** yes, trimmed, for causes Orbit has not classified. |
 | Q5 | What comes after stage 0? | **A:** Why? (stage 1), then probes (stage 3), then action cards (stage 2): evidence before proposed fixes (Fable's order). **B:** the smallest action card first, with Why? as a presentation change on top: by §1's own evidence, diagnosis alone rarely unblocks anyone (Carbon's order). |
 | Q6 | For stage 2, where does an Ask's card live? | **A:** an Ask origin for owner requests (migration). **B:** a session that files it (§4.3). |
 | Q7 | When do the native clients get a help center? | **A:** with stage 1. **B (recommended):** after the web has shown stage 1 works; meanwhile their failure cards deep-link to the web help center, as macOS's menu already does. |
-| Q8 | Where is the guide's always-visible entrance? (board 04) | **A:** a row in the sidebar's top group, under Drive. **B:** a button beside the avatar. **C:** a button at the top right of each page. |
+| Q8 | Where is the guide's always-visible entrance? (board 04) | **Decided 2026-12-18: B**, a ✦ button beside the avatar. Not chosen: A, a row in the sidebar's top group; C, a button at the top right of each page. |
 | Q9 | What is the guide called? | A short name of Orbit's own (owner, 2026-12-18). Candidates on board 04 ⑤: Beacon (working name), Compass, Tower, Relay. |
 
 ## 9. Review of revision 1

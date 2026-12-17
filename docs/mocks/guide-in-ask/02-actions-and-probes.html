@@ -149,7 +149,7 @@ These stages change what Ask is (from answering to proposing writes, from server
 <div class="it"><span class="n g">3</span><div><b>Shown, then sent.</b> Each item opens in full (View). Discard drops it; nothing was sent yet. The request rides the heartbeat relay <code>dir-probe/v1</code> already uses, under a new versioned capability.</div></div>
 <div class="it"><span class="n g">4</span><div>The server's model explains what came back, under the same rules as stage 1. Any fix it proposes is a stage-2 card (①).</div></div>
 <div class="it"><span class="n g">5</span><div>Probes need the machine online and a runner that has the capability. No engine is needed on the machine, so a missing or signed-out engine can still be checked.</div></div>
-<div class="it"><span class="n">!</span><div>Probes don't bring Ask to a server without a key: every Ask is refused there today. That needs a second way to answer <span class="tag dec">Q1</span>.</div></div>
+<div class="it"><span class="n">!</span><div>Every answer, probes included, comes from the server's configured DeepSeek key (decided 12-18, Q1 = A). A server without the key has no guide: its panel says so and that an admin sets the key.</div></div>
 </div></div></div>
 
 <!-- ============ 4 fix with an agent ============ -->
@@ -172,14 +172,14 @@ These stages change what Ask is (from answering to proposing writes, from server
 <div class="part"><div class="part-h"><span class="no">5</span><h2>Open decisions</h2><small>the design's §8; recommended options in green; Q8 and Q9 come from board 04</small></div>
 <table class="dec">
 <tr><th>#</th><th>Question</th><th>Options</th><th>Drawn on</th></tr>
-<tr><td class="q">Q1</td><td>How does a server without <code>DEEPSEEK_API_KEY</code> get Ask?</td><td><b>A</b> it doesn't; an admin sets a key. <b>B</b> a second way to answer, on the person's own engine once a machine is connected (new work).</td><td>01 ④ · 02 ③</td></tr>
+<tr><td class="q">Q1</td><td>How does a server without <code>DEEPSEEK_API_KEY</code> get Ask?</td><td><span class="rec">Decided 2026-12-18: A.</span> The guide answers only on the server's configured DeepSeek key; an admin sets it. Not chosen: B, answering on the person's own engine.</td><td>01 ④ · 02 ③</td></tr>
 <tr><td class="q">Q2</td><td>Does an Ask action need an approval card when Fix with an agent doesn't?</td><td><span class="rec">A yes</span>, Ask's actions come from a model's proposal. <b>B</b> a press is consent for both, and the two converge.</td><td>02 ④</td></tr>
 <tr><td class="q">Q3</td><td>May an Ask opened with a personal access token propose cards?</td><td><span class="rec">A no</span>, links only. <b>B</b> yes; approval is owner-only anyway.</td><td>02 ① 3</td></tr>
 <tr><td class="q">Q4</td><td>Does any raw upstream error text stay in Ask's prompt?</td><td><span class="rec">A no</span>, classified causes only. <b>B</b> yes, trimmed, for causes Orbit has not classified.</td><td>01 ② 5</td></tr>
 <tr><td class="q">Q5</td><td>What comes after stage 0?</td><td><b>A</b> Why?, then probes, then action cards: evidence before fixes (Fable). <b>B</b> the smallest action card first, with Why? on top: diagnosis alone rarely unblocks anyone (Carbon).</td><td>both boards</td></tr>
 <tr><td class="q">Q6</td><td>Where does an Ask's card live?</td><td><b>A</b> an Ask origin for owner requests (a migration). <b>B</b> a session that files it, on the existing path (costs an engine per action).</td><td>02 ①</td></tr>
 <tr><td class="q">Q7</td><td>When do the native clients get a help center?</td><td><b>A</b> with stage 1. <span class="rec">B after the web shows stage 1 works</span>; meanwhile their failure cards link to the web help center, as macOS's menu does.</td><td>not drawn</td></tr>
-<tr><td class="q">Q8</td><td>Where is the guide's always-visible entrance?</td><td><b>A</b> a sidebar row under Drive. <b>B</b> a button beside the avatar. <b>C</b> a button at the top right of each page.</td><td>04 A–C</td></tr>
+<tr><td class="q">Q8</td><td>Where is the guide's always-visible entrance?</td><td><span class="rec">Decided 2026-12-18: B, a ✦ button beside the avatar.</span> Not chosen: A a sidebar row, C a button at the top right of each page.</td><td>04 B · 03 ②</td></tr>
 <tr><td class="q">Q9</td><td>What is the guide called?</td><td>A short name of Orbit's own (owner, 12-18). Candidates: Beacon (working name), Compass, Tower, Relay.</td><td>04 ⑤</td></tr>
 </table>
 </div>

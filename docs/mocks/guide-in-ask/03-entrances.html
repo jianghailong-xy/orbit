@@ -30,15 +30,15 @@
 </style></head>
 <body><div class="board">
 <h1>Guide in Ask · 03 · Entrances: where a person opens Ask</h1>
-<p class="lede">Rule: <b>Ask opens where the person already is when they need it</b>, holding what they are looking at. Most entrances sit on the problem itself. Only one is always there, and it adds no new button: a permanent <b>?</b> beside the avatar was built and then removed on 2026-11-21 (<code>43d6998a37</code>: "the account menu's Help center row and the ? key already open help"). Bringing it back is drawn as an option (② B), not assumed.<br>
-Today Ask is reached only through the <code>?</code> key, which nothing on screen mentions, or through Account menu → Help center → Ask. Web first. Native entrances are drawn faded: they wait for Q7. Names are made up.</p>
+<p class="lede">Rule: <b>the guide opens where the person already is when they need it</b>, holding what they are looking at. Most entrances sit on the problem itself. One is always there: <b>a ✦ button beside the avatar</b> (owner, 2026-12-18, board 04 option B). It opens the guide, not the docs; the account menu's Help center row stays docs. A <b>?</b> button in that spot was removed on 2026-11-21 because it only repeated how docs were already opened; this one opens something nothing else does.<br>
+Today Ask is reached only through the <code>?</code> key, which nothing on screen mentions, or through Account menu → Help center → Ask. Drawers titled "Help" with an Ask tab on this board predate revision 3: the guide's own panel is drawn on board 04 ④. Web first. Native entrances are drawn faded: they wait for Q7. Names are made up.</p>
 <div class="legend"><span><i style="background:var(--new)"></i>New</span><span><i style="background:var(--mark)"></i>Note / not doing</span><span><span class="tag same">Today</span>exists already</span><span><span class="tag dec">Q</span>open decision</span></div>
 
 <div class="lane">
   <div class="ent"><div class="h"><span class="rk">1</span>On the problem</div><div class="s">Why? on a failure card, beside the recovery action and Learn more.</div><div class="w">Holds: the failed object and its cause · board 01 ①</div></div>
   <div class="ent"><div class="h"><span class="rk">2</span>In the alert</div><div class="s">Why? on the Feishu card; a push opens the page with Ask already open.</div><div class="w">Holds: the account or machine · ③</div></div>
   <div class="ent"><div class="h"><span class="rk">3</span>On a setup step</div><div class="s">Ask about this step, on the welcome card and the machine setup card.</div><div class="w">Holds: the step's state · ④</div></div>
-  <div class="ent"><div class="h"><span class="rk">4</span>Always there</div><div class="s">Account menu: Help center opens the drawer, and says <b>?</b>.</div><div class="w">Holds: the current page · ②</div></div>
+  <div class="ent"><div class="h"><span class="rk">4</span>Always there</div><div class="s">The ✦ button beside the avatar opens the guide. The account menu keeps Help center for docs.</div><div class="w">Holds: the current page · ②</div></div>
   <div class="ent later"><div class="h"><span class="rk">5</span>Native apps</div><div class="s">macOS Help menu; Help in iPhone and Android settings.</div><div class="w">After Q7 · ⑤</div></div>
 </div>
 
@@ -68,10 +68,27 @@ Today Ask is reached only through the <code>?</code> key, which nothing on scree
 </div></div></div>
 
 <!-- ============ 2 always there ============ -->
-<div class="part"><div class="part-h"><span class="no">2</span><h2>Always there: the account menu, without a new button</h2><small>for a question that is not about a failure on screen</small></div>
+<div class="part"><div class="part-h"><span class="no">2</span><h2>Always there: the guide beside the avatar, the docs in the account menu</h2><small>decided 2026-12-18 (Q8 = B); for a question that is not about a failure on screen</small></div>
 <div class="split"><div class="frames">
 <div class="side-mini m"><span class="mk g" style="right:-10px;top:-10px">1</span>
-  <div class="opt">A · Recommended: keep the footer as it is</div>
+  <div class="opt">The footer, at rest and on hover</div>
+  <div style="display:flex;align-items:center;gap:8px;padding:6px 4px;border-top:1px solid var(--border-subtle);margin-top:200px;position:relative">
+    <span class="av">MC</span>Mia Chen<span style="margin-left:auto;display:inline-grid;place-items:center;width:28px;height:28px;border-radius:7px;color:#7b61ff;background:#f1edff;font-size:14px">✦</span>
+    <span class="tip" style="right:-6px;top:-30px">Beacon</span>
+  </div>
+</div>
+<div class="win" style="width:400px;height:330px">
+  <div style="width:100%;display:flex;flex-direction:column;background:#fff" class="m"><span class="mk g" style="left:-12px;top:10px">2</span>
+    <div class="dh"><span class="ttl"><span style="display:inline-grid;place-items:center;width:22px;height:22px;border-radius:7px;background:linear-gradient(135deg,#7b61ff,#3370ff);color:#fff;font-size:12px">✦</span>Beacon</span><span class="ib">＋</span><span class="ib">◷</span><span class="ib">✕</span></div>
+    <div class="db">
+      <div class="sugg">Why is build-box offline?</div>
+      <div class="sugg">Add a second machine with me</div>
+    </div>
+    <div class="composer"><div style="margin-bottom:6px"><span class="ctx">▣ Settings → Machines ✕</span></div><div class="ph2">Message Beacon</div><div class="bar"><span style="color:var(--text-3);font-size:12px">Reads only · asks before changing</span><span class="send off">↑</span></div></div>
+  </div>
+</div>
+<div class="side-mini m"><span class="mk g" style="right:-10px;top:-10px">3</span>
+  <div class="opt">The account menu: docs stay here</div>
   <div style="position:relative;height:270px">
     <div class="menu" style="position:absolute;left:0;top:0;width:228px">
       <div>Profile</div><hr>
@@ -80,31 +97,15 @@ Today Ask is reached only through the <code>?</code> key, which nothing on scree
       <div>Settings</div><div>Admin</div><hr>
       <div class="danger">Log out</div>
     </div>
-    <div style="position:absolute;left:0;right:0;bottom:0;display:flex;align-items:center;gap:8px;padding:6px 4px;border-top:1px solid var(--border-subtle)"><span class="av">MC</span>Mia Chen</div>
-  </div>
-</div>
-<div class="win" style="width:400px;height:330px">
-  <div class="drawer m" style="width:100%;border-left:0"><span class="mk g" style="right:10px;top:50px">2</span>
-    <div class="dh"><span class="ttl">Help</span><span class="seg"><span>Articles</span><span class="on">Ask</span></span><span class="ib">↗</span><span class="ib">✕</span></div>
-    <div class="db">
-      <div class="sugg">Why is build-box offline?</div>
-      <div class="sugg">How do I add a second machine?</div>
-    </div>
-    <div class="composer"><div style="margin-bottom:6px"><span class="ctx">▣ Settings → Machines ✕</span></div><div class="ph2">Ask a question</div><div class="bar"><span style="color:var(--text-3);font-size:12px">Read-only</span><span class="send off">↑</span></div></div>
-  </div>
-</div>
-<div class="side-mini m" style="height:auto"><span class="mk" style="right:-10px;top:-10px">3</span>
-  <div class="opt">B · Bring back the ? beside the avatar</div>
-  <div style="display:flex;align-items:center;gap:8px;padding:6px 4px;border-top:1px solid var(--border-subtle);margin-top:200px;position:relative">
-    <span class="av">MC</span>Mia Chen<span style="margin-left:auto;position:relative" class="ib on"><span class="qm">?</span></span>
-    <span class="tip" style="right:-6px;top:-30px">Help <span class="kbd">?</span></span>
+    <div style="position:absolute;left:0;right:0;bottom:0;display:flex;align-items:center;gap:8px;padding:6px 4px;border-top:1px solid var(--border-subtle)"><span class="av">MC</span>Mia Chen<span style="margin-left:auto;display:inline-grid;place-items:center;width:28px;height:28px;border-radius:7px;color:#7b61ff;background:#f1edff;font-size:14px">✦</span></div>
   </div>
 </div>
 </div>
 <div class="side">
-<div class="it"><span class="n g">1</span><div><b>A, the menu row says its shortcut.</b> The account menu's Help center row shows <span class="kbd l" style="margin:0">?</span>, so the key stops being a secret. No new control in the footer, which keeps the 11-21 decision.</div></div>
-<div class="it"><span class="n g">2</span><div><b>It opens the drawer, not a page.</b> Today the row goes to <code>/help</code> and leaves what you were doing. It opens the drawer instead, holding the current page; the drawer's ↗ still goes to <code>/help</code>. On Ask when the page shows a tagged error, otherwise on Articles.</div></div>
-<div class="it"><span class="n">3</span><div><b>B, the removed button.</b> One click from anywhere, but it was taken out on 2026-11-21 because the menu row and the key already did its job. Worth revisiting only if stage 0's numbers show people don't find help <span class="tag dec">Q8</span>.</div></div>
+<div class="it"><span class="n g">1</span><div><b>The guide's button.</b> Its mark, ✦, beside the avatar, on every screen and on the collapsed rail. Its name shows on hover. It toggles the guide's panel.</div></div>
+<div class="it"><span class="n g">2</span><div><b>It opens the guide's own panel</b> on the right, holding the current page (board 04 ④). Not the Help drawer, and no Articles tab.</div></div>
+<div class="it"><span class="n g">3</span><div><b>Docs stay in the account menu.</b> The Help center row shows its <span class="kbd l" style="margin:0">?</span> shortcut, so the key stops being a secret. The guide and the docs link both ways (board 04 ④).</div></div>
+<div class="it"><span class="n">!</span><div>The guide's own keyboard shortcut is not decided; <code>?</code> stays with the docs.</div></div>
 </div></div></div>
 
 <!-- ============ 3 alerts ============ -->

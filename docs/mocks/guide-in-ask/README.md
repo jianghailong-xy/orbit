@@ -9,6 +9,11 @@ Interaction design for [`docs/guide-in-ask-design.md`](../../guide-in-ask-design
 | [`03-entrances.png`](03-entrances.png) | Where a person opens Ask: on the failure card, in the Feishu alert and from a push, on a stuck setup step, from the account menu (the removed `?` button drawn as option B, Q8), the native apps after Q7, and two patterns not used: a floating bubble and Ask inside the agent's composer |
 | [`04-guide-entrance-options.png`](04-guide-entrance-options.png) | Revision 3: the guide gets its own name and panel beside the Help center. The same page drawn three times, one per entrance option: A a sidebar row, B a button beside the avatar, C a button at the top right of each page; the guide's panel opened; how it and the Help center link both ways; a comparison and name candidates (*Beacon* is a working name). Supersedes board 03's entrance 4 (the account menu row), which now stays docs only |
 
+**Decided (owner, 2026-12-18):** the entrance is a ✦ button beside the avatar (Q8 = B, board 04 B, board 03 ②), and
+the guide answers only on the server's configured DeepSeek key (Q1 = A). The name (Q9) is open; *Beacon* is a working name.
+Boards 01–03 were drawn before revision 3: their drawers titled "Help" with an Ask tab stand for the guide's own panel,
+drawn on board 04 ④.
+
 Web, light theme only. The native clients have no help center yet; when they get one is decision Q7. Every
 string in the frames and the notes is English. People and machine names are made up.
 
