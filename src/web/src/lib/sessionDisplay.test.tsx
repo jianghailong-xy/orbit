@@ -5,12 +5,12 @@ import { renderToStaticMarkup } from 'react-dom/server';
 import { MemoryRouter } from 'react-router-dom';
 import { describe, expect, it, vi } from 'vitest';
 import type { LinkPreview } from '@orbit/shared';
-import { SESSION_MARKS, sessionDisplayState, sessionDisplayText, sessionMarks, sessionRowIcons, sessionRowMarks, sessionRunnerStopped } from './sessionDisplay';
+import { SESSION_MARKS, sessionDisplayState, sessionDisplayText, sessionMarks, sessionRowIcons, sessionRowMarks, sessionRunnerStopped, sessionSandboxQueued } from './sessionDisplay';
 import { sessionIsStarting } from './sessionState';
 import { sessionStateWord } from './sessionState';
 import { sessionIsWorking, sessionNeedsOwner } from './sessionGrouping';
 import { SITUATIONS } from './sessionPhaseFields.fixture';
-import { StatusIcon, orbitLinkStateWord, statusGlyphMotion, statusLabel } from '../components/WorkspaceView';
+import { StatusIcon, orbitLinkStateWord, sessionLine, statusGlyphMotion, statusLabel } from '../components/WorkspaceView';
 import { sessionStatusMeta, taskMarkdown } from '../components/TaskDetailPanel';
 import { TaskStatusPill } from '../components/TaskStatusPill';
 import { OrbitLinkCard } from '../components/OrbitLinkCard';
@@ -288,5 +288,29 @@ describe('Runner stopped (a conversation whose runner stopped cleanly, kept to r
   it('is read only beside a RUNNING phase', () => {
     expect(sessionRunnerStopped({ ...stopped, phase: 'IDLE' })).toBe(false);
     expect(sessionDisplayState({ ...stopped, phase: 'IDLE' })?.word).toBe('Idle');
+  });
+});
+
+describe('Sandbox waiting for room (a parked session whose sandboxes all wait for room; board sandbox-strip-queued-clock, A)', () => {
+  const idle = { phase: 'IDLE', released: false, lastTurnOutcome: null, waitingOn: null, endReason: null, workFinished: false, runState: 'AWAITING_INPUT' };
+  // What the server sends (sessions.service.ts listRowsByIds, sandboxQueuedSessions).
+  const waiting = { ...idle, sandboxQueued: true, recapText: 'Added a pre-land Swift core check' };
+  it('reads "Sandbox waiting for room" with the Queued clock, and the line takes the recap\'s place', () => {
+    expect(sessionSandboxQueued(waiting)).toBe(true);
+    expect(sessionDisplayState(waiting)).toEqual({ phase: 'IDLE', word: 'Sandbox waiting for room', icon: 'clock' });
+    expect(renderToStaticMarkup(<StatusIcon session={waiting} />)).toContain('aria-label="Sandbox waiting for room"');
+    expect(sessionLine(waiting, true)).toEqual({ text: 'Sandbox waiting for room', tone: 'queued' });
+  });
+  it('outranks the watch it is parked on, and gives way to a decision waiting on you', () => {
+    expect(sessionLine(waiting, true, { word: 'Watching', line: 'Waiting for the deploy' }).text).toBe('Sandbox waiting for room');
+    expect(sessionLine({ ...waiting, pendingApprovals: 1 }, true).tone).toBe('approval');
+  });
+  it('is read only beside an IDLE phase, and not at all from a server that says nothing', () => {
+    const running = { ...waiting, phase: 'RUNNING', runState: 'RUNNING' };
+    expect(sessionSandboxQueued(running)).toBe(false);
+    expect(sessionDisplayState(running)?.word).toBe('Running');
+    expect(sessionSandboxQueued({ ...idle, sandboxQueued: false })).toBe(false);
+    expect(sessionDisplayState(idle)?.word).toBe('Idle');
+    expect(sessionLine({ ...idle, recapText: 'Added a pre-land Swift core check' }, true).text).toBe('Added a pre-land Swift core check');
   });
 });

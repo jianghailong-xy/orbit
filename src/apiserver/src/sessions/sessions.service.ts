@@ -439,6 +439,7 @@ import {
 } from './session-recovery';
 import { isClaudeRegionError } from '../runners/runner-region';
 import { managedFirstSessionKey } from '../managed-runners/managed-runner-supply';
+import { sandboxQueuedSessions } from '../managed-runners/sandbox-queue';
 import {
   MANAGED_RUNNER_DEMAND,
   demandAnswer,
@@ -5931,6 +5932,8 @@ export class SessionsService {
     const drains = new Map(rows.map((r) => [r.id, { heartbeatDraining: r.runnerHeartbeatDraining, selfUpdate: r.runnerDrainSelfUpdate }]));
     // The tasks each row's session created that are running or queued now: the count beside its title.
     const createdTasks = await readCreatedTasksActive(this.prisma, ownerId, rows.map((r) => r.id));
+    // The sessions whose sandboxes are all waiting for room: "Sandbox waiting for room" on a parked row.
+    const sandboxQueued = await sandboxQueuedSessions(this.prisma, rows.map((r) => r.id));
     // The release column was read for the capabilities and the status words; the row does not carry it, nor the two
     // other columns read for the words alone (`lastTurnOutcome` comes with the phase fields).
     return sessions.map(({ finishedAt: _released, lastTurnOutcome: _outcome, importSourceCwd: _import, ...s }) => {
@@ -5944,6 +5947,7 @@ export class SessionsService {
         : null;
       return {
         ...s, ...overlays.get(s.id)!, ...phases.get(s.id), createdTasksActive: createdTasks.get(s.id) ?? null,
+        sandboxQueued: sandboxQueued.has(s.id),
         runnerUnreachable: away !== null,
         runnerAway: away,
       };

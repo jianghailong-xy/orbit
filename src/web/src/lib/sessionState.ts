@@ -78,6 +78,9 @@ export interface SessionStateSource {
   /** Why that runner is away, server-built beside runnerUnreachable: STOPPED after a clean stop (nothing runs; the
    *  runner resumes the session when it starts again), UNREACHABLE otherwise. Absent from an older control plane. */
   runnerAway?: string | null;
+  /** The list row's server-built fact: the session's sandboxes that run or wait are all waiting for room. See
+   *  sessionSandboxQueued. Absent from an older control plane. */
+  sandboxQueued?: boolean | null;
   /** What that engine is doing while engineStartedAt is still null. See startingTitle. */
   enginePhase?: string | null;
   /** The run's SOURCE (project-source-contract §6.1). See sessionSourceRefused. */

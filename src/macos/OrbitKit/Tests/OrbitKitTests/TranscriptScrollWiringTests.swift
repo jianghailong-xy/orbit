@@ -208,9 +208,10 @@ final class TranscriptScrollWiringTests: XCTestCase {
     /// Both review sheets may refresh the console while they are open. Streaming after that read
     /// must not pull the transcript off the preview the owner will return to when closing the sheet.
     func testReviewPresentationKeepsThePreviewAwayFromTheLiveTail() throws {
-        let source = code(try source(Self.viewPath))
-        XCTAssertTrue(source.contains("reviewingCard: approvalReview != nil || promotionReview != nil"),
+        let host = code(try source("src/macos/OrbitApp/Sources/OrbitApp/Views/Console/TranscriptHost.swift"))
+        XCTAssertTrue(host.contains(".environment(\\.transcriptReviewingCard, approvalReview != nil || promotionReview != nil)"),
                       "both existing sheet hosts tell the transcript that the owner is reviewing")
+        XCTAssertTrue(code(try source(Self.viewPath)).contains("@Environment(\\.transcriptReviewingCard) private var reviewingCard"))
         let view = try transcriptView()
         let follow = try XCTUnwrap(blocks(opening: ".onChange(of: console.stateRevision) {", in: view).first)
         XCTAssertTrue(follow.contains("if atBottom && !console.detached && !reviewingCard {"),

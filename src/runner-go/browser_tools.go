@@ -1,12 +1,14 @@
 package main
 
 import (
+	"context"
 	"crypto/rand"
 	"encoding/hex"
 	"encoding/json"
 	"errors"
 	"fmt"
 	"io"
+	"net"
 	"net/http"
 	"net/url"
 	"os"
@@ -289,8 +291,7 @@ func (s *mcpServer) callBrowserTool(name string, args map[string]interface{}) (m
 		if s.callTimeout > 0 && s.sessionID != "" {
 			return s.handOffOwnerWait(name, args), true
 		}
-		out, err := runBrowserRequestSignIn(s.t, s.sessionID, getString(args, "site"), getString(args, "reason"),
-			socketBrowserLease(), browserSignInPoll)
+		out, err := requestBrowserSignIn(getString(args, "site"), getString(args, "reason"))
 		if err != nil {
 			return toolResult(err.Error(), true), true
 		}
@@ -423,32 +424,72 @@ type browserSignInLease interface {
 	end(retake bool) error
 }
 
-// socketBrowserLease reaches the runner's browser supervisor over the session's background-job socket, as the
-// `browser` MCP server's lease does (browser_mcp.go).
-type socketLease struct{ socket, token string }
-
-func socketBrowserLease() browserSignInLease {
-	return socketLease{socket: os.Getenv(envBgSocket), token: os.Getenv(envBgToken)}
+func requestBrowserSignIn(site, reason string) (*browserSignInResult, error) {
+	raw, err := bgSocketCall(os.Getenv(envBgSocket), os.Getenv(envBgToken), browserSignInOp,
+		map[string]interface{}{"site": site, "reason": reason})
+	if err != nil {
+		return nil, err
+	}
+	var result browserSignInResult
+	return &result, json.Unmarshal(raw, &result)
 }
 
-func (l socketLease) yield() (bool, error) {
-	if l.socket == "" || l.token == "" {
-		return false, errors.New("this session has no runner socket to give the browser up through (ORBIT_BG_SOCKET is unset)")
+// The runner owns both filing and polling. Losing the engine or its socket must not interrupt either.
+// Once the caller disconnects, only the reservation needs to be released when the card settles.
+func (s *bgJobService) serveBrowserSignIn(conn net.Conn, args map[string]interface{}) {
+	if s.t == nil {
+		writeBgResponse(conn, bgSocketResponse{Error: "The runner has no connection to file a browser sign-in request"})
+		return
 	}
-	raw, err := bgSocketCall(l.socket, l.token, browserSignInYieldOp, nil)
-	if err != nil {
+	_ = conn.SetDeadline(time.Time{})
+	caller, disconnect := context.WithCancel(context.Background())
+	defer disconnect()
+	go func() {
+		var extra [1]byte
+		_, _ = conn.Read(extra[:])
+		disconnect()
+	}()
+	title := ""
+	if job := s.currentJob(); job != nil {
+		title = job.Title
+	}
+	lease := &runnerSignInLease{b: runnerBrowserForSpawn(), sessionID: s.sessionID, title: title, caller: caller}
+	result := make(chan bgSocketResponse, 1)
+	go func() {
+		out, err := runBrowserRequestSignIn(s.t, s.sessionID, getString(args, "site"), getString(args, "reason"),
+			lease, browserSignInPoll)
+		if err != nil {
+			result <- bgSocketResponse{Error: err.Error()}
+			return
+		}
+		result <- bgSocketResponse{OK: true, Result: out}
+	}()
+	select {
+	case resp := <-result:
+		writeBgResponse(conn, resp)
+	case <-caller.Done():
+	case <-s.leaseStop:
+	}
+}
+
+type runnerSignInLease struct {
+	b                *browserSupervisor
+	sessionID, title string
+	caller           context.Context
+	wait             *browserLease
+}
+
+func (l *runnerSignInLease) yield() (bool, error) {
+	if err := l.caller.Err(); err != nil {
 		return false, err
 	}
-	var res struct {
-		Held bool `json:"held"`
-	}
-	_ = json.Unmarshal(raw, &res)
-	return res.Held, nil
+	wait, held, err := l.b.YieldForSignIn(l.sessionID, l.title)
+	l.wait = wait
+	return held, err
 }
 
-func (l socketLease) end(retake bool) error {
-	_, err := bgSocketCall(l.socket, l.token, browserSignInEndOp, map[string]interface{}{"retake": retake})
-	return err
+func (l *runnerSignInLease) end(retake bool) error {
+	return l.b.EndSignIn(l.wait, retake && l.caller.Err() == nil)
 }
 
 // browserSignInResult is browser_request_sign_in's answer.
@@ -490,16 +531,21 @@ func runBrowserRequestSignIn(t *Transport, sessionID, site, reason string, lease
 	if err != nil {
 		return nil, fmt.Errorf("browser_request_sign_in was not filed: %w", err)
 	}
+	ctx, cancel := context.WithTimeout(context.Background(), browserSignInLimit)
+	defer cancel()
 	var card ownerRequestRead
-	err = t.doHeaders(nil, "POST", "/runner/browser/sign-in-requests",
+	err = t.doHeaders(ctx, "POST", "/runner/browser/sign-in-requests",
 		map[string]interface{}{"site": site, "reason": reason, "clientRequestId": "browser-sign-in-" + randomHex(8)},
 		&card, taskOpTimeout, sessionHeader(sessionID))
 	if err != nil {
-		// Nothing is waiting for the owner: the session takes back what it held.
-		_ = lease.end(held)
+		// A rejected filing has no card. A lost response may have committed one, so keep the
+		// reservation until its deadline instead of letting an agent in under a live card.
 		var httpErr *transportHTTPError
-		if errors.As(err, &httpErr) && httpErr.statusCode == http.StatusNotFound {
-			return nil, errors.New("browser_request_sign_in: the Orbit Cloud browser is switched off on this Orbit server")
+		if errors.As(err, &httpErr) && httpErr.statusCode >= 400 && httpErr.statusCode < 500 {
+			_ = lease.end(held)
+			if httpErr.statusCode == http.StatusNotFound {
+				return nil, errors.New("browser_request_sign_in: the Orbit Cloud browser is switched off on this Orbit server")
+			}
 		}
 		return nil, fmt.Errorf("browser_request_sign_in failed: %w", err)
 	}
@@ -507,10 +553,13 @@ func runBrowserRequestSignIn(t *Transport, sessionID, site, reason string, lease
 		site = *card.BrowserSite
 	}
 	for card.State == "PENDING" || card.State == "" {
-		time.Sleep(poll)
+		select {
+		case <-ctx.Done():
+			return nil, errors.New("The browser sign-in wait expired before the card could be read")
+		case <-time.After(poll):
+		}
 		var read ownerRequestRead
-		// A failed read is read again: the card is in front of the owner, and only their answer ends the wait.
-		if err := t.doHeaders(nil, "GET", "/runner/owner-requests/"+url.PathEscape(card.ID), nil, &read, taskOpTimeout,
+		if err := t.doHeaders(ctx, "GET", "/runner/owner-requests/"+url.PathEscape(card.ID), nil, &read, taskOpTimeout,
 			sessionHeader(sessionID)); err == nil {
 			read.ID = card.ID
 			if read.BrowserSite == nil {
@@ -844,11 +893,7 @@ func cmdBrowserRequestSignInCLI(args []string, out io.Writer) error {
 	if err := rejectTrailing(fs); err != nil {
 		return err
 	}
-	t, err := cliTransport()
-	if err != nil {
-		return err
-	}
-	res, err := runBrowserRequestSignIn(t, os.Getenv("ORBIT_SESSION_ID"), *site, *reason, socketBrowserLease(), browserSignInPoll)
+	res, err := requestBrowserSignIn(*site, *reason)
 	if err != nil {
 		return err
 	}

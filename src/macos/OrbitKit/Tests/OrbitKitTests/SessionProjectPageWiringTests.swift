@@ -1070,7 +1070,7 @@ final class SessionProjectPageWiringTests: XCTestCase {
         XCTAssertTrue(rowView.contains("var projectMark: SessionProjectMark? = nil"))
         for layout in ["private var regularIOSRow: some View {", "private var compactRow: some View {"] {
             let body = try slice(rowView, from: layout, to: "\n    }")
-            let second = try slice(body, from: "HStack(spacing: 7) {", to: "Text(line.text)")
+            let second = try slice(body, from: "HStack(spacing: 7) {", to: "preview")
             let lines = second.split(separator: "\n").map { $0.trimmingCharacters(in: .whitespaces) }
             XCTAssertEqual(lines.dropFirst().first, "if let projectMark { SessionProjectMarkChip(mark: projectMark) }",
                            "\(layout) leads its second line with the mark")

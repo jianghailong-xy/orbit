@@ -298,7 +298,7 @@ final class ProjectsWiringTests: XCTestCase {
         XCTAssertTrue(sidebar.contains("model.projects?.drawerProjects(coordinators: model.projectCoordinators)"),
                       "every open project, as the drawer lists them")
         XCTAssertTrue(sidebar.contains("WorkspaceNavigationRow("), "the drawer's workspace row")
-        XCTAssertTrue(sidebar.contains("shortcut: shortcutIndex[agent.id]"))
+        XCTAssertTrue(sidebar.contains("shortcut: commandHeld ? shortcutIndex[agent.id] : nil"))
         // The rail itself: everything before the workspace row's right-click menu.
         let rail = try slice(sidebar, from: "struct SectionSidebar: View {", to: "private func workspaceMenu(")
         for gone in ["newSessionInCurrentAgent", ".following", "AppSection.visible"] {
