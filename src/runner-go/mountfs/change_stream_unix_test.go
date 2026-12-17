@@ -38,6 +38,64 @@ func TestCleanDrainDuringBlockedSweep(t *testing.T) {
 	d.ping()
 }
 
+func TestWriteReplyUnderChangedView(t *testing.T) {
+	for _, bulk := range []bool{false, true} {
+		t.Run(fmt.Sprintf("bulk=%v", bulk), func(t *testing.T) {
+			root := t.TempDir()
+			d := daemon(t, Config{Root: root})
+			path := Path{"file"}
+			op := uint16(OpWrite)
+			req := RequestBody{Path: path, Data: []byte("daemon")}
+			if bulk {
+				op = OpBulkwrite
+				req = RequestBody{Puts: []BulkPut{{Name: "file", Mode: 0600, Data: req.Data}}}
+				d.s.PeerFeatures([]string{FeatureWriteBehind})
+			} else {
+				req.ID = d.ask(OpCreate, RequestBody{Name: "file", Mode: 0600}, OK).Gen.ID
+			}
+			d.ask(OpTree, RequestBody{}, OK)
+			func() {
+				d.s.viewMu.Lock()
+				defer d.s.viewMu.Unlock()
+				d.send(d.makeRequest(op, req))
+				deadline := time.Now().Add(2 * time.Second)
+				for d.s.viewWaiting.Load() == 0 {
+					if time.Now().After(deadline) {
+						t.Fatal("write never reached the final view lock")
+					}
+					time.Sleep(time.Millisecond)
+				}
+				data, err := os.ReadFile(filepath.Join(root, "file"))
+				if err != nil || string(data) != "daemon" {
+					t.Fatalf("disk write did not precede the view lock: %q, %v", data, err)
+				}
+				put(t, root, "file", "runner-side change")
+				dir, e := d.s.root.walk(nil)
+				if e != OK {
+					t.Fatal(e)
+				}
+				defer dir.close()
+				b := &batch{s: d.s}
+				budget := d.s.tune.inline
+				d.s.refresh(dir, "", path, evContents, b, &budget)
+				b.flush()
+			}()
+			r := d.until(MsgTypeReply).Body.(*ReplyBody)
+			gen := r.GenAfter
+			if bulk {
+				if len(r.Results) != 1 || r.Results[0].Gen == nil {
+					t.Fatalf("unexpected batch reply: %+v", r)
+				}
+				gen = *r.Results[0].Gen
+			}
+			change := changes(d.events)["file"]
+			if gen.Size != uint64(len("runner-side change")) || !sameGen(gen, change.Gen) {
+				t.Fatalf("reply generation %+v after CHANGE %+v", gen, change.Gen)
+			}
+		})
+	}
+}
+
 func TestMountSweep(t *testing.T) {
 	if sweepEvery != 120*time.Second {
 		t.Fatal(sweepEvery)
