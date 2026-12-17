@@ -1,0 +1,97 @@
+<!doctype html>
+<!-- Design mock: Antigravity's engine page (RunnerEnginePage.swift) when the runner could not read an
+     account's quota — agy's /usage ended without an answer from Google. ① is today's page (a guest's
+     MacBook, 2026-12-16: "Signed in" beside "No quota reported"); ② is the proposal. Not shipped code. -->
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<title>Antigravity accounts · quota read failed (iOS)</title>
+<link rel="stylesheet" href="../../../src/web/src/index.css">
+<link rel="stylesheet" href="../project-progress/mock.css">
+<link rel="stylesheet" href="kit.css">
+<style>
+  .m-sheet { width: 1640px; }
+  .row3 { display: grid; grid-template-columns: 431px 431px minmax(0, 1fr); gap: 40px; align-items: start; }
+  .m-cap { font-size: 12.5px; line-height: 1.7; color: var(--text-2); margin: 6px 4px 0; }
+  .m-cap b { color: var(--text-1); }
+  /* The failed read, in place of the account's windows. */
+  .qf { margin-top: 10px; }
+  .qf-t { display: flex; gap: 6px; align-items: center; font-size: 15px; line-height: 20px; font-weight: 600; color: #b35a00; }
+  .qf-t svg { width: 16px; height: 16px; flex: none; }
+  .qf-e { margin-top: 6px; font: 12px/16px ui-monospace, "SF Mono", Menlo, monospace; color: #6c6c70;
+          background: #f2f2f7; border-radius: 8px; padding: 7px 9px; word-break: break-all; }
+  .qf-e span { display: -webkit-box; -webkit-line-clamp: 2; -webkit-box-orient: vertical; overflow: hidden; }
+  .qf-h { margin-top: 8px; font-size: 13px; line-height: 18px; color: #8a8a8e; }
+</style>
+</head>
+<body class="m">
+<section class="board m-sheet">
+  <h1 class="m-h1 zh">Antigravity 账号 · 额度读不到时：说出为什么，而不是「No quota reported」</h1>
+  <p class="m-sub zh">运行器每几分钟跑一次 agy 的 <code>/usage</code> 读每个 Google 账号的额度。读失败时（这台 Mac 连不上 Google：<code>loadCodeAssist: EOF</code>），现在的页面一边写绿色 Signed in，一边写「No quota reported」，看起来像 Orbit 没数据，其实是这台机器到不了 Google，而 agy 的错误被运行器丢掉了。改后：在四条额度的位置说清楚读失败、原样给出 agy 的错误、告诉人去查什么。</p>
+
+  <div class="m-stage">
+    <div class="row3">
+      <div class="ph-wrap">
+        <div class="ph-l zh"><span class="m-k">现在</span>引擎页（按 2026-12-16 用户截图画）</div>
+        <div id="p1"></div>
+        <p class="m-cap zh"><b>A</b> 登录还在、没被 Google 拒绝，所以是 Signed in。<b>B</b> 读失败和「还没读过」是同一句话，原因看不到。</p>
+      </div>
+      <div class="ph-wrap">
+        <div class="ph-l zh"><span class="m-k new">改后</span>额度读取失败</div>
+        <div id="p2"></div>
+      </div>
+      <div class="ph-wrap">
+        <div class="ph-l zh"><span class="m-k new">改后</span>说明</div>
+        <ul class="m-notes zh" style="margin-top:10px">
+          <li><span class="m-n">1</span><span><b>Signed in 不变</b>：登录文件在、Google 也没拒绝它，只是这次没连上。真被拒绝时仍是 Signed out + Sign In，和现在一样。</span></li>
+          <li><span class="m-n">2</span><span><b>橙色一行说结论</b>：「Couldn't read quota — Google didn't answer」，放在四条额度原来的位置。橙色和额度快用完同一个颜色：要人看一眼，但不是坏掉。</span></li>
+          <li><span class="m-n">3</span><span><b>agy 自己的错误原样给出</b>（等宽小字，最多两行，长按可复制）：EOF / 超时是网络，「region not supported」是地区，别的照抄。这样不用再让用户去终端跑命令才知道原因。</span></li>
+          <li><span class="m-n">4</span><span><b>下一步 + 上次尝试</b>：「Check this Mac's network or proxy for googleapis.com · Tried 2m ago」。只在错误像网络问题（EOF、超时、连接被拒）时写网络/代理这半句；别的错误只写「Tried 2m ago」。</span></li>
+          <li><span class="m-n">5</span><span>「No quota reported」只留给<b>还没读过</b>（运行器刚启动、第一次读还没回来）。</span></li>
+          <li><span class="m-n">6</span><span>要做的不止这一页：运行器要把 agy 的错误（<code>problem</code>）和尝试时间随 engines 上报（现在直接丢了），服务器保留，iOS / macOS / web / Android 同样显示。运行器页的那一行是否也写「Quota unreadable」待定。</span></li>
+        </ul>
+      </div>
+    </div>
+  </div>
+</section>
+
+<script src="glyphs.js"></script>
+<script src="kit.js"></script>
+<script>
+  const head = `<div class="hd">${mark('antigravity', 30)}<div><div class="n">Antigravity CLI</div><div class="s">1.5.32 · checked 27m ago</div></div></div>`;
+  const update = section({ rows: [btnRow('Update Engines Now')],
+    footer: '<p>Orbit keeps these CLIs updated every 30 min. Sign-ins live on this machine — a session spends that subscription, nothing to paste.</p>' });
+  const accounts = (row) => head + section({ header: 'Accounts', rows: [row, btnRow('Add Account')], footer: GOOGLE_TERMS }) + update;
+
+  // ① today: the read failed, the row says what a read that never ran says.
+  const today = accounts(accountRow({ id: 't-def', name: 'Default', sub: '~/.orbit/antigravity/google',
+    status: { text: '<span id="t-st">Signed in</span>', tone: 'ok' }, none: '<span id="t-none">No quota reported</span>' }));
+
+  // ② proposal: the failure, agy's own words, and what to check.
+  const warnIcon = '<svg viewBox="0 0 16 16"><path d="M8 1.2 15.2 14H.8z" fill="#b35a00"/><path d="M8 5.6v4.2" stroke="#fff" stroke-width="1.6" stroke-linecap="round"/><circle cx="8" cy="11.9" r=".95" fill="#fff"/></svg>';
+  const failed = `<div class="qf">
+    <div class="qf-t" id="f-t">${warnIcon}Couldn't read quota — Google didn't answer</div>
+    <div class="qf-e" id="f-e"><span>Eligibility check failed: Post "https://daily-cloudcode-pa.googleapis.com/v1internal:loadCodeAssist": EOF</span></div>
+    <div class="qf-h" id="f-h">Check this Mac's network or proxy for googleapis.com · Tried 2m ago</div>
+  </div>`;
+  const proposal = accounts(accountRow({ id: 'p-def', name: 'Default', sub: '~/.orbit/antigravity/google',
+    status: { text: '<span id="p-st">Signed in</span>', tone: 'ok' }, body: failed }));
+
+  document.getElementById('p1').outerHTML = phone({ title: 'Antigravity CLI', body: today, height: 780 });
+  document.getElementById('p2').outerHTML = phone({ title: 'Antigravity CLI', body: proposal, height: 780 });
+
+  window.drawMarks = () => {
+    const [p1, p2] = document.querySelectorAll('.ph');
+    const grey = (html) => html.replace(/class="mk-n" style="([^"]*)"/g, 'class="mk-n" style="$1;background:#5b6270"');
+    const a = at(p1, '#t-st'), b = at(p1, '#t-none');
+    p1.insertAdjacentHTML('beforeend', grey(marks([
+      { x: a.x - 4, y: a.y - 3, w: a.w + 8, h: a.h + 6 }, { n: 'A', x: a.x + a.w - 8, y: a.y - 16 },
+      { x: b.x - 4, y: b.y - 3, w: b.w + 8, h: b.h + 6 }, { n: 'B', x: b.x + b.w + 6, y: b.y - 8 }])));
+    ringMark(p2, '#p-st', '1', 3);
+    ringMark(p2, '#f-t', '2', 3);
+    ringMark(p2, '#f-e', '3', 3);
+    ringMark(p2, '#f-h', '4', 3);
+  };
+</script>
+</body>
+</html>
