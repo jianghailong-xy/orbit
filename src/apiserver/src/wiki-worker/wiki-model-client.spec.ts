@@ -413,6 +413,44 @@ test('an error event in the stream is classed by its type, and carries what had 
   }
 });
 
+/**
+ * What the self-hosted vLLM streamed mid-answer on 2026-12-17 (qwen3.8-27b): an internal_error whose message is its own
+ * failure to read the upstream's error object, `{'error': {..., 'code': 500}}`, as a completion chunk.
+ */
+const VLLM_INTERNAL_ERROR = "2 validation errors for ChatCompletionStreamResponse model Field required [type=missing, input_value={'error': "
+  + "{'message': 'EngineCore encountered an issue', 'type': 'InternalServerError', 'param': None, 'code': 500}}, input_type=dict] "
+  + 'choices Field required';
+
+test('a server error the stream carries is retryable: internal_error, a 5xx code, a bare error object; a 4xx stays as it was', async (t) => {
+  let chunk = '';
+  const model = await fakeModel(async (_request, response) => {
+    streamHead(response);
+    await writeSlowly(response, [START, delta('so far'), chunk]);
+    response.end();
+  });
+  t.after(() => model.close());
+  const bare = (error: Record<string, unknown>) => `data: ${JSON.stringify({ error })}\n\n`;
+  for (const [what, written, kind, message] of [
+    ['production\'s vLLM internal_error', sse('error', { error: { type: 'internal_error', message: VLLM_INTERNAL_ERROR } }), 'retryable', /^stream error internal_error: 2 validation errors/],
+    ['an error type nobody classes, with code 500', sse('error', { error: { type: 'server_failure', message: 'boom', code: 500 } }), 'retryable', /^stream error server_failure: boom$/],
+    ['an error type nobody classes, echoing code 503', sse('error', { error: { type: 'server_failure', message: "upstream said {'code': 503}" } }), 'retryable', /^stream error server_failure/],
+    ['a bare {"error"} chunk with code 500', bare({ message: 'Engine dead', code: 500 }), 'retryable', /^stream error error: Engine dead$/],
+    ['a bare {"error"} chunk with status "502"', bare({ message: 'bad gateway', status: '502' }), 'retryable', /^stream error error: bad gateway$/],
+    ['a bare {"error"} chunk with code 429', bare({ message: 'slow down', code: 429 }), 'retryable', /^stream error error: slow down$/],
+    ['an invalid request with code 400', sse('error', { error: { type: 'invalid_request_error', message: 'prompt too long', code: 400 } }), 'other', /^stream error invalid_request_error: prompt too long$/],
+    ['an internal_error that names code 400', sse('error', { error: { type: 'internal_error', message: 'bad input', code: 400 } }), 'other', /^stream error internal_error/],
+    ['a bare {"error"} chunk with code 400', bare({ message: 'invalid', code: 400 }), 'other', /^stream error error: invalid$/],
+    ['a bare {"error"} chunk with code 401', bare({ message: 'no key', code: 401 }), 'unauthorized', /^stream error error: no key$/],
+  ] as const) {
+    chunk = written;
+    const failure = await failureOf(askWikiSystemModel(model.endpoint, CALL));
+    assert.equal(failure.kind, kind, what);
+    assert.equal(failure.failure, 'stream', what);
+    assert.equal(failure.partial, 'so far', what);
+    assert.match(failure.message, message, what);
+  }
+});
+
 test('an answer that is not an event stream is other/protocol', async (t) => {
   const model = await fakeModel((_request, response) => {
     response.writeHead(200, { 'content-type': 'application/json' });

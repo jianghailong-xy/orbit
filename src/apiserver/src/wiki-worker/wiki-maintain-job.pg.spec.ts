@@ -123,6 +123,10 @@
  *      be refused as asked before with a different call, and fail the round (extraction) or leave the notes unanswered — and
  *      the round succeeds with no question asked of the model again, no op written twice, and the session's record naming the
  *      case file the extraction read.
+ *  33. a server error the model streams mid-answer in a challenge's investigation (2026-12-17, job 4589d4ec: one triage
+ *      request's `{"error": {..., "code": 500}}` failed an 85-minute run as content): once, the request is retried and the run
+ *      goes on to its verdict; every time, the run still succeeds and that challenge alone keeps the failure; a 4xx error in the
+ *      stream fails the run as content, as before.
  *
  *     bash scripts/run-pg-spec.sh src/apiserver/src/wiki-worker/wiki-maintain-job.pg.spec.ts
  *
@@ -161,7 +165,7 @@ import { WikiPlans } from '../wiki/wiki-plan';
 import { WikiRefusalError, WikiService, type WikiPrincipal } from '../wiki/wiki.service';
 import { WikiRepoOps, type WikiRepoOpWake } from './wiki-repo-ops';
 import { ORBIT_SPACE_TOPICS } from '../test-support/wiki-orbit-space-topics';
-import { toUuid, WIKI_ANCHOR_RULES, WIKI_CHALLENGE_TRIAGE, WIKI_DOCS_BUILD_JOB, WIKI_JOB, WIKI_LIMITS, WIKI_MAINTAIN_JOB, WIKI_MAINTENANCE_JOB, WIKI_REPO_OP_CAPABILITY, WIKI_REPO_OP_FOLDER_CAPABILITY, WIKI_REPO_OP_READ_CAPABILITY, WIKI_REPO_OPS, WIKI_REPO_PROBE } from '@orbit/shared';
+import { toUuid, WIKI_ANCHOR_RULES, WIKI_CHALLENGE_TRIAGE, WIKI_DOCS_BUILD_JOB, WIKI_JOB, WIKI_LIMITS, WIKI_MAINTAIN_JOB, WIKI_MAINTENANCE_JOB, WIKI_MODEL_QUEUE, WIKI_REPO_OP_CAPABILITY, WIKI_REPO_OP_FOLDER_CAPABILITY, WIKI_REPO_OP_READ_CAPABILITY, WIKI_REPO_OPS, WIKI_REPO_PROBE } from '@orbit/shared';
 import { WikiJobExecutor, WikiJobInfraError, WIKI_JOB_RUNNERS, type WikiJobRunner } from './wiki-job-executor';
 import { claimWikiJobs, reclaimExpiredWikiJobs, WIKI_JOB_HANDED_BACK } from './wiki-jobs';
 import { WikiModelRequestQueue } from './wiki-model-queue.service';
@@ -187,6 +191,8 @@ interface Hit {
 interface FakeModel {
   base: string;
   answer: (hit: Hit) => string;
+  /** An error object to stream in place of the answer (`data: {"error": ...}`), or null to answer. */
+  fail: (hit: Hit) => Record<string, unknown> | null;
   hits: Hit[];
   /** Waited for before a call is answered: a case holds a call here while it stops the worker. */
   hold: (hit: Hit) => Promise<void>;
@@ -199,6 +205,7 @@ async function fakeModel(): Promise<FakeModel> {
   const state = {
     base: '',
     answer: (): string => '[]',
+    fail: () => null,
     hits,
     hold: async () => undefined,
     close: async () => undefined,
@@ -233,6 +240,16 @@ async function fakeModel(): Promise<FakeModel> {
       };
       response.writeHead(200, { 'content-type': 'text/event-stream' });
       write(event('message_start', { type: 'message_start', message: { model: MODEL, usage: { input_tokens: 3, output_tokens: 1 } } }));
+      const error = state.fail({ prompt });
+      if (error) {
+        write(`data: ${JSON.stringify({ error })}\n\n`);
+        try {
+          response.end();
+        } catch {
+          /* the call was abandoned */
+        }
+        return;
+      }
       write(event('content_block_delta', { type: 'content_block_delta', index: 0, delta: { type: 'text_delta', text: state.answer({ prompt }) } }));
       write(event('message_delta', { type: 'message_delta', delta: { stop_reason: 'end_turn' }, usage: { output_tokens: 12 } }));
       write(event('message_stop', { type: 'message_stop' }));
@@ -586,6 +603,7 @@ async function clearWork(h: Harness): Promise<void> {
   runLog.length = 0;
   h.model.hits.length = 0;
   h.model.answer = () => '[]';
+  h.model.fail = () => null;
   h.model.hold = async () => undefined;
   await modelUp(h);
 }
@@ -5651,6 +5669,85 @@ test('challenge triage resumes at a newer snapshot within the same cap, breaker 
   assert.ok(after.slice(11, max).every((op) => (op.payload as { research: { deferred?: boolean } }).research.deferred));
   await h.service.revertChangeset(h.ownerId, h.ownerId, sets[0]!.id, null);
   assert.equal(await h.prisma.wikiEntry.count({ where: { id: { in: entries }, status: 'active', summary: 'a live entry' } }), entries.length);
+});
+
+/** The error object vLLM streamed in place of a chunk on 2026-12-17, its message shortened. */
+const SERVER_ERROR = { message: 'EngineCore encountered an issue. See stack trace for the root cause.', type: 'InternalServerError', param: null, code: 500 };
+/** The entry title that marks the challenge whose investigation meets the server error. */
+const FLAKY = 'main starts the app (flaky)';
+
+for (const { name, times } of [
+  { name: 'once: the request is retried and the run goes on to its verdict', times: 1 },
+  { name: 'every time: the run still succeeds, and that challenge alone keeps the failure', times: Infinity },
+] as const) {
+  test(`a 500 the model streams mid-answer in a challenge's investigation, ${name}`, { skip, timeout: 120_000 }, async () => {
+    const h = await boot();
+    await clearWork(h);
+    const fx = await fixture(h, { wholeFile: true });
+    noDossiers(h, fx);
+    const [flaky, steady] = await pendingChallenges(h, fx, 2);
+    await h.prisma.wikiEntry.update({ where: { id: flaky }, data: { title: FLAKY } });
+    let failures = 0;
+    h.model.fail = (hit) => {
+      if (!investigating(hit) || materialOf(hit).entry.title !== FLAKY || failures >= times) return null;
+      failures += 1;
+      return SERVER_ERROR;
+    };
+    h.model.answer = (hit) => (secondReading(hit) ? confirmed(hit) : researched('retire'));
+    // A persistent one spends its tries on the queue's backoff (0, then 10 s): more rounds than a run of answers needs.
+    await pass(h, worker(h, { wake: true }), async () => ['succeeded', 'failed'].includes((await jobOf(h, fx.jobId)).state),
+      { filesAt: { [REPO.sha]: { 'src/app.go': FOLDER_APP } }, checkAnchor: runnerAt([]) }, 2_000);
+    const job = await jobOf(h, fx.jobId);
+    assert.equal(job.state, 'succeeded', `the run is not ended by the model server: ${job.error ?? ''}`);
+    const rows = await h.sql.query<{ unit: string; state: string; attempts: number; error_kind: string | null; error: string | null }>(
+      `SELECT "unit", "state", "attempts", "error_kind", "error" FROM "wiki_model_request" WHERE "job_id" = $1 AND "step" = 'triageChallenges'`, [fx.jobId]);
+    const ops = await h.prisma.wikiChangesetOp.findMany({ where: { op: 'challenge', changeset: { spaceId: fx.spaceId } } });
+    const opOf = (entryId: string) => ops.find((op) => op.entryId === entryId)!;
+    const flakyOp = opOf(flaky!);
+    const flakyRows = rows.rows.filter((row) => row.unit.startsWith(`${flakyOp.id}#`));
+    // The challenge that met no error is researched to its verdict either way.
+    assert.equal((opOf(steady!).payload as { research?: { verdict: string } }).research?.verdict, 'retire');
+    assert.equal((await h.prisma.wikiEntry.findUniqueOrThrow({ where: { id: steady! } })).status, 'retired');
+    if (times === 1) {
+      assert.equal(failures, 1);
+      const first = flakyRows.find((row) => row.attempts > 0);
+      assert.ok(first, `the first question was retried: ${JSON.stringify(flakyRows)}`);
+      assert.equal(first.state, 'succeeded');
+      assert.equal((flakyOp.payload as { research?: { verdict: string } }).research?.verdict, 'retire');
+      assert.equal((flakyOp.payload as Prisma.JsonObject).researchFailure, undefined);
+      assert.equal((await h.prisma.wikiEntry.findUniqueOrThrow({ where: { id: flaky! } })).status, 'retired');
+    } else {
+      assert.equal(failures, WIKI_MODEL_QUEUE.streamServerErrorMaxAttempts, 'tried its bounded number of times, no more');
+      assert.equal(flakyRows.length, 1, 'the investigation asked no more after the request ended');
+      assert.deepEqual([flakyRows[0]!.state, flakyRows[0]!.error_kind], ['failed', 'retryable']);
+      const failure = (flakyOp.payload as { researchFailure?: { jobId: string; count: number; why: string } }).researchFailure;
+      assert.ok(failure, 'the challenge carries its failure');
+      assert.equal(failure.jobId, fx.jobId);
+      assert.equal(failure.count, 1);
+      assert.match(failure.why, /the model server kept failing \(stream error InternalServerError: EngineCore encountered an issue/);
+      assert.equal((flakyOp.payload as Prisma.JsonObject).research, undefined);
+      assert.equal(flakyOp.decision, 'pending', 'left open for a later run to ask again');
+      assert.equal((await h.prisma.wikiEntry.findUniqueOrThrow({ where: { id: flaky! } })).status, 'active');
+    }
+  });
+}
+
+test('a 4xx the model streams mid-answer in a challenge\'s investigation still fails the run as content', { skip, timeout: 120_000 }, async () => {
+  const h = await boot();
+  await clearWork(h);
+  const fx = await fixture(h, { wholeFile: true });
+  noDossiers(h, fx);
+  await pendingChallenges(h, fx, 1);
+  h.model.fail = (hit) => (investigating(hit) ? { message: 'the prompt is too long', type: 'BadRequestError', param: null, code: 400 } : null);
+  await pass(h, worker(h, { wake: true }), async () => ['succeeded', 'failed'].includes((await jobOf(h, fx.jobId)).state),
+    { filesAt: { [REPO.sha]: { 'src/app.go': FOLDER_APP } }, checkAnchor: runnerAt([]) });
+  const job = await jobOf(h, fx.jobId);
+  assert.equal(job.state, 'failed');
+  assert.equal(job.failure_kind, 'content');
+  assert.match(job.error ?? '', /^triageChallenges: stream error BadRequestError: the prompt is too long/);
+  const rows = await h.sql.query<{ state: string; attempts: number; error_kind: string }>(
+    `SELECT "state", "attempts", "error_kind" FROM "wiki_model_request" WHERE "job_id" = $1 AND "step" = 'triageChallenges'`, [fx.jobId]);
+  assert.deepEqual(rows.rows.map((row) => [row.state, row.attempts, row.error_kind]), [['failed', 0, 'other']], 'not retried');
 });
 
 test('a second run takes up the challenges never researched, not those whose question waits for the owner', { skip, timeout: 240_000 }, async () => {

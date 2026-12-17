@@ -14,7 +14,10 @@
  *      as infra;
  *   5. the metrics read the queue's rows: depth, in flight, wait and run quantiles, tokens and errors by status;
  *   6. the worker's thinking switch (ORBIT_WIKI_MODEL_THINKING) rides every call the queue makes, and unset, empty or
- *      unusable it leaves the body byte for byte as it was.
+ *      unusable it leaves the body byte for byte as it was;
+ *   7. a server error the stream carries mid-answer (`{"error": {..., "code": 500}}`, 2026-12-17) is retried on the
+ *      backoff and the call then answers; one that keeps coming ends the request after its bounded tries, classed
+ *      retryable, and a replay asks under the next attempt; a 4xx error in the stream ends the request at once, `other`.
  *
  *     bash scripts/run-pg-spec.sh src/apiserver/src/wiki-worker/wiki-model-queue.pg.spec.ts
  *
@@ -35,7 +38,9 @@ import { prismaClientFor } from '../prisma/prisma-client';
 import { PrismaService } from '../prisma/prisma.service';
 import { assertCoordinatorPgUrlIsIsolated, verifyCoordinatorPgIdentity } from '../projects/coordinator-pg-test-safety';
 import { readWikiModelQueueStats } from '../wiki/wiki-model-metrics';
-import { enqueueWikiModelRequest, WIKI_MODEL_WAIT_LIMIT_ERROR, wikiModelRequestFailedOnWaitLimit } from './wiki-model-queue';
+import {
+  enqueueWikiModelRequest, WIKI_MODEL_WAIT_LIMIT_ERROR, wikiModelRequestAttempt, wikiModelRequestFailedOnWaitLimit,
+} from './wiki-model-queue';
 import { WikiModelRequestQueue } from './wiki-model-queue.service';
 import { WikiModelStatusProbe } from './wiki-model-status';
 import { readWikiSystemModel, type WikiSystemModelConfig } from './wiki-system-model';
@@ -47,7 +52,9 @@ const KEY = `sk-spec-${randomUUID()}`;
 const MODEL = 'qwen3-coder-spec';
 
 /** What one call to /v1/messages does: stream (holding after a chunk until the gate lets go), or refuse. */
-type Behaviour = { kind: 'stream'; chunks: string[]; holdAfter?: number } | { kind: 'status'; status: number };
+type Behaviour = { kind: 'stream'; chunks: string[]; holdAfter?: number } | { kind: 'status'; status: number }
+  /** A chunk of text, then the error object as the next chunk (`data: {"error": ...}`), and the stream ends. */
+  | { kind: 'streamError'; error: Record<string, unknown> };
 
 interface Hit {
   prompt: string;
@@ -97,6 +104,16 @@ async function fakeModel(): Promise<FakeModel> {
     response.writeHead(200, { 'content-type': 'text/event-stream' });
     const event = (name: string, data: unknown) => `event: ${name}\ndata: ${JSON.stringify(data)}\n\n`;
     write(event('message_start', { type: 'message_start', message: { model: MODEL, usage: { input_tokens: 3, output_tokens: 1 } } }));
+    if (behaviour.kind === 'streamError') {
+      write(event('content_block_delta', { type: 'content_block_delta', index: 0, delta: { type: 'text_delta', text: 'half' } }));
+      write(`data: ${JSON.stringify({ error: behaviour.error })}\n\n`);
+      try {
+        response.end();
+      } catch {
+        /* the call was abandoned */
+      }
+      return;
+    }
     const chunks = behaviour.kind === 'stream' ? behaviour.chunks : [];
     for (const [index, chunk] of chunks.entries()) {
       write(event('content_block_delta', { type: 'content_block_delta', index: 0, delta: { type: 'text_delta', text: chunk } }));
@@ -573,6 +590,78 @@ test('a request that waited past its step\'s limit fails with the wait limit\'s 
   assert.equal(wikiModelRequestFailedOnWaitLimit(failed.error), true);
   // The same age under a step with the default limit is not late: 4 minutes is inside the 900 s.
   assert.equal((await request(h, inTime)).state, 'succeeded');
+});
+
+/** The error object vLLM streamed in place of a chunk on 2026-12-17, its message shortened. */
+const SERVER_ERROR = { message: 'EngineCore encountered an issue. See stack trace for the root cause.', type: 'InternalServerError', param: null, code: 500 };
+
+/** One pass of `queue` over what is due now: a retry's backoff is moved to now, so the case does not wait 10 or 30 s. */
+async function passNow(h: Harness, queue: WikiModelRequestQueue): Promise<void> {
+  await h.sql.query(`UPDATE "wiki_model_request" SET "not_before" = now() WHERE "owner_id" = $1 AND "state" = 'queued'`, [h.owner.id]);
+  await queue.runOnce();
+  await queue.whenIdle();
+}
+
+test('a 500 the stream carries once is retried on the backoff, and the call then answers', { skip, timeout: 60_000 }, async () => {
+  const h = await boot();
+  await reset(h);
+  const queue = scheduler(h, await modelUp(h));
+  h.model.behaviour.answer = (_hit, index) => (index === 0 ? { kind: 'streamError', error: SERVER_ERROR } : { kind: 'stream', chunks: ['answered'] });
+  const id = await enqueue(h, 'triageChallenges', 'once', { prompt: 'a 500 once' });
+  await queue.runOnce();
+  await queue.whenIdle();
+  const retried = await request(h, id);
+  assert.equal(retried.state, 'queued', 'back in the queue, not failed');
+  assert.equal(retried.error_kind, 'retryable');
+  assert.equal(retried.attempts, 1);
+  assert.match(retried.error ?? '', /^stream error InternalServerError: EngineCore encountered an issue/);
+  await passNow(h, queue);
+  await queue.onModuleDestroy();
+  const answered = await request(h, id);
+  assert.equal(answered.state, 'succeeded');
+  assert.equal(answered.answer, 'answered');
+  assert.equal(hitsOf(h, 'a 500 once'), 2);
+});
+
+test('a 500 the stream keeps carrying ends the request after its bounded tries, retryable, and a replay asks again', { skip, timeout: 60_000 }, async () => {
+  const h = await boot();
+  await reset(h);
+  const queue = scheduler(h, await modelUp(h));
+  h.model.behaviour.answer = () => ({ kind: 'streamError', error: SERVER_ERROR });
+  const id = await enqueue(h, 'triageChallenges', 'always', { prompt: 'a 500 always' });
+  for (let tries = 1; tries < WIKI_MODEL_QUEUE.streamServerErrorMaxAttempts; tries += 1) {
+    await passNow(h, queue);
+    const row = await request(h, id);
+    assert.equal(row.state, 'queued', `try ${tries} is retried`);
+    assert.equal(row.attempts, tries);
+  }
+  await passNow(h, queue);
+  await queue.onModuleDestroy();
+  const ended = await request(h, id);
+  assert.equal(ended.state, 'failed', 'its tries spent, the request ends');
+  assert.equal(ended.error_kind, 'retryable', 'still the server\'s failure, not the work\'s');
+  assert.match(ended.error ?? '', /^stream error InternalServerError: EngineCore/);
+  assert.equal(hitsOf(h, 'a 500 always'), WIKI_MODEL_QUEUE.streamServerErrorMaxAttempts);
+  // A replay of the job does not meet this row again: it asks under the next attempt.
+  assert.equal(await wikiModelRequestAttempt(h.prisma as unknown as PrismaService, { jobId: h.owner.jobId, step: 'triageChallenges', unit: 'always' }), 2);
+});
+
+test('a 4xx the stream carries ends the request at once, classed other, as before', { skip, timeout: 60_000 }, async () => {
+  const h = await boot();
+  await reset(h);
+  const queue = scheduler(h, await modelUp(h));
+  h.model.behaviour.answer = () => ({ kind: 'streamError', error: { message: 'the prompt is too long', type: 'BadRequestError', code: 400 } });
+  const id = await enqueue(h, 'triageChallenges', 'refused', { prompt: 'a 400' });
+  await queue.runOnce();
+  await queue.whenIdle();
+  await queue.onModuleDestroy();
+  const ended = await request(h, id);
+  assert.equal(ended.state, 'failed');
+  assert.equal(ended.error_kind, 'other');
+  assert.equal(ended.attempts, 0, 'not retried');
+  assert.equal(hitsOf(h, 'a 400'), 1);
+  assert.equal(await wikiModelRequestAttempt(h.prisma as unknown as PrismaService, { jobId: h.owner.jobId, step: 'triageChallenges', unit: 'refused' }), 1,
+    'a replay meets the same failed row: the work\'s failure, as before');
 });
 
 test('the metrics read the queue\'s rows: depth, in flight, wait and run, tokens and errors by status', { skip, timeout: 60_000 }, async () => {
