@@ -1,6 +1,7 @@
 package io.orbitd.android.directory
 
 import android.graphics.Bitmap
+import android.os.SystemClock
 import androidx.activity.compose.setContent
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.fillMaxSize
@@ -11,6 +12,9 @@ import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Surface
 import androidx.compose.material3.Text
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.graphics.asAndroidBitmap
+import androidx.compose.ui.test.captureToImage
+import androidx.compose.ui.test.onRoot
 import androidx.compose.ui.test.junit4.createAndroidComposeRule
 import androidx.compose.ui.test.onNodeWithTag
 import androidx.compose.ui.test.onNodeWithText
@@ -52,10 +56,16 @@ class SandboxQueueShotDeviceTest {
         compose.onNodeWithTag("session-state-icon:SANDBOX_QUEUED", useUnmergedTree = true).assertExists()
         compose.waitForIdle()
         val instrument = InstrumentationRegistry.getInstrumentation()
-        val shot = checkNotNull(instrument.uiAutomation.takeScreenshot())
+        SystemClock.sleep(2000)
+        compose.onNodeWithText("Sandbox waiting for room").assertExists()
+        val app = compose.onRoot().captureToImage().asAndroidBitmap()
         File(instrument.targetContext.filesDir, "sandbox-queued.png").outputStream().use {
-            check(shot.compress(Bitmap.CompressFormat.PNG, 100, it))
+            check(app.compress(Bitmap.CompressFormat.PNG, 100, it))
         }
-        shot.recycle()
+        val full = checkNotNull(instrument.uiAutomation.takeScreenshot())
+        File(instrument.targetContext.filesDir, "sandbox-queued-device.png").outputStream().use {
+            check(full.compress(Bitmap.CompressFormat.PNG, 100, it))
+        }
+        full.recycle()
     }
 }
