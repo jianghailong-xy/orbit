@@ -61,6 +61,7 @@
 }
 
 .ss-machine-value,
+.ss-machine-value.orbit-button > span,
 .ss-machine-option {
   display: inline-flex;
   align-items: center;
@@ -69,7 +70,12 @@
 
 .ss-machine-menu { width: min(320px, calc(100vw - 24px)); }
 
-.ss-machine-option { align-items: baseline; }
+.ss-machine-option { align-items: baseline; width: 100%; }
+.ss-machine-option-text { flex: 1; }
+
+.ss-machine-menu .orbit-menu-item[data-disabled] { color: var(--text-3); }
+.ss-machine-menu .orbit-menu-item[aria-checked='true'] { color: var(--text-1); }
+.ss-machine-menu .orbit-menu-item[aria-checked='true'] .anticon { color: var(--brand); }
 
 .ss-machine-dot {
   flex: none;
