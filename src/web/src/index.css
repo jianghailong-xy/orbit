@@ -10159,6 +10159,12 @@ button.chat-jump-start:focus-visible {
 .placement-moved .msc-created-mark {
   color: var(--text-3);
 }
+/* The header chip's popover: a line a reason, then the full runner's slot count under a hairline. */
+.waiting-chip-runner {
+  margin-top: 10px;
+  padding-top: 10px;
+  border-top: 1px solid var(--border-subtle);
+}
 .queued-run-now-action {
   display: flex;
   align-items: center;

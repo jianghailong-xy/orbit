@@ -93,8 +93,42 @@ export function waitingMarkHint(count: number, machine?: string | null): string 
 }
 
 /** The list header's chip: `2 waiting`. The board's `Full · ` came off so the workspace's name keeps its room in a
- *  narrow column; the popover's title says Runner full. */
+ *  narrow column. */
 export const waitingChipText = (count: number): string => `${count} waiting`;
+
+/** What the list header's chip counts in one workspace: every row drawn with the waiting clock. */
+export interface WaitingTally {
+  /** Queued turns, any reason (the server's `queued`). */
+  queued: number;
+  /** Of `queued`, the ones a full runner holds (`capacityHeld`). */
+  capacityHeld: number;
+  /** Parked sessions whose sandboxes are all waiting for room (`sandboxQueued`); never also queued. */
+  sandboxQueued: number;
+}
+
+export const WAITING_CHIP_TITLE = 'Waiting';
+
+/** The chip's count: every queued session and every session whose sandbox waits for room. */
+export const waitingTotal = (t: WaitingTally): number => t.queued + t.sandboxQueued;
+
+/**
+ * The chip popover's lines, one a reason, in the words each row says: `2 waiting for a free slot`, `1 queued`,
+ * `1 sandbox waiting for room`. A reason with none is left out.
+ */
+export function waitingChipLines(t: WaitingTally): string[] {
+  const slot = Math.min(t.capacityHeld, t.queued);
+  const lines: string[] = [];
+  if (slot > 0) lines.push(`${slot} waiting for a free slot`);
+  if (t.queued - slot > 0) lines.push(`${t.queued - slot} queued`);
+  if (t.sandboxQueued > 0) lines.push(`${t.sandboxQueued} sandbox waiting for room`);
+  return lines;
+}
+
+/** The chip's accessible name: `3 sessions waiting: 1 waiting for a free slot, 2 queued`. */
+export function waitingChipHint(t: WaitingTally): string {
+  const total = waitingTotal(t);
+  return `${total} ${total === 1 ? 'session' : 'sessions'} waiting: ${waitingChipLines(t).join(', ')}`;
+}
 
 /** A claimed session as the runner keeps it waiting for its slot (enginePhase `waiting_for_slot`). */
 export interface SlotWaitSource extends SessionStateSource {
