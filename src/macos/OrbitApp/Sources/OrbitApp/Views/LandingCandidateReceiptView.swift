@@ -331,10 +331,14 @@ struct LandingCandidateReceiptView: View {
                 .lineLimit(1)
                 .accessibilityIdentifier("landing-candidate-running-step")
         case let .quiet(text):
+            // A badge, as the board draws it (landing-card-compact-popup, H3).
             Text(text)
                 .font(.orbitMeta.weight(.semibold))
                 .foregroundStyle(.orange)
                 .lineLimit(1)
+                .padding(.horizontal, 6)
+                .padding(.vertical, 1)
+                .background(Color.orange.opacity(0.16), in: Capsule())
         case let .verified(text):
             Label(text, systemImage: "checkmark")
                 .font(.orbitMono)

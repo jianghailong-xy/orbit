@@ -720,7 +720,7 @@ class InlineLandingCardViewTest {
         val failed = sampleCandidate(LandingCandidateStates.FAILED).let { it.copy(plan = it.plan!!.copy(steps = listOf(failedStep))) }
         assertEquals(LandingChatLine.Failed("✕ Web typecheck & affected vitest — 3 failed"), InlineLandingCalls.chatLine(failed, now))
         val quiet = sampleCandidate(LandingCandidateStates.VERIFYING).copy(quiet = true, quietSeconds = 360)
-        assertEquals(LandingChatLine.Quiet("Quiet for 6m"), InlineLandingCalls.chatLine(quiet, now))
+        assertEquals(LandingChatLine.Quiet("Quiet · no output for 6m"), InlineLandingCalls.chatLine(quiet, now))
         val running = sampleCandidate(LandingCandidateStates.VERIFYING)
         assertEquals(LandingChatLine.Running("Browser visual check · Settings & Start Card", "2m 22s", 0), InlineLandingCalls.chatLine(running, now))
     }

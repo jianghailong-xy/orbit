@@ -22,7 +22,7 @@ final class WikiLogicTests: XCTestCase {
                        WikiSpace(id: "c", slug: "c", planWaiting: 2),
                        WikiSpace(id: "d", slug: "d")]
         XCTAssertEqual(WikiSpaceLogic.waiting(planned), 10, "a count an older server did not send adds nothing")
-        XCTAssertEqual(WikiSpaceLogic.proposalsWaiting(planned), 7)
+        XCTAssertEqual(WikiSpaceLogic.proposalsWaiting(in: planned, current: "b"), 5, "the current space's alone")
         XCTAssertEqual(WikiCopy.waitingOnYou(10), "10 waiting on you", "the Projects row's own words")
         XCTAssertEqual(WikiCopy.proposalsToReview(3), "3 proposals to review")
         XCTAssertEqual(WikiCopy.proposalsToReview(1), "1 proposal to review", "one proposal is one proposal")

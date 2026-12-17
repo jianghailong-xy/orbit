@@ -757,6 +757,10 @@ final class MachinesAndModelsPageWiringTests: XCTestCase {
                                    "PlatformPasteboard.copyString(code)", "openURL(url)",
                                    "Label(site?.copyCodeAndOpen ?? \"Copy Code & Open Sign-In Page\", systemImage: \"doc.on.doc\")"],
                           "the code first, then the press that copies it and opens its page")
+        try assertInOrder(device, ["Text(code)", "PlatformPasteboard.copyString(code)", "copiedCode = true",
+                                   "Label(copiedCode ? \"Copied\" : \"Copy\", systemImage: copiedCode ? \"checkmark\" : \"doc.on.doc\")",
+                                   "openURL(url)"],
+                          "the code has its own Copy beside it, before the press that opens its page")
 
         let page = code(try appSource("Views/RunnerEnginePage.swift"))
         XCTAssertFalse(page.contains("Button(\"Close\") { closeSignIn() }"), "the card's own Cancel or Close is the way out")

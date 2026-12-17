@@ -1,0 +1,54 @@
+<!doctype html><html><head><meta charset="utf-8"><style>
+@font-face{font-family:Inter;src:url(/var/tmp/landing-mock-render/fonts/Inter.ttf)}
+@font-face{font-family:Mono;src:url(/var/tmp/landing-mock-render/fonts/JetBrainsMono.ttf)}
+:root{--bg-base:#fff;--bg-raised:#fff;--bg-subtle:#fafbfc;--bg-sunken:#f7f8fa;--bg-hover:#f5f6f7;--border:#dee0e3;--text-1:#1f2329;--text-2:#646a73;--text-3:#8f959e;--brand:#3370ff;--brand-border:#bcd3ff;--brand-tint:#eaf1ff;--success:#1a7f37;--warning:#c2710c}
+body{margin:0;padding:28px;background:#eef0f3;font-family:Inter,sans-serif;color:var(--text-1);width:1440px}
+h1{font-size:20px;margin:0 0 6px} .sub{color:var(--text-2);font-size:13px;margin-bottom:20px}
+.grid{display:grid;grid-template-columns:1fr 1fr;gap:20px}
+.panel{background:#fff;border-radius:12px;padding:16px 18px;box-shadow:0 1px 3px rgba(0,0,0,.08)}
+.panel h2{font-size:15px;margin:0 0 4px}.panel .why{font-size:12.5px;color:var(--text-2);margin-bottom:12px;line-height:1.5}
+.rec{display:inline-block;background:var(--brand-tint);color:var(--brand);font-size:11px;padding:1px 7px;border-radius:9px;margin-left:6px;vertical-align:2px}
+.card{border:1px solid var(--border);border-radius:10px;padding:14px 16px 12px;background:var(--bg-sunken)}
+.eng{display:flex;align-items:center;gap:10px;font-size:14px;font-weight:600}.eng i{width:28px;height:28px;border-radius:7px;background:#1f2329;display:inline-block}
+.pill{margin-left:auto;font-size:12px;font-weight:400;color:var(--warning);background:#fff4e6;padding:2px 8px;border-radius:5px}
+.rsi{margin-top:10px}.rsi-hint{margin-top:6px;color:var(--text-3);font-size:12px}
+.rsi-row{display:flex;align-items:center;gap:8px;font-size:13px;margin:6px 0 4px}
+.rsi-usercode{margin:6px 0 10px;padding:8px 12px;border:1px solid var(--border);border-radius:7px;background:var(--bg-subtle);font-family:Mono,monospace;font-size:19px;font-weight:600;letter-spacing:2px;text-align:center;position:relative}
+.rsi-actions{display:flex;flex-wrap:wrap;align-items:center;gap:8px}
+.rsi-open{display:inline-flex;align-items:center;gap:7px;padding:6px 12px;border-radius:7px;background:var(--brand);color:#fff;font-size:13px;font-weight:500}
+.rsi-open-alt{display:inline-flex;align-items:center;gap:7px;padding:5px 11px;border:1px solid var(--border);border-radius:7px;background:#fff;font-size:13px;font-weight:500}
+.rsi-link{color:var(--text-3);font-size:12px;text-decoration:underline;margin-top:4px;display:inline-block}
+.copy{position:absolute;right:6px;top:50%;transform:translateY(-50%);display:inline-flex;align-items:center;gap:5px;padding:4px 8px;border-radius:6px;font-family:Inter;font-size:12px;font-weight:500;letter-spacing:0;color:var(--text-2);border:1px solid transparent}
+.copy.hover{background:var(--bg-hover);border-color:var(--border);color:var(--brand)}
+.copy.done{color:var(--success)}
+.note{font-size:12px;color:var(--text-2);margin-top:10px;line-height:1.5}
+.state{font-size:11px;color:var(--text-3);margin:12px 0 4px}
+svg{width:14px;height:14px}
+.ann{outline:2px dashed #ff4d4f;outline-offset:2px;border-radius:6px}
+</style></head><body>
+<h1>引擎登录卡片：给一次性代码加复制按钮</h1>
+<div class="sub">手绘稿：类名与颜色取自 index.css 的 .rsi-* 与浅色 token；外框是示意。红色虚线 = 新增部分。界面文案为英文。</div>
+<script>
+const COPY='<svg viewBox="0 0 16 16" fill="none" stroke="currentColor" stroke-width="1.4"><rect x="5" y="5" width="8.5" height="9" rx="1.5"/><path d="M10.5 5V3.5A1.5 1.5 0 0 0 9 2H4a1.5 1.5 0 0 0-1.5 1.5V10A1.5 1.5 0 0 0 4 11.5h1"/></svg>';
+const CHECK='<svg viewBox="0 0 16 16" fill="none" stroke="currentColor" stroke-width="1.8"><path d="M3 8.5l3.2 3L13 4.5"/></svg>';
+const EXT='<svg viewBox="0 0 16 16" fill="none" stroke="#fff" stroke-width="1.4"><path d="M9 2h5v5M14 2L7.5 8.5M12 9.5V13a1 1 0 0 1-1 1H3a1 1 0 0 1-1-1V5a1 1 0 0 1 1-1h3.5"/></svg>';
+const MON='<svg viewBox="0 0 16 16" fill="none" stroke="currentColor" stroke-width="1.4"><rect x="1.5" y="2.5" width="13" height="8.5" rx="1"/><path d="M8 11v2.5M5 13.5h6"/></svg>';
+function card(code,extra,belowActions){return `<div class="card"><div class="eng"><i></i>Codex <span class="pill">Signed out</span></div>
+<div class="rsi"><div class="rsi-hint">Enter this one-time code on the sign-in page:</div>
+<div class="rsi-usercode">ILGZ-T65SN${code}</div>
+<div class="rsi-actions"><span class="rsi-open">${EXT} Copy Code &amp; Open Sign-In Page</span><span class="rsi-open-alt">${MON} In the runner's browser</span>${extra||''}</div>
+${belowActions||''}
+<div class="rsi-hint" style="margin-top:8px">The runner's browser keeps you signed in there; agents on this runner can use it.</div>
+<div class="rsi-row">◌ Waiting for you to approve it…</div><span class="rsi-link">Cancel</span></div></div>`}
+document.write(`<div class="grid">
+<div class="panel"><h2>现状</h2><div class="why">代码只能靠"Copy Code &amp; Open Sign-In Page"顺带复制，它会在<b>本机</b>开一个页面。选了"In the runner's browser"时，用户要的只是复制，却只能手动拖选。</div>${card('')}</div>
+<div class="panel"><h2>A. 代码框右侧放复制按钮 <span class="rec">建议</span></h2><div class="why">复制紧挨着要复制的东西；不占按钮行，主按钮仍是第一选择。平时只显示图标+Copy，按下后 2 秒内变绿色 ✓ Copied。</div>
+<div class="state">平时</div>${card(`<span class="copy ann">${COPY} Copy</span>`)}
+<div class="state">悬停</div>${card(`<span class="copy hover">${COPY} Copy</span>`)}
+<div class="state">按下后 2 秒</div>${card(`<span class="copy done">${CHECK} Copied</span>`)}</div>
+<div class="panel"><h2>B. 按钮行末尾加 "Copy code"</h2><div class="why">和其它动作排在一起，但按钮行变三个，窄栏里会折行；且与"Copy Code &amp; Open"文字重复，容易混淆。</div>
+${card('',`<span class="rsi-open-alt ann">${COPY} Copy code</span>`)}</div>
+<div class="panel"><h2>C. 只做"点代码即复制"</h2><div class="why">零新增控件，但不可发现：用户看不出能点，现状的 user-select:all 已让单击选中整段。</div>
+${card('','',`<div class="rsi-hint ann" style="display:inline-block;padding:0 4px">Click the code to copy it.</div>`)}</div>
+</div><div class="note">范围：仅 web 控制台（截图所在处）。macOS / Android 的同一卡片（RunnerSignInView.swift、RunnerPage.kt）是否同步，另见问题。</div>`);
+</script></body></html>

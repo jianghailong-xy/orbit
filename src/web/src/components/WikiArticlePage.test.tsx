@@ -239,7 +239,7 @@ async function open(path: string): Promise<void> {
             <Route path="/wiki/:space/t/:topic" element={<WikiPage route="topic" />} />
             <Route path="/wiki/:space/t/:topic/:part" element={<WikiPage route="topic" />} />
             <Route path="/wiki/:space/e/:entry" element={<WikiPage route="entry" />} />
-            <Route path="/wiki/review" element={<span>review</span>} />
+            <Route path="/wiki/:space/review" element={<span>review</span>} />
           </Routes>
           <Where />
         </MemoryRouter>

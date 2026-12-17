@@ -7,7 +7,6 @@
  * which `wikiSpace.test.ts` reads here and OrbitKit's tests read there.
  */
 import {
-  wikiCountInSpace,
   wikiProposalsToReview,
   wikiSpaceWaiting,
   type WikiSpaceRow,
@@ -123,45 +122,19 @@ export function wikiWaitingIn(space: Counted): number {
 
 /**
  * What waits on the owner across every space (§12.3.3): the sidebar's Wiki count and the head's
- * Activity badge, both from here — and what Activity's amber banners add up to.
+ * Activity badge, both from here.
  */
 export function wikiWaiting(spaces: readonly Counted[]): number {
   return spaces.reduce((sum, space) => sum + wikiWaitingIn(space), 0);
 }
 
-/** The proposals alone, across every space: Activity's first banner, and Review's head on its own route. */
-export function wikiProposalsWaiting(spaces: readonly Counted[]): number {
-  return spaces.reduce((sum, space) => sum + (space.pendingOps ?? 0), 0);
-}
-
 /**
- * Activity's first banner (mock 31 ⑤): every space's proposals, with each other space's share on the
- * same line — `3 proposals to review · 2 in wikova` — and nothing after the count when they are all the
- * current space's. Null with none waiting anywhere.
+ * Activity's first banner (mock 31 ⑤): the current space's proposals — `3 proposals to review` — and nothing of
+ * another space's, which is reviewed in its own wiki (owner, 2026-12-17). Null with none waiting here.
  */
-export function wikiProposalsBanner(
-  spaces: ReadonlyArray<Named & Counted>,
-  currentId: string,
-  names: ReadonlyMap<string, string> = wikiSpaceNames(spaces),
-): string | null {
-  const total = wikiProposalsWaiting(spaces);
-  if (total === 0) return null;
-  const elsewhere = wikiProposalsElsewhere(spaces, currentId, names).map((share) => wikiCountInSpace(share.count, share.name));
-  return [wikiProposalsToReview(total), ...elsewhere].join(' ');
-}
-
-/**
- * Each other space with proposals waiting, by its name: the shares the first banner says after its count,
- * and the desktop's Review card after its own (`· 2 in wikova`).
- */
-export function wikiProposalsElsewhere(
-  spaces: ReadonlyArray<Named & Counted>,
-  currentId: string,
-  names: ReadonlyMap<string, string> = wikiSpaceNames(spaces),
-): Array<{ name: string; count: number }> {
-  return spaces
-    .filter((space) => space.id !== currentId && (space.pendingOps ?? 0) > 0)
-    .map((space) => ({ name: names.get(space.id) ?? space.title, count: space.pendingOps }));
+export function wikiProposalsBanner(spaces: readonly (Counted & { id: string })[], currentId: string): string | null {
+  const waiting = spaces.find((space) => space.id === currentId)?.pendingOps ?? 0;
+  return waiting > 0 ? wikiProposalsToReview(waiting) : null;
 }
 
 /** A space as the picker lists it (mock 31 ④): its name, and what waits in it when anything does. */

@@ -746,6 +746,21 @@ func agyOutputRetriesExhaustedText(said string) string {
 	return agyGenerationFailurePrefix + " " + strings.TrimSpace(said[strings.Index(said, agyOutputRetriesExhausted):])
 }
 
+// agyNoModelCatalog is agy unable to resolve the session's model because its model list from Google is empty
+// (production 2026-12-16: "failed to construct executor: unknown model key MODEL_PLACEHOLDER_M532: model not
+// found", after agy's fetchAvailableModels got an EOF). agy fetches that list when it starts and again about every
+// 6 minutes, so the turns in between fail within a second, then it recovers on its own.
+const (
+	agyNoModelCatalog       = "failed to construct executor"
+	agyNoModelCatalogDetail = "unknown model key"
+)
+
+// agyNoModelCatalogText is what the transcript shows for it: what happened, what to do, and agy's own words.
+func agyNoModelCatalogText(said string) string {
+	return "Antigravity couldn't load its model list from Google, so it couldn't find this session's model. " +
+		"It has been a passing fault on Google's side that clears within a few minutes: send a message again then. (" + said + ")"
+}
+
 // antigravityErrorText is the reason a turn failed with, in the shape the clients key on: a rejected
 // key reads as the sign-in failure it is (isAuthErrorText in @orbit/shared).
 func antigravityErrorText(report *agyErrorReport, resultError string) string {
@@ -761,6 +776,9 @@ func antigravityErrorText(report *agyErrorReport, resultError string) string {
 	}
 	if strings.Contains(text, agyOutputRetriesExhausted) {
 		return agyOutputRetriesExhaustedText(text)
+	}
+	if strings.Contains(text, agyNoModelCatalog) && strings.Contains(text, agyNoModelCatalogDetail) {
+		return agyNoModelCatalogText(text)
 	}
 	if strings.Contains(text, "API_KEY_INVALID") || strings.Contains(text, "API key not valid") ||
 		(report != nil && (report.ErrorCode == 401 || report.Status == "UNAUTHENTICATED")) {

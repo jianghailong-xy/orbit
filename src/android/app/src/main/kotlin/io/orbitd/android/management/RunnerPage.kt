@@ -283,6 +283,9 @@ internal object AccountCopy {
     const val CLOSE = "Close"
     const val ENTER_CODE = "Enter this one-time code on the sign-in page:"
     const val COPY_CODE_AND_OPEN = "Copy Code & Open Sign-In Page"
+    /** The one-time code's own copy button, and what it says for a moment after a press. */
+    const val COPY = "Copy"
+    const val COPIED = "Copied"
     const val OPEN_PAGE = "Open the sign-in page"
     const val PASTE_THE_CODE = "Paste the code"
     const val APPROVE_THEN_PASTE = "Approve it there, then paste the code the page gives you:"

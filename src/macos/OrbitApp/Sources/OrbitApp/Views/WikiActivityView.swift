@@ -12,7 +12,7 @@ import OrbitKit
 struct WikiActivityActions {
     var openEntry: (String) -> Void = { _ in }
     var openRun: (String) -> Void = { _ in }
-    /// A banner: Review over every space, a space's plan page, or its Wiki settings.
+    /// A banner: this space's Review, a space's plan page, or its Wiki settings.
     var openBanner: (WikiSpaceLogic.ActivityBanner) -> Void = { _ in }
     /// The status line's Set up and View run.
     var openSettings: () -> Void = {}
@@ -23,7 +23,7 @@ struct WikiActivityActions {
     var openChat: () -> Void = {}
 }
 
-/// Activity's page: the status line; the banners — every space's proposals, the space's plan, the plans of
+/// Activity's page: the status line; the banners — this space's proposals, the space's plan, the plans of
 /// the other spaces that wait on the owner; the server's runs; then Recent decisions, Recently changed with what
 /// came after the reader last looked, and Agents used the wiki.
 struct WikiActivityPage: View {
@@ -341,7 +341,7 @@ struct WikiActivityView: View {
         }
     }
 
-    /// A banner's way: Review over every space; or a space's plan, or its settings — another space's first
+    /// A banner's way: this space's Review; or a space's plan, or its settings — another space's first
     /// becoming the one on screen, as the web's link to its page does.
     private func open(_ to: WikiSpaceLogic.ActivityBanner.To, _ wiki: WikiModel) {
         switch to {
