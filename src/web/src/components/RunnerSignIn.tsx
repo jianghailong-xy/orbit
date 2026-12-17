@@ -1,4 +1,4 @@
-import { CheckCircleFilled, DesktopOutlined, ExportOutlined, LoadingOutlined } from '@ant-design/icons';
+import { CheckCircleFilled, CheckOutlined, CopyOutlined, DesktopOutlined, ExportOutlined, LoadingOutlined } from '@ant-design/icons';
 import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query';
 import { useEffect, useRef, useState, type ReactNode } from 'react';
 import {
@@ -211,6 +211,13 @@ export function RunnerSignIn({
   // Set once this card has started a sign-in itself — see `mine` below.
   const [startedHere, setStartedHere] = useState(false);
   const [copiedUrl, setCopiedUrl] = useState<string | null>(null);
+  // The one-time code's own copy button reads "Copied" for two seconds after it worked.
+  const [copiedCode, setCopiedCode] = useState(false);
+  useEffect(() => {
+    if (!copiedCode) return;
+    const t = setTimeout(() => setCopiedCode(false), 2000);
+    return () => clearTimeout(t);
+  }, [copiedCode]);
   const adding = accountName !== undefined;
   // The tab parked by the click, waiting for a URL to point at. Cleared once it has one.
   const tab = useRef<Window | null>(null);
@@ -651,7 +658,22 @@ export function RunnerSignIn({
             'Enter this one-time code on the sign-in page:'
           )}
         </div>
-        <div className="rsi-usercode">{userCode}</div>
+        {/* Its own copy button, for whoever signs in somewhere other than this browser (the
+            runner's browser, a phone) and wants the code without opening a page here. */}
+        <div className="rsi-usercode">
+          <span className="rsi-usercode-text">{userCode}</span>
+          {userCode && (
+            <button
+              className={copiedCode ? 'rsi-usercode-copy rsi-usercode-copied' : 'rsi-usercode-copy'}
+              type="button"
+              onClick={() => {
+                void copyText(userCode).then((ok) => { if (ok) setCopiedCode(true); });
+              }}
+            >
+              {copiedCode ? <CheckOutlined /> : <CopyOutlined />} {copiedCode ? 'Copied' : 'Copy'}
+            </button>
+          )}
+        </div>
         <div className="rsi-actions">
           <a
             className="rsi-open"

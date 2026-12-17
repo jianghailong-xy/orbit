@@ -17,7 +17,8 @@ class WikiLogicTest {
     private fun str(value: String) = JsonPrimitive(value)
 
     @Test fun theAmberNumberSumsEverySpacesProposals() {
-        assertEquals(3, WikiSpaceLogic.proposalsWaiting(spaces()))
+        assertEquals("the current space's alone", 3, WikiSpaceLogic.proposalsWaiting(spaces(), WikiFixtures.spaceID))
+        assertEquals("another space's", 0, WikiSpaceLogic.proposalsWaiting(spaces(), "34UAqWikovaSpace000002"))
         assertEquals("a server older than planWaiting: the proposals alone", 3, WikiSpaceLogic.waiting(spaces()))
         assertEquals("nothing waiting draws no number", 0, WikiSpaceLogic.waiting(emptyList()))
         assertEquals("a space an older server sent no count for adds nothing", 7, WikiSpaceLogic.waiting(listOf(

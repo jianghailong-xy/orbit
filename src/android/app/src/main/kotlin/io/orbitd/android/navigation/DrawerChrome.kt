@@ -393,7 +393,7 @@ fun DrawerWorkspaceRow(name: String, runner: String?, cloud: Boolean = false, di
             listOfNotNull("$running running".takeIf { running > 0 }, QueuedDiskLow.TITLE.takeIf { badged })
                 .takeIf { it.isNotEmpty() }?.let { stateDescription = it.joinToString(", ") }
         },
-        icon = if (cloud) R.drawable.ic_cloud else R.drawable.ic_workspace,
+        icon = if (cloud) R.drawable.ic_cloud else R.drawable.ic_folder,
         iconTint = if (stateLabel != null && !selected) secondary.copy(alpha = 0.6f) else null,
         iconBadge = if (badged) ({ LowDiskBadge(Modifier.align(Alignment.BottomEnd).offset(4.dp, 4.dp)) }) else null,
         onLongClick = if (menu.isNotEmpty()) ({ menuOpen = true }) else null,

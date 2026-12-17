@@ -469,7 +469,7 @@ private fun OrbitShell(auth: AuthViewModel, app: OrbitApplication, incoming: Pai
                         val scheduled = remember(signedIn.handle) { ScheduledStore.of(app.session, signedIn.handle, app.processScope) }
                         val scheduledState by scheduled.state.collectAsState()
                         LaunchedEffect(scheduled, revision) { scheduled.load() }
-                        listOfNotNull(Triple("Projects", Destination.PROJECTS, R.drawable.ic_project), Triple("Tasks", Destination.TASKS, R.drawable.ic_task),
+                        listOfNotNull(Triple("Projects", Destination.PROJECTS, R.drawable.ic_grid), Triple("Tasks", Destination.TASKS, R.drawable.ic_task),
                             Triple(ScheduleCopy.Nav.scheduled, Destination.SCHEDULED, R.drawable.ic_calendar).takeUnless { scheduledState.unsupported },
                             Triple("Wiki", Destination.WIKI, R.drawable.ic_wiki)).forEach { (name, dest, icon) ->
                             val row = @Composable {

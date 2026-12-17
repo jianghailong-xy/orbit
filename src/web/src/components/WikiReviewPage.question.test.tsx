@@ -101,7 +101,7 @@ async function mount(): Promise<void> {
   await act(async () => {
     root.render(
       <QueryClientProvider client={client}>
-        <MemoryRouter initialEntries={['/wiki/review']}><WikiReviewPage spaceSlug={null} /></MemoryRouter>
+        <MemoryRouter initialEntries={['/wiki/orbit/review']}><WikiReviewPage spaceSlug="orbit" /></MemoryRouter>
       </QueryClientProvider>,
     );
   });

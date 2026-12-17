@@ -884,27 +884,35 @@ private fun CompactLandingCandidateCard(
                     is LandingChatLine.Failed -> Triple(line.text, danger, false)
                     is LandingChatLine.Plain -> Triple(line.text, muted, false)
                 }
-                Text(
-                    if (line is LandingChatLine.Lead) {
-                        buildAnnotatedString {
-                            withStyle(SpanStyle(fontWeight = FontWeight.SemiBold)) { append(line.lead) }
-                            append(" ${line.text}")
-                        }
-                    } else {
-                        buildAnnotatedString { append(text) }
-                    },
-                    Modifier.weight(1f).testTag("$tag:line"),
-                    style = MaterialTheme.typography.labelSmall.let {
-                        when {
-                            mono -> it.copy(fontFamily = FontFamily.Monospace)
-                            line is LandingChatLine.Quiet -> it.copy(fontWeight = FontWeight.SemiBold)
-                            else -> it
-                        }
-                    },
-                    color = color,
-                    maxLines = 1,
-                    overflow = TextOverflow.Ellipsis,
-                )
+                // A quiet line is a badge, as the board draws it (landing-card-compact-popup, H3).
+                val badge = line is LandingChatLine.Quiet
+                Box(Modifier.weight(1f)) {
+                    Text(
+                        if (line is LandingChatLine.Lead) {
+                            buildAnnotatedString {
+                                withStyle(SpanStyle(fontWeight = FontWeight.SemiBold)) { append(line.lead) }
+                                append(" ${line.text}")
+                            }
+                        } else {
+                            buildAnnotatedString { append(text) }
+                        },
+                        (if (badge) {
+                            Modifier.background(warning.copy(alpha = 0.16f), RoundedCornerShape(50)).padding(horizontal = 6.dp, vertical = 1.dp)
+                        } else {
+                            Modifier.fillMaxWidth()
+                        }).testTag("$tag:line"),
+                        style = MaterialTheme.typography.labelSmall.let {
+                            when {
+                                mono -> it.copy(fontFamily = FontFamily.Monospace)
+                                line is LandingChatLine.Quiet -> it.copy(fontWeight = FontWeight.SemiBold)
+                                else -> it
+                            }
+                        },
+                        color = color,
+                        maxLines = 1,
+                        overflow = TextOverflow.Ellipsis,
+                    )
+                }
                 if (reviewMode == OwnerReviewMode.COORDINATOR) {
                     coordinatorSessionId?.let { id ->
                         TextButton(

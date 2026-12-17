@@ -96,13 +96,12 @@ export function WikiPage({ route }: { route: WikiRoute }) {
         : wikiDefaultSpace(spaces.data ?? [], { workspaceId: readWikiFromWorkspace(), lastSlug: readWikiLastSpace() }),
     [spaces.data, asked],
   );
-  // Review's own route asks across every space, so it is no look at the space `/wiki` would open.
-  const looked = route === 'review' && !asked ? null : (resolved?.slug ?? null);
+  const looked = resolved?.slug ?? null;
   useEffect(() => {
     if (looked) writeWikiLastSpace(looked);
   }, [looked]);
 
-  // Pages outside WikiChatHost (disabled, account-wide Review, missing/loading space, Settings) own their own
+  // Pages outside WikiChatHost (disabled, missing/loading space, Settings) own their own
   // single document panel inside BareView.
   const docPanel = (content: React.ReactNode) => <div className="app-view--doc panel">{content}</div>;
 
@@ -112,15 +111,6 @@ export function WikiPage({ route }: { route: WikiRoute }) {
     return docPanel(
       <WikiFrame space={null}>
         <WikiEmpty>{WIKI_DISABLED_NOTE}</WikiEmpty>
-      </WikiFrame>,
-    );
-  }
-  // Review's own route carries no space and asks across every one of them, which is a different
-  // question from the one its /wiki/:space/review sibling asks (see `wikiReviewQuery`).
-  if (route === 'review' && !asked) {
-    return docPanel(
-      <WikiFrame space={null}>
-        <WikiReviewPage spaceSlug={null} />
       </WikiFrame>,
     );
   }

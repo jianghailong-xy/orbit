@@ -25,14 +25,13 @@ import {
   wikiChangeNote,
   wikiChangeVerb,
   wikiChangedSince,
-  wikiCountInSpace,
   wikiEntriesOfKind,
   wikiEntryPath,
   wikiOldest,
   wikiProposalsFrom,
-  wikiProposalsToReview,
   wikiSeenKey,
   wikiShortDay,
+  wikiSpacePath,
   moveWikiSeen,
   readWikiSeen,
   type WikiTrust,
@@ -341,21 +340,17 @@ export function WikiDecisionRows({
 }
 
 /**
- * Activity's Review card, a desktop's first banner: the proposals waiting in every space — this space's
- * listed, each other space's share said after them as the banner says it (`· 2 in wikova`) — and the way
- * into Review over all of them.
+ * Activity's Review card, a desktop's first banner: the proposals waiting in this space, and the way into its
+ * Review. Another space's are reviewed in that space (owner, 2026-12-17).
  */
 export function ReviewCard({
   space,
   pending,
   changesets,
-  elsewhere = [],
 }: {
   space: WikiSpaceWithUsage;
   pending: WikiChangesetOp[];
   changesets: WikiChangeset[];
-  /** The other spaces with proposals waiting (`wikiProposalsElsewhere`). */
-  elsewhere?: ReadonlyArray<{ name: string; count: number }>;
 }) {
   const navigate = useNavigate();
   const sessions = new Set(changesets.map((changeset) => changeset.sessionId).filter(Boolean));
@@ -363,10 +358,7 @@ export function ReviewCard({
     .map((op) => changesets.find((changeset) => changeset.id === op.changesetId)?.createdAt)
     .filter((at): at is string => !!at)
     .sort()[0];
-  const waiting = elsewhere.reduce((sum, share) => sum + share.count, pending.length);
-  // With none here, the first banner's own sentence: `2 proposals to review · 2 in wikova`.
-  const here = pending.length > 0 ? wikiProposalsFrom(pending.length, sessions.size) : wikiProposalsToReview(waiting);
-  const sub = [here, ...elsewhere.map((share) => wikiCountInSpace(share.count, share.name))].join(' ');
+  const waiting = pending.length;
 
   return (
     <WikiCard
@@ -379,7 +371,7 @@ export function ReviewCard({
         <WikiEmpty>{WIKI_NO_REVIEW}</WikiEmpty>
       ) : (
         <>
-          <div className="project-open-items-hint wk-review-sub">{sub}</div>
+          <div className="project-open-items-hint wk-review-sub">{wikiProposalsFrom(waiting, sessions.size)}</div>
           {pending.slice(0, 3).map((op, index) => (
             <div className={`wk-rv-row${index === 0 ? ' first' : ''}`} key={op.id}>
               <WikiOpChip op={op.op} />
@@ -388,7 +380,7 @@ export function ReviewCard({
             </div>
           ))}
           <div className="wk-rv-foot">
-            <Button variant="primary" size="small" onClick={() => navigate('/wiki/review')}>
+            <Button variant="primary" size="small" onClick={() => navigate(`${wikiSpacePath(space.slug)}/review`)}>
               {WIKI_REVIEW_TITLE}
             </Button>
             {oldest && <span className="hint">{wikiOldest(relTime(oldest))}</span>}

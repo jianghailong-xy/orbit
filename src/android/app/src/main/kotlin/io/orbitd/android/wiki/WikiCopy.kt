@@ -24,7 +24,6 @@ internal object WikiCopy {
     /** Beside Recently changed: how many of its rows came after the reader last looked. */
     fun newSinceLastLooked(count: Int) = "$count new since you last looked"
     /** The share of Activity's first banner that is another space's: `3 proposals to review · 2 in wikova`. */
-    fun countInSpace(count: Int, space: String) = "· $count in $space"
     /** After another space's plan banner, which space it is: `Plan draft ready to confirm · in wikova`. */
     fun inSpace(space: String) = "· in $space"
     /** After a space's name in the picker, what waits on the owner in it: `wikova · 2 waiting`. */

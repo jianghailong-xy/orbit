@@ -300,7 +300,6 @@ async function open(path: string): Promise<void> {
       <QueryClientProvider client={client}>
         <MemoryRouter initialEntries={[path]}>
           <Routes>
-            <Route path="/wiki/review" element={<WikiPage route="review" />} />
             <Route path="/wiki/:space" element={<WikiPage route="home" />} />
             <Route path="/wiki/:space/activity" element={<WikiPage route="activity" />} />
             <Route path="/wiki/:space/review" element={<WikiPage route="review" />} />
@@ -390,9 +389,6 @@ describe('the round button (design §3, board 42 ⓪)', () => {
       expect(fab()!.getAttribute('aria-label')).toBe('Chat');
     }
     await open('/wiki/orbit/settings');
-    expect(fab()).toBeNull();
-    // Review across every space has no space, so no chats to open.
-    await open('/wiki/review');
     expect(fab()).toBeNull();
   });
 

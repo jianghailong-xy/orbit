@@ -14,6 +14,7 @@ import (
 	"os"
 	"os/exec"
 	"path/filepath"
+	"reflect"
 	"strings"
 	"sync"
 	"testing"
@@ -35,6 +36,35 @@ func TestAntigravityACPModeMapping(t *testing.T) {
 	for in, want := range cases {
 		if got := agyACPModeID(in); got != want {
 			t.Errorf("agyACPModeID(%q) = %q, want %q", in, got, want)
+		}
+	}
+}
+
+// A mode change restarts agy only when it changes what agy was started with: Bypass's flag, or Plan's narrower
+// settings.json. Between the other modes set_mode suffices, and they write the same settings.json.
+func TestAntigravityACPModeChangeRestartsOnlyAcrossLaunchClasses(t *testing.T) {
+	asks := []string{"", "default", "acceptEdits", "auto", "dontAsk"}
+	for _, from := range asks {
+		for _, to := range asks {
+			if agyACPModeNeedsRestart(from, to) {
+				t.Errorf("%q -> %q restarts agy; set_mode suffices", from, to)
+			}
+		}
+		for _, to := range []string{"bypassPermissions", "plan"} {
+			if !agyACPModeNeedsRestart(from, to) || !agyACPModeNeedsRestart(to, from) {
+				t.Errorf("%q <-> %q keeps agy; its launch differs", from, to)
+			}
+		}
+	}
+	if !agyACPModeNeedsRestart("plan", "bypassPermissions") || agyACPModeNeedsRestart("plan", " plan") {
+		t.Error("plan/bypass restart rule wrong")
+	}
+	settingsFor := func(mode string) map[string]interface{} {
+		return antigravitySettings(&ClaimedSession{Agent: AgentExecConfig{PermissionMode: mode, AllowedTools: []string{"Bash(git status:*)"}}}, "/usr/local/bin/orbit", true)
+	}
+	for _, mode := range asks {
+		if !reflect.DeepEqual(settingsFor(mode), settingsFor("auto")) {
+			t.Errorf("settings.json for %q differs from Auto's, so a live switch would keep stale rules", mode)
 		}
 	}
 }

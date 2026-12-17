@@ -57,6 +57,8 @@ struct RunnerSignInView: View {
     @State private var model: RunnerSignInModel?
     /// The Cursor CLI sign-in link last copied from this card, so its button says it was.
     @State private var copiedLink: URL?
+    /// The one-time code's own Copy reads Copied for a moment after a press.
+    @State private var copiedCode = false
 
     var body: some View {
         Group {
@@ -165,9 +167,27 @@ struct RunnerSignInView: View {
             Text((model.adding ? site?.enterCodeAdding : site?.enterCode) ?? "Enter this one-time code on the sign-in page:")
                 .font(.orbitLabel).foregroundStyle(.secondary)
             if let code = model.userCode {
-                Text(code)
-                    .font(.title3.monospaced().weight(.semibold))
-                    .textSelection(.enabled)
+                // Its own Copy, for whoever signs in somewhere other than this device (the runner's
+                // browser, another computer) and wants the code without opening a page here.
+                HStack(spacing: 12) {
+                    Text(code)
+                        .font(.title3.monospaced().weight(.semibold))
+                        .textSelection(.enabled)
+                    Button {
+                        PlatformPasteboard.copyString(code)
+                        PlatformHaptics.success()
+                        copiedCode = true
+                        Task {
+                            try? await Task.sleep(for: .seconds(2))
+                            copiedCode = false
+                        }
+                    } label: {
+                        Label(copiedCode ? "Copied" : "Copy", systemImage: copiedCode ? "checkmark" : "doc.on.doc")
+                    }
+                    .buttonStyle(.borderless)
+                    .font(.orbitLabel)
+                    .foregroundStyle(copiedCode ? Color.green : Color.accentColor)
+                }
             }
             if let url = model.url {
                 Button {
