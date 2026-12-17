@@ -2839,6 +2839,89 @@ describe('tool run folding', () => {
     expect(bare.querySelector('.chat-session-card-status')?.textContent).toBe('pending');
   });
 
+  // A create's receipt names what it wrote; the row draws that task's card under itself
+  // (docs/mocks/task-create-card, A), and only once the receipt says it was written.
+  it('draws the task a create wrote under its row', () => {
+    const taskUuid = '0193f2a1-0000-7000-8000-000000000002';
+    const linkCards: OrbitLinkCards = {
+      host: 'orbit.test',
+      register: () => {},
+      previewFor: (link) =>
+        link.target.kind === 'task' && link.target.id === taskUuid
+          ? ({ kind: 'task', id: taskUuid, state: 'ok', task: { title: 'Fix login redirect', status: 'TODO', runs: 0 } } as any)
+          : undefined,
+      stateWord: (row: any) => String(row.status),
+    };
+    const receipt = (outcome: string) =>
+      JSON.stringify({
+        receiptVersion: 1,
+        ok: outcome === 'written',
+        outcome,
+        operation: 'task_create',
+        entityType: 'task',
+        id: encodeId(taskUuid),
+        link: `orbit-task:${encodeId(taskUuid)}`,
+      });
+    const draw = (outcome: string) =>
+      new JSDOM(
+        renderToStaticMarkup(
+          <MemoryRouter>
+            <OrbitLinkCardsCtx.Provider value={linkCards}>
+              <Transcript events={callWith('mcp__orbit__task_create', { title: 'Fix login redirect' }, receipt(outcome))} />
+            </OrbitLinkCardsCtx.Provider>
+          </MemoryRouter>,
+        ),
+      ).window.document;
+
+    const written = draw('written');
+    const under = written.querySelector('.chat-tool-card .chat-tool-created');
+    expect(under?.textContent).toContain('Fix login redirect');
+
+    // Waiting on the owner's card, or declined: nothing was written, so there is no card.
+    expect(draw('pending').querySelector('.chat-tool-created')).toBeNull();
+    expect(draw('declined').querySelector('.chat-tool-created')).toBeNull();
+  });
+
+  // The agent then links what it filed, as it is told to: that task's card is already under the row,
+  // so the reply keeps the link and draws no second card. Another task in the reply still gets one.
+  it('does not draw a created task twice when the reply links it', () => {
+    const taskUuid = '0193f2a1-0000-7000-8000-000000000002';
+    const otherUuid = '0193f2a1-0000-7000-8000-000000000003';
+    const linkCards: OrbitLinkCards = {
+      host: 'orbit.test',
+      register: () => {},
+      previewFor: (link) =>
+        link.target.kind === 'task'
+          ? ({ kind: 'task', id: link.target.id, state: 'ok', task: { title: `Task ${link.target.id.slice(-1)}`, status: 'TODO', runs: 0 } } as any)
+          : undefined,
+      stateWord: (row: any) => String(row.status),
+    };
+    const receipt = JSON.stringify({
+      receiptVersion: 1, ok: true, outcome: 'written', operation: 'task_create', entityType: 'task',
+      id: encodeId(taskUuid), link: `orbit-task:${encodeId(taskUuid)}`,
+    });
+    const events: RunEvent[] = [
+      ...callWith('mcp__orbit__task_create', { title: 'Task 2' }, receipt),
+      { seq: 100000, type: 'assistant', payload: { text: `Filed it:\n\n[Task 2](orbit-task:${encodeId(taskUuid)})\n\nAnd the older one:\n\n[Task 3](orbit-task:${encodeId(otherUuid)})` } } as RunEvent,
+    ];
+    const doc = new JSDOM(
+      renderToStaticMarkup(
+        <MemoryRouter>
+          <OrbitLinkCardsCtx.Provider value={linkCards}>
+            <Transcript events={events} />
+          </OrbitLinkCardsCtx.Provider>
+        </MemoryRouter>,
+      ),
+    ).window.document;
+
+    const cards = [...doc.querySelectorAll('.orbit-link-card')];
+    // One under the create row, one for the other task in the reply — none for the created task in the reply.
+    expect(cards.map((card) => !!card.closest('.chat-tool-created'))).toEqual([true, false]);
+    expect(cards[1].textContent).toContain('Task 3');
+    const reply = [...doc.querySelectorAll('a')].find((a) => a.textContent === 'Task 2');
+    expect(reply).toBeTruthy();
+  });
+
   // A sub-workspace card was kept out only by its children, which arrive after the call — so it
   // spent the start of every run inside the summary and hopped out on the first child event.
   it('keeps a sub-workspace out of the fold before its first child event', () => {

@@ -708,7 +708,7 @@ func TestCursorRefusedToolCards(t *testing.T) {
 			t.Fatalf("requests answered %q", answers)
 		}
 		want := []cursorSettledCard{
-			{"Bash", map[string]interface{}{"command": "touch dontask-cmd.txt"}, notRun, true},
+			{"Bash", map[string]interface{}{"command": "touch dontask-cmd.txt"}, modeRefusal("Don't Ask", "Bash"), true},
 			{"Write", map[string]interface{}{"file_path": "<RUN>/work/dontask-edit.txt", "content": "edit"}, "", false},
 			{"mcp__orbit__task_get", map[string]interface{}{}, "Done. Cursor CLI does not pass an MCP tool's result on to Orbit.", false},
 		}
@@ -721,8 +721,21 @@ func TestCursorRefusedToolCards(t *testing.T) {
 				notes = append(notes, asString(event.payload["name"])+": "+asString(event.payload["reason"]))
 			}
 		}
-		if !cursorJSONEqual(t, notes, []string{"Bash: Don't Ask refuses without asking"}) {
+		if !cursorJSONEqual(t, notes, []string{"Bash: " + modeRefusal("Don't Ask", "Bash")}) {
 			t.Fatalf("permission notes = %q", notes)
+		}
+		// Cursor CLI tells the agent "User rejected" whoever refused: the prompt says it is the mode's, in words to quote.
+		var prompts []string
+		for _, line := range run.fake.received(t) {
+			if line.Message["method"] == "session/prompt" {
+				for _, block := range mapValue(line.Message["params"])["prompt"].([]interface{}) {
+					prompts = append(prompts, firstString(mapValue(block), "text"))
+				}
+			}
+		}
+		if want := modeRefusalNote("Don't Ask", cursorRefusalWords); len(prompts) == 0 || !strings.HasPrefix(prompts[0], want+"\n\n") ||
+			!strings.Contains(want, "permission mode is Don't Ask") || !strings.Contains(want, "no person refused it") {
+			t.Fatalf("prompt %q, want it led by %q", prompts, want)
 		}
 	})
 	t.Run("mcp-rejected-unchanged", func(t *testing.T) {

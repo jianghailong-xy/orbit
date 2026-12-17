@@ -3,11 +3,11 @@ title: 审阅提议
 summary: 接受、编辑或拒绝会话对 Wiki 的提议，并选择多少内容需要等你。
 ---
 
-会话在工作时会提议新的 Wiki 条目和改动。需要人的提议会在 [Review](orbit:/wiki/review) 中等待。
+会话在工作时会提议新的 Wiki 条目和改动。需要人的提议会在 **Review** 中等待。每个 [Wiki](orbit:/wiki) 都有自己的 Review，只放它自己的提议：从该 Wiki 的 **Activity** 打开它。
 
 ## 决定一份提议
 
-每份提议显示条目、它的依据，以及提出它的会话。Review 同时列出所有 Wiki 时，每张卡片还会写明它属于哪个 Wiki。
+每份提议显示条目、它的依据，以及提出它的会话。
 
 - **Accept** 应用它。接受后条目变为 Confirmed。
 - **Edit** 让你在应用前修改措辞。

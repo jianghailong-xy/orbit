@@ -149,10 +149,11 @@ final class BgJobCardCopyParityTests: XCTestCase {
         assertHas(transcript, "node.name !== BG_RUN_TOOL &&", Self.webTranscript)
     }
 
-    /// R1 and R3 in the Background list: a job row goes to its card; Stop only on a running stoppable job.
+    /// R1 and R3 in the Background list: an opened job row finds its card (Go to card, since d98037848d); Stop only
+    /// on a running stoppable job.
     func testTheBackgroundListFollowsTheWeb() throws {
         let tray = try source(Self.webTray)
-        assertHas(tray, "const card = s.kind === 'job' ? jobCardOf(s.shellId) : null;", Self.webTray)
+        assertHas(tray, "const card = expanded && shell.kind === 'job' ? jobCardOf(shell.shellId) : null;", Self.webTray)
         assertHas(tray, "sessionId && s.kind === 'job' && s.status === 'running' && s.stoppable", Self.webTray)
         assertHas(tray, "title=\"\(BgJobCard.stopConfirm)\"", Self.webTray)
     }

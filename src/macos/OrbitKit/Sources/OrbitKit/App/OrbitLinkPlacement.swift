@@ -40,11 +40,15 @@ public enum OrbitLinkPlacement {
     ///
     /// `host` is the server this client is signed in to; a page URL naming any other host is left
     /// alone, whatever its path says.
-    public static func place(_ blocks: [MarkdownBlock], host: String) -> [OrbitRenderBlock] {
-        blocks.flatMap { place($0, host: host) }
+    ///
+    /// `shown` is the objects (by `OrbitLinkTarget.key`) a "Create task" row above already draws as a
+    /// card: a reference to one of them on a line of its own stays the link it is, so the reply does
+    /// not draw the same task twice (docs/mocks/task-create-card, A).
+    public static func place(_ blocks: [MarkdownBlock], host: String, shown: Set<String> = []) -> [OrbitRenderBlock] {
+        blocks.flatMap { place($0, host: host, shown: shown) }
     }
 
-    private static func place(_ block: MarkdownBlock, host: String) -> [OrbitRenderBlock] {
+    private static func place(_ block: MarkdownBlock, host: String, shown: Set<String>) -> [OrbitRenderBlock] {
         guard case .paragraph(let text) = block else { return [.markdown(block)] }
 
         let trimmed = text.trimmingCharacters(in: .whitespacesAndNewlines)
@@ -55,6 +59,7 @@ public enum OrbitLinkPlacement {
         if let groups = loneReference.groups(trimmed), groups.count > 2,
            let destination = groups[2],
            let target = OrbitLinkParser.target(forReference: destination) {
+            if shown.contains(target.key) { return [.markdown(block)] }
             return [.card(OrbitLinkRef(target: target, source: .reference(destination)))]
         }
 
@@ -74,10 +79,12 @@ public enum OrbitLinkPlacement {
 
     /// The task a block names when it is nothing but `[名字](orbit-task:<id>)`: what a paragraph of
     /// its own draws as a card. Nil for anything else, and for a reference to another kind.
-    public static func loneTaskReference(_ text: String) -> OrbitLinkRef? {
+    /// A task in `shown` (see `place`) is nil: its card is already under its "Create task" row.
+    public static func loneTaskReference(_ text: String, shown: Set<String> = []) -> OrbitLinkRef? {
         let trimmed = text.trimmingCharacters(in: .whitespacesAndNewlines)
         guard let groups = loneReference.groups(trimmed), groups.count > 2, let destination = groups[2],
-              let target = OrbitLinkParser.target(forReference: destination), target.kind == .task else { return nil }
+              let target = OrbitLinkParser.target(forReference: destination), target.kind == .task,
+              !shown.contains(target.key) else { return nil }
         return OrbitLinkRef(target: target, source: .reference(destination))
     }
 

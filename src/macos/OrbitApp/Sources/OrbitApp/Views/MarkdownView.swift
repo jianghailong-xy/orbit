@@ -41,6 +41,8 @@ struct MarkdownView: View, Equatable {
     /// signed-in screens (a preview, a test), where a link stays the link it is.
     @Environment(AppModel.self) private var app: AppModel?
     private var cards: OrbitLinkCards? { app?.linkCards }
+    /// The tasks this conversation's create rows already draw: a lone link to one stays a link.
+    @Environment(\.createdLinkKeys) private var createdLinkKeys
 
     var body: some View {
         // No length cap (capping only dropped formatting on long messages — the historic freezes
@@ -52,7 +54,7 @@ struct MarkdownView: View, Equatable {
         // A streaming row reaches here only with its *completed-block* prefix (StreamingProse feeds
         // the growing tail to a plain Text), and that prefix changes only when a block completes — a
         // few times a second, not every publish — so the cache still holds a handful of entries.
-        let blocks = orbitRenderBlocks(source, cards: cards)
+        let blocks = orbitRenderBlocks(source, cards: cards, shown: createdLinkKeys)
         let hasCards = blocks.hasOrbitCard
         // A card is the width of the column, so a bubble holding one hands the extra width back to
         // the words: their own inset (below) plus this gap is the block gap the rest of the renderer
@@ -134,6 +136,7 @@ enum MarkdownRenderBlock: Equatable {
 private struct OrbitRenderCacheKey: Hashable {
     let source: String
     let host: String?
+    let shown: Set<String>
 }
 
 @MainActor private var orbitRenderBlockCache: [OrbitRenderCacheKey: [MarkdownRenderBlock]] = [:]
@@ -143,8 +146,9 @@ private struct OrbitRenderCacheKey: Hashable {
 /// its place (`OrbitLinkPlacement`), and source-file links replaced by a file card. Shared by the two
 /// things that have to agree about it: this renderer, and the person's bubble, which stretches to
 /// the row when it contains an object card or a file card.
-@MainActor func orbitRenderBlocks(_ source: String, cards: OrbitLinkCards?) -> [MarkdownRenderBlock] {
-    let key = OrbitRenderCacheKey(source: source, host: cards?.host)
+/// `shown`: the objects a create row above already draws (`OrbitLinkPlacement.place`).
+@MainActor func orbitRenderBlocks(_ source: String, cards: OrbitLinkCards?, shown: Set<String> = []) -> [MarkdownRenderBlock] {
+    let key = OrbitRenderCacheKey(source: source, host: cards?.host, shown: shown)
     if let hit = orbitRenderBlockCache[key] { return hit }
     if let hit = orbitRenderBlockPreviousCache[key] {
         if orbitRenderBlockCache.count >= 512 {
@@ -161,7 +165,7 @@ private struct OrbitRenderCacheKey: Hashable {
     let blocks = cachedMarkdownBlocks(source)
     let placed: [OrbitRenderBlock]
     if let cards {
-        placed = OrbitLinkPlacement.place(blocks, host: cards.host)
+        placed = OrbitLinkPlacement.place(blocks, host: cards.host, shown: shown)
     } else {
         placed = blocks.map { .markdown($0) }
     }

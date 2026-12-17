@@ -4,9 +4,11 @@ import androidx.compose.runtime.Immutable
 import io.orbitd.android.core.cards.BgJob
 import io.orbitd.android.core.cards.ClaudeRegion
 import io.orbitd.android.core.cards.OwnerChatReply
+import io.orbitd.android.core.cards.ToolReceiptLinks
 import io.orbitd.android.core.realtime.RunEvent
 import io.orbitd.android.core.translation.Translation
 import io.orbitd.android.navigation.ObjectId
+import io.orbitd.android.text.TaskLinkPlacement
 import kotlinx.serialization.json.*
 
 internal fun JsonObject.string(key: String) = (get(key) as? JsonPrimitive)?.contentOrNull
@@ -20,6 +22,19 @@ internal fun ownerChatWords(row: TranscriptRow): String? {
     val isError = result.fields.string("isError") == "true" || result.fields.string("is_error") == "true"
     return OwnerChatReply.words(row.event.fields.string("name") ?: row.event.fields.string("toolName"),
         contentText(result.fields["content"]) ?: result.fields.string("result"), isError)
+}
+
+/** The tasks the loaded create calls wrote (canonical ids): what their rows draw as cards, and what a reply's own lone link to one is
+ *  not drawn as a second card for ([io.orbitd.android.text.CreatedTasks]). */
+internal fun createdTaskIds(events: List<RunEvent>): Set<String> {
+    val creates = events.filter { it.type == "tool_use" && (it.fields.string("name") ?: it.fields.string("toolName")) in ToolReceiptLinks.createTools }
+        .mapNotNull { it.toolId() }.toSet()
+    if (creates.isEmpty()) return emptySet()
+    return events.asSequence()
+        .filter { it.type == "tool_result" && it.toolId() in creates }
+        .filterNot { it.fields.string("isError") == "true" || it.fields.string("is_error") == "true" }
+        .flatMap { TaskLinkPlacement.created(ToolReceiptLinks.written(contentText(it.fields["content"]) ?: it.fields.string("result"))) }
+        .map { it.id }.toSet()
 }
 
 internal fun contentText(value: JsonElement?): String? = when (value) {

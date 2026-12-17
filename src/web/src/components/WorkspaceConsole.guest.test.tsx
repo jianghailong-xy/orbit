@@ -17,7 +17,10 @@ vi.mock('../api', async (importOriginal) => ({
   api: vi.fn(),
   getSession: vi.fn(),
   getGuestSession: vi.fn(),
+  listGuestSessions: vi.fn(),
 }));
+// Every pane the console drew, in order: a guest session must never pass through the owner's console.
+const drawn: string[] = [];
 let workspaceMounts = 0;
 let navTo: ((path: string) => void) | null = null;
 vi.mock('./WorkspaceView', async () => {
@@ -34,6 +37,7 @@ vi.mock('./WorkspaceView', async () => {
       useEffect(() => {
         workspaceMounts += 1;
       }, []);
+      drawn.push('owner console');
       return <p>the owner console</p>;
     },
   };
@@ -47,7 +51,7 @@ vi.mock('../lib/managedRunner', () => ({
   useFollowFirstSessionProvider: () => {},
 }));
 
-const { api, ApiError, getSession, getGuestSession } = await import('../api');
+const { api, ApiError, getSession, getGuestSession, listGuestSessions } = await import('../api');
 const { WorkspaceConsole } = await import('./WorkspaceConsole');
 const { encodeId } = await import('../lib/idCodec');
 
@@ -55,6 +59,8 @@ const ID = encodeId('0196f8a2-7c1e-7b3a-9d4e-5f6a7b8c9d0e');
 const OTHER_ID = encodeId('0196f8a2-7c1e-7b3a-9d4e-5f6a7b8c9d0f');
 const RUNNER = { id: encodeId('0196f8a2-7c1e-7b3a-9d4e-5f6a7b8c9d01'), name: 'wikova', online: true };
 const WORKSPACE = { id: encodeId('0196f8a2-7c1e-7b3a-9d4e-5f6a7b8c9d02'), name: 'orbit-ws01', runnerId: RUNNER.id };
+
+const SHARED = encodeId('0196f8a2-7c1e-7b3a-9d4e-5f6a7b8c9d0f');
 
 let container: HTMLDivElement;
 let root: Root;
@@ -90,6 +96,8 @@ beforeEach(() => {
     (path === '/runners' ? [RUNNER] : path === '/workspaces' ? [WORKSPACE] : []) as never);
   vi.mocked(getSession).mockReset();
   vi.mocked(getGuestSession).mockReset();
+  vi.mocked(listGuestSessions).mockResolvedValue({ sessions: [] });
+  drawn.length = 0;
 });
 afterEach(async () => {
   await act(async () => root.unmount());
@@ -139,6 +147,20 @@ describe('/sessions/<id>, one address for its owner and its guests', () => {
     await visit(`/sessions/${ID}`);
     expect(container.textContent).toContain('Session not found');
     expect(container.textContent).not.toContain('guest view');
+  });
+
+  it('a session listed in Shared with me opens on the guest door, never through your console', async () => {
+    vi.mocked(listGuestSessions).mockResolvedValue({ sessions: [{ id: SHARED, ownerName: 'Lin Wei' }] } as never);
+    vi.mocked(getSession).mockResolvedValue({ id: ID, assignedRunnerId: RUNNER.id } as never);
+    vi.mocked(getGuestSession).mockResolvedValue({ id: SHARED, ownerName: 'Lin Wei', events: [] } as never);
+    await visit(`/sessions/${ID}`);
+    expect(container.textContent).toContain('the owner console');
+    drawn.length = 0;
+    await act(async () => navTo!(`/sessions/${SHARED}`));
+    for (let i = 0; i < 6; i += 1) await act(async () => new Promise((r) => setTimeout(r, 0)));
+    expect(container.textContent).toBe(`the guest view of ${SHARED}`);
+    expect(drawn).toEqual([]);
+    expect(getSession).not.toHaveBeenCalledWith(SHARED);
   });
 
   it('opening a session during a 502 outage from an open console does not ask the guest door or remount WorkspaceView', async () => {

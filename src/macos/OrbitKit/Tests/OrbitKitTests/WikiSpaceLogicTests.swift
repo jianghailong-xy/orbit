@@ -54,7 +54,6 @@ final class WikiSpaceLogicTests: XCTestCase {
             let spaces: [Space]
             let current: String
             let waiting: Int
-            let proposals: Int
             let banner: String?
             let options: [String]
         }
@@ -137,13 +136,12 @@ final class WikiSpaceLogicTests: XCTestCase {
 
     // MARK: what waits on the owner
 
-    /// The number, the proposals alone, Activity's first banner and the picker's options, case by case —
-    /// a plan that waits counts in the number and not in the banner.
+    /// The number, Activity's first banner and the picker's options, case by case — a plan that waits counts
+    /// in the number and not in the banner, and the banner is the current space's proposals alone.
     func testWhatWaitsIsTheFixtures() throws {
         for test in try fixture().waiting {
             let spaces = test.spaces.map(\.space)
             XCTAssertEqual(WikiSpaceLogic.waiting(spaces), test.waiting, test.name)
-            XCTAssertEqual(WikiSpaceLogic.proposalsWaiting(spaces), test.proposals, test.name)
             XCTAssertEqual(WikiSpaceLogic.proposalsBanner(spaces, current: test.current), test.banner, test.name)
             let names = WikiSpaceLogic.names(spaces)
             XCTAssertEqual(spaces.map { WikiSpaceLogic.option(names[$0.id] ?? "", $0) }, test.options, test.name)
@@ -151,9 +149,10 @@ final class WikiSpaceLogicTests: XCTestCase {
         }
     }
 
-    /// The drawer's number, the bar's Activity badge and Activity's amber banners are one number — every
-    /// space's proposals and what each plan waits on the owner for — and Activity's first banner is
-    /// Review's head, the proposals alone (§12.3.3, mock 31 ⑤), with plans that wait in two spaces.
+    /// The drawer's number and the bar's Activity badge are one number — every space's proposals and what
+    /// each plan waits on the owner for. Activity's amber banners are that number but the other spaces'
+    /// proposals, which are reviewed in those spaces (owner, 2026-12-17); its first banner is this space's
+    /// Review's head, the proposals alone (mock 31 ⑤), with plans that wait in two spaces.
     func testFourPlacesSayOneNumber() throws {
         func plan(_ json: String) throws -> WikiPlanState {
             try JSONDecoder().decode(WikiPlanState.self, from: Data(json.utf8))
@@ -180,33 +179,30 @@ final class WikiSpaceLogicTests: XCTestCase {
 
         let onOrbit = WikiSpaceLogic.activityBanners(spaces: spaces, current: spaces[0], plans: plans, now: Date(),
                                                      docs: nil, runnerOnline: { _ in true })
-        XCTAssertEqual(onOrbit.map(\.text), ["3 proposals to review · 2 in wikova", "Plan draft ready to confirm",
+        XCTAssertEqual(onOrbit.map(\.text), ["1 proposal to review", "Plan draft ready to confirm",
                                              "2 plan changes to review · in wikova"])
         XCTAssertEqual(onOrbit.map(\.band), [.reviewBanner, .planBanners, .otherPlanBanners])
         XCTAssertEqual(onOrbit.map(\.to), [.review, .plan(slug: "github-com-jianghailong-xy-orbit"), .plan(slug: "wikova")])
         XCTAssertTrue(onOrbit.allSatisfy { $0.tone == .amber })
-        XCTAssertEqual(onOrbit.map(\.count).reduce(0, +), drawer, "Activity's amber banners add up to the drawer's number")
+        XCTAssertEqual(onOrbit.map(\.count).reduce(0, +) + 2, drawer, "Activity's amber banners and wikova's 2 proposals")
 
         // On a space whose plan waits for nothing, its plan says what it is doing, in blue, counting nothing.
         let onWikids = WikiSpaceLogic.activityBanners(spaces: spaces, current: spaces[2], plans: plans, now: Date(),
                                                       docs: nil, runnerOnline: { _ in true })
-        XCTAssertEqual(onWikids.map(\.text), ["3 proposals to review · 1 in orbit · 2 in wikova", "No plan yet — draft one",
+        XCTAssertEqual(onWikids.map(\.text), ["No plan yet — draft one",
                                               "Plan draft ready to confirm · in orbit", "2 plan changes to review · in wikova"])
-        XCTAssertEqual(onWikids.map(\.tone), [.amber, .blue, .amber, .amber])
-        XCTAssertEqual(onWikids.map(\.count).reduce(0, +), drawer)
+        XCTAssertEqual(onWikids.map(\.tone), [.blue, .amber, .amber])
+        XCTAssertEqual(onWikids.map(\.count).reduce(0, +) + 3, drawer, "no banner for orbit's 1 and wikova's 2 proposals")
 
         // The first banner is the proposals alone — Review's head, over the same queue.
         let first = try XCTUnwrap(onOrbit.first)
-        XCTAssertEqual(first.count, WikiSpaceLogic.proposalsWaiting(spaces))
+        XCTAssertEqual(first.count, 1)
         let queue = [WikiChangeset(id: "c1", spaceId: "s1", sessionId: "a",
-                                   ops: [WikiChangesetOp(id: "o1", seq: 1, op: .add, decision: .pending)]),
-                     WikiChangeset(id: "c2", spaceId: "s2", sessionId: "b",
-                                   ops: [WikiChangesetOp(id: "o2", seq: 1, op: .add, decision: .pending),
-                                         WikiChangesetOp(id: "o3", seq: 2, op: .amend, decision: .pending)])]
+                                   ops: [WikiChangesetOp(id: "o1", seq: 1, op: .add, decision: .pending)])]
         let cards = WikiLogic.reviewCards(queue)
         XCTAssertEqual(cards.count, first.count)
         XCTAssertEqual(WikiCopy.proposalsFrom(cards.count, sessions: WikiLogic.proposingSessions(cards)),
-                       "3 proposals from 2 sessions")
+                       "1 proposal from 1 session")
     }
 
     /// The native picker's rows (mock 31 ④): the name, the repository and the documents under it, and

@@ -74,12 +74,12 @@ function changeset(ops: WikiChangesetOp[], index: number): WikiChangeset {
 
 function paint(ops: WikiChangesetOp[]): string {
   const client = new QueryClient({ defaultOptions: { queries: { retry: false } } });
-  client.setQueryData(['wiki', 'review', null], ops.map((one, index) => changeset([one], index)));
-  client.setQueryData(['wiki', 'spaces'], []);
+  client.setQueryData(['wiki', 'review', 'space'], ops.map((one, index) => changeset([one], index)));
+  client.setQueryData(['wiki', 'spaces'], [{ id: 'space', slug: 'orbit', title: 'orbit', pendingOps: ops.length }]);
   return renderToStaticMarkup(
     <QueryClientProvider client={client}>
       <MemoryRouter>
-        <WikiReviewPage spaceSlug={null} />
+        <WikiReviewPage spaceSlug="orbit" />
       </MemoryRouter>
     </QueryClientProvider>,
   );

@@ -262,7 +262,7 @@ export function isEngineCompatible(engine: string, credential: EngineCredential)
 | --- | --- |
 | engine + provider | 校验 `isEngineCompatible`，不兼容返回 `PROVIDER_ENGINE_INCOMPATIBLE`，并列出该 provider 可用的 engines。别名只提供 key；显式 engine 优先于别名的 engine |
 | 只有 provider | 用默认 engine：登录取同名 engine；key 取方言原生 engine；遗留 `runtime='dsh'` 行取 `dsh`；池取池的 engine；别名取别名的 engine（`dsh`）；遗留内置 `dsh` 取 `dsh`。默认 engine 为空（方言未知、订阅 token 配非 Anthropic 方言）时返回 `PROVIDER_ENGINE_INCOMPATIBLE`，用不点名 engine 的文案（§3.7） |
-| 只有 engine | 登录类 engine 用 runner 登录（provider = engine 名）；`opencode` 用自身配置；`dsh` 用默认 DeepSeek key（§3.3），没有则返回 `DEEPSEEK_KEY_REQUIRED` |
+| 只有 engine | 登录类 engine 用 runner 登录（provider = engine 名）；`opencode` 用自身配置；`dsh` 用默认 DeepSeek key（§3.3），没有则返回 `DEEPSEEK_KEY_REQUIRED`；`pi` 用该用户可用、`enabled` 且 Pi 能跑的 key 中排第一的一把（顺序同默认 DeepSeek key），没有才用 Pi 自身配置（`~/.pi/agent`） |
 | 都没有 | 工作区种子（§3.4） |
 
 - engine 不在七个值内时，由解析函数返回 `ENGINE_UNKNOWN`；DTO 只校验它是字符串（§6.2）。

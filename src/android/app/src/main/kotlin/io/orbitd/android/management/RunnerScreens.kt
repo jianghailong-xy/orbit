@@ -1683,8 +1683,17 @@ internal fun RunnerSignInCard(api: ManagementApi, runner: JsonObject, engine: St
                 val site = relay.site
                 Text((if (accountName != null) site?.enterCodeAdding else site?.enterCode) ?: AccountCopy.ENTER_CODE,
                     style = MaterialTheme.typography.labelMedium, color = Ink.muted)
+                // Its own Copy, for whoever signs in somewhere other than this phone (the runner's browser, a computer) and wants
+                // the code without opening a page here.
                 relay.userCode?.let { code ->
-                    SelectionContainer { Text(code, style = MaterialTheme.typography.titleLarge.copy(fontWeight = FontWeight.SemiBold), fontFamily = FontFamily.Monospace) }
+                    var copiedCode by remember { mutableStateOf(false) }
+                    LaunchedEffect(copiedCode) { if (copiedCode) { delay(2_000); copiedCode = false } }
+                    Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                        SelectionContainer { Text(code, style = MaterialTheme.typography.titleLarge.copy(fontWeight = FontWeight.SemiBold), fontFamily = FontFamily.Monospace) }
+                        TextButton(onClick = { copyText(context, "Sign-in code", code); copiedCode = true }) {
+                            Text(if (copiedCode) "✓ ${AccountCopy.COPIED}" else AccountCopy.COPY, color = if (copiedCode) Ink.green else Color.Unspecified)
+                        }
+                    }
                 }
                 page?.let { url ->
                     Button(onClick = { relay.userCode?.let { copyText(context, "Sign-in code", it) }; open(url) }) {

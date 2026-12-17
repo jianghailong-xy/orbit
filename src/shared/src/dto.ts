@@ -720,8 +720,25 @@ export interface PlanUsageSnapshot {
   /** Antigravity only: the Google account's quota buckets from the runner's `/usage` probe
    *  (docs/antigravity-runtime-contract.md §16.6), flattened across agy's model groups. */
   buckets?: PlanUsageBucket[];
+  /** Antigravity only: why the account's latest `/usage` read gave no buckets — agy ended it without
+   *  Google's answer (PlanUsageReadError). Never beside `buckets`; absent from older runners. */
+  readError?: PlanUsageReadError;
   /** ISO-8601 when the runner fetched this. */
   fetchedAt?: string;
+}
+
+/**
+ * A quota read that ended without an answer, as the runner reports it for an Antigravity account: the
+ * account stays signed in (Google did not refuse it), and the page says why its quota is missing
+ * instead of "No quota reported".
+ */
+export interface PlanUsageReadError {
+  /** agy's own error, its first line, at most 300 characters. */
+  message: string;
+  /** Whether it reads as the machine not reaching Google (connection cut, refused, timed out, a proxy). */
+  network: boolean;
+  /** ISO-8601 when the read was tried. */
+  at: string;
 }
 
 /**
@@ -4027,7 +4044,7 @@ export interface ClaimedSession {
   sessionUuid: string;
   /** Provider-neutral runtime session/thread id. For Claude this mirrors sessionUuid. */
   runtimeSessionId?: string;
-  /** The seed-from-record flag (migration 2311): the session was moved by handoff and its new conversation has not
+  /** The seed-from-record flag (migration 2312): the session was moved by handoff and its new conversation has not
    *  taken the handoff yet. The runner starts the engine's new-session path whatever `runtimeSessionId` names, and
    *  opens that conversation's first prompt with Orbit's record of the old one (runner session_handoff.go). Absent on
    *  every other claim. */

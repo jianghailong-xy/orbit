@@ -981,7 +981,6 @@ struct MacWikiReviewPage: View {
     var now: Date = Date()
     var busy = false
     var actions = WikiReviewActions()
-    var spaceNames: [String: String] = [:]
 
     @State private var tab: WikiLogic.ReviewTab = .all
 
@@ -1033,8 +1032,7 @@ struct MacWikiReviewPage: View {
                     VStack(spacing: 14) {
                         ForEach(shown) { card in
                             WikiReviewCard(card: card, entry: card.op.entryId.flatMap(entry),
-                                           now: now, busy: busy, actions: actions,
-                                           spaceName: spaceNames[card.changeset.spaceId ?? ""])
+                                           now: now, busy: busy, actions: actions)
                         }
                     }
                 }

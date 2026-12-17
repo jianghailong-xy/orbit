@@ -32,12 +32,22 @@ data class TaskLinkRef(val id: String, val reference: String)
 object TaskLinkPlacement {
     private val loneReference = Regex("^\\[([^\\]]*)\\]\\((orbit-(?:task|session|project|list|wiki):[^)\\s]+)\\)$")
 
-    /** The task a block names when it is nothing but a reference to one; null for anything else, and for another kind. */
-    fun loneTask(text: String): TaskLinkRef? {
+    /** The task a block names when it is nothing but a reference to one; null for anything else, and for another kind. A task in
+     *  [shown] (canonical ids) is null too: a "Create task" row above already draws its card (docs/mocks/task-create-card, A), so
+     *  the reply's own link to it stays a link. */
+    fun loneTask(text: String, shown: Set<String> = emptySet()): TaskLinkRef? {
         val destination = loneReference.matchEntire(text.trim())?.groupValues?.get(2) ?: return null
         if (!destination.startsWith("orbit-task:")) return null
         val id = ObjectId.canonical(destination.substringAfter(':')) ?: return null
+        if (id in shown) return null
         return TaskLinkRef(id, destination)
+    }
+
+    /** The tasks an Orbit create wrote, from its receipt's links (`ToolReceiptLinks`): drawn under its "Create task" row
+     *  (docs/mocks/task-create-card, A). A link to another kind has no card here. */
+    fun created(links: List<String>): List<TaskLinkRef> = links.mapNotNull { link ->
+        if (!link.startsWith("orbit-task:")) return@mapNotNull null
+        ObjectId.canonical(link.substringAfter(':'))?.let { TaskLinkRef(it, link) }
     }
 
     /** One thing a run of items is drawn as: an item as it was, a task card alone, or two or more task cards in a row as one list. */
@@ -66,17 +76,18 @@ object TaskLinkPlacement {
 
     /** "Show both languages", interleaved (web `InterleavedReply`): an item or a paragraph whose translation is nothing but a task
      * reference is a card — drawn with no bullet — and two or more in a row are one list, drawn once with no originals under it. */
-    fun interleaved(pairs: List<Translation.BilingualPair>): List<Run<Translation.BilingualPair>> = runs(pairs) { pair ->
-        if (pair.kind == Translation.BlockKind.ITEM || pair.kind == Translation.BlockKind.PARAGRAPH) loneTask(pair.text) else null
-    }
+    fun interleaved(pairs: List<Translation.BilingualPair>, shown: Set<String> = emptySet()): List<Run<Translation.BilingualPair>> =
+        runs(pairs) { pair ->
+            if (pair.kind == Translation.BlockKind.ITEM || pair.kind == Translation.BlockKind.PARAGRAPH) loneTask(pair.text, shown) else null
+        }
 
     /** A message's blocks: each top-level paragraph that is nothing but a task reference is a card, read off the paragraph's own
      * source ([source] is what was parsed, with block source spans), so `[a](orbit-task:x "t")` or `<orbit-task:x>` stay links. */
-    fun blocks(nodes: List<Node>, source: String): List<Run<Node>> = runs(nodes) { node ->
+    fun blocks(nodes: List<Node>, source: String, shown: Set<String> = emptySet()): List<Run<Node>> = runs(nodes) { node ->
         if (node !is Paragraph || node.sourceSpans.isEmpty()) return@runs null
         loneTask(node.sourceSpans.joinToString("\n") { span ->
             source.substring(span.inputIndex.coerceIn(0, source.length), (span.inputIndex + span.length).coerceIn(0, source.length))
-        })
+        }, shown)
     }
 }
 
@@ -245,6 +256,12 @@ class TaskLinkCards(private val fetch: suspend (List<String>) -> JsonArray,
 /** The conversation view's task cards; null outside one, where a task reference stays the link it is (the web draws cards only
  * inside a session view too). */
 val LocalTaskLinkCards = staticCompositionLocalOf<TaskLinkCards?> { null }
+
+/** The tasks this conversation's create rows draw as cards ([ids], canonical), and where a row adds what it read off a result it
+ *  loaded whole ([note]): a reply's lone link to one of them stays a link rather than drawing the card twice. */
+class CreatedTasks(val ids: Set<String>, val note: (List<String>) -> Unit)
+
+val LocalCreatedTasks = compositionLocalOf<CreatedTasks?> { null }
 
 /** Reads what the cards registered — what a frame registered in one request — and everything again whenever [refreshKey] moves. */
 @Composable

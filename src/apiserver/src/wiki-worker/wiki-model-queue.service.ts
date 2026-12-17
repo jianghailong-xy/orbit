@@ -285,6 +285,15 @@ export class WikiModelRequestQueue implements OnApplicationBootstrap, OnModuleDe
       await this.announce(claim.id);
       return;
     }
+    if (error.kind === 'retryable' && error.failure === 'stream' && claim.attempts + 1 >= WIKI_MODEL_QUEUE.streamServerErrorMaxAttempts) {
+      // The server kept failing the call mid-stream: tried its bounded number of times, the request ends here, still classed
+      // retryable — the platform's, not the work's — so its job ends just this request's piece of work, or fails as infra.
+      await failWikiModelRequest(this.prisma, {
+        id: claim.id, generation: claim.leaseGeneration, error: error.message, errorKind: 'retryable', httpStatus: error.status,
+      });
+      await this.announce(claim.id);
+      return;
+    }
     if (error.kind === 'retryable') {
       await retryWikiModelRequest(this.prisma, {
         id: claim.id, generation: claim.leaseGeneration, error: error.message, errorKind: 'retryable', httpStatus: error.status,

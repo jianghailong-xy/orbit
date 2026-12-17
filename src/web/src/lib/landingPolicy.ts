@@ -425,9 +425,12 @@ export function candidateDurationLabel(
   return formatDurationSeconds((end - start) / 1000);
 }
 
+export function quietMinutes(quietSeconds: number | null | undefined): number {
+  return quietSeconds != null && quietSeconds > 0 ? Math.max(1, Math.round(quietSeconds / 60)) : 15;
+}
+
 export function quietLivenessLabel(quietSeconds: number | null | undefined): string {
-  const minutes = quietSeconds != null && quietSeconds > 0 ? Math.max(1, Math.round(quietSeconds / 60)) : 15;
-  return INLINE_LANDING_COPY.QUIET_FOR(minutes);
+  return INLINE_LANDING_COPY.QUIET_FOR(quietMinutes(quietSeconds));
 }
 
 export function shortSha(sha: string | null | undefined): string | null {
@@ -591,6 +594,8 @@ export function ownerReviewStagePills(candidate: ProjectLandingCandidateDto, mod
  *  lock checks it across Web, OrbitKit and Android. */
 export const COMPACT_LANDING_COPY = {
   ANSWER: 'Answer',
+  /** The compact card's quiet badge (board landing-card-compact-popup, H3). */
+  QUIET_NO_OUTPUT: (minutes: number): string => `Quiet · no output for ${Math.max(1, minutes)}m`,
 } as const;
 
 /** 5-stage progress strip for `InlineLandingCard` (§11.3): Prepare → Plan → Verify → Judge → Land/Approve. */

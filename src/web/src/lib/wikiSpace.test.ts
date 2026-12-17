@@ -9,7 +9,6 @@ import {
   readWikiLastSpace,
   wikiDefaultSpace,
   wikiProposalsBanner,
-  wikiProposalsWaiting,
   wikiSpaceNames,
   wikiSpaceOption,
   wikiWaiting,
@@ -39,7 +38,6 @@ interface Fixture {
     spaces: Row[];
     current: string;
     waiting: number;
-    proposals: number;
     banner: string | null;
     options: string[];
   }>;
@@ -84,20 +82,22 @@ describe('what waits on the owner', () => {
     it(one.name, () => {
       const names = wikiSpaceNames(one.spaces);
       expect(wikiWaiting(one.spaces)).toBe(one.waiting);
-      expect(wikiProposalsWaiting(one.spaces)).toBe(one.proposals);
-      expect(wikiProposalsBanner(one.spaces, one.current, names)).toBe(one.banner);
+      expect(wikiProposalsBanner(one.spaces, one.current)).toBe(one.banner);
       expect(one.spaces.map((space) => wikiSpaceOption(names.get(space.id)!, space))).toEqual(one.options);
     });
   }
 
-  it('counts every proposal and every thing a plan waits on, and the first banner the proposals alone', () => {
+  it('counts every space in the number, and only the current space’s proposals in the first banner', () => {
     // At least two spaces, one of them with its plan waiting — the case criterion 4 names.
     const both = shared.waiting.filter((one) => one.spaces.length > 1 && one.spaces.some((space) => (space.planWaiting ?? 0) > 0));
     expect(both.length).toBeGreaterThan(0);
     for (const one of both) {
       expect(one.waiting).toBe(one.spaces.reduce((sum, space) => sum + space.pendingOps + (space.planWaiting ?? 0), 0));
-      expect(one.proposals).toBe(one.spaces.reduce((sum, space) => sum + space.pendingOps, 0));
-      expect(one.waiting).toBeGreaterThan(one.proposals);
+    }
+    // Each space is reviewed in its own Review (owner, 2026-12-17): another space's proposals are in no banner here.
+    for (const one of shared.waiting) {
+      const here = one.spaces.find((space) => space.id === one.current)!.pendingOps;
+      expect(one.banner === null ? 0 : Number.parseInt(one.banner, 10)).toBe(here);
     }
   });
 });

@@ -4032,9 +4032,13 @@ test('the ledger stays append-only, and every later migration is accounted for',
       // columns, which no preserved trigger reads; `session` is not a preserved relation, and no `task`, ledger table,
       // trigger, function or DONE fence is named.
       '2310_abandoned_checkout_discard_unqueue',
-      // 2311 adds the nullable `session.seed_from_record` (a session moved by handoff). No row is written, and no
+      // 2311 widens `wiki_changeset_op_answered_by_op_chk` (0488) to admit answered_by 'research' on a spot check, which an
+      // Automatic space's maintenance now settles itself. Catalog-only: DROP IF EXISTS + ADD NOT VALID + VALIDATE, no row
+      // written, and no `task`, preserved relation, trigger, function, or DONE fence is named.
+      '2311_wiki_spot_check_answered_by',
+      // 2312 adds the nullable `session.seed_from_record` (a session moved by handoff). No row is written, and no
       // task, preserved relation, trigger, function, or DONE fence is named.
-      '2311_session_seed_from_record'],
+      '2312_session_seed_from_record'],
 
     'a later migration exists; re-read it before trusting the assertions above');
   // Stated rather than described: 0230's fence differs from 0228's by exactly one added lane.

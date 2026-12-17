@@ -529,7 +529,7 @@ public enum InlineLandingCopy {
             return .plain([tree.map { "candidate tree \($0)" }, "\(nothingPushedPrefix) \(branch)"]
                 .compactMap { $0 }.joined(separator: " · "))
         default:
-            if candidate.quiet { return .quiet(quietLabel(seconds: candidate.quietSeconds)) }
+            if candidate.quiet { return .quiet(CompactLandingCopy.quietNoOutput(seconds: candidate.quietSeconds)) }
             let running = steps.filter { $0.status == .running }
             if let first = running.first {
                 return .running(name: first.name, duration: stepDuration(first, now: now), more: running.count - 1)
@@ -645,6 +645,10 @@ public enum OwnerReviewLandingCopy {
 /// Web `COMPACT_LANDING_COPY`: the compact chat card's own words (board landing-card-compact-popup).
 public enum CompactLandingCopy {
     public static let answer = "Answer"
+    /// The compact card's quiet badge (board landing-card-compact-popup, H3).
+    public static func quietNoOutput(seconds: Int?) -> String {
+        "Quiet · no output for \(max(1, (seconds ?? 900) / 60))m"
+    }
 }
 
 /// Who an `AWAITING_OWNER` candidate is in front of, as the card draws it (web `OwnerReviewMode`):

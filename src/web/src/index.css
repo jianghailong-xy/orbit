@@ -4039,6 +4039,10 @@ button.toast--pill:focus-visible {
   text-overflow: ellipsis;
   white-space: nowrap;
 }
+.bg-shell-goto {
+  align-self: flex-start;
+  font-size: 12px;
+}
 /* The Tasks card (SessionCreatedTasksStrip.tsx) sits in the tray's shell above; these are
    only what a task list adds to it. Collapsed, the title never wraps and stays whole: beside a lone
    task's name the name truncates, beside the band (`N running · <task>`, `<total> · <task>`) the
@@ -6948,6 +6952,96 @@ button.toast--pill:focus-visible {
   font-size: 12px;
   font-weight: 600;
   line-height: 18px;
+}
+/* A folder opened in place (board docs/mocks/session-folder-expand/03-web ①): the 24px triangle before the
+   icon opens it, the rest of the row still opens its page. Its rows are the list's own session and project
+   rows, moved in so their icon sits under the folder's and their title under its name. */
+.session-folder-toggle {
+  display: inline-flex;
+  flex: none;
+  align-items: center;
+  justify-content: center;
+  width: 24px;
+  height: 24px;
+  margin-right: -8px;
+  padding: 0;
+  border: 0;
+  border-radius: 5px;
+  background: none;
+  color: var(--text-4);
+  font-size: 9px;
+  cursor: pointer;
+}
+.session-folder-toggle .anticon {
+  transition: transform 0.15s ease;
+}
+.session-folder-row.expanded .session-folder-toggle .anticon {
+  transform: rotate(90deg);
+}
+.session-folder-toggle:focus-visible {
+  outline: 2px solid var(--brand);
+  outline-offset: 1px;
+}
+/* The open chat is in this folder, folded away: the row says so faintly, under focus, hover and a drop. */
+.session-folder-row.holds-active:not(:focus-visible):not(.drop-target):not(.menu-open) {
+  background: var(--brand-tint);
+  --row-bg: var(--brand-tint);
+}
+.session-folder-preview .session-row {
+  padding-left: 36px;
+}
+.session-folder-note {
+  display: flex;
+  align-items: center;
+  min-height: 32px;
+  padding: 0 8px 0 64px;
+  font-size: 13px;
+  color: var(--text-4);
+}
+.session-folder-note.failed {
+  color: var(--error);
+}
+.session-folder-skeleton {
+  flex: 1;
+  max-width: 180px;
+  height: 8px;
+  border-radius: 4px;
+  background: var(--bg-hover);
+}
+.session-folder-retry,
+.session-folder-show-all {
+  padding: 0;
+  border: 0;
+  background: none;
+  color: var(--brand);
+  font: inherit;
+  cursor: pointer;
+}
+.session-folder-retry {
+  margin-left: 8px;
+}
+.session-folder-show-all {
+  display: flex;
+  align-items: center;
+  gap: 4px;
+  width: 100%;
+  height: 36px;
+  padding-left: 64px;
+  border-bottom: 1px solid var(--bg-hover);
+  font-size: 13px;
+}
+.session-folder-show-all .anticon {
+  font-size: 9px;
+}
+.session-folder-show-all:focus-visible {
+  outline: none;
+  background: var(--bg-hover);
+}
+@media (hover: hover) {
+  .session-folder-toggle:hover {
+    background: var(--bg-hover-strong);
+    color: var(--text-1);
+  }
 }
 /* The trailing slot: the chevron at rest, the folder's ⋯ in its place on hover or while its menu
    is open. On touch there is no hover, and the folder's page carries the same ⋯. */
@@ -12683,12 +12777,44 @@ button.chat-jump-start:focus-visible {
   border-radius: 7px;
   background: var(--bg-subtle);
   color: var(--text-1);
-  font-family: ui-monospace, SFMono-Regular, Menlo, monospace;
   font-size: 19px;
+  text-align: center;
+  position: relative;
+}
+/* The code alone carries the code's type, and selecting it takes the code, not its button's label. */
+.rsi-usercode-text {
+  font-family: ui-monospace, SFMono-Regular, Menlo, monospace;
   font-weight: 600;
   letter-spacing: 2px;
-  text-align: center;
   user-select: all;
+}
+/* At the box's right edge, beside what it copies; quiet until hovered, green for a moment after. */
+.rsi-usercode-copy {
+  position: absolute;
+  top: 50%;
+  right: 6px;
+  transform: translateY(-50%);
+  display: inline-flex;
+  align-items: center;
+  gap: 5px;
+  padding: 3px 8px;
+  border: 1px solid transparent;
+  border-radius: 6px;
+  background: transparent;
+  color: var(--text-2);
+  font-family: inherit;
+  font-size: 12px;
+  font-weight: 500;
+  cursor: pointer;
+  user-select: none;
+}
+.rsi-usercode-copy:hover {
+  border-color: var(--border);
+  background: var(--bg-hover);
+  color: var(--brand);
+}
+.rsi-usercode-copy.rsi-usercode-copied {
+  color: var(--success);
 }
 .rsi-form {
   display: flex;
@@ -13738,6 +13864,17 @@ button.chat-jump-start:focus-visible {
 }
 .chat-subagent .chat-subagent-waiting {
   padding: 4px 0 2px;
+}
+/* What a create wrote, under its row (docs/mocks/task-create-card, A): lined up with the row's label
+   (10px padding, the caret's 10px, the 22px icon and two 8px gaps). */
+.chat-tool-created {
+  padding: 0 10px 6px 58px;
+}
+.chat-tool-created > :first-child {
+  margin-top: 0;
+}
+.chat-tool-created > :last-child {
+  margin-bottom: 0;
 }
 .chat-subagent-sync {
   display: flex;
@@ -25936,6 +26073,13 @@ button.chat-jump-start:focus-visible {
   gap: 10px;
   margin-bottom: 12px;
 }
+.feishu-agent-code-entry {
+  margin-top: 8px;
+}
+.feishu-inline-fix {
+  margin-top: 0;
+  font-size: inherit;
+}
 .feishu-stepper-wrap {
   margin-bottom: 16px;
 }
@@ -29808,11 +29952,6 @@ button.project-open-item-action:disabled {
 .wk-prop .approval-head a { color: var(--brand); text-decoration: none; font-weight: 600; }
 .wk-prop .approval-head .kind { color: var(--text-1); font-weight: 600; }
 .wk-prop .approval-head .age { margin-left: auto; color: var(--text-3); font-weight: 400; white-space: nowrap; }
-/* Review across every space names each card's space first; one space's Review does not repeat it. */
-.rv-space { display: inline-block; flex-shrink: 0; max-width: 160px; padding: 0 8px; border-radius: 10px; background: var(--fill-muted);
-            font-size: 12px; font-weight: 500; line-height: 20px; color: var(--text-2); white-space: nowrap; overflow: hidden;
-            text-overflow: ellipsis; vertical-align: middle; }
-.rv-handled-row .rv-space { margin-bottom: 3px; }
 /* A challenge's question (contract `reviewModes.challenge.question`): the AskUserQuestion card's look, with what the agent
    found and the answer it suggests first; one press sends an answer. */
 .wk-question { margin: 0 0 10px; }

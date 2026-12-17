@@ -743,6 +743,34 @@ export function OrbitLinkCardNode(props: {
 }
 
 /**
+ * What an Orbit create wrote, under its "Create task" row (docs/mocks/task-create-card, A): one card,
+ * or one list for several tasks, read through the conversation's cards like a link in a reply.
+ */
+export function OrbitLinkCreated({ links }: { links: OrbitLinkRef[] }) {
+  const cards = useContext(OrbitLinkCardsCtx);
+  useEffect(() => {
+    for (const link of links) cards?.register(link);
+  }, [cards, links]);
+  if (!cards || links.length === 0) return null;
+  if (links.length > 1 && links.every((link) => link.target.kind === 'task')) {
+    return <OrbitLinkGroup links={links} previewFor={cards.previewFor} stateWord={cards.stateWord} />;
+  }
+  return (
+    <>
+      {links.map((link) => (
+        <OrbitLinkCard
+          key={linkKey(link.target)}
+          link={link}
+          preview={cards.previewFor(link)}
+          host={cards.host}
+          stateWord={cards.stateWord}
+        />
+      ))}
+    </>
+  );
+}
+
+/**
  * Two or more task cards in a row, as one list (docs/mocks/task-link-card/board.png, B): a header with
  * the project when every row shares it and the count, then one row per task — its state's glyph, the
  * title, the facts under it, the state's word and the time on the right. Pure, like the card.

@@ -1,0 +1,44 @@
+// A folder opened in place on the workspace's own list (board docs/mocks/session-folder-expand/02-board):
+// its first few sessions under its row, and which folders are open, remembered on this device.
+
+/** How many of a folder's sessions show under its open row on the web; more than this, and the last row
+ *  is Show all. */
+export const FOLDER_PREVIEW_CAP = 5;
+
+/**
+ * The rows an open folder shows, in `rows`' order (the folder page's) except that the ones waiting on
+ * you come first. The open one is never cut off: past the cap it takes the last place. Nothing else
+ * moves, so opening a row doesn't move it under the pointer.
+ */
+export function folderPreview<T extends { id: string }>(
+  rows: readonly T[],
+  needsYou: (row: T) => boolean,
+  selectedId: string | null,
+  cap = FOLDER_PREVIEW_CAP,
+): T[] {
+  const ordered = [...rows.filter(needsYou), ...rows.filter((row) => !needsYou(row))];
+  const shown = ordered.slice(0, cap);
+  const open = selectedId ? ordered.slice(cap).find((row) => row.id === selectedId) : undefined;
+  return open ? [...shown.slice(0, cap - 1), open] : shown;
+}
+
+const storeKey = (workspaceId: string): string => `orbit.sessionFolders.open.${workspaceId}`;
+
+/** The folders open on `workspaceId`'s list on this device; none until one is opened. */
+export function readOpenFolders(workspaceId: string): Set<string> {
+  try {
+    const ids: unknown = JSON.parse(localStorage.getItem(storeKey(workspaceId)) ?? '[]');
+    return new Set(Array.isArray(ids) ? ids.filter((id): id is string => typeof id === 'string') : []);
+  } catch {
+    return new Set();
+  }
+}
+
+export function writeOpenFolders(workspaceId: string, open: ReadonlySet<string>): void {
+  try {
+    if (open.size) localStorage.setItem(storeKey(workspaceId), JSON.stringify([...open]));
+    else localStorage.removeItem(storeKey(workspaceId));
+  } catch {
+    // Private mode: the folders stay open for this page.
+  }
+}

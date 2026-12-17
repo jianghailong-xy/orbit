@@ -1071,7 +1071,15 @@ fun SessionReader(app: OrbitApplication, handle: SessionHandle, route: OrbitRout
     // A notice's `Open in Sandboxes ›`: the tray opens on that sandbox and marks it for a moment.
     var sandboxReveal by remember(route.id) { mutableStateOf<SandboxReveal?>(null) }
     val revealSandbox: (String) -> Unit = { id -> sessionSandboxes[ObjectId.toPublic(id)]?.let { sandboxReveal = SandboxReveal(it.id) } }
-    CompositionLocalProvider(LocalRevealSandbox provides revealSandbox, LocalMainCheckoutResults provides mainCheckoutResults, LocalReaderResources provides resources, LocalTaskLinkCards provides taskLinks, LocalShownOriginals provides shownOriginals, LocalTaskActivity provides taskActivity, LocalSteerDeliveries provides steerDeliveries, LocalSessionSandboxes provides sessionSandboxes,
+    // The tasks the create rows draw, so a reply's own link to one is not a second card: read off the loaded results, plus what a
+    // row read off a result it loaded whole.
+    val seededCreated = remember(state.window.events) { createdTaskIds(state.window.events) }
+    var lateCreated by remember(route.id) { mutableStateOf(emptySet<String>()) }
+    val createdTasks = remember(seededCreated, lateCreated) {
+        val ids = seededCreated + lateCreated
+        CreatedTasks(ids) { added -> if (!ids.containsAll(added)) lateCreated = lateCreated + added }
+    }
+    CompositionLocalProvider(LocalCreatedTasks provides createdTasks, LocalRevealSandbox provides revealSandbox, LocalMainCheckoutResults provides mainCheckoutResults, LocalReaderResources provides resources, LocalTaskLinkCards provides taskLinks, LocalShownOriginals provides shownOriginals, LocalTaskActivity provides taskActivity, LocalSteerDeliveries provides steerDeliveries, LocalSessionSandboxes provides sessionSandboxes,
         LocalSessionConsole provides console, LocalMainCheckout provides mainCheckout, LocalWatchTargetNames provides targetNames, LocalAnsweredQuestions provides answeredQuestions, LocalStartConfirmations provides startConfirmations,
         LocalRevealItemCard provides revealItemCard, LocalExchangeTree provides exchangeTree, LocalSubagentRuns provides subagentRuns,
         LocalSubagentStopAction provides stopSubagentAction,
