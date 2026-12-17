@@ -100,12 +100,13 @@ final class MacPagePanelTopReachWiringTests: XCTestCase {
                 && macShell.contains(".frame(minWidth: 0, maxWidth: .infinity, maxHeight: .infinity, alignment: .leading)\n                .ignoresSafeArea(.container, edges: .top)"),
             "macOS shell HStack ignores top safe area so the clipped sidebar container starts at y=0"
         )
+        let toggleRange = try XCTUnwrap(macShell.range(of: "SidebarToggleButton(collapsed: !sidebarOpen) { toggleMacSidebar() }"))
+        let viewerRange = try XCTUnwrap(macShell.range(of: "DriveFileViewer(model: drive)"))
         XCTAssertTrue(
-            macShell.contains("if !sidebarOpen && !railShown && !macSidebarPeek {")
-                && macShell.contains("SidebarToggleButton(collapsed: true) { toggleMacSidebar() }")
+            toggleRange.upperBound < viewerRange.lowerBound
                 && macShell.contains("MacChromeLayout.toggleLeading(fullScreen: macWindowFullScreen)")
                 && macShell.contains("MacChromeLayout.toggleTopY"),
-            "macOS shell anchors the reopen sidebar toggle at center_y = 30pt only while collapsed to 0pt (Settings) and not peeking"
+            "macOS shell anchors one stationary SidebarToggleButton at center_y = 30pt below DriveFileViewer"
         )
         XCTAssertTrue(
             main.contains("withAnimation(macSidebarToggleAnimation)")
@@ -249,21 +250,20 @@ final class MacPagePanelTopReachWiringTests: XCTestCase {
         )
         XCTAssertTrue(
             brandRow.contains("@Environment(\\.macWindowFullScreen)")
-                && brandRow.contains(".padding(.leading, OrbitTextScale.points(16))"),
-            "SidebarBrandRow must adapt between windowed and fullscreen with the brand lockup at the natural 16pt leading inset scaled with text"
+                && brandRow.contains("MacChromeLayout.toggleLeadingFullScreen + MacChromeLayout.toggleSize + 8")
+                && brandRow.contains("OrbitTextScale.points(16)"),
+            "SidebarBrandRow must adapt between windowed and fullscreen with the brand lockup clearing the stationary toggle in fullscreen"
         )
         XCTAssertTrue(
             brandRow.contains(".frame(height: MacChromeLayout.sidebarTopRowHeight)")
                 && brandRow.contains(".padding(.top, 8)"),
             "SidebarBrandRow keeps the window-chrome row at 8pt + 44pt = 52pt at default text size (center_y = 30pt, body starts at y = 52pt) without growing with text"
         )
-        let searchRange = try XCTUnwrap(brandRow.range(of: "SidebarSearchButton { model.searchOpen = true }"))
-        let toggleRange = try XCTUnwrap(brandRow.range(of: "SidebarToggleButton(collapsed: isSidebarCollapsed, action: onToggleSidebar)"))
         XCTAssertTrue(
-            searchRange.upperBound < toggleRange.lowerBound
-                && brandRow.contains("HStack(spacing: MacChromeLayout.sidebarTopBarActionGap)")
+            brandRow.contains("SidebarSearchButton { model.searchOpen = true }")
+                && !brandRow.contains("SidebarToggleButton")
                 && brandRow.contains(".padding(.trailing, MacChromeLayout.sidebarTopBarTrailingInset)"),
-            "SidebarBrandRow places SidebarToggleButton immediately to the right of SidebarSearchButton at the trailing edge"
+            "SidebarBrandRow keeps SidebarSearchButton at the trailing edge without a duplicate SidebarToggleButton"
         )
 
         let login = try repoSource("src/macos/OrbitApp/Sources/OrbitApp/Views/LoginView.swift")
@@ -282,10 +282,9 @@ final class MacPagePanelTopReachWiringTests: XCTestCase {
         let settings = try repoSource("src/macos/OrbitApp/Sources/OrbitApp/Views/SettingsMacShell.swift")
         XCTAssertTrue(
             settings.contains(".macWindowBarHead(leading: side, leftmost: true)")
-                && settings.contains("SidebarToggleButton(collapsed: isSidebarCollapsed, action: onToggleSidebar)")
-                && settings.contains(".frame(height: MacChromeLayout.panelHeaderHeight)")
-                && settings.contains(".padding(.top, MacChromeLayout.windowBarTop)"),
-            "SettingsMacShell must adapt collapsed leading clearance to fullscreen and align SidebarToggleButton in the 52pt top chrome band"
+                && !settings.contains("SidebarToggleButton")
+                && settings.contains("MacChromeLayout.sidebarTopBarHeight"),
+            "SettingsMacShell must adapt collapsed leading clearance to fullscreen and reserve the 52pt top chrome band without a duplicate SidebarToggleButton"
         )
     }
 

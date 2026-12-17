@@ -34,9 +34,7 @@ final class SettingsMacNav {
 /// OrbitKit has no calls for them: Integrations → Feishu, and Connect a provider (task 357IEEfGVGpReQ3DaE6ob).
 struct SettingsMacSidebar: View {
     @Environment(AppModel.self) private var model
-    @Environment(\.macSidebarCollapsed) private var isSidebarCollapsed
     let nav: SettingsMacNav
-    var onToggleSidebar: () -> Void = { NotificationCenter.default.post(name: .orbitToggleMacSidebar, object: nil) }
     @State private var addingRunner = false
     @State private var hoveringMachines = false
     @State private var hoveringProfile = false
@@ -44,16 +42,10 @@ struct SettingsMacSidebar: View {
     var body: some View {
         @Bindable var nav = nav
         VStack(alignment: .leading, spacing: 0) {
-            // Top 52pt chrome band (8pt top offset + 44pt row -> center_y = 30pt): aligns the sidebar
-            // toggle to the same top-right edge as `SidebarBrandRow` and keeps "Back to Orbit" at y = 52pt.
-            HStack(spacing: 0) {
-                Spacer(minLength: 0)
-                SidebarToggleButton(collapsed: isSidebarCollapsed, action: onToggleSidebar)
-            }
-            .padding(.leading, 16)
-            .padding(.trailing, MacChromeLayout.sidebarTopBarTrailingInset)
-            .frame(height: MacChromeLayout.panelHeaderHeight)
-            .padding(.top, MacChromeLayout.windowBarTop)
+            // Top 52pt chrome band (8pt top offset + 44pt row -> center_y = 30pt): reserves room for the
+            // traffic lights and the shell-level sidebar toggle, and keeps "Back to Orbit" at y = 52pt.
+            Color.clear
+                .frame(height: MacChromeLayout.sidebarTopBarHeight)
 
             Button { model.selectedSection = nav.back } label: {
                 Label("Back to Orbit", systemImage: "chevron.left")

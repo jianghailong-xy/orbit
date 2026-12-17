@@ -9,10 +9,8 @@ import OrbitKit
 /// whenever the sidebar is collapsed outside Settings (board docs/mocks/macos-collapsed-rail Ⓐ).
 struct CollapsedSidebarRail: View {
     @Environment(AppModel.self) private var model
-    @Environment(\.macWindowFullScreen) private var isFullScreen
     /// The web's 56pt, windowed and fullscreen alike (`MacChromeLayout.railWidth`).
     var width: CGFloat = OrbitTokens.Sidebar.collapsedWidth
-    var onToggleSidebar: () -> Void = {}
     /// The workspace whose settings its avatar's right-click menu opened.
     @State private var editingWorkspace: Agent?
     @State private var opensAddMachine = false
@@ -52,22 +50,13 @@ struct CollapsedSidebarRail: View {
         let activeAgentID = CollapsedRailLogic.selectedAgentID(for: selection)
 
         VStack(spacing: 0) {
-            // The top 52pt band: the traffic lights sit there on the rail's canvas when windowed, so Show Sidebar is
-            // the rail's first item below it; in fullscreen the band is empty and holds the button on the
-            // center_y = 30pt horizon, where the web's collapsed brand row has it.
-            ZStack(alignment: .top) {
-                if isFullScreen {
-                    CollapsedRailToggleItem(action: onToggleSidebar)
-                        .padding(.top, MacChromeLayout.horizonCenterY - OrbitTokens.Sidebar.railItemSize / 2)
-                }
-            }
-            .frame(maxWidth: .infinity)
-            .frame(height: OrbitTokens.Sidebar.brandHeight)
+            // The top 52pt band: the traffic lights and the shell-level sidebar toggle sit on the grey window bar
+            // above the rail; the rail's own items begin at y = 52pt.
+            Color.clear
+                .frame(maxWidth: .infinity)
+                .frame(height: OrbitTokens.Sidebar.brandHeight)
             ScrollView(.vertical) {
                 VStack(spacing: OrbitTextScale.points(4)) {
-                    if !isFullScreen {
-                        CollapsedRailToggleItem(action: onToggleSidebar)
-                    }
 
                     ForEach(sections) { row in
                         let selected = activeSection == row.section
@@ -171,31 +160,6 @@ struct CollapsedSidebarRail: View {
                 }
             }
         }
-    }
-}
-
-/// The rail's Show Sidebar button (the web's `.tp-collapse-btn` in the collapsed brand row), sized as a rail item.
-struct CollapsedRailToggleItem: View {
-    let action: () -> Void
-    @State private var hovering = false
-
-    var body: some View {
-        Button(action: action) {
-            Image(systemName: "sidebar.leading")
-                .font(.orbitSidebarIcon)
-                .foregroundStyle(hovering ? OrbitTokens.Palette.text1 : OrbitTokens.Palette.text3)
-                .frame(width: OrbitTokens.Sidebar.railItemSize, height: OrbitTokens.Sidebar.railItemSize)
-                .background(
-                    RoundedRectangle(cornerRadius: OrbitTokens.Radius.railItem, style: .continuous)
-                        .fill(hovering ? OrbitTokens.Palette.bgHover : Color.clear)
-                )
-                .contentShape(Rectangle())
-        }
-        .buttonStyle(.plain)
-        .onHover { hovering = $0 }
-        .orbitTooltip("Show Sidebar (⌥⌘S)", side: .trailing)
-        .accessibilityIdentifier("rail-show-sidebar")
-        .accessibilityLabel("Show Sidebar")
     }
 }
 

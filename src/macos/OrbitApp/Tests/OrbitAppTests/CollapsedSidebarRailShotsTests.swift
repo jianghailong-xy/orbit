@@ -47,8 +47,8 @@ final class CollapsedSidebarRailShotsTests: XCTestCase {
     }
 
     /// The collapsed shell on one window bar (project "macOS one window bar", layout A): the web's 56pt rail windowed and
-    /// fullscreen alike, the traffic lights and the column's head on the grey bar (center_y = 30pt), the white card from
-    /// y = 52pt. Windowed, Show Sidebar is the rail's first item under the lights; fullscreen, it is in the top band.
+    /// fullscreen alike, the traffic lights, the stationary `[◧]` toggle and the column's head on the grey bar
+    /// (center_y = 30pt), the white card from y = 52pt.
     private func sampleRailAndPanel(fullScreen: Bool) -> some View {
         let sections: [SidebarSectionRow] = [
             SidebarSectionRow(.projects, waiting: 0),
@@ -70,17 +70,11 @@ final class CollapsedSidebarRailShotsTests: XCTestCase {
         return ZStack(alignment: .topLeading) {
             HStack(spacing: 0) {
                 VStack(spacing: 0) {
-                    ZStack(alignment: .top) {
-                        if fullScreen {
-                            CollapsedRailToggleItem {}
-                                .padding(.top, MacChromeLayout.horizonCenterY - OrbitTokens.Sidebar.railItemSize / 2)
-                        }
-                    }
-                    .frame(maxWidth: .infinity)
-                    .frame(height: OrbitTokens.Sidebar.brandHeight)
+                    Color.clear
+                        .frame(maxWidth: .infinity)
+                        .frame(height: OrbitTokens.Sidebar.brandHeight)
 
                     VStack(spacing: 4) {
-                        if !fullScreen { CollapsedRailToggleItem {} }
                         ForEach(sections) { row in
                             CollapsedRailSectionItem(row: row, selected: false) {}
                         }
@@ -150,6 +144,11 @@ final class CollapsedSidebarRailShotsTests: XCTestCase {
                 .padding(.leading, 14)
                 .padding(.top, MacChromeLayout.horizonCenterY - 6)
             }
+
+            // Stationary shell-level sidebar toggle on the grey window bar
+            SidebarToggleButton(collapsed: true) {}
+                .padding(.leading, MacChromeLayout.toggleLeading(fullScreen: fullScreen))
+                .padding(.top, MacChromeLayout.toggleTopY)
         }
     }
 

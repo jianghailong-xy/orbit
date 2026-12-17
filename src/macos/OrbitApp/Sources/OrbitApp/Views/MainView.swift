@@ -194,7 +194,7 @@ struct MainView: View {
                                 }
                                 .transition(.opacity)
                         } else if railShown {
-                            CollapsedSidebarRail(width: railWidth, onToggleSidebar: toggleMacSidebar)
+                            CollapsedSidebarRail(width: railWidth)
                                 .transition(.opacity)
                         }
                     }
@@ -241,17 +241,16 @@ struct MainView: View {
                     }
                 }
 
-                // Reopen toggle (`[◧]`): shown at the leading edge only while collapsed and not peeking;
-                // when expanded or peeking, `[◧]` lives at the sidebar's top-right edge beside `[🔍]`.
-                // Windowed: x = 78..106pt beside the traffic lights (center_y = 30pt).
-                // Fullscreen (no traffic lights): x = 20..48pt at the leading edge (center_y = 30pt).
-                if !sidebarOpen && !railShown && !macSidebarPeek {
-                    SidebarToggleButton(collapsed: true) { toggleMacSidebar() }
-                        .padding(.leading, MacChromeLayout.toggleLeading(fullScreen: macWindowFullScreen))
-                        .padding(.top, MacChromeLayout.toggleTopY)
-                        .ignoresSafeArea(.container, edges: .top)
-                        .transition(.opacity)
-                }
+                // Stationary shell-level sidebar toggle (`[◧]`) on the grey window bar:
+                // Windowed: x = 75..103pt (8pt clear of zoom button at x = 67pt), center_y = 30pt.
+                // Fullscreen (no traffic lights): x = 14..42pt, center_y = 30pt.
+                // Drawn above Settings' edge-peek drawer so it stays stationary there too, and below
+                // `DriveFileViewer` and `WorkspaceDrawerHost`.
+                SidebarToggleButton(collapsed: !sidebarOpen) { toggleMacSidebar() }
+                    .background(MacWindowBarDragArea(identifier: NSUserInterfaceItemIdentifier("orbit.sidebarToggleDragArea")))
+                    .padding(.leading, MacChromeLayout.toggleLeading(fullScreen: macWindowFullScreen))
+                    .padding(.top, MacChromeLayout.toggleTopY)
+                    .ignoresSafeArea(.container, edges: .top)
 
                 // A Drive file opens over the whole window, as the web's viewer (board drive-mac-video-play, Q2 A).
                 if model.selectedSection == .drive, let drive = model.drive, drive.viewing != nil {
@@ -379,7 +378,7 @@ struct MainView: View {
     @ViewBuilder
     private var macSidebarContent: some View {
         if inSettings {
-            SettingsMacSidebar(nav: settingsNav, onToggleSidebar: toggleMacSidebar)
+            SettingsMacSidebar(nav: settingsNav)
         } else {
             sidebar
         }
@@ -567,7 +566,7 @@ struct MainView: View {
         #if os(iOS)
         NavigationDrawer(close: closeSidebarOverPortrait, live: true, inSidebarColumn: true)
         #else
-        SectionSidebar(onToggleSidebar: toggleMacSidebar)
+        SectionSidebar()
         #endif
     }
 }
@@ -624,7 +623,6 @@ private struct TaskSidebarSyncObserver: View {
 /// server has the wiki on for, as the drawer draws it.
 struct SectionSidebar: View {
     @Environment(AppModel.self) private var model
-    var onToggleSidebar: () -> Void = { NotificationCenter.default.post(name: .orbitToggleMacSidebar, object: nil) }
     @AppStorage("sidebar.workspacesExpanded") private var workspacesExpanded = true
     @AppStorage("sidebar.projectsExpanded") private var projectsExpanded = true
     @AppStorage("sidebar.sharedWithMeExpanded") private var sharedWithMeExpanded = true
@@ -700,7 +698,7 @@ struct SectionSidebar: View {
         return VStack(spacing: 0) {
             // Above the list: in a window (not fullscreen) the toolbar lets the rows draw up into this band, and the
             // later sibling won the clicks, so ◧ and 🔍 landed on the first row instead.
-            SidebarBrandRow(onToggleSidebar: onToggleSidebar)
+            SidebarBrandRow()
                 .zIndex(1)
             ScrollViewReader { proxy in
             VStack(spacing: 0) {
@@ -1068,17 +1066,17 @@ enum MacChromeLayout {
     static let sidebarTopBarActionGap: CGFloat = 4
     /// Trailing inset of the open sidebar's top-bar controls (`[🔍] [◧]`).
     static let sidebarTopBarTrailingInset: CGFloat = 10
-    /// Size and collapsed leading origin of the `[◧]` sidebar toggle button.
+    /// Size and stationary window-bar leading origin of the `[◧]` sidebar toggle button.
     static let toggleSize: CGFloat = 28
-    static let toggleLeadingWindowed: CGFloat = 78
-    static let toggleLeadingFullScreen: CGFloat = 20
+    static let toggleLeadingWindowed: CGFloat = 75
+    static let toggleLeadingFullScreen: CGFloat = 14
     static let toggleTopY: CGFloat = horizonCenterY - toggleSize / 2
     /// Leading clearance inside `MacPagePanel` (which starts at x_window = 8pt when collapsed) so Row 1 of the
     /// leftmost column sits 8pt clear of the stationary `[◧]` button:
-    /// - Windowed collapsed: (78 + 28 + 8) - 8 = 106pt inside the card (x_window = 114pt).
-    /// - Fullscreen collapsed (no traffic lights): (20 + 28 + 8) - 8 = 48pt inside the card (x_window = 56pt).
-    static let collapsedHeaderLeadingWindowed: CGFloat = 106
-    static let collapsedHeaderLeadingFullScreen: CGFloat = 48
+    /// - Windowed collapsed: (75 + 28 + 8) - 8 = 103pt inside the card (x_window = 111pt).
+    /// - Fullscreen collapsed (no traffic lights): (14 + 28 + 8) - 8 = 42pt inside the card (x_window = 50pt).
+    static let collapsedHeaderLeadingWindowed: CGFloat = 103
+    static let collapsedHeaderLeadingFullScreen: CGFloat = 42
     /// Extra width added to the Agents session list column while collapsed in windowed mode so
     /// `< folderName  Open ⌄  ⋯` has comfortable room beside `● ● ●  [◧]` without truncating.
     /// Not needed in fullscreen, where no traffic lights exist and collapsed leading clearance is only 48pt.
@@ -1104,17 +1102,17 @@ enum MacChromeLayout {
 
     /// How far into the panel (from its leading edge) the leftmost column's window-bar row must start to clear the
     /// chrome sharing that column's bar segment:
-    /// - Rail shown, windowed: the traffic lights reach 11pt past the 56pt rail, so the row starts where the
-    ///   collapsed toggle would, x = 78pt (22pt into the panel).
-    /// - Collapsed to 0pt (Settings), the reopen toggle (and the lights when windowed) share the segment:
+    /// - Rail shown, windowed: the stationary toggle sits at x = 75..103pt (reaching 47pt past the 56pt rail), so
+    ///   the row starts 8pt clear of it at x = 111pt (55pt into the panel).
+    /// - Collapsed to 0pt (Settings), the stationary toggle (and the lights when windowed) share the segment:
     ///   `collapsedHeaderLeadingWindowed` / `collapsedHeaderLeadingFullScreen`.
-    /// - Sidebar open, or the rail in fullscreen: nothing to clear.
+    /// - Sidebar open, or the rail in fullscreen (where the 56pt rail already clears the x = 14..42pt toggle): nothing to clear.
     static func windowBarLeadingClearance(railShown: Bool, collapsed: Bool, fullScreen: Bool) -> CGFloat {
         if collapsed {
             return fullScreen ? collapsedHeaderLeadingFullScreen : collapsedHeaderLeadingWindowed
         }
         if railShown && !fullScreen {
-            return toggleLeadingWindowed - railWidth(fullScreen: false)
+            return toggleLeadingWindowed + toggleSize + 8 - railWidth(fullScreen: false)
         }
         return 0
     }
@@ -1141,14 +1139,12 @@ enum MacChromeLayout {
 
 /// Top 52pt chrome band of the macOS sidebar (`8pt` top offset + `44pt` row -> `center_y = 30pt`), aligned with
 /// `MacPagePanel`'s `8pt` inset + `44pt` header band so all three column bodies begin on one `y = 52pt` horizon.
-/// - Windowed: leaves leading space clear for `● ● ●` and places `[🔍] [◧]` together at trailing.
-/// - Fullscreen (no traffic lights): places `OrbitBrandMark` + "Orbit" at the natural `16pt` leading inset
-///   (matching web) and `[🔍] [◧]` together at trailing.
+/// - Windowed: leaves leading space clear for `● ● ●` and the shell-level `[◧]`, and places `[🔍]` at trailing.
+/// - Fullscreen (no traffic lights): places `OrbitBrandMark` + "Orbit" 8pt clear of the shell-level `[◧]` (x = 14..42pt)
+///   and `[🔍]` at trailing.
 private struct SidebarBrandRow: View {
     @Environment(AppModel.self) private var model
     @Environment(\.macWindowFullScreen) private var isFullScreen
-    @Environment(\.macSidebarCollapsed) private var isSidebarCollapsed
-    let onToggleSidebar: () -> Void
 
     var body: some View {
         HStack(spacing: OrbitTokens.Space.sidebarRowGap) {
@@ -1160,12 +1156,11 @@ private struct SidebarBrandRow: View {
                     .foregroundStyle(OrbitTokens.Palette.text1)
             }
             Spacer(minLength: 0)
-            HStack(spacing: MacChromeLayout.sidebarTopBarActionGap) {
-                SidebarSearchButton { model.searchOpen = true }
-                SidebarToggleButton(collapsed: isSidebarCollapsed, action: onToggleSidebar)
-            }
+            SidebarSearchButton { model.searchOpen = true }
         }
-        .padding(.leading, OrbitTextScale.points(16))
+        .padding(.leading, isFullScreen
+                 ? MacChromeLayout.toggleLeadingFullScreen + MacChromeLayout.toggleSize + 8
+                 : OrbitTextScale.points(16))
         .padding(.trailing, MacChromeLayout.sidebarTopBarTrailingInset)
         .frame(height: MacChromeLayout.sidebarTopRowHeight)
         .padding(.top, 8)
@@ -1353,8 +1348,17 @@ final class MacWindowBarDragView: NSView {
 }
 
 private struct MacWindowBarDragArea: NSViewRepresentable {
-    func makeNSView(context: Context) -> MacWindowBarDragView { MacWindowBarDragView() }
-    func updateNSView(_ nsView: MacWindowBarDragView, context: Context) {}
+    var identifier: NSUserInterfaceItemIdentifier? = nil
+
+    func makeNSView(context: Context) -> MacWindowBarDragView {
+        let view = MacWindowBarDragView()
+        view.identifier = identifier
+        return view
+    }
+
+    func updateNSView(_ nsView: MacWindowBarDragView, context: Context) {
+        if nsView.identifier != identifier { nsView.identifier = identifier }
+    }
 }
 
 /// Lets a click on the window bar through AppKit's title bar to a head standing there (`MacWindowBarDragView`); the

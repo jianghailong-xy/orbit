@@ -11,10 +11,11 @@ final class MacChromeLayoutTests: XCTestCase {
         XCTAssertEqual(OrbitTokens.Space.panelGap + MacChromeLayout.panelHeaderHeight, MacChromeLayout.sidebarTopBarHeight)
         XCTAssertEqual(MacChromeLayout.toggleTopY + MacChromeLayout.toggleSize / 2, MacChromeLayout.horizonCenterY)
 
-        // Windowed vs fullscreen collapsed reopen toggle x-origin (no traffic lights in fullscreen)
-        // and open sidebar trailing action spacing (`[🔍] 4pt [◧] · 10pt trailing`).
-        XCTAssertEqual(MacChromeLayout.toggleLeading(fullScreen: false), 78)
-        XCTAssertEqual(MacChromeLayout.toggleLeading(fullScreen: true), 20)
+        // Windowed vs fullscreen stationary toggle x-origin (8pt clear of zoom at x = 67pt; no traffic lights in
+        // fullscreen) and open sidebar trailing action spacing (`[🔍] · 10pt trailing`).
+        XCTAssertEqual(MacChromeLayout.toggleLeading(fullScreen: false), 75)
+        XCTAssertEqual(MacChromeLayout.toggleLeading(fullScreen: true), 14)
+        XCTAssertEqual(MacChromeLayout.toggleLeadingWindowed - MacChromeLayout.trafficLightsMaxX, 8)
         XCTAssertEqual(MacChromeLayout.sidebarTopBarActionGap, 4)
         XCTAssertEqual(MacChromeLayout.sidebarTopBarTrailingInset, 10)
 
@@ -58,16 +59,22 @@ final class MacChromeLayoutTests: XCTestCase {
         XCTAssertEqual(MacChromeLayout.trafficLightsMaxX, 60 + 7)
         XCTAssertLessThan(MacChromeLayout.horizonCenterY + 7, MacChromeLayout.panelTop)
 
-        // The leftmost column's bar row: 22pt into the panel beside the windowed rail (x = 78pt, 11pt clear of the
-        // lights), nothing to clear with the sidebar open or the rail in fullscreen, the toggle's clearance in Settings.
-        XCTAssertEqual(MacChromeLayout.windowBarLeadingClearance(railShown: true, collapsed: false, fullScreen: false), 22)
+        // The leftmost column's bar row: 55pt into the panel beside the windowed rail (x = 111pt, 8pt clear of the
+        // stationary toggle at x = 75..103pt), nothing to clear with the sidebar open or the rail in fullscreen (where
+        // the 56pt rail already clears x = 14..42pt), and the toggle's clearance in Settings.
+        XCTAssertEqual(MacChromeLayout.windowBarLeadingClearance(railShown: true, collapsed: false, fullScreen: false), 55)
         XCTAssertGreaterThan(MacChromeLayout.railWidth(fullScreen: false)
                                 + MacChromeLayout.windowBarLeadingClearance(railShown: true, collapsed: false, fullScreen: false),
                              MacChromeLayout.trafficLightsMaxX)
+        XCTAssertEqual(
+            MacChromeLayout.railWidth(fullScreen: false)
+                + MacChromeLayout.windowBarLeadingClearance(railShown: true, collapsed: false, fullScreen: false),
+            MacChromeLayout.toggleLeadingWindowed + MacChromeLayout.toggleSize + 8
+        )
         XCTAssertEqual(MacChromeLayout.windowBarLeadingClearance(railShown: true, collapsed: false, fullScreen: true), 0)
         XCTAssertEqual(MacChromeLayout.windowBarLeadingClearance(railShown: false, collapsed: false, fullScreen: false), 0)
-        XCTAssertEqual(MacChromeLayout.windowBarLeadingClearance(railShown: false, collapsed: true, fullScreen: false), 106)
-        XCTAssertEqual(MacChromeLayout.windowBarLeadingClearance(railShown: false, collapsed: true, fullScreen: true), 48)
+        XCTAssertEqual(MacChromeLayout.windowBarLeadingClearance(railShown: false, collapsed: true, fullScreen: false), 103)
+        XCTAssertEqual(MacChromeLayout.windowBarLeadingClearance(railShown: false, collapsed: true, fullScreen: true), 42)
     }
 
     private final class BarProbe {
