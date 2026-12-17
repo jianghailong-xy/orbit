@@ -533,6 +533,17 @@ public enum ProjectsBrief {
         "Couldn't refresh. Showing what was true at \(checkedClock)."
     }
 
+    /// Whether a project moved within the last day: what splits the rest line's two counts, and what
+    /// All projects filters by when one of them is pressed.
+    public static func movedToday(_ project: BriefProject, now: String) -> Bool {
+        movedToday(project, nowMs: instant(now))
+    }
+
+    private static func movedToday(_ project: BriefProject, nowMs: Int64?) -> Bool {
+        guard let at = instant(project.lastActivityAt), let nowMs else { return false }
+        return nowMs - at < quietMs
+    }
+
     /// The whole Brief, from the OPEN projects and when they were read.
     public static func view(_ input: BriefInput) -> BriefView {
         let projects = input.projects, now = input.now, stale = input.refreshFailed
@@ -541,7 +552,7 @@ public enum ProjectsBrief {
         let nowMs = instant(now)
         var moved = 0, quiet = 0
         for project in projects where project.items.isEmpty {
-            if let at = instant(project.lastActivityAt), let nowMs, nowMs - at < quietMs { moved += 1 } else { quiet += 1 }
+            if movedToday(project, nowMs: nowMs) { moved += 1 } else { quiet += 1 }
         }
 
         let grouped = BriefGroup.allCases

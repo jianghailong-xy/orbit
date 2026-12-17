@@ -5548,6 +5548,11 @@ final class AppModel {
         nav.path = [.projectDetail(projectID: id)]
     }
 
+    /// Where on a project page a Brief row's press should land (contract §13.5): the row of the
+    /// blocker or open item it names, or "Is this project done?" for a done request. The page takes
+    /// it once it has drawn that row, and clears it.
+    var projectPageAnchor: (projectID: String, anchor: String)?
+
     /// The project line on a task's page. Over that project's own page — one of its rows opened the
     /// task, on the phone's Projects stack or in the wide shells' Projects pane — it goes back down
     /// to that page instead of stacking a second copy of it; anywhere else it opens the project.

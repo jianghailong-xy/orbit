@@ -20,6 +20,16 @@ final class ProjectsModel {
     /// The slimmer open-project summaries, including the session list's stored task progress.
     private(set) var sidebarProjects: [ProjectSummary] = []
     private(set) var loadState = ListLoadState()
+    /// When `projects` was last read successfully: the Brief's "Checked … ago", and what its failed
+    /// state says the rows were true at.
+    private(set) var lastReadAt: Date?
+    /// The Brief's per-project reads (contract §13.8), by project storage key: open items for a
+    /// project with an owner item or a request, open blockers for one with a USER blocker. Read only
+    /// while the Brief is on screen.
+    private(set) var briefOpenItems: [String: ProjectOpenItemsView] = [:]
+    private(set) var briefBlockers: [String: [ProjectBlocker]] = [:]
+    /// Whether a Brief is on screen, so each read of the list reads its rows' words too.
+    @ObservationIgnored var briefShown = false
 
     private let api: APIClient
     /// Handed out from inside view bodies, so reading and filling it must not invalidate them.
@@ -58,11 +68,59 @@ final class ProjectsModel {
         do {
             assignIfChanged(\.projects, try await api.projects())
             assignIfChanged(\.loadState, loadState.afterSuccess())
+            lastReadAt = Date()
         } catch {
             assignIfChanged(\.loadState, loadState.afterFailure())
         }
         if let list = try? await sidebarRead { assignIfChanged(\.sidebarProjects, list) }
+        if briefShown, !loadState.lastLoadFailed { await loadBriefReads() }
     }
+
+    /// The words and ids behind the Brief's rows: open items and blockers, read only for the OPEN
+    /// projects that have something waiting on the owner. A read that fails keeps its last answer, and
+    /// with none the row says its kind's own words (`ProjectsBrief.project`).
+    func loadBriefReads() async {
+        let open = projects.filter { $0.status == .open }
+        let itemReads = open.filter(ProjectsBrief.needsOpenItems).map { project in
+            (PublicID.storageKey(project.id), Task { try await api.projectOpenItems(projectID: project.id) })
+        }
+        let blockerReads = open.filter(ProjectsBrief.needsBlockers).map { project in
+            (PublicID.storageKey(project.id), Task { try await api.project(project.id).blockers?.open ?? [] })
+        }
+        var items = briefOpenItems.filter { key, _ in itemReads.contains { $0.0 == key } }
+        for (key, read) in itemReads { if let view = try? await read.value { items[key] = view } }
+        var blockers = briefBlockers.filter { key, _ in blockerReads.contains { $0.0 == key } }
+        for (key, read) in blockerReads { if let open = try? await read.value { blockers[key] = open } }
+        assignIfChanged(\.briefOpenItems, items)
+        assignIfChanged(\.briefBlockers, blockers)
+    }
+
+    /// The Brief's input at `now`: every OPEN project with what its reads say waits on the owner.
+    func briefInput(now: Date, language: TranslationLanguage?) -> BriefInput {
+        let read = lastReadAt ?? now
+        let projects = self.projects.filter { $0.status == .open }.map { project in
+            let key = PublicID.storageKey(project.id)
+            return ProjectsBrief.project(project, openItems: briefOpenItems[key], blockers: briefBlockers[key],
+                                         language: language)
+        }
+        return BriefInput(projects: projects, now: Self.iso(now), checkedAt: Self.iso(read),
+                          refreshFailed: loadState.hasLoaded && loadState.lastLoadFailed,
+                          checkedClock: Self.clock.string(from: read))
+    }
+
+    private static func iso(_ date: Date) -> String {
+        let f = ISO8601DateFormatter()
+        f.formatOptions = [.withInternetDateTime, .withFractionalSeconds]
+        return f.string(from: date)
+    }
+
+    /// The short local clock the failed state names: "18:10".
+    private static let clock: DateFormatter = {
+        let f = DateFormatter()
+        f.locale = Locale(identifier: "en_US_POSIX")
+        f.dateFormat = "HH:mm"
+        return f
+    }()
 
     /// Called by the app's existing polling task, which stops on sign-out.
     func refreshIfDue(now: Date = Date(), live: Bool = false) async {

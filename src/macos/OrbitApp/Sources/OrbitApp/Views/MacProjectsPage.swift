@@ -12,6 +12,11 @@ struct MacProjectsPage: View {
     let store: ProjectsModel
 
     private enum OpenView: Hashable { case all, running, ready }
+    /// The Projects page's two views: the Brief (the default) and All projects (contract §13).
+    private enum Tab: Hashable { case brief, all }
+    @State private var tab = Tab.brief
+    /// The Brief's rest line pressed: All projects shows only that kind of project.
+    @State private var restFilter: BriefRestFilter?
     @State private var query = ""
     @State private var openView = OpenView.all
     /// Nil is the open projects; otherwise History's Completed or Cancelled.
@@ -25,7 +30,11 @@ struct MacProjectsPage: View {
             ScrollView {
                 VStack(alignment: .leading, spacing: 0) {
                     toolbar
-                    rows(now: context.date)
+                    if showsBrief {
+                        brief(now: context.date)
+                    } else {
+                        rows(now: context.date)
+                    }
                 }
                 .frame(maxWidth: 900)
                 .frame(maxWidth: .infinity)
@@ -35,6 +44,35 @@ struct MacProjectsPage: View {
             .onGeometryChange(for: CGFloat.self) { $0.size.width } action: { panelWidth = $0 }
         }
         .task { await store.load() }
+        // A search is over every project: it reads All projects.
+        .onChange(of: query) { if !query.isEmpty { tab = .all } }
+    }
+
+    private var showsBrief: Bool { history == nil && tab == .brief }
+
+    @ViewBuilder private func brief(now: Date) -> some View {
+        if store.loadState.hasLoaded {
+            ProjectsBriefView(store: store, now: now) { filter in
+                restFilter = filter
+                openView = .all
+                tab = .all
+            }
+            .padding(.top, 18)
+        } else {
+            placeholder
+                .frame(maxWidth: .infinity)
+                .padding(.top, 48)
+        }
+    }
+
+    /// Brief / All projects <n>, beside the title.
+    private var tabs: some View {
+        let open = store.projects.filter { $0.status == .open }.count
+        return MacSegmented(options: [MacSegmented<Tab>.Option(value: .brief, label: ProjectsBrief.tab),
+                                      MacSegmented<Tab>.Option(value: .all, label: ProjectsBrief.allProjectsTab,
+                                                               count: open)],
+                            selection: tab) { tab = $0; if $0 == .brief { restFilter = nil } }
+            .fixedSize()
     }
 
     // MARK: header
@@ -56,6 +94,9 @@ struct MacProjectsPage: View {
                         .font(.orbitPageTitle)
                         .foregroundStyle(OrbitTokens.Palette.text1)
                         .accessibilityAddTraits(.isHeader)
+                    if history == nil {
+                        tabs.padding(.leading, 14)
+                    }
                     Spacer(minLength: 12)
                     Button(history == nil ? "History" : "Open projects") { history = history == nil ? .done : nil }
                         .buttonStyle(MacWebButtonStyle(kind: .text))
@@ -71,14 +112,17 @@ struct MacProjectsPage: View {
                 .padding(.top, MacChromeLayout.webPageTop + 5)
                 MacSearchField(prompt: "Search projects and goals", text: $query)
             }
-            HStack(spacing: 12) {
-                Text(history == nil ? "Open projects" : "Project history")
-                    .font(.orbitSidebarGroup)
-                    .foregroundStyle(OrbitTokens.Palette.text2)
-                    .frame(minWidth: 88, alignment: .leading)
-                filter
-                    .frame(width: 360)
-                Spacer(minLength: 0)
+            if !showsBrief {
+                HStack(spacing: 12) {
+                    Text(history == nil ? "Open projects" : "Project history")
+                        .font(.orbitSidebarGroup)
+                        .foregroundStyle(OrbitTokens.Palette.text2)
+                        .frame(minWidth: 88, alignment: .leading)
+                    filter
+                        .frame(width: 360)
+                    if history == nil, let restFilter { restChip(restFilter) }
+                    Spacer(minLength: 0)
+                }
             }
         }
         .padding(.bottom, 6)
@@ -98,6 +142,24 @@ struct MacProjectsPage: View {
                                    MacSegmented<OpenView>.Option(value: .ready, label: "Ready \(ready.formatted())")],
                          selection: openView, equalWidths: true) { openView = $0 }
         }
+    }
+
+    /// What All projects is filtered to from the Brief's rest line, and the way to drop it.
+    private func restChip(_ filter: BriefRestFilter) -> some View {
+        Button { restFilter = nil } label: {
+            HStack(spacing: 6) {
+                Text(filter == .movedToday ? "Moved today" : "Quiet for a day or more")
+                Image(systemName: "xmark")
+            }
+            .font(.orbitFine)
+            .foregroundStyle(OrbitTokens.Palette.brandStrong)
+            .padding(.horizontal, 9)
+            .frame(height: 24)
+            .background(OrbitTokens.Palette.brandTint, in: Capsule())
+            .contentShape(Capsule())
+        }
+        .buttonStyle(.plain)
+        .accessibilityLabel(filter == .movedToday ? "Moved today, clear filter" : "Quiet for a day or more, clear filter")
     }
 
     /// The web's `projectIsWorking`: tasks running, or its coordinator working.
@@ -123,7 +185,11 @@ struct MacProjectsPage: View {
 
     private var matches: [ProjectSummary] {
         let needle = query.trimmingCharacters(in: .whitespaces)
+        let rest = restFilter.map { filter in
+            BriefRestLogic.projectIDs(store.briefInput(now: Date(), language: nil), filter)
+        }
         return store.projects.filter { project in
+            if history == nil, let rest, !rest.contains(project.id) { return false }
             if let history {
                 guard project.status == history else { return false }
             } else {

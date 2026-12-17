@@ -138,6 +138,14 @@ struct ProjectsListView: View {
     var rowNavigation: SessionRowNavigation = .selection
     @State private var query = ""
     @State private var showsCompleted = false
+    #if os(iOS)
+    @Environment(\.horizontalSizeClass) private var hSize
+    /// The Projects section's two views: the Brief (the default) and All projects (contract §13).
+    private enum Tab: Hashable { case brief, all }
+    @State private var tab = Tab.brief
+    /// The Brief's rest line pressed: All projects shows only that kind of project.
+    @State private var restFilter: BriefRestFilter?
+    #endif
 
     var body: some View {
         #if os(macOS)
@@ -158,38 +166,96 @@ struct ProjectsListView: View {
         if let store = model.projects {
             // Waits and "no activity" are relative to now: redraw between fetches.
             TimelineView(.periodic(from: .now, by: 60)) { context in
-                let groups = ProjectAttention.sections(filtered(store.projects), now: context.date)
-                    .filter { !$0.projects.isEmpty }
-                List(selection: rowNavigation == .selection ? $model.selectedProjectID : nil) {
-                    ForEach(groups) { group in
-                        ProjectGroupSection(group: group, showsCompleted: $showsCompleted,
-                                            query: query, now: context.date, rowNavigation: rowNavigation)
+                if tab == .brief {
+                    ScrollView {
+                        if store.loadState.hasLoaded {
+                            ProjectsBriefView(store: store, now: context.date, compact: hSize == .compact,
+                                              rowNavigation: rowNavigation) { filter in
+                                restFilter = filter
+                                tab = .all
+                            }
+                            .padding(.horizontal, 16)
+                            .padding(.vertical, 12)
+                        }
                     }
+                    .refreshable { await store.load() }
+                    .softTopEdgeEffect()
+                } else {
+                    let groups = ProjectAttention.sections(filtered(store.projects, now: context.date),
+                                                           now: context.date)
+                        .filter { !$0.projects.isEmpty }
+                    List(selection: rowNavigation == .selection ? $model.selectedProjectID : nil) {
+                        ForEach(groups) { group in
+                            ProjectGroupSection(group: group, showsCompleted: $showsCompleted,
+                                                query: query, now: context.date, rowNavigation: rowNavigation)
+                        }
+                    }
+                    .orbitRevealSurface()
+                    .orbitListSelectionByRows()
+                    // Plain, like the sessions list: light section headers over full-width rows, not
+                    // boxed inset-grouped cards.
+                    .listStyle(.plain)
+                    .softTopEdgeEffect()
                 }
-                .orbitRevealSurface()
-                .orbitListSelectionByRows()
-                // Plain, like the sessions list: light section headers over full-width rows, not
-                // boxed inset-grouped cards.
-                .listStyle(.plain)
-                .softTopEdgeEffect()
             }
+            .safeAreaInset(edge: .top, spacing: 0) { tabs(store) }
             // The sessions list's arrangement too: the field held under an inline title, where the
             // system lays it out, rather than floating at the bottom of the phone.
             .searchable(text: $query, placement: .navigationBarDrawer(displayMode: .always),
                         prompt: "Search projects")
             .overlay {
-                ProjectsPlaceholder(store: store,
-                                    noMatch: !query.isEmpty && filtered(store.projects).isEmpty)
+                if tab == .all || !store.loadState.hasLoaded {
+                    ProjectsPlaceholder(store: store,
+                                        noMatch: !query.isEmpty && filtered(store.projects, now: Date()).isEmpty)
+                }
             }
             .navigationTitle("Projects")
             .navigationBarTitleDisplayMode(.inline)
             .task { await store.load() }
+            // A search is over every project: it reads All projects.
+            .onChange(of: query) { if !query.isEmpty { tab = .all } }
         } else {
             ProgressView()
         }
     }
 
-    private func filtered(_ projects: [ProjectSummary]) -> [ProjectSummary] {
+    /// Brief / All projects <n>, under the title; and, while All projects is filtered from the
+    /// Brief's rest line, that filter with the way to drop it.
+    private func tabs(_ store: ProjectsModel) -> some View {
+        let open = store.projects.filter { $0.status == .open }.count
+        return VStack(alignment: .leading, spacing: 8) {
+            Picker("View", selection: Binding(get: { tab }, set: { tab = $0; if $0 == .brief { restFilter = nil } })) {
+                Text(ProjectsBrief.tab).tag(Tab.brief)
+                Text("\(ProjectsBrief.allProjectsTab) \(open.formatted())").tag(Tab.all)
+            }
+            .pickerStyle(.segmented)
+            if tab == .all, let restFilter {
+                Button { self.restFilter = nil } label: {
+                    HStack(spacing: 6) {
+                        Text(restFilter == .movedToday ? "Moved today" : "Quiet for a day or more")
+                        Image(systemName: "xmark")
+                    }
+                    .font(.orbitLabel.weight(.semibold))
+                    .padding(.horizontal, 10)
+                    .padding(.vertical, 4)
+                    .background(Color.accentColor.opacity(0.12), in: Capsule())
+                }
+                .buttonStyle(.borderless)
+                .accessibilityLabel(restFilter == .movedToday ? "Moved today, clear filter"
+                                                             : "Quiet for a day or more, clear filter")
+            }
+        }
+        .padding(.horizontal, 16)
+        .padding(.vertical, 8)
+        .background(.bar)
+    }
+
+    private func filtered(_ projects: [ProjectSummary], now: Date) -> [ProjectSummary] {
+        var projects = projects
+        if let restFilter, let store = model.projects {
+            let ids = BriefRestLogic.projectIDs(store.briefInput(now: now, language: nil), restFilter)
+            projects = projects.filter { ids.contains($0.id) }
+        }
         let needle = query.trimmingCharacters(in: .whitespaces)
         guard !needle.isEmpty else { return projects }
         return projects.filter {
@@ -546,6 +612,8 @@ struct ProjectDetailView: View {
     private func page(_ store: ProjectDetailModel, _ document: ProjectDocument, now: Date) -> some View {
         ScrollViewReader { proxy in
             pageScroll(store, document, now: now)
+            .onAppear { landOnBriefAnchor(store, proxy) }
+            .onChange(of: store.openItems) { landOnBriefAnchor(store, proxy) }
             .sheet(item: $pageSheet) { sheet in
                 switch sheet {
                 case .openItems:
@@ -717,6 +785,25 @@ struct ProjectDetailView: View {
         }
         .onGeometryChange(for: CGFloat.self) { $0.size.width } action: { macPanelWidth = $0 }
         #endif
+    }
+
+    /// A Brief row's press (contract §13.5): once the page has drawn the row it names, scroll to it —
+    /// or, for a done request, open "Is this project done?" over the page — and forget it.
+    private func landOnBriefAnchor(_ store: ProjectDetailModel, _ proxy: ScrollViewProxy) {
+        guard let pending = model.projectPageAnchor,
+              PublicID.storageKey(pending.projectID) == PublicID.storageKey(projectID) else { return }
+        let anchor = pending.anchor
+        if anchor == ProjectsBrief.doneRequestAnchor {
+            model.projectPageAnchor = nil
+            pageSheet = .done
+            return
+        }
+        // An open item's row is drawn once the open items are read; a blocker's with the document.
+        guard anchor.hasPrefix("blocker-") || store.openItems != nil else { return }
+        model.projectPageAnchor = nil
+        DispatchQueue.main.asyncAfter(deadline: .now() + 0.4) {
+            withAnimation { proxy.scrollTo(anchor, anchor: .top) }
+        }
     }
 
     /// One block of the page: a list section on the phone, a card on the Mac.
@@ -1489,6 +1576,8 @@ struct ProjectDetailView: View {
         .contentShape(Rectangle())
         // The whole card, with every press the item offers, lives in the coordinator conversation.
         .onTapGesture { openCoordinator(store, focus: owner ? row : nil) }
+        // Where a Brief row's press lands (contract §13.5).
+        .id(ProjectsBrief.anchor(of: row) ?? row.itemId)
     }
 
     private func perform(_ action: ProjectOpenItemAction, on row: ProjectOpenItemRow,
@@ -2426,6 +2515,7 @@ struct ProjectDetailView: View {
             }
         }
         .padding(.vertical, 2)
+        .id(ProjectsBrief.anchor(of: blocker))
     }
 
     // MARK: run queue

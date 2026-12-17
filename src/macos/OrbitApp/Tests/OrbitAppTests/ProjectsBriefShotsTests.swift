@@ -1,0 +1,127 @@
+import OrbitKit
+import SwiftUI
+import XCTest
+#if os(iOS)
+@testable import Orbit
+#else
+@testable import OrbitApp
+#endif
+
+/// The Brief drawn from the shared fixture's own cases (`src/shared/src/projects-brief.fixture.json`,
+/// the design board's numbers): normal, zero, many and failed, light and dark. Set
+/// `BRIEF_SHOTS_DIR` to keep the PNGs.
+@MainActor
+final class ProjectsBriefShotsTests: XCTestCase {
+    private static let fixturePath = "src/shared/src/projects-brief.fixture.json"
+
+    private struct Fixture: Decodable {
+        struct Case: Decodable {
+            let `case`: String
+            let input: BriefInput
+        }
+        let cases: [Case]
+    }
+
+    private func cases() throws -> [Fixture.Case] {
+        var dir = URL(fileURLWithPath: #filePath).deletingLastPathComponent()
+        for _ in 0..<12 {
+            let candidate = dir.appendingPathComponent(Self.fixturePath)
+            if FileManager.default.fileExists(atPath: candidate.path) {
+                return try JSONDecoder().decode(Fixture.self, from: Data(contentsOf: candidate)).cases
+            }
+            dir = dir.deletingLastPathComponent()
+        }
+        XCTFail("\(Self.fixturePath) was not found above this test file")
+        throw CocoaError(.fileNoSuchFile)
+    }
+
+    func testTheBriefInEveryState() throws {
+        let all = try cases()
+        let pick: [(String, String)] = [
+            ("normal", "normal: the board"),
+            ("kinds", "normal: question, merge"),
+            ("done", "normal: done rows"),
+            ("zero", "zero: nothing needs you"),
+            ("many", "many:"),
+            ("failed", "failed: what was true"),
+        ]
+        for (name, prefix) in pick {
+            let input = try XCTUnwrap(all.first { $0.case.hasPrefix(prefix) }?.input, prefix)
+            try capture(brief(input), named: name)
+        }
+        let board = try XCTUnwrap(all.first?.input)
+        try capture(brief(board), named: "normal-dark", scheme: .dark)
+    }
+
+    private func brief(_ input: BriefInput) -> some View {
+        #if os(iOS)
+        let compact = true
+        #else
+        let compact = false
+        #endif
+        return ProjectsBriefContent(input: input, compact: compact, press: { _ in }, rest: { _ in }, retry: {})
+    }
+
+    private func capture<V: View>(_ content: V, named name: String, scheme: ColorScheme = .light) throws {
+        #if os(iOS)
+        let platform = "ios"
+        let width = UIScreen.main.bounds.width
+        let root = content.fixedSize(horizontal: false, vertical: true)
+            .padding(16).frame(width: width).background(Color(uiColor: .systemBackground))
+            .environment(\.horizontalSizeClass, .compact)
+            .environment(\.colorScheme, scheme)
+        let host = UIHostingController(rootView: root)
+        host.safeAreaRegions = []
+        let size = host.sizeThatFits(in: CGSize(width: width, height: 4_000))
+        let window = UIWindow(frame: CGRect(origin: .zero, size: size))
+        window.overrideUserInterfaceStyle = scheme == .dark ? .dark : .light
+        window.rootViewController = host
+        window.isHidden = false
+        defer { window.isHidden = true }
+        host.view.frame = window.bounds
+        host.view.layoutIfNeeded()
+        RunLoop.main.run(until: Date().addingTimeInterval(0.3))
+        let image = UIGraphicsImageRenderer(size: size).image { _ in
+            host.view.drawHierarchy(in: host.view.bounds, afterScreenUpdates: true)
+        }
+        let png = try XCTUnwrap(image.pngData())
+        #else
+        let platform = "macos"
+        NSApplication.shared.setActivationPolicy(.regular)
+        NSApplication.shared.activate(ignoringOtherApps: true)
+        let root = content.fixedSize(horizontal: false, vertical: true)
+            .padding(24).frame(width: 900).background(OrbitTokens.Palette.bgBase)
+            .environment(\.colorScheme, scheme)
+            .environment(\.controlActiveState, .key)
+        let host = NSHostingView(rootView: root)
+        host.frame.size = host.fittingSize
+        let window = BriefShotWindow(contentRect: host.frame, styleMask: [.borderless], backing: .buffered, defer: false)
+        window.appearance = NSAppearance(named: scheme == .dark ? .darkAqua : .aqua)
+        window.contentView = host
+        window.makeKeyAndOrderFront(nil)
+        defer { window.orderOut(nil) }
+        RunLoop.main.run(until: Date().addingTimeInterval(0.3))
+        host.layoutSubtreeIfNeeded()
+        let bitmap = try XCTUnwrap(host.bitmapImageRepForCachingDisplay(in: host.bounds))
+        host.cacheDisplay(in: host.bounds, to: bitmap)
+        let png = try XCTUnwrap(bitmap.representation(using: .png, properties: [:]))
+        #endif
+        XCTAssertGreaterThan(png.count, 1_000)
+        let filename = "\(platform)-brief-\(name).png"
+        let attachment = XCTAttachment(data: png, uniformTypeIdentifier: "public.png")
+        attachment.name = filename
+        attachment.lifetime = .keepAlways
+        add(attachment)
+        if let output = ProcessInfo.processInfo.environment["BRIEF_SHOTS_DIR"] {
+            let directory = URL(fileURLWithPath: output, isDirectory: true)
+            try FileManager.default.createDirectory(at: directory, withIntermediateDirectories: true)
+            try png.write(to: directory.appendingPathComponent(filename))
+        }
+    }
+}
+
+#if os(macOS)
+private final class BriefShotWindow: NSWindow {
+    override var canBecomeKey: Bool { true }
+}
+#endif
