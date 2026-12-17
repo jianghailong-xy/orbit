@@ -21,6 +21,9 @@ import (
 // correctness; what it does is route the agent to the tool that gets it a job
 // the engine's death cannot take. The refusal text is the whole mechanism: it
 // has to say what to use instead, because the model reads it and retries.
+// A Workflow launch in Auto does lean on it: without the hook the launch goes
+// back to Claude Code's classifier, which refuses it (bgGuardDecision), so
+// failing open there costs the session its workflows and lets nothing through.
 //
 // Having no objection is not a yes. Claude Code reads a hook's "allow" as approval, ahead of the
 // session's own permission flow, so this hook says it only in the modes that do not ask anyway

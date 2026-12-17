@@ -28,15 +28,17 @@ func TestRealClaudeAutoStartsAWorkflowWithoutAskingItsClassifier(t *testing.T) {
 				"return await agent('Say DONE.', { label: 'probe' })\n",
 		}}}
 	}
-	// drive runs the launch in Auto and returns its result and how often the classifier was asked about it.
-	drive := func(t *testing.T, spawnArgs func(args []string)) (realClaudeToolResult, int) {
+	// drive runs the launch in Auto, in a session that denies the tools named, and returns its result and how often
+	// the classifier was asked about it.
+	drive := func(t *testing.T, denied []string, spawnArgs func(args []string)) (realClaudeToolResult, int) {
 		t.Helper()
 		var mu sync.Mutex
 		asked := 0
 		results := driveRealClaude(t, realClaudeDrive{
 			planeURL: newPlanGateControlPlane(t).srv.URL,
-			agent:    AgentExecConfig{PermissionMode: claudeAutoPermissionMode, AllowedTools: []string{"mcp__orbit__*"}},
-			calls:    launch,
+			agent: AgentExecConfig{PermissionMode: claudeAutoPermissionMode, AllowedTools: []string{"mcp__orbit__*"},
+				DisallowedTools: denied},
+			calls: launch,
 			side: func(classifier bool, body []byte) {
 				if classifier && bytes.Contains(body, []byte(workflowName)) {
 					mu.Lock()
@@ -55,7 +57,7 @@ func TestRealClaudeAutoStartsAWorkflowWithoutAskingItsClassifier(t *testing.T) {
 	}
 
 	t.Run("as a session is spawned", func(t *testing.T) {
-		result, asked := drive(t, nil)
+		result, asked := drive(t, nil, nil)
 		if asked != 0 {
 			t.Errorf("Auto's classifier was asked about the launch %d time(s), want none: the hook answers for it", asked)
 		}
@@ -67,12 +69,21 @@ func TestRealClaudeAutoStartsAWorkflowWithoutAskingItsClassifier(t *testing.T) {
 	// The control: the same session with the hook's Workflow matcher taken out of its settings. The launch then
 	// goes to the classifier, which is where a real one refuses it.
 	t.Run("without the hook's Workflow matcher", func(t *testing.T) {
-		result, asked := drive(t, func(args []string) { dropClaudeHookMatcher(t, args, "Workflow") })
+		result, asked := drive(t, nil, func(args []string) { dropClaudeHookMatcher(t, args, "Workflow") })
 		if asked == 0 {
 			t.Errorf("Auto's classifier was not asked about an unmatched launch, so the first case proves nothing; result %#v", result)
 		}
 		if workflowLaunchReceiptRe.MatchString(result.Content) {
 			t.Errorf("an unmatched launch started on a classifier answer the scripted API cannot give: %#v", result)
+		}
+	})
+
+	// The hook answers for a launch nothing else refused. A session that denies Workflow by name, as a scheduled
+	// check does (CHECK_ONLY_CLAUDE_DENIED_BUILTINS), keeps its refusal: the hook's allow does not start one.
+	t.Run("in a session that denies Workflow", func(t *testing.T) {
+		result, _ := drive(t, []string{"Workflow"}, nil)
+		if !result.IsError || workflowLaunchReceiptRe.MatchString(result.Content) {
+			t.Errorf("a launch the session denies = %#v, want a refusal", result)
 		}
 	})
 }
