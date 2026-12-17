@@ -1,0 +1,421 @@
+# A guide in Ask: setup, workspaces and problems, from one conversation
+
+**Status:** **proposed** (2026-12-17), nothing built. Boards: [`docs/mocks/guide-in-ask`](mocks/guide-in-ask/README.md)
+(01 stages 0–1 and setup, 02 stages 2–3 and the decisions, 03 entrances, 04 the guide's own entrance: three options, 05 a new account's first run in the guide). §8 lists the decisions the owner has not made.
+
+**Revision 3 (2026-12-18).** The owner's direction: the Help center is for reading docs; the guide is there to guide
+you; they work together. The guide is no longer a tab inside the Help drawer: it gets its own panel and
+its own always-visible entrance (§4.6, board 04). The read-only Ask underneath, its stages and its safeguards are
+unchanged. The owner then decided two of §8's questions on 2026-12-18: the entrance is a ✦ button beside the avatar
+(Q8 = B), and the guide answers only on the server's configured DeepSeek key (Q1 = A). Later the same day the owner added: **a new account lands in the guide, and
+the guide walks it through onboarding**; **the guide needs no name of its own** (Q9: it is "the guide", with the ✦
+mark); and **every account has an Orbit Cloud runner as soon as it signs in**, so onboarding has no computer step;
+**the guide takes a new account only as far as a created workspace**; and **it has a model step, where the person
+can use a free model for now** once Orbit Cloud's free trial is switched on; until then a key or a sign-in, or Skip
+for now (Q11 = A). After a second review (§10) the step's choice is kept in the browser only (§4.5, board 05).
+
+**Revision 2 (2026-12-17).** Revision 1 was reviewed by Claude Fable 5.2 and Gemini 4 Carbon against the code
+(§9). This revision corrects what they found:
+
+- It adds the existing **Fix with an agent** (§2.5) and the existing failure-help wiring (§2.6).
+- It drops the claim that stage 2 can reuse `SETTINGS_CHANGE` as it stands (§4.3).
+- It rewrites stage 3 as model-free probes on the machine, not a widened Ask session (§4.4).
+- It adds a stage 0 for measurement and limits (§4.1).
+- It adds prompt injection and data leaving the deployment to the risks (§6).
+
+The question this answers: should Orbit have a bot that guides a person through setting the system up, making a
+workspace, and talking a problem through when one comes up? The answer this design gives: yes, and it is built on
+what Orbit already ships: the help drawer's **Ask**. It becomes a guide with its own place, beside the Help
+center rather than inside it (revision 3). Ask answers and changes nothing. This design grows
+it into a guide in four stages, each shippable on its own:
+
+0. **Measure and limit:** say where an Ask came from, count what happens after, rate-limit Asks, tag every failure
+   card with its error, and keep a set of real failures to test answers against.
+1. **Why? at the failure point:** a failure card opens Ask already holding the failed object and its classified
+   cause. When the cause is known, a fixed sentence and article answer it, without a model.
+2. **Action cards:** an answer can propose one of a few named actions. The server builds the card, and the owner's
+   approval writes it.
+3. **Probes on the machine:** the runner collects a few named, redacted diagnostics. The server's model explains
+   them. The model never reads the machine directly.
+
+Stages 2 and 3 change what Ask is: it goes from answering to proposing writes, and from server state to machine data.
+They are written here so the direction is clear; each needs its own decisions (§8) before it is built.
+
+## 1. What other products do
+
+| Pattern | Examples | What Orbit takes from it |
+|---|---|---|
+| **An assistant that answers** | Supabase's dashboard Assistant (cmd+i, debugs SQL Editor errors); Userflow's adoption agent answers questions and launches guided flows | Cheap to build, but answering alone rarely unblocks anyone. Userpilot's argument is that a conversational agent works when it does the setup work, not when it describes it. |
+| **A diagnosis button where the failure appears** | Netlify's **Why did it fail?** on a failed deploy is free; **Fix with agent** is a separate button that spends credits. Vercel Agent reads a failed deployment's logs, finds the config at fault, **asks permission** to change it, and tests the build in a sandbox. | Start from the failed object, not from an empty chat box. Keep the read-only diagnosis apart from the fix. An independent review found Netlify's diagnosis missed the real cause: accuracy is the main risk (§6), and diagnosis alone may not unblock anyone. |
+| **An agent that sets up the environment** | Cursor cloud agents install dependencies, verify the environment and save it after a successful build. Devin's repo setup has an AI agent propose commands for each of eight ordered steps; the person saves them, and earlier snapshots can be restored. | Setup is a fixed list of steps with an end state that can be checked. The agent proposes and checks; the person saves. |
+| **Setup docs written for coding agents** | Cloudflare's agent-setup hub: one guide per coding agent, and Markdown and `llms.txt` copies of each page | Orbit already has one such page, `/runner-setup.md`, which the welcome card's prompt hands to the person's own agent (`welcomeCopy.ts`, `addRunnerCopy.ts`). The help library is served as JSON (`GET /api/help` is an index without bodies; `/api/help/articles/:slug` carries a body as a field), not as Markdown pages. A Markdown or `llms.txt` view of it would be new, and is cheap and independent of this design. |
+
+Across these products the safety rule is the same: each action is gated on its own. Low-risk steps run, and anything
+with consequences waits for a person (Adobe AEM's onboarding agent confirms before changing anything; Supabase's MCP
+server confirms the resource and its price before creating a paid project).
+
+## 2. What Orbit has today
+
+### 2.1 The setup backbone
+
+- **Welcome card**: an account with no machine at all sees a three-step card (a machine, a model, a first message),
+  drawn by `src/web/src/components/RunnerRegisterGuide.tsx`. Only step 1 is live: an install command per OS, and
+  **Having trouble?**, which gives a prompt for the person's own coding agent pointing at
+  `/runner-setup.md#troubleshooting`. Steps 2 and 3 say they open after step 1. `WelcomeCard.tsx` holds the card's
+  heading and `useNewAccount` (no session ever), which governs the later setup card.
+- **Machine setup card** (`MachineSetupCard.tsx`): once a machine is connected, a form to make its first workspace
+  ([contract](first-workspace-contract.md)); the runner probes a folder before it is offered (`dir-probe/v1`).
+- **Managed runners**: where they are on, a new account already has a machine and skips step 1
+  ([onboarding](onboarding.md) §2; its screenshots predate the current card).
+- **Help library**: `docs/help/`, including `get-started/` (five articles).
+
+### 2.2 Ask
+
+Server: `src/apiserver/src/help/help-ask*.ts`. Web: `src/web/src/components/help/HelpAsk.tsx`.
+
+- The server answers with one DeepSeek completion on its own key. Without `DEEPSEEK_API_KEY` both asking and
+  following up are refused (`HELP_ASK_NO_KEY`). Nothing runs on the person's machines, so on a deployment without
+  managed runners **Ask works before the account has a machine**. At that point no other agent in Orbit can run.
+- What it is given: every help article the person may read, and four account reads (`HELP_ASK_READS`):
+  - `machines`, including each engine's installed and signed-in state;
+  - `sessions`, including the raw upstream `error` text;
+  - `tasks`;
+  - `quota`.
+
+  It never sees a repository, a file, a transcript or a key.
+- It suggests questions from the page's visible error slugs (§2.6) and from an offline machine.
+- Answers cite articles as `[n]`. An in-app `orbit:/…` link that is not an article becomes a button under the answer.
+- **Still stuck** hands the conversation to an admin as a task, or opens a GitHub report. Only the GitHub report has
+  private names and keys removed (`privateNamesOf`, `stillStuck.ts`); the admin hand-off carries the answers as they are.
+- **Why it is read-only:** the current Ask has no tools at all. `HELP_ASK_READ_ONLY` is a different thing: the fence
+  of the earlier, session-based Ask (`session.help_ask`, migration 0850, `src/runner-go/help_ask.go`). That Ask ran
+  Claude Code in a scratch folder with only Read, Grep and Glob. The fence only refuses `/runner/*` calls that
+  `orbit mcp` or the CLI makes for such a session, and it does not apply to the runner daemon itself. No new Ask has
+  used that path since migration 1668. It is kept for the old Ask sessions.
+- **Limits:** a question is at most 4,000 characters and an Ask at most 40 messages. Nothing limits how many Asks an
+  account opens, and every question sends the whole library.
+- **Clients:** web only. The native clients have no help center: macOS opens the web one in a browser, iOS has none,
+  and Android lists `/help` as a page it has no screen for.
+
+### 2.3 Safe writes from a conversation
+
+- `settings_propose` and the `SETTINGS_CHANGE` owner request ([design](settings-from-conversation-design.md), shipped
+  since that doc was written): the server holds the proposal, and the owner's card writes it. A change that gives
+  agents more reach (tier 3, widening) cannot be proposed.
+- An owner request **belongs to a session**: `owner_request.asked_by_session_id` is `NOT NULL` (migration 0503), and
+  `proposeSettings` refuses without a live session. Pending-card de-duplication, the declined-card memory, provenance
+  ("Set from <conversation>") and delivery are all keyed on that session. An Ask is a `help_ask_conversation` row,
+  not a session.
+- Approval routes are owner-only: `@PatForbidden('OWNER_INTERACTIVE')`, listed in `OWNER_INTERACTIVE_ROUTES`, and
+  refused to an acting session ([human-only authority](human-only-authority.md)). That proves a signed-in app
+  credential, not that a person pressed the button.
+
+### 2.4 Failure causes Orbit already classifies
+
+- Sessions: `failureKind`, `failureScope` and `failureSaid` (migration 1493, `src/shared/src/runFailureKind.ts`),
+  engine-agnostic. Ask's `sessions` read does not carry them yet; it passes the raw `error`.
+- Accounts: the `account-needs-action` push ([contract](account-health-owner-surface-contract.md)).
+- Wiki maintenance runs: a cause rather than the upstream's text ([design](wiki-run-failure-causes-design.md)).
+- Machines, merges: no classified cause yet beyond the machine-attention kinds (§2.5).
+
+### 2.5 Fix with an agent
+
+`src/apiserver/src/runners/attention-fix.ts`, `src/web/src/components/AgentFix.tsx`. On five machine warnings
+(`engineNotUpdating`, `cannotSelfUpdate`, `installFailed`, `engineUpdateFailed`, `sandboxMissing`) one press starts an
+**ordinary session** on that machine, in its most recently used workspace, with a first message built from the
+warning's facts (`POST /runners/:id/attention/:kind/fix`). The press is the consent; there is no owner-request card.
+Orbit therefore already acts at a failure point, with more reach than anything this design proposes for Ask. Any
+rule this design sets for Ask's actions has to say how it relates to this one (§8 Q2).
+
+### 2.6 Failure help already wired
+
+A card names the error it shows with `data-help-error="<slug>"` (`drawerArticles.ts`). While it is on screen, Ask's
+suggested questions and the drawer's "For this page" use it (`useVisibleHelpErrors.ts`), and `HelpLearnMore` opens the
+matching article. Only one card emits a slug today, the machine page's offline card (`MachineSettingsPage.tsx`).
+Articles already declare slugs that no card emits, such as `engine.signed-out`, `engine.not-installed`,
+`runner.outdated`, `provider.key-invalid`, `token.invalid` and `account.quota-exhausted`.
+
+## 3. Gaps
+
+| # | Gap | Effect |
+|---|---|---|
+| G1 | Ask only links. | Fix with an agent acts, but only on five machine warnings, and only by starting a full session. Ask cannot propose the small, exact change a person needs ("turn this setting off", "retry this session"). |
+| G2 | Failure cards do not lead to Ask. | The mechanism exists (§2.6), but one card uses it. Most failures offer neither the article nor Ask. |
+| G3 | Ask sees only what the server sees. | It cannot see the runner's own log or a workspace folder's state, which is where setup problems that leave the machine online are. (Engine state it already has.) |
+| G4 | Ask needs `DEEPSEEK_API_KEY` on the server. | A deployment without the key has no Ask at all. Accepted (Q1 = A): the guide answers only on the server's key, so on such a deployment its button opens a panel that says the guide isn't set up and that an admin adds the key. |
+| G5 | Only the web has a help center. | No native client has Ask or an article reader. |
+| G6 | Nothing says whether Ask helps. | Answer votes are one total for all Asks (`help-feedback.ts`); an Ask does not record that it was opened from a failure; Still stuck presses other than the admin hand-off are not stored. |
+| G7 | Nothing limits Ask's cost. | No per-account limit on Asks, and each question sends the whole library. |
+
+## 4. Proposal
+
+### 4.1 Stage 0: measure, limit, tag
+
+No new reads and no model change. Each item is small and useful on its own.
+
+- **Origin:** an Ask records where it was opened from: a surface, an object kind and id, and a failure kind.
+- **Outcomes:** count Still stuck presses (admin, GitHub, "tell it what's still wrong") per Ask. Break the answer
+  votes down by origin in `GET /api/admin/help-feedback`. Where the origin names an object, record whether that
+  object recovered within a set time. That is the measure that matters.
+- **Rate limit:** a per-account limit on new Asks and follow-ups. This is overdue regardless of this design.
+- **Tags:** every failure card that has an article emits its `data-help-error` slug and carries **Learn more**.
+  Start with the slugs articles already declare (§2.6). One attribute per card.
+- **Test set:** a small set of real failures with known causes (from production sessions and runner reports), and a
+  pass mark for Ask's answers on them. Re-run it when the prompt or model changes.
+
+### 4.2 Stage 1: Why? at the failure point
+
+- A **Why?** button beside **Learn more** on a tagged failure card. It opens Ask with the object attached as a chip,
+  the way the page is attached today, and the object's origin recorded (§4.1).
+- **Cause first, model second:** where the failure has a classified cause (§2.4), the pane shows that cause's fixed
+  sentence and article at once, without a model call. Ask is offered underneath for follow-up questions.
+- Ask's `sessions` read carries `failureKind`, `failureScope` and the retry time instead of the raw upstream `error`.
+  Whether any of the raw text stays is §8 Q4.
+- Start with two or three surfaces: an offline machine, a signed-out engine, a failed session. Machines and merges
+  have no classified cause yet; giving them one is this stage's real work.
+- How **Why?** sits beside the existing **Retry**, **Check again** and **Fix with an agent** buttons is decided per
+  surface on the board.
+- Ask stays read-only, with no tools.
+
+### 4.3 Stage 2: action cards
+
+An answer may propose one of a few named actions. The constraints:
+
+- **The model picks, the server writes.** The model names only an action kind and an object id. The server checks
+  that the object is the person's, validates the action, and writes the card's title, values and any command from a
+  fixed template. A reason the model wrote is labelled as the model's. This keeps text injected through a session
+  title or an error message (§6) from becoming a convincing card.
+- **Approval is owner-only.** Every route that carries out an Ask action is `@PatForbidden('OWNER_INTERACTIVE')`,
+  listed in `OWNER_INTERACTIVE_ROUTES`, and refuses an acting session. Today retry and resume accept a token with
+  `sessions:write`, as does asking. A card in front of such a route is only UI, so the card's approval goes through its
+  own owner-only route. Whether an Ask opened with a token may propose cards at all is §8 Q3.
+- **An Ask has no session** (§2.3). Two ways to give its cards a home:
+  - **A:** an Ask origin for owner requests: a nullable `asked_by_session_id` plus `asked_by_help_ask_id`, with the
+    one-pending-card and declined-card rules per Ask, "Set from Ask" provenance, and delivery back into the Ask
+    pane. That is a migration, every consumer of the column, and a card in the Ask pane on each client.
+  - **B:** the action is "start a session that files the proposal", reusing the built `settings_propose` path end
+    to end. That costs a session (and an engine) per action, and fails when no engine can run.
+- **First actions**, smallest first:
+
+  | Action | Backed by |
+  |---|---|
+  | Copy the install or sign-in command for this machine and engine | No write. Built from a fixed template, never written by the model. |
+  | Change one of the person's settings | `SETTINGS_CHANGE`, given a home as above |
+  | Re-send a failed session's last message | `POST /sessions/:id/retry-message`, behind an owner-only approval. It applies only when there is something to re-send (otherwise 409, and the alternatives are `resume`, `run-now`, `start-anyway`). |
+  | Make the first workspace on a machine | Not an action: Ask opens the existing machine setup card, prefilled. The card already probes the folder and creates the workspace. |
+
+### 4.4 Stage 3: probes on the machine
+
+Revision 1 proposed a read-only diagnostic session built on the runner's Ask mode. Both reviews showed why not:
+
+- That mode is safe because it can only read a scratch folder. Reading the runner log or a workspace means widening
+  exactly that limit.
+- The server fence does not cover local reads.
+- A session needs a signed-in engine with quota, and a missing, signed-out or exhausted engine is one of the most
+  common failures.
+
+Instead:
+
+- The runner exposes a few **named, typed diagnostics**: the tail of its own log, a probe of one engine, a probe of
+  a workspace folder. Each is size-capped and redacted **on the runner**. Arbitrary paths and symlinks out of the
+  allowed set are refused, and a test proves it.
+- They ride the one-slot heartbeat relay that `dir-probe/v1` already uses ([contract](first-workspace-contract.md)
+  §2), under a versioned capability. A runner that has not declared it is never asked.
+- No model runs on the machine. The server's model explains the result, in the Ask, under the same rules as stage 1.
+- Before anything leaves the machine, the person sees what will be sent and agrees (§6).
+- Needs the machine online. It does not change G4: the probes' results are explained by the server's model, on the
+  server's key, like every other answer (Q1 = A).
+- An on-machine diagnostic session stays a possible later step. It would be a new isolation mode beside the Ask mode,
+  with its own fence for local reads, not a reuse of it.
+
+### 4.5 First run: a new account lands in the guide
+
+Owner's direction (2026-12-18): when a new user signs in, they land on the guide's chat page, and the guide walks them
+through onboarding: a model, then a workspace, and no further (board 05). Revised after the second review (§10).
+
+- **Who lands there.** An account with no openable workspace (`firstOpenableWorkspace` in `DefaultLanding`,
+  `App.tsx`) **and** no session ever (`useNewAccount`, `WelcomeCard.tsx`). `/` opens `/guide` there, at step 1 unless
+  the account already has a model. The admin's own first account right after `/setup` counts too; coming back before
+  finishing lands there again. Someone who deleted their last workspace, or whose only workspace has no machine, lands
+  as today; a member invited to a shared workspace lands in it, as today.
+- **The page.** Full width, not the side panel. Two steps, each drawn from state inside the chat. A card writes only
+  on its own button, pressed by the person; an answer can say what to choose but never changes a card.
+- **Orbit Cloud is the computer.** Every account has one from sign-in where managed runners are on (owner,
+  2026-12-18; `ManagedRunnerService.signedIn`). Its state is one line from the managed runner's own display. A new
+  account's runner reads **Needs a model** (`modelUnavailable`) until a model is connected: a sign-in or a key is what
+  makes it ready, not the other way round. Idle, it drains to sleep; a key still works then, while waking it for a
+  sign-in is new server work. The person's own computer is not a step: Settings › Machines › Add a machine stays where
+  it is, and the guide links there when asked.
+- **Step 1, a model.** Connect a model's options drawn inline (today they are a dialog, `ConnectModelDialog.tsx`):
+  sign-ins for the engines Orbit Cloud has reported (none before its first report), and Add an API key. Done by the
+  free-model trial eligibility read's own test (`free-model-trial.ts`: a signed-in engine, a usable key including an
+  admin's shared keys, or an account pool), so an account that already has one starts at step 2.
+  - **Day one** (`ORBIT_OPENCODE_FREE_TRIAL_CLOUD` off until OpenCode approves in writing): the step says in fixed text
+    that free models are coming, and offers **Skip for now** (Q11 = A). After a skip the workspace shows Orbit Cloud's
+    "needs a model" notice, and a first message is refused until a model is connected.
+  - **Once the switch is on:** **Use a free model for now** replaces Skip for now where `GET /api/free-model-trial`
+    answers eligible: the default free model with its data-policy line.
+  - **Kept in the browser only** (owner, after review). Neither Skip for now nor the free-model press is stored. The
+    free-model press pre-selects the trial for the new workspace's first message in this browser; that message is the
+    trial session, and the trial's own card records the acceptance as today. A reload or another device shows step 1
+    again, and the trial's card asks in the workspace instead.
+- **Step 2, a workspace.** The machine setup card as it is (`MachineSetupCard.tsx`): Clone from GitHub (only where the
+  server's GitHub app is set up) or From a machine with Orbit Cloud, a folder, a name, **Create workspace**. It creates
+  while Orbit Cloud is starting, the folder taken unchecked, as today. While Orbit Cloud has failed, Create workspace
+  is unavailable until its Retry succeeds.
+- **It ends on Create workspace.** The person lands in the workspace, and `/` opens it from then on. The walk-through
+  is not kept; the person's own questions are stored like any Ask.
+- **Fixed text.** The guide's lines are written in the product: first run calls no model. The model is called only
+  when the person asks something, on the server's key, under stage 0's limit.
+- **Ways out.** **Skip setup** opens today's setup card (Q10). Without a DeepSeek key there is no guide (Q1 = A), and
+  with managed runners off there is no Orbit Cloud: either way a new account lands as today (the setup card, or the
+  welcome card at `/runners/register`).
+- **Native clients** keep their own setup cards until they get the guide (Q7).
+
+The cards are Orbit's own except step 1's inline rendering of Connect a model, which is new; the chat around them is new.
+
+### 4.6 Entrances
+
+Ask opens where the person already is when they need it, holding what they are looking at (board 03). Today it is
+reached only by the `?` key, which nothing on screen mentions, or by Account menu → Help center → Ask. A `?` button
+beside the avatar was built and removed on 2026-11-21 (`43d6998a37`), because the menu row and the key already opened
+help. This design keeps that decision.
+
+| # | Entrance | Ask holds |
+|---|---|---|
+| 1 | **Why?** on a tagged failure card (§4.2) | the failed object and its cause |
+| 2 | **Why?** on the Feishu alert card, beside Open in Orbit; it opens Orbit in the browser with the drawer on Ask. A push notification has no button: a tap opens the object's screen, whose Why? applies. | the alert's account or machine |
+| 3 | **Ask about this step**, shown only when a setup step is stuck; on a new account, the setup itself runs in the guide (§4.5) | the step's state |
+| 4 | **The guide's own entrance**, always visible: a sidebar row, a button beside the avatar, or a button at the top right of each page (board 04, Q8) | the current page |
+| 5 | macOS Help menu (⌘?, Ask Orbit…); Help in iPhone and Android Settings, after Q7 | the current screen |
+
+Every entrance opens the guide's own panel. Ask never answers inside Feishu or a notification: the panel stays its one
+surface.
+
+**With the Help center.** The Help center stays docs: `/help`, search, the articles, and the account menu's Help center
+row, which shows its `?` shortcut. Its drawer drops the Ask tab. The two link both ways: the guide's answers cite
+articles, which open in the Help center; every article ends with "Ask the guide about this"; a Help center search with
+no match offers the guide with the same words. The `?` button removed on 2026-11-21 opened docs, so its reason does
+not decide where the guide's entrance goes.
+
+### 4.7 Not proposed
+
+- A floating chat bubble: Orbit's main screen is already a conversation with an agent, and a second chat in the corner
+  blurs the two and covers the composer.
+- Ask inside the agent's composer: asking your own agent already works; Ask's value is that it works when no agent can.
+- A character or a name: the guide is "the guide" with a ✦ mark (Q9), no face, no small talk, and no backend of its own apart from Ask.
+- A setup flow that is only a chat: board 05's steps are cards drawn from state, and the chat around them is fixed text.
+- Any write that does not go through an owner-only approval.
+- Giving the model direct access to files on the machine.
+
+## 5. Order and what proves each stage
+
+```
+0. Measure, limit, tag     → verify: origin and Still stuck are stored; the limit refuses; each tagged card matches its article; the test set has a pass mark
+1. Why?                    → verify: against the stage 0 baseline, more failed objects recovered within the set time; the test set passes
+2. Action cards            → verify: the share of Asks ending in an approved card; a spec that no Ask action is carried out by a token or an acting session
+3. Probes                  → verify: a spec that every path outside the named probes is refused (the pattern of help-ask-session.pg.spec.ts); redaction tests on the runner
+```
+
+Each stage sets a target against the baseline and a rule for stopping if it misses it. The reviewers disagree on what
+comes after stage 0 (§8 Q5).
+
+## 6. Risks
+
+| Risk | Mitigation |
+|---|---|
+| A wrong diagnosis (§1) | The test set and its pass mark (§4.1) before stage 1 ships; a fixed cause where one is classified (§4.2); citations; Still stuck one click away. |
+| Prompt injection | Session titles, raw errors, task titles and page text already enter the prompt. Today the worst result is a bad link; with stage 2 it would be a convincing card. The model only picks an action kind and an object id, and the server writes the card (§4.3). |
+| Data leaving the deployment | Ask already sends machine, workspace and session names and raw upstream error text to DeepSeek, and every follow-up replays the whole conversation. Stage 1 swaps raw errors for classified causes. Stage 3 output is redacted on the runner and shown to the person before it is sent. The admin hand-off is scrubbed the way the GitHub report is. The "what it sees" copy in the Ask pane is updated at each stage. |
+| Cost on the server's key | The rate limit (stage 0); fixed answers for classified causes need no model call (stage 1). |
+| The read-only boundary grows by accident | Every read, probe and action is listed by name and pinned by a spec. The runner's `helpAskReads` copy of `HELP_ASK_READS` gets a test that ties the two. |
+| The card and Ask give different instructions | Ask takes a step's state from the same reads the card draws, and the step links to the article the card follows. |
+| Copy | All of it is English (CLAUDE.md §5). |
+
+## 7. Relation to Fix with an agent
+
+Fix with an agent (§2.5) starts a full session from one press; this design's actions are small, exact and approved on
+a card. They answer different needs: "an agent should go and repair this machine" and "change this one thing". The
+board should show them side by side on the surfaces that have both. Over time, Fix with an agent could become one of
+Ask's actions, or Ask could offer it where it applies, but that is §8 Q2, not something this design decides.
+
+## 8. Open decisions
+
+| # | Question | Options |
+|---|---|---|
+| Q1 | How does a deployment without `DEEPSEEK_API_KEY` get Ask? | **Decided 2026-12-18: A.** The guide answers only on the server's configured DeepSeek key; without it, an admin sets the key. Not chosen: B, a second answering path on the person's own engine. |
+| Q2 | Should an Ask action need an approval card when Fix with an agent does not? | **A (recommended):** yes; Ask's actions change account state from a model's proposal. **B:** a press is consent for both, and the two converge. |
+| Q3 | May an Ask opened with a personal access token propose cards? | **A (recommended):** no; its answers carry links only. **B:** yes; approval is owner-only anyway. |
+| Q4 | Does any raw upstream error text stay in Ask's prompt? | **A (recommended):** no, classified causes only. **B:** yes, trimmed, for causes Orbit has not classified. |
+| Q5 | What comes after stage 0? | **A:** Why? (stage 1), then probes (stage 3), then action cards (stage 2): evidence before proposed fixes (Fable's order). **B:** the smallest action card first, with Why? as a presentation change on top: by §1's own evidence, diagnosis alone rarely unblocks anyone (Carbon's order). |
+| Q6 | For stage 2, where does an Ask's card live? | **A:** an Ask origin for owner requests (migration). **B:** a session that files it (§4.3). |
+| Q7 | When do the native clients get a help center? | **A:** with stage 1. **B (recommended):** after the web has shown stage 1 works; meanwhile their failure cards deep-link to the web help center, as macOS's menu already does. |
+| Q8 | Where is the guide's always-visible entrance? (board 04) | **Decided 2026-12-18: B**, a ✦ button beside the avatar. Not chosen: A, a row in the sidebar's top group; C, a button at the top right of each page. |
+| Q9 | What is the guide called? | **Decided 2026-12-18: no separate name.** It is "the guide" in copy and "Guide" on its panel, with the ✦ mark. Not chosen: Beacon, Compass, Tower, Relay (board 04 ⑤). |
+| Q10 | After **Skip setup** on the first run (board 05), does the guide open again at the next sign-in? | **C (recommended):** remembered in this browser only, like step 1's choice (owner, after the second review). **A:** no; the skip is stored on the account. **B:** yes, until a workspace exists; nothing is kept. |
+| Q11 | While Orbit Cloud's free-model switch (`ORBIT_OPENCODE_FREE_TRIAL_CLOUD`) is off, waiting on OpenCode's written approval, the model step has no free option. What does it offer someone with no subscription or key? | **Decided 2026-12-18: A**, confirmed after the second review: the step offers sign-ins and a key, says in fixed text that free models are coming, and keeps **Skip for now** until the switch is on; the workspace then asks for a model with today's notice. Not chosen: B, the walk-through waits for a model; C, first run in the guide waits for the approval. |
+
+## 9. Review of revision 1
+
+Two reviewers read revision 1 against the code on 2026-12-17: Claude Fable 5.2 and Gemini 4 Carbon. Both agreed with
+the main call: extend Ask rather than add a bot. Both found that stages 2 and 3 rested on reuse the code does not
+support. What each contributed, and where it went in this revision:
+
+| Finding | Fable | Carbon | Where |
+|---|---|---|---|
+| Owner requests need a session; an Ask has none | ✓ | ✓ | §2.3, §4.3, Q6 |
+| The fence does not cover local reads; stage 3 widens the Ask mode | ✓ | ✓ | §2.2, §4.4 |
+| Stage 3 findings would be replayed to DeepSeek; no data-flow row | ✓ | ✓ | §6 |
+| `HELP_ASK_READ_ONLY` is not what keeps today's Ask read-only | ✓ | ✓ | §2.2 |
+| Engine state is already in the `machines` read | ✓ | ✓ | §2.2, G3 |
+| The cited "stated cause" is wiki-only; `failureKind` exists for sessions | ✓ | ✓ | §2.4, §4.2 |
+| `data-help-error` and Learn more already exist on one card | ✓ | ✓ | §2.6, §4.1 |
+| The measures cannot be read today | ✓ | ✓ | G6, §4.1, §5 |
+| No rate limit exists | ✓ | ✓ | G7, §4.1 |
+| The help library is not served as Markdown | ✓ | ✓ | §1 |
+| Wrong spec cited for the fence | ✓ | ✓ | §5 |
+| Prompt injection is missing from the risks | ✓ | | §4.3, §6 |
+| New approval routes must be owner-only; tokens reach retry today | ✓ | | §2.3, §4.3, Q3 |
+| Stage 3 fails when the engine is missing or signed out; use model-free probes | ✓ | | §4.4 |
+| The welcome card's files and condition were wrong | ✓ | | §2.1 |
+| An evaluation set is needed before stage 1 | ✓ | | §4.1 |
+| **Fix with an agent** already exists and was not mentioned | | ✓ | §2.5, §7, Q2 |
+| Stage 3 does not close G4: Ask refuses without a key | | ✓ | §4.4, Q1 |
+| The natives have no help center at all, not just no Ask | | ✓ | §2.2, G5, Q7 |
+| "No other agent can run" is false with managed runners | | ✓ | §2.2 |
+| Order: diagnosis-first may measure as a null result | | ✓ | Q5 |
+
+## 10. Review of revision 3 (first run)
+
+Board 05 and §4.5 were reviewed again on 2026-12-18. The run was asked for Gemini 4 Carbon but reported Claude Opus 5;
+its three blockers were checked against the code before acting on them. The owner then chose: the model step's choice
+is kept in the browser only, and day one offers a key or a sign-in with free models coming, keeping Skip for now.
+
+| Finding | Severity | Where it went |
+|---|---|---|
+| A new account's Orbit Cloud reads Needs a model, never Ready, until a model is connected; idle it sleeps, and nothing wakes it for a sign-in | blocker | §4.5 Orbit Cloud; board 05 ④ and rules |
+| The free-model press records no consent; it lives only in the page | blocker | §4.5 kept in the browser only; board 05 part 4 |
+| With the Cloud switch off the free path is unreachable, and Skip ends in a refused first message | blocker | §4.5 day one; board 05 parts 1–3 draw that flow, part 4 the later one |
+| Managed runners are off by default on older installs | important | §4.5 ways out; board 05 rules |
+| Neither way past step 1 leaves a server fact | important | §4.5 kept in the browser only; Q10 option C |
+| Step 1 is not an existing card | important | §4.5 step 1, marked new on the board |
+| "No workspace" alone misfires for existing accounts | important | §4.5 who lands there: no openable workspace and no session ever |
+| The model test missed account pools and shared keys | important | §4.5 step 1: the trial eligibility read's own test |
+| Workspace card labels; a failed Orbit Cloud blocks step 2; leftovers in boards 01, 03 and the README; a contradiction in board 05 part 1; history storage | minor | board 05 step 2 and rules; boards 01 ④ and 03; README; §4.5 ends |
+
+## Sources
+
+- [Supabase AI Assistant v2](https://supabase.com/blog/supabase-ai-assistant-v2)
+- [Netlify: Why did my deploy fail](https://www.netlify.com/blog/netlify-ai-why-did-my-deploy-fail)
+- [Netlify: Fix a failed deploy](https://docs.netlify.com/site-deploys/fix-a-failed-deploy/)
+- [DevClass: hands-on with Netlify's AI-assisted deployment](https://www.devclass.com/ai-ml/2024/03/07/hands-on-netlify-ai-assisted-deployment-aims-to-reduce-log-diving/1618054)
+- [Vercel Agent investigations](https://vercel.com/docs/agent/investigation)
+- [Vercel: automatic build fix suggestions](https://vercel.com/changelog/automatic-build-fix-suggestions-with-vercel-agent)
+- [Cursor: cloud environment setup](https://cursor.com/docs/cloud-agent/setup)
+- [Devin: repo setup](https://docs.devin.ai/onboard-devin/repo-setup)
+- [Devin: environment configuration](https://docs.devin.ai/onboard-devin/environment-yaml)
+- [Cloudflare: agent setup](https://developers.cloudflare.com/agent-setup/)
+- [Userpilot: AI user onboarding](https://userpilot.com/blog/ai-user-onboarding/)
+- [Userflow: AI agents and product adoption](https://www.userflow.com/blog/ai-agents-product-adoption-human-touch)
+- [Adobe AEM: onboarding agent](https://experienceleague.adobe.com/en/docs/experience-manager-cloud-service/content/ai-in-aem/agentic-capabilities/brand-experience/onboarding/use-cases)
+- [Microsoft Design: designing the first five minutes](https://microsoft.design/articles/designing-the-first-five-minutes/)

@@ -87,7 +87,9 @@ const ASK_MODES: ReadonlySet<string> = new Set([
  * unsandboxed command. What is not a shell command — an edit outside the workspace, a third-party
  * MCP tool, a web fetch — is left to the runtime's own judgement of what must reach a person.
  * Each runtime keeps it its own way, and where one falls short its session note says so:
- *  - CLAUDE: Claude Code's Auto mode and its classifier.
+ *  - CLAUDE: Claude Code's Auto mode and its classifier. A launch of its own Workflow tool starts
+ *    without the classifier, which would refuse it for the sub-agent tools Orbit denies; each call
+ *    the workflow's agents then make is judged as the session's own are (runner hook_bg_guard.go).
  *  - CODEX: a workspace-write sandbox without network; codexAutoApproval allows routine requests,
  *    the rest go to Codex's reviewer and then to the card. On an Orbit Cloud runner Codex's sandbox
  *    is off and the Pod is the only boundary: no file or network limit of Codex's own
