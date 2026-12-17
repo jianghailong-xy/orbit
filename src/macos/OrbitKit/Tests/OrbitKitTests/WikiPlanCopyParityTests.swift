@@ -895,7 +895,7 @@ final class WikiPlanCopyParityTests: XCTestCase {
     /// desktop's Review and Plan cards after them — and the plan's changes handled only on the plan page.
     func testThePlanBannerIsTheHomesSecond() throws {
         let activity = try web(Self.activity)
-        assertOrder(activity, ["<Link className=\"wk-banner\" to={WIKI_REVIEW_PATH}", "<WikiPlanBanners space={space} />",
+        assertOrder(activity, ["<Link className=\"wk-banner\" to={`${wikiSpacePath(space.slug)}/review`}", "<WikiPlanBanners space={space} />",
                                "<div className=\"wk-act-cards\">", "<ReviewCard space={space}", "<WikiPlanCard space={space} />"],
                     "the web's Activity")
         XCTAssertEqual(Array(WikiLogic.ActivityBand.allCases.prefix(4)), [.status, .reviewBanner, .planBanners, .otherPlanBanners],
