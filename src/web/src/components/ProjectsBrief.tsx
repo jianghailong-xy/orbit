@@ -43,6 +43,11 @@ function shortClock(at: number): string {
   return new Date(at).toLocaleTimeString([], { timeStyle: 'short' });
 }
 
+/** "Open blocker ›" pressed on a row reads as "Open blocker, <project>": the visible words, then whose. */
+function accessibleName(label: string, projectTitle: string): string {
+  return `${label.replace(/\s*›$/, '')}, ${projectTitle}`;
+}
+
 function targetPath(target: Extract<BriefTarget, { surface: 'PROJECT_PAGE' }>): string {
   return `/projects/${encodeURIComponent(encodeId(target.projectId))}#${target.anchor}`;
 }
@@ -106,6 +111,8 @@ export function ProjectsBrief({
 
   const [expanded, setExpanded] = useState<ReadonlySet<string>>(() => new Set());
   const expand = (key: string) => setExpanded((previous) => new Set(previous).add(key));
+
+  const titleOf = new Map(projects.map((project) => [project.id, project.title]));
 
   const all = [...openItems, ...details];
   const missing = all.filter((query) => query.data === undefined);
@@ -190,6 +197,7 @@ export function ProjectsBrief({
                 <BriefRowItem
                   key={`${row.kind}:${row.itemId}`}
                   row={row}
+                  projectTitle={titleOf.get(row.projectId) ?? ''}
                   phone={phone}
                   onMore={() => expand(`${group.group}:${row.projectId}`)}
                   onOpenCoordinator={onOpenCoordinator}
@@ -221,25 +229,30 @@ export function ProjectsBrief({
 
 function BriefRowItem({
   row,
+  projectTitle,
   phone,
   onMore,
   onOpenCoordinator,
 }: {
   row: BriefRow;
+  projectTitle: string;
   phone: boolean;
   onMore: () => void;
   onOpenCoordinator: (projectId: string, intent: string | null) => void;
 }) {
   const label = phone ? row.buttonCompact : row.button;
   const target = row.target;
+  const name = accessibleName(label, projectTitle);
+  // Each press is its own control: the row itself is not a link, so nothing else on it navigates.
   const primary = target.surface === 'PROJECT_PAGE' ? (
-    <Link className="projects-brief-button" to={targetPath(target)}>
+    <Link className="projects-brief-button" to={targetPath(target)} aria-label={name}>
       {label}
     </Link>
   ) : (
     <button
       type="button"
       className="projects-brief-button"
+      aria-label={name}
       onClick={() => onOpenCoordinator(target.projectId, target.intent)}
     >
       {label}
@@ -287,6 +300,7 @@ function BriefRowItem({
             <button
               type="button"
               className="projects-brief-secondary"
+              aria-label={accessibleName(row.secondary, projectTitle)}
               onClick={() => onOpenCoordinator(row.projectId, null)}
             >
               {row.secondary}

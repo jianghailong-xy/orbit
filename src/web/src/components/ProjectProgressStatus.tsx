@@ -3348,7 +3348,8 @@ function DoneRequestRowView({
     ? `${PROJECT_DONE_COPY.openItemsDoneRequest} · ${row.doneRequest.gaps.length} ${PROJECT_DONE_COPY.gapsItCouldntProve}`
     : row.detailLine;
   return (
-    <li className="project-open-item-row is-owner project-open-item-done-request" data-kind="DONE_REQUEST">
+    // `done-request` is where a Brief DONE row lands (contract §13.5); the page then opens Review.
+    <li id="done-request" className="project-open-item-row is-owner project-open-item-done-request" data-kind="DONE_REQUEST">
       <span className="project-open-item-dot" aria-hidden="true" />
       <div className="project-open-item-main">
         <div className="project-open-item-state is-ready-to-close">{PROJECT_DONE_COPY.readyToClose}</div>
