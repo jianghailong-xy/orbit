@@ -5574,8 +5574,11 @@ async function takenUp(h: Harness, fx: Fixture, jobId: string): Promise<number[]
 const places = (from: number, to: number): number[] => Array.from({ length: to - from }, (_, i) => from + i);
 /** An answer no investigation can take: no JSON object with a look, a question or a verdict in it. */
 const UNREADABLE = 'I would say this one is fine.';
-/** The prompts an investigation that never gets an answer it can take asks: the first, and each answer not taken asked for again. */
-const ASKS_UNTIL_FAILED = 3;
+/**
+ * The prompts an investigation that never gets an answer it can take asks: the first, and each answer not taken asked for
+ * again, each of the three once more for only its JSON, as prose is.
+ */
+const ASKS_UNTIL_FAILED = 6;
 
 test('challenge triage resumes at a newer snapshot within the same cap, breaker and reversible changeset', { skip, timeout: 240_000 }, async () => {
   const h = await boot();
@@ -5742,6 +5745,40 @@ test('a challenge whose answer cannot be read is asked again within a bound, end
   assert.equal((await run(await runAgain(h, fx))).asked, 0, 'and not for ever');
 });
 
+test('the challenges production left with no answer are taken up by the next run, and settle when the agent answers prose first (2026-12-16)', { skip, timeout: 240_000 }, async () => {
+  const h = await boot();
+  await clearWork(h);
+  const fx = await fixture(h, { wholeFile: true });
+  noDossiers(h, fx);
+  const ids = await pendingChallenges(h, fx, 3);
+  // As production's runs left them: what each said, under this method and the one before, after one or two runs.
+  const failures = [
+    { method: WIKI_CHALLENGE_TRIAGE.method, count: 1, why: 'The investigation gave no answer that could be taken: there was no JSON object with a look, a question or a verdict in it.' },
+    { method: WIKI_CHALLENGE_TRIAGE.method, count: WIKI_CHALLENGE_TRIAGE.failuresMax - 1, why: 'The investigation gave no answer that could be taken: this was your last round: decide now from what you have.' },
+    { method: WIKI_CHALLENGE_TRIAGE.method - 1, count: 1, why: 'The investigation gave no answer that could be taken: none of its quotes is in what you were shown, word for word.' },
+  ];
+  for (const [seq, failure] of failures.entries()) {
+    const op = await h.prisma.wikiChangesetOp.findFirstOrThrow({ where: { entryId: ids[seq]!, op: 'challenge' } });
+    await h.prisma.wikiChangesetOp.update({ where: { id: op.id }, data: { payload: { ...(op.payload as Prisma.JsonObject),
+      researchFailure: { ...failure, revision: 1, state: 'state', ref: REPO.sha, jobId: randomUUID() } } } });
+  }
+  // qwen3.8-27b's way: a sentence saying what it will do, and the JSON only when asked for it alone.
+  h.model.answer = (hit) => (secondReading(hit) ? confirmed(hit) : hit.prompt.includes('Reply now with only the JSON object')
+    ? researched('keep') : 'I need to find out whether main still starts the app in src/app.go.');
+  await pass(h, worker(h, { wake: true, stalenessSweepMax: 0 }), async () => ['succeeded', 'failed'].includes((await jobOf(h, fx.jobId)).state),
+    { filesAt: { [REPO.sha]: { 'src/app.go': FOLDER_APP } }, checkAnchor: runnerAt([]) });
+  const job = await jobOf(h, fx.jobId);
+  assert.equal(job.state, 'succeeded', job.error ?? '');
+  assert.deepEqual(await takenUp(h, fx, fx.jobId), [0, 1, 2], 'every one of them is investigated again, none parked');
+  for (const [seq] of failures.entries()) {
+    const op = await h.prisma.wikiChangesetOp.findFirstOrThrow({ where: { entryId: ids[seq]!, op: 'challenge' } });
+    const payload = op.payload as { research?: { verdict: string }; researchFailure?: unknown };
+    assert.equal(op.decision, 'accepted', `${seq}: settled as a keep`);
+    assert.equal(payload.research?.verdict, 'keep');
+    assert.equal(payload.researchFailure, undefined, `${seq}: the failure is gone`);
+  }
+});
+
 test('the agent asks the owner where it needs them; the run goes on; the answer goes back to it at once, and it continues from what it found', { skip, timeout: 240_000 }, async () => {
   const h = await boot();
   await clearWork(h);
@@ -5846,7 +5883,7 @@ test('git challenge research follows a rename from the cited commit and caps the
   const ops = await h.prisma.wikiChangesetOp.findMany({ where: { op: 'challenge', changeset: { spaceId: fx.spaceId } },
     orderBy: { seq: 'asc' } });
   const first = ops[0]!.payload as { research?: unknown; researchFailure?: { why: string } };
-  assert.deepEqual([first.research, /none of its quotes is in what you were shown/u.test(first.researchFailure?.why ?? '')], [undefined, true],
+  assert.deepEqual([first.research, /its verdict object has no "evidence"/u.test(first.researchFailure?.why ?? '')], [undefined, true],
     'a retire that quotes nothing is not taken, whatever it says');
   assert.equal((ops[1]!.payload as Prisma.JsonObject).research, undefined);
   assert.ok(ops.every(op => op.decision === 'pending'));

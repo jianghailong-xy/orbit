@@ -135,10 +135,14 @@ function partsOf(prompt: string): { material: Record<string, unknown>; state: Re
 }
 
 /** A model that answers by what each prompt holds, and keeps what it was asked. */
-function agent(answer: (prompt: string, call: number) => unknown): { prompts: string[]; ask: (id: string, system: string, prompt: string) => Promise<string> } {
+function agent(answer: (prompt: string, call: number) => unknown): {
+  prompts: string[]; budgets: number[]; ask: (id: string, system: string, prompt: string, maxTokens: number) => Promise<string>;
+} {
   const prompts: string[] = [];
-  return { prompts, ask: async (_id, _system, prompt) => {
+  const budgets: number[] = [];
+  return { prompts, budgets, ask: async (_id, _system, prompt, maxTokens) => {
     prompts.push(prompt);
+    budgets.push(maxTokens);
     const said = answer(prompt, prompts.length);
     return typeof said === 'string' ? said : `Here is my answer:\n\`\`\`json\n${JSON.stringify(said)}\n\`\`\``;
   } };
@@ -193,21 +197,91 @@ test('each round may look at up to four things, a look shows only what it is giv
   assert.ok(looked <= WIKI_CHALLENGE_TRIAGE.textMaxChars, `${looked}`);
 });
 
-test('at the last round a look is not taken: the agent is told to decide, and concludes from what it has', async () => {
-  let refused = '';
+test('at the last round a look is not taken: the agent is asked once more to decide, and concludes from what it has', async () => {
   const model = agent((prompt) => {
     if (isSecond(prompt)) return AGREE;
-    if (prompt.includes('Your last answer was not taken')) {
-      refused = /Your last answer was not taken: ([^.]+)/u.exec(prompt)![1]!;
+    if (prompt.includes('this is your last round and no look is taken')) {
       return { verdict: 'amend', reason: 'src/queue.ts queues a merge at once now.', summary: 'queueMerge queues a merge at once, beside a running turn.',
         evidence: [{ path: 'src/queue.ts', quote: 'return mergeQueue.push({ sessionId, besideTurn: true });' }] };
     }
     return { look: [{ read: 'src/queue.ts' }] };
   });
   const found = await researchWikiChallenge(challenge(), snapshot(), [], model.ask);
-  assert.equal(refused, 'this was your last round: decide now from what you have');
-  assert.equal(found.verdict, 'amend');
+  assert.equal(found.verdict, 'amend', found.rationale);
   assert.deepEqual(found.changes, { summary: 'queueMerge queues a merge at once, beside a running turn.' }, 'the exact new text');
+  const forced = model.prompts.find((prompt) => prompt.includes('no look is taken'))!;
+  assert.match(forced, /This is your last round: decide now from what you have\./u, 'it is the last round\'s own prompt');
+  assert.match(forced, /Your answer was:\n<<<\n[^]*"look"[^]*\n>>>\nIt asks for another look, but this is your last round and no look is taken: decide now from what you have, keep, amend or retire\. Reply now with only the JSON object/u,
+    'its own answer is shown back with the forced decision');
+  assert.doesNotMatch(forced, /a look \(\{"look"/u, 'a look is not among what it may answer with');
+  assert.ok(!model.prompts.some((prompt) => prompt.includes('Your last answer was not taken')), 'no answer was counted as not taken');
+  assert.equal(model.prompts.filter((prompt) => prompt.includes('no look is taken')).length, 1, 'one forced decision');
+});
+
+test('a forced decision that still asks for a look is told why and asked again, and ends as a failed investigation if it never decides', async () => {
+  const model = agent((prompt) => (isSecond(prompt) ? AGREE : { look: [{ read: 'src/queue.ts' }] }));
+  const found = await researchWikiChallenge(challenge(), snapshot(), [], model.ask);
+  assert.equal(found.failed, true);
+  assert.match(found.rationale, /this was your last round: decide now from what you have/u);
+});
+
+test('prose with no JSON costs nothing: it is shown back and asked once more for only the JSON, in every round (production, 2026-12-16)', async () => {
+  // The production shape: a sentence that announces the next step and then nothing, in more rounds than there are retries.
+  const PROSE = 'I need to find out whether queueMerge still refuses a running turn and where the queue lives now.';
+  let round = 0;
+  const model = agent((prompt) => {
+    if (isSecond(prompt)) return AGREE;
+    if (!prompt.includes('Reply now with only the JSON object')) return PROSE;
+    round += 1;
+    return round < 4 ? { look: [{ read: 'src/queue.ts', lines: `${round}-${round + 2}` }], why: 'read the queue' }
+      : { verdict: 'retire', reason: 'src/queue.ts queues a merge at once now; nothing refuses a running turn.',
+        evidence: [{ path: 'src/queue.ts', quote: 'A merge is queued at once, whether or not the turn of its session is over.' }] };
+  });
+  const found = await researchWikiChallenge(challenge(), snapshot(), [], model.ask);
+  assert.equal(found.failed, undefined, found.rationale);
+  assert.equal(found.verdict, 'retire');
+  assert.equal(found.rounds, 4, 'three rounds of reading, then the conclusion');
+  const reasks = model.prompts.filter((prompt) => prompt.includes('Reply now with only the JSON object'));
+  assert.equal(reasks.length, 4, 'four prose answers, each asked once more in its own round: more than RETRIES_MAX');
+  assert.ok(!model.prompts.some((prompt) => prompt.includes('Your last answer was not taken')), 'none counted as an answer not taken');
+  assert.ok(reasks[0]!.includes(`Your answer was:\n<<<\n${PROSE}\n>>>\nIt has no JSON object in it, or it was cut off before one. Reply now with only the JSON object, `
+    + 'nothing before or after it: a look ({"look": [...], "why": "..."}), a question ({"ask": {...}}) or a verdict'), reasks[0]!.slice(-600));
+  assert.deepEqual(partsOf(reasks[0]!), partsOf(model.prompts[0]!), 'the re-ask is the round\'s own prompt, with the answer after it');
+  assert.ok(model.budgets.every((budget, i) => budget === (isSecond(model.prompts[i]!) ? 400 : WIKI_CHALLENGE_TRIAGE.answerMaxTokens)),
+    `every answer of the agent may run to ${WIKI_CHALLENGE_TRIAGE.answerMaxTokens} tokens: ${model.budgets.join(',')}`);
+});
+
+test('an answer cut off at its budget before its JSON is asked once more, with the end of what it said', async () => {
+  // What hitting max_tokens looks like: reasoning that stops mid-sentence, the JSON never written.
+  const CUT = `So the issue is with the entry. ${'Looking at src/queue.ts, queueMerge pushes to mergeQueue with besideTurn set, and '.repeat(200)}the turn check that`;
+  const model = agent((prompt) => (isSecond(prompt) ? AGREE : prompt.includes('Reply now with only the JSON object')
+    ? { verdict: 'retire', reason: 'src/queue.ts queues a merge at once; nothing refuses a running turn.',
+      evidence: [{ path: 'src/queue.ts', quote: 'A merge is queued at once, whether or not the turn of its session is over.' }] }
+    : CUT));
+  const found = await researchWikiChallenge(challenge(), snapshot(), [], model.ask);
+  assert.equal(found.verdict, 'retire', found.rationale);
+  const reask = model.prompts[1]!;
+  assert.match(reask, /Your answer was:\n<<<\n…[^]*the turn check that\n>>>\nIt has no JSON object in it, or it was cut off before one\./u, 'the end of it is shown');
+  assert.ok(reask.length - model.prompts[0]!.length < 12_500, 'a long answer is shown by its last 12,000 characters');
+  assert.ok(!model.prompts.some((prompt) => prompt.includes('Your last answer was not taken')));
+});
+
+test('a re-ask that gives prose again is told why and asked again, and the retries still end an agent that never answers in JSON', async () => {
+  const model = agent((prompt, call) => (isSecond(prompt) ? AGREE : call <= 2 ? 'Let me look at the CSS around lines 2360 and 2823.'
+    : { verdict: 'keep', reason: 'src/queue.ts still queues merges.', evidence: [{ path: 'src/queue.ts', quote: 'export function queueMerge(sessionId: string) {' }] }));
+  const found = await researchWikiChallenge(challenge(), snapshot(), [], model.ask);
+  assert.equal(found.verdict, 'keep', found.rationale);
+  assert.match(model.prompts[2]!, /Your last answer was:\n<<<\nLet me look at the CSS around lines 2360 and 2823\.\n>>>\nYour last answer was not taken: there was no JSON object/u);
+});
+
+test('a verdict with no evidence is told so, with its own answer shown back, and mended', async () => {
+  const VERDICT = { verdict: 'retire', reason: 'src/queue.ts queues a merge at once now; nothing refuses a running turn.' };
+  const model = agent((prompt) => (isSecond(prompt) ? AGREE : prompt.includes('Your last answer was not taken')
+    ? { ...VERDICT, evidence: [{ path: 'src/queue.ts', quote: 'A merge is queued at once, whether or not the turn of its session is over.' }] }
+    : VERDICT));
+  const found = await researchWikiChallenge(challenge(), snapshot(), [], model.ask);
+  assert.equal(found.verdict, 'retire', found.rationale);
+  assert.match(model.prompts[1]!, /Your last answer was:\n<<<\nHere is my answer:[^]*"verdict":"retire"[^]*>>>\nYour last answer was not taken: its verdict object has no "evidence": put one to four quotes in it/u);
 });
 
 test('nothing ends as escalate: an agent that never gives an answer that can be taken ends as a failed investigation, retried later', async () => {
@@ -216,7 +290,8 @@ test('nothing ends as escalate: an agent that never gives an answer that can be 
     const found = await researchWikiChallenge(challenge(), snapshot(), [], model.ask);
     assert.equal(found.failed, true);
     assert.equal(found.verdict, undefined);
-    assert.equal(model.prompts.length, 3, 'the first answer and two more');
+    // Prose is asked once more for its JSON each time, which does not count: three answers, each re-asked once.
+    assert.equal(model.prompts.length, typeof said === 'string' ? 6 : 3, 'the first answer and two more');
   }
 });
 
