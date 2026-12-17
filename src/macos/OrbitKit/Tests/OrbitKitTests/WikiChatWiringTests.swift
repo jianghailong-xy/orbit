@@ -221,15 +221,23 @@ final class WikiChatWiringTests: XCTestCase {
         // No "Idle · Open · date" band in any panel: the init turns it off and nothing after it turns it back on.
         XCTAssertTrue(transcript.contains("self.showsStatusBar = false\n        self.panelGutters = true"))
         XCTAssertFalse(conversation.contains("showsStatusBar"), "the panel's transcript draws no state band")
-        assertOrder(conversation, ["TranscriptView(wikiChat: console)", ".environment(registry.attachments)",
-                                   ".environment(console.createdTasks)", ".environment(approvalReviewDrafts)",
-                                   ".environment(\\.openApprovalReview, EquatableAction(id: ObjectIdentifier(console)) { target in approvalReview = target })",
-                                   "ApprovalReviewSheet(console: console, target: target)"], "the transcript's surroundings")
-        // Every observable object a transcript row reads is handed down.
+        // The panel and the session page give the transcript its surroundings through the one `TranscriptHost`,
+        // so neither can fall behind the other; neither host builds them itself.
+        assertOrder(conversation, ["TranscriptView(wikiChat: console)", ".transcriptHost(console)"],
+                    "the transcript's surroundings")
         let console = code(try source("Views/Console/ConsoleView.swift"))
-        let body = try slice(console, from: "if let console = registry.peek(sessionID) {", to: ".imagePreview(")
-        for object in [".environment(registry.attachments)", ".environment(console.createdTasks)"] {
-            XCTAssertTrue(body.contains(object), "the session page hands \(object) down; so must the panel")
+        let body = try slice(console, from: "if let console = registry.peek(sessionID) {", to: "DelayedConsoleProgressView()")
+        XCTAssertTrue(body.contains(".transcriptHost(console)"), "the session page applies the same host")
+        for host in [conversation, body] {
+            for key in ["ApprovalReviewSheet(", "\\.sessionImagePreview", "\\.taskActivity", "\\.openURL",
+                        ".sessionTranslation(", "\\.openApprovalReview"] {
+                XCTAssertFalse(host.contains(key), "\(key) is TranscriptHost's to give, not a host's")
+            }
+        }
+        // Every observable object a transcript row reads is handed down.
+        let transcriptHost = code(try source("Views/Console/TranscriptHost.swift"))
+        for object in [".environment(console.attachments)", ".environment(console.createdTasks)"] {
+            XCTAssertTrue(transcriptHost.contains(object), "TranscriptHost hands \(object) down")
         }
         // The panel's chat streams while it shows: the console focus falls back to it.
         let model = code(try source("AppModel.swift"))
