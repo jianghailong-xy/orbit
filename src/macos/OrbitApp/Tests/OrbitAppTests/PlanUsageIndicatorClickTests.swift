@@ -256,7 +256,7 @@ final class PlanUsageIndicatorClickTests: XCTestCase {
         RunLoop.main.run(until: Date().addingTimeInterval(0.2))
 
         let planAnchor = try XCTUnwrap(findAnchorViews(in: windowHost).first)
-        let anchorScreen = window.convertToScreen(planAnchor.convert(planAnchor.visibleRect, to: nil))
+        let anchorScreen = window.convertToScreen(planAnchor.convert(planAnchor.bounds, to: nil))
         let pillCenter = NSPoint(x: anchorScreen.midX, y: anchorScreen.midY)
 
         // Pin pointer inside the pill, hover-open the popover, then simulate AppKit's spurious
@@ -407,6 +407,77 @@ final class PlanUsageIndicatorClickTests: XCTestCase {
                 )
             }
             OrbitHoverPopoverController.shared.dismiss()
+        }
+    }
+
+    /// The pointer resting on one footer pill never hands the popover to its neighbour. Every
+    /// mouse move used to swap Plan usage and Context: each pill's hover area was read off its
+    /// anchor's `visibleRect`, which in a hosting view can be the whole window, so the pointer was
+    /// "on" both pills at once.
+    func testPointerOnOnePillNeverSwapsToItsNeighbour() throws {
+        _ = NSApplication.shared
+        let usage = try sampleUsage()
+        let plan = FooterPlanUsage(usage: usage, model: "gemini-4-neon",
+                                   account: PlanUsageAccount(label: "work@example.com", note: nil),
+                                   resetConsole: nil)
+        let winSize = CGSize(width: 560, height: 400)
+        let root = VStack {
+            Spacer()
+            HStack(spacing: 8) {
+                Spacer()
+                PlanUsageIndicator(plan: plan)
+                ContextWindowIndicator(tokens: 81_000, reportedWindow: 1_000_000, model: "claude-opus-5-5",
+                                       provider: "anthropic", modelCatalog: nil, configured: [])
+            }
+            .padding(20)
+        }
+        .frame(width: winSize.width, height: winSize.height)
+        let host = NSHostingView(rootView: root)
+        host.frame = NSRect(origin: .zero, size: winSize)
+        let window = NSWindow(contentRect: NSRect(x: 200, y: 200, width: winSize.width, height: winSize.height),
+                              styleMask: [.titled, .closable], backing: .buffered, defer: false)
+        window.isReleasedWhenClosed = false
+        window.contentView = host
+        window.makeKeyAndOrderFront(nil)
+        let controller = OrbitHoverPopoverController.shared
+        defer {
+            controller.mouseLocationProvider = { NSEvent.mouseLocation }
+            controller.dismiss()
+            window.orderOut(nil)
+        }
+        host.layoutSubtreeIfNeeded()
+        RunLoop.main.run(until: Date().addingTimeInterval(0.2))
+
+        let anchors = findAnchorViews(in: host).sorted {
+            $0.convert($0.bounds, to: nil).minX < $1.convert($1.bounds, to: nil).minX
+        }
+        XCTAssertEqual(anchors.count, 2)
+        let (planAnchor, contextAnchor) = (anchors[0], anchors[1])
+        for anchor in anchors {
+            print("anchor bounds \(anchor.bounds) visibleRect \(anchor.visibleRect) in window \(anchor.convert(anchor.bounds, to: nil))")
+        }
+
+        for (onID, onAnchor, otherID) in [(planAnchor.popoverID, planAnchor, contextAnchor.popoverID),
+                                          (contextAnchor.popoverID, contextAnchor, planAnchor.popoverID)] {
+            let rect = window.convertToScreen(onAnchor.convert(onAnchor.bounds, to: nil))
+            let point = NSPoint(x: rect.midX, y: rect.midY)
+            controller.mouseLocationProvider = { point }
+            XCTAssertFalse(controller.isPointerInHoverZone(id: otherID),
+                           "the pointer on one pill is not in its neighbour's hover zone")
+            controller.showImmediately(id: onID, pinned: false, animated: false)
+            let panel = try XCTUnwrap(controller.activePanel)
+            XCTAssertGreaterThanOrEqual(panel.frame.minY, rect.maxY,
+                                        "hover panel \(panel.frame) overlaps the pill row \(rect)")
+            for step in 0..<6 {
+                let moved = try XCTUnwrap(NSEvent.mouseEvent(
+                    with: .mouseMoved, location: window.convertPoint(fromScreen: point), modifierFlags: [],
+                    timestamp: ProcessInfo.processInfo.systemUptime, windowNumber: window.windowNumber,
+                    context: nil, eventNumber: step, clickCount: 0, pressure: 0))
+                NSApp.sendEvent(moved)
+                RunLoop.main.run(until: Date().addingTimeInterval(0.05))
+                XCTAssertEqual(controller.activeID, onID, "mouse move \(step) swapped the popover to the other pill")
+            }
+            controller.dismiss()
         }
     }
 
