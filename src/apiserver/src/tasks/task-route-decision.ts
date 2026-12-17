@@ -36,10 +36,10 @@ import {
   type ResolvedCredential,
 } from '../providers/engine-provider';
 import { sessionEngine, sessionEnginesOf } from '../providers/session-engine';
-import { ACCOUNT_CHOICE, accountOnRunner } from '../providers/account';
-import { automaticAccount, runAccount, workspaceLeavesAccountToOrbit } from '../providers/plan-usage-accounts';
+import { ACCOUNT_CHOICE } from '../providers/account';
+import { automaticAccount, runAccount, workspaceLeavesAccountToOrbit, type WorkspaceAccountChoices } from '../providers/plan-usage-accounts';
 import { followsRuntimeCatalog } from '../providers/preset-overlay';
-import { bringsOwnEnvCredential, signedOutEngineRefusal } from '../sessions/engine-signin-preflight';
+import { engineLogin } from '../sessions/engine-signin-preflight';
 import { LEGACY_STATUS_SELECT, legacySessionStatus } from '../sessions/session-legacy-words';
 import { blockedRunnerRegion } from '../runners/runner-region';
 import { taskBindingRunner, taskBindingSelect } from './task-workspace-machine';
@@ -442,7 +442,7 @@ export function routedAccount(
 /**
  * Where an engine stands on the target runner for the account a run there would use (§6) — the
  * account `sessions.create` would start it on (automaticAccount, runAccount), signed in as its
- * preflight judges it (signedOutEngineRefusal). The quota is the fullest window that caps the whole
+ * preflight resolves it (engineAuth, engineLogin). The quota is the fullest window that caps the whole
  * engine; a model family's own window (Opus weekly) only moves the tier's model (§5).
  *
  * Claude's sign-in talks to Anthropic, so on a runner whose Claude connection to Anthropic is in a region
@@ -460,15 +460,10 @@ export function engineState(
   choice?: { account: string | null },
 ): ModelRoutingEngineState {
   const { healthy, accounts, account } = routedAccount(engine, agent, runner, now, health, choice);
-  const signedOut = signedOutEngineRefusal({
-    runtime: engine,
-    bringsOwnCredentials: false,
-    workspaceEnv: agent.env,
-    accounts,
-    runner,
-    nowMs: now.getTime(),
-  }) !== null;
-  const authUnknown = !signedOut && engineAuthUnknown(engine, agent.env, accounts, runner, now);
+  // The routed account's own sign-in, as the runner last reported it (engineAuth): never Default's in its place.
+  const auth = engineAuth(engine, agent.env, accounts, runner, now);
+  const signedOut = auth === 'no';
+  const authUnknown = auth === 'unknown';
   // Antigravity's reading travels with its engine health, not in planUsage: folded in as every quota reader does.
   const usage = withEnginePlanUsage(runner.planUsage as PlanUsage | null, sanitizeRunnerEngines(runner.engines));
   const snapshot = account === null ? undefined : spentPlanUsage(usage, engine, account);
@@ -501,22 +496,25 @@ export function engineState(
   };
 }
 
-/** Whether the runner's probe left the judged login of `engine` in `auth === 'unknown'`. */
-function engineAuthUnknown(
-  engine: AccountEngine,
+/**
+ * What the runner last reported of the sign-in a run of `engine` there would use, on the account `accounts` resolves
+ * to (routedAccount: the agent's pick, else Automatic's): `yes`, `no` or `unknown`, from engineLogin, the resolution
+ * sessions.create's preflight reads too. Null when there is nothing to judge: an engine with no login of its own, a
+ * credential the workspace's env brings, or a report that cannot place the account (engineLogin).
+ *
+ * Unlike the preflight, an offline runner is judged by its last report and Cursor CLI by its accounts' sign-in: the
+ * preflight lets a session through there (it queues for the machine, or Cursor's login is not judged at create), but
+ * routing should not send work to an engine whose every account was last seen signed out.
+ */
+export function engineAuth(
+  engine: string,
   workspaceEnv: unknown,
-  accounts: Parameters<typeof signedOutEngineRefusal>[0]['accounts'],
+  accounts: WorkspaceAccountChoices | null | undefined,
   runner: RouteRunner,
   now: Date,
-): boolean {
-  if (!isLoginEngine(engine) || bringsOwnEnvCredential(engine, workspaceEnv)) return false;
-  const engines = usedRunnerEngines({
-    engines: runner.engines, accountNames: runner.accountNames, defaultRemoved: runner.defaultRemoved,
-  });
-  const entry = engines?.find((e) => e.engine === engine);
-  if (!entry?.installed) return false;
-  const slot = accountOnRunner(engine, accounts?.[ACCOUNT_CHOICE[engine]], runner, workspaceEnv, now);
-  return (slot ? slot.auth : entry.auth) === 'unknown';
+): 'yes' | 'no' | 'unknown' | null {
+  if (!isLoginEngine(engine)) return null;
+  return engineLogin({ runtime: engine, workspaceEnv, accounts, runner, now })?.auth ?? null;
 }
 
 /** One Claude account of a runner as a SubAgent's route judges it (claudeAccountStates). */
