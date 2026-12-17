@@ -9,7 +9,7 @@ import { wikiQuestionAnswered, wikiQuestionOpen } from '../wiki/wiki-owner-queue
 import { stripNul } from '../runner-api/strip-nul';
 import { redactSecrets } from '../common/secret-redaction';
 import {
-  ChallengeRepo, evidenceMaterial, gatherEvidence, lookAt, lookOf, reasonNames, STALENESS_REASON, termsOf,
+  ChallengeRepo, evidenceMaterial, gatherEvidence, lookAt, lookOf, reasonNames, SPOT_CHECK_REASON, STALENESS_REASON, termsOf,
   type ChallengeEvidence, type ChallengeLook, type ChallengeSnapshot, type LookResult, type ShownText,
 } from './wiki-challenge-evidence';
 
@@ -95,6 +95,34 @@ export interface WikiStalenessResearch extends Omit<Finding, 'question' | 'inves
   anchorFingerprint: string;
   ref: string;
   paths: string[];
+}
+
+/**
+ * A spot check maintenance settles itself (contract `reviewModes.spotChecks.settled`): the op the review mode applied and
+ * drew, the entry it wrote as it stands, and — for an amend — what the entry said before it.
+ */
+export interface WikiSpotCheckCandidate {
+  /** The spot-check op's id. */
+  id: string;
+  op: 'add' | 'amend';
+  entry: {
+    id: string; kind: string; title: string; summary: string; fields: Prisma.JsonValue; anchors: Prisma.JsonValue;
+    currentRevision: number; anchorCheckedRef: string | null;
+  };
+  /** The commits the entry's current revision rests on. */
+  sources: string[];
+  before: { title: string; summary: string; fields: Prisma.JsonValue } | null;
+}
+
+export interface WikiSpotCheckResearch extends Omit<Finding, 'question' | 'investigation'> {
+  spotCheckId: string;
+  entryId: string;
+  revision: number;
+  anchorFingerprint: string;
+  ref: string;
+  paths: string[];
+  method: number;
+  state: string;
 }
 
 /**
@@ -286,8 +314,9 @@ const TASK = 'Decide what should become of the entry: keep it, amend it, or reti
   + 'when it changes>", "summary": "<amend: the new summary, when it changes>", "fields": {<amend: only the fields that change, with their '
   + 'new values>}}. Keep: what the entry says is still so (a file reference that went stale is repaired with it). Amend: part of it is no '
   + 'longer so, and your exact new text, in the entry\'s own language, says what is. Retire: what it says is no longer so or no longer exists, '
-  + 'and no amend would leave something worth keeping. A convention the code still follows, or a lesson about how something still behaves '
-  + '(a language, a tool, a library, the data, the tests), is worth keeping even when its example, the bug it came from or its file is gone: '
+  + 'and no amend would leave something worth keeping. A retire needs all of what the entry says to be gone: when only part of it is '
+  + '(one of several things it lists, one case of its rule), amend it to drop that part and keep the rest. A convention the code still '
+  + 'follows, or a lesson about how something still behaves (a language, a tool, a library, the data, the tests), is worth keeping even when its example, the bug it came from or its file is gone: '
   + 'repair or drop the stale reference instead. '
   + 'Give one to four quotes copied character for character from what you were shown, or '
   + 'from the owner\'s answers.';
@@ -313,28 +342,45 @@ const FIXED = 'This entry\'s words are never rewritten: keep it (a stale file re
 const LAST = 'This is your last round: decide now from what you have. When that leaves it open, prefer keep or amend to retire.';
 
 /**
- * Asked again in the same round when a retire rests on nothing but its anchored files being gone (`goneOnly`): production
- * (method 4) retired a pitfall about how a library behaves because its test file was removed, and a convention because its example was.
+ * What the re-ask about a retire's grounds and the second reader say of an entry that states a general rule. Production
+ * (method 6, the staleness sweep) retired a pitfall that a ternary retry label fails the operation-label census, because the
+ * function it named (writePause) was gone, while the census spec still asserted the rule.
  */
-function goneGrounds(fixed: boolean): string {
-  return 'It retires the entry, but every file the entry is anchored to is gone and nothing you quoted shows that what it says is no '
-    + 'longer so. A missing file is not grounds by itself. Without that file, is what the entry says about a library, a tool, a language, '
-    + 'a data shape or a convention of the code still true? If so, '
+const GENERAL_RULE = 'When the entry states a general rule (a convention, a test or a census that enforces something, how a tool, a '
+  + 'library or a language behaves), find where that rule is enforced or followed today before retiring it: search for and read the '
+  + 'census, spec or check that asserts it, or code that follows it. A retire stands only when the rule itself no longer holds or nothing '
+  + 'enforces or follows it anymore, shown by a quote or a search; that the function, file or example it mentions is gone is not enough.';
+
+/**
+ * Asked again in the same round when a retire quotes nothing from a file that is there now, nor the owner's answer
+ * (`unbacked`), whatever its anchors are: production (method 4) retired a pitfall about how a library behaves because its test
+ * file was removed, and a convention because its example was; method 6 a rule a census enforces, because the function it named was gone.
+ */
+function goneGrounds(fixed: boolean, allGone: boolean): string {
+  return `It retires the entry, but ${allGone ? 'every file the entry is anchored to is gone and ' : ''}nothing you quoted from a file that is `
+    + 'there now shows that what it says is no longer so. A missing file is not grounds by itself, nor is a function, a name or an example '
+    + 'it mentions that is gone. Without them, is what the entry says about a library, a tool, a language, a data shape or a convention of '
+    + `the code still true? ${GENERAL_RULE} If it still holds, `
     + (fixed ? 'keep it: its stale reference is repaired' : 'keep it (its stale reference is repaired) or amend it to drop or repair the reference')
     + '. Retire it only when the thing itself is gone or replaced, and show it: quote the file that replaced it, or search for it and find '
-    + 'no remaining use.';
+    + 'no remaining use. A retire needs all of what the entry says to be gone: '
+    + (fixed ? 'when only part of it is, keep it.' : 'when only part of it is (one of several things it lists, one case of its rule), amend it to drop that part and keep the rest.');
 }
 
 /**
  * The second reading. It carries the principle `TASK` and `goneGrounds` do: production (method 5) took a retire of a general testing
- * lesson whose only grounds were its deleted spec file, after its re-ask, and this reader agreed.
+ * lesson whose only grounds were its deleted spec file, after its re-ask, and this reader agreed; method 6 one of a rule a census
+ * still enforced, because the function it named was gone, and one of a rule naming six registries, because one of them was removed.
  */
 const CONFIRM = 'A reader investigated the challenge and concluded as "conclusion" says. Check it against everything above: is what it says '
-  + 'shown, does the verdict follow from it, and is an amend\'s new text true and complete? That the entry\'s files, its example or the bug '
-  + 'it came from are gone does not make it untrue: a convention the code still follows, or a lesson about how a language, a tool, a library, '
-  + 'the data or the tests behave, is worth keeping without them. So object to a retire whose only grounds are that its files or example '
-  + 'are gone, unless it shows the thing itself is gone or replaced, such as a removed feature with no remaining use or the file that '
-  + 'replaced it. Answer with one JSON object and nothing else: '
+  + 'shown, does the verdict follow from it, and is an amend\'s new text true and complete? That the entry\'s files, its example, a function '
+  + 'or name it mentions, or the bug it came from are gone does not make it untrue: a convention the code still follows, or a lesson about '
+  + 'how a language, a tool, a library, the data or the tests behave, is worth keeping without them. '
+  + `${GENERAL_RULE} So object to a retire whose only grounds are that its files, its example or a name it mentions are gone, unless it `
+  + 'shows the thing itself is gone or replaced, such as a removed feature with no remaining use or the file that replaced it. '
+  + 'A retire needs all of what the entry says to be gone: object to a retire when only part of it is (one of several things it lists, one '
+  + 'case of its rule), since that is an amend that drops the part and keeps the rest. '
+  + 'Answer with one JSON object and nothing else: '
   + '{"agree": true} or {"agree": false, "objection": "<what is wrong or not shown, in one or two sentences>"}.';
 
 /** The answers that are not taken and asked for again in one investigation, before it ends as one that gave none to read. */
@@ -535,16 +581,22 @@ async function investigate(subject: Subject, repo: ChallengeRepo, ask: Ask, clea
   }, kind, 'changes').map(({ path, message }) => `${path} ${message}`).join('; ') : '');
   const anchoredPaths = context.anchored.map((path) => path.replace(/\/+$/u, ''));
   const gone = new Set(evidence.missing.map(({ path }) => path.replace(/\/+$/u, '')));
+  const allGone = anchoredPaths.length > 0 && anchoredPaths.every((path) => gone.has(path));
   /**
-   * A retire whose only grounds are that its anchored files are gone: every anchored path is missing, none of its quotes stands
-   * in a file that is there now (or in the owner's answer). An empty search is no exemption: a search reads paths and declared
-   * names alone, so a library's API word (mutationFn) finds none in almost any repository. Asked about once in an
-   * investigation, where a retire that shows the thing gone still stands; a principle's retire is the owner's question already.
+   * A retire whose quotes are in what it was shown, but none of them in a file that is there now (or in the owner's answer),
+   * whatever its anchors are: every anchored path gone, or a file that is there with only the function, name or example it
+   * mentions gone (the writePause case, the staleness sweep, method 6). An empty search is no exemption: a search reads paths
+   * and declared names alone, so a library's API word (mutationFn) finds none in almost any repository. A retire with no quote
+   * that was shown is refused as any answer first. Asked about once in an investigation, where a retire that shows the thing
+   * gone still stands; a principle's retire is the owner's question already.
    */
   let groundsAsked = false;
-  const goneOnly = (value: Record<string, unknown>): boolean => value.verdict === 'retire' && !principle && !groundsAsked
-    && anchoredPaths.length > 0 && anchoredPaths.every((path) => gone.has(path))
-    && !quotesOf(value, shown).some((quote) => placesOf(quote, shown).some((one) => one.kind === 'current' && one.path !== '' && !gone.has(one.path)));
+  const unbacked = (value: Record<string, unknown>): boolean => {
+    if (value.verdict !== 'retire' || principle || groundsAsked) return false;
+    const quotes = quotesOf(value, shown);
+    return quotes.length > 0
+      && !quotes.some((quote) => placesOf(quote, shown).some((one) => one.kind === 'current' && one.path !== '' && !gone.has(one.path)));
+  };
   let retries = RETRIES_MAX;
   let refusal = '';
   /** The answer `refusal` is about, as the next try shows it. */
@@ -586,9 +638,9 @@ async function investigate(subject: Subject, repo: ChallengeRepo, ask: Ask, clea
         + 'decide now from what you have, keep, amend or retire.', jsonOnly(false, canAsk), clean), WIKI_CHALLENGE_TRIAGE.answerMaxTokens);
       value = lastObject(said, ANSWER_KEYS);
     }
-    if (value !== null && goneOnly(value)) {
+    if (value !== null && unbacked(value)) {
       groundsAsked = true;
-      said = await ask(subject.id, SYSTEM, reask(prompt, said, `${goneGrounds(fixed)}${last ? ' This is your last round and no look is '
+      said = await ask(subject.id, SYSTEM, reask(prompt, said, `${goneGrounds(fixed, allGone)}${last ? ' This is your last round and no look is '
         + 'taken: decide now from what you have.' : ''}`, jsonOnly(!last, canAsk), clean), WIKI_CHALLENGE_TRIAGE.answerMaxTokens);
       value = lastObject(said, ANSWER_KEYS);
     }
@@ -723,6 +775,120 @@ export async function researchWikiChallenge(
     moved: Object.fromEntries(evidenceOf.missing.map(({ path, movedTo }) => [path, movedTo])),
     quoted: [...new Set(finding.evidence.map(({ path }) => path).filter((path) => snapshot.paths.has(path)))],
     ...(resume ? { answered: true as const } : {}), ...(retake ? { retaken: true as const } : {}) };
+}
+
+/**
+ * A challenge whose investigation the model server could not carry, its requests' bounded tries spent: failed, for `why`, as an
+ * investigation that got no answer is, so it is kept as that challenge's research failure and a later run asks again.
+ */
+export function unansweredWikiChallenge(
+  challenge: Awaited<ReturnType<typeof openWikiChallenges>>[number],
+  snapshot: ChallengeSnapshot,
+  why: string,
+): WikiChallengeResearch {
+  const entry = challenge.entry!;
+  return { challengeId: challenge.id, revision: entry.currentRevision, anchorFingerprint: JSON.stringify(entry.anchors),
+    source: snapshot.source, ref: snapshot.sha, paths: [], rationale: `The investigation gave no answer that could be taken: ${why}.`,
+    evidence: [], read: [], rounds: 0, failed: true, method: WIKI_CHALLENGE_TRIAGE.method, state: challengeState(entry.anchors, snapshot),
+    moved: {}, quoted: [] };
+}
+
+/** What a spot check keeps of its last investigation that gave no answer (`spotCheckResearchFailure`). */
+interface SpotCheckFailure { method?: unknown; revision?: unknown; state?: unknown; count?: unknown }
+
+/**
+ * The pending spot checks of an Automatic space a run settles (contract `reviewModes.spotChecks.settled`), `limit` at most,
+ * oldest first: an add or an amend the review mode applied and drew before `before` (the run's start — the run that drew
+ * one leaves it to the next), whose entry is active. One whose investigation gave no answer `failuresMax` runs in a row is
+ * left until something that could change the answer changes: how research asks (`method`), the entry's revision or anchors.
+ */
+export async function openWikiSpotChecks(db: Pick<Prisma.TransactionClient, 'wikiChangesetOp' | 'wikiEntry' | 'wikiEntryRevision'>,
+  ownerId: string, spaceId: string, snapshot: Pick<ChallengeSnapshot, 'source' | 'paths'>, before: Date,
+  limit: number = WIKI_CHALLENGE_TRIAGE.max, excluded: string[] = []): Promise<string[]> {
+  if (limit <= 0) return [];
+  const rows = await db.wikiChangesetOp.findMany({
+    where: { ownerId, id: { notIn: excluded }, spotCheck: true, decision: 'pending', op: { in: ['add', 'amend'] }, changeset: { spaceId },
+      OR: [{ verifiedAt: null }, { verifiedAt: { lt: before } }] },
+    orderBy: [{ changeset: { createdAt: 'asc' } }, { seq: 'asc' }, { id: 'asc' }],
+    select: { id: true, op: true, entryId: true, resultEntryId: true, payload: true },
+  });
+  const entryIds = rows.map((row) => (row.op === 'add' ? row.resultEntryId ?? row.entryId : row.entryId)).filter((id): id is string => id !== null);
+  const entries = new Map((await db.wikiEntry.findMany({
+    where: { ownerId, spaceId, id: { in: entryIds }, status: 'active' }, select: { id: true, currentRevision: true, anchors: true },
+  })).map((entry) => [entry.id, entry]));
+  return rows.filter((row) => {
+    const entry = entries.get((row.op === 'add' ? row.resultEntryId ?? row.entryId : row.entryId) ?? '');
+    if (!entry) return false;
+    const failure = (row.payload as { spotCheckResearchFailure?: SpotCheckFailure } | null)?.spotCheckResearchFailure;
+    return !(failure && failure.method === WIKI_CHALLENGE_TRIAGE.method && failure.revision === entry.currentRevision
+      && failure.state === challengeState(entry.anchors, snapshot) && Number(failure.count ?? 0) >= WIKI_CHALLENGE_TRIAGE.failuresMax);
+  }).slice(0, limit).map((row) => row.id);
+}
+
+/** The spot checks of `ids` still pending, in that order, as research reads them. */
+export async function readOpenWikiSpotChecks(db: Pick<Prisma.TransactionClient, 'wikiChangesetOp' | 'wikiEntry' | 'wikiEntryRevision'>,
+  ownerId: string, spaceId: string, ids: string[]): Promise<WikiSpotCheckCandidate[]> {
+  if (!ids.length) return [];
+  const rows = await db.wikiChangesetOp.findMany({
+    where: { ownerId, id: { in: ids }, spotCheck: true, decision: 'pending', op: { in: ['add', 'amend'] }, changeset: { spaceId } },
+    select: { id: true, op: true, entryId: true, resultEntryId: true, baseRevision: true },
+  });
+  const candidates: WikiSpotCheckCandidate[] = [];
+  for (const id of ids) {
+    const row = rows.find((one) => one.id === id);
+    const entryId = row ? (row.op === 'add' ? row.resultEntryId ?? row.entryId : row.entryId) : null;
+    if (!row || !entryId) continue;
+    const entry = await db.wikiEntry.findFirst({
+      where: { ownerId, spaceId, id: entryId, status: 'active' },
+      select: { id: true, kind: true, title: true, summary: true, fields: true, anchors: true, currentRevision: true, anchorCheckedRef: true,
+        revisions: { orderBy: { revision: 'desc' }, take: 1, select: { sources: { where: { kind: 'commit', state: 'live' }, select: { ref: true } } } } },
+    });
+    if (!entry) continue;
+    const before = row.op === 'amend' && row.baseRevision !== null ? await db.wikiEntryRevision.findFirst({
+      where: { ownerId, entryId, revision: row.baseRevision }, select: { title: true, summary: true, fields: true },
+    }) : null;
+    const { revisions, ...held } = entry;
+    candidates.push({ id: row.id, op: row.op as 'add' | 'amend', entry: held,
+      sources: revisions[0]?.sources.map((source) => source.ref) ?? [], before });
+  }
+  return candidates;
+}
+
+/**
+ * Research one spot check (contract `reviewModes.spotChecks.settled`): the same investigation as a challenge's — the same
+ * evidence, looks, checks, answers and second reading, on the same model — about whether what the entry says now is so,
+ * with nobody to ask. Research only: nothing is written here.
+ */
+export async function researchWikiSpotCheck(
+  candidate: WikiSpotCheckCandidate,
+  snapshot: ChallengeSnapshot,
+  literals: readonly string[],
+  ask: Ask,
+): Promise<WikiSpotCheckResearch> {
+  const clean = (value: string) => redactSecrets(stripNul(value), { literals }).text;
+  const repo = repoOf(snapshot, clean);
+  const { entry } = candidate;
+  const anchors = storedAnchors(entry.anchors);
+  const base = [entry.anchorCheckedRef, ...candidate.sources, ...anchors.flatMap((a) => (a.type === 'commit' ? [a.sha] : []))]
+    .find((ref) => ref && ref !== snapshot.sha && repo.holds(ref)) ?? undefined;
+  const reason = `${SPOT_CHECK_REASON}${candidate.op === 'add' ? 'it added this entry' : 'it amended this entry'}. Find out whether what the `
+    + 'entry says now is so.';
+  const said = { kind: entry.kind, title: entry.title, summary: entry.summary, fields: entry.fields };
+  const { paths, evidenceOf: _evidence, question: _question, investigation: _investigation, ...finding } = await investigate({
+    id: candidate.id, entry: said, anchors, reason, base,
+    material: { trigger: 'spot_check', entry: said, reason, anchors, source: snapshot.source, ref: snapshot.sha,
+      applied: { op: candidate.op, ...(candidate.before ? { before: candidate.before } : {}) } },
+  }, repo, ask, clean, { mayAsk: false });
+  return { spotCheckId: candidate.id, entryId: entry.id, revision: entry.currentRevision, anchorFingerprint: JSON.stringify(entry.anchors),
+    ref: snapshot.sha, paths, ...finding, method: WIKI_CHALLENGE_TRIAGE.method, state: challengeState(entry.anchors, snapshot) };
+}
+
+/** A spot check whose investigation the model server could not carry: no answer, kept so, and a later run asks again. */
+export function unansweredWikiSpotCheck(candidate: WikiSpotCheckCandidate, snapshot: ChallengeSnapshot, why: string): WikiSpotCheckResearch {
+  return { spotCheckId: candidate.id, entryId: candidate.entry.id, revision: candidate.entry.currentRevision,
+    anchorFingerprint: JSON.stringify(candidate.entry.anchors), ref: snapshot.sha, paths: [],
+    rationale: `The investigation gave no answer that could be taken: ${why}.`, evidence: [], read: [], rounds: 0, failed: true,
+    method: WIKI_CHALLENGE_TRIAGE.method, state: challengeState(candidate.entry.anchors, snapshot) };
 }
 
 /**

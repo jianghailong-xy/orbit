@@ -226,7 +226,24 @@ describe("Use the runner's browser on the sign-in card", () => {
       { engine: 'codex' },
     );
     expect(await waitForText(card, '.rsi-runner-browser .rsi-row')).toBe("Finish signing in in the runner's browser.");
-    expect(text(card.querySelector('.rsi-usercode'))).toBe('ABCD-1234');
+    expect(text(card.querySelector('.rsi-usercode-text'))).toBe('ABCD-1234');
+  });
+
+  // Signing in over there wants the code, not a page opened here: the code box copies it on its own.
+  it('copies the one-time code from its own button, which says so', async () => {
+    const writeText = vi.fn(async () => undefined);
+    Object.defineProperty(navigator, 'clipboard', { value: { writeText }, configurable: true });
+    const card = await mount(
+      state({ status: 'awaiting_approval', engine: 'codex', url: 'https://auth.openai.com/codex/device', userCode: 'ABCD-1234', browser: 'opened' }),
+      { engine: 'codex' },
+    );
+    const copy = card.querySelector<HTMLButtonElement>('.rsi-usercode .rsi-usercode-copy')!;
+    expect(text(copy)).toBe('Copy');
+    await act(async () => { copy.click(); });
+    await settle();
+    expect(writeText).toHaveBeenCalledWith('ABCD-1234');
+    expect(text(copy)).toBe('Copied');
+    expect(opened).toEqual([]);
   });
 
   it('started from the row, opens no tab, and offers both browsers once the link is there', async () => {

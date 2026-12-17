@@ -4,6 +4,7 @@
  */
 
 import type { SessionHoldReason, SessionPhase, SessionTurnOutcome, SessionWaitingOn } from './session-phase';
+import type { ExternalMessageFrom } from './session-message';
 import type { SessionActivity } from './task-run-reason';
 import type { TurnTranslation } from './translation';
 
@@ -66,6 +67,27 @@ export interface GuestSessionSummary {
   runningBgCount?: number;
   addedAt: string;
   lastTurnAt: string | null;
+}
+
+/**
+ * A message waiting to be delivered, as the guest door lists it beside the transcript (`queued` on
+ * `GET /guest-sessions/:id`, its `events?after=` answer and its stream's `head` frames): until a runner takes it
+ * there is no transcript event to show, and a session whose opening is still queued would otherwise open blank.
+ * Only words someone sent: the owner's, or an outsider's other than a guest (`externalSender`). Nothing Orbit wrote,
+ * no `!` command, no message still being translated and no delivery that failed. A public link lists none. No
+ * guest's message is listed: until it is delivered it is that guest's alone (they read it from their own list,
+ * `GuestQueuedTurn`), and the head is the same for every guest.
+ */
+export interface GuestQueuedMessage {
+  /** The id the runner's echo will carry: the message leaves the list once that echo is in the transcript. */
+  turnId: string;
+  content: string;
+  createdAt: string;
+  attachments: Array<{ id: string; mimeType: string }>;
+  /** Who sent it when the owner did not, as the echo's `externalSender` will say. */
+  externalSender?: ExternalMessageFrom;
+  /** The owner's message as translated for the agent (DONE or SENT_AS_WRITTEN only), as the echo carries it. */
+  translation?: TurnTranslation;
 }
 
 /**

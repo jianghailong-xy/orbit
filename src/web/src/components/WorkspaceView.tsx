@@ -24,6 +24,7 @@ import {
   ArrowUpOutlined,
   CheckCircleFilled,
   CheckCircleOutlined,
+  CaretRightFilled,
   CheckOutlined,
   ClockCircleOutlined,
   CloseCircleFilled,
@@ -230,6 +231,7 @@ import {
   type SessionFolderRow,
 } from '../lib/sessionFolders';
 import { rememberListFolder } from '../lib/workspaceListFolder';
+import { folderPreview, readOpenFolders, writeOpenFolders } from '../lib/sessionFolderPreview';
 import {
   SESSION_PROJECT_COPY,
   PROJECT_ROW_FULL_SWIPE,
@@ -2647,6 +2649,74 @@ export function statusGlyphMotion(session: any, watching?: string | null): 'spin
 export const sessionNeedsYou = (session: any): boolean =>
   (session.pendingApprovals ?? 0) > 0 && session.waitingKind !== 'START_REQUEST';
 
+/**
+ * An open folder's rows under its row (board docs/mocks/session-folder-expand/03-web): the first page of the folder
+ * page's own read, so opening the page after draws at once. Each row is the list's own (`entries`, `renderEntry`:
+ * the same entries and the same row a session or a project draws outside a folder), then Show all when the
+ * folder holds more. A refresh that fails keeps the rows it had.
+ */
+function FolderPreviewRows({ folderId, label, total, runnerId, workspaceId, view, selectedId, poll, entries, renderEntry, onShown, onShowAll }: {
+  folderId: string;
+  label: string;
+  total: number;
+  runnerId: string | null;
+  workspaceId: string | null;
+  view: 'open' | 'completed' | 'all';
+  selectedId: string | null;
+  poll: (query: { queryHash: string }) => number;
+  entries: (pages: readonly SessionListingPage[]) => Array<SessionProjectEntry<SessionListItem>>;
+  renderEntry: (entry: SessionProjectEntry<SessionListItem>) => ReactNode;
+  /** The rows drawn, as the sessions ↑ / ↓ step onto (a project's by its coordinator); null once none are. */
+  onShown: (folderId: string, sessions: SessionListItem[] | null) => void;
+  onShowAll: () => void;
+}) {
+  const q = useInfiniteQuery({
+    ...sessionListingQuery({ runnerId, workspaceId, view, folderId }),
+    refetchInterval: poll,
+  });
+  const rows = q.data ? entries(q.data.pages) : [];
+  const shown = folderPreview(rows, (e) => (e.kind === 'project' ? e.needsYou : sessionNeedsYou(e)), selectedId);
+  const steps = shown.flatMap((e): SessionListItem[] => e.kind === 'project' ? e.coordinator ? [e.coordinator] : [] : [e]);
+  const stepIds = steps.map((step) => step.id).join(' ');
+  useEffect(() => {
+    onShown(folderId, steps);
+    return () => onShown(folderId, null);
+    // eslint-disable-next-line react-hooks/exhaustive-deps -- the rows are told again when their ids change
+  }, [folderId, stepIds]);
+  if (!q.data) {
+    return (
+      <div className="session-folder-preview" role="group" aria-label={label} aria-busy={q.isPending}>
+        {q.isPending
+          ? [0, 1].map((i) => <div key={i} className="session-folder-note"><span className="session-folder-skeleton" /></div>)
+          : (
+            <div className="session-folder-note failed">
+              Couldn’t load sessions.
+              <button type="button" className="session-folder-retry" onClick={() => void q.refetch()}>Try again</button>
+            </div>
+          )}
+      </div>
+    );
+  }
+  const count = Math.max(total, rows.length);
+  return (
+    <div className="session-folder-preview" role="group" aria-label={label}>
+      {shown.length ? shown.map(renderEntry) : <div className="session-folder-note">No sessions</div>}
+      {q.isError && (
+        <div className="session-folder-note failed">
+          Couldn’t refresh.
+          <button type="button" className="session-folder-retry" onClick={() => void q.refetch()}>Try again</button>
+        </div>
+      )}
+      {(count > shown.length || q.hasNextPage) && (
+        <button type="button" className="session-folder-show-all" onClick={onShowAll}>
+          Show all {count}
+          <RightOutlined aria-hidden />
+        </button>
+      )}
+    </div>
+  );
+}
+
 // The spinner turns, and so does its box: its tip is placed once, as the replaced tip was, instead of bobbing with it.
 function RunningStatusIcon() {
   return (
@@ -4160,6 +4230,21 @@ export function WorkspaceView({
   // they can never drift apart; it's also the exact key the BootGate splash pre-warms.
   const workspaceAcrossMachines = workspacesQ.data?.some(w => w.id === scopeWorkspaceId && w.source === 'GITHUB');
   const listRunnerId = workspaceAcrossMachines ? null : runner.id;
+  // The folders opened in place on this workspace's list (board session-folder-expand 02), kept on this device.
+  const [openFolders, setOpenFolders] = useState<{ workspaceId: string | null; ids: Set<string> }>(() => ({
+    workspaceId: scopeWorkspaceId, ids: scopeWorkspaceId ? readOpenFolders(scopeWorkspaceId) : new Set(),
+  }));
+  if (openFolders.workspaceId !== scopeWorkspaceId) {
+    setOpenFolders({ workspaceId: scopeWorkspaceId, ids: scopeWorkspaceId ? readOpenFolders(scopeWorkspaceId) : new Set() });
+  }
+  const setFolderOpen = (folderId: string, open: boolean): void => {
+    if (!scopeWorkspaceId || openFolders.ids.has(folderId) === open) return;
+    const ids = new Set(openFolders.ids);
+    if (open) ids.add(folderId);
+    else ids.delete(folderId);
+    writeOpenFolders(scopeWorkspaceId, ids);
+    setOpenFolders({ workspaceId: scopeWorkspaceId, ids });
+  };
   const sessionsOpts = sessionsQuery({
     runnerId: listRunnerId,
     workspaceId: scopeWorkspaceId,
@@ -4948,6 +5033,12 @@ export function WorkspaceView({
     if (selectedRole && selectedRole !== 'COORDINATOR' && selectedRole !== 'LANDING' && headerCoordinator == null && !headerCoordinatorRead) return;
     placedSessionId.current = selectedId;
     if (listProjectId || listedSessions.some((s) => s.id === selectedId)) return;
+    // Its folder is open in place on this list and has it read: the folder's rows show it (folderPreview keeps the
+    // open one). One the folder's read doesn't hold yet is placed on the folder's page, as before.
+    const openHere = selectedSession.folderId && openFolders.ids.has(selectedSession.folderId) ? selectedSession.folderId : null;
+    if (!folderParam && openHere && listingRows(qc.getQueryData(sessionListingQuery({
+      runnerId: listRunnerId, workspaceId: scopeWorkspaceId, view: listingView, folderId: openHere,
+    }).queryKey)).some((s) => s.id === selectedId)) return;
     const memberOf = selectedSession.projectMembership?.projectId;
     if (memberOf && folderListing.entries.some((entry) => entry.kind === 'project' && entry.projectId === memberOf)) return;
     // The project's row stands for its coordinator, so a member opened from elsewhere (a link, a notification, a
@@ -4958,7 +5049,7 @@ export function WorkspaceView({
     if (place !== folderParam) setConversationPage(place);
   }, [selectedId, selectedSession, scopeWorkspaceId, resolvedWorkspaceId, sessionsQ.isSuccess,
     sessionsQ.isPlaceholderData, foldersQ.isSuccess, listProjectId, listedSessions, folderListing, folderParam,
-    selectedRole, headerCoordinator, headerCoordinatorRead]);
+    selectedRole, headerCoordinator, headerCoordinatorRead, openFolders, qc, listRunnerId, listingView]);
   // The list's page on a list's own address (a workspace's list, its New session), so a reload keeps it.
   const folderSearch = openFolder ? `?folder=${encodeId(openFolder.id)}` : '';
   // The project's page on a list's own address (a phone's list): beside a conversation the console
@@ -5225,6 +5316,8 @@ export function WorkspaceView({
   // server sort — Completed arrives ordered by completion time but buckets by last activity,
   // and tag grouping regroups outright — so anything that moves the cursor by a row (Up/Down,
   // "open the next one after completing") has to walk this, not the pre-section list.
+  // Each open folder's rows as drawn under it (FolderPreviewRows tells them), for ↑ / ↓.
+  const folderSteps = useRef(new Map<string, SessionListItem[]>());
   const orderedSessions = useMemo(() => sections.flatMap((s) => s.sessions.flatMap((entry) =>
     entry.kind === 'project' ? entry.coordinator ? [entry.coordinator] : [] : [entry],
   )), [sections]);
@@ -5385,29 +5478,87 @@ export function WorkspaceView({
   // below. Returns false (a no-op) at the list ends, on an empty list, or on the trash
   // view with nothing open. With nothing selected, Down enters from the top, Up from
   // the bottom.
-  const stepSession = useCallback(
-    (dir: 1 | -1): boolean => {
-      const from = stepFrom.current;
-      if (!from && view === 'trash') return false;
-      if (orderedSessions.length === 0) return false;
-      const cur = orderedSessions.findIndex((s) => s.id === from);
-      let next: number;
-      if (cur === -1) next = dir === 1 ? 0 : orderedSessions.length - 1;
-      else {
-        next = cur + dir;
-        if (next < 0 || next >= orderedSessions.length) return false; // stop at the ends
+  // ↑ / ↓ go line by line (owner 2026-12-17): each folder row is a line, then the rows of an open folder as
+  // drawn under it, then the list's sessions. On a folder row the step only moves keyboard focus there; on a
+  // session it opens it, as before.
+  const stepLines = (): Array<{ folder: string } | { session: SessionListItem; inFolder?: string }> => {
+    const lines: Array<{ folder: string } | { session: SessionListItem; inFolder?: string }> = [];
+    for (const item of listItemsNow.current) {
+      if (item.kind !== 'folder') continue;
+      const id = item.row.folder.id;
+      lines.push({ folder: id });
+      if (item.row.sessionCount > 0 && openFolders.ids.has(id)) {
+        for (const session of folderSteps.current.get(id) ?? []) lines.push({ session, inFolder: id });
       }
-      const target = orderedSessions[next];
-      // Wider than a phone, stepping onto a project row opens its column beside the coordinator, as
-      // the row's click does, even with none open (owner 2026-11-14).
-      const rowProjectId = isMobile ? undefined : listedCoordinatorProjects.get(target.id);
-      if (rowProjectId) carryProjectPage(rowProjectId);
-      stepFrom.current = target.id;
-      navigate(sessionItemPath(target));
+    }
+    for (const session of orderedSessions) lines.push({ session });
+    return lines;
+  };
+  const focusedFolderRow = (): string | null => {
+    const el = document.activeElement;
+    return el instanceof HTMLElement && el.classList.contains('session-folder-row') ? el.dataset.folderId ?? null : null;
+  };
+  // Keyboard focus onto a folder's row, scrolled to by its item first when the window hasn't drawn it.
+  const focusFolderRow = (folderId: string): void => {
+    const find = () => [...(listRef.current?.querySelectorAll<HTMLElement>('.session-folder-row') ?? [])]
+      .find((el) => el.dataset.folderId === folderId);
+    const found = find();
+    if (found) {
+      found.focus({ preventScroll: true });
+      found.scrollIntoView({ block: 'nearest' });
+      return;
+    }
+    const index = listItemsNow.current.findIndex((item) => item.kind === 'folder' && item.row.folder.id === folderId);
+    if (index < 0) return;
+    listWindowRef.current?.scrollToIndex(index);
+    requestAnimationFrame(() => find()?.focus({ preventScroll: true }));
+  };
+  const stepSession = (dir: 1 | -1): boolean => {
+    const from = stepFrom.current;
+    const onFolder = focusedFolderRow();
+    if (!from && !onFolder && view === 'trash') return false;
+    const lines = stepLines();
+    if (lines.length === 0) return false;
+    const cur = onFolder
+      ? lines.findIndex((line) => 'folder' in line && line.folder === onFolder)
+      : lines.findIndex((line) => 'session' in line && line.session.id === from);
+    let next: number;
+    if (cur === -1) next = dir === 1 ? 0 : lines.length - 1;
+    else {
+      next = cur + dir;
+      if (next < 0 || next >= lines.length) return false; // stop at the ends
+    }
+    const line = lines[next];
+    if ('folder' in line) {
+      focusFolderRow(line.folder);
       return true;
-    },
-    [orderedSessions, view, navigate, sessionItemPath, isMobile, listedCoordinatorProjects],
-  );
+    }
+    const target = line.session;
+    if (target.id === selectedId) {
+      // Back onto the open one from a folder's row: only the focus moves.
+      listRef.current?.querySelector<HTMLElement>('.session-row.active')?.focus({ preventScroll: true });
+      return true;
+    }
+    // Wider than a phone, stepping onto a project row opens its column beside the coordinator, as
+    // the row's click does, even with none open (owner 2026-11-14).
+    const rowProjectId = isMobile ? undefined : listedCoordinatorProjects.get(target.id);
+    if (rowProjectId) carryProjectPage(rowProjectId);
+    stepFrom.current = target.id;
+    navigate(sessionItemPath(target));
+    return true;
+  };
+  // ← on a row inside an open folder closes the folder and puts the focus on its row; on a folder's row, ← and →
+  // are the row's own (folderRowView).
+  const collapseFromRow = (): boolean => {
+    const from = stepFrom.current;
+    if (!from || focusedFolderRow()) return false;
+    const folderId = [...folderSteps.current].find(([id, sessions]) =>
+      openFolders.ids.has(id) && sessions.some((s) => s.id === from))?.[0];
+    if (!folderId) return false;
+    setFolderOpen(folderId, false);
+    focusFolderRow(folderId);
+    return true;
+  };
 
   // Up/Down arrows step through the session list (left column), switching the open
   // session like tabs. Skipped while typing in an input/textarea (so the composer and
@@ -5416,7 +5567,7 @@ export function WorkspaceView({
   const onArrowKey = useRef<(e: KeyboardEvent) => void>(() => {});
   useLayoutEffect(() => {
     onArrowKey.current = (e) => {
-      if (e.key !== 'ArrowDown' && e.key !== 'ArrowUp') return;
+      if (e.key !== 'ArrowDown' && e.key !== 'ArrowUp' && e.key !== 'ArrowLeft') return;
       if (menuOpenId || e.defaultPrevented) return;
       if (e.metaKey || e.ctrlKey || e.altKey || e.shiftKey) return;
       const el = document.activeElement;
@@ -5425,6 +5576,11 @@ export function WorkspaceView({
         (el.isContentEditable || el.tagName === 'INPUT' || el.tagName === 'TEXTAREA')
       )
         return;
+      if (e.key === 'ArrowLeft') {
+        // Only from the list, or with focus nowhere in particular: elsewhere ← is the page's own.
+        if ((el === document.body || (el instanceof Node && !!listRef.current?.contains(el))) && collapseFromRow()) e.preventDefault();
+        return;
+      }
       if (stepSession(e.key === 'ArrowDown' ? 1 : -1)) e.preventDefault();
     };
   });
@@ -5447,7 +5603,8 @@ export function WorkspaceView({
     const list = listRef.current;
     if (!list) return;
     const focused = document.activeElement;
-    const rowFocused = (focused instanceof HTMLElement && focused.classList.contains('session-row') && list.contains(focused))
+    const rowFocused = (focused instanceof HTMLElement && list.contains(focused) &&
+      (focused.classList.contains('session-row') || focused.classList.contains('session-folder-row')))
       || (focusOwed.current && focused === document.body);
     focusOwed.current = false;
     const reveal = (): boolean => {
@@ -11423,23 +11580,49 @@ export function WorkspaceView({
   // only a background job does. Its ⋯ takes the chevron's place on hover.
   const folderRowView = (row: SessionFolderRow): ReactNode => {
     const enter = (): void => enterFolder(row.folder);
+    // The triangle opens the folder in place; the rest of the row still opens its page. An empty folder has none.
+    const expandable = row.sessionCount > 0;
+    const expanded = expandable && openFolders.ids.has(row.folder.id);
     // One number on the row: who waits on you takes the total's place, which moves into its label.
     const waiting = `${row.needsYou} ${row.needsYou === 1 ? 'session needs' : 'sessions need'} your reply · ${row.sessionCount} ${row.sessionCount === 1 ? 'session' : 'sessions'}`;
-    return (
+    const folderRow = (
       <div
-        key={row.folder.id}
+        data-folder-id={row.folder.id}
         className={`session-folder-row${folderMenuOpenId === row.folder.id ? ' menu-open' : ''}${
-          dropHover === row.folder.id ? ' drop-target' : ''}`}
+          dropHover === row.folder.id ? ' drop-target' : ''}${expanded ? ' expanded' : ''}${
+          !expanded && selectedSession?.folderId === row.folder.id ? ' holds-active' : ''}`}
         role="button"
         tabIndex={0}
         onClick={enter}
         {...folderDropProps(row.folder)}
         onKeyDown={(e) => {
-          if (e.target !== e.currentTarget || (e.key !== 'Enter' && e.key !== ' ')) return;
+          if (e.target !== e.currentTarget) return;
+          if (expandable && (e.key === 'ArrowRight' || e.key === 'ArrowLeft')) {
+            e.preventDefault();
+            setFolderOpen(row.folder.id, e.key === 'ArrowRight');
+            return;
+          }
+          if (e.key !== 'Enter' && e.key !== ' ') return;
           e.preventDefault();
           enter();
         }}
       >
+        {expandable ? (
+          <button
+            type="button"
+            className="session-folder-toggle"
+            aria-expanded={expanded}
+            aria-label={`${expanded ? 'Collapse' : 'Expand'} ${row.folder.name}`}
+            onClick={(e) => {
+              e.stopPropagation();
+              setFolderOpen(row.folder.id, !expanded);
+            }}
+          >
+            <CaretRightFilled aria-hidden />
+          </button>
+        ) : (
+          <span className="session-folder-toggle" aria-hidden="true" />
+        )}
         <span className="session-icon session-folder-icon">
           <FolderOutlined />
           {row.folder.pinnedAt ? (
@@ -11470,7 +11653,8 @@ export function WorkspaceView({
           </Tooltip>
         ) : null}
         <span className="session-folder-end">
-          <RightOutlined className="session-folder-chev" />
+          {/* A folder with a triangle has no ›: two arrows on one row would mean two things. */}
+          {expandable ? null : <RightOutlined className="session-folder-chev" />}
           <Menu
             side="bottom"
             align="end"
@@ -11491,6 +11675,37 @@ export function WorkspaceView({
             }
           />
         </span>
+      </div>
+    );
+    // One wrapper, open or not, so the row keeps its node (and keyboard focus) as it opens and closes.
+    return (
+      <div key={row.folder.id} className="session-folder-group">
+        {folderRow}
+        {expanded && (
+          <FolderPreviewRows
+            folderId={row.folder.id}
+            label={row.folder.name}
+            total={row.sessionCount}
+            runnerId={listRunnerId}
+            workspaceId={scopeWorkspaceId}
+            view={listingView}
+            selectedId={selectedId}
+            poll={(query) => listPollMs(controlLive, query)}
+            entries={(pages) => sessionListingView(pages, workspaceFolders, projectsQ.data ?? [], {
+              ...listingOptions,
+              view: listingView,
+              folderId: row.folder.id,
+              motion: (s) => statusGlyphMotion(s),
+              line: (s) => sessionLine(s, effectiveView !== 'trash', null, recapsEnabled, runnerShownName),
+            }).entries}
+            renderEntry={(entry) => entryRow(entry, null)}
+            onShown={(folderId, sessions) => {
+              if (sessions) folderSteps.current.set(folderId, sessions);
+              else folderSteps.current.delete(folderId);
+            }}
+            onShowAll={enter}
+          />
+        )}
       </div>
     );
   };

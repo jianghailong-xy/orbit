@@ -318,6 +318,8 @@ final class LandingCopyParityTests: XCTestCase {
         assertSays(web, "`Merge into ${branch}`", in: Self.landingPolicy)
         assertSays(web, "`Ready for your approval · ${branch}`", in: Self.landingPolicy)
         assertSays(web, "`Quiet for ${Math.max(1, minutes)}m`", in: Self.landingPolicy)
+        XCTAssertEqual(CompactLandingCopy.quietNoOutput(seconds: 360), "Quiet · no output for 6m")
+        assertSays(web, "`Quiet · no output for ${Math.max(1, minutes)}m`", in: Self.landingPolicy)
         assertSays(web, "`verified tree ${sha7}`", in: Self.landingPolicy)
         assertSays(web, "`verified tree ${treeSha7} == landed tree ${landedTreeSha7}`", in: Self.landingPolicy)
         assertSays(web, "`All ${count} ${count === 1 ? 'check' : 'checks'} verified on tree ${sha7}`", in: Self.landingPolicy)

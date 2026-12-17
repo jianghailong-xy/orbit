@@ -43,7 +43,7 @@ const APP_ADDRESSES = [
   '/infrastructure', '/providers', '/providers/new', '/providers/new/deepseek', `/providers/${ID}`, `/providers/pools/${ID}`,
   '/following',
   '/projects', `/projects/${ID}`, `/projects/${ID}/tasks/${ID}`,
-  '/wiki', '/wiki/review', '/wiki/s', '/wiki/s/review', '/wiki/s/activity', '/wiki/s/t/x', '/wiki/s/t/x/y', '/wiki/s/d/x',
+  '/wiki', '/wiki/s', '/wiki/s/review', '/wiki/s/activity', '/wiki/s/t/x', '/wiki/s/t/x/y', '/wiki/s/d/x',
   '/wiki/s/plan', '/wiki/s/plan/d/x', '/wiki/s/plan/d/x/y', '/wiki/s/browse', '/wiki/s/az', '/wiki/s/e/x', '/wiki/s/settings',
   '/wiki/s/run/x',
   '/runners', '/runners/register', `/runners/${ID}`, `/runners/${ID}/new`, `/runners/${ID}/browser`,

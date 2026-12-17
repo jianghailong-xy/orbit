@@ -125,6 +125,8 @@ export class ViewerStreamService {
     const live$ = this.realtime.streamForRun(sessionId).pipe(
       tap((e) => {
         if (HEAD_TRIGGERS.has(e.type)) poke();
+        // A message queued or withdrawn changes a guest's head too (its `queued`, SessionsService.guestHead).
+        if (audience.kind === 'GUEST' && e.type === RunEventType.QUEUED_TURNS_CHANGED) poke();
         if (OWN_TURN_TRIGGERS.has(e.type)) queueChanges.next();
       }),
       coalesceDeltas(),

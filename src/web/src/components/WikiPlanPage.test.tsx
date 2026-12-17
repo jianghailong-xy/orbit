@@ -233,7 +233,7 @@ async function open(path: string): Promise<void> {
             <Route path="/wiki/:space/plan/d/:doc" element={<WikiPage route="planDoc" />} />
             <Route path="/wiki/:space/plan/d/:doc/:section" element={<WikiPage route="planSection" />} />
             <Route path="/wiki/:space/settings" element={<span>settings</span>} />
-            <Route path="/wiki/review" element={<span>review</span>} />
+            <Route path="/wiki/:space/review" element={<span>review</span>} />
             <Route path="/runners" element={<span>runners</span>} />
             <Route path="/sessions/:id" element={<span>session</span>} />
           </Routes>

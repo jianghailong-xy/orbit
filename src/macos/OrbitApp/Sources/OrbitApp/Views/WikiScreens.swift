@@ -817,7 +817,8 @@ private struct WikiEntryForm: View {
 
 // MARK: - Review
 
-/// Review: every space's proposals waiting for the owner, one card at a time.
+/// Review: the current space's proposals waiting for the owner, one card at a time. Each space is reviewed in
+/// its own Review (owner, 2026-12-17).
 struct WikiReviewView: View {
     @Environment(AppModel.self) private var model
 
@@ -836,8 +837,7 @@ struct WikiReviewView: View {
                 if wiki.reviewState.hasLoaded || !wiki.review.isEmpty {
                     WikiReviewPage(cards: wiki.reviewCards,
                                    entry: { id in wiki.detail(id)?.entry },
-                                   now: context.date, busy: wiki.busy, actions: actions(wiki),
-                                   spaceNames: WikiSpaceLogic.names(wiki.spaces))
+                                   now: context.date, busy: wiki.busy, actions: actions(wiki))
                 } else if wiki.reviewState.lastLoadFailed {
                     ContentUnavailableView {
                         Label("Review couldn't be loaded", systemImage: AppSection.wiki.systemImage)
@@ -848,7 +848,7 @@ struct WikiReviewView: View {
                     ProgressView().frame(maxWidth: .infinity, maxHeight: .infinity)
                 }
             }
-            .task { await wiki.loadReview() }
+            .task(id: wiki.currentSpace?.id) { await wiki.loadReview() }
             // The entries the waiting ops name — an amend's "before", a retire's title — read as the
             // queue changes, not only when the page first appears.
             .task(id: wiki.review.map(\.id)) { await wiki.loadEntriesNamed(by: wiki.reviewCards) }

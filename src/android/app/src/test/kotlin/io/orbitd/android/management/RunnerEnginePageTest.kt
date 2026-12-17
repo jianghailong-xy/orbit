@@ -246,8 +246,14 @@ class RunnerEnginePageTest {
         await("Enter this one-time code on the sign-in page:")
         await("WXYZ-1234")
         assertEquals(buildJsonObject { put("engine", "codex") }, fixture.loginBodies.single())
-        click(hasText("Copy Code & Open Sign-In Page") and hasClickAction())
         val clipboard = compose.activity.getSystemService(Context.CLIPBOARD_SERVICE) as ClipboardManager
+        // The code's own Copy copies it and opens nothing, for a sign-in finished somewhere else.
+        click(hasText(AccountCopy.COPY) and hasClickAction())
+        assertEquals("WXYZ-1234", clipboard.primaryClip?.getItemAt(0)?.text?.toString())
+        await("✓ ${AccountCopy.COPIED}")
+        assertEquals(null, shadowOf(compose.activity).nextStartedActivity)
+        clipboard.setPrimaryClip(ClipData.newPlainText("other", "other"))
+        click(hasText("Copy Code & Open Sign-In Page") and hasClickAction())
         assertEquals("WXYZ-1234", clipboard.primaryClip?.getItemAt(0)?.text?.toString())
         assertEquals("https://auth.openai.com/codex/device", shadowOf(compose.activity).nextStartedActivity?.dataString)
         // Cancel cancels the sign-in on the runner, and the card goes with it.

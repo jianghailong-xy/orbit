@@ -82,7 +82,7 @@ internal fun WikiActivityScreen(store: WikiStore, route: OrbitRoute, data: Direc
     }
 }
 
-/** A banner's way: Review over every space; or a space's plan, or its settings — another space's first becoming the one on
+/** A banner's way: this space's Review; or a space's plan, or its settings — another space's first becoming the one on
  * screen, as the web's link to its page does. */
 private fun openActivityBanner(to: WikiSpaceLogic.ActivityBanner.To, store: WikiStore, nav: WikiNav, reload: () -> Unit) {
     val (slug, destination) = when (to) {
@@ -94,7 +94,7 @@ private fun openActivityBanner(to: WikiSpaceLogic.ActivityBanner.To, store: Wiki
     nav.open(OrbitRoute(destination))
 }
 
-/** Activity's page: the status line; the banners — every space's proposals, the space's plan, the plans of the other spaces
+/** Activity's page: the status line; the banners — this space's proposals, the space's plan, the plans of the other spaces
  * that wait on the owner; then Recent decisions, Recently changed with what came after the reader last looked, and
  * Agents used the wiki. */
 @Composable

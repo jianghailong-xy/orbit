@@ -687,7 +687,8 @@ function engineLanding(engine: AgentProvider, providers: ProviderChoice[], provi
 /** Where a pick of `engine` lands: the first of `preferred` it holds that can run (the draft's pick,
  *  then what the workspace last ran there), else its own sign-in (OpenCode's own configuration), else
  *  the first of its credentials that can run — one in a pool last, since the pool beside it is the
- *  usual answer. DeepSeek Harness, with no sign-in, lands on the first DeepSeek key. An engine none of
+ *  usual answer. DeepSeek Harness, with no sign-in, lands on the first DeepSeek key, and Pi on its first
+ *  API key before its own config. An engine none of
  *  whose credentials can run lands on its own sign-in (or its first) and carries that reason. */
 function landingOf(engine: AgentProvider, providers: ProviderChoice[], preferred: readonly EnginePick[]): ProviderChoice {
   const ready = providers.filter((choice) => !choice.unavailable);
@@ -697,6 +698,8 @@ function landingOf(engine: AgentProvider, providers: ProviderChoice[], preferred
       .filter((pick) => pick.engine === engine)
       .map((pick) => ready.find((choice) => choice.slug === pick.provider))
       .find((choice): choice is ProviderChoice => !!choice) ??
+    // Pi's own config (~/.pi/agent) is rarely set up on a runner, so Pi lands on an Orbit API key first.
+    (engine === AgentProvider.PI ? ready.find((choice) => choice.kind === 'key' && !choice.inPool) : undefined) ??
     ready.find(own) ??
     ready.find((choice) => !choice.inPool) ??
     ready[0] ??

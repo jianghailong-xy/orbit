@@ -408,7 +408,7 @@ final class LandingPolicyTests: XCTestCase {
 
         let quiet = ProjectLandingCandidate(id: "c1", state: .verifying, quiet: true, quietSeconds: 360,
                                             plan: ProjectLandingPlan(id: "p1", steps: [iPhone]))
-        XCTAssertEqual(InlineLandingCopy.chatLine(for: quiet), .quiet("Quiet for 6m"))
+        XCTAssertEqual(InlineLandingCopy.chatLine(for: quiet), .quiet("Quiet · no output for 6m"))
 
         let failedStep = ProjectLandingPlanStep(id: "s2", kind: .shell, name: "iPhone tests", status: .failed,
                                                 summary: "3 failed in UI tests\nmore log")

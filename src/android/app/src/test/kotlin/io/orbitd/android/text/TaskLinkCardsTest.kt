@@ -218,4 +218,17 @@ class TaskLinkCardsTest {
         compose.onNodeWithText("• ").assertDoesNotExist()
         assertEquals(1, server.calls.count { it.path == listOf("link-previews") })
     }
+
+    /** A task a "Create task" row above already draws (docs/mocks/task-create-card, A) stays a link in the reply; another task is
+     *  still a card. The created set is read off the create's receipt link. */
+    @Test fun aCreatedTaskIsNotDrawnTwice() {
+        val shown = TaskLinkPlacement.created(listOf("orbit-task:${ObjectId.toPublic(a)}", "orbit-project:p1")).map { it.id }.toSet()
+        assertEquals(setOf(a), shown)
+        val markdown = "${ref(a)}\n\n${ref(b)}"
+        val runs = TaskLinkPlacement.blocks(markdownParser.parse(markdown).children(), markdown, shown)
+        assertTrue(runs[0] is TaskLinkPlacement.Run.Item)
+        assertEquals(b, (runs[1] as TaskLinkPlacement.Run.Card).ref.id)
+        assertNull(TaskLinkPlacement.loneTask(ref(a), shown))
+        assertEquals(b, TaskLinkPlacement.loneTask(ref(b), shown)?.id)
+    }
 }

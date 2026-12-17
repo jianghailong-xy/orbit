@@ -2612,6 +2612,23 @@ final class ConsoleModel {
                            stop: { try await api.stopBackgroundJob(sessionID: sessionID, jobID: $0) })
     }
 
+    /// The objects this conversation's create rows draw as cards: read off the loaded results, plus what a
+    /// row read off a result it fetched whole (`noteCreatedLinks`). A reply's lone link to one stays a link.
+    @ObservationIgnored private var createdLinkKeysCache: (revision: Int, keys: Set<String>)?
+    private var lateCreatedLinkKeys: Set<String> = []
+    var createdLinkKeys: Set<String> {
+        if let cached = createdLinkKeysCache, cached.revision == structuralStateRevision {
+            return cached.keys.union(lateCreatedLinkKeys)
+        }
+        let keys = ToolReceiptLinks.createdKeys(in: state.items)
+        createdLinkKeysCache = (structuralStateRevision, keys)
+        return keys.union(lateCreatedLinkKeys)
+    }
+    func noteCreatedLinks(_ keys: [String]) {
+        let missing = keys.filter { !createdLinkKeys.contains($0) }
+        if !missing.isEmpty { lateCreatedLinkKeys.formUnion(missing) }
+    }
+
     @ObservationIgnored private var jobWakesCache: (revision: Int, wakes: [String: [BgJobCard.WakeSeen]])?
     private var jobWakes: [String: [BgJobCard.WakeSeen]] {
         if let cached = jobWakesCache, cached.revision == structuralStateRevision { return cached.wakes }

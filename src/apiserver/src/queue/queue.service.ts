@@ -1348,7 +1348,7 @@ export class QueueService {
       sessionId: session.id,
       provider,
       runtimeSessionId,
-      // A session moved by handoff whose new conversation has not taken it yet (migration 2311): the runner starts the
+      // A session moved by handoff whose new conversation has not taken it yet (migration 2312): the runner starts the
       // engine's new-session path and seeds it from Orbit's record (runner session_handoff.go). Only when set, so every
       // other claim keeps the shape it had.
       ...(session.seedFromRecord != null ? { seedFromRecord: sessionHandoffSeedOf(session.seedFromRecord) } : {}),

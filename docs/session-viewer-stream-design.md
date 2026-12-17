@@ -38,12 +38,14 @@
 | `text_delta`、`thinking_delta`（逐字增量） | 有 | **有**（D2） | **有**（D2） |
 | `tool_output`、`background_output`（运行中工具的输出快照） | 有 | 有 | 仅 `include.toolOutput` 开时 |
 | `approval_request` / `approval_resolved` | 有 | **无**；改发 `head`，其中 `waitingOnOwner` 变化 | 无；改发 `head` |
-| `queued_turns_changed`、`translation`、`task_progress`、`tombstone` | 有 | 无 | 无 |
+| `queued_turns_changed` | 有 | **无**；改发 `head`，其中 `queued` 变化 | 无 |
+| `translation`、`task_progress`、`tombstone` | 有 | 无 | 无 |
 | `status`（含终态哨兵 seq） | 有 | 不原样发；触发一帧 `head` | 同访客 |
 | `resync`、`ping` | 有 | 有 | 有 |
-| 新增 `head`（只在观众流里） | — | 标题 + 状态字段 + `activity` + `waitingOnOwner`，即今天 `events?after=` 响应头部那几项 | 同左，无 `waitingOnOwner` |
+| 新增 `head`（只在观众流里） | — | 标题 + 状态字段 + `activity` + `waitingOnOwner` + `queued`，即今天 `events?after=` 响应头部那几项 | 同左，无 `waitingOnOwner`、无 `queued` |
 
 - `head` 帧（D3）：服务端在流打开时先发一帧，之后在 `status` 事件、审批卡开/关、标题变化时重读一次 `sharedHead`（加访客的 `waitingOnOwner`），与上一帧不同才发；同一会话 250 ms 内的多次触发合并成一次。客户端拿它画状态胶囊和“Waiting for <owner> to approve”，不用再轮询头部。
+- `queued`（只给访客，`SessionsService.guestHead`）：还没送到 agent 的消息（@orbit/shared `GuestQueuedMessage`），即所有者 `turns?view=active` 里有人写的那些——含还没有 runner 接走的会话的开场消息；不含 Orbit 自己的 turn、别的会话发来的消息、`!` 命令、steer、翻译中或投递失败的消息。没有它，开场还在排队的会话在访客那里是一页空白。访客门的首读、`events?after=` 和 `head` 帧都带；`queued_turns_changed` 触发访客流重读一次 `head`。客户端按 turnId 去掉已经在 transcript 里的那条。
 - 白名单而非黑名单：以后新增的实时事件类型默认不进观众流，要进必须改表、改 spec。
 - 增量帧沿用所有者流的瘦信封（只带 `seq/type/payload`）。
 
