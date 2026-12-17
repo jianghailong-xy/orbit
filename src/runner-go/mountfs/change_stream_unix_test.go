@@ -35,7 +35,18 @@ func TestCleanDrainDuringBlockedSweep(t *testing.T) {
 		}
 		time.Sleep(time.Millisecond)
 	}
-	d.ping()
+	before := d.s.Stats().PongCount
+	d.send(&Message{Type: MsgTypePing, Body: &PingBody{Clock: 43}})
+	deadline = time.Now().Add(750 * time.Millisecond)
+	for d.s.Stats().PongCount == before {
+		if time.Now().After(deadline) {
+			t.Fatal("PONG waited for the sweep's disk pass")
+		}
+		time.Sleep(time.Millisecond)
+	}
+	if d.until(MsgTypePong).Body.(*PingBody).Clock != 43 {
+		t.Fatal("unexpected PONG")
+	}
 }
 
 func TestWriteReplyUnderChangedView(t *testing.T) {
