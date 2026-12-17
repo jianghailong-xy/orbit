@@ -3,7 +3,7 @@
 <link rel="stylesheet" href="kit.css"><link rel="stylesheet" href="board.css"></head>
 <body><div class="board">
 <h1>Guide · 01 · The guide at the failure point (stages 0 and 1)</h1>
-<p class="lede">Design: <code>docs/guide-in-ask-design.md</code> (revision 3). The guide (<b>Beacon</b>, a working name) has its own panel beside the Help center, opened by the ✦ button beside the avatar; underneath, it is today's read-only Ask, answering on the server's DeepSeek key. This board draws stage 0 (tag every failure card, measure, limit) and stage 1 (a <b>Why?</b> button that opens the guide already holding the failed object, and answers a known cause without a model), plus setup. Board 02 draws action cards and machine probes.<br>
+<p class="lede">Design: <code>docs/guide-in-ask-design.md</code> (revision 3). The guide (no name of its own: "the guide", with the ✦ mark) has its own panel beside the Help center, opened by the ✦ button beside the avatar; underneath, it is today's read-only Ask, answering on the server's DeepSeek key. This board draws stage 0 (tag every failure card, measure, limit) and stage 1 (a <b>Why?</b> button that opens the guide already holding the failed object, and answers a known cause without a model), plus setup. Board 02 draws action cards and machine probes.<br>
 Web, light theme. The native clients have no help center yet; when they get one is decision Q7 (board 02 ⑤). Names of people and machines are made up.</p>
 <div class="legend"><span><i style="background:var(--new)"></i>New</span><span><i style="background:var(--mark)"></i>Note</span><span><span class="tag same">Today</span>exists already</span><span><span class="tag dec">Q</span>open decision in the design's §8</span></div>
 
@@ -75,7 +75,7 @@ Web, light theme. The native clients have no help center yet; when they get one 
       <div style="display:flex;gap:6px" class="m"><span class="go">Open account pools ›</span><span class="go">Open the run ›</span><span class="mk g" style="left:260px;top:0">3</span></div>
       <div class="helpful m" style="margin-top:14px;border:0">Did this answer it? <span class="btn sm">Yes</span><span class="btn sm">No</span><span class="mk g" style="left:206px;top:6px">4</span></div>
     </div>
-    <div class="composer"><div class="ph2">Message Beacon</div><div class="bar"><span style="color:var(--text-3);font-size:12px">Reads only · asks before changing</span><span class="send off">↑</span></div></div>
+    <div class="composer"><div class="ph2">Ask the guide</div><div class="bar"><span style="color:var(--text-3);font-size:12px">Reads only · asks before changing</span><span class="send off">↑</span></div></div>
   <div class="gfoot"><span>Looking for an article?</span><span class="lnk">Help center ›</span></div></div>
 </div>
 <div class="win" style="width:400px;height:660px">
@@ -85,7 +85,7 @@ Web, light theme. The native clients have no help center yet; when they get one 
       <div style="margin-bottom:10px"><span class="origin">▣ Run · Update the billing export</span></div>
       <div class="cause m"><span class="mk g" style="right:-10px;top:-10px">5</span>
         <span class="k unk">Cause not classified</span>
-        <div class="s" style="margin-top:0">Orbit couldn't tell what stopped this run, so Beacon looked at it.</div>
+        <div class="s" style="margin-top:0">Orbit couldn't tell what stopped this run, so the guide looked at it.</div>
       </div>
       <div class="tool">✓ Read 2 articles · ✓ Checked this run and build-box</div>
       <div class="msg-a">The run ended while build-box was restarting its runner after an update, 13:41 <span class="ref">1</span>. Nothing about the task or your account failed.
@@ -95,7 +95,7 @@ Web, light theme. The native clients have no help center yet; when they get one 
       <div style="display:flex;gap:6px"><span class="go">Open the run ›</span><span class="go">Open build-box ›</span></div>
       <div class="helpful" style="margin-top:14px;border:0">Did this answer it? <span class="btn sm">Yes</span><span class="btn sm">No</span></div>
     </div>
-    <div class="composer"><div class="ph2">Message Beacon</div><div class="bar"><span style="color:var(--text-3);font-size:12px">Reads only · asks before changing</span><span class="send off">↑</span></div></div>
+    <div class="composer"><div class="ph2">Ask the guide</div><div class="bar"><span style="color:var(--text-3);font-size:12px">Reads only · asks before changing</span><span class="send off">↑</span></div></div>
   <div class="gfoot"><span>Looking for an article?</span><span class="lnk">Help center ›</span></div></div>
 </div>
 </div>
@@ -128,7 +128,7 @@ Web, light theme. The native clients have no help center yet; when they get one 
 </div>
 <div class="win" style="width:400px;height:300px">
   <div class="drawer" style="width:100%;border-left:0">
-    <div class="dh"><span class="ttl"><span class="gmark">✦</span>Beacon</span><span class="ib">＋</span><span class="ib">◷</span><span class="ib">✕</span></div>
+    <div class="dh"><span class="ttl"><span class="gmark">✦</span>Guide</span><span class="ib">＋</span><span class="ib">◷</span><span class="ib">✕</span></div>
     <div class="db"><div class="sugg" style="color:var(--text-3)">Why is build-box offline?</div></div>
     <div class="composer m"><span class="mk g" style="left:-12px;top:-10px">3</span>
       <div class="ph2" style="color:var(--text-2)">You've asked 30 questions in the last hour. Ask again in 12 minutes, or read the Help center meanwhile.</div>
@@ -143,27 +143,27 @@ Web, light theme. The native clients have no help center yet; when they get one 
 </div></div></div>
 
 <!-- ============ 4 setup ============ -->
-<div class="part"><div class="part-h"><span class="no">4</span><h2>After Skip setup: the welcome card, with the guide beside the step a person is stuck on</h2><small>a new account now lands in the guide (board 05); this is the card Skip setup opens</small></div>
+<div class="part"><div class="part-h"><span class="no">4</span><h2>Adding your own computer: the guide beside the step a person is stuck on</h2><small>a new account starts on Orbit Cloud in the guide (board 05); these are today's steps for adding a machine of one's own</small></div>
 <div class="split"><div class="frames">
 <div style="width:560px">
 <div class="wc">
-  <div class="wt">Welcome to Orbit, Mia</div>
+  <div class="wt">Add your own computer</div>
   <div class="wl">Orbit gives a coding agent a computer and a task, and keeps the conversation and its results here — on the web and on your phone.</div>
   <div class="wstep"><span class="num">1</span><div><div class="t">A computer to work on</div>
     <div class="s">Connect the computer you want the agent to work on. If Claude Code, Codex, or Kimi is on it, paste this there and it does the setup:</div>
     <div class="code" style="margin-top:6px">Add this machine to my Orbit at https://orbit.example.com. Follow …/runner-setup.md and tell me when it needs my approval.</div>
     <div class="wait"><span class="spin"></span>Waiting for it to connect… approve it in the browser tab that opens, and this page moves on by itself.</div>
-    <div class="m" style="display:flex;gap:14px;margin-top:10px;font-size:12.5px"><span class="lnk">Having trouble?</span><span class="lnk" style="display:inline-flex;gap:5px">✦ Ask Beacon about this step</span><span class="mk g" style="left:300px;top:-6px">1</span></div>
+    <div class="m" style="display:flex;gap:14px;margin-top:10px;font-size:12.5px"><span class="lnk">Having trouble?</span><span class="lnk" style="display:inline-flex;gap:5px">✦ Ask the guide about this step</span><span class="mk g" style="left:300px;top:-6px">1</span></div>
   </div></div>
   <div class="wstep later"><span class="num">2</span><div><div class="t">A model to think with</div><div class="s">Opens after step 1</div></div></div>
   <div class="wstep later"><span class="num">3</span><div><div class="t">Your first message</div><div class="s">Opens after step 1</div></div></div>
 </div></div>
 <div class="win" style="width:400px;height:560px">
   <div class="drawer" style="width:100%;border-left:0">
-    <div class="dh"><span class="ttl"><span class="gmark">✦</span>Beacon</span><span class="ib">＋</span><span class="ib">◷</span><span class="ib">✕</span></div>
+    <div class="dh"><span class="ttl"><span class="gmark">✦</span>Guide</span><span class="ib">＋</span><span class="ib">◷</span><span class="ib">✕</span></div>
     <div class="db">
       <div class="empty"><span class="gmark" style="width:34px;height:34px;border-radius:10px;font-size:17px">✦</span>
-        <div class="big">Stuck on step 1?</div>Beacon answers from the Help center and what Orbit can see: no machine has connected yet.</div>
+        <div class="big">Stuck on step 1?</div>The guide answers from the Help center and what Orbit can see: no machine has connected yet.</div>
       <div class="m" style="margin-top:12px"><span class="mk g" style="left:-12px;top:-10px">2</span>
         <div class="sugg">The approval tab never opened</div>
         <div class="sugg">It says approved, but this page doesn't move on</div>
@@ -171,13 +171,13 @@ Web, light theme. The native clients have no help center yet; when they get one 
     </div>
     <div class="composer m"><span class="mk g" style="left:-12px;top:-10px">3</span>
       <div style="margin-bottom:6px"><span class="ctx">▣ Setup · Step 1: waiting for a machine ✕</span></div>
-      <div class="ph2">Message Beacon</div>
+      <div class="ph2">Ask the guide</div>
       <div class="bar"><span style="color:var(--text-3);font-size:12px">Reads only · asks before changing</span><span class="send off">↑</span></div></div>
   <div class="gfoot"><span>Looking for an article?</span><span class="lnk">Help center ›</span></div></div>
 </div>
 </div>
 <div class="side">
-<div class="it"><span class="n g">1</span><div><b>Beside Having trouble?</b> Having trouble? (today) hands the person's own coding agent a troubleshooting prompt. Ask Beacon about this step opens the guide holding the step's state. Whether one replaces the other is decided on review.</div></div>
+<div class="it"><span class="n g">1</span><div><b>Beside Having trouble?</b> Having trouble? (today) hands the person's own coding agent a troubleshooting prompt. Ask the guide about this step opens the guide holding the step's state. Whether one replaces the other is decided on review.</div></div>
 <div class="it"><span class="n g">2</span><div>Suggestions come from the step's state: waiting for the handshake, enrollment approved but no heartbeat, no browser.</div></div>
 <div class="it"><span class="n g">3</span><div>The step goes in as a chip, like a page or a run. The guide is answered by the server, so this works before any machine exists, on the server's configured DeepSeek key (<code>DEEPSEEK_API_KEY</code>; decided 12-18, Q1 = A).</div></div>
 <div class="it"><span class="n">!</span><div>Steps 2 and 3 only say "Opens after step 1" today. They need real content before a stuck point can be offered there. The card stays the place setup is done: the guide never replaces it with a chat.</div></div>

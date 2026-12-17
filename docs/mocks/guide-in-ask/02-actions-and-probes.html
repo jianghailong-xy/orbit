@@ -18,17 +18,17 @@ These stages change what the guide is (from answering to proposing writes, from 
       <div class="tool">✓ Read 2 articles · ✓ Checked your sessions</div>
       <div class="msg-a">Your last 3 sessions stopped at their first turn: the Claude account refused <b>Opus 5.5</b> (access denied for this model) <span class="ref">1</span>. Your default model for new sessions is Opus 5.5, so each new one fails the same way.</div>
       <div class="act m"><span class="mk g" style="right:-10px;top:-10px">1</span>
-        <div class="ah">Change a setting<span class="tag same">Proposed by Beacon</span></div>
+        <div class="ah">Change a setting<span class="tag same">Proposed by the guide</span></div>
         <div class="ab">
           <div class="kv"><span>Default model</span><span><span class="old">Claude Opus 5.5</span> → <b>Claude Sonnet 5.5</b></span></div>
           <div class="note">Applies to new sessions only.</div>
-          <div class="reason m"><b>Beacon's reason:</b> your account can't use Opus 5.5 right now, so new sessions fail at start.<span class="mk g" style="right:-12px;top:-4px">2</span></div>
+          <div class="reason m"><b>The guide's reason:</b> your account can't use Opus 5.5 right now, so new sessions fail at start.<span class="mk g" style="right:-12px;top:-4px">2</span></div>
         </div>
         <div class="af m"><span class="btn sm text">Dismiss</span><span class="btn sm primary">Approve</span><span class="mk g" style="right:-12px;top:-4px">3</span></div>
       </div>
       <div class="srcs"><div><span class="ref">1</span>Model tiers</div></div>
     </div>
-    <div class="composer"><div class="ph2">Message Beacon</div><div class="bar"><span style="color:var(--text-3);font-size:12px">Reads only · asks before changing</span><span class="send off">↑</span></div></div>
+    <div class="composer"><div class="ph2">Ask the guide</div><div class="bar"><span style="color:var(--text-3);font-size:12px">Reads only · asks before changing</span><span class="send off">↑</span></div></div>
   <div class="gfoot"><span>Looking for an article?</span><span class="lnk">Help center ›</span></div></div>
 </div>
 <div class="win" style="width:400px;height:770px">
@@ -43,7 +43,7 @@ These stages change what the guide is (from answering to proposing writes, from 
       </div>
       <div class="lh">ALSO PROPOSED, SMALLEST FIRST</div>
       <div class="act m"><span class="mk g" style="right:-10px;top:-10px">5</span>
-        <div class="ah">Re-send the last message<span class="tag same">Proposed by Beacon</span></div>
+        <div class="ah">Re-send the last message<span class="tag same">Proposed by the guide</span></div>
         <div class="ab"><div style="color:var(--text-2);font-size:12px">Run · Fix the login redirect</div>
           <div style="margin-top:4px">"Fix the login redirect on the account page and run the tests."</div>
           <div class="note">On Claude Sonnet 5.5, the run's model since your change.</div></div>
@@ -56,15 +56,15 @@ These stages change what the guide is (from answering to proposing writes, from 
         <div class="af"><span class="btn sm">Copy command</span></div>
       </div>
     </div>
-    <div class="composer"><div class="ph2">Message Beacon</div><div class="bar"><span style="color:var(--text-3);font-size:12px">Reads only · asks before changing</span><span class="send off">↑</span></div></div>
+    <div class="composer"><div class="ph2">Ask the guide</div><div class="bar"><span style="color:var(--text-3);font-size:12px">Reads only · asks before changing</span><span class="send off">↑</span></div></div>
   <div class="gfoot"><span>Looking for an article?</span><span class="lnk">Help center ›</span></div></div>
 </div>
 </div>
 <div class="side">
 <div class="it"><span class="n g">1</span><div><b>The model picks, the server writes.</b> The model names only an action kind and an object (<code>setting: defaultModel</code>). The server checks it is the person's, validates the value, and writes the title, the old and new values and the note. Model text never becomes a title or a value.</div></div>
-<div class="it"><span class="n g">2</span><div><b>The reason is labelled as Beacon's,</b> set apart. This keeps text injected through a session title or an error message from reading as Orbit's own words.</div></div>
+<div class="it"><span class="n g">2</span><div><b>The reason is labelled as the guide's,</b> set apart. This keeps text injected through a session title or an error message from reading as Orbit's own words.</div></div>
 <div class="it"><span class="n g">3</span><div><b>Approve is owner-only:</b> its route refuses a personal access token and an acting session, like every owner card. A conversation opened with a token gets links, not cards <span class="tag dec">Q3</span>. One card pending per conversation; a dismissed one is not proposed again in it.</div></div>
-<div class="it"><span class="n g">4</span><div>After approval the card shows the result with Undo, and the Settings row says "Set from Beacon", as settings set from a conversation do today.</div></div>
+<div class="it"><span class="n g">4</span><div>After approval the card shows the result with Undo, and the Settings row says "Set from the guide", as settings set from a conversation do today.</div></div>
 <div class="it"><span class="n g">5</span><div><b>Re-send</b> uses <code>retry-message</code> and only appears when there is a message to re-send; otherwise the card is not offered.</div></div>
 <div class="it"><span class="n g">6</span><div><b>Copy a command</b> writes nothing, so it needs no approval. The command comes from a fixed template, never from the model.</div></div>
 <div class="it"><span class="n">!</span><div>A guide conversation is not a session, and owner requests belong to a session. Where these cards live (a migration, or a session that files them) is <span class="tag dec">Q6</span>.</div></div>
@@ -130,7 +130,7 @@ These stages change what the guide is (from answering to proposing writes, from 
         <div class="probe"><div><div class="t">Runner log · 200 lines</div><div class="s">spawn claude: exit 1 · cannot write <span class="red">[path]</span>/.claude/settings.json: read-only file system</div></div><span class="v">View</span></div>
         <div class="probe"><div><div class="t">Claude Code</div><div class="s">2.4.1 · signed in · last error: none</div></div><span class="v">View</span></div>
       </div>
-      <div style="display:flex;gap:8px;justify-content:flex-end;margin:10px 0 14px"><span class="btn sm text">Discard</span><span class="btn sm primary">Send to Beacon</span></div>
+      <div style="display:flex;gap:8px;justify-content:flex-end;margin:10px 0 14px"><span class="btn sm text">Discard</span><span class="btn sm primary">Send to the guide</span></div>
       <div class="msg-a m"><span class="mk g" style="right:-10px;top:-14px">4</span>Claude Code is signed in, but it can't write its settings file: the home folder of the runner's account is read-only, so every session exits at start <span class="ref">1</span>. Make that folder writable for the runner's account, then press <b>Check again</b> on build-box.</div>
       <div class="srcs"><div><span class="ref">1</span>A runner can't start an engine</div></div>
     </div>
@@ -140,7 +140,7 @@ These stages change what the guide is (from answering to proposing writes, from 
 <div class="cap" style="margin:0">When it can't run</div>
 <div class="fail warn m" style="width:300px"><span class="mk g" style="right:-10px;top:-10px">5</span><div class="t">build-box is offline</div><div class="s">It can only be checked while it is connected. Start it, then try again.</div></div>
 <div class="fail warn" style="width:300px"><div class="t">build-box needs an update first</div><div class="s">Its runner can't collect checks yet. It updates itself; try again in a few minutes.</div></div>
-<div class="fail warn m" style="width:300px"><span class="mk" style="right:-10px;top:-10px">!</span><div class="t">Beacon isn't set up on this server</div><div class="s">This Orbit server has no DeepSeek key. An admin sets DEEPSEEK_API_KEY on the server.</div></div>
+<div class="fail warn m" style="width:300px"><span class="mk" style="right:-10px;top:-10px">!</span><div class="t">The guide isn't set up on this server</div><div class="s">This Orbit server has no DeepSeek key. An admin sets DEEPSEEK_API_KEY on the server.</div></div>
 </div>
 </div>
 <div class="side">
@@ -180,7 +180,7 @@ These stages change what the guide is (from answering to proposing writes, from 
 <tr><td class="q">Q6</td><td>Where does a guide card live?</td><td><b>A</b> a guide origin for owner requests (a migration). <b>B</b> a session that files it, on the existing path (costs an engine per action).</td><td>02 ①</td></tr>
 <tr><td class="q">Q7</td><td>When do the native clients get a help center?</td><td><b>A</b> with stage 1. <span class="rec">B after the web shows stage 1 works</span>; meanwhile their failure cards link to the web help center, as macOS's menu does.</td><td>not drawn</td></tr>
 <tr><td class="q">Q8</td><td>Where is the guide's always-visible entrance?</td><td><span class="rec">Decided 2026-12-18: B, a ✦ button beside the avatar.</span> Not chosen: A a sidebar row, C a button at the top right of each page.</td><td>04 B · 03 ②</td></tr>
-<tr><td class="q">Q9</td><td>What is the guide called?</td><td>A short name of Orbit's own (owner, 12-18). Candidates: Beacon (working name), Compass, Tower, Relay.</td><td>04 ⑤</td></tr>
+<tr><td class="q">Q9</td><td>What is the guide called?</td><td>Decided 12-18: no separate name; it is the guide.</td><td>04 ⑤</td></tr>
 </table>
 </div>
 
