@@ -994,10 +994,15 @@ func (s *Server) opBulkread(ctx context.Context, m *Message, emit func(*ReplyBod
 	dcanon := canonicalPath(b.Path)
 	// Which files to read is decided one by one, in order, as before; only the reads themselves
 	// run side by side (bulkReadWorkers, runnerBulkReads), and the replies keep the request's order.
+	// A file is handed to the workers as soon as it is decided, so the waited file is being read
+	// while the rest are still looked up.
 	results := make([]BulkResult, len(b.Names))
 	done := make([]chan struct{}, len(b.Names)) // set for a file being read
-	var reads []bulkRead
-	total := 0
+	next := make(chan bulkRead, len(b.Names))
+	var wg sync.WaitGroup
+	defer wg.Wait()   // before the directory handle is closed
+	defer close(next) // runs first: the workers finish what they were handed
+	workers, total := 0, 0
 	for i, want := range b.Names {
 		res := &results[i]
 		res.Name = want.Name
@@ -1030,37 +1035,37 @@ func (s *Server) opBulkread(ctx context.Context, m *Message, emit func(*ReplyBod
 			// changed leaves the rest of the request a little less room, never more.
 			total += int(v.st.size)
 			done[i] = make(chan struct{})
-			reads = append(reads, bulkRead{i: i, name: want.Name, st: v.st, gen: want.Gen})
+			next <- bulkRead{i: i, name: want.Name, st: v.st, gen: want.Gen}
+			if workers < bulkReadWorkers {
+				workers++
+				wg.Add(1)
+				go func() {
+					defer wg.Done()
+					for r := range next {
+						if s.tune.bulkRead != nil {
+							s.tune.bulkRead(r.name)
+						}
+						s.lim.runner.bulkReads <- struct{}{}
+						data, gen, e := s.readFile(d, r.name, r.st, 0, int(r.st.size), nil)
+						<-s.lim.runner.bulkReads
+						res := &results[r.i]
+						switch {
+						case e != OK || !sameGen(gen, r.gen):
+							res.Outcome = BulkChanged
+						case len(data) > bulkFileCap:
+							res.Outcome = BulkTooLarge
+						default:
+							res.Gen, res.Data = gen, data
+						}
+						close(done[r.i])
+					}
+				}()
+			}
 		}
 	}
-	var wg sync.WaitGroup
-	defer wg.Wait() // before the directory handle is closed
-	next := make(chan bulkRead, len(reads))
-	for _, r := range reads {
-		next <- r
-	}
-	close(next)
-	for range min(bulkReadWorkers, len(reads)) {
-		wg.Add(1)
-		go func() {
-			defer wg.Done()
-			for r := range next {
-				s.lim.runner.bulkReads <- struct{}{}
-				data, gen, e := s.readFile(d, r.name, r.st, 0, int(r.st.size), nil)
-				<-s.lim.runner.bulkReads
-				res := &results[r.i]
-				switch {
-				case e != OK || !sameGen(gen, r.gen):
-					res.Outcome = BulkChanged
-				case len(data) > bulkFileCap:
-					res.Outcome = BulkTooLarge
-				default:
-					res.Gen, res.Data = gen, data
-				}
-				close(done[r.i])
-			}
-		}()
-	}
+	// The file a process waits on goes in a chunk of its own as soon as it is read: the daemon
+	// answers the process on it, while the rest of the request still comes.
+	waited := m.Flags&FlagPrefetch == 0 && len(results) > 1
 	var chunk []BulkResult
 	chunkBytes := 0
 	for i := range results {
@@ -1074,6 +1079,10 @@ func (s *Server) opBulkread(ctx context.Context, m *Message, emit func(*ReplyBod
 		}
 		chunk = append(chunk, res)
 		chunkBytes += len(res.Name) + len(res.Data) + 64
+		if waited && i == 0 {
+			emit(&ReplyBody{Bulk: chunk}, true)
+			chunk, chunkBytes = nil, 0
+		}
 	}
 	emit(&ReplyBody{Bulk: chunk}, false)
 }

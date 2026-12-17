@@ -53,3 +53,45 @@ func TestMountBulkreadParallel(t *testing.T) {
 		t.Fatalf("%d of the runner's read slots still held", held)
 	}
 }
+
+// The file a process waits on comes back in a chunk of its own as soon as it is read, while the
+// request's other files are still being read; a PREFETCH BULKREAD, which nobody waits on, does not
+// split its reply for it.
+func TestMountBulkreadWaitedFileFirst(t *testing.T) {
+	release := make(chan struct{})
+	d := daemon(t, Config{tune: tuning{bulkRead: func(name string) {
+		if name != "a" {
+			<-release
+		}
+	}}})
+	var names []BulkName
+	for _, name := range []string{"a", "b", "c"} {
+		put(t, d.s.cfg.Root, name, name+name)
+		names = append(names, BulkName{name, d.ask(OpLookup, RequestBody{Name: name}, OK).Entry.Gen})
+	}
+	d.send(d.makeRequest(OpBulkread, RequestBody{Names: names}))
+	first := d.until(MsgTypeReply)
+	b := first.Body.(*ReplyBody)
+	if first.Flags&FlagMore == 0 || len(b.Bulk) != 1 || b.Bulk[0].Name != "a" || string(b.Bulk[0].Data) != "aa" {
+		t.Fatalf("the waited file did not come first and alone: flags %d, %+v", first.Flags, b.Bulk)
+	}
+	close(release)
+	var rest []BulkResult
+	for {
+		r := d.until(MsgTypeReply)
+		rest = append(rest, r.Body.(*ReplyBody).Bulk...)
+		if r.Flags&FlagMore == 0 {
+			break
+		}
+	}
+	if len(rest) != 2 || rest[0].Name != "b" || string(rest[0].Data) != "bb" || rest[1].Name != "c" || string(rest[1].Data) != "cc" {
+		t.Fatalf("the rest of the request: %+v", rest)
+	}
+
+	m := d.makeRequest(OpBulkread, RequestBody{Names: names})
+	m.Flags = FlagPrefetch
+	d.send(m)
+	if r := d.until(MsgTypeReply); r.Flags&FlagMore != 0 || len(r.Body.(*ReplyBody).Bulk) != 3 {
+		t.Fatalf("a PREFETCH BULKREAD was split: flags %d, %d results", r.Flags, len(r.Body.(*ReplyBody).Bulk))
+	}
+}
