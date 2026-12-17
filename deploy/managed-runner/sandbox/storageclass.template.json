@@ -32,6 +32,6 @@
     "discard"
   ],
   "reclaimPolicy": "Delete",
-  "allowVolumeExpansion": false,
+  "allowVolumeExpansion": true,
   "volumeBindingMode": "Immediate"
 }

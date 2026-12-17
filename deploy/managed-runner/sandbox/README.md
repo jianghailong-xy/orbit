@@ -23,7 +23,7 @@ egress to the run Pods' TCP 7420.
 ## The manager's identity
 
 The Role allows, in `orbit-cloud-sandboxes` only: Pods get, list, watch, create, delete; PVCs get, list, create,
-delete; `pods/exec` **get and create** (a WebSocket exec needs both: the T1 spike measured 403 with either alone on
+patch, delete (`patch` raises a stopped sandbox's claim when a wake with more CPU grows its disk, design S26); `pods/exec` **get and create** (a WebSocket exec needs both: the T1 spike measured 403 with either alone on
 k3s v1.36.5, and `kubectl` hides it by falling back to SPDY); events **list** only, so a Pod that never starts fails
 quoting Kubernetes' latest event about it (docs/sandbox-design.md §16.12). The ClusterRole adds only reads: the `gvisor`
 RuntimeClass and the `sandbox-data-xfs` StorageClass by name (the readiness check of §3), PersistentVolumes and
@@ -61,7 +61,7 @@ the runner manager's.
     sandboxes together may hold. On .3 the owner set memory to `32Gi` (2026-12-04; `24Gi` from 2026-12-02); the other values
     are the .3 operator's (Q8);
   - `__QUOTA_PVCS__`: the most volumes the namespace may hold, at most the storage in GiB (a sandbox's disk is at
-    least 25 GiB: half a core at 50 GiB per core), or a smaller bound the operator chooses.
+    least 64 GiB: half a core at 128 GiB per core), or a smaller bound the operator chooses.
 
   Every sandbox Pod states requests and limits on every container, the canary included, so the quota counts them all.
   A sandbox's Pods request `cpuRequestFactor` (0.5) times its CPU and its full memory and ephemeral storage, with
@@ -92,9 +92,20 @@ the runner manager's.
   <id>`. So a stopped sandbox is kept up to 30 days, and less when the budget is full: to keep stopped sandboxes
   their 30 days, size `__QUOTA_STORAGE__` and `__QUOTA_PVCS__` for them. A refusal naming any other resource (CPU,
   memory, Pods) deletes nothing.
+
+  **A wake with more CPU grows the volume** (design S26): the manager raises the claim's `requests.storage` to the
+  new CPU × `diskGiBPerCore` before the run Pod starts, and the quota counts the larger request then. Refused on
+  `requests.storage`, the wake waits in the queue with its volume at the size it had, and is asked for again on each
+  pass; no stopped sandbox is deleted to make room for a growth. Size `__QUOTA_STORAGE__` for the largest sandboxes'
+  disks, not only the ones they were made with.
 - **StorageClass.** The `${…}` tokens are the runner class's (`deploy/managed-runner/storage`): same Ceph-CSI build,
   pool, secrets, XFS, `rbd-nbd` and mount options. It has no `reflink` parameter (the patched Ceph-CSI then keeps
-  upstream's `reflink=0`), and `reclaimPolicy: Delete`, so a purge that deletes the claim deletes the RBD image.
+  upstream's `reflink=0`), and `reclaimPolicy: Delete`, so a purge that deletes the claim deletes the RBD image. It
+  sets `allowVolumeExpansion: true` (the runner class does not): a wake with more CPU raises the claim, the Ceph-CSI
+  `csi-resizer` sidecar of the provisioner grows the RBD image, and the kubelet runs `xfs_growfs` when the run Pod
+  mounts the volume. The provisioner needs the `csi-resizer` sidecar and the controller-expand secret; on an existing
+  cluster the field can be changed in place (`kubectl patch storageclass sandbox-data-xfs -p
+  '{"allowVolumeExpansion":true}'`), as can the Role (`kubectl apply -f manager-rbac.json`).
 - **Webhooks.** `__ORBIT_HOST__` and the CA bundle as for the runners' webhook (drop `caBundle` for a publicly trusted
   certificate); `__SANDBOX_MANAGER_USERNAME__` is the profile's `sandbox.context.username`. Both use the same token
   configuration of the API server as the runners' webhook.
