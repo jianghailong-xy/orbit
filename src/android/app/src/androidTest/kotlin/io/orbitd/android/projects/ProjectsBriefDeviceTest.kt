@@ -1,0 +1,178 @@
+package io.orbitd.android.projects
+
+import android.graphics.Bitmap
+import android.os.SystemClock
+import androidx.compose.ui.semantics.Role
+import androidx.compose.ui.semantics.SemanticsProperties
+import androidx.compose.ui.test.*
+import androidx.compose.ui.test.junit4.createAndroidComposeRule
+import androidx.test.ext.junit.runners.AndroidJUnit4
+import androidx.test.platform.app.InstrumentationRegistry
+import io.orbitd.android.MainActivity
+import io.orbitd.android.OrbitApplication
+import io.orbitd.android.auth.chooseServer
+import io.orbitd.android.auth.pressSignIn
+import io.orbitd.android.core.auth.AuthState
+import java.io.File
+import java.time.Instant
+import java.util.concurrent.CopyOnWriteArrayList
+import kotlinx.coroutines.runBlocking
+import okhttp3.mockwebserver.*
+import org.junit.Assert.*
+import org.junit.Rule
+import org.junit.Test
+import org.junit.runner.RunWith
+
+/**
+ * The Brief on a device (contract §13, board docs/mocks/projects-brief/board.png), over a controlled HTTP fixture, not a deployment:
+ * the board's own numbers — iOS performance with 8 critical blockers, the New project dialog with 1, Werewolf with 7, three start
+ * requests, 5 other projects that moved today and 14 quiet ones. Projects opens on the Brief; the screenshots land in
+ * files/brief/<theme>. Nothing is pressed that writes.
+ */
+@RunWith(AndroidJUnit4::class)
+class ProjectsBriefDeviceTest {
+    @get:Rule val compose = createAndroidComposeRule<MainActivity>()
+    private val instrumentation get() = InstrumentationRegistry.getInstrumentation()
+    private val app get() = instrumentation.targetContext.applicationContext as OrbitApplication
+    private val theme = InstrumentationRegistry.getArguments().getString("brief_theme") ?: "light"
+    private val evidence get() = File(app.filesDir, "brief/$theme").also { it.mkdirs() }
+    private val calls = CopyOnWriteArrayList<String>()
+    private val alpha = "34BriefWorkspaceAlpha1"
+
+    private data class Fixture(val id: String, val title: String, val activeDaysAgo: Double, val blockers: List<Pair<String, Int>> = emptyList(),
+        val startDaysAgo: Double? = null, val tasks: Int = 0)
+    private fun id(n: Int) = "34BriefProject" + n.toString().padStart(8, '0')
+    private val asking = listOf(
+        Fixture(id(1), "iOS client performance and memory", 0.125, listOf("Allow background refresh on cellular data?" to 116) +
+            (2..8).map { "Sample blocker $it" to 116 - it + 1 }),
+        Fixture(id(2), "New project merged into New session", 2.0, listOf("Confirm the old New project dialog can be removed on every client" to 111)),
+        Fixture(id(3), "Wikids AI game module: Werewolf MVP", 5.0, listOf("Provide the voice provider's API key for the staging stack" to 88) +
+            (2..7).map { "Sample blocker $it" to 88 - it + 1 }),
+        Fixture(id(4), "Wiki run failures: show a cause, never the upstream dump", 30.0, startDaysAgo = 30.0, tasks = 8),
+        Fixture(id(5), "Orbit Cloud macOS sandboxes v1", 3.0, startDaysAgo = 3.04, tasks = 14),
+        Fixture(id(6), "One UI across web, Mac, iPhone and Android", 3.0, startDaysAgo = 3.02, tasks = 10),
+    )
+    private val moved = (7..11).map { Fixture(id(it), "Moved project $it", 0.2) }
+    private val quiet = (12..25).map { Fixture(id(it), "Quiet project $it", 2.0 + it) }
+    private val all = asking + moved + quiet
+
+    @Test fun projectsOpensOnTheBriefWithTheBoardsNumbers() {
+        instrumentation.sendStatus(0, android.os.Bundle().apply { putString("brief_pid", android.os.Process.myPid().toString()) })
+        compose.waitUntil(10_000) { app.session.state.value !is AuthState.Restoring }
+        assertTrue("Requires a dedicated signed-out debug installation", app.session.state.value is AuthState.SignedOut)
+        evidence.listFiles()?.forEach { it.delete() }
+        MockWebServer().use { server ->
+            server.dispatcher = fixture()
+            try {
+                compose.chooseServer(server.url("/").toString())
+                compose.onNodeWithText("Email").performTextReplacement("brief@example.test")
+                compose.onNodeWithText("Password").performTextReplacement("brief-fixture-password")
+                compose.pressSignIn()
+                compose.waitUntil(20_000) { app.session.state.value is AuthState.SignedIn && app.realtime.state.value.directoryFresh }
+
+                compose.onAllNodesWithContentDescription("Open navigation").onFirst().performClick()
+                settle()
+                val projects = hasText("Projects") and SemanticsMatcher.expectValue(SemanticsProperties.Role, Role.Tab)
+                await { exists(projects) }
+                compose.onAllNodes(projects).onFirst().performClick()
+                await { exists(hasTestTag("brief-row:${asking[0].id}-b1")) }
+                compose.onNodeWithTag("brief-headline").assertTextEquals("19 things need you, across 6 projects.")
+                compose.onNodeWithTag("brief-subline").assertTextEquals("5 other projects moved today.")
+                compose.onNodeWithTag("projects-tab-all").assertTextEquals("All projects 25")
+                capture("01-brief")
+
+                compose.onNodeWithTag("projects-brief").performScrollToNode(hasTestTag("brief-closing"))
+                compose.onNodeWithTag("brief-rest-moved").assertTextEquals("5 moved today ›")
+                compose.onNodeWithTag("brief-rest-quiet").assertTextEquals("14 quiet for a day or more ›")
+                capture("02-brief-rest")
+
+                // "+7 more blockers on this project" opens the project's other blockers in place.
+                compose.onNodeWithTag("projects-brief").performScrollToNode(hasTestTag("brief-more:${asking[0].id}"))
+                compose.onNodeWithTag("brief-more:${asking[0].id}").performClick()
+                await { exists(hasTestTag("brief-row:${asking[0].id}-b8")) }
+                compose.onNodeWithTag("projects-brief").performScrollToIndex(0)
+                capture("03-brief-expanded")
+                assertTrue(calls.toString(), calls.none { it.startsWith("POST /api/projects") })
+                File(evidence, "result.txt").writeText("PASS\n")
+            } catch (failure: Throwable) {
+                File(evidence, "failure.txt").writeText(failure.stackTraceToString())
+                runCatching { capture("failure") }
+                throw failure
+            } finally {
+                runBlocking { app.session.logout() }
+                File(evidence, "requests.txt").writeText(calls.joinToString("\n"))
+            }
+        }
+    }
+
+    private fun ago(days: Double) = Instant.now().minusSeconds((days * 86_400).toLong()).toString()
+    private fun row(p: Fixture): String {
+        val attention = buildList {
+            if (p.blockers.isNotEmpty()) add(""""userBlockers":${p.blockers.size},"maxSeverity":"CRITICAL"""")
+            add(""""ownerItems":[]""")
+            p.startDaysAgo?.let { add(""""startRequest":{"waitingSince":"${ago(it)}"}""") }
+        }.joinToString(",", "{", "}")
+        return """{"id":"${p.id}","title":"${p.title}","status":"OPEN","goal":"Ship it.","createdAt":"2026-08-01T00:00:00Z","_count":{"tasks":${p.tasks}},
+            "buckets":{"running":0,"ready":${p.tasks}},"lastActivityAt":"${ago(p.activeDaysAgo)}","coordinatorActivity":{"working":false,"lastTurnAt":null},
+            "integration":null,"startedAt":${if (p.startDaysAgo == null) "\"2026-08-02T00:00:00Z\"" else "null"},"attention":$attention}"""
+    }
+    private fun document(p: Fixture) = """{"id":"${p.id}","title":"${p.title}","status":"OPEN","goal":"Ship it.","createdAt":"2026-08-01T00:00:00Z",
+        "_count":{"tasks":${p.tasks}},"blockers":{"open":[${p.blockers.mapIndexed { i, (action, days) ->
+            """{"id":"${p.id}-b${i + 1}","owner":"USER","severity":"CRITICAL","requiredAction":"$action","firstSeenAt":"${ago(days.toDouble())}"}"""
+        }.joinToString(",")}],"resolved":[]}}"""
+    private fun openItems(p: Fixture) = """{"needsYou":[],"withCoordinator":[],"closedQuestions":[],"startRequest":${p.startDaysAgo?.let {
+        """{"itemId":"${p.id}-start","kind":"START_REQUEST","assignee":"OWNER","assigneeReason":"DEFAULT","waitingSince":"${ago(it)}"}""" } ?: "null"},
+        "doneRequest":null}"""
+
+    private fun fixture() = object : Dispatcher() {
+        override fun dispatch(request: RecordedRequest): MockResponse {
+            val path = request.requestUrl!!.encodedPath
+            calls += "${request.method} ${request.path}"
+            if (path == "/api/auth/methods") return MockResponse().setResponseCode(404)
+            if (path !in listOf("/api/auth/login", "/api/auth/logout")) assertEquals("Bearer brief-fixture-access", request.getHeader("Authorization"))
+            val parts = path.removePrefix("/api/").split('/')
+            val project = if (parts[0] == "projects" && parts.size >= 2) all.firstOrNull { io.orbitd.android.navigation.ObjectId.same(it.id, parts[1]) } else null
+            val body = when {
+                path == "/api/auth/login" -> """{"accessToken":"brief-fixture-access","refreshToken":"brief-fixture-refresh","user":{"id":"u1","email":"brief@example.test","name":"Brief fixture"}}"""
+                path == "/api/users/me" -> """{"id":"u1","email":"brief@example.test","name":"Brief fixture"}"""
+                path == "/api/workspaces" -> """[{"id":"$alpha","name":"Alpha","runnerId":"r1","enabled":true,"position":0,"createdAt":"2026-10-01T01:00:00.000Z"}]"""
+                path == "/api/runners" -> """[{"id":"r1","name":"Fixture runner","online":true}]"""
+                parts[0] == "sessions" && parts.last() == "events" -> return heartbeatStream()
+                path == "/api/events" -> return heartbeatStream()
+                path == "/api/projects" -> all.joinToString(",", "[", "]") { row(it) }
+                parts[0] == "projects" && parts.size == 2 && parts[1] == "sidebar" -> "[]"
+                project != null && parts.size == 2 -> document(project)
+                project != null && parts.size == 3 && parts[2] == "open-items" -> openItems(project)
+                parts[0] == "projects" -> "{}"
+                parts[0] == "wiki" -> return MockResponse().setResponseCode(404).setHeader("Content-Type", "application/json")
+                    .setBody("""{"code":"WIKI_DISABLED","message":"The wiki is off."}""")
+                path.endsWith("/logout") -> "{}"
+                request.method == "GET" -> "[]"
+                else -> "{}"
+            }
+            return MockResponse().setHeader("Content-Type", "application/json").setBody(body)
+        }
+    }
+
+    // A finite response reconnects and re-reads the lists while the journey looks at them: hold it open.
+    private fun heartbeatStream() = MockResponse().setHeader("Content-Type", "text/event-stream")
+        .setChunkedBody(": connected\n\n".repeat(240), 13)
+        .throttleBody(13, 1, java.util.concurrent.TimeUnit.SECONDS)
+
+    private fun exists(matcher: SemanticsMatcher, unmerged: Boolean = false) = compose.onAllNodes(matcher, unmerged).fetchSemanticsNodes().isNotEmpty()
+    private fun await(condition: () -> Boolean) = compose.waitUntil(30_000, condition)
+    private fun settle() {
+        compose.waitForIdle()
+        instrumentation.waitForIdleSync()
+        instrumentation.uiAutomation.waitForIdle(300, 5_000)
+    }
+    private fun capture(name: String) {
+        settle()
+        SystemClock.sleep(600) // the swiftshader frame lags the UI under load
+        var bitmap: Bitmap? = null
+        repeat(3) { if (bitmap == null) bitmap = instrumentation.uiAutomation.takeScreenshot() ?: run { SystemClock.sleep(500); null } }
+        val shot = bitmap ?: run { File(evidence, "$name.missing").writeText("takeScreenshot returned null 3 times\n"); return }
+        File(evidence, "$name.png").outputStream().use { shot.compress(Bitmap.CompressFormat.PNG, 100, it) }
+        shot.recycle()
+    }
+}
