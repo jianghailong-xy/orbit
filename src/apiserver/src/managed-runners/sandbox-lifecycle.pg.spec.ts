@@ -67,7 +67,7 @@ import { SANDBOX_CPU_LIMIT_FACTOR, SANDBOX_CPU_REQUEST_FACTOR, SANDBOX_EPHEMERAL
 import { scaledCpuMillis } from './sandbox-sizes';
 import { canonicalCpu, canonicalMiB, SANDBOX_SERVE_COMMAND, SANDBOX_UNPACK_COMMAND, sandboxRunPodName, sandboxUnpackPodName } from './managed-sandbox-pods';
 import { SANDBOX_KEEP_DAYS, SandboxLifecycle, type SandboxEvent } from './sandbox-lifecycle';
-import { SANDBOX_CANNOT_FIT_FAILURE, SANDBOX_QUEUE_CANNOT_FIT_AFTER_MS } from './sandbox-queue';
+import { SANDBOX_CANNOT_FIT_FAILURE, SANDBOX_QUEUE_CANNOT_FIT_AFTER_MS, SANDBOX_QUEUE_PASS_EVERY_MS } from './sandbox-queue';
 import { RegistryImageResolver, RegistryUnavailable, SandboxImageRefused, type ResolvedSandboxImage, type SandboxImageResolver } from './sandbox-registry';
 
 const URL = process.env.COORDINATOR_PG_URL;
@@ -1207,7 +1207,8 @@ Module._load = function (request) {
 
       // Room for it: the next pass grows the claim, makes the Pod, and the wake runs on the same, larger volume.
       w.cluster.resourceQuota = { name: QUOTA, hard: { 'requests.storage': '40Gi' } };
-      await w.lifecycle.queuePass();
+      w.later(SANDBOX_QUEUE_PASS_EVERY_MS); // the next pass is due 30 s after the last one
+      assert.equal((await w.lifecycle.queuePass()).outcome, 'passed');
       assert.equal(w.pvcOf(live.id)!.spec.resources?.requests?.storage, '40Gi');
       const woken = await w.drive(live.id, 'RUNNING');
       assert.deepEqual([woken.cpu, woken.diskGiB, woken.reservedDiskGiB, woken.failure], [4000, 40, 40, null]);
