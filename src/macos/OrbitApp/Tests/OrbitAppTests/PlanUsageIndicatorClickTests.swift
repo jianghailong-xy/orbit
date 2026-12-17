@@ -443,6 +443,8 @@ final class PlanUsageIndicatorClickTests: XCTestCase {
         defer {
             controller.mouseLocationProvider = { NSEvent.mouseLocation }
             controller.dismiss()
+            // Out of the window, the two anchors leave the shared controller for the next test.
+            window.contentView = nil
             window.orderOut(nil)
         }
         host.layoutSubtreeIfNeeded()
