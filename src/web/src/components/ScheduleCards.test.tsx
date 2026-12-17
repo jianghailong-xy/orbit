@@ -91,10 +91,13 @@ const click = async (el: Element) => {
   await flush();
 };
 /** The words ON a button, without the key hint the card draws inside it (`CardHotkey.ts`). */
-const words = (b: Element) => [...b.childNodes].filter((n) => !(n instanceof Element && n.classList.contains('approval-kbd')))
-  .map((n) => n.textContent).join('');
+const words = (b: Element) => {
+  const copy = b.cloneNode(true) as Element;
+  copy.querySelectorAll('.approval-kbd').forEach((k) => k.remove());
+  return copy.textContent;
+};
 const button = (label: string) => [...host.querySelectorAll<HTMLButtonElement>('button')].find((b) => words(b) === label)!;
-const press = async (init: KeyboardEventInit = {}) => {
+const pressEnter = async (init: KeyboardEventInit = {}) => {
   await act(async () => { window.dispatchEvent(new KeyboardEvent('keydown', { key: 'Enter', bubbles: true, ...init })); });
   await flush();
 };
@@ -166,7 +169,7 @@ describe('the create card in a conversation (board 2/2 ①)', () => {
     await render(<cards.ScheduleCardView card={CREATE_CARD} />);
     expect(button('Create').querySelector('.approval-kbd')!.textContent).toBe('Enter');
     expect(button('Not now').querySelector('.approval-kbd')).toBeNull();
-    await press();
+    await pressEnter();
     expect(calls.filter((c) => c.method === 'POST')).toEqual([{ path: '/schedule-requests/req-codex-create/allow', method: 'POST', body: {} }]);
     expect(host.querySelector('.sched-card-foot')).toBeNull();
   });
@@ -175,13 +178,13 @@ describe('the create card in a conversation (board 2/2 ①)', () => {
     serve();
     await render(<cards.ScheduleCardView card={CREATE_CARD} />);
     button('Not now').focus();
-    await press();
+    await pressEnter();
     expect(calls.filter((c) => c.method === 'POST')).toEqual([]);
     act(() => root?.unmount());
     host.remove();
     await render(<cards.ScheduleCreateCardView card={CREATE_CARD} layout="panel" />);
     expect(host.querySelector('.approval-kbd')).toBeNull();
-    await press();
+    await pressEnter();
     expect(calls.filter((c) => c.method === 'POST')).toEqual([]);
   });
 
@@ -254,7 +257,7 @@ describe('the envelope card (board 2/2 ② ③)', () => {
     serve();
     await render(<cards.ScheduleCardView card={OPEN_PRS_CARD} />);
     expect(button('Allow').querySelector('.approval-kbd')!.textContent).toBe('Enter');
-    await press();
+    await pressEnter();
     expect(calls.filter((c) => c.method === 'POST').map((c) => c.path)).toEqual(['/schedule-requests/req-codex-pr/allow']);
   });
 });
