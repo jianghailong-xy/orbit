@@ -12,7 +12,7 @@ import type { SignInProvidersService } from './sign-in-providers.service';
 //   - wrong passwords are counted per account and per address, and past the budget an attempt is
 //     refused with 429 before the account or its hash is looked at, whatever was typed;
 //   - an attempt is counted as it arrives and given back when the password turns out right, so a
-//     burst sent at once gets the budget and signing in correctly is never slowed;
+//     burst sent at once gets the budget and signing in correctly does not use it up;
 //   - the key is derived off the event loop, so one attempt does not hold every other request.
 
 const PASSWORD = 'correct horse battery staple';

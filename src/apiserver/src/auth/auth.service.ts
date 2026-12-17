@@ -26,8 +26,9 @@ const REFRESH_TTL_MS = 30 * 24 * 60 * 60 * 1000; // 30 days
 const NO_PASSWORD = `${randomBytes(16).toString('hex')}:${randomBytes(64).toString('hex')}`;
 
 /**
- * How many wrong passwords the password login takes before it answers 429. Only wrong ones count: an
- * attempt is given back when its password is right, so signing in correctly is never slowed. An
+ * How many wrong passwords the password login takes before it answers 429. Only wrong ones add up: an
+ * attempt counts while its password is being checked, which is what holds a burst to the budget, and
+ * is given back when the password is right, so signing in correctly does not use the budget up. An
  * address's budget is loose, as the other sign-in doors' is, because one address can be a whole
  * office; an account's is what bounds guessing that arrives from many addresses. It is a window that
  * slides, not a lock: an account somebody else keeps guessing at is refused for minutes at a time,
