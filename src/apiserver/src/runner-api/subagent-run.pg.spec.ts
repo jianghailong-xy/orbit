@@ -425,7 +425,10 @@ test('SubAgent runs: the row, the cost roll-up, the refusals and runningSubagent
     assert.deepEqual(why(glm), [[null, null, 'Blocked in the SubAgents settings']]);
     assert.deepEqual(why(shared), [[null, null, 'A shared provider, which only admins may use']]);
     // Its only model has no tier, so it joins as its default model, after every tiered candidate.
-    assert.deepEqual(why(custom), [['opencode', null, "opencode is not installed on the parent's runner"]]);
+    assert.deepEqual(why(custom), [
+      ['opencode', null, "opencode is not installed on the parent's runner"],
+      ['pi', null, "pi is not installed on the parent's runner"],
+    ]);
     assert.deepEqual(why(spent.slug), [['codex', null,
       'No account in the pool can run: carol@team.invalid at 96% of its weekly quota']]);
     // The members are listed on their own too, with an empty model list of their own.
@@ -433,6 +436,7 @@ test('SubAgent runs: the row, the cost roll-up, the refusals and runningSubagent
     assert.deepEqual(why(deepseek), [
       ['opencode', null, "opencode is not installed on the parent's runner"],
       ['dsh', null, "dsh is not installed on the parent's runner"],
+      ['pi', null, "pi is not installed on the parent's runner"],
     ]);
   });
 

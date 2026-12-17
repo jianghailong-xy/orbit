@@ -322,7 +322,8 @@ struct ScheduledChatDetail: View {
         if let chat = app.scheduledChat {
             Group {
                 if chat.presented {
-                    WikiChatPanel(chat: chat, scope: ScheduledChatLogic.scope, compact: false)
+                    // The same card as the Wiki's and Drive's (`WikiChatSideCard`), filling the detail column.
+                    WikiChatSideCard(chat: chat, scope: ScheduledChatLogic.scope)
                         .accessibilityIdentifier("scheduled-chat-panel")
                 } else {
                     placeholder

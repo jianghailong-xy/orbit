@@ -235,4 +235,14 @@ class LandingPolicyModelsTest {
         assertTrue(awaiting.isAwaitingOwner)
         assertEquals("cand-2", ProjectOpenItemLandings.landingCandidateId(openItems.objects("needsYou").single()))
     }
+
+    /** The conversation's capsule counts a landing only while it waits on the owner's own press (OrbitKit `waitsOnOwner`). */
+    @Test fun waitsOnOwnerOnlyWhileTheOwnerHasSomethingToPress() {
+        val waiting = ProjectLandingCandidate(id = "w", state = LandingCandidateStates.AWAITING_OWNER, reviewHolder = "OWNER")
+        assertTrue(waiting.waitsOnOwner)
+        assertFalse("Nothing to press yet", waiting.copy(state = LandingCandidateStates.VERIFYING).waitsOnOwner)
+        assertFalse("The owner already approved it", waiting.copy(approvalQueued = true).waitsOnOwner)
+        assertFalse("The coordinator holds it", waiting.copy(reviewHolder = LandingReviewHolders.COORDINATOR).waitsOnOwner)
+        assertFalse(waiting.copy(ownerActions = LandingCandidateOwnerActions(merge = false, decline = false)).waitsOnOwner)
+    }
 }

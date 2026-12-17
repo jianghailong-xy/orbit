@@ -57,8 +57,6 @@ const ENTITIES = new Set(['task', 'session', 'project', 'workspace', 'checkout',
  * site the census finds, and every listed site must be otherwise undeclared.
  */
 const EXEMPT: Record<string, string> = {
-  'src/components/AbandonedCheckouts.tsx#1': "runner-side abandoned-checkout state, announced by no control-plane event and polled by the runner page",
-  'src/components/AbandonedCheckouts.tsx#2': "runner-side checkout diff, announced by no control-plane event",
   'src/components/CodexResetCredit.tsx#1': "runner-local codex reset operation list, announced by no control-plane event",
   'src/components/CodexResetCredit.tsx#2': "runner-local codex reset operation detail, announced by no control-plane event",
   'src/components/KeyImpact.tsx#1': "reads a provider key's upstream usage; no control-plane event announces it",
@@ -101,8 +99,8 @@ const EXEMPT: Record<string, string> = {
   'src/lib/queries.ts#32': "account secrets are written from this tab; no control-plane event announces them",
   'src/lib/queries.ts#52': "share-link tokens are written from this tab; no control-plane event announces them",
   'src/lib/queries.ts#53': "access tokens are written from this tab; no control-plane event announces them",
-  'src/lib/queries.ts#86': "link preview metadata read from the linked pages; no control-plane event announces it",
-  'src/lib/queries.ts#87': "the drive's share of storage, read when Files → Storage opens; no control-plane event announces it",
+  'src/lib/queries.ts#87': "link preview metadata read from the linked pages; no control-plane event announces it",
+  'src/lib/queries.ts#88': "the drive's share of storage, read when Files → Storage opens; no control-plane event announces it",
   'src/lib/useDirProbe.ts#1': "a runner filesystem probe; no control-plane event announces directory state",
   'src/pages/AdminEmailPage.tsx#1': "admin email settings are written from this tab; no control-plane event announces them",
   'src/pages/AdminGithubPage.tsx#1': "admin GitHub App settings are written from this tab; no control-plane event announces them",

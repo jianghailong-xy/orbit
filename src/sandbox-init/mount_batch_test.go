@@ -82,7 +82,10 @@ func TestMountW4FoldsNewFileIntoOnePut(t *testing.T) {
 		n := r.d.cache.nodes[ino]
 		return len(r.d.journal) == 0 && n.Gen.ID == pe.Gen.ID && n.Attrs.Size == 11
 	})
-	if s := r.d.statsJSON(); s.Folds != 3 || s.Batches != 1 {
+	r.d.mu.Lock()
+	s := r.d.statsJSON()
+	r.d.mu.Unlock()
+	if s.Folds != 3 || s.Batches != 1 {
 		t.Fatalf("folds %d, batches %d", s.Folds, s.Batches)
 	}
 }
@@ -171,7 +174,10 @@ func TestMountW4DropsCreateThenUnlink(t *testing.T) {
 	r.reply(t, inFlight, putResults(1, func(int) (uint32, *pathEntry) { pe := fixture("keep", 50, unix.S_IFREG|0o644, 1); return 0, &pe }))
 	r.until(t, func() bool { return len(r.d.journal) == 0 })
 	r.quiet(t)
-	if s := r.d.statsJSON(); s.PutsDropped != 1 {
+	r.d.mu.Lock()
+	s := r.d.statsJSON()
+	r.d.mu.Unlock()
+	if s.PutsDropped != 1 {
 		t.Fatalf("%d puts dropped", s.PutsDropped)
 	}
 	r.call(t, fLookup, 1, []byte("tmp\x00"), unix.ENOENT)

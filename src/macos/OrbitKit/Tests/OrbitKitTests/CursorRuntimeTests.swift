@@ -273,7 +273,7 @@ final class CursorRuntimeTests: XCTestCase {
     }
 
     func testTheHeroListsCursorCLIOnAutoOrSaysWhyNot() throws {
-        let ready = try XCTUnwrap(SessionProviderChoices.engines(sources: sources(try readyRunner())).last)
+        let ready = try XCTUnwrap(SessionProviderChoices.engines(sources: sources(try readyRunner())).first { $0.slug == "cursor" })
         XCTAssertEqual(ready.slug, "cursor")
         XCTAssertEqual(ready.brandKey, "cursor-api")
         XCTAssertNil(ready.unavailable)
@@ -281,7 +281,7 @@ final class CursorRuntimeTests: XCTestCase {
         XCTAssertEqual(ready.provider?.kind, .login)
 
         let signedOut = try runner(cursor: cursorHealth(auth: "no", accounts: false))
-        let out = try XCTUnwrap(SessionProviderChoices.engines(sources: sources(signedOut)).last)
+        let out = try XCTUnwrap(SessionProviderChoices.engines(sources: sources(signedOut)).first { $0.slug == "cursor" })
         XCTAssertEqual(out.unavailable, "Not signed in")
         XCTAssertEqual(out.fixEngine, "cursor")
         XCTAssertEqual(SessionProviderChoices.fixSuffix(out.fixEngine, unavailable: out.unavailable), ", sign in →")
@@ -292,7 +292,7 @@ final class CursorRuntimeTests: XCTestCase {
         let other = try runner(caps: [], cursor: cursorHealth(auth: "unknown", version: "2026.10.16-e3cb207",
                                                               error: "CURSOR_VERSION_INCOMPATIBLE: x", accounts: false))
         for (machine, words) in [(missing, "Not installed"), (older, "Update runner"), (other, "Unsupported version")] {
-            let row = try XCTUnwrap(SessionProviderChoices.engines(sources: sources(machine)).last)
+            let row = try XCTUnwrap(SessionProviderChoices.engines(sources: sources(machine)).first { $0.slug == "cursor" })
             XCTAssertEqual(row.unavailable, words)
             XCTAssertEqual("\(words)\(SessionProviderChoices.fixSuffix(row.fixEngine, unavailable: row.unavailable))", "\(words) →")
         }

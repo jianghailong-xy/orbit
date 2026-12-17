@@ -50,6 +50,11 @@ data class SubmittedCandidateReceipt(
 
 enum class LandingStageState { DONE, ACTIVE, PENDING, FAILED, DECISION, DECISION_URGENT }
 
+/**
+ * Who an `AWAITING_OWNER` candidate is in front of (web `ownerReviewMode`): the coordinator (C), its bound question (D),
+ * untrusted content only the owner decides (E1/E2), or the owner's decision on a mergeable candidate (N1, [OWNER_REVIEW]):
+ * a NEEDS_OWNER verdict, or a PASS that carries a brief for the owner. Null for a PASS with no brief.
+ */
 internal enum class OwnerReviewMode { COORDINATOR, QUESTION, UNTRUSTED, OWNER_REVIEW }
 
 internal fun ownerReviewMode(candidate: ProjectLandingCandidate, question: LandingReviewQuestion?): OwnerReviewMode? = when {
@@ -57,7 +62,10 @@ internal fun ownerReviewMode(candidate: ProjectLandingCandidate, question: Landi
     candidate.reviewHolder == LandingReviewHolders.COORDINATOR ->
         if (question == null) OwnerReviewMode.COORDINATOR else OwnerReviewMode.QUESTION
     candidate.needsOwnerReason == "PROMPT_INJECTION" -> OwnerReviewMode.UNTRUSTED
+    // A queued approval keeps its decision frame: the card then says it lands after the landing ahead.
+    !candidate.ownerMayMerge && !candidate.approvalQueued -> null
     candidate.gateVerdict == "NEEDS_OWNER" -> OwnerReviewMode.OWNER_REVIEW
+    candidate.gateVerdict == "PASS" && candidate.ownerBriefText != null -> OwnerReviewMode.OWNER_REVIEW
     else -> null
 }
 
@@ -324,8 +332,8 @@ object InlineLandingCalls {
      * for one candidate (§11.3, mockup `05-coordinator-chat-inline-landing.png`).
      */
     fun stages(candidate: ProjectLandingCandidate): List<LandingStageChip> {
-        val steps = candidate.plan?.steps.orEmpty()
-        val passedCount = steps.count { it.isPassed }
+        val steps = candidate.currentSteps
+        val passedCount = steps.count { it.isPassed || it.isPreexisting }
         val totalSteps = steps.size
         val verifyLabel = if (totalSteps > 0) "${LandingCandidateCopy.stageVerify} $passedCount/$totalSteps" else LandingCandidateCopy.stageVerify
         val judgeLabel = when (candidate.gateVerdict) {
@@ -382,6 +390,28 @@ object InlineLandingCalls {
     }
 
     /**
+     * The landing card's title, compact or full. The task count is left to the call label above the card (or a landed
+     * receipt's summary line), so a phone fits it on one line;
+     * a blocked landing says which kind of check stopped it, as web does, not the raw failure code.
+     */
+    fun compactTitle(candidate: ProjectLandingCandidate): String {
+        val branch = candidate.targetBranch
+        val failed = candidate.plan?.steps.orEmpty().filter { it.isFailed }
+        return when {
+            candidate.isLanded -> "✓ ${LandingCandidateCopy.landedInto(branch, candidate.shortLandedSha, 0)}"
+            candidate.isAwaitingOwner -> "◆ ${LandingCandidateCopy.readyToMergeInto(branch)}"
+            candidate.isFailed -> "✕ " + when {
+                candidate.state == LandingCandidateStates.CONFLICT -> LandingCandidateCopy.landingBlockedConflict
+                candidate.failureCode == "STEP_SANDBOX_FAILED" -> LandingCandidateCopy.landingBlockedSandbox
+                failed.any { it.kind == LandingPlanStepKinds.AGENT_CHECK } -> LandingCandidateCopy.landingBlockedAgent
+                failed.any { it.kind == LandingPlanStepKinds.SHELL } -> LandingCandidateCopy.landingBlockedShell
+                else -> LandingCandidateCopy.landingBlockedBase
+            }
+            else -> "↻ ${LandingCandidateCopy.landingInto(branch, 0)}"
+        }
+    }
+
+    /**
      * The one line the conversation's compact card keeps under its stage chips (board
      * docs/mocks/landing-card-compact-popup); everything else is in the Details sheet.
      */
@@ -392,7 +422,7 @@ object InlineLandingCalls {
             candidate.isLanded -> compactReceiptSummary(candidate).ifEmpty { null }?.let { LandingChatLine.Plain(it) }
                 ?: tree?.let { LandingChatLine.Verified(LandingCandidateCopy.verifiedEqualsLanded(it)) }
                 ?: LandingChatLine.Plain(LandingCandidateCopy.gatePassed)
-            candidate.isAwaitingOwner -> tree?.let { LandingChatLine.Verified(LandingCandidateCopy.verifiedTree(it)) }
+            candidate.isAwaitingOwner -> treeSeal(candidate)?.let { LandingChatLine.Verified(it) }
                 ?: LandingChatLine.Plain(LandingCandidateCopy.awaitingYourApproval)
             candidate.isFailed -> steps.firstOrNull { it.isFailed }?.let { step ->
                 val first = step.summary?.lineSequence()?.firstOrNull()?.takeIf { it.isNotBlank() }
@@ -418,9 +448,25 @@ object InlineLandingCalls {
         }
     }
 
+    /**
+     * The tree seal (web `treeSeal`, design §3.4), without its ✓: only once every check is done, naming the reds already on main;
+     * null with no tree or unfinished checks. An older server sends no verification and keeps "verified tree".
+     */
+    fun treeSeal(candidate: ProjectLandingCandidate): String? {
+        val tree = candidate.shortTreeSha ?: return null
+        val verification = candidate.verification
+        if (verification != null && verification != LandingVerification.COMPLETE) return null
+        val steps = candidate.currentSteps
+        if (verification == null || steps.isEmpty()) return LandingCandidateCopy.verifiedTree(tree)
+        val preexisting = steps.count { it.isPreexisting }
+        return ReviewCopy.checksDone(steps.size, tree) + if (preexisting > 0) " · ${ReviewCopy.alreadyOnMain(preexisting)}" else ""
+    }
+
     internal fun reviewStages(candidate: ProjectLandingCandidate, mode: OwnerReviewMode?): List<LandingStageChip> {
         val stages = stages(candidate)
         if (mode == null) return stages
+        // A signed PASS that waits on the owner's approval (N1) keeps "✓ Judge PASS → Approve".
+        if (mode == OwnerReviewMode.OWNER_REVIEW && candidate.gateVerdict == "PASS") return stages
         return stages.take(3) + LandingStageChip("judge", LandingCandidateCopy.stageJudge, LandingStageState.DECISION) +
             when (mode) {
                 OwnerReviewMode.COORDINATOR -> LandingStageChip("land", LandingCandidateCopy.stageLand, LandingStageState.PENDING)
@@ -432,7 +478,7 @@ object InlineLandingCalls {
 
     /** Compact step & evidence tally line shown on the Approval and Settled cards. */
     fun compactReceiptSummary(candidate: ProjectLandingCandidate): String {
-        val steps = candidate.plan?.steps.orEmpty()
+        val steps = candidate.currentSteps
         val shells = steps.filter { it.isShell }
         val agents = steps.filter { it.isAgentCheck }
         val screenshotCount = agents.sumOf { it.evidenceFileIds.size }
@@ -482,6 +528,8 @@ internal data class LandingCandidateHost(
     val projectId: String? = null,
     val onApprove: (suspend (ProjectLandingCandidate) -> String?)? = null,
     val onDecline: (suspend (ProjectLandingCandidate, LandingDeclineKind, String) -> String?)? = null,
+    /** E2's "It's safe · let agents continue" (`POST /projects/:id/landings/:candidateId/clear-injection`). */
+    val onClearInjection: (suspend (ProjectLandingCandidate) -> String?)? = null,
     val review: LandingReviewContext = LandingReviewContext(),
     val onCancel: (suspend (ProjectLandingCandidate) -> String?)? = null,
     val onOpenSession: (String) -> Unit = {},

@@ -36,22 +36,20 @@ type Phase =
  * Share one drive file (board 02-web frame 5, D18): only the owner, from the Files page, one file at a time. The file is
  * checked for secrets first; what the check finds is named, shape and line, and the owner may still share. When it finds
  * nothing, the link is made at once. `existing` is the file's open link: when it already pins the current version the
- * dialog only shows it; "Share this version" (`moveToCurrent`) checks again and moves the link to the current version.
+ * dialog only shows it; when it pins an earlier one, sharing checks again and moves it to the current version.
  */
 export function DriveShareDialog({
   file,
   existing,
-  moveToCurrent = false,
   onClose,
 }: {
   file: DriveEntry;
   existing: DriveShareLink | null;
-  moveToCurrent?: boolean;
   onClose: () => void;
 }) {
   const client = useQueryClient();
   const toast = useToast();
-  const showOnly = existing != null && existing.root.pinnedIsCurrent && !moveToCurrent;
+  const showOnly = existing != null && existing.root.pinnedIsCurrent;
   const [phase, setPhase] = useState<Phase>(
     showOnly ? { at: 'shared', link: existing!, partial: false, checkedBytes: 0 } : { at: 'checking' },
   );
@@ -140,7 +138,7 @@ export function DriveShareDialog({
       onClose={onClose}
       width={480}
       className="files-share-dialog"
-      title={moveToCurrent ? `Share this version of “${file.name}”` : `Share “${file.name}”`}
+      title={`Share “${file.name}”`}
       description="Anyone with the link can view and download this one file without signing in. The link shows the version you share; a later change is shared only when you share that version."
       footer={footer}
     >

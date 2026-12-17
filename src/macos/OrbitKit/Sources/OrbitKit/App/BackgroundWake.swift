@@ -165,8 +165,8 @@ public enum BackgroundWakeText {
     /// of a millisecond a note; a recorded note never changes, so the answer is kept.
     public static func carriesWake(_ note: String?) -> Bool {
         // No block can open without its tag, so every other note is answered without a reading.
-        guard let note, note.contains("<background-job-wake>") || note.contains("<background-job-stall>")
-                || note.contains("<scheduled-wakeup>") else {
+        guard let note, note.containsLiteral("<background-job-wake>") || note.containsLiteral("<background-job-stall>")
+                || note.containsLiteral("<scheduled-wakeup>") else {
             return false
         }
         let key = note as NSString
@@ -187,7 +187,9 @@ public enum BackgroundWakeText {
     /// `rest` hands back everything else the note held, so a note that carries a wake and something
     /// else (a continuation nudge, a coordinator's role) keeps that part where it has always been.
     public static func parse(_ note: String?) -> BackgroundWake? {
-        guard let note, let block else { return nil }
+        // No block can open without its tag: every other note is answered without running the pattern.
+        guard let note, note.containsLiteral("<background-job-") || note.containsLiteral("<scheduled-wakeup>"),
+              let block else { return nil }
         var jobs: [BackgroundWakeJob] = []
         var wakeups: [ScheduledWakeup] = []
         var blocks: [String] = []

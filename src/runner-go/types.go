@@ -417,6 +417,7 @@ type ModelCatalog struct {
 	Dsh         []ModelInfo `json:"dsh,omitempty"`
 	Cursor      []ModelInfo `json:"cursor,omitempty"`
 	Grok        []ModelInfo `json:"grok,omitempty"`
+	Pi          []ModelInfo `json:"pi,omitempty"`
 }
 
 type ModelInfo struct {
@@ -817,11 +818,19 @@ type IntegrationJobCommand struct {
 	CandidateID            string                             `json:"candidateId,omitempty"`
 	CandidateRef           string                             `json:"candidateRef,omitempty"`
 	CandidateSourceCommits []IntegrationCandidateSourceCommit `json:"candidateSourceCommits,omitempty"`
+	// RetiredCandidateRefs is a PREPARE_CANDIDATE's list of holding refs of candidates that settled without
+	// landing (SUPERSEDED, CANCELLED, DECLINED, FAILED, CONFLICT) and that no job still uses: the runner
+	// deletes them beside its own prepare and answers RetiredCandidateRefsDeleted.
+	RetiredCandidateRefs []string `json:"retiredCandidateRefs,omitempty"`
 	CandidateCommitSha     string                             `json:"candidateCommitSha,omitempty"`
 	CandidateTreeSha       string                             `json:"candidateTreeSha,omitempty"`
 	PlanStepID             string                             `json:"planStepId,omitempty"`
 	ShellStep              *IntegrationShellStepSpec          `json:"shellStep,omitempty"`
 	RequireGithubPr        bool                               `json:"requireGithubPr,omitempty"`
+	// BaselineSha is the candidate's base commit, sent with a LANDING_STEP_SHELL. When the step's command fails, the
+	// job runs it again in the baseline view: the candidate commit still checked out, its files swapped for this
+	// commit's tree (docs/landing-agent-first-design.md §3.1). An older control plane sends none, and nothing is re-run.
+	BaselineSha string `json:"baselineSha,omitempty"`
 	// scratchRoot is where this job stages its throwaway worktree; empty means the runner's
 	// worktreesDir. It is never on the wire and no control plane sets it: it exists so a test
 	// that runs in parallel — and so cannot set ORBIT_HOME for the whole process — can give each
@@ -965,6 +974,20 @@ type IntegrationCheckResult struct {
 	Killed           bool   `json:"killed,omitempty"`
 	DurationMs       int64  `json:"durationMs"`
 	OutputTail       string `json:"outputTail"`
+	// Baseline is the same command run again in the baseline view, set only on a LANDING_STEP_SHELL whose command
+	// exited with the wrong code and whose command named a base (BaselineSha). The control plane compares the two runs.
+	Baseline *IntegrationCheckBaseline `json:"baseline,omitempty"`
+}
+
+// IntegrationCheckBaseline is a failed landing step's command run again with the base commit's files under the
+// candidate's HEAD (docs/landing-agent-first-design.md §3.1). Error says why there is no run to compare, and then
+// nothing else is set.
+type IntegrationCheckBaseline struct {
+	BaseSha    string `json:"baseSha"`
+	ExitCode   *int   `json:"exitCode,omitempty"`
+	DurationMs int64  `json:"durationMs,omitempty"`
+	OutputTail string `json:"outputTail,omitempty"`
+	Error      string `json:"error,omitempty"`
 }
 
 // IntegrationJobProgressRequest renews the lease and says which step the job reached.
@@ -1096,6 +1119,9 @@ type IntegrationJobResultRequest struct {
 	ChangedPaths       []string                 `json:"changedPaths,omitempty"`
 	DiffStat           string                   `json:"diffStat,omitempty"`
 	DiffExcerpt        string                   `json:"diffExcerpt,omitempty"`
+	// With PREPARE_CANDIDATE, whatever its state: the command's RetiredCandidateRefs that are gone from the
+	// remote after this job, deleted now or already absent. The control plane never names them again.
+	RetiredCandidateRefsDeleted []string `json:"retiredCandidateRefsDeleted,omitempty"`
 	Checks             []IntegrationCheckResult `json:"checks,omitempty"`
 	Conflicts          []string                 `json:"conflicts,omitempty"`
 	ErrorCode          string                   `json:"errorCode,omitempty"`
@@ -1532,24 +1558,6 @@ type CommitCommand struct {
 	OperationID string `json:"operationId"`
 	LeaseOwner  string `json:"leaseOwner"`
 	Branch      string `json:"branch"`
-	// Discard throws the checkout's uncommitted work away instead of committing it (the owner's
-	// Discard on an abandoned checkout). Only ever sent to a runner that declares
-	// abandoned-checkout-v1: an older one would ignore the field and commit the work instead.
-	Discard bool `json:"discard,omitempty"`
-}
-
-// AbandonedCheckout is one finished session's checkout that still holds work no branch has, as
-// the runner reports it: the changed files and, when the report had room, their patch text.
-type AbandonedCheckout struct {
-	SessionID string        `json:"sessionId"`
-	Files     []ChangedFile `json:"files"`
-	Patches   []FilePatch   `json:"patches,omitempty"`
-}
-
-// AbandonedCheckoutsRequest is the runner's WHOLE inventory: a checkout the control plane holds
-// that is absent from this list is one the runner no longer finds abandoned.
-type AbandonedCheckoutsRequest struct {
-	Checkouts []AbandonedCheckout `json:"checkouts"`
 }
 
 type ArtifactCommand struct {
@@ -2010,6 +2018,8 @@ type RunInboxResponse struct {
 	// and no typed termination behind it: a command that outlives this is killed and reported as
 	// exit -1, exactly as one that outlives the default is.
 	AcceptanceTimeoutSeconds int `json:"acceptanceTimeoutSeconds,omitempty"`
+	// fetch numbers the poller's fetch that brought this turn (inboxPoller.stale).
+	fetch int
 }
 
 // AbandonedSteer is a mid-turn message a dead runner process left leased, handed to the process

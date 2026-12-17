@@ -744,6 +744,32 @@ describe('Windows sandboxes in Settings', () => {
     expect(stopSandbox).toHaveBeenCalledWith(live.id);
   });
 
+  it('lists the queued win11-dev machine under Running and pending with no share yet and no Stop', async () => {
+    const rows = await show('runningAndQueued');
+    const row = billOf(byPurpose(rows, 'Reproduce the installer crash on Windows 11'));
+    expect(text(row.querySelector('.sandbox-account-facts'))).toMatch(/^Windows · win11-dev · Queued · position 2 · for /);
+    expect(text(row.querySelector('.sandbox-bill-hours'))).toBe('0 core-hours');
+    expect(offered(row)).toEqual([]);
+  });
+
+  it('shows no share for a queued sandbox that already ran this month: it adds nothing while it waits', async () => {
+    const answered = windowsPayloads.runningAndQueued;
+    const queued = byPurpose((answered.all as AccountSandboxPage).items, 'Reproduce the installer crash on Windows 11');
+    const usage = answered.usage as SandboxUsageView;
+    const [current, ...earlier] = usage.months;
+    vi.setSystemTime(new Date(usage.asOf));
+    vi.mocked(listAccountSandboxesPage).mockReset().mockImplementation(async (params) =>
+      (params?.scope === 'active' ? answered.active : answered.all) as AccountSandboxPage);
+    vi.mocked(sandboxUsage).mockResolvedValue({
+      ...usage,
+      months: [{ ...current, sandboxes: [...current.sandboxes, { sandboxId: queued.id, coreHours: 1.06 }] }, ...earlier],
+    });
+    await mount();
+    const row = billOf(queued);
+    expect(text(row.querySelector('.sandbox-bill-hours'))).toBe('0 core-hours');
+    expect(row.querySelector<HTMLElement>('.sandbox-share > span')!.style.width).toBe('0%');
+  });
+
   it('asks before turning sandboxes off that Windows sandboxes are discarded, not kept', async () => {
     await show('runningAndQueued');
     await click(theSwitch());

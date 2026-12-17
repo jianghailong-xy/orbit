@@ -166,7 +166,7 @@ final class MacSessionListStyleWiringTests: XCTestCase {
         XCTAssertTrue(body.contains(".macProjectCardRow()"),
                       "project sidebar cards align to the 12pt session column gutter")
 
-        let header = try slice(page, from: "private func macColumnHeader(", to: "#endif")
+        let header = try slice(page, from: "private var macColumnHeader:", to: "#endif")
         XCTAssertTrue(header.contains(".font(.orbitCardTitle)"), "header title uses 15pt semibold like web")
         XCTAssertTrue(header.contains(".foregroundStyle(OrbitTokens.Palette.text4)"), "header subtitle uses --text-4")
         XCTAssertTrue(header.contains(".padding(.horizontal, OrbitTokens.Space.sessionColGutter)"), "header aligns to 12pt session column gutter")

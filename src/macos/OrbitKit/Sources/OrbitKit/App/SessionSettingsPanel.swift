@@ -13,13 +13,18 @@ public enum SessionSettingsPanel {
     public static let title = "Session Settings"
     public static let menuItem = "Settings…"
     public static let done = "Done"
+    /// The Mac's column beside the conversation, as the web names it (docs/mocks/session-settings-column).
+    public static let columnTitle = "Session settings"
+    public static let close = "Close session settings"
+    /// The column's Name field, where the Mac renames a session as the web does (board ④).
+    public static let nameField = "Name"
 
     public static let sessionGroup = "Session"
     public static let labels = "Labels"
     public static let addLabel = "Add"
     public static let publicLink = "Public link"
     public static let publicLinkLive = "Live · anyone with the link can read it"
-    public static let publicLinkOff = "Only you can open this session"
+    public static let publicLinkOff = "Off · only you can open this session"
     public static let copy = "Copy"
     public static let linkCopied = "Link copied"
     public static let turnOffTitle = "Turn off the public link?"
@@ -30,13 +35,18 @@ public enum SessionSettingsPanel {
     public static let environmentNote = "Applies when the engine next starts"
     public static let workingDirectory = "Working directory"
     public static let compactAt = "Compact at"
+    public static let compactAtHint = "Claude Code summarizes the conversation near this size"
     public static let variables = "Variables"
+    public static let addVariableRow = "Add variable"
+    /// The tag on a workspace variable the column lists above the session's own (web `.ss-env-from`).
+    public static let workspaceTag = "Workspace"
 
     public static let notificationsGroup = "Notifications"
     /// There is no web browser push: the overrides reach the phone apps' pushes only.
     public static let notificationsNote = "iOS and Android"
     public static let whenSessionFinishes = "When the session finishes"
     public static let whenItNeedsYou = "When it needs you"
+    public static let whenItNeedsYouHint = "Approvals and questions"
     public static let mute = "Mute this session"
     public static let muteNote = "No notifications at all, until you turn this off"
 
@@ -126,6 +136,27 @@ public enum SessionSettingsPanel {
         }
     }
 
+    /// The choice that follows Settings, with what Settings says (web `As in Settings (Notify)`).
+    public static func notifyLabel(_ value: SessionNotifyOverride, inherited: Bool) -> String {
+        value == .inherit ? "\(notifyLabel(.inherit)) (\(notifyLabel(inherited ? .on : .off)))" : notifyLabel(value)
+    }
+
+    // MARK: working directory
+
+    /// Where the engine runs, as the web reads it: a session on a branch runs in its own worktree,
+    /// which the runner names by the session's UUID; any other in the workspace's folder. The hint names
+    /// the machine the session runs on, as Info's Runner does (docs/mocks/session-settings-machine, option A).
+    public static func workingDirectory(sessionID: String, branch: String?, workspaceDir: String?,
+                                        machine: String? = nil) -> (path: String, hint: String)? {
+        let on = machine.map { $0.isEmpty ? "" : " on \($0)" } ?? ""
+        if let branch, !branch.isEmpty {
+            let uuid = PublicID.toUUID(sessionID) ?? sessionID
+            return ("~/.orbit/worktrees/\(uuid)", "This session's worktree" + on)
+        }
+        guard let dir = workspaceDir, !dir.isEmpty else { return nil }
+        return (dir, "The workspace's folder" + on)
+    }
+
     // MARK: variables (③)
 
     public struct VariableRow: Equatable, Sendable, Identifiable {
@@ -144,6 +175,16 @@ public enum SessionSettingsPanel {
         settings.workspaceEnv.keys.sorted().map {
             VariableRow(key: $0, value: settings.workspaceEnv[$0] ?? "", replaced: settings.env[$0] != nil)
         }
+    }
+
+    /// The column's own rows (web): the session's variables but Compact at's, which has its own row.
+    public static func ownRows(_ settings: SessionSettingsValues) -> [VariableRow] {
+        sessionRows(settings).filter { $0.key != autoCompactVariable }
+    }
+
+    /// The column's grey rows above them: the workspace's, but those a session variable replaces.
+    public static func inheritedRows(_ settings: SessionSettingsValues) -> [VariableRow] {
+        workspaceRows(settings).filter { !$0.replaced }
     }
 
     /// The Variables row's trailing count: the session's own variables.
@@ -183,7 +224,7 @@ public enum SessionSettingsPanel {
         }
         guard pending else { return nil }
         let title = changedKeys.count == 1
-            ? "\(changedKeys.first!) is waiting for the engine to restart."
+            ? "\(changedKeys.first! == autoCompactVariable ? compactAt : changedKeys.first!) is waiting for the engine to restart."
             : "The new variables are waiting for the engine to restart."
         if turnRunning {
             return RestartBanner(

@@ -201,16 +201,6 @@ var identityWritePaths = []struct {
 			return refusalOf(t, err)
 		}}
 	}},
-	{"discarded work save", func(t *testing.T) identityWorld {
-		repo, wt := sessionWorld(t)
-		return identityWorld{repo, func(t *testing.T) identityRefusal {
-			out := commitWorktreeDiscard(t, wt)
-			if fileState(t, wt.Path, "work.txt") != "the session's work\n" {
-				t.Fatal("the work was discarded without being saved")
-			}
-			return identityRefusal{out.Code, out.Root}
-		}}
-	}},
 	{"merge", func(t *testing.T) identityWorld {
 		repo, base, _ := branchWorld(t)
 		return identityWorld{repo, func(t *testing.T) identityRefusal {
@@ -298,15 +288,6 @@ var identityWritePaths = []struct {
 			return refusalOf(t, err)
 		}}
 	}},
-}
-
-func commitWorktreeDiscard(t *testing.T, wt *Worktree) commitOutcome {
-	t.Helper()
-	out := discardWorktree(CommitCommand{SessionID: wt.Session, Branch: wt.Branch, Discard: true})
-	if out.Status != "error" || out.Summary == "" {
-		t.Fatalf("discard %+v", out)
-	}
-	return out
 }
 
 // Every runner write that makes a commit, run against a repository with no git identity anywhere,

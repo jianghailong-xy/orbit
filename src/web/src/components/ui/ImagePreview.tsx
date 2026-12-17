@@ -63,8 +63,6 @@ export interface ImagePreviewProps {
    * wheel and a finger scroll the page rather than move a picture.
    */
   stage?: ReactNode;
-  /** A panel down the viewer's right side; the picture or page, the arrows and the footer keep to the room left of it. */
-  aside?: ReactNode;
   /** Offer a Full screen / Exit full screen toggle (F shortcut + browser Fullscreen API) for edge-to-edge reading. */
   allowFullscreen?: boolean;
 }
@@ -182,14 +180,13 @@ function useImageTransform(
  * moves it; ←/→ page a group. Esc, the close button or a press on the mask
  * closes it, and focus goes back where it was.
  */
-export function ImagePreview({ open, onClose, items, current = 0, onCurrentChange, group = false, origin, position, caption, actions: moreActions = [], whole = false, stage, aside, allowFullscreen = false }: ImagePreviewProps) {
+export function ImagePreview({ open, onClose, items, current = 0, onCurrentChange, group = false, origin, position, caption, actions: moreActions = [], whole = false, stage, allowFullscreen = false }: ImagePreviewProps) {
   const layer = useOverlayChild(open, onClose);
   const popupNode = useRef<HTMLDivElement | null>(null);
   const image = useRef<HTMLImageElement>(null);
   const body = useRef<HTMLDivElement>(null);
   const footer = useRef<HTMLDivElement>(null);
   const page = useRef<HTMLDivElement>(null);
-  const asideRef = useRef<HTMLDivElement>(null);
   const closeButton = useRef<HTMLButtonElement>(null);
   const [fullscreen, setFullscreen] = useState(false);
   const enteredNativeFullscreen = useRef(false);
@@ -409,8 +406,8 @@ export function ImagePreview({ open, onClose, items, current = 0, onCurrentChang
   useEffect(() => {
     if (!open) return;
     const prevent = (event: TouchEvent) => {
-      // A page scrolls under a finger, and a panel beside it does too.
-      if (event.target instanceof Node && (page.current?.contains(event.target) || asideRef.current?.contains(event.target))) return;
+      // A page scrolls under a finger.
+      if (event.target instanceof Node && page.current?.contains(event.target)) return;
       event.preventDefault();
     };
     window.addEventListener('touchmove', prevent, { passive: false });
@@ -434,8 +431,8 @@ export function ImagePreview({ open, onClose, items, current = 0, onCurrentChang
   }, []);
   const onWheel = useRef<(event: WheelEvent) => void>(() => {});
   onWheel.current = (event: WheelEvent) => {
-    // Over a page or the panel a plain wheel scrolls it, as anywhere else. Nothing else in the viewer scrolls or zooms.
-    const inside = event.target instanceof Node && (page.current?.contains(event.target) || asideRef.current?.contains(event.target));
+    // Over a page a plain wheel scrolls it, as anywhere else. Nothing else in the viewer scrolls or zooms.
+    const inside = event.target instanceof Node && page.current?.contains(event.target);
     if (inside && !event.ctrlKey && !event.metaKey) return;
     event.preventDefault();
     if (!open || stage != null) return;
@@ -564,7 +561,7 @@ export function ImagePreview({ open, onClose, items, current = 0, onCurrentChang
       <BaseDialog.Portal container={typeof document === 'undefined' ? undefined : layer.getContainer()}>
         <BaseDialog.Popup
           ref={setPopup}
-          className={`orbit-image-preview${moving ? ' orbit-image-preview-moving' : ''}${caption != null ? ' orbit-image-preview-captioned' : ''}${stage != null ? ' orbit-image-preview-staged' : ''}${aside != null ? ' orbit-image-preview-asided' : ''}${fullscreen ? ' orbit-image-preview-fullscreen' : ''}`}
+          className={`orbit-image-preview${moving ? ' orbit-image-preview-moving' : ''}${caption != null ? ' orbit-image-preview-captioned' : ''}${stage != null ? ' orbit-image-preview-staged' : ''}${fullscreen ? ' orbit-image-preview-fullscreen' : ''}`}
           style={{ zIndex: layer.zIndex + 80 }}
           aria-label={item?.alt || 'Image preview'}
           // Focus starts on the close button, as it did in the replaced preview; Base UI would move it a frame later.
@@ -679,11 +676,6 @@ export function ImagePreview({ open, onClose, items, current = 0, onCurrentChang
                   ))}
                 </div>
               </OverlayScope>
-            </div>
-          )}
-          {aside != null && (
-            <div ref={asideRef} className="orbit-image-preview-aside">
-              {aside}
             </div>
           )}
         </BaseDialog.Popup>

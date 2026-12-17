@@ -1655,6 +1655,12 @@ public final class APIClient: @unchecked Sendable {
                        body: DeclineOrCancelLandingCandidateBody(reason: reason, reasonKind: reasonKind))
     }
 
+    /// E2's "It's safe · let agents continue" (design §3.4): clears a prompt-injection flag on a candidate whose checks did
+    /// not all finish and hands the work back to agents. Owner-only; answers the candidate as it now stands.
+    public func clearInjectionLandingCandidate(projectID: String, candidateID: String) async throws -> ProjectLandingCandidate {
+        try await postEmpty("projects/\(projectID)/landings/\(candidateID)/clear-injection")
+    }
+
     /// Owner interactive cancel of a non-terminal landing candidate before the synchronous `PUSH` boundary.
     public func cancelLandingCandidate(projectID: String,
                                        candidateID: String,
@@ -2011,9 +2017,27 @@ public final class APIClient: @unchecked Sendable {
         try await get("wiki/spaces/\(spaceID)/topics/\(slug)")
     }
     /// `GET /wiki/review`: the changesets with an op still waiting for the owner, across every space,
-    /// or one space's when `spaceID` is given. Their decided ops ride along; Review keeps the pending.
-    public func wikiReview(spaceID: String? = nil) async throws -> [WikiChangeset] {
-        try await get("wiki/review", query: spaceID.map { [URLQueryItem(name: "space", value: $0)] } ?? [])
+    /// or one space's when `spaceID` is given. Pages through with `cursor` so large queues never truncate
+    /// behind `pendingOps`. Their decided ops ride along; Review keeps the pending.
+    public func wikiReview(spaceID: String? = nil, pageSize: Int = 100) async throws -> [WikiChangeset] {
+        var items: [WikiChangeset] = []
+        var seen = Set<String>()
+        var cursor: String?
+        repeat {
+            var query: [URLQueryItem] = []
+            if let spaceID { query.append(URLQueryItem(name: "space", value: spaceID)) }
+            if pageSize != 100 { query.append(URLQueryItem(name: "limit", value: String(pageSize))) }
+            if let cursor { query.append(URLQueryItem(name: "cursor", value: cursor)) }
+            let page: [WikiChangeset] = try await get("wiki/review", query: query)
+            var added = 0
+            for row in page where seen.insert(row.id).inserted {
+                items.append(row)
+                added += 1
+            }
+            if page.count < pageSize || added == 0 { break }
+            cursor = page.last?.id
+        } while cursor != nil
+        return items
     }
     /// `GET /wiki/changesets/:id`: one run as its page reads it — its ops, the entries they name, what it
     /// did counted, and whether Revert run… would take anything back — whatever of it waits in Review.
@@ -2449,6 +2473,10 @@ public final class APIClient: @unchecked Sendable {
                                    idempotencyKey: String = UUID().uuidString) async throws -> ManagedRunnerStatus {
         try await post("managed-runner/retry",
                        body: ManagedRunnerWriteRequest(idempotencyKey: idempotencyKey, revision: revision))
+    }
+    /// Wake the owner's managed runner where the server offers it (`actions.canWake`).
+    public func wakeManagedRunner(idempotencyKey: String = UUID().uuidString) async throws -> ManagedRunnerStatus {
+        try await post("managed-runner/wake", body: ManagedRunnerWriteRequest(idempotencyKey: idempotencyKey))
     }
     /// Update Now for the owner's Orbit Cloud runner. A busy runner answers 409 `MANAGED_RUNNER_BUSY` (see
     /// `ManagedRunnerUpdateNow.busy`) unless `interruptTurns` is true.
@@ -3376,6 +3404,10 @@ public final class APIClient: @unchecked Sendable {
         while true {
             let (data, response) = try await rawResponse(req, cancellationAware: cancellationAware)
             let status = response.statusCode
+            // A 401 about to be retried after a refresh is not reported; its retry's answer is.
+            if status != 401 || didRefresh {
+                UsageAnalytics.apiCall(method: req.httpMethod ?? "GET", url: req.url, status: status)
+            }
             switch status {
             case 200..<300:
                 return (data, response)

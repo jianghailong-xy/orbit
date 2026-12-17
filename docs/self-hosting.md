@@ -253,7 +253,7 @@ Three things keep them from filling the runner's disk:
 - **Keep Free.** Set on the runner's page (Capacity), it is the free space below which the runner reclaims
   checkouts: finished sessions' first, then resting sessions' least recently worked in, when nothing in them would
   be lost (their work stays on their branch and the checkout comes back from it). Whatever the floor, a runner
-  keeps no more than the 32 most recent finished sessions' checkouts and the 64 most recent resting sessions'. Set
+  keeps no more than the 128 most recent finished sessions' checkouts and the 64 most recent resting sessions'. Set
   it at least as high as whatever else guards that disk. A managed runner has a default floor
   ([Their storage](#their-storage)).
 - **Cloned checkouts.** Where the filesystem can clone files, on APFS, XFS made with `reflink=1`, btrfs, or
@@ -697,23 +697,26 @@ release with this job, run `docker compose up -d --wait --no-deps --force-recrea
 
 ###### Hosted runner pins
 
-The [registry prune CronJob](../deploy/registry/prune.yaml) reads the hosted runners' live profile before
-pruning `orbit-cloud-runner`. It keeps the manifests reachable from `runner.image`, `runner.previousImage`
-and `runner.stableImage`, including their tags. If the profile cannot be read, it skips that repository
-and still prunes the others.
+The [registry prune CronJob](../deploy/registry/prune.yaml) reads the live hosted-runner profile on the
+production host (10.66.0.4) before pruning. It keeps the manifests reachable from `runner.image`,
+`runner.previousImage` and `runner.stableImage` in `orbit-cloud-runner`, and from `sandbox.baseImage` and
+`sandbox.defaultImage.image` in `orbit-sandbox-base` and `orbit-sandbox`, including their tags. If the profile
+cannot be read, it skips those three repositories and still prunes the others. Besides the profile, it keeps every
+image of the registry that a Pod of the cluster names, by tag or digest: a hosted runner started on an older release
+runs it after the profile has moved on. If it cannot list the cluster's Pods, it prunes nothing that run.
 
-To enable that read, give a dedicated `orbit-registry-prune` SSH account on the production host (10.66.0.4)
-read access to the live `profile.json` under `ORBIT_MANAGED_RUNNERS_DIR`. Keep that access across the
-deploy's atomic profile replacement. Use a dedicated key and restrict its `authorized_keys` entry to a
-forced command, with no interactive shell or forwarding. For example, use
-`restrict,command="/usr/local/bin/orbit-registry-runner-pins" ssh-ed25519 <public-key>`.
-Install the following script at that path, owned by root and not writable by the reader. Replace the example
-profile path with the absolute path on the production host.
+To enable that read, give a dedicated `orbit-registry-prune` SSH account on the production host the image pins
+of `profile.json` and nothing else. The profile is readable only by root, so the account's forced command runs
+[`deploy/registry/profile-pins`](../deploy/registry/profile-pins) as root through one sudoers rule. Install that
+script as `/usr/local/bin/orbit-registry-runner-pins`, owned by root and not writable by the reader, with its
+`PROFILE` set to the live profile's absolute path. Then:
 
-```sh
-#!/bin/sh
-exec jq -ce 'select(.backend == "kubernetes") | .runner | [.image, .previousImage, .stableImage]' \
-  /absolute/path/to/profile.json
+```bash
+useradd --system --create-home --shell /bin/sh orbit-registry-prune
+echo 'orbit-registry-prune ALL=(root) NOPASSWD: /usr/local/bin/orbit-registry-runner-pins' \
+  > /etc/sudoers.d/orbit-registry-prune && chmod 0440 /etc/sudoers.d/orbit-registry-prune && visudo -c
+# ~orbit-registry-prune/.ssh and its authorized_keys owned by root, so the account cannot change them:
+#   restrict,command="sudo -n /usr/local/bin/orbit-registry-runner-pins" ssh-ed25519 <public-key>
 ```
 
 On the registry cluster, create the read-only credential mount from the dedicated private key and a
@@ -725,9 +728,9 @@ kubectl -n orbit-registry create secret generic registry-prune-profile-reader \
   --from-file=known_hosts=/path/to/verified/known_hosts
 ```
 
-The CronJob installs the Alpine SSH client when the key is mounted, so allow access to its signed package
-repository. Use the dry run in `prune.yaml` before relying on pruning, and check that it does not report
-skipping `orbit-cloud-runner`. No credential or profile content belongs in Git.
+The CronJob's image has the SSH client built in ([`prune-image/Dockerfile`](../deploy/registry/prune-image/Dockerfile)).
+Use the dry run in `prune.yaml` before relying on pruning, and check that it logs `profile pins:` and not
+`could not read the live profile pins`. No credential or profile content belongs in Git.
 
 #### The backup metrics
 

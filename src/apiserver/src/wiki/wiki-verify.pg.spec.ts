@@ -864,60 +864,63 @@ test('verification · no clock moves a waiting op, a space out of Automatic reco
 
 // ── 5. the fallback, through the import's own path ──────────────────────────────────────────────
 
-test('verification · over 30% unsupported of the latest 50 sends the space back to Tiered, once', { skip, concurrency: 1, timeout: 600_000 }, async (t) => {
+test('verification · over 40% maintenance unsupported of the latest 50 enters timed extraction cooldown while staying Automatic, once', { skip, concurrency: 1, timeout: 600_000 }, async (t) => {
   const h = await boot();
   const owner = await account(h, 'fallback');
   const recordsOf = await session(h, owner.id, null, null);
   const cited = await toolCall(h, recordsOf, 'Bash', 'compiled from the dossier');
-  // The preview space: no workspace bound, filled by the one-off import.
   const space = await modeSpace(h, owner, 'automatic');
-  const system = importer(owner.id);
+  const jobId = randomUUID();
+  await h.prisma.wikiJob.create({
+    data: { id: jobId, ownerId: owner.id, spaceId: space, kind: 'maintain', state: 'queued', input: {} },
+  });
+  const maint: WikiPrincipal = { origin: 'maintenance', ownerId: owner.id, userId: null, sessionId: null, jobId, authorKind: 'system' };
   for (const [count, prefix] of [[30, 'first'], [30, 'second']] as const) {
-    const answer = await h.service.submitChangeset(system, space, { rationale: `batch ${prefix}`, ops: importOps(count, cited, prefix), idempotencyKey: `${prefix}-${randomUUID()}` });
+    const answer = await h.service.submitChangeset(maint, space, { rationale: `batch ${prefix}`, ops: importOps(count, cited, prefix), idempotencyKey: `${prefix}-${randomUUID()}` });
     assert.deepEqual((answer.ops as Outcome[]).map((op) => op.waitsFor), Array(count).fill('verification'), `${prefix}: every op waits`);
   }
   const all: string[] = [];
   for (let after: string | null = null, page = 0; page < 10; page += 1) {
-    const read = await h.service.listVerifications(system, space, { after, limit: WIKI_REVIEW_RULES.verificationListMax });
+    const read = await h.service.listVerifications(maint, space, { after, limit: WIKI_REVIEW_RULES.verificationListMax });
     all.push(...read.items.map((item) => item.opId));
     after = read.next;
     if (!after) break;
   }
-  assert.equal(all.length, 60, 'the import reads its own ops through the service');
-  const record = (opId: string, value: string) => h.service.recordVerifications(system, space, [verdict(opId, value)]);
+  assert.equal(all.length, 60, 'maintenance reads its own ops through the service');
+  const record = (opId: string, value: string) => h.service.recordVerifications(maint, space, [verdict(opId, value)]);
 
-  await t.test('fifteen of fifty is not over 30%', async () => {
-    for (const opId of all.slice(0, 35)) assert.equal((await record(opId, 'supported')).outcomes[0].status, 'applied');
-    for (const opId of all.slice(35, 50)) assert.equal((await record(opId, 'unsupported')).outcomes[0].status, 'rejected');
+  await t.test('twenty of fifty is not over 40%', async () => {
+    for (const opId of all.slice(0, 30)) assert.equal((await record(opId, 'supported')).outcomes[0].status, 'applied');
+    for (const opId of all.slice(30, 50)) assert.equal((await record(opId, 'unsupported')).outcomes[0].status, 'rejected');
     const settings = (await h.prisma.wikiSpace.findFirstOrThrow({ where: { id: space } })).settings as Record<string, unknown>;
     assert.equal(settings.reviewMode, 'automatic');
+    assert.equal(settings.extractionCooldownUntil ?? null, null);
     assert.deepEqual(h.fellBack, []);
     const trail = await h.prisma.wikiChangesetOp.findFirstOrThrow({ where: { id: all[0] } });
-    assert.equal(trail.verificationModel, 'qwen3.8-27b-fp8', 'the import\'s verdicts leave the same trail');
+    assert.equal(trail.verificationModel, 'qwen3.8-27b-fp8', 'the verdicts leave the same trail');
     const revision = await h.prisma.wikiEntryRevision.findFirstOrThrow({ where: { entryId: trail.resultEntryId!, revision: 1 } });
     assert.equal(revision.authorKind, 'system', 'and what they applied is the system\'s, never the owner\'s');
   });
 
-  await t.test('the sixteenth sends it back to Tiered, and the owner is told once', async () => {
+  await t.test('the twenty-first enters timed extraction cooldown while staying Automatic, and the owner is told once', async () => {
     const tripped = await record(all[50], 'unsupported');
     assert.equal(tripped.outcomes[0].status, 'rejected');
-    assert.equal(tripped.mode, 'tiered');
+    assert.equal(tripped.mode, 'automatic');
     const settings = (await h.prisma.wikiSpace.findFirstOrThrow({ where: { id: space } })).settings as Record<string, unknown>;
-    assert.equal(settings.reviewMode, 'tiered');
-    assert.equal(settings.reviewModeChangedBy, 'verification');
-    assert.deepEqual(h.fellBack, [{ ownerId: owner.id, spaceId: space, unsupported: 16, window: WIKI_REVIEW_RULES.verificationWindow }]);
+    assert.equal(settings.reviewMode, 'automatic');
+    assert.equal(typeof settings.extractionCooldownUntil, 'string');
+    assert.deepEqual(h.fellBack, [{ ownerId: owner.id, spaceId: space, unsupported: 21, window: WIKI_REVIEW_RULES.verificationWindow }]);
 
-    // The next verdict finds the space Tiered: refused, nothing written, nobody told again.
+    // The next verdict still verifies in Automatic during cooldown without notifying again.
     const after = await record(all[51], 'unsupported');
-    assert.equal(after.outcomes[0].status, 'refused');
-    assert.equal((after.outcomes[0] as { httpStatus: number }).httpStatus, 409);
-    assert.equal((await h.prisma.wikiChangesetOp.findFirstOrThrow({ where: { id: all[51] } })).decision, 'verifying');
+    assert.equal(after.outcomes[0].status, 'rejected');
+    assert.equal(after.mode, 'automatic');
     assert.equal(h.fellBack.length, 1, 'no second notification');
   });
 
-  await t.test('made Automatic again by the owner, the window starts again: one more unsupported is not over the line', async () => {
-    expectStatus(await call(h, { bearer: owner.bearer }, 'PATCH', `/wiki/spaces/${space}`, { reviewMode: 'automatic' }), 200, 'the owner switches back');
-    const one = await record(all[51], 'unsupported');
+  await t.test('re-confirmed Automatic by the owner clears cooldown and resets the window: one more unsupported is not over the line', async () => {
+    expectStatus(await call(h, { bearer: owner.bearer }, 'PATCH', `/wiki/spaces/${space}`, { reviewMode: 'automatic' }), 200, 'the owner clears cooldown');
+    const one = await record(all[52], 'unsupported');
     assert.equal(one.outcomes[0].status, 'rejected');
     assert.equal(one.mode, 'automatic');
     assert.equal(h.fellBack.length, 1);

@@ -170,6 +170,33 @@ export async function queuedAheadNoLarger(
   return found !== null;
 }
 
+/** States a sandbox no longer runs or waits in: what a session's list row leaves out (sandboxQueuedSessions). */
+const SANDBOX_AT_REST: ManagedSandboxState[] = ['STOPPED', 'CANCELLED', 'FAILED', 'PURGED'];
+
+/**
+ * The sessions, of `sessionIds`, whose sandboxes that run or wait are all waiting for room: their list row reads
+ * "Sandbox waiting for room" while the session is parked (docs/mocks/sandbox-strip-queued-clock, option A). A session
+ * with one sandbox running or on its way is not among them, as the Sandboxes strip keeps its spinner then.
+ */
+export async function sandboxQueuedSessions(
+  db: Pick<Prisma.TransactionClient, 'managedSandbox'>,
+  sessionIds: readonly string[],
+): Promise<Set<string>> {
+  if (sessionIds.length === 0) return new Set();
+  const rows = await db.managedSandbox.findMany({
+    where: { runsForSessionId: { in: [...sessionIds] }, state: { notIn: SANDBOX_AT_REST } },
+    select: { runsForSessionId: true, state: true },
+  });
+  const queued = new Set<string>();
+  const busy = new Set<string>();
+  for (const { runsForSessionId: id, state } of rows) {
+    if (!id) continue;
+    (state === 'QUEUED' ? queued : busy).add(id);
+  }
+  for (const id of busy) queued.delete(id);
+  return queued;
+}
+
 /** A queued sandbox's position (§16.5): the queued requests of its deployment asked for earlier, plus one. */
 export async function sandboxQueuePosition(
   db: Pick<Prisma.TransactionClient, 'managedSandbox'>,

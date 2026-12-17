@@ -2,10 +2,10 @@ import Foundation
 import XCTest
 @testable import OrbitKit
 
-/// Dragging a session row onto a folder on the Mac (`Views/SessionFolderDrop.swift`): the folder
-/// rows and a folder page's head take the drop, the drop is the Move panel's own
+/// Dragging a session row onto a folder on the Mac and the iPad (`Views/SessionFolderDrop.swift`):
+/// the folder rows and a folder page's head take the drop, the drop is the Move panel's own
 /// `AppModel.moveSession` (so the same request and the same toast), the drag carries the app's own
-/// type rather than text, and only the Mac draws any of it.
+/// type rather than text, and the phone never picks a row up.
 ///
 /// SwiftUI doesn't exist on Linux, so these read the sources, as the other wiring checks do.
 final class SessionFolderDragWiringTests: XCTestCase {
@@ -115,11 +115,18 @@ final class SessionFolderDragWiringTests: XCTestCase {
                       "its top-left lands below-right of the pointer")
     }
 
-    func testOnlyTheMacDrawsIt() throws {
+    func testTheMacAndTheIPadDrawItButNotThePhone() throws {
         let drop = try appSource("Views/SessionFolderDrop.swift")
+        // Both modifiers are drawn on iOS too: the iPad's three-column shell picks rows up.
         for body in ["func sessionDragSource(", "func sessionFolderDropTarget("] {
-            let part = try slice(drop, from: body, to: "#else\n        self\n        #endif")
-            XCTAssertTrue(part.contains("#if os(macOS)"), "\(body) draws nothing on the phone")
+            let part = try slice(drop, from: body, to: "\n    }\n")
+            XCTAssertFalse(part.contains("#else\n        self\n        #endif"), "\(body) is not Mac-only")
         }
+        // The phone (push navigation) never picks a row up; it keeps its long press and swipes.
+        let shell = try appSource("Views/SessionListRow.swift")
+        XCTAssertTrue(shell.contains(".sessionDragSource(subject, enabled: draggable && navigation == .selection, drag: drag, title: dragTitle)"))
+        // iOS declares the row's own type, as the Mac's bundle does.
+        let plist = try appSource("../../../../ios/Support/Info.plist")
+        XCTAssertTrue(plist.contains("<string>app.orbit.session-row</string>"))
     }
 }

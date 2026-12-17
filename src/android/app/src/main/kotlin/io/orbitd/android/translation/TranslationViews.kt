@@ -43,13 +43,16 @@ import androidx.compose.ui.text.font.FontFamily
 import androidx.compose.ui.text.withStyle
 import androidx.compose.ui.text.style.TextDecoration
 import androidx.compose.ui.unit.dp
+import androidx.compose.ui.unit.sp
 import io.orbitd.android.core.translation.Translation
 import io.orbitd.android.management.LocalTranslation
+import io.orbitd.android.text.ChippedText
 import io.orbitd.android.text.LocalTaskLinkCards
 import io.orbitd.android.text.MarkdownText
 import io.orbitd.android.text.markdownInlineOnly
 import io.orbitd.android.text.TaskLinkList
 import io.orbitd.android.text.TaskLinkPlacement
+import io.orbitd.android.ui.LocalOrbitColors
 
 /** Settings › Translation's words, identical on Web (`TRANSLATION_COPY`, SettingsPage's Translation card) and iOS/macOS. */
 object TranslationCopy {
@@ -74,6 +77,8 @@ object TranslationCopy {
     // swaps the translation for the original.
     const val HIDE_ORIGINAL = "Hide original"
     const val SHOW_BOTH = "Show both"
+    // Its mirror for a reply: hides the translation, leaving the original alone (docs/mocks/translation-original-only).
+    const val HIDE_TRANSLATION = "Hide translation"
     const val SHOW_TRANSLATION = "Show translation"
     const val ORIGINAL = "Original"
     const val TRANSLATING = "Translating…"
@@ -178,18 +183,29 @@ fun InterleavedReply(pairs: List<Translation.BilingualPair>, open: (String) -> U
     }
     // The tail ends the last pair's original; a reply ending in a task list or a pair with none (code, a table) has it on its own line.
     val lastPair = (runs.lastOrNull() as? TaskLinkPlacement.Run.Item)?.item?.takeIf { it.original != null }
-    Column(modifier.fillMaxWidth().testTag("translation-interleaved"), verticalArrangement = Arrangement.spacedBy(8.dp)) {
-        runs.forEach { run ->
+    val markerColor = LocalOrbitColors.current.transcriptInk.copy(alpha = 0.72f)
+    Column(modifier.fillMaxWidth().testTag("translation-interleaved")) {
+        runs.forEachIndexed { index, run ->
+            val prevWasHeading = (runs.getOrNull(index - 1) as? TaskLinkPlacement.Run.Item)?.item?.kind == Translation.BlockKind.HEADING
+            val isHeading = (run as? TaskLinkPlacement.Run.Item)?.item?.kind == Translation.BlockKind.HEADING
+            // Mirror iOS InterleavedReplyView: 20dp above a heading, 8dp below a heading, 14dp between ordinary pairs.
+            val topGap = when {
+                index == 0 -> 0.dp
+                isHeading -> 20.dp
+                prevWasHeading -> 8.dp
+                else -> 14.dp
+            }
             val pair = when (run) {
                 is TaskLinkPlacement.Run.Item -> run.item
-                is TaskLinkPlacement.Run.Card -> { InterleavedWords(run.item, open, Modifier.padding(start = (run.item.depth * 24).dp)); return@forEach }
-                is TaskLinkPlacement.Run.Group -> { TaskLinkList(run.refs, open); return@forEach }
+                is TaskLinkPlacement.Run.Card -> { InterleavedWords(run.item, open, Modifier.padding(start = (run.item.depth * 16).dp, top = topGap)); return@forEachIndexed }
+                is TaskLinkPlacement.Run.Group -> { Column(Modifier.padding(top = topGap)) { TaskLinkList(run.refs, open) }; return@forEachIndexed }
             }
-            val indent = Modifier.padding(start = (pair.depth * 24).dp, top = if (pair.kind == Translation.BlockKind.HEADING) 4.dp else 0.dp)
+            val indent = Modifier.padding(start = (pair.depth * 16).dp, top = topGap)
             when (pair.kind) {
                 // The marker drawn here, as MarkdownText draws a list's, so the original sits under the item's words.
                 Translation.BlockKind.ITEM -> Row(indent) {
-                    Text(pair.number?.let { "$it. " } ?: "• ", Modifier.widthIn(min = 24.dp))
+                    val markerWidth = if (pair.number != null) 24.dp else 16.dp
+                    Text(pair.number?.let { "$it. " } ?: "• ", Modifier.widthIn(min = markerWidth), style = MaterialTheme.typography.bodyLarge, color = markerColor)
                     InterleavedWords(pair, open, Modifier.weight(1f), tail?.takeIf { pair === lastPair })
                 }
                 Translation.BlockKind.QUOTE -> Row(indent.fillMaxWidth().background(MaterialTheme.colorScheme.surfaceVariant).padding(12.dp)) {
@@ -198,20 +214,20 @@ fun InterleavedReply(pairs: List<Translation.BilingualPair>, open: (String) -> U
                 else -> InterleavedWords(pair, open, indent, tail?.takeIf { pair === lastPair })
             }
         }
-        if (lastPair == null) tail?.let { Text(it, style = MaterialTheme.typography.bodySmall) }
+        if (lastPair == null) tail?.let { Text(it, Modifier.padding(top = if (runs.isEmpty()) 0.dp else 14.dp), style = MaterialTheme.typography.bodySmall) }
     }
 }
 
 /** One pair's words: the translated block, and its original right under it in the bilingual style. */
 @Composable
 private fun InterleavedWords(pair: Translation.BilingualPair, open: (String) -> Unit, modifier: Modifier = Modifier, tail: AnnotatedString? = null) {
-    val muted = footColor()
-    Column(modifier, verticalArrangement = Arrangement.spacedBy(2.dp)) {
+    val muted = LocalOrbitColors.current.bilingualInk
+    Column(modifier, verticalArrangement = Arrangement.spacedBy(5.dp)) {
         MarkdownText(pair.text, open = open)
         pair.original?.let { original ->
-            val words = markdownInlineOnly(original, open)
-            Text(if (tail != null) words + tail else words, Modifier.testTag("translation-original"),
-                color = muted, style = MaterialTheme.typography.bodySmall)
+            val words = markdownInlineOnly(original, open, bilingual = true)
+            ChippedText(if (tail != null) words + tail else words, Modifier.testTag("translation-original"),
+                color = muted, style = MaterialTheme.typography.bodySmall.copy(lineHeight = 19.5.sp))
         }
     }
 }
@@ -227,21 +243,21 @@ fun BilingualEnglish(english: String, collapsible: Boolean = false, modifier: Mo
     var expanded by remember(english) { mutableStateOf(false) }
     val lines = Translation.bilingualLineCount(english)
     val collapsed = collapsible && !expanded && lines > Translation.BILINGUAL_COLLAPSE_LINES
-    val muted = footColor()
+    val muted = LocalOrbitColors.current.bilingualInk
     val divider = MaterialTheme.colorScheme.outlineVariant
-    Column(modifier.testTag("translation-english").padding(top = 6.dp), verticalArrangement = Arrangement.spacedBy(4.dp)) {
+    Column(modifier.testTag("translation-english").padding(top = 8.dp), verticalArrangement = Arrangement.spacedBy(5.dp)) {
         Canvas(Modifier.fillMaxWidth().height(1.dp)) {
             drawLine(divider, Offset(0f, size.height / 2), Offset(size.width, size.height / 2), strokeWidth = 1.dp.toPx(),
                 pathEffect = PathEffect.dashPathEffect(floatArrayOf(3.dp.toPx(), 3.dp.toPx())))
         }
-        val words = markdownInlineOnly(english, open)
+        val words = markdownInlineOnly(english, open, bilingual = true)
         // A reply's tail ends the English's last line; while that line is out of sight, it follows "Show English · N lines".
-        Text(if (tail != null && !collapsed) words + tail else words, Modifier.testTag(if (collapsed) "translation-english-collapsed" else "translation-english-text")
+        ChippedText(if (tail != null && !collapsed) words + tail else words, Modifier.testTag(if (collapsed) "translation-english-collapsed" else "translation-english-text")
             .then(if (collapsed) Modifier.graphicsLayer { alpha = 0.99f }.drawWithContent {
                 drawContent()
                 drawRect(Brush.verticalGradient(0.4f to Color.Black, 1f to Color.Transparent), blendMode = BlendMode.DstIn)
             } else Modifier),
-            color = muted, style = MaterialTheme.typography.bodySmall, maxLines = if (collapsed) 2 else Int.MAX_VALUE)
+            color = muted, style = MaterialTheme.typography.bodySmall.copy(lineHeight = 19.5.sp), maxLines = if (collapsed) 2 else Int.MAX_VALUE)
         if (collapsed) Row(verticalAlignment = Alignment.CenterVertically) {
             FootAction(TranslationCopy.showEnglishLabel(lines, agentLanguage), muted) { expanded = true }
             tail?.let { Text(it, style = MaterialTheme.typography.labelSmall) }
@@ -251,18 +267,23 @@ fun BilingualEnglish(english: String, collapsible: Boolean = false, modifier: Mo
 
 /**
  * A reply's foot drawn at the end of its last line (docs/mocks/translation-bilingual-hover, web `.chat-translate-foot.is-tail`):
- * "  Translated · Hide original", in the line but clear and inert until [shown], so showing it never re-wraps the text.
+ * "  Translated · Hide original", in the line but clear and inert until [shown], so showing it never re-wraps the text. [extra] is a
+ * second press after it, "· Hide translation" (docs/mocks/translation-original-only).
  */
 @Composable
-fun replyTail(lead: String, action: String, shown: Boolean, onPress: () -> Unit): AnnotatedString {
+fun replyTail(lead: String, action: String, shown: Boolean, onPress: () -> Unit, extra: String? = null, onExtra: (() -> Unit)? = null): AnnotatedString {
     val color = if (shown) footColor() else Color.Transparent
     val size = MaterialTheme.typography.labelSmall.fontSize
     return buildAnnotatedString {
         withStyle(SpanStyle(color = color, fontSize = size)) {
             append("  $lead · ")
             val actionStyle = SpanStyle(color = color, fontSize = size, textDecoration = TextDecoration.Underline)
-            if (shown) withLink(LinkAnnotation.Clickable("translation-action:$action", TextLinkStyles(actionStyle)) { onPress() }) { append(action) }
-            else withStyle(actionStyle) { append(action) }
+            fun press(label: String, onPress: () -> Unit) {
+                if (shown) withLink(LinkAnnotation.Clickable("translation-action:$label", TextLinkStyles(actionStyle)) { onPress() }) { append(label) }
+                else withStyle(actionStyle) { append(label) }
+            }
+            press(action, onPress)
+            if (extra != null && onExtra != null) { append(" · "); press(extra, onExtra) }
         }
     }
 }
@@ -406,6 +427,8 @@ fun UserTranslationFoot(turn: Translation.Turn, flipped: Boolean, onFlip: () -> 
 /**
  * An agent reply (board frames 5–6, web `ReplyTranslationFoot`): "Translated · Show original" ↔ "Original · Show translation"; failed
  * (2A), "Couldn't translate this reply · Retry"; still to be translated ([pending]), the chip "Translates when the reply is done".
+ * Both languages on: "Translated · Hide original · Hide translation", then "Translated · Show both" or, [flipped], "Original · Show both"
+ * (docs/mocks/translation-original-only).
  */
 @Composable
 fun ReplyTranslationFoot(reply: Translation.Reply?, pending: Boolean, flipped: Boolean, onFlip: () -> Unit, retry: (() -> Unit)?,
@@ -414,8 +437,14 @@ fun ReplyTranslationFoot(reply: Translation.Reply?, pending: Boolean, flipped: B
     when {
         bilingual && reply?.text != null -> Row(modifier.testTag("translation-foot"), horizontalArrangement = Arrangement.spacedBy(4.dp),
             verticalAlignment = Alignment.CenterVertically) {
-            Text(TranslationCopy.TRANSLATED, color = muted, style = MaterialTheme.typography.labelSmall)
-            HideOriginal(originalHidden, onHideOriginal, muted)
+            if (flipped) {
+                Text(TranslationCopy.ORIGINAL, color = muted, style = MaterialTheme.typography.labelSmall)
+                Sep(muted); FootAction(TranslationCopy.SHOW_BOTH, muted, onFlip)
+            } else {
+                Text(TranslationCopy.TRANSLATED, color = muted, style = MaterialTheme.typography.labelSmall)
+                HideOriginal(originalHidden, onHideOriginal, muted)
+                if (!originalHidden) { Sep(muted); FootAction(TranslationCopy.HIDE_TRANSLATION, muted, onFlip) }
+            }
         }
         reply?.failed == true -> {
             val error = MaterialTheme.colorScheme.error

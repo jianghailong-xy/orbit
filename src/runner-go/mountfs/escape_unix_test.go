@@ -203,7 +203,7 @@ func testMutations(t *testing.T, d *fakeDaemon) {
 		}
 	})
 	t.Run("E46_E47", func(t *testing.T) {
-		g := daemon(t, Config{space: func() (uint64, uint64, error) { return 10 << 30, 4 << 30, nil }})
+		g := daemon(t, Config{Space: func() (uint64, uint64, error) { return 10 << 30, 4 << 30, nil }})
 		g.ask(OpCreate, RequestBody{Name: "f", Mode: 0644}, ENOSPC)
 		d.s.lim.mu.Lock()
 		d.s.lim.entryCap = d.s.lim.entries

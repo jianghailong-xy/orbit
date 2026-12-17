@@ -96,7 +96,7 @@ final class TaskOverPageWiringTests: XCTestCase {
         let agents = code(try source("Views/AgentsView.swift"))
         XCTAssertTrue(agents.contains("TaskOverPagePanel(docked: true, hereSessionID: app.selectedAgentSessionID)"),
                       "iPad docks the task in the conversation's trailing inspector")
-        let detail = try slice(main, from: "} detail: {", to: "\n        }\n        .task")
+        let detail = try slice(main, from: "private var iPadDetailColumn: some View {", to: "#endif")
         XCTAssertTrue(detail.contains("SectionDetail(section: model.selectedSection)"),
                       "the page stays mounted under the task — that is what keeps its scroll")
         XCTAssertFalse(detail.contains(".sheet("), "a sheet would cover the sidebar and the page's own state")
@@ -143,8 +143,10 @@ final class TaskOverPageWiringTests: XCTestCase {
         XCTAssertTrue(console.contains("@Environment(\\.opensTasksOverPage) private var opensTasksOverPage"))
         XCTAssertTrue(console.contains("appModel.openFromConversation(.task(taskID), overConsole: opensPagesOverConsole,"))
         XCTAssertTrue(console.contains("overPage: opensTasksOverPage)"))
-        XCTAssertTrue(console.contains("appModel.openOrbitLink(url, overPage: opensTasksOverPage) ? .handled : .leaving(url)"),
-                      "macOS prose links resolve through the app's door, so the console sets it")
+        let host = code(try source("Views/Console/TranscriptHost.swift"))
+        XCTAssertTrue(host.contains("@Environment(\\.opensTasksOverPage) private var opensTasksOverPage"))
+        XCTAssertTrue(host.contains("appModel.openOrbitLink(url, overPage: opensTasksOverPage) ? .handled : .leaving(url)"),
+                      "macOS prose links resolve through the app's door, so every transcript host sets it")
 
         let composer = code(try source("Views/ComposerView.swift"))
         XCTAssertTrue(composer.contains("@Environment(\\.opensTasksOverPage) private var opensTasksOverPage"))

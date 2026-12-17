@@ -1,0 +1,15 @@
+# The runc baseline's volume, from the class real runners use (reflink XFS by rbd-nbd; Retain, so spike.sh teardown
+# deletes its PV and RBD image by hand).
+apiVersion: v1
+kind: PersistentVolumeClaim
+metadata:
+  name: spike-runc-home
+  namespace: orbit-microvm-spike
+  labels:
+    app.kubernetes.io/name: orbit-microvm-spike
+spec:
+  storageClassName: runner-data-xfs
+  accessModes: [ReadWriteOnce]
+  resources:
+    requests:
+      storage: 100Gi

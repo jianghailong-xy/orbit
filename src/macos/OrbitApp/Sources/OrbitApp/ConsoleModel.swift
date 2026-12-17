@@ -64,6 +64,10 @@ struct QuestionReply: Equatable, Sendable {
         /// is the conversation this card is drawn in. A request this session filed for the owner
         /// (`OwnerRequestCard`), talked about rather than answered, goes the same way to this session.
         case ownerItem(context: String)
+        /// The main checkout's "Ask the agent" (`MainCheckoutCard`): an ordinary turn with its prompt
+        /// in front, through no door. The prompt is a whole request, so it goes with nothing typed
+        /// (web: `replyTo.target.kind === 'mainCheckout'`).
+        case mainCheckoutAsk(context: String)
 
         /// Whether the typed sentence IS the message: a plan change carries nothing but text (an
         /// attachment cannot say what should change), so an empty composer leaves the bar armed
@@ -71,7 +75,7 @@ struct QuestionReply: Equatable, Sendable {
         var needsText: Bool {
             switch self {
             case .planChange: return true
-            case .ownerItem, .approval, .ownerConfirmation, .evidenceDecision: return false
+            case .ownerItem, .mainCheckoutAsk, .approval, .ownerConfirmation, .evidenceDecision: return false
             }
         }
 
@@ -80,6 +84,14 @@ struct QuestionReply: Equatable, Sendable {
         /// (web: `if (!c && readyImages.length === 0) return`).
         var sendsAttachmentsAlone: Bool {
             if case .ownerItem = self { return true }
+            if case .mainCheckoutAsk = self { return true }
+            return false
+        }
+
+        /// Whether the armed context is a whole message on its own, so Send goes with nothing typed
+        /// or staged: only the main checkout's ask, whose prompt already says what to do.
+        var sendsAlone: Bool {
+            if case .mainCheckoutAsk = self { return true }
             return false
         }
     }
@@ -97,7 +109,8 @@ struct QuestionReply: Equatable, Sendable {
     var optimizerContext: String {
         if let about, !about.isEmpty { return about }
         switch target {
-        case .planChange(let context), .ownerItem(let context): return banner + "\n\n" + context
+        case .planChange(let context), .ownerItem(let context), .mainCheckoutAsk(let context):
+            return banner + "\n\n" + context
         case .approval, .ownerConfirmation, .evidenceDecision: return banner
         }
     }
@@ -252,6 +265,15 @@ final class ConsoleModel {
 
     func sessionSandbox(id: String) -> SessionSandbox? {
         sessionSandboxesByID[PublicID.storageKey(id)]
+    }
+
+    /// The sandbox a notice's `Open in Sandboxes ›` asked for, by its id in the session's list: the Sandboxes band
+    /// opens on it and marks it for a moment. A fresh request each press, so the same sandbox can be asked for again.
+    private(set) var sandboxReveal: SandboxReveal?
+
+    func revealSandbox(_ id: String) {
+        guard let row = sessionSandbox(id: id) else { return }
+        sandboxReveal = SandboxReveal(id: row.id)
     }
 
     var canInstallAntigravity: Bool {
@@ -1362,7 +1384,7 @@ final class ConsoleModel {
     }
 
     var providerCapabilitiesResolved: Bool {
-        AgentDefaults.isBuiltInProvider(provider) || configuredProvidersLoaded
+        AgentDefaults.isProviderIdentityResolved(provider, configuredLoaded: configuredProvidersLoaded)
     }
 
     // `/` command & skill autocomplete (the `+` menu opens it scoped). `slashItems` is the
@@ -2293,7 +2315,7 @@ final class ConsoleModel {
             // one failed poll.
             let standing = evidenceStanding(row.taskId, row.evidenceRevision)
             if !EvidenceDecisions.holdsReply(standing) { replyContext = nil }
-        case .planChange, .ownerItem:
+        case .planChange, .ownerItem, .mainCheckoutAsk:
             // Nothing answers either of these another way: no call is pending on them, so there is
             // no question that can go out from under the reader mid-sentence — and a sentence about
             // an item that has since moved is still one the coordinator can act on. They stay armed
@@ -2821,7 +2843,7 @@ final class ConsoleModel {
         // One first message at a time: one that reads Not sent is retried or put back first.
         guard draftPending == nil else { return false }
         guard !composerText.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty
-                || canSendAttachmentsAlone else { return false }
+                || canSendAttachmentsAlone || replyContext?.target.sendsAlone == true else { return false }
         if replyContext != nil { return true }   // a question reply always sends (deny+message)
         return availability != .blocked
     }
@@ -3044,7 +3066,7 @@ final class ConsoleModel {
         // What became of the session's own key, when its engine's menu no longer lists it (board iOS 5
         // ④): only the account's own keys still hold one that is turned off.
         if configuredProvidersLoaded, !providerListed, !ProviderEngines.isLoginProvider(provider),
-           provider != "opencode", !configuredProviders.contains(where: { $0.slug == provider }) {
+           provider != "opencode", provider != "pi", !configuredProviders.contains(where: { $0.slug == provider }) {
             ownKeys = try? await api.personalProviders()
         }
         // A stored model the Runtime has since retired is no longer something this session can
@@ -3637,7 +3659,7 @@ final class ConsoleModel {
         // parent's list carries no pools, so this draft's own stay folded in.
         if loaded { adoptProviders(providers, pools: providerPools) }
         if modelSelectionRevision.isPristine,
-           AgentDefaults.isBuiltInProvider(provider) || loaded {
+           AgentDefaults.isProviderIdentityResolved(provider, configuredLoaded: loaded) {
             // `defaultModel` is the parent's, computed for the WORKSPACE's engine and provider. Once
             // this draft has been pointed somewhere else, that value belongs to a different model space
             // — resolve the picked pair's own default instead of dragging the workspace's back in.
@@ -3959,7 +3981,7 @@ final class ConsoleModel {
         // Empty text still sends when something is staged to carry the message (see
         // `canSendAttachmentsAlone`) — but never as a shell turn: a bare `!` is a no-op that only
         // clears itself, and attachments mean nothing to a raw command (web ignores them there too).
-        guard !text.isEmpty || (!shell && canSendAttachmentsAlone) else {
+        guard !text.isEmpty || (!shell && (canSendAttachmentsAlone || replyContext?.target.sendsAlone == true)) else {
             if shell, fromComposer { clearComposerDraft() }
             return
         }
@@ -3971,7 +3993,7 @@ final class ConsoleModel {
             }
             // Asked of the engine: Codex, OpenCode, Antigravity and DeepSeek Harness take slash text as
             // an ordinary prompt, whichever key they run on.
-            if replyContext == nil, !["codex", "opencode", "antigravity", "dsh"].contains(engine) {
+            if replyContext == nil, !["codex", "opencode", "antigravity", "dsh", "pi"].contains(engine) {
                 if command.isEmpty {
                     statusMessage = "Pick a slash command before sending"
                     return
@@ -4023,6 +4045,12 @@ final class ConsoleModel {
             // The chips staged with the sentence go with it, as on the web: they were picked for
             // this message, and left behind they would sit in the composer looking unsent.
             case .ownerItem(let context):
+                await send(authoritative: authoritative,
+                           overrideText: text.isEmpty ? context : "\(context)\n\n\(text)",
+                           takesStagedAttachments: true)
+            // The main checkout's ask is the same ordinary turn, its prompt in front of whatever
+            // was typed; with nothing typed the prompt goes alone.
+            case .mainCheckoutAsk(let context):
                 await send(authoritative: authoritative,
                            overrideText: text.isEmpty ? context : "\(context)\n\n\(text)",
                            takesStagedAttachments: true)
@@ -4758,7 +4786,7 @@ final class ConsoleModel {
     }
 
     private func showStatusCommand() {
-        let window: Int? = engine == "opencode" && modelID.isEmpty
+        let window: Int? = (engine == "opencode" || engine == "pi") && modelID.isEmpty
             ? nil
             : state.contextWindow ?? AgentDefaults.contextWindow(for: modelID, catalog: modelCatalog,
                                                                  configured: configuredProviders,
@@ -5799,6 +5827,14 @@ final class ConsoleModel {
             placeholder: OwnerRequests.chatPlaceholder)
     }
 
+    /// The main checkout card's "Ask the agent" and its result lines' asks: the next composer send
+    /// is an ordinary turn with the prompt in front of whatever is typed, and the card keeps its own
+    /// buttons. The same bar every other card's Chat about this arms (web: `startMainCheckoutAsk`).
+    func startMainCheckoutAsk(banner: String, prompt: String) {
+        replyContext = QuestionReply(target: .mainCheckoutAsk(context: prompt), banner: banner,
+                                     placeholder: MainCheckoutCopy.askPlaceholder)
+    }
+
     func cancelChatReply() { replyContext = nil }
 
     /// Resolve a pending question conversationally (deny + the typed text → claude reads it as
@@ -6164,8 +6200,12 @@ final class ConsoleModel {
     /// The direction word is the one part of the line this conversation cannot answer by itself: it
     /// is about the reader's own place, reported by the transcript (`topVisibleItemID`). Everything
     /// else is the count and what kind of thing it points at.
+    ///
+    /// The landing cards waiting for the owner's Merge or Decline come after the delivered cards: each
+    /// is drawn under its own `landing_submit_candidate` call, so it scrolls out of sight as an
+    /// approval would not (the owner, 2026-12-16: found as quickly as an approval).
     var waitingBelow: WaitingBelow? {
-        let rows = openBelowRows
+        let rows = openBelowRows + waitingLandingRows
         return NeedsYouLogic.here(rows: rows, approvalIDs: state.pendingApprovals.map(\.id),
                                   side: rows.first.flatMap { side(ofRow: $0.rowID) })
     }
@@ -6207,10 +6247,33 @@ final class ConsoleModel {
     /// of the window — and the bar then says the count and no direction (`NeedsYouLogic.below`).
     private func side(ofRow rowID: String) -> ReaderSide? {
         guard let top = topVisibleItemID,
-              let item = state.items.firstIndex(where: { $0.id == top }),
-              let card = decisionCards.first(where: { $0.id == rowID }) else { return nil }
+              let item = state.items.firstIndex(where: { $0.id == top }) else { return nil }
+        // A landing card is its call's own row, so it lies where that item does.
+        if waitingLandingIDs.contains(rowID) {
+            return state.items.firstIndex { $0.id == rowID }.map { $0 < item ? .above : .below }
+        }
+        guard let card = decisionCards.first(where: { $0.id == rowID }) else { return nil }
         var clocks: ReceiptAnchor.Clocks?
         return flowIndex(of: card, clocks: &clocks) < item ? .above : .below
+    }
+
+    /// The `landing_submit_candidate` calls whose landing card waits on the owner's press
+    /// (`OwnerReviewLanding.waitsOnOwner`), as each card last read its candidate. A card reports only
+    /// while it is drawn; one recycled off screen keeps its last answer until it is drawn again.
+    private(set) var waitingLandingIDs: Set<String> = []
+
+    /// What one landing card read of its candidate (`InlineLandingCandidateCardView`).
+    func noteLandingCard(_ rowID: String, waitsOnOwner: Bool) {
+        guard waitingLandingIDs.contains(rowID) != waitsOnOwner else { return }
+        if waitsOnOwner { waitingLandingIDs.insert(rowID) } else { waitingLandingIDs.remove(rowID) }
+    }
+
+    /// Those landing cards in the conversation's order, leaving out one whose call has been trimmed
+    /// out of the window: a press must scroll to a row that is there.
+    private var waitingLandingRows: [BelowRow] {
+        guard !waitingLandingIDs.isEmpty else { return [] }
+        return state.items.filter { waitingLandingIDs.contains($0.id) }
+            .map { BelowRow(rowID: $0.id, isQuestion: false, glyph: .merge) }
     }
 
     /// The item straddling the top edge of the reader's viewport, as `TranscriptView` reports it

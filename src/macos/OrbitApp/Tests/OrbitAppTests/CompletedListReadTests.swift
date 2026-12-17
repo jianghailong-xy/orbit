@@ -203,4 +203,40 @@ final class CompletedListReadTests: XCTestCase {
                                                       view: .completed, byTag: false, workspaceID: "W1")
         XCTAssertEqual(pageOnly.projects.map(\.id), ["P1"])
     }
+
+    /// The same in Open: the account's Open list holds every Open coordinator, but not one that was
+    /// completed in another workspace. Its project's placement is read, so W1's Open member stays a
+    /// row of its own, marked with the project, rather than a project row saying "No coordinator".
+    func testACompletedCoordinatorInAnotherWorkspaceStillPlacesTheOpenList() async throws {
+        let member = try JSONDecoder().decode(Session.self, from: Data("""
+            {"id":"S0","title":"Work","status":"SUCCEEDED","lifecycleState":"OPEN","agentId":"W1"\(CompletedListURLProtocol.membership)}
+            """.utf8))
+        let agents = model()
+        agents.refreshOpen = { [member] }
+        await agents.loadSessions(agentID: "W1", view: .open, reset: true)
+
+        for _ in 0..<40 where !agents.allProjectSessions.contains(where: { $0.id == "C1" }) {
+            try await Task.sleep(for: .milliseconds(50))
+        }
+        CompletedListURLProtocol.lock.lock()
+        let placementQueries = CompletedListURLProtocol.placementQueries
+        CompletedListURLProtocol.lock.unlock()
+        XCTAssertEqual(placementQueries, [["view": "open", "projectIds": "P1"]])
+        XCTAssertEqual(agents.agentSessions.map(\.id), ["S0"])
+
+        let isCoordinator = { (session: Session) in session.projectMembership?.role == .coordinator }
+        let listing = SessionProjectGrouping.listing(agents.agentSessions, folders: [], projects: [],
+                                                     view: .open, byTag: false, workspaceID: "W1",
+                                                     coordinators: agents.allProjectSessions.filter(isCoordinator),
+                                                     contentSessions: [member])
+        XCTAssertTrue(listing.projects.isEmpty, "no project row in W1 for a coordinator that ran in W2")
+        XCTAssertEqual(listing.sessions.map(\.id), ["S0"])
+        XCTAssertEqual(listing.marks["S0"]?.projectId, "P1")
+
+        // The same list again asks nothing more.
+        await agents.loadSessions(agentID: "W1", view: .open)
+        CompletedListURLProtocol.lock.lock()
+        XCTAssertEqual(CompletedListURLProtocol.placementQueries.count, 1)
+        CompletedListURLProtocol.lock.unlock()
+    }
 }

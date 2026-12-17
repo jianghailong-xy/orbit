@@ -26,7 +26,7 @@ import (
 
 // agentGuideVersion is the version of the guide's content and shape. A topic added, removed or rewritten
 // is a new version.
-const agentGuideVersion = "1.2.2"
+const agentGuideVersion = "1.3.0"
 
 // guideObject is one of the contract's five objects (§1.1) and the question it answers.
 type guideObject struct {
@@ -68,6 +68,7 @@ var guideRoutes = []guideRoute{
 	{"R1.12", "This class of work needs its own dispatch policy", "task_list", "task-list", []string{"tasklist_create", "tasklist_update"}},
 	{"R1.13", "Which agent should run this, or change an agent's defaults", "agent", "agent", []string{"agent_list", "agent_create", "agent_update"}},
 	{"R1.14", "Answer, explain, or edit code", "none", "", nil},
+	{"R1.15", "Change a runner's capacity (its Max Concurrent)", "owner_request", "owner-request", []string{"runner_list", "request_owner_action"}},
 }
 
 // guideRules are the contract's routing rules R2–R5, as contracts/orbit-agent.contract.json states them.
@@ -398,8 +399,8 @@ var guideTopics = []guideTopic{
 	},
 	{
 		ID:     "owner-request",
-		Asks:   []string{"I need the R2 access key ID and its secret from the owner.", "Ask the owner for the API token."},
-		Intent: "Ask the account owner for something only they can provide or do, such as a credential, and get the outcome back as a turn.",
+		Asks:   []string{"I need the R2 access key ID and its secret from the owner.", "Ask the owner for the API token.", "Let this runner run 6 sessions at once."},
+		Intent: "Ask the account owner for something only they can provide or do, such as a credential or a change to a runner's capacity, and get the outcome back as a turn.",
 		Steps: []guideStep{
 			{Op: "request_owner_action", Why: "File the request. kind SECRET for any credential: it says what is needed and where it goes, never the value, which the owner enters on the card.",
 				Example: map[string]interface{}{"kind": "SECRET", "title": "Cloudflare R2 keys for the backup bucket", "why": "The nightly backup uploads to R2.",
@@ -407,6 +408,10 @@ var guideTopics = []guideTopic{
 						map[string]interface{}{"name": "Access key ID", "envVar": "R2_ACCESS_KEY_ID"},
 						map[string]interface{}{"name": "Secret access key", "envVar": "R2_SECRET_ACCESS_KEY"},
 					}}},
+			{Op: "runner_list", Optional: true, Why: "To change a runner's capacity, read its id and current maxConcurrent first."},
+			{Op: "request_owner_action", Optional: true, Why: "kind CHANGE proposes a runner's Max Concurrent: the owner applies it with one press. No tool writes a runner's settings, and settings_propose does not cover them.",
+				Example: map[string]interface{}{"kind": "CHANGE", "title": "Let wikova run 6 sessions at once", "why": "Its queue has waited 40 minutes at 2.",
+					"change": map[string]interface{}{"runnerId": "<runnerId>", "maxConcurrent": 6}}},
 			{Op: "withdraw_owner_request", Optional: true, Why: "Withdraw it once you no longer need it, or release a delivered key."},
 		},
 		Rules: []string{
@@ -414,8 +419,9 @@ var guideTopics = []guideTopic{
 			"Each key in secretSpecs has its own name and its own envVar or filePath. They go to this session's runner, are delivered together or not at all, and are removed together when the task or session ends or after 7 days.",
 			"An env-var key is never in your own environment. Once the outcome arrives, run the command that needs the keys as `orbit secret exec NAME1 NAME2 -- <command>` (or that line with bg_run).",
 			"Never ask for a secret in chat, in notify or in a task comment.",
+			"A runner's Max Concurrent is never yours to write, and it is never impossible: file kind CHANGE. A managed (Orbit Cloud) runner allows at most its memory's ceiling, one session per GiB; a number above it is refused OWNER_REQUEST_CHANGE_ABOVE_CEILING with the ceiling, and nothing is filed. When the outcome arrives, read applied, not requested: the owner may choose another number, and a managed runner stores at most its ceiling.",
 		},
-		Done:    "The outcome arrives as a turn in this conversation: DONE names each key and how to use it, DECLINED carries the owner's reason.",
+		Done:    "The outcome arrives as a turn in this conversation: DONE names each key and how to use it, or the applied value of a CHANGE; DECLINED carries the owner's reason.",
 		Related: []string{"finish-task"},
 	},
 	{

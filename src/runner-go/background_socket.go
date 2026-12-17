@@ -227,13 +227,16 @@ func (s *bgJobService) serveConn(conn net.Conn) {
 	if req.Op == "sandbox_mount" {
 		_ = conn.SetDeadline(time.Time{})
 	}
+	if req.Op == browserSignInOp {
+		s.serveBrowserSignIn(conn, req.Args)
+		return
+	}
 	if req.Op == "secret_lease" {
 		s.serveSecretLease(conn, req.Args)
 		return
 	}
 	if req.Op == memoryToolExitOp {
-		s.reportMemoryToolExit(conn, req.Args)
-		writeBgResponse(conn, bgSocketResponse{OK: true})
+		writeBgResponse(conn, bgSocketResponse{OK: true, Result: map[string]string{"notice": s.reportMemoryToolExit(conn, req.Args)}})
 		return
 	}
 	writeBgResponse(conn, s.handle(req))
@@ -388,12 +391,6 @@ func (s *bgJobService) handle(req bgSocketRequest) bgSocketResponse {
 	case browserMCPAcquireOp:
 		// One browser tool call by this session (browser_mcp.go).
 		return s.serveBrowserAcquire()
-	case browserSignInYieldOp:
-		// browser_request_sign_in gives the lease up while the owner signs in (browser_tools.go).
-		return s.serveBrowserSignInYield()
-	case browserSignInEndOp:
-		return s.serveBrowserSignInEnd(getBool(args, "retake"))
-
 	case "secret_scan":
 		return s.secretScan(getString(args, "path"))
 
@@ -567,7 +564,7 @@ func bgSocketCall(socketPath, token, op string, args map[string]interface{}) (js
 	}
 	defer conn.Close()
 	_ = conn.SetDeadline(time.Now().Add(bgSocketTimeout))
-	if op == "sandbox_mount" {
+	if op == "sandbox_mount" || op == browserSignInOp {
 		_ = conn.SetDeadline(time.Time{})
 	}
 	req := bgSocketRequest{V: bgSocketProtocolVersion, Token: token, Op: op, Args: args}

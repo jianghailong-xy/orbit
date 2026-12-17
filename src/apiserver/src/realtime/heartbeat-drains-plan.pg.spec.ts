@@ -85,7 +85,7 @@ test('the heartbeat drains read a runner\'s sessions through session_assigned_ru
     assert.deepEqual((await realtime.drainCancellations(runner.id)).sort(), [cancelled.id, justEnded.id].sort());
     const leaseOwner = randomUUID();
     await realtime.drainMergeRequests(runner.id, leaseOwner);
-    await realtime.drainCommitRequests(runner.id, leaseOwner, true);
+    await realtime.drainCommitRequests(runner.id, leaseOwner);
     await realtime.drainArtifactRequests(runner.id);
     assert.ok(statements.length >= 4, `captured ${statements.length} statements by runner, want one a drain at least`);
 

@@ -206,7 +206,8 @@ object AccountSandboxes {
         val shareOf = currentMonth?.sandboxes?.associate { it.sandboxId to it.coreHours }.orEmpty()
         return rows
             .filter { groupRank(it.state) == 0 }
-            .map { ActiveRow(it, shareOf[it.id] ?: 0.0) }
+            // A queued one adds nothing while it waits, so it shows no share until it runs again.
+            .map { ActiveRow(it, if (it.state == "QUEUED") 0.0 else shareOf[it.id] ?: 0.0) }
             .sortedWith(compareByDescending<ActiveRow> { if (it.row.state in meteredStates) 1 else 0 }.thenByDescending { it.coreHours })
     }
 

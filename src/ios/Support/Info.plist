@@ -32,6 +32,12 @@
 	</array>
 	<key>CFBundleVersion</key>
 	<string>$(CURRENT_PROJECT_VERSION)</string>
+	<!-- Google Analytics usage events (OrbitKit UsageAnalytics), from the build settings the release passes;
+	     empty, as in a local build, keeps analytics off. -->
+	<key>OrbitGAMeasurementID</key>
+	<string>$(ORBIT_GA_MEASUREMENT_ID)</string>
+	<key>OrbitGAAPISecret</key>
+	<string>$(ORBIT_GA_API_SECRET)</string>
 	<key>NSAppTransportSecurity</key>
 	<dict>
 		<!-- Self-hosted Orbit is an address the operator types in: a public IP, a LAN address,
@@ -91,6 +97,21 @@
 		<string>UIInterfaceOrientationPortrait</string>
 		<string>UIInterfaceOrientationLandscapeLeft</string>
 		<string>UIInterfaceOrientationLandscapeRight</string>
+	</array>
+	<key>UTExportedTypeDeclarations</key>
+	<array>
+		<!-- A session row dragged onto a folder row on the iPad (Views/SessionFolderDrop.swift):
+		     the app's own type, so nothing outside the app reads the drag as text or a file. -->
+		<dict>
+			<key>UTTypeIdentifier</key>
+			<string>app.orbit.session-row</string>
+			<key>UTTypeDescription</key>
+			<string>Orbit session row</string>
+			<key>UTTypeConformsTo</key>
+			<array>
+				<string>public.data</string>
+			</array>
+		</dict>
 	</array>
 	<key>UISupportedInterfaceOrientations~ipad</key>
 	<array>

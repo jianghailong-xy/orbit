@@ -585,7 +585,7 @@ func TestCatalogCoversTheContractBaselineGap(t *testing.T) {
 		"integration_abandon", "integration_observe", "integration_retry",
 		"model_tier_add", "model_tier_list",
 		"open_item_hand_over",
-		"open_item_resolve", "permission_prompt", "policy_gate_record_verdict", "policy_gate_submit_plan",
+		"open_item_resolve", "permission_prompt", "policy_gate_amend_plan", "policy_gate_record_verdict", "policy_gate_submit_plan",
 		"project_ruling_record", "schedule_create",
 		"schedule_delete", "schedule_end", "schedule_get", "schedule_list", "schedule_pause",
 		"schedule_resume", "schedule_run_now", "schedule_run_report", "schedule_run_stop",

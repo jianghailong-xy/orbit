@@ -192,10 +192,14 @@ private struct MonospaceOutputViewer: View {
                 .pickerStyle(.segmented)
                 .frame(maxWidth: 168)
             }
-            if showingTextSource {
+            // Keep the source tools' space in Preview so the Preview/Source picker doesn't shift on switch.
+            Group {
                 wrapTogglePill
                 findButtonPill
             }
+            .opacity(showingTextSource ? 1 : 0)
+            .disabled(!showingTextSource)
+            .accessibilityHidden(!showingTextSource)
         }
         .padding(.horizontal, 12)
         .padding(.vertical, 7)

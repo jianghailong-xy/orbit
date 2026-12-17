@@ -43,7 +43,7 @@ const ROUTES: RouteCase[] = [
   {
     name: 'list',
     invoke: (c, caller, credential) =>
-      c.listSessions(RUNNER, undefined, caller, credential, undefined, undefined),
+      c.listSessions(RUNNER, undefined, caller, credential, undefined, undefined, undefined),
     serviceMethod: 'listForOrchestration',
   },
   {
@@ -242,7 +242,7 @@ test('headless callers reach the read and send routes scoped to the runner that 
   const controller = new RunnerSessionsController(
       sessions as never, authorizer as never, {} as never, ATTEMPTS as never);
 
-  assert.deepEqual(await controller.listSessions(RUNNER, undefined, undefined, undefined, 'RUNNING', undefined), {
+  assert.deepEqual(await controller.listSessions(RUNNER, undefined, undefined, undefined, 'RUNNING', undefined, 'folder-1'), {
     route: 'listForOrchestration',
   });
   assert.deepEqual(calls.at(-1), {
@@ -252,6 +252,7 @@ test('headless callers reach the read and send routes scoped to the runner that 
       {
         status: 'RUNNING',
         parentSessionId: undefined,
+        folderId: 'folder-1',
         scope: { assignedRunnerId: 'runner-1', workspaceId: null },
       },
     ],

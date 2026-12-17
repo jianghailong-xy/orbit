@@ -1,0 +1,48 @@
+# The runc baseline: a live orbit-cloud runner Pod's spec (mr-01a258c2…, read 2026-12-15) with only what the spike
+# must change: today's runner image by the same release the guest's root is built from, a runner identity that
+# reaches no server, no bootstrap Secret or Drive volume, and 10m of CPU requested (.3 has under 250m left; the
+# Cloud Hypervisor Pod requests the same). Placeholder: @RUNNER_IMAGE@
+apiVersion: v1
+kind: Pod
+metadata:
+  name: spike-runc
+  namespace: orbit-microvm-spike
+  labels:
+    app.kubernetes.io/name: orbit-microvm-spike
+    orbit.dev/spike-pod: runc
+spec:
+  nodeSelector:
+    kubernetes.io/hostname: workstation
+  restartPolicy: Never
+  terminationGracePeriodSeconds: 240
+  automountServiceAccountToken: false
+  enableServiceLinks: false
+  dnsPolicy: ClusterFirst
+  hostAliases:
+  - ip: 10.66.0.4
+    hostnames: [orbitd.io, c1.link.orbitd.io]
+  securityContext:
+    seccompProfile: {type: RuntimeDefault}
+  containers:
+  - name: runner
+    image: @RUNNER_IMAGE@
+    imagePullPolicy: IfNotPresent
+    args: [run]
+    env:
+    - {name: ORBIT_RUNNER_SERVER_URL, value: "https://spike.orbit.invalid"}
+    resources:
+      requests: {cpu: 10m, memory: 1Gi}
+      limits: {cpu: "2", memory: 4Gi}
+    securityContext:
+      allowPrivilegeEscalation: false
+      capabilities: {drop: [ALL]}
+      readOnlyRootFilesystem: true
+      runAsGroup: 10001
+      runAsNonRoot: true
+      runAsUser: 10001
+    volumeMounts:
+    - {name: user-state, mountPath: /home/orbit}
+    - {name: user-state, mountPath: /tmp, subPath: .orbit-tmp}
+  volumes:
+  - name: user-state
+    persistentVolumeClaim: {claimName: spike-runc-home}

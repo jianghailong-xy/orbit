@@ -212,7 +212,7 @@ func TestOrphanSweepKeepsUncapturedWork(t *testing.T) {
 	}))
 	defer srv.Close()
 
-	gcWorktrees(NewTransport(srv.URL, "capture-token"), map[string]bool{}, diskUnderTheFloor())
+	gcWorktrees(NewTransport(srv.URL, "capture-token"), poolSupervising(), diskUnderTheFloor())
 
 	if _, err := os.Stat(filepath.Join(stranded.Path, "work.txt")); err != nil {
 		t.Fatalf("the sweep deleted work that no branch has a copy of: %v", err)
@@ -238,7 +238,7 @@ func TestOrphanSweepStillCollectsCapturedCheckouts(t *testing.T) {
 	}))
 	defer srv.Close()
 
-	gcWorktrees(NewTransport(srv.URL, "capture-token"), map[string]bool{}, diskUnderTheFloor())
+	gcWorktrees(NewTransport(srv.URL, "capture-token"), poolSupervising(), diskUnderTheFloor())
 
 	if _, err := os.Stat(done.Path); !os.IsNotExist(err) {
 		t.Fatalf("a committed checkout must still be swept: %v", err)

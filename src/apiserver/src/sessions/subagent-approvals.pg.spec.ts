@@ -8,6 +8,8 @@
  *      its read-only flag (the runner withholds its edit tools: 9f64a96f5).
  *   1b. No exemption: an Auto parent's SubAgent asking for bypassPermissions is refused too (isWiderThanParent),
  *      while a Bypass parent's may run anything.
+ *   1c/1d. On Antigravity, whose Auto starts every shell command unasked, a Don't Ask parent's SubAgent asking for
+ *      Auto is refused and an Auto parent's runs in Auto.
  *   2. Approvals. A SubAgent's card is filed under the parent's session, names its run, and carries the child's
  *      call id prefixed with the run id. The parent's own calls returning — its own Bash and the `delegate` call
  *      itself — collect the parent's card and leave the SubAgent's; so does the parent's turn ending, and the
@@ -25,7 +27,7 @@ import assert from 'node:assert/strict';
 import { randomUUID } from 'node:crypto';
 import { test } from 'node:test';
 
-import { NotFoundException } from '@nestjs/common';
+import { ForbiddenException, NotFoundException } from '@nestjs/common';
 import { PrismaClient, RunnerStatus, SessionDispatchOrigin, type Runner } from '@prisma/client';
 import { RunStatus } from '@orbit/shared';
 import { RunEventType, RunStatus as SharedRunStatus } from '@orbit/shared';
@@ -104,7 +106,7 @@ test('SubAgent permissions and approvals', { skip, concurrency: 1, timeout: 300_
   })) as Runner;
 
   /** A parent session of that runner in `permissionMode`, generating a turn that is IN_FLIGHT. */
-  async function parent(permissionMode: string) {
+  async function parent(permissionMode: string, provider = 'claude') {
     const workspaceId = randomUUID();
     await db.workspace.create({
       data: { id: workspaceId, ownerId, runnerId, name: `orbit-worker-${workspaceId.slice(-8)}`, enabled: true },
@@ -113,8 +115,8 @@ test('SubAgent permissions and approvals', { skip, concurrency: 1, timeout: 300_
     await db.session.create({
       data: {
         id: sessionId, ownerId, creatorId: ownerId, workspaceId, assignedRunnerId: runnerId,
-        title: 'port the retry', prompt: 'port the retry', provider: 'claude', engine: 'claude',
-        model: 'claude-opus-5-5', effort: 'high', permissionMode, turnState: 'IN_FLIGHT', engineTurnActive: true,
+        title: 'port the retry', prompt: 'port the retry', provider, engine: provider,
+        model: provider === 'antigravity' ? 'gemini-4-argon' : 'claude-opus-5-5', effort: 'high', permissionMode, turnState: 'IN_FLIGHT', engineTurnActive: true,
         dispatchOrigin: SessionDispatchOrigin.USER, startsTaskWork: false, startedAt: new Date(),
         runtimeSessionId: randomUUID(),
       },
@@ -184,6 +186,32 @@ test('SubAgent permissions and approvals', { skip, concurrency: 1, timeout: 300_
     const bypass = await parent('bypassPermissions');
     const anything = await subagents.createSubagentRun(runner, bypass.sessionId, create({ toolUseId: 'toolu_bypass', permissionMode: 'bypassPermissions' }));
     assert.equal(anything.status, 'RUNNING', "a Bypass parent's SubAgent may run anything");
+  });
+
+  await t.test('(1c) a dontAsk parent cannot name Auto for an Antigravity SubAgent: its Auto runs commands unasked', async () => {
+    const { sessionId } = await parent('dontAsk', 'antigravity');
+    await assert.rejects(
+      subagents.createSubagentRun(runner, sessionId, create({ toolUseId: 'toolu_agy_auto', permissionMode: 'auto' })),
+      (err: unknown) => {
+        assert.ok(err instanceof ForbiddenException);
+        assert.equal(err.getStatus(), 403);
+        const response = err.getResponse() as { code: string; message: string };
+        assert.equal(response.code, PERMISSION_MODE_WIDER_THAN_SESSION);
+        assert.match(response.message, /runs in "dontAsk".*"auto"/);
+        assert.match(response.message, /On Antigravity CLI that mode starts every shell command and background job without asking\./);
+        assert.doesNotMatch(response.message, /runs as bypassPermissions/);
+        return true;
+      },
+    );
+    assert.equal(await db.subagentRun.count({ where: { sessionId } }), 0);
+  });
+
+  await t.test('(1d) an auto parent can name Auto for an Antigravity SubAgent, and it runs in Auto', async () => {
+    const { sessionId } = await parent('auto', 'antigravity');
+    const run = await subagents.createSubagentRun(runner, sessionId, create({ toolUseId: 'toolu_agy_auto', permissionMode: 'auto' }));
+    assert.equal(run.status, 'RUNNING');
+    assert.equal(run.exec.permissionMode, 'auto');
+    assert.equal(await db.subagentRun.count({ where: { sessionId } }), 1);
   });
 
   await t.test('(2) a SubAgent\'s card survives its parent\'s calls and turn, and goes with its run', async () => {

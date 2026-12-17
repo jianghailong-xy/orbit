@@ -438,6 +438,7 @@ import {
 } from './session-recovery';
 import { isClaudeRegionError } from '../runners/runner-region';
 import { managedFirstSessionKey } from '../managed-runners/managed-runner-supply';
+import { sandboxQueuedSessions } from '../managed-runners/sandbox-queue';
 import {
   MANAGED_RUNNER_DEMAND,
   demandAnswer,
@@ -451,6 +452,7 @@ import {
   DSH_RUNNER_UPGRADE_ERROR,
   cursorRunnerRefusal,
   GROK_RUNNER_UPGRADE_ERROR,
+  PI_RUNNER_UPGRADE_ERROR,
   dshRuntimeUnavailable,
 } from '../runner-api/runner-provider-support';
 import { ACCOUNT_ID_PATTERN } from '../runners/dto';
@@ -3404,7 +3406,7 @@ export class SessionsService {
    *  callers. */
   async listForOrchestration(
     ownerId: string,
-    filters: { status?: string; parentSessionId?: string; scope?: RunnerSessionScope },
+    filters: { status?: string; parentSessionId?: string; folderId?: string; scope?: RunnerSessionScope },
   ) {
     const sessions = await this.prisma.session.findMany({
       where: {
@@ -3422,6 +3424,8 @@ export class SessionsService {
         // The rows the projector gives that word (plan §6), a held row not yet backfilled by its stored word.
         ...(filters.status ? { AND: [statusWordFilter(filters.status) ?? {}] } : {}),
         ...(filters.parentSessionId ? { parentSessionId: filters.parentSessionId } : {}),
+        // One folder's sessions (session_move's folderId), still only the owner's by ownerId above.
+        ...(filters.folderId ? { folderId: filters.folderId } : {}),
         ...runnerScopeWhere(filters.scope),
       },
       select: {
@@ -3432,6 +3436,8 @@ export class SessionsService {
         archivedAt: true,
         deletedAt: true,
         workspaceId: true,
+        // The workspace folder it is filed in, so a caller can find a folder's sessions to move (session_move).
+        folder: { select: { id: true, name: true } },
         parentSessionId: true,
         lastAssistantText: true,
         lastTurnAt: true,
@@ -3527,6 +3533,8 @@ export class SessionsService {
         permissionMode: true,
         workspaceId: true,
         workspaceMachineId: true,
+        // The workspace folder it is filed in (session_move's folderId), null when it is in none.
+        folder: { select: { id: true, name: true } },
         skippedMachines: true,
         parentSessionId: true,
         taskId: true,
@@ -4160,6 +4168,8 @@ export class SessionsService {
    * A held session is also in `active`, as every queued one is.
    * `capacityHeld` is the queued sessions a full runner holds (queuedReason `runner_at_capacity`, the same CASE): the
    * row's waiting clock, shown while nothing in the workspace runs (board docs/mocks/queue-on-folder-and-workspace).
+   * `queued` is every queued turn in the workspace (any reason, plain Queued included): the same clock when no
+   * capacity gate names the wait.
    * Sessions with no workspace belong to no row and are skipped.
    */
   async workspaceSessionCounts(ownerId: string) {
@@ -4177,10 +4187,15 @@ export class SessionsService {
       // Nor does a scheduled task's run, which is in no list (docs/scheduled-tasks-design.md §7.4).
       runSource: { notIn: [SessionRunSource.SCHEDULE, SessionRunSource.SCHEDULE_CHANGE] as SessionRunSource[] },
     } as const;
-    const [active, tallies, diskHeld, capacityHeld, coordinatorEnded] = await Promise.all([
+    const [active, queued, tallies, diskHeld, capacityHeld, coordinatorEnded] = await Promise.all([
       this.prisma.session.groupBy({
         by: ['workspaceId'],
         where: { ...open, ...turnStateFilter(['QUEUED', 'IN_FLIGHT']) },
+        _count: { _all: true },
+      }),
+      this.prisma.session.groupBy({
+        by: ['workspaceId'],
+        where: { ...open, ...turnStateFilter(['QUEUED']) },
         _count: { _all: true },
       }),
       this.sessionTallies(ownerId, open),
@@ -4190,17 +4205,20 @@ export class SessionsService {
     ]);
     const counts = new Map<
       string,
-      { workspaceId: string; active: number; running: number; jobs: number; stalledJobs: number; needsYou: number; diskHeld: number; capacityHeld: number }
+      { workspaceId: string; active: number; running: number; jobs: number; stalledJobs: number; needsYou: number; diskHeld: number; capacityHeld: number; queued: number }
     >();
     const row = (workspaceId: string) => {
       const existing = counts.get(workspaceId);
       if (existing) return existing;
-      const fresh = { workspaceId, active: 0, running: 0, jobs: 0, stalledJobs: 0, needsYou: 0, diskHeld: 0, capacityHeld: 0 };
+      const fresh = { workspaceId, active: 0, running: 0, jobs: 0, stalledJobs: 0, needsYou: 0, diskHeld: 0, capacityHeld: 0, queued: 0 };
       counts.set(workspaceId, fresh);
       return fresh;
     };
     for (const session of active) {
       if (session.workspaceId) row(session.workspaceId).active = session._count._all;
+    }
+    for (const session of queued) {
+      if (session.workspaceId) row(session.workspaceId).queued = session._count._all;
     }
     for (const workspaceId of tallies.needsYou.values()) row(workspaceId).needsYou += 1;
     for (const { workspaceId, coordinatorId } of coordinatorEnded) {
@@ -5913,6 +5931,8 @@ export class SessionsService {
     const drains = new Map(rows.map((r) => [r.id, { heartbeatDraining: r.runnerHeartbeatDraining, selfUpdate: r.runnerDrainSelfUpdate }]));
     // The tasks each row's session created that are running or queued now: the count beside its title.
     const createdTasks = await readCreatedTasksActive(this.prisma, ownerId, rows.map((r) => r.id));
+    // The sessions whose sandboxes are all waiting for room: "Sandbox waiting for room" on a parked row.
+    const sandboxQueued = await sandboxQueuedSessions(this.prisma, rows.map((r) => r.id));
     // The release column was read for the capabilities and the status words; the row does not carry it, nor the two
     // other columns read for the words alone (`lastTurnOutcome` comes with the phase fields).
     return sessions.map(({ finishedAt: _released, lastTurnOutcome: _outcome, importSourceCwd: _import, ...s }) => {
@@ -5926,6 +5946,7 @@ export class SessionsService {
         : null;
       return {
         ...s, ...overlays.get(s.id)!, ...phases.get(s.id), createdTasksActive: createdTasks.get(s.id) ?? null,
+        sandboxQueued: sandboxQueued.has(s.id),
         runnerUnreachable: away !== null,
         runnerAway: away,
       };
@@ -7266,14 +7287,25 @@ export class SessionsService {
         }
       }
     }
-    const syncTargets = [...new Set(rows.flatMap(row => row.syncBaseSha && row.targetRunnerId ? [row.targetRunnerId] : []))];
+    // A remote run names its machine when its workspace has several: the workspace alone no longer says where it ran.
+    const remoteWorkspaces = [...new Set(rows.flatMap(row => row.targetRunnerId && row.workspaceId ? [row.workspaceId] : []))];
+    const machineCounts = remoteWorkspaces.length ? await this.prisma.workspaceMachine.groupBy({
+      by: ['workspaceId'],
+      where: { ownerId: userId, workspaceId: { in: remoteWorkspaces }, deletedAt: null },
+      _count: { _all: true },
+    }) : [];
+    const severalMachines = new Set(machineCounts.filter(c => c._count._all > 1).map(c => c.workspaceId));
+    const namesMachine = (row: (typeof rows)[number]) => !!row.workspaceId && severalMachines.has(row.workspaceId);
+    const syncTargets = [...new Set(rows.flatMap(row => row.targetRunnerId && (row.syncBaseSha || namesMachine(row)) ? [row.targetRunnerId] : []))];
     const targets = syncTargets.length ? await this.prisma.runner.findMany({
       where: { ownerId: userId, id: { in: syncTargets } },
       select: { id: true, name: true, displayName: true },
     }) : [];
     const targetNames = new Map(targets.map(r => [r.id, r.displayName?.trim() || r.name]));
     return rows.map(row => subagentRunView({
-      ...row, targetMachineName: row.targetRunnerId ? targetNames.get(row.targetRunnerId) : undefined,
+      ...row,
+      targetMachineName: row.targetRunnerId ? targetNames.get(row.targetRunnerId) : undefined,
+      machineName: row.targetRunnerId && namesMachine(row) ? targetNames.get(row.targetRunnerId) : undefined,
     }, labels, slotWaits.get(row.id) ?? null));
   }
 
@@ -10216,7 +10248,12 @@ export class SessionsService {
     }, loggedRetry(this.logger, 'sessions.cancelQueuedTurn'));
     this.realtime.notifyInbox(id);
     this.realtime.publishQueuedTurnsChanged(id);
-    if (withdrawal) return this.awaitSteerWithdrawal(id, withdrawal.withdrawTurnId);
+    if (withdrawal) {
+      const answer = await this.awaitSteerWithdrawal(id, withdrawal.withdrawTurnId);
+      // The steer went only now, and the row's preview with it: the lists read the row again.
+      this.realtime.publishQueuedTurnsChanged(id);
+      return answer;
+    }
     return { ok: true };
   }
 
@@ -11110,46 +11147,15 @@ export class SessionsService {
    * is refused exactly as before.
    */
   async commitWorktree(ownerId: string, id: string) {
-    return this.queueCheckoutAction(ownerId, id, 'commit');
-  }
-
-  /**
-   * Throw away a finished session's uncommitted checkout, so the checkout can be reclaimed
-   * instead of carried past every cap forever (commitWorktree's doc applies here, read the other
-   * way round).
-   *
-   * It rides the commit relay on purpose: the same operation fence, the same heartbeat delivery,
-   * the same result door. What differs is one flag on the command the runner runs. Only a
-   * finished session may be discarded — a live one is being worked in, and "discard" there would
-   * race its turn — and only a runner that declares abandoned-checkout-v1 may be asked: an older
-   * one would ignore the flag and commit the work instead.
-   */
-  async discardCheckout(ownerId: string, id: string) {
-    return this.queueCheckoutAction(ownerId, id, 'discard');
-  }
-
-  private async queueCheckoutAction(ownerId: string, id: string, action: 'commit' | 'discard') {
-    const discard = action === 'discard';
     const session = await this.prisma.session.findFirst({ where: { id, ownerId } });
     if (!session) throw new NotFoundException('session not found');
     assertEngineSessionRow(session);
     if (session.isolationStatus !== 'worktree' || !session.branch) {
-      throw new BadRequestException(
-        discard ? 'session has no worktree checkout to discard' : 'session has no worktree to commit',
-      );
+      throw new BadRequestException('session has no worktree to commit');
     }
     const ended = !isHeldPastClaim(session);
-    if (discard && !ended) {
-      throw new ConflictException(
-        'the session is still running — end it before discarding its checkout',
-      );
-    }
     if (ended && session.worktreeDirty !== true) {
-      throw new ConflictException(
-        discard
-          ? 'the checkout has no uncommitted work to discard'
-          : 'the session has ended — its work is already committed',
-      );
+      throw new ConflictException('the session has ended — its work is already committed');
     }
     if (!ended && session.cancelRequestedAt) {
       throw new ConflictException('the session has ended — its work is already committed');
@@ -11163,16 +11169,7 @@ export class SessionsService {
     if (!session.assignedRunnerId) {
       throw new ConflictException('no runner is associated with this session');
     }
-    if (discard && !(await this.runnerCanDiscard(session.assignedRunnerId))) {
-      throw new ConflictException(
-        'this runner does not support discarding a checkout yet — update it first',
-      );
-    }
-    if (session.commitStatus === 'pending') {
-      // The same press twice is the same answer; a different one has to wait for the first.
-      if ((session.commitAction === 'discard') === discard) return { ok: true };
-      throw new ConflictException('wait for the pending checkout operation to finish');
-    }
+    if (session.commitStatus === 'pending') return { ok: true };
     if (session.mergeStatus === 'pending') {
       throw new ConflictException('wait for the pending branch merge to finish');
     }
@@ -11199,11 +11196,9 @@ export class SessionsService {
         ...idle,
         commitStatus: session.commitStatus,
         mergeStatus: session.mergeStatus,
-        commitAction: session.commitAction,
       },
       data: {
         commitStatus: 'pending',
-        commitAction: discard ? 'discard' : null,
         commitRequestedAt: new Date(),
         commitOperationId: randomUUID(),
         commitOperationOwner: null,
@@ -11222,11 +11217,7 @@ export class SessionsService {
             !current.cancelRequestedAt &&
             current.runningSubagents.length === 0
           : current.worktreeDirty === true);
-      if (
-        current?.commitStatus === 'pending' &&
-        stillCommittable &&
-        (current.commitAction === 'discard') === discard
-      ) {
+      if (current?.commitStatus === 'pending' && stillCommittable) {
         return { ok: true };
       }
       if (current?.mergeStatus === 'pending') {
@@ -11239,17 +11230,6 @@ export class SessionsService {
     // As for a merge: have the runner heartbeat now rather than at its next 30s tick.
     this.realtime.notifyRunnerWake(session.assignedRunnerId);
     return { ok: true };
-  }
-
-  /** Whether this runner declared that its commit relay also carries `discard` (the runner-api
-   *  controller's ABANDONED_CHECKOUT_V1). Read fresh: a machine updates itself while the page
-   *  that shows the button stays open. */
-  private async runnerCanDiscard(runnerId: string): Promise<boolean> {
-    const runner = await this.prisma.runner.findUnique({
-      where: { id: runnerId },
-      select: { capabilities: true, capabilitiesReportedAt: true },
-    });
-    return !!runner?.capabilitiesReportedAt && runner.capabilities.includes('abandoned-checkout-v1');
   }
 
   /**
@@ -11725,7 +11705,16 @@ export class SessionsService {
       orderBy: { createdAt: 'asc' },
     });
     const answerable = status === 'PENDING' ? await this.stillBeingAsked(session, approvals) : approvals;
-    return (await visibleQuestions(this.prisma, answerable)).map((a) => this.toApprovalInfo(a, runAccessLevel(session.scheduleRun) === 'CHECK_ONLY'));
+    const cards = (await visibleQuestions(this.prisma, answerable)).map((a) =>
+      this.toApprovalInfo(a, runAccessLevel(session.scheduleRun) === 'CHECK_ONLY'));
+    const ids = cards.filter(card => card.toolName === 'orbit_project_create' && card.status === 'ALLOWED').map(card => card.id);
+    if (!ids.length) return cards;
+    const projects = await this.prisma.project.findMany({
+      where: { ownerId, createdByApprovalId: { in: ids } },
+      select: { createdByApprovalId: true, id: true, coordinatorSessionId: true },
+    });
+    const byApproval = new Map(projects.map(({ createdByApprovalId, ...project }) => [createdByApprovalId, project]));
+    return cards.map(card => ({ ...card, createdProject: byApproval.get(card.id) }));
   }
 
   /**
@@ -12718,6 +12707,10 @@ export class SessionsService {
           !current.assignedRunner.capabilities?.includes('provider:grok'))) {
         throw new ConflictException(GROK_RUNNER_UPGRADE_ERROR);
       }
+      if (resumeRuntime === AgentProvider.PI && (!current.assignedRunner?.capabilitiesReportedAt ||
+          !current.assignedRunner.capabilities?.includes('provider:pi'))) {
+        throw new ConflictException(PI_RUNNER_UPGRADE_ERROR);
+      }
       if (resumeRuntime === AgentProvider.CURSOR) {
         if (!current.assignedRunner?.capabilitiesReportedAt || !current.assignedRunner.capabilities?.includes('provider:cursor')) {
           throw new ConflictException(cursorRunnerRefusal(current.assignedRunner));
@@ -13434,6 +13427,10 @@ export class SessionsService {
       if (exec.provider === AgentProvider.GROK && (!session.assignedRunner?.capabilitiesReportedAt ||
           !session.assignedRunner.capabilities?.includes('provider:grok'))) {
         throw new ConflictException(GROK_RUNNER_UPGRADE_ERROR);
+      }
+      if (exec.provider === AgentProvider.PI && (!session.assignedRunner?.capabilitiesReportedAt ||
+          !session.assignedRunner.capabilities?.includes('provider:pi'))) {
+        throw new ConflictException(PI_RUNNER_UPGRADE_ERROR);
       }
       if (exec.provider === AgentProvider.CURSOR && (!session.assignedRunner?.capabilitiesReportedAt ||
         !session.assignedRunner.capabilities?.includes('provider:cursor'))) {

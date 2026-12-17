@@ -9,6 +9,7 @@ import {
   RESUME_WATCH,
   RUNNING_BG_JOB,
   RUNNING_SUBAGENT,
+  SANDBOX_ON_ITS_WAY,
 } from '../common/session-working';
 import { readCreatedTaskTallies, taskOutsideCreatorsProjectSql } from './created-task-tallies';
 import { DISPATCH_PAUSED } from '../queue/dispatch-pause';
@@ -53,13 +54,13 @@ const turnSql = (session: string): string => sessionTurnStateSql(session).sql;
  *
  * docs/session-request-reply-contract.md §4.1 as far as it exists today: (1) a RESUME_SESSION watch
  * the session observes, (2) a runner-hosted job still running, (3) a pending scheduled wake-up and
- * (6) an armed auto-retry — plus the two the engine reports about itself. §4.1's (4), a request this
+ * (6) an armed auto-retry — plus the two the engine reports about itself, and a sandbox of its own not started yet. §4.1's (4), a request this
  * session sent that has not been answered yet, and (5), an `ask_owner` question still open, join
  * this list once they can be read. Its NO_REPLY judgement asks the same question this list
  * answers, which is why the list lives here and not in any one reader.
  *
  * The facts themselves — the first three are what common/session-working.ts calls executing outside
- * a turn, the last three what it calls willWake — are spelled there, once; this list adds only the
+ * a turn, the last four what it calls willWake — are spelled there, once; this list adds only the
  * carrier's own order and the reason each one gives.
  */
 const WAKE_SOURCES: ReadonlyArray<{ reason: TaskRunReason; sql: (session: string) => string }> = [
@@ -73,6 +74,9 @@ const WAKE_SOURCES: ReadonlyArray<{ reason: TaskRunReason; sql: (session: string
   { reason: 'WAITING', sql: RESUME_WATCH.sql },
   // §4.1 (3): `schedule_wakeup`.
   { reason: 'WAITING', sql: PENDING_WAKEUP.sql },
+  // A sandbox it asked for that has not started: queued for room or still being made. Its running or failed notice
+  // is the turn (managed-runners/sandbox-sweep.ts).
+  { reason: 'WAITING', sql: SANDBOX_ON_ITS_WAY.sql },
   // §4.1 (6): a failure the auto-retry sweep re-sends once it is likely to work.
   { reason: 'WAITING', sql: ARMED_RETRY.sql },
 ];

@@ -2,9 +2,10 @@ import Foundation
 import XCTest
 @testable import OrbitKit
 
-/// The session Settings sheet's wiring (docs/mocks/session-settings native.html ①–④): the iPhone's ⋯
-/// menu has Settings… right after Tags…, the Mac's toolbar has it beside Move…, both open the one
-/// sheet, which holds Session, Environment, Notifications and Info and pushes the Variables page.
+/// The session Settings' wiring (docs/mocks/session-settings native.html ①–④): the ⋯ menu has Settings…
+/// right after Tags…; the phone opens the sheet, which holds Session, Environment, Notifications and Info
+/// and pushes the Variables page; the Mac opens the same form as a column beside the conversation, as the
+/// web does (docs/mocks/session-settings-column).
 ///
 /// SwiftUI doesn't exist on Linux, so these read the source, as the other wiring tests do.
 final class SessionSettingsWiringTests: XCTestCase {
@@ -69,16 +70,19 @@ final class SessionSettingsWiringTests: XCTestCase {
         XCTAssertLessThan(tags.upperBound, settings.lowerBound)
         let between = String(menu[tags.upperBound..<settings.lowerBound])
         XCTAssertEqual(between.components(separatedBy: "OrbitMenuAction(").count, 1, "nothing between Tags… and Settings…")
-        XCTAssertTrue(menu.contains("settingsSession = session"))
+        XCTAssertTrue(menu.contains("openSettings(session)"))
         XCTAssertEqual(SessionSettingsPanel.menuItem, "Settings…")
     }
 
-    func testTheMacHeaderAndThePhoneOpenTheSameSheet() throws {
+    func testTheMacHeaderOpensTheColumnAndThePhoneTheSheet() throws {
         let console = code(try appSource("Views/Console/ConsoleView.swift"))
         // Settings… is an item of the session's ⋯ menu, which the iPhone's nav bar and the Mac's header both open
         // (docs/mocks/macos-web-alignment, session row "Header"); the Mac's window toolbar keeps none.
         let menu = try slice(console, from: "private func sessionMenu(", to: ".orbitConfirmation(")
-        XCTAssertTrue(menu.contains("settingsSession = session"))
+        XCTAssertTrue(menu.contains("openSettings(session)"))
+        let open = try slice(console, from: "private func openSettings(_ session: Session) {", to: "#endif")
+        XCTAssertTrue(open.contains("appModel.toggleMacSessionSettings()"), "the Mac opens the column")
+        XCTAssertEqual(try branches(of: "settingsSession = session\n", in: console), ["!os(macOS)"], "the sheet is the phone's")
         XCTAssertEqual(try branches(of: "private func sessionMenu(", in: console), [], "the menu is every platform's")
         let mac = try slice(console, from: "@ViewBuilder private var macHeader: some View {", to: "#endif")
         XCTAssertTrue(mac.contains("sessionMenu(session)"), "the Mac's header opens it")
@@ -90,6 +94,7 @@ final class SessionSettingsWiringTests: XCTestCase {
         XCTAssertTrue(phone.contains("sessionMenu(session)"))
         XCTAssertTrue(menu.contains("OrbitMenuAction(\"Rename…\", systemImage: \"pencil\")"))
         XCTAssertTrue(menu.contains("renaming = true"))
+        XCTAssertTrue(menu.contains("appModel.renameInMacSessionSettings()"), "the Mac renames in the column's Name")
         XCTAssertEqual(console.components(separatedBy: ".sheet(item: $settingsSession)").count, 2, "one sheet")
         let sheet = try slice(console, from: ".sheet(item: $settingsSession)", to: ".environment(appModel)")
         XCTAssertTrue(sheet.contains("SessionSettingsSheet(sessionID: session.id,"))
@@ -105,6 +110,26 @@ final class SessionSettingsWiringTests: XCTestCase {
         let before = String(console[..<console.range(of: ".sheet(item: $settingsSession)")!.lowerBound])
         XCTAssertGreaterThan(before.components(separatedBy: "#endif").count, before.components(separatedBy: "#else").count - 1)
         XCTAssertFalse(tail.prefix(400).contains("#if"))
+    }
+
+    func testTheMacColumnTakesTheProjectColumnsSlot() throws {
+        let main = code(try appSource("Views/MainView.swift"))
+        XCTAssertTrue(main.contains("SessionSettingsColumn(sessionID: id)"))
+        let docked = try XCTUnwrap(main.range(of: "} else if let id = dockedSettingsID {"))
+        let project = try XCTUnwrap(main.range(of: "} else if openFilePreview == nil, let address = dockedProjectAddress {"))
+        XCTAssertLessThan(docked.lowerBound, project.lowerBound, "one column at a time, the settings first")
+        XCTAssertTrue(main.contains("model.closeMacSessionSettings()"), "Esc and a click off the floating column close it")
+        let model = code(try appSource("AppModel.swift"))
+        let address = try slice(model, from: "var macProjectColumnAddress: SessionProjectAddress? {", to: "}")
+        XCTAssertTrue(address.contains("macSessionSettingsID == nil"), "the project column steps aside, folded state kept")
+        let toggle = try slice(model, from: "func toggleMacProjectColumn(", to: "nav.enterProjectSessions(")
+        XCTAssertTrue(toggle.contains("closeMacSessionSettings()"), "the Project sessions button takes the slot back")
+        let sheet = code(try appSource("Views/SessionSettingsSheet.swift"))
+        let column = try slice(sheet, from: "struct SessionSettingsColumn: View {", to: "private struct SessionSettingsColumnBody")
+        XCTAssertTrue(column.contains("SessionSettingsPanel.columnTitle"))
+        XCTAssertTrue(column.contains(".id(sessionID)"), "a new model for each session the column follows")
+        XCTAssertTrue(sheet.contains("if column { SessionNameField(sessionID: sessionID) }"), "the Name comes first")
+        XCTAssertTrue(sheet.contains("columnVariables(settings)"), "variables are edited in place")
     }
 
     func testTheSheetHoldsTheFourGroupsAndTheVariablesPage() throws {

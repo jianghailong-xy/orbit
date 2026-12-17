@@ -1627,6 +1627,16 @@ async function armPendingWakeup(sessionId: string): Promise<void> {
   );
 }
 
+/** A Linux sandbox `sandbox_create` made for `sessionId`, in `state`: QUEUED for room, or any other. */
+async function sandboxFor(sessionId: string, state: string): Promise<void> {
+  await sql.query(
+    `INSERT INTO "managed_sandbox"("id","account_id","runs_for_session_id","deployment_id","image_ref","pvc_name",
+                                   "cpu","memory_mib","disk_gib","state")
+     VALUES ($1,$2,$3,'watch-evaluator','orbit-sandbox:latest',$4,1000,4096,10,$5::managed_sandbox_state)`,
+    [randomUUID(), ownerId, sessionId, `sandbox-${randomUUID()}`, state],
+  );
+}
+
 /** A ONE_SHOT watch as creation leaves it, due now: a user's NOTIFY_USER one, or `observer`'s RESUME_SESSION one. */
 async function quiescentWatch(
   target: string,
@@ -1729,6 +1739,15 @@ test('SESSION_QUIESCENT answers each case of the table from the rows', { skip, t
     ['held idle with a watch it waits on', async () => { const s = await quiescentSession(); await armResumeWatch(s); return s; }, false],
     ['held idle with a wake-up', async () => { const s = await quiescentSession(); await armPendingWakeup(s); return s; }, false],
     ['held idle with a retry armed', () => quiescentSession({ retryInSeconds: 600 }), false],
+    ['held idle with a sandbox queued for room', async () => { const s = await quiescentSession(); await sandboxFor(s, 'QUEUED'); return s; }, false],
+    ['held idle with a sandbox still starting', async () => { const s = await quiescentSession(); await sandboxFor(s, 'STARTING'); return s; }, false],
+    ['held idle with a sandbox running', async () => { const s = await quiescentSession(); await sandboxFor(s, 'RUNNING'); return s; }, true],
+    ['held idle with a sandbox cancelled', async () => { const s = await quiescentSession(); await sandboxFor(s, 'CANCELLED'); return s; }, true],
+    [
+      'ended by a person with a sandbox the sweep will cancel',
+      async () => { const s = await quiescentSession({ status: 'CANCELLED', endReason: 'ended' }); await sandboxFor(s, 'QUEUED'); return s; },
+      true,
+    ],
     ['FAILED with a retry armed', () => quiescentSession({ status: 'FAILED', retryInSeconds: 600 }), false],
     ['FAILED with nothing armed', () => quiescentSession({ status: 'FAILED' }), true],
     [

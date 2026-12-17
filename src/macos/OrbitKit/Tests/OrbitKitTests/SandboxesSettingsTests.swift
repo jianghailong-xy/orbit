@@ -99,6 +99,9 @@ final class SandboxesSettingsTests: XCTestCase {
         XCTAssertEqual(active[0].row.id, canary.id)
         XCTAssertGreaterThan(active[0].coreHours, active[1].coreHours)
         XCTAssertEqual(active[1].row.id, webBuilder.id)
+        // A queued one adds nothing while it waits: no share, even when it ran earlier this month.
+        let waiting = AccountSandbox(id: canary.id, state: "QUEUED", imageRef: canary.imageRef, createdAt: canary.createdAt)
+        XCTAssertEqual(AccountSandboxes.activeRows([waiting], currentMonth: current).first?.coreHours, 0)
 
         // StoppedByTurningOff counts only active/pending sandboxes.
         XCTAssertEqual(AccountSandboxes.stoppedByTurningOff(cap.sandboxes).count, 2)
@@ -205,6 +208,11 @@ final class SandboxesSettingsTests: XCTestCase {
         let activeVal = AccountSandboxes.homeRowValue(enabled: true, rows: cap.sandboxes)
         XCTAssertEqual(activeVal?.text, "2 running")
         XCTAssertEqual(activeVal?.active, true)
+        // Cancelled and stopped rows are settled: only the running one and the queued one count.
+        let mixed = ["RUNNING", "QUEUED", "CANCELLED", "CANCELLED", "STOPPED"].enumerated().map { i, state in
+            AccountSandbox(id: "s\(i)", state: state, imageRef: "orbit", createdAt: "2026-12-15T00:00:00Z")
+        }
+        XCTAssertEqual(AccountSandboxes.homeRowValue(enabled: true, rows: mixed)?.text, "1 running · 1 queued")
     }
 
     // MARK: - APIClient routes

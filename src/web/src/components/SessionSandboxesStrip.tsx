@@ -1,6 +1,6 @@
-import { useState } from 'react';
+import { useEffect, useRef, useState } from 'react';
 import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query';
-import { CloudServerOutlined, LoadingOutlined } from '@ant-design/icons';
+import { ClockCircleOutlined, CloudServerOutlined, LoadingOutlined } from '@ant-design/icons';
 import { backgroundRow, type BackgroundRowInput, type SandboxView } from '@orbit/shared';
 import { ApiError, listSandboxes, stopSandbox } from '../api';
 import {
@@ -12,6 +12,7 @@ import {
   orderSandboxes,
   purposeLine,
   queuedCountLine,
+  SANDBOX_REVEAL_EVENT,
   stateLine,
   timeLine,
 } from '../lib/sandboxRows';
@@ -33,7 +34,8 @@ const SETTLED = new Set(['STOPPED', 'CANCELLED', 'FAILED', 'PURGED']);
  * by the Background row's shared rule (docs/mocks/background-processes-row v2): one running sandbox is named; several
  * running take turns, newest first; with none running, the one that stopped last is named. While any runs, a spinner sits
  * at the right edge, after "N running" when more than one is listed; with none running there is no mark. A queued one
- * is named and marked with the running ones but counted apart: "1 running · 1 queued", or "1 queued" (§16.8). Unlike that row, a settled sandbox stays after the
+ * is named with the running ones but counted apart: "1 running · 1 queued", or "1 queued" (§16.8); with only queued ones
+ * the mark is the session list's grey Queued clock instead of the spinner, since nothing runs yet. Unlike that row, a settled sandbox stays after the
  * person's next message: the panel keeps every sandbox of the session, deleted ones too. Hidden while the session has
  * none and while the server has sandboxes off (the route is a 404).
  */
@@ -54,6 +56,27 @@ export function useSessionSandboxes(sessionId: string, enabled = true) {
 
 export function SessionSandboxesStrip({ sessionId }: { sessionId: string }) {
   const [open, setOpen] = useState(false);
+  // The sandbox a notice's `Open in Sandboxes ›` asked for: the strip opens on it and marks it for a moment.
+  const [revealed, setRevealed] = useState<string | null>(null);
+  const listRef = useRef<HTMLDivElement>(null);
+  useEffect(() => {
+    const on = (event: Event) => {
+      const id = (event as CustomEvent<{ id?: string }>).detail?.id;
+      if (!id) return;
+      setOpen(true);
+      setRevealed(id);
+    };
+    window.addEventListener(SANDBOX_REVEAL_EVENT, on);
+    return () => window.removeEventListener(SANDBOX_REVEAL_EVENT, on);
+  }, []);
+  useEffect(() => {
+    if (!revealed || !open) return;
+    const row = [...(listRef.current?.querySelectorAll<HTMLElement>('[data-sandbox-id]') ?? [])]
+      .find((el) => el.dataset.sandboxId === revealed);
+    row?.scrollIntoView({ block: 'nearest', behavior: 'smooth' });
+    const timer = window.setTimeout(() => setRevealed(null), 2000);
+    return () => window.clearTimeout(timer);
+  }, [revealed, open]);
   const toast = useToast();
   const client = useQueryClient();
   const now = useNow(30_000);
@@ -61,7 +84,12 @@ export function SessionSandboxesStrip({ sessionId }: { sessionId: string }) {
   const refresh = () => client.invalidateQueries({ queryKey: [QUERY_KEY] });
   const stop = useMutation({
     mutationFn: (id: string) => stopSandbox(id),
-    onSuccess: refresh,
+    onSuccess: () => {
+      void refresh();
+      // A stopped wait leaves the session's list row reading "Sandbox waiting for room" until it is read again: no
+      // session event follows a stop.
+      void client.invalidateQueries({ queryKey: ['sessions'] });
+    },
     onError: (error: Error) => toast.error(error.message),
   });
   // The server narrows the list to this session; an apiserver from before that parameter answers the whole account's.
@@ -72,8 +100,9 @@ export function SessionSandboxesStrip({ sessionId }: { sessionId: string }) {
   if (folded.hidden) return null;
   const { name } = folded;
   const count = queuedCountLine(rows) ?? folded.countLine;
-  // The rule names a running sandbox whenever one runs.
+  // The rule names a running sandbox whenever one runs; a queued one counts there, but only the others spin.
   const anyRunning = name.mode === 'rotate' || name.item.mark === 'running';
+  const onlyQueued = anyRunning && !rows.some((row) => row.state !== 'QUEUED' && !SETTLED.has(row.state));
   const spoken = count ?? (name.mode === 'rotate' ? name.items[0].name : name.item.name);
   return (
     <div className={`bg-tray sandbox-strip${open ? ' bg-open' : ''}`}>
@@ -92,7 +121,10 @@ export function SessionSandboxesStrip({ sessionId }: { sessionId: string }) {
         )}
         <span className="wt-spacer" />
         {!open && count && <span className="bg-tray-count">{count}</span>}
-        {!open && anyRunning && <LoadingOutlined spin className="chat-tool-status running" />}
+        {!open && anyRunning && !onlyQueued && <LoadingOutlined spin className="chat-tool-status running" />}
+        {!open && onlyQueued && (
+          <ClockCircleOutlined className="chat-tool-status queued" style={{ color: 'var(--scrollbar-hover)' }} />
+        )}
         <button
           type="button"
           className="wt-expand"
@@ -107,11 +139,12 @@ export function SessionSandboxesStrip({ sessionId }: { sessionId: string }) {
         </button>
       </div>
       {open && (
-        <div className="bg-tray-list">
+        <div className="bg-tray-list" ref={listRef}>
           {rows.map((row) => (
             <SandboxRow
               key={row.id}
               row={row}
+              revealed={row.id === revealed}
               now={now}
               onStop={() => stop.mutateAsync(row.id)}
             />
@@ -140,10 +173,12 @@ function asBackgroundItem(row: SandboxView): BackgroundRowInput {
 
 function SandboxRow({
   row,
+  revealed,
   now,
   onStop,
 }: {
   row: SandboxView;
+  revealed?: boolean;
   now: number;
   onStop: () => Promise<unknown>;
 }) {
@@ -160,7 +195,11 @@ function SandboxRow({
   const facts = [accountDiskLine(row), time].filter(Boolean).join(' · ');
   const purgedAt = row.state === 'PURGED' ? row.purgedAt : null;
   return (
-    <div className={`bg-shell sandbox-row sandbox-${row.state.toLowerCase()}`} data-sandbox-state={row.state}>
+    <div
+      className={`bg-shell sandbox-row sandbox-${row.state.toLowerCase()}${revealed ? ' is-revealed' : ''}`}
+      data-sandbox-state={row.state}
+      data-sandbox-id={row.id}
+    >
       <div className="bg-shell-head">
         {purpose ? (
           <span className="bg-shell-cmd sandbox-purpose" title={purpose}>

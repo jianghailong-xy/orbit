@@ -226,6 +226,7 @@ private fun LoginPage(
     var showsPassword by remember { mutableStateOf(false) }
     var focusedFields by remember { mutableStateOf(emptySet<String>()) }
     var serverDialog by remember { mutableStateOf(false) }
+    val passwordFocus = remember { FocusRequester() }
     val focus = LocalFocusManager.current
     val haptics = LocalHapticFeedback.current
     // While typing on a phone the keyboard takes half the screen: the brand folds into one row to keep the form above it.
@@ -259,7 +260,11 @@ private fun LoginPage(
     // Each server prefills its own remembered email; one typed by hand stays.
     LaunchedEffect(server) {
         val remembered = rememberedEmail(server)
-        if (email.text.isEmpty() || email.text == prefilled) remembered.orEmpty().let { email = TextFieldValue(it, TextRange(it.length)) }
+        if (email.text.isEmpty() || email.text == prefilled) {
+            remembered.orEmpty().let { email = TextFieldValue(it, TextRange(it.length)) }
+            // The remembered email is in: only its password is left to type (iOS LoginView, 5ddc4c93f).
+            if (!remembered.isNullOrEmpty() && password.text.isEmpty()) passwordFocus.requestFocus()
+        }
         prefilled = remembered
     }
 
@@ -284,6 +289,7 @@ private fun LoginPage(
                     LoginField(
                         label = stringResource(R.string.password), value = password, onValueChange = { password = it },
                         placeholder = stringResource(R.string.password_placeholder), onFocusChange = focusOf("password"),
+                        modifier = Modifier.focusRequester(passwordFocus),
                         keyboardOptions = KeyboardOptions(autoCorrectEnabled = false, keyboardType = KeyboardType.Password, imeAction = ImeAction.Go),
                         keyboardActions = KeyboardActions(onGo = { submit() }),
                         visualTransformation = if (showsPassword) VisualTransformation.None else PasswordVisualTransformation(),
@@ -348,7 +354,7 @@ private fun LoginHeader(compact: Boolean, openServer: () -> Unit) {
     }
 }
 
-/** The app icon, which hides the server: three taps on it, or its "Change server" action, open the Server dialog. */
+/** The app icon, which hides the server: two taps on it, or its "Change server" action, open the Server dialog. */
 @Composable
 private fun OrbitLogo(size: Dp, rings: Boolean, openServer: () -> Unit) {
     val accent = MaterialTheme.colorScheme.primary
@@ -370,12 +376,12 @@ private fun OrbitLogo(size: Dp, rings: Boolean, openServer: () -> Unit) {
                 contentDescription = label
                 customActions = listOf(CustomAccessibilityAction(changeServer) { open(); true })
             }
-            .pointerInput(Unit) { detectTripleTap { open() } },
+            .pointerInput(Unit) { detectDoubleTap { open() } },
     )
 }
 
-/** Three taps, each within the double-tap timeout of the one before (iOS `onTapGesture(count: 3)`). */
-private suspend fun PointerInputScope.detectTripleTap(onTripleTap: () -> Unit) {
+/** Two taps, the second within the double-tap timeout of the first (iOS `onTapGesture(count: 2)`). */
+private suspend fun PointerInputScope.detectDoubleTap(onDoubleTap: () -> Unit) {
     var taps = 0
     var lastUp = 0L
     awaitEachGesture {
@@ -383,9 +389,9 @@ private suspend fun PointerInputScope.detectTripleTap(onTripleTap: () -> Unit) {
         val up = waitForUpOrCancellation() ?: return@awaitEachGesture
         taps = if (taps > 0 && down.uptimeMillis - lastUp <= viewConfiguration.doubleTapTimeoutMillis) taps + 1 else 1
         lastUp = up.uptimeMillis
-        if (taps == 3) {
+        if (taps == 2) {
             taps = 0
-            onTripleTap()
+            onDoubleTap()
         }
     }
 }

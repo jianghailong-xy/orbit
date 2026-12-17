@@ -435,8 +435,8 @@ export class FakeKubeCluster {
   }
 
   /** The kubelet reports every container of a stored Pod stopped: a terminal phase it vouches for (`reason` the runner's, e.g. OOMKilled). */
-  stopPod(name: string, exitCode = 0, reason = exitCode ? 'Error' : 'Completed'): void {
-    this.mutate<Pod>('pods', name, (pod) => reportStopped(pod, exitCode, reason));
+  stopPod(name: string, exitCode = 0, reason = exitCode ? 'Error' : 'Completed', finishedAt?: Date): void {
+    this.mutate<Pod>('pods', name, (pod) => reportStopped(pod, exitCode, reason, finishedAt));
     this.settleDeletion(name);
   }
 
@@ -942,8 +942,8 @@ export class FakeKubeCluster {
 }
 
 /** The kubelet's report of every container of `pod` stopped (`reason` the runner's, e.g. OOMKilled). */
-function reportStopped(pod: Pod, exitCode: number, reason: string): void {
-  const finishedAt = new Date().toISOString();
+function reportStopped(pod: Pod, exitCode: number, reason: string, at = new Date()): void {
+  const finishedAt = at.toISOString();
   const statuses = (key: 'initContainers' | 'containers') =>
     (Array.isArray(pod.spec[key]) ? (pod.spec[key] as Array<{ name: string }>) : []).map((c) => ({
       name: c.name,

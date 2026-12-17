@@ -1,0 +1,197 @@
+<!doctype html>
+<!-- DESIGN MOCK (2026-12-16). The "Sandbox … is running" notice in a web conversation.
+     Hand-drawn with the production tokens and the .orbitwake / .bgwake rules from src/web/src/index.css;
+     the notice text is the one sandbox-sweep.ts wrote in the owner's screenshot. Render with render.mjs. -->
+<html lang="en">
+<meta charset="utf-8">
+<title>Sandbox running notice — board</title>
+<style>
+  :root {
+    --bg-hover: #f5f6f7; --border: #dee0e3; --border-subtle: #eceef1;
+    --text-1: #1f2329; --text-2: #646a73; --text-3: #8f959e; --text-4: #a8acb3;
+    --success-solid: #2ea121; --bg-raised: #ffffff; --fill-inset: rgba(0,0,0,.05); --bg-sunken: #f7f8fa;
+    --mono: "JetBrains Mono", "DejaVu Sans Mono", monospace;
+  }
+  * { box-sizing: border-box; }
+  body { margin: 0; background: #e9e9ee; }
+  .board { padding: 28px; width: 1600px; color: #16161a; font: 15px/1.6 "Inter", sans-serif; -webkit-font-smoothing: antialiased; }
+  .part { background: #f7f7f9; border-radius: 22px; padding: 28px 30px 30px; }
+  .part + .part { margin-top: 28px; }
+  h1 { font-size: 26px; line-height: 1.3; margin: 0 0 6px; }
+  h2 { font-size: 20px; line-height: 1.35; margin: 0 0 6px; }
+  .lede { color: #4d4d56; margin: 0 0 20px; }
+  .row { display: flex; gap: 28px; align-items: flex-start; }
+  .col { flex: 1 1 0; min-width: 0; }
+  .tag { display: inline-block; font-weight: 600; font-size: 13px; line-height: 1; padding: 6px 10px; border-radius: 7px; margin-bottom: 10px; }
+  .tag.now { background: #fde8e8; color: #b42318; }
+  .tag.built { background: #e8eefc; color: #1d4ed8; }
+  .tag.new { background: #dcfae6; color: #067647; }
+  .cap { color: #4d4d56; margin: 10px 2px 0; font-size: 14px; }
+  .cap b { color: #16161a; }
+  code { font: 12.5px var(--mono); background: #e4e4ea; border-radius: 4px; padding: 1px 5px; }
+  ul.cap { padding-left: 20px; } ul.cap li + li { margin-top: 4px; }
+
+  /* A slice of the conversation. */
+  .chat { background: #fff; border: 1px solid #d9d9e0; border-radius: 12px; padding: 18px 20px; font: 14px/1.6 "Inter", sans-serif; color: var(--text-1); }
+  .assistant { margin: 0; color: var(--text-1); }
+  .assistant.dim { color: var(--text-2); }
+  .bubble-wrap { display: flex; flex-direction: column; align-items: flex-end; margin: 10px 0; }
+  .bubble { max-width: 92%; background: #eaf0fd; border-radius: 14px; padding: 10px 14px; overflow-wrap: anywhere; }
+  .bubble-meta { font-size: 12px; color: var(--text-3); margin-top: 4px; }
+
+  /* The production card (.orbitwake over .bgwake). */
+  .orbitwake { margin: 10px 0; font-size: 13px; color: var(--text-3); }
+  .fold { border: 1px solid var(--border); border-radius: 10px; background: var(--bg-hover); overflow: hidden; }
+  .line { display: flex; align-items: center; gap: 7px; padding: 8px 12px; min-width: 0; }
+  .mark { flex: none; color: var(--success-solid); display: inline-flex; }
+  .title { flex: none; color: var(--text-1); font-weight: 600; }
+  .sep { flex: none; color: var(--text-4); }
+  .name { flex: 1 1 auto; min-width: 0; color: var(--text-2); white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+  .trail { display: inline-flex; align-items: center; gap: 8px; flex: none; margin-left: auto; font-size: 12px; }
+  .caret { color: var(--text-4); font-size: 10px; display: inline-block; }
+  .open .caret { transform: rotate(90deg); }
+  .waited { flex: none; font-size: 11.5px; color: var(--text-2); background: rgba(0,0,0,.05); border-radius: 5px; padding: 0 6px; }
+  .body { padding: 10px 12px; border-top: 1px solid var(--border-subtle); background: var(--bg-raised); font-size: 12px; }
+  dl { display: flex; flex-direction: column; gap: 5px; margin: 0 0 8px; }
+  .fact { display: grid; grid-template-columns: 100px 1fr; column-gap: 12px; align-items: baseline; font-size: 12.5px; line-height: 1.45; }
+  dt { color: var(--text-3); font-weight: 500; }
+  dd { margin: 0; color: var(--text-1); overflow-wrap: anywhere; }
+  dd.mono { font: 11.5px var(--mono); }
+  dd .soft { color: var(--text-3); font-family: "Inter", sans-serif; font-size: 12.5px; }
+  .raw summary { color: var(--text-2); list-style: none; }
+  .raw pre { margin: 6px 0 0; padding: 8px; border-radius: 6px; background: var(--fill-inset); font: 11px/1.5 var(--mono); white-space: pre-wrap; word-break: break-word; color: var(--text-1); }
+  .link { color: #3370ff; font-family: "Inter", sans-serif; font-size: 12.5px; margin-left: 10px; }
+  .copy { color: var(--text-3); margin-left: 6px; font-size: 12px; }
+  .hl { outline: 2px solid #12b76a; outline-offset: 1px; border-radius: 4px; }
+
+  table { border-collapse: collapse; width: 100%; font-size: 13.5px; }
+  th { text-align: left; font-size: 13px; color: #4d4d56; font-weight: 600; padding: 0 12px 8px 0; border-bottom: 1px solid #d9d9e0; }
+  td { padding: 9px 12px 9px 0; border-bottom: 1px solid #ececf1; vertical-align: top; }
+  td.txt { font: 12px/1.55 var(--mono); overflow-wrap: anywhere; }
+  del { color: #b42318; } ins { color: #067647; text-decoration: none; background: #dcfae6; }
+</style>
+
+<div class="board">
+
+<section class="part">
+  <h1>"Sandbox … is running": a one-line notice, not your message</h1>
+  <p class="lede">The agent still gets the full text. Only how the web draws it changes, and the text loses its duplicated digest.</p>
+  <div class="row">
+    <div class="col" style="flex:0 0 470px">
+      <span class="tag now">Your screenshot</span>
+      <div class="chat">
+        <p class="assistant dim">Creating a sandbox to run the full test suite…</p>
+        <div class="bubble-wrap">
+          <div class="bubble">Sandbox 5NGGsKsrfBiukDGWGjLTcY is running, 10.66.0.3:30500/orbit-sandbox@sha256:68ecb629791cf3df178edeb8b9dd4b5254b988b6aacaaeb24f615e850eec8577 (sha256:68ecb629791cf3df178edeb8b9dd4b5254b988b6aacaaeb24f615e850eec8577), until 2026-12-16T10:35:15.415Z. It waited 27 s for room.</div>
+          <div class="bubble-meta">⧉ &nbsp;1m ago</div>
+        </div>
+        <p class="assistant">The sandbox is up. Running the suite there now.</p>
+      </div>
+      <ul class="cap">
+        <li><b>On your side, in your blue,</b> as if you had typed it.</li>
+        <li>Four lines of internal registry address, the digest twice, and a UTC timestamp.</li>
+      </ul>
+    </div>
+
+    <div class="col">
+      <div>
+      <span class="tag built">Already in the web since 12-07 (your build doesn't show it)</span>
+      <div class="chat">
+        <p class="assistant dim">Creating a sandbox to run the full test suite…</p>
+        <div class="orbitwake"><div class="fold"><div class="line">
+          <span class="mark">☁</span><span class="title">Sandbox running</span><span class="sep">·</span>
+          <span class="name">orbit-sandbox · until 6:35 PM</span>
+          <span class="trail"><span>1m ago</span><span>Details <span class="caret">›</span></span></span>
+        </div></div></div>
+        <p class="assistant">The sandbox is up. Running the suite there now.</p>
+      </div>
+      <ul class="cap">
+        <li>A line on the agent's side; the conversation stays readable.</li>
+        <li>But the 27 s wait only appears after you open Details, and the line gives no way to get to the sandbox.</li>
+      </ul>
+      </div>
+      <div style="margin-top:22px">
+      <span class="tag new">Proposed</span>
+      <div class="chat">
+        <p class="assistant dim">Creating a sandbox to run the full test suite…</p>
+        <div class="orbitwake"><div class="fold"><div class="line">
+          <span class="mark">☁</span><span class="title">Sandbox running</span><span class="sep">·</span>
+          <span class="name">orbit-sandbox · until 6:35 PM</span>
+          <span class="waited hl">waited 27 s</span>
+          <span class="trail"><span>1m ago</span><span>Details <span class="caret">›</span></span></span>
+        </div></div></div>
+        <p class="assistant">The sandbox is up. Running the suite there now.</p>
+      </div>
+      <ul class="cap">
+        <li><b>The wait shows on the line</b> when there was one: it's why the agent paused. With no wait, the line is the same as the one already built.</li>
+      </ul>
+      </div>
+    </div>
+  </div>
+</section>
+
+<section class="part">
+  <h2>Opened</h2>
+  <p class="lede">Clicking the line opens the fields first, with the agent's original text folded below them.</p>
+  <div class="row">
+    <div class="col">
+      <span class="tag built">Already built</span>
+      <div class="chat">
+        <div class="orbitwake"><div class="fold open"><div class="line">
+          <span class="mark">☁</span><span class="title">Sandbox running</span><span class="sep">·</span>
+          <span class="name">orbit-sandbox · until 6:35 PM</span>
+          <span class="trail"><span>1m ago</span><span>Details <span class="caret">›</span></span></span>
+        </div>
+        <div class="body">
+          <dl>
+            <div class="fact"><dt>Image</dt><dd class="mono">orbit-sandbox</dd></div>
+            <div class="fact"><dt>Runs until</dt><dd>6:35 PM</dd></div>
+            <div class="fact"><dt>Waited</dt><dd>27 s for room</dd></div>
+            <div class="fact"><dt>Sandbox</dt><dd class="mono">5NGGsKsrfBiukDGWGjLTcY</dd></div>
+          </dl>
+          <details class="raw"><summary>› What the agent read</summary></details>
+        </div></div></div>
+      </div>
+    </div>
+
+    <div class="col">
+      <span class="tag new">Proposed</span>
+      <div class="chat">
+        <div class="orbitwake"><div class="fold open"><div class="line">
+          <span class="mark">☁</span><span class="title">Sandbox running</span><span class="sep">·</span>
+          <span class="name">orbit-sandbox · until 6:35 PM</span>
+          <span class="waited">waited 27 s</span>
+          <span class="trail"><span>1m ago</span><span>Details <span class="caret">›</span></span></span>
+        </div>
+        <div class="body">
+          <dl>
+            <div class="fact"><dt>Runs until</dt><dd><span class="hl">6:35 PM, in 7 h 59 min</span></dd></div>
+            <div class="fact"><dt>Waited</dt><dd><span class="hl">27 s for room on Orbit Cloud</span></dd></div>
+            <div class="fact"><dt>Image</dt><dd class="mono">orbit-sandbox <span class="soft hl">sha256:68ecb629…</span></dd></div>
+            <div class="fact"><dt>Sandbox</dt><dd class="mono">5NGGsKsrfBiukDGWGjLTcY<span class="copy hl">⧉</span><span class="link hl">Open in Sandboxes ›</span></dd></div>
+          </dl>
+          <details class="raw"><summary>› What the agent read</summary></details>
+        </div></div></div>
+      </div>
+      <ul class="cap">
+        <li><b>Runs until</b> adds how long is left, so you don't have to work it out from the time.</li>
+        <li><b>Image</b> keeps a short digest, so it's still clear exactly which build ran.</li>
+        <li><b>Sandbox</b>: copy the ID, or open it in the session's Sandboxes panel to extend or stop it. The notice doesn't get buttons of its own, because it's a record of something that happened.</li>
+      </ul>
+    </div>
+  </div>
+</section>
+
+<section class="part">
+  <h2>What the agent reads (server, sandbox-sweep.ts)</h2>
+  <p class="lede">The image reference already pins the digest, so the bracketed copy goes. Nothing else in the text changes, and nor does what the line is drawn from.</p>
+  <table>
+    <tr><th style="width:90px"></th><th>Text</th></tr>
+    <tr><td>Today</td><td class="txt">Sandbox 5NGGsKsrfBiukDGWGjLTcY is running, 10.66.0.3:30500/orbit-sandbox@sha256:68ecb629…8577 <del>(sha256:68ecb629…8577)</del>, until 2026-12-16T10:35:15.415Z. It waited 27 s for room.</td></tr>
+    <tr><td>Proposed</td><td class="txt">Sandbox 5NGGsKsrfBiukDGWGjLTcY is running, 10.66.0.3:30500/orbit-sandbox@sha256:68ecb629…8577, until 2026-12-16T10:35:15.415Z. It waited 27 s for room.</td></tr>
+  </table>
+  <p class="cap">The bracketed digest is still written when the image was referenced by a tag (for example <code>…/orbit-sandbox:latest</code>): there it's the only record of which build ran.</p>
+</section>
+
+</div>
+</html>

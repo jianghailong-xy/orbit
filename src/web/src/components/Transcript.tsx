@@ -110,6 +110,7 @@ import { Button } from './ui/Button';
 import { Dialog } from './ui/Dialog';
 import {
   FilePreviewBody,
+  MissingStylesNote,
   previewFileKind,
   savePreviewFile,
   usePreviewFile,
@@ -143,6 +144,8 @@ import {
 } from './SubagentCardEnd';
 import { OrbitEventLine, orbitWrittenName } from './OrbitEventLine';
 import { orbitWrittenTone, parseOrbitWrittenNotice, type SandboxLiveStatus } from '../lib/orbitWrittenNotice';
+import { SANDBOX_REVEAL_EVENT } from '../lib/sandboxRows';
+import { useNow } from './WatchParts';
 import { routeId } from '../lib/idCodec';
 import { decisionReceiptTime } from './EvidenceDecisionCard';
 import { LandingFixCard } from './LandingFixCard';
@@ -439,6 +442,13 @@ function OrbitWrittenNoticeLine({
   queued?: ReactNode;
 }) {
   const sandboxes = useContext(SessionSandboxesCtx);
+  const now = useNow(60_000);
+  // A notice names its sandbox by the id the agent was told, the list by its public id.
+  const listedId = (id: string): string | undefined => {
+    if (sandboxes.has(id)) return id;
+    const normalized = routeId(id);
+    return normalized && sandboxes.has(normalized) ? normalized : undefined;
+  };
   const parsed = parseOrbitWrittenNotice(
     text,
     (iso) => {
@@ -447,12 +457,11 @@ function OrbitWrittenNoticeLine({
     },
     sandboxes.size > 0
       ? (id) => {
-          const direct = sandboxes.get(id);
-          if (direct) return direct;
-          const normalized = routeId(id);
-          return normalized && normalized !== id ? sandboxes.get(normalized) : undefined;
+          const listed = listedId(id);
+          return listed ? sandboxes.get(listed) : undefined;
         }
       : undefined,
+    now,
   );
   const fallbackName = parsed ? undefined : orbitWrittenName(text);
   return (
@@ -463,6 +472,11 @@ function OrbitWrittenNoticeLine({
       tone={parsed ? parsed.tone : orbitWrittenTone(fallbackName!)}
       kind={parsed ? parsed.kind : 'orbit'}
       facts={parsed?.facts}
+      badge={parsed?.badge}
+      openSandbox={(id) => {
+        const listed = listedId(id);
+        return listed ? () => window.dispatchEvent(new CustomEvent(SANDBOX_REVEAL_EVENT, { detail: { id: listed } })) : undefined;
+      }}
       seq={seq}
       ts={ts}
       undelivered={undelivered}
@@ -659,6 +673,13 @@ export interface SteerWithdrawHandle {
 export const TurnStatusFootCtx = createContext<{ seq: number; tag: ReactNode; running?: boolean } | null>(null);
 
 export const SteerWithdrawCtx = createContext<SteerWithdrawHandle | null>(null);
+
+/**
+ * Take back a message the server accepted as the next turn while its runner's echo has not come: the
+ * bubble stands in the transcript, and its queue row with it, so the bubble offers the queue's Cancel.
+ * Keyed by turn id. The server refuses once a runner has taken the turn. WorkspaceView supplies it.
+ */
+export const AcceptedTurnCancelCtx = createContext<ReadonlyMap<string, () => void> | null>(null);
 
 /** Quote a message from the transcript into the composer (project 3504qZwKVUy7ccEQYo3HR, D1). Null when the host
  *  does not offer message quoting (the owner's view and public links keep their existing transcript unchanged). */
@@ -4026,6 +4047,7 @@ function UserBubble({ node, queued }: { node: TextNode; queued?: ReactNode }) {
   // A queued turn's held tag, or a running turn's "Running · over limit": both end the bubble's own meta row,
   // so the tag sits right under the message rather than on a second row below its (hover-only) copy and time.
   const held = foot && !queued && foot.seq === node.seq ? foot.tag : null;
+  const acceptedCancels = useContext(AcceptedTurnCancelCtx);
   const onReply = useContext(TranscriptReplyCtx);
   const [copied, setCopied] = useState(false);
   // The "Copied" reset is cancelled when this goes, so it never updates a component that is gone.
@@ -4126,6 +4148,11 @@ function UserBubble({ node, queued }: { node: TextNode; queued?: ReactNode }) {
     ) : node.steer ? (
       <SteerState node={node} typed={typed} />
     ) : null;
+  // Accepted and not echoed yet: shown with copy and time, so a message that lands at once does not flash it.
+  // A failed translation's foot carries its own Cancel.
+  const cancelAccepted = !queued && !held && !status && translation?.state !== 'FAILED' && node.turnId
+    ? acceptedCancels?.get(node.turnId)
+    : undefined;
   return (
     <div className="chat-user-wrap">
       {node.externalSender && <div className="chat-user-from">{externalSenderLabel(node.externalSender)}</div>}
@@ -4153,7 +4180,7 @@ function UserBubble({ node, queued }: { node: TextNode; queued?: ReactNode }) {
             : `Show ${(typed.length - USER_BUBBLE_TRUNCATE).toLocaleString()} more characters`}
         </button>
       )}
-      {(typed || status || held || translationFoot) && (
+      {(typed || status || held || translationFoot || cancelAccepted) && (
         // A failed translation's line says why and can wrap (frame 7): the row then grows below the bubble.
         <div className={translation?.state === 'FAILED' ? 'chat-user-meta has-failure-foot' : 'chat-user-meta'}>
           {/* A delivered translation's flip opens the row; copy and the time stay together at its
@@ -4191,6 +4218,14 @@ function UserBubble({ node, queued }: { node: TextNode; queued?: ReactNode }) {
           {!flipFoot && translationFoot}
           {status}
           {held}
+          {cancelAccepted && (
+            <>
+              {((typed && node.ts) || (!flipFoot && translationFoot)) && <span className="chat-meta-sep">·</span>}
+              <button type="button" className="chat-accepted-cancel" onClick={cancelAccepted}>
+                Cancel
+              </button>
+            </>
+          )}
         </div>
       )}
     </div>
@@ -5270,6 +5305,7 @@ function PreviewFileChip({
           </Button>
         }
       >
+        {data != null && <MissingStylesNote data={data} className="chat-html-preview-styles-note" />}
         {data != null ? (
           <FilePreviewBody
             name={name}
@@ -5522,11 +5558,12 @@ function TranslatedReply({ node }: { node: TextNode }) {
   const [shownOriginal, flip] = useShownOriginal(replyTranslationKey(node.seq));
   const translation = node.replyTranslation;
   // "Show both languages": the translation on top, the English the agent wrote under it; no flip.
-  // "Hide original" leaves the translation alone, per message and never persisted.
+  // "Hide original" leaves the translation alone and "Hide translation" (the flip's key) the
+  // original alone, per message and never persisted (docs/mocks/translation-original-only).
   const bilingualOn = useContext(TranslationCtx)?.bilingual === true && translation?.text !== undefined;
   const [originalHidden, toggleHidden] = useShownOriginal(replyOriginalHiddenKey(node.seq));
-  const bilingual = bilingualOn && !originalHidden;
-  const flipped = shownOriginal && !bilingualOn;
+  const bilingual = bilingualOn && !originalHidden && !shownOriginal;
+  const flipped = shownOriginal;
   const translated = translation?.text !== undefined && !flipped ? translation.text : node.text;
   const pending = !translation && node.awaitsTranslation;
   // Block by block when the two texts pair (03-interleaved.png); whole, as before, when they do not.
@@ -5540,7 +5577,7 @@ function TranslatedReply({ node }: { node: TextNode }) {
     <ReplyTranslationFoot
       translation={translation}
       seq={node.seq}
-      flipped={false}
+      flipped={flipped}
       onFlip={flip}
       originalHidden={originalHidden}
       onHideOriginal={toggleHidden}

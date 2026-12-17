@@ -2,6 +2,7 @@ import { sessionWorkspaceMachineIdSql } from '../common/session-workspace-machin
 import { HttpException, Injectable, Logger, Optional } from '@nestjs/common';
 import { CreatorType, Prisma } from '@prisma/client';
 import {
+  IntegrationCheckBaselineRun,
   IntegrationCheckResult,
   IntegrationCheckSpec,
   IntegrationJobCommand,
@@ -170,6 +171,7 @@ import {
   assertLandTreePreconditions,
   isCandidateJobKind,
 } from '../projects/landing-candidate';
+import { recordRetiredCandidateRefsDeletedInTx, retiredCandidateRefsFor } from '../projects/landing-candidate-ref-cleanup';
 import { writeCandidateLandedReceiptsInTx } from '../projects/landing-candidate-receipts';
 import type { CandidateJobSettledEvent } from '../projects/landing-candidate.service';
 
@@ -727,8 +729,11 @@ async function readCandidateCommandFields(
     select: {
       id: true,
       projectId: true,
+      ownerId: true,
+      codebaseId: true,
       candidateRef: true,
       sourceCommits: true,
+      baseSha: true,
       candidateCommitSha: true,
       candidateTreeSha: true,
     },
@@ -741,11 +746,22 @@ async function readCandidateCommandFields(
   if (row.kind === 'PREPARE_CANDIDATE' && Array.isArray(candidate.sourceCommits)) {
     out.candidateSourceCommits = candidate.sourceCommits as IntegrationJobCommand['candidateSourceCommits'];
   }
+  if (row.kind === 'PREPARE_CANDIDATE') {
+    // Holding refs of this codebase's candidates that settled without landing (migration 2308).
+    const retired = await retiredCandidateRefsFor(prisma, {
+      ownerId: candidate.ownerId,
+      codebaseId: candidate.codebaseId,
+      excludeCandidateId: candidate.id,
+    });
+    if (retired.length > 0) out.retiredCandidateRefs = retired;
+  }
   if (row.kind === 'LANDING_STEP_SHELL' || row.kind === 'LAND_CANDIDATE') {
     if (candidate.candidateCommitSha) out.candidateCommitSha = candidate.candidateCommitSha;
     if (candidate.candidateTreeSha) out.candidateTreeSha = candidate.candidateTreeSha;
   }
   if (row.kind === 'LANDING_STEP_SHELL') {
+    // §3.1: a step whose command fails is run again on the base's tree under the candidate HEAD.
+    if (candidate.baseSha) out.baselineSha = candidate.baseSha;
     const step = await prisma.projectLandingPlanStep.findFirst({
       where: { integrationJobId: row.id },
       select: { id: true, name: true, spec: true },
@@ -2900,6 +2916,16 @@ export async function applyIntegrationJobResult(
         });
       }
 
+      if (job.kind === 'PREPARE_CANDIDATE') {
+        await recordRetiredCandidateRefsDeletedInTx(tx, {
+          ownerId: job.ownerId,
+          codebaseId: job.codebaseId,
+          jobId: job.id,
+          refs: body.retiredCandidateRefsDeleted,
+          now,
+        });
+      }
+
       const preparedDiff = job.kind === 'PREPARE_CANDIDATE' && state === 'READY'
         ? sanitizePreparedCandidateDiff(body)
         : null;
@@ -4935,5 +4961,19 @@ function clipChecks(checks: IntegrationCheckResult[]): IntegrationCheckResult[] 
   return checks.slice(0, 8).map((check) => ({
     ...check,
     outputTail: typeof check.outputTail === 'string' ? clipCheckTail(check.outputTail) : '',
+    ...(check.baseline && typeof check.baseline === 'object'
+      ? { baseline: clipBaselineRun(check.baseline) }
+      : {}),
   }));
+}
+
+/** A baseline run (§3.1) is held to what its check is: the tail clipped and redacted, the error clipped. */
+function clipBaselineRun(run: IntegrationCheckBaselineRun): IntegrationCheckBaselineRun {
+  return {
+    baseSha: typeof run.baseSha === 'string' ? run.baseSha.slice(0, 64) : '',
+    ...(typeof run.exitCode === 'number' && Number.isInteger(run.exitCode) ? { exitCode: run.exitCode } : {}),
+    ...(typeof run.durationMs === 'number' && Number.isFinite(run.durationMs) ? { durationMs: run.durationMs } : {}),
+    ...(typeof run.outputTail === 'string' ? { outputTail: clipCheckTail(run.outputTail) } : {}),
+    ...(typeof run.error === 'string' ? { error: redactCheckOutput(run.error).slice(0, 1_000) } : {}),
+  };
 }

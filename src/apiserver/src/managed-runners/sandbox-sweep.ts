@@ -341,7 +341,7 @@ export class SandboxSweep {
       const seed = row.seedFailure ? ` Its checkout was not copied in: ${row.seedFailure}` : row.seedRequested ? ' Its checkout is in /work.' : '';
       const waited = row.queuedMs > 0 ? ` It waited ${spokenWait(row.queuedMs)} for room.` : '';
       await this.tell(row, `running:${row.runStartedAt?.getTime() ?? 0}`,
-        `Sandbox ${uuidToBase62(row.id)} is running, ${row.imageRef}${row.imageDigest ? ` (${row.imageDigest})` : ''}, until ${row.stopsAt?.toISOString() ?? 'its TTL'}.${seed}${waited}`);
+        `Sandbox ${uuidToBase62(row.id)} is running, ${runningImage(row.imageRef, row.imageDigest)}, until ${row.stopsAt?.toISOString() ?? 'its TTL'}.${seed}${waited}`);
     } else if (event === 'QUEUED') {
       if (row.state !== 'QUEUED') return;
       await this.tell(row, `queued:${row.requestedAt.getTime()}`, queuedNotice(uuidToBase62(row.id), await this.lifecycle.queuePosition(row)));
@@ -454,6 +454,15 @@ export function stoppedNotice(row: Pick<ManagedSandbox, 'id' | 'kind' | 'stopRea
     next = ephemeral ? `${kept} Create a new one to continue; it starts from a clean image.` : `${kept} sandbox_wake starts it again.`;
   }
   return `${name} stopped unexpectedly (${row.stopReason ?? 'LOST'}).${why} ${next}`;
+}
+
+/**
+ * The image a running notice names: its reference, and the digest it resolved to when the reference does not
+ * already pin it. A reference by tag needs the digest to say which build ran; one by digest says it once.
+ */
+export function runningImage(imageRef: string, imageDigest: string | null): string {
+  if (!imageDigest || imageRef.endsWith(`@${imageDigest}`)) return imageRef;
+  return `${imageRef} (${imageDigest})`;
 }
 
 function minutesUntil(at: Date, now: Date): string {

@@ -42,6 +42,7 @@ func managedTmpIn(t *testing.T, home string) string {
 	must(t, os.WriteFile(filepath.Join(tmp, "go-build1", "b001", "a.out"), []byte("binary"), 0o700))
 	must(t, os.WriteFile(filepath.Join(tmp, "scratch.txt"), []byte("left"), 0o600))
 	must(t, os.MkdirAll(filepath.Join(tmp, ".X11-unix"), 0o700))
+	noChildProcesses(t)
 	previous := managedTmpDir
 	managedTmpDir = tmp
 	t.Cleanup(func() { managedTmpDir = previous })
@@ -79,9 +80,9 @@ func TestStartupVolumeGateHoldsUntilEveryPieceEnds(t *testing.T) {
 
 // A managed runner's start does not wait for its volume check or the emptying of its /tmp: both are started and the
 // start goes on at once, with /tmp already empty of what the container before left (moved aside, its removal still
-// running). Held back, neither has ended, and what makes a session's checkout waits for them: it is neither made
-// beside the check nor refused for a branch the check is about to restore. Released, both run to the end, repair and
-// remove what they always did, and say so.
+// running). Held back, neither has ended, and what makes a session's checkout waits for the check of its own
+// repository: it is neither made beside that check nor refused for a branch the check is about to restore. Released,
+// both run to the end, repair and remove what they always did, and say so.
 func TestManagedStartGoesOnWhileTheVolumeWorkRunsAndCheckoutsWaitForIt(t *testing.T) {
 	withManagedInstance(t, "4", testManagedPodUID)
 	v := newManagedVolume(t)
@@ -147,15 +148,17 @@ func TestManagedStartGoesOnWhileTheVolumeWorkRunsAndCheckoutsWaitForIt(t *testin
 	for _, want := range []string{
 		"1 stale lock files removed, 1 branches restored, 0 checkouts damaged",
 		"temporary directory " + tmp + " emptied at start: removed 3 entries (3 moved aside in ",
-		"session sess-2's checkout waits for the startup volume check and /tmp emptying",
+		"session sess-2's checkout waits for the volume check of its own repository and checkouts",
 		"startup volume work finished",
 	} {
 		if !strings.Contains(logs, want) {
 			t.Errorf("the log does not say %q:\n%s", want, logs)
 		}
 	}
-	if strings.Index(logs, "startup volume work finished") > strings.Index(logs, "session sess-2's checkout waited") {
-		t.Errorf("the session's checkout went ahead before the startup volume work had finished:\n%s", logs)
+	// It waits for the check of its own repository only, not for the whole startup volume work
+	// (TestVolumeCheckLetsAReclaimedSessionUseItsCheckoutBeforeTheWholeScanEnds).
+	if !strings.Contains(logs, "session sess-2's checkout waited ") {
+		t.Errorf("the session's checkout did not wait for the volume check of its own repository:\n%s", logs)
 	}
 }
 
@@ -253,18 +256,19 @@ func TestCheckoutConsumersWaitForTheStartupVolumeWork(t *testing.T) {
 	}
 }
 
-// The wiring in runLoop: the volume work is started once the jobs the process before handed on are adopted, before the
-// link, and nothing between the two waits for it; cmdRun no longer runs the volume check before runLoop.
+// The wiring in runLoop: the volume work is started once the start's reads are (startStartupReads), before the link, and
+// nothing between the two waits for either; cmdRun no longer runs the volume check before runLoop.
 func TestRunLoopStartsTheVolumeWorkWithoutWaitingForIt(t *testing.T) {
 	body := runLoopSource(t)
-	adopt := strings.Index(body, "pool.adoptRecordedJobs()")
+	adopt := strings.Index(body, "startupReads := startStartupReads(pool, secrets)")
 	start := strings.Index(body, "startManagedVolumeWork(pool)")
-	link := strings.Index(body, "stopLink := startLink(t)")
+	link := strings.Index(body, "startLink(t)")
 	beat := strings.Index(body, "close(startupBeatDone)")
 	if adopt < 0 || start < adopt || link < start || beat < link {
 		t.Fatal("the volume work is not started between adopting handed-on jobs and the link")
 	}
-	for _, wait := range []string{"startupVolume.wait(", "recoverManagedRepositories()", "sweepTmp("} {
+	for _, wait := range []string{"startupVolume.wait(", "recoverManagedRepositories()", "sweepTmp(",
+		"pool.adoptRecordedJobs()", "pruneAntigravityTokenCopies()", "secrets.startup()"} {
 		if i := strings.Index(body[:beat], wait); i >= 0 {
 			t.Errorf("runLoop calls %s before its first heartbeat", wait)
 		}

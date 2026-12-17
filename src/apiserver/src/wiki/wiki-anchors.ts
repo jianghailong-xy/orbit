@@ -354,6 +354,26 @@ export function rebaselinedAnchors(anchors: readonly WikiAnchor[]): { anchors: W
   return { anchors: kept, changed };
 }
 
+/**
+ * A confirmed entry's anchors once a keep repairs the file reference the anchor check found gone (contract
+ * `reviewModes.challenge.triage.repair`): each missing anchor pointed at the one file the evidence found its lines in
+ * now, or else dropped, and — were none left — the file the keep quoted as it is now. Null when that leaves no anchor.
+ */
+export function repairedAnchors(anchors: readonly WikiAnchor[], found: { moved: Record<string, string[]>; quoted: string[] }): WikiAnchor[] | null {
+  const kept: WikiAnchor[] = [];
+  const same = (one: WikiAnchor, other: WikiAnchor) => JSON.stringify(anchorsWithoutChecks([one])) === JSON.stringify(anchorsWithoutChecks([other]));
+  const add = (anchor: WikiAnchor) => { if (!kept.some((one) => same(one, anchor))) kept.push(anchor); };
+  for (const anchor of anchors) {
+    if (anchor.check?.state !== 'missing') add(anchor);
+    else if (anchor.type === 'path' || anchor.type === 'symbol') {
+      const to = found.moved[anchor.path] ?? [];
+      if (to.length === 1) add(anchor.type === 'path' ? { type: 'path', path: to[0]! } : { type: 'symbol', path: to[0]!, symbol: anchor.symbol });
+    }
+  }
+  if (kept.length === 0 && found.quoted.length > 0) kept.push({ type: 'path', path: found.quoted[0]! });
+  return kept.length > 0 ? kept : null;
+}
+
 /** Anchors as a revision stores them and a proposer writes them: without the server's last check. */
 export function anchorsWithoutChecks(anchors: unknown): WikiAnchorInput[] {
   return storedAnchors(anchors).map((anchor) => {
@@ -372,7 +392,7 @@ export function anchorChallengeReason(anchors: readonly WikiAnchor[], ref: strin
     .map((anchor) => `${describeAnchor(anchor)} ${anchor.check?.state === 'changed' ? 'has changed' : 'is missing'}`);
   const where = source === 'folder' ? `the repository's folder at tree ${ref}` : `the repository's default branch at ${ref}`;
   const text = `Anchor re-verification on ${where}: ${broken.join('; ')}. `
-    + 'Agents stop getting this entry until it is re-confirmed, amended or retired.';
+    + 'Quarantined from default search for machine entries (or shown with a warning if confirmed) until it is re-confirmed, amended or retired.';
   const chars = [...text];
   return chars.length <= WIKI_LIMITS.fieldTextMaxChars ? text : `${chars.slice(0, WIKI_LIMITS.fieldTextMaxChars - 1).join('')}…`;
 }

@@ -95,8 +95,10 @@ The only way out today is **Always allow** on the card. What it writes differs b
 | Weakness | a prefix does not bound arguments; a command that runs repository code is as wide as the repository (§10) | the measured case needs the network (`git fetch`, `npm view`, `curl`) and a commit writes outside the worktree (the shared `.git`, `codex_auto_policy.go:30-36`); "network on" is all or nothing | keeps failure modes 1, 5 and 6 |
 
 A fourth, rejected without a column: run editing schedules in the engine's Auto mode. `derivePermissionSemantics`
-reports `unapproved: 'allow'` for it on every engine, and on Kimi, OpenCode and Antigravity "nothing is reviewed"
-(`permissionSemantics.ts:73-90`). The card's promise would rest on a classifier that three engines do not have.
+reports `unapproved: 'allow'` for it on every engine, and on Kimi and OpenCode "nothing is reviewed"
+(`permissionSemantics.ts:73-95`). The card's promise would rest on a classifier that two engines do not have.
+(When this was written Antigravity's Auto reviewed nothing either; it later ran agy's accept-edits plus Orbit's own
+routine-command review, and since 2026-12-16 its Auto allows every shell command unasked, as Claude's does.)
 
 **Recommended: A, with B added later as a second wall on the engines that have a sandbox (§13, P4).** A is the only
 one that answers "what exactly is pre-approved" in words the owner can read before pressing, and the only one that

@@ -1,6 +1,7 @@
 package io.orbitd.android.cards
 
 import androidx.compose.foundation.BorderStroke
+import androidx.compose.foundation.background
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.layout.*
 import androidx.compose.foundation.shape.RoundedCornerShape
@@ -11,11 +12,16 @@ import androidx.compose.runtime.saveable.rememberSaveable
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.rotate
+import androidx.compose.ui.platform.LocalClipboardManager
 import androidx.compose.ui.platform.testTag
 import androidx.compose.ui.res.painterResource
 import androidx.compose.ui.semantics.Role
 import androidx.compose.ui.semantics.clearAndSetSemantics
 import androidx.compose.ui.semantics.testTag
+import androidx.compose.ui.text.AnnotatedString
+import androidx.compose.ui.text.SpanStyle
+import androidx.compose.ui.text.buildAnnotatedString
+import androidx.compose.ui.text.withStyle
 import androidx.compose.ui.text.font.FontFamily
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextOverflow
@@ -28,6 +34,7 @@ import io.orbitd.android.core.cards.OrbitEventKind
 import io.orbitd.android.core.cards.OrbitEventTone
 import io.orbitd.android.reader.describeNote
 import io.orbitd.android.ui.LocalOrbitColors
+import kotlinx.coroutines.delay
 
 /**
  * A turn Orbit opened whose note is a block no dedicated line knows ([OrbitEvent]), or a turn Orbit wrote in prose (`authoredByOrbit`)
@@ -46,6 +53,10 @@ internal fun OrbitEventLine(
     tone: OrbitEventTone = OrbitEventTone.NEUTRAL,
     kind: OrbitEventKind = OrbitEventKind.ORBIT,
     facts: List<OrbitEventFact> = emptyList(),
+    /** A short tag on the line after its name (`waited 27 s`). */
+    badge: String? = null,
+    /** How to open a fact's sandbox in the session's Sandboxes: null for one the session does not list. */
+    openSandbox: (String) -> (() -> Unit)? = { null },
 ) {
     val hasFacts = facts.isNotEmpty()
     var open by rememberSaveable(note) { mutableStateOf(false) }
@@ -96,6 +107,10 @@ internal fun OrbitEventLine(
     }
     val closing = @Composable {
         Row(horizontalArrangement = Arrangement.spacedBy(6.dp), verticalAlignment = Alignment.CenterVertically) {
+            badge?.let {
+                Text(it, Modifier.background(secondary.copy(alpha = 0.12f), RoundedCornerShape(5.dp)).padding(horizontal = 6.dp, vertical = 1.dp)
+                    .testTag("orbit-event:badge"), style = MaterialTheme.typography.labelSmall, color = secondary, maxLines = 1)
+            }
             ts?.let { BackgroundWakeCard.relative(it) }?.let { Text(it, style = MaterialTheme.typography.labelSmall, color = secondary, maxLines = 1) }
             Text(OrbitEvent.details, style = MaterialTheme.typography.labelSmall, color = secondary, maxLines = 1)
             Icon(painterResource(R.drawable.ic_chevron_forward), null, Modifier.size(12.dp).rotate(if (open) 90f else 0f), tint = secondary.copy(alpha = 0.6f))
@@ -146,13 +161,20 @@ internal fun OrbitEventLine(
                                         Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(10.dp)) {
                                             Text(fact.label, Modifier.widthIn(min = 88.dp),
                                                 style = MaterialTheme.typography.labelSmall.copy(fontWeight = FontWeight.Medium), color = secondary)
-                                            SelectionContainer(Modifier.weight(1f)) {
-                                                Text(
-                                                    fact.value,
-                                                    style = if (fact.mono) MaterialTheme.typography.bodySmall.copy(fontFamily = FontFamily.Monospace)
-                                                        else MaterialTheme.typography.bodySmall,
-                                                    color = MaterialTheme.colorScheme.onSurface,
-                                                )
+                                            Row(Modifier.weight(1f), horizontalArrangement = Arrangement.spacedBy(8.dp),
+                                                verticalAlignment = Alignment.CenterVertically) {
+                                                SelectionContainer(Modifier.weight(1f, fill = false)) {
+                                                    Text(
+                                                        buildAnnotatedString {
+                                                            append(fact.value)
+                                                            fact.detail?.let { withStyle(SpanStyle(fontFamily = FontFamily.Default, color = secondary)) { append(" $it") } }
+                                                        },
+                                                        style = if (fact.mono) MaterialTheme.typography.bodySmall.copy(fontFamily = FontFamily.Monospace)
+                                                            else MaterialTheme.typography.bodySmall,
+                                                        color = MaterialTheme.colorScheme.onSurface,
+                                                    )
+                                                }
+                                                fact.sandboxId?.let { SandboxIdActions(it, openSandbox(it)) }
                                             }
                                         }
                                     }
@@ -172,5 +194,25 @@ internal fun OrbitEventLine(
         if (undelivered) Text(BackgroundWakeCard.undelivered, Modifier.padding(start = 12.dp), style = MaterialTheme.typography.labelSmall,
             color = orbit.needsYou)
         steerState?.let { Text(it, Modifier.padding(start = 12.dp), style = MaterialTheme.typography.labelSmall, color = secondary) }
+    }
+}
+
+/** A sandbox's id in a fact: a button that copies it, and the way to it in the session's Sandboxes when the session lists it. */
+@Composable
+private fun SandboxIdActions(id: String, open: (() -> Unit)?) {
+    val clipboard = LocalClipboardManager.current
+    val secondary = MaterialTheme.colorScheme.onSurfaceVariant
+    var copied by remember(id) { mutableStateOf(false) }
+    LaunchedEffect(copied) { if (copied) { delay(1_500); copied = false } }
+    Icon(
+        painterResource(if (copied) R.drawable.ic_check else R.drawable.ic_copy),
+        if (copied) OrbitEvent.copied else OrbitEvent.copySandboxId,
+        Modifier.size(14.dp).clickable(role = Role.Button) { clipboard.setText(AnnotatedString(id)); copied = true }
+            .testTag("orbit-event:copy-sandbox"),
+        tint = secondary,
+    )
+    open?.let {
+        Text(OrbitEvent.openInSandboxes, Modifier.clickable(role = Role.Button, onClick = it).testTag("orbit-event:open-sandbox"),
+            style = MaterialTheme.typography.labelSmall, color = MaterialTheme.colorScheme.primary, maxLines = 1)
     }
 }

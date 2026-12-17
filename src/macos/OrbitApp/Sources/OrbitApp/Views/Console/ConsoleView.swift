@@ -17,25 +17,11 @@ struct ConsoleView: View {
     let sessionID: String
     var agentID: String? = nil
     let registry: ConsoleRegistry
-    /// The transcript's one full-screen image viewer (see `SessionImagePreview`): the image it's open
-    /// on, and the pages it was opened over.
-    @Namespace private var imagePreviewNS
-    @State private var imagePreviewTarget: ImagePreviewTarget?
-    @State private var imagePreviewPages: [PreviewImage] = []
-    @State private var fetchedToolImages = FetchedToolImages()
     // Routes to the run a message followed (`handedOverSessionID`) and to the one a refusal names
     // — both platforms — and, on iOS, the session the ⋯ menu acts on.
     @Environment(AppModel.self) private var appModel
     /// The public read-only link's sheet — opened from the nav bar on iOS, the window toolbar on macOS.
     @State private var showShare = false
-    @State private var promotionReview: PromotionReviewTarget?
-    @State private var promotionReceipt: PromotionReceiptTarget?
-    @State private var ownerAnswerTold: OwnerAnswerTold?
-    @State private var coordinatorDeliveryTold: CoordinatorDeliveryTold?
-    @State private var approvalReview: ApprovalReviewTarget?
-    @State private var evidenceFiles: EvidenceFilesTarget?
-    @State private var filePreview: TextFilePreviewTarget?
-    @State private var approvalReviewDrafts = ApprovalReviewDrafts()
     @State private var startingReplacementCoordinator = false
     /// Whether the reader has gone back far enough through the history for a phone's composer band to
     /// fold to its bar (`foldsBand`): written by the transcript's scroll tracker, off the same reading
@@ -57,8 +43,8 @@ struct ConsoleView: View {
     /// Agent Tools, from the window toolbar (docs/mocks/agent-tools board ⑤).
     @State private var showAgentTools = false
     #endif
-    /// The session whose Settings sheet is open (`SessionSettingsSheet`), from Settings… in the ⋯ menu
-    /// or the Mac toolbar.
+    /// The session whose Settings sheet is open (`SessionSettingsSheet`), from Settings… in the ⋯ menu.
+    /// The Mac shows them in a column beside the conversation instead (`openSettings`).
     @State private var settingsSession: Session?
     #if os(macOS)
     /// The transcript's jump-up pill, which the header draws in its row (`MacJumpUp`).
@@ -110,56 +96,6 @@ struct ConsoleView: View {
         #endif
     }
 
-    /// Gathers the session's pages when a thumbnail is tapped — never while the transcript renders or
-    /// streams — and opens the viewer on the tapped one.
-    /// Read through the observed model, so an Agent or Workflow card re-renders when the progress,
-    /// the tray or a sub-agent's list moves — and no other row does.
-    private func taskActivity(_ console: ConsoleModel) -> TaskActivityLookup {
-        TaskActivityLookup(
-            consoleID: ObjectIdentifier(console),
-            progress: { console.state.taskProgress[$0] },
-            isRunning: { id in console.state.background.contains { $0.id == id && $0.status == "running" } },
-            subagentItems: { console.state.subagentItems[$0] ?? [] },
-            subagentRun: { console.subagentRuns[$0] },
-            workflowRun: { console.workflowRuns[$0] },
-            workflows: { Array(console.workflowRuns.values) },
-            reveal: { console.revealAgent($0) },
-            parentEngine: appModel.session(id: console.sessionID)?.engine,
-            fullPayload: { await console.fullPayload(seq: $0) })
-    }
-
-    private func sessionImagePreview(_ console: ConsoleModel) -> SessionImagePreview {
-        let fetched = fetchedToolImages
-        return SessionImagePreview(
-            consoleID: ObjectIdentifier(console),
-            sessionID: console.sessionID,
-            ns: imagePreviewNS,
-            open: { key, fallback, fallbackIndex in
-                let pages = SessionPreviewImages
-                    .collect(console.state.items,
-                             isAttachmentImage: { console.attachments.image(for: $0) != nil }) {
-                        fetched.byCard[$0.id] ?? $0.resultImages
-                    }
-                    .compactMap { PreviewImage($0) }
-                if let index = pages.firstIndex(where: { $0.id == key }) {
-                    imagePreviewPages = pages
-                    imagePreviewTarget = ImagePreviewTarget(index: index, id: key)
-                } else if fallback.indices.contains(fallbackIndex) {
-                    imagePreviewPages = fallback
-                    imagePreviewTarget = ImagePreviewTarget(index: fallbackIndex, id: key)
-                }
-            },
-            rememberToolImages: { cardID, images in fetched.byCard[cardID] = images },
-            toolImages: { fetched.byCard[$0] })
-    }
-
-    /// Screenshot bytes that open tool cards fetched back, by card. A reference, not state: filling it
-    /// needn't re-render the console, only be there when the viewer next gathers its pages — and for a
-    /// card the List has since recycled, to be there in the first place (see `ToolCardView.images`).
-    private final class FetchedToolImages {
-        var byCard: [String: [Data]] = [:]
-    }
-
     /// Whether the conversation gets the screen while you type: on a phone (compact width), while
     /// the composer holds the keyboard. The band's cards, the bars under the nav bar and the nav bar
     /// itself fold away together, and come back when the keyboard goes. The wide shells keep all of it.
@@ -205,7 +141,6 @@ struct ConsoleView: View {
         let showsStatusBar = true
         #endif
         let base = TranscriptView(console: console, hidesStickyQuestion: foldsChrome(console),
-                                  reviewingCard: approvalReview != nil || promotionReview != nil,
                                   questionWidth: navTitleWidth,
                                   readingBack: $readingBack, bandFolded: foldsBand(console),
                                   bandOpened: $bandOpened, showsStatusBar: showsStatusBar,
@@ -221,7 +156,7 @@ struct ConsoleView: View {
             VStack(spacing: 0) {
                 if opensTasksOverPage { iPadHeader }
                 transcript
-                    // No scroll-edge effect under the band, as none under the nav bar (`noTopEdgeEffect`):
+                    // No scroll-edge effect under the band (the top has the soft one, `transcriptTopEdge`):
                     // the transcript runs on clear behind the band and the folded pill, and only their
                     // glass softens it. Left to the system, the edge turned hard — a white band the
                     // screen's width behind the folded pill (beta.116) — and the soft style's
@@ -364,13 +299,15 @@ struct ConsoleView: View {
     /// The session's title, which opens its settings as the web's title does (`.workspace-name-button`,
     /// docs/mocks/session-settings-column ③) and looks the same hovered as at rest (docs/mocks/session-title-hover).
     @ViewBuilder private func macHeaderTitle(_ session: Session?) -> some View {
+        // Brand blue while its settings are open beside it (③-c), as the Project sessions button is.
+        let open = session != nil && appModel.macSessionSettingsID == session?.id
         let title = Text(SessionHeader.title(for: session, fallbackAgent: session.flatMap { sessionWorkspace($0) }?.name))
             .font(.orbitHeader)
-            .foregroundStyle(OrbitTokens.Palette.text1)
+            .foregroundStyle(open ? OrbitTokens.Palette.brand : OrbitTokens.Palette.text1)
             .lineLimit(1)
             .truncationMode(.tail)
         if let session, session.effectiveLifecycleState != .trash, session.isLanding != true {
-            Button { settingsSession = session } label: { title.contentShape(Rectangle()) }
+            Button { openSettings(session) } label: { title.contentShape(Rectangle()) }
                 .buttonStyle(.plain)
                 .accessibilityLabel("Session settings")
                 .accessibilityAddTraits(.isHeader)
@@ -710,7 +647,8 @@ struct ConsoleView: View {
                 // Every Agent this session started: one line that opens their list.
                 AgentsBandRow(console: console)
                 SessionSandboxesBand(sessionID: console.sessionID, api: console.api,
-                                     paused: foldsChrome(console) || foldsBand(console)) { rows in
+                                     paused: foldsChrome(console) || foldsBand(console),
+                                     reveal: console.sandboxReveal) { rows in
                     console.updateSessionSandboxes(rows)
                 }
                     .id(ObjectIdentifier(console))
@@ -791,100 +729,8 @@ struct ConsoleView: View {
                 .onChange(of: appModel.ownerRequests?.forSession(sessionID), initial: true) { _, requests in
                     console.adoptOwnerRequests(requests ?? [])
                 }
-                // Image cache for user-turn attachments, read by `UserBubbleView` down the tree.
-                .environment(registry.attachments)
-                // The tasks this conversation filed, which a watch's wake line names its targets by.
-                .environment(console.createdTasks)
-                // One full-screen viewer for the whole transcript: a thumbnail anywhere in it opens here
-                // and pages across every image in the session, in transcript order (web parity).
-                .environment(\.sessionImagePreview, sessionImagePreview(console))
-                // The workspace's background agents and workflows, for the cards that draw them.
-                .environment(\.taskActivity, taskActivity(console))
-                // Settings › Translation: an answered question keeps the language its card was in.
-                .environment(\.questionTranslations, console.questionTranslations)
-                // Settings › Translation: what a translated message's foot can do (frames 4–6).
-                .environment(\.translationActions, TranslationActions(
-                    on: SessionTranslation.isOn(appModel.user),
-                    bilingual: SessionTranslation.bilingual(appModel.user?.preferences),
-                    agentLanguage: SessionTranslation.agentLanguage(appModel.user?.preferences),
-                    retryTurn: { id in Task { await console.retryTurnTranslation(id) } },
-                    sendAsWritten: { id in Task { await console.sendTurnAsWritten(id) } },
-                    cancelTurn: { bubble in Task { await console.cancelUntranslated(bubble) } },
-                    retryReply: { seq in Task { await console.retryReplyTranslation(seq) } },
-                    consoleID: ObjectIdentifier(console)))
-                // A task link in this conversation — prose on the Mac, a card's own button —
-                // opens over the conversation on a wide shell (owner decision 2026-11-12). With
-                // the flag false (every phone) this is the app's own door, word for word.
-                .environment(\.openURL, OpenURLAction { url in
-                    if appModel.openHtmlPreviewLink(url, sessionID: sessionID) { return .handled }
-                    return appModel.openOrbitLink(url, overPage: opensTasksOverPage) ? .handled : .leaving(url)
-                })
-                .environment(\.openPromotionReview, EquatableAction(id: ObjectIdentifier(console)) { promotionID in
-                    promotionReview = PromotionReviewTarget(id: promotionID)
-                })
-                .sheet(item: $promotionReview) { target in
-                    PromotionReviewSheet(source: console, promotionID: target.id)
-                }
-                .environment(\.openPromotionReceipt, EquatableAction(id: ObjectIdentifier(console)) { promotion in
-                    promotionReceipt = PromotionReceiptTarget(promotion: promotion)
-                })
-                .sheet(item: $promotionReceipt) { target in
-                    PromotionReceiptSheet(promotion: target.promotion)
-                }
-                // The words an answer's line stands for (`OwnerAnswerLineView`), hosted here for the
-                // reason the receipt is: a recycled row cannot dismiss it.
-                .environment(\.openOwnerAnswer, EquatableAction(id: ObjectIdentifier(console)) { told in
-                    ownerAnswerTold = told
-                })
-                .sheet(item: $ownerAnswerTold) { told in
-                    OwnerAnswerSheet(told: told)
-                }
-                // And the words a fact told to this session stands for (`CoordinatorDeliveryLineView`).
-                .environment(\.openCoordinatorDelivery, EquatableAction(id: ObjectIdentifier(console)) { told in
-                    coordinatorDeliveryTold = told
-                })
-                .sheet(item: $coordinatorDeliveryTold) { told in
-                    CoordinatorDeliverySheet(told: told)
-                }
-                .environment(approvalReviewDrafts)
-                .environment(\.openApprovalReview, EquatableAction(id: ObjectIdentifier(console)) { target in
-                    approvalReview = target
-                })
-                .sheet(item: $approvalReview) { target in
-                    ApprovalReviewSheet(console: console, target: target)
-                        .environment(approvalReviewDrafts)
-                        // A sheet sits outside the transcript's environment, and a card's Markdown
-                        // file link or image requires the store (TestFlight 0.1.261 (18940), 2026-12-05).
-                        .environment(registry.attachments)
-                }
-                // What a card's file area opens, here for the reason the receipt's sheet is.
-                .environment(\.openEvidenceFiles, EquatableAction(id: ObjectIdentifier(console)) { target in
-                    evidenceFiles = target
-                })
-                .sheet(item: $evidenceFiles) { target in
-                    EvidenceFilesPage(console: console, target: target)
-                }
-                .environment(\.openTextFilePreview, EquatableAction(id: ObjectIdentifier(console)) { target in
-                    filePreview = target
-                })
-                .monospaceOutputViewer(
-                    isPresented: Binding(
-                        get: { filePreview != nil },
-                        set: { if !$0 { filePreview = nil } }
-                    ),
-                    text: filePreview?.preview.text ?? "",
-                    lineCount: filePreview?.preview.lineCount ?? 0,
-                    title: filePreview?.title ?? "File",
-                    previewKind: filePreview?.preview.kind ?? .plain,
-                    onOpenFile: {
-                        if let target = filePreview,
-                           !FileHandoff.deliver(target.data, named: target.title, app: appModel) {
-                            appModel.showToast("Couldn't open that file", detail: target.title, tone: .error)
-                        }
-                    }
-                )
-                .imagePreview($imagePreviewTarget, images: imagePreviewPages, ns: imagePreviewNS,
-                              store: registry.attachments)
+                // What the transcript's rows ask the view around them for, as the panels give it.
+                .transcriptHost(console)
             } else {
                 DelayedConsoleProgressView()
             }
@@ -900,14 +746,6 @@ struct ConsoleView: View {
             await appModel.ensureOwnerRequestsLoaded(for: sessionID)
         }
         .onChange(of: sessionID) { _, _ in
-            promotionReview = nil
-            promotionReceipt = nil
-            ownerAnswerTold = nil
-            coordinatorDeliveryTold = nil
-            approvalReview = nil
-            evidenceFiles = nil
-            filePreview = nil
-            approvalReviewDrafts = ApprovalReviewDrafts()
             readingBack = false
             bandOpened = false
             findState.close()
@@ -1022,10 +860,10 @@ struct ConsoleView: View {
                 .task { await appModel.loadSessionTags() }
         }
         #else
-        // The Mac heads the conversation itself (`macHeader`): its ⋯ raises Rename… and Tags… as the
+        // The Mac heads the conversation itself (`macHeader`): its ⋯ holds Rename… and Tags… as the
         // phone's nav-bar menu does, and Share is the button beside it. The window toolbar keeps none of
-        // the session's actions (board docs/mocks/macos-web-alignment, session row "Header").
-        .sessionRenameAlert(isPresented: $renaming, draft: $renameDraft, sessionID: sessionID)
+        // the session's actions (board docs/mocks/macos-web-alignment, session row "Header"). Rename…
+        // focuses the settings column's Name rather than raising an alert.
         // Keep the conversation header's Project sessions count and spinner current while the
         // right-hand project column is closed (open, SessionProjectPage polls these itself).
         .task(id: macProjectButtonReadAddress) {
@@ -1178,6 +1016,11 @@ struct ConsoleView: View {
                     iPadTaskBadge(session)
                 }
                 Spacer(minLength: 8)
+                // The project's sessions, left of ⋯, as web's title bar and the Mac's header place
+                // them: fold and unfold the right-hand column.
+                if let session, let projectID = SessionProjectSheet.projectID(of: session) {
+                    iPadProjectSessionsButton(projectID, session: session)
+                }
                 if let session {
                     sessionMenu(session)
                         .tint(.primary)
@@ -1195,6 +1038,40 @@ struct ConsoleView: View {
             Divider()
         }
         .background(Color(uiColor: .systemBackground))
+    }
+
+    /// The iPad header's Project sessions button: the project glyph (the spinner while anything in
+    /// the project is active) and the session count, tinted while the column shows this project.
+    private func iPadProjectSessionsButton(_ projectID: String, session: Session) -> some View {
+        let count = appModel.projectSessionCount(projectID)
+        let active = appModel.projectActive(projectID)
+        let shown = appModel.isIPadProjectColumnShowing(projectID)
+        return Button {
+            appModel.toggleIPadProjectColumn(projectID: projectID, session: session)
+        } label: {
+            HStack(spacing: 4) {
+                if active {
+                    SpinnerGlyph(color: .accentColor).frame(width: 20, height: 20)
+                } else {
+                    Image(systemName: SessionProjectSheet.glyph)
+                }
+                if let count { Text("\(count)").monospacedDigit() }
+            }
+            .font(.subheadline)
+            // The Mac's colours (`MacProjectSessionsHeaderButton`) in the system's own: grey at rest,
+            // the accent on its tint while the column shows this project.
+            .foregroundStyle(shown ? Color.accentColor : Color.secondary)
+            .padding(.horizontal, 8)
+            .frame(height: 32)
+            .background(shown ? Color.accentColor.opacity(0.16) : Color.clear,
+                        in: RoundedRectangle(cornerRadius: 8, style: .continuous))
+            .contentShape(Rectangle())
+        }
+        .buttonStyle(.plain)
+        .accessibilityLabel(SessionProjectSheet.buttonLabel)
+        .accessibilityValue([count.map { "\($0) sessions" }, active ? "Active" : nil, shown ? "Shown" : nil]
+            .compactMap { $0 }.joined(separator: ", "))
+        .accessibilityIdentifier("project-sessions-button")
     }
 
     /// The `Task ›` pill beside a task run's title on iPad (mirroring `macTaskBadge` and web).
@@ -1247,6 +1124,15 @@ struct ConsoleView: View {
         }
     }
     #endif
+
+    /// The title and ⋯ Settings…: the phone's sheet, or the Mac's column beside the conversation (web).
+    private func openSettings(_ session: Session) {
+        #if os(macOS)
+        appModel.toggleMacSessionSettings()
+        #else
+        settingsSession = session
+        #endif
+    }
 
     private func sessionWorkspace(_ session: Session) -> Agent? {
         appModel.agents?.items.first { $0.id == (session.agent?.id ?? session.agentId) }
@@ -1306,8 +1192,13 @@ struct ConsoleView: View {
                 }
                 OrbitMenuSection {
                     OrbitMenuAction("Rename…", systemImage: "pencil") {
+                        #if os(macOS)
+                        // The Mac renames in the settings column's Name, as the web does (session-settings-column ④).
+                        appModel.renameInMacSessionSettings()
+                        #else
                         renameDraft = session.title ?? ""
                         renaming = true
+                        #endif
                     }
                     OrbitMenuAction(session.pinnedAt == nil ? "Pin" : "Unpin",
                                     systemImage: session.pinnedAt == nil ? "pin" : "pin.slash") {
@@ -1321,7 +1212,7 @@ struct ConsoleView: View {
                         taggingSession = session
                     }
                     OrbitMenuAction(SessionSettingsPanel.menuItem, systemImage: "gearshape") {
-                        settingsSession = session
+                        openSettings(session)
                     }
                     #if os(macOS)
                     // What the agent here can reach in Orbit and what it was told (docs/mocks/agent-tools
@@ -1510,8 +1401,8 @@ struct TranscriptView: View {
     /// The sticky "↑ Your question" header folds away while a phone's composer holds the keyboard,
     /// with the rest of the console's chrome (`ConsoleView.foldsChrome`).
     var hidesStickyQuestion = false
-    /// Keep the preview's place while its sheet refreshes or the conversation keeps streaming.
-    var reviewingCard = false
+    /// Keep the preview's place while its sheet refreshes or the conversation keeps streaming (`TranscriptHost`).
+    @Environment(\.transcriptReviewingCard) private var reviewingCard
     /// The nav bar's centre slot on iOS, which the sticky question's capsule truncates within — a
     /// `.principal` item is otherwise sized to its ideal width (`ConsoleView.body`). Unused on macOS.
     var questionWidth: CGFloat = 0
@@ -1894,7 +1785,7 @@ struct TranscriptView: View {
         }
         // On the list alone, under `chrome`, so the jump-to-latest disc floating over it stays solid.
         .meetsComposerBand()
-        .noTopEdgeEffect()
+        .transcriptTopEdge()
         // Follow new/streaming content only while pinned at the bottom (web's smart auto-scroll):
         // if the user has scrolled up to read, don't drag them back. A session switch always
         // re-pins. One-shot, non-animated scrollTo — never the per-frame animated scroll that froze
@@ -2918,13 +2809,15 @@ struct SessionHeaderStateLine: View {
 #endif
 
 private extension View {
-    /// No iOS 26 scroll-edge effect at the top: the transcript runs on up behind the nav bar as it
-    /// is, capsule or not. The hard style (a frosted strip and a hairline, which the phone chose on
-    /// its own with the question's capsule in the bar) was ruled out by the owner on 2026-10-16, and
-    /// the soft style's blur-to-clear gradient on 2026-11-11.
-    @ViewBuilder func noTopEdgeEffect() -> some View {
+    /// The transcript's top edge. On iOS 26 it is the soft edge every other list has
+    /// (`softTopEdgeEffect`, docs/mocks/ios-header-soft-edge 01, D3 = B; the owner, 2026-12-16): a
+    /// message passing under the status bar and the back and ⋯ buttons blurs and fades into the page
+    /// instead of reading under the clock, as it did with no effect at all (2026-11-11) whenever the
+    /// conversation moved up, opening the Agents list included. The hard style (a frosted strip and
+    /// a hairline) stays ruled out (2026-10-16). The Mac keeps none: its frosted header is its edge.
+    @ViewBuilder func transcriptTopEdge() -> some View {
         #if os(iOS)
-        if #available(iOS 26.0, *) { scrollEdgeEffectHidden(true, for: .top) } else { self }
+        softTopEdgeEffect()
         #else
         if #available(macOS 26.0, *) { scrollEdgeEffectHidden(true, for: .top) } else { self }
         #endif
@@ -3469,7 +3362,8 @@ struct TranscriptItemView: View {
             // transcript and the queued tail alike (`UserTurnRow`).
             UserTurnRow(bubble: b, steer: steerControls(b), putBack: putBack(b),
                         revealItemCard: { console?.revealOpenItemCard($0) ?? false },
-                        sandboxLookup: { console?.sessionSandbox(id: $0) })
+                        sandboxLookup: { console?.sessionSandbox(id: $0) },
+                        revealSandbox: { console?.revealSandbox($0) })
         case .assistant(let b): AssistantBubbleView(bubble: assistantTextFilter?(b) ?? b)
         case .thinking(let b):  ThinkingView(block: b)
         case .toolCall(let c) where c.name == WorkflowBlock.toolName:

@@ -372,7 +372,7 @@ runner 在 `result` 上识别：进程是为续会话启动的、还没有 `init
 
 ### 5.1 结论（第一期，approvalSupport 为 none；ACP 路径已更新）
 
-阶段 3 起无头路径的 Default、Accept Edits 改走 Orbit 的审批 hook（§14）；在当前的 ACP 路径（`antigravity_acp.go`）下，`auto` 也不再使用 `--dangerously-skip-permissions`，而是映射为 ACP `accept-edits` 并由 Orbit 常规命令审查接管（`antigravityGuardedMode` 将 `auto` 视为受保护模式）。旧无头 `--print` 路径的 `antigravityPermissionArgs` 仍保留历史映射。
+阶段 3 起无头路径的 Default、Accept Edits 改走 Orbit 的审批 hook（§14）；在当前的 ACP 路径（`antigravity_acp.go`）下，`auto` 也不再使用 `--dangerously-skip-permissions`，而是映射为 ACP `accept-edits` 并由 Orbit 接管审批：shell 命令一律放行（2026-12-16 起不再分例行与否），其余出卡（`antigravityGuardedMode` 将 `auto` 视为受保护模式）。旧无头 `--print` 路径的 `antigravityPermissionArgs` 仍保留历史映射。
 
 | Orbit 模式 | agy 参数 / ACP 模式 | 说明 |
 | --- | --- | --- |
@@ -380,7 +380,7 @@ runner 在 `result` 上识别：进程是为续会话启动的、还没有 `init
 | `dontAsk` | 同 `default` | agy 无头默认模式本来就是"不问，直接拒" |
 | `acceptEdits` | `--mode accept-edits` / ACP `accept-edits` | 工作区内写、改放行（ACP 下也放行会话 uploads 目录写）；命令、工作区外读写、网页仍需审批或被拒 |
 | `plan` | `--mode plan` / ACP `plan` | 连工作区内写都被拒 |
-| `auto` | ACP `accept-edits` + Orbit 常规审查（旧无头路径 `--dangerously-skip-permissions`） | ACP 下由 `agyACPModeID` 设为 `accept-edits`，工作区内常规命令（`cursorAutoAllows`）与 uploads 目录写由 Orbit 直接放行，其余操作弹 Orbit 审批卡片，并受 `guardAntigravityProjectConfig` 保护；旧无头 `--print` 路径 `antigravityPermissionArgs` 仅作兼容保留 |
+| `auto` | ACP `accept-edits` + Orbit 审批（旧无头路径 `--dangerously-skip-permissions`） | ACP 下由 `agyACPModeID` 设为 `accept-edits`，shell 命令（2026-12-16 起一律放行，不再按例行分类）与 uploads 目录写由 Orbit 直接放行，工作区外编辑、MCP 工具等其余操作弹 Orbit 审批卡片，并受 `guardAntigravityProjectConfig` 保护；旧无头 `--print` 路径 `antigravityPermissionArgs` 仅作兼容保留 |
 | `bypassPermissions` | `--dangerously-skip-permissions` / ACP 不设模式 | 全部放行；**`permissions.deny` 规则仍然生效**。以 root 运行没有问题（不同于 Claude） |
 
 **`agy 1.5.28` 实测探针结论（ACP Auto 设计依据）：**
@@ -389,7 +389,7 @@ runner 在 `result` 上识别：进程是为续会话启动的、还没有 `init
 2. **工作树锁文件只读**：`.git/worktrees/*/index.lock` 在沙箱内表现为只读，git 写操作受限。
 3. **可写根目录不可配置**：`--add-dir`、`additionalDirectories`、`permissions.allow` 与 `allowNonWorkspaceAccess` 均不会给沙箱授予额外的可写根目录。
 4. **`allowAutoWithoutSandbox` 仅限内部使用**：该设置对外部不可用，无法借此绕过沙箱启动 agy 原生 `auto`。
-5. **API-key 模式对 `auto` 返回 `-32602`**：在 API-key 模式下向 ACP 传入 `auto` 会直接返回 JSON-RPC `-32602`（Invalid params），因此 Orbit ACP 驱动将 `auto` 映射为 `accept-edits` 并在 Orbit 侧完成常规命令审查与审批卡片分流。
+5. **API-key 模式对 `auto` 返回 `-32602`**：在 API-key 模式下向 ACP 传入 `auto` 会直接返回 JSON-RPC `-32602`（Invalid params），因此 Orbit ACP 驱动将 `auto` 映射为 `accept-edits` 并在 Orbit 侧完成 shell 命令放行与审批卡片分流。
 
 规则翻译（写进 `<gd>/antigravity-cli/settings.json` 的 `permissions.allow` / `permissions.deny`）：
 `Bash(git:*)` → `command(git)`，`Read(<路径>)` → `read_file(<路径>)`，`Edit`/`Write(<路径>)` → `write_file(<路径>)`，
@@ -406,17 +406,33 @@ runner 在 `result` 上识别：进程是为续会话启动的、还没有 `init
 
 需要审批而无头模式没法问人的操作：
 
-- 工具步骤正常走完 `ACTIVE` → `DONE`（有时是 `ERROR`，消息是 `permission check failed for … user denied permission …`），没有输出；
-- **这一轮立刻结束**，模型拿不到工具结果，`result.response` 为空、`status` 仍是 `SUCCESS`；
+- 工具步骤正常走完 `ACTIVE` → `DONE`（也常是 `ERROR`，1.5.31 上多半如此，消息是 `permission check failed for … user denied permission …`），没有输出；
+- **这一轮通常立刻结束**，模型拿不到工具结果，`result.response` 为空、`status` 仍是 `SUCCESS`；但这是 agy 内部两件事赛跑的结果，
+  另外两种结局见下；
 - `result.denied_actions` 是**整个会话累计、按动作去重的集合**（比如 `[{"action":"command","display_name":"RunCommand"}]`），
   同类动作第二次被拒时它不变，不能靠做差判断本轮有没有被拒；
 - stderr 每轮一行 `jetski: no output produced — a tool required the "command" permission that headless mode cannot prompt for, so it was auto-denied. …`
   （列的也是累计的权限名）；
 - 进程不退出，下一轮照常（样本 `denied-default`）。
 
+**拒绝和取消是分开的两步**【实测，agy 1.5.31，2026-12-15】：agy 先答完工具步骤（模型随后可能就被再调用一次；录到的后两种结局，这一步都是带拒绝文字的 `ERROR`），写几行自己的日志，
+再取消这一轮。平时两步相差不到 1 ms；取消被拖住时（用 `strace -e inject=write:delay_exit` 把 agy 每次写日志拖慢 3 ms 以上即可复现），按它落在哪里有三种结局：
+
+| 取消落在 | agy 的输出 | Orbit 的判定 |
+| --- | --- | --- |
+| 模型再次回复之前（平时） | 如上：最后一步是被拒的工具 | `FAILED` / `permission_denied` |
+| 模型的下一段回复中间 | 回复步骤 `ERROR`、没有正文；`result` 是 `status:"ERROR"`、`response` 为空、`error:"context canceled by user"`，`denied_actions` 照常；stderr 一行 `error: context canceled by user` 和一行 `AGY_ERROR`，**随后进程退出**（样本 `denied-cancelled-mid-reply`） | 同上，文案相同；下一轮换新进程续会话 |
+| 模型说完之后 | 模型知道被拒并作了答，普通的一轮 | `SUCCEEDED`，工具结果是那条拒绝；下一轮换新进程续会话 |
+
+最后一种要换进程，是因为取消还没落下：它会落在同一进程的下一轮上。实测 agy 在收到下一条消息后约 20 ms 才取消，那条消息就此丢了，
+两分钟后才来一个 `response` 为空、`error:"timeout waiting for cascade to start running"` 的 `result`，中间没有任何步骤。
+
+人按停止（SIGINT）时 `error` 是 `interrupted`（§4.1），不是 `context canceled by user`；Orbit 自己发过中断的轮次一律先判 `INTERRUPTED`（§2.4）。
+
 所以 runner 按 §2.2 那一行判定"本轮被软拒绝"：`response` 为空、`denied_actions` 非空、本轮最后一个工具步骤既没有 output 也没有 error，
 或者它的 error 带 `permission check failed` / `denied permission`（`antigravity.go#agySoftDenied`）。被拒的工具步骤可能是没有输出的 `DONE`，
-也可能是上面第一条说的那种 `ERROR`，1.4.3 上两种都见过（§17.2）。
+也可能是上面第一条说的那种 `ERROR`，1.4.3 上两种都见过（§17.2）。第二种结局另外判：`error` 是 `context canceled by user`、本轮有一步带拒绝文字的工具、
+其后没有说完的回复。最后一条不能省：`error` 会粘在以后的轮次上（§2.4）。
 
 ### 5.3 实测矩阵（agy 1.2.15）
 
@@ -758,7 +774,7 @@ runner 上没有真实 Gemini key。owner 把 key 写进 runner 上的 `/root/.c
 | Accept Edits | 同上 | 同上，另外工作区内的写、改直接放行 |
 | Plan | `--mode plan`（不变） | agy 自己拒（§5.2） |
 | Don't Ask | 不加（不变） | agy 自己拒（§5.2） |
-| Auto | ACP `accept-edits` + Orbit 常规审查（旧无头路径 `--dangerously-skip-permissions`） | ACP 下工作区内写、uploads 目录写及常规命令（`cursorAutoAllows`）直接放行，其余走 Orbit 审批卡片；受 `guardAntigravityProjectConfig` 保护（§5.1 含 `agy 1.5.28` 五项探针结论：exebox 只读 `/root` tmpfs 隐藏 `/root/orbit` 与 `.orbit/{bin,caches,uploads}`、`.git/worktrees/*/index.lock` 只读、可写根目录不可配置、`allowAutoWithoutSandbox` 仅限内部、API-key 模式对 `auto` 返回 `-32602`） |
+| Auto | ACP `accept-edits` + Orbit 审批（旧无头路径 `--dangerously-skip-permissions`） | ACP 下工作区内写、uploads 目录写及 shell 命令（2026-12-16 起一律放行，不再按例行分类）直接放行，其余走 Orbit 审批卡片；受 `guardAntigravityProjectConfig` 保护（§5.1 含 `agy 1.5.28` 五项探针结论：exebox 只读 `/root` tmpfs 隐藏 `/root/orbit` 与 `.orbit/{bin,caches,uploads}`、`.git/worktrees/*/index.lock` 只读、可写根目录不可配置、`allowAutoWithoutSandbox` 仅限内部、API-key 模式对 `auto` 返回 `-32602`） |
 | Bypass | `--dangerously-skip-permissions` / ACP 不设模式，不装 hook | 全部放行 |
 
 **hooks.json**：问人的两种模式下，runner 每次起 agy 前写 `<gd>/config/hooks.json`：
@@ -772,7 +788,7 @@ runner 上没有真实 Gemini key。owner 把 key 写进 runner 上的 `/root/.c
 }}
 ```
 
-其他模式下删掉这个文件（只删 Orbit 自己的那份）：在 Plan、Don't Ask 里 hook 只会给 agy 本来就拒的调用出卡片，在 Bypass 里它会去问不该问的人；在 ACP Auto 下则由 `antigravity_acp.go` 接管审批与常规命令审查（`agy 1.5.28` 下原生 `auto` 在 API-key 模式会返回 `-32602`，且 `allowAutoWithoutSandbox` 仅限内部使用，故不直接传 `auto` 给 agy）。
+其他模式下删掉这个文件（只删 Orbit 自己的那份）：在 Plan、Don't Ask 里 hook 只会给 agy 本来就拒的调用出卡片，在 Bypass 里它会去问不该问的人；在 ACP Auto 下则由 `antigravity_acp.go` 接管审批与 shell 命令放行（`agy 1.5.28` 下原生 `auto` 在 API-key 模式会返回 `-32602`，且 `allowAutoWithoutSandbox` 仅限内部使用，故不直接传 `auto` 给 agy）。
 
 **`orbit hook antigravity-approval`**（`src/runner-go/antigravity_approval.go`）从 stdin 读一次工具调用，按会话的策略判断，顺序是：
 
@@ -974,7 +990,25 @@ stderr 为 `Error: authentication required. Run 'agy' to log in, then retry.`，
 
 【二进制推断】刷新 token source 有进程内 mutex，但文件写入未见跨进程锁/原子 rename；验证有内部 `credentials rejected` 分支，不能当作已观察到的流事件，见[分析](./evidence/antigravity-cli-1.2.16/google-auth-binary-analysis.md)。runner 可针对上述确定的启动错误组合提示登录；仅凭 `authentication failed or timed out`、退出 1、旧的 `result.status=ERROR`，不足以一律判“已登出”。网络、钥匙串不可用、服务端撤销的细分样本仍缺，doctor 应保留 `unknown`。
 
-**网络失败与被拒在输出上分不开，只有 agy 自己的日志能分。**【实测，2026-10-04，官方 agy 1.2.16，Linux，无账号】会话 argv（§1.1）加占位凭据：字段形状同[凭据文件观测](./evidence/antigravity-cli-1.2.16/google-auth-credential-file.json)，值全是占位，`auth_method` 为 `consumer`、expiry 已过期。agy 拿 refresh token 去 Google 刷新，Google 回 `invalid_grant`，输出与上面的无效刷新凭据录制逐字节相同。同一凭据，`HTTPS_PROXY` 指向拒绝连接的端口、或代理主机名解析不了，stdout、stderr、退出码**也逐字节相同**（约 0.1 秒）。区别只在 `--log-file` 写出的日志：被拒是 `token refresh failed: oauth2: "invalid_grant" …` 和 `keyringAuth: saved token invalid: …`；网络失败是 `token refresh failed due to network error: …` 和 `token validation failed due to network error (token may still be valid): …`。见[录制](../src/runner-go/testdata/antigravity/google-session-auth-failures.json)。`auth_method` 必须是 agy 认得的值：试过的其他值（`oauth`、`google`、`google_oauth`、`business`、`sso` 等）在联网前就被拒（日志 `Unknown auth method`），输出同样一致。所以 runner 判 Google 模式会话的登出，在上面的组合之外还读 agy 日志：有 `due to network error` 就是网络错误，不算登出（§16.10）。状态探测（§16.5）也读单次调用的临时私有日志：原判 `no` 的组合遇到网络日志时改报 `unknown`，不附额度，日志随临时目录在 cleanup 时删除；此前断网误报 `no` 的缺口已修复。
+**网络失败与被拒在输出上分不开，只有 agy 自己的日志能分。**【实测，2026-10-04，官方 agy 1.2.16，Linux，无账号】会话 argv（§1.1）加占位凭据：字段形状同[凭据文件观测](./evidence/antigravity-cli-1.2.16/google-auth-credential-file.json)，值全是占位，`auth_method` 为 `consumer`、expiry 已过期。agy 拿 refresh token 去 Google 刷新，Google 回 `invalid_grant`，输出与上面的无效刷新凭据录制逐字节相同。同一凭据，`HTTPS_PROXY` 指向拒绝连接的端口、或代理主机名解析不了，stdout、stderr、退出码**也逐字节相同**（约 0.1 秒）。区别只在 `--log-file` 写出的日志，1.2.16 上：被拒是 `token refresh failed: oauth2: "invalid_grant" …` 和 `keyringAuth: saved token invalid: …`；网络失败是 `token refresh failed due to network error: …` 和 `token validation failed due to network error (token may still be valid): …`。见[录制](../src/runner-go/testdata/antigravity/google-session-auth-failures.json)。`auth_method` 必须是 agy 认得的值：试过的其他值（`oauth`、`google`、`google_oauth`、`business`、`sso` 等）在联网前就被拒（日志 `Unknown auth method`），输出同样一致。所以 runner 判 Google 模式会话的登出，在上面的组合之外还读 agy 日志（§16.10）。状态探测（§16.5）也读单次调用的临时私有日志：原判 `no` 的组合遇到网络日志时改报 `unknown`，不附额度，日志随临时目录在 cleanup 时删除。
+
+**只认 `due to network error` 不够。**【实测，2026-12-15，官方 agy 1.5.31，Linux，同样的占位凭据】agy 只在错误文字不含 `407`（代理的端口号也算，随机端口约 180 个里有 1 个）、且代理没有回 HTTP 错误时才这样写；其余的网络失败它也叫 `saved token invalid`：
+
+| 检查怎么结束 | 日志里的关键行 | 判定 |
+| --- | --- | --- |
+| Google 拒绝 refresh token | `token refresh failed: oauth2: "invalid_grant" …` | 登出 |
+| 没有 token 文件 | 没有刷新的记录 | 登出 |
+| 代理拒绝连接、主机名解析不了 | `token refresh failed due to network error: Post "https://…": …` | 网络错误 |
+| 同上，端口号含 `407` | `token refresh failed: Post "https://…": … connection refused` | 网络错误 |
+| 代理回 HTTP 错误（407、502 等） | `token refresh failed: Post "https://…": Proxy Authentication Required` / `Bad Gateway` | 网络错误 |
+| 一直没有回答 | 15 秒后 `keyringAuth: timed out after 15s, skipping keyring auth` | 网络错误 |
+
+所以问的是“Google 到底答了没有”：有 `due to network error`、`token refresh failed: Post ` 或 `keyringAuth: timed out after` 之一，就是没答，不算登出。探测、会话（含审批闸门检查和 SubAgent）和 ACP 共用这一个判断（`antigravity_google.go#agySignInCheckUnanswered`）。录制：[单次运行](../src/runner-go/testdata/antigravity/google-probe-check-ends.json)（用 `/usage` 探测的 argv；会话和 `--print=/hooks` 的 argv 逐项对过，关键行、stderr 和退出码相同）、[ACP](../src/runner-go/testdata/antigravity/google-acp-check-ends.json)。
+
+没有回答的那一种还有两处时间要留意【实测，1.5.31】：
+
+- 流式会话：agy 说完 `authentication failed or timed out` 后过 5.0–6.2 秒才退出（日志 `Language server telemetry shutdown timed out`），而登出与网络失败要等退出码才能判，所以 runner 在这里最多等 15 秒（`agySignInEndGrace`），不是平时的 5 秒。
+- ACP：`session/new` 对登出和各种网络失败都答同一个 `-32000 Authentication required`；没有回答时它查两次、每次 15 秒，约 30.2 秒才答，超过 runner 给启动的 30 秒（`agyACPInitTimeout`）。所以启动超时且日志已写明没有回答时，也判网络错误。
 
 ### 16.5 状态探测与登出
 
@@ -1058,7 +1092,7 @@ Free 与个人 Pro/Ultra 同受 §3/§5 的交互数据收集、人工审阅和�
 - **认证来源**，每次 spawn 重新判定，并在 runner 日志记一行 `starting agy, auth source <来源>`，不含任何凭据内容：会话自带 `GEMINI_API_KEY`（填了 key 的 Gemini provider，或 workspace 环境）→ `session_key`，一律 API key 模式，不看凭据目录；否则凭据目录有 token → `google`；否则 runner 环境有 `GEMINI_API_KEY` → `env_key`（即原来的行为）；都没有 → `none`。
 - **会话目录**：仍是每会话自己的 `--gemini_dir`（§3.1）。Google 模式的 settings 不设 `modelProvider`、设 `useG1Credits: false`，其余（`enableTelemetry: false`、权限规则、hooks、MCP、GEMINI.md）与 API key 模式相同。spawn 前把凭据目录的 token 复制到会话目录的同一相对路径 `antigravity-cli/antigravity-oauth-token`（0600，独立文件，不共用目录、不做软链）；这个 agy 进程退出后由回收它的 goroutine 删掉副本。每次 spawn 先删掉上次留下的副本（不论哪种模式），runner 启动时清掉所有会话目录里的副本，覆盖中断、崩溃、runner 重启。
 - **进程**：Google 模式的 agy（含审批闸门的 `--print=/hooks` 检查）用 §3.2 的 D-Bus 地址、去掉 key 类环境变量，另加 `--log-file=<gd>/antigravity-cli/orbit-google.log`（每次启动截断），只用于下一条的判定。
-- **未登录识别**：agy 以 §16.4 的组合结束（退出 1、没有 `init`、stderr 同时有 `authentication required` 和 `authentication failed or timed out`），且日志里没有 `due to network error`，判登出：按 claude/codex「引擎已登出」的路径上报——当前轮次（没有轮次时是会话）以 `Failed to authenticate: …` 失败，web 据此给出带登录按钮的错误卡；会话以 FAILED 结束；runner 立即重跑一次引擎状态探测并发 heartbeat，让 `engines[].auth` 由 yes 变 no 马上可见——控制面就是按这个变化发「引擎已登出」通知的（Antigravity 进 `LOGIN_ENGINES` 由第 3 步接上）。agy 那句 `Run 'agy' to log in` 不进 transcript。日志说是网络错误时只让当前轮次失败（不是 `Failed to authenticate`），会话继续，下一轮重试。
+- **未登录识别**：agy 以 §16.4 的组合结束（退出 1、没有 `init`、stderr 同时有 `authentication required` 和 `authentication failed or timed out`），且日志没有写明 Google 没答（§16.4），判登出：按 claude/codex「引擎已登出」的路径上报——当前轮次（没有轮次时是会话）以 `Failed to authenticate: …` 失败，web 据此给出带登录按钮的错误卡；会话以 FAILED 结束；runner 立即重跑一次引擎状态探测并发 heartbeat，让 `engines[].auth` 由 yes 变 no 马上可见——控制面就是按这个变化发「引擎已登出」通知的（Antigravity 进 `LOGIN_ENGINES` 由第 3 步接上）。agy 那句 `Run 'agy' to log in` 不进 transcript。日志说是网络错误时只让当前轮次失败（不是 `Failed to authenticate`），会话继续，下一轮重试。
 - **preflight**：凭据目录有 token 时，`engineAuthPreflight` 不再先跑 `/usage`，交给会话自己的 agy 判定（它能分清网络和登出，且省掉每次开会话前的一次联网）。
 - **settings 被 agy 重写**【实测，2026-10-04，1.2.16，两种模式都一样】：agy 启动时会按它自己的结构重写 `settings.json`，`enableTelemetry` 和值为 false 的 `useG1Credits` 都会消失（`useG1Credits` 在 agy 里是 `omitempty` 的 bool，缺省即 false；`theme`、`modelProvider` 这类非零值保留）。Orbit 每次 spawn 前重写这份文件，所以每个 agy 启动时读到的是 Orbit 的值；agy 运行中会不会重读这份文件【未确立】。
 

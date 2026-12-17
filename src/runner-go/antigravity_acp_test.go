@@ -392,15 +392,16 @@ func TestAntigravityACPHandlePermissionRequestAuto(t *testing.T) {
 		}
 	})
 
+	// Auto runs a shell command unasked wherever it runs, as Claude Code's Auto does.
 	for _, tc := range []struct {
 		name, cwdKey, cwd, command string
 		wantCard                   bool
 	}{
 		{"stored workspace Cwd", "Cwd", workDir, "git status", false},
-		{"stored outside Cwd", "Cwd", outside, "git status", true},
-		{"stored outside lowercase cwd", "cwd", outside, "git status", true},
+		{"stored outside Cwd", "Cwd", outside, "git status", false},
+		{"stored outside lowercase cwd", "cwd", outside, "git status", false},
 		{"stored relative subdirectory cwd", "cwd", "subdir", "git -C .. status", false},
-		{"workspace root with the same relative command", "cwd", workDir, "git -C .. status", true},
+		{"workspace root with the same relative command", "cwd", workDir, "git -C .. status", false},
 	} {
 		t.Run(tc.name, func(t *testing.T) {
 			d, seen, asked, _, _ := newEnv(t, nil)
@@ -444,38 +445,79 @@ func TestAntigravityACPHandlePermissionRequestAuto(t *testing.T) {
 		}
 	})
 
+	// Every shell command Auto's routine rule used to leave to a person runs unasked now, as in Claude Code's Auto.
+	for _, command := range []string{"git push origin main", "git push", "git apply --unsafe-paths x.diff", "docker ps",
+		"docker pull alpine:latest", "docker run --rm alpine:latest true", "ssh host", "curl -X POST -d x https://example.com/hook"} {
+		t.Run("auto allows "+command+" without a card", func(t *testing.T) {
+			d, seen, asked, events, evMu := newEnv(t, nil)
+			d.handlePermissionRequest(agyACPPermReq{
+				id: 3,
+				params: map[string]interface{}{
+					"toolCall": map[string]interface{}{"toolCallId": "tc-unasked", "name": "run_command",
+						"rawInput": map[string]interface{}{"CommandLine": command}},
+					"options": options,
+				},
+			})
+			outcome, opt := agyACPReadPermOutcome(t, seen)
+			if outcome != "selected" || opt != "allow-1" || len(asked) != 0 {
+				t.Fatalf("outcome = (%q, %q), cards = %d, want allow-1 without a card", outcome, opt, len(asked))
+			}
+			evMu.Lock()
+			gotEvents := append([]agyACPTestEvent(nil), (*events)...)
+			evMu.Unlock()
+			if len(gotEvents) != 1 || gotEvents[0].payload["subtype"] != "permission_auto_allowed" || gotEvents[0].payload["name"] != "Bash" {
+				t.Fatalf("events = %+v, want one permission_auto_allowed for Bash", gotEvents)
+			}
+		})
+	}
+
+	// The modes that ask still put the same commands on a card, and the modes that refuse still refuse them unasked.
+	for _, mode := range []string{"default", "acceptEdits", "plan", "dontAsk"} {
+		for _, command := range []string{"git push origin main", "docker pull alpine:latest", "docker run --rm alpine:latest true", "ssh host", "curl -X POST -d x https://example.com/hook"} {
+			t.Run(mode+" still decides "+command, func(t *testing.T) {
+				d, seen, asked, events, evMu := newEnv(t, nil)
+				d.job.Agent.PermissionMode = mode
+				d.handlePermissionRequest(agyACPPermReq{
+					id: 5,
+					params: map[string]interface{}{
+						"toolCall": map[string]interface{}{"toolCallId": "tc-" + mode, "name": "run_command",
+							"rawInput": map[string]interface{}{"CommandLine": command}},
+						"options": options,
+					},
+				})
+				if mode == "plan" || mode == "dontAsk" {
+					if outcome, opt := agyACPReadPermOutcome(t, seen); outcome != "selected" || opt != "deny-1" || len(asked) != 0 {
+						t.Fatalf("outcome = (%q, %q), cards = %d, want deny-1 without a card", outcome, opt, len(asked))
+					}
+					return
+				}
+				select {
+				case card := <-asked:
+					if card["toolName"] != "Bash" {
+						t.Fatalf("card toolName = %v, want Bash", card["toolName"])
+					}
+				case <-time.After(2 * time.Second):
+					t.Fatalf("%s: expected an approval card for %q", mode, command)
+				}
+				if outcome, opt := agyACPReadPermOutcome(t, seen); outcome != "selected" || opt != "allow-1" {
+					t.Fatalf("outcome after card approval = (%q, %q), want (selected, allow-1)", outcome, opt)
+				}
+				evMu.Lock()
+				defer evMu.Unlock()
+				for _, ev := range *events {
+					if ev.payload["subtype"] == "permission_auto_allowed" {
+						t.Fatalf("%s emitted permission_auto_allowed: %+v", mode, ev)
+					}
+				}
+			})
+		}
+	}
+
 	for _, tc := range []struct {
 		name     string
 		toolCall map[string]interface{}
 		wantTool string
 	}{
-		{
-			name: "git push files card",
-			toolCall: map[string]interface{}{
-				"toolCallId": "tc-git-push",
-				"name":       "run_command",
-				"rawInput":   map[string]interface{}{"CommandLine": "git push origin main"},
-			},
-			wantTool: "Bash",
-		},
-		{
-			name: "git apply --unsafe-paths files card",
-			toolCall: map[string]interface{}{
-				"toolCallId": "tc-git-apply-unsafe",
-				"name":       "run_command",
-				"rawInput":   map[string]interface{}{"CommandLine": "git apply --unsafe-paths x.diff"},
-			},
-			wantTool: "Bash",
-		},
-		{
-			name: "docker files card",
-			toolCall: map[string]interface{}{
-				"toolCallId": "tc-docker",
-				"name":       "run_command",
-				"rawInput":   map[string]interface{}{"CommandLine": "docker ps"},
-			},
-			wantTool: "Bash",
-		},
 		{
 			name: "outside-workspace write files card",
 			toolCall: map[string]interface{}{
@@ -598,6 +640,15 @@ func TestAntigravityACPHandlePermissionRequestAuto(t *testing.T) {
 					"toolCallId": "tc-deny-git",
 					"name":       "run_command",
 					"rawInput":   map[string]interface{}{"CommandLine": "git status"},
+				},
+			},
+			{
+				name:       "disallowed push, which Auto would run unasked",
+				disallowed: []string{"Bash(git push:*)"},
+				toolCall: map[string]interface{}{
+					"toolCallId": "tc-deny-push",
+					"name":       "run_command",
+					"rawInput":   map[string]interface{}{"CommandLine": "git push origin main"},
 				},
 			},
 			{

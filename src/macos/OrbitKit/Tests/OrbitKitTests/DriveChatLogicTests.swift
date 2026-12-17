@@ -397,12 +397,6 @@ final class DriveChatLogicTests: XCTestCase {
         XCTAssertNotEqual(DriveChatLogic.closedKey(account: "u1"), DriveChatLogic.closedKey(account: "u2"))
     }
 
-    func testDetailsOverlayTheListWhileTheChatIsOpenOnANarrowWindow() {
-        XCTAssertTrue(DriveChatLogic.detailsOverlay(chatOpen: true, windowWidth: 1320))
-        XCTAssertFalse(DriveChatLogic.detailsOverlay(chatOpen: true, windowWidth: 1760))
-        XCTAssertFalse(DriveChatLogic.detailsOverlay(chatOpen: false, windowWidth: 1320))
-    }
-
     // MARK: the note on the owner's bubble
 
     func testTheDriveNoteIsNamedOnTheAttachedLine() {

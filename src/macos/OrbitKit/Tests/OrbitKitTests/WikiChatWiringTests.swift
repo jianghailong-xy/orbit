@@ -51,7 +51,8 @@ final class WikiChatWiringTests: XCTestCase {
     /// On a phone the panel is a sheet of two heights whose half height leaves the page readable and scrollable
     /// (design §9: `presentationBackgroundInteraction`, iOS 17); on an iPad or a Mac it is the third column beside
     /// the page (docs/wiki-design.md §12.3.5), a third of the Wiki's width between 400 and 720 by default and dragged
-    /// between 320 and half of it, as the web's docked panel (owner 11-11).
+    /// between 320 and half of it, as the web's docked panel (owner 11-11). On an iPad that column is a card the shell
+    /// stands beside the whole split view, at the default width.
     func testThePanelIsATwoHeightSheetOnAPhoneAndTheThirdColumnElsewhere() throws {
         let views = code(try source("Views/WikiChatViews.swift"))
         let host = try slice(views, from: "struct WikiChatHost: ViewModifier {", to: "extension View {")
@@ -62,12 +63,14 @@ final class WikiChatWiringTests: XCTestCase {
                             ".presentationDetents([.medium, .large], selection: $detent)",
                             ".presentationBackgroundInteraction(.enabled(upThrough: .medium))",
                             ".presentationDragIndicator(.visible)"], "the phone's sheet")
-        // Dismissing the column is the owner's ✕ (board 45): kept until the button opens it again.
-        XCTAssertTrue(host.contains(".inspector(isPresented: Binding(get: { chat.presented }, set: { if !$0 { chat.closeByOwner() } })) {"))
-        XCTAssertTrue(host.contains("panel.inspectorColumnWidth(min: CGFloat(WikiChatLogic.Column.min), ideal: CGFloat(WikiChatLogic.Column.ideal(Double(available))),"))
-        XCTAssertTrue(host.contains("max: CGFloat(WikiChatLogic.Column.max(Double(available))))"))
-        XCTAssertTrue(host.contains(".onGeometryChange(for: CGFloat.self, of: { $0.size.width }) { width in available = width }"))
-        XCTAssertTrue(host.contains("return hSize == .compact"), "a sheet exactly where the width is compact")
+        // An iPad's column is no `.inspector` inside the page's column (be76b21c0d): the shell draws it as a card beside
+        // the whole split view, at the Wiki column's ideal width, so the page's toolbar stays over the page.
+        XCTAssertFalse(host.contains(".inspector("), "the iPad's chat went back inside the page's column")
+        XCTAssertTrue(host.contains("return hSize == .compact && !besideShell"),
+                      "a sheet exactly where the width is compact, never beside the iPad's shell")
+        let shell = code(try source("Views/MainView.swift"))
+        XCTAssertTrue(shell.contains(".environment(\\.wikiChatBesideShell, true)"))
+        XCTAssertTrue(shell.contains("WikiChatSideCard(chat: open.chat, scope: open.space.id,\n                                     width: CGFloat(WikiChatLogic.Column.ideal(Double(windowWidth))))"))
         // The deployment target is iOS 17, where every one of these exists.
         let project = try String(contentsOf: URL(fileURLWithPath: #filePath).deletingLastPathComponent()
             .deletingLastPathComponent().deletingLastPathComponent().deletingLastPathComponent()
@@ -218,15 +221,23 @@ final class WikiChatWiringTests: XCTestCase {
         // No "Idle · Open · date" band in any panel: the init turns it off and nothing after it turns it back on.
         XCTAssertTrue(transcript.contains("self.showsStatusBar = false\n        self.panelGutters = true"))
         XCTAssertFalse(conversation.contains("showsStatusBar"), "the panel's transcript draws no state band")
-        assertOrder(conversation, ["TranscriptView(wikiChat: console)", ".environment(registry.attachments)",
-                                   ".environment(console.createdTasks)", ".environment(approvalReviewDrafts)",
-                                   ".environment(\\.openApprovalReview, EquatableAction(id: ObjectIdentifier(console)) { target in approvalReview = target })",
-                                   "ApprovalReviewSheet(console: console, target: target)"], "the transcript's surroundings")
-        // Every observable object a transcript row reads is handed down.
+        // The panel and the session page give the transcript its surroundings through the one `TranscriptHost`,
+        // so neither can fall behind the other; neither host builds them itself.
+        assertOrder(conversation, ["TranscriptView(wikiChat: console)", ".transcriptHost(console)"],
+                    "the transcript's surroundings")
         let console = code(try source("Views/Console/ConsoleView.swift"))
-        let body = try slice(console, from: "if let console = registry.peek(sessionID) {", to: ".imagePreview(")
-        for object in [".environment(registry.attachments)", ".environment(console.createdTasks)"] {
-            XCTAssertTrue(body.contains(object), "the session page hands \(object) down; so must the panel")
+        let body = try slice(console, from: "if let console = registry.peek(sessionID) {", to: "DelayedConsoleProgressView()")
+        XCTAssertTrue(body.contains(".transcriptHost(console)"), "the session page applies the same host")
+        for host in [conversation, body] {
+            for key in ["ApprovalReviewSheet(", "\\.sessionImagePreview", "\\.taskActivity", "\\.openURL",
+                        ".sessionTranslation(", "\\.openApprovalReview"] {
+                XCTAssertFalse(host.contains(key), "\(key) is TranscriptHost's to give, not a host's")
+            }
+        }
+        // Every observable object a transcript row reads is handed down.
+        let transcriptHost = code(try source("Views/Console/TranscriptHost.swift"))
+        for object in [".environment(console.attachments)", ".environment(console.createdTasks)"] {
+            XCTAssertTrue(transcriptHost.contains(object), "TranscriptHost hands \(object) down")
         }
         // The panel's chat streams while it shows: the console focus falls back to it.
         let model = code(try source("AppModel.swift"))
@@ -246,9 +257,9 @@ final class WikiChatWiringTests: XCTestCase {
     func testTheComposerIsTheSessionPagesComposer() throws {
         let views = code(try source("Views/WikiChatViews.swift"))
         let composer = try slice(views, from: "struct WikiChatComposer: View {", to: "struct WikiChatNewComposer: View {")
-        assertOrder(composer, ["ComposerBand(side: Self.side, foot: Self.foot) {", "ComposerView(console: console,",
+        assertOrder(composer, ["ComposerBand(side: wide ? 12 : 16, foot: wide ? 12 : .composerBandFoot) {", "ComposerView(console: console,",
                                "emptyPlaceholder: creates == nil ? chat.placeholder : chat.copy.placeholder,",
-                               "? nil : AnyView(WikiChatChips(chat: chat)))",
+                               "? nil : AnyView(WikiChatChips(chat: chat)),", "machinePicker: machinePill)",
                                ".onAppear { console.wikiChat = composing }", ".onDisappear { console.wikiChat = nil }",
                                "WikiChatComposing(context: { chat.context }, driveContext: { chat.driveContext },\n                                          accepted: { chat.sent() })",
                                "await chat.create(spaceID: creates.spaceID, workspaceID: creates.workspaceID, first)"],

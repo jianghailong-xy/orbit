@@ -270,7 +270,7 @@ test('the reaper and realtime read the facts, and select what the stored word se
         worktreeDirty: true,
       }),
     });
-    const claimed = (await new RealtimeService(prisma, {} as never).drainCommitRequests(ids.runnerId, owner, true))
+    const claimed = (await new RealtimeService(prisma, {} as never).drainCommitRequests(ids.runnerId, owner))
       .map((command) => command.sessionId);
     assert.deepEqual(titles(rows, (row) => claimed.includes(row.id)),
       titles(rows, (row) => !row.held || row.word === RunStatus.AWAITING_INPUT));

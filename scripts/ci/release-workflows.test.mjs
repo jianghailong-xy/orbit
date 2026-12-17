@@ -393,8 +393,9 @@ test('Android signing is confined to the android-build job and its one build ste
   const androidRefs = /secrets\.ANDROID_|vars\.(ORBIT_)?ANDROID_|environment:\s*android-internal/;
   assert.match(build, /^    environment: android-internal$/m);
   assert.equal([...release.matchAll(/^\s+environment:/gm)].length, 1, 'no other job names an environment');
+  // GA_API_SECRET is the analytics Measurement Protocol key the APK carries, not signing material.
   assert.deepEqual(secrets(signing).sort(), ['ANDROID_KEYSTORE_BASE64', 'ANDROID_STORE_PASSWORD', 'ANDROID_KEY_ALIAS',
-    'ANDROID_KEY_PASSWORD'].map((name) => `\${{ secrets.${name} }}`).sort());
+    'ANDROID_KEY_PASSWORD', 'GA_API_SECRET'].map((name) => `\${{ secrets.${name} }}`).sort());
   assert.deepEqual(secrets(build), secrets(signing), 'secrets appear only in the signing step');
   for (const name of ['dmg', 'testflight', 'android-publish']) assert.doesNotMatch(job(name), androidRefs, name);
   assert.match(signing, /^          ORBIT_ANDROID_APPLICATION_ID: \$\{\{ vars\.ANDROID_APPLICATION_ID \}\}$/m);

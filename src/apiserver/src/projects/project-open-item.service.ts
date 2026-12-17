@@ -137,6 +137,7 @@ import {
   type LandingApprovalOutcome,
 } from './landing-owner-review';
 import { landingFixMessage, landingFixTurnId, readLandingFixFacts } from './landing-fix-turn';
+import { readOwnerReach } from './landing-owner-reach';
 import {
   candidateFailurePayloadOf,
   candidateLandingFixMessage,
@@ -1992,6 +1993,19 @@ export class ProjectOpenItemService {
           + 'bound to a question; this one is not, so the owner decides it on its own approval card.',
       });
     }
+    // R1 (docs/landing-agent-first-design.md §2.3): a bound question's approve option goes through the
+    // merge door, so a question may only be bound to a candidate that door would accept.
+    const reach = await readOwnerReach(this.prisma, candidateId);
+    if (!reach?.landable) {
+      throw new ConflictException({
+        code: 'LANDING_CANDIDATE_NOT_LANDABLE',
+        message: 'this landing candidate cannot be merged as it stands'
+          + `${reach?.refusal ? ` (${reach.refusal.body.code})` : ''}, so a question whose answer would merge it `
+          + 'cannot be asked. Fix what blocks it and submit the work again; the owner is asked only about a '
+          + 'candidate they can merge.',
+        ...(reach?.refusal ? { refusal: reach.refusal.body.code } : {}),
+      });
+    }
     return {
       binding: {
         candidateId,
@@ -2082,7 +2096,7 @@ export class ProjectOpenItemService {
         data: { replyBy: new Date(Date.now() + project.exceptionEscalationSeconds * 1000) } });
       // Answered without landing: the coordinator gets a fresh window to act on the answer before the
       // candidate goes to the owner's approval card.
-      if (binding && landing?.outcome !== 'LANDING') {
+      if (binding && landing?.outcome !== 'LANDING' && landing?.outcome !== 'QUEUED') {
         await tx.projectLandingCandidate.updateMany({
           where: { id: binding.candidateId, state: 'AWAITING_OWNER', ownerReviewHolder: 'COORDINATOR' },
           data: { ownerReviewEscalateAt: new Date(Date.now() + project.exceptionEscalationSeconds * 1000) },

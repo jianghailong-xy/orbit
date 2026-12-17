@@ -50,6 +50,7 @@ import { ProjectHandoffService } from '../projects/project-handoff.service';
 import { ProjectOpenItemService } from '../projects/project-open-item.service';
 import { SessionAttemptService } from '../projects/session-attempt.service';
 import { ProjectsService } from '../projects/projects.service';
+import { projectSpinoffSessionRequiredBody } from '../projects/project-spinoff-approval';
 import { readRequestAsk } from '../sessions/session-request';
 import { assertClientTurnIdNotReserved } from '../sessions/watch-turn-key';
 import { CreateRequestReceipts, readRequestId, REQUEST_ID_HEADER } from './create-request-receipts';
@@ -182,6 +183,7 @@ export class RunnerProjectsController {
     }
     return this.receipts.run(runner.ownerId, 'PROJECT_CREATE', requestId, { sessionId: inSession ?? null, dto }, () =>
       this.createProjectOnce(runner, inSession, orchestrationToken, dto),
+      { independentlyIdempotent: !!(inSession && dto.newCoordinator && dto.approvalId && !dto.workspaceId) },
     );
   }
 
@@ -213,6 +215,12 @@ export class RunnerProjectsController {
         { type: 'RUNNER', id: runner.id },
         inSession,
       );
+    }
+    if (dto.newCoordinator) {
+      if (!inSession) {
+        throw new ForbiddenException(projectSpinoffSessionRequiredBody());
+      }
+      return this.projects.createWithNewCoordinator(runner.ownerId, runner.id, inSession, dto);
     }
     return inSession
       ? this.createInSessionOrReplay(runner, inSession, dto)
@@ -984,6 +992,32 @@ export class RunnerProjectsController {
       candidateId,
       actingSessionId: sessionId?.trim() ?? '',
       rawVerdict: body,
+    });
+  }
+
+  /**
+   * Policy Agent Turn 2 self-repair (`JUDGING` -> `policy_gate_amend_plan`, docs/landing-agent-first-design.md §3.2).
+   * Only the candidate's active `POLICY_GATE` session may replace, drop or add steps of its own plan, at most
+   * MAX_PLAN_AMENDMENTS times per candidate; the amended steps run and the same session judges again.
+   */
+  @Post('projects/:id/landings/:candidateId/policy-gate/amend')
+  @HttpCode(200)
+  amendPolicyGatePlan(
+    @CurrentRunner() runner: Runner,
+    @Headers('x-orbit-session-id') sessionId: string | undefined,
+    @Param('id', PublicIdPipe) id: string,
+    @Param('candidateId', PublicIdPipe) candidateId: string,
+    @Body() body: Record<string, unknown>,
+  ) {
+    if (!this.policyGate) {
+      throw new HttpException('policy gate is not available on this server', 503);
+    }
+    return this.policyGate.amendPlan({
+      ownerId: runner.ownerId,
+      projectId: id,
+      candidateId,
+      actingSessionId: sessionId?.trim() ?? '',
+      rawAmendment: body,
     });
   }
 

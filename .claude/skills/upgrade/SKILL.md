@@ -246,7 +246,13 @@ two releases moves no hosted runner. Where that image is not in the registry, a 
 deploy or plan before it changes anything, naming the command that publishes it. A commit without
 `deploy/managed-runner/image`, with no release tag behind it, or whose newest tag predates release-built images (its
 Dockerfile takes no `ORBIT_RELEASE_VERSION`) names none: the deploy says so and leaves the hosted runners' profile as it
-is. Beside a beta, the deploy also pins the image of the newest stable `vX.Y.Z` tag at or behind the commit as
+is. Each image the deploy writes into that profile — `runner.image`, and `runner.stableImage` when the deploy changes
+it — is pulled onto the k3s node first, before the deploy stage starts and the profile changes: this host is that
+node, and release.sh runs `deploy/managed-runner/prepull-runner-image.sh` for it, so no hosted runner's start waits
+for the pull (a runner's Pod pulls with `IfNotPresent`). Where the pull fails or the node cannot be reached,
+`runner.image`'s stops the deploy before anything changes, and the stable image's leaves `runner.stableImage` as it
+is; a plan only says whether each image is on the node, a pinned stable image the deploy keeps is not pulled, and a
+target without managed runners is not asked. Beside a beta, the deploy also pins the image of the newest stable `vX.Y.Z` tag at or behind the commit as
 `runner.stableImage` (with its revision and version), which accounts without Beta updates have their hosted runners made
 from; none while no stable tag has a release-built image, or when the release is that stable tag itself. A stable image
 that is not in the registry stops nothing: the deploy warns, names the command that publishes it, and leaves
@@ -494,11 +500,12 @@ Orbit's production spans two workspaces, each with its own git checkout of this 
   a build shares its 8 cores with them. Other sessions share its `/root/orbit`, so a release is never built there
   and nothing is checked out or merged in it. Each release is built and driven from a fresh detached worktree of it,
   `/dev/shm/wkdir-release-main-<first 9 characters of the commit>`. That worktree gets the small build-only `.env`
-  (`PUBLIC_ORIGIN`, `JWT_SECRET`, `PROVIDER_SECRET_KEY`, `RUNNER_LINK_SIGNING_KEY`), copied from
+  (`PUBLIC_ORIGIN`, `JWT_SECRET`, `PROVIDER_SECRET_KEY`, `RUNNER_LINK_SIGNING_KEY`, and `GA_MEASUREMENT_ID` when
+  production sets it), copied from
   `/root/.config/orbit/release-build.env`. It is kept there, not in a release worktree, because each release removes
   its worktree when it ends, whether it succeeds or stops, `.env` and all, and `/dev/shm` empties on a reboot. Only
-  `PUBLIC_ORIGIN` reaches an image
-  (`src/web/Dockerfile`), and it must be production's. The three secrets only have to be set for
+  `PUBLIC_ORIGIN` and `GA_MEASUREMENT_ID` reach an image
+  (`src/web/Dockerfile`), and both must be production's: without `GA_MEASUREMENT_ID` the web ships with analytics off. The three secrets only have to be set for
   `docker-compose.yml` to render (`${…:?}`), and `scripts/image-boot-check.sh` boots with secrets of its own. So
   the file holds placeholders for them, and the brief makes it again when it is missing.
 - **orbit-prod** is `10.66.0.4`, where the release runs. Its `/root/orbit` is the deploy directory. It is also a git
@@ -592,11 +599,13 @@ out, merge, reset or stash anything there; read it, add your own worktree to it,
    bakes only PUBLIC_ORIGIN into an image, and the boot check uses secrets of its own. If E is missing, make it,
    printing no value:
      install -d -m 700 /root/.config/orbit && umask 077 && {
-       ssh root@10.66.0.4 "grep -m1 '^PUBLIC_ORIGIN=' /root/orbit/.env"
+       ssh root@10.66.0.4 "grep -m1 '^PUBLIC_ORIGIN=' /root/orbit/.env; grep -m1 '^GA_MEASUREMENT_ID=' /root/orbit/.env || true"
        for k in JWT_SECRET PROVIDER_SECRET_KEY RUNNER_LINK_SIGNING_KEY; do echo "$k=$(openssl rand -base64 32)"; done
      } > "$E.tmp" && mv "$E.tmp" "$E"
-   Then check E: it has exactly these four keys, each with a non-empty value, and its PUBLIC_ORIGIN equals
-   production's (compare `grep -m1 '^PUBLIC_ORIGIN=' <file> | sha256sum` here and on 10.66.0.4). If not, stop.
+   Then check E: it has these four keys, each with a non-empty value, and no other key except GA_MEASUREMENT_ID;
+   its PUBLIC_ORIGIN and its GA_MEASUREMENT_ID line (or the lack of one) equal production's (compare
+   `grep -m1 '^PUBLIC_ORIGIN=' <file> | sha256sum`, and the same for `^GA_MEASUREMENT_ID=`, here and on 10.66.0.4).
+   If not, stop.
    W=/dev/shm/wkdir-release-main-<c9>. `git -C /root/orbit worktree add --detach "$W" <commit>` and
    `install -m 600 "$E" "$W/.env"`.
 4. Run `bash "$CLAIM" phase <commit> build`. Build and push, as a transient unit so that neither a command timeout nor your own end cuts it short:

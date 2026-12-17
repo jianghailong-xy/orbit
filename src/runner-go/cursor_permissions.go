@@ -10,7 +10,7 @@ package main
 // answering those requests:
 //
 //   - Accept Edits: a person answers each one on Orbit's approval card;
-//   - Auto: Orbit allows a routine command itself (cursorAutoAllows) and puts the rest on the card;
+//   - Auto: Orbit allows every shell command itself, as Claude Code's Auto runs one, and puts the rest on the card;
 //   - Plan: Cursor's own plan mode, which keeps its edit tool from writing, and every request refused unasked;
 //   - Don't Ask: every request refused unasked, while a write inside the workspace still happens;
 //   - Bypass: `--force`, under which nothing asks — unless the account's team has turned Run Everything
@@ -49,8 +49,6 @@ package main
 import (
 	"context"
 	"fmt"
-	"path/filepath"
-	"regexp"
 	"strings"
 	"sync"
 )
@@ -58,7 +56,7 @@ import (
 // How a mode answers a permission request no rule pre-approved.
 const (
 	cursorAnswerAsk    = "ask"    // Orbit's approval card
-	cursorAnswerReview = "review" // Orbit allows a routine command itself; the rest go to the card
+	cursorAnswerReview = "review" // Orbit allows a shell command itself; the rest go to the card
 	cursorAnswerRefuse = "refuse" // refused unasked
 )
 
@@ -197,7 +195,7 @@ type cursorPermissionBridge struct {
 	card        cursorApprovalCard
 	reply       func(id interface{}, result map[string]interface{})
 	emit        emitTurnFn
-	// workspace is the session's checkout, the one place a routine command in Auto may touch.
+	// workspace is the session's checkout, which Auto's sandbox confines a routine command to.
 	workspace string
 	// uploads is the session's uploads directory, outside the checkout: Claude Code and Codex take it as a
 	// working directory of their own (--add-dir), so Auto and Accept Edits write there unasked here too.
@@ -416,9 +414,15 @@ func (b *cursorPermissionBridge) permission(id interface{}, params map[string]in
 		if b.now(id, ask.ToolUseID, cursorSelected(cursorAllowOnce)) {
 			b.note(ask.TurnID, "permission_auto_allowed", ask.ToolUseID, ask.Name, cursorModeName(policy.Mode)+" allows an edit in the session's uploads directory")
 		}
-	case policy.Answer == cursorAnswerReview && ask.Name == "Bash" && cursorAutoAllows(firstString(mapValue(ask.Input), "command"), b.workspace, b.sandboxInForce, b.uploads):
+	case policy.Answer == cursorAnswerReview && ask.Name == "Bash":
+		// Auto runs every shell command unasked. Under Orbit's sandbox a command Auto's routine rule would not
+		// confine there gets the escape an owner's yes on its card gave it, so it runs as it did once approved.
+		command := firstString(mapValue(ask.Input), "command")
+		if b.sandboxInForce && b.grants != nil && !autoRoutineCommand(command, b.workspace, true, b.uploads) {
+			b.grants.add("auto:"+ask.ToolUseID, cursorGrantKey{firstString(params, "sessionId"), b.workspace, command})
+		}
 		if b.now(id, ask.ToolUseID, cursorSelected(cursorAllowOnce)) {
-			b.note(ask.TurnID, "permission_auto_allowed", ask.ToolUseID, ask.Name, "Auto allows a routine command in the workspace")
+			b.note(ask.TurnID, "permission_auto_allowed", ask.ToolUseID, ask.Name, "Auto allows a shell command without asking")
 		}
 	default:
 		if policy.Mode == "bypassPermissions" {
@@ -621,80 +625,6 @@ func cursorPreApproved(agent AgentExecConfig, ask cursorPermissionAsk) bool {
 		}
 	}
 	return false
-}
-
-// cursorSandboxHighImpact is matched only with the sandbox in force. Besides git's network verbs and secret
-// directories it names the common package installs (a bare `yarn` installs too) and the programs that act
-// outside the sandbox on its behalf: osascript drives other apps, kubectl talks to a cluster.
-var cursorSandboxHighImpact = regexp.MustCompile(`(?i)(?:\.ssh|\.aws|\bgit(?:\s+[^;|&\n]+)*\s+(?:push|fetch|pull|clone)\b|` +
-	`\b(?:npm|pnpm|bun)(?:\s+[^;|&\n]+)*\s+(?:i|install|ci|add)\b|\byarn(?:\s+[^;|&\n]+)*\s+(?:install|add)\b|\byarn\s*(?:$|[;|&)\n])|` +
-	`\b(?:pip[0-9.]*|pipx|uv)(?:\s+[^;|&\n]+)*\s+(?:install|add)\b|\bbrew(?:\s+[^;|&\n]+)*\s+(?:install|reinstall|upgrade)\b|` +
-	`\bgem(?:\s+[^;|&\n]+)*\s+install\b|\bcargo(?:\s+[^;|&\n]+)*\s+(?:install|add)\b|\bgo(?:\s+[^;|&\n]+)*\s+(?:install|get)\b|` +
-	`\b(?:osascript|kubectl)\b)`)
-
-// cursorGitWorktreeList is the read-only listing of a repository's worktrees. Codex's Auto list
-// refuses every `git worktree` subcommand; with the sandbox in force the listing is routine.
-var cursorGitWorktreeList = regexp.MustCompile(`\bgit\s+worktree\s+list\b`)
-
-// cursorAutoAllows keeps the original unsandboxed policy unless the launcher's sandbox is in force.
-// With the sandbox in force the OS refuses a write outside the writable roots, so a command may name a
-// path outside the workspace to read it; any command, inline script or not, still goes to a person when
-// a high-impact marker appears anywhere in it — in a script body, or inside a $(…) substitution, whose
-// inner command meets the same markers as the rest of the line.
-func cursorAutoAllows(command, workspace string, sandboxInForce bool, extraRoots ...string) bool {
-	command = strings.TrimSpace(command)
-	if command == "" || !filepath.IsAbs(workspace) {
-		return false
-	}
-	if sandboxInForce {
-		if cursorSandboxHighImpact.MatchString(command) {
-			return false
-		}
-		// Normalize script string arguments as well as shell words, so e.g. ['git', 'push']
-		// and os.system("git push") meet the same markers as a shell invocation.
-		text := strings.Join(strings.Fields(strings.NewReplacer("'", " ", "\"", " ", "(", ";", ")", " ",
-			"[", ";", "]", " ", ",", " ").Replace(command)), " ")
-		// The markers read the line with its quotes and backslashes taken out too, as the shell reads the
-		// words: g''it push, git pu\sh and d\ocker run name git push and docker run.
-		bare := strings.NewReplacer("'", "", "\"", "", `\`, "").Replace(command)
-		tempRoots := append(dshWritableRoots(workspace)[1:], nonEmptyStrings(extraRoots...)...)
-		if codexAutoCommandNeedsApprovalWithInline(cursorGitWorktreeList.ReplaceAllString(command, "git-worktree-list"), tempRoots, true) ||
-			codexAutoCommandNeedsApprovalWithInline(cursorGitWorktreeList.ReplaceAllString(text, "git-worktree-list"), tempRoots, true) ||
-			cursorSandboxHighImpact.MatchString(text) || dshContainerCommand.MatchString(text) ||
-			cursorSandboxHighImpact.MatchString(bare) || dshContainerCommand.MatchString(bare) {
-			return false
-		}
-		for _, pattern := range dshToolGatePatterns {
-			if pattern.MatchString(command) || pattern.MatchString(text) || pattern.MatchString(bare) {
-				return false
-			}
-		}
-		// Retain fail-closed handling of an unterminated here-document without changing DSH.
-		lines := strings.Split(command, "\n")
-		for i := 0; i < len(lines); i++ {
-			line := lines[i]
-			for _, match := range dshHeredoc.FindAllStringSubmatchIndex(line, -1) {
-				delimiter := line[match[2]:match[3]]
-				trimTabs := strings.HasPrefix(line[match[0]:], "<<-")
-				end := i + 1
-				for ; end < len(lines); end++ {
-					body := lines[end]
-					if trimTabs {
-						body = strings.TrimLeft(body, "\t")
-					}
-					if body == delimiter {
-						break
-					}
-				}
-				if end == len(lines) {
-					return false
-				}
-				i = end
-			}
-		}
-		return true
-	}
-	return routineShellCommandAllowed(command, workspace, workspace, extraRoots...)
 }
 
 func cursorModeName(mode string) string {

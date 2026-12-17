@@ -1,0 +1,250 @@
+<!doctype html>
+<html lang="en">
+<meta charset="utf-8">
+<title>iOS · where a new session runs: the machine</title>
+<style>
+  :root { --bg:#000; --t1:#fff; --t2:rgba(235,235,245,.6); --t3:rgba(235,235,245,.3); --tint:#2F6BFF;
+          --field:#1C1C1E; --cell:#2C2C2E; --sep:rgba(84,84,88,.6); --amber:#FF9F0A; --green:#30D158; --red:#FF453A;
+          --brand:#D97757; }
+  * { box-sizing:border-box; }
+  body { margin:0; padding:40px 48px 56px; background:#0E0E10; color:#E8E8EA;
+         font:15px/21px -apple-system, "SF Pro Text", Inter, sans-serif; }
+  h1 { font-size:26px; margin:0 0 6px; }
+  .lede { color:#A0A0A8; max-width:1180px; margin:0 0 30px; }
+  .row { display:flex; gap:40px; align-items:flex-start; }
+  .col { width:440px; flex:none; }
+  .cap { font-weight:700; font-size:17px; margin:0 0 4px; }
+  .cap .tag { font-size:12px; font-weight:700; padding:2px 8px; border-radius:999px; margin-left:6px; vertical-align:2px; }
+  .tag.now { background:#3A3A3C; color:#ddd; } .tag.rec { background:var(--tint); color:#fff; } .tag.alt { background:#4A3A20; color:#FFCF7A; }
+  .sub { color:#A0A0A8; font-size:13px; line-height:18px; margin:0 0 14px; min-height:36px; }
+  .notes { margin:16px 0 0; padding:0; list-style:none; font-size:13px; line-height:19px; color:#C8C8CE; }
+  .notes li { display:flex; gap:8px; margin-bottom:8px; }
+  .n { flex:none; width:20px; height:20px; border-radius:10px; background:var(--red); color:#fff; font-size:12px; font-weight:700;
+       display:grid; place-items:center; }
+  .n.g { background:var(--tint); }
+  .verdict { margin-top:40px; max-width:1240px; background:#18181B; border:1px solid #2A2A2E; border-radius:14px; padding:18px 22px; }
+  .verdict h2 { font-size:17px; margin:0 0 8px; }
+  .verdict p { margin:6px 0; color:#C8C8CE; }
+
+  /* phone */
+  .phone { width:440px; height:956px; position:relative; overflow:hidden; border-radius:52px; background:var(--bg); color:var(--t1);
+           box-shadow:0 0 0 1px #2A2A2E, 0 24px 60px rgba(0,0,0,.5); font-size:17px; line-height:22px; }
+  .status { height:54px; display:flex; align-items:flex-end; justify-content:space-between; padding:0 34px 4px 50px; font-weight:600; font-size:16px; }
+  .nav { height:52px; display:flex; align-items:center; padding:0 16px; position:relative; }
+  .backb { width:44px; height:44px; border-radius:22px; background:#1C1C1E; display:grid; place-items:center; font-size:22px; }
+  .navt { position:absolute; left:0; right:0; text-align:center; font-weight:600; pointer-events:none; }
+  .hero { position:absolute; left:0; right:0; top:240px; display:flex; flex-direction:column; align-items:center; }
+  .app { width:82px; height:82px; border-radius:20px; background:linear-gradient(#DD7C5A,#C0623F); display:grid; place-items:center;
+         color:#fff; font-size:46px; box-shadow:0 0 40px rgba(217,119,87,.35); }
+  .eng { font-size:30px; font-weight:700; margin-top:22px; letter-spacing:-.02em; }
+  .eng small { font-size:16px; color:var(--t2); margin-left:6px; }
+  .place { margin-top:20px; height:38px; padding:0 14px; border:1px solid #3A3A3C; border-radius:19px; display:flex; align-items:center; gap:7px;
+           font-size:16px; white-space:nowrap; }
+  .place .i { color:var(--t2); font-size:15px; } .place .sl { color:var(--t3); }
+  .runs { margin-top:10px; display:flex; align-items:center; gap:6px; font-size:14px; color:var(--t2); white-space:nowrap; height:30px;
+          padding:0 10px; border-radius:15px; }
+  .runs b { color:var(--t1); font-weight:500; }
+  .runs .chev { font-size:11px; }
+  .runs.warn, .runs.warn b { color:var(--amber); }
+  .reason { font-size:13px; color:var(--t2); margin-top:2px; text-align:center; max-width:300px; line-height:17px; }
+  .strip { position:absolute; left:20px; right:20px; display:flex; align-items:center; gap:8px; font-size:15px; }
+  .strip.blue { color:var(--tint); }
+  .strip.grey { color:var(--t2); } .strip.grey b { color:var(--t1); font-weight:500; }
+  .composer { position:absolute; left:16px; right:16px; height:100px; background:var(--field); border:1px solid #3A3A3C; border-radius:28px; }
+  .composer .ph { position:absolute; left:20px; top:16px; color:var(--t3); }
+  .composer .lang { position:absolute; right:14px; top:12px; font-size:13px; color:var(--t3); background:#2A2A2C; border-radius:12px; padding:2px 10px; }
+  .composer .foot { position:absolute; left:18px; right:12px; bottom:12px; display:flex; align-items:center; gap:14px; font-size:16px; color:var(--t2); }
+  .composer .foot .sp { flex:1; } .composer .foot b { color:var(--t1); }
+  .send { width:38px; height:38px; border-radius:19px; background:#3A3A3C; display:grid; place-items:center; color:#888; }
+  .kb { position:absolute; left:0; right:0; bottom:0; height:336px; background:#2B2B2D; border-radius:28px 28px 0 0; }
+  .kb::before { content:'q  w  e  r  t  y  u  i  o  p'; position:absolute; top:58px; left:0; right:0; text-align:center; color:#8E8E93; letter-spacing:.06em; }
+  .kb::after { content:''; position:absolute; top:46px; left:8px; right:8px; height:210px;
+               background:repeating-linear-gradient(#2B2B2D 0 4px, #424245 4px 48px, #2B2B2D 48px 56px); opacity:.55; border-radius:8px; }
+  .home { position:absolute; bottom:8px; left:50%; width:134px; height:5px; margin-left:-67px; border-radius:3px; background:#fff; z-index:3; }
+  .badge { position:absolute; z-index:5; width:22px; height:22px; border-radius:11px; background:var(--red); color:#fff; font-size:12px; font-weight:700;
+           display:grid; place-items:center; box-shadow:0 0 0 2px #000; }
+  .badge.g { background:var(--tint); }
+  .ring { position:absolute; z-index:4; border:2px dashed var(--red); border-radius:14px; }
+  .ring.g { border-color:var(--tint); }
+  .dim { position:absolute; inset:0; background:rgba(0,0,0,.45); z-index:6; }
+  .sheet { position:absolute; left:0; right:0; bottom:0; top:360px; background:#1C1C1E; border-radius:34px 34px 0 0; z-index:7; padding:8px 0 0; }
+  .grab { width:36px; height:5px; border-radius:3px; background:#5A5A5E; margin:0 auto 10px; }
+  .sh-h { display:flex; align-items:center; padding:4px 16px 12px; }
+  .sh-h .t { flex:1; text-align:center; font-weight:600; }
+  .xb { width:30px; height:30px; border-radius:15px; background:#2C2C2E; display:grid; place-items:center; color:var(--t2); font-size:14px; }
+  .grp { margin:0 16px; background:var(--cell); border-radius:12px; overflow:hidden; }
+  .cl { display:flex; align-items:center; gap:12px; padding:10px 16px; min-height:56px; position:relative; }
+  .cl + .cl::before { content:''; position:absolute; top:0; left:54px; right:0; height:.5px; background:var(--sep); }
+  .cl .ic { width:26px; text-align:center; font-size:19px; color:var(--t2); flex:none; }
+  .cl .g1 { flex:1; min-width:0; } .cl .t2 { font-size:13px; color:var(--t2); line-height:17px; }
+  .cl .ck { color:var(--tint); font-weight:700; }
+  .cl.off { opacity:.45; }
+  .dot { display:inline-block; width:7px; height:7px; border-radius:4px; margin-right:5px; vertical-align:1px; }
+  .shh { font-size:13px; color:var(--t2); padding:18px 32px 6px; text-transform:uppercase; }
+  .shf { font-size:13px; color:var(--t2); padding:8px 32px 0; line-height:17px; }
+  .amb { color:var(--amber); }
+</style>
+<body>
+<h1>iOS · choosing the machine for a new session</h1>
+<p class="lede">Today a new-session draft says where it runs in three places: the title bar (workspace), the hero chip (workspace / folder) and a blue line above the composer (the machine).
+The workspace in your screenshot is called <b>orbit-ws01</b>, the same kind of name as a machine, and the hero chip uses a terminal glyph, so it reads like a machine while the real machine, <b>Orbit Cloud</b>, sits alone by the keyboard.
+Proposal: put the machine in the hero, under the place chip, so everything about <i>where</i> is in one group and the composer keeps only <i>how</i> (permissions, model, effort).</p>
+
+<div class="row">
+
+<!-- 1. Today -->
+<div class="col">
+  <p class="cap">1 · Today <span class="tag now">screenshot</span></p>
+  <p class="sub">Build from your screenshot. Since then, main has dropped the "Auto ·" prefix (commit acccb2c9da), but the line is still blue and still above the composer.</p>
+  <div class="phone">
+    <div class="status"><span>7:32</span><span>▂▄▆ ◠ 100</span></div>
+    <div class="nav"><div class="backb">‹</div><div class="navt">orbit-ws01</div></div>
+    <div class="hero" style="top:220px">
+      <div class="app">✳</div>
+      <div class="eng">Claude Code <small>⌄</small></div>
+      <div class="place"><span class="i">⌨︎</span>orbit-ws01<span class="sl">/</span><span class="i">▭</span>iOS<span class="i" style="font-size:12px">⌄</span></div>
+    </div>
+    <div class="strip blue" style="top:474px">🖥&nbsp; Auto · Orbit Cloud</div>
+    <div class="composer" style="top:506px">
+      <span class="ph">Message…</span><span class="lang">Chinese → English</span>
+      <div class="foot"><span style="font-size:24px;color:var(--t2)">+</span><span>Auto</span><span class="sp"></span><b>Opus 5.5</b><span>Default</span><span class="send">↑</span></div>
+    </div>
+    <div class="kb"></div><div class="home"></div>
+    <div class="ring" style="left:160px;top:62px;width:120px;height:36px"></div><div class="badge" style="left:270px;top:52px">1</div>
+    <div class="ring" style="left:92px;top:372px;width:256px;height:52px"></div><div class="badge" style="left:338px;top:362px">2</div>
+    <div class="ring" style="left:12px;top:466px;width:220px;height:36px"></div><div class="badge" style="left:222px;top:456px">3</div>
+  </div>
+  <ul class="notes">
+    <li><span class="n">1</span>The title and the hero chip both name the workspace.</li>
+    <li><span class="n">2</span>The hero chip ("⌨︎ orbit-ws01 / iOS") looks like a machine and a folder, but it is a workspace and a session folder.</li>
+    <li><span class="n">3</span>The machine is far from the other "where" chip and is drawn in the accent blue, so it reads like a link or a selected state. It also takes a whole row between the composer and the keyboard.</li>
+  </ul>
+</div>
+
+<!-- 2. Proposal A -->
+<div class="col">
+  <p class="cap">2 · A: machine under the place chip <span class="tag rec">recommended</span></p>
+  <p class="sub">A quiet secondary line, "Runs on ☁ Orbit Cloud ⌄", sits right under the place chip. It is grey with the machine name in white, like the place chip. The composer goes back to one card.</p>
+  <div class="phone">
+    <div class="status"><span>7:32</span><span>▂▄▆ ◠ 100</span></div>
+    <div class="nav"><div class="backb">‹</div><div class="navt">orbit-ws01</div></div>
+    <div class="hero" style="top:200px">
+      <div class="app">✳</div>
+      <div class="eng">Claude Code <small>⌄</small></div>
+      <div class="place"><span class="i">⌨︎</span>orbit-ws01<span class="sl">/</span><span class="i">▭</span>iOS<span class="i" style="font-size:12px">⌄</span></div>
+      <div class="runs">Runs on <span>☁</span><b>Orbit Cloud</b><span class="chev">⌄</span></div>
+    </div>
+    <div class="composer" style="top:506px">
+      <span class="ph">Message…</span><span class="lang">Chinese → English</span>
+      <div class="foot"><span style="font-size:24px;color:var(--t2)">+</span><span>Auto</span><span class="sp"></span><b>Opus 5.5</b><span>Default</span><span class="send">↑</span></div>
+    </div>
+    <div class="kb"></div><div class="home"></div>
+    <div class="ring g" style="left:116px;top:390px;width:208px;height:38px"></div><div class="badge g" style="left:314px;top:380px">A</div>
+  </div>
+  <ul class="notes">
+    <li><span class="n g">A</span>Workspace, folder and machine sit together. The composer row above the keyboard is gone (≈32pt back on an iPhone with the keyboard up).</li>
+    <li><span class="n g">·</span>Automatic and pinned look the same apart from a pin glyph after the name (frame 4). The line only shows when the workspace has two or more machines, as the pill does today.</li>
+    <li><span class="n g">·</span>When the session starts, the hero is replaced by the conversation. The machine is a draft-only choice anyway, and the session header already names the machine.</li>
+  </ul>
+</div>
+
+<!-- 3. Sheet -->
+<div class="col">
+  <p class="cap">3 · A: tapping "Runs on" <span class="tag rec">recommended</span></p>
+  <p class="sub">A medium-detent sheet like the place picker's, not a menu: there is room for each machine's status and for why it cannot take this session.</p>
+  <div class="phone">
+    <div class="status"><span>7:32</span><span>▂▄▆ ◠ 100</span></div>
+    <div class="nav"><div class="backb">‹</div><div class="navt">orbit-ws01</div></div>
+    <div class="hero" style="top:200px">
+      <div class="app">✳</div>
+      <div class="eng">Claude Code <small>⌄</small></div>
+    </div>
+    <div class="dim"></div>
+    <div class="sheet">
+      <div class="grab"></div>
+      <div class="sh-h"><span style="width:30px"></span><span class="t">Run on</span><span class="xb">✕</span></div>
+      <div class="grp">
+        <div class="cl"><span class="ic">✦</span><div class="g1">Pick for me<div class="t2">Now: Orbit Cloud · first ready machine in priority order</div></div><span class="ck">✓</span></div>
+      </div>
+      <div class="shh">Machines</div>
+      <div class="grp">
+        <div class="cl"><span class="ic">☁</span><div class="g1">Orbit Cloud<div class="t2"><span class="dot" style="background:var(--green)"></span>Online</div></div></div>
+        <div class="cl"><span class="ic"></span><div class="g1">orbit-ws05<div class="t2"><span class="dot" style="background:var(--green)"></span>Online · Manual only</div></div></div>
+        <div class="cl"><span class="ic">🐧</span><div class="g1">orbit-ws03<div class="t2"><span class="dot" style="background:var(--amber)"></span><span class="amb">Cloning</span></div></div></div>
+        <div class="cl off"><span class="ic">🖥</span><div class="g1">build-box<div class="t2"><span class="dot" style="background:#8E8E93"></span>Offline</div></div></div>
+      </div>
+      <div class="shf">Choosing a machine pins this session to it. Orbit tries the machines in the order set under Workspace → Machines.</div>
+    </div>
+    <div class="home"></div>
+  </div>
+  <ul class="notes">
+    <li><span class="n g">·</span>The rows reuse today's menu data: the OS mark (machine-menu-icons), presence, clone state, Manual only, and the preview's reason.</li>
+    <li><span class="n g">·</span>Offline machines stay listed but dimmed and can still be pinned: the session waits in the queue, as it does today.</li>
+  </ul>
+</div>
+
+<!-- 4. States -->
+<div class="col">
+  <p class="cap">4 · A: the line's three states</p>
+  <p class="sub">Only the hero area is drawn. Each state's VoiceOver label is today's pill label.</p>
+  <div class="phone" style="height:700px">
+    <div class="status"><span>7:32</span><span>▂▄▆ ◠ 100</span></div>
+    <div style="padding:20px 0 0; display:flex; flex-direction:column; align-items:center;">
+      <div style="font-size:13px;color:var(--t2);margin-bottom:6px">Automatic</div>
+      <div class="place"><span class="i">⌨︎</span>orbit-ws01<span class="sl">/</span><span class="i">▭</span>iOS<span class="i" style="font-size:12px">⌄</span></div>
+      <div class="runs">Runs on <span>☁</span><b>Orbit Cloud</b><span class="chev">⌄</span></div>
+      <div style="font-size:12px;color:var(--t3);margin-top:2px">"Runs on Orbit Cloud, picked automatically"</div>
+
+      <div style="height:1px;background:#222;width:330px;margin:26px 0 20px"></div>
+      <div style="font-size:13px;color:var(--t2);margin-bottom:6px">Pinned</div>
+      <div class="place"><span class="i">⌨︎</span>orbit-ws01<span class="sl">/</span><span class="i">▭</span>iOS<span class="i" style="font-size:12px">⌄</span></div>
+      <div class="runs">Runs on <span></span><b>orbit-ws05</b><span style="font-size:12px">📌</span><span class="chev">⌄</span></div>
+      <div style="font-size:12px;color:var(--t3);margin-top:2px">"Runs on orbit-ws05, pinned"</div>
+
+      <div style="height:1px;background:#222;width:330px;margin:26px 0 20px"></div>
+      <div style="font-size:13px;color:var(--t2);margin-bottom:6px">No machine can take it</div>
+      <div class="place"><span class="i">⌨︎</span>orbit-ws01<span class="sl">/</span><span class="i">▭</span>iOS<span class="i" style="font-size:12px">⌄</span></div>
+      <div class="runs warn">⚠︎ <b>No machine ready</b><span class="chev">⌄</span></div>
+      <div class="reason">No machine in this workspace has Claude Code signed in.</div>
+      <div style="font-size:12px;color:var(--t3);margin-top:4px">Send stays enabled: the session queues.</div>
+    </div>
+  </div>
+  <ul class="notes">
+    <li><span class="n g">·</span>The refusal reason is the preview message the strip shows today. It moves under the line instead of above the composer.</li>
+  </ul>
+</div>
+
+<!-- 5. Alt B -->
+<div class="col">
+  <p class="cap">5 · B: keep it above the composer <span class="tag alt">smaller change</span></p>
+  <p class="sub">If the hero should stay as it is: keep the strip where it is, but in neutral colors, like main's macOS/web pill after acccb2c9da.</p>
+  <div class="phone">
+    <div class="status"><span>7:32</span><span>▂▄▆ ◠ 100</span></div>
+    <div class="nav"><div class="backb">‹</div><div class="navt">orbit-ws01</div></div>
+    <div class="hero" style="top:220px">
+      <div class="app">✳</div>
+      <div class="eng">Claude Code <small>⌄</small></div>
+      <div class="place"><span class="i">⌨︎</span>orbit-ws01<span class="sl">/</span><span class="i">▭</span>iOS<span class="i" style="font-size:12px">⌄</span></div>
+    </div>
+    <div class="strip grey" style="top:474px">☁&nbsp;<b>Orbit Cloud</b><span style="font-size:11px">⌄</span></div>
+    <div class="composer" style="top:506px">
+      <span class="ph">Message…</span><span class="lang">Chinese → English</span>
+      <div class="foot"><span style="font-size:24px;color:var(--t2)">+</span><span>Auto</span><span class="sp"></span><b>Opus 5.5</b><span>Default</span><span class="send">↑</span></div>
+    </div>
+    <div class="kb"></div><div class="home"></div>
+  </div>
+  <ul class="notes">
+    <li><span class="n">·</span>This fixes the blue and the double "Auto". It does not fix "where" being split in two, and the row above the keyboard stays.</li>
+  </ul>
+</div>
+
+</div>
+
+<div class="verdict">
+  <h2>Recommendation: A (frames 2–4)</h2>
+  <p>One "where" group in the hero: workspace / folder, then the machine on the line below. Tapping it opens a "Run on" sheet. The composer keeps only how the session runs.</p>
+  <p>Scope: iOS only (`WorkspaceMachinePicker` moves from `ComposerBand` into the new-session hero on iOS; its menu becomes a sheet). macOS keeps its footer pill, because the hero and the composer are close together on a large window. Copy is unchanged: "Pick for me", "Now: … · first ready machine in priority order", "No machine ready".</p>
+  <p>Not in this change, open question: the place chip's terminal glyph makes the workspace look like a machine. A workspace glyph there would make "orbit-ws01" vs "Orbit Cloud" clearer.</p>
+</div>
+</body>
+</html>

@@ -339,7 +339,7 @@ func TestTheWorktreeSweepSparesTheCheckoutOfAJobAdoptedFromItsRecord(t *testing.
 
 	pool := newSessionPool(1)
 	pool.adoptRecordedJobs()
-	gcWorktrees(f.transport, pool.ids(), diskUnderTheFloor())
+	gcWorktrees(f.transport, pool, diskUnderTheFloor())
 
 	requireCheckoutOnDisk(t, held, "a job adopted from its record is still running in it")
 	requireRunning(t, child.pid, "the adopted job")
@@ -356,7 +356,7 @@ func TestTheRunLoopAdoptsRecordedJobsBeforeAnythingElse(t *testing.T) {
 	}
 	body := string(src)
 	body = body[strings.Index(body, "func runLoop("):]
-	adopt := strings.Index(body, "pool.adoptRecordedJobs()")
+	adopt := strings.Index(body, "startupReads := startStartupReads(pool, secrets)")
 	if adopt < 0 {
 		t.Fatal("runLoop does not adopt the jobs an image before it handed on")
 	}
@@ -364,5 +364,22 @@ func TestTheRunLoopAdoptsRecordedJobsBeforeAnythingElse(t *testing.T) {
 		if at := strings.Index(body, later); at >= 0 && at < adopt {
 			t.Errorf("runLoop reaches %q before it adopts recorded jobs", strings.TrimSpace(later))
 		}
+	}
+	// A managed runner adopts them beside the link (startStartupReads): the startup reclaim, which every session
+	// start, claim and sweep comes after, waits for the adoption to end.
+	wait := strings.Index(body, `awaitStartupReads(loopCtx, startupReads, "the startup reclaim")`)
+	reclaim := strings.Index(body, "sessionsNeedingAHost(pool, t)")
+	if wait < 0 || reclaim < wait || strings.Contains(body[:wait], "reclaimNeededSessions(") {
+		t.Error("the startup reclaim does not wait for the adoption of recorded jobs")
+	}
+	src, err = os.ReadFile("startup_volume.go")
+	if err != nil {
+		t.Fatal(err)
+	}
+	reads := string(src)
+	reads = reads[strings.Index(reads, "func startStartupReads("):]
+	reads = reads[:strings.Index(reads, "\n}\n")]
+	if !strings.Contains(reads, "pool.adoptRecordedJobs") || !strings.Contains(reads, "startupVolume.start(reads)") {
+		t.Error("startStartupReads does not adopt recorded jobs on the startup volume gate")
 	}
 }

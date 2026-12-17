@@ -213,6 +213,14 @@ func engineSpecsFor(goos string) []engineSpec {
 			loginHeadless: "connect a DeepSeek API key in Orbit; only a real model request validates it",
 		},
 		{
+			name:          "Pi",
+			bin:           providerPi,
+			installCmd:    piInstallDescription,
+			updateCmd:     piInstallDescription,
+			installAlt:    "install Pi from Orbit or run orbit doctor",
+			loginHeadless: "connect a model provider key for Pi in Orbit, or configure ~/.pi/agent on this runner",
+		},
+		{
 			name: "Cursor CLI",
 			bin:  providerCursor,
 			exe:  cursorEntryPoint,
@@ -366,6 +374,10 @@ func checkEngineWith(spec engineSpec, servicePath string, storedAuth bool) engin
 			h.installError = err.Error()
 		}
 		return h // Auth is unknown; neither an API key nor ACP authenticate proves login.
+	}
+	if spec.bin == providerPi {
+		checkPi(&h)
+		return h
 	}
 	if spec.bin == providerCursor {
 		checkCursor(&h)
@@ -853,6 +865,17 @@ func runInstallCmd(spec engineSpec, proxyVars []envVar) bool {
 		}
 		return true
 	}
+	if spec.bin == providerPi {
+		engineInstall.mu.Lock()
+		defer engineInstall.mu.Unlock()
+		ctx, cancel := context.WithTimeout(context.Background(), engineInstallTimeout)
+		defer cancel()
+		if err := installPi(ctx, proxyVars); err != nil {
+			fmt.Printf("  ✗ install failed (%s)\n", err)
+			return false
+		}
+		return true
+	}
 	if spec.bin == providerCursor {
 		engineInstall.mu.Lock()
 		defer engineInstall.mu.Unlock()
@@ -1007,7 +1030,7 @@ func runDoctor(proxyVars []envVar, anthropicBlocked bool) []engineHealth {
 }
 
 func formatEngineLine(h engineHealth) string {
-	if h.spec.bin == providerDsh {
+	if h.spec.bin == providerDsh || h.spec.bin == providerPi {
 		if h.installError != "" {
 			return fmt.Sprintf("✗ %s — %s", h.spec.name, h.installError)
 		}

@@ -75,7 +75,7 @@ const OWN = "Engine claude: this agent's own engine, which can take the run at t
 
 /**
  * The router's lines for a pick at tier M on a subscription with `left`% of its weekly quota left: the pick, how many
- * candidates there were (both engines in the pool: 2 at M; one: 1), and the count of those removed — the five other
+ * candidates there were (both engines in the pool: 2 at M; one: 1), and the count of those removed — the other
  * built-in engines, which this runner does not have installed, and the engine out of the pool, if any.
  */
 const picked = (engine: 'claude' | 'codex', left: number, both: boolean) => [
@@ -83,7 +83,7 @@ const picked = (engine: 'claude' | 'codex', left: number, both: boolean) => [
   both
     ? "2 candidates in tier M, 4 more in other tiers or untiered; ties go by the owner's provider order"
     : "1 candidate in tier M, 1 more in other tiers or untiered; ties go by the owner's provider order",
-  `${both ? 6 : 7} candidates removed, each with its reason`,
+  `${both ? 7 : 8} candidates removed, each with its reason`,
 ];
 
 interface Services {

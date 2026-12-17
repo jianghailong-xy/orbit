@@ -150,6 +150,10 @@ func TestMain(m *testing.M) {
 	if dir := os.Getenv(fakeCursorACPDirEnv); dir != "" {
 		os.Exit(runFakeCursorACP(dir))
 	}
+	// A `pi --mode rpc` replaying a P0 recording (pi_fake_test.go).
+	if dir := os.Getenv(fakePiDirEnv); dir != "" {
+		os.Exit(runFakePiReplay(dir))
+	}
 	// A Kimi Code process refreshing its token under Kimi's lock, beside the runner's own refresh
 	// (kimi_refresh_lock_test.go).
 	if os.Getenv(fakeKimiCLIEnv) != "" {
@@ -182,6 +186,10 @@ func TestMain(m *testing.M) {
 	// A spawn under test would record its temp folder as trusted in the real ~/.claude.json or in the account
 	// CLAUDE_CONFIG_DIR names (claude_workspace_trust.go); claude_workspace_trust_test.go tests it on files of its own.
 	recordClaudeWorkspaceTrust = func([]string, string) error { return nil }
+	// Every mount reads a fixed, roomy file system instead of TMPDIR's, whose free space would put the
+	// mount tests under the free-space floor (mountfs/bounds.go) on a small or busy host
+	// (sandbox_mount_space_test.go).
+	mountSpace = fixedMountSpace
 	// The PATH the runner service runs with (resolveRunnerEnv): the engine installers' own
 	// directories, which a bare shell need not have. The probes of a real engine run in parallel,
 	// and a parallel test may not set PATH itself.

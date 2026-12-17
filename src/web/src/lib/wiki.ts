@@ -121,6 +121,8 @@ export interface WikiSpaceWithUsage extends WikiSpace {
 /** A space as the list read answers it: the document, plus the proposals waiting in Review. */
 export interface WikiSpaceRow extends WikiSpace {
   pendingOps: number;
+  /** Its open challenges that are maintenance's and not in `pendingOps`; absent from an older server. */
+  maintenanceChallenges?: number;
 }
 
 /** One row of `GET /api/wiki/entries/:id?include=exposure`: a session an entry was shown to. */
@@ -368,6 +370,8 @@ export const WIKI_DECIDED_REJECTED = 'Rejected';
 export const WIKI_DECIDED_RETIRED = 'Retired';
 export const WIKI_DECIDED_KEPT = 'Kept';
 export const WIKI_DECIDED_AMENDED = 'Amended';
+/** A challenge's question answered: the answer goes back to maintenance, which continues from what it found. */
+export const WIKI_DECIDED_ANSWERED = 'Answer sent to maintenance';
 export function wikiDecidedToast(op: string, action: WikiDecideAction): string {
   switch (action) {
     case 'edit':
@@ -383,6 +387,8 @@ export function wikiDecidedToast(op: string, action: WikiDecideAction): string {
       return op === 'retire' ? WIKI_DECIDED_KEPT : WIKI_DECIDED_REJECTED;
     case 'accept':
       return op === 'retire' ? WIKI_DECIDED_RETIRED : WIKI_DECIDED_ACCEPTED;
+    case 'answer':
+      return WIKI_DECIDED_ANSWERED;
   }
 }
 /** The space's settings, once written. */
@@ -418,6 +424,18 @@ export function wikiDecisionRefusal(decision: WikiOpDecision | null, op: string,
   }
 }
 export const WIKI_ACCEPT_NOTE = 'Accepting makes it Confirmed';
+/**
+ * A spot check (contract `reviewModes.spotChecks`): an add or an amend the space's review mode already applied,
+ * drawn into Review for the owner to check. Its effect stands until they answer, and stays if they never do.
+ * Reject undoes it (`spotChecks.answers.reject`): an add's entry is taken out, an amend's put back as it was.
+ */
+export const WIKI_SPOT_CHECK_LABEL = 'Spot check · already applied';
+export const wikiSpotCheckNote = (op: string): string =>
+  op === 'amend'
+    ? 'This change is already live: the wiki applied it on its own and picked it for you to check. '
+      + 'Accept confirms it, Reject puts back the version before it, and if you leave it, it stays.'
+    : 'This entry is already live: the wiki applied it on its own and picked it for you to check. '
+      + 'Accept confirms it, Reject takes it out, and if you leave it, it stays.';
 export const WIKI_WEB_DERIVED_NOTE = 'Web-derived is never auto-accepted';
 export const WIKI_REJECT_REASON_FOOT = 'The reason goes back to the session that proposed it.';
 export const WIKI_SIMILAR_NONE = 'None';
@@ -425,10 +443,9 @@ export const wikiComparedWith = (count: number): string => `compared with ${coun
 export const WIKI_SIMILAR_ENTRIES = 'Similar entries';
 export const WIKI_AFTER_RETIRE =
   'Agents stop getting this entry. It stays in History, struck through, and points to the entry that replaced it.';
-/** Retire…'s dialog, on an entry's page and on a challenge's card: what retiring does, and that it is final
- *  (contract `reviewModes.effect.rule`: no revert or Reject brings a retired lineage back). */
+/** Retire…'s dialog, on an entry's page and on a challenge's card: what retiring does. */
 export const WIKI_RETIRE_NOTE =
-  'Agents stop getting this entry. It stays in History, struck through, and the reason goes on the record. This cannot be undone.';
+  'Agents stop getting this entry. It stays in History, struck through, and the reason goes on the record.';
 export const WIKI_RETIRE_REASON_PLACEHOLDER = 'Why it no longer holds';
 export const WIKI_WEB_DERIVED = 'Web-derived';
 /**
@@ -467,6 +484,41 @@ export const WIKI_TAB_RETIRE = 'Retire';
 /** Empty states, and the two reads a phase-1 wiki cannot fill yet. */
 export const WIKI_NO_ENTRIES = 'Nothing has been recorded in this space yet.';
 export const WIKI_NO_REVIEW = 'Nothing is waiting for you.';
+/** The challenges that are maintenance's, under what waits for the owner: one line that opens them. */
+export const wikiHandledChallenges = (count: number): string =>
+  `${count} challenge${count === 1 ? '' : 's'} handled by maintenance`;
+export const WIKI_HANDLED_HINT = 'You don’t need to review these. You can still answer any of them.';
+export const WIKI_HANDLED_WAITS = 'Waits for the next maintenance run.';
+export const WIKI_HANDLED_NO_ANSWER = 'The last maintenance run got no answer about this one.';
+/** A finding of research's earlier method (an escalation among them), which the next run investigates again. */
+export const WIKI_HANDLED_AGAIN = 'Maintenance will look into it again';
+export const wikiHandledSuggests = (verdict: string): string => `Maintenance suggests ${verdict}`;
+/** A conclusion the run had no room to apply (the breaker): the next run applies it. */
+export const wikiHandledDeferred = (verdict: string): string => `Maintenance concluded ${verdict}, applied in the next run`;
+/** The owner answered the question maintenance asked: it continues from what it found. */
+export const wikiHandledAnswered = (answer: string): string => `You answered “${answer}” · Maintenance continues from what it found.`;
+
+/**
+ * A challenge's question for the owner (contract `reviewModes.challenge.question`): asked where the investigation needs
+ * them, with what it found, the answer it suggests first and why. Any answer, picked or typed, goes back to maintenance.
+ */
+export const WIKI_QUESTION_HEAD = 'Maintenance has a question';
+export const WIKI_QUESTION_FOUND = 'What it found';
+export const wikiQuestionSuggests = (label: string): string => `It suggests “${label}”`;
+export const WIKI_QUESTION_SUGGESTED = 'Suggested';
+export const WIKI_QUESTION_OWN = 'Or answer in your own words…';
+export const WIKI_QUESTION_SEND = 'Send';
+export const WIKI_QUESTION_AFTER = 'Your answer goes back to maintenance, which continues from what it found and then settles the entry.';
+export const WIKI_QUESTION_ANSWERED = 'You answered';
+export const WIKI_QUESTION_WENT_BACK = 'It went back to maintenance, which continues from what it found.';
+/** The answer to a challenge's question as its card says it: the answer picked, the owner's own words, or both. */
+export function wikiQuestionReply(question: { answers: Array<{ label: string }>; reply?: { text: string; picked: number | null } }): string {
+  const reply = question.reply;
+  if (!reply) return '';
+  const picked = reply.picked === null ? undefined : question.answers[reply.picked]?.label;
+  return picked ? (reply.text && reply.text !== picked ? `${picked}: ${reply.text}` : picked) : reply.text;
+}
+export const WIKI_HANDLED_FAILED = 'These challenges could not be loaded.';
 export const WIKI_NO_CHANGES = 'Nothing has changed yet.';
 export const WIKI_NO_DECISIONS = 'No decision has been recorded yet.';
 export const WIKI_NO_AGENTS_YET = 'No session has used this wiki yet.';

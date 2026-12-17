@@ -942,6 +942,8 @@ test('the runner project bridge exposes exactly create, the reads, update, the q
     // session is the authority — the server checks it against the project's current coordinator —
     // and the gate is the claim's own lease expiry, not an item's assignment.
     'abandonIntegrationJob',
+    // Policy Agent Turn 2 repairing its own InspectionPlan (`policy_gate_amend_plan`, §3.2).
+    'amendPolicyGatePlan',
     // A coordinator putting a question to the account owner (§5.2 R7). It belongs on the machine
     // door and nowhere else: only the conversation a project is coordinated FROM may ask, and that
     // conversation reaches Orbit through this door. Asking grants nothing and starts nothing — the
@@ -1052,6 +1054,7 @@ test('the runner project bridge exposes exactly create, the reads, update, the q
   );
   assert.deepEqual(verbs, {
     abandonIntegrationJob: RequestMethod.POST,
+    amendPolicyGatePlan: RequestMethod.POST,
     askOwner: RequestMethod.POST,
     createProject: RequestMethod.POST,
     // POST because it may open one, like the owner's open and replace. The verb is not the
@@ -1261,4 +1264,71 @@ test('a refused orchestration credential opens no coordinator', async () => {
   );
 
   assert.deepEqual(f.service, []);
+});
+
+test('createProject with newCoordinator: true refuses headless callers 403 without touching orchestration or service', async () => {
+  const projects = {
+    create: async () => assert.fail('must not call create'),
+    createInSession: async () => assert.fail('must not call createInSession'),
+    createWithNewCoordinator: async () => assert.fail('must not call createWithNewCoordinator'),
+  } as never;
+  const controller = new RunnerProjectsController(projects, acceptanceDouble(), {} as never, orchestrationDouble());
+
+  await assert.rejects(
+    () => controller.createProject(RUNNER, undefined, undefined, { title: 'Spin-off', newCoordinator: true }),
+    (e: unknown) =>
+      e instanceof ForbiddenException &&
+      (e.getResponse() as { code?: string }).code === 'PROJECT_SPINOFF_SESSION_REQUIRED',
+  );
+  await assert.rejects(
+    () => controller.createProject(RUNNER, '   ', undefined, { title: 'Spin-off', newCoordinator: true }),
+    (e: unknown) =>
+      e instanceof ForbiddenException &&
+      (e.getResponse() as { code?: string }).code === 'PROJECT_SPINOFF_SESSION_REQUIRED',
+  );
+});
+
+test('createProject with newCoordinator: true routes to createWithNewCoordinator without calling orchestration', async () => {
+  const calls: unknown[][] = [];
+  const expected = { id: 'proj-2', coordinatorSessionId: 'session-new' };
+  const projects = {
+    createWithNewCoordinator: async (...args: unknown[]) => {
+      calls.push(args);
+      return expected;
+    },
+  } as never;
+  // orchestrationDouble() with no array FAILS if orchestration.assert is called.
+  const controller = new RunnerProjectsController(projects, acceptanceDouble(), {} as never, orchestrationDouble());
+  const dto: CreateProjectDto = {
+    title: 'Spin-off',
+    newCoordinator: true,
+    brief: 'Carry over context',
+    approvalId: '00000000-0000-7000-8000-0000000000b1',
+  };
+
+  const result = await controller.createProject(RUNNER, SESSION_ID, undefined, dto);
+  assert.equal(result, expected);
+  assert.deepEqual(calls, [['owner-1', 'runner-1', SESSION_ID, dto]]);
+});
+
+test('createProject with cross-workspace workspaceId stays orchestration-gated even when newCoordinator: true', async () => {
+  const gate: unknown[][] = [];
+  const calls: unknown[][] = [];
+  const projects = {
+    createInWorkspace: async (...args: unknown[]) => {
+      calls.push(args);
+      return { id: 'proj-3' };
+    },
+    createWithNewCoordinator: async () => assert.fail('must not bypass orchestration for workspaceId'),
+  } as never;
+  const controller = new RunnerProjectsController(projects, acceptanceDouble(), {} as never, orchestrationDouble(gate));
+  const dto: CreateProjectDto = {
+    title: 'Cross-workspace',
+    workspaceId: '00000000-0000-7000-8000-0000000000w1',
+    newCoordinator: true,
+  };
+
+  await controller.createProject(RUNNER, SESSION_ID, 'orch-tok', dto);
+  assert.deepEqual(gate, [[RUNNER, SESSION_ID, 'orch-tok']]);
+  assert.equal(calls.length, 1);
 });

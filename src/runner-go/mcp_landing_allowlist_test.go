@@ -39,8 +39,8 @@ func callMCPJSONRPC(srv *mcpServer, method string, params interface{}) rpcRespon
 }
 
 // TestMCPPolicyGateAllowlistEnforced verifies that POLICY_GATE sessions list and execute ONLY
-// read-only system/resource/project/task/wiki/storage tools plus policy_gate_submit_plan and
-// policy_gate_record_verdict (plus Claude Code's permission_prompt bridge when
+// read-only system/resource/project/task/wiki/storage tools plus policy_gate_submit_plan,
+// policy_gate_record_verdict and policy_gate_amend_plan (plus Claude Code's permission_prompt bridge when
 // ORBIT_MCP_PERMISSION_PROMPT is enabled, and never for non-Claude engines with
 // ORBIT_MCP_PERMISSION_PROMPT=0), block all mutations/execution/orchestration/owner/cross-session
 // tools locally, and refuse push attempts via read-only git credentials.
@@ -146,6 +146,7 @@ func TestMCPPolicyGateAllowlistEnforced(t *testing.T) {
 		claudeToolName("task_list"),
 		claudeToolName(policyGateSubmitPlanTool),
 		claudeToolName(policyGateRecordVerdictTool),
+		claudeToolName(policyGateAmendPlanTool),
 	} {
 		resp := callMCPJSONRPC(srv, "tools/call", map[string]interface{}{
 			"name": "permission_prompt",
@@ -254,6 +255,116 @@ func TestMCPPolicyGateAllowlistEnforced(t *testing.T) {
 	}
 	if lastMethod != http.MethodPost || lastPath != "/api/runner/projects/proj-1/landings/cand-123/policy-gate/verdict" || lastBody["verdict"] != "PASS" {
 		t.Fatalf("record verdict hit %s %s body=%+v", lastMethod, lastPath, lastBody)
+	}
+
+	// A NEEDS_OWNER without needsOwnerReason is refused before it reaches the server: silence cannot
+	// mean injection (docs/landing-agent-first-design.md §3.3).
+	before := hits.Load()
+	noReasonResp := callMCPJSONRPC(srv, "tools/call", map[string]interface{}{
+		"name": policyGateRecordVerdictTool,
+		"arguments": map[string]interface{}{
+			"projectId": "proj-1", "candidateId": "cand-123", "verdict": "NEEDS_OWNER", "summary": "A person must decide.",
+		},
+	})
+	noReasonRes, _ := noReasonResp.Result.(map[string]interface{})
+	if noReasonRes["isError"] != true || hits.Load() != before {
+		t.Fatalf("NEEDS_OWNER without needsOwnerReason = %+v (server hits %d -> %d), want a local refusal", noReasonRes, before, hits.Load())
+	}
+	// With its reason it goes through, carrying the owner brief (§3.4).
+	ownerResp := callMCPJSONRPC(srv, "tools/call", map[string]interface{}{
+		"name": policyGateRecordVerdictTool,
+		"arguments": map[string]interface{}{
+			"projectId": "proj-1", "candidateId": "cand-123", "verdict": "NEEDS_OWNER", "summary": "A person must decide.",
+			"needsOwnerReason": "OWNER_JUDGMENT", "ownerBrief": "Sign-in now asks for a second factor.",
+		},
+	})
+	ownerRes, _ := ownerResp.Result.(map[string]interface{})
+	if ownerRes["isError"] == true || lastBody["needsOwnerReason"] != "OWNER_JUDGMENT" || lastBody["ownerBrief"] != "Sign-in now asks for a second factor." {
+		t.Fatalf("NEEDS_OWNER with reason and brief = %+v body=%+v", ownerRes, lastBody)
+	}
+
+	// Allowed: policy_gate_amend_plan (Turn 2 self-repair, §3.2) reaches its door with the amendment.
+	amendResp := callMCPJSONRPC(srv, "tools/call", map[string]interface{}{
+		"name": policyGateAmendPlanTool,
+		"arguments": map[string]interface{}{
+			"projectId":   "proj-1",
+			"candidateId": "cand-123",
+			"reason":      "gofmt ran on whole files; the check must judge changed lines only.",
+			"replace": []interface{}{map[string]interface{}{
+				"stepId": "step-gofmt",
+				"with": map[string]interface{}{
+					"kind": "SHELL", "id": "gofmt-changed", "name": "gofmt on changed files",
+					"command": "git diff --name-only origin/main -- '*.go' | xargs -r gofmt -l", "why": "Changed lines only",
+				},
+				"why": "Whole-file gofmt trips on drift already on main.",
+			}},
+			"add": []interface{}{map[string]interface{}{
+				"kind": "SHELL", "id": "vet", "name": "go vet", "command": "go vet ./...", "why": "Extra coverage", "stageIndex": 1,
+			}},
+		},
+	})
+	amendRes, _ := amendResp.Result.(map[string]interface{})
+	if amendRes["isError"] == true {
+		t.Fatalf("policy_gate_amend_plan failed: %+v", amendRes)
+	}
+	if lastMethod != http.MethodPost || lastPath != "/api/runner/projects/proj-1/landings/cand-123/policy-gate/amend" || lastSession != "sess-policy-gate-1" {
+		t.Fatalf("amend plan hit %s %s (session=%q)", lastMethod, lastPath, lastSession)
+	}
+	if lastBody["reason"] == nil || lastBody["replace"] == nil || lastBody["add"] == nil || lastBody["projectId"] != nil {
+		t.Fatalf("amend plan body = %+v, want reason, replace and add without the path ids", lastBody)
+	}
+	// An amendment that names no step is refused locally.
+	before = hits.Load()
+	emptyResp := callMCPJSONRPC(srv, "tools/call", map[string]interface{}{
+		"name":      policyGateAmendPlanTool,
+		"arguments": map[string]interface{}{"projectId": "proj-1", "candidateId": "cand-123", "reason": "nothing"},
+	})
+	emptyRes, _ := emptyResp.Result.(map[string]interface{})
+	if emptyRes["isError"] != true || hits.Load() != before {
+		t.Fatalf("empty amendment = %+v, want a local refusal", emptyRes)
+	}
+}
+
+// TestPolicyGateVerdictSchemaRequiresReasonAndOffersOwnerBrief holds the verdict and amend schemas to
+// docs/landing-agent-first-design.md §3.3, §3.4 and §8.4.
+func TestPolicyGateVerdictSchemaRequiresReasonAndOffersOwnerBrief(t *testing.T) {
+	obj := func(props map[string]interface{}, required ...string) map[string]interface{} {
+		return map[string]interface{}{"type": "object", "properties": props, "required": required}
+	}
+	var verdict, amend map[string]interface{}
+	for _, tool := range landingToolDescriptors(obj) {
+		switch tool["name"] {
+		case policyGateRecordVerdictTool:
+			verdict = tool
+		case policyGateAmendPlanTool:
+			amend = tool
+		}
+	}
+	if verdict == nil || amend == nil {
+		t.Fatalf("landing tools lack %s or %s", policyGateRecordVerdictTool, policyGateAmendPlanTool)
+	}
+	props := verdict["inputSchema"].(map[string]interface{})["properties"].(map[string]interface{})
+	reason := props["needsOwnerReason"].(map[string]interface{})["description"].(string)
+	if !strings.Contains(reason, "Required with NEEDS_OWNER") || strings.Contains(reason, "treated as PROMPT_INJECTION") {
+		t.Errorf("needsOwnerReason description = %q", reason)
+	}
+	brief, ok := props["ownerBrief"].(map[string]interface{})
+	if !ok || brief["maxLength"] != 600 {
+		t.Errorf("ownerBrief schema = %+v, want a string of at most 600", props["ownerBrief"])
+	}
+	amendProps := amend["inputSchema"].(map[string]interface{})["properties"].(map[string]interface{})
+	for _, field := range []string{"reason", "replace", "add"} {
+		if amendProps[field] == nil {
+			t.Errorf("policy_gate_amend_plan schema lacks %q", field)
+		}
+	}
+	addItem := amendProps["add"].(map[string]interface{})["items"].(map[string]interface{})["properties"].(map[string]interface{})
+	if addItem["stageIndex"] == nil || addItem["command"] == nil || addItem["reusedStepId"] != nil {
+		t.Errorf("an added step's schema = %+v, want the plan step's fields and stageIndex, and no reuse", addItem)
+	}
+	encoded, _ := json.Marshal(amend)
+	if strings.Contains(string(encoded), "anyOf") {
+		t.Errorf("policy_gate_amend_plan schema uses anyOf, which some engines refuse: %s", encoded)
 	}
 }
 
@@ -391,7 +502,7 @@ func TestMCPLandingVerifierAllowlistEnforced(t *testing.T) {
 	for _, disallowed := range []string{
 		"session_send", "task_create", "merge_receipt", "wiki_propose", "wiki_search",
 		"browser_request_sign_in",
-		"policy_gate_submit_plan", "policy_gate_record_verdict",
+		"policy_gate_submit_plan", "policy_gate_record_verdict", "policy_gate_amend_plan",
 		"delegate", "subagent_send", "landing_submit_candidate", "landing_policy_propose_change",
 	} {
 		resp := callMCPJSONRPC(srv, "tools/call", map[string]interface{}{
@@ -504,7 +615,7 @@ func TestMCPLandingVerifierAllowlistEnforced(t *testing.T) {
 			t.Errorf("ordinary session missing %q", expected)
 		}
 	}
-	for _, hidden := range []string{policyGateSubmitPlanTool, policyGateRecordVerdictTool, verifierReportStepResultTool} {
+	for _, hidden := range []string{policyGateSubmitPlanTool, policyGateRecordVerdictTool, policyGateAmendPlanTool, verifierReportStepResultTool} {
 		if ordSet[hidden] {
 			t.Errorf("ordinary session should not list internal tool %q", hidden)
 		}

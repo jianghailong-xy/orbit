@@ -77,6 +77,14 @@ android {
             require(value.matches(Regex("[A-Za-z0-9_.:-]*"))) { "Invalid Firebase client configuration: $name" }
             buildConfigField("String", "FIREBASE_$name", "\"$value\"")
         }
+        // Google Analytics 4 usage events (core UsageAnalytics), sent through the Measurement Protocol to the web's
+        // property. Either value empty, the default, keeps analytics off.
+        mapOf("MEASUREMENT_ID" to "MeasurementId", "API_SECRET" to "ApiSecret").forEach { (name, property) ->
+            val value = providers.environmentVariable("ORBIT_ANDROID_GA_$name")
+                .orElse(providers.gradleProperty("orbitGa$property")).orElse("").get()
+            require(value.matches(Regex("[A-Za-z0-9_-]*"))) { "Invalid Google Analytics configuration: $name" }
+            buildConfigField("String", "GA_$name", "\"$value\"")
+        }
     }
 
     signingConfigs {

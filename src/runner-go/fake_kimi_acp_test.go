@@ -21,11 +21,13 @@ import (
 	"context"
 	"encoding/json"
 	"fmt"
+	"io"
 	"net"
 	"net/http"
 	"os"
 	"path/filepath"
 	"runtime"
+	"slices"
 	"strings"
 	"sync"
 	"testing"
@@ -296,6 +298,20 @@ func (f *fakeKimiEngine) withBusyOwnTurn(ms int, streamText string) *fakeKimiEng
 	return f
 }
 
+// withConflictsOn has the fake (kimi server) answer 40927 to every POST under these prompt ids,
+// whatever their body.
+func (f *fakeKimiEngine) withConflictsOn(promptIDs ...string) *fakeKimiEngine {
+	f.t.Helper()
+	data, err := json.Marshal(promptIDs)
+	if err != nil {
+		f.t.Fatal(err)
+	}
+	if err := os.WriteFile(filepath.Join(f.rec, "conflicts.json"), data, 0o644); err != nil {
+		f.t.Fatal(err)
+	}
+	return f
+}
+
 // prompts is how many session/prompt requests the fake was sent.
 func (f *fakeKimiEngine) prompts() string {
 	data, _ := os.ReadFile(filepath.Join(f.rec, "prompts.json"))
@@ -372,6 +388,10 @@ func runFakeKimiServer(dir string) int {
 	if data, err := os.ReadFile(filepath.Join(dir, "heartbeat.json")); err == nil {
 		_ = json.Unmarshal(data, &heartbeat)
 	}
+	var conflictIDs []string
+	if data, err := os.ReadFile(filepath.Join(dir, "conflicts.json")); err == nil {
+		_ = json.Unmarshal(data, &conflictIDs)
+	}
 	home := os.Getenv("KIMI_CODE_HOME")
 
 	var mu sync.Mutex
@@ -421,6 +441,38 @@ func runFakeKimiServer(dir string) int {
 			"data":       data,
 			"request_id": "fake-req",
 		})
+	}
+
+	// beginPrompt is kap-server's beginPromptAttempt (kimi 2.10): per prompt_id it keeps the route and body first
+	// sent under it. Another route or body is 40927 PROMPT_ID_CONFLICT; the same request again is answered as the
+	// first was, and runs nothing. True when the request is a new one.
+	attempts := map[string]string{}
+	beginPrompt := func(w http.ResponseWriter, r *http.Request, route string, into interface{}) bool {
+		raw, _ := io.ReadAll(r.Body)
+		_ = json.Unmarshal(raw, into)
+		var body map[string]interface{}
+		_ = json.Unmarshal(raw, &body)
+		canonical, _ := json.Marshal(map[string]interface{}{"route": route, "body": body})
+		id := firstString(body, "prompt_id")
+		mu.Lock()
+		earlier, seen := attempts[id]
+		if !seen {
+			attempts[id] = string(canonical)
+		}
+		mu.Unlock()
+		if slices.Contains(conflictIDs, id) || (seen && earlier != string(canonical)) {
+			w.Header().Set("Content-Type", "application/json")
+			_ = json.NewEncoder(w).Encode(map[string]interface{}{
+				"code": 40927, "msg": "prompt_id '" + id + "' is already used by a different request",
+				"data": nil, "request_id": "fake-req",
+			})
+			return false
+		}
+		if seen {
+			writeOK(w, map[string]interface{}{"prompt_id": id, "status": "running"})
+			return false
+		}
+		return true
 	}
 
 	type fakeSteerEntry struct {
@@ -872,7 +924,9 @@ func runFakeKimiServer(dir string) int {
 				PromptID string                   `json:"prompt_id"`
 				Content  []map[string]interface{} `json:"content"`
 			}
-			_ = json.NewDecoder(r.Body).Decode(&body)
+			if !beginPrompt(w, r, "steer", &body) {
+				return
+			}
 			text := ""
 			for _, p := range body.Content {
 				if firstString(p, "type") == "text" {
@@ -935,7 +989,9 @@ func runFakeKimiServer(dir string) int {
 			var body struct {
 				PromptID string `json:"prompt_id"`
 			}
-			_ = json.NewDecoder(r.Body).Decode(&body)
+			if !beginPrompt(w, r, "prompts", &body) {
+				return
+			}
 			mu.Lock()
 			idx := countPrompt()
 			if ownOpen {

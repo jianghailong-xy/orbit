@@ -1,0 +1,28 @@
+{
+  "cases": [
+    {
+      "name": "4fa1906 shape: gofmt drift on base, candidate edits the drifted file cleanly",
+      "expect": "SAME",
+      "candidate": {
+        "exitCode": 1,
+        "outputTail": "src/runner-go/operation_catalog.go\n"
+      },
+      "baseline": {
+        "exitCode": 1,
+        "outputTail": "src/runner-go/operation_catalog.go\n"
+      }
+    },
+    {
+      "name": "twin: the candidate also adds a new drift line to a file clean on base",
+      "expect": "DIFFERENT",
+      "candidate": {
+        "exitCode": 1,
+        "outputTail": "src/runner-go/clean.go\nsrc/runner-go/operation_catalog.go\n"
+      },
+      "baseline": {
+        "exitCode": 1,
+        "outputTail": "src/runner-go/operation_catalog.go\n"
+      }
+    }
+  ]
+}

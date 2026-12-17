@@ -87,7 +87,8 @@ internal fun WikiReviewScreen(store: WikiStore, route: OrbitRoute, data: Directo
     }, modifier = Modifier.fillMaxSize().testTag("wiki-review")) {
         when {
             state.reviewState.hasLoaded || state.review.isNotEmpty() ->
-                WikiReviewPage(cards, entry = { id -> state.detail(id)?.entry }, now = now, busy = state.busy, actions = actions)
+                WikiReviewPage(cards, entry = { id -> state.detail(id)?.entry }, now = now, busy = state.busy, actions = actions,
+                    spaceNames = WikiSpaceLogic.names(state.spaces))
             state.reviewState.lastLoadFailed -> Box(Modifier.fillMaxSize(), contentAlignment = Alignment.Center) {
                 StatusMessage("Review couldn't be loaded", "") { scope.launch { store.loadReview() } }
             }
@@ -203,7 +204,7 @@ private fun WikiProposalForm(card: WikiLogic.ReviewCard, entry: WikiEntry?, clos
 @OptIn(ExperimentalMaterial3Api::class)
 @Composable
 internal fun WikiReviewPage(cards: List<WikiLogic.ReviewCard>, entry: (String) -> WikiEntry?, now: Instant, busy: Boolean,
-    actions: WikiReviewActions) {
+    actions: WikiReviewActions, spaceNames: Map<String, String> = emptyMap()) {
     var tab by rememberSaveable { mutableStateOf(WikiLogic.ReviewTab.ALL) }
     // Kept across a decision and a tab change, and clamped to the queue that is there, rather than sent back to the first card.
     var index by rememberSaveable { mutableIntStateOf(0) }
@@ -229,7 +230,10 @@ internal fun WikiReviewPage(cards: List<WikiLogic.ReviewCard>, entry: (String) -
         }
         if (at != null) {
             if (visible.size > 1) ReviewPager(at, visible.size) { index = it }
-            key(visible[at].id) { WikiReviewCard(visible[at], visible[at].op.entryId?.let(entry), now, busy, actions) }
+            key(visible[at].id) {
+                WikiReviewCard(visible[at], visible[at].op.entryId?.let(entry), now, busy, actions,
+                    spaceName = visible[at].changeset.spaceId?.let(spaceNames::get))
+            }
         } else Text(WikiCopy.noReview, Modifier.fillMaxWidth().padding(vertical = 28.dp).testTag("wiki-review-empty"),
             style = WikiType.subtext, color = WikiPalette.secondary, textAlign = androidx.compose.ui.text.style.TextAlign.Center)
         AutoAccept()
@@ -284,7 +288,8 @@ private fun AutoRow(title: String, note: String) {
 /** One pending proposal: what it is and who proposed it, the warning a web-derived one carries, its title and
  * content, what it cites and stands on, what it resembles, and the answers (iOS `WikiReviewCard`). */
 @Composable
-internal fun WikiReviewCard(card: WikiLogic.ReviewCard, entry: WikiEntry?, now: Instant, busy: Boolean, actions: WikiReviewActions) {
+internal fun WikiReviewCard(card: WikiLogic.ReviewCard, entry: WikiEntry?, now: Instant, busy: Boolean, actions: WikiReviewActions,
+    spaceName: String? = null) {
     val op = card.op
     val isRetire = op.op == "retire"
     // A challenge is answered about the entry it names: Keep, Amend… — never a decision's — or Retire…, which asks first.
@@ -295,8 +300,14 @@ internal fun WikiReviewCard(card: WikiLogic.ReviewCard, entry: WikiEntry?, now: 
     Column(Modifier.fillMaxWidth().background(MaterialTheme.colorScheme.onSurface.copy(alpha = 0.035f), RoundedCornerShape(14.dp))
         .border(BorderStroke(1.dp, MaterialTheme.colorScheme.onSurface.copy(alpha = 0.08f)), RoundedCornerShape(14.dp))
         .padding(14.dp).testTag("wiki-review-card:${op.id}"), verticalArrangement = Arrangement.spacedBy(12.dp)) {
-        CardHead(card, entry, now, actions)
+        CardHead(card, entry, now, actions, spaceName)
         if (isChallenge) ChallengeLine(op, entry)
+        // A spot check: already applied, and what each answer does to it.
+        if (op.spotCheck == true) Text(buildAnnotatedString {
+            withStyle(SpanStyle(fontWeight = FontWeight.Bold)) { append(WikiCopy.spotCheckLabel) }
+            append(" · " + WikiCopy.spotCheckNote(op.op))
+        }, Modifier.fillMaxWidth().background(MaterialTheme.colorScheme.primary.copy(alpha = 0.10f), RoundedCornerShape(10.dp))
+            .padding(10.dp).testTag("wiki-review-spot-check"), style = WikiType.label)
         if (tainted) Text(buildAnnotatedString {
             withStyle(SpanStyle(fontWeight = FontWeight.Bold)) { append(WikiCopy.webDerived) }
             append(" · " + WikiCopy.webDerivedWarning)
@@ -402,11 +413,17 @@ private fun RejectMenu(enabled: Boolean, reject: (String) -> Unit) {
 
 /** The op's chip and the kind, then who proposed it and when. */
 @Composable
-private fun CardHead(card: WikiLogic.ReviewCard, entry: WikiEntry?, now: Instant, actions: WikiReviewActions) {
+private fun CardHead(card: WikiLogic.ReviewCard, entry: WikiEntry?, now: Instant, actions: WikiReviewActions, spaceName: String?) {
     val kind = WikiLogic.cardKind(card, entry)?.let(WikiCopy::kindLabel) ?: ""
     val `when` = card.changeset.createdAt?.let { WikiDate.relative(it, now) }
     Column(verticalArrangement = Arrangement.spacedBy(4.dp)) {
         Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(6.dp)) {
+            // Review lists every space's cards together, so each names its own space.
+            spaceName?.let {
+                Text(it, Modifier.background(MaterialTheme.colorScheme.onSurface.copy(alpha = 0.06f), RoundedCornerShape(50))
+                    .padding(horizontal = 8.dp, vertical = 2.dp).testTag("wiki-review-space"), style = WikiType.label,
+                    color = WikiPalette.secondary, maxLines = 1, overflow = androidx.compose.ui.text.style.TextOverflow.Ellipsis)
+            }
             Text(WikiLogic.cardChip(card.op.op), Modifier.background(MaterialTheme.colorScheme.primary.copy(alpha = 0.12f), RoundedCornerShape(4.dp))
                 .padding(horizontal = 6.dp, vertical = 2.dp), style = WikiType.meta.copy(fontFamily = FontFamily.Monospace, fontWeight = FontWeight.Bold),
                 color = MaterialTheme.colorScheme.primary)

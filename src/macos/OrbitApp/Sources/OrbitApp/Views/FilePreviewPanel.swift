@@ -56,6 +56,12 @@ struct FilePreviewPanel: View {
         _zoom = State(initialValue: initialZoom)
     }
 
+    /// The line over a page that links stylesheets it was not attached with (FilePreviewLogic.unattachedStylesheets).
+    private var missingStylesNote: String? {
+        guard file.kind == .html, let data else { return nil }
+        return FilePreviewLogic.missingStylesNote(names: FilePreviewLogic.unattachedStylesheets(html: FilePreviewLogic.decodeString(data)))
+    }
+
     private var subtitle: String {
         FilePreviewLogic.subtitle(name: file.name, path: file.path, mime: file.mime)
     }
@@ -63,6 +69,21 @@ struct FilePreviewPanel: View {
     var body: some View {
         VStack(spacing: 0) {
             header
+            if let note = missingStylesNote {
+                Text(note)
+                    .font(.orbitSubtext)
+                    .foregroundStyle(OrbitTokens.Palette.text1)
+                    .frame(maxWidth: .infinity, alignment: .leading)
+                    .padding(.horizontal, 10)
+                    .padding(.vertical, 6)
+                    .background(OrbitTokens.Palette.warningBg, in: RoundedRectangle(cornerRadius: 6, style: .continuous))
+                    .overlay {
+                        RoundedRectangle(cornerRadius: 6, style: .continuous)
+                            .strokeBorder(OrbitTokens.Palette.warningBorder, lineWidth: 1)
+                    }
+                    .padding(.horizontal, OrbitTokens.Space.paneGutter)
+                    .padding(.bottom, 10)
+            }
             bodyContainer
                 .padding(.horizontal, OrbitTokens.Space.paneGutter)
                 .padding(.bottom, 12)

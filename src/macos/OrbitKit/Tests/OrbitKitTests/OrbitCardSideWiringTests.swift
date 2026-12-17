@@ -60,6 +60,17 @@ final class OrbitCardSideWiringTests: XCTestCase {
         }
     }
 
+    /// Orbit's event line (a sandbox's state, a block no line knows) is a card too: capped at the same
+    /// width, so its `Details ›` ends where the cards around it do (web `.orbitwake`'s `--chat-card-max`).
+    func testOrbitsEventLineIsCappedAtTheCardWidth() throws {
+        let text = try source(Self.views + "/OrbitEventLineView.swift")
+        let body = try body(of: "struct OrbitEventLineView", in: text)
+        XCTAssertTrue(body.contains("\n        .orbitCardWidth()\n"),
+                      "OrbitEventLineView is no longer capped at the conversation's card width")
+        XCTAssertFalse(body.contains("\n        .frame(maxWidth: .infinity"),
+                       "OrbitEventLineView stretches across the whole reply column again")
+    }
+
     func testTheCappedColumnIs720FromTheLeadingEdge() throws {
         let text = try source(Self.views + "/SessionMessageCardView.swift")
         guard let start = text.range(of: "func orbitCardWidth() -> some View {") else {

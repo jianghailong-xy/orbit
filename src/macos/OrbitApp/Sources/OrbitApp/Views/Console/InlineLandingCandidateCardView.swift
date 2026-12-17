@@ -9,8 +9,15 @@ import OrbitKit
 /// coordinator question bound to it and the project's coordinator; a decline reads its resubmission (frames C–G).
 struct InlineLandingCandidateCardView: View {
     let call: LandingCandidateCall
+    /// The `landing_submit_candidate` line over the card: the tool call's own header in a
+    /// conversation, left off where the card stands alone (the project's sessions page).
+    var showsToolHeader = true
+    /// The call's row in a conversation, so the conversation's capsule can count this card while it
+    /// waits on the owner and scroll to it (`ConsoleModel.noteLandingCard`); nil where it stands alone.
+    var rowID: String? = nil
 
     @Environment(AppModel.self) private var app
+    @Environment(\.landingCardWaits) private var landingCardWaits
     #if os(iOS)
     @Environment(\.horizontalSizeClass) private var hSize
     #endif
@@ -50,7 +57,7 @@ struct InlineLandingCandidateCardView: View {
 
     var body: some View {
         VStack(alignment: .leading, spacing: 6) {
-            toolHeaderBar
+            if showsToolHeader { toolHeaderBar }
             if let candidate {
                 if isCompactPhone && candidate.state == .landed && !expandedWhenSettled {
                     compactSettledReceipt(candidate)
@@ -67,12 +74,14 @@ struct InlineLandingCandidateCardView: View {
                         projectName: projectName,
                         coordinatorSessionId: coordinatorSessionId,
                         newLandingSessionId: newLandingSessionId,
-                        onApprove: candidate.state == .awaitingOwner ? { approve(candidate) } : nil,
+                        onApprove: candidate.state == .awaitingOwner && candidate.ownerMayMerge
+                            ? { approve(candidate) } : nil,
                         onDecline: candidate.state == .awaitingOwner ? { kind, reason in
                             decline(candidate, kind: kind, reason: reason)
                         } : nil,
                         onCancel: candidate.state.isCancellable ? { cancel(candidate) } : nil,
-                        onAnswer: { option in answer(option) })
+                        onAnswer: { option in answer(option) },
+                        onClearInjection: candidate.ownerMayClearInjection ? { clearInjection(candidate) } : nil)
                     if isCompactPhone && candidate.state == .landed {
                         Button("\(InlineLandingCopy.collapse) ⌃") {
                             withAnimation(.easeInOut(duration: 0.15)) { expandedWhenSettled = false }
@@ -88,6 +97,12 @@ struct InlineLandingCandidateCardView: View {
         .orbitCardWidth()
         .task(id: "\(call.projectId)|\(call.candidateId ?? "")") {
             await pollCandidate()
+        }
+        // Only once a candidate has been read: a card drawn again after the list recycled it starts
+        // with none, and saying "not waiting" then would drop it from the capsule until the read lands.
+        .onChange(of: candidate.map(OwnerReviewLanding.waitsOnOwner), initial: true) { _, waits in
+            guard let rowID, let waits else { return }
+            landingCardWaits((rowID, waits))
         }
         .accessibilityElement(children: .contain)
         .accessibilityIdentifier("inline-landing-candidate-card")
@@ -183,7 +198,7 @@ struct InlineLandingCandidateCardView: View {
                     let verifyingWithoutResult = !match.state.isTerminal && match.state != .awaitingOwner
                         && match.plan?.steps.contains(where: InlineLandingCopy.stepLeftWithoutResult) == true
                     let coordinatorHeld = match.state == .awaitingOwner && match.reviewHolder == .coordinator
-                    if !loadedCoordinator, verifyingWithoutResult || coordinatorHeld,
+                    if !loadedCoordinator, verifyingWithoutResult || coordinatorHeld || match.isAgentsFixing,
                        let project = try? await api.projectCriteria(projectID: call.projectId) {
                         hasCoordinator = project.coordinatorSessionId?.isEmpty == false
                         coordinatorSessionId = project.coordinatorSessionId?.isEmpty == false ? project.coordinatorSessionId : nil
@@ -199,8 +214,8 @@ struct InlineLandingCandidateCardView: View {
                     } else {
                         boundQuestion = nil
                     }
-                    // Frame G: "New landing ›" opens the coordinator's resubmission.
-                    if match.state == .declined, let replacement = match.replacedByCandidateId, !replacement.isEmpty,
+                    // Frame G: "New landing ›" opens the coordinator's resubmission; a moved-on landing's "Newer landing ›" too.
+                    if match.state == .declined || match.isMovedOn, let replacement = match.replacedByCandidateId, !replacement.isEmpty,
                        newLandingSessionId == nil,
                        let next = try? await api.projectLandingCandidates(call.projectId, candidateId: replacement) {
                         newLandingSessionId = (next.candidates.first { $0.id == replacement } ?? next.candidates.first)?
@@ -232,6 +247,23 @@ struct InlineLandingCandidateCardView: View {
                    let updated = resp.candidates.first {
                     self.candidate = updated
                 }
+            } catch {
+                actionError = APIClient.failureReason(error)
+            }
+            acting = false
+        }
+    }
+
+    /// E2: "It's safe · let agents continue" clears the flag and hands the work back to agents (no Merge on this tree).
+    private func clearInjection(_ candidate: ProjectLandingCandidate) {
+        guard let api, !acting else { return }
+        acting = true
+        actionError = nil
+        Task {
+            do {
+                self.candidate = try await api.clearInjectionLandingCandidate(
+                    projectID: candidate.projectId.isEmpty ? call.projectId : candidate.projectId,
+                    candidateID: candidate.id)
             } catch {
                 actionError = APIClient.failureReason(error)
             }
@@ -298,5 +330,17 @@ struct InlineLandingCandidateCardView: View {
             }
             acting = false
         }
+    }
+}
+
+private struct LandingCardWaitsKey: EnvironmentKey {
+    static let defaultValue = EquatableAction<(String, Bool)>(id: "default") { _ in }
+}
+
+extension EnvironmentValues {
+    /// Where a conversation's landing card says whether it waits on the owner (row id, waits).
+    var landingCardWaits: EquatableAction<(String, Bool)> {
+        get { self[LandingCardWaitsKey.self] }
+        set { self[LandingCardWaitsKey.self] = newValue }
     }
 }

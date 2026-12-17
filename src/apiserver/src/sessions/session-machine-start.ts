@@ -1,5 +1,5 @@
 import { BadRequestException, ConflictException, HttpException } from '@nestjs/common';
-import type { Prisma } from '@prisma/client';
+import { Prisma } from '@prisma/client';
 import {
   AgentProvider, PermissionMode, ROOT_FALLBACK_PERMISSION_MODE, ROOT_REFUSED_PERMISSION_MODES,
   credentialIsAnthropicBound, isAccountEngine, openCodeFreeModel, planUsageBlockedUntil,
@@ -9,7 +9,9 @@ import { runnerAccountPausedUntil } from '../common/account-pause';
 import { diskBelowFloor } from '../common/runner-disk-gate';
 import { resolvePermissionMode } from '../common/permission-mode';
 import { cursorDefaultPermissionMode } from '../common/permission-semantics';
-import { runtimeCatalogModels } from '../common/runtime-model';
+import { firstRuntimeCatalogModel, runtimeCatalogModels, savedRuntimeDefaultModel } from '../common/runtime-model';
+import { sessionHeldSql } from '../common/session-release';
+import { runnerActiveTurns, runnerBackgroundHeldSessions, runnerSubagentSlots } from '../common/session-tree-sql';
 import { normalizeBuiltinPermissionMode, normalizeEffortForProvider } from '../common/runtime-provider';
 import { assertFreeTrialOffered, type FreeTrialRequest } from '../free-model-trial/free-model-trial';
 import { demandAnswer } from '../managed-runners/managed-runner-demand';
@@ -21,7 +23,7 @@ import { withActiveSessions } from '../providers/active-sessions';
 import { resolveEngineProvider, type EngineProviderDeps } from '../providers/engine-provider';
 import { automaticAccount, runAccount, type AccountWorkspace } from '../providers/plan-usage-accounts';
 import {
-  cursorRunnerRefusal, DSH_RUNNER_UPGRADE_ERROR, dshRuntimeUnavailable, GROK_RUNNER_UPGRADE_ERROR,
+  cursorRunnerRefusal, DSH_RUNNER_UPGRADE_ERROR, dshRuntimeUnavailable, GROK_RUNNER_UPGRADE_ERROR, PI_RUNNER_UPGRADE_ERROR,
 } from '../runner-api/runner-provider-support';
 import { RUNNER_BEATS, runnerIsOnline } from '../runners/runner-presence';
 import { claudeRegionCreateRefusal, regionCredentialOf } from '../runners/runner-region';
@@ -77,7 +79,7 @@ export function chatWorktreeRequired(): ConflictException {
 function startMode(runner: Runner | null, engine: AgentProvider, dto: CreateSessionDto, accountMode?: PermissionMode) {
   const mode = dto.permissionMode ?? accountMode;
   if (engine === AgentProvider.CURSOR) return dto.permissionMode ?? cursorDefaultPermissionMode(accountMode);
-  if (engine === AgentProvider.DSH || engine === AgentProvider.GROK || !mode ||
+  if (engine === AgentProvider.DSH || engine === AgentProvider.GROK || engine === AgentProvider.PI || !mode ||
       !ROOT_REFUSED_PERMISSION_MODES.has(mode) || !runner?.runsAsRoot) return mode;
   if (!dto.permissionMode) return ROOT_FALLBACK_PERMISSION_MODE;
   throw new BadRequestException(
@@ -96,6 +98,10 @@ function assertRuntime(runner: Runner | null, runtime: AgentProvider, model: str
     if (unavailable) throw new ConflictException(unavailable);
   }
   if (runtime === AgentProvider.GROK && !declares('provider:grok')) throw new ConflictException(GROK_RUNNER_UPGRADE_ERROR);
+  if (runtime === AgentProvider.PI) {
+    if (!declares('provider:pi')) throw new ConflictException(PI_RUNNER_UPGRADE_ERROR);
+    if (dto.permissionMode) normalizeBuiltinPermissionMode(runtime, model ?? '', dto.permissionMode as PermissionMode);
+  }
   if (runtime === AgentProvider.CURSOR) {
     if (!declares('provider:cursor')) throw new ConflictException(cursorRunnerRefusal(runner));
     if (dto.permissionMode) normalizeBuiltinPermissionMode(runtime, model ?? '', dto.permissionMode as PermissionMode);
@@ -210,6 +216,65 @@ export async function resolveSessionMachineStart(
   };
 }
 
+type Start = Awaited<ReturnType<typeof resolveSessionMachineStart>>;
+
+const NO_FREE_SLOT = 'All of its slots are busy.';
+const OTHER_MODEL = 'It would run a different model than the first machine.';
+
+/** Whether a new session would start at once: active turns, slots held by background jobs and SubAgents, and the
+ *  sessions already queued ahead of it all leave one of the runner's slots free. Turns plus holders is the claim's own
+ *  count (queue.service.ts); the queued ones are ahead of a new session in the claim's order. */
+async function runnerHasFreeSlot(db: PrismaService, runnerId: string): Promise<boolean> {
+  const id = Prisma.sql`${runnerId}::uuid`;
+  const [row] = await db.$queryRaw<{ free: boolean }[]>`
+    SELECT ${runnerActiveTurns(id)} + ${runnerBackgroundHeldSessions(id)} + ${runnerSubagentSlots(id)} + (
+      SELECT count(*) FROM "session" queued
+      WHERE queued."assigned_runner_id" = ${id} AND ${sessionHeldSql('queued')} AND queued."turn_state" = 'QUEUED'
+    ) < (SELECT r."max_concurrent" FROM "runner" r WHERE r.id = ${id}) AS free
+  `;
+  return row?.free === true;
+}
+
+/** The model a session runs on this runner: its own, else the runner's default for its engine. Unknown is undefined. */
+function effectiveModel(start: Start, runner: Runner): string | undefined {
+  const engine = start.columns.engine;
+  return start.columns.model ?? savedRuntimeDefaultModel(runner.runtimeDefaultModels, engine)
+    ?? firstRuntimeCatalogModel(runner.modelCatalog, engine);
+}
+
+/**
+ * A new session placed automatically does not wait behind a full machine while a later one could start it now. When
+ * the chosen machine is online and every slot is taken, take the first later AUTO machine that is online, ready, has a
+ * free slot and would run the same engine, provider and model. Otherwise the session waits on the chosen machine.
+ * Placement only: a session never moves once it is created, so its prompt cache stays where it started.
+ */
+async function overflowStart(
+  db: PrismaService, candidates: readonly Machine[], assessed: MachineAssessment<Start>[],
+  assess: (machine: Machine) => Promise<MachineAssessment<Start>>, selected: Start,
+): Promise<{ start: Start; reasons: Map<string, string> } | null> {
+  const chosen = candidates.find(machine => machine.id === selected.machineId);
+  const now = Date.now();
+  if (!chosen || selected.pass !== 1 || !runnerIsOnline(chosen.runner, now)) return null;
+  if (candidates.indexOf(chosen) === candidates.length - 1 || await runnerHasFreeSlot(db, chosen.runnerId)) return null;
+  const model = effectiveModel(selected, chosen.runner);
+  if (!model) return null;
+  const reasons = new Map([[chosen.id, NO_FREE_SLOT]]);
+  for (const machine of candidates.slice(candidates.indexOf(chosen) + 1)) {
+    const entry = assessed.find(row => row.machine.id === machine.id) ?? await assess(machine);
+    if ('refusal' in entry || entry.pass !== 1 || !runnerIsOnline(machine.runner, now)) continue;
+    const { columns } = entry.start;
+    if (columns.engine !== selected.columns.engine || columns.provider !== selected.columns.provider
+      || effectiveModel(entry.start, machine.runner) !== model) {
+      reasons.set(machine.id, OTHER_MODEL);
+    } else if (!await runnerHasFreeSlot(db, machine.runnerId)) {
+      reasons.set(machine.id, NO_FREE_SLOT);
+    } else {
+      return { start: entry.start, reasons };
+    }
+  }
+  return null;
+}
+
 export async function resolveWorkspaceMachineStart(
   db: PrismaService, deps: EngineProviderDeps, input: SessionStartInput, placement: MachinePlacement, explain = false,
 ) {
@@ -220,24 +285,29 @@ export async function resolveWorkspaceMachineStart(
     orderBy: [{ position: 'asc' }, { createdAt: 'asc' }, { id: 'asc' }], select: MACHINE,
   });
   const candidates = workspaceMachineCandidates(active, placement);
-  const assessed: MachineAssessment<Awaited<ReturnType<typeof resolveSessionMachineStart>>>[] = [];
-  for (const machine of candidates) {
+  const assessed: MachineAssessment<Start>[] = [];
+  const assess = async (machine: Machine) => {
     try {
       const start = await resolveSessionMachineStart(db, deps, input, machine.runnerId, machine);
       assessed.push({ machine, start, pass: start.pass });
-      if (start.pass === 1 && !explain) break;
     } catch (error) {
       if (!(error instanceof HttpException) || ![400, 409].includes(error.getStatus())) throw error;
       assessed.push({ machine, refusal: error });
     }
+    return assessed[assessed.length - 1];
+  };
+  for (const machine of candidates) {
+    const entry = await assess(machine);
+    if ('pass' in entry && entry.pass === 1 && !explain) break;
   }
-  const excludedManual = placement.machineId || placement.assignedRunnerId || placement.forkRunnerId
-    ? [] : active.filter(m => m.schedulingMode === 'MANUAL');
-  const start = selectWorkspaceMachine(assessed, excludedManual);
+  const automatic = !(placement.machineId || placement.assignedRunnerId || placement.forkRunnerId);
+  const excludedManual = automatic ? active.filter(m => m.schedulingMode === 'MANUAL') : [];
+  const selected = selectWorkspaceMachine(assessed, excludedManual);
+  const overflow = automatic ? await overflowStart(db, candidates, assessed, assess, selected) : null;
+  const start = overflow?.start ?? selected;
   // Only automatic placement passes over higher-priority attachments. Explicit and fork picks
   // have no fallback. Persist the reasons from this decision, before health or priority can change.
-  const higherPriority = placement.machineId || placement.assignedRunnerId || placement.forkRunnerId
-    ? [] : active.slice(0, active.findIndex(machine => machine.id === start.machineId));
+  const higherPriority = automatic ? active.slice(0, active.findIndex(machine => machine.id === start.machineId)) : [];
   const describe = (machine: Machine) => {
     const entry = assessed.find(row => row.machine.id === machine.id);
     if (!entry) return excludedManual.includes(machine)
@@ -246,7 +316,7 @@ export async function resolveWorkspaceMachineStart(
     if ('refusal' in entry) return refusalDetail(entry);
     return {
       machineId: machine.id, runnerId: machine.runnerId, name: machine.runner.displayName || machine.runner.name,
-      pass: entry.pass, reason: entry.start.reason,
+      pass: entry.pass, reason: overflow?.reasons.get(machine.id) ?? entry.start.reason,
     };
   };
   const skippedMachines = higherPriority.map(describe).filter(row => row !== null)

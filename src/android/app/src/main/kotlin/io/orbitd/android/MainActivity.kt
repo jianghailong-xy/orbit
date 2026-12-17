@@ -8,6 +8,8 @@ import androidx.activity.ComponentActivity
 import androidx.activity.compose.BackHandler
 import androidx.activity.compose.setContent
 import androidx.activity.enableEdgeToEdge
+import androidx.compose.animation.AnimatedContent
+import androidx.compose.foundation.background
 import androidx.compose.foundation.layout.*
 import androidx.compose.foundation.lazy.rememberLazyListState
 import androidx.compose.foundation.rememberScrollState
@@ -25,6 +27,7 @@ import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.platform.LocalDensity
 import androidx.compose.ui.platform.LocalFocusManager
+import androidx.compose.ui.platform.LocalLayoutDirection
 import androidx.compose.ui.platform.LocalSoftwareKeyboardController
 import androidx.compose.ui.platform.testTag
 import androidx.compose.ui.res.painterResource
@@ -97,6 +100,7 @@ import io.orbitd.android.composer.ManagedRunner
 import io.orbitd.android.management.RunnerCopy
 import io.orbitd.android.composer.rememberManagedRunner
 import io.orbitd.android.composer.rememberNewAccount
+import io.orbitd.android.composer.ADD_MACHINE_ANCHOR
 import io.orbitd.android.text.LocalReaderResources
 import io.orbitd.android.reader.LandingPullRequestEnv
 import io.orbitd.android.reader.LocalLandingPullRequest
@@ -236,12 +240,21 @@ private fun OrbitShell(auth: AuthViewModel, app: OrbitApplication, incoming: Pai
         when { drawer.isOpen -> scope.launch { drawer.close() }; showBuild -> showBuild = false; else -> navigation = navigation.back() }
     }
     if (signedIn == null) {
-        Scaffold { padding ->
-            val backdrop = if (showBuild) Modifier else Modifier.loginBackground(MaterialTheme.colorScheme.primary)
-            Box(Modifier.fillMaxSize().then(backdrop).padding(padding).consumeWindowInsets(padding).imePadding()) {
-                if (showBuild) BuildInformation { showBuild = false }
-                else AuthScreen(authState, authMessage, googleBusy, auth::login, auth::logout, auth::signInMethods, auth::rememberedEmail,
-                    continueWithGoogle) { showBuild = true }
+        val layoutDirection = LocalLayoutDirection.current
+        AnimatedContent(
+            targetState = showBuild,
+            modifier = Modifier.fillMaxSize(),
+            transitionSpec = { slidePageTransition(push = targetState, layoutDirection = layoutDirection) },
+            label = "signed-out-page",
+        ) { showingBuild ->
+            val bg = MaterialTheme.colorScheme.background
+            Scaffold(containerColor = bg) { padding ->
+                val backdrop = if (showingBuild) Modifier.background(bg) else Modifier.loginBackground(MaterialTheme.colorScheme.primary)
+                Box(Modifier.fillMaxSize().then(backdrop).padding(padding).consumeWindowInsets(padding).imePadding()) {
+                    if (showingBuild) BuildInformation { showBuild = false }
+                    else AuthScreen(authState, authMessage, googleBusy, auth::login, auth::logout, auth::signInMethods, auth::rememberedEmail,
+                        continueWithGoogle) { showBuild = true }
+                }
             }
         }
         return
@@ -283,6 +296,8 @@ private fun OrbitShell(auth: AuthViewModel, app: OrbitApplication, incoming: Pai
             wikiHeld += kept.filter { it.isWiki }
         }
         val route = navigation.current
+        // Google Analytics' screen view: the destination's kind only, never its id.
+        LaunchedEffect(route.destination) { io.orbitd.android.core.analytics.UsageAnalytics.screen(route.destination.name.lowercase()) }
         fun open(next: OrbitRoute) {
             keyboard?.hide(); focus.clearFocus()
             if (navigation.current != next) LastPageMarks.opened(next)
@@ -454,7 +469,7 @@ private fun OrbitShell(auth: AuthViewModel, app: OrbitApplication, incoming: Pai
                         val scheduled = remember(signedIn.handle) { ScheduledStore.of(app.session, signedIn.handle, app.processScope) }
                         val scheduledState by scheduled.state.collectAsState()
                         LaunchedEffect(scheduled, revision) { scheduled.load() }
-                        listOfNotNull(Triple("Projects", Destination.PROJECTS, R.drawable.ic_project), Triple("Tasks", Destination.TASKS, R.drawable.ic_task),
+                        listOfNotNull(Triple("Projects", Destination.PROJECTS, R.drawable.ic_grid), Triple("Tasks", Destination.TASKS, R.drawable.ic_task),
                             Triple(ScheduleCopy.Nav.scheduled, Destination.SCHEDULED, R.drawable.ic_calendar).takeUnless { scheduledState.unsupported },
                             Triple("Wiki", Destination.WIKI, R.drawable.ic_wiki)).forEach { (name, dest, icon) ->
                             val row = @Composable {
@@ -500,7 +515,19 @@ private fun OrbitShell(auth: AuthViewModel, app: OrbitApplication, incoming: Pai
                                 machineNames = workspace.machineNames(data.runners),
                                 machines = workspace.machineBadge(managedStatus?.runnerId?.takeIf { ManagedRunner.managedSetupState(it, managedStatus) != null }),
                                 selected = navigation.section == workspace.id,
-                                onClick = { select(workspace.id, OrbitRoute(Destination.WORKSPACE, workspace.id, workspace.id, origin = Origin.DRAWER)) })
+                                onClick = { select(workspace.id, OrbitRoute(Destination.WORKSPACE, workspace.id, workspace.id, origin = Origin.DRAWER)) },
+                                menu = workspaceRowMenu(workspace, managedStatus),
+                                onMenu = { item ->
+                                    when (item) {
+                                        WorkspaceRowItem.WAKE -> scope.launch { managedForLanding.wake()?.let { OrbitToasts.show(it, tone = ToastTone.WARNING) } }
+                                        WorkspaceRowItem.NEW_SESSION -> { scope.launch { drawer.close() }; open(OrbitRoute(Destination.DRAFT, workspaceId = workspace.id, origin = Origin.DRAWER)) }
+                                        WorkspaceRowItem.ADD_MACHINE -> { scope.launch { drawer.close() }
+                                            open(OrbitRoute(Destination.SETTINGS, "workspace", workspace.id, recordId = ADD_MACHINE_ANCHOR, origin = Origin.DRAWER)) }
+                                        WorkspaceRowItem.SETTINGS -> { scope.launch { drawer.close() }
+                                            open(OrbitRoute(Destination.SETTINGS, "workspace", workspace.id, origin = Origin.DRAWER)) }
+                                        WorkspaceRowItem.DIVIDER -> Unit
+                                    }
+                                })
                         }
                         machinesToSetUp.forEachIndexed { index, machine ->
                             val dest = machineDraftDestination(machine.id)
@@ -540,176 +567,213 @@ private fun OrbitShell(auth: AuthViewModel, app: OrbitApplication, incoming: Pai
                             }) { key, root -> select(key, root) }
                 }
             }) {
-            Scaffold(
-                containerColor = if (fullscreen) Color.Black else MaterialTheme.colorScheme.background,
-                contentWindowInsets = if (fullscreen) WindowInsets(0) else ScaffoldDefaults.contentWindowInsets,
-                topBar = {
-                // iOS `ConsoleView.foldsChrome`: a phone's page folds the bar away while its own composer holds the
-                // keyboard — back, title and the page's buttons come back when the keyboard goes.
-                val machineName = if (route.destination == Destination.DRAFT && route.workspaceId == null && route.id != null) {
-                    data.effectiveRunnerRows.firstOrNull { ObjectId.same(it.text("id"), route.id) }?.let(RunnerPage::displayName)
-                        ?: data.runners.firstOrNull { ObjectId.same(it.id, route.id) }?.let { RunnerPage.nameOf(it.id, it.name, it.displayName, managed = it.managed) }
-                } else null
-                val floatingBar = PageBar.floats(route)
-                if (!PageBar.folds(route) && !floatingBar && !fullscreen) TopAppBar(modifier = Modifier.testTag("app-bar"),
-                    title = {
-                        PageBar.Title(route) {
-                            if (machineName != null) {
-                                Column {
-                                    Text(if (route.addsWorkspace) NewWorkspaceCopy.NEW_WORKSPACE else MachineSetupCopy.SETUP_PAGE_TITLE, maxLines = 1,
-                                        style = MaterialTheme.typography.titleMedium)
-                                    Text(machineName, maxLines = 1, style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
-                                }
-                            } else {
-                                Text(routeTitle(route, data), maxLines = 2, style = MaterialTheme.typography.titleMedium)
-                            }
-                        }
-                    },
-                    navigationIcon = {
-                        IconButton(onClick = { if (navigation.canGoBack) navigation = navigation.back() else scope.launch { focus.clearFocus(); drawer.open() } }) {
-                            // The menu carries how many wait on you (needs-you-capsule/12-once).
-                            if (navigation.canGoBack) Icon(painterResource(R.drawable.ic_back), "Back") else NeedsYouMenuIcon(app, "Open navigation")
-                        }
-                    }, actions = {
-                        PageBar.Actions(route, this)
-                        // As on iOS (`CompactShell.drawerToggle`), the drawer button only lives at a section's root (leading, above);
-                        // pushed pages keep Back and their own bar actions without a trailing drawer button.
-                        val noRefresh = route.destination == Destination.WORKSPACES || route.destination == Destination.WORKSPACE ||
-                            route.destination == Destination.FOLDER ||
-                            (route.destination == Destination.DRAFT && route.workspaceId != null) ||
-                            route.destination == Destination.SESSION || route.isDrive ||
-                            (route.destination == Destination.SETTINGS && route.id == "about") ||
-                            route.destination == Destination.BUILD
-                        // iOS: a session list is refreshed by pulling it. Draft, session, Drive and local info pages (About, Build) carry no refresh.
-                        if (!noRefresh)
-                            IconButton(onClick = { app.realtime.refreshDirectory() }) { Icon(painterResource(R.drawable.ic_refresh), "Refresh directory") }
-                    })
-            }) { padding ->
-                Box(Modifier.fillMaxSize().padding(padding).consumeWindowInsets(padding).imePadding(), contentAlignment = Alignment.TopCenter) {
-                    Box(if (fullscreen) Modifier.fillMaxSize() else Modifier.fillMaxHeight().widthIn(max = 840.dp).fillMaxWidth()) {
-                        CompositionLocalProvider(LocalReaderResources provides remember(signedIn.handle) {
-                            ReaderResources(app.session, signedIn.handle, imageCache = app.imageCache(signedIn.handle))
-                        },
-                            LocalManagedRunnerStatus provides managedForLanding.shown?.status,
-                            LocalLandingPullRequest provides LandingPullRequestEnv(
-                                { id -> data.workspaces.firstOrNull { ObjectId.same(it.id, id) }?.landingMode }, ::open)) {
-                        holder.SaveableStateProvider(Wire.json.encodeToString(route)) {
-                            when (route.destination) {
-                                Destination.WORKSPACES -> WorkspaceHome(data, management, startSession = { openNewSession() }) { app.realtime.refreshDirectory() }
-                                Destination.WORKSPACE, Destination.FOLDER -> DirectoryScreen(route, data, api, signedIn.handle, ::open, { app.realtime.refreshDirectory() },
-                                    watches.summaries, scopeList) { navigation = navigation.back() }
-                                Destination.PROJECT_SESSIONS -> SessionProjectPage(app, signedIn.handle, route, data, api, ::open,
-                                    onCoordinatorLoaded = if (route.origin == Origin.DRAWER && !navigation.canGoBack) { coordinator ->
-                                        if (navigation.current == route) {
-                                            replaceTop(OrbitRoute(Destination.SESSION, coordinator.id, coordinator.workspace ?: route.workspaceId, origin = Origin.DRAWER))
+            val pageEntry = rememberPageTransitionEntry(navigation)
+            val activeTransitionKind by rememberUpdatedState(pageEntry.kind)
+            val layoutDirection = LocalLayoutDirection.current
+            val readerResources = remember(signedIn.handle) {
+                ReaderResources(app.session, signedIn.handle, imageCache = app.imageCache(signedIn.handle))
+            }
+            Box(Modifier.fillMaxSize()) {
+                CompositionLocalProvider(
+                    LocalReaderResources provides readerResources,
+                    LocalManagedRunnerStatus provides managedForLanding.shown?.status,
+                    LocalLandingPullRequest provides LandingPullRequestEnv(
+                        { id -> data.workspaces.firstOrNull { ObjectId.same(it.id, id) }?.landingMode }, ::open),
+                ) {
+                    AnimatedContent(
+                        targetState = pageEntry,
+                        modifier = Modifier.fillMaxSize(),
+                        transitionSpec = { pageTransitionSpec(targetState, layoutDirection) },
+                        contentKey = { it.key },
+                        label = "page-transition",
+                    ) { entry ->
+                        val pageRoute = entry.route
+                        val pageFullscreen = PageBar.fullscreen(pageRoute)
+                        val pageFloatingBar = PageBar.floats(pageRoute)
+                        val pageFoldsBar = PageBar.folds(pageRoute)
+                        val pageBg = if (pageFullscreen) Color.Black else MaterialTheme.colorScheme.background
+                        PageTransitionSlot(entry = entry, activeKind = { activeTransitionKind }, backgroundColor = pageBg) { isExiting ->
+                            Scaffold(
+                                containerColor = pageBg,
+                                contentWindowInsets = if (pageFullscreen) WindowInsets(0) else ScaffoldDefaults.contentWindowInsets,
+                                topBar = {
+                                    // iOS `ConsoleView.foldsChrome`: a phone's page folds the bar away while its own composer holds the
+                                    // keyboard — back, title and the page's buttons come back when the keyboard goes.
+                                    val machineName = if (pageRoute.destination == Destination.DRAFT && pageRoute.workspaceId == null && pageRoute.id != null) {
+                                        data.effectiveRunnerRows.firstOrNull { ObjectId.same(it.text("id"), pageRoute.id) }?.let(RunnerPage::displayName)
+                                            ?: data.runners.firstOrNull { ObjectId.same(it.id, pageRoute.id) }?.let { RunnerPage.nameOf(it.id, it.name, it.displayName, managed = it.managed) }
+                                    } else null
+                                    if (!pageFoldsBar && !pageFloatingBar && !pageFullscreen) TopAppBar(
+                                        modifier = if (isExiting) Modifier else Modifier.testTag("app-bar"),
+                                        title = {
+                                            PageBar.Title(pageRoute) {
+                                                if (machineName != null) {
+                                                    Column {
+                                                        Text(if (pageRoute.addsWorkspace) NewWorkspaceCopy.NEW_WORKSPACE else MachineSetupCopy.SETUP_PAGE_TITLE, maxLines = 1,
+                                                            style = MaterialTheme.typography.titleMedium)
+                                                        Text(machineName, maxLines = 1, style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
+                                                    }
+                                                } else {
+                                                    Text(routeTitle(pageRoute, data), maxLines = 2, style = MaterialTheme.typography.titleMedium)
+                                                }
+                                            }
+                                        },
+                                        navigationIcon = {
+                                            IconButton(onClick = {
+                                                if (!isExiting) {
+                                                    if (entry.canGoBack) navigation = navigation.back()
+                                                    else scope.launch { focus.clearFocus(); drawer.open() }
+                                                }
+                                            }) {
+                                                // The menu carries how many wait on you (needs-you-capsule/12-once).
+                                                if (entry.canGoBack) Icon(painterResource(R.drawable.ic_back), "Back") else NeedsYouMenuIcon(app, "Open navigation")
+                                            }
+                                        },
+                                        actions = {
+                                            PageBar.Actions(pageRoute, this)
+                                            // As on iOS (`CompactShell.drawerToggle`), the drawer button only lives at a section's root (leading, above);
+                                            // pushed pages keep Back and their own bar actions without a trailing drawer button.
+                                            val noRefresh = pageRoute.destination == Destination.WORKSPACES || pageRoute.destination == Destination.WORKSPACE ||
+                                                pageRoute.destination == Destination.FOLDER ||
+                                                (pageRoute.destination == Destination.DRAFT && pageRoute.workspaceId != null) ||
+                                                pageRoute.destination == Destination.SESSION || pageRoute.isDrive ||
+                                                (pageRoute.destination == Destination.SETTINGS && pageRoute.id == "about") ||
+                                                pageRoute.destination == Destination.BUILD
+                                            // iOS: a session list is refreshed by pulling it. Draft, session, Drive and local info pages (About, Build) carry no refresh.
+                                            if (!noRefresh)
+                                                IconButton(onClick = { if (!isExiting) app.realtime.refreshDirectory() }) { Icon(painterResource(R.drawable.ic_refresh), "Refresh directory") }
+                                        },
+                                    )
+                                },
+                            ) { padding ->
+                                Box(Modifier.fillMaxSize().padding(padding).consumeWindowInsets(padding).imePadding(), contentAlignment = Alignment.TopCenter) {
+                                    Box(if (pageFullscreen) Modifier.fillMaxSize() else Modifier.fillMaxHeight().widthIn(max = 840.dp).fillMaxWidth()) {
+                                        holder.SaveableStateProvider(entry.key) {
+                                            when (pageRoute.destination) {
+                                                Destination.WORKSPACES -> WorkspaceHome(data, management, startSession = { openNewSession() }) { app.realtime.refreshDirectory() }
+                                                Destination.WORKSPACE, Destination.FOLDER -> DirectoryScreen(pageRoute, data, api, signedIn.handle, ::open, { app.realtime.refreshDirectory() },
+                                                    watches.summaries, scopeList) { navigation = navigation.back() }
+                                                Destination.PROJECT_SESSIONS -> SessionProjectPage(app, signedIn.handle, pageRoute, data, api, ::open,
+                                                    onCoordinatorLoaded = if (pageRoute.origin == Origin.DRAWER && !entry.canGoBack) { coordinator ->
+                                                        if (navigation.current == pageRoute) {
+                                                            replaceTop(OrbitRoute(Destination.SESSION, coordinator.id, coordinator.workspace ?: pageRoute.workspaceId, origin = Origin.DRAWER))
+                                                        }
+                                                    } else null)
+                                                Destination.SEARCH -> SearchScreen(api, ::open)
+                                                // A member picked from a conversation's project sheet takes that conversation's place: Back returns
+                                                // to the list it was opened from, or stays at the drawer project root when the drawer opened it
+                                                // (owner 2026-11-11, docs/mocks/project-sessions-column board 5).
+                                                Destination.SESSION -> SessionDestination(app, signedIn.handle, pageRoute, api, data, ::open, scopeList::holds,
+                                                    swap = { next -> keyboard?.hide(); focus.clearFocus(); navigation = navigation.replaceTop(next) }) {
+                                                    navigation = navigation.dropSession(pageRoute.id!!)
+                                                }
+                                                Destination.DRAFT -> NewSessionComposer(app, signedIn.handle, pageRoute, data, ::open, ::land, ::replaceTop)
+                                                // A task opened over one of its own runs is that run's task card: the frame under it says which conversation.
+                                                Destination.TASKS, Destination.TASK, Destination.LIST -> TasksScreen(app, signedIn.handle, pageRoute, revision, ::open,
+                                                    from = entry.fromSessionId) { navigation = navigation.back() }
+                                                Destination.PROJECTS, Destination.PROJECT -> ProjectsScreen(app, signedIn.handle, pageRoute, ::open) { navigation = navigation.back() }
+                                                Destination.WIKI, Destination.WIKI_ENTRY, Destination.WIKI_BROWSE, Destination.WIKI_INDEX,
+                                                Destination.WIKI_ARTICLE, Destination.WIKI_DOC, Destination.WIKI_REVIEW, Destination.WIKI_SETTINGS,
+                                                Destination.WIKI_RUN, Destination.WIKI_JOB, Destination.WIKI_PLAN, Destination.WIKI_PLAN_DOC, Destination.WIKI_PLAN_SECTION,
+                                                Destination.WIKI_ACTIVITY, Destination.WIKI_TRASH ->
+                                                    WikiDestination(app, signedIn.handle, pageRoute, data, ::open) { change -> navigation = change(navigation) }
+                                                Destination.SETTINGS -> SettingsScreen(management, pageRoute, revision, ::open, { navigation = navigation.back() }, auth::logout,
+                                                    changed = { app.realtime.refreshDirectory() },
+                                                    workspaceDeleted = { deletedWorkspace = pageRoute.workspaceId; land("workspaces", OrbitRoute(Destination.WORKSPACES)) },
+                                                    deviceAlerts = { if (app.push.configured) app.push.notifications.allowed() else null },
+                                                    notifications = { NotificationSettings(app.push) }, about = { AboutSection(app.updates) },
+                                                    driveStorage = driveStorageValue(app, signedIn.handle))
+                                                Destination.RUNNER -> RunnerScreen(management, pageRoute.id, pageRoute.recordId, revision, ::open, { navigation = navigation.back() }) {
+                                                    land(it, OrbitRoute(Destination.WORKSPACE, it, it))
+                                                }
+                                                Destination.BUILD -> BuildInformation(standalone = false) { navigation = navigation.back() }
+                                                Destination.GUEST_SESSION -> pageRoute.id?.let { GuestSessionPage(app, signedIn.handle, pageRoute, it) }
+                                                Destination.DRIVE, Destination.DRIVE_FILE, Destination.DRIVE_TRASH, Destination.DRIVE_STORAGE ->
+                                                    DriveDestination(app, signedIn.handle, pageRoute, api, data, ::open) { navigation = navigation.back() }
+                                                // The timeline (board 01 ②) has its own bottom sheet. Change… opens the schedule's draft
+                                                // change conversation (§8.2), no longer a blank new session.
+                                                // A scheduled task's and a condition's pending items head the page (no Waiting on you page): the account's
+                                                // open owner requests.
+                                                Destination.SCHEDULED -> {
+                                                    val requests = remember(signedIn.handle) { OwnerRequestStore.of(app.session, signedIn.handle, app.processScope) }
+                                                    val requestState by requests.state.collectAsState()
+                                                    LaunchedEffect(requests, revision) { requests.load(OwnerRequestStore.OPEN) }
+                                                    ScheduledPage(remember(signedIn.handle) { ScheduledStore.of(app.session, signedIn.handle, app.processScope) },
+                                                        workspaces.map { it.id to it.name }, lastWorkspace.id, pageRoute.id,
+                                                        openSession = { open(OrbitRoute(Destination.SESSION, it, origin = Origin.LIST)) },
+                                                        openRun = ::openScheduledRun,
+                                                        change = { open(OrbitRoute(Destination.SCHEDULE_CHANGE, ObjectId.canonical(it.id) ?: it.id, origin = Origin.LIST)) },
+                                                        openTask = { open(OrbitRoute(Destination.TASK, it, origin = Origin.LIST)) },
+                                                        waiting = requestState.scheduleItems, conditionWaiting = requestState.conditionItems,
+                                                        answered = { requests.load(OwnerRequestStore.OPEN) },
+                                                        chat = ScheduledChatHost(api, data, ::open))
+                                                }
+                                                // A schedule's Change… (§8.2, board 03-change ③): the draft change conversation. The
+                                                // conversation it opens — or the one already open — takes the page's place.
+                                                Destination.SCHEDULE_CHANGE -> pageRoute.id?.let { scheduleId ->
+                                                    ScheduleChangePage(remember(signedIn.handle) { ScheduledStore.of(app.session, signedIn.handle, app.processScope) }, scheduleId,
+                                                        openSession = { keyboard?.hide(); focus.clearFocus(); navigation = navigation.back().push(OrbitRoute(Destination.SESSION, it, origin = Origin.LIST)) },
+                                                        openSchedule = { open(OrbitRoute(Destination.SCHEDULED, ObjectId.canonical(it) ?: it, origin = Origin.LIST)) })
+                                                }
+                                                else -> ObjectDestination(pageRoute, api, data, revision, ::open) { app.realtime.refreshDirectory() }
+                                            }
                                         }
-                                    } else null)
-                                Destination.SEARCH -> SearchScreen(api, ::open)
-                                // A member picked from a conversation's project sheet takes that conversation's place: Back returns
-                                // to the list it was opened from, or stays at the drawer project root when the drawer opened it
-                                // (owner 2026-11-11, docs/mocks/project-sessions-column board 5).
-                                Destination.SESSION -> SessionDestination(app, signedIn.handle, route, api, data, ::open, scopeList::holds,
-                                    swap = { next -> keyboard?.hide(); focus.clearFocus(); navigation = navigation.replaceTop(next) }) {
-                                    navigation = navigation.dropSession(route.id!!)
-                                }
-                                Destination.DRAFT -> NewSessionComposer(app, signedIn.handle, route, data, ::open, ::land, ::replaceTop)
-                                // A task opened over one of its own runs is that run's task card: the frame under it says which conversation.
-                                Destination.TASKS, Destination.TASK, Destination.LIST -> TasksScreen(app, signedIn.handle, route, revision, ::open,
-                                    from = navigation.frames.getOrNull(navigation.frames.lastIndexOf(route) - 1)
-                                        ?.takeIf { it.destination == Destination.SESSION }?.id) { navigation = navigation.back() }
-                                Destination.PROJECTS, Destination.PROJECT -> ProjectsScreen(app, signedIn.handle, route, ::open) { navigation = navigation.back() }
-                                Destination.WIKI, Destination.WIKI_ENTRY, Destination.WIKI_BROWSE, Destination.WIKI_INDEX,
-                                Destination.WIKI_ARTICLE, Destination.WIKI_DOC, Destination.WIKI_REVIEW, Destination.WIKI_SETTINGS,
-                                Destination.WIKI_RUN, Destination.WIKI_JOB, Destination.WIKI_PLAN, Destination.WIKI_PLAN_DOC, Destination.WIKI_PLAN_SECTION,
-                                Destination.WIKI_ACTIVITY, Destination.WIKI_TRASH ->
-                                    WikiDestination(app, signedIn.handle, route, data, ::open) { change -> navigation = change(navigation) }
-                                Destination.SETTINGS -> SettingsScreen(management, route, revision, ::open, { navigation = navigation.back() }, auth::logout,
-                                    changed = { app.realtime.refreshDirectory() },
-                                    workspaceDeleted = { deletedWorkspace = route.workspaceId; land("workspaces", OrbitRoute(Destination.WORKSPACES)) },
-                                    deviceAlerts = { if (app.push.configured) app.push.notifications.allowed() else null },
-                                    notifications = { NotificationSettings(app.push) }, about = { AboutSection(app.updates) },
-                                    driveStorage = driveStorageValue(app, signedIn.handle))
-                                Destination.RUNNER -> RunnerScreen(management, route.id, route.recordId, revision, ::open, { navigation = navigation.back() }) {
-                                    land(it, OrbitRoute(Destination.WORKSPACE, it, it))
-                                }
-                                Destination.BUILD -> BuildInformation(standalone = false) { navigation = navigation.back() }
-                                Destination.GUEST_SESSION -> route.id?.let { GuestSessionPage(app, signedIn.handle, route, it) }
-                                Destination.DRIVE, Destination.DRIVE_FILE, Destination.DRIVE_TRASH, Destination.DRIVE_STORAGE ->
-                                    DriveDestination(app, signedIn.handle, route, api, data, ::open) { navigation = navigation.back() }
-                                // The timeline (board 01 ②) has its own bottom sheet. Change… opens the schedule's draft
-                                // change conversation (§8.2), no longer a blank new session.
-                                // A scheduled task's and a condition's pending items head the page (no Waiting on you page): the account's
-                                // open owner requests.
-                                Destination.SCHEDULED -> {
-                                    val requests = remember(signedIn.handle) { OwnerRequestStore.of(app.session, signedIn.handle, app.processScope) }
-                                    val requestState by requests.state.collectAsState()
-                                    LaunchedEffect(requests, revision) { requests.load(OwnerRequestStore.OPEN) }
-                                    ScheduledPage(remember(signedIn.handle) { ScheduledStore.of(app.session, signedIn.handle, app.processScope) },
-                                        workspaces.map { it.id to it.name }, lastWorkspace.id, route.id,
-                                        openSession = { open(OrbitRoute(Destination.SESSION, it, origin = Origin.LIST)) },
-                                        openRun = ::openScheduledRun,
-                                        change = { open(OrbitRoute(Destination.SCHEDULE_CHANGE, ObjectId.canonical(it.id) ?: it.id, origin = Origin.LIST)) },
-                                        openTask = { open(OrbitRoute(Destination.TASK, it, origin = Origin.LIST)) },
-                                        waiting = requestState.scheduleItems, conditionWaiting = requestState.conditionItems,
-                                        answered = { requests.load(OwnerRequestStore.OPEN) },
-                                        chat = ScheduledChatHost(api, data, ::open))
-                                }
-                                // A schedule's Change… (§8.2, board 03-change ③): the draft change conversation. The
-                                // conversation it opens — or the one already open — takes the page's place.
-                                Destination.SCHEDULE_CHANGE -> route.id?.let { scheduleId ->
-                                    ScheduleChangePage(remember(signedIn.handle) { ScheduledStore.of(app.session, signedIn.handle, app.processScope) }, scheduleId,
-                                        openSession = { keyboard?.hide(); focus.clearFocus(); navigation = navigation.back().push(OrbitRoute(Destination.SESSION, it, origin = Origin.LIST)) },
-                                        openSchedule = { open(OrbitRoute(Destination.SCHEDULED, ObjectId.canonical(it) ?: it, origin = Origin.LIST)) })
-                                }
-                                else -> ObjectDestination(route, api, data, revision, ::open) { app.realtime.refreshDirectory() }
-                            }
-                        }
-                        }
-                    }
-                    // Floating iOS-style session header overlaid on top of the transcript (no opaque TopAppBar slab).
-                    if (PageBar.floats(route) && !PageBar.folds(route) && !fullscreen) {
-                        SessionFloatingHeaderBar(
-                            modifier = Modifier.align(Alignment.TopCenter).widthIn(max = 840.dp).testTag("app-bar"),
-                            leading = {
-                                if (navigation.canGoBack) {
-                                    SessionHeaderCircleButton(contentDescription = "Back", onClick = { navigation = navigation.back() }) {
-                                        Icon(painterResource(R.drawable.ic_chevron_back), null, Modifier.size(20.dp))
                                     }
-                                } else {
-                                    SessionHeaderCircleButton(contentDescription = "Open navigation",
-                                        onClick = { scope.launch { focus.clearFocus(); drawer.open() } }) {
-                                        NeedsYouMenuIcon(app, null)
+                                    // Floating iOS-style session header overlaid on top of the transcript (no opaque TopAppBar slab).
+                                    if (pageFloatingBar && !pageFoldsBar && !pageFullscreen) {
+                                        SessionFloatingHeaderBar(
+                                            modifier = Modifier.align(Alignment.TopCenter).widthIn(max = 840.dp)
+                                                .then(if (isExiting) Modifier else Modifier.testTag("app-bar")),
+                                            leading = {
+                                                if (entry.canGoBack) {
+                                                    SessionHeaderCircleButton(contentDescription = "Back", onClick = { if (!isExiting) navigation = navigation.back() }) {
+                                                        Icon(painterResource(R.drawable.ic_chevron_back), null, Modifier.size(20.dp))
+                                                    }
+                                                } else {
+                                                    SessionHeaderCircleButton(contentDescription = "Open navigation",
+                                                        onClick = { if (!isExiting) scope.launch { focus.clearFocus(); drawer.open() } }) {
+                                                        NeedsYouMenuIcon(app, null)
+                                                    }
+                                                }
+                                            },
+                                            center = { PageBar.Title(pageRoute) {} },
+                                            trailing = { PageBar.Actions(pageRoute, this) },
+                                        )
                                     }
                                 }
-                            },
-                            center = { PageBar.Title(route) {} },
-                            trailing = { PageBar.Actions(route, this) },
-                        )
-                    }
-                    // A05-4: the app's one toast surface, under the bar and over every page, so an outcome outlives the
-                    // page that asked for it. A toast that names a session opens it — unless it is the page showing —
-                    // and following it takes the toast down.
-                    fun openSession(id: String) {
-                        if (route.destination != Destination.SESSION || !ObjectId.same(route.id, id)) open(OrbitRoute(Destination.SESSION, id, origin = Origin.LINK))
-                    }
-                    io.orbitd.android.directory.CompleteAskDialog()
-                    // Complete asks first when the session has a question waiting (CompleteAsk): the Open list it counts from is kept read.
-                    LaunchedEffect(signedIn.handle, revision) { OwnerRequestStore.of(app.session, signedIn.handle, app.processScope).load(OwnerRequestStore.OPEN) }
-                    val toastTopPad = if (PageBar.floats(route) && !PageBar.folds(route)) SESSION_HEADER_BAR_HEIGHT else 0.dp
-                    ToastHost(open = { toast -> OrbitToasts.dismiss(toast.id); toast.sessionId?.let(::openSession) },
-                        undo = { toast ->
-                            OrbitToasts.dismiss(toast.id)
-                            toast.sessionId?.let { SessionActions(api, app) { app.realtime.refreshDirectory(); app.realtime.refreshSession() }.restore(it, toast.subtitle) }
-                        },
-                        resolve = { toast ->
-                            val session = toast.sessionId; val conflict = toast.mergeConflict
-                            OrbitToasts.dismiss(toast.id)
-                            if (session != null && conflict != null) {
-                                openSession(session)
-                                WorktreeModel(api, session, app.processScope).resolveInSession(conflict.branch, conflict.target)
                             }
-                        }, modifier = Modifier.padding(top = toastTopPad).widthIn(max = 560.dp), needsYou = { NeedsYouToasts(app, signedIn.handle, ::open) })
+                        }
+                    }
                 }
+                // A05-4: the app's one toast surface, under the bar and over every page, so an outcome outlives the
+                // page that asked for it. A toast that names a session opens it — unless it is the page showing —
+                // and following it takes the toast down.
+                fun openSession(id: String) {
+                    if (route.destination != Destination.SESSION || !ObjectId.same(route.id, id)) open(OrbitRoute(Destination.SESSION, id, origin = Origin.LINK))
+                }
+                io.orbitd.android.directory.CompleteAskDialog()
+                // Complete asks first when the session has a question waiting (CompleteAsk): the Open list it counts from is kept read.
+                LaunchedEffect(signedIn.handle, revision) { OwnerRequestStore.of(app.session, signedIn.handle, app.processScope).load(OwnerRequestStore.OPEN) }
+                val toastTopPad = when {
+                    fullscreen || PageBar.folds(route) -> 0.dp
+                    PageBar.floats(route) -> SESSION_HEADER_BAR_HEIGHT
+                    else -> TopAppBarDefaults.TopAppBarExpandedHeight
+                }
+                ToastHost(open = { toast -> OrbitToasts.dismiss(toast.id); toast.sessionId?.let(::openSession) },
+                    undo = { toast ->
+                        OrbitToasts.dismiss(toast.id)
+                        toast.sessionId?.let { SessionActions(api, app) { app.realtime.refreshDirectory(); app.realtime.refreshSession() }.restore(it, toast.subtitle) }
+                    },
+                    resolve = { toast ->
+                        val session = toast.sessionId; val conflict = toast.mergeConflict
+                        OrbitToasts.dismiss(toast.id)
+                        if (session != null && conflict != null) {
+                            openSession(session)
+                            WorktreeModel(api, session, app.processScope).resolveInSession(conflict.branch, conflict.target)
+                        }
+                    }, modifier = Modifier.align(Alignment.TopCenter)
+                        .windowInsetsPadding(if (fullscreen) WindowInsets(0) else ScaffoldDefaults.contentWindowInsets.only(WindowInsetsSides.Top + WindowInsetsSides.Horizontal))
+                        .padding(top = toastTopPad).widthIn(max = 560.dp), needsYou = { NeedsYouToasts(app, signedIn.handle, ::open) })
             }
         }
     }

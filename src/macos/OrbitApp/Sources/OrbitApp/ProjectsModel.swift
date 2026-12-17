@@ -518,6 +518,15 @@ final class ProjectDetailModel {
         }
     }
 
+    /// Accept (§10.8) work that reached the branch without the owner's confirmation, from the
+    /// project page's own card: the item ends ACCEPTED and the re-read drops it. A refusal is said
+    /// in the conversation card's headline, over the server's words.
+    func acceptOpenItem(_ row: ProjectOpenItemRow) async -> String? {
+        await runWrite(ExceptionCards.notAccepted) {
+            try await self.api.acceptOpenItem(projectID: self.projectID, itemID: row.itemId)
+        }
+    }
+
     /// Lift the coordinator's pause.
     func resumeFuse(episodeID: String) async -> String? {
         await write("resume the coordinator") {

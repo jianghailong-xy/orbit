@@ -13,6 +13,7 @@ final class EvidenceFilesWiringTests: XCTestCase {
     private static let cardPath = "src/macos/OrbitApp/Sources/OrbitApp/Views/ApprovalCards.swift"
     private static let consolePath = "src/macos/OrbitApp/Sources/OrbitApp/ConsoleModel.swift"
     private static let consoleViewPath = "src/macos/OrbitApp/Sources/OrbitApp/Views/Console/ConsoleView.swift"
+    private static let hostPath = "src/macos/OrbitApp/Sources/OrbitApp/Views/Console/TranscriptHost.swift"
     private static let reviewPath = "src/macos/OrbitApp/Sources/OrbitApp/Views/ApprovalReview.swift"
     private static let viewerPath = "src/macos/OrbitApp/Sources/OrbitApp/Views/Console/ImageViewer.swift"
 
@@ -68,7 +69,7 @@ final class EvidenceFilesWiringTests: XCTestCase {
     func testOnlyTheAreaAndItsPageReadTheList() throws {
         let views = try source(Self.viewsPath)
         XCTAssertTrue(views.contains("await console.readEvidenceFiles(taskID: taskID, revision: revision)"))
-        let sources = try [Self.cardPath, Self.consoleViewPath, Self.reviewPath].map(source)
+        let sources = try [Self.cardPath, Self.consoleViewPath, Self.hostPath, Self.reviewPath].map(source)
         for text in sources {
             XCTAssertFalse(text.contains("readEvidenceFiles("), "a read outside the area can run for a card with no file")
         }
@@ -80,7 +81,7 @@ final class EvidenceFilesWiringTests: XCTestCase {
     /// The page opens from where a recycled row cannot dismiss it: the console, and over the review
     /// sheet when the card is drawn in one.
     func testThePageIsHostedOutsideTheRecyclableRows() throws {
-        for path in [Self.consoleViewPath, Self.reviewPath] {
+        for path in [Self.hostPath, Self.reviewPath] {
             let text = try source(path)
             XCTAssertTrue(text.contains(".environment(\\.openEvidenceFiles,"), path)
             XCTAssertTrue(text.contains(".sheet(item: $evidenceFiles)"), path)
@@ -93,8 +94,8 @@ final class EvidenceFilesWiringTests: XCTestCase {
     }
 
     func testChangingSessionClosesThePage() throws {
-        let console = try source(Self.consoleViewPath)
-        let change = try section(console, from: ".onChange(of: sessionID) { _, _ in", to: "readingBack = false")
+        let host = try source(Self.hostPath)
+        let change = try section(host, from: ".onChange(of: console.sessionID) { _, _ in", to: "approvalReviewDrafts = ApprovalReviewDrafts()")
         XCTAssertTrue(change.contains("evidenceFiles = nil"))
     }
 

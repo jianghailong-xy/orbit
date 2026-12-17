@@ -1243,6 +1243,26 @@ export function wikiDocEndOnlyNote(lonely: readonly string[]): string {
     + 'it rests on itself.\n';
 }
 
+/**
+ * Stricter-grounding rewrite prompt suffix when a freshly written document exceeds the 5% unsourced/unverified
+ * threshold: names the offending sentences and instructs the model to drop every unverified claim.
+ */
+export function wikiDocStricterGroundingNote(
+  offending: ReadonlyArray<{ status: string; text: string; newTokens?: readonly string[] }>,
+): string {
+  const lines = offending.slice(0, 20).map((sentence) => {
+    const tokens = sentence.newTokens && sentence.newTokens.length > 0 ? ` (ungrounded tokens: ${sentence.newTokens.join(', ')})` : '';
+    return `- [${sentence.status}] ${sentence.text}${tokens}`;
+  });
+  return '\n\n## Stricter grounding required\n'
+    + 'The last draft pushed this document above the 5% unsourced/unverified threshold because these sentences lacked a verified verbatim quote from the supplied material:\n'
+    + `${lines.join('\n')}\n`
+    + 'Rewrite this section strictly from the supplied material alone:\n'
+    + '- Drop every claim or sentence that cannot be directly backed by a verbatim quote from the supplied material.\n'
+    + '- End every factual sentence with the material id(s) it rests on, and provide an exact verbatim quote for every cited id in the Quotes section.\n'
+    + '- Do not carry forward or invent unverified claims.\n';
+}
+
 // ── Reading what the model wrote ────────────────────────────────────────────────────────────────
 
 const DISPOSITION_LINE = new RegExp(
@@ -1629,7 +1649,11 @@ export interface WikiDocViewForOverview {
   sections: Array<{
     key: string;
     written: boolean;
-    blocks: Array<{ kind: string; text?: string | null; sentences?: Array<{ text: string; notes: number[] }> }>;
+    blocks: Array<{
+      kind: string;
+      text?: string | null;
+      sentences?: Array<{ text: string; notes: number[]; status?: string; newTokens?: string[] }>;
+    }>;
   }>;
   footnotes: Array<{
     n: number;

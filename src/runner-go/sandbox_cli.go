@@ -80,9 +80,9 @@ Flags:
   --profile PROFILE    Android device profile: api36-phone (default) or api36-tablet. Windows profile: win11-dev,
                        the default and only one.
   --image REF          Linux image to start from (default orbit-sandbox).
-  --cpu N              Linux cores, in steps of 0.5 (default 1). Memory follows at 4 GiB per core and disk at 10 GiB
+  --cpu N              Linux cores, in steps of 0.5 (default 1). Memory follows at 4 GiB per core and disk at 50 GiB
                        per core: 2 cores have 8 GiB of memory, which the apiserver pg specs need (specs-only
-                       compile), and a 20 GiB disk. The disk is fixed at create; a wake never grows it. The largest
+                       compile), and a 100 GiB disk. The disk is fixed at create; a wake never grows it. The largest
                        sandbox is set by this server's administrator (16 cores unless they changed it).
   --ttl-minutes N      Minutes before this run stops by itself (default 120; extend adds time up to 8 hours).
   --seed checkout|none checkout copies this session's checkout into /work (C:\work on Windows): whatever it holds,

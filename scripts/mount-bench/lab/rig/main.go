@@ -6,7 +6,7 @@
 // delay and a byte rate, so a round trip costs about what production's relay costs (fuse-optimization
 // plan §2.2: 11 to 13 ms, 25 to 34 MB/s). The figures are flags; the report states them.
 //
-//	rig -root DIR -container ID [-delay 6ms] [-rate 30000000] [-stats FILE]
+//	rig -root DIR -container ID [-delay 6ms] [-rate 30000000] [-stats FILE] [-exclude LIST] [-local LIST]
 //
 // It prints "mounted" once ctl says so, and on SIGTERM or SIGINT writes the server's stats as JSON,
 // unmounts and exits.
@@ -160,6 +160,7 @@ func main() {
 	window := flag.Int("window", 4<<20, "bytes in flight per direction before a writer waits")
 	statsFile := flag.String("stats", "", "write the runner's mount stats here at the end")
 	excludes := flag.String("exclude", "node_modules", "comma-separated excludes")
+	locals := flag.String("local", "", "comma-separated local directories, kept on the sandbox's disk")
 	readOnly := flag.Bool("read-only", false, "mount read-only")
 	flag.Parse()
 	if *root == "" || *container == "" {
@@ -171,6 +172,7 @@ func main() {
 			cfg.Excludes = append(cfg.Excludes, e)
 		}
 	}
+	cfg.Locals = splitComma(*locals)
 	rand.Read(cfg.MountID[:])
 	rand.Read(cfg.K[:])
 	id := hex.EncodeToString(cfg.MountID[:])

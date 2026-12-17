@@ -437,6 +437,27 @@ describe('folders in the session list', { timeout: 60_000 }, () => {
     expect(listCalls.filter((p) => !p.includes('limit='))).toEqual([]);
   });
 
+  it('shows the queued clock on a folder whose sessions have a queued turn, but a running folder keeps its dot', async () => {
+    rows = [
+      ...rows,
+      row(925, 'Queued in Wiki', {
+        folderId: WIKI.id, status: 'PENDING', runStatus: 'PENDING', phase: 'PENDING', released: false,
+      }),
+      row(926, 'Queued in Release', {
+        folderId: RELEASE.id, status: 'PENDING', runStatus: 'PENDING', phase: 'PENDING', released: false,
+      }),
+    ];
+    await mountOnLoose();
+    const wiki = folderRow('Wiki');
+    const clock = wiki.querySelector('.session-folder-waiting');
+    expect(clock?.getAttribute('aria-label')).toBe('Queued');
+    expect(wiki.querySelector('.session-folder-activity')).toBeNull();
+    // Release runs one session already: the running dot wins over its queued one.
+    const release = folderRow('Release');
+    expect(release.querySelector('.session-folder-activity')).not.toBeNull();
+    expect(release.querySelector('.session-folder-waiting')).toBeNull();
+  });
+
   it('pages the list as before in a workspace without folders', async () => {
     folders = [ELSEWHERE];
     await mount(`/sessions/${LOOSE.id}`, () => expect(sessionTitles()).toHaveLength(4));
@@ -886,10 +907,10 @@ describe('dragging a row onto a folder', { timeout: 60_000 }, () => {
     await until(() => expect(document.body.textContent).toContain('Moved out of “Release”'));
   });
 
-  it('draws no row draggable where there is nowhere to drop it', async () => {
+  it('draws rows draggable on a list with no folders: the sidebar’s other workspaces take them', async () => {
     folders = [ELSEWHERE];
     await mount(`/sessions/${LOOSE.id}`, () => expect(sessionTitles()).toHaveLength(4));
-    expect(mounted().querySelector('.session-row[draggable]')).toBeNull();
+    expect(listRow('Loose one').getAttribute('draggable')).toBe('true');
   });
 
   it('scrolls the list while the drag is held near its bottom edge', async () => {

@@ -74,7 +74,7 @@ internal object WikiCopy {
     const val editNote = "Only the title and the one-line summary change here."
     const val supersedeNote = "The replacement keeps this entry’s kind, fields and anchor, and this entry points at it."
     /** Retire…'s dialog, on an entry's page and on a challenge's card: what retiring does, and that it is final. */
-    const val retireNote = "Agents stop getting this entry. It stays in History, struck through, and the reason goes on the record. This cannot be undone."
+    const val retireNote = "Agents stop getting this entry. It stays in History, struck through, and the reason goes on the record."
     const val titlePlaceholder = "Title"
     const val summaryPlaceholder = "One line"
     const val reasonPlaceholder = "Why it no longer holds"
@@ -150,6 +150,14 @@ internal object WikiCopy {
     const val reviewRetire = "Retire"
     const val acceptNote = "Accepting makes it Confirmed"
     const val webDerivedNote = "Web-derived is never auto-accepted"
+    /** A spot check: an add or an amend the review mode already applied, drawn into Review to be checked. Reject takes an
+     * add's entry out and puts an amend's entry back as it was (the web's `wikiSpotCheckNote`). */
+    const val spotCheckLabel = "Spot check · already applied"
+    fun spotCheckNote(op: String?): String = if (op == "amend")
+        "This change is already live: the wiki applied it on its own and picked it for you to check. " +
+            "Accept confirms it, Reject puts back the version before it, and if you leave it, it stays."
+    else "This entry is already live: the wiki applied it on its own and picked it for you to check. " +
+        "Accept confirms it, Reject takes it out, and if you leave it, it stays."
     const val rejectReasonFoot = "The reason goes back to the session that proposed it."
     const val similarNone = "None"
     const val similarEntries = "Similar entries"
@@ -367,11 +375,11 @@ internal object WikiModeCopy {
     const val amendAnswer = "Amend…"
     const val retire = "Retire"
     const val retireAnswer = "Retire…"
-    /** The After row above the answers: what each one does to the entry, and that Retire cannot be undone. */
-    const val afterKeep = "Agents get this entry again. You can still retire it later."
-    const val afterAmend = "Agents get your version, and its anchors are checked again."
-    const val afterRetire = "Agents stop getting it. This cannot be undone."
-    const val challengeWaits = "Agents stop getting this entry until you answer."
+    /** The After row above the answers: what each one does to the entry. */
+    const val afterKeep = "Clears the challenge and restores normal search visibility. You can still retire it later."
+    const val afterAmend = "Publishes your version, clears the challenge, and re-checks its anchors."
+    const val afterRetire = "Removes it from search and active knowledge. It stays in History, struck through."
+    const val challengeWaits = "Quarantined in default search until you answer (confirmed entries remain visible with a warning)."
     const val challenged = "Challenged"
     const val amendNote = "Your version replaces the entry, and its anchors are checked again."
     fun checkedOnMain(ref: String) = "checked on main at ${WikiLogic.shortSha(ref)}"

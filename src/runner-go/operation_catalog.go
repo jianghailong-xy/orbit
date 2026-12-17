@@ -273,6 +273,7 @@ var catalogCLIExemptions = map[string]string{
 	"integration_observe":             "asks for an observation as the project's coordinator session: a terminal outside one is refused by the server",
 	"policy_gate_submit_plan":         "submits a Turn 1 InspectionPlan as the system POLICY_GATE session: a terminal is no such session",
 	"policy_gate_record_verdict":      "records a Turn 2 GateVerdict as the system POLICY_GATE session: a terminal is no such session",
+	"policy_gate_amend_plan":          "amends the plan in Turn 2 as the system POLICY_GATE session: a terminal is no such session",
 	"verifier_report_step_result":     "reports a runtime AGENT_CHECK result as the system LANDING_VERIFIER session: a terminal is no such session",
 	"session_turns":                   "reads another session's conversation as the calling session, which the server's door requires: a terminal outside one is refused",
 }
@@ -294,6 +295,7 @@ var catalogMCPOnlyMutations = map[string]bool{
 	"integration_retry":               true,
 	"policy_gate_submit_plan":         true,
 	"policy_gate_record_verdict":      true,
+	"policy_gate_amend_plan":          true,
 	"verifier_report_step_result":     true,
 	"open_item_hand_over":             true,
 	"project_ruling_record":           true,
@@ -428,7 +430,7 @@ func buildOperationCatalog() []*operation {
 	engineProp := map[string]interface{}{
 		"type": []string{"string", "null"},
 		"enum": nullableEngineEnum(),
-		"description": "Pin the CLI this task's runs use: \"claude\" (Claude Code), \"codex\" (Codex), \"kimi\" (Kimi Code), \"antigravity\" (Antigravity CLI), \"opencode\" (OpenCode), \"dsh\" (DeepSeek Harness) or \"cursor\" (Cursor CLI). " +
+		"description": "Pin the CLI this task's runs use: \"claude\" (Claude Code), \"codex\" (Codex), \"kimi\" (Kimi Code), \"antigravity\" (Antigravity CLI), \"opencode\" (OpenCode), \"dsh\" (DeepSeek Harness), \"cursor\" (Cursor CLI) or \"pi\" (Pi). " +
 			"With `provider` the two must be a pair that runs: a provider can run only the engines provider_list names for it, and any other is refused PROVIDER_ENGINE_INCOMPATIBLE. " +
 			"Alone it keeps the task's provider pin, which then has to run on it; with no provider pin the run uses that engine's own credential — its sign-in on the runner, OpenCode's own configuration, or for \"dsh\" the owner's first enabled DeepSeek key (refused DEEPSEEK_KEY_REQUIRED without one). " +
 			"Omit to leave the engine to the provider pin or, with neither, to where the assignee's project last started; on task_update and task_batch_pin null clears only the engine pin.",
@@ -1420,14 +1422,10 @@ func buildOperationCatalog() []*operation {
 				"task_create_batch passing its projectId, which is what connects the work to what " +
 				"it is for. How its work is verified before it lands is not set here either: suggest a " +
 				"landingPolicy with project_request_start once the plan is filed, and the owner seals it " +
-				"at Start. Created from inside a session, the project is bound to THIS session " +
-				"as its coordinator, in the same write that creates it, along with the workspace " +
-				"this session runs in — so opening the project's coordinator later comes back to " +
-				"this conversation rather than starting a fresh one that knows none of it. There " +
-				"is nothing to pass and nothing to choose; created outside a session there is no " +
-				"such binding. One session coordinates at most one project, so a second project " +
-				"recorded from this conversation is refused ALREADY_COORDINATING, naming the " +
-				"project this session coordinates (coordinatingProject) and creating nothing. " +
+				"at Start. Omit newCoordinator to bind this session by default. When this session already coordinates a project " +
+				"or the owner wants this conversation kept free, pass newCoordinator: true with a self-contained brief " +
+				"ending in an explicit next-step sentence. The new coordinator opens in this workspace. " +
+				"On older servers a default-mode create can be refused ALREADY_COORDINATING with childSessionPrompt. " +
 				"Reconcile first: if that is the project you were creating, your earlier answer was " +
 				"lost and it is already recorded. Otherwise tell the user this session stays bound to " +
 				"it and ask whether to open a child session for the new one; on a yes, call " +
@@ -1440,6 +1438,8 @@ func buildOperationCatalog() []*operation {
 				"runner tool refuses it because a criterion is authored one item at a time, each " +
 				"with its own assertion text and reader-facing verificationMethod.",
 			"inputSchema": obj(map[string]interface{}{
+				"newCoordinator": map[string]interface{}{"type": "boolean", "description": "Open a fresh coordinator in the calling session's workspace."},
+				"brief":          map[string]interface{}{"type": "string", "maxLength": maxProjectBriefChars, "description": "Self-contained context for the new coordinator. End with an explicit next-step sentence."},
 				"title": map[string]interface{}{
 					"type":        "string",
 					"description": "What this body of work is called.",
@@ -2980,7 +2980,7 @@ func buildOperationCatalog() []*operation {
 					"engine": map[string]interface{}{
 						"type": "string",
 						"enum": append([]string{}, engineNames...),
-						"description": "The CLI that runs the session: \"claude\" (Claude Code), \"codex\" (Codex), \"kimi\" (Kimi Code), \"antigravity\" (Antigravity CLI), \"opencode\" (OpenCode), \"dsh\" (DeepSeek Harness) or \"cursor\" (Cursor CLI). It is the session's for life: a session never changes engine, so another engine means another session. " +
+						"description": "The CLI that runs the session: \"claude\" (Claude Code), \"codex\" (Codex), \"kimi\" (Kimi Code), \"antigravity\" (Antigravity CLI), \"opencode\" (OpenCode), \"dsh\" (DeepSeek Harness), \"cursor\" (Cursor CLI) or \"pi\" (Pi). It is the session's for life: a session never changes engine, so another engine means another session. " +
 							"With `provider` the two must be a pair that runs: a provider can run only the engines provider_list names for it, and any other is refused PROVIDER_ENGINE_INCOMPATIBLE. " +
 							"Alone, it runs on that engine's own credential — its sign-in on the runner, OpenCode's own configuration, or for \"dsh\" the owner's first enabled DeepSeek key (refused DEEPSEEK_KEY_REQUIRED without one). " +
 							"Omit it to run on the engine `provider` runs on by default, or with neither, where the target agent's project last started.",
@@ -3005,8 +3005,12 @@ func buildOperationCatalog() []*operation {
 			},
 			map[string]interface{}{
 				"name":        "session_list",
-				"description": "List this owner's sessions (optionally filter by status or parentSessionId). Use to see what other sessions are doing and to collect the children you spawned (pass your own session id as parentSessionId)." + sessionStateFieldsNote,
-				"inputSchema": obj(map[string]interface{}{"status": sessionStatus, "parentSessionId": str}),
+				"description": "List this owner's sessions (optionally filter by status, parentSessionId or folderId). Use to see what other sessions are doing and to collect the children you spawned (pass your own session id as parentSessionId). Each row carries `folder` ({ id, name }, null when in none): the workspace folder it is filed in." + sessionStateFieldsNote,
+				"inputSchema": obj(map[string]interface{}{
+					"status":          sessionStatus,
+					"parentSessionId": str,
+					"folderId":        map[string]interface{}{"type": "string", "description": "Only the sessions filed in this folder: an id from agent_list's folders."},
+				}),
 			},
 			map[string]interface{}{
 				"name":        "session_search",
@@ -3094,7 +3098,7 @@ func buildOperationCatalog() []*operation {
 			},
 			map[string]interface{}{
 				"name":        "agent_list",
-				"description": "List this owner's agents/workspaces (id, name, workDir, runner, and the engine and provider the project last ran on: lastEngine, lastProvider). Use the list to discover which agent to route a sub-task to — resolve an @mention to a name/id, then pass it to session_create (agentName or agentId). For one self-contained piece of work on that agent's machine whose result you only need back, call delegate with workspace set to its name instead.",
+				"description": "List this owner's agents/workspaces (id, name, workDir, runner, the engine and provider the project last ran on: lastEngine, lastProvider, and its session folders: folders, each { id, name }, the folderId session_move takes). Use the list to discover which agent to route a sub-task to — resolve an @mention to a name/id, then pass it to session_create (agentName or agentId). For one self-contained piece of work on that agent's machine whose result you only need back, call delegate with workspace set to its name instead.",
 				"inputSchema": obj(map[string]interface{}{}),
 			},
 			map[string]interface{}{
@@ -3171,7 +3175,10 @@ func buildOperationCatalog() []*operation {
 					"Each runner has id, name and displayName; online, whether it is reachable now, decided as the web runner list decides it " +
 					"(status is what the runner last reported about itself, and stays ONLINE on a machine that vanished without signing off, so read online, not status); " +
 					"status, version, lastHeartbeatAt and maxConcurrent; os, and engines — each installed engine CLI with auth \"yes\", \"no\" or \"unknown\" for whether it is signed in — when its heartbeats reported them; " +
-					"and workspaceCount, the number of agents bound to it.",
+					"and workspaceCount, the number of agents bound to it. " +
+					"No tool writes a runner's settings: to change its maxConcurrent, file request_owner_action kind CHANGE " +
+					"with change: { runnerId, maxConcurrent }, and the owner applies it with one press. It is not an account " +
+					"setting, so settings_propose cannot change it.",
 				"inputSchema": obj(map[string]interface{}{}),
 			},
 			// The runner page's Install and Update engines, for the runners runner_list names. On the
@@ -3190,7 +3197,7 @@ func buildOperationCatalog() []*operation {
 					"engine": map[string]interface{}{
 						"type":        "string",
 						"enum":        append([]string{}, engineNames...),
-						"description": "The engine CLI: \"claude\" (Claude Code), \"codex\" (Codex), \"kimi\" (Kimi Code), \"antigravity\" (Antigravity CLI), \"opencode\" (OpenCode), \"dsh\" (DeepSeek Harness) or \"cursor\" (Cursor CLI).",
+						"description": "The engine CLI: \"claude\" (Claude Code), \"codex\" (Codex), \"kimi\" (Kimi Code), \"antigravity\" (Antigravity CLI), \"opencode\" (OpenCode), \"dsh\" (DeepSeek Harness), \"cursor\" (Cursor CLI) or \"pi\" (Pi).",
 					},
 					"update": map[string]interface{}{"type": "boolean", "description": "Run the runner's engine update pass instead of installing engine: every engine CLI installed on that machine is updated, this one among them, and one with a session running there is left until that session finishes and named in the result. Default false."},
 				}, "runnerId", "engine"),
@@ -3542,6 +3549,10 @@ func wikiToolDescriptors(obj func(map[string]interface{}, ...string) map[string]
 		"maximum":     wikiSearchLimitMax,
 		"description": "How many entries to return at most, 1 to " + strconv.Itoa(wikiSearchLimitMax) + ".",
 	}
+	includeChallengedProp := map[string]interface{}{
+		"type":        "boolean",
+		"description": "Include challenged or missing-anchor Machine-Tier entries (default false).",
+	}
 	return []map[string]interface{}{
 		{
 			"name": "wiki_search",
@@ -3556,11 +3567,12 @@ func wikiToolDescriptors(obj func(map[string]interface{}, ...string) map[string]
 				"only the space its workspace is bound to, plus the proposals it made itself and the owner has not " +
 				"decided yet; another session's pending proposal is not visible here.",
 			"inputSchema": obj(map[string]interface{}{
-				"query": queryProp,
-				"kinds": kindsProp,
-				"topic": topicProp,
-				"paths": pathsProp,
-				"limit": limitProp,
+				"query":             queryProp,
+				"kinds":             kindsProp,
+				"topic":             topicProp,
+				"paths":             pathsProp,
+				"limit":             limitProp,
+				"includeChallenged": includeChallengedProp,
 			}, "query"),
 			"outputSchema": obj(map[string]interface{}{
 				"q":        map[string]interface{}{"type": "string", "description": "The query as the server normalized it."},
@@ -3589,6 +3601,10 @@ func wikiToolDescriptors(obj func(map[string]interface{}, ...string) map[string]
 							"description": "The commit its anchors were last checked at. Absent until a check; it can be older than changedAt."},
 						"anchorCheckedAt": map[string]interface{}{"type": "string",
 							"description": "When that check was made, ISO 8601 in UTC. A check finds the anchors as recorded or not; it does not re-read what the entry says."},
+						"challenged": map[string]interface{}{"type": "boolean",
+							"description": "Present and true when an open challenge exists against this entry."},
+						"challengeReason": map[string]interface{}{"type": "string",
+							"description": "Reason from the open challenge op when challenged is true."},
 					}, "id", "kind", "title"),
 				},
 				"unavailable": map[string]interface{}{
@@ -3602,7 +3618,7 @@ func wikiToolDescriptors(obj func(map[string]interface{}, ...string) map[string]
 		{
 			"name": "wiki_get",
 			"description": "Read whole wiki entries by id, as wiki_search returned them: the content, its anchors each " +
-				"with the last check of it (the ref and when), and — with include: sources, the default — the records " +
+				"with the last check of it (the ref and when), open pending challenges [{ opId, reason, createdAt }], and — with include: sources, the default — the records " +
 				"it came from, each with the orbit-* link that reaches that record. Read the sources before you rely " +
 				"on an entry and before you propose against it: a claim whose sources you cannot open is a claim you " +
 				"cannot check. 1 to " + strconv.Itoa(wikiGetIDsMax) + " ids; an id this session may not read answers " +
@@ -3994,8 +4010,8 @@ func bgToolDescriptors(obj func(map[string]interface{}, ...string) map[string]in
 				" accepts a message mid-turn; new output and silence always wait for your next turn. Whether a job" +
 				" may start follows this session's permission mode: Plan and Don't Ask refuse it, Default and Accept" +
 				" Edits show the owner a card first, in which case this may answer that the job is waiting for them" +
-				" (status waiting_for_owner), Bypass starts it, and Auto starts it — except on DeepSeek Harness," +
-				" Cursor, Grok and Antigravity, where Auto starts a routine command and puts anything else to the" +
+				" (status waiting_for_owner), Bypass starts it, and Auto starts it — except on Pi," +
+				" where Auto starts a routine command and puts anything else to the" +
 				" owner on a card.",
 			"inputSchema": obj(map[string]interface{}{
 				"command": map[string]interface{}{
@@ -4305,7 +4321,7 @@ var projectCLICapabilities = []cliCapabilitySpec{
 	{Tool: "project_request_done", Argv: []string{"orbit", "project", "request-done"}, Usage: "orbit project request-done PROJECT_ID --judgment TEXT (--gaps JSON | --gaps-file -) [--json]", Arguments: []string{"[project-id] (required)", "--judgment <text> (required; your call, shown first on the card)", "--gaps <json array> | --gaps-file - (required; one {criterionKey, title, whyNotProven, coordinatorChecked, evidenceRefs} per thing Orbit cannot prove, [] for none)", "--json"}, Description: "Ask the account owner to record the project this session coordinates done. Orbit records a project done by itself when it can prove every criterion; run this when it cannot and you have checked the project is done anyway, with your call in a sentence or two and one gap per thing Orbit cannot prove — the criterion's key, why Orbit cannot prove it, what you checked instead, and where that evidence is. Orbit checks the project first: one that is not ready is refused (DONE_REQUEST_NOT_READY) with every reason at once and what to do about each — a criterion its work has not met, a task running, queued or IN_PROGRESS, an item waiting on the owner, a landing or a merge into main in flight — and nothing is filed. A ready project is filed and the command returns at once with the request's itemId and a warning for every criterion not landed on main, with why; the owner sees an \"Is this project done?\" card and records the project done on it. Asking again replaces the open request; the project moving before the owner answers voids it. Acts for the session it runs in: only the project's coordinating conversation may ask.", Mutates: true, SessionOnly: true},
 	{Tool: "project_request_reopen", Argv: []string{"orbit", "project", "request-reopen"}, Usage: "orbit project request-reopen PROJECT_ID --why TEXT --planned-work TEXT [--json]", Arguments: []string{"[project-id] (required)", "--why <text> (required; why the project should be reopened, shown on the card)", "--planned-work <text> (required; what you will do once it is reopened)", "--json"}, Description: "Ask the account owner to reopen a DONE or CANCELLED project. Run it when a write was refused with PROJECT_REOPEN_REQUIRED and the work changes that project's acceptance criteria. It returns at once. When the owner answers you are told: on Reopen, retry your write; on a decline, do not ask again; tell the person.", Mutates: true, SessionOnly: true},
 	{Tool: "project_merge_evidence", Argv: []string{"orbit", "project", "merge-evidence"}, Usage: "orbit project merge-evidence PROJECT_ID --requirement-id ID --target-branch REF --content-hash SHA256 [options]", Arguments: []string{"[project-id] (required)", "--requirement-id <text> (required)", "--target-branch <ref> (required)", "--content-hash <sha256> (required, 64 hex characters)", "--source <text>", "--detail <json> | --detail-file -", "--json"}, Description: "Record what a target branch was observed to CONTAIN — the merge half of a project's acceptance evidence. Hash the content you actually read (a normalized `git grep` result, a blob or tree digest, a rendered diff), never `git branch --contains`: after a squash merge that answer is a guaranteed false negative while the content is plainly there. Same content as the last observation and only the observation time moves; different content writes a new row one refGeneration up and advances the evidence version automatically. Nothing judges the observation: migration 0229 removed the project acceptance judgment, so this records what was seen and stops there.", Mutates: true},
-	{Tool: "project_create", Argv: []string{"orbit", "project", "create"}, Usage: "orbit project create --title TITLE [options]", Arguments: []string{"--title <text> (required)", "--goal <text> | --goal-file - (what the work is trying to achieve; max 4,000 characters)", "--acceptance-criteria-items <json array> | --acceptance-criteria-items-file - (every item requires text + verificationMethod)", "--instructions <text> | --instructions-file - (how the work is to be done; max 10,000 characters)", "--workspace-id <id> (open the coordinator in this workspace instead of in the calling session; needs orchestration enabled)", "--integration-line <MAIN|PROJECT_BRANCH>", "--project-branch <ref>", "--upstream-ref <ref>", "--merge-check-command <text>", "--merge-check-timeout-seconds <n>", "--landing-check-command <text>", "--landing-check-timeout-seconds <n>", "--escalate-after-seconds <n>", "--request-id <id> (only to repeat a create whose answer you never saw: the id its failure named)", "--json"}, Description: "Create a project under this runner's owner — the durable context a body of work is carried out from, as opposed to a task, which is one piece of that work. Use --acceptance-criteria-items for project outcomes; each item requires assertion text and a reader-facing verificationMethod. Nothing in Orbit evaluates them: migration 0229 removed the project acceptance judgment, so a criterion is a stated condition and no more. Inside a session it first puts a confirmation card in front of the user and waits for the answer: nothing is created if they decline. The project starts OPEN and holds no tasks; file them with `orbit task create --project-id <id>` afterwards. Inside a session the project is also bound to that session as its coordinator, and to the workspace it runs in, in the same write that creates it — so opening the coordinator later returns to this conversation rather than starting another; one session coordinates at most one project — record a second from the same conversation and it is refused ALREADY_COORDINATING, naming the project this session coordinates and carrying childSessionPrompt: unless that project is the one being created, ask the user, and on a yes `orbit session create --prompt-file -` with that prompt opens the child that records it and coordinates it (without session create, the user starts that session by hand) — and headless there is no session and so no such binding. --workspace-id says the coordinator belongs elsewhere: it OPENS the conversation there, since a project that names a coordination workspace has a coordinator, and it needs orchestration enabled because it names a workspace rather than inheriting one. The whole integration object — the line (where this project's finished tasks land, with the project branch and upstream as full refs), the merge check run on the combined tree before a landing, and the window an exception waits on the coordinator — is the account owner's at creation, so it is accepted at a terminal and refused for an agent session: a merge-check card names the project it changes and this one does not exist yet, and the line is decided at the first integration and locked from then on. A session sets the merge check afterwards with `orbit project update --merge-check-command`, which asks the owner first.", Mutates: true},
+	{Tool: "project_create", Argv: []string{"orbit", "project", "create"}, Usage: "orbit project create --title TITLE [options]", Arguments: []string{"--title <text> (required)", "--new-coordinator", "--brief <text> | --brief-file - (context for the new coordinator; max 10,000 characters)", "--goal <text> | --goal-file - (what the work is trying to achieve; max 4,000 characters)", "--acceptance-criteria-items <json array> | --acceptance-criteria-items-file - (every item requires text + verificationMethod)", "--instructions <text> | --instructions-file - (how the work is to be done; max 10,000 characters)", "--workspace-id <id> (open the coordinator in this workspace instead of in the calling session; needs orchestration enabled)", "--integration-line <MAIN|PROJECT_BRANCH>", "--project-branch <ref>", "--upstream-ref <ref>", "--merge-check-command <text>", "--merge-check-timeout-seconds <n>", "--landing-check-command <text>", "--landing-check-timeout-seconds <n>", "--escalate-after-seconds <n>", "--request-id <id> (only to repeat a create whose answer you never saw: the id its failure named)", "--json"}, Description: "Create a project under this runner's owner — the durable context a body of work is carried out from, as opposed to a task, which is one piece of that work. Use --acceptance-criteria-items for project outcomes; each item requires assertion text and a reader-facing verificationMethod. Nothing in Orbit evaluates them: migration 0229 removed the project acceptance judgment, so a criterion is a stated condition and no more. Inside a session it first puts a confirmation card in front of the user and waits for the answer: nothing is created if they decline. The project starts OPEN and holds no tasks; file them with `orbit task create --project-id <id>` afterwards. Use --new-coordinator with a brief ending in an explicit next-step sentence when this session already coordinates a project or the owner wants this conversation kept free. By default the project binds to the calling session in its workspace. Headless creates have no session to bind. Older servers may refuse a second project with ALREADY_COORDINATING and childSessionPrompt. Reconcile the named project first. For a separate project, ask the owner before using `orbit session create --prompt-file -` with that prompt. Without session create, the owner can open the child session manually. --workspace-id says the coordinator belongs elsewhere: it OPENS the conversation there, since a project that names a coordination workspace has a coordinator, and it needs orchestration enabled because it names a workspace rather than inheriting one. The whole integration object — the line (where this project's finished tasks land, with the project branch and upstream as full refs), the merge check run on the combined tree before a landing, and the window an exception waits on the coordinator — is the account owner's at creation, so it is accepted at a terminal and refused for an agent session: a merge-check card names the project it changes and this one does not exist yet, and the line is decided at the first integration and locked from then on. A session sets the merge check afterwards with `orbit project update --merge-check-command`, which asks the owner first.", Mutates: true},
 	{Tool: "project_update", Argv: []string{"orbit", "project", "update"}, Usage: "orbit project update PROJECT_ID [options]", Arguments: []string{"[project-id] (required)", "--title <text>", "--goal <text> | --goal-file - | --clear-goal", "--acceptance-criteria-items <json array> | --acceptance-criteria-items-file - (structured whole replacement; text + verificationMethod required; only a tightening lands immediately, and [] drops every criterion, which is held)", "--instructions <text> | --instructions-file - | --clear-instructions", "--status <OPEN|DONE|CANCELLED>", "--integration-line <MAIN|PROJECT_BRANCH>", "--project-branch <ref>", "--upstream-ref <ref>", "--merge-check-command <text>", "--merge-check-timeout-seconds <n>", "--landing-check-command <text>", "--landing-check-timeout-seconds <n>", "--delivery-mode <PLATFORM|AGENT_PUSH>", "--expected-config-revision <n>", "--json"}, Description: "Update a project you own. The integration settings are two decisions in one object. THE LINE — --integration-line, --project-branch, --upstream-ref — is where this project's finished tasks land (MAIN, or a project branch that reaches main later), and it is the account owner's to choose: accepted at a terminal, refused for an agent session. Unchosen, it is decided at the first integration (code tasks that depend on one another go through a project branch) and locked from then on. --delivery-mode (PLATFORM: Orbit lands finished work; AGENT_PUSH: the agents push it to main themselves, MAIN line only) is the owner's in the same way, and stays changeable after the line locks. THE MERGE CHECK — --merge-check-command, --merge-check-timeout-seconds — is what runs on the combined tree before a landing, and inside a session it is yours to PROPOSE: this command first puts the project, the check as it stands and the check you are asking for on a confirmation card and waits for the account owner, and the change takes effect only if they approve it; nothing is written if they decline, and a second change is a second question, because an approval covers the exact command and timeout it named. At a terminal there is nobody to ask and the write goes straight through. Structured acceptance items are a whole-collection replacement, and only a tightening edit lands immediately — adding an item, reordering, or stepping an item's verificationMethod up the HUMAN → VERIFICATION → EXECUTABLE ladder. Any other edit (dropping an item, rewriting an item's text, or rewording verificationMethod any other way) is held as a proposal for the account owner to decide, reported as acceptanceCriteriaHold with the criteria left as they were; so [] drops every criterion rather than clearing the collection, and is held whenever there is one to drop. Every item requires text and verificationMethod; preserve ids from project_get to retain identity, omit id to add. Nothing evaluates them. At least one flag is required, and --expected-config-revision does not count as one. Only one --*-file flag per invocation, since they all read the same stdin.", Mutates: true},
 	{Tool: "project_delete", Argv: []string{"orbit", "project", "delete"}, Usage: "orbit project delete PROJECT_ID [--json]", Arguments: []string{"[project-id] (required)", "--json"}, Description: "Permanently delete an empty project in the account this runner belongs to. This cannot be undone. A project that still holds tasks is refused without deleting or detaching any of them, because a task's project records what that task is for; move those tasks to another project or delete them first.", Mutates: true},
 	{Tool: "project_landing_get", Argv: []string{"orbit", "project", "landings"}, Usage: "orbit project landings PROJECT_ID [--candidate-id ID] [--state STATE] [--json]", Arguments: []string{"[project-id] (required)", "--candidate-id <id> (read one candidate)", "--state <state> (only candidates in that state, such as AWAITING_OWNER or LANDED)", "--json"}},
@@ -4341,7 +4357,8 @@ var ownerRequestCLICapabilities = []cliCapabilitySpec{
 		Argv:  []string{"orbit", "owner-request"},
 		Usage: "orbit owner-request --kind KIND --title TEXT --why TEXT [options] [--json]",
 		Arguments: []string{"--kind <DECISION|SECRET|MANUAL_STEP|CONFIRM|WIKI_CREATE|CHANGE> (required)", "--title <text> (required for every kind but WIKI_CREATE)", "--why <text> (required)",
-			"--runner <id|name> --max-concurrent <n> (CHANGE only: the runner's Max Concurrent you propose, n of 1 or more; a runner name is looked up in the runner list)",
+			"--runner <id|name> (change.runnerId; CHANGE only: the runner whose Max Concurrent you propose; a name is looked up in the runner list)",
+			"--max-concurrent <n> (change.maxConcurrent; CHANGE only: the Max Concurrent you propose, 1 or more)",
 			"--blocks-task-id <id> (repeatable)", "--if-unanswered <text>", "--steps <json array>", "--secret-spec <json object>", "--secret-specs <json array> (SECRET: several keys on one card, instead of --secret-spec)", "--options <json array>", "--recommended-option <n>", "--expires-in <seconds>", "--client-request-id <id>", "--json"},
 		Description: "Ask the account owner for something only they can do or provide; the same request as the request_owner_action tool, filed as the session it runs in. It returns once the request is filed, and the outcome arrives later as a turn in the conversation. kind CHANGE proposes a runner's Max Concurrent: the owner applies it with one press and you never write the setting yourself; read `applied` in the outcome, not `requested`, because the owner may choose a different number.",
 		Mutates:     true,
@@ -4367,7 +4384,7 @@ var sessionCLICapabilities = []cliCapabilitySpec{
 			"additionalProperties": false,
 		},
 		Description: "Import a Claude Code transcript from this machine's ~/.claude/projects as an Orbit session on this runner, whose first message resumes the conversation. The workspace defaults to the one on this machine containing the transcript's recorded cwd; when several do, the import is refused with their ids and --workspace picks one."},
-	{Tool: "session_list", Argv: []string{"orbit", "session", "list"}, Usage: "orbit session list [--status STATUS] [--parent-session-id ID] [--json]", Arguments: []string{"--status <PENDING|RUNNING|AWAITING_INPUT|SUCCEEDED|FAILED|CANCELLED|INTERRUPTED>", "--parent-session-id <id>", "--json"}},
+	{Tool: "session_list", Argv: []string{"orbit", "session", "list"}, Usage: "orbit session list [--status STATUS] [--parent-session-id ID] [--folder-id ID] [--json]", Arguments: []string{"--status <PENDING|RUNNING|AWAITING_INPUT|SUCCEEDED|FAILED|CANCELLED|INTERRUPTED>", "--parent-session-id <id>", "--folder-id <id>", "--json"}},
 	{Tool: "session_search", Argv: []string{"orbit", "session", "search"}, Usage: "orbit session search --query TEXT [--limit N] [--json]", Arguments: []string{"--query <text> (required)", "--limit <n>", "--json"}},
 	{Tool: "session_get", Argv: []string{"orbit", "session", "get"}, Usage: "orbit session get SESSION_ID [--summary] [--json]", Arguments: []string{"[session-id] (required)", "--summary (the record shortened to fit 20,000 characters, the collected reply kept whole; what the MCP tool answers by default, where summary=false asks for the full record)", "--json"}},
 	{Tool: "session_await", Argv: []string{"orbit", "session", "await"}, Usage: "orbit session await --session-id ID[,ID...] [--until PRESET] [--ttl-seconds N] [--idempotency-key KEY] [--json]", Arguments: awaitCLIArguments("session-id", "sessionIds", sessionAwaitPresets), Mutates: true},
@@ -4414,13 +4431,14 @@ var wikiCLICapabilities = []cliCapabilitySpec{
 	{
 		Tool:  "wiki_search",
 		Argv:  []string{"orbit", "wiki", "search"},
-		Usage: "orbit wiki search <query> [--kind KIND]... [--topic SLUG] [--path PATH]... [--limit N] [--json]",
+		Usage: "orbit wiki search <query> [--kind KIND]... [--topic SLUG] [--path PATH]... [--limit N] [--include-challenged] [--json]",
 		Arguments: []string{
 			"[query] (required; the words to look for, or one repo-relative path)",
 			"--kind <" + strings.Join(wikiEntryKinds, "|") + "> (kinds; repeatable)",
 			"--topic <slug>",
 			"--path <repo-relative path> (paths; repeatable)",
 			"--limit <n> (1-" + fmt.Sprint(wikiSearchLimitMax) + ")",
+			"--include-challenged (includeChallenged; include challenged or missing-anchor Machine-Tier entries)",
 			"--json",
 		},
 		SessionOnly: true,
@@ -5326,6 +5344,10 @@ var catalogMetadata = map[string]operationMeta{
 	"policy_gate_record_verdict": {
 		Object: objectProject,
 		Intent: "Sign a candidate's Turn 2 GateVerdict from a POLICY_GATE session.",
+	},
+	"policy_gate_amend_plan": {
+		Object: objectProject,
+		Intent: "Replace, drop or add steps of a candidate's own InspectionPlan in Turn 2 from a POLICY_GATE session.",
 	},
 	"verifier_report_step_result": {
 		Object: objectProject,

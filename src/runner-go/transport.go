@@ -35,9 +35,6 @@ const (
 	// A merge runs whether or not a turn holds the session's checkout, and holds no turn back
 	// (heartbeatMerge); a commit runs beside a live background job.
 	sessionMergeBesideTurnV1 = "session-merge-beside-turn-v1"
-	// The commit relay may also carry `discard`, and this runner reports which finished
-	// sessions' checkouts still hold uncommitted work (abandoned_checkout.go).
-	abandonedCheckoutCapabilityV1 = "abandoned-checkout-v1"
 	// CURRENT_WORK v1 guarantees startup-envelope support and flushes its runtime-authored USER
 	// receipt before any completion/finalization that can terminalize an unacknowledged delivery.
 	sessionCurrentWorkRoutingV1 = "session-current-work-routing-v1"
@@ -71,6 +68,9 @@ const (
 	// Mid-turn delivery for DeepSeek Harness (`orbit-steer` Cordis plugin calling `agent.steer()`).
 	// Declared from the runtime table via declaredSteerCapabilities, same as codex.
 	sessionDshSteerV1 = "session-dsh-steer-v1"
+	// Mid-turn delivery for PI (`steer` on `pi --mode rpc`, acknowledged by orbit-gate.ts's claim receipt).
+	// Declared from the runtime table via declaredSteerCapabilities, same as codex.
+	sessionPiSteerV1 = "session-pi-steer-v1"
 	// A cold session's supervisor takes its config from its claim: the job service's env and job, and the Claude
 	// transcript watcher's directory, follow the claim's (runInteractiveSession), and nothing before the claim reads
 	// the reclaim row's env, tools or prompts (ClaimedSession.configOnClaim). The control plane then reclaims such a
@@ -117,7 +117,6 @@ func init() {
 		sessionTerminalHandoffV1,
 		sessionWorktreeOpsV1,
 		sessionMergeRecoveryV1,
-		abandonedCheckoutCapabilityV1,
 		sessionMergeBesideTurnV1,
 		sessionCurrentWorkRoutingV1,
 		sessionClaudeSteerWithdrawV1,
@@ -448,7 +447,7 @@ func isLeaseOwnershipError(err error) bool {
 // It states protocol support only: whether dsh is installed on this machine is its health report's
 // (dsh_health.go), and a session started without it fails with that report's repair, not as Claude.
 // Cursor CLI is added to it only while this runner can run its sessions (supportedProvidersHeader).
-const runnerSupportedProviders = "claude,codex,opencode,antigravity,dsh,grok"
+const runnerSupportedProviders = "claude,codex,opencode,antigravity,dsh,grok,pi"
 
 func NewTransport(baseURL, token string) *Transport {
 	leaseOwner, err := newLeaseGeneration()
@@ -874,8 +873,8 @@ func (t *Transport) worktreesRemovable(ids []string) ([]string, error) {
 	return r.Removable, nil
 }
 
-// worktreesJudgement is the whole answer both halves of a sweep and the abandoned-checkout
-// inventory read: which checkouts no longer have a use, and which sessions are at rest here.
+// worktreesJudgement is the whole answer both halves of a sweep read: which checkouts no longer
+// have a use, and which sessions are at rest here.
 func (t *Transport) worktreesJudgement(ids []string) (WorktreesRemovableResponse, error) {
 	var r WorktreesRemovableResponse
 	if len(ids) == 0 {
@@ -884,12 +883,6 @@ func (t *Transport) worktreesJudgement(ids []string) (WorktreesRemovableResponse
 	err := t.do(nil, "POST", "/runner/sessions/worktrees-removable",
 		map[string][]string{"ids": ids}, &r, 15*time.Second)
 	return r, err
-}
-
-// abandonedCheckouts replaces this runner's inventory of finished sessions' checkouts that
-// still hold uncommitted work (abandoned_checkout.go).
-func (t *Transport) abandonedCheckouts(b AbandonedCheckoutsRequest) error {
-	return t.do(nil, "POST", "/runner/abandoned-checkouts", b, nil, 60*time.Second)
 }
 
 // inbox fetches the next user turn of an interactive session; returns nil when there is none
@@ -1614,17 +1607,24 @@ func escapeMultipartFilename(name string) string {
 // createApproval registers a pending tool-permission request (from the orbit MCP
 // permission-prompt tool) and returns its id. Idempotent server-side on toolUseId.
 func (t *Transport) createApproval(ctx context.Context, sessionID string, body interface{}) (string, error) {
-	var r struct {
-		ID     string `json:"id"`
-		Status string `json:"status"`
-	}
+	r, err := t.registerApproval(ctx, sessionID, body)
+	return r.ID, err
+}
+
+type approvalRegistration struct {
+	ID                     string `json:"id"`
+	SupportsNewCoordinator bool   `json:"supportsNewCoordinator"`
+}
+
+func (t *Transport) registerApproval(ctx context.Context, sessionID string, body interface{}) (approvalRegistration, error) {
+	var r approvalRegistration
 	// A SubAgent's engine asks under its parent's session, and its card names the run (subagentApprovalBody).
 	body = subagentApprovalBody(ctx, body)
 	if err := t.do(ctx, "POST", "/runner/sessions/"+sessionID+"/approvals", body, &r, 20*time.Second); err != nil {
-		return "", err
+		return approvalRegistration{}, err
 	}
 	t.observe(transportEvent{Kind: transportEventApprovalFiled, ApprovalID: r.ID, ToolName: approvalToolName(body)})
-	return r.ID, nil
+	return r, nil
 }
 
 // pollApproval reads one approval; a "PENDING" status means it is still undecided and the caller should
@@ -3348,6 +3348,9 @@ func (t *Transport) searchWiki(sessionID string, query wikiSearchQuery) (json.Ra
 	}
 	if query.Limit > 0 {
 		values.Set("limit", strconv.Itoa(query.Limit))
+	}
+	if query.IncludeChallenged {
+		values.Set("includeChallenged", "true")
 	}
 	path := "/runner/wiki/search"
 	if encoded := values.Encode(); encoded != "" {
