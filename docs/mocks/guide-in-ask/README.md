@@ -1,6 +1,6 @@
 # Guide in Ask · design boards
 
-Interaction design for [`docs/guide-in-ask-design.md`](../../guide-in-ask-design.md) (revision 2).
+Interaction design for [`docs/guide-in-ask-design.md`](../../guide-in-ask-design.md) (revision 3).
 
 | Board | What it covers |
 | --- | --- |

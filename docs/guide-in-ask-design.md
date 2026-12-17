@@ -11,8 +11,8 @@ unchanged. The owner then decided two of §8's questions on 2026-12-18: the entr
 the guide walks it through onboarding**; **the guide needs no name of its own** (Q9: it is "the guide", with the ✦
 mark); and **every account has an Orbit Cloud runner as soon as it signs in**, so onboarding has no computer step;
 **the guide takes a new account only as far as a created workspace**; and **it has a model step, where the person
-can use a free model for now**, with a plain Skip for now until Orbit Cloud's free trial is switched on (Q11 = A;
-§4.5, board 05).
+can use a free model for now** once Orbit Cloud's free trial is switched on; until then a key or a sign-in, or Skip
+for now (Q11 = A). After a second review (§10) the step's choice is kept in the browser only (§4.5, board 05).
 
 **Revision 2 (2026-12-17).** Revision 1 was reviewed by Claude Fable 5.2 and Gemini 4 Carbon against the code
 (§9). This revision corrects what they found:
@@ -231,47 +231,48 @@ Instead:
 ### 4.5 First run: a new account lands in the guide
 
 Owner's direction (2026-12-18): when a new user signs in, they land on the guide's chat page, and the guide walks them
-through onboarding; it takes them only as far as a created workspace, and its first step is a model, where the person
-can use a free model for now instead of connecting one (board 05).
+through onboarding: a model, then a workspace, and no further (board 05). Revised after the second review (§10).
 
-- **Who lands there.** An account with no workspace: where `/` opens Orbit Cloud's setup card today (`DefaultLanding`
-  in `App.tsx`), it opens `/guide`: at the model step, or at the workspace step if a model is already connected.
-  Nothing new is stored. The admin's own first account right after `/setup` counts too, and coming back before
-  finishing lands there again.
-- **Two steps, each a card inside the chat.** The page is full width, not the side panel, and is the same
-  conversation the ✦ panel shows later. A card writes only on its own button, pressed by the person; an answer can say
-  which option to choose but never changes a card.
-  1. **A model**: **Connect a model** (`ConnectModelDialog.tsx`): sign in on Orbit Cloud with a subscription, or add
-     an API key. Done when Orbit Cloud reports an engine signed in or a usable key is saved. Or **Use a free model for
-     now**: the OpenCode free-model trial (`docs/opencode-free-model-trial-plan.md`), on its default model
-     (DeepSeek V4.1 Flash) with its data-policy line (`freeModelPolicyLine`). The press is the person's acceptance, as
-     the trial's own card is today; the step folds to one line that keeps **Connect your own**, and the workspace's
-     composer starts on the free model with the trial's pill. Its first message is a trial session carrying
-     `freeTrialConsent: true`, which records the acceptance as today. The option is shown only where
-     `GET /api/free-model-trial` answers eligible: on Orbit Cloud that needs `ORBIT_OPENCODE_FREE_TRIAL_CLOUD`, which
-     stays off until OpenCode approves Orbit Cloud's use of its free models in writing. Until then the step
-     offers a plain **Skip for now** in its place (Q11 = A); the workspace then asks for a model with today's notice.
-  2. **A workspace**: Orbit Cloud's setup card: clone from GitHub or a new folder, a name, **Create workspace**.
-- **It ends on Create workspace.** The person lands in the new workspace, and `/` opens it from then on, as today. A
-  first task is the workspace's own, as today; on the free model, its composer shows the trial's pill and Connect
-  your own. The getting-started conversation stays in the guide's history, and the ✦ button
-  shows once where the guide lives.
-- **No computer step.** Every account has an Orbit Cloud runner from sign-in (owner, 2026-12-18; the managed runner,
-  `MANAGED_RUNNER_LABEL`). The page shows its state in one line (Preparing, Ready, Asleep, or its failure with Retry,
-  from the managed runner's own display), never as a step. While it is preparing, a key and a workspace can be set up
-  (the folder taken unchecked, as today); a sign-in waits until it is ready. The person's own computer is not a step
-  either: Settings › Machines › Add a machine stays where it is (today's welcome card steps,
-  `RunnerRegisterGuide.tsx`), and the guide links there when asked.
-- **Fixed text.** The welcome and the lines between steps are written in the product, not generated: first run costs no model call and works when
-  the model is slow or failing. The model is called only when the person asks something (suggested questions, or the
-  composer); that answer is an ordinary guide answer on the server's key, under stage 0's limit.
-- **Ways out.** **Skip setup** opens today's Orbit Cloud setup card; whether the skip is remembered is Q10. A server
-  without a DeepSeek key has no guide (Q1 = A), so a new account lands on today's setup card: nothing in setup depends
-  on the guide.
+- **Who lands there.** An account with no openable workspace (`firstOpenableWorkspace` in `DefaultLanding`,
+  `App.tsx`) **and** no session ever (`useNewAccount`, `WelcomeCard.tsx`). `/` opens `/guide` there, at step 1 unless
+  the account already has a model. The admin's own first account right after `/setup` counts too; coming back before
+  finishing lands there again. Someone who deleted their last workspace, or whose only workspace has no machine, lands
+  as today; a member invited to a shared workspace lands in it, as today.
+- **The page.** Full width, not the side panel. Two steps, each drawn from state inside the chat. A card writes only
+  on its own button, pressed by the person; an answer can say what to choose but never changes a card.
+- **Orbit Cloud is the computer.** Every account has one from sign-in where managed runners are on (owner,
+  2026-12-18; `ManagedRunnerService.signedIn`). Its state is one line from the managed runner's own display. A new
+  account's runner reads **Needs a model** (`modelUnavailable`) until a model is connected: a sign-in or a key is what
+  makes it ready, not the other way round. Idle, it drains to sleep; a key still works then, while waking it for a
+  sign-in is new server work. The person's own computer is not a step: Settings › Machines › Add a machine stays where
+  it is, and the guide links there when asked.
+- **Step 1, a model.** Connect a model's options drawn inline (today they are a dialog, `ConnectModelDialog.tsx`):
+  sign-ins for the engines Orbit Cloud has reported (none before its first report), and Add an API key. Done by the
+  free-model trial eligibility read's own test (`free-model-trial.ts`: a signed-in engine, a usable key including an
+  admin's shared keys, or an account pool), so an account that already has one starts at step 2.
+  - **Day one** (`ORBIT_OPENCODE_FREE_TRIAL_CLOUD` off until OpenCode approves in writing): the step says in fixed text
+    that free models are coming, and offers **Skip for now** (Q11 = A). After a skip the workspace shows Orbit Cloud's
+    "needs a model" notice, and a first message is refused until a model is connected.
+  - **Once the switch is on:** **Use a free model for now** replaces Skip for now where `GET /api/free-model-trial`
+    answers eligible: the default free model with its data-policy line.
+  - **Kept in the browser only** (owner, after review). Neither Skip for now nor the free-model press is stored. The
+    free-model press pre-selects the trial for the new workspace's first message in this browser; that message is the
+    trial session, and the trial's own card records the acceptance as today. A reload or another device shows step 1
+    again, and the trial's card asks in the workspace instead.
+- **Step 2, a workspace.** The machine setup card as it is (`MachineSetupCard.tsx`): Clone from GitHub (only where the
+  server's GitHub app is set up) or From a machine with Orbit Cloud, a folder, a name, **Create workspace**. It creates
+  while Orbit Cloud is starting, the folder taken unchecked, as today. While Orbit Cloud has failed, Create workspace
+  is unavailable until its Retry succeeds.
+- **It ends on Create workspace.** The person lands in the workspace, and `/` opens it from then on. The walk-through
+  is not kept; the person's own questions are stored like any Ask.
+- **Fixed text.** The guide's lines are written in the product: first run calls no model. The model is called only
+  when the person asks something, on the server's key, under stage 0's limit.
+- **Ways out.** **Skip setup** opens today's setup card (Q10). Without a DeepSeek key there is no guide (Q1 = A), and
+  with managed runners off there is no Orbit Cloud: either way a new account lands as today (the setup card, or the
+  welcome card at `/runners/register`).
 - **Native clients** keep their own setup cards until they get the guide (Q7).
 
-This replaces the earlier rule that setup stays on the welcome card with Ask beside it: the cards are the ones Orbit
-has, and the chat around them is new.
+The cards are Orbit's own except step 1's inline rendering of Connect a model, which is new; the chat around them is new.
 
 ### 4.6 Entrances
 
@@ -351,8 +352,8 @@ Ask's actions, or Ask could offer it where it applies, but that is §8 Q2, not s
 | Q7 | When do the native clients get a help center? | **A:** with stage 1. **B (recommended):** after the web has shown stage 1 works; meanwhile their failure cards deep-link to the web help center, as macOS's menu already does. |
 | Q8 | Where is the guide's always-visible entrance? (board 04) | **Decided 2026-12-18: B**, a ✦ button beside the avatar. Not chosen: A, a row in the sidebar's top group; C, a button at the top right of each page. |
 | Q9 | What is the guide called? | **Decided 2026-12-18: no separate name.** It is "the guide" in copy and "Guide" on its panel, with the ✦ mark. Not chosen: Beacon, Compass, Tower, Relay (board 04 ⑤). |
-| Q10 | After **Skip setup** on the first run (board 05), does the guide open again at the next sign-in? | **A (recommended):** no; the skip is stored on the account and `/` lands on today's Orbit Cloud setup card. **B:** yes, until a workspace exists; nothing is stored. |
-| Q11 | While Orbit Cloud's free-model switch (`ORBIT_OPENCODE_FREE_TRIAL_CLOUD`) is off, waiting on OpenCode's written approval, the model step has no free option. What does it offer someone with no subscription or key? | **Decided 2026-12-18: A.** A plain **Skip for now** in place of the free option until the switch is on; the workspace then asks for a model with today's notice. Not chosen: B, the walk-through waits for a model; C, first run in the guide waits for the approval. |
+| Q10 | After **Skip setup** on the first run (board 05), does the guide open again at the next sign-in? | **C (recommended):** remembered in this browser only, like step 1's choice (owner, after the second review). **A:** no; the skip is stored on the account. **B:** yes, until a workspace exists; nothing is kept. |
+| Q11 | While Orbit Cloud's free-model switch (`ORBIT_OPENCODE_FREE_TRIAL_CLOUD`) is off, waiting on OpenCode's written approval, the model step has no free option. What does it offer someone with no subscription or key? | **Decided 2026-12-18: A**, confirmed after the second review: the step offers sign-ins and a key, says in fixed text that free models are coming, and keeps **Skip for now** until the switch is on; the workspace then asks for a model with today's notice. Not chosen: B, the walk-through waits for a model; C, first run in the guide waits for the approval. |
 
 ## 9. Review of revision 1
 
@@ -383,6 +384,24 @@ support. What each contributed, and where it went in this revision:
 | The natives have no help center at all, not just no Ask | | ✓ | §2.2, G5, Q7 |
 | "No other agent can run" is false with managed runners | | ✓ | §2.2 |
 | Order: diagnosis-first may measure as a null result | | ✓ | Q5 |
+
+## 10. Review of revision 3 (first run)
+
+Board 05 and §4.5 were reviewed again on 2026-12-18. The run was asked for Gemini 4 Carbon but reported Claude Opus 5;
+its three blockers were checked against the code before acting on them. The owner then chose: the model step's choice
+is kept in the browser only, and day one offers a key or a sign-in with free models coming, keeping Skip for now.
+
+| Finding | Severity | Where it went |
+|---|---|---|
+| A new account's Orbit Cloud reads Needs a model, never Ready, until a model is connected; idle it sleeps, and nothing wakes it for a sign-in | blocker | §4.5 Orbit Cloud; board 05 ④ and rules |
+| The free-model press records no consent; it lives only in the page | blocker | §4.5 kept in the browser only; board 05 part 4 |
+| With the Cloud switch off the free path is unreachable, and Skip ends in a refused first message | blocker | §4.5 day one; board 05 parts 1–3 draw that flow, part 4 the later one |
+| Managed runners are off by default on older installs | important | §4.5 ways out; board 05 rules |
+| Neither way past step 1 leaves a server fact | important | §4.5 kept in the browser only; Q10 option C |
+| Step 1 is not an existing card | important | §4.5 step 1, marked new on the board |
+| "No workspace" alone misfires for existing accounts | important | §4.5 who lands there: no openable workspace and no session ever |
+| The model test missed account pools and shared keys | important | §4.5 step 1: the trial eligibility read's own test |
+| Workspace card labels; a failed Orbit Cloud blocks step 2; leftovers in boards 01, 03 and the README; a contradiction in board 05 part 1; history storage | minor | board 05 step 2 and rules; boards 01 ④ and 03; README; §4.5 ends |
 
 ## Sources
 
