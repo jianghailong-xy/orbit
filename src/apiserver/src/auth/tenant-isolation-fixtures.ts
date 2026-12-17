@@ -429,11 +429,14 @@ export function censusFixtures({ run: RUN, db, sql, server, jwt }: CensusWorld) 
         taskId: projectTaskId, episode: 1, sessionId: landingSessionId,
       },
     });
-    // A CHANGE the account's session asked for on its runner, still waiting for the owner's Apply.
+    // A CHANGE a session of the account's asked for on its runner, still waiting for the owner's Apply. A session of
+    // its own: the Apply case delivers the answer to the asking session, which seeds that session's opening turn and
+    // so would move the census session's turnless artifact onto it before GET /sessions/:id/artifacts reads it.
     const { maxConcurrent: runnerMax } = await db.runner.findUniqueOrThrow({ where: { id: runnerId }, select: { maxConcurrent: true } });
+    const changeSessionId = await session(ownerId, workspaceId, runnerId, `${name} change session`);
     const changeRequestId = (await db.ownerRequest.create({
       data: {
-        ownerId, askedBySessionId: sessionId, kind: 'CHANGE', state: 'PENDING', title: `${name} change`, why: 'census',
+        ownerId, askedBySessionId: changeSessionId, kind: 'CHANGE', state: 'PENDING', title: `${name} change`, why: 'census',
         changeSpec: { runnerId, field: 'maxConcurrent', requested: runnerMax + 1, before: runnerMax },
       },
       select: { id: true },
