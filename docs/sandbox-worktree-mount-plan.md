@@ -1437,6 +1437,15 @@ in the command's result, and coalesced, batched operations (§7 C11). It is buil
   journal and the ledger, and answered. A process reads its own changes at once. The runner's rules (§3, the denied
   paths, §4's caps and floor, the session's mode) are still the runner's and still enforced there: a change they refuse
   is refused **after** the call returned.
+- **Room at the call** (amended 2026-12-17). The runner's STATFS reports the room above its floor (§6.7.5). On
+  2026-12-17 a runner's disk reached the floor while the daemon's last reading was old or missing (it read STATFS only
+  when a process asked), so 606 creates and writes were answered and then refused after the fact: the command saw
+  `ENOENT`, `ESTALE` and `EEXIST` mid-run and learned of the full disk only at its end. Now, while the journal holds
+  changes, the daemon reads STATFS by itself about once a second; after any `ENOSPC` from the runner it counts the room
+  as none until the next reading. A CREATE, MKDIR, SYMLINK, or a WRITE or SETATTR that grows a file, is refused at the
+  call with `ENOSPC` when it, with what the journal already holds, would not fit in that room less a **1 MiB** margin.
+  A refused allocation can also trigger a refresh after the journal drains. The command-end report of refused changes
+  stays: other sessions share the disk, so a refusal after the call is still possible.
 - **The journal.** At most **2,000** changes or **64 MiB** of data. Past either, the next change waits until there is
   room; it is never refused for it. The journal goes to the runner in order, pipelined with request ids (window 2,048,
   §6.4.2); the runner applies it in that order and each id at most once, as before. Across a reattach (§6.5), and a

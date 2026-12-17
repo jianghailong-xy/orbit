@@ -537,8 +537,8 @@ func (d *mountDaemon) dispatch(k *fuseCall, ino uint64, p []byte) ([]byte, unix.
 		native.PutUint32(out, r.Count)
 		return out, 0
 	case fStatfs:
-		if d.statfs == nil || d.now().Sub(d.statfsAt) >= 5*time.Second {
-			_, e := d.request(k, opStatfs, &requestBody{}, rpcOptions{chunk: func(r *replyBody) { d.statfs, d.statfsAt = r.Statfs, d.now() }})
+		if d.statfs == nil || d.noSpace || d.now().Sub(d.statfsAt) >= 5*time.Second {
+			_, e := d.request(k, opStatfs, &requestBody{}, rpcOptions{chunk: d.readStatfs})
 			if e != 0 {
 				return nil, e
 			}
@@ -546,7 +546,7 @@ func (d *mountDaemon) dispatch(k *fuseCall, ino uint64, p []byte) ([]byte, unix.
 		s := *d.statfs
 		if d.writeBehind {
 			usedBlocks := uint64(max(d.journalGrowBytes+d.journalNewEntries*4096, 0)+4095) / 4096
-			if usedBlocks >= s.Bfree {
+			if d.noSpace || usedBlocks >= s.Bfree {
 				s.Bfree = 0
 			} else {
 				s.Bfree -= usedBlocks
