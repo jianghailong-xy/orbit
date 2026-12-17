@@ -1,0 +1,105 @@
+<!doctype html>
+<html lang="zh-Hans">
+<head>
+<meta charset="utf-8">
+<title>Antigravity「network issue」→ 自动重试</title>
+<style>
+  body { margin: 0; background: #eef0f3; color: #1f2329; }
+  .b-part { font: 15px/1.6 Inter, "Noto Sans SC", "Noto Sans CJK SC", sans-serif; padding: 28px 36px 32px; background: #eef0f3; width: 1328px; }
+  .b-part h1 { font-size: 26px; margin: 0 0 6px; }
+  .b-part h2 { font-size: 20px; margin: 0 0 12px; }
+  .b-sub { color: #5b6270; margin: 0 0 18px; }
+  .b-card { background: #fff; border: 1px solid #d5d8de; border-radius: 12px; padding: 18px 22px; }
+  .b-tl { border-collapse: collapse; width: 100%; font-size: 14px; }
+  .b-tl td, .b-tl th { border-bottom: 1px solid #eceef2; padding: 7px 10px; text-align: left; vertical-align: top; }
+  .b-tl th { color: #5b6270; font-weight: 600; }
+  .b-part code { font: 12.5px/1.5 "JetBrains Mono", monospace; background: #f3f4f6; padding: 1px 5px; border-radius: 4px; }
+  .b-hot { color: #c0392b; font-weight: 600; }
+  .b-row { display: flex; gap: 22px; align-items: flex-start; }
+  .b-fig { margin: 0; flex: 1; }
+  .b-fig img { width: 100%; border: 1px solid #d5d8de; border-radius: 10px; background: #fff; display: block; }
+  .b-fig figcaption { font-weight: 600; margin-bottom: 8px; }
+  .b-fig .b-note { font-weight: 400; color: #5b6270; font-size: 13.5px; margin-top: 8px; }
+  .b-num { display: inline-flex; width: 22px; height: 22px; border-radius: 11px; background: #2563eb; color: #fff; font-size: 13px; align-items: center; justify-content: center; margin-right: 6px; }
+  .b-num.red { background: #c0392b; }
+  .b-ab { display: flex; gap: 22px; }
+  .b-ab > div { flex: 1; }
+  .b-rec { display: inline-block; background: #e8f0fe; color: #1d4ed8; border-radius: 6px; padding: 1px 8px; font-size: 13px; font-weight: 600; margin-left: 6px; }
+  .b-part ol, .b-part ul { margin: 6px 0 0; padding-left: 22px; }
+  .b-part li { margin: 4px 0; }
+  .b-muted { color: #5b6270; }
+</style>
+</head>
+<body>
+
+<section class="b-part" id="part-1">
+  <h1>Antigravity 说「There was a network issue…」：同样当成会自己好的失败，自动重试</h1>
+  <p class="b-sub">起因：2026-12-16 一位用户的 Antigravity 会话（Gemini 4 Neon，跑在用户自己的 Mac 上）连着出了三行红字，之后会话停住，没有重试，也没说该怎么办。接着 12-04 那块板（agy-network-retry）往下做。</p>
+  <div class="b-card">
+    <table class="b-tl">
+      <tr><th style="width:150px">时间 (UTC)</th><th>发生了什么</th><th>说明</th></tr>
+      <tr><td>12:58:56</td><td>用户发来一条消息（这一轮）</td><td></td></tr>
+      <tr><td>13:03 前后</td><td><code>error</code> × 3 <span class="b-hot">There was a network issue connecting to the server, please try again.</span></td><td>agy 二进制里写死的一句话，紧挨着 Google Cloud Code 的 RPC（<code>JetskiService/…</code>）。不是 Orbit 的文案。</td></tr>
+      <tr><td>当天</td><td>同一会话又出了 9 次，最后连续三轮在 18:02 / 19:27 / 21:21</td><td>每次都是 <code>turn_end subtype=success</code>、<code>contextTokens=0</code>，没有错误码。会话里记下的诊断：到 <code>daily-cloudcode-pa.googleapis.com</code> 的 <code>loadCodeAssist</code> / <code>streamGenerateContent</code> 遇到 TLS 重置（<code>SSL_ERROR_SYSCALL</code>）和 EOF。</td></tr>
+      <tr><td>同一时段</td><td>runner 多次断线重连（13:12、18:06、19:14、21:04）</td><td>指向这台 Mac 到 Google 的网络 / 代理。</td></tr>
+    </table>
+    <p style="margin:14px 0 0">12-04 那次已经上线：agy 的 <code>agent executor error: generating and executing: request failed: </code> 会弹出自动重试卡，标题「Connection dropped」。<b>但 agy 还有第二种说网络坏了的话</b>，就是这句「There was a network issue…」。它不在 <code>RETRYABLE_ENGINE_ERROR_PREFIXES</code> 里，所以只落成红字。</p>
+  </div>
+</section>
+
+<section class="b-part" id="part-2">
+  <h2>① 今天 vs 方案 A：只把这句话加进「可重试」名单</h2>
+  <p class="b-sub">都是真实 web 构建截图（同一份 fixture；A 只比今天多 <code>src/shared/src/events.ts</code> 一行，见 capture/prototype-a.patch）。对话是编的，错误原文和「一轮三条」照生产。</p>
+  <div class="b-row">
+    <figure class="b-fig"><figcaption><span class="b-num red">1</span>今天：三行红字</figcaption>
+      <img src="shots/1-today.png">
+      <div class="b-note">和用户截图一致。不重试、不说原因、不说该做什么。</div></figure>
+    <figure class="b-fig"><figcaption><span class="b-num">2</span>A：会重试，但叠成三张卡</figcaption>
+      <img src="shots/2-a-armed.png">
+      <div class="b-note">服务器 30 秒后自动重发。但一轮里三条一样的错误，每条各一张「Provider unavailable」卡，只有最后一张是活的。文案还说是「API 答不上来」。</div></figure>
+    <figure class="b-fig"><figcaption><span class="b-num">3</span>A：3 次都失败</figcaption>
+      <img src="shots/3-a-gaveup.png">
+      <div class="b-note">「Tried 3 times — the API is still failing」，上面还挂着两张旧卡。没提网络、代理。</div></figure>
+  </div>
+</section>
+
+<section class="b-part" id="part-3">
+  <h2>方案 B：一张卡 + 说清是「这台机器连不上 Google」<span class="b-rec">推荐</span></h2>
+  <p class="b-sub">在 A 的基础上，只动 web 的 AutoRetryCard（capture/prototype-b.patch）：① 同一轮里紧挨着的同一句错误合成一张卡，错误框里标 ×3；② 这句话有自己的标题和正文。</p>
+  <div class="b-row">
+    <figure class="b-fig"><figcaption><span class="b-num">4</span>B：重试中</figcaption><img src="shots/4-b-armed.png"></figure>
+    <figure class="b-fig"><figcaption><span class="b-num">5</span>B：3 次都失败</figcaption><img src="shots/5-b-gaveup.png"></figure>
+    <div class="b-fig b-card" style="align-self:stretch">
+      <b>B 的文案（英文是要上线的原文）</b>
+      <p style="margin:10px 0 0">标题：<code>Can’t reach Google</code></p>
+      <p style="margin:10px 0 0">重试中：<br><code style="white-space:normal">“studio-mac” couldn’t reach Google’s server — nothing about your message caused it. If this keeps happening, check that machine’s proxy or VPN.</code></p>
+      <p style="margin:10px 0 0">放弃：<br><code style="white-space:normal">Tried 3 times — “studio-mac” still can’t reach Google. Check its network, then retry.</code></p>
+      <p style="margin:10px 0 0">「Retry now anyway」旁：<br><code style="white-space:normal">The connection may still drop — this could fail again.</code>（和 Connection dropped 共用）</p>
+      <p class="b-muted" style="margin:12px 0 0">和 12-04 的「Connection dropped」故意不同：那句话保证「模型没回答、什么都没跑」；这句话不保证，所以<b>不写 “and nothing ran”</b>。重发是续接会话，模型能看到已经跑过的工具。</p>
+    </div>
+  </div>
+</section>
+
+<section class="b-part" id="part-4">
+  <h2>落地（按代价排）与待你拍板</h2>
+  <div class="b-card">
+    <ol>
+      <li><b>识别（必做，A）</b>：<code>RETRYABLE_ENGINE_ERROR_PREFIXES</code> 加 <code>there was a network issue connecting to the server</code>，同一行加进 <code>macos/OrbitKit/…/EngineErrors.swift</code>、<code>android/…/EngineErrors.kt</code>（对齐测试会查）。匹配的是开头，所以只有<b>整条就是这句话</b>的才算；提到这句话的普通回复不算。服务器负责重发，用户 Mac 上的旧 runner 不用升级也生效。</li>
+      <li><b>合并重复（B）</b>：同一轮里紧挨着的同一句错误只出一张卡，带 ×N。三端各做（web Transcript、iOS/macOS TranscriptReducer、Android TranscriptRows）。这一条对所有可重试错误都生效，不只这句。</li>
+      <li><b>专用文案（B）</b>：三端 AutoRetryCard 各加一个分支 + 测试。</li>
+    </ol>
+    <p style="margin:14px 0 6px"><b>待定</b></p>
+    <ul>
+      <li>做 A 还是 B？我建议 B：A 会叠出三张卡，而且说成「API 答不上来」，用户会去怪 Google 而不是查自己的代理。</li>
+      <li>B 的卡上还留着「Or another model: Other model…」。换别的 Gemini 模型还是走同一条网，但换到 Claude / Codex 会绕开它，所以我保留了；12-04 的 Connection dropped 卡把它去掉了。要不要对齐？</li>
+    </ul>
+    <p style="margin:14px 0 6px"><b>这次不做，但要你知道</b></p>
+    <ul class="b-muted">
+      <li>网络一坏几个小时（这次 14:15 到 21:21 都在报），重试 30 s → 2 min → 5 min 后照样放弃，交还给用户。重试救不了长时间断网，只能把话说清楚。</li>
+      <li>生产库里这一轮只存了一条错误（14:15）；用户截图里的三条是这一轮跑着的时候实时显示的。合并重复正好也覆盖这种情况。</li>
+    </ul>
+  </div>
+</section>
+
+</body>
+</html>
