@@ -167,13 +167,20 @@ final class MacPagePanelTopReachWiringTests: XCTestCase {
              "/// The workspace filter", ".macWindowBarHead(leading: 44, leftmost: true)"),
             ("Wiki directory", "WikiContentsColumn.swift", "columnHead(wiki)", "ScrollView {",
              ".macWindowBarHead(leading: 16, leftmost: true)"),
-            ("Wiki Settings, Trash and Review", "MacWikiChrome.swift", "struct MacWikiBarCrumb: View {", "/// Hoverable row",
+            ("Wiki Settings, Trash, Review, Activity and a job", "MacWikiChrome.swift", "struct MacWikiBarCrumb: View {", "/// Hoverable row",
              ".macWindowBarHead(leading: side, leftmost: true)"),
             ("Settings", "SettingsMacShell.swift", "private func barHead(_ head: SettingsMacBarHead?) -> some View {",
              "private var contentTop: CGFloat {", ".macWindowBarHead(leading: side, leftmost: true)"),
             ("Other list pages", "MainView.swift", "private struct MacPageHeader: View {", "private var title: String? {",
              ".macWindowBarHead(leading: OrbitTokens.Space.paneGutter, leftmost: true)"),
         ]
+        // Every head on the bar stands on a view that lets its clicks through the title bar and still moves the window.
+        let mainSource = try repoSource(views + "MainView.swift")
+        let headModifier = try slice(mainSource, from: "private struct MacWindowBarHead: ViewModifier {",
+                                     to: "private struct MacWindowBarColumn: ViewModifier {")
+        XCTAssertTrue(headModifier.contains(".background(MacWindowBarDragArea())")
+                          && headModifier.contains("NSClassFromString(\"NSTitlebarContainerView\")"),
+                      "a head on the window bar hears its clicks through the title bar")
         // Spelled in parts, so a search of the tree for the two retired names finds nothing.
         let retired = ["webPage" + "Top", "band" + "Overhang"]
         for head in leftmostHeads {
@@ -190,8 +197,8 @@ final class MacPagePanelTopReachWiringTests: XCTestCase {
             XCTAssertTrue(try repoSource(views + file).contains(call), "\(file) stands its head above its scroll view")
         }
         let wikiPages = try repoSource(views + "MacWikiManagementViews.swift")
-        XCTAssertEqual(wikiPages.components(separatedBy: "MacWikiBarCrumb(items: [").count - 1, 3,
-                       "Wiki Settings, Trash and Review each put their crumb on the window bar")
+        XCTAssertEqual(wikiPages.components(separatedBy: "MacWikiBarCrumb(items: [").count - 1, 5,
+                       "Wiki Settings, Trash, Review, Activity and a job's page each put their crumb on the window bar")
         XCTAssertFalse(wikiPages.contains("MacWikiCrumb(items: ["), "no full-panel Wiki page keeps its crumb in the card")
 
         // Settings: the page's head hands its title (and action) up to the bar and keeps its line under it; Drive's

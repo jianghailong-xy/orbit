@@ -28,6 +28,10 @@ final class MacChromeLayoutTests: XCTestCase {
             MacChromeLayout.toggleLeadingFullScreen + MacChromeLayout.toggleSize + 8
         )
 
+        // The window bar is chrome: 8pt of canvas above it at every text size, so its centre stays on y = 30pt under ⌘+ / ⌘−.
+        XCTAssertEqual(MacChromeLayout.windowBarTop, 8)
+        XCTAssertEqual(MacChromeLayout.windowBarTop + MacChromeLayout.windowBarHeight / 2, MacChromeLayout.horizonCenterY)
+
         // Centered max-width pages: a window-bar head starts where the centered column does (`macWindowBarHead` then
         // moves it only as far as the chrome's clearance needs), so it never over-indents on a wide window.
         XCTAssertEqual(MacChromeLayout.centeredColumnLeading(containerWidth: 1400, maxColumnWidth: 900, horizontalPadding: 32), 250)

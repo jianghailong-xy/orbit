@@ -30,10 +30,6 @@ struct MacWikiActivityPage: View {
     var body: some View {
         ScrollView {
             VStack(alignment: .leading, spacing: 16) {
-                MacWikiCrumb(items: [
-                    .init(WikiCopy.title) { model.nav.popToRoot() },
-                    .init(WikiCopy.activity),
-                ])
                 HStack(alignment: .firstTextBaseline, spacing: 10) {
                     Text(WikiCopy.activity)
                         .font(.orbitPageTitle)
@@ -77,10 +73,20 @@ struct MacWikiActivityPage: View {
                 }
             }
             .padding(.horizontal, OrbitTokens.Space.pageSide)
-            .padding(.vertical, 24)
+            // The crumb is on the window bar: the title starts the card, 16pt under its top edge.
+            .padding(.top, 16)
+            .padding(.bottom, 24)
             .frame(maxWidth: .infinity, alignment: .leading)
         }
-        .background(OrbitTokens.Palette.bgBase)
+        // Not into the top safe area: windowed, that is the window bar's band, where the crumb now sits.
+        .background(OrbitTokens.Palette.bgBase, ignoresSafeAreaEdges: [])
+        .macWindowBarHeadAbove {
+            // Full width, not a centred column: the crumb starts at the page's side.
+            MacWikiBarCrumb(items: [
+                .init(WikiCopy.title) { model.nav.popToRoot() },
+                .init(WikiCopy.activity),
+            ], columnWidth: .infinity)
+        }
         .onGeometryChange(for: CGFloat.self) { $0.size.width } action: { w in
             if abs(w - containerWidth) > 1 { containerWidth = w }
         }
@@ -443,11 +449,6 @@ struct MacWikiJobPage: View {
         let row = WikiRunsLogic.row(job, now: now)
         ScrollView {
             VStack(alignment: .leading, spacing: 16) {
-                MacWikiCrumb(items: [
-                    .init(WikiCopy.title) { model.nav.popToRoot() },
-                    .init(WikiCopy.activity) { model.nav.pop() },
-                    .init(row.kind),
-                ])
                 Text(row.kind)
                     .font(.orbitPageTitle)
                     .foregroundStyle(OrbitTokens.Palette.text1)
@@ -494,10 +495,20 @@ struct MacWikiJobPage: View {
             }
             .frame(maxWidth: 880, alignment: .leading)
             .padding(.horizontal, OrbitTokens.Space.pageSide)
-            .padding(.vertical, 24)
+            // The crumb is on the window bar: the title starts the card, 16pt under its top edge.
+            .padding(.top, 16)
+            .padding(.bottom, 24)
             .frame(maxWidth: .infinity)
         }
-        .background(OrbitTokens.Palette.bgBase)
+        // Not into the top safe area: windowed, that is the window bar's band, where the crumb now sits.
+        .background(OrbitTokens.Palette.bgBase, ignoresSafeAreaEdges: [])
+        .macWindowBarHeadAbove {
+            MacWikiBarCrumb(items: [
+                .init(WikiCopy.title) { model.nav.popToRoot() },
+                .init(WikiCopy.activity) { model.nav.pop() },
+                .init(row.kind),
+            ], columnWidth: 880)
+        }
     }
 }
 

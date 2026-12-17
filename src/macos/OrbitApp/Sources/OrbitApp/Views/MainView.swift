@@ -1096,6 +1096,9 @@ enum MacChromeLayout {
     static let windowBarHeight: CGFloat = 44
     /// Window top-down Y of every white panel card's top edge (8pt canvas + the 44pt window bar).
     static let panelTop: CGFloat = 52
+    /// Window top-down Y of the window bar's top edge: the canvas above it. Window chrome, so it keeps its 8pt at every
+    /// text size, where the panels' side and bottom gaps (`OrbitTokens.Space.panelGap`) grow and shrink with ⌘+ / ⌘−.
+    static let windowBarTop: CGFloat = panelTop - windowBarHeight
     /// Right edge of the traffic lights (centres 20/40/60, 14pt wide).
     static let trafficLightsMaxX: CGFloat = 67
 
@@ -1295,7 +1298,89 @@ private struct MacWindowBarHead: ViewModifier {
         content
             .padding(.leading, leftmost ? max(leading, clearance) : leading)
             .frame(height: MacChromeLayout.windowBarHeight)
+            // Behind the head's content: lets its controls hear clicks through the title bar, and its empty space
+            // still move the window (`MacWindowBarDragView`).
+            .background(MacWindowBarDragArea())
             .preference(key: MacWindowBarHeadKey.self, value: true)
+    }
+}
+
+/// What stands behind a head on the window bar (`MacWindowBarHead`). AppKit's title bar lies over the bar's 52pt (the
+/// unified toolbar the window keeps for that height) and takes every click there, so a button in a head would never
+/// hear its click. Where one of these views lies, the title bar lets the click through to the page
+/// (`MacWindowBarClickThrough`): the head's controls get it, and a press on the head's empty space lands here and moves
+/// the window, as the title bar's would; a double-click does what the title bar's does (Desktop & Dock settings).
+final class MacWindowBarDragView: NSView {
+    private static let all = NSHashTable<MacWindowBarDragView>.weakObjects()
+
+    override var mouseDownCanMoveWindow: Bool { true }
+
+    override func viewDidMoveToWindow() {
+        super.viewDidMoveToWindow()
+        if window != nil {
+            Self.all.add(self)
+            MacWindowBarClickThrough.install()
+        } else {
+            Self.all.remove(self)
+        }
+    }
+
+    override func mouseDown(with event: NSEvent) {
+        guard let window else { return }
+        guard event.clickCount == 2 else {
+            window.performDrag(with: event)
+            return
+        }
+        switch UserDefaults.standard.string(forKey: "AppleActionOnDoubleClick") {
+        case "Minimize": window.performMiniaturize(nil)
+        case "None": break
+        default: window.performZoom(nil)
+        }
+    }
+
+    /// Whether a head on the window bar stands at `point` (window coordinates) in `window`.
+    static func covers(_ point: NSPoint, in window: NSWindow) -> Bool {
+        all.allObjects.contains { view in
+            view.window === window && !view.isHiddenOrHasHiddenAncestor
+                && view.convert(view.bounds, to: nil).contains(point)
+        }
+    }
+}
+
+private struct MacWindowBarDragArea: NSViewRepresentable {
+    func makeNSView(context: Context) -> MacWindowBarDragView { MacWindowBarDragView() }
+    func updateNSView(_ nsView: MacWindowBarDragView, context: Context) {}
+}
+
+/// Lets a click on the window bar through AppKit's title bar to a head standing there (`MacWindowBarDragView`); the
+/// title bar's own controls (the traffic lights) keep theirs, and the rest of the bar stays the title bar's. Added once
+/// to `NSTitlebarContainerView`, the view that holds the title bar and its toolbar over a full-size content view.
+enum MacWindowBarClickThrough {
+    private static var installed = false
+
+    static func install() {
+        guard !installed else { return }
+        installed = true
+        let selector = #selector(NSView.hitTest(_:))
+        guard let cls = NSClassFromString("NSTitlebarContainerView"),
+              let inherited = class_getInstanceMethod(cls, selector) else { return }
+        typealias HitTest = @convention(c) (NSView, Selector, NSPoint) -> NSView?
+        let original = unsafeBitCast(method_getImplementation(inherited), to: HitTest.self)
+        let hitTest: @convention(block) (NSView, NSPoint) -> NSView? = { container, point in
+            let hit = original(container, selector, point)
+            guard let hit, let window = container.window, let frame = container.superview else { return hit }
+            var view: NSView? = hit
+            while let current = view, current !== container {
+                if current is NSControl { return hit }
+                view = current.superview
+            }
+            return MacWindowBarDragView.covers(frame.convert(point, to: nil), in: window) ? nil : hit
+        }
+        let imp = imp_implementationWithBlock(hitTest)
+        // Its own method when it has one; otherwise one added to it alone, never NSView's for every view.
+        if !class_addMethod(cls, selector, imp, method_getTypeEncoding(inherited)) {
+            method_setImplementation(inherited, imp)
+        }
     }
 }
 
@@ -2106,7 +2191,7 @@ struct MacPagePanel: View {
             .frame(minWidth: 0, maxWidth: .infinity, alignment: .leading)
             // Inside the card's four 12pt corners, from the window bar, as `page` lays out every other list.
             .clipShape(MacWindowBarPanelShape(radius: OrbitTokens.Radius.panel))
-            .padding(.top, OrbitTokens.Space.panelGap)
+            .padding(.top, MacChromeLayout.windowBarTop)
             .background { panelCard }
             SectionDetail(section: section)
                 // Under the window bar: the panel's top bar keeps its place 8 above its card, as before the bar.
@@ -2496,7 +2581,7 @@ struct MacPagePanel: View {
                 overlayDetailWidth = nil
             }
         }
-        .padding(.top, panelInset)
+        .padding(.top, MacChromeLayout.windowBarTop)
         .padding(.leading, leadingInset)
         .padding(.trailing, panelInset)
         .padding(.bottom, panelInset)

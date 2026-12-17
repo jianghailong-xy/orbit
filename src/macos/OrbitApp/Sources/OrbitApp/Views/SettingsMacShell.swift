@@ -53,7 +53,7 @@ struct SettingsMacSidebar: View {
             .padding(.leading, 16)
             .padding(.trailing, MacChromeLayout.sidebarTopBarTrailingInset)
             .frame(height: MacChromeLayout.panelHeaderHeight)
-            .padding(.top, OrbitTokens.Space.panelGap)
+            .padding(.top, MacChromeLayout.windowBarTop)
 
             Button { model.selectedSection = nav.back } label: {
                 Label("Back to Orbit", systemImage: "chevron.left")
