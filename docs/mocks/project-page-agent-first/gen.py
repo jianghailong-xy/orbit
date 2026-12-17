@@ -142,6 +142,18 @@ table.rules{border-collapse:collapse;background:#fff;border-radius:10px;overflow
 .today img{width:100%;border-radius:12px;display:block;box-shadow:0 1px 4px rgba(0,0,0,.08)}
 .x{position:absolute;border:2.5px solid #d93025;border-radius:8px}
 .xl{position:absolute;background:#d93025;color:#fff;font-size:12px;font-weight:700;border-radius:5px;padding:1px 6px}
+
+.tg{position:relative;height:290px;margin:4px 0 2px;border:1px solid #ececf0;border-radius:10px;background:#fafafc}
+.tg svg{position:absolute;inset:0;width:100%;height:100%}
+.tg .n{position:absolute;width:17%;height:64px;border-radius:7px;border:1.5px solid #c4c4ca;background:#fff;font-size:11.5px;line-height:1.25;padding:4px 7px 0 18px;color:#222;overflow:hidden}
+.tg .n::before{content:'';position:absolute;left:7px;top:9px;width:7px;height:7px;border-radius:50%;background:#c4c4ca}
+.tg .n i{display:block;font-style:normal;font-size:10.5px;color:#777}
+.tg .done{border-color:#9ccfa5}.tg .done::before{background:#2e7d32}
+.tg .run{border-color:#3b6cf6;background:#f5f8ff}.tg .run::before{background:#3b6cf6}
+.tg .fail{border-color:#e8a19a;background:#fff8f7}.tg .fail::before{background:#d93025}
+.tg .wait{border-style:dashed}
+.tgk{display:flex;gap:12px;font-size:12px;color:#666;margin:4px 0 0}
+.tgk a{color:#3b6cf6;margin-left:auto}
 '''
 
 REPLACE_LIVE = ('Start a new coordinator', 'Completes this conversation first, then opens an empty one here. Nothing is deleted — it stays readable.')
@@ -210,6 +222,42 @@ def agents(rows):
 
 
 FAILED_ROW = ('6m', '<b>Grok resume probe</b> failed · delivered to the coordinator 6m ago')
+
+
+# The task graph: the plan as the agents work it. Columns are dependency depth; edges point right.
+TASKS = [  # key, label, column, row (0..3)
+    ('claude', 'Lean Claude rebuild', 0, 0), ('kimi', 'Kimi + OpenCode handoff', 0, 2),
+    ('budget', 'Token budget check', 1, 0), ('anti', 'Antigravity + DeepSeek handoff', 1, 1), ('codex', 'Codex cross-machine handoff', 1, 3),
+    ('cursor', 'Cursor CLI handoff', 2, 1), ('grok', 'Grok resume probe', 2, 2),
+    ('native', 'Native carry-over probes', 3, 3), ('switch', 'Carry-over switch', 4, 3),
+]
+EDGES = [('claude', 'budget'), ('kimi', 'anti'), ('kimi', 'codex'), ('anti', 'cursor'), ('anti', 'grok'),
+         ('codex', 'native'), ('cursor', 'native'), ('grok', 'native'), ('native', 'switch')]
+RUN_STATES = {'claude': 'done', 'budget': 'done', 'kimi': 'done', 'anti': 'done', 'codex': 'run', 'cursor': 'run',
+              'grok': 'fail', 'native': 'wait', 'switch': 'wait'}
+WORD = {'done': 'Done', 'run': 'Running', 'fail': 'Failed', 'wait': 'Waiting', 'plan': 'Planned'}
+
+
+def graph(states=None, title='Plan · 9 tasks', key=True, link='Open the full graph'):
+    states = states or {}
+    pos = {k: (c, r) for k, _, c, r in TASKS}
+    x = lambda c: 1.2 + c * 20.2   # left edge, % of width
+    y = lambda r: 8 + r * 70        # top, px
+
+    def edge(a, b):
+        # The SVG spans the graph in a 1000-wide viewBox stretched to its width, so x is % × 10 and y is px.
+        x1, y1 = (x(pos[a][0]) + 17) * 10, y(pos[a][1]) + 32
+        x2, y2 = x(pos[b][0]) * 10, y(pos[b][1]) + 32
+        m = (x1 + x2) / 2
+        return f'<path d="M{x1:.0f} {y1} C{m:.0f} {y1} {m:.0f} {y2} {x2:.0f} {y2}" vector-effect="non-scaling-stroke" />'
+    lines = ''.join(edge(a, b) for a, b in EDGES)
+    nodes = ''.join(
+        f'<div class="n {states.get(k, "wait")}" style="left:{x(c)}%;top:{y(r)}px">{label}<i>{WORD[states.get(k, "plan")]}</i></div>'
+        for k, label, c, r in TASKS)
+    k = ('<div class="tgk"><span>Columns follow dependencies · each node opens its task</span>'
+         f'<a>{link}</a></div>') if key else ''
+    return (f'<div class="sec"><span class="lbl">{title}</span><div class="tg" role="img" aria-label="Task graph: 9 tasks">'
+            f'<svg aria-hidden="true" viewBox="0 0 1000 290" preserveAspectRatio="none"><g fill="none" stroke="#b9bcc6" stroke-width="1.3">{lines}</g></svg>{nodes}</div>{k}</div>')
 
 
 def details(*items):
@@ -285,7 +333,8 @@ body = (head('Not started', 'p-plan') + goal()
           '<div class="facts"><span class="fact">4 criteria</span><span class="fact">9 tasks</span><span class="fact">orbit-ws01 + Mac</span><span class="fact">Claude + Codex</span><span class="fact">Lands on main · Ask me</span></div>'
           '<div class="btns"><span class="b1">Review and start</span><span class="b2">Ask for changes</span></div></div>'
         + '<div class="sec"><span class="lbl">Done means (proposed)</span>' + crit('todo', C1) + crit('todo', C2) + crit('todo', C3) + crit('todo', C4) + '</div>'
-        + details('<b>Plan</b> · 9 tasks', 'Graph', 'Instructions', 'How it runs'))
+        + graph(title='Plan (proposed) · 9 tasks')
+        + details('Task list', 'Instructions', 'How it runs'))
 w(frame('Before start: the coordinator asks to start', 'Drawn because the request exists and its check passed on the current plan and settings. The coordinator row says Needs you because the request sits in its conversation; the decision itself is drawn once, here.', body))
 
 body = (head('Running', 'p-run') + goal()
@@ -296,8 +345,9 @@ body = (head('Running', 'p-run') + goal()
           '<div class="quote"><span class="qh">What changes for you · the landing reviewer\'s brief</span>“Moving a Claude session now rebuilds a shorter conversation: tool output older than the last 20 calls is summarised, not replayed.”</div>'
           '<div class="btns"><span class="b1">Merge</span><span class="b2">Decline…</span><span class="lk">Open the review</span></div></div>'
         + running_criteria()
+        + graph(RUN_STATES)
         + agents([('now', '<b>Codex cross-machine handoff</b> · running on orbit-ws05'), ('now', '<b>Cursor CLI handoff</b> · running on orbit-ws01'), FAILED_ROW])
-        + details('<b>Plan</b> · 9 tasks', 'Graph', 'Activity', 'Landings · 1', 'Instructions', 'How it runs'))
+        + details('Task list', 'Activity', 'Landings · 1', 'Instructions', 'How it runs'))
 w(frame('Running', 'Merge is drawn because the candidate\'s <code>ownerActions.merge</code> is true; the same check runs again on press. The failed task sits with the agents, with its actual delivery, not next to the Merge card.', body))
 
 body = (head('Awaiting your acceptance', 'p-acc') + goal()
@@ -456,15 +506,10 @@ pub = ('<div class="title">' + TITLE + '</div><div class="hrow"><span class="pil
        + status('#3b6cf6', RUN_S1, RUN_S2, RUN_BAR)
        + '<div class="sec"><span class="lbl">Done means</span>'
        + crit('met', C1, 'Met') + crit('prog', C2, 'In progress') + crit('prog', C3, 'In progress') + crit('todo', C4, 'Not started') + '</div>'
-       + '<div class="sec"><span class="lbl">Plan · 9 tasks</span><div class="act">'
-         '<div><span class="tm">done</span><span>Lean Claude rebuild · Token budget check · Kimi + OpenCode handoff · Antigravity + DeepSeek handoff</span></div>'
-         '<div><span class="tm">running</span><span>Codex cross-machine handoff · Cursor CLI handoff</span></div>'
-         '<div><span class="tm">failed</span><span>Grok resume probe</span></div>'
-         '<div><span class="tm">waiting</span><span>Native carry-over probes · Carry-over switch</span></div></div>'
-         '<div class="ev" style="padding-top:4px"><a>Show as graph</a></div></div>')
-w(page_frame('Public share page', 'Title, goal, the status line, Done means and a read-only plan (graph one click away). It renders from its own allow-listed payload.', pub,
+       + graph(RUN_STATES, link='Show as a list'))
+w(page_frame('Public share page', 'Title, goal, the status line, Done means and the task graph, read-only (a list one click away). It renders from its own allow-listed payload.', pub,
              ['<b>Not on the public page:</b> Needs you, the coordinator row, activity, quotes from agents, evidence links, the ⋯ menu and the seven tiles.',
-              '<b>Decision for the owner:</b> today\'s public page also shows the graph and chain progress as their own blocks (<code>ProjectPageBlocks.tsx:20</code>). Proposed: the graph moves inside Plan and chain progress folds into the status line. The order test (<code>SharedProjectPage.test.tsx</code>) changes with it.']))
+              '<b>Decision for the owner:</b> today\'s public page also shows the graph and chain progress as their own blocks (<code>ProjectPageBlocks.tsx:20</code>). Proposed: the graph stays, as Plan, and chain progress folds into the status line. The order test (<code>SharedProjectPage.test.tsx</code>) changes with it.']))
 w('</div>')
 
 # ---------- 6. rules
@@ -488,7 +533,8 @@ w('<h2>What goes where</h2><ul class="notes" style="font-size:14px">'
   '<li><b>Removed:</b> the “not asked yet” rows, the seven-tile overview (one bar remains; failed and waiting counts are in the status line), and the empty-graph placeholder.</li>'
   '<li><b>Into the ⋯ menu:</b> Start project…, Record as done…, Record as cancelled…, Delete project…, each listed only when the server would accept it.</li>'
   '<li><b>Coordinator row:</b> under the status line in every phase; it replaces today\'s coordinator card. Wake-ups and the self-start budget move to How it runs.</li>'
-  '<li><b>Into details:</b> plan and graph, task list, run queue, blockers detail, instructions, How it runs, crossings. Each criterion links to the tasks holding it up; deep links open these directly. A crossing or promotion that needs the owner rises to “Needs you”.</li>'
+  '<li><b>Plan:</b> the task graph is drawn on the page once tasks exist, after Done means: proposed before start, coloured by state while running. Each node opens its task; a criterion\'s “held up by” links land on its nodes.</li>'
+  '<li><b>Into details:</b> task list, run queue, blockers detail, instructions, How it runs, crossings. Each criterion links to the tasks holding it up; deep links open these directly. A crossing or promotion that needs the owner rises to “Needs you”.</li>'
   '<li><b>Wording:</b> counts and states come from the server. “On track”, “retrying” and per-engine coverage are not drawn until a rule or recorded evidence backs them.</li>'
   '</ul></div></body></html>')
 
