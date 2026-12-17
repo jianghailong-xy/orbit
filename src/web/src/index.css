@@ -27030,12 +27030,46 @@ button.chat-jump-start:focus-visible {
   min-width: 0;
   overflow-wrap: anywhere;
 }
-.orbitwake-fact dd.is-mono {
+.orbitwake-fact .is-mono {
   font-family: var(--font-mono, ui-monospace, SFMono-Regular, Menlo, monospace);
   font-size: 11.5px;
 }
 .orbitwake .bgwake-raw {
   margin-top: 0;
+}
+/* The wait before a sandbox ran, on its notice's line (board sandbox-running-notice). */
+.orbitwake-badge {
+  font-family: inherit;
+  font-size: 11.5px;
+}
+.orbitwake-fact-detail {
+  color: var(--text-3);
+}
+.orbitwake-copy,
+.orbitwake-open {
+  margin-left: 8px;
+  padding: 0;
+  border: 0;
+  background: none;
+  font: inherit;
+  cursor: pointer;
+}
+.orbitwake-copy {
+  color: var(--text-3);
+}
+.orbitwake-copy:hover {
+  color: var(--text-1);
+}
+.orbitwake-open {
+  color: var(--brand);
+}
+.orbitwake-open:hover {
+  text-decoration: underline;
+}
+/* The row a notice's `Open in Sandboxes ›` asked for, marked for a moment. */
+.sandbox-row.is-revealed {
+  background: var(--bg-sunken);
+  transition: background-color 0.4s ease;
 }
 .orbitwake .bgwake-undelivered,
 .orbitwake .bgwake-steer,

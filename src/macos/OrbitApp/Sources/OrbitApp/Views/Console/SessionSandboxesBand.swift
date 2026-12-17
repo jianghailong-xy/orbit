@@ -1,10 +1,17 @@
 import SwiftUI
 import OrbitKit
 
+/// One press of a notice's `Open in Sandboxes ›` (`ConsoleModel.revealSandbox`).
+struct SandboxReveal: Equatable {
+    let id: String
+    let token = UUID()
+}
+
 struct SessionSandboxesBand: View {
     let sessionID: String
     let api: APIClient
     let paused: Bool
+    var reveal: SandboxReveal? = nil
     var onRows: (([SessionSandbox]) -> Void)? = nil
     @State private var rows: [SessionSandbox] = []
     @State private var now = Date()
@@ -14,12 +21,12 @@ struct SessionSandboxesBand: View {
 
     var body: some View {
         VStack(spacing: 0) {
-            SandboxListCard(rows: rows, now: now, paused: paused) { row in
+            SandboxListCard(rows: rows, now: now, paused: paused, stop: { row in
                 do {
                     try await api.stopSandbox(row.id)
                     refresh += 1
                 } catch { errorMessage = error.localizedDescription }
-            }
+            }, reveal: reveal)
         }
         .task(id: refresh) {
             while !Task.isCancelled && !disabled {
@@ -52,6 +59,9 @@ struct SandboxListCard: View {
     @State private var turn = 0
     /// The running sandbox whose Stop asks first; set from outside only by the shots, to draw the question.
     @State var question: SessionSandbox? = nil
+    /// A notice's `Open in Sandboxes ›`: the card opens and marks that row for a moment.
+    var reveal: SandboxReveal? = nil
+    @State private var marked: String?
 
     var body: some View {
         if let folded = SessionSandbox.fold(rows) {
@@ -81,6 +91,14 @@ struct SandboxListCard: View {
                 }
             }
             .composerBandCard().padding(.bottom, .composerBandGap)
+            .onChange(of: reveal) { _, asked in
+                guard let asked else { return }
+                withAnimation(.easeOut(duration: 0.15)) { open = true; marked = asked.id }
+                Task { @MainActor in
+                    try? await Task.sleep(for: .seconds(2))
+                    if marked == asked.id { withAnimation(.easeOut(duration: 0.4)) { marked = nil } }
+                }
+            }
             .alert(item: $question) { row in
                 Alert(title: Text("Stop this sandbox?"),
                       message: Text(row.stopMessage),
@@ -115,6 +133,7 @@ struct SandboxListCard: View {
                 }
                 .foregroundStyle(row.deleted ? Color.secondary : Color.primary)
                 .font(.orbitMeta).padding(.horizontal, 10).padding(.vertical, 5)
+                .background(marked == row.id ? Color.secondary.opacity(0.12) : Color.clear)
             }
         }
     }

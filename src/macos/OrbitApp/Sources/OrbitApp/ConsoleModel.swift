@@ -267,6 +267,15 @@ final class ConsoleModel {
         sessionSandboxesByID[PublicID.storageKey(id)]
     }
 
+    /// The sandbox a notice's `Open in Sandboxes ›` asked for, by its id in the session's list: the Sandboxes band
+    /// opens on it and marks it for a moment. A fresh request each press, so the same sandbox can be asked for again.
+    private(set) var sandboxReveal: SandboxReveal?
+
+    func revealSandbox(_ id: String) {
+        guard let row = sessionSandbox(id: id) else { return }
+        sandboxReveal = SandboxReveal(id: row.id)
+    }
+
     var canInstallAntigravity: Bool {
         runnerID != nil && runnerOnline == true && runnerAntigravity?.supported == true
             && !antigravityInstalling && runnerInstall?.inFlight != true

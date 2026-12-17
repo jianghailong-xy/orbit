@@ -1,4 +1,4 @@
-import { useState } from 'react';
+import { useEffect, useRef, useState } from 'react';
 import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query';
 import { CloudServerOutlined, LoadingOutlined } from '@ant-design/icons';
 import { backgroundRow, type BackgroundRowInput, type SandboxView } from '@orbit/shared';
@@ -12,6 +12,7 @@ import {
   orderSandboxes,
   purposeLine,
   queuedCountLine,
+  SANDBOX_REVEAL_EVENT,
   stateLine,
   timeLine,
 } from '../lib/sandboxRows';
@@ -54,6 +55,27 @@ export function useSessionSandboxes(sessionId: string, enabled = true) {
 
 export function SessionSandboxesStrip({ sessionId }: { sessionId: string }) {
   const [open, setOpen] = useState(false);
+  // The sandbox a notice's `Open in Sandboxes ›` asked for: the strip opens on it and marks it for a moment.
+  const [revealed, setRevealed] = useState<string | null>(null);
+  const listRef = useRef<HTMLDivElement>(null);
+  useEffect(() => {
+    const on = (event: Event) => {
+      const id = (event as CustomEvent<{ id?: string }>).detail?.id;
+      if (!id) return;
+      setOpen(true);
+      setRevealed(id);
+    };
+    window.addEventListener(SANDBOX_REVEAL_EVENT, on);
+    return () => window.removeEventListener(SANDBOX_REVEAL_EVENT, on);
+  }, []);
+  useEffect(() => {
+    if (!revealed || !open) return;
+    const row = [...(listRef.current?.querySelectorAll<HTMLElement>('[data-sandbox-id]') ?? [])]
+      .find((el) => el.dataset.sandboxId === revealed);
+    row?.scrollIntoView({ block: 'nearest', behavior: 'smooth' });
+    const timer = window.setTimeout(() => setRevealed(null), 2000);
+    return () => window.clearTimeout(timer);
+  }, [revealed, open]);
   const toast = useToast();
   const client = useQueryClient();
   const now = useNow(30_000);
@@ -107,11 +129,12 @@ export function SessionSandboxesStrip({ sessionId }: { sessionId: string }) {
         </button>
       </div>
       {open && (
-        <div className="bg-tray-list">
+        <div className="bg-tray-list" ref={listRef}>
           {rows.map((row) => (
             <SandboxRow
               key={row.id}
               row={row}
+              revealed={row.id === revealed}
               now={now}
               onStop={() => stop.mutateAsync(row.id)}
             />
@@ -140,10 +163,12 @@ function asBackgroundItem(row: SandboxView): BackgroundRowInput {
 
 function SandboxRow({
   row,
+  revealed,
   now,
   onStop,
 }: {
   row: SandboxView;
+  revealed?: boolean;
   now: number;
   onStop: () => Promise<unknown>;
 }) {
@@ -160,7 +185,11 @@ function SandboxRow({
   const facts = [accountDiskLine(row), time].filter(Boolean).join(' · ');
   const purgedAt = row.state === 'PURGED' ? row.purgedAt : null;
   return (
-    <div className={`bg-shell sandbox-row sandbox-${row.state.toLowerCase()}`} data-sandbox-state={row.state}>
+    <div
+      className={`bg-shell sandbox-row sandbox-${row.state.toLowerCase()}${revealed ? ' is-revealed' : ''}`}
+      data-sandbox-state={row.state}
+      data-sandbox-id={row.id}
+    >
       <div className="bg-shell-head">
         {purpose ? (
           <span className="bg-shell-cmd sandbox-purpose" title={purpose}>

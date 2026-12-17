@@ -30,6 +30,16 @@ class OrbitEventCopyParityTest {
         has(swift, "OrbitEvent.swift", "public static let unnamed = \"${OrbitEvent.unnamed}\"")
     }
 
+    /** A sandbox fact's copy button and its way to the session's Sandboxes (board sandbox-running-notice). */
+    @Test fun aSandboxFactSaysTheWebsAndOrbitKitsWords() {
+        has(web, "OrbitEventLine.tsx", "'${OrbitEvent.copySandboxId}'")
+        has(web, "OrbitEventLine.tsx", "'${OrbitEvent.copied}'")
+        assertTrue(Regex(">\\s*${Regex.escape(OrbitEvent.openInSandboxes)}\\s*<").containsMatchIn(web))
+        has(swift, "OrbitEvent.swift", "public static let copySandboxID = \"${OrbitEvent.copySandboxId}\"")
+        has(swift, "OrbitEvent.swift", "public static let copied = \"${OrbitEvent.copied}\"")
+        has(swift, "OrbitEvent.swift", "public static let openInSandboxes = \"${OrbitEvent.openInSandboxes}\"")
+    }
+
     @Test fun itDrawsForTheTurnsTheOtherEndsDrawItFor() {
         assertTrue(OrbitEvent.draws("", "<orbit-future-thing>\n  x\n</orbit-future-thing>", hasAttachments = false))
         assertFalse(OrbitEvent.draws("Ship it", "<orbit-future-thing>\n  x\n</orbit-future-thing>", hasAttachments = false))

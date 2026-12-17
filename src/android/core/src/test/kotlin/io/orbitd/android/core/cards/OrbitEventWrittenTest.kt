@@ -206,4 +206,36 @@ class OrbitEventWrittenTest {
         assertEquals("too large", failed.summary)
         assertEquals(OrbitEventTone.ERROR, failed.tone)
     }
+
+    /** Board sandbox-running-notice, as the web draws it (`orbitWrittenNotice.ts`) and OrbitKit's `OrbitEvent`: the wait on the line, and
+     *  the time left, the wait on Orbit Cloud, the short digest and the sandbox to copy or open in its fields. */
+    @Test
+    fun aRunningNoticeSaysItsWaitTimeLeftDigestAndSandbox() {
+        val hex = "68ecb629791cf3df178edeb8b9dd4b5254b988b6aacaaeb24f615e850eec8577"
+        val pinned = "Sandbox 5NGGsKsrfBiukDGWGjLTcY is running, 10.66.0.3:30500/orbit-sandbox@sha256:$hex, " +
+            "until 2026-12-16T10:35:15.415Z. It waited 27 s for room."
+        val now = java.time.Instant.parse("2026-12-16T02:36:00Z")
+        val parsed = OrbitEvent.parseWrittenNotice(pinned, now = now, zone = java.time.ZoneOffset.UTC)!!
+        assertEquals("waited 27 s", parsed.badge)
+        assertEquals(listOf("Runs until", "Waited", "Image", "Sandbox"), parsed.facts.map { it.label })
+        assertTrue(parsed.facts[0].value, parsed.facts[0].value.endsWith(", in 7 h 59 min"))
+        assertEquals(OrbitEventFact("Waited", "27 s for room on Orbit Cloud"), parsed.facts[1])
+        assertEquals(OrbitEventFact("Image", "orbit-sandbox", mono = true, detail = "sha256:68ecb629…"), parsed.facts[2])
+        assertEquals(OrbitEventFact("Sandbox", "5NGGsKsrfBiukDGWGjLTcY", mono = true, sandboxId = "5NGGsKsrfBiukDGWGjLTcY"), parsed.facts[3])
+
+        // The older text named the digest twice; it still reads once.
+        val older = pinned.replace("@sha256:$hex,", "@sha256:$hex (sha256:$hex),")
+        assertEquals("sha256:68ecb629…", OrbitEvent.parseWrittenNotice(older, now = now)!!.facts[2].detail)
+
+        // No wait, no tag; a stop time that has passed, no time left.
+        val quiet = OrbitEvent.parseWrittenNotice(pinned.replace(" It waited 27 s for room.", ""),
+            now = java.time.Instant.parse("2026-12-16T11:00:00Z"))!!
+        assertEquals(null, quiet.badge)
+        assertFalse(quiet.facts[0].value, quiet.facts[0].value.contains(", in "))
+
+        assertEquals("in less than a minute", OrbitEvent.timeLeft("2026-12-16T02:36:30Z", now))
+        assertEquals("in 12 min", OrbitEvent.timeLeft("2026-12-16T02:48:00Z", now))
+        assertEquals("in 2 h", OrbitEvent.timeLeft("2026-12-16T04:36:00Z", now))
+        assertEquals(null, OrbitEvent.timeLeft("2026-12-16T02:00:00Z", now))
+    }
 }

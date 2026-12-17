@@ -26,6 +26,12 @@ const STATE_WORDS: Record<SandboxView['state'], string> = {
   QUEUED: 'Queued',
 };
 
+/**
+ * Asks the session's Sandboxes strip to open on one sandbox (`detail.id`, its id as the session's list holds it):
+ * a sandbox notice's `Open in Sandboxes ›` in the conversation.
+ */
+export const SANDBOX_REVEAL_EVENT = 'orbit-sandbox-reveal';
+
 export const STOP_WORDS: Record<NonNullable<SandboxView['stopReason']>, string> = {
   AGENT: 'stopped by an agent',
   OWNER: 'stopped by you',

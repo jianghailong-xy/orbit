@@ -712,7 +712,8 @@ struct ConsoleView: View {
                 // Every Agent this session started: one line that opens their list.
                 AgentsBandRow(console: console)
                 SessionSandboxesBand(sessionID: console.sessionID, api: console.api,
-                                     paused: foldsChrome(console) || foldsBand(console)) { rows in
+                                     paused: foldsChrome(console) || foldsBand(console),
+                                     reveal: console.sandboxReveal) { rows in
                     console.updateSessionSandboxes(rows)
                 }
                     .id(ObjectIdentifier(console))
@@ -3526,7 +3527,8 @@ struct TranscriptItemView: View {
             // transcript and the queued tail alike (`UserTurnRow`).
             UserTurnRow(bubble: b, steer: steerControls(b), putBack: putBack(b),
                         revealItemCard: { console?.revealOpenItemCard($0) ?? false },
-                        sandboxLookup: { console?.sessionSandbox(id: $0) })
+                        sandboxLookup: { console?.sessionSandbox(id: $0) },
+                        revealSandbox: { console?.revealSandbox($0) })
         case .assistant(let b): AssistantBubbleView(bubble: assistantTextFilter?(b) ?? b)
         case .thinking(let b):  ThinkingView(block: b)
         case .toolCall(let c) where c.name == WorkflowBlock.toolName:

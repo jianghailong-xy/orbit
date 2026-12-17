@@ -636,6 +636,8 @@ struct SectionSidebar: View {
     @FocusState private var railFocused: Bool
     /// What was last read from or written to the model, so a re-sync cannot re-run the side effects.
     @State private var applied: SidebarSelection?
+    /// Where the drawn rows sit in the scrolling list, so a selection only scrolls it when its row is out of view.
+    @State private var rowFrames = SidebarRowFrames()
 
     /// The project the session column is showing, in the project list's own spelling of the id (the
     /// spelling the row's tag uses), or nil when no project's sessions page is in the column. A page a
@@ -745,6 +747,8 @@ struct SectionSidebar: View {
                 .padding(.bottom, OrbitTextScale.points(12))
             }
             .scrollIndicators(.never)
+            .coordinateSpace(.named(SidebarRowFrames.space))
+            .onGeometryChange(for: CGFloat.self) { $0.size.height } action: { rowFrames.viewportHeight = $0 }
             .clipped()
             .rememberMacScrollPosition(key: "sidebar")
             }
@@ -759,7 +763,10 @@ struct SectionSidebar: View {
                 return step(press.key == .downArrow ? 1 : -1, through: keyboardOrder, proxy: proxy)
             }
             .onChange(of: modelSelection) { _, now in
-                // Keep a workspace reached by ⌘↑/⌘↓ or ⌘1…⌘9 in view when its row is scrolled off-screen.
+                // Keep a workspace reached by ⌘↑/⌘↓ or ⌘1…⌘9 in view when its row is scrolled off-screen. A row already
+                // in view (one just clicked) leaves the list where it is, as the web's does (`TasksSidePanel`): scrollTo
+                // moved it even then.
+                guard !rowFrames.inView(now) else { return }
                 proxy.scrollTo(now)
             }
             }
@@ -873,7 +880,7 @@ struct SectionSidebar: View {
                 .accessibilityHidden(row.waiting == 0)
                 .accessibilityLabel("\(row.waiting) waiting on you")
         }
-        .sidebarRow(tag, selection: $selection)
+        .sidebarRow(tag, selection: $selection, frames: rowFrames)
         .accessibilityIdentifier("sidebar-\(row.section.rawValue)")
     }
 
@@ -886,7 +893,7 @@ struct SectionSidebar: View {
             Spacer(minLength: 0)
         }
         .padding(.leading, OrbitTextScale.points(14))
-        .sidebarRow(tag, selection: $selection)
+        .sidebarRow(tag, selection: $selection, frames: rowFrames)
         .accessibilityIdentifier("sidebar-drive-\(place.rawValue)")
     }
 
@@ -901,7 +908,7 @@ struct SectionSidebar: View {
             next = delta > 0 ? 0 : order.count - 1
         }
         selection = order[next]
-        proxy.scrollTo(order[next])
+        if !rowFrames.inView(order[next]) { proxy.scrollTo(order[next]) }
         return .handled
     }
 
@@ -948,11 +955,11 @@ struct SectionSidebar: View {
                                                        provider: agent.defaultProvider,
                                                        configured: configured)
                       + (agent.workDir.map { " · \($0)" } ?? ""))
-                .sidebarRow(.agent(agent.id), selection: $selection)
+                .sidebarRow(.agent(agent.id), selection: $selection, frames: rowFrames)
                 .contextMenu { workspaceMenu(agent) }
             case .setUp(let machine):
                 setUpRow(machine, separates: machine.isManaged && (agents?.machinesToSetUp.count ?? 0) > 1)
-                    .sidebarRow(.machine(machine.id), selection: $selection)
+                    .sidebarRow(.machine(machine.id), selection: $selection, frames: rowFrames)
             case .placeholder:
                 Text(emptyWorkspacesText("No workspaces"))
                     .font(.orbitLabel).foregroundStyle(.secondary)
@@ -1024,7 +1031,7 @@ struct SectionSidebar: View {
                 NeedsYouCountCapsule(count: row.needsYou)
             }
         }
-        .sidebarRow(.project(row.id), selection: $selection)
+        .sidebarRow(.project(row.id), selection: $selection, frames: rowFrames)
     }
 }
 
@@ -1505,14 +1512,32 @@ private extension View {
     /// A sidebar row that selects `tag`, found by it when ↑/↓ scroll it into view. What the scroll finds reaches one
     /// group head above the row, so a row brought in from above lands under its group's held head, not beneath it,
     /// as the web's list allows for the head (`TasksSidePanel`'s scroll into view).
-    func sidebarRow(_ tag: SidebarSelection, selection: Binding<SidebarSelection?>) -> some View {
+    func sidebarRow(_ tag: SidebarSelection, selection: Binding<SidebarSelection?>, frames: SidebarRowFrames) -> some View {
         modifier(SidebarRowChrome(selected: selection.wrappedValue == tag) { selection.wrappedValue = tag })
+            .onGeometryChange(for: CGRect.self) { $0.frame(in: .named(SidebarRowFrames.space)) } action: { frames.rows[tag] = $0 }
+            .onDisappear { frames.rows[tag] = nil }
             .background(
                 Color.clear
                     .id(tag)
                     .padding(.top, -OrbitTokens.Sidebar.groupHeadHeight)
                     .allowsHitTesting(false)
             )
+    }
+}
+
+/// Where each drawn row sits in the rail's scrolling list, and how tall the list is. A plain reference, not observed:
+/// the frames change on every scroll and nothing draws from them.
+@MainActor
+final class SidebarRowFrames {
+    nonisolated static let space = "sidebar-scroll"
+    var rows: [SidebarSelection: CGRect] = [:]
+    var viewportHeight: CGFloat = 0
+
+    /// The row is wholly in view: below its group's held head and above the list's bottom edge. A row not drawn
+    /// (scrolled far off, or outside the list) is not.
+    func inView(_ tag: SidebarSelection) -> Bool {
+        guard let frame = rows[tag], viewportHeight > 0 else { return false }
+        return frame.minY >= OrbitTokens.Sidebar.groupHeadHeight - 0.5 && frame.maxY <= viewportHeight + 0.5
     }
 }
 
@@ -1568,7 +1593,7 @@ extension SectionSidebar {
             Button(SharedWithMe.leave, role: .destructive) { leavingShared = session }
         }
         .padding(.vertical, OrbitTextScale.points(6))
-        .sidebarRow(.guestSession(session.id), selection: $selection)
+        .sidebarRow(.guestSession(session.id), selection: $selection, frames: rowFrames)
     }
 }
 #endif

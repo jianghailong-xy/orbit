@@ -49,7 +49,9 @@ import io.orbitd.android.core.cards.OrbitEvent
 import io.orbitd.android.core.cards.OwnerRequests
 import io.orbitd.android.cards.OrbitEventLine
 import io.orbitd.android.navigation.ObjectId
+import io.orbitd.android.cards.LocalRevealSandbox
 import io.orbitd.android.cards.LocalSessionSandboxes
+import io.orbitd.android.management.rememberNow
 import io.orbitd.android.cards.LocalSteerDeliveries
 import io.orbitd.android.directory.RunningOverLimit
 import io.orbitd.android.cards.TranscriptCardView
@@ -175,8 +177,11 @@ internal fun TranscriptRowView(row: TranscriptRow, model: FullEvents, live: Tran
                 val delivery = event.turnId?.let { LocalSteerDeliveries.current[it] } ?: shown.fields.string("delivery")
                 val undelivered = delivery == "failed"
                 val sessionSandboxes = LocalSessionSandboxes.current
-                val parsed = remember(echoed, sessionSandboxes) {
-                    OrbitEvent.parseWrittenNotice(echoed!!) { id ->
+                val revealSandbox = LocalRevealSandbox.current
+                // Each minute, so a running sandbox's time left keeps moving (web `useNow(60_000)`).
+                val now = rememberNow(60_000) / 60_000
+                val parsed = remember(echoed, sessionSandboxes, now) {
+                    OrbitEvent.parseWrittenNotice(echoed!!, now = java.time.Instant.ofEpochMilli(now * 60_000)) { id ->
                         sessionSandboxes[ObjectId.toPublic(id)]
                     }
                 }
@@ -192,6 +197,10 @@ internal fun TranscriptRowView(row: TranscriptRow, model: FullEvents, live: Tran
                     tone = parsed?.tone ?: OrbitEvent.writtenTone(fallbackName.orEmpty()),
                     kind = parsed?.kind ?: io.orbitd.android.core.cards.OrbitEventKind.ORBIT,
                     facts = parsed?.facts.orEmpty(),
+                    badge = parsed?.badge,
+                    openSandbox = { id ->
+                        if (revealSandbox != null && sessionSandboxes[ObjectId.toPublic(id)] != null) ({ revealSandbox(id) }) else null
+                    },
                 )
             }
             return
