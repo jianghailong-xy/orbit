@@ -944,6 +944,34 @@ test('moving a session to another workspace: the panel, the move, its refusals a
     assert.equal(refusedFetch.json.message, fetchError);
     assert.deepEqual(await row(released), before);
 
+    // Even a valid fetch cannot overwrite a change committed while the switch waits for the session lock.
+    const racing = move(released, body);
+    const transfer = {
+      sessionId: released, moveSyncId: await waitFor(released, 'push'),
+      moveSyncRef: `refs/orbit/session-move/${pub(released)}`, moveSyncSha: 'd'.repeat(40),
+    };
+    await sessionMoveHeartbeat(prisma, runners.wikova, leaseOwner, [{ ...transfer, status: 'pushed' }], false);
+    await waitFor(released, 'fetch');
+    const holder = new Client({ connectionString: url });
+    await holder.connect();
+    try {
+      await holder.query('BEGIN');
+      await holder.query("UPDATE session SET title = 'Renamed', updated_at = now() WHERE id = $1::uuid", [released]);
+      await sessionMoveHeartbeat(prisma, runners.macMini, leaseOwner, [{ ...transfer, status: 'fetched' }], false);
+      await waitForLock('%FROM "session"%FOR NO KEY UPDATE%');
+      await holder.query('COMMIT');
+      const refusedChange = await racing;
+      assert.equal(refusedChange.status, 409, refusedChange.text);
+      assert.equal(refusedChange.json.message, 'The session or machine changed during the move. Try again.');
+      const changed = await row(released);
+      assert.equal(changed.title, 'Renamed');
+      assert.equal(changed.assigned_runner_id, runners.wikova);
+      assert.equal(changed.workspace_machine_id, source.id);
+      assert.equal(changed.move_sync_ref, null);
+    } finally {
+      await holder.end();
+    }
+
     const old = await row(idle);
     const pending = move(idle, body);
     const moveSyncId = await waitFor(idle, 'release');
