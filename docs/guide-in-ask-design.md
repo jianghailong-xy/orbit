@@ -1,14 +1,15 @@
 # A guide in Ask: setup, workspaces and problems, from one conversation
 
 **Status:** **proposed** (2026-12-17), nothing built. Boards: [`docs/mocks/guide-in-ask`](mocks/guide-in-ask/README.md)
-(01 stages 0–1 and setup, 02 stages 2–3 and the decisions, 03 entrances, 04 the guide's own entrance: three options). §8 lists the decisions the owner has not made.
+(01 stages 0–1 and setup, 02 stages 2–3 and the decisions, 03 entrances, 04 the guide's own entrance: three options, 05 a new account's first run in the guide). §8 lists the decisions the owner has not made.
 
 **Revision 3 (2026-12-18).** The owner's direction: the Help center is for reading docs; the guide is there to guide
 you; they work together. The guide is no longer a tab inside the Help drawer: it gets its own name, its own panel and
 its own always-visible entrance (§4.6, board 04). The read-only Ask underneath, its stages and its safeguards are
 unchanged. The owner then decided two of §8's questions on 2026-12-18: the entrance is a ✦ button beside the avatar
 (Q8 = B), and the guide answers only on the server's configured DeepSeek key (Q1 = A). The name (Q9) is still open;
-*Beacon* on the boards is a working name.
+*Beacon* on the boards is a working name. Later the same day the owner added: **a new account lands in the guide, and
+the guide walks it through onboarding** (§4.5, board 05).
 
 **Revision 2 (2026-12-17).** Revision 1 was reviewed by Claude Fable 5.2 and Gemini 4 Carbon against the code
 (§9). This revision corrects what they found:
@@ -224,13 +225,35 @@ Instead:
 - An on-machine diagnostic session stays a possible later step. It would be a new isolation mode beside the Ask mode,
   with its own fence for local reads, not a reuse of it.
 
-### 4.5 Setup stays a card
+### 4.5 First run: a new account lands in the guide
 
-The welcome card's steps are fixed and checkable, like Cursor's and Devin's. The card stays the place where setup is
-done. On each step where a person can get stuck (the machine waiting for its handshake, the engine not signed in, the
-folder the probe rejected), the step offers Ask holding that step's state. Step 1's **Having trouble?** already does
-this for the person's own agent. Whether Ask sits beside it or replaces it is decided on the board, and steps 2 and 3
-need real content before they can hold anything.
+Owner's direction (2026-12-18): when a new user signs in, they land on the guide's chat page, and the guide walks them
+through onboarding (board 05).
+
+- **Who lands there.** An account that has never had a session, the rule the welcome card uses today
+  (`useNewAccount` in `WelcomeCard.tsx`; nothing new stored). `/` opens `/guide` at the first step not yet done; the
+  admin's own first account right after `/setup` counts too. Coming back before finishing lands on the same step.
+  Onboarding ends when the first session starts; from then on `/` lands as today (`DefaultLanding` in `App.tsx`), the
+  getting-started conversation stays in the guide's history, and the ✦ button shows once where the guide lives.
+- **The page.** Full width, not the side panel; the same conversation the ✦ panel shows later. A progress strip shows
+  the four steps the welcome card has today: a computer, a model, a workspace, a first task.
+- **The chat leads; each step is a card inside it.** The steps stay fixed and checkable, like Cursor's and Devin's:
+  step 1 is today's welcome card content (`RunnerRegisterGuide.tsx`: the prompt for the person's own agent, the install
+  command, the wait), step 2 lists engines from the machine's heartbeat, step 3 is the machine's folder setup card,
+  step 4 is today's first-task examples. A step is done when Orbit sees it done (a machine online, an engine signed in,
+  a workspace, a session), never because the guide says so. A card writes only on its own button (Create workspace,
+  Start task); commands are copied, and the machine is approved in the browser tab, as today.
+- **Fixed text between steps.** The guide's lines between steps are written in the product, not generated: the
+  walk-through costs no model call and goes on when the model is slow or failing. The model is called only when the
+  person asks something (suggested questions per step, or the composer); that answer is an ordinary guide answer on
+  the server's key, under stage 0's limit, and the step card stays where it was.
+- **Ways out.** **Skip setup** opens today's welcome card; whether the skip is remembered is Q10. A server without a
+  DeepSeek key has no guide (Q1 = A), so a new account lands on today's welcome card: nothing in setup depends on the
+  guide. With the managed runner on, step 1 shows done and the guide starts at step 2.
+- **Native clients** keep their own setup cards until they get the guide (Q7).
+
+This replaces the earlier rule that setup stays on the welcome card with Ask beside it: the cards are the same, and the
+chat around them is new. Steps 2 and 3 still need real content before they can be drawn from state.
 
 ### 4.6 Entrances
 
@@ -243,7 +266,7 @@ help. This design keeps that decision.
 |---|---|---|
 | 1 | **Why?** on a tagged failure card (§4.2) | the failed object and its cause |
 | 2 | **Why?** on the Feishu alert card, beside Open in Orbit; it opens Orbit in the browser with the drawer on Ask. A push notification has no button: a tap opens the object's screen, whose Why? applies. | the alert's account or machine |
-| 3 | **Ask about this step**, shown only when a setup step is stuck (§4.5) | the step's state |
+| 3 | **Ask about this step**, shown only when a setup step is stuck; on a new account, the setup itself runs in the guide (§4.5) | the step's state |
 | 4 | **The guide's own entrance**, always visible: a sidebar row, a button beside the avatar, or a button at the top right of each page (board 04, Q8) | the current page |
 | 5 | macOS Help menu (⌘?, Ask Orbit…); Help in iPhone and Android Settings, after Q7 | the current screen |
 
@@ -262,7 +285,7 @@ not decide where the guide's entrance goes.
   blurs the two and covers the composer.
 - Ask inside the agent's composer: asking your own agent already works; Ask's value is that it works when no agent can.
 - A character: the guide has a name and a mark, but no face, no small talk, and no backend of its own apart from Ask.
-- A setup flow that is only a chat.
+- A setup flow that is only a chat: board 05's steps are cards drawn from state, and the chat around them is fixed text.
 - Any write that does not go through an owner-only approval.
 - Giving the model direct access to files on the machine.
 
@@ -310,6 +333,7 @@ Ask's actions, or Ask could offer it where it applies, but that is §8 Q2, not s
 | Q7 | When do the native clients get a help center? | **A:** with stage 1. **B (recommended):** after the web has shown stage 1 works; meanwhile their failure cards deep-link to the web help center, as macOS's menu already does. |
 | Q8 | Where is the guide's always-visible entrance? (board 04) | **Decided 2026-12-18: B**, a ✦ button beside the avatar. Not chosen: A, a row in the sidebar's top group; C, a button at the top right of each page. |
 | Q9 | What is the guide called? | A short name of Orbit's own (owner, 2026-12-18). Candidates on board 04 ⑤: Beacon (working name), Compass, Tower, Relay. |
+| Q10 | After **Skip setup** on the first run (board 05), does the guide open again at the next sign-in? | **A (recommended):** no; the skip is stored on the account and `/` lands on today's welcome card. **B:** yes, until the first session starts; nothing is stored. |
 
 ## 9. Review of revision 1
 

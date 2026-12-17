@@ -8,6 +8,7 @@ Interaction design for [`docs/guide-in-ask-design.md`](../../guide-in-ask-design
 | [`02-actions-and-probes.png`](02-actions-and-probes.png) | Stages 2 and 3: an action card the server writes and the owner approves (setting change, re-send, copy a command); the first workspace through the existing setup card; probes collected on the machine, shown, then sent; when probes can't run; **Why?** beside **Fix with an agent**; the open decisions Q1–Q7 |
 | [`03-entrances.png`](03-entrances.png) | Where a person opens Ask: on the failure card, in the Feishu alert and from a push, on a stuck setup step, from the account menu (the removed `?` button drawn as option B, Q8), the native apps after Q7, and two patterns not used: a floating bubble and Ask inside the agent's composer |
 | [`04-guide-entrance-options.png`](04-guide-entrance-options.png) | Revision 3: the guide gets its own name and panel beside the Help center. The same page drawn three times, one per entrance option: A a sidebar row, B a button beside the avatar, C a button at the top right of each page; the guide's panel opened; how it and the Help center link both ways; a comparison and name candidates (*Beacon* is a working name). Supersedes board 03's entrance 4 (the account menu row), which now stays docs only |
+| [`05-first-run-in-the-guide.png`](05-first-run-in-the-guide.png) | Owner's direction (2026-12-18): a new account lands on the guide's full-width page, which walks it through the welcome card's four steps (a computer, a model, a workspace, a first task) as cards inside the chat; a question mid-step; the end of onboarding when the first session starts; the rules (who lands there, Skip setup and Q10, no DeepSeek key, managed runner, what can write, cost) |
 
 **Decided (owner, 2026-12-18):** the entrance is a ✦ button beside the avatar (Q8 = B, board 04 B, board 03 ②), and
 the guide answers only on the server's configured DeepSeek key (Q1 = A). The name (Q9) is open; *Beacon* is a working name.
@@ -27,4 +28,5 @@ node capture/render.mjs 01-ask-at-the-failure.html 01-ask-at-the-failure.png
 node capture/render.mjs 02-actions-and-probes.html 02-actions-and-probes.png
 node capture/render.mjs 03-entrances.html 03-entrances.png
 node capture/render.mjs 04-guide-entrance-options.html 04-guide-entrance-options.png
+node capture/render.mjs 05-first-run-in-the-guide.html 05-first-run-in-the-guide.png
 ```
