@@ -10,8 +10,8 @@ unchanged. The owner then decided two of §8's questions on 2026-12-18: the entr
 (Q8 = B), and the guide answers only on the server's configured DeepSeek key (Q1 = A). Later the same day the owner added: **a new account lands in the guide, and
 the guide walks it through onboarding**; **the guide needs no name of its own** (Q9: it is "the guide", with the ✦
 mark); and **every account has an Orbit Cloud runner as soon as it signs in**, so onboarding has no computer step;
-**the guide takes a new account only as far as a created workspace**; and **it has a model step, which the person
-can skip** (§4.5, board 05).
+**the guide takes a new account only as far as a created workspace**; and **it has a model step, where the person
+can use a free model for now** (§4.5, board 05).
 
 **Revision 2 (2026-12-17).** Revision 1 was reviewed by Claude Fable 5.2 and Gemini 4 Carbon against the code
 (§9). This revision corrects what they found:
@@ -230,8 +230,8 @@ Instead:
 ### 4.5 First run: a new account lands in the guide
 
 Owner's direction (2026-12-18): when a new user signs in, they land on the guide's chat page, and the guide walks them
-through onboarding; it takes them only as far as a created workspace, and its first step is a model, which the person
-can skip (board 05).
+through onboarding; it takes them only as far as a created workspace, and its first step is a model, where the person
+can use a free model for now instead of connecting one (board 05).
 
 - **Who lands there.** An account with no workspace: where `/` opens Orbit Cloud's setup card today (`DefaultLanding`
   in `App.tsx`), it opens `/guide`: at the model step, or at the workspace step if a model is already connected.
@@ -241,13 +241,18 @@ can skip (board 05).
   conversation the ✦ panel shows later. A card writes only on its own button, pressed by the person; an answer can say
   which option to choose but never changes a card.
   1. **A model**: **Connect a model** (`ConnectModelDialog.tsx`): sign in on Orbit Cloud with a subscription, or add
-     an API key. Done when Orbit Cloud reports an engine signed in or a usable key is saved. **Skip for now** moves on;
-     the skipped step folds to one line that keeps Connect a model. The skip lasts for this walk-through only: coming
-     back before a workspace exists shows the model step again.
+     an API key. Done when Orbit Cloud reports an engine signed in or a usable key is saved. Or **Use a free model for
+     now**: the OpenCode free-model trial (`docs/opencode-free-model-trial-plan.md`), on its default model
+     (DeepSeek V4.1 Flash) with its data-policy line (`freeModelPolicyLine`). The press is the person's acceptance, as
+     the trial's own card is today; the step folds to one line that keeps **Connect your own**, and the workspace's
+     composer starts on the free model with the trial's pill. Its first message is a trial session carrying
+     `freeTrialConsent: true`, which records the acceptance as today. The option is shown only where
+     `GET /api/free-model-trial` answers eligible: on Orbit Cloud that needs `ORBIT_OPENCODE_FREE_TRIAL_CLOUD`, which
+     stays off until OpenCode approves Orbit Cloud's use of its free models in writing (Q11).
   2. **A workspace**: Orbit Cloud's setup card: clone from GitHub or a new folder, a name, **Create workspace**.
 - **It ends on Create workspace.** The person lands in the new workspace, and `/` opens it from then on, as today. A
-  first task is the workspace's own, and so is a model if step 1 was skipped: Orbit Cloud's "needs a model" notice
-  with Connect a model, as today. The getting-started conversation stays in the guide's history, and the ✦ button
+  first task is the workspace's own, as today; on the free model, its composer shows the trial's pill and Connect
+  your own. The getting-started conversation stays in the guide's history, and the ✦ button
   shows once where the guide lives.
 - **No computer step.** Every account has an Orbit Cloud runner from sign-in (owner, 2026-12-18; the managed runner,
   `MANAGED_RUNNER_LABEL`). The page shows its state in one line (Preparing, Ready, Asleep, or its failure with Retry,
@@ -345,6 +350,7 @@ Ask's actions, or Ask could offer it where it applies, but that is §8 Q2, not s
 | Q8 | Where is the guide's always-visible entrance? (board 04) | **Decided 2026-12-18: B**, a ✦ button beside the avatar. Not chosen: A, a row in the sidebar's top group; C, a button at the top right of each page. |
 | Q9 | What is the guide called? | **Decided 2026-12-18: no separate name.** It is "the guide" in copy and "Guide" on its panel, with the ✦ mark. Not chosen: Beacon, Compass, Tower, Relay (board 04 ⑤). |
 | Q10 | After **Skip setup** on the first run (board 05), does the guide open again at the next sign-in? | **A (recommended):** no; the skip is stored on the account and `/` lands on today's Orbit Cloud setup card. **B:** yes, until a workspace exists; nothing is stored. |
+| Q11 | While Orbit Cloud's free-model switch (`ORBIT_OPENCODE_FREE_TRIAL_CLOUD`) is off, waiting on OpenCode's written approval, the model step has no free option. What does it offer someone with no subscription or key? | **A (recommended):** a plain **Skip for now** until the switch is on; the workspace then asks for a model with today's notice. **B:** nothing; the walk-through waits for a model. **C:** first run in the guide waits for the approval. |
 
 ## 9. Review of revision 1
 

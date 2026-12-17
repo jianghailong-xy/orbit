@@ -42,15 +42,15 @@
 .ok { color: var(--success); } .warnc { color: var(--warning); }
 </style></head>
 <body><div class="board">
-<h1>Guide · 05 · A new account lands in the guide: a model (skippable), then a workspace</h1>
-<p class="lede">Owner's direction (2026-12-18): <b>when a new user signs in, they land on the guide's chat page, and the guide walks them through onboarding</b>; <b>every account has an Orbit Cloud runner from sign-in</b>, so there is no computer step; the guide takes the person <b>as far as a created workspace</b>; and <b>there is a model step, which the person can skip</b>. So first run is two steps, each a card Orbit already has, inside the chat: Connect a model, then Orbit Cloud's setup card. It ends on <b>Create workspace</b>. The guide's words are fixed text, so the walk-through costs nothing and still works if the model doesn't answer; the model is called only when the person asks something.<br>
+<h1>Guide · 05 · A new account lands in the guide: a model (or a free one for now), then a workspace</h1>
+<p class="lede">Owner's direction (2026-12-18): <b>when a new user signs in, they land on the guide's chat page, and the guide walks them through onboarding</b>; <b>every account has an Orbit Cloud runner from sign-in</b>, so there is no computer step; the guide takes the person <b>as far as a created workspace</b>; and <b>there is a model step, where the person can use a free model for now instead of connecting one</b>. So first run is two steps, each a card Orbit already has, inside the chat: Connect a model, then Orbit Cloud's setup card. It ends on <b>Create workspace</b>. The guide's words are fixed text, so the walk-through costs nothing and still works if the model doesn't answer; the model is called only when the person asks something.<br>
 The guide has no name of its own: it is "the guide", with the ✦ mark. Web, light theme. Names are made up.</p>
 <div class="legend"><span><i style="background:var(--new)"></i>New</span><span><i style="background:var(--mark)"></i>Note</span><span><span class="tag same">Today</span>exists already</span><span><span class="tag dec">Q</span>open decision</span></div>
 
 <!-- ============ 1 landing ============ -->
-<div class="part"><div class="part-h"><span class="no">1</span><h2>First sign-in: the guide's page, step 1 a model, with Skip for now</h2><small>Mia's account is a minute old: Orbit Cloud is being prepared, nothing is signed in, no workspace</small></div>
+<div class="part"><div class="part-h"><span class="no">1</span><h2>First sign-in: the guide's page, step 1 a model, or a free one for now</h2><small>Mia's account is a minute old: Orbit Cloud is being prepared, nothing is signed in, no workspace</small></div>
 <div class="split"><div class="frames">
-<div class="win app">
+<div class="win app" style="height:880px">
   <div class="nav">
     <div class="ws"><span class="logo"></span>Orbit</div>
     <div class="ni"><span class="ic">▣</span>Projects</div><div class="ni"><span class="ic">☑</span>Tasks</div><div class="ni"><span class="ic">◷</span>Scheduled</div><div class="ni"><span class="ic">◎</span>Wiki</div><div class="ni"><span class="ic">▤</span>Drive</div>
@@ -73,7 +73,10 @@ The guide has no name of its own: it is "the guide", with the ✦ mark. Web, lig
             <div class="eng"><div><b>Antigravity</b><div class="s">Google account</div></div><span class="btn sm">Sign in</span></div>
             <div class="eng"><div><b>Add an API key ↗</b><div class="s">Anthropic, OpenAI, DeepSeek and others · usable at once</div></div><span class="btn sm">Add key</span></div>
           </div>
-          <div class="row2" style="margin-top:8px"><div class="wait" style="margin:0;flex:1"><span class="spin"></span>Sign-ins open when Orbit Cloud is ready. A key works now.</div><span class="btn sm text m" style="position:relative">Skip for now<span class="mk g" style="right:-14px;top:-14px">6</span></span></div>
+          <div class="wait" style="margin-top:6px"><span class="spin"></span>Sign-ins open when Orbit Cloud is ready. A key works now.</div>
+          <div class="m" style="margin-top:10px;border-top:1px dashed var(--border);padding-top:10px"><span class="mk g" style="right:-24px;top:8px">6</span>
+            <div class="row2"><div style="flex:1"><b>No model yet?</b> Start on a free one: <b>DeepSeek V4.1 Flash</b>, through OpenCode.</div><span class="btn sm primary">Use a free model for now</span></div>
+            <div style="color:var(--text-3);font-size:11.5px;margin-top:4px">Your messages and code go to OpenCode and DeepSeek. They keep nothing and don't train on it. Free models can be slower and less capable.</div></div>
         </div>
       </div>
       <div class="chips m"><span class="chip">Which model should I pick?</span><span class="chip">What does a key cost?</span><span class="chip">Can I use my own computer?</span><span class="mk g" style="right:-26px;top:0">7</span></div>
@@ -85,24 +88,24 @@ The guide has no name of its own: it is "the guide", with the ✦ mark. Web, lig
 <div class="side">
 <div class="it"><span class="n g">1</span><div><b>The guide is the landing page.</b> <code>/</code> opens <code>/guide</code> for an account with no workspace, where today it opens Orbit Cloud's setup card. Nothing new is stored. The ✦ button beside the avatar shows it is open.</div></div>
 <div class="it"><span class="n g">2</span><div><b>Full width, not the side panel:</b> on first run the guide is the page; the same conversation the ✦ panel shows later. <b>Skip setup</b> leaves the whole walk-through for today's setup card <span class="tag dec">Q10</span>.</div></div>
-<div class="it"><span class="n g">3</span><div><b>Two steps:</b> a model, a workspace. A step is done when Orbit sees it done (a model connected, a workspace made), never because the guide says so.</div></div>
+<div class="it"><span class="n g">3</span><div><b>Two steps:</b> a model, a workspace. A step is done when Orbit sees it done (a model connected or the free one chosen, a workspace made), never because the guide says so.</div></div>
 <div class="it"><span class="n g">4</span><div><span class="tag same">Today</span> <b>Orbit Cloud is already the account's machine</b>, made at sign-in. Its state is the managed runner's own line (Preparing, Ready, Asleep, or its failure with Retry). Nothing to install, so no step.</div></div>
 <div class="it"><span class="n g">5</span><div><span class="tag same">Today</span> <b>Connect a model, inside the chat</b>: the dialog the Orbit Cloud banner and the composer's "No model" chip open today. A sign-in runs on Orbit Cloud once it is up; a key works at once.</div></div>
-<div class="it"><span class="n g">6</span><div><b>Skip for now</b> moves on to the workspace. It is always there, whether Orbit Cloud is preparing or ready.</div></div>
+<div class="it"><span class="n g">6</span><div><span class="tag same">Today</span> <b>The free-model trial, offered in the step</b>: OpenCode's default free model, with its data-policy line. The press is the person's acceptance, as the trial's own card is today. Shown only where the trial is offered: on Orbit Cloud that needs <code>ORBIT_OPENCODE_FREE_TRIAL_CLOUD</code>, off until OpenCode approves <span class="tag dec">Q11</span>.</div></div>
 <div class="it"><span class="n g">7</span><div>Suggested questions. Asking one is the only thing that calls the model; the walk-through is fixed text.</div></div>
 </div></div></div>
 
-<!-- ============ 2 skipped, then workspace ============ -->
-<div class="part"><div class="part-h"><span class="no">2</span><h2>Model skipped: on to the workspace, and a question before the button</h2><small>Mia skips the model, then has no repository yet</small></div>
+<!-- ============ 2 free model, then workspace ============ -->
+<div class="part"><div class="part-h"><span class="no">2</span><h2>A free model for now: on to the workspace, and a question before the button</h2><small>Mia has no subscription or key yet, so Mia starts on the free model, then has no repository yet</small></div>
 <div class="split"><div class="frames">
 <div class="win app" style="height:760px">
   <div class="gpage">
     <div class="gtop"><span class="t"><span class="gmark">✦</span>Getting started</span><span class="skip">Skip setup</span></div>
     <div class="gcol"><div class="gin">
-      <div class="prog" style="position:relative"><span class="done" style="color:var(--text-2);border-color:#c9cdd4">1 · A model · skipped</span><span class="now">2 · A workspace</span></div>
+      <div class="prog" style="position:relative"><span class="done">1 · A model · free for now ✓</span><span class="now">2 · A workspace</span></div>
       <div class="cl"><span class="ic2">☁</span><b>Orbit Cloud</b><span style="color:var(--text-2)">your computer, in Orbit's cloud</span><span class="r">✓ Ready</span></div>
-      <div class="ob m" style="background:#fafbfc"><span class="mk g" style="right:-10px;top:-10px">1</span><div class="oh" style="border-bottom:0;color:var(--text-2)">A model to think with<span class="st">Skipped · <span class="lnk">Connect a model</span></span></div></div>
-      <div class="gsay m"><span class="mk g" style="left:-26px;top:0">2</span><div class="who"><span class="gmark" style="width:16px;height:16px;font-size:9px;border-radius:5px">✦</span>Guide</div>No problem: you can connect a model from your workspace whenever you're ready. Next, a workspace: the project the agent works in.</div>
+      <div class="ob done m"><span class="mk g" style="right:-10px;top:-10px">1</span><div class="oh">✓ Free model for now: DeepSeek V4.1 Flash<span class="st"><span class="lnk">Connect your own</span></span></div></div>
+      <div class="gsay m"><span class="mk g" style="left:-26px;top:0">2</span><div class="who"><span class="gmark" style="width:16px;height:16px;font-size:9px;border-radius:5px">✦</span>Guide</div>You'll start on the free model; connect your own whenever you like. Next, a workspace: the project the agent works in.</div>
       <div class="msg-u">I don't have a repository yet</div>
       <div class="gsay m"><span class="mk g" style="left:-26px;top:0">3</span><div class="who"><span class="gmark" style="width:16px;height:16px;font-size:9px;border-radius:5px">✦</span>Guide · read 1 article</div>Then start with a new folder: the agent creates the files there, and you can push it to GitHub later <span class="ref">1</span>. Choose <b>New folder</b> on the card, pick a name, and press Create workspace.</div>
       <div class="ob m"><span class="mk g" style="right:-10px;top:-10px">4</span>
@@ -119,20 +122,20 @@ The guide has no name of its own: it is "the guide", with the ✦ mark. Web, lig
 </div>
 </div>
 <div class="side">
-<div class="it"><span class="n g">1</span><div><b>A skipped step folds to one line</b> and keeps <b>Connect a model</b>, so it can still be done here before the workspace. Connecting one later turns the line to done.</div></div>
-<div class="it"><span class="n g">2</span><div>The guide's line after a skip is fixed text, like every line between steps.</div></div>
+<div class="it"><span class="n g">1</span><div><b>The step is done on the free model</b> and folds to one line that keeps <b>Connect your own</b>. Connecting one later makes it the workspace's model; a session already on the free model stays on it, as trial sessions do today.</div></div>
+<div class="it"><span class="n g">2</span><div>The guide's line after the choice is fixed text, like every line between steps.</div></div>
 <div class="it"><span class="n g">3</span><div><b>Any question, any time.</b> An ordinary guide answer, cited, on the server's key. It only says what to choose; the person switches the card to New folder.</div></div>
 <div class="it"><span class="n g">4</span><div><span class="tag same">Today</span> <b>Orbit Cloud's setup card, inside the chat.</b> Only <b>Create workspace</b> writes, and only the person presses it. It works while Orbit Cloud is preparing, as today.</div></div>
 </div></div></div>
 
 <!-- ============ 3 done ============ -->
-<div class="part"><div class="part-h"><span class="no">3</span><h2>Create workspace: onboarding is over, and the person is in the workspace</h2><small>left: the model was skipped; right: a model was connected in step 1</small></div>
+<div class="part"><div class="part-h"><span class="no">3</span><h2>Create workspace: onboarding is over, and the person is in the workspace</h2><small>left: on the free model; right: a model was connected in step 1</small></div>
 <div class="split"><div class="frames" style="display:flex;gap:20px">
 <div class="win app" style="width:600px;height:420px">
   <div class="main" style="padding-top:14px">
     <div class="ph"><h3># weather-site</h3><span style="color:var(--text-3);font-size:12px">Orbit Cloud</span></div>
-    <div class="m" style="margin-top:14px;border:1px solid #f3d19e;background:#fff8ec;border-radius:10px;padding:10px 14px"><span class="mk g" style="left:-12px;top:-10px">1</span><b>Orbit Cloud needs a model</b><div style="color:var(--text-2);font-size:12.5px;margin:2px 0 8px">Nothing is signed in here, and none of your API keys runs here. Connect one and you can start right away.</div><span class="btn sm primary">Connect a model</span></div>
-    <div class="composer" style="margin-top:130px"><div class="ph2">Message the agent</div><div class="bar"><span class="ctx">No model</span><span class="send off">↑</span></div></div>
+    <div class="m" style="margin-top:14px;color:var(--text-2);font-size:13px"><span class="mk g" style="left:-26px;top:-2px">1</span>What should the agent do in weather-site?</div>
+    <div class="composer" style="margin-top:200px"><div class="ph2">Message the agent</div><div class="bar"><span class="ctx">DeepSeek V4.1 Flash · Free trial</span><span style="margin-left:8px;font-size:12px" class="lnk">Connect your own</span><span class="send off" style="margin-left:auto">↑</span></div></div>
   </div>
 </div>
 <div class="win app" style="width:600px;height:420px">
@@ -145,7 +148,7 @@ The guide has no name of its own: it is "the guide", with the ✦ mark. Web, lig
 </div>
 </div>
 <div class="side">
-<div class="it"><span class="n g">1</span><div><span class="tag same">Today</span> <b>Skipped:</b> the workspace asks for a model itself, with Orbit Cloud's own notice and Connect a model. The guide doesn't repeat it.</div></div>
+<div class="it"><span class="n g">1</span><div><span class="tag same">Today</span> <b>On the free model:</b> the composer starts on it with today's pill ("DeepSeek V4.1 Flash · Free trial"). The first message is sent as a trial session carrying the acceptance given in step 1, which records it as today, so the trial's own card doesn't ask again.</div></div>
 <div class="it"><span class="n g">2</span><div><b>Connected:</b> the workspace is ready for a first message.</div></div>
 <div class="it"><span class="n g">3</span><div><b>Onboarding ends when the workspace is created,</b> either way. From then on <code>/</code> opens the workspace, as today. The getting-started conversation stays in the guide's history (◷), and the ✦ button says once where the guide lives.</div></div>
 </div></div></div>
@@ -155,13 +158,13 @@ The guide has no name of its own: it is "the guide", with the ✦ mark. Web, lig
 <table class="dec">
 <tr><th>Case</th><th>What happens</th></tr>
 <tr><td style="width:300px"><b>Account with no workspace</b></td><td><code>/</code> opens <code>/guide</code>, at the model step unless a model is already connected (then at the workspace). The admin's own first account, right after <code>/setup</code>, too. Coming back before finishing lands there again.</td></tr>
-<tr><td><b>Model step</b></td><td>Done when Orbit Cloud reports an engine signed in or a usable key is saved. <b>Skip for now</b> moves on; the skip lasts for this walk-through only, and coming back shows the model step again until a workspace exists.</td></tr>
-<tr><td><b>Workspace created</b></td><td>Onboarding is over; <code>/</code> opens the workspace, as today. Without a model, the workspace's own notice asks for one.</td></tr>
+<tr><td><b>Model step</b></td><td>Done when Orbit Cloud reports an engine signed in or a usable key is saved. <b>Use a free model for now</b> is done too: the workspace starts on the free-model trial. Shown only where the trial is offered (<code>GET /api/free-model-trial</code> eligible); on Orbit Cloud while <code>ORBIT_OPENCODE_FREE_TRIAL_CLOUD</code> is off, see <span class="tag dec">Q11</span>.</td></tr>
+<tr><td><b>Workspace created</b></td><td>Onboarding is over; <code>/</code> opens the workspace, as today. On the free model, the composer shows the trial's pill and Connect your own.</td></tr>
 <tr><td><b>Orbit Cloud</b></td><td>Made at sign-in for every account; never a step. While it is preparing, a key and a workspace can be set up; a sign-in waits until it is ready. If it fails, its own notice (cause, Retry) shows in its line, and the guide can say why.</td></tr>
 <tr><td><b>Own computer</b></td><td>Not a step. Add a machine stays in Settings › Machines; the guide links there when asked.</td></tr>
 <tr><td><b>Skip setup</b></td><td>Leaves the whole walk-through for today's Orbit Cloud setup card. Whether that is remembered, or the guide opens again at the next sign-in, is <span class="tag dec">Q10</span>.</td></tr>
 <tr><td><b>Server without a DeepSeek key</b></td><td>No guide (Q1 = A), so a new account lands on today's setup card, as now. Nothing in setup depends on the guide.</td></tr>
-<tr><td><b>What can write</b></td><td>Only each card's own button, pressed by the person: Sign in, Add key, Create workspace. The guide's text never changes anything.</td></tr>
+<tr><td><b>What can write</b></td><td>Only each card's own button, pressed by the person: Sign in, Add key, Use a free model for now, Create workspace. The guide's text never changes anything.</td></tr>
 <tr><td><b>Cost</b></td><td>The walk-through is fixed text and cards drawn from state: no model call. Only the person's own questions use the server's key, under stage 0's rate limit.</td></tr>
 <tr><td><b>Phone and desktop apps</b></td><td>Not drawn: they keep their own setup card until they have the guide (Q7).</td></tr>
 </table>
