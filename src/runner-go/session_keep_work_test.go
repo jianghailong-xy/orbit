@@ -156,6 +156,7 @@ func TestRemoteSubagentNotStoppedWhenItsCoordinatorHandsOver(t *testing.T) {
 	r.call("subagent_start", map[string]interface{}{
 		"toolUseId": "toolu_delegate", "description": "build", "prompt": "build", "background": true,
 	})
+	s.stopRemoteSubagentsOnCleanup(t)
 
 	s.queue(RunInboxResponse{TurnID: "end-1", Kind: "end", Content: keepWorkEnd})
 	waitUntil(t, func() bool { return r.pathIndex("/finalize") >= 0 }, "the session was never finalized")
@@ -165,6 +166,12 @@ func TestRemoteSubagentNotStoppedWhenItsCoordinatorHandsOver(t *testing.T) {
 	stops := s.remoteStops
 	s.remoteStatus, s.remoteResult = subagentStatusDone, "built"
 	s.mu.Unlock()
+	// Until it reads the end it goes on asking, and after this test would ask whichever server got this one's port.
+	waitUntil(t, func() bool {
+		s.mu.Lock()
+		defer s.mu.Unlock()
+		return s.remoteEndsRead > 0
+	}, "the runner stopped following the remote SubAgent before its end")
 	if stops != 0 {
 		t.Fatalf("a handover asked the server to stop the remote SubAgent %d time(s)", stops)
 	}

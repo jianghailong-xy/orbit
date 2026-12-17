@@ -268,13 +268,24 @@ final class ManagedRunnerWiringTests: XCTestCase {
         XCTAssertTrue(explained.contains(".presentationCompactAdaptation(.popover)"))
         let row = try slice(agents, from: "struct WorkspaceNavigationRow: View {", to: "\n}\n")
         XCTAssertTrue(row.contains("managed: managedRow, runnerLabel: runnerLabel)"))
+        // The Mac sidebar's engine · folder line sits on the row's words, not around the whole row:
+        // an outer `.help` outranks the badge's, and hovering it showed that line instead of the reason.
+        XCTAssertTrue(row.contains("workspaceName\n                    .help(hint ?? \"\")"))
+        let sidebar = code(try source("Views/MainView.swift"))
+        let mac = try slice(sidebar, from: "WorkspaceNavigationRow(", to: ".sidebarRow(.agent(agent.id)")
+        XCTAssertTrue(mac.contains("hint: SessionProviderChoices.engineVia("))
+        XCTAssertFalse(mac.contains(".help("), "no tooltip around the whole row")
     }
 
     func testDraftShowsTheModelInTheComposer() throws {
         let composer = code(try source("Views/ComposerView.swift"))
         let toolbar = try slice(composer, from: "private var toolbar: some View {", to: "sendControls\n")
-        XCTAssertTrue(toolbar.contains("modelMenu"))
+        XCTAssertTrue(toolbar.contains("fullControls"))
         XCTAssertFalse(toolbar.contains("blocksNewSession"))
+        // Every control between `+` and Send moved into `fullControls`, which only Drive's `bare` composer drops.
+        let controls = try slice(composer, from: "private var fullControls: some View {", to: "if showsOptimize {")
+        XCTAssertTrue(controls.contains("modelMenu"))
+        XCTAssertFalse(controls.contains("blocksNewSession"))
     }
 
     func testRetryCallsTheServersRetryWithTheRevisionItRead() throws {

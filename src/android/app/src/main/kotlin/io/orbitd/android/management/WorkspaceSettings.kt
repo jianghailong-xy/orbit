@@ -31,6 +31,7 @@ internal object WorkspaceEffort {
         // DeepSeek Harness's, Cursor CLI's and Grok Build's levels are their ACP catalogue's alone: a model the runner hasn't reported
         // — Cursor's Auto among them, which takes none — offers Default only.
         "dsh", ProviderEngines.CURSOR, ProviderEngines.GROK -> listOf("")
+        ProviderEngines.PI -> listOf("", "off", "minimal", "low", "medium", "high")
         else -> listOf("", "low", "medium", "high", "xhigh", "max", "ultra")
     }
     private val antigravityAliases = mapOf("none" to "low", "minimal" to "low", "xhigh" to "high", "max" to "high", "ultra" to "high")
@@ -39,7 +40,7 @@ internal object WorkspaceEffort {
 
     /** The engine's runner-reported levels for its default model; the static list when the catalog has no row. */
     fun options(engine: String, runner: JsonObject?): List<String> {
-        if (engine !in setOf("codex", "opencode", "kimi", "antigravity", "dsh", ProviderEngines.CURSOR, ProviderEngines.GROK)) return static(engine)
+        if (engine !in setOf("codex", "opencode", "kimi", "antigravity", "dsh", ProviderEngines.CURSOR, ProviderEngines.GROK, ProviderEngines.PI)) return static(engine)
         val model = runner?.obj("runtimeDefaultModels")?.str(engine)
         val row = runner?.obj("modelCatalog")?.list(engine)?.firstOrNull { it.str("value") == model } ?: return static(engine)
         return listOf("") + (row["reasoningLevels"] as? JsonArray).orEmpty().mapNotNull { (it as? JsonPrimitive)?.contentOrNull }
@@ -55,8 +56,9 @@ internal object WorkspaceEffort {
 }
 
 /**
- * The workspace edit form (iOS AgentSettingsSheet / AgentFormContent): name, effort, enabled, instructions,
- * working directory, a read-only environment, and Delete. Cancel writes
+ * The workspace edit form (iOS AgentSettingsSheet / AgentFormContent), in the sections of the web's Settings page: Machines,
+ * General (name, working directory), Landing, Sessions (effort), SubAgents, Agent environment (instructions, a read-only
+ * environment) and Danger zone (Disable workspace, Delete). Cancel writes
  * nothing; Done saves only when something changed and the name is not blank. Blank instructions or path
  * mean "unchanged", as on iOS and the web.
  */
@@ -125,9 +127,20 @@ fun WorkspaceSettings(api: ManagementApi, workspaceId: String?, revision: Long, 
             TextButton(onClick = ::commit, enabled = !saving) { Text("Done") }
         }
         failure?.let { Text(it, color = Ink.red, style = MaterialTheme.typography.labelMedium) }
-        FormSection {
+        // The sections of the workspace's Settings page, in its order (board docs/mocks/workspace-settings-redesign): Machines,
+        // General, Landing, Sessions, SubAgents, Agent environment and Danger zone.
+        // A workspace with attached machines (docs/workspace-machines-design.md §9.3) manages where it runs here, and no longer by one path.
+        val attached = saved["machines"] is JsonArray
+        if (attached) WorkspaceMachinesPanel(api, id, saved.text("name"), revision,
+            openAdd = io.orbitd.android.cards.LocalSettingsAnchor.current == io.orbitd.android.composer.ADD_MACHINE_ANCHOR, changed = changed)
+        FormSection("General") {
             OutlinedTextField(name, { name = it }, Modifier.fillMaxWidth().padding(vertical = 6.dp), label = { Text("Name") },
                 placeholder = { Text("e.g. tea-cli builder") }, singleLine = true)
+            if (!attached) OutlinedTextField(workDir, { workDir = it }, Modifier.fillMaxWidth().padding(vertical = 6.dp),
+                label = { Text("Working directory") }, placeholder = { Text("/path/to/project on the runner (optional)") }, singleLine = true)
+        }
+        WorkspaceLandingSetting(api, id, saved, open, changed) { failure = personalFailure(it) }
+        FormSection("Sessions") {
             var expanded by remember { mutableStateOf(false) }
             Box {
                 Row(Modifier.fillMaxWidth().clickable(role = Role.DropdownList) { expanded = true }.padding(vertical = 12.dp)) {
@@ -140,35 +153,37 @@ fun WorkspaceSettings(api: ManagementApi, workspaceId: String?, revision: Long, 
                     }
                 }
             }
-            HorizontalDivider()
-            Row(Modifier.fillMaxWidth().toggleable(enabled, role = Role.Switch) { enabled = it }.padding(vertical = 8.dp), verticalAlignment = Alignment.CenterVertically) {
-                Text("Enabled", Modifier.weight(1f)); Switch(checked = enabled, onCheckedChange = null)
-            }
-        }
-        // A workspace with attached machines (docs/workspace-machines-design.md §9.3) manages where it runs here, and no longer by one path.
-        val attached = saved["machines"] is JsonArray
-        if (attached) WorkspaceMachinesPanel(api, id, saved.text("name"), revision,
-            openAdd = io.orbitd.android.cards.LocalSettingsAnchor.current == io.orbitd.android.composer.ADD_MACHINE_ANCHOR, changed = changed)
-        WorkspaceLandingSetting(api, id, saved, open, changed) { failure = personalFailure(it) }
-        FormSection("Instructions") {
-            OutlinedTextField(instructions, { instructions = it }, Modifier.fillMaxWidth().heightIn(min = 90.dp).padding(vertical = 6.dp))
-            Text("Added to every run's runtime instructions (optional).", style = MaterialTheme.typography.labelMedium, color = Ink.muted)
-        }
-        if (saved["machines"] !is JsonArray) FormSection("Working directory") {
-            OutlinedTextField(workDir, { workDir = it }, Modifier.fillMaxWidth().padding(vertical = 6.dp), label = { Text("Path") },
-                placeholder = { Text("/path/to/project on the runner (optional)") }, singleLine = true)
         }
         SubagentsSection(api, subagentsEnabled, { subagentsEnabled = it }, workflowsEnabled, { workflowsEnabled = it })
-        val env = (saved["env"] as? JsonObject)?.entries?.sortedBy { it.key }.orEmpty()
-        if (env.isNotEmpty()) FormSection("Environment") {
-            env.forEach { (key, value) ->
-                Row(Modifier.fillMaxWidth().padding(vertical = 6.dp)) {
-                    Text(key, Modifier.weight(1f)); SelectionContainer { Text((value as? JsonPrimitive)?.contentOrNull.orEmpty(), color = Ink.muted) }
+        FormSection("Agent environment") {
+            Text("Instructions", Modifier.padding(top = 8.dp))
+            OutlinedTextField(instructions, { instructions = it }, Modifier.fillMaxWidth().heightIn(min = 90.dp).padding(vertical = 6.dp))
+            Text("Added to every run's runtime instructions (optional).", Modifier.padding(bottom = 8.dp),
+                style = MaterialTheme.typography.labelMedium, color = Ink.muted)
+            val env = (saved["env"] as? JsonObject)?.entries?.sortedBy { it.key }.orEmpty()
+            if (env.isNotEmpty()) {
+                HorizontalDivider()
+                env.forEach { (key, value) ->
+                    Row(Modifier.fillMaxWidth().padding(vertical = 6.dp)) {
+                        Text(key, Modifier.weight(1f)); SelectionContainer { Text((value as? JsonPrimitive)?.contentOrNull.orEmpty(), color = Ink.muted) }
+                    }
                 }
+                Text("Env editing is coming in a follow-up.", Modifier.padding(bottom = 8.dp), style = MaterialTheme.typography.labelMedium,
+                    color = Ink.muted)
             }
-            Text("Env editing is coming in a follow-up.", style = MaterialTheme.typography.labelMedium, color = Ink.muted)
         }
-        FormSection {
+        FormSection("Danger zone", headerColor = Ink.red) {
+            // The working copy's Enabled, read the other way round as the web's Danger zone switch.
+            Row(Modifier.fillMaxWidth().toggleable(!enabled, role = Role.Switch) { enabled = !it }.padding(vertical = 8.dp),
+                verticalAlignment = Alignment.CenterVertically) {
+                Column(Modifier.weight(1f), verticalArrangement = Arrangement.spacedBy(3.dp)) {
+                    Text("Disable workspace")
+                    Text("Park it: no new sessions start here until you turn it back on.", style = MaterialTheme.typography.labelMedium,
+                        color = Ink.muted)
+                }
+                Switch(checked = !enabled, onCheckedChange = null)
+            }
+            HorizontalDivider()
             TextButton(onClick = { confirmingDelete = true }, enabled = !saving) { Text("Delete agent", color = Ink.red) }
         }
         Spacer(Modifier.height(48.dp))

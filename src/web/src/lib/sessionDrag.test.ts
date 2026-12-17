@@ -6,6 +6,7 @@ import {
   dragEdgeScrollStep,
   folderDropVerdict,
   sessionRowDraggable,
+  workspaceDropTakes,
 } from './sessionDrag';
 
 const known = new Set(['release', 'wiki']);
@@ -74,6 +75,19 @@ describe('sessionRowDraggable', () => {
     expect(sessionRowDraggable({}, { ...canDrag, dropTargets: false })).toBe(false);
     expect(sessionRowDraggable({}, { ...canDrag, touch: true })).toBe(false);
     expect(sessionRowDraggable({}, { ...canDrag, renaming: true })).toBe(false);
+  });
+});
+
+describe('workspaceDropTakes', () => {
+  it('takes one session from another workspace', () => {
+    expect(workspaceDropTakes(loose, 'w2')).toBe(true);
+    expect(workspaceDropTakes(inRelease, 'w2')).toBe(true);
+  });
+
+  it('leaves the session’s own workspace, rows picked together and no drag at all', () => {
+    expect(workspaceDropTakes(loose, 'w1')).toBe(false);
+    expect(workspaceDropTakes({ ...loose, with: [loose, inRelease] }, 'w2')).toBe(false);
+    expect(workspaceDropTakes(null, 'w2')).toBe(false);
   });
 });
 

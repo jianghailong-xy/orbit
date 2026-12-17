@@ -58,8 +58,8 @@ func TestMountBounds(t *testing.T) {
 	t.Run("shared filesystem floor", func(t *testing.T) {
 		runner := NewRunnerLimits(nil)
 		space := func() (uint64, uint64, error) { return 20 << 30, floorMinBytes + entryBytes, nil }
-		a := daemon(t, Config{Runner: runner, space: space})
-		b := daemon(t, Config{Runner: runner, space: space})
+		a := daemon(t, Config{Runner: runner, Space: space})
+		b := daemon(t, Config{Runner: runner, Space: space})
 		a.ask(OpCreate, RequestBody{Name: "a", Mode: 0644}, OK)
 		b.ask(OpCreate, RequestBody{Name: "b", Mode: 0644}, ENOSPC)
 	})

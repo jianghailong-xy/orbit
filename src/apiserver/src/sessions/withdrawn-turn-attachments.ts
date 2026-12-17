@@ -1,14 +1,10 @@
 import type { Prisma } from '@prisma/client';
-import type { TransactionSurface } from '../common/prisma-transaction-surface';
-
-export type WithdrawTurnsTransaction = TransactionSurface<{
-  conversationTurn: ['findMany', 'deleteMany'];
-  attachment: ['findMany', 'updateMany'];
-}>;
+import { clearWithdrawnPreview } from './withdrawn-turn-preview';
 
 /**
  * Delete turns a person took back before anything ran them — a queued or held message withdrawn, a
- * steer dropped unread, the queue Stop empties — keeping their files on the session.
+ * steer dropped unread, the queue Stop empties — keeping their files on the session, and taking their
+ * words off the session's row (withdrawn-turn-preview.ts).
  *
  * An attachment is deleted with its turn (`Attachment.turn`, onDelete: Cascade). Every client hands
  * a withdrawn message's words AND files back to the composer, and the files are staged by id, so a
@@ -20,10 +16,11 @@ export type WithdrawTurnsTransaction = TransactionSurface<{
  * took it in between) gets its files back. Answers how many turns were deleted.
  */
 export async function deleteTurnsKeepingAttachments(
-  tx: WithdrawTurnsTransaction,
-  where: Prisma.ConversationTurnWhereInput,
+  tx: Prisma.TransactionClient,
+  where: Prisma.ConversationTurnWhereInput & { sessionId: string },
 ): Promise<number> {
-  const ids = (await tx.conversationTurn.findMany({ where, select: { id: true } })).map((t) => t.id);
+  const turns = await tx.conversationTurn.findMany({ where, select: { id: true, content: true, displayPrompt: true } });
+  const ids = turns.map((t) => t.id);
   const files =
     ids.length > 0 ? await tx.attachment.findMany({ where: { turnId: { in: ids } }, select: { id: true, turnId: true } }) : [];
   if (files.length > 0) {
@@ -37,5 +34,6 @@ export async function deleteTurnsKeepingAttachments(
       if (theirs.length > 0) await tx.attachment.updateMany({ where: { id: { in: theirs }, turnId: null }, data: { turnId: id } });
     }
   }
+  if (count > 0) await clearWithdrawnPreview(tx, where.sessionId, turns);
   return count;
 }

@@ -3,11 +3,10 @@ import { useEffect, useMemo, useRef, useState, type ReactNode } from 'react';
 import { useQuery, useQueryClient } from '@tanstack/react-query';
 import remarkGfm from 'remark-gfm';
 import hljs from 'highlight.js/lib/common';
-import { DownloadOutlined, FolderOutlined, InfoCircleOutlined, LinkOutlined } from '@ant-design/icons';
+import { DownloadOutlined, FileOutlined, FolderOutlined, LinkOutlined } from '@ant-design/icons';
 import Markdown from '../Markdown';
 import { Button } from '../ui/Button';
 import { ImagePreview, type ImagePreviewAction } from '../ui/ImagePreview';
-import { OverlayScope } from '../ui/Overlay';
 import {
   codeLanguage,
   downloadDriveFile,
@@ -45,7 +44,7 @@ export function viewerOriginOf(element: Element | null): ViewerOrigin {
 
 /**
  * A file the viewer can show: a picture, video, Markdown, PDF, web page, or text or code (board drive-file-viewer 01 ②).
- * A press on one opens it in the viewer rather than in the details pane, which is left to files with no preview.
+ * A session's file cards open these in place and any other file on the Drive page, where the viewer opens it too.
  */
 export const isViewableDriveEntry = (entry: DriveEntry) => entry.kind === 'FILE' && hasPreview(entry.name);
 
@@ -53,7 +52,8 @@ export const isViewableDriveEntry = (entry: DriveEntry) => entry.kind === 'FILE'
 const pictureKey = (file: DriveEntry) => `${file.id}:${file.currentVersionId}:${file.seq}`;
 
 /** Read as text (Markdown, web pages, text and code) rather than as whole bytes. */
-const readsAsText = (file: DriveEntry) => pictureType(file.name) == null && !isPdf(file.name) && !isVideo(file.name);
+const readsAsText = (file: DriveEntry) =>
+  hasPreview(file.name) && pictureType(file.name) == null && !isPdf(file.name) && !isVideo(file.name);
 
 /** Download a file (or one version) through the browser's own download; a failure is said in a toast. */
 export async function downloadDriveEntry(
@@ -123,8 +123,8 @@ function usePreviewBlobUrls(files: readonly DriveEntry[], current: number) {
 
 /**
  * The full-window viewer (boards drive-image-preview 01 ③, drive-file-viewer 01 ②③): the transcript's picture viewer,
- * paging a folder's previewable files or showing one file opened in place from a session. A picture is drawn as the
- * transcript draws one; any other file is a page in its place (DocumentPage).
+ * paging a folder's files or showing one file opened in place from a session. A picture is drawn as the
+ * transcript draws one; any other file is a page in its place (DocumentPage), and one with no preview says so there.
  */
 export function DriveViewer({
   files,
@@ -134,7 +134,6 @@ export function DriveViewer({
   onClose,
   onShare,
   onShowInDrive,
-  details,
 }: {
   files: readonly DriveEntry[];
   file: DriveEntry;
@@ -143,13 +142,11 @@ export function DriveViewer({
   onClose: () => void;
   onShare?: () => void;
   onShowInDrive?: () => void;
-  details?: (file: DriveEntry) => ReactNode;
 }) {
   const toast = useToast();
   const client = useQueryClient();
   const current = Math.max(0, files.indexOf(file));
   const { urls, failed } = usePreviewBlobUrls(files, current);
-  const [showDetails, setShowDetails] = useState(false);
   const picture = pictureType(file.name) != null;
   const tooLarge = picture && file.sizeBytes > PICTURE_PREVIEW_BYTES;
   // The text on either side is read ahead, as the pictures are.
@@ -166,17 +163,6 @@ export function DriveViewer({
       onClick: () => void downloadDriveEntry(toast, file.id, file.name),
     },
     ...(onShare ? [{ key: 'share', label: 'Share link…', icon: <LinkOutlined aria-hidden />, onClick: onShare }] : []),
-    ...(details
-      ? [
-          {
-            key: 'details',
-            label: 'Details',
-            icon: <InfoCircleOutlined aria-hidden />,
-            pressed: showDetails,
-            onClick: () => setShowDetails((shown) => !shown),
-          },
-        ]
-      : []),
     ...(onShowInDrive
       ? [
           {
@@ -206,10 +192,10 @@ export function DriveViewer({
             file={file}
             pdfUrl={urls.get(pictureKey(file))}
             pdfFailed={failed.has(pictureKey(file))}
+            onShare={onShare}
           />
         )
       }
-      aside={details && showDetails ? <OverlayScope>{details(file)}</OverlayScope> : undefined}
       caption={
         <div className="files-viewer-caption">
           <div className="files-viewer-name" title={file.name}>{file.name}</div>
@@ -238,9 +224,20 @@ export function DriveViewer({
 
 /**
  * A file other than a picture, in the viewer's stage: a video, rendered Markdown, the browser's PDF viewer, a web page,
- * or text.
+ * or text; or, for a file that is none of these, that it has no preview.
  */
-function DocumentPage({ file, pdfUrl, pdfFailed }: { file: DriveEntry; pdfUrl?: string; pdfFailed: boolean }) {
+function DocumentPage({
+  file,
+  pdfUrl,
+  pdfFailed,
+  onShare,
+}: {
+  file: DriveEntry;
+  pdfUrl?: string;
+  pdfFailed: boolean;
+  onShare?: () => void;
+}) {
+  if (!hasPreview(file.name)) return <NoPreviewPage file={file} onShare={onShare} />;
   if (isVideo(file.name)) return <VideoPage file={file} />;
   if (isMarkdown(file.name)) return <MarkdownPage file={file} />;
   if (isPdf(file.name)) {
@@ -256,6 +253,28 @@ function DocumentPage({ file, pdfUrl, pdfFailed }: { file: DriveEntry; pdfUrl?: 
 /** What stands in a page's place while it loads, or when it can't be shown. */
 function DocumentMessage({ children }: { children: ReactNode }) {
   return <div className="files-doc files-doc-message">{children}</div>;
+}
+
+/** A file of a kind Drive can't show (board drive-file-details 02, C): its name, and what can be done with it. */
+function NoPreviewPage({ file, onShare }: { file: DriveEntry; onShare?: () => void }) {
+  const toast = useToast();
+  return (
+    <div className="files-no-preview">
+      <FileOutlined className="files-no-preview-icon" aria-hidden />
+      <h3>{file.name}</h3>
+      <p>{formatSize(file.sizeBytes)} · No preview for this kind of file</p>
+      <div className="files-no-preview-actions">
+        <Button icon={<DownloadOutlined />} onClick={() => void downloadDriveEntry(toast, file.id, file.name)}>
+          Download
+        </Button>
+        {onShare && (
+          <Button variant="primary" icon={<LinkOutlined />} onClick={onShare}>
+            Share link…
+          </Button>
+        )}
+      </div>
+    </div>
+  );
 }
 
 /**

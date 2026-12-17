@@ -383,8 +383,13 @@ struct ComposerView: View {
     var autoFocus = false
     /// What the empty box says when no reply or machine has its own words: a wiki chat's panel says what to ask.
     var emptyPlaceholder: String? = nil
+    /// The toolbar is `+` and Send alone, with no mode, model, account, gauges or Optimize, and no translation tag
+    /// unless the translator fails: Drive's chat panel (board drive-chat 03 ② ③, the web's SessionComposer `bare`).
+    var bare = false
     /// Chips that lead the attachment row, before the staged files: a wiki chat's page and selection (board 43).
     var leadingAttachments: AnyView? = nil
+    /// Where a new session runs, drawn after the mode (the web's `machinePicker`): the Mac's `ComposerMachinePill`.
+    var machinePicker: AnyView? = nil
     @State private var slashIndex = 0
     @State private var slashDismissed: String?
     /// Measured height of the `/` menu's rows — the floating card is sized from this (see slashMenu).
@@ -543,7 +548,7 @@ struct ComposerView: View {
     /// words typed, and the guess needs the width. Its "unavailable" warning still shows over a guess.
     private var showsTranslationTag: Bool {
         guard SessionTranslation.isOn(app.user), console.composerText.isEmpty else { return false }
-        if offeredSuggestion == nil { return true }
+        if offeredSuggestion == nil && !bare { return true }
         return (SessionTranslation.temporarilyUnavailableUntil(app.user) ?? .distantPast) > Date()
     }
 
@@ -1132,76 +1137,10 @@ struct ComposerView: View {
     private var toolbar: some View {
         HStack(spacing: 8) {
             addMenu
-            modeMenu
-            // Lowest priority, so it is the first thing to give way when the row is full: an
-            // HStack offers every child an equal share of what is left, and a Spacer at the
-            // default priority took one of those shares while the labels beside it truncated.
-            // With room to spare it still takes everything left over.
-            Spacer(minLength: 8).layoutPriority(-1)
-            // No model to show where a first session cannot start yet: the managed default workspace
-            // before its runner was ever ready (`ConsoleModel.managed`), as on the web.
-            modelMenu
-            // A session on an account pool spends one of its accounts at a time: name that account
-            // beside the quota, which is that account's own (web parity — the pool's name is the
-            // model control's provider row, and says nothing about whose quota this is). Beside
-            // the gauge rather than inside the model control's menu: the two read as one pair.
-            if let pool = console.currentPool, let account = console.poolAccount {
-                let help = ProviderPools.accountHelp(pool: pool, account: account)
-                Text(account.member.label)
-                    .foregroundStyle(.secondary)
-                    .lineLimit(1)
-                    .frame(maxWidth: 140)
-                    .help(help)
-                    .accessibilityLabel(help)
-            }
-            // Which of the runner's Codex or Claude accounts this quota is, named in the gauge's
-            // detail rather than beside it, where a phone's footer has no room for an email (web
-            // parity).
-            let plan = console.planUsage.map { usage in
-                FooterPlanUsage(usage: usage, model: console.modelID,
-                                account: (console.accountLabel ?? console.poolAccountLabel).map {
-                                    PlanUsageAccount(label: $0, note: console.accountNote)
-                                }, resetConsole: console,
-                                onSignIn: {
-                                    if let rid = console.runnerID { app.route(to: .runner(rid)) }
-                                })
-            }
-            let showsContext = !(console.engine == "opencode" && console.modelID.isEmpty)
-            if let plan {
-                // On a phone the context gauge carries this bar in its own button (below).
-                PlanUsageIndicator(plan: plan, foldsIntoContext: showsContext)
-            }
-            // Context stays visible even before the first turn reports tokens — a New Session
-            // reads 0%. Rightmost gauge, next to Send.
-            if showsContext {
-                ContextWindowIndicator(tokens: console.state.contextTokens ?? 0,
-                                       reportedWindow: console.state.contextWindow,
-                                       model: console.modelID, provider: console.provider,
-                                       modelCatalog: console.modelCatalog,
-                                       configured: console.configuredProviders,
-                                       unavailable: console.engine == CursorRuntime.engine
-                                           ? CursorRuntime.contextUnavailable : nil,
-                                       modelLine: console.engine == CursorRuntime.engine ? cursorModelLine : nil,
-                                       actions: contextActions, plan: plan)
-                #if os(macOS)
-                // The Mac gauge carries the web's own 6pt chip padding, so the toolbar's 8pt
-                // spacing would leave it 4pt further from Send than the web's 4px gap.
-                .padding(.trailing, -4)
-                // The web's model chip keeps 8px of its own padding after the effort, then the 4px
-                // gap and the gauge's 6: 18pt from "Default" to the ring. The Mac's chip draws no
-                // padding, so the toolbar's 8 and the gauge's 6 left 13; the 5 it lacks go here.
-                .padding(.leading, 5)
-                #endif
-            }
-            // Frame 2: ✦ Optimize beside Send once there is a draft; frame 3: busy, it cancels.
-            if showsOptimize {
-                PromptOptimizeButton(busy: console.promptOptimizer.isOptimizing) { console.optimizePrompt() }
-                    #if os(macOS)
-                    .keyboardShortcut("o", modifiers: [.command, .shift])
-                    #endif
-                    // Below the model control's 1: the model is offered its room first, so on a full
-                    // phone footer Optimize folds to ✦ before the model gives up its effort or name.
-                    .layoutPriority(0.5)
+            if bare {
+                Spacer(minLength: 8)
+            } else {
+                fullControls
             }
             sendControls
         }
@@ -1214,11 +1153,89 @@ struct ComposerView: View {
         #else
         .padding(.horizontal, 8)
         .padding(.top, 6)
-        .padding(.bottom, 8)
+        // 5, not 8: the row sits 3pt lower so the 32pt Send disc does not leave it floating (owner, 12-17).
+        .padding(.bottom, 5)
         #endif
         // The toolbar's words are tappable controls, not metadata — list-subtitle size on iOS (15pt)
         // for comfortable targets; macOS keeps the dense web-parity caption.
         .font(.orbitListSubtitle)
+    }
+
+    /// Everything between `+` and Send: the mode, the model, the account, the gauges and Optimize.
+    @ViewBuilder
+    private var fullControls: some View {
+        modeMenu
+        if let machinePicker { machinePicker }
+        // Lowest priority, so it is the first thing to give way when the row is full: an
+        // HStack offers every child an equal share of what is left, and a Spacer at the
+        // default priority took one of those shares while the labels beside it truncated.
+        // With room to spare it still takes everything left over.
+        Spacer(minLength: 8).layoutPriority(-1)
+        // No model to show where a first session cannot start yet: the managed default workspace
+        // before its runner was ever ready (`ConsoleModel.managed`), as on the web.
+        modelMenu
+        // A session on an account pool spends one of its accounts at a time: name that account
+        // beside the quota, which is that account's own (web parity — the pool's name is the
+        // model control's provider row, and says nothing about whose quota this is). Beside
+        // the gauge rather than inside the model control's menu: the two read as one pair.
+        if let pool = console.currentPool, let account = console.poolAccount {
+            let help = ProviderPools.accountHelp(pool: pool, account: account)
+            Text(account.member.label)
+                .foregroundStyle(.secondary)
+                .lineLimit(1)
+                .frame(maxWidth: 140)
+                .help(help)
+                .accessibilityLabel(help)
+        }
+        // Which of the runner's Codex or Claude accounts this quota is, named in the gauge's
+        // detail rather than beside it, where a phone's footer has no room for an email (web
+        // parity).
+        let plan = console.planUsage.map { usage in
+            FooterPlanUsage(usage: usage, model: console.modelID,
+                            account: (console.accountLabel ?? console.poolAccountLabel).map {
+                                PlanUsageAccount(label: $0, note: console.accountNote)
+                            }, resetConsole: console,
+                            onSignIn: {
+                                if let rid = console.runnerID { app.route(to: .runner(rid)) }
+                            })
+        }
+        let showsContext = !((console.engine == "opencode" || console.engine == "pi") && console.modelID.isEmpty)
+        if let plan {
+            // On a phone the context gauge carries this bar in its own button (below).
+            PlanUsageIndicator(plan: plan, foldsIntoContext: showsContext)
+        }
+        // Context stays visible even before the first turn reports tokens — a New Session
+        // reads 0%. Rightmost gauge, next to Send.
+        if showsContext {
+            ContextWindowIndicator(tokens: console.state.contextTokens ?? 0,
+                                   reportedWindow: console.state.contextWindow,
+                                   model: console.modelID, provider: console.provider,
+                                   modelCatalog: console.modelCatalog,
+                                   configured: console.configuredProviders,
+                                   unavailable: console.engine == CursorRuntime.engine
+                                       ? CursorRuntime.contextUnavailable : nil,
+                                   modelLine: console.engine == CursorRuntime.engine ? cursorModelLine : nil,
+                                   actions: contextActions, plan: plan)
+            #if os(macOS)
+            // The Mac gauge carries the web's own 6pt chip padding, so the toolbar's 8pt
+            // spacing would leave it 4pt further from Send than the web's 4px gap.
+            .padding(.trailing, -4)
+            // The web's model chip keeps 8px of its own padding after the effort, then the 4px
+            // gap and the gauge's 6: 18pt from "Default" to the ring. The Mac's chip draws no
+            // padding, so the toolbar's 8 and the gauge's 6 left 13; the 5 it lacks go here.
+            .padding(.leading, 5)
+            #endif
+        }
+        // Frame 2: ✦ Optimize beside Send once there is a draft; frame 3: busy, it cancels.
+        if showsOptimize {
+            PromptOptimizeButton(busy: console.promptOptimizer.isOptimizing) { console.optimizePrompt() }
+                #if os(macOS)
+                .keyboardShortcut("o", modifiers: [.command, .shift])
+                #endif
+                // Below the model control's 1: the model is offered its room first, so on a full
+                // phone footer Optimize folds to ✦ before the model gives up its effort or name.
+                .layoutPriority(0.5)
+        }
     }
 
     /// What the context panel offers this session (boards 01 and 03): Compact where the engine has
@@ -3227,6 +3244,9 @@ private struct GrowingTextEditor: UIViewRepresentable {
         // scrolls within that cap once it's exceeded rather than clipping.
         view.isScrollEnabled = true
         view.placeholderLabel.font = view.font
+        // Follows the text size as the field does, so a smaller `.dynamicTypeSize` around the composer (the iPad's
+        // wiki chat card) shrinks the placeholder with the typed text.
+        view.placeholderLabel.adjustsFontForContentSizeCategory = true
         view.onPasteText = { [weak coordinator = context.coordinator] pasted in
             coordinator?.parent.onPasteText(pasted)
         }
@@ -3327,7 +3347,7 @@ private struct GrowingTextEditor: UIViewRepresentable {
             isApplyingStyling = true
             defer { isApplyingStyling = false }
 
-            let baseFont = UIFont.preferredFont(forTextStyle: .body)
+            let baseFont = UIFont.preferredFont(forTextStyle: .body, compatibleWith: view.traitCollection)
             let chipColor = view.tintColor ?? .systemBlue
             view.chipLayoutManager?.chipColor = chipColor
 
@@ -3439,7 +3459,7 @@ private struct GrowingTextEditor: UIViewRepresentable {
             isApplyingStyling = true
             view.text = updated
             if let placeholderView {
-                let baseFont = UIFont.preferredFont(forTextStyle: .body)
+                let baseFont = UIFont.preferredFont(forTextStyle: .body, compatibleWith: view.traitCollection)
                 let chipColor = placeholderView.tintColor ?? .systemBlue
                 placeholderView.chipLayoutManager?.chipColor = chipColor
                 applyChipAttributes(to: placeholderView, text: updated, refs: parent.refs, font: baseFont, chipColor: chipColor)
@@ -3448,7 +3468,7 @@ private struct GrowingTextEditor: UIViewRepresentable {
             }
             view.selectedRange = NSRange(location: delRange.location, length: 0)
             view.typingAttributes = [
-                .font: UIFont.preferredFont(forTextStyle: .body),
+                .font: UIFont.preferredFont(forTextStyle: .body, compatibleWith: view.traitCollection),
                 .foregroundColor: UIColor.label,
             ]
             isApplyingStyling = false
@@ -3468,7 +3488,7 @@ private struct GrowingTextEditor: UIViewRepresentable {
             if !composing, let placeholderView = view as? PlaceholderTextView, !parent.refs.isEmpty {
                 isApplyingStyling = true
                 let sel = view.selectedRange
-                let baseFont = UIFont.preferredFont(forTextStyle: .body)
+                let baseFont = UIFont.preferredFont(forTextStyle: .body, compatibleWith: view.traitCollection)
                 let chipColor = placeholderView.tintColor ?? .systemBlue
                 placeholderView.chipLayoutManager?.chipColor = chipColor
                 applyChipAttributes(to: placeholderView, text: current, refs: parent.refs, font: baseFont, chipColor: chipColor)

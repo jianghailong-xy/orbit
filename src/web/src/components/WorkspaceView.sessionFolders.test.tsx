@@ -907,10 +907,10 @@ describe('dragging a row onto a folder', { timeout: 60_000 }, () => {
     await until(() => expect(document.body.textContent).toContain('Moved out of “Release”'));
   });
 
-  it('draws no row draggable where there is nowhere to drop it', async () => {
+  it('draws rows draggable on a list with no folders: the sidebar’s other workspaces take them', async () => {
     folders = [ELSEWHERE];
     await mount(`/sessions/${LOOSE.id}`, () => expect(sessionTitles()).toHaveLength(4));
-    expect(mounted().querySelector('.session-row[draggable]')).toBeNull();
+    expect(listRow('Loose one').getAttribute('draggable')).toBe('true');
   });
 
   it('scrolls the list while the drag is held near its bottom edge', async () => {

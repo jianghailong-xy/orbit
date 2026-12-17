@@ -288,7 +288,7 @@ export const DSH_PERMISSION_MODES: readonly PermissionMode[] = [
  * (docs/cursor-runtime-contract.md §5.4, §16.5). In every mode a write inside the workspace runs
  * without asking. Accept Edits is its default allowlist, with commands, MCP tools and web fetches
  * asking through Orbit's card; Plan adds Cursor's own plan mode and Orbit refuses every request; Auto
- * is Orbit's own review of each request (the runner allows a routine command, the rest go to the
+ * is Orbit's own review of each request (the runner allows a shell command itself, the rest go to the
  * card); Don't Ask refuses every request too; Bypass is `--force`. Default (ask before an edit) cannot
  * be kept, so it is refused (D6).
  */
@@ -308,6 +308,22 @@ export const CURSOR_DEFAULT_PERMISSION_MODE = PermissionMode.ACCEPT_EDITS;
 export const GROK_PERMISSION_MODES: readonly PermissionMode[] = [
   PermissionMode.DEFAULT, PermissionMode.ACCEPT_EDITS, PermissionMode.AUTO,
   PermissionMode.DONT_ASK, PermissionMode.BYPASS, PermissionMode.PLAN,
+];
+
+/**
+ * The permission modes PI (`@earendil-works/pi-coding-agent`) can enforce through Orbit's fail-closed
+ * `orbit-gate.ts` extension (docs/pi-runtime-contract.md §3–§4): every built-in tool (`read`, `write`,
+ * `edit`, `bash`), `builtin:mcp` tool, and `codemode` outer + inner call is intercepted by `tool_call`,
+ * and `bash` runs through a scrubbed `spawnHook` wrapped with Orbit's sandbox (`bwrap`). All six modes
+ * are enforceable, and PI runs cleanly as root without Claude Code's root refusal.
+ */
+export const PI_PERMISSION_MODES: readonly PermissionMode[] = [
+  PermissionMode.DEFAULT,
+  PermissionMode.ACCEPT_EDITS,
+  PermissionMode.PLAN,
+  PermissionMode.AUTO,
+  PermissionMode.DONT_ASK,
+  PermissionMode.BYPASS,
 ];
 
 /** Normalized run-event types streamed from runner → control plane → UI. */
@@ -526,6 +542,9 @@ export enum AgentProvider {
    *  Migration 0426 moved any configured provider, pool or retired name that held the slug aside. */
   CURSOR = 'cursor',
   GROK = 'grok',
+  /** PI CLI (`@earendil-works/pi-coding-agent`), driven headless over `--mode rpc`; see docs/pi-runtime-contract.md.
+   *  Migration 2304 moved any configured provider, pool or retired name that held the slug aside. */
+  PI = 'pi',
 }
 
 // ── Agent-First Landing (docs/design/agent-first-landing.md §6, §7, §10.1) ────────────────────

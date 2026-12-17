@@ -1972,7 +1972,7 @@ def build_ds0():
     bundle.json('scenarios.json', {
         'cases': [
             {'case': 'signed out', 'how': 'A fresh install (or Sign out) shows the login page; set the server to the '
-                                          'fixture with the Server dialog (triple-tap the logo).'},
+                                          'fixture with the Server dialog (double-tap the logo).'},
             {'case': 'first sign-in', 'how': 'Sign in as member@ds0.orbit.test: an empty account (no workspace, '
                                              'session, task, project, wiki space or watch; the seven system tags).'},
             {'case': 'valid cache', 'how': 'Sign in, let the directory load, force-stop the app, then POST /__control '

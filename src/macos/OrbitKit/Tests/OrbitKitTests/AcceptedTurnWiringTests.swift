@@ -88,10 +88,11 @@ final class AcceptedTurnWiringTests: XCTestCase {
                                           to: "case .assistant(let b):"))
         let rowIndex = try XCTUnwrap(user.firstIndex { $0.contains("UserTurnRow(") })
         XCTAssertEqual(user.filter { $0.contains("UserTurnRow(") }.count, 1)
-        XCTAssertEqual(Array(user[rowIndex..<min(rowIndex + 3, user.count)]), [
+        XCTAssertEqual(Array(user[rowIndex..<min(rowIndex + 4, user.count)]), [
             "UserTurnRow(bubble: b, steer: steerControls(b), putBack: putBack(b),",
             "revealItemCard: { console?.revealOpenItemCard($0) ?? false },",
-            "sandboxLookup: { console?.sessionSandbox(id: $0) })",
+            "sandboxLookup: { console?.sessionSandbox(id: $0) },",
+            "revealSandbox: { console?.revealSandbox($0) })",
         ], "the transcript's user row is handed queued controls, so the accepted head would offer a Cancel")
     }
 }

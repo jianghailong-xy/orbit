@@ -478,7 +478,17 @@ func (c *mountCache) put(p mountPath, e mountProtoEntry, mark, echo bool) *mount
 	if n != nil && n.local {
 		return n
 	}
-	if n != nil && (n.Type != e.Type || n.Kind != e.Kind || (n.Gen.ID != e.Gen.ID && n.Gen.ID != (mountFileID{}))) {
+	if n != nil && n.localParent {
+		// The kernel keeps this name for the whole mount (localEntryValid), so it changes in place. The place of a
+		// local directory stays a directory, as addLocals makes it, whatever the runner holds there.
+		if e.Type != objTypeDir || e.Kind != entryServed {
+			return n
+		}
+		if n.Gen.ID != e.Gen.ID && n.Gen.ID != (mountFileID{}) {
+			c.vacate(n)
+		}
+	}
+	if n != nil && !n.localParent && (n.Type != e.Type || n.Kind != e.Kind || (n.Gen.ID != e.Gen.ID && n.Gen.ID != (mountFileID{}))) {
 		c.remove(n)
 		n = nil
 	}
@@ -501,6 +511,9 @@ func (c *mountCache) put(p mountPath, e mountProtoEntry, mark, echo bool) *mount
 		c.indexAlias(n)
 	} else {
 		if extra := nodeBytes(e) - nodeBytes(n.mountProtoEntry); extra > 0 && !c.room(extra, n) {
+			if n.localParent {
+				return n
+			}
 			c.remove(n)
 			parent.partial = true
 			parent.evictions++
@@ -515,7 +528,10 @@ func (c *mountCache) put(p mountPath, e mountProtoEntry, mark, echo bool) *mount
 func (c *mountCache) applyChange(ch changeItem) {
 	if ch.Kind == 3 {
 		c.forgetTrust(ch.Path)
-		if n := c.find(ch.Path); n != nil && !n.local {
+		if n := c.find(ch.Path); n != nil && n.localParent {
+			c.vacate(n)
+			c.update(n, dirEntry(n.Name), false, false)
+		} else if n != nil && !n.local {
 			c.remove(n)
 		}
 		return
@@ -532,6 +548,23 @@ func (c *mountCache) applyChange(ch changeItem) {
 			c.update(alias, e, ch.MayChanged, true)
 		}
 	}
+}
+
+// vacate empties an ancestor of a local directory whose directory on the runner is gone or another one: what was in
+// it goes, except the places of local directories, and the ancestors among those become placeholders as addLocals
+// makes them. The node itself keeps its identity, which the kernel holds for the whole mount (localEntryValid).
+func (c *mountCache) vacate(n *mountNode) {
+	for _, ch := range n.children {
+		switch {
+		case ch.local:
+		case ch.localParent:
+			c.vacate(ch)
+			c.update(ch, dirEntry(ch.Name), false, false)
+		default:
+			c.remove(ch)
+		}
+	}
+	n.listed, n.partial = false, false
 }
 
 func (c *mountCache) addLocals(locals []mountPath) {

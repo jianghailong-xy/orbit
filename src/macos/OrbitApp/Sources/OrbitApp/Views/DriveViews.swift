@@ -8,7 +8,8 @@ import UniformTypeIdentifiers
 import OrbitKit
 
 // Drive on the Mac (board docs/mocks/drive/03-mac.png; 01-ios.png for what it does not draw): a Finder-like
-// list with an inspector, the Share Link sheet with the secret warning, and the toolbar's uploads ring and popover
+// list whose files open in the full-window viewer (docs/mocks/drive-file-details 02, C), the Share Link sheet with the
+// secret warning, and the toolbar's uploads ring and popover
 // with the agents' directory syncs. Storage and Trash are Settings → Storage's (docs/mocks/drive-mac-android-files-native
 // ③): the web's pill beside the title opens it from 90% full. The words are OrbitKit's `DriveLogic`; the reads and
 // writes are `DriveModel`'s.
@@ -29,19 +30,6 @@ struct DriveContentColumn: View {
     }
 }
 
-/// The right column: the inspector.
-struct DriveDetailColumn: View {
-    @Environment(AppModel.self) private var app
-
-    var body: some View {
-        if let model = app.drive {
-            DriveInspector(model: model)
-        } else {
-            Color.clear
-        }
-    }
-}
-
 // MARK: - the list
 
 private struct DriveListColumn: View {
@@ -49,8 +37,6 @@ private struct DriveListColumn: View {
     @Environment(\.macSidebarCollapsed) private var macSidebarCollapsed
     @Environment(\.macWindowFullScreen) private var macWindowFullScreen
     @Bindable var model: DriveModel
-    /// The details overlaid on the list were closed (✕ or Esc) for this selection; the selection stays.
-    @State private var overlayClosedFor: Set<String>?
     @State private var renaming: String?
     @State private var renameText = ""
     @State private var moving: [String]?
@@ -100,43 +86,18 @@ private struct DriveListColumn: View {
         .frame(minWidth: 0, maxWidth: .infinity)
         .onGeometryChange(for: CGFloat.self, of: { $0.size.width }) { paneWidth = $0 }
         .onGeometryChange(for: CGFloat.self, of: { $0.frame(in: .global).maxX }) { paneMaxX = $0 }
-        // While the Drive chat holds the third column, a file's details overlay the list's right side (board
-        // drive-chat 02 ③): 280 wide, with a shadow, closed by ✕ or Esc with the selection kept; never for a
-        // multiple selection, and at 1760 or wider they stand beside the chat instead (`DriveChatColumn`).
-        .overlay(alignment: .trailing) {
-            if overlaysDetails {
-                MacRightSidebarOverlay(width: 280, onDismiss: { overlayClosedFor = model.selection }) {
-                    DriveInspector(model: model)
-                        .overlay(alignment: .topTrailing) {
-                            Button { overlayClosedFor = model.selection } label: {
-                                Image(systemName: "xmark").font(.orbitLabel.weight(.semibold)).foregroundStyle(.secondary)
-                                    .frame(width: 22, height: 22)
-                            }
-                            .buttonStyle(.plain)
-                            // Esc closes the video viewer first while it is open over this.
-                            .keyboardShortcut(model.viewing == nil ? .cancelAction : nil)
-                            .help("Close")
-                            .padding(6)
-                        }
-                }
-                .padding(OrbitTokens.Space.panelGap)
-                .transition(.move(edge: .trailing).combined(with: .opacity))
-                .accessibilityIdentifier("drive-details-overlay")
-            }
-        }
         .onChange(of: model.selection) { _, selection in
-            if overlayClosedFor != selection { overlayClosedFor = nil }
-            // A plain click opens a folder, or a file with a preview in the viewer, as the web's; a drag, a ⇧ or ⌘
+            // A plain click opens a folder, or a file in the viewer, as the web's; a drag, a ⇧ or ⌘
             // click, or the arrow keys only select.
             if selection.count == 1, let id = selection.first,
                let entry = model.rows.first(where: { $0.id == id }) {
                 if entry.isFolder {
                     clickToPlay.armed { model.open(folder: entry.id) }
-                } else if DriveLogic.isViewable(entry) {
+                } else {
                     clickToPlay.armed { model.view(entry) }
                 }
             }
-            // A row's details open: its mark is seen.
+            // A row picked: its mark is seen.
             if selection.count == 1, let id = selection.first { app.driveChat?.opened(id) }
         }
         .onChange(of: visibleMarkKeys, initial: true) { _, keys in
@@ -169,7 +130,7 @@ private struct DriveListColumn: View {
             DriveMoveSheet(model: model, ids: request.ids)
         }
         .sheet(item: $sharing) { entry in
-            DriveShareSheet(model: model, entry: entry, moveToCurrent: false)
+            DriveShareSheet(model: model, entry: entry)
         }
         .sheet(item: $syncDetails) { sync in DriveSyncDetailsSheet(model: model, sync: sync) }
         .task { await model.loadUsage() }
@@ -194,15 +155,6 @@ private struct DriveListColumn: View {
         app.driveChat?.mark(entry.id) != nil && !model.selection.contains(entry.id)
     }
 
-    /// A file's details are on screen: the inspector column beside the list, or the details beside or over it while the
-    /// chat is open. The list then leaves Last written by to them, as the web's `no-writer`.
-    private var detailsShown: Bool {
-        guard model.inspected != nil else { return false }
-        guard let chat = app.driveChat, chat.presented else { return true }
-        if chat.asSheet { return false }
-        return overlaysDetails || !DriveChatLogic.detailsOverlay(chatOpen: true, windowWidth: Double(chat.windowWidth))
-    }
-
     private var treeWidth: CGFloat {
         let width = paneWidth > 0 ? CGFloat(DriveLogic.treeWidth(paneWidth: Double(paneWidth))) : 220
         return width == 220 && webNarrowTree ? 196 : width
@@ -217,7 +169,7 @@ private struct DriveListColumn: View {
     }
 
     private var showsWriter: Bool {
-        DriveLogic.showsWriterColumn(listWidth: Double(listWidth), detailsShown: detailsShown, searching: model.searching)
+        DriveLogic.showsWriterColumn(listWidth: Double(listWidth), searching: model.searching)
     }
 
     /// The pointer's row, kept by every cell of it: a table row has no hover of its own.
@@ -225,12 +177,6 @@ private struct DriveListColumn: View {
         Color.clear.contentShape(Rectangle()).onHover { inside in
             if inside { hoveredRow = entry.id } else if hoveredRow == entry.id { hoveredRow = nil }
         }
-    }
-
-    private var overlaysDetails: Bool {
-        guard let chat = app.driveChat, chat.presented, !chat.asSheet, model.selection.count == 1,
-              overlayClosedFor != model.selection else { return false }
-        return DriveChatLogic.detailsOverlay(chatOpen: true, windowWidth: Double(chat.windowWidth))
     }
 
     /// The web's file row is 48 tall; the table adds its own padding around the cell.
@@ -295,7 +241,7 @@ private struct DriveListColumn: View {
             .customizationID("folder")
             .disabledCustomizationBehavior(.all)
             // Size and Modified keep the web's widths (96, 120) with their values to the right; Name takes the rest. Their
-            // minimums stay low: the table's minimum is the window's, and a narrow pane with details must still fit.
+            // minimums stay low: the table's minimum is the window's, and a narrow pane must still fit.
             TableColumn("Size") { entry in
                 Text(DriveLogic.sizeColumn(entry, folderCount: model.folderCounts[entry.id]))
                     .font(.orbitListTitle)
@@ -355,16 +301,13 @@ private struct DriveListColumn: View {
             app.driveChat?.opened(entry.id)
             if entry.isFolder {
                 model.open(folder: entry.id)
-            } else if DriveLogic.isViewable(entry) {
+            } else {
                 model.view(entry)
-            } else if model.searching {
-                model.reveal(entry)
             }
         }
-        // Space plays the selected video, as Quick Look would show it.
+        // Space opens the selected file, as the web's and Quick Look do.
         .onKeyPress(.space) {
-            guard renaming == nil, selectedEntries.count == 1, let entry = selectedEntries.first, entry.isFile,
-                  DriveLogic.isVideo(entry.name) else { return .ignored }
+            guard renaming == nil, selectedEntries.count == 1, let entry = selectedEntries.first, entry.isFile else { return .ignored }
             model.view(entry)
             return .handled
         }
@@ -572,18 +515,13 @@ private struct DriveListColumn: View {
         }
     }
 
-    /// The menu's Open: a folder opens; a video plays in the viewer; another file shows its details (the preview is there), or, from a search, where it lives.
+    /// The menu's Open: a folder opens, a file opens in the viewer.
     private func openFromMenu(_ entry: DriveEntry) {
         app.driveChat?.opened(entry.id)
         if entry.isFolder {
             model.open(folder: entry.id)
-        } else if DriveLogic.isViewable(entry) {
-            model.view(entry)
-        } else if model.searching {
-            model.reveal(entry)
         } else {
-            overlayClosedFor = nil
-            model.selection = [entry.id]
+            model.view(entry)
         }
     }
 
@@ -1151,24 +1089,6 @@ extension View {
     }
 }
 
-/// "You", "An agent on Orbit Cloud", or "Agent in <session>" as a link to that session (rule 6).
-struct DriveWriterLabel: View {
-    let model: DriveModel
-    let writer: DriveWriter
-
-    var body: some View {
-        let name = model.writerName(writer)
-        if let session = DriveLogic.writerSession(writer) {
-            Button(name) { model.openSession?(session) }
-                .buttonStyle(.link)
-                .lineLimit(1)
-                .help("Open the session")
-        } else {
-            Text(name).foregroundStyle(.secondary).lineLimit(1)
-        }
-    }
-}
-
 /// A pie filled to `fraction`, from twelve o'clock: a folder row's sync or upload (docs/mocks/drive-mac-android-files-native ⑤).
 struct DrivePie: Shape {
     var fraction: Double
@@ -1204,249 +1124,19 @@ struct DriveProgressRing: View {
     }
 }
 
-// MARK: - the inspector
+// MARK: - the viewer
 
-private struct DriveInspector: View {
-    let model: DriveModel
-    /// Off in the video viewer's details, where the video plays beside them.
-    var showsPreview = true
-    @State private var sharing: (entry: DriveEntry, moveToCurrent: Bool)?
-
-    var body: some View {
-        Group {
-            if let entry = model.inspected {
-                ScrollView {
-                    VStack(alignment: .leading, spacing: 12) {
-                        if entry.isFile && showsPreview { DrivePreviewBox(model: model, entry: entry) }
-                        VStack(alignment: .leading, spacing: 2) {
-                            Text(entry.name).font(.headline).textSelection(.enabled)
-                            Text(kindLine(entry)).font(.orbitLabel).foregroundStyle(.secondary)
-                        }
-                        facts(entry)
-                        actions(entry)
-                    }
-                    .padding(16)
-                    .frame(maxWidth: .infinity, alignment: .leading)
-                }
-                .task(id: "\(entry.id):\(entry.currentVersionId ?? ""):\(entry.seq)") { await model.inspect(entry) }
-            } else {
-                ContentUnavailableView(model.selection.count > 1 ? DriveLogic.items(model.selection.count) : "No selection",
-                                       systemImage: "doc.text.magnifyingglass",
-                                       description: Text(model.selection.count > 1 ? "" : "Select a file to see it here."))
-            }
-        }
-        .sheet(item: Binding(get: { sharing.map { ShareRequest(entry: $0.entry, moveToCurrent: $0.moveToCurrent) } },
-                             set: { sharing = $0.map { ($0.entry, $0.moveToCurrent) } })) { request in
-            DriveShareSheet(model: model, entry: request.entry, moveToCurrent: request.moveToCurrent)
-        }
-        .accessibilityIdentifier("drive-inspector")
-    }
-
-    private struct ShareRequest: Identifiable {
-        let entry: DriveEntry
-        let moveToCurrent: Bool
-        var id: String { entry.id }
-    }
-
-    private func kindLine(_ entry: DriveEntry) -> String {
-        var line = DriveLogic.kindLine(entry)
-        if case .data(let data)? = model.preview(for: entry),
-           DriveLogic.preview(name: entry.name, size: entry.sizeBytes) == .picture,
-           let rep = NSBitmapImageRep(data: data) {
-            line += " · \(rep.pixelsWide) × \(rep.pixelsHigh)"
-        }
-        return line
-    }
-
-    @ViewBuilder
-    private func facts(_ entry: DriveEntry) -> some View {
-        Grid(alignment: .leadingFirstTextBaseline, horizontalSpacing: 10, verticalSpacing: 6) {
-            GridRow {
-                label("Last written")
-                Text(DriveLogic.formatWhenLong(entry.lastWriter.at ?? entry.mtime))
-            }
-            GridRow {
-                label("By")
-                DriveWriterLabel(model: model, writer: entry.lastWriter)
-            }
-            GridRow {
-                label("Path")
-                Text(DriveLogic.displayPath(model.entryDetails[entry.id]?.path) ?? "…")
-                    .textSelection(.enabled)
-                    .foregroundStyle(.secondary)
-            }
-            if entry.isFile {
-                GridRow {
-                    label("Earlier")
-                    earlier(entry)
-                }
-            }
-            if let link = model.link(of: entry) {
-                GridRow {
-                    label("Shared")
-                    HStack(spacing: 6) {
-                        Text(DriveLogic.sharedLine(link))
-                        if !link.root.pinnedIsCurrent {
-                            Button("Share This Version") { sharing = (entry, true) }.buttonStyle(.link)
-                        }
-                    }
-                }
-            }
-        }
-        .font(.orbitLabel)
-    }
-
-    private func label(_ text: String) -> some View {
-        Text(text).foregroundStyle(.secondary).gridColumnAlignment(.leading)
-    }
-
-    @ViewBuilder
-    private func earlier(_ entry: DriveEntry) -> some View {
-        let versions = model.earlierVersions(of: entry)
-        if versions.isEmpty {
-            Text(DriveLogic.earlierVersions(0))
-        } else {
-            Menu(DriveLogic.earlierVersions(versions.count)) {
-                ForEach(versions) { version in
-                    Menu("\(DriveLogic.formatWhenLong(version.createdAt)) · \(DriveLogic.formatSize(version.sizeBytes)) · \(model.writerName(version.writer))") {
-                        Button("Restore as Current") { Task { await model.restoreVersion(version, asCopy: false) } }
-                        Button("Restore as Copy") { Task { await model.restoreVersion(version, asCopy: true) } }
-                        Button("Download") { Task { await model.download(entry, version: version) } }
-                    }
-                }
-            }
-            .menuStyle(.borderlessButton)
-            .fixedSize()
-        }
-    }
-
-    @ViewBuilder
-    private func actions(_ entry: DriveEntry) -> some View {
-        HStack {
-            if entry.isFile {
-                Button("Download") { Task { await model.download(entry) } }
-                Button("Share Link…") { sharing = (entry, false) }
-                    .buttonStyle(.borderedProminent)
-            } else {
-                Button("Open") { model.open(folder: entry.id) }
-            }
-        }
-        .controlSize(.small)
-    }
-}
-
-/// A picture drawn, a Markdown file rendered as the phone renders it (01-ios frame 5), text as it is written.
-private struct DrivePreviewBox: View {
-    let model: DriveModel
-    let entry: DriveEntry
-
-    var body: some View {
-        let kind = DriveLogic.preview(name: entry.name, size: entry.sizeBytes)
-        Group {
-            if kind == .video, DriveLogic.playsHere(entry.name) {
-                // The video plays in the full-window viewer; here, the button that opens it.
-                Button { model.view(entry) } label: {
-                    Image(systemName: "play.circle.fill")
-                        .font(.orbitViewerPlayGlyph)
-                        .foregroundStyle(.white.opacity(0.9))
-                        .frame(maxWidth: .infinity)
-                        .frame(height: 140)
-                        .background(Color.black, in: RoundedRectangle(cornerRadius: 8))
-                        .contentShape(Rectangle())
-                }
-                .buttonStyle(.plain)
-                .help("Play")
-                .accessibilityLabel("Play")
-                .accessibilityIdentifier("drive-video-play")
-            } else if kind == .video {
-                DriveVideoBox(model: model, entry: entry).id("\(entry.id):\(entry.currentVersionId ?? "")")
-            } else {
-            switch model.preview(for: entry) {
-            case .data(let data)?:
-                content(kind, data)
-            case .failed?:
-                placeholder("Couldn't load the preview.")
-            case .loading?:
-                ProgressView().frame(maxWidth: .infinity, minHeight: 120)
-            case nil:
-                if kind == .none { icon } else { ProgressView().frame(maxWidth: .infinity, minHeight: 120) }
-            }
-            }
-        }
-        .accessibilityIdentifier("drive-preview")
-    }
-
-    @ViewBuilder
-    private func content(_ kind: DriveLogic.Preview, _ data: Data) -> some View {
-        switch kind {
-        case .picture:
-            if let image = NSImage(data: data) {
-                Image(nsImage: image)
-                    .resizable()
-                    .scaledToFit()
-                    .frame(maxWidth: .infinity, maxHeight: 240)
-                    .background(Color.black.opacity(0.85), in: RoundedRectangle(cornerRadius: 8))
-                    .clipShape(RoundedRectangle(cornerRadius: 8))
-            } else {
-                placeholder("Couldn't load the preview.")
-            }
-        case .markdown:
-            ScrollView {
-                MarkdownView(source: String(decoding: data, as: UTF8.self))
-                    .padding(12)
-                    .frame(maxWidth: .infinity, alignment: .leading)
-            }
-            .frame(maxHeight: 420)
-            .background(.background, in: RoundedRectangle(cornerRadius: 8))
-            .overlay(RoundedRectangle(cornerRadius: 8).strokeBorder(.separator))
-        case .html:
-            HTMLPreviewWebView(html: String(decoding: data, as: UTF8.self), allowsScripts: false)
-                .frame(maxWidth: .infinity, minHeight: 280, maxHeight: 360)
-                .clipShape(RoundedRectangle(cornerRadius: 8))
-                .overlay(RoundedRectangle(cornerRadius: 8).strokeBorder(.separator))
-        case .text:
-            ScrollView {
-                Text(model.previewText(for: entry, data: data))
-                    .font(.orbitMono)
-                    .textSelection(.enabled)
-                    .multilineTextAlignment(.leading)
-                    .padding(10)
-                    .frame(maxWidth: .infinity, alignment: .topLeading)
-            }
-            .frame(maxHeight: 320)
-            .background(.background, in: RoundedRectangle(cornerRadius: 8))
-            .overlay(RoundedRectangle(cornerRadius: 8).strokeBorder(.separator))
-        case .pdf, .video, .none:
-            icon
-        }
-    }
-
-    private var icon: some View {
-        Image(systemName: DriveLogic.systemImage(entry))
-            .font(.orbitHeroGlyph)
-            .foregroundStyle(.secondary)
-            .frame(maxWidth: .infinity, minHeight: 120)
-            .background(.quaternary.opacity(0.4), in: RoundedRectangle(cornerRadius: 8))
-    }
-
-    private func placeholder(_ text: String) -> some View {
-        Text(text).font(.orbitLabel).foregroundStyle(.secondary).frame(maxWidth: .infinity, minHeight: 80)
-    }
-}
-
-/// A video where the inspector draws a picture (board drive-video-player 02 ③, Q3 A): AVKit's own player, streamed
+/// A video in the viewer (boards drive-video-player 02 ③, drive-mac-video-play Q2 A): AVKit's own player, streamed
 /// from a play URL in ranges, with its button to fill the screen. One AVPlayer can't open (an .mkv or .webm) says so,
-/// with Open in… listing the apps that open it (IINA, VLC), which stream the same URL, and Download.
+/// with Open in… listing the apps that open it (IINA, VLC), which stream the same URL, and Download. It plays at once and
+/// fills the stage, and its card sits light on the dark.
 private struct DriveVideoBox: View {
     let model: DriveModel
     let entry: DriveEntry
-    /// In the full-window viewer: it plays at once, fills the stage, and its card sits light on the dark.
-    var inViewer = false
     @State private var url: URL?
     @State private var player: AVPlayer?
     @State private var failed = false
     @State private var attempt = 0
-    @Environment(\.colorScheme) private var colorScheme
 
     var body: some View {
         Group {
@@ -1455,13 +1145,13 @@ private struct DriveVideoBox: View {
             } else if failed {
                 card(DriveLogic.videoFailed, DriveLogic.videoFailedNote, retry: true)
             } else if let player {
-                DrivePlayerView(player: player, focused: inViewer)
+                DrivePlayerView(player: player, focused: true)
                     .aspectRatio(16 / 9, contentMode: .fit)
-                    .frame(maxWidth: .infinity, maxHeight: inViewer ? .infinity : nil)
+                    .frame(maxWidth: .infinity, maxHeight: .infinity)
                     .background(Color.black, in: RoundedRectangle(cornerRadius: 8))
                     .clipShape(RoundedRectangle(cornerRadius: 8))
             } else {
-                ProgressView().controlSize(inViewer ? .large : .regular)
+                ProgressView().controlSize(.large)
                     .frame(maxWidth: .infinity, minHeight: 120)
             }
         }
@@ -1477,8 +1167,8 @@ private struct DriveVideoBox: View {
         guard let url else { failed = true; return }
         let item = AVPlayerItem(url: url)
         player = AVPlayer(playerItem: item)
-        if inViewer { player?.play() }
-        // Nothing plays until asked; a file AVPlayer can't decode, or bytes that never came, end the item as failed.
+        player?.play()
+        // A file AVPlayer can't decode, or bytes that never came, end the item as failed.
         for await status in item.publisher(for: \.status).values where status == .failed {
             failed = true
             player = nil
@@ -1498,13 +1188,12 @@ private struct DriveVideoBox: View {
             }
             .controlSize(.small)
         }
-        // The viewer's words are white on the dark; the card's own are the page's, light or dark.
-        .foregroundStyle(inViewer ? AnyShapeStyle(Color.black) : AnyShapeStyle(.primary))
-        .padding(inViewer ? 20 : 12)
-        .frame(maxWidth: inViewer ? 460 : .infinity, alignment: .leading)
-        .background(inViewer ? AnyShapeStyle(Color.white) : AnyShapeStyle(.quaternary.opacity(0.4)),
-                    in: RoundedRectangle(cornerRadius: inViewer ? 12 : 8))
-        .environment(\.colorScheme, inViewer ? .light : colorScheme)
+        // The viewer's words are white on the dark; the card's own are black on white.
+        .foregroundStyle(Color.black)
+        .padding(20)
+        .frame(maxWidth: 460, alignment: .leading)
+        .background(Color.white, in: RoundedRectangle(cornerRadius: 12))
+        .environment(\.colorScheme, .light)
         .accessibilityIdentifier("drive-video-card")
     }
 
@@ -1525,7 +1214,7 @@ private struct DriveVideoBox: View {
     }
 }
 
-/// Tells a plain click on a folder's or a previewable file's row from a drag or a ⇧ or ⌘ click. The table selects on
+/// Tells a plain click on a row from a drag or a ⇧ or ⌘ click. The table selects on
 /// the press, so the row opens when that press lets go without moving; a selection by the keyboard or a modified click
 /// opens nothing.
 @MainActor
@@ -1559,93 +1248,111 @@ final class DriveClickToPlay {
     }
 }
 
-/// A video opened from the list (board drive-mac-video-play, Q2 A): the whole window, as the web's `DriveViewer`. The
-/// player plays at once; ‹ › (and ← →) step through every file of the folder the viewer can show, as the web's do, and
-/// the counter counts them all; under it, the name and who wrote it; the pill holds Download, Share Link… and the
-/// details. Esc or ✕ closes it and the row stays selected. A video this Mac's player can't open (.mkv, .webm) shows its
+/// A file opened from the list (boards drive-mac-video-play Q2 A, drive-file-details 02 C): the whole window, as the web's `DriveViewer`.
+/// A video plays at once; ‹ › (and ← →) step through every file of the folder, as the web's do, and
+/// the counter counts them all; under it, the name and who wrote it; the pill holds Download and Share Link….
+/// Esc or ✕ closes it and the row stays selected. A video this Mac's player can't open (.mkv, .webm) shows its
 /// card here: the owner's 12-12 ruling keeps the Mac to the formats it plays itself.
 struct DriveFileViewer: View {
     let model: DriveModel
-    @State private var details = false
     @State private var sharing: DriveEntry?
+    @State private var window = DriveViewerWindowBox()
+    @State private var keyMonitor: Any?
 
     var body: some View {
         let files = DriveLogic.viewerFiles(model.rows)
         let index = files.firstIndex { $0.id == model.viewing }
-        HStack(spacing: 0) {
-            VStack(spacing: 0) {
-                HStack {
-                    Spacer()
-                    Button { model.viewing = nil } label: {
-                        Image(systemName: "xmark")
-                            .font(.orbitViewerCloseGlyph)
-                            .frame(width: 34, height: 34)
-                            .overlay(Circle().strokeBorder(.white.opacity(0.85), lineWidth: 2))
-                            .contentShape(Circle())
-                    }
-                    .buttonStyle(.plain)
-                    .keyboardShortcut(.cancelAction)
-                    .help("Close")
-                    .accessibilityLabel("Close")
-                    .accessibilityIdentifier("drive-viewer-close")
+        VStack(spacing: 0) {
+            HStack {
+                Spacer()
+                Button { model.viewing = nil } label: {
+                    Image(systemName: "xmark")
+                        .font(.orbitViewerCloseGlyph)
+                        .frame(width: 34, height: 34)
+                        .overlay(Circle().strokeBorder(.white.opacity(0.85), lineWidth: 2))
+                        .contentShape(Circle())
                 }
-                .padding(.horizontal, 16)
-                .padding(.top, 14)
-                if let index {
-                    let entry = files[index]
-                    ZStack {
-                        Group {
-                            if DriveLogic.isVideo(entry.name) {
-                                DriveVideoBox(model: model, entry: entry, inViewer: true)
-                            } else {
-                                DriveViewerPage(model: model, entry: entry)
-                            }
-                        }
-                        .id("\(entry.id):\(entry.currentVersionId ?? "")")
-                        .padding(.horizontal, 72)
-                        .frame(maxWidth: .infinity, maxHeight: .infinity)
-                        HStack {
-                            step(-1, from: index, in: files)
-                            Spacer()
-                            step(1, from: index, in: files)
-                        }
-                        .padding(.horizontal, 16)
-                    }
-                    .padding(.top, 8)
-                    VStack(spacing: 4) {
-                        Text(DriveLogic.viewerCounter(index: index, total: files.count))
-                            .font(.orbitLabel)
-                            .foregroundStyle(.white.opacity(0.7))
-                        Text(entry.name)
-                            .font(.orbitListTitle.weight(.semibold))
-                            .lineLimit(1)
-                            .truncationMode(.middle)
-                        Text(DriveLogic.viewerMeta(entry, writer: model.writerName(entry.lastWriter)))
-                            .font(.orbitLabel)
-                            .foregroundStyle(.white.opacity(0.75))
-                    }
-                    .padding(.horizontal, 40)
-                    .padding(.top, 14)
-                    pill(entry)
-                        .padding(.top, 12)
-                        .padding(.bottom, 24)
-                }
+                .buttonStyle(.plain)
+                .keyboardShortcut(.cancelAction)
+                .help("Close")
+                .accessibilityLabel("Close")
+                .accessibilityIdentifier("drive-viewer-close")
             }
-            .frame(maxWidth: .infinity, maxHeight: .infinity)
-            .foregroundStyle(.white)
-            if details, index != nil {
-                DriveInspector(model: model, showsPreview: false)
-                    .frame(width: 300)
-                    .frame(maxHeight: .infinity)
-                    .background(Color.white)
-                    .environment(\.colorScheme, .light)
+            .padding(.horizontal, 16)
+            .padding(.top, 14)
+            if let index {
+                let entry = files[index]
+                ZStack {
+                    Group {
+                        if !DriveLogic.hasPreview(entry.name) {
+                            DriveNoPreviewPage(model: model, entry: entry) { sharing = entry }
+                        } else if DriveLogic.isVideo(entry.name) {
+                            DriveVideoBox(model: model, entry: entry)
+                        } else {
+                            DriveViewerPage(model: model, entry: entry)
+                        }
+                    }
+                    .id("\(entry.id):\(entry.currentVersionId ?? "")")
+                    .padding(.horizontal, 72)
+                    .frame(maxWidth: .infinity, maxHeight: .infinity)
+                    HStack {
+                        step(-1, from: index, in: files)
+                        Spacer()
+                        step(1, from: index, in: files)
+                    }
+                    .padding(.horizontal, 16)
+                }
+                .padding(.top, 8)
+                VStack(spacing: 4) {
+                    Text(DriveLogic.viewerCounter(index: index, total: files.count))
+                        .font(.orbitLabel)
+                        .foregroundStyle(.white.opacity(0.7))
+                    Text(entry.name)
+                        .font(.orbitListTitle.weight(.semibold))
+                        .lineLimit(1)
+                        .truncationMode(.middle)
+                    Text(DriveLogic.viewerMeta(entry, writer: model.writerName(entry.lastWriter)))
+                        .font(.orbitLabel)
+                        .foregroundStyle(.white.opacity(0.75))
+                }
+                .padding(.horizontal, 40)
+                .padding(.top, 14)
+                pill(entry)
+                    .padding(.top, 12)
+                    .padding(.bottom, 24)
+            } else {
+                ProgressView().controlSize(.large).tint(.white).frame(maxWidth: .infinity, maxHeight: .infinity)
             }
         }
+        .frame(maxWidth: .infinity, maxHeight: .infinity)
+        .foregroundStyle(.white)
         .background(Color(red: 17 / 255, green: 17 / 255, blue: 20 / 255).opacity(0.96))
         .contentShape(Rectangle())
-        // The file left the list (moved, deleted, another folder opened): the viewer closes.
-        .onChange(of: index == nil, initial: true) { _, gone in if gone { model.viewing = nil } }
-        .sheet(item: $sharing) { entry in DriveShareSheet(model: model, entry: entry, moveToCurrent: false) }
+        // The file left the list (moved, deleted, another folder opened): the viewer closes. One a link named waits for
+        // its folder to be read.
+        .onChange(of: index == nil && (model.listing != nil || model.loadError != nil), initial: true) { _, gone in if gone { model.viewing = nil } }
+        .sheet(item: $sharing) { entry in
+            DriveShareSheet(model: model, entry: entry)
+        }
+        .background(DriveViewerWindowProbe(box: window))
+        // Esc closes the viewer whatever holds focus: the Close button's `.cancelAction` loses Esc to a PDF page or
+        // the list behind, which keep the first responder.
+        .onAppear {
+            guard keyMonitor == nil else { return }
+            keyMonitor = NSEvent.addLocalMonitorForEvents(matching: .keyDown) { event in
+                guard event.keyCode == 53, let viewerWindow = window.window, event.window === viewerWindow,
+                      viewerWindow.attachedSheet == nil, sharing == nil,
+                      RunLoop.current.currentMode != .eventTracking,
+                      event.modifierFlags.intersection([.command, .control, .option, .shift]).isEmpty
+                else { return event }
+                model.viewing = nil
+                return nil
+            }
+        }
+        .onDisappear {
+            if let keyMonitor { NSEvent.removeMonitor(keyMonitor) }
+            keyMonitor = nil
+        }
         .accessibilityIdentifier("drive-viewer")
     }
 
@@ -1671,7 +1378,6 @@ struct DriveFileViewer: View {
         HStack(spacing: 4) {
             pillButton("arrow.down.to.line", "Download") { Task { await model.download(entry) } }
             pillButton("link", "Share Link…") { sharing = entry }
-            pillButton("info.circle", details ? "Hide Details" : "Details") { details.toggle() }
         }
         .padding(.horizontal, 8)
         .padding(.vertical, 4)
@@ -1688,6 +1394,64 @@ struct DriveFileViewer: View {
         .buttonStyle(.plain)
         .help(label)
         .accessibilityLabel(label)
+    }
+}
+
+private final class DriveViewerWindowBox {
+    weak var window: NSWindow?
+}
+
+/// Captures the window the viewer draws in, so its Esc monitor ignores keys meant for Orbit's other windows.
+private struct DriveViewerWindowProbe: NSViewRepresentable {
+    let box: DriveViewerWindowBox
+
+    final class Probe: NSView {
+        var box: DriveViewerWindowBox?
+        override func viewDidMoveToWindow() {
+            super.viewDidMoveToWindow()
+            box?.window = window
+        }
+    }
+
+    func makeNSView(context: Context) -> Probe {
+        let view = Probe()
+        view.box = box
+        return view
+    }
+
+    func updateNSView(_ view: Probe, context: Context) {
+        view.box = box
+        if let window = view.window { box.window = window }
+    }
+}
+
+/// A file of a kind Drive can't show, as the web's `NoPreviewPage`: its name, and what can be done with it.
+private struct DriveNoPreviewPage: View {
+    let model: DriveModel
+    let entry: DriveEntry
+    let share: () -> Void
+
+    var body: some View {
+        VStack(spacing: 6) {
+            Image(systemName: DriveLogic.systemImage(entry)).font(.orbitHeroGlyph)
+                .padding(.bottom, 8)
+                .accessibilityHidden(true)
+            Text(entry.name).font(.orbitPageTitle).multilineTextAlignment(.center).textSelection(.enabled)
+            Text(DriveLogic.noPreviewLine(entry)).font(.orbitListTitle).foregroundStyle(.white.opacity(0.65))
+            HStack(spacing: 8) {
+                Button("Download") { Task { await model.download(entry) } }
+                    .buttonStyle(.bordered)
+                Button("Share Link…", action: share)
+                    .buttonStyle(.borderedProminent)
+            }
+            .controlSize(.large)
+            .padding(.top, 12)
+        }
+        .frame(maxWidth: 560)
+        // The controls draw for the dark they sit on.
+        .environment(\.colorScheme, .dark)
+        .accessibilityElement(children: .contain)
+        .accessibilityIdentifier("drive-no-preview")
     }
 }
 
@@ -1742,7 +1506,7 @@ private struct DriveViewerPage: View {
                     if kind == .markdown {
                         MarkdownView(source: String(decoding: data, as: UTF8.self))
                     } else {
-                        Text(String(decoding: data, as: UTF8.self))
+                        Text(model.previewText(for: entry, data: data))
                             .font(.orbitMono)
                             .textSelection(.enabled)
                             .multilineTextAlignment(.leading)
@@ -1867,7 +1631,6 @@ struct DriveMoveSheet: View {
 struct DriveShareSheet: View {
     let model: DriveModel
     let entry: DriveEntry
-    let moveToCurrent: Bool
     @Environment(\.dismiss) private var dismiss
     @State private var phase: Phase = .checking
 
@@ -1881,7 +1644,7 @@ struct DriveShareSheet: View {
 
     var body: some View {
         VStack(alignment: .leading, spacing: 12) {
-            Text(moveToCurrent ? DriveLogic.shareThisVersionTitle(entry.name) : DriveLogic.shareTitle(entry.name))
+            Text(DriveLogic.shareTitle(entry.name))
                 .font(.headline)
             Text(DriveLogic.shareDescription).font(.orbitLabel).foregroundStyle(.secondary)
                 .fixedSize(horizontal: false, vertical: true)
@@ -1979,7 +1742,7 @@ struct DriveShareSheet: View {
     }
 
     private func start() async {
-        if !moveToCurrent, let link = model.link(of: entry), link.root.pinnedIsCurrent {
+        if let link = model.link(of: entry), link.root.pinnedIsCurrent {
             phase = .shared(link, partialBytes: nil)
             return
         }

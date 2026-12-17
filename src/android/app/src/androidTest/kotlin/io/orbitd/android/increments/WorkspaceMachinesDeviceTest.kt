@@ -55,17 +55,22 @@ class WorkspaceMachinesDeviceTest : IncrementDeviceTest() {
         back(); settle()
     }
 
-    /** The drawer's row for a workspace on several healthy machines names none; a long press lists them in priority order. */
+    /** The drawer's row for a workspace on several healthy machines names none; a long press opens its menu (board
+     * docs/mocks/workspace-row-menu): New session, then Add machine… and Settings. */
     private fun drawerMachineNames(shot: String) {
         compose.onAllNodesWithContentDescription("Open navigation").onFirst().performClick(); settle()
         await("the drawer's workspace row") { exists(hasText("orbit-web"), unmerged = true) }
         verify("no count in the row", !exists(hasTestTag("workspace-machines"), unmerged = true))
         compose.onAllNodesWithText("orbit-web").onFirst().performTouchInput { longClick() }; settle()
-        awaitTag("workspace-machine-names")
-        verify("the machines by name", listOf("mac-studio", "Fixture runner", "gpu-box").all {
-            exists(hasText(it) and hasAnyAncestor(hasTestTag("workspace-machine-names")), unmerged = true) })
+        awaitTag("workspace-row-menu")
+        verify("the row's menu", listOf("New session", "Add machine…", "Settings").all {
+            exists(hasText(it) and hasAnyAncestor(hasTestTag("workspace-row-menu")), unmerged = true) })
         capture(shot)
-        back(); back(); settle()
+        // The menu is a popup window: a real Back key reaches it, the activity's dispatcher would close the drawer under it.
+        androidx.test.platform.app.InstrumentationRegistry.getInstrumentation().uiAutomation
+            .executeShellCommand("input keyevent KEYCODE_BACK").close()
+        await("the row's menu closed") { !exists(hasTestTag("workspace-row-menu"), unmerged = true) }
+        back(); settle()
     }
 
     @Test fun theMachinePillAndTheMachinesPanel() = journey {

@@ -245,18 +245,21 @@ describe('the sidebar’s rows as destinations', () => {
     expect(location).toBe(`/workspaces/${A}?project=${PROJECT}`);
   });
 
-  // Wider than a phone the project's page is a column beside the conversation, and the list beside the
-  // sidebar stays the workspace's, so the workspace's row stays lit — on a refresh too (owner 2026-11-14).
-  it('keeps the workspace lit, not the project, while a wide screen shows the project’s column', async () => {
+  // Wider than a phone a project row opens the project's page as that row's: the conversation and the
+  // project's column with no session list, so the project's row is lit and the workspace's is not
+  // (owner 2026-12-16, docs/mocks/project-row-opens-coordinator).
+  it('lights the project, not the workspace, when a wide screen’s project row opens its column', async () => {
     serve();
     await visit(`/sessions/${MEMBER}`);
     await click(projectRow());
     expect(location).toBe(`/sessions/${MEMBER}`);
-    expect(conversationProjectPage()?.project).toBe(PROJECT);
-    expect(projectRow().classList.contains('active')).toBe(false);
-    expect(litWorkspaces()).toEqual(['bravo']);
+    expect(conversationProjectPage()).toEqual({ project: PROJECT, completed: false, drawer: true });
+    expect(projectRow().classList.contains('active')).toBe(true);
+    expect(litWorkspaces()).toEqual([]);
   });
 
+  // A column opened any other way (a member's mark, a link) stays beside the workspace's list, whose row
+  // stays lit — on a refresh too (owner 2026-11-14).
   it('lights the workspace, not the project, when a wide screen loads with the project’s column open', async () => {
     serve();
     openBeside();
@@ -265,15 +268,37 @@ describe('the sidebar’s rows as destinations', () => {
     expect(litWorkspaces()).toEqual(['bravo']);
   });
 
-  it('goes nowhere when a wide screen’s project row is clicked while its column is open', async () => {
+  it('goes to the coordinator through the project’s page from one of its other sessions', async () => {
     serve();
+    openBeside();
+    await visit(`/sessions/${MEMBER}`);
+    await click(projectRow());
+    expect(location).toBe(`/workspaces/${B}?project=${PROJECT}`);
+    expect(conversationProjectPage()?.drawer).toBe(true);
+    expect(projectRow().classList.contains('active')).toBe(true);
+  });
+
+  it('only drops the list when a wide screen’s project row is clicked beside its coordinator', async () => {
+    serve();
+    vi.mocked(getSession).mockImplementation(((id: string) =>
+      id === MEMBER
+        ? Promise.resolve({
+          id: MEMBER,
+          workspace: { id: B },
+          projectMembership: { projectId: PROJECT, projectTitle: 'DeepSeek Harness', projectStatus: 'OPEN', role: 'COORDINATOR' },
+        })
+        : new Promise(() => {})) as never);
     const onNavigate = vi.fn();
     openBeside();
     await visit(`/sessions/${MEMBER}`, onNavigate);
     await click(projectRow());
     expect(location).toBe(`/sessions/${MEMBER}`);
     expect(navigations).toBe(0);
-    expect(onNavigate).toHaveBeenCalledTimes(1);
+    expect(conversationProjectPage()?.drawer).toBe(true);
+    expect(projectRow().classList.contains('active')).toBe(true);
+    await click(projectRow());
+    expect(navigations).toBe(0);
+    expect(onNavigate).toHaveBeenCalledTimes(2);
   });
 
   it('opens the project’s page on a phone, which shows one pane, even from a conversation', async () => {

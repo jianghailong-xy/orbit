@@ -99,8 +99,10 @@ import io.orbitd.android.composer.canCompose
 import io.orbitd.android.cards.LocalRevealItemCard
 import io.orbitd.android.cards.LocalQueuedHeld
 import io.orbitd.android.navigation.ObjectId
+import io.orbitd.android.cards.LocalRevealSandbox
 import io.orbitd.android.cards.LocalSessionSandboxes
 import io.orbitd.android.cards.LocalSteerDeliveries
+import io.orbitd.android.cards.NeedsYouGlyph
 import io.orbitd.android.cards.NeedsYouLogic
 import io.orbitd.android.cards.SessionCardItem
 import io.orbitd.android.cards.SessionCardsReads
@@ -188,7 +190,7 @@ fun SessionReader(app: OrbitApplication, handle: SessionHandle, route: OrbitRout
     // landing session — which SessionDestination never sends here — is never subscribed to (§2.9 LS6). A reader leaving
     // clears the selection; a reader replacing another (a link to a second session) sets its own after the old one's.
     LaunchedEffect(handle, route.id) { app.realtime.selectSession(route.id) }
-    DisposableEffect(handle, route.id) { onDispose { app.realtime.selectSession(null) } }
+    DisposableEffect(handle, route.id) { onDispose { app.realtime.deselectSession(route.id) } }
     var recordOpened by rememberSaveable { mutableStateOf(false) }
     val model = remember(handle, route.id, route.recordId) { SessionReaderModel(app.session, handle,
         app.realtime, route.id!!, app.processScope, route.recordId, recordOpened) }
@@ -260,7 +262,6 @@ fun SessionReader(app: OrbitApplication, handle: SessionHandle, route: OrbitRout
         openDraft = { latestOpen(OrbitRoute(Destination.DRAFT, workspaceId = it)) }) }
     // The main checkout of the session's workspace (docs/main-checkout-git-contract.md): its card, bar, review sheet and lines.
     val mainCheckout = remember(handle, route.id) { MainCheckoutModel(api.mainCheckoutTransport(), route.id!!, app.processScope).also { mc ->
-        mc.prefill = { composer.putBack(it) }
         mc.openDraft = { workspace, prompt ->
             val target = DraftTarget(workspace)
             app.composer(handle, target.key, target).putBackWhenLoaded(prompt)
@@ -554,8 +555,8 @@ fun SessionReader(app: OrbitApplication, handle: SessionHandle, route: OrbitRout
         state.session?.snapshot?.let { NeedsYouLogic.belowRows(state.session!!.id, it, cards.answered) }.orEmpty()
     }
     val landingApprovalRow = awaitingLandingCandidate?.takeIf {
-        railRows.none { row -> row.rowId.startsWith(CardFocus.LANDING) || row.rowId.startsWith("promotion:") }
-    }?.let { listOf(io.orbitd.android.cards.BelowRow(CardFocus.landing(it.id), isQuestion = false)) }.orEmpty()
+        it.waitsOnOwner && railRows.none { row -> row.rowId.startsWith(CardFocus.LANDING) || row.rowId.startsWith("promotion:") }
+    }?.let { listOf(io.orbitd.android.cards.BelowRow(CardFocus.landing(it.id), isQuestion = false, glyph = NeedsYouGlyph.MERGE)) }.orEmpty()
     val belowRows = remember(ownerRows, railRows, landingApprovalRow) { ownerRows + railRows + landingApprovalRow }
     // …and its own approvals still asking, at the tail: the header's capsule counts them too (07-console-one-capsule).
     val approvalRows = remember(state.session?.snapshot, cards.answered) {
@@ -585,6 +586,10 @@ fun SessionReader(app: OrbitApplication, handle: SessionHandle, route: OrbitRout
     // That head, while a full runner, run or batch (or an update) holds it, is still the reader's to take back (web `cancellableHeldTurn`).
     val heldCancel = remember(state.session?.snapshot?.queuedTurns, state.window.events) {
         cancellableHeldTurn(state.session?.snapshot?.queuedTurns.orEmpty(), state.window.events)
+    }
+    // Any other accepted head, until its echo: Cancel on its bubble, refused by the server once a runner has it (web `AcceptedTurnCancelCtx`).
+    val acceptedCancels = remember(state.session?.snapshot?.queuedTurns, state.window.events) {
+        cancellableAcceptedTurns(state.session?.snapshot?.queuedTurns.orEmpty(), state.window.events)
     }
     val liveTail = transcript != null && state.window.newerAfter == null
     // The outbox's message and the one the server took last, while nothing of the server's draws them yet: an echo replaces either,
@@ -985,6 +990,8 @@ fun SessionReader(app: OrbitApplication, handle: SessionHandle, route: OrbitRout
         composerFocused = true
         composeFocus++
     }
+    // The main checkout's "Ask the agent" hands its prompt over as every card's Chat about this does: into the box, focused.
+    SideEffect { mainCheckout.prefill = { discussCard?.invoke(it) } }
     // A08-3: while a review is open the transcript does not follow its tail, so closing it returns to the card's place.
     LaunchedEffect(cards.review) { if (cards.review != null) follow = false }
     // How far each steer got, by its turn: the latest `user_delivery` the window holds (A08-11's wake receipt reads it).
@@ -1061,7 +1068,10 @@ fun SessionReader(app: OrbitApplication, handle: SessionHandle, route: OrbitRout
         workflowCalls[toolUseId]?.takeIf { seq -> currentRows.any { it.contains(seq) } }?.let { seq -> { model.show(seq) } }
     }
     var sessionSandboxes by remember(route.id) { mutableStateOf<Map<String, io.orbitd.android.core.cards.SessionSandbox>>(emptyMap()) }
-    CompositionLocalProvider(LocalMainCheckoutResults provides mainCheckoutResults, LocalReaderResources provides resources, LocalTaskLinkCards provides taskLinks, LocalShownOriginals provides shownOriginals, LocalTaskActivity provides taskActivity, LocalSteerDeliveries provides steerDeliveries, LocalSessionSandboxes provides sessionSandboxes,
+    // A notice's `Open in Sandboxes ›`: the tray opens on that sandbox and marks it for a moment.
+    var sandboxReveal by remember(route.id) { mutableStateOf<SandboxReveal?>(null) }
+    val revealSandbox: (String) -> Unit = { id -> sessionSandboxes[ObjectId.toPublic(id)]?.let { sandboxReveal = SandboxReveal(it.id) } }
+    CompositionLocalProvider(LocalRevealSandbox provides revealSandbox, LocalMainCheckoutResults provides mainCheckoutResults, LocalReaderResources provides resources, LocalTaskLinkCards provides taskLinks, LocalShownOriginals provides shownOriginals, LocalTaskActivity provides taskActivity, LocalSteerDeliveries provides steerDeliveries, LocalSessionSandboxes provides sessionSandboxes,
         LocalSessionConsole provides console, LocalMainCheckout provides mainCheckout, LocalWatchTargetNames provides targetNames, LocalAnsweredQuestions provides answeredQuestions, LocalStartConfirmations provides startConfirmations,
         LocalRevealItemCard provides revealItemCard, LocalExchangeTree provides exchangeTree, LocalSubagentRuns provides subagentRuns,
         LocalSubagentStopAction provides stopSubagentAction,
@@ -1458,12 +1468,17 @@ fun SessionReader(app: OrbitApplication, handle: SessionHandle, route: OrbitRout
                         }
                         itemIdx += textDrafts.size
                         // A07-14: the accepted head at the history's end, ahead of the decisions and the queue, as the transcript draws
-                        // a person's turn — no dashes, no "Queued", no Cancel: the runner has it.
+                        // a person's turn — no dashes, no "Queued"; Cancel in its meta line until a runner has it.
                         items(accepted, key = { "accepted:${it.turnId}" }) { head ->
                             val gate = runnerUpdatingGate?.takeIf { heldHead != null && head.turnId == heldHead.turnId }
                             val over = overflow?.takeIf { head.turnId == accepted.last().turnId }
                             Box(Modifier.padding(top = rowGap)) {
-                                if (gate == null) Box(Modifier.testTag("accepted:${head.turnId}")) { TranscriptRowView(TranscriptRow(head), model, live, openLink, overLimit = over) }
+                                if (gate == null) Box(Modifier.testTag("accepted:${head.turnId}")) {
+                                    val cancel = acceptedCancels[head.turnId]?.let { held ->
+                                        { composer.withdraw(held.turnId, held.words, steer = false, engine = console.engine) }
+                                    }
+                                    TranscriptRowView(TranscriptRow(head), model, live, openLink, overLimit = over, acceptedCancel = cancel)
+                                }
                                 else Column(verticalArrangement = Arrangement.spacedBy(4.dp)) {
                                     Box(Modifier.testTag("accepted:${head.turnId}")) { TranscriptRowView(TranscriptRow(head), model, live, openLink, overLimit = over) }
                                     // ` · Cancel` beside the tag: the turn withdrawn as the tray's is, its words back in the composer.
@@ -1712,7 +1727,7 @@ fun SessionReader(app: OrbitApplication, handle: SessionHandle, route: OrbitRout
                 // this server has sandboxes off: it then draws nothing and does not retry.
                 val sandboxDoor = remember(handle, route.id) { SandboxApi(app.session, handle, route.id!!) }
                 Box(Modifier.fillMaxWidth().typingFold(foldsForFind)) {
-                    SandboxesTray(sandboxDoor, route.id!!, folded = foldsForFind) { list ->
+                    SandboxesTray(sandboxDoor, route.id!!, folded = foldsForFind, reveal = sandboxReveal) { list ->
                         sessionSandboxes = list.associateBy { ObjectId.toPublic(it.id) }
                     }
                 }

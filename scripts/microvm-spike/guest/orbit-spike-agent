@@ -1,0 +1,10 @@
+#!/bin/bash
+# One control-agent connection (socat on vsock port 1024, started by orbit-spike-init): read a bash script from the
+# connection until the peer shuts its write side, run it as root, stream its output back, then print the exit marker
+# guest-exec waits for. Spike only: whoever reaches the VM's vsock socket in the Pod gets a root shell in the guest.
+script=$(mktemp /run/orbit-spike/cmd.XXXXXX) || exit 1
+cat > "$script"
+bash "$script" 2>&1
+rc=$?
+rm -f "$script"
+echo "__ORBIT_SPIKE_EXIT__ $rc"

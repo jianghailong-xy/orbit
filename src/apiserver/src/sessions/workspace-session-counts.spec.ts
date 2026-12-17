@@ -356,6 +356,7 @@ test('workspace counts separate queued activity from Session-list spinner work',
     needsYou: 1,
     diskHeld: 0,
     capacityHeld: 0,
+    queued: 0,
   });
   assert.equal(rawCalls.length, 1);
   assert.ok(renderRawQuery([rawCalls[0]]).text.includes('m.id <> p.coordinator_session_id'));

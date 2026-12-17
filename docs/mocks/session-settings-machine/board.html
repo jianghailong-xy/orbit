@@ -1,0 +1,170 @@
+<!doctype html><html lang="en"><head><meta charset="utf-8"><title>Session settings: which machine — board 01</title>
+<style>
+  * { box-sizing: border-box; }
+  body { margin: 0; background: #e9eaee; font-family: -apple-system, BlinkMacSystemFont, Inter, 'PingFang SC', 'Noto Sans SC', sans-serif; color: #1d1f24; }
+  .board { width: 2200px; padding: 48px 56px 64px; background: #f4f5f7; }
+  h1 { font-size: 34px; margin: 0 0 6px; }
+  .lede { font-size: 17px; color: #5b6070; margin: 0 0 36px; line-height: 1.6; }
+  h2 { font-size: 22px; margin: 0 0 14px; display: flex; align-items: center; gap: 10px; }
+  h2 .no { display: inline-flex; width: 30px; height: 30px; border-radius: 50%; background: #1d1f24; color: #fff; font-size: 16px; align-items: center; justify-content: center; }
+  h2.new .no { background: #2f6fec; }
+  .row { display: flex; gap: 40px; align-items: flex-start; margin-bottom: 48px; }
+  .card { background: #fff; border-radius: 16px; box-shadow: 0 1px 3px rgba(0,0,0,.08); padding: 24px 28px; }
+  .cap { font-size: 14px; color: #6b7080; margin: 10px 0 0; line-height: 1.6; }
+  .note { font-size: 15px; line-height: 1.65; color: #343844; }
+  .note b { color: #1d1f24; }
+  .note li { margin-bottom: 8px; }
+  .bad { color: #c93a2f; font-weight: 600; }
+  code { font-family: 'JetBrains Mono', monospace; font-size: 13px; background: #f1f2f5; padding: 1px 5px; border-radius: 4px; }
+  table { border-collapse: collapse; width: 100%; font-size: 14.5px; }
+  th, td { text-align: left; padding: 9px 12px; border-bottom: 1px solid #eceef2; vertical-align: top; line-height: 1.5; }
+  th { color: #6b7080; font-weight: 600; font-size: 13.5px; background: #fafbfc; }
+  .decide { border: 2px solid #f0b429; background: #fffbea; }
+  .decide h2 .no { background: #d69e0b; }
+  .opt { display: flex; gap: 10px; margin: 8px 0; }
+  .opt .tag { flex: none; font-weight: 700; color: #2f6fec; }
+  .mark { position: absolute; width: 26px; height: 26px; border-radius: 50%; background: #2f6fec; color: #fff; font-size: 14px; font-weight: 700; display: flex; align-items: center; justify-content: center; box-shadow: 0 0 0 3px #fff; z-index: 5; }
+  .mark.r { background: #e5484d; }
+
+  /* ---- app pieces ---- */
+  .app { position: relative; display: flex; background: #fff; border: 1px solid #dcdfe5; border-radius: 12px; overflow: hidden; font-size: 14px; }
+  .side { width: 240px; flex: none; background: #f7f8fa; border-right: 1px solid #e6e8ec; padding: 14px 10px; }
+  .side .ws { font-weight: 650; font-size: 14px; padding: 4px 8px 12px; }
+  .side .srow { padding: 8px 10px; border-radius: 8px; margin-bottom: 2px; }
+  .side .srow .t { font-size: 13.5px; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+  .side .srow .s { font-size: 12px; color: #8a8f9c; margin-top: 2px; }
+  .side .srow.on { background: #e8efff; }
+  .conv { flex: 1; min-width: 0; display: flex; flex-direction: column; }
+  .head { display: flex; align-items: flex-start; gap: 10px; padding: 16px 22px 14px; border-bottom: 1px solid #eceef2; }
+  .head-main { flex: 1; min-width: 0; }
+  .title-line { display: flex; align-items: center; gap: 8px; }
+  .title { font-size: 20px; font-weight: 650; padding: 2px 8px; margin-left: -8px; border-radius: 8px; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; display: inline-flex; align-items: center; gap: 6px; }
+  .title .chev { font-size: 13px; color: #9aa0ad; font-weight: 500; }
+  .title.hover { background: #f1f2f5; cursor: pointer; }
+  .title.open { background: #e8efff; color: #1d4fd8; }
+  .title.open .chev { color: #2f6fec; }
+  .follow { font-size: 12px; font-weight: 600; border: 1px solid #d9dce3; border-radius: 11px; padding: 2px 9px; color: #4d5260; }
+  .sub { font-size: 13px; color: #7b808d; margin-top: 4px; display: flex; gap: 6px; align-items: center; }
+  .chip { display: inline-flex; align-items: center; gap: 5px; height: 19px; padding: 0 7px; border-radius: 10px; background: #f1f2f5; color: #4d5260; font-size: 12px; }
+  .chip i { width: 6px; height: 6px; border-radius: 50%; display: inline-block; }
+  .ib { width: 30px; height: 30px; border-radius: 8px; display: inline-flex; align-items: center; justify-content: center; color: #555b68; font-size: 18px; font-weight: 700; }
+  .ib.on { background: #e8efff; color: #2f6fec; }
+  .body { flex: 1; padding: 18px 22px; }
+  .bubble { margin-left: auto; width: 55%; background: #eaf2ff; border-radius: 12px; padding: 10px 14px; color: #2b3a55; font-size: 13.5px; }
+  .ln { height: 10px; border-radius: 5px; background: #eef0f3; margin: 12px 0; }
+  .composer { margin: 0 22px 18px; height: 70px; border: 1px solid #dcdfe5; border-radius: 18px; color: #a0a5b1; padding: 14px 18px; font-size: 14px; }
+  .tip { position: absolute; background: #1d1f24; color: #fff; font-size: 12px; padding: 5px 9px; border-radius: 6px; white-space: nowrap; z-index: 6; }
+
+  /* settings column */
+  .resizer { width: 1px; background: #e3e5ea; flex: none; }
+  .col { width: 380px; flex: none; background: #fbfbfc; display: flex; flex-direction: column; }
+  .col-head { display: flex; align-items: center; gap: 10px; padding: 16px 16px 14px 20px; border-bottom: 1px solid #eceef2; }
+  .col-head .h { font-size: 16px; font-weight: 650; flex: 1; }
+  .col-head .x { color: #7b808d; font-size: 16px; width: 28px; height: 28px; display: inline-flex; align-items: center; justify-content: center; border-radius: 6px; }
+  .col-body { padding: 4px 16px 16px; overflow: hidden; }
+  .sec { font-size: 11.5px; font-weight: 650; letter-spacing: .06em; color: #8a8f9c; margin: 16px 4px 8px; display: flex; justify-content: space-between; }
+  .sec span { font-weight: 500; letter-spacing: 0; text-transform: none; }
+  .grp { background: #fff; border: 1px solid #e6e8ec; border-radius: 10px; }
+  .it { display: flex; align-items: center; gap: 10px; padding: 11px 14px; border-top: 1px solid #f0f1f4; font-size: 13.5px; }
+  .it:first-child { border-top: 0; }
+  .it .k { flex: 1; min-width: 0; }
+  .it .k small { display: block; color: #8a8f9c; font-size: 12px; margin-top: 2px; }
+  .it .v { color: #4d5260; font-size: 13px; text-align: right; }
+  .it .sel { border: 1px solid #dcdfe5; border-radius: 7px; padding: 5px 10px; font-size: 12.5px; color: #1d1f24; }
+  .sw { width: 34px; height: 20px; border-radius: 10px; background: #dfe1e6; position: relative; flex: none; }
+  .sw::after { content: ''; position: absolute; left: 2px; top: 2px; width: 16px; height: 16px; border-radius: 50%; background: #fff; box-shadow: 0 1px 2px rgba(0,0,0,.2); }
+  .lbl { display: flex; flex-wrap: wrap; gap: 6px; }
+  .lbl .c { display: inline-flex; align-items: center; gap: 5px; height: 24px; padding: 0 9px; border-radius: 12px; border: 1px solid #e3e5ea; font-size: 12.5px; }
+  .lbl .c i { width: 7px; height: 7px; border-radius: 50%; }
+  .lbl .add { color: #7b808d; border-style: dashed; }
+  .name { width: 100%; border: 1px solid #dcdfe5; border-radius: 8px; padding: 7px 10px; font-size: 14px; font-weight: 600; background: #fff; }
+  .name.focus { border-color: #2f6fec; box-shadow: 0 0 0 3px rgba(47,111,236,.15); }
+  .name .caret { display: inline-block; width: 1px; height: 15px; background: #1d1f24; vertical-align: -2px; margin-left: 1px; }
+  .mono { font-family: 'JetBrains Mono', monospace; font-size: 12px; }
+  .proj { width: 300px; flex: none; background: #fbfbfc; }
+  .proj .col-head .h { font-size: 15px; }
+  .proj .srow { padding: 8px 14px; font-size: 13px; border-bottom: 1px solid #f0f1f4; }
+  .over { position: absolute; top: 0; right: 0; bottom: 0; box-shadow: -10px 0 30px rgba(20,25,40,.14); border-left: 1px solid #e3e5ea; }
+
+  .phone { width: 393px; height: 760px; border-radius: 40px; border: 10px solid #1d1f24; overflow: hidden; background: #fff; position: relative; font-size: 14px; }
+  .phone .bar { height: 44px; }
+  .phone .ph-head { display: flex; align-items: center; gap: 10px; padding: 8px 16px 12px; border-bottom: 1px solid #eceef2; }
+  .phone .ph-head .h { flex: 1; text-align: center; font-weight: 650; font-size: 16px; }
+
+.trio { display:flex; gap:36px; align-items:flex-start; }
+.trio > div { width:380px; }
+.trio h3 { font-size:17px; margin:0 0 10px; }
+.trio h3 .t { font-size:12px; font-weight:600; border-radius:10px; padding:2px 8px; margin-left:6px; vertical-align:2px; }
+</style></head><body><div class="board" style="width:1400px">
+<h1>Session settings: which machine the session is on</h1>
+<p class="lede">Workspace <b>orbit</b> has two machines: <b>Orbit Cloud</b> (first) and <b>orbit-ws05</b>. This session runs on <b>orbit-ws05</b>; the session page is set to Orbit Cloud.</p>
+<div class="trio">
+  <div><h3>Today <span class="t" style="background:#fde8e7;color:#c93a2f">wrong</span></h3><aside class="col" style="width:380px;border:1px solid #dcdfe5;border-radius:12px;overflow:hidden">
+  <div class="col-head"><span class="h">Session settings</span><span class="x">✕</span></div>
+  <div class="col-body">
+    <div class="sec">ENVIRONMENT <span>Applies when the engine next starts</span></div>
+    <div class="grp">
+      
+      <div class="it"><div class="k">Working directory<small>This session's worktree</small></div><span class="v mono">~/.orbit/worktrees/01a2…</span></div>
+      <div class="it"><div class="k">Compact at</div><span class="sel">Default ⌄</span></div>
+      <div class="it"><div class="k" style="color:#2f6fec">+ Add variable</div></div>
+    </div>
+    <div class="sec">INFO</div>
+    <div class="grp">
+      <div class="it"><div class="k" style="color:#8a8f9c">Engine</div><span class="v">Claude Code 2.1.347</span></div>
+      <div class="it"><div class="k" style="color:#8a8f9c">Runner</div><span class="v"><span class="bad">Orbit Cloud</span></span></div>
+      <div class="it"><div class="k" style="color:#8a8f9c">Account</div><span class="v">Claude Code · Default</span></div>
+      <div class="it"><div class="k" style="color:#8a8f9c">Branch</div><span class="v mono">orbit/orbit-session-0b0af5</span></div>
+    </div>
+  </div>
+</aside>
+    <p class="cap">Runner shows the page's machine, not the session's. Working directory names no machine, so the path could be on either one.</p></div>
+  <div><h3>A · Machine in the folder's line <span class="t" style="background:#e8efff;color:#2f6fec">built</span></h3><aside class="col" style="width:380px;border:1px solid #dcdfe5;border-radius:12px;overflow:hidden">
+  <div class="col-head"><span class="h">Session settings</span><span class="x">✕</span></div>
+  <div class="col-body">
+    <div class="sec">ENVIRONMENT <span>Applies when the engine next starts</span></div>
+    <div class="grp">
+      
+      <div class="it"><div class="k">Working directory<small>This session's worktree on <span style="background:#fff7e0;color:#8a5a00;border-radius:4px;padding:0 3px">orbit-ws05</span></small></div><span class="v mono">~/.orbit/worktrees/01a2…</span></div>
+      <div class="it"><div class="k">Compact at</div><span class="sel">Default ⌄</span></div>
+      <div class="it"><div class="k" style="color:#2f6fec">+ Add variable</div></div>
+    </div>
+    <div class="sec">INFO</div>
+    <div class="grp">
+      <div class="it"><div class="k" style="color:#8a8f9c">Engine</div><span class="v">Claude Code 2.1.347</span></div>
+      <div class="it" style="background:#fff7e0"><div class="k" style="color:#8a8f9c">Runner</div><span class="v">orbit-ws05</span></div>
+      <div class="it"><div class="k" style="color:#8a8f9c">Account</div><span class="v">Claude Code · Default</span></div>
+      <div class="it"><div class="k" style="color:#8a8f9c">Branch</div><span class="v mono">orbit/orbit-session-0b0af5</span></div>
+    </div>
+  </div>
+</aside>
+    <p class="cap">The line under Working directory names the machine. Runner reads the session's own machine. No new row; a one-machine workspace reads the same way.</p></div>
+  <div><h3>B · A Machine row of its own <span class="t" style="background:#f1f2f5;color:#4d5260">alternative</span></h3><aside class="col" style="width:380px;border:1px solid #dcdfe5;border-radius:12px;overflow:hidden">
+  <div class="col-head"><span class="h">Session settings</span><span class="x">✕</span></div>
+  <div class="col-body">
+    <div class="sec">ENVIRONMENT <span>Applies when the engine next starts</span></div>
+    <div class="grp">
+      <div class="it" style="background:#fff7e0"><div class="k">Machine<small>One of 2 in this workspace</small></div><span class="v">orbit-ws05</span></div>
+      <div class="it"><div class="k">Working directory<small>This session's worktree</small></div><span class="v mono">~/.orbit/worktrees/01a2…</span></div>
+      <div class="it"><div class="k">Compact at</div><span class="sel">Default ⌄</span></div>
+      <div class="it"><div class="k" style="color:#2f6fec">+ Add variable</div></div>
+    </div>
+    <div class="sec">INFO</div>
+    <div class="grp">
+      <div class="it"><div class="k" style="color:#8a8f9c">Engine</div><span class="v">Claude Code 2.1.347</span></div>
+      <div class="it" style="background:#fff7e0"><div class="k" style="color:#8a8f9c">Runner</div><span class="v">orbit-ws05</span></div>
+      <div class="it"><div class="k" style="color:#8a8f9c">Account</div><span class="v">Claude Code · Default</span></div>
+      <div class="it"><div class="k" style="color:#8a8f9c">Branch</div><span class="v mono">orbit/orbit-session-0b0af5</span></div>
+    </div>
+  </div>
+</aside>
+    <p class="cap">Its own row, above the folder, says how many machines the workspace has. It repeats Runner under Info, so Runner could move up here and leave Info.</p></div>
+</div>
+<div class="card note" style="margin-top:40px;width:1180px">
+<h2 style="font-size:19px">Notes</h2>
+<ul style="margin:0;padding-left:20px">
+<li><b>Source.</b> The session detail's <code>assignedRunner</code> (name, displayName), named as the rest of the app names a machine (<code>machineName</code>: Orbit Cloud for the managed one). Falls back to the page's machine when the session has none yet.</li>
+<li><b>Known gap.</b> A session without its own worktree shows <code>Workspace.workDir</code>, but each machine has its own <code>WorkspaceMachine.workDir</code>. On a two-machine workspace that path can belong to the other machine. Fixing it needs the server to send the machine's folder.</li>
+<li><b>Clients.</b> Web only so far. macOS/iOS (<code>SessionSettingsPanel.swift</code>) and Android (<code>SessionSettingsPage.kt</code>) have the same rows.</li>
+</ul></div>
+</div></body></html>

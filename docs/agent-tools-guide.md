@@ -1,6 +1,6 @@
 # How agents use Orbit
 
-> Generated from `src/runner-go/agent_tools_guide.go` — do not edit by hand. Guide 1.0.0, written from Agent Contract 1.15.0, operation catalogue 1.13.0 and primer 1.8.1.
+> Generated from `src/runner-go/agent_tools_guide.go` — do not edit by hand. Guide 1.0.0, written from Agent Contract 1.16.0, operation catalogue 1.13.0 and primer 1.8.2.
 
 This is the person's side of the [Orbit Agent Contract](orbit-agent-contract.md): what an agent in an Orbit session does with Orbit, and why. The agent learns the same rules from its primer, its tools' descriptions and the `guide` tool. The web console and the macOS app show this guide in **Agent tools**: a session's More actions → Agent tools, and Workspace settings → Agent environment → Agent tools, beside what that session or workspace is actually given. The same rows make the playbooks skill Orbit gives Claude Code and Codex, and a test holds this file, the apps' copy and the skill to them.
 
@@ -68,6 +68,7 @@ Each request goes to the object that answers its question; when two fit, the sma
 | R1.12 | This class of work needs its own dispatch policy | task_list | `tasklist_create`, `tasklist_update` |
 | R1.13 | Which agent should run this, or change an agent's defaults | agent | `agent_list`, `agent_create`, `agent_update` |
 | R1.14 | Answer, explain, or edit code | none | nothing to record |
+| R1.15 | Change a runner's capacity (its Max Concurrent) | owner_request | `runner_list`, `request_owner_action` |
 
 - R2: The smaller object wins: one task beats a project; one task beats a batch of one.
 - R3: Never double-record: not a task per step of the current task, not a task for the current task, not a session to do what this turn can do.
@@ -233,7 +234,7 @@ orbit task create-batch --tasks-file - --idempotency-key issues-txt-part-1 --rec
 
 ## Workflows: the guide's recipes
 
-The recipes the `guide` tool hands an agent (guide 1.2.2), generated from the operation catalogue: each step's MCP tool and the CLI command that does the same, and whether a person must answer first. `?` marks a step taken only when it applies. The agent reads the same recipe, with this session's availability, from `guide` with the topic, or `orbit guide <topic> --json`.
+The recipes the `guide` tool hands an agent (guide 1.3.0), generated from the operation catalogue: each step's MCP tool and the CLI command that does the same, and whether a person must answer first. `?` marks a step taken only when it applies. The agent reads the same recipe, with this session's availability, from `guide` with the topic, or `orbit guide <topic> --json`.
 
 ### `task-create` — Record one piece of work the user wants kept, followed up or done later
 
@@ -442,16 +443,18 @@ A runner update or restart, a dead daemon or a relay outage longer than 60 s end
 
 Locks stay on the side that took them. Run a package manager on only one side at a time. Extended attributes, new hard links, writes to multiply linked files, `fallocate`, `O_TMPFILE` and `RENAME_EXCHANGE` are refused. `RENAME_NOREPLACE` checks the sandbox's view, so a name recently created on the runner can still be replaced. Engine configuration, git hooks, hook managers' files and CI files are read-only. The worktree's own `.git` is read-only; nested repositories are hidden.
 
-### `owner-request` — Ask the account owner for something only they can provide or do, such as a credential, and get the outcome back as a turn
+### `owner-request` — Ask the account owner for something only they can provide or do, such as a credential or a change to a runner's capacity, and get the outcome back as a turn
 
-Try asking: *"I need the R2 access key ID and its secret from the owner."* · *"Ask the owner for the API token."*
+Try asking: *"I need the R2 access key ID and its secret from the owner."* · *"Ask the owner for the API token."* · *"Let this runner run 6 sessions at once."*
 
 | Step | MCP | CLI | Approval | Why |
 | --- | --- | --- | --- | --- |
 | 1 | `request_owner_action` | `orbit owner-request` | owner | File the request. kind SECRET for any credential: it says what is needed and where it goes, never the value, which the owner enters on the card. |
-| 2? | `withdraw_owner_request` | — | none | Withdraw it once you no longer need it, or release a delivered key. |
+| 2? | `runner_list` | `orbit runner list` | none | To change a runner's capacity, read its id and current maxConcurrent first. |
+| 3? | `request_owner_action` | `orbit owner-request` | owner | kind CHANGE proposes a runner's Max Concurrent: the owner applies it with one press. No tool writes a runner's settings, and settings_propose does not cover them. |
+| 4? | `withdraw_owner_request` | — | none | Withdraw it once you no longer need it, or release a delivered key. |
 
-**Done when:** The outcome arrives as a turn in this conversation: DONE names each key and how to use it, DECLINED carries the owner's reason.
+**Done when:** The outcome arrives as a turn in this conversation: DONE names each key and how to use it, or the applied value of a CHANGE; DECLINED carries the owner's reason.
 
 ### `finish-task` — Carry the task this session runs to its end: progress, checks and the evidence its criterion decides by
 
@@ -478,7 +481,7 @@ In the order each engine puts them in front of its model, with the role it reads
 | 1 | Claude Code's system prompt *(unless the workspace replaces it)* | System | The engine | The engine's own. |
 | 2 | This workspace's base instructions *(when the workspace sets base instructions)* | System | The workspace | In place of Claude Code's own system prompt (--system-prompt). |
 | 3 | This workspace's runtime instructions *(when the workspace has instructions)* | System · appended | The workspace | Appended to the system prompt (--append-system-prompt), before Orbit's. |
-| 4 | Orbit's runtime instructions | System · appended | Orbit | The primer 1.8.1, then the CLI's absolute path, files, evidence, progress, waits and the wiki. Appended to the system prompt, so a compaction does not touch them. |
+| 4 | Orbit's runtime instructions | System · appended | Orbit | The primer 1.8.2, then the CLI's absolute path, files, evidence, progress, waits and the wiki. Appended to the system prompt, so a compaction does not touch them. |
 | 5 | CLAUDE.md files | Project context | The repository | Put by Claude Code at the top of your first message, as a reminder that they override its defaults. Orbit neither reads nor changes them. |
 | 6 | Your messages | User | You | With the task or project context Orbit attaches to them. |
 | 7 | Orbit MCP server instructions | System message | Orbit | The primer again, in the system message Claude Code adds after your first message, beside the environment and the list of skills. |
@@ -493,11 +496,11 @@ In the order each engine puts them in front of its model, with the role it reads
 | 3 | Orbit playbooks · orbit-playbooks | On demand | Orbit | Listed among Codex's skills by name and description; its recipes are read only when the agent opens it, and nothing depends on it. |
 | 4 | AGENTS.md files | Project context | The repository | Read by Codex from the checkout. Orbit neither reads nor changes them. |
 | 5 | This workspace's runtime instructions *(when the workspace has instructions; Codex 0.135 and later)* | Developer | The workspace | Application context, just before Orbit's. |
-| 6 | Orbit's runtime instructions *(Codex 0.135 and later)* | Developer | Orbit | The primer 1.8.1, then the CLI's absolute path, files, evidence, progress, waits and the wiki. Application context, sent with every turn, so a compaction cannot drop them. |
+| 6 | Orbit's runtime instructions *(Codex 0.135 and later)* | Developer | Orbit | The primer 1.8.2, then the CLI's absolute path, files, evidence, progress, waits and the wiki. Application context, sent with every turn, so a compaction cannot drop them. |
 | 7 | This workspace's runtime instructions *(when the workspace has instructions; Codex 0.125 to 0.134)* | Developer | The workspace | In the same developer message as Orbit's, before them. |
-| 8 | Orbit's runtime instructions *(Codex 0.125 to 0.134)* | Developer | Orbit | The primer 1.8.1, then the CLI's absolute path, files, evidence, progress, waits and the wiki. One developer message, sent again after a compaction. |
+| 8 | Orbit's runtime instructions *(Codex 0.125 to 0.134)* | Developer | Orbit | The primer 1.8.2, then the CLI's absolute path, files, evidence, progress, waits and the wiki. One developer message, sent again after a compaction. |
 | 9 | This workspace's runtime instructions *(when the workspace has instructions; Codex before 0.125)* | User · turn input | The workspace | In the same block as Orbit's, before them. |
-| 10 | Orbit's runtime instructions *(Codex before 0.125)* | User · turn input | Orbit | The primer 1.8.1, then the CLI's absolute path, files, evidence, progress, waits and the wiki. At the top of every turn's input. |
+| 10 | Orbit's runtime instructions *(Codex before 0.125)* | User · turn input | Orbit | The primer 1.8.2, then the CLI's absolute path, files, evidence, progress, waits and the wiki. At the top of every turn's input. |
 | 11 | Your messages | User | You | Codex's own base instructions put your message ahead of a skill or a repository file. |
 | 12 | Orbit MCP server instructions | With the tools | Orbit | Shown with Orbit's tools, cut to their first 250 characters; the runtime instructions above carry the whole primer either way. |
 
@@ -513,7 +516,7 @@ What each mode means for Orbit's own calls; the authority, per engine and surfac
 | Default | Orbit's reads and waits run unasked. A create, a batch, a project, a provider or an agent change puts a card in front of you first, and a background job asks before it starts. |
 | Accept Edits | As Default for Orbit's calls: a create, a batch or a project still puts a card in front of you, and a background job asks before it starts. |
 | Don't Ask | Orbit's reads and writes run unasked, except a write that needs your card, which still asks. Background jobs are refused. |
-| Auto | Orbit's calls run, and a write that needs your card still asks; on Codex a destructive call goes to Codex's own review first. Background jobs start without asking, except on Cursor, DeepSeek Harness, Grok and Antigravity, where a routine background job starts unasked and any other asks first. |
+| Auto | Orbit's calls run, and a write that needs your card still asks; on Codex a destructive call goes to Codex's own review first. Background jobs start without asking, except on Pi, where a routine background job starts unasked and any other asks first. |
 | Bypass | Orbit's calls run, and a write that needs your card still asks. Background jobs start without asking. |
 
 **Session orchestration.** Session orchestration is on for this account: the agent may open and steer sessions, and manage this account's agents and runners. A sub-session never gets a wider permission mode than this one. Session orchestration is off for this account, so the agent has no session, agent or runner tools and records a hand-off as a task instead. Turn it on in Settings → Session orchestration.

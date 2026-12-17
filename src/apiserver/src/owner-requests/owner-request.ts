@@ -739,8 +739,8 @@ function secretKeysResolution(request: EndedOwnerRequest, payload: Record<string
 
 /**
  * A CHANGE's `change` in its resolution turn (design §5): what was asked and the value then, and, only when the owner
- * applied it, the value written and the one it replaced at that moment. The agent reads `applied`: the owner may have
- * chosen another number than `requested`.
+ * applied it, the value written and the one it replaced at that moment, with the notice when a managed runner's ceiling
+ * lowered it. The agent reads `applied`: the owner may have chosen another number than `requested`.
  */
 export function ownerRequestChangeOutcome(request: Pick<EndedOwnerRequest, 'state' | 'changeSpec' | 'answer'>): OwnerRequestChangeOutcome {
   const spec = (request.changeSpec ?? {}) as OwnerRequestChangeSpec;
@@ -752,7 +752,12 @@ export function ownerRequestChangeOutcome(request: Pick<EndedOwnerRequest, 'stat
   };
   const answer = (request.answer ?? {}) as Partial<OwnerRequestChangeAnswer>;
   if (request.state === 'DONE' && typeof answer.applied === 'number') {
-    return { ...outcome, applied: answer.applied, actualBefore: answer.actualBefore };
+    return {
+      ...outcome,
+      applied: answer.applied,
+      actualBefore: answer.actualBefore,
+      ...(typeof answer.notice === 'string' ? { notice: answer.notice } : {}),
+    };
   }
   return outcome;
 }

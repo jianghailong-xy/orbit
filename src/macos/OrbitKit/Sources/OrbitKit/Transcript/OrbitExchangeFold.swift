@@ -178,7 +178,7 @@ public enum OrbitExchangeFold {
     /// `parseRunNotice`). Nil for anything else.
     public static func parseRunNotice(_ note: String?) -> (taskId: String?, taskTitle: String?)? {
         guard let note = note?.trimmingCharacters(in: .whitespacesAndNewlines),
-              note.contains("</orbit-run-notice>"),
+              note.containsLiteral("</orbit-run-notice>"),
               let head = runNoticeHeadRegex,
               let m = head.firstMatch(in: note, range: NSRange(note.startIndex..., in: note)),
               let idRange = Range(m.range(at: 1), in: note) else { return nil }
@@ -229,7 +229,7 @@ public enum OrbitExchangeFold {
             || bubble.note != nil {
             return true
         }
-        return bubble.text.hasPrefix("Orbit Watch ") || bubble.text.contains("</orbit-run-notice>")
+        return bubble.text.hasPrefix("Orbit Watch ") || bubble.text.containsLiteral("</orbit-run-notice>")
     }
 
     /// What a turn's opening bubble says happened, when Orbit opened the turn and it is one the reader

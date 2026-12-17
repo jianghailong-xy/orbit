@@ -318,6 +318,38 @@ final class OrbitEventTests: XCTestCase {
         XCTAssertEqual(failed?.tone, .error)
     }
 
+    /// Board sandbox-running-notice, as the web draws it (`orbitWrittenNotice.ts`): the wait on the line, and the
+    /// time left, the wait on Orbit Cloud, the short digest and the sandbox to copy or open in its fields.
+    func testARunningNoticeSaysItsWaitTimeLeftDigestAndSandbox() throws {
+        let hex = "68ecb629791cf3df178edeb8b9dd4b5254b988b6aacaaeb24f615e850eec8577"
+        let pinned = "Sandbox 5NGGsKsrfBiukDGWGjLTcY is running, 10.66.0.3:30500/orbit-sandbox@sha256:\(hex), "
+            + "until 2026-12-16T10:35:15.415Z. It waited 27 s for room."
+        let now = try XCTUnwrap(ISO8601DateFormatter().date(from: "2026-12-16T02:36:00Z"))
+        let parsed = try XCTUnwrap(OrbitEvent.parseWrittenNotice(pinned, now: now))
+        XCTAssertEqual(parsed.badge, "waited 27 s")
+        XCTAssertEqual(parsed.facts.map(\.label), ["Runs until", "Waited", "Image", "Sandbox"])
+        XCTAssertTrue(parsed.facts[0].value.hasSuffix(", in 7 h 59 min"), parsed.facts[0].value)
+        XCTAssertEqual(parsed.facts[1], OrbitEventFact(label: "Waited", value: "27 s for room on Orbit Cloud"))
+        XCTAssertEqual(parsed.facts[2], OrbitEventFact(label: "Image", value: "orbit-sandbox", mono: true, detail: "sha256:68ecb629…"))
+        XCTAssertEqual(parsed.facts[3], OrbitEventFact(label: "Sandbox", value: "5NGGsKsrfBiukDGWGjLTcY", mono: true,
+                                                       sandboxId: "5NGGsKsrfBiukDGWGjLTcY"))
+
+        // The older text named the digest twice; it still reads once.
+        let older = pinned.replacingOccurrences(of: "@sha256:\(hex),", with: "@sha256:\(hex) (sha256:\(hex)),")
+        XCTAssertEqual(OrbitEvent.parseWrittenNotice(older, now: now)?.facts[2].detail, "sha256:68ecb629…")
+
+        // No wait, no tag; a stop time that has passed, no time left.
+        let later = try XCTUnwrap(ISO8601DateFormatter().date(from: "2026-12-16T11:00:00Z"))
+        let quiet = try XCTUnwrap(OrbitEvent.parseWrittenNotice(pinned.replacingOccurrences(of: " It waited 27 s for room.", with: ""), now: later))
+        XCTAssertNil(quiet.badge)
+        XCTAssertFalse(quiet.facts[0].value.contains(", in "), quiet.facts[0].value)
+
+        XCTAssertEqual(OrbitEvent.timeLeft("2026-12-16T02:36:30Z", now: now), "in less than a minute")
+        XCTAssertEqual(OrbitEvent.timeLeft("2026-12-16T02:48:00Z", now: now), "in 12 min")
+        XCTAssertEqual(OrbitEvent.timeLeft("2026-12-16T04:36:00Z", now: now), "in 2 h")
+        XCTAssertNil(OrbitEvent.timeLeft("2026-12-16T02:00:00Z", now: now))
+    }
+
     func testTheRowAsksTheWrittenLineAfterTheGenericOneAndBeforeTheBubble() throws {
         var dir = URL(fileURLWithPath: #filePath).deletingLastPathComponent()
         var code: String?

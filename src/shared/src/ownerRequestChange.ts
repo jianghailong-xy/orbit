@@ -17,6 +17,12 @@ export type OwnerRequestChangeField = (typeof OWNER_REQUEST_CHANGE_FIELDS)[numbe
 /** A filing that asks for the value the setting already has: refused, so no card ever changes nothing. */
 export const OWNER_REQUEST_CHANGE_NOOP = 'OWNER_REQUEST_CHANGE_NOOP';
 
+/**
+ * A filing that asks a managed runner for more than its memory's ceiling (managed-runner-concurrency.ts): refused 409,
+ * so no card offers a value the owner's Apply would only lower. A runner somebody runs themselves has no ceiling.
+ */
+export const OWNER_REQUEST_CHANGE_ABOVE_CEILING = 'OWNER_REQUEST_CHANGE_ABOVE_CEILING';
+
 /** The note an older pending CHANGE for the same runner setting is withdrawn with when a newer one is filed. */
 export const OWNER_REQUEST_CHANGE_REPLACED_NOTE = 'Replaced by a newer request';
 
@@ -39,10 +45,14 @@ export interface ApplyOwnerRequestChangeBody {
   maxConcurrent: number;
 }
 
-/** An applied CHANGE's `answer`: the value written, and the value it replaced at that moment. */
+/**
+ * An applied CHANGE's `answer`: the value written, and the value it replaced at that moment. On a managed runner the
+ * value written is the owner's clamped to the runner's ceiling, and `notice` then says it was lowered and why.
+ */
 export interface OwnerRequestChangeAnswer {
   applied: number;
   actualBefore: number;
+  notice?: string;
 }
 
 /**
@@ -56,4 +66,6 @@ export interface OwnerRequestChangeOutcome {
   applied?: number;
   before: number;
   actualBefore?: number;
+  /** Only when Apply lowered the owner's number to a managed runner's ceiling. */
+  notice?: string;
 }

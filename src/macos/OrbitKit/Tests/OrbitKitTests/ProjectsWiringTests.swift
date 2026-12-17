@@ -201,7 +201,8 @@ final class ProjectsWiringTests: XCTestCase {
         XCTAssertTrue(drawerProject.contains("nav.path = [.console(sessionID: coordinator.id, origin: .projectDestination(projectID: projectID))]"),
                       "a phone opens the coordinator directly as the drawer row's root")
         XCTAssertTrue(drawerProject.contains("nav.enterProjectSessions(address, asDestination: true)"),
-                      "the iPad opens the project's sessions column as the drawer destination")
+                      "the iPad attaches the project's right-hand column as the drawer destination")
+        XCTAssertTrue(drawerProject.contains("setIPadProjectColumnFolded(false)"), "and unfolds it")
         XCTAssertTrue(drawerProject.contains("openProjectMember(coordinator, push: false)"),
                       "and selects the coordinator in the iPad detail pane")
         let project = try slice(app, from: "func openProjectSessions(_ projectID: String, inColumn: Bool) {",
@@ -209,7 +210,9 @@ final class ProjectsWiringTests: XCTestCase {
         XCTAssertTrue(project.contains("$0.projectMembership?.role == .coordinator"), "over the coordinator's workspace")
         XCTAssertTrue(project.contains("nav.path = [.sessionProject(address, asDestination: true)]"),
                       "a phone's whole stack, the project's own page")
-        XCTAssertTrue(project.contains("nav.enterProjectSessions(address, asDestination: true)"), "the iPad's list column only")
+        XCTAssertTrue(project.contains("nav.enterProjectSessions(address)"), "a column shell attaches the right-hand column")
+        XCTAssertTrue(project.contains("openProjectMember(coordinator, push: false)"), "beside the coordinator")
+        XCTAssertFalse(project.contains("#if os(macOS)"), "the Mac and the iPad alike")
     }
 
     /// The left edge opens the drawer exactly on a destination's own page — a section's root, a
@@ -316,10 +319,11 @@ final class ProjectsWiringTests: XCTestCase {
         XCTAssertTrue(dot.contains("OrbitTokens.Palette.dotIdle"))
         XCTAssertTrue(dot.contains("OrbitTokens.Palette.brand"))
         XCTAssertTrue(dot.contains("MacPulsingDotView("))
-        // A workspace row's right-click menu (board 01, owner 2026-11-12).
         let menu = try slice(sidebar, from: "private func workspaceMenu(", to: "private func openWorkspace(")
-        try assertInOrder(menu, ["Button(\"New Session\")", "Button(\"Open Sessions\")", "Button(\"Workspace Settings…\")",
-                                 "Button(\"Copy Path\")", "Button(\"Show Machine\")"], "the menu's items")
+        XCTAssertTrue(menu.contains("WorkspaceRowMenuItem.items(for: agent"))
+        for label in ["Wake Machine", "New Session", "Add Machine…", "Settings…"] {
+            XCTAssertTrue(menu.contains("Button(\"\(label)\")"))
+        }
         XCTAssertTrue(sidebar.contains(".contextMenu { workspaceMenu(agent) }"))
         let footer = try slice(main, from: "struct AccountFooter: View {", to: "struct AccountAvatar: View {")
         try assertInOrder(footer, ["AccountMenuLogic.profile(user: model.user)", "model.openSettings(page: .profile)",
@@ -363,9 +367,12 @@ final class ProjectsWiringTests: XCTestCase {
     func testTheIPadSidebarIsTheDrawer() throws {
         let main = code(try appSource("Views/MainView.swift"))
         let sidebar = try slice(main, from: "private var sidebar: some View {", to: "\n    }\n")
-        XCTAssertTrue(sidebar.contains("#if os(iOS)\n        NavigationDrawer(close: {}, live: true, inSidebarColumn: true)"
+        XCTAssertTrue(sidebar.contains("#if os(iOS)\n        NavigationDrawer(close: closeSidebarOverPortrait, live: true, inSidebarColumn: true)"
                                        + "\n        #else\n        SectionSidebar("),
                       "the iPad seats the drawer; macOS keeps its source list")
+        let fold = try slice(main, from: "private func closeSidebarOverPortrait() {", to: "\n    }\n")
+        XCTAssertTrue(fold.contains("guard portrait, columnVisibility == .all else { return }\n        folded = true\n        columnVisibility = .doubleColumn"),
+                      "a drawer tap folds the sidebar only in portrait, as a shell fold that landscape brings back")
         // Not the first block: MainView also imports AppKit under its own `#if os(macOS)`.
         let macOS = macOSOnlyBlocks(main).first { $0.contains("struct SectionSidebar: View {") } ?? ""
         XCTAssertTrue(macOS.contains("struct AccountFooter: View {"),

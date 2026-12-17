@@ -465,8 +465,6 @@ answers one page of the list as top-level entries, with an ETag answered `304` w
 | `DELETE` | `/api/runners/:id` | path `id` | `RunnersController.remove` |
 | `GET` | `/api/runners/:id` | path `id` | `RunnersController.get` |
 | `PATCH` | `/api/runners/:id` | body `UpdateRunnerDto`; path `id` | `RunnersController.update` |
-| `GET` | `/api/runners/:id/abandoned-checkouts` | path `id` | `RunnersController.abandonedCheckouts` |
-| `GET` | `/api/runners/:id/abandoned-checkouts/:sessionId` | path `id`, `sessionId` | `RunnersController.abandonedCheckoutDiff` |
 | `DELETE` | `/api/runners/:id/accounts/:engine/:account` | path `account`, `engine`, `id` | `RunnersController.removeAccount` |
 | `PATCH` | `/api/runners/:id/accounts/:engine/:account` | body `RenameAccountDto`; path `account`, `engine`, `id` | `RunnersController.renameAccount` |
 | `POST` | `/api/runners/:id/accounts/:engine/:account/pause` | body `PauseAccountDto`; path `account`, `engine`, `id` | `RunnersController.pauseAccount` |
@@ -563,7 +561,6 @@ answers one page of the list as top-level entries, with an ETag answered `304` w
 | `GET` | `/api/sessions/:id/background` | path `id` | `SessionsController.backgroundShells` |
 | `POST` | `/api/sessions/:id/background/jobs/:jobId/stop` | path `id`, `jobId` | `SessionsController.stopBackgroundJob` |
 | `GET` | `/api/sessions/:id/background/jobs/:jobId/tail` | path `id`, `jobId`; query `lines` | `SessionsController.backgroundJobTail` |
-| `POST` | `/api/sessions/:id/checkout/discard` | path `id` | `SessionsController.discardCheckout` |
 | `POST` | `/api/sessions/:id/commit` | path `id` | `SessionsController.commitWorktree` |
 | `GET` | `/api/sessions/:id/compact` | path `id` | `SessionsController.getCompact` |
 | `POST` | `/api/sessions/:id/complete` | body `Object`; path `id` | `SessionsController.complete` |
@@ -622,7 +619,7 @@ answers one page of the list as top-level entries, with an ETag answered `304` w
 | `POST` | `/api/sessions/:id/turns/current-work-routing` | body `Object`; path `id` | `SessionsController.routedTurn` |
 | `GET` | `/api/sessions/:id/workflows` | path `id` | `SessionsController.workflowRuns` |
 | `GET` | `/api/sessions/:id/worktree-file` | path `id`; query `path` | `SessionsController.worktreeFile` |
-| `GET` | `/api/sessions/compact` | query `parentSessionId`, `status` | `SessionsController.listCompact` |
+| `GET` | `/api/sessions/compact` | query `folderId`, `parentSessionId`, `status` | `SessionsController.listCompact` |
 | `GET` | `/api/sessions/counts` | — | `SessionsController.counts` |
 | `POST` | `/api/sessions/import` | body `Object` | `SessionsController.importSession` |
 | `POST` | `/api/sessions/import-batch` | body `Object` | `SessionsController.importBatch` |
@@ -703,7 +700,7 @@ answers one page of the list as top-level entries, with an ETag answered `304` w
 | `POST` | `/api/watches/deliveries/:id/retry` | path `id` | `WatchesController.retryDelivery` |
 | `GET` | `/api/wiki/changesets/:id` | path `id` | `WikiRunsController.changeset` |
 | `POST` | `/api/wiki/changesets/:id/decide` | body `WikiDecideDto`; path `id` | `WikiController.decide` |
-| `POST` | `/api/wiki/changesets/:id/revert` | path `id` | `WikiController.revert` |
+| `POST` | `/api/wiki/changesets/:id/revert` | body `WikiRevertDto`; path `id` | `WikiController.revert` |
 | `GET` | `/api/wiki/chat-drafts/:id` | path `id` | `WikiChatController.draft` |
 | `POST` | `/api/wiki/chat-drafts/:id/apply` | path `id` | `WikiChatController.apply` |
 | `POST` | `/api/wiki/chat-drafts/:id/discard` | path `id` | `WikiChatController.discard` |
@@ -717,7 +714,7 @@ answers one page of the list as top-level entries, with an ETag answered `304` w
 | `POST` | `/api/wiki/entries/:id/confirm` | path `id` | `WikiController.confirmEntry` |
 | `POST` | `/api/wiki/entries/:id/reject` | body `WikiEntryRejectDto`; path `id` | `WikiController.rejectEntry` |
 | `POST` | `/api/wiki/plan-proposals/:id/decide` | body `Object`; path `id` | `WikiPlanController.decide` |
-| `GET` | `/api/wiki/review` | query `cursor`, `limit`, `offset`, `space` | `WikiController.review` |
+| `GET` | `/api/wiki/review` | query `cursor`, `handled`, `limit`, `offset`, `space` | `WikiController.review` |
 | `GET` | `/api/wiki/search` | query `include`, `includeChallenged`, `kind`, `limit`, `paths`, `q`, `semantic`, `space`, `status`, `topic`, `trust` | `WikiController.search` |
 | `GET` | `/api/wiki/spaces` | — | `WikiController.listSpaces` |
 | `POST` | `/api/wiki/spaces` | body `CreateWikiSpaceDto` | `WikiController.createSpace` |
@@ -839,7 +836,6 @@ answers one page of the list as top-level entries, with an ETag answered `304` w
 
 | Method | Path | Request | Handler |
 | --- | --- | --- | --- |
-| `POST` | `/api/runner/abandoned-checkouts` | body `Object` | `RunnerApiController.abandonedCheckouts` |
 | `POST` | `/api/runner/account-remove-result` | body `Object` | `RunnerApiController.accountRemoveResult` |
 | `GET` | `/api/runner/agents` | — | `RunnerAgentsController.listWorkspaces` |
 | `POST` | `/api/runner/agents` | body `Object` | `RunnerAgentsController.createWorkspace` |
@@ -997,7 +993,7 @@ answers one page of the list as top-level entries, with an ETag answered `304` w
 | `POST` | `/api/runner/service-tokens` | body `Object` | `RunnerServiceTokensController.mint` |
 | `DELETE` | `/api/runner/service-tokens/:id` | path `id` | `RunnerServiceTokensController.revoke` |
 | `POST` | `/api/runner/session-requests/:id/reply` | body `Object`; path `id` | `RunnerSessionsController.replyToRequest` |
-| `GET` | `/api/runner/sessions` | query `parentSessionId`, `status` | `RunnerSessionsController.listSessions` |
+| `GET` | `/api/runner/sessions` | query `folderId`, `parentSessionId`, `status` | `RunnerSessionsController.listSessions` |
 | `POST` | `/api/runner/sessions` | body `Object` | `RunnerSessionsController.createSession` |
 | `DELETE` | `/api/runner/sessions/:id` | path `id` | `RunnerSessionsController.deleteSession` |
 | `GET` | `/api/runner/sessions/:id` | path `id` | `RunnerSessionsController.getSession` |

@@ -1,0 +1,51 @@
+# Unpacks the payload into the runc baseline's volume while the baseline Pod is down (the PVC is ReadWriteOnce):
+# streaming 2 GB through kubectl exec broke twice on 2026-12-15 ("i/o timeout", "connection reset by peer" from the
+# API server). spike.sh runc-load first copies the tar to .3's /var/lib/orbit-microvm-spike over ssh; this Pod reads
+# it read-only, checks its sha256 and unpacks it as uid 10001.
+# Placeholders: @RUNNER_IMAGE@ @SUM@
+apiVersion: v1
+kind: Pod
+metadata:
+  name: spike-runc-load
+  namespace: orbit-microvm-spike
+  labels:
+    app.kubernetes.io/name: orbit-microvm-spike
+    orbit.dev/spike-pod: runc-load
+spec:
+  nodeSelector:
+    kubernetes.io/hostname: workstation
+  restartPolicy: Never
+  automountServiceAccountToken: false
+  enableServiceLinks: false
+  securityContext:
+    runAsNonRoot: true
+    runAsUser: 10001
+    runAsGroup: 10001
+    seccompProfile: {type: RuntimeDefault}
+  containers:
+  - name: load
+    image: @RUNNER_IMAGE@
+    imagePullPolicy: IfNotPresent
+    command:
+    - /bin/sh
+    - -euc
+    - |
+      mkdir -p /home/orbit/spike && cd /home/orbit/spike
+      echo "@SUM@  /payload/payload.tar" | sha256sum -c
+      tar -xf /payload/payload.tar
+      ls -la /home/orbit/spike
+    resources:
+      requests: {cpu: 10m, memory: 64Mi}
+      limits: {cpu: "1", memory: 512Mi}
+    securityContext:
+      allowPrivilegeEscalation: false
+      readOnlyRootFilesystem: true
+      capabilities: {drop: [ALL]}
+    volumeMounts:
+    - {name: user-state, mountPath: /home/orbit}
+    - {name: payload, mountPath: /payload, readOnly: true}
+  volumes:
+  - name: user-state
+    persistentVolumeClaim: {claimName: spike-runc-home}
+  - name: payload
+    hostPath: {path: /var/lib/orbit-microvm-spike, type: Directory}

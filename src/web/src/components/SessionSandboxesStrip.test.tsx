@@ -9,7 +9,7 @@ import androidPayloads from '../test/sandboxAndroidPayloads.json';
 import queuePayloads from '../test/sandboxQueuePayloads.json';
 import windowsPayloads from '../test/sandboxWindowsPayloads.json';
 import { routeId } from '../lib/idCodec';
-import { historyTime, imageLine, purposeLine, stateLine, timeLine } from '../lib/sandboxRows';
+import { historyTime, imageLine, purposeLine, SANDBOX_REVEAL_EVENT, stateLine, timeLine } from '../lib/sandboxRows';
 import { SessionSandboxesStrip } from './SessionSandboxesStrip';
 
 /**
@@ -106,6 +106,18 @@ describe('the Sandboxes row', () => {
     expect(last.textContent).toContain('Stopped: idle for 15 minutes');
     expect(last.textContent).toContain('4 GB of 20 GB');
     expect(last.textContent).toMatch(/Disk kept until [A-Z][a-z]{2} \d+, \d{4}/);
+  });
+
+  it('opens on the sandbox a notice\'s Open in Sandboxes asked for, and marks its row for a moment', async () => {
+    const scrolled = vi.fn();
+    Element.prototype.scrollIntoView = scrolled;
+    await mount();
+    expect(rows()).toHaveLength(0);
+    await act(async () => window.dispatchEvent(new CustomEvent(SANDBOX_REVEAL_EVENT, { detail: { id: stopped.id } })));
+    const marked = rows().filter((row) => row.classList.contains('is-revealed'));
+    expect(marked.map((row) => row.dataset.sandboxId)).toEqual([stopped.id]);
+    expect(scrolled).toHaveBeenCalledTimes(1);
+    expect(scrolled.mock.contexts[0]).toBe(marked[0]);
   });
 
   it('heads a row with the sandbox\'s purpose, and puts the image\'s short name and its digest, once, on the line under it', async () => {

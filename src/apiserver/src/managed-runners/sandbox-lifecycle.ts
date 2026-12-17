@@ -914,6 +914,8 @@ export class SandboxLifecycle {
         state: seeding ? 'SEEDING' : 'RUNNING',
         hasRun: true,
         runStartedAt: now,
+        // Each run counts its idle time from its own start, not from the last run's activity (S12).
+        lastActiveAt: now,
         stopsAt: new Date(now.getTime() + row.ttlMinutes * 60_000),
         stateDeadlineAt: seeding ? deadlineOf(this.deadlines, 'SEEDING', now) : null,
       });
@@ -928,26 +930,34 @@ export class SandboxLifecycle {
     return seeding;
   }
 
-  /** RUNNING and SEEDING: its run Pod gone or failed under it is LOST, killed at its memory limit OUT_OF_MEMORY (§6). */
+  /**
+   * RUNNING and SEEDING: its run Pod gone or failed under it is LOST, killed at its memory limit OUT_OF_MEMORY (§6). A
+   * Pod whose node has stopped reporting for NODE_LOST_AFTER_MS is LOST too, whether or not Kubernetes evicts it (it
+   * does not when every node is down), so it is not billed on to its stop time.
+   */
   private async watch(row: ManagedSandbox): Promise<boolean> {
     const pod = await this.kube.pods.get(sandboxRunPodName(row.id));
     const seen = sandboxPodState(pod);
-    if (seen.state === 'RUNNING' || seen.state === 'PENDING' || seen.state === 'UNKNOWN') return row.state === 'SEEDING';
+    const lostAt = pod && (seen.state === 'RUNNING' || seen.state === 'UNKNOWN') ? nodeLostAt(pod) : null;
+    const nodeLost = lostAt !== null && this.now().getTime() - lostAt.getTime() >= NODE_LOST_AFTER_MS;
+    if (!nodeLost && (seen.state === 'RUNNING' || seen.state === 'PENDING' || seen.state === 'UNKNOWN')) return row.state === 'SEEDING';
     // T1b: at its memory limit the cgroup's OOM kill takes gVisor's sentry, and every process with it; the volume is
     // intact. The kubelet says so as the container's OOMKilled termination, and nothing else is taken for it.
     // A Windows machine that was ready records its watchdog's reason as LOST, unless it is a proven network breach or a
     // kubelet OOM kill, which keep their own stop reasons (docs/windows-sandbox-design.md §6).
-    const detail = !pod ? null : row.kind === 'ANDROID' ? podFailure(pod, 'Android supervisor') : row.kind === 'WINDOWS' ? windowsFailure(pod) : null;
-    const breach = row.kind === 'WINDOWS' ? !!pod && windowsReason(pod) === 'NETWORK_UNCONFINED' : detail?.includes('NETWORK_UNCONFINED');
+    const detail = !pod || nodeLost ? null : row.kind === 'ANDROID' ? podFailure(pod, 'Android supervisor') : row.kind === 'WINDOWS' ? windowsFailure(pod) : null;
+    const breach = row.kind === 'WINDOWS' ? !!pod && !nodeLost && windowsReason(pod) === 'NETWORK_UNCONFINED' : detail?.includes('NETWORK_UNCONFINED');
     const reason: ManagedSandboxStopReason = breach ? 'NETWORK_UNCONFINED' : pod && oomKilled(pod) ? 'OUT_OF_MEMORY' : 'LOST';
     const now = this.now();
+    // Its run is billed to the moment its Pod ended, when Kubernetes says when, not to the moment this step saw it.
+    const ended = pod ? podEndedAt(pod, row.runStartedAt, now) : now;
     const moved = await inSandboxAccount(this.prisma, row.accountId, async tx => {
-      if (!(await this.stopIn(tx, row, reason, now))) return false;
+      if (!(await this.stopIn(tx, row, reason, now, ended))) return false;
       if (detail) await tx.managedSandbox.update({ where: { id: row.id }, data: { failure: detail.slice(0, 4000), ...(breach && { networkBreachAt: now }) } });
       return true;
     });
     if (moved) this.waiting.delete(row.id);
-    if (moved) this.log.warn(`sandbox ${row.id} stopped, ${reason}: its run Pod is ${pod ? describePod(pod) : 'gone'}`);
+    if (moved) this.log.warn(`sandbox ${row.id} stopped, ${reason}: its run Pod is ${nodeLost ? `on a node that has not reported since ${lostAt!.toISOString()}` : pod ? describePod(pod) : 'gone'}`);
     if (moved && reason === 'OUT_OF_MEMORY') await this.tell(row.id, 'OUT_OF_MEMORY');
     return true;
   }
@@ -1306,9 +1316,10 @@ export class SandboxLifecycle {
 
   /**
    * A stop is recorded, in the account's transaction: STOPPING for `reason`, its line of history written, and its run,
-   * if it had started one, ended here: core-hours count a run up to the moment its stop is recorded.
+   * if it had started one, ended here: core-hours count a run up to the moment its stop is recorded, or to `runEndedAt`
+   * for a run whose Pod had already ended by itself.
    */
-  private async stopIn(tx: Prisma.TransactionClient, row: ManagedSandbox, reason: ManagedSandboxStopReason, now: Date): Promise<boolean> {
+  private async stopIn(tx: Prisma.TransactionClient, row: ManagedSandbox, reason: ManagedSandboxStopReason, now: Date, runEndedAt = now): Promise<boolean> {
     const queued = row.state === 'QUEUED';
     const moved = await this.move(tx, row, {
       state: 'STOPPING',
@@ -1321,7 +1332,7 @@ export class SandboxLifecycle {
     if (queued) await this.queueEndedIn(tx, row, 'CANCELLED', now);
     await recordSandboxEvent(tx, { sandboxId: row.id, kind: 'STOPPED', stopReason: reason, at: now });
     if (isEphemeralSandbox(row.kind)) await this.endExecs(tx, row.id, execEndOf(reason), now);
-    await closeSandboxRun(tx, row.id, now);
+    await closeSandboxRun(tx, row.id, runEndedAt);
     return true;
   }
 
@@ -1986,10 +1997,15 @@ export class SandboxLifecycle {
   /** Why a seed ended at its deadline: it stalled, or it ran past its cap. */
   private seedTimeout(row: ManagedSandbox, now: Date): string {
     const capMs = this.deadlines.seeding.capSeconds * 1000;
+    // A copy of the whole checkout crosses the same link the seed just stalled on; a mount fetches only what is read.
+    const next = row.kind === 'WINDOWS'
+      ? 'The sandbox is running: copy what you need in with orbit sandbox cp.'
+      : 'The sandbox is running: mount this session\'s worktree with sandbox_mount, which reads files as they are needed '
+        + '(not from a Mac), or copy what you need in with orbit sandbox cp.';
     if (row.runStartedAt && now.getTime() >= row.runStartedAt.getTime() + capMs) {
-      return `The seed did not finish within ${spokenDuration(capMs)} of the sandbox's start. The sandbox is running: copy the checkout in with cp.`;
+      return `The seed did not finish within ${spokenDuration(capMs)} of the sandbox's start. ${next}`;
     }
-    return `The seed stalled: no byte of it arrived for ${spokenDuration(this.deadlines.seeding.stallSeconds * 1000)}. The sandbox is running: copy the checkout in with cp.`;
+    return `The seed stalled: no byte of it arrived for ${spokenDuration(this.deadlines.seeding.stallSeconds * 1000)}. ${next}`;
   }
 }
 
@@ -2047,6 +2063,39 @@ function stopReasonOfPurge(reason: ManagedSandboxPurgeReason): ManagedSandboxSto
 export function oomKilled(pod: Pod): boolean {
   const all = [...(pod.status?.initContainerStatuses ?? []), ...(pod.status?.containerStatuses ?? [])];
   return pod.status?.reason === 'OOMKilled' || all.some((c) => c.state?.terminated?.reason === 'OOMKilled');
+}
+
+/** How long a run Pod's node may go without reporting before its sandbox is LOST: Kubernetes' own wait before it evicts. */
+export const NODE_LOST_AFTER_MS = 300_000;
+
+/**
+ * When the node controller marked a Pod not ready because its node stopped reporting, or null. It sets only the Pod's
+ * Ready condition False and leaves ContainersReady as the kubelet last said it; a kubelet that takes a container down
+ * sets both, and a sandbox Pod has no readiness probe or gate to set Ready alone.
+ */
+export function nodeLostAt(pod: Pod): Date | null {
+  const conditions = pod.status?.conditions ?? [];
+  const ready = conditions.find((c) => c.type === 'Ready');
+  if (ready?.status !== 'False' || conditions.find((c) => c.type === 'ContainersReady')?.status !== 'True') return null;
+  const at = Date.parse(ready.lastTransitionTime ?? '');
+  return Number.isNaN(at) ? null : new Date(at);
+}
+
+/**
+ * When a run Pod that ended by itself stopped serving: the earliest of the last of its containers' recorded ends, the
+ * moment its deletion takes effect, and the moment its node was marked unreachable. A time Kubernetes does not give,
+ * or one outside the run (before `runStartedAt` or after `now`, as a skewed clock would give), is not taken; with none
+ * left it is `now`, the moment the end was seen.
+ */
+export function podEndedAt(pod: Pod, runStartedAt: Date | null, now: Date): Date {
+  const ends = (pod.status?.containerStatuses ?? []).map((c) => c.state?.terminated?.finishedAt);
+  const ended = pod.status?.phase === 'Succeeded' || pod.status?.phase === 'Failed';
+  const candidates = [
+    ended && ends.length > 0 && ends.every(Boolean) ? Math.max(...ends.map((end) => Date.parse(end!))) : NaN,
+    Date.parse(pod.metadata.deletionTimestamp ?? ''),
+    nodeLostAt(pod)?.getTime() ?? NaN,
+  ].filter((at) => !Number.isNaN(at) && at <= now.getTime() && (!runStartedAt || at >= runStartedAt.getTime()));
+  return candidates.length > 0 ? new Date(Math.min(...candidates)) : now;
 }
 
 /** What a Pod that ended said of itself: the exit, the reason and the termination message. */

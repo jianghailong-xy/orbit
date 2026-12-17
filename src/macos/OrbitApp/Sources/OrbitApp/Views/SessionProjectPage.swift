@@ -360,6 +360,14 @@ struct SessionProjectListRow: View {
                 },
                 content: { SessionProjectRowView(row: row).equatable() },
                 menu: { menu(pin: SessionRowAction.pin(coordinator, in: app)) })
+            #if os(iOS)
+            // The row is a button, which the list does not draw as selected, so it draws the
+            // list's own selection (the accent fill, its text on a prominent background) while its
+            // coordinator or any member is the open conversation (web's `active`, the Mac's
+            // `MacSessionRowHighlight`).
+            .listRowBackground(isOpenInColumnShell ? Color.accentColor : nil)
+            .environment(\.backgroundProminence, isOpenInColumnShell ? .increased : .standard)
+            #endif
         } else {
             // No session to back a shell row, a swipe or a drag: the same content in a plain button,
             // with the ways into the project (Complete still applies to a finished one, §4.3).
@@ -370,6 +378,16 @@ struct SessionProjectListRow: View {
             .contextMenu { menu(pin: nil) }
         }
     }
+
+    #if os(iOS)
+    /// Whether the conversation beside this column shell's list is this project's coordinator or one
+    /// of its members.
+    private var isOpenInColumnShell: Bool {
+        guard navigation == .selection, let id = app.selectedAgentSessionID,
+              let projectID = app.session(id: id)?.projectMembership?.projectId else { return false }
+        return PublicID.storageKey(projectID) == PublicID.storageKey(row.projectId)
+    }
+    #endif
 
     /// One slot of a swipe, drawn from the row's own action list (`SessionProjectRow.leadingActions`).
     private func swipeAction(_ action: SessionProjectRowAction, _ coordinator: Session) -> RowSwipeAction {
@@ -392,13 +410,26 @@ struct SessionProjectListRow: View {
     }
 
     /// A phone opens the coordinator's conversation, not the project's sessions page, which is the
-    /// button in that conversation's navigation bar (owner 2026-11-11, board 5). The iPad's column
-    /// keeps the page. A row whose line says a member is waiting on you opens that member instead, at
-    /// its card, on both (owner 2026-11-14).
+    /// button in that conversation's navigation bar (owner 2026-11-11, board 5). The iPad follows the
+    /// Mac and web desktop (`desktopRowTap`): the session list stays, the conversation opens beside
+    /// it, and the project's sessions sit in a column at its right edge. A row whose line says a
+    /// session is waiting on you opens that session instead, at its card, on both (owner 2026-11-14).
     private var onTap: () -> Void {
         {
-            switch SessionProjectSheet.rowTap(row, held: held, push: navigation == .push) {
-            case .waitingMember(let member): app.openWaitingMember(member, project: address, push: navigation == .push)
+            if navigation == .selection {
+                switch SessionProjectSheet.desktopRowTap(row, held: held) {
+                case .waiting(let session): app.openWaitingMember(session, project: address, push: false)
+                case .coordinator(let coordinator):
+                    app.openProjectSessions(address)
+                    app.openProjectMember(coordinator, push: false)
+                case .columnOnly:
+                    app.openProjectSessions(address)
+                    app.openProjectDefaultSession(address)
+                }
+                return
+            }
+            switch SessionProjectSheet.rowTap(row, held: held) {
+            case .waitingMember(let member): app.openWaitingMember(member, project: address, push: true)
             case .coordinator(let coordinator): app.openProjectMember(coordinator, push: true)
             case .sessions: app.openProjectSessions(address)
             }
@@ -414,18 +445,16 @@ struct SessionProjectListRow: View {
                     #if os(macOS)
                     app.openMacProjectSessions(address, opening: session)
                     #else
-                    app.openProjectMember(session, push: navigation == .push)
+                    if navigation == .selection {
+                        app.openIPadProjectSessions(address, opening: session)
+                    } else {
+                        app.openProjectMember(session, push: true)
+                    }
                     #endif
                 }
             }
         case .project:
-            return {
-                #if os(macOS)
-                app.openMacProjectSessions(address)
-                #else
-                app.openProjectSessions(address)
-                #endif
-            }
+            return onSessions
         }
     }
 
@@ -434,7 +463,11 @@ struct SessionProjectListRow: View {
             #if os(macOS)
             app.openMacProjectSessions(address)
             #else
-            app.openProjectSessions(address)
+            if navigation == .selection {
+                app.openIPadProjectSessions(address)
+            } else {
+                app.openProjectSessions(address)
+            }
             #endif
         }
     }
@@ -548,18 +581,26 @@ struct SessionProjectPage: View {
     /// Set while the page is that sheet: closes it, then runs what a press of the page opens, so
     /// the page it opens lands on the conversation's stack rather than under the sheet.
     var leaveSheet: ((@escaping () -> Void) -> Void)? = nil
-    /// Set on macOS while the page stands as the right-hand column beside a conversation: folds the
-    /// column (`✕`, web `Hide project sessions`).
+    /// Set on macOS while the right-hand column floats over a narrow conversation, where it covers the
+    /// title bar's button: folds the column (`✕`, web `Hide project sessions`). The docked column has
+    /// no ✕ (owner 2026-12-15).
     var onClose: (() -> Void)? = nil
 
     #if os(iOS)
     @State private var rowSwipe = RowSwipeState()
+    /// The iPad's page in a column shell is the right-hand column beside the conversation (web's and
+    /// the Mac's): it draws its own header in place of a navigation bar, and a member it opens
+    /// switches only the conversation. A phone's page is pushed, or a sheet.
+    private var rightColumn: Bool { rowNavigation == .selection }
     #endif
     @State private var movingSession: Session?
     @State private var taggingSession: Session?
     @State private var sharingSession: Session?
     @State private var promotionReview: PromotionReviewTarget?
     @State private var startSheet: StartSheet?
+    /// The project's landing into main still under way (`GET …/landings?state=active`), as web's
+    /// `ProjectMergeStrip` reads it: while there is one, its card takes the merge card's place.
+    @State private var activeLanding: (projectID: String, candidate: ProjectLandingCandidate?)?
 
     /// Which start card the start row opened over the page.
     private enum StartSheet: String, Identifiable {
@@ -668,9 +709,22 @@ struct SessionProjectPage: View {
             firstCard
                 .macProjectCardRow()
                 .listRowSeparator(.hidden)
-            mergeCard
-                .macProjectCardRow()
-                .listRowSeparator(.hidden)
+            if let landing = pageActiveLanding {
+                InlineLandingCandidateCardView(
+                    call: LandingCandidateCall(projectId: address.projectID, candidateId: landing.id,
+                                               landingSessionId: landing.landingSessionId,
+                                               upstreamRef: landing.upstreamRef,
+                                               taskCount: max(landing.sourceTaskIds.count, landing.sourceCommits.count),
+                                               initialState: landing.state),
+                    showsToolHeader: false)
+                    .id(landing.id)
+                    .macProjectCardRow()
+                    .listRowSeparator(.hidden)
+            } else {
+                mergeCard
+                    .macProjectCardRow()
+                    .listRowSeparator(.hidden)
+            }
             if let detail = ProjectDone.staleRequest(app.projectSessionsOpenItems) {
                 ProjectStaleDoneRow(detail: detail)
                     .macProjectCardRow()
@@ -707,18 +761,22 @@ struct SessionProjectPage: View {
         .environment(\.orbitListRowHorizontalInset, OrbitTokens.Space.sessionColGutter)
         .background(OrbitTokens.Palette.bgBase)
         .safeAreaInset(edge: .top, spacing: 0) {
-            if let onClose { macColumnHeader(onClose: onClose) }
+            macColumnHeader
         }
         #endif
         #if os(iOS)
         .navigationBarTitleDisplayMode(.inline)
         .rowSwipeList(rowSwipe)
+        .safeAreaInset(edge: .top, spacing: 0) {
+            if rightColumn { iPadColumnHeader }
+        }
         #endif
         .refreshable {
             await withTaskGroup(of: Void.self) { group in
                 group.addTask { @MainActor in await app.loadProjectSessions(address) }
                 group.addTask { @MainActor in await app.loadProjectIntegration(address) }
                 group.addTask { @MainActor in await app.loadProjectMerge(address, force: true) }
+                group.addTask { @MainActor in await loadActiveLanding() }
                 group.addTask { @MainActor in await app.loadProjectStart(address) }
                 group.addTask { @MainActor in await app.loadProjectDone(address) }
             }
@@ -745,16 +803,10 @@ struct SessionProjectPage: View {
                         .accessibilityLabel("Close")
                 }
             }
-            if rowNavigation == .selection {
-                ToolbarItem(placement: backPlacement) {
-                    Button { app.leaveProjectSessions(address.projectID) } label: {
-                        Label("Back", systemImage: "chevron.backward")
-                    }
-                    .accessibilityLabel("Back to the workspace's sessions")
-                }
+            if !rightColumn {
+                ToolbarItem(placement: .principal) { title }
+                ToolbarItem(placement: openPlacement) { openProjectButton }
             }
-            ToolbarItem(placement: .principal) { title }
-            ToolbarItem(placement: openPlacement) { openProjectButton }
         }
         #endif
         .sheet(item: $taggingSession) { SessionTagSheet(session: $0).environment(app) }
@@ -810,6 +862,14 @@ struct SessionProjectPage: View {
                         await app.loadProjectIntegration(address)
                     }
                 }
+                // The landing candidate in flight: read on open, then every 4 s while one is live.
+                group.addTask { @MainActor in
+                    await loadActiveLanding()
+                    await ViewPoll.run(app, every: 15, hints: { app.projectHints },
+                                       inFlight: { pageActiveLanding != nil ? 4 : nil }) {
+                        await loadActiveLanding()
+                    }
+                }
                 group.addTask { @MainActor in
                     await app.loadProjectMerge(address)
                     await ViewPoll.run(app, every: 15, hints: { app.projectHints },
@@ -830,14 +890,6 @@ struct SessionProjectPage: View {
         }
     }
 
-    /// The way back to the workspace's list and the project's page, where each platform's bar puts them.
-    private var backPlacement: ToolbarItemPlacement {
-        #if os(iOS)
-        .topBarLeading
-        #else
-        .navigation
-        #endif
-    }
     private var openPlacement: ToolbarItemPlacement {
         #if os(iOS)
         .topBarTrailing
@@ -1049,6 +1101,19 @@ struct SessionProjectPage: View {
         }
     }
 
+    /// This page's live landing — never another project's, held for the moment after an address change.
+    private var pageActiveLanding: ProjectLandingCandidate? {
+        activeLanding.flatMap { $0.projectID == address.projectID ? $0.candidate : nil }
+    }
+
+    /// The first landing still under way, or none. A failed read keeps what is on screen.
+    private func loadActiveLanding() async {
+        guard let baseURL = app.baseURL else { return }
+        let api = APIClient(baseURL: baseURL, tokenStore: app.tokenStore)
+        guard let resp = try? await api.projectLandingCandidates(address.projectID, state: "active") else { return }
+        activeLanding = (address.projectID, resp.candidates.first { !$0.state.isTerminal })
+    }
+
     /// On a phone the project's page is pushed over this one, so back returns here and the drawer
     /// keeps this project selected; the iPad opens it in the Projects section.
     private func openProject() {
@@ -1069,24 +1134,17 @@ struct SessionProjectPage: View {
             return
         }
         #endif
-        #if os(macOS)
         if rowNavigation == .selection {
             selectMember(session)
             return
         }
-        #endif
-        app.openProjectMember(session, push: rowNavigation == .push)
+        app.openProjectMember(session, push: true)
     }
 
-    /// A member chosen in a column shell's page. The Mac's right-hand column switches only the
-    /// conversation, never the sidebar's workspace (owner 2026-12-14); the iPad's column, which
-    /// stands in the list's place, follows the member into its workspace.
+    /// A member chosen in the right-hand column (the Mac's, the iPad's): only the conversation
+    /// switches, never the sidebar's workspace (owner 2026-12-14).
     private func selectMember(_ session: Session) {
-        #if os(macOS)
         app.selectProjectColumnMember(session)
-        #else
-        app.openProjectMember(session, push: false)
-        #endif
     }
 
     private var openProjectButton: some View {
@@ -1096,12 +1154,51 @@ struct SessionProjectPage: View {
         .accessibilityLabel(SessionProjectCopy.openProject)
     }
 
+    #if os(iOS)
+    /// The iPad's right-hand column header, as the Mac's (`macColumnHeader`) and web's
+    /// `.session-project-page-header`: title and session count, Open project, then ✕ (Hide project
+    /// sessions) while the column floats over a narrow conversation.
+    private var iPadColumnHeader: some View {
+        VStack(spacing: 0) {
+            HStack(spacing: 4) {
+                VStack(alignment: .leading, spacing: 1) {
+                    Text(titleText)
+                        .font(.headline)
+                        .lineLimit(1)
+                    Text(app.projectSessionCount(address.projectID).map { SessionProjectCopy.pageSubtitle(sessions: $0) }
+                         ?? SessionProjectCopy.pageSubtitleLoading)
+                        .font(.caption)
+                        .foregroundStyle(.secondary)
+                        .lineLimit(1)
+                }
+                .accessibilityElement(children: .combine)
+                .accessibilityAddTraits(.isHeader)
+                Spacer(minLength: 8)
+                openProjectButton
+                    .frame(width: 32, height: 32)
+                if let onClose {
+                    Button(action: onClose) { Image(systemName: "xmark") }
+                        .frame(width: 32, height: 32)
+                        .accessibilityLabel("Hide project sessions")
+                }
+            }
+            .tint(.primary)
+            .padding(.leading, 16)
+            .padding(.trailing, 10)
+            .frame(height: 52)
+            Divider()
+        }
+        .background(Color(uiColor: .systemBackground))
+    }
+    #endif
+
     #if os(macOS)
     /// The right-hand column's own header (web `.session-project-page-header`, owner 2026-11-27):
-    /// project title and session count on the left, Open project and ✕ (Hide project sessions) at
-    /// the top-right. Drawn inline at the same 20pt top inset and pane gutter as the session list
-    /// and conversation headers, with no bottom divider line, matching the web column.
-    private func macColumnHeader(onClose: @escaping () -> Void) -> some View {
+    /// project title and session count on the left, Open project at the top-right, then ✕ (Hide
+    /// project sessions) when the column floats. Drawn inline at the same 20pt top inset and pane
+    /// gutter as the session list and conversation headers, with no bottom divider line, matching
+    /// the web column.
+    private var macColumnHeader: some View {
         HStack(spacing: OrbitTextScale.points(4)) {
             VStack(alignment: .leading, spacing: 1) {
                 Text(titleText)
@@ -1123,12 +1220,14 @@ struct SessionProjectPage: View {
                 font: .orbitGlyph,
                 label: SessionProjectCopy.openProject,
                 action: { openProject() })
-            MacProjectColumnHeaderIconButton(
-                systemImage: "xmark",
-                font: .orbitMeta.weight(.semibold),
-                label: "Hide project sessions",
-                action: onClose)
-                .padding(.trailing, -6)
+            if let onClose {
+                MacProjectColumnHeaderIconButton(
+                    systemImage: "xmark",
+                    font: .orbitMeta.weight(.semibold),
+                    label: "Hide project sessions",
+                    action: onClose)
+                    .padding(.trailing, -6)
+            }
         }
         .frame(height: MacChromeLayout.panelHeaderHeight)
         .padding(.horizontal, OrbitTokens.Space.sessionColGutter)

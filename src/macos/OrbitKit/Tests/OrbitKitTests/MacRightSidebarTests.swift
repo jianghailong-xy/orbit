@@ -101,7 +101,7 @@ final class MacRightSidebarTests: XCTestCase {
 
         // Project Sessions right sidebar: drag-resizable docked + floating overlay fallback
         XCTAssertTrue(panel.contains("MacRightSidebarDocked(sizing: .resizable(width: projectColWidthBinding, range: projectColRange)"))
-        XCTAssertTrue(panel.contains("SessionProjectPage(address: address, rowNavigation: .selection,"))
+        XCTAssertTrue(panel.contains("SessionProjectPage(address: address, rowNavigation: .selection)"))
 
         // Wiki Chat right sidebar: drag-resizable docked + floating overlay fallback
         XCTAssertTrue(panel.contains("MacRightSidebarDocked(sizing: .resizable(width: wikiChatWidthBinding, range: wikiChatRange)"))
@@ -111,9 +111,9 @@ final class MacRightSidebarTests: XCTestCase {
         XCTAssertTrue(panel.contains("MacRightSidebarDocked(sizing: .resizable(width: scheduledChatWidthBinding, range: 400...480)"))
         XCTAssertTrue(panel.contains("WikiChatPanel(chat: chat, scope: ScheduledChatLogic.scope, compact: false)"))
 
-        // Drive Chat & File Details right sidebars: docked + floating overlay fallback
+        // Drive Chat right sidebar (a file's details are in the viewer, never a column): docked + floating overlay fallback
         XCTAssertTrue(panel.contains("MacRightSidebarDocked(sizing: .resizable(width: driveChatWidthBinding, range: driveChatRange)"))
-        XCTAssertTrue(panel.contains("MacRightSidebarDocked(sizing: .fixed(280), radius: panelRadius)"))
+        XCTAssertFalse(panel.contains("MacRightSidebarDocked(sizing: .fixed("))
         XCTAssertTrue(panel.contains("WikiChatPanel(chat: chat, scope: DriveChatLogic.scope, compact: false)"))
 
         // Neither WikiChatHost (macOS branch) nor ScheduledChatColumn (macOS) uses SwiftUI .inspector anymore.

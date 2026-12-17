@@ -45,7 +45,7 @@ func TestCursorRealSandbox4(t *testing.T) {
 		return decision
 	}})
 	report := newRealReport(t)
-	report.facts["approvalSource"] = "Controlled card-path harness; DecidedByID simulates the server's person answer. No production human UI click is claimed."
+	report.facts["approvalSource"] = "Auto files no card for a shell command (2026-12-16): the outside write is granted its escape by Auto itself, as an owner's yes on its card did before. No production human UI click is claimed."
 	report.facts["cwdPolicy"] = "Approved command uses wrapper startup cwd, without replaying snapshot cwd or state."
 	report.check("home-write-blocked", !exists(filepath.Join(outside, "outside-file")), "outside-file absent")
 	data, _ := os.ReadFile(filepath.Join(outside, "approved-file"))

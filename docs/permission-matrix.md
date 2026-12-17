@@ -73,7 +73,7 @@ The in-session `orbit` CLI through Codex's shell. Codex is handed no allowlist, 
 
 ## Auto across the eight engines
 
-In Auto, Orbit's `bg_run` makes the same decision as the engine's own shell tool, for a routine command and for one Auto leaves to a person: a routine command starts and any other asks on the engines Orbit reviews (DeepSeek Harness, Cursor, Grok and Antigravity); Claude Code, Kimi Code and OpenCode run both unasked; and Codex sends both to its own reviewer. The two rows read the same routine classifier (`routineInAuto` / `routineShellCommandAllowed`).
+In Auto, Orbit's `bg_run` makes the same decision as the engine's own shell tool, for a routine command and for one Auto's routine rule would leave to a person: every engine but Codex runs both unasked, as Claude Code does, and Codex sends both to its own reviewer. Pi, the ninth engine, keeps its own sandbox and is not in this table: in Auto it starts only a routine background job unasked, and any other asks first (background_gate.go). On DeepSeek Harness, Cursor, Grok and Antigravity the shell tool's cell is what Orbit's permission bridge answers the engine's ask with.
 
 | Engine | Call | Routine command | Non-routine command |
 | --- | --- | --- | --- |
@@ -85,14 +85,14 @@ In Auto, Orbit's `bg_run` makes the same decision as the engine's own shell tool
 | Kimi Code | `bg_run` | runs | runs |
 | OpenCode | shell tool | runs | runs |
 | OpenCode | `bg_run` | runs | runs |
-| DeepSeek Harness | shell tool | runs | Orbit card |
-| DeepSeek Harness | `bg_run` | runs | Orbit card |
-| Cursor CLI | shell tool | runs | Orbit card |
-| Cursor CLI | `bg_run` | runs | Orbit card |
-| Grok Build | shell tool | runs | Orbit card |
-| Grok Build | `bg_run` | runs | Orbit card |
-| Antigravity | shell tool | runs | Orbit card |
-| Antigravity | `bg_run` | runs | Orbit card |
+| DeepSeek Harness | shell tool | runs | runs |
+| DeepSeek Harness | `bg_run` | runs | runs |
+| Cursor CLI | shell tool | runs | runs |
+| Cursor CLI | `bg_run` | runs | runs |
+| Grok Build | shell tool | runs | runs |
+| Grok Build | `bg_run` | runs | runs |
+| Antigravity | shell tool | runs | runs |
+| Antigravity | `bg_run` | runs | runs |
 
 ## Notes
 

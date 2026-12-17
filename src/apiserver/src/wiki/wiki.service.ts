@@ -1,4 +1,5 @@
 import type { WikiChallengeResearch, WikiStalenessResearch } from '../wiki-worker/wiki-challenge-research';
+import { writeWikiJobCarry } from '../wiki-worker/wiki-jobs';
 import { BadRequestException, ConflictException, HttpException, Injectable, Logger, NotFoundException } from '@nestjs/common';
 import { Prisma } from '@prisma/client';
 import {
@@ -17,7 +18,6 @@ import {
   WIKI_SOURCE_REFS,
   WIKI_VERIFICATION_VERDICTS,
   WIKI_VOUCHED_TRUST,
-  WIKI_WEB_TAINT_TOOL_REGEX,
   validateWikiEntryChanges,
   validateWikiEntryDraft,
   validateWikiSources,
@@ -29,6 +29,7 @@ import {
   wikiReviewEffect,
   wikiSpaceSettings,
   wikiTieredBasis,
+  wikiToolTaintsSession,
   wikiVerdictEffect,
   type WikiNegativeGrounding,
   type WikiPromptedBy,
@@ -43,6 +44,7 @@ import {
   type WikiChallengeAnswer,
   type WikiChangesetOrigin,
   type WikiDecideAction,
+  type WikiChallengeQuestion,
   type WikiEntryChanges,
   type WikiEntryKind,
   type WikiEntryStatus,
@@ -77,7 +79,7 @@ import type { AuthCredential } from '../common/current-user.decorator';
 import { sha256 } from '../common/crypto.util';
 import { redactSecrets } from '../common/secret-redaction';
 import { GENERATING_SESSION_FILTER } from '../common/session-generating';
-import { listToolCalls, sessionsWithToolUse, toolCallInSession, toolCallKeysOfEvents, type RunEventToolCall } from '../common/run-event-tool-calls';
+import { sessionsWithToolUse, toolCallInSession, toolCallKeysOfEvents, toolNamesOfSession, type RunEventToolCall } from '../common/run-event-tool-calls';
 import {
   anchorChallengeReason,
   anchorIdentityMatches,
@@ -89,6 +91,7 @@ import {
   anchorsWithoutChecks,
   entryAnchorState,
   rebaselinedAnchors,
+  repairedAnchors,
   storedAnchors,
   type AnchorReportEntry,
 } from './wiki-anchors';
@@ -106,6 +109,8 @@ import {
 } from './wiki-neighbours';
 import { checkWikiMaintenanceInput, setWikiMaintenance, type WikiMaintenanceInput } from './wiki-maintenance-settings';
 import { requestWikiPlanJob, resumeWikiPlanJobs } from './wiki-plan-job';
+import { continueWikiAnswers } from './wiki-answers-run';
+import { wikiMachineTier, wikiMaintenanceChallenges, wikiQuestionOpen, wikiReviewTargets, type WikiReviewTarget } from './wiki-owner-queue';
 import { wikiPlanWaitingOfSpaces } from './wiki-plan-waiting';
 import { isOrbitAuthoredTurn } from '../sessions/orbit-authored-turn';
 import { resultLanded, type MergeReceiptResult } from '../sessions/merge-receipt';
@@ -229,6 +234,10 @@ export interface WikiDecisionInput {
   edited?: unknown;
   reason?: WikiRejectReason;
   note?: string;
+  /** `answer`: the place of the answer picked. */
+  answer?: number;
+  /** `answer`: the id of the question answered. */
+  question?: string;
 }
 
 /** Who authored the revision an apply writes (contract `authorKinds`). */
@@ -895,7 +904,7 @@ export function changesetView(row: ChangesetRow, entryTitles?: ReadonlyMap<strin
       op: op.op,
       entryId: op.entryId,
       baseRevision: op.baseRevision,
-      payload: op.payload,
+      payload: payloadView(op.payload),
       similar: op.similar,
       tainted: op.tainted,
       decision: op.decision,
@@ -911,6 +920,16 @@ export function changesetView(row: ChangesetRow, entryTitles?: ReadonlyMap<strin
       ...(entryTitles ? { entryTitle: op.entryId ? (entryTitles.get(op.entryId) ?? null) : null } : {}),
     })),
   };
+}
+
+/**
+ * An op's payload as the wire reads it: all of it but where a paused investigation stood (`investigation`), which is the agent's
+ * to continue from and nobody's to read.
+ */
+function payloadView(payload: Prisma.JsonValue): Prisma.JsonValue {
+  if (payload === null || typeof payload !== 'object' || Array.isArray(payload) || !('investigation' in payload)) return payload;
+  const { investigation: _investigation, ...shown } = payload;
+  return shown;
 }
 
 /** An op's verification trail as the wire reads it (`WikiOpVerification`), or null before a verdict. */
@@ -1164,7 +1183,8 @@ export class WikiService {
   /**
    * The owner's spaces, each with what the contract's `space.list` adds to a row: the ops waiting in
    * Review (`pendingOps`) and the things of its plan that wait on the owner (`planWaiting`) — the two the
-   * drawer's and the sidebar's number adds up over the spaces (design §12.3.3) — the live workspaces in it
+   * drawer's and the sidebar's number adds up over the spaces (design §12.3.3) — the open challenges that
+   * are maintenance's instead (`maintenanceChallenges`, in no count of what waits), the live workspaces in it
    * (`workspaceIds`), and its confirmed plan's documents, written of how many — the directory's
    * `docs`, null while it has no confirmed plan.
    */
@@ -1183,12 +1203,20 @@ export class WikiService {
         updatedAt: true,
       },
     });
-    const pending = await this.prisma.wikiChangesetOp.findMany({
-      where: { ownerId, decision: 'pending' },
-      select: { changeset: { select: { spaceId: true } } },
-    });
+    const [pending, handled] = await Promise.all([
+      this.prisma.wikiChangesetOp.findMany({
+        where: { ownerId, decision: 'pending' },
+        select: { id: true, changeset: { select: { spaceId: true } } },
+      }),
+      wikiMaintenanceChallenges(this.prisma, ownerId),
+    ]);
     const counts = new Map<string, number>();
+    const handledCounts = new Map<string, number>();
     for (const op of pending) {
+      if (handled.has(op.id)) {
+        handledCounts.set(op.changeset.spaceId, (handledCounts.get(op.changeset.spaceId) ?? 0) + 1);
+        continue;
+      }
       counts.set(op.changeset.spaceId, (counts.get(op.changeset.spaceId) ?? 0) + 1);
     }
     const ids = spaces.map((space) => space.id);
@@ -1215,6 +1243,7 @@ export class WikiService {
       createdAt: space.createdAt.toISOString(),
       updatedAt: space.updatedAt.toISOString(),
       pendingOps: counts.get(space.id) ?? 0,
+      maintenanceChallenges: handledCounts.get(space.id) ?? 0,
       planWaiting: waiting.get(space.id) ?? 0,
       workspaceIds: workspaces.get(space.id) ?? [],
       docs: docs.get(space.id) ?? null,
@@ -2512,6 +2541,10 @@ export class WikiService {
     // service refused threw before reaching here and announces nothing.
     this.realtime?.publishWikiChanged(ownerId, String(decided.view.spaceId));
     if (decided.trip) this.announceTrip(ownerId, decided.trip);
+    // An answer goes back to the agent now, not at the next scheduled run (contract `reviewModes.challenge.question.resume`).
+    if (decisions.some((decision) => decision.action === 'answer')) {
+      await continueWikiAnswers(this.prisma, ownerId, String(decided.view.spaceId));
+    }
     return decided.view;
   }
 
@@ -2534,6 +2567,8 @@ export class WikiService {
     userId: string,
     changesetId: string,
     actingSessionId: string | null,
+    /** One op of the run, undone alone (contract `reviewModes.revert.one`): what maintenance settled about one challenged entry. */
+    opId?: string,
   ): Promise<Record<string, unknown>> {
     if (actingSessionId) {
       return refuse(
@@ -2546,9 +2581,14 @@ export class WikiService {
     const answer = await withTransactionRetry(
       this.prisma,
       async (tx) => {
+        // Serialize with triage appends before reading the ops the owner is undoing.
+        await tx.wikiChangeset.updateMany({
+          where: { id: changesetId, ownerId, idempotencyKey: { startsWith: 'challenge-triage:' }, space: { deletedAt: null } },
+          data: { status: 'settled' },
+        });
         const changeset = await tx.wikiChangeset.findFirst({ where: { id: changesetId, ownerId, space: { deletedAt: null } }, select: CHANGESET_SELECT });
         if (!changeset) throw new NotFoundException('no such changeset');
-        return this.revertIn(tx, ownerId, userId, changeset, literals, null);
+        return this.revertIn(tx, ownerId, userId, changeset, literals, null, opId);
       },
       loggedRetry(this.logger, 'wiki.revertChangeset'),
     );
@@ -2587,9 +2627,12 @@ export class WikiService {
     changeset: ChangesetRow,
     literals: readonly string[],
     chat: { trustBefore: Readonly<Record<string, WikiTrust>> } | null,
+    only?: string,
   ): Promise<Record<string, unknown>> {
-    const idempotencyKey = `revert:${changeset.id}`;
-    const earlier = await tx.wikiChangeset.findFirst({ where: { ownerId, idempotencyKey }, select: CHANGESET_SELECT });
+    // One op undone alone has its own key; once the whole run is undone, nothing of it is left to undo alone.
+    const whole = `revert:${changeset.id}`;
+    const idempotencyKey = only ? `${whole}:${only}` : whole;
+    const earlier = await tx.wikiChangeset.findFirst({ where: { ownerId, idempotencyKey: { in: [whole, idempotencyKey] } }, select: CHANGESET_SELECT });
     if (earlier) {
       return { revertedChangesetId: changeset.id, changesetId: earlier.id, replayed: true, ops: recordedOutcomes(earlier), skipped: [] };
     }
@@ -2597,16 +2640,23 @@ export class WikiService {
       where: { id: changeset.spaceId, ownerId },
       select: { id: true, settings: true },
     });
-    const undone = chat
+    // What was undone alone before is not undone again with the rest of the run.
+    const alone = only ? [] : (await tx.wikiChangeset.findMany({
+      where: { ownerId, idempotencyKey: { startsWith: `${whole}:` } }, select: { idempotencyKey: true },
+    })).map((row) => row.idempotencyKey!.slice(whole.length + 1));
+    const undone = (chat
       ? changeset.ops.filter((op) => (op.decision === 'accepted' || op.decision === 'edited') && (op.op === 'add' || op.op === 'amend'))
       : changeset.ops.filter(
         (op) => op.appliedByMode !== null && (op.decision === 'auto_applied' || (op.decision === 'pending' && op.spotCheck)),
-      );
+      )).filter((op) => (only === undefined || op.id === only) && !alone.includes(op.id));
+    if (only !== undefined && undone.length === 0) throw new NotFoundException('no op of this run that its review mode applied has that id');
     const ops: Record<string, unknown>[] = [];
     const skipped: Array<{ entryId: string; reason: string }> = [];
     const reason = chat
       ? `Undone with the chat card that applied it (changeset ${uuidToBase62(changeset.id)}).`
-      : `Reverted with the run that applied it (changeset ${uuidToBase62(changeset.id)}).`;
+      : only
+        ? `Undone on its own from the run that applied it (changeset ${uuidToBase62(changeset.id)}).`
+        : `Reverted with the run that applied it (changeset ${uuidToBase62(changeset.id)}).`;
     for (const op of undone.filter((row) => row.op === 'add' && row.resultEntryId)) {
       const entry = await this.ownEntryById(tx, ownerId, op.resultEntryId!);
       if (entry?.status !== 'active') {
@@ -2648,6 +2698,9 @@ export class WikiService {
         skipped.push({ entryId, reason: 'no longer superseded' });
         continue;
       }
+      // An entry the owner wrote or confirmed, which maintenance retired settling a challenge, comes back with the trust it had.
+      const held = (op.payload as { trust?: unknown } | null)?.trust;
+      const trust: WikiTrust = !chat && (held === 'confirmed' || held === 'owner') ? held : 'unreviewed';
       await this.applyOp(tx, ownerId, changeset.spaceId, {
         op: 'unretire',
         entryId: entry.id,
@@ -2656,7 +2709,7 @@ export class WikiService {
         payload: {},
         sources: [],
         tainted: false,
-        trustAfter: 'unreviewed',
+        trustAfter: trust,
       }, owner);
       unretired.add(entryId);
       if (!amended.has(entryId)) {
@@ -2666,7 +2719,7 @@ export class WikiService {
         });
         restorations.set(entryId, {
           sources: await this.sourcesOfRevision(tx, ownerId, current.id),
-          trust: 'unreviewed',
+          trust,
           restoration: true,
         });
         ops.push({
@@ -2694,11 +2747,13 @@ export class WikiService {
         where: { entryId, ownerId, revision: span.from },
         select: { id: true, title: true, summary: true, fields: true, topics: true, aliases: true, anchors: true },
       });
+      // Settling a challenge kept the trust of an entry the owner wrote or confirmed: it is put back as they left it.
+      const vouched = !chat && (entry.trust === 'confirmed' || entry.trust === 'owner');
       restorations.set(entryId, {
         sources: await this.sourcesOfRevision(tx, ownerId, before.id),
         // What a review mode applied comes back unreviewed; what a chat's press changed, with the trust it had before it.
-        trust: chat ? (chat.trustBefore[entryId] ?? 'unreviewed') : 'unreviewed',
-        ...(unretired.has(entryId) ? { restoration: true as const } : {}),
+        trust: chat ? (chat.trustBefore[entryId] ?? 'unreviewed') : vouched ? entry.trust as WikiTrust : 'unreviewed',
+        ...(unretired.has(entryId) || vouched ? { restoration: true as const } : {}),
       });
       ops.push({
         op: 'amend',
@@ -2716,13 +2771,13 @@ export class WikiService {
     }
     // The run's own open spot checks go with it: there is nothing left for the owner to check.
     await tx.wikiChangesetOp.updateMany({
-      where: { changesetId: changeset.id, ownerId, decision: 'pending', spotCheck: true },
+      where: { changesetId: changeset.id, ownerId, decision: 'pending', spotCheck: true, ...(only ? { id: only } : {}) },
       data: { decision: 'withdrawn', decidedAt: new Date() },
     });
     // And so does what of it still waits for a verdict, so that no verdict can apply it later
     // (`reviewModes.revert`): the op withdrawn, and an add's or supersede's proposed lineage rejected
     // with it (`states.entry`: proposed -> rejected when its op is withdrawn).
-    for (const op of changeset.ops.filter((row) => row.decision === 'verifying')) {
+    for (const op of changeset.ops.filter((row) => row.decision === 'verifying' && only === undefined)) {
       if ((op.op === 'add' || op.op === 'supersede') && op.resultEntryId) {
         await this.applyOp(tx, ownerId, changeset.spaceId, {
           op: 'reject', entryId: op.resultEntryId, draft: null, changes: null, payload: {}, sources: [], tainted: op.tainted,
@@ -2737,7 +2792,9 @@ export class WikiService {
     const principal: WikiPrincipal = { origin: 'owner', ownerId, userId, sessionId: null };
     const rationale = chat
       ? `Undo of changeset ${uuidToBase62(changeset.id)}: what a chat's Apply wrote, taken back.`
-      : `Revert of changeset ${uuidToBase62(changeset.id)}: what its review mode applied at once, taken back.`;
+      : only
+        ? `Undo of one op of changeset ${uuidToBase62(changeset.id)}: what maintenance applied to one entry, taken back.`
+        : `Revert of changeset ${uuidToBase62(changeset.id)}: what its review mode applied at once, taken back.`;
     const recorded = await this.recordChangeset(
       tx,
       principal,
@@ -3918,74 +3975,151 @@ export class WikiService {
     return enterCooldown(unsupported, window);
   }
 
-  /** Commit one researched batch atomically. Owner actions between research and apply take precedence. */
-  async applyChallengeResearch(ownerId: string, spaceId: string, jobId: string, research: WikiChallengeResearch[]): Promise<void> {
-    if (!research.length) return;
-    await withTransactionRetry(this.prisma, async (tx) => {
+  /**
+   * Save one finding and advance the run's triage cursor in the same transaction (contract `reviewModes.challenge.triage.apply`).
+   * A question pauses the investigation: it is kept on the challenge with where the investigation stood, and the challenge is
+   * the owner's until they answer. A verdict is applied to the challenged entry whoever wrote or confirmed it, keeping its
+   * trust, as maintenance's own revision: a keep repairs a stale file reference or closes the challenge, an amend writes the
+   * exact new text, a retire retires it. What it holds is checked for facts alone: the entry has not changed since, an amend
+   * is valid for its kind, a principle's wording changes only after the owner was asked, and the run has room (the breaker,
+   * `opsPerChangeset`, a revert of the run) — without room the finding waits for the next run (`deferred`).
+   */
+  async applyChallengeResearch(
+    ownerId: string,
+    spaceId: string,
+    jobId: string,
+    result: WikiChallengeResearch,
+    checkpoint: { generation: string; carry: Record<string, unknown> },
+  ): Promise<boolean> {
+    let asked = false;
+    const saved = await withTransactionRetry(this.prisma, async (tx) => {
+      asked = false;
+      const pending = await tx.wikiJob.findFirst({ where: {
+        id: jobId, ownerId, spaceId, kind: 'maintain',
+        report: { path: ['carry', 'triage'], array_contains: [result.challengeId] },
+      }, select: { id: true } });
+      if (!pending || !await writeWikiJobCarry(tx, { id: jobId, ...checkpoint })) return false;
+
       const space = await tx.wikiSpace.findFirstOrThrow({ where: { id: spaceId, ownerId } });
-      if (wikiSpaceSettings(space.settings).reviewMode !== 'automatic') return;
+      if (wikiSpaceSettings(space.settings).reviewMode !== 'automatic') return true;
       const key = `challenge-triage:${jobId}`;
-      if (await tx.wikiChangeset.findFirst({ where: { ownerId, idempotencyKey: key } })) return;
+      const changeset = await tx.wikiChangeset.findFirst({
+        where: { ownerId, spaceId, idempotencyKey: key },
+        select: { id: true, ops: { orderBy: { seq: 'desc' }, take: 1, select: { seq: true } } },
+      });
+      const seq = (changeset?.ops[0]?.seq ?? -1) + 1;
+      let changesetId = changeset?.id;
+      const challenge = await tx.wikiChangesetOp.findFirst({ where: {
+        id: result.challengeId, ownerId, op: 'challenge', decision: 'pending', changeset: { spaceId },
+      } });
+      if (!challenge?.entryId) return true;
+      const entry = await this.ownEntry(tx, ownerId, spaceId, challenge.entryId);
+      if (entry.currentRevision !== result.revision || entry.status !== 'active'
+        || JSON.stringify(entry.anchors) !== result.anchorFingerprint) return true;
+      const { anchorFingerprint: _fingerprint, failed, question, investigation, changes: proposed, ...metadata } = result;
+      const { research: _research, researchFailure, question: earlier, investigation: stopped, ...base } = challenge.payload as Prisma.JsonObject;
+      // An answered question and the investigation it stopped stay until the challenge is settled: a later run continues from them.
+      const kept = { ...(earlier ? { question: earlier } : {}), ...(stopped ? { investigation: stopped } : {}) };
+      // A verdict settles past a question nobody answered (a retake's): it no longer waits for the owner.
+      const settledKept = earlier && !(earlier as { reply?: unknown }).reply ? {} : kept;
+      const where = { id: challenge.id, ownerId, decision: 'pending' as const };
+      const { method, revision, state, ref } = result;
+      /** No answer to take: kept as that, for the next run to investigate again, and what an earlier run researched is not left standing. */
+      const unanswered = async (why: string) => {
+        const last = researchFailure as { method?: number; revision?: number; state?: string; count?: number } | undefined;
+        const again = last?.method === method && last.revision === revision && last.state === state;
+        await tx.wikiChangesetOp.updateMany({ where, data: { payload: { ...base, ...kept,
+          researchFailure: { method, revision, state, ref, jobId, count: (again ? last.count ?? 0 : 0) + 1, why } } } });
+        return true;
+      };
+      if (failed) return unanswered(result.rationale);
+      if (question && investigation) {
+        const stored: WikiChallengeQuestion = {
+          id: sha256(`${challenge.id}:${jobId}:${question.text}`).slice(0, 24), ...question, revision: entry.currentRevision, askedAt: new Date().toISOString(),
+        };
+        const research = { ...metadata, jobId, asked: true };
+        await tx.wikiChangesetOp.updateMany({ where, data: { payload: {
+          ...base, question: stored, investigation, research,
+        } as unknown as Prisma.InputJsonObject } });
+        asked = true;
+        return true;
+      }
+
+      const verdict = result.verdict!;
+      const kind = entry.kind as WikiKind;
+      const anchors = storedAnchors(entry.anchors);
+      // A keep or an amend repairs a file reference that went stale: each missing anchor to where its lines went, or dropped.
+      const next = rebaselinedAnchors(anchors.some((anchor) => anchor.check?.state === 'missing') ? repairedAnchors(anchors, result) ?? [] : anchors);
+      const anchorsChanged = next.changed || JSON.stringify(anchorsWithoutChecks(next.anchors)) !== JSON.stringify(anchorsWithoutChecks(anchors));
+      const changes: WikiEntryChanges = {};
+      if (verdict === 'amend' && proposed) {
+        if (proposed.title) changes.title = proposed.title;
+        if (proposed.summary) changes.summary = proposed.summary;
+        if (proposed.fields) changes.fields = { ...(entry.fields as Record<string, unknown>), ...proposed.fields } as unknown as WikiEntryChanges['fields'];
+      }
+      if (verdict !== 'retire' && anchorsChanged) changes.anchors = next.anchors;
+      const wording = changes.title !== undefined || changes.summary !== undefined || changes.fields !== undefined || verdict === 'retire';
+      const amend = verdict !== 'retire' && Object.keys(changes).length > 0;
+      // Facts, not judgment: a principle's wording changes only once its owner was asked, and an amend is one its kind takes.
+      // Research holds itself to the same, so this refuses only what reached here some other way.
+      if (wording && kind === 'principle' && result.answered !== true) return unanswered('A principle\'s wording changes only after its owner was asked.');
+      if (amend && ((wording && !KIND_SPECS[kind].amendable) || validateWikiEntryChanges({
+        ...(changes.title !== undefined ? { title: changes.title } : {}),
+        ...(changes.summary !== undefined ? { summary: changes.summary } : {}),
+        ...(changes.fields !== undefined ? { fields: changes.fields } : {}),
+        ...(changes.anchors !== undefined ? { anchors: anchorsWithoutChecks(changes.anchors) } : {}),
+      }, kind, 'changes').length)) return unanswered(`The new text is not one a ${kind} takes.`);
       const run = await wikiMaintenanceRunChanges(tx, ownerId, spaceId, { jobId, sessionId: null });
       const active = await tx.wikiEntry.count({ where: { ownerId, spaceId, status: 'active' } }) - run.activeDelta;
       const limit = active < WIKI_REVIEW_RULES.breakerMinActiveEntries ? Infinity
         : Math.floor(active * WIKI_REVIEW_RULES.breakerMaxChangedPercent / 100);
       const changed = new Set(run.changed);
-      const principal: WikiPrincipal = { ownerId, origin: 'maintenance', authorKind: 'system', sessionId: null, userId: null, jobId };
-      let changesetId: string | undefined;
-      let seq = 0;
-      for (const result of research) {
-        const challenge = await tx.wikiChangesetOp.findFirst({ where: {
-          id: result.challengeId, ownerId, op: 'challenge', decision: 'pending', changeset: { spaceId },
-        } });
-        if (!challenge?.entryId) continue;
-        const entry = await this.ownEntry(tx, ownerId, spaceId, challenge.entryId);
-        if (entry.currentRevision !== result.revision || entry.status !== 'active'
-          || JSON.stringify(entry.anchors) !== result.anchorFingerprint) continue;
-        const trust = await this.reviewTarget(tx, ownerId, entry);
-        const machine = trust.machineWritten && !trust.ownerVouched && entry.kind !== 'principle';
-        const rebaseline = rebaselinedAnchors(storedAnchors(entry.anchors));
-        const changes: WikiEntryChanges = {};
-        if (result.verdict === 'amend' && result.summary) changes.summary = result.summary;
-        if (rebaseline.changed) changes.anchors = rebaseline.anchors;
-        const amend = result.verdict === 'amend' || (result.verdict === 'keep' && rebaseline.changed);
-        const { anchorFingerprint, ...metadata } = result;
-        const payload = { ...(challenge.payload as Prisma.JsonObject), research: { ...metadata, jobId } };
-        const close = machine && result.verdict === 'keep' && !rebaseline.changed
-          && (entry.anchorState === 'verified' || storedAnchors(entry.anchors).length === 0);
-        const wrote = await tx.wikiChangesetOp.updateMany({
-          where: { id: challenge.id, ownerId, decision: 'pending' },
-          data: { payload, ...(close ? { decision: 'accepted', decidedAt: new Date(), answeredBy: 'research' } : {}) },
-        });
-        if (!wrote.count) continue;
-        if (close) {
-          await this.recomputeFlags(tx, ownerId, entry.id);
-          await this.settleChangeset(tx, ownerId, challenge.changesetId);
-          continue;
-        }
-        if (!machine || (!amend && result.verdict !== 'retire') || seq >= WIKI_LIMITS.opsPerChangeset) continue;
-        if (amend && (!KIND_SPECS[entry.kind as WikiKind].amendable
-          || (result.verdict === 'amend' && (!changes.summary || validateWikiEntryChanges({ summary: changes.summary }, entry.kind as WikiKind, 'changes').length)))) continue;
-        if (!changed.has(entry.id) && changed.size >= limit) continue;
-        if (!changesetId) {
-          const row = await tx.wikiChangeset.create({ data: { ownerId, spaceId, jobId, origin: 'maintenance',
-            rationale: 'Resolve challenges against the maintenance repository snapshot.', status: 'settled', decidedAt: new Date(),
-            idempotencyKey: key, requestSha256: sha256(key) } });
-          changesetId = row.id;
-        }
-        const op = amend ? 'amend' : 'retire';
-        await this.recordOp(tx, principal, spaceId, changesetId, seq, {
-          seq, op, entryId: entry.id, baseRevision: entry.currentRevision, applied: true, verifying: false,
-          spotCheck: false, waitsForOwner: false, byMode: { mode: 'automatic', trust: null },
-          draft: null, changes, similar: [], tainted: false, answersChallenge: challenge.id,
-          sources: await this.liveSourcesOf(tx, ownerId, entry),
-          payload: { op, entryId: entry.id, baseRevision: entry.currentRevision, answersChallenge: challenge.id,
-            ...(amend ? { changes } : { reason: result.rationale }) },
-        }, false);
-        changed.add(entry.id);
-        seq++;
+      const reverted = changesetId && await tx.wikiChangeset.findFirst({
+        where: { ownerId, idempotencyKey: `revert:${changesetId}` }, select: { id: true },
+      });
+      // No room left in this run: the next one takes the challenge up again.
+      const deferred = (amend || verdict === 'retire')
+        && (Boolean(reverted) || seq >= WIKI_LIMITS.opsPerChangeset || (!changed.has(entry.id) && changed.size >= limit));
+      const research = { ...metadata, ...(proposed ? { changes: proposed } : {}), jobId, ...(deferred ? { deferred } : {}) };
+      // A keep that changes nothing closes the challenge, as the owner's Re-confirm does.
+      const close = verdict === 'keep' && !amend;
+      const wrote = await tx.wikiChangesetOp.updateMany({
+        where,
+        data: { payload: { ...base, ...settledKept, research } as unknown as Prisma.InputJsonObject,
+          ...(close ? { decision: 'accepted', decidedAt: new Date(), answeredBy: 'research' } : {}) },
+      });
+      if (!wrote.count) return true;
+      if (close) {
+        await this.recomputeFlags(tx, ownerId, entry.id);
+        await this.settleChangeset(tx, ownerId, challenge.changesetId);
+        return true;
       }
+      if (deferred) return true;
+      if (!changesetId) {
+        const row = await tx.wikiChangeset.create({ data: { ownerId, spaceId, jobId, origin: 'maintenance',
+          rationale: 'Resolve challenges against the maintenance repository snapshot.', status: 'settled', decidedAt: new Date(),
+          idempotencyKey: key, requestSha256: sha256(key) } });
+        changesetId = row.id;
+      } else {
+        // A concurrent revert writing this row makes the serializable transaction retry.
+        await tx.wikiChangeset.update({ where: { id: changesetId }, data: { status: 'settled' } });
+      }
+      // Maintenance's own revision: the entry keeps the trust it had, and what it said before is kept on the op for the run's record and its undo.
+      const principal: WikiPrincipal = { ownerId, origin: 'maintenance', authorKind: 'system', sessionId: null, userId: null, jobId };
+      const op = amend ? 'amend' : 'retire';
+      await this.recordOp(tx, principal, spaceId, changesetId, seq, {
+        seq, op, entryId: entry.id, baseRevision: entry.currentRevision, applied: true, verifying: false,
+        spotCheck: false, waitsForOwner: false, byMode: { mode: 'automatic', trust: null },
+        draft: null, changes, similar: [], tainted: false, answersChallenge: challenge.id,
+        sources: await this.liveSourcesOf(tx, ownerId, entry),
+        payload: { op, entryId: entry.id, baseRevision: entry.currentRevision, answersChallenge: challenge.id, reason: result.rationale,
+          before: { title: entry.title, summary: entry.summary, fields: entry.fields, anchors: anchorsWithoutChecks(entry.anchors) },
+          trust: entry.trust, ...(amend ? { changes } : {}) },
+      }, false);
+      return true;
     }, loggedRetry(this.logger, 'wiki.applyChallengeResearch', { transaction: { isolationLevel: Prisma.TransactionIsolationLevel.Serializable, timeout: 60000 } }));
+    if (asked) this.realtime?.publishWikiChanged(ownerId, spaceId);
+    return saved;
   }
 
   /**
@@ -4000,15 +4134,15 @@ export class WikiService {
     spaceId: string,
     jobId: string,
     research: WikiStalenessResearch[],
-  ): Promise<{ checked: number; kept: number; amended: number; retired: number; escalated: number }> {
-    const counts = { checked: research.length, kept: 0, amended: 0, retired: 0, escalated: 0 };
+  ): Promise<{ checked: number; kept: number; amended: number; retired: number; unsettled: number }> {
+    const counts = { checked: research.length, kept: 0, amended: 0, retired: 0, unsettled: 0 };
     if (!research.length) return counts;
     let changedAny = false;
     await withTransactionRetry(this.prisma, async (tx) => {
       counts.kept = 0;
       counts.amended = 0;
       counts.retired = 0;
-      counts.escalated = 0;
+      counts.unsettled = 0;
       changedAny = false;
       const space = await tx.wikiSpace.findFirstOrThrow({ where: { id: spaceId, ownerId } });
       if (wikiSpaceSettings(space.settings).reviewMode !== 'automatic') return;
@@ -4038,8 +4172,12 @@ export class WikiService {
         if (!entry || entry.currentRevision !== result.revision || entry.challenged
           || JSON.stringify(entry.anchors) !== result.anchorFingerprint) continue;
         const trust = await this.reviewTarget(tx, ownerId, entry);
-        const machine = trust.machineWritten && !trust.ownerVouched && entry.kind !== 'principle';
+        const machine = wikiMachineTier(trust);
         if (!machine) continue;
+        if (result.failed || !result.verdict) {
+          counts.unsettled += 1;
+          continue;
+        }
         if (result.verdict === 'keep') {
           await tx.wikiEntry.updateMany({
             where: { id: entry.id, ownerId, status: 'active', currentRevision: entry.currentRevision },
@@ -4053,18 +4191,17 @@ export class WikiService {
           changedAny = true;
           continue;
         }
-        if (result.verdict !== 'amend' && result.verdict !== 'retire') {
-          counts.escalated += 1;
-          continue;
-        }
         if (seq >= WIKI_LIMITS.opsPerChangeset) continue;
-        if (result.verdict === 'amend') {
-          if (!KIND_SPECS[entry.kind as WikiKind].amendable
-            || !result.summary
-            || validateWikiEntryChanges({ summary: result.summary }, entry.kind as WikiKind, 'changes').length) {
-            counts.escalated += 1;
-            continue;
-          }
+        const proposed = result.changes ?? {};
+        const amended: WikiEntryChanges = {
+          ...(proposed.title ? { title: proposed.title } : {}),
+          ...(proposed.summary ? { summary: proposed.summary } : {}),
+          ...(proposed.fields ? { fields: { ...(entry.fields as Record<string, unknown>), ...proposed.fields } as unknown as WikiEntryChanges['fields'] } : {}),
+        };
+        if (result.verdict === 'amend' && (!KIND_SPECS[entry.kind as WikiKind].amendable || Object.keys(amended).length === 0
+          || validateWikiEntryChanges(amended, entry.kind as WikiKind, 'changes').length)) {
+          counts.unsettled += 1;
+          continue;
         }
         if (!changed.has(entry.id) && changed.size >= limit) continue;
         if (!changesetId) {
@@ -4084,7 +4221,7 @@ export class WikiService {
           changesetId = row.id;
         }
         const op = result.verdict;
-        const changes: WikiEntryChanges | null = op === 'amend' ? { summary: result.summary! } : null;
+        const changes: WikiEntryChanges | null = op === 'amend' ? amended : null;
         await this.recordOp(tx, principal, spaceId, changesetId, seq, {
           seq,
           op,
@@ -4105,7 +4242,9 @@ export class WikiService {
             op,
             entryId: entry.id,
             baseRevision: entry.currentRevision,
-            ...(op === 'amend' ? { changes } : { reason: result.rationale }),
+            reason: result.rationale,
+            before: { title: entry.title, summary: entry.summary, fields: entry.fields },
+            ...(op === 'amend' ? { changes } : {}),
           },
         }, false);
         if (op === 'amend') {
@@ -4674,6 +4813,40 @@ export class WikiService {
     return moved.count === 1 ? null : 'it changed while this ran';
   }
 
+  /**
+   * The owner's answer to the question an investigation stopped at (contract `reviewModes.challenge.question`): one of its
+   * answers picked (`answer`, its place), their own words (`note`), or both. It is kept on the question as what the agent is
+   * told — not carried out as an action: the challenge stays pending and maintenance's again, and the run the answer makes
+   * continues the investigation from where it stopped. An answer to a question that no longer waits is refused.
+   */
+  private async answerQuestion(tx: Tx, ownerId: string, opId: string, decision: WikiDecisionInput): Promise<void> {
+    const row = await tx.wikiChangesetOp.findFirst({
+      where: { id: opId, ownerId, op: 'challenge', decision: 'pending' },
+      select: { payload: true, entry: { select: { currentRevision: true } } },
+    });
+    const payload = (row?.payload ?? {}) as Prisma.JsonObject;
+    const question = payload.question as unknown as WikiChallengeQuestion | undefined;
+    if (!row?.entry || !question || !wikiQuestionOpen(row.payload, row.entry.currentRevision)) {
+      throw new ConflictException('this challenge has no question waiting for an answer');
+    }
+    if (decision.question !== undefined && decision.question !== question.id) {
+      throw new ConflictException('the question was asked again since: answer the one it asks now');
+    }
+    const typed = decision.note?.trim() ?? '';
+    const picked = decision.answer ?? null;
+    if (picked !== null && (!Number.isInteger(picked) || picked < 0 || picked >= question.answers.length)) {
+      refuse('WIKI_SCHEMA', `answer is the place of one of the question's ${question.answers.length} answers, from 0`);
+    }
+    if (picked === null && typed === '') {
+      refuse('WIKI_SCHEMA', 'an answer picks one of the question\'s answers (answer) or says one in the owner\'s own words (note)');
+    }
+    const reply = { text: typed !== '' ? typed : question.answers[picked!]!.label, picked, at: new Date().toISOString() };
+    await tx.wikiChangesetOp.updateMany({
+      where: { id: opId, ownerId, decision: 'pending' },
+      data: { payload: { ...payload, question: { ...question, reply } } as unknown as Prisma.InputJsonObject },
+    });
+  }
+
   /** One op's answer: what the owner decided, and what it applied. True for a rejected spot check. */
   private async applyDecision(
     tx: Tx,
@@ -4694,6 +4867,11 @@ export class WikiService {
       // Not a WIKI_ code: the contract's closed set has none for it, and this is an answer about the
       // row's state rather than about the request's shape. A second press must not decide twice.
       throw new ConflictException('this op has already been decided');
+    }
+    if (decision.action === 'answer') {
+      if (op.op !== 'challenge') return refuse('WIKI_SCHEMA', `answer answers the question maintenance asked about a challenge, and this op is a${op.op === 'add' || op.op === 'amend' ? 'n' : ''} ${op.op}`);
+      await this.answerQuestion(tx, ownerId, op.id, decision);
+      return false;
     }
     const answer = (WIKI_CHALLENGE_ANSWERS as readonly string[]).includes(decision.action)
       ? (decision.action as WikiChallengeAnswer)
@@ -6130,8 +6308,7 @@ export class WikiService {
 
   /** Was this session reading the web? A tool call that fetched, searched, or drove a browser is the mark (§4.1 step 9). */
   private async sessionWasTainted(tx: Tx, sessionId: string): Promise<boolean> {
-    const [call] = await listToolCalls(tx, [sessionId], { nameMatches: WIKI_WEB_TAINT_TOOL_REGEX, limit: 1 });
-    return call !== undefined;
+    return (await toolNamesOfSession(tx, sessionId)).some(wikiToolTaintsSession);
   }
 
   /**
@@ -6360,22 +6537,9 @@ export class WikiService {
     await this.insertSources(tx, ownerId, revision.id, sources.filter((source) => !held.has(key(source))));
   }
 
-  /**
-   * What the review mode's floor needs to know of an amend's entry (contract
-   * `reviewModes.floors.ownerVouchedWaits`): whether the owner wrote or confirmed it — its trust, or
-   * any revision of it the owner authored — and whether it is live with the machine's trust, which is
-   * all a mode ever amends.
-   */
-  private async reviewTarget(
-    tx: Tx,
-    ownerId: string,
-    target: EntryRow,
-  ): Promise<{ ownerVouched: boolean; machineWritten: boolean }> {
-    if (target.kind === 'principle') return { ownerVouched: true, machineWritten: false };
-    const machineWritten = target.status === 'active' && WIKI_MACHINE_TRUST.includes(target.trust as WikiTrust);
-    if (target.trust === 'owner' || target.trust === 'confirmed') return { ownerVouched: true, machineWritten };
-    const ownerRevisions = await tx.wikiEntryRevision.count({ where: { entryId: target.id, ownerId, authorKind: 'owner' } });
-    return { ownerVouched: ownerRevisions > 0, machineWritten };
+  /** What the review mode's floor needs to know of one entry ({@link wikiReviewTargets}). */
+  private async reviewTarget(tx: Tx, ownerId: string, target: EntryRow): Promise<WikiReviewTarget> {
+    return (await wikiReviewTargets(tx, ownerId, [target])).get(target.id)!;
   }
 
   /** One of the owner's entries in this space, or a plain 404 (§10.1). */
@@ -6527,6 +6691,10 @@ export class WikiService {
    * card of the owner's (contract `states.changeset.note`), so only a changeset holding an op that
    * waits for the owner is listed.
    *
+   * A challenge that is maintenance's is not the owner's to-do (`wikiMaintenanceChallenges`): its op is left
+   * out, and a changeset that holds nothing else is not listed. `handled` asks for those instead, and for
+   * them alone.
+   *
    * EVERY OP CARRIES ITS ENTRY'S TITLE (`entryTitle`). An op names its entry by id alone, and the
    * pages' own entry reads are windows — the home's is the 200 newest — so a challenge or a retire of
    * an entry older than that window was a card that said "An entry".
@@ -6534,7 +6702,7 @@ export class WikiService {
   async listReview(
     ownerId: string,
     spaceId?: string,
-    options?: { limit?: number; offset?: number; cursor?: string },
+    options?: { limit?: number; offset?: number; cursor?: string; handled?: boolean },
   ): Promise<Array<Record<string, unknown>>> {
     const limit = Math.min(Math.max(options?.limit ?? 100, 1), 200);
     const offset = options?.offset !== undefined && options.offset > 0 ? Math.trunc(options.offset) : 0;
@@ -6553,11 +6721,12 @@ export class WikiService {
       });
       if (!anchor) return [];
     }
-    const rows = await this.prisma.wikiChangeset.findMany({
+    const handled = await wikiMaintenanceChallenges(this.prisma, ownerId, { spaceId });
+    const listed = await this.prisma.wikiChangeset.findMany({
       where: {
         ownerId,
         status: 'pending',
-        ops: { some: { decision: 'pending' } },
+        ops: { some: { decision: 'pending', id: options?.handled ? { in: [...handled] } : { notIn: [...handled] } } },
         // A wiki in Trash waits for nobody (contract `space.trash`): named or not, its changesets are not listed.
         space: { deletedAt: null },
         ...(spaceId ? { spaceId } : {}),
@@ -6575,6 +6744,7 @@ export class WikiService {
       take: limit,
       select: CHANGESET_SELECT,
     });
+    const rows = listed.map((row) => ({ ...row, ops: row.ops.filter((op) => handled.has(op.id) === (options?.handled === true)) }));
     const named = [...new Set(rows.flatMap((row) => row.ops.flatMap((op) => (op.entryId ? [op.entryId] : []))))];
     const entries = named.length === 0
       ? []

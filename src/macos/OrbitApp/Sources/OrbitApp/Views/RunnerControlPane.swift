@@ -536,7 +536,7 @@ struct LaunchAtLoginMacSection: View {
     private var toggleBinding: Binding<Bool> {
         Binding(
             get: { launchAtLogin.isEnabled },
-            set: { launchAtLogin.setEnabled($0) }
+            set: { enabled in Task { await launchAtLogin.setEnabled(enabled) } }
         )
     }
 
@@ -555,11 +555,18 @@ struct LaunchAtLoginMacSection: View {
 
                 SettingsMacRow(
                     title: LaunchAtLoginCopy.toggleTitle,
-                    description: launchAtLogin.canToggle ? LaunchAtLoginCopy.toggleHint : LaunchAtLoginCopy.unavailableHint
+                    description: launchAtLogin.isUnavailable ? LaunchAtLoginCopy.unavailableHint : LaunchAtLoginCopy.toggleHint
                 ) {
-                    SettingsMacSwitch(label: LaunchAtLoginCopy.toggleTitle, isOn: toggleBinding)
-                        .accessibilityIdentifier(LaunchAtLoginCopy.toggleIdentifier)
-                        .disabled(!launchAtLogin.canToggle)
+                    HStack(spacing: 8) {
+                        // macOS can take seconds to add or remove a login item; the switch already shows
+                        // the value asked for, and this says it is still being applied.
+                        if launchAtLogin.isWorking {
+                            ProgressView().controlSize(.small)
+                        }
+                        SettingsMacSwitch(label: LaunchAtLoginCopy.toggleTitle, isOn: toggleBinding)
+                            .accessibilityIdentifier(LaunchAtLoginCopy.toggleIdentifier)
+                            .disabled(!launchAtLogin.canToggle)
+                    }
                 }
 
                 if launchAtLogin.showsApprovalNotice {
@@ -592,10 +599,10 @@ struct LaunchAtLoginMacSection: View {
                 }
             }
         }
-        .onAppear { launchAtLogin.refresh() }
+        .task { await launchAtLogin.refresh() }
         .onChange(of: scenePhase) { _, phase in
             if phase == .active {
-                launchAtLogin.refresh()
+                Task { await launchAtLogin.refresh() }
             }
         }
     }

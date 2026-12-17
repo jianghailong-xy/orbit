@@ -213,7 +213,7 @@ final class PromptSuggestionTests: XCTestCase {
         let composer = try composerSource()
         let tag = try XCTUnwrap(composer.range(of: "private var showsTranslationTag: Bool {"))
         let body = String(composer[tag.upperBound...].prefix(400))
-        XCTAssertTrue(body.contains("if offeredSuggestion == nil { return true }"), "no guess: the tag as before")
+        XCTAssertTrue(body.contains("if offeredSuggestion == nil && !bare { return true }"), "no guess: the tag as before, except in Drive's bare composer")
         XCTAssertTrue(body.contains("SessionTranslation.temporarilyUnavailableUntil(app.user)"), "the warning still shows over a guess")
     }
 

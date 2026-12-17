@@ -2445,7 +2445,7 @@ export const KIMI_LOGIN_REGION_V1 = 'kimi-login-region/v1';
  *  OpenCode, which are installed without one — the relay needs an install command, not a way in.
  *  Cursor CLI's (`cursor`, the same request for Install and Reinstall) goes only to a runner that knows
  *  Cursor CLI: it declares `provider:cursor` or reports the engine. */
-export type InstallEngine = LoginEngine | 'opencode' | 'dsh';
+export type InstallEngine = LoginEngine | 'opencode' | 'dsh' | 'pi';
 
 /**
  * Every engine CLI a runner reports on, which is a wider set than the ones it can sign into:
@@ -2453,7 +2453,7 @@ export type InstallEngine = LoginEngine | 'opencode' | 'dsh';
  * is installed on the machine, updated by the same periodic pass, and its version drifts like any
  * other. Which of these a given page offers to sign in is that page's question.
  */
-export type ReportedEngine = LoginEngine | 'opencode' | 'dsh';
+export type ReportedEngine = LoginEngine | 'opencode' | 'dsh' | 'pi';
 
 /** The credential a runner's built-in Antigravity runs on: its Google sign-in, or the
  *  `GEMINI_API_KEY` in its own environment. A Google sign-in wins when both exist. */
@@ -3158,10 +3158,6 @@ export interface CommitCommand {
   leaseOwner: string;
   /** The session's worktree branch, e.g. orbit/<slug>-<hash>. */
   branch: string;
-  /** Throw the checkout's uncommitted work away instead of committing it — the owner's Discard
-   *  on an abandoned checkout. Only sent to a runner that declares `abandoned-checkout-v1`: an
-   *  older one would ignore the field and commit the work instead, which is the opposite. */
-  discard?: boolean;
 }
 
 export interface ArtifactCommand {
@@ -3358,6 +3354,9 @@ export interface SubagentRunView {
   resultSummary: string | null;
   /** The workspace a remote SubAgent ran on, which the block names as `on <workspace>`; null on the parent's machine. */
   workspaceName: string | null;
+  /** The machine a remote run went to, by its display name: sent only when that workspace has several
+   *  machines, where it is what the reader needs to tell the runs apart. Absent from older servers. */
+  machineName?: string;
   /** The target of a published cross-machine checkpoint and the commit returned by a completed writer. */
   targetMachineName?: string;
   syncBaseSha?: string;
@@ -4130,6 +4129,8 @@ export type ApprovalStatus = 'PENDING' | 'ALLOWED' | 'DENIED' | 'ABANDONED';
 /** A tool-permission request awaiting a human allow/deny (from claude's
  *  --permission-prompt-tool, served by the orbit MCP server). */
 export interface ApprovalInfo {
+  /** Live destination for a settled project spin-off card. */
+  createdProject?: { id: string; coordinatorSessionId: string | null };
   answeredBy?: 'COORDINATOR' | null;
   coordinatorFallback?: OwnerConfirmationNotReviewedReason | null;
   id: string;
@@ -4180,6 +4181,8 @@ export interface ApprovalCreateRequest {
    *  accepts the choice, only on a card that carries it, so a runner that would ignore the choice is
    *  never sent one. */
   acceptsStartAfterCreate?: boolean;
+  /** The runner understands pre-card ALREADY_COORDINATING and the spin-off recovery. */
+  acceptsNewCoordinator?: boolean;
 }
 
 /** A human's answers to an AskUserQuestion, keyed by question text → the selected
@@ -5027,25 +5030,6 @@ export interface WorktreesRemovableResponse {
   resumable?: { id: string; branch: string }[];
 }
 
-/** One finished session's checkout that still holds work no branch has, as the runner's scan
- *  found it. The control plane keeps only the ones whose session is finished; the rest of what the
- *  runner reports (a parked session's dirty checkout, say) is dropped. */
-export interface AbandonedCheckoutReport {
-  sessionId: string;
-  /** @orbit/shared ChangedFile[] against the session's fork point. */
-  files: ChangedFile[];
-  /** The same files' unified diffs, when the report had room for them. */
-  patches?: FilePatch[];
-}
-
-/**
- * Runner → control plane: the WHOLE inventory of checkouts that hold uncommitted work. A row the
- * control plane holds that is absent from this list is one the runner no longer finds abandoned.
- */
-export interface AbandonedCheckoutsRequest {
-  checkouts: AbandonedCheckoutReport[];
-}
-
 /**
  * Runner → control plane: the outcome of a {@link MergeCommand}. `merged` advanced main
  * (mergedSha is the new HEAD); `conflict` means the merge was aborted cleanly; `error`
@@ -5112,9 +5096,7 @@ export interface SessionCommitResultRequest {
   /** Absent only for an in-flight command issued by a pre-fence control plane. */
   operationId?: string;
   leaseOwner?: string;
-  /** `discarded` answers a CommitCommand that carried `discard`: the checkout's uncommitted
-   *  work is gone, which leaves it as clean as a commit does. */
-  status: 'committed' | 'nochange' | 'discarded' | 'error' | 'released';
+  status: 'committed' | 'nochange' | 'error' | 'released';
   message?: string;
   /** For `error`: the runner's own plain-language sentence about why the commit failed and what
    *  to do about it, beside git's words in `message`. Absent when it has nothing better to say. */

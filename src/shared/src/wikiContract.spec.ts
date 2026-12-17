@@ -561,7 +561,7 @@ describe('wiki contract', () => {
   it('says what the spaces list adds to a row, and holds its plan count to the vectors the clients count by', () => {
     const list = CONTRACT.space.list;
     expect(CONTRACT.agentSurface.doors.user.routes).toContain(list.route);
-    for (const field of ['pendingOps', 'planWaiting', 'workspaceIds', 'docs']) expect(list.row).toContain(field);
+    for (const field of ['pendingOps', 'maintenanceChallenges', 'planWaiting', 'workspaceIds', 'docs']) expect(list.row).toContain(field);
     expect(list.planWaiting).toMatch(/web wikiPlanPending and OrbitKit WikiPlanLogic\.pending/u);
     expect(list.planWaiting).toMatch(/src\/shared\/src\/wiki-docs\.fixture\.json plan\.states/u);
     expect(existsSync(path.join(ROOT, 'src/shared/src/wiki-docs.fixture.json'))).toBe(true);
@@ -1550,9 +1550,38 @@ describe('wiki contract', () => {
     expect(CONTRACT.effectPolicy.decide.challengeAnswers).toMatch(/anchorRules\.verify\.answers/u);
     // A challenge has a second answer since P1: an amend that names it, and only then (reviewModes.challenge).
     const challenge = CONTRACT.reviewModes.challenge;
-    expect(keysOf(challenge)).toEqual(['answeredBy', 'answer', 'answersChallenge', 'readAsOwner', 'triage']);
+    expect(keysOf(challenge)).toEqual(['answeredBy', 'answer', 'answersChallenge', 'readAsOwner', 'ownerQueue', 'triage', 'question']);
+    // Whose to-do a challenge is, and the one read that answers those that are not the owner's: in a space whose runs take
+    // challenges up, the owner's only while a question of it waits (owner, 2026-12-16).
+    expect(challenge.ownerQueue.maintenances).toMatch(/maintenance on in Automatic.*while no question of it waits for the owner.*Machine-Tier/u);
+    expect(challenge.ownerQueue.owners).toMatch(/question waits for the owner.*never the owner's without a question/u);
+    expect(challenge.ownerQueue.leftOut).toMatch(/pendingOps, run\.counts\.toReview/u);
+    expect(challenge.ownerQueue.read).toMatch(/GET \/api\/wiki\/review\?handled=true/u);
     expect(challenge.triage.max).toBe(WIKI_CHALLENGE_TRIAGE.max);
+    expect(challenge.triage.selection).toMatch(/across all attempts.*replay on a newer snapshot resumes the same selection/u);
+    expect(challenge.triage.apply).toMatch(/Each finding is recorded atomically.*one automatic maintenance changeset.*run's circuit breaker/u);
+    // A keep repairs a file reference, and nothing the entry says (owner, 2026-12-16).
+    expect(challenge.triage.repair).toMatch(/moved or gone.*file reference itself.*principle too/u);
+    // The agent settles a challenge whoever wrote the entry, keeping its trust; every other write to a vouched entry waits.
+    expect(challenge.triage.apply).toMatch(/whoever\s+wrote, confirmed or filed the entry.*keeps its trust.*before/u);
+    expect(CONTRACT.reviewModes.floors.ownerVouchedWaits).toMatch(/settling a challenge.*keeping its trust.*undone alone or with the run\. Every other write/u);
+    expect(CONTRACT.reviewModes.floors.principleOwnerOnly).toMatch(/only after the owner answered the question/u);
+    // The agent's judgment ends in one of three, nothing escalates, and the code holds facts alone.
     expect(challenge.triage.verdicts).toEqual(WIKI_CHALLENGE_TRIAGE.verdicts);
+    expect(challenge.triage.ends).toMatch(/Nothing ends as an escalation\. A question is a pause/u);
+    expect(challenge.triage.checks).toMatch(/^Facts and safety alone, never the judgment/u);
+    expect(challenge.triage.secondReading).toMatch(/can object, never overrule/u);
+    for (const key of ['max', 'method', 'roundsMax', 'looksPerRound', 'lookMaxChars', 'textMaxChars', 'roundsAfterReply', 'questionsMax',
+      'answersMin', 'answersMax', 'failuresMax', 'answerMaxTokens', 'evidenceMaxChars'] as const) {
+      expect(challenge.triage[key], key).toBe(WIKI_CHALLENGE_TRIAGE[key]);
+    }
+    // Asking is a step inside the investigation: never bare, answered by the owner's pick or words, continued at once.
+    expect(keysOf(challenge.question)).toEqual(['why', 'ask', 'kept', 'answer', 'resume', 'stale', 'clients']);
+    expect(challenge.question.ask).toMatch(/what it\s+found.*the one it suggests first, and why/u);
+    expect(challenge.question.answer).toMatch(/action answer.*information for the agent, not carried out as an action/u);
+    expect(challenge.question.resume).toMatch(/at once.*not at the next scheduled one.*without starting over/u);
+    expect(CONTRACT.effectPolicy.decide.answer).toMatch(/reviewModes\.challenge\.question\.answer/u);
+    expect(CONTRACT.reviewModes.revert.one).toMatch(/revert:<changeset id>:<op id>/u);
     expect(challenge.answeredBy).toEqual([...WIKI_ANSWERED_BY]);
     expect(challenge.answersChallenge).toMatch(/refused WIKI_SCHEMA/u);
     expect(challenge.answer).toMatch(/an amend that names none leaves it pending/u);

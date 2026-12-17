@@ -408,6 +408,10 @@ data class ProjectLandingCandidate(
     val isTerminal: Boolean get() = state in LandingCandidateStates.terminal
     val isAwaitingOwner: Boolean get() = state == LandingCandidateStates.AWAITING_OWNER
     val isWaitingForOwnerApproval: Boolean get() = isAwaitingOwner && reviewHolder != LandingReviewHolders.COORDINATOR
+    /** Whether the conversation's capsule counts it and a press scrolls to its card, as an approval's does (OrbitKit
+     * `OwnerReviewLanding.waitsOnOwner`): waiting for the owner with a button to press — not once their approval is queued. */
+    val waitsOnOwner: Boolean
+        get() = isWaitingForOwnerApproval && !approvalQueued && (ownerMayDecline || ownerMayClearInjection || ownerMayMerge)
     val isLanded: Boolean get() = state == LandingCandidateStates.LANDED
     val isFailed: Boolean get() = state == LandingCandidateStates.FAILED || state == LandingCandidateStates.CONFLICT
     val isQuiet: Boolean get() = quiet == true
@@ -852,8 +856,9 @@ object LandingCandidateCopy {
     }.joinToString(" · ")
 
     fun readyToMerge(branch: String, taskCount: Int): String =
-        if (taskCount > 0) "Ready to merge into $branch · $taskCount ${if (taskCount == 1) "task" else "tasks"}"
+        if (taskCount > 0) "${readyToMergeInto(branch)} · $taskCount ${if (taskCount == 1) "task" else "tasks"}"
         else readyForApproval(branch)
+    fun readyToMergeInto(branch: String) = "Ready to merge into $branch"
 
     fun readyForApproval(branch: String) = "Ready for your approval · $branch"
     fun mergeInto(branch: String) = "Merge into $branch"
@@ -864,10 +869,6 @@ object LandingCandidateCopy {
     fun quietFor(minutes: Int) = "Quiet for ${minutes.coerceAtLeast(1)}m"
     fun moreRunning(count: Int) = "+ $count more running"
     fun nothingPushedTo(branch: String) = "nothing pushed to $branch"
-    fun landingBlocked(reason: String) = "Landing blocked · $reason"
-    /** A failed candidate's title: a sandbox that never ran its step says so instead of the bare code. */
-    fun blockedTitle(failureCode: String?, fallback: String) =
-        if (failureCode == "STEP_SANDBOX_FAILED") landingBlockedSandbox else landingBlocked(failureCode ?: fallback)
     /** "2 CPU", "0.5 CPU" — the way web prints a step sandbox's cpu. */
     fun sandboxCpu(cpu: Double) = if (cpu % 1.0 == 0.0) "${cpu.toLong()} CPU" else "$cpu CPU"
     /** The Sandbox badge's detail: a custom image's last path segment and a set cpu; null for the defaults. */

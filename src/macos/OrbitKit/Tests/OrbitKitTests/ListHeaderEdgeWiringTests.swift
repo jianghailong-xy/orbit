@@ -62,8 +62,8 @@ final class ListHeaderEdgeWiringTests: XCTestCase {
     /// added later cannot fall back to the hard strip unnoticed. The two exceptions are named.
     func testEveryPlainListAsksForTheSoftEdge() throws {
         let exempt: Set<String> = [
-            "Console/ConsoleView.swift",   // the transcript: no edge effect at all (11-11)
-            "GuestSessionView.swift",      // the guest's transcript: the same rule as the console's
+            "Console/ConsoleView.swift",   // the transcript: through `transcriptTopEdge` (tested below)
+            "GuestSessionView.swift",      // the guest's transcript
             "CompactShell.swift",          // the phone drawer: its own SoftEdgeLayer
         ]
         var dir = URL(fileURLWithPath: #filePath).deletingLastPathComponent()
@@ -91,9 +91,16 @@ final class ListHeaderEdgeWiringTests: XCTestCase {
         XCTAssertEqual(missing, [], "a plain list without .softTopEdgeEffect() on the next line")
     }
 
-    func testTheTranscriptStillHasNoEdgeEffect() throws {
+    /// The transcript stands on the same soft edge on iOS (the owner, 2026-12-16, 01-board D3 = B):
+    /// a message moving up under the status bar fades rather than reading under the clock. The Mac
+    /// keeps its own frosted header and no system effect.
+    func testTheTranscriptTopIsTheSoftEdgeOnIOS() throws {
         let console = try source(views + "Console/ConsoleView.swift")
-        XCTAssertFalse(console.contains("softTopEdgeEffect"), "the transcript keeps the 11-11 rule")
+        XCTAssertTrue(console.contains(".transcriptTopEdge()"), "the transcript asks for its top edge")
+        let edge = section(console, from: "@ViewBuilder func transcriptTopEdge()", to: "#else")
+        XCTAssertTrue(edge.contains("softTopEdgeEffect()"), "iOS: the soft edge")
+        XCTAssertFalse(edge.contains("scrollEdgeEffectHidden"), "iOS: no longer hidden")
+        XCTAssertFalse(console.contains("noTopEdgeEffect"))
     }
 
     /// No needs-you bar stands over the Sessions list (the owner, 2026-11-15, 12-once.html): what
@@ -114,6 +121,8 @@ final class ListHeaderEdgeWiringTests: XCTestCase {
                        "the header no longer sits above the list")
         XCTAssertTrue(drawer.contains(".safeAreaInset(edge: .top, spacing: 0) {\n                if !inSidebarColumn { drawerHeader }"))
         XCTAssertTrue(drawer.contains("SoftEdgeLayer(solidAt: .bottom, color: drawerSurface)"), "under the action bar")
+        XCTAssertFalse(drawer.contains("if !inSidebarColumn {\n                        SoftEdgeLayer(solidAt: .bottom"),
+                       "the iPad column's rows fade under the action bar too, not read through behind New session")
         let header = section(drawer, from: "private var drawerHeader: some View {", to: "\n    }\n")
         XCTAssertTrue(header.contains("SoftEdgeLayer(solidAt: .top, color: drawerSurface)"))
         XCTAssertTrue(header.contains(".ignoresSafeArea(edges: .top)"), "up behind the status bar")

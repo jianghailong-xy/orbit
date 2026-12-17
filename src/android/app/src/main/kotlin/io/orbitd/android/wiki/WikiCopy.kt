@@ -150,6 +150,14 @@ internal object WikiCopy {
     const val reviewRetire = "Retire"
     const val acceptNote = "Accepting makes it Confirmed"
     const val webDerivedNote = "Web-derived is never auto-accepted"
+    /** A spot check: an add or an amend the review mode already applied, drawn into Review to be checked. Reject takes an
+     * add's entry out and puts an amend's entry back as it was (the web's `wikiSpotCheckNote`). */
+    const val spotCheckLabel = "Spot check · already applied"
+    fun spotCheckNote(op: String?): String = if (op == "amend")
+        "This change is already live: the wiki applied it on its own and picked it for you to check. " +
+            "Accept confirms it, Reject puts back the version before it, and if you leave it, it stays."
+    else "This entry is already live: the wiki applied it on its own and picked it for you to check. " +
+        "Accept confirms it, Reject takes it out, and if you leave it, it stays."
     const val rejectReasonFoot = "The reason goes back to the session that proposed it."
     const val similarNone = "None"
     const val similarEntries = "Similar entries"

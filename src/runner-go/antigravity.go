@@ -45,6 +45,10 @@ const (
 	agyInterruptGrace = 10 * time.Second
 	// agyStopGrace is how long agy has to finish by itself once its stdin is closed.
 	agyStopGrace = 5 * time.Second
+	// agySignInEndGrace is how long agy has to exit after saying it could not sign in: the exit is what
+	// tells a refusal from a network failure (classifyAgyAuthEnd). It took 5.0 to 6.2s when Google never
+	// answered, agy waiting out a 5s limit of its own first (1.5.31).
+	agySignInEndGrace = 15 * time.Second
 )
 
 // agyErrorReport is the `AGY_ERROR: {...}` line agy prints on stderr when a turn ends on a real error
@@ -440,6 +444,10 @@ type agyTurn struct {
 	// lastStep is the step_type of the turn's latest step, and lastTool the latest tool step.
 	lastStep string
 	lastTool *agyToolResult
+	// denied is the latest tool step that ended in agy's own refusal, and answered whether the turn's
+	// latest step is a finished reply with something in it (agySoftDenied).
+	denied   *agyToolResult
+	answered bool
 
 	usage         TokenUsage
 	contextTokens int
@@ -478,6 +486,9 @@ func handleAgyStep(step map[string]interface{}, turn *agyTurn, emit emitFn) {
 		emitAgyToolResult(emit, *turn.pending, false)
 		turn.pending = nil
 	}
+	if kind == "agent_response" || kind == "tool" {
+		turn.answered = false
+	}
 	switch kind {
 	case "user_input":
 		if state == "DONE" && !turn.acknowledged {
@@ -502,6 +513,7 @@ func handleAgyStep(step map[string]interface{}, turn *agyTurn, emit emitFn) {
 			// nothing is said (§2.2).
 			if b := turn.text[index]; b != nil && b.Len() > 0 {
 				emit(evAssistant, map[string]interface{}{"text": b.String()})
+				turn.answered = true
 			}
 			delete(turn.text, index)
 			if usage := mapValue(step["usage"]); usage != nil {
@@ -541,6 +553,9 @@ func handleAgyStep(step map[string]interface{}, turn *agyTurn, emit emitFn) {
 				}
 			}
 			turn.lastTool = &result
+			if agyDenialText(result.errText) {
+				turn.denied = &result
+			}
 			if state == "DONE" && result.output == "" {
 				turn.pending = &result
 			} else {
@@ -668,22 +683,36 @@ func agyRefusal(rawName string) string {
 	return "Antigravity refuses the \"" + agyPermission(rawName) + "\" permission in this session's permission mode, which does not ask for approval."
 }
 
-// agySoftDenied reports whether a turn ended because agy refused a tool nobody could approve (§5.2):
-// no reply, a refusal on record, and the turn's last step that tool — the model never saw a result.
-// denied_actions alone cannot say it: it is the whole conversation's set.
-func agySoftDenied(turn *agyTurn, result map[string]interface{}) bool {
-	if strings.TrimSpace(firstString(result, "response")) != "" || turn.lastStep != "tool" || turn.lastTool == nil {
-		return false
-	}
-	denied, _ := result["denied_actions"].([]interface{})
-	if len(denied) == 0 {
-		return false
-	}
-	if turn.pending != nil {
-		return true
-	}
-	text := strings.ToLower(turn.lastTool.errText)
+// agyDenialText is whether a tool step's error is agy's own refusal of it (§5.2).
+func agyDenialText(errText string) bool {
+	text := strings.ToLower(errText)
 	return strings.Contains(text, "denied permission") || strings.Contains(text, "permission check failed")
+}
+
+// agyCancelledError is what agy's result says when agy cancelled the turn itself. A Stop, which is a
+// SIGINT, says "interrupted" instead (§4.1).
+const agyCancelledError = "context canceled by user"
+
+// agySoftDenied is the tool a turn ended on because agy refused it and nobody could approve it (§5.2),
+// nil when it ended any other way. Normally: no reply, a refusal on record, and the turn's last step
+// that tool — the model never saw a result. denied_actions alone cannot say it: it is the whole
+// conversation's set. But agy cancels the turn separately from refusing the tool, so the cancel can
+// land after the model was told: then the turn has the refusal in it, agy's cancel as its error, and no
+// finished reply after. The error alone cannot say that: a later turn's result repeats an old one (§2.4).
+func agySoftDenied(turn *agyTurn, result map[string]interface{}) *agyToolResult {
+	if denied, _ := result["denied_actions"].([]interface{}); len(denied) == 0 {
+		return nil
+	}
+	if firstString(result, "error") == agyCancelledError && turn.denied != nil && !turn.answered {
+		return turn.denied
+	}
+	if strings.TrimSpace(firstString(result, "response")) != "" || turn.lastStep != "tool" || turn.lastTool == nil {
+		return nil
+	}
+	if turn.pending != nil || agyDenialText(turn.lastTool.errText) {
+		return turn.lastTool
+	}
+	return nil
 }
 
 // agyEntityNotFound is Google answering one of a turn's model requests with a 404, partway through the turn
@@ -940,14 +969,14 @@ func (d *agyDriver) stopTimerC() <-chan time.Time {
 
 // retire stops writing to the current process and lets it finish by itself: the next turn starts
 // a new one. Used when the process's flags no longer describe the session. An idle agy exits at
-// once on a closed stdin; one that does not is killed after agyStopGrace, so the next turn is
-// never left waiting on it.
-func (d *agyDriver) retire() {
+// once on a closed stdin; one that does not is killed after grace, so the next turn is never left
+// waiting on it.
+func (d *agyDriver) retire(grace time.Duration) {
 	if d.proc != nil && !d.proc.retiring {
 		d.proc.retiring = true
 		d.proc.closeStdin()
 		if d.stopTimer == nil {
-			d.stopTimer = time.NewTimer(agyStopGrace)
+			d.stopTimer = time.NewTimer(grace)
 		}
 	}
 }
@@ -984,12 +1013,19 @@ func (d *agyDriver) handleEvent(event map[string]interface{}) {
 		// refused or the network failed is known once the process has exited, so the turn waits for
 		// that (processExited); the process gets nothing more to do.
 		if p := d.proc; p != nil && p.google && !p.initialized && firstString(result, "error") == "authentication failed or timed out" {
-			d.retire()
+			d.retire(agySignInEndGrace)
 			return
 		}
 		if d.conversationNotFound(d.proc, result) {
 			d.restartWithoutConversation(d.proc.requested)
 			return
+		}
+		// The next turn needs a process of its own after a refusal whose cancel (agySoftDenied) did not
+		// simply end the turn there. agy exits on one that landed in the reply; one that has not landed
+		// by the time the model has answered cancels whatever runs next: agy drops the next message and
+		// says so two minutes later (1.5.31, §5.2).
+		if d.turn.denied != nil && (d.turn.answered || firstString(result, "error") == agyCancelledError) {
+			d.retire(agyStopGrace)
 		}
 		d.finishTurn(result, "")
 	default:
@@ -1166,6 +1202,7 @@ func (d *agyDriver) finishTurn(result map[string]interface{}, failure string) {
 func (d *agyDriver) settleTurn(turn *agyTurn, result map[string]interface{}, failure string) (status, subtype, errText, resultText string) {
 	status, subtype, errText = stSucceeded, "success", ""
 	resultError := firstString(result, "error")
+	refused := agySoftDenied(turn, result)
 	switch {
 	case turn.interrupted || (result != nil && resultError == "interrupted"):
 		status, subtype = stInterrupted, "interrupted"
@@ -1180,13 +1217,13 @@ func (d *agyDriver) settleTurn(turn *agyTurn, result map[string]interface{}, fai
 		}
 		turn.failure = antigravityTurnFailureOf(report, resultError, time.Now())
 		status, subtype, errText = stFailed, "error", turn.failure.Text
-	case agySoftDenied(turn, result):
+	case refused != nil:
 		status, subtype = stFailed, "permission_denied"
-		errText = "This turn stopped at a tool that was not allowed to run: " + agyRefusal(turn.lastTool.rawName) +
+		errText = "This turn stopped at a tool that was not allowed to run: " + agyRefusal(refused.rawName) +
 			" To let it run, switch the session to Default or Accept Edits (you are asked first) or Bypass permissions, or allow it with a permission rule."
 	}
 	if turn.pending != nil {
-		emitAgyToolResult(d.emit, *turn.pending, subtype == "permission_denied")
+		emitAgyToolResult(d.emit, *turn.pending, subtype == "permission_denied" && turn.pending == refused)
 		turn.pending = nil
 	}
 	// Whatever agy says about a step after this goes nowhere: the turn is over.
@@ -1356,7 +1393,7 @@ func runAntigravitySessionProcess(ctx context.Context, shutdownCtx context.Conte
 		}
 		pendingReloads = nil
 		// Model, effort, permission mode and environment are all fixed when agy starts.
-		d.retire()
+		d.retire(agyStopGrace)
 		// An account switch is recorded now rather than at the next agy: the conversation is the
 		// session's own, never an account's, so with agy retired nothing holds the account it left,
 		// which can be removed while the session is idle (moveIdleSessionToItsAccount).

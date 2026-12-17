@@ -96,7 +96,7 @@ final class TaskOverPageWiringTests: XCTestCase {
         let agents = code(try source("Views/AgentsView.swift"))
         XCTAssertTrue(agents.contains("TaskOverPagePanel(docked: true, hereSessionID: app.selectedAgentSessionID)"),
                       "iPad docks the task in the conversation's trailing inspector")
-        let detail = try slice(main, from: "} detail: {", to: "\n        }\n        .task")
+        let detail = try slice(main, from: "private var iPadDetailColumn: some View {", to: "#endif")
         XCTAssertTrue(detail.contains("SectionDetail(section: model.selectedSection)"),
                       "the page stays mounted under the task — that is what keeps its scroll")
         XCTAssertFalse(detail.contains(".sheet("), "a sheet would cover the sidebar and the page's own state")

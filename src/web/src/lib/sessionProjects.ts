@@ -45,6 +45,8 @@ export interface SessionProjectRow<T> extends GroupableSession {
   members: T[];
   sessionCount: number;
   coordinator: T | null;
+  /** The sessions here waiting on an approval, oldest first; `target` names the first when it leads the line. */
+  waiting: T[];
   folderId: string | null;
   needsYou: boolean;
   running: boolean;
@@ -689,6 +691,7 @@ export function sessionProjectRow<T extends SessionProjectSession>(
       placed?.memberCount ?? 0,
     ),
     coordinator,
+    waiting,
     folderId: coordinator?.folderId ?? null,
     pinnedAt: coordinator?.pinnedAt ?? null,
     lastTurnAt: placed?.spokeAt ?? spoke?.lastTurnAt ?? spoke?.createdAt ?? null,

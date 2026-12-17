@@ -1,6 +1,7 @@
 import { Injectable, NotFoundException } from '@nestjs/common';
 import type { WikiChangesetCounts, WikiReviewMode, WikiRevertPlan } from '@orbit/shared';
 import { PrismaService } from '../prisma/prisma.service';
+import { wikiMaintenanceChallenges } from './wiki-owner-queue';
 import {
   CHANGESET_SELECT,
   ENTRY_SELECT,
@@ -60,15 +61,26 @@ export class WikiRunReads {
       where: { ownerId, idempotencyKey: `revert:${row.id}` },
       select: { id: true },
     });
-    const plan = reverted ? { adds: 0, amends: 0 } : revertPlan(row.ops, byId);
+    // What maintenance settled about one challenged entry is undone alone (`revert:<id>:<op>`) until it or the run is,
+    // and stays named as undone alone after the run is.
+    const prefix = `revert:${row.id}:`;
+    const alone = (await this.prisma.wikiChangeset.findMany({
+      where: { ownerId, idempotencyKey: { startsWith: prefix } }, select: { idempotencyKey: true },
+    })).map((one) => one.idempotencyKey!.slice(prefix.length));
+    const left = row.ops.filter((op) => !alone.includes(op.id));
+    const plan = reverted ? { adds: 0, amends: 0 } : revertPlan(left, byId);
     const revertible = plan.adds + plan.amends + (plan.retires ?? 0) + (plan.supersedes ?? 0) > 0;
+    const undoableOpIds = reverted ? [] : left.filter((op) => typeof (op.payload as { answersChallenge?: unknown } | null)?.answersChallenge === 'string'
+      && Object.values(revertPlan([op], byId)).some((count) => count > 0)).map((op) => op.id);
     return {
       ...changesetView(row),
       appliedByMode: runMode(row.ops),
       entries: entries.map(entryView),
-      counts: runCounts(row.ops, byId),
+      counts: runCounts(row.ops, byId, await wikiMaintenanceChallenges(this.prisma, ownerId, { changesetId: row.id })),
       revertible,
       revert: revertible ? plan : null,
+      undoableOpIds,
+      undoneOpIds: alone,
     };
   }
 }
@@ -133,15 +145,17 @@ function opApplied(op: Pick<RunOp, 'decision' | 'appliedByMode' | 'spotCheck'>):
  * What a run did, counted (contract `reviewModes.run.counts`). An applied add or amend counts toward
  * Auto or Unreviewed by its entry as it stands NOW — active, still at the revision the op wrote, with
  * that trust — so a run whose entries the owner has since confirmed, rejected, edited or reverted
- * stops claiming marks it no longer put there.
+ * stops claiming marks it no longer put there. A pending challenge that is maintenance's (`handled`) is not
+ * the owner's to review.
  */
 export function runCounts(
   ops: readonly RunOp[],
   entries: ReadonlyMap<string, Pick<EntryRow, 'status' | 'trust' | 'currentRevision'>>,
+  handled: ReadonlySet<string>,
 ): WikiChangesetCounts {
   const counts: WikiChangesetCounts = { applied: 0, auto: 0, unreviewed: 0, rejectedByCheck: 0, toReview: 0 };
   for (const op of ops) {
-    if (op.decision === 'pending') counts.toReview += 1;
+    if (op.decision === 'pending' && !handled.has(op.id)) counts.toReview += 1;
     if (op.decision === 'rejected' && (op.verificationVerdict === 'unsupported' || op.verificationVerdict === 'duplicate')) {
       counts.rejectedByCheck += 1;
     }

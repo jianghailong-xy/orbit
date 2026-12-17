@@ -1,6 +1,10 @@
 package main
 
-import "golang.org/x/sys/unix"
+import (
+	"slices"
+
+	"golang.org/x/sys/unix"
+)
 
 func (d *mountDaemon) reservedPath(p mountPath) bool {
 	for _, local := range d.open.Locals {
@@ -15,6 +19,17 @@ func (d *mountDaemon) reservedPath(p mountPath) bool {
 			}
 		}
 		if match {
+			return true
+		}
+	}
+	return false
+}
+
+// holdsLocal reports whether a local directory lies below p. Moving or removing p would carry the place of that
+// local directory away; the runner refuses it too.
+func (d *mountDaemon) holdsLocal(p mountPath) bool {
+	for _, local := range d.open.Locals {
+		if len(local) > len(p) && slices.Equal(local[:len(p)], p) {
 			return true
 		}
 	}
@@ -196,7 +211,7 @@ func (d *mountDaemon) namedMutation(k *fuseCall, parent *mountNode, p []byte) ([
 	if e != 0 {
 		return nil, e
 	}
-	if d.reservedPath(path) {
+	if d.reservedPath(path) || (op == opRename || op == opUnlink || op == opRmdir) && d.holdsLocal(path) {
 		return nil, unix.EBUSY
 	}
 	switch op {
@@ -211,7 +226,7 @@ func (d *mountDaemon) namedMutation(k *fuseCall, parent *mountNode, p []byte) ([
 		if e != 0 {
 			return nil, e
 		}
-		if d.reservedPath(dst) {
+		if d.reservedPath(dst) || d.holdsLocal(dst) {
 			return nil, unix.EBUSY
 		}
 	}

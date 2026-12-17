@@ -159,6 +159,22 @@ struct WorktreeBar: View {
 
     private struct ReviewTarget: Identifiable { let id: String }
 
+    /// The open sheet when it shows the way asked for: the diff on a wide iPad full screen, everything else as a sheet.
+    private func presented(fullScreen: Bool) -> Binding<Sheet?> {
+        #if os(iOS)
+        let diffFullScreen = WorktreeChangesColumns.fillsScreen(horizontalSizeClass)
+        #else
+        let diffFullScreen = false
+        #endif
+        return Binding(
+            get: {
+                guard let sheet else { return nil }
+                if case .diff = sheet { return diffFullScreen == fullScreen ? sheet : nil }
+                return fullScreen ? nil : sheet
+            },
+            set: { sheet = $0 })
+    }
+
     /// This session's own worktree: the branch, its diff and Commit / Merge, or the no-git notice.
     private var sessionBar: some View {
         VStack(spacing: 0) {
@@ -178,13 +194,21 @@ struct WorktreeBar: View {
                 if let d, let branch = d.branch { pill(detail: d, branch: branch, files: files) }
             }
         }
-        .sheet(item: $sheet) { which in
+        .sheet(item: presented(fullScreen: false)) { which in
             switch which {
             case .diff(let sha, let startOnAllChanges):
                 DiffSheet(console: console, initialCommitSha: sha, startOnAllChanges: startOnAllChanges)
             case .recovery: MergeRecoverySheet(console: console)
             }
         }
+        #if os(iOS)
+        // A wide iPad shows the diff in columns, which need the whole screen (board docs/mocks/ipad-worktree-changes).
+        .fullScreenCover(item: presented(fullScreen: true)) { which in
+            if case .diff(let sha, let startOnAllChanges) = which {
+                DiffSheet(console: console, initialCommitSha: sha, startOnAllChanges: startOnAllChanges)
+            }
+        }
+        #endif
         #if os(macOS)
         .onChange(of: console.sessionID) { _, _ in
             commitsOpen = false
@@ -1361,12 +1385,24 @@ struct DiffSheet: View {
     /// commit list (web parity: the drawer opens on All changes).
     var startOnAllChanges = false
     @Environment(\.dismiss) private var dismiss
+    #if os(iOS)
+    @Environment(\.horizontalSizeClass) private var horizontalSizeClass
+    #endif
     /// The tab chosen by hand; nil until then, which reads as the opening tab.
     @State private var chosenTab: WorktreeBarLogic.DiffTab?
 
     var body: some View {
         // The Mac opens its own Worktree changes window instead (`ReviewWindows`).
+        #if os(iOS)
+        if WorktreeChangesColumns.fillsScreen(horizontalSizeClass) {
+            WorktreeChangesColumns(console: console, initialCommitSha: initialCommitSha,
+                                   startOnAllChanges: startOnAllChanges)
+        } else {
+            list
+        }
+        #else
         list
+        #endif
     }
 
     @ViewBuilder private var list: some View {
@@ -1380,19 +1416,6 @@ struct DiffSheet: View {
             : (chosenTab ?? (startOnAllChanges ? .allChanges : opening!))
         NavigationStack {
             List {
-                if opening != nil {
-                    Section {
-                        Picker("Show", selection: Binding(get: { tab }, set: { chosenTab = $0 })) {
-                            Text(commitsTabTitle(commits.count))
-                                .tag(WorktreeBarLogic.DiffTab.commits)
-                            Text("All changes \(files.count)").tag(WorktreeBarLogic.DiffTab.allChanges)
-                        }
-                        .pickerStyle(.segmented)
-                        .labelsHidden()
-                    }
-                    .listRowBackground(Color.clear)
-                    .listRowInsets(EdgeInsets())
-                }
                 if tab == .commits {
                     Section {
                         if detail?.worktreeDirty == true {
@@ -1423,6 +1446,27 @@ struct DiffSheet: View {
                     }
                 }
             }
+            // The switcher stays above the list rather than in a section of it, which left a gap over and under it.
+            .safeAreaInset(edge: .top, spacing: 0) {
+                if opening != nil {
+                    Picker("Show", selection: Binding(get: { tab }, set: { chosenTab = $0 })) {
+                        Text(commitsTabTitle(commits.count))
+                            .tag(WorktreeBarLogic.DiffTab.commits)
+                        Text("All changes \(files.count)").tag(WorktreeBarLogic.DiffTab.allChanges)
+                    }
+                    .pickerStyle(.segmented)
+                    .labelsHidden()
+                    .padding(.horizontal, 16)
+                    .padding(.vertical, 8)
+                    #if os(iOS)
+                    .background(Color(uiColor: .systemGroupedBackground))
+                    #endif
+                }
+            }
+            #if os(iOS)
+            .listSectionSpacing(.compact)
+            .contentMargins(.top, 8, for: .scrollContent)
+            #endif
             .navigationTitle("Worktree changes")
             #if os(iOS)
             .navigationBarTitleDisplayMode(.inline)
@@ -1448,6 +1492,8 @@ struct DiffSheet: View {
 /// commit the runner made itself (web `CommitRow`).
 struct BranchCommitRow: View {
     let commit: BranchCommit
+    /// The iPad's commit column has room for a subject's second line.
+    var subjectLineLimit = 1
 
     var body: some View {
         HStack(spacing: 10) {
@@ -1457,7 +1503,7 @@ struct BranchCommitRow: View {
                 .frame(width: 8, height: 8)
             VStack(alignment: .leading, spacing: 2) {
                 Text(commit.subject.isEmpty ? "(no message)" : commit.subject)
-                    .font(.orbitLabel.weight(.semibold)).lineLimit(1)
+                    .font(.orbitLabel.weight(.semibold)).lineLimit(subjectLineLimit)
                 HStack(spacing: 5) {
                     // The sha and the tag stay whole in a narrow row (the web's flex: none); the age gives way.
                     Text(WorktreeBarLogic.shortSha(commit.sha)).font(.orbitMonoFine).layoutPriority(1)
@@ -1518,28 +1564,9 @@ struct CommitDetailView: View {
     let worktreeDirty: Bool
 
     var body: some View {
-        let stat = WorktreeBarLogic.commitStat(commit)
         List {
             Section {
-                VStack(alignment: .leading, spacing: 6) {
-                    Text(commit.subject.isEmpty ? "(no message)" : commit.subject)
-                        .font(.headline).textSelection(.enabled)
-                    HStack(spacing: 5) {
-                        if let ago = RelativeTime.ago(commit.committedAt) {
-                            Text(ago)
-                            Text("·")
-                        }
-                        Text("+\(stat.add)").foregroundStyle(.green).font(.orbitMono)
-                        Text("−\(stat.del)").foregroundStyle(.red).font(.orbitMono)
-                        Text("· \(commit.files.count) \(commit.files.count == 1 ? "file" : "files")")
-                        if let saved = WorktreeBarLogic.savedByLabel(commit.savedBy) { Text("· \(saved)") }
-                    }
-                    .font(.orbitMeta).foregroundStyle(.secondary)
-                    if let body = commit.body, !body.isEmpty {
-                        Text(body).font(.orbitLabel).textSelection(.enabled).padding(.top, 2)
-                    }
-                }
-                .padding(.vertical, 2)
+                CommitMessageView(commit: commit)
             }
             Section {
                 ForEach(commit.changedFiles) { file in
@@ -1564,6 +1591,35 @@ struct CommitDetailView: View {
         #if os(iOS)
         .navigationBarTitleDisplayMode(.inline)
         #endif
+    }
+}
+
+/// A commit's message as the commit's own page and the iPad's file column open with it: subject, when, size,
+/// then the body.
+struct CommitMessageView: View {
+    let commit: BranchCommit
+
+    var body: some View {
+        let stat = WorktreeBarLogic.commitStat(commit)
+        VStack(alignment: .leading, spacing: 6) {
+            Text(commit.subject.isEmpty ? "(no message)" : commit.subject)
+                .font(.headline).textSelection(.enabled)
+            HStack(spacing: 5) {
+                if let ago = RelativeTime.ago(commit.committedAt) {
+                    Text(ago)
+                    Text("·")
+                }
+                Text("+\(stat.add)").foregroundStyle(.green).font(.orbitMono)
+                Text("−\(stat.del)").foregroundStyle(.red).font(.orbitMono)
+                Text("· \(commit.files.count) \(commit.files.count == 1 ? "file" : "files")")
+                if let saved = WorktreeBarLogic.savedByLabel(commit.savedBy) { Text("· \(saved)") }
+            }
+            .font(.orbitMeta).foregroundStyle(.secondary)
+            if let body = commit.body, !body.isEmpty {
+                Text(body).font(.orbitLabel).textSelection(.enabled).padding(.top, 2)
+            }
+        }
+        .padding(.vertical, 2)
     }
 }
 
@@ -1612,6 +1668,8 @@ struct DiffFileRow: View {
 struct DiffFileView: View {
     let console: ConsoleModel
     let file: SessionChangedFile
+    /// The phone wraps long lines to its width; the iPad's diff column scrolls them sideways instead.
+    var wrapsLines = true
 
     // Cap the rendered lines so a huge file doesn't build a giant string; the runner already caps
     // the patch, but a large in-cap diff still gets trimmed for the preview.
@@ -1628,11 +1686,12 @@ struct DiffFileView: View {
 
     @ViewBuilder private var textDiff: some View {
         let patch = console.worktree.diff.first { $0.path == file.path }
-        ScrollView {
+        ScrollView(wrapsLines ? .vertical : [.vertical, .horizontal]) {
             if let text = patch?.patch, !text.isEmpty {
                 let (attr, trimmed) = Self.colorize(text)
                 VStack(alignment: .leading, spacing: 4) {
                     Text(attr).font(.orbitDiffLine).textSelection(.enabled)
+                        .fixedSize(horizontal: !wrapsLines, vertical: false)
                         .frame(maxWidth: .infinity, alignment: .leading)
                     if trimmed {
                         Text("(preview trimmed)").font(.orbitMeta).foregroundStyle(.secondary)
@@ -1651,6 +1710,8 @@ struct DiffFileView: View {
                 placeholder("No diff to preview")
             }
         }
+        // A diff narrower than the column starts at its left edge, not centred.
+        .defaultScrollAnchor(.topLeading)
         .navigationTitle(file.path)
         #if os(iOS)
         .navigationBarTitleDisplayMode(.inline)

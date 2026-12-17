@@ -137,7 +137,7 @@ class InlineLandingAgentFirstFramesTest {
 
     @Test fun n1CarriesWhatChangesForYouOnTheFullCardWithBothButtons() {
         show(n1(brief))
-        node("title").assertTextEquals("◆ Ready to merge into main · 11 tasks")
+        node("title").assertTextEquals("◆ Ready to merge into main")
         node("stages:judge").assertTextEquals("✓ Judge PASS")
         node("brief:head").assertTextEquals("What changes for you")
         node("brief:body").assertTextEquals(brief)
@@ -301,7 +301,7 @@ class InlineLandingAgentFirstFramesTest {
         }
         // A plain PASS with no brief keeps the ordinary approval card, queued line included.
         show(queued.copy(ownerBrief = null))
-        node("title").assertTextEquals("◆ Ready to merge into main · 11 tasks")
+        node("title").assertTextEquals("◆ Ready to merge into main")
         node("approval-queued").assertExists()
         compose.onNodeWithTag("$tag:approve").assertDoesNotExist()
     }

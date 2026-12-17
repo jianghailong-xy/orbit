@@ -82,8 +82,8 @@ function Approve({ active, onApprove }: { active: boolean; onApprove: () => void
   return <div ref={anchor} data-approve data-keys={String(keys)} />;
 }
 
-/** The primary press of the two cards whose answer is hard to take back — `Merge to main` and
- *  `Approve & re-seal` — which take the chord rather than the bare key. */
+/** The primary press of a card whose answer is hard to take back — `Merge to main` — which takes
+ *  the chord rather than the bare key. */
 function Chord({ asking = true, onPress }: { asking?: boolean; onPress: () => void }): JSX.Element {
   const anchor = useRef<HTMLDivElement>(null);
   const keys = useCardKeyClaim(asking, anchor);

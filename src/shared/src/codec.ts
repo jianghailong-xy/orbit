@@ -438,6 +438,10 @@ export const PUBLIC_ID_FIELDS: ReadonlySet<string> = new Set([
   // echoes it, and the request id beside it is what a resend is matched by. A turn's address.
   'inboxRequestTurnId',
   'approvalId',
+  // Spin-off project provenance (migration 2299): the human-decided approval card that authorized
+  // the spin-off and the calling session that spun it off. Both are row addresses, never fences.
+  'createdByApprovalId',
+  'originSessionId',
   'decisionId',
   // The public links a caller turns off in one request (`POST /share-links/turn-off`, 0306): each
   // is a `share_link` row's own id, the one its list hands out and `DELETE /share-links/:id` takes.
@@ -753,6 +757,11 @@ export const PUBLIC_ID_FIELDS: ReadonlySet<string> = new Set([
   // and this column is that same address on the fragment rows. Never a fence: the stop-the-old-
   // claim comparison is on (`lease_owner`, `claim_generation`), not on this.
   'opId',
+  // A maintenance run's read (contract `reviewModes.revert.one`): the ops of the run that can be undone alone, named as the
+  // run's ops are, so that a client finds each among them. Addresses handed back as a revert's `opId`, never a fence.
+  'undoableOpIds',
+  // ...and the ones already undone alone, so its record says so (same contract line).
+  'undoneOpIds',
   // The folder bundle an attachment belongs to (migration 0462, docs/drive-design.md §2.2): the
   // bundle a reader opens to browse the upload it came with. An address, never a fence. Named for
   // Drive because `bundleId` on the wire is a push device's app bundle (`io.orbitd.app`).

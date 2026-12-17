@@ -164,6 +164,12 @@ struct WorkspaceNavigationRow: View {
     var capacityHeld: Int = 0
     var shortcut: Int? = nil
     var runnerOnHover: Bool = false
+    /// A multi-machine workspace's "· 2 machines"; the iPhone drawer and iPad sidebar leave it off with the runner.
+    var showsMachineCount: Bool = true
+    /// The Mac's hover line for the row (what its next session starts on, and where). It sits on the
+    /// row's words only: a `.help` around the whole row outranks the corner badge's and the routing
+    /// warning's own, so hovering them showed this line instead of their reason.
+    var hint: String? = nil
     @Environment(AppModel.self) private var app
     @State private var hovering = false
 
@@ -188,6 +194,7 @@ struct WorkspaceNavigationRow: View {
                                 managed: managedRow, runnerLabel: runnerLabel)
             HStack(spacing: 0) {
                 workspaceName
+                    .help(hint ?? "")
                 disabledBadge
                 if let warning {
                     Image(systemName: "exclamationmark.circle")
@@ -197,15 +204,17 @@ struct WorkspaceNavigationRow: View {
                         .accessibilityLabel(warning)
                         .help(warning)
                 }
-                if let count = agent.machineCountLabel {
+                if showsMachineCount, let count = agent.machineCountLabel {
                     Text(" · \(count)")
                         .font(.orbitMeta)
                         .foregroundStyle(.secondary)
+                        .help(hint ?? "")
                 } else if !runnerLabel.isEmpty && (!runnerOnHover || hovering) {
                     Text(" · \(runnerLabel)")
                         .lineLimit(1)
                         .foregroundStyle(.secondary)
                         .layoutPriority(runnerOnHover ? 3 : 0)
+                        .help(hint ?? "")
                 }
             }
             Spacer(minLength: 6)
@@ -225,7 +234,10 @@ struct WorkspaceNavigationRow: View {
             } else if let shortcut {
                 Text("⌘\(shortcut + 1)")
                     .font(.orbitMeta).monospacedDigit()
-                    .foregroundStyle(.tertiary)
+                    .foregroundStyle(.secondary)
+                    .padding(.horizontal, 6)
+                    .frame(height: 20)
+                    .background(Capsule().fill(OrbitTokens.Palette.bgHover))
             }
         }
         #if os(macOS)
@@ -320,19 +332,17 @@ struct AgentContentColumn: View {
             // this *column* draws: entering one replaces the workspace's list here, with the
             // folder's page carrying the column's own back button, while the detail pane beside it
             // goes on following the selected session. A phone never reads this — its folder page is
-            // a frame the compact stack pushes (`CompactSections`).
-            if let address = app.projectSessionsColumn, rowNavigation == .selection {
-                SessionProjectPage(address: address, rowNavigation: rowNavigation)
+            // a frame the compact stack pushes (`CompactSections`). A project's sessions never take
+            // this column's place: they sit in a column at the conversation's right edge
+            // (`AgentConsoleDetail`), as on the Mac and web desktop.
+            //
+            // `rowNavigation == .selection`: a phone's folder frame is at the bottom of its stack
+            // too, so without it this root swapped its list for a hidden copy of the pushed folder
+            // page, and the list came back from Back rebuilt, scrolled to the top.
+            if let address = app.folderColumn, rowNavigation == .selection {
+                SessionFolderPage(address: address, rowNavigation: rowNavigation, searchQuery: $searchQuery)
             } else {
-                // `rowNavigation == .selection` for the same reason as the project page above: a
-                // phone's folder frame is at the bottom of its stack too, so without it this root
-                // swapped its list for a hidden copy of the pushed folder page, and the list came
-                // back from Back rebuilt, scrolled to the top.
-                if let address = app.folderColumn, rowNavigation == .selection {
-                    SessionFolderPage(address: address, rowNavigation: rowNavigation, searchQuery: $searchQuery)
-                } else {
-                    workspaceList
-                }
+                workspaceList
             }
             #else
             // On the Mac, a project's sessions page stands in a right-hand column beside the
@@ -389,8 +399,7 @@ struct AgentContentColumn: View {
         // text); the hits replace the list's sections until the field is cleared (see `AgentPanes`).
         .sessionListSearch(text: $searchQuery,
                            fromBottom: SessionListPresentation.resolve(
-                               isCompactWidth: horizontalSizeClass == .compact).searchesFromBottom,
-                           isEnabled: rowNavigation != .selection || app.projectSessionsColumn == nil)
+                               isCompactWidth: horizontalSizeClass == .compact).searchesFromBottom)
         // The query outlives `AgentPanes`' rebuild on a workspace switch (`.id(a.id)`), and a switch
         // keeps it: search mode ends only at the field's close button, and the hits span every
         // workspace anyway.
@@ -487,7 +496,12 @@ struct AgentPanes: View {
     let rowNavigation: SessionRowNavigation
     /// Open / Completed / Trash: the workspace's, shared with its folders' pages (`AppModel.sessionListView`).
     private var view: SessionView {
-        get { app.sessionListView(for: agent.id) }
+        get {
+            #if os(iOS)
+            if let covered { return covered.view }
+            #endif
+            return app.sessionListView(for: agent.id)
+        }
         nonmutating set { app.setSessionListView(newValue, for: agent.id) }
     }
     private var viewSelection: Binding<SessionView> {
@@ -520,6 +534,14 @@ struct AgentPanes: View {
         return view.isDrawnAsOpen ? "Nothing in this folder" : "No \(kind)sessions in this folder"
     }
     @State private var showSettings = false
+    #if os(iOS)
+    /// Needs you rows waiting on work that reached the branch without the owner's confirmation, by
+    /// session: those items, read from the project, drawn as their card under the row.
+    @State private var landedRows: [String: [ProjectOpenItemRow]] = [:]
+    /// The item an Accept from that card is on its way for, and the last refusal, by item.
+    @State private var acceptingLanded: String?
+    @State private var landedRefusals: [String: String] = [:]
+    #endif
     #if os(macOS)
     /// Rows picked with Shift/⌘-click, when more than one is (docs/mocks/session-multi-select-trash). One
     /// picked row is simply the open one (`selectedSessionID`); see `listSelection`.
@@ -576,6 +598,70 @@ struct AgentPanes: View {
     @AppStorage("sessionList.needsYouCollapsed") private var needsYouCollapsed = false
     /// The last grouping drawn and its inputs (see `body`).
     @State private var listingMemo = SessionListingMemo<SessionListGrouping>()
+    #if os(iOS)
+    /// The phone's stack leaves this list mounted under a pushed page (a conversation, a folder's
+    /// page), and Settings' sheet leaves it mounted under the sheet: `liveRowCues` is false then.
+    @Environment(\.liveRowCues) private var liveRowCues
+    /// Set while the list shows through a cover being pulled away. An interactive swipe back brings
+    /// it on screen (`onAppear`) before the stack pops, while `liveRowCues` still says covered.
+    @State private var uncovering = false
+    /// Everything else the body reads off the models, held with the grouping while covered.
+    @State private var heldReadings = SessionListReadings<Readings>()
+
+    /// What the body reads off the models besides the grouping. Any one of them read in a covered
+    /// body keeps the body subscribed to its model, and every session event would then run the body
+    /// and re-diff the hidden list again, so a covered body reads these and nothing else.
+    private struct Readings {
+        var view: SessionView
+        var sessions: [Session]
+        var sessionsLoading: Bool
+        var tags: [SessionTag]
+        var workspaceHasFolders: Bool
+        var focusRequest: Int
+        var openListStatus: OpenListFreshness.Status?
+    }
+
+    private var freshReadings: Readings {
+        Readings(view: app.sessionListView(for: agent.id), sessions: agents.agentSessions,
+                 sessionsLoading: agents.sessionsLoading, tags: app.sessionTags,
+                 workspaceHasFolders: app.sessionFolders.contains { $0.workspaceId == agent.id },
+                 focusRequest: app.sessionListFocusRequest, openListStatus: app.openListStatus)
+    }
+
+    /// Whether the list is on screen. The phone's stack is the only place it is covered; iPad's
+    /// columns never set `liveRowCues`, and the Mac's version of it follows the window, so the Mac
+    /// never holds anything.
+    private var listShowing: Bool { liveRowCues || uncovering }
+
+    /// The readings a covered list draws from. Nil while it shows: the body reads the models then.
+    private var covered: Readings? { listShowing ? nil : heldReadings.current }
+    #else
+    private var listShowing: Bool { true }
+    #endif
+    private var paneSessions: [Session] {
+        #if os(iOS)
+        if let covered { return covered.sessions }
+        #endif
+        return agents.agentSessions
+    }
+    private var sessionsLoading: Bool {
+        #if os(iOS)
+        if let covered { return covered.sessionsLoading }
+        #endif
+        return agents.sessionsLoading
+    }
+    private var sessionTags: [SessionTag] {
+        #if os(iOS)
+        if let covered { return covered.tags }
+        #endif
+        return app.sessionTags
+    }
+    private var sessionListFocusRequest: Int {
+        #if os(iOS)
+        if let covered { return covered.focusRequest }
+        #endif
+        return app.sessionListFocusRequest
+    }
     // Set true when the composer hands ↑/↓ back on Escape, so the session list can be arrow-navigated
     // without a click; the binding also tracks click-to-focus.
     @FocusState private var listFocused: Bool
@@ -593,7 +679,15 @@ struct AgentPanes: View {
         // body re-runs on a selection, a pop back to the list or a focus request, none of which
         // moves a row. The list's closures, which SwiftUI also runs on its own as rows scroll in,
         // read these rather than regrouping the account's sessions each time.
-        let grouping = listingMemo.value(for: listInputs, compute: Self.grouping)
+        //
+        // While a page covers the list (`listShowing`), neither the grouping nor anything else is
+        // read off the models: both hand back what they held, and the hidden list stops regrouping
+        // and re-diffing on every session event. The pass that shows it again reads and regroups once.
+        #if os(iOS)
+        // Before anything below asks for `covered`.
+        let _ = heldReadings.value(showing: listShowing) { freshReadings }
+        #endif
+        let grouping = listingMemo.value(for: listInputs, showing: listShowing, compute: Self.grouping)
         let folderListing = grouping.folderListing
         let timeSections = grouping.timeSections
         let projectRows = grouping.projectRows
@@ -645,12 +739,19 @@ struct AgentPanes: View {
         .softTopEdgeEffect()
         #if os(iOS)
         .rowSwipeList(rowSwipe)
+        // A covered list starts showing before `liveRowCues` says so: an interactive swipe back
+        // brings it on screen while the page above is still on the stack. It reads the models again
+        // from then on, so the rows sliding in are current ones. A swipe abandoned halfway covers
+        // it again (`onDisappear`), and the stack moving either way starts over from `liveRowCues`.
+        .onAppear { if !liveRowCues { uncovering = true } }
+        .onDisappear { uncovering = false }
+        .onChange(of: liveRowCues) { _, _ in uncovering = false }
         // The phone's search field, in the bottom toolbar, gets out of the way while the list is read
         // downward (see the column's `sessionListSearch`).
         .revealsBottomSearchOnScroll(query: searchQuery, enabled: listPresentation.searchesFromBottom)
         #endif
         .focused($listFocused)
-        .onChange(of: app.sessionListFocusRequest) { _, _ in listFocused = true }
+        .onChange(of: sessionListFocusRequest) { _, _ in listFocused = true }
         // A session opened by id puts this list on its folder's page only where this list would
         // draw the folder's row; the model asks (`AppModel.folderForOpening`).
         .onChange(of: listShowsFolders, initial: true) { _, shows in app.sessionListShowsFolders = shows }
@@ -682,8 +783,8 @@ struct AgentPanes: View {
                                            description: Text("Nothing matches \u{201C}\(hitsQuery)\u{201D}."))
                 }
                 #endif
-            } else if folder != nil, folderListing.sessions.isEmpty, !agents.sessionsLoading {
-                if let activeTag = app.sessionTags.first(where: { $0.id == tagFilter }) {
+            } else if folder != nil, folderListing.sessions.isEmpty, !sessionsLoading {
+                if let activeTag = sessionTags.first(where: { $0.id == tagFilter }) {
                     ContentUnavailableView {
                         Label("No sessions tagged “\(activeTag.name)”", systemImage: "tag")
                     } actions: {
@@ -692,17 +793,17 @@ struct AgentPanes: View {
                 } else {
                     ContentUnavailableView(folderEmptyTitle, systemImage: "folder")
                 }
-            } else if folder == nil, tagFilter != nil, folderListing.sessions.isEmpty, !agents.sessionsLoading {
+            } else if folder == nil, tagFilter != nil, folderListing.sessions.isEmpty, !sessionsLoading {
                 ContentUnavailableView {
                     Label("No sessions with this tag", systemImage: "tag")
                 } actions: {
                     Button("Clear filter") { tagFilter = nil }
                 }
-            } else if folder == nil, agents.agentSessions.isEmpty {
+            } else if folder == nil, paneSessions.isEmpty {
                 #if os(iOS)
                 // No list saved yet (a fresh install, a new account): grey rows where the sessions
                 // will be, while the title's line says "Loading sessions…" (board 02 ④).
-                if agents.sessionsLoading && view == .open {
+                if sessionsLoading && view == .open {
                     SessionListPlaceholder()
                 } else {
                     emptyList
@@ -1044,8 +1145,14 @@ struct AgentPanes: View {
             // here rather than through `Section(isExpanded:)`, whose disclosure only draws
             // in the sidebar list style.
             TitledListSection {
-                ForEach(folded.wrappedValue ? [] : section.sessions) {
-                    listRow($0, projects: projectRows, marks: projectMarks)
+                ForEach(folded.wrappedValue ? [] : section.sessions) { session in
+                    let cards = section.title == "Needs you" ? landedRows[session.id] ?? [] : []
+                    listRow(session, projects: projectRows, marks: projectMarks)
+                        .environment(\.showsLandedCard, !cards.isEmpty)
+                        .task(id: section.title == "Needs you" ? Self.landedItemIDs(session) : []) {
+                            await loadLanded(session, inNeedsYou: section.title == "Needs you")
+                        }
+                    ForEach(cards) { row in landedCard(row, session: session) }
                 }
             } title: {
                 foldSectionHeader(section.title, folded: folded)
@@ -1070,7 +1177,7 @@ struct AgentPanes: View {
 
     private var emptyList: some View {
         ContentUnavailableView(
-            agents.sessionsLoading ? "Loading…" : (view.isDrawnAsOpen ? "No sessions yet" : "No \(view.title.lowercased()) sessions"),
+            sessionsLoading ? "Loading…" : (view.isDrawnAsOpen ? "No sessions yet" : "No \(view.title.lowercased()) sessions"),
             systemImage: "bubble.left.and.bubble.right")
     }
 
@@ -1080,9 +1187,9 @@ struct AgentPanes: View {
     /// under the name instead (docs/mocks/ios-folder-page-scope Q3): those lists look like Open's.
     private var listTitle: some View {
         WorkspaceTitle(name: agent.name,
-                       status: view == .open ? app.openListStatus : nil,
+                       status: view == .open ? (covered.map(\.openListStatus) ?? app.openListStatus) : nil,
                        scope: view,
-                       empty: agents.agentSessions.isEmpty,
+                       empty: paneSessions.isEmpty,
                        retry: { app.retryOpenList() })
     }
     #endif
@@ -1540,7 +1647,7 @@ struct AgentPanes: View {
                     .accessibilityAddTraits(v == view ? .isSelected : [])
                 }
             }
-            if !app.sessionTags.isEmpty {
+            if !sessionTags.isEmpty {
                 if includesScope { Divider() }
                 // Filter by tag stays in a submenu instead of adding a persistent chip row. A tick
                 // marks the active tag, which the row names underneath; choosing it again or
@@ -1549,7 +1656,7 @@ struct AgentPanes: View {
                     Toggle(isOn: Binding(get: { tagFilter == nil }, set: { if $0 { tagFilter = nil } })) {
                         Text("All")
                     }
-                    ForEach(app.sessionTags) { tag in
+                    ForEach(sessionTags) { tag in
                         Toggle(isOn: Binding(get: { tagFilter == tag.id },
                                              set: { tagFilter = $0 ? tag.id : nil })) {
                             Text(tag.name)
@@ -1557,7 +1664,7 @@ struct AgentPanes: View {
                     }
                 } label: {
                     Label("Filter by Tag", systemImage: "tag")
-                    if let active = app.sessionTags.first(where: { $0.id == tagFilter }) {
+                    if let active = sessionTags.first(where: { $0.id == tagFilter }) {
                         Text(active.name)
                     }
                 }
@@ -1566,7 +1673,7 @@ struct AgentPanes: View {
                 }
                 .accessibilityAddTraits(groupByTag ? .isSelected : [])
             }
-            if includesScope || !app.sessionTags.isEmpty { Divider() }
+            if includesScope || !sessionTags.isEmpty { Divider() }
             // New Folder… (§3.4): a folder in this workspace, made without moving a session into it
             // (the Move panel's entry is the same thing with a session in hand). Not in Trash, where
             // no folder row is drawn — the new folder would appear nowhere on screen.
@@ -1602,8 +1709,8 @@ struct AgentPanes: View {
 
     // The sessions to show: the agent list, narrowed to the tag filter chip when one is active.
     private var shownSessions: [Session] {
-        guard let f = tagFilter else { return agents.agentSessions }
-        return SessionFilter.withTag(agents.agentSessions, tagID: f)
+        guard let f = tagFilter else { return paneSessions }
+        return SessionFilter.withTag(paneSessions, tagID: f)
     }
 
     /// What the list's grouping is computed from, read off the models each pass — which is also
@@ -1879,6 +1986,9 @@ struct AgentPanes: View {
     /// or — inside a user folder on macOS — the folder head itself (No Folder).
     private var folderDropTargets: Bool {
         if folder != nil { return !isSearching }
+        #if os(iOS)
+        if let covered { return listShowsFolders && covered.workspaceHasFolders }
+        #endif
         return listShowsFolders && app.sessionFolders.contains { $0.workspaceId == agent.id }
     }
 
@@ -1948,6 +2058,60 @@ struct AgentPanes: View {
         .accessibilityHint(folded.wrappedValue ? shows : hides)
     }
 
+    #if os(iOS)
+    /// The ids of the items a Needs you row waits on that are drawn as the landed card.
+    private static func landedItemIDs(_ session: Session) -> [String] {
+        (session.ownerItems ?? []).filter { $0.kind == .landedWithoutConfirmation }.map(\.itemId)
+    }
+
+    /// Read the row's project for those items, so their card can be drawn under it. A row outside
+    /// Needs you, or waiting on none, draws none; a failed read leaves what was drawn, and the row
+    /// still says what it waits on.
+    private func loadLanded(_ session: Session, inNeedsYou: Bool) async {
+        let ids = Self.landedItemIDs(session)
+        guard inNeedsYou, !ids.isEmpty, let projectID = session.projectId else {
+            landedRows[session.id] = nil
+            return
+        }
+        guard let read = await app.landedItems(projectID: projectID) else { return }
+        landedRows[session.id] = read.filter { ids.contains($0.itemId) }
+    }
+
+    /// The landed card under its Needs you row: Accept here, or Chat about this in the conversation.
+    private func landedCard(_ row: ProjectOpenItemRow, session: Session) -> some View {
+        VStack(alignment: .leading, spacing: 6) {
+            LandedItemCard(row: row,
+                           sessionLink: ExceptionCards.landedSessionLink(row),
+                           canAccept: ExceptionCards.landedAcceptable(row),
+                           sending: acceptingLanded != nil,
+                           accept: { acceptLanded(row, session: session) },
+                           chat: {
+                               PlatformHaptics.tap()
+                               app.openSessionRow(session)
+                           })
+            if let refusal = landedRefusals[row.itemId] {
+                Text(refusal).font(.orbitLabel).foregroundStyle(.red)
+                    .fixedSize(horizontal: false, vertical: true)
+            }
+        }
+        .listRowInsets(EdgeInsets(top: 4, leading: 16, bottom: 10, trailing: 16))
+        .listRowBackground(Color.clear)
+        .listRowSeparator(.hidden)
+    }
+
+    private func acceptLanded(_ row: ProjectOpenItemRow, session: Session) {
+        guard acceptingLanded == nil, let projectID = session.projectId else { return }
+        PlatformHaptics.tap()
+        acceptingLanded = row.itemId
+        Task {
+            let refusal = await app.acceptLandedItem(projectID: projectID, row)
+            landedRefusals[row.itemId] = refusal
+            if refusal == nil { landedRows[session.id]?.removeAll { $0.itemId == row.itemId } }
+            acceptingLanded = nil
+        }
+    }
+    #endif
+
     /// The fold of a section that folds to its header (Pinned, Needs you); nil for one that doesn't.
     private func sectionFold(_ title: String) -> Binding<Bool>? {
         switch title {
@@ -1977,6 +2141,8 @@ struct SessionListShowMoreRow: View {
         }
         .buttonStyle(.borderless)
         .disabled(agents.loadingMoreSessions)
+        // The separator starts where the session rows' do, not under the centred label.
+        .alignmentGuide(.listRowSeparatorLeading) { $0[.leading] }
     }
 }
 
@@ -2040,6 +2206,8 @@ struct TitledListSection<Rows: View, Title: View>: View {
 private struct MacSessionSearchButton: View {
     let action: () -> Void
     @State private var hovering = false
+    /// ⌘ is held down: only then does the ⌘K hint show, as the sidebar's ⌘1…⌘9 do.
+    @State private var commandHeld = false
 
     var body: some View {
         Button(action: action) {
@@ -2048,12 +2216,14 @@ private struct MacSessionSearchButton: View {
                 Text("Search sessions")
                     .lineLimit(1)
                 Spacer(minLength: 8)
-                Text("⌘K")
-                    .font(.orbitMeta)
-                    .foregroundStyle(OrbitTokens.Palette.text3)
-                    .padding(.horizontal, 5)
-                    .frame(height: 18)
-                    .overlay(RoundedRectangle(cornerRadius: 4).strokeBorder(OrbitTokens.Palette.border))
+                if commandHeld {
+                    Text("⌘K")
+                        .font(.orbitMeta)
+                        .foregroundStyle(OrbitTokens.Palette.text3)
+                        .padding(.horizontal, 5)
+                        .frame(height: 18)
+                        .overlay(RoundedRectangle(cornerRadius: 4).strokeBorder(OrbitTokens.Palette.border))
+                }
             }
             .font(.orbitListTitle)
             .foregroundStyle(hovering ? OrbitTokens.Palette.text2 : OrbitTokens.Palette.text3)
@@ -2067,6 +2237,7 @@ private struct MacSessionSearchButton: View {
         }
         .buttonStyle(.plain)
         .onHover { hovering = $0 }
+        .trackCommandKeyHeld($commandHeld)
         .help("Search every session (⌘K)")
     }
 }
@@ -2108,10 +2279,11 @@ private struct MacScopeMenuLabel: View {
 struct AgentSettingsSheet: View {
     let agents: AgentsModel
     let agent: Agent
+    var opensAddMachine = false
 
     var body: some View {
         NavigationStack {
-            AgentFormContent(agents: agents, agent: agents.agent(agent.id) ?? agent)
+            AgentFormContent(agents: agents, agent: agents.agent(agent.id) ?? agent, opensAddMachine: opensAddMachine)
                 .navigationTitle("\(agent.name) settings")
         }
         // A sizing hint for the macOS sheet only. On iOS a sheet is bound to the screen width, so
@@ -2139,7 +2311,6 @@ func newSessionDraftIdentity(_ agent: Agent, folderID: String? = nil) -> String 
 struct AgentConsoleDetail: View {
     @Environment(AppModel.self) private var app
     #if os(iOS)
-    @Environment(\.horizontalSizeClass) private var horizontalSizeClass
     @Environment(\.iPadTaskSidebarWidth) private var iPadTaskSidebarWidth
     #else
     /// Tracks the last seen (sessionID, coordinatedProjectID) so a live promotion (`project_create`)
@@ -2167,21 +2338,14 @@ struct AgentConsoleDetail: View {
     #endif
 
     /// Whether the pane shows the new-session draft: the one ✎ / New session / ⌘N put on the stack,
-    /// and the pane's root on both iPad and macOS as well. The detail column is on screen beside the
-    /// session list, and web's right pane composes when no session is selected. The pane is at its
-    /// root with nothing on the stack, or only a folder's frame, which is the column's page rather
-    /// than the pane's (§3.3) — and on macOS also when a folded project column leaves no session open.
-    /// It is this view's reading of the root rather than a `.compose` frame the model pushes: both
+    /// and whenever no session is open, as web's right pane composes when none is selected. The detail
+    /// column is on screen beside the session list, so a folder's or a project's page alone on the
+    /// stack is that column's page (§3.3), not this pane's.
+    /// It is this view's reading of the stack rather than a `.compose` frame the model pushes: both
     /// iOS shells share the stack, and a frame pushed for the wide one would open the phone's on a
     /// draft instead of its list once the window narrows.
     private var showsDraft: Bool {
-        #if os(iOS)
-        return app.composingAgentSession || app.sectionAtRoot || app.folderPage != nil
-        #else
-        return app.composingAgentSession || app.sectionAtRoot || app.folderPage != nil
-            || (app.guestSessionID == nil && app.machineDraftRunnerID == nil
-                && app.selectedAgentSessionID == nil && app.macProjectColumnAddress == nil)
-        #endif
+        app.composingAgentSession || app.selectedAgentSessionID == nil
     }
 
     /// The workspace the draft runs in — matching `AgentContentColumn.workspaceList` so an open
@@ -2221,16 +2385,43 @@ struct AgentConsoleDetail: View {
         // active conversation is showing, hide the split detail's outer nav bar because
         // `ConsoleView.iPadHeader` draws the conversation's own header (title, `Task ›`, `⋯`)
         // strictly across the conversation column.
+        // The project's sessions sit in a column at the conversation's right edge, as on the Mac and
+        // web desktop (docs/mocks/project-sessions-column): docked while the conversation keeps its
+        // 480pt beside it, otherwise floating over its edge once the header's button asks for it.
+        // A docked task holds the right-hand slot first, as on the Mac.
+        let projectColumn: SessionProjectAddress? = showsActiveConversation && iPadTaskSidebarWidth == nil
+            ? app.iPadProjectColumnAddress : nil
+        let projectOverlay = projectColumn != nil && app.iPadProjectColumnVisibility.overlay
+        let projectWidth = CGFloat(AppModel.iPadProjectColumnWidth)
         HStack(spacing: 0) {
             detailContent
                 .frame(maxWidth: .infinity, maxHeight: .infinity)
+                .overlay(alignment: .trailing) {
+                    if projectOverlay, let address = projectColumn {
+                        SessionProjectPage(address: address, rowNavigation: .selection,
+                                           onClose: { app.setIPadProjectColumnFolded(true) })
+                            .frame(width: projectWidth)
+                            .frame(maxHeight: .infinity)
+                            .background(Color(uiColor: .systemBackground).ignoresSafeArea())
+                            .shadow(color: .black.opacity(0.18), radius: 12)
+                    }
+                }
             if showsActiveConversation, let sidebarWidth = iPadTaskSidebarWidth {
                 Divider()
                 TaskOverPagePanel(docked: true, hereSessionID: app.selectedAgentSessionID)
                     .frame(width: sidebarWidth)
                     .frame(maxHeight: .infinity)
                     .background(Color(uiColor: .systemGroupedBackground).ignoresSafeArea())
+            } else if !projectOverlay, let address = projectColumn {
+                Divider()
+                SessionProjectPage(address: address, rowNavigation: .selection)
+                    .frame(width: projectWidth)
+                    .frame(maxHeight: .infinity)
+                    .background(Color(uiColor: .systemBackground).ignoresSafeArea())
             }
+        }
+        .onGeometryChange(for: Double.self) { Double($0.size.width) } action: { width in
+            app.updateIPadProjectColumnLayout(detailWidth: width)
         }
         .toolbar(showsActiveConversation ? .hidden : .automatic, for: .navigationBar)
         #else
@@ -2252,7 +2443,7 @@ struct AgentConsoleDetail: View {
         } else if app.selectedAgentSessionID == nil,
                   app.launchSnapshotRestoring || app.provisionalSessionPreloading {
             // Local snapshot / provisional transcript decode is finishing off-main (~5–15 ms):
-            // hold a clean canvas instead of flashing the empty draft or "Select a session".
+            // hold a clean canvas instead of flashing the empty draft.
             Color.clear
         } else if showsDraft, let registry = app.consoleRegistry, let agents = app.agents,
                   let id = draftAgentID, let agent = agents.agent(id) {
@@ -2306,32 +2497,9 @@ struct AgentConsoleDetail: View {
                 }
                 #endif
         } else {
-            #if os(iOS)
-            if SessionListPresentation.resolve(
-                isCompactWidth: horizontalSizeClass == .compact
-            ).showsPersistentScope {
-                ContentUnavailableView {
-                    Label("Select a session", systemImage: "bubble.left.and.bubble.right")
-                } description: {
-                    Text("The session transcript appears here.")
-                } actions: {
-                    if app.selectedAgentID != nil {
-                        Button {
-                            app.startComposingSession()
-                        } label: {
-                            Label("New Session", systemImage: "square.and.pencil")
-                        }
-                        .buttonStyle(.bordered)
-                    }
-                }
-            } else {
-                ContentUnavailableView("Select a session", systemImage: "bubble.left.and.bubble.right",
-                                       description: Text("The session transcript appears here."))
-            }
-            #else
-            ContentUnavailableView("Select a session", systemImage: "bubble.left.and.bubble.right",
-                                   description: Text("The session transcript appears here."))
-            #endif
+            // No workspace to compose in, or the workspace list is still loading: the column beside
+            // this pane says which.
+            Color.clear
         }
     }
 }
@@ -2455,6 +2623,14 @@ struct NewSessionView: View {
                     VStack(spacing: 12) {
                         engineHeroButton
                         placePill
+                        #if os(iOS)
+                        // The machine sits under the place, so everything about where it runs is one group
+                        // (docs/mocks/ios-machine-picker, option A).
+                        if let agents = app.agents {
+                            WorkspaceMachinePicker(console: draft, workspace: agent, agents: agents, inHero: true)
+                                .padding(.top, -4)
+                        }
+                        #endif
                         if let note = engineSwitchNote {
                             engineSwitchNotePill(note.text)
                                 .transition(.opacity.combined(with: .scale(scale: 0.96)))
@@ -2580,10 +2756,16 @@ struct NewSessionView: View {
                 if app.projectDraftIntent { projectIntentStrip }
                 #endif
                 if let intent = app.coordinatorDraftIntent { coordinatorIntentStrip(intent) }
-                if let agents = app.agents {
+                if let agents = app.agents, !machineInHero {
                     WorkspaceMachinePicker(console: draft, workspace: agent, agents: agents)
                 }
+                #if os(macOS)
+                // The machine pill sits in the toolbar after the mode, as on the web.
+                ComposerView(console: draft, autoFocus: focusesComposer,
+                             machinePicker: app.agents.map { AnyView(ComposerMachinePill(console: draft, workspace: agent, agents: $0)) })
+                #else
                 ComposerView(console: draft, autoFocus: focusesComposer)
+                #endif
             }
         }
         // Start a new coordinator's draft: the Send replaces the project's coordinator, and the draft opens ready to
@@ -2853,6 +3035,16 @@ struct NewSessionView: View {
     }
     #endif
 
+    /// On iOS the hero carries the machine picker under the place pill; when the hero gives way to the
+    /// pending bubble or status cards, the picker returns above the composer.
+    private var machineInHero: Bool {
+        #if os(iOS)
+        draft.draftPendingBubble == nil && draft.localStatusCards.isEmpty
+        #else
+        false
+        #endif
+    }
+
     /// Where the session runs, under the engine (docs/mocks/new-session-place, option A's pill, board
     /// 02 option D's menu; web's `PlacePill`): one bordered pill, `[workspace] / [folder] ▾`, naming the
     /// folder only when one is picked — a folder is a sidebar group, so none is the quiet default. Opens
@@ -2952,9 +3144,16 @@ struct SessionOriginTagView: View {
     }
 }
 
+#if os(iOS)
+extension EnvironmentValues {
+    @Entry var showsLandedCard = false
+}
+#endif
+
 struct AgentSessionRow: View {
     #if os(iOS)
     @Environment(\.horizontalSizeClass) private var horizontalSizeClass
+    @Environment(\.showsLandedCard) private var showsLandedCard
     #endif
     let session: Session
     /// True when the Trash tab is showing this row; the preview goes static because nothing in
@@ -3068,6 +3267,14 @@ struct AgentSessionRow: View {
     }
 
     #if os(iOS)
+    /// Keep the waiting line until the card below the row can speak for it.
+    @ViewBuilder private var preview: some View {
+        let line = line
+        if !(showsLandedCard && line.tone == .approval && line.text == NeedsYouLogic.kindWord(.landedWithoutConfirmation)) {
+            Text(line.text).font(.orbitListSubtitle).foregroundStyle(lineColor(line.tone)).lineLimit(1)
+        }
+    }
+
     /// The regular-width iPad row: two stable scan lines. Title and time own the first line; live
     /// state takes the timestamp's slot while working. The second line is the preview, truncated.
     private var regularIOSRow: some View {
@@ -3087,10 +3294,7 @@ struct AgentSessionRow: View {
             HStack(spacing: 7) {
                 if let projectMark { SessionProjectMarkChip(mark: projectMark) }
                 SessionCoordinatorBadge(session: session)
-                Text(line.text)
-                    .font(.orbitListSubtitle)
-                    .foregroundStyle(lineColor(line.tone))
-                    .lineLimit(1)
+                preview
                 phoneMarks
             }
         }
@@ -3119,7 +3323,7 @@ struct AgentSessionRow: View {
             HStack(spacing: 7) {
                 if let projectMark { SessionProjectMarkChip(mark: projectMark) }
                 SessionCoordinatorBadge(session: session)
-                Text(line.text).font(.orbitListSubtitle).foregroundStyle(lineColor(line.tone)).lineLimit(1)
+                preview
                 phoneMarks
             }
         }
@@ -3686,6 +3890,7 @@ private struct MacBreathingSymbolView: NSViewRepresentable {
 struct AgentFormContent: View {
     let agents: AgentsModel
     let agent: Agent
+    var opensAddMachine = false
     @Environment(\.dismiss) private var dismiss
     @Environment(AppModel.self) private var app
 
@@ -3729,11 +3934,30 @@ struct AgentFormContent: View {
         agents.effectiveDefaultModel(engine: engine, provider: provider, runnerId: agent.recommendedRunnerID)
     }
 
-    var body: some View {
-        Form {
-            Section {
-                TextField("Name", text: $name, prompt: Text("e.g. tea-cli builder"))
+    /// Machines in place of a single path: attached machines, or a GitHub workspace opened to add its first.
+    private var showsMachines: Bool { agent.machines != nil || (opensAddMachine && agent.source == "GITHUB") }
 
+    var body: some View {
+        // The sections of the workspace's Settings page, in its order (board docs/mocks/workspace-settings-redesign):
+        // Machines, General, Landing, Sessions, SubAgents, Agent environment and Danger zone.
+        Form {
+            if showsMachines {
+                Section("Machines") {
+                    WorkspaceMachinesSection(agents: agents, workspace: agent, opensAddMachine: opensAddMachine)
+                }
+            }
+
+            Section("General") {
+                TextField("Name", text: $name, prompt: Text("e.g. tea-cli builder"))
+                if !showsMachines {
+                    TextField("Working directory", text: $workDir,
+                              prompt: Text("/path/to/project on the runner (optional)"))
+                }
+            }
+
+            WorkspaceLandingSection(agent: agent)
+
+            Section("Sessions") {
                 // A new session with this agent seeds its reasoning effort from here; "Default"
                 // (the empty value) leaves it to the model's default.
                 Picker("Effort", selection: $effort) {
@@ -3741,60 +3965,53 @@ struct AgentFormContent: View {
                         Text($0.label).tag($0)
                     }
                 }
-
-                Toggle("Enabled", isOn: $enabled)
                 // Takes effect at once (board 04), apart from Done: it asks first when the main checkout
                 // holds what new sessions would no longer see.
                 WorktreeIsolationSwitch(workspace: agent)
             }
 
-            WorkspaceLandingSection(agent: agent)
-
-            Section("Instructions") {
-                TextEditor(text: $instructions)
-                    .frame(minHeight: 90)
-                    .font(.body)
-                    #if os(macOS)
-                    .focused($instructionsFocused)
-                    #endif
-                Text("Added to every run's runtime instructions (optional).")
-                    .font(.orbitLabel).foregroundStyle(.secondary)
-            }
-
-            #if os(macOS)
-            // Agent Tools (docs/mocks/agent-tools board ⑤): what a session here is given — Orbit's tools, the
-            // instructions it reads and in what order, the playbooks — in the read-only sheet a session's toolbar
-            // opens, without the session's own connection. The Mac only this round; iOS changed only the copy.
-            Section {
-                Button(AgentToolsCopy.settingsButton) { showingAgentTools = true }
-            } footer: {
-                Text(AgentToolsCopy.workspaceRow)
-            }
-            #endif
-
-            if agent.machines != nil {
-                Section("Machines") { WorkspaceMachinesSection(agents: agents, workspace: agent) }
-            } else {
-                Section("Working directory") {
-                    TextField("Path", text: $workDir,
-                              prompt: Text("/path/to/project on the runner (optional)"))
-                }
-            }
-
             SubagentSettingsSection(agents: agents, enabled: $subagentsEnabled,
                                     workflowsEnabled: $workflowsEnabled)
 
-            if let env = agent.env, !env.isEmpty {
-                Section("Environment") {
+            Section("Agent environment") {
+                VStack(alignment: .leading, spacing: 6) {
+                    Text("Instructions")
+                    TextEditor(text: $instructions)
+                        .frame(minHeight: 90)
+                        .font(.body)
+                        #if os(macOS)
+                        .focused($instructionsFocused)
+                        #endif
+                    Text("Added to every run's runtime instructions (optional).")
+                        .font(.orbitLabel).foregroundStyle(.secondary)
+                }
+                if let env = agent.env, !env.isEmpty {
                     ForEach(env.sorted(by: { $0.key < $1.key }), id: \.key) { k, v in
                         LabeledContent(k, value: v)
                     }
                     Text("Env editing is coming in a follow-up.")
                         .font(.orbitLabel).foregroundStyle(.secondary)
                 }
+                #if os(macOS)
+                // Agent Tools (docs/mocks/agent-tools board ⑤): what a session here is given — Orbit's tools, the
+                // instructions it reads and in what order, the playbooks — in the read-only sheet a session's toolbar
+                // opens, without the session's own connection. The Mac only this round; iOS changed only the copy.
+                VStack(alignment: .leading, spacing: 4) {
+                    Button(AgentToolsCopy.settingsButton) { showingAgentTools = true }
+                    Text(AgentToolsCopy.workspaceRow).font(.orbitLabel).foregroundStyle(.secondary)
+                }
+                #endif
             }
 
             Section {
+                // The working copy's Enabled, read the other way round as the web's Danger zone switch.
+                Toggle(isOn: Binding(get: { !enabled }, set: { enabled = !$0 })) {
+                    VStack(alignment: .leading, spacing: 3) {
+                        Text("Disable workspace")
+                        Text("Park it: no new sessions start here until you turn it back on.")
+                            .font(.orbitLabel).foregroundStyle(.secondary)
+                    }
+                }
                 Button("Delete workspace", role: .destructive) { confirmingDelete = true }
                     // Delete is destructive and drops the agent from the list, so gate it behind an
                     // explicit confirmation — on the button that asks, so the panel opens against it
@@ -3810,6 +4027,8 @@ struct AgentFormContent: View {
                     } message: {
                         Text(agent.deleteMessage)
                     }
+            } header: {
+                Text("Danger zone").foregroundStyle(.red)
             }
         }
         .formStyle(.grouped)

@@ -38,7 +38,7 @@ func TestCursorRealSandboxMacOS(t *testing.T) {
 	}})
 	report := newRealReport(t)
 	report.check("sandbox-configured", run.spec.shellConfig != "", "launcher configured: %v", run.spec.shellConfig != "")
-	report.facts["classifierAllows"] = cursorAutoAllows(blocked, run.work, true)
+	report.facts["classifierAllows"] = autoRoutineCommand(blocked, run.work, true)
 	report.facts["escapePolicy"] = "macOS refuses all escape grants: peer PID/UID alone cannot establish trusted executable, live CLI ancestry/generation, cwd and conversation. No person-approved escape or human click is claimed."
 	report.facts["command"] = blocked
 	report.check("home-write-blocked", !exists(filepath.Join(outside, "outside-file")), "outside-file absent")

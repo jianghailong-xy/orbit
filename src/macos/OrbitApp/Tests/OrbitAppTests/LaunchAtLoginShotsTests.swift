@@ -6,14 +6,25 @@ import OrbitKit
 
 /// Frames of the real This Mac › At login card (`LaunchAtLoginMacSection`), fed a fake
 /// login-item service: connected with the app off, waiting for macOS approval, not connected, and the
-/// unbundled dev build. PNGs land in `src/macos/build/evidence/launch-at-login-macos/`.
+/// unbundled dev build, and a press macOS is still applying. PNGs land in `src/macos/build/evidence/launch-at-login-macos/`.
 @MainActor
 final class LaunchAtLoginShotsTests: XCTestCase {
 
-    private final class StubService: LaunchAtLoginService {
-        var status: LaunchAtLoginStatus
-        init(_ status: LaunchAtLoginStatus) { self.status = status }
-        func register() throws {}
+    private final class StubService: LaunchAtLoginService, @unchecked Sendable {
+        let status: LaunchAtLoginStatus
+        /// When set, `register()` waits on it, so a frame can catch the switch while macOS applies it.
+        let gate: DispatchSemaphore?
+        private let lock = NSLock()
+        private var started = false
+        init(_ status: LaunchAtLoginStatus, gate: DispatchSemaphore? = nil) {
+            self.status = status
+            self.gate = gate
+        }
+        var registerStarted: Bool { lock.lock(); defer { lock.unlock() }; return started }
+        func register() throws {
+            lock.lock(); started = true; lock.unlock()
+            gate?.wait()
+        }
         func unregister() throws {}
         func openSystemSettingsLoginItems() {}
     }
@@ -37,8 +48,13 @@ final class LaunchAtLoginShotsTests: XCTestCase {
 
     /// Drawn through an off-screen `NSWindow` + `NSHostingView` (as `MacSettingsSandboxesShotsTests` does):
     /// `ImageRenderer` cannot draw the AppKit-backed switch and leaves a placeholder in its place.
-    private func write(_ name: String, status: LaunchAtLoginStatus, runnerConnected: Bool) throws {
+    private func write(_ name: String, status: LaunchAtLoginStatus, runnerConnected: Bool) async throws {
         let model = LaunchAtLoginModel(service: StubService(status))
+        await model.refresh()
+        try write(name, model: model, runnerConnected: runnerConnected)
+    }
+
+    private func write(_ name: String, model: LaunchAtLoginModel, runnerConnected: Bool) throws {
         let root = LaunchAtLoginMacSection(runnerConnected: runnerConnected)
             .environment(model)
             .padding(24)
@@ -72,11 +88,25 @@ final class LaunchAtLoginShotsTests: XCTestCase {
         XCTAssertGreaterThan(png.count, 1_000, "\(name) looks empty")
     }
 
-    func testAtLoginCardStates() throws {
-        try write("1-connected-app-off", status: .notRegistered, runnerConnected: true)
-        try write("2-connected-app-on", status: .enabled, runnerConnected: true)
-        try write("3-requires-approval", status: .requiresApproval, runnerConnected: true)
-        try write("4-not-connected", status: .notFound, runnerConnected: false)
-        try write("5-dev-build", status: .unavailable, runnerConnected: true)
+    func testAtLoginCardStates() async throws {
+        try await write("1-connected-app-off", status: .notRegistered, runnerConnected: true)
+        try await write("2-connected-app-on", status: .enabled, runnerConnected: true)
+        try await write("3-requires-approval", status: .requiresApproval, runnerConnected: true)
+        try await write("4-not-connected", status: .notFound, runnerConnected: false)
+        try await write("5-dev-build", status: .unavailable, runnerConnected: true)
+
+        // Just pressed: macOS is still adding the login item. The switch reads on, a spinner sits beside it.
+        let gate = DispatchSemaphore(value: 0)
+        let slow = StubService(.notRegistered, gate: gate)
+        let model = LaunchAtLoginModel(service: slow)
+        await model.refresh()
+        let press = Task { await model.setEnabled(true) }
+        for _ in 0..<200 where !slow.registerStarted {
+            try await Task.sleep(nanoseconds: 10_000_000)
+        }
+        XCTAssertTrue(model.isWorking)
+        try write("6-applying", model: model, runnerConnected: true)
+        gate.signal()
+        await press.value
     }
 }

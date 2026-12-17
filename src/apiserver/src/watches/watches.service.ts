@@ -32,7 +32,7 @@ import {
   type WatchTargetStatusView,
   type WatchTargetTaskView,
 } from '@orbit/shared';
-import { PENDING_WAKEUP, RESUME_WATCH } from '../common/session-working';
+import { PENDING_WAKEUP, RESUME_WATCH, SANDBOX_ON_ITS_WAY } from '../common/session-working';
 import { loggedRetry, transactionRetryDelayMs, withTransactionRetry } from '../common/transaction-retry';
 import { PrismaService } from '../prisma/prisma.service';
 import { RealtimeService } from '../realtime/realtime.service';
@@ -787,6 +787,7 @@ export class WatchesService {
         engineTurnActive: true, runningSubagents: true, retryAt: true,
         observingWatches: { where: RESUME_WATCH.where.observingWatches!.some, select: { id: true }, take: 1 },
         scheduledWakeups: { where: PENDING_WAKEUP.where.scheduledWakeups!.some, select: { id: true }, take: 1 },
+        runningManagedSandboxes: { where: SANDBOX_ON_ITS_WAY.where.runningManagedSandboxes!.some, select: { id: true }, take: 1 },
       },
     });
     const unreadable = request.targets.length - tasks.length - sessions.length;
@@ -851,6 +852,7 @@ export class WatchesService {
           retryAt: session.retryAt,
           hasResumeWatch: session.observingWatches.length > 0,
           hasPendingWakeup: session.scheduledWakeups.length > 0,
+          hasSandboxOnItsWay: session.runningManagedSandboxes.length > 0,
         },
       };
     });

@@ -108,7 +108,8 @@ jobs:
       - name: Test macOS runner signing
         run: npm run test:macos-runner-signing
       # scripts/local-ci.sh's run helper: progress lines from a job's own output, so a slow job is not killed as stalled.
-      - name: Test local-ci's progress lines
+      # scripts/apiserver-test-compile.sh: one apiserver test compile at a time on a host.
+      - name: Test local-ci's progress lines and the apiserver compile lock
         run: npm run test:local-ci
 
   # The dependency audit, as a job of its own. As a step of the JavaScript job it ran ahead of

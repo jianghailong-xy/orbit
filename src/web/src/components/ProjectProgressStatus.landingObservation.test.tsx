@@ -10,11 +10,13 @@ import {
   ACCEPT_FAILED,
   ACTION_CONSEQUENCES,
   ItemAsCard,
+  LANDED_STATUS_FALLBACK,
   OBSERVE_FAILED,
   OBSERVE_MODAL_TITLE,
   ProjectOpenItems,
   isOwnerExceptionCard,
   itemStandingLine,
+  landedTitleParts,
   observingLine,
 } from './ProjectProgressStatus';
 import { projectOpenItemsQuery } from '../lib/queries';
@@ -123,8 +125,8 @@ const LANDED: ProjectOpenItemRow = {
   delivery: { state: 'NOT_REQUIRED', sessionId: COORDINATOR, at: null },
   actions: ['ACCEPT', 'OPEN_TASK_SESSION'],
   requiredAction:
-    'This work reached main without your confirmation — accept it, or use Chat about this to have the '
-    + 'coordinator file a task that reverts it.',
+    'Accept to keep the change and close this item. To undo the change, use Chat about this to have the '
+    + 'coordinator file a revert task.',
   primaryAction: 'ACCEPT',
   question: null,
   facts: null,
@@ -302,31 +304,48 @@ describe('the item a project’s failing observations open (IE:observe, §10.6 O
 });
 
 describe('LANDED_WITHOUT_CONFIRMATION — work that reached main without the owner (§10.7)', () => {
-  it('is the owner’s card: its title, the receipt, and Accept in the lead', () => {
+  it('is the owner’s own card: the status, the work by name, the receipt, then Accept beside the chat', () => {
     const doc = card(LANDED);
-    expect(doc.querySelector('.project-open-item-heading')?.textContent)
-      .toBe('Reached main without your confirmation: Fix the login redirect');
-    expect(doc.querySelector('.project-open-item-card')?.className).toContain('is-owner');
-    expect(doc.querySelector('.project-open-item-required-action')?.textContent).toBe(LANDED.requiredAction);
-    // The receipt: the commit that is on main, and how Orbit knows.
+    // Nothing failed, so it is not the exception chrome: a card of its own.
+    expect(doc.querySelector('.project-open-item-card')).toBeNull();
+    expect(doc.querySelector('.landed-card')?.getAttribute('data-open-item')).toBe(LANDED.itemId);
+    // The title, read as its two lines: what happened, and the work it happened to.
+    expect(doc.querySelector('.landed-card-status')?.textContent).toBe('Reached main without your confirmation');
+    expect(doc.querySelector('.landed-card-title')?.textContent).toBe('Fix the login redirect');
+    // The receipt: the commit that is on main, and how Orbit knows — with the way into its session.
     expect(doc.querySelector('.project-open-item-detail')?.textContent).toBe('7d3e9b01c2a4 is on main · seen by Orbit');
-    expect(doors(doc)).toEqual([
-      { label: 'Accept', weight: 'primary', consequence: 'You accept the work as it landed, and this item closes.' },
-      { label: 'Open task session', weight: 'secondary', consequence: ACTION_CONSEQUENCES.OPEN_TASK_SESSION },
+    const session = doc.querySelector<HTMLAnchorElement>('.landed-card-facts a.landed-card-session');
+    expect(session?.textContent).toBe('Open task session');
+    expect(session?.getAttribute('href')).toBe(`/sessions/${LANDED.sessionId}`);
+    // After the hairline, the decision, and its two presses: Accept, and the chat a revert is asked in.
+    expect(doc.querySelector('.landed-card-decision')?.textContent).toBe(LANDED.requiredAction);
+    const presses = Array.from(doc.querySelectorAll('.landed-card-actions button')).map((b) => [
+      b.textContent?.trim(),
+      b.className.match(/orbit-button-(primary|default)\b/)?.[1],
     ]);
-    // Undoing it is a chat with the coordinator, not a door.
-    expect(doc.querySelector('.project-open-item-chat button')?.textContent).toBe('Chat about this');
+    expect(presses).toEqual([['Accept', 'primary'], ['Chat about this', 'default']]);
+    // No consequence lines: the decision sentence says what both presses do.
+    expect(doc.querySelector('.project-open-item-consequence')).toBeNull();
     expect(doc.body.textContent).not.toContain('Mark as handled');
     expect(doc.querySelector('.project-open-item-foot')?.textContent).toBe('Owner: you · waiting 2h');
     expect(isOwnerExceptionCard(LANDED)).toBe(true);
   });
 
-  it('draws the deploy-time pass’s one item, which names no task, with Accept alone', () => {
+  it('draws the deploy-time pass’s one item, which names no task, with no session to open', () => {
     const doc = card(LANDED_BACKFILL);
-    expect(doc.querySelector('.project-open-item-heading')?.textContent)
-      .toBe('Reached main without your confirmation: 5 tasks');
+    expect(doc.querySelector('.landed-card-title')?.textContent).toBe('5 tasks');
     expect(doc.querySelector('.project-open-item-detail')?.textContent).toBe(LANDED_BACKFILL.detailLine);
-    expect(doors(doc).map((door) => [door.label, door.weight])).toEqual([['Accept', 'primary']]);
+    expect(doc.querySelector('.landed-card-session')).toBeNull();
+    expect(Array.from(doc.querySelectorAll('.landed-card-actions button')).map((b) => b.textContent?.trim()))
+      .toEqual(['Accept', 'Chat about this']);
+  });
+
+  it('keeps the whole title as the heading when it does not read as the server writes it', () => {
+    expect(landedTitleParts('Reached release/2.0 without your confirmation: Ship it')).toEqual({
+      status: 'Reached release/2.0 without your confirmation',
+      subject: 'Ship it',
+    });
+    expect(landedTitleParts('Something else')).toEqual({ status: LANDED_STATUS_FALLBACK, subject: 'Something else' });
   });
 
   it('leaves the Accept to the card: the Open items row is a way in', () => {

@@ -1,7 +1,7 @@
 {
   "uid": "orbit-host",
   "title": "Orbit host",
-  "description": "The machine Orbit runs on, from node-exporter, and in the Machines row whether each monitored machine answers.",
+  "description": "Each monitored machine's CPU, memory, disk and network, from node-exporter: the Machine picker chooses one, several or All, each in a row of its own, and starts on the machine Orbit runs on (node-exporter:9100). The Machines row shows whether each monitored machine answers.",
   "tags": [
     "orbit"
   ],
@@ -15,7 +15,34 @@
     "to": "now"
   },
   "templating": {
-    "list": []
+    "list": [
+      {
+        "name": "machine",
+        "label": "Machine",
+        "type": "query",
+        "datasource": {
+          "type": "prometheus",
+          "uid": "orbit-prometheus"
+        },
+        "query": {
+          "query": "query_result(up{job=~\"node|node-extra\"})",
+          "refId": "PrometheusVariableQueryEditor-VariableQuery"
+        },
+        "definition": "query_result(up{job=~\"node|node-extra\"})",
+        "regex": "/(?:host=\"(?<text>[^\"]+)\".*)?instance=\"(?<value>[^\"]+)\"/",
+        "current": {
+          "selected": true,
+          "text": "node-exporter:9100",
+          "value": "node-exporter:9100"
+        },
+        "refresh": 2,
+        "sort": 0,
+        "multi": true,
+        "includeAll": true,
+        "hide": 0,
+        "options": []
+      }
+    ]
   },
   "annotations": {
     "list": []
@@ -64,6 +91,20 @@
   ],
   "panels": [
     {
+      "id": 16,
+      "type": "row",
+      "title": "${machine:text}",
+      "collapsed": false,
+      "repeat": "machine",
+      "panels": [],
+      "gridPos": {
+        "h": 1,
+        "w": 24,
+        "x": 0,
+        "y": 0
+      }
+    },
+    {
       "id": 1,
       "type": "stat",
       "title": "CPU busy",
@@ -77,7 +118,7 @@
             "type": "prometheus",
             "uid": "orbit-prometheus"
           },
-          "expr": "1 - avg(rate(node_cpu_seconds_total{job=\"node\",mode=\"idle\"}[5m]))",
+          "expr": "1 - avg(rate(node_cpu_seconds_total{instance=~\"$machine\",mode=\"idle\"}[5m]))",
           "legendFormat": "",
           "refId": "A",
           "range": true
@@ -121,7 +162,7 @@
         "h": 4,
         "w": 4,
         "x": 0,
-        "y": 0
+        "y": 1
       }
     },
     {
@@ -138,7 +179,7 @@
             "type": "prometheus",
             "uid": "orbit-prometheus"
           },
-          "expr": "1 - node_memory_MemAvailable_bytes{job=\"node\"} / node_memory_MemTotal_bytes{job=\"node\"}",
+          "expr": "1 - node_memory_MemAvailable_bytes{instance=~\"$machine\"} / node_memory_MemTotal_bytes{instance=~\"$machine\"}",
           "legendFormat": "",
           "refId": "A",
           "range": true
@@ -182,7 +223,7 @@
         "h": 4,
         "w": 4,
         "x": 4,
-        "y": 0
+        "y": 1
       }
     },
     {
@@ -199,7 +240,7 @@
             "type": "prometheus",
             "uid": "orbit-prometheus"
           },
-          "expr": "max(1 - node_filesystem_avail_bytes{job=\"node\",fstype!~\"tmpfs|overlay|vfat|squashfs|ramfs\"} / node_filesystem_size_bytes{job=\"node\",fstype!~\"tmpfs|overlay|vfat|squashfs|ramfs\"})",
+          "expr": "max(1 - node_filesystem_avail_bytes{instance=~\"$machine\",fstype!~\"tmpfs|overlay|vfat|squashfs|ramfs\"} / node_filesystem_size_bytes{instance=~\"$machine\",fstype!~\"tmpfs|overlay|vfat|squashfs|ramfs\"})",
           "legendFormat": "",
           "refId": "A",
           "range": true
@@ -243,7 +284,7 @@
         "h": 4,
         "w": 4,
         "x": 8,
-        "y": 0
+        "y": 1
       }
     },
     {
@@ -260,7 +301,7 @@
             "type": "prometheus",
             "uid": "orbit-prometheus"
           },
-          "expr": "node_load1{job=\"node\"}",
+          "expr": "node_load1{instance=~\"$machine\"}",
           "legendFormat": "",
           "refId": "A",
           "range": true
@@ -296,7 +337,7 @@
         "h": 4,
         "w": 4,
         "x": 12,
-        "y": 0
+        "y": 1
       }
     },
     {
@@ -313,7 +354,7 @@
             "type": "prometheus",
             "uid": "orbit-prometheus"
           },
-          "expr": "time() - node_boot_time_seconds{job=\"node\"}",
+          "expr": "time() - node_boot_time_seconds{instance=~\"$machine\"}",
           "legendFormat": "",
           "refId": "A",
           "range": true
@@ -348,7 +389,7 @@
         "h": 4,
         "w": 4,
         "x": 16,
-        "y": 0
+        "y": 1
       }
     },
     {
@@ -365,7 +406,7 @@
             "type": "prometheus",
             "uid": "orbit-prometheus"
           },
-          "expr": "count(count by (cpu) (node_cpu_seconds_total{job=\"node\"}))",
+          "expr": "count(count by (cpu) (node_cpu_seconds_total{instance=~\"$machine\"}))",
           "legendFormat": "",
           "refId": "A",
           "range": true
@@ -400,7 +441,7 @@
         "h": 4,
         "w": 4,
         "x": 20,
-        "y": 0
+        "y": 1
       }
     },
     {
@@ -417,7 +458,7 @@
             "type": "prometheus",
             "uid": "orbit-prometheus"
           },
-          "expr": "sum by (mode) (rate(node_cpu_seconds_total{job=\"node\",mode!=\"idle\"}[5m])) / scalar(count(count by (cpu) (node_cpu_seconds_total{job=\"node\"})))",
+          "expr": "sum by (mode) (rate(node_cpu_seconds_total{instance=~\"$machine\",mode!=\"idle\"}[5m])) / scalar(count(count by (cpu) (node_cpu_seconds_total{instance=~\"$machine\"})))",
           "legendFormat": "{{mode}}",
           "refId": "A",
           "range": true
@@ -450,7 +491,7 @@
         "h": 8,
         "w": 12,
         "x": 0,
-        "y": 4
+        "y": 5
       }
     },
     {
@@ -467,7 +508,7 @@
             "type": "prometheus",
             "uid": "orbit-prometheus"
           },
-          "expr": "node_memory_MemTotal_bytes{job=\"node\"} - node_memory_MemAvailable_bytes{job=\"node\"}",
+          "expr": "node_memory_MemTotal_bytes{instance=~\"$machine\"} - node_memory_MemAvailable_bytes{instance=~\"$machine\"}",
           "legendFormat": "used",
           "refId": "A",
           "range": true
@@ -477,7 +518,7 @@
             "type": "prometheus",
             "uid": "orbit-prometheus"
           },
-          "expr": "node_memory_MemAvailable_bytes{job=\"node\"}",
+          "expr": "node_memory_MemAvailable_bytes{instance=~\"$machine\"}",
           "legendFormat": "available",
           "refId": "B",
           "range": true
@@ -487,7 +528,7 @@
             "type": "prometheus",
             "uid": "orbit-prometheus"
           },
-          "expr": "node_memory_SwapTotal_bytes{job=\"node\"} - node_memory_SwapFree_bytes{job=\"node\"}",
+          "expr": "node_memory_SwapTotal_bytes{instance=~\"$machine\"} - node_memory_SwapFree_bytes{instance=~\"$machine\"}",
           "legendFormat": "swap used",
           "refId": "C",
           "range": true
@@ -520,7 +561,7 @@
         "h": 8,
         "w": 12,
         "x": 12,
-        "y": 4
+        "y": 5
       }
     },
     {
@@ -537,7 +578,7 @@
             "type": "prometheus",
             "uid": "orbit-prometheus"
           },
-          "expr": "node_load1{job=\"node\"}",
+          "expr": "node_load1{instance=~\"$machine\"}",
           "legendFormat": "1 m",
           "refId": "A",
           "range": true
@@ -547,7 +588,7 @@
             "type": "prometheus",
             "uid": "orbit-prometheus"
           },
-          "expr": "node_load5{job=\"node\"}",
+          "expr": "node_load5{instance=~\"$machine\"}",
           "legendFormat": "5 m",
           "refId": "B",
           "range": true
@@ -557,7 +598,7 @@
             "type": "prometheus",
             "uid": "orbit-prometheus"
           },
-          "expr": "node_load15{job=\"node\"}",
+          "expr": "node_load15{instance=~\"$machine\"}",
           "legendFormat": "15 m",
           "refId": "C",
           "range": true
@@ -590,7 +631,7 @@
         "h": 8,
         "w": 12,
         "x": 0,
-        "y": 12
+        "y": 13
       }
     },
     {
@@ -607,7 +648,7 @@
             "type": "prometheus",
             "uid": "orbit-prometheus"
           },
-          "expr": "1 - node_filesystem_avail_bytes{job=\"node\",fstype!~\"tmpfs|overlay|vfat|squashfs|ramfs\"} / node_filesystem_size_bytes{job=\"node\",fstype!~\"tmpfs|overlay|vfat|squashfs|ramfs\"}",
+          "expr": "1 - node_filesystem_avail_bytes{instance=~\"$machine\",fstype!~\"tmpfs|overlay|vfat|squashfs|ramfs\"} / node_filesystem_size_bytes{instance=~\"$machine\",fstype!~\"tmpfs|overlay|vfat|squashfs|ramfs\"}",
           "legendFormat": "{{mountpoint}} {{device}}",
           "refId": "A",
           "range": true
@@ -642,7 +683,7 @@
         "h": 8,
         "w": 12,
         "x": 12,
-        "y": 12
+        "y": 13
       }
     },
     {
@@ -659,7 +700,7 @@
             "type": "prometheus",
             "uid": "orbit-prometheus"
           },
-          "expr": "sum(rate(node_disk_read_bytes_total{job=\"node\"}[5m]))",
+          "expr": "sum(rate(node_disk_read_bytes_total{instance=~\"$machine\"}[5m]))",
           "legendFormat": "read",
           "refId": "A",
           "range": true
@@ -669,7 +710,7 @@
             "type": "prometheus",
             "uid": "orbit-prometheus"
           },
-          "expr": "sum(rate(node_disk_written_bytes_total{job=\"node\"}[5m]))",
+          "expr": "sum(rate(node_disk_written_bytes_total{instance=~\"$machine\"}[5m]))",
           "legendFormat": "written",
           "refId": "B",
           "range": true
@@ -702,13 +743,13 @@
         "h": 8,
         "w": 12,
         "x": 0,
-        "y": 20
+        "y": 21
       }
     },
     {
       "id": 12,
       "type": "timeseries",
-      "title": "Network (the exporter container's own)",
+      "title": "Network",
       "datasource": {
         "type": "prometheus",
         "uid": "orbit-prometheus"
@@ -719,7 +760,7 @@
             "type": "prometheus",
             "uid": "orbit-prometheus"
           },
-          "expr": "sum(rate(node_network_receive_bytes_total{job=\"node\",device!=\"lo\"}[5m]))",
+          "expr": "sum(rate(node_network_receive_bytes_total{instance=~\"$machine\",device!=\"lo\"}[5m]))",
           "legendFormat": "received",
           "refId": "A",
           "range": true
@@ -729,7 +770,7 @@
             "type": "prometheus",
             "uid": "orbit-prometheus"
           },
-          "expr": "sum(rate(node_network_transmit_bytes_total{job=\"node\",device!=\"lo\"}[5m]))",
+          "expr": "sum(rate(node_network_transmit_bytes_total{instance=~\"$machine\",device!=\"lo\"}[5m]))",
           "legendFormat": "sent",
           "refId": "B",
           "range": true
@@ -762,8 +803,9 @@
         "h": 8,
         "w": 12,
         "x": 12,
-        "y": 20
-      }
+        "y": 21
+      },
+      "description": "On the machine Orbit runs on, node-exporter sits in its own container network, so this is that container's traffic, not the host's."
     },
     {
       "id": 13,
@@ -775,7 +817,7 @@
         "h": 1,
         "w": 24,
         "x": 0,
-        "y": 28
+        "y": 29
       }
     },
     {
@@ -847,7 +889,7 @@
         "h": 6,
         "w": 12,
         "x": 0,
-        "y": 29
+        "y": 30
       }
     },
     {
@@ -901,7 +943,7 @@
         "h": 6,
         "w": 12,
         "x": 12,
-        "y": 29
+        "y": 30
       }
     }
   ]

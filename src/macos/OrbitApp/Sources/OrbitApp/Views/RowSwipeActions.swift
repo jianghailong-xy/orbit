@@ -98,8 +98,10 @@ private struct CircleSwipeRow: ViewModifier {
     @State private var dragStart: CGFloat?
     /// The row, unslid, in the window.
     @State private var frame: CGRect = .zero
-    /// Each button's slot width (wider than `slot` for a long title), by action.
-    @State private var slotWidths: [String: CGFloat] = [:]
+    /// What a button's title measures at: see `SlotWidths`.
+    @Environment(\.dynamicTypeSize) private var dynamicTypeSize
+    @Environment(\.legibilityWeight) private var legibilityWeight
+    @Environment(\.displayScale) private var displayScale
     /// The side whose buttons are drawn: the one the row is slid toward, kept until it has shut so
     /// the buttons can shrink away with it.
     @State private var shownSide: HorizontalEdge?
@@ -122,7 +124,10 @@ private struct CircleSwipeRow: ViewModifier {
     private static let shutting = Animation.smooth(duration: 0.35)
 
     private func slots(of actions: [RowSwipeAction]) -> [Double] {
-        actions.map { Double(slotWidths[$0.id] ?? Self.slot) }
+        actions.map {
+            Double(SlotWidths.width(of: $0.title, size: dynamicTypeSize,
+                                    bold: legibilityWeight == .bold, scale: displayScale))
+        }
     }
 
     private var geometry: RowSwipeGeometry {
@@ -168,7 +173,9 @@ private struct CircleSwipeRow: ViewModifier {
                     Rectangle().fill(Color(uiColor: .separator)).frame(height: Self.separator)
                 }
             }
-            .background { buttons }
+            // Built only while the row is held or slid, so a shut row costs the list nothing as it
+            // scrolls.
+            .background { if offset != 0 || shownSide != nil || dragStart != nil { buttons } }
             .onGeometryChange(for: CGRect.self) { $0.frame(in: .global) } action: { now in
                 // The list moved under an open row — it scrolled — so the row shuts, as the system's does.
                 if now.minY != frame.minY, offset != 0, dragStart == nil { settle(.closed) }
@@ -224,28 +231,20 @@ private struct CircleSwipeRow: ViewModifier {
     }
 
     /// One side's buttons, left to right, with the gap at either end that `RowSwipeGeometry.openWidth`
-    /// counts. Its slots are laid out, hidden, even while the row is shut, so each slot's width is
-    /// known before the first swipe; the buttons themselves exist only while the side is shown, so a
-    /// shut row offers no stray buttons to VoiceOver or to a tap. `actions` run from the screen edge
-    /// inward, so the trailing side lays them out reversed.
+    /// counts. They exist only while the side is shown, so a shut row offers no stray buttons to
+    /// VoiceOver or to a tap; each slot's width is known before the first swipe from `SlotWidths`.
+    /// `actions` run from the screen edge inward, so the trailing side lays them out reversed.
+    @ViewBuilder
     private func side(_ actions: [RowSwipeAction], edge: HorizontalEdge) -> some View {
-        let laidOut: [RowSwipeAction] = edge == .leading ? actions : actions.reversed()
-        let widths = slots(of: actions)
-        return slotRow(laidOut) { action in
-            circleFace(action)
-                .onGeometryChange(for: CGFloat.self) { $0.size.width } action: { slotWidths[action.id] = $0 }
-        }
-        .hidden()
-        .accessibilityHidden(true)
-        .overlay {
-            if shownSide == edge {
-                slotRow(laidOut) { action in
-                    let index = actions.firstIndex { $0.id == action.id } ?? 0
-                    circle(action, reveal: RowSwipeGeometry.reveal(of: index, slots: widths,
-                                                                   revealed: Double(abs(offset))))
-                }
-                .allowsHitTesting(dragStart == nil)
+        if shownSide == edge {
+            let laidOut: [RowSwipeAction] = edge == .leading ? actions : actions.reversed()
+            let widths = slots(of: actions)
+            slotRow(laidOut) { action in
+                let index = actions.firstIndex { $0.id == action.id } ?? 0
+                circle(action, reveal: RowSwipeGeometry.reveal(of: index, slots: widths,
+                                                               revealed: Double(abs(offset))))
             }
+            .allowsHitTesting(dragStart == nil)
         }
     }
 
@@ -361,6 +360,36 @@ private struct CircleSwipeRow: ViewModifier {
                 withAnimation(Self.shutting) { offset = 0 } completion: { putAway() }
             }
         }
+    }
+}
+
+/// A button's slot width: as wide as `circleFace` lays it out — its title (`orbitLabel`, which is
+/// `.footnote` here) rounded up to the pixel, as SwiftUI sizes a `Text`, and never narrower than the
+/// 60pt slot. Measured as text, once per title and Dynamic Type size (the titles are a few fixed
+/// words), instead of laying out a hidden face in every row.
+private enum SlotWidths {
+    private struct Key: Hashable {
+        let title: String
+        let size: DynamicTypeSize
+        let bold: Bool
+        let scale: CGFloat
+    }
+
+    private static var cache: [Key: CGFloat] = [:]
+
+    static func width(of title: String, size: DynamicTypeSize, bold: Bool, scale: CGFloat) -> CGFloat {
+        let key = Key(title: title, size: size, bold: bold, scale: scale)
+        if let width = cache[key] { return width }
+        let traits = UITraitCollection { traits in
+            traits.preferredContentSizeCategory = UIContentSizeCategory(size)
+            traits.legibilityWeight = bold ? .bold : .regular
+        }
+        let font = UIFont.preferredFont(forTextStyle: .footnote, compatibleWith: traits)
+        let text = (title as NSString).size(withAttributes: [.font: font]).width
+        let pixel = max(scale, 1)
+        let width = max(CGFloat(RowSwipeGeometry.slot), (text * pixel).rounded(.up) / pixel)
+        cache[key] = width
+        return width
     }
 }
 

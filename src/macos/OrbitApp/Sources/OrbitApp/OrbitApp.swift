@@ -26,6 +26,8 @@ struct OrbitApp: App {
         UserDefaults.standard.set("WhenScrolling", forKey: "AppleShowScrollBars")
         MacOverlayScrollbars.install()
         OrbitTextScale.installPlusWithoutShift()
+        // Google Analytics, when this build's Info.plist carries a measurement ID and API secret (OrbitKit UsageAnalytics).
+        UsageAnalytics.start(platform: "macos")
     }
 
     var body: some Scene {

@@ -221,6 +221,8 @@ type bgJobStatus struct {
 	Reason string `json:"reason,omitempty"`
 	// Sandbox is the sandbox the command runs in, for a bg_run {sandbox} job.
 	Sandbox string `json:"sandbox,omitempty"`
+	// Approval is what became of the job's card; absent for a job the gate started without one.
+	Approval *bgJobApproval `json:"approval,omitempty"`
 }
 
 // bgJobOutput is one incremental read of a job's output file.
@@ -314,6 +316,9 @@ type bgJob struct {
 	// makes the answer owe the session a wake. Both are read and written under bgTailer.mu.
 	awaitingOwner      bool
 	ownerWaitAnnounced bool
+	// approval is what became of the job's card (bgJobApproval); nil for a job the gate started at once. Under
+	// bgTailer.mu.
+	approval *bgJobApproval
 	// kill ends the job's process group, and reap waits for its exited process and returns the exit
 	// code: through the exec.Cmd that started it, or by pid for a job adopted from its record.
 	kill func()
@@ -352,6 +357,10 @@ func (j *bgJob) statusLocked() bgJobStatus {
 	}
 	if j.status == bgStatusKilled {
 		st.Reason = j.killReason
+	}
+	if j.approval != nil {
+		approval := *j.approval
+		st.Approval = &approval
 	}
 	return st
 }
@@ -1426,6 +1435,8 @@ func (b *bgTailer) drainOnRunnerShutdown(shutdown context.Context) {
 		stopSubagents := b.stopSubagents
 		b.mu.Unlock()
 		defer b.wg.Done()
+		// Timed as the stop's "jobs" phase, which it starts with (stopPhases).
+		defer beginRunnerStop().begin("jobs")()
 		// The session's SubAgents end with the runner too, beside its jobs: INTERRUPTED, and the server wakes
 		// the parent with why (subagent.go).
 		var subagents sync.WaitGroup
@@ -1482,6 +1493,14 @@ var sandboxIDPattern = regexp.MustCompile(`^[A-Za-z0-9_-]{2,64}$`)
 // `eval "set --; $1"`, so it sees no arguments, as it would under `bash -lc "$1"`.
 const sandboxJobScript = `mkdir -p /work && cd /work || exit; if command -v bash >/dev/null 2>&1; then export ORBIT_IMAGE_PATH="$PATH"; ` +
 	`exec bash -lc 'PATH="${ORBIT_IMAGE_PATH:+$ORBIT_IMAGE_PATH:}$PATH"; unset ORBIT_IMAGE_PATH; eval "set --; $1"' bash "$1"; fi; exec sh -c "$1"`
+
+// bgJobTakesNoSlot says whether a runner-hosted job holds its checkout without taking an admission slot: a watch only
+// waits, and a bg_run {sandbox} job runs its command in the sandbox, leaving on this machine only the `orbit sandbox
+// exec` that waits for it. Counted, a session's sandbox check kept new work off the very runner it was moved off to
+// spare.
+func bgJobTakesNoSlot(kind, sandbox string) bool {
+	return kind == bgKindWatch || sandbox != ""
+}
 
 // sandboxJobExecutable is the orbit executable a sandbox job runs, this runner's own; a variable for the tests.
 var sandboxJobExecutable = orbitCLIExecutable

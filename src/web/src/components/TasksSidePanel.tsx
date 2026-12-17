@@ -6,7 +6,6 @@ import {
   CheckOutlined,
   ClockCircleOutlined,
   CloudOutlined,
-  DeleteOutlined,
   DesktopOutlined,
   DisconnectOutlined,
   DownloadOutlined,
@@ -25,6 +24,7 @@ import {
   QuestionCircleOutlined,
   SettingOutlined,
   SunOutlined,
+  ThunderboltOutlined,
   TeamOutlined,
   UserOutlined,
 } from '@ant-design/icons';
@@ -46,7 +46,7 @@ import {
 } from '@dnd-kit/sortable';
 import { CSS } from '@dnd-kit/utilities';
 import { useMutation, useQuery, useQueryClient, keepPreviousData } from '@tanstack/react-query';
-import { useCallback, useEffect, useMemo, useRef, useState, type PointerEvent as ReactPointerEvent, type ReactNode } from 'react';
+import { useCallback, useEffect, useMemo, useRef, useState, type DragEvent as ReactDragEvent, type PointerEvent as ReactPointerEvent, type ReactNode } from 'react';
 import { useLocation, useMatch, useNavigate, useSearchParams } from 'react-router-dom';
 import type {
   PlanUsage,
@@ -100,6 +100,8 @@ import { MachineOsIcon } from '../lib/machineOs';
 import { setupTitle } from '../lib/machineSetupCopy';
 import { useThemeMode, type ThemeMode } from '../lib/theme';
 import { useToast } from '../lib/toast';
+import { activeSessionDrag, dragCarriesSession, workspaceDropTakes, type DraggedSession } from '../lib/sessionDrag';
+import { useSessionWorkspaceDrop } from './SessionMoveModal';
 import {
   projectIsWorking,
   projectNeedsYouCount,
@@ -111,7 +113,7 @@ import { useScheduledNeedsCount, useScheduledRunning } from '../lib/schedules';
 import { wikiWaiting, writeWikiFromWorkspace } from '../lib/wikiSpace';
 import { SidebarNavIcon } from './SidebarNavIcon';
 import { Avatar } from './ui/Avatar';
-import { useConfirm } from './ui/ConfirmDialog';
+import { compatibleUuid } from '../lib/uuid';
 import { Menu, type MenuItem } from './ui/Menu';
 import { Tooltip, TEXT_TOOLTIP_DELAY_MS } from './ui/Tooltip';
 import { HELP_PATH } from '../lib/helpDrawer';
@@ -486,16 +488,18 @@ export function TasksSidePanel({ open = false, onNavigate }: { open?: boolean; o
       ? `project:${openProjectId}`
       : null;
   // A project's sessions page — the console with `?project=` — is that project's row's, over
-  // whichever workspace or member session it shows, and the workspace's row is not lit there. That is
-  // a phone's: wider, `?project=` is a column beside the conversation and the list stays the
-  // workspace's, so the workspace's row stays lit (owner 2026-11-14).
+  // whichever workspace or member session it shows, and the workspace's row is not lit there. On a
+  // phone that is every project page. Wider, it is the page a project row opened (owner 2026-12-16,
+  // docs/mocks/project-row-opens-coordinator): the session list is gone and the project's row is lit;
+  // a column opened any other way stays beside the workspace's list, whose row stays lit.
   // A conversation's address names no project page (owner 2026-11-25): beside one it is the console's.
   const onConsole = !!(workspacesMatch ?? agentsMatch) || !!sessionId;
   const conversationProjectPage = useConversationProjectPage();
   const projectPageId = !onConsole ? null
     : routeId(sessionId ? conversationProjectPage?.project : searchParams.get('project'));
+  const fromProjectRow = !!conversationProjectPage?.drawer && conversationProjectPage.project === projectPageId;
   const projectPageKey =
-    narrow && projectPageId && openProjects.some((p) => encodeId(p.id) === projectPageId)
+    (narrow || fromProjectRow) && projectPageId && openProjects.some((p) => encodeId(p.id) === projectPageId)
       ? `project:${projectPageId}`
       : null;
   const litWorkspaceId = projectPageKey ? null : activeWorkspaceId;
@@ -640,6 +644,12 @@ export function TasksSidePanel({ open = false, onNavigate }: { open?: boolean; o
   // the server's list settles it, and a refusal puts them back.
   const qc = useQueryClient();
   const message = useToast();
+  // A session row dropped on another workspace's row: Move… to that workspace (lib/sessionDrag).
+  const [dropOnWorkspace, workspaceDropConfirmation] = useSessionWorkspaceDrop();
+  const dropSessionOn = (target: Workspace) => (session: DraggedSession): void => {
+    const from = workspaces.data?.find((w) => w.id === session.workspaceId)?.name ?? 'its workspace';
+    void dropOnWorkspace(session, { id: target.id, name: target.name }, from);
+  };
   const reorderWorkspaces = useMutation({
     mutationFn: (ids: string[]) =>
       api<Workspace[]>('/workspaces/reorder', { method: 'POST', body: { ids } }),
@@ -662,46 +672,42 @@ export function TasksSidePanel({ open = false, onNavigate }: { open?: boolean; o
     onSuccess: (data) => qc.setQueryData(['workspaces'], data),
     onSettled: () => void qc.invalidateQueries({ queryKey: ['workspaces'] }),
   });
-  // A row's own actions (its ⋯, or a right-click): Configure opens it in its machine's Workspaces
-  // section, Delete is that section's Delete with the same confirmation. A refusal (a project it
-  // still coordinates) is shown in the dialog, which stays open.
-  const [confirm, confirmation] = useConfirm();
+  // A row's own actions (its ⋯, or a right-click; board docs/mocks/workspace-row-menu): things you
+  // do with the workspace, then Settings last. Deleting and disabling live on the Settings page.
+  const wakeManaged = useMutation({
+    mutationFn: () =>
+      api('/managed-runner/wake', { method: 'POST', body: { idempotencyKey: compatibleUuid() } }),
+    onError: (e: Error) => message.error("Couldn't wake the machine", e.message),
+    onSettled: () => void qc.invalidateQueries({ queryKey: ['managed-runner'] }),
+  });
   const workspaceMenu = (a: Workspace): MenuItem[] => {
+    const runnerId = workspaceRunnerId(a);
+    const asleep =
+      !!managedRowOf(accountManaged, runnerId)?.asleep && !!accountManaged?.status.actions.canWake && !wakeManaged.isPending;
+    const github = a.source === 'GITHUB';
+    const hasMachine = github ? (a.machines?.length ?? 0) > 0 : runnerId !== null;
+    const settings = `/settings/workspaces/${encodeId(a.id)}`;
+    const go = (path: string) => () => {
+      onNavigate?.();
+      navigate(path);
+    };
+    const addMachine: MenuItem = {
+      key: 'add-machine',
+      icon: <DesktopOutlined />,
+      label: 'Add machine…',
+      onSelect: go(`${settings}?addMachine=1`),
+    };
     return [
-      ...(workspaceIsOpenable(a)
-        ? [
-            {
-              key: 'configure',
-              icon: <SettingOutlined />,
-              label: 'Configure',
-              onSelect: () => {
-                onNavigate?.();
-                navigate(`/settings/workspaces/${encodeId(a.id)}`);
-              },
-            },
-            { type: 'separator' as const, key: 'divider' },
-          ]
+      ...(asleep
+        ? [{ key: 'wake', icon: <ThunderboltOutlined />, label: 'Wake machine', onSelect: () => wakeManaged.mutate() }]
         : []),
-      {
-        key: 'delete',
-        icon: <DeleteOutlined />,
-        label: 'Delete workspace…',
-        danger: true,
-        onSelect: () =>
-          void confirm({
-            title: `Delete workspace “${a.name}”?`,
-            description:
-              'The workspace leaves your list but is not erased — its sessions and tasks are kept and stay linked to it. To park one you still use, disable it instead.',
-            confirmText: 'Delete',
-            danger: true,
-            cancelText: 'Cancel',
-            onConfirm: async () => {
-              await api(`/workspaces/${a.id}`, { method: 'DELETE' });
-              if (a.id === litWorkspaceId) navigate('/');
-              await qc.invalidateQueries({ queryKey: ['workspaces'] });
-            },
-          }),
-      },
+      ...(github && !hasMachine ? [addMachine] : []),
+      ...(hasMachine
+        ? [{ key: 'new-session', icon: <PlusOutlined />, label: 'New session', onSelect: go(`/workspaces/${encodeId(a.id)}/new`) }]
+        : []),
+      ...(asleep || hasMachine || github ? [{ type: 'separator' as const, key: 'divider' }] : []),
+      ...(github && hasMachine ? [addMachine] : []),
+      { key: 'settings', icon: <SettingOutlined />, label: 'Settings', onSelect: go(settings) },
     ];
   };
   const hasWorkspaceRows = orderedWorkspaces.length > 0 || bareMachines.length > 0;
@@ -855,31 +861,36 @@ export function TasksSidePanel({ open = false, onNavigate }: { open?: boolean; o
     else if (box.bottom > list.bottom) lists.scrollTop += box.bottom - list.bottom;
   }, [litWorkspaceId, sel]);
 
-  // A project's row opens its coordinator conversation. On a wide screen beside an open conversation
-  // it switches the project column (which opens that project's coordinator); on a phone it navigates
-  // with `projectDrawer: true` so the workspace view lands directly on the coordinator conversation
-  // as that drawer row's root (☰ menu instead of ← back), falling back to the project's sessions
-  // page when no coordinator exists or the project's own page with no workspace. A session shared
-  // with you is drawn as the guest view, which has no project column (its owner's read fails for
-  // you), so from there the page opens too.
+  // A project's row opens its coordinator conversation as that row's root (owner 2026-12-16,
+  // docs/mocks/project-row-opens-coordinator): the page is marked `drawer`, so a phone shows ☰
+  // instead of ← and a wider window drops the workspace's session list and lights the project's row.
+  // Beside an open conversation it switches the project column (which opens that project's
+  // coordinator); elsewhere it navigates with `projectDrawer: true` so the workspace view lands on the
+  // coordinator, or on the project's own page when the project has no sessions or there is no
+  // workspace. A session shared with you is drawn as the guest view, which has no project column (its
+  // owner's read fails for you), so from there the page opens too.
   const openProject = (project: SidebarProject) => {
     onNavigate?.();
     const key = encodeId(project.id);
     const besideConversation = !!sessionId && !narrow && !sessionQ.isError;
-    // Wider than a phone the workspace's row stays lit (above), so the project's is not lit ahead.
-    if (sel === `project:${key}` || (besideConversation && projectPageId === key)) return;
-    if (narrow) setSel(`project:${key}`);
-    if (besideConversation) {
-      setConversationProjectPage({ project: key, completed: false });
+    const membership = sessionQ.data?.projectMembership;
+    const onCoordinator = membership?.role === 'COORDINATOR' && membership.projectId === project.id;
+    if (sel === `project:${key}` && (!besideConversation || onCoordinator)) return;
+    setSel(`project:${key}`);
+    // Beside another project's conversation (or none's) switching the column opens this one's
+    // coordinator; beside its coordinator it only drops the list. From one of the project's other
+    // sessions the address goes through the project's page, which lands on the coordinator.
+    if (besideConversation && (projectPageId !== key || onCoordinator)) {
+      setConversationProjectPage({ project: key, completed: false, drawer: true });
       return;
     }
     const over = activeWorkspaceId ?? orderedWorkspaces.find(workspaceIsOpenable)?.id;
-    if (narrow && over) {
+    if (over) {
       setConversationProjectPage({ project: key, completed: false, drawer: true });
       navigate(`/workspaces/${encodeId(over)}?project=${key}`, { state: { projectDrawer: true } });
       return;
     }
-    navigate(over ? `/workspaces/${encodeId(over)}?project=${key}` : `/projects/${key}`);
+    navigate(`/projects/${key}`);
   };
 
   return (
@@ -1115,6 +1126,7 @@ export function TasksSidePanel({ open = false, onNavigate }: { open?: boolean; o
                         shortcutLabel={workspaceShortcutLabel(dragPreviewIds?.indexOf(a.id) ?? index)}
                         onOpen={openWorkspace}
                         menu={workspaceMenu(a)}
+                        onSessionDrop={dropSessionOn(a)}
                       />
                     );
                     return workspaceIsOpenable(a) ? (
@@ -1149,7 +1161,6 @@ export function TasksSidePanel({ open = false, onNavigate }: { open?: boolean; o
                   </span>
                 </div>
               ))}
-            {confirmation}
           </div>
 
           {hasWorkspaceRows && hasProjects && <div className="tp-divider" />}
@@ -1422,6 +1433,7 @@ export function TasksSidePanel({ open = false, onNavigate }: { open?: boolean; o
       </div>
 
       <PanelResizer className="tp-resizer" aria-label="Resize navigation" {...handleProps} />
+      {workspaceDropConfirmation}
     </aside>
   );
 }
@@ -1602,6 +1614,7 @@ export function WorkspaceRow({
   shortcutLabel,
   onOpen,
   menu = [],
+  onSessionDrop,
 }: {
   workspace: Workspace;
   wakeableRunnerId?: string | null;
@@ -1626,6 +1639,8 @@ export function WorkspaceRow({
   onOpen: (a: Workspace) => void;
   /** The row's ⋯ menu, also opened by a right-click on the row. */
   menu?: MenuItem[];
+  /** A session row from another workspace dropped here (lib/sessionDrag): Move… to this workspace. */
+  onSessionDrop?: (session: DraggedSession) => void;
 }) {
   const badge = machineBadge(workspace, wakeableRunnerId);
   // Several machines: the row names none, and a tooltip past the row's right edge lists them.
@@ -1672,10 +1687,35 @@ export function WorkspaceRow({
   // turn, with nothing here running. Any other mark says more, and a running workspace is not stuck.
   const showWaiting = (waiting > 0 || queued > 0) && !running && !offline && !showDiskBadge && !managedRest(managed);
   const waitingTitle = waiting > 0 ? waitingMarkHint(waiting, runnerLabel) : QUEUED_LABEL;
+  const [dropHover, setDropHover] = useState(false);
+  const takes = (e: ReactDragEvent): boolean =>
+    !!onSessionDrop && dragCarriesSession(e.dataTransfer?.types) && workspaceDropTakes(activeSessionDrag(), workspace.id);
   const row = (
     <div
-      className={`tp-item ${active ? 'active' : ''}${menuOpen ? ' menu-open' : ''}`}
+      className={`tp-item ${active ? 'active' : ''}${menuOpen ? ' menu-open' : ''}${dropHover ? ' drop-target' : ''}`}
       onClick={() => onOpen(workspace)}
+      onDragEnter={(e) => {
+        if (!takes(e)) return;
+        e.preventDefault();
+        setDropHover(true);
+      }}
+      onDragOver={(e) => {
+        if (!takes(e)) return;
+        e.preventDefault();
+        e.dataTransfer.dropEffect = 'move';
+        if (!dropHover) setDropHover(true);
+      }}
+      onDragLeave={(e) => {
+        if (e.relatedTarget instanceof Node && e.currentTarget.contains(e.relatedTarget)) return;
+        setDropHover(false);
+      }}
+      onDrop={(e) => {
+        const dragged = activeSessionDrag();
+        setDropHover(false);
+        if (!takes(e) || !workspaceDropTakes(dragged, workspace.id)) return;
+        e.preventDefault();
+        onSessionDrop!(dragged);
+      }}
       onContextMenu={(e) => {
         e.preventDefault();
         setMenuOpen(true);

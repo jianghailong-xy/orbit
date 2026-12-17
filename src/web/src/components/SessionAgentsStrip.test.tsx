@@ -332,6 +332,35 @@ describe("SessionAgentsStrip", () => {
     expect(line.querySelector(".chat-tool-status.running")).not.toBeNull();
   });
 
+  // A workspace with several machines (docs/mocks/agents-list-machines): the server names the machine, and
+  // the chip says only that; the workspace moves to its hover.
+  it("names the machine, not the workspace, when the workspace has several", async () => {
+    draw([
+      run({ toolUseId: "a", workspaceName: "orbit-ws01", machineName: "mac-studio", ...deepseek }),
+      run({ toolUseId: "b", workspaceName: "orbit-ws01", machineName: "orbit-ws01", createdAt: "2026-11-18T09:00:00.000Z" }),
+      run({ toolUseId: "c", status: "RUNNING", endedAt: null, workspaceName: "orbit-ws01", machineName: "mac-studio", ...deepseek, description: "Shoot iPad", createdAt: "2026-11-18T11:00:00.000Z" }),
+    ]);
+    const line = host.querySelector(".bg-tray-row")!;
+    expect(line.querySelector(".ag-fact")!.textContent).toBe("mac-studio");
+    expect(await hoverTooltip(line.querySelector(".ag-fact")!)).toBe("mac-studio · in orbit-ws01");
+    expect(line.getAttribute("aria-label")).toBe("Agents: Shoot iPad, on mac-studio");
+    await openList();
+    const places = [...host.querySelectorAll(".bg-tray-list .ag-row .ag-fact")].map((f) => f.textContent);
+    expect(places).toEqual(["mac-studio", "mac-studio", "orbit-ws01"]);
+  });
+
+  it("counts two machines of one workspace as two", () => {
+    const s = subagentSessionSummary([
+      run({ toolUseId: "a", workspaceName: "orbit-ws01", machineName: "mac-studio" }),
+      run({ toolUseId: "b", workspaceName: "orbit-ws01", machineName: "mac-studio" }),
+      run({ toolUseId: "c", workspaceName: "orbit-ws01", machineName: "orbit-ws01" }),
+    ])!;
+    expect(s.machines).toEqual([
+      { name: "mac-studio", count: 2 },
+      { name: "orbit-ws01", count: 1 },
+    ]);
+  });
+
   it("an agent with another engine shows its own mark", () => {
     draw([run({ toolUseId: "a", engine: "kimi", model: "kimi-k3", modelLabel: "Kimi K3" })]);
     const chip = host.querySelector(".ag-chip")!;

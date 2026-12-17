@@ -564,12 +564,13 @@ func TestDshRealMidTurnSteerAndChainedDoubleSteer(t *testing.T) {
 
 func TestDshRealSteerRequeuesOnIdleMismatchAndPendingApproval(t *testing.T) {
 	llm := newDshMockAnthropicServer(t)
-	// `git push` triggers orbit-tool-gate -> session/request_permission!
+	// `git push` triggers orbit-tool-gate -> session/request_permission! Default puts it on a card; Auto has allowed
+	// every shell command unasked since 2026-12-16, so it would never wait.
 	llm.push(
 		dshMockBashToolReply("toolu_gate", `git push origin HEAD`, "push branch"),
 		dshMockTextReply("AFTER_GATE_DENIED"),
 	)
-	h := startRealDshSteerHarness(t, llm, "auto")
+	h := startRealDshSteerHarness(t, llm, "default")
 	defer h.endAndWait()
 
 	// 1. Steer while idle -> requeues without touching LLM.

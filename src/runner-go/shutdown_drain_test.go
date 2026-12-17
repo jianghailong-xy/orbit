@@ -2,6 +2,7 @@ package main
 
 import (
 	"os"
+	"regexp"
 	"runtime"
 	"slices"
 	"strings"
@@ -296,8 +297,8 @@ func TestTheStopFitsWhatEachServiceManagerAllows(t *testing.T) {
 		if want := budget.drain + 2*finalLeaseReleaseTimeout + eventFlushShutdownGrace + finalizeRunShutdownGrace + 10*time.Second; budget.envelope != want {
 			t.Errorf("%s has an envelope of %v, want %v", goos, budget.envelope, want)
 		}
-		if latest := budget.envelope + shutdownLastBeatWait; latest != 175*time.Second {
-			t.Errorf("%s is gone %v into a stop at the latest, want 175 s: 5 s inside systemd's limit, 65 s inside a Pod's", goos, latest)
+		if latest := budget.envelope + shutdownLastBeatWait; latest != 175*time.Second || budget.exit != latest {
+			t.Errorf("%s is gone %v (exit %v) into a stop at the latest, want 175 s: 5 s inside systemd's limit, 65 s inside a Pod's", goos, latest, budget.exit)
 		}
 	}
 	unit := renderSystemdUnit("u", "g", "/o/orbit", "/h", "/o", "/usr/bin", nil)
@@ -307,8 +308,8 @@ func TestTheStopFitsWhatEachServiceManagerAllows(t *testing.T) {
 
 	mac := stopBudgetFor("darwin")
 	window := time.Duration(launchdExitTimeOutSeconds) * time.Second
-	if latest := mac.envelope + shutdownLastBeatWait + linkCloseWait; latest != 55*time.Second || latest >= window {
-		t.Errorf("a Mac is gone %v into a stop at the latest, want 55 s inside launchd's %v", latest, window)
+	if latest := mac.envelope + shutdownLastBeatWait + linkCloseWait; latest != 55*time.Second || latest >= window || mac.exit != latest {
+		t.Errorf("a Mac is gone %v (exit %v) into a stop at the latest, want 55 s inside launchd's %v", latest, mac.exit, window)
 	}
 	const (
 		checkTreeEnds = 5 * time.Second  // cmd.WaitDelay (configureSessionProcessTree)
@@ -334,6 +335,9 @@ func TestTheStopRunsOnThisOperatingSystemsBudget(t *testing.T) {
 	if shutdownSupervisorTimeout != want.envelope {
 		t.Errorf("the envelope is %v, want %v", shutdownSupervisorTimeout, want.envelope)
 	}
+	if shutdownExitTimeout != want.exit {
+		t.Errorf("the stop ends by %v, want %v", shutdownExitTimeout, want.exit)
+	}
 }
 
 // Asked of the source, as the self-update's turn gate is (TestTheRunLoopOnlyUpdatesThroughTheTurnGate):
@@ -341,6 +345,8 @@ func TestTheStopRunsOnThisOperatingSystemsBudget(t *testing.T) {
 // stopped in one place, the sequence's last step; it runs through beatUntilStopped, which beats once
 // more as it stops; and a landing works under the stop's operations budget rather than under the claim
 // loop's context, which ends the moment the stop begins.
+var spacesAfterColons = regexp.MustCompile(`: +`)
+
 func TestTheRunLoopStopsTheHeartbeatOnlyAtTheEndOfTheStop(t *testing.T) {
 	src, err := os.ReadFile("runloop.go")
 	if err != nil {
@@ -350,10 +356,10 @@ func TestTheRunLoopStopsTheHeartbeatOnlyAtTheEndOfTheStop(t *testing.T) {
 	body := strings.ReplaceAll(string(src), "\r\n", "\n")
 	body = body[strings.Index(body, "func runLoop("):]
 	body = body[:strings.Index(body, "\n}\n")]
-	sequence := strings.Index(body, "left := shutdownSequence{")
-	run := strings.Index(body, "}.run(drainStart.Add(shutdownOperationsTimeout), drainDeadline)")
+	sequence := strings.Index(body, "stop := runnerStop{")
+	run := strings.Index(body, "return stop.run(), endHandedOn")
 	if sequence < 0 || run < sequence {
-		t.Fatal("runLoop does not stop through shutdownSequence")
+		t.Fatal("runLoop does not stop through runnerStop")
 	}
 	if strings.Count(body, "close(hbStop)") != 1 {
 		t.Fatal("runLoop closes hbStop more than once, or not at all")
@@ -362,12 +368,16 @@ func TestTheRunLoopStopsTheHeartbeatOnlyAtTheEndOfTheStop(t *testing.T) {
 		t.Fatal("runLoop stops the heartbeat outside the stop sequence: it would go quiet while the heartbeat's work finishes")
 	}
 	for _, want := range []string{
+		// The stop is timed, and its budget counted, from the moment it is asked for.
+		"context.AfterFunc(loopCtx, func() { beginRunnerStop() })",
+		"phases: beginRunnerStop(),",
 		"beatUntilStopped(hbStop, ticker.C, hbNow, beat)",
 		"runIntegrationJobAndReport(opsCtx, handBackCtx, t, job)",
-		"interrupt:  interruptOps,",
+		"interrupt: interruptOps,",
 		"operations: operationsInFlight,",
 	} {
-		if !strings.Contains(body, want) {
+		// gofmt aligns a struct literal's values, so the spaces after a field's colon are not counted.
+		if !strings.Contains(spacesAfterColons.ReplaceAllString(body, ": "), want) {
 			t.Errorf("runLoop no longer has %q", want)
 		}
 	}

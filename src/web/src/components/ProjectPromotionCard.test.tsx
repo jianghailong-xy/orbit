@@ -933,9 +933,13 @@ describe('the presses', () => {
 
     await draw(screen(false));
     expect(hinted(), 'the card on top took the keys').toEqual([`criteria-decision-${ruler.intentId}`]);
+    // The ruler on top takes the bare key; the chord is the merge's and is not the ruler's.
     await key({ metaKey: true });
+    expect(decide, 'the chord answered the ruler').not.toHaveBeenCalled();
+    expect(apiMock, 'the chord reached the merge under the ruler').not.toHaveBeenCalled();
+    await key();
     expect(decide.mock.calls).toEqual([['APPROVE']]);
-    expect(apiMock, 'one chord answered both cards').not.toHaveBeenCalled();
+    expect(apiMock, 'one press answered both cards').not.toHaveBeenCalled();
 
     // The ruler's answer is on its way, so its card stops asking and the merge is next.
     await draw(screen(true));

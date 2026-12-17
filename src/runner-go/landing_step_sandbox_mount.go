@@ -253,7 +253,7 @@ func (s transportLandingStepSandbox) mount(ctx context.Context, sandboxID, root 
 	if err != nil {
 		return nil, err
 	}
-	cfg := mountfs.Config{Root: root, RunnerID: registration.RunnerID, Runner: runnerMountLimits,
+	cfg := mountfs.Config{Root: root, RunnerID: registration.RunnerID, Runner: runnerMountLimits, Space: mountSpace,
 		Logf: func(f string, a ...any) { logln(fmt.Sprintf(f, a...)) }}
 	rand.Read(cfg.MountID[:])
 	rand.Read(cfg.K[:])

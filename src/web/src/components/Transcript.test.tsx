@@ -8,6 +8,7 @@ import { renderToStaticMarkup } from 'react-dom/server';
 import { MemoryRouter } from 'react-router-dom';
 import { describe, expect, it, vi } from 'vitest';
 import {
+  AcceptedTurnCancelCtx,
   AutoRetryCtx,
   type AutoRetryHelp,
   AuthErrorCtx,
@@ -3110,5 +3111,60 @@ describe('legacy secret patch notices', () => {
       legacy(1), { seq: 2, type: 'system', payload: { notice: 'Boundary' } }, legacy(3), legacy(4, pending, 'two'),
     ]} />);
     expect(html.match(/Orbit held back the diff of 1 file while/g)).toHaveLength(3);
+  });
+});
+
+describe('a message accepted for the next turn and not echoed yet', () => {
+  const accepted = (turnId: string, text: string): RunEvent => ({
+    seq: 1.5,
+    type: 'user',
+    turnId,
+    ts: new Date().toISOString(),
+    payload: { text },
+  });
+  const render = (events: RunEvent[], cancels: ReadonlyMap<string, () => void> | null) =>
+    renderToStaticMarkup(
+      <AcceptedTurnCancelCtx.Provider value={cancels}>
+        <Transcript events={events} />
+      </AcceptedTurnCancelCtx.Provider>,
+    );
+
+  it('offers Cancel on its bubble while the server may still take it back', () => {
+    const html = render([accepted('t1', 'reject requests over the limit')], new Map([['t1', () => {}]]));
+    expect(html).toContain('reject requests over the limit');
+    expect(html).toContain('class="chat-accepted-cancel">Cancel</button>');
+  });
+
+  it('offers nothing on a turn it was not given, or where nothing can be sent', () => {
+    expect(render([accepted('t2', 'go')], new Map([['t1', () => {}]]))).not.toContain('chat-accepted-cancel');
+    expect(render([accepted('t1', 'go')], null)).not.toContain('chat-accepted-cancel');
+  });
+
+  it('calls the cancel it was given when pressed', async () => {
+    const dom = new JSDOM('<div id="root"></div>', { url: 'http://localhost' });
+    vi.stubGlobal('window', dom.window);
+    vi.stubGlobal('document', dom.window.document);
+    vi.stubGlobal('HTMLElement', dom.window.HTMLElement);
+    vi.stubGlobal('Element', dom.window.Element);
+    vi.stubGlobal('IS_REACT_ACT_ENVIRONMENT', true);
+    const root = createRoot(dom.window.document.getElementById('root')!);
+    const cancel = vi.fn();
+    try {
+      await act(async () => {
+        root.render(
+          <AcceptedTurnCancelCtx.Provider value={new Map([['t1', cancel]])}>
+            <Transcript events={[accepted('t1', 'go')]} />
+          </AcceptedTurnCancelCtx.Provider>,
+        );
+      });
+      const button = dom.window.document.querySelector<HTMLButtonElement>('.chat-accepted-cancel');
+      expect(button, 'the bubble drew no Cancel').toBeTruthy();
+      await act(async () => button!.click());
+      expect(cancel).toHaveBeenCalledTimes(1);
+    } finally {
+      await act(async () => root.unmount());
+      dom.window.close();
+      vi.unstubAllGlobals();
+    }
   });
 });

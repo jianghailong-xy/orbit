@@ -1586,11 +1586,11 @@ func TestCursorPermissionBridge(t *testing.T) {
 			"cat ~/.orbit/runs/other-session/bg.token":                            false,
 			"cat /orbit-runner-home/runs/other-session/meta.json":                 false,
 		} {
-			if got := cursorAutoAllows(command, work, false); got != routine {
-				t.Errorf("cursorAutoAllows(%q) = %v, want %v", command, got, routine)
+			if got := autoRoutineCommand(command, work, false); got != routine {
+				t.Errorf("autoRoutineCommand(%q) = %v, want %v", command, got, routine)
 			}
-			if dshGot := dshAutoRoutineEscalation(askFor(command), work); dshGot != routine {
-				t.Errorf("dshAutoRoutineEscalation(%q) = %v, want %v (parity mismatch)", command, dshGot, routine)
+			if dshGot := dshEscalatedCommandRoutine(askFor(command), work); dshGot != routine {
+				t.Errorf("routine(%q) on a dsh escalation = %v, want %v (parity mismatch)", command, dshGot, routine)
 			}
 		}
 		for _, tc := range []struct {
@@ -1618,16 +1618,16 @@ func TestCursorPermissionBridge(t *testing.T) {
 				want:    false,
 			},
 		} {
-			got := cursorAutoAllows(tc.command, work, false, uploads, scratch)
-			dshGot := dshAutoRoutineEscalation(askFor(tc.command), work, uploads, scratch)
+			got := autoRoutineCommand(tc.command, work, false, uploads, scratch)
+			dshGot := dshEscalatedCommandRoutine(askFor(tc.command), work, uploads, scratch)
 			if got != tc.want || dshGot != tc.want {
-				t.Errorf("%s: cursorAutoAllows=%v, dshAutoRoutineEscalation=%v, want %v", tc.name, got, dshGot, tc.want)
+				t.Errorf("%s: autoRoutineCommand=%v, dsh escalation=%v, want %v", tc.name, got, dshGot, tc.want)
 			}
 		}
-		if cursorAutoAllows("cp out.txt "+uploads+"/report.txt", work, false) {
-			t.Error("cursorAutoAllows allowed uploads path without extraRoots")
+		if autoRoutineCommand("cp out.txt "+uploads+"/report.txt", work, false) {
+			t.Error("autoRoutineCommand allowed uploads path without extraRoots")
 		}
-		if cursorAutoAllows("touch x", "relative/work", false) || cursorAutoAllows("   ", work, false) {
+		if autoRoutineCommand("touch x", "relative/work", false) || autoRoutineCommand("   ", work, false) {
 			t.Error("Auto allowed a command it cannot place")
 		}
 	})
@@ -2176,8 +2176,8 @@ func TestCursorAgentInstructions(t *testing.T) {
 func TestCursorWorkspaceConfinement(t *testing.T) {
 	t.Setenv("ORBIT_HOME", "/orbit-runner-home")
 	for command, want := range workspaceConfinementCases {
-		if got := cursorAutoAllows(command, "/srv/work", false); got != want {
-			t.Errorf("cursorAutoAllows(%q) = %v, want %v", command, got, want)
+		if got := autoRoutineCommand(command, "/srv/work", false); got != want {
+			t.Errorf("autoRoutineCommand(%q) = %v, want %v", command, got, want)
 		}
 	}
 }
@@ -2226,12 +2226,12 @@ func TestCursorAutoSandboxInline(t *testing.T) {
 		{"unterminated", "python3 - <<'PY'\nprint(1)", false},
 	} {
 		t.Run(tc.name, func(t *testing.T) {
-			if got := cursorAutoAllows(tc.command, "/srv/work", true); got != tc.allowed {
+			if got := autoRoutineCommand(tc.command, "/srv/work", true); got != tc.allowed {
 				t.Fatalf("sandboxed allow = %v, want %v", got, tc.allowed)
 			}
 			if !tc.allowed {
 				body := "python3 - <<'PY'\nimport os\nos.system(" + fmt.Sprintf("%q", tc.command) + ")\nPY"
-				if cursorAutoAllows(body, "/srv/work", true) && tc.name != "unterminated" && tc.name != "outside-shell-path" {
+				if autoRoutineCommand(body, "/srv/work", true) && tc.name != "unterminated" && tc.name != "outside-shell-path" {
 					t.Fatalf("high-impact heredoc body was allowed: %s", body)
 				}
 			}
@@ -2249,15 +2249,15 @@ func TestCursorAutoSandboxInline(t *testing.T) {
 					"status": "pending", "rawInput": call["rawInput"]}})
 				rig.bridge.permission(1, cursorPermissionParams(call))
 				rig.bridge.wait()
-				wantAllowed := sandboxed && tc.allowed
-				if (len(rig.cards) == 0) != wantAllowed {
-					t.Fatalf("sandbox=%v cards=%v, auto allow=%v", sandboxed, rig.cards, wantAllowed)
+				// Auto runs every shell command unasked; the classifier above only decides which ones leave the sandbox.
+				if answers := fmt.Sprint(rig.answers[rpcIDKey(1)]); len(rig.cards) != 0 || !strings.Contains(answers, cursorAllowOnce) {
+					t.Fatalf("sandbox=%v cards=%v answers=%s, want allow-once without a card", sandboxed, rig.cards, answers)
 				}
 			}
 		})
 	}
 	command := "python3 - <<'PY'\nprint(1)\nPY"
-	if cursorAutoAllows(command, "/srv/work", false) {
+	if autoRoutineCommand(command, "/srv/work", false) {
 		t.Fatal("unsandboxed interpreter heredoc was allowed")
 	}
 	if dshCommandStaysInWorkspace(command, "/srv/work", "/srv/work") {
@@ -2282,10 +2282,10 @@ var cursorAutoRecordedReads = []string{
 func TestCursorAutoSandboxReads(t *testing.T) {
 	const workspace = "/Users/long/.orbit/worktrees/8be03e4f-b83c-5fdf-91b7-08ba95568fab"
 	for i, command := range cursorAutoRecordedReads {
-		if !cursorAutoAllows(command, workspace, true) {
+		if !autoRoutineCommand(command, workspace, true) {
 			t.Errorf("recorded read %d asked with the sandbox in force:\n%s", i, command)
 		}
-		if cursorAutoAllows(command, workspace, false) {
+		if autoRoutineCommand(command, workspace, false) {
 			t.Errorf("recorded read %d allowed without the sandbox:\n%s", i, command)
 		}
 	}
@@ -2305,7 +2305,7 @@ func TestCursorAutoSandboxReads(t *testing.T) {
 		"pip3 show requests",
 		"cargo build --release",
 	} {
-		if !cursorAutoAllows(command, workspace, true) {
+		if !autoRoutineCommand(command, workspace, true) {
 			t.Errorf("sandboxed read asked: %s", command)
 		}
 	}
@@ -2377,7 +2377,7 @@ func TestCursorAutoSandboxReads(t *testing.T) {
 		"escaped-docker":      `d\ocker run --privileged alpine true`,
 		"escaped-npm-install": `npm in\stall left-pad`,
 	} {
-		if cursorAutoAllows(command, workspace, true) {
+		if autoRoutineCommand(command, workspace, true) {
 			t.Errorf("%s allowed with the sandbox in force: %s", name, command)
 		}
 	}
@@ -2419,5 +2419,36 @@ func TestCursorUploadsEditsFollowTheMode(t *testing.T) {
 				t.Fatalf("cards = %v, want unasked = %v", rig.cards, tc.unasked)
 			}
 		})
+	}
+}
+
+// In Auto, Cursor CLI's shell asks are allowed without a card, a push, a container, a remote shell and an HTTP write
+// included, as Claude Code's Auto runs them; Accept Edits still puts each on Orbit's card, and Plan and Don't Ask still
+// refuse each unasked.
+func TestCursorAutoRunsEveryShellCommandUnasked(t *testing.T) {
+	for _, mode := range []string{"auto", "acceptEdits", "plan", "dontAsk"} {
+		for _, command := range autoUnaskedCommands {
+			t.Run(mode+"/"+command, func(t *testing.T) {
+				rig := newCursorBridgeRig(mode, func(context.Context, string, interface{}, string) (*ApprovalDecisionResponse, error) {
+					return &ApprovalDecisionResponse{Status: "DENIED"}, nil
+				})
+				askGateCommand(t, rig, command)
+				answers := fmt.Sprint(rig.answers[rpcIDKey(1)])
+				switch mode {
+				case "auto":
+					if len(rig.cards) != 0 || !strings.Contains(answers, cursorAllowOnce) {
+						t.Fatalf("cards %v, answers %s; want allow-once without a card", rig.cards, answers)
+					}
+				case "acceptEdits":
+					if len(rig.cards) != 1 || !strings.Contains(answers, cursorRejectOnce) {
+						t.Fatalf("cards %v, answers %s; want the card's answer", rig.cards, answers)
+					}
+				default:
+					if len(rig.cards) != 0 || !strings.Contains(answers, cursorRejectOnce) {
+						t.Fatalf("cards %v, answers %s; want reject-once without a card", rig.cards, answers)
+					}
+				}
+			})
+		}
 	}
 }

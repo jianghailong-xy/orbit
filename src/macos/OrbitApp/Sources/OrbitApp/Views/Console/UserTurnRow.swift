@@ -58,6 +58,9 @@ struct UserTurnRow: View {
     var revealItemCard: ((String) -> Bool)? = nil
     /// Live sandbox status by id so a "Sandbox running" notice reflects when the sandbox stops.
     var sandboxLookup: ((String) -> SessionSandbox?)? = nil
+    /// Opens a sandbox in the session's Sandboxes band, for a notice's `Open in Sandboxes ›`; nil where there is
+    /// no console, and the band only opens on one the session lists.
+    var revealSandbox: ((String) -> Void)? = nil
     /// The item a record link or a search hit asked for: this turn's long message opens if it is that one.
     @Environment(\.revealedItemID) private var revealedItemID
 
@@ -326,18 +329,26 @@ struct UserTurnRow: View {
             // Orbit wrote it in words of its own (a sandbox's state, a reply's unreachable files, a
             // platform notice) and no line above knew it: still nobody's message (owner 2026-12-05), so
             // the same system strip, parsing known notices into clean summaries (web parity: `orbitWrittenTurn`).
-            let parsed = OrbitEvent.parseWrittenNotice(b.text, sandboxLookup: sandboxLookup)
-            let fallbackName = parsed == nil ? OrbitEvent.writtenName(b.text) : nil
-            OrbitEventLineView(note: told(b),
-                               title: parsed?.title,
-                               name: parsed?.summary ?? fallbackName,
-                               tone: parsed?.tone ?? OrbitEvent.writtenTone(fallbackName ?? ""),
-                               kind: parsed?.kind ?? .orbit,
-                               facts: parsed?.facts ?? [],
-                               ts: b.ts,
-                               undelivered: undelivered,
-                               steerState: BackgroundWakeCard.steerState(steer: b.steer, delivery: b.delivery,
-                                                                         undelivered: b.undelivered))
+            // Each minute, so a running sandbox's time left keeps moving (web `useNow(60_000)`).
+            TimelineView(.periodic(from: .now, by: 60)) { context in
+                let parsed = OrbitEvent.parseWrittenNotice(b.text, now: context.date, sandboxLookup: sandboxLookup)
+                let fallbackName = parsed == nil ? OrbitEvent.writtenName(b.text) : nil
+                OrbitEventLineView(note: told(b),
+                                   title: parsed?.title,
+                                   name: parsed?.summary ?? fallbackName,
+                                   tone: parsed?.tone ?? OrbitEvent.writtenTone(fallbackName ?? ""),
+                                   kind: parsed?.kind ?? .orbit,
+                                   facts: parsed?.facts ?? [],
+                                   badge: parsed?.badge,
+                                   openSandbox: { id in
+                                       guard let revealSandbox, sandboxLookup?(id) != nil else { return nil }
+                                       return { revealSandbox(id) }
+                                   },
+                                   ts: b.ts,
+                                   undelivered: undelivered,
+                                   steerState: BackgroundWakeCard.steerState(steer: b.steer, delivery: b.delivery,
+                                                                             undelivered: b.undelivered))
+            }
         } else if let sender = b.externalSender {
             // Somebody other than the owner — a connected Feishu group's member, or a guest the owner
             // invited — sent it (`externalSender`, `ExternalSender.parse`): still their words in a bubble,

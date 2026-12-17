@@ -261,7 +261,8 @@ func TestRemoteSubagentQueuesUntilTargetPoolSlotFrees(t *testing.T) {
 			w.WriteHeader(http.StatusNotFound)
 		}
 	}))
-	defer srv.Close()
+	t.Cleanup(srv.Close)
+	waitRemoteSubagentsOnCleanup(t)
 	tr := NewTransport(srv.URL, "tok")
 
 	// Queue remote-q-1 and remote-q-2 while sess-busy holds the only slot.
@@ -374,4 +375,28 @@ func TestSubagentQueueTelemetryAndImmediateHeartbeatPoke(t *testing.T) {
 		t.Fatalf("drain did not poke heartbeat: pokes=%d before=%d", pokes.Load(), beforeDrain)
 	}
 	pool.releaseSubagentSlot("sa-q-1")
+}
+
+// waitRemoteSubagentsOnCleanup cancels any remote SubAgent this process is hosting when the test ends and waits for
+// its goroutine to finish, before the test's server and directories close.
+func waitRemoteSubagentsOnCleanup(t *testing.T) {
+	t.Helper()
+	t.Cleanup(func() {
+		remoteSubagents.mu.Lock()
+		var tasks []*remoteSubagentTask
+		for _, task := range remoteSubagents.runs {
+			task.cancel()
+			tasks = append(tasks, task)
+		}
+		remoteSubagents.mu.Unlock()
+		deadline := time.After(30 * time.Second)
+		for _, task := range tasks {
+			select {
+			case <-task.done:
+			case <-deadline:
+				t.Errorf("remote SubAgent %s kept running after its context was cancelled", task.runID)
+				return
+			}
+		}
+	})
 }

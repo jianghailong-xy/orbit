@@ -69,6 +69,8 @@ object OrbitToasts {
         mergeConflict: ToastMergeConflict? = null, key: String? = null, inProgress: Boolean = false, undo: ToastUndo? = null): Long? {
         val item = ToastItem(message = message, subtitle = subtitle, detail = detail, tone = tone, glyph = glyph, sessionId = sessionId,
             canUndo = canUndo || undo != null, undo = undo, mergeConflict = mergeConflict, key = key, inProgress = inProgress)
+        // Never the toast's words, which can quote what someone wrote.
+        if (tone == ToastTone.ERROR) io.orbitd.android.core.analytics.UsageAnalytics.track("error_shown")
         var shown: Long? = null
         mutable.update { feed -> feed.post(item, SystemClock.elapsedRealtime()).let { (next, id) -> shown = id; next } }
         return shown

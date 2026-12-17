@@ -4,9 +4,9 @@ package main
 
 import "testing"
 
-// On Windows dsh's shell tool is pwsh, and a session's linked worktree keeps its index and refs in the main
-// repository's .git, outside the workspace: Auto allows the escalated commit as it allows bash's elsewhere, and
-// still leaves to a person what it leaves there.
+// On Windows dsh's shell tool is pwsh. Auto allows its asks as it allows bash's elsewhere, whatever the command; Default
+// still puts them on a card. Auto's routine classifier, which Pi reads, still reads a PowerShell line as it does a
+// bash one: a commit in the workspace is routine, and a push is not.
 func TestDshAutoRoutineEscalationReadsPwshOnWindows(t *testing.T) {
 	t.Setenv("ORBIT_HOME", t.TempDir())
 	workspace, err := dshCanonicalDir(t.TempDir())
@@ -30,15 +30,37 @@ func TestDshAutoRoutineEscalationReadsPwshOnWindows(t *testing.T) {
 		{name: "write into the profile", command: `git commit -am x; Copy-Item out.txt $env:USERPROFILE\out.txt`, want: false},
 	} {
 		t.Run(tc.name, func(t *testing.T) {
-			if got := dshAutoRoutineEscalation(escalation("pwsh", tc.command), workspace); got != tc.want {
-				t.Fatalf("dshAutoRoutineEscalation(pwsh %q) = %v, want %v", tc.command, got, tc.want)
+			if got := dshEscalatedCommandRoutine(escalation("pwsh", tc.command), workspace); got != tc.want {
+				t.Fatalf("routine(pwsh %q) = %v, want %v", tc.command, got, tc.want)
 			}
 		})
 	}
-	if !dshAutoRoutineEscalation(escalation("bash", "git status --short"), workspace) {
-		t.Fatal("bash stays a shell tool on Windows")
+	if !dshShellTool("pwsh") || !dshShellTool("bash") || dshShellTool("write") {
+		t.Fatal("pwsh and bash are dsh's shell tools on Windows, and write is not")
 	}
-	if dshAutoRoutineEscalation(escalation("write", "git status --short"), workspace) {
-		t.Fatal("only a shell tool's command is judged")
+	push := escalation("pwsh", "git push origin HEAD")
+	push.TurnID, push.ToolCallID = "t1", "call-push"
+	for _, mode := range []string{"auto", "default"} {
+		policy, err := dshPermissionPolicyFor(mode)
+		if err != nil {
+			t.Fatal(err)
+		}
+		p, b := newDshBridgeProbe(policy)
+		p.calls["call-push"] = push
+		b.workspace = workspace
+		b.begin()
+		b.request("perm-1", dshPermissionParams("call-push"))
+		if mode == "auto" {
+			if replies := p.waitReplies(t, 1); outcomeOf(replies[0]) != dshAllowOnce || len(p.asked) != 0 {
+				t.Fatalf("Auto must allow a pwsh push without a card: %+v", replies)
+			}
+			continue
+		}
+		if asked := <-p.asked; asked.ToolCallID != "call-push" {
+			t.Fatalf("Default must put a pwsh push on a card: %+v", asked)
+		}
+		p.answer <- dshRejectOnce
+		p.waitReplies(t, 1)
+		b.wait()
 	}
 }

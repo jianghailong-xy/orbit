@@ -2474,6 +2474,10 @@ public final class APIClient: @unchecked Sendable {
         try await post("managed-runner/retry",
                        body: ManagedRunnerWriteRequest(idempotencyKey: idempotencyKey, revision: revision))
     }
+    /// Wake the owner's managed runner where the server offers it (`actions.canWake`).
+    public func wakeManagedRunner(idempotencyKey: String = UUID().uuidString) async throws -> ManagedRunnerStatus {
+        try await post("managed-runner/wake", body: ManagedRunnerWriteRequest(idempotencyKey: idempotencyKey))
+    }
     /// Update Now for the owner's Orbit Cloud runner. A busy runner answers 409 `MANAGED_RUNNER_BUSY` (see
     /// `ManagedRunnerUpdateNow.busy`) unless `interruptTurns` is true.
     public func updateManagedRunnerNow(interruptTurns: Bool) async throws -> ManagedRunnerStatus {
@@ -3400,6 +3404,10 @@ public final class APIClient: @unchecked Sendable {
         while true {
             let (data, response) = try await rawResponse(req, cancellationAware: cancellationAware)
             let status = response.statusCode
+            // A 401 about to be retried after a refresh is not reported; its retry's answer is.
+            if status != 401 || didRefresh {
+                UsageAnalytics.apiCall(method: req.httpMethod ?? "GET", url: req.url, status: status)
+            }
             switch status {
             case 200..<300:
                 return (data, response)

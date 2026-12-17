@@ -299,7 +299,7 @@ func TestMergeRecoveryReclaimSweepRemovesOldCleanRepairCheckouts(t *testing.T) {
 	}
 	untouchedFor(t, fresh, 24*time.Hour)
 
-	gcWorktrees(f.transport, map[string]bool{}, roomyDisk())
+	gcWorktrees(f.transport, poolSupervising(), roomyDisk())
 
 	reclaimed(t, f.repo, &MergeRecovery{RepairBranch: "orbit/recovery/old", RepairWorktree: old}, oldTip)
 	for dir, state := range keep {

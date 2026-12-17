@@ -1293,16 +1293,6 @@ export const RUNNER_ISOLATION_FIELD_CASES: Readonly<Record<string, RunnerFieldCa
     as: RUNNER,
     request: (of) => ({ params: {}, body: { ids: [of.runner.orphanSessionId] } }),
   },
-  // The inventory a machine reports about its own checkouts. Another account's session named in it is
-  // dropped before anything is stored: the machine is told about that session as it is about one that
-  // names nothing, and no row of A's is written.
-  'POST /runner/abandoned-checkouts body checkouts[].sessionId': {
-    as: RUNNER,
-    request: (of) => ({
-      params: {},
-      body: { checkouts: [{ sessionId: of.runner.machineSessionId, files: [], patches: [] }] },
-    }),
-  },
 
   // ── sessions ────────────────────────────────────────────────────────────────────────────────────
   'POST /runner/sessions body workspaceId': {
@@ -1345,6 +1335,10 @@ export const RUNNER_ISOLATION_FIELD_CASES: Readonly<Record<string, RunnerFieldCa
   'GET /runner/sessions query parentSessionId': {
     as: ['runner', 'service', 'session'],
     request: (of) => ({ params: {}, query: { parentSessionId: of.sessionId } }),
+  },
+  'GET /runner/sessions query folderId': {
+    as: ['runner', 'service', 'session'],
+    request: (of) => ({ params: {}, query: { folderId: of.folderId } }),
   },
   // `file_list`: what the owner has under one task, one session or one evidence version. An id of another account's
   // is refused as one that names nothing, not answered as an empty list of it.
@@ -1639,6 +1633,15 @@ export const RUNNER_ISOLATION_FIELD_CASES: Readonly<Record<string, RunnerFieldCa
     request: (of, mine) => ({ params: { id: mine.workspaceId }, body: { runnerId: of.runnerId } }),
   },
   'POST /runner/notify header x-orbit-session-id': fromTheirSession(RUNNER, () => ({ params: {}, body: { message: 'from the census' } })),
+  // A CHANGE names the runner whose Max Concurrent it proposes: another account's is the 404 of a runner that is not
+  // there, and no request is filed (owner-requests/owner-requests.service.ts#changeFiling reads it by (id, the owner)).
+  'POST /runner/owner-requests body change.runnerId': {
+    as: SESSION,
+    request: (of) => ({
+      params: {},
+      body: { kind: 'CHANGE', title: 'census change', why: 'census', change: { runnerId: of.runnerId, maxConcurrent: 7 } },
+    }),
+  },
 
   // ── the wiki ────────────────────────────────────────────────────────────────────────────────────
   // The four help reads answer an Ask session of the runner's own (help/help-ask-reads.ts): another account's Ask in the
@@ -2110,6 +2113,8 @@ export const RUNNER_ISOLATION_FIELDS_BY_HAND: Readonly<Record<string, string>> =
   // ── projects ────────────────────────────────────────────────────────────────────────────────────
   'POST /runner/projects body coordinatorAgentId':
     'the account owner\'s to set: refused to every machine before anything is read (runner-projects.controller.ts:600)',
+  'POST /runner/projects body approvalId':
+    'used only for a new coordinator without a named workspace: createWithNewCoordinator resolves the calling session under the runner and owner, then verifyProjectSpinoffApproval reads the card by id and session owner (runner.ownerId) and requires the same calling session before any project write (projects/project-spinoff-approval.ts:227)',
   'PATCH /runner/projects/:id body coordinatorAgentId':
     'the account owner\'s to set: refused to every machine before anything is read (runner-projects.controller.ts:600)',
   'POST /runner/projects body acceptanceCriteriaItems[].evidenceTaskId':

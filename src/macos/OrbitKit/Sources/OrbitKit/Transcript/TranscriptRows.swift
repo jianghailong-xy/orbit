@@ -754,8 +754,15 @@ public enum TranscriptRows {
             // not the transcript's: the bg_run call is the card.
             switch item {
             case .user(let bubble):
-                let hidden = bubble.note != nil && (SubagentCardEnd.drawsNothing(bubble, queued: false)
-                    || BgJobCard.drawsNothing(bubble, queued: false))
+                // The note is read for a SubAgent's end once, for both checks.
+                let hidden: Bool
+                if bubble.note != nil {
+                    let subagent = SubagentFinishedText.parse(bubble.note)
+                    hidden = SubagentCardEnd.drawsNothing(bubble, delivered: subagent)
+                        || BgJobCard.drawsNothing(bubble, subagent: subagent)
+                } else {
+                    hidden = false
+                }
                 if !hidden {
                     flushSteps()
                     rows.append(.item(item))
@@ -817,10 +824,11 @@ public enum TranscriptRows {
         // after the last event).
         if !state.accepted.isEmpty {
             for bubble in state.accepted {
+                let subagent = SubagentFinishedText.parse(bubble.note)
                 guard !SubagentCardEnd.drawsNothing(bubble, queued: true),
-                      !SubagentCardEnd.drawsNothing(bubble, queued: false),
+                      !SubagentCardEnd.drawsNothing(bubble, delivered: subagent),
                       !BgJobCard.drawsNothing(bubble, queued: true),
-                      !BgJobCard.drawsNothing(bubble, queued: false) else { continue }
+                      !BgJobCard.drawsNothing(bubble, subagent: subagent) else { continue }
                 rows.append(.item(.user(bubble)))
                 if foldExchanges && !hasPotentialOrbitTurn && OrbitExchangeFold.mayFold(bubble) {
                     hasPotentialOrbitTurn = true

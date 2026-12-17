@@ -130,7 +130,13 @@ internal fun DirectoryScreen(route: OrbitRoute, data: DirectoryData, api: Direct
     val sessions = if (showingKeptFolder) remember(keptFolder, trashing) {
         TrashingSessions.without(keptFolder!!.second, trashing) { it.id }
     } else liveSessions
-    val content = remember(sessions, openRows, data.folders, sidebar, displayView, workspace, folderId,
+    // A coordinator completed elsewhere is not in the Open list, yet where it ran places its project's Open members here.
+    val openPlaceIds = remember(openRows, workspace, view) {
+        if (view != SessionView.OPEN) emptyList()
+        else OpenProjectPlacement.missing(openRows.filter { ObjectId.same(it.workspace, workspace) }, openRows)
+    }
+    val openPlaced by rememberOpenPlacedCoordinators(api, openPlaceIds)
+    val content = remember(sessions, openRows, openPlaced, data.folders, sidebar, displayView, workspace, folderId,
         showFolders, tag, grouping, runnerOffline, watching, recaps) {
         // This workspace's rows, by the few spellings of a workspace there are: `ObjectId.same` parses both ids, and an owner's Completed
         // has thousands of rows, mostly in other workspaces.
@@ -142,7 +148,7 @@ internal fun DirectoryScreen(route: OrbitRoute, data: DirectoryData, api: Direct
         val listing = if (!SessionProjectGrouping.listShowsProjects(displayView, byTag = tag != null || grouping == Grouping.TAG)) null else {
             SessionProjectGrouping.listing(local, data.folders.filter { ObjectId.same(it.workspaceId, workspace) },
                 sidebar, displayView, byTag = false, folderId = folderId, runnerOffline = runnerOffline,
-                coordinators = (sessions + openRows).filter { it.projectMembership?.isCoordinator == true },
+                coordinators = (openPlaced + sessions + openRows).filter { it.projectMembership?.isCoordinator == true },
                 // The view's own list across every workspace (iOS: the account's Open list, or the scope's `allSessions`).
                 contentSessions = sessions, watching = watching, recaps = recaps, workspaceId = workspace)
         }

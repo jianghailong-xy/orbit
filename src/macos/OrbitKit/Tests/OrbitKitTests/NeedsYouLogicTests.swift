@@ -599,4 +599,50 @@ final class NeedsYouLogicTests: XCTestCase {
                        "1 open question below", "no approval: the words the bar always had")
         XCTAssertNil(NeedsYouLogic.here(rows: [], approvalIDs: [], side: .below))
     }
+
+    /// A landing card waiting for Merge into main is found like an approval: counted, pressed to,
+    /// and marked with the merge's glyph.
+    func testALandingCardWaitingOnTheOwnerLeadsWithTheMergeMark() throws {
+        let landing = BelowRow(rowID: "toolu_land", isQuestion: false, glyph: .merge)
+        let alone = try XCTUnwrap(NeedsYouLogic.here(rows: [landing], approvalIDs: [], side: .above))
+        XCTAssertEqual(alone.text, "1 waiting above")
+        XCTAssertEqual(alone.rowID, "toolu_land")
+        XCTAssertEqual(alone.glyph, .merge)
+
+        let after = try XCTUnwrap(NeedsYouLogic.here(rows: [questionRow("q1"), landing], approvalIDs: [], side: .below))
+        XCTAssertEqual(after.text, "2 waiting below")
+        XCTAssertEqual(after.glyph, .question, "the first row's mark")
+    }
+
+    // MARK: an approval that came in after the reader left the workspace (the owner, 2026-12-16)
+
+    func testFirstVisitOpensAnyWaitingApprovalOfThatWorkspace() {
+        let waiting = [session("other", approvals: 1, agentID: "elsewhere"), session("p118", approvals: 1, agentID: "ceph")]
+        XCTAssertEqual(NeedsYouLogic.arrivedSinceLeft(waiting, agentID: "ceph", seen: nil)?.id, "p118")
+    }
+
+    func testAnApprovalAlreadyWaitingWhenTheReaderLeftOpensNothing() {
+        let waiting = [session("p118", approvals: 1, agentID: "ceph")]
+        let seen = NeedsYouLogic.seenApprovals(waiting, agentID: "ceph")
+        XCTAssertNil(NeedsYouLogic.arrivedSinceLeft(waiting, agentID: "ceph", seen: seen))
+    }
+
+    func testOpensTheOneThatCameInPassingOverTheOneSeen() {
+        let seen = NeedsYouLogic.seenApprovals([session("p118", approvals: 1, agentID: "ceph")], agentID: "ceph")
+        let waiting = [session("p118", approvals: 1, agentID: "ceph"), session("fresh", approvals: 1, agentID: "ceph")]
+        XCTAssertEqual(NeedsYouLogic.arrivedSinceLeft(waiting, agentID: "ceph", seen: seen)?.id, "fresh")
+    }
+
+    func testASecondApprovalOnASeenConversationCounts() {
+        let seen = NeedsYouLogic.seenApprovals([session("p118", approvals: 1, agentID: "ceph")], agentID: "ceph")
+        let waiting = [session("p118", approvals: 2, agentID: "ceph")]
+        XCTAssertEqual(NeedsYouLogic.arrivedSinceLeft(waiting, agentID: "ceph", seen: seen)?.id, "p118")
+    }
+
+    func testANewOwnerItemOnASeenConversationCounts() {
+        let before = coordinator("c", project: "Ceph", items: [ownerItem(.promotionApproval, since: "2026-12-16T01:00:00Z", id: "a")])
+        let after = coordinator("c", project: "Ceph", items: [ownerItem(.promotionApproval, since: "2026-12-16T02:00:00Z", id: "b")])
+        let seen = NeedsYouLogic.seenApprovals([before], agentID: "orbit")
+        XCTAssertEqual(NeedsYouLogic.arrivedSinceLeft([after], agentID: "orbit", seen: seen)?.id, "c")
+    }
 }

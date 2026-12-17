@@ -93,13 +93,19 @@ export function retireOp(entry: WikiEntry, reason: string): WikiOpInput {
   return { op: 'retire', entryId: entry.id, baseRevision: entry.currentRevision, reason };
 }
 
-/** The owner's answer to one pending op. `edited` is what `action: 'edit'` carries. */
+/**
+ * The owner's answer to one pending op. `edited` is what `action: 'edit'` carries. A challenge's question is answered
+ * with `action: 'answer'`: the place of an answer it offered (`answer`), the owner's own words (`note`), or both, naming
+ * the question (`question`).
+ */
 export interface WikiDecision {
   opId: string;
   action: WikiDecideAction;
   edited?: WikiEntryChanges;
   reason?: WikiRejectReason;
   note?: string;
+  answer?: number;
+  question?: string;
 }
 
 /**
@@ -163,10 +169,11 @@ export interface WikiRevertAnswer {
 
 /**
  * `POST /api/wiki/changesets/:id/revert` — every op of one run its review mode applied that nobody
- * has answered, taken back at once. Keyed by the run, so a second press answers with the first.
+ * has answered, taken back at once. Keyed by the run, so a second press answers with the first. With
+ * `opId`, that one op alone: what maintenance settled about one challenged entry (`reviewModes.revert.one`).
  */
-export function revertWikiChangeset(changesetId: string): Promise<WikiRevertAnswer> {
-  return api(`/wiki/changesets/${encodeURIComponent(changesetId)}/revert`, { method: 'POST', body: {} });
+export function revertWikiChangeset(changesetId: string, opId?: string): Promise<WikiRevertAnswer> {
+  return api(`/wiki/changesets/${encodeURIComponent(changesetId)}/revert`, { method: 'POST', body: opId ? { opId } : {} });
 }
 
 /** What the settings page changes: the review mode, Automatic's spot checks, and maintenance. */

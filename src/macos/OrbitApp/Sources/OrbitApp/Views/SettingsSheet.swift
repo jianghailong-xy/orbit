@@ -18,7 +18,46 @@ extension View {
     /// palette, so both shells share it.
     func settingsSheet(_ model: AppModel) -> some View {
         @Bindable var model = model
-        return sheet(isPresented: $model.settingsPresented) { SettingsSheet() }
+        return sheet(isPresented: $model.settingsPresented) { SettingsSheet().modifier(SettingsSheetSizing()) }
+    }
+}
+
+/// On an iPad, Settings opens wide enough for its list beside the page (docs/mocks/ipad-settings-split):
+/// the size `SettingsHome.sheetSize` gives the window, which a fitted sheet takes. A window without room
+/// for two columns, and every phone, keeps the system's sheet.
+private struct SettingsSheetSizing: ViewModifier {
+    /// The window as the sheet last saw it; until then, the key window's.
+    @State private var window: WindowRoom?
+
+    func body(content: Content) -> some View {
+        let room = window ?? WindowRoom.key
+        sized(content, room)
+            .background(WindowRoomReader { window = $0 })
+    }
+
+    @ViewBuilder
+    private func sized(_ content: Content, _ room: WindowRoom) -> some View {
+        if #available(iOS 18.0, *), UIDevice.current.userInterfaceIdiom == .pad, room.regular,
+           let size = SettingsHome.sheetSize(windowWidth: Double(room.size.width), windowHeight: Double(room.size.height)) {
+            content
+                .frame(idealWidth: size.width, idealHeight: size.height)
+                .presentationSizing(.fitted)
+        } else {
+            content
+        }
+    }
+}
+
+/// In the two-column sheet, the page the list has selected — the root of the page column's stack;
+/// nil in the one-column list, where a row pushes its page instead.
+private struct SettingsSelectionKey: EnvironmentKey {
+    static let defaultValue: Binding<NavNode?>? = nil
+}
+
+private extension EnvironmentValues {
+    var settingsSelection: Binding<NavNode?>? {
+        get { self[SettingsSelectionKey.self] }
+        set { self[SettingsSelectionKey.self] = newValue }
     }
 }
 
@@ -27,39 +66,96 @@ extension View {
 /// engine and name pages, and from Providers a pool's page. A form row pushes with its
 /// `NavigationLink` value; a list row inside a page pushes through `AppModel.push`, which lands here
 /// while the sheet is up.
+///
+/// Where the sheet has room (an iPad, docs/mocks/ipad-settings-split) the list stands beside the page
+/// instead: the same stack, its first frame the page the list has selected and the rest what that page
+/// pushed, drawn in a stack of the page column's own. Measured rather than read from the size class,
+/// which says compact for any sheet on an iPad whatever its size.
 struct SettingsSheet: View {
     @Environment(AppModel.self) private var model
     @Environment(\.dismiss) private var dismiss
+    @State private var width: CGFloat = 0
 
     var body: some View {
-        @Bindable var model = model
-        NavigationStack(path: $model.nav.settingsPath) {
-            SettingsHomeView()
-                .toolbar { closeButton }
-                .navigationDestination(for: NavNode.self) { node in
-                    Group {
-                        switch node {
-                        case .runnerDetail(let runnerID): RunnerDetailView(runnerID: runnerID)
-                        case .runnerEngine(let runnerID, let engine): RunnerEnginePage(runnerID: runnerID, engine: engine)
-                        case .runnerName(let runnerID):   RunnerNamePage(runnerID: runnerID)
-                        // Inline, as the list is: a page pushed from the list inherits that, but
-                        // one the sheet opens directly on (the composer's translation tag opens
-                        // Sessions) would otherwise get a large title drawn over its first row.
-                        case .settingsPage(let page):     SettingsPageView(page: page).navigationBarTitleDisplayMode(.inline)
-                        case .accountPool(let poolID):    AccountPoolSettingsPage(poolID: poolID)
-                        case .sharedPool(let poolID):     SharedPoolSettingsPage(poolID: poolID)
-                        case .providerDetail(let providerID): ProviderDetailSettingsPage(providerID: providerID)
-                        // Storage's Trash row (docs/mocks/drive-ios-files-native ⑥), pushed through `AppModel.push`.
-                        case .driveTrash:                 DriveTrashPage().navigationBarTitleDisplayMode(.inline)
-                        default:                          EmptyView()
-                        }
-                    }
-                    .toolbar { closeButton }
-                }
+        ZStack {
+            if UIDevice.current.userInterfaceIdiom == .pad, width >= SettingsHome.twoColumnsFrom {
+                columns
+            } else {
+                stack
+            }
         }
+        .onGeometryChange(for: CGFloat.self) { $0.size.width } action: { width = $0 }
         // A sheet is a presentation of its own: without this, picking Light or Dark here would only
         // show once the sheet closed.
         .preferredColorScheme(model.preferredColorScheme)
+    }
+
+    private var stack: some View {
+        @Bindable var model = model
+        return NavigationStack(path: $model.nav.settingsPath) {
+            SettingsHomeView()
+                .toolbar { closeButton }
+                .navigationDestination(for: NavNode.self) { node in
+                    destination(node)
+                        .toolbar { closeButton }
+                }
+        }
+    }
+
+    /// The list, then the page it has selected with what that page pushed. The page column is never
+    /// empty: Settings opens on General when nothing asked for another page.
+    private var columns: some View {
+        let shown = model.nav.settingsPath.first ?? .settingsPage(.general)
+        let selection = Binding<NavNode?>(
+            get: { shown },
+            set: { if let node = $0 { model.nav.settingsPath = [node] } })
+        let pushed = Binding<[NavNode]>(
+            get: { Array(model.nav.settingsPath.dropFirst()) },
+            set: { model.nav.settingsPath = [shown] + $0 })
+        return HStack(spacing: 0) {
+            NavigationStack {
+                SettingsHomeView()
+                    .environment(\.settingsSelection, selection)
+            }
+            .frame(width: SettingsHome.listColumnWidth)
+            Divider().ignoresSafeArea()
+            NavigationStack(path: pushed) {
+                destination(shown)
+                    .toolbar { closeButton }
+                    .navigationDestination(for: NavNode.self) { node in
+                        destination(node)
+                            .toolbar { closeButton }
+                    }
+            }
+        }
+        // A page pushed while the list had selected nothing would become the selection itself.
+        .onAppear(perform: selectGeneral)
+        .onChange(of: model.nav.settingsPath.isEmpty) { selectGeneral() }
+    }
+
+    private func selectGeneral() {
+        if model.nav.settingsPath.isEmpty { model.nav.settingsPath = [.settingsPage(.general)] }
+    }
+
+    /// The view a frame of Settings' stack names.
+    private func destination(_ node: NavNode) -> some View {
+        Group {
+            switch node {
+            case .runnerDetail(let runnerID): RunnerDetailView(runnerID: runnerID)
+            case .runnerEngine(let runnerID, let engine): RunnerEnginePage(runnerID: runnerID, engine: engine)
+            case .runnerName(let runnerID):   RunnerNamePage(runnerID: runnerID)
+            // Inline, as the list is: a page pushed from the list inherits that, but
+            // one the sheet opens directly on (the composer's translation tag opens
+            // Sessions) would otherwise get a large title drawn over its first row.
+            case .settingsPage(let page):     SettingsPageView(page: page).navigationBarTitleDisplayMode(.inline)
+            case .accountPool(let poolID):    AccountPoolSettingsPage(poolID: poolID)
+            case .sharedPool(let poolID):     SharedPoolSettingsPage(poolID: poolID)
+            case .providerDetail(let providerID): ProviderDetailSettingsPage(providerID: providerID)
+            // Storage's Trash row (docs/mocks/drive-ios-files-native ⑥), pushed through `AppModel.push`.
+            case .driveTrash:                 DriveTrashPage().navigationBarTitleDisplayMode(.inline)
+            default:                          EmptyView()
+            }
+        }
     }
 
     private var closeButton: some ToolbarContent {
@@ -101,6 +197,8 @@ private struct SettingsPageView: View {
 struct SettingsHomeView: View {
     @Environment(AppModel.self) private var model
     @Environment(\.scenePhase) private var scenePhase
+    /// Set in the two-column sheet, where the list stands beside the page it has selected.
+    @Environment(\.settingsSelection) private var selection
 
     @State private var theme = "system"
     @State private var seeded = false
@@ -119,7 +217,7 @@ struct SettingsHomeView: View {
 
     var body: some View {
         Form {
-            header
+            if selection == nil { header } else { accountRow }
             if alertsAllowed == false { alertsOffCard }
             ForEach(SettingsHome.Group.allCases, id: \.self) { group in
                 if group == .machines {
@@ -146,10 +244,13 @@ struct SettingsHomeView: View {
             deleteAccountSection
         }
         .navigationTitle("Settings")
-        .navigationBarTitleDisplayMode(.inline)
+        // Beside the page the list has no header to stand in for its title, so it says it large.
+        .navigationBarTitleDisplayMode(selection == nil ? .inline : .large)
         .toolbar {
-            ToolbarItem(placement: .principal) {
-                Text("Settings").font(.headline).opacity(headerScrolledAway ? 1 : 0)
+            if selection == nil {
+                ToolbarItem(placement: .principal) {
+                    Text("Settings").font(.headline).opacity(headerScrolledAway ? 1 : 0)
+                }
             }
         }
         // Signing out asks first, in the shape the width calls for (see `ConfirmationStyle`): an alert
@@ -177,8 +278,7 @@ struct SettingsHomeView: View {
         // Changes apply the moment they are made, as settings do on iOS. The write is guarded
         // against the value the account already has, so seeding the picker never writes.
         .onChange(of: theme) { _, value in
-            guard (model.user?.preferences?.theme ?? "system") != value else { return }
-            Task { await model.savePreferences(UpdatePreferencesRequest(theme: value)) }
+            model.saveTheme(value)
         }
         .onAppear(perform: seed)
         // Each row's value is its own read, so they are asked for side by side. The Machines group's count
@@ -239,6 +339,32 @@ struct SettingsHomeView: View {
         .listRowBackground(Color.clear)
     }
 
+    /// The account beside the page (docs/mocks/ipad-settings-split ①): one row, the avatar by the name,
+    /// opening the same edit-profile card, so the settings start where the list does.
+    private var accountRow: some View {
+        Section {
+            Button { editingProfile = true } label: {
+                HStack(spacing: 12) {
+                    AccountAvatar(name: displayName, diameter: 44, font: .title3.weight(.medium))
+                    VStack(alignment: .leading, spacing: 1) {
+                        Text(displayName)
+                            .font(.headline)
+                            .foregroundStyle(Color.primary)
+                            .lineLimit(1)
+                        Text(SettingsCopy.editProfile)
+                            .font(.orbitListSubtitle)
+                            .foregroundStyle(.secondary)
+                    }
+                    Spacer(minLength: 0)
+                }
+                .contentShape(Rectangle())
+            }
+            .buttonStyle(.plain)
+            .accessibilityLabel(SettingsCopy.editProfile)
+            .accessibilityValue(displayName)
+        }
+    }
+
     /// While this device won't show Orbit's alerts at all — the slot ChatGPT gives its upgrade card.
     private var alertsOffCard: some View {
         Section {
@@ -270,7 +396,7 @@ struct SettingsHomeView: View {
                 Text("Dark").tag("dark")
             } label: { label }
         case .providers:
-            NavigationLink(value: NavNode.settingsPage(.providers)) {
+            SettingsLink(NavNode.settingsPage(.providers)) {
                 LabeledContent {
                     if let value = providersValue {
                         // What needs a person is said in amber, as the mock's row says it.
@@ -280,7 +406,7 @@ struct SettingsHomeView: View {
                 } label: { label }
             }
         case .sandboxes:
-            NavigationLink(value: NavNode.settingsPage(.sandboxes)) {
+            SettingsLink(NavNode.settingsPage(.sandboxes)) {
                 LabeledContent {
                     if let value = sandboxesValue {
                         Text(value.text)
@@ -290,7 +416,7 @@ struct SettingsHomeView: View {
             }
         case .general, .notifications, .storage, .profile, .sharedLinks, .accessTokens, .github:
             if let page = SettingsHome.page(row) {
-                NavigationLink(value: NavNode.settingsPage(page)) {
+                SettingsLink(NavNode.settingsPage(page)) {
                     LabeledContent { if let value = value(of: row) { Text(value) } } label: { label }
                 }
             }
@@ -372,7 +498,7 @@ struct SettingsHomeView: View {
     private func seed() {
         guard !seeded else { return }
         seeded = true
-        theme = model.user?.preferences?.theme ?? "system"
+        theme = model.theme
     }
 }
 
@@ -417,7 +543,7 @@ private struct SettingsMachinesSection: View {
             }
             ForEach(RunnerPageFormat.managedFirst(runners?.runners ?? [], managedRunnerID: managedID)) { r in
                 let managed = ManagedRunnerLogic.row(runnerID: r.id, status: status)
-                NavigationLink(value: NavNode.runnerDetail(runnerID: r.id)) {
+                SettingsLink(NavNode.runnerDetail(runnerID: r.id)) {
                     RunnerRow(runner: r, workspaces: runners?.agents(forRunner: r.id) ?? [],
                               latestVersion: runners?.latestVersion, managed: managed,
                               isManaged: RunnerPageFormat.isManaged(r, managedRunnerID: managedID),
@@ -451,6 +577,38 @@ private struct SettingsMachinesSection: View {
         let lists = MachinesAndModelsLists(model)
         let needsYou = lists.attention.filter(\.isMachine).count
         return (SettingsHome.machinesAndModelsValue(needsYou: needsYou, runners: runners.runners), needsYou > 0)
+    }
+}
+
+/// A list row that opens `node`. In the one-column list it is the link that pushes the page, with the
+/// platform's arrow; beside the page (docs/mocks/ipad-settings-split ②) it selects the page instead,
+/// and is filled in the accent colour while that page is the one shown, its words light on the fill.
+private struct SettingsLink<Content: View>: View {
+    @Environment(\.settingsSelection) private var selection
+    @Environment(\.colorScheme) private var colorScheme
+    let node: NavNode
+    let content: Content
+
+    init(_ node: NavNode, @ViewBuilder content: () -> Content) {
+        self.node = node
+        self.content = content()
+    }
+
+    var body: some View {
+        if let selection {
+            let selected = selection.wrappedValue == node
+            Button { selection.wrappedValue = node } label: {
+                content
+                    .frame(maxWidth: .infinity, alignment: .leading)
+                    .contentShape(Rectangle())
+                    .environment(\.colorScheme, selected ? .dark : colorScheme)
+            }
+            .buttonStyle(.plain)
+            .listRowBackground(selected ? Color.accentColor : nil)
+            .accessibilityAddTraits(selected ? .isSelected : [])
+        } else {
+            NavigationLink(value: node) { content }
+        }
     }
 }
 

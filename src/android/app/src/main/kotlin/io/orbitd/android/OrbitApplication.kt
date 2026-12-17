@@ -108,6 +108,7 @@ open class OrbitApplication : Application() {
     override fun onCreate() {
         super.onCreate()
         p06ProcessStart()
+        startUsageAnalytics()
         realtime // Register lifecycle/network callbacks before the first Activity starts.
         // D09 P03: each window's frames, while `log.tag.OrbitPerf` is D; otherwise one property read per Activity callback.
         registerActivityLifecycleCallbacks(io.orbitd.android.perf.WindowFrames)
@@ -142,6 +143,17 @@ open class OrbitApplication : Application() {
             }
         } }
     }
+    /** Google Analytics, when the build carries a measurement ID and an API secret; otherwise nothing is sent. */
+    private fun startUsageAnalytics() {
+        if (BuildConfig.GA_MEASUREMENT_ID.isEmpty() || BuildConfig.GA_API_SECRET.isEmpty()) return
+        val prefs = getSharedPreferences("orbit_analytics", MODE_PRIVATE)
+        val clientId = prefs.getString("client_id", null)
+            ?: java.util.UUID.randomUUID().toString().also { prefs.edit().putString("client_id", it).apply() }
+        io.orbitd.android.core.analytics.UsageAnalytics.sink = io.orbitd.android.core.analytics.MeasurementProtocolSender(
+            BuildConfig.GA_MEASUREMENT_ID, BuildConfig.GA_API_SECRET, clientId, "android", BuildConfig.VERSION_NAME,
+        )
+    }
+
     protected open fun createSession() = AuthSession(
         OkHttpTransport(), AndroidCredentialStore(this), AndroidInstanceStore(this),
         AndroidSessionDataStore(this), BuildConfig.VERSION_NAME,

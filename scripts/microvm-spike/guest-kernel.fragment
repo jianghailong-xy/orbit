@@ -1,0 +1,113 @@
+# Guest kernel options for the Cloud Hypervisor spike (docs/cloud-runner-microvm-spike.md).
+# Merged over x86_64_defconfig + kvm_guest.config by build-kernel.sh; the resolved result is guest-6.12.config.
+
+# Direct kernel boot: Cloud Hypervisor loads vmlinux through its PVH entry point. No modules: everything is built in.
+CONFIG_PVH=y
+CONFIG_HYPERVISOR_GUEST=y
+CONFIG_PARAVIRT=y
+CONFIG_PARAVIRT_SPINLOCKS=y
+CONFIG_KVM_GUEST=y
+# Cloud Hypervisor lists its CPUs in the MADT as x2APIC entries only. Without this the kernel ignores them all and
+# boots with one CPU, however many the VM has (finding 15).
+CONFIG_X86_X2APIC=y
+# CONFIG_MODULES is not set
+CONFIG_IKCONFIG=y
+CONFIG_IKCONFIG_PROC=y
+CONFIG_PRINTK_TIME=y
+CONFIG_DEBUG_INFO_NONE=y
+
+# virtio-pci devices Cloud Hypervisor offers: disks (the erofs root and the vhost-user-blk volume), net (passt over
+# vhost-user), console, balloon with free page reporting, entropy, vsock (the control channel), pmem (erofs DAX trial).
+CONFIG_PCI=y
+CONFIG_PCI_MSI=y
+CONFIG_VIRTIO_MENU=y
+CONFIG_VIRTIO=y
+CONFIG_VIRTIO_PCI=y
+CONFIG_VIRTIO_BLK=y
+CONFIG_VIRTIO_NET=y
+CONFIG_VIRTIO_CONSOLE=y
+CONFIG_VIRTIO_BALLOON=y
+CONFIG_PAGE_REPORTING=y
+CONFIG_BALLOON_COMPACTION=y
+CONFIG_HW_RANDOM=y
+CONFIG_HW_RANDOM_VIRTIO=y
+CONFIG_VSOCKETS=y
+CONFIG_VIRTIO_VSOCKETS=y
+CONFIG_MEMORY_HOTPLUG=y
+CONFIG_MEMORY_HOTREMOVE=y
+CONFIG_ZONE_DEVICE=y
+CONFIG_LIBNVDIMM=y
+CONFIG_BLK_DEV_PMEM=y
+CONFIG_VIRTIO_PMEM=y
+CONFIG_DAX=y
+CONFIG_FS_DAX=y
+CONFIG_SERIAL_8250=y
+CONFIG_SERIAL_8250_CONSOLE=y
+
+# Filesystems: XFS with reflink on the volume, erofs for the read-only root, FUSE (Drive in the guest), tmpfs.
+CONFIG_XFS_FS=y
+CONFIG_XFS_POSIX_ACL=y
+CONFIG_EROFS_FS=y
+CONFIG_EROFS_FS_XATTR=y
+CONFIG_EROFS_FS_POSIX_ACL=y
+CONFIG_EROFS_FS_SECURITY=y
+CONFIG_EROFS_FS_ZIP=y
+CONFIG_FUSE_FS=y
+CONFIG_OVERLAY_FS=y
+CONFIG_TMPFS=y
+CONFIG_TMPFS_POSIX_ACL=y
+CONFIG_TMPFS_XATTR=y
+CONFIG_DEVTMPFS=y
+CONFIG_DEVTMPFS_MOUNT=y
+
+# What the engines' own sandboxes need: user namespaces for bubblewrap (Codex), Landlock and seccomp; cgroup v2
+# with the memory controller for proactive memory.reclaim.
+CONFIG_NAMESPACES=y
+CONFIG_USER_NS=y
+CONFIG_PID_NS=y
+CONFIG_NET_NS=y
+CONFIG_IPC_NS=y
+CONFIG_UTS_NS=y
+CONFIG_CGROUPS=y
+CONFIG_MEMCG=y
+CONFIG_CGROUP_PIDS=y
+CONFIG_CGROUP_FREEZER=y
+CONFIG_CGROUP_SCHED=y
+CONFIG_CPUSETS=y
+CONFIG_SECCOMP=y
+CONFIG_SECCOMP_FILTER=y
+CONFIG_SECURITY=y
+CONFIG_SECURITY_LANDLOCK=y
+CONFIG_SECURITY_YAMA=y
+CONFIG_LSM="landlock,lockdown,yama,integrity,bpf"
+CONFIG_BPF_SYSCALL=y
+
+# The guest's address comes from the kernel command line (ip=); passt gives it no DHCP.
+CONFIG_IP_PNP=y
+# CONFIG_IP_PNP_DHCP is not set
+# CONFIG_IP_PNP_BOOTP is not set
+# CONFIG_IP_PNP_RARP is not set
+
+# As .3's own kernel (Debian 12's 6.1) has them, so that the two runners' kernels differ in nothing that costs a build
+# time: x86_64_defconfig has no transparent huge pages, a 1000 Hz tick and two debugging options, no throttling of
+# background writes (without it a build's reads and log writes queue behind some 240 of them), no hardware CRC32C (XFS
+# checksums its metadata with it) and no BPF JIT (seccomp filters).
+CONFIG_TRANSPARENT_HUGEPAGE=y
+CONFIG_TRANSPARENT_HUGEPAGE_ALWAYS=y
+CONFIG_HZ_250=y
+CONFIG_BLK_WBT=y
+CONFIG_BLK_WBT_MQ=y
+CONFIG_CRYPTO_CRC32C_INTEL=y
+CONFIG_BPF_JIT=y
+# CONFIG_DEBUG_ENTRY is not set
+# CONFIG_DEBUG_STACK_USAGE is not set
+CONFIG_PSI=y
+
+# Hardware a microVM never has.
+# CONFIG_DRM is not set
+# CONFIG_SOUND is not set
+# CONFIG_WIRELESS is not set
+# CONFIG_WLAN is not set
+# CONFIG_USB_SUPPORT is not set
+# CONFIG_ETHERNET is not set
+# CONFIG_AGP is not set

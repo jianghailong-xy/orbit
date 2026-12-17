@@ -152,6 +152,9 @@ jobs:
       - name: Build signed + notarized DMG
         env:
           APPLE_TEAM_ID: ${{ secrets.APPLE_TEAM_ID }}
+          # Google Analytics usage events (OrbitKit UsageAnalytics); both empty keeps analytics off.
+          ORBIT_GA_MEASUREMENT_ID: ${{ vars.GA_MEASUREMENT_ID }}
+          ORBIT_GA_API_SECRET: ${{ secrets.GA_API_SECRET }}
         run: |
           # On a v* tag the tag drives the DMG version; manual runs keep the script default.
           if [ "${GITHUB_REF_TYPE:-}" = "tag" ]; then export VERSION="${GITHUB_REF_NAME#v}"; fi
@@ -204,7 +207,9 @@ jobs:
     name: iOS · TestFlight
     needs: [identity]
     if: (github.event_name == 'push' && github.ref_type == 'tag' && startsWith(github.ref, 'refs/tags/v')) || (github.event_name == 'workflow_dispatch' && (inputs.platform == 'both' || inputs.platform == 'ios'))
-    runs-on: macos-15
+    # App Store Connect requires the iOS 27 SDK from April 2027 (ITMS-90725). macos-15 tops out at
+    # Xcode 26.3 (iOS 26.2 SDK); GitHub's xcode-27 image carries Xcode 27, which latest-stable picks.
+    runs-on: xcode-27
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
@@ -303,6 +308,8 @@ jobs:
         working-directory: src/ios
         env:
           APPLE_TEAM_ID: ${{ secrets.APPLE_TEAM_ID }}
+          ORBIT_GA_MEASUREMENT_ID: ${{ vars.GA_MEASUREMENT_ID }}
+          ORBIT_GA_API_SECRET: ${{ secrets.GA_API_SECRET }}
         run: |
           # On a tag the tag drives the version; a manual dispatch falls back to the newest tag
           # rather than a hardcoded default that silently goes stale.
@@ -329,6 +336,8 @@ jobs:
             ORBIT_SHARE_PROFILE="$SHARE_PROVISION_PROFILE_NAME" \
             MARKETING_VERSION="$MKT" \
             CURRENT_PROJECT_VERSION="$BUILD" \
+            ORBIT_GA_MEASUREMENT_ID="$ORBIT_GA_MEASUREMENT_ID" \
+            ORBIT_GA_API_SECRET="$ORBIT_GA_API_SECRET" \
             archive
 
       # App Store Connect keeps a build's symbols but offers no download, and a rebuild is not
@@ -443,6 +452,9 @@ jobs:
           ORBIT_ANDROID_FIREBASE_PROJECT_ID: ${{ vars.ORBIT_ANDROID_FIREBASE_PROJECT_ID }}
           ORBIT_ANDROID_FIREBASE_SENDER_ID: ${{ vars.ORBIT_ANDROID_FIREBASE_SENDER_ID }}
           ORBIT_ANDROID_FIREBASE_ANDROID_PACKAGE: ${{ vars.ORBIT_ANDROID_FIREBASE_ANDROID_PACKAGE }}
+          # Google Analytics usage events (src/android core UsageAnalytics); both empty keeps analytics off.
+          ORBIT_ANDROID_GA_MEASUREMENT_ID: ${{ vars.GA_MEASUREMENT_ID }}
+          ORBIT_ANDROID_GA_API_SECRET: ${{ secrets.GA_API_SECRET }}
         run: |
           set -euo pipefail
           umask 077

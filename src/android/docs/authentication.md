@@ -202,7 +202,7 @@ Orbit", Email and Password with standing labels (the password can be shown and h
 full-width Sign In capsule that fades while it cannot be pressed, and Continue with Google under
 it. While a field has focus with the keyboard up, the brand folds into one row so the keyboard
 never covers the form. The server is off the page: `orbitd.io` until a sign-in elsewhere is
-remembered; three taps on the logo, or its "Change server" accessibility action, open the Server
+remembered; two taps on the logo, or its "Change server" accessibility action, open the Server
 dialog, which keeps only an address the app would sign in to and offers "Reset to orbitd.io".
 Android differences, on purpose: the Server sheet is an Android dialog; Sign In keeps Material's
 ripple; "Cancel sign in" stays while a sign-in is under way; the Build information link (A02)

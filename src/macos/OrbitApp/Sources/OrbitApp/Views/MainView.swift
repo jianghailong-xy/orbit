@@ -65,42 +65,103 @@ struct MainView: View {
     private var inSettings: Bool { model.selectedSection == .settings || model.selectedSection == .runners }
     #endif
 
+    #if os(iOS)
+    private var iPadSidebarColumn: some View {
+        sidebar
+            // Wide enough that a workspace and its runner both survive: two rows can share a
+            // name ("orbit" on two different runners) and the runner is what tells them apart,
+            // so truncating it costs the only distinguishing text on the row.
+            .navigationSplitViewColumnWidth(min: 260, ideal: 320, max: 360)
+    }
+
+    /// Drive's column while its chat is docked: the window less the sidebar (when it shows) and the Wiki card's width
+    /// with its 8pt gaps, so Drive's card is as wide as the Wiki's.
+    private var driveColumnWidth: CGFloat {
+        let sidebar: CGFloat = columnVisibility == .all ? 320 : 0
+        let card = CGFloat(WikiChatLogic.Column.ideal(Double(windowWidth))) + 16
+        return max(320, windowWidth - sidebar - card - 1)
+    }
+
+    private var iPadDetailColumn: some View {
+        // The page is kept mounted under the task, so the conversation's scroll position and
+        // its live transcript are exactly what closing returns to. Over an active conversation
+        // on a roomy iPad window, the task docks as a trailing column beside the conversation
+        // (`AgentConsoleDetail`) instead of covering it; narrow windows and other pages keep
+        // the overlay here.
+        let dockedTask = iPadTaskSidebarDocked
+        return ZStack {
+            SectionDetail(section: model.selectedSection)
+                .environment(\.iPadTaskSidebarWidth, iPadTaskSidebarWidth)
+                .environment(\.wikiChatBesideShell, true)
+                .orbitPaneBackground()
+                .accessibilityHidden(model.taskOverPageID != nil && !dockedTask)
+            if model.taskOverPageID != nil && !dockedTask { TaskOverPagePanel() }
+        }
+    }
+    #endif
+
     var body: some View {
         @Bindable var model = model
         Group {
             #if os(iOS)
-            NavigationSplitView(columnVisibility: $columnVisibility) {
-                sidebar
-                    // Wide enough that a workspace and its runner both survive: two rows can share a
-                    // name ("orbit" on two different runners) and the runner is what tells them apart,
-                    // so truncating it costs the only distinguishing text on the row.
-                    .navigationSplitViewColumnWidth(min: 260, ideal: 320, max: 360)
-            } content: {
-                SectionContent(section: model.selectedSection)
-                    .orbitPaneBackground()
-                    // The regular-iPad session column carries a visible three-way scope control and
-                    // two-line rows — but SwiftUI reads *this column's own* width for the size class
-                    // the column sees. At the previous 330 ideal it settled near 282pt and reported
-                    // `.compact`, which quietly routed the column through the iPhone layout: large
-                    // title instead of inline, no scope control, iPhone row density. Ask for width
-                    // that clears the regular threshold, and leave SwiftUI free to collapse the split
-                    // when the window narrows.
-                    .navigationSplitViewColumnWidth(min: 320, ideal: 420, max: 480)
-            } detail: {
-                // The page is kept mounted under the task, so the conversation's scroll position and
-                // its live transcript are exactly what closing returns to. Over an active conversation
-                // on a roomy iPad window, the task docks as a trailing column beside the conversation
-                // (`AgentConsoleDetail`) instead of covering it; narrow windows and other pages keep
-                // the overlay here.
-                let dockedTask = iPadTaskSidebarDocked
-                ZStack {
-                    SectionDetail(section: model.selectedSection)
-                        .environment(\.iPadTaskSidebarWidth, iPadTaskSidebarWidth)
-                        .orbitPaneBackground()
-                        .accessibilityHidden(model.taskOverPageID != nil && !dockedTask)
-                    if model.taskOverPageID != nil && !dockedTask { TaskOverPagePanel() }
+            // The wiki chat's card stands beside the whole split view, not inside the page's column, so the page's
+            // toolbar stays over the page and the chat's head is the top of its card (the web's and the Mac's).
+            HStack(spacing: 0) {
+                if model.selectedSection == .drive && !DriveChatDock.docked(model) {
+                    // Drive with its chat folded (or on Trash, Storage) has no middle column: the drive is the page,
+                    // the whole width. Two columns fold the sidebar to `.detailOnly` where three fold it to
+                    // `.doubleColumn`; the binding maps one onto the other so the kept preference is unchanged.
+                    NavigationSplitView(columnVisibility: Binding(
+                        get: { columnVisibility == .all ? .all : .detailOnly },
+                        set: { columnVisibility = $0 == .detailOnly ? .doubleColumn : .all })) {
+                        iPadSidebarColumn
+                    } detail: {
+                        iPadDetailColumn
+                    }
+                } else if model.selectedSection == .drive {
+                    // With its chat open, Drive is the middle column and the chat's card the last, as wide as the
+                    // Wiki's card: the drive's column is sized to leave exactly that, so the drive stays the page and
+                    // its title, search and toolbar end where the card begins. `.balanced` tiles the columns with the
+                    // sidebar folded too: the automatic style overlays them there (portrait), which left the chat
+                    // alone on screen. The drive's minimum lets iPadOS narrow it rather than drop it.
+                    NavigationSplitView(columnVisibility: $columnVisibility) {
+                        iPadSidebarColumn
+                    } content: {
+                        SectionContent(section: model.selectedSection)
+                            .orbitPaneBackground()
+                            .navigationSplitViewColumnWidth(min: 320, ideal: driveColumnWidth, max: driveColumnWidth)
+                    } detail: {
+                        iPadDetailColumn
+                    }
+                    .navigationSplitViewStyle(.balanced)
+                } else {
+                    NavigationSplitView(columnVisibility: $columnVisibility) {
+                        iPadSidebarColumn
+                    } content: {
+                        SectionContent(section: model.selectedSection)
+                            .orbitPaneBackground()
+                            // The regular-iPad session column carries a visible three-way scope control and
+                            // two-line rows — but SwiftUI reads *this column's own* width for the size class
+                            // the column sees. At the previous 330 ideal it settled near 282pt and reported
+                            // `.compact`, which quietly routed the column through the iPhone layout: large
+                            // title instead of inline, no scope control, iPhone row density. Ask for width
+                            // that clears the regular threshold, and leave SwiftUI free to collapse the split
+                            // when the window narrows.
+                            // While Scheduled's chat card is the detail column, the list takes the rest so the
+                            // card keeps the Wiki card's width (`iPadChatCardListWidth`).
+                            .navigationSplitViewColumnWidth(min: 320, ideal: iPadChatCardListWidth ?? 420,
+                                                            max: max(480, iPadChatCardListWidth ?? 0))
+                    } detail: {
+                        iPadDetailColumn
+                    }
+                }
+                if let open = iPadWikiChat {
+                    WikiChatSideCard(chat: open.chat, scope: open.space.id,
+                                     width: CGFloat(WikiChatLogic.Column.ideal(Double(windowWidth))))
+                        .transition(.move(edge: .trailing).combined(with: .opacity))
                 }
             }
+            .animation(.snappy(duration: 0.25), value: iPadWikiChat != nil)
             #else
             // The web's shell (board docs/mocks/macos-web-alignment, Shared foundation): a flat sidebar sitting
             // directly on the grey canvas (not `NavigationSplitView`, which macOS 26 wraps in a floating Liquid Glass
@@ -189,7 +250,7 @@ struct MainView: View {
                         .transition(.opacity)
                 }
 
-                // A Drive video plays over the whole window, as the web's viewer (board drive-mac-video-play, Q2 A).
+                // A Drive file opens over the whole window, as the web's viewer (board drive-mac-video-play, Q2 A).
                 if model.selectedSection == .drive, let drive = model.drive, drive.viewing != nil {
                     DriveFileViewer(model: drive)
                         .ignoresSafeArea()
@@ -459,13 +520,45 @@ struct MainView: View {
         #endif
     }
 
+    #if os(iOS)
+    /// The wiki chat open beside the iPad's page: the Wiki's own host decided it is a column, not a phone's sheet.
+    private var iPadWikiChat: (chat: WikiChatModel, space: WikiSpace)? {
+        guard model.selectedSection == .wiki, let chat = model.wikiChat, chat.presented, !chat.asSheet,
+              let space = model.wiki?.currentSpace,
+              WikiChatLogic.fabShown(settingsOnTop: model.nav.wikiSettingsOnTop, hasSpace: true) else { return nil }
+        return (chat, space)
+    }
+
+    /// The list column's width while Scheduled's chat card is the detail column: the window less the sidebar, when
+    /// shown, and the Wiki card's width, so the cards are as wide. Nil otherwise. Drive has its own split
+    /// (`driveColumnWidth`).
+    private var iPadChatCardListWidth: CGFloat? {
+        let open = model.selectedSection == .scheduled
+            && (model.scheduledChat.map { $0.presented && !$0.asSheet } ?? false)
+        guard open, windowWidth > 0 else { return nil }
+        let sidebar: CGFloat = columnVisibility == .all ? 320 : 0
+        let card = CGFloat(WikiChatLogic.Column.ideal(Double(windowWidth))) + 16   // the card and its 8pt gaps
+        return max(320, windowWidth - sidebar - card - 1)
+    }
+    #endif
+
+    /// A drawer row tapped in portrait folds the sidebar laid over the list. It folds as the shell's
+    /// portrait fold does (`folded`), so it is not saved as the reader's choice and comes back once
+    /// the iPad turns to landscape.
+    private func closeSidebarOverPortrait() {
+        guard portrait, columnVisibility == .all else { return }
+        folded = true
+        columnVisibility = .doubleColumn
+    }
+
     /// The first column. The iPad seats the phone's drawer here — the same rows, counts, state marks
-    /// and New session / Settings bar, so the two are one rail — and it closes nothing, since this
-    /// column stays until its own toggle hides it. macOS keeps its source list.
+    /// and New session / Settings bar, so the two are one rail. In landscape it closes nothing, since
+    /// the column sits beside the list; in portrait it lies over the list a tap just changed, so a
+    /// tap folds it (`closeSidebarOverPortrait`). macOS keeps its source list.
     @ViewBuilder
     private var sidebar: some View {
         #if os(iOS)
-        NavigationDrawer(close: {}, live: true, inSidebarColumn: true)
+        NavigationDrawer(close: closeSidebarOverPortrait, live: true, inSidebarColumn: true)
         #else
         SectionSidebar(onToggleSidebar: toggleMacSidebar)
         #endif
@@ -530,6 +623,7 @@ struct SectionSidebar: View {
     @AppStorage("sidebar.sharedWithMeExpanded") private var sharedWithMeExpanded = true
     /// The workspace whose settings its row's menu opened.
     @State private var editingWorkspace: Agent?
+    @State private var opensAddMachine = false
     /// The Shared with me row whose Leave… is asking first, and why the last leave failed.
     @State private var leavingShared: GuestSessionSummary?
     @State private var leaveFailure: String?
@@ -540,8 +634,12 @@ struct SectionSidebar: View {
     /// The rail has the keyboard: a click on one of its rows gives it, as the source list's did, and then ↑/↓
     /// walk the rows (`step`).
     @FocusState private var railFocused: Bool
+    /// ⌘ is held down: only then do the workspace rows show their ⌘1…⌘9.
+    @State private var commandHeld = false
     /// What was last read from or written to the model, so a re-sync cannot re-run the side effects.
     @State private var applied: SidebarSelection?
+    /// Where the drawn rows sit in the scrolling list, so a selection only scrolls it when its row is out of view.
+    @State private var rowFrames = SidebarRowFrames()
 
     /// The project the session column is showing, in the project list's own spelling of the id (the
     /// spelling the row's tag uses), or nil when no project's sessions page is in the column. A page a
@@ -616,7 +714,9 @@ struct SectionSidebar: View {
                 .padding(.vertical, OrbitTokens.Space.sidebarDividerV)
                 .padding(.horizontal, OrbitTokens.Space.sidebarDividerH)
             ScrollView {
-                VStack(alignment: .leading, spacing: 0) {
+                // Each group's head is held at the top while its rows pass under it, as the web's sticky
+                // `.tp-group-head` is (docs/mocks/sidebar-projects-scroll, 03).
+                LazyVStack(alignment: .leading, spacing: 0, pinnedViews: [.sectionHeaders]) {
                     // New workspace on any machine (docs/mocks/new-workspace-form/02-apple-entry, owner A): the + at the
                     // head's trailing edge, a menu of machines or the one machine's page.
                     SidebarGroup(title: AppSection.agents.title, count: model.agents?.orderedItems.count,
@@ -649,6 +749,8 @@ struct SectionSidebar: View {
                 .padding(.bottom, OrbitTextScale.points(12))
             }
             .scrollIndicators(.never)
+            .coordinateSpace(.named(SidebarRowFrames.space))
+            .onGeometryChange(for: CGFloat.self) { $0.size.height } action: { rowFrames.viewportHeight = $0 }
             .clipped()
             .rememberMacScrollPosition(key: "sidebar")
             }
@@ -663,7 +765,10 @@ struct SectionSidebar: View {
                 return step(press.key == .downArrow ? 1 : -1, through: keyboardOrder, proxy: proxy)
             }
             .onChange(of: modelSelection) { _, now in
-                // Keep a workspace reached by ⌘↑/⌘↓ or ⌘1…⌘9 in view when its row is scrolled off-screen.
+                // Keep a workspace reached by ⌘↑/⌘↓ or ⌘1…⌘9 in view when its row is scrolled off-screen. A row already
+                // in view (one just clicked) leaves the list where it is, as the web's does (`TasksSidePanel`): scrollTo
+                // moved it even then.
+                guard !rowFrames.inView(now) else { return }
                 proxy.scrollTo(now)
             }
             }
@@ -672,6 +777,7 @@ struct SectionSidebar: View {
         // trailing search/collapse controls with the brand below; fullscreen collapses Row 1 into one 52pt row.
         .ignoresSafeArea(.container, edges: .top)
         .background(OrbitTokens.Palette.canvas.ignoresSafeArea())
+        .trackCommandKeyHeld($commandHeld)
         .navigationTitle("Orbit")
         .safeAreaInset(edge: .bottom, spacing: 0) {
             VStack(spacing: 0) {
@@ -681,7 +787,9 @@ struct SectionSidebar: View {
             .background(OrbitTokens.Palette.canvas)
         }
         .sheet(item: $editingWorkspace) { agent in
-            if let agents = model.agents { AgentSettingsSheet(agents: agents, agent: agent) }
+            if let agents = model.agents {
+                AgentSettingsSheet(agents: agents, agent: agent, opensAddMachine: opensAddMachine)
+            }
         }
         // Leave… asks first: it cannot be undone, only its owner inviting you again brings it back.
         .alert(leavingShared.map(SharedWithMe.leaveTitle) ?? "", isPresented: Binding(
@@ -775,7 +883,7 @@ struct SectionSidebar: View {
                 .accessibilityHidden(row.waiting == 0)
                 .accessibilityLabel("\(row.waiting) waiting on you")
         }
-        .sidebarRow(tag, selection: $selection)
+        .sidebarRow(tag, selection: $selection, frames: rowFrames)
         .accessibilityIdentifier("sidebar-\(row.section.rawValue)")
     }
 
@@ -788,7 +896,7 @@ struct SectionSidebar: View {
             Spacer(minLength: 0)
         }
         .padding(.leading, OrbitTextScale.points(14))
-        .sidebarRow(tag, selection: $selection)
+        .sidebarRow(tag, selection: $selection, frames: rowFrames)
         .accessibilityIdentifier("sidebar-drive-\(place.rawValue)")
     }
 
@@ -803,7 +911,7 @@ struct SectionSidebar: View {
             next = delta > 0 ? 0 : order.count - 1
         }
         selection = order[next]
-        proxy.scrollTo(order[next])
+        if !rowFrames.inView(order[next]) { proxy.scrollTo(order[next]) }
         return .handled
     }
 
@@ -819,7 +927,7 @@ struct SectionSidebar: View {
 
     /// The Workspaces one line each, in the web's global workspace order, then a Set up row per machine
     /// with no workspace. One flat ForEach over `AgentListLogic.sidebarRows`, one view per row. Each row shows
-    /// its ⌘1…⌘9 the whole time, as the web's rail shows its shortcut hints (owner ruling 4: the Mac's real ones).
+    /// its ⌘1…⌘9 only while ⌘ is held, so the hints are there when reaching for one and out of the way otherwise.
     private func workspaceRows(shortcutIndex: [String: Int]) -> some View {
         let agents = model.agents
         // The runner is named always on a row whose name another workspace also has ("orbit" on two
@@ -842,19 +950,19 @@ struct SectionSidebar: View {
                     diskHeld: model.diskHeldWorkspaceIDs.contains(agent.id),
                     waiting: model.agentNeedsYou[agent.id] ?? 0,
                     capacityHeld: model.capacityHeldByWorkspace[agent.id] ?? 0,
-                    shortcut: shortcutIndex[agent.id],
-                    runnerOnHover: !sharedNames.contains(agent.name)
+                    shortcut: commandHeld ? shortcutIndex[agent.id] : nil,
+                    runnerOnHover: !sharedNames.contains(agent.name),
+                    // What the two-line row used to say under the name: what its next session starts on, and where.
+                    hint: SessionProviderChoices.engineVia(engine: agent.defaultEngine(configured: configured),
+                                                           provider: agent.defaultProvider,
+                                                           configured: configured)
+                        + (agent.workDir.map { " · \($0)" } ?? "")
                 )
-                // What the two-line row used to say under the name: what its next session starts on, and where.
-                .help(SessionProviderChoices.engineVia(engine: agent.defaultEngine(configured: configured),
-                                                       provider: agent.defaultProvider,
-                                                       configured: configured)
-                      + (agent.workDir.map { " · \($0)" } ?? ""))
-                .sidebarRow(.agent(agent.id), selection: $selection)
+                .sidebarRow(.agent(agent.id), selection: $selection, frames: rowFrames)
                 .contextMenu { workspaceMenu(agent) }
             case .setUp(let machine):
                 setUpRow(machine, separates: machine.isManaged && (agents?.machinesToSetUp.count ?? 0) > 1)
-                    .sidebarRow(.machine(machine.id), selection: $selection)
+                    .sidebarRow(.machine(machine.id), selection: $selection, frames: rowFrames)
             case .placeholder:
                 Text(emptyWorkspacesText("No workspaces"))
                     .font(.orbitLabel).foregroundStyle(.secondary)
@@ -864,22 +972,31 @@ struct SectionSidebar: View {
         }
     }
 
-    /// A workspace row's right-click menu (docs/mocks/macos-sidebar, 01, owner 2026-11-12): a session in
-    /// it, its list, its settings, its folder's path, and the machine it runs on.
-    @ViewBuilder
+    /// A workspace row's right-click menu (docs/mocks/workspace-row-menu).
     private func workspaceMenu(_ agent: Agent) -> some View {
-        Button("New Session") {
-            openWorkspace(agent.id)
-            model.newSessionInCurrentAgent()
-        }
-        Button("Open Sessions") { openWorkspace(agent.id) }
-        Divider()
-        Button("Workspace Settings…") { editingWorkspace = agent }
-        if let path = agent.workDir {
-            Button("Copy Path") { PlatformPasteboard.copyString(path) }
-        }
-        if let runnerID = agent.runnerId {
-            Button("Show Machine") { model.route(to: .runner(runnerID)) }
+        ForEach(WorkspaceRowMenuItem.items(for: agent, managedStatus: model.managedRunner?.status), id: \.self) { item in
+            switch item {
+            case .wakeMachine:
+                Button("Wake Machine") { Task { await model.managedRunner?.wake(for: agent) } }
+                    .disabled(model.managedRunner?.acting == true)
+            case .newSession:
+                Button("New Session") {
+                    openWorkspace(agent.id)
+                    model.newSessionInCurrentAgent()
+                }
+            case .divider:
+                Divider()
+            case .addMachine:
+                Button("Add Machine…") {
+                    opensAddMachine = true
+                    editingWorkspace = agent
+                }
+            case .settings:
+                Button("Settings…") {
+                    opensAddMachine = false
+                    editingWorkspace = agent
+                }
+            }
         }
     }
 
@@ -917,7 +1034,7 @@ struct SectionSidebar: View {
                 NeedsYouCountCapsule(count: row.needsYou)
             }
         }
-        .sidebarRow(.project(row.id), selection: $selection)
+        .sidebarRow(.project(row.id), selection: $selection, frames: rowFrames)
     }
 }
 
@@ -1317,7 +1434,8 @@ private struct MacPulsingDotView: NSViewRepresentable {
 
 /// A sidebar group (`.tp-group`): its head — the name, how many, a caret on hover — and its rows, folded by a
 /// click on the head as the web's are. The first group sits right under the fixed rows' line; each later one is set
-/// off from the group above by the web's transparent `.tp-divider` (8 + 1 + 8 pt).
+/// off from the group above by the web's transparent `.tp-divider` (8 + 1 + 8 pt). The head is a section header, so
+/// the rail's pinned stack holds it at the top while the group's rows scroll under it; the gap stays outside it.
 private struct SidebarGroup<Rows: View, Trailing: View>: View {
     let title: String
     let count: Int?
@@ -1328,7 +1446,15 @@ private struct SidebarGroup<Rows: View, Trailing: View>: View {
     @State private var hovering = false
 
     var body: some View {
-        VStack(alignment: .leading, spacing: 0) {
+        if !first {
+            Color.clear.frame(height: OrbitTokens.Space.sidebarDividerV * 2 + 1)
+        }
+        Section {
+            if expanded {
+                VStack(spacing: 0) { rows }
+                    .padding(.horizontal, OrbitTokens.Space.sidebarInset)
+            }
+        } header: {
             HStack(spacing: OrbitTextScale.points(8)) {
                 Text(title)
                     .font(.orbitSidebarGroup)
@@ -1353,12 +1479,10 @@ private struct SidebarGroup<Rows: View, Trailing: View>: View {
             .onTapGesture { expanded.toggle() }
             .onHover { hovering = $0 }
             .accessibilityAddTraits(.isHeader)
-            if expanded {
-                VStack(spacing: 0) { rows }
-            }
+            // The canvas under a held head, so the rows passing beneath it do not show through (`.tp-group-head`).
+            .background(OrbitTokens.Palette.canvas)
+            .padding(.horizontal, OrbitTokens.Space.sidebarInset)
         }
-        .padding(.horizontal, OrbitTokens.Space.sidebarInset)
-        .padding(.top, first ? 0 : OrbitTokens.Space.sidebarDividerV * 2 + 1)
     }
 }
 
@@ -1388,10 +1512,35 @@ private struct SidebarRowChrome: ViewModifier {
 }
 
 private extension View {
-    /// A sidebar row that selects `tag`, found by it when ↑/↓ scroll it into view.
-    func sidebarRow(_ tag: SidebarSelection, selection: Binding<SidebarSelection?>) -> some View {
+    /// A sidebar row that selects `tag`, found by it when ↑/↓ scroll it into view. What the scroll finds reaches one
+    /// group head above the row, so a row brought in from above lands under its group's held head, not beneath it,
+    /// as the web's list allows for the head (`TasksSidePanel`'s scroll into view).
+    func sidebarRow(_ tag: SidebarSelection, selection: Binding<SidebarSelection?>, frames: SidebarRowFrames) -> some View {
         modifier(SidebarRowChrome(selected: selection.wrappedValue == tag) { selection.wrappedValue = tag })
-            .id(tag)
+            .onGeometryChange(for: CGRect.self) { $0.frame(in: .named(SidebarRowFrames.space)) } action: { frames.rows[tag] = $0 }
+            .onDisappear { frames.rows[tag] = nil }
+            .background(
+                Color.clear
+                    .id(tag)
+                    .padding(.top, -OrbitTokens.Sidebar.groupHeadHeight)
+                    .allowsHitTesting(false)
+            )
+    }
+}
+
+/// Where each drawn row sits in the rail's scrolling list, and how tall the list is. A plain reference, not observed:
+/// the frames change on every scroll and nothing draws from them.
+@MainActor
+final class SidebarRowFrames {
+    nonisolated static let space = "sidebar-scroll"
+    var rows: [SidebarSelection: CGRect] = [:]
+    var viewportHeight: CGFloat = 0
+
+    /// The row is wholly in view: below its group's held head and above the list's bottom edge. A row not drawn
+    /// (scrolled far off, or outside the list) is not.
+    func inView(_ tag: SidebarSelection) -> Bool {
+        guard let frame = rows[tag], viewportHeight > 0 else { return false }
+        return frame.minY >= OrbitTokens.Sidebar.groupHeadHeight - 0.5 && frame.maxY <= viewportHeight + 0.5
     }
 }
 
@@ -1447,7 +1596,43 @@ extension SectionSidebar {
             Button(SharedWithMe.leave, role: .destructive) { leavingShared = session }
         }
         .padding(.vertical, OrbitTextScale.points(6))
-        .sidebarRow(.guestSession(session.id), selection: $selection)
+        .sidebarRow(.guestSession(session.id), selection: $selection, frames: rowFrames)
+    }
+}
+
+/// Keeps `held` true while ⌘ is down in this app. A flag change seen while active sets it; leaving the
+/// app clears it, since the ⌘ of a ⌘Tab is released where this app no longer hears it.
+private struct CommandKeyHeldTracker: ViewModifier {
+    @Binding var held: Bool
+    @State private var monitor: Any?
+
+    func body(content: Content) -> some View {
+        content
+            .onAppear {
+                held = NSEvent.modifierFlags.contains(.command)
+                guard monitor == nil else { return }
+                monitor = NSEvent.addLocalMonitorForEvents(matching: .flagsChanged) { event in
+                    MainActor.assumeIsolated {
+                        let now = event.modifierFlags.contains(.command)
+                        if now != held { held = now }
+                    }
+                    return event
+                }
+            }
+            .onDisappear {
+                if let monitor { NSEvent.removeMonitor(monitor) }
+                monitor = nil
+                held = false
+            }
+            .onReceive(NotificationCenter.default.publisher(for: NSApplication.didResignActiveNotification)) { _ in
+                held = false
+            }
+    }
+}
+
+extension View {
+    func trackCommandKeyHeld(_ held: Binding<Bool>) -> some View {
+        modifier(CommandKeyHeldTracker(held: held))
     }
 }
 #endif
@@ -1469,7 +1654,7 @@ struct AccountFooter: View {
         HStack(spacing: 0) {
             OrbitMenu(side: .top, align: .leading, minWidth: 280, maxWidth: 280, itemMinHeight: 44) {
                 let profile = AccountMenuLogic.profile(user: model.user)
-                let theme = AccountMenuLogic.currentTheme(model.user?.preferences)
+                let theme = AccountMenuLogic.ThemeChoice(rawValue: model.theme) ?? .system
                 let runnerRows = model.agents?.runnerRows ?? []
                 let runners = runnerRows.isEmpty ? (model.runners?.runners ?? []) : runnerRows
                 let managedID = model.managedRunner?.display == nil ? nil : model.managedRunner?.status?.runnerId
@@ -1509,8 +1694,7 @@ struct AccountFooter: View {
                                 checked: option == theme,
                                 iconInLabel: true
                             ) {
-                                guard option != theme else { return }
-                                Task { await model.savePreferences(UpdatePreferencesRequest(theme: option.rawValue)) }
+                                model.saveTheme(option.rawValue)
                             }
                         }
                     }
@@ -1658,6 +1842,9 @@ struct MacPagePanel: View {
     @State private var panelWidth: CGFloat = 0
     /// Width of the right-hand Project Sessions panel, persisted across launches (web `orbit.projectColWidth`).
     @AppStorage("orbit.projectColWidth") private var projectColWidth: Double = 320
+    /// Width of the Session settings column, kept apart from the project column's (web `ss-column`:
+    /// 320–560, 380 at first; docs/mocks/session-settings-column B).
+    @AppStorage("orbit.sessionSettingsWidth") private var sessionSettingsWidth: Double = 380
     /// Dragged width of the docked Task right sidebar, persisted across launches (web `orbit.taskDetailWidth`).
     /// `0` means untouched: use the responsive `TaskRunSidebarLayout.macSidebarWidth` default.
     @AppStorage("orbit.taskDetailWidth") private var taskDetailWidth: Double = 0
@@ -1731,6 +1918,16 @@ struct MacPagePanel: View {
                         model.updateMacProjectColumnLayout(detailWidth: detailWidth, columnWidth: Double(next))
                     }
                 })
+    }
+
+    private var sessionSettingsRange: ClosedRange<CGFloat> {
+        320...max(320, min(560, projectColRange.upperBound))
+    }
+
+    private var sessionSettingsWidthBinding: Binding<CGFloat> {
+        Binding(get: { min(max(OrbitTextScale.points(CGFloat(sessionSettingsWidth)), sessionSettingsRange.lowerBound),
+                           sessionSettingsRange.upperBound) },
+                set: { next in sessionSettingsWidth = Double(next / OrbitTextScale.shared.factor) })
     }
 
     private var taskSidebarRange: ClosedRange<CGFloat> {
@@ -1896,6 +2093,15 @@ struct MacPagePanel: View {
             ? model.macProjectColumnAddress : nil
         let overlayProjectAddress: SessionProjectAddress? = (showsProjectColumnHost && !dockedTask && !overlayTask && model.macProjectColumnOverlay)
             ? model.macProjectColumnAddress : nil
+        // Session settings take the project column's slot (docs/mocks/session-settings-column ⑤), beside the
+        // conversation when it keeps its 480 beside them, else over its right edge (⑥), as the project column does.
+        let settingsID: String? = (showsProjectColumnHost && openFilePreview == nil && !dockedTask && !overlayTask)
+            ? model.macSessionSettingsID : nil
+        let settingsMeasured = overlayDetailWidth ?? CGFloat(model.macProjectColumnLastDetailWidth ?? 0)
+        let settingsCrowd = settingsMeasured > 0
+            && settingsMeasured - sessionSettingsWidthBinding.wrappedValue - 1 < CGFloat(SessionProjectSheet.minConversationWidthForColumn)
+        let dockedSettingsID = settingsCrowd ? nil : settingsID
+        let overlaySettingsID = settingsCrowd ? settingsID : nil
         let filePreviewBack: FilePreviewBackTarget? = (showsProjectColumnHost && openFilePreview != nil && model.macProjectColumnAddress != nil)
             ? FilePreviewBackTarget(label: model.macProjectColumnTitle, onBack: { model.closeMacFilePreview() })
             : nil
@@ -1925,6 +2131,7 @@ struct MacPagePanel: View {
         let hasRightSidebarOverlay = overlayFilePreview
             || overlayTask
             || overlayProjectAddress != nil
+            || overlaySettingsID != nil
             || wikiChatPlacement == .overlay
             || scheduledChatPlacement == .overlay
             || driveChatPlacement == .overlay
@@ -2029,11 +2236,15 @@ struct MacPagePanel: View {
                                       radius: panelRadius) {
                     TaskOverPagePanel(docked: true, hereSessionID: model.selectedAgentSessionID)
                 }
+            } else if let id = dockedSettingsID {
+                MacRightSidebarDocked(sizing: .resizable(width: sessionSettingsWidthBinding, range: sessionSettingsRange),
+                                      radius: panelRadius) {
+                    SessionSettingsColumn(sessionID: id)
+                }
             } else if openFilePreview == nil, let address = dockedProjectAddress {
                 MacRightSidebarDocked(sizing: .resizable(width: projectColWidthBinding, range: projectColRange),
                                       radius: panelRadius) {
-                    SessionProjectPage(address: address, rowNavigation: .selection,
-                                       onClose: { model.setMacProjectColumnFolded(true) })
+                    SessionProjectPage(address: address, rowNavigation: .selection)
                 }
             } else if let open = wikiChatOpen, wikiChatPlacement == .docked {
                 MacRightSidebarDocked(sizing: .resizable(width: wikiChatWidthBinding, range: wikiChatRange),
@@ -2046,23 +2257,11 @@ struct MacPagePanel: View {
                     WikiChatPanel(chat: chat, scope: ScheduledChatLogic.scope, compact: false)
                         .accessibilityIdentifier("scheduled-chat-panel")
                 }
-            } else if driveRoot, let drive = model.drive {
-                if let chat = driveChatOpen, driveChatPlacement == .docked {
-                    if !DriveChatLogic.detailsOverlay(chatOpen: true, windowWidth: Double(chat.windowWidth)),
-                       drive.selection.count == 1 {
-                        MacRightSidebarDocked(sizing: .fixed(280), radius: panelRadius) {
-                            DriveDetailColumn()
-                        }
-                    }
-                    MacRightSidebarDocked(sizing: .resizable(width: driveChatWidthBinding, range: driveChatRange),
-                                          radius: panelRadius) {
-                        WikiChatPanel(chat: chat, scope: DriveChatLogic.scope, compact: false)
-                            .accessibilityIdentifier("drive-chat-panel")
-                    }
-                } else if driveChatOpen == nil, drive.selection.count == 1 {
-                    MacRightSidebarDocked(sizing: .fixed(280), radius: panelRadius) {
-                        DriveDetailColumn()
-                    }
+            } else if driveRoot, let chat = driveChatOpen, driveChatPlacement == .docked {
+                MacRightSidebarDocked(sizing: .resizable(width: driveChatWidthBinding, range: driveChatRange),
+                                      radius: panelRadius) {
+                    WikiChatPanel(chat: chat, scope: DriveChatLogic.scope, compact: false)
+                        .accessibilityIdentifier("drive-chat-panel")
                 }
             }
         }
@@ -2091,6 +2290,15 @@ struct MacPagePanel: View {
                 MacRightSidebarOverlay(width: taskPanelWidth, radius: panelRadius,
                                        onDismiss: { model.closeTaskOverPageFromUser(inSessionID: hereSessionID) }) {
                     TaskOverPagePanel()
+                }
+            } else if let id = overlaySettingsID {
+                let overlayWidth = CGFloat(MacRightSidebarLayout.overlayWidth(
+                    desired: Double(sessionSettingsWidthBinding.wrappedValue),
+                    minWidth: 240,
+                    availableWidth: Double(settingsMeasured)))
+                MacRightSidebarOverlay(width: overlayWidth, radius: panelRadius,
+                                       onDismiss: { model.closeMacSessionSettings() }) {
+                    SessionSettingsColumn(sessionID: id)
                 }
             } else if openFilePreview == nil, let address = overlayProjectAddress {
                 let measuredWidth = overlayDetailWidth ?? CGFloat(model.macProjectColumnLastDetailWidth ?? 0)
@@ -2169,6 +2377,8 @@ struct MacPagePanel: View {
         .onExitCommand {
             if openFilePreview != nil {
                 model.closeMacFilePreview()
+            } else if settingsID != nil {
+                model.closeMacSessionSettings()
             } else if showsProjectColumnHost, !dockedTask, !overlayTask, model.macProjectColumnAddress != nil {
                 model.setMacProjectColumnFolded(true)
             }
@@ -2178,6 +2388,12 @@ struct MacPagePanel: View {
         .onChange(of: model.selectedSection) { _, _ in model.closeMacFilePreview() }
         .onChange(of: model.composingAgentSession) { _, composing in if composing { model.closeMacFilePreview() } }
         .onChange(of: model.guestSessionID) { _, _ in model.closeMacFilePreview() }
+        .onChange(of: model.macSessionSettingsID != nil) { _, open in
+            // The column's dock-or-float choice reads the measured width, which only a floating column keeps.
+            if open, let last = model.macProjectColumnLastDetailWidth, last > 0 {
+                if overlayDetailWidth != CGFloat(last) { overlayDetailWidth = CGFloat(last) }
+            }
+        }
         .onChange(of: model.macFilePreview?.key) { _, key in
             if key != nil, let last = model.macProjectColumnLastDetailWidth, last > 0 {
                 let measured = CGFloat(last)
@@ -2253,7 +2469,7 @@ struct MacPagePanel: View {
     private func applyDetailWidth(_ detailWidth: CGFloat) {
         model.updateMacProjectColumnLayout(detailWidth: Double(detailWidth),
                                            columnWidth: Double(projectColWidthBinding.wrappedValue))
-        if model.macProjectColumnOverlay || model.macFilePreview != nil {
+        if model.macProjectColumnOverlay || model.macFilePreview != nil || model.macSessionSettingsID != nil {
             if overlayDetailWidth != detailWidth { overlayDetailWidth = detailWidth }
         } else if overlayDetailWidth != nil {
             overlayDetailWidth = nil
@@ -2493,11 +2709,8 @@ struct SectionContent: View {
             #if os(macOS)
             DriveContentColumn()
             #else
-            // The iPad's column is the phone's pages, on the section's stack (documents board 01-ios).
-            NavigationStack(path: Bindable(model).nav.path) {
-                DriveFolderPage(folderID: nil, name: DriveLogic.title)
-                    .navigationDestination(for: NavNode.self) { node in DriveDestination(node: node) }
-            }
+            // With its chat docked the iPad's Drive is the middle column (`MainView`), the chat the detail.
+            DriveStack()
             #endif
         case .scheduled:
             // The phone's drawer and the iPad's sidebar open the phone's page; the Mac's source list opens the web
@@ -2524,6 +2737,9 @@ struct SectionContent: View {
 /// Right column: detail for the selection. Each section shows its own detail; single-pane
 /// sections fall through to a neutral placeholder.
 struct SectionDetail: View {
+    #if os(iOS)
+    @Environment(AppModel.self) private var model
+    #endif
     let section: AppSection
 
     var body: some View {
@@ -2535,10 +2751,18 @@ struct SectionDetail: View {
         case .wiki:
             WikiDetailPane().wikiChatHost()   // the chat's third column beside the page (wiki-chat design §9)
         case .drive:
-            // The Drive chat's third column, open by default (board drive-chat 02 ① ②); folded away, the inspector
-            // beside the list on a Mac (board 03-mac ①), Trash's summary or Storage's rankings, and the iPad's empty
-            // Drive, each with the round button.
+            // The Drive chat's third column on a Mac, open by default (board drive-chat 02 ① ②); a Mac's files page
+            // has no column but the chat.
+            #if os(macOS)
             DriveChatColumn()
+            #else
+            // The iPad's Drive: the chat's column while it is docked, else the drive itself, the whole width.
+            if DriveChatDock.docked(model) {
+                DriveChatDockedColumn()
+            } else {
+                DriveStack()
+            }
+            #endif
         case .scheduled:
             #if os(iOS)
             // The detail is the page's own bottom panel; the chat, while open, is this column (board scheduled-chat

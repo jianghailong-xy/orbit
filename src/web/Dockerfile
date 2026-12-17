@@ -27,6 +27,9 @@ RUN npm run build -w @orbit/shared
 # here, after npm ci and the shared build, so changing it only rebuilds the web bundle.
 ARG PUBLIC_ORIGIN
 ENV PUBLIC_ORIGIN=$PUBLIC_ORIGIN
+# Google Analytics 4 measurement ID (src/web/src/lib/analytics.ts); empty sends nothing to Google.
+ARG GA_MEASUREMENT_ID
+ENV GA_MEASUREMENT_ID=$GA_MEASUREMENT_ID
 RUN npm run build -w @orbit/web
 
 # ───────────────────────── runner binaries (Go, static) ─────────────────────────
@@ -89,7 +92,16 @@ FROM ${PREVIOUS_RELEASE_IMAGE} AS previous-release
 # ──────────────────────────────── runtime ────────────────────────────────
 FROM nginx:alpine AS runtime
 ARG PUBLIC_ORIGIN
+ARG GA_MEASUREMENT_ID
 COPY src/web/nginx.conf /etc/nginx/conf.d/default.conf
+# With a measurement ID the bundle loads gtag.js, so the pages' Content-Security-Policy lets Google's tag
+# script and its collection hosts in. Without one the policy stays 'self'-only, as nginx.conf writes it.
+RUN if [ -n "$GA_MEASUREMENT_ID" ]; then \
+      sed -i \
+        -e "s|script-src 'self';|script-src 'self' https://www.googletagmanager.com;|g" \
+        -e "s|connect-src 'self' blob:;|connect-src 'self' blob: https://*.google-analytics.com https://*.analytics.google.com https://www.googletagmanager.com;|g" \
+        /etc/nginx/conf.d/default.conf; \
+    fi
 COPY --from=build /app/src/web/dist /usr/share/nginx/html
 # The App Link and Associated Domains files (nginx.conf `/.well-known/`), copied as they are.
 COPY src/web/well-known /usr/share/nginx/html/.well-known

@@ -1,59 +1,121 @@
 import SwiftUI
 import OrbitKit
 
-// A session's Settings (docs/mocks/session-settings native.html ①–④), opened from the session's ⋯
-// menu (iPhone/iPad) or the window toolbar (Mac): Session, Environment, Notifications and Info in one
-// grouped form, with Done, and the Variables page pushed from Environment. Every change saves at once
-// (`SessionSettingsModel`); nothing the composer already offers is here.
+// A session's Settings (docs/mocks/session-settings native.html ①–④): Session, Environment, Notifications
+// and Info in one grouped form. The iPhone and iPad open it from the session's ⋯ menu as a sheet, with Done
+// and the Variables page pushed from Environment; the Mac opens it from the conversation's title or ⋯ as a
+// column beside the conversation, as the web does (docs/mocks/session-settings-column). Every change saves
+// at once (`SessionSettingsModel`); nothing the composer already offers is here.
 
 private enum SessionSettingsRoute: Hashable { case variables }
 
 struct SessionSettingsSheet: View {
-    @Environment(AppModel.self) private var app
     @Environment(\.dismiss) private var dismiss
-    let sessionID: String
     @State private var model: SessionSettingsModel
-    @State private var tagging: Session?
-    @State private var confirmTurnOff = false
 
     init(sessionID: String, api: SessionSettingsAPI) {
-        self.sessionID = sessionID
         _model = State(initialValue: SessionSettingsModel(sessionID: sessionID, api: api))
     }
 
     /// For a sheet whose model is already filled in (the evidence probe's fixture).
     init(model: SessionSettingsModel) {
-        self.sessionID = model.sessionID
         _model = State(initialValue: model)
     }
 
-    private var session: Session? { app.session(id: sessionID) }
-
     var body: some View {
         NavigationStack {
-            Form {
-                sessionSection
-                environmentSection
-                notificationsSection
-                infoSection
-            }
-            .formStyle(.grouped)
-            .navigationTitle(SessionSettingsPanel.title)
-            #if os(iOS)
-            .navigationBarTitleDisplayMode(.inline)
-            #endif
-            .toolbar {
-                ToolbarItem(placement: .confirmationAction) {
-                    Button(SessionSettingsPanel.done) { dismiss() }
+            SessionSettingsForm(model: model, column: false)
+                .navigationTitle(SessionSettingsPanel.title)
+                #if os(iOS)
+                .navigationBarTitleDisplayMode(.inline)
+                #endif
+                .toolbar {
+                    ToolbarItem(placement: .confirmationAction) {
+                        Button(SessionSettingsPanel.done) { dismiss() }
+                    }
                 }
-            }
-            .navigationDestination(for: SessionSettingsRoute.self) { _ in
-                SessionVariablesPage(model: model)
-            }
+                .navigationDestination(for: SessionSettingsRoute.self) { _ in
+                    SessionVariablesPage(model: model)
+                }
         }
         #if os(macOS)
         .frame(minWidth: 480, idealWidth: 520, minHeight: 600, idealHeight: 720)
         #endif
+    }
+}
+
+#if os(macOS)
+/// The Mac's Session settings: a column beside the conversation, in the project column's slot, as the
+/// web's (docs/mocks/session-settings-column) — opened from the title or ⋯ Settings…, closed with × or
+/// Esc, the conversation readable and live beside it. Over the web's sheet it adds the session's Name.
+struct SessionSettingsColumn: View {
+    @Environment(AppModel.self) private var app
+    let sessionID: String
+    /// What the column reads and writes through; nil is the server's (`APIClient`). The evidence shots pass a fixture.
+    var api: SessionSettingsAPI? = nil
+
+    var body: some View {
+        VStack(spacing: 0) {
+            HStack(spacing: 8) {
+                Text(SessionSettingsPanel.columnTitle)
+                    .font(.orbitHeader)
+                    .foregroundStyle(OrbitTokens.Palette.text1)
+                    .accessibilityAddTraits(.isHeader)
+                Spacer()
+                Button { app.closeMacSessionSettings() } label: {
+                    Image(systemName: "xmark").font(.orbitLabel).frame(width: 28, height: 28).contentShape(Rectangle())
+                }
+                .buttonStyle(.plain)
+                .foregroundStyle(.secondary)
+                .accessibilityLabel(SessionSettingsPanel.close)
+            }
+            .padding(.leading, 20).padding(.trailing, 12).padding(.vertical, 12)
+            Divider()
+            // One model per session: switching conversations reads the new one's settings afresh.
+            if let api {
+                SessionSettingsColumnBody(sessionID: sessionID, api: api).id(sessionID)
+            } else if let baseURL = app.baseURL {
+                SessionSettingsColumnBody(sessionID: sessionID,
+                                          api: APIClient(baseURL: baseURL, tokenStore: app.tokenStore))
+                    .id(sessionID)
+            }
+        }
+    }
+}
+
+private struct SessionSettingsColumnBody: View {
+    @State private var model: SessionSettingsModel
+
+    init(sessionID: String, api: SessionSettingsAPI) {
+        _model = State(initialValue: SessionSettingsModel(sessionID: sessionID, api: api))
+    }
+
+    var body: some View { SessionSettingsForm(model: model, column: true) }
+}
+#endif
+
+/// Session, Environment, Notifications and Info, which the phone's sheet and the Mac's column share.
+/// The column (`column`) reads as the web's does: the session's Name first, a hint under the rows the web
+/// explains, and the variables listed and edited in place rather than on a page of their own.
+struct SessionSettingsForm: View {
+    @Environment(AppModel.self) private var app
+    let model: SessionSettingsModel
+    let column: Bool
+    @State private var tagging: Session?
+    @State private var confirmTurnOff = false
+    @State private var addingVariable = false
+
+    private var sessionID: String { model.sessionID }
+    private var session: Session? { app.session(id: sessionID) }
+
+    var body: some View {
+        Form {
+            sessionSection
+            environmentSection
+            notificationsSection
+            infoSection
+        }
+        .formStyle(.grouped)
         .task {
             model.turnRunning = session?.isGenerating ?? false
             if model.settings == nil { await model.load() }
@@ -76,23 +138,26 @@ struct SessionSettingsSheet: View {
 
     private var sessionSection: some View {
         Section(SessionSettingsPanel.sessionGroup) {
+            #if os(macOS)
+            if column { SessionNameField(sessionID: sessionID) }
+            #endif
             VStack(alignment: .leading, spacing: 8) {
                 Text(SessionSettingsPanel.labels)
                 ScrollView(.horizontal, showsIndicators: false) {
                     HStack(spacing: 6) {
                         ForEach(session?.tags ?? []) { tag in labelChip(tag) }
-                        Button {
-                            tagging = session
-                        } label: {
-                            Label(SessionSettingsPanel.addLabel, systemImage: "plus")
-                                .font(.orbitLabel)
-                                .padding(.horizontal, 10).padding(.vertical, 4)
-                                .overlay(Capsule().strokeBorder(Color.secondary.opacity(0.4),
-                                                                style: StrokeStyle(lineWidth: 1, dash: [3])))
+                        if column {
+                            addLabelMenu
+                        } else {
+                            Button {
+                                tagging = session
+                            } label: {
+                                addLabelChip
+                            }
+                            .buttonStyle(.plain)
+                            .foregroundStyle(.secondary)
+                            .disabled(session == nil)
                         }
-                        .buttonStyle(.plain)
-                        .foregroundStyle(.secondary)
-                        .disabled(session == nil)
                     }
                 }
             }
@@ -127,6 +192,37 @@ struct SessionSettingsSheet: View {
         }
     }
 
+    private var addLabelChip: some View {
+        Label(SessionSettingsPanel.addLabel, systemImage: "plus")
+            .font(.orbitLabel)
+            .padding(.horizontal, 10).padding(.vertical, 4)
+            .overlay(Capsule().strokeBorder(Color.secondary.opacity(0.4),
+                                            style: StrokeStyle(lineWidth: 1, dash: [3])))
+    }
+
+    /// The column's + Add: the owner's labels this session doesn't carry, picked from a menu as on the web.
+    private var addLabelMenu: some View {
+        let carried = Set((session?.tags ?? []).map(\.id))
+        let addable = app.sessionTags.filter { !carried.contains($0.id) }
+        return Menu {
+            ForEach(addable) { tag in
+                Button(tag.name) {
+                    guard let session else { return }
+                    app.setSessionTags(session, tagIDs: (session.tags ?? []).map(\.id) + [tag.id])
+                }
+            }
+        } label: {
+            addLabelChip
+        }
+        .menuStyle(.button)
+        .buttonStyle(.plain)
+        .menuIndicator(.hidden)
+        .fixedSize()
+        .foregroundStyle(.secondary)
+        .disabled(session == nil || addable.isEmpty)
+        .task { if app.sessionTags.isEmpty { await app.loadSessionTags() } }
+    }
+
     private func labelChip(_ tag: SessionTag) -> some View {
         HStack(spacing: 4) {
             Circle().fill(Color(tagHex: tag.color)).frame(width: 7, height: 7)
@@ -153,27 +249,40 @@ struct SessionSettingsSheet: View {
 
     private var environmentSection: some View {
         Section {
-            if let dir = model.detail?.workspace?.workDir, !dir.isEmpty {
-                LabeledContent(SessionSettingsPanel.workingDirectory) {
-                    Text(dir)
+            if let dir = SessionSettingsPanel.workingDirectory(sessionID: sessionID, branch: session?.branch,
+                                                               workspaceDir: model.detail?.workspace?.workDir,
+                                                               machine: runnerName) {
+                LabeledContent {
+                    Text(dir.path)
                         .font(.orbitMono)
                         .lineLimit(1)
                         .truncationMode(.head)
+                        .help(dir.path)
+                } label: {
+                    Text(SessionSettingsPanel.workingDirectory)
+                    if column { Text(dir.hint) }
                 }
-                .contextMenu { copyButton(dir) }
+                .contextMenu { copyButton(dir.path) }
             }
-            if model.settings != nil {
-                Picker(SessionSettingsPanel.compactAt, selection: Binding(
+            if let settings = model.settings {
+                Picker(selection: Binding(
                     get: { model.compactAt },
                     set: { size in Task { await model.setCompactAt(size) } })) {
                     ForEach(SessionSettingsPanel.compactOptions(current: model.compactAt)) { option in
                         Text(option.label).tag(option.value)
                     }
+                } label: {
+                    Text(SessionSettingsPanel.compactAt)
+                    if column { Text(SessionSettingsPanel.compactAtHint) }
                 }
                 .pickerStyle(.menu)
-                NavigationLink(value: SessionSettingsRoute.variables) {
-                    LabeledContent(SessionSettingsPanel.variables,
-                                   value: model.settings.map(SessionSettingsPanel.variablesCount) ?? "")
+                if column {
+                    columnVariables(settings)
+                } else {
+                    NavigationLink(value: SessionSettingsRoute.variables) {
+                        LabeledContent(SessionSettingsPanel.variables,
+                                       value: SessionSettingsPanel.variablesCount(settings))
+                    }
                 }
                 if model.restartBanner != nil {
                     SessionRestartBanner(model: model)
@@ -193,10 +302,14 @@ struct SessionSettingsSheet: View {
     @ViewBuilder private var notificationsSection: some View {
         if let settings = model.settings {
             Section {
-                notifyPicker(SessionSettingsPanel.whenSessionFinishes, settings.notifyTurnFinished) { value in
+                // What following Settings means: the account's switch for a finished session (absent is on);
+                // there is no account switch for being needed, so following Settings notifies.
+                notifyPicker(SessionSettingsPanel.whenSessionFinishes, hint: nil, settings.notifyTurnFinished,
+                             inherited: app.user?.preferences?.notifySessionFinished != false) { value in
                     Task { await model.setNotifyTurnFinished(value) }
                 }
-                notifyPicker(SessionSettingsPanel.whenItNeedsYou, settings.notifyNeedsYou) { value in
+                notifyPicker(SessionSettingsPanel.whenItNeedsYou, hint: SessionSettingsPanel.whenItNeedsYouHint,
+                             settings.notifyNeedsYou, inherited: true) { value in
                     Task { await model.setNotifyNeedsYou(value) }
                 }
                 Toggle(isOn: Binding(get: { settings.muted }, set: { on in Task { await model.setMuted(on) } })) {
@@ -213,17 +326,61 @@ struct SessionSettingsSheet: View {
         }
     }
 
-    private func notifyPicker(_ title: String, _ value: SessionNotifyOverride,
+    private func notifyPicker(_ title: String, hint: String?, _ value: SessionNotifyOverride, inherited: Bool,
                               set: @escaping (SessionNotifyOverride) -> Void) -> some View {
-        Picker(title, selection: Binding(get: { value }, set: set)) {
+        Picker(selection: Binding(get: { value }, set: set)) {
             ForEach(SessionNotifyOverride.allCases, id: \.self) { option in
-                Text(SessionSettingsPanel.notifyLabel(option)).tag(option)
+                Text(column ? SessionSettingsPanel.notifyLabel(option, inherited: inherited)
+                            : SessionSettingsPanel.notifyLabel(option)).tag(option)
             }
+        } label: {
+            Text(title)
+            if column, let hint { Text(hint) }
         }
         .pickerStyle(.menu)
     }
 
+    // MARK: the column's variables, in place (web `.ss-env`)
+
+    @ViewBuilder private func columnVariables(_ settings: SessionSettingsValues) -> some View {
+        VStack(alignment: .leading, spacing: 8) {
+            Text(SessionSettingsPanel.variables)
+            ForEach(SessionSettingsPanel.inheritedRows(settings)) { row in
+                HStack(spacing: 8) {
+                    Text(row.key).font(.orbitMono).foregroundStyle(.secondary)
+                    Text(row.value)
+                        .font(.orbitMono)
+                        .foregroundStyle(.secondary)
+                        .lineLimit(1)
+                        .truncationMode(.middle)
+                        .help(row.value)
+                    Spacer(minLength: 4)
+                    Text(SessionSettingsPanel.workspaceTag).font(.orbitMeta).foregroundStyle(.tertiary)
+                }
+            }
+            ForEach(SessionSettingsPanel.ownRows(settings)) { row in
+                SessionVariableField(model: model, name: row.key, value: row.value)
+            }
+            if addingVariable {
+                SessionNewVariableRow(model: model) { addingVariable = false }
+            } else {
+                Button { addingVariable = true } label: {
+                    Label(SessionSettingsPanel.addVariableRow, systemImage: "plus").font(.orbitLabel)
+                }
+                .buttonStyle(.borderless)
+            }
+        }
+    }
+
     // MARK: Info
+
+    /// The machine the session itself runs on, which Runner and the Working directory hint both name.
+    /// The managed runner is Orbit Cloud, by id (RunnerPageFormat.displayName).
+    private var runnerName: String? {
+        guard let ref = model.detail?.assignedRunner, let name = ref.name else { return nil }
+        return RunnerPageFormat.isManaged(ref.id, managedRunnerID: ManagedRunnerIdentity.runnerID)
+            ? RunnerPageCopy.MANAGED_RUNNER_LABEL : name
+    }
 
     private var infoSection: some View {
         Section {
@@ -231,10 +388,7 @@ struct SessionSettingsSheet: View {
             if let label = SessionSettingsPanel.engineLabel(engine, version: model.detail?.engineVersion) {
                 LabeledContent(SessionSettingsPanel.engine, value: label)
             }
-            if let ref = model.detail?.assignedRunner, let name = ref.name {
-                // The managed runner is Orbit Cloud, by id (RunnerPageFormat.displayName).
-                let runner = RunnerPageFormat.isManaged(ref.id, managedRunnerID: ManagedRunnerIdentity.runnerID)
-                    ? RunnerPageCopy.MANAGED_RUNNER_LABEL : name
+            if let runner = runnerName {
                 LabeledContent(SessionSettingsPanel.runner, value: runner)
             }
             if let account = accountLabel {
@@ -498,3 +652,157 @@ private struct SessionVariableEditor: View {
         #endif
     }
 }
+
+/// One of the session's own variables in the column: its value saves on Return or when the field is
+/// left, Esc puts it back, the bin removes it (web `OwnVariable`).
+private struct SessionVariableField: View {
+    let model: SessionSettingsModel
+    let name: String
+    let value: String
+    @State private var draft = ""
+    @FocusState private var focused: Bool
+
+    var body: some View {
+        HStack(spacing: 8) {
+            Text(name).font(.orbitMono)
+            TextField(SessionSettingsPanel.value, text: $draft)
+                .labelsHidden()
+                .textFieldStyle(.roundedBorder)
+                .font(.orbitMono)
+                .autocorrectionDisabled()
+                .focused($focused)
+                .onSubmit(commit)
+                #if os(macOS)
+                .onKeyPress(.escape) {
+                    draft = value
+                    return .handled
+                }
+                #endif
+                .accessibilityLabel("Value of \(name)")
+            Button { Task { await model.removeVariable(name) } } label: {
+                Image(systemName: "trash")
+            }
+            .buttonStyle(.borderless)
+            .foregroundStyle(.secondary)
+            .accessibilityLabel("Remove \(name)")
+        }
+        .onAppear { draft = value }
+        .onChange(of: value) { _, next in if !focused { draft = next } }
+        .onChange(of: focused) { _, isFocused in if !isFocused { commit() } }
+    }
+
+    private func commit() {
+        guard draft != value else { return }
+        Task { await model.setVariable(name, value: draft) }
+    }
+}
+
+/// The row + Add variable opens: a name and a value, saved together on Return; Esc or × drops it.
+private struct SessionNewVariableRow: View {
+    @Environment(AppModel.self) private var app
+    let model: SessionSettingsModel
+    let onDone: () -> Void
+    @State private var name = ""
+    @State private var value = ""
+    @FocusState private var nameFocused: Bool
+
+    var body: some View {
+        HStack(spacing: 8) {
+            TextField("NAME", text: $name)
+                .labelsHidden()
+                .textFieldStyle(.roundedBorder)
+                .font(.orbitMono)
+                .autocorrectionDisabled()
+                .focused($nameFocused)
+                .accessibilityLabel("Variable name")
+            TextField("value", text: $value)
+                .labelsHidden()
+                .textFieldStyle(.roundedBorder)
+                .font(.orbitMono)
+                .autocorrectionDisabled()
+                .accessibilityLabel("Variable value")
+            Button(action: onDone) { Image(systemName: "xmark") }
+                .buttonStyle(.borderless)
+                .foregroundStyle(.secondary)
+                .accessibilityLabel(SessionSettingsPanel.cancel)
+        }
+        .onSubmit(commit)
+        #if os(macOS)
+        .onKeyPress(.escape) {
+            onDone()
+            return .handled
+        }
+        #endif
+        .onAppear { nameFocused = true }
+    }
+
+    private func commit() {
+        let trimmed = name.trimmingCharacters(in: .whitespaces)
+        if trimmed.isEmpty { return onDone() }
+        if let problem = SessionSettingsPanel.nameProblem(trimmed) {
+            app.showToast(problem, tone: .error)
+            return
+        }
+        Task { await model.setVariable(trimmed, value: value) }
+        onDone()
+    }
+}
+
+#if os(macOS)
+/// The column's Name, where the Mac renames a session as the web does (docs/mocks/session-settings-column ④):
+/// Return saves — even an unchanged name, which takes a project-managed title out of the project's hands —
+/// Esc puts the name back, leaving the field saves a changed one. ⋯ Rename… focuses it.
+private struct SessionNameField: View {
+    @Environment(AppModel.self) private var app
+    let sessionID: String
+    @State private var draft = ""
+    @State private var skipBlurSave = false
+    @FocusState private var focused: Bool
+
+    private var title: String { app.session(id: sessionID)?.title ?? "" }
+
+    var body: some View {
+        VStack(alignment: .leading, spacing: 6) {
+            Text(SessionSettingsPanel.nameField)
+            TextField(SessionSettingsPanel.nameField, text: $draft)
+                .labelsHidden()
+                .textFieldStyle(.roundedBorder)
+                .focused($focused)
+                .onSubmit {
+                    save(force: true)
+                    skipBlurSave = true
+                    focused = false
+                }
+                .onKeyPress(.escape) {
+                    draft = title
+                    skipBlurSave = true
+                    focused = false
+                    return .handled
+                }
+                .onChange(of: draft) { _, next in if next.count > 200 { draft = String(next.prefix(200)) } }
+        }
+        .onAppear {
+            draft = title
+            takeFocusIfAsked()
+        }
+        .onChange(of: title) { _, next in if !focused { draft = next } }
+        .onChange(of: app.macSessionSettingsFocusName) { _, _ in takeFocusIfAsked() }
+        .onChange(of: focused) { _, isFocused in
+            guard !isFocused else { return }
+            if skipBlurSave { skipBlurSave = false } else { save(force: false) }
+        }
+    }
+
+    private func takeFocusIfAsked() {
+        guard app.macSessionSettingsFocusName else { return }
+        app.macSessionSettingsFocusName = false
+        focused = true
+    }
+
+    private func save(force: Bool) {
+        let next = draft.trimmingCharacters(in: .whitespacesAndNewlines)
+        guard !next.isEmpty else { draft = title; return }
+        if force || next != title { app.renameSession(sessionID, title: next) }
+    }
+}
+#endif

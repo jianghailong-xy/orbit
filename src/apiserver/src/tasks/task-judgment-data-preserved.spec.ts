@@ -4000,6 +4000,9 @@ test('the ledger stays append-only, and every later migration is accounted for',
       '2297_pool_codex_login_models',
       // 2298 replaces the workspace runner FK. Existing rows and judgment tables are untouched.
       '2298_workspace_runner_set_null',
+      // 2299 adds spin-off provenance columns and a unique index to project only, with no foreign keys.
+      // Renumbered from 2280 above origin/main's 2282-2298.
+      '2299_project_spinoff_origin',
       // 2303 creates the empty `managed_volume_pool` table (the blank data volumes of Tier 5A) with its enum, indexes,
       // CHECK and its own forward-only BEFORE UPDATE trigger and function. No row is written, and no task, preserved
       // relation, preserved trigger or function, or DONE fence is named.
@@ -4019,7 +4022,16 @@ test('the ledger stays append-only, and every later migration is accounted for',
       // 2308 creates `project_landing_candidate_ref_cleanup` (one row per settled, unlanded candidate whose holding
       // ref a runner reported gone) and a partial index on `project_landing_candidate`. No row is written, and no
       // task, preserved relation, trigger, function, or DONE fence is named. Written as 2295, renumbered with 2307.
-      '2308_landing_candidate_ref_cleanup'],
+      '2308_landing_candidate_ref_cleanup',
+      // 2309 reserves the `pi` dispatch slug (moving any colliding key, pool or alias aside), widens
+      // session_engine_check and task_engine_check to admit `pi`, parks the compatibility guard row on
+      // model_provider, and installs session_pi_runner_acquisition_guard. Judgment evidence stays intact.
+      '2309_pi_engine',
+      // 2310 withdraws a Discard still queued on `session` (commit_action = 'discard' with a pending commit) now that
+      // the abandoned-checkout feature is gone, so it is not run as a commit. It writes only `session`'s commit_*
+      // columns, which no preserved trigger reads; `session` is not a preserved relation, and no `task`, ledger table,
+      // trigger, function or DONE fence is named.
+      '2310_abandoned_checkout_discard_unqueue'],
 
     'a later migration exists; re-read it before trusting the assertions above');
   // Stated rather than described: 0230's fence differs from 0228's by exactly one added lane.

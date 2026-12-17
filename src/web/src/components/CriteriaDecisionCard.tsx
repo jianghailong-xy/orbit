@@ -6,7 +6,7 @@ import { useOwnerCardTranslation } from './TranslationParts';
 import { CardActionButton, CardActions } from './CardAction';
 import { ReviewCard } from './ReviewCard';
 import { useIsMobile } from '../lib/useMediaQuery';
-import { SHORTCUT_HINT, useApproveHotkey, useCardKeyClaim } from './CardHotkey';
+import { ENTER_HINT, useApproveHotkey, useCardKeyClaim } from './CardHotkey';
 import { api } from '../api';
 import { pendingCriteriaDecisionsQuery } from '../lib/queries';
 import { streamPoll } from '../lib/listBudget';
@@ -805,9 +805,9 @@ function ProposedChanges({ diff }: { diff: CriteriaProposalDiff }): JSX.Element 
  * was written for: it keeps the live one's layout, dimmed whole (`is-stale`, see `isStale`), and
  * can do none of what the live one can.
  *
- * While it can be answered it also asks for the keyboard (`CardHotkey.ts`): ⌘/Ctrl + Enter is
- * `Approve & re-seal`, the chord rather than the bare key because this press moves the ruler. A
- * static render never holds it.
+ * While it can be answered it also asks for the keyboard (`CardHotkey.ts`): Enter is
+ * `Approve & re-seal` (owner decision 2026-12-16, replacing the ⌘/Ctrl chord). A static render
+ * never holds it.
  */
 export function CriteriaDecisionCard({
   standing,
@@ -831,7 +831,7 @@ export function CriteriaDecisionCard({
   const diff = row ? translatedDiff(row, translated.shown) : null;
   const anchor = useRef<HTMLDivElement>(null);
   const keys = useCardKeyClaim((!narrow || reviewOpen) && answerable && !busy, anchor);
-  useApproveHotkey(keys, () => onDecide('APPROVE'), { anchor });
+  useApproveHotkey(keys, () => onDecide('APPROVE'), { requireMod: false, anchor });
   return (
     <ReviewCard title={headingFor(standing)} summary={row ? changeSummary(row.diff) : stale ?? ''}
       id={`criteria-decision-${standing.intentId}`} open={reviewOpen} onOpenChange={setReviewOpen}>
@@ -909,7 +909,7 @@ export function CriteriaDecisionCard({
           onClick={() => onDecide('APPROVE')}
         >
           {APPROVE_LABEL}
-          {keys && <span className="approval-kbd">{SHORTCUT_HINT}</span>}
+          {keys && <span className="approval-kbd">{ENTER_HINT}</span>}
         </CardActionButton>
         <CardActionButton
           tone="secondary"

@@ -253,7 +253,7 @@ Three things keep them from filling the runner's disk:
 - **Keep Free.** Set on the runner's page (Capacity), it is the free space below which the runner reclaims
   checkouts: finished sessions' first, then resting sessions' least recently worked in, when nothing in them would
   be lost (their work stays on their branch and the checkout comes back from it). Whatever the floor, a runner
-  keeps no more than the 32 most recent finished sessions' checkouts and the 64 most recent resting sessions'. Set
+  keeps no more than the 128 most recent finished sessions' checkouts and the 64 most recent resting sessions'. Set
   it at least as high as whatever else guards that disk. A managed runner has a default floor
   ([Their storage](#their-storage)).
 - **Cloned checkouts.** Where the filesystem can clone files, on APFS, XFS made with `reflink=1`, btrfs, or
