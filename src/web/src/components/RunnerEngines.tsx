@@ -909,10 +909,11 @@ function EngineRow({
     }
     if (cursorBlocked) return null;
     // OpenCode runs on a key, and keys live on Providers: an installed OpenCode's row opens it to add
-    // one. Nothing here touches the machine, so an offline one keeps the button.
+    // one. Nothing here touches the machine, so an offline one keeps the button. It is DeepSeek
+    // Harness's + Add key, the board's blue text link, not Add account's tinted button.
     if (loginEngine === null && health?.installed && kind !== 'installing' && kind !== 'install-failed') {
       return (
-        <Button size="small" className="re-action re-add-account" icon={<PlusOutlined aria-hidden />} onClick={() => navigate('/settings/providers/new')}>
+        <Button size="small" variant="link" className="re-action re-add-key" icon={<PlusOutlined aria-hidden />} onClick={() => navigate('/settings/providers/new')}>
           Add key
         </Button>
       );
