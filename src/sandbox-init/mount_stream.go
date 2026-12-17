@@ -22,17 +22,24 @@ import (
 func readMountWire(r io.Reader) ([]byte, error) { return readSizedWire(r, maxMessage) }
 
 func readSizedWire(r io.Reader, limit uint32) ([]byte, error) {
+	b, _, err := readSizedWireAt(r, limit)
+	return b, err
+}
+
+// readSizedWireAt is readSizedWire that also says when the message's first bytes arrived.
+func readSizedWireAt(r io.Reader, limit uint32) ([]byte, time.Time, error) {
 	var h [4]byte
 	if _, err := io.ReadFull(r, h[:]); err != nil {
-		return nil, err
+		return nil, time.Time{}, err
 	}
+	first := time.Now()
 	n := binary.BigEndian.Uint32(h[:])
 	if n < mountHeaderSize || n > limit {
-		return nil, protoErr(protoMalformed, "invalid message length %d", n)
+		return nil, first, protoErr(protoMalformed, "invalid message length %d", n)
 	}
 	b := make([]byte, n)
 	_, err := io.ReadFull(r, b)
-	return b, err
+	return b, first, err
 }
 
 func writeMountWire(w io.Writer, b []byte) error {
@@ -93,10 +100,14 @@ const (
 	loadWindow   = 400 * time.Millisecond
 	minLoadBytes = 2 << 20
 	maxLoadBytes = 32 << 20
+	// A stream silent for longer than this while the daemon waited was not busy: the runner had
+	// nothing to send (a slow disk), and that time is not the link's rate.
+	silentGap = 50 * time.Millisecond
 )
 
 // downRate estimates the stream's rate toward the daemon, from the time it spent bringing data
-// while enough was asked for to keep it busy (loading).
+// while enough was asked for to keep it busy (loading), less the time it was silent: the runner's
+// disk time is not the link's, and counted as such it starved prefetch on a loaded runner.
 type downRate struct {
 	bps   float64
 	bytes int
@@ -104,9 +115,15 @@ type downRate struct {
 	last  time.Time
 }
 
-func (r *downRate) observe(now time.Time, n int, busy bool) {
+// observe takes a message of n bytes, the last of which arrived at now; the daemon waited for it
+// from waited, and its first bytes arrived at first.
+func (r *downRate) observe(waited, first, now time.Time, n int, busy bool) {
 	if busy && !r.last.IsZero() {
-		r.busy += min(now.Sub(r.last), time.Second)
+		took := now.Sub(r.last)
+		if silent := first.Sub(waited); silent > silentGap {
+			took = max(took-silent, 0)
+		}
+		r.busy += min(took, time.Second)
 		r.bytes += n
 		if r.busy >= 200*time.Millisecond {
 			r.bps = 0.7*r.bps + 0.3*float64(r.bytes)/r.busy.Seconds()
@@ -200,7 +217,8 @@ type mountDaemon struct {
 	proofs                                 chan struct{}
 	stats                                  mountStats
 	down                                   downRate
-	heldBytes                              int64 // in handles' read buffers
+	walk                                   dirWalk // a reader going from directory to directory (dirAhead)
+	heldBytes                              int64   // in handles' read buffers
 	directMu                               sync.Mutex
 	directLn                               net.Listener // the direct path's listener, once a grant opened it (§6.13)
 
@@ -615,7 +633,8 @@ func (d *mountDaemon) interrupt(k *fuseCall) {
 
 func (d *mountDaemon) reader(st *mountStream) {
 	for {
-		b, err := readMountWire(st.Conn)
+		waited := time.Now()
+		b, first, err := readSizedWireAt(st.Conn, maxMessage)
 		var m *mountMessage
 		if err == nil {
 			m, err = decodeMountMessage(b)
@@ -638,7 +657,7 @@ func (d *mountDaemon) reader(st *mountStream) {
 		d.lastHeard = d.now()
 		d.heardSincePing = true
 		d.stats.bytesDown += uint64(len(b))
-		d.down.observe(time.Now(), len(b), d.loading())
+		d.down.observe(waited, first, time.Now(), len(b), d.loading())
 		if err := d.receive(st, m); err != nil {
 			d.endLocked(3, err.Error())
 		}
