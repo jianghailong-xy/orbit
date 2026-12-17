@@ -107,6 +107,8 @@ export interface WaitingTally {
 }
 
 export const WAITING_CHIP_TITLE = 'Waiting';
+/** The chip popover's last line, under a full runner's slot count. */
+export const WAITING_CHIP_SLOT_NOTE = 'Each starts as soon as a slot frees up.';
 
 /** The chip's count: every queued session and every session whose sandbox waits for room. */
 export const waitingTotal = (t: WaitingTally): number => t.queued + t.sandboxQueued;

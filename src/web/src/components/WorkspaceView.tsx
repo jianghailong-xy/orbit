@@ -839,6 +839,7 @@ import {
   type RunningOverLimit,
   type SlotMeter,
   slotWaitGate,
+  WAITING_CHIP_SLOT_NOTE,
   WAITING_CHIP_TITLE,
   waitingChipHint,
   waitingChipLines,
@@ -3160,7 +3161,7 @@ export function WaitingChip({ tally, gate, machine }: { tally: WaitingTally; gat
                 <span><i className="is-job" />{pop.legend[1]}</span>
               </p>
             )}
-            <p className="capacity-held-when">Each starts as soon as a slot frees up.</p>
+            <p className="capacity-held-when">{WAITING_CHIP_SLOT_NOTE}</p>
           </div>
         )}
       </div>
