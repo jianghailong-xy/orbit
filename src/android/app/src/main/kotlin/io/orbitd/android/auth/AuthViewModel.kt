@@ -19,7 +19,7 @@ import kotlinx.coroutines.flow.asStateFlow
 import kotlinx.coroutines.launch
 
 enum class AuthMessage {
-    INVALID_ADDRESS, INVALID_CREDENTIALS, NETWORK, STORAGE, SERVER, UNEXPECTED,
+    INVALID_ADDRESS, INVALID_CREDENTIALS, TOO_MANY_ATTEMPTS, NETWORK, STORAGE, SERVER, UNEXPECTED,
     GOOGLE_FAILED, GOOGLE_UNAVAILABLE, GOOGLE_INTERRUPTED, GOOGLE_STATE_MISMATCH,
     // Refusals the server names by code (docs/google-sign-in-design.md §4.1–4.3, §5.2, §5.5).
     ACCOUNT_DISABLED, SETUP_REQUIRED, GOOGLE_NOT_CONFIGURED, GOOGLE_RATE_LIMITED, GOOGLE_SIGN_IN_BUSY,
@@ -169,6 +169,8 @@ internal fun messageFor(error: Exception): AuthMessage = when (error) {
     is ApiError -> refusalMessage(error.code) ?: when (error.status) {
         // 400 is the server refusing the form itself, such as an email it can't read as one.
         400, 401, 403, 422 -> AuthMessage.INVALID_CREDENTIALS
+        // The password login's budget of wrong passwords is spent; its 429 has no code.
+        429 -> AuthMessage.TOO_MANY_ATTEMPTS
         in 500..599 -> AuthMessage.SERVER
         else -> AuthMessage.UNEXPECTED
     }

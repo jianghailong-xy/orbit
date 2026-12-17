@@ -60,6 +60,8 @@ class AuthMessagesTest {
         // A code this app doesn't know yet is still a refusal of the credentials, as before the codes.
         assertEquals(AuthMessage.INVALID_CREDENTIALS, messageFor(refusal(401, "SOMETHING_NEW")))
         assertEquals(AuthMessage.INVALID_CREDENTIALS, messageFor(refusal(403, "SOMETHING_NEW")))
+        // The budget of wrong passwords is spent: the server's 429, which has no code.
+        assertEquals(AuthMessage.TOO_MANY_ATTEMPTS, messageFor(refusal(429)))
         for (status in listOf(500, 502, 503, 504)) assertEquals("HTTP $status", AuthMessage.SERVER, messageFor(refusal(status)))
         assertEquals(AuthMessage.NETWORK, messageFor(NetworkException()))
         // Whatever answered is no Orbit sign-in: a 404, or a body that isn't one.
