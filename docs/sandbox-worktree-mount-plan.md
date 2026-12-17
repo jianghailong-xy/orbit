@@ -1979,12 +1979,12 @@ daemon on the host's FUSE with a stand-in relay, not under gVisor. Figures: §6.
   volume or in a local directory. Make `node_modules/`, `.venv/` and `target/` local.
   §6.12 holds the text.
 
-#### 6.8.6 Figures as built (W4 and T1 labs, 2026-12-10)
+#### 6.8.6 Figures as built
 
-The latest measurements, which S22's sentence (§1.1), the tool descriptions and the guide (§6.12) quote. They are the
+S22’s sentence (§1.1), the tool descriptions and the guide (§6.12) quote the 2026-12-10 measurements. They are the
 lab's, except the two rows marked **production**: the project's idle benchmark (task `35BjmM5dmU1i125YQMsn6`,
 2026-12-10) differed from the lab there by more than half, so they carry its figures. It measured only the large writes
-and the re-read, and nothing here is from the loaded benchmark.
+and the re-read under idle conditions.
 
 **Through the relay, with write-behind (W4).** Phase 0's kit (`scripts/mount-bench/bench.py`) in the gVisor lab
 (`scripts/mount-bench/lab`: runsc, a 1-CPU sandbox, the real daemon and file server, the relay modelled at 30 MB/s and
@@ -2021,6 +2021,24 @@ project's criterion for one-process create and `rm -r` to 8× and 3 s (2026-12-1
 **Direct (T1).** §6.13.10's lab, before write-behind: a request 0.12–0.43 ms instead of about 13 ms on the relay;
 500 files created by one process in 0.31 s instead of 13.90 s; 100 MiB written with `fsync` in 0.58 s instead of
 6.67 s; 100 MiB re-read in 0.38 s instead of 5.97 s. The two have not been measured together.
+
+**Freshness during a 100 MiB random write under disk load (2026-12-17 UTC).** The Linux FUSE rig
+built both the runner and daemon from each commit. Each fresh mount served the same ext4 tree on a
+4-vCPU Debian ARM64 VM, with a 12 MB/s relay and 12 ms RTT. Only the runner ran in the throttled
+cgroup. On the loop device and backing disk, cgroup v2 `io.max` limited reads and writes to 3 MiB/s
+and 24 IOPS each. Both runs used the same 100 MiB input and produced an identical file on the runner.
+
+| Build | Row 5 duration | Daemon PONGs | Daemon p95 bucket (ms) | PONGs ≥750 ms | Host I/O PSI some / full | Runner cgroup I/O PSI some / full |
+| --- | ---: | ---: | ---: | ---: | ---: | ---: |
+| Baseline `0e75f5aff0` | 53.60 s | 85 | [4194.304, 8388.608) | 58 | 67.08% / 66.13% | 66.11% / 66.07% |
+| Changed `11c27bab69` | 43.78 s | 175 | [262.144, 524.288) | 0 | 62.28% / 61.50% | 66.24% / 66.10% |
+
+The histogram is the difference between daemon stats snapshots taken immediately before and after
+`bench.py` row 5 (`dd bs=1M count=100 conv=fsync`, including the daemon’s FSYNC reply and journal
+drain). PSI percentages use cumulative stall-time differences over the same interval. Across the
+mount lifetime, the runner’s longest PING-to-PONG queueing delay fell from 7723.2 ms to 74.6 ms.
+On the changed runner, the p95 upper bucket edge was 0.512 ms for 167 refresh passes and 0.002 ms
+for 153 exclusive view-lock waits. No walk step ran during that mount.
 
 ### 6.9 Spike B1c: the design in the lab
 
