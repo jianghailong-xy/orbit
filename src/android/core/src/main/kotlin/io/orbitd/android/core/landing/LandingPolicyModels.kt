@@ -867,6 +867,8 @@ object LandingCandidateCopy {
     fun verifiedEqualsLanded(tree7: String) = "verified tree $tree7 == landed tree $tree7"
     fun allChecksVerified(count: Int, sha7: String) = "All $count ${if (count == 1) "check" else "checks"} verified on tree $sha7"
     fun quietFor(minutes: Int) = "Quiet for ${minutes.coerceAtLeast(1)}m"
+    /** The compact card's quiet badge (board landing-card-compact-popup, H3). */
+    fun quietNoOutputFor(minutes: Int) = "Quiet · no output for ${minutes.coerceAtLeast(1)}m"
     fun moreRunning(count: Int) = "+ $count more running"
     fun nothingPushedTo(branch: String) = "nothing pushed to $branch"
     /** "2 CPU", "0.5 CPU" — the way web prints a step sandbox's cpu. */

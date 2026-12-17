@@ -435,7 +435,7 @@ object InlineLandingCalls {
                 listOfNotNull(tree?.let(LandingCandidateCopy::candidateTree), LandingCandidateCopy.nothingPushedTo(candidate.targetBranch))
                     .joinToString(" · "),
             )
-            candidate.isQuiet -> LandingChatLine.Quiet(LandingCandidateCopy.quietFor(((candidate.quietSeconds ?: 900) / 60)))
+            candidate.isQuiet -> LandingChatLine.Quiet(LandingCandidateCopy.quietNoOutputFor(((candidate.quietSeconds ?: 900) / 60)))
             else -> {
                 val running = steps.filter { it.isRunning }
                 running.firstOrNull()?.let { step ->
