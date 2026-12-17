@@ -1315,3 +1315,41 @@ describe('guest role of SessionComposer (project 3504qZwKVUy7ccEQYo3HR, D1–D5)
     expect(q('.share-state-title')?.textContent).toBe(GUEST_NOT_SHARED);
   });
 });
+
+describe('messages still waiting to be delivered', { timeout: 30_000 }, () => {
+  const queued = (turnId: string, content: string, from?: string) => ({
+    turnId, content, createdAt: ts, attachments: [],
+    ...(from ? { externalSender: { source: 'ORBIT_GUEST' as const, name: from } } : {}),
+  });
+  const tags = () => [...container.querySelectorAll('.chat-queued-tag')].map((el) => el.textContent);
+
+  it('a session whose opening is still queued opens on it, marked Queued, rather than blank', async () => {
+    vi.mocked(getGuestSession).mockResolvedValue(head('RUNNING', {
+      events: [],
+      queued: [
+        queued('q1', 'Why is this picture not rendered?'),
+        queued('q2', 'Could you check the second one too?', 'Alice Chen'),
+        queued('q3', 'And the third.', 'Ravi Kumar'),
+      ],
+    }));
+    await visit();
+    expect(page()).toContain('Why is this picture not rendered?');
+    expect(page()).toContain('And the third.');
+    // The reader's own are drawn from their own list (GET /guest-sessions/:id/turns, empty here), with its actions.
+    expect(page()).not.toContain('Could you check the second one too?');
+    expect(tags()).toEqual(['Queued', 'Queued']);
+    // The owner's words unheaded, another guest's From <name>: as their echoes will be.
+    expect([...container.querySelectorAll('.chat-user-from')].map((el) => el.textContent)).toEqual(['From Ravi Kumar']);
+  });
+
+  it('a queued message whose echo is already in the transcript is drawn once, as the transcript draws it', async () => {
+    vi.mocked(getGuestSession).mockResolvedValue(head('RUNNING', {
+      events: [user(1, 'Why is this picture not rendered?')],
+      queued: [queued('t1', 'Why is this picture not rendered?'), queued('q2', 'Next question.')],
+    }));
+    await visit();
+    expect(page().split('Why is this picture not rendered?').length - 1).toBe(1);
+    expect(page()).toContain('Next question.');
+    expect(tags()).toEqual(['Queued']);
+  });
+});
