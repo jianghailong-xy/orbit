@@ -59,7 +59,7 @@ import {
 } from '../common/transaction-retry';
 import { codedRefusal } from '../common/refusal-recovery';
 import { SingleFlight } from '../common/single-flight';
-import { resolveWorkspaceMachineStart } from '../sessions/session-machine-start';
+import { resolveWorkspaceMachineStart, type SkippedMachineRecord } from '../sessions/session-machine-start';
 import { multiMachineReads } from '../workspaces/workspace-machine';
 import type { SeedMachine } from '../workspaces/workspace-provider';
 import { modelRoutingEnabled, modelRoutingEnabledSql, optimizeForOf } from '../common/model-routing-switch';
@@ -16276,7 +16276,7 @@ export class TasksService implements OnModuleInit, OnModuleDestroy {
   private async applyWorkspaceRun(
     ownerId: string,
     task: TaskRunTarget,
-    workspace: { id: string; runnerId: string | null; machineId?: string },
+    workspace: { id: string; runnerId: string | null; machineId?: string; skippedMachines?: SkippedMachineRecord[] },
     prompt: string,
     newSessionTitle: string,
     batch: { id: string; maxConcurrent: number } | undefined,
@@ -16382,6 +16382,7 @@ export class TasksService implements OnModuleInit, OnModuleDestroy {
         // The run held for its lost runner this one replaces, released in the insert's own transaction
         // (sessions/lost-runner-run.ts).
         ...(plan.releasesLostRunId ? { releasesLostRun: plan.releasesLostRunId } : {}),
+        ...(workspace.skippedMachines?.length ? { skippedMachines: workspace.skippedMachines } : {}),
       },
     );
     await this.reclaimFailedRuns({
@@ -17018,6 +17019,7 @@ export class TasksService implements OnModuleInit, OnModuleDestroy {
       workspaceId: task.assignee!.id,
       runnerId: runWorkspace.runnerId,
       ...(runWorkspace.machineId && { workspaceMachineId: runWorkspace.machineId }),
+      ...(runWorkspace.skippedMachines?.length ? { skippedMachines: runWorkspace.skippedMachines } : {}),
       ...taskRunDispatch(task, route),
       ...(autoModel ? { autoModel } : {}),
       route: withAutoModelReason(route, autoModel),
@@ -17088,7 +17090,7 @@ export class TasksService implements OnModuleInit, OnModuleDestroy {
       sessionId = await this.runTaskWorkTranslatingFences(() => this.applyWorkspaceRun(
         ownerId,
         task,
-        { id: target.workspaceId, runnerId: target.runnerId, machineId: target.workspaceMachineId },
+        { id: target.workspaceId, runnerId: target.runnerId, machineId: target.workspaceMachineId, skippedMachines: target.skippedMachines },
         target.prompt,
         target.title,
         target.batch ?? undefined,
@@ -17320,7 +17322,7 @@ export class TasksService implements OnModuleInit, OnModuleDestroy {
       if (plan.kind === 'CREATE') {
         const start = await this.machineForFreshRun(reads, task, workspace.id, prompt);
         return { id: workspace.id, runnerId: start.runnerId, machineId: start.machineId, machine: start.seedMachine,
-          runner: autoRunnerFrom(await reads.runner(start.runnerId)) };
+          skippedMachines: start.skippedMachines, runner: autoRunnerFrom(await reads.runner(start.runnerId)) };
       }
       const session = await this.prisma.session.findUniqueOrThrow({
         where: { id: plan.sessionId }, select: { assignedRunnerId: true, workspaceMachineId: true },
@@ -17652,6 +17654,7 @@ export class TasksService implements OnModuleInit, OnModuleDestroy {
       workspaceId: workspace.id,
       runnerId: runWorkspace.runnerId,
       ...(runWorkspace.machineId && { workspaceMachineId: runWorkspace.machineId }),
+      ...(runWorkspace.skippedMachines?.length ? { skippedMachines: runWorkspace.skippedMachines } : {}),
       ...taskRunDispatch(t, route),
       ...(autoModel ? { autoModel } : {}),
       route: withAutoModelReason(route, autoModel),
@@ -17962,7 +17965,7 @@ export class TasksService implements OnModuleInit, OnModuleDestroy {
         const sessionId = await this.runTaskWorkTranslatingFences(() => this.applyWorkspaceRun(
           ownerId,
           task,
-          { id: item.workspaceId, runnerId: item.runnerId, machineId: item.workspaceMachineId },
+          { id: item.workspaceId, runnerId: item.runnerId, machineId: item.workspaceMachineId, skippedMachines: item.skippedMachines },
           item.prompt,
           item.title,
           plan.batchId != null && plan.maxConcurrent != null
