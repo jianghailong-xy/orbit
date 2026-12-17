@@ -17,6 +17,7 @@ import (
 	"strconv"
 	"strings"
 	"sync"
+	"sync/atomic"
 	"time"
 )
 
@@ -698,6 +699,8 @@ func runOpenCodeTurn(ctx context.Context, job *ClaimedSession, execDir, scratchD
 }
 
 func runOpenCodeTurnWithServer(ctx context.Context, job *ClaimedSession, execDir, scratchDir, prompt string, filePaths []string, emit emitFn, server *openCodeSessionServer) openCodeTurnResult {
+	// The start-up limits (opencode_startup.go) run from here: the turn's OpenCode start, private server included.
+	started := time.Now()
 	result := openCodeTurnResult{Status: stSucceeded, Subtype: "success", RuntimeSessionID: job.RuntimeSessionID, Model: job.Agent.Model}
 	if ctx.Err() != nil {
 		return cancelledOpenCodeTurn(ctx, result.RuntimeSessionID)
@@ -794,9 +797,36 @@ func runOpenCodeTurnWithServer(ctx context.Context, job *ClaimedSession, execDir
 			return cancelledOpenCodeTurn(ctx, result.RuntimeSessionID)
 		}
 		if srvErr == nil && running != nil {
-			attachArgs := openCodeCommandArgsWithAttach(job, execDir, filePaths, running.agentName, major, running.url)
 			attachEnv := openCodeServerAuthEnv(baseEnv, running.password)
-			outcome := execOpenCodeProcess(ctx, job, binPath, attachArgs, execDir, attachEnv, prompt, emit, true, true)
+			if job.RuntimeSessionID == "" {
+				// Create the session before `run`, so its id is reported now rather than with OpenCode's first output
+				// event, which a provider that never answers holds back indefinitely.
+				idCtx, cancelID := context.WithDeadline(ctx, started.Add(openCodeSessionIDTimeout))
+				id, idErr := createOpenCodeServerSession(idCtx, running, job.Title)
+				idTimedOut := idErr != nil && errors.Is(idCtx.Err(), context.DeadlineExceeded)
+				cancelID()
+				if ctx.Err() != nil {
+					server.release(running, false)
+					return cancelledOpenCodeTurn(ctx, result.RuntimeSessionID)
+				}
+				if idTimedOut {
+					server.release(running, false)
+					what := fmt.Sprintf("OpenCode did not create its session within %s, so Orbit stopped it.", openCodeSilentFor(openCodeSessionIDTimeout))
+					return failOpenCodeStartup(result, newOpenCodeStartupFailure(what, nil, attachEnv, started, "", execDir), emit)
+				}
+				if idErr != nil {
+					// Not a limit: the id then comes with the first output event, as before.
+					logln("opencode session create failed for", job.SessionID+"; its id comes with the first output:", idErr)
+				} else {
+					turnJob := *job
+					turnJob.RuntimeSessionID = id
+					job = &turnJob
+					result.RuntimeSessionID = id
+					emit(evSystem, map[string]interface{}{"subtype": "init", "sessionId": id, "provider": providerOpenCode})
+				}
+			}
+			attachArgs := openCodeCommandArgsWithAttach(job, execDir, filePaths, running.agentName, major, running.url)
+			outcome := execOpenCodeProcess(ctx, job, binPath, attachArgs, execDir, attachEnv, prompt, emit, true, true, started)
 			if ctx.Err() != nil {
 				// Interrupt/cancel/end must also reap the private server so no tool
 				// subprocess spawned by the server can outlive the cancelled turn.
@@ -834,7 +864,7 @@ func runOpenCodeTurnWithServer(ctx context.Context, job *ClaimedSession, execDir
 	}
 
 	args := openCodeCommandArgsWithAttach(job, execDir, filePaths, agentName, major, "")
-	return execOpenCodeProcess(ctx, job, binPath, args, execDir, baseEnv, prompt, emit, false, false).result
+	return execOpenCodeProcess(ctx, job, binPath, args, execDir, baseEnv, prompt, emit, false, false, started).result
 }
 
 type openCodeExecOutcome struct {
@@ -846,9 +876,13 @@ type openCodeExecOutcome struct {
 	scannerErr   error
 }
 
-func execOpenCodeProcess(ctx context.Context, job *ClaimedSession, binPath string, args []string, execDir string, env []string, prompt string, emit emitFn, attached bool, allowFallback bool) openCodeExecOutcome {
+func execOpenCodeProcess(ctx context.Context, job *ClaimedSession, binPath string, args []string, execDir string, env []string, prompt string, emit emitFn, attached bool, allowFallback bool, started time.Time) openCodeExecOutcome {
 	result := openCodeTurnResult{Status: stSucceeded, Subtype: "success", RuntimeSessionID: job.RuntimeSessionID, Model: job.Agent.Model}
-	cmd := engineCommandContext(ctx, binPath, args...)
+	// procCtx is the process's own: cancelled with errOpenCodeNoOutput when the first-output limit passes, which
+	// kills its process tree as a cancelled turn's would (configureSessionProcessTree).
+	procCtx, cancelProc := context.WithCancelCause(ctx)
+	defer cancelProc(nil)
+	cmd := engineCommandContext(procCtx, binPath, args...)
 	cmd.Dir = execDir
 	cmd.Env = env
 	cmd.Stdin = strings.NewReader(prompt)
@@ -888,24 +922,18 @@ func execOpenCodeProcess(ctx context.Context, job *ClaimedSession, binPath strin
 		spawned(cmd)
 	}
 
-	var stderrMu sync.Mutex
-	stderrLive := !allowFallback
-	var bufferedStderr []string
-	flushBufferedStderr := func() {
-		stderrMu.Lock()
-		if stderrLive {
-			stderrMu.Unlock()
-			return
+	var gotOutput atomic.Bool
+	silence := time.AfterFunc(time.Until(started.Add(openCodeFirstOutputTimeout)), func() {
+		if !gotOutput.Load() {
+			cancelProc(errOpenCodeNoOutput)
 		}
-		pending := bufferedStderr
-		bufferedStderr = nil
-		stderrLive = true
-		stderrMu.Unlock()
-		for _, line := range pending {
-			emit(evSystem, map[string]interface{}{"stderr": line})
-		}
-	}
+	})
+	defer silence.Stop()
 
+	// Error output is shown as it arrives: held back until the first event, it was lost whenever the turn ended
+	// before one. Its tail is also kept for a failure's reason.
+	var stderrMu sync.Mutex
+	var stderrTail []string
 	var stderrWG sync.WaitGroup
 	stderrWG.Add(1)
 	go func() {
@@ -915,13 +943,9 @@ func execOpenCodeProcess(ctx context.Context, job *ClaimedSession, binPath strin
 		for scanner.Scan() {
 			line := stripANSI(scanner.Text()) + "\n"
 			stderrMu.Lock()
-			if stderrLive {
-				stderrMu.Unlock()
-				emit(evSystem, map[string]interface{}{"stderr": line})
-			} else {
-				bufferedStderr = append(bufferedStderr, line)
-				stderrMu.Unlock()
-			}
+			stderrTail = lastN(append(stderrTail, line), openCodeDiagLines)
+			stderrMu.Unlock()
+			emit(evSystem, map[string]interface{}{"stderr": line})
 		}
 	}()
 
@@ -943,9 +967,8 @@ func execOpenCodeProcess(ctx context.Context, job *ClaimedSession, binPath strin
 		}
 		if !sawEvent {
 			sawEvent = true
-			if allowFallback {
-				flushBufferedStderr()
-			}
+			gotOutput.Store(true)
+			silence.Stop()
 		}
 		handleOpenCodeEvent(event, emit, &result)
 		ctxPing.ping(emit, result.ContextTokens, job)
@@ -957,6 +980,14 @@ func execOpenCodeProcess(ctx context.Context, job *ClaimedSession, binPath strin
 		applyOpenCodeCancellation(ctx, &result)
 		return openCodeExecOutcome{result: result, sawEvent: sawEvent, waitErr: waitErr, scannerErr: scanErr}
 	}
+	stderrMu.Lock()
+	stderrLines := append([]string(nil), stderrTail...)
+	stderrMu.Unlock()
+	if errors.Is(context.Cause(procCtx), errOpenCodeNoOutput) && !sawEvent {
+		what := fmt.Sprintf("OpenCode started but gave no output for %s, so Orbit stopped it.", openCodeSilentFor(openCodeFirstOutputTimeout))
+		failure := newOpenCodeStartupFailure(what, stderrLines, env, started, result.RuntimeSessionID, execDir)
+		return openCodeExecOutcome{result: failOpenCodeStartup(result, failure, emit), waitErr: waitErr, scannerErr: scanErr}
+	}
 	if allowFallback && !sawEvent && (scanErr != nil || waitErr != nil) {
 		var reasonParts []string
 		if scanErr != nil {
@@ -965,27 +996,15 @@ func execOpenCodeProcess(ctx context.Context, job *ClaimedSession, binPath strin
 		if waitErr != nil {
 			reasonParts = append(reasonParts, waitErr.Error())
 		}
-		stderrMu.Lock()
-		if len(bufferedStderr) > 0 {
-			tailStart := 0
-			if len(bufferedStderr) > 5 {
-				tailStart = len(bufferedStderr) - 5
-			}
-			tail := strings.TrimSpace(strings.Join(bufferedStderr[tailStart:], ""))
-			if tail != "" {
-				reasonParts = append(reasonParts, tail)
-			}
+		if tail := strings.TrimSpace(strings.Join(lastN(stderrLines, 5), "")); tail != "" {
+			reasonParts = append(reasonParts, tail)
 		}
-		stderrMu.Unlock()
 		return openCodeExecOutcome{
 			failedBefore: true,
 			failReason:   strings.Join(reasonParts, ": "),
 			waitErr:      waitErr,
 			scannerErr:   scanErr,
 		}
-	}
-	if allowFallback {
-		flushBufferedStderr()
 	}
 	if scanErr != nil && result.Status == stSucceeded {
 		result.Status, result.Subtype, result.Error = stFailed, "stream_error", scanErr.Error()
