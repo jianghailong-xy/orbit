@@ -187,9 +187,10 @@ const headerKeys = (projectUuid: string) => {
     ['project-landings', id, 'active'],
     // Crossings: a thing a person answers, with the owner's decisions.
     ['project', id, 'crossings'],
+    // The chain strip under the plan's graph, right after the criteria, reads what blocks the chain.
+    ['project', id, 'panorama', 'blocking', 5],
     // Agent-First Landing policy, read by the integration row and How it runs in the details.
     ['project-landing-policy', id],
-    ['project', id, 'panorama', 'blocking', 5],
   ];
 };
 
