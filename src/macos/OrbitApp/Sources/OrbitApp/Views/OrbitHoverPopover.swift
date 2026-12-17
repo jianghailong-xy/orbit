@@ -462,7 +462,7 @@ final class OrbitHoverPopoverController {
     func isPointerInHoverZone(id: UUID) -> Bool {
         let mouse = mouseLocationProvider()
         if let anchor = entries[id]?.anchor, let window = anchor.window, !anchor.visibleRect.isEmpty {
-            let anchorScreen = window.convertToScreen(anchor.convert(anchor.visibleRect, to: nil))
+            let anchorScreen = window.convertToScreen(anchor.convert(anchor.visibleBounds, to: nil))
                 .insetBy(dx: -2, dy: -2)
             if anchorScreen.contains(mouse) {
                 return true
@@ -647,7 +647,7 @@ final class OrbitHoverPopoverController {
         guard let window = anchor.window, window.isKeyWindow, !anchor.isHiddenOrHasHiddenAncestor else {
             return false
         }
-        let visible = anchor.visibleRect
+        let visible = anchor.visibleBounds
         guard !visible.isEmpty else { return false }
         let screenRect = window.convertToScreen(anchor.convert(visible, to: nil))
         return screenRect.contains(mouseLocationProvider())
@@ -667,7 +667,7 @@ final class OrbitHoverPopoverController {
                     for (otherID, other) in self.entries where otherID != id {
                         if let anchor = other.anchor, let win = anchor.window,
                            win === parentWindow, !anchor.visibleRect.isEmpty {
-                            let rect = win.convertToScreen(anchor.convert(anchor.visibleRect, to: nil))
+                            let rect = win.convertToScreen(anchor.convert(anchor.visibleBounds, to: nil))
                             if rect.contains(mouse) {
                                 self.showImmediately(id: otherID, pinned: false, animated: false)
                                 return event
@@ -811,6 +811,13 @@ private struct OrbitHoverPopoverAnchorRepresentable: NSViewRepresentable {
 
 /// Hit-test-transparent anchor placed behind a hover-popover trigger to supply exact screen geometry
 /// and track mouse enter/exit via `NSTrackingArea`.
+private extension NSView {
+    /// The part of the view on screen. `visibleRect` alone can be the whole window for an anchor
+    /// SwiftUI hosts (measured on the Mac): read as the pill, it put the pointer on Plan usage and
+    /// Context at once, and every mouse move swapped one popover for the other.
+    var visibleBounds: NSRect { visibleRect.intersection(bounds) }
+}
+
 final class OrbitHoverPopoverAnchorView: NSView {
     let popoverID: UUID
     private var trackingArea: NSTrackingArea?
@@ -827,10 +834,11 @@ final class OrbitHoverPopoverAnchorView: NSView {
 
     override func updateTrackingAreas() {
         super.updateTrackingAreas()
-        guard trackingArea == nil else { return }
+        // Over the pill's own bounds, rebuilt as they change, not `.inVisibleRect` (see visibleBounds).
+        if let trackingArea { removeTrackingArea(trackingArea) }
         let area = NSTrackingArea(
-            rect: .zero,
-            options: [.mouseEnteredAndExited, .activeInKeyWindow, .inVisibleRect],
+            rect: visibleBounds,
+            options: [.mouseEnteredAndExited, .activeInKeyWindow],
             owner: self,
             userInfo: nil
         )
