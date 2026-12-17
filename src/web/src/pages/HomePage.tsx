@@ -291,7 +291,7 @@ function MachinesScene() {
           <p>Paste a prompt into Claude Code, Codex or Kimi there, and it installs the runner and checks its engines.</p>
           <RequestCard kind="Waiting for your approval">
             <p>
-              <b>mac-studio</b> wants to join your account.
+              <b>mac-mini</b> wants to join your account.
             </p>
             <div className="home-opts">
               <span className="home-btn home-btn--pri">Approve</span>
@@ -1107,7 +1107,8 @@ export function HomePage() {
             </p>
             <p>
               <b>The agent is a user too.</b>
-              What you can do in Orbit, an agent can do through its tools, and it gets a receipt.
+              Agents work on the same record you do, through tools of their own, and every change they make
+              returns a receipt.
             </p>
           </div>
           <p className="home-aside">
