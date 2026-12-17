@@ -218,7 +218,7 @@ func engineSpecsFor(goos string) []engineSpec {
 			installCmd:    piInstallDescription,
 			updateCmd:     piInstallDescription,
 			installAlt:    "install Pi from Orbit or run orbit doctor",
-			loginHeadless: "connect a model provider key for Pi in Orbit, or configure ~/.pi/agent on this runner",
+			loginHeadless: piSignInHint,
 		},
 		{
 			name: "Cursor CLI",
