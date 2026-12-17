@@ -255,15 +255,30 @@ func openCodeSessionLogLines(dir string, since time.Time, sessionID, execDir str
 			}
 		}
 	}
-	var out []string
+	type stamped struct {
+		at   time.Time
+		line string
+	}
+	var kept []stamped
 	for _, line := range lines {
 		if !runs[logfmtField(line, "run")] {
 			continue
 		}
-		if at, err := time.Parse(time.RFC3339Nano, logfmtField(line, "timestamp")); err == nil && at.Before(cutoff) {
+		// OpenCode 2 logs every bus event and file watch at INFO; they would crowd out the lines that say what it did.
+		if message := logfmtField(line, "message"); message == "event" || strings.HasPrefix(message, "watcher ") {
 			continue
 		}
-		out = append(out, line)
+		at, err := time.Parse(time.RFC3339Nano, logfmtField(line, "timestamp"))
+		if err == nil && at.Before(cutoff) {
+			continue
+		}
+		kept = append(kept, stamped{at, line})
+	}
+	// Several processes append to the log, each through its own buffer: file order is not time order.
+	sort.SliceStable(kept, func(i, j int) bool { return kept[i].at.Before(kept[j].at) })
+	out := make([]string, len(kept))
+	for i, k := range kept {
+		out[i] = k.line
 	}
 	return out
 }

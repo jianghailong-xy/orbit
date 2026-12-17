@@ -3,6 +3,7 @@
 package main
 
 import (
+	"bytes"
 	"context"
 	"encoding/json"
 	"io"
@@ -37,7 +38,7 @@ const openCodeStartupTestKey = "sk-fake-SECRET-0123456789"
 
 // runOpenCodeStartupTurn runs one turn of a session against OpenCode with the start-up limits shortened to limit,
 // and ends the session. Another session's error is already in the shared log.
-func runOpenCodeStartupTurn(t *testing.T, limit time.Duration, model string, writeBin func(binDir string), env map[string]string) openCodeStartupRun {
+func runOpenCodeStartupTurn(t *testing.T, limit time.Duration, model, title string, writeBin func(binDir string), env map[string]string) openCodeStartupRun {
 	t.Helper()
 	binDir := t.TempDir()
 	writeBin(binDir)
@@ -62,7 +63,7 @@ func runOpenCodeStartupTurn(t *testing.T, limit time.Duration, model string, wri
 	}
 	job := &ClaimedSession{
 		SessionID: "sess-startup",
-		Title:     "Start-up limits",
+		Title:     title,
 		Agent:     AgentExecConfig{Model: model, PermissionMode: "auto", Env: agentEnv},
 	}
 	api, inbox := startScriptedInboxServer(t, job.SessionID)
@@ -135,6 +136,12 @@ func (r openCodeStartupRun) assertStartupFailure(t *testing.T, want ...string) {
 	if !sawError {
 		t.Errorf("no error event carries the result")
 	}
+	r.assertNoProcessLeft(t)
+}
+
+// assertNoProcessLeft checks every OpenCode the turn started, and the fake's children, are gone.
+func (r openCodeStartupRun) assertNoProcessLeft(t *testing.T) {
+	t.Helper()
 	for _, name := range []string{"hang-pids.log", "serve-pids.log"} {
 		raw, _ := os.ReadFile(filepath.Join(r.stateDir, name))
 		for _, field := range strings.Fields(string(raw)) {
@@ -159,7 +166,7 @@ func (r openCodeStartupRun) initEvent() (string, time.Time) {
 func (r openCodeStartupRun) assertInitReportedEarly(t *testing.T) string {
 	t.Helper()
 	id, at := r.initEvent()
-	if !strings.HasPrefix(id, "ses_created_") {
+	if !strings.HasPrefix(id, "ses_") {
 		t.Fatalf("init sessionId = %q, want the session created through the private server", id)
 	}
 	if at.Sub(r.started) > time.Second {
@@ -177,7 +184,7 @@ func writeFakeOpenCode2(t *testing.T) func(string) {
 
 // (a) OpenCode 2 stays silent: the id is reported at once, and the turn fails at the first-output limit.
 func TestOpenCode2SilentTurnFailsAtFirstOutputLimit(t *testing.T) {
-	r := runOpenCodeStartupTurn(t, 2*time.Second, "opencode/big-pickle", writeFakeOpenCode2(t), map[string]string{"FAKE_ATTACH_MODE": "silent"})
+	r := runOpenCodeStartupTurn(t, 2*time.Second, "opencode/big-pickle", "Start-up limits", writeFakeOpenCode2(t), map[string]string{"FAKE_ATTACH_MODE": "silent"})
 	r.assertStartupFailure(t, "OpenCode started but gave no output for 2 seconds, so Orbit stopped it.", "Its last log lines:")
 	id := r.assertInitReportedEarly(t)
 	if !strings.Contains(r.complete.Result, "--session="+id) {
@@ -188,7 +195,7 @@ func TestOpenCode2SilentTurnFailsAtFirstOutputLimit(t *testing.T) {
 // (b) OpenCode 2 writes only to its error output: each line is shown as it arrives, and the failure carries it.
 func TestOpenCode2StderrOnlyTurnFailsWithItsErrorOutput(t *testing.T) {
 	const said = "Error: fake provider refused the request: model fake/none does not exist"
-	r := runOpenCodeStartupTurn(t, 2*time.Second, "opencode/big-pickle", writeFakeOpenCode2(t), map[string]string{"FAKE_ATTACH_MODE": "stderr_only"})
+	r := runOpenCodeStartupTurn(t, 2*time.Second, "opencode/big-pickle", "Start-up limits", writeFakeOpenCode2(t), map[string]string{"FAKE_ATTACH_MODE": "stderr_only"})
 	r.assertStartupFailure(t, "gave no output for 2 seconds", "Its error output:\n  "+said)
 	r.assertInitReportedEarly(t)
 	var shownAt time.Time
@@ -206,7 +213,7 @@ func TestOpenCode2StderrOnlyTurnFailsWithItsErrorOutput(t *testing.T) {
 // (c) OpenCode 2 logs a provider quota error and hangs: the failure leads with that error, without the key, and keeps
 // the free-model code the clients offer the next free model on.
 func TestOpenCode2QuotaErrorThenHangFailsWithTheLoggedError(t *testing.T) {
-	r := runOpenCodeStartupTurn(t, 2*time.Second, "opencode/big-pickle", writeFakeOpenCode2(t), map[string]string{"FAKE_ATTACH_MODE": "quota_hang"})
+	r := runOpenCodeStartupTurn(t, 2*time.Second, "opencode/big-pickle", "Start-up limits", writeFakeOpenCode2(t), map[string]string{"FAKE_ATTACH_MODE": "quota_hang"})
 	r.assertStartupFailure(t, "gave no output for 2 seconds", "Last error it logged: AI_APICallError: Free usage limit reached", "[redacted]")
 	r.assertInitReportedEarly(t)
 	for _, ev := range r.events {
@@ -218,7 +225,7 @@ func TestOpenCode2QuotaErrorThenHangFailsWithTheLoggedError(t *testing.T) {
 
 // OpenCode 2's private server never answers the session create: the turn fails at the id limit, before any `run`.
 func TestOpenCode2SessionCreateHangFailsAtIDLimit(t *testing.T) {
-	r := runOpenCodeStartupTurn(t, 2*time.Second, "opencode/big-pickle", writeFakeOpenCode2(t), map[string]string{"FAKE_SESSION_CREATE_MODE": "hang"})
+	r := runOpenCodeStartupTurn(t, 2*time.Second, "opencode/big-pickle", "Start-up limits", writeFakeOpenCode2(t), map[string]string{"FAKE_SESSION_CREATE_MODE": "hang"})
 	r.assertStartupFailure(t, "OpenCode did not create its session within 2 seconds, so Orbit stopped it.")
 	if runs := readFakeRunRecords(t, r.stateDir); len(runs) != 0 {
 		t.Errorf("run invocations = %d, want none", len(runs))
@@ -237,54 +244,71 @@ printf 'timestamp=%s level=ERROR run=fake1x message="stream error" session.id=se
 sleep 300 &
 echo $! >> "$FAKE_STATE_DIR/hang-pids.log"
 wait`
-	r := runOpenCodeStartupTurn(t, 2*time.Second, "opencode/big-pickle", func(binDir string) { writeFakeBin(t, binDir, providerOpenCode, script) }, nil)
+	r := runOpenCodeStartupTurn(t, 2*time.Second, "opencode/big-pickle", "Start-up limits", func(binDir string) { writeFakeBin(t, binDir, providerOpenCode, script) }, nil)
 	r.assertStartupFailure(t, "gave no output for 2 seconds", "Last error it logged: AI_APICallError: Free usage limit reached")
 	if id, _ := r.initEvent(); id != "" {
 		t.Errorf("OpenCode 1 reported init %q with no output", id)
 	}
 }
 
-// TestOpenCode2RealBinaryStartupLimits runs the three start-up cases against a real OpenCode 2.x binary (set
-// ORBIT_TEST_OPENCODE2_BIN) and a dummy OpenAI-compatible provider, with the limits shortened to 20 seconds:
+// TestOpenCodeRealBinaryStartupLimits runs the start-up cases against real OpenCode binaries and a dummy
+// OpenAI-compatible provider, with the limits shortened to 20 seconds. OpenCode 2.x (ORBIT_TEST_OPENCODE2_BIN):
 //   - silent: the provider accepts every request and never answers;
 //   - stderr_only: the same, with OPENCODE_PRINT_LOGS=1, so OpenCode writes its log to its error output and nothing
 //     to its output;
-//   - quota_hang: the provider refuses the first request with OpenCode Zen's quota error and never answers the rest.
-func TestOpenCode2RealBinaryStartupLimits(t *testing.T) {
-	realBin := strings.TrimSpace(os.Getenv("ORBIT_TEST_OPENCODE2_BIN"))
-	if realBin == "" {
-		t.Skip("set ORBIT_TEST_OPENCODE2_BIN to run the start-up limits against a real OpenCode 2.x")
-	}
+//   - quota_refused: the provider refuses every request with OpenCode Zen's quota error, which 2.x reports at once;
+//   - title_quota_then_hang: the session has no title, the provider refuses the title request with that error and
+//     never answers the turn's own request; 2.x logs nothing about the refusal.
+//
+// OpenCode 1.x (ORBIT_TEST_OPENCODE1_BIN):
+//   - quota_then_hang: the provider refuses every request with that error; 1.x logs each refusal and retries without
+//     a word on its output, the failure the runtime-not-initialized plan found in session gZnC.
+func TestOpenCodeRealBinaryStartupLimits(t *testing.T) {
 	const limit = 20 * time.Second
+	const quota = `{"error":{"message":"Free usage limit reached","type":"rate_limit","code":"rate_limit_exceeded"}}`
 	for _, tc := range []struct {
-		mode string
-		env  map[string]string
-		want []string
+		name, binEnv, title string
+		refuse              func(body []byte) bool
+		env                 map[string]string
+		startup             bool
+		want                []string
 	}{
-		{"silent", nil, []string{"gave no output for 20 seconds", "Its last log lines:"}},
-		{"stderr_only", map[string]string{"OPENCODE_PRINT_LOGS": "1"}, []string{"gave no output for 20 seconds", "Its error output:\n  timestamp="}},
-		{"quota_hang", nil, []string{"gave no output for 20 seconds", "Free usage limit reached"}},
+		{"2x/silent", "ORBIT_TEST_OPENCODE2_BIN", "Silent", nil, nil, true,
+			[]string{"gave no output for 20 seconds", "Its last log lines:"}},
+		{"2x/stderr_only", "ORBIT_TEST_OPENCODE2_BIN", "Stderr only", nil, map[string]string{"OPENCODE_PRINT_LOGS": "1"}, true,
+			[]string{"gave no output for 20 seconds", "Its error output:\n  timestamp="}},
+		{"2x/quota_refused", "ORBIT_TEST_OPENCODE2_BIN", "Quota refused", func([]byte) bool { return true }, nil, false,
+			[]string{"Free usage limit reached"}},
+		{"2x/title_quota_then_hang", "ORBIT_TEST_OPENCODE2_BIN", "", func(body []byte) bool { return bytes.Contains(body, []byte("You name conversations")) }, nil, true,
+			[]string{"gave no output for 20 seconds", "Its last log lines:"}},
+		{"1x/quota_then_hang", "ORBIT_TEST_OPENCODE1_BIN", "Quota then hang", func([]byte) bool { return true }, nil, true,
+			[]string{"gave no output for 20 seconds", "Last error it logged: AI_APICallError: Free usage limit reached"}},
 	} {
-		t.Run(tc.mode, func(t *testing.T) {
+		t.Run(tc.name, func(t *testing.T) {
+			realBin := strings.TrimSpace(os.Getenv(tc.binEnv))
+			if realBin == "" {
+				t.Skip("set " + tc.binEnv + " to run this case against a real OpenCode")
+			}
 			home := t.TempDir()
 			t.Setenv("HOME", home)
 			t.Setenv("XDG_CACHE_HOME", filepath.Join(home, ".cache"))
 			t.Setenv("XDG_STATE_HOME", filepath.Join(home, ".local", "state"))
 			var requests atomic.Int32
 			provider := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
-				_, _ = io.ReadAll(r.Body)
+				body, _ := io.ReadAll(r.Body)
 				n := requests.Add(1)
-				t.Logf("provider: request %d %s %s", n, r.Method, r.URL.Path)
-				if tc.mode == "quota_hang" && n == 1 {
+				refused := tc.refuse != nil && tc.refuse(body)
+				t.Logf("provider: request %d %s refused=%v: %.100q", n, r.URL.Path, refused, body)
+				if refused {
 					w.Header().Set("Content-Type", "application/json")
 					w.WriteHeader(http.StatusTooManyRequests)
-					_, _ = w.Write([]byte(`{"error":{"message":"Free usage limit reached","type":"rate_limit","code":"rate_limit_exceeded"}}`))
+					_, _ = w.Write([]byte(quota))
 					return
 				}
 				<-r.Context().Done()
 			}))
-			defer provider.CloseClientConnections()
 			defer provider.Close()
+			defer provider.CloseClientConnections()
 			config, _ := json.Marshal(map[string]interface{}{"provider": map[string]interface{}{"mock": map[string]interface{}{
 				"npm": "@ai-sdk/openai-compatible", "name": "Mock",
 				"options": map[string]interface{}{"baseURL": provider.URL + "/v1", "apiKey": openCodeStartupTestKey},
@@ -299,10 +323,16 @@ func TestOpenCode2RealBinaryStartupLimits(t *testing.T) {
 				writeFakeBin(t, binDir, providerOpenCode, `echo $$ >> "$FAKE_STATE_DIR/hang-pids.log"
 exec `+shellQuote(realBin)+` "$@"`)
 			}
-			r := runOpenCodeStartupTurn(t, limit, "mock/mock-model", wrap, env)
-			r.assertStartupFailure(t, tc.want...)
-			r.assertInitReportedEarly(t)
-			if tc.mode == "stderr_only" {
+			r := runOpenCodeStartupTurn(t, limit, "mock/mock-model", tc.title, wrap, env)
+			if tc.startup {
+				r.assertStartupFailure(t, tc.want...)
+			} else {
+				r.assertRefusedAtOnce(t, tc.want...)
+			}
+			if strings.HasPrefix(tc.name, "2x/") {
+				r.assertInitReportedEarly(t)
+			}
+			if tc.name == "2x/stderr_only" {
 				var shown int
 				for _, ev := range r.events {
 					if _, ok := ev.payload["stderr"].(string); ok && ev.at.Sub(r.started) < limit {
@@ -315,4 +345,21 @@ exec `+shellQuote(realBin)+` "$@"`)
 			}
 		})
 	}
+}
+
+// assertRefusedAtOnce checks a turn OpenCode failed itself failed before the limit with want in its reason, and left
+// none of the processes it started.
+func (r openCodeStartupRun) assertRefusedAtOnce(t *testing.T, want ...string) {
+	t.Helper()
+	c := r.complete
+	t.Logf("turn ended after %s: status=%s subtype=%s\n%s", r.elapsed.Round(time.Millisecond), c.Status, c.Subtype, c.Result)
+	if c.Status != stFailed || c.Subtype == openCodeStartupSubtype || r.elapsed >= r.limit {
+		t.Fatalf("turn = %s/%s after %s, want OpenCode's own failure before the %s limit", c.Status, c.Subtype, r.elapsed, r.limit)
+	}
+	for _, w := range want {
+		if !strings.Contains(c.Result, w) {
+			t.Errorf("result lacks %q:\n%s", w, c.Result)
+		}
+	}
+	r.assertNoProcessLeft(t)
 }
