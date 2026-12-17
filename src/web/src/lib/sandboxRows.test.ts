@@ -24,6 +24,7 @@ import {
   orderSandboxes,
   queuedCountLine,
   queuedLine,
+  ranLine,
   runningNowLine,
   sandboxResourceStrip,
   sandboxSizeLine,
@@ -265,6 +266,39 @@ describe('a running sandbox: when its run started and how long it has left', () 
     const old = { ...row, runStartedAt: undefined } as unknown as SandboxView;
     expect(timeLine(old, Date.parse('2026-12-05T14:30:00.000Z'))).toBe('10m left');
     expect(timeLine(old, Date.parse('2026-12-05T14:40:00.000Z'))).toBe('Stops now');
+  });
+});
+
+describe('when a sandbox ran, on its History row', () => {
+  const at = (day: number, h: number, m: number) => new Date(2026, 11, day, h, m).toISOString();
+  const now = Date.parse(at(17, 15, 0));
+  const of = (state: string, more: Partial<SandboxView>) =>
+    ({ state, createdAt: at(17, 11, 30), requestedAt: at(17, 14, 3), runStartedAt: null, stoppedAt: null, ...more }) as unknown as SandboxView;
+
+  it('says since when one starting was asked for', () => {
+    expect(ranLine(of('STARTING', {}), now)).toBe('since 14:03');
+    expect(ranLine(of('WAKING', { runStartedAt: at(16, 9, 0) }), now)).toBe('since 14:03');
+  });
+
+  it('says its last run, start to stop, with the day when it was not today', () => {
+    expect(ranLine(of('STOPPED', { runStartedAt: at(17, 9, 12), stoppedAt: at(17, 9, 59) }), now)).toBe('ran 09:12–09:59');
+    expect(ranLine(of('STOPPED', { runStartedAt: at(16, 13, 5), stoppedAt: at(16, 21, 5) }), now)).toBe('ran Dec 16, 13:05–21:05');
+    expect(ranLine(of('STOPPED', { runStartedAt: at(16, 22, 40), stoppedAt: at(17, 1, 10) }), now)).toBe('ran Dec 16, 22:40 – Dec 17, 01:10');
+    expect(ranLine(of('PURGED', { runStartedAt: new Date(2025, 9, 15, 10, 2).toISOString(), stoppedAt: new Date(2025, 9, 15, 10, 44).toISOString() }), now))
+      .toBe('last ran Oct 15, 2025, 10:02–10:44');
+  });
+
+  it('says when one that never ran was made', () => {
+    expect(ranLine(of('FAILED', {}), now)).toBe('made 11:30');
+    expect(ranLine(of('CANCELLED', {}), now)).toBe('made 11:30');
+  });
+
+  it('says nothing while it runs, waits or stops, nor from an apiserver that does not send the times', () => {
+    expect(ranLine(of('RUNNING', { runStartedAt: at(17, 12, 40) }), now)).toBeNull();
+    expect(ranLine(of('QUEUED', {}), now)).toBeNull();
+    expect(ranLine(of('STOPPING', { runStartedAt: at(17, 12, 40) }), now)).toBeNull();
+    expect(ranLine({ state: 'FAILED', createdAt: at(17, 11, 30) } as unknown as SandboxView, now)).toBeNull();
+    expect(ranLine({ state: 'STARTING', createdAt: at(17, 11, 30) } as unknown as SandboxView, now)).toBeNull();
   });
 });
 

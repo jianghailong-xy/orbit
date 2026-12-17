@@ -22,7 +22,10 @@ import androidx.compose.ui.res.painterResource
 import androidx.compose.ui.semantics.Role
 import androidx.compose.ui.semantics.contentDescription
 import androidx.compose.ui.semantics.semantics
+import androidx.compose.ui.text.SpanStyle
+import androidx.compose.ui.text.buildAnnotatedString
 import androidx.compose.ui.text.font.FontWeight
+import androidx.compose.ui.text.withStyle
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import io.orbitd.android.R
@@ -820,11 +823,18 @@ private fun HistorySandboxRow(
 ) {
     var menuOpen by remember { mutableStateOf(false) }
     val hasActions = row.state == "RUNNING" || row.state == "QUEUED" || !row.deleted
-    val statusLine = when {
-        row.deleted -> AccountSandboxes.deletedLine(row) ?: AccountSandboxes.stateLine(row)
-        row.state == "FAILED" -> AccountSandboxes.failureLine(row)
-        row.state == "QUEUED" -> AccountSandboxes.queuedLine(row)
-        else -> listOfNotNull(AccountSandboxes.stateLine(row), AccountSandboxes.timeLine(row, now)).joinToString(" · ")
+    // When it ran ("ran 09:12–09:59", "made 11:30"), after its state; a failure stays red and the time does not.
+    val ran = AccountSandboxes.ranLine(row, now)
+    val statusLine = buildAnnotatedString {
+        when {
+            row.deleted -> append(listOfNotNull(AccountSandboxes.deletedLine(row) ?: AccountSandboxes.stateLine(row), ran).joinToString(" · "))
+            row.state == "FAILED" -> {
+                withStyle(SpanStyle(color = Ink.red)) { append(AccountSandboxes.failureLine(row)) }
+                ran?.let { append(" · $it") }
+            }
+            row.state == "QUEUED" -> append(AccountSandboxes.queuedLine(row))
+            else -> append(listOfNotNull(AccountSandboxes.stateLine(row), ran, AccountSandboxes.timeLine(row, now)).joinToString(" · "))
+        }
     }
     Column(
         Modifier
@@ -846,7 +856,7 @@ private fun HistorySandboxRow(
                 Text(
                     statusLine,
                     style = MaterialTheme.typography.bodySmall,
-                    color = if (row.state == "FAILED") Ink.red else MaterialTheme.colorScheme.onSurfaceVariant,
+                    color = MaterialTheme.colorScheme.onSurfaceVariant,
                 )
                 // The image and disk for Linux; an Android or Windows machine's label, unless it is already the headline.
                 val machine = AccountSandboxes.machineLabel(row)

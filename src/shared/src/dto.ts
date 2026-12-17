@@ -5806,8 +5806,12 @@ export interface SandboxView {
   createdAt: string;
   queuePosition?: number | null;
   queuedAt?: string | null;
-  /** While it runs (SEEDING or RUNNING): when this run started. Absent on apiservers from before it. */
+  /** When its latest run started (a wake starts a new one); null until it has run. Absent on apiservers from before it. */
   runStartedAt?: string | null;
+  /** When it last stopped; null while it runs or wakes. Absent on apiservers from before it. */
+  stoppedAt?: string | null;
+  /** When it was asked for: the create call, or the latest wake call. Absent on apiservers from before it. */
+  requestedAt?: string;
   message?: string;
 }
 

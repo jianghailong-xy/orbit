@@ -175,6 +175,35 @@ export function timeLine(row: SandboxView, now: number): string | null {
   return null;
 }
 
+/** "12:40" on the reader's today, "Dec 16, 21:05" on another day of this year, "Oct 15, 2025, 10:02" before it. */
+function when(iso: string, now: number, withDay = false): string {
+  const at = new Date(iso);
+  const today = new Date(now);
+  if (!withDay && at.toDateString() === today.toDateString()) return clock(iso);
+  const year = at.getFullYear() === today.getFullYear() ? undefined : 'numeric';
+  return `${at.toLocaleDateString('en-US', { month: 'short', day: 'numeric', year })}, ${clock(iso)}`;
+}
+
+const STARTING: ReadonlySet<SandboxView['state']> = new Set(['RESOLVING', 'PROVISIONING', 'UNPACKING', 'STARTING', 'SEEDING', 'WAKING']);
+
+/**
+ * When a sandbox ran, on its History row: "since 14:03" while it starts (asked for then), "ran 09:12–09:59" once its
+ * last run has stopped ("last ran …" once it is deleted, "ran Dec 16, 22:40 – Dec 17, 01:10" across midnight), and
+ * "made 11:30" for one that never ran. Null while it runs or waits for room (timeLine says those), while it stops, and
+ * from an apiserver that does not send these times.
+ */
+export function ranLine(row: SandboxView, now: number): string | null {
+  if (STARTING.has(row.state)) return row.requestedAt ? `since ${when(row.requestedAt, now)}` : null;
+  if (!['STOPPED', 'CANCELLED', 'FAILED', 'PURGED'].includes(row.state)) return null;
+  if (!row.runStartedAt) return row.requestedAt === undefined ? null : `made ${when(row.createdAt, now)}`;
+  const ran = row.state === 'PURGED' ? 'last ran' : 'ran';
+  const start = when(row.runStartedAt, now);
+  if (!row.stoppedAt) return `${ran} from ${start}`;
+  const sameDay = new Date(row.runStartedAt).toDateString() === new Date(row.stoppedAt).toDateString();
+  if (sameDay) return `${ran} ${start}–${clock(row.stoppedAt)}`;
+  return `${ran} ${when(row.runStartedAt, now, true)} – ${when(row.stoppedAt, now, true)}`;
+}
+
 /** The confirmation's words: what is deleted, and that it cannot be undone. */
 export function deleteQuestion(row: SandboxView): { title: string; description: string } {
   const { image } = imageLine(row);
