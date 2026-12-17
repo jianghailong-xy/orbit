@@ -77,6 +77,8 @@ object TranslationCopy {
     // swaps the translation for the original.
     const val HIDE_ORIGINAL = "Hide original"
     const val SHOW_BOTH = "Show both"
+    // Its mirror for a reply: hides the translation, leaving the original alone (docs/mocks/translation-original-only).
+    const val HIDE_TRANSLATION = "Hide translation"
     const val SHOW_TRANSLATION = "Show translation"
     const val ORIGINAL = "Original"
     const val TRANSLATING = "Translating…"
@@ -265,18 +267,23 @@ fun BilingualEnglish(english: String, collapsible: Boolean = false, modifier: Mo
 
 /**
  * A reply's foot drawn at the end of its last line (docs/mocks/translation-bilingual-hover, web `.chat-translate-foot.is-tail`):
- * "  Translated · Hide original", in the line but clear and inert until [shown], so showing it never re-wraps the text.
+ * "  Translated · Hide original", in the line but clear and inert until [shown], so showing it never re-wraps the text. [extra] is a
+ * second press after it, "· Hide translation" (docs/mocks/translation-original-only).
  */
 @Composable
-fun replyTail(lead: String, action: String, shown: Boolean, onPress: () -> Unit): AnnotatedString {
+fun replyTail(lead: String, action: String, shown: Boolean, onPress: () -> Unit, extra: String? = null, onExtra: (() -> Unit)? = null): AnnotatedString {
     val color = if (shown) footColor() else Color.Transparent
     val size = MaterialTheme.typography.labelSmall.fontSize
     return buildAnnotatedString {
         withStyle(SpanStyle(color = color, fontSize = size)) {
             append("  $lead · ")
             val actionStyle = SpanStyle(color = color, fontSize = size, textDecoration = TextDecoration.Underline)
-            if (shown) withLink(LinkAnnotation.Clickable("translation-action:$action", TextLinkStyles(actionStyle)) { onPress() }) { append(action) }
-            else withStyle(actionStyle) { append(action) }
+            fun press(label: String, onPress: () -> Unit) {
+                if (shown) withLink(LinkAnnotation.Clickable("translation-action:$label", TextLinkStyles(actionStyle)) { onPress() }) { append(label) }
+                else withStyle(actionStyle) { append(label) }
+            }
+            press(action, onPress)
+            if (extra != null && onExtra != null) { append(" · "); press(extra, onExtra) }
         }
     }
 }
@@ -420,6 +427,8 @@ fun UserTranslationFoot(turn: Translation.Turn, flipped: Boolean, onFlip: () -> 
 /**
  * An agent reply (board frames 5–6, web `ReplyTranslationFoot`): "Translated · Show original" ↔ "Original · Show translation"; failed
  * (2A), "Couldn't translate this reply · Retry"; still to be translated ([pending]), the chip "Translates when the reply is done".
+ * Both languages on: "Translated · Hide original · Hide translation", then "Translated · Show both" or, [flipped], "Original · Show both"
+ * (docs/mocks/translation-original-only).
  */
 @Composable
 fun ReplyTranslationFoot(reply: Translation.Reply?, pending: Boolean, flipped: Boolean, onFlip: () -> Unit, retry: (() -> Unit)?,
@@ -428,8 +437,14 @@ fun ReplyTranslationFoot(reply: Translation.Reply?, pending: Boolean, flipped: B
     when {
         bilingual && reply?.text != null -> Row(modifier.testTag("translation-foot"), horizontalArrangement = Arrangement.spacedBy(4.dp),
             verticalAlignment = Alignment.CenterVertically) {
-            Text(TranslationCopy.TRANSLATED, color = muted, style = MaterialTheme.typography.labelSmall)
-            HideOriginal(originalHidden, onHideOriginal, muted)
+            if (flipped) {
+                Text(TranslationCopy.ORIGINAL, color = muted, style = MaterialTheme.typography.labelSmall)
+                Sep(muted); FootAction(TranslationCopy.SHOW_BOTH, muted, onFlip)
+            } else {
+                Text(TranslationCopy.TRANSLATED, color = muted, style = MaterialTheme.typography.labelSmall)
+                HideOriginal(originalHidden, onHideOriginal, muted)
+                if (!originalHidden) { Sep(muted); FootAction(TranslationCopy.HIDE_TRANSLATION, muted, onFlip) }
+            }
         }
         reply?.failed == true -> {
             val error = MaterialTheme.colorScheme.error
