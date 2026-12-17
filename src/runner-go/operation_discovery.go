@@ -475,7 +475,7 @@ func (d *cliDiscovery) view(op *operation, full bool) capabilityView {
 type cliArgument struct {
 	spec        string // what precedes the note: "--description <text> | --description-file -"
 	required    bool   // the note says so: "(required)", "(taskIds; repeatable, required)"
-	field       string // the MCP field the note names first: "(taskIds; ...)", "(startNow: ...)"
+	field       string // the MCP field the note names first: "(taskIds; ...)", "(startNow: ...)", or "(change.runnerId; ...)" for one inside an object
 	flag        string // "--title"; "" for a positional
 	positional  string // "task-id" for "[task-id]"
 	placeholder string // "<text>"; "" for a flag that takes no value
@@ -539,11 +539,24 @@ func noteField(note string) string {
 		return ""
 	}
 	for _, r := range word {
-		if !(r >= 'a' && r <= 'z' || r >= 'A' && r <= 'Z' || r >= '0' && r <= '9') {
+		if !(r >= 'a' && r <= 'z' || r >= 'A' && r <= 'Z' || r >= '0' && r <= '9' || r == '.') {
 			return ""
 		}
 	}
 	return word
+}
+
+// exampleFieldValue is the value at field in an example: a top-level field, or "change.runnerId" for one
+// inside an object field.
+func exampleFieldValue(values map[string]interface{}, field string) (interface{}, bool) {
+	top, inner, nested := strings.Cut(field, ".")
+	value, known := values[top]
+	if !nested || !known {
+		return value, known
+	}
+	object, _ := value.(map[string]interface{})
+	value, known = object[inner]
+	return value, known
 }
 
 // name is the word the argument is known by: the flag without its dashes, or the positional's name.
@@ -670,7 +683,7 @@ func catalogCLIExample(op *operation, exe string) []string {
 			continue
 		}
 		field := cliArgumentField(op, a)
-		value, known := values[field]
+		value, known := exampleFieldValue(values, field)
 		if field == "" {
 			known = false
 		}
@@ -723,6 +736,13 @@ func cliArgumentField(op *operation, a cliArgument) string {
 	name := kebabToCamel(a.name())
 	for _, candidate := range []string{a.field, name, name + "s"} {
 		if candidate == "" {
+			continue
+		}
+		// A field inside an object field is the argument's when the object is a field of op's input.
+		if top, _, nested := strings.Cut(candidate, "."); nested {
+			if _, ok := props[top]; ok {
+				return candidate
+			}
 			continue
 		}
 		if _, ok := props[candidate]; ok {
