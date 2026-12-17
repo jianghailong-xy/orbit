@@ -204,6 +204,9 @@ type bgTailer struct {
 	// which a stopped SubAgent's hold leaves to the parent (subagent_tree.go).
 	announceSubagents func()
 	subagentHandoff   func() bool
+	// runningSubagentCalls answers the launch call ids of the SubAgents this runner is running or following for the
+	// session, from its own registry; installed with stopSubagents, nil where no job service is at stake.
+	runningSubagentCalls func() []string
 	// endKeepsWork reports whether the session is ending because its coordinator handed over, which leaves its
 	// SubAgents and jobs running (session_keep_work.go); nil reads as no. keepSubagents is how that leaves the
 	// SubAgents, installed with stopSubagents.
