@@ -580,6 +580,38 @@ final class MacWindowBarPagesShotsTests: XCTestCase {
                 print("New project button on the bar: \(self.rectString(button))")
                 XCTAssertEqual(button.midY, MacChromeLayout.horizonCenterY, accuracy: 1.5, "New project on the bar")
                 XCTAssertEqual(open.app.selectedSection, .projects)
+                if let frameView = open.window.contentView?.superview {
+                    let windowPoint = NSPoint(x: button.midX, y: open.window.frame.height - button.midY)
+                    let p = frameView.convert(windowPoint, from: nil)
+                    var chain: [String] = []
+                    var cur: NSView? = frameView.hitTest(p)
+                    while let v = cur {
+                        chain.append(String(describing: type(of: v)))
+                        cur = v.superview
+                    }
+                    print("PROBE hitTest(\(p)) chain: \(chain.joined(separator: " -> "))")
+                    let titlebarClass: AnyClass? = NSClassFromString("NSTitlebarContainerView")
+                    print("PROBE NSClassFromString(\"NSTitlebarContainerView\") non-nil: \(titlebarClass != nil)")
+                    func dumpTitlebars(in root: NSView) {
+                        for sub in root.subviews {
+                            if let cls = titlebarClass, sub.isKind(of: cls) {
+                                let level1 = sub.subviews.map { v -> String in
+                                    let level2 = v.subviews.map { String(describing: type(of: $0)) }
+                                    return "\(type(of: v)) [\(level2.joined(separator: ", "))]"
+                                }
+                                print("PROBE NSTitlebarContainerView subviews (2 levels): \(level1.joined(separator: "; "))")
+                            } else if String(describing: type(of: sub)) == "NSTitlebarContainerView" {
+                                let level1 = sub.subviews.map { v -> String in
+                                    let level2 = v.subviews.map { String(describing: type(of: $0)) }
+                                    return "\(type(of: v)) [\(level2.joined(separator: ", "))]"
+                                }
+                                print("PROBE NSTitlebarContainerView(by name) subviews (2 levels): \(level1.joined(separator: "; "))")
+                            }
+                            dumpTitlebars(in: sub)
+                        }
+                    }
+                    dumpTitlebars(in: frameView)
+                }
                 try self.sendClick(in: open.window, atTopDown: CGPoint(x: button.midX, y: button.midY))
                 try await self.pump(1.5)
                 print("After the click on New project: section \(open.app.selectedSection), "
