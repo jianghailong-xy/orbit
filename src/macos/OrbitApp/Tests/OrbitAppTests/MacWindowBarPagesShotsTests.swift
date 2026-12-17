@@ -10,7 +10,7 @@ import OrbitKit
 /// Scheduled, the Wiki and its Settings, Settings, the new-session draft and a docked right-hand card. Each head's text
 /// is found by its ink on the bar (rows 8…52, `windowBarHead`) and must centre on y = 30pt, above a card whose top edge
 /// is at y = 52pt; windowed with the rail, the leftmost head clears the traffic lights. Windowed with the 56pt rail in
-/// light and dark, windowed with the sidebar open, fullscreen for Tasks, Projects and Settings, ⌘+ / ⌘− at their
+/// light and dark, windowed with the sidebar open, fullscreen for every page, ⌘+ / ⌘− at their
 /// extremes, and a click on the bar. PNGs and the measured frames land in `$ORBIT_SHOTS_DIR` (default
 /// `src/macos/build/evidence/window-bar-pages/`, gitignored). Run alone: `swift test --filter MacWindowBarPagesShotsTests`.
 @MainActor
@@ -461,20 +461,20 @@ final class MacWindowBarPagesShotsTests: XCTestCase {
         try await body()
     }
 
-    /// Windowed with the rail, light and dark; windowed with the sidebar, light; fullscreen, light, when asked.
-    private func shootLayouts(_ page: Page, fullScreen: Bool = false) async throws {
+    /// Windowed with the rail, light and dark; windowed with the sidebar, light; fullscreen, light.
+    private func shootLayouts(_ page: Page) async throws {
         try await keepingDefaults {
             try await shoot(page, .rail, dark: false)
             try await shoot(page, .rail, dark: true)
             try await shoot(page, .sidebar, dark: false)
-            if fullScreen { try await shoot(page, .fullScreen, dark: false) }
+            try await shoot(page, .fullScreen, dark: false)
         }
     }
 
     // MARK: the pages on the bar
 
-    func testTasksHeadOnTheBar() async throws { try await shootLayouts(Self.tasks, fullScreen: true) }
-    func testProjectsHeadOnTheBar() async throws { try await shootLayouts(Self.projects, fullScreen: true) }
+    func testTasksHeadOnTheBar() async throws { try await shootLayouts(Self.tasks) }
+    func testProjectsHeadOnTheBar() async throws { try await shootLayouts(Self.projects) }
     func testProjectDetailBackOnTheBar() async throws { try await shootLayouts(Self.projectDetail) }
     func testDriveHeadOnTheBar() async throws { try await shootLayouts(Self.drive) }
     func testScheduledHeadOnTheBar() async throws { try await shootLayouts(Self.scheduled) }
