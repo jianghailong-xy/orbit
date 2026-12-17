@@ -526,6 +526,26 @@ final class MacMarkdownSelectionTests: XCTestCase {
         XCTAssertEqual(hit?.link as? URL, tailURL, "tail action link must remain clickable even though drag selection excludes it")
     }
 
+    /// docs/mocks/translation-original-only: "Translated · Hide original · Hide translation", each press its own link.
+    func testATailsSecondActionOpensItsOwnLink() throws {
+        let hideURL = URL(string: "orbit-translation:hide-original")!
+        let flipURL = URL(string: "orbit-translation:flip")!
+        let tail = MarkdownTail(lead: "Translated", action: "Hide original", url: hideURL, shown: true,
+                                extra: .init(action: "Hide translation", url: flipURL))
+        let (_, host) = hostView(MarkdownView(source: "Translated reply body.", tail: tail), width: 640, height: 120)
+        let tv = try XCTUnwrap(findSelectableViews(in: host).first)
+        let storage = try XCTUnwrap(tv.textStorage)
+        XCTAssertTrue(storage.string.hasSuffix("Translated · Hide original · Hide translation"))
+        func link(at words: String) -> URL? {
+            let range = (storage.string as NSString).range(of: words)
+            let glyphs = tv.proseLayoutManager.glyphRange(forCharacterRange: range, actualCharacterRange: nil)
+            let rect = tv.proseLayoutManager.boundingRect(forGlyphRange: glyphs, in: tv.textContainer!)
+            return tv.linkAt(localPoint: NSPoint(x: rect.midX, y: rect.midY))?.link as? URL
+        }
+        XCTAssertEqual(link(at: "Hide original"), hideURL)
+        XCTAssertEqual(link(at: "Hide translation"), flipURL)
+    }
+
     func testSeparateScrollViewPanesStayIsolatedDuringCrossViewDrag() throws {
         let split = HStack(spacing: 12) {
             ScrollView(.vertical) {

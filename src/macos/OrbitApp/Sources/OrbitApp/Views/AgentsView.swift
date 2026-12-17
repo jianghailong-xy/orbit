@@ -237,7 +237,10 @@ struct WorkspaceNavigationRow: View {
                     .foregroundStyle(.secondary)
                     .padding(.horizontal, 6)
                     .frame(height: 20)
+                    #if os(macOS)
+                    // OrbitTokens is macOS-only; only the Mac's sidebar passes a shortcut.
                     .background(Capsule().fill(OrbitTokens.Palette.bgHover))
+                    #endif
             }
         }
         #if os(macOS)

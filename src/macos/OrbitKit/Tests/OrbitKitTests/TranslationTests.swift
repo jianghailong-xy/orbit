@@ -134,13 +134,17 @@ final class TranslationTests: XCTestCase {
                        [.text("Sent to the agent in Japanese"), .action("Hide original", .hideOriginal)])
         XCTAssertEqual(SessionTranslation.replyFoot(ReplyTranslation(lang: .zhHans, text: "好"), pending: false,
                                                     flipped: false, bilingual: true),
-                       [.text("Translated"), .action("Hide original", .hideOriginal)])
+                       [.text("Translated"), .action("Hide original", .hideOriginal), .action("Hide translation", .flip)])
         // Hidden (docs/mocks/translation-hide-original): "Show both" brings the original back.
         XCTAssertEqual(SessionTranslation.userFoot(done, flipped: false, bilingual: true, originalHidden: true),
                        [.text("Sent to the agent in English"), .action("Show both", .hideOriginal)])
         XCTAssertEqual(SessionTranslation.replyFoot(ReplyTranslation(lang: .zhHans, text: "好"), pending: false,
                                                     flipped: false, bilingual: true, originalHidden: true),
                        [.text("Translated"), .action("Show both", .hideOriginal)])
+        // Translation hidden (docs/mocks/translation-original-only): the original alone, "Show both" back.
+        XCTAssertEqual(SessionTranslation.replyFoot(ReplyTranslation(lang: .zhHans, text: "好"), pending: false,
+                                                    flipped: true, bilingual: true),
+                       [.text("Original"), .action("Show both", .flip)])
         // Off: exactly today's feet.
         XCTAssertEqual(SessionTranslation.userFoot(done, flipped: false, bilingual: false),
                        [.action("Show original", .flip)])
