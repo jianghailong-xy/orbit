@@ -293,6 +293,65 @@ describe('transient provider error card', () => {
     expect(refused).not.toContain('Connection dropped');
   });
 
+  // Production, 2026-12-16: agy said its network sentence three times in one turn on a user's Mac, and the turn stopped there.
+  it("turns Antigravity's network-issue sentence into one retry card, worded as the runner reaching Google", () => {
+    const ISSUE = 'There was a network issue connecting to the server, please try again.';
+    const three = [errorEvent(1, ISSUE), errorEvent(2, ISSUE), errorEvent(3, ISSUE)];
+    const armed = renderToStaticMarkup(
+      <AutoRetryCtx.Provider
+        value={{
+          provider: 'Antigravity CLI',
+          runnerName: 'studio-mac',
+          retryAt: new Date(Date.now() + 30_000).toISOString(),
+          attempts: 0,
+          onRetry: () => {},
+          retryText: 'Move the leftover task.',
+        }}
+      >
+        <Transcript events={three} />
+      </AutoRetryCtx.Provider>,
+    );
+    expect(armed).not.toContain('chat-error');
+    // One card for the three, counted, and it is the live one.
+    expect(armed.match(/class="chat-quota"/g)).toHaveLength(1);
+    expect(armed).toContain('×3');
+    expect(armed).toContain('Retrying');
+    expect(armed).toContain('Can’t reach Google');
+    expect(armed).toContain('“studio-mac” couldn’t reach Google’s server — nothing about your message caused it.');
+    expect(armed).toContain('check that machine’s proxy or VPN');
+    // Unlike a dropped connection, this sentence does not say the model never answered.
+    expect(armed).not.toContain('nothing ran');
+    expect(armed).toContain('The connection may still drop — this could fail again.');
+    expect(armed).not.toContain('Provider unavailable');
+
+    const gaveUp = renderToStaticMarkup(
+      <AutoRetryCtx.Provider value={{ provider: 'Antigravity CLI', runnerName: 'studio-mac', retryAt: null, attempts: 3 }}>
+        <Transcript events={three} />
+      </AutoRetryCtx.Provider>,
+    );
+    expect(gaveUp).toContain('Auto-retry gave up');
+    expect(gaveUp).toContain('Tried 3 times — “studio-mac” still can’t reach Google. Check its network, then retry.');
+
+    // A single one is not counted; without a runner name it still reads as a sentence.
+    const one = render(ISSUE);
+    expect(one).not.toContain('×');
+    expect(one).toContain('This runner couldn’t reach Google’s server');
+  });
+
+  it('keeps a card per failure when the failures differ', () => {
+    const html = render(OVERLOADED);
+    const two = renderToStaticMarkup(
+      <AutoRetryCtx.Provider value={{ provider: 'claude', retryAt: null, attempts: 0 }}>
+        <Transcript
+          events={[errorEvent(1, OVERLOADED), errorEvent(2, 'There was a network issue connecting to the server, please try again.')]}
+        />
+      </AutoRetryCtx.Provider>,
+    );
+    expect(html.match(/class="chat-quota"/g)).toHaveLength(1);
+    expect(two.match(/class="chat-quota"/g)).toHaveLength(2);
+    expect(two).not.toContain('×2');
+  });
+
   it('says so once the attempts are spent, rather than showing a dead countdown', () => {
     const html = render(OVERLOADED, { provider: 'claude', retryAt: null, attempts: 3 });
 
@@ -451,6 +510,13 @@ describe('spent quota card', () => {
     expect(html).toContain('Connection dropped');
     expect(html).not.toContain('Or another model:');
     expect(html).not.toContain('Retry on Gemini 3.1 Pro');
+  });
+
+  it('offers no other model when the runner cannot reach Google, which no model fixes', () => {
+    const html = withModels('There was a network issue connecting to the server, please try again.');
+
+    expect(html).toContain('Can’t reach Google');
+    expect(html).not.toContain('Or another model:');
   });
 
   it('names the weekly window only when the runtime does', () => {

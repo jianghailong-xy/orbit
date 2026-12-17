@@ -1,4 +1,7 @@
-import { createHash, randomBytes, scryptSync, timingSafeEqual } from 'crypto';
+import { createHash, randomBytes, scrypt, scryptSync, timingSafeEqual } from 'crypto';
+import { promisify } from 'util';
+
+const deriveKey = promisify<string, Buffer, number, Buffer>(scrypt);
 
 /** scrypt password hash, stored as `salt:key` hex. */
 export function hashPassword(password: string): string {
@@ -7,12 +10,16 @@ export function hashPassword(password: string): string {
   return `${salt.toString('hex')}:${key.toString('hex')}`;
 }
 
-export function verifyPassword(password: string, stored: string): boolean {
+/**
+ * Derives the key on libuv's thread pool, not with scryptSync: the password login is open to anyone,
+ * and each check held the event loop, and so every other request, for the ~20 ms it takes.
+ */
+export async function verifyPassword(password: string, stored: string): Promise<boolean> {
   const [saltHex, keyHex] = stored.split(':');
   if (!saltHex || !keyHex) return false;
   const salt = Buffer.from(saltHex, 'hex');
   const key = Buffer.from(keyHex, 'hex');
-  const derived = scryptSync(password, salt, key.length);
+  const derived = await deriveKey(password, salt, key.length);
   return key.length === derived.length && timingSafeEqual(key, derived);
 }
 

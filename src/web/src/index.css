@@ -10159,6 +10159,12 @@ button.chat-jump-start:focus-visible {
 .placement-moved .msc-created-mark {
   color: var(--text-3);
 }
+/* The header chip's popover: a line a reason, then the full runner's slot count under a hairline. */
+.waiting-chip-runner {
+  margin-top: 10px;
+  padding-top: 10px;
+  border-top: 1px solid var(--border-subtle);
+}
 .queued-run-now-action {
   display: flex;
   align-items: center;
@@ -24296,8 +24302,77 @@ button.chat-jump-start:focus-visible {
   color: var(--text-3);
 }
 
-/* A project's stable purpose follows the live work account. Long Markdown stays complete here, so
-   links, lists and code are always readable without a disclosure control or a second copy. */
+/* “Nothing needs you”, said only after a read that answered; the failed read's retry in its place. */
+.project-open-items-calm {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  margin: 0 0 14px;
+  padding: 2px 2px;
+  font-size: 13.5px;
+  color: var(--text-2);
+}
+.project-open-items-calm > .anticon {
+  color: var(--success);
+}
+.project-open-items-calm.is-error {
+  color: var(--error);
+}
+
+/* The project page's details: a row of jump links over the blocks the owner opens when needed. */
+.project-details-nav {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 6px;
+  margin: 22px 0 12px;
+  padding-top: 12px;
+  border-top: 1px solid var(--border-subtle);
+  font-size: 13px;
+}
+.project-details-title {
+  margin-inline-end: 6px;
+  font-weight: 600;
+  color: var(--text-2);
+}
+.project-details-nav a {
+  padding: 3px 10px;
+  border: 1px solid var(--border-subtle);
+  border-radius: 7px;
+  background: var(--bg-raised);
+  color: var(--text-2);
+  text-decoration: none;
+}
+.project-details-nav a:hover {
+  color: var(--text-1);
+}
+.project-details-anchor {
+  scroll-margin-top: 16px;
+}
+
+/* The project's status line: its task count, then every bucket that holds something. */
+.project-status-line {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 4px 14px;
+  margin: 0;
+  font-size: 14px;
+  color: var(--text-2);
+}
+.project-status-total {
+  font-weight: 600;
+  color: var(--text-1);
+}
+.project-status-count {
+  display: inline-flex;
+  align-items: center;
+  gap: 6px;
+  font-variant-numeric: tabular-nums;
+}
+
+/* The goal the owner handed over leads the project page. On the app page it is folded to two lines
+   (`.is-folded`) with a disclosure for the rest; the full Markdown is one press away, never a copy. */
 .project-goal-card {
   margin-bottom: 14px;
   padding: 15px 18px 16px;
@@ -24327,6 +24402,34 @@ button.chat-jump-start:focus-visible {
 .project-goal-content {
   margin-top: 8px;
   color: var(--text-1);
+}
+/* Two lines of the first paragraph: the Markdown's own margins are dropped so the clamp measures
+   text, and the last line fades rather than cutting a word in half. */
+.project-goal-content.is-folded {
+  max-height: 3.2em;
+  line-height: 1.6em;
+  overflow: hidden;
+  -webkit-mask-image: linear-gradient(to bottom, #000 60%, transparent);
+  mask-image: linear-gradient(to bottom, #000 60%, transparent);
+}
+.project-goal-content.is-folded > * > :first-child,
+.project-goal-content.is-folded > :first-child {
+  margin-top: 0;
+}
+.project-goal-toggle {
+  margin-top: 4px;
+  padding: 0;
+  border: 0;
+  background: none;
+  color: var(--brand);
+  font: inherit;
+  font-size: 13px;
+  cursor: pointer;
+}
+.project-goal-toggle:focus-visible {
+  outline: 2px solid var(--brand);
+  outline-offset: 2px;
+  border-radius: 3px;
 }
 .project-goal-empty.orbit-typography {
   margin: 8px 0 0;
@@ -24601,15 +24704,13 @@ button.chat-jump-start:focus-visible {
   }
 }
 
-/* Work account and human control are one command centre: a flexible evidence card and a stable
-   352px action rail. Both stretch to one row, so the overview absorbs the coordinator's height
-   instead of leaving dead canvas under the title. Below 920px each gets the full reading width. */
+/* Where the work stands, then who coordinates it: the status line and the coordinator row, stacked
+   at full width under the goal. */
 .project-command-center {
   display: grid;
-  grid-template-columns: minmax(0, 1fr) 352px;
-  gap: 14px;
-  align-items: stretch;
-  margin-bottom: 20px;
+  grid-template-columns: minmax(0, 1fr);
+  gap: 0;
+  margin-bottom: 14px;
 }
 .project-command-center > * {
   min-width: 0;
@@ -24796,6 +24897,32 @@ button.chat-jump-start:focus-visible {
 .project-command-rail > .project-command-coordinator {
   flex: 1 1 auto;
 }
+/* The coordinator as one row under the status line: label, workspace, state, the conversation's
+   title (truncated), and the split button at the end. It wraps under its name on a phone. */
+.project-coordinator-row {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 8px 10px;
+  padding: 7px 8px 7px 12px;
+  background: var(--bg-raised);
+  border: 1px solid var(--border-subtle);
+  border-radius: 10px;
+}
+.project-coordinator-row-title {
+  flex: 1 1 120px;
+  min-width: 0;
+  overflow: hidden;
+  white-space: nowrap;
+  text-overflow: ellipsis;
+  font-size: 13px;
+  color: var(--text-3);
+}
+.project-coordinator-row > .project-coordinator-split {
+  width: auto;
+  margin-inline-start: auto;
+}
+
 /* The coordinator's lead press and the caret beside it, joined as one control: the shared edge is
    one 1px line (the caret laps the lead by its border), only the outer corners are rounded, and
    between the two primary fills a 1px hover-blue seam stands in for the border, gone while the caret

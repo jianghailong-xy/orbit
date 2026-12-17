@@ -192,10 +192,6 @@ object ProjectAttention {
         return oldest
     }
 
-    /** How many projects have something waiting on the reader in person — the drawer's Projects row's count. Deliberately not the
-     * Needs attention lane's size: a project that merely went quiet is not something the reader was asked for. */
-    fun needsYouCount(all: List<JsonObject>) = all.count(::needsYou)
-
     /** A drawer row's mark: how many things wait on the reader; else running while tasks run, its coordinator works — as the live
      * session list says ([coordinator]) when it has the conversation, else as the row's own `coordinatorActivity` says — or a landing
      * is in flight; else idle. */

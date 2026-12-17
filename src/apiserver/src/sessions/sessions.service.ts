@@ -4170,6 +4170,9 @@ export class SessionsService {
    * row's waiting clock, shown while nothing in the workspace runs (board docs/mocks/queue-on-folder-and-workspace).
    * `queued` is every queued turn in the workspace (any reason, plain Queued included): the same clock when no
    * capacity gate names the wait.
+   * `sandboxQueued` is the parked sessions whose sandboxes are all waiting for room (sandboxQueuedSessions): the row
+   * that reads "Sandbox waiting for room". A parked session has no queued turn, so it is never also in `queued`; the
+   * list header's `N waiting` chip is the two added up, every row drawn with the waiting clock.
    * Sessions with no workspace belong to no row and are skipped.
    */
   async workspaceSessionCounts(ownerId: string) {
@@ -4187,7 +4190,7 @@ export class SessionsService {
       // Nor does a scheduled task's run, which is in no list (docs/scheduled-tasks-design.md §7.4).
       runSource: { notIn: [SessionRunSource.SCHEDULE, SessionRunSource.SCHEDULE_CHANGE] as SessionRunSource[] },
     } as const;
-    const [active, queued, tallies, diskHeld, capacityHeld, coordinatorEnded] = await Promise.all([
+    const [active, queued, tallies, diskHeld, capacityHeld, coordinatorEnded, sandboxQueued] = await Promise.all([
       this.prisma.session.groupBy({
         by: ['workspaceId'],
         where: { ...open, ...turnStateFilter(['QUEUED', 'IN_FLIGHT']) },
@@ -4202,15 +4205,21 @@ export class SessionsService {
       this.diskHeldWorkspaces(open),
       this.capacityHeldSessions(open),
       this.pausedCoordinatorEndedWorkspaces(ownerId),
+      this.sandboxQueuedParkedSessions(open),
     ]);
     const counts = new Map<
       string,
-      { workspaceId: string; active: number; running: number; jobs: number; stalledJobs: number; needsYou: number; diskHeld: number; capacityHeld: number; queued: number }
+      {
+        workspaceId: string; active: number; running: number; jobs: number; stalledJobs: number; needsYou: number;
+        diskHeld: number; capacityHeld: number; queued: number; sandboxQueued: number;
+      }
     >();
     const row = (workspaceId: string) => {
       const existing = counts.get(workspaceId);
       if (existing) return existing;
-      const fresh = { workspaceId, active: 0, running: 0, jobs: 0, stalledJobs: 0, needsYou: 0, diskHeld: 0, capacityHeld: 0, queued: 0 };
+      const fresh = {
+        workspaceId, active: 0, running: 0, jobs: 0, stalledJobs: 0, needsYou: 0, diskHeld: 0, capacityHeld: 0, queued: 0, sandboxQueued: 0,
+      };
       counts.set(workspaceId, fresh);
       return fresh;
     };
@@ -4232,7 +4241,23 @@ export class SessionsService {
     }
     for (const { workspaceId } of diskHeld) row(workspaceId).diskHeld += 1;
     for (const { workspaceId } of capacityHeld) row(workspaceId).capacityHeld += 1;
+    for (const { workspaceId } of sandboxQueued) row(workspaceId).sandboxQueued += 1;
     return [...counts.values()];
+  }
+
+  /**
+   * One row per parked session `open` selects whose sandboxes are all waiting for room, with its workspace: the rows
+   * the list draws as "Sandbox waiting for room" (sandboxQueuedSessions, read beside an IDLE phase only). The
+   * candidates are the parked sessions with a queued sandbox, a handful at most.
+   */
+  private async sandboxQueuedParkedSessions(open: Prisma.SessionWhereInput): Promise<Array<{ id: string; workspaceId: string }>> {
+    const candidates = await this.prisma.session.findMany({
+      where: { ...open, ...turnStateFilter([null]), runningManagedSandboxes: { some: { state: 'QUEUED' } } },
+      select: { id: true, workspaceId: true },
+    });
+    if (candidates.length === 0) return [];
+    const queued = await sandboxQueuedSessions(this.prisma, candidates.map((c) => c.id));
+    return candidates.flatMap((c) => (c.workspaceId && queued.has(c.id) ? [{ id: c.id, workspaceId: c.workspaceId }] : []));
   }
 
   /**

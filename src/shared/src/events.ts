@@ -193,6 +193,17 @@ export const RATE_LIMIT_ENGINE_ERROR_PREFIX =
 export const DROPPED_CONNECTION_ERROR_PREFIX =
   'agent executor error: generating and executing: request failed: ';
 
+/**
+ * Antigravity's (agy's) other sentence for a request to Google that failed, its own words with no status or
+ * detail: "There was a network issue connecting to the server, please try again." Seen on production on
+ * 2026-12-16, three times in one turn, from a runner on the user's own Mac whose connection to
+ * daily-cloudcode-pa.googleapis.com kept resetting (TLS resets, EOF on loadCodeAssist). Unlike
+ * DROPPED_CONNECTION_ERROR_PREFIX it does not say the model never answered, so the card does not promise that
+ * nothing ran (`isNetworkIssueErrorText`); a re-send resumes the conversation either way. Spelled out again in
+ * the list below for the reason RATE_LIMIT_ENGINE_ERROR_PREFIX gives.
+ */
+export const NETWORK_ISSUE_ERROR_PREFIX = 'there was a network issue connecting to the server';
+
 export const RETRYABLE_ENGINE_ERROR_PREFIXES = [
   // Codex's `serverOverloaded`: "Selected model is at capacity. Please try a different model."
   // OpenAI shedding load on one model. Codex does not retry it, but the same model answers again
@@ -217,6 +228,8 @@ export const RETRYABLE_ENGINE_ERROR_PREFIXES = [
   // on 2026-12-09 one such list briefly showed gemini-4-neon without thinking levels, and the same
   // flags started 12 seconds later. agy stops before any model request, so nothing ran.
   'invalid model selection (',
+  // Antigravity's own sentence for a request to Google that failed: NETWORK_ISSUE_ERROR_PREFIX.
+  'there was a network issue connecting to the server',
 ];
 
 /**
@@ -226,6 +239,15 @@ export const RETRYABLE_ENGINE_ERROR_PREFIXES = [
 export function isDroppedConnectionErrorText(text: string | null | undefined): boolean {
   if (!text) return false;
   return text.trimStart().toLowerCase().startsWith(DROPPED_CONNECTION_ERROR_PREFIX);
+}
+
+/**
+ * Is this Antigravity saying it could not reach Google's server? Retryable like the rest of the list; the
+ * auto-retry card names the runner and its network rather than the provider's API.
+ */
+export function isNetworkIssueErrorText(text: string | null | undefined): boolean {
+  if (!text) return false;
+  return text.trimStart().toLowerCase().startsWith(NETWORK_ISSUE_ERROR_PREFIX);
 }
 
 /**

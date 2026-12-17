@@ -153,23 +153,24 @@ final class WikiWiringTests: XCTestCase {
         XCTAssertFalse(screens.contains("async let"), "no sibling async let in OrbitApp (d22b276cc)")
     }
 
-    /// The amber number is written and said the way the Projects row writes and says its own — the same
-    /// font, colour and guard, and "3 waiting on you" — and counts what the web sidebar counts: what waits
-    /// on the owner across every space (`WikiSpaceLogic.waiting`).
+    /// The amber number is written in amber and said as "3 waiting on you", and counts what the web
+    /// sidebar counts: what waits on the owner across every space (`WikiSpaceLogic.waiting`). The Projects
+    /// row, beside it, draws no number, as the web's Projects row draws none.
     func testTheWikiRowsAmberNumberIsWrittenLikeTheProjectsRows() throws {
         let shell = code(try source("Views/CompactShell.swift"))
         let projects = try slice(shell, from: "private var projectsRow: some View {", to: ".drawerRow()")
         let wiki = try slice(shell, from: "private var wikiRow: some View {", to: ".drawerRow()")
-        for shared in ["if waiting > 0 {", "Text(\"\\(waiting)\")", ".font(.orbitMeta.weight(.semibold))",
-                       ".foregroundStyle(.orange)", "pill(selected: selected)", "HStack(spacing: 12)",
-                       ".frame(width: 24)"] {
+        for shared in ["pill(selected: selected)", "HStack(spacing: 12)", ".frame(width: 24)"] {
             XCTAssertTrue(projects.contains(shared), "the Projects row no longer writes \(shared)")
             XCTAssertTrue(wiki.contains(shared), "the Wiki row doesn't write \(shared) as the Projects row does")
         }
+        for amber in ["if waiting > 0 {", "Text(\"\\(waiting)\")", ".font(.orbitMeta.weight(.semibold))",
+                      ".foregroundStyle(.orange)"] {
+            XCTAssertTrue(wiki.contains(amber), "the Wiki row no longer writes \(amber)")
+        }
+        XCTAssertFalse(projects.contains("waiting"), "the Projects row carries no count, as the web's has none")
         XCTAssertTrue(wiki.contains("let waiting = model.wiki?.waiting ?? 0"))
         XCTAssertTrue(wiki.contains(".accessibilityLabel(WikiCopy.waitingOnYou(waiting))"))
-        XCTAssertTrue(projects.contains(".accessibilityLabel(\"\\(waiting) waiting on you\")"),
-                      "the Projects row says its own number in the words the Wiki row's are")
         XCTAssertEqual(WikiCopy.waitingOnYou(3), "3 waiting on you")
         XCTAssertTrue(wiki.contains("Image(systemName: AppSection.wiki.systemImage)"))
         XCTAssertTrue(wiki.contains("Text(AppSection.wiki.title)"))

@@ -480,7 +480,6 @@ private fun OrbitShell(auth: AuthViewModel, app: OrbitApplication, incoming: Pai
                                     },
                                     trailing = when (dest) {
                                         Destination.WIKI -> ({ WikiDrawerCount(app, signedIn.handle) })
-                                        Destination.PROJECTS -> ({ ProjectsDrawerCount(projects) })
                                         Destination.SCHEDULED -> ({ ScheduledDrawerCount(scheduledState.needsYouCount) })
                                         else -> null
                                     },

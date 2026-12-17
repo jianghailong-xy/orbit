@@ -60,9 +60,15 @@ final class QueuedCapacityCopyParityTests: XCTestCase {
                        "2 sessions waiting for a free slot · orbit-ws01 is full")
         XCTAssertEqual(QueuedCapacity.waitingMarkHint(1, machine: nil), "1 session waiting for a free slot")
         XCTAssertEqual(QueuedCapacity.waitingChipText(2), "2 waiting")
-        try assertSays("src/web/src/components/WorkspaceView.tsx",
-                       "{count === 1 ? '1 session here is waiting.' : `${count} sessions here are waiting.`} Each starts as soon as a slot frees up.")
-        XCTAssertEqual(QueuedCapacity.waitingChipNote(2), "2 sessions here are waiting. Each starts as soon as a slot frees up.")
+        try assertSays(Self.webCopy, "export const WAITING_CHIP_TITLE = '\(QueuedCapacity.WAITING_CHIP_TITLE)';")
+        try assertSays(Self.webCopy, "export const WAITING_CHIP_SLOT_NOTE = '\(QueuedCapacity.WAITING_CHIP_SLOT_NOTE)';")
+        // The chip's lines and name for the web spec's tally, character for character.
+        let tally = QueuedCapacity.WaitingTally(queued: 2, capacityHeld: 1, sandboxQueued: 1)
+        XCTAssertEqual(tally.total, 3)
+        for line in QueuedCapacity.waitingChipLines(tally) {
+            try assertSays(Self.webSpec, "'\(line)'")
+        }
+        try assertSays(Self.webSpec, "'\(QueuedCapacity.waitingChipHint(tally))'")
         for reason in QueuedCapacity.reasons {
             try assertSays(Self.webCopy, "reason === '\(reason)'")
         }

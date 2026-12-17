@@ -66,7 +66,7 @@ struct AutoRetryCardView: View {
             Text(s.body).font(.orbitLabel).foregroundStyle(.secondary)
             if let answer = s.cursorAnswer { cursorLine(answer, elsewhere: s.cursorElsewhere) }
             if s.showsMessage {
-                Text(notice.message)
+                Text(notice.shownMessage)
                     .font(.orbitLabel).foregroundStyle(.secondary).textSelection(.enabled)
             }
             if let countdown = s.countdown { whenRow(s, countdown: countdown, now: now) }

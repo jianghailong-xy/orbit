@@ -126,6 +126,8 @@ import {
   WIKI_REPO_PROBE,
   WIKI_REPO_PROBE_COPY,
   WIKI_REPO_OP_PROBE_CAPABILITY,
+  WIKI_REPO_OP_GREP_CAPABILITY,
+  WIKI_REPO_GREP,
   wikiRepoFailureReason,
   wikiRepoReasonIsPremise,
   WIKI_REPO_OP_CAPABILITY,
@@ -397,6 +399,25 @@ describe('wiki contract', () => {
     expect(steps[at('docs:')]).toMatch(/docs\.skipped no_repository/u);
     expect(job.docs.skipped).toContain('no_repository');
     expect(job.report).toMatch(/repo \{tier, reason\}/u);
+  });
+
+  it('searches what the files at the snapshot say, bounded, for wiki research (grep, method 8)', () => {
+    const repoOps = CONTRACT.repoOps;
+    expect(repoOps.grepCapability).toBe(WIKI_REPO_OP_GREP_CAPABILITY);
+    expect(WIKI_REPO_OP_KINDS).toContain('grep');
+    const { rule, ...numbers } = repoOps.grep;
+    expect(numbers).toEqual({ ...WIKI_REPO_GREP });
+    expect(rule).toMatch(/at most maxHits lines answered and fileHits of any one file/u);
+    const runner = readFileSync(path.join(ROOT, 'src/runner-go/wiki_repo_grep.go'), 'utf8');
+    expect(runner).toContain(`const wikiRepoOpGrepCapabilityV1 = "${WIKI_REPO_OP_GREP_CAPABILITY}"`);
+    const rows = runner.replace(/\s+/gu, ' ');
+    for (const [key, name] of [['maxHits', 'MaxHits'], ['fileHits', 'FileHits'], ['maxFiles', 'MaxFiles'], ['lineChars', 'LineChars'], ['patternChars', 'PatternChars']] as const) {
+      expect(rows, key).toContain(`wikiRepoGrep${name} = ${WIKI_REPO_GREP[key]}`);
+    }
+    expect(readFileSync(path.join(ROOT, 'src/runner-go/transport.go'), 'utf8')).toContain('wikiRepoOpGrepCapabilityV1,');
+    expect(repoOps.kindRuns.grep).toMatch(/git grep -n -I.*on a folder it reads the folder as it is now/u);
+    const sql = readFileSync(path.join(ROOT, repoOps.grepMigration), 'utf8');
+    expect(sql).toContain(`'anchors', 'probe', 'grep'`);
   });
 
   it('probes a workspace for the settings and runs maintenance at the owner\'s ask (repo tiers P3)', () => {
@@ -1600,13 +1621,27 @@ describe('wiki contract', () => {
     expect(challenge.triage.secondReading).toMatch(/can object, never overrule/u);
     expect(challenge.triage.secondReading).toMatch(/objects to a retire whose only grounds are that its files, its example or a function or name it mentions are gone/u);
     // Method 7: a retire no live file backs is re-asked whatever its anchors, and a general rule is looked up where it is enforced.
-    expect(challenge.triage.method).toBe(7);
+    expect(challenge.triage.method).toBe(8);
     expect(challenge.triage.answers).toMatch(/A retire whose quotes are in what it was shown but none of them in a file that is there now or in the owner's answer \(one with no quote that was shown is refused as any answer first\) — whatever its anchors are/u);
     expect(challenge.triage.answers).toMatch(/finds where that rule is enforced or followed today \(a census or spec asserting it\) before retiring/u);
     expect(challenge.triage.secondReading).toMatch(/looked up where that rule is enforced or followed today/u);
     // Method 7: only part gone is an amend, never a retire.
     expect(challenge.triage.answers).toMatch(/a retire needs all of what the entry says to be gone: when only part of it is — one of several things it lists, one case of its rule — the agent amends it/u);
     expect(challenge.triage.secondReading).toMatch(/it objects to a retire when only part of it is/u);
+    // Method 8: research searches what files say (grep), the agent is told it is how to find where a rule is enforced, a retire
+    // with no grep is re-asked once, and the second reader objects to a retire resting on "no search found it" without one.
+    expect(challenge.triage.looks).toMatch(/grep \(method 8, repoOps\.kindRuns\.grep\) — the lines of the files that hold a text/u);
+    expect(challenge.triage.looks).toMatch(/how the agent is told to find where a rule is enforced or followed/u);
+    expect(challenge.triage.looks).toMatch(/the names of test files included \(repoOps\.source\.testSymbols\)/u);
+    expect(challenge.triage.answers).toMatch(/a retire concluded with no grep look in the investigation is shown back once in an investigation/u);
+    expect(challenge.triage.answers).toMatch(/a look that is none of the five/u);
+    expect(challenge.triage.secondReading).toMatch(/objects to a retire that rests on a search, a read or a history finding nothing .* when no grep look searched what the files say for the rule's key text \(method 8; production, method 7, 2026-12-17/u);
+    for (const production of ['TestEverySessionLoopThatCannotSteerRefusesOne', 'src/android/app/src/test', 'src/android/build/evidence/']) {
+      expect(challenge.triage.secondReading, production).toContain(production);
+    }
+    expect(CONTRACT.repoOps.kinds).toContain('grep');
+    expect(CONTRACT.repoOps.source.testSymbols).toMatch(/indexVersion 2/u);
+    expect(CONTRACT.repoOps.indexVersion.current).toBe(2);
     for (const key of ['max', 'method', 'roundsMax', 'looksPerRound', 'lookMaxChars', 'textMaxChars', 'roundsAfterReply', 'questionsMax',
       'answersMin', 'answersMax', 'failuresMax', 'answerMaxTokens', 'evidenceMaxChars'] as const) {
       expect(challenge.triage[key], key).toBe(WIKI_CHALLENGE_TRIAGE[key]);

@@ -13,7 +13,7 @@ import {
   type WikiStalenessCandidate,
   type WikiStalenessResearch,
 } from './wiki-challenge-research';
-import { challengeSnapshotOf } from './wiki-challenge-evidence';
+import { challengeSnapshotOf, type RepoGrepAnswer } from './wiki-challenge-evidence';
 import { createHash } from 'node:crypto';
 import { HttpException, NotFoundException } from '@nestjs/common';
 import { Prisma } from '@prisma/client';
@@ -373,13 +373,29 @@ interface WikiMaintainPageRead {
   cursor: string;
 }
 
+/** A content search's answer as the runner settled it (`result.grep`), or null when it is none. */
+function grepAnswerOf(result: Record<string, unknown> | null): RepoGrepAnswer | null {
+  const answer = result?.grep as Record<string, unknown> | undefined;
+  if (!answer || typeof answer !== 'object' || typeof answer.sha !== 'string' || !Array.isArray(answer.hits)) return null;
+  const hits = answer.hits.flatMap((hit: unknown) => {
+    const one = hit as { path?: unknown; line?: unknown; text?: unknown } | null;
+    return typeof one?.path === 'string' && typeof one.line === 'number' && typeof one.text === 'string'
+      ? [{ path: one.path, line: one.line, text: one.text }] : [];
+  });
+  return {
+    sha: answer.sha, hits, files: Number(answer.files) || 0, matches: Number(answer.matches) || 0, complete: answer.complete === true,
+    ...(typeof answer.invalid === 'string' && answer.invalid !== '' ? { invalid: answer.invalid } : {}),
+  };
+}
+
 /** The repository at one commit, as this run reads it. */
 interface WikiMaintainSnapshot {
   /** The commit — or, read from a folder, its tree hash (docs/wiki-repo-tiers-design.md §4.2). */
   sha: string;
   /** What it was read from: on a folder there are no commits, and no diffs between them. */
   source: WikiRepoSnapshotSource;
-  index: WikiPlanSnapshotIndex & { readme?: string; commits?: string[] | null; noOrigin?: boolean };
+  /** testSymbols: what test files declare (index version 2), which research searches by name and nothing else reads. */
+  index: WikiPlanSnapshotIndex & { readme?: string; commits?: string[] | null; noOrigin?: boolean; testSymbols?: Record<string, string[] | null> | null };
   files: string[];
   sizes: Map<string, number>;
   about: string;
@@ -499,6 +515,8 @@ class WikiMaintainRun {
   private wholeFile = false;
   /** Whether the space's runner reads a working directory that is not git as a folder (`wiki-repo-op-folder/v1`). */
   private readsFolders = false;
+  /** Whether the space's runner searches what files say (`wiki-repo-op-grep/v1`): research's grep look, method 8. */
+  private searchesContents = false;
   /** A folder's snapshot was taken again this run, after a read found it moved: it is taken again once at most. */
   private snapshotRetaken = false;
   /** The tree hash a folder's reads were asked at before its snapshot was taken again: read at the new one instead. */
@@ -947,6 +965,8 @@ class WikiMaintainRun {
     this.wholeFile = readiness.runner?.wholeFile === true;
     // Whether it reads a working directory that is not git as a folder (design §4.3): the enqueue allows it then.
     this.readsFolders = readiness.runner?.folder === true;
+    // Whether research may search what files say: a runner without it is handed no grep, and research offers none.
+    this.searchesContents = readiness.runner?.grep === true;
     let settled: WikiRepoOpWait;
     try {
       settled = await this.askSnapshot();
@@ -986,7 +1006,9 @@ class WikiMaintainRun {
     if (!snapshot || snapshot.sha !== sha) {
       throw new WikiJobInfraError(`REPO_OP_FAILED: the space holds no snapshot of ${sha.slice(0, 12)}, the commit the snapshot named`);
     }
-    const raw = JSON.parse(snapshot.index) as WikiPlanSnapshotIndex & { readme?: string; commits?: string[] | null; source?: string; noOrigin?: boolean };
+    const raw = JSON.parse(snapshot.index) as WikiPlanSnapshotIndex & {
+      readme?: string; commits?: string[] | null; source?: string; noOrigin?: boolean; testSymbols?: Record<string, string[] | null> | null;
+    };
     const files = (raw.files ?? []).map((file) => file.path);
     const sizes = new Map((raw.files ?? []).map((file) => [file.path, Number(file.size) || 0]));
     const source: WikiRepoSnapshotSource = snapshot.source === 'folder' || raw.source === 'folder' ? 'folder' : 'git';
@@ -2181,6 +2203,17 @@ class WikiMaintainRun {
         const reads = available.length ? await this.readFiles(sha, available, snapshot.sizes) : null;
         return Object.fromEntries(paths.map((path) => [path, wikiRepoFileText(reads?.get(path)) || null]));
       },
+      // What files say, at the snapshot's commit (a folder: as it is now), through the runner (repoOps.kindRuns.grep).
+      ...(this.searchesContents ? { grep: async ({ pattern, regex, path }) => {
+        const what = `the content search for "${pattern}"`;
+        const settled = await this.operation('grep', { sha: snapshot.sha, pattern, ...(regex ? { regex: true } : {}), ...(path ? { path } : {}) }, what);
+        // A search the runner could not make leaves that much less evidence, and the look says so.
+        if (settled.state !== 'succeeded') {
+          this.jobContext.log(`${what} ${settled.state}: ${settled.error ?? 'no reason given'}`);
+          return null;
+        }
+        return grepAnswerOf(settled.result);
+      } } : {}),
     });
     return this.researchSnapshot;
   }

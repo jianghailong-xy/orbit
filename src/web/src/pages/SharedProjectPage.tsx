@@ -204,6 +204,10 @@ export function SharedProjectPage({
             </div>
           </header>
 
+          <ProjectPageBlock name="goal">
+            <ProjectGoalCard goal={project.goal} folded />
+          </ProjectPageBlock>
+
           {/* The card marks itself (data-project-block="work-overview"), as it does on the app
               page. A row of its own: the Coordinator card that stands beside it there is the
               owner's, and with Conversations its conversation is all of it a visitor gets. */}
@@ -221,8 +225,8 @@ export function SharedProjectPage({
             ) : null}
           </div>
 
-          <ProjectPageBlock name="goal">
-            <ProjectGoalCard goal={project.goal} />
+          <ProjectPageBlock name="acceptance-criteria">
+            <AcceptanceCriteriaCard criteria={criteria} integrationRef={null} />
           </ProjectPageBlock>
 
           <ProjectPageBlock name="task-graph">
@@ -239,10 +243,6 @@ export function SharedProjectPage({
               current={project.chain?.current ?? null}
               next={project.chain?.next ?? null}
             />
-          </ProjectPageBlock>
-
-          <ProjectPageBlock name="acceptance-criteria">
-            <AcceptanceCriteriaCard criteria={criteria} integrationRef={null} />
           </ProjectPageBlock>
 
           <ProjectPageBlock name="tasks">
