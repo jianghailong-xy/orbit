@@ -3,6 +3,7 @@ import { Navigate, Outlet, Route, Routes, useLocation, useParams } from 'react-r
 import { useQuery } from '@tanstack/react-query';
 import { getToken } from './api';
 import { encodeId, routeId } from './lib/idCodec';
+import { servesPublicHome } from './lib/publicHome';
 import { useEffect, type ReactNode } from 'react';
 import { useManagedRunner } from './lib/managedRunner';
 import { useDriveEnabled } from './lib/driveSwitch';
@@ -44,6 +45,7 @@ import { ProviderConnectPage, ProviderPickPage } from './pages/ProviderConnectPa
 import { ProviderPoolPage } from './pages/ProviderPoolPage';
 import { CliLoginPage } from './pages/CliLoginPage';
 import { EnrollPage } from './pages/EnrollPage';
+import { HomePage } from './pages/HomePage';
 import { LoginPage } from './pages/LoginPage';
 import { NotFoundPage } from './pages/NotFoundPage';
 import { DownloadPage } from './pages/DownloadPage';
@@ -208,9 +210,11 @@ function InfrastructureRoute() {
 // Signed out on an in-app page: log in first, then come back to it. The page (path + query) rides
 // along as `next`, which LoginPage follows after a successful login — so an Orbit link clicked on
 // a share page, or a pasted task URL, isn't lost to the default landing. The bare root has nowhere
-// better to return to than where login lands anyway, so it keeps the plain /login.
+// better to return to than where login lands anyway, so it keeps the plain /login. On Orbit's own hosted
+// service the root is the public front page instead, whatever query the link to it carried.
 function LoginRedirect() {
   const { pathname, search } = useLocation();
+  if (pathname === '/' && servesPublicHome()) return <HomePage />;
   const next = pathname + search;
   return (
     <Navigate to={next === '/' ? '/login' : `/login?next=${encodeURIComponent(next)}`} replace />
