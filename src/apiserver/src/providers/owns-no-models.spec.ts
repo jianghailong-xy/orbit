@@ -72,3 +72,38 @@ test('an agent is not offered the key, while the pickers still list it', async (
   const [picker] = await service.listPublic('user-1');
   assert.equal(picker.slug, 'my-endpoint');
 });
+
+test('testing a saved key uses the key it holds, keeps the key out of the answer and changes nothing', async () => {
+  const row = { ...EMPTY, id: 'row-1', ownerId: 'user-1', enabled: false, models: [{ value: 'qwen3.8-27b', label: 'Qwen' }] };
+  let updated = false;
+  const service = new ProvidersService(
+    {
+      modelProvider: {
+        findFirst: async (args: { where: { id: string; ownerId: string } }) =>
+          args.where.id === 'row-1' && args.where.ownerId === 'user-1' ? row : null,
+        update: async () => {
+          updated = true;
+        },
+      },
+    } as never,
+    {} as never,
+    {} as never,
+  );
+  let asked: { apiKey: string; model?: string; baseUrl: string } | null = null;
+  (service as unknown as { testConnection: (dto: { apiKey: string; model?: string; baseUrl: string }) => Promise<unknown> }).testConnection =
+    async (dto) => {
+      asked = dto;
+      return { ok: false, status: 401, message: 'invalid key sk-local for this endpoint' };
+    };
+  const answer = await service.testStored('user-1', 'row-1');
+  assert.deepEqual(asked, { baseUrl: row.baseUrl, apiKey: 'sk-local', model: 'qwen3.8-27b', runtime: 'claude' });
+  assert.equal(answer.ok, false);
+  assert.equal(answer.message.includes('sk-local'), false);
+  assert.equal(answer.enabled, false);
+  assert.equal(updated, false);
+  // Another owner's key is not found, and a key with no model is not sent anywhere.
+  await assert.rejects(() => service.testStored('user-2', 'row-1'), /provider not found/);
+  row.models = [];
+  const none = await service.testStored('user-1', 'row-1');
+  assert.match(none.message, /no models configured/);
+});

@@ -1171,6 +1171,38 @@ export class ProvidersService {
   }
 
   /**
+   * Test one of the owner's own saved keys with the key it holds — turned off or not — on the model a
+   * session would get (or `model`), exactly as testConnection tests a typed one
+   * (docs/mocks/provider-connect-fix-with-agent). The web's Test and enable asks it before turning a
+   * key back on; an agent fixing a key asks it, by slug, after its change is confirmed. It changes
+   * nothing on the key, and the key never leaves this side: what the endpoint answered is handed back
+   * with every copy of it taken out, since an error body can echo the credential it was sent.
+   */
+  async testStored(ownerId: string, id: string, model?: string) {
+    const row = await this.getScoped(ownerId, id);
+    const view = withPreset(row);
+    const listed = Array.isArray(view.models) ? (view.models as Array<{ value?: unknown }>) : [];
+    const probeModel =
+      model?.trim() ||
+      view.defaultModel ||
+      listed.map((m) => (typeof m?.value === 'string' ? m.value.trim() : '')).find(Boolean) ||
+      '';
+    if (!probeModel && row.runtime !== AgentProvider.CURSOR) {
+      return { ok: false, message: 'this key has no models configured: add one before testing it', enabled: row.enabled };
+    }
+    const apiKey = decryptSecret(row.apiKeyEnc);
+    const scrub = (text: string | undefined) => (text && apiKey ? text.split(apiKey).join('[redacted]') : text);
+    const answer = await this.testConnection({ baseUrl: row.baseUrl, apiKey, model: probeModel, runtime: row.runtime }, ownerId);
+    return {
+      ...answer,
+      message: scrub(answer.message) ?? '',
+      ...(answer.note ? { note: scrub(answer.note) } : {}),
+      ...(probeModel ? { model: probeModel } : {}),
+      enabled: row.enabled,
+    };
+  }
+
+  /**
    * Probe a provider before it's saved: one minimal request on the endpoint the borrowed runtime
    * will actually call, with the same auth that runtime injects — POST {baseUrl}/v1/messages for
    * claude, POST {baseUrl}/responses for codex, POST {baseUrl}/chat/completions for kimi, each with
