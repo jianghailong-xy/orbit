@@ -7,7 +7,7 @@ struct WorkspaceMachinePicker: View {
     let agents: AgentsModel
     /// On iOS the new-session hero draws it centred under the place pill, as "Runs on <machine>"
     /// (docs/mocks/ios-machine-picker, option A); elsewhere it sits above the composer. On the Mac the pill
-    /// itself is `ComposerMachinePill`, in the composer's toolbar; this view keeps the notices and the read.
+    /// itself is `ComposerMachinePill`, in the composer's toolbar; this view keeps the no-machine notice and the read.
     var inHero = false
     @Environment(AppModel.self) private var app
     @State private var adding = false
@@ -62,11 +62,13 @@ struct WorkspaceMachinePicker: View {
                 .fixedSize()
                 .accessibilityLabel(copy.accessibility)
             }
-            #endif
+            // Why no machine can be picked, as a line: the iPhone only. The Mac says it on the pill's tooltip and its
+            // Pick for me row, as the web does.
             if console.explicitMachine == nil, let refusal = console.machinePreview?.message {
                 Text(refusal).foregroundStyle(.secondary)
                     .multilineTextAlignment(inHero ? .center : .leading)
             }
+            #endif
         }
         .font(.orbitLabel)
         .frame(maxWidth: .infinity, alignment: inHero ? .center : .leading)
