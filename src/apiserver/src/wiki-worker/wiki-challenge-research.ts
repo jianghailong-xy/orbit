@@ -312,6 +312,19 @@ const FIXED = 'This entry\'s words are never rewritten: keep it (a stale file re
 
 const LAST = 'This is your last round: decide now from what you have. When that leaves it open, prefer keep or amend to retire.';
 
+/**
+ * Asked again in the same round when a retire rests on nothing but its anchored files being gone (`goneOnly`): production
+ * (method 4) retired a pitfall about how a library behaves because its test file was removed, and a convention because its example was.
+ */
+function goneGrounds(fixed: boolean): string {
+  return 'It retires the entry, but every file the entry is anchored to is gone and nothing you quoted shows that what it says is no '
+    + 'longer so. A missing file is not grounds by itself. Without that file, is what the entry says about a library, a tool, a language, '
+    + 'a data shape or a convention of the code still true? If so, '
+    + (fixed ? 'keep it: its stale reference is repaired' : 'keep it (its stale reference is repaired) or amend it to drop or repair the reference')
+    + '. Retire it only when the thing itself is gone or replaced, and show it: quote the file that replaced it, or search for it and find '
+    + 'no remaining use.';
+}
+
 const CONFIRM = 'A reader investigated the challenge and concluded as "conclusion" says. Check it against everything above: is what it says '
   + 'shown, does the verdict follow from it, and is an amend\'s new text true and complete? Answer with one JSON object and nothing else: '
   + '{"agree": true} or {"agree": false, "objection": "<what is wrong or not shown, in one or two sentences>"}.';
@@ -512,6 +525,18 @@ async function investigate(subject: Subject, repo: ChallengeRepo, ask: Ask, clea
   const invalid = (changes: WikiResearchChanges) => (KIND_SPECS[kind] ? validateWikiEntryChanges({
     ...changes, ...(changes.fields ? { fields: { ...(subject.entry.fields as Record<string, unknown>), ...changes.fields } } : {}),
   }, kind, 'changes').map(({ path, message }) => `${path} ${message}`).join('; ') : '');
+  const anchoredPaths = context.anchored.map((path) => path.replace(/\/+$/u, ''));
+  const gone = new Set(evidence.missing.map(({ path }) => path.replace(/\/+$/u, '')));
+  /**
+   * A retire whose only grounds are that its anchored files are gone: every anchored path is missing, none of its quotes stands
+   * in a file that is there now (or in the owner's answer). An empty search is no exemption: a search reads paths and declared
+   * names alone, so a library's API word (mutationFn) finds none in almost any repository. Asked about once in an
+   * investigation, where a retire that shows the thing gone still stands; a principle's retire is the owner's question already.
+   */
+  let groundsAsked = false;
+  const goneOnly = (value: Record<string, unknown>): boolean => value.verdict === 'retire' && !principle && !groundsAsked
+    && anchoredPaths.length > 0 && anchoredPaths.every((path) => gone.has(path))
+    && !quotesOf(value, shown).some((quote) => placesOf(quote, shown).some((one) => one.kind === 'current' && one.path !== '' && !gone.has(one.path)));
   let retries = RETRIES_MAX;
   let refusal = '';
   /** The answer `refusal` is about, as the next try shows it. */
@@ -551,6 +576,12 @@ async function investigate(subject: Subject, repo: ChallengeRepo, ask: Ask, clea
     if (value !== null && last && 'look' in value && !('verdict' in value) && !('ask' in value)) {
       said = await ask(subject.id, SYSTEM, reask(prompt, said, 'It asks for another look, but this is your last round and no look is taken: '
         + 'decide now from what you have, keep, amend or retire.', jsonOnly(false, canAsk), clean), WIKI_CHALLENGE_TRIAGE.answerMaxTokens);
+      value = lastObject(said, ANSWER_KEYS);
+    }
+    if (value !== null && goneOnly(value)) {
+      groundsAsked = true;
+      said = await ask(subject.id, SYSTEM, reask(prompt, said, `${goneGrounds(fixed)}${last ? ' This is your last round and no look is '
+        + 'taken: decide now from what you have.' : ''}`, jsonOnly(!last, canAsk), clean), WIKI_CHALLENGE_TRIAGE.answerMaxTokens);
       value = lastObject(said, ANSWER_KEYS);
     }
     const wrong = (why: string): boolean => {
