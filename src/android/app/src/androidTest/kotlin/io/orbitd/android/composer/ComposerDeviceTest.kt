@@ -995,7 +995,7 @@ class ComposerDeviceTest {
           ]}
         }""")
         appClick("Session actions")
-        appClick("Settings")
+        compose.onNode(hasText("Settings") and hasClickAction()).performClick()
         compose.waitUntil(15000) {
             compose.onAllNodes(hasTestTag("session-machine") and hasClickAction()).fetchSemanticsNodes().isNotEmpty()
         }
