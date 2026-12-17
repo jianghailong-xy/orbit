@@ -38,7 +38,8 @@ import { postRunFailureComment, reclaimStalledTask } from '../tasks/reclaim-stal
 import { deliverRunFailureToCreator } from '../tasks/task-failure-to-creator';
 import { RealtimeService } from './realtime.service';
 import { announceParkedSessionEnd, claimParkedSessionEnd, fixingLandingWithWakeSource } from './parked-session-end';
-import { readRuntimeStartupFacts, runtimeStartupClock, runtimeStartupOverdue } from './runtime-startup-clock';
+import { readRuntimeStartupFacts, runtimeStartupStage } from './runtime-startup-clock';
+import { engineDisplayName, machineName } from '../runners/attention-fix';
 import {
   classifyTransactionFault,
   loggedRetry,
@@ -220,6 +221,12 @@ const DYNAMIC_RUNTIME_STARTUP_GRACE_MS = 2 * 60_000;
 // before it can report a runtime id. The runner owns a shorter, bounded startup
 // timeout; this is only the control-plane backstop for a live-but-wedged runner.
 const CODEX_SHARED_STATE_STARTUP_GRACE_MS = 25 * 60_000;
+// OpenCode's safety net, from the turn's delivery: the runner owns a 5-minute first-output deadline that says
+// why OpenCode was silent, so the server's verdict must come after it.
+const OPENCODE_STARTUP_GRACE_MS = 6 * 60_000;
+// From the claim, while the runner has not fetched the turn: it is still preparing the checkout and no engine
+// has been started. 90% of measured checkouts finished within 19 minutes.
+export const CHECKOUT_PREPARATION_LIMIT_MS = 30 * 60_000;
 
 // Held by a runner past its claim: every turn state of a held session but QUEUED, null being parked. One sweep reads
 // every held session, queued ones included, and only so the cancel-grace branch can reach a queued one: claim requires
@@ -911,20 +918,42 @@ export class ReaperService implements OnModuleInit, OnModuleDestroy {
         const runtimeStartupGrace =
           provider === AgentProvider.CODEX
             ? CODEX_SHARED_STATE_STARTUP_GRACE_MS
-            : DYNAMIC_RUNTIME_STARTUP_GRACE_MS;
-        if (
+            : provider === AgentProvider.OPENCODE
+              ? OPENCODE_STARTUP_GRACE_MS
+              : DYNAMIC_RUNTIME_STARTUP_GRACE_MS;
+        // Both clocks start no earlier than lastTurnAt and the checkout limit is the longer, so nothing is read before this.
+        const startup =
           provider &&
           initializesRuntimeDynamically(provider) &&
           turn === 'IN_FLIGHT' &&
           !s.runtimeSessionId &&
-          now - lastTurn > runtimeStartupGrace &&
-          // Not the time a runner restart or Update Now kept the turn waiting (runtime-startup-clock.ts).
-          runtimeStartupOverdue(
-            runtimeStartupClock(await readRuntimeStartupFacts(this.prisma, s.id, s.lastTurnAt)),
-            now,
-            runtimeStartupGrace,
-          )
-        ) {
+          now - lastTurn > runtimeStartupGrace
+            // Not the time a runner restart or Update Now kept the turn waiting, nor the checkout (runtime-startup-clock.ts).
+            ? runtimeStartupStage(await readRuntimeStartupFacts(this.prisma, s.id, s.lastTurnAt))
+            : null;
+        if (provider && startup?.stage === 'checkout' && now - startup.from > CHECKOUT_PREPARATION_LIMIT_MS) {
+          const runner = s.assignedRunnerId
+            ? await this.prisma.runner.findUnique({
+                where: { id: s.assignedRunnerId },
+                select: { displayName: true, name: true, hostname: true },
+              })
+            : null;
+          await this.forceFinalize(
+            s.id,
+            s.assignedRunnerId,
+            s.taskId,
+            `${machineName(runner ?? {})} did not finish preparing the checkout within 30 minutes, so `
+              + `${engineDisplayName(provider)} was never started. Nothing ran.`,
+            {
+              expectedTurnStates: ['IN_FLIGHT'],
+              onlyIfNotCancelling: true,
+              taskFailure: 'ATTEMPT_LOST_CHECKOUT_NOT_PREPARED',
+              carryingTurn: { outcome: 'FAILED', orLatest: false },
+            },
+          );
+          continue;
+        }
+        if (provider && startup?.stage === 'engine' && now - startup.from > runtimeStartupGrace) {
           await this.forceFinalize(
             s.id,
             s.assignedRunnerId,
@@ -1507,7 +1536,7 @@ export class ReaperService implements OnModuleInit, OnModuleDestroy {
       if (taskId && failed && resetTaskTo === TaskStatus.FAILED && !held) {
         await postRunFailureComment(tx, taskId, opts.failureDetail ?? reason);
       }
-      // Unretried genuine reaper failures (e.g. REAPED_API_ERROR, ATTEMPT_LOST_RUNTIME_NOT_INITIALIZED)
+      // Unretried genuine reaper failures (e.g. REAPED_API_ERROR, ATTEMPT_LOST_RUNTIME_NOT_INITIALIZED, ATTEMPT_LOST_CHECKOUT_NOT_PREPARED)
       // notify the standalone task's creating session after commit, independent of task status.
       const runFailed = Boolean(
         taskId && failed && !held && retryAt == null

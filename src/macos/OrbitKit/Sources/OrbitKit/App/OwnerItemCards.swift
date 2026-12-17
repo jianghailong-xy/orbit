@@ -1442,6 +1442,8 @@ public enum ExceptionCards {
             "ATTEMPT_LOST_RUNNER_OFFLINE": "its runner went offline and the attempt was taken back",
             "ATTEMPT_LOST_RUNTIME_NOT_INITIALIZED":
                 "its runtime never started and the attempt was taken back",
+            "ATTEMPT_LOST_CHECKOUT_NOT_PREPARED":
+                "its checkout was not ready in time, so the engine never started and the attempt was taken back",
             "REPORTED_FAILED": "somebody filed it as failed",
         ]
         let said = failure.how.flatMap { how[$0] } ?? "the task failed"

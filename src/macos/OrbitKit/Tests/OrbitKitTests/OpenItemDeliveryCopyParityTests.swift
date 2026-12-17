@@ -264,7 +264,8 @@ final class OpenItemDeliveryCopyParityTests: XCTestCase {
         }
         for how in ["ACCEPTANCE_EXIT_MISMATCH", "RUN_FAILED", "RUNNER_FINALIZED_FAILED",
                     "REAPED_API_ERROR", "ATTEMPT_LOST_RUNNER_OFFLINE",
-                    "ATTEMPT_LOST_RUNTIME_NOT_INITIALIZED", "REPORTED_FAILED", nil] as [String?] {
+                    "ATTEMPT_LOST_RUNTIME_NOT_INITIALIZED", "ATTEMPT_LOST_CHECKOUT_NOT_PREPARED",
+                    "REPORTED_FAILED", nil] as [String?] {
             assertBuilt(web, OpenItemDeliveryCard.how(how),
                         "what \(how ?? "an unrecorded failure") is called", Self.webCard)
         }

@@ -586,6 +586,7 @@ export const TASK_FAILURE_HOWS = [
   'REAPED_API_ERROR',
   'ATTEMPT_LOST_RUNNER_OFFLINE',
   'ATTEMPT_LOST_RUNTIME_NOT_INITIALIZED',
+  'ATTEMPT_LOST_CHECKOUT_NOT_PREPARED',
   'REPORTED_FAILED',
 ] as const;
 export type TaskFailureHow = (typeof TASK_FAILURE_HOWS)[number];
@@ -3886,6 +3887,8 @@ function howInWords(how: string | undefined): string {
       return 'the runner executing it lost contact, so this run was taken back and the task returned to waiting to start';
     case 'ATTEMPT_LOST_RUNTIME_NOT_INITIALIZED':
       return 'the run session’s runtime never came up, so this run was taken back and the task returned to waiting to start';
+    case 'ATTEMPT_LOST_CHECKOUT_NOT_PREPARED':
+      return 'the runner did not finish preparing the checkout in time, so the engine never started; this run was taken back and the task returned to waiting to start';
     case 'REPORTED_FAILED':
       return 'somebody set it to FAILED';
     default:
