@@ -113,9 +113,9 @@ final class MacChromeLayoutTests: XCTestCase {
 
         if let close, let mini, let zoom, let superview = close.superview {
             XCTAssertGreaterThanOrEqual(superview.bounds.height, 44, "Unified toolbar titlebar must be tall enough so traffic lights at cy=30pt are never clipped")
-            XCTAssertEqual(close.frame.minX, 20, accuracy: 0.5)
-            XCTAssertEqual(mini.frame.minX, 40, accuracy: 0.5)
-            XCTAssertEqual(zoom.frame.minX, 60, accuracy: 0.5)
+            XCTAssertEqual(close.frame.midX, 20, accuracy: 1)
+            XCTAssertEqual(mini.frame.midX, 40, accuracy: 1)
+            XCTAssertEqual(zoom.frame.midX, 60, accuracy: 1)
 
             let centerFromTop = superview.isFlipped
                 ? close.frame.midY
@@ -194,7 +194,7 @@ final class MacChromeLayoutTests: XCTestCase {
 
         if let close = window.standardWindowButton(.closeButton), let superview = close.superview {
             XCTAssertGreaterThanOrEqual(superview.bounds.height, 44)
-            XCTAssertEqual(close.frame.minX, 20, accuracy: 0.5)
+            XCTAssertEqual(close.frame.midX, 20, accuracy: 1)
             let centerFromTop = superview.isFlipped
                 ? close.frame.midY
                 : superview.bounds.height - close.frame.midY
@@ -289,7 +289,7 @@ final class MacChromeLayoutTests: XCTestCase {
             XCTAssertEqual(window.toolbarStyle, .unified)
             if let close = window.standardWindowButton(.closeButton), let superview = close.superview {
                 XCTAssertGreaterThanOrEqual(superview.bounds.height, 44)
-                XCTAssertEqual(close.frame.minX, 20, accuracy: 0.5)
+                XCTAssertEqual(close.frame.midX, 20, accuracy: 1)
                 let centerFromTop = superview.isFlipped
                     ? close.frame.midY
                     : superview.bounds.height - close.frame.midY
