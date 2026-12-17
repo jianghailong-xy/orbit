@@ -11329,6 +11329,21 @@ button.chat-jump-start:focus-visible {
   font-size: 12.5px;
   font-weight: 500;
 }
+.olc-glyph.is-attention,
+.olc-word.is-attention {
+  color: var(--warning);
+}
+/* A coordinator's word can be its whole error: it gives way to the title past a third of the row. */
+.orbit-link-card[data-kind='project'] .olc-word {
+  flex: 0 1 auto;
+  max-width: 34%;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+.olc-meta.is-warning {
+  color: var(--warning);
+}
 .olc-meta {
   overflow: hidden;
   text-overflow: ellipsis;
