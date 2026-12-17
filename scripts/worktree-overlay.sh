@@ -158,7 +158,7 @@ DEPENDENCIES="$MAIN"
 OVERLAY_KEY="$MAIN:$(git -C "$REPO" hash-object package-lock.json)"
 OVERLAY_MARKER="$REPO/src/node_modules/.worktree-overlay-lock"
 if [ "$MAIN" != "$REPO" ]; then
-  if [ -d "$REPO/node_modules" ] && [ ! -L "$REPO/node_modules" ] &&
+  if [ -d "$REPO/node_modules" ] && [ ! -L "$REPO/node_modules" ] && ! farmed "$REPO/node_modules" &&
      node "$REPO/scripts/worktree-dependencies.mjs" "$REPO" "$REPO"; then
     DEPENDENCIES="$REPO"
     echo "==> reusing this worktree's lockfile-compatible installation"
