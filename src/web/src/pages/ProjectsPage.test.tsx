@@ -110,7 +110,7 @@ const S1 = '0195c0de-0000-7000-8000-0000000000b1';
 function renderPage(qc: QueryClient) {
   return renderToStaticMarkup(
     <QueryClientProvider client={qc}>
-      <MemoryRouter>
+      <MemoryRouter initialEntries={['/projects?tab=all']}>
         <ProjectsPage />
       </MemoryRouter>
     </QueryClientProvider>,

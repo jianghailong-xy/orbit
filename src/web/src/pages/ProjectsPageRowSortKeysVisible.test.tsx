@@ -61,7 +61,7 @@ function render(): string {
   try {
     return renderToStaticMarkup(
       <QueryClientProvider client={qc}>
-        <MemoryRouter>
+        <MemoryRouter initialEntries={['/projects?tab=all']}>
           <ProjectsPage />
         </MemoryRouter>
       </QueryClientProvider>,

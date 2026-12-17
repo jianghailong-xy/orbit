@@ -218,7 +218,7 @@ afterEach(async () => {
   }
 });
 
-async function mount(initialEntry = '/projects'): Promise<void> {
+async function mount(initialEntry = '/projects?tab=all'): Promise<void> {
   const nextClient = new QueryClient({
     defaultOptions: { queries: { retry: false, gcTime: 0 }, mutations: { retry: false } },
   });
@@ -252,7 +252,8 @@ const text = () => document.body.textContent ?? '';
 
 /** The scope control's options, by their role in its radio group. */
 const segments = (): HTMLElement[] =>
-  [...mountedContainer().querySelectorAll<HTMLElement>('[role="radiogroup"] [role="radio"]')];
+  // The All / Running / Ready scope, not the Brief / All projects switch beside the title.
+  [...mountedContainer().querySelectorAll<HTMLElement>('.projects-toolbar-filter [role="radio"]')];
 
 function segment(label: string): HTMLElement {
   const item = segments().find((el) => el.textContent?.trim().startsWith(label));
@@ -322,7 +323,7 @@ describe('ProjectsPage — status filter', () => {
     await mount();
 
     expect(reads()).toEqual(['/projects?status=OPEN']);
-    expect(currentLocation()).toBe('/projects');
+    expect(currentLocation()).toBe('/projects?tab=all');
     expect(checked('All')).toBe(true);
     expect(text()).toContain('Open projects');
     expect(button('History')).toBeTruthy();
@@ -356,10 +357,10 @@ describe('ProjectsPage — status filter', () => {
     expect(text()).not.toContain('Ready Rollout');
 
     await click(segment('All'), () => {
-      expect(currentLocation()).toBe('/projects');
+      expect(currentLocation()).toBe('/projects?tab=all');
       expect(text()).toContain('Ready Rollout');
     });
-    expect(currentLocation()).toBe('/projects');
+    expect(currentLocation()).toBe('/projects?tab=all');
     expect(text()).toContain('Website Revamp');
     expect(text()).toContain('Ledger Migration');
     expect(text()).toContain('Ready Rollout');
@@ -698,11 +699,11 @@ describe('ProjectsPage — empty states', () => {
     ).toBe(false);
 
     await click(button('Show all open projects', empty), () => {
-      expect(currentLocation()).toBe('/projects');
+      expect(currentLocation()).toBe('/projects?tab=all');
       expect(text()).toContain('Website Revamp');
       expect(text()).toContain('Ledger Migration');
     });
-    expect(currentLocation()).toBe('/projects');
+    expect(currentLocation()).toBe('/projects?tab=all');
     expect(checked('All')).toBe(true);
     expect(text()).toContain('Website Revamp');
     expect(text()).toContain('Ledger Migration');

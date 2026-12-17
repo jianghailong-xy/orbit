@@ -25625,6 +25625,230 @@ button.chat-jump-start:focus-visible {
   flex: 1;
 }
 
+/* Projects › Brief (docs/mocks/projects-brief/board.png, revision 3). The switch sits beside the
+   title; the title then stops taking the row's free space, and the actions keep the right edge. */
+.projects-title-row-tabs .page-title {
+  flex: none;
+}
+.projects-tab-switch {
+  flex: none;
+}
+.projects-brief {
+  margin-top: 14px;
+  font-size: 13px;
+  color: var(--text-1);
+}
+.projects-brief-banner {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 12px;
+  margin-bottom: 14px;
+  padding: 6px 12px;
+  border: 1px solid var(--warning-border);
+  border-radius: 8px;
+  background: var(--warning-bg);
+  color: var(--warning);
+}
+.projects-brief-headline {
+  margin: 4px 0 18px;
+  font-size: 22px;
+  font-weight: 600;
+  line-height: 1.35;
+}
+.projects-brief-headline-asking {
+  color: var(--warning);
+}
+.projects-brief-subline {
+  display: block;
+}
+.projects-brief-group {
+  margin-bottom: 14px;
+}
+.projects-brief-group-head {
+  display: flex;
+  align-items: baseline;
+  gap: 10px;
+  margin: 18px 0 6px;
+}
+.projects-brief-group-head h3 {
+  margin: 0;
+  font-size: 14px;
+  font-weight: 600;
+}
+.projects-brief-count {
+  padding: 0 7px;
+  border-radius: 9px;
+  background: var(--bg-raised);
+  color: var(--text-2);
+  font-size: 11.5px;
+}
+.projects-brief-note {
+  color: var(--text-4);
+  font-size: 12px;
+}
+.projects-brief-rows {
+  margin: 0;
+  padding: 0;
+  list-style: none;
+}
+.projects-brief-row {
+  display: grid;
+  grid-template-columns: 92px minmax(0, 1fr) auto;
+  gap: 14px;
+  align-items: center;
+  padding: 10px 6px;
+  border-top: 1px solid var(--border-subtle);
+}
+.projects-brief-kind {
+  font-size: 11px;
+  font-weight: 700;
+  letter-spacing: 0.06em;
+}
+.projects-brief-kind-error {
+  color: var(--error);
+}
+.projects-brief-kind-brand {
+  color: var(--brand);
+}
+.projects-brief-kind-warning {
+  color: var(--warning);
+}
+.projects-brief-text {
+  min-width: 0;
+}
+.projects-brief-question {
+  display: block;
+  font-size: 14px;
+  font-weight: 600;
+  overflow-wrap: anywhere;
+}
+.projects-brief-context {
+  color: var(--text-3);
+}
+.projects-brief-severity {
+  color: var(--error);
+}
+.projects-brief-actions {
+  display: flex;
+  align-items: center;
+  justify-content: flex-end;
+  gap: 12px;
+  white-space: nowrap;
+}
+.projects-brief-button {
+  padding: 4px 12px;
+  border: 1px solid var(--brand-border);
+  border-radius: 8px;
+  background: var(--brand-tint);
+  color: var(--brand);
+  font: inherit;
+  font-weight: 600;
+  white-space: nowrap;
+  text-decoration: none;
+  cursor: pointer;
+}
+.projects-brief-button:hover {
+  color: var(--brand);
+  border-color: var(--brand);
+}
+.projects-brief-secondary,
+.projects-brief-link {
+  padding: 0;
+  border: 0;
+  background: none;
+  font: inherit;
+  cursor: pointer;
+}
+.projects-brief-secondary {
+  color: var(--text-3);
+}
+.projects-brief-secondary:hover {
+  color: var(--text-1);
+}
+.projects-brief-link {
+  color: var(--brand);
+}
+.projects-brief-group > .projects-brief-link {
+  margin: 8px 6px 0;
+}
+.projects-brief-rest {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 8px 22px;
+  margin-top: 22px;
+  padding: 12px 6px;
+  border-top: 1px solid var(--border);
+  font-size: 13.5px;
+}
+.projects-brief-rest a {
+  color: var(--brand);
+  text-decoration: none;
+}
+.projects-brief-closing {
+  display: flex;
+  justify-content: space-between;
+  gap: 12px;
+  margin-top: 4px;
+  padding: 0 6px;
+  color: var(--text-3);
+}
+.projects-brief-checked {
+  flex: none;
+  color: var(--text-4);
+  font-size: 12px;
+}
+.projects-rest-filter {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 12px;
+  margin: 10px 0 4px;
+  color: var(--text-2);
+}
+
+/* The phone screen of board revision 3: the switch takes a row of its own under the title, and
+   each row stacks its label, question, and context with the short button beside it. */
+.projects-brief-phone .projects-brief-headline {
+  margin-bottom: 8px;
+  font-size: 15px;
+}
+.projects-brief-phone .projects-brief-subline {
+  display: inline;
+  color: var(--text-1);
+}
+.projects-brief-phone .projects-brief-row {
+  display: block;
+  padding: 8px 2px;
+}
+.projects-brief-phone .projects-brief-kind {
+  display: block;
+}
+.projects-brief-phone .projects-brief-question {
+  font-size: 13.5px;
+}
+.projects-brief-foot {
+  display: flex;
+  align-items: baseline;
+  justify-content: space-between;
+  gap: 10px;
+  margin-top: 3px;
+}
+.projects-brief-phone .projects-brief-button {
+  flex: none;
+  padding: 0;
+  border: 0;
+  background: none;
+  font-weight: 400;
+}
+.projects-brief-phone .projects-brief-rest {
+  margin-top: 8px;
+  font-size: 12.5px;
+}
+.projects-brief-phone .projects-brief-closing {
+  font-size: 12.5px;
+}
+
 /* Projects list rows. Every row is exactly two lines tall — one title, one goal — because the
    goal is truncated by the box rather than by a character count: how many rendered lines 180
    characters occupy depends on how much of them is CJK (a full-width glyph is twice a Latin one),
@@ -25799,6 +26023,16 @@ button.chat-jump-start:focus-visible {
 @media (max-width: 640px) {
   .projects-title-actions {
     gap: 2px;
+  }
+  .projects-title-row-tabs {
+    flex-wrap: wrap;
+  }
+  .projects-title-row-tabs .projects-tab-switch {
+    order: 3;
+    flex: 1 0 100%;
+  }
+  .projects-tab-switch .orbit-segmented-item {
+    flex: 1;
   }
   .projects-scope-action.orbit-button {
     padding-inline: 8px;

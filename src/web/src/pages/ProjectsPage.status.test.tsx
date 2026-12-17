@@ -320,7 +320,7 @@ describe('ProjectDetailPage — recording the project’s own status', () => {
     client.setQueryData(['projects', 'OPEN'], [listRow(P1, TITLE), listRow(P2, 'Legacy Cleanup')]);
     const list = renderToStaticMarkup(
       <QueryClientProvider client={client}>
-        <MemoryRouter initialEntries={['/projects?status=OPEN']}>
+        <MemoryRouter initialEntries={['/projects?status=OPEN&tab=all']}>
           <ProjectsPage />
         </MemoryRouter>
       </QueryClientProvider>,

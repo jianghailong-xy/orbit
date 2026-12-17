@@ -186,7 +186,7 @@ function render(rows: Snapshot[], now = SNAPSHOT_AT): string {
   try {
     return renderToStaticMarkup(
       <QueryClientProvider client={qc}>
-        <MemoryRouter>
+        <MemoryRouter initialEntries={['/projects?tab=all']}>
           <ProjectsPage />
         </MemoryRouter>
       </QueryClientProvider>,

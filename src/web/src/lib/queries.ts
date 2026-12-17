@@ -44,6 +44,7 @@ import type { PendingDecisionQueue } from '../components/DecisionRail';
 import type { OwnerConfirmationView } from '../components/OwnerConfirmationCard';
 import type { PendingCriteriaDecisionQueue } from '../components/CriteriaDecisionCard';
 import type { ProjectOpenItemsView } from '../components/CoordinatorQuestionCard';
+import type { ProjectBlocker } from '../components/ProjectBlockers';
 import type { ProjectCrossingRow, TaskAttribution } from './attribution';
 import type { TaskMoveBatch } from './crossingBatches';
 import type { EvidenceFileCitation, EvidenceFilePage } from './evidenceFiles';
@@ -1286,6 +1287,20 @@ export const projectOpenItemsQuery = (projectId: string) =>
     meta: { entities: ['project', 'task', 'session'] },
     queryFn: () =>
       api<ProjectOpenItemsView>(`/projects/${encodeURIComponent(projectId)}/open-items`),
+  });
+
+/**
+ * The project detail read (`GET /projects/:id`), typed only as far as the Projects Brief reads it:
+ * its open blockers. The same key and entities as the project page's own read of that document, so
+ * the two share one cache entry; typed narrowly because the endpoint's payload is not the list row's
+ * (`ProjectsService.get` writes `blockers`, from `readProjectBlockers`).
+ */
+export const projectBlockersReadQuery = (projectId: string) =>
+  queryOptions({
+    queryKey: ['project', projectId] as const,
+    meta: { entities: ['project', 'task'] },
+    queryFn: () =>
+      api<{ blockers?: { open: ProjectBlocker[] } }>(`/projects/${encodeURIComponent(projectId)}`),
   });
 
 /**

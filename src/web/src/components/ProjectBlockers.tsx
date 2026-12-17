@@ -49,6 +49,8 @@ export interface ProjectBlocker {
     taskIds?: string[];
   } & Record<string, unknown>;
   firstSeenAt: string;
+  /** When it became USER-owned by escalation, or null (`project-blocker-resolution.ts` serves it). */
+  escalatedAt?: string | null;
   resolvedAt: string | null;
   resolvedBy: 'AUTO' | 'USER' | 'COORDINATOR' | null;
   resolutionNote: string | null;

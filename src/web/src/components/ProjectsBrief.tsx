@@ -1,0 +1,299 @@
+import { useEffect, useMemo, useState } from 'react';
+import { useQueries } from '@tanstack/react-query';
+import { Link } from 'react-router-dom';
+import {
+  briefRowsUncapped,
+  briefView,
+  type BriefGroup,
+  type BriefItemKind,
+  type BriefProject,
+  type BriefRow,
+  type BriefTarget,
+} from '@orbit/shared';
+import { encodeId } from '../lib/idCodec';
+import { projectBlockersReadQuery, projectOpenItemsQuery } from '../lib/queries';
+import {
+  briefProjectOf,
+  briefReadsFor,
+  type BriefListProject,
+  type BriefRest,
+} from '../lib/projectsBrief';
+import { Alert } from './ui/Alert';
+import { Button } from './ui/Button';
+import { Spinner } from './ui/Spinner';
+
+/** The label colours of board revision 3: red for what is stuck, blue for a start, amber otherwise. */
+const KIND_TONE: Record<BriefItemKind, 'error' | 'brand' | 'warning'> = {
+  BLOCKER: 'error',
+  ESCALATED: 'error',
+  FUSE_PAUSED: 'error',
+  LANDED_WITHOUT_CONFIRMATION: 'error',
+  START_REQUEST: 'brand',
+  COORDINATOR_QUESTION: 'warning',
+  PROMOTION_APPROVAL: 'warning',
+  DONE_REQUEST: 'warning',
+};
+
+const SEVERITY_WORDS = new Set(['Critical', 'Warning', 'Info']);
+
+/** "Checked 40s ago" moves while the page is open; the rows' ages move with it. */
+const CLOCK_TICK_MS = 5_000;
+
+function shortClock(at: number): string {
+  return new Date(at).toLocaleTimeString([], { timeStyle: 'short' });
+}
+
+function targetPath(target: Extract<BriefTarget, { surface: 'PROJECT_PAGE' }>): string {
+  return `/projects/${encodeURIComponent(encodeId(target.projectId))}#${target.anchor}`;
+}
+
+/**
+ * Projects › Brief (contract §13, board docs/mocks/projects-brief/board.png revision 3): what every
+ * OPEN project is waiting on its owner for, as rows of equal weight in two groups.
+ *
+ * Grouping, order, the per-project cap and every word come from `briefView` in `@orbit/shared`.
+ * This component reads only what the rows need words for, and only for projects the list already
+ * says have something (`briefReadsFor`): a project with nothing for its owner costs no request.
+ * Nothing here writes: each row opens the review surface that already exists for its item.
+ */
+export function ProjectsBrief({
+  projects,
+  checkedAt,
+  refreshFailed,
+  onRetry,
+  phone,
+  refreshMs,
+  restPath,
+  onOpenCoordinator,
+}: {
+  /** The OPEN projects, as GET /projects served them (and as the search box narrowed them). */
+  projects: readonly BriefListProject[];
+  /** When the list was last read successfully (epoch ms). */
+  checkedAt: number;
+  refreshFailed: boolean;
+  onRetry: () => void;
+  phone: boolean;
+  refreshMs: number;
+  /** All projects, filtered to one half of the rest line. */
+  restPath: (rest: BriefRest) => string;
+  onOpenCoordinator: (projectId: string, intent: string | null) => void;
+}) {
+  const reads = useMemo(
+    () => projects.map((project) => ({ project, ...briefReadsFor(project) })),
+    [projects],
+  );
+  const itemReads = reads.filter((read) => read.openItems);
+  const blockerReads = reads.filter((read) => read.blockers);
+  const openItems = useQueries({
+    queries: itemReads.map((read) => ({
+      ...projectOpenItemsQuery(read.project.id),
+      refetchInterval: refreshMs,
+    })),
+  });
+  const details = useQueries({
+    queries: blockerReads.map((read) => ({
+      ...projectBlockersReadQuery(read.project.id),
+      refetchInterval: refreshMs,
+    })),
+  });
+
+  const [now, setNow] = useState(() => Date.now());
+  useEffect(() => {
+    const timer = setInterval(() => setNow(Date.now()), CLOCK_TICK_MS);
+    return () => clearInterval(timer);
+  }, []);
+  useEffect(() => setNow(Date.now()), [checkedAt]);
+
+  const [expanded, setExpanded] = useState<ReadonlySet<string>>(() => new Set());
+  const expand = (key: string) => setExpanded((previous) => new Set(previous).add(key));
+
+  const all = [...openItems, ...details];
+  const missing = all.filter((query) => query.data === undefined);
+  if (missing.some((query) => query.isPending)) {
+    return (
+      <div style={{ padding: 48, textAlign: 'center' }}>
+        <Spinner aria-busy="true" />
+      </div>
+    );
+  }
+  if (missing.length > 0) {
+    return (
+      <Alert
+        type="error"
+        title="What your projects are asking for could not be loaded"
+        description={missing[0]?.error instanceof Error ? missing[0].error.message : undefined}
+        action={
+          <Button size="small" danger onClick={() => missing.forEach((query) => query.refetch())}>
+            Retry
+          </Button>
+        }
+      />
+    );
+  }
+
+  const openItemsById = new Map(itemReads.map((read, i) => [read.project.id, openItems[i]?.data]));
+  const blockersById = new Map(
+    blockerReads.map((read, i) => [read.project.id, details[i]?.data?.blockers?.open ?? []]),
+  );
+  const briefProjects: BriefProject[] = projects.map((project) =>
+    briefProjectOf(project, openItemsById.get(project.id), blockersById.get(project.id)),
+  );
+  const nowIso = new Date(Math.max(now, checkedAt)).toISOString();
+  const view = briefView({
+    projects: briefProjects,
+    now: nowIso,
+    checkedAt: new Date(checkedAt).toISOString(),
+    refreshFailed,
+    checkedClock: shortClock(checkedAt),
+  });
+
+  const rowsOf = (group: BriefGroup, capped: BriefRow[]): BriefRow[] => {
+    if (expanded.has(group)) return briefRowsUncapped(briefProjects, group, nowIso);
+    const opened = capped.filter((row) => row.more && expanded.has(`${group}:${row.projectId}`));
+    if (opened.length === 0) return capped;
+    const uncapped = briefRowsUncapped(briefProjects, group, nowIso);
+    return capped.flatMap((row) =>
+      opened.includes(row) ? uncapped.filter((each) => each.projectId === row.projectId) : [row],
+    );
+  };
+
+  return (
+    <section className={`projects-brief${phone ? ' projects-brief-phone' : ''}`} aria-label="Brief">
+      {view.banner ? (
+        <div className="projects-brief-banner" role="status">
+          <span>⚠ {view.banner.text}</span>
+          <Button size="small" variant="text" onClick={onRetry}>
+            {view.banner.action}
+          </Button>
+        </div>
+      ) : null}
+
+      <h2 className="projects-brief-headline">
+        <span className={view.state === 'ZERO' ? undefined : 'projects-brief-headline-asking'}>
+          {view.headline}
+        </span>
+        {view.subline ? <span className="projects-brief-subline"> {view.subline}</span> : null}
+      </h2>
+
+      {view.groups.map((group) => {
+        const rows = rowsOf(group.group, group.rows);
+        const allShown = expanded.has(group.group);
+        return (
+          <section key={group.group} className="projects-brief-group" aria-label={group.title}>
+            <div className="projects-brief-group-head">
+              <h3>{group.title}</h3>
+              <span className="projects-brief-count">{group.count}</span>
+              {phone ? null : <span className="projects-brief-note">{group.note}</span>}
+            </div>
+            <ul className="projects-brief-rows">
+              {rows.map((row) => (
+                <BriefRowItem
+                  key={`${row.kind}:${row.itemId}`}
+                  row={row}
+                  phone={phone}
+                  onMore={() => expand(`${group.group}:${row.projectId}`)}
+                  onOpenCoordinator={onOpenCoordinator}
+                />
+              ))}
+            </ul>
+            {group.showAll && !allShown ? (
+              <button type="button" className="projects-brief-link" onClick={() => expand(group.group)}>
+                {group.showAll}
+              </button>
+            ) : null}
+          </section>
+        );
+      })}
+
+      {view.rest ? (
+        <nav className="projects-brief-rest" aria-label="Other projects">
+          {view.rest.movedToday ? <Link to={restPath('moved')}>{view.rest.movedToday}</Link> : null}
+          {view.rest.quiet ? <Link to={restPath('quiet')}>{view.rest.quiet}</Link> : null}
+        </nav>
+      ) : null}
+      <div className="projects-brief-closing">
+        <span>{view.closing}</span>
+        <span className="projects-brief-checked">{view.checked}</span>
+      </div>
+    </section>
+  );
+}
+
+function BriefRowItem({
+  row,
+  phone,
+  onMore,
+  onOpenCoordinator,
+}: {
+  row: BriefRow;
+  phone: boolean;
+  onMore: () => void;
+  onOpenCoordinator: (projectId: string, intent: string | null) => void;
+}) {
+  const label = phone ? row.buttonCompact : row.button;
+  const target = row.target;
+  const primary = target.surface === 'PROJECT_PAGE' ? (
+    <Link className="projects-brief-button" to={targetPath(target)}>
+      {label}
+    </Link>
+  ) : (
+    <button
+      type="button"
+      className="projects-brief-button"
+      onClick={() => onOpenCoordinator(target.projectId, target.intent)}
+    >
+      {label}
+    </button>
+  );
+  const segments = row.context ? row.context.split(' · ') : [];
+  const context = (
+    <span className="projects-brief-context">
+      {segments.map((segment, i) => (
+        <span key={i}>
+          {i > 0 ? ' · ' : null}
+          <span className={SEVERITY_WORDS.has(segment) ? 'projects-brief-severity' : undefined}>
+            {segment}
+          </span>
+        </span>
+      ))}
+      {row.more ? (
+        <>
+          {segments.length > 0 ? ' · ' : null}
+          <button type="button" className="projects-brief-link" onClick={onMore}>
+            {row.more}
+          </button>
+        </>
+      ) : null}
+    </span>
+  );
+  return (
+    <li className="projects-brief-row" data-kind={row.kind}>
+      <span className={`projects-brief-kind projects-brief-kind-${KIND_TONE[row.kind]}`}>{row.kindLabel}</span>
+      <div className="projects-brief-text">
+        <span className="projects-brief-question">{row.question}</span>
+        {phone ? (
+          <div className="projects-brief-foot">
+            {context}
+            {primary}
+          </div>
+        ) : (
+          context
+        )}
+      </div>
+      {phone ? null : (
+        <div className="projects-brief-actions">
+          {row.secondary && row.secondaryTarget?.surface === 'COORDINATOR' ? (
+            <button
+              type="button"
+              className="projects-brief-secondary"
+              onClick={() => onOpenCoordinator(row.projectId, null)}
+            >
+              {row.secondary}
+            </button>
+          ) : null}
+          {primary}
+        </div>
+      )}
+    </li>
+  );
+}

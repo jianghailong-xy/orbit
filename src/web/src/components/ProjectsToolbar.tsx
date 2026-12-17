@@ -1,4 +1,5 @@
 import { PlusOutlined, SearchOutlined } from '@ant-design/icons';
+import { BRIEF_ALL_PROJECTS_TAB, BRIEF_TAB } from '@orbit/shared';
 import { useId } from 'react';
 import { useMediaQuery } from '../lib/useMediaQuery';
 import { Button } from './ui/Button';
@@ -24,6 +25,9 @@ export type ProjectFilter = 'OPEN' | 'DONE' | 'CANCELLED';
 
 /** A local view over the one OPEN response. Running and Ready never become lifecycle states. */
 export type OpenProjectView = 'ALL' | 'RUNNING' | 'READY';
+
+/** The two views of the OPEN projects: the Brief (the default) and the list (contract §13). */
+export type ProjectsTab = 'BRIEF' | 'ALL';
 
 const HISTORY_OPTIONS: { label: string; value: Exclude<ProjectFilter, 'OPEN'> }[] = [
   { label: 'Completed', value: 'DONE' },
@@ -52,6 +56,9 @@ export function ProjectsToolbar({
   runningCount,
   readyCount,
   onNewProject,
+  tab = 'ALL',
+  onTabChange,
+  openCount,
 }: {
   search: string;
   onSearchChange: (value: string) => void;
@@ -62,10 +69,16 @@ export function ProjectsToolbar({
   runningCount?: number;
   readyCount?: number;
   onNewProject: () => void;
+  /** Which view of the OPEN projects is showing; the switch is drawn only with `onTabChange`. */
+  tab?: ProjectsTab;
+  onTabChange?: (value: ProjectsTab) => void;
+  /** How many OPEN projects All projects lists. */
+  openCount?: number;
 }) {
   const phone = useMediaQuery(PROJECTS_PHONE_QUERY);
   const scopeHeadingId = useId();
   const open = filter === 'OPEN';
+  const brief = open && tab === 'BRIEF';
   const openOptions: { label: string; value: OpenProjectView }[] = [
     { label: 'All', value: 'ALL' },
     { label: counted('Running', runningCount), value: 'RUNNING' },
@@ -74,8 +87,21 @@ export function ProjectsToolbar({
 
   return (
     <>
-      <div className="projects-title-row">
+      <div className={`projects-title-row${open && onTabChange ? ' projects-title-row-tabs' : ''}`}>
         <h1 className="page-title">Projects</h1>
+        {open && onTabChange ? (
+          <Segmented<ProjectsTab>
+            className="projects-tab-switch"
+            aria-label="Projects view"
+            size="small"
+            value={tab}
+            onValueChange={onTabChange}
+            options={[
+              { label: BRIEF_TAB, value: 'BRIEF' },
+              { label: counted(BRIEF_ALL_PROJECTS_TAB, openCount), value: 'ALL' },
+            ]}
+          />
+        ) : null}
         <div className="projects-title-actions">
           <Button
             variant="text"
@@ -111,7 +137,7 @@ export function ProjectsToolbar({
           onChange={(e) => onSearchChange(e.target.value)}
         />
 
-        <div className="projects-toolbar-scope">
+        {brief ? null : <div className="projects-toolbar-scope">
           <h2 id={scopeHeadingId} className="projects-toolbar-scope-label">
             {open ? 'Open projects' : 'Project history'}
           </h2>
@@ -132,7 +158,7 @@ export function ProjectsToolbar({
               options={HISTORY_OPTIONS}
             />
           )}
-        </div>
+        </div>}
       </div>
     </>
   );
