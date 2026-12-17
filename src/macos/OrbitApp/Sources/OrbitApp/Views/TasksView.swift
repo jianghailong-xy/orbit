@@ -1246,6 +1246,10 @@ struct TaskDetailPage: View {
 
 private struct TaskDetailContent: View {
     @Environment(AppModel.self) private var model
+    #if os(macOS)
+    /// Docked, the top bar stands on the window bar above the card; floating, it heads the card.
+    @Environment(\.macRightCardHeadOnBar) private var headOnBar
+    #endif
     let tasks: TasksModel
     let taskID: String
     /// Shown over another page (see `TaskDetailPage.overPage`).
@@ -1576,16 +1580,21 @@ private struct TaskDetailContent: View {
                 .help("Close")
                 .accessibilityLabel("Close")
             }
-            .padding(.leading, 16)
             .padding(.trailing, 10)
             #if os(iOS)
+            .padding(.leading, 16)
             .frame(height: 52)
             .background(Color(uiColor: .systemGroupedBackground))
             #else
-            .padding(.top, 8)
-            .padding(.bottom, 6)
+            // Docked, on the window bar above the card (project "macOS one window bar", layout A): the card's own
+            // stretch of the bar, beside the conversation's head. Floating over a page, it heads the card.
+            .modifier(MacTaskDockedHeadPlacement(onBar: headOnBar))
             #endif
+            #if os(iOS)
             Divider()
+            #else
+            if !headOnBar { Divider() }
+            #endif
         }
     }
 
@@ -4506,3 +4515,21 @@ private struct TaskDependencyPicker: View {
         }
     }
 }
+
+#if os(macOS)
+/// The docked task card's top bar: on the window bar while the card is docked, inside the card's top while it floats.
+private struct MacTaskDockedHeadPlacement: ViewModifier {
+    let onBar: Bool
+
+    func body(content: Content) -> some View {
+        if onBar {
+            content.macWindowBarHead(leading: 16)
+        } else {
+            content
+                .padding(.leading, 16)
+                .padding(.top, 8)
+                .padding(.bottom, 6)
+        }
+    }
+}
+#endif

@@ -34,9 +34,7 @@ final class SettingsMacNav {
 /// OrbitKit has no calls for them: Integrations → Feishu, and Connect a provider (task 357IEEfGVGpReQ3DaE6ob).
 struct SettingsMacSidebar: View {
     @Environment(AppModel.self) private var model
-    @Environment(\.macSidebarCollapsed) private var isSidebarCollapsed
     let nav: SettingsMacNav
-    var onToggleSidebar: () -> Void = { NotificationCenter.default.post(name: .orbitToggleMacSidebar, object: nil) }
     @State private var addingRunner = false
     @State private var hoveringMachines = false
     @State private var hoveringProfile = false
@@ -44,16 +42,10 @@ struct SettingsMacSidebar: View {
     var body: some View {
         @Bindable var nav = nav
         VStack(alignment: .leading, spacing: 0) {
-            // Top 52pt chrome band (8pt top offset + 44pt row -> center_y = 30pt): aligns the sidebar
-            // toggle to the same top-right edge as `SidebarBrandRow` and keeps "Back to Orbit" at y = 52pt.
-            HStack(spacing: 0) {
-                Spacer(minLength: 0)
-                SidebarToggleButton(collapsed: isSidebarCollapsed, action: onToggleSidebar)
-            }
-            .padding(.leading, 16)
-            .padding(.trailing, MacChromeLayout.sidebarTopBarTrailingInset)
-            .frame(height: MacChromeLayout.panelHeaderHeight)
-            .padding(.top, OrbitTokens.Space.panelGap)
+            // Top 52pt chrome band (8pt top offset + 44pt row -> center_y = 30pt): reserves room for the
+            // traffic lights and the shell-level sidebar toggle, and keeps "Back to Orbit" at y = 52pt.
+            Color.clear
+                .frame(height: MacChromeLayout.sidebarTopBarHeight)
 
             Button { model.selectedSection = nav.back } label: {
                 Label("Back to Orbit", systemImage: "chevron.left")
@@ -381,8 +373,6 @@ enum SettingsMacColumn {
 /// in the web's settings column (`SettingsMacColumn`), or the machine's own page, or the machines overview.
 struct SettingsMacContent: View {
     @Environment(AppModel.self) private var model
-    @Environment(\.macSidebarCollapsed) private var macSidebarCollapsed
-    @Environment(\.macWindowFullScreen) private var macWindowFullScreen
     let nav: SettingsMacNav
     @State private var panelWidth: CGFloat = 0
 
@@ -419,26 +409,44 @@ struct SettingsMacContent: View {
                 .centered(columnWidth)
             }
         }
-        // Every head on the page clears `[◧]` (and `● ● ●` when windowed) while the sidebar is collapsed.
-        .environment(\.settingsMacTitleLeading, MacChromeLayout.centeredRowExtraLeading(
-            collapsed: macSidebarCollapsed,
-            fullScreen: macWindowFullScreen,
-            containerWidth: panelWidth,
-            maxColumnWidth: columnWidth,
-            horizontalPadding: 0,
-            innerLeading: SettingsMacHead<EmptyView>.innerPadding
-        ))
+        // A page's head draws its line here and hands its title and action up to the window bar (`barHead`).
+        .environment(\.settingsMacHeadOnBar, true)
         .onGeometryChange(for: CGFloat.self) { $0.size.width } action: { panelWidth = $0 }
         .padding(.top, contentTop)
+        // The window bar's 44pt over the card, then the page from the card's top edge (y = 52pt).
+        .padding(.top, MacChromeLayout.windowBarHeight)
+        .overlayPreferenceValue(SettingsMacBarHeadKey.self, alignment: .top) { head in
+            barHead(head)
+        }
+        // The panel's column keeps its band on the bar for the head drawn over it.
+        .preference(key: MacWindowBarHeadKey.self, value: true)
     }
 
-    /// Where the page starts inside the framed card. The settings pages' heads put their titles on the web's line from
-    /// 5 under the web's page top (`MacChromeLayout.webPageTop`); a machine's page, whose form has its own top margin and
-    /// head, from 10 above it, so the machine's name is on the web's line (58 down the window).
+    /// The page's title (and its action, trailing) on the window bar above the card (project "macOS one window bar",
+    /// layout A), over the centered settings column: on a wide panel the title starts where the column's text does,
+    /// and on a narrow one it moves only as far as the traffic lights and the sidebar toggle need. A page with no
+    /// head (Account pools, a machine's form) leaves the bar empty.
+    private func barHead(_ head: SettingsMacBarHead?) -> some View {
+        let side = MacChromeLayout.centeredColumnLeading(containerWidth: panelWidth, maxColumnWidth: columnWidth,
+                                                         horizontalPadding: 0, innerLeading: SettingsMacColumn.inset)
+        return HStack(spacing: 12) {
+            if let head {
+                head.leading
+                    .lineLimit(1)
+                Spacer(minLength: 12)
+                if let trailing = head.trailing { trailing }
+            } else {
+                Spacer(minLength: 0)
+            }
+        }
+        .padding(.trailing, side)
+        .macWindowBarHead(leading: side, leftmost: true)
+    }
+
+    /// Where the page starts under the card's top edge: a settings page's head (now its line alone) carries its own
+    /// top margin; a machine's form, whose head is its own first section, starts 4pt under the edge.
     private var contentTop: CGFloat {
-        model.selectedSection == .runners && model.selectedRunnerID != nil
-            ? MacChromeLayout.webPageTop - 10
-            : MacChromeLayout.webPageTop + 5
+        model.selectedSection == .runners && model.selectedRunnerID != nil ? 4 : 0
     }
 
     /// The Settings pages drawn with the web's line heights (`settingsMacWebLineHeights`).
@@ -487,31 +495,48 @@ struct SettingsMacHead<Action: View>: View {
     let subtitle: String
     @ViewBuilder var action: Action
     @Environment(\.settingsMacWebLineHeights) private var webLineHeights
-    @Environment(\.settingsMacTitleLeading) private var titleLeading
+    @Environment(\.settingsMacHeadOnBar) private var onBar
 
     var body: some View {
-        HStack(alignment: .top, spacing: 12) {
-            // With the web's line heights: a 35 pt title line (22 px at 1.6), 6 pt, a 20.5 pt subtitle line.
-            VStack(alignment: .leading, spacing: webLineHeights ? 6 : 4) {
-                Text(title).font(.orbitSettingsTitle).foregroundStyle(OrbitTokens.Palette.text1)
-                    .frame(minHeight: webLineHeights ? 35 : nil, alignment: .leading)
-                    .padding(.leading, titleLeading)
-                if !subtitle.isEmpty {
-                    // The web's 13 px line at 1.6 (20.5 pt a line; 41 for two): the Mac's 16 pt line with 2.25 over
-                    // and under it and 4.5 between lines (parity run 48770795377 read 21 a line as +1 under the head).
-                    Text(subtitle).font(.orbitListSubtitle).foregroundStyle(OrbitTokens.Palette.text2)
-                        .lineSpacing(webLineHeights ? 4.5 : 0)
-                        .padding(.vertical, webLineHeights ? 2.25 : 0)
-                        .frame(minHeight: webLineHeights ? 20 : nil, alignment: .leading)
-                }
+        if onBar {
+            // Inside `SettingsMacContent`: the title and the action go up to the window bar, the line stays here.
+            VStack(alignment: .leading, spacing: 0) {
+                if !subtitle.isEmpty { subtitleText }
             }
             .frame(maxWidth: .infinity, alignment: .leading)
-            action
+            .padding(.horizontal, Self.innerPadding)
+            .padding(.top, webLineHeights ? 10 : 16).padding(.bottom, webLineHeights ? 12 : 6)
+            .preference(key: SettingsMacBarHeadKey.self,
+                        value: SettingsMacBarHead(leading: AnyView(titleText),
+                                                  trailing: Action.self == EmptyView.self ? nil : AnyView(action)))
+        } else {
+            HStack(alignment: .top, spacing: 12) {
+                // With the web's line heights: a 35 pt title line (22 px at 1.6), 6 pt, a 20.5 pt subtitle line.
+                VStack(alignment: .leading, spacing: webLineHeights ? 6 : 4) {
+                    titleText
+                        .frame(minHeight: webLineHeights ? 35 : nil, alignment: .leading)
+                    if !subtitle.isEmpty { subtitleText }
+                }
+                .frame(maxWidth: .infinity, alignment: .leading)
+                action
+            }
+            .padding(.horizontal, Self.innerPadding)
+            .padding(.top, webLineHeights ? 10 : 16).padding(.bottom, webLineHeights ? 12 : 6)
         }
-        .padding(.horizontal, Self.innerPadding)
-        // The line's 10 (with the web's line heights) or 16 over the title: with the content's start
-        // (`SettingsMacContent.contentTop`) it puts the title on the web's line, 67 down the window.
-        .padding(.top, webLineHeights ? 10 : 16).padding(.bottom, webLineHeights ? 12 : 6)
+    }
+
+    private var titleText: some View {
+        Text(title).font(.orbitSettingsTitle).foregroundStyle(OrbitTokens.Palette.text1)
+            .accessibilityAddTraits(.isHeader)
+    }
+
+    /// The web's 13 px line at 1.6 (20.5 pt a line; 41 for two): the Mac's 16 pt line with 2.25 over and under it
+    /// and 4.5 between lines (parity run 48770795377 read 21 a line as +1 under the head).
+    private var subtitleText: some View {
+        Text(subtitle).font(.orbitListSubtitle).foregroundStyle(OrbitTokens.Palette.text2)
+            .lineSpacing(webLineHeights ? 4.5 : 0)
+            .padding(.vertical, webLineHeights ? 2.25 : 0)
+            .frame(minHeight: webLineHeights ? 20 : nil, alignment: .leading)
     }
 }
 
@@ -521,13 +546,28 @@ extension SettingsMacHead where Action == EmptyView {
     }
 }
 
-private struct SettingsMacTitleLeadingKey: EnvironmentKey { static let defaultValue: CGFloat = 0 }
+private struct SettingsMacHeadOnBarKey: EnvironmentKey { static let defaultValue = false }
 
 extension EnvironmentValues {
-    /// How far a Settings head's title moves right to clear the window's chrome while the sidebar is collapsed.
-    fileprivate var settingsMacTitleLeading: CGFloat {
-        get { self[SettingsMacTitleLeadingKey.self] }
-        set { self[SettingsMacTitleLeadingKey.self] = newValue }
+    /// Set by `SettingsMacContent`: a page's head hands its title and action up to the window bar
+    /// (`SettingsMacBarHeadKey`) and draws only its line under it.
+    var settingsMacHeadOnBar: Bool {
+        get { self[SettingsMacHeadOnBarKey.self] }
+        set { self[SettingsMacHeadOnBarKey.self] = newValue }
+    }
+}
+
+/// A Settings page's head as it stands on the window bar: its title (or path) leading, its action trailing.
+struct SettingsMacBarHead {
+    let leading: AnyView
+    let trailing: AnyView?
+}
+
+/// The head a Settings page hands up to `SettingsMacContent`, which draws it on the window bar. The first one wins.
+struct SettingsMacBarHeadKey: PreferenceKey {
+    static let defaultValue: SettingsMacBarHead? = nil
+    static func reduce(value: inout SettingsMacBarHead?, nextValue: () -> SettingsMacBarHead?) {
+        if value == nil { value = nextValue() }
     }
 }
 

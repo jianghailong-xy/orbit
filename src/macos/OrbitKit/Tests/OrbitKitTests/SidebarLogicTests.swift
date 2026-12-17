@@ -135,8 +135,9 @@ final class SidebarLogicTests: XCTestCase {
                        "orbit-ws01")
     }
 
-    /// Mac shell collapses the left drawer to the web's icon rail (80pt windowed, 56pt fullscreen) with Show Sidebar on
-    /// the rail; only Settings collapses to 0pt with hover-to-peek. `CollapsedSidebarRail.swift` stays macOS-only.
+    /// Mac shell collapses the left drawer to the web's 56pt icon rail (windowed and fullscreen) with a single
+    /// stationary shell-level `SidebarToggleButton` on the window bar; only Settings collapses to 0pt with hover-to-peek.
+    /// `CollapsedSidebarRail.swift` stays macOS-only.
     func testMacCollapsedSidebarRailWiring() throws {
         let root = URL(fileURLWithPath: #filePath)
             .deletingLastPathComponent() // OrbitKitTests
@@ -149,12 +150,12 @@ final class SidebarLogicTests: XCTestCase {
 
         XCTAssertTrue(main.contains("let railShown = !sidebarOpen && !inSettings"))
         XCTAssertTrue(main.contains("let sidebarContainerWidth: CGFloat = sidebarOpen ? macSidebarDrawnWidth : railShown ? railWidth : 0"))
-        XCTAssertTrue(main.contains("CollapsedSidebarRail(width: railWidth, onToggleSidebar: toggleMacSidebar)"))
+        XCTAssertTrue(main.contains("CollapsedSidebarRail(width: railWidth)"))
         XCTAssertTrue(main.contains("sidebarVisible: sidebarOpen || railShown,"))
         XCTAssertTrue(main.contains(".environment(\\.macSidebarCollapsed, !sidebarOpen && !railShown)"))
         XCTAssertTrue(main.contains("if !sidebarOpen && !railShown {"), "edge peek only where there is no rail (Settings)")
         XCTAssertTrue(main.contains("if macSidebarPeek {"))
-        XCTAssertTrue(rail.contains("CollapsedRailToggleItem(action: onToggleSidebar)"))
+        XCTAssertFalse(rail.contains("SidebarToggleButton"))
         XCTAssertTrue(main.contains("var collapsed: Bool = false"))
         XCTAssertTrue(rail.hasPrefix("#if os(macOS)"), "CollapsedSidebarRail.swift must stay macOS-only so iOS compiles")
         XCTAssertTrue(rail.contains("AgentListLogic.sidebarSections("))
