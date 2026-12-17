@@ -7,6 +7,7 @@ import io.orbitd.android.directory.SessionDisplayState
 import io.orbitd.android.directory.SessionMark
 import java.time.Duration
 import java.time.Instant
+import kotlinx.serialization.json.JsonArray
 import kotlinx.serialization.json.JsonObject
 import kotlinx.serialization.json.JsonPrimitive
 import kotlinx.serialization.json.buildJsonObject
@@ -292,4 +293,38 @@ object GuestHeldTurns {
 
     /** The words Cancel takes back into the composer: what the guest wrote, never a translation. */
     fun cancelWords(turn: GuestOwnTurn): String = turn.translation?.original?.takeIf { it.isNotEmpty() } ?: turn.content
+}
+
+/** The head's messages still waiting to be delivered (`queued`), as the guest view draws them (web `othersQueued`, `queuedMessageEvent`). */
+object GuestQueuedMessages {
+    /** The tag under each one, the reader's own queued word. */
+    const val TAG = "Queued"
+
+    /** The ones to draw, in the head's order: not one whose echo — a `user` event with its turn — is in [events], not one of [own] (the
+     *  guest's own turns, sent from this view or on their own list, drawn there), and not one a guest named [myName] sent. Turn ids are
+     *  compared in either spelling. */
+    fun others(listed: List<GuestQueuedMessage>, events: List<RunEvent>, own: List<String>, myName: String?): List<GuestQueuedMessage> {
+        if (listed.isEmpty()) return emptyList()
+        val key = { id: String -> canonicalId(id) ?: id }
+        val drawn = events.mapNotNullTo(mutableSetOf()) { e -> e.turnId?.takeIf { e.type == "user" }?.let(key) } + own.map(key)
+        val me = myName?.trim()?.takeIf { it.isNotEmpty() }
+        fun mine(q: GuestQueuedMessage): Boolean {
+            val from = q.externalSender ?: return false
+            fun field(name: String) = (from[name] as? JsonPrimitive)?.takeIf { it.isString }?.contentOrNull
+            return me != null && field("source") == GuestTranscript.GUEST_SOURCE && field("name")?.trim() == me
+        }
+        return listed.filter { !mine(it) && key(it.turnId) !in drawn }
+    }
+
+    /** One as the `user` event its echo will be, at [seq]: its words, its images (read through the guest door, as the echo's are), its
+     *  translation and who sent it when the owner did not — so it is headed and drawn the same before and after a runner takes it. */
+    fun event(q: GuestQueuedMessage, seq: Long) = RunEvent(type = "user", seq = seq, turnId = q.turnId, ts = q.createdAt.ifEmpty { null },
+        payload = buildJsonObject {
+            put("text", q.content)
+            if (q.attachments.isNotEmpty()) put("attachments", JsonArray(q.attachments.map { a ->
+                buildJsonObject { put("id", a.id); put("mime", a.mimeType) }
+            }))
+            q.translation?.let { put("translation", it) }
+            q.externalSender?.let { put("externalSender", it) }
+        })
 }
