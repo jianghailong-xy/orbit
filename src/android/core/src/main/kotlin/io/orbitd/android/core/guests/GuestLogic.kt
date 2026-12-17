@@ -2,6 +2,7 @@ package io.orbitd.android.core.guests
 
 import io.orbitd.android.core.protocol.SessionFacts
 import io.orbitd.android.core.realtime.RunEvent
+import io.orbitd.android.core.realtime.canonicalId
 import io.orbitd.android.directory.SessionDisplay
 import io.orbitd.android.directory.SessionDisplayState
 import io.orbitd.android.directory.SessionMark

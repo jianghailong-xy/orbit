@@ -59,9 +59,6 @@ data class GuestView(
     val thinkingDrafts: Map<String, String> = emptyMap(),
     /** The runner's clock on each live reasoning stretch's first `thinking_delta` (`Transcript.thinkingStartedTs`). */
     val thinkingStartedTs: Map<String, String> = emptyMap(),
-    /** Whether the bubble at [seq] is someone else's message still waiting to be delivered (the head's `queued`), drawn as its echo
-     *  will be with a "Queued" tag under it (web `othersQueued`). */
-    fun queuedFromOthers(seq: Long): Boolean = seq in GuestConversation.OTHERS_QUEUED_SEQS
     /** The queue's line under each message this view sent that the runner has not taken yet, by the seq its bubble is drawn at (web
      *  `QueuedTurnMeta`): queued behind the running turn, which may take minutes and can be cancelled, or on its way into it. */
     val queued: Map<Long, GuestQueuedTurn> = emptyMap(),
@@ -79,6 +76,9 @@ data class GuestView(
     /** The guest's own queued messages a Steer is out for. */
     val steering: Set<String> = emptySet(),
 ) {
+    /** Whether the bubble at [seq] is someone else's message still waiting to be delivered (the head's `queued`), drawn as its echo
+     *  will be with a "Queued" tag under it (web `othersQueued`). */
+    fun queuedFromOthers(seq: Long): Boolean = seq in GuestConversation.OTHERS_QUEUED_SEQS
     /** An image is still on its way to the door: a send waits for it. */
     val uploading: Boolean get() = images.any { it.uploading }
     /** Words, images or both, and no message already on its way. */
