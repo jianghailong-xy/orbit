@@ -144,15 +144,17 @@ public enum SessionSettingsPanel {
     // MARK: working directory
 
     /// Where the engine runs, as the web reads it: a session on a branch runs in its own worktree,
-    /// which the runner names by the session's UUID; any other in the workspace's folder.
-    public static func workingDirectory(sessionID: String, branch: String?,
-                                        workspaceDir: String?) -> (path: String, hint: String)? {
+    /// which the runner names by the session's UUID; any other in the workspace's folder. The hint names
+    /// the machine the session runs on, as Info's Runner does (docs/mocks/session-settings-machine, option A).
+    public static func workingDirectory(sessionID: String, branch: String?, workspaceDir: String?,
+                                        machine: String? = nil) -> (path: String, hint: String)? {
+        let on = machine.map { $0.isEmpty ? "" : " on \($0)" } ?? ""
         if let branch, !branch.isEmpty {
             let uuid = PublicID.toUUID(sessionID) ?? sessionID
-            return ("~/.orbit/worktrees/\(uuid)", "This session's worktree")
+            return ("~/.orbit/worktrees/\(uuid)", "This session's worktree" + on)
         }
         guard let dir = workspaceDir, !dir.isEmpty else { return nil }
-        return (dir, "The workspace's folder")
+        return (dir, "The workspace's folder" + on)
     }
 
     // MARK: variables (③)

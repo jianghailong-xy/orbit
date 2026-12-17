@@ -29,7 +29,7 @@ const UNTOUCHED = [
 
 /** Runner protocol routes, after `/runner/`, whose bodies are redacted rather than refused. */
 const REDACTED = [
-  /^integration-jobs\//, /^wiki\/repo-ops\//, /-result$/, /^changesets$/, /^abandoned-checkouts$/,
+  /^integration-jobs\//, /^wiki\/repo-ops\//, /-result$/, /^changesets$/,
   /^sessions\/import$/, /^sessions\/worktrees-removable$/, /^sessions\/takeover-leases$/,
   /^sessions\/[^/]+\/(turn-complete|finalize|release|end|activate-leases|release-leases|return-slot|takeover-leases|diff|naming|background-wake|reply-file-wake|scheduled-wakeup|artifacts\/result|import-result|commit-result|merge-result|source\/pin|orchestration-credential)$/,
 ];

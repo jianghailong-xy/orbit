@@ -408,6 +408,10 @@ data class ProjectLandingCandidate(
     val isTerminal: Boolean get() = state in LandingCandidateStates.terminal
     val isAwaitingOwner: Boolean get() = state == LandingCandidateStates.AWAITING_OWNER
     val isWaitingForOwnerApproval: Boolean get() = isAwaitingOwner && reviewHolder != LandingReviewHolders.COORDINATOR
+    /** Whether the conversation's capsule counts it and a press scrolls to its card, as an approval's does (OrbitKit
+     * `OwnerReviewLanding.waitsOnOwner`): waiting for the owner with a button to press — not once their approval is queued. */
+    val waitsOnOwner: Boolean
+        get() = isWaitingForOwnerApproval && !approvalQueued && (ownerMayDecline || ownerMayClearInjection || ownerMayMerge)
     val isLanded: Boolean get() = state == LandingCandidateStates.LANDED
     val isFailed: Boolean get() = state == LandingCandidateStates.FAILED || state == LandingCandidateStates.CONFLICT
     val isQuiet: Boolean get() = quiet == true

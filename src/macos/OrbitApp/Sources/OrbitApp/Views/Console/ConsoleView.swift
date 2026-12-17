@@ -822,6 +822,10 @@ struct ConsoleView: View {
                     if appModel.openHtmlPreviewLink(url, sessionID: sessionID) { return .handled }
                     return appModel.openOrbitLink(url, overPage: opensTasksOverPage) ? .handled : .leaving(url)
                 })
+                // A landing card under its call says whether it waits on the owner, for the capsule.
+                .environment(\.landingCardWaits, EquatableAction(id: ObjectIdentifier(console)) { report in
+                    console.noteLandingCard(report.0, waitsOnOwner: report.1)
+                })
                 .environment(\.openPromotionReview, EquatableAction(id: ObjectIdentifier(console)) { promotionID in
                     promotionReview = PromotionReviewTarget(id: promotionID)
                 })

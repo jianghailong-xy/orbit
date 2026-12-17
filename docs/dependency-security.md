@@ -49,6 +49,7 @@ The root Node.js requirement is therefore 20.19 or newer.
 | `re2js` pinned to `^2.8.7` | `markdownlint` 0.42.0 pins `re2js` to 2.8.6, which carries [GHSA-gg6h-894w-4m9c](https://github.com/advisories/GHSA-gg6h-894w-4m9c) (high; quadratic-time denial of service in lookbehind matching). `re2js` 2.8.7 is the first patched release. | Drop the `overrides` entry once `markdownlint` updates to a release that depends on `re2js` 2.8.7 or later. |
 | `@deepseek-ai/libreoffice-kit` → `fflate` pinned to `0.8.3` in `scripts/deepseek-harness-p0/package.json` | The P0 harness's `@deepseek-ai/libreoffice-kit` 0.1.5 pins vulnerable `fflate` 0.8.2 exactly; the scoped override fixes [GHSA-px8p-9vwx-vf98](https://github.com/advisories/GHSA-px8p-9vwx-vf98) while retaining the recorded DSH release. | Remove when the harness adopts an upstream `libreoffice-kit` release whose dependency resolves to patched `fflate` without the override, or when the P0 harness is retired. |
 | `@modelcontextprotocol/client` pinned to `2.4.0` in both DSH `package.json` files | `@deepseek-ai/dsh-mcp-client` 0.2.0-rc.2 pins the client to 2.0.0 exactly, which carries [GHSA-6qxp-vccf-f47h](https://github.com/advisories/GHSA-6qxp-vccf-f47h) (high; fixed in 2.2.0) and [GHSA-6prh-2h8m-c8cw](https://github.com/advisories/GHSA-6prh-2h8m-c8cw) (moderate; fixed in 2.3.0). 2.4.0 is the latest 2.x release; the vulnerable OAuth path was already unreachable (see the 2026-11-13 section). | Drop the override once a `@deepseek-ai/dsh` release depends on `@modelcontextprotocol/client` 2.3.0 or later. |
+| `minimatch` pinned to `11.0.10` and `semver` pinned to `7.8.6` in `src/runner-go/pi-install/package.json` | `@earendil-works/pi-coding-agent` 1.9.1, and 1.10.0 after it, pins `minimatch` 11.0.9 and `semver` 7.8.5 exactly, which carry [GHSA-3924-r96c-gp9w](https://github.com/advisories/GHSA-3924-r96c-gp9w) (low) and [GHSA-rfgr-cjwv-66j6](https://github.com/advisories/GHSA-rfgr-cjwv-66j6) (moderate). See the 2026-12-16 section: PI's CLI bundle keeps its own copies. | Drop both overrides when Orbit moves to a PI release that depends on the patched versions. |
 
 ## Multer aborted-upload cleanup (2026-09-30)
 
@@ -438,6 +439,32 @@ reinstalled because the lockfile changed ([runtime environment](deepseek-harness
 machine that already installed DSH keeps the old tree until the supported version moves to a new directory. That
 residual is why the reachability analysis above matters: there the high advisory stays present but unreachable,
 while every fresh install takes the patched tree.
+
+## semver and minimatch in the PI lockfile (2026-12-16)
+
+Dependabot alerts [#151](https://github.com/jianghailong-xy/orbit/security/dependabot/151) and
+[#152](https://github.com/jianghailong-xy/orbit/security/dependabot/152) name `minimatch` 11.0.9 (a `__proto__` key in
+the options object poisons its matcher cache) and `semver` 7.8.5 (quadratic-time parsing of a crafted version range)
+in `src/runner-go/pi-install`. PI pins both exactly, its latest release (1.10.0) included, so the fix is the two
+overrides above. They change two lockfile entries and nothing else.
+
+**What the overrides do not reach.** The runner starts PI from `dist/bundle/cli.js`, and that bundle has its own
+inlined copies of both packages at the vulnerable versions. The overrides patch the installed packages, which PI's
+unbundled modules import; the bundled copies stay until a PI release updates them.
+
+**Reachability of the bundled copies.** Neither flaw is reachable from an Orbit session:
+
+- PI parses semver ranges only from the package sources in its settings. The runner starts every session with
+  `--no-extensions -na`, and `-na` keeps a repository's `.pi/settings.json` out of them.
+- PI calls `minimatch` with no options or with an options literal whose keys its own code fixes (`nocase`, `dot`,
+  `noext`), so no caller-supplied options object reaches it.
+
+**Verification.** `npm audit --package-lock-only` in `src/runner-go/pi-install` reports 0 findings. A clean `npm ci`
+installs 121 packages with `minimatch` 11.0.10 and `semver` 7.8.6, and `pi --version` prints `1.9.1`. The runner's PI
+tests pass, and so do the live ones (`go test -tags pi_live -run '^TestLivePi'`) against that install.
+
+**Existing installations.** A published `${ORBIT_HOME}/engines/pi/1.9.1` directory is never rewritten, so a machine
+that already installed PI keeps the old packages until the supported version moves.
 
 ## Verification
 

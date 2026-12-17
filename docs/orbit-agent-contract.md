@@ -1,6 +1,6 @@
 # Orbit Agent Contract v1
 
-> **Status:** frozen at v1.15.0, 2026-11-25 (v1.0.0 review record in §11; the 1.1.0 to 1.15.0 changes
+> **Status:** frozen at v1.16.0, 2026-12-16 (v1.0.0 review record in §11; the 1.1.0 to 1.16.0 changes
 > are in §10). v1.1.0 adds the operation catalogue and changes no routing rule; v1.2.0 closes the
 > card-free task-write door on the runner's machine credential; v1.3.0 makes tool input strict and every
 > write's answer a structured receipt (§5.3, §6.3); v1.4.0 gives the owner's "Chat about this" on a card
@@ -18,7 +18,8 @@
 > `provider_list --workspace`, the receipt's recovery report) with the project line's, and changes no rule;
 > v1.11.0 adds the fifth timer, a **condition**, for "when something outside Orbit becomes true" (§3.3):
 > `task_create`'s `startWhen`, `schedule_create`'s `WHEN` rule, each refused without the baseline the agent read,
-> and the read `condition_get`. This file is the authority for how an
+> and the read `condition_get`; v1.16.0 routes a runner's capacity (R1.15) to `request_owner_action` kind `CHANGE`.
+> This file is the authority for how an
 > in-session Claude or Codex agent uses Orbit: which object an intent belongs to, whether it travels
 > over MCP or the CLI, what a person must approve, how failures and retries are handled, and what
 > counts as a success receipt. The implementation tasks P0-02 … P2-01 work from this file. If the code
@@ -127,6 +128,7 @@ auxiliary resources, not part of the five-object work model.
 | R1.12 | "This class of work needs its own dispatch policy" — a concurrency cap, a pause, standing instructions | Task list | `tasklist_create` / `tasklist_update` | `orbit task-list create/update` | None; most tasks need no list (R2) |
 | R1.13 | "Which agent should run this / change an agent's defaults" | Agent | `agent_list` (read) and `agent_create` / `agent_update` — **the whole family needs orchestration** | `orbit agent …` (orchestration) | Agent writes: a card; agent reads: none |
 | R1.14 | "Tell me / explain / edit this code / answer a question" | none | none | none | — |
+| R1.15 | "Let this runner run more (or fewer) sessions at once" — a runner's Max Concurrent | Owner request | `runner_list` (read), then `request_owner_action` kind `CHANGE` with `change: { runnerId, maxConcurrent }` | `orbit owner-request --kind CHANGE` | The owner applies it on the card; no agent writes a runner's settings, and `settings_propose` does not cover them |
 
 **Rule R2 — the smaller object wins.** If R1.3 and R1.1 both fit, file the task. If R1.2 and R1.1
 fit (one item), file one task. A project needs a worked-out plan, not a forecast.
@@ -219,7 +221,7 @@ to call one operation.
   guide `1.1.0`) is the catalogue arranged by what a person asks for; since 1.1.0 (contract 1.8.0) each topic
   also carries `asks`, things a person says that the topic answers, which the person's guide (§2.7) prints too. It is always listed — orchestration,
   Watch and the wiki off included — read-only (`readOnlyHint`), and asks the server nothing. Without a
-  topic it answers the five objects and the question each answers (§1.1), the intent routes R1.1–R1.14
+  topic it answers the five objects and the question each answers (§1.1), the intent routes R1.1–R1.15
   (§1.3: what the person says, the object, the operations, the topic, and whether the route is
   available here and why not) and the routing rules R2–R5. With a topic it answers that topic's
   shortest recipe: each step is a catalogued operation with its MCP tool and absolute CLI argv, whether
@@ -341,7 +343,7 @@ not created again. A declined card stops at the owner, and a CLI call cannot ove
 §0 is also the first thing every agent Orbit runs reads. The text is not one constant: it is a registry of **units**
 composed per **session shape** and **engine profile** (`src/runner-go/instruction_units.go`; design:
 [`agent-instructions-design.md`](./agent-instructions-design.md), §8 is how to extend it). The first unit is the
-**agent primer** (`agent_primer.go`; primer `1.8.1`, written from contract `1.15.0`): its first line names both versions, it
+**agent primer** (`agent_primer.go`; primer `1.8.2`, written from contract `1.16.0`): its first line names both versions, it
 says the rules of §0 in short paragraphs, names tools by their MCP names and carries no engine's spelling of them and
 no path. The units after it are the paragraphs only some sessions need, each with its owner, its kind, the sessions it
 applies to, the Orbit tools it names and the eval scenarios that fail without it.
@@ -1240,6 +1242,7 @@ Code, 6.5 KB on Codex) and a `tools/list` of 253 KB for 80 or 81 tools; Codex re
 
 | Version | Date | Change |
 | --- | --- | --- |
+| 1.16.0 | 2026-12-16 | A new intent route, R1.15: changing a runner's capacity (its Max Concurrent) is an owner request, `request_owner_action` kind `CHANGE`, which the owner applies (design: [`design/owner-request-change.md`](./design/owner-request-change.md)). An agent asked for it had told the person it was impossible, because no route, primer line or refusal pointed there. The guide (1.3.0) answers the route with its `owner-request` topic, which gains the CHANGE step; `runner_list`'s description and `settings_propose`'s refusal of a runner-like key name the same request. Primer 1.8.2: the settings paragraph says a runner's own settings are not account Settings and are proposed with kind `CHANGE`, and its first line names this version. No other rule changed. |
 | 1.15.0 | 2026-11-25 | §2.6 is rewritten to describe the always-on instructions as built: a registry of units composed per session shape and engine profile, delivered once per engine, each unit guarded by an eval case, with the admission and sunset rules and the manifest hash in `agent_contract_telemetry` (design: [`agent-instructions-design.md`](./agent-instructions-design.md) §8). The rules read as in 1.14.0 except the two step 6 reworded: rule 4's `autoRunWhenReady` is required on a create from an agent session (the runner refuses one without it), and rule 7's idempotency key is derived by `orbit mcp` when the caller gives none. Primer 1.8.1: its first line names this version. |
 | 1.14.0 | 2026-11-24 | Documents is renamed back to Drive. The six drive tools are `drive_put`, `drive_get`, `drive_list`, `drive_move`, `drive_delete` and `drive_sync`, and `tools/list` names only these; `documents_put`, `documents_get`, `documents_list`, `documents_move`, `documents_delete` and `documents_sync` are still served as the same tools, never listed, so an engine, a saved prompt or an `ORBIT_MCP_TOOLS` list that names them keeps working. The CLI is `orbit drive put\|get\|ls\|mv\|rm\|sync`; `orbit documents` runs the same command and is not listed. `drive_put` answers with an `orbit-drive:<id>` link, and a reply's local Drive path is rewritten to one; every client still reads the `orbit-document:<id>` links stored transcripts carry. The runner reaches Drive at `/runner/drive`, and the server answers `/runner/documents` for runners already deployed; the `DOCUMENTS_DISABLED` code and the claim's `documentsDisabled` field keep their names. The catalogue moves to 1.12.0; the primer to 1.4.7, its first line naming this version; no rule changed. |
 | 1.13.0 | 2026-11-24 | The drive is renamed Documents. The five drive tools are `documents_put`, `documents_get`, `documents_list`, `documents_move` and `documents_delete`, and `tools/list` names only these; `drive_put`, `drive_get`, `drive_list`, `drive_move` and `drive_delete` are still served as the same tools, never listed, so an engine, a saved prompt or an `ORBIT_MCP_TOOLS` list that names them keeps working. The CLI is `orbit documents put\|get\|ls\|mv\|rm`; `orbit drive` runs the same command and is no longer listed. `documents_put` answers with an `orbit-document:<id>` link, and a reply's local Documents path is rewritten to one; every client still reads the `orbit-drive:<id>` links stored transcripts carry. The runner reaches Documents at `/runner/documents`, and the server answers `/runner/drive` for runners already deployed. The catalogue moves to 1.11.0; the primer to 1.4.6, its first line naming this version; no rule changed. |

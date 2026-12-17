@@ -1006,6 +1006,35 @@ class ComposerDeviceTest {
         capture("session-page")
     }
 
+    /** A landing card waiting for Merge into main, scrolled out of sight: the header's capsule counts it with the merge mark,
+     * and a tap scrolls back to it (scratch journey for the capsule screenshots). */
+    @Test fun landingWaitingOnOwnerLeadsTheCapsule() = journey("landing-capsule") {
+        val project = "01a0cca7-8609-70ed-a0e2-d4b55b832b69"
+        val candidate = """{"id":"cand-1","projectId":"$project","upstreamRef":"refs/heads/main","state":"AWAITING_OWNER","reviewHolder":"OWNER",
+            "gateVerdict":"PASS","candidateTreeSha":"d27da7f1c0ffee","baseSha":"5d6237f0aa","policyRevision":1,"verification":"COMPLETE",
+            "ownerActions":{"merge":true,"decline":true,"clearInjection":false},"sourceTaskIds":["t1","t2"],"createdAt":"2026-12-16T09:00:00Z",
+            "plan":{"id":"pl1","steps":[{"id":"s1","name":"Unit tests","status":"PASSED"},{"id":"s2","name":"Typecheck","status":"PASSED"}]}}"""
+        val receipt = """{\"candidateId\":\"cand-1\",\"projectId\":\"$project\",\"upstreamRef\":\"refs/heads/main\",\"state\":\"AWAITING_OWNER\"}"""
+        val filler = (1..30).joinToString(",") { i ->
+            """{"seq":${3 + i},"type":"assistant","turnId":"t1","payload":{"text":"Follow-up note $i: the coordinator checked the next task, read its diff and its tests, and found nothing more to change before the merge.","messageId":"m$i"}}"""
+        }
+        login("""{"landings":{"projectId":"$project","candidates":[$candidate]},"rows":[
+            {"seq":1,"type":"user","turnId":"t1","payload":{"text":"Land the two finished tasks on main."}},
+            {"seq":2,"type":"tool_use","turnId":"t1","payload":{"id":"toolu_land","name":"mcp__orbit__landing_submit_candidate","input":{"projectId":"$project","taskIds":["t1","t2"]}}},
+            {"seq":3,"type":"tool_result","turnId":"t1","payload":{"toolUseId":"toolu_land","content":"$receipt"}},
+            $filler,
+            {"seq":34,"type":"result","turnId":"t1","payload":{"subtype":"success","result":"done"}}]}""")
+        compose.waitUntil(15000) { compose.onAllNodesWithText("Follow-up note 30", substring = true).fetchSemanticsNodes().isNotEmpty() }
+        compose.waitUntil(30000) { compose.onAllNodes(hasTestTag("waiting-capsule")).fetchSemanticsNodes().isNotEmpty() }
+        compose.waitForIdle()
+        capture("landing-capsule-at-tail")
+        compose.onNodeWithTag("waiting-capsule").performClick()
+        compose.waitUntil(15000) { compose.onAllNodesWithText("Merge into main").fetchSemanticsNodes().isNotEmpty() }
+        SystemClock.sleep(1500)
+        compose.waitForIdle()
+        capture("landing-after-tap")
+    }
+
     /** The main checkout bar and its commits not pushed (board docs/mocks/main-checkout-unpushed-commits/02-native frames E-G). */
     @Test fun mainCheckoutBarTapsIntoItsCommitsNotPushed() = journey("main-checkout-commits") {
         login("""{"mainCheckout":{"files":0},"rows":[{"seq":1,"type":"user","turnId":"t1","payload":{"text":"The Share tray now opens 14 px from the top."}},

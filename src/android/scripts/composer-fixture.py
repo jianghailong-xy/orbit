@@ -42,6 +42,8 @@ class State:
         self.taskReads={}
         # The main checkout (docs/mocks/main-checkout-unpushed-commits): `{'files':N}` makes the workspace report it, 4 commits not pushed.
         self.mainCheckout=None
+        # The project's landing candidates (GET /projects/:id/landings), which a scenario sets.
+        self.landings={'projectId':PROJECT,'candidates':[]}
     def detail(self):
         return {'id':SESSION,'title':'Composer conversation','workspaceId':WORKSPACE,'assignedRunnerId':RUNNER,
             'status':self.status,'runState':self.status,'lifecycleState':'OPEN','provider':'codex','model':'fixture-model',
@@ -93,7 +95,7 @@ class Handler(BaseHTTPRequestHandler):
                 if body.get('reset'): state.reset()
                 for k in ['losses','uploadFailures','uploadDelay','denial','status','expired','discussion','rejectTurnOnce','rejectTurnStatus','postDelay','createDelay',
                           'extraDetail','runnerExtra','providers','pools','retryMessage','rows','me','queuedTurns',
-                          'driveChats','driveFab','driveCloud','driveHidden','driveGroups','driveQuestions','mainCheckout','driveUsage','storageUsage']:
+                          'driveChats','driveFab','driveCloud','driveHidden','driveGroups','driveQuestions','mainCheckout','driveUsage','storageUsage','landings']:
                     if k in body: setattr(state,k,body[k])
                 # The task card: this conversation becomes a run of a task in that state, on a branch of its own.
                 if body.get('taskCard'):
@@ -270,6 +272,7 @@ class Handler(BaseHTTPRequestHandler):
             'engines':[{'engine':'codex','installed':True,'auth':'yes','accounts':[{'id':'default','name':'Default','auth':'yes'},{'id':'1a2b3c4d','name':'Second account','auth':'yes'},{'id':'deadbeef','name':'Expired account','auth':'no'}]}, {'engine':'claude','installed':True,'auth':'yes','accounts':[{'id':'default','name':'Default','auth':'yes'},{'id':'abcd1234','name':'Claude account','auth':'yes'}]}]},**state.runnerExtra}])
         if path=='/api/providers': return self.reply(state.providers if state.providers is not None else
             [{'slug':'custom-codex','label':'Custom account','runtime':'codex','models':[{'value':'custom-model','label':'Custom model'}]}])
+        if path==f'/api/projects/{PROJECT}/landings': return self.reply(state.landings)
         if path==f'/api/projects/{PROJECT}': return self.reply({'id':PROJECT,'title':'Composer discussion','acceptanceCriteriaItems':[{'ordinal':0,'text':'Keep the discussion draft'}]})
         if path==f'/api/projects/{PROJECT}/acceptance/confirmation': return self.reply({'state':'UNCONFIRMED','currentVersion':{'digest':'fixture-criteria-seal'}})
         if path.endswith('/confirmation-under-review'): return self.reply(None)

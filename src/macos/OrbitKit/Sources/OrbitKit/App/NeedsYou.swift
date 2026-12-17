@@ -158,10 +158,14 @@ public struct WaitingBelow: Equatable, Sendable {
 public struct BelowRow: Equatable, Sendable {
     public let rowID: String
     public let isQuestion: Bool
+    /// The capsule's mark when this row is the one a press goes to, where it is neither a question's
+    /// nor an exception's: a landing waiting for Merge into main carries the merge's.
+    public let glyph: NeedsYouGlyph?
 
-    public init(rowID: String, isQuestion: Bool) {
+    public init(rowID: String, isQuestion: Bool, glyph: NeedsYouGlyph? = nil) {
         self.rowID = rowID
         self.isQuestion = isQuestion
+        self.glyph = glyph
     }
 }
 
@@ -216,7 +220,7 @@ public enum NeedsYouLogic {
                                             allQuestions: rows.allSatisfy(\.isQuestion),
                                             side: side),
                             side: side,
-                            glyph: first.isQuestion ? .question : .warning)
+                            glyph: first.glyph ?? (first.isQuestion ? .question : .warning))
     }
 
     /// What the conversation's own capsule says (the owner, 2026-11-15,

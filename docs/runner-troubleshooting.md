@@ -263,10 +263,9 @@ not at rest, and gets its checkout at once.
 name, so a file a session put inside `dist` or `node_modules` goes with them.
 
 **A checkout holding work no branch has is never reclaimed** — `git status --porcelain` is not empty — because
-that work exists nowhere else. A runner with `abandoned-checkout-v1` scans its checkouts hourly and reports the
-ones that are dirty and belong to a session the control plane no longer wants a checkout for; the runner's page
-does not list them. Set **Keep Free** at least as high as whatever else guards the disk — a host-level
-reclaimer with a higher floor and a runner with a lower one means neither acts at the level the other expects.
+that work exists nowhere else: commit it from the session, or clear it in the checkout yourself. Set **Keep Free**
+at least as high as whatever else guards the disk — a host-level reclaimer with a higher floor and a runner with a
+lower one means neither acts at the level the other expects.
 
 **If the checkout cannot come back**, for example because the disk is still too full or the branch is checked
 out somewhere else, the run ends with an error giving git's reason. It never runs in the shared working directory

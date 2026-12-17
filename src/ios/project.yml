@@ -123,6 +123,7 @@ targets:
       - path: ../macos/OrbitApp/Tests/OrbitAppTests/ScheduledRunCardShotsTests.swift
       - path: ../macos/OrbitApp/Tests/OrbitAppTests/OwnerRequestMultiSecretShotsTests.swift
       - path: ../macos/OrbitApp/Tests/OrbitAppTests/LandingCandidateReceiptShotsTests.swift
+      - path: ../macos/OrbitApp/Tests/OrbitAppTests/LandedItemCardShotsTests.swift
       - path: ../macos/OrbitApp/Tests/OrbitAppTests/SandboxesDailyChartShotsTests.swift
       - path: ../macos/OrbitApp/Tests/OrbitAppTests/WindowsSandboxShotsTests.swift
       - path: ../macos/OrbitApp/Tests/OrbitAppTests/BetaUpdatesShotsTests.swift

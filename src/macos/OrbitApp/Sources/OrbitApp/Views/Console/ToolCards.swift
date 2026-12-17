@@ -425,7 +425,7 @@ struct ToolCardView: View {
             if let payload = sessionCreate {
                 SessionCreateCardView(payload: payload).orbitCardWidth()
             } else if let landingCall = landingCandidateCall {
-                InlineLandingCandidateCardView(call: landingCall)
+                InlineLandingCandidateCardView(call: landingCall, rowID: card.id)
             } else if let draft = wikiDraftID {
                 WikiDraftCardSlot(draftID: draft)
             } else if card.resultTruncated, needsWholeResult, fullResult == nil {

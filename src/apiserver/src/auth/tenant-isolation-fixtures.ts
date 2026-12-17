@@ -429,6 +429,15 @@ export function censusFixtures({ run: RUN, db, sql, server, jwt }: CensusWorld) 
         taskId: projectTaskId, episode: 1, sessionId: landingSessionId,
       },
     });
+    // A CHANGE the account's session asked for on its runner, still waiting for the owner's Apply.
+    const { maxConcurrent: runnerMax } = await db.runner.findUniqueOrThrow({ where: { id: runnerId }, select: { maxConcurrent: true } });
+    const changeRequestId = (await db.ownerRequest.create({
+      data: {
+        ownerId, askedBySessionId: sessionId, kind: 'CHANGE', state: 'PENDING', title: `${name} change`, why: 'census',
+        changeSpec: { runnerId, field: 'maxConcurrent', requested: runnerMax + 1, before: runnerMax },
+      },
+      select: { id: true },
+    })).id;
     const promotionId = (await db.projectPromotion.create({
       data: {
         projectId, ownerId, codebaseId: codebase.id, sourceKind: 'PROJECT_BRANCH', sourceRef: `refs/heads/project/${projectId}`,
@@ -859,6 +868,7 @@ export function censusFixtures({ run: RUN, db, sql, server, jwt }: CensusWorld) 
       fuseEpisodeId,
       handoffId,
       promotionId,
+      changeRequestId,
       integrationJobId,
       criteriaIntentId,
       criteriaCommitToken,

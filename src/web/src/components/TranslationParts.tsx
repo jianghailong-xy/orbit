@@ -85,11 +85,11 @@ export const replyOriginalHiddenKey = (seq: number) => `reply-hidden:${seq}`;
 /** "Show both languages": the owner's message whose English they hid, leaving what they wrote. */
 export const userOriginalHiddenKey = (seq: number, turnId?: string) => `user-hidden:${turnId ?? seq}`;
 
-/** Whether the turn's copy button reads a reply's original, for TurnFoot. */
+/** Whether the turn's copy button reads a reply's original, for TurnFoot: flipped to it, or with
+ *  both languages on, its translation hidden. */
 export function useReplyShownOriginal(seq: number | undefined): boolean {
   const shared = useContext(ShownOriginalCtx);
-  const bilingual = useContext(TranslationCtx)?.bilingual === true;
-  return !bilingual && seq !== undefined && !!shared?.has(replyTranslationKey(seq));
+  return seq !== undefined && !!shared?.has(replyTranslationKey(seq));
 }
 
 /** A link-styled action at the foot; disabled while its request is out. */
@@ -223,7 +223,8 @@ export function UntranslatedDecisionFoot({
 
 /**
  * An agent reply: "Translated · Show original" ↔ "Original · Show translation", or with both
- * languages on "Translated · Hide original" ↔ "Translated · Show both"; failed (2A),
+ * languages on "Translated · Hide original · Hide translation", then "Translated · Show both" or
+ * "Original · Show both" (docs/mocks/translation-original-only); failed (2A),
  * "Couldn't translate this reply · Retry"; still to be translated, the chip "Translates when the
  * reply is done". The flip is drawn at the end of the reply's last line, shown on hover, and always
  * while the original is on screen (docs/mocks/translation-reply-hover) or, with both languages on,
@@ -259,8 +260,20 @@ export function ReplyTranslationFoot({
     );
   }
   if (translation?.text !== undefined && actions?.bilingual) {
-    // Both languages on: the same tail, shown on hover; kept in sight once the original is hidden
-    // (docs/mocks/translation-bilingual-hover).
+    // Both languages on: the same tail, shown on hover; kept in sight once either language is hidden
+    // (docs/mocks/translation-bilingual-hover). `flipped` is "Hide translation": the original alone
+    // (docs/mocks/translation-original-only).
+    if (flipped) {
+      return (
+        <span className="chat-translate-foot is-reply is-tail is-flipped">
+          <span>{COPY.original}</span>
+          <Sep />
+          <button type="button" className="chat-translate-action" onClick={onFlip}>
+            {COPY.showBoth}
+          </button>
+        </span>
+      );
+    }
     return (
       <span className={originalHidden ? 'chat-translate-foot is-reply is-tail is-flipped' : 'chat-translate-foot is-reply is-tail'}>
         <span>{COPY.translated}</span>
@@ -270,6 +283,14 @@ export function ReplyTranslationFoot({
             <button type="button" className="chat-translate-action" onClick={onHideOriginal}>
               {originalHidden ? COPY.showBoth : COPY.hideOriginal}
             </button>
+            {!originalHidden && (
+              <>
+                <Sep />
+                <button type="button" className="chat-translate-action" onClick={onFlip}>
+                  {COPY.hideTranslation}
+                </button>
+              </>
+            )}
           </>
         )}
       </span>

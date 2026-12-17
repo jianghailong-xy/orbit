@@ -1,0 +1,125 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8" />
+<title>Sandboxes strip: a queued-only strip shows the session list's Queued clock</title>
+<!-- The shipped stylesheet: the strips are drawn with the tray's own classes (.bg-tray…, .bg-shell…, .sandbox-…). -->
+<link rel="stylesheet" href="../../../src/web/src/index.css">
+<style>
+  * { box-sizing: border-box; }
+  html, body { margin: 0; background: #e9ebef; }
+  .b-part { width: 1640px; padding: 26px 30px 34px; font: 13px/1.6 Inter, sans-serif; color: #1f2329; }
+  .b-part h1 { font-size: 21px; font-weight: 650; margin: 0 0 6px; }
+  .bsub { color: #4a4f57; margin: 0 0 20px; max-width: 1500px; }
+  .b-part code { font-family: "JetBrains Mono", ui-monospace, monospace; font-size: 11.5px; background: #dfe2e7; border-radius: 4px; padding: 1px 4px; }
+  .cases { display: grid; grid-template-columns: minmax(0, 1fr) minmax(0, 1fr); gap: 22px 28px; }
+  .case h4 { margin: 0 0 8px; font-size: 12.5px; font-weight: 650; }
+  .case h4 span { font-weight: 400; color: #646a73; margin-left: 6px; }
+  .before { color: #b3380a; } .after { color: #1a7f37; } .same { color: #646a73; }
+  .panel { padding: 14px 16px; border-radius: 12px; background: var(--bg-base); color: var(--text-1); font: 13px/1.5 Inter, sans-serif; }
+  .bnew { outline: 2px dashed #e8590c; outline-offset: 3px; }
+  .ann { font-size: 12px; color: #646a73; margin: 8px 4px 0; line-height: 1.55; }
+  .ann b { color: #1f2329; }
+  .i { width: 1em; height: 1em; fill: currentColor; flex: none; display: inline-block; vertical-align: -0.125em; }
+  /* The session list's three state icons, as SessionStateGlyph draws them. */
+  .legend { display: flex; gap: 34px; align-items: center; }
+  .legend div { display: flex; gap: 8px; align-items: center; }
+  .legend .i { font-size: 16px; }
+</style>
+</head>
+<body>
+<svg width="0" height="0" style="position:absolute">
+  <symbol id="clock" viewBox="64 64 896 896"><path d="M512 64C264.6 64 64 264.6 64 512s200.6 448 448 448 448-200.6 448-448S759.4 64 512 64zm0 820c-205.4 0-372-166.6-372-372s166.6-372 372-372 372 166.6 372 372-166.6 372-372 372z"/><path d="M686.7 638.6L544.1 535.5V288c0-4.4-3.6-8-8-8H488c-4.4 0-8 3.6-8 8v275.4c0 2.6 1.2 5 3.3 6.5l165.4 120.6c3.6 2.6 8.6 1.8 11.2-1.7l28.6-39c2.6-3.7 1.8-8.7-1.8-11.2z"/></symbol>
+  <symbol id="cloud" viewBox="64 64 896 896"><path d="M704 446H320c-4.4 0-8 3.6-8 8v402c0 4.4 3.6 8 8 8h384c4.4 0 8-3.6 8-8V454c0-4.4-3.6-8-8-8zm-328 64h272v117H376V510zm272 290H376V683h272v117z"/><path d="M424 748a32 32 0 1064 0 32 32 0 10-64 0zm0-178a32 32 0 1064 0 32 32 0 10-64 0z"/><path d="M811.4 368.9C765.6 248 648.9 162 512.2 162S258.8 247.9 213 368.8C126.9 391.5 63.5 470.2 64 563.6 64.6 668 145.6 752.9 247.6 762c4.7.4 8.7-3.3 8.7-8v-60.4c0-4-3-7.4-7-7.9-27-3.4-52.5-15.2-72.1-34.5-24-23.5-37.2-55.1-37.2-88.6 0-28 9.1-54.4 26.2-76.4 16.7-21.4 40.2-36.9 66.1-43.7l37.9-10 13.9-36.7c8.6-22.8 20.6-44.2 35.7-63.5 14.9-19.2 32.6-36 52.4-50 41.1-28.9 89.5-44.2 140-44.2s98.9 15.3 140 44.3c19.9 14 37.5 30.8 52.4 50 15.1 19.3 27.1 40.7 35.7 63.5l13.8 36.6 37.8 10c54.2 14.4 92.1 63.7 92.1 120 0 33.6-13.2 65.1-37.2 88.6-19.5 19.2-44.9 31.1-71.9 34.5-4 .5-6.9 3.9-6.9 7.9V754c0 4.7 4.1 8.4 8.8 8 101.7-9.2 182.5-94 183.2-198.2.6-93.4-62.7-172.1-148.6-194.9z"/></symbol>
+  <symbol id="spinner" viewBox="0 0 1024 1024"><path d="M988 548c-19.9 0-36-16.1-36-36 0-59.4-11.6-117-34.6-171.3a440.45 440.45 0 00-94.3-139.9 437.71 437.71 0 00-139.9-94.3C629 83.6 571.4 72 512 72c-19.9 0-36-16.1-36-36s16.1-36 36-36c69.1 0 136.2 13.5 199.3 40.3C772.3 66 827 103 874 150c47 47 83.9 101.8 109.7 162.7 26.7 63.1 40.2 130.2 40.2 199.3.1 19.9-16 36-35.9 36z"/></symbol>
+  <symbol id="bubble" viewBox="64 64 896 896"><path d="M464 512a48 48 0 1096 0 48 48 0 10-96 0zm200 0a48 48 0 1096 0 48 48 0 10-96 0zm-400 0a48 48 0 1096 0 48 48 0 10-96 0zm661.2-173.6c-22.6-53.7-55-101.9-96.3-143.3a444.35 444.35 0 00-143.3-96.3C630.6 75.7 572.2 64 512 64h-2c-60.6.3-119.3 12.3-174.5 35.9a445.35 445.35 0 00-142 96.5c-40.9 41.3-73 89.3-95.2 142.8-23 55.4-34.6 114.3-34.3 174.9A449.4 449.4 0 00112 714v152a46 46 0 0046 46h152.1A449.4 449.4 0 00510 960h2.1c59.9 0 118-11.6 172.7-34.3a444.48 444.48 0 00142.8-95.2c41.3-40.9 73.8-88.7 96.5-142 23.6-55.2 35.6-113.9 35.9-174.5.3-60.9-11.5-120-34.8-175.6zm-151.1 438C704 845.8 611 884 512 884h-1.7c-60.3-.3-120.2-15.3-173.1-43.5l-8.4-4.5H188V695.2l-4.5-8.4C155.3 633.9 140.3 574 140 513.7c-.4-99.7 37.7-193.3 107.6-263.8 69.8-70.5 163.1-109.5 262.8-109.9h1.7c50 0 98.5 9.7 144.2 28.9 44.6 18.7 84.6 45.6 119 80 34.3 34.3 61.3 74.4 80 119 19.4 46.2 29.1 95.2 28.9 145.8-.6 99.6-39.7 192.9-110.1 262.7z"/></symbol>
+</svg>
+
+<section class="b-part" id="part-1">
+  <h1>Sandboxes strip: a queued-only strip shows the session list's Queued clock</h1>
+  <p class="bsub">
+    While a strip's sandboxes are all waiting for room, the folded row drew the blue spinner, the same mark as a running sandbox, so
+    only the words "1 queued" said nothing was running. It now draws the session list's <b>Queued</b> icon, a grey clock
+    (<code>ClockCircleOutlined</code>, <code>var(--scrollbar-hover)</code>, as <code>SessionStateGlyph</code> draws it).
+    The spinner stays whenever one sandbox runs or is starting. The count, the name, and the open list don't change.
+  </p>
+
+  <div class="cases">
+    <div class="case"><h4 class="before">Before<span>only queued: spinner</span></h4>
+      <div class="panel">
+        <div class="bg-tray sandbox-strip"><div class="bg-tray-row">
+          <svg class="i bg-tray-ico"><use href="#cloud"/></svg>
+          <span class="bg-tray-title bg-tray-label">Sandboxes</span>
+          <span class="bg-tray-name" data-truncate="tail">Verify the pre-land Swift core guard on Linux with a known failing candidate and a repaired candidate</span>
+          <span class="wt-spacer"></span>
+          <span class="bg-tray-count">1 queued</span>
+          <svg class="i chat-tool-status running"><use href="#spinner"/></svg>
+          <button type="button" class="wt-expand">▸</button>
+        </div></div>
+      </div>
+    </div>
+
+    <div class="case"><h4 class="after">After<span>only queued: the grey Queued clock, standing still</span></h4>
+      <div class="panel">
+        <div class="bg-tray sandbox-strip"><div class="bg-tray-row">
+          <svg class="i bg-tray-ico"><use href="#cloud"/></svg>
+          <span class="bg-tray-title bg-tray-label">Sandboxes</span>
+          <span class="bg-tray-name" data-truncate="tail">Verify the pre-land Swift core guard on Linux with a known failing candidate and a repaired candidate</span>
+          <span class="wt-spacer"></span>
+          <span class="bg-tray-count">1 queued</span>
+          <svg class="i chat-tool-status queued bnew" style="color: var(--scrollbar-hover)"><use href="#clock"/></svg>
+          <button type="button" class="wt-expand">▸</button>
+        </div></div>
+      </div>
+      <p class="ann"><b>Only the mark changes:</b> same place, same size, and it doesn't move. Nothing runs, so nothing turns.</p>
+    </div>
+
+    <div class="case"><h4 class="same">Unchanged<span>one running, one queued: spinner</span></h4>
+      <div class="panel">
+        <div class="bg-tray sandbox-strip"><div class="bg-tray-row">
+          <svg class="i bg-tray-ico"><use href="#cloud"/></svg>
+          <span class="bg-tray-title bg-tray-label">Sandboxes</span>
+          <span class="bg-tray-name" data-truncate="tail">Run the web suite against Postgres 17</span>
+          <span class="wt-spacer"></span>
+          <span class="bg-tray-count">1 running · 1 queued</span>
+          <svg class="i chat-tool-status running"><use href="#spinner"/></svg>
+          <button type="button" class="wt-expand">▸</button>
+        </div></div>
+      </div>
+      <p class="ann"><b>One sandbox runs, so the row is busy:</b> the spinner stays, and the count still lists the queued one separately.</p>
+    </div>
+
+    <div class="case"><h4 class="same">Unchanged<span>opened: no mark in the header, the queued row as before</span></h4>
+      <div class="panel">
+        <div class="bg-tray sandbox-strip bg-open">
+          <div class="bg-tray-row">
+            <svg class="i bg-tray-ico"><use href="#cloud"/></svg>
+            <span class="bg-tray-title">Sandboxes</span>
+            <span class="bg-tray-count">1 queued</span>
+            <span class="wt-spacer"></span>
+            <button type="button" class="wt-expand">▾</button>
+          </div>
+          <div class="bg-tray-list">
+            <div class="bg-shell sandbox-row sandbox-queued">
+              <div class="bg-shell-head">
+                <span class="bg-shell-cmd sandbox-purpose">Verify the pre-land Swift core guard on Linux with a known failing candidate and a repaired candidate</span>
+                <span class="sandbox-state">Queued</span>
+                <button type="button" class="chat-subagent-link chat-job-stop-btn">Stop waiting</button>
+              </div>
+              <div class="bg-shell-sub sandbox-facts"><span class="sandbox-image">swift:6.1</span> · 20 GB disk · Waiting for room · position 2 · since 01:46</div>
+            </div>
+          </div>
+        </div>
+      </div>
+    </div>
+  </div>
+
+  <h4 style="margin: 26px 0 10px; font-size: 12.5px; font-weight: 650; color: #646a73">Where the clock comes from: the session list's three state icons</h4>
+  <div class="panel legend" style="display:inline-flex">
+    <div><svg class="i" style="color: var(--scrollbar-hover)"><use href="#clock"/></svg> Queued</div>
+    <div><svg class="i" style="color: var(--brand)"><use href="#spinner"/></svg> Running</div>
+    <div><svg class="i" style="color: var(--text-3)"><use href="#bubble"/></svg> Idle (waiting for your reply)</div>
+  </div>
+</section>
+</body>
+</html>
