@@ -81,6 +81,8 @@ import {
   type ReferenceMap,
 } from '../lib/composerRefs';
 import { publicId, targetForPageURL } from '../lib/orbitLink';
+import { machinePlacementStory, waitedDescription, waitedTitle, type SkippedMachine } from '../lib/machinePlacement';
+import { MovedMachineLine, OtherMachines } from './MachinePlacementNotes';
 import {
   ContextActions,
   CoordinatorHandedOverBanner,
@@ -3041,11 +3043,13 @@ export function RunnerUpdatingTag({
  * `Queued · runner full`, drawn as RunnerUpdatingTag draws its tag (and in its classes), the popover
  * counting how the slots are taken and offering Run now where the server supports it.
  */
-export function CapacityHeldTag({ gate, machine, runnerActive, runnerLimit, onRunNow, pending }: {
+export function CapacityHeldTag({ gate, machine, runnerActive, runnerLimit, otherMachines, onRunNow, pending }: {
   gate: CapacityGate;
   machine?: string | null;
   runnerActive?: number;
   runnerLimit?: number;
+  /** A new session's record of why no other machine in its workspace could take it. */
+  otherMachines?: SkippedMachine[];
   onRunNow?: () => void;
   pending?: boolean;
 }) {
@@ -3084,6 +3088,7 @@ export function CapacityHeldTag({ gate, machine, runnerActive, runnerLimit, onRu
             {pop.when}
             {waited && ` ${waited}.`}
           </p>
+          {otherMachines && <OtherMachines others={otherMachines} />}
           {note && (
             <div className="queued-run-now-action">
               <p className="queued-run-now-note">{note}</p>
@@ -6154,6 +6159,11 @@ export function WorkspaceView({
     selectedIsQueued && isCapacityHeld(selectedStartingSession)
       ? (selectedStartingSession as CapacityGate)
       : slotWaitGate(selectedStartingSession);
+  // A new session that waits on a full machine because no other could take it: which, and why the others could not
+  // (board workspace-overflow-reasons ②). Only before its first start; it never moves after that.
+  const placementStory = useMemo(() => machinePlacementStory(detailForSelected), [detailForSelected]);
+  const waitedStory = placementStory?.kind === 'waited' && capacityGate && !detailForSelected?.startedAt
+    ? placementStory : null;
   const selectedIsStarting = selected ? sessionIsStarting(selectedStartingSession) : false;
   // Starting or compacting — see waitingNoticeFor. Its `since` is the clock the notice counts from.
   const selectedWaiting = selected ? waitingNoticeFor(selectedStartingSession) : null;
@@ -6590,6 +6600,7 @@ export function WorkspaceView({
       machine={runnerShownName}
       runnerActive={activeSlots}
       runnerLimit={runner.maxConcurrent}
+      otherMachines={waitedStory?.others}
       onRunNow={selectedId && !selectedTrashed ? () => runNowMut.mutate(selectedId) : undefined}
       pending={runNowMut.isPending && runNowMut.variables === selectedId}
     />
@@ -7638,11 +7649,26 @@ export function WorkspaceView({
     ],
   );
 
+  // A new session that started on a later machine because the first was full: one quiet line under its first
+  // message (board workspace-overflow-reasons ③). Only once that message is loaded.
+  const movedStory = placementStory?.kind === 'moved' ? placementStory : null;
+  const firstUserSeq = movedStory && !hasMoreOlder ? transcriptEvents.find((event) => event.type === 'user')?.seq : undefined;
+  const movedInserts = useMemo(
+    () => movedStory && firstUserSeq !== undefined && selectedSession?.createdAt
+      ? [{
+          anchor: firstUserSeq,
+          moment: selectedSession.createdAt,
+          key: `moved-machine:${selectedId}`,
+          element: <MovedMachineLine story={movedStory} machine={runnerShownName} />,
+        }]
+      : [],
+    [movedStory, firstUserSeq, selectedSession?.createdAt, selectedId, runnerShownName],
+  );
   // One array for the transcript, memoized: a fresh array on every render would rebuild the whole
   // conversation with it (`Transcript` memoizes on this prop).
   const transcriptInserts = useMemo(
-    () => [...decisionReceipts, ...questionRecords, ...ownerRequestCards, ...scheduleInserts, ...crossingCards.inserts, ...blockedPromotionCard, ...exceptionCards, ...permissionModeInserts],
-    [decisionReceipts, questionRecords, ownerRequestCards, scheduleInserts, crossingCards.inserts, blockedPromotionCard, exceptionCards, permissionModeInserts],
+    () => [...movedInserts, ...decisionReceipts, ...questionRecords, ...ownerRequestCards, ...scheduleInserts, ...crossingCards.inserts, ...blockedPromotionCard, ...exceptionCards, ...permissionModeInserts],
+    [movedInserts, decisionReceipts, questionRecords, ownerRequestCards, scheduleInserts, crossingCards.inserts, blockedPromotionCard, exceptionCards, permissionModeInserts],
   );
 
   // Follow `/sessions/<id>?item=<itemId>` only after the open-item insert has been rendered. The
@@ -13995,8 +14021,9 @@ export function WorkspaceView({
                       <CloneWaitNotice clone={cloneWait} machine={runnerShownName} />
                     ) : (
                       <>
-                        <div className="chat-queued-title">{queuedTitle(selectedSession ?? selected)}</div>
-                        <div className="chat-queued-desc">{slotWaitDescription}</div>
+                        <div className="chat-queued-title">{waitedStory ? waitedTitle(waitedStory.full) : queuedTitle(selectedSession ?? selected)}</div>
+                        <div className="chat-queued-desc">{waitedStory ? waitedDescription(waitedStory.full) : slotWaitDescription}</div>
+                        {waitedStory && <OtherMachines others={waitedStory.others} />}
                         {startAnywayAction}
                       </>
                     )
@@ -14247,8 +14274,8 @@ export function WorkspaceView({
                     {startAnywayAction}
                   </div>
                 ) : <div className="chat-note chat-slot-wait">
-                  <span>{queuedTitle(selectedSession ?? selected)}</span>
-                  <span>{slotWaitDescription}</span>
+                  <span>{waitedStory ? waitedTitle(waitedStory.full) : queuedTitle(selectedSession ?? selected)}</span>
+                  <span>{waitedStory ? waitedDescription(waitedStory.full) : slotWaitDescription}</span>
                 </div>
               )}
               {/* Held by its paused account: what it is and the ways out, with or without a transcript above it. */}

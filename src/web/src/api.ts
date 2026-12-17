@@ -83,6 +83,7 @@ import type { ProjectDependencyGraphResponse } from './lib/projectDependencyGrap
 import type { CodexLogin } from './lib/codexLogin';
 import { ExpiredAttachmentError, type EvidenceFilePinAnswer } from './lib/evidenceFiles';
 import type { TrashHold } from './lib/trashNote';
+import type { SkippedMachine } from './lib/machinePlacement';
 import { userFileUrl } from './lib/userFile';
 import { clearTranscriptStore, setTranscriptUser } from './lib/transcriptStore';
 import type { Me } from './lib/queries';
@@ -2332,6 +2333,9 @@ export interface SessionDetail {
   endReason?: string | null;
   source?: string | null;
   assignedRunnerId: string | null;
+  /** The workspace machine it was placed on, and the ones it did not start on and why (lib/machinePlacement.ts). */
+  workspaceMachineId?: string | null;
+  skippedMachines?: SkippedMachine[] | null;
   /** The engine the session runs on, fixed for its life; `provider` is the credential it spends,
    *  which can move to another one the engine runs (docs/provider-engine-contract.md §6.1). */
   engine?: string | null;

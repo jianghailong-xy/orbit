@@ -8988,6 +8988,16 @@ button.toast--pill:focus-visible {
   font-size: 10px;
   color: var(--text-3);
 }
+.composer-machine-full {
+  flex: none;
+  padding: 0 5px;
+  border-radius: 4px;
+  font-size: 11px;
+  font-weight: 600;
+  line-height: 16px;
+  color: var(--warning);
+  background: var(--warning-bg);
+}
 .composer-toolbar .composer-machine-pill.is-warning .orbit-choice-value {
   color: var(--warning);
 }
@@ -10118,6 +10128,36 @@ button.chat-jump-start:focus-visible {
 }
 .runner-updating-pop .capacity-held-when {
   margin-top: 8px;
+}
+/* Why each other machine could not take a new session waiting on a full one (board workspace-overflow-reasons ②). */
+.placement-other-machines {
+  display: grid;
+  gap: 4px;
+  margin-top: 10px;
+  padding-top: 8px;
+  border-top: 1px solid var(--border-subtle);
+  font-size: 12px;
+  text-align: left;
+}
+.placement-other-machines-title {
+  color: var(--text-3);
+  font-weight: 600;
+}
+.placement-other-machine {
+  display: grid;
+  gap: 1px;
+  color: var(--text-2);
+}
+.placement-other-machine b {
+  color: var(--text-1);
+  font-weight: 600;
+}
+.placement-other-machine a {
+  color: var(--brand);
+  white-space: nowrap;
+}
+.placement-moved .msc-created-mark {
+  color: var(--text-3);
 }
 .queued-run-now-action {
   display: flex;
