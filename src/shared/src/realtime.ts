@@ -265,6 +265,9 @@ export interface ControlSessionSummary {
   /** The tasks this session created that are running or queued now, null when none (SessionCreatedTasksActive).
    *  Absent from an older control plane. */
   createdTasksActive?: SessionCreatedTasksActive | null;
+  /** Its sandboxes that run or wait are all waiting for room: a parked row reads "Sandbox waiting for room". Absent
+   *  from an older control plane. */
+  sandboxQueued?: boolean;
   /** Server-derived actions; optional for rolling-version compatibility. */
   capabilities?: SessionCapabilities;
   /** The engine the session runs on for good — the CLI on the runner (`claude`, `codex`, `kimi`,

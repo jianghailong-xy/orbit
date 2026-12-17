@@ -720,6 +720,8 @@ import {
   ACCOUNT_PAUSED_WORD,
   sessionRunnerStopped,
   RUNNER_STOPPED_LINE,
+  SANDBOX_QUEUED_LINE,
+  sessionSandboxQueued,
   type SessionRowIcon,
 } from '../lib/sessionDisplay';
 import { SessionCreatedTasksIcon, SessionMarkChips, SessionRowIcons, SessionStateGlyph } from './SessionStateDisplay';
@@ -1748,6 +1750,9 @@ export const sessionLine = (
   // surfaces "Running Agent…".
   const parked = live ? parkedWorkLabel(s) : null;
   if (parked?.kind === 'subagent') return { text: subagentRunningLine(s), tone: 'running' };
+  // Parked with its sandboxes all waiting for room: the strip's words take the line from the watch, the recap and the
+  // reply, as the glyph takes the strip's clock (docs/mocks/sandbox-strip-queued-clock, option A).
+  if (live && sessionSandboxQueued(s)) return { text: SANDBOX_QUEUED_LINE, tone: 'queued' };
   // Parked on a live watch that will resume it: not idle, not waiting on you, and — whatever else it
   // left running — not a background process (contract §9.2). Said in the strip's own line, so the row
   // and the strip above its composer read the same.
