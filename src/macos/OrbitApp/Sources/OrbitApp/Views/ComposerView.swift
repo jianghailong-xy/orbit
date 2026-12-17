@@ -1153,7 +1153,8 @@ struct ComposerView: View {
         #else
         .padding(.horizontal, 8)
         .padding(.top, 6)
-        .padding(.bottom, 8)
+        // 5, not 8: the row sits 3pt lower so the 32pt Send disc does not leave it floating (owner, 12-17).
+        .padding(.bottom, 5)
         #endif
         // The toolbar's words are tappable controls, not metadata — list-subtitle size on iOS (15pt)
         // for comfortable targets; macOS keeps the dense web-parity caption.
