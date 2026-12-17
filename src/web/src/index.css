@@ -34105,6 +34105,39 @@ td > .routing-report-tier + .model-routing-flag {
   background: transparent;
 }
 
+/* A key with no model of its own (docs/mocks/provider-key-no-models): the chip, its row in the Provider
+   menu and the line under the composer say so in the warning colour; the line's two ways out read as links. */
+.composer-model-chip.is-key-no-models .composer-model-name,
+.np-label-detail.is-no-models {
+  color: var(--warning);
+}
+/* The key page's Models step, when the key's own list is empty. */
+.pf-no-models {
+  margin-top: 8px;
+  padding: 8px 10px;
+  border: 1px solid var(--warning-border, var(--border));
+  border-radius: 8px;
+  background: var(--warning-bg);
+  color: var(--warning);
+  font-size: 12.5px;
+  line-height: 1.5;
+}
+.pf-no-models-use {
+  margin-top: 4px;
+  color: var(--text-2);
+}
+.composer-provider-note.is-no-models {
+  color: var(--warning);
+}
+.composer-provider-note.is-no-models button {
+  padding: 0;
+  border: 0;
+  background: none;
+  color: var(--brand);
+  font: inherit;
+  cursor: pointer;
+}
+
 /* The model chip where nothing can run here (board free-model-trial/04 ②): dashed, and it opens Connect a model. */
 .composer-model-chip.is-no-model {
   border: 1.5px dashed var(--border-strong, var(--border));

@@ -48,7 +48,7 @@ import {
 } from './pool-admission';
 import { readLastUsed } from './provider-last-used';
 import { selectPoolMember, spentUntil } from './pool-select';
-import { withPreset } from './preset-overlay';
+import { ownsNoModels, withPreset } from './preset-overlay';
 import { keyCredential, keyRowEngine, usableProviderScope } from './custom-provider';
 import { cursorKeyCheckers, cursorKeyCheckRelay } from './cursor-key-check-relay';
 import { RUNNER_BEATS } from '../runners/runner-presence';
@@ -509,7 +509,9 @@ export class ProvidersService {
       // provider currently offers rather than the copy stored when it was connected. Which
       // preset backs the row is the picker's business, not the caller's: dropped here, with the
       // endpoint and the key, which were read only to say which engines run it.
-      ...rows.filter((row) => row.enabled !== false).map((row) => {
+      // A key with no model of its own is not one to dispatch with (ownsNoModels): every door refuses it.
+      // The pickers still list it, from listPublic, and say so.
+      ...rows.filter((row) => row.enabled !== false && !ownsNoModels(row)).map((row) => {
         const { presetSlug, followsPreset, enabled, baseUrl, apiKeyEnc, ...view } = withPreset(row);
         return { ...view, engines: keyEngines({ ...row }), builtin: false };
       }),

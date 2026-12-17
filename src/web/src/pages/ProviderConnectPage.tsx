@@ -199,7 +199,8 @@ export function ProviderConnectPage() {
     presetSlug ? rows.filter((p) => p.presetSlug && vendorOf(p.presetSlug) === vendorOf(presetSlug) && p.id !== selfId) : [];
 
   if (id) {
-    const row = rows.find((p) => p.id === id);
+    // By id from the keys list, or by slug from a picker, whose rows carry no id (keySettingsHref).
+    const row = rows.find((p) => p.id === id) ?? rows.find((p) => p.slug === id);
     if (!row) {
       return (
         <div className="provider-form">
@@ -369,6 +370,10 @@ function ProviderForm({
   const cursor = runtime === 'cursor';
   // What uses a saved DeepSeek key on each engine, beside each in Works with.
   const usage = useQuery({ ...keyUsageQuery(editing?.id ?? ''), enabled: !!editing && harness });
+  // A list that is the key's own and holds no model (docs/mocks/provider-key-no-models): saving it is
+  // allowed, and the step says what that means — and, for a saved key, who it stops.
+  const noOwnModels = !maintained && !cursor && !harness && !models.some((m) => m.value.trim());
+  const noModelsUsage = useQuery({ ...keyUsageQuery(editing?.id ?? ''), enabled: !!editing && noOwnModels });
 
   // What Save has to carry: a key that came back from Reveal is the one already stored, so only a
   // typed change is a new key — and only a new key is worth probing.
@@ -1020,9 +1025,19 @@ function ProviderForm({
                     <span className="pf-sum-list">
                       {models.length
                         ? models.map((m) => m.label || m.value).join(' · ')
-                        : 'No models yet — the picker will have nothing to offer.'}
+                        : 'No models configured'}
                     </span>
                     <a onClick={() => setModelsOpen(true)}>Edit</a>
+                  </div>
+                )}
+                {noOwnModels && (
+                  <div className="pf-no-models" role="status">
+                    ⚠ No models configured. You can save this key, but no session can start on it until you add one.
+                    {noModelsUsage.data && keyInUse(noModelsUsage.data) && (
+                      <div className="pf-no-models-use">
+                        <KeyUse use={noModelsUsage.data} separator=" and " idle="" /> use this key. Their next turn won't start.
+                      </div>
+                    )}
                   </div>
                 )}
                 {/* The way back for a row saved while editing the list was still on offer: its
