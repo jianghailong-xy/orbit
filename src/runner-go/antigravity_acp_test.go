@@ -519,6 +519,32 @@ func TestAntigravityACPHandlePermissionRequestAuto(t *testing.T) {
 					if outcome, opt := agyACPReadPermOutcome(t, seen); outcome != "selected" || opt != "deny-1" || len(asked) != 0 {
 						t.Fatalf("outcome = (%q, %q), cards = %d, want deny-1 without a card", outcome, opt, len(asked))
 					}
+					// agy tells the agent "user denied permission"; the call's result and the note name the mode.
+					want := modeRefusal(agyACPModeName(mode), "Bash")
+					d.turn.permMu.Lock()
+					recorded := d.turn.refusedTools["tc-"+mode]
+					d.turn.permMu.Unlock()
+					if recorded != want {
+						t.Fatalf("refusal recorded %q, want %q", recorded, want)
+					}
+					d.handleToolUpdate(d.turn, map[string]interface{}{"toolCallId": "tc-" + mode, "name": "run_command",
+						"rawInput": map[string]interface{}{"CommandLine": command}, "status": "failed",
+						"content": []interface{}{map[string]interface{}{"type": "content", "content": map[string]interface{}{
+							"type": "text", "text": "permission check failed: user denied permission to run command"}}}})
+					evMu.Lock()
+					defer evMu.Unlock()
+					var results, notes []string
+					for _, ev := range *events {
+						switch {
+						case ev.kind == evToolResult:
+							results = append(results, asString(ev.payload["content"]))
+						case ev.payload["subtype"] == "permission_denied":
+							notes = append(notes, asString(ev.payload["reason"]))
+						}
+					}
+					if len(results) != 1 || results[0] != want || len(notes) != 1 || notes[0] != want {
+						t.Fatalf("results %q, notes %q; want each to be %q", results, notes, want)
+					}
 					return
 				}
 				select {
@@ -1907,5 +1933,54 @@ func TestAntigravityACPHandlePromptSettledBaseErrorRetiresWithPendingSteer(t *te
 	}
 	if completed[1].TurnID != "t1" || completed[1].Status != stFailed {
 		t.Fatalf("second completion = %+v, want failed base turn t1", completed[1])
+	}
+}
+
+// agy tells the agent "user denied permission" whoever refused a call, and takes no reason with a reject: in
+// Plan and Don't Ask every prompt is led by a note that names the mode as what refuses, in words to quote.
+func TestAntigravityACPPromptNamesTheRefusingMode(t *testing.T) {
+	for mode, label := range map[string]string{"plan": "Plan", "dontAsk": "Don't Ask", "default": "", "auto": ""} {
+		t.Run(mode, func(t *testing.T) {
+			client, seen := newMockAgyACPClient(t, nil)
+			srv := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) { _, _ = w.Write([]byte(`{}`)) }))
+			t.Cleanup(srv.Close)
+			d := &agyACPDriver{
+				ctx:       context.Background(),
+				t:         NewTransport(srv.URL, "tok"),
+				job:       &ClaimedSession{SessionID: "s-acp-note", Agent: AgentExecConfig{PermissionMode: mode}},
+				client:    client,
+				sessionID: "agy-sess",
+				emit:      func(string, map[string]interface{}) {},
+				setTurn:   func(string) {},
+			}
+			d.startTurn(&RunInboxResponse{Kind: "message", TurnID: "t1", Content: "run docker pull alpine:latest"}, nil)
+			var text string
+			select {
+			case msg := <-seen:
+				var params map[string]interface{}
+				_ = json.Unmarshal(msg.Params, &params)
+				if msg.Method != "session/prompt" {
+					t.Fatalf("sent %s, want session/prompt", msg.Method)
+				}
+				text = firstString(mapValue(params["prompt"].([]interface{})[0]), "text")
+			case <-time.After(2 * time.Second):
+				t.Fatal("no prompt was sent")
+			}
+			if label == "" {
+				if strings.Contains(text, "<orbit-permission-mode>") {
+					t.Fatalf("%s prompt carries the refusal note: %q", mode, text)
+				}
+				return
+			}
+			want := modeRefusalNote(label, agyRefusalWords)
+			if !strings.HasPrefix(text, want+"\n\n") || !strings.HasSuffix(text, "run docker pull alpine:latest") {
+				t.Fatalf("prompt %q, want it led by %q", text, want)
+			}
+			for _, says := range []string{"permission mode is " + label, "no person refused it", `"user denied permission"`, modeRefusalWhy(label, "the call")} {
+				if !strings.Contains(want, says) {
+					t.Fatalf("note %q does not say %q", want, says)
+				}
+			}
+		})
 	}
 }

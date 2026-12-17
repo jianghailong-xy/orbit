@@ -1091,6 +1091,9 @@ func (d *agyACPDriver) stopTimerC() <-chan time.Time {
 func (d *agyACPDriver) startTurn(resp *RunInboxResponse, pendingShellCtx []string) {
 	d.setTurn(resp.TurnID)
 	text, refs := prepareTextOnlyPrompt(d.ctx, d.t, d.job, resp, pendingShellCtx)
+	if note := modeRefusalNote(agyACPModeName(strings.TrimSpace(d.job.Agent.PermissionMode)), agyRefusalWords); note != "" {
+		text = note + "\n\n" + text
+	}
 	userEvent := map[string]interface{}{"text": resp.Content}
 	if len(refs) > 0 {
 		userEvent["attachments"] = refs
@@ -1579,11 +1582,15 @@ func (d *agyACPDriver) handlePermissionRequest(req agyACPPermReq) {
 
 	mode := strings.TrimSpace(d.job.Agent.PermissionMode)
 	if mode == "dontAsk" || mode == "plan" {
+		// agy tells the agent "user denied permission" whoever refused; the call's result names the mode, and
+		// so does the note ahead of every prompt in these modes (agyRefusalWords).
+		reason := modeRefusal(agyACPModeName(mode), name)
 		if toolCallID != "" {
 			turn.permMu.Lock()
-			turn.refusedTools[toolCallID] = "Not run: " + agyRefusal(rawName)
+			turn.refusedTools[toolCallID] = reason
 			turn.permMu.Unlock()
 		}
+		d.notePermission("permission_denied", toolCallID, name, reason)
 		_ = client.respond(req.id, agyACPSelectedOutcome(denyOpt), nil)
 		return
 	}
@@ -1692,6 +1699,10 @@ func (d *agyACPDriver) notePermission(subtype, toolUseID, name, reason string) {
 		"reason":    reason,
 	})
 }
+
+// agyRefusalWords is what agy tells the agent about a call it was refused, whoever refused it: agy has
+// the words built in, and takes no reason with a reject (measured on the 2026-12-16 build).
+const agyRefusalWords = `"user denied permission"`
 
 func agyACPModeName(mode string) string {
 	switch mode {

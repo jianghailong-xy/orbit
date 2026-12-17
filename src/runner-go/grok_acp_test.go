@@ -521,7 +521,7 @@ func TestGrokFakeCLIHelper(t *testing.T) {
 				}
 				write(map[string]interface{}{
 					"jsonrpc": "2.0", "method": "session/update",
-					"params":  map[string]interface{}{"sessionId": sessionID, "update": update},
+					"params": map[string]interface{}{"sessionId": sessionID, "update": update},
 				})
 				pendingPermID = "perm-refused"
 				pendingPromptID = id
