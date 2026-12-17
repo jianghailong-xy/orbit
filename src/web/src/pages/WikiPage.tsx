@@ -22,7 +22,6 @@ import { WikiReviewPage } from '../components/WikiReviewPage';
 import { WikiRunDrawer } from '../components/WikiRunPage';
 import { WikiSettingsButton } from '../components/WikiSettingsButton';
 import { WikiShareButton } from '../components/WikiShareButton';
-import { WikiSettingsPage } from '../components/WikiSettingsPage';
 import { WikiCreateDialog } from '../components/WikiSetUpDialog';
 import { WikiFirstStartCard } from '../components/WikiStartCard';
 import { openWikiSearch } from '../components/SessionSearch';
@@ -79,7 +78,7 @@ import { Tooltip, TEXT_TOOLTIP_DELAY_MS } from '../components/ui/Tooltip';
  * written (`wikiDefaultSpace`, design §12.3.4) — and the picker in the header is how they mean another.
  */
 
-export type WikiRoute = 'home' | 'activity' | 'topic' | 'entry' | 'review' | 'settings' | 'run' | 'browse' | 'index' | 'doc' | 'plan' | 'planDoc' | 'planSection';
+export type WikiRoute = 'home' | 'activity' | 'topic' | 'entry' | 'review' | 'run' | 'browse' | 'index' | 'doc' | 'plan' | 'planDoc' | 'planSection';
 
 type SpaceRow = WikiSpaceRow;
 
@@ -101,7 +100,7 @@ export function WikiPage({ route }: { route: WikiRoute }) {
     if (looked) writeWikiLastSpace(looked);
   }, [looked]);
 
-  // Pages outside WikiChatHost (disabled, missing/loading space, Settings) own their own
+  // Pages outside WikiChatHost (disabled, missing/loading space) own their own
   // single document panel inside BareView.
   const docPanel = (content: React.ReactNode) => <div className="app-view--doc panel">{content}</div>;
 
@@ -134,9 +133,6 @@ export function WikiPage({ route }: { route: WikiRoute }) {
   }
 
   const space: SpaceRow = resolved;
-  // The space's own settings are a page of their own, the app's Settings page for one space (mock 19):
-  // no search line or status row over them, and no chat (design §3).
-  if (route === 'settings') return docPanel(<WikiSettingsPage space={resolved} />);
   // Every other page of the space wears the chat's round button and docks its panel (design §3–§4): one host
   // over all of them, so turning a page keeps the panel and what its composer holds.
   return (
