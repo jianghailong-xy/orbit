@@ -154,6 +154,13 @@ test('native moves still work on a runner with only move support', () => {
   assert.equal(moveTargetRefusal(claude, target), null);
 });
 
+test('a Kimi session can leave its workspace when idle or released', () => {
+  const kimi = { runtime: AgentProvider.KIMI };
+  assert.deepEqual(sessionMoveVerdict(idleFacts(kimi)), { reason: null, needsEnd: true });
+  assert.deepEqual(sessionMoveVerdict(idleFacts({ ...kimi, finishedAt: new Date() })), { reason: null, needsEnd: false });
+  assert.equal(sessionMoveVerdict(idleFacts({ ...kimi, turnState: 'IN_FLIGHT' })).reason, MOVE_REFUSAL.STOP);
+});
+
 test('Codex moves to another runner by handoff, and keeps its thread on its own', () => {
   const update = 'Update Mac mini to move sessions here';
   // Its thread stays in the old machine's account directory: another runner hands the conversation over, so it needs

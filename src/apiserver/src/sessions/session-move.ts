@@ -124,7 +124,6 @@ export function sessionMoveVerdict(s: SessionMoveFacts): SessionMoveVerdict {
   // any other directory silently starts a new conversation (§4.3). Cursor CLI's loading a session in
   // another directory is unverified too (docs/cursor-runtime-contract.md §17.1).
   if (
-    s.runtime === AgentProvider.KIMI ||
     s.runtime === AgentProvider.OPENCODE ||
     s.runtime === AgentProvider.ANTIGRAVITY ||
     s.runtime === AgentProvider.DSH ||

@@ -582,6 +582,18 @@ test('moving a session to another workspace: the panel, the move, its refusals a
     announced();
   });
 
+  await t.test('Kimi starts from the record even in another workspace on the same runner', async () => {
+    const id = await conversation('Kimi', { provider: 'kimi', providerBuiltin: true });
+    const before = await row(id);
+    const moved = await move(id, { workspaceId: pub(ws.sibling) });
+    assert.equal(moved.status, 201, moved.text);
+    const after = await row(id);
+    assert.equal(after.workspace_id, ws.sibling);
+    assert.equal(after.runtime_session_id, null);
+    assert.deepEqual(after.seed_from_record, { workspace: `home ${RUN}`, branch: before.branch });
+    announced();
+  });
+
   await t.test('(6) the session itself: every §5.2 rule refuses with its reason; a child moves', async () => {
     const LIVE = { endReason: null, finishedAt: null};
     const taskId = randomUUID();
@@ -621,7 +633,6 @@ test('moving a session to another workspace: the panel, the move, its refusals a
       ['an automatic retry armed', 'An automatic retry is scheduled. Try again after it runs.', {
         status: RunStatus.FAILED, endReason: null, retryAt: new Date(Date.now() + 60_000), lastTurnOutcome: 'FAILED',
       }],
-      ['Kimi', "Moving Kimi sessions isn't supported yet.", { provider: 'kimi', providerBuiltin: true }],
       ['OpenCode', "Moving OpenCode sessions isn't supported yet.", { provider: 'opencode' }],
       ['Antigravity', "Moving Antigravity sessions isn't supported yet.", { provider: 'antigravity', providerBuiltin: true }],
     ];
