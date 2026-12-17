@@ -768,7 +768,8 @@ const PAUSE_NOW = [
 ].join('\n');
 const CENSUS_LINE = "test('every operation label in the tree is a constant, so none can carry an id', () => {";
 const CENSUS = [
-  "import { operationLabels } from './db-conflict-metrics';",
+  // Split so watchdog-coordinator-removal.spec's scan for dangling relative imports does not read this fixture as one.
+  "import { operationLabels } from " + "'./db-conflict-metrics';",
   '',
   CENSUS_LINE,
   '  for (const label of operationLabels()) assert.match(label.source, /^\'[a-z.]+\'$/u);',
