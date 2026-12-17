@@ -292,6 +292,18 @@ class NeedsYouLogicTest {
         assertEquals(NeedsYouGlyph.QUESTION, NeedsYouLogic.below(listOf(question("q"), exception("e")), ReaderSide.ABOVE)?.glyph)
     }
 
+    /** A landing waiting for Merge into main is found like an approval, with the merge's mark (OrbitKit, the same case). */
+    @Test fun aLandingCardWaitingOnTheOwnerLeadsWithTheMergeMark() {
+        val landing = BelowRow(CardFocus.landing("c1"), false, NeedsYouGlyph.MERGE)
+        val alone = NeedsYouLogic.here(listOf(landing), emptyList(), ReaderSide.ABOVE)!!
+        assertEquals("1 waiting above", alone.text)
+        assertEquals(CardFocus.landing("c1"), alone.rowId)
+        assertEquals(NeedsYouGlyph.MERGE, alone.glyph)
+        val after = NeedsYouLogic.here(listOf(question("q1"), landing), emptyList(), ReaderSide.BELOW)!!
+        assertEquals("2 waiting below", after.text)
+        assertEquals("the first row's mark", NeedsYouGlyph.QUESTION, after.glyph)
+    }
+
     @Test fun nothingBelowIsNoBar() = assertNull(NeedsYouLogic.below(emptyList(), null))
 
     // the five owner items (contract §7.6 V13; the fifth, owner 2026-10-28)

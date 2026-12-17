@@ -374,13 +374,20 @@ test('every field case is B\'s own request with A\'s object in its field — and
 const ID_NAME = /^(?:id|ids)$|[a-z\d](?:Id|Ids)$/;
 const ID_HEADER = new Set<string>(ID_HEADERS);
 
-/** The fields a DTO class holds that are ids by decoder or by name, as `a.b` and `items[].id`. */
+/**
+ * The fields a DTO class holds that are ids by decoder or by name, as `a.b` and `items[].id`. A property validated only
+ * as an object (`@IsObject()`), and so kept whole, has nothing at run time that says what is in it: its declared type
+ * is read from the class's source instead (`wholeObjectIdFieldsOf`), so `change.runnerId` is carried like a nested DTO's.
+ */
 function namedIdFieldsOf(dto: Function, prefix = '', seen = new Set<Function>()): string[] {
   if (seen.has(dto)) return [];
   seen.add(dto);
   const metas = getMetadataStorage().getTargetValidationMetadatas(dto, '', true, false);
   const listed = (property: string) => metas.some((m) => m.propertyName === property && (m.each || m.name === 'isArray'));
-  return metas.flatMap((m) => {
+  const nestedOrId = (property: string) => metas.some((m) => m.propertyName === property && (m.type === 'nestedValidation' || m.name === 'isUuid'));
+  const whole = [...new Set(metas.filter((m) => m.name === 'isObject' && !nestedOrId(m.propertyName) && !ID_NAME.test(m.propertyName))
+    .map((m) => m.propertyName))];
+  return [...whole.flatMap((property) => wholeObjectIdFieldsOf(dto, property, prefix)), ...metas.flatMap((m) => {
     if (m.type === 'nestedValidation') {
       let nested: unknown = Reflect.getMetadata('design:type', dto.prototype, m.propertyName);
       let list = '';
@@ -393,7 +400,35 @@ function namedIdFieldsOf(dto: Function, prefix = '', seen = new Set<Function>())
         : [];
     }
     return m.name === 'isUuid' || ID_NAME.test(m.propertyName) ? [`${prefix}${m.propertyName}${listed(m.propertyName) ? '[]' : ''}`] : [];
-  });
+  })];
+}
+
+/**
+ * The id fields under a DTO class's property that its validators keep whole, read from the property's declared type in
+ * the class's source. What such a type leaves unsaid (`Record<string, unknown>`) is not an id the census can name, as
+ * before this read: only the fields its type names are added.
+ */
+function wholeObjectIdFieldsOf(dto: Function, property: string, prefix: string): string[] {
+  const pattern = new RegExp(`\\bclass[ \\t]+${dto.name}\\b`);
+  const files = sourceFiles.filter((file) => pattern.test(textOf(file)));
+  if (files.length !== 1) throw new Error(`the DTO class ${dto.name} is declared in ${files.length} sources`);
+  const toks = tokensOf(textOf(files[0]));
+  const where = `${path.basename(files[0])} ${dto.name}.${property}`;
+  const classAt = toks.findIndex((token, i) => token === 'class' && toks[i + 1] === dto.name);
+  const open = toks.indexOf('{', classAt);
+  const end = closer(toks, open);
+  let at = -1;
+  for (let i = open + 1, depth = 0; i < end && at < 0; i++) {
+    const after = toks[i + 1] === '?' || toks[i + 1] === '!' ? i + 2 : i + 1;
+    if (depth === 0 && toks[i] === property && toks[after] === ':' && toks[i - 1] !== '.') at = after + 1;
+    else if (toks[i] === '(' || toks[i] === '[' || toks[i] === '{') depth++;
+    else if (toks[i] === ')' || toks[i] === ']' || toks[i] === '}') depth--;
+  }
+  if (at < 0) throw new Error(`${where}: the property is not declared in its class's source`);
+  const node = new TypeReader(toks.slice(0, end), at, where).type();
+  const reach = new TypeReach(where);
+  reach.reach(node, `${prefix}${property}.`);
+  return [...reach.fields];
 }
 
 /**

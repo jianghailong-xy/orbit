@@ -12,8 +12,12 @@ struct InlineLandingCandidateCardView: View {
     /// The `landing_submit_candidate` line over the card: the tool call's own header in a
     /// conversation, left off where the card stands alone (the project's sessions page).
     var showsToolHeader = true
+    /// The call's row in a conversation, so the conversation's capsule can count this card while it
+    /// waits on the owner and scroll to it (`ConsoleModel.noteLandingCard`); nil where it stands alone.
+    var rowID: String? = nil
 
     @Environment(AppModel.self) private var app
+    @Environment(\.landingCardWaits) private var landingCardWaits
     #if os(iOS)
     @Environment(\.horizontalSizeClass) private var hSize
     #endif
@@ -93,6 +97,12 @@ struct InlineLandingCandidateCardView: View {
         .orbitCardWidth()
         .task(id: "\(call.projectId)|\(call.candidateId ?? "")") {
             await pollCandidate()
+        }
+        // Only once a candidate has been read: a card drawn again after the list recycled it starts
+        // with none, and saying "not waiting" then would drop it from the capsule until the read lands.
+        .onChange(of: candidate.map(OwnerReviewLanding.waitsOnOwner), initial: true) { _, waits in
+            guard let rowID, let waits else { return }
+            landingCardWaits((rowID, waits))
         }
         .accessibilityElement(children: .contain)
         .accessibilityIdentifier("inline-landing-candidate-card")
@@ -320,5 +330,17 @@ struct InlineLandingCandidateCardView: View {
             }
             acting = false
         }
+    }
+}
+
+private struct LandingCardWaitsKey: EnvironmentKey {
+    static let defaultValue = EquatableAction<(String, Bool)>(id: "default") { _ in }
+}
+
+extension EnvironmentValues {
+    /// Where a conversation's landing card says whether it waits on the owner (row id, waits).
+    var landingCardWaits: EquatableAction<(String, Bool)> {
+        get { self[LandingCardWaitsKey.self] }
+        set { self[LandingCardWaitsKey.self] = newValue }
     }
 }

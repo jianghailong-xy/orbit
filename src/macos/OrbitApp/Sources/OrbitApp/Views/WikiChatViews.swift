@@ -1309,7 +1309,8 @@ struct WikiChatComposer: View {
                          // Drive's composer is + and Send (board drive-chat 03 ② ③, the web's `bare`).
                          bare: drive,
                          leadingAttachments: drive || (shown.page == nil && shown.quote == nil && WikiChatLogic.shownFiles(chat.attachments) == nil)
-                             ? nil : AnyView(WikiChatChips(chat: chat)))
+                             ? nil : AnyView(WikiChatChips(chat: chat)),
+                         machinePicker: machinePill)
             if drive, let scope = DriveChatLogic.scopeLine(chat.attachments) {
                 Label(scope, systemImage: "folder")
                     .font(.orbitMeta)
@@ -1324,6 +1325,17 @@ struct WikiChatComposer: View {
         }
         .onAppear { console.wikiChat = composing }
         .onDisappear { console.wikiChat = nil }
+    }
+
+    /// The Mac draws the machine pill in the toolbar after the mode, as the web's wiki chat does; the iPhone keeps it above.
+    private var machinePill: AnyView? {
+        #if os(macOS)
+        guard chat.origin == .wiki, let id = creates?.workspaceID, let agents = model.agents,
+              let workspace = agents.agent(id) else { return nil }
+        return AnyView(ComposerMachinePill(console: console, workspace: workspace, agents: agents))
+        #else
+        return nil
+        #endif
     }
 
 

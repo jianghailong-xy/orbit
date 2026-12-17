@@ -1746,19 +1746,34 @@ struct MarkdownTail: Hashable {
     var action: String
     var url: URL
     var shown: Bool
+    /// A second press after " · ": with both languages on, "Hide translation" beside "Hide original"
+    /// (docs/mocks/translation-original-only).
+    var extra: Extra? = nil
+
+    struct Extra: Hashable {
+        var action: String
+        var url: URL
+    }
 
     var text: Text {
         var lead = AttributedString("  \(self.lead) · ")
         var action = AttributedString(self.action)
         action.swiftUI.underlineStyle = .single
+        var sep = AttributedString(extra == nil ? "" : " · ")
+        var second = AttributedString(extra?.action ?? "")
+        second.swiftUI.underlineStyle = .single
         if shown {
             lead.swiftUI.foregroundColor = .secondary
+            sep.swiftUI.foregroundColor = .secondary
             action.link = url
+            second.link = extra?.url
         } else {
             lead.swiftUI.foregroundColor = .clear
+            sep.swiftUI.foregroundColor = .clear
             action.swiftUI.foregroundColor = .clear
+            second.swiftUI.foregroundColor = .clear
         }
-        return Text(lead + action).font(.orbitMeta)
+        return Text(lead + action + sep + second).font(.orbitMeta)
     }
 }
 

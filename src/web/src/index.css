@@ -28991,6 +28991,137 @@ button.project-open-item-action:disabled {
   color: var(--text-2);
 }
 
+/* ── Work that reached the branch without the owner's confirmation (§10.7) ─────────────────────
+   Nothing failed, so it is not the amber exception chrome: a neutral card with a small amber status,
+   the work's name as the heading, the commit and a way into its session, then one hairline and the
+   decision — Accept beside Chat about this, with whose it is and for how long at the row's end. */
+.landed-card {
+  margin: 10px 0;
+  padding: 18px 22px;
+  border: 1px solid var(--border);
+  border-radius: 14px;
+  background: var(--bg-raised);
+  box-shadow: 0 1px 3px rgba(0, 0, 0, 0.04);
+  color: var(--text-1);
+}
+.landed-card-head {
+  display: flex;
+  align-items: flex-start;
+  justify-content: space-between;
+  gap: 12px;
+}
+.landed-card-status {
+  display: inline-flex;
+  align-items: baseline;
+  gap: 7px;
+  min-width: 0;
+  font-size: 13.5px;
+  font-weight: 600;
+  color: var(--warning);
+}
+.landed-card-provenance {
+  flex: none;
+  padding: 0 7px;
+  border-radius: 6px;
+  background: var(--bg-subtle);
+  font-size: 10px;
+  font-weight: 600;
+  letter-spacing: 0.07em;
+  line-height: 20px;
+  color: var(--text-3);
+  white-space: nowrap;
+}
+.landed-card-title {
+  margin: 10px 0 6px;
+  font-size: 18px;
+  font-weight: 600;
+  line-height: 1.35;
+  letter-spacing: -0.01em;
+  text-wrap: balance;
+  overflow-wrap: anywhere;
+}
+.landed-card-facts {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: baseline;
+  justify-content: space-between;
+  gap: 4px 16px;
+}
+.landed-card-facts .project-open-item-detail {
+  font-size: 13px;
+  color: var(--text-2);
+}
+.landed-card-session,
+.landed-card-session:hover {
+  display: inline-flex;
+  align-items: center;
+  gap: 5px;
+  font-size: 13px;
+  font-weight: 600;
+  color: var(--brand);
+  text-decoration: none;
+  white-space: nowrap;
+}
+.landed-card-session:hover {
+  color: var(--brand-strong);
+}
+.landed-card-decision.project-open-item-required-action {
+  margin: 14px 0 16px;
+  padding-top: 14px;
+  border-top: 1px solid var(--border-subtle);
+  font-size: 14px;
+  font-weight: 400;
+  line-height: 1.55;
+}
+.landed-card-foot {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  justify-content: space-between;
+  gap: 10px 16px;
+}
+.landed-card-actions {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 8px 10px;
+}
+.landed-card-actions .project-open-item-chat {
+  margin-top: 0;
+}
+.landed-card-actions .project-open-item-error {
+  flex-basis: 100%;
+}
+.landed-card-foot .project-open-item-foot {
+  padding: 0;
+  border-top: 0;
+  font-size: 12.5px;
+  color: var(--text-3);
+}
+@media (max-width: 600px) {
+  .landed-card {
+    padding: 16px;
+  }
+  .landed-card-facts,
+  .landed-card-foot {
+    flex-direction: column;
+    align-items: flex-start;
+  }
+  .landed-card-actions {
+    width: 100%;
+  }
+  .landed-card-actions > .orbit-button,
+  .landed-card-actions > .project-open-item-chat {
+    flex: 1 1 0;
+  }
+  .landed-card-actions .orbit-button {
+    min-height: 44px;
+  }
+  .landed-card-actions .project-open-item-chat > .orbit-button {
+    flex: 1 1 auto;
+  }
+}
+
 /* ── The owner exception card, organised around "Who fixes it?" (board
    docs/mocks/owner-exception-who-fixes ②): the same amber card, ordered heading → what it is → who
    fixes it → how it ends → Details (folded) → divider → the two ways to end it unfixed. */

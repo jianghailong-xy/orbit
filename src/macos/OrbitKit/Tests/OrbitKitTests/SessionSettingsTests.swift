@@ -138,6 +138,19 @@ final class SessionSettingsTests: XCTestCase {
         XCTAssertNil(SessionSettingsPanel.workingDirectory(sessionID: uuid, branch: "", workspaceDir: nil))
     }
 
+    func testWorkingDirectoryNamesTheSessionsMachine() {
+        let uuid = "1c0e7b3e-55aa-4d2f-9b1e-ac2e648c946c"
+        let branched = SessionSettingsPanel.workingDirectory(sessionID: uuid, branch: "orbit/x",
+                                                             workspaceDir: nil, machine: "orbit-ws05")
+        XCTAssertEqual(branched?.hint, "This session's worktree on orbit-ws05")
+        let plain = SessionSettingsPanel.workingDirectory(sessionID: uuid, branch: nil, workspaceDir: "/root/orbit",
+                                                          machine: "Orbit Cloud")
+        XCTAssertEqual(plain?.hint, "The workspace's folder on Orbit Cloud")
+        let unnamed = SessionSettingsPanel.workingDirectory(sessionID: uuid, branch: nil, workspaceDir: "/root/orbit",
+                                                            machine: "")
+        XCTAssertEqual(unnamed?.hint, "The workspace's folder")
+    }
+
     func testFollowingSettingsSaysWhatSettingsDoes() {
         XCTAssertEqual(SessionSettingsPanel.notifyLabel(.inherit, inherited: true), "As in Settings (Notify)")
         XCTAssertEqual(SessionSettingsPanel.notifyLabel(.inherit, inherited: false), "As in Settings (Don't notify)")

@@ -99,7 +99,9 @@ struct OrbitEventLineView: View {
                     .padding(.leading, 12)
             }
         }
-        .frame(maxWidth: .infinity, alignment: .leading)
+        // Capped at the conversation's card width, like every other card (web `.orbitwake`'s
+        // `max-width: var(--chat-card-max)`), so `Details ›` ends where the cards around it do.
+        .orbitCardWidth()
         .accessibilityIdentifier("orbit-event-line")
         .onAppear {
             if !didInitRaw {

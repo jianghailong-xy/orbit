@@ -4027,9 +4027,14 @@ test('the ledger stays append-only, and every later migration is accounted for',
       // session_engine_check and task_engine_check to admit `pi`, parks the compatibility guard row on
       // model_provider, and installs session_pi_runner_acquisition_guard. Judgment evidence stays intact.
       '2309_pi_engine',
-      // 2310 adds the nullable `session.seed_from_record` (a session moved by handoff). No row is written, and no
+      // 2310 withdraws a Discard still queued on `session` (commit_action = 'discard' with a pending commit) now that
+      // the abandoned-checkout feature is gone, so it is not run as a commit. It writes only `session`'s commit_*
+      // columns, which no preserved trigger reads; `session` is not a preserved relation, and no `task`, ledger table,
+      // trigger, function or DONE fence is named.
+      '2310_abandoned_checkout_discard_unqueue',
+      // 2311 adds the nullable `session.seed_from_record` (a session moved by handoff). No row is written, and no
       // task, preserved relation, trigger, function, or DONE fence is named.
-      '2310_session_seed_from_record'],
+      '2311_session_seed_from_record'],
 
     'a later migration exists; re-read it before trusting the assertions above');
   // Stated rather than described: 0230's fence differs from 0228's by exactly one added lane.

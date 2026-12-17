@@ -130,8 +130,8 @@ var sandboxActiveStates = map[string]bool{
 // sandbox is the administrators' setting. The figures for this repository were measured on the cluster: the apiserver's whole test
 // tree does not fit 8 GiB; the specs-only compile does.
 const sandboxMemoryAdvice = "A sandbox's size is its cpu, in cores in steps of 0.5; memory and disk are not chosen: memory follows cpu at 4 GiB " +
-	"per core and disk at 50 GiB per core, so the default cpu 1 has 4 GiB of memory and a 50 GiB disk, cpu 2 has 8 GiB and 100 GiB, " +
-	"and cpu 4 has 16 GiB and 200 GiB. The disk is fixed when the sandbox is created: a wake with more cpu brings more memory, " +
+	"per core and disk at 50 GiB per core, so the default cpu 1 has 4 GiB of memory and a 50 GiB disk. " +
+	"The disk is fixed when the sandbox is created: a wake with more cpu brings more memory, " +
 	"never more disk, so create one with enough cpu for the disk it needs. The largest sandbox is set by this server's administrator " +
 	"in Admin (16 cores unless they changed it): a larger cpu is refused, and says the largest. A full TypeScript build of a large " +
 	"repository can exceed 8 GiB, so compile only what you run. For this repository's apiserver pg specs, ask for cpu 2 and run them " +

@@ -326,7 +326,7 @@ struct SettingsMacAppearancePage: View {
     static let themeDescription = "Synced to your account across devices."
 
     var body: some View {
-        let theme = model.user?.preferences?.theme ?? "system"
+        let theme = model.theme
         SettingsMacPageBody {
             SettingsMacCard {
                 SettingsMacRow(title: "Theme", description: Self.themeDescription, first: true) {
@@ -334,8 +334,7 @@ struct SettingsMacAppearancePage: View {
                                            .init(value: "light", label: "Light"),
                                            .init(value: "dark", label: "Dark")],
                                  selection: theme) { picked in
-                        guard picked != theme else { return }
-                        Task { await model.savePreferences(UpdatePreferencesRequest(theme: picked)) }
+                        model.saveTheme(picked)
                     }
                     .accessibilityLabel("Theme")
                 }

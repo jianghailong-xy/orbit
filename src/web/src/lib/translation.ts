@@ -26,6 +26,8 @@ export const TRANSLATION_COPY = {
   hideOriginal: 'Hide original',
   // Not "Show original": that one swaps the translation for the original.
   showBoth: 'Show both',
+  // Its mirror with both languages on: leaves one reply's original alone (docs/mocks/translation-original-only).
+  hideTranslation: 'Hide translation',
   showTranslation: 'Show translation',
   original: 'Original',
   translating: 'Translating…',

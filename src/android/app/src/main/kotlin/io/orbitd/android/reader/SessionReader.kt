@@ -102,6 +102,7 @@ import io.orbitd.android.navigation.ObjectId
 import io.orbitd.android.cards.LocalRevealSandbox
 import io.orbitd.android.cards.LocalSessionSandboxes
 import io.orbitd.android.cards.LocalSteerDeliveries
+import io.orbitd.android.cards.NeedsYouGlyph
 import io.orbitd.android.cards.NeedsYouLogic
 import io.orbitd.android.cards.SessionCardItem
 import io.orbitd.android.cards.SessionCardsReads
@@ -554,8 +555,8 @@ fun SessionReader(app: OrbitApplication, handle: SessionHandle, route: OrbitRout
         state.session?.snapshot?.let { NeedsYouLogic.belowRows(state.session!!.id, it, cards.answered) }.orEmpty()
     }
     val landingApprovalRow = awaitingLandingCandidate?.takeIf {
-        railRows.none { row -> row.rowId.startsWith(CardFocus.LANDING) || row.rowId.startsWith("promotion:") }
-    }?.let { listOf(io.orbitd.android.cards.BelowRow(CardFocus.landing(it.id), isQuestion = false)) }.orEmpty()
+        it.waitsOnOwner && railRows.none { row -> row.rowId.startsWith(CardFocus.LANDING) || row.rowId.startsWith("promotion:") }
+    }?.let { listOf(io.orbitd.android.cards.BelowRow(CardFocus.landing(it.id), isQuestion = false, glyph = NeedsYouGlyph.MERGE)) }.orEmpty()
     val belowRows = remember(ownerRows, railRows, landingApprovalRow) { ownerRows + railRows + landingApprovalRow }
     // …and its own approvals still asking, at the tail: the header's capsule counts them too (07-console-one-capsule).
     val approvalRows = remember(state.session?.snapshot, cards.answered) {

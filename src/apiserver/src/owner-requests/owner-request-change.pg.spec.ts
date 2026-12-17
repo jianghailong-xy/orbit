@@ -28,7 +28,12 @@
  *       another kind 400 and on another account's request 404 — each writing nothing;
  *  (12) over HTTP against the production apiserver: a personal access token holding every scope is refused at
  *       POST /owner-requests/:id/apply, 403 PAT_FORBIDDEN (RUNNER_CONTROL), and writes nothing; the owner's sign-in on
- *       the same request applies it.
+ *       the same request applies it;
+ *  (13) a managed runner's ceiling (managed-runner-concurrency.ts, 4 on a 4 GiB profile): a filing above it is refused
+ *       409 OWNER_REQUEST_CHANGE_ABOVE_CEILING naming the ceiling, and nothing is filed, while a filing at it is filed
+ *       and a runner the owner runs themselves is asked for any number; the owner's Apply above it stores the ceiling,
+ *       `answer.applied` is that stored value, and the answer, the response and the turn carry the notice; a self-run
+ *       runner's Apply is written as typed.
  *
  * Not destructive: every id is freshly generated and every assertion is scoped to its own accounts.
  */
@@ -119,6 +124,18 @@ test('owner request CHANGE: an agent proposes a runner\'s Max Concurrent, the ow
 
   const a = await account(db, 'a');
   const b = await account(db, 'b');
+
+  /** The same service and door on a server whose managed runner profile gives every managed runner 4 GiB, so 4 sessions. */
+  const managedRuntime = {
+    available: true,
+    profile: { runner: { maxConcurrent: 2, resources: {
+      runner: { requests: { cpu: '1', memory: '2Gi' }, limits: { cpu: '2', memory: '4Gi' } },
+      init: { requests: { cpu: '100m', memory: '64Mi' }, limits: { cpu: '100m', memory: '64Mi' } },
+    } } },
+  } as never;
+  const managedService = new OwnerRequestsService(prisma, secrets, push, undefined, undefined, undefined, undefined, undefined, managedRuntime);
+  const managedDoor = new RunnerOwnerRequestsController(prisma, managedService);
+  const managedOwner = new OwnerRequestsController(managedService, secrets);
 
   const code = (error: unknown): string | undefined =>
     ((error as HttpException).getResponse?.() as { code?: string } | undefined)?.code;
@@ -425,6 +442,68 @@ test('owner request CHANGE: an agent proposes a runner\'s Max Concurrent, the ow
     assert.equal(toUuid(applied.json.changeSpec.runnerId), runnerId, 'change_spec.runnerId is an address the client hands back');
     assert.equal(await maxOf(runnerId), 7);
     assert.equal((await deliveriesOf(filed.id)).length, 1);
+  });
+
+  await t.test('(13) a managed runner\'s ceiling: refused above it when filed, clamped to it when applied; a self-run runner is not', async () => {
+    const c = await account(db, 'c');
+    // c.runner is c's managed runner (Orbit Cloud); c.otherRunner is one c runs themselves.
+    await db.managedRunner.create({
+      data: {
+        ownerId: c.ownerId, runnerId: c.runner.id, clusterKey: 'test', namespace: 'test',
+        pvcName: `mr-data-${c.runner.id}`, managementState: 'READY',
+      } as never,
+    });
+    await setMax(c.runner.id, 2);
+    await setMax(c.otherRunner.id, 2);
+    const file = (change: Record<string, unknown>) => managedDoor.file(c.runner, c.sessionId, {
+      kind: 'CHANGE', title: 'Raise the runner', why: 'the queue is long', change,
+    } as unknown as FileOwnerRequestDto);
+
+    // Filing above the ceiling: 409 naming it, retry fix_input on the agent's side, and nothing is filed.
+    const before = (await changeRequestsOf(c.ownerId)).length;
+    await assert.rejects(file({ runnerId: uuidToBase62(c.runner.id), maxConcurrent: 6 }), (e) => {
+      assert.ok(e instanceof ConflictException);
+      assert.equal(e.getStatus(), 409);
+      const body = e.getResponse() as { code: string; ceiling: number; message: string };
+      assert.equal(body.code, 'OWNER_REQUEST_CHANGE_ABOVE_CEILING');
+      assert.equal(body.ceiling, 4);
+      assert.equal(
+        body.message,
+        "This managed runner's memory allows at most 4 concurrent sessions, so a Max Concurrent of 6 cannot be applied; " +
+          'nothing was filed. Ask for 4 or fewer.',
+      );
+      return true;
+    });
+    assert.equal((await changeRequestsOf(c.ownerId)).length, before, 'nothing is filed');
+    assert.equal(await maxOf(c.runner.id), 2);
+
+    // A runner the owner runs themselves has no ceiling: the same number is filed.
+    const selfRun = await file({ runnerId: c.otherRunner.id, maxConcurrent: 6 });
+    assert.equal(selfRun.state, 'PENDING');
+    assert.deepEqual(selfRun.changeSpec, { runnerId: c.otherRunner.id, field: 'maxConcurrent', requested: 6, before: 2 });
+
+    // At the ceiling the managed runner's request is filed.
+    const filed = await file({ runnerId: c.runner.id, maxConcurrent: 4 });
+    assert.equal(filed.state, 'PENDING');
+
+    // The owner types 8 on the card: the ceiling is stored, applied is the stored value, and the notice says why.
+    const notice = 'This managed runner has 4 GiB of memory, enough for 4 sessions at once, so Max Concurrent was set to 4 instead of 8.';
+    const applied = await managedOwner.applyChange({ userId: c.ownerId } as never, filed.id, { maxConcurrent: 8 }, 'web/1.0');
+    assert.equal(applied.state, 'DONE');
+    assert.equal(await maxOf(c.runner.id), 4, 'the clamped value is stored');
+    assert.deepEqual(applied.answer, { applied: 4, actualBefore: 2, notice });
+    assert.equal((applied.answer as { applied: number }).applied, await maxOf(c.runner.id), 'applied == stored');
+    assert.equal(applied.notice, notice, 'the response carries the notice, as PATCH /runners/:id does');
+    const { payload } = await theOneTurnPayload(c.sessionId, filed.id);
+    assert.deepEqual(payload.change, {
+      runnerId: c.runner.id, field: 'maxConcurrent', requested: 4, applied: 4, before: 2, actualBefore: 2, notice,
+    }, 'the agent reads the stored value and why');
+
+    // The self-run runner's request is applied as typed, with no notice.
+    const own = await managedService.applyChange(c.ownerId, selfRun.id, 9);
+    assert.deepEqual(own.answer, { applied: 9, actualBefore: 2 });
+    assert.equal('notice' in own, false);
+    assert.equal(await maxOf(c.otherRunner.id), 9);
   });
 });
 

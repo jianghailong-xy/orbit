@@ -58,7 +58,12 @@ func TestAManagedStartAdoptsALiveJobBesideTheLinkAndNothingActsOnItsCheckoutFirs
 		}()
 		job := &ClaimedSession{SessionID: "sess-new", Branch: "orbit/sess-new", AutoInitGit: true}
 		made := make(chan string, 1)
-		go func() { made <- setupWorktree(job, f.repo) }()
+		// A session's checkout no longer waits for the adoption itself (awaitVolumeCheck): it is made only by a start,
+		// and every start comes after the startup reclaim, which does.
+		go func() {
+			awaitStartupReads(context.Background(), reads, "a session start")
+			made <- setupWorktree(job, f.repo)
+		}()
 
 		sweeper := worktreeSweeper{interval: time.Hour, armed: true}
 		if sweeper.due(time.Now()) {

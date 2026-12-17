@@ -250,7 +250,8 @@ struct SessionSettingsForm: View {
     private var environmentSection: some View {
         Section {
             if let dir = SessionSettingsPanel.workingDirectory(sessionID: sessionID, branch: session?.branch,
-                                                               workspaceDir: model.detail?.workspace?.workDir) {
+                                                               workspaceDir: model.detail?.workspace?.workDir,
+                                                               machine: runnerName) {
                 LabeledContent {
                     Text(dir.path)
                         .font(.orbitMono)
@@ -373,16 +374,21 @@ struct SessionSettingsForm: View {
 
     // MARK: Info
 
+    /// The machine the session itself runs on, which Runner and the Working directory hint both name.
+    /// The managed runner is Orbit Cloud, by id (RunnerPageFormat.displayName).
+    private var runnerName: String? {
+        guard let ref = model.detail?.assignedRunner, let name = ref.name else { return nil }
+        return RunnerPageFormat.isManaged(ref.id, managedRunnerID: ManagedRunnerIdentity.runnerID)
+            ? RunnerPageCopy.MANAGED_RUNNER_LABEL : name
+    }
+
     private var infoSection: some View {
         Section {
             let engine = session?.engine
             if let label = SessionSettingsPanel.engineLabel(engine, version: model.detail?.engineVersion) {
                 LabeledContent(SessionSettingsPanel.engine, value: label)
             }
-            if let ref = model.detail?.assignedRunner, let name = ref.name {
-                // The managed runner is Orbit Cloud, by id (RunnerPageFormat.displayName).
-                let runner = RunnerPageFormat.isManaged(ref.id, managedRunnerID: ManagedRunnerIdentity.runnerID)
-                    ? RunnerPageCopy.MANAGED_RUNNER_LABEL : name
+            if let runner = runnerName {
                 LabeledContent(SessionSettingsPanel.runner, value: runner)
             }
             if let account = accountLabel {
