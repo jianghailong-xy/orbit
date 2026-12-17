@@ -640,6 +640,7 @@ struct ConsoleView: View {
                                                               sessionLive: console.isLive),
                                    paused: foldsChrome(console) || foldsBand(console),
                                    revealJob: { console.revealJob($0) },
+                                   hasJobCard: { console.hasJobCard($0) },
                                    stopJob: { try await console.stopJob($0) })
                 // The tasks this session's agent created, beside the code the bar below
                 // carries — the session's two kinds of output, together.

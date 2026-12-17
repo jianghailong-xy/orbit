@@ -2577,9 +2577,13 @@ final class ConsoleModel {
                                       tick: scrollTick)
     }
 
-    /// Scroll the transcript to a bg_run job's card, from the Background list (R1): the call whose receipt
-    /// names the job. Whether there is one to scroll to; a job whose call the loaded window no longer holds
-    /// keeps its row's own accordion.
+    /// Whether the loaded conversation holds a bg_run job's card: its opened Background row offers Go to card.
+    func hasJobCard(_ jobID: String) -> Bool {
+        BgJobCard.card(forJob: jobID, in: reducer.state.items) != nil
+    }
+
+    /// Scroll the transcript to a bg_run job's card, from its opened Background row's Go to card: the call
+    /// whose receipt names the job. Whether there was one to scroll to.
     @discardableResult
     func revealJob(_ jobID: String) -> Bool {
         guard let cardID = BgJobCard.card(forJob: jobID, in: reducer.state.items) else { return false }

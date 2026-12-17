@@ -1766,6 +1766,8 @@ struct BackgroundTrayView: View {
     var paused = false
     /// Scrolls the conversation to a bg_run job's card (R1): whether it found one to scroll to.
     var revealJob: ((String) -> Bool)? = nil
+    /// Whether a bg_run job's card is in the loaded conversation, for its opened row's Go to card.
+    var hasJobCard: ((String) -> Bool)? = nil
     /// The owner's stop of a running bg_run job (R3).
     var stopJob: ((String) async throws -> Void)? = nil
     @State private var open = false
@@ -1816,16 +1818,18 @@ struct BackgroundTrayView: View {
             ForEach(procs) { proc in
                 BackgroundRow(proc: proc, progress: progress[proc.id], expanded: expandedID == proc.id,
                               onToggle: {
-                                  // A bg_run job's row goes to its Job card, as the Agents list goes to a
-                                  // run's block (R1); one whose card is not loaded opens here as ever.
-                                  if WorktreeBarLogic.jobRowScrollsToCard(proc), revealJob?(proc.id) == true {
-                                      withAnimation(.easeOut(duration: 0.12)) { open = false }
-                                      return
-                                  }
                                   withAnimation(.easeOut(duration: 0.12)) {
                                       expandedID = expandedID == proc.id ? nil : proc.id
                                   }
                               },
+                              // An opened bg_run job's row offers its Job card when the card is loaded; the
+                              // tap itself opens the row in place (owner, 2026-12-17, replacing R1's
+                              // tap-to-scroll; web parity: `BgShellRow` Go to card).
+                              onGoToCard: WorktreeBarLogic.jobRowOffersCard(proc) && hasJobCard?(proc.id) == true
+                                  ? { if revealJob?(proc.id) == true {
+                                          withAnimation(.easeOut(duration: 0.12)) { open = false }
+                                      } }
+                                  : nil,
                               onStop: stopJob.flatMap { stop in
                                   WorktreeBarLogic.jobRowOffersStop(proc) ? { try await stop(proc.id) } : nil
                               })
@@ -1971,6 +1975,8 @@ private struct BackgroundRow: View {
     var progress: TaskProgress? = nil
     let expanded: Bool
     let onToggle: () -> Void
+    /// Scrolls to this bg_run job's card; nil when it is not a job or its card is not loaded.
+    var onGoToCard: (() -> Void)? = nil
     /// A running bg_run job its runner can stop (R3); nil for anything else.
     var onStop: (() async throws -> Void)? = nil
     @State private var asking = false
@@ -2045,6 +2051,11 @@ private struct BackgroundRow: View {
                         .padding(.horizontal, 9).padding(.vertical, 6)
                         .frame(maxWidth: .infinity, alignment: .leading)
                         .background(Color.secondary.opacity(0.08), in: RoundedRectangle(cornerRadius: 6))
+                }
+                if let onGoToCard {
+                    Button("Go to card", action: onGoToCard)
+                        .buttonStyle(.plain).font(.orbitMeta).foregroundStyle(.tint)
+                        .accessibilityIdentifier("bg-job-go-to-card")
                 }
             }
         }
