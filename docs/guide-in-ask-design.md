@@ -1,7 +1,12 @@
 # A guide in Ask: setup, workspaces and problems, from one conversation
 
 **Status:** **proposed** (2026-12-17), nothing built. Boards: [`docs/mocks/guide-in-ask`](mocks/guide-in-ask/README.md)
-(01 stages 0–1 and setup, 02 stages 2–3 and the decisions, 03 entrances). §8 lists the decisions the owner has not made.
+(01 stages 0–1 and setup, 02 stages 2–3 and the decisions, 03 entrances, 04 the guide's own entrance: three options). §8 lists the decisions the owner has not made.
+
+**Revision 3 (2026-12-18).** The owner's direction: the Help center is for reading docs; the guide is there to guide
+you; they work together. The guide is no longer a tab inside the Help drawer: it gets its own name, its own panel and
+its own always-visible entrance (§4.6, board 04). The read-only Ask underneath, its stages and its safeguards are
+unchanged. The name (Q9) and where the entrance goes (Q8) are open; *Beacon* on the boards is a working name.
 
 **Revision 2 (2026-12-17).** Revision 1 was reviewed by Claude Fable 5.2 and Gemini 4 Carbon against the code
 (§9). This revision corrects what they found:
@@ -13,8 +18,9 @@
 - It adds prompt injection and data leaving the deployment to the risks (§6).
 
 The question this answers: should Orbit have a bot that guides a person through setting the system up, making a
-workspace, and talking a problem through when one comes up? The answer this design gives: yes, but not as a new
-bot. Orbit already ships most of one, the help drawer's **Ask**. Ask answers and changes nothing. This design grows
+workspace, and talking a problem through when one comes up? The answer this design gives: yes, and it is built on
+what Orbit already ships: the help drawer's **Ask**. It becomes a guide with its own name and place, beside the Help
+center rather than inside it (revision 3). Ask answers and changes nothing. This design grows
 it into a guide in four stages, each shippable on its own:
 
 0. **Measure and limit:** say where an Ask came from, count what happens after, rate-limit Asks, tag every failure
@@ -236,17 +242,24 @@ help. This design keeps that decision.
 | 1 | **Why?** on a tagged failure card (§4.2) | the failed object and its cause |
 | 2 | **Why?** on the Feishu alert card, beside Open in Orbit; it opens Orbit in the browser with the drawer on Ask. A push notification has no button: a tap opens the object's screen, whose Why? applies. | the alert's account or machine |
 | 3 | **Ask about this step**, shown only when a setup step is stuck (§4.5) | the step's state |
-| 4 | **Account menu → Help center** shows its `?` shortcut and opens the drawer instead of leaving for `/help` | the current page |
+| 4 | **The guide's own entrance**, always visible: a sidebar row, a button beside the avatar, or a button at the top right of each page (board 04, Q8) | the current page |
 | 5 | macOS Help menu (⌘?, Ask Orbit…); Help in iPhone and Android Settings, after Q7 | the current screen |
 
-Ask never answers inside Feishu or a notification: the drawer stays its one surface.
+Every entrance opens the guide's own panel. Ask never answers inside Feishu or a notification: the panel stays its one
+surface.
+
+**With the Help center.** The Help center stays docs: `/help`, search, the articles, and the account menu's Help center
+row, which shows its `?` shortcut. Its drawer drops the Ask tab. The two link both ways: the guide's answers cite
+articles, which open in the Help center; every article ends with "Ask the guide about this"; a Help center search with
+no match offers the guide with the same words. The `?` button removed on 2026-11-21 opened docs, so its reason does
+not decide where the guide's entrance goes.
 
 ### 4.7 Not proposed
 
 - A floating chat bubble: Orbit's main screen is already a conversation with an agent, and a second chat in the corner
   blurs the two and covers the composer.
 - Ask inside the agent's composer: asking your own agent already works; Ask's value is that it works when no agent can.
-- A bot with its own name and persona, separate from Ask.
+- A character: the guide has a name and a mark, but no face, no small talk, and no backend of its own apart from Ask.
 - A setup flow that is only a chat.
 - Any write that does not go through an owner-only approval.
 - Giving the model direct access to files on the machine.
@@ -293,7 +306,8 @@ Ask's actions, or Ask could offer it where it applies, but that is §8 Q2, not s
 | Q5 | What comes after stage 0? | **A:** Why? (stage 1), then probes (stage 3), then action cards (stage 2): evidence before proposed fixes (Fable's order). **B:** the smallest action card first, with Why? as a presentation change on top: by §1's own evidence, diagnosis alone rarely unblocks anyone (Carbon's order). |
 | Q6 | For stage 2, where does an Ask's card live? | **A:** an Ask origin for owner requests (migration). **B:** a session that files it (§4.3). |
 | Q7 | When do the native clients get a help center? | **A:** with stage 1. **B (recommended):** after the web has shown stage 1 works; meanwhile their failure cards deep-link to the web help center, as macOS's menu already does. |
-| Q8 | Should the `?` button beside the avatar come back? | **A (recommended):** no; the account menu row shows its `?` shortcut and opens the drawer (§4.6). **B:** yes, if stage 0's numbers show people don't find help. It was removed on 2026-11-21. |
+| Q8 | Where is the guide's always-visible entrance? (board 04) | **A:** a row in the sidebar's top group, under Drive. **B:** a button beside the avatar. **C:** a button at the top right of each page. |
+| Q9 | What is the guide called? | A short name of Orbit's own (owner, 2026-12-18). Candidates on board 04 ⑤: Beacon (working name), Compass, Tower, Relay. |
 
 ## 9. Review of revision 1
 

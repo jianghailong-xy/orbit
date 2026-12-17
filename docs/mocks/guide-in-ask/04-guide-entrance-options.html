@@ -1,0 +1,224 @@
+<!doctype html>
+<html lang="en"><head><meta charset="utf-8"><title>Guide in Ask · 04 · The guide's entrance, three options</title>
+<link rel="stylesheet" href="kit.css"><link rel="stylesheet" href="board.css">
+<style>
+.win.app { width: 1200px; height: 520px; }
+.nav .ws .logo { width: 20px; height: 20px; }
+.nav .grp { margin: 14px 8px 4px; font-size: 11.5px; color: var(--text-3); }
+.nav .wsr { display: flex; align-items: center; gap: 9px; padding: 5px 8px; color: var(--text-2); }
+.gd { color: #7b61ff; }
+.ni.guide { color: var(--text-1); }
+.ni.guide .ic { color: #7b61ff; font-size: 13px; }
+.hot { outline: 2.5px dashed var(--new); outline-offset: 2px; border-radius: 7px; }
+.gbtn { display: inline-grid; place-items: center; width: 28px; height: 28px; border-radius: 7px; color: #7b61ff; background: #f1edff; font-size: 14px; }
+.gpill { display: inline-flex; align-items: center; gap: 6px; height: 28px; padding: 0 11px; border-radius: 6px; border: 1px solid #d9d0ff; background: #f6f3ff; color: #5b43d6; font-size: 12.5px; }
+.panel { width: 380px; flex: none; display: flex; flex-direction: column; border-left: 1px solid var(--border); background: #fff; }
+.panel .ph3 { display: flex; align-items: center; gap: 8px; padding: 12px 12px 10px 16px; border-bottom: 1px solid var(--border-subtle); }
+.panel .ph3 .t { font-weight: 600; font-size: 14px; flex: 1; display: flex; gap: 7px; align-items: center; }
+.mark { display: inline-grid; place-items: center; width: 22px; height: 22px; border-radius: 7px; background: linear-gradient(135deg,#7b61ff,#3370ff); color: #fff; font-size: 12px; }
+.hello { padding: 16px 16px 6px; line-height: 1.55; }
+.hello .big { font-weight: 600; font-size: 15px; margin-bottom: 4px; }
+.hello .s { color: var(--text-2); }
+.pf { padding: 8px 16px; border-top: 1px solid var(--border-subtle); color: var(--text-2); font-size: 12px; display: flex; justify-content: space-between; }
+.cands { display: grid; grid-template-columns: repeat(5, 1fr); gap: 12px; }
+.cand { background: #fff; border-radius: 10px; padding: 12px 14px; font-size: 12.5px; line-height: 1.5; }
+.cand .h { font-weight: 700; font-size: 16px; display: flex; align-items: center; gap: 8px; margin-bottom: 3px; }
+.cand.chosen { outline: 2px solid var(--new); }
+.cand .s { color: var(--text-2); }
+.cand .r { color: var(--text-3); font-size: 11.5px; margin-top: 6px; }
+.cmp { width: 100%; border-collapse: collapse; background: #fff; border-radius: 12px; overflow: hidden; font-size: 13px; line-height: 1.5; }
+.cmp th, .cmp td { text-align: left; vertical-align: top; padding: 9px 14px; border-bottom: 1px solid var(--border-subtle); }
+.cmp th { background: var(--bg-subtle); color: var(--text-2); font-size: 12px; font-weight: 600; }
+.cmp td.k { color: var(--text-2); width: 210px; }
+.y { color: var(--success); } .no { color: var(--error); } .mid { color: var(--warning); }
+</style></head>
+<body><div class="board">
+<h1>Guide in Ask · 04 · The guide gets its own name and entrance: three options</h1>
+<p class="lede">Owner's direction (2026-12-18): <b>the Help center is for reading docs; the guide is there to guide you; they work together.</b> So the guide is no longer a tab inside Help. It has its own name, its own panel and its own entrance. Underneath it is the same read-only Ask (boards 01–02), with the same stages and safeguards.<br>
+<b>Beacon</b> is a working name, drawn so the frames read naturally (⑤ has the candidates). Each option below is the same page, the Machines page with build-box offline, so only the entrance differs. Web, light theme.</p>
+<div class="legend"><span><i style="background:var(--new)"></i>The entrance in this option</span><span><i style="background:var(--mark)"></i>Note</span><span><span class="tag same">Today</span>exists already</span></div>
+
+<!-- ============ A sidebar row ============ -->
+<div class="part"><div class="part-h"><span class="no">A</span><h2>A row in the sidebar's top group</h2><small>under Drive, the last of the account-wide places</small></div>
+<div class="split"><div class="frames">
+<div class="win app">
+  <div class="nav">
+    <div class="ws"><span class="logo"></span>Orbit</div>
+    <div class="ni"><span class="ic">▣</span>Projects</div>
+    <div class="ni"><span class="ic">☑</span>Tasks</div>
+    <div class="ni"><span class="ic">◷</span>Scheduled</div>
+    <div class="ni"><span class="ic">◎</span>Wiki<span class="cnt">2</span></div>
+    <div class="ni"><span class="ic">▤</span>Drive</div>
+    <div class="ni guide hot m"><span class="ic">✦</span>Beacon<span class="mk g" style="right:-12px;top:-10px">1</span></div>
+    <div class="grp">Workspaces</div>
+    <div class="wsr"># orbit</div><div class="wsr"># site</div><div class="wsr"># shop</div>
+    <div class="grow"></div>
+    <div class="foot"><div class="user"><span class="av">MC</span>Mia Chen</div></div>
+  </div>
+  <div class="main">
+    <div class="ph"><h3>Machines</h3><span class="btn sm">+ Add machine</span></div>
+    <div class="sub">Computers that run your agents.</div>
+    <div class="fail warn"><div class="t">build-box is offline</div><div class="s">Orbit last heard from it 2 h 4 min ago.</div>
+      <div class="acts"><span class="btn sm">Check again</span><span class="lnk" style="font-size:12px">Learn more →</span><span class="why">✦ Why?</span></div></div>
+    <div class="card" style="margin-top:14px"><div class="row"><div class="b"><div class="t">mia-macbook</div><div class="s">Claude Code · Codex</div></div><span class="dot">Online</span></div><div class="row"><div class="b"><div class="t">build-box</div><div class="s">Claude Code · Cursor</div></div><span class="dot off">Offline 2h</span></div></div>
+  </div>
+</div>
+</div>
+<div class="side">
+<div class="it"><span class="n g">1</span><div><b>A place, like Wiki and Drive.</b> Always visible, labelled with its name, and on the collapsed rail it stays as an icon. It opens the guide's panel on the right (④). No count: nothing in the guide waits on you.</div></div>
+<div class="it"><span class="n">+</span><div>Easiest to discover, and it doesn't touch the footer the 11-21 change cleaned up.</div></div>
+<div class="it"><span class="n">−</span><div>Sits among places that hold your work, though the guide holds none; it takes a row in a sidebar that is already long.</div></div>
+</div></div></div>
+
+<!-- ============ B footer ============ -->
+<div class="part"><div class="part-h"><span class="no">B</span><h2>A button beside the avatar</h2><small>where the removed ? was; it opens the guide, not the docs</small></div>
+<div class="split"><div class="frames">
+<div class="win app">
+  <div class="nav">
+    <div class="ws"><span class="logo"></span>Orbit</div>
+    <div class="ni"><span class="ic">▣</span>Projects</div>
+    <div class="ni"><span class="ic">☑</span>Tasks</div>
+    <div class="ni"><span class="ic">◷</span>Scheduled</div>
+    <div class="ni"><span class="ic">◎</span>Wiki<span class="cnt">2</span></div>
+    <div class="ni"><span class="ic">▤</span>Drive</div>
+    <div class="grp">Workspaces</div>
+    <div class="wsr"># orbit</div><div class="wsr"># site</div><div class="wsr"># shop</div>
+    <div class="grow"></div>
+    <div class="foot" style="position:relative"><div class="user"><span class="av">MC</span>Mia Chen</div><span class="gbtn hot m">✦<span class="mk g" style="right:-14px;top:-14px">1</span></span>
+      <span class="tip" style="right:-4px;top:-32px">Beacon <span class="kbd">G</span></span></div>
+  </div>
+  <div class="main">
+    <div class="ph"><h3>Machines</h3><span class="btn sm">+ Add machine</span></div>
+    <div class="sub">Computers that run your agents.</div>
+    <div class="fail warn"><div class="t">build-box is offline</div><div class="s">Orbit last heard from it 2 h 4 min ago.</div>
+      <div class="acts"><span class="btn sm">Check again</span><span class="lnk" style="font-size:12px">Learn more →</span><span class="why">✦ Why?</span></div></div>
+    <div class="card" style="margin-top:14px"><div class="row"><div class="b"><div class="t">mia-macbook</div><div class="s">Claude Code · Codex</div></div><span class="dot">Online</span></div><div class="row"><div class="b"><div class="t">build-box</div><div class="s">Claude Code · Cursor</div></div><span class="dot off">Offline 2h</span></div></div>
+  </div>
+</div>
+</div>
+<div class="side">
+<div class="it"><span class="n g">1</span><div><b>A tool, always one click away.</b> The guide's mark (✦), its name and shortcut on hover. It opens the guide's panel on the right (④).</div></div>
+<div class="it"><span class="n">+</span><div>Reads as a tool rather than a place; costs no sidebar row. The 11-21 reason doesn't carry over: that button opened docs, which the menu row and the key already did. This one opens something nothing else opens.</div></div>
+<div class="it"><span class="n">−</span><div>An icon in a corner is easy to miss until hovered, and it brings a control back into the footer.</div></div>
+</div></div></div>
+
+<!-- ============ C header ============ -->
+<div class="part"><div class="part-h"><span class="no">C</span><h2>A button at the top right of every page</h2><small>beside the side panel it opens</small></div>
+<div class="split"><div class="frames">
+<div class="win app">
+  <div class="nav">
+    <div class="ws"><span class="logo"></span>Orbit</div>
+    <div class="ni"><span class="ic">▣</span>Projects</div>
+    <div class="ni"><span class="ic">☑</span>Tasks</div>
+    <div class="ni"><span class="ic">◷</span>Scheduled</div>
+    <div class="ni"><span class="ic">◎</span>Wiki<span class="cnt">2</span></div>
+    <div class="ni"><span class="ic">▤</span>Drive</div>
+    <div class="grp">Workspaces</div>
+    <div class="wsr"># orbit</div><div class="wsr"># site</div><div class="wsr"># shop</div>
+    <div class="grow"></div>
+    <div class="foot"><div class="user"><span class="av">MC</span>Mia Chen</div></div>
+  </div>
+  <div class="main">
+    <div class="ph"><h3>Machines</h3><span style="display:flex;gap:8px"><span class="btn sm">+ Add machine</span><span class="gpill hot m">✦ Beacon<span class="mk g" style="right:-14px;top:-14px">1</span></span></span></div>
+    <div class="sub">Computers that run your agents.</div>
+    <div class="fail warn"><div class="t">build-box is offline</div><div class="s">Orbit last heard from it 2 h 4 min ago.</div>
+      <div class="acts"><span class="btn sm">Check again</span><span class="lnk" style="font-size:12px">Learn more →</span><span class="why">✦ Why?</span></div></div>
+    <div class="card" style="margin-top:14px"><div class="row"><div class="b"><div class="t">mia-macbook</div><div class="s">Claude Code · Codex</div></div><span class="dot">Online</span></div><div class="row"><div class="b"><div class="t">build-box</div><div class="s">Claude Code · Cursor</div></div><span class="dot off">Offline 2h</span></div></div>
+  </div>
+</div>
+</div>
+<div class="side">
+<div class="it"><span class="n g">1</span><div><b>Next to what you're looking at.</b> Each page's header carries it at the far right, nearest the panel it opens.</div></div>
+<div class="it"><span class="n">+</span><div>Clearly about this page; the eye goes from the button to the panel in one move.</div></div>
+<div class="it"><span class="n">−</span><div>Every page's header has to make room, and pages already put their own actions there (+ Add machine, New project). A conversation's header is busy, so it would be missing or moved exactly where people spend most time.</div></div>
+</div></div></div>
+
+<!-- ============ 4 opened ============ -->
+<div class="part"><div class="part-h"><span class="no">4</span><h2>Opened: the guide's own panel, working with the Help center</h2><small>the same in all three options</small></div>
+<div class="split"><div class="frames">
+<div class="win app">
+  <div class="nav">
+    <div class="ws"><span class="logo"></span>Orbit</div>
+    <div class="ni"><span class="ic">▣</span>Projects</div>
+    <div class="ni"><span class="ic">☑</span>Tasks</div>
+    <div class="ni"><span class="ic">◷</span>Scheduled</div>
+    <div class="ni"><span class="ic">◎</span>Wiki<span class="cnt">2</span></div>
+    <div class="ni"><span class="ic">▤</span>Drive</div>
+    <div class="ni on guide"><span class="ic">✦</span>Beacon</div>
+    <div class="grp">Workspaces</div>
+    <div class="wsr"># orbit</div><div class="wsr"># site</div>
+    <div class="grow"></div>
+    <div class="foot"><div class="user"><span class="av">MC</span>Mia Chen</div></div>
+  </div>
+  <div class="main dim">
+    <div class="ph"><h3>Machines</h3></div>
+    <div class="sub">Computers that run your agents.</div>
+    <div class="fail warn"><div class="t">build-box is offline</div><div class="s">Orbit last heard from it 2 h 4 min ago.</div></div>
+  </div>
+  <div class="panel">
+    <div class="ph3 m"><span class="t"><span class="mark">✦</span>Beacon</span><span class="ib">＋</span><span class="ib">◷</span><span class="ib">✕</span><span class="mk g" style="left:-12px;top:8px">1</span></div>
+    <div class="hello m"><span class="mk g" style="right:6px;top:4px">2</span><div class="big">Hi Mia. What can I help with?</div><div class="s">I can set things up with you, or work out what went wrong. I read your account's status and the help center; I change nothing unless you approve.</div></div>
+    <div class="db" style="padding-top:6px">
+      <div class="sugg">Why is build-box offline?</div>
+      <div class="sugg">Add a second machine with me</div>
+      <div class="sugg">Which model should new sessions use?</div>
+    </div>
+    <div class="composer"><div style="margin-bottom:6px"><span class="ctx">▣ Machines ✕</span></div><div class="ph2">Message Beacon</div><div class="bar"><span style="color:var(--text-3);font-size:12px">Reads only · asks before changing</span><span class="send off">↑</span></div></div>
+    <div class="pf m"><span>Looking for an article?</span><span class="lnk">Help center ›</span><span class="mk g" style="left:-12px;top:4px">3</span></div>
+  </div>
+</div>
+<div style="display:flex;gap:22px">
+<div class="win" style="width:400px;height:300px">
+  <div class="drawer m" style="width:100%;border-left:0"><span class="mk g" style="right:8px;top:50px">4</span>
+    <div class="dh"><span class="ttl">Help center</span><span class="ib">↗</span><span class="ib">✕</span></div>
+    <div class="db">
+      <div style="font-size:11.5px;color:var(--text-3)">Machines &amp; engines</div>
+      <div style="font-weight:600;font-size:15px;margin:2px 0 8px">A machine shows Offline</div>
+      <div class="msg-a" style="color:var(--text-2)">Orbit marks a machine Offline when its runner has not checked in for 90 seconds…</div>
+    </div>
+    <div class="df"><span>Still not sure what to do?</span><span class="gpill" style="height:24px">✦ Ask Beacon about this</span></div>
+  </div>
+</div>
+<div class="win" style="width:400px;height:300px">
+  <div class="drawer" style="width:100%;border-left:0">
+    <div class="dh"><span class="ttl">Help center</span><span class="ib">↗</span><span class="ib">✕</span></div>
+    <div class="db">
+      <div class="search focus">⌕ machine keeps sleeping</div>
+      <div class="lh">NO ARTICLES MATCH</div>
+      <div class="art hover m"><span class="ai" style="background:#f1edff;color:#7b61ff">✦</span><div><div class="t">Ask Beacon "machine keeps sleeping"</div><div class="s">It reads the articles and your account, and answers.</div></div><span class="mk g" style="right:-8px;top:-8px">5</span></div>
+    </div>
+  </div>
+</div>
+</div>
+</div>
+<div class="side">
+<div class="it"><span class="n g">1</span><div><b>Its own panel, its own name and mark.</b> New conversation (＋), past conversations (◷), close. No Articles tab: the Help center's drawer no longer has an Ask tab either.</div></div>
+<div class="it"><span class="n g">2</span><div><b>It introduces itself by what it does:</b> set things up with you, work out what went wrong, read-only until you approve. A name, not a character: no avatar face, no small talk.</div></div>
+<div class="it"><span class="n g">3</span><div><b>Guide → docs.</b> Answers cite articles, which open in the Help center; the panel's foot links there too.</div></div>
+<div class="it"><span class="n g">4</span><div><b>Docs → guide.</b> Every article ends with "Ask Beacon about this", which opens the guide holding the article.</div></div>
+<div class="it"><span class="n g">5</span><div>A Help center search with no match offers the guide with the same words.</div></div>
+<div class="it"><span class="n">!</span><div>Every Why? (board 01), alert (board 03 ③) and stuck setup step (board 03 ④) opens this panel, not the Help center. The account menu's <b>Help center</b> row stays docs only.</div></div>
+</div></div></div>
+
+<!-- ============ 5 compare and names ============ -->
+<div class="part"><div class="part-h"><span class="no">5</span><h2>Side by side, and the name</h2><small>the name is the owner's choice; Beacon is only a working name</small></div>
+<table class="cmp">
+<tr><th></th><th>A · Sidebar row</th><th>B · Beside the avatar</th><th>C · Top right of the page</th></tr>
+<tr><td class="k">Found without being told</td><td class="y">Best: a labelled row</td><td class="mid">After a hover</td><td class="y">Good on pages; missing in busy headers</td></tr>
+<tr><td class="k">On every screen, collapsed rail included</td><td class="y">Yes, as an icon</td><td class="y">Yes</td><td class="no">No: each header decides</td></tr>
+<tr><td class="k">Cost to the layout</td><td class="mid">One sidebar row</td><td class="mid">A footer control again</td><td class="no">Room in every header</td></tr>
+<tr><td class="k">Reads as</td><td>A place, like Wiki</td><td>A tool</td><td>An action on this page</td></tr>
+<tr><td class="k">Phone equivalent (after Q7)</td><td>A row in the drawer</td><td>A button in the drawer's foot</td><td>A toolbar button per screen</td></tr>
+</table>
+<div class="lh" style="margin-top:20px">NAME CANDIDATES · short, Orbit's own, not another company's product</div>
+<div class="cands">
+  <div class="cand chosen"><div class="h"><span class="mark">✦</span>Beacon</div><div class="s">A light that shows the way in. Guides, doesn't drive.</div><div class="r">Working name on this board</div></div>
+  <div class="cand"><div class="h"><span class="mark">✦</span>Compass</div><div class="s">Points the direction; plain and calm.</div><div class="r">Common word, less distinctive</div></div>
+  <div class="cand"><div class="h"><span class="mark">✦</span>Tower</div><div class="s">Mission-control tower for things in orbit.</div><div class="r">Fits the Orbit theme; sounds a little cold</div></div>
+  <div class="cand"><div class="h"><span class="mark">✦</span>Relay</div><div class="s">Passes what's wrong to you and the fix back.</div><div class="r">Less obviously a guide</div></div>
+  <div class="cand"><div class="h"><span class="mark">✦</span>Orbit Guide</div><div class="s">No new name to learn.</div><div class="r">Not a name of its own</div></div>
+</div>
+<p style="color:var(--text-2);font-size:12.5px;margin-top:10px">Before a name ships, check it isn't another product's in this space.</p>
+</div>
+
+</div></body></html>
