@@ -6,6 +6,8 @@ import (
 	"path/filepath"
 	"strings"
 	"testing"
+	"time"
+	"unicode/utf8"
 )
 
 type googleProbeRecording struct {
@@ -178,4 +180,36 @@ func TestExtractAntigravityGoogleError(t *testing.T) {
 			t.Fatalf("errorText = %q, want %q", o.errorText, want)
 		}
 	})
+}
+
+// agy's errors that mean the machine did not reach Google, and ones that are Google's own answer.
+func TestAgyProblemLooksNetwork(t *testing.T) {
+	for problem, want := range map[string]bool{
+		// A MacBook that could not reach Google, 2026-12-16.
+		`Eligibility check failed: Post "https://daily-cloudcode-pa.googleapis.com/v1internal:loadCodeAssist": EOF`: true,
+		`Post "https://oauth2.googleapis.com/token": dial tcp 142.250.0.1:443: connect: connection refused`:         true,
+		`Post "https://oauth2.googleapis.com/token": dial tcp: lookup oauth2.googleapis.com: no such host`:          true,
+		`Post "https://oauth2.googleapis.com/token": proxyconnect tcp: dial tcp 127.0.0.1:7890: i/o timeout`:        true,
+		"agy did not answer /usage in time":                                                   false,
+		"Antigravity is not available in your region":                                         false,
+		"Individual quota reached. Please upgrade your subscription to increase your limits.": false,
+	} {
+		if got := agyProblemLooksNetwork(problem); got != want {
+			t.Errorf("agyProblemLooksNetwork(%q) = %v, want %v", problem, got, want)
+		}
+	}
+}
+
+// A failed read reports agy's first line, cut to planUsageReadErrorMax, and no buckets.
+func TestAntigravityUsageReadError(t *testing.T) {
+	tried := time.Date(2026, 12, 16, 12, 30, 0, 0, time.FixedZone("CST", 8*3600))
+	usage := antigravityUsageReadError("  first line\nsecond line", true, tried)
+	if usage.Provider != providerAntigravity || len(usage.Buckets) != 0 || usage.ReadError == nil ||
+		usage.ReadError.Message != "first line" || !usage.ReadError.Network || usage.ReadError.At != "2026-12-16T04:30:00Z" {
+		t.Fatalf("read error = %+v %+v", usage, usage.ReadError)
+	}
+	long := antigravityUsageReadError(strings.Repeat("é", planUsageReadErrorMax), false, tried).ReadError.Message
+	if !strings.HasSuffix(long, "…") || len(long) > planUsageReadErrorMax+len("…") || !utf8.ValidString(long) {
+		t.Fatalf("long message not cut cleanly: %d bytes", len(long))
+	}
 }

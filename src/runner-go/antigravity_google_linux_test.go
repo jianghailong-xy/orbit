@@ -184,8 +184,8 @@ func TestAntigravityGoogleProbeNetworkFailureIsUnknown(t *testing.T) {
 			}, lines...)
 			ctx, cancel := context.WithTimeout(context.Background(), 5*time.Second)
 			defer cancel()
-			if result := probeAntigravityGoogle(ctx, bin, nil); result.auth != authUnknown || result.usage != nil {
-				t.Fatalf("network failure probe = %+v, want unknown without quota", result)
+			if result := probeAntigravityGoogle(ctx, bin, nil); result.auth != authUnknown || !unreadQuota(result.usage, true) {
+				t.Fatalf("network failure probe = %+v, want unknown with a network read error and no quota", result)
 			}
 		})
 	}
@@ -222,7 +222,9 @@ func TestAntigravityGoogleProbeReadsHowTheCheckEnded(t *testing.T) {
 			}, lines...)
 			ctx, cancel := context.WithTimeout(context.Background(), 5*time.Second)
 			defer cancel()
-			if result := probeAntigravityGoogle(ctx, bin, nil); result.auth != want || result.usage != nil {
+			result := probeAntigravityGoogle(ctx, bin, nil)
+			// Signed out carries nothing; a check that ended without Google's answer carries why, and no quota.
+			if result.auth != want || (want == authNo && result.usage != nil) || (want == authUnknown && !unreadQuota(result.usage, true)) {
 				t.Fatalf("probe = %+v, want %s without quota", result, authWord(want))
 			}
 		})
@@ -271,8 +273,8 @@ func realAgyProbeBehindClosedPort(t *testing.T, path string, listener net.Listen
 	if ctx.Err() != nil {
 		t.Fatal("real agy proxy refused probe did not finish:", ctx.Err())
 	}
-	if result.auth != authUnknown || result.usage != nil {
-		t.Fatalf("real agy proxy refused probe = %+v, want unknown without quota", result)
+	if result.auth != authUnknown || !unreadQuota(result.usage, true) {
+		t.Fatalf("real agy proxy refused probe = %+v, want unknown with a network read error and no quota", result)
 	}
 }
 
@@ -317,7 +319,18 @@ func TestAntigravityGoogleProbeTimeout(t *testing.T) {
 	bin := writeFakeBin(t, t.TempDir(), "agy", "sleep 30")
 	ctx, cancel := context.WithTimeout(context.Background(), 100*time.Millisecond)
 	defer cancel()
-	if result := probeAntigravityGoogle(ctx, bin, nil); result.auth != authUnknown || result.usage != nil {
-		t.Fatalf("timeout must stay unknown: %+v", result)
+	result := probeAntigravityGoogle(ctx, bin, nil)
+	if result.auth != authUnknown || !unreadQuota(result.usage, true) || result.usage.ReadError.Message != "agy did not answer /usage in time" {
+		t.Fatalf("timeout must stay unknown, saying agy did not answer: %+v", result)
 	}
+}
+
+// unreadQuota is whether usage is the report of a /usage read that ended without an answer: no
+// buckets, and agy's reason with its network reading and the time it was tried.
+func unreadQuota(usage *PlanUsage, network bool) bool {
+	if usage == nil || len(usage.Buckets) != 0 || usage.ReadError == nil {
+		return false
+	}
+	_, err := time.Parse(time.RFC3339, usage.ReadError.At)
+	return usage.ReadError.Message != "" && usage.ReadError.Network == network && err == nil
 }
