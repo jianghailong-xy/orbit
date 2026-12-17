@@ -155,8 +155,8 @@ final class SendingBubbleTests: XCTestCase {
     func testTheBubbleDrawsSendingDimmedAndNoDotsRunUnderIt() throws {
         let bubble = try source("src/macos/OrbitApp/Sources/OrbitApp/Views/Console/MessageBubbles.swift")
         XCTAssertTrue(bubble.contains("Text(UserBubble.sendingLabel)"))
-        XCTAssertEqual(bubble.components(separatedBy: ".opacity(bubble.strength)").count - 1, 3,
-                       "the pictures, the files and the words")
+        XCTAssertEqual(bubble.components(separatedBy: ".opacity(bubble.strength)").count - 1, 4,
+                       "the pictures, the videos, the files and the words")
         let console = try source("src/macos/OrbitApp/Sources/OrbitApp/ConsoleModel.swift")
         XCTAssertTrue(console.contains("guard !state.tailIsSending else { return false }"))
     }
