@@ -71,7 +71,15 @@ describe('Pi engine in Web UI helpers', () => {
     expect(piEngine?.label).toBe('Pi');
     // Pi's own mark (providerGlyphs.ts `pi`), not the neutral letter tile.
     expect(piEngine?.glyphKey).toBe('pi');
-    expect(piEngine?.provider?.slug).toBe('pi');
+    // Pi lands on an API key before its own config, which a runner rarely has set up.
+    expect(piEngine?.provider?.slug).toBe('deepseek');
+
+    // With no key that runs Pi, it lands on its own config.
+    const keyless = engineChoices({ configured: [cursorKey], modelCatalog: {} }).find((e) => e.slug === AgentProvider.PI);
+    expect(keyless?.provider?.slug).toBe('pi');
+    // A pick made earlier still wins.
+    const picked = engineChoices({ configured: [deepseekKey], modelCatalog: {} }, [{ engine: 'pi', provider: 'pi' }]);
+    expect(picked.find((e) => e.slug === AgentProvider.PI)?.provider?.slug).toBe('pi');
   });
 
   it('uses runner-reported Pi catalog for built-in pi and key vendor catalog for BYOK keys', () => {
