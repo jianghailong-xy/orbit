@@ -36,8 +36,8 @@ Measured in `bgj_ef2ceb04041d`, `bgj_16202be9de31`, `bgj_1dd60d9f41ea`, `bgj_407
 | Tarball URL | `https://registry.npmjs.org/@earendil-works/pi-coding-agent/-/pi-coding-agent-1.9.1.tgz` |
 | Tarball SRI (`dist.integrity`) | `sha512-IAzHs+gTRro5W8vYKXeiP2MX6XgfjcTdTO/bflQQRRdlYz5j3cQHAS1wpJne1/kBCOyTxnGMxqmk5DpQHZkmLw==` |
 | Tarball `shasum` / size | `c6fd37caed21aeeba7b13591f0f56ccfe6f5ec93` / 1,355 files, 25,354,951 bytes unpacked |
-| Pinned `package.json` SHA-256 | `776bdbf85fd016ddc75d9bc60637f8e25247e4ad5a7f8e4e3092e1b690a05838` |
-| Pinned `package-lock.json` SHA-256 | `c4c49b18367f05d075886160bd4a5e8b0cfc436d1a186514e99a110579cd1d2e` (121 locked packages) |
+| Pinned `package.json` SHA-256 | `ebf4ecb9991bfa2a961fc52d653e005e1b8a54975279bc7c4ec13e38c5b13741` |
+| Pinned `package-lock.json` SHA-256 | `46a29301bf50ad268818173b7449dff8314f88fea6bc253518450993952b1dc8` (121 locked packages) |
 | CLI binary entry (`bin.pi`) | `dist/bundle/cli.js` (also exports `./rpc-entry` → `dist/bundle/rpc-entry.js`) |
 | `pi --version` output | `1.9.1` (exact semver line, exit code 0) |
 
@@ -49,6 +49,10 @@ Pinned minimal `package.json` (matches Orbit's `dsh-install/package.json` patter
   "private": true,
   "dependencies": {
     "@earendil-works/pi-coding-agent": "1.9.1"
+  },
+  "overrides": {
+    "minimatch": "11.0.10",
+    "semver": "7.8.6"
   }
 }
 ```

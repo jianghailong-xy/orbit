@@ -367,14 +367,17 @@ describe('the Sandboxes row, a sandbox waiting for room', () => {
     expect(since(waiting.queuedAt!)).toMatch(/^\d\d:\d\d$/);
   });
 
-  it('counts a waiting one apart from the running in the folded header, and keeps the spinner as it was', async () => {
+  it('counts a waiting one apart from the running in the folded header, spinning only while one runs', async () => {
     const head = () => container.querySelector<HTMLElement>('.bg-tray-row')!;
     const shows = async (list: SandboxView[]) => {
       vi.mocked(listSandboxes).mockResolvedValue(list);
       act(() => root.unmount());
       root = createRoot(container);
       await mount(queueSession);
-      expect(head().querySelector('.chat-tool-status.running')).not.toBeNull();
+      const runs = list.some((row) => !['QUEUED', 'STOPPED', 'CANCELLED', 'FAILED', 'PURGED'].includes(row.state));
+      // With only queued ones, the session list's Queued clock instead of the spinner.
+      expect(head().querySelector('.chat-tool-status.running') !== null).toBe(runs);
+      expect(head().querySelector('.chat-tool-status.queued') !== null).toBe(!runs);
       const count = head().querySelector('.bg-tray-count')?.textContent;
       expect(head().querySelector('.wt-expand')?.getAttribute('aria-label')).toBe(`Sandboxes, ${count}`);
       return count;

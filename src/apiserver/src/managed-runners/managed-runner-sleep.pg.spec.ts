@@ -36,6 +36,11 @@
  *  (12) an owner's sleep drains only on a report the instance sent after the request: an idle report
  *       from before it (the walk's, sent just before a drive write began) keeps the runner READY, and
  *       so does a busy one after it; the first idle one after it drains.
+ *  (13) the runner's own upkeep (a dedupe pass, `maintenance`) that starts inside the drain window — after
+ *       the drain began, before the instance saw the request (production, 2026-12-17) — neither calls the
+ *       owner's sleep off nor keeps the acceptance from being taken; a turn, a background job or a sandbox
+ *       in the same window still does. An owner's sleep asked during a pass drains; the idle interval's
+ *       sleep waits for the pass to end.
  *
  * Not destructive: every row belongs to a user this run creates.
  */
@@ -55,6 +60,7 @@ import {
   verifyCoordinatorPgIdentity,
 } from '../projects/coordinator-pg-test-safety';
 import { IDLE, managedRunnerWorld, type ManagedRunnerWorld } from '../test-support/managed-runner-world';
+import { parkedSandboxSession } from '../test-support/sandbox-world';
 import type { PersistentVolumeClaim, Pod, Secret } from './kube-client';
 import { managedRunnerInstanceClaimable } from './managed-runner-instance';
 import { bootstrapCredentialOf, managedPodName, managedSecretName } from './managed-runner-resources';
@@ -105,7 +111,7 @@ test('managed runner idle sleep and wake against a fake cluster', {
   }
 
   /** The idle interval passed, by the clock and by the instance's report. */
-  async function idleLongEnough(w: ManagedRunnerWorld, m: ManagedRunner, workload: Partial<typeof IDLE> = {}, opts: { sleep?: boolean; receivedAgoMs?: number } = {}) {
+  async function idleLongEnough(w: ManagedRunnerWorld, m: ManagedRunner, workload: Partial<typeof IDLE> & { maintenance?: number } = {}, opts: { sleep?: boolean; receivedAgoMs?: number } = {}) {
     w.advance(w.profile.lifecycle.idleSeconds * 1000 + 1_000);
     if (opts.receivedAgoMs) w.advance(-opts.receivedAgoMs);
     await w.heartbeat(m.runnerId, { idleSeconds: w.profile.lifecycle.idleSeconds + 1, ...workload }, { sleep: opts.sleep });
@@ -533,5 +539,77 @@ test('managed runner idle sleep and wake against a fake cluster', {
     await w.heartbeat(mapping.runnerId, { idleSeconds: 1 });
     assert.equal(await w.primary.reconcile(mapping.id), 'DRAINING');
     assert.equal((await state()).state, 'DRAINING');
+  });
+
+  await t.test('(13) a dedupe pass starting inside the drain window does not call the owner\'s sleep off; its users\' work still does', async () => {
+    const w = managedRunnerWorld(db);
+    /** The owner asks, the instance's next report (`first`) comes after the request, and the drain begins. */
+    const drained = async (name: string, first: Partial<typeof IDLE> & { maintenance?: number } = {}) => {
+      const { ownerId, mapping } = await w.readyRunner(name);
+      await w.service.sleep(ownerId, `sleep-${name}`, (await w.mappingOf(ownerId)).revision);
+      w.advance(1_000);
+      await w.heartbeat(mapping.runnerId, { idleSeconds: 20, ...first });
+      assert.equal(await w.primary.reconcile(mapping.id), 'DRAINING', `${name}: the owner's sleep drains`);
+      return { ownerId, mapping, draining: await w.mappingOf(ownerId) };
+    };
+    const calledOff = async (run: { ownerId: string; mapping: ManagedRunner }, why: string) => {
+      assert.equal(await w.primary.reconcile(run.mapping.id), 'READY', `${why} calls the drain off`);
+      const back = await w.mappingOf(run.ownerId);
+      assert.deepEqual([back.managementState, back.desiredState, back.stopRequestedAt], ['READY', 'RUNNING', null], why);
+    };
+
+    // As on 2026-12-17: drained on an idle report; the instance's next beat, before it has seen the request, starts a
+    // pass and says so.
+    const { ownerId, mapping, draining } = await drained('upkeep');
+    w.advance(30_000);
+    await w.heartbeat(mapping.runnerId, { idleSeconds: 50, maintenance: 1 });
+    for (let i = 0; i < 3; i += 1) {
+      assert.equal(await w.primary.reconcile(mapping.id), 'DRAINING', 'its own upkeep does not call the drain off');
+      w.advance(1_000);
+    }
+    // That beat's answer carries the request, and the instance accepts while its pass winds down: taken.
+    const requestedAt = draining.stopRequestedAt!.toISOString();
+    const accepted = await managedRunnerHeartbeat(prisma, instanceOf(draining), { ...IDLE, idleSeconds: 51, maintenance: 1, sleepReady: requestedAt }, w.now());
+    assert.deepEqual(accepted.sleep, { requestedAt, confirmed: true }, 'its acceptance is taken during the pass');
+    w.cluster.stopPod(managedPodName(mapping.runnerId));
+    const outcomes = [];
+    for (let i = 0; i < 6 && outcomes.at(-1) !== 'SLEEPING'; i += 1) outcomes.push(await w.primary.reconcile(mapping.id));
+    assert.equal(outcomes.at(-1), 'SLEEPING', outcomes.join(' → '));
+    assert.equal((await w.mappingOf(ownerId)).generation, 2);
+
+    // Its users' work in the same window still calls the drain off, pass or not.
+    for (const [name, why, workload] of [
+      ['upkeep-turn', 'a turn', { activeTurns: 1, maintenance: 1 }],
+      ['upkeep-job', 'a background job', { backgroundJobs: 1, maintenance: 1 }],
+      ['upkeep-operation', 'a heartbeat-delivered operation', { operations: 1, maintenance: 1 }],
+    ] as const) {
+      const run = await drained(name);
+      w.advance(30_000);
+      await w.heartbeat(run.mapping.runnerId, workload);
+      const refused = await managedRunnerHeartbeat(prisma, instanceOf(run.draining), { ...IDLE, ...workload, sleepReady: run.draining.stopRequestedAt!.toISOString() }, w.now());
+      assert.equal(refused.sleep?.confirmed, undefined, `${why}: its acceptance is not taken`);
+      await calledOff(run, why);
+    }
+    const sandboxed = await drained('upkeep-sandbox');
+    const id = randomUUID();
+    await db.managedSandbox.create({
+      data: {
+        id, accountId: sandboxed.ownerId, runsForSessionId: await parkedSandboxSession(db, sandboxed.ownerId, sandboxed.mapping.runnerId),
+        deploymentId: 'sleep-spec', imageRef: 'postgres:17', pvcName: `sandbox-${id}`, cpu: 1000, memoryMiB: 4096, diskGiB: 10,
+        state: 'RUNNING', reservedCpu: 1000, reservedMemoryMiB: 4096, reservedEphemeralMiB: 1024, reservedPods: 1, reservedAttachments: 1, reservedDiskGiB: 10,
+      },
+    });
+    w.advance(30_000);
+    await w.heartbeat(sandboxed.mapping.runnerId, { idleSeconds: 50, maintenance: 1 });
+    await calledOff(sandboxed, 'a sandbox running for one of its sessions');
+
+    // An owner's sleep asked during a pass drains; the instance stops the pass once it accepts.
+    await drained('upkeep-asked-during', { maintenance: 1 });
+    // Unasked, the idle interval's sleep waits for the pass to end.
+    const idle = await w.readyRunner('upkeep-idle');
+    await idleLongEnough(w, idle.mapping, { maintenance: 1 });
+    assert.equal(await w.primary.reconcile(idle.mapping.id), 'READY', 'the idle interval\'s sleep waits for a pass');
+    await idleLongEnough(w, idle.mapping);
+    assert.equal(await w.primary.reconcile(idle.mapping.id), 'DRAINING');
   });
 });

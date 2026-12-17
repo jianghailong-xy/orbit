@@ -47,7 +47,9 @@ final class TranslationWiringTests: XCTestCase {
         XCTAssertTrue(bubbles.contains("SessionTranslation.replyEnglish(bubble.displayText, bubble.translation,"))
         // "Hide original" (docs/mocks/translation-hide-original): each bubble hides its own original.
         XCTAssertEqual(bubbles.components(separatedBy: "case .hideOriginal: originalHidden.toggle()").count - 1, 2)
-        XCTAssertTrue(bubbles.contains("SessionTranslation.replyPairs(bubble.displayText, bubble.translation, bilingual: bilingual && !originalHidden)"))
+        XCTAssertTrue(bubbles.contains("SessionTranslation.replyPairs(bubble.displayText, bubble.translation, bilingual: bothShown)"))
+        // "Hide translation" (docs/mocks/translation-original-only): the flip, drawing the reply's whole original.
+        XCTAssertTrue(bubbles.contains("private var bothShown: Bool { bilingual && !originalHidden && !flipped }"))
         XCTAssertTrue(bubbles.contains("BilingualEnglishView(english: english, agentLanguage: agentLanguage, collapsible: true, tail: tail)"))
         // A reply whose blocks pair is drawn block by block, its originals under them (03-interleaved.png).
         XCTAssertTrue(bubbles.contains("if bubble.isFinalized, let pairs {"))
@@ -63,7 +65,9 @@ final class TranslationWiringTests: XCTestCase {
         XCTAssertTrue(views.contains("interpretedSyntax: .inlineOnlyPreservingWhitespace"))
         // "Translated · Hide original" ends the reply's last line (docs/mocks/translation-bilingual-hover):
         // shown on hover (macOS) or after a tap (iOS), and always once the original is hidden.
-        XCTAssertTrue(bubbles.contains("url: Self.hideOriginalURL, shown: hovering || revealed || originalHidden)"))
+        XCTAssertTrue(bubbles.contains("url: Self.hideOriginalURL, shown: hovering || revealed || originalHidden,"))
+        XCTAssertTrue(bubbles.contains("extra: originalHidden ? nil : .init(action: TranslationCopy.hideTranslation, url: Self.flipURL))"))
+        XCTAssertTrue(bubbles.contains("return MarkdownTail(lead: TranslationCopy.original, action: TranslationCopy.showBoth,\n                                url: Self.flipURL, shown: true)"))
         XCTAssertTrue(bubbles.contains(".simultaneousGesture(TapGesture().onEnded { if bilingual { revealed.toggle() } })"))
         XCTAssertTrue(bubbles.contains("} else if url == Self.hideOriginalURL {\n                originalHidden.toggle()"))
         XCTAssertTrue(views.contains("(Text(BilingualEnglishView.inline(original)) + (last ? tail?.text ?? Text(\"\") : Text(\"\")))"))

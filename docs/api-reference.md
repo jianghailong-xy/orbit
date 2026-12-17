@@ -465,8 +465,6 @@ answers one page of the list as top-level entries, with an ETag answered `304` w
 | `DELETE` | `/api/runners/:id` | path `id` | `RunnersController.remove` |
 | `GET` | `/api/runners/:id` | path `id` | `RunnersController.get` |
 | `PATCH` | `/api/runners/:id` | body `UpdateRunnerDto`; path `id` | `RunnersController.update` |
-| `GET` | `/api/runners/:id/abandoned-checkouts` | path `id` | `RunnersController.abandonedCheckouts` |
-| `GET` | `/api/runners/:id/abandoned-checkouts/:sessionId` | path `id`, `sessionId` | `RunnersController.abandonedCheckoutDiff` |
 | `DELETE` | `/api/runners/:id/accounts/:engine/:account` | path `account`, `engine`, `id` | `RunnersController.removeAccount` |
 | `PATCH` | `/api/runners/:id/accounts/:engine/:account` | body `RenameAccountDto`; path `account`, `engine`, `id` | `RunnersController.renameAccount` |
 | `POST` | `/api/runners/:id/accounts/:engine/:account/pause` | body `PauseAccountDto`; path `account`, `engine`, `id` | `RunnersController.pauseAccount` |
@@ -563,7 +561,6 @@ answers one page of the list as top-level entries, with an ETag answered `304` w
 | `GET` | `/api/sessions/:id/background` | path `id` | `SessionsController.backgroundShells` |
 | `POST` | `/api/sessions/:id/background/jobs/:jobId/stop` | path `id`, `jobId` | `SessionsController.stopBackgroundJob` |
 | `GET` | `/api/sessions/:id/background/jobs/:jobId/tail` | path `id`, `jobId`; query `lines` | `SessionsController.backgroundJobTail` |
-| `POST` | `/api/sessions/:id/checkout/discard` | path `id` | `SessionsController.discardCheckout` |
 | `POST` | `/api/sessions/:id/commit` | path `id` | `SessionsController.commitWorktree` |
 | `GET` | `/api/sessions/:id/compact` | path `id` | `SessionsController.getCompact` |
 | `POST` | `/api/sessions/:id/complete` | body `Object`; path `id` | `SessionsController.complete` |
@@ -839,7 +836,6 @@ answers one page of the list as top-level entries, with an ETag answered `304` w
 
 | Method | Path | Request | Handler |
 | --- | --- | --- | --- |
-| `POST` | `/api/runner/abandoned-checkouts` | body `Object` | `RunnerApiController.abandonedCheckouts` |
 | `POST` | `/api/runner/account-remove-result` | body `Object` | `RunnerApiController.accountRemoveResult` |
 | `GET` | `/api/runner/agents` | — | `RunnerAgentsController.listWorkspaces` |
 | `POST` | `/api/runner/agents` | body `Object` | `RunnerAgentsController.createWorkspace` |

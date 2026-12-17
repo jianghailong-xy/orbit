@@ -55,6 +55,8 @@ type lcControlPlane struct {
 	violations   []string
 	changed      chan struct{}
 	srv          *httptest.Server
+	// events is Orbit's stored record of the session, which the runner reads for a handoff (fetchStoredEvents).
+	events []StoredEvent
 }
 
 func newLCControlPlane(t *testing.T) *lcControlPlane {
@@ -107,6 +109,17 @@ func (cp *lcControlPlane) serve(w http.ResponseWriter, r *http.Request) {
 		_, _ = w.Write([]byte(`{}`))
 	case strings.HasSuffix(r.URL.Path, "/diff"):
 		_, _ = w.Write([]byte(`{}`))
+	case strings.HasSuffix(r.URL.Path, "/events") && r.Method == http.MethodGet:
+		after, _ := strconv.Atoi(r.URL.Query().Get("after"))
+		page := StoredEventsResponse{Events: []StoredEvent{}}
+		cp.mu.Lock()
+		for _, e := range cp.events {
+			if e.Seq > after {
+				page.Events = append(page.Events, e)
+			}
+		}
+		cp.mu.Unlock()
+		_ = json.NewEncoder(w).Encode(page)
 	default:
 		http.NotFound(w, r)
 	}

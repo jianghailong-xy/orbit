@@ -462,7 +462,7 @@ final class OrbitHoverPopoverController {
     func isPointerInHoverZone(id: UUID) -> Bool {
         let mouse = mouseLocationProvider()
         if let anchor = entries[id]?.anchor, let window = anchor.window, !anchor.visibleRect.isEmpty {
-            let anchorScreen = window.convertToScreen(anchor.convert(anchor.visibleRect, to: nil))
+            let anchorScreen = window.convertToScreen(anchor.convert(anchor.visibleBounds, to: nil))
                 .insetBy(dx: -2, dy: -2)
             if anchorScreen.contains(mouse) {
                 return true
@@ -511,6 +511,23 @@ final class OrbitHoverPopoverController {
             containerRect: containerRect
         )
 
+        // The panel's shadow margin stops at the anchor's edge. Hanging over the footer, its faint
+        // shadow pixels took the pointer from the pills under it: over Plan usage with Context open,
+        // the pointer was in Context's panel, so the two closed and opened each other in turn.
+        let callout = placement.calloutRect
+        let insetBottom = placement.side == .top
+            ? min(OrbitTooltipMetrics.shadowInsetBottom, max(0, callout.minY - anchorInScreen.maxY))
+            : OrbitTooltipMetrics.shadowInsetBottom
+        let insetTop = placement.side == .bottom
+            ? min(OrbitTooltipMetrics.shadowInsetTop, max(0, anchorInScreen.minY - callout.maxY))
+            : OrbitTooltipMetrics.shadowInsetTop
+        let panelRect = NSRect(
+            x: placement.panelRect.minX,
+            y: callout.minY - insetBottom,
+            width: placement.panelRect.width,
+            height: callout.height + insetTop + insetBottom
+        )
+
         let surface = AnyView(
             OrbitHoverPopoverSurface(
                 bodySize: placement.bubbleRect.size,
@@ -520,34 +537,35 @@ final class OrbitHoverPopoverController {
             ) {
                 rawContent
             }
-            .padding(.top, OrbitTooltipMetrics.shadowInsetTop)
-            .padding(.bottom, OrbitTooltipMetrics.shadowInsetBottom)
+            .padding(.top, insetTop)
+            .padding(.bottom, insetBottom)
             .padding(.horizontal, OrbitTooltipMetrics.shadowInsetHorizontal)
         )
 
         let calloutBounds = NSRect(
             x: OrbitTooltipMetrics.shadowInsetHorizontal,
-            y: OrbitTooltipMetrics.shadowInsetBottom,
-            width: placement.calloutRect.width,
-            height: placement.calloutRect.height
+            y: insetBottom,
+            width: callout.width,
+            height: callout.height
         )
-        let panelBounds = NSRect(origin: .zero, size: placement.panelRect.size)
+        let panelBounds = NSRect(origin: .zero, size: panelRect.size)
         let gap = OrbitTooltipMetrics.sideGap
         var bridgeBounds: NSRect
         switch placement.side {
         case .top:
+            let bridgeY = max(0, calloutBounds.minY - gap)
             bridgeBounds = NSRect(
                 x: calloutBounds.minX,
-                y: max(0, calloutBounds.minY - gap),
+                y: bridgeY,
                 width: calloutBounds.width,
-                height: calloutBounds.height + gap
+                height: calloutBounds.maxY - bridgeY
             )
         case .bottom:
             bridgeBounds = NSRect(
                 x: calloutBounds.minX,
                 y: calloutBounds.minY,
                 width: calloutBounds.width,
-                height: calloutBounds.height + gap
+                height: min(calloutBounds.height + gap, panelBounds.height - calloutBounds.minY)
             )
         case .leading:
             bridgeBounds = NSRect(
@@ -567,8 +585,8 @@ final class OrbitHoverPopoverController {
         // Include any overlap of the anchor pill inside the panel bounds so pointer movement across
         // the pill's top shadow overlap stays continuously tracked without firing a false exit.
         let anchorInPanel = NSRect(
-            x: anchorInScreen.minX - placement.panelRect.minX,
-            y: anchorInScreen.minY - placement.panelRect.minY,
+            x: anchorInScreen.minX - panelRect.minX,
+            y: anchorInScreen.minY - panelRect.minY,
             width: anchorInScreen.width,
             height: anchorInScreen.height
         ).intersection(panelBounds)
@@ -583,8 +601,8 @@ final class OrbitHoverPopoverController {
                 containerView.appearance = window.effectiveAppearance
             }
             containerView.update(rootView: surface, calloutBounds: calloutBounds, bridgeBounds: bridgeBounds)
-            if existing.frame != placement.panelRect {
-                existing.setFrame(placement.panelRect, display: true)
+            if existing.frame != panelRect {
+                existing.setFrame(panelRect, display: true)
             }
             if bringToFront {
                 existing.orderFront(nil)
@@ -603,7 +621,7 @@ final class OrbitHoverPopoverController {
             }
 
             let newPanel = OrbitHoverPopoverPanel(
-                contentRect: placement.panelRect,
+                contentRect: panelRect,
                 styleMask: [.borderless, .nonactivatingPanel],
                 backing: .buffered,
                 defer: false
@@ -629,7 +647,7 @@ final class OrbitHoverPopoverController {
         guard let window = anchor.window, window.isKeyWindow, !anchor.isHiddenOrHasHiddenAncestor else {
             return false
         }
-        let visible = anchor.visibleRect
+        let visible = anchor.visibleBounds
         guard !visible.isEmpty else { return false }
         let screenRect = window.convertToScreen(anchor.convert(visible, to: nil))
         return screenRect.contains(mouseLocationProvider())
@@ -649,7 +667,7 @@ final class OrbitHoverPopoverController {
                     for (otherID, other) in self.entries where otherID != id {
                         if let anchor = other.anchor, let win = anchor.window,
                            win === parentWindow, !anchor.visibleRect.isEmpty {
-                            let rect = win.convertToScreen(anchor.convert(anchor.visibleRect, to: nil))
+                            let rect = win.convertToScreen(anchor.convert(anchor.visibleBounds, to: nil))
                             if rect.contains(mouse) {
                                 self.showImmediately(id: otherID, pinned: false, animated: false)
                                 return event
@@ -793,6 +811,13 @@ private struct OrbitHoverPopoverAnchorRepresentable: NSViewRepresentable {
 
 /// Hit-test-transparent anchor placed behind a hover-popover trigger to supply exact screen geometry
 /// and track mouse enter/exit via `NSTrackingArea`.
+private extension NSView {
+    /// The part of the view on screen. `visibleRect` alone can be the whole window for an anchor
+    /// SwiftUI hosts (measured on the Mac): read as the pill, it put the pointer on Plan usage and
+    /// Context at once, and every mouse move swapped one popover for the other.
+    var visibleBounds: NSRect { visibleRect.intersection(bounds) }
+}
+
 final class OrbitHoverPopoverAnchorView: NSView {
     let popoverID: UUID
     private var trackingArea: NSTrackingArea?
@@ -809,10 +834,11 @@ final class OrbitHoverPopoverAnchorView: NSView {
 
     override func updateTrackingAreas() {
         super.updateTrackingAreas()
-        guard trackingArea == nil else { return }
+        // Over the pill's own bounds, rebuilt as they change, not `.inVisibleRect` (see visibleBounds).
+        if let trackingArea { removeTrackingArea(trackingArea) }
         let area = NSTrackingArea(
-            rect: .zero,
-            options: [.mouseEnteredAndExited, .activeInKeyWindow, .inVisibleRect],
+            rect: visibleBounds,
+            options: [.mouseEnteredAndExited, .activeInKeyWindow],
             owner: self,
             userInfo: nil
         )

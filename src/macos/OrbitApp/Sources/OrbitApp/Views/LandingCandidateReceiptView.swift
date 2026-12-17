@@ -1969,6 +1969,7 @@ extension LandingCandidateReceiptView {
                 .controlSize(.small)
                 .disabled(acting)
                 .accessibilityIdentifier("landing-candidate-decline")
+                .fixedSize()
         }
         if buttons.contains(.clearInjection), let onClearInjection {
             Button(OwnerReviewLandingCopy.letAgentsContinue, action: onClearInjection)
@@ -1976,6 +1977,7 @@ extension LandingCandidateReceiptView {
                 .controlSize(.small)
                 .disabled(acting)
                 .accessibilityIdentifier("landing-candidate-clear-injection")
+                .fixedSize()
         }
         if candidate.approvalQueued {
             Label(OwnerReviewLandingCopy.approvedWaitsForLine, systemImage: "checkmark")
@@ -1990,6 +1992,7 @@ extension LandingCandidateReceiptView {
                 .controlSize(.small)
                 .disabled(acting || candidate.candidateTreeSha == nil)
                 .accessibilityIdentifier("landing-candidate-approve")
+                .fixedSize()
         }
     }
 
@@ -2022,7 +2025,7 @@ extension LandingCandidateReceiptView {
                     .foregroundStyle(.red)
                     .fixedSize(horizontal: false, vertical: true)
             }
-            reviewFooter(mode)
+            reviewFooter(mode, compact: compact)
         }
         .padding(compact ? 12 : 14)
         .accessibilityIdentifier("landing-review-\(mode)")
@@ -2317,7 +2320,7 @@ extension LandingCandidateReceiptView {
 
     /// Q2: while the coordinator holds it, "Decide myself ›" sits quiet and grey on the right and swaps the bar to
     /// Decline… / Merge into main; a question leaves only the seal (its Answer is above); E offers the doors.
-    private func reviewFooter(_ mode: OwnerReviewMode) -> some View {
+    private func reviewFooter(_ mode: OwnerReviewMode, compact: Bool) -> some View {
         HStack(spacing: 10) {
             if mode == .coordinator && !decideMyself {
                 Text(OwnerReviewLandingCopy.nothingToDoYet)
@@ -2333,9 +2336,21 @@ extension LandingCandidateReceiptView {
                 .foregroundStyle(.secondary)
                 .accessibilityIdentifier("landing-decide-myself")
             } else {
-                verifiedSeal
-                Spacer(minLength: 8)
-                if mode != .question { ownerButtons }
+                // The iPhone card is too narrow for the seal and both buttons on one line: rather than squeezing them
+                // (seal and Decline… truncated, Merge into main wrapped onto two lines), the seal takes its own line.
+                if compact {
+                    VStack(alignment: .trailing, spacing: 8) {
+                        verifiedSeal
+                            .frame(maxWidth: .infinity, alignment: .leading)
+                        if mode != .question {
+                            HStack(spacing: 10) { ownerButtons }
+                        }
+                    }
+                } else {
+                    verifiedSeal
+                    Spacer(minLength: 8)
+                    if mode != .question { ownerButtons }
+                }
             }
         }
     }

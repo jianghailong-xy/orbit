@@ -75,12 +75,33 @@ class ReadingTypographyShotsDeviceTest {
         2. **工具修复：**`dorado task rerun` 新增 `--yes` 确认门，已加 `importer debug --yes` 透传（默认关闭，需人工确认）—— commit `40a5bd51`，45 个相关单测通过。
     """.trimIndent()
 
+    private val tableMarkdown = """
+        ### 工作流作业结论
+
+        | 作业 | 结论 | 备注 |
+        | --- | --- | --- |
+        | 发布标识 | **成功** | |
+        | Android · 已签名发布 APK | **成功** | 构建顺利 (`44m13s`) |
+        | macOS · 已签名并公证的 DMG | **已取消** | 排队 15:56:14Z → 已取消 16:16:53Z（运行 0 个步骤） |
+        | iOS · TestFlight | **已取消** | 排队 15:56:14Z → 已取消 16:11:59Z（运行 0 个步骤） |
+        | 供应链 · 校验和、SBOM、来源证明 | **已跳过** | 被已取消的 macOS/iOS 作业阻塞 |
+        | 将 macOS 更新发布到 Cloudflare R2 | **已跳过** | 被已取消的 macOS/iOS 作业阻塞 |
+        | 发布 GitHub Release | **已跳过** | 被已取消的 macOS/iOS 作业阻塞 |
+
+        | Metric | Target | Notes |
+        | --- | :---: | ---: |
+        | Body | `16sp / 27sp` | `OrbitTheme.kt` |
+        | Bilingual | `13sp / 19.5sp` | `TranslationViews.kt` |
+    """.trimIndent()
+
     @Test fun renderTypographyShots() {
         compose.waitForIdle(); SystemClock.sleep(3_500)
         showBilingual(dark = false); capture("bilingual-light")
         showBilingual(dark = true); capture("bilingual-dark")
         showPureChinese(dark = false); capture("chinese-light")
         showPureChinese(dark = true); capture("chinese-dark")
+        showTable(dark = false); capture("table-light")
+        showTable(dark = true); capture("table-dark")
     }
 
     private fun showBilingual(dark: Boolean) {
@@ -117,6 +138,27 @@ class ReadingTypographyShotsDeviceTest {
                                 .testTag("typo-shot-root")
                         ) {
                             MarkdownText(source = pureChineseMarkdown, open = {})
+                        }
+                    }
+                }
+            }
+        }
+        compose.waitForIdle()
+    }
+
+    private fun showTable(dark: Boolean) {
+        compose.runOnUiThread {
+            compose.activity.setContent {
+                OrbitTheme(darkTheme = dark) {
+                    Surface(Modifier.fillMaxSize().safeDrawingPadding()) {
+                        Column(
+                            Modifier
+                                .fillMaxSize()
+                                .verticalScroll(rememberScrollState())
+                                .padding(horizontal = 16.dp, vertical = 14.dp)
+                                .testTag("typo-shot-root")
+                        ) {
+                            MarkdownText(source = tableMarkdown, open = {})
                         }
                     }
                 }

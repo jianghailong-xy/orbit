@@ -59,8 +59,9 @@ enum class NeedsYouGlyph {
 enum class ReaderSide { ABOVE, BELOW }
 
 /** One card waiting in the conversation on screen, and whether the reader answers it by replying (a question) or by
- * pressing a door (an exception that became theirs, a pause only they can lift). */
-data class BelowRow(val rowId: String, val isQuestion: Boolean)
+ * pressing a door (an exception that became theirs, a pause only they can lift). [glyph] is the capsule's mark when this row
+ * is the one a press goes to and it is neither: a landing waiting for Merge into main carries the merge's. */
+data class BelowRow(val rowId: String, val isQuestion: Boolean, val glyph: NeedsYouGlyph? = null)
 
 /** What is waiting in THIS conversation: how many, the row a press goes to, the bar's line, and the mark of the card a press
  * goes to (OrbitKit `WaitingBelow`). */
@@ -78,7 +79,7 @@ object NeedsYouLogic {
     fun below(rows: List<BelowRow>, side: ReaderSide?): WaitingBelow? {
         val first = rows.firstOrNull() ?: return null
         return WaitingBelow(rows.size, first.rowId, belowText(rows.size, rows.all { it.isQuestion }, side), side,
-            if (first.isQuestion) NeedsYouGlyph.QUESTION else NeedsYouGlyph.WARNING)
+            first.glyph ?: if (first.isQuestion) NeedsYouGlyph.QUESTION else NeedsYouGlyph.WARNING)
     }
 
     /** "1 open question below" while every card counted is a question; "2 waiting below" otherwise. The direction word
@@ -126,9 +127,9 @@ object NeedsYouLogic {
         }
         val openItems = snapshot.standing["openItems"] as? JsonObject
         val rows = belowRows(CardCatalog.session(sessionId, snapshot, answered = answered), asking).toMutableList()
-        val awaitingCandidate = ProjectOpenItemLandings.awaitingLandingCandidate(openItems)?.takeIf { it.isWaitingForOwnerApproval }
+        val awaitingCandidate = ProjectOpenItemLandings.awaitingLandingCandidate(openItems)?.takeIf { it.waitsOnOwner }
         if (awaitingCandidate != null && rows.none { it.rowId.startsWith("promotion:") || it.rowId.startsWith(CardFocus.LANDING) }) {
-            rows += BelowRow(CardFocus.landing(awaitingCandidate.id), isQuestion = false)
+            rows += BelowRow(CardFocus.landing(awaitingCandidate.id), isQuestion = false, glyph = NeedsYouGlyph.MERGE)
         }
         return rows
     }

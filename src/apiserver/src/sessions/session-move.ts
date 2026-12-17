@@ -128,8 +128,7 @@ export function sessionMoveVerdict(s: SessionMoveFacts): SessionMoveVerdict {
     s.runtime === AgentProvider.ANTIGRAVITY ||
     s.runtime === AgentProvider.DSH ||
     s.runtime === AgentProvider.CURSOR ||
-    s.runtime === AgentProvider.GROK ||
-    s.runtime === AgentProvider.PI
+    s.runtime === AgentProvider.GROK
   ) {
     return refuse(`Moving ${RUNTIME_LABEL[s.runtime]} sessions isn't supported yet.`);
   }

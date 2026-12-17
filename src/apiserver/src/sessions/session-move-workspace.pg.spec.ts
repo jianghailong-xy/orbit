@@ -582,6 +582,26 @@ test('moving a session to another workspace: the panel, the move, its refusals a
     announced();
   });
 
+  await t.test('(5b) PI: its session file continues on its own runner; another runner has to take the handoff', async () => {
+    const pi = await conversation('PI', { provider: 'pi', providerBuiltin: true, runtimeSessionId: `pi-${RUN}` });
+    const shown = await targetsOf(pi);
+    assert.equal(shown.status, 200, shown.text);
+    assert.equal(shown.json.reason, null);
+    const reasons = Object.fromEntries((shown.json.targets as Json[]).map((w) => [w.workspaceId, w.reason]));
+    assert.equal(reasons[pub(ws.sibling)], null, 'a workspace on the same runner is offered');
+    assert.equal(reasons[pub(ws.site)], 'Update mac-mini to move sessions here', 'mac-mini reads no seed');
+
+    await refused(pi, ws.site, 'Update mac-mini to move sessions here', 'target');
+    const moved = await move(pi, { workspaceId: pub(ws.sibling) });
+    assert.equal(moved.status, 201, moved.text);
+    const after = await row(pi);
+    assert.equal(after.workspace_id, ws.sibling);
+    assert.equal(after.assigned_runner_id, runners.wikova);
+    assert.equal(after.runtime_session_id, `pi-${RUN}`, 'the same session file goes on');
+    assert.equal(after.seed_from_record, null, 'on its own runner nothing is handed over');
+    announced();
+  });
+
   await t.test('Kimi starts from the record even in another workspace on the same runner', async () => {
     const id = await conversation('Kimi', { provider: 'kimi', providerBuiltin: true });
     const before = await row(id);

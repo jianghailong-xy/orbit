@@ -166,6 +166,10 @@ struct WorkspaceNavigationRow: View {
     var runnerOnHover: Bool = false
     /// A multi-machine workspace's "· 2 machines"; the iPhone drawer and iPad sidebar leave it off with the runner.
     var showsMachineCount: Bool = true
+    /// The Mac's hover line for the row (what its next session starts on, and where). It sits on the
+    /// row's words only: a `.help` around the whole row outranks the corner badge's and the routing
+    /// warning's own, so hovering them showed this line instead of their reason.
+    var hint: String? = nil
     @Environment(AppModel.self) private var app
     @State private var hovering = false
 
@@ -190,6 +194,7 @@ struct WorkspaceNavigationRow: View {
                                 managed: managedRow, runnerLabel: runnerLabel)
             HStack(spacing: 0) {
                 workspaceName
+                    .help(hint ?? "")
                 disabledBadge
                 if let warning {
                     Image(systemName: "exclamationmark.circle")
@@ -203,11 +208,13 @@ struct WorkspaceNavigationRow: View {
                     Text(" · \(count)")
                         .font(.orbitMeta)
                         .foregroundStyle(.secondary)
+                        .help(hint ?? "")
                 } else if !runnerLabel.isEmpty && (!runnerOnHover || hovering) {
                     Text(" · \(runnerLabel)")
                         .lineLimit(1)
                         .foregroundStyle(.secondary)
                         .layoutPriority(runnerOnHover ? 3 : 0)
+                        .help(hint ?? "")
                 }
             }
             Spacer(minLength: 6)
@@ -227,7 +234,13 @@ struct WorkspaceNavigationRow: View {
             } else if let shortcut {
                 Text("⌘\(shortcut + 1)")
                     .font(.orbitMeta).monospacedDigit()
-                    .foregroundStyle(.tertiary)
+                    .foregroundStyle(.secondary)
+                    .padding(.horizontal, 6)
+                    .frame(height: 20)
+                    #if os(macOS)
+                    // OrbitTokens is macOS-only; only the Mac's sidebar passes a shortcut.
+                    .background(Capsule().fill(OrbitTokens.Palette.bgHover))
+                    #endif
             }
         }
         #if os(macOS)
@@ -524,6 +537,14 @@ struct AgentPanes: View {
         return view.isDrawnAsOpen ? "Nothing in this folder" : "No \(kind)sessions in this folder"
     }
     @State private var showSettings = false
+    #if os(iOS)
+    /// Needs you rows waiting on work that reached the branch without the owner's confirmation, by
+    /// session: those items, read from the project, drawn as their card under the row.
+    @State private var landedRows: [String: [ProjectOpenItemRow]] = [:]
+    /// The item an Accept from that card is on its way for, and the last refusal, by item.
+    @State private var acceptingLanded: String?
+    @State private var landedRefusals: [String: String] = [:]
+    #endif
     #if os(macOS)
     /// Rows picked with Shift/⌘-click, when more than one is (docs/mocks/session-multi-select-trash). One
     /// picked row is simply the open one (`selectedSessionID`); see `listSelection`.
@@ -1127,8 +1148,14 @@ struct AgentPanes: View {
             // here rather than through `Section(isExpanded:)`, whose disclosure only draws
             // in the sidebar list style.
             TitledListSection {
-                ForEach(folded.wrappedValue ? [] : section.sessions) {
-                    listRow($0, projects: projectRows, marks: projectMarks)
+                ForEach(folded.wrappedValue ? [] : section.sessions) { session in
+                    let cards = section.title == "Needs you" ? landedRows[session.id] ?? [] : []
+                    listRow(session, projects: projectRows, marks: projectMarks)
+                        .environment(\.showsLandedCard, !cards.isEmpty)
+                        .task(id: section.title == "Needs you" ? Self.landedItemIDs(session) : []) {
+                            await loadLanded(session, inNeedsYou: section.title == "Needs you")
+                        }
+                    ForEach(cards) { row in landedCard(row, session: session) }
                 }
             } title: {
                 foldSectionHeader(section.title, folded: folded)
@@ -2034,6 +2061,60 @@ struct AgentPanes: View {
         .accessibilityHint(folded.wrappedValue ? shows : hides)
     }
 
+    #if os(iOS)
+    /// The ids of the items a Needs you row waits on that are drawn as the landed card.
+    private static func landedItemIDs(_ session: Session) -> [String] {
+        (session.ownerItems ?? []).filter { $0.kind == .landedWithoutConfirmation }.map(\.itemId)
+    }
+
+    /// Read the row's project for those items, so their card can be drawn under it. A row outside
+    /// Needs you, or waiting on none, draws none; a failed read leaves what was drawn, and the row
+    /// still says what it waits on.
+    private func loadLanded(_ session: Session, inNeedsYou: Bool) async {
+        let ids = Self.landedItemIDs(session)
+        guard inNeedsYou, !ids.isEmpty, let projectID = session.projectId else {
+            landedRows[session.id] = nil
+            return
+        }
+        guard let read = await app.landedItems(projectID: projectID) else { return }
+        landedRows[session.id] = read.filter { ids.contains($0.itemId) }
+    }
+
+    /// The landed card under its Needs you row: Accept here, or Chat about this in the conversation.
+    private func landedCard(_ row: ProjectOpenItemRow, session: Session) -> some View {
+        VStack(alignment: .leading, spacing: 6) {
+            LandedItemCard(row: row,
+                           sessionLink: ExceptionCards.landedSessionLink(row),
+                           canAccept: ExceptionCards.landedAcceptable(row),
+                           sending: acceptingLanded != nil,
+                           accept: { acceptLanded(row, session: session) },
+                           chat: {
+                               PlatformHaptics.tap()
+                               app.openSessionRow(session)
+                           })
+            if let refusal = landedRefusals[row.itemId] {
+                Text(refusal).font(.orbitLabel).foregroundStyle(.red)
+                    .fixedSize(horizontal: false, vertical: true)
+            }
+        }
+        .listRowInsets(EdgeInsets(top: 4, leading: 16, bottom: 10, trailing: 16))
+        .listRowBackground(Color.clear)
+        .listRowSeparator(.hidden)
+    }
+
+    private func acceptLanded(_ row: ProjectOpenItemRow, session: Session) {
+        guard acceptingLanded == nil, let projectID = session.projectId else { return }
+        PlatformHaptics.tap()
+        acceptingLanded = row.itemId
+        Task {
+            let refusal = await app.acceptLandedItem(projectID: projectID, row)
+            landedRefusals[row.itemId] = refusal
+            if refusal == nil { landedRows[session.id]?.removeAll { $0.itemId == row.itemId } }
+            acceptingLanded = nil
+        }
+    }
+    #endif
+
     /// The fold of a section that folds to its header (Pinned, Needs you); nil for one that doesn't.
     private func sectionFold(_ title: String) -> Binding<Bool>? {
         switch title {
@@ -2128,6 +2209,8 @@ struct TitledListSection<Rows: View, Title: View>: View {
 private struct MacSessionSearchButton: View {
     let action: () -> Void
     @State private var hovering = false
+    /// ⌘ is held down: only then does the ⌘K hint show, as the sidebar's ⌘1…⌘9 do.
+    @State private var commandHeld = false
 
     var body: some View {
         Button(action: action) {
@@ -2136,12 +2219,14 @@ private struct MacSessionSearchButton: View {
                 Text("Search sessions")
                     .lineLimit(1)
                 Spacer(minLength: 8)
-                Text("⌘K")
-                    .font(.orbitMeta)
-                    .foregroundStyle(OrbitTokens.Palette.text3)
-                    .padding(.horizontal, 5)
-                    .frame(height: 18)
-                    .overlay(RoundedRectangle(cornerRadius: 4).strokeBorder(OrbitTokens.Palette.border))
+                if commandHeld {
+                    Text("⌘K")
+                        .font(.orbitMeta)
+                        .foregroundStyle(OrbitTokens.Palette.text3)
+                        .padding(.horizontal, 5)
+                        .frame(height: 18)
+                        .overlay(RoundedRectangle(cornerRadius: 4).strokeBorder(OrbitTokens.Palette.border))
+                }
             }
             .font(.orbitListTitle)
             .foregroundStyle(hovering ? OrbitTokens.Palette.text2 : OrbitTokens.Palette.text3)
@@ -2155,6 +2240,7 @@ private struct MacSessionSearchButton: View {
         }
         .buttonStyle(.plain)
         .onHover { hovering = $0 }
+        .trackCommandKeyHeld($commandHeld)
         .help("Search every session (⌘K)")
     }
 }
@@ -2676,7 +2762,13 @@ struct NewSessionView: View {
                 if let agents = app.agents, !machineInHero {
                     WorkspaceMachinePicker(console: draft, workspace: agent, agents: agents)
                 }
+                #if os(macOS)
+                // The machine pill sits in the toolbar after the mode, as on the web.
+                ComposerView(console: draft, autoFocus: focusesComposer,
+                             machinePicker: app.agents.map { AnyView(ComposerMachinePill(console: draft, workspace: agent, agents: $0)) })
+                #else
                 ComposerView(console: draft, autoFocus: focusesComposer)
+                #endif
             }
         }
         // Start a new coordinator's draft: the Send replaces the project's coordinator, and the draft opens ready to
@@ -3055,9 +3147,16 @@ struct SessionOriginTagView: View {
     }
 }
 
+#if os(iOS)
+extension EnvironmentValues {
+    @Entry var showsLandedCard = false
+}
+#endif
+
 struct AgentSessionRow: View {
     #if os(iOS)
     @Environment(\.horizontalSizeClass) private var horizontalSizeClass
+    @Environment(\.showsLandedCard) private var showsLandedCard
     #endif
     let session: Session
     /// True when the Trash tab is showing this row; the preview goes static because nothing in
@@ -3171,6 +3270,14 @@ struct AgentSessionRow: View {
     }
 
     #if os(iOS)
+    /// Keep the waiting line until the card below the row can speak for it.
+    @ViewBuilder private var preview: some View {
+        let line = line
+        if !(showsLandedCard && line.tone == .approval && line.text == NeedsYouLogic.kindWord(.landedWithoutConfirmation)) {
+            Text(line.text).font(.orbitListSubtitle).foregroundStyle(lineColor(line.tone)).lineLimit(1)
+        }
+    }
+
     /// The regular-width iPad row: two stable scan lines. Title and time own the first line; live
     /// state takes the timestamp's slot while working. The second line is the preview, truncated.
     private var regularIOSRow: some View {
@@ -3190,10 +3297,7 @@ struct AgentSessionRow: View {
             HStack(spacing: 7) {
                 if let projectMark { SessionProjectMarkChip(mark: projectMark) }
                 SessionCoordinatorBadge(session: session)
-                Text(line.text)
-                    .font(.orbitListSubtitle)
-                    .foregroundStyle(lineColor(line.tone))
-                    .lineLimit(1)
+                preview
                 phoneMarks
             }
         }
@@ -3222,7 +3326,7 @@ struct AgentSessionRow: View {
             HStack(spacing: 7) {
                 if let projectMark { SessionProjectMarkChip(mark: projectMark) }
                 SessionCoordinatorBadge(session: session)
-                Text(line.text).font(.orbitListSubtitle).foregroundStyle(lineColor(line.tone)).lineLimit(1)
+                preview
                 phoneMarks
             }
         }

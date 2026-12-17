@@ -388,6 +388,8 @@ struct ComposerView: View {
     var bare = false
     /// Chips that lead the attachment row, before the staged files: a wiki chat's page and selection (board 43).
     var leadingAttachments: AnyView? = nil
+    /// Where a new session runs, drawn after the mode (the web's `machinePicker`): the Mac's `ComposerMachinePill`.
+    var machinePicker: AnyView? = nil
     @State private var slashIndex = 0
     @State private var slashDismissed: String?
     /// Measured height of the `/` menu's rows — the floating card is sized from this (see slashMenu).
@@ -1151,7 +1153,8 @@ struct ComposerView: View {
         #else
         .padding(.horizontal, 8)
         .padding(.top, 6)
-        .padding(.bottom, 8)
+        // 5, not 8: the row sits 3pt lower so the 32pt Send disc does not leave it floating (owner, 12-17).
+        .padding(.bottom, 5)
         #endif
         // The toolbar's words are tappable controls, not metadata — list-subtitle size on iOS (15pt)
         // for comfortable targets; macOS keeps the dense web-parity caption.
@@ -1162,6 +1165,7 @@ struct ComposerView: View {
     @ViewBuilder
     private var fullControls: some View {
         modeMenu
+        if let machinePicker { machinePicker }
         // Lowest priority, so it is the first thing to give way when the row is full: an
         // HStack offers every child an equal share of what is left, and a Spacer at the
         // default priority took one of those shares while the labels beside it truncated.

@@ -1399,7 +1399,38 @@ struct ProjectDetailView: View {
             .foregroundStyle(.secondary)
     }
 
+    @ViewBuilder
     private func openItem(_ row: ProjectOpenItemRow, store: ProjectDetailModel, now: Date) -> some View {
+        #if os(iOS)
+        // Work that reached the branch without the owner's confirmation is decided here, on the same
+        // card the conversation draws, rather than only by going there.
+        if ExceptionCards.landedCardHere(row) {
+            landedItem(row, store: store)
+        } else {
+            openItemRow(row, store: store, now: now)
+        }
+        #else
+        openItemRow(row, store: store, now: now)
+        #endif
+    }
+
+    #if os(iOS)
+    private func landedItem(_ row: ProjectOpenItemRow, store: ProjectDetailModel) -> some View {
+        LandedItemCard(row: row,
+                       sessionLink: ExceptionCards.landedSessionLink(row),
+                       canAccept: ExceptionCards.landedAcceptable(row),
+                       sending: store.busy,
+                       accept: {
+                           PlatformHaptics.tap()
+                           Task { notice = await store.acceptOpenItem(row) }
+                       },
+                       chat: { openCoordinator(store, focus: row) })
+            .listRowInsets(EdgeInsets(top: 6, leading: 0, bottom: 6, trailing: 0))
+            .listRowBackground(Color.clear)
+    }
+    #endif
+
+    private func openItemRow(_ row: ProjectOpenItemRow, store: ProjectDetailModel, now: Date) -> some View {
         let owner = row.assignee != .coordinator
         // In the owner's language while a usable translation exists; the card it opens offers Show original.
         let language = OwnerCardTranslations.ownerLanguage(model.user)

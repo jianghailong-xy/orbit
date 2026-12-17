@@ -954,10 +954,27 @@ final class AppModel {
     /// colors) resolve against the device appearance only, so picking Light/Dark in Settings was
     /// stored and synced but never changed anything on screen.
     var preferredColorScheme: ColorScheme? {
-        switch user?.preferences?.theme {
+        switch theme {
         case "light": return .light
         case "dark": return .dark
         default: return nil
+        }
+    }
+
+    /// A theme picked but not yet answered by the server. The window follows it at once: waiting
+    /// for `updatePreferences` to return made a pick take a full round trip to show.
+    private var pendingTheme: String?
+
+    /// The theme on screen ("system" | "light" | "dark"): the pick in flight, else the account's.
+    var theme: String { pendingTheme ?? user?.preferences?.theme ?? "system" }
+
+    /// Show `value` now and save it to the account; a failed save puts the account's theme back.
+    func saveTheme(_ value: String) {
+        guard value != theme else { return }
+        pendingTheme = value
+        Task {
+            await savePreferences(UpdatePreferencesRequest(theme: value))
+            if pendingTheme == value { pendingTheme = nil }
         }
     }
 
@@ -3283,6 +3300,26 @@ final class AppModel {
     func openSessionRow(_ s: Session) {
         focusConsoleOnOwnerItem(s.id)
         push(.console(sessionID: s.id, origin: .list))
+    }
+
+    /// The owner's open items of one project that the Needs you list draws as the landed card
+    /// (`ExceptionCards.landedCardHere`), or nil when the read failed: the row above still says it.
+    func landedItems(projectID: String) async -> [ProjectOpenItemRow]? {
+        guard let api, let items = try? await api.projectOpenItems(projectID: projectID) else { return nil }
+        return items.needsYou.filter(ExceptionCards.landedCardHere)
+    }
+
+    /// Accept (§10.8) from the Needs you list's card. Nil when the door took it — the session list is
+    /// re-read so the row stops waiting — otherwise the card's refusal headline over the server's words.
+    func acceptLandedItem(projectID: String, _ row: ProjectOpenItemRow) async -> String? {
+        guard let api else { return nil }
+        do {
+            try await api.acceptOpenItem(projectID: projectID, itemID: row.itemId)
+            _ = await loadSessions()
+            return nil
+        } catch {
+            return "\(ExceptionCards.notAccepted) — \(APIClient.failureReason(error))."
+        }
     }
 
     /// Point the console a row is about to open at the card the row says it is waiting on, if it is

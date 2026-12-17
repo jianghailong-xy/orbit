@@ -5558,11 +5558,12 @@ function TranslatedReply({ node }: { node: TextNode }) {
   const [shownOriginal, flip] = useShownOriginal(replyTranslationKey(node.seq));
   const translation = node.replyTranslation;
   // "Show both languages": the translation on top, the English the agent wrote under it; no flip.
-  // "Hide original" leaves the translation alone, per message and never persisted.
+  // "Hide original" leaves the translation alone and "Hide translation" (the flip's key) the
+  // original alone, per message and never persisted (docs/mocks/translation-original-only).
   const bilingualOn = useContext(TranslationCtx)?.bilingual === true && translation?.text !== undefined;
   const [originalHidden, toggleHidden] = useShownOriginal(replyOriginalHiddenKey(node.seq));
-  const bilingual = bilingualOn && !originalHidden;
-  const flipped = shownOriginal && !bilingualOn;
+  const bilingual = bilingualOn && !originalHidden && !shownOriginal;
+  const flipped = shownOriginal;
   const translated = translation?.text !== undefined && !flipped ? translation.text : node.text;
   const pending = !translation && node.awaitsTranslation;
   // Block by block when the two texts pair (03-interleaved.png); whole, as before, when they do not.
@@ -5576,7 +5577,7 @@ function TranslatedReply({ node }: { node: TextNode }) {
     <ReplyTranslationFoot
       translation={translation}
       seq={node.seq}
-      flipped={false}
+      flipped={flipped}
       onFlip={flip}
       originalHidden={originalHidden}
       onHideOriginal={toggleHidden}

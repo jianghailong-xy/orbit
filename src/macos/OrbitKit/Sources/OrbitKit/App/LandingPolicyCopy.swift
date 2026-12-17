@@ -698,6 +698,15 @@ public enum OwnerReviewLanding {
         return buttons
     }
 
+    /// Whether the conversation's landing card waits on the owner's own press, so the conversation's
+    /// capsule counts it and a tap scrolls to it, as it does an approval: an `AWAITING_OWNER` candidate
+    /// with a button to press. Not one whose approval is already queued (the owner has answered), nor
+    /// one the coordinator holds — its bound question is that conversation's own card, counted there.
+    public static func waitsOnOwner(_ candidate: ProjectLandingCandidate) -> Bool {
+        candidate.reviewHolder != .coordinator && !candidate.approvalQueued
+            && !ownerButtons(for: candidate).isEmpty
+    }
+
     /// The tree seal (web `treeSeal`, design §3.4), without its ✓: only once every check is done, naming the reds
     /// already on main; nil with no tree or unfinished checks. An older server sends no verification: "verified tree".
     public static func treeSeal(_ candidate: ProjectLandingCandidate) -> String? {

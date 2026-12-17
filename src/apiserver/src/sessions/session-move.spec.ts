@@ -130,6 +130,23 @@ test('a move hands the conversation over where its engine cannot take it: never 
   }
 });
 
+test('a PI session moves: natively to its own runner, by handoff to another that reads the seed', () => {
+  assert.deepEqual(sessionMoveVerdict(idleFacts({ runtime: AgentProvider.PI, finishedAt: new Date() })), { reason: null, needsEnd: false });
+  const target = {
+    enabled: true, runnerId: 'wikova',
+    runner: { name: 'wikova', displayName: null, capabilities: [SESSION_MOVE_V1], engines: [{ engine: 'pi', installed: true }] },
+  };
+  const pi = { runtime: AgentProvider.PI, assignedRunnerId: 'wikova', runnerName: 'wikova' };
+  assert.equal(moveIsHandoff(AgentProvider.PI, true), false);
+  assert.equal(moveTargetRefusal(pi, target), null, 'a same-runner target is offered');
+  const elsewhere = { ...pi, assignedRunnerId: 'laptop', runnerName: 'Laptop' };
+  assert.equal(moveTargetRefusal(elsewhere, target), 'Update wikova to move sessions here');
+  const handoff = { ...target, runner: { ...target.runner, capabilities: [SESSION_MOVE_V1, 'session-handoff/v1'] } };
+  assert.equal(moveTargetRefusal(elsewhere, handoff), null);
+  const noPi = { ...handoff, runner: { ...handoff.runner, engines: [{ engine: 'pi', installed: false }] } };
+  assert.equal(moveTargetRefusal(pi, noPi), "wikova can't run Pi");
+});
+
 const moveTarget = (capabilities: string[]) => ({
   enabled: true, runnerId: 'destination',
   runner: { name: 'ws04', displayName: 'Mac mini', capabilities, engines: null },

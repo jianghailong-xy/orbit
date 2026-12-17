@@ -3175,7 +3175,10 @@ func buildOperationCatalog() []*operation {
 					"Each runner has id, name and displayName; online, whether it is reachable now, decided as the web runner list decides it " +
 					"(status is what the runner last reported about itself, and stays ONLINE on a machine that vanished without signing off, so read online, not status); " +
 					"status, version, lastHeartbeatAt and maxConcurrent; os, and engines — each installed engine CLI with auth \"yes\", \"no\" or \"unknown\" for whether it is signed in — when its heartbeats reported them; " +
-					"and workspaceCount, the number of agents bound to it.",
+					"and workspaceCount, the number of agents bound to it. " +
+					"No tool writes a runner's settings: to change its maxConcurrent, file request_owner_action kind CHANGE " +
+					"with change: { runnerId, maxConcurrent }, and the owner applies it with one press. It is not an account " +
+					"setting, so settings_propose cannot change it.",
 				"inputSchema": obj(map[string]interface{}{}),
 			},
 			// The runner page's Install and Update engines, for the runners runner_list names. On the

@@ -168,6 +168,14 @@ func (f *containerFixture) fakeRegister(argv []string, env map[string]string) er
 }
 
 func (f *containerFixture) fakeHandoff(env map[string]string) error {
+	// What a wake leaves the runner's start to write on the volume first (managedStartRecord), written as it would be. A
+	// runner that cannot exits there (recordManagedStart): for the tests below, the container stopped before it ran.
+	if record := managedStartRecord.write; record != nil {
+		managedStartRecord.token, managedStartRecord.write = "", nil
+		if err := record(); err != nil {
+			return err
+		}
+	}
 	f.handoffCalls++
 	f.lastHandoffEnv = env
 	if f.handoffCheckLockHeld {

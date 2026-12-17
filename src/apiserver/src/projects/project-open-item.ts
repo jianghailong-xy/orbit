@@ -526,9 +526,10 @@ export function openItemRequiredAction(row: OpenItemDecisionRow): string {
     return 'The coordinator has not decided this evidence — review it, then confirm it or send it back.';
   }
   if (row.kind === 'LANDED_WITHOUT_CONFIRMATION') {
-    const target = filled((row.payload as { targetBranch?: unknown } | null | undefined)?.targetBranch);
-    return `This work reached ${target ?? main} without your confirmation — accept it, or use Chat about this `
-      + 'to have the coordinator file a task that reverts it.';
+    // The card's title already says where the work went and that nobody confirmed it: this line is
+    // only the decision.
+    return 'Accept to keep the change and close this item. To undo the change, use Chat about this to '
+      + 'have the coordinator file a revert task.';
   }
   // §10.6 O-J4 · §10.8: the project's observations failing — about its line, not a task — and the door
   // both holders' cells have is the observation itself.

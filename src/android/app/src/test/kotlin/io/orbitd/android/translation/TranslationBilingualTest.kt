@@ -180,6 +180,36 @@ class TranslationBilingualTest : ComposerShellTest() {
         await { has(original(2), unmerged = true) }
     }
 
+    /** "Hide translation" (docs/mocks/translation-original-only): one reply's translation goes, its original stays whole, "Show both" brings it back. */
+    @Test fun hideTranslationLeavesOneReplyAsTheAgentWroteIt() {
+        conversation(bilingual = true)
+        signIn(); openSession()
+        scrollTo(2)
+        await { has(original(2), unmerged = true) }
+        assertTrue(has(text("${TranslationCopy.TRANSLATED} · ${TranslationCopy.HIDE_ORIGINAL} · ${TranslationCopy.HIDE_TRANSLATION}") and original(2), unmerged = true))
+        compose.onNode(original(2), useUnmergedTree = true).performClick()
+        await { has(tailLink(TranslationCopy.HIDE_TRANSLATION) and row(2), unmerged = true) }
+        pressTail(2, TranslationCopy.HIDE_TRANSLATION)
+        // The original alone, in the reply's own text, "Original · Show both" kept at the end of its last line.
+        await { !has(text("我先看一下") and row(2), unmerged = true) }
+        assertFalse(has(original(2), unmerged = true))
+        assertTrue(has(text("Let me look at how the login page calls signInWithPopup.  ${TranslationCopy.ORIGINAL} · ${TranslationCopy.SHOW_BOTH}") and row(2), unmerged = true))
+        assertTrue(has(tailLink(TranslationCopy.SHOW_BOTH) and row(2), unmerged = true))
+        shot("10-bilingual-on-translation-hidden")
+        // A reply whose original has a code block draws it whole, the block included, not only the paired prose.
+        scrollTo(3)
+        compose.onAllNodes(original(3), useUnmergedTree = true)[0].performClick()
+        await { has(tailLink(TranslationCopy.HIDE_TRANSLATION) and row(3), unmerged = true) }
+        pressTail(3, TranslationCopy.HIDE_TRANSLATION)
+        await { !has(original(3), unmerged = true) }
+        assertTrue(has(text("loadGoogleScript") and row(3), unmerged = true))
+        // "Show both" brings the translation back.
+        scrollTo(2)
+        pressTail(2, TranslationCopy.SHOW_BOTH)
+        await { has(original(2), unmerged = true) }
+        assertTrue(has(text("我先看一下") and row(2), unmerged = true))
+    }
+
     @Test fun theBlockNamesTheLanguageAgentsWorkIn() {
         conversation(bilingual = true, agentLanguage = "ja")
         signIn(); openSession()

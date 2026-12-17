@@ -634,6 +634,8 @@ struct SectionSidebar: View {
     /// The rail has the keyboard: a click on one of its rows gives it, as the source list's did, and then ↑/↓
     /// walk the rows (`step`).
     @FocusState private var railFocused: Bool
+    /// ⌘ is held down: only then do the workspace rows show their ⌘1…⌘9.
+    @State private var commandHeld = false
     /// What was last read from or written to the model, so a re-sync cannot re-run the side effects.
     @State private var applied: SidebarSelection?
     /// Where the drawn rows sit in the scrolling list, so a selection only scrolls it when its row is out of view.
@@ -775,6 +777,7 @@ struct SectionSidebar: View {
         // trailing search/collapse controls with the brand below; fullscreen collapses Row 1 into one 52pt row.
         .ignoresSafeArea(.container, edges: .top)
         .background(OrbitTokens.Palette.canvas.ignoresSafeArea())
+        .trackCommandKeyHeld($commandHeld)
         .navigationTitle("Orbit")
         .safeAreaInset(edge: .bottom, spacing: 0) {
             VStack(spacing: 0) {
@@ -924,7 +927,7 @@ struct SectionSidebar: View {
 
     /// The Workspaces one line each, in the web's global workspace order, then a Set up row per machine
     /// with no workspace. One flat ForEach over `AgentListLogic.sidebarRows`, one view per row. Each row shows
-    /// its ⌘1…⌘9 the whole time, as the web's rail shows its shortcut hints (owner ruling 4: the Mac's real ones).
+    /// its ⌘1…⌘9 only while ⌘ is held, so the hints are there when reaching for one and out of the way otherwise.
     private func workspaceRows(shortcutIndex: [String: Int]) -> some View {
         let agents = model.agents
         // The runner is named always on a row whose name another workspace also has ("orbit" on two
@@ -947,14 +950,14 @@ struct SectionSidebar: View {
                     diskHeld: model.diskHeldWorkspaceIDs.contains(agent.id),
                     waiting: model.agentNeedsYou[agent.id] ?? 0,
                     capacityHeld: model.capacityHeldByWorkspace[agent.id] ?? 0,
-                    shortcut: shortcutIndex[agent.id],
-                    runnerOnHover: !sharedNames.contains(agent.name)
+                    shortcut: commandHeld ? shortcutIndex[agent.id] : nil,
+                    runnerOnHover: !sharedNames.contains(agent.name),
+                    // What the two-line row used to say under the name: what its next session starts on, and where.
+                    hint: SessionProviderChoices.engineVia(engine: agent.defaultEngine(configured: configured),
+                                                           provider: agent.defaultProvider,
+                                                           configured: configured)
+                        + (agent.workDir.map { " · \($0)" } ?? "")
                 )
-                // What the two-line row used to say under the name: what its next session starts on, and where.
-                .help(SessionProviderChoices.engineVia(engine: agent.defaultEngine(configured: configured),
-                                                       provider: agent.defaultProvider,
-                                                       configured: configured)
-                      + (agent.workDir.map { " · \($0)" } ?? ""))
                 .sidebarRow(.agent(agent.id), selection: $selection, frames: rowFrames)
                 .contextMenu { workspaceMenu(agent) }
             case .setUp(let machine):
@@ -1596,6 +1599,42 @@ extension SectionSidebar {
         .sidebarRow(.guestSession(session.id), selection: $selection, frames: rowFrames)
     }
 }
+
+/// Keeps `held` true while ⌘ is down in this app. A flag change seen while active sets it; leaving the
+/// app clears it, since the ⌘ of a ⌘Tab is released where this app no longer hears it.
+private struct CommandKeyHeldTracker: ViewModifier {
+    @Binding var held: Bool
+    @State private var monitor: Any?
+
+    func body(content: Content) -> some View {
+        content
+            .onAppear {
+                held = NSEvent.modifierFlags.contains(.command)
+                guard monitor == nil else { return }
+                monitor = NSEvent.addLocalMonitorForEvents(matching: .flagsChanged) { event in
+                    MainActor.assumeIsolated {
+                        let now = event.modifierFlags.contains(.command)
+                        if now != held { held = now }
+                    }
+                    return event
+                }
+            }
+            .onDisappear {
+                if let monitor { NSEvent.removeMonitor(monitor) }
+                monitor = nil
+                held = false
+            }
+            .onReceive(NotificationCenter.default.publisher(for: NSApplication.didResignActiveNotification)) { _ in
+                held = false
+            }
+    }
+}
+
+extension View {
+    func trackCommandKeyHeld(_ held: Binding<Bool>) -> some View {
+        modifier(CommandKeyHeldTracker(held: held))
+    }
+}
 #endif
 
 /// Pinned to the bottom of the sidebar, the web's `tp-user` footer: the account's avatar plus the
@@ -1615,7 +1654,7 @@ struct AccountFooter: View {
         HStack(spacing: 0) {
             OrbitMenu(side: .top, align: .leading, minWidth: 280, maxWidth: 280, itemMinHeight: 44) {
                 let profile = AccountMenuLogic.profile(user: model.user)
-                let theme = AccountMenuLogic.currentTheme(model.user?.preferences)
+                let theme = AccountMenuLogic.ThemeChoice(rawValue: model.theme) ?? .system
                 let runnerRows = model.agents?.runnerRows ?? []
                 let runners = runnerRows.isEmpty ? (model.runners?.runners ?? []) : runnerRows
                 let managedID = model.managedRunner?.display == nil ? nil : model.managedRunner?.status?.runnerId
@@ -1655,8 +1694,7 @@ struct AccountFooter: View {
                                 checked: option == theme,
                                 iconInLabel: true
                             ) {
-                                guard option != theme else { return }
-                                Task { await model.savePreferences(UpdatePreferencesRequest(theme: option.rawValue)) }
+                                model.saveTheme(option.rawValue)
                             }
                         }
                     }

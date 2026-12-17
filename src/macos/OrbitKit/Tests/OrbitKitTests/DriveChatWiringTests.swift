@@ -178,7 +178,7 @@ final class DriveChatWiringTests: XCTestCase {
         let panel = code(try source("Views/WikiChatViews.swift"))
         XCTAssertFalse(panel.contains("filesChip"), "Drive's composer has no chips")
         let composer = try slice(panel, from: "struct WikiChatComposer: View {", to: "struct WikiChatNewComposer: View {")
-        assertOrder(composer, ["let drive = chat.origin == .drive", "leadingAttachments: drive ||", "? nil : AnyView(WikiChatChips(chat: chat)))",
+        assertOrder(composer, ["let drive = chat.origin == .drive", "leadingAttachments: drive ||", "? nil : AnyView(WikiChatChips(chat: chat)),", "machinePicker: machinePill)",
                                "if drive, let scope = DriveChatLogic.scopeLine(chat.attachments) {",
                                ".accessibilityIdentifier(\"drive-chat-scope\")"], "the scope line under the session page's composer")
         XCTAssertTrue(panel.contains("if chat.origin != .drive {\n                headButton(\"arrow.right\""),

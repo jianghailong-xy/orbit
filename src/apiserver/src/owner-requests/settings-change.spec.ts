@@ -5,6 +5,7 @@ import { DEFAULT_PERMISSION_MODE } from '../common/permission-mode';
 import { DEFAULT_CARD_FREE_TASK_CREATES } from '../runner-api/session-create-allowance';
 import { ownerRequestAlert, ownerRequestPushCategory } from './owner-request';
 import {
+  RUNNER_SETTING_NOTE,
   SettingsProposalInvalid,
   sameSettingsChanges,
   settingsChangeDeclinedMessage,
@@ -125,6 +126,32 @@ test('values are held to the PATCH’s rules, and only tiered keys may be named'
   await refused({ subagentBlockedProviders: 'codex' }, /subagentBlockedProviders/);
   await refused({ theme: null }, /give each setting a value: theme/);
   assert.deepEqual(await validateSettingsChanges({ optimizeFor: 'cost' }), { optimizeFor: 'cost' });
+});
+
+test('a key that names a runner\'s setting is refused with the way to propose it: request_owner_action kind CHANGE', async () => {
+  const message = async (changes: Record<string, unknown>) => {
+    try {
+      await validateSettingsChanges(changes);
+    } catch (e) {
+      assert.ok(e instanceof SettingsProposalInvalid);
+      return e.message;
+    }
+    assert.fail('the proposal was not refused');
+  };
+  assert.equal(
+    await message({ maxConcurrent: 4 }),
+    'not a setting a conversation can propose: maxConcurrent. ' + RUNNER_SETTING_NOTE,
+  );
+  assert.equal(
+    RUNNER_SETTING_NOTE,
+    "A runner's own settings, such as Max Concurrent, are not account Settings: propose a runner's Max Concurrent with " +
+      'request_owner_action kind CHANGE, change: { runnerId, maxConcurrent } (runner_list gives the id), and the owner applies it.',
+  );
+  for (const key of ['runnerMaxConcurrent', 'runner.maxConcurrent', 'max_concurrent', 'runner_concurrency', 'concurrency']) {
+    assert.ok((await message({ [key]: 4 })).endsWith(RUNNER_SETTING_NOTE), key);
+  }
+  // Any other unknown key keeps the plain refusal: the note is only for runner settings.
+  assert.equal(await message({ name: 'Mallory' }), 'not a setting a conversation can propose: name');
 });
 
 test('a declined card blocks exactly the same keys and new values', async () => {

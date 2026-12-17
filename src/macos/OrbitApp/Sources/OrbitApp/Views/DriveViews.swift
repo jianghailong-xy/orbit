@@ -1256,6 +1256,8 @@ final class DriveClickToPlay {
 struct DriveFileViewer: View {
     let model: DriveModel
     @State private var sharing: DriveEntry?
+    @State private var window = DriveViewerWindowBox()
+    @State private var keyMonitor: Any?
 
     var body: some View {
         let files = DriveLogic.viewerFiles(model.rows)
@@ -1332,6 +1334,25 @@ struct DriveFileViewer: View {
         .sheet(item: $sharing) { entry in
             DriveShareSheet(model: model, entry: entry)
         }
+        .background(DriveViewerWindowProbe(box: window))
+        // Esc closes the viewer whatever holds focus: the Close button's `.cancelAction` loses Esc to a PDF page or
+        // the list behind, which keep the first responder.
+        .onAppear {
+            guard keyMonitor == nil else { return }
+            keyMonitor = NSEvent.addLocalMonitorForEvents(matching: .keyDown) { event in
+                guard event.keyCode == 53, let viewerWindow = window.window, event.window === viewerWindow,
+                      viewerWindow.attachedSheet == nil, sharing == nil,
+                      RunLoop.current.currentMode != .eventTracking,
+                      event.modifierFlags.intersection([.command, .control, .option, .shift]).isEmpty
+                else { return event }
+                model.viewing = nil
+                return nil
+            }
+        }
+        .onDisappear {
+            if let keyMonitor { NSEvent.removeMonitor(keyMonitor) }
+            keyMonitor = nil
+        }
         .accessibilityIdentifier("drive-viewer")
     }
 
@@ -1373,6 +1394,34 @@ struct DriveFileViewer: View {
         .buttonStyle(.plain)
         .help(label)
         .accessibilityLabel(label)
+    }
+}
+
+private final class DriveViewerWindowBox {
+    weak var window: NSWindow?
+}
+
+/// Captures the window the viewer draws in, so its Esc monitor ignores keys meant for Orbit's other windows.
+private struct DriveViewerWindowProbe: NSViewRepresentable {
+    let box: DriveViewerWindowBox
+
+    final class Probe: NSView {
+        var box: DriveViewerWindowBox?
+        override func viewDidMoveToWindow() {
+            super.viewDidMoveToWindow()
+            box?.window = window
+        }
+    }
+
+    func makeNSView(context: Context) -> Probe {
+        let view = Probe()
+        view.box = box
+        return view
+    }
+
+    func updateNSView(_ view: Probe, context: Context) {
+        view.box = box
+        if let window = view.window { box.window = window }
     }
 }
 

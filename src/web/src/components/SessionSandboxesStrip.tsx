@@ -1,6 +1,6 @@
 import { useEffect, useRef, useState } from 'react';
 import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query';
-import { CloudServerOutlined, LoadingOutlined } from '@ant-design/icons';
+import { ClockCircleOutlined, CloudServerOutlined, LoadingOutlined } from '@ant-design/icons';
 import { backgroundRow, type BackgroundRowInput, type SandboxView } from '@orbit/shared';
 import { ApiError, listSandboxes, stopSandbox } from '../api';
 import {
@@ -34,7 +34,8 @@ const SETTLED = new Set(['STOPPED', 'CANCELLED', 'FAILED', 'PURGED']);
  * by the Background row's shared rule (docs/mocks/background-processes-row v2): one running sandbox is named; several
  * running take turns, newest first; with none running, the one that stopped last is named. While any runs, a spinner sits
  * at the right edge, after "N running" when more than one is listed; with none running there is no mark. A queued one
- * is named and marked with the running ones but counted apart: "1 running · 1 queued", or "1 queued" (§16.8). Unlike that row, a settled sandbox stays after the
+ * is named with the running ones but counted apart: "1 running · 1 queued", or "1 queued" (§16.8); with only queued ones
+ * the mark is the session list's grey Queued clock instead of the spinner, since nothing runs yet. Unlike that row, a settled sandbox stays after the
  * person's next message: the panel keeps every sandbox of the session, deleted ones too. Hidden while the session has
  * none and while the server has sandboxes off (the route is a 404).
  */
@@ -94,8 +95,9 @@ export function SessionSandboxesStrip({ sessionId }: { sessionId: string }) {
   if (folded.hidden) return null;
   const { name } = folded;
   const count = queuedCountLine(rows) ?? folded.countLine;
-  // The rule names a running sandbox whenever one runs.
+  // The rule names a running sandbox whenever one runs; a queued one counts there, but only the others spin.
   const anyRunning = name.mode === 'rotate' || name.item.mark === 'running';
+  const onlyQueued = anyRunning && !rows.some((row) => row.state !== 'QUEUED' && !SETTLED.has(row.state));
   const spoken = count ?? (name.mode === 'rotate' ? name.items[0].name : name.item.name);
   return (
     <div className={`bg-tray sandbox-strip${open ? ' bg-open' : ''}`}>
@@ -114,7 +116,10 @@ export function SessionSandboxesStrip({ sessionId }: { sessionId: string }) {
         )}
         <span className="wt-spacer" />
         {!open && count && <span className="bg-tray-count">{count}</span>}
-        {!open && anyRunning && <LoadingOutlined spin className="chat-tool-status running" />}
+        {!open && anyRunning && !onlyQueued && <LoadingOutlined spin className="chat-tool-status running" />}
+        {!open && onlyQueued && (
+          <ClockCircleOutlined className="chat-tool-status queued" style={{ color: 'var(--scrollbar-hover)' }} />
+        )}
         <button
           type="button"
           className="wt-expand"

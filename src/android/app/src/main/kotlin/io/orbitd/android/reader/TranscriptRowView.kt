@@ -233,11 +233,12 @@ internal fun TranscriptRowView(row: TranscriptRow, model: FullEvents, live: Tran
     val translationKey = if (event.type == "user") ShownOriginals.user(event.seq, event.turnId) else ShownOriginals.reply(event.seq)
     // "Show both languages" (02-bilingual.png): your language on top, the English under it, no flip.
     val bilingual = LocalTranslation.current.bilingual
-    val flipped = !bilingual && shownOriginals?.has(translationKey) == true
+    // With both languages on, a reply's flip is "Hide translation": its original alone (docs/mocks/translation-original-only).
+    val flipped = (!bilingual || replyTranslation != null) && shownOriginals?.has(translationKey) == true
     // "Hide original" leaves this message's own language alone (docs/mocks/translation-hide-original); per message, never kept.
     val hiddenKey = ShownOriginals.hidden(translationKey)
     val originalHidden = bilingual && shownOriginals?.has(hiddenKey) == true
-    val showsBoth = bilingual && !originalHidden
+    val showsBoth = bilingual && !originalHidden && !flipped
     // Both languages on, a delivered reply's "Translated · Hide original" ends its last line and shows once the reply is tapped
     // (docs/mocks/translation-bilingual-hover); per row, never kept.
     var tailRevealed by remember(row.key) { mutableStateOf(false) }
@@ -498,8 +499,12 @@ internal fun TranscriptRowView(row: TranscriptRow, model: FullEvents, live: Tran
             // restart's reason), which the body below would print as raw JSON.
         } else Column(Modifier.onTap(hasReplyTail) { tailRevealed = !tailRevealed }, verticalArrangement = Arrangement.spacedBy(6.dp)) {
             val hide = shownOriginals?.let { { it.toggle(hiddenKey) } }
-            val replyTail = if (hasReplyTail && hide != null) replyTail(TranslationCopy.TRANSLATED,
-                if (originalHidden) TranslationCopy.SHOW_BOTH else TranslationCopy.HIDE_ORIGINAL, shown = tailRevealed || originalHidden, onPress = hide) else null
+            val flip = shownOriginals?.let { { it.toggle(translationKey) } }
+            val replyTail = if (!hasReplyTail || hide == null || flip == null) null
+                else if (flipped) replyTail(TranslationCopy.ORIGINAL, TranslationCopy.SHOW_BOTH, shown = true, onPress = flip)
+                else replyTail(TranslationCopy.TRANSLATED, if (originalHidden) TranslationCopy.SHOW_BOTH else TranslationCopy.HIDE_ORIGINAL,
+                    shown = tailRevealed || originalHidden, onPress = hide,
+                    extra = TranslationCopy.HIDE_TRANSLATION.takeIf { !originalHidden }, onExtra = flip)
             val atts = (shown.fields["attachments"] as? JsonArray).orEmpty().filterIsInstance<JsonObject>()
             val attachmentOnly = shown.type == "user" && shown.body().isBlank() && atts.isNotEmpty()
             // Delivery's appended note stays out of the person's words and is never rendered separately.

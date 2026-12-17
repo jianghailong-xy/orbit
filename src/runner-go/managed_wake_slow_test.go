@@ -17,7 +17,7 @@ import (
 
 // A managed runner woken on a volume that reads slowly, as a well-used Orbit Cloud volume (xfs on rbd-nbd) does once
 // it has just been attached: start to first heartbeat, and the runner's own "startup: … took …" lines, which say where
-// that time went.
+// that time went. Started as its Pod starts it, through the container bootstrap (startManagedContainer).
 //
 // Opt in with ORBIT_SLOW_VOLUME=<a directory on the slow filesystem>. ORBIT_SLOW_VOLUME_COLD is a shell command run
 // before each wake to empty that filesystem's caches (remounting it, say), so that every wake reads cold;
@@ -52,7 +52,7 @@ func TestManagedWakeOnASlowVolume(t *testing.T) {
 				t.Fatalf("emptying the slow filesystem's caches: %v\n%s", err, out)
 			}
 		}
-		p := startManagedRunner(t, v, "")
+		p := startManagedContainer(t, v, "")
 		p.waitFor(t, 10*time.Minute, "the first heartbeat", func() bool { return !p.firstBeat().IsZero() })
 		beat := p.firstBeat().Sub(p.started)
 		p.waitFor(t, 20*time.Minute, "the startup volume work to finish", func() bool {

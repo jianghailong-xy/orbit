@@ -59,6 +59,7 @@ final class TranslationCopyParityTests: XCTestCase {
             ("showOriginal", TranslationCopy.showOriginal),
             ("hideOriginal", TranslationCopy.hideOriginal),
             ("showBoth", TranslationCopy.showBoth),
+            ("hideTranslation", TranslationCopy.hideTranslation),
             ("showTranslation", TranslationCopy.showTranslation),
             ("original", TranslationCopy.original),
             ("translating", TranslationCopy.translating),
