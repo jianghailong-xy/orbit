@@ -2655,7 +2655,7 @@ export const sessionNeedsYou = (session: any): boolean =>
  * the same entries and the same row a session or a project draws outside a folder), then Show all when the
  * folder holds more. A refresh that fails keeps the rows it had.
  */
-function FolderPreviewRows({ folderId, label, total, runnerId, workspaceId, view, selectedId, poll, entries, renderEntry, onShowAll }: {
+function FolderPreviewRows({ folderId, label, total, runnerId, workspaceId, view, selectedId, poll, entries, renderEntry, onShown, onShowAll }: {
   folderId: string;
   label: string;
   total: number;
@@ -2666,12 +2666,23 @@ function FolderPreviewRows({ folderId, label, total, runnerId, workspaceId, view
   poll: (query: { queryHash: string }) => number;
   entries: (pages: readonly SessionListingPage[]) => Array<SessionProjectEntry<SessionListItem>>;
   renderEntry: (entry: SessionProjectEntry<SessionListItem>) => ReactNode;
+  /** The rows drawn, as the sessions ↑ / ↓ step onto (a project's by its coordinator); null once none are. */
+  onShown: (folderId: string, sessions: SessionListItem[] | null) => void;
   onShowAll: () => void;
 }) {
   const q = useInfiniteQuery({
     ...sessionListingQuery({ runnerId, workspaceId, view, folderId }),
     refetchInterval: poll,
   });
+  const rows = q.data ? entries(q.data.pages) : [];
+  const shown = folderPreview(rows, (e) => (e.kind === 'project' ? e.needsYou : sessionNeedsYou(e)), selectedId);
+  const steps = shown.flatMap((e): SessionListItem[] => e.kind === 'project' ? e.coordinator ? [e.coordinator] : [] : [e]);
+  const stepIds = steps.map((step) => step.id).join(' ');
+  useEffect(() => {
+    onShown(folderId, steps);
+    return () => onShown(folderId, null);
+    // eslint-disable-next-line react-hooks/exhaustive-deps -- the rows are told again when their ids change
+  }, [folderId, stepIds]);
   if (!q.data) {
     return (
       <div className="session-folder-preview" role="group" aria-label={label} aria-busy={q.isPending}>
@@ -2686,8 +2697,6 @@ function FolderPreviewRows({ folderId, label, total, runnerId, workspaceId, view
       </div>
     );
   }
-  const rows = entries(q.data.pages);
-  const shown = folderPreview(rows, (e) => (e.kind === 'project' ? e.needsYou : sessionNeedsYou(e)), selectedId);
   const count = Math.max(total, rows.length);
   return (
     <div className="session-folder-preview" role="group" aria-label={label}>
@@ -5307,6 +5316,8 @@ export function WorkspaceView({
   // server sort — Completed arrives ordered by completion time but buckets by last activity,
   // and tag grouping regroups outright — so anything that moves the cursor by a row (Up/Down,
   // "open the next one after completing") has to walk this, not the pre-section list.
+  // Each open folder's rows as drawn under it (FolderPreviewRows tells them), for ↑ / ↓.
+  const folderSteps = useRef(new Map<string, SessionListItem[]>());
   const orderedSessions = useMemo(() => sections.flatMap((s) => s.sessions.flatMap((entry) =>
     entry.kind === 'project' ? entry.coordinator ? [entry.coordinator] : [] : [entry],
   )), [sections]);
@@ -5467,29 +5478,87 @@ export function WorkspaceView({
   // below. Returns false (a no-op) at the list ends, on an empty list, or on the trash
   // view with nothing open. With nothing selected, Down enters from the top, Up from
   // the bottom.
-  const stepSession = useCallback(
-    (dir: 1 | -1): boolean => {
-      const from = stepFrom.current;
-      if (!from && view === 'trash') return false;
-      if (orderedSessions.length === 0) return false;
-      const cur = orderedSessions.findIndex((s) => s.id === from);
-      let next: number;
-      if (cur === -1) next = dir === 1 ? 0 : orderedSessions.length - 1;
-      else {
-        next = cur + dir;
-        if (next < 0 || next >= orderedSessions.length) return false; // stop at the ends
+  // ↑ / ↓ go line by line (owner 2026-12-17): each folder row is a line, then the rows of an open folder as
+  // drawn under it, then the list's sessions. On a folder row the step only moves keyboard focus there; on a
+  // session it opens it, as before.
+  const stepLines = (): Array<{ folder: string } | { session: SessionListItem; inFolder?: string }> => {
+    const lines: Array<{ folder: string } | { session: SessionListItem; inFolder?: string }> = [];
+    for (const item of listItemsNow.current) {
+      if (item.kind !== 'folder') continue;
+      const id = item.row.folder.id;
+      lines.push({ folder: id });
+      if (item.row.sessionCount > 0 && openFolders.ids.has(id)) {
+        for (const session of folderSteps.current.get(id) ?? []) lines.push({ session, inFolder: id });
       }
-      const target = orderedSessions[next];
-      // Wider than a phone, stepping onto a project row opens its column beside the coordinator, as
-      // the row's click does, even with none open (owner 2026-11-14).
-      const rowProjectId = isMobile ? undefined : listedCoordinatorProjects.get(target.id);
-      if (rowProjectId) carryProjectPage(rowProjectId);
-      stepFrom.current = target.id;
-      navigate(sessionItemPath(target));
+    }
+    for (const session of orderedSessions) lines.push({ session });
+    return lines;
+  };
+  const focusedFolderRow = (): string | null => {
+    const el = document.activeElement;
+    return el instanceof HTMLElement && el.classList.contains('session-folder-row') ? el.dataset.folderId ?? null : null;
+  };
+  // Keyboard focus onto a folder's row, scrolled to by its item first when the window hasn't drawn it.
+  const focusFolderRow = (folderId: string): void => {
+    const find = () => [...(listRef.current?.querySelectorAll<HTMLElement>('.session-folder-row') ?? [])]
+      .find((el) => el.dataset.folderId === folderId);
+    const found = find();
+    if (found) {
+      found.focus({ preventScroll: true });
+      found.scrollIntoView({ block: 'nearest' });
+      return;
+    }
+    const index = listItemsNow.current.findIndex((item) => item.kind === 'folder' && item.row.folder.id === folderId);
+    if (index < 0) return;
+    listWindowRef.current?.scrollToIndex(index);
+    requestAnimationFrame(() => find()?.focus({ preventScroll: true }));
+  };
+  const stepSession = (dir: 1 | -1): boolean => {
+    const from = stepFrom.current;
+    const onFolder = focusedFolderRow();
+    if (!from && !onFolder && view === 'trash') return false;
+    const lines = stepLines();
+    if (lines.length === 0) return false;
+    const cur = onFolder
+      ? lines.findIndex((line) => 'folder' in line && line.folder === onFolder)
+      : lines.findIndex((line) => 'session' in line && line.session.id === from);
+    let next: number;
+    if (cur === -1) next = dir === 1 ? 0 : lines.length - 1;
+    else {
+      next = cur + dir;
+      if (next < 0 || next >= lines.length) return false; // stop at the ends
+    }
+    const line = lines[next];
+    if ('folder' in line) {
+      focusFolderRow(line.folder);
       return true;
-    },
-    [orderedSessions, view, navigate, sessionItemPath, isMobile, listedCoordinatorProjects],
-  );
+    }
+    const target = line.session;
+    if (target.id === selectedId) {
+      // Back onto the open one from a folder's row: only the focus moves.
+      listRef.current?.querySelector<HTMLElement>('.session-row.active')?.focus({ preventScroll: true });
+      return true;
+    }
+    // Wider than a phone, stepping onto a project row opens its column beside the coordinator, as
+    // the row's click does, even with none open (owner 2026-11-14).
+    const rowProjectId = isMobile ? undefined : listedCoordinatorProjects.get(target.id);
+    if (rowProjectId) carryProjectPage(rowProjectId);
+    stepFrom.current = target.id;
+    navigate(sessionItemPath(target));
+    return true;
+  };
+  // ← on a row inside an open folder closes the folder and puts the focus on its row; on a folder's row, ← and →
+  // are the row's own (folderRowView).
+  const collapseFromRow = (): boolean => {
+    const from = stepFrom.current;
+    if (!from || focusedFolderRow()) return false;
+    const folderId = [...folderSteps.current].find(([id, sessions]) =>
+      openFolders.ids.has(id) && sessions.some((s) => s.id === from))?.[0];
+    if (!folderId) return false;
+    setFolderOpen(folderId, false);
+    focusFolderRow(folderId);
+    return true;
+  };
 
   // Up/Down arrows step through the session list (left column), switching the open
   // session like tabs. Skipped while typing in an input/textarea (so the composer and
@@ -5498,7 +5567,7 @@ export function WorkspaceView({
   const onArrowKey = useRef<(e: KeyboardEvent) => void>(() => {});
   useLayoutEffect(() => {
     onArrowKey.current = (e) => {
-      if (e.key !== 'ArrowDown' && e.key !== 'ArrowUp') return;
+      if (e.key !== 'ArrowDown' && e.key !== 'ArrowUp' && e.key !== 'ArrowLeft') return;
       if (menuOpenId || e.defaultPrevented) return;
       if (e.metaKey || e.ctrlKey || e.altKey || e.shiftKey) return;
       const el = document.activeElement;
@@ -5507,6 +5576,11 @@ export function WorkspaceView({
         (el.isContentEditable || el.tagName === 'INPUT' || el.tagName === 'TEXTAREA')
       )
         return;
+      if (e.key === 'ArrowLeft') {
+        // Only from the list, or with focus nowhere in particular: elsewhere ← is the page's own.
+        if ((el === document.body || (el instanceof Node && !!listRef.current?.contains(el))) && collapseFromRow()) e.preventDefault();
+        return;
+      }
       if (stepSession(e.key === 'ArrowDown' ? 1 : -1)) e.preventDefault();
     };
   });
@@ -5529,7 +5603,8 @@ export function WorkspaceView({
     const list = listRef.current;
     if (!list) return;
     const focused = document.activeElement;
-    const rowFocused = (focused instanceof HTMLElement && focused.classList.contains('session-row') && list.contains(focused))
+    const rowFocused = (focused instanceof HTMLElement && list.contains(focused) &&
+      (focused.classList.contains('session-row') || focused.classList.contains('session-folder-row')))
       || (focusOwed.current && focused === document.body);
     focusOwed.current = false;
     const reveal = (): boolean => {
@@ -11512,6 +11587,7 @@ export function WorkspaceView({
     const waiting = `${row.needsYou} ${row.needsYou === 1 ? 'session needs' : 'sessions need'} your reply · ${row.sessionCount} ${row.sessionCount === 1 ? 'session' : 'sessions'}`;
     const folderRow = (
       <div
+        data-folder-id={row.folder.id}
         className={`session-folder-row${folderMenuOpenId === row.folder.id ? ' menu-open' : ''}${
           dropHover === row.folder.id ? ' drop-target' : ''}${expanded ? ' expanded' : ''}${
           !expanded && selectedSession?.folderId === row.folder.id ? ' holds-active' : ''}`}
@@ -11623,6 +11699,10 @@ export function WorkspaceView({
               line: (s) => sessionLine(s, effectiveView !== 'trash', null, recapsEnabled, runnerShownName),
             }).entries}
             renderEntry={(entry) => entryRow(entry, null)}
+            onShown={(folderId, sessions) => {
+              if (sessions) folderSteps.current.set(folderId, sessions);
+              else folderSteps.current.delete(folderId);
+            }}
             onShowAll={enter}
           />
         )}

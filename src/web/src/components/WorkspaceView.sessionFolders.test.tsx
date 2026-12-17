@@ -561,6 +561,38 @@ describe('opening a folder in place', { timeout: 60_000 }, () => {
     await until(() => expect(mounted().querySelector('.session-folder-title')?.textContent).toBe('Release'));
   });
 
+  it('steps ↑ / ↓ line by line through folder rows and an open folder’s rows, and ← / → close and open', async () => {
+    await mountOnLoose();
+    await click(toggle('Release'), 'the Release triangle');
+    await until(() => expect(childTitles()).toEqual(['Release notes', 'Tag the build']));
+
+    // From the Release row, ↓ opens the first row inside it, then the next.
+    folderRow('Release').focus();
+    await press(folderRow('Release'), 'ArrowDown');
+    await until(() => expect(location).toBe(`/sessions/${NOTES.id}`));
+    await press(document.body, 'ArrowDown');
+    await until(() => expect(location).toBe(`/sessions/${BUILD.id}`));
+    // The next line is the Wiki folder's row: focus goes there, and the open session stays.
+    await press(document.body, 'ArrowDown');
+    await until(() => expect(document.activeElement).toBe(folderRow('Wiki')));
+    expect(location).toBe(`/sessions/${BUILD.id}`);
+    // Wiki is closed, so the line after it is the list's own session.
+    await press(folderRow('Wiki'), 'ArrowDown');
+    await until(() => expect(location).toBe(`/sessions/${LOOSE.id}`));
+    await press(document.body, 'ArrowUp');
+    await until(() => expect(document.activeElement).toBe(folderRow('Wiki')));
+    await press(folderRow('Wiki'), 'ArrowUp');
+    await until(() => expect(location).toBe(`/sessions/${BUILD.id}`));
+
+    // ← on a row inside a folder closes the folder and puts the focus on its row; → opens it again.
+    await press(document.body, 'ArrowLeft');
+    await until(() => expect(childTitles()).toEqual([]));
+    expect(document.activeElement).toBe(folderRow('Release'));
+    expect(location).toBe(`/sessions/${BUILD.id}`);
+    await press(folderRow('Release'), 'ArrowRight');
+    await until(() => expect(childTitles()).toEqual(['Release notes', 'Tag the build']));
+  });
+
   it('opens a session from under its folder', async () => {
     await mountOnLoose();
     await click(toggle('Wiki'), 'the Wiki triangle');
