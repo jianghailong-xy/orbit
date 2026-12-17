@@ -287,7 +287,13 @@ func TestSessionMachineMoveRefusals(t *testing.T) {
 	pool.releaseWorktreeBackgroundJob(a.SessionID, "job")
 	mustGit(t, repo, "remote", "remove", "origin")
 	refuse(cmd, "fetch")
-	mustGit(t, repo, "remote", "add", "origin", origin)
+	// A valid but different origin has no copy of A's transfer ref.
+	moveOrigin(t, repo)
+	refuse(cmd, "Could not fetch the session branch from origin")
+	if branchExists(repo, a.Branch) {
+		t.Fatal("different origin left a session branch on B")
+	}
+	mustGit(t, repo, "remote", "set-url", "origin", origin)
 	conflict := moveCheckout(t, repo, a.Branch)
 	tip := mustGit(t, conflict, "rev-parse", "HEAD")
 	refuse(cmd, "conflicting commits")
