@@ -1,0 +1,116 @@
+<!doctype html>
+<html><head><meta charset="utf-8">
+<style>
+/* Tokens copied from src/web/src/index.css (light :root), as docs/mocks/translation-bilingual-hover. */
+:root{--text-1:#1f2329;--text-2:#646a73;--text-3:#8f959e;--line:#e5e6eb}
+*{box-sizing:border-box}
+body{margin:0;background:#f2f3f5;font-family:Inter,"Noto Sans","Noto Sans CJK SC",sans-serif;color:var(--text-1)}
+.board{padding:32px 40px 40px;width:1580px}
+h1{font-size:22px;margin:0 0 4px}
+.sub{color:var(--text-2);font-size:14px;margin:0 0 24px;max-width:1400px;line-height:1.5}
+.row{display:grid;grid-template-columns:1fr 1fr;gap:24px;margin-bottom:24px}
+.frame{background:#fff;border:1px solid var(--line);border-radius:12px;padding:16px 8px 12px;position:relative}
+.tag{position:absolute;top:-11px;left:14px;background:#1f2329;color:#fff;font-size:12px;font-weight:600;padding:2px 9px;border-radius:999px}
+.tag.rec{background:#1a7f37}
+.cap{font-size:13px;color:var(--text-2);line-height:1.5;margin:12px 12px 0;padding-top:10px;border-top:1px dashed var(--line)}
+.cap b{color:var(--text-1)}
+.note{font-size:12px;color:#9a6b00}
+.new{outline:1.5px solid #1a7f37;outline-offset:2px;border-radius:3px}
+/* Real class names from the console. */
+.work{padding:0 12px;margin:6px 0;font-size:14px;line-height:1.55;color:var(--text-3)}
+.chat-assistant{padding:0 12px;margin:6px 0;font-size:14px;line-height:1.55}
+.chat-assistant p{margin:0}
+.chat-interleaved-pair + .chat-interleaved-pair{margin-top:8px}
+.chat-bilingual-original{margin-top:2px;color:var(--text-3)}
+pre{margin:6px 0 0;padding:10px 12px;background:#f7f8fa;border-radius:8px;font:12.5px/1.5 "JetBrains Mono","Noto Sans Mono",monospace;color:var(--text-1)}
+.chat-translate-foot{display:inline-flex;align-items:center;gap:5px;font-size:12px;line-height:1.4;color:var(--text-3);white-space:nowrap}
+.chat-translate-foot.is-reply{display:flex;margin:2px 0 6px;padding:0 12px}
+.chat-translate-action{color:var(--text-2);text-decoration:underline;cursor:pointer}
+.chat-translate-foot.is-reply.is-tail{display:inline-flex;margin:0 0 0 8px;padding:0;vertical-align:baseline;opacity:0;transition:opacity .12s ease}
+.chat-translated-reply:hover .chat-translate-foot.is-tail,
+.chat-translate-foot.is-tail.is-shown,
+.chat-translate-foot.is-tail.is-kept{opacity:1}
+.tail-block{padding:0 12px;margin-top:2px}
+.tail-block .chat-translate-foot.is-tail{margin:0}
+.hovered{background:rgba(0,0,0,.025);border-radius:6px}
+.cursor{position:absolute;width:14px;height:20px}
+table{border-collapse:collapse;font-size:13px;margin:4px 12px 0;width:calc(100% - 24px)}
+th,td{text-align:left;padding:7px 8px;border-bottom:1px solid var(--line);vertical-align:top;line-height:1.45}
+th{color:var(--text-3);font-weight:600}
+td.pick{color:#1a7f37;font-weight:600}
+</style></head><body><div class="board">
+<h1>Show both languages: show only the original of one reply</h1>
+<p class="sub">Builds on docs/mocks/translation-bilingual-hover (tail at the end of the last line, shown on hover) and docs/mocks/translation-hide-original. With both languages on, a reply can already hide its original. This adds the other half: hide its translation and leave the agent's own words. It applies to one reply only, isn't saved, and a reload shows both again. The global switch stays in Settings › Translation. New copy is outlined in green.</p>
+
+<div class="row">
+ <div class="frame"><span class="tag">A · Today, hovered</span>
+  <div class="work">Working for 25s</div>
+  <div class="chat-assistant chat-translated-reply hovered">
+   <div class="chat-interleaved-pair"><p>后台删除完成后，我会把最终数字告诉你。</p>
+    <p class="chat-bilingual-original">I'll give you the final numbers when the background removal finishes.<span class="chat-translate-foot is-reply is-tail is-shown"><span>Translated</span><span>·</span><span class="chat-translate-action">Hide original</span></span></p></div>
+  </div>
+  <div class="cap"><b>Two states only:</b> both, or translation only. The agent's words can't be read on their own unless the whole account switches Show both languages off.</div>
+ </div>
+ <div class="frame"><span class="tag rec">B · Proposed, hovered</span>
+  <div class="work">Working for 25s</div>
+  <div class="chat-assistant chat-translated-reply hovered" style="position:relative">
+   <div class="chat-interleaved-pair"><p>后台删除完成后，我会把最终数字告诉你。</p>
+    <p class="chat-bilingual-original">I'll give you the final numbers when the background removal finishes.<span class="chat-translate-foot is-reply is-tail is-shown"><span>Translated</span><span>·</span><span class="chat-translate-action">Hide original</span><span>·</span><span class="chat-translate-action new">Hide translation</span></span></p></div>
+   <svg class="cursor" style="left:240px;top:6px" viewBox="0 0 14 20"><path d="M1 1 L1 16 L5 12 L8 19 L10.5 18 L7.5 11 L13 11 Z" fill="#fff" stroke="#000" stroke-width="1.2"/></svg>
+  </div>
+  <div class="cap"><b>One more action in the same tail.</b> The two actions mirror each other: each hides one language. It still fades in on hover only, so at rest the reply looks exactly as it does today. <span class="note">The tail gets about 100 px wider, so it wraps to its own line sooner when the last line is long.</span></div>
+ </div>
+</div>
+
+<div class="row">
+ <div class="frame"><span class="tag rec">C · After Hide translation</span>
+  <div class="work">Working for 25s</div>
+  <div class="chat-assistant chat-translated-reply">
+   <p>I'll give you the final numbers when the background removal finishes.<span class="chat-translate-foot is-reply is-tail is-kept"><span class="new">Original</span><span>·</span><span class="chat-translate-action">Show both</span></span></p>
+  </div>
+  <div class="work">Ran 2 shell commands</div>
+  <div class="cap"><b>Only the agent's words, drawn in the normal text colour, not grey.</b> This is the same view as a single-language reply flipped to its original (<code>.is-flipped</code>, "Original · Show translation"). The label stays visible because this is the unusual state, and one click returns to both.</div>
+ </div>
+ <div class="frame"><span class="tag">D · After Hide original (unchanged)</span>
+  <div class="work">Working for 25s</div>
+  <div class="chat-assistant chat-translated-reply">
+   <p>后台删除完成后，我会把最终数字告诉你。<span class="chat-translate-foot is-reply is-tail is-kept"><span>Translated</span><span>·</span><span class="chat-translate-action">Show both</span></span></p>
+  </div>
+  <div class="work">Ran 2 shell commands</div>
+  <div class="cap"><b>The mirror of C.</b> Both single-language states go back through "Show both", so there is never a direct jump from translation to original. That is one click longer, but there are only three states to learn.</div>
+ </div>
+</div>
+
+<div class="row">
+ <div class="frame"><span class="tag rec">E · Reply with a code block, original only</span>
+  <div class="chat-assistant chat-translated-reply">
+   <p>The profile's expiry:</p>
+   <pre>ExpirationDate  2027-03-02T08:14:55Z</pre>
+  </div>
+  <div class="tail-block"><span class="chat-translate-foot is-reply is-tail is-kept"><span>Original</span><span>·</span><span class="chat-translate-action">Show both</span></span></div>
+  <div class="cap"><b>Drawn from the reply's own text, not from the pairs.</b> In pair mode, code, tables and images appear once, on the translated side (<code>bilingualEnglish</code> strips them from the original). Keeping only the grey halves would lose this block, so C and E render the whole original, as the flip does.</div>
+ </div>
+ <div class="frame"><span class="tag">F · Touch screen (iOS, Android)</span>
+  <div class="chat-assistant chat-translated-reply">
+   <div class="chat-interleaved-pair"><p>后台删除完成后，我会把最终数字告诉你。</p>
+    <p class="chat-bilingual-original">I'll give you the final numbers when the background removal finishes.</p></div>
+  </div>
+  <div class="chat-translate-foot is-reply"><span>Translated</span><span>·</span><span class="chat-translate-action">Hide original</span><span>·</span><span class="chat-translate-action new">Hide translation</span></div>
+  <div class="cap"><b>The same three words on the always-visible line</b>, or after a tap on iOS. Copy follows what is on screen: in C it copies the original, in D the translation, and with both shown the translation, as today.</div>
+ </div>
+</div>
+
+<div class="row">
+ <div class="frame"><span class="tag">G · Names for the new action (recommend row 1)</span>
+  <table>
+   <tr><th>Action</th><th>State label</th><th>Why</th></tr>
+   <tr><td class="pick">Hide translation</td><td class="pick">Original · Show both</td><td>Mirrors "Hide original" exactly, and "Original" is the word the flip already uses for this view.</td></tr>
+   <tr><td>Original only</td><td>Original · Show both</td><td>Describes the result, but sits oddly next to the action "Hide original".</td></tr>
+   <tr><td>Show original</td><td>Original · Show both</td><td>Avoid: with both languages showing, the original is already on screen, and the word already means "swap" elsewhere.</td></tr>
+  </table>
+ </div>
+ <div class="frame"><span class="tag">H · Out of scope</span>
+  <div class="cap" style="border-top:0;margin-top:0;padding-top:0"><b>Your own messages</b> keep "Sent to the agent in English · Hide original". There, "original" means the English, while the flip uses "original" for what you typed, so adding "Hide translation" would point the other way. That needs its own board.<br><br><b>Cards and question rows</b> already show one language at a time.<br><br><b>No new setting.</b> An account-wide "read replies as written" mode would be a separate decision, and the server would still be translating every reply.</div>
+ </div>
+</div>
+</div></body></html>
