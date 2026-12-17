@@ -995,6 +995,24 @@ func agyACPModeID(orbitMode string) string {
 	}
 }
 
+// agyACPModeNeedsRestart says whether a permission mode change needs a new agy acp process. Only two things a
+// mode decides are fixed when agy starts: Bypass's --dangerously-skip-permissions flag (antigravityACPArgs), and
+// the allow rules settings.json carries (antigravityPermissionRules: none in Bypass, Orbit's MCP alone in Plan, the
+// session's rules in every other mode). Between the other modes only session/set_mode differs, which a running agy
+// takes; a new process would have to fetch Google's model list again, and that fetch is what fails when Google is
+// flaky (agyNoModelCatalog).
+func agyACPModeNeedsRestart(launched, want string) bool {
+	class := func(mode string) string {
+		switch mode = strings.TrimSpace(mode); mode {
+		case "bypassPermissions", "plan":
+			return mode
+		default:
+			return "asks"
+		}
+	}
+	return class(launched) != class(want)
+}
+
 func agyACPModelAndEffort(model, effort string) (string, string) {
 	args := antigravityModelArgs(model, effort, antigravityCatalogModels())
 	var base, level string
@@ -2010,7 +2028,7 @@ func runAntigravityACPSessionProcess(
 		pendingReloads = nil
 		wantMode := strings.TrimSpace(job.Agent.PermissionMode)
 		wantGoogle := antigravitySessionAuth(job) == antigravityAuthGoogle
-		if envChanged || wantMode != d.launchedMode || wantGoogle != d.launchedGoogle || d.client == nil {
+		if envChanged || agyACPModeNeedsRestart(d.launchedMode, wantMode) || wantGoogle != d.launchedGoogle || d.client == nil {
 			d.retire()
 		} else {
 			cfgCtx, cancelCfg := context.WithTimeout(ctx, agyACPConfigTimeout)
