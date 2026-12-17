@@ -383,6 +383,12 @@ describe('the Brief approves nothing', () => {
     for (const el of controls) {
       const words = el.textContent?.trim() ?? '';
       if (words === 'Start a coordinator') continue; // the coordinator door, §13.4
+      // The many state's kind chips ("Start 3", "Merge 1", §13.7) filter the rows in place: a toggle,
+      // not a decision.
+      if (el.matches('.projects-brief-chip')) {
+        expect(el.getAttribute('aria-pressed')).toMatch(/^(true|false)$/);
+        continue;
+      }
       expect(words).not.toMatch(decision);
       expect(words).not.toMatch(/\b(all|batch)\b.*\b(approve|accept|merge|start)/i);
     }
