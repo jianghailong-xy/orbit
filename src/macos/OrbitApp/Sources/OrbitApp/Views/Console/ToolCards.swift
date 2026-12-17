@@ -171,6 +171,29 @@ extension EnvironmentValues {
     }
 }
 
+private struct CreatedLinkKeysKey: EnvironmentKey {
+    static let defaultValue: Set<String> = []
+}
+
+private struct NoteCreatedLinksKey: EnvironmentKey {
+    static let defaultValue: (@MainActor ([String]) -> Void)? = nil
+}
+
+extension EnvironmentValues {
+    /// The objects this conversation's create rows draw as cards (`OrbitLinkTarget.key`): a reply's lone
+    /// link to one stays a link rather than drawing the card twice. Empty where no console sets it.
+    var createdLinkKeys: Set<String> {
+        get { self[CreatedLinkKeysKey.self] }
+        set { self[CreatedLinkKeysKey.self] = newValue }
+    }
+
+    /// Where a create row adds what it read off a result it had to fetch whole (`ConsoleModel.noteCreatedLinks`).
+    var noteCreatedLinks: (@MainActor ([String]) -> Void)? {
+        get { self[NoteCreatedLinksKey.self] }
+        set { self[NoteCreatedLinksKey.self] = newValue }
+    }
+}
+
 /// What an Orbit create wrote, under its "Create task" row (docs/mocks/task-create-card, A): the
 /// card a lone link in a reply draws, or one list for several tasks — read through the app's link
 /// cards, so it follows the task as a link's card does.
@@ -233,6 +256,7 @@ struct ToolCardView: View {
     /// A SubAgent's end turns, joined to their cards by run id (`SubagentCardEnd`).
     @Environment(\.subagentWakes) private var subagentWakes
     @Environment(\.subagentQueuedWakes) private var subagentQueuedWakes
+    @Environment(\.noteCreatedLinks) private var noteCreatedLinks
 
     init(card: ToolCard, fullPayload: (@MainActor (Int) async -> JSONValue?)? = nil, showsHeader: Bool = true) {
         self.card = card
@@ -526,6 +550,9 @@ struct ToolCardView: View {
             }
             if !createdRefs.isEmpty {
                 CreatedCardsView(refs: createdRefs).padding(.leading, 42)
+                    // A clipped receipt is only read here, once fetched whole: tell the console, so the
+                    // reply's own link to the task does not draw it a second time.
+                    .task(id: createdRefs.map(\.target.key)) { noteCreatedLinks?(createdRefs.map(\.target.key)) }
             }
             if isOpen {
                 detail

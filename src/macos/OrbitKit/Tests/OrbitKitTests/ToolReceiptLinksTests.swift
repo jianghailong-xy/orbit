@@ -36,6 +36,34 @@ final class ToolReceiptLinksTests: XCTestCase {
         }
     }
 
+    /// A created task's card is under its row; the reply's own lone link to it stays a link, and a link
+    /// to another task is still a card (docs/mocks/task-create-card, A).
+    func testAReplyDoesNotDrawACreatedTaskTwice() throws {
+        let created = "0193f2a1-0000-7000-8000-000000000002"
+        let other = "0193f2a1-0000-7000-8000-000000000003"
+        let receipt = #"{"receiptVersion":1,"ok":true,"outcome":"written","link":"orbit-task:\#(created)"}"#
+        let items: [TranscriptItem] = [
+            .toolCall(ToolCard(id: "toolu_1", name: "mcp__orbit__task_create", input: .object([:]), result: receipt,
+                               status: .ok, inputSeq: 1, resultSeq: 2)),
+            // An update names its task too, but draws no card: it must not hide one.
+            .toolCall(ToolCard(id: "toolu_2", name: "mcp__orbit__task_update", input: .object([:]),
+                               result: #"{"receiptVersion":1,"ok":true,"outcome":"written","link":"orbit-task:\#(other)"}"#,
+                               status: .ok, inputSeq: 3, resultSeq: 4)),
+        ]
+        let shown = ToolReceiptLinks.createdKeys(in: items)
+        XCTAssertEqual(shown.count, 1)
+
+        let placed = OrbitLinkPlacement.place([.paragraph(text: "[Fix it](orbit-task:\(created))"),
+                                               .paragraph(text: "[Other](orbit-task:\(other))")],
+                                              host: "orbit.test", shown: shown)
+        XCTAssertEqual(placed.count, 2)
+        guard case .markdown = placed[0] else { return XCTFail("the created task's link stays a link: \(placed[0])") }
+        guard case .card(let ref) = placed[1] else { return XCTFail("another task is still a card: \(placed[1])") }
+        XCTAssertEqual(ref.kind, .task)
+        XCTAssertNil(OrbitLinkPlacement.loneTaskReference("[Fix it](orbit-task:\(created))", shown: shown))
+        XCTAssertNotNil(OrbitLinkPlacement.loneTaskReference("[Other](orbit-task:\(other))", shown: shown))
+    }
+
     func testAWrittenTaskBecomesItsCardRef() {
         let refs = ToolReceiptLinks.refs(#"{"receiptVersion":1,"ok":true,"outcome":"written","link":"orbit-task:35Wq0cK1xY"}"#)
         XCTAssertEqual(refs.map(\.kind), [.task])

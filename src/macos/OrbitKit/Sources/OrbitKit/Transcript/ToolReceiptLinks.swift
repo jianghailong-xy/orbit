@@ -46,6 +46,17 @@ public enum ToolReceiptLinks {
         }
     }
 
+    /// The objects a transcript's create rows draw as cards, by `OrbitLinkTarget.key`: what a reply's
+    /// own link to one of them is not drawn as a second card for (`OrbitLinkPlacement.place`'s `shown`).
+    public static func createdKeys(in items: [TranscriptItem]) -> Set<String> {
+        var out = Set<String>()
+        for item in items {
+            guard case .toolCall(let card) = item, createTools.contains(card.name), card.status == .ok else { continue }
+            for ref in refs(card.result) { out.insert(ref.target.key) }
+        }
+        return out
+    }
+
     private static func link(_ value: JSONValue?) -> String? {
         guard let text = value?.stringValue,
               text.range(of: #"^orbit-[a-z]+:\S+$"#, options: .regularExpression) != nil else { return nil }
