@@ -134,6 +134,7 @@ data class DirectorySession(
     val runnerUnreachable: Boolean? = null,
     /** Tasks this session created that are still running or queued; null when none and from an older server. */
     val createdTasksActive: SessionCreatedTasksActive? = null,
+    val sandboxQueued: Boolean = false,
     /** What the newest running sub-agent is doing, as its launch call described it; null when none is or it said nothing. */
     val runningSubagentTitle: String? = null,
     /** What a parked session is still doing (`TURN`, `BACKGROUND_JOB`, `WAITING`), as the server decides it; null when none and

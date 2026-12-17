@@ -164,7 +164,7 @@ val GuestState.word: String get() = SessionDisplay.state(displayFacts)?.word ?: 
 }
 
 val GuestState.tone: GuestTone get() = when (SessionDisplay.state(displayFacts)) {
-    SessionDisplayState.QUEUED -> GuestTone.QUEUED
+    SessionDisplayState.QUEUED, SessionDisplayState.SANDBOX_QUEUED -> GuestTone.QUEUED
     SessionDisplayState.RUNNING -> GuestTone.RUNNING
     SessionDisplayState.IDLE -> GuestTone.IDLE
     null -> legacyTone
