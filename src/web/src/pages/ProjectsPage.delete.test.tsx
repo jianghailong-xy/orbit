@@ -192,13 +192,22 @@ async function click(element: HTMLElement): Promise<void> {
   });
 }
 
-/** The page's delete entry, found the way a reader's assistive technology finds it. */
-const deleteEntry = (): HTMLButtonElement | null =>
-  container.querySelector<HTMLButtonElement>('button[aria-label*="Delete"]');
+/** Open the header's ⋯ and answer its entries, by role: the menu is a portal, never `container`. */
+async function openMenu(): Promise<HTMLElement[]> {
+  const more = container.querySelector<HTMLButtonElement>('button[aria-label="More project actions"]');
+  expect(more, 'the header has its ⋯ menu').not.toBeNull();
+  await click(more!);
+  await vi.waitFor(() => expect(document.body.querySelector('[role="menu"].project-more-menu')).not.toBeNull());
+  return [...document.body.querySelectorAll<HTMLElement>('[role="menu"].project-more-menu [role="menuitem"]')];
+}
+
+/** The page's delete entry: the ⋯ menu's Delete project…, null when the menu does not list it. */
+const deleteEntry = async (): Promise<HTMLElement | null> =>
+  (await openMenu()).find((item) => item.textContent?.trim() === 'Delete project…') ?? null;
 
 /** The confirmation's own Delete, inside the question that asks it — a portal, never `container`. */
 const confirmButton = (): HTMLButtonElement | null => {
-  const question = [...document.body.querySelectorAll<HTMLElement>('[role="dialog"]')].find((dialog) =>
+  const question = [...document.body.querySelectorAll<HTMLElement>('[role="dialog"], [role="alertdialog"]')].find((dialog) =>
     dialog.textContent?.includes(`Delete “${TITLE}”?`),
   );
   return [...(question?.querySelectorAll<HTMLButtonElement>('button') ?? [])].find(
@@ -209,26 +218,33 @@ const confirmButton = (): HTMLButtonElement | null => {
 // Each case mounts the WHOLE detail page through `act` on real timers, so it reads the suite's case
 // budget. Not a hang budget: a slow-render one.
 describe('ProjectDetailPage — deleting a project', () => {
-  it('offers a delete entry that names the project it would remove', async () => {
+  it('lists Delete project… in the ⋯ menu while nothing is filed under the project', async () => {
     serve();
     await mount(page());
 
-    const entry = deleteEntry();
-    expect(entry, 'the project detail page has no delete entry').not.toBeNull();
-    // The accessible name, not the visible label: this is the string a screen reader announces,
-    // and it is what tells two projects' delete buttons apart.
-    expect(entry!.getAttribute('aria-label')).toContain('Delete');
-    expect(entry!.getAttribute('aria-label')).toContain(TITLE);
-
-    // Nothing is deleted by rendering the page, and nothing is deleted by finding the button.
+    const entry = await deleteEntry();
+    expect(entry, 'the ⋯ menu has no delete entry').not.toBeNull();
+    // Nothing is deleted by rendering the page, and nothing is deleted by finding the entry.
     expect(wire().filter((call) => call.startsWith('DELETE'))).toEqual([]);
+  });
+
+  it('does not list Delete project… once tasks are filed under it: the server would refuse it', async () => {
+    serve();
+    const filed = { ...DETAIL, _count: { tasks: 3 }, tasksByStatus: { OPEN: 3 } };
+    fetchMock.mockImplementation(async (url: string, init: RequestInit = {}) =>
+      url === `/api/projects/${PROJECT}` && (init.method ?? 'GET') === 'GET'
+        ? okJson(filed)
+        : failJson(500, { message: `unstubbed endpoint: ${url}` }));
+    await mount(page());
+
+    expect(await deleteEntry()).toBeNull();
   });
 
   it('asks first — naming the project — before sending DELETE /projects/:id', async () => {
     serve();
     await mount(page());
 
-    await click(deleteEntry()!);
+    await click((await deleteEntry())!);
 
     // The confirmation names the project. A press on the wrong row costs the whole project and
     // cannot be undone, so the question has to say which one is about to go.
@@ -261,13 +277,14 @@ describe('ProjectDetailPage — deleting a project', () => {
       serve(() => failJson(status, { message: refusal, statusCode: status }));
       await mount(page());
 
-      await click(deleteEntry()!);
+      await click((await deleteEntry())!);
       await click(confirmButton()!);
       await tick();
       await tick();
 
-      expect(container.textContent).toContain(refusal);
-      // Still on the project, so the sentence is next to the button that earned it.
+      // In the question itself, under the Delete that earned it — the dialog stays open on a refusal.
+      expect(document.body.querySelector('.orbit-confirm-error')?.textContent).toContain(refusal);
+      // Still on the project.
       expect(currentLocation()).toBe(`/projects/${PROJECT}`);
       expect(toast.success).not.toHaveBeenCalled();
     });

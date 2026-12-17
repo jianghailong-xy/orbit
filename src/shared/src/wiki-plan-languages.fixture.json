@@ -423,6 +423,42 @@
         "formatTotal()"
       ]
     },
+    "testSymbols": {
+      "analytics/src/test/scala/com/example/analytics/PipelineSpec.scala": [
+        "PipelineSpec"
+      ],
+      "android/app/src/androidTest/kotlin/com/example/app/GreeterFlow.kt": [
+        "GreeterFlow",
+        "GreeterFlow.opensTheScreen"
+      ],
+      "android/app/src/test/kotlin/com/example/app/GreeterTest.kt": [
+        "GreeterTest",
+        "GreeterTest.greets"
+      ],
+      "billing/src/test/java/com/example/billing/InvoiceServiceTest.java": [
+        "InvoiceServiceTest",
+        "InvoiceServiceTest.issuesAnInvoice"
+      ],
+      "db/tests/orders.sql": [
+        "orders_fixture"
+      ],
+      "gateway/main_test.go": [
+        "TestNewServer()"
+      ],
+      "ios/Tests/ShopTests/CartTests.swift": [
+        "CartTests",
+        "testAdd()"
+      ],
+      "reports/reports/test_summary.py": [
+        "test_build()"
+      ],
+      "reports/tests/conftest.py": [
+        "rows()"
+      ],
+      "reports/tests/helpers.py": [
+        "make_rows()"
+      ]
+    },
     "contracts": null,
     "commits": [
       "0c2a6acc81333fe22c84011b6b306751474a3f96"

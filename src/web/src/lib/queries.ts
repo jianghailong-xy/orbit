@@ -616,12 +616,15 @@ export interface WorkspaceSessionCounts {
   /** Queued sessions Keep Free holds for low disk (queuedReason disk_below_floor): the folder's amber
    *  badge. Optional for a control plane from before this field. */
   diskHeld?: number;
-  /** Queued sessions a full runner holds (queuedReason runner_at_capacity): the row's waiting clock and the list
-   *  header's chip. Optional for a control plane from before this field. */
+  /** Queued sessions a full runner holds (queuedReason runner_at_capacity): the row's waiting clock and, of `queued`,
+   *  the ones the list header's chip says wait for a free slot. Optional for a control plane from before this field. */
   capacityHeld?: number;
   /** Every queued turn in the workspace (any reason, plain Queued included): the row's clock when no capacity
    *  gate names the wait. Optional for a control plane from before this field. */
   queued?: number;
+  /** Parked sessions whose sandboxes are all waiting for room (rows reading "Sandbox waiting for room"); never also in
+   *  `queued`. With `queued`, the list header's chip. Optional for a control plane from before this field. */
+  sandboxQueued?: number;
 }
 
 /**

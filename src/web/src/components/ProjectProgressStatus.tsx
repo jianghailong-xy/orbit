@@ -1,7 +1,7 @@
 import { LANDING_CHECK_COPY, baselineTitle } from '../lib/landingCheck';
 import { useCallback, useId, useState, useSyncExternalStore, type JSX, type ReactNode } from 'react';
 import { Link, useNavigate } from 'react-router-dom';
-import { ArrowRightOutlined, MergeOutlined, MessageOutlined, UserOutlined } from '@ant-design/icons';
+import { ArrowRightOutlined, CheckOutlined, MergeOutlined, MessageOutlined, UserOutlined } from '@ant-design/icons';
 import { useMutation, useQuery, useQueryClient, type QueryClient } from '@tanstack/react-query';
 import type {
   CoordinatorFuseUsage,
@@ -3431,6 +3431,7 @@ export function ProjectOpenItems({
   onReviewDone,
   reviewingDone,
   onRecordDone,
+  sayWhenEmpty = false,
 }: {
   projectId: string | null | undefined;
   now?: number;
@@ -3445,6 +3446,9 @@ export function ProjectOpenItems({
   onReviewDone?: () => void;
   reviewingDone?: boolean;
   onRecordDone?: () => void;
+  /** The project page's “Nothing needs you”: said only after a read that succeeded and found nothing,
+   *  and replaced by a retry when the read failed — never claimed while the page cannot know. */
+  sayWhenEmpty?: boolean;
 }): JSX.Element | null {
   const items = useQuery({
     ...projectOpenItemsQuery(projectId ?? ''),
@@ -3484,10 +3488,24 @@ export function ProjectOpenItems({
   const fixing = (items.data?.withWorkSession ?? []).filter(heldByItsSession);
   const ownStart = start?.kind === 'own' && onStartProject ? onStartProject : null;
   const ownDone = items.data !== undefined && !doneRequest && onRecordDone ? onRecordDone : null;
-  if (
-    !projectId
-    || (paused.length + needsYou.length + signIns.length + (accountWait ? 1 : 0) + fixing.length === 0 && !ownStart && !ownDone)
-  ) return null;
+  const empty = paused.length + needsYou.length + signIns.length + (accountWait ? 1 : 0) + fixing.length === 0 && !ownStart && !ownDone;
+  if (!projectId) return null;
+  if (sayWhenEmpty && items.isError) {
+    return (
+      <section className="project-open-items-calm is-error" aria-label={OPEN_ITEMS_HEADING} role="status">
+        <span>Couldn't check what needs you.</span>
+        <Button size="small" variant="link" onClick={() => items.refetch()}>Retry</Button>
+      </section>
+    );
+  }
+  if (empty) {
+    return sayWhenEmpty && items.isSuccess ? (
+      <section className="project-open-items-calm" aria-label={OPEN_ITEMS_HEADING} role="status">
+        <CheckOutlined aria-hidden="true" />
+        <span>Nothing needs you.</span>
+      </section>
+    ) : null;
+  }
 
   return (
     <section className="project-open-items" aria-label={OPEN_ITEMS_HEADING}>

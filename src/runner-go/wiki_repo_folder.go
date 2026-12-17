@@ -453,6 +453,8 @@ func runWikiRepoOpFolder(cmd WikiRepoOpCommand, root string, input wikiRepoOpInp
 		return wikiRepoOpReadAt(sha, input, func(rel string) (string, bool, error) { return scan.content(rel) })
 	case "anchors":
 		return wikiRepoOpFolderAnchors(root, input)
+	case "grep":
+		return wikiRepoOpFolderGrep(root, input)
 	case "diff":
 		return wikiRepoOpFailed(fmt.Sprintf("the folder %s is not a git checkout: it keeps no history to diff", root))
 	default:
@@ -462,7 +464,7 @@ func runWikiRepoOpFolder(cmd WikiRepoOpCommand, root string, input wikiRepoOpInp
 
 func wikiRepoOpFolderSnapshot(root string, input wikiRepoOpInput) wikiRepoOpOutcome {
 	wanted := func(rel string) bool {
-		return wikiPlanIsDoc(rel) || wikiPlanIsSource(rel) || strings.HasPrefix(rel, "contracts/")
+		return wikiPlanIsDoc(rel) || wikiPlanIsSource(rel) || strings.HasPrefix(rel, "contracts/") || wikiPlanIsTestCode(rel)
 	}
 	// Kept as it is scanned, so a read at this tree hash is answered after the folder moves on; a store that fails leaves
 	// the read to the folder as it stands, which is what it was before the store.
@@ -488,7 +490,8 @@ func wikiRepoOpFolderSnapshot(root string, input wikiRepoOpInput) wikiRepoOpOutc
 	}
 	repo := &wikiPlanRepo{
 		root: root, sha: scan.tree, date: time.Now().UTC().Format(time.RFC3339), folder: true,
-		sizes: map[string]int64{}, headings: map[string][]wikiPlanHeading{}, symbols: map[string][]string{}, blobs: map[string]string{},
+		sizes: map[string]int64{}, headings: map[string][]wikiPlanHeading{}, symbols: map[string][]string{},
+		testSymbols: map[string][]string{}, blobs: map[string]string{},
 	}
 	hashes := map[string]string{}
 	for _, file := range scan.files {
@@ -497,6 +500,13 @@ func wikiRepoOpFolderSnapshot(root string, input wikiRepoOpInput) wikiRepoOpOutc
 		hashes[file.path] = file.hash
 	}
 	for rel, text := range scan.texts {
+		if wikiPlanIsTestCode(rel) {
+			// Its declarations alone, as on git's snapshot: a test's text is no plan's material.
+			if symbols := wikiPlanSymbols(rel, text); len(symbols) > 0 {
+				repo.testSymbols[rel] = symbols
+			}
+			continue
+		}
 		repo.blobs[rel] = text
 		switch {
 		case wikiPlanIsDoc(rel):

@@ -3428,7 +3428,7 @@ struct TranscriptItemView: View {
             } else {
                 // Same as above: with no session to read the armed retry off, or to retry through,
                 // what's left is the runtime's own sentence.
-                Label(notice.message, systemImage: "clock.fill")
+                Label(notice.shownMessage, systemImage: "clock.fill")
                     .foregroundStyle(.secondary).textSelection(.enabled)
             }
         case .notice(let id, let message, _):

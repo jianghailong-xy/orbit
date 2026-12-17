@@ -38,6 +38,19 @@ public enum WorkspaceActivityLogic {
         return counts
     }
 
+    /// What the list header's `N waiting` chip counts in one workspace: every session drawn with the waiting clock —
+    /// a queued turn of any reason (`SessionFolderGrouping.isQueued`), of which `capacityHeld` a full runner holds.
+    /// This client does not read a sandbox's queue, so `sandboxQueued` stays 0. Web `WaitingTally`, read from the server.
+    public static func waitingTally(_ sessions: [Session], workspaceID: String) -> QueuedCapacity.WaitingTally {
+        var tally = QueuedCapacity.WaitingTally()
+        for session in sessions where (session.agent?.id ?? session.agentId) == workspaceID {
+            guard SessionFolderGrouping.isQueued(session) else { continue }
+            tally.queued += 1
+            if QueuedCapacity.heldByFullRunner(session) { tally.capacityHeld += 1 }
+        }
+        return tally
+    }
+
     /// One session's half of `runningWorkspaceIDs`: its row draws the spinner. A folder row reads
     /// the same answer for the sessions filed in it (`SessionFolderGrouping`).
     static func isRunning(_ session: Session) -> Bool {

@@ -157,6 +157,7 @@ func init() {
 		wikiRepoOpReadCapabilityV1,
 		wikiRepoOpFolderCapabilityV1,
 		wikiRepoOpProbeCapabilityV1,
+		wikiRepoOpGrepCapabilityV1,
 		cursorKeyCheckCapabilityV1,
 		dirProbeCapabilityV1,
 		createWorkDirCapabilityV1,
