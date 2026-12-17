@@ -13775,6 +13775,17 @@ button.chat-jump-start:focus-visible {
 .chat-subagent .chat-subagent-waiting {
   padding: 4px 0 2px;
 }
+/* What a create wrote, under its row (docs/mocks/task-create-card, A): lined up with the row's label
+   (10px padding, the caret's 10px, the 22px icon and two 8px gaps). */
+.chat-tool-created {
+  padding: 0 10px 6px 58px;
+}
+.chat-tool-created > :first-child {
+  margin-top: 0;
+}
+.chat-tool-created > :last-child {
+  margin-bottom: 0;
+}
 .chat-subagent-sync {
   display: flex;
   flex-wrap: wrap;

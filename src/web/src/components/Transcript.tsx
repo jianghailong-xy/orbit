@@ -72,6 +72,7 @@ import {
   questionReplyLine,
   ownerChatWords,
   parseToolReceiptError,
+  writtenReceiptLinks,
   workflowLaunchReceipt,
   workflowTitle,
   type AskedQuestion,
@@ -251,7 +252,7 @@ import {
   targetForReference,
   type OrbitLinkRef,
 } from '../lib/orbitLink';
-import { OrbitLinkCardsCtx, orbitLinkCardComponents } from './OrbitLinkCard';
+import { OrbitLinkCardsCtx, OrbitLinkCreated, orbitLinkCardComponents } from './OrbitLinkCard';
 import { remarkHardBreaks } from '../lib/remarkHardBreaks';
 import { dshRepair, type DshRepair } from '../lib/dshRuntime';
 import { claudeRegionErrorLine } from '../lib/claudeRegion';
@@ -5811,6 +5812,9 @@ function batchTasks(node: ToolNode): BatchTaskInput[] | null {
  * big enough to clip is past the ceiling anyway, and refetching it would be the price of a card
  * nobody asked to open.
  */
+/** Orbit's creates, whose row draws what they wrote under it once the receipt says it was written. */
+const ORBIT_CREATE_TOOLS = new Set(['mcp__orbit__task_create', 'mcp__orbit__task_create_batch', 'mcp__orbit__project_create']);
+
 function isAutoOpenBatch(node: ToolNode): boolean {
   const tasks = batchTasks(node);
   return !!tasks && !node.truncated && tasks.length <= BATCH_AUTO_OPEN_MAX;
@@ -5894,18 +5898,31 @@ function ToolView({ node, live, startOpen }: { node: ToolNode; live?: boolean; s
   // So does the owner's chat reply to a card, whose words are the end of the result.
   const chatReply = ownerChatReplyOf(node) !== null;
   const landingSubmitCall = isLandingSubmitCandidateTool(node.name);
-  const needsWholeResult = node.name === 'mcp__orbit__session_create' || isQuestion || draftCall || chatReply || landingSubmitCall;
+  // A create draws what it wrote under its row (`OrbitLinkCreated`), read off its receipt while folded.
+  const createCall = ORBIT_CREATE_TOOLS.has(node.name);
+  const needsWholeResult =
+    node.name === 'mcp__orbit__session_create' || isQuestion || draftCall || chatReply || landingSubmitCall || createCall;
   const hideResult = resultRepeatsBody(node);
   const fullResult = useFullPayload(
     node.result?.seq ?? 0,
     node.result?.truncated,
-    ((manualOpen ?? usuallyOpen) || needsWholeResult) && !!node.result && !hideResult,
+    ((manualOpen ?? usuallyOpen) || needsWholeResult) && !!node.result && (!hideResult || createCall),
   );
   const input = fullInput?.input ?? node.input;
   const resultContent = fullResult ? fullResult.content : node.result?.content;
   // How a question ended lives only in the result text ("The user answered: …"), so the card reads
   // it back (`questionOutcome`, the same reader the native client is held to).
   const answer = node.result ? resultText(resultContent) : '';
+  const created = useMemo(
+    () =>
+      createCall && !node.result?.isError
+        ? writtenReceiptLinks(answer).flatMap((ref): OrbitLinkRef[] => {
+            const target = targetForReference(ref);
+            return target ? [{ target, source: { kind: 'ref', ref } }] : [];
+          })
+        : [],
+    [createCall, node.result?.isError, answer],
+  );
   const ownerWords = chatReply ? ownerChatWords(answer) : null;
   const questions = useMemo(() => (isQuestion ? askedQuestions(input) : []), [isQuestion, input]);
   const outcome = useMemo(
@@ -6088,6 +6105,11 @@ function ToolView({ node, live, startOpen }: { node: ToolNode; live?: boolean; s
             ) : (
               <SubagentLiveLine node={node} live={live} />
             )))}
+        {created.length > 0 && (
+          <div className="chat-tool-created">
+            <OrbitLinkCreated links={created} />
+          </div>
+        )}
         {questions.length > 0 && !(hasDetail && open) && (
           <QuestionFolded
             questions={shown}
