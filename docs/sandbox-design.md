@@ -181,7 +181,7 @@ example 16 cores, and it should support configuration in Admin."
 | S23 | Memory follows CPU | **CPU is the one size an agent chooses**, a positive number of cores in steps of 0.5, 1 by default. Memory is not chosen: it is CPU × `memoryGiBPerCore`, a profile value that is **4** unless the profile says otherwise, so 1 core has 4 GiB and 4 cores have 16 GiB. `memoryGiB` and `--memory` are no longer inputs (§7.1). |
 | S24 | The largest sandbox | **No ceiling is fixed in the profile or the code.** The most CPU one sandbox may ask for is **"Largest sandbox (CPU cores)" in Admin → Sandboxes**, **16** by default, which an administrator raises, lowers or clears (no limit). It holds from the next create and the next wake, with no restart (§5). |
 | S25 | .3's memory total | The quota's memory on .3 is **32 GiB**, raised from 24 GiB (§5, §13 Q8). Its CPU is still 4 cores of requests. |
-| S26 | Disk follows CPU | The owner's decision of 2026-12-05. **A sandbox's disk is not chosen either:** it is CPU × `diskGiBPerCore`, a profile value that is **50** unless the profile says otherwise (10 until the owner raised it on 2026-12-16), so 1 core has 50 GiB, 0.5 cores 25 GiB and 4 cores 200 GiB (rounded up to a whole GiB). It is fixed when the sandbox is created: a wake with another `cpu` resizes memory, never the volume. The disk's default of 10 and ceiling of 20 are gone, and `diskGiB` and `--disk` are no longer inputs (§7.1). |
+| S26 | Disk follows CPU | The owner's decision of 2026-12-05. **A sandbox's disk is not chosen either:** it is CPU × `diskGiBPerCore`, a profile value that is **50** unless the profile says otherwise (10 until the owner raised it on 2026-12-16), so 1 core has 50 GiB, 0.5 cores 25 GiB and 4 cores 200 GiB (rounded up to a whole GiB). **A wake with more `cpu` grows the volume** (the owner's decision of 2026-12-17) to what that cpu gives, when that is larger: the wake's transaction raises `diskGiB` and `reservedDiskGiB`, and the manager raises the claim's requested storage before the run Pod mounts it (§4.2). A volume never shrinks (XFS cannot), so a wake with the same or less `cpu` keeps the volume it has, and only more `cpu` grows one: a sandbox made at the earlier 10 GiB per core is not grown by a wake at the cpu it has. When the namespace's quota has room for the Pod but not for the extra disk, the wake is **queued** for room (QUOTA, §16), its volume at the size it had, and no stopped sandbox is deleted for a growth (§16.13 is for new volumes). The disk's default of 10 and ceiling of 20 are gone, and `diskGiB` and `--disk` are no longer inputs (§7.1). |
 
 ## Owner decision (2026-12-04): Settings → Sandboxes leads with usage
 
@@ -340,6 +340,11 @@ written as every account setting is: the owner's `PATCH /users/me/preferences`, 
   - same pool, Ceph-CSI build, XFS, `rbd-nbd` mounter and mount options;
   - `reclaimPolicy: Delete`, so the purge removes the RBD image with the claim;
   - `reflink` is not needed.
+- **A wake with more CPU grows it (S26).** `sandbox-data-xfs` has `allowVolumeExpansion: true`. Before a wake's run Pod
+  is made, after the volume's previous attachment has gone, the manager patches the claim's `requests.storage` up to
+  the row's `diskGiB` (the Role's `patch` on persistentvolumeclaims, a JSON Patch that tests the claim's uid). Ceph-CSI's
+  `csi-resizer` grows the RBD image, and the kubelet runs `xfs_growfs` when the run Pod mounts it, so `/work` has the
+  new size on that run with its files as they were. A claim is never patched down.
 - **The size is a hard limit.** A full sandbox gets "No space left on device", as a full disk does. It is not
   stopped. `ctl df` reports the usage that `sandbox_list` and the panel show.
 - **What it holds:**

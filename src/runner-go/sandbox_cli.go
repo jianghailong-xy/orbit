@@ -82,7 +82,7 @@ Flags:
   --image REF          Linux image to start from (default orbit-sandbox).
   --cpu N              Linux cores, in steps of 0.5 (default 1). Memory follows at 4 GiB per core and disk at 50 GiB
                        per core: 2 cores have 8 GiB of memory, which the apiserver pg specs need (specs-only
-                       compile), and a 100 GiB disk. The disk is fixed at create; a wake never grows it. The largest
+                       compile), and a 100 GiB disk. A wake with more cpu grows the disk; none shrinks it. The largest
                        sandbox is set by this server's administrator (16 cores unless they changed it).
   --ttl-minutes N      Minutes before this run stops by itself (default 120; extend adds time up to 8 hours).
   --seed checkout|none checkout copies this session's checkout into /work (C:\work on Windows): whatever it holds,
@@ -103,7 +103,8 @@ Orbit Cloud has no room. A wake does not reseed /work, and its services are not 
 Flags:
   --ttl-minutes N   Minutes before this run stops by itself.
   --cpu N           Cores for this run, in steps of 0.5; its memory follows at 4 GiB per core (a sandbox that
-                    ran out of memory is woken with more cpu). Its disk stays as it was made. Absent, as it was.
+                    ran out of memory is woken with more cpu). More cpu grows its disk to 50 GiB per core, its
+                    files kept; less cpu never shrinks it. Absent, as it was.
   --json            Compact JSON.
 
 Refused in Plan and Don't Ask modes.

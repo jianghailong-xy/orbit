@@ -131,8 +131,8 @@ var sandboxActiveStates = map[string]bool{
 // tree does not fit 8 GiB; the specs-only compile does.
 const sandboxMemoryAdvice = "A sandbox's size is its cpu, in cores in steps of 0.5; memory and disk are not chosen: memory follows cpu at 4 GiB " +
 	"per core and disk at 50 GiB per core, so the default cpu 1 has 4 GiB of memory and a 50 GiB disk. " +
-	"The disk is fixed when the sandbox is created: a wake with more cpu brings more memory, " +
-	"never more disk, so create one with enough cpu for the disk it needs. The largest sandbox is set by this server's administrator " +
+	"A wake with more cpu brings more memory and grows the disk to what that cpu gives (its files kept); " +
+	"a wake with less cpu never shrinks the disk. The largest sandbox is set by this server's administrator " +
 	"in Admin (16 cores unless they changed it): a larger cpu is refused, and says the largest. A full TypeScript build of a large " +
 	"repository can exceed 8 GiB, so compile only what you run. For this repository's apiserver pg specs, ask for cpu 2 and run them " +
 	"with the specs-only compile, `RUN_PG_SPEC_COMPILE=specs scripts/run-pg-spec.sh` (it peaks at about 6 GiB); the whole apiserver " +
@@ -277,7 +277,7 @@ func sandboxToolDescriptors(obj func(map[string]interface{}, ...string) map[stri
 				"id":    idProp,
 				"mount": mountModeProperty(), "mountExclude": excludes, "mountLocal": locals,
 				"ttlMinutes": integer("Minutes before this run stops by itself."),
-				"cpu":        num("Cores for this run, in steps of 0.5; its memory follows at 4 GiB per core. Absent, as it was. A sandbox that ran out of memory is woken with more."),
+				"cpu":        num("Cores for this run, in steps of 0.5; its memory follows at 4 GiB per core, and more cpu grows its disk at 50 GiB per core (never shrunk). Absent, as it was. A sandbox that ran out of memory is woken with more."),
 			}, "id"),
 			"outputSchema": sandboxOut,
 		},

@@ -20,7 +20,8 @@
  *   (7) memory follows CPU at the profile's memoryGiBPerCore: the default create is 1 core and 4 GiB, 4 cores are
  *       16 GiB, another ratio gives another memory, and a wake with a new cpu resizes the memory with it; an older
  *       runner's memory is accepted when it is the derived one and refused otherwise; and so does the disk, at
- *       diskGiBPerCore: 1 core is 50 GiB, 4 cores are 200 GiB, and a wake keeps the volume as it was made;
+ *       diskGiBPerCore: 1 core is 50 GiB, 4 cores are 200 GiB; a wake with more CPU grows the volume to what that CPU
+ *       gives and holds the extra disk in its own transaction, and a wake with the same or less CPU never shrinks it;
  *   (8) the administrators' "Largest sandbox (CPU cores)" (`sandbox_deployment_setting`): 16 cores with no row; a
  *       change holds from the next create and the next wake, read in their own transactions; cleared, any cpu is
  *       admitted.
@@ -646,7 +647,7 @@ test('sandbox admission: per-sandbox reservations and the account caps, with no 
     assert.deepEqual([woken.reservedCpu, woken.reservedMemoryMiB, woken.reservedEphemeralMiB], [3000, 6144, 512]);
   });
 
-  await t.test('(7b) disk follows CPU at the profile\'s diskGiBPerCore on create, and a wake keeps the volume as it was made', async () => {
+  await t.test('(7b) disk follows CPU at the profile\'s diskGiBPerCore on create; a wake with more CPU grows the volume, and none shrinks it', async () => {
     const w = await environment();
     const accountId = await w.account();
     const disk = (row: { cpu: number; diskGiB: number; reservedDiskGiB: number }) => [row.cpu, row.diskGiB, row.reservedDiskGiB];
@@ -664,15 +665,37 @@ test('sandbox admission: per-sandbox reservations and the account caps, with no 
     assert.deepEqual(disk(await w.create(older, { cpuMillis: 2000, diskGiB: 100 })), [2000, 100, 100]);
     assert.deepEqual(disk(await w.create(older, { diskGiB: 50 })), [1000, 50, 50]);
 
-    // A wake with a new cpu resizes memory, never the volume: it keeps the disk it was made with, up or down.
+    // A wake with more cpu grows the volume to what that cpu gives, and holds the extra disk in the wake's own
+    // transaction: the account's reserved disk is 200 GiB as soon as the wake is admitted, before any Pod.
     const waker = await w.account();
     const target = await w.create(waker);
     await w.stop(waker, target.id);
+    assert.equal((await w.held([waker])).diskGiB, 50);
     const bigger = await w.wake(waker, target.id, { cpuMillis: 4000 });
-    assert.deepEqual([bigger.cpu, bigger.memoryMiB, bigger.diskGiB, bigger.reservedDiskGiB], [4000, 16_384, 50, 50]);
+    assert.deepEqual([bigger.cpu, bigger.memoryMiB, bigger.diskGiB, bigger.reservedDiskGiB], [4000, 16_384, 200, 200]);
+    assert.deepEqual(await w.held([waker]), { cpu: 4000, memoryMiB: 16_384, ephemeralMiB: SANDBOX_EPHEMERAL_MIB, pods: 1, attachments: 1, diskGiB: 200 });
+    // Less cpu never shrinks it (XFS cannot): memory follows the cpu down, the volume stays 200 GiB.
     await w.stop(waker, target.id);
     const smaller = await w.wake(waker, target.id, { cpuMillis: 500 });
-    assert.deepEqual([smaller.cpu, smaller.memoryMiB, smaller.diskGiB, smaller.reservedDiskGiB], [500, 2048, 50, 50]);
+    assert.deepEqual([smaller.cpu, smaller.memoryMiB, smaller.diskGiB, smaller.reservedDiskGiB], [500, 2048, 200, 200]);
+    // Back up to 2 cores, which gives 100 GiB: still less than the volume has, so it stays.
+    await w.stop(waker, target.id);
+    const between = await w.wake(waker, target.id, { cpuMillis: 2000 });
+    assert.deepEqual(disk(between), [2000, 200, 200]);
+    // And a wake that names no cpu keeps the cpu and the volume as they are.
+    await w.stop(waker, target.id);
+    assert.deepEqual(disk(await w.wake(waker, target.id)), [2000, 200, 200]);
+    assert.equal((await w.held([waker])).diskGiB, 200, 'the disk held is the grown volume, counted once');
+
+    // A sandbox made at an earlier, smaller ratio (10 GiB per core) is not grown by a wake at the cpu it has: only more
+    // cpu grows a volume, and then to what that cpu gives now.
+    const earlier = await w.account();
+    const old = await w.create(earlier);
+    await w.stop(earlier, old.id);
+    await db.managedSandbox.update({ where: { id: old.id }, data: { diskGiB: 10, reservedDiskGiB: 10 } });
+    assert.deepEqual(disk(await w.wake(earlier, old.id, { cpuMillis: 1000 })), [1000, 10, 10]);
+    await w.stop(earlier, old.id);
+    assert.deepEqual(disk(await w.wake(earlier, old.id, { cpuMillis: 1500 })), [1500, 75, 75]);
 
     // The ratio is the profile's: at 3 GiB per core, half a core is rounded up to a whole 2 GiB.
     const sizes = sandboxSizes({ sizes: { diskGiBPerCore: 3 } });
