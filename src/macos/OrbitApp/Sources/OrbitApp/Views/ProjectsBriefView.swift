@@ -393,7 +393,7 @@ enum BriefPalette {
     static let text3 = OrbitTokens.Palette.text3
     static let brand = OrbitTokens.Palette.brandStrong
     static let rule = OrbitTokens.Palette.borderSubtle
-    static let headline = Font.system(size: OrbitTextScale.points(19), weight: .semibold)
+    static var headline: Font { .orbitBriefHeadline }
     #else
     static let text1 = Color.primary
     static let text2 = Color.secondary
