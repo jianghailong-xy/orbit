@@ -46,6 +46,7 @@ import io.orbitd.android.cards.OwnerRequestStore
 import io.orbitd.android.cards.ProjectReopenCard
 import io.orbitd.android.core.cards.ProjectReopenFacts
 import io.orbitd.android.core.cards.*
+import androidx.compose.foundation.gestures.scrollBy
 import io.orbitd.android.core.landing.LandingPolicyCopy
 import io.orbitd.android.core.landing.ProjectLandingCandidate
 import io.orbitd.android.core.landing.ProjectLandingPolicy
@@ -86,7 +87,7 @@ fun ProjectsScreen(app: OrbitApplication, handle: SessionHandle, route: OrbitRou
     val resources = LocalReaderResources.current ?: remember(handle) { ReaderResources(app.session, handle, imageCache = app.imageCache(handle)) }
     CompositionLocalProvider(LocalReaderResources provides resources) {
         val id = route.id
-        if (id == null) ProjectIndex(app, handle, open) else ProjectDetail(app, handle, id, open, back)
+        if (id == null) ProjectIndex(app, handle, open) else ProjectDetail(app, handle, id, open, back, anchor = route.recordId)
     }
 }
 
@@ -151,25 +152,87 @@ private fun ProjectIndex(app: OrbitApplication, handle: SessionHandle, open: (Or
     var query by rememberSaveable { mutableStateOf("") }
     var showsCompleted by rememberSaveable { mutableStateOf(false) }
     var now by remember { mutableStateOf(Instant.now()) }
+    // The Brief (contract §13) is the default view; All projects keeps the six lanes. The Brief keeps what its last whole read said
+    // and when, so a refresh that fails says so over those rows rather than emptying them.
+    var showsBrief by rememberSaveable { mutableStateOf(true) }
+    var brief by remember(handle) { mutableStateOf<Pair<List<ProjectsBrief.Project>, Instant>?>(null) }
+    var briefFailed by remember(handle) { mutableStateOf(false) }
+    var briefNow by remember { mutableStateOf(Instant.now()) }
+    var restFilter by rememberSaveable { mutableStateOf<ProjectsBriefData.RestFilter?>(null) }
+    var notice by remember { mutableStateOf<String?>(null) }
     val scope = rememberCoroutineScope()
+    /** The Brief's own reads: open items where the list says something asks, the document where a USER blocker does (§13.8). */
+    suspend fun readBrief(rows: List<JsonObject>): List<ProjectsBrief.Project> = coroutineScope {
+        val openItems = rows.filter(ProjectsBriefData::asksThroughOpenItems).mapNotNull { it.text("id") }.map { id -> async { id to api.openItems(id) } }
+        val documents = rows.filter(ProjectsBriefData::asksThroughBlockers).mapNotNull { it.text("id") }.map { id -> async { id to api.document(id) } }
+        ProjectsBriefData.projects(rows, openItems.associate { it.await() }, documents.associate { it.await() })
+    }
     suspend fun load() {
         loading = true
-        try { projects = api.index(); failed = false }
+        try {
+            val rows = api.index()
+            projects = rows; failed = false
+            brief = readBrief(rows) to Instant.now(); briefFailed = false
+        }
         catch (cancel: CancellationException) { throw cancel }
-        catch (_: Exception) { failed = true }
-        finally { loading = false }
+        catch (_: Exception) { if (projects == null) failed = true; briefFailed = true }
+        finally { loading = false; briefNow = Instant.now() }
     }
     // The index follows the account stream (docs/list-freshness-design.md R6): read as it opens, on a project's or its tasks' events —
     // one read two seconds after the first of a burst, as iOS `ProjectsModel.nudge` — and on each connect, once a minute without one, on
     // a backoff while the stream is down, and not at all while the Activity is stopped.
     PagePoll(app, handle, PagePolls.PROJECT_EVENTS) { if (!loading) load() }
     LaunchedEffect(Unit) { while (true) { delay(60_000); now = Instant.now() } }
-    val matching = projects.orEmpty().filter { ProjectAttention.matches(it, query) }
+    // "Checked 40s ago" counts seconds while the Brief is shown.
+    LaunchedEffect(showsBrief) { while (showsBrief) { delay(1_000); briefNow = Instant.now() } }
+    /** A Brief row's press: the project page at the card it names, or the project's coordinator conversation — onto the start card
+     * for a start request (the same door as the Open items sheet's Review). */
+    fun openTarget(target: ProjectsBrief.Target, row: ProjectsBrief.Row) {
+        when (target) {
+            is ProjectsBrief.Target.ProjectPage -> open(OrbitRoute(Destination.PROJECT, target.projectId, recordId = target.anchor))
+            is ProjectsBrief.Target.Coordinator -> scope.launch {
+                try {
+                    api.openCoordinator(target.projectId).text("sessionId")?.let { session ->
+                        if (target.intent == "start-project") CardFocus.request(session, "start:${row.itemId}")
+                        open(OrbitRoute(Destination.SESSION, session))
+                    }
+                }
+                catch (cancel: CancellationException) { throw cancel }
+                catch (failure: Exception) { notice = "Couldn't open the coordinator: ${failureReason(failure)}." }
+            }
+        }
+    }
+    val openCount = projects.orEmpty().count(ProjectAttention::open)
+    val briefById = brief?.first.orEmpty().associateBy { it.id }
+    val matching = projects.orEmpty().filter { ProjectAttention.matches(it, query) }.filter { row ->
+        val filter = restFilter ?: return@filter true
+        briefById[row.text("id")]?.let { ProjectsBriefData.matches(it, filter, now) } == true
+    }
     Column(Modifier.fillMaxSize()) {
-        OutlinedTextField(query, { query = it }, Modifier.fillMaxWidth().padding(horizontal = 16.dp, vertical = 4.dp).testTag("project-search"),
+        SingleChoiceSegmentedButtonRow(Modifier.fillMaxWidth().padding(horizontal = 16.dp, vertical = 4.dp)) {
+            SegmentedButton(showsBrief, { showsBrief = true }, SegmentedButtonDefaults.itemShape(0, 2), Modifier.testTag("projects-tab-brief")) {
+                Text(ProjectsBrief.TAB) }
+            SegmentedButton(!showsBrief, { showsBrief = false }, SegmentedButtonDefaults.itemShape(1, 2), Modifier.testTag("projects-tab-all")) {
+                Text(if (projects == null) ProjectsBrief.ALL_PROJECTS_TAB else "${ProjectsBrief.ALL_PROJECTS_TAB} $openCount") }
+        }
+        notice?.let { Text(it, Modifier.fillMaxWidth().clickable { notice = null }.padding(horizontal = 16.dp, vertical = 4.dp).testTag("projects-notice"),
+            style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.error) }
+        val read = brief
+        if (showsBrief && read != null) {
+            val clock = remember(read.second) { java.time.format.DateTimeFormatter.ofPattern("HH:mm").withZone(java.time.ZoneId.systemDefault()).format(read.second) }
+            ProjectsBriefPage(ProjectsBrief.Input(read.first, briefNow.toString(), read.second.toString(), briefFailed, clock),
+                open = ::openTarget, rest = { filter -> restFilter = filter; query = ""; showsBrief = false },
+                retry = { scope.launch { if (!loading) load() } }, retrying = loading, modifier = Modifier.weight(1f))
+        } else {
+        if (!showsBrief) OutlinedTextField(query, { query = it }, Modifier.fillMaxWidth().padding(horizontal = 16.dp, vertical = 4.dp).testTag("project-search"),
             label = { Text(ProjectPage.searchProjects) }, singleLine = true)
+        restFilter?.takeIf { !showsBrief }?.let { filter ->
+            InputChip(selected = true, onClick = { restFilter = null }, modifier = Modifier.padding(horizontal = 16.dp).testTag("projects-rest-filter"),
+                label = { Text(if (filter == ProjectsBriefData.RestFilter.MOVED_TODAY) "Moved today" else "Quiet for a day or more") },
+                trailingIcon = { Text("✕") })
+        }
         Box(Modifier.weight(1f)) {
-            LazyColumn(Modifier.fillMaxSize().testTag("projects-list"), contentPadding = PaddingValues(start = 16.dp, end = 16.dp, bottom = 24.dp)) {
+            if (!showsBrief) LazyColumn(Modifier.fillMaxSize().testTag("projects-list"), contentPadding = PaddingValues(start = 16.dp, end = 16.dp, bottom = 24.dp)) {
                 ProjectAttention.lanes(matching, now).filter { it.second.isNotEmpty() }.forEach { (lane, rows) ->
                     item(key = "lane:${lane.name}") {
                         Row(Modifier.fillMaxWidth().padding(top = 14.dp, bottom = 4.dp), verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(6.dp)) {
@@ -185,8 +248,10 @@ private fun ProjectIndex(app: OrbitApplication, handle: SessionHandle, open: (Or
                 }
             }
             when {
+                // The Brief's first read is still out, or failed before it had anything to show.
+                showsBrief && !failed && !briefFailed -> CircularProgressIndicator(Modifier.align(Alignment.Center))
                 projects == null && !failed -> CircularProgressIndicator(Modifier.align(Alignment.Center))
-                projects == null && failed -> Column(Modifier.align(Alignment.Center).padding(24.dp).testTag("projects-failed"), horizontalAlignment = Alignment.CenterHorizontally,
+                (projects == null && failed) || showsBrief -> Column(Modifier.align(Alignment.Center).padding(24.dp).testTag("projects-failed"), horizontalAlignment = Alignment.CenterHorizontally,
                     verticalArrangement = Arrangement.spacedBy(8.dp)) {
                     Text(ProjectPage.listLoadFailed, style = MaterialTheme.typography.titleMedium)
                     Text(ProjectPage.listLoadFailedDetail, style = MaterialTheme.typography.bodySmall)
@@ -198,6 +263,7 @@ private fun ProjectIndex(app: OrbitApplication, handle: SessionHandle, open: (Or
                 }
                 query.isNotEmpty() && matching.isEmpty() -> Text("No results for “${query.trim()}”", Modifier.align(Alignment.Center))
             }
+        }
         }
     }
 }
@@ -286,7 +352,7 @@ private sealed interface ProjectDialog {
 }
 
 @Composable
-private fun ProjectDetail(app: OrbitApplication, handle: SessionHandle, id: String, open: (OrbitRoute) -> Unit, back: () -> Unit) {
+private fun ProjectDetail(app: OrbitApplication, handle: SessionHandle, id: String, open: (OrbitRoute) -> Unit, back: () -> Unit, anchor: String? = null) {
     val api = remember(handle) { ProjectApi(app.session, handle) { app.canWrite(handle) } }
     val state = remember(handle, id) { ProjectPageState() }
     DisposableEffect(state) { state.attached = true; onDispose { state.attached = false } }
@@ -445,6 +511,20 @@ private fun ProjectDetail(app: OrbitApplication, handle: SessionHandle, id: Stri
     fun replaceCoordinator(workspaceId: String? = null) = write("Couldn't start a new coordinator: ") {
         api.replaceCoordinator(id, "replace:${state.coordinator?.obj("coordination")?.text("sessionId")}", workspaceId)?.text("sessionId")
             ?.let { if (state.attached) open(OrbitRoute(Destination.SESSION, it)) }
+    }
+
+    // A Brief row's press arrives with the card it is about (contract §13.5): a blocker is scrolled to on the page, a request to record
+    // the project done opens its sheet, and every other owner item opens the Open items sheet, where its row and its doors are.
+    var anchored by rememberSaveable(id, anchor) { mutableStateOf(false) }
+    LaunchedEffect(anchor, state.document != null) {
+        val page = state.document ?: return@LaunchedEffect
+        if (anchor == null || anchored) return@LaunchedEffect
+        anchored = true
+        when {
+            anchor.startsWith("blocker-") -> { delay(300); listState.scrollToKey("blocker:${anchor.removePrefix("blocker-")}") }
+            anchor == "done-request" -> dialog = if (ProjectDone.hasDoneDoor(page)) ProjectDialog.Done else ProjectDialog.OpenItems
+            else -> dialog = ProjectDialog.OpenItems
+        }
     }
 
     val doc = state.document
@@ -1463,4 +1543,14 @@ private fun CrossingCriterion(label: String, text: String, key: String, note: St
         withStyle(SpanStyle(fontFamily = FontFamily.Monospace, color = secondary)) { append(" $key") }
         note?.let { withStyle(SpanStyle(color = secondary)) { append(" $it") } }
     }, style = MaterialTheme.typography.labelMedium)
+}
+
+/** Scrolls until the item under [key] is on screen, then brings it to the top; false when the list ends first. */
+internal suspend fun androidx.compose.foundation.lazy.LazyListState.scrollToKey(key: Any): Boolean {
+    repeat(100) {
+        layoutInfo.visibleItemsInfo.firstOrNull { it.key == key }?.let { animateScrollToItem(it.index); return true }
+        if (!canScrollForward) return false
+        scrollBy(layoutInfo.viewportSize.height * 0.8f)
+    }
+    return false
 }
