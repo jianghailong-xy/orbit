@@ -70,6 +70,7 @@
 
 .ss-machine-menu { width: min(320px, calc(100vw - 24px)); }
 
+.ss-machine-menu .orbit-menu-header { padding: 12px 18px 0; overflow-wrap: anywhere; }
 .ss-machine-option { align-items: baseline; width: 100%; }
 .ss-machine-option-text { flex: 1; }
 

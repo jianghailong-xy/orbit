@@ -3,7 +3,7 @@ import { act } from 'react';
 import { createRoot, type Root } from 'react-dom/client';
 import { QueryClient, QueryClientProvider } from '@tanstack/react-query';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
-import type { SessionSettings } from '@orbit/shared';
+import type { SessionMoveTargets, SessionSettings } from '@orbit/shared';
 import type { SessionDetail } from '../api';
 
 // The drawer against a control plane stubbed at the api seam: what the session detail carries, and what
@@ -46,7 +46,7 @@ const TARGET = {
   machineId: 'machine-2', runnerId: 'r2', runnerName: 'Orbit Cloud', runnerOnline: true,
   workDir: '/cloud/orbit', current: false, available: true, reason: null,
 };
-const targets = (...machines: Array<typeof CURRENT | (Omit<typeof TARGET, 'reason'> & { reason: string })>) =>
+const targets = (...machines: NonNullable<SessionMoveTargets['machines']>) =>
   ({ machines, branch: 'orbit/session-settings-684ed6' });
 
 const SETTINGS: SessionSettings = {
@@ -323,7 +323,6 @@ describe('SessionSettingsDrawer', () => {
   });
 });
 
-
 describe('Machine', () => {
   const picker = () => button('Machine: HPC');
   const click = async (element: HTMLElement) => {
@@ -356,6 +355,21 @@ describe('Machine', () => {
     expect(api.moveSessionMachine).not.toHaveBeenCalled();
   });
 
+  it('shows a session-wide refusal once and disables the destinations', async () => {
+    api.getSessionMoveTargets.mockResolvedValue({
+      ...targets(CURRENT, { ...TARGET, reason: 'Lower priority reason' }),
+      machineReason: 'Stop the session first.',
+    });
+    await mount(detail({ workspace: { id: 'w1', name: 'orbit' }, runStatus: 'RUNNING' }), 'column');
+    await click(picker()!);
+    const menu = body().querySelector('[role="menu"]')!;
+    expect(menu.textContent).toContain('Machines in orbit');
+    expect(menu.textContent).toContain('Stop the session first.');
+    expect(menu.textContent).toContain('Online · this session · running');
+    expect(menu.textContent).not.toContain('Lower priority reason');
+    expect(menu.querySelector('[role="menuitem"]')?.getAttribute('aria-disabled')).toBe('true');
+  });
+
   async function chooseTarget() {
     await mount(detail(), 'column');
     await click(picker()!);
@@ -367,6 +381,14 @@ describe('Machine', () => {
     expect(body().textContent).toContain("The next reply starts without the engine's cache, so it uses more tokens.");
     expect(api.moveSessionMachine).not.toHaveBeenCalled();
   }
+
+  it('cancels without moving the session', async () => {
+    api.getSessionMoveTargets.mockResolvedValue(targets(CURRENT, TARGET));
+    await chooseTarget();
+    await click(button('Cancel')!);
+    expect(api.moveSessionMachine).not.toHaveBeenCalled();
+    expect(picker()).toBeTruthy();
+  });
 
   it('moves only after confirmation and refreshes the session and machine', async () => {
     api.getSessionMoveTargets.mockResolvedValue(targets(CURRENT, TARGET));
