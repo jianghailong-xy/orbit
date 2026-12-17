@@ -29808,11 +29808,6 @@ button.project-open-item-action:disabled {
 .wk-prop .approval-head a { color: var(--brand); text-decoration: none; font-weight: 600; }
 .wk-prop .approval-head .kind { color: var(--text-1); font-weight: 600; }
 .wk-prop .approval-head .age { margin-left: auto; color: var(--text-3); font-weight: 400; white-space: nowrap; }
-/* Review across every space names each card's space first; one space's Review does not repeat it. */
-.rv-space { display: inline-block; flex-shrink: 0; max-width: 160px; padding: 0 8px; border-radius: 10px; background: var(--fill-muted);
-            font-size: 12px; font-weight: 500; line-height: 20px; color: var(--text-2); white-space: nowrap; overflow: hidden;
-            text-overflow: ellipsis; vertical-align: middle; }
-.rv-handled-row .rv-space { margin-bottom: 3px; }
 /* A challenge's question (contract `reviewModes.challenge.question`): the AskUserQuestion card's look, with what the agent
    found and the answer it suggests first; one press sends an answer. */
 .wk-question { margin: 0 0 10px; }
