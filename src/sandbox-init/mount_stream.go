@@ -265,8 +265,18 @@ func (d *mountDaemon) send(m mountMessage) {
 		d.disconnect(d.stream)
 		return
 	}
-	m.Floor, m.Seq = d.floor(), d.seq
-	d.stream.queue = append(d.stream.queue, m)
+	q := d.stream.queue
+	if m.Type == msgTypePing || m.Type == msgTypeBarrier {
+		// Only freshness control can pass queued messages. In particular all REQUESTs,
+		// including reads, keep their admission order across the mutation id table.
+		i := 0
+		for i < len(q) && (q[i].Type == msgTypePing || q[i].Type == msgTypeBarrier) {
+			i++
+		}
+		d.stream.queue = slices.Insert(q, i, m)
+	} else {
+		d.stream.queue = append(q, m)
+	}
 	d.cond.Broadcast()
 }
 
@@ -344,6 +354,7 @@ func (d *mountDaemon) writer(st *mountStream) {
 			} // interrupted before this stream's write
 			r.sent = true
 		}
+		m.Floor, m.Seq = d.floor(), d.seq // acknowledgements in wire order
 		d.mu.Unlock()
 		b, err := encodeMountMessage(&m)
 		if err == nil {
