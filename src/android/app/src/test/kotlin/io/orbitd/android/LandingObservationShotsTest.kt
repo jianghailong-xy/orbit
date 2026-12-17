@@ -236,6 +236,9 @@ abstract class LandingObservationShots {
         compose.onNodeWithContentDescription("Open navigation").performClick()
         await { exists(hasText("Projects") and SemanticsMatcher.expectValue(SemanticsProperties.Role, Role.Tab)) }
         compose.onNode(hasText("Projects") and SemanticsMatcher.expectValue(SemanticsProperties.Role, Role.Tab)).performClick()
+        // Projects opens on the Brief (contract §13); the lanes and their chips are All projects.
+        await { exists(hasTestTag("projects-tab-all")) }
+        compose.onNodeWithTag("projects-tab-all").performClick()
         await { exists(hasTestTag("project:$launch")) }
         shot("projects-list")
     }
