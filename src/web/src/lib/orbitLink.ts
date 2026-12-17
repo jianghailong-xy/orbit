@@ -402,10 +402,18 @@ export function loneReference(text: string): string | null {
  *     link it is today: 69% of them are written mid-sentence, and a paragraph of them would be a
  *     wall of cards.
  */
-export function placeParagraph(text: string, host: string): OrbitLinkPart[] | null {
+export function placeParagraph(
+  text: string,
+  host: string,
+  shown?: ReadonlySet<string>,
+): OrbitLinkPart[] | null {
   const ref = loneReference(text);
   if (ref) {
     const target = targetForReference(ref);
+    // A task a "Create task" row above already draws (`shown`, by `linkKey`) stays the link it is:
+    // its card is under that row, and a second one in the reply would repeat it
+    // (docs/mocks/task-create-card, A).
+    if (target && shown?.has(linkKey(target))) return null;
     if (target) return [{ kind: 'card', ref: { target, source: { kind: 'ref', ref } } }];
   }
 
@@ -472,13 +480,13 @@ interface MarkdownNode {
  * card is standing where a link used to be. Paragraphs are the only place either end looks: a link
  * in a list item, a quote, a heading or a table cell stays where it is.
  */
-export function orbitLinkRemarkPlugin({ host }: { host: string }) {
+export function orbitLinkRemarkPlugin({ host, shown }: { host: string; shown?: ReadonlySet<string> }) {
   return (tree: MarkdownNode, file?: { value?: unknown }): void => {
     const source = typeof file?.value === 'string' ? file.value : '';
     const children = Array.isArray(tree.children) ? tree.children : [];
     const out: MarkdownNode[] = [];
     for (const node of children) {
-      const parts = node?.type === 'paragraph' ? placeNode(node, source, host) : null;
+      const parts = node?.type === 'paragraph' ? placeNode(node, source, host, shown) : null;
       if (!parts) {
         out.push(node);
         continue;
@@ -496,13 +504,18 @@ export function orbitLinkRemarkPlugin({ host }: { host: string }) {
 }
 
 /** The parts of one paragraph, with the offsets of its own source rather than of the whole message. */
-function placeNode(node: MarkdownNode, source: string, host: string): OrbitLinkPart[] | null {
+function placeNode(
+  node: MarkdownNode,
+  source: string,
+  host: string,
+  shown?: ReadonlySet<string>,
+): OrbitLinkPart[] | null {
   const start = node.position?.start?.offset;
   const end = node.position?.end?.offset;
   if (typeof start !== 'number' || typeof end !== 'number' || source === '') return null;
   // The paragraph exactly as it was written, inline markup and all: the rules are about tokens in
   // prose, and a reading of the rendered children could not tell `[名字](url)` from a bare URL.
-  const parts = placeParagraph(source.slice(start, end), host);
+  const parts = placeParagraph(source.slice(start, end), host, shown);
   if (!parts) return null;
   return parts.map((part) =>
     part.kind === 'text' ? { ...part, start: part.start + start, end: part.end + start } : part,

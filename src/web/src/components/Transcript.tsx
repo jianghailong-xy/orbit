@@ -41,7 +41,7 @@ import { ReferenceLink, referenceUrlTransform } from '../lib/markdownLinks';
 import { formatThinkingDuration, formatThinkingSize } from '../lib/thinkingDraft';
 import { checkDuration } from '../lib/checkDuration';
 import { quotaWindowKind } from '../lib/quotaWindow';
-import { Fragment, createContext, isValidElement, memo, useContext, useEffect, useId, useMemo, useReducer, useRef, useState } from 'react';
+import { Fragment, createContext, isValidElement, memo, useCallback, useContext, useEffect, useId, useMemo, useReducer, useRef, useState } from 'react';
 import type { ComponentProps, ContextType, ReactNode } from 'react';
 import { UNTITLED_FILE, fileKind } from '../lib/fileKind';
 import {
@@ -246,6 +246,7 @@ import Markdown from './Markdown';
 import { WikiDiagram } from './WikiDiagram';
 import {
   canonicalId,
+  linkKey,
   loneReference,
   orbitLinkGroupRemarkPlugin,
   orbitLinkRemarkPlugin,
@@ -2373,7 +2374,19 @@ export const Transcript = memo(function Transcript({
     }
     return { results, writtenAt };
   }, [events]);
+  // The tasks the create rows draw (CreatedLinksCtx): read off the loaded results, plus whatever a
+  // row adds once it has its whole one.
+  const [lateCreated, setLateCreated] = useState<ReadonlySet<string>>(() => new Set());
+  const addCreated = useCallback((keys: string[]) => {
+    setLateCreated((prev) => (keys.every((key) => prev.has(key)) ? prev : new Set([...prev, ...keys])));
+  }, []);
+  const createdLinksValue = useMemo(() => {
+    const shown = createdKeysOf(nodes);
+    for (const key of lateCreated) shown.add(key);
+    return { shown, add: addCreated };
+  }, [nodes, lateCreated, addCreated]);
   const body = (
+    <CreatedLinksCtx.Provider value={createdLinksValue}>
     <MainCheckoutResultsCtx.Provider value={mainCheckoutResults}>
       <SubagentWakesCtx.Provider value={subagentWakes}>
       <JobWakesCtx.Provider value={jobWakes}>
@@ -2394,6 +2407,7 @@ export const Transcript = memo(function Transcript({
       </JobWakesCtx.Provider>
       </SubagentWakesCtx.Provider>
     </MainCheckoutResultsCtx.Provider>
+    </CreatedLinksCtx.Provider>
   );
   return artifactResolve ? (
     <ArtifactResolverContext.Provider value={artifactResolve}>{body}</ArtifactResolverContext.Provider>
@@ -5475,13 +5489,14 @@ export const MD = memo(function MD({
   // stays the link it is today; nothing here asks the server for card data it could not draw.
   const cards = useContext(OrbitLinkCardsCtx);
   const exporting = useContext(ExportCtx) != null;
+  const shown = useContext(CreatedLinksCtx)?.shown;
   const plugins: RemarkPlugins = breaks
     ? [remarkGfm, remarkHardBreaks, remarkHtmlBlocks]
     : [remarkGfm, remarkHtmlBlocks];
   // The plugin and its options, as unified's own tuple: an entry here is an *attacher*, and a card
   // plugin handed over already called would be installed as one and asked to read a tree it was
   // never given.
-  if (cards && !exporting) plugins.push([orbitLinkRemarkPlugin, { host: cards.host }], orbitLinkGroupRemarkPlugin);
+  if (cards && !exporting) plugins.push([orbitLinkRemarkPlugin, { host: cards.host, shown }], orbitLinkGroupRemarkPlugin);
   if (tail) plugins.push(remarkTail);
   return (
     <div className="md">
@@ -5815,6 +5830,31 @@ function batchTasks(node: ToolNode): BatchTaskInput[] | null {
 /** Orbit's creates, whose row draws what they wrote under it once the receipt says it was written. */
 const ORBIT_CREATE_TOOLS = new Set(['mcp__orbit__task_create', 'mcp__orbit__task_create_batch', 'mcp__orbit__project_create']);
 
+/** What a create call wrote, as the refs its row draws cards for; empty for any other call, or one that wrote nothing. */
+function createdLinks(name: string, content: unknown, isError: boolean | undefined): OrbitLinkRef[] {
+  if (!ORBIT_CREATE_TOOLS.has(name) || isError) return [];
+  return writtenReceiptLinks(resultText(content)).flatMap((ref): OrbitLinkRef[] => {
+    const target = targetForReference(ref);
+    return target ? [{ target, source: { kind: 'ref', ref } }] : [];
+  });
+}
+
+/**
+ * The objects this transcript's create rows already draw as cards (by `linkKey`), so a reply that
+ * names one on a line of its own leaves it a link instead of drawing it twice. Seeded from the loaded
+ * results; a row whose result was clipped adds its own once it has read the whole one.
+ */
+const CreatedLinksCtx = createContext<{ shown: ReadonlySet<string>; add: (keys: string[]) => void } | null>(null);
+
+function createdKeysOf(nodes: Node[], out = new Set<string>()): Set<string> {
+  for (const node of nodes) {
+    if (node.kind !== 'tool') continue;
+    if (node.result) for (const link of createdLinks(node.name, node.result.content, node.result.isError)) out.add(linkKey(link.target));
+    createdKeysOf(node.children, out);
+  }
+  return out;
+}
+
 function isAutoOpenBatch(node: ToolNode): boolean {
   const tasks = batchTasks(node);
   return !!tasks && !node.truncated && tasks.length <= BATCH_AUTO_OPEN_MAX;
@@ -5914,15 +5954,13 @@ function ToolView({ node, live, startOpen }: { node: ToolNode; live?: boolean; s
   // it back (`questionOutcome`, the same reader the native client is held to).
   const answer = node.result ? resultText(resultContent) : '';
   const created = useMemo(
-    () =>
-      createCall && !node.result?.isError
-        ? writtenReceiptLinks(answer).flatMap((ref): OrbitLinkRef[] => {
-            const target = targetForReference(ref);
-            return target ? [{ target, source: { kind: 'ref', ref } }] : [];
-          })
-        : [],
-    [createCall, node.result?.isError, answer],
+    () => (createCall ? createdLinks(node.name, answer, node.result?.isError) : []),
+    [createCall, node.name, answer, node.result?.isError],
   );
+  const createdLinksCtx = useContext(CreatedLinksCtx);
+  useEffect(() => {
+    if (created.length) createdLinksCtx?.add(created.map((link) => linkKey(link.target)));
+  }, [createdLinksCtx, created]);
   const ownerWords = chatReply ? ownerChatWords(answer) : null;
   const questions = useMemo(() => (isQuestion ? askedQuestions(input) : []), [isQuestion, input]);
   const outcome = useMemo(
