@@ -1346,17 +1346,23 @@ func (s *Server) loop() {
 	timer := time.NewTimer(time.Hour)
 	defer timer.Stop()
 	var (
-		readable   bool
-		coalesceAt time.Time
-		lastDrain  time.Time
-		nextGate   time.Time
-		nextSettle time.Time
-		nextSweep  = s.clk.now().Add(s.tune.sweepEvery)
-		keys       []string
-		flags      map[string]int
-		owedPings  []ping
-		owedBars   []uint64
+		readable    bool
+		coalesceAt  time.Time
+		lastDrain   time.Time
+		nextGate    time.Time
+		maintenance chan struct{}
+		nextSweep   = s.clk.now().Add(s.tune.sweepEvery)
+		keys        []string
+		flags       map[string]int
+		owedPings   []ping
+		owedBars    []uint64
 	)
+	// Only one optional disk pass may run. Join it before Close releases the root and watcher.
+	defer func() {
+		if maintenance != nil {
+			<-maintenance
+		}
+	}()
 	for {
 		now := s.clk.now()
 		s.mu.Lock()
@@ -1410,15 +1416,21 @@ func (s *Server) loop() {
 			if len(keys) == 0 {
 				keys, flags = s.takeDirty()
 			}
-			keys = s.refreshAll(keys, flags)
+			if maintenance == nil && len(keys) > 0 {
+				keys = s.refreshPass(keys, flags)
+			}
 			if len(keys) == 0 {
 				s.answer(owedPings, owedBars)
 				owedPings, owedBars = nil, nil
-				nextSettle = s.settleDueNow()
+			}
 
+			if maintenance == nil && len(keys) == 0 {
 				s.mu.Lock()
 				rescan := s.wantRescan
 				s.wantRescan = false
+				asked = len(s.pings) > 0 || len(s.barrierAsk) > 0
+				waiting := len(s.expandQ) > 0
+				settle := s.nextSettleLocked()
 				s.mu.Unlock()
 				if rescan {
 					s.startScan(true)
@@ -1427,16 +1439,31 @@ func (s *Server) loop() {
 					nextSweep = now.Add(s.tune.sweepEvery)
 					s.startScan(false)
 				}
-				// One piece of walk work at a time, so that a PING never waits behind a tree.
-				if !now.Before(s.walkAt) {
-					s.mu.Lock()
-					waiting, scanning := len(s.expandQ) > 0, s.scan != nil
-					s.mu.Unlock()
-					if waiting {
-						s.expandWaiting()
-					} else if scanning {
-						s.scanStep()
-					}
+				s.mu.Lock()
+				scanning := s.scan != nil
+				s.mu.Unlock()
+				var pass func()
+				hist := &s.stats.walkStep
+				switch {
+				case asked: // the next drain takes priority
+				case !settle.IsZero() && !now.Before(settle):
+					pass = s.settleDueNow
+					hist = &s.stats.refreshPass
+				case now.Before(s.walkAt):
+				case waiting:
+					pass = s.expandWaiting
+				case scanning:
+					pass = s.scanStep
+				}
+				if pass != nil {
+					done := make(chan struct{})
+					maintenance = done
+					go func() {
+						start := time.Now()
+						pass()
+						s.stats.sample(hist, time.Since(start))
+						close(done)
+					}()
 				}
 			}
 		}
@@ -1454,6 +1481,7 @@ func (s *Server) loop() {
 		produce = attached && s.controlRoomLocked()
 		asked = len(s.pings) > 0 || len(s.barrierAsk) > 0
 		walkWork := len(s.expandQ) > 0 || s.scan != nil
+		nextSettle := s.nextSettleLocked()
 		more := len(s.dirty) > 0 || s.wantRescan
 		s.mu.Unlock()
 		if readable {
@@ -1470,17 +1498,19 @@ func (s *Server) loop() {
 			if asked {
 				soon(lastDrain.Add(drainEvery))
 			}
-			if more || len(keys) > 0 {
+			if maintenance == nil && (more || len(keys) > 0) {
 				soon(now)
 			}
-			if walkWork {
+			if maintenance == nil && !asked && walkWork {
 				soon(s.walkAt)
 				if s.walkAt.Before(now) {
 					soon(now)
 				}
 			}
-			soon(nextSettle)
-			soon(nextSweep)
+			if maintenance == nil && !asked {
+				soon(nextSettle)
+				soon(nextSweep)
+			}
 		}
 		timer.Reset(max(wake.Sub(now), 0))
 		select {
@@ -1492,6 +1522,8 @@ func (s *Server) loop() {
 				coalesceAt = s.clk.now().Add(coalesceDelay)
 			}
 		case <-s.kickCh:
+		case <-maintenance:
+			maintenance = nil
 		case <-timer.C:
 		}
 	}

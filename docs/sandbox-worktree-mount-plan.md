@@ -1146,6 +1146,10 @@ What §3 hides (`.git`, a repository, an excluded or local path) is no entry at 
   on the runner cannot hold a PONG back (review finding 4). The runner drains at most once per 100 ms per mount; a
   PING that arrives sooner is answered by the next drain (§4). So when the PONG of a PING sent at time P arrives,
   every change that finished on the runner before P, and that its watcher was told of, is in the daemon's tree.
+  A sweep, subtree expansion under TRUST off, or settled-generation re-read may still be in progress
+  when the runner queues PONG. None supplies a missing watcher change for that drain. An unsettled
+  generation still prevents contents caching, and an untrusted subtree still requires round trips.
+  Dirty paths from the drain are refreshed before PONG, even when that requires waiting for a walk.
   The daemon answers from its tree and contents only within **750 ms** of the newest P it holds a PONG for. Past that
   (a stream stalled, slow or lost), each such request waits until a PONG brings the view back within 750 ms, or the
   reattach (§6.5), or `EIO` at L (§6.4.5). On a working stream the newest answered P is at most the 250 ms between

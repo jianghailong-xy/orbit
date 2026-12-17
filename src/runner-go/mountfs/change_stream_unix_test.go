@@ -13,6 +13,31 @@ import (
 	"time"
 )
 
+// A sweep blocked acquiring the view has no watcher changes to publish for this PING.
+func TestCleanDrainDuringBlockedSweep(t *testing.T) {
+	d := daemon(t, Config{Root: t.TempDir()})
+	d.ask(OpTree, RequestBody{}, OK)
+	d.ping()
+	d.s.viewMu.Lock()
+	defer d.s.viewMu.Unlock()
+	d.s.startScan(false)
+	d.s.kick()
+	deadline := time.Now().Add(time.Second)
+	for {
+		d.s.mu.Lock()
+		started := d.s.scan != nil && len(d.s.scan.queue) == 0
+		d.s.mu.Unlock()
+		if started {
+			break
+		}
+		if time.Now().After(deadline) {
+			t.Fatal("sweep did not start")
+		}
+		time.Sleep(time.Millisecond)
+	}
+	d.ping()
+}
+
 func TestMountSweep(t *testing.T) {
 	if sweepEvery != 120*time.Second {
 		t.Fatal(sweepEvery)
