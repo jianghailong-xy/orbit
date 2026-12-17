@@ -511,6 +511,23 @@ final class OrbitHoverPopoverController {
             containerRect: containerRect
         )
 
+        // The panel's shadow margin stops at the anchor's edge. Hanging over the footer, its faint
+        // shadow pixels took the pointer from the pills under it: over Plan usage with Context open,
+        // the pointer was in Context's panel, so the two closed and opened each other in turn.
+        let callout = placement.calloutRect
+        let insetBottom = placement.side == .top
+            ? min(OrbitTooltipMetrics.shadowInsetBottom, max(0, callout.minY - anchorInScreen.maxY))
+            : OrbitTooltipMetrics.shadowInsetBottom
+        let insetTop = placement.side == .bottom
+            ? min(OrbitTooltipMetrics.shadowInsetTop, max(0, anchorInScreen.minY - callout.maxY))
+            : OrbitTooltipMetrics.shadowInsetTop
+        let panelRect = NSRect(
+            x: placement.panelRect.minX,
+            y: callout.minY - insetBottom,
+            width: placement.panelRect.width,
+            height: callout.height + insetTop + insetBottom
+        )
+
         let surface = AnyView(
             OrbitHoverPopoverSurface(
                 bodySize: placement.bubbleRect.size,
@@ -520,34 +537,35 @@ final class OrbitHoverPopoverController {
             ) {
                 rawContent
             }
-            .padding(.top, OrbitTooltipMetrics.shadowInsetTop)
-            .padding(.bottom, OrbitTooltipMetrics.shadowInsetBottom)
+            .padding(.top, insetTop)
+            .padding(.bottom, insetBottom)
             .padding(.horizontal, OrbitTooltipMetrics.shadowInsetHorizontal)
         )
 
         let calloutBounds = NSRect(
             x: OrbitTooltipMetrics.shadowInsetHorizontal,
-            y: OrbitTooltipMetrics.shadowInsetBottom,
-            width: placement.calloutRect.width,
-            height: placement.calloutRect.height
+            y: insetBottom,
+            width: callout.width,
+            height: callout.height
         )
-        let panelBounds = NSRect(origin: .zero, size: placement.panelRect.size)
+        let panelBounds = NSRect(origin: .zero, size: panelRect.size)
         let gap = OrbitTooltipMetrics.sideGap
         var bridgeBounds: NSRect
         switch placement.side {
         case .top:
+            let bridgeY = max(0, calloutBounds.minY - gap)
             bridgeBounds = NSRect(
                 x: calloutBounds.minX,
-                y: max(0, calloutBounds.minY - gap),
+                y: bridgeY,
                 width: calloutBounds.width,
-                height: calloutBounds.height + gap
+                height: calloutBounds.maxY - bridgeY
             )
         case .bottom:
             bridgeBounds = NSRect(
                 x: calloutBounds.minX,
                 y: calloutBounds.minY,
                 width: calloutBounds.width,
-                height: calloutBounds.height + gap
+                height: min(calloutBounds.height + gap, panelBounds.height - calloutBounds.minY)
             )
         case .leading:
             bridgeBounds = NSRect(
@@ -567,8 +585,8 @@ final class OrbitHoverPopoverController {
         // Include any overlap of the anchor pill inside the panel bounds so pointer movement across
         // the pill's top shadow overlap stays continuously tracked without firing a false exit.
         let anchorInPanel = NSRect(
-            x: anchorInScreen.minX - placement.panelRect.minX,
-            y: anchorInScreen.minY - placement.panelRect.minY,
+            x: anchorInScreen.minX - panelRect.minX,
+            y: anchorInScreen.minY - panelRect.minY,
             width: anchorInScreen.width,
             height: anchorInScreen.height
         ).intersection(panelBounds)
@@ -583,8 +601,8 @@ final class OrbitHoverPopoverController {
                 containerView.appearance = window.effectiveAppearance
             }
             containerView.update(rootView: surface, calloutBounds: calloutBounds, bridgeBounds: bridgeBounds)
-            if existing.frame != placement.panelRect {
-                existing.setFrame(placement.panelRect, display: true)
+            if existing.frame != panelRect {
+                existing.setFrame(panelRect, display: true)
             }
             if bringToFront {
                 existing.orderFront(nil)
@@ -603,7 +621,7 @@ final class OrbitHoverPopoverController {
             }
 
             let newPanel = OrbitHoverPopoverPanel(
-                contentRect: placement.panelRect,
+                contentRect: panelRect,
                 styleMask: [.borderless, .nonactivatingPanel],
                 backing: .buffered,
                 defer: false

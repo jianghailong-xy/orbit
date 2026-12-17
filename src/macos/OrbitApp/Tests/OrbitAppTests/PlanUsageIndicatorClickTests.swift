@@ -263,7 +263,11 @@ final class PlanUsageIndicatorClickTests: XCTestCase {
         // anchor mouseExited caused by the child panel's overlapping shadow margin.
         OrbitHoverPopoverController.shared.mouseLocationProvider = { pillCenter }
         OrbitHoverPopoverController.shared.showImmediately(id: planAnchor.popoverID, pinned: false, animated: false)
-        XCTAssertNotNil(OrbitHoverPopoverController.shared.activePanel)
+        let openPanel = try XCTUnwrap(OrbitHoverPopoverController.shared.activePanel)
+        // The panel's shadow margin must not reach down over the footer row: there it took the
+        // pointer from the pills, and Plan usage and Context opened and closed each other.
+        XCTAssertGreaterThanOrEqual(openPanel.frame.minY, anchorScreen.maxY,
+                                    "hover panel \(openPanel.frame) overlaps the pill row \(anchorScreen)")
 
         let exitEvent = try XCTUnwrap(NSEvent.enterExitEvent(
             with: .mouseExited,
