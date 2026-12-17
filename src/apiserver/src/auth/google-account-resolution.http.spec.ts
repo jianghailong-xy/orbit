@@ -23,7 +23,7 @@ import { RESOLUTION_CASES, tagged } from '../test-support/google-account-resolut
 import { renderRawQuery } from '../test-support/prisma-transaction-double';
 import { AdminController } from '../users/admin.controller';
 import { AuthController } from './auth.controller';
-import { AuthService } from './auth.service';
+import { AuthService, PASSWORD_LOGIN_ACCOUNT_LIMIT } from './auth.service';
 import { GoogleAuthController } from './google-auth.controller';
 import { GoogleLoginService, googleIsAuthoritative, IDENTITY_LINKED_ACTIVITY } from './google-login.service';
 import { GoogleOAuthClient, s256 } from './google-oauth.client';
@@ -542,6 +542,24 @@ test('an account without a password: the password login answers it exactly as a 
   });
   assert.equal(wrongCurrent.status, 400, 'the control: a wrong current password is the 400 it was');
   assert.equal(wrongCurrent.json?.message, 'current password is incorrect');
+});
+
+test('the password login over HTTP: past an account\'s budget of wrong passwords it answers 429, to the right password too', async (t) => {
+  const db = tables('EXISTING_ACCOUNTS');
+  const guessed = seedUser(db, 'guessed@example.com');
+  const other = seedUser(db, 'other@example.com');
+  const { call } = await boot(t, db);
+  const login = (email: string, password: string) => call('POST', '/api/auth/login', { body: { email, password } });
+
+  // Each request comes from another address (boot's `call`), so it is the account's budget that runs out.
+  for (let i = 0; i < PASSWORD_LOGIN_ACCOUNT_LIMIT.max; i += 1) {
+    assert.equal((await login(guessed.email, 'not-the-password')).status, 401);
+  }
+  const refused = await login(guessed.email, SEEDED_PASSWORD);
+  assert.equal(refused.status, 429);
+  assert.equal(refused.json?.message, 'too many failed sign-in attempts for this account, try again in a few minutes');
+  assert.deepEqual(db.refreshTokens, [], 'no session');
+  assert.equal((await login(other.email, SEEDED_PASSWORD)).status, 201, 'the control: another account, at the same moment');
 });
 
 test('POST /admin/users with passwordless: an account without a password and none generated; refused with force or a password, so an existing password is never erased', async (t) => {
