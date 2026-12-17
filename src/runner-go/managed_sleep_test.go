@@ -230,7 +230,7 @@ func TestRunLoopWiresManagedSleep(t *testing.T) {
 	}
 	report := body[strings.Index(body, "var workload *ManagedWorkload"):]
 	report = report[:strings.Index(report, "resp, supervisors, err := sendHeartbeatCycle")]
-	if !strings.Contains(report, "if currentManagedInstance() != nil {") || !strings.Contains(report, "sleeper.report(managedWorkload())") {
+	if !strings.Contains(report, "if currentManagedInstance() != nil {") || !strings.Contains(report, "managedBeatWorkload(sleeper, dedupe.Load(), ") {
 		t.Errorf("the workload is reported, and only by a managed instance:\n%s", report)
 	}
 	answer := body[strings.Index(body, "stop, beat := sleeper.answer("):]

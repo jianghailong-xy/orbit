@@ -124,6 +124,21 @@ func (d *homeDedupe) tick(idle bool) {
 	go d.finish(ctx, cancel, pass, now)
 }
 
+// withDedupe is counts as the workload report says them: a dedupe pass is one of its operations, so the runner is not
+// put to sleep under it.
+func withDedupe(counts ManagedWorkload, d *homeDedupe) ManagedWorkload {
+	counts.Operations += d.inFlight()
+	return counts
+}
+
+// managedBeatWorkload is a managed instance's workload report for one heartbeat. counts leave the pass out: whether
+// anything else is at work, which starts or stops it. One is not started for a stop already under way (draining), nor
+// once a sleep request has been accepted.
+func managedBeatWorkload(sleeper *managedSleep, d *homeDedupe, counts ManagedWorkload, draining bool) ManagedWorkload {
+	d.tick(counts.idle() && !draining && !sleeper.hasAccepted())
+	return sleeper.report(withDedupe(counts, d))
+}
+
 // stop ends a running pass; the volume is looked at again by the next process.
 func (d *homeDedupe) stop() {
 	if d == nil {
