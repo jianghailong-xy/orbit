@@ -1098,7 +1098,7 @@ private struct WikiChatRunningBody: View {
                 WikiChatOfflineNote(text: WikiChatCopy.offline(machine))
             }
             if let console {
-                WikiChatConversation(console: console, registry: model.consoleRegistry)
+                WikiChatConversation(console: console)
                     // The Scheduled chat's Run now buttons, each after the answer that offered it (design §4.6): set
                     // nearest the transcript, so it stands over the line below for a Scheduled chat alone.
                     .scheduledChatTranscript(chat.origin == .scheduled ? runNowCards(console) : nil)
@@ -1246,29 +1246,13 @@ private struct WikiChatEndedLine: View {
 }
 
 /// The chat's conversation: the session page's own transcript, with what its rows ask the page around them for — the
-/// attachment images, the tasks the session made, the account's translation settings, and the approval sheet its cards
-/// open.
+/// same `TranscriptHost` the session page gives it.
 struct WikiChatConversation: View {
-    @Environment(AppModel.self) private var model
     let console: ConsoleModel
-    let registry: ConsoleRegistry?
-    @State private var approvalReview: ApprovalReviewTarget?
-    @State private var approvalReviewDrafts = ApprovalReviewDrafts()
 
     var body: some View {
-        if let registry {
-            TranscriptView(wikiChat: console)
-                .environment(registry.attachments)
-                .environment(console.createdTasks)
-                .sessionTranslation(console, user: model.user)
-                .environment(approvalReviewDrafts)
-                .environment(\.openApprovalReview, EquatableAction(id: ObjectIdentifier(console)) { target in approvalReview = target })
-                .sheet(item: $approvalReview) { target in
-                    ApprovalReviewSheet(console: console, target: target)
-                        .environment(approvalReviewDrafts)
-                        .environment(registry.attachments)
-                }
-        }
+        TranscriptView(wikiChat: console)
+            .transcriptHost(console)
     }
 }
 
