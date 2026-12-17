@@ -11,8 +11,8 @@ Interaction design for [`docs/guide-in-ask-design.md`](../../guide-in-ask-design
 
 **Decided (owner, 2026-12-18):** the entrance is a ✦ button beside the avatar (Q8 = B, board 04 B, board 03 ②), and
 the guide answers only on the server's configured DeepSeek key (Q1 = A). The name (Q9) is open; *Beacon* is a working name.
-Boards 01–03 were drawn before revision 3: their drawers titled "Help" with an Ask tab stand for the guide's own panel,
-drawn on board 04 ④.
+Boards 01–03 are drawn in the guide's own panel (board 04 ④): its ✦ mark and title, new conversation and history,
+"Message Beacon", "Reads only · asks before changing", and the foot that links to the Help center.
 
 Web, light theme only. The native clients have no help center yet; when they get one is decision Q7. Every
 string in the frames and the notes is English. People and machine names are made up.

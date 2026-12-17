@@ -1,15 +1,15 @@
 <!doctype html>
-<html lang="en"><head><meta charset="utf-8"><title>Guide in Ask · 01 · Ask at the failure</title>
+<html lang="en"><head><meta charset="utf-8"><title>Guide · 01 · The guide at the failure</title>
 <link rel="stylesheet" href="kit.css"><link rel="stylesheet" href="board.css"></head>
 <body><div class="board">
-<h1>Guide in Ask · 01 · Ask at the failure point (stages 0 and 1)</h1>
-<p class="lede">Design: <code>docs/guide-in-ask-design.md</code> (revision 2). Not a new bot: the help drawer's <b>Ask</b> grows into the guide. This board draws stage 0 (tag every failure card, measure, limit) and stage 1 (a <b>Why?</b> button that opens Ask already holding the failed object, and answers a known cause without a model), plus setup. Board 02 draws action cards and machine probes.<br>
+<h1>Guide · 01 · The guide at the failure point (stages 0 and 1)</h1>
+<p class="lede">Design: <code>docs/guide-in-ask-design.md</code> (revision 3). The guide (<b>Beacon</b>, a working name) has its own panel beside the Help center, opened by the ✦ button beside the avatar; underneath, it is today's read-only Ask, answering on the server's DeepSeek key. This board draws stage 0 (tag every failure card, measure, limit) and stage 1 (a <b>Why?</b> button that opens the guide already holding the failed object, and answers a known cause without a model), plus setup. Board 02 draws action cards and machine probes.<br>
 Web, light theme. The native clients have no help center yet; when they get one is decision Q7 (board 02 ⑤). Names of people and machines are made up.</p>
 <div class="legend"><span><i style="background:var(--new)"></i>New</span><span><i style="background:var(--mark)"></i>Note</span><span><span class="tag same">Today</span>exists already</span><span><span class="tag dec">Q</span>open decision in the design's §8</span></div>
 
 <div class="stages">
-  <div class="stg here"><div class="h"><span class="no">0</span>Measure, limit, tag</div><div class="s">Every failure card names its error and carries Learn more. Asks record where they came from. A rate limit.</div></div>
-  <div class="stg here"><div class="h"><span class="no">1</span>Why? at the failure</div><div class="s">Opens Ask holding the object. A known cause is answered without a model.</div></div>
+  <div class="stg here"><div class="h"><span class="no">0</span>Measure, limit, tag</div><div class="s">Every failure card names its error and carries Learn more. Guide conversations record where they came from. A rate limit.</div></div>
+  <div class="stg here"><div class="h"><span class="no">1</span>Why? at the failure</div><div class="s">Opens the guide holding the object. A known cause is answered without a model.</div></div>
   <div class="stg"><div class="h"><span class="no">2</span>Action cards</div><div class="s">An answer proposes one named action; the server writes the card; the owner approves. Board 02.</div></div>
   <div class="stg"><div class="h"><span class="no">3</span>Probes on the machine</div><div class="s">Named, redacted diagnostics, shown before they are sent. No model on the machine. Board 02.</div></div>
 </div>
@@ -25,7 +25,7 @@ Web, light theme. The native clients have no help center yet; when they get one 
   <div class="fail warn m"><span class="mk g" style="right:-10px;top:-10px">1</span>
     <div class="t">build-box is offline</div>
     <div class="s">Orbit last heard from it 2 h 4 min ago. Its 2 paused sessions resume on their own when it is back.</div>
-    <div class="acts"><span class="btn sm">Check again</span><span class="lnk" style="font-size:12px">Learn more →</span><span class="why m">? Why?<span class="mk g" style="right:-12px;top:-12px">2</span></span><span style="margin-left:auto" class="slug">data-help-error="runner.offline"</span></div>
+    <div class="acts"><span class="btn sm">Check again</span><span class="lnk" style="font-size:12px">Learn more →</span><span class="why m">✦ Why?<span class="mk g" style="right:-12px;top:-12px">2</span></span><span style="margin-left:auto" class="slug">data-help-error="runner.offline"</span></div>
   </div>
 </div></div>
 
@@ -34,7 +34,7 @@ Web, light theme. The native clients have no help center yet; when they get one 
   <div class="fail warn m"><span class="mk g" style="right:-10px;top:-10px">3</span>
     <div class="t">Claude Code is signed out on build-box</div>
     <div class="s">Sessions that use it can't start on this machine. Run <code style="font-size:11.5px">claude</code> in a terminal on build-box and sign in again.</div>
-    <div class="acts"><span class="btn sm">Copy command</span><span class="lnk" style="font-size:12px">Learn more →</span><span class="why">? Why?</span><span style="margin-left:auto" class="slug">data-help-error="engine.signed-out"</span></div>
+    <div class="acts"><span class="btn sm">Copy command</span><span class="lnk" style="font-size:12px">Learn more →</span><span class="why">✦ Why?</span><span style="margin-left:auto" class="slug">data-help-error="engine.signed-out"</span></div>
   </div>
 </div></div>
 
@@ -44,25 +44,25 @@ Web, light theme. The native clients have no help center yet; when they get one 
   <div class="fail m"><span class="mk g" style="right:-10px;top:-10px">4</span>
     <div class="t">This run stopped: Claude's usage limit is reached</div>
     <div class="s">The work account can run again at 18:00. Orbit retries then on its own.</div>
-    <div class="acts"><span class="btn sm">Retry now on another account</span><span class="lnk" style="font-size:12px">Learn more →</span><span class="why">? Why?</span><span style="margin-left:auto" class="slug">data-help-error="account.quota-exhausted"</span></div>
+    <div class="acts"><span class="btn sm">Retry now on another account</span><span class="lnk" style="font-size:12px">Learn more →</span><span class="why">✦ Why?</span><span style="margin-left:auto" class="slug">data-help-error="account.quota-exhausted"</span></div>
   </div>
 </div></div>
 
 </div>
 <div class="side">
-<div class="it"><span class="n g">1</span><div><b>Stage 0, a tag.</b> The card names its error with <code>data-help-error</code> (drawn here in green; it is invisible). Ask's suggested questions and the drawer's "For this page" already read it (<code>useVisibleHelpErrors</code>). Today only this offline card has one.</div></div>
-<div class="it"><span class="n g">2</span><div><b>Stage 1, Why?</b> Last in the row, after the recovery action and Learn more: a person who can just fix it should not have to ask. Opens the help drawer on Ask, holding this machine (②).</div></div>
+<div class="it"><span class="n g">1</span><div><b>Stage 0, a tag.</b> The card names its error with <code>data-help-error</code> (drawn here in green; it is invisible). The guide's suggested questions and the Help center drawer's "For this page" already read it (<code>useVisibleHelpErrors</code>). Today only this offline card has one.</div></div>
+<div class="it"><span class="n g">2</span><div><b>Stage 1, Why?</b> Last in the row, after the recovery action and Learn more: a person who can just fix it should not have to ask. Opens the guide's panel, holding this machine (②).</div></div>
 <div class="it"><span class="n g">3</span><div>The engine card gets the same row. Its article already declares the slug, so tagging the card is one attribute.</div></div>
 <div class="it"><span class="n g">4</span><div>A stopped run's foot. The cause comes from <code>failureKind</code> (here <code>USAGE_LIMIT</code>), not from the provider's raw text.</div></div>
 <div class="it"><span class="n">!</span><div>Order on every card: <b>recovery action → Learn more → Why?</b> Where a card also has <b>Fix with an agent</b>, see board 02 ④.</div></div>
 </div></div></div>
 
 <!-- ============ 2 known cause ============ -->
-<div class="part"><div class="part-h"><span class="no">2</span><h2>Why? opens Ask holding the object: a known cause first, without a model</h2><small>pressed on the stopped run in ① 4</small></div>
+<div class="part"><div class="part-h"><span class="no">2</span><h2>Why? opens the guide holding the object: a known cause first, without a model</h2><small>pressed on the stopped run in ① 4</small></div>
 <div class="split"><div class="frames">
 <div class="win" style="width:400px;height:660px">
   <div class="drawer" style="width:100%;border-left:0">
-    <div class="dh"><span class="ib">‹</span><span class="ttl">Why did this run stop?</span><span class="ib">↗</span><span class="ib">✕</span></div>
+    <div class="dh"><span class="ttl"><span class="gmark">✦</span>Why did this run stop?</span><span class="ib">＋</span><span class="ib">◷</span><span class="ib">✕</span></div>
     <div class="db">
       <div class="m" style="margin-bottom:10px"><span class="origin">▣ Run · Fix the login redirect</span><span class="mk g" style="left:200px;top:-4px">1</span></div>
       <div class="cause m"><span class="mk g" style="right:-10px;top:-10px">2</span>
@@ -75,17 +75,17 @@ Web, light theme. The native clients have no help center yet; when they get one 
       <div style="display:flex;gap:6px" class="m"><span class="go">Open account pools ›</span><span class="go">Open the run ›</span><span class="mk g" style="left:260px;top:0">3</span></div>
       <div class="helpful m" style="margin-top:14px;border:0">Did this answer it? <span class="btn sm">Yes</span><span class="btn sm">No</span><span class="mk g" style="left:206px;top:6px">4</span></div>
     </div>
-    <div class="composer"><div class="ph2">Ask a follow-up</div><div class="bar"><span style="color:var(--text-3);font-size:12px">Read-only</span><span class="send off">↑</span></div></div>
-  </div>
+    <div class="composer"><div class="ph2">Message Beacon</div><div class="bar"><span style="color:var(--text-3);font-size:12px">Reads only · asks before changing</span><span class="send off">↑</span></div></div>
+  <div class="gfoot"><span>Looking for an article?</span><span class="lnk">Help center ›</span></div></div>
 </div>
 <div class="win" style="width:400px;height:660px">
   <div class="drawer" style="width:100%;border-left:0">
-    <div class="dh"><span class="ib">‹</span><span class="ttl">Why did this run stop?</span><span class="ib">↗</span><span class="ib">✕</span></div>
+    <div class="dh"><span class="ttl"><span class="gmark">✦</span>Why did this run stop?</span><span class="ib">＋</span><span class="ib">◷</span><span class="ib">✕</span></div>
     <div class="db">
       <div style="margin-bottom:10px"><span class="origin">▣ Run · Update the billing export</span></div>
       <div class="cause m"><span class="mk g" style="right:-10px;top:-10px">5</span>
         <span class="k unk">Cause not classified</span>
-        <div class="s" style="margin-top:0">Orbit couldn't tell what stopped this run, so Ask looked at it.</div>
+        <div class="s" style="margin-top:0">Orbit couldn't tell what stopped this run, so Beacon looked at it.</div>
       </div>
       <div class="tool">✓ Read 2 articles · ✓ Checked this run and build-box</div>
       <div class="msg-a">The run ended while build-box was restarting its runner after an update, 13:41 <span class="ref">1</span>. Nothing about the task or your account failed.
@@ -95,12 +95,12 @@ Web, light theme. The native clients have no help center yet; when they get one 
       <div style="display:flex;gap:6px"><span class="go">Open the run ›</span><span class="go">Open build-box ›</span></div>
       <div class="helpful" style="margin-top:14px;border:0">Did this answer it? <span class="btn sm">Yes</span><span class="btn sm">No</span></div>
     </div>
-    <div class="composer"><div class="ph2">Ask a follow-up</div><div class="bar"><span style="color:var(--text-3);font-size:12px">Read-only</span><span class="send off">↑</span></div></div>
-  </div>
+    <div class="composer"><div class="ph2">Message Beacon</div><div class="bar"><span style="color:var(--text-3);font-size:12px">Reads only · asks before changing</span><span class="send off">↑</span></div></div>
+  <div class="gfoot"><span>Looking for an article?</span><span class="lnk">Help center ›</span></div></div>
 </div>
 </div>
 <div class="side">
-<div class="it"><span class="n g">1</span><div><b>The object, not the page.</b> The chip names the run Why? was pressed on, and the Ask records that origin: surface, object, failure kind (stage 0). Removable, like today's page chip.</div></div>
+<div class="it"><span class="n g">1</span><div><b>The object, not the page.</b> The chip names the run Why? was pressed on, and the conversation records that origin: surface, object, failure kind (stage 0). Removable, like today's page chip.</div></div>
 <div class="it"><span class="n g">2</span><div><b>Known cause, no model.</b> When the run has a <code>failureKind</code>, the pane opens on a fixed sentence per kind, its time (<code>until</code>) and its article, at once and at no cost. "No model was used" says where the words came from.</div></div>
 <div class="it"><span class="n g">3</span><div>Buttons are the in-app links answers already carry. Still read-only: nothing here changes anything (actions are stage 2, board 02).</div></div>
 <div class="it"><span class="n g">4</span><div>The vote is kept per origin, so a surface whose answers don't help shows up (③).</div></div>
@@ -113,9 +113,9 @@ Web, light theme. The native clients have no help center yet; when they get one 
 <div class="split"><div class="frames">
 <div class="win" style="width:760px;height:auto;padding:20px 24px;display:block">
   <div class="ph"><h3>Help feedback</h3><span class="btn sm">Last 30 days ▾</span></div>
-  <div class="sub">Asks by where they were opened. Recovered: the object was working again within 30 minutes of the Ask.</div>
+  <div class="sub">Guide conversations by where they were opened. Recovered: the object was working again within 30 minutes of the conversation.</div>
   <div class="card admin m"><span class="mk g" style="right:-10px;top:-10px">1</span>
-    <table><tr><th>Opened from</th><th class="n2">Asks</th><th class="n2">Helpful</th><th class="n2">Still stuck</th><th class="n2">Recovered</th></tr>
+    <table><tr><th>Opened from</th><th class="n2">Conversations</th><th class="n2">Helpful</th><th class="n2">Still stuck</th><th class="n2">Recovered</th></tr>
     <tr><td>Machine offline</td><td class="n2">42</td><td class="n2">71%</td><td class="n2">9</td><td class="n2">64%</td></tr>
     <tr><td>Engine signed out</td><td class="n2">18</td><td class="n2">83%</td><td class="n2">2</td><td class="n2">78%</td></tr>
     <tr><td>Run stopped · known cause</td><td class="n2">57</td><td class="n2">88%</td><td class="n2">3</td><td class="n2">—</td></tr>
@@ -128,22 +128,22 @@ Web, light theme. The native clients have no help center yet; when they get one 
 </div>
 <div class="win" style="width:400px;height:300px">
   <div class="drawer" style="width:100%;border-left:0">
-    <div class="dh"><span class="ttl">Help</span><span class="seg"><span>Articles</span><span class="on">Ask</span></span><span class="ib">✕</span></div>
+    <div class="dh"><span class="ttl"><span class="gmark">✦</span>Beacon</span><span class="ib">＋</span><span class="ib">◷</span><span class="ib">✕</span></div>
     <div class="db"><div class="sugg" style="color:var(--text-3)">Why is build-box offline?</div></div>
     <div class="composer m"><span class="mk g" style="left:-12px;top:-10px">3</span>
-      <div class="ph2" style="color:var(--text-2)">You've asked 30 questions in the last hour. Ask again in 12 minutes, or read the articles meanwhile.</div>
-      <div class="bar"><span style="color:var(--text-3);font-size:12px">Read-only</span><span class="send off">↑</span></div></div>
-  </div>
+      <div class="ph2" style="color:var(--text-2)">You've asked 30 questions in the last hour. Ask again in 12 minutes, or read the Help center meanwhile.</div>
+      <div class="bar"><span style="color:var(--text-3);font-size:12px">Reads only · asks before changing</span><span class="send off">↑</span></div></div>
+  <div class="gfoot"><span>Looking for an article?</span><span class="lnk">Help center ›</span></div></div>
 </div>
 </div>
 <div class="side">
-<div class="it"><span class="n g">1</span><div><b>By origin.</b> Today the votes are one total for every answer, and Still stuck presses other than Ask your admin are not stored. Stage 0 stores both per Ask, plus the outcome that matters: did the object recover. Stage 1 is judged against this baseline.</div></div>
+<div class="it"><span class="n g">1</span><div><b>By origin.</b> Today the votes are one total for every answer, and Still stuck presses other than Ask your admin are not stored. Stage 0 stores both per conversation, plus the outcome that matters: did the object recover. Stage 1 is judged against this baseline.</div></div>
 <div class="it"><span class="n g">2</span><div><b>A test set before Why? ships:</b> real failures with known causes, and a pass mark. Re-run when the prompt or the model changes.</div></div>
 <div class="it"><span class="n g">3</span><div><b>A rate limit.</b> None exists today, and every question sends the whole library on the server's key. Known causes (② 2) cost nothing and don't count.</div></div>
 </div></div></div>
 
 <!-- ============ 4 setup ============ -->
-<div class="part"><div class="part-h"><span class="no">4</span><h2>Setup stays a card: Ask sits beside the step a person is stuck on</h2><small>a new account, no machine yet: the only time no other agent can run</small></div>
+<div class="part"><div class="part-h"><span class="no">4</span><h2>Setup stays a card: the guide sits beside the step a person is stuck on</h2><small>a new account, no machine yet: the only time no other agent can run</small></div>
 <div class="split"><div class="frames">
 <div style="width:560px">
 <div class="wc">
@@ -153,17 +153,17 @@ Web, light theme. The native clients have no help center yet; when they get one 
     <div class="s">Connect the computer you want the agent to work on. If Claude Code, Codex, or Kimi is on it, paste this there and it does the setup:</div>
     <div class="code" style="margin-top:6px">Add this machine to my Orbit at https://orbit.example.com. Follow …/runner-setup.md and tell me when it needs my approval.</div>
     <div class="wait"><span class="spin"></span>Waiting for it to connect… approve it in the browser tab that opens, and this page moves on by itself.</div>
-    <div class="m" style="display:flex;gap:14px;margin-top:10px;font-size:12.5px"><span class="lnk">Having trouble?</span><span class="lnk" style="display:inline-flex;gap:5px">? Ask about this step</span><span class="mk g" style="left:250px;top:-6px">1</span></div>
+    <div class="m" style="display:flex;gap:14px;margin-top:10px;font-size:12.5px"><span class="lnk">Having trouble?</span><span class="lnk" style="display:inline-flex;gap:5px">✦ Ask Beacon about this step</span><span class="mk g" style="left:300px;top:-6px">1</span></div>
   </div></div>
   <div class="wstep later"><span class="num">2</span><div><div class="t">A model to think with</div><div class="s">Opens after step 1</div></div></div>
   <div class="wstep later"><span class="num">3</span><div><div class="t">Your first message</div><div class="s">Opens after step 1</div></div></div>
 </div></div>
 <div class="win" style="width:400px;height:560px">
   <div class="drawer" style="width:100%;border-left:0">
-    <div class="dh"><span class="ttl">Help</span><span class="seg"><span>Articles</span><span class="on">Ask</span></span><span class="ib">↗</span><span class="ib">✕</span></div>
+    <div class="dh"><span class="ttl"><span class="gmark">✦</span>Beacon</span><span class="ib">＋</span><span class="ib">◷</span><span class="ib">✕</span></div>
     <div class="db">
-      <div class="empty"><span class="logo" style="display:inline-block;width:30px;height:30px;border-radius:9px"></span>
-        <div class="big">Stuck on step 1?</div>Ask answers from the help articles and what Orbit can see: no machine has connected yet.</div>
+      <div class="empty"><span class="gmark" style="width:34px;height:34px;border-radius:10px;font-size:17px">✦</span>
+        <div class="big">Stuck on step 1?</div>Beacon answers from the Help center and what Orbit can see: no machine has connected yet.</div>
       <div class="m" style="margin-top:12px"><span class="mk g" style="left:-12px;top:-10px">2</span>
         <div class="sugg">The approval tab never opened</div>
         <div class="sugg">It says approved, but this page doesn't move on</div>
@@ -171,16 +171,16 @@ Web, light theme. The native clients have no help center yet; when they get one 
     </div>
     <div class="composer m"><span class="mk g" style="left:-12px;top:-10px">3</span>
       <div style="margin-bottom:6px"><span class="ctx">▣ Setup · Step 1: waiting for a machine ✕</span></div>
-      <div class="ph2">Ask a question</div>
-      <div class="bar"><span style="color:var(--text-3);font-size:12px">Read-only</span><span class="send off">↑</span></div></div>
-  </div>
+      <div class="ph2">Message Beacon</div>
+      <div class="bar"><span style="color:var(--text-3);font-size:12px">Reads only · asks before changing</span><span class="send off">↑</span></div></div>
+  <div class="gfoot"><span>Looking for an article?</span><span class="lnk">Help center ›</span></div></div>
 </div>
 </div>
 <div class="side">
-<div class="it"><span class="n g">1</span><div><b>Beside Having trouble?</b> Having trouble? (today) hands the person's own coding agent a troubleshooting prompt. Ask about this step opens Ask holding the step's state. Whether one replaces the other is decided on review.</div></div>
+<div class="it"><span class="n g">1</span><div><b>Beside Having trouble?</b> Having trouble? (today) hands the person's own coding agent a troubleshooting prompt. Ask Beacon about this step opens the guide holding the step's state. Whether one replaces the other is decided on review.</div></div>
 <div class="it"><span class="n g">2</span><div>Suggestions come from the step's state: waiting for the handshake, enrollment approved but no heartbeat, no browser.</div></div>
-<div class="it"><span class="n g">3</span><div>The step goes in as a chip, like a page or a run. Ask is answered by the server, so this works before any machine exists, on the server's configured DeepSeek key (<code>DEEPSEEK_API_KEY</code>; decided 12-18, Q1 = A).</div></div>
-<div class="it"><span class="n">!</span><div>Steps 2 and 3 only say "Opens after step 1" today. They need real content before a stuck point can be offered there. The card stays the place setup is done: Ask never replaces it with a chat.</div></div>
+<div class="it"><span class="n g">3</span><div>The step goes in as a chip, like a page or a run. The guide is answered by the server, so this works before any machine exists, on the server's configured DeepSeek key (<code>DEEPSEEK_API_KEY</code>; decided 12-18, Q1 = A).</div></div>
+<div class="it"><span class="n">!</span><div>Steps 2 and 3 only say "Opens after step 1" today. They need real content before a stuck point can be offered there. The card stays the place setup is done: the guide never replaces it with a chat.</div></div>
 </div></div></div>
 
 </div></body></html>

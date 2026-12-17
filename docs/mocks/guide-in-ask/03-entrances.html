@@ -1,5 +1,5 @@
 <!doctype html>
-<html lang="en"><head><meta charset="utf-8"><title>Guide in Ask · 03 · Entrances</title>
+<html lang="en"><head><meta charset="utf-8"><title>Guide · 03 · Entrances</title>
 <link rel="stylesheet" href="kit.css"><link rel="stylesheet" href="board.css">
 <style>
 .lane { display: grid; grid-template-columns: repeat(5, 1fr); gap: 12px; margin-bottom: 6px; }
@@ -29,15 +29,15 @@
 .dimmed { opacity: .55; }
 </style></head>
 <body><div class="board">
-<h1>Guide in Ask · 03 · Entrances: where a person opens Ask</h1>
+<h1>Guide · 03 · Entrances: where a person opens the guide</h1>
 <p class="lede">Rule: <b>the guide opens where the person already is when they need it</b>, holding what they are looking at. Most entrances sit on the problem itself. One is always there: <b>a ✦ button beside the avatar</b> (owner, 2026-12-18, board 04 option B). It opens the guide, not the docs; the account menu's Help center row stays docs. A <b>?</b> button in that spot was removed on 2026-11-21 because it only repeated how docs were already opened; this one opens something nothing else does.<br>
-Today Ask is reached only through the <code>?</code> key, which nothing on screen mentions, or through Account menu → Help center → Ask. Drawers titled "Help" with an Ask tab on this board predate revision 3: the guide's own panel is drawn on board 04 ④. Web first. Native entrances are drawn faded: they wait for Q7. Names are made up.</p>
+Today Ask is reached only through the <code>?</code> key, which nothing on screen mentions, or through Account menu → Help center → Ask. Every panel on this board is the guide's own (board 04 ④). Web first. Native entrances are drawn faded: they wait for Q7. Names are made up.</p>
 <div class="legend"><span><i style="background:var(--new)"></i>New</span><span><i style="background:var(--mark)"></i>Note / not doing</span><span><span class="tag same">Today</span>exists already</span><span><span class="tag dec">Q</span>open decision</span></div>
 
 <div class="lane">
   <div class="ent"><div class="h"><span class="rk">1</span>On the problem</div><div class="s">Why? on a failure card, beside the recovery action and Learn more.</div><div class="w">Holds: the failed object and its cause · board 01 ①</div></div>
-  <div class="ent"><div class="h"><span class="rk">2</span>In the alert</div><div class="s">Why? on the Feishu card; a push opens the page with Ask already open.</div><div class="w">Holds: the account or machine · ③</div></div>
-  <div class="ent"><div class="h"><span class="rk">3</span>On a setup step</div><div class="s">Ask about this step, on the welcome card and the machine setup card.</div><div class="w">Holds: the step's state · ④</div></div>
+  <div class="ent"><div class="h"><span class="rk">2</span>In the alert</div><div class="s">Why? on the Feishu card; a push opens the page with the guide already open.</div><div class="w">Holds: the account or machine · ③</div></div>
+  <div class="ent"><div class="h"><span class="rk">3</span>On a setup step</div><div class="s">Ask Beacon about this step, on the welcome card and the machine setup card.</div><div class="w">Holds: the step's state · ④</div></div>
   <div class="ent"><div class="h"><span class="rk">4</span>Always there</div><div class="s">The ✦ button beside the avatar opens the guide. The account menu keeps Help center for docs.</div><div class="w">Holds: the current page · ②</div></div>
   <div class="ent later"><div class="h"><span class="rk">5</span>Native apps</div><div class="s">macOS Help menu; Help in iPhone and Android settings.</div><div class="w">After Q7 · ⑤</div></div>
 </div>
@@ -49,22 +49,22 @@ Today Ask is reached only through the <code>?</code> key, which nothing on scree
   <div class="fail m"><span class="mk g" style="right:-10px;top:-10px">1</span>
     <div class="t">This run stopped: Claude's usage limit is reached</div>
     <div class="s">The work account can run again at 18:00. Orbit retries then on its own.</div>
-    <div class="acts"><span class="btn sm">Retry now on another account</span><span class="lnk" style="font-size:12px">Learn more →</span><span class="why" style="outline:2px dashed var(--new);outline-offset:2px">? Why?</span></div>
+    <div class="acts"><span class="btn sm">Retry now on another account</span><span class="lnk" style="font-size:12px">Learn more →</span><span class="why" style="outline:2px dashed var(--new);outline-offset:2px">✦ Why?</span></div>
   </div>
 </div>
 <div style="font-size:26px;color:var(--text-3)">→</div>
 <div class="win" style="width:330px;height:250px">
   <div class="drawer" style="width:100%;border-left:0">
-    <div class="dh"><span class="ib">‹</span><span class="ttl">Why did this run stop?</span><span class="ib">✕</span></div>
+    <div class="dh"><span class="ttl"><span class="gmark">✦</span>Why did this run stop?</span><span class="ib">＋</span><span class="ib">◷</span><span class="ib">✕</span></div>
     <div class="db">
       <div style="margin-bottom:8px"><span class="origin">▣ Run · Fix the login redirect</span></div>
       <div class="cause"><span class="k">Known cause</span><div class="t">Claude's usage limit is reached</div><div class="s" style="font-size:12px">It can run again at 18:00…</div></div>
     </div>
-  </div>
+  <div class="gfoot"><span>Looking for an article?</span><span class="lnk">Help center ›</span></div></div>
 </div>
 </div>
 <div class="side">
-<div class="it"><span class="n g">1</span><div>The entrance most people will use: it is in front of them at the moment something fails, and Ask opens already knowing what failed. First on the tagged surfaces of board 01: an offline machine, a signed-out engine, a stopped run.</div></div>
+<div class="it"><span class="n g">1</span><div>The entrance most people will use: it is in front of them at the moment something fails, and the guide opens already knowing what failed. First on the tagged surfaces of board 01: an offline machine, a signed-out engine, a stopped run.</div></div>
 </div></div></div>
 
 <!-- ============ 2 always there ============ -->
@@ -78,13 +78,14 @@ Today Ask is reached only through the <code>?</code> key, which nothing on scree
   </div>
 </div>
 <div class="win" style="width:400px;height:330px">
-  <div style="width:100%;display:flex;flex-direction:column;background:#fff" class="m"><span class="mk g" style="left:-12px;top:10px">2</span>
+  <div style="width:100%;display:flex;flex-direction:column;background:#fff" class="m"><span class="mk g" style="left:96px;top:10px">2</span>
     <div class="dh"><span class="ttl"><span style="display:inline-grid;place-items:center;width:22px;height:22px;border-radius:7px;background:linear-gradient(135deg,#7b61ff,#3370ff);color:#fff;font-size:12px">✦</span>Beacon</span><span class="ib">＋</span><span class="ib">◷</span><span class="ib">✕</span></div>
     <div class="db">
       <div class="sugg">Why is build-box offline?</div>
       <div class="sugg">Add a second machine with me</div>
     </div>
     <div class="composer"><div style="margin-bottom:6px"><span class="ctx">▣ Settings → Machines ✕</span></div><div class="ph2">Message Beacon</div><div class="bar"><span style="color:var(--text-3);font-size:12px">Reads only · asks before changing</span><span class="send off">↑</span></div></div>
+    <div class="gfoot"><span>Looking for an article?</span><span class="lnk">Help center ›</span></div>
   </div>
 </div>
 <div class="side-mini m"><span class="mk g" style="right:-10px;top:-10px">3</span>
@@ -121,10 +122,10 @@ Today Ask is reached only through the <code>?</code> key, which nothing on scree
 <div class="cap" style="margin-top:20px">→ Orbit in the browser</div>
 <div class="win" style="width:420px;height:190px">
   <div class="drawer" style="width:100%;border-left:0">
-    <div class="dh"><span class="ib">‹</span><span class="ttl">Why can't Cursor run?</span><span class="ib">✕</span></div>
+    <div class="dh"><span class="ttl"><span class="gmark">✦</span>Why can't Cursor run?</span><span class="ib">＋</span><span class="ib">◷</span><span class="ib">✕</span></div>
     <div class="db"><div style="margin-bottom:8px"><span class="origin">▣ Account · Cursor on build-box</span></div>
       <div class="cause"><span class="k">Known cause</span><div class="t">The account needs a change only you can make</div></div></div>
-  </div>
+  <div class="gfoot"><span>Looking for an article?</span><span class="lnk">Help center ›</span></div></div>
 </div>
 </div>
 <div class="phone m"><span class="mk g" style="right:-10px;top:-10px">2</span><div class="island"></div><div class="scr lock">
@@ -140,9 +141,9 @@ Today Ask is reached only through the <code>?</code> key, which nothing on scree
 </div></div>
 </div>
 <div class="side">
-<div class="it"><span class="n g">1</span><div><b>Feishu.</b> The card already carries Open in Orbit. <b>Why?</b> beside it opens Orbit in the browser with the drawer on Ask, holding that account (the alert's own object). It never answers inside Feishu: Ask stays one surface.</div></div>
+<div class="it"><span class="n g">1</span><div><b>Feishu.</b> The card already carries Open in Orbit. <b>Why?</b> beside it opens Orbit in the browser with the guide's panel open, holding that account (the alert's own object). It never answers inside Feishu: the panel stays its one surface.</div></div>
 <div class="it"><span class="n g">2</span><div><b>Push.</b> No button on the banner itself. A tap opens the app on that machine's screen as today. Until the apps have a help center <span class="tag dec">Q7</span>, its Why? opens the web help center with the same object (faded frame). The push text is the one the account-health contract sends today.</div></div>
-<div class="it"><span class="n">!</span><div>Other alerts (machine offline, a session that failed) follow the same rule once their cards are tagged: the alert's object becomes Ask's chip.</div></div>
+<div class="it"><span class="n">!</span><div>Other alerts (machine offline, a session that failed) follow the same rule once their cards are tagged: the alert's object becomes the guide's chip.</div></div>
 </div></div></div>
 
 <!-- ============ 4 setup ============ -->
@@ -156,23 +157,23 @@ Today Ask is reached only through the <code>?</code> key, which nothing on scree
     <div style="color:var(--text-2);font-size:12px;margin-bottom:4px">Folder on mia-macbook</div>
     <div class="search focus">~/Code/shop</div>
     <div style="margin-top:8px;font-size:12.5px;color:var(--error)">✕ There's no folder at ~/Code/shop on mia-macbook.</div>
-    <div style="margin-top:4px;font-size:12.5px;display:flex;gap:14px"><span class="lnk">Learn more →</span><span class="lnk">? Ask about this step</span></div>
+    <div style="margin-top:4px;font-size:12.5px;display:flex;gap:14px"><span class="lnk">Learn more →</span><span class="lnk">✦ Ask Beacon about this step</span></div>
     <div style="display:flex;justify-content:flex-end;margin-top:14px;gap:8px"><span class="btn sm">Cancel</span><span class="btn sm primary" style="opacity:.5">Create workspace</span></div>
   </div>
 </div>
 <div class="win" style="width:360px;height:300px">
   <div class="drawer" style="width:100%;border-left:0">
-    <div class="dh"><span class="ttl">Help</span><span class="seg"><span>Articles</span><span class="on">Ask</span></span><span class="ib">✕</span></div>
+    <div class="dh"><span class="ttl"><span class="gmark">✦</span>Beacon</span><span class="ib">＋</span><span class="ib">◷</span><span class="ib">✕</span></div>
     <div class="db">
       <div class="sugg">Which folders can I see on mia-macbook?</div>
       <div class="sugg">Can Orbit create the folder for me?</div>
     </div>
-    <div class="composer"><div style="margin-bottom:6px"><span class="ctx">▣ Setup · folder not found ✕</span></div><div class="ph2">Ask a question</div><div class="bar"><span style="color:var(--text-3);font-size:12px">Read-only</span><span class="send off">↑</span></div></div>
-  </div>
+    <div class="composer"><div style="margin-bottom:6px"><span class="ctx">▣ Setup · folder not found ✕</span></div><div class="ph2">Message Beacon</div><div class="bar"><span style="color:var(--text-3);font-size:12px">Reads only · asks before changing</span><span class="send off">↑</span></div></div>
+  <div class="gfoot"><span>Looking for an article?</span><span class="lnk">Help center ›</span></div></div>
 </div>
 </div>
 <div class="side">
-<div class="it"><span class="n g">1</span><div>The link appears <b>only when a step is stuck</b>: a folder the probe rejected, a machine that hasn't connected after a while, an engine that isn't signed in. A step that is going fine shows nothing extra. Ask holds the step's state, so its suggestions are about this folder on this machine.</div></div>
+<div class="it"><span class="n g">1</span><div>The link appears <b>only when a step is stuck</b>: a folder the probe rejected, a machine that hasn't connected after a while, an engine that isn't signed in. A step that is going fine shows nothing extra. The guide holds the step's state, so its suggestions are about this folder on this machine.</div></div>
 </div></div></div>
 
 <!-- ============ 5 native ============ -->
@@ -183,7 +184,7 @@ Today Ask is reached only through the <code>?</code> key, which nothing on scree
   <div class="mmenu" style="left:250px;top:26px;width:270px">
     <div class="ms">⌕ Search</div>
     <div class="hl">Orbit Help<span class="k">⌘?</span></div>
-    <div>Ask Orbit…</div>
+    <div>Ask Beacon…</div>
     <hr><div>What's New</div>
   </div>
 </div>
@@ -194,7 +195,7 @@ Today Ask is reached only through the <code>?</code> key, which nothing on scree
 </div></div>
 </div>
 <div class="side">
-<div class="it"><span class="n">!</span><div><b>macOS:</b> the Help menu every Mac app has, with ⌘? and Ask Orbit…. Today the account menu opens the web help center in a browser. <b>iPhone, Android:</b> a Help row in Settings. Each needs a help center in the app first <span class="tag dec">Q7</span>.</div></div>
+<div class="it"><span class="n">!</span><div><b>macOS:</b> the Help menu every Mac app has, with ⌘? for the Help center and Ask Beacon… for the guide. Today the account menu opens the web help center in a browser. <b>iPhone, Android:</b> a Help row in Settings. Each needs a help center in the app first <span class="tag dec">Q7</span>.</div></div>
 </div></div></div>
 
 <!-- ============ 6 not entrances ============ -->
@@ -215,7 +216,7 @@ Today Ask is reached only through the <code>?</code> key, which nothing on scree
 </div>
 <div class="side">
 <div class="it"><span class="n">!</span><div><b>A floating chat bubble.</b> Orbit's main screen is already a conversation with an agent; a second chat in the corner blurs "talk to my agent" and "ask Orbit", and covers the composer. Help sits on the failure instead (Netlify's button is on the failed deploy, not in a corner).</div></div>
-<div class="it"><span class="n">!</span><div><b>Ask inside the agent's composer.</b> Asking your own agent already works, on your engine and quota. Ask's value is that it works when no agent can run, so it stays its own surface in the drawer.</div></div>
+<div class="it"><span class="n">!</span><div><b>Ask inside the agent's composer.</b> Asking your own agent already works, on your engine and quota. The guide's value is that it works when no agent can run, so it stays its own surface in its own panel.</div></div>
 </div></div></div>
 
 </div></body></html>
