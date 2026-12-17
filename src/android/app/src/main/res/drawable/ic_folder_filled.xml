@@ -1,4 +1,6 @@
-<!-- Apple's `folder.fill`, as the iOS folder rows and Drive draw it: a rounded body with the tab rising softly on the left. -->
+<!-- Apple's `folder.fill`, as the iOS folder rows and Drive draw it: a rounded body 20 × 16.2 (its 1.24 aspect), the tab rising
+     softly on the left, and the strip cut across the top where the back flap meets the front (the even-odd hole). -->
 <vector xmlns:android="http://schemas.android.com/apk/res/android" android:width="24dp" android:height="24dp" android:viewportWidth="24" android:viewportHeight="24">
-    <path android:pathData="M4.6,3.5H8.9C9.75,3.5 10.3,3.75 10.9,4.35L11.6,5.05C12.05,5.5 12.45,5.65 13.1,5.65H19.4C21.05,5.65 22,6.6 22,8.25V17.9C22,19.55 21.05,20.5 19.4,20.5H4.6C2.95,20.5 2,19.55 2,17.9V6.1C2,4.45 2.95,3.5 4.6,3.5Z" android:fillColor="#FF000000" />
+    <path android:fillType="evenOdd" android:fillColor="#FF000000"
+        android:pathData="M4.2,3.9H7.6C8.3,3.9 8.7,4.1 9.15,4.55L9.75,5.15C10.1,5.5 10.4,5.67 11,5.67H19.8C21.1,5.67 22,6.55 22,7.87V17.9C22,19.2 21.1,20.1 19.8,20.1H4.2C2.9,20.1 2,19.2 2,17.9V6.1C2,4.8 2.9,3.9 4.2,3.9Z M4.3,7.42H19.8A0.6,0.6 0,0 1,20.4 8.02V8.88H3.7V8.02A0.6,0.6 0,0 1,4.3 7.42Z" />
 </vector>

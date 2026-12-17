@@ -253,6 +253,10 @@ internal fun FolderRow(folder: Folder, sessions: List<DirectorySession>, count: 
     ), onOpen, onOptions, isPinned = folder.isPinned)
 }
 
+/** iOS's accent (src/ios AccentColor.colorset) and the grey its `.secondary` clock reads as, in light and dark alike. */
+private val IOS_ACCENT = Color(0xFF2E6BFF)
+private val IOS_SECONDARY = Color(0xFF8E8E93)
+
 @OptIn(ExperimentalFoundationApi::class)
 @Composable
 internal fun FolderRow(id: String, name: String, summary: FolderRowSummary, onOpen: () -> Unit, onOptions: (() -> Unit)? = null, isPinned: Boolean = false) {
@@ -270,17 +274,18 @@ internal fun FolderRow(id: String, name: String, summary: FolderRowSummary, onOp
     val openFolder = if (onOptions == null) Modifier.clickable(role = Role.Button, onClick = onOpen)
         else Modifier.combinedClickable(role = Role.Button, onLongClickLabel = "Options for $name",
             onLongClick = onOptions, onClick = onOpen)
-    // iOS's Files-style folder: a top-to-bottom gradient, amber while it waits on you, grey while empty, else blue.
+    // iOS's Files-style folder: a top-to-bottom gradient, amber while it waits on you, grey while empty, else blue down to iOS's
+    // accent (AccentColor.colorset, one value in light and dark), which the running dot wears too.
     val folderFill = Brush.verticalGradient(when {
         waiting > 0 -> listOf(Color(0xFFFFB340), Color(0xFFF59E0A))
         count == 0 -> listOf(Color(0xFFADADB3), Color(0xFF8F8F94))
-        else -> listOf(Color(0xFF3DA1FF), MaterialTheme.colorScheme.primary)
+        else -> listOf(Color(0xFF3DA1FF), IOS_ACCENT)
     })
     Row(Modifier.fillMaxWidth().heightIn(min = 68.dp)
         .then(openFolder).semantics { stateDescription = words }.testTag("folder-row:$id")
         .padding(horizontal = 16.dp, vertical = 12.dp), verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(13.dp)) {
         Box(Modifier.size(30.dp, 26.dp), contentAlignment = Alignment.Center) {
-            // The vector's folder spans 20 × 17 of its 24 units: at 36dp it fills iOS's 30 × 26 glyph frame.
+            // The vector's folder spans 20 × 16.2 of its 24 units: at 36dp it is iOS's 30 × 24.3 glyph, centred in its 30 × 26 frame.
             Icon(painterResource(R.drawable.ic_folder_filled), null,
                 Modifier.requiredSize(36.dp).graphicsLayer(compositingStrategy = CompositingStrategy.Offscreen)
                     .drawWithContent { drawContent(); drawRect(folderFill, blendMode = BlendMode.SrcIn) }
@@ -292,14 +297,15 @@ internal fun FolderRow(id: String, name: String, summary: FolderRowSummary, onOp
                 }
             }
             if (running && waiting == 0) {
-                Box(Modifier.align(Alignment.BottomEnd).offset(3.dp, 3.dp).size(14.dp).background(MaterialTheme.colorScheme.surface, CircleShape),
+                // iOS offsets the 10pt dot itself 3pt past the frame's corner, its 14pt ring centred on it.
+                Box(Modifier.align(Alignment.BottomEnd).offset(5.dp, 5.dp).size(14.dp).background(MaterialTheme.colorScheme.surface, CircleShape),
                     contentAlignment = Alignment.Center) {
-                    Box(Modifier.size(10.dp).background(MaterialTheme.colorScheme.primary, CircleShape).testTag("folder-running-dot"))
+                    Box(Modifier.size(10.dp).background(IOS_ACCENT, CircleShape).testTag("folder-running-dot"))
                 }
             } else if (clock) {
-                Box(Modifier.align(Alignment.BottomEnd).offset(4.dp, 3.dp).size(14.dp).background(MaterialTheme.colorScheme.surface, CircleShape),
+                Box(Modifier.align(Alignment.BottomEnd).offset(2.dp, 2.dp).size(14.dp).background(MaterialTheme.colorScheme.surface, CircleShape),
                     contentAlignment = Alignment.Center) {
-                    Icon(painterResource(R.drawable.ic_clock), null, Modifier.size(12.dp).testTag("folder-waiting-clock"), tint = muted)
+                    Icon(painterResource(R.drawable.ic_folder_clock), null, Modifier.size(14.dp).testTag("folder-waiting-clock"), tint = IOS_SECONDARY)
                 }
             }
         }
