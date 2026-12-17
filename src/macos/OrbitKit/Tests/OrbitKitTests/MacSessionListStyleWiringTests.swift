@@ -236,9 +236,9 @@ final class MacSessionListStyleWiringTests: XCTestCase {
                       "folder rows compensate for NSTableView's 8pt leading inset to align flush with the 20pt pane gutter")
         XCTAssertTrue(listRow.contains(".padding(.trailing, OrbitTokens.Space.listRowPaneTrailing)"),
                       "folder rows compensate for NSTableView's 9pt trailing inset to align flush with the 20pt pane gutter")
-        let macHeader = try slice(agents, from: "private var macListHeader: some View {", to: "private var scopeMenu: some View {")
-        XCTAssertTrue(macHeader.contains("natural: OrbitTokens.Space.sessionColGutter"),
-                      "macListHeader aligns its leading edge to the 12pt session column gutter")
+        let macHeader = try slice(agents, from: "@ViewBuilder private var macListHead: some View {", to: "private var scopeMenu: some View {")
+        XCTAssertTrue(macHeader.contains(".macWindowBarHead(leading: OrbitTokens.Space.sessionColGutter, leftmost: true)"),
+                      "the list's head sits on the window bar at the 12pt session column gutter, clearing the chrome")
         XCTAssertTrue(macHeader.contains(".padding(.horizontal, OrbitTokens.Space.sessionColGutter)"),
                       "macListHeader controls align to the 12pt session column gutter")
         XCTAssertTrue(macHeader.contains(".padding(.horizontal, OrbitTokens.Space.listRowH)"),

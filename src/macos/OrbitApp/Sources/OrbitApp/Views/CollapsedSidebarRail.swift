@@ -10,7 +10,7 @@ import OrbitKit
 struct CollapsedSidebarRail: View {
     @Environment(AppModel.self) private var model
     @Environment(\.macWindowFullScreen) private var isFullScreen
-    /// 80pt while the traffic lights show, the web's 56pt in fullscreen (`MacChromeLayout.railWidth`).
+    /// The web's 56pt, windowed and fullscreen alike (`MacChromeLayout.railWidth`).
     var width: CGFloat = OrbitTokens.Sidebar.collapsedWidth
     var onToggleSidebar: () -> Void = {}
     /// The workspace whose settings its avatar's right-click menu opened.

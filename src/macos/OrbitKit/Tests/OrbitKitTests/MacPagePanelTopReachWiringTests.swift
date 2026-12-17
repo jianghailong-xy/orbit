@@ -36,9 +36,17 @@ final class MacPagePanelTopReachWiringTests: XCTestCase {
         let panelBody = try slice(main, from: "struct MacPagePanel: View {", to: "private var showsDetail: Bool")
 
         XCTAssertTrue(
-            panelBody.contains(".clipShape(RoundedRectangle(cornerRadius: panelRadius, style: .continuous))"),
-            "MacPagePanel must clip all four corners using invariant panelRadius (12pt)"
+            panelBody.contains(".clipShape(MacWindowBarPanelShape(radius: panelRadius))")
+                && panelBody.contains(".background { MacPanelSurface(radius: panelRadius).padding(.top, MacChromeLayout.windowBarHeight) }"),
+            "MacPagePanel's white card starts under the 44pt window bar (y = 52pt) and clips all four corners at panelRadius (12pt)"
         )
+        XCTAssertTrue(
+            panelBody.contains(".macWindowBarColumn()"),
+            "MacPagePanel's columns may head themselves on the window bar and otherwise start at the card's top"
+        )
+        let sidebar = try repoSource("src/macos/OrbitApp/Sources/OrbitApp/Views/MacRightSidebar.swift")
+        XCTAssertEqual(sidebar.components(separatedBy: ".padding(.top, MacChromeLayout.windowBarHeight)").count - 1, 2,
+                       "docked and floating right-hand cards start under the window bar too")
         XCTAssertTrue(
             panelBody.contains("let panelInset: CGFloat = OrbitTokens.Space.panelGap")
                 && panelBody.contains("let leadingInset: CGFloat = sidebarVisible ? 0 : OrbitTokens.Space.panelGap")
@@ -131,16 +139,17 @@ final class MacPagePanelTopReachWiringTests: XCTestCase {
 
     func testMacPagesUseUnified44ptHeaderBandWithFullscreenAwareCollapsedLeadingClearance() throws {
         let agents = try repoSource("src/macos/OrbitApp/Sources/OrbitApp/Views/AgentsView.swift")
-        let macListHeader = try slice(agents, from: "private var macListHeader: some View {", to: "private var scopeMenu: some View {")
-        XCTAssertTrue(macListHeader.contains(".frame(height: MacChromeLayout.panelHeaderHeight)")
-                          && macListHeader.contains("MacChromeLayout.headerLeading("),
-                      "macListHeader uses the unified 44pt header band (center_y = 30pt) with fullscreen-aware leading clearance on collapse")
+        let macListHead = try slice(agents, from: "@ViewBuilder private var macListHead: some View {", to: "private var scopeMenu: some View {")
+        XCTAssertEqual(macListHead.components(separatedBy: ".macWindowBarHead(leading: OrbitTokens.Space.sessionColGutter, leftmost: true)").count - 1, 2,
+                       "the session list's head and a folder's head sit on the window bar (center_y = 30pt), clearing the lights and toggle")
+        XCTAssertTrue(agents.contains(".macWindowBarHeadAbove { macListHead }"),
+                      "the list's head stands above the list's frame, so no scrolled row shows through it on the bar")
 
         let console = try repoSource("src/macos/OrbitApp/Sources/OrbitApp/Views/Console/ConsoleView.swift")
         let macHeader = try slice(console, from: "@ViewBuilder private var macHeader: some View {", to: "#endif")
-        XCTAssertTrue(macHeader.contains(".frame(height: MacChromeLayout.panelHeaderHeight)")
+        XCTAssertTrue(macHeader.contains(".macWindowBarHead(leading: OrbitTokens.Space.paneGutter)")
                           && !macHeader.contains("macSidebarCollapsed"),
-                      "ConsoleView.macHeader stays on the static 44pt unified horizon with zero dependency on sidebar collapse state")
+                      "ConsoleView.macHeader sits on the window bar (center_y = 30pt) with zero dependency on sidebar collapse state")
 
         let tasks = try repoSource("src/macos/OrbitApp/Sources/OrbitApp/Views/MacTasksTable.swift")
         XCTAssertTrue(tasks.contains(".frame(height: MacChromeLayout.panelHeaderHeight)")

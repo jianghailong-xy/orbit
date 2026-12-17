@@ -113,12 +113,14 @@ struct MacRightSidebarDocked<Content: View>: View {
         }
     }
 
+    /// The card starts under the window bar (y = 52pt), as the main panel's does.
     private func card(width: CGFloat) -> some View {
         content()
             .frame(width: width)
             .frame(maxHeight: .infinity)
             .clipShape(RoundedRectangle(cornerRadius: radius, style: .continuous))
             .background { MacPanelSurface(radius: radius) }
+            .padding(.top, MacChromeLayout.windowBarHeight)
     }
 }
 
@@ -136,6 +138,8 @@ struct MacRightSidebarOverlay<Content: View>: View {
             .frame(maxHeight: .infinity)
             .clipShape(RoundedRectangle(cornerRadius: radius, style: .continuous))
             .background { MacFloatingPanelSurface(radius: radius) }
+            // Under the window bar (y = 52pt), as the docked cards are.
+            .padding(.top, MacChromeLayout.windowBarHeight)
             .onExitCommand { onDismiss?() }
     }
 }

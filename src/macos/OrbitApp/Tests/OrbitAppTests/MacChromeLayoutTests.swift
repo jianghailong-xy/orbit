@@ -79,6 +79,125 @@ final class MacChromeLayoutTests: XCTestCase {
         )
     }
 
+    /// One window bar (project "macOS one window bar", layout A): the collapsed rail is the web's 56pt windowed and
+    /// fullscreen alike, every white card starts at y = 52pt under the 44pt bar, and the leftmost column's bar row
+    /// clears the traffic lights (x 13…67pt) beside the rail.
+    func testWindowBarGeometryRailAndPanelTop() {
+        XCTAssertEqual(MacChromeLayout.railWidth(fullScreen: false), 56)
+        XCTAssertEqual(MacChromeLayout.railWidth(fullScreen: true), 56)
+        XCTAssertEqual(MacChromeLayout.windowBarHeight, 44)
+        XCTAssertEqual(MacChromeLayout.panelTop, 52)
+        XCTAssertEqual(OrbitTokens.Space.panelGap + MacChromeLayout.windowBarHeight, MacChromeLayout.panelTop)
+        XCTAssertEqual(OrbitTokens.Space.panelGap + MacChromeLayout.windowBarHeight / 2, MacChromeLayout.horizonCenterY)
+        // The lights' centres (20/40/60) and 14pt width put their right edge at 67, above the bar, never over a card.
+        XCTAssertEqual(MacChromeLayout.trafficLightsMaxX, 60 + 7)
+        XCTAssertLessThan(MacChromeLayout.horizonCenterY + 7, MacChromeLayout.panelTop)
+
+        // The leftmost column's bar row: 22pt into the panel beside the windowed rail (x = 78pt, 11pt clear of the
+        // lights), nothing to clear with the sidebar open or the rail in fullscreen, the toggle's clearance in Settings.
+        XCTAssertEqual(MacChromeLayout.windowBarLeadingClearance(railShown: true, collapsed: false, fullScreen: false), 22)
+        XCTAssertGreaterThan(MacChromeLayout.railWidth(fullScreen: false)
+                                + MacChromeLayout.windowBarLeadingClearance(railShown: true, collapsed: false, fullScreen: false),
+                             MacChromeLayout.trafficLightsMaxX)
+        XCTAssertEqual(MacChromeLayout.windowBarLeadingClearance(railShown: true, collapsed: false, fullScreen: true), 0)
+        XCTAssertEqual(MacChromeLayout.windowBarLeadingClearance(railShown: false, collapsed: false, fullScreen: false), 0)
+        XCTAssertEqual(MacChromeLayout.windowBarLeadingClearance(railShown: false, collapsed: true, fullScreen: false), 106)
+        XCTAssertEqual(MacChromeLayout.windowBarLeadingClearance(railShown: false, collapsed: true, fullScreen: true), 48)
+    }
+
+    private final class BarProbe {
+        var listHead: CGRect = .null
+        var chatHead: CGRect = .null
+        var listBody: CGRect = .null
+        var chatBody: CGRect = .null
+        var plainBody: CGRect = .null
+    }
+
+    /// The panel as `MacPagePanel` lays it out under the shell: 8pt of canvas, then the panel whose card is clipped from
+    /// the window bar down, a list column and a chat column that head themselves on the bar, and a column that does not.
+    private struct WindowBarHarness: View {
+        let probe: BarProbe
+        let clearance: CGFloat
+        let railWidth: CGFloat
+
+        private func probed(_ store: @escaping (CGRect) -> Void) -> some View {
+            Color.clear.onGeometryChange(for: CGRect.self) { $0.frame(in: .named("window")) } action: { store($0) }
+        }
+
+        var body: some View {
+            HStack(spacing: 0) {
+                Color.clear.frame(width: railWidth)
+                HStack(spacing: 0) {
+                    VStack(spacing: 0) {
+                        Text("orbit-ws01").font(.orbitHeader)
+                            .background { probed { probe.listHead = $0 } }
+                            .frame(maxWidth: .infinity, alignment: .leading)
+                            .macWindowBarHead(leading: OrbitTokens.Space.sessionColGutter, leftmost: true)
+                        Color.clear.background { probed { probe.listBody = $0 } }
+                    }
+                    .macWindowBarColumn()
+                    .frame(width: 300)
+                    VStack(spacing: 0) {
+                        Text("Session prep time").font(.orbitHeader)
+                            .background { probed { probe.chatHead = $0 } }
+                            .frame(maxWidth: .infinity, alignment: .leading)
+                            .macWindowBarHead(leading: OrbitTokens.Space.paneGutter)
+                        Color.clear.background { probed { probe.chatBody = $0 } }
+                    }
+                    .macWindowBarColumn()
+                    VStack(spacing: 0) {
+                        Color.clear.background { probed { probe.plainBody = $0 } }
+                    }
+                    .macWindowBarColumn()
+                    .frame(width: 200)
+                }
+                .clipShape(MacWindowBarPanelShape())
+                .background { MacPanelSurface().padding(.top, MacChromeLayout.windowBarHeight) }
+                .padding(.top, OrbitTokens.Space.panelGap)
+                .padding(.trailing, OrbitTokens.Space.panelGap)
+                .padding(.bottom, OrbitTokens.Space.panelGap)
+            }
+            .environment(\.macWindowBarLeadingClearance, clearance)
+            .coordinateSpace(name: "window")
+        }
+    }
+
+    func testWindowBarHeadsCentreOnThirtyAndBodiesStartAtThePanelTop() {
+        for railShown in [true, false] {
+            let probe = BarProbe()
+            let clearance = MacChromeLayout.windowBarLeadingClearance(railShown: railShown, collapsed: false, fullScreen: false)
+            let rail = railShown ? MacChromeLayout.railWidth(fullScreen: false) : 280
+            let size = NSSize(width: 1100, height: 720)
+            let host = NSHostingView(rootView: WindowBarHarness(probe: probe, clearance: clearance, railWidth: rail)
+                .frame(width: size.width, height: size.height))
+            host.frame = NSRect(origin: .zero, size: size)
+            let window = NSWindow(contentRect: host.frame, styleMask: [.titled, .fullSizeContentView],
+                                  backing: .buffered, defer: false)
+            window.isReleasedWhenClosed = false
+            window.contentView = host
+            window.orderFrontRegardless()
+            defer { window.orderOut(nil) }
+            host.layoutSubtreeIfNeeded()
+            RunLoop.main.run(until: Date().addingTimeInterval(0.3))
+            host.layoutSubtreeIfNeeded()
+
+            XCTAssertEqual(probe.listHead.midY, MacChromeLayout.horizonCenterY, accuracy: 1, "sessions head on the bar")
+            XCTAssertEqual(probe.chatHead.midY, MacChromeLayout.horizonCenterY, accuracy: 1, "chat head on the bar")
+            XCTAssertEqual(probe.listBody.minY, MacChromeLayout.panelTop, accuracy: 0.5, "list body starts at the card's top")
+            XCTAssertEqual(probe.chatBody.minY, MacChromeLayout.panelTop, accuracy: 0.5, "chat body starts at the card's top")
+            XCTAssertEqual(probe.plainBody.minY, MacChromeLayout.panelTop, accuracy: 0.5,
+                           "a column without a bar head starts at the card's top, nothing of it on the bar")
+            if railShown {
+                XCTAssertGreaterThan(probe.listHead.minX, MacChromeLayout.trafficLightsMaxX,
+                                     "beside the windowed rail the sessions head clears the traffic lights")
+                XCTAssertEqual(probe.listHead.minX, rail + clearance, accuracy: 0.5)
+            } else {
+                XCTAssertEqual(probe.listHead.minX, rail + OrbitTokens.Space.sessionColGutter, accuracy: 0.5)
+            }
+            XCTAssertEqual(probe.chatHead.minX, rail + 300 + OrbitTokens.Space.paneGutter, accuracy: 0.5)
+        }
+    }
+
     func testWebWindowChromeAnchorsTrafficLightsAtHorizonCenterYInWindowedMode() {
         let size = NSSize(width: 1100, height: 720)
         let host = NSHostingView(rootView: Color.clear.frame(width: size.width, height: size.height).orbitWebWindowChrome())
