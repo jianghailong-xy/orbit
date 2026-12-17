@@ -110,6 +110,7 @@ import { Button } from './ui/Button';
 import { Dialog } from './ui/Dialog';
 import {
   FilePreviewBody,
+  MissingStylesNote,
   previewFileKind,
   savePreviewFile,
   usePreviewFile,
@@ -143,6 +144,8 @@ import {
 } from './SubagentCardEnd';
 import { OrbitEventLine, orbitWrittenName } from './OrbitEventLine';
 import { orbitWrittenTone, parseOrbitWrittenNotice, type SandboxLiveStatus } from '../lib/orbitWrittenNotice';
+import { SANDBOX_REVEAL_EVENT } from '../lib/sandboxRows';
+import { useNow } from './WatchParts';
 import { routeId } from '../lib/idCodec';
 import { decisionReceiptTime } from './EvidenceDecisionCard';
 import { LandingFixCard } from './LandingFixCard';
@@ -439,6 +442,13 @@ function OrbitWrittenNoticeLine({
   queued?: ReactNode;
 }) {
   const sandboxes = useContext(SessionSandboxesCtx);
+  const now = useNow(60_000);
+  // A notice names its sandbox by the id the agent was told, the list by its public id.
+  const listedId = (id: string): string | undefined => {
+    if (sandboxes.has(id)) return id;
+    const normalized = routeId(id);
+    return normalized && sandboxes.has(normalized) ? normalized : undefined;
+  };
   const parsed = parseOrbitWrittenNotice(
     text,
     (iso) => {
@@ -447,12 +457,11 @@ function OrbitWrittenNoticeLine({
     },
     sandboxes.size > 0
       ? (id) => {
-          const direct = sandboxes.get(id);
-          if (direct) return direct;
-          const normalized = routeId(id);
-          return normalized && normalized !== id ? sandboxes.get(normalized) : undefined;
+          const listed = listedId(id);
+          return listed ? sandboxes.get(listed) : undefined;
         }
       : undefined,
+    now,
   );
   const fallbackName = parsed ? undefined : orbitWrittenName(text);
   return (
@@ -463,6 +472,11 @@ function OrbitWrittenNoticeLine({
       tone={parsed ? parsed.tone : orbitWrittenTone(fallbackName!)}
       kind={parsed ? parsed.kind : 'orbit'}
       facts={parsed?.facts}
+      badge={parsed?.badge}
+      openSandbox={(id) => {
+        const listed = listedId(id);
+        return listed ? () => window.dispatchEvent(new CustomEvent(SANDBOX_REVEAL_EVENT, { detail: { id: listed } })) : undefined;
+      }}
       seq={seq}
       ts={ts}
       undelivered={undelivered}
@@ -5291,6 +5305,7 @@ function PreviewFileChip({
           </Button>
         }
       >
+        {data != null && <MissingStylesNote data={data} className="chat-html-preview-styles-note" />}
         {data != null ? (
           <FilePreviewBody
             name={name}

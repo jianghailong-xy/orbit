@@ -486,7 +486,12 @@ struct AgentPanes: View {
     let rowNavigation: SessionRowNavigation
     /// Open / Completed / Trash: the workspace's, shared with its folders' pages (`AppModel.sessionListView`).
     private var view: SessionView {
-        get { app.sessionListView(for: agent.id) }
+        get {
+            #if os(iOS)
+            if let covered { return covered.view }
+            #endif
+            return app.sessionListView(for: agent.id)
+        }
         nonmutating set { app.setSessionListView(newValue, for: agent.id) }
     }
     private var viewSelection: Binding<SessionView> {
@@ -575,6 +580,70 @@ struct AgentPanes: View {
     @AppStorage("sessionList.needsYouCollapsed") private var needsYouCollapsed = false
     /// The last grouping drawn and its inputs (see `body`).
     @State private var listingMemo = SessionListingMemo<SessionListGrouping>()
+    #if os(iOS)
+    /// The phone's stack leaves this list mounted under a pushed page (a conversation, a folder's
+    /// page), and Settings' sheet leaves it mounted under the sheet: `liveRowCues` is false then.
+    @Environment(\.liveRowCues) private var liveRowCues
+    /// Set while the list shows through a cover being pulled away. An interactive swipe back brings
+    /// it on screen (`onAppear`) before the stack pops, while `liveRowCues` still says covered.
+    @State private var uncovering = false
+    /// Everything else the body reads off the models, held with the grouping while covered.
+    @State private var heldReadings = SessionListReadings<Readings>()
+
+    /// What the body reads off the models besides the grouping. Any one of them read in a covered
+    /// body keeps the body subscribed to its model, and every session event would then run the body
+    /// and re-diff the hidden list again, so a covered body reads these and nothing else.
+    private struct Readings {
+        var view: SessionView
+        var sessions: [Session]
+        var sessionsLoading: Bool
+        var tags: [SessionTag]
+        var workspaceHasFolders: Bool
+        var focusRequest: Int
+        var openListStatus: OpenListFreshness.Status?
+    }
+
+    private var freshReadings: Readings {
+        Readings(view: app.sessionListView(for: agent.id), sessions: agents.agentSessions,
+                 sessionsLoading: agents.sessionsLoading, tags: app.sessionTags,
+                 workspaceHasFolders: app.sessionFolders.contains { $0.workspaceId == agent.id },
+                 focusRequest: app.sessionListFocusRequest, openListStatus: app.openListStatus)
+    }
+
+    /// Whether the list is on screen. The phone's stack is the only place it is covered; iPad's
+    /// columns never set `liveRowCues`, and the Mac's version of it follows the window, so the Mac
+    /// never holds anything.
+    private var listShowing: Bool { liveRowCues || uncovering }
+
+    /// The readings a covered list draws from. Nil while it shows: the body reads the models then.
+    private var covered: Readings? { listShowing ? nil : heldReadings.current }
+    #else
+    private var listShowing: Bool { true }
+    #endif
+    private var paneSessions: [Session] {
+        #if os(iOS)
+        if let covered { return covered.sessions }
+        #endif
+        return agents.agentSessions
+    }
+    private var sessionsLoading: Bool {
+        #if os(iOS)
+        if let covered { return covered.sessionsLoading }
+        #endif
+        return agents.sessionsLoading
+    }
+    private var sessionTags: [SessionTag] {
+        #if os(iOS)
+        if let covered { return covered.tags }
+        #endif
+        return app.sessionTags
+    }
+    private var sessionListFocusRequest: Int {
+        #if os(iOS)
+        if let covered { return covered.focusRequest }
+        #endif
+        return app.sessionListFocusRequest
+    }
     // Set true when the composer hands ↑/↓ back on Escape, so the session list can be arrow-navigated
     // without a click; the binding also tracks click-to-focus.
     @FocusState private var listFocused: Bool
@@ -592,7 +661,15 @@ struct AgentPanes: View {
         // body re-runs on a selection, a pop back to the list or a focus request, none of which
         // moves a row. The list's closures, which SwiftUI also runs on its own as rows scroll in,
         // read these rather than regrouping the account's sessions each time.
-        let grouping = listingMemo.value(for: listInputs, compute: Self.grouping)
+        //
+        // While a page covers the list (`listShowing`), neither the grouping nor anything else is
+        // read off the models: both hand back what they held, and the hidden list stops regrouping
+        // and re-diffing on every session event. The pass that shows it again reads and regroups once.
+        #if os(iOS)
+        // Before anything below asks for `covered`.
+        let _ = heldReadings.value(showing: listShowing) { freshReadings }
+        #endif
+        let grouping = listingMemo.value(for: listInputs, showing: listShowing, compute: Self.grouping)
         let folderListing = grouping.folderListing
         let timeSections = grouping.timeSections
         let projectRows = grouping.projectRows
@@ -644,12 +721,19 @@ struct AgentPanes: View {
         .softTopEdgeEffect()
         #if os(iOS)
         .rowSwipeList(rowSwipe)
+        // A covered list starts showing before `liveRowCues` says so: an interactive swipe back
+        // brings it on screen while the page above is still on the stack. It reads the models again
+        // from then on, so the rows sliding in are current ones. A swipe abandoned halfway covers
+        // it again (`onDisappear`), and the stack moving either way starts over from `liveRowCues`.
+        .onAppear { if !liveRowCues { uncovering = true } }
+        .onDisappear { uncovering = false }
+        .onChange(of: liveRowCues) { _, _ in uncovering = false }
         // The phone's search field, in the bottom toolbar, gets out of the way while the list is read
         // downward (see the column's `sessionListSearch`).
         .revealsBottomSearchOnScroll(query: searchQuery, enabled: listPresentation.searchesFromBottom)
         #endif
         .focused($listFocused)
-        .onChange(of: app.sessionListFocusRequest) { _, _ in listFocused = true }
+        .onChange(of: sessionListFocusRequest) { _, _ in listFocused = true }
         // A session opened by id puts this list on its folder's page only where this list would
         // draw the folder's row; the model asks (`AppModel.folderForOpening`).
         .onChange(of: listShowsFolders, initial: true) { _, shows in app.sessionListShowsFolders = shows }
@@ -681,8 +765,8 @@ struct AgentPanes: View {
                                            description: Text("Nothing matches \u{201C}\(hitsQuery)\u{201D}."))
                 }
                 #endif
-            } else if folder != nil, folderListing.sessions.isEmpty, !agents.sessionsLoading {
-                if let activeTag = app.sessionTags.first(where: { $0.id == tagFilter }) {
+            } else if folder != nil, folderListing.sessions.isEmpty, !sessionsLoading {
+                if let activeTag = sessionTags.first(where: { $0.id == tagFilter }) {
                     ContentUnavailableView {
                         Label("No sessions tagged “\(activeTag.name)”", systemImage: "tag")
                     } actions: {
@@ -691,17 +775,17 @@ struct AgentPanes: View {
                 } else {
                     ContentUnavailableView(folderEmptyTitle, systemImage: "folder")
                 }
-            } else if folder == nil, tagFilter != nil, folderListing.sessions.isEmpty, !agents.sessionsLoading {
+            } else if folder == nil, tagFilter != nil, folderListing.sessions.isEmpty, !sessionsLoading {
                 ContentUnavailableView {
                     Label("No sessions with this tag", systemImage: "tag")
                 } actions: {
                     Button("Clear filter") { tagFilter = nil }
                 }
-            } else if folder == nil, agents.agentSessions.isEmpty {
+            } else if folder == nil, paneSessions.isEmpty {
                 #if os(iOS)
                 // No list saved yet (a fresh install, a new account): grey rows where the sessions
                 // will be, while the title's line says "Loading sessions…" (board 02 ④).
-                if agents.sessionsLoading && view == .open {
+                if sessionsLoading && view == .open {
                     SessionListPlaceholder()
                 } else {
                     emptyList
@@ -1069,7 +1153,7 @@ struct AgentPanes: View {
 
     private var emptyList: some View {
         ContentUnavailableView(
-            agents.sessionsLoading ? "Loading…" : (view.isDrawnAsOpen ? "No sessions yet" : "No \(view.title.lowercased()) sessions"),
+            sessionsLoading ? "Loading…" : (view.isDrawnAsOpen ? "No sessions yet" : "No \(view.title.lowercased()) sessions"),
             systemImage: "bubble.left.and.bubble.right")
     }
 
@@ -1079,9 +1163,9 @@ struct AgentPanes: View {
     /// under the name instead (docs/mocks/ios-folder-page-scope Q3): those lists look like Open's.
     private var listTitle: some View {
         WorkspaceTitle(name: agent.name,
-                       status: view == .open ? app.openListStatus : nil,
+                       status: view == .open ? (covered.map(\.openListStatus) ?? app.openListStatus) : nil,
                        scope: view,
-                       empty: agents.agentSessions.isEmpty,
+                       empty: paneSessions.isEmpty,
                        retry: { app.retryOpenList() })
     }
     #endif
@@ -1539,7 +1623,7 @@ struct AgentPanes: View {
                     .accessibilityAddTraits(v == view ? .isSelected : [])
                 }
             }
-            if !app.sessionTags.isEmpty {
+            if !sessionTags.isEmpty {
                 if includesScope { Divider() }
                 // Filter by tag stays in a submenu instead of adding a persistent chip row. A tick
                 // marks the active tag, which the row names underneath; choosing it again or
@@ -1548,7 +1632,7 @@ struct AgentPanes: View {
                     Toggle(isOn: Binding(get: { tagFilter == nil }, set: { if $0 { tagFilter = nil } })) {
                         Text("All")
                     }
-                    ForEach(app.sessionTags) { tag in
+                    ForEach(sessionTags) { tag in
                         Toggle(isOn: Binding(get: { tagFilter == tag.id },
                                              set: { tagFilter = $0 ? tag.id : nil })) {
                             Text(tag.name)
@@ -1556,7 +1640,7 @@ struct AgentPanes: View {
                     }
                 } label: {
                     Label("Filter by Tag", systemImage: "tag")
-                    if let active = app.sessionTags.first(where: { $0.id == tagFilter }) {
+                    if let active = sessionTags.first(where: { $0.id == tagFilter }) {
                         Text(active.name)
                     }
                 }
@@ -1565,7 +1649,7 @@ struct AgentPanes: View {
                 }
                 .accessibilityAddTraits(groupByTag ? .isSelected : [])
             }
-            if includesScope || !app.sessionTags.isEmpty { Divider() }
+            if includesScope || !sessionTags.isEmpty { Divider() }
             // New Folder… (§3.4): a folder in this workspace, made without moving a session into it
             // (the Move panel's entry is the same thing with a session in hand). Not in Trash, where
             // no folder row is drawn — the new folder would appear nowhere on screen.
@@ -1601,8 +1685,8 @@ struct AgentPanes: View {
 
     // The sessions to show: the agent list, narrowed to the tag filter chip when one is active.
     private var shownSessions: [Session] {
-        guard let f = tagFilter else { return agents.agentSessions }
-        return SessionFilter.withTag(agents.agentSessions, tagID: f)
+        guard let f = tagFilter else { return paneSessions }
+        return SessionFilter.withTag(paneSessions, tagID: f)
     }
 
     /// What the list's grouping is computed from, read off the models each pass — which is also
@@ -1878,6 +1962,9 @@ struct AgentPanes: View {
     /// or — inside a user folder on macOS — the folder head itself (No Folder).
     private var folderDropTargets: Bool {
         if folder != nil { return !isSearching }
+        #if os(iOS)
+        if let covered { return listShowsFolders && covered.workspaceHasFolders }
+        #endif
         return listShowsFolders && app.sessionFolders.contains { $0.workspaceId == agent.id }
     }
 
@@ -1976,6 +2063,8 @@ struct SessionListShowMoreRow: View {
         }
         .buttonStyle(.borderless)
         .disabled(agents.loadingMoreSessions)
+        // The separator starts where the session rows' do, not under the centred label.
+        .alignmentGuide(.listRowSeparatorLeading) { $0[.leading] }
     }
 }
 

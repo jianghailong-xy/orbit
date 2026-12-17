@@ -367,10 +367,10 @@ struct InterleavedReplyView: View {
     private static let headingBottomTighten: CGFloat = 0
     #else
     private static let indentStep: CGFloat = 16
-    private static let pairSpacing: CGFloat = 8
-    private static let withinPairSpacing: CGFloat = 2
-    private static let headingExtraTop: CGFloat = 4
-    private static let headingBottomTighten: CGFloat = 0
+    private static let pairSpacing: CGFloat = 14
+    private static let withinPairSpacing: CGFloat = 5
+    private static let headingExtraTop: CGFloat = 6
+    private static let headingBottomTighten: CGFloat = -6
     #endif
 
     @ViewBuilder private func pairView(_ pair: BilingualPairs.Pair, last: Bool) -> some View {
@@ -385,7 +385,7 @@ struct InterleavedReplyView: View {
                 #if os(macOS)
                 Text(pair.number.map { "\($0)." } ?? "•").monospacedDigit()
                 #else
-                Text(pair.number.map { "\($0)." } ?? "•").monospacedDigit().foregroundStyle(.secondary)
+                Text(pair.number.map { "\($0)." } ?? "•").monospacedDigit().foregroundStyle(Color.transcriptInk.opacity(0.72))
                 #endif
                 words(pair, last: last)
             }
@@ -415,7 +415,8 @@ struct InterleavedReplyView: View {
                 #else
                 (Text(BilingualEnglishView.inline(original)) + (last ? tail?.text ?? Text("") : Text("")))
                     .font(.orbitLabel)
-                    .foregroundStyle(.secondary)
+                    .lineSpacing(ProseLayout.bilingualLineSpacing)
+                    .foregroundStyle(Color.bilingualOriginalInk)
                     .fixedSize(horizontal: false, vertical: true)
                     .frame(maxWidth: .infinity, alignment: .leading)
                     .textSelection(.enabled)
@@ -479,7 +480,8 @@ struct BilingualEnglishView: View {
             #else
             (Text(Self.inline(english)) + (collapsed ? Text("") : tail?.text ?? Text("")))
                 .font(.orbitLabel)
-                .foregroundStyle(.secondary)
+                .lineSpacing(ProseLayout.bilingualLineSpacing)
+                .foregroundStyle(Color.bilingualOriginalInk)
                 .lineLimit(collapsed ? 2 : nil)
                 .fixedSize(horizontal: false, vertical: true)
                 .mask {
@@ -524,6 +526,26 @@ extension BilingualEnglishView {
             }
             .map(\.range)
         for range in deadRanges { attributed[range].link = nil }
+        #if os(iOS)
+        let strongRuns: [(range: Range<AttributedString.Index>, italic: Bool)] = attributed.runs.compactMap { run in
+            guard let intent = run.inlinePresentationIntent,
+                  intent.contains(.stronglyEmphasized),
+                  !intent.contains(.code) else { return nil }
+            return (run.range, intent.contains(.emphasized))
+        }
+        for item in strongRuns {
+            attributed[item.range].inlinePresentationIntent?.remove(.stronglyEmphasized)
+            attributed[item.range].swiftUI.font = item.italic ? Font.orbitBilingualStrong.italic() : .orbitBilingualStrong
+        }
+        let codeRanges = attributed.runs
+            .filter { $0.inlinePresentationIntent?.contains(.code) == true }
+            .map(\.range)
+        for range in codeRanges {
+            attributed[range].inlinePresentationIntent?.remove(.stronglyEmphasized)
+            attributed[range].swiftUI.font = .orbitBilingualInlineCode
+            attributed[range].backgroundColor = Color.secondary.opacity(0.07)
+        }
+        #endif
         return attributed
     }
 }

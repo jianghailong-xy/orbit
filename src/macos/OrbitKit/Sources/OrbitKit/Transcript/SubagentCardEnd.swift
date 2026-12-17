@@ -134,7 +134,14 @@ public enum SubagentCardEnd {
     public static func drawsNothing(_ b: UserBubble, queued: Bool) -> Bool {
         if b.sessionMessage != nil || !b.attachments.isEmpty { return false }
         if queued { return queuedWake(b)?.alone == true }
-        guard let wake = SubagentFinishedText.parse(b.note) else { return false }
+        return drawsNothing(b, delivered: SubagentFinishedText.parse(b.note))
+    }
+
+    /// `drawsNothing(b, queued: false)` with the note's SubAgent block already read, so a build of the rows
+    /// that asks this and `BgJobCard.drawsNothing` of one turn parses its note once.
+    public static func drawsNothing(_ b: UserBubble, delivered wake: SubagentFinished?) -> Bool {
+        if b.sessionMessage != nil || !b.attachments.isEmpty { return false }
+        guard let wake else { return false }
         return BgJobCard.wakeupsOnly(BackgroundWakeText.parse(wake.rest)) == nil && !BackgroundWakeCard.drawsBubble(text: b.text)
     }
 

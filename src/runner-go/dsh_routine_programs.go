@@ -12,9 +12,9 @@ import (
 	"syscall"
 )
 
-// The program rules of Auto's routine classifier (routineShellCommandAllowed, behind dshAutoRoutineEscalation and
-// cursorAutoAllows). dshCommandStaysInWorkspace parses a command line into simple commands, and each one is judged
-// here by the program it runs and what that program is told to do, read from the words as the shell hands them over:
+// The program rules of Auto's routine classifier (routineShellCommandAllowed, behind autoRoutineCommand).
+// dshCommandStaysInWorkspace parses a command line into simple commands, and each one is judged here by the program
+// it runs and what that program is told to do, read from the words as the shell hands them over:
 // after quote removal and escapes, so `g''it "pu\sh"` is git push and `d\ocker` is docker, and through the words that
 // only start another program (env, nice, timeout, xargs, …), so `command docker run` is docker. The raw-text rules
 // (codexAutoCommandNeedsApproval, dshToolGateMatch) still run first; these close what quoting, wrappers and option

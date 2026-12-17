@@ -148,8 +148,8 @@ const tmpEmptiedAtStartPrefix = "orbit-emptied-at-start-"
 //
 // In two steps, so that the start does not wait for the removal: every entry is renamed into one directory of dir at
 // once, which leaves dir empty before anything here writes there (milliseconds), and that directory is removed on the
-// startup volume gate (startupVolume), which a session's checkout waits for, as it waits for the volume check. An
-// entry that cannot be moved is removed in place, at once, as before. On a volume of many checkouts the removal took
+// startup volume gate (startupVolume), which a session's checkout does not wait for: nothing it writes goes into that
+// directory. An entry that cannot be moved is removed in place, at once, as before. On a volume of many checkouts the removal took
 // 2.3–5.4 s of the start (production, 2026-12-13).
 func sweepTmpAtStart(pool *sessionPool, dir string) {
 	if pool.backgroundJobTotal() > 0 || hasChildProcess() {

@@ -1,8 +1,11 @@
 package main
 
 import (
+	"context"
 	"fmt"
 	"runtime"
+	"sync"
+	"sync/atomic"
 	"time"
 )
 
@@ -38,7 +41,8 @@ import (
 // check's process tree (5 s at most), the hand-back request (15 s per attempt, tried again while time
 // remains), and removing the check's worktree. The last beat is waited for at most shutdownLastBeatWait
 // (5 s), so the runner is gone 175 s after the stop at the very latest: 5 s inside systemd's limit, 65 s
-// inside the Pod's.
+// inside the Pod's. The link's close (linkCloseWait) has what the last beat leaves of those 5 s, and more
+// only when the sessions drained early.
 //
 // On a Mac the envelope is 45 s, in the same order. Turns and heartbeat work get 25 s to finish on their
 // own, which leaves 20 s for one whole hand-back attempt after the check's tree has ended, and a jobs drain
@@ -55,6 +59,14 @@ import (
 // attempt at the job, or by the sweep at the next start.
 //
 // An idle runner is gone as soon as it has drained, everywhere.
+//
+// Every one of these counts from the moment the stop was asked for, not from the end of the claim loop, and
+// every wait of the stop ends by the latest moment, stopBudget.exit, however slow what it waits for is
+// (runnerStop). Until 2026-12-16 the envelope began only once the startup reclaim's starts had been joined,
+// and what came after the sequence was joined without a limit: the heartbeat's scans and the sign-in relay,
+// the jobs handed on for a re-exec that did not come, and the link's close, which waits 5 s for its connection
+// and then fsyncs each session's unacknowledged events to the volume. On an Orbit Cloud runner whose volume
+// was under heavy I/O pressure (syncs taking 5 to 25 s), an Update Now's stop took 214 s.
 
 // stopBudget is what a stop is held to on one operating system.
 type stopBudget struct {
@@ -62,20 +74,24 @@ type stopBudget struct {
 	drain time.Duration
 	// envelope is how long the stop waits for sessions and operations before it leaves without them.
 	envelope time.Duration
+	// exit is the latest the process is still here after the stop was asked for: the envelope, the last
+	// beat and, on a Mac, the link's close.
+	exit time.Duration
 }
 
 // stopBudgetFor is the budget a runner on this operating system stops under.
 func stopBudgetFor(goos string) stopBudget {
 	if goos == "darwin" {
-		return stopBudget{drain: 25 * time.Second, envelope: 45 * time.Second}
+		return stopBudget{drain: 25 * time.Second, envelope: 45 * time.Second, exit: 55 * time.Second}
 	}
-	return stopBudget{drain: 100 * time.Second, envelope: 170 * time.Second}
+	return stopBudget{drain: 100 * time.Second, envelope: 170 * time.Second, exit: 175 * time.Second}
 }
 
 var (
 	hostStopBudget = stopBudgetFor(runtime.GOOS)
 
 	shutdownOperationsTimeout = shutdownDrainTimeout
+	shutdownExitTimeout       = hostStopBudget.exit
 )
 
 const (
@@ -101,6 +117,8 @@ type shutdownSequence struct {
 	// is not failed for silence.
 	stopHeartbeat func()
 	poll          time.Duration
+	// phases times the sessions' wait, the operations' and the last beat; nil times nothing.
+	phases *stopPhases
 }
 
 // shutdownLeft is what was still running when the stop gave up waiting.
@@ -124,9 +142,11 @@ func (s shutdownSequence) run(operationsDeadline, deadline time.Time) shutdownLe
 			s.interrupt()
 		}
 	}
+	sessionsEnded := s.phases.begin("sessions")
 	for {
 		n := s.sessions()
 		if n == 0 {
+			sessionsEnded()
 			break
 		}
 		now := time.Now()
@@ -139,9 +159,11 @@ func (s shutdownSequence) run(operationsDeadline, deadline time.Time) shutdownLe
 		time.Sleep(s.poll)
 	}
 	s.stopResets()
+	operationsEnded := s.phases.begin("operations")
 	for {
 		n := s.operations()
 		if n == 0 {
+			operationsEnded()
 			break
 		}
 		now := time.Now()
@@ -153,7 +175,9 @@ func (s shutdownSequence) run(operationsDeadline, deadline time.Time) shutdownLe
 		interruptWhenDue(now)
 		time.Sleep(s.poll)
 	}
+	beatEnded := s.phases.begin("last beat")
 	s.stopHeartbeat()
+	beatEnded()
 	return left
 }
 
@@ -188,4 +212,256 @@ func handBackUnstartedIntegrationJobs(jobs []IntegrationJobCommand, leaseOwner s
 			handBack(job)
 		}(job)
 	}
+}
+
+// runnerStop is the whole of the stop runLoop makes once its claim loop is over, from the starts it still waits for
+// to the link's close, with each piece the run loop owns passed in. Each wait in it ends by a deadline counted from
+// the stop's request, so the process is gone stopBudget.exit after it at the latest, however slow its volume is:
+//   - the starts, the sessions, the operations, the worktree sweep and the adoption of handed-on jobs by the
+//     envelope's end;
+//   - what follows the sequence (the heartbeat's helpers, an engine install, the jobs handed on for a re-exec that
+//     is not coming) by linkCloseWait before the exit, so the link's close keeps its own wait;
+//   - the link's close by the exit.
+//
+// What is not waited for is left as at the envelope's end: a supervisor still attached leaves its turn for the next
+// process to resume, a job still ending has been sent its stop and is reported by whoever sees it end, and nothing
+// is reported finished that has not finished. As it ends, the stop says what each phase took (stopPhases).
+type runnerStop struct {
+	// phases times the stop from when it was asked for (beginRunnerStop); nil starts it as run begins.
+	phases *stopPhases
+	// waitStarts waits for the startup reclaim's starts still running: each registers its supervisor (it observes
+	// the cancelled loop context and detaches), and the sessions' drain must see it.
+	waitStarts func()
+	// stopRemoteSubagents starts ending the remote SubAgents this process hosts, without waiting for them.
+	stopRemoteSubagents func()
+	sessions            func() int
+	operations          func() int
+	stopResets          func()
+	interrupt           func()
+	// stopHeartbeat sends the last beat and stops the heartbeat, waiting shutdownLastBeatWait at most, and reports
+	// whether the heartbeat ended in that time.
+	stopHeartbeat func() bool
+	// stopHandBacks ends the hand-backs of the landings the stop interrupted: sent until the deadline, and no longer.
+	stopHandBacks func()
+	// sweep waits for the worktree sweep's last checkout, until the deadline it is given at most.
+	sweep func(deadline time.Time) bool
+	// joins are the heartbeat's helpers, joined once it has stopped: the session telemetry and agent directory
+	// scans, and the sign-in relay.
+	joins []stopJoin
+	// stopInstall joins an engine install already running and what the heartbeat's last answers started, once
+	// the operations wait saw them all end.
+	stopInstall func()
+	// stopSignals stops signal forwarding, before restart reads the signal channel for the last time.
+	stopSignals func()
+	// awaitAdoption waits for the adoption of the jobs the image before handed on, until ctx ends; nil when
+	// this process adopts none.
+	awaitAdoption func(ctx context.Context)
+	// restart says whether the stop re-executes into a self-update, given whether its drain ran out of time.
+	restart func(drainTimedOut bool) bool
+	// endHandedOn ends the jobs the sessions handed on for a re-exec that is not coming.
+	endHandedOn func()
+	// closeLink closes the runner link and keeps its unacknowledged events for the next process.
+	closeLink func()
+}
+
+// stopJoin is one helper the stop joins.
+type stopJoin struct {
+	name string
+	join func()
+}
+
+// run makes the stop and reports whether the process re-executes into a self-update.
+func (r runnerStop) run() bool {
+	phases := r.phases
+	if phases == nil {
+		phases = newStopPhases(time.Now())
+	}
+	began := phases.began
+	drainDeadline := began.Add(shutdownSupervisorTimeout)
+	exitBy := began.Add(shutdownExitTimeout)
+	joinBy := exitBy.Add(-linkCloseWait)
+	phases.beginAt("claim loop", began)()
+	startsEnded := phases.within("starts", drainDeadline, r.waitStarts)
+	r.stopRemoteSubagents()
+	logln("runner stopping; draining session supervisors...")
+	// A landing being handed back is sent until the deadline and no longer: past it, the lease
+	// hands the job on, as it did before there were hand-backs.
+	handBacksEnd := time.AfterFunc(time.Until(drainDeadline), r.stopHandBacks)
+	defer handBacksEnd.Stop()
+	heartbeatStopped := false
+	left := shutdownSequence{
+		sessions:   r.sessions,
+		operations: r.operations,
+		stopResets: r.stopResets,
+		interrupt:  r.interrupt,
+		stopHeartbeat: func() {
+			heartbeatStopped = r.stopHeartbeat()
+		},
+		poll:   shutdownPollInterval,
+		phases: phases,
+	}.run(began.Add(shutdownOperationsTimeout), drainDeadline)
+	sweepTimed := phases.begin("worktree sweep")
+	sweepEnded := r.sweep(drainDeadline)
+	sweepTimed()
+	if !sweepEnded {
+		logln("the worktree sweep is still removing a checkout; stopping without waiting for it")
+	}
+	drainTimedOut := !startsEnded || left.sessions > 0 || left.operations > 0 || !sweepEnded
+	for _, j := range r.joins {
+		phases.within(j.name, joinBy, j.join)
+	}
+	if left.operations == 0 && heartbeatStopped {
+		// An installer already running is joined, not killed: a half-applied `curl | bash` is worse
+		// than one that finishes while the runner shuts down. Joined only once the wait above has
+		// seen it finish: past the drain deadline, the runner's own stop is what is at stake. What
+		// the heartbeat's last answers started since is a hand-back, sent until the deadline.
+		phases.within("engine install", joinBy, r.stopInstall)
+	}
+	r.stopHandBacks()
+	// A SIGTERM delivered after update discovery still means "stop", not
+	// "install". Stop signal forwarding first so this final channel check cannot
+	// miss a delivery racing with the return value.
+	r.stopSignals()
+	// A managed runner may stop before its adoption of the jobs the image before handed on has ended
+	// (startStartupReads): what it adopts is ended with the rest, so the stop waits for it, until its deadline. With no
+	// job to adopt, as after every start of a container, it does not wait.
+	if r.awaitAdoption != nil {
+		adoptWait, adoptWaitDone := context.WithDeadline(context.Background(), drainDeadline)
+		adoptionTimed := phases.begin("job adoption")
+		r.awaitAdoption(adoptWait)
+		adoptionTimed()
+		adoptWaitDone()
+	}
+	// Never enter another run loop in this process while an old session goroutine
+	// may still own its credential or worktree. The service manager can restart a
+	// timed-out daemon; foreground mode exits cleanly for operator intervention.
+	restart := r.restart(drainTimedOut)
+	if !restart {
+		// No re-exec after all — a signal came during the drain, or the drain ran out of time. What the
+		// sessions handed on for one is ended now, as a runner stop ends every job it hosts: each is sent its
+		// stop at once, and its end is reported when it comes, if this process is still here.
+		phases.within("handed-on jobs", joinBy, r.endHandedOn)
+	}
+	phases.within("link close", exitBy, r.closeLink)
+	for _, line := range phases.lines(time.Now()) {
+		logln(line)
+	}
+	logln(fmt.Sprintf("stop finished after %s: %d session supervisor(s) and %d heartbeat operation(s) left behind",
+		roundedDuration(time.Since(began)), left.sessions, left.operations))
+	return restart
+}
+
+// stopPhases is what each phase of this process's stop took, said once as the stop ends so that a slow stop names
+// its own cause: the run loop's phases, timed by runnerStop, and the sessions' own teardown beside them, timed where
+// it runs (stopPhaseBegin): the jobs' drain, the mounts' end and the volume syncs.
+type stopPhases struct {
+	began  time.Time // when the stop was asked for
+	mu     sync.Mutex
+	order  []string
+	phases map[string]*stopPhase
+}
+
+// stopPhase is one phase: how many pieces of it began, the longest that ended, and when each still running began.
+type stopPhase struct {
+	began   int
+	longest time.Duration
+	running map[int]time.Time
+}
+
+func newStopPhases(began time.Time) *stopPhases {
+	return &stopPhases{began: began, phases: map[string]*stopPhase{}}
+}
+
+// runnerStopPhases is this process's stop, once it has been asked for.
+var runnerStopPhases atomic.Pointer[stopPhases]
+
+// beginRunnerStop is this process's stop, timed from the first call: the run loop calls it the moment its loop
+// context ends, and a session's jobs drain, which starts at that same moment, may come first.
+func beginRunnerStop() *stopPhases {
+	runnerStopPhases.CompareAndSwap(nil, newStopPhases(time.Now()))
+	return runnerStopPhases.Load()
+}
+
+// stopPhaseBegin starts timing one piece of phase if this process is stopping, and returns what ends it.
+func stopPhaseBegin(phase string) func() {
+	return runnerStopPhases.Load().begin(phase)
+}
+
+// begin starts timing one piece of phase now, and returns what ends it. A nil stopPhases times nothing.
+func (p *stopPhases) begin(phase string) func() {
+	if p == nil {
+		return func() {}
+	}
+	return p.beginAt(phase, time.Now())
+}
+
+func (p *stopPhases) beginAt(phase string, began time.Time) func() {
+	p.mu.Lock()
+	defer p.mu.Unlock()
+	ph := p.phases[phase]
+	if ph == nil {
+		ph = &stopPhase{running: map[int]time.Time{}}
+		p.phases[phase] = ph
+		p.order = append(p.order, phase)
+	}
+	id := ph.began
+	ph.began++
+	ph.running[id] = began
+	return sync.OnceFunc(func() {
+		took := time.Since(began)
+		p.mu.Lock()
+		defer p.mu.Unlock()
+		delete(ph.running, id)
+		ph.longest = max(ph.longest, took)
+	})
+}
+
+// within runs step, timed as phase, and waits for it until by at the latest. It reports whether step ended; one
+// that did not goes on unwaited for, and the phase's line (lines) says it is still running.
+func (p *stopPhases) within(phase string, by time.Time, step func()) bool {
+	ended := p.begin(phase)
+	done := make(chan struct{})
+	go func() {
+		defer close(done)
+		step()
+		ended()
+	}()
+	select {
+	case <-done:
+		return true
+	case <-time.After(time.Until(by)):
+		select {
+		case <-done:
+			return true
+		default:
+			return false
+		}
+	}
+}
+
+// lines says what each phase took, in the order the phases began: "stop: <phase> took <duration>".
+func (p *stopPhases) lines(now time.Time) []string {
+	p.mu.Lock()
+	defer p.mu.Unlock()
+	out := make([]string, 0, len(p.order))
+	for _, name := range p.order {
+		ph := p.phases[name]
+		if len(ph.running) == 0 {
+			line := fmt.Sprintf("stop: %s took %s", name, roundedDuration(ph.longest))
+			if ph.began > 1 {
+				line += fmt.Sprintf(" (the longest of %d)", ph.began)
+			}
+			out = append(out, line)
+			continue
+		}
+		var first time.Time
+		for _, began := range ph.running {
+			if first.IsZero() || began.Before(first) {
+				first = began
+			}
+		}
+		out = append(out, fmt.Sprintf("stop: %s took %s and is still running (%d of %d)",
+			name, roundedDuration(now.Sub(first)), len(ph.running), ph.began))
+	}
+	return out
 }

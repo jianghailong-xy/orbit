@@ -1498,7 +1498,7 @@ func TestRewriteLocalMarkdownLinksHandlesFileURLs(t *testing.T) {
 					t.Fatalf("uploader called for %q", path)
 				}
 				return id, nil
-			}, nil)
+			}, nil, nil)
 	}
 	encodedURL := "file://" + filepath.ToSlash(dir) + "/" + url.PathEscape("桌面端 预览.png")
 	gone := "file://" + filepath.Join(dir, "gone.png")

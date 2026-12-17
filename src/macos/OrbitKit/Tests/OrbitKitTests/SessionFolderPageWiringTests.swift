@@ -261,9 +261,10 @@ final class SessionFolderPageWiringTests: XCTestCase {
         XCTAssertTrue(app.contains("private(set) var sessionListScope: (workspaceID: String, view: SessionView)?"))
         XCTAssertTrue(app.contains("func sessionListView(for workspaceID: String) -> SessionView {"))
         XCTAssertTrue(app.contains("func setSessionListView(_ view: SessionView, for workspaceID: String) {"))
-        XCTAssertTrue(agents.contains("get { app.sessionListView(for: agent.id) }\n        nonmutating set { app.setSessionListView(newValue, for: agent.id) }"))
+        // A covered list draws the view it held (`AgentsStackWiringTests`); a showing one reads the app's.
+        XCTAssertTrue(agents.contains("if let covered { return covered.view }\n            #endif\n            return app.sessionListView(for: agent.id)\n        }\n        nonmutating set { app.setSessionListView(newValue, for: agent.id) }"))
         XCTAssertFalse(agents.contains("@State private var view: SessionView"))
-        XCTAssertTrue(page.contains("private var view: SessionView { seededView ? app.sessionListView(for: address.agentID) : address.view }"))
+        XCTAssertTrue(page.contains("if let covered { return covered.view }\n        #endif\n        return seededView ? app.sessionListView(for: address.agentID) : address.view"))
         XCTAssertTrue(page.contains("app.setSessionListView(address.view, for: address.agentID)"),
                       "the view the page was opened in becomes the list's")
         XCTAssertTrue(page.contains("@State private var tagFilter: String?"))

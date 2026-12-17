@@ -10,6 +10,7 @@ import (
 	"regexp"
 	"sort"
 	"strings"
+	"sync"
 	"time"
 )
 
@@ -30,46 +31,227 @@ import (
 // which is refused (checkoutDamage) instead of running in the workDir without a checkout or starting
 // a new repository over the broken one, as setupWorktree's fallbacks would.
 
+// volumeCheckHook, when set, runs before the volume check clears a repository's locks (path is its common directory)
+// and before it looks at a checkout (path is the checkout): a test makes those slow with it.
+var volumeCheckHook func(path string)
+
 // recoverManagedRepositories is a managed runner's first look at the repositories on its volume:
 // the checkouts under reposRoot and the sessions' worktrees. Stale locks are removed, broken branches
 // restored where their reflog allows it, the rest logged. Nothing for a self-managed runner.
 //
-// It runs beside the link and the first heartbeat (startManagedVolumeWork). What works in a checkout
-// waits for it (startupVolume); anything else that runs Git meanwhile is safe from it, since it only
-// takes a lock older than its own start, which no Git of this process can have made.
+// It runs beside the link and the first heartbeat (startManagedVolumeWork). A session's checkout waits
+// only for the check of its own repository and checkouts (awaitVolumeCheck), which it makes itself when
+// the scan has not come to them yet; the rest of the volume goes on being checked behind it. What else
+// works in a checkout waits for the whole check (startupVolume). Anything else that runs Git meanwhile is
+// safe from it, since it only takes a lock older than its own start, which no Git of this process can
+// have made.
 func recoverManagedRepositories() {
 	if !managedVolumeDurable() {
 		return
 	}
-	began := time.Now()
-	checkouts := managedCheckouts()
-	var removed, restored, damaged []string
-	commonDirs := map[string]bool{}
-	for _, checkout := range checkouts {
-		if _, common := checkoutGitDirs(checkout); common != "" && !commonDirs[common] {
-			commonDirs[common] = true
-			removed = append(removed, clearStaleGitLocks(common, began)...)
-		}
+	newVolumeCheck().run()
+}
+
+// volumeCheck is one run of the volume check, split so that a session can have its own part made first:
+// a unit for each repository (its stale locks) and one for each checkout (its branch restored, its damage
+// said), each made once, by whichever of the scan and a session's checkout comes to it first.
+//
+// On a volume of 95 checkouts in 7 repositories the whole check took 25 s, and every session reclaimed
+// meanwhile waited all of it for its checkout (production, 2026-12-16).
+type volumeCheck struct {
+	began time.Time
+	hook  func(path string)
+	// listed is closed once the checkouts are listed and the units below are filled; nothing changes them after.
+	listed    chan struct{}
+	checkouts []*volumeCheckUnit // in the order the scan takes them
+	repos     []*volumeCheckUnit
+	byPath    map[string]*volumeCheckUnit // checkouts by their canonical path
+	byCommon  map[string]*volumeCheckUnit // repositories by their canonical common directory
+	// finished is closed once every unit has been made and the summary said.
+	finished chan struct{}
+
+	mu                         sync.Mutex
+	removed, restored, damaged []string
+}
+
+// volumeCheckUnit is a repository's common directory or a checkout, and whether its part of the check is made.
+type volumeCheckUnit struct {
+	path string
+	repo *volumeCheckUnit // a checkout's repository; nil for a repository, or a checkout whose .git names none
+	// claimed says somebody has begun the unit (under volumeCheck.mu); done is closed once it is made.
+	claimed bool
+	done    chan struct{}
+}
+
+var (
+	volumeCheckMu      sync.Mutex
+	volumeCheckRunning *volumeCheck
+)
+
+// newVolumeCheck begins a volume check and makes it the one a session's checkout waits on, from now: the
+// scan may not have listed the volume yet when the first session asks.
+func newVolumeCheck() *volumeCheck {
+	c := &volumeCheck{
+		began:    time.Now(),
+		hook:     volumeCheckHook,
+		listed:   make(chan struct{}),
+		byPath:   map[string]*volumeCheckUnit{},
+		byCommon: map[string]*volumeCheckUnit{},
+		finished: make(chan struct{}),
 	}
-	for _, checkout := range checkouts {
-		if checkoutDamage(checkout) == "" {
-			continue
-		}
-		if note := restoreCheckoutBranch(checkout); note != "" {
-			restored = append(restored, note)
-		}
-		if reason := checkoutDamage(checkout); reason != "" {
-			damaged = append(damaged, reason)
-		}
+	volumeCheckMu.Lock()
+	volumeCheckRunning = c
+	volumeCheckMu.Unlock()
+	return c
+}
+
+func runningVolumeCheck() *volumeCheck {
+	volumeCheckMu.Lock()
+	defer volumeCheckMu.Unlock()
+	return volumeCheckRunning
+}
+
+// canonicalPath is path with its links resolved, so that a session's workDir finds its checkout however
+// it is spelled; path itself when it cannot be resolved.
+func canonicalPath(path string) string {
+	if resolved, err := filepath.EvalSymlinks(path); err == nil {
+		return resolved
 	}
+	return filepath.Clean(path)
+}
+
+// run lists the volume's checkouts, makes every unit nobody has begun yet, waits for the ones a session is
+// making, and says what the check found, as it always did.
+func (c *volumeCheck) run() {
+	defer func() {
+		volumeCheckMu.Lock()
+		if volumeCheckRunning == c {
+			volumeCheckRunning = nil
+		}
+		volumeCheckMu.Unlock()
+		close(c.finished)
+	}()
+	for _, checkout := range managedCheckouts() {
+		unit := &volumeCheckUnit{path: checkout, done: make(chan struct{})}
+		if _, common := checkoutGitDirs(checkout); common != "" {
+			key := canonicalPath(common)
+			repo := c.byCommon[key]
+			if repo == nil {
+				repo = &volumeCheckUnit{path: common, done: make(chan struct{})}
+				c.byCommon[key] = repo
+				c.repos = append(c.repos, repo)
+			}
+			unit.repo = repo
+		}
+		c.byPath[canonicalPath(checkout)] = unit
+		c.checkouts = append(c.checkouts, unit)
+	}
+	close(c.listed)
+	for _, repo := range c.repos {
+		c.checkRepository(repo)
+	}
+	for _, checkout := range c.checkouts {
+		c.checkCheckout(checkout)
+	}
+	c.mu.Lock()
+	removed, restored, damaged := c.removed, c.restored, c.damaged
+	c.mu.Unlock()
 	for _, line := range append(append(removed, restored...), damaged...) {
 		logln("volume check:", line)
 	}
 	logln(fmt.Sprintf("volume check: %d checkouts in %d repositories after start; %d stale lock files removed, %d branches restored, %d checkouts damaged",
-		len(checkouts), len(commonDirs), len(removed), len(restored), len(damaged)))
+		len(c.checkouts), len(c.repos), len(removed), len(restored), len(damaged)))
 	if len(removed)+len(restored) > 0 {
 		syncManagedVolume("the volume check")
 	}
+}
+
+// once makes unit with work if nobody has begun it, or waits for whoever has to finish it.
+func (c *volumeCheck) once(unit *volumeCheckUnit, work func()) {
+	c.mu.Lock()
+	if unit.claimed {
+		c.mu.Unlock()
+		<-unit.done
+		return
+	}
+	unit.claimed = true
+	c.mu.Unlock()
+	defer close(unit.done)
+	if c.hook != nil {
+		c.hook(unit.path)
+	}
+	work()
+}
+
+// checkRepository removes the stale locks of a repository.
+func (c *volumeCheck) checkRepository(repo *volumeCheckUnit) {
+	c.once(repo, func() {
+		if removed := clearStaleGitLocks(repo.path, c.began); len(removed) > 0 {
+			c.mu.Lock()
+			c.removed = append(c.removed, removed...)
+			c.mu.Unlock()
+		}
+	})
+}
+
+// checkCheckout restores a checkout's broken branch where its reflog allows it, and notes the damage it
+// cannot repair; its repository's locks are removed first.
+func (c *volumeCheck) checkCheckout(checkout *volumeCheckUnit) {
+	if checkout.repo != nil {
+		c.checkRepository(checkout.repo)
+	}
+	c.once(checkout, func() {
+		if checkoutDamage(checkout.path) == "" {
+			return
+		}
+		note := restoreCheckoutBranch(checkout.path)
+		reason := checkoutDamage(checkout.path)
+		c.mu.Lock()
+		defer c.mu.Unlock()
+		if note != "" {
+			c.restored = append(c.restored, note)
+		}
+		if reason != "" {
+			c.damaged = append(c.damaged, reason)
+		}
+	})
+}
+
+// awaitVolumeCheck holds what, which is about to work in the checkouts dirs sit in, until the running
+// volume check has made its part for them: their repositories' stale locks removed, and their own branches
+// restored and damage noted. A part the scan has not come to yet is made here, now. A dir in no checkout
+// the check listed waits for nothing; nor does anything while no check runs.
+func awaitVolumeCheck(what string, dirs ...string) {
+	c := runningVolumeCheck()
+	if c == nil {
+		return
+	}
+	select {
+	case <-c.finished:
+		return
+	default:
+	}
+	began := time.Now()
+	logln(what + " waits for the volume check of its own repository and checkouts")
+	<-c.listed
+	for _, dir := range dirs {
+		checkout := enclosingCheckout(dir)
+		if checkout == "" {
+			continue
+		}
+		if unit := c.byPath[canonicalPath(checkout)]; unit != nil {
+			c.checkCheckout(unit)
+			continue
+		}
+		// Not a checkout the check listed, but maybe one of a repository it did.
+		if _, common := checkoutGitDirs(checkout); common != "" {
+			if repo := c.byCommon[canonicalPath(common)]; repo != nil {
+				c.checkRepository(repo)
+			}
+		}
+	}
+	logln(fmt.Sprintf("%s waited %s for the volume check of its own repository and checkouts; the rest of the volume is checked behind it",
+		what, roundedDuration(time.Since(began))))
 }
 
 // managedCheckouts are the checkouts a managed runner keeps: each directory in home or under reposRoot

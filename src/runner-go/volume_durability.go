@@ -96,6 +96,8 @@ func syncManagedVolume(reason string, paths ...string) {
 	if !managedVolumeDurable() {
 		return
 	}
+	// While the runner stops, timed as its "syncs" phase (stopPhases).
+	defer stopPhaseBegin("syncs")()
 	started := time.Now()
 	done := make(chan error, 1)
 	go func() { done <- syncFilesystems(append([]string{machineHome()}, paths...)) }()

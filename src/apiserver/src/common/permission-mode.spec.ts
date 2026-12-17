@@ -78,7 +78,7 @@ test('Auto on an engine whose Auto reviews nothing is as wide as Bypass', () => 
   }
 });
 
-test("Antigravity Auto counts as Auto for sessions and Bypass for SubAgents", () => {
+test('Antigravity Auto counts as Auto for sessions and for SubAgents, and a Don\'t Ask parent still may not start it', () => {
   const agy = AgentProvider.ANTIGRAVITY;
   // Don't Ask starts it, as it starts Auto on Claude Code; the narrower modes still may not.
   assert.deepEqual(modesItMayStart({ mode: DONT_ASK, engine: AgentProvider.CLAUDE }, agy).sort(), [...MAY_START[DONT_ASK]].sort());
@@ -86,27 +86,93 @@ test("Antigravity Auto counts as Auto for sessions and Bypass for SubAgents", ()
     assert.equal(isWiderThanStarter({ mode, engine: AgentProvider.CLAUDE }, AUTO, agy), true, mode);
   }
   for (const mode of [DONT_ASK, AUTO]) {
-    const parent = { mode, engine: agy };
-    assert.equal(isWiderThanStarter(parent, AUTO, agy), false, mode);
-    assert.equal(isWiderThanParent(parent, AUTO, agy), true, mode);
-    assert.equal(modesASubagentMayRunIn(parent, agy).includes(AUTO), false, mode);
-    const refusal = widerModeRefusal(mode, AUTO, agy, 'Ask the owner.', 'subagent');
-    assert.match((refusal.getResponse() as { message: string }).message, /runs as bypassPermissions/);
+    assert.equal(isWiderThanStarter({ mode, engine: agy }, AUTO, agy), false, mode);
+  }
+  // A SubAgent: its Auto starts every command unasked, so a Don't Ask parent may not start it...
+  const dontAsk = { mode: DONT_ASK, engine: agy };
+  assert.equal(isWiderThanParent(dontAsk, AUTO, agy), true);
+  assert.equal(modesASubagentMayRunIn(dontAsk, agy).includes(AUTO), false);
+  const refusal = (widerModeRefusal(DONT_ASK, AUTO, agy, 'Ask the owner.', 'subagent').getResponse() as { message: string }).message;
+  assert.match(refusal, /On Antigravity CLI that mode starts every shell command and background job without asking\./);
+  assert.doesNotMatch(refusal, /runs as bypassPermissions/);
+  // ...and an Auto parent may, on Antigravity or from another engine.
+  for (const engine of [agy, AgentProvider.CLAUDE]) {
+    const autoParent = { mode: AUTO, engine };
+    assert.equal(isWiderThanParent(autoParent, AUTO, agy), false, engine);
+    assert.deepEqual(modesASubagentMayRunIn(autoParent, agy).sort(), [PLAN, DEFAULT, ACCEPT_EDITS, AUTO, DONT_ASK].sort(), engine);
   }
   assert.equal(isWiderThanParent({ mode: BYPASS, engine: agy }, AUTO, agy), false);
   const autoParent = { mode: AUTO, engine: AgentProvider.CLAUDE };
-  assert.equal(isWiderThanParent(autoParent, AUTO, agy), true);
   // Kimi and OpenCode keep counting as Bypass under an Auto parent.
   for (const engine of [AgentProvider.KIMI, AgentProvider.OPENCODE]) {
     assert.equal(isWiderThanParent(autoParent, AUTO, engine), true, engine);
     assert.deepEqual(modesASubagentMayRunIn(autoParent, engine).sort(), [PLAN, DEFAULT, ACCEPT_EDITS, DONT_ASK].sort(), engine);
   }
   // A session refusal describes the requested Auto mode.
-  const refusal = widerModeRefusal(DEFAULT, AUTO, agy, 'Ask the owner.');
-  assert.doesNotMatch((refusal.getResponse() as { message: string }).message, /runs as|bypassPermissions/);
+  const onSession = widerModeRefusal(DEFAULT, AUTO, agy, 'Ask the owner.');
+  assert.doesNotMatch((onSession.getResponse() as { message: string }).message, /runs as|bypassPermissions|without asking/);
   const onOpenCode = widerModeRefusal(DONT_ASK, AUTO, AgentProvider.OPENCODE, 'Ask the owner.');
   assert.match((onOpenCode.getResponse() as { message: string }).message, /that mode runs as bypassPermissions/);
 });
+
+/**
+ * The project's criterion, written out: a SubAgent never runs wider than its parent. On the four engines whose Auto
+ * starts every shell command unasked, a parent in Default, Accept Edits, Plan or Don't Ask may not start one that
+ * runs commands unasked (Auto or Bypass); an Auto parent may start one in Auto; a Bypass parent anything.
+ */
+const SUBAGENT_MAY_RUN_IN: Record<PermissionMode, PermissionMode[]> = {
+  [PLAN]: [PLAN],
+  [DEFAULT]: [PLAN, DEFAULT, ACCEPT_EDITS, DONT_ASK],
+  [ACCEPT_EDITS]: [PLAN, DEFAULT, ACCEPT_EDITS, DONT_ASK],
+  [DONT_ASK]: [PLAN, DEFAULT, ACCEPT_EDITS, DONT_ASK],
+  [AUTO]: [PLAN, DEFAULT, ACCEPT_EDITS, AUTO, DONT_ASK],
+  [BYPASS]: ALL,
+};
+const RUNS_COMMANDS_UNASKED = [AUTO, BYPASS];
+const UNASKED_AUTO_ENGINES = [AgentProvider.ANTIGRAVITY, AgentProvider.CURSOR, AgentProvider.GROK, AgentProvider.DSH];
+
+for (const parentMode of ALL) {
+  for (const engine of UNASKED_AUTO_ENGINES) {
+    test(`a ${parentMode} parent's SubAgent on ${engine} runs in what the criterion says`, () => {
+      // The parent on the child's own engine (a local SubAgent) and on another (a remote one).
+      for (const parent of [{ mode: parentMode, engine }, { mode: parentMode, engine: AgentProvider.CLAUDE }]) {
+        const label = `${parentMode} parent on ${parent.engine}`;
+        for (const child of ALL) {
+          assert.equal(
+            isWiderThanParent(parent, child, engine),
+            !SUBAGENT_MAY_RUN_IN[parentMode].includes(child),
+            `${label} starting ${child} on ${engine}`,
+          );
+        }
+        assert.deepEqual(modesASubagentMayRunIn(parent, engine).sort(), [...SUBAGENT_MAY_RUN_IN[parentMode]].sort(), label);
+
+        // What it really runs in, after the nearest-mode mapping (SUBAGENT_NEAREST_MODE), for every definition the
+        // door lets through: under a narrower parent never a mode that runs commands unasked.
+        const narrower = parentMode !== AUTO && parentMode !== BYPASS;
+        const asks = [undefined, ...ALL.filter((child) => !isWiderThanParent(parent, child, engine))];
+        for (const asked of asks) {
+          for (const readonly of [false, true]) {
+            const runs = subagentChildMode(parentMode, { readonly, asked }, engine);
+            if (narrower) {
+              assert.equal(RUNS_COMMANDS_UNASKED.includes(runs), false,
+                `${label}: ${asked ?? 'no mode'}${readonly ? ' (read-only)' : ''} may not run commands unasked, ran ${runs}`);
+            }
+          }
+        }
+        if (narrower) {
+          for (const child of RUNS_COMMANDS_UNASKED) {
+            const message = (widerModeRefusal(parentMode, child, engine, 'Ask.', 'subagent').getResponse() as { message: string }).message;
+            assert.match(message, new RegExp(`runs in "${parentMode}", so a session it starts may not run in "${child}"`), label);
+          }
+        }
+        if (parentMode === AUTO) {
+          assert.equal(subagentChildMode(AUTO, { asked: AUTO }, engine), AUTO, `${label}: an Auto child runs in Auto`);
+          assert.equal(subagentChildMode(AUTO, {}, engine), AUTO, `${label}: a child naming no mode runs in Auto`);
+        }
+      }
+    });
+  }
+}
 
 test('an engine nobody has named yet is judged by the mode\'s name', () => {
   assert.equal(isWiderThanStarter({ mode: DONT_ASK, engine: null }, DONT_ASK, null), false);

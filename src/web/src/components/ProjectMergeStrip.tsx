@@ -187,10 +187,12 @@ export function ProjectMergeStrip({
   if (slot.kind === 'candidate') {
     return (
       <div className="session-project-merge-candidate" data-candidate-slot="true">
+        {/* The project column is narrow: the conversation's compact card, its receipt in Details. */}
         <CandidateReceiptCard
           candidate={slot.candidate}
           projectId={projectId}
           variant="inline"
+          compact
           onOpenSession={onOpenSession}
         />
       </div>

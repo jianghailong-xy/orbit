@@ -1,6 +1,5 @@
-import { WIKI_CHALLENGE_TRIAGE, WIKI_MACHINE_TRUST, wikiSpaceSettings, type WikiTrust } from '@orbit/shared';
+import { WIKI_MACHINE_TRUST, wikiSpaceSettings, type WikiChallengeQuestion, type WikiTrust } from '@orbit/shared';
 import { Prisma } from '@prisma/client';
-import { storedAnchors } from './wiki-anchors';
 
 /** What the floors need to know of an entry (contract `reviewModes.floors.ownerVouchedWaits`). */
 export interface WikiReviewTarget {
@@ -34,44 +33,15 @@ export async function wikiReviewTargets(
 /** Whether maintenance may settle a challenge of this entry by itself: the machine wrote it, and nobody vouched for it since. */
 export const wikiMachineTier = (target: WikiReviewTarget): boolean => target.machineWritten && !target.ownerVouched;
 
-type RepairRow = {
-  id: string;
-  payload: Prisma.JsonValue;
-  changeset: { origin: string; sessionId: string | null; jobId: string | null };
-  entry: (TargetRow & { anchors: Prisma.JsonValue }) | null;
-};
-
-/**
- * The challenges a keep repairs the file reference of (contract `reviewModes.challenge.triage.repair`), by op id: filed
- * by the anchor check, about anchors that are all missing and none changed, of a live entry the owner confirmed — not a
- * principle, and no revision of it the owner wrote.
- */
-export async function wikiAnchorRepairs(
-  db: Pick<Prisma.TransactionClient, 'wikiEntryRevision'>,
-  ownerId: string,
-  rows: readonly RepairRow[],
-): Promise<Set<string>> {
-  const candidates = rows.filter(({ payload, changeset, entry }) => {
-    if (!entry || entry.kind === 'principle' || entry.trust !== 'confirmed' || entry.status !== 'active') return false;
-    if (changeset.origin !== 'maintenance' || changeset.sessionId !== null || changeset.jobId !== null) return false;
-    if (!String((payload as Prisma.JsonObject | null)?.reason ?? '').startsWith('Anchor re-verification on ')) return false;
-    const broken = storedAnchors(entry.anchors).filter((anchor) => anchor.check?.state === 'changed' || anchor.check?.state === 'missing');
-    return broken.length > 0 && broken.every((anchor) => anchor.check!.state === 'missing');
-  });
-  if (candidates.length === 0) return new Set();
-  const revised = new Set((await db.wikiEntryRevision.findMany({
-    where: { entryId: { in: [...new Set(candidates.map((row) => row.entry!.id))] }, ownerId, authorKind: 'owner' },
-    distinct: ['entryId'],
-    select: { entryId: true },
-  })).map((revision) => revision.entryId));
-  return new Set(candidates.filter((row) => !revised.has(row.entry!.id)).map((row) => row.id));
-}
-
 /**
  * The pending challenges that are maintenance's and not the owner's to-do (contract `reviewModes.challenge.ownerQueue`),
- * by op id: of a Machine-Tier entry, and researched already — with a finding or without an answer — or in a space whose
- * runs take challenges up, which is maintenance on in Automatic. Each stays `pending`. Every list and number of what waits
- * for the owner leaves these out through this one read; a limit or a gate does not read it.
+ * by op id. One whose question waits for the owner (`wikiQuestionOpen`) is the owner's in any space. Otherwise, in a space
+ * whose runs take challenges up — maintenance on in Automatic — every challenge of a live entry is maintenance's: waiting
+ * to be investigated, being investigated, answered and waiting to be continued, or retried after research that could not
+ * be done. In any other space, one of a Machine-Tier entry that was researched already, with a finding or without an
+ * answer. Each stays
+ * `pending`. Every list and number of what waits for the owner leaves these out through this one read; a limit or a gate
+ * does not read it.
  */
 export async function wikiMaintenanceChallenges(
   db: Pick<Prisma.TransactionClient, 'wikiChangesetOp' | 'wikiEntryRevision'>,
@@ -96,21 +66,31 @@ export async function wikiMaintenanceChallenges(
     },
     select: {
       id: true, payload: true,
-      changeset: { select: { origin: true, sessionId: true, jobId: true, space: { select: { settings: true } } } },
-      entry: { select: { id: true, kind: true, status: true, trust: true, anchors: true } },
+      changeset: { select: { space: { select: { settings: true } } } },
+      entry: { select: { id: true, kind: true, status: true, trust: true, currentRevision: true } },
     },
   });
   const targets = await wikiReviewTargets(db, ownerId, open.flatMap((op) => op.entry ?? []));
-  const repairs = await wikiAnchorRepairs(db, ownerId, open);
-  // One a keep would repair is maintenance's only while a run will take it up: not researched yet, or its keep held back
-  // for want of room. Any other verdict, the last failed question, or a space whose runs take up none leaves it the owner's.
-  const awaitsRepair = (op: (typeof open)[number]) => {
+  return new Set(open.filter((op) => {
+    // A question waits for the owner wherever it was asked.
+    if (!op.entry || wikiQuestionOpen(op.payload, op.entry.currentRevision)) return false;
     const settings = wikiSpaceSettings(op.changeset.space.settings);
-    if (settings.reviewMode !== 'automatic' || !settings.maintenance.enabled) return false;
-    const { research, researchFailure } = op.payload as { research?: { verdict?: string; deferred?: boolean }; researchFailure?: { count?: number } };
-    if (research) return research.verdict === 'keep' && research.deferred === true;
-    return Number(researchFailure?.count ?? 0) < WIKI_CHALLENGE_TRIAGE.failuresMax;
-  };
-  return new Set(open.filter((op) => op.entry && (wikiMachineTier(targets.get(op.entry.id)!) || (repairs.has(op.id) && awaitsRepair(op))))
-    .map((op) => op.id));
+    if (settings.reviewMode === 'automatic' && settings.maintenance.enabled) return op.entry.status === 'active';
+    return wikiMachineTier(targets.get(op.entry.id)!);
+  }).map((op) => op.id));
+}
+
+/** Whether a challenge's question waits for the owner (contract `reviewModes.challenge.question`): asked about the entry as it is, and not answered. */
+export function wikiQuestionOpen(payload: Prisma.JsonValue, currentRevision: number): boolean {
+  const question = (payload as { question?: Partial<WikiChallengeQuestion> } | null)?.question;
+  return question !== undefined && question !== null && !question.reply && question.revision === currentRevision;
+}
+
+/**
+ * Whether the owner answered a challenge's question and maintenance has yet to take the answer up: the last finding is still
+ * the question (`research.asked`), which a finding made from the answer replaces.
+ */
+export function wikiQuestionAnswered(payload: Prisma.JsonValue, currentRevision: number): boolean {
+  const held = payload as { question?: Partial<WikiChallengeQuestion>; research?: { asked?: unknown } } | null;
+  return Boolean(held?.question?.reply) && held!.question!.revision === currentRevision && held!.research?.asked === true;
 }

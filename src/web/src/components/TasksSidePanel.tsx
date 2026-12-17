@@ -488,16 +488,18 @@ export function TasksSidePanel({ open = false, onNavigate }: { open?: boolean; o
       ? `project:${openProjectId}`
       : null;
   // A project's sessions page — the console with `?project=` — is that project's row's, over
-  // whichever workspace or member session it shows, and the workspace's row is not lit there. That is
-  // a phone's: wider, `?project=` is a column beside the conversation and the list stays the
-  // workspace's, so the workspace's row stays lit (owner 2026-11-14).
+  // whichever workspace or member session it shows, and the workspace's row is not lit there. On a
+  // phone that is every project page. Wider, it is the page a project row opened (owner 2026-12-16,
+  // docs/mocks/project-row-opens-coordinator): the session list is gone and the project's row is lit;
+  // a column opened any other way stays beside the workspace's list, whose row stays lit.
   // A conversation's address names no project page (owner 2026-11-25): beside one it is the console's.
   const onConsole = !!(workspacesMatch ?? agentsMatch) || !!sessionId;
   const conversationProjectPage = useConversationProjectPage();
   const projectPageId = !onConsole ? null
     : routeId(sessionId ? conversationProjectPage?.project : searchParams.get('project'));
+  const fromProjectRow = !!conversationProjectPage?.drawer && conversationProjectPage.project === projectPageId;
   const projectPageKey =
-    narrow && projectPageId && openProjects.some((p) => encodeId(p.id) === projectPageId)
+    (narrow || fromProjectRow) && projectPageId && openProjects.some((p) => encodeId(p.id) === projectPageId)
       ? `project:${projectPageId}`
       : null;
   const litWorkspaceId = projectPageKey ? null : activeWorkspaceId;
@@ -859,31 +861,36 @@ export function TasksSidePanel({ open = false, onNavigate }: { open?: boolean; o
     else if (box.bottom > list.bottom) lists.scrollTop += box.bottom - list.bottom;
   }, [litWorkspaceId, sel]);
 
-  // A project's row opens its coordinator conversation. On a wide screen beside an open conversation
-  // it switches the project column (which opens that project's coordinator); on a phone it navigates
-  // with `projectDrawer: true` so the workspace view lands directly on the coordinator conversation
-  // as that drawer row's root (☰ menu instead of ← back), falling back to the project's sessions
-  // page when no coordinator exists or the project's own page with no workspace. A session shared
-  // with you is drawn as the guest view, which has no project column (its owner's read fails for
-  // you), so from there the page opens too.
+  // A project's row opens its coordinator conversation as that row's root (owner 2026-12-16,
+  // docs/mocks/project-row-opens-coordinator): the page is marked `drawer`, so a phone shows ☰
+  // instead of ← and a wider window drops the workspace's session list and lights the project's row.
+  // Beside an open conversation it switches the project column (which opens that project's
+  // coordinator); elsewhere it navigates with `projectDrawer: true` so the workspace view lands on the
+  // coordinator, or on the project's own page when the project has no sessions or there is no
+  // workspace. A session shared with you is drawn as the guest view, which has no project column (its
+  // owner's read fails for you), so from there the page opens too.
   const openProject = (project: SidebarProject) => {
     onNavigate?.();
     const key = encodeId(project.id);
     const besideConversation = !!sessionId && !narrow && !sessionQ.isError;
-    // Wider than a phone the workspace's row stays lit (above), so the project's is not lit ahead.
-    if (sel === `project:${key}` || (besideConversation && projectPageId === key)) return;
-    if (narrow) setSel(`project:${key}`);
-    if (besideConversation) {
-      setConversationProjectPage({ project: key, completed: false });
+    const membership = sessionQ.data?.projectMembership;
+    const onCoordinator = membership?.role === 'COORDINATOR' && membership.projectId === project.id;
+    if (sel === `project:${key}` && (!besideConversation || onCoordinator)) return;
+    setSel(`project:${key}`);
+    // Beside another project's conversation (or none's) switching the column opens this one's
+    // coordinator; beside its coordinator it only drops the list. From one of the project's other
+    // sessions the address goes through the project's page, which lands on the coordinator.
+    if (besideConversation && (projectPageId !== key || onCoordinator)) {
+      setConversationProjectPage({ project: key, completed: false, drawer: true });
       return;
     }
     const over = activeWorkspaceId ?? orderedWorkspaces.find(workspaceIsOpenable)?.id;
-    if (narrow && over) {
+    if (over) {
       setConversationProjectPage({ project: key, completed: false, drawer: true });
       navigate(`/workspaces/${encodeId(over)}?project=${key}`, { state: { projectDrawer: true } });
       return;
     }
-    navigate(over ? `/workspaces/${encodeId(over)}?project=${key}` : `/projects/${key}`);
+    navigate(`/projects/${key}`);
   };
 
   return (

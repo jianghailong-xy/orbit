@@ -51,7 +51,8 @@ final class WikiChatWiringTests: XCTestCase {
     /// On a phone the panel is a sheet of two heights whose half height leaves the page readable and scrollable
     /// (design §9: `presentationBackgroundInteraction`, iOS 17); on an iPad or a Mac it is the third column beside
     /// the page (docs/wiki-design.md §12.3.5), a third of the Wiki's width between 400 and 720 by default and dragged
-    /// between 320 and half of it, as the web's docked panel (owner 11-11).
+    /// between 320 and half of it, as the web's docked panel (owner 11-11). On an iPad that column is a card the shell
+    /// stands beside the whole split view, at the default width.
     func testThePanelIsATwoHeightSheetOnAPhoneAndTheThirdColumnElsewhere() throws {
         let views = code(try source("Views/WikiChatViews.swift"))
         let host = try slice(views, from: "struct WikiChatHost: ViewModifier {", to: "extension View {")
@@ -62,12 +63,14 @@ final class WikiChatWiringTests: XCTestCase {
                             ".presentationDetents([.medium, .large], selection: $detent)",
                             ".presentationBackgroundInteraction(.enabled(upThrough: .medium))",
                             ".presentationDragIndicator(.visible)"], "the phone's sheet")
-        // Dismissing the column is the owner's ✕ (board 45): kept until the button opens it again.
-        XCTAssertTrue(host.contains(".inspector(isPresented: Binding(get: { chat.presented }, set: { if !$0 { chat.closeByOwner() } })) {"))
-        XCTAssertTrue(host.contains("panel.inspectorColumnWidth(min: CGFloat(WikiChatLogic.Column.min), ideal: CGFloat(WikiChatLogic.Column.ideal(Double(available))),"))
-        XCTAssertTrue(host.contains("max: CGFloat(WikiChatLogic.Column.max(Double(available))))"))
-        XCTAssertTrue(host.contains(".onGeometryChange(for: CGFloat.self, of: { $0.size.width }) { width in available = width }"))
-        XCTAssertTrue(host.contains("return hSize == .compact"), "a sheet exactly where the width is compact")
+        // An iPad's column is no `.inspector` inside the page's column (be76b21c0d): the shell draws it as a card beside
+        // the whole split view, at the Wiki column's ideal width, so the page's toolbar stays over the page.
+        XCTAssertFalse(host.contains(".inspector("), "the iPad's chat went back inside the page's column")
+        XCTAssertTrue(host.contains("return hSize == .compact && !besideShell"),
+                      "a sheet exactly where the width is compact, never beside the iPad's shell")
+        let shell = code(try source("Views/MainView.swift"))
+        XCTAssertTrue(shell.contains(".environment(\\.wikiChatBesideShell, true)"))
+        XCTAssertTrue(shell.contains("WikiChatSideCard(chat: open.chat, scope: open.space.id,\n                                     width: CGFloat(WikiChatLogic.Column.ideal(Double(windowWidth))))"))
         // The deployment target is iOS 17, where every one of these exists.
         let project = try String(contentsOf: URL(fileURLWithPath: #filePath).deletingLastPathComponent()
             .deletingLastPathComponent().deletingLastPathComponent().deletingLastPathComponent()
@@ -246,7 +249,7 @@ final class WikiChatWiringTests: XCTestCase {
     func testTheComposerIsTheSessionPagesComposer() throws {
         let views = code(try source("Views/WikiChatViews.swift"))
         let composer = try slice(views, from: "struct WikiChatComposer: View {", to: "struct WikiChatNewComposer: View {")
-        assertOrder(composer, ["ComposerBand(side: Self.side, foot: Self.foot) {", "ComposerView(console: console,",
+        assertOrder(composer, ["ComposerBand(side: wide ? 12 : 16, foot: wide ? 12 : .composerBandFoot) {", "ComposerView(console: console,",
                                "emptyPlaceholder: creates == nil ? chat.placeholder : chat.copy.placeholder,",
                                "? nil : AnyView(WikiChatChips(chat: chat)))",
                                ".onAppear { console.wikiChat = composing }", ".onDisappear { console.wikiChat = nil }",

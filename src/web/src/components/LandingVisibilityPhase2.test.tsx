@@ -234,6 +234,27 @@ describe('Single-slot Project Merge takeover (ProjectMergeStrip & ProjectPromoti
     expect(requestedPaths.some((p) => p.includes('/promotions/current') || p.includes('/merge'))).toBe(false);
   });
 
+  it('draws the compact card in the project column, with the receipt behind Details', async () => {
+    const activeCand = makeCandidate({ quiet: true, quietSeconds: 960 });
+    apiMock.mockImplementation(async (path: string) => {
+      if (path === `/projects/${PROJECT_ID}/landings?state=active`) {
+        return { projectId: PROJECT_ID, landingPolicy: SEALED_POLICY, candidates: [activeCand] } satisfies ProjectLandingsResponse;
+      }
+      if (path === `/projects/${PROJECT_ID}/integration`) {
+        return { line: 'MAIN', ref: 'main', upstreamRef: 'main', integratingCount: 1, queuedCount: 0, mergeCheckOnTip: 'UNKNOWN', inFlight: null, activeCandidate: null };
+      }
+      throw new Error(`Unexpected API request: ${path}`);
+    });
+
+    const qc = new QueryClient({ defaultOptions: { queries: { retry: false } } });
+    const node = await mount(<ProjectMergeStrip projectId={PROJECT_ID} onOpenCoordinator={null} />, qc);
+
+    expect(node.querySelector('.session-project-merge-candidate .is-compact-card')).not.toBeNull();
+    expect(node.querySelector('[data-landing-details="true"]')).not.toBeNull();
+    expect(node.querySelector('[data-policy-turn="1"]')).toBeNull();
+    expect(node.textContent).not.toContain('Transcript ›');
+  });
+
   it('renders null with zero chrome and NEVER polls legacy GET /projects/:id/merge when settled on a sealed Agent-First project', async () => {
     apiMock.mockImplementation(async (path: string) => {
       if (path === `/projects/${PROJECT_ID}/landings?state=active`) {

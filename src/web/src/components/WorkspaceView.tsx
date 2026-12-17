@@ -3483,6 +3483,11 @@ export function WorkspaceView({
   // list stays the workspace's and the page is a column at the conversation's right edge.
   const listProjectId = isMobile ? addressProjectId : null;
   const columnProjectId = isMobile ? null : openProjectId;
+  // A project page a sidebar project row opened (`drawer`), wider than a phone: the conversation and
+  // the project's column with no session list, the column being the list of the project's sessions
+  // (owner 2026-12-16, docs/mocks/project-row-opens-coordinator).
+  const projectRowPage = !!columnProjectId && !!storedProjectPage?.drawer
+    && storedProjectPage.project === encodeId(columnProjectId);
   const projectView = listProjectId
     ? ((conversationRoute ? storedProjectPage?.completed : urlProjectCompleted) ? 'completed' : 'open') : null;
   // A list's address hands its project page on to the conversation opened from it. A link that still
@@ -4027,7 +4032,8 @@ export function WorkspaceView({
   // The split's width, so the column can tell whether the conversation keeps 480px beside it. Unmeasured
   // (no layout yet), the window counts as wide enough.
   const splitWidth = useRowWidth(splitEl);
-  const projectColRoom = splitWidth === null ? Infinity : splitWidth - colWidth - 2 - PROJECT_COLUMN_MIN_CONVERSATION;
+  const listWidth = projectRowPage ? 0 : colWidth;
+  const projectColRoom = splitWidth === null ? Infinity : splitWidth - listWidth - 2 - PROJECT_COLUMN_MIN_CONVERSATION;
   const projectColMax = Math.max(PROJECT_COL_MAX_FLOOR, Math.floor(Math.min(projectColRoom, window.innerWidth / 2)));
   const { width: projectColWidth, resizing: projectResizing, handleProps: projectHandle } = usePanelWidth({
     key: PROJECT_COL_KEY, initial: SESSION_COL_DEFAULT, min: SESSION_COL_MIN, max: projectColMax, edge: 'left',
@@ -4037,17 +4043,17 @@ export function WorkspaceView({
   });
   const [projectColumnFolded, setProjectColumnFolded] = useState<boolean>(() => localStorage.getItem(PROJECT_COLUMN_FOLDED_KEY) === '1');
   const projectColumnCrowds = useSideFit(splitWidth, {
-    width: projectColWidth, keepMain: colWidth + 2 + PROJECT_COLUMN_MIN_CONVERSATION,
+    width: projectColWidth, keepMain: listWidth + 2 + PROJECT_COLUMN_MIN_CONVERSATION,
   }) === 'over';
   const settingsColumnCrowds = useSideFit(splitWidth, {
-    width: settingsColWidth, keepMain: colWidth + 2 + SETTINGS_MIN_CONVERSATION,
+    width: settingsColWidth, keepMain: listWidth + 2 + SETTINGS_MIN_CONVERSATION,
   }) === 'over';
   // The widest an HTML file's column may be dragged while the conversation keeps its 360px beside it.
-  const htmlColMax = splitWidth === null ? Infinity : splitWidth - colWidth - HTML_MIN_CONVERSATION - 2;
+  const htmlColMax = splitWidth === null ? Infinity : splitWidth - listWidth - HTML_MIN_CONVERSATION - 2;
   const htmlColumnCrowds = useSideFit(splitWidth, {
-    width: HTML_COL_MIN, keepMain: colWidth + 2 + HTML_MIN_CONVERSATION,
+    width: HTML_COL_MIN, keepMain: listWidth + 2 + HTML_MIN_CONVERSATION,
   }) === 'over';
-  const htmlMax = htmlColumnCrowds ? Math.max(HTML_COL_MIN, (splitWidth ?? 0) - colWidth) : htmlColMax;
+  const htmlMax = htmlColumnCrowds ? Math.max(HTML_COL_MIN, (splitWidth ?? 0) - listWidth) : htmlColMax;
   const { width: htmlWidthShown, resizing: htmlResizing, handleProps: htmlHandle } = usePanelWidth({
     key: HTML_COL_KEY, initial: HTML_COL_DEFAULT, min: HTML_COL_MIN, max: Number.isFinite(htmlMax) ? htmlMax : window.innerWidth, edge: 'left',
   });
@@ -5170,12 +5176,17 @@ export function WorkspaceView({
       }
     }
     const target = pageCoordinator ?? projectMembers[0];
-    if (!target) return;
+    if (!target) {
+      // A project row's page with no session to open is the project's own page, not an empty pane.
+      if (projectRowPage && !selectedId) navigate(`/projects/${encodeId(columnProjectId)}`, { replace: true });
+      return;
+    }
     carryProjectPage(columnProjectId);
     navigate(sessionPath(target.id), { replace: true });
     // eslint-disable-next-line react-hooks/exhaustive-deps -- setProjectPage and carryProjectPage are rebuilt each render
   }, [columnProjectId, composingRoute, projectSessionsQ.isSuccess, completedProjectSessionsQ.isSuccess,
-    selectedId, allProjectMembers, selectedSession, selectedMissing, pageCoordinator, projectMembers, navigate, sessionPath]);
+    selectedId, allProjectMembers, selectedSession, selectedMissing, pageCoordinator, projectMembers, navigate, sessionPath,
+    projectRowPage]);
   // A drawer project row on a phone lands directly on the project's coordinator conversation
   // (matching iOS `openDrawerProject`, Android `projectDrawerRoot`, macOS and desktop web). If the
   // project has no coordinator, it stays on the project's sessions page.
@@ -12986,7 +12997,7 @@ export function WorkspaceView({
     <div ref={setSplitEl} className={`workspace-split panel-row${selectedId || composingRoute ? ' show-conversation' : ''}${htmlColumnExpanded ? ' html-expanded' : ''}`}>
       <div className="workspace-main panel">
       {/* A machine's setup / add-workspace page has no sessions to list: it is the card alone. */}
-      {!setupCardPage && <>
+      {!setupCardPage && !projectRowPage && <>
       <aside className={`session-col${listProjectId ? ' session-project-page' : ''}`} style={{ width: colWidth }}>
         {listProjectId ? projectPageHead(
           isMobile && (storedProjectPage?.drawer || projectDrawerNav) && openMobileNav ? openMobileNav : leaveProjectSessions,

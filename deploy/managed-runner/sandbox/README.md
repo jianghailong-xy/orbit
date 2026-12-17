@@ -61,7 +61,7 @@ the runner manager's.
     sandboxes together may hold. On .3 the owner set memory to `32Gi` (2026-12-04; `24Gi` from 2026-12-02); the other values
     are the .3 operator's (Q8);
   - `__QUOTA_PVCS__`: the most volumes the namespace may hold, at most the storage in GiB (a sandbox's disk is at
-    least 5 GiB: half a core at 10 GiB per core), or a smaller bound the operator chooses.
+    least 25 GiB: half a core at 50 GiB per core), or a smaller bound the operator chooses.
 
   Every sandbox Pod states requests and limits on every container, the canary included, so the quota counts them all.
   A sandbox's Pods request `cpuRequestFactor` (0.5) times its CPU and its full memory and ephemeral storage, with

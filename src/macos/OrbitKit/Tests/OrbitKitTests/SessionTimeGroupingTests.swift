@@ -93,6 +93,53 @@ final class SessionTimeGroupingTests: XCTestCase {
         XCTAssertEqual(sections(s).map(\.title), ["2–7 days ago", "8–30 days ago", "Older"])
     }
 
+    private func title(_ iso: String, now: String, _ cal: Calendar) -> String? {
+        SessionTimeGrouping.sections([session("x", listedAt: iso)], now: date(now), calendar: cal).first?.title
+    }
+
+    func testMidnightEdges() {
+        let n = "2026-07-08T12:00:00Z"
+        XCTAssertEqual(title("2026-07-08T00:00:00Z", now: n, utc), "Today")
+        XCTAssertEqual(title("2026-07-07T23:59:59Z", now: n, utc), "Yesterday")
+        XCTAssertEqual(title("2026-07-07T00:00:00Z", now: n, utc), "Yesterday")
+        XCTAssertEqual(title("2026-07-06T23:59:59Z", now: n, utc), "2–7 days ago")
+        XCTAssertEqual(title("2026-07-01T00:00:00Z", now: n, utc), "2–7 days ago")
+        XCTAssertEqual(title("2026-06-30T23:59:59Z", now: n, utc), "8–30 days ago")
+        XCTAssertEqual(title("2026-06-08T00:00:00Z", now: n, utc), "8–30 days ago")
+        XCTAssertEqual(title("2026-06-07T23:59:59Z", now: n, utc), "Older")
+        XCTAssertEqual(title("2026-07-20T00:00:00Z", now: n, utc), "Today")
+    }
+
+    /// America/New_York springs forward 2026-03-08 and falls back 2026-11-01: a "day" is 23 or 25
+    /// hours, and the cut-offs must still sit on local midnights.
+    func testDaylightSavingTransitions() {
+        var ny = Calendar(identifier: .gregorian)
+        ny.timeZone = TimeZone(identifier: "America/New_York")!
+        // now = Mar 9 12:00 EDT; yesterday (Mar 8) is the 23-hour day, starting 05:00Z.
+        let spring = "2026-03-09T16:00:00Z"
+        XCTAssertEqual(title("2026-03-09T04:00:00Z", now: spring, ny), "Today")      // Mar 9 00:00 EDT
+        XCTAssertEqual(title("2026-03-09T03:59:59Z", now: spring, ny), "Yesterday")
+        XCTAssertEqual(title("2026-03-08T05:00:00Z", now: spring, ny), "Yesterday")  // Mar 8 00:00 EST
+        XCTAssertEqual(title("2026-03-08T04:59:59Z", now: spring, ny), "2–7 days ago")
+        // now = Nov 2 12:00 EST; Nov 1 is the 25-hour day, starting 04:00Z.
+        let fall = "2026-11-02T17:00:00Z"
+        XCTAssertEqual(title("2026-11-02T05:00:00Z", now: fall, ny), "Today")
+        XCTAssertEqual(title("2026-11-02T04:59:59Z", now: fall, ny), "Yesterday")
+        XCTAssertEqual(title("2026-11-01T04:00:00Z", now: fall, ny), "Yesterday")
+        XCTAssertEqual(title("2026-11-01T03:59:59Z", now: fall, ny), "2–7 days ago")
+        // 7 and 30 days back across the fall-back: Oct 26 and Oct 3 local midnights (EDT).
+        XCTAssertEqual(title("2026-10-26T04:00:00Z", now: fall, ny), "2–7 days ago")
+        XCTAssertEqual(title("2026-10-26T03:59:59Z", now: fall, ny), "8–30 days ago")
+        XCTAssertEqual(title("2026-10-03T04:00:00Z", now: fall, ny), "8–30 days ago")
+        XCTAssertEqual(title("2026-10-03T03:59:59Z", now: fall, ny), "Older")
+    }
+
+    func testProjectTimelineStillBucketsByTheSameCuts() {
+        let s = [session("a", listedAt: "2026-07-07T23:00:00Z"), session("b", listedAt: "2026-06-01T00:00:00Z")]
+        let out = ProjectTimeline.sections(sessions: s, now: date(now), calendar: utc)
+        XCTAssertEqual(out.map(\.title), ["Yesterday", "Older"])
+    }
+
     // MARK: Needs you reads a failure from the session facts
 
     private func failed(_ fields: String) throws -> Session {

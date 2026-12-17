@@ -124,63 +124,30 @@ PRISMA="$API/node_modules/.bin/prisma"; [ -x "$PRISMA" ] || PRISMA="$REPO/node_m
 [ -x "$TSC" ]    || die "no tsc after the overlay — run npm install in the main checkout first"
 [ -x "$PRISMA" ] || die "no prisma after the overlay — run npm install in the main checkout first"
 
-compile_test_tree() {
 echo "==> building the test tree (rm -rf build first)"
 rm -rf "$API/build"
 # RUN_PG_SPEC_COMPILE=specs compiles only the named specs and what they import, plus src/main.ts (the specs that
 # start an apiserver run build/main.js, which no spec imports), into the same
 # build/ layout (rootDir is src). For machines whose memory cap kills the whole test tree's tsc;
-# the rest of the tree is then not type-checked by this run. RUN_PG_SPEC_TSC_FLAGS is laid after the
-# project flag either way: `--singleThreaded` keeps a whole-tree compile under a job memory ceiling that
-# kills the default parallel build (about 3.7 GB instead of 5.9 GB). A whole-tree compile killed by the
-# kernel (exit 137, the tsgo parallel-build OOM) is retried once with `--singleThreaded` added, so a
-# memory-tight caller still gets the whole tree type-checked; any other failure is a real compile error
-# and stays red without a retry.
+# the rest of the tree is then not type-checked by this run. Either way the compile goes through
+# scripts/apiserver-test-compile.sh: one at a time on this host, and `--singleThreaded`, which keeps a
+# whole-tree compile under a job memory ceiling that kills the default parallel build (about 6.5 GB
+# instead of 9.5 GB). RUN_PG_SPEC_TSC_FLAGS is laid after the project flag, so it can override that.
 # shellcheck disable=SC2086
 case "${RUN_PG_SPEC_COMPILE:-}" in
   '')
-    ( cd "$API" && "$TSC" -p tsconfig.test.json ${RUN_PG_SPEC_TSC_FLAGS:-} ); status=$?
-    if [ "$status" = 137 ]; then
-      case " ${RUN_PG_SPEC_TSC_FLAGS:-} " in
-        *--singleThreaded*) ;;
-        *)
-          echo "==> tsc was killed (exit 137); retrying the whole-tree compile with --singleThreaded"
-          ( cd "$API" && "$TSC" -p tsconfig.test.json ${RUN_PG_SPEC_TSC_FLAGS:-} --singleThreaded ); status=$?
-          ;;
-      esac
-    fi
-    [ "$status" = 0 ] || die "tsconfig.test.json failed to compile"
+    ( cd "$API" && bash "$REPO/scripts/apiserver-test-compile.sh" "$TSC" -p tsconfig.test.json ${RUN_PG_SPEC_TSC_FLAGS:-} ) || die "tsconfig.test.json failed to compile"
     ;;
   specs)
     SUBSET="$API/.tsconfig.pg-specs.$$.json"
     "$NODE" -e 'require("node:fs").writeFileSync(process.argv[1], JSON.stringify({ extends: "./tsconfig.test.json", files: process.argv.slice(2), include: [] }))' \
       "$SUBSET" "${SPECS[@]}" "$API/src/main.ts" || die "could not write the subset tsconfig"
-    ( cd "$API" && "$TSC" -p "$SUBSET" ${RUN_PG_SPEC_TSC_FLAGS:-} ); status=$?
+    ( cd "$API" && bash "$REPO/scripts/apiserver-test-compile.sh" "$TSC" -p "$SUBSET" ${RUN_PG_SPEC_TSC_FLAGS:-} ); status=$?
     rm -f "$SUBSET"
     [ "$status" = 0 ] || die "the named specs failed to compile"
     ;;
   *) die "RUN_PG_SPEC_COMPILE must be unset or specs" ;;
 esac
-}
-# One tsc at a time on this machine: the whole test tree takes about 5.9 GB, and parallel runs
-# (a landing gate starts several batches in the same second) were OOM-killed mid-compile. The lock
-# is held by the subshell's file descriptor 9, so the kernel drops it the moment the compile ends,
-# however it ends (error, SIGKILL) — no stale lock to clean up. Only the compile waits; Postgres and
-# the specs still run side by side. RUN_PG_SPEC_TSC_LOCK names another lock file; set it empty to
-# compile without one. A die inside the subshell exits it with 2, which the `|| exit` passes on.
-TSC_LOCK="${RUN_PG_SPEC_TSC_LOCK-/tmp/orbit-run-pg-spec-tsc.lock}"
-if [ -n "$TSC_LOCK" ] && command -v flock >/dev/null 2>&1; then
-  (
-    if ! flock -n 9; then
-      echo "==> waiting for tsc build lock ($TSC_LOCK)"
-      flock 9 || die "could not take the tsc build lock $TSC_LOCK"
-      echo "==> acquired tsc build lock"
-    fi
-    compile_test_tree
-  ) 9>"$TSC_LOCK" || exit $?
-else
-  compile_test_tree
-fi
 # The overlay's `src/node_modules/@orbit/shared` already answers for everything under `build/`;
 # this one is here because it is nearer still, and because `build/` is this script's own to lay out.
 mkdir -p "$API/build/node_modules/@orbit"

@@ -78,11 +78,15 @@ internal object SandboxesCopy {
  * its place and since when, and has Stop waiting in Stop's place: the same stop. It reads again every 3 s while any
  * sandbox is between states, else every 30 s, and right after a Stop.
  */
+/** One press of a notice's `Open in Sandboxes ›`: a fresh request each press, so the same sandbox can be asked for again. */
+internal data class SandboxReveal(val id: String, val token: Long = System.nanoTime())
+
 @Composable
 internal fun SandboxesTray(
     door: SandboxDoor,
     sessionId: String,
     folded: Boolean = false,
+    reveal: SandboxReveal? = null,
     clock: () -> Instant = { Instant.now() },
     onRows: (List<SessionSandbox>) -> Unit = {},
 ) {
@@ -105,6 +109,14 @@ internal fun SandboxesTray(
     if (off) return
     val row = remember(rows) { SessionSandbox.fold(rows) } ?: return
     var open by rememberSaveable { mutableStateOf(false) }
+    var marked by remember { mutableStateOf<String?>(null) }
+    LaunchedEffect(reveal) {
+        val asked = reveal ?: return@LaunchedEffect
+        open = true
+        marked = asked.id
+        delay(2_000)
+        if (marked == asked.id) marked = null
+    }
     // Which rotating name shows: kept here, above the folded row, so a pause holds it and it goes on from there.
     val names = (row.name as? BackgroundRow.Name.Rotate)?.items?.takeIf { it.size > 1 }
     val ids = names?.map { it.id }.orEmpty()
@@ -148,7 +160,8 @@ internal fun SandboxesTray(
             Column(Modifier.fillMaxWidth().heightIn(max = 320.dp).verticalScroll(rememberScrollState()).testTag("sandboxes-tray:list")) {
                 rows.forEachIndexed { index, sandbox ->
                     if (index > 0) HorizontalDivider(color = ink.copy(alpha = 0.06f))
-                    SandboxRow(sandbox, now, stop = { stopping = sandbox }, stopWaiting = { stopWaiting(sandbox) })
+                    SandboxRow(sandbox, now, stop = { stopping = sandbox }, stopWaiting = { stopWaiting(sandbox) },
+                        marked = marked == sandbox.id)
                 }
             }
         } else {
@@ -181,7 +194,7 @@ private fun SandboxesHeader(count: String?, close: () -> Unit) {
  * when it stopped on that second line instead of beside the head: "Stopped: stopped by you · Files deleted 45m ago" left
  * the head a few letters (owner, W10 board Q4). */
 @Composable
-private fun SandboxRow(sandbox: SessionSandbox, now: Instant, stop: () -> Unit, stopWaiting: () -> Unit) {
+private fun SandboxRow(sandbox: SessionSandbox, now: Instant, stop: () -> Unit, stopWaiting: () -> Unit, marked: Boolean = false) {
     val secondary = MaterialTheme.colorScheme.onSurfaceVariant
     val stateBelow = sandbox.deleted && sandbox.isEphemeral
     val facts = listOfNotNull(
@@ -190,7 +203,9 @@ private fun SandboxRow(sandbox: SessionSandbox, now: Instant, stop: () -> Unit, 
         sandbox.timeLine(now),
         if (stateBelow) sandbox.stateLine(now) else null,
     ).joinToString(" · ")
-    Column(Modifier.fillMaxWidth().padding(horizontal = 12.dp, vertical = 5.dp).testTag("sandbox-row:${sandbox.id}")) {
+    Column(Modifier.fillMaxWidth()
+        .background(if (marked) MaterialTheme.colorScheme.onSurface.copy(alpha = 0.08f) else androidx.compose.ui.graphics.Color.Transparent)
+        .padding(horizontal = 12.dp, vertical = 5.dp).testTag("sandbox-row:${sandbox.id}")) {
         Row(Modifier.fillMaxWidth(), verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(8.dp)) {
             Text(sandbox.purposeLine ?: sandbox.machineLine, Modifier.weight(1f),
                 style = MaterialTheme.typography.bodySmall.copy(fontWeight = FontWeight.SemiBold),

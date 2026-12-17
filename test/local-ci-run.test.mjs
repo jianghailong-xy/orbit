@@ -9,7 +9,7 @@
 // the globals the script gives it, runs one fake job, prints the exit status the script would end with, and exits with it.
 import assert from 'node:assert/strict';
 import { spawnSync } from 'node:child_process';
-import { mkdtempSync, readFileSync, rmSync } from 'node:fs';
+import { closeSync, mkdirSync, mkdtempSync, openSync, readFileSync, rmSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import path from 'node:path';
 import test, { after } from 'node:test';
@@ -20,12 +20,18 @@ const helper = script.match(/^run\(\) \{[\s\S]*?^\}$/m)?.[0];
 const scratch = mkdtempSync(path.join(tmpdir(), 'local-ci-run-'));
 after(() => rmSync(scratch, { recursive: true, force: true }));
 
-// Runs `run <args>` in a fresh bash; returns stdout, the exit status, the seconds it took and the job's log.
+// Runs `run <args>` in a fresh bash; returns stdout, the exit status, the seconds it took and the job's log. Stdout goes to
+// $OUT, and `await_progress <n>` waits until it holds n progress lines: a fake job that ends only then does not depend on
+// how late a loaded host runs the helper's one-second tick. The wait is bounded, so a missing line still fails the case.
 function drive(name, args, { before = '' } = {}) {
   assert.ok(helper, 'scripts/local-ci.sh defines run() { ... }');
   const logs = path.join(scratch, name);
   const harness = `set -uo pipefail
-logs=$1; mkdir -p "$logs"
+logs=$1
+await_progress() {
+  for _ in $(seq 300); do [ "$(grep -cE '^ {4}[^ ]+ [0-9]+s: ' "$OUT")" -ge "$1" ] && return; sleep 0.1; done
+}
+export -f await_progress
 declare -A status duration
 failed=0
 ${helper}
@@ -33,19 +39,24 @@ ${before}
 ${args}
 exit "$failed"
 `;
+  mkdirSync(logs, { recursive: true });
+  const outFile = path.join(logs, 'stdout');
+  const out = openSync(outFile, 'a');
   const began = Date.now();
   const r = spawnSync('bash', ['-c', harness, 'harness', logs], {
-    encoding: 'utf8', env: { ...process.env, LOCAL_CI_PROGRESS_SECONDS: '1' }, timeout: 60_000,
+    encoding: 'utf8', env: { ...process.env, LOCAL_CI_PROGRESS_SECONDS: '1', OUT: outFile },
+    stdio: ['ignore', out, 'pipe'], timeout: 60_000,
   });
+  closeSync(out);
   let log = '';
   try { log = readFileSync(path.join(logs, `${name}.log`), 'utf8'); } catch { /* no log */ }
-  return { stdout: r.stdout, stderr: r.stderr, status: r.status, seconds: (Date.now() - began) / 1000, log, logs };
+  return { stdout: readFileSync(outFile, 'utf8'), stderr: r.stderr, status: r.status, seconds: (Date.now() - began) / 1000, log, logs };
 }
 
 const progress = (stdout, job) => stdout.split('\n').filter((l) => l.startsWith(`    ${job} `) && /^ {4}\S+ \d+s: /.test(l));
 
 test('(a) a slow job that keeps writing prints progress lines before it ends', () => {
-  const r = drive('slow', `run slow bash -c 'for i in 1 2 3 4 5; do echo "step $i"; sleep 1; done'`);
+  const r = drive('slow', `run slow bash -c 'for i in 1 2 3 4 5; do echo "step $i"; await_progress $((i < 3 ? i : 2)); done'`);
   assert.equal(r.status, 0, r.stdout + r.stderr);
   const lines = progress(r.stdout, 'slow');
   assert.ok(lines.length >= 2, `progress lines while the job ran:\n${r.stdout}`);
@@ -56,13 +67,13 @@ test('(a) a slow job that keeps writing prints progress lines before it ends', (
 });
 
 test('(b) a job that stops writing prints no further progress lines', () => {
-  const r = drive('quiet', `run quiet bash -c 'echo "only line"; sleep 5'`);
+  const r = drive('quiet', `run quiet bash -c 'echo "only line"; await_progress 1; sleep 4'`);
   assert.equal(r.status, 0, r.stdout + r.stderr);
   assert.deepEqual(progress(r.stdout, 'quiet').map((l) => l.replace(/\d+s:/, 'Ns:')), ['    quiet Ns: only line'], r.stdout);
 });
 
 test('(b) progress lines are trimmed and carry no control codes', () => {
-  const r = drive('ctl', `run ctl bash -c 'printf "  \\033[32mgreen\\033[0m\\tdone\\r 50%%\\r 99%% \\n"; sleep 2'`);
+  const r = drive('ctl', `run ctl bash -c 'printf "  \\033[32mgreen\\033[0m\\tdone\\r 50%%\\r 99%% \\n"; await_progress 1'`);
   assert.equal(r.status, 0, r.stdout + r.stderr);
   assert.deepEqual(progress(r.stdout, 'ctl').map((l) => l.replace(/\d+s:/, 'Ns:')), ['    ctl Ns: 99%'], JSON.stringify(r.stdout));
 });
@@ -96,7 +107,7 @@ test('(e) the helper returns promptly when the job leaves a process behind', () 
   try {
     const r = drive('leftover', `run leftover bash -c 'sleep 30 & echo $! >${pidFile}; echo started'`);
     assert.equal(r.status, 0, r.stdout + r.stderr);
-    assert.ok(r.seconds < 8, `returned after ${r.seconds}s`);
+    assert.ok(r.seconds < 20, `returned after ${r.seconds}s`); // well before the 30 s process ends
     assert.equal(r.log, 'started\n');
   } finally {
     try { process.kill(Number(readFileSync(pidFile, 'utf8')), 'SIGKILL'); } catch { /* gone */ }

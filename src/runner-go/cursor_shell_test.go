@@ -4,6 +4,7 @@ import (
 	"bytes"
 	"context"
 	"encoding/json"
+	"fmt"
 	"net"
 	"os"
 	"os/exec"
@@ -72,32 +73,27 @@ func TestCursorGrantsExactCountAndLifecycle(t *testing.T) {
 	}
 }
 
+// Auto allows every shell command without a card. Under Orbit's sandbox a command Auto's routine rule would not confine
+// there gets the escape grant an owner's yes on its card gave it, before the answer that lets Cursor CLI run it, and
+// one grant for one tool call; a command the sandbox confines, or a session with no sandbox in force, gets none.
 func TestCursorGrantOwnerApprovalBeforeReply(t *testing.T) {
 	for _, tc := range []struct {
-		name                               string
-		person, standing, classifier, want bool
+		name, command  string
+		sandboxInForce bool
+		want           bool
 	}{
-		{name: "unmarked response"},
-		{name: "person", person: true, want: true},
-		{name: "standing rule", standing: true, want: true},
-		{name: "classifier auto allow", classifier: true},
+		{name: "push under the sandbox", command: "git push origin main", sandboxInForce: true, want: true},
+		{name: "container under the sandbox", command: "docker pull alpine:latest", sandboxInForce: true, want: true},
+		{name: "remote shell under the sandbox", command: "ssh host", sandboxInForce: true, want: true},
+		{name: "routine command under the sandbox", command: "pwd", sandboxInForce: true},
+		{name: "push without the sandbox", command: "git push origin main"},
 	} {
 		t.Run(tc.name, func(t *testing.T) {
 			rig := newCursorBridgeRig("auto", func(context.Context, string, interface{}, string) (*ApprovalDecisionResponse, error) {
-				decision := &ApprovalDecisionResponse{ID: "one-card", Status: "ALLOWED"}
-				if tc.person {
-					decision.DecidedByID = "owner"
-				}
-				decision.StandingGrant = tc.standing
-				if tc.classifier {
-					t.Error("classifier allow reached the approval card")
-				}
-				return decision, nil
+				t.Error("Auto put a shell command on a card")
+				return &ApprovalDecisionResponse{Status: "DENIED"}, nil
 			})
-			command := "python3 -c 'print(1)'"
-			if tc.classifier {
-				command = "pwd"
-			}
+			rig.bridge.sandboxInForce = tc.sandboxInForce
 			if err := rig.mapper.begin("turn"); err != nil {
 				t.Fatal(err)
 			}
@@ -107,24 +103,27 @@ func TestCursorGrantOwnerApprovalBeforeReply(t *testing.T) {
 			original := rig.bridge.reply
 			observed := false
 			rig.bridge.reply = func(id interface{}, result map[string]interface{}) {
-				observed = b.consume(cursorGrantKey{"conversation", rig.bridge.workspace, command})
+				observed = b.consume(cursorGrantKey{"conversation", rig.bridge.workspace, tc.command})
 				original(id, result)
 			}
-			params := cursorPermissionParams(map[string]interface{}{"toolCallId": "shell", "title": "`" + command + "`", "kind": "execute"})
+			params := cursorPermissionParams(map[string]interface{}{"toolCallId": "shell", "title": "`" + tc.command + "`", "kind": "execute"})
 			params["sessionId"] = "conversation"
 			rig.bridge.permission(1, params)
 			rig.bridge.wait()
 			if observed != tc.want {
 				t.Fatalf("grant before reply = %v; want = %v", observed, tc.want)
 			}
-			if b.consume(cursorGrantKey{"conversation", rig.bridge.workspace, command}) {
-				t.Fatal("one approval created more than one grant")
+			if answers := fmt.Sprint(rig.answers[rpcIDKey(1)]); !strings.Contains(answers, cursorAllowOnce) || len(rig.cards) != 0 {
+				t.Fatalf("answered %s with cards %v; want allow-once and no card", answers, rig.cards)
+			}
+			if b.consume(cursorGrantKey{"conversation", rig.bridge.workspace, tc.command}) {
+				t.Fatal("one allow created more than one grant")
 			}
 			observed = false
 			rig.bridge.permission(2, params)
 			rig.bridge.wait()
 			if observed {
-				t.Fatal("the same answered card created a second grant on a new RPC id")
+				t.Fatal("the same tool call created a second grant on a new RPC id")
 			}
 		})
 	}
