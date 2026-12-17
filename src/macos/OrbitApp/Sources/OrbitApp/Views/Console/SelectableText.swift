@@ -293,6 +293,13 @@ struct SelectableText: UIViewRepresentable {
         action[.underlineStyle] = NSUnderlineStyle.single.rawValue
         if tail.shown { action[.link] = tail.url }
         run.append(NSAttributedString(string: tail.action, attributes: action))
+        if let extra = tail.extra {
+            run.append(NSAttributedString(string: " · ", attributes: attributes))
+            var second = attributes
+            second[.underlineStyle] = NSUnderlineStyle.single.rawValue
+            if tail.shown { second[.link] = extra.url }
+            run.append(NSAttributedString(string: extra.action, attributes: second))
+        }
         return run
     }
 
@@ -2053,6 +2060,13 @@ struct SelectableText: NSViewRepresentable {
         action[.underlineStyle] = NSUnderlineStyle.single.rawValue
         if tail.shown { action[.link] = tail.url }
         run.append(NSAttributedString(string: tail.action, attributes: action))
+        if let extra = tail.extra {
+            run.append(NSAttributedString(string: " · ", attributes: attributes))
+            var second = attributes
+            second[.underlineStyle] = NSUnderlineStyle.single.rawValue
+            if tail.shown { second[.link] = extra.url }
+            run.append(NSAttributedString(string: extra.action, attributes: second))
+        }
         return run
     }
 
