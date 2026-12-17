@@ -667,7 +667,6 @@ struct SectionSidebar: View {
         let sections = AgentListLogic.sidebarSections(
             AppSection.workSections,
             wiki: model.wiki?.shown == true,
-            projectsWaiting: model.projects?.needsYouCount ?? 0,
             wikiWaiting: model.wiki?.waiting ?? 0,
             // Scheduled under Tasks with the schedules failing or held (web board 01 ①): account-wide, never a
             // row of a workspace's list; away while the server predates scheduled tasks.
@@ -811,7 +810,7 @@ struct SectionSidebar: View {
         // Whether the Wiki row is drawn at all is the spaces read's answer (WIKI_DISABLED, `WikiLogic.shown`) —
         // and it reaches the rail as data, in the snapshot's section rows.
         .task { await model.wiki?.loadSpaces() }
-        // The Projects row counts the projects waiting on you, and the last group lists the open ones.
+        // The last group lists the open projects, each with its own count of what waits on you.
         .task { await model.projects?.load() }
         // Whether the Drive row is drawn is the capabilities read's answer (`DriveLogic.shown`).
         .task { await model.drive?.loadCapabilities() }
