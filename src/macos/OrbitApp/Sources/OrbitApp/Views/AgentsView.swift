@@ -2131,6 +2131,8 @@ struct TitledListSection<Rows: View, Title: View>: View {
 private struct MacSessionSearchButton: View {
     let action: () -> Void
     @State private var hovering = false
+    /// ⌘ is held down: only then does the ⌘K hint show, as the sidebar's ⌘1…⌘9 do.
+    @State private var commandHeld = false
 
     var body: some View {
         Button(action: action) {
@@ -2139,12 +2141,14 @@ private struct MacSessionSearchButton: View {
                 Text("Search sessions")
                     .lineLimit(1)
                 Spacer(minLength: 8)
-                Text("⌘K")
-                    .font(.orbitMeta)
-                    .foregroundStyle(OrbitTokens.Palette.text3)
-                    .padding(.horizontal, 5)
-                    .frame(height: 18)
-                    .overlay(RoundedRectangle(cornerRadius: 4).strokeBorder(OrbitTokens.Palette.border))
+                if commandHeld {
+                    Text("⌘K")
+                        .font(.orbitMeta)
+                        .foregroundStyle(OrbitTokens.Palette.text3)
+                        .padding(.horizontal, 5)
+                        .frame(height: 18)
+                        .overlay(RoundedRectangle(cornerRadius: 4).strokeBorder(OrbitTokens.Palette.border))
+                }
             }
             .font(.orbitListTitle)
             .foregroundStyle(hovering ? OrbitTokens.Palette.text2 : OrbitTokens.Palette.text3)
@@ -2158,6 +2162,7 @@ private struct MacSessionSearchButton: View {
         }
         .buttonStyle(.plain)
         .onHover { hovering = $0 }
+        .trackCommandKeyHeld($commandHeld)
         .help("Search every session (⌘K)")
     }
 }
