@@ -319,6 +319,34 @@ const CONFIRM = 'A reader investigated the challenge and concluded as "conclusio
 /** The answers that are not taken and asked for again in one investigation, before it ends as one that gave none to read. */
 const RETRIES_MAX = 2;
 
+/** How much of the agent's own answer a re-ask shows it again: the end of it, where a cut-off answer stopped. */
+const OWN_TEXT_MAX_CHARS = 12_000;
+
+/** What a re-ask says the agent may answer with now, by what this round allows. */
+function jsonOnly(look: boolean, ask: boolean): string {
+  const kinds = [...(look ? ['a look ({"look": [...], "why": "..."})'] : []), ...(ask ? ['a question ({"ask": {...}})'] : []),
+    'a verdict ({"verdict": "keep" | "amend" | "retire", "reason": "...", "evidence": [...]})'];
+  return `Reply now with only the JSON object, nothing before or after it: ${kinds.length > 2 ? `${kinds.slice(0, -1).join(', ')} or ${kinds.at(-1)}` : kinds.join(' or ')}, as the task above describes.`;
+}
+
+/**
+ * Asked again in the same round, with the agent's own answer before it: prose with no JSON object, an answer cut off before
+ * one (production, 2026-12-16: 125 of 519 answers of qwen3.8-27b), or a look asked for on the last round. The answer is
+ * shown back, so what it found is not lost, and the re-ask is not counted among the answers not taken (`RETRIES_MAX`).
+ */
+function reask(prompt: string, said: string, why: string, instruction: string, clean: (text: string) => string): string {
+  return `${prompt}\n\nYour answer was:\n<<<\n${ownText(said, clean)}\n>>>\n${why} ${instruction}`;
+}
+
+/** The agent's own answer as it is shown back to it: cleaned, and its end when it is long. */
+function ownText(said: string, clean: (text: string) => string): string {
+  const own = clean(said.trim());
+  return own.length > OWN_TEXT_MAX_CHARS ? `…${own.slice(-OWN_TEXT_MAX_CHARS)}` : own;
+}
+
+/** What an answer of the investigating agent is read for. */
+const ANSWER_KEYS = ['look', 'ask', 'verdict'] as const;
+
 /** The last JSON object of a model's answer that has one of `keys`, fenced or not. */
 function lastObject(text: string, keys: readonly string[]): Record<string, unknown> | null {
   let end = text.lastIndexOf('}');
@@ -486,6 +514,8 @@ async function investigate(subject: Subject, repo: ChallengeRepo, ask: Ask, clea
   }, kind, 'changes').map(({ path, message }) => `${path} ${message}`).join('; ') : '');
   let retries = RETRIES_MAX;
   let refusal = '';
+  /** The answer `refusal` is about, as the next try shows it. */
+  let refused = '';
   const done = (finding: Omit<Finding, 'read' | 'rounds'>) => ({
     ...finding, read: [...new Set(looks.map(described))], rounds, paths: Object.keys(evidence.files), evidenceOf: evidence,
   });
@@ -507,13 +537,27 @@ async function investigate(subject: Subject, repo: ChallengeRepo, ask: Ask, clea
     });
     const task = [TASK, ...(canAsk ? [ASK] : []), ...(principle ? [PRINCIPLE] : []), ...(fixed ? [FIXED] : []), ...(retake ? [RETAKE] : []), ...(last ? [LAST] : [])].join('\n');
     // Each try is worded apart: a job answers a prompt it asked before from its own rows, so a repeat would never reach the model.
-    const again = refusal === '' ? '' : `\n\nYour last answer was not taken: ${clean(refusal)}. Answer again with one JSON object and nothing else `
-      + `(try ${RETRIES_MAX - retries + 1} of ${RETRIES_MAX + 1}).`;
-    const value = lastObject(await ask(subject.id, SYSTEM, `${material}\n\n${state}\n\n${task}${again}`, 1_500), ['look', 'ask', 'verdict']);
+    // It shows the answer that was not taken, so that the agent mends it rather than starting over.
+    const again = refusal === '' ? '' : `\n\nYour last answer was:\n<<<\n${refused}\n>>>\nYour last answer was not taken: ${clean(refusal)}. `
+      + `Answer again with one JSON object and nothing else (try ${RETRIES_MAX - retries + 1} of ${RETRIES_MAX + 1}).`;
+    const prompt = `${material}\n\n${state}\n\n${task}${again}`;
+    let said = await ask(subject.id, SYSTEM, prompt, WIKI_CHALLENGE_TRIAGE.answerMaxTokens);
+    let value = lastObject(said, ANSWER_KEYS);
+    if (value === null) {
+      said = await ask(subject.id, SYSTEM, reask(prompt, said, 'It has no JSON object in it, or it was cut off before one.',
+        jsonOnly(!last, canAsk), clean), WIKI_CHALLENGE_TRIAGE.answerMaxTokens);
+      value = lastObject(said, ANSWER_KEYS);
+    }
+    if (value !== null && last && 'look' in value && !('verdict' in value) && !('ask' in value)) {
+      said = await ask(subject.id, SYSTEM, reask(prompt, said, 'It asks for another look, but this is your last round and no look is taken: '
+        + 'decide now from what you have, keep, amend or retire.', jsonOnly(false, canAsk), clean), WIKI_CHALLENGE_TRIAGE.answerMaxTokens);
+      value = lastObject(said, ANSWER_KEYS);
+    }
     const wrong = (why: string): boolean => {
       if (retries === 0) return false;
       retries -= 1;
       refusal = why;
+      refused = ownText(said, clean);
       return true;
     };
 
@@ -561,6 +605,8 @@ async function investigate(subject: Subject, repo: ChallengeRepo, ask: Ask, clea
     let changes = verdict === 'amend' ? changesOf(value, subject.entry, clean) : {};
     let why = !(WIKI_CHALLENGE_TRIAGE.verdicts as readonly unknown[]).includes(verdict) ? 'its verdict is none of keep, amend and retire'
       : reason === null ? 'it gives no reason'
+        : !Array.isArray(value.evidence) || value.evidence.length === 0
+          ? 'its verdict object has no "evidence": put one to four quotes in it, each {"path", "quote"} copied exactly from what you were shown'
         : quotes.length === 0 ? 'none of its quotes is in what you were shown, word for word'
           : typeof changes === 'string' ? changes
             : Object.keys(changes).length > 0 && (fixed || invalid(changes)) ? (fixed ? 'this entry\'s words are never rewritten: keep it or retire it'

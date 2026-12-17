@@ -168,6 +168,12 @@ export const WIKI_CHALLENGE_TRIAGE = {
   answersMax: 4,
   /** The runs in a row that ask again about a challenge whose answer could not be read. */
   failuresMax: 3,
+  /**
+   * The agent's answer at most, in output tokens. Production, 2026-12-16 (qwen3.8-27b, 1,310 answers at 1,500): the answers
+   * with a verdict ran to 528 at p90 and 1,260 at p99, and 35 stopped at the cap, mid-reasoning, before their JSON. Room for
+   * a reasoned answer to end; one that still runs out is asked again for its JSON (reviewModes.challenge.triage.answers).
+   */
+  answerMaxTokens: 4_000,
   /** The evidence an investigation starts from. */
   evidenceMaxChars: 24_000,
 } as const;

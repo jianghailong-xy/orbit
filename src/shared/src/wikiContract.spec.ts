@@ -1572,7 +1572,7 @@ describe('wiki contract', () => {
     expect(challenge.triage.checks).toMatch(/^Facts and safety alone, never the judgment/u);
     expect(challenge.triage.secondReading).toMatch(/can object, never overrule/u);
     for (const key of ['max', 'method', 'roundsMax', 'looksPerRound', 'lookMaxChars', 'textMaxChars', 'roundsAfterReply', 'questionsMax',
-      'answersMin', 'answersMax', 'failuresMax', 'evidenceMaxChars'] as const) {
+      'answersMin', 'answersMax', 'failuresMax', 'answerMaxTokens', 'evidenceMaxChars'] as const) {
       expect(challenge.triage[key], key).toBe(WIKI_CHALLENGE_TRIAGE[key]);
     }
     // Asking is a step inside the investigation: never bare, answered by the owner's pick or words, continued at once.
