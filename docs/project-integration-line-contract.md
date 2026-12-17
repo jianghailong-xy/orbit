@@ -1720,7 +1720,7 @@ interface ProjectListAttention {
 | `landed-without-confirmation`（修订 29） | 同上 | 同上 | 同上 | `Needs you · Landed without your confirmation · <age>`（kind 词 `Landed without your confirmation`，三端逐字照抄） |
 | `coordinator-handling` | **不进** Needs attention，按原有活动规则分区 | — | `project-row-chip-brand`（蓝） | `Coordinator · resolving a merge conflict · <age>` / `Coordinator · checks failed · <age>` / `Coordinator · handling a failed task · <age>` |
 
-五个 owner 原因排在既有的 `needs-user`（用户 blocker）之前。六个分区不变（`projectAttention.test.ts` 钉死）。集成线 chip：`⎇ <ref>`（`PROJECT_BRANCH`）或 `main`；`integration` 为 null 不显示。
+五个 owner 原因排在既有的 `needs-user`（用户 blocker）之前。六个分区不变（`projectAttention.test.ts` 钉死）。本表是 **All projects** 视图的规则；Projects 页的默认视图 **Brief** 把这一档拆成两组、把用户 blocker 并入同一排序，规则见 §13（修订 48），本表不因此改动。集成线 chip：`⎇ <ref>`（`PROJECT_BRANCH`）或 `main`；`integration` 为 null 不显示。
 
 ### 7.2 项目详情（效果图 2）
 
@@ -2852,6 +2852,111 @@ P-M1 不加列：它读的 `delivered_sha` 与 `delivered_base_sha` 是修订 29
 
 ---
 
+## 13. Projects › Brief：决定优先的默认视图（修订 48）
+
+**状态**：草案（2026-12-17，任务 `35GHXMdu0RzFUswzP8V12`，项目 `35GHUUIvdvJ7QYVPxfdqv`「Projects › Brief: a decision-first default view」）。效果图：`docs/mocks/projects-brief/board.png` 与 `board.html`（设计板修订 3）。规则的唯一实现是 `src/shared/src/projects-brief.ts`；三端的测试逐例读同目录的 `projects-brief.fixture.json`（§13.9），本节的文案与该文件逐字一致，改一处必须同改另一处。
+
+### 13.1 缘由与边界
+
+Projects 页多一个默认视图 **Brief**，与既有的 **All projects** 并列（分段控件 `Brief` / `All projects <n>`）。Brief 只回答一件事：哪些开着的项目此刻在等 owner 本人，等的是什么。所有等 owner 的条目都画成**等重的一行**，分两组，各组最久等待在前；其余项目只占一行。
+
+- **拆开 §7.1 V2 的单一档**：V2 把五个 owner 原因、start request、done request 放在同一档，按最早等待排序（`ATTENTION_REASON_RANK` 全为 1），用户 blocker 在其后。Brief 把它们拆成两组（§13.2），并把用户 blocker 与其余条目放进同一组、同一排序。
+- **All projects 不变**：§7.1 V1/V2 的六个分区、`ATTENTION_REASON_RANK`、chip 文案、`projectAttention.test.ts` 钉死的一切，原样适用于 All projects 视图。本修订不改它们的任何一条。
+- **只读，不批准**：Brief 上没有任何一扇写门。每行的按钮打开该条目**已有的**审阅面（§13.5），决定在那里做。`Reply to coordinator` 打开项目的协调会话，用来说「还不行，因为……」。
+- **按项目，不是收件箱**：「Waiting on you」全局收件箱是有意移除的（`src/web/src/waitingOnYouRemoved.test.ts`，owner 2026-11-16）。Brief 是 Projects 页的一个视图，只列 OPEN 项目的条目，每行都归属一个项目、打开该项目的面；它不收会话级的请求（`request_owner_action`、任务的 owner 确认、提案卡），不进导航、不带计数徽章，也不得改名为收件箱。
+- **不需要新的服务端工作**：数据全部来自既有读口（§13.8）。效果图右下「Since you looked」一块与 stopped / paused 的区分属于设计板修订 3 的第二张板，不在本修订。
+
+### 13.2 条目种类与分组（B1）
+
+`BriefItemKind` = 用户 blocker、`OwnerItemKind` 的五个值（`src/shared/src/project-progress.ts`）、start request、done request。每一种恰属一组（`BRIEF_GROUP_OF`）：
+
+| 种类 `BriefItemKind` | 来源 | 组 |
+|---|---|---|
+| `BLOCKER` | `project_blocker` 中 `owner = 'USER'`、未解除的 blocker（§6.7） | Work already under way |
+| `COORDINATOR_QUESTION` | `ownerItemKind` = `COORDINATOR_QUESTION`（§5.2 `ask_owner`） | Work already under way |
+| `ESCALATED` | `ownerItemKind` = `ESCALATED`：负责人为 OWNER 且 `assignee_reason ∈ {NO_COORDINATOR, COORDINATOR_ENDED, CHAIN_LIMIT, ESCALATED, HANDED_OVER}` 的例外待办（含 `LANDING_LEASE_EXPIRED`） | Work already under way |
+| `PROMOTION_APPROVAL` | `ownerItemKind` = `PROMOTION_APPROVAL`：落地策略 Ask me 下等 owner 批准的合入 main（含 Agent-First Landing 的 `AWAITING_OWNER` 候选） | Work already under way |
+| `FUSE_PAUSED` | `ownerItemKind` = `FUSE_PAUSED`：保险丝暂停（§6.2） | Work already under way |
+| `LANDED_WITHOUT_CONFIRMATION` | `ownerItemKind` = `LANDED_WITHOUT_CONFIRMATION`（§10.7） | Work already under way |
+| `DONE_REQUEST` | `attention.doneRequest` / open-items 的 `doneRequest`（`project_request_done`） | Work already under way |
+| `START_REQUEST` | `attention.startRequest` / open-items 的 `startRequest`（`project_request_start`） | Not started yet |
+
+- 组文案：`Work already under way`，注 `blockers, questions, merges and other items on running projects · longest wait first`；`Not started yet`，注 `Start requests · longest wait first`。组名旁的计数是该组的**条目数**，不是行数。没有条目的组不画。
+- 是不是 owner 条目，只由 `ownerItemKind`（`project-open-item.ts`）决定，与列表、推送、Needs-you 同一个答案。仍在协调会话手里的例外（`COORDINATOR_LEAD_KINDS`）不是 owner 的，不进 Brief。`EVIDENCE_UNDECIDED` 已退役（`evidenceUndecidedOwed` 恒假），不进 Brief。
+- 只列 OPEN 项目；DONE / CANCELLED 的项目不传入，也不计入 §13.6 的其余一行。
+
+### 13.3 次序与每项目上限（B2）
+
+- **次序**（`compareBriefItems`）：每组内 `waitingSince` 早的在前（等得最久的在前；读不出的时间排最后）。等待起点：blocker 为 `coalesce(escalated_at, first_seen_at)`（与 `attentionSinceAt` 同一表达式），待办为 `waiting_since`，start / done request 为其 `waitingSince`。平手时按固定的种类次序 `PROMOTION_APPROVAL, COORDINATOR_QUESTION, ESCALATED, FUSE_PAUSED, LANDED_WITHOUT_CONFIRMATION, DONE_REQUEST, BLOCKER, START_REQUEST`（前五个是 §7.1 V1 的次序），再按项目标题、项目 id、条目 id 的码元次序。三端用同一比较，不用语言区域相关的比较。
+- **每项目上限**（`BRIEF_PER_PROJECT_ROWS = 1`）：一组里一个项目只画一行，即它在该组最早的条目；其余条目记在这一行上：`+<N> more <noun> on this project`。其余条目同属一种时用该种的名词，否则用 `item` / `items`。名词（单 / 复）：`blocker`/`blockers`、`question`/`questions`、`merge approval`/`merge approvals`、`escalated item`/`escalated items`、`spend-fuse pause`/`spend-fuse pauses`、`unconfirmed landing`/`unconfirmed landings`、`done request`/`done requests`、`start request`/`start requests`。例：`+7 more blockers on this project`、`+1 more question on this project`、`+2 more items on this project`。
+- 点 `+N more …` 就地展开该项目在该组的全部条目，每条一行，次序同上（`briefRowsUncapped`）。
+
+### 13.4 每种条目的行（B3）
+
+一行五部分：种类标签、问句、上下文、按钮（另有窄屏用的短按钮）、可选的次按钮。`<project>` 是项目标题，`<main>` 是项目主分支名（缺省 `main`），`<age>` 是等待时长：不足一分钟 `<1m`，不足一小时 `<n>m`，不足一天 `<n>h`，否则 `<n>d`（与 `elapsedLabel` 同）。`requested <age> ago` 在不足一分钟时写 `requested just now`。上下文各段以 ` · ` 连接，缺的段整段省去。
+
+| 种类 | 标签 | 问句 | 上下文 | 按钮 / 短按钮 | 次按钮 |
+|---|---|---|---|---|---|
+| `BLOCKER` | `BLOCKER` | blocker 的 `requiredAction` 原文（空时 `A blocker needs you`） | `<project> · <Critical\|Warning\|Info> · <age>` | `Open blocker ›` / `Open ›` | 有 |
+| `COORDINATOR_QUESTION` | `QUESTION` | 问题原文 `question.question`（有译文时用译文；空时 `The coordinator has a question`） | `<project> · from the coordinator · <age>` | `Answer ›` / `Answer ›` | 无 |
+| `PROMOTION_APPROVAL` | `MERGE` | `Merge "<project>" to <main>?` | `Landing policy Ask me · candidate includes <n> task(s) · <age>`（任务数未知时省去中段） | `Review merge ›` / `Review ›` | 无 |
+| `ESCALATED` | `ESCALATED` | `Now yours: <条目标题>`（空时 `Now yours: an item the coordinator could not finish`） | `<project> · <age>` | `Open item ›` / `Open ›` | 有 |
+| `FUSE_PAUSED` | `SPEND FUSE` | `The coordinator paused itself at its spend limit` | `<project> · <age>` | `Review spend ›` / `Review ›` | 无 |
+| `LANDED_WITHOUT_CONFIRMATION` | `LANDED` | `Work landed on <main> without your confirmation` | `<project> · <age>` | `Review landing ›` / `Review ›` | 无 |
+| `DONE_REQUEST` | `DONE` | `Record "<project>" done?`，声明了缺口数时后接 ` No gaps declared.`（0）或 ` <n> gap(s) declared.` | `requested <age> ago` | `Review done ›` / `Review ›` | 无 |
+| `START_REQUEST` | `START` | `Start "<project>"?` | `<n> task(s) · requested <age> ago`（任务数未知时省去） | `Review start ›` / `Review ›` | 有 |
+
+- `task(s)`、`gap(s)` 按数取单复数：`1 task`、`8 tasks`、`1 gap declared.`。
+- 次按钮：项目绑定了协调会话时为 `Reply to coordinator`，没有时为 `Start a coordinator`；两者走同一扇门（§13.5 最后一行）。
+- 问句与上下文以外，行上不再画别的字（效果图的「candidate check PASS」「project criteria 4 of 5 satisfied」一类事实留在审阅卡上，Brief 的列表读口没有它们）。效果图中带点下划线的问句是示例措辞，不是文案。
+- 效果图手机版的 `BLOCKER · CRITICAL` 是窄屏把严重度移到标签旁的排版，文字仍取本表；窄屏的按钮用短按钮。
+
+### 13.5 每行打开的审阅面（B4）
+
+逐一在 web 上核对过（2026-12-17，`main` 的 `9d75b68a92`）。`PROJECT_PAGE` 指 `/projects/:id` 加锚点；`COORDINATOR` 指 `POST /projects/:id/coordinator`（解析或创建项目唯一的协调会话，`openProjectCoordinator`，`ProjectsPage.tsx`）后进入 `/sessions/<sessionId>`，带 `?intent=` 时附上。原生端打开各自同名的面。
+
+| 种类 | 目标（`briefTarget`） | 现有的面 | 现状 |
+|---|---|---|---|
+| `BLOCKER` | `PROJECT_PAGE`，`#blocker-<blockerId>` | 项目页 `blockers` 区块的 `ProjectBlockersCard`（`components/ProjectBlockers.tsx`，`ProjectsPage.tsx` 的 `<ProjectPageBlock name="blockers">`），解除按钮在每行上 | 区块在；**逐行锚点 `blocker-<id>` 尚无**，由 web 任务在行上加 `id`（只是客户端改动） |
+| `COORDINATOR_QUESTION` | `PROJECT_PAGE`，`#question-<itemId>` | 项目页 `coordinator-questions` 区块的问题卡（`CoordinatorQuestionCard.tsx` 的 `id` = `question-<id>`），也在协调会话里 | 已有；Open items 行的 `ANSWER` 用的就是这个锚点（`ProjectProgressStatus.tsx` `actionHref`） |
+| `PROMOTION_APPROVAL`（Agent-First 候选，`landingCandidateId` 非空） | `PROJECT_PAGE`，`#promotion` | 项目页 `promotion` 区块的单槽候选卡（`ProjectMergeStrip.tsx` 的 `id="promotion"`） | 已有；与 `ProjectProgressStatus.tsx:431-439` 的 `REVIEW` 同一锚点 |
+| `PROMOTION_APPROVAL`（旧晋升，`promotionId` 非空） | `PROJECT_PAGE`，`#promotion-<promotionId>` | 合入 main 卡（`ProjectPromotionCard.tsx` 的 `id` = `promotion-<id>`） | 已有；两者皆空时退到 `#open-item-<itemId>` |
+| `ESCALATED` | `PROJECT_PAGE`，`#open-item-<itemId>` | 项目页 Open items 卡里该待办的卡（`ProjectProgressStatus.tsx` 的 `id` = `open-item-<id>`），门（Retry、Hand back、Open task session…）都在卡上 | 已有 |
+| `FUSE_PAUSED` | `PROJECT_PAGE`，`#fuse-<itemId>` | Open items 卡顶的暂停卡（`ProjectProgressStatus.tsx` 的 `id` = `fuse-<id>`），Resume 在卡上 | 已有 |
+| `LANDED_WITHOUT_CONFIRMATION` | `PROJECT_PAGE`，`#open-item-<itemId>` | Open items 卡里的落地卡（`landed-card`，同一 `id` 形状），Accept 在卡上 | 已有 |
+| `DONE_REQUEST` | `PROJECT_PAGE`，`#done-request` | 项目页 Open items 的 DONE_REQUEST 行，`Review` 打开「Is this project done?」（`ProjectDoneDialog`）；协调会话尾部也有同一张卡（`SessionProjectSettlementCard`） | 行与对话框在；**锚点 `done-request` 尚无**，由 web 任务加在该行上，并在带此锚点进入时打开对话框（只是客户端改动） |
+| `START_REQUEST` | `COORDINATOR`，`intent = start-project` | 协调会话里的「Start this project?」卡（`SessionStartProjectCard`，`StartProjectCard.tsx`）；会话读到 `?intent=start-project` 后滚到卡上 | 已有；与项目页 Open items 的 start 行 `Review`（`reviewStart`）同一扇门 |
+| 次按钮 | `COORDINATOR`，`intent = null` | 项目的协调会话 | 已有；项目没有协调会话时这扇门会开一个，所以文案是 `Start a coordinator` |
+
+### 13.6 页头、其余一行与收尾行（B5）
+
+- **页头**：有条目时 `<n> thing(s) need(s) you, across <p> project(s).`——`1 thing needs you, across 1 project.`、`19 things need you, across 6 projects.`；`<n>` 是两组条目总数，`<p>` 是有条目的项目数。下一行 `<m> other project(s) moved today.`（`<m>` 为 0 时不画）。
+- **其余一行**：没有条目的 OPEN 项目恰好分成两类，以 `lastActivityAt`（任务最后一次写入与协调会话最后一轮取较新）距今是否不足 24 小时（`BRIEF_QUIET_MS`，与 `QUIET_MS` 同）为界：`<m> moved today ›` 与 `<q> quiet for a day or more ›`，两者都打开 All projects 并按该类过滤。计数为 0 的那一段不画，两段都为 0 时整行不画。说 quiet 不说 stopped：列表还分不出协调会话已结束与两轮之间。
+- **收尾行**：左 `No other project is asking for you.`，右 `Checked <age> ago`。`<age>` 不足 5 秒写 `Checked just now`，不足一分钟按秒（`Checked 40s ago`），其后同 §13.4 的 `<age>`。这句话成立，是因为 §13.2 已经列出所有面向 owner 的项目级种类。
+
+### 13.7 三种状态（B6）
+
+- **零条目**（`state = ZERO`）：页头 `Nothing needs you.`，下一行 `<m> project(s) moved today.`（0 时不画），然后其余一行，收尾行 `No project is asking for you.` 与 `Checked <age> ago`。不画分组，不写祝贺或填充。
+- **条目多**（`state = MANY`）：任一组在每项目上限之后多于 5 行（`BRIEF_GROUP_ROW_LIMIT`）时成立。页头下加过滤 chip：先 `All <n>`，再按 `Blockers`、`Questions`、`Start`、`Merge`、`Escalated`、`Spend fuse`、`Landed`、`Done` 的次序画 `<label> <count>`，只画计数非零的种类，计数是条目数。超过 5 行的组只画前 5 行，组注换成 `first 5 shown`，组末 `Show all <count> ›`（`<count>` 为该组条目数），点开后该组每个条目一行（同 `+N more` 的展开）。效果图里「31 of the 43 are blockers on 3 projects. Ask those coordinators why ›」一句不在本修订：它要同时问多个协调会话，没有现成的面可开。
+- **刷新失败**（`stale = true`）：保留上次成功读到的行，顶部横幅 `Couldn't refresh. Showing what was true at <time>.`，右侧 `Retry`；`<time>` 是上次成功读取的本地短时钟（`18:10`，与 `receiptClock` 同风格，由客户端格式化后传入）。页头改为过去时：`<n> thing(s) needed you, across <p> project(s).`，零条目时 `Nothing needed you.`；不画下一行与其余一行（它们同样过时）；收尾行 `Can't say whether anything else is asking for you.`，右侧 `Last checked <time>`。条目多时 chip 与截断照常。
+- 状态以外的文案：分段控件 `Brief`、`All projects`。
+
+### 13.8 数据来源
+
+- `GET /projects`：每个项目的 `attention.ownerItems`（种类、计数、最早等待）、`startRequest` / `doneRequest` 的 `waitingSince`、`userBlockers` 与 `maxSeverity`、`lastActivityAt` 与 `coordinatorActivity`（是否绑定协调会话、最后一轮）。这足以算出页头、分组计数、其余一行与收尾行。
+- 每行的措辞与 id：只对有条目的项目读 `GET /projects/:id/open-items`（`needsYou` 中 `ownerItemKind` 非空的行、`startRequest`、`doneRequest`），有用户 blocker 的项目读 `GET /projects/:id` 的 `blockers.open`（`owner = 'USER'`）。
+- 共享规则的输入（`BriefInput`）就是上面这些字段裁剪后的样子；规则本身不发请求。
+
+### 13.9 共享模块、夹具与测试
+
+- `src/shared/src/projects-brief.ts`（从 `@orbit/shared` 导出）：`BRIEF_GROUP_OF`（种类到组）、`compareBriefItems`（次序）、`BRIEF_PER_PROJECT_ROWS` 与 `BRIEF_GROUP_ROW_LIMIT`、各文案函数（`briefQuestion`、`briefContext`、`briefMore`、`briefHeadline`、`briefSubline`、`briefChecked`、`briefClosing`、`briefBanner`）、`briefTarget`，以及组合出整页的 `briefView`。纯函数，不读时钟（`now` 由调用方传入）。
+- `src/shared/src/projects-brief.fixture.json`：与语言无关的对照夹具，`cases[]` 每例给出 `input`（`BriefInput`）与 `expect`（`BriefView`），覆盖正常、零条目、条目多与刷新失败四种状态，`rules` 中每条规则至少被一例覆盖。`projects-brief.spec.ts` 逐例断言 `briefView(input)` 等于 `expect`；OrbitKit 与 Android 的 Brief 任务按 `background-row.fixture.json` 的做法按路径读同一文件，缺文件即失败，不跳过。
+- 改文案或规则：先改本节，再改模块与夹具，三端测试随之变红，直到各端跟上。
+
+`OwnerItemKind` 以后多一种时，`BRIEF_GROUP_OF`、`BRIEF_KIND_LABEL`、`BRIEF_BUTTON` 等 `Record` 会编译失败，必须先在本节表里给它组、次序、文案与目标。
+
+---
+
 ## 附录 A　待 owner 裁决的问题
 
 每条：默认做法 / 一句话推翻方式。未裁决前按默认做法实现。
@@ -2956,3 +3061,4 @@ P-M1 不加列：它读的 `delivered_sha` 与 `delivered_base_sha` 是修订 29
 - **v1 修订 45**（2026-11-24，任务 `34xLpUNN9M4gNKL0pyPvn`，按 owner 2026-11-24 同意的 `docs/design/project-line-upstream-sync.md` D1–D3 实现；缘由：MAIN_SYNC 冲突被记成碰巧下一个落地的、已 DONE 的任务的失败，每次 main 移动都要复活或重开一个做完的任务）：§3.1 M2/M3 开头加修订 45 段：任务落地停在 `MAIN_SYNC` 时开一条不属于任务的线同步待办（`IMS:<serial_key>`），冲突任务保持 DONE、下一代以 `MAIN_SYNC_HELD` 排队被扣，只放过同步任务，同步任务 `LANDED` 关掉待办（L-T3），同步任务再冲突只追加尝试并重新投递（L-T2），手关放开队列（L-T4）；§12.3 的 `LAND_TASK · CONFLICT · MAIN_SYNC` 改归协调会话；§4.7 新增来源作业 `LINE_SYNC` 两格（协调会话：打开协调会话、`ask_owner`、同步任务 `task_create`、修复任务 `task_create`、`open_item_resolve`、`open_item_hand_over`、打开落地；owner：再问协调会话、两个 `task_create`、`open_item_resolve`、打开落地），格里没有 `task_reopen`、`task_comment`、取消任务或 `integration_retry`；T4 的线阻塞检测对没有立同步任务的线同步待办，把「过了阈值仍没有同步任务」算作闲置。旧的任务级待办保留原谓词、原格与原门，另加设计 §4.6 第 7 条的两条桥接。迁移 1582（cause 约束加 `MAIN_SYNC_HELD`）。runner-go 的 git 步骤不变，只改 `integration_retry` 的工具说明。测试：`line-sync-hold.pg.spec.ts`（P1–P5 与 T4 一例）、runner-go `TestIntegrationHeldLandingLandsAfterSyncTask`。
 - **v1 修订 46**（2026-11-27）：§2.4 J-S3——`ALREADY_LANDED` 只经 J-S2 ③ 刚合出的 main 同步才成立时（S 不在 T0 里），runner 推送这次同步（线没有自己的提交时快进到 U，否则推 M；不 force、不 rebase、不跑检查），并以 `landedSha` 报出线停在哪；J8 的回执把它写进 `target_sha_after`（`ALREADY_MERGED` 不变）。缘由：2026-11-27 项目 INV-A 的线是 main 的镜像，每次批量合并队列先合进 main 的任务落地都答 `ALREADY_LANDED` 并丢掉同步，线落后 main 309 个提交，`ALREADY_MERGED` 回执却说成果在线上，下游 V14 被 G5 拒为 `DEPENDENCY_BASE_NOT_LANDED`，要协调者手工快进。`MERGE` / `REBASE` 落地、`NOTHING_TO_LAND`、源已在 T0 里的 `ALREADY_LANDED`、MAIN 线与晋升不变。测试：runner-go `TestIntegrationAlreadyLandedPushesTheMainSyncItRestsOn`、`TestIntegrationWithoutASessionBaseKeepsItsPath`（两行改为推送同步），`dependency-closure-after-promotion.pg.spec.ts` 的 ALREADY_LANDED 一例。
 - **v1 修订 47**（2026-12-02，owner 当日要求「每次合入 main 都唤醒协调会话」）：G5 对 `COORDINATOR_WAKE_EVENTS` 再开一处例外，增 `PROJECT_MERGED_INTO_UPSTREAM`（迁移 2083，`projects/project-merged.producer.ts`）。晋升（`PROJECT_BRANCH` 或 `TASK_BRANCH`）写成 `MERGED` 的那次作业结果提交之后，平台把「项目线已合入 main」连同合并提交、带过去的任务数、是 Automatic 还是 owner 确认的，送到协调会话；这一合并对项目意味着什么（判据是否都已在 main、项目是否记 DONE）由会话自己读（§0.1）。触发在作业结果的提交之后：`applyIntegrationJobResult` 的 `after.mergedPromotionId` → `deliverIntegrationAftermath` → `MergeReceiptService.deliverProjectFactsAfterCommit`，先于回执带动的其它事实投递，所以合并完成项目时协调会话先收到这条、再收到 `PROJECT_ACCEPTANCE_LANDED`。键是晋升 id，一次合并一条，重放同一结果不重复。不读经过的时间，不违反 G3。客户端的一行卡片增 `MERGED_INTO_MAIN`：`Merged into main: {count}`（`{count}` 为任务数，修订 30 的同一张表）。缘由：2026-12-01 项目 `356pdN9lE8BrVO0QzL5lK` 20:04Z 自动合入 main，一条只有 `ALREADY_LANDED` 落地的检查任务没拿到 main 回执（同日另修 `upstreamReceiptWork`），判据仍未落地，`PROJECT_ACCEPTANCE_LANDED` 不触发，`CRITERION_UNLANDED` 的键没变也不再投；协调会话空等四个多小时，直到 owner 问。载体是 G6（`CoordinatorDeliveryService.deliver`）。不覆盖：J12 修复（`recoverPromotionPushReceipts`）只补回执、不把晋升写成 `MERGED`，不发这条。测试：`project-merged-wake.pg.spec.ts`。
+- **v1 修订 48**（2026-12-17，任务 `35GHXMdu0RzFUswzP8V12`，项目 `35GHUUIvdvJ7QYVPxfdqv`；设计板 `docs/mocks/projects-brief/` 修订 3）：新增 §13「Projects › Brief」。Projects 页的默认视图 Brief 把 §7.1 V2 的单一 owner 档拆成两组——Work already under way（用户 blocker、协调者提问、升级给你的待办、Ask me 下的合入 main、保险丝暂停、未经确认的落地、done request）与 Not started yet（start request）——各组最久等待在前，每项目每组一行、其余记为 `+N more … on this project`；写定每种条目的标签、问句、上下文、按钮与它打开的既有审阅面，以及页头、其余一行、收尾行与零条目、条目多、刷新失败三种状态。规则实现在 `src/shared/src/projects-brief.ts`，三端读同一夹具 `projects-brief.fixture.json`。只读、按项目，不是收件箱；All projects 视图（§7.1 V1/V2）不变；不需要服务端改动。
