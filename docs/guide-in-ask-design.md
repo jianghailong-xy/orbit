@@ -11,7 +11,8 @@ unchanged. The owner then decided two of §8's questions on 2026-12-18: the entr
 the guide walks it through onboarding**; **the guide needs no name of its own** (Q9: it is "the guide", with the ✦
 mark); and **every account has an Orbit Cloud runner as soon as it signs in**, so onboarding has no computer step;
 **the guide takes a new account only as far as a created workspace**; and **it has a model step, where the person
-can use a free model for now** (§4.5, board 05).
+can use a free model for now**, with a plain Skip for now until Orbit Cloud's free trial is switched on (Q11 = A;
+§4.5, board 05).
 
 **Revision 2 (2026-12-17).** Revision 1 was reviewed by Claude Fable 5.2 and Gemini 4 Carbon against the code
 (§9). This revision corrects what they found:
