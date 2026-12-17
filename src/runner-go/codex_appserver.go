@@ -1361,7 +1361,9 @@ func startReadyCodexAppServer(ctx context.Context, state codexStateSelection, in
 	initCtx, cancelInit := context.WithTimeout(ctx, initTimeout)
 	defer cancelInit()
 	for attempt := 0; ; attempt++ {
+		codexSessionStartsWaiting.Add(1)
 		unlock := lockCodexStateHandshake(initCtx, state)
+		codexSessionStartsWaiting.Add(-1)
 		app, err := spawn()
 		if err != nil {
 			unlock()
