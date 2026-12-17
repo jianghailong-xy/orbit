@@ -430,27 +430,15 @@ func TestMountLoadBudgetFollowsRate(t *testing.T) {
 	var r downRate
 	r.bps = 16e6
 	now := time.Now()
-	r.observe(now, now, now, 0, false)
+	r.observe(now, 0, false)
 	for i := range 20 { // 1 MB every 200 ms: 5 MB/s
-		at := now.Add(time.Duration(i+1) * 200 * time.Millisecond)
-		r.observe(at, at, at, 1e6, true)
+		r.observe(now.Add(time.Duration(i+1)*200*time.Millisecond), 1e6, true)
 	}
 	if r.bps < 4.5e6 || r.bps > 5.5e6 {
 		t.Fatalf("measured %.0f B/s, want about 5e6", r.bps)
 	}
-	// The runner reads a slow disk: each 1 MB takes 200 ms on the link after 800 ms in which the
-	// stream is silent. That is still a 5 MB/s link, not 1 MB/s.
-	at := now.Add(4 * time.Second)
-	for range 20 {
-		waited, first := at, at.Add(800*time.Millisecond)
-		at = first.Add(200 * time.Millisecond)
-		r.observe(waited, first, at, 1e6, true)
-	}
-	if r.bps < 4.5e6 || r.bps > 5.5e6 {
-		t.Fatalf("with a slow disk, measured %.0f B/s, want about 5e6", r.bps)
-	}
 	idle := r.bps
-	r.observe(now.Add(time.Hour), now.Add(time.Hour), now.Add(time.Hour), 1e6, false) // a quiet stream measures nothing
+	r.observe(now.Add(time.Hour), 1e6, false) // a quiet stream measures nothing
 	if r.bps != idle {
 		t.Fatal("an idle stream changed the rate")
 	}
