@@ -1,0 +1,254 @@
+<!doctype html>
+<html lang="en"><head><meta charset="utf-8"><title>Projects › Brief, revision 3</title>
+<style>
+  /* Dark-theme tokens copied from src/web/src/index.css :root[data-theme='dark'] */
+  :root {
+    --bg-base:#202023; --bg-raised:#2b2b2e; --bg-subtle:#252528; --bg-sunken:#17171a; --bg-hover:#343437;
+    --border:#424246; --border-subtle:#343437;
+    --text-1:#c9ced5; --text-2:#a7adb6; --text-3:#9a9fa8; --text-4:#858a93;
+    --brand:#5b8cff; --brand-tint:rgba(91,140,255,.16); --brand-border:rgba(91,140,255,.32);
+    --success:#4ac26b; --error:#f0837b; --error-bg:rgba(245,74,69,.16); --error-border:rgba(245,74,69,.38);
+    --warning:#e0a23b; --warning-bg:rgba(250,140,22,.15); --warning-border:rgba(250,140,22,.38);
+  }
+  * { box-sizing:border-box; }
+  body { margin:0; background:#eceef1; font:15px/1.5 "Noto Sans", sans-serif; color:#1d1d1f; }
+  .board { padding:30px 36px 40px; width:2050px; }
+  .b-h1 { font-size:27px; font-weight:700; margin:0 0 6px; }
+  .b-h2 { font-size:21px; font-weight:700; margin:34px 0 4px; }
+  .b-lede { color:#444; margin:0 0 20px; max-width:1640px; }
+  .cols { display:flex; gap:28px; align-items:flex-start; }
+
+  .app { width:1290px; flex:none; display:flex; background:var(--bg-sunken); border-radius:14px; border:1px solid #c9ccd1; overflow:hidden; }
+  .nav { width:190px; flex:none; padding:16px 10px; color:var(--text-2); font-size:13px; }
+  .nav .brand { font-weight:700; color:var(--text-1); font-size:15px; margin:0 6px 12px; }
+  .nav .n { padding:5px 8px; border-radius:7px; }
+  .nav .n.on { background:var(--brand-tint); color:var(--brand); font-weight:600; }
+  .nav .nh { color:var(--text-4); font-size:11.5px; margin:14px 8px 4px; }
+  .page { flex:1; background:var(--bg-base); color:var(--text-1); padding:20px 34px 24px; font-size:13px; }
+  .top { display:flex; align-items:center; gap:14px; margin-bottom:12px; }
+  .top h1 { font-size:20px; font-weight:600; margin:0; }
+  .seg { display:inline-flex; background:var(--bg-raised); border-radius:9px; padding:3px; margin-left:10px; }
+  .seg span { padding:2px 14px; border-radius:7px; color:var(--text-2); }
+  .seg span.on { background:var(--bg-base); color:var(--brand); font-weight:600; }
+  .seg .n { color:var(--text-4); margin-left:3px; }
+  .lnk { margin-left:auto; color:var(--text-2); }
+  .btn { background:var(--brand); color:#fff; border-radius:8px; padding:5px 13px; font-weight:600; }
+  .search { border:1px solid var(--border); border-radius:8px; padding:6px 12px; color:var(--text-4); margin-bottom:18px; }
+
+  .head { font-size:22px; font-weight:600; color:#e3e6ea; line-height:1.35; margin:0 0 20px; }
+  .head .y { color:var(--warning); }
+  .grp { display:flex; align-items:baseline; gap:10px; margin:18px 0 6px; }
+  .grp b { font-size:14px; color:var(--text-1); }
+  .grp .n { background:var(--bg-raised); border-radius:9px; padding:0 7px; font-size:11.5px; color:var(--text-2); }
+  .grp .d { color:var(--text-4); font-size:12px; }
+
+  .row { display:grid; grid-template-columns: 92px 1fr auto; gap:14px; align-items:center; padding:10px 6px; border-top:1px solid var(--border-subtle); }
+  .kind { font-size:11px; font-weight:700; letter-spacing:.06em; color:var(--warning); }
+  .kind.start { color:var(--brand); }
+  .kind.crit { color:var(--error); }
+  .rq { font-weight:600; font-size:14px; color:var(--text-1); }
+  .rc { color:var(--text-3); }
+  .rc .sev { color:var(--error); }
+  .rc .more { color:var(--brand); }
+  .acts { display:flex; gap:12px; align-items:center; justify-content:flex-end; white-space:nowrap; }
+  .bp { border:1px solid var(--brand-border); background:var(--brand-tint); color:var(--brand); border-radius:8px; padding:4px 12px; font-weight:600; }
+  .rep { color:var(--text-3); }
+  .smp { border-bottom:1px dotted var(--text-4); }
+
+  .rest { margin-top:22px; padding:12px 6px; border-top:1px solid var(--border); display:flex; gap:22px; color:var(--text-2); font-size:13.5px; }
+  .rest a { color:var(--brand); text-decoration:none; }
+  .end { margin-top:4px; padding:0 6px; color:var(--text-3); display:flex; justify-content:space-between; }
+  .end span:last-child { color:var(--text-4); font-size:12px; }
+
+  .notes { width:660px; flex:none; }
+  .note { background:#fff; border:1px solid #d6d9de; border-radius:10px; padding:11px 16px; margin-bottom:11px; font-size:14px; }
+  .note h3 { margin:0 0 4px; font-size:15px; display:flex; gap:8px; align-items:center; }
+  .note p { margin:0; color:#444; }
+  .num { display:inline-flex; width:22px; height:22px; border-radius:11px; background:#e8710a; color:#fff; font-size:12px; font-weight:700; align-items:center; justify-content:center; flex:none; }
+  table.src { border-collapse:collapse; width:100%; font-size:13px; margin-top:6px; }
+  table.src td { border-top:1px solid #e3e5e8; padding:4px 6px; vertical-align:top; }
+  .pill { font-size:11px; font-weight:700; border-radius:5px; padding:0 6px; white-space:nowrap; }
+  .p-now { background:#e8f6ec; color:#1a7f37; } .p-one { background:#fff4e6; color:#a85d00; } .p-new { background:#fdecec; color:#b42318; }
+
+  .phone { width:320px; background:var(--bg-base); color:var(--text-1); border-radius:30px; border:7px solid #111; padding:16px 12px 14px; font-size:12.5px; }
+  .phone .pt { display:flex; align-items:center; gap:10px; font-size:19px; font-weight:700; color:#e3e6ea; margin:2px 2px 8px; }
+  .phone .pt .m { font-size:17px; color:var(--text-3); font-weight:400; }
+  .phone .pt .r { margin-left:auto; font-size:13px; color:var(--text-3); font-weight:400; }
+  .phone .seg { margin:0 0 10px; display:flex; } .phone .seg span { flex:1; text-align:center; }
+  .phone .head { font-size:15px; margin-bottom:6px; }
+  .pr { padding:8px 2px; border-top:1px solid var(--border-subtle); }
+  .pr .kind { display:block; }
+  .pr .rq { font-size:13.5px; }
+  .pr .f { display:flex; justify-content:space-between; margin-top:3px; color:var(--text-3); }
+  .pr .f span:last-child { color:var(--brand); }
+
+  /* states */
+  .states { display:grid; grid-template-columns: repeat(3, 640px); gap:24px; }
+  .st { background:var(--bg-base); color:var(--text-1); border-radius:12px; padding:16px 20px; font-size:13px; border:1px solid #c9ccd1; }
+  .st .cap { color:#1d1d1f; background:#fff; margin:-16px -20px 14px; padding:8px 20px; border-radius:12px 12px 0 0; font-weight:700; font-size:14px; border-bottom:1px solid #d6d9de; }
+  .st .cap i { font-weight:400; color:#555; font-style:normal; }
+  .st .head { font-size:18px; margin-bottom:10px; }
+  .st .row { grid-template-columns: 110px 1fr auto; }
+  .warnbar { background:var(--warning-bg); border:1px solid var(--warning-border); color:var(--warning); border-radius:7px; padding:6px 10px; margin-bottom:12px; display:flex; justify-content:space-between; }
+  .chips { display:flex; gap:8px; margin:0 0 10px; flex-wrap:wrap; }
+  .chip { border:1px solid var(--border); border-radius:14px; padding:1px 10px; color:var(--text-2); font-size:12px; }
+  .chip.on { border-color:var(--brand-border); background:var(--brand-tint); color:var(--brand); }
+  .why { background:var(--bg-subtle); border-radius:8px; padding:8px 12px; color:var(--text-2); margin-top:10px; }
+  .later { opacity:.9; position:relative; }
+  .tagnew { position:absolute; right:12px; top:-10px; background:#b42318; color:#fff; font-size:11px; font-weight:700; border-radius:5px; padding:1px 7px; }
+  .ev2 { display:grid; grid-template-columns: 80px 1fr auto; gap:12px; padding:7px 4px; border-top:1px solid var(--border-subtle); }
+  .tag { font-size:12px; font-weight:700; } .tag.ok { color:var(--success); } .tag.bad { color:var(--error); } .tag.dim { color:var(--text-4); }
+</style></head>
+<body><div class="board">
+<div class="b-h1">Projects › Brief, revision 3: the first release, on today's data</div>
+<p class="b-lede">Built from the real Projects page of 2026-12-16: project names, blocker counts and severity, ages and task counts are
+from it. Only the wording of individual blockers is a sample, shown with a <span class="smp">dotted underline</span>, because the list
+screenshot doesn't show it. Everything that needs you is a row of equal weight, in two groups: <b>Work already under way</b> and
+<b>Not started yet</b>, longest wait first in each. Everything else is one line that links to All projects.</p>
+
+<div class="cols">
+<!-- =================== V1 DESKTOP =================== -->
+<div class="app">
+  <div class="nav">
+    <div class="brand">◎ Orbit</div>
+    <div class="n on">Projects</div><div class="n">Tasks</div><div class="n">Scheduled</div><div class="n">Wiki</div><div class="n">Drive</div>
+    <div class="nh">Workspaces</div><div class="n">orbit</div><div class="n">wikids</div><div class="n">fineweb</div>
+  </div>
+  <div class="page">
+    <div class="top"><h1>Projects</h1>
+      <div class="seg"><span class="on">Brief</span><span>All projects<span class="n">25</span></span></div>
+      <span class="lnk">History</span><span class="btn">＋ New project</span></div>
+    <div class="search">⌕ Search projects and goals</div>
+
+    <div class="head"><span class="y">19 things need you, across 6 projects.</span><br>5 other projects moved today.</div>
+
+    <div class="grp"><b>Work already under way</b><span class="n">16</span><span class="d">blockers, questions, merges and other items on running projects · longest wait first</span></div>
+    <div class="row"><span class="kind crit">BLOCKER</span>
+      <div><div class="rq"><span class="smp">Allow background refresh on cellular data?</span></div>
+        <div class="rc">iOS client performance and memory · <span class="sev">Critical</span> · 116d · <span class="more">+7 more blockers on this project</span></div></div>
+      <div class="acts"><span class="rep">Reply to coordinator</span><span class="bp">Open blocker ›</span></div></div>
+    <div class="row"><span class="kind crit">BLOCKER</span>
+      <div><div class="rq"><span class="smp">Confirm the old New project dialog can be removed on every client</span></div>
+        <div class="rc">New project merged into New session · <span class="sev">Critical</span> · 111d</div></div>
+      <div class="acts"><span class="rep">Reply to coordinator</span><span class="bp">Open blocker ›</span></div></div>
+    <div class="row"><span class="kind crit">BLOCKER</span>
+      <div><div class="rq"><span class="smp">Provide the voice provider's API key for the staging stack</span></div>
+        <div class="rc">Wikids AI game module: Werewolf MVP · <span class="sev">Critical</span> · 88d · <span class="more">+6 more blockers on this project</span></div></div>
+      <div class="acts"><span class="rep">Reply to coordinator</span><span class="bp">Open blocker ›</span></div></div>
+
+    <div class="grp"><b>Not started yet</b><span class="n">3</span><span class="d">Start requests · longest wait first</span></div>
+    <div class="row"><span class="kind start">START</span>
+      <div><div class="rq">Start "Wiki run failures: show a cause, never the upstream dump"?</div>
+        <div class="rc">8 tasks · requested 30d ago</div></div>
+      <div class="acts"><span class="rep">Reply to coordinator</span><span class="bp">Review start ›</span></div></div>
+    <div class="row"><span class="kind start">START</span>
+      <div><div class="rq">Start "Orbit Cloud macOS sandboxes v1"?</div>
+        <div class="rc">14 tasks · requested 3d ago</div></div>
+      <div class="acts"><span class="rep">Reply to coordinator</span><span class="bp">Review start ›</span></div></div>
+    <div class="row"><span class="kind start">START</span>
+      <div><div class="rq">Start "One UI across web, Mac, iPhone and Android"?</div>
+        <div class="rc">10 tasks · requested 3d ago</div></div>
+      <div class="acts"><span class="rep">Reply to coordinator</span><span class="bp">Review start ›</span></div></div>
+
+    <div class="rest"><a>5 moved today ›</a><a>14 quiet for a day or more ›</a><span style="color:var(--text-4)">both open All projects, filtered</span></div>
+    <div class="end"><span>No other project is asking for you.</span><span>Checked 40s ago</span></div>
+  </div>
+</div>
+
+<!-- =================== NOTES =================== -->
+<div class="notes">
+  <div class="note"><h3><span class="num">1</span>Two groups, equal rows</h3>
+    <p><b>Work already under way</b> holds everything on a running project: blockers, questions, escalations, merge approvals,
+    spend-fuse pauses, work landed without confirmation and Done requests. <b>Not started yet</b> holds Start requests. Oldest
+    first inside each group. No row is bigger than another. <i>This splits the contract's single owner tier in two
+    (docs/project-integration-line-contract.md ~1714), so the contract needs a revision.</i></p></div>
+
+  <div class="note"><h3><span class="num">2</span>One row per item, capped per project</h3>
+    <p>A project with many items shows its oldest and "+7 more blockers on this project", which expands in place. iOS's 8 blockers
+    don't push the Start requests off the screen.</p></div>
+
+  <div class="note"><h3><span class="num">3</span>Every button opens what already exists</h3>
+    <p><i>Open blocker</i> and <i>Review start</i> open the existing blocker and Start Card. <i>Reply to coordinator</i> opens the
+    project's coordinator conversation, for "not yet, because…". Nothing is approved from this page.</p></div>
+
+  <div class="note"><h3><span class="num">4</span>The rest is one line</h3>
+    <p>"Moved today" and "quiet for a day or more" are facts the list already has. It says <i>quiet</i>, not <i>stopped</i>: the
+    list can't yet tell an ended coordinator from one between turns. The closing line is true because every owner-facing kind,
+    blockers included, is in the groups above.</p></div>
+
+  <div class="note"><h3><span class="num">5</span>Where each element's data comes from</h3>
+    <table class="src">
+      <tr><td><span class="pill p-now">GET /projects</span></td><td>Owner items by kind with count and oldest wait; Start and Done request times; blocker counts and severity; last activity; running tasks</td></tr>
+      <tr><td><span class="pill p-one">per project</span></td><td>Each row's wording and id: <code>GET /projects/:id/open-items</code>, called only for the 6 projects that have items</td></tr>
+      <tr><td><span class="pill p-new">new server work</span></td><td>Nothing in this view. "Since you looked", criteria and the stopped / paused split are revision 3's second board</td></tr>
+    </table></div>
+
+  <div class="phone">
+    <div class="pt"><span class="m">☰</span>Projects<span class="r">History ⌕ ＋</span></div>
+    <div class="seg"><span class="on">Brief</span><span>All 25</span></div>
+    <div class="head"><span class="y">19 things need you, 6 projects.</span> 5 others moved today.</div>
+    <div class="grp" style="margin-top:8px"><b>Under way</b><span class="n">16</span></div>
+    <div class="pr"><span class="kind crit">BLOCKER · CRITICAL</span><div class="rq"><span class="smp">Allow background refresh on cellular?</span></div>
+      <div class="f"><span>iOS performance · 116d · +7</span><span>Open ›</span></div></div>
+    <div class="pr"><span class="kind crit">BLOCKER · CRITICAL</span><div class="rq"><span class="smp">Remove the old New project dialog?</span></div>
+      <div class="f"><span>New project → New session · 111d</span><span>Open ›</span></div></div>
+    <div class="pr"><span class="kind crit">BLOCKER · CRITICAL</span><div class="rq"><span class="smp">Voice provider API key for staging</span></div>
+      <div class="f"><span>Werewolf MVP · 88d · +6</span><span>Open ›</span></div></div>
+    <div class="grp"><b>Not started yet</b><span class="n">3</span></div>
+    <div class="pr"><span class="kind start">START</span><div class="rq">Start "Wiki run failures"?</div>
+      <div class="f"><span>8 tasks · 30d</span><span>Review ›</span></div></div>
+    <div class="pr" style="color:var(--brand)">2 more start requests ›</div>
+    <div class="pr" style="color:var(--brand)">5 moved today · 14 quiet ›</div>
+    <div style="color:var(--text-3);padding:6px 2px 0">No other project is asking for you. · 40s ago</div>
+  </div>
+</div>
+</div>
+
+<!-- =================== STATES =================== -->
+<div class="b-h2">The states that test it</div>
+<p class="b-lede">Same page, three situations the first board doesn't show, plus a sample of every other item kind and the next step that needs server work.</p>
+<div class="states">
+  <div class="st"><div class="cap">Nothing needs you <i>· the real test of the Brief</i></div>
+    <div class="head">Nothing needs you.<br><span style="color:var(--text-2);font-weight:400">5 projects moved today.</span></div>
+    <div class="rest" style="margin-top:6px"><a>5 moved today ›</a><a>14 quiet for a day or more ›</a></div>
+    <div class="end"><span>No project is asking for you.</span><span>Checked 40s ago</span></div>
+    <div class="why">No congratulations and no filler: the page is two lines long, and the quiet projects are one click away.</div>
+  </div>
+
+  <div class="st"><div class="cap">43 things need you <i>· the queue, not the brief</i></div>
+    <div class="head"><span class="y">43 things need you, across 9 projects.</span></div>
+    <div class="chips"><span class="chip on">All 43</span><span class="chip">Blockers 31</span><span class="chip">Questions 6</span><span class="chip">Start 3</span><span class="chip">Merge 1</span><span class="chip">Escalated 2</span></div>
+    <div class="grp" style="margin-top:4px"><b>Work already under way</b><span class="n">40</span><span class="d">first 5 shown</span></div>
+    <div class="row"><span class="kind crit">BLOCKER</span><div><div class="rq"><span class="smp">…</span></div><div class="rc">iOS client performance · 116d · +7 more</div></div><span class="bp">Open ›</span></div>
+    <div class="row"><span class="kind">QUESTION</span><div><div class="rq"><span class="smp">…</span></div><div class="rc">Feishu bot integration · 12d</div></div><span class="bp">Answer ›</span></div>
+    <div class="rc" style="padding:8px 6px;color:var(--brand)">Show all 40 ›</div>
+    <div class="why">31 of the 43 are blockers on 3 projects. <span style="color:var(--brand)">Ask those coordinators why ›</span></div>
+  </div>
+
+  <div class="st"><div class="cap">Refresh failed <i>· never silent, never stale-but-calm</i></div>
+    <div class="warnbar"><span>⚠ Couldn't refresh. Showing what was true at 18:10.</span><span>Retry</span></div>
+    <div class="head" style="opacity:.7"><span class="y">19 things needed you, across 6 projects.</span></div>
+    <div class="row" style="opacity:.7"><span class="kind crit">BLOCKER</span><div><div class="rq"><span class="smp">Allow background refresh on cellular data?</span></div><div class="rc">iOS client performance and memory · 116d</div></div><span class="bp">Open ›</span></div>
+    <div class="end" style="margin-top:10px"><span>Can't say whether anything else is asking for you.</span><span>Last checked 18:10</span></div>
+  </div>
+
+  <div class="st" style="grid-column: span 2"><div class="cap">Every other item kind, as a row <i>· sample wording; none of these exist in today's data</i></div>
+    <div class="row"><span class="kind">QUESTION</span><div><div class="rq"><span class="smp">How often should iOS sync in the background?</span></div><div class="rc">from the coordinator · 2d</div></div><div class="acts"><span class="bp">Answer ›</span></div></div>
+    <div class="row"><span class="kind">MERGE</span><div><div class="rq">Merge "Orbit Cloud Windows Sandboxes" to main?</div><div class="rc">Landing policy Ask me · candidate includes 24 tasks · candidate check PASS (Policy agent) · project criteria 4 of 5 satisfied · 1h</div></div><div class="acts"><span class="bp">Review merge ›</span></div></div>
+    <div class="row"><span class="kind crit">ESCALATED</span><div><div class="rq">Now yours: the coordinator conversation ended with 1 item open</div><div class="rc">Feishu bot integration · 26d</div></div><div class="acts"><span class="rep">Start a coordinator</span><span class="bp">Open item ›</span></div></div>
+    <div class="row"><span class="kind crit">SPEND FUSE</span><div><div class="rq">The coordinator paused itself at its spend limit</div><div class="rc">FineWeb × Common Crawl · 4h</div></div><div class="acts"><span class="bp">Review spend ›</span></div></div>
+    <div class="row"><span class="kind crit">LANDED</span><div><div class="rq">Work landed on main without your confirmation</div><div class="rc">Session handoff · 3 tasks · 6h</div></div><div class="acts"><span class="bp">Review landing ›</span></div></div>
+    <div class="row"><span class="kind">DONE</span><div><div class="rq">Record "Wiki space isolation" done? <span style="color:var(--text-3);font-weight:400">No gaps declared.</span></div><div class="rc">all criteria satisfied and landed; your confirmation of the criteria predates their last edit · 1d</div></div><div class="acts"><span class="bp">Review done ›</span></div></div>
+  </div>
+
+  <div class="st later"><span class="tagnew">NEEDS SERVER WORK</span><div class="cap">Next: since you looked <i>· v2</i></div>
+    <div style="color:var(--text-3);margin-bottom:6px">Since you looked yesterday at 18:10 · first visit says "Last 24 hours"</div>
+    <div class="ev2"><span class="tag ok">LANDED</span><span>Consistent Auto mode: 3 tasks reached main</span><span style="color:var(--brand)">Receipt ›</span></div>
+    <div class="ev2"><span class="tag bad">STUCK</span><span>Feishu bot: a task failed twice</span><span style="color:var(--brand)">Open ›</span></div>
+    <div class="ev2"><span class="tag dim">ROUTINE</span><span style="color:var(--text-3)">14 updates</span><span style="color:var(--brand)">Show ›</span></div>
+    <div class="why">Needs a per-person "last looked" marker and an outcome log. After that: criteria counts on the list, and telling
+    "coordinator ended" apart from "between turns", so <i>quiet</i> can split into stopped, paused and never started.</div>
+  </div>
+</div>
+</div><script type="module" src="https://static.cloudflareinsights.com/beacon.min.js/vce701823e78c4301a35b7e07294d87301792088814092" integrity="sha512-UKNk8GbxkABxKcXYuLkO16EleLGUkcvJWtpSNmExE0Too3ZaFAxTscNWEc1OdAv5/BikHawapSCaiD2XCmp+Bw==" data-cf-beacon='{"version":"2024.11.0","token":"ebcf6121ab9249e6863f238032b499e6","r":1,"spa":2}' crossorigin="anonymous"></script>
+</body></html>
