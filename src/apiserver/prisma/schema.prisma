@@ -2167,10 +2167,30 @@ model WorkspacePermissionRule {
   @@map("workspace_permission_rule")
 }
 
+model SessionMachineMove {
+  sessionId   String   @id @map("session_id") @db.Uuid
+  session     Session  @relation(fields: [sessionId], references: [id], onDelete: Cascade)
+  operationId String   @map("operation_id")
+  runnerId    String   @map("runner_id") @db.Uuid
+  phase       String
+  workDir     String   @map("work_dir")
+  branch      String
+  ref         String?
+  sha         String?
+  error       String?
+  expiresAt   DateTime @map("expires_at") @db.Timestamptz(3)
+
+  @@index([runnerId, expiresAt])
+  @@map("session_machine_move")
+}
+
 // A first-class interactive chat session (Route B): a long-lived conversation
 // driven by one claude process on a runner. Chat events, user-input turns, tool
 // calls, and llm usage hang directly off the Session.
 model Session {
+  machineMove SessionMachineMove?
+  moveSyncRef String? @map("move_sync_ref")
+  moveSyncSha String? @map("move_sync_sha")
   id                   String    @id @default(uuid(7)) @db.Uuid
   /// The key a person's POST /sessions carried, so a repeat of the same request (a Retry whose first answer was
   /// lost) returns the session it made instead of opening a second. Unique per owner over the rows that have one

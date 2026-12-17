@@ -1363,6 +1363,7 @@ export class QueueService {
       // Per-session worktree branch (generated at creation); the runner isolates the
       // session in a `git worktree` on this branch when workDir is a git repo.
       branch: session.branch ?? undefined,
+      ...(session.moveSyncRef ? { moveSyncRef: session.moveSyncRef, moveSyncSha: session.moveSyncSha! } : {}),
       // The folder below workDir a no-worktree session runs in (POST /sessions `workSubdir`); the runner refuses
       // one that is missing or leaves workDir. Only when set, so every other claim keeps the shape it had.
       ...(session.workSubdir ? { workSubdir: session.workSubdir } : {}),

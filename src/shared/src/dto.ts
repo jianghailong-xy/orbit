@@ -145,6 +145,18 @@ export interface SessionRestartResponse {
 
 /** `GET /sessions/:id/move-targets`: everything the Move panel and its confirmation need. */
 export interface SessionMoveTargets {
+  /** A session-wide refusal for machine switches only. */
+  machineReason?: string | null;
+  machines?: {
+    machineId: string;
+    runnerId: string;
+    runnerName: string;
+    runnerOnline: boolean;
+    workDir: string;
+    current: boolean;
+    available: boolean;
+    reason: string | null;
+  }[];
   workspaceId: string | null;
   folderId: string | null;
   /** The folders of the session's own workspace. */
@@ -934,7 +946,18 @@ export interface RunnerSessionExecuting {
   shells?: string[];
 }
 
+export interface SessionMoveReport {
+  moveSyncId?: string;
+  moveSyncRef?: string;
+  moveSyncSha?: string;
+  moveSyncError?: string;
+}
+
 export interface RunnerHeartbeatRequest {
+  sessionMoveResults?: (SessionMoveReport & {
+    sessionId: string;
+    status: 'pushed' | 'fetched' | 'failed';
+  })[];
   status: RunnerStatus;
   /** How many more active turns the runner can accept right now. Warm idle
    *  runtime processes do not consume this logical scheduling capacity. */
@@ -1740,6 +1763,16 @@ export interface StorageBudget {
 }
 
 export interface RunnerHeartbeatResponse {
+  sessionMoveRequests?: {
+    moveSyncId: string;
+    sessionId: string;
+    leaseOwner: string;
+    action: 'push' | 'fetch';
+    workDir: string;
+    branch: string;
+    moveSyncRef?: string;
+    moveSyncSha?: string;
+  }[];
   /** Session IDs the control plane wants the runner to interrupt / end. */
   cancelSessionIds: string[];
   /** Those of cancelSessionIds whose end is a coordinator handing over (docs/coordinator-handoff-v2-design.md §1):
@@ -3976,6 +4009,8 @@ export interface ClaimedSession {
    *  and workDir is a git repo, the runner runs claude in a per-session `git worktree` on
    *  this branch instead of the shared workDir. Generated server-side at session creation. */
   branch?: string;
+  moveSyncRef?: string;
+  moveSyncSha?: string;
   /** A codeless task's run with no branch yet (docs/task-fork-from-session-design.md §3 B2), sent only to a runner
    *  that declares `codeless-checkout/v1` and only when `branch` is absent: run in a checkout of its own, detached
    *  at the run's base (`git worktree add --detach`). At finalize, nothing changed → the checkout is removed and no
@@ -4513,6 +4548,7 @@ export interface TakeoverTurnLeasesRequest {
 
 /** Authoritative Session state read while takeover holds the Session row lock. */
 export interface TakeoverTurnLeasesResponse {
+  moveSyncId?: string;
   ok: true;
   status: RunStatus;
 }
@@ -4575,6 +4611,8 @@ export interface ReclaimSession {
   /** Git branch for this session's worktree, cf. ClaimedSession.branch. On reclaim the
    *  runner re-attaches to (or re-creates from this branch) the same worktree. */
   branch?: string;
+  moveSyncRef?: string;
+  moveSyncSha?: string;
   /** cf. ClaimedSession.codelessCheckout: the codeless run's detached checkout is re-attached. */
   codelessCheckout?: boolean;
   /** cf. ClaimedSession.codelessBranch. */
@@ -4908,7 +4946,7 @@ export interface FilePatch {
  * Runner → control plane: finalize the whole session to a terminal status,
  * distinct from per-turn /turn-complete.
  */
-export interface RunFinalizeRequest {
+export interface RunFinalizeRequest extends SessionMoveReport {
   status: RunStatus;
   /** Stable UUID for the runner process finalizing this run. Omitted only by legacy runners. */
   leaseOwner?: string;
