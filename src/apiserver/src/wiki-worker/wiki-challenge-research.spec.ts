@@ -676,3 +676,66 @@ test('on the last round the re-ask about a retire\'s grounds takes no look and f
   assert.doesNotMatch(reasks[0]!, /a look \(\{"look"/u, 'a look is not among what it may answer with');
   assert.ok(!model.prompts.some((prompt) => prompt.includes('Your last answer was not taken')));
 });
+
+/**
+ * The fixtures case (production, method 5): a general testing lesson, anchored to a spec file that was deleted, retired because the
+ * file was, and held to after its re-ask; the second reader agreed. The second reading now carries the same principle.
+ */
+const FIXTURES = {
+  title: 'Adding recovery methods breaks stub-based test fixtures',
+  summary: 'When adding new service methods, test fixtures using stubs must include the new method to avoid errors during execution.',
+  reason: `Anchor re-verification on the repository's default branch at ${HEAD}: path src/pages/LegacyPanel.tsx is missing.`,
+  anchors: [{ path: 'src/pages/LegacyPanel.tsx', state: 'missing' as const }],
+};
+const FIXTURES_RETIRE = { verdict: 'retire', reason: 'The sole anchor, src/pages/LegacyPanel.tsx, was deleted. With no surviving file '
+  + 'demonstrating the failure, the entry no longer describes something in the repository.', evidence: [{ path: 'src/pages/LegacyPanel.tsx', quote: LEGACY_LINE }] };
+const READER_RULE = 'So object to a retire whose only grounds are that its files or example are gone, unless it shows the thing itself is gone or replaced';
+
+/** A second reader that follows what it is told: it objects to a retire whose reason shows only files gone, when told to. */
+function reader(prompt: string): unknown {
+  const { conclusion } = JSON.parse(prompt.split('\n\n')[2]!) as { conclusion: { verdict: string; reason: string } };
+  if (prompt.includes(READER_RULE) && conclusion.verdict === 'retire' && !/no references remain|no remaining use|replaced/u.test(conclusion.reason)) {
+    return { agree: false, objection: 'Only the file is gone: nothing shows that stubbed fixtures no longer need the new method.' };
+  }
+  return AGREE;
+}
+
+test('the second reader is told a missing file is no grounds to retire, objects to a gone-only retire the agent held to after its re-ask, and the agent ends keep or amend (the fixtures case)', async () => {
+  for (const mended of [
+    { verdict: 'keep', reason: 'Stubbed fixtures still fail on a method they lack; only the anchored file is gone, and its reference is repaired.',
+      evidence: [{ path: 'src/pages/LegacyPanel.tsx', quote: LEGACY_LINE }] },
+    { verdict: 'amend', reason: 'The lesson about stubbed fixtures still holds; the summary no longer leans on the deleted spec.',
+      summary: 'A test fixture that stubs a service must stub every method the code under test calls, new ones included.', evidence: [{ path: 'src/pages/LegacyPanel.tsx', quote: LEGACY_LINE }] },
+  ]) {
+    const model = agent((prompt) => (isSecond(prompt) ? reader(prompt) : partsOf(prompt).state.objection ? mended : FIXTURES_RETIRE));
+    const found = await researchWikiChallenge(challenge(FIXTURES), snapshot(), [], model.ask);
+    assert.equal(model.prompts.filter((prompt) => prompt.includes(GROUNDS)).length, 1, 'the retire was re-asked once, and held to');
+    const seconds = model.prompts.filter(isSecond);
+    assert.equal(seconds.length, 1, 'one second reading: it can object, not overrule');
+    assert.ok(seconds[0]!.endsWith('Answer with one JSON object and nothing else: {"agree": true} or {"agree": false, "objection": "<what is wrong or not shown, in one or two sentences>"}.'));
+    assert.match(seconds[0]!, /That the entry's files, its example or the bug it came from are gone does not make it untrue: a convention the code still follows, or a lesson about how a language, a tool, a library, the data or the tests behave, is worth keeping without them\. So object to a retire whose only grounds are that its files or example are gone, unless it shows the thing itself is gone or replaced, such as a removed feature with no remaining use or the file that replaced it\./u);
+    assert.match(seconds[0]!, /"conclusion":\{"verdict":"retire"/u, 'it read the retire the agent held to');
+    assert.equal(found.verdict, mended.verdict, found.rationale);
+    assert.equal(found.failed, undefined);
+    assert.match(found.objection!, /Only the file is gone/u);
+    assert.match(model.prompts.at(-1)!, /"objection":"Only the file is gone/u, 'the objection went back to the agent');
+  }
+});
+
+test('the second reader agrees to a retire that shows the feature itself is gone, and the retire stands (the terminal credential case)', async () => {
+  const FEATURE = { ...LIBRARY, title: 'The legacy panel waits 30 seconds for a slow server',
+    summary: 'LegacyPanel calls waitForSlowServer(30), so the terminal credential page hangs for half a minute.' };
+  const model = agent((prompt) => {
+    if (isSecond(prompt)) return reader(prompt);
+    if (!partsOf(prompt).state.looks) return { look: [{ search: 'LegacyPanel' }, { search: 'waitForSlowServer' }], why: 'Is anything of it left?' };
+    return { verdict: 'retire', reason: 'The terminal credential feature was removed with src/pages/LegacyPanel.tsx; no references remain: '
+      + 'neither LegacyPanel nor waitForSlowServer is a path or a declared name now.', evidence: [{ path: 'src/pages/LegacyPanel.tsx', quote: LEGACY_LINE }] };
+  });
+  const found = await researchWikiChallenge(challenge(FEATURE), snapshot(), [], model.ask);
+  const seconds = model.prompts.filter(isSecond);
+  assert.equal(seconds.length, 1);
+  assert.ok(seconds[0]!.includes(READER_RULE), 'it was told the same principle');
+  assert.equal(found.verdict, 'retire', found.rationale);
+  assert.equal(found.objection, undefined, 'the second reader agreed');
+  assert.equal(found.failed, undefined);
+});

@@ -1571,6 +1571,7 @@ describe('wiki contract', () => {
     expect(challenge.triage.ends).toMatch(/Nothing ends as an escalation\. A question is a pause/u);
     expect(challenge.triage.checks).toMatch(/^Facts and safety alone, never the judgment/u);
     expect(challenge.triage.secondReading).toMatch(/can object, never overrule/u);
+    expect(challenge.triage.secondReading).toMatch(/objects to a retire whose only grounds are that its files or example are gone/u);
     for (const key of ['max', 'method', 'roundsMax', 'looksPerRound', 'lookMaxChars', 'textMaxChars', 'roundsAfterReply', 'questionsMax',
       'answersMin', 'answersMax', 'failuresMax', 'answerMaxTokens', 'evidenceMaxChars'] as const) {
       expect(challenge.triage[key], key).toBe(WIKI_CHALLENGE_TRIAGE[key]);
