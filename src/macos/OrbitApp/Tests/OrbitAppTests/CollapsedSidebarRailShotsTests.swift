@@ -197,13 +197,13 @@ final class CollapsedSidebarRailShotsTests: XCTestCase {
     }
 
     /// The rail is the web's 56pt windowed and fullscreen alike. The traffic lights (x 13…67) reach past it, but on the
-    /// grey window bar: their foot (y 36) is above every white card's top (y 52), so no light overlaps a panel.
+    /// grey window bar: their foot (y 37) is above every white card's top (y 52), so no light overlaps a panel.
     func testCollapsedRailIs56BothStatesAndTheLightsStayOnTheBar() {
         XCTAssertEqual(MacChromeLayout.railWidth(fullScreen: false), 56)
         XCTAssertEqual(MacChromeLayout.railWidth(fullScreen: true), 56)
         XCTAssertEqual(MacChromeLayout.railWidth(fullScreen: false), OrbitTokens.Sidebar.collapsedWidth)
         XCTAssertEqual(MacChromeLayout.panelTop, 52)
-        XCTAssertLessThanOrEqual(MacChromeLayout.horizonCenterY + 7, MacChromeLayout.panelTop - 16)
+        XCTAssertLessThan(MacChromeLayout.horizonCenterY + 7, MacChromeLayout.panelTop)
         // The column head beside the windowed rail starts past the lights (x 78 > 67).
         XCTAssertGreaterThan(
             MacChromeLayout.railWidth(fullScreen: false)

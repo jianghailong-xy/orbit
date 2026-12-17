@@ -1266,7 +1266,8 @@ struct AgentPanes: View {
             .padding(.top, OrbitTokens.Space.sessionColGutter)
             .padding(.bottom, 8)
         }
-        .background(OrbitTokens.Palette.bgBase)
+        // Not into the top safe area: windowed, that is the titlebar's band, where the list's head now sits on the bar.
+        .background(OrbitTokens.Palette.bgBase, ignoresSafeAreaEdges: [])
     }
 
     /// `3 waiting` beside the workspace's name: every session here drawn with the waiting clock (board
