@@ -168,9 +168,15 @@ final class MacSidebarToggleTests: XCTestCase {
         XCTAssertEqual(settingsOpenWindowed.minX, openWindowed.minX, accuracy: 0.5)
         XCTAssertEqual(settingsOpenWindowed.minY, openWindowed.minY, accuracy: 0.5)
 
-        // 2. Fullscreen: open sidebar -> rail -> Settings, finishing every fullscreen transition
+        // Before/after collapse and reopen on the main workspace view
         app.selectedSection = .agents
-        try await pump(0.3)
+        try await pump(0.4)
+        let reopenedWindowed = try measureSingleToggle("windowed-reopened")
+        XCTAssertEqual(reopenedWindowed.minX, openWindowed.minX, accuracy: 0.5)
+        XCTAssertEqual(reopenedWindowed.minY, openWindowed.minY, accuracy: 0.5)
+        try saveShot("toggle-windowed-reopened", in: window)
+
+        // 2. Fullscreen: open sidebar -> rail -> Settings, finishing every fullscreen transition
 
         var simulatedFullScreen = false
         window.toggleFullScreen(nil)
@@ -215,6 +221,13 @@ final class MacSidebarToggleTests: XCTestCase {
         let settingsFS = try measureSingleToggle("fullscreen-settings")
         XCTAssertEqual(settingsFS.minX, openFS.minX, accuracy: 0.5)
         XCTAssertEqual(settingsFS.minY, openFS.minY, accuracy: 0.5)
+        try saveShot("toggle-fullscreen-settings", in: window)
+
+        print("MacSidebarToggleTests frames (fullscreen=\(simulatedFullScreen ? "simulated" : "real")): "
+              + "windowedOpen=\(openWindowed) windowedRail=\(railWindowed) "
+              + "windowedSettingsCollapsed=\(settingsCollapsedWindowed) windowedSettingsOpen=\(settingsOpenWindowed) "
+              + "windowedReopened=\(reopenedWindowed) "
+              + "fsOpen=\(openFS) fsRail=\(railFS) fsSettings=\(settingsFS)")
     }
 }
 #endif
