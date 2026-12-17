@@ -1356,16 +1356,17 @@ func (s *Server) loop() {
 	timer := time.NewTimer(time.Hour)
 	defer timer.Stop()
 	var (
-		readable    bool
-		coalesceAt  time.Time
-		lastDrain   time.Time
-		nextGate    time.Time
-		maintenance chan struct{}
-		nextSweep   = s.clk.now().Add(s.tune.sweepEvery)
-		keys        []string
-		flags       map[string]int
-		owedPings   []ping
-		owedBars    []uint64
+		readable     bool
+		coalesceAt   time.Time
+		lastDrain    time.Time
+		nextGate     time.Time
+		maintenance  chan struct{}
+		nextSweep    = s.clk.now().Add(s.tune.sweepEvery)
+		keys         []string
+		flags        map[string]int
+		inlineBudget int
+		owedPings    []ping
+		owedBars     []uint64
 	)
 	// Only one optional disk pass may run. Join it before Close releases the root and watcher.
 	defer func() {
@@ -1425,9 +1426,10 @@ func (s *Server) loop() {
 			// whose drain this was.
 			if len(keys) == 0 {
 				keys, flags = s.takeDirty()
+				inlineBudget = s.tune.inline
 			}
 			if maintenance == nil && len(keys) > 0 {
-				keys = s.refreshPass(keys, flags)
+				keys = s.refreshPass(keys, flags, &inlineBudget)
 			}
 			if len(keys) == 0 {
 				s.answer(owedPings, owedBars)
@@ -1505,7 +1507,7 @@ func (s *Server) loop() {
 			soon(nextGate)
 		}
 		if produce {
-			if asked {
+			if asked && len(keys) == 0 {
 				soon(lastDrain.Add(drainEvery))
 			}
 			if maintenance == nil && (more || len(keys) > 0) {

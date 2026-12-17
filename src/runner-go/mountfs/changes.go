@@ -626,8 +626,7 @@ func (s *Server) takeDirty() ([]string, map[string]int) {
 }
 
 // refreshPass publishes one chunk of watcher changes and returns the unprocessed suffix.
-func (s *Server) refreshPass(keys []string, flags map[string]int) []string {
-	budget := s.tune.inline
+func (s *Server) refreshPass(keys []string, flags map[string]int, budget *int) []string {
 	start := time.Now()
 	defer func() { s.stats.sample(&s.stats.refreshPass, time.Since(start)) }()
 	s.mu.Lock()
@@ -658,7 +657,7 @@ func (s *Server) refreshPass(keys []string, flags map[string]int) []string {
 			}
 		}
 		if held != nil {
-			s.refresh(held, pkey, comps, flags[key], b, &budget)
+			s.refresh(held, pkey, comps, flags[key], b, budget)
 		}
 		s.yieldView(b)
 	}
