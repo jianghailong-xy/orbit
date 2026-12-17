@@ -381,7 +381,8 @@ describe('the opened list', () => {
   });
 });
 
-// Ruling R1 (2026-11-21): a job's row in the opened list goes to its Job card. R3: a running job's row can stop it.
+// A job's row opens in place, like any row (2026-12-17, replacing R1's click-to-scroll); opened, it
+// offers its Job card. R3: a running job's row can stop it.
 // A failed job is no longer counted (E2, revised 2026-11-21): the person can do nothing about it.
 describe('a bg_run job in the opened list', () => {
   const JOBS = [
@@ -396,7 +397,7 @@ describe('a bg_run job in the opened list', () => {
     expect(one('.bg-tray-count .ct-failed')).toBeNull();
   });
 
-  it('scrolls to its Job card when tapped, and folds the list', () => {
+  it('opens in place when tapped, even with its Job card on the page, and Go to card scrolls there', () => {
     const cardEl = document.createElement('div');
     cardEl.dataset.bgJob = 'bgj_bad';
     const scrolled = vi.fn();
@@ -406,6 +407,9 @@ describe('a bg_run job in the opened list', () => {
       render(JOBS, SINCE, true);
       toggle();
       act(() => rowOf('bgj_bad').querySelector<HTMLElement>('.bg-shell-head')!.click());
+      expect(rowOf('bgj_bad').classList.contains('bg-shell-open')).toBe(true);
+      expect(scrolled).not.toHaveBeenCalled();
+      act(() => rowOf('bgj_bad').querySelector<HTMLElement>('.bg-shell-goto')!.click());
       expect(scrolled).toHaveBeenCalledWith({ block: 'center', behavior: 'smooth' });
       expect(one('.bg-tray-list'), 'the list folds').toBeNull();
     } finally {
@@ -413,11 +417,21 @@ describe('a bg_run job in the opened list', () => {
     }
   });
 
-  it('opens its details as before when its card is not on the page', () => {
+  it('opens without Go to card when its card is not on the page', () => {
     render(JOBS, SINCE, true);
     toggle();
     act(() => rowOf('bgj_bad').querySelector<HTMLElement>('.bg-shell-head')!.click());
     expect(rowOf('bgj_bad').classList.contains('bg-shell-open')).toBe(true);
+    expect(rowOf('bgj_bad').querySelector('.bg-shell-goto')).toBeNull();
+  });
+
+  it('closes again on a second tap', () => {
+    render(JOBS, SINCE, true);
+    toggle();
+    const head = () => rowOf('bgj_bad').querySelector<HTMLElement>('.bg-shell-head')!;
+    act(() => head().click());
+    act(() => head().click());
+    expect(rowOf('bgj_bad').classList.contains('bg-shell-open')).toBe(false);
   });
 
   // docs/mocks/web-tooltips-c ① and ③: the title's tip repeats the title, only when it is cut off, in the mono font.
