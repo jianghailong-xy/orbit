@@ -2755,7 +2755,9 @@ test('every entry of a page keeps its own check across the page and the report b
     return { ...anchor, state: 'verified', regionSha256: ANCHOR_REPO.regionOf(String(anchor.symbol ?? '')) };
   };
 
-  const which = worker(h);
+  // Each changed or missing verdict files a challenge (28 here); this case is about where the verdicts land, so the
+  // run triages none of them: investigating 28 against a model that answers `[]` outlasts the passes below.
+  const which = worker(h, { triageChallengesMax: 0 });
   await pass(h, which, async () => (await jobOf(h, fx.jobId)).state === 'succeeded', { checkAnchor: checkAnchorOf });
 
   const job = await jobOf(h, fx.jobId);
