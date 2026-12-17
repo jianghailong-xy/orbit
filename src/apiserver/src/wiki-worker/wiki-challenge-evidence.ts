@@ -1,4 +1,4 @@
-import { WIKI_CHALLENGE_TRIAGE, type WikiAnchor } from '@orbit/shared';
+import { WIKI_CHALLENGE_TRIAGE, WIKI_REPO_GREP, type WikiAnchor } from '@orbit/shared';
 import { wikiPlanIsSource } from './wiki-plan-repo';
 
 /**
@@ -10,6 +10,24 @@ import { wikiPlanIsSource } from './wiki-plan-repo';
 /** A change a diff names, as the runner answers it. */
 export interface RepoChange { path: string; from: string | null; status: string }
 
+/** What a content search asks (contract `repoOps.kindRuns.grep`): a text, fixed or an extended regular expression, under a path. */
+export interface RepoGrepQuery { pattern: string; regex?: boolean; path?: string }
+
+/**
+ * A content search's answer, as the runner gives it (contract `repoOps.grep`): the lines that hold the text, within its caps,
+ * how many files and lines it found as far as it went, and whether it went through every file. `sha` is what was read: the
+ * snapshot's commit, or on a folder the tree it is now, which may have moved past the snapshot.
+ */
+export interface RepoGrepAnswer {
+  sha: string;
+  hits: ReadonlyArray<{ path: string; line: number; text: string }>;
+  files: number;
+  matches: number;
+  complete: boolean;
+  /** Why the pattern could not be searched for: it is no regular expression the runner reads. */
+  invalid?: string;
+}
+
 /** The repository at the snapshot, as the run — or the read-only replay — reads it. */
 export interface ChallengeSnapshot {
   sha: string;
@@ -18,22 +36,35 @@ export interface ChallengeSnapshot {
   commits: readonly string[];
   /** Every file of the snapshot; a folder's with the hash of its content. */
   paths: ReadonlyMap<string, string | null>;
-  /** What each source file declares, from the snapshot's index. */
+  /** What each source file and each test file declares, from the snapshot's index (its symbols and its testSymbols). */
   symbols: Readonly<Record<string, readonly string[] | null>>;
   /** The names changed from one commit to another (to the snapshot's own when none is given). */
   diff(from: string, to?: string): Promise<RepoChange[]>;
   /** The whole text of files at a commit (the snapshot's own when none is given); null for one not there or not readable. */
   files(paths: string[], sha?: string): Promise<Record<string, string | null>>;
+  /**
+   * The lines of the files at the snapshot that hold a text (the runner's `grep`), or null when the search could not be made.
+   * Absent where the runner cannot search what files say (it does not declare wiki-repo-op-grep/v1): research then has no
+   * content search, and says so.
+   */
+  grep?(query: RepoGrepQuery): Promise<RepoGrepAnswer | null>;
 }
 
-/** A snapshot from the index a space keeps of it, and how this reader diffs and reads files. */
+/**
+ * A snapshot from the index a space keeps of it, and how this reader diffs, reads and searches files. What test files declare
+ * (`testSymbols`, index version 2) is searched by name beside what source files do: production (method 7, 2026-12-17) retired
+ * an entry because no search found TestEverySessionLoopThatCannotSteerRefusesOne, which a _test.go declares.
+ */
 export function challengeSnapshotOf(
   sha: string, source: 'git' | 'folder',
-  index: { files?: ReadonlyArray<{ path: string; hash?: string }> | null; commits?: readonly string[] | null; symbols?: ChallengeSnapshot['symbols'] | null },
-  read: Pick<ChallengeSnapshot, 'diff' | 'files'>,
+  index: {
+    files?: ReadonlyArray<{ path: string; hash?: string }> | null; commits?: readonly string[] | null;
+    symbols?: ChallengeSnapshot['symbols'] | null; testSymbols?: ChallengeSnapshot['symbols'] | null;
+  },
+  read: Pick<ChallengeSnapshot, 'diff' | 'files' | 'grep'>,
 ): ChallengeSnapshot {
   return { sha, source, commits: index.commits ?? [], paths: new Map((index.files ?? []).map((file) => [file.path, file.hash ?? null])),
-    symbols: index.symbols ?? {}, ...read };
+    symbols: { ...(index.testSymbols ?? {}), ...(index.symbols ?? {}) }, ...read };
 }
 
 /** How a text the model was shown stands: there now, there before its file went, or taken out or put in by a change. */
@@ -604,12 +635,14 @@ function rankedChanges(files: readonly RepoChange[], terms: Terms, anchored: rea
 
 /**
  * What the agent asks to see in one look (contract `reviewModes.challenge.triage.looks`): a file or a directory, whole, a
- * range of its lines, or as it was at an earlier commit; the paths and declared names that match a word; what became of a
- * path; or what a commit changed. Each is one of the operations the runner already answers.
+ * range of its lines, or as it was at an earlier commit; the paths and declared names that match a word; the lines of the
+ * files that hold a text (grep), under a path when one is named; what became of a path; or what a commit changed. Each is
+ * one of the operations the runner answers.
  */
 export type ChallengeLook =
   | { read: string; lines?: string; at?: string }
   | { search: string }
+  | { grep: string; regex?: boolean; in?: string }
   | { history: string }
   | { commit: string };
 
@@ -629,6 +662,11 @@ export function lookOf(value: unknown): ChallengeLook | null {
   }
   const search = text('search');
   if (search !== null) return { search };
+  const grep = text('grep');
+  if (grep !== null) {
+    const under = text('in') ?? text('path');
+    return { grep, ...(held.regex === true ? { regex: true } : {}), ...(under !== null ? { in: under.replace(/^\.?\/+/u, '').replace(/\/+$/u, '') } : {}) };
+  }
   const history = text('history');
   if (history !== null) return { history };
   const commit = text('commit');
@@ -731,7 +769,29 @@ export async function lookAt(repo: ChallengeRepo, look: ChallengeLook, about: Lo
     }
     return done(`Paths with "${look.search}": ${paths.length === 0 ? 'none' : paths.slice(0, 40).join(', ')}${paths.length > 40 ? ', …' : ''}\n`
       + `Declared names with "${look.search}": ${names.length === 0 ? 'none' : names.slice(0, 40).join(', ')}${names.length > 40 ? ', …' : ''}\n`
-      + '(A search finds paths and declared names, not what files say: read a file to see that.)');
+      + `(A search finds paths and declared names, not what files say: ${snapshot.grep ? 'a grep look searches what they say' : 'read a file to see that'}.)`);
+  }
+
+  if ('grep' in look) {
+    const what = `"${look.grep}"${look.regex ? ' (a regular expression)' : ''}${look.in ? ` under ${look.in}` : ''}`;
+    if (!snapshot.grep) return done('A content search is not available here: the runner that reads this repository cannot search what files say yet. Read the files instead.');
+    const found = await snapshot.grep({ pattern: look.grep, ...(look.regex ? { regex: true } : {}), ...(look.in ? { path: look.in } : {}) });
+    if (found === null) return done(`The content search for ${what} could not be made.`);
+    if (found.invalid) return done(`${what} is not a regular expression the search reads (${found.invalid}): search for a fixed text, or write it again.`);
+    const moved = snapshot.source === 'folder' && found.sha.toLowerCase() !== snapshot.sha.toLowerCase()
+      ? ' The folder has changed since its snapshot: these are its files as they are now.' : '';
+    if (found.hits.length === 0) return done(`No line of any file${look.in ? ` under ${look.in}` : ''} holds ${what}.${moved}`);
+    const head = `Lines that hold ${what}: ${found.matches} in ${found.files} file(s)${found.complete ? '' : ', and the search stopped there: more files have it'}`
+      + `; ${found.hits.length} shown, at most ${WIKI_REPO_GREP.fileHits} of a file (read a file for the rest).${moved}`;
+    // Only what fits is shown, and only what is shown can be quoted.
+    let body = '';
+    for (const hit of found.hits) {
+      const line = `\n${hit.path}:${hit.line}: ${hit.text}`;
+      if (head.length + body.length + line.length > max) break;
+      body += line;
+      shown.push({ path: hit.path, kind: 'current', text: hit.text });
+    }
+    return done(`${head}${body}`);
   }
 
   if ('history' in look) {
