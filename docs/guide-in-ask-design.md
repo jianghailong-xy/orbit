@@ -10,7 +10,8 @@ unchanged. The owner then decided two of §8's questions on 2026-12-18: the entr
 (Q8 = B), and the guide answers only on the server's configured DeepSeek key (Q1 = A). Later the same day the owner added: **a new account lands in the guide, and
 the guide walks it through onboarding**; **the guide needs no name of its own** (Q9: it is "the guide", with the ✦
 mark); and **every account has an Orbit Cloud runner as soon as it signs in**, so onboarding has no computer step;
-and **the guide takes a new account only as far as a created workspace** (§4.5, board 05).
+**the guide takes a new account only as far as a created workspace**; and **it has a model step, which the person
+can skip** (§4.5, board 05).
 
 **Revision 2 (2026-12-17).** Revision 1 was reviewed by Claude Fable 5.2 and Gemini 4 Carbon against the code
 (§9). This revision corrects what they found:
@@ -229,25 +230,32 @@ Instead:
 ### 4.5 First run: a new account lands in the guide
 
 Owner's direction (2026-12-18): when a new user signs in, they land on the guide's chat page, and the guide walks them
-through onboarding; it takes them only as far as a created workspace (board 05).
+through onboarding; it takes them only as far as a created workspace, and its first step is a model, which the person
+can skip (board 05).
 
 - **Who lands there.** An account with no workspace: where `/` opens Orbit Cloud's setup card today (`DefaultLanding`
-  in `App.tsx`), it opens `/guide`. Nothing new is stored. The admin's own first account right after `/setup` counts
-  too, and coming back before finishing lands there again.
-- **One step: a workspace.** The page is full width, not the side panel, and is the same conversation the ✦ panel
-  shows later. It holds the guide's welcome and Orbit Cloud's setup card inside the chat: clone from GitHub or a new
-  folder, a name, **Create workspace**. The card writes only on that button, pressed by the person; an answer can say
-  which option to choose but never changes the card.
+  in `App.tsx`), it opens `/guide`: at the model step, or at the workspace step if a model is already connected.
+  Nothing new is stored. The admin's own first account right after `/setup` counts too, and coming back before
+  finishing lands there again.
+- **Two steps, each a card inside the chat.** The page is full width, not the side panel, and is the same
+  conversation the ✦ panel shows later. A card writes only on its own button, pressed by the person; an answer can say
+  which option to choose but never changes a card.
+  1. **A model**: **Connect a model** (`ConnectModelDialog.tsx`): sign in on Orbit Cloud with a subscription, or add
+     an API key. Done when Orbit Cloud reports an engine signed in or a usable key is saved. **Skip for now** moves on;
+     the skipped step folds to one line that keeps Connect a model. The skip lasts for this walk-through only: coming
+     back before a workspace exists shows the model step again.
+  2. **A workspace**: Orbit Cloud's setup card: clone from GitHub or a new folder, a name, **Create workspace**.
 - **It ends on Create workspace.** The person lands in the new workspace, and `/` opens it from then on, as today. A
-  model and a first task are the workspace's own, as today: Orbit Cloud's "needs a model" notice with Connect a model,
-  and the composer. The getting-started conversation stays in the guide's history, and the ✦ button shows once where
-  the guide lives.
+  first task is the workspace's own, and so is a model if step 1 was skipped: Orbit Cloud's "needs a model" notice
+  with Connect a model, as today. The getting-started conversation stays in the guide's history, and the ✦ button
+  shows once where the guide lives.
 - **No computer step.** Every account has an Orbit Cloud runner from sign-in (owner, 2026-12-18; the managed runner,
   `MANAGED_RUNNER_LABEL`). The page shows its state in one line (Preparing, Ready, Asleep, or its failure with Retry,
-  from the managed runner's own display), never as a step. The setup card works while it is preparing, as today: the
-  folder is taken unchecked. The person's own computer is not a step either: Settings › Machines › Add a machine stays
-  where it is (today's welcome card steps, `RunnerRegisterGuide.tsx`), and the guide links there when asked.
-- **Fixed text.** The welcome is written in the product, not generated: first run costs no model call and works when
+  from the managed runner's own display), never as a step. While it is preparing, a key and a workspace can be set up
+  (the folder taken unchecked, as today); a sign-in waits until it is ready. The person's own computer is not a step
+  either: Settings › Machines › Add a machine stays where it is (today's welcome card steps,
+  `RunnerRegisterGuide.tsx`), and the guide links there when asked.
+- **Fixed text.** The welcome and the lines between steps are written in the product, not generated: first run costs no model call and works when
   the model is slow or failing. The model is called only when the person asks something (suggested questions, or the
   composer); that answer is an ordinary guide answer on the server's key, under stage 0's limit.
 - **Ways out.** **Skip setup** opens today's Orbit Cloud setup card; whether the skip is remembered is Q10. A server
@@ -255,8 +263,8 @@ through onboarding; it takes them only as far as a created workspace (board 05).
   on the guide.
 - **Native clients** keep their own setup cards until they get the guide (Q7).
 
-This replaces the earlier rule that setup stays on the welcome card with Ask beside it: the card is the one Orbit has,
-and the chat around it is new.
+This replaces the earlier rule that setup stays on the welcome card with Ask beside it: the cards are the ones Orbit
+has, and the chat around them is new.
 
 ### 4.6 Entrances
 
