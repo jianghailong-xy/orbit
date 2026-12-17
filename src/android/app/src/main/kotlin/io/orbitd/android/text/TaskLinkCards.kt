@@ -40,6 +40,13 @@ object TaskLinkPlacement {
         return TaskLinkRef(id, destination)
     }
 
+    /** The tasks an Orbit create wrote, from its receipt's links (`ToolReceiptLinks`): drawn under its "Create task" row
+     *  (docs/mocks/task-create-card, A). A link to another kind has no card here. */
+    fun created(links: List<String>): List<TaskLinkRef> = links.mapNotNull { link ->
+        if (!link.startsWith("orbit-task:")) return@mapNotNull null
+        ObjectId.canonical(link.substringAfter(':'))?.let { TaskLinkRef(it, link) }
+    }
+
     /** One thing a run of items is drawn as: an item as it was, a task card alone, or two or more task cards in a row as one list. */
     sealed interface Run<out T> {
         data class Item<T>(val item: T) : Run<T>

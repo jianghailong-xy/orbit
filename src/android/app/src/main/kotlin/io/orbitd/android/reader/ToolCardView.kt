@@ -36,10 +36,14 @@ import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import io.orbitd.android.R
 import io.orbitd.android.core.cards.ToolReceiptError
+import io.orbitd.android.core.cards.ToolReceiptLinks
 import io.orbitd.android.core.realtime.RunEvent
 import io.orbitd.android.core.realtime.Transcript
 import io.orbitd.android.text.LongTextDialog
 import io.orbitd.android.text.MarkdownText
+import io.orbitd.android.text.TaskLinkCard
+import io.orbitd.android.text.TaskLinkList
+import io.orbitd.android.text.TaskLinkPlacement
 import io.orbitd.android.text.TranscriptImage
 import io.orbitd.android.ui.LocalOrbitColors
 import kotlinx.serialization.json.JsonObject
@@ -110,8 +114,16 @@ internal fun ToolCardView(
     var manualOpen by rememberSaveable(row.key) { mutableStateOf<Boolean?>(null) }
     val expanded = manualOpen ?: (display.autoOpen && hasDetail)
     val isOpen = (expanded && hasDetail) || detailOnly
+    // What an Orbit create wrote, read off its receipt even while folded, so a clipped one is loaded whole.
+    val createCall = event.type == "tool_use" && toolName in ToolReceiptLinks.createTools
+    val created = remember(createCall, isError, resultText) {
+        if (createCall && !isError) TaskLinkPlacement.created(ToolReceiptLinks.written(resultText)) else emptyList()
+    }
     LaunchedEffect(row.key, isOpen) {
         if (isOpen && (shown.truncated || result?.truncated == true)) onLoadFull()
+    }
+    LaunchedEffect(row.key, createCall, result?.truncated) {
+        if (createCall && !isOpen && result?.truncated == true) onLoadFull()
     }
 
     val liveLine = if (taskKind != null && !isOpen && (taskRunning || result == null)) SubagentLiveLine.of(nested) else null
@@ -192,6 +204,10 @@ internal fun ToolCardView(
                     )
                 }
             }
+            // Under the row, lined up with its label: the 11dp caret, the 20dp icon and two 7dp gaps.
+            if (created.size > 1) {
+                TaskLinkList(created, open, Modifier.padding(start = 45.dp))
+            } else created.firstOrNull()?.let { TaskLinkCard(it, open, Modifier.padding(start = 45.dp)) }
             ownerChatWords(row)?.let { words ->
                 Column(
                     Modifier.fillMaxWidth().background(MaterialTheme.colorScheme.surfaceVariant, RoundedCornerShape(6.dp))
