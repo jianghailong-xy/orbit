@@ -739,7 +739,7 @@ private final class GuestPasteFocus {
 }
 #endif
 
-private struct GuestConversationPage: View {
+struct GuestConversationPage: View {
     @Environment(AppModel.self) private var app
     @Bindable var conversation: GuestConversationModel
     @FocusState private var composerFocused: Bool
