@@ -954,10 +954,27 @@ final class AppModel {
     /// colors) resolve against the device appearance only, so picking Light/Dark in Settings was
     /// stored and synced but never changed anything on screen.
     var preferredColorScheme: ColorScheme? {
-        switch user?.preferences?.theme {
+        switch theme {
         case "light": return .light
         case "dark": return .dark
         default: return nil
+        }
+    }
+
+    /// A theme picked but not yet answered by the server. The window follows it at once: waiting
+    /// for `updatePreferences` to return made a pick take a full round trip to show.
+    private var pendingTheme: String?
+
+    /// The theme on screen ("system" | "light" | "dark"): the pick in flight, else the account's.
+    var theme: String { pendingTheme ?? user?.preferences?.theme ?? "system" }
+
+    /// Show `value` now and save it to the account; a failed save puts the account's theme back.
+    func saveTheme(_ value: String) {
+        guard value != theme else { return }
+        pendingTheme = value
+        Task {
+            await savePreferences(UpdatePreferencesRequest(theme: value))
+            if pendingTheme == value { pendingTheme = nil }
         }
     }
 

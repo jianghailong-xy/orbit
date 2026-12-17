@@ -1654,7 +1654,7 @@ struct AccountFooter: View {
         HStack(spacing: 0) {
             OrbitMenu(side: .top, align: .leading, minWidth: 280, maxWidth: 280, itemMinHeight: 44) {
                 let profile = AccountMenuLogic.profile(user: model.user)
-                let theme = AccountMenuLogic.currentTheme(model.user?.preferences)
+                let theme = AccountMenuLogic.ThemeChoice(rawValue: model.theme) ?? .system
                 let runnerRows = model.agents?.runnerRows ?? []
                 let runners = runnerRows.isEmpty ? (model.runners?.runners ?? []) : runnerRows
                 let managedID = model.managedRunner?.display == nil ? nil : model.managedRunner?.status?.runnerId
@@ -1694,8 +1694,7 @@ struct AccountFooter: View {
                                 checked: option == theme,
                                 iconInLabel: true
                             ) {
-                                guard option != theme else { return }
-                                Task { await model.savePreferences(UpdatePreferencesRequest(theme: option.rawValue)) }
+                                model.saveTheme(option.rawValue)
                             }
                         }
                     }

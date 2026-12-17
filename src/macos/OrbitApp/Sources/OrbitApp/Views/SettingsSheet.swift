@@ -278,8 +278,7 @@ struct SettingsHomeView: View {
         // Changes apply the moment they are made, as settings do on iOS. The write is guarded
         // against the value the account already has, so seeding the picker never writes.
         .onChange(of: theme) { _, value in
-            guard (model.user?.preferences?.theme ?? "system") != value else { return }
-            Task { await model.savePreferences(UpdatePreferencesRequest(theme: value)) }
+            model.saveTheme(value)
         }
         .onAppear(perform: seed)
         // Each row's value is its own read, so they are asked for side by side. The Machines group's count
@@ -499,7 +498,7 @@ struct SettingsHomeView: View {
     private func seed() {
         guard !seeded else { return }
         seeded = true
-        theme = model.user?.preferences?.theme ?? "system"
+        theme = model.theme
     }
 }
 
