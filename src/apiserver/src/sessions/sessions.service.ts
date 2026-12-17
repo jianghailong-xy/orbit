@@ -1,6 +1,6 @@
 import { readSessionCoordinatorHandoffs } from '../projects/coordinator-handoff';
 import { CLEARED_RUN_FAILURE } from '../runner-api/run-failure-columns';
-import type { BackgroundJobStopResponse, BackgroundJobTailResponse, HelpAskMarker, SessionPermissionModeChangePage, SubagentRunStatus, SubagentRunUpdateResponse, SubagentRunView, SubagentSlotWait, WorkflowRunView } from '@orbit/shared';
+import type { BackgroundJobStopResponse, BackgroundJobTailResponse, GuestQueuedMessage, HelpAskMarker, SessionPermissionModeChangePage, SubagentRunStatus, SubagentRunUpdateResponse, SubagentRunView, SubagentSlotWait, WorkflowRunView } from '@orbit/shared';
 import { BG_JOB_STOPPED_BY_OWNER, BG_JOB_TAIL_MAX_BYTES, BG_OUTPUT_TAIL_V1, BG_OWNER_STOP_V1, newFolderPath } from '@orbit/shared';
 import { RunnerHints } from '../realtime/runner-hints';
 import { boundTailLines } from './background-job-tail';
@@ -6752,6 +6752,46 @@ export class SessionsService {
       ...phase,
       createdAt: session.createdAt,
     };
+  }
+
+  /** A guest's header (the guest door's reads and its stream's `head` frames): the shared header, and the messages
+   *  still waiting to be delivered (guestQueuedMessages). A public link's header has no queue. */
+  async guestHead(sessionId: string) {
+    const head = await this.sharedHead(sessionId);
+    return { ...head, queued: await this.guestQueuedMessages(sessionId) };
+  }
+
+  /**
+   * The messages a guest is shown waiting to be delivered (@orbit/shared GuestQueuedMessage): the owner's active queue
+   * (listQueuedTurns 'active', which lists an unclaimed session's opening too) narrowed to words somebody sent, each
+   * with who sent it. Left out: Orbit's own turns and another session's message (cards), a `!` command and a steer,
+   * a message held for its translation, one whose delivery failed or is unconfirmed — the owner's to settle — and any
+   * guest's message, which no other guest reads before it is delivered (the guest reads their own at /turns).
+   */
+  async guestQueuedMessages(sessionId: string): Promise<GuestQueuedMessage[]> {
+    const session = await this.prisma.session.findFirst({ where: { id: sessionId, deletedAt: null }, select: { ownerId: true } });
+    if (!session) throw linkNotFound();
+    const turns = (await this.listQueuedTurns(session.ownerId, sessionId, 'active')).filter(
+      (t) => t.kind === 'message' && !t.delivery && !t.authoredByOrbit && !t.sessionMessage && !t.sessionReplies
+        && (!t.translation || t.translation.state === 'DONE' || t.translation.state === 'SENT_AS_WRITTEN'),
+    );
+    if (turns.length === 0) return [];
+    const rows = await this.prisma.conversationTurn.findMany({
+      where: { sessionId, id: { in: turns.map((t) => t.turnId) } },
+      select: { id: true, externalSenderSource: true, externalSenderName: true },
+    });
+    const senders = new Map(rows.map((r) => [r.id, externalSenderOf(r)]));
+    return turns.filter((t) => senders.get(t.turnId)?.source !== 'ORBIT_GUEST').map((t) => {
+      const from = senders.get(t.turnId);
+      return {
+        turnId: t.turnId,
+        content: t.content,
+        createdAt: t.createdAt,
+        attachments: t.attachments,
+        ...(from ? { externalSender: from } : {}),
+        ...(t.translation ? { translation: { state: t.translation.state, from: t.translation.from, original: t.translation.original } } : {}),
+      };
+    });
   }
 
   /** getEventPage for a share link's session: an older page of the shared transcript

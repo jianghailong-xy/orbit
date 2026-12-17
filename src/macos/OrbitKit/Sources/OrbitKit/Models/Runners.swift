@@ -1023,6 +1023,20 @@ public struct PlanUsageRateLimitReset: Codable, Equatable, Sendable {
     public var isSupported: Bool { support == "SUPPORTED" }
 }
 
+/// An Antigravity quota read that ended without an answer (shared `PlanUsageReadError`): agy's own
+/// error, whether it reads as the machine not reaching Google, and when it was tried.
+public struct PlanUsageReadError: Codable, Equatable, Sendable {
+    public let message: String
+    public let network: Bool
+    public let at: String
+
+    public init(message: String, network: Bool, at: String) {
+        self.message = message
+        self.network = network
+        self.at = at
+    }
+}
+
 /// Antigravity's remaining quota for one weekly or 5-hour bucket.
 public struct PlanUsageBucket: Codable, Equatable, Sendable {
     public let id: String
@@ -1129,6 +1143,9 @@ public struct PlanUsageSnapshot: Codable, Equatable, Sendable {
     /// `codexAccountSnapshot`).
     public var accounts: [String: PlanUsageSnapshot]? = nil
     public let buckets: [PlanUsageBucket]?
+    /// Antigravity only: why the account's latest `/usage` read gave no buckets (shared
+    /// `PlanUsageReadError`). Never beside `buckets`; nil from older runners.
+    public var readError: PlanUsageReadError? = nil
 
     public init(provider: String? = nil, fiveHour: PlanUsageWindow? = nil,
                 sevenDay: PlanUsageWindow? = nil, sevenDayOpus: PlanUsageWindow? = nil,

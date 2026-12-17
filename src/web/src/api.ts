@@ -1,4 +1,5 @@
 import type {
+  GuestQueuedMessage,
   ApprovalInfo as SharedApprovalInfo,
   ApprovalTranslation,
   GuestPromptOptimizationRequest,
@@ -2074,12 +2075,14 @@ export const listGuestSessions = () => api<{ sessions: GuestSessionSummary[] }>(
 export const leaveGuestSession = (id: string) =>
   api<{ ok: true }>(`/guest-sessions/${encodeURIComponent(id)}/leave`, { method: 'POST' });
 
-/** What the guest door adds to the public page's reads: who shared it, and whether its agent waits on them. */
+/** What the guest door adds to the public page's reads: who shared it, whether its agent waits on them, and the
+ *  messages still waiting to be delivered (`queued`; absent from an older server). */
 export interface GuestSession extends SharedSession, GuestSessionLimits {
   ownerName: string;
   waitingOnOwner?: boolean;
+  queued?: GuestQueuedMessage[];
 }
-export type GuestSessionNow = SharedSessionNow & GuestSessionLimits & { waitingOnOwner?: boolean };
+export type GuestSessionNow = SharedSessionNow & GuestSessionLimits & { waitingOnOwner?: boolean; queued?: GuestQueuedMessage[] };
 
 const guestPath = (id: string) => `/guest-sessions/${encodeURIComponent(id)}`;
 /** The guest page's root: the header and the newest `limit` events, as a session link's page reads them. */

@@ -148,6 +148,9 @@ final class RunnerPageCopyParityTests: XCTestCase {
         ("RUNNER_ENGINE_NO_QUOTA_LIMIT", RunnerPageCopy.RUNNER_ENGINE_NO_QUOTA_LIMIT),
         ("RUNNER_ENGINE_COULDNT_CHECK", RunnerPageCopy.RUNNER_ENGINE_COULDNT_CHECK),
         ("RUNNER_ENGINE_NO_READING", RunnerPageCopy.RUNNER_ENGINE_NO_READING),
+        ("RUNNER_ENGINE_QUOTA_UNREAD", RunnerPageCopy.RUNNER_ENGINE_QUOTA_UNREAD),
+        ("RUNNER_ENGINE_QUOTA_NO_ANSWER", RunnerPageCopy.RUNNER_ENGINE_QUOTA_NO_ANSWER),
+        ("RUNNER_ENGINE_QUOTA_CHECK_NETWORK", RunnerPageCopy.RUNNER_ENGINE_QUOTA_CHECK_NETWORK),
         ("RUNNER_ENGINE_USES_API_KEYS", RunnerPageCopy.RUNNER_ENGINE_USES_API_KEYS),
         ("RUNNER_ENGINE_NO_PROVIDER_KEY", RunnerPageCopy.RUNNER_ENGINE_NO_PROVIDER_KEY),
         ("RUNNER_SIGN_IN", RunnerPageCopy.RUNNER_SIGN_IN),
@@ -321,6 +324,7 @@ final class RunnerPageCopyParityTests: XCTestCase {
     /// afterwards — so the whole sentence is compared, and not only the words around a value.
     private static let templates: [(name: String, rendered: String)] = [
         ("runnerOfflineLastSeen", RunnerPageCopy.runnerOfflineLastSeen(when: "${when}")),
+        ("runnerEngineQuotaTried", RunnerPageCopy.runnerEngineQuotaTried(when: "${when}")),
         ("runnerLocation", RunnerPageCopy.runnerLocation(place: "${place}")),
         ("runnerLocationViaProxy", RunnerPageCopy.runnerLocationViaProxy(place: "${place}")),
         ("runnerVersionTag", RunnerPageCopy.runnerVersionTag(version: "${version}")),

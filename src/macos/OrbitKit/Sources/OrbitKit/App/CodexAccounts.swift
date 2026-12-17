@@ -114,7 +114,7 @@ public enum CodexAccounts {
             || s.limitId != nil || s.limitName != nil || s.planType != nil
             || s.rateLimitReachedType != nil || s.credits != nil || s.rateLimits != nil
             || s.rateLimitReset != nil || s.fetchedAt != nil || s.buckets != nil
-            || s.planName != nil || s.includedUsage != nil
+            || s.planName != nil || s.includedUsage != nil || s.readError != nil
     }
 
     /// What an account is called where one is named: what the user called it — Default too, once

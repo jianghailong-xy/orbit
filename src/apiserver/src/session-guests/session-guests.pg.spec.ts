@@ -17,7 +17,11 @@
  *   (4) removing a guest, and a guest leaving, withdraw that guest's HELD turns — TRANSLATING and FAILED — and a
  *       translation that answers afterwards delivers nothing;
  *   (5) the guest's `DELETE /guest-sessions/:id/turns/:turnId` withdraws their own held message, TRANSLATING and
- *       FAILED, and another guest's DELETE of it is the guest door's 404.
+ *       FAILED, and another guest's DELETE of it is the guest door's 404;
+ *   (6) a session no runner has taken yet: the guest door lists the messages waiting to be delivered (`queued`) —
+ *       the owner's opening with its image, then the owner's next message — on the page and on the `events?after=`
+ *       read, leaves out a guest's message (theirs alone until delivered), a `!` command and Orbit's own turns, drops a
+ *       message once its echo is in the transcript, and the public link to the same session carries no queue.
  *
  *   bash scripts/run-pg-spec.sh src/apiserver/src/session-guests/session-guests.pg.spec.ts
  *
@@ -31,7 +35,7 @@ import { test } from 'node:test';
 import { setTimeout as sleep } from 'node:timers/promises';
 
 import { JwtService } from '@nestjs/jwt';
-import { toUuid, type GuestQueuedTurn } from '@orbit/shared';
+import { RunEventType, toUuid, type GuestQueuedTurn } from '@orbit/shared';
 import { type PrismaClient, RunnerStatus, SessionDispatchOrigin } from '@prisma/client';
 import { RunStatus } from '@orbit/shared';
 
@@ -42,6 +46,7 @@ import { GUEST_NO_ACCOUNT, GUEST_SESSION_NOT_SHARED, GUEST_TURN_ACTIVITY } from 
 import { turnStateOfWord } from '../sessions/session-turn-state';
 import { openStream, type HeldStream } from '../test-support/sse-client';
 import { WORD_SELECT, wordOf } from '../test-support/session-word';
+import { openingTurnId } from '../sessions/orbit-authored-turn';
 
 const URL = process.env.COORDINATOR_PG_URL;
 const RUN = randomUUID().slice(0, 8);
@@ -370,9 +375,9 @@ test('session guests: invite by email, a guest turn as ORBIT_GUEST, Shared with 
       }
     };
     /** A message sent while the translator fails: held, and waiting for Retry or Send as written. */
-    const held = async (path: string, bearer: string) => {
+    const held = async (path: string, bearer: string, content = original) => {
       translation = undefined;
-      const sent = ok(await api('POST', path, bearer, { clientTurnId: randomUUID(), content: original }), 'a held message');
+      const sent = ok(await api('POST', path, bearer, { clientTurnId: randomUUID(), content }), 'a held message');
       const id = toUuid(sent.json.turnId);
       assert.equal((await until(id, 'FAILED')).status, 'HELD');
       return id;
@@ -459,7 +464,8 @@ test('session guests: invite by email, a guest turn as ORBIT_GUEST, Shared with 
     // The guest's own Send as written is told after the stream's gathering window (250 ms): let it arrive first.
     await sleep(600);
     const quiet = signals(guestStream).length;
-    const ownersOwn = await held(`/sessions/${sessionId}/turns`, ownerLogin);
+    // In words of their own: the owner's, once sent, are the queue every guest is shown (the head's `queued`).
+    const ownersOwn = await held(`/sessions/${sessionId}/turns`, ownerLogin, '把注册页的按钮也修好');
     await refused(ownersOwn, guestLogin, 'turn not found', "the owner's message");
     for (const bearer of [guestLogin, otherLogin]) {
       assert.equal((await ownTurns(bearer)).some((turn) => turn.turnId === ownersOwn), false, "a guest reads the owner's held message");
@@ -602,5 +608,87 @@ test('session guests: invite by email, a guest turn as ORBIT_GUEST, Shared with 
       await db.conversationTurn.count({ where: { sessionId, status: { in: ['PENDING', 'IN_FLIGHT'] } } }), 0,
       'nothing was delivered to the runner',
     );
+  });
+
+  await t.test('(6) a session no runner has taken: the guest door lists what waits to be delivered, and the public link does not', async () => {
+    // Translation off again ((3) turned it on): a held message is not one waiting to be delivered.
+    await db.user.update({ where: { id: owner.id }, data: { preferences: {} } });
+    // Queued, never run: its opening exists only as the prompt on the row, with the image the owner sent beside it.
+    const sessionId = randomUUID();
+    await db.session.create({
+      data: {
+        id: sessionId, ownerId: owner.id, creatorId: owner.id, workspaceId, assignedRunnerId: runnerId,
+        title: 'a queued conversation', prompt: `why is this picture blank ${RUN}`,
+        provider: 'claude', providerBuiltin: true, model: 'claude-opus-4-1', permissionMode: 'acceptEdits',
+        dispatchOrigin: SessionDispatchOrigin.USER, turnState: turnStateOfWord(RunStatus.PENDING), numTurns: 0,
+        engineTurnActive: false,
+      },
+    });
+    const image = await db.attachment.create({
+      data: { ownerId: owner.id, sessionId, mimeType: 'image/png', sizeBytes: 3, data: Buffer.from('png') },
+      select: { id: true },
+    });
+    ok(await api('POST', `/sessions/${sessionId}/guests`, ownerLogin, { email: guest.email }), 'inviting');
+    const opening = openingTurnId(sessionId);
+
+    const page = ok(await api('GET', `/guest-sessions/${sessionId}`, guestLogin), 'the guest page');
+    assert.deepEqual(page.json.events, [], 'nothing is in the transcript yet');
+    assert.deepEqual(
+      page.json.queued.map((q: Record<string, unknown>) => ({
+        turnId: toUuid(q.turnId as string),
+        content: q.content,
+        attachments: (q.attachments as Array<{ id: string; mimeType: string }>).map((a) => ({ id: toUuid(a.id), mimeType: a.mimeType })),
+        externalSender: q.externalSender,
+      })),
+      [{ turnId: opening, content: `why is this picture blank ${RUN}`, attachments: [{ id: image.id, mimeType: 'image/png' }], externalSender: undefined }],
+      "the owner's opening waits, with its image and no outside sender",
+    );
+    assert.equal(
+      ok(await api('GET', `/guest-sessions/${sessionId}/attachments/${image.id}`, guestLogin), 'the queued image').text,
+      'png',
+      'the guest can open the image of a message still waiting',
+    );
+
+    // The owner's next message joins the queue; a guest's message, a `!` command and Orbit's own turn do not.
+    const clientTurnId = randomUUID();
+    ok(await api('POST', `/guest-sessions/${sessionId}/turns`, guestLogin, { clientTurnId, content: 'and the second one?' }), 'the guest turn');
+    await turnRow(sessionId, clientTurnId);
+    const [last] = await db.conversationTurn.findMany({ where: { sessionId }, orderBy: { seq: 'desc' }, take: 1, select: { seq: true } });
+    await db.conversationTurn.create({
+      data: { sessionId, clientTurnId: randomUUID(), seq: last!.seq + 1, kind: 'shell', content: `ls secret-${RUN}`, status: 'PENDING' },
+    });
+    await db.conversationTurn.create({
+      data: { sessionId, clientTurnId: `auto-retry:orbit:${randomUUID()}`, seq: last!.seq + 2, kind: 'message', content: `orbit-note-${RUN}`, status: 'PENDING' },
+    });
+    const ownersNext = await db.conversationTurn.create({
+      data: { sessionId, clientTurnId: randomUUID(), seq: last!.seq + 3, kind: 'message', content: `and the third ${RUN}`, status: 'PENDING' },
+    });
+    const following = ok(await api('GET', `/guest-sessions/${sessionId}/events?after=0`, guestLogin), 'the guest page following');
+    const listed = (json: { queued: Array<Record<string, unknown>> }) =>
+      json.queued.map((q) => ({ turnId: toUuid(q.turnId as string), content: q.content, externalSender: q.externalSender }));
+    const both = [
+      { turnId: opening, content: `why is this picture blank ${RUN}`, externalSender: undefined },
+      { turnId: ownersNext.id, content: `and the third ${RUN}`, externalSender: undefined },
+    ];
+    assert.deepEqual(listed(following.json), both, 'the follow read carries the same queue');
+    assert.deepEqual(listed(ok(await api('GET', `/guest-sessions/${sessionId}`, guestLogin), 'the guest page again').json), both);
+    assert.ok(!following.text.includes(`secret-${RUN}`) && !following.text.includes(`orbit-note-${RUN}`), 'no command and no Orbit turn');
+    assert.ok(!following.text.includes('and the second one?'), "a guest's message waiting is not listed to guests");
+    const own = ok(await api('GET', `/guest-sessions/${sessionId}/turns`, guestLogin), "the guest's own list");
+    assert.ok(own.text.includes('and the second one?'), 'the guest reads their own at /turns');
+
+    // Once the runner's echo of the opening is in the transcript, the opening leaves the queue.
+    await db.runEvent.create({ data: { sessionId, seq: 1, type: RunEventType.USER, turnId: opening, payload: { text: `why is this picture blank ${RUN}` } } });
+    const taken = ok(await api('GET', `/guest-sessions/${sessionId}/events?after=0`, guestLogin), 'after the echo');
+    assert.deepEqual(taken.json.events.map((e: { seq: number }) => e.seq), [1]);
+    assert.deepEqual(listed(taken.json), [both[1]], 'only what is still waiting');
+
+    // A public link shows no queue: not on its page, not on its follow read.
+    const link = ok(await api('POST', `/sessions/${sessionId}/share`, ownerLogin), 'sharing publicly');
+    for (const suffix of ['', '/events?after=0']) {
+      const reply = ok(await api('GET', `/shared/${link.json.shareToken}${suffix}`, ''), 'the public link');
+      assert.equal(reply.json.queued, undefined, `the public ${suffix || 'page'} has no queue`);
+      assert.ok(!reply.text.includes('and the second one?'), 'nor any queued words');
+    }
   });
 });

@@ -1386,6 +1386,7 @@ describe('wiki contract', () => {
     expect(triage).toBe(steps.findIndex(step => step.startsWith('anchors:')) + 1);
     const staleness = steps.findIndex(step => step.startsWith('stalenessSweep:'));
     expect(staleness).toBe(triage + 1);
+    expect(steps[staleness]).toMatch(/the second reading of reviewModes\.challenge\.triage \(the same investigation, researchWikiStaleness calling investigate\)/u);
     expect(steps.indexOf(docsStep!)).toBe(staleness + 1);
     expect(job.stalenessSweep.maxEntriesPerRun).toBe(WIKI_STALENESS_SWEEP.maxEntriesPerRun);
     expect(job.docs.rules).toEqual(WIKI_MAINTENANCE_DOCS_RULES);
@@ -1571,7 +1572,15 @@ describe('wiki contract', () => {
     expect(challenge.triage.ends).toMatch(/Nothing ends as an escalation\. A question is a pause/u);
     expect(challenge.triage.checks).toMatch(/^Facts and safety alone, never the judgment/u);
     expect(challenge.triage.secondReading).toMatch(/can object, never overrule/u);
-    expect(challenge.triage.secondReading).toMatch(/objects to a retire whose only grounds are that its files or example are gone/u);
+    expect(challenge.triage.secondReading).toMatch(/objects to a retire whose only grounds are that its files, its example or a function or name it mentions are gone/u);
+    // Method 7: a retire no live file backs is re-asked whatever its anchors, and a general rule is looked up where it is enforced.
+    expect(challenge.triage.method).toBe(7);
+    expect(challenge.triage.answers).toMatch(/A retire whose quotes are in what it was shown but none of them in a file that is there now or in the owner's answer \(one with no quote that was shown is refused as any answer first\) — whatever its anchors are/u);
+    expect(challenge.triage.answers).toMatch(/finds where that rule is enforced or followed today \(a census or spec asserting it\) before retiring/u);
+    expect(challenge.triage.secondReading).toMatch(/looked up where that rule is enforced or followed today/u);
+    // Method 7: only part gone is an amend, never a retire.
+    expect(challenge.triage.answers).toMatch(/a retire needs all of what the entry says to be gone: when only part of it is — one of several things it lists, one case of its rule — the agent amends it/u);
+    expect(challenge.triage.secondReading).toMatch(/it objects to a retire when only part of it is/u);
     for (const key of ['max', 'method', 'roundsMax', 'looksPerRound', 'lookMaxChars', 'textMaxChars', 'roundsAfterReply', 'questionsMax',
       'answersMin', 'answersMax', 'failuresMax', 'answerMaxTokens', 'evidenceMaxChars'] as const) {
       expect(challenge.triage[key], key).toBe(WIKI_CHALLENGE_TRIAGE[key]);
