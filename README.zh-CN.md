@@ -54,7 +54,7 @@ Orbit 面向已经在用编程智能体处理私有代码或内部系统的小�
 工作；由你审查 diff 并决定合并什么。worktree 能防止文件冲突，但它不是安全边界。
 
 **3. 访问私有基础设施。** 把运行器放在已经拥有代码仓库、内部 CLI、VPN 或集群访问权限的机器上。运行器
-向外轮询，高风险命令可以先以审批卡片的形式出现，再继续执行。运行器账户仍拥有你授予它的操作系统访问权限。
+向外连接，高风险命令可以先以审批卡片的形式出现，再继续执行。运行器账户仍拥有你授予它的操作系统访问权限。
 
 ## 功能导览
 
@@ -110,9 +110,10 @@ Orbit 面向已经在用编程智能体处理私有代码或内部系统的小�
    运行器也可以接手工作。一个运行器上的会话还可以调用另一个运行器上的子代理——从你的机器到 Orbit Cloud
    或反向，由服务器中转请求和结果（[详见下文](#%E5%A4%9A%E5%8F%B0%E6%9C%BA%E5%99%A8%E5%8D%8F%E5%90%8C%E5%AE%8C%E6%88%90%E4%B8%80%E9%A1%B9%E5%B7%A5%E4%BD%9C)）。
 3. **运行器启动一个执行框架**（Claude Code、Codex、OpenCode、Kimi 等），可选地放在它自己独立的 git
-   worktree 中。执行框架直接调用它的模型，并通过 `orbit mcp` 使用 Orbit 的工具来登记任务、更新 Wiki、
-   读写 Drive，以及向你请求决策。在 Orbit Cloud 运行器上开启 Drive 后，Drive 还会挂载为本地文件夹
-   `~/Drive`：智能体像读写任何其他文件一样读写你的文件，没有上传或下载步骤。
+   worktree 中。执行框架直接调用它的模型（使用某些账号池时经由服务器的模型网关），并通过 `orbit mcp`
+   使用 Orbit 的工具来登记任务、更新 Wiki、读写 Drive，以及向你请求决策。在 Orbit Cloud 运行器上开启
+   Drive 后，Drive 还会挂载为本地文件夹 `~/Drive`：智能体像读写任何其他文件一样读写你的文件，没有上传或
+   下载步骤。
 4. **你观察并决策。** 实录实时流向每一块屏幕。被权限模式拦下的命令会以审批卡片的形式等待，直到你允许或
    拒绝；你也可以中断或调整一次运行的方向。
 5. **记录留存。** 会话、任务结果和评论都留在服务器上，因此下一个会话——在任何运行器上——从计划继续，而
@@ -205,7 +206,7 @@ curl -fsSL http://localhost:2086/install.sh | bash
 
 ```bash
 orbit status
-orbit doctor   # Claude Code、Codex、Kimi Code 或 OpenCode 是否已安装并登录？
+orbit doctor   # 哪些引擎已安装并登录？
 ```
 
 在运行器上安装并认证至少一个受支持的运行时；Orbit 不会把引擎凭据搬到控制面。开启托管运行器后，每个账户
@@ -236,9 +237,9 @@ orbit doctor   # Claude Code、Codex、Kimi Code 或 OpenCode 是否已安装并
 | --- | --- |
 | 比聊天更持久的工作 | 持久的项目、任务列表、依赖关系、评论、可恢复的会话和可搜索的历史 |
 | 并行工作 | 可选的每会话 git worktree、diff 审查，以及明确的人工合并决定 |
-| 私有基础设施 | 向外轮询的运行器，部署在你选择开放的代码仓库、CLI、凭据、VPN 和内部网络旁边 |
+| 私有基础设施 | 向外连接的运行器，部署在你选择开放的代码仓库、CLI、凭据、VPN 和内部网络旁边 |
 | 人工控制 | 权限模式、实时审批卡片、状态、用量，以及中断或调整一次运行的能力 |
-| 多种运行时 | Claude Code、Codex、Kimi Code 和 OpenCode，以及配置过的兼容提供商 |
+| 多种运行时 | Claude Code、Codex、Kimi Code、Antigravity CLI、OpenCode、DeepSeek Harness、Cursor CLI、Grok Build 和 Pi，以及配置过的兼容提供商 |
 | 多块屏幕 | 响应式网页 UI，加上原生 macOS、iPhone/iPad 和 Android 客户端（[orbitd.io/download](https://orbitd.io/download)） |
 
 Orbit 负责协调和监督智能体；它不保证智能体在没有审查、审批或人工合并决定的情况下正确完成工作。
@@ -252,12 +253,12 @@ Orbit 负责协调和监督智能体；它不保证智能体在没有审查、�
 - **运行器：** 一个小型静态 Go CLI，注册机器、领取工作、驱动选定的本地运行时，并上报心跳、实录、审批和
   结果。
 - **执行框架：** 运行器为每个会话启动的编程智能体（Claude Code、Codex、OpenCode、Kimi 等）。它从运行器
-  直接调用自己的模型，并通过 `orbit mcp`（由运行器经 stdio 提供）使用 Orbit 的工具（任务、Wiki、
-  Drive、审批）。
+  直接调用自己的模型（使用某些账号池时经由服务器的模型网关），并通过 `orbit mcp`（由运行器经 stdio
+  提供）使用 Orbit 的工具（任务、Wiki、Drive、审批）。
 - **Orbit Cloud：** 可选的[托管运行器](docs/self-hosting.md#managed-runners)，默认关闭：每个账户一个容器
   （服务器主机上的 Docker，或 Kubernetes），空闲时休眠，像任何其他运行器一样连接服务器。
-- **客户端与网关：** Vite/React 网页端加上共享的 SwiftUI 客户端；在 Compose 部署中，nginx 以同一源地址
-  提供网页和 `/api`。
+- **客户端与网关：** Vite/React 网页端、macOS 和 iPhone/iPad 共用的 SwiftUI 客户端，以及 Android 客户端；在
+  Compose 部署中，nginx 以同一源地址提供网页、`/api` 和运行器链路。
 
 运行器向外连接；控制面无需对运行器的任何入站访问。这是一种网络拓扑，不是沙箱：智能体进程继承运行器
 OS 账户的权限。请使用最小权限账户、独立密钥、网络暴露前先上 HTTPS、异地备份和经过演练的恢复。接入敏感
@@ -307,8 +308,8 @@ OS 账户的权限。请使用最小权限账户、独立密钥、网络暴露�
 <details>
 <summary><strong>支持哪些智能体运行时？</strong></summary>
 
-Claude Code、Codex、Kimi Code 和 OpenCode。运行时必须在运行器上安装并认证；`orbit doctor` 是第一步诊断。
-不承诺各引擎之间的功能对齐。
+Claude Code、Codex、Kimi Code、Antigravity CLI、OpenCode、DeepSeek Harness、Cursor CLI、Grok Build 和 Pi。
+运行时必须在运行器上安装并认证；`orbit doctor` 是第一步诊断。不承诺各引擎之间的功能对齐。
 
 </details>
 
