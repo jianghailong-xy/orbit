@@ -527,6 +527,14 @@ struct AgentPanes: View {
         return view.isDrawnAsOpen ? "Nothing in this folder" : "No \(kind)sessions in this folder"
     }
     @State private var showSettings = false
+    #if os(iOS)
+    /// Needs you rows waiting on work that reached the branch without the owner's confirmation, by
+    /// session: those items, read from the project, drawn as their card under the row.
+    @State private var landedRows: [String: [ProjectOpenItemRow]] = [:]
+    /// The item an Accept from that card is on its way for, and the last refusal, by item.
+    @State private var acceptingLanded: String?
+    @State private var landedRefusals: [String: String] = [:]
+    #endif
     #if os(macOS)
     /// Rows picked with Shift/⌘-click, when more than one is (docs/mocks/session-multi-select-trash). One
     /// picked row is simply the open one (`selectedSessionID`); see `listSelection`.
@@ -1130,8 +1138,12 @@ struct AgentPanes: View {
             // here rather than through `Section(isExpanded:)`, whose disclosure only draws
             // in the sidebar list style.
             TitledListSection {
-                ForEach(folded.wrappedValue ? [] : section.sessions) {
-                    listRow($0, projects: projectRows, marks: projectMarks)
+                ForEach(folded.wrappedValue ? [] : section.sessions) { session in
+                    listRow(session, projects: projectRows, marks: projectMarks)
+                        .task(id: section.title == "Needs you" ? Self.landedItemIDs(session) : []) {
+                            await loadLanded(session, inNeedsYou: section.title == "Needs you")
+                        }
+                    ForEach(landedRows[session.id] ?? []) { row in landedCard(row, session: session) }
                 }
             } title: {
                 foldSectionHeader(section.title, folded: folded)
@@ -2036,6 +2048,60 @@ struct AgentPanes: View {
         .accessibilityAddTraits(.isHeader)
         .accessibilityHint(folded.wrappedValue ? shows : hides)
     }
+
+    #if os(iOS)
+    /// The ids of the items a Needs you row waits on that are drawn as the landed card.
+    private static func landedItemIDs(_ session: Session) -> [String] {
+        (session.ownerItems ?? []).filter { $0.kind == .landedWithoutConfirmation }.map(\.itemId)
+    }
+
+    /// Read the row's project for those items, so their card can be drawn under it. A row outside
+    /// Needs you, or waiting on none, draws none; a failed read leaves what was drawn, and the row
+    /// still says what it waits on.
+    private func loadLanded(_ session: Session, inNeedsYou: Bool) async {
+        let ids = Self.landedItemIDs(session)
+        guard inNeedsYou, !ids.isEmpty, let projectID = session.projectId else {
+            landedRows[session.id] = nil
+            return
+        }
+        guard let read = await app.landedItems(projectID: projectID) else { return }
+        landedRows[session.id] = read.filter { ids.contains($0.itemId) }
+    }
+
+    /// The landed card under its Needs you row: Accept here, or Chat about this in the conversation.
+    private func landedCard(_ row: ProjectOpenItemRow, session: Session) -> some View {
+        VStack(alignment: .leading, spacing: 6) {
+            LandedItemCard(row: row,
+                           sessionLink: ExceptionCards.landedSessionLink(row),
+                           canAccept: ExceptionCards.landedAcceptable(row),
+                           sending: acceptingLanded != nil,
+                           accept: { acceptLanded(row, session: session) },
+                           chat: {
+                               PlatformHaptics.tap()
+                               app.openSessionRow(session)
+                           })
+            if let refusal = landedRefusals[row.itemId] {
+                Text(refusal).font(.orbitLabel).foregroundStyle(.red)
+                    .fixedSize(horizontal: false, vertical: true)
+            }
+        }
+        .listRowInsets(EdgeInsets(top: 4, leading: 16, bottom: 10, trailing: 16))
+        .listRowBackground(Color.clear)
+        .listRowSeparator(.hidden)
+    }
+
+    private func acceptLanded(_ row: ProjectOpenItemRow, session: Session) {
+        guard acceptingLanded == nil, let projectID = session.projectId else { return }
+        PlatformHaptics.tap()
+        acceptingLanded = row.itemId
+        Task {
+            let refusal = await app.acceptLandedItem(projectID: projectID, row)
+            landedRefusals[row.itemId] = refusal
+            if refusal == nil { landedRows[session.id]?.removeAll { $0.itemId == row.itemId } }
+            acceptingLanded = nil
+        }
+    }
+    #endif
 
     /// The fold of a section that folds to its header (Pinned, Needs you); nil for one that doesn't.
     private func sectionFold(_ title: String) -> Binding<Bool>? {

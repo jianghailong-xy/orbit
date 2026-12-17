@@ -209,6 +209,14 @@ final class LandingObservationTests: XCTestCase {
         XCTAssertTrue(ExceptionCards.landedTitleParts("Something else")
             == (ExceptionCards.landedTitle, "Something else"))
 
+        // Where the landed card is drawn — the conversation, the project page, Needs you — and what it offers.
+        XCTAssertTrue(ExceptionCards.landedCardHere(landed))
+        XCTAssertTrue(ExceptionCards.landedCardHere(backfill))
+        XCTAssertFalse(ExceptionCards.landedCardHere(try observeFailing()), "an exception keeps its own card")
+        XCTAssertTrue(ExceptionCards.landedAcceptable(landed))
+        XCTAssertEqual(ExceptionCards.landedSessionLink(landed), ExceptionCards.openTaskSessionLink(landed))
+        XCTAssertNil(ExceptionCards.landedSessionLink(backfill), "the deploy-time item names no session")
+
         // It is in the owner's group, so the conversation draws a card for it.
         let items = ProjectOpenItemsView(needsYou: [landed, backfill])
         XCTAssertEqual(ExceptionCards.cards(items).map(\.itemId), [landed.itemId, backfill.itemId])

@@ -5816,18 +5816,15 @@ private struct OwnerItemCardView: View {
     /// the compact receipt below says so.
     private func landedRow(_ standing: OwnerItemStanding) -> ProjectOpenItemRow? {
         guard !isPause, shownReceipt == nil, case .open(let row) = standing,
-              row.kind == .landedWithoutConfirmation, !ExceptionCards.fixing(row) else { return nil }
+              ExceptionCards.landedCardHere(row) else { return nil }
         return row
     }
 
     var body: some View {
         if let landed = landedRow(standing) {
             LandedItemCard(row: landed,
-                           sessionLink: ExceptionCards.presses(landed, mergeCard: console.mergeCardPromotionID)
-                               .contains { $0.action == .openTaskSession }
-                               ? ExceptionCards.openTaskSessionLink(landed) : nil,
-                           canAccept: ExceptionCards.presses(landed, mergeCard: console.mergeCardPromotionID)
-                               .contains { $0.action == .accept } && ExceptionCards.addressed(landed, .accept),
+                           sessionLink: ExceptionCards.landedSessionLink(landed),
+                           canAccept: ExceptionCards.landedAcceptable(landed),
                            sending: sending,
                            accept: { accept(landed) },
                            chat: {

@@ -1042,6 +1042,22 @@ public enum ExceptionCards {
         return kind == .landedWithoutConfirmation ? landedTitle : escalatedTitle
     }
 
+    /// Whether a row is drawn as the landed card (the browser's `LandedItemCard`): work that reached
+    /// the branch without the owner's confirmation, theirs, with no repair task on it.
+    public static func landedCardHere(_ row: ProjectOpenItemRow) -> Bool {
+        row.kind == .landedWithoutConfirmation && row.assignee == .owner && !fixing(row)
+    }
+
+    /// Where the landed card's `Open task session` link goes, or nil when the row offers no session.
+    public static func landedSessionLink(_ row: ProjectOpenItemRow) -> URL? {
+        presses(row).contains { $0.action == .openTaskSession } ? openTaskSessionLink(row) : nil
+    }
+
+    /// Whether the landed card draws Accept: the server listed it and the row carries its address.
+    public static func landedAcceptable(_ row: ProjectOpenItemRow) -> Bool {
+        presses(row).contains { $0.action == .accept } && addressed(row, .accept)
+    }
+
     /// A `LANDED_WITHOUT_CONFIRMATION` title — `Reached <branch> without your confirmation: <work>` —
     /// as its card's two lines: the status, and the work it is about. A title that does not read
     /// that way keeps whole as the heading under the kind word. The browser's `landedTitleParts`.

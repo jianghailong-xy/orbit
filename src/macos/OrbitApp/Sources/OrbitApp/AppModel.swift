@@ -3285,6 +3285,26 @@ final class AppModel {
         push(.console(sessionID: s.id, origin: .list))
     }
 
+    /// The owner's open items of one project that the Needs you list draws as the landed card
+    /// (`ExceptionCards.landedCardHere`), or nil when the read failed: the row above still says it.
+    func landedItems(projectID: String) async -> [ProjectOpenItemRow]? {
+        guard let api, let items = try? await api.projectOpenItems(projectID: projectID) else { return nil }
+        return items.needsYou.filter(ExceptionCards.landedCardHere)
+    }
+
+    /// Accept (§10.8) from the Needs you list's card. Nil when the door took it — the session list is
+    /// re-read so the row stops waiting — otherwise the card's refusal headline over the server's words.
+    func acceptLandedItem(projectID: String, _ row: ProjectOpenItemRow) async -> String? {
+        guard let api else { return nil }
+        do {
+            try await api.acceptOpenItem(projectID: projectID, itemID: row.itemId)
+            _ = await loadSessions()
+            return nil
+        } catch {
+            return "\(ExceptionCards.notAccepted) — \(APIClient.failureReason(error))."
+        }
+    }
+
     /// Point the console a row is about to open at the card the row says it is waiting on, if it is
     /// waiting on one. Read off the LIST's own snapshot — the same rows the row's line was derived
     /// from — and a no-op for a conversation waiting on nothing: the console's own read of the item
