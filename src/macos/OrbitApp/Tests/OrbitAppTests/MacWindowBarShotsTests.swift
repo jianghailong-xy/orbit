@@ -128,125 +128,11 @@ final class MacWindowBarShotsTests: XCTestCase {
     // MARK: finding a head in the picture
 
     /// With no accessibility client attached, SwiftUI builds no accessibility tree under the hosting view (it answers
-    /// no children), so a head that `elements(named:)` cannot find is found in the window's picture instead: the text's
-    /// ink on the bar, placed against the same text drawn alone in the same font, colours and appearance, gives the
-    /// text's own frame (what its accessibility frame would be).
-    private struct Picture {
-        let rep: NSBitmapImageRep
-        let scale: CGFloat
-
-        init(_ rep: NSBitmapImageRep, pointWidth: CGFloat) {
-            self.rep = rep
-            scale = CGFloat(rep.pixelsWide) / pointWidth
-        }
-
-        func rgb(_ x: Int, _ y: Int) -> (CGFloat, CGFloat, CGFloat) {
-            guard let c = rep.colorAt(x: x, y: y)?.usingColorSpace(.deviceRGB) else { return (0, 0, 0) }
-            return (c.redComponent, c.greenComponent, c.blueComponent)
-        }
-
-        /// Groups of columns holding text-coloured ink (far from `background`, not the machine's green dot) in the
-        /// rows `top..<bottom` (points, top-down), split where 12pt pass without ink, as point rects.
-        func inkRuns(top: CGFloat, bottom: CGFloat, background: (CGFloat, CGFloat, CGFloat)) -> [CGRect] {
-            let y0 = max(0, Int(top * scale)), y1 = min(rep.pixelsHigh, Int(bottom * scale))
-            var runs: [CGRect] = []
-            var current: (minX: Int, maxX: Int, minY: Int, maxY: Int)?
-            var lastInk = Int.min
-            let gap = Int(12 * scale)
-            func close() {
-                if let c = current {
-                    runs.append(CGRect(x: CGFloat(c.minX) / scale, y: CGFloat(c.minY) / scale,
-                                       width: CGFloat(c.maxX - c.minX + 1) / scale,
-                                       height: CGFloat(c.maxY - c.minY + 1) / scale))
-                }
-                current = nil
-            }
-            for x in 0..<rep.pixelsWide {
-                var colMin = Int.max, colMax = Int.min
-                for y in y0..<y1 {
-                    let (r, g, b) = rgb(x, y)
-                    if g - max(r, b) > 0.1 { continue }   // the green dot beside the workspace's name
-                    let contrast = max(abs(r - background.0), abs(g - background.1), abs(b - background.2))
-                    if contrast > 0.55 { colMin = min(colMin, y); colMax = max(colMax, y) }
-                }
-                guard colMin <= colMax else { continue }
-                if current != nil, x - lastInk > gap { close() }
-                if var c = current {
-                    c.maxX = x; c.minY = min(c.minY, colMin); c.maxY = max(c.maxY, colMax)
-                    current = c
-                } else {
-                    current = (x, x, colMin, colMax)
-                }
-                lastInk = x
-            }
-            close()
-            return runs
-        }
-    }
-
-    /// `text` in the heads' font and colour, alone on the bar's canvas: its frame size and where its ink sits in it.
-    private func reference(_ text: String, dark: Bool) throws -> (size: CGSize, ink: CGRect) {
-        let margin: CGFloat = 10
-        let host = NSHostingView(rootView: Text(text)
-            .font(.orbitHeader)
-            .foregroundStyle(OrbitTokens.Palette.text1)
-            .lineLimit(1)
-            .fixedSize()
-            .padding(margin)
-            .background(OrbitTokens.Palette.canvas))
-        let size = host.fittingSize
-        host.frame = NSRect(origin: .zero, size: size)
-        let window = NSWindow(contentRect: host.frame, styleMask: [.borderless], backing: .buffered, defer: false)
-        window.isReleasedWhenClosed = false
-        window.appearance = NSAppearance(named: dark ? .darkAqua : .aqua)
-        window.contentView = host
-        host.layoutSubtreeIfNeeded()
-        let rep = try XCTUnwrap(host.bitmapImageRepForCachingDisplay(in: host.bounds))
-        host.cacheDisplay(in: host.bounds, to: rep)
-        let picture = Picture(rep, pointWidth: size.width)
-        let ink = try XCTUnwrap(picture.inkRuns(top: 0, bottom: size.height, background: picture.rgb(0, 0)).first,
-                                "no ink drawing \(text)")
-        return (CGSize(width: size.width - 2 * margin, height: size.height - 2 * margin),
-                ink.offsetBy(dx: -margin, dy: -margin))
-    }
-
-    /// The window frame of the head text `text` on the bar, found by its ink in `picture`.
-    private func head(_ text: String, in picture: Picture, windowWidth: CGFloat, dark: Bool) throws -> CGRect? {
-        let ref = try reference(text, dark: dark)
-        let bar = picture.rgb(Int(windowWidth / 2 * picture.scale), Int(10 * picture.scale))
-        let runs = picture.inkRuns(top: 8, bottom: MacChromeLayout.panelTop, background: bar)
-        guard let run = runs.filter({ abs($0.width - ref.ink.width) < 3 && abs($0.height - ref.ink.height) < 3 })
-            .min(by: { abs($0.width - ref.ink.width) < abs($1.width - ref.ink.width) }) else { return nil }
-        let minY = ((run.minY - ref.ink.minY) + (run.maxY - ref.ink.maxY)) / 2
-        return CGRect(x: run.minX - ref.ink.minX, y: minY, width: ref.size.width, height: ref.size.height)
-    }
-
-    /// The window's picture with the real traffic lights in it: `cacheDisplay` of the frame view leaves the titlebar's
-    /// buttons out, so each button draws itself and is laid over the picture at its own frame. Done after the heads are
-    /// found, so the lights never count as a head's ink.
-    private func drawLights(of window: NSWindow, into rep: NSBitmapImageRep) {
-        guard let context = NSGraphicsContext(bitmapImageRep: rep) else { return }
-        NSGraphicsContext.saveGraphicsState()
-        NSGraphicsContext.current = context
-        defer { NSGraphicsContext.restoreGraphicsState() }
-        for type in [NSWindow.ButtonType.closeButton, .miniaturizeButton, .zoomButton] {
-            guard let button = window.standardWindowButton(type), !button.isHidden, button.window != nil,
-                  let buttonRep = button.bitmapImageRepForCachingDisplay(in: button.bounds) else { continue }
-            button.cacheDisplay(in: button.bounds, to: buttonRep)
-            let image = NSImage(size: button.bounds.size)
-            image.addRepresentation(buttonRep)
-            // The frame view's picture is in its own bottom-up points, as the window's coordinates are.
-            image.draw(in: button.convert(button.bounds, to: nil), from: .zero, operation: .sourceOver, fraction: 1)
-        }
-    }
-
-    /// The traffic lights' window top-down frames.
-    private func lights(in window: NSWindow) -> [CGRect] {
-        [NSWindow.ButtonType.closeButton, .miniaturizeButton, .zoomButton].compactMap { type in
-            guard let button = window.standardWindowButton(type), !button.isHidden, button.window != nil else { return nil }
-            let r = button.convert(button.bounds, to: nil)   // window coordinates, bottom-up
-            return CGRect(x: r.minX, y: window.frame.height - r.maxY, width: r.width, height: r.height)
-        }
+    /// no children), so a head that `elements(named:)` cannot find is found in the window's picture instead
+    /// (`windowBarHead`, WindowBarInk.swift): the text's ink on the bar, placed against the same text drawn alone in
+    /// the heads' font and colour.
+    private func head(_ text: String, in picture: WindowBarPicture, windowWidth: CGFloat, dark: Bool) throws -> CGRect? {
+        windowBarHead(try windowBarReference(text, dark: dark), in: picture, windowWidth: windowWidth)?.frame
     }
 
     private func pump(_ seconds: Double) async throws {
@@ -326,18 +212,18 @@ final class MacWindowBarShotsTests: XCTestCase {
         var listHead = listHeads.max { $0.minX < $1.minX }
         var chatHead = elements(named: "Session settings", in: window).first
         let newSession = elements(named: "New session", in: window).first
-        let lightFrames = lights(in: window)
+        let lightFrames = windowBarLights(in: window)
         // No accessibility tree (no accessibility client attached): find the two head texts in the picture.
         var foundBy = "accessibility"
         if listHead == nil || chatHead == nil {
             foundBy = "picture"
-            let picture = Picture(rep, pointWidth: frame.bounds.width)
+            let picture = WindowBarPicture(rep, pointWidth: frame.bounds.width)
             if listHead == nil { listHead = try head("orbit-ws01", in: picture, windowWidth: frame.bounds.width, dark: dark) }
             if chatHead == nil {
                 chatHead = try head("Session prep time on orbit-ws02", in: picture, windowWidth: frame.bounds.width, dark: dark)
             }
         }
-        drawLights(of: window, into: rep)
+        windowBarDrawLights(of: window, into: rep)
         let png = try XCTUnwrap(rep.representation(using: .png, properties: [:]))
         try png.write(to: outDir.appendingPathComponent("\(name).png"))
         var report = "\(name) (heads found by \(foundBy)): listHead=\(listHead.map { "\($0)" } ?? "nil") chatHead=\(chatHead.map { "\($0)" } ?? "nil")"
