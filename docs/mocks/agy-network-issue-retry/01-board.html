@@ -88,10 +88,10 @@
       <li><b>合并重复（B）</b>：同一轮里紧挨着的同一句错误只出一张卡，带 ×N。三端各做（web Transcript、iOS/macOS TranscriptReducer、Android TranscriptRows）。这一条对所有可重试错误都生效，不只这句。</li>
       <li><b>专用文案（B）</b>：三端 AutoRetryCard 各加一个分支 + 测试。</li>
     </ol>
-    <p style="margin:14px 0 6px"><b>待定</b></p>
+    <p style="margin:14px 0 6px"><b>已定（2026-12-17）</b></p>
     <ul>
-      <li>做 A 还是 B？我建议 B：A 会叠出三张卡，而且说成「API 答不上来」，用户会去怪 Google 而不是查自己的代理。</li>
-      <li>B 的卡上还留着「Or another model: Other model…」。换别的 Gemini 模型还是走同一条网，但换到 Claude / Codex 会绕开它，所以我保留了；12-04 的 Connection dropped 卡把它去掉了。要不要对齐？</li>
+      <li>做 B：A 会叠出三张卡，而且说成「API 答不上来」，用户会去怪 Google 而不是查自己的代理。</li>
+      <li>「Or another model」<b>去掉</b>，和 Connection dropped 卡一致。截图 ④⑤ 里还留着它，是原型的样子：那一行换的是同一个引擎的下一个模型（另一个 Gemini），走的还是同一条网，换不到 Claude / Codex。</li>
     </ul>
     <p style="margin:14px 0 6px"><b>这次不做，但要你知道</b></p>
     <ul class="b-muted">
