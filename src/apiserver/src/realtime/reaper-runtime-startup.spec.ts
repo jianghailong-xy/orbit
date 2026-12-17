@@ -13,7 +13,8 @@ function runningSession(overrides: Record<string, unknown> = {}) {
     provider: AgentProvider.OPENCODE,
     runtimeSessionId: null,
     claudeSessionId: null,
-    lastTurnAt: new Date(Date.now() - 3 * 60_000),
+    // Past OpenCode's 6 minutes, and so past every other dynamic engine's 2.
+    lastTurnAt: new Date(Date.now() - 7 * 60_000),
     cancelRequestedAt: null,
     endReason: null,
     task: null,
@@ -28,6 +29,8 @@ test('reaper applies the startup watchdog to OpenCode sessions', async () => {
     session: { findMany: async () => [runningSession()] },
     // No runner restart cut any of these turns (runtime-startup-clock.ts).
     runEvent: { findMany: async () => [] },
+    // No turn of work on record: the watchdog counts from lastTurnAt, as before the checkout clock.
+    conversationTurn: { findFirst: async () => null },
   } as never;
   const service = new ReaperService(prisma, {} as never);
   const finalized: unknown[][] = [];
@@ -73,6 +76,8 @@ test('reaper leaves initialized OpenCode and uninitialized Claude sessions alone
     },
     // No runner restart cut any of these turns (runtime-startup-clock.ts).
     runEvent: { findMany: async () => [] },
+    // No turn of work on record: the watchdog counts from lastTurnAt, as before the checkout clock.
+    conversationTurn: { findFirst: async () => null },
   } as never;
   const service = new ReaperService(prisma, {} as never);
   const finalized: unknown[][] = [];
@@ -105,6 +110,8 @@ test('reaper applies the startup watchdog to Antigravity sessions that never rep
     },
     // No runner restart cut any of these turns (runtime-startup-clock.ts).
     runEvent: { findMany: async () => [] },
+    // No turn of work on record: the watchdog counts from lastTurnAt, as before the checkout clock.
+    conversationTurn: { findFirst: async () => null },
   } as never;
   const service = new ReaperService(prisma, {} as never);
   const finalized: unknown[][] = [];
