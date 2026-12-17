@@ -151,7 +151,7 @@ export const WIKI_CHALLENGE_TRIAGE = {
   /** What an investigation ends in: keep, amend with the exact new text, or retire. A question is a pause, not an end. */
   verdicts: ['keep', 'amend', 'retire'],
   /** How research asks and what it holds an answer to; research of another method is asked once more. Raise it when either changes. */
-  method: 6,
+  method: 7,
   /** The agent's rounds of reading before it must conclude from what it has. */
   roundsMax: 6,
   /** What one round may ask to look at. */
