@@ -68,18 +68,13 @@ struct SessionSettingsColumn: View {
                 Divider()
             }
             // One model per session: switching conversations reads the new one's settings afresh.
-            Group {
-                if let api {
-                    SessionSettingsColumnBody(sessionID: sessionID, api: api).id(sessionID)
-                } else if let baseURL = app.baseURL {
-                    SessionSettingsColumnBody(sessionID: sessionID,
-                                              api: APIClient(baseURL: baseURL, tokenStore: app.tokenStore))
-                        .id(sessionID)
-                }
+            if let api {
+                SessionSettingsColumnBody(sessionID: sessionID, api: api).id(sessionID)
+            } else if let baseURL = app.baseURL {
+                SessionSettingsColumnBody(sessionID: sessionID,
+                                          api: APIClient(baseURL: baseURL, tokenStore: app.tokenStore))
+                    .id(sessionID)
             }
-            // The grouped form's fill reaches past its top into the window bar's band, over the head standing there:
-            // kept to the card.
-            .clipped()
         }
     }
 

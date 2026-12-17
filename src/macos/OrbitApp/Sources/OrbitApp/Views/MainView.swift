@@ -1301,6 +1301,11 @@ private struct MacWindowBarHead: ViewModifier {
             // Behind the head's content: lets its controls hear clicks through the title bar, and its empty space
             // still move the window (`MacWindowBarDragView`).
             .background(MacWindowBarDragArea())
+            // A scroll view or form below the head reaches up under the window bar on macOS, and as the later sibling
+            // it would draw over the head and take its clicks: the head stands in front, on the bar's own grey, so
+            // nothing scrolled up under it shows through.
+            .background(OrbitTokens.Palette.canvas, ignoresSafeAreaEdges: [])
+            .zIndex(1)
             .preference(key: MacWindowBarHeadKey.self, value: true)
     }
 }
@@ -1412,7 +1417,8 @@ extension View {
     /// never scroll under the head on the bar.
     func macWindowBarHeadAbove<Head: View>(@ViewBuilder _ head: () -> Head) -> some View {
         VStack(spacing: 0) {
-            head()
+            // In front of the scroll view, which reaches up under the bar (see `MacWindowBarHead`).
+            head().zIndex(1)
             self
         }
     }

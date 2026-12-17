@@ -66,9 +66,9 @@ final class MacPagePanelTopReachWiringTests: XCTestCase {
             "MacPagePanel must clear toolbar backdrop and top scroll-edge pockets on the detail column"
         )
         XCTAssertTrue(
-            panelBody.contains(".padding(.top, panelInset)")
+            panelBody.contains(".padding(.top, MacChromeLayout.windowBarTop)")
                 && panelBody.contains(".padding(.leading, leadingInset)"),
-            "MacPagePanel keeps 8pt top/trailing/bottom bezel and glides leading 0 <-> 8pt"
+            "MacPagePanel keeps the window bar's fixed 8pt top, its trailing/bottom bezel, and glides leading 0 <-> 8pt"
         )
         XCTAssertTrue(
             panelBody.contains("(!sidebarVisible && !macWindowFullScreen && section == .agents)")
@@ -178,6 +178,8 @@ final class MacPagePanelTopReachWiringTests: XCTestCase {
         let mainSource = try repoSource(views + "MainView.swift")
         let headModifier = try slice(mainSource, from: "private struct MacWindowBarHead: ViewModifier {",
                                      to: "private struct MacWindowBarColumn: ViewModifier {")
+        XCTAssertTrue(headModifier.contains(".zIndex(1)"),
+                      "a head on the window bar stands in front of the scroll view that reaches up under it")
         XCTAssertTrue(headModifier.contains(".background(MacWindowBarDragArea())")
                           && headModifier.contains("NSClassFromString(\"NSTitlebarContainerView\")"),
                       "a head on the window bar hears its clicks through the title bar")
@@ -282,7 +284,7 @@ final class MacPagePanelTopReachWiringTests: XCTestCase {
             settings.contains(".macWindowBarHead(leading: side, leftmost: true)")
                 && settings.contains("SidebarToggleButton(collapsed: isSidebarCollapsed, action: onToggleSidebar)")
                 && settings.contains(".frame(height: MacChromeLayout.panelHeaderHeight)")
-                && settings.contains(".padding(.top, OrbitTokens.Space.panelGap)"),
+                && settings.contains(".padding(.top, MacChromeLayout.windowBarTop)"),
             "SettingsMacShell must adapt collapsed leading clearance to fullscreen and align SidebarToggleButton in the 52pt top chrome band"
         )
     }
