@@ -348,8 +348,11 @@
 }
 
 .home-head b {
+  min-width: 0;
+  overflow: hidden;
   font-weight: 600;
   font-size: 14px;
+  text-overflow: ellipsis;
 }
 
 .home-crumb {
@@ -473,15 +476,23 @@
 .home-foot {
   display: flex;
   flex: none;
+  flex-wrap: wrap;
   align-items: center;
-  gap: 16px;
+  gap: 4px 16px;
   min-height: 38px;
-  padding: 0 18px;
-  overflow: hidden;
+  padding: 8px 18px;
   border-top: 1px solid var(--border-subtle);
   color: var(--text-2);
   font-size: 12px;
-  white-space: nowrap;
+}
+
+.home-node .home-chip {
+  display: inline-block;
+  max-width: 100%;
+  overflow: hidden;
+  line-height: 18px;
+  text-overflow: ellipsis;
+  vertical-align: top;
 }
 
 .home-foot-label {
@@ -592,6 +603,35 @@
   margin-top: 10px;
 }
 
+.home-choice {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  margin-top: 6px;
+  padding: 6px 9px;
+  border: 1px solid var(--border);
+  border-radius: 7px;
+  font-size: 12.5px;
+}
+
+.home-choice i {
+  flex: none;
+  width: 12px;
+  height: 12px;
+  border: 1px solid var(--border);
+  border-radius: 50%;
+  background: var(--bg-raised);
+}
+
+.home-choice--on {
+  border-color: var(--brand-border);
+  background: var(--brand-tint);
+}
+
+.home-choice--on i {
+  border: 4px solid var(--brand);
+}
+
 .home-btn {
   display: inline-flex;
   align-items: center;
@@ -694,18 +734,20 @@
   overflow: hidden;
 }
 
+/* A row holds one line; in a panel too narrow for it, it wraps instead of being cut off. */
 .home-row {
   display: flex;
+  flex-wrap: wrap;
   align-items: center;
-  gap: 10px;
+  gap: 4px 10px;
   min-height: 46px;
-  padding: 0 14px;
+  padding: 8px 14px;
   border-bottom: 1px solid var(--border-subtle);
   white-space: nowrap;
 }
 
 .home-main .home-row {
-  padding: 0 18px;
+  padding: 8px 18px;
 }
 
 .home-row:last-child {
@@ -950,7 +992,7 @@
   background: var(--border);
 }
 
-.home-stage:first-child .home-stage-mark::before {
+.home-panel-head + .home-stage .home-stage-mark::before {
   top: 14px;
 }
 
@@ -1117,6 +1159,7 @@
 }
 
 .home-phone .home-row {
+  flex-wrap: nowrap;
   align-items: flex-start;
   min-height: 0;
   padding: 10px 16px;
@@ -1175,10 +1218,11 @@
   color: var(--text-2);
 }
 
-/* ---- Narrower windows: the drawn sidebar goes first, then the window stacks, then the page does ---- */
-@media (max-width: 1100px) {
+/* ---- Narrower windows. The task graph needs about 630px for its machine labels to fit, so the drawn sidebar
+   goes first, then the window and the panels stack, then the graph becomes a list, then the page is a phone's. ---- */
+@media (max-width: 1227px) {
   .home-window {
-    grid-template-columns: minmax(0, 1fr) 320px;
+    grid-template-columns: minmax(0, 1fr) 340px;
   }
 
   .home-side {
@@ -1190,7 +1234,7 @@
   }
 }
 
-@media (max-width: 900px) {
+@media (max-width: 1020px) {
   .home-window {
     grid-template-columns: minmax(0, 1fr);
     height: auto;
@@ -1212,9 +1256,33 @@
     max-width: 100%;
     margin: 0 auto;
   }
+}
 
+@media (max-width: 700px) {
   .home-nav-links {
     display: none;
+  }
+
+  /* The graph becomes its tasks in order: done, running, waiting. */
+  .home-graph {
+    min-height: 0;
+    padding: 6px 12px 12px;
+  }
+
+  .home-graph svg {
+    display: none;
+  }
+
+  .home-node {
+    position: relative;
+    inset: auto !important;
+    width: auto;
+    height: auto;
+    margin-top: 8px;
+  }
+
+  .home-node h4 {
+    height: auto;
   }
 }
 
@@ -1260,46 +1328,13 @@
     overflow-wrap: anywhere;
   }
 
-  /* The graph becomes its tasks in order: done, running, waiting. */
-  .home-graph {
-    min-height: 0;
-    padding: 6px 12px 12px;
-  }
-
-  .home-graph svg {
-    display: none;
-  }
-
-  .home-node {
-    position: relative;
-    inset: auto !important;
-    width: auto;
-    height: auto;
-    margin-top: 8px;
-  }
-
-  .home-node h4 {
-    height: auto;
-  }
-
   .home-counts,
   .home-panel-head-right {
     display: none;
   }
 
   .home-row {
-    flex-wrap: wrap;
-    gap: 4px 10px;
-    padding-top: 10px;
-    padding-bottom: 10px;
     white-space: normal;
-  }
-
-  .home-foot {
-    flex-wrap: wrap;
-    gap: 4px 14px;
-    padding-top: 8px;
-    padding-bottom: 8px;
   }
 
   .home-sec {

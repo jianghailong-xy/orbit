@@ -4,6 +4,7 @@ import { act } from 'react';
 import { createRoot, type Root } from 'react-dom/client';
 import { QueryClient, QueryClientProvider } from '@tanstack/react-query';
 import { BrowserRouter } from 'react-router-dom';
+import { ENGINE_CLI_NAMES } from '@orbit/shared';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import { App } from './App';
 import { BootGate } from './components/BootGate';
@@ -159,12 +160,14 @@ describe('the root of Orbit\'s hosted service, signed out', () => {
     expect(hrefOf('Self-host')).toEqual(Array(2).fill('https://github.com/jianghailong-xy/orbit#quick-start'));
   });
 
-  it('names the nine engines', async () => {
+  it('names every engine the product runs, by the product\'s names, and says nine because there are nine', async () => {
     await visit('/');
 
-    expect([...container.querySelectorAll('.home-engines b')].map((b) => b.textContent)).toEqual([
-      'Claude Code', 'Codex', 'Cursor CLI', 'Kimi Code', 'OpenCode', 'Antigravity', 'DeepSeek', 'Grok Build', 'Pi',
-    ]);
+    const named = [...container.querySelectorAll('.home-engines b')].map((b) => b.textContent);
+    expect(named).toEqual(Object.values(ENGINE_CLI_NAMES));
+    // The copy counts them in words ("Nine engines", "and six more"): a tenth engine has to change those too.
+    expect(named).toHaveLength(9);
+    expect(container.textContent).toContain('Nine engines, chosen per session.');
   });
 
   it('draws one view at a time in its window, the one whose tab was pressed', async () => {

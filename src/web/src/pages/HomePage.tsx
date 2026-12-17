@@ -8,6 +8,7 @@ import {
   MessageOutlined,
   UnorderedListOutlined,
 } from '@ant-design/icons';
+import { ENGINE_CLI_NAMES } from '@orbit/shared';
 import { useEffect, useState, type ReactNode } from 'react';
 import { Link } from 'react-router-dom';
 import { OrbitAppIcon } from './LoginPage';
@@ -17,17 +18,8 @@ const REPO_URL = 'https://github.com/jianghailong-xy/orbit';
 const RELEASES_URL = `${REPO_URL}/releases`;
 const SELF_HOST_URL = `${REPO_URL}#quick-start`;
 
-const ENGINES = [
-  'Claude Code',
-  'Codex',
-  'Cursor CLI',
-  'Kimi Code',
-  'OpenCode',
-  'Antigravity',
-  'DeepSeek',
-  'Grok Build',
-  'Pi',
-];
+/** The engines by the names the app gives them, so the list cannot drift from the product. */
+const ENGINES = Object.values(ENGINE_CLI_NAMES);
 
 type Scene = 'project' | 'machines' | 'cloud' | 'you';
 
@@ -70,6 +62,26 @@ function RequestCard({ kind, children }: { kind: string; children: ReactNode }) 
       </div>
       <div className="home-card-body">{children}</div>
     </div>
+  );
+}
+
+/** A decision's options as the card lists them: the recommended one is marked, and chosen until you pick another. */
+function Choices({ recommended, other }: { recommended: string; other: string }) {
+  return (
+    <>
+      <div className="home-choice home-choice--on">
+        <i />
+        {recommended}
+        <span className="home-tag">Recommended</span>
+      </div>
+      <div className="home-choice">
+        <i />
+        {other}
+      </div>
+      <div className="home-opts">
+        <span className="home-btn home-btn--pri">Send answer</span>
+      </div>
+    </>
   );
 }
 
@@ -214,11 +226,7 @@ function ProjectScene() {
           </p>
           <RequestCard kind="Decision for you">
             <p>Webhooks: keep the v1 endpoint for one more release, or remove it now?</p>
-            <div className="home-opts">
-              <span className="home-btn home-btn--pri">Keep for one release</span>
-              <span className="home-btn">Remove now</span>
-            </div>
-            <p className="home-rec">The coordinator recommends keeping it.</p>
+            <Choices recommended="Keep it for one release" other="Remove it now" />
           </RequestCard>
         </div>
         <Composer placeholder="Message the coordinator" />
@@ -289,9 +297,9 @@ function MachinesScene() {
           <div className="home-cmd">irm https://orbitd.io/install.ps1 | iex</div>
           <h4>Or ask the agent already on it</h4>
           <p>Paste a prompt into Claude Code, Codex or Kimi there, and it installs the runner and checks its engines.</p>
-          <RequestCard kind="Waiting for your approval">
+          <RequestCard kind="Approve this machine?">
             <p>
-              <b>mac-mini</b> wants to join your account.
+              <b>mac-mini</b> ran the command and is waiting. Approve only if that was you, just now.
             </p>
             <div className="home-opts">
               <span className="home-btn home-btn--pri">Approve</span>
@@ -980,16 +988,13 @@ export function HomePage() {
             <div className="home-cards">
               <RequestCard kind="Decision for you">
                 <p>Webhooks: keep the v1 endpoint for one more release, or remove it now?</p>
-                <div className="home-opts">
-                  <span className="home-btn home-btn--pri">Keep for one release</span>
-                  <span className="home-btn">Remove now</span>
-                </div>
+                <Choices recommended="Keep it for one release" other="Remove it now" />
               </RequestCard>
               <RequestCard kind="Key needed">
                 <p>The new staging deploy key, to finish rotating it.</p>
                 <div className="home-field">Paste the key</div>
                 <div className="home-opts">
-                  <span className="home-btn home-btn--pri">Provide</span>
+                  <span className="home-btn home-btn--pri">Provide key</span>
                 </div>
               </RequestCard>
               <RequestCard kind="Steps for you">
@@ -999,7 +1004,7 @@ export function HomePage() {
                   <li>Accept the updated agreement</li>
                 </ol>
                 <div className="home-opts">
-                  <span className="home-btn home-btn--pri">Done</span>
+                  <span className="home-btn home-btn--pri">Mark done</span>
                 </div>
               </RequestCard>
               <RequestCard kind="Confirm for you">
