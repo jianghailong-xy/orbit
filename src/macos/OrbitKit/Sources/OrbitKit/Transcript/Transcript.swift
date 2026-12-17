@@ -219,6 +219,9 @@ public struct TurnAttachment: Equatable, Sendable, Codable, Identifiable {
     /// is treated as an image — the common case (the composer's primary attach path) — and the
     /// loader falls back to a file chip if the bytes don't decode.
     public var isImage: Bool { mime.map { $0.hasPrefix("image/") } ?? true }
+    /// A video, which the bubble plays in place (web `AttachmentVideo`). Only a known `video/*` mime
+    /// counts: an unknown one is still read as an image, as above.
+    public var isVideo: Bool { mime?.lowercased().hasPrefix("video/") == true }
 }
 
 /// Copy-on-Write backed by a single heap box (`Storage`), like `Session` and `TaskItem`, so
