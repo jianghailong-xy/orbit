@@ -1,0 +1,241 @@
+Attributes: Application, 0x1060b9900, pid: 45291, label: 'RgnProbe'
+Element subtree:
+ →Application, 0x1060b9900, pid: 45291, label: 'RgnProbe'
+    Window (Main), 0x1060b9a40, {{0.0, 0.0}, {402.0, 874.0}}
+      Other, 0x1060b9b80, {{0.0, 0.0}, {402.0, 874.0}}
+        Other, 0x1060b9cc0, {{0.0, 0.0}, {402.0, 874.0}}
+          Other, 0x1060b9e00, {{0.0, 0.0}, {402.0, 874.0}}
+            Other, 0x1060b9f40, {{0.0, 0.0}, {402.0, 874.0}}
+              CollectionView, 0x1060ba080, {{0.0, 0.0}, {305.5, 874.0}}
+                Other, 0x1060bbc00, {{0.0, -1620.0}, {305.7, 3766.3}}
+                Cell, 0x1060bbd40, {{0.0, 128.0}, {305.3, 44.3}}
+                  Other, 0x1060bbe80, {{0.0, 128.0}, {305.3, 44.3}}
+                    Other, 0x1060baf80, {{0.0, 128.0}, {305.3, 44.3}}
+                      Other, 0x1060bb480, {{0.0, 128.0}, {305.3, 44.3}}
+                  Other, 0x1060bb5c0, {{0.0, 128.0}, {305.3, 44.3}}
+                    Other, 0x1060bb700, {{0.0, 128.0}, {305.3, 44.3}}
+                      Other, 0x1060bb840, {{0.0, 128.0}, {305.3, 44.3}}
+                        Button, 0x1060bbac0, {{0.0, 128.0}, {305.3, 44.3}}, label: 'Projects'
+                          Image, 0x1060bb980, {{26.3, 142.3}, {15.3, 15.3}}, identifier: 'square.grid.2x2', label: 'Grid View'
+                          StaticText, 0x1060bb0c0, {{58.0, 140.0}, {62.3, 20.3}}, label: 'Projects'
+                Cell, 0x1060bb200, {{0.0, 172.3}, {305.3, 44.3}}
+                  Other, 0x1060bb340, {{0.0, 172.3}, {305.3, 44.3}}
+                    Other, 0x1060ba300, {{0.0, 172.3}, {305.3, 44.3}}
+                      Other, 0x1060ba800, {{0.0, 172.3}, {305.3, 44.3}}
+                  Other, 0x1060ba940, {{0.0, 172.3}, {305.3, 44.3}}
+                    Other, 0x1060baa80, {{0.0, 172.3}, {305.3, 44.3}}
+                      Other, 0x1060babc0, {{0.0, 172.3}, {305.3, 44.3}}
+                        Button, 0x1060bae40, {{0.0, 172.3}, {305.3, 44.3}}, label: 'Tasks'
+                          Image, 0x1060bad00, {{24.7, 186.0}, {18.7, 17.0}}, identifier: 'checklist', label: 'checklist'
+                          StaticText, 0x1060ba440, {{58.0, 184.3}, {43.0, 20.3}}, label: 'Tasks'
+                Cell, 0x1060ba580, {{0.0, 216.7}, {305.3, 44.3}}
+                  Other, 0x1060ba6c0, {{0.0, 216.7}, {305.3, 44.3}}
+                    Other, 0x1060ba1c0, {{0.0, 216.7}, {305.3, 44.3}}
+                      Other, 0x112f34000, {{0.0, 216.7}, {305.3, 44.3}}
+                  Other, 0x112f34140, {{0.0, 216.7}, {305.3, 44.3}}
+                    Other, 0x112f34280, {{0.0, 216.7}, {305.3, 44.3}}
+                      Other, 0x112f343c0, {{0.0, 216.7}, {305.3, 44.3}}
+                        Button, 0x112f34500, {{0.0, 216.7}, {305.3, 44.3}}, label: 'Wiki'
+                          Image, 0x112f34640, {{27.0, 230.0}, {14.0, 18.0}}, identifier: 'book.closed', label: 'book.closed'
+                          StaticText, 0x112f34780, {{58.0, 228.7}, {32.7, 20.3}}, label: 'Wiki'
+                Cell, 0x112f348c0, {{0.0, 261.0}, {305.3, 44.3}}
+                  Other, 0x112f34a00, {{0.0, 261.0}, {305.3, 44.3}}
+                    Other, 0x112f34b40, {{0.0, 261.0}, {305.3, 44.3}}
+                      Other, 0x112f34c80, {{0.0, 261.0}, {305.3, 44.3}}
+                  Other, 0x112f34dc0, {{0.0, 261.0}, {305.3, 44.3}}
+                    Other, 0x112f34f00, {{0.0, 261.0}, {305.3, 44.3}}
+                      Other, 0x112f35040, {{0.0, 261.0}, {305.3, 44.3}}
+                        Button, 0x112f35180, {{0.0, 261.0}, {305.3, 44.3}}, label: 'Drive'
+                          Image, 0x112f352c0, {{24.7, 275.3}, {19.0, 15.3}}, identifier: 'folder', label: 'Move'
+                          StaticText, 0x112f35400, {{58.0, 273.0}, {39.7, 20.3}}, label: 'Drive'
+                Cell, 0x112f35540, {{0.0, 305.3}, {305.3, 48.7}}
+                  Other, 0x112f35680, {{0.0, 305.3}, {305.3, 48.7}}
+                    Other, 0x112f357c0, {{0.0, 305.3}, {305.3, 48.7}}
+                      Other, 0x112f35900, {{0.0, 305.3}, {305.3, 48.7}}
+                  Other, 0x112f35a40, {{0.0, 305.3}, {305.3, 48.7}}
+                    Other, 0x112f35b80, {{0.0, 305.3}, {305.3, 48.7}}
+                      Other, 0x112f35cc0, {{0.0, 305.3}, {305.3, 48.7}}
+                        StaticText, 0x112f35e00, {{22.0, 329.8}, {87.7, 18.0}}, label: 'Workspaces'
+                        Button, 0x112f35f40, {{263.3, 328.0}, {24.0, 22.0}}, identifier: 'new-workspace', label: 'New workspace'
+                Cell, 0x112f36080, {{0.0, 354.0}, {305.3, 44.3}}
+                  Other, 0x112f361c0, {{0.0, 354.0}, {305.3, 44.3}}
+                    Other, 0x112f36300, {{0.0, 354.0}, {305.3, 44.3}}
+                      Other, 0x112f36440, {{0.0, 354.0}, {305.3, 44.3}}
+                  Other, 0x112f36580, {{0.0, 354.0}, {305.3, 44.3}}
+                    Other, 0x112f366c0, {{0.0, 354.0}, {305.3, 44.3}}
+                      Other, 0x112f36800, {{0.0, 354.0}, {305.3, 44.3}}
+                        Button, 0x112f36940, {{0.0, 354.0}, {305.3, 44.3}}, label: 'orbit-develop, 1 waiting for you'
+                          Other, 0x112f36a80, {{24.7, 368.3}, {19.0, 15.3}}, label: '0 sessions waiting for a free slot · HPC is full'
+                            Image, 0x112f36bc0, {{24.7, 368.3}, {19.0, 15.3}}, identifier: 'folder', label: 'Move'
+                          StaticText, 0x112f36d00, {{58.0, 366.0}, {103.0, 20.3}}, label: 'orbit-develop'
+                          StaticText, 0x112f36e40, {{262.0, 367.7}, {21.3, 17.3}}, label: '1 waiting for you'
+                Other, 0x112f36f80, {{272.2, 128.0}, {30.0, 746.0}}, label: 'Vertical scroll bar, 1 page', value: 0%
+                  Other, 0x112f370c0, {{299.2, 605.3}, {3.0, 265.7}}
+                Other, 0x112f37200, {{272.2, 128.0}, {30.0, 746.0}}, label: 'Vertical scroll bar, 1 page', value: 0%
+                  Other, 0x112f37340, {{299.2, 605.3}, {3.0, 265.7}}
+              StaticText, 0x112f37480, {{22.0, 84.8}, {52.3, 26.3}}, label: 'Orbit'
+              Button, 0x112f375c0, {{251.7, 76.0}, {44.0, 44.0}}, identifier: 'magnifyingglass', label: 'Search sessions'
+              Button, 0x112f37700, {{10.0, 788.7}, {165.0, 43.0}}, label: 'New session'
+                Image, 0x112f37840, {{31.0, 801.0}, {18.3, 18.3}}, identifier: 'square.and.pencil', label: 'Compose'
+                StaticText, 0x112f37980, {{57.0, 799.8}, {100.0, 20.3}}, label: 'New session'
+              Button, 0x112f37ac0, {{251.7, 788.0}, {44.0, 44.0}}, identifier: 'gearshape', label: 'Settings'
+              Other, 0x112f37c00, {{0.0, 0.0}, {402.0, 874.0}}
+                NavigationBar, 0x112f37d40, {{0.0, 62.0}, {402.0, 54.0}}, identifier: '_TtGC7SwiftUI32NavigationStackHosting'
+                  Other, 0x112f37e80, {{20.0, 66.0}, {36.0, 36.0}}, identifier: 'line.3.horizontal', label: 'Open navigation', value: 1
+                    Other, 0x112f38000, {{20.0, 66.0}, {36.0, 36.0}}
+                      Button, 0x112f38140, {{22.3, 66.0}, {31.3, 36.0}}, identifier: 'line.3.horizontal', label: 'Open navigation', value: 1
+                  StaticText, 0x112f38280, {{48.5, 61.2}, {10.3, 14.3}}, label: '1'
+                  Other, 0x112f383c0, {{76.0, 73.7}, {105.7, 20.7}}, label: 'Workspace: orbit-develop'
+                    Other, 0x112f38500, {{76.0, 73.7}, {105.7, 20.7}}
+                      StaticText, 0x112f38640, {{76.0, 74.0}, {105.7, 20.3}}, label: 'Workspace: orbit-develop'
+                  Other, 0x112f38780, {{283.7, 66.0}, {41.7, 36.0}}, label: 'Session scope, Open'
+                    Other, 0x112f388c0, {{283.7, 66.0}, {41.7, 36.0}}
+                      Button, 0x112f38a00, {{283.7, 66.0}, {41.7, 36.0}}, label: 'Session scope, Open'
+                        Button, 0x112f38b40, {{283.7, 66.0}, {41.7, 36.0}}
+                          Image, 0x112f38c80, {{293.3, 77.7}, {22.0, 13.0}}, identifier: 'line.3.horizontal.decrease', label: 'Filter'
+                  Button, 0x112f38dc0, {{341.3, 66.0}, {40.7, 36.0}}, label: 'Start a new session with orbit-develop'
+                Other, 0x112f38f00, {{0.0, 0.0}, {402.0, 874.0}}
+                  Other, 0x112f39040, {{0.0, 0.0}, {402.0, 874.0}}
+                    Other, 0x112f39180, {{0.0, 0.0}, {402.0, 874.0}}
+                      Other, 0x112f392c0, {{0.0, 0.0}, {402.0, 874.0}}
+                        Other, 0x112f39400, {{0.0, 116.0}, {402.0, 672.0}}
+                        CollectionView, 0x112f39540, {{0.0, 0.0}, {402.0, 874.0}}
+                          Other, 0x112f39680, {{0.0, -1632.0}, {402.0, 2088.0}}
+                          Other, 0x112f397c0, {{0.0, 0.0}, {402.0, 874.0}}
+                            Other, 0x112f39900, {{0.0, 0.0}, {402.0, 170.8}}
+                            Other, 0x112f39a40, {{0.0, 733.2}, {402.0, 140.8}}
+                          Other, 0x112f39b80, {{0.0, 0.0}, {402.0, 874.0}}
+                          Cell, 0x112f39cc0, {{0.0, 116.0}, {402.0, 68.0}}
+                            Other, 0x112f39e00, {{0.0, 116.0}, {402.0, 68.0}}
+                              Other, 0x112f39f40, {{0.0, 116.0}, {402.0, 68.0}}
+                            Other, 0x112f3a080, {{0.0, 116.0}, {402.0, 68.0}}
+                              Other, 0x112f3a1c0, {{0.0, 116.0}, {402.0, 68.0}}
+                                Other, 0x112f3a300, {{0.0, 116.0}, {402.0, 68.0}}
+                                  Button, 0x112f3a440, {{0.0, 116.0}, {402.0, 68.0}}, label: 'Asks, Needs you, ·, Asks one, 1 waiting for you', value: 1 waiting for you,...
+                                    Image, 0x112f3a580, {{16.0, 138.0}, {30.0, 24.0}}, identifier: 'folder.fill', label: 'Move'
+                                    StaticText, 0x112f3a6c0, {{59.0, 131.0}, {37.7, 20.3}}, label: 'Asks'
+                                    StaticText, 0x112f3a800, {{59.0, 153.3}, {65.7, 15.7}}, label: 'Needs you'
+                                    StaticText, 0x112f3a940, {{128.7, 153.3}, {4.0, 15.7}}, label: '·'
+                                    StaticText, 0x112f3aa80, {{136.7, 153.3}, {55.0, 15.7}}, label: 'Asks one'
+                                    StaticText, 0x112f3abc0, {{343.3, 141.3}, {21.3, 17.3}}, label: '1 waiting for you'
+                                    Image, 0x112f3ad00, {{379.7, 145.3}, {5.7, 9.7}}, identifier: 'chevron.right', label: 'Forward'
+                          Cell, 0x112f3ae40, {{0.0, 184.0}, {402.0, 68.0}}
+                            Other, 0x112f3af80, {{0.0, 184.0}, {402.0, 68.0}}
+                              Other, 0x112f3b0c0, {{0.0, 184.0}, {402.0, 68.0}}
+                            Other, 0x112f3b200, {{0.0, 184.0}, {402.0, 68.0}}
+                              Other, 0x112f3b340, {{0.0, 184.0}, {402.0, 68.0}}
+                                Other, 0x112f3b480, {{0.0, 184.0}, {402.0, 68.0}}
+                                  Button, 0x112f3b5c0, {{0.0, 184.0}, {402.0, 68.0}}, label: 'Busy, Running one, ·, 9m ago', value: Session running, 1...
+                                    Image, 0x112f3b700, {{16.0, 206.0}, {35.0, 30.0}}, identifier: 'folder.fill', label: 'Move'
+                                    StaticText, 0x112f3b840, {{59.0, 199.0}, {38.7, 20.3}}, label: 'Busy'
+                                    StaticText, 0x112f3b980, {{59.0, 221.3}, {75.7, 15.7}}, label: 'Running one'
+                                    StaticText, 0x112f3bac0, {{138.7, 221.3}, {4.0, 15.7}}, label: '·'
+                                    StaticText, 0x112f3bc00, {{146.7, 221.3}, {45.7, 15.7}}, label: '9m ago'
+                                    Image, 0x112f3bd40, {{379.7, 213.3}, {5.7, 9.7}}, identifier: 'chevron.right', label: 'Forward'
+                          Cell, 0x112f3be80, {{0.0, 252.0}, {402.0, 68.0}}
+                            Other, 0x112f3c000, {{0.0, 252.0}, {402.0, 68.0}}
+                              Other, 0x112f3c140, {{0.0, 252.0}, {402.0, 68.0}}
+                            Other, 0x112f3c280, {{0.0, 252.0}, {402.0, 68.0}}
+                              Other, 0x112f3c3c0, {{0.0, 252.0}, {402.0, 68.0}}
+                                Other, 0x112f3c500, {{0.0, 252.0}, {402.0, 68.0}}
+                                  Button, 0x112f3c640, {{0.0, 252.0}, {402.0, 68.0}}, label: 'Empty one, No sessions', value: 0 sessions
+                                    Image, 0x112f3c780, {{16.0, 274.0}, {30.0, 24.0}}, identifier: 'folder.fill', label: 'Move'
+                                    StaticText, 0x112f3c8c0, {{59.0, 267.0}, {83.3, 20.3}}, label: 'Empty one'
+                                    StaticText, 0x112f3ca00, {{59.0, 289.3}, {73.3, 15.7}}, label: 'No sessions'
+                                    Image, 0x112f3cb40, {{379.7, 281.3}, {5.7, 9.7}}, identifier: 'chevron.right', label: 'Forward'
+                          Cell, 0x112f3cc80, {{0.0, 320.0}, {402.0, 68.0}}
+                            Other, 0x112f3cdc0, {{0.0, 320.0}, {402.0, 68.0}}
+                              Other, 0x112f3cf00, {{0.0, 320.0}, {402.0, 68.0}}
+                            Other, 0x112f3d040, {{0.0, 320.0}, {402.0, 68.0}}
+                              Other, 0x112f3d180, {{0.0, 320.0}, {402.0, 68.0}}
+                                Other, 0x112f3d2c0, {{0.0, 320.0}, {402.0, 68.0}}
+                                  Button, 0x112f3d400, {{0.0, 320.0}, {402.0, 68.0}}, label: 'Held, Held one, ·, 7m ago', value: 1 sessions, 1 sess...
+                                    Image, 0x112f3d540, {{16.0, 342.0}, {30.0, 24.0}}, identifier: 'folder.fill', label: 'Move'
+                                    Image, 0x112f3d680, {{36.3, 356.3}, {11.7, 11.7}}, identifier: 'clock', label: 'Clock'
+                                    StaticText, 0x112f3d7c0, {{59.0, 335.0}, {36.3, 20.3}}, label: 'Held'
+                                    StaticText, 0x112f3d900, {{59.0, 357.3}, {54.3, 15.7}}, label: 'Held one'
+                                    StaticText, 0x112f3da40, {{117.3, 357.3}, {4.0, 15.7}}, label: '·'
+                                    StaticText, 0x112f3db80, {{125.3, 357.3}, {45.0, 15.7}}, label: '7m ago'
+                                    Image, 0x112f3dcc0, {{379.7, 349.3}, {5.7, 9.7}}, identifier: 'chevron.right', label: 'Forward'
+                          Cell, 0x112f3de00, {{0.0, 388.0}, {402.0, 68.0}}
+                            Other, 0x112f3df40, {{0.0, 388.0}, {402.0, 68.0}}
+                              Other, 0x112f3e080, {{0.0, 388.0}, {402.0, 68.0}}
+                            Other, 0x112f3e1c0, {{0.0, 388.0}, {402.0, 68.0}}
+                              Other, 0x112f3e300, {{0.0, 388.0}, {402.0, 68.0}}
+                                Other, 0x112f3e440, {{0.0, 388.0}, {402.0, 68.0}}
+                                  Button, 0x112f3e580, {{0.0, 388.0}, {402.0, 68.0}}, label: 'Quiet, Idle two, ·, 18m ago', value: 2 sessions
+                                    Image, 0x112f3e6c0, {{16.0, 410.0}, {30.0, 24.0}}, identifier: 'folder.fill', label: 'Move'
+                                    StaticText, 0x112f3e800, {{59.0, 403.0}, {42.3, 20.3}}, label: 'Quiet'
+                                    StaticText, 0x112f3e940, {{59.0, 425.3}, {47.7, 15.7}}, label: 'Idle two'
+                                    StaticText, 0x112f3ea80, {{110.7, 425.3}, {4.0, 15.7}}, label: '·'
+                                    StaticText, 0x112f3ebc0, {{118.7, 425.3}, {51.7, 15.7}}, label: '18m ago'
+                                    Image, 0x112f3ed00, {{379.7, 417.3}, {5.7, 9.7}}, identifier: 'chevron.right', label: 'Forward'
+                          Cell, 0x112f3ee40, {{0.0, 456.0}, {402.0, 52.0}}
+                            Other, 0x112f3ef80, {{0.0, 456.0}, {402.0, 52.0}}
+                              Other, 0x112f3f0c0, {{0.0, 456.0}, {402.0, 52.0}}
+                            Other, 0x112f3f200, {{0.0, 456.0}, {402.0, 52.0}}
+                              Other, 0x112f3f340, {{0.0, 456.0}, {402.0, 52.0}}
+                                Other, 0x112f3f480, {{0.0, 456.0}, {402.0, 52.0}}
+                                  StaticText, 0x112f3f5c0, {{0.0, 456.0}, {402.0, 52.0}}, label: 'Working'
+                          Other, 0x112f3f700, {{0.0, 456.0}, {402.0, 127.3}}
+                          Cell, 0x112f3f840, {{0.0, 508.0}, {402.0, 75.3}}
+                            Other, 0x112f3f980, {{0.0, 508.0}, {402.0, 75.3}}
+                              Other, 0x112f3fac0, {{0.0, 508.0}, {402.0, 75.3}}
+                            Other, 0x112f3fc00, {{0.0, 508.0}, {402.0, 75.3}}
+                              Other, 0x112f3fd40, {{0.0, 508.0}, {402.0, 75.3}}
+                                Other, 0x112f3fe80, {{0.0, 508.0}, {402.0, 75.3}}
+                                  Button, 0x112f40000, {{0.0, 508.0}, {402.0, 75.3}}, label: 'Fix the flaky login test, 42m ago, Anthropic unavailable on HPC', value: Queued
+                                    StaticText, 0x112f40140, {{16.0, 525.0}, {165.7, 20.3}}, label: 'Fix the flaky login test'
+                                    Image, 0x112f40280, {{315.3, 527.7}, {15.0, 15.0}}, identifier: 'clock', label: 'Clock'
+                                    StaticText, 0x112f403c0, {{339.7, 528.5}, {46.3, 13.3}}, label: '42m ago'
+                                    StaticText, 0x112f40500, {{16.0, 548.3}, {203.0, 18.0}}, label: 'Anthropic unavailable on HPC'
+                          Other, 0x112f40640, {{0.0, 583.3}, {402.0, 1950.7}}
+                          Cell, 0x112f40780, {{0.0, 583.3}, {402.0, 52.0}}
+                            Other, 0x112f408c0, {{0.0, 583.3}, {402.0, 52.0}}
+                              Other, 0x112f40a00, {{0.0, 583.3}, {402.0, 52.0}}
+                            Other, 0x112f40b40, {{0.0, 583.3}, {402.0, 52.0}}
+                              Other, 0x112f40c80, {{0.0, 583.3}, {402.0, 52.0}}
+                                Other, 0x112f40dc0, {{0.0, 583.3}, {402.0, 52.0}}
+                                  StaticText, 0x112f40f00, {{0.0, 583.3}, {402.0, 52.0}}, label: 'Today'
+                          Cell, 0x112f41040, {{0.0, 635.3}, {402.0, 75.3}}
+                            Other, 0x112f41180, {{0.0, 635.3}, {402.0, 75.3}}
+                              Other, 0x112f412c0, {{0.0, 635.3}, {402.0, 75.3}}
+                            Other, 0x112f41400, {{0.0, 635.3}, {402.0, 75.3}}
+                              Other, 0x112f41540, {{0.0, 635.3}, {402.0, 75.3}}
+                                Other, 0x112f41680, {{0.0, 635.3}, {402.0, 75.3}}
+                                  Button, 0x112f417c0, {{0.0, 635.3}, {402.0, 75.3}}, label: 'Wiki search: highlight matches, 1h ago, Done — matches are highlighted in titles and in the body excerpt.', value: Idle
+                                    StaticText, 0x112f41900, {{16.0, 652.3}, {232.3, 20.3}}, label: 'Wiki search: highlight matches'
+                                    StaticText, 0x112f41a40, {{351.7, 655.8}, {34.3, 13.3}}, label: '1h ago'
+                                    StaticText, 0x112f41b80, {{16.0, 675.7}, {358.7, 18.0}}, label: 'Done — matches are highlighted in titles and in the body excerpt.'
+                          Cell, 0x112f41cc0, {{0.0, 710.7}, {402.0, 75.3}}
+                            Other, 0x112f41e00, {{0.0, 710.7}, {402.0, 75.3}}
+                              Other, 0x112f41f40, {{0.0, 710.7}, {402.0, 75.3}}
+                            Other, 0x112f42080, {{0.0, 710.7}, {402.0, 75.3}}
+                              Other, 0x112f421c0, {{0.0, 710.7}, {402.0, 75.3}}
+                                Other, 0x112f42300, {{0.0, 710.7}, {402.0, 75.3}}
+                                  Button, 0x112f42440, {{0.0, 710.7}, {402.0, 75.3}}, label: 'Go 1.27 for the runner, 5h ago, Bumped to Go 1.27, and the runner's tests pass.', value: Idle
+                                    StaticText, 0x112f42580, {{16.0, 727.7}, {165.3, 20.3}}, label: 'Go 1.27 for the runner'
+                                    StaticText, 0x112f426c0, {{349.7, 731.2}, {36.3, 13.3}}, label: '5h ago'
+                                    StaticText, 0x112f42800, {{16.0, 751.0}, {327.0, 18.0}}, label: 'Bumped to Go 1.27, and the runner's tests pass.'
+                          Other, 0x112f42940, {{369.0, 116.0}, {30.0, 672.0}}, label: 'Vertical scroll bar, 1 page', value: 0%
+                            Other, 0x112f42a80, {{396.0, 778.0}, {3.0, 7.0}}
+                          Other, 0x112f42bc0, {{369.0, 116.0}, {30.0, 672.0}}, label: 'Vertical scroll bar, 1 page', value: 0%
+                            Other, 0x112f42d00, {{396.0, 778.0}, {3.0, 7.0}}
+                Other, 0x112f42e40, {{0.0, 0.0}, {402.0, 874.0}}
+                  Other, 0x112f42f80, {{0.0, 0.0}, {402.0, 874.0}}
+                    Toolbar, 0x112f430c0, {{0.0, 788.0}, {402.0, 86.0}}, identifier: 'Toolbar', label: 'Toolbar'
+                      Other, 0x112f43200, {{28.0, 798.0}, {346.0, 48.0}}
+                        Other, 0x112f43340, {{28.0, 798.0}, {346.0, 48.0}}
+                          Other, 0x112f43480, {{28.0, 798.0}, {0.0, 0.0}}
+                            Other, 0x112f435c0, {{28.0, 798.0}, {346.0, 48.0}}
+                              Other, 0x112f43700, {{28.0, 798.0}, {346.0, 48.0}}
+                                Other, 0x112f43840, {{33.0, 803.0}, {336.0, 38.0}}
+                                  SearchField, 0x112f43980, {{33.0, 803.0}, {336.0, 38.0}}, label: 'Search sessions', placeholderValue: 'Search sessions'
+                                    Image, 0x112f43ac0, {{46.0, 812.3}, {20.3, 18.7}}, identifier: 'magnifyingglass', label: 'Search'
+Path to element:
+ →Application, 0x1060b9900, pid: 45291, label: 'RgnProbe'
+Query chain:
+ →Find: Target Application 'io.orbitd.rgnprobe'
+  Output: {
+    Application, 0x112f43c00, pid: 45291, label: 'RgnProbe'
+  }
