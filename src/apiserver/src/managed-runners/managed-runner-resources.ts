@@ -56,6 +56,13 @@ export const MANAGED_RUNNER_NAME = 'Orbit Cloud';
 export const MANAGED_STOP_REPORT_FINALIZER = 'orbit.dev/managed-runner-stop-report';
 /** The Pod example's grace: beyond the 170-second supervisor/lease/event envelope. */
 export const MANAGED_POD_TERMINATION_GRACE_SECONDS = 240;
+/**
+ * How long past its `deletionTimestamp` a deleted Pod whose containers can no longer report (`podCannotReport`) is
+ * left to the manager's ordinary pass before the backstop releases its stop-report finalizer (`stopReportAbandoned`).
+ * The kubelet sets the stamp at the delete plus the Pod's grace, so the runner has had its whole termination grace
+ * before the stamp, and the manager this much longer to record the kubelet's report itself.
+ */
+export const MANAGED_STOP_REPORT_RELEASE_GRACE_SECONDS = 300;
 export const BOOTSTRAP_MOUNT = '/run/orbit-bootstrap';
 /**
  * The data volume's directory mounted at /tmp, on both backends (docker-channel/channel.py says the same).
@@ -544,11 +551,43 @@ export function podHeldForStopReport(pod: Pod): boolean {
 }
 
 /**
+ * Whether the kubelet says nothing of this Pod runs any more, so no further report of its stop will come: no container
+ * running, and the Pod terminal (Succeeded or Failed) or at least one container reported terminated. A node that
+ * rebooted under the Pod reports its containers so (exit 255, reason Unknown). A Pod the control plane made terminal
+ * for a node it cannot reach (PodGC, the taint manager) is not one: its node has said nothing, and may still be
+ * writing to the volume.
+ */
+export function podCannotReport(pod: Pod): boolean {
+  if (markedByControlPlane(pod)) return false;
+  const states = [...(pod.status?.initContainerStatuses ?? []), ...(pod.status?.containerStatuses ?? [])].map((c) => c.state);
+  if (states.some((state) => state?.running)) return false;
+  return podTerminated(pod) || states.some((state) => state?.terminated);
+}
+
+/**
+ * Whether the backstop may take the stop-report finalizer off this Pod at `now`: held by it, deleted, its containers
+ * unable to report (`podCannotReport`), and past its deletion stamp by MANAGED_STOP_REPORT_RELEASE_GRACE_SECONDS.
+ * A runner still alive keeps the finalizer, however long ago it was deleted, until its kubelet reports the stop.
+ */
+export function stopReportAbandoned(pod: Pod, now: Date): boolean {
+  const deletedAt = pod.metadata.deletionTimestamp ? Date.parse(pod.metadata.deletionTimestamp) : NaN;
+  if (!podHeldForStopReport(pod) || !Number.isFinite(deletedAt)) return false;
+  return now.getTime() - deletedAt >= MANAGED_STOP_REPORT_RELEASE_GRACE_SECONDS * 1000 && podCannotReport(pod);
+}
+
+/**
  * The reasons of a DisruptionTarget condition the control plane writes for a node it cannot reach
  * or has been told is out of service — PodGC and the taint manager. A Pod they made terminal was
  * declared stopped on its node's behalf, which is exactly when its processes cannot be vouched for.
  */
 const CONTROL_PLANE_DISRUPTIONS: ReadonlySet<string> = new Set(['DeletionByPodGC', 'DeletionByTaintManager']);
+
+/** Whether the control plane made the Pod terminal on its node's behalf (a DisruptionTarget of CONTROL_PLANE_DISRUPTIONS). */
+function markedByControlPlane(pod: Pod): boolean {
+  return (pod.status?.conditions ?? []).some(
+    (c) => c.type === 'DisruptionTarget' && c.status === 'True' && CONTROL_PLANE_DISRUPTIONS.has(c.reason ?? ''),
+  );
+}
 
 function declaredContainers(pod: Pod, key: 'initContainers' | 'containers'): string[] {
   const list = pod.spec[key];
@@ -566,10 +605,7 @@ function declaredContainers(pod: Pod, key: 'initContainers' | 'containers'): str
 export function podStopConfirmed(pod: Pod): boolean {
   if (!podTerminated(pod)) return false;
   const status = pod.status ?? {};
-  const markedByControlPlane = (status.conditions ?? []).some(
-    (c) => c.type === 'DisruptionTarget' && c.status === 'True' && CONTROL_PLANE_DISRUPTIONS.has(c.reason ?? ''),
-  );
-  if (markedByControlPlane) return false;
+  if (markedByControlPlane(pod)) return false;
   const declared = [...declaredContainers(pod, 'initContainers'), ...declaredContainers(pod, 'containers')];
   const reported = new Map([...(status.initContainerStatuses ?? []), ...(status.containerStatuses ?? [])].map((c) => [c.name, c.state]));
   if (declared.length === 0) return false;

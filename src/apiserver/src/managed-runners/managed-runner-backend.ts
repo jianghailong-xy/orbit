@@ -426,6 +426,14 @@ export interface ManagedRunnerBackend {
    */
   readonly ownerStopsOnly?: true;
 
+  /**
+   * Whether `instance`, deleted, is held for a stop report that will never come and may be released at `now`
+   * (Kubernetes: its stop-report finalizer on, its containers unable to report, past its deletion stamp by
+   * MANAGED_STOP_REPORT_RELEASE_GRACE_SECONDS; `stopReportAbandoned`). The manager's backstop for a mapping it does
+   * not otherwise drive (`releaseAbandonedStopReports`). Absent: a backend whose instances nothing holds.
+   */
+  stopReportAbandoned?(instance: ManagedInstance, now: Date): boolean;
+
   // ── stop proof ──
   /** The recorded proof of an instance's own stop. The caller has checked `stopConfirmed`. */
   observedStop(predecessor: ManagedRunnerPredecessor, instance: ManagedInstance, now: Date): ObservedStopProof;

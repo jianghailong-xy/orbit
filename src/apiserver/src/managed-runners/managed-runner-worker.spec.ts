@@ -14,6 +14,7 @@ function fakeManager(
     backend: { location: { clusterKey: 'k', namespace: 'ns' } },
     onTransientWait: undefined as ((mappingId: string, kind: TransientWaitKind, cleared?: TransientWaitClearance) => void) | undefined,
     sweepDemand: async () => 0,
+    releaseAbandonedStopReports: async () => 0,
     dueMappings: async () => ids(),
     reconcile: async (id: string) =>
       handler(id, (kind, cleared) => {

@@ -161,6 +161,36 @@ running runner left the object held by the finalizer, and the next generation st
 after the delete, a new Pod of the next generation on the same claim. Without the finalizer the kubelet's final delete
 would remove the report within a second, and a routine deletion would end in `FENCING` (T02a saw exactly that).
 
+**A deleted Pod of a runner the manager has stopped driving.** A mapping the manager's pass leaves alone is never
+driven, so it never removed the finalizer: one `FAILED` and not to be retried, or one not wanted running. On 2026-12-14 one
+runner's mapping failed (`KUBERNETES_REJECTED`) while its owner wanted it asleep. Its container then ended at .3's
+reboot on 2026-12-16 (exit 255, reason `Unknown`, phase `Failed`). After a deletion at 00:17Z on 2026-12-17 its Pod stayed
+`Terminating` for about 9 h, counted as a runner that is not Ready, until an operator removed the finalizer by hand. The
+manager now releases such a Pod by itself (`releaseAbandonedStopReports` in `managed-runner-manager.ts`). Once a minute
+it reads the recorded Pod of every mapping it does not drive, by name. It releases a Pod only when all of these hold:
+
+- the Pod has been deleted;
+- the Pod's containers can no longer report (`podCannotReport`): no container is running, and the Pod is `Succeeded` or
+  `Failed`, or one of its containers is `terminated`. A node that rebooted under the Pod reports its containers this
+  way;
+- `MANAGED_STOP_REPORT_RELEASE_GRACE_SECONDS` (300 s) have passed since its `deletionTimestamp`. The kubelet sets that
+  stamp to the delete plus the Pod's 240 s termination grace, so the runner has had its whole grace before the stamp.
+
+A runner that is still running keeps the finalizer until its kubelet reports the stop, however long ago it was
+deleted. So does a Pod that the control plane marked terminal for a node it cannot reach (`DeletionByPodGC`,
+`DeletionByTaintManager`). Before releasing a Pod, the manager records what its kubelet reported. It never makes a
+report up:
+
+- **Every container reported.** The kubelet's report is recorded as the mapping's stop proof (`OBSERVED_STOP`), as the
+  ordinary pass records it, and the runner is marked offline. A later retry or wake starts the next generation on the
+  same volume.
+- **Some containers did not report.** The mapping goes to `FENCING` (`PREDECESSOR_STOP_UNPROVEN`), with
+  `STOP_REPORT_MISSING` in its detail. The next generation waits for a fencing receipt, as for any instance that is
+  gone without a proof.
+
+The Pod is then deleted by UID and its finalizer removed with the same patch as below. A mapping the pass drives is
+left to the pass, which records the stop itself. The backstop only gets Pods, so the manager's Role is unchanged.
+
 **When a Pod stays `Terminating`.** `$K get pod mr-$R` shows `Terminating` for minutes, `metadata.finalizers` lists
 `orbit.dev/managed-runner-stop-report`, and deleting the namespace hangs. Find out why:
 

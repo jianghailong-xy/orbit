@@ -356,6 +356,13 @@ clients cooperatively; neither is the protection here. Three pieces are, togethe
    with its kubelet's report until the manager has recorded it; the manager then takes the
    finalizer off and starts the next generation by itself. Without it the kubelet's final delete
    would remove the report before the manager's next look, and a routine deletion would fence.
+   A deleted Pod of a mapping the manager no longer drives (`FAILED`, or not wanted running) is
+   released by the manager too. It waits until no container is running, the Pod has ended or a
+   container is reported terminated (a node reboot does this), and 300 s have passed since its
+   deletion stamp. Then it records the kubelet's report as the stop proof, or fences the mapping
+   with `STOP_REPORT_MISSING` if that report is incomplete. A live runner keeps the finalizer until
+   its report arrives
+   ([operations](../../docs/managed-runner-kubernetes-operations.md#the-stop-report-finalizer)).
 
 ### Fencing receipt
 

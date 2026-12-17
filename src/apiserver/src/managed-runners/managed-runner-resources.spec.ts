@@ -18,7 +18,10 @@ import {
   managedPvcName,
   managedSecretName,
   podIdentityProblem,
+  podCannotReport,
   podStopConfirmed,
+  stopReportAbandoned,
+  MANAGED_STOP_REPORT_RELEASE_GRACE_SECONDS,
   pvIdentityProblem,
   pvcIdentityProblem,
   secretGeneration,
@@ -303,6 +306,45 @@ test('omitVolumeInit omits initContainers while keeping every other Pod field an
   const byPodGc = structuredClone(terminated);
   byPodGc.status!.conditions = [{ type: 'DisruptionTarget', status: 'True', reason: 'DeletionByPodGC' }];
   assert.equal(podStopConfirmed(byPodGc), false);
+});
+
+test('a deleted Pod is released past its grace only once its kubelet says nothing of it runs; a live or control-plane-marked one is kept', () => {
+  const deletedAt = Date.parse('2026-12-17T00:17:04Z');
+  const after = (seconds: number) => new Date(deletedAt + seconds * 1000);
+  const grace = MANAGED_STOP_REPORT_RELEASE_GRACE_SECONDS;
+  const pod = buildManagedPod(identity, PVC_UID, filesProfile);
+  pod.metadata.deletionTimestamp = new Date(deletedAt).toISOString();
+  const rebooted = structuredClone(pod);
+  rebooted.status = {
+    phase: 'Failed',
+    initContainerStatuses: [{ name: 'private-volume-directories', state: { terminated: { exitCode: 0, reason: 'Completed' } } }],
+    containerStatuses: [{ name: 'runner', state: { terminated: { exitCode: 255, reason: 'Unknown' } } }],
+  };
+  assert.equal(podCannotReport(rebooted), true, 'a node reboot: the container ended with 255, Unknown');
+  assert.equal(stopReportAbandoned(rebooted, after(grace - 1)), false, 'within the grace');
+  assert.equal(stopReportAbandoned(rebooted, after(grace)), true, 'past it');
+
+  const terminatedWhileRunningPhase = structuredClone(pod);
+  terminatedWhileRunningPhase.status = { phase: 'Running', containerStatuses: [{ name: 'runner', state: { terminated: { exitCode: 255 } } }] };
+  assert.equal(stopReportAbandoned(terminatedWhileRunningPhase, after(grace)), true, 'a terminated container, whatever the phase says');
+
+  const alive = structuredClone(pod);
+  alive.status = { phase: 'Running', containerStatuses: [{ name: 'runner', state: { running: {} } }] };
+  assert.equal(stopReportAbandoned(alive, after(100 * grace)), false, 'a live runner keeps it, however long ago it was deleted');
+  const silent = structuredClone(pod);
+  silent.status = { phase: 'Running' };
+  assert.equal(stopReportAbandoned(silent, after(100 * grace)), false, 'no word from the kubelet: kept');
+
+  const byPodGc = structuredClone(rebooted);
+  byPodGc.status!.conditions = [{ type: 'DisruptionTarget', status: 'True', reason: 'DeletionByPodGC' }];
+  assert.equal(stopReportAbandoned(byPodGc, after(100 * grace)), false, 'the control plane\'s word for an unreachable node: kept');
+
+  const notDeleted = structuredClone(rebooted);
+  delete notDeleted.metadata.deletionTimestamp;
+  assert.equal(stopReportAbandoned(notDeleted, after(100 * grace)), false, 'not deleted: nothing to release');
+  const released = structuredClone(rebooted);
+  released.metadata.finalizers = [];
+  assert.equal(stopReportAbandoned(released, after(100 * grace)), false, 'no finalizer: nothing to release');
 });
 
 // ---- the pool of blank volumes (Tier 5A) ------------------------------------------------------------------------

@@ -490,6 +490,8 @@ const OBSERVING_STATES: ReadonlySet<ManagedRunner['managementState']> = new Set(
 const MAX_STEPS_PER_PASS = 12;
 /** Sleeping mappings the demand sweep wakes per pass. */
 const SWEEP_BATCH = 50;
+/** How often `releaseAbandonedStopReports` reads the instances of the mappings no pass drives. */
+const ABANDONED_SWEEP_INTERVAL_MS = 60_000;
 
 /** The drain was called off: why, for the log. */
 type DrainAbort = 'DEMAND' | 'WORK' | 'RUNNER_BUSY' | 'TELEMETRY_MISSING' | 'NOT_ACKNOWLEDGED';
@@ -511,6 +513,8 @@ export class ManagedRunnerManager {
   private skewErrorAt: Date | null = null;
   /** This environment's capacity pool, created or brought to the backend's totals once per process. */
   private pool?: Promise<string>;
+  /** When `releaseAbandonedStopReports` last read them. */
+  private abandonedSweptAt?: number;
   /** Which mappings are this manager's: its backend's, and with `ownLocationOnly` its location's only. */
   readonly scope: { backend: string; clusterKey?: string; namespace?: string };
   /**
@@ -656,6 +660,79 @@ export class ManagedRunnerManager {
     return runners.length;
   }
 
+  /**
+   * The backstop for a deleted instance that nothing else would ever release (docs/managed-runner-kubernetes-operations.md,
+   * "The stop-report finalizer"). A mapping a pass leaves alone — FAILED and not to be retried, or not wanted running
+   * (`notDriven`: IDLE or FAILED) — is never driven, so its recorded instance, once deleted, stays held by the
+   * stop-report finalizer however long ago its container ended: a runner that failed on 2026-12-14 kept its Pod
+   * terminating for nine hours after a node reboot and a deletion. Each such mapping with an instance recorded is read,
+   * under its lease, and its instance released when the backend says it is abandoned (`stopReportAbandoned`: deleted,
+   * its containers unable to report, past the grace). What is released is recorded first, never invented:
+   *
+   *   - its host's full report of the stop (`stopConfirmed`) is recorded as the stop proof, as the ordinary pass
+   *     records it (`observedStopRecord`), and the runner row marked offline;
+   *   - without one, the mapping fences (PREDECESSOR_STOP_UNPROVEN) with the missing report named in its detail: the
+   *     next generation waits for an operator's fencing receipt, as for any instance gone without a proof.
+   *
+   * Then the instance is removed by UID and its finalizer taken off (`removeInstance`). An instance whose runner is
+   * still alive is never released here; nor is one of a mapping a pass drives, which records its stop itself. It
+   * reads at most once every ABANDONED_SWEEP_INTERVAL_MS, by name (the manager may get Pods, not list them), and
+   * answers how many it released.
+   */
+  async releaseAbandonedStopReports(): Promise<number> {
+    if (!this.backend.stopReportAbandoned) return 0;
+    const at = this.now().getTime();
+    if (this.abandonedSweptAt !== undefined && at - this.abandonedSweptAt < ABANDONED_SWEEP_INTERVAL_MS) return 0;
+    this.abandonedSweptAt = at;
+    const parked = await this.prisma.managedRunner.findMany({
+      where: { ...this.scope, podUid: { not: null }, managementState: { notIn: ['DRAINING', 'SLEEPING'] } },
+      orderBy: { updatedAt: 'asc' },
+      take: SWEEP_BATCH,
+      select: { id: true },
+    });
+    let released = 0;
+    for (const { id } of parked) {
+      const leased = await this.acquireLease(id);
+      if (!leased) continue;
+      try {
+        if (await this.releaseAbandoned(leased)) released += 1;
+      } catch (error) {
+        if (!(error instanceof Superseded)) this.log.warn(`managed runner ${id}: abandoned stop report not released: ${(error as Error).message}`);
+      } finally {
+        await this.releaseLease(id).catch((error: Error) =>
+          this.log.warn(`managed runner ${id}: lease not released (it expires on its own): ${error.message}`),
+        );
+      }
+    }
+    return released;
+  }
+
+  private async releaseAbandoned(mapping: ManagedRunner): Promise<boolean> {
+    if (!mapping.podUid || (await this.drivenWhileDisabled(mapping))) return false;
+    const waiting = await this.notDriven(mapping);
+    if (waiting !== 'IDLE' && waiting !== 'FAILED') return false;
+    const instance = await this.backend.readInstance(mapping);
+    if (!instance || instance.uid !== mapping.podUid) return false;
+    const now = this.now();
+    if (!this.backend.stopReportAbandoned!(instance, now)) return false;
+    const predecessor = this.predecessorOf(mapping);
+    const held = `${this.backend.terms.instance} ${instance.uid} of generation ${mapping.generation}, deleted and ${instance.phase ?? 'ended'}`;
+    if (!stopProofFor(mapping.fencingReceipt, predecessor)) {
+      if (instance.stopConfirmed) {
+        this.log.warn(`managed runner ${mapping.id}: ${held} in ${mapping.managementState}, which no pass drives; recording ${this.backend.terms.stopReport} and releasing it`);
+        const { recorded, interruptSessions } = this.observedStopRecord(mapping, instance);
+        mapping = await this.commit(mapping, recorded, { runnerOffline: true, interruptSessions });
+      } else {
+        const detail = `${held}, ended without ${this.backend.terms.stopReport} of every container: STOP_REPORT_MISSING; released after its grace`;
+        this.log.warn(`managed runner ${mapping.id}: ${detail}`);
+        await this.fence(mapping, 'PREDECESSOR_STOP_UNPROVEN', detail);
+      }
+    }
+    // Released by UID: a successor under the same name is never removed.
+    await this.backend.removeInstance(mapping);
+    return true;
+  }
+
   /** One pass over one mapping, under this replica's lease. A mapping not in this manager's scope (another backend's, or another host's) is not driven, nor leased. */
   async reconcile(mappingId: string): Promise<ReconcileOutcome> {
     const leased = await this.acquireLease(mappingId);
@@ -689,43 +766,53 @@ export class ManagedRunnerManager {
   private async step(mapping: ManagedRunner, verified?: VerifiedVolume): Promise<Step> {
     // A disabled owner's mapping goes to sleep whatever it wants and whenever it was to be retried.
     // FAILED, deletion and the states nothing drives are left to the rules below.
-    const disabled = mapping.desiredState !== 'DELETED' && DRIVEN_WHILE_DISABLED.has(mapping.managementState)
-      && (await ownerAccountDisabled(this.prisma, mapping.ownerId));
+    const disabled = await this.drivenWhileDisabled(mapping);
     if (!disabled) {
-      switch (mapping.managementState) {
-        // Whatever is desired: a drain finishes or is called off; a sleeping mapping wakes or stays.
-        case 'DRAINING':
-        case 'SLEEPING':
-          break;
-        // READY is watched under either desire: SLEEPING there is an owner's request to sleep.
-        case 'READY':
-          if (mapping.desiredState === 'DELETED') return { done: 'IDLE' };
-          break;
-        case 'WAITING_CAPACITY':
-          if (mapping.desiredState !== 'RUNNING') return { done: 'IDLE' };
-          if (!this.capacityDue(mapping, await this.capacityPool())) return { done: 'WAITING_CAPACITY' };
-          break;
-        // A failure waits for a retry, or for its slow retry (`crashRetried`); only a missing volume is looked for
-        // again meanwhile. A runner a previous version failed for want of a login waits for one now: it is taken up
-        // again as a retry would (`loginWaitResumed`).
-        case 'FAILED': {
-          const code = (mapping.lastError as { code?: unknown } | null)?.code;
-          if ((code === MODEL_UNAVAILABLE || code === 'STARTUP_TIMEOUT') && mapping.desiredState === 'RUNNING') break;
-          if (this.slowRetryDue(mapping)) break;
-          if (code !== 'PVC_MISSING') return { done: mapping.desiredState === 'RUNNING' ? 'FAILED' : 'IDLE' };
-          break;
-        }
-        default:
-          if (mapping.desiredState !== 'RUNNING') return { done: 'IDLE' };
-          if (!(ACTIVE_STATES as readonly string[]).includes(mapping.managementState)) return { done: 'IDLE' };
-          if (mapping.nextAttemptAt && mapping.nextAttemptAt > this.now()) return { done: 'BACKOFF' };
-      }
+      const waiting = await this.notDriven(mapping);
+      if (waiting) return { done: waiting };
     }
     try {
       return await this.drive(mapping, disabled, verified);
     } catch (error) {
       if (error instanceof Superseded) return { done: 'SUPERSEDED' };
       throw error;
+    }
+  }
+
+  /** Whether `mapping` is driven this pass as a disabled owner's: put to sleep, whatever it wants (`whileDisabled`). */
+  private async drivenWhileDisabled(mapping: ManagedRunner): Promise<boolean> {
+    return mapping.desiredState !== 'DELETED' && DRIVEN_WHILE_DISABLED.has(mapping.managementState)
+      && (await ownerAccountDisabled(this.prisma, mapping.ownerId));
+  }
+
+  /** Where a pass leaves a mapping of an owner who is not disabled without driving it, or null when it drives it. */
+  private async notDriven(mapping: ManagedRunner): Promise<ReconcileOutcome | null> {
+    switch (mapping.managementState) {
+      // Whatever is desired: a drain finishes or is called off; a sleeping mapping wakes or stays.
+      case 'DRAINING':
+      case 'SLEEPING':
+        return null;
+      // READY is watched under either desire: SLEEPING there is an owner's request to sleep.
+      case 'READY':
+        return mapping.desiredState === 'DELETED' ? 'IDLE' : null;
+      case 'WAITING_CAPACITY':
+        if (mapping.desiredState !== 'RUNNING') return 'IDLE';
+        return this.capacityDue(mapping, await this.capacityPool()) ? null : 'WAITING_CAPACITY';
+      // A failure waits for a retry, or for its slow retry (`crashRetried`); only a missing volume is looked for
+      // again meanwhile. A runner a previous version failed for want of a login waits for one now: it is taken up
+      // again as a retry would (`loginWaitResumed`).
+      case 'FAILED': {
+        const code = (mapping.lastError as { code?: unknown } | null)?.code;
+        if ((code === MODEL_UNAVAILABLE || code === 'STARTUP_TIMEOUT') && mapping.desiredState === 'RUNNING') return null;
+        if (this.slowRetryDue(mapping)) return null;
+        if (code !== 'PVC_MISSING') return mapping.desiredState === 'RUNNING' ? 'FAILED' : 'IDLE';
+        return null;
+      }
+      default:
+        if (mapping.desiredState !== 'RUNNING') return 'IDLE';
+        if (!(ACTIVE_STATES as readonly string[]).includes(mapping.managementState)) return 'IDLE';
+        if (mapping.nextAttemptAt && mapping.nextAttemptAt > this.now()) return 'BACKOFF';
+        return null;
     }
   }
 

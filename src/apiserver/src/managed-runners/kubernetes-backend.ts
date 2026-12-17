@@ -50,6 +50,7 @@ import {
   podHeldForStopReport,
   podIdentityProblem,
   podStopConfirmed,
+  stopReportAbandoned,
   podTerminated,
   pvIdentityProblem,
   pvcIdentityProblem,
@@ -450,6 +451,10 @@ export class KubernetesBackend implements ManagedRunnerBackend {
    */
   async stopInstance(mapping: ManagedRunner): Promise<void> {
     await this.kube.pods.delete(managedPodName(mapping.runnerId), { uid: mapping.podUid!, gracePeriodSeconds: MANAGED_POD_TERMINATION_GRACE_SECONDS });
+  }
+
+  stopReportAbandoned(instance: KubeInstance, now: Date): boolean {
+    return stopReportAbandoned(instance.pod, now);
   }
 
   // ── stop proof ─────────────────────────────────────────────────────────────────────────────
