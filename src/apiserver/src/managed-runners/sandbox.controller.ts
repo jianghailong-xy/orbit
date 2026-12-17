@@ -1,4 +1,5 @@
 import {
+  BadRequestException,
   Body,
   CanActivate,
   Controller,
@@ -35,7 +36,7 @@ import {
   type SandboxEventView,
   type SandboxView,
 } from './sandbox-control';
-import type { SandboxUsage } from './sandbox-usage';
+import { isTimeZone, type SandboxUsage } from './sandbox-usage';
 
 /**
  * Answers 404 while sandboxes are off or unavailable in this process (docs/sandbox-design.md §3), as for a path the
@@ -160,7 +161,8 @@ export class RunnerSandboxController {
  *
  *   GET /sandboxes/account       every sandbox the account has had, a deleted one included, with its session's title
  *   GET /sandboxes/account/page  cursor-paginated account sandboxes (or `?scope=active` / `?month=YYYY-MM`) with total core-hours
- *   GET /sandboxes/usage         the account's core-hours per month and per sandbox
+ *   GET /sandboxes/usage         the account's core-hours per month, per day and per sandbox; `?tz=` the reader's IANA
+ *                                time zone, whose days and months these are (UTC without it)
  *   GET /sandboxes/:id/history   one sandbox's history, oldest first
  */
 @UseGuards(SandboxesAvailableGuard, JwtAuthGuard)
@@ -202,8 +204,9 @@ export class OwnerSandboxController {
   }
 
   @Get('usage')
-  usage(@CurrentUser() user: AuthUser): Promise<SandboxUsage> {
-    return this.control.usage(this.caller(user));
+  usage(@CurrentUser() user: AuthUser, @Query('tz') tz?: string): Promise<SandboxUsage> {
+    if (tz !== undefined && tz !== '' && !isTimeZone(tz)) throw new BadRequestException('invalid tz');
+    return this.control.usage(this.caller(user), new Date(), tz || 'UTC');
   }
 
   @Get(':id/history')
