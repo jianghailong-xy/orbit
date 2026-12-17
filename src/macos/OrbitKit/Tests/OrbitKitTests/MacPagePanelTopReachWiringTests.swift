@@ -151,23 +151,79 @@ final class MacPagePanelTopReachWiringTests: XCTestCase {
                           && !macHeader.contains("macSidebarCollapsed"),
                       "ConsoleView.macHeader sits on the window bar (center_y = 30pt) with zero dependency on sidebar collapse state")
 
-        let tasks = try repoSource("src/macos/OrbitApp/Sources/OrbitApp/Views/MacTasksTable.swift")
-        XCTAssertTrue(tasks.contains(".frame(height: MacChromeLayout.panelHeaderHeight)")
-                          && tasks.contains("MacChromeLayout.headerLeading("),
-                      "MacTasksTable aligns Row 1 to the 44pt unified horizon with fullscreen-aware collapsed leading clearance")
+        // Every other leftmost page's head stands on the window bar too (project "macOS one window bar", layout A):
+        // the shared modifier owns its 44pt band, its centre (y = 30pt) and its rail-aware leading clearance.
+        let views = "src/macos/OrbitApp/Sources/OrbitApp/Views/"
+        let leftmostHeads: [(page: String, file: String, from: String, to: String, head: String)] = [
+            ("Tasks", "MacTasksTable.swift", "private var headRow: some View {", "private var header: some View {",
+             ".macWindowBarHead(leading: OrbitTokens.Space.pageSide, leftmost: true)"),
+            ("Projects", "MacProjectsPage.swift", "private var head: some View {", "private var toolbar: some View {",
+             ".macWindowBarHead(leading: side, leftmost: true)"),
+            ("Project detail (← Back)", "ProjectsView.swift", "private var macBackRow: some View {", "#endif",
+             ".macWindowBarHead(leading: side, leftmost: true)"),
+            ("Drive", "DriveViews.swift", "private var header: some View {", "/// The title's path",
+             ".macWindowBarHead(leading: OrbitTokens.Space.paneGutter, leftmost: true)"),
+            ("Scheduled", "ScheduledMacPage.swift", "private func header(_ scheduled: ScheduledModel) -> some View {",
+             "/// The workspace filter", ".macWindowBarHead(leading: 44, leftmost: true)"),
+            ("Wiki directory", "WikiContentsColumn.swift", "columnHead(wiki)", "ScrollView {",
+             ".macWindowBarHead(leading: 16, leftmost: true)"),
+            ("Wiki Settings, Trash and Review", "MacWikiChrome.swift", "struct MacWikiBarCrumb: View {", "/// Hoverable row",
+             ".macWindowBarHead(leading: side, leftmost: true)"),
+            ("Settings", "SettingsMacShell.swift", "private func barHead(_ head: SettingsMacBarHead?) -> some View {",
+             "private var contentTop: CGFloat {", ".macWindowBarHead(leading: side, leftmost: true)"),
+            ("Other list pages", "MainView.swift", "private struct MacPageHeader: View {", "private var title: String? {",
+             ".macWindowBarHead(leading: OrbitTokens.Space.paneGutter, leftmost: true)"),
+        ]
+        // Spelled in parts, so a search of the tree for the two retired names finds nothing.
+        let retired = ["webPage" + "Top", "band" + "Overhang"]
+        for head in leftmostHeads {
+            let source = try repoSource(views + head.file)
+            let headCode = try slice(source, from: head.from, to: head.to)
+            XCTAssertTrue(headCode.contains(head.head), "\(head.page)'s head sits on the window bar (center_y = 30pt)")
+            XCTAssertFalse(retired.contains { source.contains($0) },
+                           "\(head.page) no longer places its head from the web's page top")
+        }
+        // A head drawn above a scrolling page stands outside the scroll view's frame, so no row scrolls under it.
+        for (file, call) in [("MacProjectsPage.swift", ".macWindowBarHeadAbove { head }"),
+                             ("ProjectsView.swift", ".macWindowBarHeadAbove { macBackRow }"),
+                             ("ScheduledMacPage.swift", ".macWindowBarHeadAbove { header(scheduled) }")] {
+            XCTAssertTrue(try repoSource(views + file).contains(call), "\(file) stands its head above its scroll view")
+        }
+        let wikiPages = try repoSource(views + "MacWikiManagementViews.swift")
+        XCTAssertEqual(wikiPages.components(separatedBy: "MacWikiBarCrumb(items: [").count - 1, 3,
+                       "Wiki Settings, Trash and Review each put their crumb on the window bar")
+        XCTAssertFalse(wikiPages.contains("MacWikiCrumb(items: ["), "no full-panel Wiki page keeps its crumb in the card")
 
-        let projects = try repoSource("src/macos/OrbitApp/Sources/OrbitApp/Views/MacProjectsPage.swift")
-        XCTAssertTrue(projects.contains(".frame(height: MacChromeLayout.panelHeaderHeight)")
-                          && projects.contains("MacChromeLayout.centeredRowExtraLeading("),
-                      "MacProjectsPage aligns Row 1 to the 44pt unified horizon and only indents when narrow enough to overlap chrome")
+        // Settings: the page's head hands its title (and action) up to the bar and keeps its line under it; Drive's
+        // Trash in Settings → Storage does the same with its path and Empty Trash….
+        let settings = try repoSource(views + "SettingsMacShell.swift")
+        XCTAssertTrue(settings.contains(".overlayPreferenceValue(SettingsMacBarHeadKey.self, alignment: .top)")
+                          && settings.contains(".environment(\\.settingsMacHeadOnBar, true)")
+                          && settings.contains(".preference(key: SettingsMacBarHeadKey.self,"),
+                      "a Settings page's title goes up to the window bar and its subtitle stays below it")
+        let drive = try repoSource(views + "DriveViews.swift")
+        XCTAssertTrue(drive.contains("value: SettingsMacBarHead(leading: AnyView(path), trailing: AnyView(emptyButton))"),
+                      "Drive's Trash puts its path and Empty Trash… on the window bar")
 
-        let projectDetail = try repoSource("src/macos/OrbitApp/Sources/OrbitApp/Views/ProjectsView.swift")
-        XCTAssertFalse(
-            projectDetail.contains("The window's toolbar band already holds the web's 24pt above the page."),
-            "ProjectDetailPane must supply its own top alignment instead of relying on the toolbar safe area"
-        )
-        XCTAssertTrue(projectDetail.contains("MacChromeLayout.centeredRowExtraLeading("),
-                      "ProjectDetailPane clears collapsed chrome on narrow windows without shifting on wide displays")
+        // Docked right-hand cards have their own stretch of the bar: their heads stand there, not 44pt lower in the card.
+        let sidebar = try repoSource(views + "MacRightSidebar.swift")
+        XCTAssertTrue(sidebar.contains(".environment(\\.macRightCardHeadOnBar, true)")
+                          && sidebar.contains(".clipShape(MacWindowBarPanelShape(radius: radius))"),
+                      "a docked card lets its head stand on the window bar above it")
+        for (card, file, head) in [
+            ("Project sessions", "SessionProjectPage.swift", ".macWindowBarHead(leading: OrbitTokens.Space.sessionColGutter)"),
+            ("Session settings", "SessionSettingsSheet.swift", ".macWindowBarHead(leading: 20)"),
+            ("Task sidebar", "TasksView.swift", ".macWindowBarHead(leading: 16)"),
+            ("File preview", "FilePreviewPanel.swift", ".macWindowBarHead(leading: OrbitTokens.Space.paneGutter)"),
+        ] {
+            let source = try repoSource(views + file)
+            XCTAssertTrue(source.contains(head) && source.contains("macRightCardHeadOnBar"),
+                          "\(card)'s docked head sits on the window bar (center_y = 30pt)")
+        }
+
+        let main = try repoSource(views + "MainView.swift")
+        XCTAssertFalse(retired.contains { main.contains($0) },
+                       "MacChromeLayout no longer has the web's page top or the band overhang")
     }
 
     func testSidebarBrandRowUsesVectorWebMarkAndAdaptsToFullScreen() throws {
@@ -216,7 +272,7 @@ final class MacPagePanelTopReachWiringTests: XCTestCase {
 
         let settings = try repoSource("src/macos/OrbitApp/Sources/OrbitApp/Views/SettingsMacShell.swift")
         XCTAssertTrue(
-            settings.contains("@Environment(\\.macWindowFullScreen)")
+            settings.contains(".macWindowBarHead(leading: side, leftmost: true)")
                 && settings.contains("SidebarToggleButton(collapsed: isSidebarCollapsed, action: onToggleSidebar)")
                 && settings.contains(".frame(height: MacChromeLayout.panelHeaderHeight)")
                 && settings.contains(".padding(.top, OrbitTokens.Space.panelGap)"),

@@ -1576,16 +1576,19 @@ private struct TaskDetailContent: View {
                 .help("Close")
                 .accessibilityLabel("Close")
             }
-            .padding(.leading, 16)
             .padding(.trailing, 10)
             #if os(iOS)
+            .padding(.leading, 16)
             .frame(height: 52)
             .background(Color(uiColor: .systemGroupedBackground))
             #else
-            .padding(.top, 8)
-            .padding(.bottom, 6)
+            // On the window bar above the docked card (project "macOS one window bar", layout A): the card's own
+            // stretch of the bar, beside the conversation's head.
+            .macWindowBarHead(leading: 16)
             #endif
+            #if os(iOS)
             Divider()
+            #endif
         }
     }
 

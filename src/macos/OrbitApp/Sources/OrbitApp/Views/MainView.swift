@@ -1058,19 +1058,6 @@ enum MacChromeLayout {
     /// The open sidebar's top row (`[🔍] [◧]`), level with the traffic lights: window chrome, so it keeps its
     /// size at every text size.
     static let sidebarTopRowHeight: CGFloat = 44
-    /// Where the web's page starts inside the framed card: the panel's 1pt edge and the page's 24pt top padding
-    /// (`.page`, the session column), 33pt down the window. The web draws its page heads there, under the traffic
-    /// lights' horizon rather than on it, so a page whose web head is a padded page starts its head at this inset
-    /// (project "macOS client matches the web", task 35BppJGi).
-    static let webPageTop: CGFloat = 25
-
-    /// How far the 44pt band reaches above and below a head row of `rowHeight` it is centred on. A head padded by
-    /// minus this keeps the band's height and centre but takes only the row's height in its stack, so the head sits on
-    /// the web's line and the rows under it keep the web's spacing.
-    static func bandOverhang(onRow rowHeight: CGFloat) -> CGFloat {
-        (panelHeaderHeight - rowHeight) / 2
-    }
-
     /// The web's sidebar as it opens: `DEFAULT_SIDEBAR_WIDTH` (src/web/src/lib/sidebarWidth.ts), which the app's rail
     /// and the Settings nav take at run time over `.app-nav`'s 264 (`OrbitTokens.Sidebar.width`). With it the panel
     /// starts where the web's does, 280 across the window, so the session list's day head and titles are on the
@@ -1133,37 +1120,19 @@ enum MacChromeLayout {
         fullScreen ? toggleLeadingFullScreen : toggleLeadingWindowed
     }
 
-    static func headerLeading(
-        collapsed: Bool,
-        fullScreen: Bool,
-        natural: CGFloat = OrbitTokens.Space.paneGutter
-    ) -> CGFloat {
-        guard collapsed else { return natural }
-        let clearance = fullScreen ? collapsedHeaderLeadingFullScreen : collapsedHeaderLeadingWindowed
-        return max(natural, clearance)
-    }
-
-    /// Extra leading padding for Row 1 of a centered max-width page (`MacProjectsPage`, `ProjectDetailPane`,
-    /// `SettingsMacContent`) so it clears `[◧]` (and `● ● ●` when windowed) on narrow windows without shifting
-    /// when the centered column already starts past the chrome on wide displays.
-    static func centeredRowExtraLeading(
-        collapsed: Bool,
-        fullScreen: Bool,
+    /// Where a centered max-width page's column starts inside its panel: its side padding, then half of what the
+    /// panel has past `maxColumnWidth`. A window-bar head (`macWindowBarHead`) of such a page passes this as its
+    /// leading (and trailing) inset, so the head sits over the column on wide windows and moves only as far as the
+    /// lights and the toggle need on narrow ones, never past the column's start plus that clearance.
+    static func centeredColumnLeading(
         containerWidth: CGFloat,
         maxColumnWidth: CGFloat,
         horizontalPadding: CGFloat,
         innerLeading: CGFloat = 0
     ) -> CGFloat {
-        guard collapsed else { return 0 }
-        let clearance = fullScreen ? collapsedHeaderLeadingFullScreen : collapsedHeaderLeadingWindowed
-        let naturalLeft: CGFloat
-        if containerWidth > 0 {
-            let innerWidth = max(0, containerWidth - 2 * horizontalPadding)
-            naturalLeft = horizontalPadding + max(0, (innerWidth - maxColumnWidth) / 2) + innerLeading
-        } else {
-            naturalLeft = horizontalPadding + innerLeading
-        }
-        return max(0, clearance - naturalLeft)
+        guard containerWidth > 0 else { return horizontalPadding + innerLeading }
+        let innerWidth = max(0, containerWidth - 2 * horizontalPadding)
+        return horizontalPadding + max(0, (innerWidth - maxColumnWidth) / 2) + innerLeading
     }
 }
 
@@ -2331,10 +2300,12 @@ struct MacPagePanel: View {
                         onExpandedChange: { model.macFilePreviewExpanded = $0 },
                         onClose: filePreviewOnClose
                     )
+                    // Its own stretch of the window bar above it, as a docked card's (`MacRightSidebarDocked`).
+                    .environment(\.macRightCardHeadOnBar, true)
+                    .macWindowBarColumn()
                     .frame(minWidth: 0, maxWidth: .infinity, maxHeight: .infinity)
-                    .clipShape(RoundedRectangle(cornerRadius: panelRadius, style: .continuous))
-                    .background { MacPanelSurface(radius: panelRadius) }
-                    .padding(.top, MacChromeLayout.windowBarHeight)
+                    .clipShape(MacWindowBarPanelShape(radius: panelRadius))
+                    .background { MacPanelSurface(radius: panelRadius).padding(.top, MacChromeLayout.windowBarHeight) }
                 } else {
                     let maxDocked = CGFloat(max(FilePreviewLogic.columnMinWidth, layout.maxDockedWidth))
                     let widthBinding = Binding<CGFloat>(
@@ -2668,8 +2639,6 @@ final class WidthBox {
 /// the Wiki, a machine's page) get none.
 private struct MacPageHeader: View {
     @Environment(AppModel.self) private var model
-    @Environment(\.macSidebarCollapsed) private var macSidebarCollapsed
-    @Environment(\.macWindowFullScreen) private var macWindowFullScreen
     let section: AppSection
 
     var body: some View {
@@ -2686,10 +2655,10 @@ private struct MacPageHeader: View {
                     .lineLimit(1)
                 Spacer(minLength: 0)
             }
-            .frame(height: MacChromeLayout.panelHeaderHeight)
-            .padding(.leading, MacChromeLayout.headerLeading(collapsed: macSidebarCollapsed,
-                                                             fullScreen: macWindowFullScreen))
             .padding(.trailing, OrbitTokens.Space.paneGutter)
+            // On the window bar above the list's card (project "macOS one window bar", layout A): the list is the
+            // leftmost column, so the row clears the traffic lights and the sidebar toggle where they share the bar.
+            .macWindowBarHead(leading: OrbitTokens.Space.paneGutter, leftmost: true)
             .accessibilityAddTraits(.isHeader)
         }
     }

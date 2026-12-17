@@ -998,10 +998,6 @@ struct MacWikiReviewPage: View {
     var body: some View {
         ScrollView {
             VStack(alignment: .leading, spacing: 16) {
-                MacWikiCrumb(items: [
-                    .init(WikiCopy.title) { model.nav.pop() },
-                    .init(WikiCopy.reviewTitle),
-                ])
                 VStack(alignment: .leading, spacing: 4) {
                     Text(WikiCopy.reviewTitle)
                         .font(.orbitPageTitle)
@@ -1060,10 +1056,19 @@ struct MacWikiReviewPage: View {
             }
             .frame(maxWidth: 1040, alignment: .leading)
             .padding(.horizontal, OrbitTokens.Space.pageSide)
-            .padding(.vertical, 24)
+            // The crumb is on the window bar: the title starts the card, 16pt under its top edge.
+            .padding(.top, 16)
+            .padding(.bottom, 24)
             .frame(maxWidth: .infinity)
         }
-        .background(OrbitTokens.Palette.bgBase)
+        // Not into the top safe area: windowed, that is the window bar's band, where the crumb now sits.
+        .background(OrbitTokens.Palette.bgBase, ignoresSafeAreaEdges: [])
+        .macWindowBarHeadAbove {
+            MacWikiBarCrumb(items: [
+                .init(WikiCopy.title) { model.nav.pop() },
+                .init(WikiCopy.reviewTitle),
+            ], columnWidth: 1040)
+        }
     }
 
     private func autoRow(_ title: String, _ note: String) -> some View {
@@ -1102,10 +1107,6 @@ struct MacWikiSettingsPage: View {
     var body: some View {
         ScrollView {
             VStack(alignment: .leading, spacing: 16) {
-                MacWikiCrumb(items: [
-                    .init(WikiCopy.title) { model.nav.pop() },
-                    .init(WikiModeCopy.settings),
-                ])
                 VStack(alignment: .leading, spacing: 4) {
                     Text(WikiModeCopy.settingsTitle)
                         .font(.orbitPageTitle)
@@ -1303,10 +1304,19 @@ struct MacWikiSettingsPage: View {
             }
             .frame(maxWidth: 640, alignment: .leading)
             .padding(.horizontal, OrbitTokens.Space.pageSide)
-            .padding(.vertical, 24)
+            // The crumb is on the window bar: the title starts the card, 16pt under its top edge.
+            .padding(.top, 16)
+            .padding(.bottom, 24)
             .frame(maxWidth: .infinity)
         }
-        .background(OrbitTokens.Palette.bgBase)
+        // Not into the top safe area: windowed, that is the window bar's band, where the crumb now sits.
+        .background(OrbitTokens.Palette.bgBase, ignoresSafeAreaEdges: [])
+        .macWindowBarHeadAbove {
+            MacWikiBarCrumb(items: [
+                .init(WikiCopy.title) { model.nav.pop() },
+                .init(WikiModeCopy.settings),
+            ], columnWidth: 640)
+        }
         .disabled(busy)
     }
 
@@ -1445,11 +1455,6 @@ struct MacWikiTrashPage: View {
     var body: some View {
         ScrollView {
             VStack(alignment: .leading, spacing: 16) {
-                MacWikiCrumb(items: [
-                    .init(WikiCopy.title) { model.nav.popToRoot() },
-                    .init(WikiModeCopy.settings) { model.nav.pop() },
-                    .init(WikiModeCopy.trashPageTitle),
-                ])
                 VStack(alignment: .leading, spacing: 4) {
                     Text(WikiModeCopy.trashPageTitle)
                         .font(.orbitPageTitle)
@@ -1499,10 +1504,20 @@ struct MacWikiTrashPage: View {
             }
             .frame(maxWidth: 640, alignment: .leading)
             .padding(.horizontal, OrbitTokens.Space.pageSide)
-            .padding(.vertical, 24)
+            // The crumb is on the window bar: the title starts the card, 16pt under its top edge.
+            .padding(.top, 16)
+            .padding(.bottom, 24)
             .frame(maxWidth: .infinity)
         }
-        .background(OrbitTokens.Palette.bgBase)
+        // Not into the top safe area: windowed, that is the window bar's band, where the crumb now sits.
+        .background(OrbitTokens.Palette.bgBase, ignoresSafeAreaEdges: [])
+        .macWindowBarHeadAbove {
+            MacWikiBarCrumb(items: [
+                .init(WikiCopy.title) { model.nav.popToRoot() },
+                .init(WikiModeCopy.settings) { model.nav.pop() },
+                .init(WikiModeCopy.trashPageTitle),
+            ], columnWidth: 640)
+        }
         .disabled(busy)
     }
 }

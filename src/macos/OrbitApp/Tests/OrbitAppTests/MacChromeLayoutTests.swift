@@ -18,12 +18,7 @@ final class MacChromeLayoutTests: XCTestCase {
         XCTAssertEqual(MacChromeLayout.sidebarTopBarActionGap, 4)
         XCTAssertEqual(MacChromeLayout.sidebarTopBarTrailingInset, 10)
 
-        // Leftmost column Row 1 leading clearance inside the 8pt card:
-        // Expanded always uses natural padding; collapsed clears toggle + 8pt gap in both windowed & fullscreen.
-        XCTAssertEqual(MacChromeLayout.headerLeading(collapsed: false, fullScreen: false), 20)
-        XCTAssertEqual(MacChromeLayout.headerLeading(collapsed: false, fullScreen: true), 20)
-        XCTAssertEqual(MacChromeLayout.headerLeading(collapsed: true, fullScreen: false), 106)
-        XCTAssertEqual(MacChromeLayout.headerLeading(collapsed: true, fullScreen: true), 48)
+        // The collapsed (Settings) clearance clears the toggle + 8pt gap in both windowed & fullscreen.
         XCTAssertEqual(
             OrbitTokens.Space.panelGap + MacChromeLayout.collapsedHeaderLeadingWindowed,
             MacChromeLayout.toggleLeadingWindowed + MacChromeLayout.toggleSize + 8
@@ -33,50 +28,16 @@ final class MacChromeLayoutTests: XCTestCase {
             MacChromeLayout.toggleLeadingFullScreen + MacChromeLayout.toggleSize + 8
         )
 
-        // Centered max-width pages: indent only when narrow enough to overlap chrome.
-        XCTAssertEqual(
-            MacChromeLayout.centeredRowExtraLeading(
-                collapsed: true, fullScreen: false, containerWidth: 1400, maxColumnWidth: 900, horizontalPadding: 32
-            ),
-            0
-        )
-        XCTAssertEqual(
-            MacChromeLayout.centeredRowExtraLeading(
-                collapsed: true, fullScreen: false, containerWidth: 804, maxColumnWidth: 900, horizontalPadding: 32
-            ),
-            74
-        )
-        XCTAssertEqual(
-            MacChromeLayout.centeredRowExtraLeading(
-                collapsed: true, fullScreen: true, containerWidth: 804, maxColumnWidth: 900, horizontalPadding: 32
-            ),
-            16
-        )
-        XCTAssertEqual(
-            MacChromeLayout.centeredRowExtraLeading(
-                collapsed: true, fullScreen: true, containerWidth: 1084, maxColumnWidth: 900, horizontalPadding: 32
-            ),
-            0
-        )
-        // Settings (maxWidth 860, innerLeading 36)
-        XCTAssertEqual(
-            MacChromeLayout.centeredRowExtraLeading(
-                collapsed: true, fullScreen: false, containerWidth: 1084, maxColumnWidth: 860, horizontalPadding: 0, innerLeading: 36
-            ),
-            0
-        )
-        XCTAssertEqual(
-            MacChromeLayout.centeredRowExtraLeading(
-                collapsed: true, fullScreen: false, containerWidth: 804, maxColumnWidth: 860, horizontalPadding: 0, innerLeading: 36
-            ),
-            70
-        )
-        XCTAssertEqual(
-            MacChromeLayout.centeredRowExtraLeading(
-                collapsed: true, fullScreen: true, containerWidth: 804, maxColumnWidth: 860, horizontalPadding: 0, innerLeading: 36
-            ),
-            12
-        )
+        // Centered max-width pages: a window-bar head starts where the centered column does (`macWindowBarHead` then
+        // moves it only as far as the chrome's clearance needs), so it never over-indents on a wide window.
+        XCTAssertEqual(MacChromeLayout.centeredColumnLeading(containerWidth: 1400, maxColumnWidth: 900, horizontalPadding: 32), 250)
+        XCTAssertEqual(MacChromeLayout.centeredColumnLeading(containerWidth: 804, maxColumnWidth: 900, horizontalPadding: 32), 32)
+        XCTAssertEqual(MacChromeLayout.centeredColumnLeading(containerWidth: 0, maxColumnWidth: 900, horizontalPadding: 32), 32)
+        // Settings (its 880 column, the title 24 inside it) and Storage (`.infinity`: the panel's whole width).
+        XCTAssertEqual(MacChromeLayout.centeredColumnLeading(containerWidth: 1084, maxColumnWidth: 880, horizontalPadding: 0,
+                                                             innerLeading: 24), 126)
+        XCTAssertEqual(MacChromeLayout.centeredColumnLeading(containerWidth: 1084, maxColumnWidth: .infinity, horizontalPadding: 0,
+                                                             innerLeading: 24), 24)
     }
 
     /// One window bar (project "macOS one window bar", layout A): the collapsed rail is the web's 56pt windowed and

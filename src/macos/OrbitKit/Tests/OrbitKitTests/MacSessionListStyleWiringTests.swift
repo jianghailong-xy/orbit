@@ -169,9 +169,16 @@ final class MacSessionListStyleWiringTests: XCTestCase {
         let header = try slice(page, from: "private var macColumnHeader:", to: "#endif")
         XCTAssertTrue(header.contains(".font(.orbitCardTitle)"), "header title uses 15pt semibold like web")
         XCTAssertTrue(header.contains(".foregroundStyle(OrbitTokens.Palette.text4)"), "header subtitle uses --text-4")
-        XCTAssertTrue(header.contains(".padding(.horizontal, OrbitTokens.Space.sessionColGutter)"), "header aligns to 12pt session column gutter")
-        XCTAssertTrue(header.contains(".frame(height: MacChromeLayout.panelHeaderHeight)"),
-                      "header sits on the unified 44pt horizon (center_y = 30pt) level with list and conversation headers")
+        XCTAssertTrue(header.contains(".modifier(MacProjectColumnHeadPlacement(onBar: headOnBar))"),
+                      "header is placed on the window bar while docked and inside the card while floating")
+        let placement = try slice(page, from: "private struct MacProjectColumnHeadPlacement: ViewModifier {", to: "#endif")
+        XCTAssertTrue(placement.contains(".macWindowBarHead(leading: OrbitTokens.Space.sessionColGutter)"),
+                      "docked, the header sits on the window bar (center_y = 30pt) level with list and conversation heads")
+        XCTAssertTrue(placement.contains(".padding(.horizontal, OrbitTokens.Space.sessionColGutter)")
+                          && placement.contains(".frame(height: MacChromeLayout.panelHeaderHeight)"),
+                      "floating, the header heads the card in its 44pt band at the 12pt session column gutter")
+        XCTAssertTrue(page.contains(".macWindowBarHeadAbove {\n            if headOnBar { macColumnHeader }\n        }"),
+                      "docked, the header stands above the list's frame, so no scrolled row shows through it on the bar")
         XCTAssertFalse(header.contains("OrbitTokens.Palette.borderSubtle"), "header has no bottom divider line, matching web")
 
         let progress = try slice(page, from: "private var progressCard: some View {", to: "private var startLine:")
