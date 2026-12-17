@@ -75,6 +75,18 @@ func TestAntigravityFailureRulesFromRecordedReports(t *testing.T) {
 			t.Fatalf("404 = %+v", got)
 		}
 	}
+	// agy with no model list from Google (production 2026-12-16) says so in English and what to do, with agy's words
+	// kept; it stays unclassified, as it says nothing of the account.
+	const noCatalog = "failed to construct executor: unknown model key MODEL_PLACEHOLDER_M532: model not found"
+	for _, got := range []engineFailure{
+		antigravityTurnFailureOf(&agyErrorReport{ShortError: noCatalog}, "", now),
+		antigravityTurnFailureOf(nil, " "+noCatalog+"\n", now),
+	} {
+		if got.Kind != "" || !strings.HasPrefix(got.Text, "Antigravity couldn't load its model list from Google") ||
+			!strings.Contains(got.Text, noCatalog) || isAuthError(got.Text) {
+			t.Fatalf("no model list = %+v", got)
+		}
+	}
 }
 
 // The recorded samples, replayed through the driver: the failed turn's completion carries the classification and an
