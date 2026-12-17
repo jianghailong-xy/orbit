@@ -34,17 +34,24 @@ func bulkBytes(b *RequestBody) int {
 // applyBulk runs a batch under the mutation lock, entry by entry. Each entry is the request the daemon
 // would have sent alone; its result is that request's errno, and for a written file the attributes and
 // generation it was left with.
-func (s *Server) applyBulk(m *Message, computed [][]string) *ReplyBody {
+func (s *Server) applyBulk(m *Message, computed [][]string, lockView func()) *ReplyBody {
 	b := m.Body.(*RequestBody)
 	out := &ReplyBody{}
 	switch m.Op {
 	case OpBulkwrite:
 		out.Results = make([]BulkEntryResult, len(b.Puts))
 		for i := range b.Puts {
-			s.viewRLock()
 			out.Results[i] = s.applyPut(b.Path, &b.Puts[i], computed)
-			s.viewMu.RUnlock()
 			s.lim.finishReservation()
+		}
+		// A single reply describes all successful entries. Sample each one's current
+		// attributes under the same view in which the caller queues that reply.
+		lockView()
+		for i, res := range out.Results {
+			if res.Errno == 0 {
+				r := s.opGetattr(&RequestBody{Path: childPath(b.Path, b.Puts[i].Name), ID: res.Gen.ID})
+				out.Results[i] = BulkEntryResult{Errno: r.Errno, Attrs: r.Attrs, Gen: r.Gen}
+			}
 		}
 	case OpBulkunlink:
 		out.Results = make([]BulkEntryResult, len(b.Unlinks))
@@ -67,9 +74,8 @@ func (s *Server) applyPut(dir Path, p *BulkPut, computed [][]string) BulkEntryRe
 	}
 	path := childPath(dir, p.Name)
 	id := cr.Gen.ID
-	attrs, gen := cr.Attrs, cr.Gen
 	if len(p.Data) > 0 {
-		wr := s.opWrite(&RequestBody{Path: path, ID: id, Data: p.Data}, computed)
+		wr := s.opWrite(&RequestBody{Path: path, ID: id, Data: p.Data}, computed, nil)
 		if wr.Errno != 0 {
 			return BulkEntryResult{Errno: wr.Errno}
 		}
@@ -83,15 +89,8 @@ func (s *Server) applyPut(dir Path, p *BulkPut, computed [][]string) BulkEntryRe
 		if sr.Errno != 0 {
 			return BulkEntryResult{Errno: sr.Errno}
 		}
-		attrs, gen = sr.Attrs, sr.Gen
-	} else if len(p.Data) > 0 {
-		gr := s.opGetattr(&RequestBody{Path: path, ID: id})
-		if gr.Errno != 0 {
-			return BulkEntryResult{Errno: gr.Errno}
-		}
-		attrs, gen = gr.Attrs, gr.Gen
 	}
-	return BulkEntryResult{Attrs: attrs, Gen: gen}
+	return BulkEntryResult{Gen: cr.Gen}
 }
 
 // recordBulkRefusals names each refused entry of a batch in the mount's refusal log, as recordRefusal

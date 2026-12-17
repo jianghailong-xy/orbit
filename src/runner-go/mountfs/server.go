@@ -1243,14 +1243,24 @@ func (s *Server) runMutating(ctx context.Context, m *Message, arrived time.Time)
 		finish(fail(EIO))
 		return
 	}
+	// Hold the read side from the final observation through ids.finish and enqueue.
+	viewHeld := false
+	lockView := func() {
+		locked = s.viewRLock()
+		viewHeld = true
+	}
 	switch m.Op {
-	case OpBulkwrite, OpBulkunlink: // entry by entry, each under the view as it would be alone
-		finish(s.applyBulk(m, computed))
+	case OpWrite:
+		finish(s.opWrite(m.Body.(*RequestBody), computed, lockView))
+	case OpBulkwrite, OpBulkunlink:
+		finish(s.applyBulk(m, computed, lockView))
 	case OpUnlink, OpRmdir, OpRename: // their replies carry nothing the daemon keeps
 		finish(s.perform(ctx, m, computed))
 	default:
-		locked = s.viewRLock()
+		lockView()
 		finish(s.perform(ctx, m, computed))
+	}
+	if viewHeld {
 		s.viewMu.RUnlock()
 	}
 }

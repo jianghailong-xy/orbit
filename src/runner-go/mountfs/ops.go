@@ -226,8 +226,6 @@ func (s *Server) perform(ctx context.Context, m *Message, computed [][]string) *
 		return s.opOpen(b, computed)
 	case OpRead:
 		return s.opRead(b, nil)
-	case OpWrite:
-		return s.opWrite(b, computed)
 	case OpCreate:
 		return s.opCreate(b, computed)
 	case OpMkdir:
@@ -426,7 +424,7 @@ func (s *Server) readFile(d *dir, name string, st objStat, off int64, size int, 
 	return buf[:n], gen, OK
 }
 
-func (s *Server) opWrite(b *RequestBody, computed [][]string) *ReplyBody {
+func (s *Server) opWrite(b *RequestBody, computed [][]string, lockView func()) *ReplyBody {
 	if s.isGitPath(b.Path) {
 		return fail(EROFS)
 	}
@@ -470,6 +468,9 @@ func (s *Server) opWrite(b *RequestBody, computed [][]string) *ReplyBody {
 		count, err = f.Write(b.Data)
 	} else {
 		count, err = f.WriteAt(b.Data, int64(b.Offset))
+	}
+	if lockView != nil {
+		lockView()
 	}
 	after, e := t.d.fstat(f)
 	if e != OK {
