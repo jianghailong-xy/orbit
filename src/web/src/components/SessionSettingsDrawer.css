@@ -59,3 +59,33 @@
 @media (max-width: 767px) {
   .orbit-drawer.ss-drawer { width: 100vw !important; max-width: 100vw; }
 }
+
+.ss-machine-value,
+.ss-machine-option {
+  display: inline-flex;
+  align-items: center;
+  gap: 6px;
+}
+
+.ss-machine-menu { width: min(320px, calc(100vw - 24px)); }
+
+.ss-machine-option { align-items: baseline; }
+
+.ss-machine-dot {
+  flex: none;
+  width: 7px;
+  height: 7px;
+  border-radius: 50%;
+  background: var(--orbit-control-disabled-text);
+}
+
+.ss-machine-dot[data-online='true'] { background: var(--orbit-badge-success); }
+
+.ss-machine-option-text {
+  display: grid;
+  white-space: normal;
+  overflow-wrap: anywhere;
+}
+
+.ss-machine-confirm p:first-child { margin-top: 0; }
+.ss-machine-confirm p:last-child { margin-bottom: 0; }

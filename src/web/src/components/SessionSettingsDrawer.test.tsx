@@ -9,6 +9,8 @@ import type { SessionDetail } from '../api';
 // The drawer against a control plane stubbed at the api seam: what the session detail carries, and what
 // each control asks the server to do.
 const api = vi.hoisted(() => ({
+  getSessionMoveTargets: vi.fn(),
+  moveSessionMachine: vi.fn(),
   getShareLink: vi.fn(),
   putShareLink: vi.fn(),
   turnOffShareLink: vi.fn(),
@@ -35,6 +37,17 @@ vi.mock('./ui/Select', () => ({
 import { SessionSettingsDrawer } from './SessionSettingsDrawer';
 
 const ID = '019ed8aa-e82e-7b01-9a1f-75af5720abaa';
+
+const CURRENT = {
+  machineId: 'machine-1', runnerId: 'r1', runnerName: 'HPC', runnerOnline: true,
+  workDir: '/work/orbit', current: true, available: false, reason: null,
+};
+const TARGET = {
+  machineId: 'machine-2', runnerId: 'r2', runnerName: 'Orbit Cloud', runnerOnline: true,
+  workDir: '/cloud/orbit', current: false, available: true, reason: null,
+};
+const targets = (...machines: Array<typeof CURRENT | (Omit<typeof TARGET, 'reason'> & { reason: string })>) =>
+  ({ machines, branch: 'orbit/session-settings-684ed6' });
 
 const SETTINGS: SessionSettings = {
   env: { DEBUG: 'orbit:*' },
@@ -117,6 +130,7 @@ beforeEach(() => {
   (globalThis as { IS_REACT_ACT_ENVIRONMENT?: boolean }).IS_REACT_ACT_ENVIRONMENT = true;
   vi.stubGlobal('ResizeObserver', class { observe() {} unobserve() {} disconnect() {} });
   for (const fn of [...Object.values(api), ...Object.values(toast), onToggleTag, onRename]) fn.mockReset();
+  api.getSessionMoveTargets.mockResolvedValue(targets(CURRENT));
   api.getShareLink.mockResolvedValue({ link: null });
   // A refetch after a write answers with the detail as the cache holds it.
   api.getSession.mockImplementation(async () => qc.getQueryData(['session', ID]));
@@ -180,8 +194,8 @@ describe('SessionSettingsDrawer', () => {
     const text = body().textContent ?? '';
     expect(text).toContain('Applies when the engine next starts');
     expect(text).toContain('iOS and Android');
-    // The working directory names the machine it is on, as a workspace may run sessions on several.
-    expect(text).toMatch(/(This session's worktree|The workspace's folder) on HPC/);
+    expect(text).toContain("This session's worktree");
+    expect(body().querySelector('section[aria-label="Info"]')?.textContent).not.toContain('Runner');
     expect(text).toContain('Claude Code 2.4.1');
     expect(text).toContain('Claude · Max (account 2)');
     expect(text).toContain('1.82M');
@@ -306,5 +320,77 @@ describe('SessionSettingsDrawer', () => {
     await mount(detail());
     await act(async () => button('Remove web')!.click());
     expect(onToggleTag).toHaveBeenCalledWith('t1');
+  });
+});
+
+
+describe('Machine', () => {
+  const picker = () => button('Machine: HPC');
+  const click = async (element: HTMLElement) => {
+    expect(element).toBeTruthy();
+    await act(async () => element.click());
+    await settle();
+  };
+
+  it('shows the only machine without a picker', async () => {
+    await mount(detail(), 'column');
+    expect(api.getSessionMoveTargets).toHaveBeenCalledWith(ID);
+    expect(body().textContent).toContain('The only machine in this workspace');
+    expect(body().textContent).toContain('HPC');
+    expect(picker()).toBeUndefined();
+  });
+
+  it('shows two machines and disables the offline one with the server reason', async () => {
+    api.getSessionMoveTargets.mockResolvedValue(targets(CURRENT, {
+      ...TARGET, runnerOnline: false, available: false, reason: 'Orbit Cloud is offline.',
+    }));
+    await mount(detail(), 'column');
+    await click(picker()!);
+    const options = [...body().querySelectorAll<HTMLElement>('[role^="menuitem"]')];
+    expect(options.map((option) => option.textContent)).toEqual([
+      'HPCOnline · this session', 'Orbit CloudOfflineOrbit Cloud is offline.',
+    ]);
+    expect(options[1].getAttribute('aria-disabled')).toBe('true');
+    await click(options[1]);
+    expect(button('Move')).toBeUndefined();
+    expect(api.moveSessionMachine).not.toHaveBeenCalled();
+  });
+
+  async function chooseTarget() {
+    await mount(detail(), 'column');
+    await click(picker()!);
+    await click([...body().querySelectorAll<HTMLElement>('[role="menuitem"]')]
+      .find((option) => option.textContent?.includes('Orbit Cloud'))!);
+    expect(body().textContent).toContain('Move to Orbit Cloud?');
+    expect(body().textContent).toContain('The conversation and the code on branch orbit/session-settings-684ed6 go with it. HPC pushes the branch and Orbit Cloud checks it out.');
+    expect(body().textContent).toContain('Earlier parts of the conversation are summarized for the agent.');
+    expect(body().textContent).toContain("The next reply starts without the engine's cache, so it uses more tokens.");
+    expect(api.moveSessionMachine).not.toHaveBeenCalled();
+  }
+
+  it('moves only after confirmation and refreshes the session and machine', async () => {
+    api.getSessionMoveTargets.mockResolvedValue(targets(CURRENT, TARGET));
+    api.moveSessionMachine.mockImplementation(async () => {
+      api.getSessionMoveTargets.mockResolvedValue(targets(
+        { ...CURRENT, current: false, available: true },
+        { ...TARGET, current: true, available: false },
+      ));
+      api.getSession.mockResolvedValue(detail({ assignedRunnerId: 'r2' }));
+    });
+    await chooseTarget();
+    api.getSession.mockClear();
+    await click(button('Move')!);
+    await vi.waitFor(() => expect(button('Machine: Orbit Cloud')).toBeTruthy());
+    expect(api.moveSessionMachine).toHaveBeenCalledExactlyOnceWith(ID, TARGET.machineId);
+    expect(api.getSession).toHaveBeenCalledWith(ID);
+  });
+
+  it('shows the server reason when a move is refused with 409', async () => {
+    api.getSessionMoveTargets.mockResolvedValue(targets(CURRENT, TARGET));
+    api.moveSessionMachine.mockRejectedValue(Object.assign(new Error('Stop the session first.'), { status: 409 }));
+    await chooseTarget();
+    await click(button('Move')!);
+    expect(toast.error).toHaveBeenCalledWith('Stop the session first.');
+    expect(picker()).toBeTruthy();
   });
 });
