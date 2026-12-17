@@ -108,9 +108,12 @@ export function mentioned(text: string, terms: Terms): Terms {
 /** How the reason of a sweep's question starts: the server's own words, as a system challenge's are. */
 export const STALENESS_REASON = 'Files the entry is anchored to changed since it was last checked: ';
 
+/** How the reason of a spot check's question starts (contract `reviewModes.spotChecks.settled`): the server's own words too. */
+export const SPOT_CHECK_REASON = 'Spot check of what the review mode applied on its verification: ';
+
 /** The commits and paths a challenge's reason names. A system challenge's reason is the server's own words about anchors. */
 export function reasonNames(reason: string): { system: boolean; missingAt: string | null; commits: string[]; paths: string[]; migrations: string[] } {
-  const system = ['Anchor re-verification on ', 'None of its code anchors ', STALENESS_REASON].some((words) => reason.startsWith(words));
+  const system = ['Anchor re-verification on ', 'None of its code anchors ', STALENESS_REASON, SPOT_CHECK_REASON].some((words) => reason.startsWith(words));
   return {
     system,
     // The commit a system challenge found its anchors missing at: what is gone went before it.

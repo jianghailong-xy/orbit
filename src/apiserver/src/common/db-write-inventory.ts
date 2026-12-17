@@ -3544,6 +3544,17 @@ export const TRANSACTION_UNITS: readonly TransactionUnit[] = [
     answer: 'The maintenance job replays only the remaining selection.',
   },
   {
+    at: 'wiki/wiki.service.ts#applySpotCheckResearch',
+    shape: 'TX_RETRIED',
+    locks: 'The running wiki job by the lease-guarded carry UPDATE, then a pending spot-check op and its changeset by UPDATE (settled as research answered it), the entry it applied to, and the job’s spot-check-triage changeset and its applied amend or retire op through recordOp. applyOp withdraws affected document sentences.',
+    identity: 'The spot-check op ID in the job’s remaining selection. The checkpoint removes it atomically with its finding; the card is written only while still pending, and any entry mutation appends to the one changeset keyed spot-check-triage:<jobId>.',
+    isolation: 'SERIALIZABLE',
+    attempts: 4,
+    replay: 'Re-reads the remaining selection, the space mode, the card and whether it still waits, the entry and its revision and anchors, and the run breaker usage on each transaction attempt.',
+    effects: 'Repository reads and model research precede the transaction; publishes one wiki.changed after commit when a card was settled.',
+    answer: 'The maintenance job replays only the remaining selection.',
+  },
+  {
     at: 'wiki/wiki.service.ts#applyStalenessResearch',
     shape: 'TX_RETRIED',
     locks: 'Active Machine-Tier entries by UPDATE (advancing anchorCheckedRef on keep or after amend), plus one maintenance changeset and its applied retire/amend ops through recordOp. applyOp withdraws affected document sentences.',

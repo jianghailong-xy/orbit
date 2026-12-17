@@ -163,6 +163,7 @@ import { WikiDocs } from '../wiki/wiki-docs';
 import { WikiHealth } from '../wiki/wiki-health';
 import { WikiPlans } from '../wiki/wiki-plan';
 import { WikiRefusalError, WikiService, type WikiPrincipal } from '../wiki/wiki.service';
+import { WikiRunReads } from '../wiki/wiki-run-reads';
 import { WikiRepoOps, type WikiRepoOpWake } from './wiki-repo-ops';
 import { ORBIT_SPACE_TOPICS } from '../test-support/wiki-orbit-space-topics';
 import { toUuid, WIKI_ANCHOR_RULES, WIKI_CHALLENGE_TRIAGE, WIKI_DOCS_BUILD_JOB, WIKI_JOB, WIKI_LIMITS, WIKI_MAINTAIN_JOB, WIKI_MAINTENANCE_JOB, WIKI_MODEL_QUEUE, WIKI_REPO_OP_CAPABILITY, WIKI_REPO_OP_FOLDER_CAPABILITY, WIKI_REPO_OP_READ_CAPABILITY, WIKI_REPO_OPS, WIKI_REPO_PROBE } from '@orbit/shared';
@@ -6476,4 +6477,176 @@ test('phase 4 · staleness sweep strictly respects 10% breaker and active extrac
   assert.equal(reqs.filter((r) => r.step === 'stalenessSweep').length, 30, 'staleness sweep still runs during extraction cooldown: each of the 15 entries is asked about, and its verdict read a second time');
   const retiredCount = await h.prisma.wikiEntry.count({ where: { id: { in: staleIds }, status: 'retired' } });
   assert.equal(retiredCount, 10, '10% circuit breaker strictly caps staleness sweep retirements at 10 of 100 active entries');
+});
+
+// ── An Automatic space's spot checks, settled by its maintenance (2026-12-17, `reviewModes.spotChecks.settled`) ──
+
+/**
+ * Pending spot checks as a review mode left them, drawn an hour ago: an add's entry at its one revision, or an amend's entry at
+ * revision 2 over a revision 1 that said something else. Each entry is anchored to src/app.go and titled `spot <i> …`.
+ */
+async function pendingSpotChecks(h: Harness, fx: Fixture, cases: ReadonlyArray<'add' | 'amend'>, mode: 'automatic' | 'tiered' = 'automatic'):
+  Promise<Array<{ entryId: string; opId: string }>> {
+  const ownerId = h.ownerId;
+  const ids = await anchoredEntries(h, fx.spaceId, randomUUID().slice(0, 8), cases.map(() => [{ type: 'path', path: 'src/app.go' }]));
+  const drawn = new Date(Date.now() - 3_600_000);
+  const group = await h.prisma.wikiChangeset.create({ data: { ownerId, spaceId: fx.spaceId, origin: 'maintenance', status: 'pending',
+    createdAt: drawn, expiresAt: new Date(Date.now() + 14 * 86_400_000) } });
+  const made: Array<{ entryId: string; opId: string }> = [];
+  for (const [seq, op] of cases.entries()) {
+    const entryId = ids[seq]!;
+    const title = `spot ${seq} main starts the app`;
+    const revision = (n: number, summary: string) => ({ ownerId, entryId, revision: n, title, summary, fields: { definition: 'x', boundaries: 'y' },
+      topics: [], aliases: [], anchors: [{ type: 'path', path: 'src/app.go' }], contentSha256: String(n).repeat(64), authorKind: 'system' });
+    if (op === 'add') {
+      await h.prisma.wikiEntryRevision.create({ data: revision(1, 'a live entry') });
+    } else {
+      await h.prisma.wikiEntryRevision.createMany({ data: [revision(1, 'the app used to start elsewhere'), revision(2, 'a live entry')] });
+    }
+    await h.prisma.wikiEntry.update({ where: { id: entryId }, data: { title, currentRevision: op === 'add' ? 1 : 2, trust: 'auto' } });
+    const row = await h.prisma.wikiChangesetOp.create({ data: {
+      ownerId, changesetId: group.id, seq, op, decision: 'pending', appliedByMode: mode, spotCheck: true, resultRevision: op === 'add' ? 1 : 2,
+      ...(op === 'add' ? { resultEntryId: entryId, payload: { entry: { kind: 'concept', title, summary: 'a live entry' } } }
+        : { entryId, baseRevision: 1, payload: { changes: { summary: 'a live entry' } } }),
+      ...(mode === 'automatic' ? { verificationVerdict: 'supported', verificationReason: 'src/app.go says so.', verificationModel: 'qwen',
+        verifiedAt: drawn } : {}),
+    } });
+    made.push({ entryId, opId: row.id });
+  }
+  return made;
+}
+
+/** Whether a prompt is one of a spot check's investigation, and the place of its entry among `pendingSpotChecks`. */
+const spotCheckOf = (hit: Hit): number | null => {
+  if (!hit.prompt.startsWith('{"trigger":"spot_check"')) return null;
+  return Number(/spot (\d+) main starts the app/u.exec(String(materialOf(hit).entry.title))?.[1] ?? -1);
+};
+
+/** The owner's rejected spot checks of the space: an earlier sample, two of the ten the window reads, answered in Review. */
+async function ownerRejectedSpotChecks(h: Harness, fx: Fixture, count: number): Promise<void> {
+  const seeded = await pendingSpotChecks(h, fx, Array.from({ length: count }, () => 'add' as const));
+  // Only the answers matter to the rate; the entries are left as they were.
+  for (const { opId } of seeded) {
+    await h.prisma.wikiChangesetOp.update({ where: { id: opId }, data: { decision: 'rejected', decisionReason: 'not_true', decidedAt: new Date() } });
+  }
+}
+
+test('an Automatic space\'s next maintenance run researches its pending spot checks and settles them as its own decisions, with Undo, never counted toward the owner\'s reject rate nor tripping the mode', { skip, timeout: 240_000 }, async () => {
+  const h = await boot();
+  await clearWork(h);
+  const ownerId = h.ownerId;
+  const fx = await fixture(h, { wholeFile: true });
+  noDossiers(h, fx);
+  // Two of the ten answers the reject rate reads were the owner's rejections already: two more counted would trip it.
+  await ownerRejectedSpotChecks(h, fx, 2);
+  const cards = await pendingSpotChecks(h, fx, ['add', 'add', 'amend', 'amend']);
+  const verdicts = ['keep', 'retire', 'retire', 'amend'] as const;
+  const asked: number[] = [];
+  h.model.answer = (hit) => {
+    const which = spotCheckOf(hit);
+    if (which === null) return '{"verdict": "supported", "reason": "ok"}';
+    if (secondReading(hit)) return confirmed(hit);
+    asked.push(which);
+    const material = materialOf(hit);
+    assert.equal(material.evidence.files['src/app.go'], FOLDER_APP, 'the same evidence a challenge starts from');
+    if (which >= 2) assert.equal(material.applied.before.summary, 'the app used to start elsewhere', 'an amend\'s question says what it replaced');
+    return researched(verdicts[which]!);
+  };
+  await pass(h, worker(h, { wake: true }), async () => ['succeeded', 'failed'].includes((await jobOf(h, fx.jobId)).state),
+    { filesAt: { [REPO.sha]: { 'src/app.go': FOLDER_APP } }, checkAnchor: runnerAt([]) });
+  const job = await jobOf(h, fx.jobId);
+  assert.equal(job.state, 'succeeded', job.error ?? '');
+  assert.deepEqual([...new Set(asked)].sort(), [0, 1, 2, 3], 'every pending spot check was researched');
+  assert.ok((await requestsOf(h, fx.jobId)).some((row) => row.step === 'settleSpotChecks'), 'on the run\'s own step');
+
+  const ops = await Promise.all(cards.map(({ opId }) => h.prisma.wikiChangesetOp.findUniqueOrThrow({ where: { id: opId } })));
+  const entries = await Promise.all(cards.map(({ entryId }) => h.prisma.wikiEntry.findUniqueOrThrow({ where: { id: entryId } })));
+  // Keep: the card settled by research, the op standing as any its verdict applied, the entry untouched and NOT confirmed.
+  assert.deepEqual([ops[0]!.decision, ops[0]!.answeredBy], ['auto_applied', 'research']);
+  assert.deepEqual([entries[0]!.status, entries[0]!.trust, entries[0]!.currentRevision], ['active', 'auto', 1]);
+  assert.equal((ops[0]!.payload as { spotCheckResearch: { verdict: string } }).spotCheckResearch.verdict, 'keep');
+  // Retire of an add: undone, as Reject would, but retired by maintenance; the card rejected by research.
+  assert.deepEqual([ops[1]!.decision, ops[1]!.decisionReason, ops[1]!.answeredBy], ['rejected', 'not_true', 'research']);
+  assert.equal(entries[1]!.status, 'retired');
+  // Retire of an amend: the revision it replaced put back, unreviewed.
+  assert.deepEqual([ops[2]!.decision, ops[2]!.answeredBy], ['rejected', 'research']);
+  assert.deepEqual([entries[2]!.status, entries[2]!.summary, entries[2]!.trust, entries[2]!.currentRevision],
+    ['active', 'the app used to start elsewhere', 'unreviewed', 3]);
+  // Amend: maintenance's revision with the new text, the entry keeping its trust.
+  assert.deepEqual([ops[3]!.decision, ops[3]!.answeredBy], ['auto_applied', 'research']);
+  assert.deepEqual([entries[3]!.summary, entries[3]!.trust, entries[3]!.currentRevision], ['The app starts here.', 'auto', 3]);
+  const authors = await h.prisma.wikiEntryRevision.findMany({ where: { entryId: { in: [cards[2]!.entryId, cards[3]!.entryId] }, revision: 3 } });
+  assert.deepEqual(authors.map((row) => row.authorKind), ['system', 'system'], 'maintenance\'s own revisions, never the owner\'s');
+
+  // The run's record: one changeset of maintenance's own ops, each naming the card it settled, each undoable alone.
+  const record = await h.prisma.wikiChangeset.findFirstOrThrow({ where: { ownerId, idempotencyKey: `spot-check-triage:${fx.jobId}` },
+    include: { ops: { orderBy: { seq: 'asc' } } } });
+  assert.equal(record.origin, 'maintenance');
+  assert.deepEqual(record.ops.map((op) => [op.op, (op.payload as { settlesSpotCheck: string }).settlesSpotCheck, op.appliedByMode]),
+    [['retire', cards[1]!.opId, 'automatic'], ['amend', cards[2]!.opId, 'automatic'], ['amend', cards[3]!.opId, 'automatic']]);
+  const read = await new WikiRunReads(h.prisma as unknown as PrismaService).changeset(ownerId, record.id, null);
+  assert.deepEqual([...(read.undoableOpIds as string[])].sort(), record.ops.map((op) => op.id).sort());
+  const keptRun = await new WikiRunReads(h.prisma as unknown as PrismaService).changeset(ownerId, ops[0]!.changesetId, null);
+  assert.ok((keptRun.undoableOpIds as string[]).includes(cards[0]!.opId), 'a kept card\'s op is undoable alone in its own run');
+  const report = (await runRow(h, fx.runId)).report as unknown as { spotChecks: Record<string, number> };
+  assert.deepEqual(report.spotChecks, { checked: 4, kept: 1, amended: 1, retired: 2, unsettled: 0, deferred: 0, conflict: 0 });
+
+  // Not the owner's answers: the mode stands, and an owner's rejection now reads three of ten, not five — no trip.
+  const settings = async () => (await h.prisma.wikiSpace.findUniqueOrThrow({ where: { id: fx.spaceId } })).settings as Record<string, unknown>;
+  assert.equal((await settings()).reviewMode, 'automatic');
+  const [fresh] = await pendingSpotChecks(h, fx, ['add']);
+  await h.service.rejectEntry(ownerId, ownerId, fresh!.entryId, { reason: 'not_true' }, null);
+  assert.equal((await settings()).reviewMode, 'automatic', 'maintenance\'s rejections are out of the reject rate\'s window');
+
+  // Undo takes maintenance's retire back alone.
+  const retireOp = record.ops[0]!;
+  await h.service.revertChangeset(ownerId, ownerId, record.id, null, retireOp.id);
+  assert.equal((await h.prisma.wikiEntry.findUniqueOrThrow({ where: { id: cards[1]!.entryId } })).status, 'active', 'Undo restores the entry');
+});
+
+test('a Tiered space\'s spot checks stay the owner\'s: its maintenance run leaves them alone', { skip, timeout: 240_000 }, async () => {
+  const h = await boot();
+  await clearWork(h);
+  const fx = await fixture(h, { wholeFile: true, reviewMode: 'tiered' });
+  noDossiers(h, fx);
+  const [card] = await pendingSpotChecks(h, fx, ['add'], 'tiered');
+  h.model.answer = (hit) => (spotCheckOf(hit) === null ? '{"verdict": "supported", "reason": "ok"}' : researched('retire'));
+  await pass(h, worker(h, { wake: true }), async () => ['succeeded', 'failed'].includes((await jobOf(h, fx.jobId)).state),
+    { filesAt: { [REPO.sha]: { 'src/app.go': FOLDER_APP } }, checkAnchor: runnerAt([]) });
+  const job = await jobOf(h, fx.jobId);
+  assert.equal(job.state, 'succeeded', job.error ?? '');
+  assert.equal((await requestsOf(h, fx.jobId)).filter((row) => row.step === 'settleSpotChecks').length, 0, 'nothing researched');
+  const op = await h.prisma.wikiChangesetOp.findUniqueOrThrow({ where: { id: card!.opId } });
+  assert.deepEqual([op.decision, op.answeredBy], ['pending', null]);
+  assert.equal((op.payload as Record<string, unknown>).spotCheckResearch, undefined);
+  assert.equal((await h.prisma.wikiEntry.findUniqueOrThrow({ where: { id: card!.entryId } })).status, 'active');
+  assert.equal(await h.prisma.wikiChangeset.count({ where: { idempotencyKey: `spot-check-triage:${fx.jobId}` } }), 0);
+});
+
+test('a spot check whose investigation gives no answer stays pending as it was, and a later run asks again within failuresMax', { skip, timeout: 240_000 }, async () => {
+  const h = await boot();
+  await clearWork(h);
+  const fx = await fixture(h, { wholeFile: true });
+  noDossiers(h, fx);
+  const [card] = await pendingSpotChecks(h, fx, ['add']);
+  h.model.answer = (hit) => (spotCheckOf(hit) === null ? '{"verdict": "supported", "reason": "ok"}' : UNREADABLE);
+  const run = async (which: { jobId: string }) => {
+    await pass(h, worker(h, { wake: true }), async () => ['succeeded', 'failed'].includes((await jobOf(h, which.jobId)).state),
+      { filesAt: { [REPO.sha]: { 'src/app.go': FOLDER_APP } }, checkAnchor: runnerAt([]) });
+    const job = await jobOf(h, which.jobId);
+    assert.equal(job.state, 'succeeded', job.error ?? '');
+    const op = await h.prisma.wikiChangesetOp.findUniqueOrThrow({ where: { id: card!.opId } });
+    assert.deepEqual([op.decision, op.answeredBy, op.decidedAt], ['pending', null, null], 'the card is left as it is');
+    return { asked: (await requestsOf(h, which.jobId)).filter((row) => row.step === 'settleSpotChecks').length,
+      payload: op.payload as { spotCheckResearch?: unknown; spotCheckResearchFailure?: { count: number } } };
+  };
+  for (let round = 1; round <= WIKI_CHALLENGE_TRIAGE.failuresMax; round += 1) {
+    const { asked, payload } = await run(round === 1 ? fx : await runAgain(h, fx));
+    assert.ok(asked > 0, `run ${round} asked`);
+    assert.equal(payload.spotCheckResearch, undefined);
+    assert.equal(payload.spotCheckResearchFailure?.count, round);
+  }
+  assert.equal((await run(await runAgain(h, fx))).asked, 0, 'and not for ever');
+  const entry = await h.prisma.wikiEntry.findUniqueOrThrow({ where: { id: card!.entryId } });
+  assert.deepEqual([entry.status, entry.trust, entry.currentRevision], ['active', 'auto', 1]);
 });

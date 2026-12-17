@@ -1101,6 +1101,28 @@ describe('wiki contract', () => {
     // Spot-check cards and verifying ops leave the 30-op queue to what the owner has to decide.
     expect(CONTRACT.limitNotes.quota).toMatch(/a spot-check card does not count/u);
     expect(CONTRACT.reviewModes.spotChecks.card).toMatch(/does NOT count toward pendingOpsPerSpace/u);
+    // Owner, 2026-12-17 (Agent First): an Automatic space's maintenance settles its spot checks itself, as its own decisions.
+    const settled = CONTRACT.reviewModes.spotChecks.settled;
+    expect(Object.keys(settled)).toEqual(['who', 'research', 'keep', 'amend', 'retire', 'conflict', 'noAnswer', 'room', 'record', 'rate']);
+    expect(settled.who).toMatch(/In an Automatic space, maintenance — never the owner — settles every pending spot check/u);
+    expect(settled.who).toMatch(/A Tiered space's spot checks are never taken up/u);
+    expect(settled.research).toMatch(/the same evidence, looks, checks, answers and second reading, on the same System model/u);
+    expect(settled.keep).toMatch(/auto_applied with answered_by research.*keeps the trust its verdict gave it.*not the owner's Accept/u);
+    expect(settled.amend).toMatch(/Maintenance's own revision.*spot-check-triage:<job id>/u);
+    expect(settled.retire).toMatch(/an add's entry is retired, an amend's entry put back to the revision the amend replaced.*rejected \(not_true\) with answered_by research/u);
+    expect(settled.noAnswer).toMatch(/leaves the card pending.*failuresMax runs in a row/u);
+    expect(settled.room).toMatch(/circuit breaker and opsPerChangeset/u);
+    expect(settled.record).toMatch(/Undo alone \(undoableOpIds\)/u);
+    expect(settled.rate).toMatch(/out of the reject rate's window, and nothing it rejects trips the space to manual/u);
+    expect(CONTRACT.reviewModes.spotChecks.window).toMatch(/answered_by NULL/u);
+    expect(CONTRACT.trust.onApply.spotCheckSettledByMaintenance).toMatch(/^unchanged/u);
+    expect(CONTRACT.trust.onApply.spotCheckAccepted).toBe('confirmed');
+    // automaticSpotChecks is only an opt-in to also be shown them: the owner is never the one who has to check them.
+    expect(CONTRACT.space.settings.automaticSpotChecks.means).toMatch(/only an opt-in to see them/u);
+    const fromPending = (CONTRACT.states.op.transitions as Array<{ from: string; to: string; trigger: string }>)
+      .filter((t) => t.from === 'pending');
+    expect(fromPending.find((t) => t.to === 'auto_applied')?.trigger).toMatch(/maintenance settled a spot check itself/u);
+    expect(existsSync(path.join(ROOT, CONTRACT.storage.spotCheckAnsweredByMigration.split(':')[0]))).toBe(true);
     // The session that proposed asks for its ops' verification over the runner door, and reports no verdict.
     const runner = CONTRACT.agentSurface.doors.runner;
     expect(runner.verificationRoutes).toEqual([verification.routes.list, verification.routes.request]);
@@ -1384,8 +1406,12 @@ describe('wiki contract', () => {
     expect(docsStep).toMatch(/no_confirmed_plan/u);
     const triage = steps.findIndex(step => step.startsWith('triageChallenges:'));
     expect(triage).toBe(steps.findIndex(step => step.startsWith('anchors:')) + 1);
+    // An Automatic space's spot checks are settled by its run right after the challenges, with the same investigation.
+    const spotChecks = steps.findIndex(step => step.startsWith('settleSpotChecks:'));
+    expect(spotChecks).toBe(triage + 1);
+    expect(steps[spotChecks]).toMatch(/reviewModes\.spotChecks\.settled.*researchWikiSpotCheck calling investigate.*A Tiered space's spot checks are never taken up/u);
     const staleness = steps.findIndex(step => step.startsWith('stalenessSweep:'));
-    expect(staleness).toBe(triage + 1);
+    expect(staleness).toBe(spotChecks + 1);
     expect(steps[staleness]).toMatch(/the second reading of reviewModes\.challenge\.triage \(the same investigation, researchWikiStaleness calling investigate\)/u);
     expect(steps.indexOf(docsStep!)).toBe(staleness + 1);
     expect(job.stalenessSweep.maxEntriesPerRun).toBe(WIKI_STALENESS_SWEEP.maxEntriesPerRun);

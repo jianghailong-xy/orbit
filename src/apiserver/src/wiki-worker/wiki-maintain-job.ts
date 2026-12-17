@@ -1,10 +1,14 @@
 import {
   listStaleMachineCandidates,
   openWikiChallenges,
+  openWikiSpotChecks,
   readOpenWikiChallenges,
+  readOpenWikiSpotChecks,
   researchWikiChallenge,
+  researchWikiSpotCheck,
   researchWikiStaleness,
   unansweredWikiChallenge,
+  unansweredWikiSpotCheck,
   type ChallengeSnapshot,
   type WikiStalenessCandidate,
   type WikiStalenessResearch,
@@ -259,6 +263,11 @@ export interface WikiMaintainReport {
    */
   anchors?: { entries: number; changed: number; missing: number; skipped: number };
   staleness?: { checked: number; kept: number; amended: number; retired: number; unsettled: number };
+  /**
+   * The spot checks this attempt settled (contract `reviewModes.spotChecks.settled`): researched, and of them kept, amended,
+   * retired, left with no answer, waiting for room, and found changed since their op applied (`conflict`).
+   */
+  spotChecks?: { checked: number; kept: number; amended: number; retired: number; unsettled: number; deferred: number; conflict: number };
   docs?: WikiMaintainDocsReport;
   /** The repository tier the run read, and why it read less than git (contract `repoOps.tiers`); null on git. */
   repo?: { tier: WikiRepoTier; reason: WikiRepoTierReason | null };
@@ -321,6 +330,8 @@ interface WikiMaintainCarry {
   docs?: WikiMaintainDocsCarry;
   /** The remainder of the single ordered triage selection for this run. */
   triage?: string[];
+  /** The remainder of the run's spot-check selection (`reviewModes.spotChecks.settled`), in its order. */
+  spotChecks?: string[];
 }
 
 /** The carry as the job's row holds it, a copy: a job nothing was carried for reads as one with nothing in it. */
@@ -848,6 +859,8 @@ class WikiMaintainRun {
       if (this.canTriage()) {
         step = 'triageChallenges';
         await this.triageChallenges();
+        step = 'settleSpotChecks';
+        await this.settleSpotChecks();
       }
       if (this.canStalenessSweep() && stalenessPre && stalenessPre.length > 0) {
         step = 'stalenessSweep';
@@ -1496,8 +1509,9 @@ class WikiMaintainRun {
     const { remaining: available, bounded } = wikiMaintainRemaining(this.breakerRead, this.context);
     if (!bounded || !batches.length) return batches;
     const { ownerId, spaceId } = this.jobContext.job;
+    // What the run's research may change keeps its room: the open challenges, and the spot checks it settles.
     const challenges = this.canTriage() ? await this.deps.prisma.wikiChangesetOp.count({
-      where: { ownerId, op: 'challenge', decision: 'pending', changeset: { spaceId } },
+      where: { ownerId, decision: 'pending', changeset: { spaceId }, OR: [{ op: 'challenge' }, { spotCheck: true }] },
     }) : 0;
     const remaining = available - Math.min(Math.ceil(available / 2), challenges, this.deps.triageChallengesMax ?? WIKI_CHALLENGE_TRIAGE.max);
     const named = this.backfill?.sessions ?? null;
@@ -2097,6 +2111,54 @@ class WikiMaintainRun {
         generation, carry: { ...this.carry, triage: remaining },
       })) throw new WikiModelWaitCancelled();
       this.carry.triage = remaining;
+    }
+  }
+
+  /**
+   * Settle the space's pending spot checks itself (contract `reviewModes.spotChecks.settled`): an Automatic space's agent
+   * researches what its review mode applied and drew, with the challenges' investigation, and maintenance applies the
+   * conclusion as its own decision. Each finding is recorded with the advance of the remaining selection, as triage's are.
+   */
+  private async settleSpotChecks(): Promise<void> {
+    const snapshot = this.snapshot!;
+    const { ownerId, spaceId, id: jobId } = this.jobContext.job;
+    const automatic = await this.deps.prisma.wikiSpace.findFirst({
+      where: { id: spaceId, ownerId, settings: { path: ['reviewMode'], equals: 'automatic' } }, select: { id: true },
+    });
+    if (!automatic) return;
+    const { prisma } = this.deps;
+    const generation = this.jobContext.job.leaseGeneration;
+    const repo = this.challengeSnapshot(snapshot);
+    let pending = this.carry.spotChecks;
+    if (pending === undefined) {
+      pending = await openWikiSpotChecks(prisma, ownerId, spaceId, repo, this.runStarted, this.deps.triageChallengesMax ?? WIKI_CHALLENGE_TRIAGE.max);
+      if (!await writeWikiJobCarry(prisma, { id: jobId, generation, carry: { ...this.carry, spotChecks: pending } })) {
+        throw new WikiModelWaitCancelled();
+      }
+      this.carry.spotChecks = pending;
+    }
+    const candidates = await readOpenWikiSpotChecks(prisma, ownerId, spaceId, pending);
+    if (!candidates.length) return;
+    const report = this.report.spotChecks ??= { checked: 0, kept: 0, amended: 0, retired: 0, unsettled: 0, deferred: 0, conflict: 0 };
+    const literals = await ownerEnvLiterals(prisma, ownerId);
+    for (const candidate of candidates) {
+      const finding = await researchWikiSpotCheck(candidate, repo, literals, (id, system, prompt, maxTokens) =>
+        this.askResearch('settleSpotChecks', id, system, prompt, maxTokens)).catch((error: unknown) => {
+        if (!(error instanceof WikiModelRequestServerFailed)) throw error;
+        return unansweredWikiSpotCheck(candidate, repo, `the model server kept failing (${error.message})`);
+      });
+      if (this.snapshot?.sha !== snapshot.sha) return;
+      const remaining = pending.slice(pending.indexOf(candidate.id) + 1);
+      const outcome = await this.deps.wiki.applySpotCheckResearch(ownerId, spaceId, jobId, finding, {
+        generation, carry: { ...this.carry, spotChecks: remaining },
+      });
+      if (outcome === null) throw new WikiModelWaitCancelled();
+      this.carry.spotChecks = remaining;
+      this.jobContext.log(`spot check ${candidate.id}: ${finding.failed ? `no answer could be taken (${finding.rationale})` : finding.verdict}`
+        + ` after ${finding.rounds} round(s)${finding.objection ? ', and an objection' : ''}: ${outcome}`);
+      if (outcome === 'skipped') continue;
+      report.checked += 1;
+      report[outcome] += 1;
     }
   }
 
