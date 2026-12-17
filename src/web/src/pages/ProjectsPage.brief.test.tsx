@@ -393,3 +393,56 @@ describe('the Brief on a phone', () => {
     expect(mounted().querySelector('.projects-brief-note')).toBeNull();
   });
 });
+
+describe('the Brief when a refresh fails', () => {
+  const listUpdatedAt = () =>
+    client!.getQueryState(['projects', 'OPEN'])?.dataUpdatedAt ?? 0;
+  const clock = (at: number) => new Date(at).toLocaleTimeString([], { timeStyle: 'short' });
+
+  it('keeps the last rows, dimmed, and moves "Checked" only on a refresh that succeeds', async () => {
+    await mount();
+    await waitForUi(() => expect(rows().length).toBe(3));
+    const firstRead = listUpdatedAt();
+    expect(firstRead).toBeGreaterThan(0);
+
+    apiMock.mockImplementation((path: string) => {
+      if (path === '/projects?status=OPEN') return Promise.reject(new Error('offline'));
+      if (!(path in ANSWERS)) return Promise.reject(new Error(`unstubbed endpoint: ${path}`));
+      return Promise.resolve(ANSWERS[path]) as Promise<never>;
+    });
+    await act(async () => {
+      await client!.refetchQueries();
+    });
+
+    await waitForUi(() =>
+      expect(mounted().querySelector('.projects-brief-banner')?.textContent).toBe(
+        `⚠ Couldn't refresh. Showing what was true at ${clock(firstRead)}.Retry`,
+      ),
+    );
+    expect(listUpdatedAt()).toBe(firstRead);
+    expect(mounted().querySelector('.projects-brief-stale')).not.toBeNull();
+    expect(rows()).toHaveLength(3);
+    expect(mounted().querySelector('.projects-brief-headline')?.textContent).toBe(
+      '5 things needed you, across 3 projects.',
+    );
+    expect(mounted().querySelector('.projects-brief-rest')).toBeNull();
+    expect(mounted().querySelector('.projects-brief-closing')?.textContent).toBe(
+      `Can't say whether anything else is asking for you.Last checked ${clock(firstRead)}`,
+    );
+
+    // Retry reads again; once it succeeds the page is current, and only then.
+    apiMock.mockImplementation((path: string) => {
+      if (!(path in ANSWERS)) return Promise.reject(new Error(`unstubbed endpoint: ${path}`));
+      return Promise.resolve(ANSWERS[path]) as Promise<never>;
+    });
+    const before = apiMock.mock.calls.length;
+    await press(buttonNamed('Retry'));
+    await waitForUi(() => expect(mounted().querySelector('.projects-brief-banner')).toBeNull());
+    expect(reads().slice(before)).toContain('/projects?status=OPEN');
+    expect(listUpdatedAt()).toBeGreaterThanOrEqual(firstRead);
+    expect(mounted().querySelector('.projects-brief-stale')).toBeNull();
+    expect(mounted().querySelector('.projects-brief-closing')?.textContent).toBe(
+      'No other project is asking for you.Checked just now',
+    );
+  });
+});

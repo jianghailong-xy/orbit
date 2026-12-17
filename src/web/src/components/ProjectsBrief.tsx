@@ -4,7 +4,9 @@ import { Link } from 'react-router-dom';
 import {
   briefRowsUncapped,
   briefView,
+  type BriefChip,
   type BriefGroup,
+  type BriefInput,
   type BriefItemKind,
   type BriefProject,
   type BriefRow,
@@ -109,11 +111,6 @@ export function ProjectsBrief({
   }, []);
   useEffect(() => setNow(Date.now()), [checkedAt]);
 
-  const [expanded, setExpanded] = useState<ReadonlySet<string>>(() => new Set());
-  const expand = (key: string) => setExpanded((previous) => new Set(previous).add(key));
-
-  const titleOf = new Map(projects.map((project) => [project.id, project.title]));
-
   const all = [...openItems, ...details];
   const missing = all.filter((query) => query.data === undefined);
   if (missing.some((query) => query.isPending)) {
@@ -145,27 +142,89 @@ export function ProjectsBrief({
   const briefProjects: BriefProject[] = projects.map((project) =>
     briefProjectOf(project, openItemsById.get(project.id), blockersById.get(project.id)),
   );
-  const nowIso = new Date(Math.max(now, checkedAt)).toISOString();
-  const view = briefView({
+  // A wording read that failed to refresh is as stale as the list: the page then shows what was
+  // true at the oldest successful read, and its ages stop there rather than run on (§13.7).
+  const failed = all.filter((query) => query.isError);
+  const stale = refreshFailed || failed.length > 0;
+  const shownAt = Math.min(checkedAt, ...failed.map((query) => query.dataUpdatedAt));
+  const nowIso = new Date(stale ? shownAt : Math.max(now, checkedAt)).toISOString();
+  const input: BriefInput = {
     projects: briefProjects,
     now: nowIso,
-    checkedAt: new Date(checkedAt).toISOString(),
-    refreshFailed,
-    checkedClock: shortClock(checkedAt),
-  });
+    checkedAt: new Date(shownAt).toISOString(),
+    refreshFailed: stale,
+    checkedClock: shortClock(shownAt),
+  };
+  const retry = () => {
+    onRetry();
+    failed.forEach((query) => query.refetch());
+  };
+  return (
+    <BriefBody
+      input={input}
+      phone={phone}
+      onRetry={retry}
+      restPath={restPath}
+      onOpenCoordinator={onOpenCoordinator}
+    />
+  );
+}
+
+/**
+ * One Brief as `briefView` draws it from `input`, with the chips, `Show all` and `+N more` that
+ * narrow or open it in place. Exported so the shared parity fixture can be rendered case by case.
+ */
+export function BriefBody({
+  input,
+  phone,
+  onRetry,
+  restPath,
+  onOpenCoordinator,
+}: {
+  input: BriefInput;
+  phone: boolean;
+  onRetry: () => void;
+  restPath: (rest: BriefRest) => string;
+  onOpenCoordinator: (projectId: string, intent: string | null) => void;
+}) {
+  const [expanded, setExpanded] = useState<ReadonlySet<string>>(() => new Set());
+  const expand = (key: string) => setExpanded((previous) => new Set(previous).add(key));
+  const [chip, setChip] = useState<BriefChip['kind']>('ALL');
+  const pickChip = (kind: BriefChip['kind']) => {
+    setChip(kind);
+    setExpanded(new Set());
+  };
+
+  const briefProjects = input.projects;
+  const titleOf = new Map(briefProjects.map((project) => [project.id, project.title]));
+  const nowIso = input.now;
+  const view = briefView(input);
+  // A chip narrows the groups to one kind; the headline, the chips' counts and the closing line
+  // still speak for everything.
+  const kind = view.chips && view.chips.some((each) => each.kind === chip) ? chip : 'ALL';
+  const shownProjects = kind === 'ALL'
+    ? briefProjects
+    : briefProjects.map((project) => ({
+        ...project,
+        items: project.items.filter((item) => item.kind === kind),
+      }));
+  const groups = kind === 'ALL' ? view.groups : briefView({ ...input, projects: shownProjects }).groups;
 
   const rowsOf = (group: BriefGroup, capped: BriefRow[]): BriefRow[] => {
-    if (expanded.has(group)) return briefRowsUncapped(briefProjects, group, nowIso);
+    if (expanded.has(group)) return briefRowsUncapped(shownProjects, group, nowIso);
     const opened = capped.filter((row) => row.more && expanded.has(`${group}:${row.projectId}`));
     if (opened.length === 0) return capped;
-    const uncapped = briefRowsUncapped(briefProjects, group, nowIso);
+    const uncapped = briefRowsUncapped(shownProjects, group, nowIso);
     return capped.flatMap((row) =>
       opened.includes(row) ? uncapped.filter((each) => each.projectId === row.projectId) : [row],
     );
   };
 
   return (
-    <section className={`projects-brief${phone ? ' projects-brief-phone' : ''}`} aria-label="Brief">
+    <section
+      className={`projects-brief${phone ? ' projects-brief-phone' : ''}${view.stale ? ' projects-brief-stale' : ''}`}
+      aria-label="Brief"
+    >
       {view.banner ? (
         <div className="projects-brief-banner" role="status">
           <span>⚠ {view.banner.text}</span>
@@ -182,7 +241,23 @@ export function ProjectsBrief({
         {view.subline ? <span className="projects-brief-subline"> {view.subline}</span> : null}
       </h2>
 
-      {view.groups.map((group) => {
+      {view.chips ? (
+        <div className="projects-brief-chips" role="group" aria-label="Filter by kind">
+          {view.chips.map((each) => (
+            <button
+              key={each.kind}
+              type="button"
+              className={`projects-brief-chip${each.kind === kind ? ' projects-brief-chip-on' : ''}`}
+              aria-pressed={each.kind === kind}
+              onClick={() => pickChip(each.kind)}
+            >
+              {each.label}
+            </button>
+          ))}
+        </div>
+      ) : null}
+
+      {groups.map((group) => {
         const rows = rowsOf(group.group, group.rows);
         const allShown = expanded.has(group.group);
         return (
