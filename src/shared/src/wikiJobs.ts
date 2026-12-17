@@ -80,6 +80,13 @@ export const WIKI_MODEL_QUEUE = {
   maxInFlightPerJob: 4,
   /** The retryable-failure backoff, in seconds, by attempts already made (see wikiModelRetryDelaySeconds). */
   retryBackoffSeconds: [0, 10, 30],
+  /**
+   * How many times in all a call is made while the server fails it mid-stream (an error event it classes retryable): on the
+   * backoff above, about ten seconds of tries. The last such failure ends the request (failed, error_kind retryable): the job
+   * reads it as the platform's, and a challenge's investigation ends with that challenge alone failed (contract
+   * `modelQueue.retry.streamServerError`).
+   */
+  streamServerErrorMaxAttempts: 3,
   /** How often a worker's loop looks for due work, and how often a job polls while it waits on a request. */
   pollSeconds: 2,
   /** How long a request may wait before it fails and its job fails as infra, by step (design §5.3). */

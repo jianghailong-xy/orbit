@@ -750,6 +750,22 @@ export async function researchWikiChallenge(
 }
 
 /**
+ * A challenge whose investigation the model server could not carry, its requests' bounded tries spent: failed, for `why`, as an
+ * investigation that got no answer is, so it is kept as that challenge's research failure and a later run asks again.
+ */
+export function unansweredWikiChallenge(
+  challenge: Awaited<ReturnType<typeof openWikiChallenges>>[number],
+  snapshot: ChallengeSnapshot,
+  why: string,
+): WikiChallengeResearch {
+  const entry = challenge.entry!;
+  return { challengeId: challenge.id, revision: entry.currentRevision, anchorFingerprint: JSON.stringify(entry.anchors),
+    source: snapshot.source, ref: snapshot.sha, paths: [], rationale: `The investigation gave no answer that could be taken: ${why}.`,
+    evidence: [], read: [], rounds: 0, failed: true, method: WIKI_CHALLENGE_TRIAGE.method, state: challengeState(entry.anchors, snapshot),
+    moved: {}, quoted: [] };
+}
+
+/**
  * Proactive staleness verification of one Machine-Tier entry whose anchored file path(s) were modified on origin/main since
  * `baseRef` (even when the path still exists): the same investigation as `researchWikiChallenge`, answering the change, with
  * nobody to ask.
