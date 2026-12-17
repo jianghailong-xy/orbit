@@ -1,6 +1,7 @@
 # A guide in Ask: setup, workspaces and problems, from one conversation
 
-**Status:** **proposed** (2026-12-17), nothing built. No board yet. §8 lists the decisions the owner has not made.
+**Status:** **proposed** (2026-12-17), nothing built. Boards: [`docs/mocks/guide-in-ask`](mocks/guide-in-ask/README.md)
+(01 stages 0–1 and setup, 02 stages 2–3 and the decisions). §8 lists the decisions the owner has not made.
 
 **Revision 2 (2026-12-17).** Revision 1 was reviewed by Claude Fable 5.2 and Gemini 4 Carbon against the code
 (§9). This revision corrects what they found:

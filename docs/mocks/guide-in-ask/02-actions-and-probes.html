@@ -1,0 +1,185 @@
+<!doctype html>
+<html lang="en"><head><meta charset="utf-8"><title>Guide in Ask · 02 · Action cards and probes</title>
+<link rel="stylesheet" href="kit.css"><link rel="stylesheet" href="board.css"></head>
+<body><div class="board">
+<h1>Guide in Ask · 02 · Action cards and probes on the machine (stages 2 and 3)</h1>
+<p class="lede">Design: <code>docs/guide-in-ask-design.md</code> §4.3–§4.4, §7–§8. Stage 2: an answer can propose <b>one named action</b>. The model only picks the action and the object; the server checks both and writes the card; the owner approves through an owner-only route. Stage 3: the machine collects a few <b>named, redacted diagnostics</b>, shows them, and only then sends them. No model runs on the machine.<br>
+These stages change what Ask is (from answering to proposing writes, from server state to machine data). They need decisions Q2–Q6 (⑤) before they are built. Web, light theme. Names are made up.</p>
+<div class="legend"><span><i style="background:var(--new)"></i>New</span><span><i style="background:var(--mark)"></i>Note</span><span><span class="tag same">Today</span>exists already</span><span><span class="tag dec">Q</span>open decision</span></div>
+
+<!-- ============ 1 action cards ============ -->
+<div class="part"><div class="part-h"><span class="no">1</span><h2>An answer proposes one action: the server writes the card, the owner approves it</h2><small>new sessions fail at start because the account can't use Opus 5.5 right now</small></div>
+<div class="split"><div class="frames">
+<div class="win" style="width:400px;height:720px">
+  <div class="drawer" style="width:100%;border-left:0">
+    <div class="dh"><span class="ib">‹</span><span class="ttl">Why won't new sessions start?</span><span class="ib">↗</span><span class="ib">✕</span></div>
+    <div class="db">
+      <div class="msg-u">Why won't new sessions start?</div>
+      <div class="tool">✓ Read 2 articles · ✓ Checked your sessions</div>
+      <div class="msg-a">Your last 3 sessions stopped at their first turn: the Claude account refused <b>Opus 5.5</b> (access denied for this model) <span class="ref">1</span>. Your default model for new sessions is Opus 5.5, so each new one fails the same way.</div>
+      <div class="act m"><span class="mk g" style="right:-10px;top:-10px">1</span>
+        <div class="ah">Change a setting<span class="tag same">Proposed by Ask</span></div>
+        <div class="ab">
+          <div class="kv"><span>Default model</span><span><span class="old">Claude Opus 5.5</span> → <b>Claude Sonnet 5.5</b></span></div>
+          <div class="note">Applies to new sessions only.</div>
+          <div class="reason m"><b>Ask's reason:</b> your account can't use Opus 5.5 right now, so new sessions fail at start.<span class="mk g" style="right:-12px;top:-4px">2</span></div>
+        </div>
+        <div class="af m"><span class="btn sm text">Dismiss</span><span class="btn sm primary">Approve</span><span class="mk g" style="right:-12px;top:-4px">3</span></div>
+      </div>
+      <div class="srcs"><div><span class="ref">1</span>Model tiers</div></div>
+    </div>
+    <div class="composer"><div class="ph2">Ask a follow-up</div><div class="bar"><span style="color:var(--text-3);font-size:12px">Read-only</span><span class="send off">↑</span></div></div>
+  </div>
+</div>
+<div class="win" style="width:400px;height:720px">
+  <div class="drawer" style="width:100%;border-left:0">
+    <div class="dh"><span class="ib">‹</span><span class="ttl">Why won't new sessions start?</span><span class="ib">↗</span><span class="ib">✕</span></div>
+    <div class="db">
+      <div class="msg-a" style="color:var(--text-3)">…so each new one fails the same way.</div>
+      <div class="act done m"><span class="mk g" style="right:-10px;top:-10px">4</span>
+        <div class="ah">✓ Changed</div>
+        <div class="ab"><div class="kv"><span>Default model</span><b>Claude Sonnet 5.5</b></div>
+        <div class="note">Approved by you · 14:06 · <span class="lnk">Undo</span> · <span class="lnk">Open in Settings</span></div></div>
+      </div>
+      <div class="lh">ALSO PROPOSED, SMALLEST FIRST</div>
+      <div class="act m"><span class="mk g" style="right:-10px;top:-10px">5</span>
+        <div class="ah">Re-send the last message<span class="tag same">Proposed by Ask</span></div>
+        <div class="ab"><div style="color:var(--text-2);font-size:12px">Run · Fix the login redirect</div>
+          <div style="margin-top:4px">"Fix the login redirect on the account page and run the tests."</div>
+          <div class="note">On Claude Sonnet 5.5, the run's model since your change.</div></div>
+        <div class="af"><span class="btn sm text">Dismiss</span><span class="btn sm primary">Re-send</span></div>
+      </div>
+      <div class="act m"><span class="mk g" style="right:-10px;top:-10px">6</span>
+        <div class="ah">Sign Codex in again on build-box</div>
+        <div class="ab"><div class="code" style="margin:0">codex login</div>
+          <div class="note">Run it in a terminal on build-box. Nothing is changed from here.</div></div>
+        <div class="af"><span class="btn sm">Copy command</span></div>
+      </div>
+    </div>
+    <div class="composer"><div class="ph2">Ask a follow-up</div><div class="bar"><span style="color:var(--text-3);font-size:12px">Read-only</span><span class="send off">↑</span></div></div>
+  </div>
+</div>
+</div>
+<div class="side">
+<div class="it"><span class="n g">1</span><div><b>The model picks, the server writes.</b> The model names only an action kind and an object (<code>setting: defaultModel</code>). The server checks it is the person's, validates the value, and writes the title, the old and new values and the note. Model text never becomes a title or a value.</div></div>
+<div class="it"><span class="n g">2</span><div><b>The reason is labelled as Ask's,</b> set apart. This keeps text injected through a session title or an error message from reading as Orbit's own words.</div></div>
+<div class="it"><span class="n g">3</span><div><b>Approve is owner-only:</b> its route refuses a personal access token and an acting session, like every owner card. An Ask opened with a token gets links, not cards <span class="tag dec">Q3</span>. One card pending per Ask; a dismissed one is not proposed again in that Ask.</div></div>
+<div class="it"><span class="n g">4</span><div>After approval the card shows the result with Undo, and the Settings row says "Set from Ask", as settings set from a conversation do today.</div></div>
+<div class="it"><span class="n g">5</span><div><b>Re-send</b> uses <code>retry-message</code> and only appears when there is a message to re-send; otherwise the card is not offered.</div></div>
+<div class="it"><span class="n g">6</span><div><b>Copy a command</b> writes nothing, so it needs no approval. The command comes from a fixed template, never from the model.</div></div>
+<div class="it"><span class="n">!</span><div>An Ask is not a session, and owner requests belong to a session. Where these cards live (a migration, or a session that files them) is <span class="tag dec">Q6</span>.</div></div>
+</div></div></div>
+
+<!-- ============ 2 first workspace ============ -->
+<div class="part"><div class="part-h"><span class="no">2</span><h2>"Make my first workspace" is not an action: Ask opens the setup card, prefilled</h2><small>the card already probes the folder and creates the workspace</small></div>
+<div class="split"><div class="frames">
+<div class="win" style="width:400px;height:420px">
+  <div class="drawer" style="width:100%;border-left:0">
+    <div class="dh"><span class="ib">‹</span><span class="ttl">Work on my shop repo</span><span class="ib">↗</span><span class="ib">✕</span></div>
+    <div class="db">
+      <div class="msg-u">I want the agent to work on ~/code/shop on mia-macbook</div>
+      <div class="msg-a">mia-macbook is online and has no workspace yet. A workspace is that folder on that machine <span class="ref">1</span>. The setup card checks the folder and makes it.</div>
+      <div class="m" style="display:flex;gap:6px"><span class="go">Set up ~/code/shop on mia-macbook ›</span><span class="mk g" style="left:250px;top:0">1</span></div>
+      <div class="srcs" style="margin-top:10px"><div><span class="ref">1</span>Open a workspace</div></div>
+    </div>
+  </div>
+</div>
+<div class="win" style="width:520px;height:420px;display:block;padding:20px 24px">
+  <div class="ph"><h3>mia-macbook</h3><span class="dot">Online</span></div>
+  <div class="sub">No workspace yet. Pick the folder the agent works in.</div>
+  <div class="card m" style="padding:14px 16px"><span class="mk g" style="right:-10px;top:-10px">2</span>
+    <div style="font-weight:600;margin-bottom:8px">Your first workspace</div>
+    <div style="color:var(--text-2);font-size:12px;margin-bottom:4px">Folder on mia-macbook</div>
+    <div class="search focus">~/code/shop</div>
+    <div style="margin-top:8px;font-size:12.5px;color:var(--success)">✓ Folder exists · a git repository (origin github.com/mia/shop)</div>
+    <div style="color:var(--text-2);font-size:12px;margin:12px 0 4px">Name</div>
+    <div class="search" style="color:var(--text-1)">shop</div>
+    <div style="display:flex;justify-content:flex-end;margin-top:14px;gap:8px"><span class="btn sm">Cancel</span><span class="btn sm primary">Create workspace</span></div>
+  </div>
+</div>
+</div>
+<div class="side">
+<div class="it"><span class="n g">1</span><div>An in-app link with the machine and folder in it. Nothing is written by following it.</div></div>
+<div class="it"><span class="n g">2</span><div><span class="tag same">Today</span> The machine's setup card, opened with the folder filled in. It probes the folder on the machine (<code>dir-probe/v1</code>) as it does today, and the person presses Create. No new owner-request kind, no second way to make a workspace.</div></div>
+</div></div></div>
+
+<!-- ============ 3 probes ============ -->
+<div class="part"><div class="part-h"><span class="no">3</span><h2>Probes: the machine collects, the person sees it, then Ask explains it</h2><small>build-box is online but every session on it fails to start</small></div>
+<div class="split"><div class="frames">
+<div class="win" style="width:400px;height:560px">
+  <div class="drawer" style="width:100%;border-left:0">
+    <div class="dh"><span class="ib">‹</span><span class="ttl">Check build-box</span><span class="ib">↗</span><span class="ib">✕</span></div>
+    <div class="db">
+      <div class="msg-a">Orbit's own view of build-box looks healthy, so the cause is probably on the machine. build-box can collect these and show them to you first.</div>
+      <div class="card m" style="padding:6px 12px"><span class="mk g" style="right:-10px;top:-10px">1</span>
+        <div class="probe"><span class="cb on">✓</span><div><div class="t">Runner log</div><div class="s">The last 200 lines. Paths, names and keys removed on build-box.</div></div></div>
+        <div class="probe"><span class="cb on">✓</span><div><div class="t">Claude Code</div><div class="s">Installed version, signed in or not, last error.</div></div></div>
+        <div class="probe"><span class="cb"></span><div><div class="t">Workspace folder · shop</div><div class="s">Exists, writable, git status. No file contents.</div></div></div>
+      </div>
+      <div class="note m" style="color:var(--text-2);font-size:12px;margin:10px 0">You see the result before anything is sent. Then it goes to the model this Orbit server uses.<span class="mk g" style="right:-10px;top:-14px">2</span></div>
+      <div style="display:flex;gap:8px;justify-content:flex-end"><span class="btn sm text">Cancel</span><span class="btn sm primary">Collect</span></div>
+    </div>
+  </div>
+</div>
+<div class="win" style="width:400px;height:560px">
+  <div class="drawer" style="width:100%;border-left:0">
+    <div class="dh"><span class="ib">‹</span><span class="ttl">Check build-box</span><span class="ib">↗</span><span class="ib">✕</span></div>
+    <div class="db">
+      <div class="lh" style="margin-top:0">COLLECTED FROM BUILD-BOX · 14:12</div>
+      <div class="card m" style="padding:6px 12px"><span class="mk g" style="right:-10px;top:-10px">3</span>
+        <div class="probe"><div><div class="t">Runner log · 200 lines</div><div class="s">spawn claude: exit 1 · cannot write <span class="red">[path]</span>/.claude/settings.json: read-only file system</div></div><span class="v">View</span></div>
+        <div class="probe"><div><div class="t">Claude Code</div><div class="s">2.4.1 · signed in · last error: none</div></div><span class="v">View</span></div>
+      </div>
+      <div style="display:flex;gap:8px;justify-content:flex-end;margin:10px 0 14px"><span class="btn sm text">Discard</span><span class="btn sm primary">Send to Ask</span></div>
+      <div class="msg-a m"><span class="mk g" style="right:-10px;top:-14px">4</span>Claude Code is signed in, but it can't write its settings file: the home folder of the runner's account is read-only, so every session exits at start <span class="ref">1</span>. Make that folder writable for the runner's account, then press <b>Check again</b> on build-box.</div>
+      <div class="srcs"><div><span class="ref">1</span>A runner can't start an engine</div></div>
+    </div>
+  </div>
+</div>
+<div style="display:flex;flex-direction:column;gap:14px">
+<div class="cap" style="margin:0">When it can't run</div>
+<div class="fail warn m" style="width:300px"><span class="mk g" style="right:-10px;top:-10px">5</span><div class="t">build-box is offline</div><div class="s">It can only be checked while it is connected. Start it, then try again.</div></div>
+<div class="fail warn" style="width:300px"><div class="t">build-box needs an update first</div><div class="s">Its runner can't collect checks yet. It updates itself; try again in a few minutes.</div></div>
+<div class="fail warn m" style="width:300px"><span class="mk" style="right:-10px;top:-10px">!</span><div class="t">Ask isn't available on this server</div><div class="s">This Orbit server has no DeepSeek key. An admin sets DEEPSEEK_API_KEY on the server.</div></div>
+</div>
+</div>
+<div class="side">
+<div class="it"><span class="n g">1</span><div><b>Named probes, not file access.</b> Each is a fixed collector on the runner: a log tail, one engine, one workspace folder. Size-capped, and redacted <b>on the machine</b>. An arbitrary path, or a symlink out of the set, is refused (a spec proves it).</div></div>
+<div class="it"><span class="n g">2</span><div><b>Where it goes, said before.</b> The result goes to the server's model, and follow-ups replay the conversation, so the person agrees with the data in front of them.</div></div>
+<div class="it"><span class="n g">3</span><div><b>Shown, then sent.</b> Each item opens in full (View). Discard drops it; nothing was sent yet. The request rides the heartbeat relay <code>dir-probe/v1</code> already uses, under a new versioned capability.</div></div>
+<div class="it"><span class="n g">4</span><div>The server's model explains what came back, under the same rules as stage 1. Any fix it proposes is a stage-2 card (①).</div></div>
+<div class="it"><span class="n g">5</span><div>Probes need the machine online and a runner that has the capability. No engine is needed on the machine, so a missing or signed-out engine can still be checked.</div></div>
+<div class="it"><span class="n">!</span><div>Probes don't bring Ask to a server without a key: every Ask is refused there today. That needs a second way to answer <span class="tag dec">Q1</span>.</div></div>
+</div></div></div>
+
+<!-- ============ 4 fix with an agent ============ -->
+<div class="part"><div class="part-h"><span class="no">4</span><h2>Beside Fix with an agent: an agent that repairs, and a question about why</h2><small>a machine warning that has both today's button and Why?</small></div>
+<div class="split"><div class="frames">
+<div class="win" style="width:760px;height:auto;padding:16px 24px;display:block">
+  <div class="fail warn m"><span class="mk g" style="right:-10px;top:-10px">1</span>
+    <div class="t">Codex couldn't be installed on build-box</div>
+    <div class="s">npm exited with EACCES while installing @openai/codex. build-box can't start Codex sessions until it is installed.</div>
+    <div class="acts"><span class="btn sm primary">Fix with an agent</span><span class="lnk" style="font-size:12px">Learn more →</span><span class="why">? Why?</span><span style="margin-left:auto" class="slug">data-help-error="engine.not-installed"</span></div>
+  </div>
+</div>
+</div>
+<div class="side">
+<div class="it"><span class="n g">1</span><div><span class="tag same">Today</span> <b>Fix with an agent</b> starts an ordinary session on the machine, in its last workspace, on one press: it can change anything there. <b>Why?</b> explains and, at most, proposes one exact change on a card. They answer different needs, so both stay, and the repair comes first.</div></div>
+<div class="it"><span class="n">!</span><div>The press is the consent for Fix with an agent, but Ask's actions need an approval card. Whether that difference stays, or the two converge, is <span class="tag dec">Q2</span>.</div></div>
+</div></div></div>
+
+<!-- ============ 5 decisions ============ -->
+<div class="part"><div class="part-h"><span class="no">5</span><h2>Open decisions</h2><small>the design's §8; recommended options in green</small></div>
+<table class="dec">
+<tr><th>#</th><th>Question</th><th>Options</th><th>Drawn on</th></tr>
+<tr><td class="q">Q1</td><td>How does a server without <code>DEEPSEEK_API_KEY</code> get Ask?</td><td><b>A</b> it doesn't; an admin sets a key. <b>B</b> a second way to answer, on the person's own engine once a machine is connected (new work).</td><td>01 ④ · 02 ③</td></tr>
+<tr><td class="q">Q2</td><td>Does an Ask action need an approval card when Fix with an agent doesn't?</td><td><span class="rec">A yes</span>, Ask's actions come from a model's proposal. <b>B</b> a press is consent for both, and the two converge.</td><td>02 ④</td></tr>
+<tr><td class="q">Q3</td><td>May an Ask opened with a personal access token propose cards?</td><td><span class="rec">A no</span>, links only. <b>B</b> yes; approval is owner-only anyway.</td><td>02 ① 3</td></tr>
+<tr><td class="q">Q4</td><td>Does any raw upstream error text stay in Ask's prompt?</td><td><span class="rec">A no</span>, classified causes only. <b>B</b> yes, trimmed, for causes Orbit has not classified.</td><td>01 ② 5</td></tr>
+<tr><td class="q">Q5</td><td>What comes after stage 0?</td><td><b>A</b> Why?, then probes, then action cards: evidence before fixes (Fable). <b>B</b> the smallest action card first, with Why? on top: diagnosis alone rarely unblocks anyone (Carbon).</td><td>both boards</td></tr>
+<tr><td class="q">Q6</td><td>Where does an Ask's card live?</td><td><b>A</b> an Ask origin for owner requests (a migration). <b>B</b> a session that files it, on the existing path (costs an engine per action).</td><td>02 ①</td></tr>
+<tr><td class="q">Q7</td><td>When do the native clients get a help center?</td><td><b>A</b> with stage 1. <span class="rec">B after the web shows stage 1 works</span>; meanwhile their failure cards link to the web help center, as macOS's menu does.</td><td>not drawn</td></tr>
+</table>
+</div>
+
+</div></body></html>
