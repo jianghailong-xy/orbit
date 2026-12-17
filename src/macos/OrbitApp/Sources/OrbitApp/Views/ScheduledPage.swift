@@ -1322,7 +1322,7 @@ struct ScheduleDraftPanel: View {
                             .font(.orbitLabel).foregroundStyle(.secondary)
                     }
                     Text("“\(card.intent ?? panel.typed)”").font(.orbitSubtext).foregroundStyle(.secondary)
-                    ScheduleCreateCardView(card: card, decide: { allow in
+                    ScheduleCreateCardView(card: card, returnAllows: false, decide: { allow in
                         guard let scheduled else { return .refused(ScheduledModel.unreachable) }
                         let result = allow ? await scheduled.allow(card) : await scheduled.decline(card)
                         if result == .done { scheduled.draftPanel = nil }
