@@ -44,6 +44,24 @@ extension EnvironmentValues {
     }
 }
 
+extension View {
+    /// Settings › Translation for everything drawn off `console`: an answered question keeps the language its card was
+    /// in, and a translated message's foot can do what frames 4–6 say. Every view that hosts a console's transcript
+    /// gives it — the session page and the panels (a schedule's run, a wiki or Drive chat) alike.
+    func sessionTranslation(_ console: ConsoleModel, user: User?) -> some View {
+        environment(\.questionTranslations, console.questionTranslations)
+            .environment(\.translationActions, TranslationActions(
+                on: SessionTranslation.isOn(user),
+                bilingual: SessionTranslation.bilingual(user?.preferences),
+                agentLanguage: SessionTranslation.agentLanguage(user?.preferences),
+                retryTurn: { id in Task { await console.retryTurnTranslation(id) } },
+                sendAsWritten: { id in Task { await console.sendTurnAsWritten(id) } },
+                cancelTurn: { bubble in Task { await console.cancelUntranslated(bubble) } },
+                retryReply: { seq in Task { await console.retryReplyTranslation(seq) } },
+                consoleID: ObjectIdentifier(console)))
+    }
+}
+
 /// One line of foot parts: words, a grey chip, or link-styled presses, separated by "·".
 struct TranslationFootView: View {
     let parts: [SessionTranslation.FootPart]
