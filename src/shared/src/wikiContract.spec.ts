@@ -2683,6 +2683,7 @@ describe('wiki contract', () => {
     expect(queue.lease.renewSeconds).toBe(WIKI_MODEL_QUEUE.renewSeconds);
     expect(queue.lease.partialSeconds).toBe(WIKI_MODEL_QUEUE.partialSeconds);
     expect(queue.retry.backoffSeconds).toEqual([...WIKI_MODEL_QUEUE.retryBackoffSeconds]);
+    expect(queue.retry.streamServerErrorMaxAttempts).toBe(WIKI_MODEL_QUEUE.streamServerErrorMaxAttempts);
     expect(queue.waitLimit.defaultSeconds).toBe(WIKI_MODEL_QUEUE.defaultWaitLimitSeconds);
     expect(queue.waitLimit.byStep).toEqual({ ...WIKI_MODEL_QUEUE.waitLimitSeconds });
     expect(queue.callBudget.defaultSeconds).toBe(WIKI_MODEL_QUEUE.defaultCallBudgetSeconds);

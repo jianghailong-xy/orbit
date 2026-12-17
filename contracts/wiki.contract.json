@@ -2593,7 +2593,7 @@
       "timeouts": "Each call has a budget of its own, its step's limit (verify, extract, import and articles 15 minutes, docs 20, plan 60), and is disconnected after idleTimeoutSeconds without a byte whatever its budget. Both, and a cancel, abort it through one AbortController.",
       "partial": "The text received so far is handed to the caller after every delta, and carried by the error of a call that fails: what the request queue keeps as a request's partial (P1b).",
       "errors": {
-        "retryable": "HTTP 5xx and 429; a connection refused, reset or closed, a name that does not resolve, a stream closed before message_stop, idleTimeoutSeconds without a byte; an SSE error event of type overloaded_error, api_error or rate_limit_error.",
+        "retryable": "HTTP 5xx and 429; a connection refused, reset or closed, a name that does not resolve, a stream closed before message_stop, idleTimeoutSeconds without a byte; an SSE error event of type overloaded_error, api_error, rate_limit_error or internal_error, or one whose code is 5xx or 429 (its code or status, else a code its message echoes), and an error object streamed in place of an event (`{\"error\": {...}}`, no type) classed the same way.",
         "unauthorized": "HTTP 401, or an SSE error event of type authentication_error: the key was refused, and the state becomes auth_failed.",
         "other": "Every other HTTP status and SSE error, an answer that is not an event stream, the call's own budget running out, and a cancel."
       },
@@ -2794,6 +2794,8 @@
     "retry": {
       "backoffSeconds": [0, 10, 30],
       "rule": "5xx, 429 and connection failures class retryable: the row goes back to queued, attempts one higher, not_before now plus backoffSeconds[attempts − 1] (0, then 10 s, then 30 s and every one after it). Nothing else is retried: the call's own budget running out, an answer that is not an event stream and an unclassified error end the request (state failed, error_kind other) and the job reads it.",
+      "streamServerErrorMaxAttempts": 3,
+      "streamServerError": "A retryable error the stream itself carries (the server failing mid-answer, 2026-12-17) is retried on the same backoff, streamServerErrorMaxAttempts calls in all; the last such failure ends the request failed with error_kind retryable. A job reads that as the platform's (infra) and a replay asks under the next attempt, as after the wait limit; the maintain run's challenge triage instead ends that challenge alone, its research failed (researchFailure), and goes on.",
       "unauthorized": "A 401 (and an authentication_error event) is its own case: the request goes back to the queue — it is the deployment's key to fix, not the work's to lose — and the worker reports the refusal to the model's state, which turns auth_failed and stops the queue (pause)."
     },
     "waitLimit": {

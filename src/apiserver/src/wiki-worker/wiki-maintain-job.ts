@@ -4,6 +4,7 @@ import {
   readOpenWikiChallenges,
   researchWikiChallenge,
   researchWikiStaleness,
+  unansweredWikiChallenge,
   type ChallengeSnapshot,
   type WikiStalenessCandidate,
   type WikiStalenessResearch,
@@ -45,7 +46,9 @@ import { finishWikiBackfillJob, finishWikiMaintenanceJob } from '../wiki/wiki-ma
 import { stripNul } from '../runner-api/strip-nul';
 import type { WikiPlans } from '../wiki/wiki-plan';
 import { WikiRefusalError, type WikiPrincipal, type WikiService } from '../wiki/wiki.service';
-import { isWikiJobCancellation, WikiJobContentError, WikiJobInfraError, type WikiJobContext, type WikiJobRunner } from './wiki-job-executor';
+import {
+  isWikiJobCancellation, WikiJobContentError, WikiJobInfraError, WikiModelRequestServerFailed, type WikiJobContext, type WikiJobRunner,
+} from './wiki-job-executor';
 import { readWikiJobCarry, wikiJobCarryWriter, writeWikiJobCarry } from './wiki-jobs';
 import { wikiJobModelCalls, wikiModelRequestsAsked, type WikiModelRequestCall } from './wiki-model-queue';
 import { WikiModelWaitCancelled } from './wiki-model-queue.service';
@@ -2078,8 +2081,13 @@ class WikiMaintainRun {
     if (!challenges.length) return;
     const literals = await ownerEnvLiterals(prisma, ownerId);
     for (const challenge of challenges) {
+      // A request the model server kept failing ends this challenge's investigation, not the run (2026-12-17: one
+      // mid-stream 500 ended an 85-minute run): the challenge keeps the failure, and a later run asks again.
       const finding = await researchWikiChallenge(challenge, repo, literals, (id, system, prompt, maxTokens) =>
-        this.askResearch('triageChallenges', id, system, prompt, maxTokens));
+        this.askResearch('triageChallenges', id, system, prompt, maxTokens)).catch((error: unknown) => {
+        if (!(error instanceof WikiModelRequestServerFailed)) throw error;
+        return unansweredWikiChallenge(challenge, repo, `the model server kept failing (${error.message})`);
+      });
       if (this.snapshot?.sha !== snapshot.sha) return;
       this.jobContext.log(`challenge ${challenge.id}: ${finding.failed ? `no answer could be taken (${finding.rationale})`
         : finding.question ? 'asked the owner a question' : finding.verdict}${finding.answered ? ', continuing from the owner\'s answer' : ''}`
