@@ -4304,6 +4304,16 @@ export const TRANSACTION_UNITS: readonly TransactionUnit[] = [
     effects: 'None; the token is answered to the caller after commit.',
     answer: 'Typed 503 after retry exhaustion, with nothing written; the caller (the manager) issues again.',
   },
+  // A runner's acceptance-tool preflight (runnerApi.acceptancePreflight): one warning comment per run.
+  {
+    at: 'tasks/acceptance-preflight.ts#recordAcceptancePreflight', shape: 'TX_RETRIED',
+    locks: 'task FOR UPDATE (rank 50) by id, a plain read of that task\'s task_comment rows for this run\'s marker, then at most one task_comment INSERT (rank 60) whose task foreign key re-checks the row this unit already holds. No trigger.',
+    identity: 'The session id in the path: the comment\'s first line is that run\'s marker, so a second report of the same run, or a re-run of the closure, finds it and writes nothing.',
+    isolation: '', attempts: 4,
+    replay: 'Every attempt re-takes the task lock and re-reads the marker under it before inserting; a rolled-back attempt leaves no comment. The session and task are read before the transaction and only name what is locked and written.',
+    effects: 'After commit, and only when this call wrote the comment: one owed turn to the project coordinator or the filing session (deliverOwedTaskTurn), keyed by the run so a repeat delivery is one turn.',
+    answer: 'Typed 503 after retry exhaustion, with nothing written; the runner logs the failed report and the run goes ahead unwarned (runner-go/acceptance_preflight.go), as the warning is advisory.',
+  },
 ];
 
 export interface TransactionParticipant {

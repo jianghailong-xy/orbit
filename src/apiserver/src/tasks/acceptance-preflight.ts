@@ -1,6 +1,8 @@
 import { ArrayMaxSize, ArrayMinSize, IsArray, IsString, Matches, MaxLength } from 'class-validator';
+import { Logger } from '@nestjs/common';
 import { CreatorType, type Prisma } from '@prisma/client';
 
+import { loggedRetry, withTransactionRetry } from '../common/transaction-retry';
 import { openingTurnKey } from '../sessions/orbit-authored-turn';
 import type { PrismaService } from '../prisma/prisma.service';
 import type { SessionsService } from '../sessions/sessions.service';
@@ -26,6 +28,8 @@ import { deliverOwedTaskTurn } from './owed-task-turn';
 
 /** A missing name as the runner reports it: a plain program name, nothing a shell would expand. */
 const PROGRAM_NAME = /^[A-Za-z0-9_][A-Za-z0-9_.+-]{0,99}$/;
+
+const logger = new Logger('AcceptancePreflight');
 
 export class AcceptancePreflightDto {
   @IsArray()
@@ -135,7 +139,7 @@ export async function recordAcceptancePreflight(
   }
   const command = task.acceptanceCommand;
   const runner = session.assignedRunner?.name ?? null;
-  const written = await prisma.$transaction(async (tx) => {
+  const written = await withTransactionRetry(prisma, async (tx) => {
     // The task row's lock serializes two reports of the same run.
     await tx.$queryRaw`SELECT id FROM "task" WHERE id = ${task.id}::uuid FOR UPDATE`;
     const existing = await tx.taskComment.findFirst({
@@ -152,7 +156,7 @@ export async function recordAcceptancePreflight(
       },
     });
     return true;
-  });
+  }, loggedRetry(logger, 'tasks.recordAcceptancePreflight'));
   if (!written) return { outcome: 'ALREADY_WARNED' };
   // Post-commit, like every owed turn: the comment is the record, and the turn is one delivery of it.
   const recipient = task.projectId ? task.project?.coordinatorSessionId : task.creatorSessionId;
