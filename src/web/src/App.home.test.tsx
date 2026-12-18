@@ -443,7 +443,7 @@ describe('the root of Orbit\'s hosted service, signed out', () => {
     expect(pricing!.textContent).toContain('Team runners, pools & secrets');
     expect(pricing!.textContent).toContain('50 GiB');
     expect(pricing!.textContent).toContain('500 GiB');
-    expect(pricing!.textContent).toContain('1 TiB · shared Drive');
+    expect(pricing!.textContent).toContain('1 TiB / seat · shared pool');
     expect(pricing!.textContent).toContain('100 core-h / mo · then $0.04/core-h');
     expect(pricing!.textContent).toContain('200 core-h/seat · then $0.04/core-h');
     expect(pricing!.textContent).toContain('$0.04 per core-hour');

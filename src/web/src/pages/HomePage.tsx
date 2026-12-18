@@ -2127,7 +2127,7 @@ export function HomePage() {
                 </div>
                 <div className="home-row">
                   <span className="home-meta">Orbit Drive</span>
-                  <span className="home-row-right home-row-right--strong">1 TiB · shared Drive</span>
+                  <span className="home-row-right home-row-right--strong">1 TiB / seat · shared pool</span>
                 </div>
                 <div className="home-row">
                   <span className="home-meta">Past the limit</span>
