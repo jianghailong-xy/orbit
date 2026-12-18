@@ -193,7 +193,7 @@ public enum AccountSandboxes {
     public static let coreHoursUnit = "core-hours"
     public static let byDayTitle = "By day"
     public static let heroNote =
-        "A core-hour is one CPU core a sandbox asked for, for one hour it ran. Stopped sandboxes add nothing. Days and months in UTC."
+        "A core-hour is one CPU core a sandbox asked for, for one hour it ran. Stopped sandboxes add nothing. Days and months in your time zone."
     public static let runningAndPendingHeader = "Running and pending"
     public static let emptyRunning = "No sandbox is running or starting."
     public static let loading = "Loading…"
@@ -775,10 +775,11 @@ public enum AccountSandboxes {
         return (usage.days ?? []).filter { $0.day.hasPrefix(month) }
     }
 
-    public static func utcDayOfMonth(_ iso: String) -> Int {
+    /// The day of the month `iso` falls on in `timeZone`: the zone the usage was asked for in (`APIClient.sandboxUsage`).
+    public static func dayOfMonth(_ iso: String, timeZone: TimeZone = .current) -> Int {
         let date = RelativeTime.parse(iso) ?? Date()
         var cal = Calendar(identifier: .gregorian)
-        cal.timeZone = TimeZone(secondsFromGMT: 0)!
+        cal.timeZone = timeZone
         return cal.component(.day, from: date)
     }
 

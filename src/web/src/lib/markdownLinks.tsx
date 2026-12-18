@@ -4,6 +4,7 @@ import { SameOriginLink } from '../components/SameOriginLink';
 import { AppLink } from '../components/AppLink';
 import { SettingsLinkCard } from '../components/SettingsLinkCard';
 import { encodeId } from './idCodec';
+import { REFERENCE_KIND_ICONS } from './referenceKindIcons';
 import { settingPlace } from './settingsChange';
 
 /** `#`-references the composer materialises, and the same links agents are told to write when they
@@ -45,14 +46,17 @@ const REFERENCE_ROUTES = {
  * is unparseable, which prose is entitled to contain. A bad reference falls through to a plain
  * inert link rather than throwing inside the renderer and blanking the whole message.
  */
-function referenceRoute(href: unknown): { path: string; label: string } | null {
+function referenceRoute(
+  href: unknown,
+): { path: string; label: string; kind: keyof typeof REFERENCE_ROUTES } | null {
   if (typeof href !== 'string') return null;
   const m = ORBIT_REFERENCE_RE.exec(href.trim());
   if (!m) return null;
   try {
     const id = encodeId(m[2]);
-    const { base, label } = REFERENCE_ROUTES[m[1] as keyof typeof REFERENCE_ROUTES];
-    return { path: `${base}/${id}`, label };
+    const kind = m[1] as keyof typeof REFERENCE_ROUTES;
+    const { base, label } = REFERENCE_ROUTES[kind];
+    return { path: `${base}/${id}`, label, kind };
   } catch {
     return null;
   }
@@ -79,6 +83,9 @@ export function ReferenceLink({
   if (to) {
     return (
       <AppLink className="md-reference" to={to.path} title={to.label}>
+        <span className="md-reference-icon" aria-hidden="true">
+          {REFERENCE_KIND_ICONS[to.kind]}
+        </span>
         {children}
       </AppLink>
     );

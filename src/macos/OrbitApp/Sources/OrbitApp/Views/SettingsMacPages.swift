@@ -1274,14 +1274,14 @@ struct SettingsMacWorkspacePage: View {
             openConsole(workspace)
         }
         return SettingsMacPageBody(head: AnyView(head)) {
-            // The web draws Machines above General (`WorkspaceMachinesPanel`), for any workspace the server
-            // reports machines for.
-            if workspace.source != nil, workspace.machines != nil {
-                SettingsMacWorkspaceMachines(agents: agents, workspace: workspace)
-            }
             location(workspace, agents, machine: machine)
             if let landing = detail?.landing {
                 landingSection(workspace, landing)
+            }
+            // The web draws Machines under Landing (`WorkspaceMachinesPanel`), for any workspace the server
+            // reports machines for.
+            if workspace.source != nil, workspace.machines != nil {
+                SettingsMacWorkspaceMachines(agents: agents, workspace: workspace)
             }
             sessions(workspace, agents, machine: machine)
             SettingsMacSubagentsGroup(workspace: workspace, agents: agents)
@@ -1955,7 +1955,7 @@ private struct WorkspaceInstructionsDrawer: View {
 
 // MARK: - A workspace's machines
 
-/// Settings → a workspace → Machines, as the web's `WorkspaceMachinesPanel` draws it above General (board
+/// Settings → a workspace → Machines, as the web's `WorkspaceMachinesPanel` draws it under Landing (board
 /// docs/mocks/workspace-settings-redesign): one card, a row a machine — its rank among the Auto machines, its name and
 /// OS, its folder and providers in words, and one status merged from its presence and its clone. A workspace from GitHub
 /// adds what the web lets it edit: "+ Add machine" by the title, each row's routing and its ⋯ (Remove), Retry for a
