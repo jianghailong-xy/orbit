@@ -1500,9 +1500,9 @@ func TestOpenCode2EffortWithNoModelUsesTheConfiguredModel(t *testing.T) {
 func TestOpenCodeBaseEnvDisablesFilewatcher(t *testing.T) {
 	job := &ClaimedSession{Agent: AgentExecConfig{Env: map[string]string{
 		"OPENCODE_DISABLE_FILEWATCHER": "0",
-		"HTTP_PROXY": "http://proxy.invalid",
-		"NO_PROXY": "",
-		"no_proxy": "example.com",
+		"HTTP_PROXY":                   "http://proxy.invalid",
+		"NO_PROXY":                     "",
+		"no_proxy":                     "example.com",
 	}}}
 	env := openCodeBaseEnv(job, t.TempDir(), t.TempDir(), "{}", 2)
 	if got := envValue(env, "OPENCODE_DISABLE_FILEWATCHER"); got != "1" {
@@ -1517,8 +1517,8 @@ func TestOpenCodeBaseEnvDisablesFilewatcher(t *testing.T) {
 
 func TestOpenCodeLoopbackProxyEnv(t *testing.T) {
 	for _, tc := range []struct {
-		name string
-		env []string
+		name         string
+		env          []string
 		upper, lower string
 	}{
 		{"wildcard", []string{"HTTP_PROXY=proxy", "NO_PROXY=*"}, "*", ""},

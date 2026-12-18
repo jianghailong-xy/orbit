@@ -639,11 +639,11 @@ func openCodeBaseEnv(job *ClaimedSession, execDir, scratchDir, configContent str
 	// lives, is a different variable and stays put.
 	_ = os.MkdirAll(openCodeConfigDir(scratchDir), machineHomePerm)
 	env := replaceEnv(envWithAgent(job.Agent.Env), map[string]string{
-		"PWD":                         execDir,
-		"XDG_CONFIG_HOME":             openCodeConfigDir(scratchDir),
-		"OPENCODE_CONFIG_CONTENT":     configContent,
-		"OPENCODE_CLIENT":             "orbit",
-		"OPENCODE_DISABLE_AUTOUPDATE": "1",
+		"PWD":                          execDir,
+		"XDG_CONFIG_HOME":              openCodeConfigDir(scratchDir),
+		"OPENCODE_CONFIG_CONTENT":      configContent,
+		"OPENCODE_CLIENT":              "orbit",
+		"OPENCODE_DISABLE_AUTOUPDATE":  "1",
 		"OPENCODE_DISABLE_FILEWATCHER": "1",
 		// Orbit conversations must never be published through OpenCode's sharing
 		// service. The disable flag also stops an already-shared resumed session
