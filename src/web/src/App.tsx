@@ -14,7 +14,6 @@ import { firstOpenableWorkspace } from './lib/workspaceOrder';
 import { AppShell, BareView, DocView, FlushView } from './components/AppShell';
 import { HelpDrawerProvider } from './lib/helpDrawer';
 import { GuideProvider } from './lib/guide';
-import { useGuideOffered } from './lib/guideSwitch';
 import { AdminLayout } from './components/settings/AdminLayout';
 import { SettingsLayout } from './components/settings';
 import { SettingsWorkspacePage } from './components/settings/WorkspaceSettingsPage';
@@ -272,7 +271,6 @@ function DefaultLanding() {
 
 export function App() {
   const authed = !!getToken();
-  const guideOffered = useGuideOffered(authed);
   // Where Settings' Back to Orbit returns to.
   useRememberOutsideSettings();
   // This browser's notification subscription, registered again on each signed-in load (lib/webPush.ts).
@@ -286,10 +284,9 @@ export function App() {
   );
   return (
     // The help drawer's state spans every signed-in window — the app, Settings, /help — so it stays open from one to
-    // the next. Signed out it opens for nothing. The guide's panel (lib/guide) shares that span and the slot, on a
-    // server that holds a DeepSeek key (lib/guideSwitch); without one there is no guide.
+    // the next. Signed out it opens for nothing. The guide's panel (lib/guide) shares that span and the slot.
     <HelpDrawerProvider enabled={authed}>
-    <GuideProvider enabled={guideOffered}>
+    <GuideProvider enabled={authed}>
     <Routes>
       {/* Public read-only share link — works signed-out, so it sits outside the auth gate. The root
           page is drawn for what the link opens; a conversation the link opens besides its root (a

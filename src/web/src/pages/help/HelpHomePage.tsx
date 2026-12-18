@@ -4,6 +4,7 @@ import { useQuery } from '@tanstack/react-query';
 import { CheckCircleFilled, RightOutlined, SearchOutlined } from '@ant-design/icons';
 import { HELP_CATEGORIES, type HelpMatch, type HelpSearchHit } from '@orbit/shared';
 import { useGuide } from '../../lib/guide';
+import { useGuideAvailable } from '../../lib/guideSwitch';
 import { getStartedSteps, type GetStartedAccount } from '../../lib/help/getStarted';
 import { useHelpLanguage } from '../../lib/help/helpLanguage';
 import { helpArticlePath, helpIndexQuery, helpSearchQuery } from '../../lib/help/helpQueries';
@@ -38,7 +39,7 @@ export function HelpHomePage() {
   const { signedIn, checklist } = useHelpAccount({ checklist: true });
   const guide = useGuide();
   // The guide is offered signed in, on a server that has one (lib/guideSwitch).
-  const askable = signedIn && guide.available;
+  const askable = useGuideAvailable() && signedIn;
   const [query, setQuery] = useState('');
   const searching = query.trim() !== '';
   const articles = index.data?.articles ?? [];

@@ -1,5 +1,5 @@
 // @vitest-environment jsdom
-import { act, type ReactNode } from 'react';
+import { act } from 'react';
 import { createRoot, type Root } from 'react-dom/client';
 import { QueryClient, QueryClientProvider } from '@tanstack/react-query';
 import { MemoryRouter, useLocation } from 'react-router-dom';
@@ -9,15 +9,14 @@ import { HelpDrawer } from './HelpDrawer';
 import { GuidePanel } from './GuidePanel';
 import { HELP_DRAWER_EVENT, HelpDrawerProvider } from '../lib/helpDrawer';
 import { GuideProvider } from '../lib/guide';
-import { useGuideOffered } from '../lib/guideSwitch';
 
 /**
  * The ways into help on the web (board docs/mocks/help-center/01-web.png ⓪): the account menu's Help center row (the
  * full /help) and the ? key, which is a character while typing; Esc closes the drawer. The sidebar's foot holds the
  * account button and the guide's ✦ entrance (board docs/mocks/guide-in-ask/04 B), which opens the guide's own panel
  * and stays on the collapsed rail. The drawer's frame (①): Help center, articles only — the Ask tab is the guide's now.
- * The guide is there only when the server's capability read says it holds a DeepSeek key (§8 Q1 = A), wired as App
- * wires it; without one there is no ✦.
+ * The guide is there only when the server's capability read says it holds a DeepSeek key (§8 Q1 = A); without one
+ * there is no ✦.
  */
 
 vi.mock('../api', async (importOriginal) => ({
@@ -34,11 +33,6 @@ let pathname = '';
 function RouterProbe() {
   pathname = useLocation().pathname;
   return null;
-}
-
-/** The guide's provider as App mounts it: on only when the server says it can answer. */
-function ServerGuide({ children }: { children: ReactNode }) {
-  return <GuideProvider enabled={useGuideOffered()}>{children}</GuideProvider>;
 }
 
 /** `helpAsk`: what `GET /auth/capabilities` says of the guide; null is a server from before the field. */
@@ -75,14 +69,14 @@ async function visit(path: string): Promise<void> {
       <MemoryRouter initialEntries={[path]}>
         <QueryClientProvider client={client}>
           <HelpDrawerProvider>
-            <ServerGuide>
+            <GuideProvider>
               <TasksSidePanel />
               <input aria-label="A field" />
               <textarea aria-label="A text area" />
               <div aria-label="An editor" contentEditable suppressContentEditableWarning />
               <HelpDrawer />
               <GuidePanel />
-            </ServerGuide>
+            </GuideProvider>
           </HelpDrawerProvider>
           <RouterProbe />
         </QueryClientProvider>

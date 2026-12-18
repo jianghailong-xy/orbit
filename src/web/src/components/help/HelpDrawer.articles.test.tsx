@@ -94,6 +94,8 @@ let runners: unknown[] = [];
 let requests: string[] = [];
 /** Every POST /api/help/feedback body, in order. */
 let votes: unknown[] = [];
+/** Whether the server holds a DeepSeek key, as `GET /auth/capabilities` says (`helpAsk`). */
+let guideKey = true;
 let container: HTMLDivElement;
 let root: Root | null = null;
 
@@ -103,6 +105,7 @@ beforeEach(() => {
   requests = [];
   votes = [];
   runners = [];
+  guideKey = true;
   vi.stubGlobal(
     'fetch',
     vi.fn(async (url: string, init?: RequestInit) => {
@@ -118,6 +121,8 @@ beforeEach(() => {
             ? [200, OFFLINE]
             : url.startsWith('/api/help/search?q=')
               ? [200, decodeURIComponent(url.split('q=')[1]) === 'offline' ? SEARCH : { query: 'zzz', hits: [] }]
+              : url === '/api/auth/capabilities'
+                ? [200, { managedRunners: { enabled: false, contractVersion: 1 }, helpAsk: { enabled: guideKey } }]
               : url === '/api/users/me'
                 ? [200, { id: 'u1', email: 'ada@example.com', name: 'Ada', createdAt: '', role: 'MEMBER', preferences: {} }]
                 : url === '/api/runners'
@@ -406,6 +411,27 @@ describe('search', () => {
     await click(drawer().querySelector<HTMLElement>('[aria-label="All articles"]')!);
     expect(drawer().querySelector<HTMLInputElement>('input[type="search"]')!.value).toBe('offline');
     expect(slugs(group('Search results'))).toEqual(['machine-offline', 'runner-troubleshooting']);
+  });
+});
+
+describe('on a server with no DeepSeek key (§8 Q1 = A)', () => {
+  it('an article ends without Ask the guide about this, and a search offers no guide', async () => {
+    guideKey = false;
+    await readOffline('/tasks');
+    const reading = drawer().querySelector<HTMLElement>('.help-reading')!;
+    expect(reading.querySelector('[aria-label="Did this help?"]')).not.toBeNull();
+    expect(reading.querySelector('.guide-handoff')).toBeNull();
+    expect(reading.textContent).not.toContain('Ask the guide');
+    await unmountNow();
+
+    await mount('/tasks');
+    await type('zzz');
+    await waitDebounce();
+    const results = group('Search results')!;
+    expect(results.querySelector('h3')!.textContent).toBe('No articles match');
+    expect(results.querySelector('[data-help-ask]')).toBeNull();
+    expect(drawer().textContent).not.toContain('Ask the guide');
+    expect(requests).toContain('/api/auth/capabilities');
   });
 });
 

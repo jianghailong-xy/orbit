@@ -116,6 +116,7 @@ import { Menu, type MenuItem } from './ui/Menu';
 import { Tooltip, TEXT_TOOLTIP_DELAY_MS } from './ui/Tooltip';
 import { HELP_PATH } from '../lib/helpDrawer';
 import { useGuide } from '../lib/guide';
+import { useGuideAvailable } from '../lib/guideSwitch';
 import { OPTIMIZE_LABELS } from '../lib/settingsChange';
 import { MODEL_ROUTING_PAGE } from '../pages/settings/settingsIndex';
 
@@ -566,7 +567,8 @@ export function TasksSidePanel({ open = false, onNavigate }: { open?: boolean; o
   }, [folded]);
   const collapsed = kept || (folded && !unfolded);
   // The guide's panel (lib/guide): its ✦ entrance sits in the footer below, beside the avatar.
-  const { available: guideAvailable, open: guideOpen, toggleGuide } = useGuide();
+  const { open: guideOpen, toggleGuide } = useGuide();
+  const guideAvailable = useGuideAvailable();
   const toggleCollapsed = useCallback(() => {
     if (folded && !kept) {
       setUnfolded((u) => !u);
