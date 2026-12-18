@@ -41,6 +41,12 @@ const (
 // kimiServerPromptTimeout is how long POST .../prompts may take to answer (a var so tests can shorten it).
 var kimiServerPromptTimeout = kimiServerRequestTimeout
 
+// kimiServerPromptBudget is how long in all an Orbit turn's prompt is sent again, under the same id and body, while
+// Kimi neither answers POST .../prompts nor shows the turn running (a var so tests can shorten it). Kimi answers that
+// POST only once the turn has launched, so a slow host delays the answer; the same id and body again is answered as
+// the first was and runs nothing twice.
+var kimiServerPromptBudget = 5 * time.Minute
+
 // kimiServerInterruptGrace is how long a stopped turn waits for Kimi's turn.ended before it is
 // closed anyway (a var so tests can shorten it).
 var kimiServerInterruptGrace = 15 * time.Second
@@ -800,6 +806,13 @@ type kimiServerActiveTurn struct {
 	unsent       chan struct{}
 	unsentClosed bool
 
+	// started closes once a Kimi turn opened with one of promptIDs: Kimi took the prompt, whatever its POST answers.
+	started       chan struct{}
+	startedClosed bool
+	// unanswered: Kimi neither answered the prompt nor showed it running within kimiServerPromptBudget, so no engine
+	// turn ran for it (reported as 0 engine turns, which the control plane sends again on its retry ladder).
+	unanswered bool
+
 	interMu      sync.Mutex
 	interactions map[string]context.CancelFunc
 	interCtx     context.Context
@@ -816,6 +829,7 @@ func newKimiServerActiveTurn(parentCtx context.Context, orbitTurnID string) *kim
 		steersSeen:   map[string]bool{},
 		promptIDs:    map[string]bool{},
 		unsent:       make(chan struct{}),
+		started:      make(chan struct{}),
 		interactions: map[string]context.CancelFunc{},
 		interCtx:     ictx,
 		interCancel:  icancel,
@@ -878,6 +892,13 @@ func (a *kimiServerActiveTurn) closeUnsent() {
 	if !a.unsentClosed {
 		a.unsentClosed = true
 		close(a.unsent)
+	}
+}
+
+func (a *kimiServerActiveTurn) markStarted() {
+	if !a.startedClosed {
+		a.startedClosed = true
+		close(a.started)
 	}
 }
 
@@ -1221,6 +1242,7 @@ type kimiServerPromptErr struct {
 	orbitTurnID string
 	cancelled   bool
 	err         error
+	unanswered  bool // err is the last of the timeouts kimiServerPromptBudget allowed, with no sign of the turn
 }
 
 func (d *kimiServerDriver) configureSession(ctx context.Context, agent AgentExecConfig) error {
@@ -1414,17 +1436,60 @@ func (d *kimiServerDriver) sendPromptAsync(turn *kimiServerActiveTurn, orbitTurn
 		default:
 		}
 		path := "/api/v1/sessions/" + url.PathEscape(sessionID) + "/prompts"
-		_, err := client.doJSON(d.ctx, http.MethodPost, path, body, kimiServerPromptTimeout)
-		post.accepted = err == nil
+		err, unanswered, stopped := d.postPrompt(client, turn, path, body)
+		// A Stop that came while Kimi kept quiet cannot know whether Kimi has the prompt: it is withdrawn all the
+		// same, and :abort of an id Kimi never took is answered 404 and changes nothing.
+		post.accepted = err == nil || stopped
 		posted = true
 		close(post.done)
-		if err != nil {
-			select {
-			case d.promptErrCh <- kimiServerPromptErr{orbitTurnID: orbitTurnID, err: err}:
-			case <-d.ctx.Done():
-			}
+		res := kimiServerPromptErr{orbitTurnID: orbitTurnID, err: err, unanswered: unanswered}
+		if stopped {
+			res = kimiServerPromptErr{orbitTurnID: orbitTurnID, cancelled: true}
+		} else if err == nil {
+			return
+		}
+		select {
+		case d.promptErrCh <- res:
+		case <-d.ctx.Done():
 		}
 	}()
+}
+
+// postPrompt is POST .../prompts of body, sent again under the same id and body each time kimiServerPromptTimeout
+// passes with no answer, for kimiServerPromptBudget in all, while the process lives and the turn is not stopped.
+// Never through promptIDFor: a new id is a new prompt, which could run twice. A Kimi turn that opened with the prompt
+// (turn.started) is Kimi's acceptance, whatever the POST answers. unanswered: the budget ran out with neither an answer
+// nor the turn; stopped: the turn was stopped or ended while Kimi kept quiet.
+func (d *kimiServerDriver) postPrompt(client *kimiServerClient, turn *kimiServerActiveTurn, path string, body map[string]interface{}) (err error, unanswered, stopped bool) {
+	deadline := time.Now().Add(kimiServerPromptBudget)
+	for sent := 1; ; sent++ {
+		wait := kimiServerPromptTimeout
+		if left := time.Until(deadline); left < wait {
+			wait = left
+		}
+		_, err = client.doJSON(d.ctx, http.MethodPost, path, body, wait)
+		if err == nil || !errors.Is(err, context.DeadlineExceeded) || d.ctx.Err() != nil {
+			return err, false, false
+		}
+		select {
+		case <-turn.started: // first: a turn that ran and has since ended closed unsent as well
+			logln("kimi took the prompt for", d.job.SessionID+", turn", turn.orbitTurnID, "before answering it; its turn is running")
+			return nil, false, false
+		default:
+		}
+		select {
+		case <-turn.unsent:
+			return err, false, true
+		case <-client.done:
+			return err, false, false // the server is lost: the event loop ends the turn and says why
+		default:
+		}
+		if time.Until(deadline) <= 0 {
+			return err, true, false
+		}
+		logln("kimi has not answered the prompt for", d.job.SessionID+", turn", turn.orbitTurnID, "in", wait.Round(time.Millisecond).String()+
+			"; sending it again under the same id (send", sent+1, "within", kimiServerPromptBudget.String()+")")
+	}
 }
 
 func (d *kimiServerDriver) handleSteerSubmit(sub kimiServerSteerReq) {
@@ -1730,6 +1795,9 @@ func (d *kimiServerDriver) ownKimiTurnEvent(kind string, ev map[string]interface
 	}
 	ours = d.opensOrbitTurn(ev)
 	d.kimiTurns[id] = ours
+	if ours {
+		d.turn.markStarted()
+	}
 	held := d.heldStarts[id]
 	delete(d.heldStarts, id)
 	if !ours {
@@ -2240,6 +2308,9 @@ func (d *kimiServerDriver) finishTurn(ended *kimiServerTurnEnd, directErr string
 	status, subtype := stSucceeded, "completed"
 	resultText := strings.TrimSpace(turn.text.String())
 	numTurns := 1
+	if turn.unanswered {
+		numTurns = 0
+	}
 	var errorText string
 	var classified engineFailure
 
@@ -2606,6 +2677,14 @@ func runKimiServerSessionProcess(ctx context.Context, shutdownCtx context.Contex
 					d.finishTurn(nil, "")
 				} else if isKimiPromptConflict(perr.err) {
 					d.handlePromptConflict(perr.err)
+				} else if perr.unanswered && !d.turn.startedClosed {
+					logln("kimi prompt timed out after", kimiServerPromptBudget, "for", job.SessionID+", turn", perr.orbitTurnID+": no answer and no sign of its turn; stopping kimi server:", perr.err)
+					d.turn.unanswered = true
+					d.finishTurn(nil, fmt.Sprintf("Kimi Code did not answer this message for %s and showed no sign of running it, so Orbit stopped Kimi Code. Nothing ran for this message.", kimiServerPromptBudget))
+					return stFailed, false, false // the deferred client.close stops the process
+				} else if perr.unanswered {
+					// Its turn opened just as the last wait ran out: Kimi took the prompt, and the turn goes on.
+					logln("kimi took the prompt for", job.SessionID+", turn", perr.orbitTurnID, "as its last wait ran out; its turn is running")
 				} else if perr.err != nil {
 					if errors.Is(perr.err, context.DeadlineExceeded) {
 						logln("kimi prompt timed out after", kimiServerPromptTimeout, "for", job.SessionID+", turn", perr.orbitTurnID+":", perr.err)

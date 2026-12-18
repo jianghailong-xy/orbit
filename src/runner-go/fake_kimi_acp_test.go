@@ -18,6 +18,7 @@ package main
 
 import (
 	"bufio"
+	"bytes"
 	"context"
 	"encoding/json"
 	"fmt"
@@ -357,6 +358,35 @@ func (f *fakeKimiEngine) withSlowPrompts(ms int) *fakeKimiEngine {
 	return f
 }
 
+// withStalledPrompts has the fake (kimi server) stand still for ms from the first POST .../prompts, as a process that
+// is paused or swapped out does: no request is handled before then, and then each is handled as it would have been,
+// the first launching its turn though its sender may have stopped waiting for the answer.
+func (f *fakeKimiEngine) withStalledPrompts(ms int) *fakeKimiEngine {
+	f.t.Helper()
+	if err := os.WriteFile(filepath.Join(f.rec, "stallprompts.json"), []byte(fmt.Sprintf(`{"ms":%d}`, ms)), 0o644); err != nil {
+		f.t.Fatal(err)
+	}
+	return f
+}
+
+// withSilentPrompts has the fake (kimi server) run each prompt as usual but never answer a POST .../prompts: the
+// turn's events are the only sign Kimi took it.
+func (f *fakeKimiEngine) withSilentPrompts() *fakeKimiEngine {
+	f.t.Helper()
+	if err := os.WriteFile(filepath.Join(f.rec, "silentprompts.json"), []byte(`true`), 0o644); err != nil {
+		f.t.Fatal(err)
+	}
+	return f
+}
+
+// promptBodies are the bodies of every POST .../prompts the fake (kimi server) received, in order.
+func (f *fakeKimiEngine) promptBodies() []string {
+	data, _ := os.ReadFile(filepath.Join(f.rec, "prompt-bodies.json"))
+	var bodies []string
+	_ = json.Unmarshal(data, &bodies)
+	return bodies
+}
+
 // withMissingSession has the fake (kimi server) answer a resume's GET .../sessions/{id} as kimi does for a
 // conversation it cannot find.
 func (f *fakeKimiEngine) withMissingSession() *fakeKimiEngine {
@@ -451,6 +481,14 @@ func runFakeKimiServer(dir string) int {
 	if data, err := os.ReadFile(filepath.Join(dir, "slowprompts.json")); err == nil {
 		_ = json.Unmarshal(data, &slowPrompts)
 	}
+	var stallPrompts struct{ Ms int }
+	if data, err := os.ReadFile(filepath.Join(dir, "stallprompts.json")); err == nil {
+		_ = json.Unmarshal(data, &stallPrompts)
+	}
+	_, silentErr := os.Stat(filepath.Join(dir, "silentprompts.json"))
+	silentPrompts := silentErr == nil
+	var stallUntil time.Time
+	var promptBodies []string
 	_, missingErr := os.Stat(filepath.Join(dir, "missing.json"))
 	missingSession := missingErr == nil
 	home := os.Getenv("KIMI_CODE_HOME")
@@ -1092,17 +1130,38 @@ func runFakeKimiServer(dir string) int {
 			writeOK(w, map[string]interface{}{"aborted": true})
 
 		case strings.HasSuffix(path, "/prompts"):
+			raw, _ := io.ReadAll(r.Body)
+			r.Body = io.NopCloser(bytes.NewReader(raw))
+			mu.Lock()
+			promptBodies = append(promptBodies, string(raw))
+			recordFile("prompt-bodies.json", promptBodies)
+			if stallPrompts.Ms > 0 && stallUntil.IsZero() {
+				stallUntil = time.Now().Add(time.Duration(stallPrompts.Ms) * time.Millisecond)
+			}
+			until := stallUntil
+			mu.Unlock()
+			time.Sleep(time.Until(until))
 			var body struct {
 				PromptID string `json:"prompt_id"`
 			}
-			if !beginPrompt(w, r, "prompts", &body) {
-				return
+			if silentPrompts {
+				_ = json.Unmarshal(raw, &body)
+				mu.Lock()
+				_, seen := attempts[body.PromptID]
+				mu.Unlock()
+				if seen {
+					<-r.Context().Done()
+					return
+				}
 			}
 			if slowPrompts.Ms > 0 {
 				select {
 				case <-time.After(time.Duration(slowPrompts.Ms) * time.Millisecond):
 				case <-r.Context().Done():
 				}
+				return
+			}
+			if !beginPrompt(w, r, "prompts", &body) {
 				return
 			}
 			mu.Lock()
@@ -1115,6 +1174,11 @@ func runFakeKimiServer(dir string) int {
 				return
 			}
 			mu.Unlock()
+			if silentPrompts {
+				go streamTurn(idx, body.PromptID)
+				<-r.Context().Done()
+				return
+			}
 			writeOK(w, map[string]interface{}{"prompt_id": fmt.Sprintf("p-%d", idx), "status": "running"})
 			go streamTurn(idx, body.PromptID)
 

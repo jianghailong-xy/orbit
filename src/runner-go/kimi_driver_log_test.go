@@ -40,8 +40,10 @@ func TestKimiServerLogsEachDriverFaultOnce(t *testing.T) {
 		{
 			name: "prompt timeout",
 			run: func(t *testing.T) {
-				defer func(prev time.Duration) { kimiServerPromptTimeout = prev }(kimiServerPromptTimeout)
-				kimiServerPromptTimeout = 300 * time.Millisecond
+				defer func(prev, budget time.Duration) {
+					kimiServerPromptTimeout, kimiServerPromptBudget = prev, budget
+				}(kimiServerPromptTimeout, kimiServerPromptBudget)
+				kimiServerPromptTimeout, kimiServerPromptBudget = 300*time.Millisecond, 700*time.Millisecond
 				fake := newFakeKimiEngine(t).withSlowPrompts(3000)
 				h := startFakeKimiServerHarness(t, fake, "auto")
 				defer h.endAndWait()
@@ -50,7 +52,7 @@ func TestKimiServerLogsEachDriverFaultOnce(t *testing.T) {
 					t.Fatalf("completion = %+v, want turn-1 failed", c)
 				}
 			},
-			want: []string{"kimi prompt timed out after 300ms for kimi-proto-test, turn turn-1:", "context deadline exceeded"},
+			want: []string{"kimi prompt timed out after 700ms for kimi-proto-test, turn turn-1:", "context deadline exceeded"},
 		},
 		{
 			name: "resume failure",
