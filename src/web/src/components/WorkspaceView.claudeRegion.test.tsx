@@ -79,8 +79,8 @@ const RUNNER = {
 const KEYS = [
   { slug: 'deepseek', label: 'DeepSeek', runtime: 'claude', presetSlug: 'deepseek', engines: ['claude', 'opencode', 'dsh'],
     models: [{ value: 'deepseek-v4.1-pro', label: 'DeepSeek V4.1 Pro' }], defaultModel: 'deepseek-v4.1-pro' },
-  { slug: 'anthropic', label: 'Personal Max', runtime: 'claude', presetSlug: 'anthropic', engines: ['claude'], models: [] },
-  { slug: 'anthropic-2', label: 'Work', runtime: 'claude', presetSlug: 'anthropic', engines: ['claude'], models: [] },
+  { slug: 'anthropic', label: 'Personal Max', runtime: 'claude', presetSlug: 'anthropic', engines: ['claude'], models: [], modelsFromRuntime: true },
+  { slug: 'anthropic-2', label: 'Work', runtime: 'claude', presetSlug: 'anthropic', engines: ['claude'], models: [], modelsFromRuntime: true },
   { slug: 'local-vllm', label: 'Local vLLM', runtime: 'claude', presetSlug: null, engines: ['claude', 'opencode'],
     models: [{ value: 'qwen3.8-27b', label: 'Qwen3.8 27B' }], defaultModel: 'qwen3.8-27b' },
 ];
