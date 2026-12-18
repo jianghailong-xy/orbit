@@ -13,12 +13,13 @@ import (
 
 // A pair of ordered fragment streams. Closing either side cuts the relay.
 type testLink struct {
-	in, out chan []byte
-	done    chan struct{}
-	once    *sync.Once
-	latency time.Duration
-	gate    *sync.Mutex // held by a test to stall the writer
-	host    bool
+	in, out     chan []byte
+	done        chan struct{}
+	once        *sync.Once
+	latency     time.Duration
+	gate        *sync.Mutex // held by a test to stall the writer
+	host        bool
+	readTimeout time.Duration // scoped override for disk-bound replies
 }
 
 func relayPair() (*testLink, *testLink) {
@@ -37,12 +38,18 @@ func (l *testLink) timeout() <-chan time.Time {
 	return time.After(8 * time.Second)
 }
 func (l *testLink) ReadFragment() ([]byte, error) {
+	var timeout <-chan time.Time
+	if l.readTimeout > 0 {
+		timeout = time.After(l.readTimeout)
+	} else {
+		timeout = l.timeout()
+	}
 	select {
 	case p := <-l.in:
 		return p, nil
 	case <-l.done:
 		return nil, io.EOF
-	case <-l.timeout():
+	case <-timeout:
 		return nil, errors.New("timed out reading test relay")
 	}
 }
@@ -171,6 +178,12 @@ func (d *fakeDaemon) makeRequest(op uint16, b RequestBody) *Message {
 func (d *fakeDaemon) reply(m *Message) *ReplyBody {
 	d.t.Helper()
 	d.send(m)
+	// A real flush may block on the test host's disk for much longer than
+	// ordinary relay traffic. Keep the allowance local to fsync replies.
+	if m.Op == OpFsync || m.Op == OpFsyncdir {
+		d.link.readTimeout = 2 * time.Minute
+		defer func() { d.link.readTimeout = 0 }()
+	}
 	var result ReplyBody
 	for {
 		r := d.until(MsgTypeReply)
