@@ -3088,6 +3088,8 @@ struct ComposerAttachmentsView: View {
     @Namespace private var previewNS
     /// Clicked/tapped staged image → image viewer (full-screen pager on iOS, dark preview sheet on macOS).
     @State private var previewTarget: ImagePreviewTarget?
+    /// Tapped staged video → its player (full screen on iOS, a sheet on macOS).
+    @State private var playingVideo: StagedVideo?
 
     /// The staged images, in chip order, at the best resolution on hand: the full-size bytes from
     /// the in-flight upload or the shared attachment store, falling back to a store fetch if evicted
@@ -3127,6 +3129,7 @@ struct ComposerAttachmentsView: View {
             // The staged images are one group: clicking/tapping any of them opens a viewer over all
             // of them, the same way this turn's attachments will page together once the message lands.
             .imagePreview($previewTarget, images: previews, ns: previewNS, store: console.attachments)
+            .stagedVideoPlayer($playingVideo)
         }
     }
 
@@ -3141,7 +3144,12 @@ struct ComposerAttachmentsView: View {
                 onRemove: { console.removeAttachment(att) }
             )
         } else if let data = att.videoPosterData, let poster = PlatformImage(data: data) {
-            ComposerVideoChip(att: att, poster: poster, onRemove: { console.removeAttachment(att) })
+            ComposerVideoChip(
+                att: att,
+                poster: poster,
+                onPlay: { if let url = att.localVideoURL { playingVideo = StagedVideo(id: att.id, url: url, title: att.filename) } },
+                onRemove: { console.removeAttachment(att) }
+            )
         } else {
             // Other file: a name + size chip (web's .composer-file). The leading icon spins while
             // the upload is in flight, then settles to a paperclip (web parity).
@@ -3259,9 +3267,11 @@ private struct ComposerImageChip: View {
 
 /// One staged video in the composer: its first frame as a 48×48 thumbnail like an image's, with a
 /// play badge so it doesn't read as a photo, the upload spinner and the same corner remove button.
+/// Tapping it plays the video, as tapping an image opens it.
 private struct ComposerVideoChip: View {
     let att: PendingAttachment
     let poster: PlatformImage
+    let onPlay: () -> Void
     let onRemove: () -> Void
 
     var body: some View {
@@ -3283,8 +3293,15 @@ private struct ComposerVideoChip: View {
                         .background(.black.opacity(0.45), in: Circle())
                 }
             }
+            // The remove button is overlaid after this, so its taps aren't taken by the play.
+            .contentShape(Rectangle())
+            .onTapGesture(perform: onPlay)
+            #if os(macOS)
+            .help("Play video")
+            #endif
             .accessibilityElement()
-            .accessibilityLabel("Video \(att.filename)")
+            .accessibilityLabel("Play \(att.filename)")
+            .accessibilityAddTraits(.isButton)
             .overlay(alignment: .topTrailing) {
                 Button(action: onRemove) {
                     Image(systemName: "xmark.circle.fill")

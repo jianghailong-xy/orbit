@@ -35,6 +35,9 @@ struct PendingAttachment: Identifiable, Equatable, Sendable {
     /// A small PNG of a staged video's first frame, filled in shortly after attach time so the chip
     /// draws like an image's (with a play badge); nil for anything else, or until the frame is read.
     var videoPosterData: Data? = nil
+    /// Where a staged video's bytes sit on this device, so its thumbnail can play it before the upload
+    /// lands; nil for anything else, or until they're written.
+    var localVideoURL: URL? = nil
 
     /// True until the background upload resolves — drives the chip's spinner and makes a send that
     /// lands in this window wait for the bytes (mirrors the web composer's `status === 'uploading'`).
@@ -5717,7 +5720,14 @@ final class ConsoleModel {
                                                     previewImageData: preview))
         if mimeType.lowercased().hasPrefix("video/") {
             Task {
-                guard let poster = await composerVideoPoster(from: data, mimeType: mimeType, filename: filename),
+                guard let url = await writeStagedVideo(data, id: uid, mimeType: mimeType, filename: filename) else { return }
+                // Removed (or failed) while the bytes were being written: nothing will play them.
+                guard let idx = pendingAttachments.firstIndex(where: { $0.id == uid }) else {
+                    try? FileManager.default.removeItem(at: url)
+                    return
+                }
+                pendingAttachments[idx].localVideoURL = url
+                guard let poster = await composerVideoPoster(url: url),
                       let idx = pendingAttachments.firstIndex(where: { $0.id == uid }) else { return }
                 pendingAttachments[idx].videoPosterData = poster
             }
@@ -5736,6 +5746,9 @@ final class ConsoleModel {
                 if isImage { attachments.seed(id, data: data) }
                 pendingAttachments[idx].remoteID = id
             } catch {
+                if let url = pendingAttachments.first(where: { $0.id == uid })?.localVideoURL {
+                    try? FileManager.default.removeItem(at: url)
+                }
                 pendingAttachments.removeAll { $0.id == uid }
                 statusMessage = "Upload failed — \(filename): \(APIClient.failureReason(error))"
             }
@@ -5754,6 +5767,9 @@ final class ConsoleModel {
     }
 
     func removeAttachment(_ att: PendingAttachment) {
+        if let url = pendingAttachments.first(where: { $0.id == att.id })?.localVideoURL {
+            try? FileManager.default.removeItem(at: url)
+        }
         pendingAttachments.removeAll { $0.id == att.id }
         stagedUploadingImages[att.id] = nil
     }
@@ -8416,15 +8432,19 @@ func composerThumbnail(from data: Data, maxDimension: CGFloat = 96) -> Data? {
     #endif
 }
 
-/// A staged video's first frame as a small PNG for the composer chip. AVFoundation reads a file, not bytes,
-/// so they go to a temporary file named with the extension the type names, which is removed once the frame
-/// is read. Best-effort: nil leaves the name + size chip.
-func composerVideoPoster(from data: Data, mimeType: String, filename: String, maxDimension: CGFloat = 96) async -> Data? {
+/// Writes a staged video's bytes to a temporary file, named with the extension its type names because
+/// AVFoundation tells a container by it, for its thumbnail to read the first frame from and to play.
+/// Off the main actor: a video can be tens of MB.
+func writeStagedVideo(_ data: Data, id: String, mimeType: String, filename: String) async -> URL? {
     let url = FileManager.default.temporaryDirectory
-        .appendingPathComponent("orbit-staged-video-\(UUID().uuidString)")
+        .appendingPathComponent("orbit-staged-video-\(id)")
         .appendingPathExtension(ChatAttachmentVideo.fileExtension(mime: mimeType, name: filename))
-    guard (try? data.write(to: url, options: .atomic)) != nil else { return nil }
-    defer { try? FileManager.default.removeItem(at: url) }
+    return (try? data.write(to: url, options: .atomic)) != nil ? url : nil
+}
+
+/// A staged video's first frame as a small PNG for the composer chip. Best-effort: nil leaves the
+/// name + size chip.
+func composerVideoPoster(url: URL, maxDimension: CGFloat = 96) async -> Data? {
     let generator = AVAssetImageGenerator(asset: AVURLAsset(url: url))
     generator.appliesPreferredTrackTransform = true
     generator.maximumSize = CGSize(width: maxDimension, height: maxDimension)
