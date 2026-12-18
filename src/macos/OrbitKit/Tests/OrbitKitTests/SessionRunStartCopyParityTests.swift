@@ -89,9 +89,8 @@ final class SessionRunStartCopyParityTests: XCTestCase {
                           "the port dropped \(action)'s sentence")
         }
 
-        // Anything else: the server's generic line, with the action's own name in it.
-        assertSays(server, "Fix it as ", in: Self.refusal)
-        assertSays(server, " says, then start it.", in: Self.refusal)
+        // Anything else: a plain-language fallback that never exposes internal action names.
+        assertSays(server, "Check the refusal details above, fix the repository or workspace setup, then start it.", in: Self.refusal)
     }
 
     /// The machine-side sentences the card recognizes, taken from the server's file and handed to

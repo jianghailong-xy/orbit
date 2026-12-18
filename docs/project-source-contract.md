@@ -428,7 +428,8 @@ apiserver 没有 checkout，runner 有。因此 ref→SHA 的解析必须在 run
 |---|---|---|---|---|---|
 | `PROJECT_CODEBASE_UNBOUND` | 解析 | 409 | G0：任务需要代码，其 Project 没有 `ProjectCodebase` | `projectId`, `taskId` | `BIND_CODEBASE` |
 | `BASE_REPO_MISMATCH` | 解析 | 409 | G1：执行位置的 checkout 与冻结的仓库身份不符 | 期望与实际的 `canonicalRepoUrl` / `rootCommitSha` | `FIX_WORKSPACE_REPO` |
-| `SOURCE_AUTHORITY_UNREACHABLE` | 解析 | 503 | G2：向权威提问失败（网络/凭据/远端不存在） | `refAuthority`, `remoteName`, git 原始 stderr | `RETRY_OR_FIX_CREDENTIALS` |
+| `SOURCE_AUTHORITY_UNREACHABLE` | 解析 | 503 | G2：向权威提问失败（网络/凭据） | `refAuthority`, `remoteName`, git 原始 stderr | `RETRY_OR_FIX_CREDENTIALS` |
+| `SOURCE_REMOTE_MISSING` | 解析 | 409 | G2：执行位置的 checkout 没有绑定所指的 git remote | `refAuthority`, `remoteName` | `FIX_WORKSPACE_REMOTE` |
 | `BASE_REF_NOT_FOUND` | 解析 | 409 | G3：ref 值 selector 的 ref 在权威处不存在 | `ref`, `refAuthority`, 权威处已有的近似 ref | `FIX_REF` |
 | `BASE_SHA_UNAVAILABLE` | 解析 | 409 | G4：SHA 在本机不是一个存在的 commit 对象，且从权威取不到 | `sha`, `sourceKind`, 取过哪些来源 | `RESTORE_COMMIT` |
 | `DEPENDENCY_BASE_NOT_LANDED` | 解析 | 409 | G5：`requiredContains` 中有 SHA 未被基线包含 | 每个缺失的 `{ taskId, sha }` + 基线 SHA | `SYNC_INTEGRATION_LINE` |
@@ -453,9 +454,9 @@ apiserver 没有 checkout，runner 有。因此 ref→SHA 的解析必须在 run
 
 > 实现记（2026-10-07）：SR50 的两个写入方到此齐了，上面两条实现记末尾那句"没有写入方"作废。**解析期**的拒绝在 `/source/pin` 赢下那次 CAS 的同一个事务里写（`raiseSourceUnresolvedBlocker`，随后 `recordDispatchRefusal`）；**检出期**的拒绝（G4/G5/G6，runner 在 pin 冻结之后判出）在 `/finalize` 收尾这次运行的同一个事务里写同一条。两扇门写出的行同形：键是 `<kind>:<code>:<ref>`，detail 是 `{code, fixAction, ref, taskIds}`，`requiredAction` 取 §10.1 第六列那一步的同一句话（不是第二份文案），顺序也都是先 blocker 后任务 —— 那不是偏好而是锁序：blocker 的外键取 `project` 的 rank 40，任务行是 rank 50。一条线一个码只留一条已开的行（0125 的部分唯一索引），所以同一条线被两个任务拒绝、或同一个任务被拒两次，都还是那一条；任务不在任何项目里就没有行可挂，拒绝仍写在任务上。**拒绝本身没有放宽**：`/finalize` 那条路的谓词一个字都没动，补的只是拒绝之后的痕迹。断言在 `task-dispatch-refusal-visible.pg.spec.ts`。
 
-### 10.2 为什么 `BASE_REF_NOT_FOUND` 与 `SOURCE_AUTHORITY_UNREACHABLE` 是两个码
+### 10.2 为什么 `BASE_REF_NOT_FOUND` 与 `SOURCE_AUTHORITY_UNREACHABLE`、`SOURCE_REMOTE_MISSING` 是三个码
 
-前者是"问到了，那条 ref 不在"，是**配置错误**，重试一万次都是同样结果，`fixAction` 是改 ref。后者是"没问到"，是**可用性问题**，重试可能就好了。合成一个码会让重试策略和用户提示两处都失去依据 —— 这正是 PAC §12 E2 禁止的同义码的反面：两个码的谓词互斥且结论不同，因此必须分开。
+前者是"问到了，那条 ref 不在"，是**配置错误**，重试一万次都是同样结果，`fixAction` 是改 ref。`SOURCE_REMOTE_MISSING` 是"本机 checkout 根本没有这个 git remote"，同样不会因重试而改变，`fixAction` 是 `FIX_WORKSPACE_REMOTE`（补上 remote、换一台机器，或标记任务不需要代码）。`SOURCE_AUTHORITY_UNREACHABLE` 才是"有这个 remote 但没问到"（网络故障或凭据被拒）。合成一个码会让重试策略和用户提示两处都失去依据 —— 这正是 PAC §12 E2 禁止的同义码的反面：三个码的谓词互斥且结论不同，因此必须分开。
 
 ### 10.3 落到 `project_blocker`
 
