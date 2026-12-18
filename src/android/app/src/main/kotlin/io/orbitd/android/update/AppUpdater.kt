@@ -67,9 +67,10 @@ data class UpdateConfig(
     val defaultIncludeBeta: Boolean = false,
 ) {
     companion object {
-        /** Debug builds (.debug) never look for release updates; installed beta builds opt into beta updates until turned off. */
+        /** Debug builds (.debug) and Google Play builds (Play updates them) never look for release updates; installed
+         *  beta builds opt into beta updates until turned off. */
         fun forBuild() = UpdateConfig(
-            enabled = !BuildConfig.DEBUG,
+            enabled = !BuildConfig.DEBUG && BuildConfig.SELF_UPDATE,
             releasesUrl = "${BuildConfig.UPDATE_API}${UpdateCatalog.FEED_PATH}",
             applicationId = BuildConfig.APPLICATION_ID,
             versionCode = BuildConfig.VERSION_CODE.toLong(),

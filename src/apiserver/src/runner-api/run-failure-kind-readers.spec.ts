@@ -21,13 +21,14 @@ const CURSOR_PAYMENT = 'Cursor said: "Add a payment method to continue." The Cur
 test('runFailureColumns: a new runner\'s classification is stored, an old runner\'s absence is stored as nulls', () => {
   assert.deepEqual(
     runFailureColumns({ failure: { kind: 'CAPACITY', scope: 'model', said: 'Selected model is at capacity' }, admission: true }, true),
-    { failureKind: 'CAPACITY', failureScope: 'model', failureSaid: 'Selected model is at capacity', admissionFailure: true },
+    { failureKind: 'CAPACITY', failureCode: 'UNCLASSIFIED', failureScope: 'model', failureSaid: 'Selected model is at capacity', admissionFailure: true },
   );
-  assert.deepEqual(runFailureColumns({}, true), CLEARED_RUN_FAILURE, 'an older runner sends neither field');
+  assert.deepEqual(runFailureColumns({}, true), { ...CLEARED_RUN_FAILURE, failureCode: 'UNCLASSIFIED' },
+    'an older runner sends none of the fields: the failure is recorded unclassified');
   assert.deepEqual(runFailureColumns({ failure: { kind: 'NEWER' }, admission: false }, true),
-    { ...CLEARED_RUN_FAILURE, admissionFailure: false });
-  assert.deepEqual(runFailureColumns({ failure: 'USAGE_LIMIT', admission: 'yes' }, true), CLEARED_RUN_FAILURE,
-    'a malformed body stores nothing');
+    { ...CLEARED_RUN_FAILURE, failureCode: 'UNCLASSIFIED', admissionFailure: false });
+  assert.deepEqual(runFailureColumns({ failure: 'USAGE_LIMIT', admission: 'yes' }, true),
+    { ...CLEARED_RUN_FAILURE, failureCode: 'UNCLASSIFIED' }, 'a malformed body stores nothing but the explicit unclassified');
   assert.deepEqual(runFailureColumns({ failure: { kind: 'CAPACITY' }, admission: true }, false), CLEARED_RUN_FAILURE,
     'only a failed end keeps a failure');
 });

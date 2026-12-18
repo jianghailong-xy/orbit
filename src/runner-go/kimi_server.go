@@ -458,6 +458,19 @@ func (c *kimiServerClient) watchExit() {
 	close(c.exited)
 }
 
+// hasExited reports whether the process has been reaped.
+func (c *kimiServerClient) hasExited() bool {
+	if c.exited == nil {
+		return false
+	}
+	select {
+	case <-c.exited:
+		return true
+	default:
+		return false
+	}
+}
+
 // awaitExit is how the process ended, waiting up to wait for it to; "" while it is still running.
 func (c *kimiServerClient) awaitExit(wait time.Duration) string {
 	select {
@@ -2338,6 +2351,12 @@ func (d *kimiServerDriver) handleTurnEnded(turn *kimiServerActiveTurn, ev map[st
 }
 
 func (d *kimiServerDriver) finishTurn(ended *kimiServerTurnEnd, directErr string) {
+	d.finishTurnCoded(ended, directErr, "")
+}
+
+// finishTurnCoded is finishTurn with the code a direct failure was decided with (failure_code.go), sent on the turn's
+// completion and its ERROR event when the turn fails.
+func (d *kimiServerDriver) finishTurnCoded(ended *kimiServerTurnEnd, directErr, directCode string) {
 	turn := d.turn
 	if turn == nil {
 		return
@@ -2362,7 +2381,7 @@ func (d *kimiServerDriver) finishTurn(ended *kimiServerTurnEnd, directErr string
 	if turn.unanswered {
 		numTurns = 0
 	}
-	var errorText string
+	var errorText, failureCode string
 	var classified engineFailure
 
 	switch {
@@ -2370,7 +2389,7 @@ func (d *kimiServerDriver) finishTurn(ended *kimiServerTurnEnd, directErr string
 		status, subtype = stInterrupted, "interrupted"
 	case directErr != "":
 		status, subtype = stFailed, "error"
-		errorText = directErr
+		errorText, failureCode = directErr, directCode
 		resultText = directErr
 		_, classified = kimiServerTurnFailure(nil, directErr)
 	case ended != nil:
@@ -2399,7 +2418,7 @@ func (d *kimiServerDriver) finishTurn(ended *kimiServerTurnEnd, directErr string
 	turn.flushText(d.observed)
 	d.compaction.clearIfActive()
 	if errorText != "" {
-		d.emit(evError, map[string]interface{}{"message": errorText})
+		d.emit(evError, errorEvent(errorText, failureCode))
 	}
 
 	if turn.steerStandalone {
@@ -2428,7 +2447,7 @@ func (d *kimiServerDriver) finishTurn(ended *kimiServerTurnEnd, directErr string
 		BranchCommits:    branchCommits(d.job.WT),
 		BranchMerged:     branchMergedInto(d.job.WT),
 		WorktreeBranch:   currentBranch(d.job.WT),
-	}.withFailure(classified, admission)); err != nil {
+	}.withFailure(classified, admission).withFailureCode(failureCode)); err != nil {
 		logln("turn-complete failed for", d.job.SessionID+":", err)
 	}
 	d.inbox.clearInflight(turn.orbitTurnID)
@@ -2714,7 +2733,13 @@ func runKimiServerSessionProcess(ctx context.Context, shutdownCtx context.Contex
 			default:
 				msg := client.lostMessage()
 				logln("kimi server lost for", d.job.SessionID+", turn", d.turn.orbitTurnID+":", msg)
-				d.finishTurn(nil, msg)
+				// lostMessage waited for the exit: a server that exited under the turn is ENGINE_EXITED. A connection
+				// that ended while the process kept running names no code.
+				code := ""
+				if client.hasExited() {
+					code = failureCodeEngineExited
+				}
+				d.finishTurnCoded(nil, msg, code)
 			}
 			return stFailed, false, false
 

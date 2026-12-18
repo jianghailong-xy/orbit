@@ -1017,6 +1017,9 @@ func runInteractiveSession(t *Transport, job *ClaimedSession, ctx context.Contex
 	// run_event held the message. Keep the last one so finalize can carry it.
 	var lastErrMu sync.Mutex
 	lastErrorMessage := ""
+	// The code the last ERROR was decided with (failure_code.go), "" when it named none: finalize sends it beside the
+	// message. Under lastErrMu.
+	lastFailureCode := ""
 	// What the run's last FAILED turn failed with, as its adapter classified it, and its admission (§5.1):
 	// finalize carries both on a FAILED end. Under lastErrMu.
 	var lastTurnFailure *RunFailure
@@ -1053,8 +1056,9 @@ func runInteractiveSession(t *Transport, job *ClaimedSession, ctx context.Contex
 		delegateCalls.note(sessionID, eventType, payload)
 		if eventType == evError {
 			if msg, ok := payload["message"].(string); ok && strings.TrimSpace(msg) != "" {
+				code, _ := payload[failureCodeKey].(string)
 				lastErrMu.Lock()
-				lastErrorMessage = msg
+				lastErrorMessage, lastFailureCode = msg, code
 				lastErrMu.Unlock()
 			}
 		}
@@ -1378,7 +1382,7 @@ func runInteractiveSession(t *Transport, job *ClaimedSession, ctx context.Contex
 		// A classification and an admission belong to a FAILED turn only (engine_failure.go); the last one is the
 		// run's, for finalize.
 		if req.Status != stFailed {
-			req.Failure, req.Admission = nil, nil
+			req.Failure, req.Admission, req.FailureCode = nil, nil, ""
 		} else {
 			lastErrMu.Lock()
 			lastTurnFailure, lastTurnAdmission = req.Failure, req.Admission
@@ -1944,7 +1948,7 @@ func runInteractiveSession(t *Transport, job *ClaimedSession, ctx context.Contex
 		lastErrMu.Lock()
 		lastErrorMessage = (*givenUp).Error()
 		// The run ends on the runner's reason, not the engine's: no turn's classification describes it.
-		lastTurnFailure, lastTurnAdmission = nil, nil
+		lastTurnFailure, lastTurnAdmission, lastFailureCode = nil, nil, ""
 		lastErrMu.Unlock()
 	}
 	// Stop and join runner-owned background work before the final event drain and
@@ -2041,6 +2045,7 @@ func runInteractiveSession(t *Transport, job *ClaimedSession, ctx context.Contex
 	if status == stFailed {
 		lastErrMu.Lock()
 		finalizeRequest.Error = lastErrorMessage
+		finalizeRequest.FailureCode = lastFailureCode
 		finalizeRequest.Failure, finalizeRequest.Admission = lastTurnFailure, lastTurnAdmission
 		lastErrMu.Unlock()
 		finalizeRequest.Subtype = finalizeSubtype
@@ -2178,7 +2183,7 @@ func runSessionProcess(ctx context.Context, shutdownCtx context.Context, t *Tran
 	// Asked at every engine start, never kept: the next message finds the drive back.
 	if isDriveChat(job) {
 		if refusal := driveChatCwdRefusal(execDir); refusal != "" {
-			emit(evError, map[string]interface{}{"message": refusal})
+			emit(evError, errorEvent(refusal, failureCodeWorkDirUnusable))
 			return stFailed, true, false
 		}
 		ensureDriveChatUploadsDir(job.SessionID)
@@ -2193,7 +2198,7 @@ func runSessionProcess(ctx context.Context, shutdownCtx context.Context, t *Tran
 		if spec, ok := specFor(provider); ok {
 			name = spec.name
 		}
-		emit(evError, map[string]interface{}{"message": name + " sessions cannot run on this Orbit runner yet: it has no session driver for them. Update the runner, then try again."})
+		emit(evError, errorEvent(name+" sessions cannot run on this Orbit runner yet: it has no session driver for them. Update the runner, then try again.", failureCodeRunnerTooOld))
 		return stFailed, true, false
 	}
 	// The dsh preparer owns fixed-version installation and credential preflight.
@@ -2220,7 +2225,7 @@ func runSessionProcess(ctx context.Context, shutdownCtx context.Context, t *Tran
 	if msg := ensureEngine(ctx, provider, func(note string) {
 		emit(evAssistant, map[string]interface{}{"text": note})
 	}); msg != "" {
-		emit(evError, map[string]interface{}{"message": msg})
+		emit(evError, errorEvent(msg, failureCodeEngineNotInstalled))
 		return stFailed, true, false
 	}
 	// Signed out is the other way a session can't run, and the engine's own report of it

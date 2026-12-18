@@ -11,6 +11,8 @@ import {
   isApiErrorText,
   isAuthErrorText,
   isConnectionFailureText,
+  type RecordedFailureCode,
+  UNCLASSIFIED_FAILURE,
 } from '@orbit/shared';
 import { initializesRuntimeDynamically } from '../common/runtime-provider';
 import { flagDriveUsage } from '../drive/drive-usage-sql';
@@ -881,7 +883,7 @@ export class ReaperService implements OnModuleInit, OnModuleDestroy {
               armRetry: !s.taskId || !s.task?.autoRunWhenReady || holdForRunner,
               holdForRunner,
               taskFailure: 'ATTEMPT_LOST_RUNNER_OFFLINE',
-              carryingTurn: { outcome: 'FAILED', orLatest: false },
+              carryingTurn: { outcome: 'FAILED', orLatest: false, failureCode: 'RUNNER_LOST' },
             });
           } else if (isSessionExecuting(s)) {
             // Not a dispatched turn, so not failed — but something was executing on the lost machine: an engine turn of
@@ -948,7 +950,8 @@ export class ReaperService implements OnModuleInit, OnModuleDestroy {
               expectedTurnStates: ['IN_FLIGHT'],
               onlyIfNotCancelling: true,
               taskFailure: 'ATTEMPT_LOST_CHECKOUT_NOT_PREPARED',
-              carryingTurn: { outcome: 'FAILED', orLatest: false },
+              // The run did not come up in time: Orbit's, not the task's (HARNESS).
+              carryingTurn: { outcome: 'FAILED', orLatest: false, failureCode: 'ENGINE_START_TIMEOUT' },
             },
           );
           continue;
@@ -963,7 +966,7 @@ export class ReaperService implements OnModuleInit, OnModuleDestroy {
               expectedTurnStates: ['IN_FLIGHT'],
               onlyIfNotCancelling: true,
               taskFailure: 'ATTEMPT_LOST_RUNTIME_NOT_INITIALIZED',
-              carryingTurn: { outcome: 'FAILED', orLatest: false },
+              carryingTurn: { outcome: 'FAILED', orLatest: false, failureCode: 'RUNTIME_NOT_INITIALIZED' },
             },
           );
           continue;
@@ -991,7 +994,9 @@ export class ReaperService implements OnModuleInit, OnModuleDestroy {
               onlyIfNotCancelling: true,
               taskFailure: 'REAPED_API_ERROR',
               // Nothing is in flight: the turn the error answered is the latest, and it fails with the reply as its error.
-              carryingTurn: { outcome: 'FAILED', orLatest: true },
+              // An older runner's backstop read from the reply's words, which no code names: recorded unclassified, and
+              // read by the exact sentence it is written with (sessionFailureReason).
+              carryingTurn: { outcome: 'FAILED', orLatest: true, failureCode: UNCLASSIFIED_FAILURE },
             });
             continue;
           }
@@ -1121,7 +1126,11 @@ export class ReaperService implements OnModuleInit, OnModuleDestroy {
       const now = new Date();
       await tx.conversationTurn.updateMany({
         where: { sessionId, id: { in: ids.filter((id) => !steers.includes(id)) }, status: 'PENDING' },
-        data: { status: 'ANSWERED', answeredAt: now, outcome: 'FAILED', error: RUNNER_UNREACHABLE_BOUNCE_ERROR },
+        data: {
+          status: 'ANSWERED', answeredAt: now, outcome: 'FAILED', error: RUNNER_UNREACHABLE_BOUNCE_ERROR,
+          // The turn's failure, never the session's: it was never handed to the runner that went quiet.
+          failureCode: 'RUNNER_LOST',
+        },
       });
       return ids;
     }, loggedRetry(this.log, 'reaper.bounceQueuedTurns'));
@@ -1319,10 +1328,13 @@ export class ReaperService implements OnModuleInit, OnModuleDestroy {
       /**
        * How the turn that carries this release ends (design §12.1, `common/carrying-turn.ts`), recorded in this
        * transaction with its error (`failureDetail`, else `reason`), and copied to `last_turn_outcome` in the release's
-       * own write. FAILED for a failure; CANCELLED for the turn an end nobody honoured cut off, asked only of a session
-       * with a turn in flight, the one that has such a turn. Absent, no turn outcome is written.
+       * own write. FAILED for a failure, with the code this decision records it with (migration 2316), written on the
+       * turn and copied to the session beside the outcome; CANCELLED for the turn an end nobody honoured cut off, asked
+       * only of a session with a turn in flight, the one that has such a turn. Absent, no turn outcome is written.
        */
-      carryingTurn?: { outcome: 'FAILED' | 'CANCELLED'; orLatest: boolean };
+      carryingTurn?:
+        | { outcome: 'FAILED'; orLatest: boolean; failureCode: RecordedFailureCode }
+        | { outcome: 'CANCELLED'; orLatest: boolean };
       /** Leave the task as it is: a retry armed for the run's failure goes on with it (the new runner protocol's held
        *  failed turn, released by the cancel grace). */
       keepTask?: boolean;
@@ -1404,6 +1416,7 @@ export class ReaperService implements OnModuleInit, OnModuleDestroy {
           retryAt: arm,
           runnerLostAt: arm,
           ...(carrying ? { lastTurnOutcome: carrying.outcome } : {}),
+          ...(carrying?.outcome === 'FAILED' ? { failureCode: carrying.failureCode } : {}),
           inboxLeaseOwner: newTerminalResumeHandoffOwner(),
           engineTurnActive: false,
           ...CLEARED_RUNNING_WORK,
@@ -1437,6 +1450,8 @@ export class ReaperService implements OnModuleInit, OnModuleDestroy {
           finishedAt: new Date(),
           // The carrying turn's outcome, copied in the release's own write (design §12.1).
           ...(carrying ? { lastTurnOutcome: carrying.outcome } : {}),
+          // And the code a failure was recorded with, beside it (migration 2316).
+          ...(carrying?.outcome === 'FAILED' ? { failureCode: carrying.failureCode } : {}),
           cancelRequestedAt: new Date(),
           // Every status this writes is terminal, so the run this reaps stops being live here and
           // what it had running goes with it (CLEARED_RUNNING_WORK). A runner that is merely
@@ -1467,7 +1482,11 @@ export class ReaperService implements OnModuleInit, OnModuleDestroy {
       // answers it.
       const carryingTurnId = carrying ? await carryingTurnOf(tx, sessionId, { orLatest: carrying.orLatest }) : null;
       if (carrying && carryingTurnId) {
-        await recordCarryingTurnOutcome(tx, carryingTurnId, carrying.outcome, opts.failureDetail ?? reason);
+        if (carrying.outcome === 'FAILED') {
+          await recordCarryingTurnOutcome(tx, carryingTurnId, 'FAILED', opts.failureDetail ?? reason, carrying.failureCode);
+        } else {
+          await recordCarryingTurnOutcome(tx, carryingTurnId, carrying.outcome, opts.failureDetail ?? reason);
+        }
       }
       // This finish may be the one a DONE task's identity was waiting for (§10.5 O-L4 3). A hold is no finish.
       const delivered = taskId && !held

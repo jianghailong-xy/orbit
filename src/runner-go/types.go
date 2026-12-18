@@ -2143,6 +2143,9 @@ type TurnCompleteRequest struct {
 	// Admission is sent on a FAILED turn only, false included: whether the turn ended before the engine
 	// produced any reply, tool call or billed token (§5.2). Nil on every other turn.
 	Admission *bool `json:"admission,omitempty"`
+	// FailureCode is the code a FAILED turn's failure was decided with, when the runner decided one
+	// (failure_code.go, e.g. ENGINE_EXITED); "" otherwise. The server ignores a code it does not know.
+	FailureCode string `json:"failureCode,omitempty"`
 	// ShellExitCode/ShellOutput are populated for synchronous shell turns. Pointers preserve
 	// the difference between a real zero/empty result and an older runner that sent neither.
 	ShellExitCode *int                   `json:"shellExitCode,omitempty"`
@@ -2264,6 +2267,7 @@ type RunFinalizeRequest struct {
 	Error            string                 `json:"error,omitempty"`
 	Failure          *RunFailure            `json:"failure,omitempty"`   // the run's last FAILED turn's, on a FAILED end (§5.1)
 	Admission        *bool                  `json:"admission,omitempty"` // the same turn's (§5.2)
+	FailureCode      string                 `json:"failureCode,omitempty"` // the run's last ERROR's code, on a FAILED end (failure_code.go)
 	ClaudeSessionID  string                 `json:"claudeSessionId,omitempty"`
 	RuntimeSessionID string                 `json:"runtimeSessionId,omitempty"`
 	NumTurns         int                    `json:"numTurns"`

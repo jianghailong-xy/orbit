@@ -1,4 +1,5 @@
 import type { Prisma } from '@prisma/client';
+import type { RecordedFailureCode } from '@orbit/shared';
 
 import type { TurnOutcome } from '../runner-api/turn-outcome';
 
@@ -40,13 +41,32 @@ export async function carryingTurnOf(
 
 /**
  * Record how the carrying turn ended, with the words it ended with, in the transaction that releases its session.
- * Only the outcome and the error: where the turn is in the queue is the release's drain to write.
+ * Only the outcome, the error and, for a failure, the code it was recorded with (migration 2316): where the turn is in
+ * the queue is the release's drain to write. A FAILED outcome must name a code, UNCLASSIFIED included
+ * (failure-code-census.spec.ts); any other outcome records none.
  */
+export async function recordCarryingTurnOutcome(
+  tx: Prisma.TransactionClient,
+  turnId: string,
+  outcome: 'FAILED',
+  error: string | null,
+  failureCode: RecordedFailureCode,
+): Promise<void>;
+export async function recordCarryingTurnOutcome(
+  tx: Prisma.TransactionClient,
+  turnId: string,
+  outcome: Exclude<TurnOutcome, 'FAILED'>,
+  error: string | null,
+): Promise<void>;
 export async function recordCarryingTurnOutcome(
   tx: Prisma.TransactionClient,
   turnId: string,
   outcome: TurnOutcome,
   error: string | null,
+  failureCode?: RecordedFailureCode,
 ): Promise<void> {
-  await tx.conversationTurn.updateMany({ where: { id: turnId }, data: { outcome, error } });
+  await tx.conversationTurn.updateMany({
+    where: { id: turnId },
+    data: { outcome, error, failureCode: outcome === 'FAILED' ? failureCode ?? null : null },
+  });
 }

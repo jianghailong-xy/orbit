@@ -91,11 +91,14 @@ class SessionSandboxTest {
     }
 
     @Test fun theTimeIsHowLongItRunsOrHowLongItsDiskIsKept() {
-        assertEquals("1h 50m left", running.timeLine(capturedNow))
+        // The capture's running row says when its run started, on the reader's clock (web `timeLine`).
+        val started = "started " + DateTimeFormatter.ofPattern("HH:mm").format(Instant.parse(running.runStartedAt!!).atZone(ZoneId.systemDefault()))
+        assertEquals("$started · 1h 50m left", running.timeLine(capturedNow))
         assertTrue("Disk kept until …", stopped.timeLine(capturedNow)!!
             .matches(Regex("Disk kept until [A-Z][a-z]{2} \\d+, \\d{4}")))
         assertNull(terminal.copy(stopsAt = null).timeLine(capturedNow))
-        assertEquals("Stops now", running.copy(stopsAt = capturedNow.toString()).timeLine(capturedNow))
+        assertEquals("$started · stops now", running.copy(stopsAt = capturedNow.toString()).timeLine(capturedNow))
+        assertEquals("Stops now", running.copy(stopsAt = capturedNow.toString(), runStartedAt = null).timeLine(capturedNow))
     }
 
     @Test fun theStateReadsItsOwnFacts() {

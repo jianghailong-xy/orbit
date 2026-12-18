@@ -8,7 +8,7 @@ import { isRunNotifyTurn, runNotifyContent } from '../sessions/run-notify';
 import { acceptedFinalizeBranch, codelessClaimFields } from '../sessions/codeless-checkout';
 import { readReleasedLostRuns } from '../sessions/lost-runner-run';
 import { AccountHealthService, makeTrialDue } from '../providers/account-health.service';
-import { runFailureColumns } from './run-failure-columns';
+import { type FailureCodeDecision, failureCodeOf, runFailureColumns } from './run-failure-columns';
 import { acceptsBetaUpdates, BG_OWNER_STOP_V1, BROWSER_CLEAR_V1, BROWSER_OPEN_V1, type BackgroundJobStopCommand, CONDITION_PROBE_CAPABILITY, readMergeRecovery, mergeRecoveryReady, RUNNER_BURST_UNBOUNDED, RUNNER_RESTART_INTERRUPT_REASON, RUNNER_UPDATE_INTERRUPT_REASON, type MergeRecovery, SESSION_MERGE_PULL_REQUEST_CAPABILITY, PUSH_AS_ME_CAPABILITY, SESSION_ATTACH_V1, SESSION_RELEASED_V1 } from '@orbit/shared';
 import { recordSessionMergePullRequest, storedBypassedRules } from '../projects/pull-request-landing';
 import { OWNER_SECRET_CAPABILITY, OwnerSecretsService } from '../owner-requests/owner-secrets.service';
@@ -219,6 +219,7 @@ import {
   type OrbitMessageFrom,
   type SessionMessageFrom,
   CLONE_WORKDIR_CAPABILITY,
+  UNCLASSIFIED_FAILURE,
 } from '@orbit/shared';
 import { isSystemWorkspace } from '../workspaces/visible-workspace';
 import { lastProviderByWorkspace, withProviderSeed } from '../workspaces/workspace-provider';
@@ -643,7 +644,7 @@ import { BROWSER_CLEAR_APPROVAL_TOOL_NAME, browserClearCardInput } from './runne
 import { sanitizeMachineWrite, sanitizeWorkspaceWrite } from './runner-agents.controller';
 import { workspaceWriteCardInput } from './runner-workspace-approval';
 import { turnOutcomeOf } from './turn-outcome';
-import { failedTurnReason } from './failed-turn-reason';
+import { failedTurnReason, NO_FAILURE_REASON } from './failed-turn-reason';
 import { carryingTurnOf, recordCarryingTurnOutcome } from '../common/carrying-turn';
 import { declaresSessionRelease, readRelease, sessionReleaseOffered } from './run-release';
 import { authorizeManagedRunnerInstance, type ManagedRunnerInstance } from '../managed-runners/managed-runner-instance';
@@ -8869,12 +8870,30 @@ export class RunnerApiController {
         result: dto.result,
       });
       const turnOutcome = turnEnd?.outcome ?? null;
+      // The code the failure is recorded with (the session failure reasons plan, T4, migration 2316), decided here
+      // for the turn and for the session's copy alike: the server's own verdict where it made one (the check that
+      // disagreed or could not be compared, the message nobody answered), else the runner's code, else REASON_MISSING
+      // when nothing the runner sent or emitted said why, else UNCLASSIFIED (failureCodeOf). An acceptance verdict is
+      // the server's own, so nothing the runner classified rides with it.
+      const failureBody = acceptanceFailureReason ? {} : dto;
+      const failureDecision: FailureCodeDecision = {
+        decided: acceptanceFailed
+          ? 'CHECK_MISMATCH'
+          : acceptanceUnavailable
+            ? (dto.status === RunStatus.FAILED ? 'CHECK_INTERRUPTED' : UNCLASSIFIED_FAILURE)
+            : swallowed ? 'NO_ANSWER' : null,
+        otherwise: failureText === NO_FAILURE_REASON ? 'REASON_MISSING' : null,
+      };
       // Beside the status the ack wrote, in its transaction and only when it won, so a retried completion
       // records nothing twice. The session's copy rides on the park below, the one Session write (I3).
       if (turnEnd) {
         await tx.conversationTurn.updateMany({
           where: { id: dto.turnId, sessionId },
-          data: { outcome: turnEnd.outcome, error: turnEnd.error },
+          data: {
+            outcome: turnEnd.outcome,
+            error: turnEnd.error,
+            failureCode: turnEnd.outcome === 'FAILED' ? failureCodeOf(failureBody, failureDecision) : null,
+          },
         });
       }
       // And the mirror of it, for the comparison that PASSED: a code task whose acceptance held on
@@ -9150,9 +9169,10 @@ export class RunnerApiController {
                 // reporting the engine's words, which for this shape are nothing: the runtime
                 // released the turn without a reply. Its own sentence follows when it gave one.
                 error: (acceptanceFailureReason ?? (swallowed ? swallowedMessageError(failureText) : failureText)) || 'run failed',
-                // What the engine adapter classified the failure as, beside the error it wrote (design §5.1). An
-                // acceptance failure is the server's own verdict on the work, not the engine's: no kind.
-                ...runFailureColumns(acceptanceFailureReason ? {} : dto, true),
+                // What the engine adapter classified the failure as, beside the error it wrote (design §5.1), and the
+                // code decided above. An acceptance failure is the server's own verdict on the work, not the engine's:
+                // no kind.
+                ...runFailureColumns(failureBody, true, failureDecision),
                 cancelRequestedAt: new Date(),
                 // Released for the turn that failed (design §4.2), in the statement that writes FAILED. FAILED is
                 // where this session stops being live, so whatever it had running goes with it
@@ -9235,6 +9255,8 @@ export class RunnerApiController {
                 ? { coordinatorContextAckKey: acknowledgedCoordinatorContextKey }
                 : {}),
               ...(turnOutcome ? { lastTurnOutcome: turnOutcome } : {}),
+              // A failure's code rides with its copy, as on the park (migration 2316).
+              ...(turnOutcome === 'FAILED' ? { failureCode: failureCodeOf(failureBody, failureDecision) } : {}),
             },
           });
         }
@@ -11373,6 +11395,12 @@ export class RunnerApiController {
       const cutOffTurn = !engineFailed && !failureReported
         ? await carryingTurnOf(tx, sessionId, { orLatest: false, inFlightOnly: current.cancelRequestedAt != null })
         : null;
+      // The failure columns this release writes, the code among them (migration 2316): a start the runner refused at
+      // its checkout records the refusal's own code (`<CODE>: <reason>`, readDispatchRefusal), else the runner's code,
+      // else UNCLASSIFIED (failureCodeOf). The turn that carries the failure records the same code below.
+      const releaseFailure = runFailureColumns(dto, failedRun, {
+        decided: failedRun ? readDispatchRefusal(dto.error, current)?.code ?? null : null,
+      });
       // Only a LIVE session is finalized (updateMany count); duplicate/late completion
       // is a safe no-op but still returns the result derived from this locked snapshot.
       const res = await tx.session.updateMany({
@@ -11384,7 +11412,7 @@ export class RunnerApiController {
           error: dto.error,
           // The runner's classification of the failure it ends with, in the statement that writes `error` (design §5.1).
           // A failed turn's report already wrote its own, which this release keeps.
-          ...(failureReported ? {} : runFailureColumns(dto, failedRun)),
+          ...(failureReported ? {} : releaseFailure),
           // `claudeSessionId` is a legacy alias older runners still send; both name the same
           // id, so it only serves as a fallback here and is never persisted on its own.
           runtimeSessionId: dto.runtimeSessionId ?? dto.claudeSessionId ?? undefined,
@@ -11453,7 +11481,9 @@ export class RunnerApiController {
       // runner's link gave up were the last turn's), the latest (common/carrying-turn.ts).
       if (engineFailed) {
         const carrying = await carryingTurnOf(tx, sessionId, { orLatest: true });
-        if (carrying) await recordCarryingTurnOutcome(tx, carrying, 'FAILED', dto.error ?? null);
+        if (carrying) {
+          await recordCarryingTurnOutcome(tx, carrying, 'FAILED', dto.error ?? null, releaseFailure.failureCode ?? UNCLASSIFIED_FAILURE);
+        }
       }
       // The turn a release that is not the engine's failure cut off, read above, before the drain below answers it.
       if (cutOffTurn) await recordCarryingTurnOutcome(tx, cutOffTurn, 'CANCELLED', dto.error ?? null);

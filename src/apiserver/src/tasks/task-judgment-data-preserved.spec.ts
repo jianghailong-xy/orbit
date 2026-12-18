@@ -4043,7 +4043,11 @@ test('the ledger stays append-only, and every later migration is accounted for',
       // 2313 widens `session_source_refusal_code_chk` (0615) to admit `SOURCE_REMOTE_MISSING` and adds nullable
       // `workspace_machine.git_remotes` (JSONB). Catalog-only: no row written, and no `task`, preserved relation,
       // trigger, function, or DONE fence is touched.
-      '2313_source_remote_missing_and_machine_remotes'],
+      '2313_source_remote_missing_and_machine_remotes',
+      // 2316 adds a nullable `failure_code` to `conversation_turn` and to `session` (the session failure reasons plan,
+      // T4): no default, CHECK, index or backfill; no row is written, and no `task`, preserved relation, trigger,
+      // function or DONE fence is named.
+      '2316_failure_code'],
 
     'a later migration exists; re-read it before trusting the assertions above');
   // Stated rather than described: 0230's fence differs from 0228's by exactly one added lane.

@@ -56,8 +56,8 @@ test('reaper applies the startup watchdog to OpenCode sessions', async () => {
         // The attempt was lost rather than judged, and that is what the project's item records.
         taskFailure: 'ATTEMPT_LOST_RUNTIME_NOT_INITIALIZED',
         // Released for a runtime that never came up.
-        // The turn the runtime never came up for carries the failure (design §12.1 W3).
-        carryingTurn: { outcome: 'FAILED', orLatest: false },
+        // The turn the runtime never came up for carries the failure (design §12.1 W3), with its code (migration 2316).
+        carryingTurn: { outcome: 'FAILED', orLatest: false, failureCode: 'RUNTIME_NOT_INITIALIZED' },
       },
     ],
   ]);
@@ -137,8 +137,8 @@ test('reaper applies the startup watchdog to Antigravity sessions that never rep
         onlyIfNotCancelling: true,
         taskFailure: 'ATTEMPT_LOST_RUNTIME_NOT_INITIALIZED',
         // Released for a runtime that never came up.
-        // The turn the runtime never came up for carries the failure (design §12.1 W3).
-        carryingTurn: { outcome: 'FAILED', orLatest: false },
+        // The turn the runtime never came up for carries the failure (design §12.1 W3), with its code (migration 2316).
+        carryingTurn: { outcome: 'FAILED', orLatest: false, failureCode: 'RUNTIME_NOT_INITIALIZED' },
       },
     ],
   ]);

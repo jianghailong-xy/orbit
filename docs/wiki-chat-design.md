@@ -164,6 +164,7 @@
 - 同仓库的 workspace 都算绑定，除非 owner 在 Wiki 设置里把它留在外面（设计 §2.1）。orbit 仓库今天有 5 个，分布在 4 台机器上，其中 `orbit-prod`、`orbit-prod-fcm` 在 wikova，后者的说明写着改生产 `.env`。
 - 图 36 的默认（最近开过会话的）可能把聊天带到生产机上，所以不用。
 - **每个 space 第一次聊天时选一次，存进 `space.settings.chat.workspaceId`，之后记住。** `Runs in` 里可以换。
+- **账户默认 workspace 优先（owner 12-18 定）：** 新聊天的 `Runs in` 先选账户默认 workspace（侧栏顺序里第一个有机器的，即 app 打开时落到的那个），只要它在 `choices` 里；不在时才用记住的，再没有才让 owner 选。服务端不变：客户端总是带上 `workspaceId`，服务端照旧记住。
 - **只列开了 worktree 的。** 一个都没有时，面板写 `Turn on worktrees for a workspace in this repository to chat here`。
 - 机器离线时面板写明，wiki 照常读，不自动换机器。
 - orbit 这个 space 默认 `orbit-develop`（HPC，owner 11-06 定）：worktree 已开，Claude 的登录只有这台上有，也不是生产机。

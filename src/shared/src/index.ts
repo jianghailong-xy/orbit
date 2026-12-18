@@ -47,6 +47,7 @@ export * from './toolReceiptLinks';
 export * from './session-message';
 export * from './session-guests';
 export * from './session-phase';
+export * from './sessionFailureReason';
 export * from './session-request';
 export * from './source';
 export * from './source-refusal';
