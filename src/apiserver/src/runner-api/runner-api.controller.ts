@@ -685,6 +685,12 @@ import {
 } from '../schedules/schedule-access';
 import { storableBranchCommits } from './branch-commits';
 import {
+  AcceptancePreflightDto,
+  type AcceptancePreflightOutcome,
+  appendAcceptancePreflightNote,
+  recordAcceptancePreflight,
+} from '../tasks/acceptance-preflight';
+import {
   gitIdentityPausedLine,
   gitIdentityRefusal,
   pauseForGitIdentity,
@@ -6928,6 +6934,11 @@ export class RunnerApiController {
               content,
             );
           }
+          // A task run's opening message carries what its runner found missing from the acceptance command's
+          // programs before delivering it (tasks/acceptance-preflight.ts), after the brief.
+          if (t.kind === 'message') {
+            content = await appendAcceptancePreflightNote(tx, sessionId, sessionContext?.taskId, t.clientTurnId, content);
+          }
           // Another Orbit session's message says so, in a block after its words (session-message.ts,
           // contract §2.2): without it the recipient reads another agent as the account owner. After
           // the words and never before them, so the echo still opens with what the sender wrote and
@@ -7685,6 +7696,23 @@ export class RunnerApiController {
    * turn after the exit was read, to report output the exit already reported, or a job that has ended
    * as still running.
    */
+  /**
+   * The programs a task run's acceptance command calls that its runner's login shell cannot find, looked up before
+   * the run's first turn (runner-go/acceptance_preflight.go). A warning to the task's owner and coordinator, and to
+   * the run with its opening message; nothing about the task or the session changes (tasks/acceptance-preflight.ts).
+   */
+  @UseGuards(RunnerAuthGuard)
+  @Post('sessions/:id/acceptance-preflight')
+  @HttpCode(200)
+  async acceptancePreflight(
+    @CurrentRunner() runner: { id: string; ownerId: string },
+    @Param('id', PublicIdPipe) sessionId: string,
+    @Body() dto: AcceptancePreflightDto,
+  ): Promise<{ outcome: AcceptancePreflightOutcome }> {
+    await this.assertSessionOwnership(sessionId, runner.id, (runner as { ownerId?: string }).ownerId);
+    return recordAcceptancePreflight(this.prisma, this.sessions, sessionId, dto.missing);
+  }
+
   @UseGuards(RunnerAuthGuard)
   @Post('sessions/:id/background-wake')
   @HttpCode(200)

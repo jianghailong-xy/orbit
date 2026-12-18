@@ -4065,6 +4065,10 @@ export interface ClaimedSession {
   agentId?: string;
   /** DB id of the parent Task this session runs under, if any (ORBIT_TASK_ID). */
   taskId?: string;
+  /** The task's EXECUTABLE acceptance command, on the claim that starts a task run's first turn only: the runner
+   *  looks up the programs it calls in its login shell before the work starts and reports the missing ones to
+   *  POST /runner/sessions/:id/acceptance-preflight (runner-go/acceptance_preflight.go). Absent on every other claim. */
+  acceptanceCommand?: string;
   /** Whether this session may orchestrate other sessions (the owner's Session orchestration switch).
    *  Injected as ORBIT_ALLOW_ORCHESTRATION so `orbit mcp` conditionally exposes session_* tools. */
   allowOrchestration?: boolean;

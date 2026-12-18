@@ -100,6 +100,13 @@ export const TASK_FAILURE_TURN_KEY_PREFIX = 'task-failure:v1:';
  */
 export const OPEN_ITEM_TURN_KEY_PREFIX = 'open-item:v1:';
 
+/**
+ * The namespace the programs a task run's acceptance command calls, missing on its runner, are told to the
+ * conversation coordinating the task in (tasks/acceptance-preflight.ts). Keyed by the run, so a caller naming one
+ * would take that run's only delivery.
+ */
+export const ACCEPTANCE_PREFLIGHT_TURN_KEY_PREFIX = 'acceptance-preflight:v1:';
+
 /** The landing-fix namespace (§12.5 W6), spelled in `landing-fix-turn-key.ts` and reserved here with the rest. */
 export { LANDING_FIX_TURN_KEY_PREFIX };
 
@@ -116,6 +123,7 @@ const RESERVED_TURN_KEY_PREFIXES = [
   EVIDENCE_REVIEW_TURN_KEY_PREFIX,
   EVIDENCE_SEND_BACK_TURN_KEY_PREFIX,
   TASK_FAILURE_TURN_KEY_PREFIX,
+  ACCEPTANCE_PREFLIGHT_TURN_KEY_PREFIX,
   // A shell turn under it is delivered to the runner as the task's EXECUTABLE acceptance command
   // (`taskAcceptance`), which the runner executes itself even where a person's `!` shell is refused
   // (DeepSeek Harness, P5), and whose exit code is judged against the task. Only the server queues one.
