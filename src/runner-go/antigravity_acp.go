@@ -2395,8 +2395,6 @@ func runAntigravityACPSessionProcess(
 			d.handleSteerSubmit(sub)
 		case answer := <-d.heldAnswerCh():
 			d.handleHookTrustAnswer(answer)
-		case <-d.heldBypassTimeoutC():
-			d.failHeldTurn()
 		case <-d.exitedCh():
 			d.processExited()
 			if d.turn == nil {
@@ -2431,11 +2429,6 @@ func runAntigravityACPSessionProcess(
 				d.interrupt()
 			case "reload":
 				pendingReloads = append(pendingReloads, resp)
-				if d.held != nil {
-					// The held turn has sent agy nothing, so the new mode applies to it: Bypass lets it through.
-					applyReloads()
-					d.heldTurnReloaded()
-				}
 			case "diff":
 				reportOpenCodeDiff(inboxCtx, t, job)
 			default:

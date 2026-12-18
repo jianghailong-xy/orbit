@@ -499,40 +499,40 @@ func TestAntigravityACPStillRefusesMCPConfigWithNoTrustCard(t *testing.T) {
 	}
 }
 
-// "Use Bypass for this session": the card is declined with the choice, the mode change follows as a reload, and
-// the held message is delivered to an agy started in Bypass. The same when the owner changes the mode themselves
-// while the card is still open.
+// "Use Bypass for this session": the card is declined with the choice, and the held message is delivered to an
+// agy started in Bypass on that answer alone. The server's mode change is a reload, which its inbox holds until
+// the turn in flight ends, so no reload reaches the held turn; the one that follows it changes nothing.
 func TestAntigravityACPDeliversTheHeldMessageInBypass(t *testing.T) {
-	for _, viaCard := range []bool{true, false} {
-		h, rec := newFakeAgyACPHarness(t)
-		writeTrustableHooks(t, h.execDir)
-		h.start(h.job("s-trust-bypass", "auto", ""))
-		h.inbox <- RunInboxResponse{Kind: "message", TurnID: "t1", Content: "hi"}
-		card := h.nextCard(t)
-		if viaCard {
-			h.answerTrust(card.id, ApprovalDecisionResponse{Status: "DENIED", UseBypass: true})
-		}
-		requireHeld(t, h, rec)
-		h.inbox <- RunInboxResponse{TurnID: "r1", Kind: "reload", Content: `{"permissionMode":"bypassPermissions"}`}
-		if c := h.nextCompletion(10 * time.Second); c.TurnID != "t1" || c.Status != stSucceeded {
-			t.Fatalf("held turn (card answered %v) = %+v, want t1 succeeded in Bypass", viaCard, c)
-		}
-		if spawns := fakeAgySpawns(t, rec); len(spawns) != 1 || !strings.Contains(spawns[0], "--dangerously-skip-permissions") {
-			t.Fatalf("spawns = %q, want one Bypass agy", spawns)
-		}
+	h, rec := newFakeAgyACPHarness(t)
+	writeTrustableHooks(t, h.execDir)
+	job := h.job("s-trust-bypass", "auto", "")
+	h.start(job)
+	h.inbox <- RunInboxResponse{Kind: "message", TurnID: "t1", Content: "hi"}
+	card := h.nextCard(t)
+	requireHeld(t, h, rec)
+	h.answerTrust(card.id, ApprovalDecisionResponse{Status: "DENIED", UseBypass: true})
+	if c := h.nextCompletion(10 * time.Second); c.TurnID != "t1" || c.Status != stSucceeded {
+		t.Fatalf("held turn = %+v, want t1 succeeded in Bypass", c)
+	}
+	h.inbox <- RunInboxResponse{TurnID: "r1", Kind: "reload", Content: `{"permissionMode":"bypassPermissions"}`}
+	h.inbox <- RunInboxResponse{Kind: "message", TurnID: "t2", Content: "again"}
+	if c := h.nextCompletion(10 * time.Second); c.TurnID != "t2" || c.Status != stSucceeded {
+		t.Fatalf("next turn = %+v, want t2 succeeded in Bypass", c)
+	}
+	requireNoCard(t, h)
+	if spawns := fakeAgySpawns(t, rec); len(spawns) != 1 || !strings.Contains(spawns[0], "--dangerously-skip-permissions") {
+		t.Fatalf("spawns = %q, want one Bypass agy for both turns", spawns)
 	}
 }
 
-// A reload that leaves the mode checking keeps the same card open, and an interrupt ends the held turn.
-func TestAntigravityACPHeldTurnSurvivesAnUnrelatedReloadAndEndsOnInterrupt(t *testing.T) {
+// An interrupt ends a turn still waiting on its card, and starts no agy.
+func TestAntigravityACPHeldTurnEndsOnInterrupt(t *testing.T) {
 	h, rec := newFakeAgyACPHarness(t)
 	writeTrustableHooks(t, h.execDir)
 	_, done := h.start(h.job("s-trust-int", "auto", ""))
 	h.inbox <- RunInboxResponse{Kind: "message", TurnID: "t1", Content: "hi"}
 	h.nextCard(t)
-	h.inbox <- RunInboxResponse{TurnID: "r1", Kind: "reload", Content: `{"permissionMode":"acceptEdits"}`}
 	requireHeld(t, h, rec)
-	requireNoCard(t, h)
 	h.inbox <- RunInboxResponse{TurnID: "int-1", Kind: "interrupt"}
 	if c := h.nextCompletion(10 * time.Second); c.TurnID != "t1" || c.Status != stInterrupted {
 		t.Fatalf("interrupted held turn = %+v, want t1 interrupted", c)

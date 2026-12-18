@@ -2393,8 +2393,8 @@ type ApprovalDecisionResponse struct {
 	StartAfterCreate bool `json:"startAfterCreate,omitempty"`
 	// An orbit_agy_hooks_trust card only (antigravity_hook_trust.go). AgyHookTrust is the record the owner's
 	// "Review and trust" wrote, read back from the server's table: an ALLOWED answer without it trusts nothing.
-	// UseBypass is their "Use Bypass for this session": the card is declined and the session's mode change
-	// follows as a reload.
+	// UseBypass is their "Use Bypass for this session": the card is declined and the server has moved the session
+	// to Bypass. The held turn takes the mode from this answer; the reload that carries it follows the turn.
 	AgyHookTrust *AgyHookTrust `json:"agyHookTrust,omitempty"`
 	UseBypass    bool          `json:"useBypass,omitempty"`
 }

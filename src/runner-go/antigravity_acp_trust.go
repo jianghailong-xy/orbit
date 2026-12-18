@@ -4,28 +4,24 @@ package main
 //
 // The guard refused to start agy on a hooks.json the owner can approve. Instead of failing the turn, the driver
 // files the card and keeps the turn: its message has been shown but not sent to agy, and no agy is running. The
-// session's loop goes on reading its inbox meanwhile, so the turn ends on an interrupt, and a mode change applies
-// to it. What ends the hold:
+// session's loop goes on reading its inbox meanwhile, so the turn ends on an interrupt. What ends the hold:
 //
 //   - "Review and trust": the answer carries the record the server wrote. It joins the claim's records and the turn
 //     is delivered, through the guard again: the file is read once more, so one changed while the card was open
 //     is asked about again, once.
-//   - "Use Bypass for this session": the card is declined and the server changes the session's mode, which arrives
-//     as a reload. In Bypass the guard checks nothing, and the turn is delivered.
+//   - "Use Bypass for this session": the card is declined and the server changes the session's mode. That change
+//     travels as a reload, which the inbox hands over only between turns, so it cannot reach this one: the answer
+//     itself moves the session to Bypass here, where the guard checks nothing, and the turn is delivered. The
+//     reload follows the turn and says the same.
 //   - a plain no, an interrupt, or a card that could not be filed: the turn fails in the guard's words.
 
 import (
 	"context"
-	"errors"
 	"path/filepath"
-	"time"
 )
 
 // agyHooksTrustedEvent is the system event a trusted hooks.json is reported with; it carries the notice the transcript shows.
 const agyHooksTrustedEvent = "agy_hooks_trusted"
-
-// agyHeldBypassWait is how long a turn whose owner chose Bypass waits for the mode change to arrive.
-var agyHeldBypassWait = 60 * time.Second
 
 type agyHeldTurn struct {
 	resp *RunInboxResponse
@@ -35,8 +31,6 @@ type agyHeldTurn struct {
 	asked   map[string]bool
 	cancel  context.CancelFunc
 	answers chan agyHookTrustAnswer
-	// bypass runs once the owner chose Bypass, until the reload that carries it.
-	bypass *time.Timer
 }
 
 type agyHookTrustAnswer struct {
@@ -96,9 +90,6 @@ func (d *agyACPDriver) endHold() {
 	if held.cancel != nil {
 		held.cancel()
 	}
-	if held.bypass != nil {
-		held.bypass.Stop()
-	}
 }
 
 func (d *agyACPDriver) heldAnswerCh() <-chan agyHookTrustAnswer {
@@ -106,13 +97,6 @@ func (d *agyACPDriver) heldAnswerCh() <-chan agyHookTrustAnswer {
 		return nil
 	}
 	return d.held.answers
-}
-
-func (d *agyACPDriver) heldBypassTimeoutC() <-chan time.Time {
-	if d.held == nil || d.held.bypass == nil {
-		return nil
-	}
-	return d.held.bypass.C
 }
 
 // handleHookTrustAnswer acts on the owner's answer to the card the held turn is waiting on.
@@ -129,30 +113,13 @@ func (d *agyACPDriver) handleHookTrustAnswer(answer agyHookTrustAnswer) {
 		d.noteHookTrust(agyHooksTrustedEvent, held.need.hooks)
 		d.deliverTurn(held.resp, held.text)
 	case decision != nil && decision.UseBypass:
-		if held.bypass == nil {
-			held.bypass = time.NewTimer(agyHeldBypassWait)
-		}
+		// The server changed the session's mode before it recorded this answer (SessionsService.decideApproval).
+		d.job.Agent.PermissionMode = "bypassPermissions"
+		d.job.notePermissionMode("bypassPermissions")
+		d.deliverTurn(held.resp, held.text)
 	default:
 		d.failHeldTurn()
 	}
-}
-
-// heldTurnReloaded runs after a reload reached a session whose turn is held: the mode may have changed.
-func (d *agyACPDriver) heldTurnReloaded() {
-	held := d.held
-	if held == nil {
-		return
-	}
-	_, err := d.inspectProjectConfig()
-	var need agyHooksTrustNeeded
-	if errors.As(err, &need) && need.hooks.key() == held.need.hooks.key() {
-		if held.bypass != nil {
-			// They chose Bypass and the session was handed a mode that still checks: nothing more to wait for.
-			d.failHeldTurn()
-		}
-		return // the same question is still open
-	}
-	d.deliverTurn(held.resp, held.text)
 }
 
 // failHeldTurn ends the held turn on the guard's refusal.
