@@ -216,7 +216,9 @@ interface Account {
  *  kind a pool admits. */
 async function account(db: PrismaClient, ownerId: string, label: string, key = subscription()): Promise<Account> {
   const row = await db.modelProvider.create({
-    data: { slug: `pool-security-${randomUUID()}`, label, runtime: 'claude', baseUrl: ANTHROPIC, apiKeyEnc: encryptSecret(key), ownerId },
+    data: { slug: `pool-security-${randomUUID()}`, label, runtime: 'claude', baseUrl: ANTHROPIC, apiKeyEnc: encryptSecret(key),
+      // A key with no model of its own is refused at dispatch (docs/mocks/provider-key-no-models).
+      models: [{ value: 'claude-opus-4-7', label: 'Claude Opus 4.7' }], ownerId },
   });
   return { row, key };
 }

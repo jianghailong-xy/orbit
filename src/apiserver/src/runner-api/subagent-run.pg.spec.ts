@@ -335,7 +335,7 @@ test('SubAgent runs: the row, the cost roll-up, the refusals and runningSubagent
     const bob = `bob-${tag}`;
     const [aliceRow, bobRow] = await Promise.all([alice, bob].map((slug, index) => prisma.modelProvider.create({
       data: { slug, label: index === 0 ? 'Alice' : 'Bob', runtime: 'claude', baseUrl: 'https://api.anthropic.com',
-        apiKeyEnc: encryptSecret(`sk-ant-oat01-${slug}`), models: [], ownerId },
+        apiKeyEnc: encryptSecret(`sk-ant-oat01-${slug}`), models: [{ value: 'claude-opus-4-7', label: 'Claude Opus 4.7' }], ownerId },
     })));
     const team = await prisma.providerPool.create({ data: { slug: `team-${tag}`, label: 'Team', ownerId, engine: 'claude' } });
     await prisma.providerPoolMember.createMany({
