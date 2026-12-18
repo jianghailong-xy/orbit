@@ -988,7 +988,7 @@ function capacityProblems(profile: ManagedRunnerProfile): string[] {
   if (compute.memoryBytes > budget.memoryBytes) problems.push('capacity.compute.memory is below one runner Pod\'s memory request');
   if (compute.ephemeralBytes > budget.ephemeralBytes) problems.push('capacity.compute.ephemeralStorage is below one runner Pod\'s runner.tmpSizeLimit');
   if (storage.durableBytes > budget.storageUsableBytes - budget.storageHeadroomBytes) {
-    problems.push('capacity.storage.usable less capacity.storage.headroom is below one data volume (the default size's cores × storage.diskGiBPerCore, at least storage.capacity)');
+    problems.push('capacity.storage.usable less capacity.storage.headroom is below one data volume (the default size\'s cores × storage.diskGiBPerCore, at least storage.capacity)');
   }
   return problems;
 }
