@@ -385,8 +385,11 @@ steer 和轮次中间发现的，照 §3.6 以拒绝原文结束会话，下一�
   （卡片开着的时候文件被改了，就对不上，再问一次）。然后把扣住的消息发给 agy。transcript 里留一行
   `Trusted .agents/hooks.json (sha256 3f9a…c21e)`。
 - **Open file**：显示服务端存下的原文，也就是哈希所对应的字节。不做决定。
-- **Use Bypass for this session**：不信任任何东西；服务端把会话改成 Bypass（`updateConfig`，给 runner 排一个 reload），卡片记为拒绝并带 `useBypass`。
-  runner 等 reload 到了再发扣住的消息，60 秒没等到就以拒绝原文结束这一轮。卡片开着时用模式选择器改成 Bypass 效果相同。
+- **Use Bypass for this session**：不信任任何东西；服务端先把会话改成 Bypass（`updateConfig`，给 runner 排一个 reload），再把卡片记为拒绝并带 `useBypass`。
+  reload 要等在途的那一轮结束才会下发，而被扣住的这一轮正是在途的那一轮，所以 runner 不等 reload：读到带 `useBypass` 的答复就把会话切到 Bypass 并发出扣住的消息，
+  之后到的 reload 内容相同。卡片开着时用模式选择器改模式，同样要等这一轮结束才生效，卡片仍需回答。
+  root 身份运行的 runner 永远拿不到 Bypass（`ROOT_RUNNER` 会把它换成 Auto），所以服务端在卡片上标 `bypassUnavailable`，
+  各端把这个按钮置灰并写明原因（`This runner runs as root, so its sessions can’t use Bypass.`），带 `useBypass` 的答复会被 400 拒绝，卡片保持待答。
 
 claim 早于批准的会话（比如同一工作区里另一个已经在跑的会话）会照常出卡片，服务端发现表里已有完全相同的记录，
 直接以 "Already trusted on this runner." 放行，不打扰 owner。卡片没有 "Always allow"，没有回车快捷键，SubAgent 不能提交这张卡片。
