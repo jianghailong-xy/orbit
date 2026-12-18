@@ -38,8 +38,18 @@ const REPLY = 'Hello from the fixture model. Your message was delivered.';
 
 const { b, page } = await signedIn();
 const open = async (id) => {
-  await page.goto(`${WEB}/sessions/${id}`, { waitUntil: 'domcontentloaded' });
-  await page.locator('.composer, textarea').first().waitFor({ timeout: 60_000 });
+  // Chromium drops every request in flight when a network interface comes or goes (ERR_NETWORK_CHANGED), as Docker
+  // makes them do on a shared host, and a page that lost a module never draws: load it again.
+  for (let tries = 1; ; tries++) {
+    try {
+      await page.goto(`${WEB}/sessions/${id}`, { waitUntil: 'domcontentloaded' });
+      await page.locator('.composer, textarea').first().waitFor({ timeout: 60_000 });
+      break;
+    } catch (e) {
+      if (tries === 4) throw e;
+      note(`page load ${tries} failed, loading it again`);
+    }
+  }
   // The app's splash fades out over the page it loaded; a shot taken before it is gone has its ghost in it.
   await page.getByText('Loading your workspace').waitFor({ state: 'detached', timeout: 60_000 });
   await page.waitForTimeout(600);
