@@ -109,6 +109,7 @@ class ProjectsBriefGroupNoteTest {
 
         compose.onNodeWithTag("brief-group-note:UNDER_WAY")
             .assertTextEquals("blockers, questions, merges and other items on running projects · longest wait first")
+        compose.onNodeWithTag("projects-brief").performScrollToNode(hasTestTag("brief-group:NOT_STARTED"))
         compose.onNodeWithTag("brief-group-note:NOT_STARTED").assertTextEquals("Start requests · longest wait first")
     }
 }
