@@ -117,6 +117,25 @@ final class ProjectsBriefParityTests: XCTestCase {
     }
 
     /// Show all and "+N more" expand to one row per item, oldest first, with nothing counted on any.
+    /// A phone-width row draws severity beside the kind label, so its context must not repeat it.
+    func testCompactContextDropsTheSeverityTheLabelCarries() {
+        for (raw, word) in [("CRITICAL", "Critical"), ("WARNING", "Warning"), ("INFO", "Info")] {
+            let project = BriefProject(
+                id: "p", title: "Alpha", lastActivityAt: nil, hasCoordinator: false,
+                items: [BriefItem(kind: .blocker, id: "b", waitingSince: "2026-01-01T00:00:00Z",
+                                  text: "Do it", severity: raw)])
+            let row = ProjectsBrief.rowsUncapped([project], group: .underWay, now: "2026-01-01T02:00:00Z")[0]
+            XCTAssertEqual(row.severity, word)
+            XCTAssertTrue(row.context.contains(word))
+            XCTAssertEqual(ProjectsBrief.compactContext(row), "Alpha · 2h")
+        }
+        let question = BriefProject(
+            id: "p", title: "Alpha", lastActivityAt: nil, hasCoordinator: false,
+            items: [BriefItem(kind: .escalated, id: "e", waitingSince: "2026-01-01T00:00:00Z", text: "t")])
+        let row = ProjectsBrief.rowsUncapped([question], group: .underWay, now: "2026-01-01T02:00:00Z")[0]
+        XCTAssertEqual(ProjectsBrief.compactContext(row), row.context)
+    }
+
     func testUncappedRowsAreEveryItemOldestFirst() throws {
         let fixture = try JSONDecoder().decode(Fixture.self, from: try fixtureData())
         let input = try XCTUnwrap(fixture.cases.first).input

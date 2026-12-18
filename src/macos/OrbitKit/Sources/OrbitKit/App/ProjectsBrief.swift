@@ -397,6 +397,12 @@ public enum ProjectsBrief {
         }
     }
 
+    /// A phone-width row's context: severity is drawn beside the kind label there, so it is dropped here.
+    public static func compactContext(_ row: BriefRow) -> String {
+        guard let severity = row.severity else { return row.context }
+        return row.context.components(separatedBy: " · ").filter { $0 != severity }.joined(separator: " · ")
+    }
+
     /// "+N more <noun> on this project", naming the kind when all N share one.
     public static func more(_ rest: [BriefItemKind]) -> String? {
         guard let first = rest.first else { return nil }

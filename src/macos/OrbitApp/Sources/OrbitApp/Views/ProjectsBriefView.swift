@@ -324,7 +324,7 @@ struct ProjectsBriefContent: View {
                 .foregroundStyle(BriefPalette.text1)
                 .fixedSize(horizontal: false, vertical: true)
             HStack(alignment: .firstTextBaseline, spacing: 8) {
-                Text(row.context)
+                Text(ProjectsBrief.compactContext(row))
                     .font(.orbitLabel)
                     .foregroundStyle(BriefPalette.text2)
                     .lineLimit(2)
