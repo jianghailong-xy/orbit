@@ -404,8 +404,8 @@ witnessed('a managed runner silent with no stop recorded: held, waited for 60 mi
     await autoRetry.sweep(sweepAt);
     const resumed = await row(w);
     assert.deepEqual(
-      { released: resumed.released, turnState: resumed.turnState, retryArmed: resumed.retryArmed },
-      { released: false, turnState: 'QUEUED', retryArmed: false },
+      { released: resumed.released, turnState: resumed.turnState, retryArmed: resumed.retryArmed, error: resumed.error },
+      { released: false, turnState: 'QUEUED', retryArmed: false, error: null },
       'the same session resumed, its next turn queued for its runner');
     await door.takeoverLeases(w.runner, w.sessionId, { leaseOwner: w.leaseOwner, expectedLeaseOwner: resumed.leaseOwner }, 'claude');
     assert.equal((await run(w.sessionId)).leaseOwner, w.leaseOwner, 'the claim gives the lease back to the runner\'s process');

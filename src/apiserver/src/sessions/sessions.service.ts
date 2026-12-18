@@ -66,7 +66,7 @@ import {
 } from './session-turn-state';
 import { deriveSessionPhase, readOneSessionPhaseFields, readSessionPhaseFields } from './session-phase';
 import { CLEARED_RUNNING_WORK, KEEP_BACKGROUND_WORK_END_CONTENT } from './running-work';
-import { releaseLostRun } from './lost-runner-run';
+import { isHeldForLostRunner, releaseLostRun } from './lost-runner-run';
 import { resolveLegacyArtifactPath, runEventPayloadMentions } from './legacy-artifact-path';
 import { isWorktreeArtifactPath, readWorktreeArtifactRequest, worktreeFileAnswerKey } from './worktree-artifact';
 import { isOrbitAuthoredTurn, isOrbitAuthoredTurnOf, openingTurnId, openingTurnKey } from './orbit-authored-turn';
@@ -9165,6 +9165,9 @@ export class SessionsService {
           // promised, so the session stops reading as on its way to one.
           retryAt: null,
           retryClaimedAt: null,
+          // A run held for its lost runner goes on with this turn: losing the runner is no failure of it any more, as a
+          // revive clears it (sessions/lost-runner-run.ts).
+          ...(isHeldForLostRunner(session) ? { error: null, ...CLEARED_RUN_FAILURE } : {}),
           ...(accountMove ?? {}),
           ...(session.mergeStatus === 'pending' && mergeFences && !mergeExecuting
             ? {
