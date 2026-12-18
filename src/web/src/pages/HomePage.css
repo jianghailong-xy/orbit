@@ -886,11 +886,17 @@
 }
 
 /* ---- The pinned hero: the tabs, the window and its caption stay below the nav while the page scrolls one
-   stretch per scene (HomePage picks the scene from the scroll). The track is the stage plus those stretches. ---- */
+   stretch per scene (HomePage picks the scene from the scroll). The stage stays its own height up to the
+   viewport so tall screens do not open a blank gap above or below it, and the pseudo-element gives it room
+   to travel while stuck. ---- */
 .home-pin {
-  --home-stage: calc(var(--app-vh) - 60px);
-  height: calc(var(--home-stage) + var(--home-scenes) * var(--app-vh) * 0.75);
-  margin-top: 28px;
+  margin-top: 40px;
+}
+
+.home-pin::after {
+  content: '';
+  display: block;
+  height: calc(var(--home-scenes) * var(--app-vh) * 0.75);
 }
 
 .home-pin-stage {
@@ -898,13 +904,17 @@
   top: 60px;
   display: flex;
   flex-direction: column;
-  justify-content: center;
-  height: var(--home-stage);
+  max-height: calc(var(--app-vh) - 60px);
   padding: 12px 0 16px;
 }
 
 .home-pin .home-scenes {
   margin-top: 0;
+}
+
+.home-pin .home-scenes,
+.home-pin .home-caption {
+  flex: none;
 }
 
 /* The window gives up height before anything else when the screen is short; what it cannot show, it pans to. */
@@ -1570,6 +1580,10 @@
     right: 0;
     width: auto;
     max-width: none;
+  }
+
+  .home-pin {
+    margin-top: 24px;
   }
 
   .home-scenes {
