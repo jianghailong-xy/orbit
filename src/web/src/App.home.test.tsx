@@ -228,6 +228,7 @@ describe('the root of Orbit\'s hosted service, signed out', () => {
     expect(hrefs.some((href) => /github\.com/i.test(href))).toBe(false);
     expect(container.textContent).not.toMatch(/open[- ]source/i);
     expect(container.textContent).not.toMatch(/\bMIT\b/);
+    expect(container.textContent).not.toMatch(/self[- ]?host/i);
   });
 
   it('adapts the hero CTA for macOS and lazily loads phone QR codes when opening the popover', async () => {
@@ -431,7 +432,7 @@ describe('the root of Orbit\'s hosted service, signed out', () => {
     expect(hrefOf('Start for free')).toEqual(['/login']);
     expect(hrefOf('Start with Pro')).toEqual(['/login']);
     expect(hrefOf('Request early access')).toEqual(['/login']);
-    expect(hrefOf('self-hosting guide')).toEqual(['/help']);
+    expect(hrefOf('self-hosting guide')).toEqual([]);
     expect(requests).toEqual([]);
   });
 

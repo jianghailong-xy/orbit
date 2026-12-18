@@ -1735,10 +1735,6 @@ export function HomePage() {
               </p>
             </div>
           </div>
-          <p className="home-aside">
-            Running Orbit yourself? The cloud runner, sandboxes and the drive are parts of the server, off until you turn
-            them on.
-          </p>
         </section>
 
         <section className="home-sec" id="anywhere" aria-labelledby="anywhere-heading">
@@ -1974,8 +1970,7 @@ export function HomePage() {
           </div>
           <p className="home-aside">
             Install Orbit on iPhone and iPad from the App Store ({IOS_MIN_OS}), or get the signed Android package (
-            {ANDROID_MIN_OS}) with in-app updates on the <Link to="/download">downloads page</Link>. Works with{' '}
-            <code>orbitd.io</code> and self-hosted servers alike.
+            {ANDROID_MIN_OS}) with in-app updates on the <Link to="/download">downloads page</Link>.
           </p>
         </section>
 
@@ -2160,16 +2155,14 @@ export function HomePage() {
             </p>
           </div>
           <p className="home-aside">
-            Prefer to run Orbit on your own servers? The full server is free to self-host — see the{' '}
-            <Link to="/help">self-hosting guide</Link>. When you opt into a monthly spend cap on Pro or Team, extra
-            sandbox compute is $0.06 per core-hour.
+            When you opt into a monthly spend cap on Pro or Team, extra sandbox compute is $0.06 per core-hour.
           </p>
         </section>
 
         <section className="home-sec" id="faq" aria-labelledby="faq-heading">
           <h2 id="faq-heading">
             Questions, answered plainly.{' '}
-            <span>How Orbit connects to your machines, runs agents, and fits hosted or self-hosted setups.</span>
+            <span>How Orbit connects to your machines, runs agents, and works with Orbit Cloud.</span>
           </h2>
           <div className="home-faq">
             {HOME_FAQ.map((item) => (

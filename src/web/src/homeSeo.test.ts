@@ -84,8 +84,9 @@ describe('homepage SEO and GEO metadata', () => {
     }
     expect(text).not.toMatch(/open[- ]source/i);
     expect(text).not.toMatch(/\bMIT\b/);
-    expect(HOME_SEO.description).not.toMatch(/open[- ]source|\bMIT\b/i);
-    expect(JSON.stringify(buildHomeJsonLd('1.0.0'))).not.toMatch(/open[- ]source|opensource\.org|\bMIT\b/i);
+    expect(text).not.toMatch(/self[- ]?host/i);
+    expect(HOME_SEO.description).not.toMatch(/open[- ]source|\bMIT\b|self[- ]?host/i);
+    expect(JSON.stringify(buildHomeJsonLd('1.0.0'))).not.toMatch(/open[- ]source|opensource\.org|\bMIT\b|self[- ]?host/i);
   });
 });
 

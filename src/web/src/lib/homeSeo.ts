@@ -53,9 +53,9 @@ export const HOME_FAQ: ReadonlyArray<HomeFaqItem> = [
       'No. You install a small runner service on a Mac, Linux server, or Windows PC with one command, and it connects outward to Orbit—no inbound ports or port forwarding required. Each engine keeps its own sign-in on that machine, and agents use the repositories, tools, and network access already there.',
   },
   {
-    question: 'What is the difference between Orbit Cloud and self-hosting?',
+    question: 'What is Orbit Cloud, and do I need my own machines to start?',
     answer:
-      'orbitd.io is the hosted Orbit service with open registration; it includes a Cloud Runner, on-demand Linux and Android sandboxes, and a shared Drive, and runs pre-1.0 on a best-effort basis with no SLA. You can also self-host the Orbit server and PostgreSQL on your own infrastructure.',
+      'No—every account includes a managed Cloud Runner that wakes on messages, tasks, or schedules, plus on-demand Linux and Android sandboxes and a shared Drive, so your first session needs no local setup. You can connect your own Mac, Linux, and Windows machines anytime with zero markup on your existing AI logins; Orbit is currently pre-1.0 and run on a best-effort basis with no SLA.',
   },
   {
     question: 'How do multiple agents work on one project without colliding?',
@@ -95,7 +95,6 @@ export function buildHomeJsonLd(appVersion?: string): Record<string, unknown> {
       'Project task dependency graphs with coordinator and evidence-verified completion',
       'Orbit Cloud with managed Cloud Runner, Linux and Android sandboxes, and shared Drive',
       'Human-in-the-loop approval cards for decisions, keys, and confirmations across Web, Mac, iOS, and Android',
-      'Hosted on orbitd.io or self-hosted on your own servers via Docker Compose',
     ],
     publisher: { '@id': `${HOME_ORIGIN}/#organization` },
     sameAs: HOME_REPO_URL,
