@@ -1363,6 +1363,15 @@ func runInteractiveSession(t *Transport, job *ClaimedSession, ctx context.Contex
 	// a queued follow-up is immediately ready; every other authoritative status
 	// releases this generation's permit (AWAITING_INPUT also starts the warm TTL).
 	completeTurn := func(req TurnCompleteRequest, providerContexts ...context.Context) error {
+		// An acceptance command the runner's own stop killed (an update's drain, a shutdown) has no verdict to
+		// deliver: its -1 is the kill's, and the control plane would derive FAILED from it. The turn is left in
+		// flight, sent nowhere and kept nowhere, and the release at detach hands it to the next process, which
+		// runs the command again and reports the code it ends with.
+		if req.AcceptanceCutShort && shutdownCtx.Err() != nil {
+			logln(fmt.Sprintf("acceptance command of turn %s of session %s was cut short by the runner's stop: no completion is sent or kept, and the runner's next process runs it again",
+				req.TurnID, sessionID))
+			return nil
+		}
 		// Every owner-request secret's value out of its text and patches, before it is kept on disk or sent
 		// (secret_wire.go).
 		req = scrubTurnComplete(req, sessionID)

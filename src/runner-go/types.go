@@ -2155,6 +2155,11 @@ type TurnCompleteRequest struct {
 	// UsageUnknown: the runtime measured no cost or tokens for this turn (DeepSeek Harness reports
 	// neither). costUsd is then left off the wire instead of claiming a measured $0.
 	UsageUnknown bool `json:"-"`
+	// AcceptanceCutShort: a task's acceptance command whose context this runner ended before the command did
+	// (runSynchronousShellTurn). Its exit code is the kill's, not the command's, so when the runner's own stop ended
+	// it the completion is neither sent nor kept: the next process is handed the turn again and runs it
+	// (completeTurn in session.go).
+	AcceptanceCutShort bool `json:"-"`
 	// Provider-neutral runtime session/thread id discovered during this turn.
 	RuntimeSessionID string `json:"runtimeSessionId,omitempty"`
 	// Worktree isolation, reported each turn so the web can show a LIVE status bar (branch +

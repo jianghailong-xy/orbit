@@ -372,5 +372,8 @@ func runSynchronousShellTurn(
 	return TurnCompleteRequest{
 		TurnID: resp.TurnID, Status: stSucceeded, Result: fmt.Sprintf("exit %d", exitCode),
 		ShellExitCode: &exitCode, ShellOutput: &out, Subtype: "shell",
+		// The context an acceptance command runs under ends before the command only when this runner ends it: its
+		// budget is a context of its own (runShellTurn), and no interrupt reaches it (beginShellTurn).
+		AcceptanceCutShort: resp.TaskAcceptance && ctx.Err() != nil,
 	}, nil
 }
