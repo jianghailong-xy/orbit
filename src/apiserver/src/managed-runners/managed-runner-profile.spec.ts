@@ -61,7 +61,7 @@ test('a runner\'s volume follows its cores at storage.diskGiBPerCore, 128 unless
   const GiB = 2 ** 30;
   const absent = withChange((p) => delete p.storage.diskGiBPerCore);
   assert.ok(absent.ok);
-  assert.equal(absent.ok && absent.profile.storage.diskGiBPerCore, MANAGED_RUNNER_DISK_GIB_PER_CORE);
+  assert.equal(absent.ok && (absent.profile as ManagedRunnerProfile).storage.diskGiBPerCore, MANAGED_RUNNER_DISK_GIB_PER_CORE);
   assert.equal(MANAGED_RUNNER_DISK_GIB_PER_CORE, 128);
   const profile = testManagedRunnerProfile({ diskGiBPerCore: 128 });
   assert.equal(storageShare(profile, 1000).durableBytes, 128 * GiB, '1 core: 128 GiB');

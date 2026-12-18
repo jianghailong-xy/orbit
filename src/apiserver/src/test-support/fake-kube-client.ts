@@ -1097,5 +1097,6 @@ export function tripwireKubeClient(record: string[]): ManagedKubeClient {
     configMaps: { get: trap('configMaps.get') },
     getPersistentVolume: trap('getPersistentVolume'),
     listVolumeAttachments: trap('listVolumeAttachments'),
+    growPersistentVolumeClaim: trap('growPersistentVolumeClaim'),
   };
 }
