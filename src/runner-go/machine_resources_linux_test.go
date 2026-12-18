@@ -4,6 +4,7 @@ package main
 
 import (
 	"bufio"
+	"math"
 	"os"
 	"path/filepath"
 	"strconv"
@@ -42,6 +43,54 @@ func TestReadPlatformResourcesOnThisMachine(t *testing.T) {
 	if r.Load1 == nil {
 		t.Fatal("no load average")
 	}
+	pressurePath := "/proc/pressure/io"
+	if containerCgroup(cgroupRoot) {
+		pressurePath = filepath.Join(cgroupRoot, "io.pressure")
+	}
+	if b, err := os.ReadFile(pressurePath); err == nil {
+		wantSome, wantFull := parseIOPressureAvg60(string(b))
+		if wantSome != nil {
+			if r.IOPressureSomeAvg60 == nil || math.Abs(*r.IOPressureSomeAvg60-*wantSome) > 5 {
+				t.Fatalf("ioPressureSomeAvg60 = %v, want within 5 of %v", r.IOPressureSomeAvg60, *wantSome)
+			}
+		}
+		if wantFull != nil {
+			if r.IOPressureFullAvg60 == nil || math.Abs(*r.IOPressureFullAvg60-*wantFull) > 5 {
+				t.Fatalf("ioPressureFullAvg60 = %v, want within 5 of %v", r.IOPressureFullAvg60, *wantFull)
+			}
+		}
+	}
+}
+
+func TestParseIOPressureAvg60(t *testing.T) {
+	some, full := parseIOPressureAvg60(
+		"some avg10=12.00 avg60=34.567 avg300=10.00 total=123\n" +
+			"full avg10=8.00 avg60=120.45 avg300=5.00 total=99\n",
+	)
+	if some == nil || *some != 34.57 {
+		t.Fatalf("some = %v, want 34.57", some)
+	}
+	if full == nil || *full != 100 {
+		t.Fatalf("full = %v, want 100 (clamped)", full)
+	}
+
+	// Partial file (only some line).
+	someOnly, fullOnly := parseIOPressureAvg60("some avg10=0.00 avg60=1.23 avg300=0.00 total=0\n")
+	if someOnly == nil || *someOnly != 1.23 || fullOnly != nil {
+		t.Fatalf("partial = (%v, %v), want (1.23, nil)", someOnly, fullOnly)
+	}
+
+	// Invalid, negative, NaN, Inf, or empty inputs are ignored.
+	for _, bad := range []string{
+		"",
+		"some avg10=1.00 avg60=-5.00 avg300=1.00 total=0\nfull avg10=1.00 avg60=NaN avg300=1.00 total=0\n",
+		"some avg10=1.00 avg60=Inf avg300=1.00 total=0\nfull avg10=1.00 avg60=nope avg300=1.00 total=0\n",
+	} {
+		s, f := parseIOPressureAvg60(bad)
+		if s != nil || f != nil {
+			t.Fatalf("bad input %q gave (%v, %v), want (nil, nil)", bad, s, f)
+		}
+	}
 }
 
 func writeCgroup(t *testing.T, files map[string]string) string {
@@ -77,12 +126,16 @@ func TestReadCgroupResourcesWithLimits(t *testing.T) {
 		"memory.max":     strconv.FormatUint(2*GiB, 10) + "\n",
 		"memory.current": strconv.FormatUint(GiB, 10) + "\n",
 		"memory.stat":    "anon 1\ninactive_file " + strconv.FormatUint(GiB/4, 10) + "\nactive_file 5\n",
+		"io.pressure":    "some avg10=12.00 avg60=34.56 avg300=10.00 total=1\nfull avg10=8.00 avg60=22.49 avg300=5.00 total=1\n",
 	})
 	var c cpuCounter
 	r := MachineResources{CPUCores: 8}
 	readCgroupResources(&r, &c, dir, &host, 10*time.Second)
 	if r.CPUCores != 2 || r.CPUPercent != nil || r.Load1 != nil {
 		t.Fatalf("first reading: cores %d, cpu %v, load %v; want 2, none, none", r.CPUCores, r.CPUPercent, r.Load1)
+	}
+	if r.IOPressureSomeAvg60 == nil || *r.IOPressureSomeAvg60 != 34.56 || r.IOPressureFullAvg60 == nil || *r.IOPressureFullAvg60 != 22.49 {
+		t.Fatalf("io pressure = (%v, %v), want (34.56, 22.49)", r.IOPressureSomeAvg60, r.IOPressureFullAvg60)
 	}
 	if *r.MemTotalBytes != 2*GiB || *r.MemAvailableBytes != 2*GiB-(GiB-GiB/4) {
 		t.Fatalf("memory = %d of %d", *r.MemAvailableBytes, *r.MemTotalBytes)
@@ -121,6 +174,9 @@ func TestReadCgroupResourcesWithoutLimits(t *testing.T) {
 	}
 	if *r.MemTotalBytes != 8000 || *r.MemAvailableBytes != 6000 {
 		t.Fatalf("memory = %d of %d, want the container's 2000 used out of the machine's 8000", *r.MemAvailableBytes, *r.MemTotalBytes)
+	}
+	if r.IOPressureSomeAvg60 != nil || r.IOPressureFullAvg60 != nil {
+		t.Fatalf("io pressure without file = (%v, %v), want (nil, nil)", r.IOPressureSomeAvg60, r.IOPressureFullAvg60)
 	}
 }
 
