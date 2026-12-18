@@ -11,7 +11,8 @@ set -euo pipefail
 
 HERE=$(cd -P "$(dirname "${BASH_SOURCE[0]}")" && pwd)
 WT=$(git -C "$HERE" rev-parse --show-toplevel)
-export KIMI_STACK_DIR=${AGY_TRUST_STACK_DIR:-/var/tmp/agy-hooks-trust-stack}
+# Short on purpose: a session's job socket is <dir>/runners/<name>/home/runs/<uuid>/bg.sock, at most 100 bytes.
+export KIMI_STACK_DIR=${AGY_TRUST_STACK_DIR:-/var/tmp/agy-trust-stack}
 export KIMI_STACK_PG=agy-hooks-trust-stack-pg
 export KIMI_STACK_PG_PORT=${AGY_TRUST_PG_PORT:-5767}
 export KIMI_STACK_API_PORT=${AGY_TRUST_API_PORT:-3767}

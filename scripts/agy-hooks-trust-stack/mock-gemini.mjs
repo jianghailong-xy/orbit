@@ -2,6 +2,7 @@
 // from a script, on 127.0.0.1 only. No request leaves the machine and no real model is asked anything.
 //   a request without tools (agy's title call)         → "Hooks trust walkthrough"
 //   a prompt containing RUN-COMMAND, first time round  → one run_command call: `echo fixture-ran`
+//   a prompt containing CALL-ORBIT <tool> <json args>  → one call of that Orbit tool, first time round
 //   anything else, and every tool result               → a short sentence naming the prompt it answers
 import { appendFileSync } from 'node:fs';
 import { createServer } from 'node:http';
@@ -12,9 +13,19 @@ function answer(body) {
   const contents = Array.isArray(body.contents) ? body.contents : [];
   if (!Array.isArray(body.tools) || body.tools.length === 0 || contents.length === 0) return { text: 'Hooks trust walkthrough' };
   const last = contents[contents.length - 1];
-  if (last?.parts?.[0]?.functionResponse) return { text: 'Done: the command ran after the trusted hook let it through.' };
+  if (last?.parts?.some((p) => p.functionResponse)) {
+    return { text: JSON.stringify(contents).includes('CALL-ORBIT') ? 'The Orbit call returned.' : 'Done: the command ran after the trusted hook let it through.' };
+  }
   const prompts = contents.filter((c) => c.role === 'user').flatMap((c) => c.parts ?? []).map((p) => p.text).filter((t) => typeof t === 'string');
   const prompt = prompts[prompts.length - 1] ?? '';
+  const orbit = /CALL-ORBIT (\w+) (\{.*\})/.exec(prompt);
+  if (orbit) {
+    const [, tool, args] = orbit;
+    const named = body.tools.flatMap((t) => t.functionDeclarations ?? []).find((f) => f.name === `mcp_orbit_${tool}`);
+    return { functionCall: named
+      ? { name: named.name, args: JSON.parse(args) }
+      : { name: 'call_mcp_tool', args: { ServerName: 'orbit', ToolName: tool, Arguments: JSON.parse(args) } } };
+  }
   if (prompt.includes('RUN-COMMAND')) {
     return { functionCall: { name: 'run_command', args: { CommandLine: 'echo fixture-ran', WaitMsBeforeAsync: 5000, toolSummary: 'Echo a word' } } };
   }

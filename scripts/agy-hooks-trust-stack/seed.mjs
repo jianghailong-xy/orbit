@@ -26,7 +26,8 @@ if (owner) {
 
 const provider = await call('POST', '/providers/mine', T, {
   label: 'Fixture Gemini', runtime: 'antigravity', baseUrl: GEMINI, apiKey: 'AIzaSyFixtureKeyForHooksTrustWalk123456',
-  models: [{ value: 'gemini-fixture', label: 'Fixture model' }], defaultModel: 'gemini-fixture',
+  // One of agy's own model names: a SubAgent's headless agy refuses to start on any other.
+  models: [{ value: 'gemini-3.8-flash', label: 'Fixture model' }], defaultModel: 'gemini-3.8-flash',
 });
 note('provider:', { slug: provider.slug, runtime: provider.runtime });
 
