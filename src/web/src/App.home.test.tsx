@@ -182,7 +182,7 @@ describe('the root of Orbit\'s hosted service, signed out', () => {
     expect(headline()).toBe(HEADLINE);
   });
 
-  it('leads to sign in, the downloads, the help center and the source', async () => {
+  it('leads to sign in, the downloads and the help center, with no links to GitHub', async () => {
     await visit('/');
 
     expect(hrefOf('Sign in')).toEqual(['/login']);
@@ -192,8 +192,11 @@ describe('the root of Orbit\'s hosted service, signed out', () => {
     expect(hrefOf('Download')).toEqual(['/download', '/download']);
     expect(hrefOf('Download apps')).toEqual(['/download']);
     expect(hrefOf('Privacy')).toEqual(['/privacy']);
-    expect(hrefOf('GitHub')).toEqual(Array(2).fill('https://github.com/jianghailong-xy/orbit'));
+    expect(hrefOf('GitHub')).toEqual([]);
+    expect(hrefOf('Changelog')).toEqual([]);
     expect(hrefOf('Self-host')).toEqual([]);
+    const hrefs = [...container.querySelectorAll('.home-page a')].map((a) => a.getAttribute('href') ?? '');
+    expect(hrefs.some((href) => /github\.com/i.test(href))).toBe(false);
   });
 
   it('adapts the hero CTA for macOS and lazily loads phone QR codes when opening the popover', async () => {

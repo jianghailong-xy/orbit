@@ -39,9 +39,6 @@ import { detectVisitorPlatform, type VisitorPlatform } from '../lib/visitorPlatf
 import { AppleMark, OrbitAppIcon } from './LoginPage';
 import './HomePage.css';
 
-const REPO_URL = 'https://github.com/jianghailong-xy/orbit';
-const RELEASES_URL = `${REPO_URL}/releases`;
-
 type Scene = 'project' | 'machines' | 'cloud' | 'you';
 
 /** The four views the hero's window can show, and the line under each. */
@@ -963,12 +960,6 @@ export function HomePage() {
             <div className="home-nav-links">
               <Link to="/help">Docs</Link>
               <Link to="/download">Download</Link>
-              <a href={RELEASES_URL} target="_blank" rel="noreferrer">
-                Changelog
-              </a>
-              <a href={REPO_URL} target="_blank" rel="noreferrer">
-                GitHub
-              </a>
             </div>
             <div className="home-nav-right">
               <Link className="home-pill" to="/login">
@@ -1600,12 +1591,6 @@ export function HomePage() {
           <nav aria-label="More">
             <Link to="/help">Docs</Link>
             <Link to="/download">Download</Link>
-            <a href={RELEASES_URL} target="_blank" rel="noreferrer">
-              Changelog
-            </a>
-            <a href={REPO_URL} target="_blank" rel="noreferrer">
-              GitHub
-            </a>
             <Link to="/privacy">Privacy</Link>
           </nav>
         </footer>
