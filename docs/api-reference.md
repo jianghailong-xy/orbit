@@ -87,12 +87,12 @@ answers one page of the list as top-level entries, with an ETag answered `304` w
 | Caller | Routes |
 | --- | --- |
 | `public` | 48 |
-| `user` | 632 |
+| `user` | 634 |
 | `admin` | 50 |
 | `runner` | 291 |
 | `channel` | 1 |
 | `link gateway` | 3 |
-| **Total** | **1025** |
+| **Total** | **1027** |
 
 ## Public routes
 
@@ -293,6 +293,8 @@ answers one page of the list as top-level entries, with an ETag answered `304` w
 | `POST` | `/api/guest-sessions/:id/turns/:turnId/translation/send-as-written` | path `id`, `turnId` | `GuestSessionsController.sendTurnAsWritten` |
 | `POST` | `/api/help/ask` | body `Object` | `HelpAskController.create` |
 | `GET` | `/api/help/ask/:id` | path `id` | `HelpAskController.get` |
+| `POST` | `/api/help/ask/:id/actions/:actionId/approve` | path `actionId`, `id` | `HelpAskController.approveAction` |
+| `POST` | `/api/help/ask/:id/actions/:actionId/dismiss` | path `actionId`, `id` | `HelpAskController.dismissAction` |
 | `POST` | `/api/help/ask/:id/admin` | path `id` | `HelpAskController.askAdmin` |
 | `POST` | `/api/help/ask/:id/checks` | body `Object`; path `id` | `HelpAskController.collectChecks` |
 | `POST` | `/api/help/ask/:id/checks/:checkId/discard` | path `checkId`, `id` | `HelpAskController.discardChecks` |

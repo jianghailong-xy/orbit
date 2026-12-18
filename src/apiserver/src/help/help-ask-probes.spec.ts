@@ -3,7 +3,7 @@ import { test } from 'node:test';
 import { BadRequestException } from '@nestjs/common';
 import { GUIDE_PROBE_LINE_CHARS, GUIDE_PROBE_LOG_LINES, GUIDE_PROBE_REDACTION, GUIDE_PROBES } from '@orbit/shared';
 import { GUIDE_CHECK_REFUSED, readGuideProbeItems, readGuideProbeResult } from './help-ask-probes';
-import { PROPOSAL_RULES, proposalReason, splitProposal } from './help-ask-proposals';
+import { proposalRules, proposalReason, splitProposal } from './help-ask-proposals';
 
 const WORKSPACE = '3f2b6c1e-8a4d-4b7f-9c2e-5d1a7e9b0c44';
 const COLLECTION = '9d0c3b7a-1e2f-4a5b-8c6d-7e8f9a0b1c2d';
@@ -137,5 +137,7 @@ test('a proposal line is taken out of every answer, and names an action only fro
   assert.equal(proposalReason({ reason: '  Runs  stall\nafter 3 min  ' }), 'Runs stall after 3 min');
   assert.equal(proposalReason({ reason: 'x'.repeat(900) }).length, 300);
   assert.equal(proposalReason({ reason: 7 }), '');
-  assert.match(PROPOSAL_RULES, /^<orbit_actions>[\s\S]*<\/orbit_actions>$/u);
+  const rules = proposalRules([{ key: 'modelRouting', title: 'Model routing', value: true }]);
+  assert.match(rules, /^<orbit_actions>[\s\S]*<\/orbit_actions>$/u);
+  assert.ok(rules.includes('{"key":"modelRouting","title":"Model routing","value":true}'), 'the settings a card can change are listed');
 });

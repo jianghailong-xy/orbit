@@ -32,6 +32,10 @@ export const OWNER_INTERACTIVE_ROUTES: readonly string[] = [
   'POST /help/ask/:id/checks',
   'POST /help/ask/:id/checks/:checkId/send',
   'POST /help/ask/:id/checks/:checkId/discard',
+  // The guide's action cards (design §4.3, §8 Q2): Approve is the only thing that writes a card's setting or re-sends
+  // its message, and Dismiss declines it. Both also refuse an acting session, GUIDE_OWNER_CHANNEL_ONLY.
+  'POST /help/ask/:id/actions/:actionId/approve',
+  'POST /help/ask/:id/actions/:actionId/dismiss',
   'GET /account-secrets',
   'POST /account-secrets',
   'GET /account-secrets/grants',

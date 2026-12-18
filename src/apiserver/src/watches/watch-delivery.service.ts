@@ -41,6 +41,7 @@ import {
 import { redactErrorText, redactReason, redactSnapshot } from './watch-redaction';
 import { type ForkHandback, readForkHandbacks } from '../tasks/task-fork-handback';
 import { currentWatchRollout, watchWorkersRun, type WatchRollout } from './watch-rollout';
+import { filedBySession } from '../owner-requests/owner-request-origin';
 
 /**
  * The Watch delivery worker (docs/watch-contract.md §3, §6): it turns a recorded Match into its one
@@ -464,7 +465,9 @@ export class WatchDeliveryService implements OnModuleInit, OnModuleDestroy {
       },
     });
     if (!delivery) return 'LEASE_LOST';
-    if (delivery.ownerRequest) return this.attemptOwnerRequest(claim, delivery.ownerRequest);
+    // Only a session's request has an ending to deliver: none is queued for a card the guide filed
+    // (owner-requests/owner-request-origin.ts).
+    if (delivery.ownerRequest && filedBySession(delivery.ownerRequest)) return this.attemptOwnerRequest(claim, delivery.ownerRequest);
     const { match, watch } = delivery;
     // Whose watch this delivery is for, and which one: a Match's delivery names it through the
     // Match, an end's names it directly. `watch_delivery_kind_shape_chk` guarantees one of the two.

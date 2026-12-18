@@ -292,6 +292,8 @@ test('the owner channel refuses a personal access token door by door and field b
     },
     { route: 'POST /help/ask/:id/checks/:checkId/send', path: `/help/ask/${nobody()}/checks/${nobody()}/send`, login: 404 },
     { route: 'POST /help/ask/:id/checks/:checkId/discard', path: `/help/ask/${nobody()}/checks/${nobody()}/discard`, login: 404 },
+    { route: 'POST /help/ask/:id/actions/:actionId/approve', path: `/help/ask/${nobody()}/actions/${nobody()}/approve`, login: 404 },
+    { route: 'POST /help/ask/:id/actions/:actionId/dismiss', path: `/help/ask/${nobody()}/actions/${nobody()}/dismiss`, login: 404 },
     { route: 'GET /account-secrets', path: '/account-secrets', login: 200 },
     { route: 'GET /account-secrets/grants', path: '/account-secrets/grants?removed=30d', login: 200 },
     {

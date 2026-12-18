@@ -42,14 +42,25 @@ export function proposalReason(fields: Readonly<Record<string, unknown>>): strin
 }
 
 /**
- * What the model is told about proposing, in the part of the prompt that changes per question. Left out whole for a
+ * What the model is told about proposing, in the part of the prompt that changes per question, with the settings a
+ * card can change and each one's value now (owner-requests/settings-change.ts `settingsView`). Left out whole for a
  * question asked with an access token or on a session's behalf, which gets links and explanations only.
  */
-export const PROPOSAL_RULES = `<orbit_actions>
+export function proposalRules(settings: ReadonlyArray<{ key: string; title: string; value: unknown }>): string {
+  return `<orbit_actions>
 You may propose at most one action, and only when it is the next step the person should take. Orbit builds the card and the person decides; you carry nothing out, and you never say that you did. To propose one, end your answer with one line that holds only:
 <orbit_action>{"kind":"...", ...}</orbit_action>
 The actions, and nothing else:
 - {"kind":"check-machine","machineId":"<the id of one machine in the account state>"}
   Offer it when Orbit's own view of a machine looks healthy but work on it fails, so the cause is probably on the machine. The machine collects a few checks (its runner log, its engines, a workspace folder), the person reads them first, and only then are they sent to you.
-Name ids exactly as the account state gives them. Never write a card's title, a setting's value or a command yourself: Orbit writes them. Say in your answer, in a sentence, what you are proposing and why.
+- {"kind":"copy-command","command":"engine-sign-in" or "engine-install","machineId":"<a machine's id>","engine":"<the engine, as the account state names it>"}
+  Offer it when an engine on a machine is signed out or missing. Orbit shows the command for the person to copy and run in a terminal on that machine. Nothing is changed from Orbit.
+- {"kind":"change-setting","setting":"<one key from the settings below>","value":<its new value>,"reason":"<one sentence>"}
+  Offer it when one of the settings below causes what the person describes. One setting per card. Orbit shows its value now and the new one, and changes it only when the person approves.
+- {"kind":"resend-message","sessionId":"<the id of a session in the account state that failed>","reason":"<one sentence>"}
+  Offer it when a session stopped on a failure whose cause has passed, so sending its last message again is the next step. Orbit re-sends it only when the person approves.
+Name ids and setting keys exactly as given. Never write a card's title or a command yourself: Orbit writes them, and shows your reason apart as yours. Say in your answer, in a sentence, what you are proposing and why. Never say that something was changed or sent: only the person's approval does that.
+The settings a card can change, each with its value now:
+${JSON.stringify(settings)}
 </orbit_actions>`;
+}

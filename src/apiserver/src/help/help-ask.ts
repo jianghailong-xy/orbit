@@ -15,6 +15,7 @@ import {
   type HelpAskStuck,
 } from '@orbit/shared';
 import { loggedRetry, withTransactionRetry } from '../common/transaction-retry';
+import { settingsView } from '../owner-requests/settings-change';
 import { PrismaService } from '../prisma/prisma.service';
 import type { CreateTaskDto } from '../tasks/dto';
 import { TasksService } from '../tasks/tasks.service';
@@ -26,8 +27,9 @@ import {
   helpAskContextPrompt,
   helpAskLibraryPrompt,
 } from './help-ask-answer';
+import { HelpAskActions } from './help-ask-actions';
 import { HelpAskProbes } from './help-ask-probes';
-import { PROPOSAL_RULES, splitProposal, type GuideProposal } from './help-ask-proposals';
+import { proposalRules, splitProposal, type GuideProposal } from './help-ask-proposals';
 import { readMachines, readQuota, readSessions, readTasks } from './help-ask-reads';
 import { helpAskTitle, readHelpAskPage } from './help-ask-marker';
 import { fixedFailureAnswer, isFailureOrigin, readGuideFailure } from './help-failure-answer';
@@ -46,8 +48,9 @@ import { HelpLibrary } from './help-library';
  *
  * An answer may propose one action (docs/guide-in-ask-design.md §4.3, help-ask-proposals.ts): the model names a kind
  * and an object, and the server checks both and writes the card onto the answer. A question asked with an access
- * token, or on a session's behalf, gets no card. Machine checks (§4.4, help-ask-probes.ts) reach the model only once
- * the person has read them and pressed Send (`sendCheck`).
+ * token, or on a session's behalf, gets no card. A card that changes something is carried out only by the owner's
+ * approval (help-ask-actions.ts). Machine checks (§4.4, help-ask-probes.ts) reach the model only once the person has
+ * read them and pressed Send (`sendCheck`).
  *
  * Asks made before 1668 are sessions (`session.help_ask`); they are not listed here.
  */
@@ -137,6 +140,8 @@ export class HelpAsk {
     private readonly library: HelpLibrary,
     /** Optional so the specs that build an Ask by hand need not build what collects machine checks: it then has none. */
     @Optional() private readonly probes?: HelpAskProbes,
+    /** Optional for the same reason: an Ask built without it proposes and lists no action card. */
+    @Optional() private readonly actions?: HelpAskActions,
   ) {}
 
   // Serialize admission and the question write across replicas. Only user messages consume
@@ -288,7 +293,7 @@ export class HelpAsk {
       messages,
       createdAt: row.createdAt.toISOString(),
       checks: (await this.probes?.list(row.id)) ?? [],
-      actions: [],
+      actions: (await this.actions?.list(row.id)) ?? [],
     };
   }
 
@@ -334,7 +339,7 @@ export class HelpAsk {
   private async answer(id: string, ownerId: string): Promise<void> {
     const [row, user] = await Promise.all([
       this.prisma.helpAskConversation.findFirst({ where: { id, ownerId }, select: { page: true, messages: true, origin: true } }),
-      this.prisma.user.findUnique({ where: { id: ownerId }, select: { role: true } }),
+      this.prisma.user.findUnique({ where: { id: ownerId }, select: { role: true, preferences: true } }),
     ]);
     if (!row) return;
     let reply: HelpAskMessage;
@@ -354,6 +359,7 @@ export class HelpAsk {
       // The question being answered says whether its answer may carry a card (Q3: never for an access token).
       const asked = messagesOf(row.messages).filter((m) => m.role === 'user').pop();
       const cards = !asked?.noCards;
+      const settings = settingsView((user?.preferences ?? {}) as Record<string, unknown>).map(({ key, title, value }) => ({ key, title, value }));
       const answered = await askDeepSeek({
         library: helpAskLibraryPrompt(articles),
         context: helpAskContextPrompt({
@@ -361,13 +367,13 @@ export class HelpAsk {
           page: readPageOrNull(row.page),
           now: new Date(),
           checks,
-          ...(cards ? { proposals: PROPOSAL_RULES } : {}),
+          ...(cards ? { proposals: proposalRules(settings) } : {}),
         }),
         messages: messagesOf(row.messages),
       });
       // A proposal line is taken out of every answer; it becomes a card only where cards are allowed.
       const { text, proposal } = splitProposal(answered);
-      const card = cards && proposal ? await this.cardFor(ownerId, proposal) : null;
+      const card = cards && proposal ? await this.cardFor(ownerId, id, proposal) : null;
       reply = { role: 'assistant', text, classifiedContext: true, at: new Date().toISOString(), ...(card ? { card } : {}) };
     } catch (error) {
       if (!(error instanceof HelpAskAnswerFailed)) this.logger.error(`Ask ${id}: ${(error as Error).message}`);
@@ -386,13 +392,13 @@ export class HelpAsk {
    * The card a proposal becomes, written by the server from the object it names, or null when the object is not the
    * person's or the action does not apply: the answer then stands without a card. A failure here never costs the answer.
    */
-  private async cardFor(ownerId: string, proposal: GuideProposal): Promise<GuideCard | null> {
+  private async cardFor(ownerId: string, askId: string, proposal: GuideProposal): Promise<GuideCard | null> {
     try {
       if (proposal.kind === 'check-machine') {
         const offer = typeof proposal.fields.machineId === 'string' ? await this.probes?.offer(ownerId, proposal.fields.machineId) : null;
         return offer ? { kind: 'check-machine', offer } : null;
       }
-      return null;
+      return (await this.actions?.propose(ownerId, askId, proposal)) ?? null;
     } catch (error) {
       this.logger.warn(`a ${proposal.kind} proposal made no card: ${(error as Error).message}`);
       return null;

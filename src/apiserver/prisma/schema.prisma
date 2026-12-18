@@ -9221,7 +9221,14 @@ model OwnerRequest {
   id                  String    @id @default(uuid(7)) @db.Uuid
   ownerId             String    @map("owner_id") @db.Uuid
   owner               User      @relation(fields: [ownerId], references: [id], onDelete: Cascade)
-  askedBySessionId    String    @map("asked_by_session_id") @db.Uuid
+  /// The session that filed it. NULL for a request the guide filed from an Ask (migration 2321): exactly one of this
+  /// and `askedByHelpAskId` is set (`owner_request_origin_chk`).
+  askedBySessionId    String?   @map("asked_by_session_id") @db.Uuid
+  /// The Ask whose answer proposed it (docs/guide-in-ask-design.md §4.3): a SETTINGS_CHANGE or a GUIDE_RESEND, at most
+  /// one PENDING per Ask (`owner_request_help_ask_pending_key`). Such a request is read and decided only through the
+  /// guide's own doors (help/help-ask-actions.ts), never the session cards' ones.
+  askedByHelpAskId    String?   @map("asked_by_help_ask_id") @db.Uuid
+  askedByHelpAsk      HelpAskConversation? @relation(fields: [askedByHelpAskId], references: [id], onDelete: Cascade)
   projectId           String?   @map("project_id") @db.Uuid
   kind                String
   state               String    @default("PENDING")
@@ -9250,6 +9257,7 @@ model OwnerRequest {
   conditionId             String?   @map("condition_id") @db.Uuid
   /// SETTINGS_CHANGE (migration 1273): `{ changes: [{ key, from, to, tier }] }`, written by the server.
   /// Its partial unique `owner_request_settings_change_pending_key` holds a session to one PENDING SETTINGS_CHANGE.
+  /// GUIDE_RESEND (migration 2321): `{ sessionId, sessionTitle, text }`, written by the server.
   /// PROJECT_REOPEN (migration 1573): `{ projectId, statusAtAsk, settledAt, plannedWork, askers }`, written by the
   /// server; `owner_request_project_reopen_pending_key` holds a project to one PENDING card. NULL for every other kind.
   payload             Json?
@@ -11738,6 +11746,8 @@ model HelpAskConversation {
   updatedAt     DateTime  @default(now()) @updatedAt @map("updated_at")
   /// The machine checks collected for this Ask (migration 2320).
   probes        HelpAskProbe[]
+  /// The action cards the guide filed from this Ask (migration 2321).
+  actions       OwnerRequest[]
 
   @@index([ownerId, createdAt(sort: Desc)])
   @@map("help_ask_conversation")

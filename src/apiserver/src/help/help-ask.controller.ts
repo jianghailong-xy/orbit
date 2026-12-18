@@ -6,8 +6,10 @@ import { JwtAuthGuard } from '../auth/jwt-auth.guard';
 import { PatForbidden, PatScope } from '../auth/pat-scope.decorator';
 import { AuthUser, CurrentUser } from '../common/current-user.decorator';
 import { PublicIdPipe } from '../common/public-id';
+import { ownerRequestClient } from '../owner-requests/owner-requests.service';
 import { actingSession } from '../wiki/wiki.controller';
 import { HelpAsk } from './help-ask';
+import { HelpAskActions } from './help-ask-actions';
 import { HelpAskProbes } from './help-ask-probes';
 
 type Headers = Record<string, string | string[] | undefined>;
@@ -47,7 +49,7 @@ function refuseActingSession(headers: Headers): void {
 @UseGuards(JwtAuthGuard)
 @Controller('help/ask')
 export class HelpAskController {
-  constructor(private readonly ask: HelpAsk, private readonly probes: HelpAskProbes) {}
+  constructor(private readonly ask: HelpAsk, private readonly probes: HelpAskProbes, private readonly actions: HelpAskActions) {}
 
   @PatScope('sessions:write', { workspaceConfinable: false })
   @Post()
@@ -125,6 +127,43 @@ export class HelpAskController {
   ): Promise<GuideCheck> {
     refuseActingSession(request.headers);
     return this.probes.discard(user.userId, id, checkId);
+  }
+
+  // ── Action cards (docs/guide-in-ask-design.md §4.3, board 02 ①) ─────────────────────────────────────────────────
+  // The only doors that carry out what the guide proposed, and each is the owner's own press: no access token
+  // (OWNER_INTERACTIVE) and no session acting for them. Proposing a card carries nothing out.
+
+  /**
+   * Approve: writes the card's setting, or re-sends its message, once. 409 GUIDE_ACTION_NOT_PENDING for a card already
+   * decided, 409 GUIDE_ACTION_STALE when what it would change has moved; nothing is written either way.
+   */
+  @PatForbidden('OWNER_INTERACTIVE')
+  @Post(':id/actions/:actionId/approve')
+  @HttpCode(HttpStatus.OK)
+  async approveAction(
+    @CurrentUser() user: AuthUser,
+    @Param('id', PublicIdPipe) id: string,
+    @Param('actionId', PublicIdPipe) actionId: string,
+    @Req() request: { headers: Headers },
+  ): Promise<HelpAskConversation> {
+    refuseActingSession(request.headers);
+    await this.actions.approve(user.userId, id, actionId, ownerRequestClient(request.headers['x-orbit-client']));
+    return this.ask.get(user.userId, id);
+  }
+
+  /** Dismiss: the card is declined and nothing is carried out. The guide does not propose it again in this Ask. */
+  @PatForbidden('OWNER_INTERACTIVE')
+  @Post(':id/actions/:actionId/dismiss')
+  @HttpCode(HttpStatus.OK)
+  async dismissAction(
+    @CurrentUser() user: AuthUser,
+    @Param('id', PublicIdPipe) id: string,
+    @Param('actionId', PublicIdPipe) actionId: string,
+    @Req() request: { headers: Headers },
+  ): Promise<HelpAskConversation> {
+    refuseActingSession(request.headers);
+    await this.actions.dismiss(user.userId, id, actionId, ownerRequestClient(request.headers['x-orbit-client']));
+    return this.ask.get(user.userId, id);
   }
 
   /** Still stuck (board 02 ② right frame): who Ask your admin sends to, and what a GitHub report carries. */

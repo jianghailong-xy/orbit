@@ -130,6 +130,8 @@ export const PUBLIC_ID_FIELDS: ReadonlySet<string> = new Set([
   // back: the item in `GET /projects/:id/open-items`, and the job, promotion or pause behind it.
   'itemId',
   'askedBySessionId',
+  // The Ask a card of the guide's was filed from (migration 2321): the id `GET /help/ask/:id` is read by.
+  'askedByHelpAskId',
   'resolvedBySessionId',
   'supersededByItemId',
   'integrationJobId',
