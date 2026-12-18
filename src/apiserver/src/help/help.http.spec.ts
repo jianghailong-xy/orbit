@@ -276,6 +276,17 @@ test('plainText: what a reader sees of the Markdown', () => {
     plainText('| You see | What to do |\n| --- | :---: |\n| **Runner offline** | See [it](orbit:/help/x), *then* `wait`. |\n\n---\n\nDone.\n'),
     'You see What to do Runner offline See it, then wait. Done.',
   );
+  assert.equal(
+    plainText('<!-- why: runner.offline -->\nThe runner is offline.\n\nWait <!-- note --> a minute.\n'),
+    'The runner is offline. Wait a minute.',
+  );
+});
+
+test('GET /api/help/search: a snippet never shows the guide\'s why marker', async (t) => {
+  const get = await boot(t);
+  const { json } = await get('/api/help/search?q=machine%20offline');
+  assert.ok(json.hits.length > 0);
+  for (const hit of json.hits) assert.ok(!hit.snippet.text.includes('<!--'), hit.snippet.text);
 });
 
 /** Markdown a snippet must not show: table pipes and separator runs, emphasis, code marks, fences, link targets. */

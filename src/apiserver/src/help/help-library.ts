@@ -124,6 +124,9 @@ export function parseTranslation(where: string, source: string): { title: string
 /** A Markdown body as the words a reader sees, on one line: what search matches and a snippet quotes. */
 export function plainText(markdown: string): string {
   return markdown
+    // An HTML comment (the guide's `<!-- why: … -->` markers) is nothing a reader sees; a line only it holds goes too.
+    .replace(/^[ \t]*<!--[\s\S]*?-->[ \t]*\n?/gm, '')
+    .replace(/<!--[\s\S]*?-->/g, '')
     .split('\n')
     // Fences, and a table's separator row or a horizontal rule: nothing a reader sees.
     .filter((line) => !/^\s*(```|:::)/.test(line) && !/^\s*\|?[\s:|-]*-{3,}[\s:|-]*$/.test(line))
