@@ -17,8 +17,12 @@ package main
 import (
 	"context"
 	"errors"
+	"path/filepath"
 	"time"
 )
+
+// agyHooksTrustedEvent is the system event a trusted hooks.json is reported with; it carries the notice the transcript shows.
+const agyHooksTrustedEvent = "agy_hooks_trusted"
 
 // agyHeldBypassWait is how long a turn whose owner chose Bypass waits for the mode change to arrive.
 var agyHeldBypassWait = 60 * time.Second
@@ -122,7 +126,7 @@ func (d *agyACPDriver) handleHookTrustAnswer(answer agyHookTrustAnswer) {
 	case decision != nil && decision.Status == "ALLOWED" && decision.AgyHookTrust != nil:
 		// The server's record, not the yes: the guard reads the file again and matches it against this.
 		d.job.AgyHookTrust = withAgyHookTrust(d.job.AgyHookTrust, *decision.AgyHookTrust)
-		d.noteHookTrust("agy_hooks_trusted", held.need.hooks)
+		d.noteHookTrust(agyHooksTrustedEvent, held.need.hooks)
 		d.deliverTurn(held.resp, held.text)
 	case decision != nil && decision.UseBypass:
 		if held.bypass == nil {
@@ -162,10 +166,16 @@ func (d *agyACPDriver) noteHookTrust(subtype string, hooks agyHooksInspection) {
 	if d.emit == nil {
 		return
 	}
-	d.emit(evSystem, map[string]interface{}{
+	payload := map[string]interface{}{
 		"subtype":  subtype,
 		"provider": providerAntigravity,
 		"path":     hooks.Path,
 		"sha256":   hooks.SHA256,
-	})
+	}
+	if subtype == agyHooksTrustedEvent {
+		// The line every client draws under the answered card, before the held message is delivered.
+		payload["notice"] = "Trusted " + filepath.Join(filepath.Base(filepath.Dir(hooks.Path)), filepath.Base(hooks.Path)) +
+			" (sha256 " + hooks.SHA256[:4] + "…" + hooks.SHA256[len(hooks.SHA256)-4:] + ")"
+	}
+	d.emit(evSystem, payload)
 }

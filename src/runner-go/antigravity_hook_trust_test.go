@@ -367,6 +367,17 @@ func TestAntigravityACPHoldsTheMessageUntilTheHooksAreTrusted(t *testing.T) {
 	if len(spawns) != 1 || strings.Contains(spawns[0], "--dangerously-skip-permissions") || !deliveredTo(h, "t1") || fakeAgyPrompts(t, rec) != 1 {
 		t.Fatalf("spawns = %q, delivered = %v, prompts = %d: want one guarded agy sent the held message", spawns, deliveredTo(h, "t1"), fakeAgyPrompts(t, rec))
 	}
+	// The transcript says what was trusted, by the file's short name and the ends of its SHA-256.
+	wantNotice := "Trusted .agents/hooks.json (sha256 " + record.SHA256[:4] + "…" + record.SHA256[60:] + ")"
+	var notices []interface{}
+	for _, ev := range h.snapshotEvents() {
+		if ev.kind == evSystem && ev.payload["subtype"] == agyHooksTrustedEvent {
+			notices = append(notices, ev.payload["notice"])
+		}
+	}
+	if len(notices) != 1 || notices[0] != wantNotice {
+		t.Fatalf("trusted notices = %q, want one %q", notices, wantNotice)
+	}
 
 	h.inbox <- RunInboxResponse{Kind: "message", TurnID: "t2", Content: "again"}
 	if c := h.nextCompletion(10 * time.Second); c.TurnID != "t2" || c.Status != stSucceeded {
