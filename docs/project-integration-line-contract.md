@@ -2937,7 +2937,7 @@ Projects 页多一个默认视图 **Brief**，与既有的 **All projects** 并�
 ### 13.7 三种状态（B6）
 
 - **零条目**（`state = ZERO`）：页头 `Nothing needs you.`，下一行 `<m> project(s) moved today.`（0 时不画），然后其余一行，收尾行 `No project is asking for you.` 与 `Checked <age> ago`。不画分组，不写祝贺或填充。
-- **条目多**（`state = MANY`）：任一组在每项目上限之后多于 5 行（`BRIEF_GROUP_ROW_LIMIT`）时成立。页头下加过滤 chip：先 `All <n>`，再按 `Blockers`、`Questions`、`Start`、`Merge`、`Escalated`、`Spend fuse`、`Landed`、`Done` 的次序画 `<label> <count>`，只画计数非零的种类，计数是条目数。超过 5 行的组只画前 5 行，组注换成 `first 5 shown`，组末 `Show all <count> ›`（`<count>` 为该组条目数），点开后该组每个条目一行（同 `+N more` 的展开）。效果图里「31 of the 43 are blockers on 3 projects. Ask those coordinators why ›」一句不在本修订：它要同时问多个协调会话，没有现成的面可开。
+- **条目多**（`state = MANY`）：任一组在每项目上限之后多于 5 行（`BRIEF_GROUP_ROW_LIMIT`）时成立。页头下加过滤 chip：先 `All <n>`，再按 `Blockers`、`Questions`、`Start`、`Merge`、`Escalated`、`Spend fuse`、`Landed`、`Done` 的次序画 `<label> <count>`，只画计数非零的种类，计数是条目数。超过 5 行的组只画前 5 行，组注换成 `first 5 shown`（窄屏与宽屏均保留），组末 `Show all <count> ›`（`<count>` 为该组条目数），点开后该组每个条目一行（同 `+N more` 的展开），组注恢复 §13.2 的常规组注（宽屏显示、窄屏隐藏，与未截断时一致）。效果图里「31 of the 43 are blockers on 3 projects. Ask those coordinators why ›」一句不在本修订：它要同时问多个协调会话，没有现成的面可开。
 - **刷新失败**（`stale = true`）：保留上次成功读到的行，顶部横幅 `Couldn't refresh. Showing what was true at <time>.`，右侧 `Retry`；`<time>` 是上次成功读取的本地短时钟（`18:10`，与 `receiptClock` 同风格，由客户端格式化后传入）。页头改为过去时：`<n> thing(s) needed you, across <p> project(s).`，零条目时 `Nothing needed you.`；不画下一行与其余一行（它们同样过时）；收尾行 `Can't say whether anything else is asking for you.`，右侧 `Last checked <time>`。条目多时 chip 与截断照常。
 - 状态以外的文案：分段控件 `Brief`、`All projects`。
 
