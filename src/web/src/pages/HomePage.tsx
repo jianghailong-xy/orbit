@@ -5,6 +5,7 @@ import {
   BookOutlined,
   CalendarOutlined,
   CheckOutlined,
+  CopyOutlined,
   DownOutlined,
   DownloadOutlined,
   FolderOutlined,
@@ -34,9 +35,11 @@ import {
 } from 'react';
 import { Link, useNavigate } from 'react-router-dom';
 import { EngineTile } from '../components/ProviderGallery';
-import { HOME_FAQ, HOME_SEO } from '../lib/homeSeo';
+import { copyText } from '../lib/clipboard';
+import { HOME_FAQ, HOME_ORIGIN, HOME_SEO } from '../lib/homeSeo';
 import { encodeQr, qrSvgPath } from '../lib/qrCode';
 import { detectVisitorPlatform, type VisitorPlatform } from '../lib/visitorPlatform';
+import { welcomeAgentPrompt } from '../lib/welcomeCopy';
 import { AppleMark, OrbitAppIcon } from './LoginPage';
 import './HomePage.css';
 
@@ -816,6 +819,100 @@ function ClosingCta({ visitor, clients, ensureClients, onDirectDownload }: Omit<
   );
 }
 
+type InstallMode = 'unix' | 'windows' | 'agent';
+
+const INSTALL_MODES: Record<
+  InstallMode,
+  {
+    label: string;
+    prompt: string;
+    value: string;
+    prose?: boolean;
+  }
+> = {
+  unix: {
+    label: 'macOS & Linux',
+    prompt: '$',
+    value: `curl -fsSL ${HOME_ORIGIN}/install.sh | bash`,
+  },
+  windows: {
+    label: 'Windows',
+    prompt: 'PS>',
+    value: `irm ${HOME_ORIGIN}/install.ps1 | iex`,
+  },
+  agent: {
+    label: 'Ask an agent',
+    prompt: '✦',
+    value: welcomeAgentPrompt(HOME_ORIGIN),
+    prose: true,
+  },
+};
+
+function detectInstallMode(): InstallMode {
+  if (typeof navigator !== 'undefined' && /\bWindows\b/i.test(navigator.userAgent)) {
+    return 'windows';
+  }
+  return 'unix';
+}
+
+function MachineInstallBar() {
+  const [mode, setMode] = useState<InstallMode>(detectInstallMode);
+  const [copied, setCopied] = useState(false);
+  const copiedResetRef = useRef<ReturnType<typeof setTimeout>>(undefined);
+
+  useEffect(() => () => clearTimeout(copiedResetRef.current), []);
+
+  const active = INSTALL_MODES[mode];
+
+  const handleCopy = () => {
+    void copyText(active.value).then((ok) => {
+      if (!ok) return;
+      setCopied(true);
+      clearTimeout(copiedResetRef.current);
+      copiedResetRef.current = setTimeout(() => setCopied(false), 1600);
+    });
+  };
+
+  return (
+    <div className="home-cmdbar">
+      <div className="home-cmdbar-tabs" role="group" aria-label="Machine registration method">
+        {(['unix', 'windows', 'agent'] as const).map((key) => (
+          <button
+            key={key}
+            type="button"
+            aria-pressed={mode === key}
+            onClick={() => {
+              setMode(key);
+              clearTimeout(copiedResetRef.current);
+              setCopied(false);
+            }}
+          >
+            {INSTALL_MODES[key].label}
+          </button>
+        ))}
+      </div>
+      <span className="home-cmdbar-sep" aria-hidden="true" />
+      <div className="home-cmdbar-row">
+        <div className="home-cmdbar-line">
+          <span className="home-cmdbar-prompt" aria-hidden="true">
+            {active.prompt}
+          </span>
+          <code className={`home-cmdbar-code${active.prose ? ' home-cmdbar-code--prose' : ''}`}>{active.value}</code>
+        </div>
+        <button
+          type="button"
+          className={`home-cmdbar-copy${copied ? ' home-cmdbar-copy--done' : ''}`}
+          aria-label={active.prose ? 'Copy agent setup prompt' : `Copy ${active.label} install command`}
+          onClick={handleCopy}
+        >
+          {copied ? <CheckOutlined /> : <CopyOutlined />}
+          <span>{copied ? 'Copied' : 'Copy'}</span>
+        </button>
+      </div>
+    </div>
+  );
+}
+
 /**
  * Orbit's public front page: what a signed-out visitor to orbitd.io's root sees (App.tsx shows it nowhere
  * else). Everything on it that looks like the product is drawn here from the app's tokens, with made-up data.
@@ -1143,6 +1240,7 @@ export function HomePage() {
               Orbit
             </Link>
             <div className="home-nav-links">
+              <a href="#pricing">Pricing</a>
               <Link to="/help">Docs</Link>
               <Link to="/download">Download</Link>
             </div>
@@ -1162,11 +1260,12 @@ export function HomePage() {
         <main>
         <section className="home-hero" aria-label="Overview">
           <h1>
-            Every machine. Many agents. <span>One project.</span>
+            Distributed machines. Collaborating agents. <span>Complex projects.</span>
           </h1>
           <p className="home-sub">
-            Orbit runs coding agents on the computers you register and in its own cloud, turns a goal into tasks they
-            work on in parallel, and brings you only the decisions that are yours.
+            Orbit links the computers you register and its own cloud into one control plane—turning large engineering
+            goals into a task graph with a coordinator, pooled model accounts, and verified landing, so agents work in
+            parallel 24 hours a day and bring you only the decisions that are yours.
           </p>
           <HeroCta
             visitor={visitor}
@@ -1223,21 +1322,46 @@ export function HomePage() {
               it.
             </span>
           </h2>
+          <MachineInstallBar />
           <div className="home-two">
             <div className="home-panel">
               <div className="home-panel-head">
-                <b>Terminal</b>
-                <span className="home-panel-head-right">no open ports: the runner connects outward</span>
+                <b>mac-studio</b>
+                <span>macOS</span>
+                <span className="home-tag home-tag--ok">
+                  <Dot kind="on" />
+                  Approved &amp; online
+                </span>
               </div>
-              <div className="home-term">
-                <span>$ curl -fsSL https://orbitd.io/install.sh | bash</span>
-                <br /># installs the runner and starts it as a service
-                <br /># finds the coding CLIs already on this machine
-                <br /># opens your browser: approving a machine is your step
-                <br />
-                <br />
-                <span>PS&gt; irm https://orbitd.io/install.ps1 | iex</span>
-                <br /># the same on Windows, with no administrator needed
+              <div className="home-row">
+                <CheckOutlined />
+                Runner started as a background service
+                <span className="home-row-right">
+                  <Chip>outbound only</Chip>
+                </span>
+              </div>
+              <div className="home-row">
+                <CheckOutlined />
+                Found the coding CLIs already signed in
+                <span className="home-row-right">
+                  <Chip>Claude Code</Chip>
+                  <Chip>Cursor CLI</Chip>
+                </span>
+              </div>
+              <div className="home-row">
+                <CheckOutlined />
+                Confirmed by you in the browser tab
+                <span className="home-row-right">
+                  <Chip>K7QFM-2XDPA</Chip>
+                </span>
+              </div>
+              <div className="home-row">
+                <CheckOutlined />
+                Ready to take sessions and delegated tasks
+                <span className="home-row-right">2 sessions</span>
+              </div>
+              <div className="home-row">
+                <span className="home-meta">Approving a machine is always your step — an agent cannot do it for you</span>
               </div>
             </div>
             <div className="home-panel">
@@ -1761,6 +1885,193 @@ export function HomePage() {
           </p>
         </section>
 
+        <section className="home-sec" id="pricing" aria-labelledby="pricing-heading">
+          <h2 id="pricing-heading">
+            Pay for cloud hardware, not for agents.{' '}
+            <span>
+              Your engines run on your own logins with zero markup. Start free on your machines, add Orbit Cloud
+              capacity as you grow, or share a workspace with your team.
+            </span>
+          </h2>
+          <div className="home-three home-plans">
+            <article className="home-panel home-plan">
+              <div className="home-plan-top">
+                <div className="home-plan-head">
+                  <b>Free</b>
+                  <span className="home-tag">orbitd.io</span>
+                </div>
+                <p className="home-plan-price">
+                  <strong>$0</strong>
+                  <span>forever</span>
+                </p>
+                <p className="home-plan-desc">Start on Orbit Cloud and connect up to two of your own machines.</p>
+              </div>
+              <div className="home-plan-rows">
+                <div className="home-row">
+                  <span className="home-meta">AI models</span>
+                  <span className="home-row-right home-row-right--strong">Own logins · $0 markup</span>
+                </div>
+                <div className="home-row">
+                  <span className="home-meta">Your machines</span>
+                  <span className="home-row-right home-row-right--strong">Up to 2 registered</span>
+                </div>
+                <div className="home-row">
+                  <span className="home-meta">Cloud Runner</span>
+                  <span className="home-row-right home-row-right--strong">2 cores · 4 GiB</span>
+                </div>
+                <div className="home-row">
+                  <span className="home-meta">Sandboxes</span>
+                  <span className="home-row-right home-row-right--strong">10 core-h / mo</span>
+                </div>
+                <div className="home-row">
+                  <span className="home-meta">Sandbox cap</span>
+                  <span className="home-row-right home-row-right--strong">Up to 2 cores · kept 7d</span>
+                </div>
+                <div className="home-row">
+                  <span className="home-meta">Orbit Drive</span>
+                  <span className="home-row-right home-row-right--strong">50 GiB</span>
+                </div>
+                <div className="home-row">
+                  <span className="home-meta">Past the limit</span>
+                  <span className="home-row-right home-row-right--strong">Cloud pauses · $0</span>
+                </div>
+              </div>
+              <div className="home-plan-foot">
+                <Link className="home-pill" to="/login">
+                  Start for free
+                </Link>
+              </div>
+            </article>
+
+            <article className="home-panel home-plan home-plan--featured">
+              <div className="home-plan-top">
+                <div className="home-plan-head">
+                  <b>Pro</b>
+                  <span className="home-tag home-tag--live">
+                    <Dot kind="run" />
+                    Pre-1.0 pricing
+                  </span>
+                </div>
+                <p className="home-plan-price">
+                  <strong>$15</strong>
+                  <span>/ month · $20 after 1.0</span>
+                </p>
+                <p className="home-plan-desc">
+                  Unlimited machines, a larger Cloud Runner and serious sandbox headroom.
+                </p>
+              </div>
+              <div className="home-plan-rows">
+                <div className="home-row">
+                  <span className="home-meta">AI models</span>
+                  <span className="home-row-right home-row-right--strong">Own logins · $0 markup</span>
+                </div>
+                <div className="home-row">
+                  <span className="home-meta">Your machines</span>
+                  <span className="home-row-right home-row-right--strong">Unlimited</span>
+                </div>
+                <div className="home-row">
+                  <span className="home-meta">Cloud Runner</span>
+                  <span className="home-row-right home-row-right--strong">4 cores · 16 GiB</span>
+                </div>
+                <div className="home-row">
+                  <span className="home-meta">Sandboxes</span>
+                  <span className="home-row-right home-row-right--strong">100 core-h / mo</span>
+                </div>
+                <div className="home-row">
+                  <span className="home-meta">Sandbox cap</span>
+                  <span className="home-row-right home-row-right--strong">Up to 16 cores · kept 30d</span>
+                </div>
+                <div className="home-row">
+                  <span className="home-meta">Orbit Drive</span>
+                  <span className="home-row-right home-row-right--strong">500 GiB</span>
+                </div>
+                <div className="home-row">
+                  <span className="home-meta">Past the limit</span>
+                  <span className="home-row-right home-row-right--strong">Pauses, or spend cap</span>
+                </div>
+              </div>
+              <div className="home-plan-foot">
+                <Link className="home-pill home-pill--solid" to="/login">
+                  Start with Pro
+                </Link>
+              </div>
+            </article>
+
+            <article className="home-panel home-plan">
+              <div className="home-plan-top">
+                <div className="home-plan-head">
+                  <b>Team</b>
+                  <span className="home-tag">Coming soon</span>
+                </div>
+                <p className="home-plan-price">
+                  <strong>$29</strong>
+                  <span>/ seat / month</span>
+                </p>
+                <p className="home-plan-desc">
+                  Shared projects, runners, approvals and pooled Orbit Cloud for a team.
+                </p>
+              </div>
+              <div className="home-plan-rows">
+                <div className="home-row">
+                  <span className="home-meta">AI models</span>
+                  <span className="home-row-right home-row-right--strong">Shared pools · $0 markup</span>
+                </div>
+                <div className="home-row">
+                  <span className="home-meta">Your machines</span>
+                  <span className="home-row-right home-row-right--strong">Unlimited · shared fleet</span>
+                </div>
+                <div className="home-row">
+                  <span className="home-meta">Cloud Runner</span>
+                  <span className="home-row-right home-row-right--strong">4 cores · 16 GiB / seat</span>
+                </div>
+                <div className="home-row">
+                  <span className="home-meta">Sandboxes</span>
+                  <span className="home-row-right home-row-right--strong">200 core-h / seat pooled</span>
+                </div>
+                <div className="home-row">
+                  <span className="home-meta">Shared infra</span>
+                  <span className="home-row-right home-row-right--strong">Team runners, pools &amp; secrets</span>
+                </div>
+                <div className="home-row">
+                  <span className="home-meta">Orbit Drive</span>
+                  <span className="home-row-right home-row-right--strong">1 TiB · shared Drive</span>
+                </div>
+                <div className="home-row">
+                  <span className="home-meta">Past the limit</span>
+                  <span className="home-row-right home-row-right--strong">Pauses, or team cap</span>
+                </div>
+              </div>
+              <div className="home-plan-foot">
+                <Link className="home-pill" to="/login">
+                  Request early access
+                </Link>
+              </div>
+            </article>
+          </div>
+          <div className="home-points">
+            <p>
+              <b>Zero markup on AI.</b>
+              Bring the Claude Code, Codex, Cursor or API keys you already have. Orbit never meters tokens or proxies
+              your logins.
+            </p>
+            <p>
+              <b>Every feature in every plan.</b>
+              All nine engines, projects, task graphs, landing checks, schedules, wiki, and the Mac, iPhone and Android
+              apps are included everywhere.
+            </p>
+            <p>
+              <b>Limits pause, never surprise.</b>
+              When cloud hours or Drive fill up, new cloud runs wait for you and existing files stay readable. Overage
+              stays off unless you set a spend cap.
+            </p>
+          </div>
+          <p className="home-aside">
+            Prefer to run Orbit on your own servers? The full server is MIT licensed and free to self-host — see the{' '}
+            <Link to="/help">self-hosting guide</Link>. When you opt into a monthly spend cap on Pro or Team, extra
+            sandbox compute is $0.06 per core-hour.
+          </p>
+        </section>
+
         <section className="home-sec" id="faq" aria-labelledby="faq-heading">
           <h2 id="faq-heading">
             Questions, answered plainly.{' '}
@@ -1791,6 +2102,7 @@ export function HomePage() {
         <footer className="home-footer">
           <span>Orbit is open source under the MIT licence.</span>
           <nav aria-label="More">
+            <a href="#pricing">Pricing</a>
             <Link to="/help">Docs</Link>
             <Link to="/download">Download</Link>
             <Link to="/privacy">Privacy</Link>

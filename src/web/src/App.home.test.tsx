@@ -8,9 +8,10 @@ import { ENGINE_CLI_NAMES, IOS_APP_STORE_URL, type LatestClientsResponse } from 
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import { App } from './App';
 import { BootGate } from './components/BootGate';
-import { HOME_FAQ, HOME_SEO } from './lib/homeSeo';
+import { HOME_FAQ, HOME_ORIGIN, HOME_SEO } from './lib/homeSeo';
 import { servesPublicHome } from './lib/publicHome';
 import { ThemeProvider } from './lib/theme';
+import { welcomeAgentPrompt } from './lib/welcomeCopy';
 
 /**
  * The public front page: what a signed-out visitor sees at the root of Orbit's own hosted service, and nowhere
@@ -33,7 +34,7 @@ vi.mock('./components/AppShell', async () => {
   };
 });
 
-const HEADLINE = 'Every machine. Many agents. One project.';
+const HEADLINE = 'Distributed machines. Collaborating agents. Complex projects.';
 
 const CLIENTS_PAYLOAD: LatestClientsResponse = {
   source: 'manifest',
@@ -206,6 +207,7 @@ describe('the root of Orbit\'s hosted service, signed out', () => {
     expect(hrefOf('Sign in')).toEqual(['/login']);
     expect(hrefOf('Get started')).toEqual(['/login']);
     expect(hrefOf('Start on the web')).toEqual(['/login', '/login']);
+    expect(hrefOf('Pricing')).toEqual(['#pricing', '#pricing']);
     expect(hrefOf('Docs')).toEqual(['/help', '/help']);
     expect(hrefOf('Download')).toEqual(['/download', '/download']);
     expect(hrefOf('Download apps')).toEqual(['/download']);
@@ -302,6 +304,69 @@ describe('the root of Orbit\'s hosted service, signed out', () => {
     expect(container.querySelector('.home-cta button')).toBeNull();
   });
 
+  it('renders a single-line copyable command bar across macOS/Linux, Windows, and Ask an agent modes', async () => {
+    const writeText = vi.fn(async () => {});
+    Object.defineProperty(window.navigator, 'clipboard', {
+      value: { writeText },
+      configurable: true,
+    });
+
+    setUserAgent('Mozilla/5.0 (Macintosh; Intel Mac OS X 10_15_7) AppleWebKit/605.1.15');
+    await visit('/');
+
+    const section = () => container.querySelector('#machines')!;
+    const code = () => section().querySelector('.home-cmdbar-code')!;
+    const copyBtn = () => section().querySelector('.home-cmdbar-copy') as HTMLButtonElement;
+    const modeBtn = (label: string) =>
+      [...section().querySelectorAll('.home-cmdbar-tabs button')].find((b) => b.textContent === label) as HTMLButtonElement;
+
+    // The code element holds only the exact single-line command — no shell prompt prefix or comments.
+    expect(code().textContent).toBe('curl -fsSL https://orbitd.io/install.sh | bash');
+    expect(modeBtn('macOS & Linux').getAttribute('aria-pressed')).toBe('true');
+    expect(modeBtn('Windows').getAttribute('aria-pressed')).toBe('false');
+    expect(modeBtn('Ask an agent').getAttribute('aria-pressed')).toBe('false');
+
+    await act(async () => {
+      copyBtn().click();
+    });
+    expect(writeText).toHaveBeenLastCalledWith('curl -fsSL https://orbitd.io/install.sh | bash');
+    expect(copyBtn().textContent).toBe('Copied');
+
+    // Switching to Windows swaps the single-line command in place and clears the Copied badge.
+    await act(async () => {
+      modeBtn('Windows').click();
+    });
+    expect(modeBtn('Windows').getAttribute('aria-pressed')).toBe('true');
+    expect(code().textContent).toBe('irm https://orbitd.io/install.ps1 | iex');
+    expect(copyBtn().textContent).toBe('Copy');
+
+    await act(async () => {
+      copyBtn().click();
+    });
+    expect(writeText).toHaveBeenLastCalledWith('irm https://orbitd.io/install.ps1 | iex');
+    expect(copyBtn().textContent).toBe('Copied');
+
+    // Switching to Ask an agent shows the single-line agent setup prompt in the same bar.
+    await act(async () => {
+      modeBtn('Ask an agent').click();
+    });
+    expect(modeBtn('Ask an agent').getAttribute('aria-pressed')).toBe('true');
+    expect(code().textContent).toBe(welcomeAgentPrompt(HOME_ORIGIN));
+    expect(copyBtn().textContent).toBe('Copy');
+
+    await act(async () => {
+      copyBtn().click();
+    });
+    expect(writeText).toHaveBeenLastCalledWith(welcomeAgentPrompt(HOME_ORIGIN));
+    expect(copyBtn().textContent).toBe('Copied');
+
+    // Visiting from a Windows browser selects the Windows command by default.
+    setUserAgent('Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36');
+    await visit('/');
+    expect(modeBtn('Windows').getAttribute('aria-pressed')).toBe('true');
+    expect(code().textContent).toBe('irm https://orbitd.io/install.ps1 | iex');
+  });
+
   it('names every engine the product runs, by the product\'s names, with its mark, and says nine because there are nine', async () => {
     await visit('/');
 
@@ -313,6 +378,30 @@ describe('the root of Orbit\'s hosted service, signed out', () => {
     // The copy counts them in words ("Nine engines", "and six more"): a tenth engine has to change those too.
     expect(named).toHaveLength(9);
     expect(container.textContent).toContain('Nine engines, chosen per session.');
+  });
+
+  it('shows Free, Pro and Team plans with their limits and links', async () => {
+    await visit('/');
+
+    const pricing = container.querySelector('#pricing');
+    expect(pricing).not.toBeNull();
+    const plans = [...pricing!.querySelectorAll('.home-plan')];
+    expect(plans.map((p) => p.querySelector('.home-plan-head b')?.textContent)).toEqual([
+      'Free',
+      'Pro',
+      'Team',
+    ]);
+    expect(pricing!.textContent).toContain('Pay for cloud hardware, not for agents.');
+    expect(pricing!.textContent).toContain('Own logins · $0 markup');
+    expect(pricing!.textContent).toContain('Team runners, pools & secrets');
+    expect(pricing!.textContent).toContain('50 GiB');
+    expect(pricing!.textContent).toContain('500 GiB');
+    expect(pricing!.textContent).toContain('1 TiB · shared Drive');
+    expect(hrefOf('Start for free')).toEqual(['/login']);
+    expect(hrefOf('Start with Pro')).toEqual(['/login']);
+    expect(hrefOf('Request early access')).toEqual(['/login']);
+    expect(hrefOf('self-hosting guide')).toEqual(['/help']);
+    expect(requests).toEqual([]);
   });
 
   it('draws one view at a time in its window, the one whose tab was pressed', async () => {
