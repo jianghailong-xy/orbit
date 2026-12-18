@@ -2000,6 +2000,13 @@ func runLoop(cfg *RunnerConfig) (bool, func()) {
 	// The sign-in relay reclaims the slot an add-account attempt leaves empty; a slot one of this
 	// runner's live sessions is stuck to is not one it may take away.
 	login := &loginRelay{liveSessionIDs: pool.sessionIDs}
+	// The account's other runners' sign-ins the owner finishes in this runner's browser (login_cloud_browser.go).
+	cloudSignIns := newCloudSignIns(func() loginBrowser {
+		if b := runnerBrowser(); b != nil {
+			return b
+		}
+		return nil
+	}, t.cloudBrowserSignInResult)
 	install := &installRelay{}
 	// What the stop waits for besides the sessions (shutdownSequence), and what a self-update waits
 	// out first: the heartbeat's operations and an engine install.
@@ -2484,6 +2491,8 @@ func runLoop(cfg *RunnerConfig) (bool, func()) {
 				agentDirs.trigger(resp.AgentDirs)
 				// Where an owner-request secret file may not go (secret_path.go).
 				setSecretWorkspaceDirs(resp.AgentDirs)
+				// The folders a guide workspace check may look at (guide_probe.go).
+				setGuideWorkspaces(resp.AgentDirs)
 			}
 			// Owner-request secrets: fetch what is newly listed and remove what is not. Off this goroutine, which
 			// the fetches must not hold up; one reconcile runs at a time, in the order the answers came.
@@ -2915,6 +2924,10 @@ func runLoop(cfg *RunnerConfig) (bool, func()) {
 					}
 				}
 			}
+			// Other runners' sign-ins to finish in this runner's browser: the whole list, each beat that carries one.
+			if list := resp.CloudBrowserSignIns; list != nil {
+				cloudSignIns.apply(*list)
+			}
 			// The owner's Clear saved logins: stop the browser and delete its profile. On its own goroutine, since
 			// stopping Chrome waits for it to exit; the beat it asks for right after reports profileClearedAt.
 			if resp.ClearBrowserProfile {
@@ -3086,6 +3099,14 @@ func runLoop(cfg *RunnerConfig) (bool, func()) {
 			// Check the Cursor API keys somebody is waiting on (cursor_key_check.go), off this goroutine for
 			// the reason the history scan is.
 			startCursorKeyChecks(resp.CursorKeyChecks, &heartbeatOps, t.cursorKeyCheckResult)
+			// Collect the checks someone asked for in the guide's panel (guide_probe.go), off this goroutine too.
+			startGuideProbe(resp.GuideProbeRequest, &heartbeatOps, guideProbeSources{
+				logLines:   guideLog.snapshot,
+				engines:    engineHealth.snapshotNow,
+				workspaces: knownGuideWorkspaces,
+				look:       lookAtGuideWorkspace,
+				names:      guideMachineNames,
+			}, t.guideProbeResult)
 		}
 		// A managed instance beats before it claims anything: as soon as the engine probe has answered,
 		// rather than at the first tick, so that the control plane sees it online, with its engines,
@@ -3913,8 +3934,11 @@ func artifactRequestRoots(sessionID string) []string {
 }
 
 func logln(args ...interface{}) {
-	fmt.Print("[orbit-runner ", nowISO(), "] ")
+	stamp := nowISO()
+	fmt.Print("[orbit-runner ", stamp, "] ")
 	fmt.Println(args...)
+	// The newest lines, for the guide's log check (guide_probe.go), which reads them from here and opens no file.
+	guideLog.add(stamp + " " + strings.TrimSuffix(fmt.Sprintln(args...), "\n"))
 }
 
 func nowISO() string {

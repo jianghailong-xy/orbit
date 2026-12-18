@@ -337,6 +337,7 @@ model User {
   helpAskAdminRequestsToMe HelpAskAdminRequest[] @relation("HelpAskAdminRequestAdmin") // Asks sent to this admin (0890)
   helpFeedback             HelpFeedback[] // this user's Did this help? / Did this answer it? votes (0900)
   helpAskConversations     HelpAskConversation[] @relation("HelpAskConversationOwner") // this user's Asks (1668)
+  helpAskProbes            HelpAskProbe[] // the machine checks collected for this user's Asks (2320)
   helpAskConversationsToMe HelpAskConversation[] @relation("HelpAskConversationAdmin") // Asks sent to this admin (1668)
   identities       UserIdentity[] // the Google account this user signs in with (0391)
   oauthLoginFlows  OAuthLoginFlow[] // Google sign-ins in flight that would link to this user (0391)
@@ -9220,7 +9221,14 @@ model OwnerRequest {
   id                  String    @id @default(uuid(7)) @db.Uuid
   ownerId             String    @map("owner_id") @db.Uuid
   owner               User      @relation(fields: [ownerId], references: [id], onDelete: Cascade)
-  askedBySessionId    String    @map("asked_by_session_id") @db.Uuid
+  /// The session that filed it. NULL for a request the guide filed from an Ask (migration 2321): exactly one of this
+  /// and `askedByHelpAskId` is set (`owner_request_origin_chk`).
+  askedBySessionId    String?   @map("asked_by_session_id") @db.Uuid
+  /// The Ask whose answer proposed it (docs/guide-in-ask-design.md §4.3): a SETTINGS_CHANGE or a GUIDE_RESEND, at most
+  /// one PENDING per Ask (`owner_request_help_ask_pending_key`). Such a request is read and decided only through the
+  /// guide's own doors (help/help-ask-actions.ts), never the session cards' ones.
+  askedByHelpAskId    String?   @map("asked_by_help_ask_id") @db.Uuid
+  askedByHelpAsk      HelpAskConversation? @relation(fields: [askedByHelpAskId], references: [id], onDelete: Cascade)
   projectId           String?   @map("project_id") @db.Uuid
   kind                String
   state               String    @default("PENDING")
@@ -9249,6 +9257,7 @@ model OwnerRequest {
   conditionId             String?   @map("condition_id") @db.Uuid
   /// SETTINGS_CHANGE (migration 1273): `{ changes: [{ key, from, to, tier }] }`, written by the server.
   /// Its partial unique `owner_request_settings_change_pending_key` holds a session to one PENDING SETTINGS_CHANGE.
+  /// GUIDE_RESEND (migration 2321): `{ sessionId, sessionTitle, text }`, written by the server.
   /// PROJECT_REOPEN (migration 1573): `{ projectId, statusAtAsk, settledAt, plannedWork, askers }`, written by the
   /// server; `owner_request_project_reopen_pending_key` holds a project to one PENDING card. NULL for every other kind.
   payload             Json?
@@ -11722,6 +11731,10 @@ model HelpAskConversation {
   owner         User      @relation("HelpAskConversationOwner", fields: [ownerId], references: [id], onDelete: Cascade)
   title         String
   page          Json?
+  origin        Json?
+  stuckRetry    Int       @default(0) @map("stuck_retry")
+  stuckGithub   Int       @default(0) @map("stuck_github")
+  stuckAdmin    Int       @default(0) @map("stuck_admin")
   messages      Json      @default("[]")
   status        String
   adminId       String?   @map("admin_id") @db.Uuid
@@ -11731,9 +11744,38 @@ model HelpAskConversation {
   sentToAdminAt DateTime? @map("sent_to_admin_at")
   createdAt     DateTime  @default(now()) @map("created_at")
   updatedAt     DateTime  @default(now()) @updatedAt @map("updated_at")
+  /// The machine checks collected for this Ask (migration 2320).
+  probes        HelpAskProbe[]
+  /// The action cards the guide filed from this Ask (migration 2321).
+  actions       OwnerRequest[]
 
   @@index([ownerId, createdAt(sort: Desc)])
   @@map("help_ask_conversation")
+}
+
+/// One collection of the guide's machine checks for an Ask (migration 2320, help/help-ask-probes.ts; design
+/// docs/guide-in-ask-design.md §4.4). `state`: PENDING → COLLECTING (handed to the machine on one heartbeat) →
+/// COLLECTED (the person can read `result`; nothing was sent) → SENT (the person sent it to the guide) or DISCARDED
+/// (`result` is NULL again). `probes` is `[{ name, engine?, workspaceId?, label }]`, names from @orbit/shared
+/// GUIDE_PROBES; `result` is the runner's redacted outputs. `runnerId` is history, not a foreign key. SQL holds a
+/// runner to one PENDING or COLLECTING collection (`help_ask_probe_runner_open_key`), which Prisma does not model.
+model HelpAskProbe {
+  id          String              @id @default(uuid(7)) @db.Uuid
+  ownerId     String              @map("owner_id") @db.Uuid
+  owner       User                @relation(fields: [ownerId], references: [id], onDelete: Cascade)
+  askId       String              @map("ask_id") @db.Uuid
+  ask         HelpAskConversation @relation(fields: [askId], references: [id], onDelete: Cascade)
+  runnerId    String              @map("runner_id") @db.Uuid
+  machine     String
+  probes      Json
+  state       String              @default("PENDING")
+  result      Json?
+  createdAt   DateTime            @default(now()) @map("created_at")
+  collectedAt DateTime?           @map("collected_at")
+  decidedAt   DateTime?           @map("decided_at")
+
+  @@index([askId, createdAt])
+  @@map("help_ask_probe")
 }
 
 /// Yes / No on one article (`kind` article, `itemId` its slug) or one Ask answer (`kind` answer, `itemId`

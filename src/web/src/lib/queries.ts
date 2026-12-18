@@ -37,7 +37,7 @@ import type { ProviderModelRow } from './providerAdmin';
 import type { ProjectDependencyGraphResponse } from './projectDependencyGraph';
 import type { SidebarProject } from './projectAttention';
 import type { AccountSecret, OwnerRequest, OwnerRequestListFilter } from './ownerRequests';
-import type { SettingChangedBy } from './settingsChange';
+import type { SettingChangedBy, SettingChangedByGuide } from './settingsChange';
 import type { ProjectFilter } from '../components/ProjectsToolbar';
 import type { CoordinatorStatus } from '../components/ProjectCoordinatorCard';
 import type { PendingDecisionQueue } from '../components/DecisionRail';
@@ -275,6 +275,8 @@ export interface Me {
   /** Each setting last changed from a conversation's card, by preference key (docs/settings-from-conversation-design.md
    *  §5.3). Absent from a server that predates it. */
   changedBy?: Record<string, SettingChangedBy>;
+  /** Each setting last changed from one of the guide's cards, by preference key. Absent from a server that predates it. */
+  changedByGuide?: Record<string, SettingChangedByGuide>;
 }
 
 /** The signed-in user — backs the account page and the nav footer's avatar + name. */

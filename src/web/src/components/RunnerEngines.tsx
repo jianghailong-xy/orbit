@@ -1,3 +1,4 @@
+import { HelpForError } from './help/HelpLearnMore';
 import { Fragment, useEffect, useId, useLayoutEffect, useRef, useState, type RefObject } from 'react';
 import { Link, useNavigate } from 'react-router-dom';
 import { useMutation, useQueryClient } from '@tanstack/react-query';
@@ -1016,8 +1017,14 @@ function EngineRow({
     </>
   );
 
+  const helpError = antigravity?.supported === false ? 'runner.outdated'
+    : kind === 'missing' ? 'engine.not-installed'
+    : grouped || regionBlocked ? undefined
+    : kind === 'out' ? 'engine.signed-out'
+    : kind === 'in' && !available(kind, quota) ? 'account.quota-exhausted' : undefined;
   return (
     <div
+      data-help-error={helpError}
       className={`re-row${grouped ? ' re-grp' : ''}${columns ? ' folded' : ''}${focused ? ' focused' : ''}${accountIsPaused(single?.pausedUntil, now) ? ' account-paused' : ''}`}
       ref={row}
       data-engine={engine}
@@ -1097,6 +1104,7 @@ function EngineRow({
         <FoldedAccounts runner={runner} engine={loginEngine} health={health} accounts={kept} next={next} usage={usage} now={now} />
       )}
       <div className="re-act">
+        <HelpForError object={{ objectKind: 'engine', objectId: `${runner.id}/${engine}` }} error={helpError} />
         {regionBlocked && (
           <Button
             size="small"
@@ -1614,8 +1622,10 @@ function AccountRow({
     />
   );
 
+  const helpError = regionBlocked ? undefined : kind === 'out' ? 'engine.signed-out'
+    : kind === 'in' && !available(kind, quota) ? 'account.quota-exhausted' : undefined;
   return (
-    <div className={`re-row re-acct${lastOfGroup ? ' re-acct-end' : ''}${accountIsPaused(account.pausedUntil, now) ? ' account-paused' : ''}${removing ? ' account-removing' : ''}`}>
+    <div data-help-error={helpError} className={`re-row re-acct${lastOfGroup ? ' re-acct-end' : ''}${accountIsPaused(account.pausedUntil, now) ? ' account-paused' : ''}${removing ? ' account-removing' : ''}`}>
       <div className="re-id">
         <span className="re-rail" aria-hidden="true" />
         <div className="re-id-main" style={{ minWidth: 0 }}>
@@ -1655,6 +1665,7 @@ function AccountRow({
         <QuotaCell kind={kind} quota={quota} />
       )}
       <div className="re-act">
+        <HelpForError object={{ objectKind: 'account', objectId: `${runner.id}/${engine}/${account.id}` }} error={helpError} />
         {/* An unanswered check is not a sign-out: no button on the row. Sign in stays in More for
             the case the login really is gone. */}
         {kind === 'out' && !regionBlocked && (

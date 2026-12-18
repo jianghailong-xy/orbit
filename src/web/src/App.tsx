@@ -47,6 +47,8 @@ import { AdminSandboxesPage } from './pages/AdminSandboxesPage';
 import { ProviderConnectPage, ProviderPickPage } from './pages/ProviderConnectPage';
 import { ProviderPoolPage } from './pages/ProviderPoolPage';
 import { CliLoginPage } from './pages/CliLoginPage';
+import { GuidePanel } from './components/GuidePanel';
+import { HelpDrawer } from './components/HelpDrawer';
 import { EnrollPage } from './pages/EnrollPage';
 import { HomePage } from './pages/HomePage';
 import { LoginPage } from './pages/LoginPage';
@@ -333,7 +335,11 @@ export function App() {
         path="/enroll"
         element={
           authed ? (
-            <EnrollPage />
+            <div className="panel-row">
+              <div style={{ flex: 1, minWidth: 0 }}><EnrollPage /></div>
+              <GuidePanel />
+              <HelpDrawer />
+            </div>
           ) : (
             <Navigate
               to={`/login?next=${encodeURIComponent('/enroll' + window.location.search)}`}

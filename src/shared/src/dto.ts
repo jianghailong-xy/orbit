@@ -35,6 +35,7 @@ import type { ManagedRunnerSleepRequest, ManagedRunnerWorkload } from './managed
 import type { ExternalMessageFrom } from './session-message';
 import type { SessionBackgroundFields, SessionPhaseFields } from './session-phase';
 import type { OpenCodeFreeModel } from './openCodeFreeModels';
+import type { GuideProbeCommand } from './help';
 
 /** Why an ended session cannot currently be resumed on its original runner. */
 export type SessionResumeBlockedReason =
@@ -1887,6 +1888,10 @@ export interface RunnerHeartbeatResponse {
    *  and cleared as it is handed over, like `clearBrowserProfile`; only a runner that declares BROWSER_OPEN_V1 is
    *  asked. */
   openBrowser?: { sessionId: string; url?: string };
+  /** The account's other runners' sign-ins to finish in this runner's browser (§9 of
+   *  docs/runner-browser-engine-sign-in-design.md): the whole list, an empty one included, on every beat of a managed
+   *  runner that declares LOGIN_CLOUD_BROWSER_V1. Absent: this server says nothing, and nothing changes. */
+  cloudBrowserSignIns?: CloudBrowserSignIn[];
   /** This machine's free-space floor in MB (Runner.minFreeDiskMb), the same number the auto-run
    *  disk gate reads. Sent so the runner can apply it to work only it can see — reclaiming the
    *  session checkouts on its own disk — without keeping a second copy of the setting.
@@ -1924,6 +1929,10 @@ export interface RunnerHeartbeatResponse {
    *  (docs/first-workspace-contract.md §2.3). Present only on the heartbeat that hands it over, once;
    *  absent on older control planes, and whenever nobody is asking. */
   dirProbeRequest?: DirProbeCommand;
+  /** The guide's named checks to run and redact on the machine, answered via POST /runner/guide-probe-result
+   *  (docs/guide-in-ask-design.md §4.4). Present only on the heartbeat that hands a collection over, once, and
+   *  only to a process that declared guide-probe/v1. */
+  guideProbeRequest?: GuideProbeCommand;
   /** Integration jobs this runner has just claimed: the platform's own git work, putting a task's
    *  branch onto its project's integration line
    *  (docs/project-integration-line-contract.md §2.3 J-T2). Sent only to a process that declared
@@ -2008,6 +2017,30 @@ export const BROWSER_OPEN_V1 = 'browser-open/v1';
  *  on it in the runner's browser (docs/runner-browser-engine-sign-in-design.md). A runner without it is refused Use the
  *  runner's browser. runner-go asserts the same string. */
 export const LOGIN_RUNNER_BROWSER_V1 = 'login-runner-browser/v1';
+
+/** Declared by a managed runner that finishes the account's other runners' sign-ins in its browser
+ *  (`cloudBrowserSignIns`, docs/runner-browser-engine-sign-in-design.md §9). A runner without it is not offered to them.
+ *  runner-go asserts the same string. */
+export const LOGIN_CLOUD_BROWSER_V1 = 'login-cloud-browser/v1';
+
+/** RunnerHeartbeatResponse.cloudBrowserSignIns: one of the account's other runners' sign-ins the owner chose to finish
+ *  in the Orbit Cloud browser. `url` while its link waits; `done` once that runner is signed in. */
+export interface CloudBrowserSignIn {
+  runnerId: string;
+  attempt: string;
+  engine: LoginEngine;
+  url?: string;
+  done?: boolean;
+}
+
+/** POST /runner/browser/sign-in-result: what the Orbit Cloud runner did with a CloudBrowserSignIn. `code`, with
+ *  `code-taken`, is what the callback page shows, to be handed to that runner as a pasted code is. */
+export interface CloudBrowserSignInResult {
+  runnerId: string;
+  attempt: string;
+  browser: LoginBrowserOutcome;
+  code?: string;
+}
 
 /** Declared by a runner that keeps a remote SubAgent's conversation when the run ends and continues it on a claim's
  *  `resumeOf` (docs/subagent-design.md §10.2). A resume is refused for a target runner without it, which would start

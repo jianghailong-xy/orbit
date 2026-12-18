@@ -1,3 +1,4 @@
+import { guideObjectLabel } from '@orbit/shared';
 import { createPortal } from 'react-dom';
 import { useCallback, useState } from 'react';
 import { useQuery } from '@tanstack/react-query';
@@ -31,6 +32,7 @@ export function GuidePanel() {
   const help = useHelpDrawer();
   const { top, below, back } = useRightSlot();
   const host = top?.host;
+  const failure = guide.failure;
   if (!guide.open) return null;
   const openArticle = (slug: string) => help.openHelp({ slug });
   const panel = (
@@ -74,7 +76,17 @@ export function GuidePanel() {
           <GuideHistory onPick={guide.setGuideSession} />
         ) : guide.askSession ? (
           // ＋ in the header starts a new one, so the conversation needs no way back of its own.
-          <AskConversation askId={guide.askSession} onOpenArticle={openArticle} />
+          <AskConversation key={guide.askSession} onDetach={guide.newConversation} askId={guide.askSession} onOpenArticle={openArticle} />
+        ) : failure ? (
+          <div className="help-pane" role="status">
+            <p>{guideObjectLabel(failure)}</p>
+            {guide.failureError ? (
+              <>
+                <p>{guide.failureError}</p>
+                <button type="button" onClick={() => guide.explainFailure({ ...failure })}>Try again</button>
+              </>
+            ) : 'Reading the help article…'}
+          </div>
         ) : (
           <NewAsk key={guide.draft} query={guide.query} article={guide.article} onAsked={guide.setGuideSession} />
         )}

@@ -47,6 +47,7 @@ const setBootProgress = (pct: number) => {
 };
 const finishBoot = () => {
   setBootProgress(100);
+  document.documentElement.removeAttribute('data-boot');
   const boot = document.getElementById('boot');
   if (!boot) return;
   boot.classList.add('hide');

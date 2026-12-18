@@ -96,7 +96,7 @@ data class SandboxMonthUsage(
     val days: List<SandboxDayUsage>? = null,
 )
 
-/** One UTC day in the current month (`GET /api/sandboxes/usage`). */
+/** One day in the current month, in the time zone the usage was asked for in (`GET /api/sandboxes/usage?tz=`). */
 data class SandboxDayUsage(
     val day: String,
     val coreHours: Double,
@@ -138,7 +138,7 @@ object AccountSandboxes {
     const val CORE_HOURS_UNIT = "core-hours"
     const val BY_DAY_TITLE = "By day"
     const val HERO_NOTE =
-        "A core-hour is one CPU core a sandbox asked for, for one hour it ran. Stopped sandboxes add nothing. Days and months in UTC."
+        "A core-hour is one CPU core a sandbox asked for, for one hour it ran. Stopped sandboxes add nothing. Days and months in your time zone."
     const val RUNNING_AND_PENDING_HEADER = "Running and pending"
     const val EMPTY_RUNNING = "No sandbox is running or starting."
     const val LOADING = "Loading…"
@@ -576,8 +576,9 @@ object AccountSandboxes {
         return String.format(Locale.US, "%04d-%02d", next.year, next.monthValue)
     }
 
-    fun utcDayOfMonth(iso: String): Int =
-        (parseInstant(iso) ?: Instant.now()).atZone(ZoneOffset.UTC).dayOfMonth
+    /** The day of the month `iso` falls on in `zone`: the zone the usage was asked for in. */
+    fun dayOfMonth(iso: String, zone: ZoneId = ZoneId.systemDefault()): Int =
+        (parseInstant(iso) ?: Instant.now()).atZone(zone).dayOfMonth
 
     fun monthDays(usage: SandboxUsage, month: String): List<SandboxDayUsage> =
         usage.months.firstOrNull { it.month == month }?.days

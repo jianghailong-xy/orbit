@@ -9,7 +9,7 @@ import { acceptedFinalizeBranch, codelessClaimFields } from '../sessions/codeles
 import { readReleasedLostRuns } from '../sessions/lost-runner-run';
 import { AccountHealthService, makeTrialDue } from '../providers/account-health.service';
 import { runFailureColumns } from './run-failure-columns';
-import { acceptsBetaUpdates, BG_OWNER_STOP_V1, BROWSER_CLEAR_V1, BROWSER_OPEN_V1, type BackgroundJobStopCommand, CONDITION_PROBE_CAPABILITY, readMergeRecovery, mergeRecoveryReady, RUNNER_BURST_UNBOUNDED, RUNNER_RESTART_INTERRUPT_REASON, RUNNER_UPDATE_INTERRUPT_REASON, type MergeRecovery, SESSION_MERGE_PULL_REQUEST_CAPABILITY, PUSH_AS_ME_CAPABILITY, SESSION_ATTACH_V1, SESSION_RELEASED_V1 } from '@orbit/shared';
+import { acceptsBetaUpdates, BG_OWNER_STOP_V1, BROWSER_CLEAR_V1, BROWSER_OPEN_V1, type BackgroundJobStopCommand, CONDITION_PROBE_CAPABILITY, GUIDE_PROBE_CAPABILITY, readMergeRecovery, mergeRecoveryReady, RUNNER_BURST_UNBOUNDED, RUNNER_RESTART_INTERRUPT_REASON, RUNNER_UPDATE_INTERRUPT_REASON, type MergeRecovery, SESSION_MERGE_PULL_REQUEST_CAPABILITY, PUSH_AS_ME_CAPABILITY, SESSION_ATTACH_V1, SESSION_RELEASED_V1 } from '@orbit/shared';
 import { recordSessionMergePullRequest, storedBypassedRules } from '../projects/pull-request-landing';
 import { OWNER_SECRET_CAPABILITY, OwnerSecretsService } from '../owner-requests/owner-secrets.service';
 import { ConditionsService } from '../conditions/conditions.service';
@@ -154,7 +154,9 @@ import {
   InstallResult,
   LOGIN_BROWSER_OUTCOMES,
   LOGIN_FAILURE_REASONS,
+  LOGIN_CLOUD_BROWSER_V1,
   LOGIN_RUNNER_BROWSER_V1,
+  CloudBrowserSignIn,
   LoginCommand,
   LoginEngine,
   LoginResult,
@@ -164,6 +166,7 @@ import {
   ClaudeHistoryTranscript,
   RunnerClaudeHistoryResult,
   RunnerDirProbeResult,
+  RunnerGuideProbeResult,
   RunnerRegisterRequest,
   RunnerRegisterResponse,
   RunnerRepoCleanupResult,
@@ -579,6 +582,7 @@ import { antigravityGoogleLoginRefusal, antigravitySignInUnderWay } from '../com
 import { RUNNER_OS_HEADER, withRunnerOs } from '../common/runner-platform';
 import { loginCodeRelay } from '../runners/login-code-relay';
 import { readDirProbeResult } from '../runners/dir-probe';
+import { HelpAskProbes } from '../help/help-ask-probes';
 import { readRunnerRepoHealth, sanitizeRunnerRepoHealth, workspacesWithChangedRepoHealth } from '../common/runner-repo-health';
 import { sanitizeRunnerSelfUpdate } from '../common/runner-self-update';
 import { sanitizeRuntimeDefaultModels } from '../common/runtime-model';
@@ -1868,6 +1872,15 @@ export class RunnerApiController {
   @Inject(CreateRequestReceipts)
   private readonly createReceipts?: CreateRequestReceipts;
 
+  /**
+   * The guide's machine checks (docs/guide-in-ask-design.md §4.4): the heartbeat hands a waiting collection to a
+   * runner that declares guide-probe/v1, and its redacted answer is stored for the person to read. Property-injected
+   * for the same reason; with none, no collection is handed over.
+   */
+  @Optional()
+  @Inject(HelpAskProbes)
+  private readonly guideProbes?: HelpAskProbes;
+
   /** Agent-First Landing §6.4.1: a sandboxed SHELL step's sandbox, per claim. Property-injected for the same reason. */
   @Optional()
   @Inject(SandboxControl)
@@ -3000,12 +3013,14 @@ export class RunnerApiController {
     let repoCleanupRequest: RunnerHeartbeatResponse['repoCleanupRequest'];
     let claudeHistoryRequest: RunnerHeartbeatResponse['claudeHistoryRequest'];
     let dirProbeRequest: RunnerHeartbeatResponse['dirProbeRequest'];
+    let guideProbeRequest: RunnerHeartbeatResponse['guideProbeRequest'];
     let refreshModelCatalog: RunnerHeartbeatResponse['refreshModelCatalog'];
     let checkSelfUpdate: RunnerHeartbeatResponse['checkSelfUpdate'];
     let postponeSelfUpdateUntil: RunnerHeartbeatResponse['postponeSelfUpdateUntil'];
     let selfUpdateNow: RunnerHeartbeatResponse['selfUpdateNow'];
     let clearBrowserProfile: RunnerHeartbeatResponse['clearBrowserProfile'];
     let openBrowser: RunnerHeartbeatResponse['openBrowser'];
+    let cloudBrowserSignIns: RunnerHeartbeatResponse['cloudBrowserSignIns'];
     let regionCheckRequest: RunnerHeartbeatResponse['regionCheckRequest'];
     let forkSnapshotsOpen: RunnerHeartbeatResponse['forkSnapshotsOpen'];
     try {
@@ -3068,6 +3083,11 @@ export class RunnerApiController {
       repoCleanupRequest = await this.drainRepoCleanupRequest(runner.id);
       claudeHistoryRequest = await this.drainClaudeHistoryRequest(runner.id);
       dirProbeRequest = await this.drainDirProbeRequest(runner.id);
+      // The guide's checks go only to a process that says it runs them and redacts what it collects: an older
+      // runner is never asked, and the person is told it needs an update (HelpAskProbes.offer).
+      if (this.guideProbes && runnerSupportsCapability(capabilities, GUIDE_PROBE_CAPABILITY)) {
+        guideProbeRequest = await this.guideProbes.drain(runner.id);
+      }
       // The directories to stat before the next heartbeat. Sent every cycle rather than on
       // change, so an edited path is picked up without any invalidation to get wrong, and the
       // runner never has to hold a workspace list of its own. After the relays on purpose: it is
@@ -3103,6 +3123,11 @@ export class RunnerApiController {
       // declares browser-open/v1 only.
       if (runnerSupportsCapability(capabilities, BROWSER_OPEN_V1)) {
         openBrowser = await this.drainBrowserOpenRequest(runner.id);
+      }
+      // The account's other runners' sign-ins the owner chose to finish in this runner's browser
+      // (docs/runner-browser-engine-sign-in-design.md §9): the whole list, to a runner that declares it.
+      if (runnerSupportsCapability(capabilities, LOGIN_CLOUD_BROWSER_V1)) {
+        cloudBrowserSignIns = await this.cloudBrowserSignIns(runner.id, updated.ownerId);
       }
       // The owner's Check again, redelivered rather than claimed: a beat that skips it costs nothing, so it is last.
       regionCheckRequest = await this.drainRegionCheckRequest(runner.id, capabilities);
@@ -3219,6 +3244,7 @@ export class RunnerApiController {
       selfUpdateNow,
       ...(clearBrowserProfile ? { clearBrowserProfile } : {}),
       ...(openBrowser ? { openBrowser } : {}),
+      ...(cloudBrowserSignIns ? { cloudBrowserSignIns } : {}),
       // Only when a claim holds a command for this process: an older runner's response stays the shape
       // it always was, and a direct caller comparing responses sees no new key.
       ...(codexRateLimitResetRequest ? { codexRateLimitResetRequest } : {}),
@@ -3227,6 +3253,7 @@ export class RunnerApiController {
       ...(claudeHistoryRequest ? { claudeHistoryRequest } : {}),
       // The same, for the directory probe: only on the beat that hands one over.
       ...(dirProbeRequest ? { dirProbeRequest } : {}),
+      ...(guideProbeRequest ? { guideProbeRequest } : {}),
       // Present only when this beat claimed something, for the same reason.
       ...(integrationJobs ? { integrationJobs } : {}),
       ...(wikiRepoOps ? { wikiRepoOps } : {}),
@@ -3610,6 +3637,34 @@ export class RunnerApiController {
     return typeof asked.url === 'string' && asked.url !== '' ? { sessionId, url: asked.url } : { sessionId };
   }
 
+  /**
+   * The sign-ins of the account's other runners that the owner chose to finish in this runner's browser (§9 of
+   * docs/runner-browser-engine-sign-in-design.md): each runner whose `login_browser` is set, with its link while it
+   * waits, or `done` once it is signed in, within its relay's timeout. Only for the account's own managed runner; any
+   * other is told nothing.
+   */
+  private async cloudBrowserSignIns(runnerId: string, ownerId: string): Promise<CloudBrowserSignIn[] | undefined> {
+    const managed = await this.prisma.managedRunner.findFirst({ where: { runnerId, ownerId }, select: { runnerId: true } });
+    if (!managed) return undefined;
+    const now = Date.now();
+    const rows = await this.prisma.runner.findMany({
+      where: {
+        ownerId,
+        id: { not: runnerId },
+        loginBrowser: { not: null },
+        loginStatus: { in: ['awaiting_code', 'awaiting_approval', 'done'] },
+        loginAt: { gte: new Date(now - CURSOR_LOGIN_RELAY_TIMEOUT_MS) },
+      },
+      select: { id: true, loginStatus: true, loginEngine: true, loginUrl: true, loginAt: true },
+    });
+    return rows.flatMap((r): CloudBrowserSignIn[] => {
+      if (!r.loginAt || now - r.loginAt.getTime() > loginRelayTimeoutMs(r.loginEngine)) return [];
+      const head = { runnerId: r.id, attempt: r.loginAt.toISOString(), engine: (r.loginEngine as LoginEngine) ?? 'claude' };
+      if (r.loginStatus === 'done') return [{ ...head, done: true }];
+      return r.loginUrl ? [{ ...head, url: r.loginUrl }] : [];
+    });
+  }
+
   private async drainBrowserClearRequest(runnerId: string): Promise<true | undefined> {
     const row = await this.prisma.runner.findUnique({ where: { id: runnerId }, select: { browserClearRequestedAt: true } });
     const at = row?.browserClearRequestedAt;
@@ -3934,6 +3989,23 @@ export class RunnerApiController {
       data: { dirProbeStatus: 'done', dirProbeResult: answer as unknown as Prisma.InputJsonValue },
     });
     return { ok: true, applied: stored.count > 0 };
+  }
+
+  /**
+   * POST /runner/guide-probe-result — what this runner collected for the guide (docs/guide-in-ask-design.md §4.4),
+   * redacted before it left the machine. Stored only for the collection this runner was handed and has not answered,
+   * and only what was asked for: the body is re-read against the request rather than trusted
+   * (HelpAskProbes.store). It is held for the person to read; the model sees none of it until they send it.
+   */
+  @UseGuards(RunnerAuthGuard)
+  @Post('guide-probe-result')
+  @HttpCode(200)
+  async guideProbeResult(
+    @CurrentRunner() runner: { id: string },
+    @Body() body: RunnerGuideProbeResult,
+  ) {
+    if (!this.guideProbes) return { ok: true, applied: false };
+    return this.guideProbes.store(runner.id, body);
   }
 
   /**
@@ -4552,7 +4624,9 @@ export class RunnerApiController {
         // How long the link at loginUrl lasts, kept while it waits and dropped with it.
         loginExpiresAt: waiting && expiresAt && !Number.isNaN(expiresAt.getTime()) ? expiresAt : null,
         loginReason: status === 'failed' ? reason : null,
-        ...(waiting ? (browser ? { loginBrowser: browser } : {}) : { loginBrowser: null }),
+        // Kept with `done` too: the Orbit Cloud runner closes the tab of another runner's sign-in once it reads that
+        // runner signed in (cloudBrowserSignIns). Every reader shows it only while a link waits (loginStateOf).
+        ...(waiting ? (browser ? { loginBrowser: browser } : {}) : status === 'done' && !refused ? {} : { loginBrowser: null }),
         // Which account is signing in. For a new one this is the first the control plane hears of
         // the slot the runner added for it.
         ...(body.account ? { loginAccount: body.account } : {}),

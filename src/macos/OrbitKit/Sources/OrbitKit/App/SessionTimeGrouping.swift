@@ -80,10 +80,14 @@ public enum SessionTimeGrouping {
         return failed && s.retryAt == nil
     }
 
-    /// Running or queued, or failed with a retry armed (the server is retrying it). With the session
-    /// facts, `phase` decides: RUNNING covers work outside a turn (a background job, a SubAgent).
+    /// Running or queued, parked with all sandboxes waiting for room (`sandboxQueued`), or failed
+    /// with a retry armed (the server is retrying it). With the session facts, `phase` decides:
+    /// RUNNING covers work outside a turn (a background job, a SubAgent), and IDLE with
+    /// `sandboxQueued` counts as Working alongside Queued.
     private static func isWorking(_ s: Session) -> Bool {
-        if let phase = s.phase, phase == .running || phase == .pending { return true }
+        if let phase = s.phase, phase == .running || phase == .pending || (phase == .idle && s.sandboxQueued == true) {
+            return true
+        }
         switch s.effectiveRunState {
         case .running, .queued: return true
         case .failed: return s.retryAt != nil

@@ -8,6 +8,9 @@ import type { HelpAskConversation, HelpAskList, HelpAskMessage, HelpArticleMeta,
 import { GuideProvider, useGuide, type GuideAt } from '../lib/guide';
 import { HelpDrawerProvider } from '../lib/helpDrawer';
 import { rightSlot, useSlotOccupant } from '../lib/rightSlot';
+import { RunNeverStartedCard } from './RunNeverStartedCard';
+import { GuideSession } from './help/HelpLearnMore';
+import { AccessTokenTable } from './AccessTokenTable';
 import { GuidePanel } from './GuidePanel';
 import { HelpDrawer } from './HelpDrawer';
 
@@ -54,6 +57,8 @@ const ANSWERED: HelpAskConversation = {
     said('assistant', 'It went to sleep [1].\n\nSources:\n[1] [A machine shows Offline](orbit:/help/machines-and-engines/a-machine-shows-offline)'),
   ],
   createdAt: AT,
+  checks: [],
+  actions: [],
 };
 let conversation: HelpAskConversation = ANSWERED;
 let list: HelpAskList = { questions: [] };
@@ -114,6 +119,12 @@ async function settle(): Promise<void> {
 }
 
 /** What any caller of the guide's API does: here a button for each hand-off a test makes. */
+const tokens = ['first', 'second'].map(id => ({
+  id, name: id, tokenHint: 'abcd', state: 'EXPIRED' as const, scopes: [], workspaceIds: [], workspaces: [],
+  expiresAt: AT, createdVia: 'WEB' as const, revokedReason: null, revokedAt: null, createdAt: AT,
+  lastUsedAt: null, lastUsedIp: null, lastUsedUserAgent: null,
+}));
+
 function Opener({ at }: { at?: GuideAt }) {
   const guide = useGuide();
   return (
@@ -143,6 +154,11 @@ async function mount(at?: GuideAt) {
           <HelpDrawerProvider>
             <GuideProvider>
               <Opener at={at} />
+              <AccessTokenTable tokens={tokens} now={Date.parse(AT)} emptyText="" />
+              <GuideSession.Provider value="selected-session">
+                <RunNeverStartedCard actions={{}} never={{ cause: 'RUNNER_OFFLINE', subject: null,
+                  why: 'Machine offline', body: null, detail: 'private upstream detail', next: null, actions: [], foot: '' }} />
+              </GuideSession.Provider>
               <LateChat />
               <HelpDrawer />
               <GuidePanel />
@@ -176,6 +192,35 @@ const button = (name: string, within: ParentNode = container) =>
 const chip = () => panel()!.querySelector('[data-help-ask-chip]')?.textContent;
 
 describe('the panel (board 04 ④)', () => {
+  it('Why? on the second tagged row opens the guide holding that failed token and its cause', async () => {
+    await mount();
+    await click(button('Close guide')!);
+    const rows = container.querySelectorAll('[data-help-error="token.invalid"]');
+    const failure = { objectKind: 'token', objectId: 'second', failureKind: 'token.invalid' } as const;
+    conversation = { ...ANSWERED, failure };
+    await click([...rows[1].querySelectorAll('button')].find(b => b.textContent === '✦ Why?')!);
+    expect(panel()).toBeTruthy();
+    expect(chip()).toContain('Token · second');
+    const posts = vi.mocked(fetch).mock.calls.filter(([url, init]) => url === '/api/help/ask' && init?.method === 'POST');
+    expect(posts).toHaveLength(1);
+    expect(JSON.parse(String(posts[0][1]?.body))).toEqual({ content: 'Why?', surface: 'failure-card', failure });
+    await click(button('Remove Token · second')!);
+    expect(chip()).not.toContain('second');
+  });
+
+  it('Why? on a tagged run card attaches the selected session and leaves its upstream detail behind', async () => {
+    await mount();
+    await click(button('Close guide')!);
+    const card = container.querySelector('[data-run-never-started="RUNNER_OFFLINE"]')!;
+    const failure = { objectKind: 'session', objectId: 'selected-session', failureKind: 'runner.offline' } as const;
+    conversation = { ...ANSWERED, failure };
+    await click([...card.querySelectorAll('button')].find(b => b.textContent === '✦ Why?')!);
+    expect(chip()).toContain('Session · selected-session');
+    expect(panel()!.querySelector('[data-help-failure-kind]')?.textContent).toContain('runner offline');
+    const post = vi.mocked(fetch).mock.calls.find(([url, init]) => url === '/api/help/ask' && init?.method === 'POST')!;
+    expect(JSON.parse(String(post[1]?.body))).toEqual({ content: 'Why?', surface: 'failure-card', failure });
+  });
+
   it('has the ✦ mark and "Guide" in the header, with new conversation, past conversations and close', async () => {
     await mount();
     expect(panel()!.getAttribute('aria-label')).toBe('Guide');

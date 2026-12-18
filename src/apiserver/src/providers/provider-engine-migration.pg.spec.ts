@@ -141,6 +141,8 @@ test('T4 provider-engine migration on PostgreSQL', { timeout: 900_000 }, async (
       slug, label: opts.label ?? slug, runtime: opts.runtime ?? 'claude', presetSlug: opts.presetSlug ?? null,
       baseUrl: opts.baseUrl ?? 'https://api.example.test', apiKeyEnc: encryptSecret(apiKey),
       enabled: opts.enabled ?? true, position: opts.position ?? null, followsPreset: opts.followsPreset ?? false, ownerId,
+      // A key with no model of its own is refused at dispatch (docs/mocks/provider-key-no-models).
+      models: [{ value: 'test-model', label: 'Test model' }],
     } });
     secrets.add(apiKey.trim());
     return { ...row, apiKey };

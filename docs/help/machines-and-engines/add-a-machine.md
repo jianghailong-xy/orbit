@@ -3,7 +3,7 @@ title: Add a machine
 summary: Install the runner on a Mac, Linux box or server and enroll it in your account.
 category: machines-and-engines
 routes: [/settings/machines/new, /settings/machines/:id, /runners/register, /infrastructure]
-errors: []
+errors: [runner.enrollment-failed, runner.outdated]
 platforms: [web, macos, ios, android]
 common: false
 updated: 2026-12-01
@@ -39,6 +39,9 @@ If something goes wrong, press **Having trouble?** for a prompt to give the agen
 The iPhone app lists your machines under **Settings → Machines & models**. Enrolling a new machine needs its terminal; run the command there and approve the browser page on any device.
 :::
 
+<!-- why: runner.enrollment-failed -->
+If the registration link expired, run `orbit register` again and open the new link within 10 minutes.
+
 ## Check it
 
 On the machine:
@@ -51,6 +54,9 @@ orbit doctor    # engines found, sign-in state, and the service PATH
 ## On the machine's page
 
 Each machine's page under Settings shows whether it is **Online**, how many sessions are running out of how many it allows, its engines, and an **Actions** menu: **Rename**, **Update Runner Now**, **Update engines**, **Refresh models**, **Rotate token** and **Delete**.
+
+<!-- why: runner.outdated -->
+If the runner is behind, let active sessions finish so it can update, or choose **Update Runner Now**.
 
 ## Several people on one Linux server
 

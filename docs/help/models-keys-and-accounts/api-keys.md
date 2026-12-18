@@ -32,6 +32,7 @@ Several keys or subscriptions for the same engine can be combined in an [account
 
 ## Removing a key
 
+<!-- why: provider.key-invalid -->
 Open the key from **API keys** to edit it and press **Save**, or delete it with **Delete key**. Orbit asks first and says what uses the key.
 
 Full guide: [Runner CLI: providers](../../runner-cli.md#providers).

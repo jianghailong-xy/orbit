@@ -160,6 +160,7 @@ func init() {
 		wikiRepoOpGrepCapabilityV1,
 		cursorKeyCheckCapabilityV1,
 		dirProbeCapabilityV1,
+		guideProbeCapabilityV1,
 		createWorkDirCapabilityV1,
 		cloneWorkDirCapabilityV1,
 		cloneWorkDirCapabilityV2,
@@ -194,7 +195,8 @@ func init() {
 	}
 	// Only a runner the managed image's entrypoint started has the browser (browser_supervisor.go).
 	if declaresBrowserClear(os.LookupEnv) {
-		runnerCapabilitiesV1 += "," + browserClearCapabilityV1 + "," + browserOpenCapabilityV1 + "," + loginRunnerBrowserCapabilityV1
+		runnerCapabilitiesV1 += "," + browserClearCapabilityV1 + "," + browserOpenCapabilityV1 + "," + loginRunnerBrowserCapabilityV1 +
+			"," + loginCloudBrowserCapabilityV1
 	}
 }
 
@@ -1389,10 +1391,21 @@ func (t *Transport) dirProbeResult(b RunnerDirProbeResult) error {
 	return t.do(nil, "POST", "/runner/dir-probe-result", b, nil, 15*time.Second)
 }
 
+// guideProbeResult answers a heartbeat-delivered GuideProbeCommand: the checks it asked for, redacted here
+// (guide_probe.go), under the collection's id.
+func (t *Transport) guideProbeResult(b RunnerGuideProbeResult) error {
+	return t.do(nil, "POST", "/runner/guide-probe-result", b, nil, 15*time.Second)
+}
+
 // loginResult reports one step of the browser-less sign-in relay: the URL to approve, then
 // whether this machine ended up signed in.
 func (t *Transport) loginResult(b LoginResultRequest) error {
 	return t.do(nil, "POST", "/runner/login-result", b, nil, 15*time.Second)
+}
+
+// cloudBrowserSignInResult answers on another runner's sign-in finished in this runner's browser (login_cloud_browser.go).
+func (t *Transport) cloudBrowserSignInResult(b CloudBrowserSignInResult) error {
+	return t.do(nil, "POST", "/runner/browser/sign-in-result", b, nil, 15*time.Second)
 }
 
 // claudeAccountSwapResult reports where a heartbeat-delivered Claude account swap stands

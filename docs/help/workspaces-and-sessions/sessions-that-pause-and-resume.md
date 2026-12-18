@@ -21,6 +21,32 @@ A run that cannot continue is not a lost session. Orbit keeps the conversation, 
 | **Idle**, on a session that set a watch or a scheduled wake-up | The session is parked on something that will wake it. It reads Idle like any other session between turns. | Nothing. It continues on its own. |
 | **Running in background** | A background job is still running. | Nothing. The agent is woken when it ends. |
 
+<!-- why: session.waiting-to-resume -->
+The session is waiting for its assigned machine. Once the runner reconnects, it can pick up the session.
+
+## Why a provider stopped a run
+
+<!-- why: USAGE_LIMIT -->
+The account used its allowance. Check when the limit resets before retrying.
+
+<!-- why: CAPACITY -->
+The provider temporarily has no capacity for this model. Retry later or choose another model.
+
+<!-- why: ACCOUNT_ACTION_REQUIRED -->
+The provider requires a change to the account. Check its billing, plan and account settings before retrying.
+
+<!-- why: CREDENTIAL_REFUSED -->
+The provider refused the credential. Check the sign-in or API key selected for the run.
+
+<!-- why: ACCESS_DENIED -->
+The account is signed in but lacks permission for this request. Check its access to the selected model.
+
+<!-- why: TRANSPORT -->
+The engine could not get a response from the provider. Check the machine’s connection and retry.
+
+<!-- why: REQUEST_REFUSED -->
+The provider declined this request. Review the input and its length before retrying.
+
 ## Resuming by hand
 
 - On a quota card, **Retry now** sends the turn again. While auto-retry is armed the button reads **Retry now anyway**: use it when you know the limit has lifted.
