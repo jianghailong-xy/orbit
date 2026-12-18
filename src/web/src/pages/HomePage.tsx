@@ -1806,7 +1806,7 @@ export function HomePage() {
                 </div>
                 <div className="home-row">
                   <span className="home-meta">Orbit Drive</span>
-                  <span className="home-row-right home-row-right--strong">5 GiB</span>
+                  <span className="home-row-right home-row-right--strong">50 GiB</span>
                 </div>
                 <div className="home-row">
                   <span className="home-meta">Past the limit</span>
@@ -1860,7 +1860,7 @@ export function HomePage() {
                 </div>
                 <div className="home-row">
                   <span className="home-meta">Orbit Drive</span>
-                  <span className="home-row-right home-row-right--strong">100 GiB</span>
+                  <span className="home-row-right home-row-right--strong">500 GiB</span>
                 </div>
                 <div className="home-row">
                   <span className="home-meta">Past the limit</span>
@@ -1911,7 +1911,7 @@ export function HomePage() {
                 </div>
                 <div className="home-row">
                   <span className="home-meta">Orbit Drive</span>
-                  <span className="home-row-right home-row-right--strong">200 GiB · shared Drive</span>
+                  <span className="home-row-right home-row-right--strong">1 TiB · shared Drive</span>
                 </div>
                 <div className="home-row">
                   <span className="home-meta">Past the limit</span>
