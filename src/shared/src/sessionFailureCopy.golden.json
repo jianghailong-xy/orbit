@@ -1,0 +1,1055 @@
+{
+  "_about": "What every client says for a failed session, per failure class: the card, the mark and the phone alert (docs/mocks/session-failure-cards, approved by the owner on 2026-12-18 with two fixes: the clock icon and the one-line row). @orbit/shared sessionFailureCopy.spec.ts asserts these rows; OrbitKit and the Android client read this file too. Change a word here and in every implementation together.",
+  "rules": {
+    "icons": {
+      "x": "the x of the Failed mark",
+      "hand": "the hand of the Needs you mark",
+      "clock": "a clock face: grey marks that are only a wait, never the x",
+      "retry": "the arrow of the Retrying mark"
+    },
+    "markWhen": "released, lastTurnOutcome FAILED and no endReason. waitingOn WAKE (a retry armed) draws Retrying whatever the class.",
+    "noClass": "No class, a class this build does not know, or an older server without failureReason: the red Failed mark and the \"This run failed\" card.",
+    "rowPlacement": "In a session-list row every failure mark, Failed and Retrying included, is a chip at the right end of the row’s second line, under the time. None is a title-line icon.",
+    "rowWrap": "A mark never wraps onto a third line and never breaks its own words over two: the row’s line of text gives way (shortened with an ellipsis) first.",
+    "headerPlacement": "In the conversation header the chip follows the state word.",
+    "details": "Show details, on every card, holds the raw error, the code, the session id and Copy. REQUEST opens it from its second action; every other card has it under the actions.",
+    "oneCard": "One card per failure: while it is drawn, the error line and the sign-in or retry card the transcript drew for the same failure are not."
+  },
+  "marks": {
+    "ORBIT_ERROR": {
+      "word": "Orbit error",
+      "tone": "red",
+      "icon": "x"
+    },
+    "LIMIT_REACHED": {
+      "word": "Limit reached",
+      "tone": "grey",
+      "icon": "clock"
+    },
+    "PROVIDER_UNAVAILABLE": {
+      "word": "Provider unavailable",
+      "tone": "grey",
+      "icon": "clock"
+    },
+    "SIGN_IN_NEEDED": {
+      "word": "Sign-in needed",
+      "tone": "amber",
+      "icon": "hand"
+    },
+    "SETUP_NEEDED": {
+      "word": "Setup needed",
+      "tone": "amber",
+      "icon": "hand"
+    },
+    "MESSAGE_REFUSED": {
+      "word": "Message refused",
+      "tone": "amber",
+      "icon": "hand"
+    },
+    "CHECK_FAILED": {
+      "word": "Check failed",
+      "tone": "red",
+      "icon": "x"
+    },
+    "WAITING_FOR_PREREQUISITE": {
+      "word": "Waiting for prerequisite",
+      "tone": "grey",
+      "icon": "clock"
+    }
+  },
+  "classMarks": {
+    "HARNESS": "ORBIT_ERROR",
+    "PROVIDER_LIMIT": "LIMIT_REACHED",
+    "PROVIDER_UNAVAILABLE": "PROVIDER_UNAVAILABLE",
+    "AUTH": "SIGN_IN_NEEDED",
+    "SETUP": "SETUP_NEEDED",
+    "REQUEST": "MESSAGE_REFUSED",
+    "TASK_CHECK": "CHECK_FAILED",
+    "POLICY_GATE": "WAITING_FOR_PREREQUISITE"
+  },
+  "plainMarks": {
+    "FAILED": {
+      "word": "Failed",
+      "tone": "red",
+      "icon": "x"
+    },
+    "RETRYING": {
+      "word": "Retrying",
+      "tone": "grey",
+      "icon": "retry"
+    }
+  },
+  "cardIcons": {
+    "red": "filled circle with an x",
+    "amber": "filled warning triangle",
+    "grey": "filled clock"
+  },
+  "actions": {
+    "TRY_NOW": "Try now",
+    "TURN_OFF_AUTO_RETRY": "Turn off auto-retry",
+    "TRY_AGAIN": "Try again",
+    "CONTINUE": "Continue",
+    "CHAT_ABOUT_THIS": "Chat about this",
+    "AUTO_RETRY": "Auto-retry",
+    "SWITCH_ACCOUNT_OR_MODEL": "Switch account or model",
+    "RETRY_ON_MODEL": "Retry on {model}",
+    "OPEN_MACHINES_AND_MODELS": "Open Machines & models",
+    "OPEN_THE_RUNNER": "Open the runner",
+    "START_IT_AGAIN": "Start it again",
+    "EDIT_MESSAGE": "Edit message",
+    "SHOW_DETAILS": "Show details",
+    "VIEW_CHECK_OUTPUT": "View check output",
+    "OPEN_THE_PREREQUISITE": "Open the prerequisite"
+  },
+  "details": {
+    "summary": "Show details",
+    "code": "Code:",
+    "sessionId": "Session id:",
+    "copy": "Copy"
+  },
+  "codexStartupFailures": [
+    {
+      "error": "failed to initialize codex app-server: context deadline exceeded",
+      "code": "ENGINE_START_TIMEOUT"
+    },
+    {
+      "error": "failed to initialize codex app-server: {reason}",
+      "code": null
+    },
+    {
+      "error": "failed to spawn codex app-server: {reason}",
+      "code": null
+    }
+  ],
+  "cards": [
+    {
+      "name": "HARNESS, a retry armed",
+      "input": {
+        "reason": {
+          "class": "HARNESS",
+          "code": "ENGINE_START_TIMEOUT",
+          "said": null
+        },
+        "error": "failed to initialize codex app-server: context deadline exceeded",
+        "provider": "Claude",
+        "engine": "Claude Code",
+        "machine": "studio-mac",
+        "retrying": "in 28 sec"
+      },
+      "card": {
+        "title": "Orbit hit a problem",
+        "body": "This wasn't caused by your message or your task. Trying again in 28 sec.",
+        "tone": "grey",
+        "actions": [
+          "TRY_NOW",
+          "TURN_OFF_AUTO_RETRY"
+        ]
+      },
+      "alert": "Failed · Orbit hit a problem"
+    },
+    {
+      "name": "HARNESS, the retry due now",
+      "input": {
+        "reason": {
+          "class": "HARNESS",
+          "code": "ENGINE_START_TIMEOUT",
+          "said": null
+        },
+        "error": "failed to initialize codex app-server: context deadline exceeded",
+        "provider": "Claude",
+        "engine": "Claude Code",
+        "machine": "studio-mac",
+        "retrying": "now"
+      },
+      "card": {
+        "title": "Orbit hit a problem",
+        "body": "This wasn't caused by your message or your task. Trying again now.",
+        "tone": "grey",
+        "actions": [
+          "TRY_NOW",
+          "TURN_OFF_AUTO_RETRY"
+        ]
+      },
+      "alert": "Failed · Orbit hit a problem"
+    },
+    {
+      "name": "HARNESS, nothing had run",
+      "input": {
+        "reason": {
+          "class": "HARNESS",
+          "code": "ENGINE_START_TIMEOUT",
+          "said": null
+        },
+        "error": "failed to initialize codex app-server: context deadline exceeded",
+        "provider": "Claude",
+        "engine": "Claude Code",
+        "machine": "studio-mac",
+        "workRan": false
+      },
+      "card": {
+        "title": "Orbit hit a problem",
+        "body": "This wasn't caused by your message or your task. Nothing had run yet, so it's safe to try again.",
+        "tone": "red",
+        "actions": [
+          "TRY_AGAIN",
+          "CHAT_ABOUT_THIS"
+        ]
+      },
+      "alert": "Failed · Orbit hit a problem"
+    },
+    {
+      "name": "HARNESS, work had run",
+      "input": {
+        "reason": {
+          "class": "HARNESS",
+          "code": "ENGINE_EXITED",
+          "said": null
+        },
+        "error": "Engine process exited unexpectedly.",
+        "provider": "Claude",
+        "engine": "Claude Code",
+        "machine": "studio-mac",
+        "workRan": true
+      },
+      "card": {
+        "title": "Orbit hit a problem",
+        "body": "This wasn't caused by your message or your task. Some steps had already run. Continue picks up from there.",
+        "tone": "red",
+        "actions": [
+          "CONTINUE",
+          "CHAT_ABOUT_THIS"
+        ]
+      },
+      "alert": "Failed · Orbit hit a problem"
+    },
+    {
+      "name": "PROVIDER_LIMIT, the window and its reset known",
+      "input": {
+        "reason": {
+          "class": "PROVIDER_LIMIT",
+          "code": "USAGE_LIMIT",
+          "said": null
+        },
+        "error": "You've hit your limit · resets 6:20pm",
+        "provider": "Claude",
+        "engine": "Claude Code",
+        "machine": "studio-mac",
+        "account": "Studio",
+        "limit": "5-hour",
+        "resets": "at 6:20 PM"
+      },
+      "card": {
+        "title": "5-hour limit reached",
+        "body": "Studio's limit on Claude is used up. It resets at 6:20 PM.",
+        "tone": "grey",
+        "actions": [
+          "AUTO_RETRY",
+          "SWITCH_ACCOUNT_OR_MODEL"
+        ]
+      },
+      "alert": "Failed · 5-hour limit reached"
+    },
+    {
+      "name": "PROVIDER_LIMIT, a model’s own limit",
+      "input": {
+        "reason": {
+          "class": "PROVIDER_LIMIT",
+          "code": "USAGE_LIMIT",
+          "said": null
+        },
+        "error": "You've hit your Fable limit",
+        "provider": "Claude",
+        "engine": "Claude Code",
+        "machine": "studio-mac",
+        "account": "Studio",
+        "limit": "Fable"
+      },
+      "card": {
+        "title": "Fable limit reached",
+        "body": "Studio's limit on Claude is used up.",
+        "tone": "grey",
+        "actions": [
+          "AUTO_RETRY",
+          "SWITCH_ACCOUNT_OR_MODEL"
+        ]
+      },
+      "alert": "Failed · Fable limit reached"
+    },
+    {
+      "name": "PROVIDER_LIMIT, nothing known",
+      "input": {
+        "reason": {
+          "class": "PROVIDER_LIMIT",
+          "code": "USAGE_LIMIT",
+          "said": null
+        }
+      },
+      "card": {
+        "title": "Usage limit reached",
+        "body": "The limit on the provider is used up.",
+        "tone": "grey",
+        "actions": [
+          "AUTO_RETRY",
+          "SWITCH_ACCOUNT_OR_MODEL"
+        ]
+      },
+      "alert": "Failed · Usage limit reached"
+    },
+    {
+      "name": "PROVIDER_UNAVAILABLE",
+      "input": {
+        "reason": {
+          "class": "PROVIDER_UNAVAILABLE",
+          "code": "CAPACITY",
+          "said": null
+        },
+        "error": "API Error: 529 Overloaded",
+        "provider": "Claude",
+        "engine": "Claude Code",
+        "machine": "studio-mac"
+      },
+      "card": {
+        "title": "Provider unavailable",
+        "body": "Claude couldn't answer. Your message didn't cause this.",
+        "tone": "grey",
+        "actions": [
+          "AUTO_RETRY",
+          "RETRY_ON_MODEL"
+        ]
+      },
+      "alert": "Failed · Provider unavailable"
+    },
+    {
+      "name": "AUTH, the sign-in refused",
+      "input": {
+        "reason": {
+          "class": "AUTH",
+          "code": "CREDENTIAL_REFUSED",
+          "said": null
+        },
+        "error": "Authentication failed.",
+        "provider": "Claude",
+        "engine": "Claude Code",
+        "machine": "studio-mac"
+      },
+      "card": {
+        "title": "Sign in to Claude Code",
+        "body": "studio-mac's Claude Code sign-in was refused. Sign in again, then retry.",
+        "tone": "amber",
+        "actions": [
+          "OPEN_MACHINES_AND_MODELS",
+          "TRY_AGAIN"
+        ]
+      },
+      "alert": "Failed · Sign in to Claude Code"
+    },
+    {
+      "name": "AUTH, a configured key refused",
+      "input": {
+        "reason": {
+          "class": "AUTH",
+          "code": "CREDENTIAL_REFUSED",
+          "said": null
+        },
+        "error": "401 invalid api key",
+        "provider": "Youdao",
+        "engine": "OpenCode",
+        "machine": "studio-mac",
+        "apiKey": true
+      },
+      "card": {
+        "title": "Youdao account needs attention",
+        "body": "Fix it in your Youdao account, then retry.",
+        "tone": "amber",
+        "actions": [
+          "OPEN_MACHINES_AND_MODELS",
+          "TRY_AGAIN"
+        ]
+      },
+      "alert": "Failed · Youdao account needs attention"
+    },
+    {
+      "name": "AUTH, the account needs action",
+      "input": {
+        "reason": {
+          "class": "AUTH",
+          "code": "ACCOUNT_ACTION_REQUIRED",
+          "said": "Credit balance is too low"
+        },
+        "error": "Credit balance is too low",
+        "provider": "Claude",
+        "engine": "Claude Code",
+        "machine": "studio-mac"
+      },
+      "card": {
+        "title": "Claude account needs attention",
+        "body": "Claude said: \"Credit balance is too low\". Fix it in your Claude account, then retry.",
+        "tone": "amber",
+        "actions": [
+          "OPEN_MACHINES_AND_MODELS",
+          "TRY_AGAIN"
+        ]
+      },
+      "alert": "Failed · Claude account needs attention"
+    },
+    {
+      "name": "AUTH, access denied with no words kept",
+      "input": {
+        "reason": {
+          "class": "AUTH",
+          "code": "ACCESS_DENIED",
+          "said": null
+        },
+        "error": "403",
+        "provider": "Claude",
+        "engine": "Claude Code",
+        "machine": "studio-mac"
+      },
+      "card": {
+        "title": "Claude account needs attention",
+        "body": "Fix it in your Claude account, then retry.",
+        "tone": "amber",
+        "actions": [
+          "OPEN_MACHINES_AND_MODELS",
+          "TRY_AGAIN"
+        ]
+      },
+      "alert": "Failed · Claude account needs attention"
+    },
+    {
+      "name": "SETUP, machine unknown",
+      "input": {
+        "reason": {
+          "class": "SETUP",
+          "code": "ENGINE_NOT_INSTALLED",
+          "said": null
+        },
+        "error": "x"
+      },
+      "card": {
+        "title": "This runner isn't ready for this run",
+        "body": "The engine isn’t installed on this runner",
+        "tone": "amber",
+        "actions": [
+          "OPEN_THE_RUNNER",
+          "START_IT_AGAIN"
+        ]
+      },
+      "alert": "Failed · This runner isn't ready for this run"
+    },
+    {
+      "name": "SETUP, ENGINE_NOT_INSTALLED",
+      "input": {
+        "reason": {
+          "class": "SETUP",
+          "code": "ENGINE_NOT_INSTALLED",
+          "said": null
+        },
+        "error": "raw words",
+        "provider": "Claude",
+        "engine": "Claude Code",
+        "machine": "studio-mac"
+      },
+      "card": {
+        "title": "studio-mac isn't ready for this run",
+        "body": "Claude Code isn’t installed on studio-mac",
+        "tone": "amber",
+        "actions": [
+          "OPEN_THE_RUNNER",
+          "START_IT_AGAIN"
+        ]
+      },
+      "alert": "Failed · studio-mac isn't ready for this run"
+    },
+    {
+      "name": "SETUP, RUNNER_TOO_OLD",
+      "input": {
+        "reason": {
+          "class": "SETUP",
+          "code": "RUNNER_TOO_OLD",
+          "said": null
+        },
+        "error": "raw words",
+        "provider": "Claude",
+        "engine": "Claude Code",
+        "machine": "studio-mac"
+      },
+      "card": {
+        "title": "studio-mac isn't ready for this run",
+        "body": "Waiting for a newer runner",
+        "tone": "amber",
+        "actions": [
+          "OPEN_THE_RUNNER",
+          "START_IT_AGAIN"
+        ]
+      },
+      "alert": "Failed · studio-mac isn't ready for this run"
+    },
+    {
+      "name": "SETUP, WORK_DIR_UNUSABLE",
+      "input": {
+        "reason": {
+          "class": "SETUP",
+          "code": "WORK_DIR_UNUSABLE",
+          "said": null
+        },
+        "error": "raw words",
+        "provider": "Claude",
+        "engine": "Claude Code",
+        "machine": "studio-mac"
+      },
+      "card": {
+        "title": "studio-mac isn't ready for this run",
+        "body": "The working directory on studio-mac can’t be used",
+        "tone": "amber",
+        "actions": [
+          "OPEN_THE_RUNNER",
+          "START_IT_AGAIN"
+        ]
+      },
+      "alert": "Failed · studio-mac isn't ready for this run"
+    },
+    {
+      "name": "SETUP, CHECK_TOOL_MISSING",
+      "input": {
+        "reason": {
+          "class": "SETUP",
+          "code": "CHECK_TOOL_MISSING",
+          "said": null
+        },
+        "error": "raw words",
+        "provider": "Claude",
+        "engine": "Claude Code",
+        "machine": "studio-mac"
+      },
+      "card": {
+        "title": "studio-mac isn't ready for this run",
+        "body": "The task’s check needs a tool that isn’t installed on studio-mac",
+        "tone": "amber",
+        "actions": [
+          "OPEN_THE_RUNNER",
+          "START_IT_AGAIN"
+        ]
+      },
+      "alert": "Failed · studio-mac isn't ready for this run"
+    },
+    {
+      "name": "SETUP, PROJECT_CODEBASE_UNBOUND",
+      "input": {
+        "reason": {
+          "class": "SETUP",
+          "code": "PROJECT_CODEBASE_UNBOUND",
+          "said": null
+        },
+        "error": "raw words",
+        "provider": "Claude",
+        "engine": "Claude Code",
+        "machine": "studio-mac"
+      },
+      "card": {
+        "title": "studio-mac isn't ready for this run",
+        "body": "This project has no repository bound to it, so there is nothing to start from.",
+        "tone": "amber",
+        "actions": [
+          "OPEN_THE_RUNNER",
+          "START_IT_AGAIN"
+        ]
+      },
+      "alert": "Failed · studio-mac isn't ready for this run"
+    },
+    {
+      "name": "SETUP, BASE_REPO_MISMATCH",
+      "input": {
+        "reason": {
+          "class": "SETUP",
+          "code": "BASE_REPO_MISMATCH",
+          "said": null
+        },
+        "error": "raw words",
+        "provider": "Claude",
+        "engine": "Claude Code",
+        "machine": "studio-mac"
+      },
+      "card": {
+        "title": "studio-mac isn't ready for this run",
+        "body": "The workspace this run belongs to is not the repository this project starts from.",
+        "tone": "amber",
+        "actions": [
+          "OPEN_THE_RUNNER",
+          "START_IT_AGAIN"
+        ]
+      },
+      "alert": "Failed · studio-mac isn't ready for this run"
+    },
+    {
+      "name": "SETUP, SOURCE_AUTHORITY_UNREACHABLE",
+      "input": {
+        "reason": {
+          "class": "SETUP",
+          "code": "SOURCE_AUTHORITY_UNREACHABLE",
+          "said": null
+        },
+        "error": "raw words",
+        "provider": "Claude",
+        "engine": "Claude Code",
+        "machine": "studio-mac"
+      },
+      "card": {
+        "title": "studio-mac isn't ready for this run",
+        "body": "The runner could not reach the repository this ref lives in.",
+        "tone": "amber",
+        "actions": [
+          "OPEN_THE_RUNNER",
+          "START_IT_AGAIN"
+        ]
+      },
+      "alert": "Failed · studio-mac isn't ready for this run"
+    },
+    {
+      "name": "SETUP, SOURCE_REMOTE_MISSING",
+      "input": {
+        "reason": {
+          "class": "SETUP",
+          "code": "SOURCE_REMOTE_MISSING",
+          "said": null
+        },
+        "error": "raw words",
+        "provider": "Claude",
+        "engine": "Claude Code",
+        "machine": "studio-mac"
+      },
+      "card": {
+        "title": "studio-mac isn't ready for this run",
+        "body": "The checkout on this machine does not have the git remote this project reads from.",
+        "tone": "amber",
+        "actions": [
+          "OPEN_THE_RUNNER",
+          "START_IT_AGAIN"
+        ]
+      },
+      "alert": "Failed · studio-mac isn't ready for this run"
+    },
+    {
+      "name": "SETUP, BASE_REF_NOT_FOUND",
+      "input": {
+        "reason": {
+          "class": "SETUP",
+          "code": "BASE_REF_NOT_FOUND",
+          "said": null
+        },
+        "error": "raw words",
+        "provider": "Claude",
+        "engine": "Claude Code",
+        "machine": "studio-mac"
+      },
+      "card": {
+        "title": "studio-mac isn't ready for this run",
+        "body": "Its baseline is a branch that doesn’t exist yet — this project’s integration line has not been created.",
+        "tone": "amber",
+        "actions": [
+          "OPEN_THE_RUNNER",
+          "START_IT_AGAIN"
+        ]
+      },
+      "alert": "Failed · studio-mac isn't ready for this run"
+    },
+    {
+      "name": "SETUP, BASE_SHA_UNAVAILABLE",
+      "input": {
+        "reason": {
+          "class": "SETUP",
+          "code": "BASE_SHA_UNAVAILABLE",
+          "said": null
+        },
+        "error": "raw words",
+        "provider": "Claude",
+        "engine": "Claude Code",
+        "machine": "studio-mac"
+      },
+      "card": {
+        "title": "studio-mac isn't ready for this run",
+        "body": "The commit this run was pinned to is missing from the runner’s repository.",
+        "tone": "amber",
+        "actions": [
+          "OPEN_THE_RUNNER",
+          "START_IT_AGAIN"
+        ]
+      },
+      "alert": "Failed · studio-mac isn't ready for this run"
+    },
+    {
+      "name": "SETUP, WORKTREE_REQUIRED",
+      "input": {
+        "reason": {
+          "class": "SETUP",
+          "code": "WORKTREE_REQUIRED",
+          "said": null
+        },
+        "error": "raw words",
+        "provider": "Claude",
+        "engine": "Claude Code",
+        "machine": "studio-mac"
+      },
+      "card": {
+        "title": "studio-mac isn't ready for this run",
+        "body": "The runner could not create an isolated worktree on the pinned commit.",
+        "tone": "amber",
+        "actions": [
+          "OPEN_THE_RUNNER",
+          "START_IT_AGAIN"
+        ]
+      },
+      "alert": "Failed · studio-mac isn't ready for this run"
+    },
+    {
+      "name": "SETUP, SOURCE_PROTOCOL_UNSUPPORTED",
+      "input": {
+        "reason": {
+          "class": "SETUP",
+          "code": "SOURCE_PROTOCOL_UNSUPPORTED",
+          "said": null
+        },
+        "error": "raw words",
+        "provider": "Claude",
+        "engine": "Claude Code",
+        "machine": "studio-mac"
+      },
+      "card": {
+        "title": "studio-mac isn't ready for this run",
+        "body": "This runner is too old to start from a pinned project commit.",
+        "tone": "amber",
+        "actions": [
+          "OPEN_THE_RUNNER",
+          "START_IT_AGAIN"
+        ]
+      },
+      "alert": "Failed · studio-mac isn't ready for this run"
+    },
+    {
+      "name": "SETUP, SOURCE_PIN_IMMUTABLE",
+      "input": {
+        "reason": {
+          "class": "SETUP",
+          "code": "SOURCE_PIN_IMMUTABLE",
+          "said": null
+        },
+        "error": "raw words",
+        "provider": "Claude",
+        "engine": "Claude Code",
+        "machine": "studio-mac"
+      },
+      "card": {
+        "title": "studio-mac isn't ready for this run",
+        "body": "That baseline is closed to a second resolution, so this run cannot be restarted.",
+        "tone": "amber",
+        "actions": [
+          "OPEN_THE_RUNNER",
+          "START_IT_AGAIN"
+        ]
+      },
+      "alert": "Failed · studio-mac isn't ready for this run"
+    },
+    {
+      "name": "SETUP, CODEBASE_AUTHORITY_INVALID",
+      "input": {
+        "reason": {
+          "class": "SETUP",
+          "code": "CODEBASE_AUTHORITY_INVALID",
+          "said": null
+        },
+        "error": "raw words",
+        "provider": "Claude",
+        "engine": "Claude Code",
+        "machine": "studio-mac"
+      },
+      "card": {
+        "title": "studio-mac isn't ready for this run",
+        "body": "This project’s repository binding is not valid.",
+        "tone": "amber",
+        "actions": [
+          "OPEN_THE_RUNNER",
+          "START_IT_AGAIN"
+        ]
+      },
+      "alert": "Failed · studio-mac isn't ready for this run"
+    },
+    {
+      "name": "SETUP, FORK_SOURCE_NOT_REACHABLE",
+      "input": {
+        "reason": {
+          "class": "SETUP",
+          "code": "FORK_SOURCE_NOT_REACHABLE",
+          "said": null
+        },
+        "error": "raw words",
+        "provider": "Claude",
+        "engine": "Claude Code",
+        "machine": "studio-mac"
+      },
+      "card": {
+        "title": "studio-mac isn't ready for this run",
+        "body": "This task starts from a session’s snapshot, which exists only on that session’s machine.",
+        "tone": "amber",
+        "actions": [
+          "OPEN_THE_RUNNER",
+          "START_IT_AGAIN"
+        ]
+      },
+      "alert": "Failed · studio-mac isn't ready for this run"
+    },
+    {
+      "name": "SETUP, a code this build does not know",
+      "input": {
+        "reason": {
+          "class": "SETUP",
+          "code": "SOMETHING_NEWER",
+          "said": null
+        },
+        "error": "the runner’s own words\nand more",
+        "provider": "Claude",
+        "engine": "Claude Code",
+        "machine": "studio-mac"
+      },
+      "card": {
+        "title": "studio-mac isn't ready for this run",
+        "body": "the runner’s own words",
+        "tone": "amber",
+        "actions": [
+          "OPEN_THE_RUNNER",
+          "START_IT_AGAIN"
+        ]
+      },
+      "alert": "Failed · studio-mac isn't ready for this run"
+    },
+    {
+      "name": "REQUEST",
+      "input": {
+        "reason": {
+          "class": "REQUEST",
+          "code": "REQUEST_REFUSED",
+          "said": null
+        },
+        "error": "The request was refused.",
+        "provider": "Claude",
+        "engine": "Claude Code",
+        "machine": "studio-mac"
+      },
+      "card": {
+        "title": "Claude refused this message",
+        "body": "Sending it again will get the same answer. Change the message and send it.",
+        "tone": "amber",
+        "actions": [
+          "EDIT_MESSAGE",
+          "SHOW_DETAILS"
+        ]
+      },
+      "alert": "Failed · Claude refused this message"
+    },
+    {
+      "name": "TASK_CHECK",
+      "input": {
+        "reason": {
+          "class": "TASK_CHECK",
+          "code": "CHECK_MISMATCH",
+          "said": null
+        },
+        "error": "acceptance command exited 1; expected 0",
+        "provider": "Claude",
+        "engine": "Claude Code",
+        "machine": "studio-mac"
+      },
+      "card": {
+        "title": "The task's check failed",
+        "body": "The command exited with 1. The task expects 0.",
+        "tone": "red",
+        "actions": [
+          "VIEW_CHECK_OUTPUT",
+          "START_IT_AGAIN"
+        ]
+      },
+      "alert": "Failed · The task's check failed"
+    },
+    {
+      "name": "TASK_CHECK, no exit codes in the error",
+      "input": {
+        "reason": {
+          "class": "TASK_CHECK",
+          "code": "CHECK_MISMATCH",
+          "said": null
+        },
+        "error": "?",
+        "provider": "Claude",
+        "engine": "Claude Code",
+        "machine": "studio-mac"
+      },
+      "card": {
+        "title": "The task's check failed",
+        "body": "The command didn't exit the way the task expects.",
+        "tone": "red",
+        "actions": [
+          "VIEW_CHECK_OUTPUT",
+          "START_IT_AGAIN"
+        ]
+      },
+      "alert": "Failed · The task's check failed"
+    },
+    {
+      "name": "POLICY_GATE",
+      "input": {
+        "reason": {
+          "class": "POLICY_GATE",
+          "code": "DEPENDENCY_BASE_NOT_LANDED",
+          "said": null
+        },
+        "error": "DEPENDENCY_BASE_NOT_LANDED: missing",
+        "provider": "Claude",
+        "engine": "Claude Code",
+        "machine": "studio-mac",
+        "branch": "refs/heads/project/release"
+      },
+      "card": {
+        "title": "Waiting for a prerequisite",
+        "body": "project/release doesn't have the work this task depends on yet. Orbit stopped the run before it started.",
+        "tone": "grey",
+        "actions": [
+          "OPEN_THE_PREREQUISITE",
+          "CHAT_ABOUT_THIS"
+        ]
+      },
+      "alert": null
+    },
+    {
+      "name": "POLICY_GATE, a fork in a project with its own line",
+      "input": {
+        "reason": {
+          "class": "POLICY_GATE",
+          "code": "FORK_IN_BOUND_PROJECT",
+          "said": null
+        },
+        "error": "FORK_IN_BOUND_PROJECT: no",
+        "provider": "Claude",
+        "engine": "Claude Code",
+        "machine": "studio-mac"
+      },
+      "card": {
+        "title": "Waiting for a prerequisite",
+        "body": "This project starts every task from its own line, so a task cannot start from a session’s snapshot here.",
+        "tone": "grey",
+        "actions": [
+          "OPEN_THE_PREREQUISITE",
+          "CHAT_ABOUT_THIS"
+        ]
+      },
+      "alert": null
+    },
+    {
+      "name": "no class",
+      "input": {
+        "reason": {
+          "class": null,
+          "code": "UNCLASSIFIED",
+          "said": null
+        },
+        "error": "The engine exited unexpectedly.\nstack",
+        "provider": "Claude",
+        "engine": "Claude Code",
+        "machine": "studio-mac"
+      },
+      "card": {
+        "title": "This run failed",
+        "body": "The engine exited unexpectedly.",
+        "tone": "red",
+        "actions": [
+          "TRY_AGAIN",
+          "CHAT_ABOUT_THIS"
+        ]
+      },
+      "alert": "This run failed"
+    },
+    {
+      "name": "no class, a retry armed",
+      "input": {
+        "reason": {
+          "class": null,
+          "code": "UNCLASSIFIED",
+          "said": null
+        },
+        "error": "The engine exited unexpectedly.",
+        "provider": "Claude",
+        "engine": "Claude Code",
+        "machine": "studio-mac",
+        "retrying": "in 28 sec"
+      },
+      "card": {
+        "title": "This run failed",
+        "body": "The engine exited unexpectedly. Trying again in 28 sec.",
+        "tone": "grey",
+        "actions": [
+          "TRY_NOW",
+          "TURN_OFF_AUTO_RETRY"
+        ]
+      },
+      "alert": "This run failed"
+    },
+    {
+      "name": "a class this build does not know",
+      "input": {
+        "reason": {
+          "class": "SOMETHING_NEWER",
+          "code": "X",
+          "said": null
+        },
+        "error": "The engine exited unexpectedly.",
+        "provider": "Claude",
+        "engine": "Claude Code",
+        "machine": "studio-mac"
+      },
+      "card": {
+        "title": "This run failed",
+        "body": "The engine exited unexpectedly.",
+        "tone": "red",
+        "actions": [
+          "TRY_AGAIN",
+          "CHAT_ABOUT_THIS"
+        ]
+      },
+      "alert": "This run failed"
+    },
+    {
+      "name": "an older server: no reason",
+      "input": {
+        "reason": null,
+        "error": "The engine exited unexpectedly.",
+        "provider": "Claude",
+        "engine": "Claude Code",
+        "machine": "studio-mac"
+      },
+      "card": {
+        "title": "This run failed",
+        "body": "The engine exited unexpectedly.",
+        "tone": "red",
+        "actions": [
+          "TRY_AGAIN",
+          "CHAT_ABOUT_THIS"
+        ]
+      },
+      "alert": "This run failed"
+    },
+    {
+      "name": "an older server: no reason and no error",
+      "input": {
+        "reason": null
+      },
+      "card": {
+        "title": "This run failed",
+        "body": "No reason was recorded.",
+        "tone": "red",
+        "actions": [
+          "TRY_AGAIN",
+          "CHAT_ABOUT_THIS"
+        ]
+      },
+      "alert": "This run failed"
+    }
+  ]
+}
