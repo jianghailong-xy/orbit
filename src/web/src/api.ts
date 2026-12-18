@@ -566,8 +566,9 @@ export const listAccountSandboxesPage = (params?: {
 export const sandboxHistory = (id: string): Promise<SandboxEventView[]> =>
   api<SandboxEventView[]>(`/sandboxes/${encodeURIComponent(id)}/history`);
 
-/** The account's core-hours, per calendar month and per sandbox (§9). */
-export const sandboxUsage = (): Promise<SandboxUsageView> => api<SandboxUsageView>('/sandboxes/usage');
+/** The account's core-hours, per calendar month, per day and per sandbox (§9): days and months in this browser's time zone. */
+export const sandboxUsage = (): Promise<SandboxUsageView> =>
+  api<SandboxUsageView>(`/sandboxes/usage?tz=${encodeURIComponent(Intl.DateTimeFormat().resolvedOptions().timeZone)}`);
 
 /** The session's SubAgent runs, oldest first: what each `delegate` block shows beside its call. */
 export const getSessionSubagents = (id: string): Promise<SubagentRunView[]> =>

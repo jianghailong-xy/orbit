@@ -4023,9 +4023,7 @@ func bgToolDescriptors(obj func(map[string]interface{}, ...string) map[string]in
 				" accepts a message mid-turn; new output and silence always wait for your next turn. Whether a job" +
 				" may start follows this session's permission mode: Plan and Don't Ask refuse it, Default and Accept" +
 				" Edits show the owner a card first, in which case this may answer that the job is waiting for them" +
-				" (status waiting_for_owner), Bypass starts it, and Auto starts it — except on Pi," +
-				" where Auto starts a routine command and puts anything else to the" +
-				" owner on a card.",
+				" (status waiting_for_owner), and Bypass and Auto start it.",
 			"inputSchema": obj(map[string]interface{}{
 				"command": map[string]interface{}{
 					"type":        "string",

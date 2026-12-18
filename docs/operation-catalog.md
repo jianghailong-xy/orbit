@@ -1,7 +1,7 @@
 # Orbit operation catalogue v1.13.0
 
 > Generated from `src/runner-go/operation_catalog.go` — do not edit by hand.
-> Content hash: `856725f31161c611358e18342014d74a6a9f9404529155ff16f4e38245ba06b7`.
+> Content hash: `e5ee2c686a02d91a4a5365e064f755f10bc80643daff95697ba5f27a836cae8b`.
 
 Every operation an Orbit agent can call is declared once in the operation catalogue. This table is that catalogue rendered for a person: `orbit capabilities --json` and the MCP `tools/list` payload are its two machine surfaces, and the leaf `--help` texts are held to it by tests. `MCP` and `CLI` say how each surface reaches the operation — `always`, an `orchestration` grant, an engine `permission_prompt` bridge, `session`-only, `headless`-only, or a `watch_switch`/`wiki_switch` — and `absent` when that surface deliberately has no door. Gates that must hold together are joined with `+` (for example `orchestration+watch_switch`). `Idempotency` is `read` (safe to repeat), `caller_key` (retry with the same key), `server_key` (a redelivered turn deduplicates) or `none` (re-read before retrying). `Plan` is what a session in Plan mode gets: the call `runs`, is `refused` with what to do instead, or its `own_gate` decides; the per-engine matrix is docs/permission-matrix.md.
 
@@ -104,6 +104,7 @@ Every operation an Orbit agent can call is declared once in the operation catalo
 | `provider_create` | provider | high | yes | card (`orbit_provider_create`) | no | none | refused | always | always — `orbit provider create` | Add a credential provider. |
 | `provider_delete` | provider | high | yes | card (`orbit_provider_delete`) | yes | none | refused | always | always — `orbit provider delete` | Delete a credential provider. |
 | `provider_list` | provider | low | no | none | no | read | runs | always | always — `orbit provider list` | See the credential providers and the engines each can run. |
+| `provider_test` | provider | low | no | none | no | read | runs | always | always — `orbit provider test` | Test one of the owner's own keys with the key it holds, without changing it. |
 | `provider_update` | provider | high | yes | card (`orbit_provider_update`) | no | none | refused | always | always — `orbit provider update` | Change a credential provider. |
 | `request_owner_action` | owner | high | yes | owner | no | none | runs | always | session — `orbit owner-request` | Ask the account owner to perform a consequential action. |
 | `runner_delete` | runner | high | yes | card (`orbit_runner_delete`) | yes | none | refused | orchestration | orchestration — `orbit runner delete` | Delete a runner and the agents bound to it. |

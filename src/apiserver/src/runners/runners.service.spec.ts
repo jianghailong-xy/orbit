@@ -290,3 +290,47 @@ test('runner status sets betaHeld on a held self-managed runner and omits it on 
     assert.equal('betaHeld' in r, false, `${r.id} should not be betaHeld when Beta updates is on`);
   }
 });
+
+test('listRunners and getRunner omit drainWaiting on an offline runner even if its last heartbeat said draining', async () => {
+  const now = new Date();
+  const stale = new Date(Date.now() - 10 * 60_000);
+  const rows = [
+    { id: 'online-draining', status: 'ONLINE', lastHeartbeatAt: now, heartbeatDraining: true, selfUpdate: null },
+    { id: 'stale-draining', status: 'ONLINE', lastHeartbeatAt: stale, heartbeatDraining: true, selfUpdate: null },
+    { id: 'signed-off-draining', status: 'OFFLINE', lastHeartbeatAt: now, heartbeatDraining: true, selfUpdate: null },
+  ];
+  const queriedDrainIds: string[][] = [];
+  const prisma = {
+    runner: {
+      findMany: async ({ where }: { where: { ownerId: string; id?: string } }) =>
+        rows.filter(({ id }) => !where.id || id === where.id),
+    },
+    session: {
+      groupBy: async () => [],
+      findMany: async () => [],
+    },
+    workspace: {
+      findMany: async () => [],
+    },
+    $queryRaw: async (query: { strings?: readonly string[]; values?: unknown[] }) => {
+      const sql = query?.strings?.join('') ?? '';
+      if (sql.includes('conversation_turn') && Array.isArray(query?.values?.[0])) {
+        const ids = query.values[0] as string[];
+        queriedDrainIds.push(ids);
+        return ids.map((runnerId) => ({ runnerId, sessions: 1, messages: 0 }));
+      }
+      return [];
+    },
+  } as unknown as PrismaService;
+  const service = new RunnersService(prisma);
+
+  const listed = await service.listRunners('owner-1');
+  const byId = Object.fromEntries(listed.map((r) => [r.id, r.drainWaiting ?? null]));
+  assert.deepEqual(byId, {
+    'online-draining': { sessions: 1, messages: 0, stopping: true },
+    'stale-draining': null,
+    'signed-off-draining': null,
+  });
+  assert.deepEqual(queriedDrainIds, [['online-draining']]);
+  assert.equal((await service.getRunner('owner-1', 'stale-draining')).drainWaiting, undefined);
+});

@@ -15,6 +15,7 @@ import {
   WIKI_USE_FOLDER,
   WIKI_USE_FOLDER_NOTE,
   WIKI_USE_FOLDER_TITLE,
+  wikiPageRunNow,
   wikiRepoCard,
   wikiRunNow,
   type WikiRepoCard,
@@ -45,6 +46,22 @@ describe('the maintenance card says the fixture’s words for every case', () =>
   it.each(shared.cases.map((one) => [one.name, one] as const))('%s', (_name, one) => {
     expect(wikiRepoCard(one.health, Date.parse(shared.now))).toEqual(one.card);
     expect(wikiRunNow(one.health, Date.parse(shared.now))).toEqual(one.runNow);
+  });
+
+  it('offers Run now on the Wiki page whenever maintenance is on, off with the card’s reason', () => {
+    for (const one of shared.cases) {
+      const page = wikiPageRunNow(one.health);
+      if (!one.health.maintenance.enabled) expect(page, one.name).toBeNull();
+      else {
+        const blocked = one.health.maintenance.running ? WIKI_RUN_UNDER_WAY : one.health.maintenance.dailyLimitReached ? WIKI_DAILY_LIMIT_HIT : null;
+        expect(page, one.name).toEqual({ canRun: blocked === null, blocked });
+      }
+    }
+  });
+
+  it('offers no Run now on the Wiki page for a health that says nothing of maintenance', () => {
+    expect(wikiPageRunNow({ maintenance: null } as unknown as Pick<WikiSpaceHealth, 'maintenance'>)).toBeNull();
+    expect(wikiRepoCard({ maintenance: null, repo: null } as unknown as WikiSpaceHealth, Date.now())).toBeNull();
   });
 
   it('names its buttons and its confirmation in the fixture’s words', () => {

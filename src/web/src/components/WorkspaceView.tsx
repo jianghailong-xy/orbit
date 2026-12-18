@@ -1692,6 +1692,7 @@ export const sessionLine = (
   watching?: SessionWatching | null,
   recaps = true,
   machine?: string | null,
+  managedOfflineLabel?: string | null,
 ): SessionLine => {
   // `sessionReadingState`, not the run's own status: a refused SOURCE is over (SR34) and its row
   // wears what a dead run wears, rather than the Starting line the wait would otherwise draw.
@@ -1755,7 +1756,7 @@ export const sessionLine = (
     // workspace-disk-low-mark, S2). So does a paused account: only the owner can switch or resume it.
     const owners =
       !held && (isRunnerUpdating(s) || s.queuedReason === 'disk_below_floor' || sessionHoldReasonOf(s) === 'ACCOUNT_PAUSED');
-    return { text: held ?? holdWord(s) ?? queuedLabel(s), tone: owners ? 'warning' : 'queued' };
+    return { text: held ?? holdWord(s) ?? queuedLabel(s, managedOfflineLabel), tone: owners ? 'warning' : 'queued' };
   }
   // Parked (AWAITING_INPUT) but still doing background work — a sub-workspace and/or background
   // shells that outlive the turn — so it doesn't read as idle. A spawned sub-workspace parks the
@@ -1790,7 +1791,7 @@ export const sessionLine = (
   if (parked) return { text: `${parked.text}…`, tone: 'background' };
   // Nothing to preview at all (a run that died before even its user turn was recorded, or an older
   // row from before the server kept the pending message): say what happened rather than nothing.
-  return { text: statusLabel(s), tone: 'preview' };
+  return { text: statusLabel(s, undefined, machine, managedOfflineLabel), tone: 'preview' };
 };
 
 // Whether a conversation is at rest for its Recap card (SessionRecapCard): nothing it is doing or
@@ -2171,6 +2172,7 @@ const SessionEntryRow = memo(function SessionEntryRow({
   dropTargets,
   recaps,
   machine,
+  managedOfflineLabel,
   hoverTipOpen,
   picked,
   rows,
@@ -2195,6 +2197,8 @@ const SessionEntryRow = memo(function SessionEntryRow({
   dropTargets: boolean;
   recaps: boolean;
   machine: string | null;
+  /** The account's managed runner state label when it is not up (e.g. Waking up…), in place of Runner offline. */
+  managedOfflineLabel?: string | null;
   hoverTipOpen: boolean | undefined;
   /** How many rows are picked when this is one of them, else 0. */
   picked: number;
@@ -2222,7 +2226,7 @@ const SessionEntryRow = memo(function SessionEntryRow({
   // merged row for both status surfaces so the banner and its list warning point at
   // the same canonical obligation during that refresh gap.
   const watching: SessionWatching | null = watchingWord != null ? { word: watchingWord, line: watchingLine ?? '' } : null;
-  const ownLine = sessionLine(actionSession, openable, watching, recaps, machine);
+  const ownLine = sessionLine(actionSession, openable, watching, recaps, machine, managedOfflineLabel);
   // A task session fixing its own failed landing says so on the project's page (web a ③).
   const line = fixing
     ? { ...ownLine, text: LANDING_FIX_COPY.SESSION_ROW_LINE, tone: 'preview' as const, hint: LANDING_FIX_COPY.SESSION_ROW_LINE }
@@ -2333,7 +2337,7 @@ const SessionEntryRow = memo(function SessionEntryRow({
       }}
     >
       <span className="session-icon">
-        <StatusIcon session={actionSession} watching={watching?.word} machine={machine} />
+        <StatusIcon session={actionSession} watching={watching?.word} machine={machine} managedOfflineLabel={managedOfflineLabel} />
       </span>
       <div className="session-main">
         {renaming ? (
@@ -2573,7 +2577,12 @@ function sectionItems(sections: readonly ListSection[], page: boolean): ColumnIt
 //
 // `machine`, where the caller knows it, is the runner the session runs on: a session held for the
 // Claude region reads 'Anthropic unavailable on {machine}' in place of its queue word.
-export function statusLabel(session: any, watching?: string | null, machine?: string | null): string {
+export function statusLabel(
+  session: any,
+  watching?: string | null,
+  machine?: string | null,
+  managedOfflineLabel?: string | null,
+): string {
   // The state word is `phase` alone wherever the server sends the facts (lib/sessionDisplay); the marks beside it
   // are drawn by the caller. What follows is the reading for an older control plane, unchanged.
   const shown = sessionDisplayState(session);
@@ -2605,7 +2614,7 @@ export function statusLabel(session: any, watching?: string | null, machine?: st
   }
   if (state === 'INTERRUPTED') return 'Interrupted';
   if (state === 'ENDED') return 'Ended';
-  return claudeRegionHeldWords(session, machine) ?? holdWord(session) ?? queuedLabel(session); // PENDING
+  return claudeRegionHeldWords(session, machine) ?? holdWord(session) ?? queuedLabel(session, managedOfflineLabel); // PENDING
 }
 
 // What a failed session's glyph says — StatusIcon's FAILED tooltips, word for word: the error
@@ -2747,7 +2756,17 @@ function RunningStatusIcon() {
 //
 // `watching` is the word for the live watches that will resume this session (`statusLabel`'s), and
 // absent wherever a caller holds no watches.
-export function StatusIcon({ session, watching, machine }: { session: any; watching?: string | null; machine?: string | null }) {
+export function StatusIcon({
+  session,
+  watching,
+  machine,
+  managedOfflineLabel,
+}: {
+  session: any;
+  watching?: string | null;
+  machine?: string | null;
+  managedOfflineLabel?: string | null;
+}) {
   // With the facts, one of three icons from `phase` (lib/sessionDisplay); the marks are drawn after the row's line.
   const shown = sessionDisplayState(session);
   if (shown) return <SessionStateGlyph state={shown} />;
@@ -2867,7 +2886,7 @@ export function StatusIcon({ session, watching, machine }: { session: any; watch
     );
   // PENDING — waiting for an active turn slot, or held for the Claude region, as the row says.
   return (
-    <Tooltip content={claudeRegionHeldWords(session, machine) ?? holdWord(session) ?? queuedTitle(session)}>
+    <Tooltip content={claudeRegionHeldWords(session, machine) ?? holdWord(session) ?? queuedTitle(session, managedOfflineLabel)}>
       <ClockCircleOutlined style={{ color: 'var(--scrollbar-hover)', fontSize }} />
     </Tooltip>
   );
@@ -4263,6 +4282,9 @@ export function WorkspaceView({
     else ids.delete(folderId);
     writeOpenFolders(scopeWorkspaceId, ids);
     setOpenFolders({ workspaceId: scopeWorkspaceId, ids });
+    // Closed from its pinned header, deep in its rows: the list scrolls back so the folder's row stays in view.
+    if (!open) requestAnimationFrame(() => [...(listRef.current?.querySelectorAll<HTMLElement>('.session-folder-row') ?? [])]
+      .find((el) => el.dataset.folderId === folderId)?.scrollIntoView({ block: 'nearest' }));
   };
   const sessionsOpts = sessionsQuery({
     runnerId: listRunnerId,
@@ -4717,6 +4739,9 @@ export function WorkspaceView({
   const runnerTakesWork = !!runner.online || !!managed?.display.acceptsWork || autoCanQueue;
   // The managed runner's shared state, for the column head's dot and the composer's asleep line.
   const managedHeadRow = managedRowOf(managed, runner.id);
+  // While the account's managed runner is not up (Waking up…, Preparing, Asleep, …), queued sessions
+  // read its shared state in place of "Runner offline".
+  const managedOfflineLabel = managedHeadRow && managedHeadRow.kind !== 'available' ? managedHeadRow.label : null;
   const managedResumes = !!managed?.display.acceptsWork && selectedResumeBlockedReason === 'RUNNER_OFFLINE';
   const resumable = selectedSession
     ? sessionCapabilityOf(selectedSession, 'canResume', legacyResumable) || managedResumes
@@ -4983,15 +5008,15 @@ export function WorkspaceView({
             view: listingView,
             folderId: listingFolderId,
             motion: (s) => statusGlyphMotion(s),
-            line: (s) => sessionLine(s, effectiveView !== 'trash', null, recapsEnabled, runnerShownName),
+            line: (s) => sessionLine(s, effectiveView !== 'trash', null, recapsEnabled, runnerShownName, managedOfflineLabel),
           })
       : sessionProjectListing(visibleSessions, workspaceFolders, projectsQ.data ?? [], {
       ...listingOptions,
       motion: (s) => statusGlyphMotion(s),
-      line: (s) => sessionLine(s, effectiveView !== 'trash', null, recapsEnabled, runnerShownName),
+      line: (s) => sessionLine(s, effectiveView !== 'trash', null, recapsEnabled, runnerShownName, managedOfflineLabel),
     }),
     [openFolder, listByTag, listingPages, listingView, listingFolderId, visibleSessions, workspaceFolders, projectsQ.data,
-      listingOptions, effectiveView, recapsEnabled, runnerShownName],
+      listingOptions, effectiveView, recapsEnabled, runnerShownName, managedOfflineLabel],
   );
   // The folder rows and project rows as they read now. A folder row's dots and a project row's line
   // speak for the sessions in them, watches, clone frames and the open conversation's detail included,
@@ -5010,7 +5035,7 @@ export function WorkspaceView({
     const liveReadings = {
       motion: (s: SessionListItem) => statusGlyphMotion(s, sessionWatching(watchingBySession, s.id)?.word),
       line: (s: SessionListItem) => sessionLine(listedSelection?.id === s.id ? listedSelection : s,
-        effectiveView !== 'trash', sessionWatching(watchingBySession, s.id), recapsEnabled, runnerShownName),
+        effectiveView !== 'trash', sessionWatching(watchingBySession, s.id), recapsEnabled, runnerShownName, managedOfflineLabel),
     };
     // Read a page at a time, a folder row reads the server's tallies, and a project row the members the list
     // knows of (lib/sessionListing).
@@ -5035,7 +5060,7 @@ export function WorkspaceView({
     liveRows.current = { folders: new Map(folders.map((row) => [row.folder.id, row])), projects };
     return { folders, projects };
   }, [openFolder, listByTag, listingPages, listingView, listingFolderId, filedSessions, workspaceFolders, projectsQ.data,
-    listingOptions, watchingBySession, listedSelection, effectiveView, recapsEnabled, runnerShownName, cloneHeardVersion]);
+    listingOptions, watchingBySession, listedSelection, effectiveView, recapsEnabled, runnerShownName, managedOfflineLabel, cloneHeardVersion]);
   // A project's entry is in the list only where its coordinator runs (owner 2026-11-07), so it stands
   // for the coordinator; one with no coordinator is passed over, as a folder row is.
   const listedSessions = useMemo(
@@ -6178,6 +6203,11 @@ export function WorkspaceView({
   );
   const showQueuedNotice =
     selectedIsQueued && queuedNoticeVisible(selectedStartingSession, delayedQueuedNotice);
+  // When this workspace's managed runner is not up, ManagedRunnerNotice (or the asleep composer line)
+  // already explains why a `runner_offline` queued session waits — suppress the generic "Runner offline"
+  // banner so waking up and offline are never shown together.
+  const managedOfflineHold =
+    selectedStartingSession?.queuedReason === 'runner_offline' && !!managed && managed.display.kind !== 'available';
   // Held by its runner's update: the page and the message foot row explain it (board 2).
   const runnerUpdatingGate: QueuedGate | null =
     selectedIsQueued && isRunnerUpdating(selectedStartingSession)
@@ -9748,7 +9778,7 @@ export function WorkspaceView({
       maxConcurrent: runner.maxConcurrent,
       sessionTitle: selected?.title ?? (selectedMissing ? 'Session not found' : null),
       sessionStatus: selectedSession
-        ? statusLabel(selectedSession, selectedWatchingWord, runnerShownName)
+        ? statusLabel(selectedSession, selectedWatchingWord, runnerShownName, managedOfflineLabel)
         : selectedMissing
           ? 'not found'
           : null,
@@ -11760,7 +11790,7 @@ export function WorkspaceView({
     );
     // One wrapper, open or not, so the row keeps its node (and keyboard focus) as it opens and closes.
     return (
-      <div key={row.folder.id} className="session-folder-group">
+      <div key={row.folder.id} className={`session-folder-group${expanded ? ' open' : ''}`}>
         {folderRow}
         {expanded && (
           <FolderPreviewRows
@@ -11777,7 +11807,7 @@ export function WorkspaceView({
               view: listingView,
               folderId: row.folder.id,
               motion: (s) => statusGlyphMotion(s),
-              line: (s) => sessionLine(s, effectiveView !== 'trash', null, recapsEnabled, runnerShownName),
+              line: (s) => sessionLine(s, effectiveView !== 'trash', null, recapsEnabled, runnerShownName, managedOfflineLabel),
             }).entries}
             renderEntry={(entry) => entryRow(entry, null)}
             onShown={(folderId, sessions) => {
@@ -12724,7 +12754,7 @@ export function WorkspaceView({
     ? ''
     : handingOver
       ? COORDINATOR_HANDOFF_COPY.badgeHandingOver
-      : statusLabel(selectedSession ?? selected, selectedWatchingWord, runnerShownName);
+      : statusLabel(selectedSession ?? selected, selectedWatchingWord, runnerShownName, managedOfflineLabel);
   // The agent tools' connection, for the ⋯ row and — when it has failed — a pill by the title.
   const selectedAgentToolsStatus = agentToolsMenuStatus(
     detailForSelected?.agentTools,
@@ -13171,6 +13201,7 @@ export function WorkspaceView({
         dropTargets={dropTargetsShown}
         recaps={recapsEnabled}
         machine={runnerShownName}
+        managedOfflineLabel={managedOfflineLabel}
         hoverTipOpen={hoverTipOpen}
         picked={!pageProjectId && pickedSet.has(entry.id) ? pickedIds.length : 0}
         rows={rowController}
@@ -14066,7 +14097,7 @@ export function WorkspaceView({
               {selected && !selectedTrashed && !scheduleRunCard && neverStarted && transcriptEvents.length === 0 && (
                 <RunNeverStartedCard never={neverStarted} actions={neverStartedActions} />
               )}
-              {placeholder === 'queued' && showQueuedNotice && !neverStarted && !scheduleRunCard && !accountPausedHold && (
+              {placeholder === 'queued' && showQueuedNotice && !neverStarted && !scheduleRunCard && !accountPausedHold && !managedOfflineHold && (
                 dshQueueRepair ? <DshRepairCard repair={dshQueueRepair} help={authErrorHelp} /> : antigravityQueueRepair ? <AntigravityRepairCard repair={antigravityQueueRepair} help={authErrorHelp} /> : <div className="chat-queued-state">
                   <div className="chat-queued-dots" aria-hidden="true">
                     <span />
@@ -14319,6 +14350,7 @@ export function WorkspaceView({
                 showQueuedNotice &&
                 !neverStarted &&
                 !accountPausedHold &&
+                !managedOfflineHold &&
                 // The foot row of the waiting message says it instead (board 2 ⑤).
                 !queuedFoot &&
                 !tailHeld &&

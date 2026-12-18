@@ -225,10 +225,6 @@ export function SharedProjectPage({
             ) : null}
           </div>
 
-          <ProjectPageBlock name="acceptance-criteria">
-            <AcceptanceCriteriaCard criteria={criteria} integrationRef={null} />
-          </ProjectPageBlock>
-
           <ProjectPageBlock name="task-graph">
             <ProjectTasksGraph
               projectId={project.id}
@@ -243,6 +239,10 @@ export function SharedProjectPage({
               current={project.chain?.current ?? null}
               next={project.chain?.next ?? null}
             />
+          </ProjectPageBlock>
+
+          <ProjectPageBlock name="acceptance-criteria">
+            <AcceptanceCriteriaCard criteria={criteria} integrationRef={null} />
           </ProjectPageBlock>
 
           <ProjectPageBlock name="tasks">

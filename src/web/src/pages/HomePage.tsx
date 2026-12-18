@@ -1,25 +1,55 @@
 import {
+  AndroidOutlined,
   AppstoreOutlined,
   ArrowUpOutlined,
   BookOutlined,
   CalendarOutlined,
   CheckOutlined,
+  CopyOutlined,
+  DownOutlined,
+  DownloadOutlined,
   FolderOutlined,
   MessageOutlined,
+  QrcodeOutlined,
   UnorderedListOutlined,
 } from '@ant-design/icons';
-import { ENGINE_CLI_NAMES } from '@orbit/shared';
-import { useEffect, useLayoutEffect, useRef, useState, type CSSProperties, type ReactNode } from 'react';
-import { Link } from 'react-router-dom';
-import { OrbitAppIcon } from './LoginPage';
+import {
+  ALL_ENGINES,
+  ANDROID_MIN_OS,
+  ENGINE_CLI_NAMES,
+  IOS_APP_STORE_URL,
+  IOS_MIN_OS,
+  MACOS_MIN_OS,
+  type LatestClientsResponse,
+} from '@orbit/shared';
+import {
+  useCallback,
+  useEffect,
+  useLayoutEffect,
+  useMemo,
+  useRef,
+  useState,
+  type CSSProperties,
+  type MouseEvent,
+  type ReactNode,
+} from 'react';
+import { Link, useNavigate } from 'react-router-dom';
+import { EngineTile } from '../components/ProviderGallery';
+import { copyText } from '../lib/clipboard';
+import { HOME_FAQ, HOME_ORIGIN, HOME_SEO } from '../lib/homeSeo';
+import { encodeQr, qrSvgPath } from '../lib/qrCode';
+import { detectVisitorPlatform, type VisitorPlatform } from '../lib/visitorPlatform';
+import { welcomeAgentPrompt } from '../lib/welcomeCopy';
+import { AppleMark, OrbitAppIcon } from './LoginPage';
 import './HomePage.css';
 
-const REPO_URL = 'https://github.com/jianghailong-xy/orbit';
-const RELEASES_URL = `${REPO_URL}/releases`;
+const INTERACTIVE_FOR_SPACE =
+  'button, summary, input, textarea, select, [contenteditable=""], [contenteditable="true"], [role="button"], [role="tab"], [role="checkbox"], [role="radio"], [role="switch"], [role="menuitem"], [role="dialog"]';
+const EDITABLE_FOR_PAGE =
+  'input, textarea, select, [contenteditable=""], [contenteditable="true"], [role="dialog"]';
+const TARGET_TTL_MS = 1000;
 
-/** The engines by the names the app gives them, so the list cannot drift from the product. */
-const ENGINES = Object.values(ENGINE_CLI_NAMES);
-
+type PinSpan = { start: number; travel: number; stageHeight: number };
 type Scene = 'project' | 'machines' | 'cloud' | 'you';
 
 /** The four views the hero's window can show, and the line under each. */
@@ -181,7 +211,7 @@ function ProjectScene() {
           </svg>
           {TASKS.map((t) => (
             <div key={t.title} className={`home-node home-node--${t.state}`} style={{ left: t.left, top: t.top }}>
-              <h4>{t.title}</h4>
+              <div className="home-node-title">{t.title}</div>
               <p>{t.detail}</p>
             </div>
           ))}
@@ -290,11 +320,11 @@ function MachinesScene() {
           <b>Add a machine</b>
         </div>
         <div className="home-stack">
-          <h4>Run this on the new Mac or Linux machine</h4>
+          <div className="home-stack-head">Run this on the new Mac or Linux machine</div>
           <div className="home-cmd">curl -fsSL https://orbitd.io/install.sh | bash</div>
-          <h4>On Windows, in PowerShell</h4>
+          <div className="home-stack-head">On Windows, in PowerShell</div>
           <div className="home-cmd">irm https://orbitd.io/install.ps1 | iex</div>
-          <h4>Or ask the agent already on it</h4>
+          <div className="home-stack-head">Or ask the agent already on it</div>
           <p>Paste a prompt into Claude Code, Codex or Kimi there, and it installs the runner and checks its engines.</p>
           <RequestCard kind="Approve this machine?">
             <p>
@@ -347,7 +377,7 @@ function CloudScene() {
           </span>
         </div>
         <div className="home-stack">
-          <h4>Cloud Runner</h4>
+          <div className="home-stack-head">Cloud Runner</div>
           <div className="home-row">
             <span className="home-meta">When idle</span>
             <span className="home-row-right home-row-right--strong">sleeps after an hour</span>
@@ -356,7 +386,7 @@ function CloudScene() {
             <span className="home-meta">Wakes on</span>
             <span className="home-row-right home-row-right--strong">a message, a task, a schedule</span>
           </div>
-          <h4>Sandboxes</h4>
+          <div className="home-stack-head">Sandboxes</div>
           <div className="home-row">
             <Dot kind="run" />
             <Chip>linux</Chip>
@@ -367,7 +397,7 @@ function CloudScene() {
             <Chip>android</Chip>
             <span className="home-row-right">stopped · kept 30 days</span>
           </div>
-          <h4>Drive</h4>
+          <div className="home-stack-head">Drive</div>
           <div className="home-row">
             <FolderOutlined />
             <b>Reports</b>
@@ -485,20 +515,462 @@ const SCENE_VIEW: Record<Scene, () => ReactNode> = {
   you: YouScene,
 };
 
+function HomeQr({ value, label }: { value: string; label: string }) {
+  const { viewBox, d } = useMemo(() => {
+    const qr = encodeQr(value);
+    const margin = 4;
+    const total = qr.size + margin * 2;
+    return { viewBox: `0 0 ${total} ${total}`, d: qrSvgPath(qr, margin) };
+  }, [value]);
+  return (
+    <svg className="home-qr-svg" viewBox={viewBox} role="img" aria-label={label} shapeRendering="crispEdges">
+      <rect width="100%" height="100%" fill="#ffffff" />
+      <path d={d} fill="#1f2329" />
+    </svg>
+  );
+}
+
+/**
+ * Lazily fetches `/api/clients/latest` on first user intent (hover, focus, or click) so initial load of `/`
+ * makes zero network requests while direct download links and phone QR codes resolve before click.
+ */
+function useLazyClients() {
+  const [clients, setClients] = useState<LatestClientsResponse | null>(null);
+  const [loaded, setLoaded] = useState(false);
+  const inflightRef = useRef<Promise<LatestClientsResponse | null> | null>(null);
+  const mountedRef = useRef(true);
+
+  useEffect(() => {
+    mountedRef.current = true;
+    return () => {
+      mountedRef.current = false;
+    };
+  }, []);
+
+  const ensureClients = useCallback((): Promise<LatestClientsResponse | null> => {
+    if (inflightRef.current) return inflightRef.current;
+    const req = fetch('/api/clients/latest', { headers: { accept: 'application/json' } })
+      .then((res) => (res.ok ? (res.json() as Promise<LatestClientsResponse>) : null))
+      .then((payload) => {
+        const valid = payload && payload.ios?.appStoreUrl ? payload : null;
+        if (mountedRef.current) {
+          if (valid) setClients(valid);
+          setLoaded(true);
+        }
+        return valid;
+      })
+      .catch(() => {
+        if (mountedRef.current) setLoaded(true);
+        return null;
+      });
+    inflightRef.current = req;
+    return req;
+  }, []);
+
+  return { clients, loaded, ensureClients };
+}
+
+function downloadFallbackOrigin(): string {
+  if (typeof window !== 'undefined' && window.location.origin && window.location.origin !== 'null') {
+    return `${window.location.origin}/download`;
+  }
+  return 'https://orbitd.io/download';
+}
+
+interface HomeCtaProps {
+  visitor: VisitorPlatform;
+  clients: LatestClientsResponse | null;
+  loaded: boolean;
+  ensureClients: () => Promise<LatestClientsResponse | null>;
+  onDirectDownload: (platform: 'macos' | 'android', event: MouseEvent<HTMLAnchorElement>) => void;
+}
+
+function HeroCta({ visitor, clients, loaded, ensureClients, onDirectDownload }: HomeCtaProps) {
+  const [appsOpen, setAppsOpen] = useState(false);
+  const popWrapRef = useRef<HTMLDivElement>(null);
+
+  useEffect(() => {
+    if (!appsOpen) return;
+    const onPointerDown = (event: PointerEvent) => {
+      if (popWrapRef.current && !popWrapRef.current.contains(event.target as Node)) {
+        setAppsOpen(false);
+      }
+    };
+    const onKeyDown = (event: KeyboardEvent) => {
+      if (event.key === 'Escape') setAppsOpen(false);
+    };
+    document.addEventListener('pointerdown', onPointerDown);
+    document.addEventListener('keydown', onKeyDown);
+    return () => {
+      document.removeEventListener('pointerdown', onPointerDown);
+      document.removeEventListener('keydown', onKeyDown);
+    };
+  }, [appsOpen]);
+
+  const stable = clients?.stable ?? null;
+  const macos = stable?.macos ?? null;
+  const android = stable?.android ?? null;
+  const iosUrl = clients?.ios?.appStoreUrl ?? IOS_APP_STORE_URL;
+  const iosMinOs = clients?.ios?.minOs ?? IOS_MIN_OS;
+  const androidQrUrl = android?.url ?? downloadFallbackOrigin();
+
+  const togglePopover = () => {
+    void ensureClients();
+    setAppsOpen((open) => !open);
+  };
+
+  const prefetch = () => {
+    void ensureClients();
+  };
+
+  if (visitor === 'ios') {
+    return (
+      <div className="home-cta" onPointerEnter={prefetch} onFocus={prefetch}>
+        <Link className="home-pill home-pill--solid home-pill--lg" to="/login">
+          Start on the web
+        </Link>
+        <a className="home-pill home-pill--lg" href={iosUrl} target="_blank" rel="noopener noreferrer">
+          <AppleMark className="home-cta-mark home-cta-mark--apple" />
+          App Store
+        </a>
+        <span className="home-cta-also">
+          Also for <Link to="/download">Mac and Android</Link>
+        </span>
+      </div>
+    );
+  }
+
+  if (visitor === 'android') {
+    return (
+      <div className="home-cta" onPointerEnter={prefetch} onFocus={prefetch}>
+        <Link className="home-pill home-pill--solid home-pill--lg" to="/login">
+          Start on the web
+        </Link>
+        <a
+          className="home-pill home-pill--lg"
+          href={android?.url ?? '/download'}
+          onClick={(e) => onDirectDownload('android', e)}
+        >
+          <AndroidOutlined className="home-cta-mark" />
+          Download APK
+        </a>
+        <span className="home-cta-also">
+          Also for <Link to="/download">Mac, iPhone &amp; iPad</Link>
+        </span>
+      </div>
+    );
+  }
+
+  const isMac = visitor === 'macos';
+  const popTitle = isMac ? 'Get Orbit on your phone' : 'Get Orbit on your devices';
+
+  return (
+    <div className="home-cta" onPointerEnter={prefetch} onFocus={prefetch}>
+      <Link className="home-pill home-pill--solid home-pill--lg" to="/login">
+        Start on the web
+      </Link>
+      {isMac && (
+        <a
+          className="home-pill home-pill--lg"
+          href={macos?.url ?? '/download'}
+          onClick={(e) => onDirectDownload('macos', e)}
+        >
+          <AppleMark className="home-cta-mark home-cta-mark--apple" />
+          Download for Mac
+        </a>
+      )}
+      <div ref={popWrapRef} className="home-cta-pop-wrap">
+        <button
+          type="button"
+          className={`home-pill home-pill--lg home-pill--muted${appsOpen ? ' home-pill--open' : ''}`}
+          aria-expanded={appsOpen}
+          aria-haspopup="dialog"
+          onClick={togglePopover}
+        >
+          <QrcodeOutlined className="home-cta-mark" />
+          {isMac ? 'iPhone & Android' : 'Mobile & Mac apps'}
+          <DownOutlined className={`home-cta-caret${appsOpen ? ' home-cta-caret--open' : ''}`} />
+        </button>
+
+        {appsOpen && (
+          <div
+            className={`home-pop${isMac ? ' home-pop--end' : ' home-pop--start'}`}
+            role="dialog"
+            aria-label={popTitle}
+          >
+            <div className="home-pop-head">
+              <b>{popTitle}</b>
+              <span>Point camera to install</span>
+            </div>
+            <div className="home-pop-qrs">
+              <a className="home-pop-qr" href={iosUrl} target="_blank" rel="noopener noreferrer">
+                <HomeQr value={iosUrl} label="QR code for Orbit on the Apple App Store" />
+                <strong>
+                  <AppleMark className="home-pop-plat home-cta-mark--apple" />
+                  iPhone &amp; iPad
+                </strong>
+                <span>App Store · {iosMinOs}</span>
+              </a>
+              <a
+                className="home-pop-qr"
+                href={android?.url ?? '/download'}
+                onClick={(e) => {
+                  setAppsOpen(false);
+                  onDirectDownload('android', e);
+                }}
+              >
+                <HomeQr
+                  value={androidQrUrl}
+                  label={android ? 'QR code to download Orbit for Android' : 'QR code for Orbit downloads page'}
+                />
+                <strong>
+                  <AndroidOutlined className="home-pop-plat" />
+                  Android
+                </strong>
+                <span>
+                  {android ? `Signed APK · ${android.minOs ?? ANDROID_MIN_OS}` : loaded ? 'APK on download page' : `Signed APK · ${ANDROID_MIN_OS}`}
+                </span>
+              </a>
+            </div>
+            {!isMac && (
+              <a
+                className="home-pop-mac"
+                href={macos?.url ?? '/download'}
+                onClick={(e) => {
+                  setAppsOpen(false);
+                  onDirectDownload('macos', e);
+                }}
+              >
+                <AppleMark className="home-pop-mac-icon home-cta-mark--apple" />
+                <div>
+                  <strong>Orbit for Mac</strong>
+                  <span>
+                    Apple Silicon · {macos?.minOs ?? MACOS_MIN_OS}
+                    {macos?.version ? ` · v${macos.version}` : ''}
+                  </span>
+                </div>
+                <DownloadOutlined className="home-pop-mac-dl" />
+              </a>
+            )}
+            <div className="home-pop-foot">
+              <span className="home-pop-ver">
+                {stable?.version ? (
+                  <>
+                    <Dot kind="on" />
+                    Stable · v{stable.version}
+                  </>
+                ) : (
+                  'Native apps'
+                )}
+              </span>
+              <Link className="home-pop-all" to="/download" onClick={() => setAppsOpen(false)}>
+                All downloads &amp; SHA-256 →
+              </Link>
+            </div>
+          </div>
+        )}
+      </div>
+    </div>
+  );
+}
+
+function ClosingCta({ visitor, clients, ensureClients, onDirectDownload }: Omit<HomeCtaProps, 'loaded'>) {
+  const macos = clients?.stable?.macos ?? null;
+  const android = clients?.stable?.android ?? null;
+  const iosUrl = clients?.ios?.appStoreUrl ?? IOS_APP_STORE_URL;
+  const prefetch = () => {
+    void ensureClients();
+  };
+
+  return (
+    <div className="home-cta" onPointerEnter={prefetch} onFocus={prefetch}>
+      <Link className="home-pill home-pill--solid home-pill--lg" to="/login">
+        Start on the web
+      </Link>
+      {visitor === 'macos' ? (
+        <a
+          className="home-pill home-pill--lg"
+          href={macos?.url ?? '/download'}
+          onClick={(e) => onDirectDownload('macos', e)}
+        >
+          <AppleMark className="home-cta-mark home-cta-mark--apple" />
+          Download for Mac
+        </a>
+      ) : visitor === 'ios' ? (
+        <a className="home-pill home-pill--lg" href={iosUrl} target="_blank" rel="noopener noreferrer">
+          <AppleMark className="home-cta-mark home-cta-mark--apple" />
+          App Store
+        </a>
+      ) : visitor === 'android' ? (
+        <a
+          className="home-pill home-pill--lg"
+          href={android?.url ?? '/download'}
+          onClick={(e) => onDirectDownload('android', e)}
+        >
+          <AndroidOutlined className="home-cta-mark" />
+          Download APK
+        </a>
+      ) : (
+        <Link className="home-pill home-pill--lg" to="/download">
+          Download apps
+        </Link>
+      )}
+    </div>
+  );
+}
+
+type InstallMode = 'unix' | 'windows' | 'agent';
+
+const INSTALL_MODES: Record<
+  InstallMode,
+  {
+    label: string;
+    prompt: string;
+    value: string;
+    prose?: boolean;
+  }
+> = {
+  unix: {
+    label: 'macOS & Linux',
+    prompt: '$',
+    value: `curl -fsSL ${HOME_ORIGIN}/install.sh | bash`,
+  },
+  windows: {
+    label: 'Windows',
+    prompt: 'PS>',
+    value: `irm ${HOME_ORIGIN}/install.ps1 | iex`,
+  },
+  agent: {
+    label: 'Ask an agent',
+    prompt: '✦',
+    value: welcomeAgentPrompt(HOME_ORIGIN),
+    prose: true,
+  },
+};
+
+function detectInstallMode(): InstallMode {
+  if (typeof navigator !== 'undefined' && /\bWindows\b/i.test(navigator.userAgent)) {
+    return 'windows';
+  }
+  return 'unix';
+}
+
+function MachineInstallBar() {
+  const [mode, setMode] = useState<InstallMode>(detectInstallMode);
+  const [copied, setCopied] = useState(false);
+  const copiedResetRef = useRef<ReturnType<typeof setTimeout>>(undefined);
+
+  useEffect(() => () => clearTimeout(copiedResetRef.current), []);
+
+  const active = INSTALL_MODES[mode];
+
+  const handleCopy = () => {
+    void copyText(active.value).then((ok) => {
+      if (!ok) return;
+      setCopied(true);
+      clearTimeout(copiedResetRef.current);
+      copiedResetRef.current = setTimeout(() => setCopied(false), 1600);
+    });
+  };
+
+  return (
+    <div className="home-cmdbar">
+      <div className="home-cmdbar-tabs" role="group" aria-label="Machine registration method">
+        {(['unix', 'windows', 'agent'] as const).map((key) => (
+          <button
+            key={key}
+            type="button"
+            aria-pressed={mode === key}
+            onClick={() => {
+              setMode(key);
+              clearTimeout(copiedResetRef.current);
+              setCopied(false);
+            }}
+          >
+            {INSTALL_MODES[key].label}
+          </button>
+        ))}
+      </div>
+      <span className="home-cmdbar-sep" aria-hidden="true" />
+      <div className="home-cmdbar-row">
+        <div className="home-cmdbar-line">
+          <span className="home-cmdbar-prompt" aria-hidden="true">
+            {active.prompt}
+          </span>
+          <code className={`home-cmdbar-code${active.prose ? ' home-cmdbar-code--prose' : ''}`}>{active.value}</code>
+        </div>
+        <button
+          type="button"
+          className={`home-cmdbar-copy${copied ? ' home-cmdbar-copy--done' : ''}`}
+          aria-label={active.prose ? 'Copy agent setup prompt' : `Copy ${active.label} install command`}
+          onClick={handleCopy}
+        >
+          {copied ? <CheckOutlined /> : <CopyOutlined />}
+          <span>{copied ? 'Copied' : 'Copy'}</span>
+        </button>
+      </div>
+    </div>
+  );
+}
+
 /**
  * Orbit's public front page: what a signed-out visitor to orbitd.io's root sees (App.tsx shows it nowhere
  * else). Everything on it that looks like the product is drawn here from the app's tokens, with made-up data.
  */
 export function HomePage() {
+  const navigate = useNavigate();
   const [scene, setScene] = useState<Scene>('project');
   const SceneView = SCENE_VIEW[scene];
   const current = SCENES.find((s) => s.id === scene)!;
 
+  const visitor = useMemo(
+    () =>
+      detectVisitorPlatform(
+        typeof navigator !== 'undefined' ? navigator.userAgent : '',
+        typeof navigator !== 'undefined' ? navigator.maxTouchPoints ?? 0 : 0,
+      ),
+    [],
+  );
+  const { clients, loaded, ensureClients } = useLazyClients();
+
+  const onDirectDownload = useCallback(
+    (platform: 'macos' | 'android', event: MouseEvent<HTMLAnchorElement>) => {
+      const readyUrl = clients?.stable?.[platform]?.url;
+      if (readyUrl) return;
+      event.preventDefault();
+      void ensureClients().then((payload) => {
+        const url = payload?.stable?.[platform]?.url;
+        if (url) {
+          window.location.assign(url);
+        } else {
+          navigate('/download');
+        }
+      });
+    },
+    [clients, ensureClients, navigate],
+  );
+
   useEffect(() => {
-    const prev = document.title;
-    document.title = 'Orbit: every machine, many agents, one project';
+    const prevTitle = document.title;
+    document.title = HOME_SEO.title;
+
+    let descTag = document.head.querySelector('meta[name="description"]');
+    const createdDesc = !descTag;
+    const prevDesc = descTag?.getAttribute('content') ?? null;
+    if (!descTag) {
+      descTag = document.createElement('meta');
+      descTag.setAttribute('name', 'description');
+      document.head.appendChild(descTag);
+    }
+    descTag.setAttribute('content', HOME_SEO.description);
+
     return () => {
-      document.title = prev;
+      document.title = prevTitle;
+      if (createdDesc) {
+        descTag?.remove();
+      } else if (descTag && prevDesc !== null) {
+        descTag.setAttribute('content', prevDesc);
+      }
     };
   }, []);
 
@@ -514,27 +986,108 @@ export function HomePage() {
   }, []);
 
   // The hero's window stays put below the nav while the page scrolls through one stretch per scene, and the
-  // stretch the page is in picks the scene. On a phone a scene is taller than the window, so through its stretch
-  // the window's own content moves from its top to its bottom.
+  // stretch the page is in picks the scene. On desktop, the window starts slightly larger and chrome-free
+  // directly under the CTAs, then shrinks into the framed stage as the hero copy scrolls off. On a phone a
+  // scene is taller than the window, so through its stretch the window's own content moves top to bottom.
   const pinRef = useRef<HTMLDivElement>(null);
   const windowRef = useRef<HTMLDivElement>(null);
+  const scrollTargetRef = useRef<{ stop: number; top: number; at: number } | null>(null);
+  const pinLayoutRef = useRef<(PinSpan & {
+    canShrink: boolean;
+    maxScale: number;
+    lift0: number;
+  }) | null>(null);
 
-  /** Where in the page's scroll the stage sticks, and how far the page scrolls while it stays stuck. */
-  const pinSpan = (): { start: number; travel: number } | null => {
+  /** Measure where the stage sticks, its travel, and the desktop shrink-to-dock geometry (constant during scroll). */
+  const measurePin = () => {
     const page = pageRef.current;
     const pin = pinRef.current;
     const stage = pin?.firstElementChild as HTMLElement | null | undefined;
-    if (!page || !pin || !stage) return null;
+    if (!page || !pin || !stage) {
+      pinLayoutRef.current = null;
+      return null;
+    }
     const pinTop = pin.getBoundingClientRect().top - page.getBoundingClientRect().top + page.scrollTop;
     const travel = pin.offsetHeight - stage.offsetHeight;
     const stickAt = parseFloat(getComputedStyle(stage).top);
-    return travel > 0 && Number.isFinite(stickAt) ? { start: pinTop - stickAt, travel } : null;
+    if (!(travel > 0 && Number.isFinite(stickAt))) {
+      pinLayoutRef.current = null;
+      return null;
+    }
+    const start = pinTop - stickAt;
+    const prefersReduced = window.matchMedia?.('(prefers-reduced-motion: reduce)').matches ?? false;
+    const winW = windowRef.current?.offsetWidth ?? 0;
+    const availW = page.clientWidth - 32;
+    const canShrink = !prefersReduced && page.clientWidth > 1020 && start > 40 && winW > 0;
+    const maxScale = canShrink ? Math.max(1, Math.min(1.13, availW / winW)) : 1;
+    const stagePadTop = parseFloat(getComputedStyle(stage).paddingTop) || 0;
+    const scenesEl = stage.querySelector('.home-scenes') as HTMLElement | null;
+    const scenesSlot = scenesEl ? scenesEl.offsetHeight + 16 : 0;
+    const lift0 = canShrink ? -(stagePadTop + scenesSlot - 12) : 0;
+    const layout = {
+      start,
+      travel,
+      stageHeight: stage.offsetHeight,
+      canShrink: canShrink && maxScale > 1.005,
+      maxScale,
+      lift0,
+    };
+    pinLayoutRef.current = layout;
+    return layout;
   };
 
-  const followScroll = () => {
-    const span = pinSpan();
-    if (!span) return;
-    const along = (pageRef.current!.scrollTop - span.start) / span.travel;
+  const sceneTop = (span: PinSpan, index: number): number =>
+    Math.ceil(span.start + (span.travel * index) / SCENES.length) + 1;
+
+  const sceneIndexAt = (span: PinSpan, scrollTop: number): number => {
+    const along = (scrollTop - span.start) / span.travel;
+    const at = Math.min(Math.max(along, 0), 1) * SCENES.length;
+    return Math.min(Math.floor(at), SCENES.length - 1);
+  };
+
+  const resetHeroShrink = (pin: HTMLDivElement) => {
+    delete pin.dataset.heroShrink;
+    delete pin.dataset.settled;
+    delete pin.dataset.chromeHidden;
+    pin.style.removeProperty('--home-chrome');
+    pin.style.removeProperty('--home-win-scale');
+    pin.style.removeProperty('--home-win-lift');
+    pin.style.removeProperty('--home-win-radius');
+  };
+
+  const followScroll = (remeasure = false) => {
+    const page = pageRef.current;
+    const pin = pinRef.current;
+    if (!page || !pin) return;
+    const span = remeasure || !pinLayoutRef.current ? measurePin() : pinLayoutRef.current;
+    if (!span) {
+      resetHeroShrink(pin);
+      return;
+    }
+
+    const target = scrollTargetRef.current;
+    if (target && Math.abs(page.scrollTop - target.top) <= 2) {
+      scrollTargetRef.current = null;
+    }
+
+    if (span.canShrink) {
+      const rawSettle = Math.min(Math.max(page.scrollTop / span.start, 0), 1);
+      const eased = 1 - Math.pow(1 - rawSettle, 3);
+      const scale = 1 + (1 - eased) * (span.maxScale - 1);
+      const lift = (1 - eased) * span.lift0;
+      const radius = 12 + (1 - eased) * 4;
+      const chrome = Math.min(Math.max((rawSettle - 0.58) / 0.42, 0), 1);
+      pin.dataset.heroShrink = 'true';
+      pin.dataset.settled = rawSettle >= 0.999 ? 'true' : 'false';
+      pin.dataset.chromeHidden = chrome < 0.2 ? 'true' : 'false';
+      pin.style.setProperty('--home-chrome', chrome.toFixed(4));
+      pin.style.setProperty('--home-win-scale', scale.toFixed(4));
+      pin.style.setProperty('--home-win-lift', `${lift.toFixed(2)}px`);
+      pin.style.setProperty('--home-win-radius', `${radius.toFixed(2)}px`);
+    } else {
+      resetHeroShrink(pin);
+    }
+    const along = (page.scrollTop - span.start) / span.travel;
     const at = Math.min(Math.max(along, 0), 1) * SCENES.length;
     const index = Math.min(Math.floor(at), SCENES.length - 1);
     setScene(SCENES[index].id);
@@ -547,33 +1100,113 @@ export function HomePage() {
 
   /** A tab scrolls the page to the start of its scene's stretch; where there is no stretch, it just shows it. */
   const showScene = (index: number) => {
-    const span = pinSpan();
+    const span = measurePin();
     if (!span) return setScene(SCENES[index].id);
-    pageRef.current!.scrollTo({ top: span.start + (span.travel * index) / SCENES.length + 1 });
+    const top = sceneTop(span, index);
+    scrollTargetRef.current = { stop: index, top, at: performance.now() };
+    pageRef.current!.scrollTo({ top });
   };
 
   useEffect(() => {
     const page = pageRef.current;
     if (!page) return;
     let frame = 0;
-    const onScroll = () => {
+    const schedule = (remeasure: boolean) => {
       cancelAnimationFrame(frame);
-      frame = requestAnimationFrame(followScroll);
+      frame = requestAnimationFrame(() => followScroll(remeasure));
     };
+    const onScroll = () => schedule(false);
+    const onResize = () => schedule(true);
+    const clearTarget = () => {
+      scrollTargetRef.current = null;
+    };
+    // One scene stretch is shorter than a browser's Space/PageDown jump (~0.9vh), which otherwise skips
+    // straight over a scene. Step one stop at a time across the pinned hero: top -> each scene -> below the pin.
+    const onKeyDown = (event: KeyboardEvent) => {
+      if (event.defaultPrevented || event.isComposing || event.ctrlKey || event.metaKey || event.altKey) return;
+
+      const isSpace = event.key === ' ' || event.code === 'Space';
+      const isPageDown = event.key === 'PageDown' && !event.shiftKey;
+      const isPageUp = event.key === 'PageUp' && !event.shiftKey;
+      const step = (isSpace && !event.shiftKey) || isPageDown ? 1 : (isSpace && event.shiftKey) || isPageUp ? -1 : 0;
+      if (step === 0) {
+        if (event.key !== 'Shift' && event.key !== 'Control' && event.key !== 'Alt' && event.key !== 'Meta') {
+          scrollTargetRef.current = null;
+        }
+        return;
+      }
+
+      const selector = isSpace ? INTERACTIVE_FOR_SPACE : EDITABLE_FOR_PAGE;
+      const targetEl = event.target instanceof Element ? event.target : null;
+      const activeEl = document.activeElement instanceof Element ? document.activeElement : null;
+      if (targetEl?.closest(selector) || activeEl?.closest(selector)) return;
+
+      const span = measurePin();
+      if (!span) return;
+
+      const afterPin = span.start + span.travel + span.stageHeight;
+      const enterMargin = Math.min(48, span.start / 2);
+      const target = scrollTargetRef.current;
+      let currentStop: number | null;
+      if (target && Math.abs(page.scrollTop - target.top) > 2 && performance.now() - target.at < TARGET_TTL_MS) {
+        currentStop = target.stop;
+      } else {
+        scrollTargetRef.current = null;
+        if (page.scrollTop < span.start - enterMargin) {
+          currentStop = -1;
+        } else if (page.scrollTop <= span.start + span.travel + 4) {
+          currentStop = sceneIndexAt(span, page.scrollTop);
+        } else if (page.scrollTop <= afterPin + 48) {
+          currentStop = SCENES.length;
+        } else {
+          currentStop = null;
+        }
+      }
+
+      if (currentStop === null) return;
+      if (step > 0 && currentStop >= SCENES.length) return;
+      if (step < 0 && currentStop <= -1) return;
+
+      event.preventDefault();
+      if (event.repeat) return;
+
+      const nextStop = currentStop + step;
+      const nextTop = nextStop < 0 ? 0 : nextStop >= SCENES.length ? afterPin : sceneTop(span, nextStop);
+      scrollTargetRef.current = { stop: nextStop, top: nextTop, at: performance.now() };
+      if (document.activeElement === document.body || document.activeElement === document.documentElement) {
+        page.focus({ preventScroll: true });
+      }
+      page.scrollTo({ top: nextTop });
+    };
+
     page.addEventListener('scroll', onScroll, { passive: true });
-    window.addEventListener('resize', onScroll);
+    page.addEventListener('wheel', clearTarget, { passive: true });
+    page.addEventListener('touchstart', clearTarget, { passive: true });
+    page.addEventListener('pointerdown', clearTarget, { passive: true });
+    window.addEventListener('resize', onResize);
+    window.addEventListener('keydown', onKeyDown);
+    const ro = typeof ResizeObserver !== 'undefined' ? new ResizeObserver(onResize) : null;
+    ro?.observe(page);
     return () => {
       cancelAnimationFrame(frame);
       page.removeEventListener('scroll', onScroll);
-      window.removeEventListener('resize', onScroll);
+      page.removeEventListener('wheel', clearTarget);
+      page.removeEventListener('touchstart', clearTarget);
+      page.removeEventListener('pointerdown', clearTarget);
+      window.removeEventListener('resize', onResize);
+      window.removeEventListener('keydown', onKeyDown);
+      ro?.disconnect();
     };
-    // followScroll reads only refs and the state setter.
+    // followScroll and pinSpan read only refs and the state setter.
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, []);
 
-  // A new scene's window starts at the top; move it to where the scroll has got to.
-  // eslint-disable-next-line react-hooks/exhaustive-deps
-  useLayoutEffect(followScroll, [scene]);
+  // Measure before first paint so desktop loads directly into the oversized chrome-free state without flicker,
+  // and re-sync win.scrollTop whenever a new scene mounts.
+  useLayoutEffect(() => {
+    followScroll(true);
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [scene]);
 
   // Each block of a section rises into place the first time it scrolls into view. Without an observer, or when
   // the reader asked for less motion, nothing is ever hidden.
@@ -598,8 +1231,8 @@ export function HomePage() {
   }, []);
 
   return (
-    <div ref={pageRef} className={motion ? 'home-page home-page--motion' : 'home-page'}>
-      <div className={scrolled ? 'home-bar home-bar--scrolled' : 'home-bar'}>
+    <div ref={pageRef} tabIndex={-1} className={motion ? 'home-page home-page--motion' : 'home-page'}>
+      <header className={scrolled ? 'home-bar home-bar--scrolled' : 'home-bar'}>
         <div className="home-wrap">
           <nav className="home-nav" aria-label="Orbit">
             <Link className="home-brand" to="/">
@@ -607,14 +1240,9 @@ export function HomePage() {
               Orbit
             </Link>
             <div className="home-nav-links">
+              <a href="#pricing">Pricing</a>
               <Link to="/help">Docs</Link>
               <Link to="/download">Download</Link>
-              <a href={RELEASES_URL} target="_blank" rel="noreferrer">
-                Changelog
-              </a>
-              <a href={REPO_URL} target="_blank" rel="noreferrer">
-                GitHub
-              </a>
             </div>
             <div className="home-nav-right">
               <Link className="home-pill" to="/login">
@@ -626,25 +1254,26 @@ export function HomePage() {
             </div>
           </nav>
         </div>
-      </div>
+      </header>
 
       <div className="home-wrap">
-        <header className="home-hero">
+        <main>
+        <section className="home-hero" aria-label="Overview">
           <h1>
-            Every machine. Many agents. <span>One project.</span>
+            Distributed machines. Collaborating agents. <span>Complex projects.</span>
           </h1>
           <p className="home-sub">
-            Orbit runs coding agents on the computers you register and in its own cloud, turns a goal into tasks they
-            work on in parallel, and brings you only the decisions that are yours.
+            Orbit links the computers you register and its own cloud into one control plane—turning large engineering
+            goals into a task graph with a coordinator, pooled model accounts, and verified landing, so agents work in
+            parallel 24 hours a day and bring you only the decisions that are yours.
           </p>
-          <div className="home-cta">
-            <Link className="home-pill home-pill--solid home-pill--lg" to="/login">
-              Get started
-            </Link>
-            <span className="home-cta-also">
-              Apps for <Link to="/download">macOS, iPhone and Android</Link>
-            </span>
-          </div>
+          <HeroCta
+            visitor={visitor}
+            clients={clients}
+            loaded={loaded}
+            ensureClients={ensureClients}
+            onDirectDownload={onDirectDownload}
+          />
 
           <div ref={pinRef} className="home-pin" style={{ '--home-scenes': SCENES.length } as CSSProperties}>
             <div className="home-pin-stage">
@@ -671,12 +1300,19 @@ export function HomePage() {
           </div>
 
           <div className="home-engines">
-            <span>Runs the agents you already use</span>
-            {ENGINES.map((name) => (
-              <b key={name}>{name}</b>
-            ))}
+            <p className="home-engines-label">Runs the agents you already use</p>
+            <ul className="home-engines-list">
+              {ALL_ENGINES.map((engine) => (
+                <li key={engine} className="home-engine">
+                  <div className="home-engine-mark" aria-hidden="true">
+                    <EngineTile engine={engine} size={40} />
+                  </div>
+                  <b>{ENGINE_CLI_NAMES[engine]}</b>
+                </li>
+              ))}
+            </ul>
           </div>
-        </header>
+        </section>
 
         <section className="home-sec" id="machines">
           <h2>
@@ -686,21 +1322,46 @@ export function HomePage() {
               it.
             </span>
           </h2>
+          <MachineInstallBar />
           <div className="home-two">
             <div className="home-panel">
               <div className="home-panel-head">
-                <b>Terminal</b>
-                <span className="home-panel-head-right">no open ports: the runner connects outward</span>
+                <b>mac-studio</b>
+                <span>macOS</span>
+                <span className="home-tag home-tag--ok">
+                  <Dot kind="on" />
+                  Approved &amp; online
+                </span>
               </div>
-              <div className="home-term">
-                <span>$ curl -fsSL https://orbitd.io/install.sh | bash</span>
-                <br /># installs the runner and starts it as a service
-                <br /># finds the coding CLIs already on this machine
-                <br /># opens your browser: approving a machine is your step
-                <br />
-                <br />
-                <span>PS&gt; irm https://orbitd.io/install.ps1 | iex</span>
-                <br /># the same on Windows, with no administrator needed
+              <div className="home-row">
+                <CheckOutlined />
+                Runner started as a background service
+                <span className="home-row-right">
+                  <Chip>outbound only</Chip>
+                </span>
+              </div>
+              <div className="home-row">
+                <CheckOutlined />
+                Found the coding CLIs already signed in
+                <span className="home-row-right">
+                  <Chip>Claude Code</Chip>
+                  <Chip>Cursor CLI</Chip>
+                </span>
+              </div>
+              <div className="home-row">
+                <CheckOutlined />
+                Confirmed by you in the browser tab
+                <span className="home-row-right">
+                  <Chip>K7QFM-2XDPA</Chip>
+                </span>
+              </div>
+              <div className="home-row">
+                <CheckOutlined />
+                Ready to take sessions and delegated tasks
+                <span className="home-row-right">2 sessions</span>
+              </div>
+              <div className="home-row">
+                <span className="home-meta">Approving a machine is always your step — an agent cannot do it for you</span>
               </div>
             </div>
             <div className="home-panel">
@@ -1139,7 +1800,7 @@ export function HomePage() {
                 <b>Decision for you</b>
                 <div>Billing API v2: keep the v1 webhook endpoint for one more release, or remove it now?</div>
               </div>
-              <h4>Open</h4>
+              <div className="home-phone-head">Open</div>
               <div className="home-row">
                 <Dot kind="wait" />
                 <div>
@@ -1224,27 +1885,226 @@ export function HomePage() {
           </p>
         </section>
 
+        <section className="home-sec" id="pricing" aria-labelledby="pricing-heading">
+          <h2 id="pricing-heading">
+            Pay for cloud hardware, not for agents.{' '}
+            <span>
+              Your engines run on your own logins with zero markup. Start free on your machines, add Orbit Cloud
+              capacity as you grow, or share a workspace with your team.
+            </span>
+          </h2>
+          <div className="home-three home-plans">
+            <article className="home-panel home-plan">
+              <div className="home-plan-top">
+                <div className="home-plan-head">
+                  <b>Free</b>
+                  <span className="home-tag">orbitd.io</span>
+                </div>
+                <p className="home-plan-price">
+                  <strong>$0</strong>
+                  <span>forever</span>
+                </p>
+                <p className="home-plan-desc">Start on Orbit Cloud and connect up to two of your own machines.</p>
+              </div>
+              <div className="home-plan-rows">
+                <div className="home-row">
+                  <span className="home-meta">AI models</span>
+                  <span className="home-row-right home-row-right--strong">Own logins · $0 markup</span>
+                </div>
+                <div className="home-row">
+                  <span className="home-meta">Your machines</span>
+                  <span className="home-row-right home-row-right--strong">Up to 2 registered</span>
+                </div>
+                <div className="home-row">
+                  <span className="home-meta">Cloud Runner</span>
+                  <span className="home-row-right home-row-right--strong">2 cores · 4 GiB</span>
+                </div>
+                <div className="home-row">
+                  <span className="home-meta">Sandboxes</span>
+                  <span className="home-row-right home-row-right--strong">10 core-h / mo</span>
+                </div>
+                <div className="home-row">
+                  <span className="home-meta">Sandbox cap</span>
+                  <span className="home-row-right home-row-right--strong">Up to 2 cores · kept 7d</span>
+                </div>
+                <div className="home-row">
+                  <span className="home-meta">Orbit Drive</span>
+                  <span className="home-row-right home-row-right--strong">50 GiB</span>
+                </div>
+                <div className="home-row">
+                  <span className="home-meta">Past the limit</span>
+                  <span className="home-row-right home-row-right--strong">Cloud pauses · $0</span>
+                </div>
+              </div>
+              <div className="home-plan-foot">
+                <Link className="home-pill" to="/login">
+                  Start for free
+                </Link>
+              </div>
+            </article>
+
+            <article className="home-panel home-plan home-plan--featured">
+              <div className="home-plan-top">
+                <div className="home-plan-head">
+                  <b>Pro</b>
+                  <span className="home-tag home-tag--live">
+                    <Dot kind="run" />
+                    Pre-1.0 pricing
+                  </span>
+                </div>
+                <p className="home-plan-price">
+                  <strong>$15</strong>
+                  <span>/ month · $20 after 1.0</span>
+                </p>
+                <p className="home-plan-desc">
+                  Unlimited machines, a larger Cloud Runner and serious sandbox headroom.
+                </p>
+              </div>
+              <div className="home-plan-rows">
+                <div className="home-row">
+                  <span className="home-meta">AI models</span>
+                  <span className="home-row-right home-row-right--strong">Own logins · $0 markup</span>
+                </div>
+                <div className="home-row">
+                  <span className="home-meta">Your machines</span>
+                  <span className="home-row-right home-row-right--strong">Unlimited</span>
+                </div>
+                <div className="home-row">
+                  <span className="home-meta">Cloud Runner</span>
+                  <span className="home-row-right home-row-right--strong">4 cores · 16 GiB</span>
+                </div>
+                <div className="home-row">
+                  <span className="home-meta">Sandboxes</span>
+                  <span className="home-row-right home-row-right--strong">100 core-h / mo</span>
+                </div>
+                <div className="home-row">
+                  <span className="home-meta">Sandbox cap</span>
+                  <span className="home-row-right home-row-right--strong">Up to 16 cores · kept 30d</span>
+                </div>
+                <div className="home-row">
+                  <span className="home-meta">Orbit Drive</span>
+                  <span className="home-row-right home-row-right--strong">500 GiB</span>
+                </div>
+                <div className="home-row">
+                  <span className="home-meta">Past the limit</span>
+                  <span className="home-row-right home-row-right--strong">Pauses, or spend cap</span>
+                </div>
+              </div>
+              <div className="home-plan-foot">
+                <Link className="home-pill home-pill--solid" to="/login">
+                  Start with Pro
+                </Link>
+              </div>
+            </article>
+
+            <article className="home-panel home-plan">
+              <div className="home-plan-top">
+                <div className="home-plan-head">
+                  <b>Team</b>
+                  <span className="home-tag">Coming soon</span>
+                </div>
+                <p className="home-plan-price">
+                  <strong>$29</strong>
+                  <span>/ seat / month</span>
+                </p>
+                <p className="home-plan-desc">
+                  Shared projects, runners, approvals and pooled Orbit Cloud for a team.
+                </p>
+              </div>
+              <div className="home-plan-rows">
+                <div className="home-row">
+                  <span className="home-meta">AI models</span>
+                  <span className="home-row-right home-row-right--strong">Shared pools · $0 markup</span>
+                </div>
+                <div className="home-row">
+                  <span className="home-meta">Your machines</span>
+                  <span className="home-row-right home-row-right--strong">Unlimited · shared fleet</span>
+                </div>
+                <div className="home-row">
+                  <span className="home-meta">Cloud Runner</span>
+                  <span className="home-row-right home-row-right--strong">4 cores · 16 GiB / seat</span>
+                </div>
+                <div className="home-row">
+                  <span className="home-meta">Sandboxes</span>
+                  <span className="home-row-right home-row-right--strong">200 core-h / seat pooled</span>
+                </div>
+                <div className="home-row">
+                  <span className="home-meta">Shared infra</span>
+                  <span className="home-row-right home-row-right--strong">Team runners, pools &amp; secrets</span>
+                </div>
+                <div className="home-row">
+                  <span className="home-meta">Orbit Drive</span>
+                  <span className="home-row-right home-row-right--strong">1 TiB · shared Drive</span>
+                </div>
+                <div className="home-row">
+                  <span className="home-meta">Past the limit</span>
+                  <span className="home-row-right home-row-right--strong">Pauses, or team cap</span>
+                </div>
+              </div>
+              <div className="home-plan-foot">
+                <Link className="home-pill" to="/login">
+                  Request early access
+                </Link>
+              </div>
+            </article>
+          </div>
+          <div className="home-points">
+            <p>
+              <b>Zero markup on AI.</b>
+              Bring the Claude Code, Codex, Cursor or API keys you already have. Orbit never meters tokens or proxies
+              your logins.
+            </p>
+            <p>
+              <b>Every feature in every plan.</b>
+              All nine engines, projects, task graphs, landing checks, schedules, wiki, and the Mac, iPhone and Android
+              apps are included everywhere.
+            </p>
+            <p>
+              <b>Limits pause, never surprise.</b>
+              When cloud hours or Drive fill up, new cloud runs wait for you and existing files stay readable. Overage
+              stays off unless you set a spend cap.
+            </p>
+          </div>
+          <p className="home-aside">
+            Prefer to run Orbit on your own servers? The full server is MIT licensed and free to self-host — see the{' '}
+            <Link to="/help">self-hosting guide</Link>. When you opt into a monthly spend cap on Pro or Team, extra
+            sandbox compute is $0.06 per core-hour.
+          </p>
+        </section>
+
+        <section className="home-sec" id="faq" aria-labelledby="faq-heading">
+          <h2 id="faq-heading">
+            Questions, answered plainly.{' '}
+            <span>How Orbit connects to your machines, runs agents, and fits hosted or self-hosted setups.</span>
+          </h2>
+          <div className="home-faq">
+            {HOME_FAQ.map((item) => (
+              <article key={item.question} className="home-faq-item">
+                <h3>{item.question}</h3>
+                <p>{item.answer}</p>
+              </article>
+            ))}
+          </div>
+        </section>
+
         <section className="home-close">
           <h2>Start with one machine.</h2>
           <p>Sign up, register the computer in front of you, and give the first task to an agent you already use.</p>
-          <div className="home-cta">
-            <Link className="home-pill home-pill--solid home-pill--lg" to="/login">
-              Get started
-            </Link>
-          </div>
+          <ClosingCta
+            visitor={visitor}
+            clients={clients}
+            ensureClients={ensureClients}
+            onDirectDownload={onDirectDownload}
+          />
         </section>
+        </main>
 
         <footer className="home-footer">
           <span>Orbit is open source under the MIT licence.</span>
           <nav aria-label="More">
+            <a href="#pricing">Pricing</a>
             <Link to="/help">Docs</Link>
             <Link to="/download">Download</Link>
-            <a href={RELEASES_URL} target="_blank" rel="noreferrer">
-              Changelog
-            </a>
-            <a href={REPO_URL} target="_blank" rel="noreferrer">
-              GitHub
-            </a>
             <Link to="/privacy">Privacy</Link>
           </nav>
         </footer>

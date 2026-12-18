@@ -36,7 +36,7 @@ import {
   runnerSandboxStateWhere,
 } from './sandbox-runner-page';
 import { queuedReceiptMessage } from './sandbox-queue';
-import { sandboxUsage, type SandboxUsage } from './sandbox-usage';
+import { sandboxMonthUsageByAccount, sandboxUsage, type SandboxUsage } from './sandbox-usage';
 import { SANDBOX_RUNTIME, type SandboxRuntime } from './sandbox-worker';
 
 /**
@@ -788,14 +788,28 @@ export class SandboxControl {
     }));
   }
 
-  /** The account's core-hours, per month and per sandbox, from its sandboxes' recorded runs (§9, sandbox-usage.ts). */
-  async usage(caller: SandboxCaller, now = new Date()): Promise<SandboxUsage> {
+  /**
+   * The account's core-hours, per month and per sandbox, from its sandboxes' recorded runs (§9, sandbox-usage.ts), its
+   * days and months those of `timeZone`.
+   */
+  async usage(caller: SandboxCaller, now = new Date(), timeZone = 'UTC'): Promise<SandboxUsage> {
     const lifecycle = this.lifecycle();
     const runs = await this.prisma.managedSandboxRun.findMany({
       where: { sandbox: { accountId: caller.accountId, deploymentId: lifecycle.deploymentId } },
       select: { sandboxId: true, cpu: true, startedAt: true, endedAt: true },
     });
-    return sandboxUsage(runs, now);
+    return sandboxUsage(runs, now, timeZone);
+  }
+
+  /** Admin → Users: every account's core-hours this UTC month, from the runs that overlap it (§9, sandbox-usage.ts). */
+  async monthUsageByAccount(now = new Date()) {
+    const lifecycle = this.lifecycle();
+    const monthStart = new Date(Date.UTC(now.getUTCFullYear(), now.getUTCMonth(), 1));
+    const runs = await this.prisma.managedSandboxRun.findMany({
+      where: { sandbox: { deploymentId: lifecycle.deploymentId }, OR: [{ endedAt: null }, { endedAt: { gt: monthStart } }] },
+      select: { sandboxId: true, cpu: true, startedAt: true, endedAt: true, sandbox: { select: { accountId: true } } },
+    });
+    return sandboxMonthUsageByAccount(runs.map(({ sandbox, ...run }) => ({ ...run, accountId: sandbox.accountId })), now);
   }
 
   /**

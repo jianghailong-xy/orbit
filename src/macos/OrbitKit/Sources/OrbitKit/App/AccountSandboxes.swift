@@ -193,7 +193,7 @@ public enum AccountSandboxes {
     public static let coreHoursUnit = "core-hours"
     public static let byDayTitle = "By day"
     public static let heroNote =
-        "A core-hour is one CPU core a sandbox asked for, for one hour it ran. Stopped sandboxes add nothing. Days and months in UTC."
+        "A core-hour is one CPU core a sandbox asked for, for one hour it ran. Stopped sandboxes add nothing. Days and months in your time zone."
     public static let runningAndPendingHeader = "Running and pending"
     public static let emptyRunning = "No sandbox is running or starting."
     public static let loading = "Loading…"
@@ -418,14 +418,14 @@ public enum AccountSandboxes {
         return f.string(from: date)
     }
 
-    public static func timeLine(_ row: AccountSandbox, now: Date, timeZone: TimeZone = .current) -> String? {
+    public static func timeLine(_ row: AccountSandbox, now: Date, timeZone: TimeZone = .current, withStart: Bool = true) -> String? {
         if row.state == "QUEUED" {
             let since = row.queuedAt.flatMap { clock($0, timeZone: timeZone) }.map { "since \($0)" }
             return ["Waiting for room", row.queuePosition.map { "position \($0)" }, since]
                 .compactMap { $0 }.joined(separator: " · ")
         }
         if row.state == "RUNNING", let at = row.stopsAt.flatMap(RelativeTime.parse) {
-            let started = row.runStartedAt.flatMap { clock($0, timeZone: timeZone) }.map { "started \($0)" }
+            let started = withStart ? row.runStartedAt.flatMap { clock($0, timeZone: timeZone) }.map { "started \($0)" } : nil
             let minutes = max(0, Int(ceil(at.timeIntervalSince(now) / 60)))
             let h = minutes / 60
             let m = minutes % 60
@@ -458,30 +458,45 @@ public enum AccountSandboxes {
         return f.string(from: date)
     }
 
-    private static let historyStartingStates: Set<String> = ["RESOLVING", "PROVISIONING", "UNPACKING", "STARTING", "SEEDING", "WAKING"]
+    private static let historyStartingStates: Set<String> = ["RESOLVING", "PROVISIONING", "UNPACKING", "STARTING", "WAKING"]
 
-    /// When a sandbox ran, on its History row (web `ranLine`): "since 14:03" while it starts, "ran 09:12–09:59" once its
-    /// last run has stopped ("last ran …" once deleted, "ran Dec 16, 22:40 – Dec 17, 01:10" across midnight), "made 11:30"
-    /// for one that never ran. Nil while it runs, waits for room or stops, and from an apiserver that sends no times.
-    public static func ranLine(_ row: AccountSandbox, now: Date, timeZone: TimeZone = .current) -> String? {
+    /// When a sandbox ran, as the first cell of its History row's strip (web `runWhen`,
+    /// docs/mocks/sandbox-run-start-native/history-rows.png): Started 12:40 while it runs, Since 14:03 while it starts,
+    /// Ran 09:12–09:59 once its last run has stopped (Last ran … once deleted, Ran Dec 16, 22:40 – Dec 17, 01:10 across
+    /// midnight), Made 11:30 for one that never ran. Nil while it waits for room or stops, and from an apiserver that sends
+    /// no times.
+    public static func runWhen(_ row: AccountSandbox, now: Date, timeZone: TimeZone = .current) -> (label: String, value: String)? {
+        if row.state == "RUNNING" || row.state == "SEEDING" {
+            return row.runStartedAt.flatMap(RelativeTime.parse).map { ("Started", when($0, now: now, timeZone: timeZone)) }
+        }
         if historyStartingStates.contains(row.state) {
-            return row.requestedAt.flatMap(RelativeTime.parse).map { "since \(when($0, now: now, timeZone: timeZone))" }
+            return row.requestedAt.flatMap(RelativeTime.parse).map { ("Since", when($0, now: now, timeZone: timeZone)) }
         }
         guard ["STOPPED", "CANCELLED", "FAILED", "PURGED"].contains(row.state) else { return nil }
         guard let start = row.runStartedAt.flatMap(RelativeTime.parse) else {
             guard row.requestedAt != nil, let made = RelativeTime.parse(row.createdAt) else { return nil }
-            return "made \(when(made, now: now, timeZone: timeZone))"
+            return ("Made", when(made, now: now, timeZone: timeZone))
         }
-        let ran = row.state == "PURGED" ? "last ran" : "ran"
+        let label = row.state == "PURGED" ? "Last ran" : "Ran"
         guard let stop = row.stoppedAt.flatMap(RelativeTime.parse) else {
-            return "\(ran) from \(when(start, now: now, timeZone: timeZone))"
+            return ("Started", when(start, now: now, timeZone: timeZone))
         }
         var calendar = Calendar(identifier: .gregorian)
         calendar.timeZone = timeZone
         if calendar.isDate(start, inSameDayAs: stop) {
-            return "\(ran) \(when(start, now: now, timeZone: timeZone))–\(when(stop, now: stop, timeZone: timeZone))"
+            return (label, "\(when(start, now: now, timeZone: timeZone))–\(when(stop, now: stop, timeZone: timeZone))")
         }
-        return "\(ran) \(when(start, now: now, timeZone: timeZone, withDay: true)) – \(when(stop, now: now, timeZone: timeZone, withDay: true))"
+        return (label, "\(when(start, now: now, timeZone: timeZone, withDay: true)) – \(when(stop, now: now, timeZone: timeZone, withDay: true))")
+    }
+
+    /// What a sandbox holds, on its History row's strip (web `historyResources`): the cores and memory it asked for, and
+    /// its disk ("5.8 / 40 GB" with a meter once measured, its size alone before that or once deleted); no disk for
+    /// Android and Windows.
+    public static func historyResources(_ row: AccountSandbox) -> (cpu: String, memory: String?, disk: SandboxResourceStrip.Disk?) {
+        let strip = sandboxResourceStrip(row)
+        if row.isEphemeral { return (strip.cpu, strip.memory, nil) }
+        if row.deleted { return (strip.cpu, strip.memory, .init(detail: "\(row.diskGiB) GB", percent: nil, warn: false)) }
+        return (strip.cpu, strip.memory, strip.disk)
     }
 
     public static func queuedLine(_ row: AccountSandbox, timeZone: TimeZone = .current) -> String {
@@ -760,10 +775,11 @@ public enum AccountSandboxes {
         return (usage.days ?? []).filter { $0.day.hasPrefix(month) }
     }
 
-    public static func utcDayOfMonth(_ iso: String) -> Int {
+    /// The day of the month `iso` falls on in `timeZone`: the zone the usage was asked for in (`APIClient.sandboxUsage`).
+    public static func dayOfMonth(_ iso: String, timeZone: TimeZone = .current) -> Int {
         let date = RelativeTime.parse(iso) ?? Date()
         var cal = Calendar(identifier: .gregorian)
-        cal.timeZone = TimeZone(secondsFromGMT: 0)!
+        cal.timeZone = timeZone
         return cal.component(.day, from: date)
     }
 
