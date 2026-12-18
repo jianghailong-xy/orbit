@@ -65,7 +65,7 @@ describe('homepage SEO and GEO metadata', () => {
 
     const h1s = [...doc.querySelectorAll('h1')];
     expect(h1s).toHaveLength(1);
-    expect(h1s[0].textContent).toBe('Turn your machines into a 24-hour agent team for complex engineering.');
+    expect(h1s[0].textContent).toBe('Distributed machines. Collaborating agents. Complex projects.');
 
     // Heading outline never skips levels (h1 -> h2 -> h3) and never leaks h4 mockup labels.
     const headings = [...doc.querySelectorAll('h1, h2, h3, h4, h5, h6')].map((el) => Number(el.tagName.slice(1)));

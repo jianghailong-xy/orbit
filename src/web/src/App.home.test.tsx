@@ -33,7 +33,7 @@ vi.mock('./components/AppShell', async () => {
   };
 });
 
-const HEADLINE = 'Turn your machines into a 24-hour agent team for complex engineering.';
+const HEADLINE = 'Distributed machines. Collaborating agents. Complex projects.';
 
 const CLIENTS_PAYLOAD: LatestClientsResponse = {
   source: 'manifest',
