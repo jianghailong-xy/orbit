@@ -1209,6 +1209,25 @@ describe('engine stderr', () => {
     expect(html).not.toContain('chat-error');
   });
 
+  it('draws a trusted hooks.json as a check, not a warning', () => {
+    const trusted = renderToStaticMarkup(
+      <Transcript
+        events={[{
+          seq: 1,
+          type: 'system',
+          payload: { subtype: 'agy_hooks_trusted', notice: 'Trusted .agents/hooks.json (sha256 3f9a…c21e)' },
+        }]}
+      />,
+    );
+    expect(trusted).toContain('✓ Trusted .agents/hooks.json (sha256 3f9a…c21e)');
+    expect(trusted).not.toContain('⚠');
+
+    const other = renderToStaticMarkup(
+      <Transcript events={[{ seq: 1, type: 'system', payload: { subtype: 'other', notice: 'Something to know' } }]} />,
+    );
+    expect(other).toContain('⚠ Something to know');
+  });
+
   it('recognizes the same recoverable diagnostic in an older persisted stderr event', () => {
     const html = renderToStaticMarkup(
       <Transcript

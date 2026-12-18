@@ -966,6 +966,8 @@ type NoticeNode = {
   mainCheckout?: MainCheckoutChangedNotice | MainCheckoutResultNotice;
   /** An account switch the session has since moved past (see `settleAccountSwitches`). */
   settled?: boolean;
+  /** The owner's own yes, reported back (a trusted .agents/hooks.json): drawn with a check, not a warning. */
+  confirmed?: boolean;
 };
 // A failure that fixes itself, so the card carries a pending retry rather than a remedy: the
 // account's quota spent, or the provider briefly unable to answer. `stale` marks every such
@@ -2031,6 +2033,7 @@ function buildTranscript(
             seq: ev.seq,
             message: String(p.notice),
             ...(isMainCheckoutChanged(p) || isMainCheckoutResult(p) ? { mainCheckout: p } : {}),
+            ...(p.subtype === 'agy_hooks_trusted' ? { confirmed: true } : {}),
           };
           if (legacy) {
             notice.message = legacyWithheldMessage(1);
@@ -3326,8 +3329,8 @@ function NodeView({ node, live, queued }: { node: Node; live?: boolean; queued?:
         return <MainCheckoutResultRow notice={node.mainCheckout} seq={node.seq} />;
       }
       return (
-        <div className={node.settled ? 'chat-notice chat-notice-settled' : 'chat-notice'} data-seq={node.seq}>
-          ⚠ {node.message}
+        <div className={node.settled || node.confirmed ? 'chat-notice chat-notice-settled' : 'chat-notice'} data-seq={node.seq}>
+          {node.confirmed ? '✓' : '⚠'} {node.message}
         </div>
       );
     case 'freeModel':
