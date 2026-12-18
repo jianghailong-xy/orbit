@@ -351,11 +351,11 @@ describe('ProjectDetailPage — the panorama, assembled', () => {
     // What needs a decision comes next, in the order the reader acts on it: what stands in the way,
     // the outcome measure, then the queue that turns that context into action.
     expect(blockers).toBeGreaterThan(coordinator);
-    expect(acceptance).toBeGreaterThan(blockers);
-    // The plan comes right after the criteria it serves: the graph, then its chain reading.
-    expect(graph).toBeGreaterThan(acceptance);
+    // The plan, then the criteria it serves: the graph, its chain reading, then acceptance.
+    expect(graph).toBeGreaterThan(blockers);
     expect(chain).toBeGreaterThan(graph);
-    expect(ready).toBeGreaterThan(chain);
+    expect(acceptance).toBeGreaterThan(chain);
+    expect(ready).toBeGreaterThan(acceptance);
     // The task list is detail, past the "Details" links.
     expect(tasks).toBeGreaterThan(ready);
 
