@@ -54,7 +54,7 @@ export class HelpAskController {
   @Post(':id/stuck')
   // Typed, and carrying no id: the choice is checked by hand all the same, as a client may send anything.
   recordStuck(@CurrentUser() user: AuthUser, @Param('id', PublicIdPipe) id: string, @Body() body: HelpAskStuckBody): Promise<void> {
-    const choice: unknown = body?.choice;
+    const choice = (body as Partial<HelpAskStuckBody> | null)?.choice;
     if (choice !== 'github' && choice !== 'retry') throw new BadRequestException('Choose github or retry.');
     return this.ask.recordStuck(user.userId, id, choice);
   }
