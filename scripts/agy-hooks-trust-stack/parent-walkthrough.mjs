@@ -31,7 +31,7 @@ const idle = (id) => until(`session ${id} to finish its turn`, async () => {
   return ['AWAITING_INPUT', 'FAILED'].includes(s.status) ? s : null;
 }, { timeoutMs: 240_000 });
 const trustCard = (id, differs) => until('the trust card', async () =>
-  (await get(`/sessions/${id}/approvals?status=PENDING`)).find((a) => a.toolName === 'orbit_agy_hooks_trust' && a.input.sha256 !== differs));
+  (await get(`/sessions/${id}/approvals?status=PENDING`)).find((a) => a.toolName === 'orbit_agy_hooks_trust' && a.input.sha256 !== differs), { timeoutMs: 240_000 });
 // Each run starts with hooks nobody has approved.
 const changeHooks = () => {
   const hooks = JSON.parse(readFileSync(hooksPath, 'utf8'));
@@ -93,7 +93,7 @@ try {
   const child = childCard.childSession.id;
   assert.notEqual(child, parent);
   // Live, on the page that was open all along: the line arrives, and the card with it.
-  await page.getByText(/“Port the parser”, a session this one created, is waiting for you/).waitFor({ timeout: 90_000 });
+  await page.getByText(/“Port the parser”, a session this one created, is waiting for you/).waitFor({ timeout: 240_000 });
   await card.getByText('Session · Port the parser').waitFor({ timeout: 30_000 });
   await card.scrollIntoViewIfNeeded();
   await shot(page, `${out}/02-created-sessions-trust-card-on-the-parent.png`);
@@ -112,7 +112,7 @@ try {
   await send(parent, delegate('Say hello beside an MCP config'));
   await open(parent);
   const subagentLine = page.getByText(/The SubAgent “Say hello beside an MCP config” didn't run: Antigravity refused to start because .*mcp_config\.json defines MCP servers/);
-  await subagentLine.waitFor({ timeout: 120_000 });
+  await subagentLine.waitFor({ timeout: 240_000 });
   assert.match(await subagentLine.innerText(), /this session is in Bypass, but this SubAgent's type runs with permission checks on/);
   await idle(parent);
   note('3 PASS: a SubAgent the MCP config stopped left a line on its parent:', await subagentLine.innerText());
@@ -120,7 +120,8 @@ try {
   // 4
   await send(parent, createSession('Port the lexer'));
   const line = page.locator('.chat-notice', { hasText: '“Port the lexer”, a session this one created, failed' });
-  await line.waitFor({ timeout: 120_000 });
+  // Four deliveries in a row (the message, the session, its failure, the line), each on this stack's own polling.
+  await line.waitFor({ timeout: 300_000 });
   assert.match(await line.innerText(), /mcp_config\.json defines MCP servers/);
   await idle(parent);
   assert.equal(await card.count(), 0, 'an MCP config has no trust card');

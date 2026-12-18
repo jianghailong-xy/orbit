@@ -12,7 +12,8 @@ second runner. State lives under `/var/tmp/agy-trust-stack`; the database is the
 bash stack.sh up        # build the apiserver, runner and link gateway from this checkout, start everything
 node seed.mjs           # owner, the fixture provider, two runners, a workspace each with its own hooks.json
 node walkthrough.mjs    # eight steps, each checked against the API and the page; screenshots in <state>/shots/walkthrough
-node parent-walkthrough.mjs  # a delegated SubAgent and a created session the guard stops, decided on their parent; shots/parent
+node parent-walkthrough.mjs  # a delegated SubAgent and a created session the guard stops, decided on their parent; shots/parent.
+                             # It approves a hooks.json, so it runs after walkthrough.mjs, which starts with none approved
 bash stack.sh clean     # stop it all, remove the database and what was seeded
 ```
 
