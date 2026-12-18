@@ -323,7 +323,7 @@ object AccountSandboxes {
     private fun clock(iso: String, zone: ZoneId = ZoneId.systemDefault()): String? =
         parseInstant(iso)?.let { CLOCK.format(it.atZone(zone)) }
 
-    fun timeLine(row: AccountSandbox, now: Instant, zone: ZoneId = ZoneId.systemDefault()): String? {
+    fun timeLine(row: AccountSandbox, now: Instant, zone: ZoneId = ZoneId.systemDefault(), withStart: Boolean = true): String? {
         if (row.state == "QUEUED") {
             return listOfNotNull(
                 "Waiting for room",
@@ -333,7 +333,7 @@ object AccountSandboxes {
         }
         if (row.state == "RUNNING" && row.stopsAt != null) {
             val at = parseInstant(row.stopsAt) ?: return null
-            val started = row.runStartedAt?.let { clock(it, zone) }?.let { "started $it" }
+            val started = if (withStart) row.runStartedAt?.let { clock(it, zone) }?.let { "started $it" } else null
             val minutes = max(0, ceil((at.toEpochMilli() - now.toEpochMilli()) / 60_000.0).toInt())
             val h = minutes / 60
             val m = minutes % 60
@@ -359,24 +359,39 @@ object AccountSandboxes {
         return (if (day.year == today.year) DAY_CLOCK else DAY_YEAR_CLOCK).format(day)
     }
 
-    private val STARTING_STATES = setOf("RESOLVING", "PROVISIONING", "UNPACKING", "STARTING", "SEEDING", "WAKING")
+    private val STARTING_STATES = setOf("RESOLVING", "PROVISIONING", "UNPACKING", "STARTING", "WAKING")
 
     /**
-     * When a sandbox ran, on its History row (web `ranLine`): "since 14:03" while it starts, "ran 09:12–09:59" once its
-     * last run has stopped ("last ran …" once deleted, "ran Dec 16, 22:40 – Dec 17, 01:10" across midnight), "made 11:30"
-     * for one that never ran. Null while it runs, waits for room or stops, and from an apiserver that sends no times.
+     * When a sandbox ran, as the first cell of its History row's strip (web `runWhen`,
+     * docs/mocks/sandbox-run-start-native/history-rows.png): Started 12:40 while it runs, Since 14:03 while it starts,
+     * Ran 09:12–09:59 once its last run has stopped (Last ran … once deleted, Ran Dec 16, 22:40 – Dec 17, 01:10 across
+     * midnight), Made 11:30 for one that never ran. Null while it waits for room or stops, and from an apiserver that
+     * sends no times.
      */
-    fun ranLine(row: AccountSandbox, now: Instant, zone: ZoneId = ZoneId.systemDefault()): String? {
-        if (row.state in STARTING_STATES) return row.requestedAt?.let(::parseInstant)?.let { "since ${whenAt(it, now, zone)}" }
+    fun runWhen(row: AccountSandbox, now: Instant, zone: ZoneId = ZoneId.systemDefault()): Pair<String, String>? {
+        if (row.state == "RUNNING" || row.state == "SEEDING") {
+            return row.runStartedAt?.let(::parseInstant)?.let { "Started" to whenAt(it, now, zone) }
+        }
+        if (row.state in STARTING_STATES) return row.requestedAt?.let(::parseInstant)?.let { "Since" to whenAt(it, now, zone) }
         if (row.state !in setOf("STOPPED", "CANCELLED", "FAILED", "PURGED")) return null
         val start = row.runStartedAt?.let(::parseInstant)
-            ?: return if (row.requestedAt == null) null else parseInstant(row.createdAt)?.let { "made ${whenAt(it, now, zone)}" }
-        val ran = if (row.state == "PURGED") "last ran" else "ran"
-        val stop = row.stoppedAt?.let(::parseInstant) ?: return "$ran from ${whenAt(start, now, zone)}"
+            ?: return if (row.requestedAt == null) null else parseInstant(row.createdAt)?.let { "Made" to whenAt(it, now, zone) }
+        val label = if (row.state == "PURGED") "Last ran" else "Ran"
+        val stop = row.stoppedAt?.let(::parseInstant) ?: return "Started" to whenAt(start, now, zone)
         if (start.atZone(zone).toLocalDate() == stop.atZone(zone).toLocalDate()) {
-            return "$ran ${whenAt(start, now, zone)}–${CLOCK.format(stop.atZone(zone))}"
+            return label to "${whenAt(start, now, zone)}–${CLOCK.format(stop.atZone(zone))}"
         }
-        return "$ran ${whenAt(start, now, zone, withDay = true)} – ${whenAt(stop, now, zone, withDay = true)}"
+        return label to "${whenAt(start, now, zone, withDay = true)} – ${whenAt(stop, now, zone, withDay = true)}"
+    }
+
+    /**
+     * What a sandbox holds, on its History row's strip (web `historyResources`): the cores and memory it asked for, and
+     * its disk ("5.8 / 40 GB" with a meter once measured, its size alone before that or once deleted). Android and
+     * Windows keep no disk: the row leaves its Disk cell empty (`row.isEphemeral`).
+     */
+    fun historyResources(row: AccountSandbox): SandboxResourceStrip {
+        val strip = sandboxResourceStrip(row)
+        return if (row.deleted) strip.copy(diskDetail = "${row.diskGiB} GB", diskPercent = null, diskWarn = false) else strip
     }
 
     fun queuedLine(row: AccountSandbox, zone: ZoneId = ZoneId.systemDefault()): String {
