@@ -612,6 +612,7 @@ struct ProjectDetailView: View {
             pageScroll(store, document, now: now, proxy: proxy)
             .onAppear { landOnBriefAnchor(store, proxy) }
             .onChange(of: store.openItems) { landOnBriefAnchor(store, proxy) }
+            .onChange(of: store.refreshing) { landOnBriefAnchor(store, proxy) }
             .sheet(item: $pageSheet) { sheet in
                 switch sheet {
                 case .openItems:
@@ -786,6 +787,12 @@ struct ProjectDetailView: View {
         }
         // An open item's row is drawn once the open items are read; a blocker's with the document.
         guard anchor.hasPrefix("blocker-") || store.openItems != nil else { return }
+        #if os(macOS)
+        // The Mac's page is a plain ScrollView that keeps its offset, not its row: the overview,
+        // coordinator and open-items cards the other reads draw above would push the row back out
+        // of view after the scroll. Land once the page's reads have all answered.
+        guard !store.refreshing else { return }
+        #endif
         model.projectPageAnchor = nil
         DispatchQueue.main.asyncAfter(deadline: .now() + 0.4) {
             withAnimation { proxy.scrollTo(anchor, anchor: .top) }
