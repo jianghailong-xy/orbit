@@ -2124,10 +2124,11 @@ bytes over the row. Pressure is over each row, from totals sampled each second. 
 - **Prefetch** asked a little more where the budget had starved it: 76 / 71 PREFETCH BULKREADs in the cold grep
   against 58 / 59, 17 against 15 in the cold tar, 28 / 32 against 25 in row 13's tar; the cold cp and row 13's grep
   asked as many either way.
-- **The times are the runner's disk's.** Every cold row ran at 25–33 s per 1,000 reads the runner's cgroup counted,
-  in both builds, and in row 7 the cgroup's I/O pressure was 96–99% (some), so a budget that no longer collapses does
-  not shorten them on this rig. Runs of one build differ by how many reads missed the host's page cache: the cold grep
-  took 298.9 s before with 11,836 reads and 230.7 s with 8,710. Row 7's warm rows took 0.9–2.8 s in all per run and
+- **The times are the runner's disk's.** Every cold row ran at 46–56 s per 1,000 reads of the throttled loop device
+  (18–22 a second under its 24 IOPS) in both builds, but for the row 13 grep of the run that lost its stream, and in
+  row 7 the cgroup's I/O pressure was 96–99% (some), so a budget that no longer collapses does not shorten them on this
+  rig. Runs of one build differ by how many reads missed the host's page cache: the cold grep took 298.9 s before with
+  6,011 reads and 230.7 s with 4,789. Row 7's warm rows took 0.9–2.8 s in all per run and
   overlapped between the builds; the link carried only PONGs and, in the cp, 43–47 PREFETCH BULKREADs whose replies
   were 111 bytes each.
 - **Pings.** In row 7 the PONG p95 was 12–94 ms after and 13–102 ms before. In row 13 it was over 750 ms in 3 of 4
