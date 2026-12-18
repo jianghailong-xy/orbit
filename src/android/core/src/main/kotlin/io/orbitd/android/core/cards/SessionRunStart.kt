@@ -44,7 +44,7 @@ object SessionRunStart {
         refusalCard(detail.text("sourceState"), detail.text("sourceRefusalCode"), detail.obj("sourceRefusalDetail"))?.let { return it }
         val status = detail.text("runStatus") ?: detail.text("status")
         if (!machineReasonStands(status)) return null
-        return machineCard(detail.text("error"), runnerName, runnerVersion, status, region, nowMs, zone)
+        return machineCard(detail.text("error"), runnerName, runnerVersion, status, region, nowMs, zone, detail.text("engineStartedAt"))
     }
 
     /** A machine-side reason is still this session's news only on a failed or queued run. */
@@ -112,12 +112,20 @@ object SessionRunStart {
     fun branchName(ref: String) = ref.removePrefix("refs/heads/")
 
     fun machineCard(error: String?, runnerName: String?, runnerVersion: String?, status: String? = "FAILED", region: JsonObject? = null,
-        nowMs: Long = System.currentTimeMillis(), zone: ZoneId = ZoneId.systemDefault()): Card? {
+        nowMs: Long = System.currentTimeMillis(), zone: ZoneId = ZoneId.systemDefault(), engineStartedAt: String? = null): Card? {
         val said = error?.trim()?.takeIf { it.isNotEmpty() } ?: return null
         val machine = runnerName?.takeIf { it.isNotEmpty() } ?: "this runner"
         // Before anything read by pattern: the region refusal is the only reason here with a code of its own, and the machine's name in
         // its sentence could hold any of the words the tests below look for (web `machineCause`).
         if (ClaudeRegion.isRegionError(said)) return regionCard(said, machine, status, region, nowMs, zone)
+        // Also before the patterns, for the path it quotes (web `PROJECT_CONFIG_REFUSED`). Orbit refused on purpose, and the same message
+        // is refused the same way until the checkout or the mode changes, so sending it again is not offered. A run whose engine spoke
+        // before the refusal did start, and a queued row can still carry the last run's: the transcript has the refusal.
+        projectConfigRefused(said)?.let { named ->
+            if (status != "FAILED" || engineStartedAt != null) return null
+            return Card("Orbit refused to start Antigravity because of $named", said,
+                actions = listOf(Action(Kind.OPEN_RUNNER, "Open the runner")), footer = waitingFoot)
+        }
         // An Antigravity or DeepSeek Harness engine repair has a card of its own: one fact, one card.
         if (antigravityRepair(said) || dshRepair(said)) return null
         if (said.lowercase().contains("offline")) return Card("The runner holding this session went offline",
@@ -175,6 +183,17 @@ object SessionRunStart {
             if (status == "FAILED") endedFoot else waitingFoot,
             Link(ClaudeRegionCopy.CLAUDE_REGION_SUPPORTED_REGIONS, ClaudeRegionCopy.CLAUDE_REGION_SUPPORTED_REGIONS_URL))
     }
+
+    /** The runner's refusal to start Antigravity on a checkout's own `.agents` configuration, and what it names: runner-go
+     * `inspectAntigravityProjectConfig`'s three sentences, read as the web card reads them. */
+    private val projectConfigSentences = listOf(
+        Regex("""^Antigravity didn't start\. (.+) defines .+ that run outside this session's permission checks\."""),
+        Regex("""^cannot safely inspect (the checkout's \.agents configuration): """),
+        Regex("""^cannot safely inspect (.+[\\/]\.agents[\\/](?:hooks\.json|mcp_config\.json|plugins\.json|plugins)): """),
+    )
+
+    /** What an Antigravity `.agents` refusal names — the file, or the configuration as a whole — or null for any other error. */
+    fun projectConfigRefused(error: String): String? = projectConfigSentences.firstNotNullOfOrNull { it.find(error)?.groupValues?.get(1) }
 
     fun notInstalled(error: String): String? {
         val at = error.indexOf(" isn't installed on this runner")

@@ -308,7 +308,10 @@ agy 会加载工作区里的 `.agents/hooks.json` 和 `.agents/mcp_config.json`�
 拒绝的文案是英文：`Antigravity didn't start. <path> defines hooks that run outside this session's permission checks. Remove the file, or use Bypass, which turns off permission checks for the whole session.`
 （`mcp_config.json` 写 "MCP servers"，`plugins.json` 和 `plugins/` 写 "plugins"，`plugins/` 说 "Remove the directory"。）Bypass 关闭整个会话的权限检查，不只是这一个文件。
 唯一的例外是 owner 在卡片上批准过的 `hooks.json`（§3.7）：只在 ACP 路径、只对 `hooks.json`；`mcp_config.json`、`plugins.json`、`plugins/` 没有信任选项。
-本节不覆盖 agy 已经在跑时 `.agents/` 才出现的情况；这一点还没有实现，不要当作已保证。
+引擎还没说过话就被拒绝的会话，各端的 "This run never started" 卡片写 `Orbit refused to start Antigravity because of <path>`，
+下面是拒绝原文，不提供 "Send it again"（不删文件、不换模式，再发一次还是同样被拒）。客户端按拒绝原文识别（含 `cannot safely inspect …` 两句），
+改文案时要一起改：web `RunNeverStartedCard.tsx`、OrbitKit `SessionRunStart.swift`、Android `SessionRunStart.kt`，三端测试都从 `antigravity_home.go` 读原句。
+本节只管起 agy 时；ACP 路径下 agy 已经在跑时才出现的 `.agents/` 配置见 §3.6。
 
 ### 3.6 会话运行中冒出来的 `.agents/` 配置（ACP）【实测，agy 1.6.0】
 

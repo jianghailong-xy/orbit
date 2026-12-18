@@ -12753,6 +12753,7 @@ button.chat-jump-start:focus-visible {
 .chat-authfix-desc {
   margin: 8px 0 0;
   color: var(--text-2);
+  overflow-wrap: anywhere;
 }
 .chat-authfix-actions {
   display: flex;

@@ -233,6 +233,8 @@ final class ConsoleModel {
     private(set) var runnerAntigravity: RunnerAntigravityState?
     private(set) var runnerVersion: String?
     private(set) var sessionError: String?
+    /// When the current run's engine first spoke, which the "never started" card asks before it says none ran.
+    private(set) var sessionEngineStartedAt: String?
     /// The SOURCE refusal this session's row carries, adopted by name like `sessionError` — the
     /// three columns the "never started" card reads to say WHY a run that produced no transcript
     /// never began. Nil on a session that was not refused.
@@ -323,8 +325,8 @@ final class ConsoleModel {
         SessionRunStart.card(error: sessionError, sourceState: sessionSourceState,
                              sourceRefusalCode: sessionSourceRefusalCode,
                              sourceRefusalDetail: sessionSourceRefusalDetail,
-                             status: sessionStatus, runnerName: runnerName, runnerVersion: runnerVersion,
-                             region: runnerRegion)
+                             status: sessionStatus, engineStartedAt: sessionEngineStartedAt,
+                             runnerName: runnerName, runnerVersion: runnerVersion, region: runnerRegion)
     }
 
     /// Held for the Claude region (docs/claude-region-check-contract.md §10–§11): queued with a region
@@ -3262,6 +3264,7 @@ final class ConsoleModel {
         if serverStatus != session.effectiveRunStatus { serverStatus = session.effectiveRunStatus }
         if serverReleased != session.released { serverReleased = session.released }
         if sessionError != session.error { sessionError = session.error }
+        if sessionEngineStartedAt != session.engineStartedAt { sessionEngineStartedAt = session.engineStartedAt }
         if !conversationStarted, CursorRuntime.conversationStarted(session) { conversationStarted = true }
         if sessionSourceState != session.sourceState { sessionSourceState = session.sourceState }
         if sessionSourceRefusalCode != session.sourceRefusalCode {

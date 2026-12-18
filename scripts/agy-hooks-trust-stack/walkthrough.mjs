@@ -7,7 +7,7 @@
 //   4  a second Auto session in the same folder starts without asking
 //   5  the file changes: the next message is held and the card comes back
 //   6  Use Bypass for this session: nothing is trusted, the session moves to Bypass and the message is delivered
-//   7  .agents/mcp_config.json: the plain refusal, with no trust card
+//   7  .agents/mcp_config.json: the plain refusal, with no trust card, and a card that says Orbit refused and why
 //   8  on the runner that runs as root, which Orbit never hands Bypass: the card says so and does not offer it
 import assert from 'node:assert/strict';
 import { readFileSync, rmSync, writeFileSync } from 'node:fs';
@@ -132,6 +132,9 @@ try {
   await open(fourth);
   await page.getByText(/mcp_config\.json defines MCP servers/).first().waitFor({ timeout: 60_000 });
   assert.equal(await card.count(), 0);
+  const refusedCard = page.locator('[data-run-never-started="PROJECT_CONFIG_REFUSED"]');
+  await refusedCard.getByText(`Orbit refused to start Antigravity because of ${dirname(hooksPath)}/mcp_config.json`).waitFor({ timeout: 10_000 });
+  assert.deepEqual(await refusedCard.locator('button').allInnerTexts(), ['Open the runner'], 'sending it again is not offered');
   await shot(page, `${out}/07-mcp-config-refused-no-trust-card.png`);
   note(`7 PASS: mcp_config.json is refused with no trust option (session ${refused.status})`);
 

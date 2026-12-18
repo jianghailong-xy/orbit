@@ -32,10 +32,10 @@ import { antigravityRepair } from './Transcript';
  *
  * THE FACT THIS COVERS. A session can hold a slot with nothing behind it: the runner refused the
  * start before any engine existed (its SOURCE would not resolve, or the machine cannot run the
- * engine at all), or the engine died before it read the message. On screen that used to be the
- * ordinary waiting notice — "Getting the session ready … usually seconds" — which is a promise the
- * wait will end. It does not: nothing is coming, and the reader is the only one who can change
- * that. So the transcript that will stay empty says why instead.
+ * engine at all, or would not on this checkout), or the engine died before it read the message. On
+ * screen that used to be the ordinary waiting notice — "Getting the session ready … usually
+ * seconds" — which is a promise the wait will end. It does not: nothing is coming, and the reader is
+ * the only one who can change that. So the transcript that will stay empty says why instead.
  *
  * ONE CARD, TWO CAUSE SETS. The chrome — the ⚠ head, "This run never started", FROM ORBIT, the two
  * buttons' shapes — is the same everywhere, because it is the same fact. What differs is where the
@@ -62,6 +62,7 @@ export type NeverStartedCause =
   | 'ENGINE_SIGNED_OUT'
   | 'RUNNER_OFFLINE'
   | 'WORK_DIR'
+  | 'PROJECT_CONFIG_REFUSED'
   | 'ENGINE_DIED'
   | 'REGION_UNSUPPORTED'
   | 'WORKSPACE_CLONE_FAILED';
@@ -225,6 +226,8 @@ const MACHINE_COPY = {
   offlineFoot: 'Disconnected — runner went offline', // WorkspaceView.tsx, failedTitle's words
   /** The one sentence here no repair card carries: the machine's own words sit under it. */
   workDirWhy: (machine: string) => `The working directory on ${machine} can’t be used`,
+  /** Over the runner's own refusal, which says what the file defines and the two ways on. */
+  projectConfigWhy: (named: string) => `Orbit refused to start Antigravity because of ${named}`,
   diedWhy: 'The engine died before it could read your message',
   diedBody:
     'The CLI exited on startup with no output. Retrying on this runner rarely helps; the runner’s own report says what it has.',
@@ -241,6 +244,22 @@ const OFFLINE_SENTENCE = /offline/i;
 /** What the runner says when the folder is why a process would not start (runner-go explainSpawnError),
  *  whichever engine's start it follows. Its own clause, so `detail` can show it without the prefix. */
 const WORK_DIR_SENTENCE = /\bworking directory .+ (?:does not exist|is not a directory|is not usable: .+)$/;
+/** The runner's refusal to start Antigravity on a checkout's own `.agents` configuration, and what it names:
+ *  runner-go inspectAntigravityProjectConfig's three sentences. */
+const PROJECT_CONFIG_SENTENCES = [
+  /^Antigravity didn't start\. (.+) defines .+ that run outside this session's permission checks\./,
+  /^cannot safely inspect (the checkout's \.agents configuration): /,
+  /^cannot safely inspect (.+[\\/]\.agents[\\/](?:hooks\.json|mcp_config\.json|plugins\.json|plugins)): /,
+];
+
+/** What an Antigravity `.agents` refusal names — the file, or the configuration as a whole — or null for any other error. */
+function projectConfigRefused(error: string): string | null {
+  for (const sentence of PROJECT_CONFIG_SENTENCES) {
+    const named = sentence.exec(error)?.[1];
+    if (named) return named;
+  }
+  return null;
+}
 
 /** §6.1's three resolved states — the ones a SOURCE refusal can be about (SR45's Legacy split). */
 const RESOLVED_SOURCE_STATES = new Set(['SELECTED', 'PINNED', 'REFUSED']);
@@ -347,7 +366,24 @@ function machineCause(input: NeverStartedInput, error: string): NeverStartedFact
   // Before anything read by pattern: the region refusal is the only cause here with a code of its
   // own, and the machine's name in its sentence could hold any of the words the tests below look for.
   if (isClaudeRegionError(error)) return regionUnsupported(input, error, machine);
-  // First: the sentence quotes a path, and the words the tests below look for can be in a folder's name.
+  // Also before the patterns, for the path it quotes. Orbit refused on purpose: no engine died, and the same message
+  // is refused the same way until the checkout or the mode changes, so sending it again is not offered.
+  const refusedConfig = projectConfigRefused(error);
+  if (refusedConfig) {
+    // A queued or running row can still carry the last run's refusal; it is this run's only once it ended on it.
+    if (sessionRunStateOf(session) !== 'FAILED') return null;
+    return {
+      cause: 'PROJECT_CONFIG_REFUSED',
+      subject: null,
+      detail: null,
+      why: MACHINE_COPY.projectConfigWhy(refusedConfig),
+      body: error,
+      next: null,
+      actions: ['open-runner'],
+      foot: MACHINE_COPY.waitingFoot,
+    };
+  }
+  // Next: the sentence quotes a path, and the words the tests below look for can be in a folder's name.
   const workDir = WORK_DIR_SENTENCE.exec(error);
   if (workDir) {
     return {

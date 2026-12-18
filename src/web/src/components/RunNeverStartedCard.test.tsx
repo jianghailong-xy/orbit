@@ -1,4 +1,5 @@
 // @vitest-environment jsdom
+import { readFileSync } from 'node:fs';
 import { act } from 'react';
 import { createRoot, type Root } from 'react-dom/client';
 import { renderToStaticMarkup } from 'react-dom/server';
@@ -205,6 +206,80 @@ describe('a session with no SOURCE refusal', () => {
       error: 'failed to spawn claude: fork/exec /usr/local/bin/claude: not a directory',
     });
     expect(card.cause).toBe('ENGINE_DIED');
+  });
+
+  describe('an Antigravity .agents refusal', () => {
+    // The runner's own sentences, out of its source: a rewording there that the card no longer reads fails here.
+    const go = readFileSync(new URL('../../../runner-go/antigravity_home.go', import.meta.url), 'utf8');
+    const said = (start: string, ...values: string[]): string => {
+      const format = [...go.matchAll(/fmt\.Errorf\("([^"]+)"/g)].map((m) => m[1]!).find((f) => f.startsWith(start));
+      if (!format) throw new Error(`antigravity_home.go no longer says ${start}`);
+      return format.replace(/%[sw]/g, () => values.shift()!);
+    };
+    const refusal = (path: string, noun: string, removal: string) =>
+      said("Antigravity didn't start. ", path, noun, removal);
+    const row = { status: 'FAILED', numTurns: 0, engineStartedAt: null };
+    const antigravity = { runtime: 'antigravity' };
+
+    it('says Orbit refused, names the file, shows the refusal and does not offer to send it again', () => {
+      for (const [path, noun, removal] of [
+        ['/srv/repo/.agents/mcp_config.json', 'MCP servers', 'the file'],
+        ['/srv/repo/.agents/hooks.json', 'hooks', 'the file'],
+        ['/srv/repo/.agents/plugins.json', 'plugins', 'the file'],
+        ['/srv/repo/.agents/plugins', 'plugins', 'the directory'],
+        // Words other causes are read by, in the path.
+        ['/srv/offline not installed/.agents/mcp_config.json', 'MCP servers', 'the file'],
+      ] as const) {
+        const error = refusal(path, noun, removal);
+        for (const taskId of [null, TASK]) {
+          const card = facts({ ...row, taskId, error }, antigravity);
+          expect(card.cause).toBe('PROJECT_CONFIG_REFUSED');
+          expect(card.why).toBe(`Orbit refused to start Antigravity because of ${path}`);
+          expect(card.body).toBe(error);
+          expect(card.actions).toEqual(['open-runner']);
+          expect(card.foot).toBe('No engine ran · your message is still here');
+        }
+      }
+    });
+
+    it('reads the refusal of a configuration it could not inspect the same way', () => {
+      const file = said('cannot safely inspect %s: ', '/srv/repo/.agents/hooks.json', 'permission denied');
+      expect(facts({ ...row, error: file }, antigravity).why).toBe(
+        'Orbit refused to start Antigravity because of /srv/repo/.agents/hooks.json',
+      );
+      const whole = said("cannot safely inspect the checkout's .agents configuration: ", 'permission denied');
+      expect(facts({ ...row, error: whole }, antigravity).why).toBe(
+        "Orbit refused to start Antigravity because of the checkout's .agents configuration",
+      );
+    });
+
+    it('draws no "engine died" and no Send it again, though the host can send', () => {
+      const error = refusal('/srv/repo/.agents/mcp_config.json', 'MCP servers', 'the file');
+      const html = renderToStaticMarkup(
+        <RunNeverStartedCard
+          never={facts({ ...row, error }, antigravity)}
+          actions={{ sendAgain: () => {}, startAgain: () => {}, openRunner: () => {} }}
+        />,
+      );
+      expect(html).toContain('/srv/repo/.agents/mcp_config.json defines MCP servers');
+      expect(html).not.toContain('engine died');
+      expect(html).not.toContain('it again');
+      expect(html).toContain('Open the runner');
+    });
+
+    it('says nothing of a refusal that is not this run’s, or that stopped an engine that had spoken', () => {
+      const error = refusal('/srv/repo/.agents/mcp_config.json', 'MCP servers', 'the file');
+      expect(runNeverStarted(input({ ...row, status: 'QUEUED', error }, antigravity))).toBeNull();
+      expect(runNeverStarted(input({ ...row, status: 'RUNNING', error }, antigravity))).toBeNull();
+      expect(runNeverStarted(input({ ...row, engineStartedAt: '2026-12-18T10:00:00.000Z', error }, antigravity))).toBeNull();
+    });
+
+    it('leaves an Antigravity that really failed to start to the engine-died card', () => {
+      const card = facts({ ...row, error: 'failed to start Antigravity: exit status 1' }, antigravity);
+      expect(card.cause).toBe('ENGINE_DIED');
+      expect(card.why).toBe('The engine died before it could read your message');
+      expect(card.actions).toEqual(['send-again', 'open-runner']);
+    });
   });
 
   it('claims an engine that died on startup only for a run that produced no turn', () => {

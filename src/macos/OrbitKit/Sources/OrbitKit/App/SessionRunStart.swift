@@ -126,7 +126,7 @@ public enum SessionRunStart {
         card(error: session.error, sourceState: session.sourceState,
              sourceRefusalCode: session.sourceRefusalCode,
              sourceRefusalDetail: session.sourceRefusalDetail,
-             status: session.effectiveRunStatus,
+             status: session.effectiveRunStatus, engineStartedAt: session.engineStartedAt,
              runnerName: runnerName, runnerVersion: runnerVersion, region: region,
              now: now, timeZone: timeZone)
     }
@@ -135,6 +135,7 @@ public enum SessionRunStart {
     /// than holding the whole row (the console adopts the fields it needs by name).
     public static func card(error: String?, sourceState: String?, sourceRefusalCode: String?,
                             sourceRefusalDetail: SourceRefusalDetail?, status: RunStatus,
+                            engineStartedAt: String? = nil,
                             runnerName: String? = nil, runnerVersion: String? = nil,
                             region: RunnerRegionView? = nil,
                             now: Date = Date(), timeZone: TimeZone = .current) -> Card? {
@@ -147,7 +148,8 @@ public enum SessionRunStart {
         }
         guard machineReasonStands(status: status) else { return nil }
         return machineCard(error: error, runnerName: runnerName, runnerVersion: runnerVersion,
-                           status: status, region: region, now: now, timeZone: timeZone)
+                           status: status, engineStartedAt: engineStartedAt, region: region,
+                           now: now, timeZone: timeZone)
     }
 
     /// Whether a machine-side reason is still this session's news.
@@ -268,6 +270,7 @@ public enum SessionRunStart {
     /// (`runner-provider-support.ts`), so a row and this card cannot drift apart.
     static func machineCard(error rawError: String?, runnerName: String?,
                             runnerVersion: String?, status: RunStatus = .failed,
+                            engineStartedAt: String? = nil,
                             region: RunnerRegionView? = nil,
                             now: Date = Date(), timeZone: TimeZone = .current) -> Card? {
         guard let error = rawError?.trimmingCharacters(in: .whitespacesAndNewlines),
@@ -281,6 +284,18 @@ public enum SessionRunStart {
         if ClaudeRegion.isRegionError(error) {
             return regionCard(error: error, machine: machine, status: status, region: region, now: now,
                               timeZone: timeZone)
+        }
+
+        // Also before the patterns, for the path it quotes (web's `PROJECT_CONFIG_REFUSED`). Orbit refused on
+        // purpose, and the same message is refused the same way until the checkout or the mode changes, so
+        // sending it again is not offered. A run whose engine spoke before the refusal did start, and a queued
+        // row can still carry the last run's: neither is this card's, and the transcript has the refusal.
+        if let named = projectConfigRefused(error) {
+            guard status == .failed, engineStartedAt == nil else { return nil }
+            return Card(why: "Orbit refused to start Antigravity because of \(named)",
+                        body: error,
+                        actions: [Action(kind: .openRunner, label: "Open the runner")],
+                        footer: waitingFoot)
         }
 
         // An Antigravity or DeepSeek Harness engine repair already has a card of its own on this
@@ -313,6 +328,27 @@ public enum SessionRunStart {
                         footer: "No engine ran — your message is still here.")
         }
 
+        return nil
+    }
+
+    /// The runner's refusal to start Antigravity on a checkout's own `.agents` configuration, and what it names:
+    /// runner-go `inspectAntigravityProjectConfig`'s three sentences, read as the web card reads them.
+    static let projectConfigSentences = [
+        #"^Antigravity didn't start\. (.+) defines .+ that run outside this session's permission checks\."#,
+        #"^cannot safely inspect (the checkout's \.agents configuration): "#,
+        #"^cannot safely inspect (.+[\\/]\.agents[\\/](?:hooks\.json|mcp_config\.json|plugins\.json|plugins)): "#,
+    ]
+
+    /// What an Antigravity `.agents` refusal names — the file, or the configuration as a whole — or nil for any
+    /// other error.
+    static func projectConfigRefused(_ error: String) -> String? {
+        for sentence in projectConfigSentences {
+            if let regex = try? NSRegularExpression(pattern: sentence),
+               let match = regex.firstMatch(in: error, range: NSRange(error.startIndex..., in: error)),
+               let named = Range(match.range(at: 1), in: error) {
+                return String(error[named])
+            }
+        }
         return nil
     }
 

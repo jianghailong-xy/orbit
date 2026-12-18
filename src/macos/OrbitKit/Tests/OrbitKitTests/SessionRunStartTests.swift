@@ -8,12 +8,12 @@ import XCTest
 final class SessionRunStartTests: XCTestCase {
 
     private func session(_ status: RunStatus = .failed, taskId: String? = nil,
-                         error: String? = nil, sourceState: String? = nil,
+                         error: String? = nil, engineStartedAt: String? = nil, sourceState: String? = nil,
                          sourceRefusalCode: String? = nil,
                          sourceRefusalDetail: SourceRefusalDetail? = nil) -> Session {
         Session(id: "s", title: "t", status: status, agentId: nil, assignedRunnerId: nil,
                 pendingApprovals: nil, taskId: taskId, branch: nil, updatedAt: nil,
-                error: error, sourceState: sourceState, sourceRefusalCode: sourceRefusalCode,
+                error: error, engineStartedAt: engineStartedAt, sourceState: sourceState, sourceRefusalCode: sourceRefusalCode,
                 sourceRefusalDetail: sourceRefusalDetail)
     }
 
@@ -160,6 +160,62 @@ final class SessionRunStartTests: XCTestCase {
         XCTAssertEqual(card.actions.map(\.kind), [.openRunner])
     }
 
+    /// Orbit's refusal to start Antigravity on a checkout's own `.agents` configuration, in the runner's
+    /// sentence: the card says who refused and which file, and does not offer to send the message again.
+    func testAnAntigravityProjectConfigRefusalNamesTheFileAndOffersNoResend() throws {
+        for (path, noun, removal) in [
+            ("/srv/repo/.agents/mcp_config.json", "MCP servers", "the file"),
+            ("/srv/repo/.agents/hooks.json", "hooks", "the file"),
+            ("/srv/repo/.agents/plugins", "plugins", "the directory"),
+            // Words other reasons are read by, in the path.
+            ("/srv/offline/.agents/mcp_config.json", "MCP servers", "the file"),
+        ] {
+            let error = try runnerSays("Antigravity didn't start. ", path, noun, removal)
+            let card = try XCTUnwrap(SessionRunStart.card(for: session(.failed, error: error)))
+            XCTAssertEqual(card.why, "Orbit refused to start Antigravity because of \(path)")
+            XCTAssertEqual(card.body, error)
+            XCTAssertEqual(card.actions.map(\.kind), [.openRunner])
+            XCTAssertEqual(card.footer, "No engine ran · your message is still here")
+        }
+        let file = try runnerSays("cannot safely inspect %s: ", "/srv/repo/.agents/hooks.json", "permission denied")
+        XCTAssertEqual(SessionRunStart.card(for: session(.failed, error: file))?.why,
+                       "Orbit refused to start Antigravity because of /srv/repo/.agents/hooks.json")
+        let whole = try runnerSays("cannot safely inspect the checkout's .agents configuration: ", "permission denied")
+        XCTAssertEqual(SessionRunStart.card(for: session(.failed, error: whole))?.why,
+                       "Orbit refused to start Antigravity because of the checkout's .agents configuration")
+        // The web card's words (`MACHINE_COPY.projectConfigWhy`).
+        XCTAssertTrue(try source("src/web/src/components/RunNeverStartedCard.tsx")
+            .contains("`Orbit refused to start Antigravity because of ${named}`"))
+    }
+
+    /// A run whose engine spoke before the refusal did start, a queued row can carry the last run's, and an
+    /// Antigravity that really failed to start was not refused.
+    func testOnlyARunTheRefusalKeptFromStartingDrawsIt() throws {
+        let error = try runnerSays("Antigravity didn't start. ", "/srv/repo/.agents/mcp_config.json", "MCP servers", "the file")
+        XCTAssertNil(SessionRunStart.card(for: session(.failed, error: error, engineStartedAt: "2026-12-18T10:00:00.000Z")))
+        XCTAssertNil(SessionRunStart.card(for: session(.pending, error: error)))
+        XCTAssertNil(SessionRunStart.card(for: session(.failed, error: "failed to start Antigravity: exit status 1")))
+    }
+
+    /// The runner's sentence out of its source, with its holes filled, so a rewording there fails here.
+    private func runnerSays(_ start: String, _ values: String...) throws -> String {
+        let go = try source("src/runner-go/antigravity_home.go")
+        let from = try XCTUnwrap(go.range(of: "fmt.Errorf(\"" + start), "antigravity_home.go no longer says \(start)")
+        let rest = go[go.index(from.lowerBound, offsetBy: "fmt.Errorf(\"".count)...]
+        var said = String(rest.prefix { $0 != "\"" })
+        for value in values {
+            let hole = try XCTUnwrap(said.range(of: "%[sw]", options: .regularExpression))
+            said.replaceSubrange(hole, with: value)
+        }
+        return said
+    }
+
+    private func source(_ relative: String) throws -> String {
+        var dir = URL(fileURLWithPath: #filePath)
+        for _ in 0..<6 { dir.deleteLastPathComponent() }
+        return try String(contentsOf: dir.appendingPathComponent(relative), encoding: .utf8)
+    }
+
     /// An Antigravity or DeepSeek Harness repair is drawn by its own card on this page, with
     /// machinery this one does not carry — so this card says nothing about it.
     func testTheTwoEnginesThatAlreadyHaveACardKeepIt() {
@@ -183,11 +239,12 @@ final class SessionRunStartTests: XCTestCase {
     /// they existed reads as "nothing to say" rather than failing the row.
     func testTheSourceColumnsDecodeAndAnOlderPayloadDecodesToo() throws {
         let json = """
-        {"id":"s","status":"FAILED","sourceState":"REFUSED","sourceRefusalCode":"BASE_REF_NOT_FOUND",
+        {"id":"s","status":"FAILED","engineStartedAt":"2026-10-07T07:45:43.000Z","sourceState":"REFUSED","sourceRefusalCode":"BASE_REF_NOT_FOUND",
          "sourceRefusalDetail":{"ref":"refs/heads/project/x","refAuthority":"REMOTE","remoteName":"origin",
                                 "stderr":"fatal: couldn't find remote ref refs/heads/project/x","fixAction":"FIX_REF"}}
         """
         let decoded = try JSONDecoder().decode(Session.self, from: Data(json.utf8))
+        XCTAssertEqual(decoded.engineStartedAt, "2026-10-07T07:45:43.000Z")
         XCTAssertEqual(decoded.sourceState, "REFUSED")
         XCTAssertEqual(decoded.sourceRefusalCode, "BASE_REF_NOT_FOUND")
         XCTAssertEqual(decoded.sourceRefusalDetail?.fixAction, "FIX_REF")

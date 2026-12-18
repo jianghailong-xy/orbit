@@ -1007,6 +1007,8 @@ public struct Session: Codable, Equatable, Sendable, Identifiable {
         get { storage.fields.endReason }
         set { ensureUnique(); storage.fields.endReason = newValue }
     }
+    /// When the engine first spoke for the current run: nil while it has not, and cleared by each claim.
+    public var engineStartedAt: String? { storage.fields.engineStartedAt }
     /// The SOURCE chain's state for this session — `UNBOUND`, `SELECTED`, `PINNED` or `REFUSED`
     /// (§6.1). Only `REFUSED` is terminal, and it is the one value this client acts on: such a
     /// session never re-resolves, and its recovery is a new run (SR34). Absent from older servers,
@@ -1172,6 +1174,7 @@ public struct Session: Codable, Equatable, Sendable, Identifiable {
                 engineTurnActive: Bool? = nil,
                 activity: String? = nil,
                 error: String? = nil, endReason: String? = nil, agent: SessionAgentRef? = nil,
+                engineStartedAt: String? = nil,
                 sourceState: String? = nil, sourceRefusalCode: String? = nil,
                 sourceRefusalDetail: SourceRefusalDetail? = nil, forkSource: String? = nil,
                 pinnedAt: String? = nil, createdAt: String? = nil, lastTurnAt: String? = nil,
@@ -1267,6 +1270,7 @@ public struct Session: Codable, Equatable, Sendable, Identifiable {
         f.error = error
         f.endReason = endReason
         f.sourceState = sourceState
+        f.engineStartedAt = engineStartedAt
         f.sourceRefusalCode = sourceRefusalCode
         f.sourceRefusalDetail = sourceRefusalDetail
         f.forkSource = forkSource
@@ -1387,6 +1391,7 @@ public struct Session: Codable, Equatable, Sendable, Identifiable {
         var activity: String? = nil
         var error: String? = nil
         var endReason: String? = nil
+        var engineStartedAt: String? = nil
         var sourceState: String? = nil
         var sourceRefusalCode: String? = nil
         var sourceRefusalDetail: SourceRefusalDetail? = nil
@@ -1521,6 +1526,7 @@ public struct Session: Codable, Equatable, Sendable, Identifiable {
             activity = try values.decodeIfPresent(String.self, forKey: .activity)
             error = try values.decodeIfPresent(String.self, forKey: .error)
             endReason = try? values.decodeIfPresent(String.self, forKey: .endReason)
+            engineStartedAt = try? values.decodeIfPresent(String.self, forKey: .engineStartedAt)
             sourceState = try values.decodeIfPresent(String.self, forKey: .sourceState)
             sourceRefusalCode = try values.decodeIfPresent(String.self, forKey: .sourceRefusalCode)
             sourceRefusalDetail = try? values.decodeIfPresent(SourceRefusalDetail.self,
