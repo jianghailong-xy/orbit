@@ -105,8 +105,7 @@ type codexAppServer struct {
 	contextRefreshEpoch uint64
 	contextNeedsRefresh bool
 
-	// Set from the stderr reader when Codex died bringing up its SQLite state, which is the
-	// one start failure worth another attempt. Read only after close() has joined that reader.
+	// Set from stderr when Codex died bringing up its SQLite state. Read after close() joins the reader.
 	stateInitFailed atomic.Bool
 
 	// engineVersion is the Codex version its initialize answer names (codexVersionFromUserAgent), for the
@@ -328,20 +327,13 @@ func runCodexAppServerSessionProcess(ctx context.Context, shutdownCtx context.Co
 			return stFailed, true, false
 		}
 	}
-	// Shared state has already crossed the expensive backfill gate, and an isolated
-	// home has no history to backfill. Legacy state may still need that work, so keep
-	// the same bounded long window instead of reintroducing the old two-minute
-	// interruption.
-	initTimeout := codexConnectionInitTimeout
-	if state.Layout == codexStateLayoutLegacy {
-		initTimeout = codexStateInitTimeout
-	}
 	if state.Layout == codexStateLayoutIsolated {
 		// A home of the session's own shares the runner's Windows sandbox SIDs (codex_windows_sandbox.go).
 		seedCodexSandboxSIDs(state.CodexHome)
 		defer keepCodexSandboxSIDs(state.CodexHome)
 	}
-	app, err := startReadyCodexAppServer(ctx, state, initTimeout, func() (*codexAppServer, error) {
+	startupCtx, cancelStartup := contextUntilEither(ctx, shutdownCtx)
+	app, startup, err := startReadyCodexAppServer(startupCtx, job.SessionID, state, func() (*codexAppServer, error) {
 		return startCodexAppServer(ctx, job, execDir, state.Dir, processEnv, emit,
 			func(approvalCtx context.Context, request codexApprovalRequest, params map[string]interface{}) bool {
 				autoContext := codexAutoApprovalContextFor(execDir, upDir)
@@ -351,8 +343,12 @@ func runCodexAppServerSessionProcess(ctx context.Context, shutdownCtx context.Co
 				return bridgeCodexApprovalWithContext(approvalCtx, t, job, request, params, autoContext)
 			})
 	})
+	cancelStartup()
 	if err != nil {
-		emit(evError, map[string]interface{}{"message": err.Error()})
+		if ctx.Err() != nil || shutdownCtx.Err() != nil {
+			return stCancelled, true, false
+		}
+		emit(evError, map[string]interface{}{"message": err.Error(), "detail": err.Error()})
 		return stFailed, true, false
 	}
 	workerCtx, cancelWorkers := context.WithCancel(ctx)
@@ -408,7 +404,12 @@ func runCodexAppServerSessionProcess(ctx context.Context, shutdownCtx context.Co
 	}
 	job.RuntimeSessionID = threadID
 	writeSessionMetaWithCodexState(scratchDir, job, execDir, state.Layout, state.Partition, state.CodexHome)
-	emit(evSystem, app.windowsSandbox.record(map[string]interface{}{"subtype": "init", "sessionId": threadID, "provider": providerCodex, "runtime": "app-server"}))
+	emit(evSystem, app.windowsSandbox.record(map[string]interface{}{
+		"subtype": "init", "sessionId": threadID, "provider": providerCodex, "runtime": "app-server",
+		"lockWaitMs":  startup.lockWait.Milliseconds(),
+		"handshakeMs": startup.handshake.Milliseconds(),
+		"attempts":    startup.attempts,
+	}))
 	agentTools.carrier(app.currentInstructionMode())
 
 	var activeMu sync.Mutex
@@ -1346,46 +1347,72 @@ func bridgeCodexApprovalWithContext(ctx context.Context, t *Transport, job *Clai
 // in seconds instead of minutes.
 const codexStateHandshakeRetries = 2
 
-func shouldRetryCodexHandshake(attempt int, stateInitFailed bool, ctxErr error) bool {
-	return stateInitFailed && ctxErr == nil && attempt < codexStateHandshakeRetries
+func shouldRetryCodexHandshake(retriesLeft int, stateInitFailed bool, handshakeErr, sessionErr error) bool {
+	return retriesLeft > 0 && sessionErr == nil && (stateInitFailed || errors.Is(handshakeErr, context.DeadlineExceeded))
 }
 
-// startReadyCodexAppServer returns an app-server that has completed its initialize handshake,
-// holding the partition's handshake lock across the pair and retrying a start Codex lost to a
-// concurrent one. Its errors carry the phase they failed in, because that is what the session
-// transcript reports.
-//
-// spawn keeps the caller's context: the process outlives this call, so only the handshake runs
-// on the bounded one. Every attempt shares that single budget rather than getting its own.
-func startReadyCodexAppServer(ctx context.Context, state codexStateSelection, initTimeout time.Duration, spawn func() (*codexAppServer, error)) (*codexAppServer, error) {
-	initCtx, cancelInit := context.WithTimeout(ctx, initTimeout)
-	defer cancelInit()
-	for attempt := 0; ; attempt++ {
-		codexSessionStartsWaiting.Add(1)
-		unlock := lockCodexStateHandshake(initCtx, state)
-		codexSessionStartsWaiting.Add(-1)
-		app, err := spawn()
-		if err != nil {
+type codexStartupTiming struct {
+	lockWait, handshake time.Duration // totals across attempts, excluding cleanup and retry delays
+	attempts            int
+}
+
+// spawn uses the session context so a ready process survives its handshake deadline.
+func startReadyCodexAppServer(ctx context.Context, sessionID string, state codexStateSelection, spawn func() (*codexAppServer, error)) (*codexAppServer, codexStartupTiming, error) {
+	var timing codexStartupTiming
+	defer func() {
+		logln("session", sessionID, "codex app-server startup", fmt.Sprintf("lockWaitMs=%d handshakeMs=%d attempts=%d",
+			timing.lockWait.Milliseconds(), timing.handshake.Milliseconds(), timing.attempts))
+	}()
+	for retriesLeft := codexStateHandshakeRetries; ; retriesLeft-- {
+		unlock := func() {}
+		if state.Shared {
+			waitStarted := time.Now()
+			codexSessionStartsWaiting.Add(1)
+			unlock = lockCodexStateHandshake(ctx, state)
+			codexSessionStartsWaiting.Add(-1)
+			timing.lockWait += time.Since(waitStarted)
+		}
+		if err := ctx.Err(); err != nil {
 			unlock()
-			return nil, fmt.Errorf("failed to spawn codex app-server: %w", err)
+			return nil, timing, fmt.Errorf("failed to initialize codex app-server: %w", err)
 		}
-		err = app.initialize(initCtx)
+
+		timing.attempts++
+		started := time.Now()
+		initCtx, cancelInit := context.WithTimeout(ctx, codexConnectionInitTimeout)
+		app, spawnErr := spawn()
+		var err error
+		if spawnErr == nil {
+			err = app.initialize(initCtx)
+		}
+		cancelInit()
+		timing.handshake += time.Since(started)
+		if err != nil {
+			// Stop the failed process before another starter opens this partition. close also
+			// joins the stderr reader, so the SQLite diagnosis is complete before we retry.
+			app.close()
+		}
 		unlock()
+		if spawnErr != nil {
+			return nil, timing, fmt.Errorf("failed to spawn codex app-server: %w", spawnErr)
+		}
 		if err == nil {
-			return app, nil
+			return app, timing, nil
 		}
-		// close() joins the stderr reader, so Codex's own account of the failure is complete
-		// by the time the retry decision reads it.
-		app.close()
-		if !shouldRetryCodexHandshake(attempt, app.stateInitFailed.Load(), initCtx.Err()) {
-			return nil, fmt.Errorf("failed to initialize codex app-server: %w", err)
+		if !shouldRetryCodexHandshake(retriesLeft, app.stateInitFailed.Load(), err, ctx.Err()) {
+			return nil, timing, fmt.Errorf("failed to initialize codex app-server: %w", err)
 		}
-		logln("codex app-server lost its shared state handshake, retrying:", err)
+		logln("session", sessionID, "codex app-server handshake retrying:", err)
+		if errors.Is(err, context.DeadlineExceeded) {
+			// A timeout gets one final attempt, even if it then reports a SQLite collision.
+			retriesLeft = 1
+			continue
+		}
 		timer := time.NewTimer(codexStateRetryDelay)
 		select {
-		case <-initCtx.Done():
+		case <-ctx.Done():
 			timer.Stop()
-			return nil, fmt.Errorf("failed to initialize codex app-server: %w", err)
+			return nil, timing, fmt.Errorf("failed to initialize codex app-server: %w", ctx.Err())
 		case <-timer.C:
 		}
 	}
