@@ -271,6 +271,9 @@ type EngineHealthReport struct {
 	// OpenCode only: `opencode auth list` listed no provider key, neither stored nor in its
 	// environment. Auth stays "unknown" — OpenCode's free models need none. Omitted otherwise.
 	OpenCodeNoKey bool `json:"openCodeNoKey,omitempty"`
+	// Pi only: the runner's own Pi configuration (~/.pi/agent, its provider variables) holds no
+	// credential, so a session on "Pi's own config" cannot run. Auth stays "unknown". Omitted otherwise.
+	PiNoKey bool `json:"piNoKey,omitempty"`
 	// What the updater last did to this engine. Nil until it has run once — which the UI shows
 	// as "not reported yet", never as a problem.
 	Update *EngineUpdateReport `json:"update,omitempty"`

@@ -50,6 +50,12 @@ data class AccountSandbox(
     val queuePosition: Int? = null,
     val queuedAt: String? = null,
     val queueEndsAt: String? = null,
+    /** When its latest run started (a wake starts a new one); null until it has run, or from an older apiserver. */
+    val runStartedAt: String? = null,
+    /** When it last stopped; null while it runs or wakes. */
+    val stoppedAt: String? = null,
+    /** When it was asked for: the create call, or the latest wake call. Null from an older apiserver. */
+    val requestedAt: String? = null,
     /** `LINUX`, `ANDROID` or `WINDOWS`; null from an apiserver that predates kinds, which is Linux. */
     val kind: String? = null,
     /** An Android or Windows machine's profile (`api36-phone`, `win11-dev`); null for Linux. */
@@ -327,17 +333,50 @@ object AccountSandboxes {
         }
         if (row.state == "RUNNING" && row.stopsAt != null) {
             val at = parseInstant(row.stopsAt) ?: return null
+            val started = row.runStartedAt?.let { clock(it, zone) }?.let { "started $it" }
             val minutes = max(0, ceil((at.toEpochMilli() - now.toEpochMilli()) / 60_000.0).toInt())
-            if (minutes < 1) return "Stops now"
             val h = minutes / 60
             val m = minutes % 60
-            return if (h > 0) "${h}h ${m}m left" else "${m}m left"
+            val left = when {
+                minutes < 1 -> if (started == null) "Stops now" else "stops now"
+                h > 0 -> "${h}h ${m}m left"
+                else -> "${m}m left"
+            }
+            return listOfNotNull(started, left).joinToString(" · ")
         }
         if (!row.isEphemeral && row.state == "STOPPED" && row.purgeAt != null) {
             val at = parseInstant(row.purgeAt) ?: return null
             return "Disk kept until ${DAY.format(at.atZone(zone))}"
         }
         return null
+    }
+
+    /** "12:40" on the reader's today, "Dec 16, 21:05" on another day of this year, "Oct 15, 2025, 10:02" before it. */
+    private fun whenAt(at: Instant, now: Instant, zone: ZoneId, withDay: Boolean = false): String {
+        val day = at.atZone(zone)
+        val today = now.atZone(zone)
+        if (!withDay && day.toLocalDate() == today.toLocalDate()) return CLOCK.format(day)
+        return (if (day.year == today.year) DAY_CLOCK else DAY_YEAR_CLOCK).format(day)
+    }
+
+    private val STARTING_STATES = setOf("RESOLVING", "PROVISIONING", "UNPACKING", "STARTING", "SEEDING", "WAKING")
+
+    /**
+     * When a sandbox ran, on its History row (web `ranLine`): "since 14:03" while it starts, "ran 09:12–09:59" once its
+     * last run has stopped ("last ran …" once deleted, "ran Dec 16, 22:40 – Dec 17, 01:10" across midnight), "made 11:30"
+     * for one that never ran. Null while it runs, waits for room or stops, and from an apiserver that sends no times.
+     */
+    fun ranLine(row: AccountSandbox, now: Instant, zone: ZoneId = ZoneId.systemDefault()): String? {
+        if (row.state in STARTING_STATES) return row.requestedAt?.let(::parseInstant)?.let { "since ${whenAt(it, now, zone)}" }
+        if (row.state !in setOf("STOPPED", "CANCELLED", "FAILED", "PURGED")) return null
+        val start = row.runStartedAt?.let(::parseInstant)
+            ?: return if (row.requestedAt == null) null else parseInstant(row.createdAt)?.let { "made ${whenAt(it, now, zone)}" }
+        val ran = if (row.state == "PURGED") "last ran" else "ran"
+        val stop = row.stoppedAt?.let(::parseInstant) ?: return "$ran from ${whenAt(start, now, zone)}"
+        if (start.atZone(zone).toLocalDate() == stop.atZone(zone).toLocalDate()) {
+            return "$ran ${whenAt(start, now, zone)}–${CLOCK.format(stop.atZone(zone))}"
+        }
+        return "$ran ${whenAt(start, now, zone, withDay = true)} – ${whenAt(stop, now, zone, withDay = true)}"
     }
 
     fun queuedLine(row: AccountSandbox, zone: ZoneId = ZoneId.systemDefault()): String {
@@ -554,6 +593,9 @@ object AccountSandboxes {
         queuePosition = row.int("queuePosition"),
         queuedAt = row.str("queuedAt"),
         queueEndsAt = row.str("queueEndsAt"),
+        runStartedAt = row.str("runStartedAt"),
+        stoppedAt = row.str("stoppedAt"),
+        requestedAt = row.str("requestedAt"),
         kind = row.str("kind"),
         profile = row.str("profile"),
     )
@@ -645,6 +687,8 @@ object AccountSandboxes {
     private val DAY: DateTimeFormatter = DateTimeFormatter.ofPattern("MMM d, yyyy", Locale.US)
     private val MONTH_DAY: DateTimeFormatter = DateTimeFormatter.ofPattern("MMM d", Locale.US)
     private val CLOCK: DateTimeFormatter = DateTimeFormatter.ofPattern("HH:mm", Locale.US)
+    private val DAY_CLOCK: DateTimeFormatter = DateTimeFormatter.ofPattern("MMM d, HH:mm", Locale.US)
+    private val DAY_YEAR_CLOCK: DateTimeFormatter = DateTimeFormatter.ofPattern("MMM d, yyyy, HH:mm", Locale.US)
     private val HISTORY_TIME: DateTimeFormatter = DateTimeFormatter.ofPattern("MMM d, yyyy, h:mm a", Locale.US)
     private val MONTH_FULL: DateTimeFormatter = DateTimeFormatter.ofPattern("MMMM yyyy", Locale.US)
     private val MONTH_SHORT: DateTimeFormatter = DateTimeFormatter.ofPattern("MMM", Locale.US)

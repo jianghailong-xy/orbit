@@ -42,7 +42,6 @@ object WorkspaceMachinesCopy {
     const val MOVE_UP = "Move up"
     const val MOVE_DOWN = "Move down"
     const val LAST_MACHINE = "Cannot remove the last machine. Delete the workspace instead."
-    const val MANUAL_NOTE = "Manual-only machines run sessions only when explicitly selected."
     const val LOCAL_ONE_MACHINE = "Local-folder workspaces run on one machine."
     const val NO_MACHINES = "No machines attached. Add a machine to start new sessions in this workspace."
     const val ADD_MACHINE_TITLE = "Add a machine"

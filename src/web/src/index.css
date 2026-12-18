@@ -968,7 +968,7 @@ button.toast--pill:focus-visible {
     animation: none;
   }
 }
-/* Runner availability belongs to the Workspace identity: a tiny disconnect badge overlays the
+/* Runner availability belongs to the Workspace identity: a tiny wifi.slash badge (as on iOS) overlays the
    folder only when that Runner is explicitly offline. Online folders stay visually quiet. */
 .tp-workspace-icon-offline {
   position: absolute;
@@ -984,7 +984,7 @@ button.toast--pill:focus-visible {
   background: var(--bg-raised);
   box-shadow: 0 0 0 1px var(--bg-raised);
   color: var(--text-3);
-  font-size: 9px;
+  font-size: 10px;
 }
 /* A session Keep Free holds for low disk (board docs/mocks/workspace-disk-low-mark, B): the offline badge's corner
    and size, in amber, because only the owner can free the space. */
@@ -8387,24 +8387,28 @@ button.toast--pill:focus-visible {
     display: none;
   }
 }
-/* Zero net layout width: the padding shaping the pill is cancelled by an equal negative margin,
-   so the background bleeds outward while the glyphs stay exactly where the textarea puts them.
-   Any residual width here compounds — every chip pushes the rest of the line further off. */
+/* A chip is its own characters in the link colour, with no pill: the mirror may not add width,
+   and a pill bleeding past its glyphs covered the letters beside it and ran into the next chip.
+   A chip wraps wherever the textarea wraps it: `nowrap` here would keep a long title on one
+   clipped line while the textarea's (invisible) text and caret run on past its wrapped tail. */
 .composer-chip {
-  border-radius: 6px;
-  padding: 1px 5px;
-  margin: 0 -5px;
-  white-space: nowrap;
+  color: var(--brand);
 }
-.composer-chip--list,
-.composer-chip--task,
-.composer-chip--drive,
-.composer-chip--session,
-.composer-chip--workspace,
-.composer-chip--machine,
-.composer-chip--project {
-  background: color-mix(in srgb, var(--brand) 10%, transparent);
-  box-shadow: inset 0 0 0 1px color-mix(in srgb, var(--brand) 38%, transparent);
+/* The `@` or `#` and the no-break space after it (`CHIP_GAP`) stay in the text, unpainted, and the
+   kind's icon is drawn over them: absolute, so it takes no width, its right edge 2px short of the
+   title. A `#` and its gap are about as wide as the icon; an `@` leaves room before it. */
+.composer-chip-sigil {
+  position: relative;
+  color: transparent;
+}
+.composer-chip-icon {
+  position: absolute;
+  right: 2px;
+  top: 50%;
+  transform: translateY(-50%);
+  display: inline-flex;
+  font-size: 12px;
+  line-height: 0;
   color: var(--brand);
 }
 /* The shell draft is red mono; its metrics differ, so the mirror steps aside entirely rather
@@ -10848,6 +10852,19 @@ button.chat-jump-start:focus-visible {
 .chat-image-btn:hover .chat-image-mask,
 .chat-image-btn:focus-visible .chat-image-mask {
   opacity: 1;
+}
+/* A video the user sent, played in the bubble. Wider than a picture's thumbnail: its controls need the room. */
+.chat-video {
+  display: block;
+  max-width: min(100%, 360px);
+  max-height: 260px;
+  border-radius: 8px;
+  background: #000;
+}
+.chat-video.chat-image-loading {
+  width: 240px;
+  height: 135px;
+  background: rgba(0, 0, 0, 0.06);
 }
 /* Placeholder box while a durable attachment blob is being fetched (post-reload). */
 .chat-image-loading {
@@ -30174,9 +30191,7 @@ button.project-open-item-action:disabled {
    The settings page is the app's Settings page for one space — one centred column of cards, a sentence
    on the left and its control on the right. The marks' bar and a run's drawer are the entry drawer's
    own frame; a challenge card is a Review card with its answers swapped. */
-.wk-settings { max-width: 600px; margin: 0 auto; }
-.wk-settings .page-title { margin-top: 8px; }
-.wk-settings-sub { margin: -4px 0 16px; font-size: 13px; color: var(--text-3); overflow-wrap: anywhere; }
+.wk-settings-open { font-size: 13px; color: var(--brand); text-decoration: none; white-space: nowrap; }
 .wk-settings-card { margin-bottom: 16px; }
 .wk-settings-hint { font-size: 12.5px; font-weight: 400; color: var(--text-3); }
 .wk-settings-lead { margin-bottom: 8px; font-size: 13px; color: var(--text-2); }
@@ -30199,7 +30214,6 @@ button.project-open-item-action:disabled {
 .wk-delete-lines > * + * { margin-top: 12px; }
 .wk-trash-link { font-size: 13px; line-height: 20px; color: var(--text-3); }
 .wk-trash-link .orbit-button.wk-trash-open { height: auto; padding: 0; font-size: inherit; line-height: inherit; vertical-align: baseline; }
-.wk-trash-link-card { margin-top: 12px; padding-top: 12px; border-top: 1px solid var(--border-subtle); }
 .wk-trash-link-start { margin-top: 10px; }
 /* Under the first-wiki card's lead, whose `.wk-start-h span` would grey out the link's own label. */
 .wk-start-h .wk-trash-link span { display: inline; margin-top: 0; color: inherit; font-size: inherit; line-height: inherit; }

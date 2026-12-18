@@ -75,9 +75,10 @@ import { useReportChatOnScreen } from './BootGate';
 import {
   applyReferencePick,
   chipDeletionRange,
+  chipText,
   materializeReferences,
   referenceToken,
-  sigilOf,
+  replacePastedUrl,
   type ReferenceMap,
 } from '../lib/composerRefs';
 import { publicId, targetForPageURL } from '../lib/orbitLink';
@@ -15718,7 +15719,7 @@ export function SessionComposer(props: SessionComposerProps | GuestSessionCompos
         const title = previewTitle(res.previews[0])?.trim();
         if (!title) return;
         const id = publicId(target);
-        setText((t) => (t.includes(url) ? t.replace(url, () => `${sigilOf(kind)}${title}`) : t));
+        setText((t) => replacePastedUrl(t, url, chipText(kind, title)));
         setComposerRefs((r) => ({ ...r, [title]: { kind, id } }));
       })
       .catch(() => undefined);
@@ -15761,7 +15762,7 @@ export function SessionComposer(props: SessionComposerProps | GuestSessionCompos
       const parent = file.path.split('/').slice(-2, -1)[0] ?? '';
       const token = taken && taken.path !== file.path ? `${parent}/${file.name}` : file.name;
       refs = { ...refs, [token]: { kind: 'drive', id: file.id, path: file.path } };
-      chips += `#${token} `;
+      chips += `${chipText('drive', token)} `;
     }
     setComposerRefs(refs);
     setText((t) => `${t}${t && !/\s$/.test(t) ? ' ' : ''}${chips}`);

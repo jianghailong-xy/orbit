@@ -409,7 +409,7 @@ public enum RunnerPageFormat {
         if health.engine == "opencode" || health.engine == "pi" {
             if health.auth == "yes" { return Status(text: RunnerPageCopy.RUNNER_ENGINE_SIGNED_IN, tone: .ok) }
             if health.openCodeOrbitKeys == true { return Status(text: RunnerPageCopy.RUNNER_ENGINE_USES_API_KEYS, tone: .muted) }
-            if health.openCodeNoKey == true { return Status(text: RunnerPageCopy.RUNNER_ENGINE_NO_PROVIDER_KEY, tone: .muted) }
+            if health.openCodeNoKey == true || health.piNoKey == true { return Status(text: RunnerPageCopy.RUNNER_ENGINE_NO_PROVIDER_KEY, tone: .muted) }
             return Status(text: RunnerPageCopy.RUNNER_ENGINE_COULDNT_CHECK, tone: .muted)
         }
         guard loginEngine(health.engine) != nil else { return nil }

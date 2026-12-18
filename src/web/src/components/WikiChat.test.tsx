@@ -311,7 +311,6 @@ async function open(path: string): Promise<void> {
             <Route path="/wiki/:space/browse" element={<WikiPage route="browse" />} />
             <Route path="/wiki/:space/az" element={<WikiPage route="index" />} />
             <Route path="/wiki/:space/e/:entry" element={<WikiPage route="entry" />} />
-            <Route path="/wiki/:space/settings" element={<WikiPage route="settings" />} />
             <Route path="/wiki/:space/run/:run" element={<WikiPage route="run" />} />
             <Route path="/sessions/:id" element={<span className="session-page">session</span>} />
           </Routes>
@@ -370,7 +369,7 @@ async function select(first: string, from: number, last: string, to: number): Pr
 }
 
 describe('the round button (design §3, board 42 ⓪)', () => {
-  it('is on every page of a space but its Settings', async () => {
+  it('is on every page of a space', async () => {
     const pages = [
       '/wiki/orbit',
       '/wiki/orbit/activity',
@@ -388,8 +387,6 @@ describe('the round button (design §3, board 42 ⓪)', () => {
       expect(fab(), path).toBeTruthy();
       expect(fab()!.getAttribute('aria-label')).toBe('Chat');
     }
-    await open('/wiki/orbit/settings');
-    expect(fab()).toBeNull();
   });
 
   it('draws its four looks from the counts the chats read serves', async () => {
@@ -1004,14 +1001,11 @@ describe('open by default where it docks (board 45 ①②, owner 11-11)', () => 
     expect(where()).toBe('/wiki/orbit/d/session-runtime');
   });
 
-  it('stays folded where the panel would lie over the page, and on Settings', async () => {
+  it('stays folded where the panel would lie over the page', async () => {
     windowWidth(1000);
     await open('/wiki/orbit');
     expect(panel()).toBeNull();
     expect(fab()).toBeTruthy();
-    windowWidth(1500);
-    await open('/wiki/orbit/settings');
-    expect(panel()).toBeNull();
   });
 
   it('folds away with the window narrowed past docking, and comes back widened', async () => {

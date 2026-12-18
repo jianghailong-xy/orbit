@@ -157,6 +157,30 @@ class AccountSandboxesTest {
         )
     }
 
+    /** The History row's "when it ran" (web `ranLine`) and the running line's start (web `timeLine`), in UTC. */
+    @Test fun ranLineAndRunningStartMatchSandboxRowsTs() {
+        val utc = ZoneOffset.UTC
+        val now = Instant.parse("2026-12-17T15:00:00Z")
+        fun row(state: String, start: String? = null, stop: String? = null, stopsAt: String? = null, requested: String? = "2026-12-17T14:03:00Z") =
+            AccountSandbox(id = "s", state = state, createdAt = "2026-12-17T11:30:00Z", imageRef = "orbit-sandbox",
+                stopsAt = stopsAt, runStartedAt = start, stoppedAt = stop, requestedAt = requested)
+        assertEquals("since 14:03", AccountSandboxes.ranLine(row("STARTING"), now, utc))
+        assertEquals("ran 09:12–09:59", AccountSandboxes.ranLine(row("STOPPED", "2026-12-17T09:12:00Z", "2026-12-17T09:59:00Z"), now, utc))
+        assertEquals("ran Dec 16, 13:05–21:05", AccountSandboxes.ranLine(row("STOPPED", "2026-12-16T13:05:00Z", "2026-12-16T21:05:00Z"), now, utc))
+        assertEquals("ran Dec 16, 22:40 – Dec 17, 01:10", AccountSandboxes.ranLine(row("STOPPED", "2026-12-16T22:40:00Z", "2026-12-17T01:10:00Z"), now, utc))
+        assertEquals("last ran Oct 15, 2025, 10:02–10:44", AccountSandboxes.ranLine(row("PURGED", "2025-10-15T10:02:00Z", "2025-10-15T10:44:00Z"), now, utc))
+        assertEquals("made 11:30", AccountSandboxes.ranLine(row("FAILED"), now, utc))
+        assertNull(AccountSandboxes.ranLine(row("RUNNING", "2026-12-17T12:40:00Z"), now, utc))
+        assertNull(AccountSandboxes.ranLine(row("QUEUED"), now, utc))
+        assertNull("an older apiserver sends no times", AccountSandboxes.ranLine(row("FAILED", requested = null), now, utc))
+
+        assertEquals("started 12:40 · 1h 17m left",
+            AccountSandboxes.timeLine(row("RUNNING", "2026-12-17T12:40:00Z", stopsAt = "2026-12-17T16:17:00Z"), now, utc))
+        assertEquals("1h 17m left", AccountSandboxes.timeLine(row("RUNNING", stopsAt = "2026-12-17T16:17:00Z"), now, utc))
+        assertEquals("started 12:40 · stops now",
+            AccountSandboxes.timeLine(row("RUNNING", "2026-12-17T12:40:00Z", stopsAt = "2026-12-17T15:00:00Z"), now, utc))
+    }
+
     @Test fun chartMathAndHomeRowValue() {
         assertEquals(1.0, AccountSandboxes.chartTop(0.0), 1e-9)
         assertEquals(6.0, AccountSandboxes.chartTop(5.7), 1e-9)

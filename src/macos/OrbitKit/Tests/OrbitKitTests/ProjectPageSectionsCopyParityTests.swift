@@ -18,6 +18,7 @@ final class ProjectPageSectionsCopyParityTests: XCTestCase {
     private static let graphLib = "src/web/src/lib/projectDependencyGraph.ts"
     private static let page = "src/web/src/pages/ProjectsPage.tsx"
     private static let replaceDialog = "src/web/src/components/ReplaceCoordinatorDialog.tsx"
+    private static let goal = "src/web/src/components/ProjectGoalCard.tsx"
 
     private struct Missing: Error, CustomStringConvertible {
         let file: String
@@ -136,23 +137,20 @@ final class ProjectPageSectionsCopyParityTests: XCTestCase {
         assertSays(web, "export function landingHead(", in: Self.panorama)
     }
 
+    /// A live conversation is one row on the project page (web's `LiveRow`): its label, the split
+    /// button's lead press, and the caret's two items with what each does.
     func testTheCoordinatorCardsWords() throws {
         let web = try source(Self.coordinator)
+        assertSays(web, "if (layout === 'row' && status.state === 'LIVE' && session) {", in: Self.coordinator)
+        assertSays(web, "fontSize: 13 }}>\(ProjectPage.coordinatorRowLabel)</span>", in: Self.coordinator)
         assertSays(web, "? 'Open coordinator'", in: Self.coordinator)
-        assertSays(web, ": `Review ${session.pendingApprovals} request${session.pendingApprovals === 1 ? '' : 's'}`",
-                   in: Self.coordinator)
-        assertSays(web, "'Open work' : 'Manual dispatch'", in: Self.coordinator)
-        for text in ["Open tasks are coordinated from this conversation.", "No open tasks remain.",
-                     "A completed conversation is told nothing new, and this project still points at it.",
-                     "A completed conversation is told nothing new. No open tasks remain."] {
-            assertSays(web, "'\(text)'", in: Self.coordinator)
-        }
-        assertSays(web, " coordinated from this conversation.`", in: Self.coordinator)
-        assertSays(web, "A completed conversation is told nothing new — and ${openTaskCount} open task${",
-                   in: Self.coordinator)
-        assertSays(web, "stays completed and readable, and stops being the one this project is coordinated from.",
-                   in: Self.coordinator)
-        assertSays(web, ">\(ProjectPage.startNewCoordinator)<", in: Self.coordinator)
+        assertSays(web, ": `Review ${pending} request${pending === 1 ? '' : 's'}`", in: Self.coordinator)
+        XCTAssertEqual(ProjectPage.coordinatorPress(finished: false, waiting: 0), "Open coordinator")
+        XCTAssertEqual(ProjectPage.coordinatorPress(finished: false, waiting: 1), "Review 1 request")
+        XCTAssertEqual(ProjectPage.coordinatorPress(finished: false, waiting: 3), "Review 3 requests")
+        XCTAssertEqual(ProjectPage.coordinatorPress(finished: true, waiting: 3), "Open coordinator")
+        assertSays(web, "label: item(CHANGE_COPY.button, CHANGE_COPY.foot),", in: Self.coordinator)
+        assertSays(web, "textValue: '\(ProjectPage.startNewCoordinator)'", in: Self.coordinator)
         for finished in [true, false] {
             assertSays(web, "'\(ProjectPage.startNewCoordinatorDetail(finished: finished))'", in: Self.coordinator)
         }
@@ -289,16 +287,17 @@ final class ProjectPageSectionsCopyParityTests: XCTestCase {
         assertSays(lib, "const SETTLED_MIN_MEMBERS = 2;", in: Self.graphLib)
     }
 
-    /// The native page draws the web's sections in the web's order: what waits on the reader first,
-    /// then where the work stands, who coordinates it and — once the project is started — How it
-    /// runs, beside the coordinator in the web's right rail and after it on a phone.
+    /// The native page draws the web's sections in the web's order (Agent-First): the goal, where the
+    /// work stands, who coordinates it and what needs the reader; then the decisions — blockers,
+    /// crossings, acceptance, the plan and the run queue — and below the Details links, How it runs
+    /// (once the project is started), Instructions and Tasks.
     func testTheWebPageStillOrdersItsSectionsTheWayTheNativePageDoes() throws {
         let web = try source(Self.page)
-        let order = ["<ProjectOpenItems", "<ProjectPanoramaHeader", "<ProjectCoordinatorSection",
-                     "<ProjectRunSettings", "<ProjectGoalCard",
-                     "<ProjectTasksGraph", "<ProjectBlockersCard", "<ProjectReadyToRun",
-                     "<ProjectAcceptanceCard", "<Field label=\"Instructions\"", "<ProjectTasks projectId",
-                     "<ProjectCrossingsCard projectId"]
+        let order = ["<ProjectGoalCard", "<ProjectPanoramaHeader", "<ProjectCoordinatorSection",
+                     "<ProjectOpenItems", "<ProjectBlockersCard", "<ProjectCrossingsCard projectId",
+                     "<ProjectAcceptanceCard", "<ProjectTasksGraph", "<ProjectReadyToRun",
+                     "<nav className=\"project-details-nav\"", "<ProjectIntegrationLine",
+                     "<ProjectRunSettings", "<Field label=\"Instructions\"", "<ProjectTasks projectId"]
         let positions = order.map { web.range(of: $0)?.lowerBound }
         XCTAssertFalse(positions.contains(nil), "the web page lost one of \(order)")
         XCTAssertEqual(positions.compactMap { $0 }, positions.compactMap { $0 }.sorted())
@@ -306,5 +305,84 @@ final class ProjectPageSectionsCopyParityTests: XCTestCase {
         assertSays(web, "{started !== false ? ( <ProjectPageBlock name=\"run-settings\">", in: Self.page)
         XCTAssertFalse(RunSettings.shown(started: false))
         XCTAssertTrue(RunSettings.shown(started: nil))
+        // The native rows follow the same order.
+        let rows = ProjectPageListLogic.rows
+        let native: [ProjectPageListRow] = [.goal, .overview, .coordinator, .openItems, .blockers, .crossings,
+                                            .criteria, .graph, .runQueue, .details, .integrationLine,
+                                            .runSettings, .instructions, .tasks]
+        let indices = try native.map { try XCTUnwrap(rows.firstIndex(of: $0), "no \($0) row") }
+        XCTAssertEqual(indices, indices.sorted())
+    }
+
+    /// The Agent-First page's own words (web 08c5f5b889, 5023ec5e99): the folded goal, the status line,
+    /// the Details links and the header's ⋯ menu, with Delete's question.
+    func testTheAgentFirstPagesWords() throws {
+        let goal = try source(Self.goal)
+        assertSays(goal, "> \(ProjectPage.goalHeading) </h5>", in: Self.goal)
+        assertSays(goal, "{expanded ? '\(ProjectPage.goalToggle(expanded: true))' : '\(ProjectPage.goalToggle(expanded: false))'}",
+                   in: Self.goal)
+        assertSays(goal, "> \(ProjectPage.noGoal) </div>", in: Self.goal)
+        XCTAssertEqual(ProjectPage.goalFoldedLines, 2)
+        assertSays(try source("src/web/src/index.css"), ".project-goal-content.is-folded { max-height: 3.2em; line-height: 1.6em;",
+                   in: "src/web/src/index.css")
+
+        let panorama = try source(Self.panorama)
+        assertSays(panorama, "<span className=\"project-status-total\">\(ProjectPage.noTasksYet)</span>", in: Self.panorama)
+        assertSays(panorama, "{`${shape.taskCount} task${shape.taskCount === 1 ? '' : 's'}`}", in: Self.panorama)
+        assertSays(panorama, "{cells.filter((cell) => cell.value > 0).map((cell) => (", in: Self.panorama)
+        assertSays(panorama, "{`${cell.value} ${cell.label.toLowerCase()}`}", in: Self.panorama)
+        assertSays(panorama, "{cell.key === 'ready' && (notStarted || paused) ? ` · ${cell.footnote}` : null}",
+                   in: Self.panorama)
+        let cells = [ProjectPage.OverviewCell(key: "done", label: "Done", value: 2, footnote: "20% complete", glyph: .check),
+                     ProjectPage.OverviewCell(key: "running", label: "Running", value: 0, footnote: "task work in progress",
+                                              glyph: .spinner),
+                     ProjectPage.OverviewCell(key: "ready", label: "Ready", value: 4, footnote: "starts when you start",
+                                              glyph: .disc)]
+        XCTAssertEqual(ProjectPage.statusLine(cells, taskCount: 0, started: true, paused: false),
+                       ProjectPage.StatusLine(total: "No tasks yet", counts: []))
+        let held = ProjectPage.statusLine(cells, taskCount: 9, started: false, paused: false)
+        XCTAssertEqual(held.total, "9 tasks")
+        XCTAssertEqual(held.counts.map(\.text), ["2 done", "4 ready · starts when you start"])
+        XCTAssertEqual(ProjectPage.statusLine(cells, taskCount: 1, started: true, paused: false).counts.map(\.text),
+                       ["2 done", "4 ready"])
+        XCTAssertEqual(ProjectPage.statusLine(cells, taskCount: 1, started: true, paused: true).total, "1 task")
+
+        let page = try source(Self.page)
+        assertSays(page, "<span className=\"project-details-title\">\(ProjectPage.detailsTitle)</span>", in: Self.page)
+        assertSays(page, "<a href=\"#project-tasks\">\(ProjectPage.DetailsLink.tasks.label)</a>", in: Self.page)
+        assertSays(page, "{started !== false ? <a href=\"#project-how-it-runs\">\(ProjectPage.DetailsLink.howItRuns.label)</a> : null}",
+                   in: Self.page)
+        assertSays(page, "<a href=\"#project-instructions\">\(ProjectPage.DetailsLink.instructions.label)</a>", in: Self.page)
+        XCTAssertEqual(ProjectPage.detailsLinks(started: true), [.tasks, .howItRuns, .instructions])
+        XCTAssertEqual(ProjectPage.detailsLinks(started: nil), [.tasks, .howItRuns, .instructions])
+        XCTAssertEqual(ProjectPage.detailsLinks(started: false), [.tasks, .instructions])
+
+        // The ⋯ menu: Start before the project has started, Record while it is open, Reopen once it is
+        // not, and Delete only while nothing is filed under it.
+        assertSays(page, "if (started === false) items.push({ key: 'start', label: '\(ProjectPage.MenuAction.start.label)',",
+                   in: Self.page)
+        assertSays(page, "entry: 'Record as done',", in: Self.page)
+        assertSays(page, "entry: 'Record as cancelled',", in: Self.page)
+        assertSays(page, "entry: 'Reopen project',", in: Self.page)
+        assertSays(page, "label: `${STATUS_PRESS.DONE.entry}…`,", in: Self.page)
+        assertSays(page, "label: `${STATUS_PRESS.CANCELLED.entry}…`,", in: Self.page)
+        assertSays(page, "label: `${STATUS_PRESS.OPEN.entry}…`,", in: Self.page)
+        XCTAssertEqual(ProjectPage.MenuAction.done.label, "Record as done…")
+        XCTAssertEqual(ProjectPage.MenuAction.cancelled.label, "Record as cancelled…")
+        XCTAssertEqual(ProjectPage.MenuAction.reopen.label, "Reopen project…")
+        assertSays(page, "if (project._count.tasks === 0) {", in: Self.page)
+        assertSays(page, "items.push({ key: 'delete', label: '\(ProjectPage.MenuAction.delete.label)', danger: true,",
+                   in: Self.page)
+        XCTAssertEqual(ProjectPage.menuStatusActions(status: .open, started: false), [.start, .done, .cancelled])
+        XCTAssertEqual(ProjectPage.menuStatusActions(status: .open, started: true), [.done, .cancelled])
+        XCTAssertEqual(ProjectPage.menuStatusActions(status: .open, started: nil), [.done, .cancelled])
+        XCTAssertEqual(ProjectPage.menuStatusActions(status: .done, started: true), [.reopen])
+        XCTAssertEqual(ProjectPage.menuStatusActions(status: .cancelled, started: false), [.reopen])
+        XCTAssertTrue(ProjectPage.menuOffersDelete(taskCount: 0))
+        XCTAssertFalse(ProjectPage.menuOffersDelete(taskCount: 1))
+        assertSays(page, "title={`Delete “${p.title}”?`}", in: Self.page)
+        XCTAssertEqual(ProjectPage.deleteTitle("Ship it"), "Delete “Ship it”?")
+        assertSays(page, "description=\"\(ProjectPage.deleteMessage)\"", in: Self.page)
+        assertSays(page, "confirmText=\"\(ProjectPage.deleteConfirm)\"", in: Self.page)
     }
 }

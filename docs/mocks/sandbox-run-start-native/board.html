@@ -1,0 +1,124 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8" />
+<title>Sandbox start time on iPhone and Android</title>
+<style>
+  * { box-sizing: border-box; }
+  html, body { margin: 0; background: #e9ebef; }
+  .b-part { width: 1640px; padding: 26px 30px 34px; font: 13px/1.6 Inter, -apple-system, sans-serif; color: #1f2329; }
+  h1 { font-size: 21px; font-weight: 650; margin: 0 0 6px; }
+  h2 { font-size: 15px; font-weight: 650; margin: 26px 0 10px; }
+  .bsub { color: #4a4f57; margin: 0 0 14px; max-width: 1500px; }
+  code { font-family: "JetBrains Mono", ui-monospace, monospace; font-size: 11.5px; background: #dfe2e7; border-radius: 4px; padding: 1px 4px; }
+  .grid { display: grid; grid-template-columns: 170px repeat(3, 1fr); gap: 14px 22px; align-items: start; }
+  .colh { font-size: 12.5px; font-weight: 650; }
+  .colh span { font-weight: 400; color: #646a73; margin-left: 6px; }
+  .before { color: #b3380a; } .after { color: #1a7f37; } .alt { color: #3b5bdb; }
+  .rowh { font-size: 12.5px; font-weight: 650; color: #4a4f57; padding-top: 14px; }
+  .rowh small { display: block; font-weight: 400; color: #646a73; }
+  .bnew { outline: 2px dashed #e8590c; outline-offset: 2px; border-radius: 2px; }
+  /* iOS inset-grouped card, 390pt phone width minus margins */
+  .ios { width: 360px; background: #f2f2f7; border-radius: 14px; padding: 10px; font-family: -apple-system, "SF Pro Text", Inter, sans-serif; }
+  .ios .card { background: #fff; border-radius: 10px; padding: 12px 14px; }
+  .ios .t { font-size: 15px; color: #000; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; display: flex; gap: 8px; align-items: center; }
+  .ios .f { font-size: 13px; color: #6c6c70; margin: 2px 0 0 16px; line-height: 1.45; }
+  .ios .f u { text-decoration-color: #c7c7cc; }
+  .t .nm { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; min-width: 0; }
+  .dot { width: 8px; height: 8px; border-radius: 50%; background: #34c759; flex: none; }
+  .ios .strip .t { font-size: 14px; }
+  .ios .strip .f { margin-left: 0; font-size: 12px; }
+  .ios .mono { font-family: ui-monospace, "SF Mono", monospace; }
+  /* Android Material 3 list row, 412dp phone width minus margins */
+  .and { width: 380px; background: #f7f2fa; border-radius: 16px; padding: 10px; font-family: Roboto, Inter, sans-serif; }
+  .and .card { background: #fffbfe; border-radius: 12px; padding: 12px 16px; }
+  .and .t { font-size: 16px; color: #1d1b20; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; display: flex; gap: 10px; align-items: center; }
+  .and .f { font-size: 14px; color: #49454f; margin: 2px 0 0 18px; line-height: 1.45; letter-spacing: .1px; }
+  .and .strip .f { margin-left: 0; font-size: 13px; }
+  .and .strip .t { font-size: 15px; }
+  .and .mono { font-family: "Roboto Mono", monospace; }
+  .note { font-size: 12px; color: #646a73; margin: 6px 4px 0; line-height: 1.55; max-width: 380px; }
+  .note b { color: #1f2329; }
+  .q { margin-top: 26px; max-width: 1500px; background: #fff; border: 1px solid #d5d8dd; border-radius: 8px; padding: 10px 14px; font-size: 12.5px; color: #4a4f57; }
+  .q ol { margin: 4px 0 0; padding-left: 18px; }
+</style>
+</head>
+<body>
+<section class="b-part">
+  <h1>Running sandboxes say when their run started: iPhone and Android</h1>
+  <p class="bsub">
+    The web now shows <b>"Running · started 12:40 · 1h 17m left"</b> (apiserver sends <code>runStartedAt</code> while a sandbox runs; a
+    wake starts a new run). On iPhone, Mac and Android, every place below gets this line from one shared function
+    (<code>AccountSandboxes.timeLine</code> / <code>SessionSandbox.timeLine</code>, in OrbitKit and Android core). So one change
+    per platform updates every row, and the Mac matches the iPhone. Orange dashed boxes mark what changes. Times are your
+    phone's local time; a run is at most 8 hours, so no date is needed. Pick <b>A</b> or <b>B</b>.
+  </p>
+
+  <h2>iPhone</h2>
+  <div class="grid">
+    <div></div>
+    <div class="colh before">Before<span>today</span></div>
+    <div class="colh after">A · Clock<span>same words as the web</span></div>
+    <div class="colh alt">B · Running for<span>how long it has run</span></div>
+
+    <div class="rowh">Settings → Sandboxes<small>Running and pending</small></div>
+    <div class="ios"><div class="card"><div class="t"><span class="dot"></span>Build Android app and run workspace settin…</div>
+      <div class="f">Running · 1h 17m left · for <u>Redesign the Workspace settings page</u></div></div></div>
+    <div class="ios"><div class="card"><div class="t"><span class="dot"></span>Build Android app and run workspace settin…</div>
+      <div class="f">Running · <span class="bnew">started 12:40</span> · 1h 17m left · for <u>Redesign the Workspace settings page</u></div></div></div>
+    <div class="ios"><div class="card"><div class="t"><span class="dot"></span>Build Android app and run workspace settin…</div>
+      <div class="f">Running <span class="bnew">for 43m</span> · 1h 17m left · for <u>Redesign the Workspace settings page</u></div></div></div>
+
+    <div class="rowh">Settings → Sandboxes<small>History · All sandboxes</small></div>
+    <div class="ios"><div class="card"><div class="t"><span class="dot"></span>Build Android app and run workspace settin…</div>
+      <div class="f">Running · 1h 17m left · 5.8 GB of 40 GB · orbit-sandbox @bbe600bb5b92</div></div></div>
+    <div class="ios"><div class="card"><div class="t"><span class="dot"></span>Build Android app and run workspace settin…</div>
+      <div class="f">Running · <span class="bnew">started 12:40</span> · 1h 17m left · 5.8 GB of 40 GB · orbit-sandbox @bbe600bb5b92</div></div></div>
+    <div class="ios"><div class="card"><div class="t"><span class="dot"></span>Build Android app and run workspace settin…</div>
+      <div class="f">Running <span class="bnew">for 43m</span> · 1h 17m left · 5.8 GB of 40 GB · orbit-sandbox @bbe600bb5b92</div></div></div>
+
+    <div class="rowh">Session · Sandboxes strip<small>opened</small></div>
+    <div class="ios"><div class="card strip"><div class="t"><span class="nm">Build Android app and run workspace settin…</span><span style="flex:none;margin-left:auto;color:#6c6c70;font-size:13px">Running</span></div>
+      <div class="f"><span class="mono">orbit-sandbox</span> · 5.8 GB of 40 GB · 1h 17m left</div></div></div>
+    <div class="ios"><div class="card strip"><div class="t"><span class="nm">Build Android app and run workspace settin…</span><span style="flex:none;margin-left:auto;color:#6c6c70;font-size:13px">Running</span></div>
+      <div class="f"><span class="mono">orbit-sandbox</span> · 5.8 GB of 40 GB · <span class="bnew">started 12:40</span> · 1h 17m left</div></div></div>
+    <div class="ios"><div class="card strip"><div class="t"><span class="nm">Build Android app and run workspace settin…</span><span style="flex:none;margin-left:auto;color:#6c6c70;font-size:13px">Running</span></div>
+      <div class="f"><span class="mono">orbit-sandbox</span> · 5.8 GB of 40 GB · <span class="bnew">running for 43m</span> · 1h 17m left</div></div></div>
+  </div>
+
+  <h2>Android</h2>
+  <div class="grid">
+    <div></div>
+    <div class="colh before">Before<span>today</span></div>
+    <div class="colh after">A · Clock<span>same words as the web</span></div>
+    <div class="colh alt">B · Running for<span>how long it has run</span></div>
+
+    <div class="rowh">Settings → Sandboxes<small>Running and pending</small></div>
+    <div class="and"><div class="card"><div class="t"><span class="dot"></span>Build Android app and run workspace sett…</div>
+      <div class="f">Running · 1h 17m left · for Redesign the Workspace settings page</div></div></div>
+    <div class="and"><div class="card"><div class="t"><span class="dot"></span>Build Android app and run workspace sett…</div>
+      <div class="f">Running · <span class="bnew">started 12:40</span> · 1h 17m left · for Redesign the Workspace settings page</div></div></div>
+    <div class="and"><div class="card"><div class="t"><span class="dot"></span>Build Android app and run workspace sett…</div>
+      <div class="f">Running <span class="bnew">for 43m</span> · 1h 17m left · for Redesign the Workspace settings page</div></div></div>
+
+    <div class="rowh">Session · Sandboxes tray<small>opened</small></div>
+    <div class="and"><div class="card strip"><div class="t"><span class="nm">Build Android app and run workspace sett…</span><span style="flex:none;margin-left:auto;color:#49454f;font-size:13px">Running</span></div>
+      <div class="f"><span class="mono">orbit-sandbox</span> · 5.8 GB of 40 GB · 1h 17m left</div></div></div>
+    <div class="and"><div class="card strip"><div class="t"><span class="nm">Build Android app and run workspace sett…</span><span style="flex:none;margin-left:auto;color:#49454f;font-size:13px">Running</span></div>
+      <div class="f"><span class="mono">orbit-sandbox</span> · 5.8 GB of 40 GB · <span class="bnew">started 12:40</span> · 1h 17m left</div></div></div>
+    <div class="and"><div class="card strip"><div class="t"><span class="nm">Build Android app and run workspace sett…</span><span style="flex:none;margin-left:auto;color:#49454f;font-size:13px">Running</span></div>
+      <div class="f"><span class="mono">orbit-sandbox</span> · 5.8 GB of 40 GB · <span class="bnew">running for 43m</span> · 1h 17m left</div></div></div>
+  </div>
+  <p class="note" style="max-width:1500px"><b>A</b> is what the web already shipped, so the three clients read the same; it is a fixed time, like the queued
+    row's "since 13:35". <b>B</b> counts up and needs no clock-reading, but the web would change to match. Either way, a server from before
+    this change sends no start, and the line stays as today.</p>
+
+  <div class="q"><b>Open questions</b>
+    <ol>
+      <li>A or B? (A keeps the web as it is; B also changes the web.)</li>
+      <li>Should the folded strip/tray header also show it? This board leaves the header unchanged.</li>
+    </ol>
+  </div>
+</section>
+</body>
+</html>

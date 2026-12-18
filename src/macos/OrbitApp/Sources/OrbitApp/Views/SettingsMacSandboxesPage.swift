@@ -473,10 +473,11 @@ struct SettingsMacSandboxesPage: View {
             }
             return " · \(AccountSandboxes.imageLine(row))"
         }()
+        let ran = AccountSandboxes.ranLine(row, now: now)
         let factsText: String = {
             let said: [String?] = isQueued
                 ? [AccountSandboxes.queuedLine(row)]
-                : [gone ? AccountSandboxes.deletedLine(row) : AccountSandboxes.stateLine(row),
+                : [gone ? AccountSandboxes.deletedLine(row) : AccountSandboxes.stateLine(row), ran,
                    gone ? nil : AccountSandboxes.timeLine(row, now: now)]
             return (said + [AccountSandboxes.accountDiskLine(row)])
                 .compactMap { $0 }
@@ -495,7 +496,7 @@ struct SettingsMacSandboxesPage: View {
                     .lineLimit(1)
                 if isFailed {
                     (Text(AccountSandboxes.failureLine(row)).foregroundStyle(OrbitTokens.Palette.errorSolid)
-                     + Text(suffix).foregroundStyle(OrbitTokens.Palette.text2))
+                     + Text((ran.map { " · \($0)" } ?? "") + suffix).foregroundStyle(OrbitTokens.Palette.text2))
                         .font(.orbitNote)
                         .lineLimit(1)
                 } else {

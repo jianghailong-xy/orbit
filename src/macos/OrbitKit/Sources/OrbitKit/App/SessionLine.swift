@@ -106,12 +106,15 @@ public struct SessionLine: Equatable, Sendable {
         if live, let n = s.runningSubagentCount, n > 0 {
             return SessionLine(text: subagentRunningLine(n, title: s.runningSubagentTitle), tone: .running)
         }
+        if live && SessionDisplay.sandboxQueued(s.displayFacts) {
+            return SessionLine(text: SessionDisplayState.sandboxQueued.word, tone: .queued)
+        }
         // Parked on a live watch that will resume it: not idle, not waiting on you, and — whatever
         // else it left running — not a background process (contract §9.2). Said in the strip's own
         // line, so the row and the strip above its composer read the same (web parity). Not for a
         // session the server calls IDLE: a wake to come needs no words of its own (the owner,
         // 2026-11-27; web `resumeWords`).
-        let idle = SessionDisplay.state(s.displayFacts) == .idle
+        let idle = SessionDisplay.hasFacts(s.displayFacts) && s.phase == .idle
         if live, !idle, let watching, s.effectiveRunState == .awaitingInput {
             return SessionLine(text: watching.rowLine, tone: .watching)
         }

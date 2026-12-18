@@ -412,6 +412,7 @@ struct SandboxesSettingsPage: View {
         let headline = purpose ?? machine ?? AccountSandboxes.imageParts(row).image
         let busy = model.sandboxes?.busyID == row.id
 
+        let ran = AccountSandboxes.ranLine(row, now: now)
         let factsText: String = {
             if isQueued {
                 return [AccountSandboxes.queuedLine(row), AccountSandboxes.accountDiskLine(row)]
@@ -419,8 +420,8 @@ struct SandboxesSettingsPage: View {
                     .joined(separator: " · ")
             }
             let lead = row.deleted
-                ? [AccountSandboxes.deletedLine(row)]
-                : [AccountSandboxes.stateLine(row), AccountSandboxes.timeLine(row, now: now)]
+                ? [AccountSandboxes.deletedLine(row), ran]
+                : [AccountSandboxes.stateLine(row), ran, AccountSandboxes.timeLine(row, now: now)]
             return (lead + [AccountSandboxes.accountDiskLine(row)])
                 .compactMap { $0 }
                 .joined(separator: " · ")
@@ -437,7 +438,7 @@ struct SandboxesSettingsPage: View {
                         .lineLimit(2)
                     if isFailed {
                         (Text(AccountSandboxes.failureLine(row)).foregroundStyle(Color.red)
-                         + Text(suffix).foregroundStyle(Color.secondary))
+                         + Text((ran.map { " · \($0)" } ?? "") + suffix).foregroundStyle(Color.secondary))
                             .font(.orbitLabel)
                     } else {
                         Text("\(factsText)\(suffix)")

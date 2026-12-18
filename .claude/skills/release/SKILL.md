@@ -13,10 +13,11 @@ from that same tag, so one command ships all three clients together:
 | `identity` | Refuses the tag unless it is `v` + the root `package.json` version and carries a filled-in `release-notes/<version>.md`; every build job waits for it |
 | `dmg` | macOS: signed + notarized DMG and its Sparkle auto-update appcast entry; publishes nothing itself |
 | `testflight` | iOS: signed `.ipa` archived and uploaded to TestFlight |
-| `android-build` | Android: signed release APK (signing key from the `android-internal` environment) |
+| `android-build` | Android: signed release APK and Google Play bundle (signing key from the `android-internal` environment) |
 | `supply-chain` | Waits for `dmg` and `android-build`; builds the runner binaries and service images from the tag, writes `SHA256SUMS`, a CycloneDX SBOM, provenance and the release manifest, verifies them and attests the bundle. A disagreement stops the release before anything is published |
 | `publish` | Creates the GitHub Release (body = those release notes) with the DMG, the runner binaries, checksums, SBOM, provenance and manifest, and merges the appcast entry into the Sparkle feed on gh-pages. The only job that creates a Release |
 | `android-publish` | Android: attaches `orbit-android-<version>.apk`, its `.sha256` and `android-update.json` to the **same GitHub Release** `publish` created; installed Android apps update themselves from it |
+| `play-publish` | Android: uploads the bundle to Google Play, after `publish` and `android-build`: a `-beta` tag to internal testing, a stable tag to production (`google-play` environment) |
 
 **The root `package.json` version is the version of record**, and the tag is that version with `v`. Every
 surface derives from it: the GitHub Release, the DMG/`.zip` names and `CFBundleShortVersionString`, the

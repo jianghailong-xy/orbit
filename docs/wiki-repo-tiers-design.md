@@ -306,6 +306,8 @@ runner 的失败回答多一个 `reason`（`repoOps.reasons`），服务端照�
 - **`Check again and run now`**：出现在维护卡上（tier 不是 `git` 时，或最近一次运行失败时）。它重新探测，然后立刻建一次维护运行，
   不等下一个事实。计入每日次数；今天已到上限时按钮不可用，写 `Daily limit reached`。
   新路由 `POST /api/wiki/spaces/:id/maintenance/run`，只给 owner，同一个 space 已有运行在跑时返回 409 `WIKI_MAINTENANCE_RUNNING`。
+- **`Run now`**：tier 是 `git`、最近一次运行也没失败时，维护卡底部（`Edit` 旁边）画 `Run now`，owner 不用等下一个事实就能手动跑一次。
+  同一个路由，同样计入每日次数；有运行在跑时不可用，写 `A run is under way`，次数用完时写 `Daily limit reached`。
 - 记录为 `path_overlap` 时，维护卡上多一个 `Use this folder`：owner 确认之后，这一次跳过重合度检查，新快照落地，以后就和它比。
 - `Change workspace…` 打开同一个设置表单。
 

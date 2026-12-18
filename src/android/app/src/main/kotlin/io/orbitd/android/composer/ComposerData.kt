@@ -162,6 +162,8 @@ object EngineCopy {
     const val OPENCODE_OWN_DETAIL = "opencode auth"
     const val PI_OWN = "Pi's own config"
     const val PI_OWN_DETAIL = "~/.pi/agent"
+    /** Why "Pi's own config" can't run: the runner's own Pi configuration holds no credential (web's same row). */
+    const val PI_NO_KEY = "No API key"
     /** The Provider row's value for OpenCode's own configuration (OrbitKit `SessionProviderChoices.providerValue`). */
     const val OWN_SIGN_IN_VALUE = "Own sign-in"
     const val WORKSPACE_KEY = "Workspace key"
@@ -521,8 +523,13 @@ data class ComposerCatalog(val runner: JsonObject, val providers: List<JsonObjec
             if (engine in ProviderEngines.LOGIN_ENGINES) signIn(engine, antigravityKey)?.let(::add)
             if (engine == ProviderEngines.OPENCODE) add(ProviderOption(ProviderEngines.OPENCODE,
                 EngineCopy.OPENCODE_OWN, CredentialKind.OPENCODE, models(engine, ProviderEngines.OPENCODE), carried, EngineCopy.OPENCODE_OWN_DETAIL, fix))
-            if (engine == ProviderEngines.PI) add(ProviderOption(ProviderEngines.PI,
-                EngineCopy.PI_OWN, CredentialKind.PI, models(engine, ProviderEngines.PI), carried, EngineCopy.PI_OWN_DETAIL, fix))
+            // Pi's own ~/.pi/agent with no credential (`piNoKey`) can't run, though the keys Pi spends can: the row alone says so, and
+            // its fix is Pi's page on the runner, which says the same (web `piOwnChoice`).
+            if (engine == ProviderEngines.PI) {
+                val keyless = carried == null && health?.flag("piNoKey") == true
+                add(ProviderOption(ProviderEngines.PI, EngineCopy.PI_OWN, CredentialKind.PI, models(engine, ProviderEngines.PI),
+                    carried ?: EngineCopy.PI_NO_KEY.takeIf { keyless }, EngineCopy.PI_OWN_DETAIL, fix ?: engine.takeIf { keyless }))
+            }
         }
         val runs = providers.filter { row ->
             val slug = row.text("slug") ?: return@filter false

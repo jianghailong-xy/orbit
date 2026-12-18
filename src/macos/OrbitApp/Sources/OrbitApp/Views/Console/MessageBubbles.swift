@@ -81,7 +81,8 @@ struct UserBubbleView: View {
     private func pageID(_ attachment: TurnAttachment) -> String {
         SessionPreviewImages.attachmentKey(itemID: bubble.id, attachmentID: attachment.id)
     }
-    private var files: [TurnAttachment] { bubble.attachments.filter { !$0.isImage } }
+    private var videos: [TurnAttachment] { bubble.attachments.filter(\.isVideo) }
+    private var files: [TurnAttachment] { bubble.attachments.filter { !$0.isImage && !$0.isVideo } }
 
     /// The words on screen: what the owner wrote, or — a delivered message flipped — the English the
     /// agent got. Copy hands back the same (`SessionTranslation.shownUserText`).
@@ -118,9 +119,10 @@ struct UserBubbleView: View {
                 }
                 if !images.isEmpty {
                     imageBlock
-                        .padding(.bottom, bubble.text.isEmpty && files.isEmpty ? 0 : SentImageGrid.bubbleGap - 3)
+                        .padding(.bottom, bubble.text.isEmpty && files.isEmpty && videos.isEmpty ? 0 : SentImageGrid.bubbleGap - 3)
                         .opacity(bubble.strength)
                 }
+                ForEach(videos) { ChatAttachmentVideo(attachment: $0).opacity(bubble.strength) }
                 if !files.isEmpty {
                     attachmentRow { ForEach(files) { ChatAttachmentFile(attachment: $0) } }.opacity(bubble.strength)
                 }

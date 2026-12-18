@@ -138,7 +138,7 @@ describe('Activity’s status line', () => {
 
   it('leads Set up to the space’s Wiki settings and View run to the session of the run that failed', () => {
     const off = statusRow(paint(shared.cases.find((one) => one.health.maintenance.look === 'off')!.health));
-    expect(off).toMatch(new RegExp(`<a class="wk-maint-link" href="/wiki/${shared.space.slug}/settings"[^>]*>Set up</a>`, 'u'));
+    expect(off).toMatch(new RegExp(`<a class="wk-maint-link" href="/settings/wikis/${shared.space.slug}"[^>]*>Set up</a>`, 'u'));
     const failing = shared.cases.find((one) => one.health.maintenance.lastRun?.sessionId && one.health.maintenance.look === 'failing')!;
     const row = statusRow(paint(failing.health));
     expect(row).toMatch(new RegExp(`<a class="wk-maint-link" href="/sessions/${failing.health.maintenance.lastRun!.sessionId}"[^>]*>View run</a>`, 'u'));
@@ -165,10 +165,10 @@ describe('Activity’s status line', () => {
 
   it('draws the repository’s part: the folder grey with its hint, a reason with its dot, Fix in Settings to Settings', () => {
     const folder = statusRow(paint(shared.cases.find((one) => one.health.repo?.tier === 'folder')!.health));
-    expect(folder).toMatch(new RegExp(`<a class="wk-maint-link wk-maint-link--muted" data-tip="Commit anchors are not checked: ~/work/app is not a git checkout\\." href="/wiki/${shared.space.slug}/settings"[^>]*>Reading the folder, not git</a>`, 'u'));
+    expect(folder).toMatch(new RegExp(`<a class="wk-maint-link wk-maint-link--muted" data-tip="Commit anchors are not checked: ~/work/app is not a git checkout\\." href="/settings/wikis/${shared.space.slug}"[^>]*>Reading the folder, not git</a>`, 'u'));
     const wrong = statusRow(paint(shared.cases.find((one) => one.health.repo?.tier === 'wrong_repository')!.health));
     expect(wrong).toContain('<span class="wk-maint wk-maint--error"><span class="wk-maint-dot" aria-hidden="true"></span><b>~/work/app is a clone of github.com/x/y, not this wiki&#x27;s repository</b></span>');
-    expect(wrong).toMatch(new RegExp(`<a class="wk-maint-link" href="/wiki/${shared.space.slug}/settings"[^>]*>Fix in Settings</a>`, 'u'));
+    expect(wrong).toMatch(new RegExp(`<a class="wk-maint-link" href="/settings/wikis/${shared.space.slug}"[^>]*>Fix in Settings</a>`, 'u'));
     expect(wrong).toContain('<span class="wk-maint-narrow">');
     const git = statusRow(paint(shared.cases.find((one) => one.health.repo?.tier === 'git')!.health));
     expect(git).not.toContain('wk-maint-narrow');
