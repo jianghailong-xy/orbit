@@ -28,7 +28,7 @@ test('Ask admission and measurements on migrated PostgreSQL (PGlite)', async (t)
   const oldKey = process.env.DEEPSEEK_API_KEY;
   process.env.DEEPSEEK_API_KEY = 'unused';
   const ask = new HelpAsk(prisma as PrismaService, null!, HelpLibrary.load());
-  const controller = new HelpAskController(ask);
+  const controller = new HelpAskController(ask, null!);
   let answers = 0;
   // Stop at the boundary to account reads and the paid model call.
   Object.assign(ask, { answerLater: () => { answers++; } });

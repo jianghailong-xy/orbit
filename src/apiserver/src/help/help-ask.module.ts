@@ -2,6 +2,7 @@ import { MiddlewareConsumer, Module, NestModule, RequestMethod } from '@nestjs/c
 import { TasksModule } from '../tasks/tasks.module';
 import { HelpAsk } from './help-ask';
 import { HelpAskController } from './help-ask.controller';
+import { HelpAskProbes } from './help-ask-probes';
 import { HelpAskRunnerFence, HelpAskSessions, RunnerHelpAskController } from './help-ask-reads';
 import { HelpModule } from './help.module';
 
@@ -13,7 +14,8 @@ import { HelpModule } from './help.module';
 @Module({
   imports: [HelpModule, TasksModule],
   controllers: [HelpAskController, RunnerHelpAskController],
-  providers: [HelpAsk, HelpAskSessions, HelpAskRunnerFence],
+  providers: [HelpAsk, HelpAskProbes, HelpAskSessions, HelpAskRunnerFence],
+  exports: [HelpAskProbes],
 })
 export class HelpAskModule implements NestModule {
   configure(consumer: MiddlewareConsumer): void {

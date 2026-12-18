@@ -121,6 +121,24 @@ export const TRANSACTION_UNITS: readonly TransactionUnit[] = [
     answer: 'Typed 503 after retry exhaustion, with no question or model call.',
   },
   {
+    at: 'help/help-ask.ts#sendCheck', shape: 'TX_RETRIED',
+    locks: 'Account advisory transaction lock before reading usage, then the help_ask_probe row by (id, ask, owner) while COLLECTED, then the conditional update of the conversation by id and owner.',
+    identity: 'The caller, the Ask and the collection the person pressed Send on.',
+    isolation: '', attempts: 4,
+    replay: 'Rollback returns the collection to COLLECTED and discards the question. Each retry locks the account, checks its rolling hour and marks the collection again; a question the Ask does not take throws inside the closure, so the collection is never sent without one.',
+    effects: 'Answer generation starts only after commit.',
+    answer: 'Typed 503 after retry exhaustion, with the collection unsent and no question or model call.',
+  },
+  {
+    at: 'help/help-ask-probes.ts#collect', shape: 'TX_RETRIED',
+    locks: 'The open help_ask_probe rows of the runner and the unsent collected ones of the Ask, in plan order, then the INSERT, whose foreign keys take the user and the conversation FOR KEY SHARE.',
+    identity: 'The caller, the Ask, the machine and the checks, each read and held to the machine\'s offer before the transaction.',
+    isolation: '', attempts: 4,
+    replay: 'Rollback keeps the earlier collections and writes none. A retry discards the same open rows and inserts one; the partial unique index on (runner_id) keeps one open collection per runner, so of two racing collects the loser\'s unique violation is permanent and is not retried.',
+    effects: 'The runner is woken only after commit.',
+    answer: 'Typed 503 after retry exhaustion, with no collection written and the machine asked nothing.',
+  },
+  {
     at: 'users/users.controller.ts#updatePreferences', shape: 'TX_RETRIED',
     locks: 'The authenticated user row FOR NO KEY UPDATE, then its preference UPDATE. A changed default permission mode appends one activity row, which has no foreign key or trigger.',
     identity: 'The user id and validated preference patch. An unchanged default permission mode needs no audit row.',
@@ -4344,6 +4362,9 @@ export interface TransactionParticipant {
  * silently.
  */
 export const TRANSACTION_PARTICIPANTS: readonly TransactionParticipant[] = [
+  { at: 'help/help-ask.ts#checkLimit', under: 'helpAsk.create, helpAsk.followUp and helpAsk.sendCheck, first: the account\'s advisory transaction lock, then a read of its questions in the rolling hour. It writes no row.' },
+  { at: 'help/help-ask.ts#appendQuestion', under: 'helpAsk.followUp and helpAsk.sendCheck, after checkLimit holds the account\'s advisory lock: one conditional UPDATE of the help_ask_conversation row by (id, owner), only while it is not working and has room.' },
+  { at: 'help/help-ask-probes.ts#markSent', under: 'helpAsk.sendCheck, after checkLimit and before the question is appended: one UPDATE … RETURNING of the help_ask_probe row by (id, ask, owner) while COLLECTED, and when it matches nothing a read of the same row to say why.' },
   { at: 'workspaces/workspace-machines.service.ts#attachMachine', under: 'workspaceMachines.mutate holds the workspace and its active machines throughout the attach operation and mirror refresh.' },
   { at: 'workspaces/workspace-machines.service.ts#patchMachine', under: 'workspaceMachines.mutate holds the workspace and its active machines throughout the patch operation and mirror refresh.' },
   { at: 'workspaces/workspace-machines.service.ts#reorderMachines', under: 'workspaceMachines.mutate holds the workspace and its active machines throughout the reorder operation and mirror refresh.' },
@@ -5537,6 +5558,9 @@ export const STATEMENT_UNITS: readonly StatementUnit[] = [
   { at: "wiki/wiki.service.ts#updateSpace", class: "ONE_ROW_BY_KEY", statements: 1, note: "The space's settings (push, autoAcceptReinforce, automaticSpotChecks, the review mode with when and by whom it last changed, and where its chats run) and its title. One UPDATE predicated on the space and its owner, which is what makes another account's id write nothing; the keys it writes are merged into the stored settings in SQL (`settings || $patch`) and never include `maintenance`, nor `chat` unless the request names it, so a concurrent write of the maintenance key — `wiki.setWikiMaintenance`, the unit this method calls first when a request names maintenance — survives it, as does the workspace a chat's create remembers (`wiki/wiki-chat.ts#create`)." },
   { at: 'help/help-ask.ts#answer', class: 'ONE_ROW_CAS', statements: 1, note: "An Ask's answer (1668), once DeepSeek has answered or failed, outside any request: one UPDATE of the help_ask_conversation row by id, only while it is working, appending the answer (or why there is none) to `messages` in SQL and setting it answered or failed. An answer that arrives after the wait went stale and a follow-up was asked lands on that follow-up's turn; one that arrives after another answer matches nothing." },
   { at: 'help/help-feedback.ts#record', class: 'ONE_ROW_BY_KEY', statements: 1, note: "Did this help? / Did this answer it? (0900): one upsert of the person's own vote, keyed by (user_id, kind, item_id), whose primary key keeps one vote per person per item; its update half is how a second vote replaces the first, the answer and its time with it. Two presses that race both land on the one row, and the later one stands." },
+  { at: 'help/help-ask-probes.ts#discard', class: 'ONE_ROW_CAS', statements: 1, note: "The person's Discard of a machine's checks (2320): one UPDATE of the help_ask_probe row by (id, ask, owner), only while it is not sent, that sets it DISCARDED and clears what was collected. A second press matches nothing and reads the row as already discarded; one that raced a Send matches nothing and answers that it was sent." },
+  { at: 'help/help-ask-probes.ts#drain', class: 'ONE_ROW_CAS', statements: 1, note: "The heartbeat's hand-over of a collection (2320): one UPDATE … RETURNING of the runner's PENDING help_ask_probe row to COLLECTING. The partial unique index keeps one open collection per runner, so it matches at most one row, and of two replicas draining at once one gets it. A hand-over the runner never answers stays COLLECTING until the person collects again, which discards it." },
+  { at: 'help/help-ask-probes.ts#store', class: 'ONE_ROW_CAS', statements: 1, note: "A runner's answer to a collection (2320): one UPDATE of the help_ask_probe row by (id, runner), only while COLLECTING, writing the re-read outputs and COLLECTED. An answer from another runner, a second answer, or one that arrives after the person discarded the collection matches nothing and is dropped." },
   { at: 'help/help-ask.ts#recordStuck', class: 'ONE_ROW_CAS', statements: 1, note: "One atomic increment on a single Ask by id and owner_id. Concurrent presses each count once and leave the answer clock unchanged." },
   { at: 'help/help-ask.ts#askAdmin', class: 'ONE_ROW_CAS', statements: 1, note: "Still stuck → Ask your admin (1668): one UPDATE of the caller's own help_ask_conversation row by (id, owner_id), only while sent_to_admin_at is null, writing the admin, the admin's task and the time, after the admin's task was made by tasks/tasks.service.ts#create (its own unit, under the caller key `help-ask-admin:<Ask>`, so a retry finds the same task). A second press that raced the first matches nothing; the row it then reads is the first one's. A crash between the two leaves the admin's task and an unsent Ask, and the next press finds that task by its key and writes the row." },
   { at: 'wiki/wiki-chat.ts#create', class: 'ONE_ROW_BY_KEY', statements: 1, note: "The workspace a space's chats run in, remembered once a chat was made in another (contract `chat.create.rules`): one UPDATE predicated on the space and its owner that merges the `chat` key over the settings in SQL (`settings || $patch`), so a concurrent write of any other key survives it. After the session's own transaction (sessions.writeChat) committed, so a refused chat remembers nothing; a crash between the two leaves a chat whose workspace the next create names again." },

@@ -4051,7 +4051,10 @@ test('the ledger stays append-only, and every later migration is accounted for',
       // preserved trigger is named. It creates or replaces no function, so it is not a writer of the DONE fence.
       '2317_retired_checkout_schema_drop',
       // 2319 adds origin and press counters only on help_ask_conversation. No task or judgment data changes.
-      '2319_help_ask_origin'],
+      '2319_help_ask_origin',
+      // 2320 creates help_ask_probe, the guide's machine checks: a new table and its indexes. No task or judgment data
+      // changes, and it creates or replaces no function.
+      '2320_help_ask_probe'],
 
     'a later migration exists; re-read it before trusting the assertions above');
   // Stated rather than described: 0230's fence differs from 0228's by exactly one added lane.

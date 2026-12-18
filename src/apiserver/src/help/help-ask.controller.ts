@@ -1,10 +1,42 @@
-import { BadRequestException, Body, Controller, Get, Param, Post, UseGuards } from '@nestjs/common';
-import type { HelpAskAdminResult, HelpAskConversation, HelpAskCreateBody, HelpAskFollowUpBody, HelpAskList, HelpAskStuck } from '@orbit/shared';
+import { BadRequestException, Body, Controller, ForbiddenException, Get, HttpCode, HttpStatus, Param, Post, Req, UseGuards } from '@nestjs/common';
+import type {
+  GuideCheck, GuideCheckCollectBody, HelpAskAdminResult, HelpAskConversation, HelpAskCreateBody, HelpAskFollowUpBody, HelpAskList, HelpAskStuck,
+} from '@orbit/shared';
 import { JwtAuthGuard } from '../auth/jwt-auth.guard';
-import { PatScope } from '../auth/pat-scope.decorator';
+import { PatForbidden, PatScope } from '../auth/pat-scope.decorator';
 import { AuthUser, CurrentUser } from '../common/current-user.decorator';
 import { PublicIdPipe } from '../common/public-id';
+import { actingSession } from '../wiki/wiki.controller';
 import { HelpAsk } from './help-ask';
+import { HelpAskProbes } from './help-ask-probes';
+
+type Headers = Record<string, string | string[] | undefined>;
+
+/** A guide door only the account owner, signed in, may use was reached on a session's behalf. */
+export const GUIDE_OWNER_CHANNEL_ONLY = 'GUIDE_OWNER_CHANNEL_ONLY';
+
+/**
+ * Whether an answer to this request's question may carry a card (docs/guide-in-ask-design.md §8 Q3): only for the
+ * person signed in. A personal access token, an administrator viewing as the user, and a request made on a session's
+ * behalf get links and explanations only.
+ */
+function mayGetCards(user: AuthUser, headers: Headers): boolean {
+  return user.credential?.kind === 'LOGIN' && actingSession(headers) === null;
+}
+
+/**
+ * The guide's owner doors refuse a request made on a session's behalf: collecting from a machine, sending what it
+ * collected to the model, and approving an action are the person's own presses. A personal access token is refused
+ * before this, by @PatForbidden('OWNER_INTERACTIVE').
+ */
+function refuseActingSession(headers: Headers): void {
+  if (actingSession(headers) !== null) {
+    throw new ForbiddenException({
+      code: GUIDE_OWNER_CHANNEL_ONLY,
+      message: 'Only the account owner, signed in, can do this; a request on a session\'s behalf cannot.',
+    });
+  }
+}
 
 /**
  * The help center's Ask, on the user door (docs/mocks/help-center board 02): asking, following up, reading an Ask, and
@@ -15,13 +47,13 @@ import { HelpAsk } from './help-ask';
 @UseGuards(JwtAuthGuard)
 @Controller('help/ask')
 export class HelpAskController {
-  constructor(private readonly ask: HelpAsk) {}
+  constructor(private readonly ask: HelpAsk, private readonly probes: HelpAskProbes) {}
 
   @PatScope('sessions:write', { workspaceConfinable: false })
   @Post()
   // Typed, and carrying no id: HelpAsk reads it by hand all the same, as a client may send anything.
-  create(@CurrentUser() user: AuthUser, @Body() body: HelpAskCreateBody): Promise<{ id: string }> {
-    return this.ask.create(user.userId, body);
+  create(@CurrentUser() user: AuthUser, @Body() body: HelpAskCreateBody, @Req() request: { headers: Headers }): Promise<{ id: string }> {
+    return this.ask.create(user.userId, body, mayGetCards(user, request.headers));
   }
 
   @PatScope('sessions:read', { workspaceConfinable: false })
@@ -39,8 +71,60 @@ export class HelpAskController {
   /** A follow-up question in the same Ask. */
   @PatScope('sessions:write', { workspaceConfinable: false })
   @Post(':id/messages')
-  followUp(@CurrentUser() user: AuthUser, @Param('id', PublicIdPipe) id: string, @Body() body: HelpAskFollowUpBody): Promise<HelpAskConversation> {
-    return this.ask.followUp(user.userId, id, body);
+  followUp(
+    @CurrentUser() user: AuthUser,
+    @Param('id', PublicIdPipe) id: string,
+    @Body() body: HelpAskFollowUpBody,
+    @Req() request: { headers: Headers },
+  ): Promise<HelpAskConversation> {
+    return this.ask.followUp(user.userId, id, body, mayGetCards(user, request.headers));
+  }
+
+  // ── Machine checks (docs/guide-in-ask-design.md §4.4, board 02 ②) ───────────────────────────────────────────────
+  // Three presses, each the person's own: no access token (OWNER_INTERACTIVE) and no session acting for them.
+
+  /**
+   * Collect: asks one of the person's machines to run the named checks and hold the redacted result for them to read.
+   * Anything that is not a named check on that machine is refused whole, GUIDE_CHECK_REFUSED, and nothing is asked.
+   */
+  @PatForbidden('OWNER_INTERACTIVE')
+  @Post(':id/checks')
+  collectChecks(
+    @CurrentUser() user: AuthUser,
+    @Param('id', PublicIdPipe) id: string,
+    @Body() body: GuideCheckCollectBody,
+    @Req() request: { headers: Headers },
+  ): Promise<GuideCheck> {
+    refuseActingSession(request.headers);
+    return this.probes.collect(user.userId, id, body);
+  }
+
+  /** Send to the guide: from here the model reads what the machine collected. Answers the Ask, working on it. */
+  @PatForbidden('OWNER_INTERACTIVE')
+  @Post(':id/checks/:checkId/send')
+  @HttpCode(HttpStatus.OK)
+  sendChecks(
+    @CurrentUser() user: AuthUser,
+    @Param('id', PublicIdPipe) id: string,
+    @Param('checkId', PublicIdPipe) checkId: string,
+    @Req() request: { headers: Headers },
+  ): Promise<HelpAskConversation> {
+    refuseActingSession(request.headers);
+    return this.ask.sendCheck(user.userId, id, checkId);
+  }
+
+  /** Discard: what the machine collected is deleted, unsent. */
+  @PatForbidden('OWNER_INTERACTIVE')
+  @Post(':id/checks/:checkId/discard')
+  @HttpCode(HttpStatus.OK)
+  discardChecks(
+    @CurrentUser() user: AuthUser,
+    @Param('id', PublicIdPipe) id: string,
+    @Param('checkId', PublicIdPipe) checkId: string,
+    @Req() request: { headers: Headers },
+  ): Promise<GuideCheck> {
+    refuseActingSession(request.headers);
+    return this.probes.discard(user.userId, id, checkId);
   }
 
   /** Still stuck (board 02 ② right frame): who Ask your admin sends to, and what a GitHub report carries. */

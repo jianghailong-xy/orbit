@@ -570,6 +570,8 @@ export const PUBLIC_ID_FIELDS: ReadonlySet<string> = new Set([
   'adminId',
   // The admin's task an Ask was sent as (`help_ask_conversation`, migration 1668).
   'adminTaskId',
+  // The Ask a collection of machine checks is for (`help_ask_probe`, migration 2320): the address /help/ask/:id takes.
+  'askId',
   'mentions',
   // Wire-only aggregates: no column of their own, but they carry the same ids in request and
   // response bodies, so they follow the same rule (see the `@IsPublicId({ each: true })` DTOs).

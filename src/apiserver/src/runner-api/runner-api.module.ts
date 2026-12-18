@@ -35,6 +35,7 @@ import { RunnerSchedulesController } from './runner-schedules.controller';
 import { SchedulesModule } from '../schedules/schedules.module';
 import { ScheduleRunsModule } from '../schedules/schedule-runs.module';
 import { ConditionsModule } from '../conditions/conditions.module';
+import { HelpAskModule } from '../help/help-ask.module';
 import { RunnerSecretGrantsController } from './runner-secret-grants.controller';
 import { RunnerGitCredentialController } from './runner-git-credential.controller';
 import { GithubModule } from '../github/github.module';
@@ -118,6 +119,8 @@ import { AdminRoleGuard } from '../users/admin-role.guard';
     ScheduleRunsModule,
     // The heartbeat hands out conditionProbes and takes conditionSamples through the one ConditionsService.
     ConditionsModule,
+    // The heartbeat hands out the guide's machine checks and stores their answers through the one HelpAskProbes.
+    HelpAskModule,
   ],
   // RunnerSessionsController is listed last so its GET sessions/:id can't shadow
   // RunnerApiController's static sessions/claim | sessions/reclaim routes.

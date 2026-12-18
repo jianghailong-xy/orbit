@@ -1,9 +1,10 @@
-import { HttpException, HttpStatus, ConflictException, ForbiddenException, Injectable, Logger, NotFoundException, ServiceUnavailableException, BadRequestException } from '@nestjs/common';
+import { HttpException, HttpStatus, ConflictException, ForbiddenException, Injectable, Logger, NotFoundException, Optional, ServiceUnavailableException, BadRequestException } from '@nestjs/common';
 import { CreatorType, Prisma } from '@prisma/client';
 import {
   guideObjectLabel, runFailureKind, toUuid,
   ORBIT_RELEASE_REPOSITORY_DEFAULT,
   uuidToBase62,
+  type GuideCard,
   type HelpAskAdminResult,
   type HelpAskConversation,
   type HelpAskList,
@@ -13,7 +14,7 @@ import {
   type HelpAskStatus,
   type HelpAskStuck,
 } from '@orbit/shared';
-import { withTransactionRetry } from '../common/transaction-retry';
+import { loggedRetry, withTransactionRetry } from '../common/transaction-retry';
 import { PrismaService } from '../prisma/prisma.service';
 import type { CreateTaskDto } from '../tasks/dto';
 import { TasksService } from '../tasks/tasks.service';
@@ -25,6 +26,8 @@ import {
   helpAskContextPrompt,
   helpAskLibraryPrompt,
 } from './help-ask-answer';
+import { HelpAskProbes } from './help-ask-probes';
+import { PROPOSAL_RULES, splitProposal, type GuideProposal } from './help-ask-proposals';
 import { readMachines, readQuota, readSessions, readTasks } from './help-ask-reads';
 import { helpAskTitle, readHelpAskPage } from './help-ask-marker';
 import { fixedFailureAnswer, isFailureOrigin, readGuideFailure } from './help-failure-answer';
@@ -40,6 +43,11 @@ import { HelpLibrary } from './help-library';
  * appends the answer — or the reason there is none — setting the Ask `answered` or `failed`. The clients read the Ask
  * again until it is not working. An answer the process did not live to write reads as failed once
  * HELP_ASK_STALE_MS has passed, and the person can ask again.
+ *
+ * An answer may propose one action (docs/guide-in-ask-design.md §4.3, help-ask-proposals.ts): the model names a kind
+ * and an object, and the server checks both and writes the card onto the answer. A question asked with an access
+ * token, or on a session's behalf, gets no card. Machine checks (§4.4, help-ask-probes.ts) reach the model only once
+ * the person has read them and pressed Send (`sendCheck`).
  *
  * Asks made before 1668 are sessions (`session.help_ask`); they are not listed here.
  */
@@ -127,6 +135,8 @@ export class HelpAsk {
     private readonly prisma: PrismaService,
     private readonly tasks: TasksService,
     private readonly library: HelpLibrary,
+    /** Optional so the specs that build an Ask by hand need not build what collects machine checks: it then has none. */
+    @Optional() private readonly probes?: HelpAskProbes,
   ) {}
 
   // Serialize admission and the question write across replicas. Only user messages consume
@@ -147,8 +157,11 @@ export class HelpAsk {
     }
   }
 
-  /** POST /api/help/ask: `{ content, page? }`. Writes the Ask working, starts its answer, and returns its id. */
-  async create(ownerId: string, body: unknown): Promise<{ id: string }> {
+  /**
+   * POST /api/help/ask: `{ content, page? }`. Writes the Ask working, starts its answer, and returns its id.
+   * `cards` is false for a question asked with an access token or on a session's behalf: its answer proposes nothing.
+   */
+  async create(ownerId: string, body: unknown, cards = true): Promise<{ id: string }> {
     const input = body as { surface?: unknown; failure?: unknown; page?: unknown } | null;
     const failure = input?.surface === 'failure-card' ? readGuideFailure(input.failure) : null;
     let retryAt: Date | null = null;
@@ -166,7 +179,9 @@ export class HelpAsk {
     const page = failure ? null : readHelpAskPage(input?.page);
     const origin = failure ? { surface: 'failure-card', ...failure } : askOrigin(input?.surface, page);
     const at = new Date().toISOString();
-    const messages: (HelpAskMessage & { fixed?: true })[] = [{ role: 'user', text: content, at, ...(failure ? { fixed: true } : {}) }];
+    const messages: (HelpAskMessage & { fixed?: true })[] = [
+      { role: 'user', text: content, at, ...(failure ? { fixed: true } : {}), ...(cards ? {} : { noCards: true }) },
+    ];
     if (failure) {
       const text = fixedFailureAnswer(this.library, failure.failureKind, retryAt);
       messages.push({ role: 'assistant', text, at, classifiedContext: true });
@@ -186,7 +201,7 @@ export class HelpAsk {
         },
         select: { id: true },
       });
-    });
+    }, loggedRetry(this.logger, 'helpAsk.create'));
     if (!failure) this.answerLater(row.id, ownerId);
     return { id: row.id };
   }
@@ -195,31 +210,64 @@ export class HelpAsk {
    * POST /api/help/ask/:id/messages: a follow-up. Appended in one statement that also sets the Ask working, and only
    * while it is not already waiting on an answer (or the wait went stale) and has room.
    */
-  async followUp(ownerId: string, id: string, body: unknown): Promise<HelpAskConversation> {
+  async followUp(ownerId: string, id: string, body: unknown, cards = true): Promise<HelpAskConversation> {
     const content = readQuestion(body);
     if (!helpAskCanAnswer()) throw noKey();
-    const message: HelpAskMessage = { role: 'user', text: content, at: new Date().toISOString() };
-    const stale = new Date(Date.now() - HELP_ASK_STALE_MS);
+    const message: HelpAskMessage = { role: 'user', text: content, at: new Date().toISOString(), ...(cards ? {} : { noCards: true }) };
     const written = await withTransactionRetry(this.prisma, async (tx) => {
       await this.checkLimit(tx, ownerId);
-      return tx.$executeRaw`
-        UPDATE "help_ask_conversation"
-           SET "messages" = "messages" || jsonb_build_array(${JSON.stringify(message)}::jsonb),
-               "status" = 'working',
-               "updated_at" = CURRENT_TIMESTAMP
-         WHERE "id" = ${id}::uuid AND "owner_id" = ${ownerId}::uuid
-           AND ("status" <> 'working' OR "updated_at" < ${stale})
-           AND jsonb_array_length("messages") < ${HELP_ASK_MAX_MESSAGES - 1}`;
-    });
-    if (written === 0) {
-      const row = await this.own(ownerId, id);
-      if (messagesOf(row.messages).length >= HELP_ASK_MAX_MESSAGES - 1) {
-        throw new ConflictException({ code: 'HELP_ASK_FULL', message: 'This Ask is as long as one can be. Start a new question.' });
-      }
-      throw new ConflictException({ code: 'HELP_ASK_WORKING', message: 'The last question is still being answered.' });
-    }
+      return this.appendQuestion(tx, ownerId, id, message);
+    }, loggedRetry(this.logger, 'helpAsk.followUp'));
+    if (written === 0) throw await this.notTaken(ownerId, id);
     this.answerLater(id, ownerId);
     return this.get(ownerId, id);
+  }
+
+  /**
+   * POST /api/help/ask/:id/checks/:checkId/send: the person read what their machine collected and sends it to the
+   * guide (docs/guide-in-ask-design.md §4.4, §6). The collection becomes SENT and the question that carries it is
+   * written in one transaction, so a collection is never sent without being asked about, nor asked about unsent. From
+   * here on the model reads it, in this answer and in every follow-up of this Ask.
+   */
+  async sendCheck(ownerId: string, id: string, checkId: string): Promise<HelpAskConversation> {
+    await this.own(ownerId, id);
+    const probes = this.probes;
+    if (!probes) throw new NotFoundException('no such collection');
+    if (!helpAskCanAnswer()) throw noKey();
+    await withTransactionRetry(this.prisma, async (tx) => {
+      await this.checkLimit(tx, ownerId);
+      const machine = await probes.markSent(tx, ownerId, id, checkId);
+      const message: HelpAskMessage = { role: 'user', text: `Here are the checks ${machine} collected. What do they show?`, at: new Date().toISOString() };
+      // Thrown inside the transaction, so the collection stays unsent with the question that was not taken.
+      if ((await this.appendQuestion(tx, ownerId, id, message)) === 0) throw await this.notTaken(ownerId, id);
+    }, loggedRetry(this.logger, 'helpAsk.sendCheck'));
+    this.answerLater(id, ownerId);
+    return this.get(ownerId, id);
+  }
+
+  /**
+   * The next question of an Ask, appended in one statement that also sets it working: only while it is not already
+   * waiting on an answer (or the wait went stale) and has room. Answers how many rows it wrote, 1 or 0.
+   */
+  private appendQuestion(tx: Prisma.TransactionClient, ownerId: string, id: string, message: HelpAskMessage): Promise<number> {
+    const stale = new Date(Date.now() - HELP_ASK_STALE_MS);
+    return tx.$executeRaw`
+      UPDATE "help_ask_conversation"
+         SET "messages" = "messages" || jsonb_build_array(${JSON.stringify(message)}::jsonb),
+             "status" = 'working',
+             "updated_at" = CURRENT_TIMESTAMP
+       WHERE "id" = ${id}::uuid AND "owner_id" = ${ownerId}::uuid
+         AND ("status" <> 'working' OR "updated_at" < ${stale})
+         AND jsonb_array_length("messages") < ${HELP_ASK_MAX_MESSAGES - 1}`;
+  }
+
+  /** Why an Ask took no question: it is not the caller's (404), it is full, or it is still answering the last one. */
+  private async notTaken(ownerId: string, id: string): Promise<ConflictException> {
+    const row = await this.own(ownerId, id);
+    if (messagesOf(row.messages).length >= HELP_ASK_MAX_MESSAGES - 1) {
+      return new ConflictException({ code: 'HELP_ASK_FULL', message: 'This Ask is as long as one can be. Start a new question.' });
+    }
+    return new ConflictException({ code: 'HELP_ASK_WORKING', message: 'The last question is still being answered.' });
   }
 
   /** GET /api/help/ask/:id: one of the caller's Asks. */
@@ -239,6 +287,8 @@ export class HelpAsk {
       status,
       messages,
       createdAt: row.createdAt.toISOString(),
+      checks: (await this.probes?.list(row.id)) ?? [],
+      actions: [],
     };
   }
 
@@ -294,22 +344,31 @@ export class HelpAsk {
         .index(admin)
         .articles.map((meta) => this.library.article(meta.slug, admin))
         .filter((a): a is NonNullable<typeof a> => a !== null);
-      const [machines, sessions, tasks, quota] = await Promise.all([
+      const [machines, sessions, tasks, quota, checks] = await Promise.all([
         readMachines(this.prisma, ownerId),
         readSessions(this.prisma, ownerId),
         readTasks(this.prisma, ownerId),
         readQuota(this.prisma, ownerId),
+        this.probes?.sent(id) ?? [],
       ]);
-      const text = await askDeepSeek({
+      // The question being answered says whether its answer may carry a card (Q3: never for an access token).
+      const asked = messagesOf(row.messages).filter((m) => m.role === 'user').pop();
+      const cards = !asked?.noCards;
+      const answered = await askDeepSeek({
         library: helpAskLibraryPrompt(articles),
         context: helpAskContextPrompt({
           account: { ...(isFailureOrigin(row.origin) ? { failedObject: readGuideFailure(row.origin) } : {}), machines: machines.machines, sessions: sessions.sessions, tasks: tasks.tasks, quota: quota.machines },
           page: readPageOrNull(row.page),
           now: new Date(),
+          checks,
+          ...(cards ? { proposals: PROPOSAL_RULES } : {}),
         }),
         messages: messagesOf(row.messages),
       });
-      reply = { role: 'assistant', text, classifiedContext: true, at: new Date().toISOString() };
+      // A proposal line is taken out of every answer; it becomes a card only where cards are allowed.
+      const { text, proposal } = splitProposal(answered);
+      const card = cards && proposal ? await this.cardFor(ownerId, proposal) : null;
+      reply = { role: 'assistant', text, classifiedContext: true, at: new Date().toISOString(), ...(card ? { card } : {}) };
     } catch (error) {
       if (!(error instanceof HelpAskAnswerFailed)) this.logger.error(`Ask ${id}: ${(error as Error).message}`);
       const words = error instanceof HelpAskAnswerFailed ? error.message : 'Orbit could not answer this one. Ask again.';
@@ -321,6 +380,23 @@ export class HelpAsk {
              "status" = ${reply.error ? 'failed' : 'answered'},
              "updated_at" = CURRENT_TIMESTAMP
        WHERE "id" = ${id}::uuid AND "status" = 'working'`;
+  }
+
+  /**
+   * The card a proposal becomes, written by the server from the object it names, or null when the object is not the
+   * person's or the action does not apply: the answer then stands without a card. A failure here never costs the answer.
+   */
+  private async cardFor(ownerId: string, proposal: GuideProposal): Promise<GuideCard | null> {
+    try {
+      if (proposal.kind === 'check-machine') {
+        const offer = typeof proposal.fields.machineId === 'string' ? await this.probes?.offer(ownerId, proposal.fields.machineId) : null;
+        return offer ? { kind: 'check-machine', offer } : null;
+      }
+      return null;
+    } catch (error) {
+      this.logger.warn(`a ${proposal.kind} proposal made no card: ${(error as Error).message}`);
+      return null;
+    }
   }
 
   // ── Still stuck (board 02 ② right frame, side note 5) ─────────────────────────────────────────────────────────
