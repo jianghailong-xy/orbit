@@ -23321,6 +23321,49 @@ button.chat-jump-start:focus-visible {
 .provider-save-error b {
   color: var(--error);
 }
+/* A connection test that failed (docs/mocks/provider-connect-fix-with-agent ①): the error, then one way
+   forward — Fix with an agent — and Save anyway as a link beside it. */
+.provider-test-failed {
+  margin-top: 16px;
+  padding: 12px 14px;
+  border-radius: 8px;
+  border: 1px solid var(--error-border);
+  background: var(--error-bg);
+  color: var(--text-1);
+  font-size: 12.5px;
+  line-height: 1.6;
+}
+.provider-test-failed > b {
+  color: var(--error);
+}
+.provider-test-failed-error {
+  margin-top: 4px;
+  overflow-wrap: anywhere;
+}
+.provider-test-failed-hint,
+.provider-test-failed-help {
+  margin-top: 6px;
+  color: var(--text-3);
+}
+.provider-test-failed-actions {
+  margin-top: 10px;
+  display: flex;
+  align-items: center;
+  gap: 14px;
+}
+.provider-test-failed-save {
+  padding: 0;
+  border: 0;
+  background: none;
+  color: var(--text-2);
+  font: inherit;
+  text-decoration: underline;
+  cursor: pointer;
+}
+.provider-test-failed-save:disabled {
+  cursor: default;
+  opacity: 0.5;
+}
 
 /* The engines a DeepSeek key works with on its connect and edit pages, and on the edit page what uses
    it on each right now. */
@@ -34103,6 +34146,40 @@ td > .routing-report-tier + .model-routing-flag {
 }
 .sandbox-purged .bg-shell-head:hover {
   background: transparent;
+}
+
+/* A key with no model of its own (docs/mocks/provider-key-no-models): the chip, its row in the Provider
+   menu and the line under the composer say so in the warning colour; the line's two ways out read as links. */
+.composer-model-chip.is-key-no-models .composer-model-name,
+.np-label-detail.is-no-models {
+  color: var(--warning);
+}
+/* The key page's Models step, when the key's own list is empty. */
+.pf-no-models {
+  margin-top: 8px;
+  padding: 8px 10px;
+  border: 1px solid var(--warning-border, var(--border));
+  border-radius: 8px;
+  background: var(--warning-bg);
+  color: var(--warning);
+  font-size: 12.5px;
+  line-height: 1.5;
+}
+.pf-no-models-use {
+  margin-top: 4px;
+  color: var(--text-2);
+}
+.composer-provider-note.is-no-models {
+  color: var(--warning);
+}
+.composer-provider-note.is-no-models button,
+.composer-provider-note.is-key-fix button {
+  padding: 0;
+  border: 0;
+  background: none;
+  color: var(--brand);
+  font: inherit;
+  cursor: pointer;
 }
 
 /* The model chip where nothing can run here (board free-model-trial/04 ②): dashed, and it opens Connect a model. */

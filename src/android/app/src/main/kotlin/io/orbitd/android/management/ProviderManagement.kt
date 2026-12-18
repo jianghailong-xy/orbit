@@ -47,14 +47,16 @@ private fun rememberReload(resumed: Boolean, revision: Long, load: suspend () ->
     LaunchedEffect(resumed, revision) { if (resumed) load() }
 }
 
-/** Machines & models (Settings' row of that name), or one of its pages when the route names it: a pool (own:<id> / shared:<id>), a
- * DeepSeek key (key:<id>) or a Cursor key (cursor-key:<id>). */
+/** Machines & models (Settings' row of that name), or one of its pages when the route names it: a pool (own:<id> / shared:<id>), one
+ * of the account's own keys (key:<id>) or a Cursor key (cursor-key:<id>). [newSession] opens a New Session, where a key's Fix with an
+ * agent goes. */
 @Composable
-fun MachinesAndModelsSettings(api: ManagementApi, revision: Long, record: String?, open: (OrbitRoute) -> Unit, back: () -> Unit) {
+fun MachinesAndModelsSettings(api: ManagementApi, revision: Long, record: String?, open: (OrbitRoute) -> Unit, back: () -> Unit,
+    newSession: () -> Unit = {}) {
     when {
         record?.startsWith("own:") == true -> PoolScreen(api, revision, ownId = record.removePrefix("own:"), sharedId = null, back = back)
         record?.startsWith("shared:") == true -> PoolScreen(api, revision, ownId = null, sharedId = record.removePrefix("shared:"), back = back)
-        record?.startsWith("key:") == true -> DeepSeekKeyPage(api, revision, record.removePrefix("key:"), back)
+        record?.startsWith("key:") == true -> DeepSeekKeyPage(api, revision, record.removePrefix("key:"), back, newSession)
         record?.startsWith("cursor-key:") == true -> CursorKeyPage(api, revision, record.removePrefix("cursor-key:"))
         else -> MachinesAndModelsPage(api, revision, open)
     }

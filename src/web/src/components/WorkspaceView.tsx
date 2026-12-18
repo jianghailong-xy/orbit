@@ -279,6 +279,7 @@ import {
   modelOptionsFor,
   type ModelOption,
   newSessionEffortFor,
+  noModelsKey,
   newSessionModelFor,
   normalizeEffortFor,
   providerIdentityResolved,
@@ -354,10 +355,13 @@ import {
   engineChoices,
   engineTitleFor,
   keyName,
+  keySettingsHref,
+  NO_MODELS_CONFIGURED,
   providerNameOn,
   type ChoiceSources,
   type ProviderChoice,
 } from '../lib/sessionProviderChoices';
+import { clearKeyFixHandoff, readKeyFixHandoff, type KeyFixHandoff } from '../lib/keyFixPrompt';
 import { BackgroundShellsTray } from './BackgroundShellsTray';
 import { SessionCreatedTasksStrip } from './SessionCreatedTasksStrip';
 import { SessionAgentsStrip } from './SessionAgentsStrip';
@@ -5388,6 +5392,9 @@ export function WorkspaceView({
   }, [coordinatorIntentProjectId, navigate]);
   const coordinatorIntentTitle = coordinatorIntentProject.data?.title ?? null;
   const prefilledCoordinatorFor = useRef<string | null>(null);
+  // A Fix with an agent message waiting while the New Session already holds a draft (docs/mocks/
+  // provider-connect-fix-with-agent ④): offered above the composer rather than put over what was typed.
+  const [pendingKeyFix, setPendingKeyFix] = useState<KeyFixHandoff | null>(null);
 
   // Remember the open session as this workspace's last-viewed one, so returning to the workspace
   // (a workspace-switch away and back, or clicking it in the sidebar) restores it below.
@@ -5814,6 +5821,14 @@ export function WorkspaceView({
   // them.
   const shownEngine: AgentProvider = selected ? selectedEngine : pickedEngine;
   const shownProvider: string = selected ? (pendingResumeProvider ?? selectedPick.provider) : pickedProvider;
+  // A key with no model of its own (docs/mocks/provider-key-no-models): the composer names no model for
+  // it — not the engine's default, which the key's endpoint does not serve — says so under the
+  // composer, and sends nothing on it until one is added. DeepSeek Harness and Cursor CLI list their
+  // own catalogues whatever the key's list says.
+  const shownNoModelsKey =
+    shownEngine !== AgentProvider.DSH && shownEngine !== AgentProvider.CURSOR
+      ? noModelsKey(shownProvider, configuredProviders)
+      : undefined;
   const shownProviderCapabilitiesResolved = providerIdentityResolved(
     shownProvider,
     configuredProvidersLoaded,
@@ -6003,7 +6018,7 @@ export function WorkspaceView({
       ...draftEngines.filter((row) => row.slug !== pickedEngine),
     ].flatMap((row) =>
       row.providers
-        .filter((choice) => (choice.kind === 'key' || choice.kind === 'pool') && !choice.unavailable)
+        .filter((choice) => (choice.kind === 'key' || choice.kind === 'pool') && !choice.unavailable && !choice.noModels)
         .map((choice) => ({ engine: row.slug, provider: choice.slug })),
     );
     if (keyed[0]) pickDraft(keyed[0].engine, keyed[0].provider);
@@ -6721,6 +6736,23 @@ export function WorkspaceView({
       ta.setSelectionRange(ta.value.length, ta.value.length);
     }, 0);
   }, [coordinatorIntentProjectId, coordinatorIntentTitle, draftKey]);
+
+  // Fix with an agent (docs/mocks/provider-connect-fix-with-agent ②④): the message the connect page left
+  // for this tab fills an empty New Session draft once, and is gone from storage when it does, so a reload
+  // does not put it back. Over a draft already typed it waits in a bar to be used or dismissed. Runs after
+  // the target switch above, for the same reason as the coordinator's prefill.
+  useEffect(() => {
+    if (draftKey !== 'new') return;
+    const handoff = readKeyFixHandoff();
+    if (!handoff) return;
+    if ((drafts.current.get('new') ?? '').trim()) {
+      setPendingKeyFix(handoff);
+      return;
+    }
+    clearKeyFixHandoff();
+    setText(handoff.text);
+    setTimeout(() => taRef.current?.focus(), 0);
+  }, [draftKey]);
 
   // What this view keeps beside the conversation belongs to the session it was kept for: reset it
   // when the selection changes, in the same commit as the stream's own reset (useSessionStream).
@@ -9955,6 +9987,8 @@ export function WorkspaceView({
     const c = text.trim();
     if (send.isPending) return;
     const commandName = slashCommandName(c);
+    // Enter reaches here without the Send button's canSend: a key with no model sends nothing either way.
+    if (shownNoModelsKey && !(commandName !== null && isLocalSlashCommand(commandName))) return;
     if (commandName !== null) {
       if (isLocalSlashCommand(commandName)) {
         showLocalStatus();
@@ -10168,6 +10202,7 @@ export function WorkspaceView({
       runnerTakesWork &&
       !(placement.machines.length > 1 && placement.refusal && !placement.override && !trialOffer) &&
       !(draftCantRun && !trialOffer) &&
+      !shownNoModelsKey &&
       !selectedTrashed &&
       !sameSessionSendBlocked &&
       !selectedMissing &&
@@ -10545,7 +10580,9 @@ export function WorkspaceView({
   // Runtime configuration can name a valid model that is not in the reported catalog yet. Keep
   // that effective default/selectable session value visible in the picker instead of rendering a
   // value the user cannot return to after trying another model.
-  const shownModelOptions = catalogModelOptions.some((option) => option.value === shownModelName)
+  const shownModelOptions = shownNoModelsKey
+    ? []
+    : catalogModelOptions.some((option) => option.value === shownModelName)
     ? catalogModelOptions
     : [
         {
@@ -12158,7 +12195,9 @@ export function WorkspaceView({
     if (live) configMut.mutate({ fastMode: next });
     else setFastMode(next);
   };
-  const shownModelLabel = shownModelOptions.find((o) => o.value === shownModelName)?.label ?? shownModelName;
+  const shownModelLabel = shownNoModelsKey
+    ? NO_MODELS_CONFIGURED
+    : (shownModelOptions.find((o) => o.value === shownModelName)?.label ?? shownModelName);
   // The Mode capsule (docs/mocks/permission-mode-actual, A1 and C1): the mode the session's engine actually
   // runs in, as the server recorded it, with any gap from the intent the menu's check stays on; before the
   // session runs, the mode it will start in.
@@ -12370,6 +12409,7 @@ export function WorkspaceView({
                       ? `${providerNameOn(shownEngine, choice)} — ${choice.unavailable}${choice.regionBlocked ? '' : ', fix it →'}`
                       : choice.label}
                     {choice.labelDetail && <small className="np-label-detail">{choice.labelDetail}</small>}
+                    {choice.noModels && <small className="np-label-detail is-no-models">⚠ {NO_MODELS_CONFIGURED}</small>}
                   </span>
                   {checkSlot(choice.slug === shownProvider)}
                 </span>
@@ -12524,6 +12564,12 @@ export function WorkspaceView({
     fastModeUsable,
     shownFastMode,
     pickFastMode,
+    addModel: shownNoModelsKey
+      ? () => {
+          setModelMenuOpen(false);
+          navigate(keySettingsHref(shownNoModelsKey));
+        }
+      : undefined,
     openTask: () => openTaskOverPage(encodeId(selected.taskId)),
     connectModel: () => {
       setModelMenuOpen(false);
@@ -14819,6 +14865,53 @@ export function WorkspaceView({
             {composerProviderNote}
           </div>
         )}
+        {pendingKeyFix && draftKey === 'new' && (
+          <div className="composer-provider-note is-key-fix" role="status">
+            A message to fix “{pendingKeyFix.label}” is ready.{' '}
+            <button
+              type="button"
+              className="link-button"
+              onClick={() => {
+                setText(pendingKeyFix.text);
+                setPendingKeyFix(null);
+                clearKeyFixHandoff();
+                taRef.current?.focus();
+              }}
+            >
+              Use it
+            </button>
+            {' · '}
+            <button
+              type="button"
+              className="link-button"
+              onClick={() => {
+                setPendingKeyFix(null);
+                clearKeyFixHandoff();
+              }}
+            >
+              Dismiss
+            </button>
+          </div>
+        )}
+        {shownNoModelsKey && (
+          <div className="composer-provider-note is-no-models" role="status">
+            ⚠ “{shownNoModelsKey.label}” has no models configured, so a session can't start on it.{' '}
+            <button type="button" className="link-button" onClick={() => navigate(keySettingsHref(shownNoModelsKey))}>
+              Add a model →
+            </button>
+            {' · '}
+            <button
+              type="button"
+              className="link-button"
+              onClick={() => {
+                setModelMenuOpen(true);
+                setProviderMenuOpen(true);
+              }}
+            >
+              Use another provider
+            </button>
+          </div>
+        )}
         {/* A coordinator that handed over takes nothing more: its composer's place says where the
             project went (board 02-4). */}
         {coordinatorHandedOver ? (
@@ -16551,7 +16644,9 @@ export function SessionComposer(props: SessionComposerProps | GuestSessionCompos
               trigger={
                 <button
                   type="button"
-                  className={`composer-model-chip${smartRoute ? ' is-smart' : ''}${freeTrialLabel ? ' is-free-trial' : ''}`}
+                  className={`composer-model-chip${smartRoute ? ' is-smart' : ''}${freeTrialLabel ? ' is-free-trial' : ''}${
+                    shownModelLabel === NO_MODELS_CONFIGURED ? ' is-key-no-models' : ''
+                  }`}
                   disabled={!configEditable}
                   aria-label={freeTrialLabel ? `Model ${freeTrialLabel}` : `Model ${shownModelLabel}, effort ${shownEffortLabel}${
                     smartRoute ? ', picked by smart selection' : ''
@@ -16562,7 +16657,7 @@ export function SessionComposer(props: SessionComposerProps | GuestSessionCompos
                       ✦
                     </span>
                   )}
-                  <span className="composer-model-name">{freeTrialLabel ?? shownModelLabel}</span>
+                  <span className="composer-model-name">{freeTrialLabel ?? (shownModelLabel === NO_MODELS_CONFIGURED ? `⚠ ${shownModelLabel}` : shownModelLabel)}</span>
                   {/* Auto on Cursor CLI has no effort to name; a Cursor model names its context and fast
                       lane after it ("Claude Opus 5.5 High · 1M · Fast", board Web 5 ⑤). A free trial names
                       only its model and that it is a trial. */}
@@ -16816,6 +16911,7 @@ export function composerModelMenuItems({
   fastModeUsable,
   shownFastMode,
   pickFastMode,
+  addModel,
   openTask,
   connectModel,
 }: {
@@ -16844,6 +16940,9 @@ export function composerModelMenuItems({
   fastModeUsable: boolean;
   shownFastMode: boolean;
   pickFastMode: (fast: boolean) => void;
+  /** Set on a key with no model (docs/mocks/provider-key-no-models): the model rows become a line saying
+   *  so and this, which opens the key's page to add one. */
+  addModel?: () => void;
   openTask: () => void;
   /** Opens Connect a model where the host has it; else the free models' link opens a new key in a tab. */
   connectModel?: () => void;
@@ -16933,17 +17032,34 @@ export function composerModelMenuItems({
           { key: 'provider-divider', type: 'separator' as const },
         ]
       : []),
-    ...modelRows(shownModelOptions, (option) => ({
-      key: `model:${option.value}`,
-      disabled: !shownProviderCapabilitiesResolved,
-      label: (
-        <span className="scope-menu-row">
-          <ModelOptionName option={option} />
-          {checkSlot(option.value === shownModelName)}
-        </span>
-      ),
-      onSelect: () => pickModel(option.value),
-    }), connectModel),
+    ...(addModel
+      ? [
+          {
+            key: 'model-none',
+            type: 'group' as const,
+            label: (
+              <div className="composer-route-note">
+                <div className="composer-route-reason">No models configured on this key. Sessions on it need at least one.</div>
+              </div>
+            ),
+          },
+          {
+            key: 'model-add',
+            label: <span className="scope-menu-row">Add a model in Settings →</span>,
+            onSelect: addModel,
+          },
+        ]
+      : modelRows(shownModelOptions, (option) => ({
+          key: `model:${option.value}`,
+          disabled: !shownProviderCapabilitiesResolved,
+          label: (
+            <span className="scope-menu-row">
+              <ModelOptionName option={option} />
+              {checkSlot(option.value === shownModelName)}
+            </span>
+          ),
+          onSelect: () => pickModel(option.value),
+        }), connectModel)),
     { key: 'effort-divider', type: 'separator' as const },
     // Cursor CLI's Auto takes no parameters (contract §10): no Effort to offer, and a line on what it
     // does instead. Every other Cursor model offers the efforts it takes, by their own values.

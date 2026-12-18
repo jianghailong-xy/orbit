@@ -394,12 +394,15 @@ public enum MachineSetup {
         return .signIn
     }
 
-    /// Rule 5's Use an API Key: the first key or pool that can run here, the draft's own engine's first.
+    /// Rule 5's Use an API Key: the first key or pool that can run here, the draft's own engine's first — never a
+    /// key with no model, which no session starts on (docs/mocks/provider-key-no-models).
     /// Nil with none, and then the card doesn't offer it: a key is connected on the web.
     public static func firstKey(in engines: [EngineChoice], preferring engine: String) -> EnginePick? {
         let ordered = engines.filter { $0.slug == engine } + engines.filter { $0.slug != engine }
         for row in ordered {
-            let key = row.providers.first { ($0.kind == .key || $0.kind == .pool) && $0.unavailable == nil }
+            let key = row.providers.first {
+                ($0.kind == .key || $0.kind == .pool) && $0.unavailable == nil && !$0.noModels
+            }
             if let key { return EnginePick(engine: row.slug, provider: key.slug) }
         }
         return nil

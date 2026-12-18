@@ -57,21 +57,21 @@ import io.orbitd.android.ui.OrbitDropdownMenu
 @Composable
 fun SettingsScreen(api: ManagementApi, route: OrbitRoute, revision: Long, open: (OrbitRoute) -> Unit, back: () -> Unit,
     logout: () -> Unit, changed: () -> Unit, workspaceDeleted: () -> Unit, deviceAlerts: () -> Boolean?,
-    notifications: @Composable () -> Unit, about: @Composable () -> Unit, driveStorage: String? = null) {
+    notifications: @Composable () -> Unit, about: @Composable () -> Unit, driveStorage: String? = null, newSession: () -> Unit = {}) {
     // An `orbit-settings:` link names the row it opened Settings for (route.recordId): its page scrolls to it and flashes it.
     CompositionLocalProvider(LocalSettingsAnchor provides route.recordId) { SettingsPages(api, route, revision, open, back, logout, changed,
-        workspaceDeleted, deviceAlerts, notifications, about, driveStorage) }
+        workspaceDeleted, deviceAlerts, notifications, about, driveStorage, newSession) }
 }
 
 @Composable
 private fun SettingsPages(api: ManagementApi, route: OrbitRoute, revision: Long, open: (OrbitRoute) -> Unit, back: () -> Unit,
     logout: () -> Unit, changed: () -> Unit, workspaceDeleted: () -> Unit, deviceAlerts: () -> Boolean?,
-    notifications: @Composable () -> Unit, about: @Composable () -> Unit, driveStorage: String?) {
+    notifications: @Composable () -> Unit, about: @Composable () -> Unit, driveStorage: String?, newSession: () -> Unit) {
     when (route.id) {
         "profile" -> EditProfile(api, revision, back)
         "account" -> ProfileSettingsPage(api, revision, open)
         "password" -> ChangePassword(api)
-        "machines-and-models" -> MachinesAndModelsSettings(api, revision, route.recordId, open, back)
+        "machines-and-models" -> MachinesAndModelsSettings(api, revision, route.recordId, open, back, newSession)
         // No Settings row opens it now (the list holds the machines); a task's Open account and an orbit://settings/machines link still do.
         "machines" -> MachinesAndModelsPage(api, revision, open, MachinesAndModelsPart.MACHINES)
         "providers" -> MachinesAndModelsPage(api, revision, open, MachinesAndModelsPart.PROVIDERS)

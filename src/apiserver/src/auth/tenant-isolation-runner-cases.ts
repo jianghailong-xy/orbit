@@ -796,6 +796,7 @@ export const RUNNER_ISOLATION_CASES: Readonly<Record<string, RunnerCase>> = {
   'DELETE /runner/workspaces/:id': { as: SESSION, request: (of) => ({ params: { id: of.spare.workspaceId } }) },
   'PATCH /runner/providers/:slug': { as: RUNNER, request: (of) => ({ params: { slug: of.runner.providerSlug }, body: { label: 'renamed by the census' } }) },
   'DELETE /runner/providers/:slug': { as: RUNNER, request: (of) => ({ params: { slug: of.runner.spareProviderSlug } }) },
+  'POST /runner/providers/:slug/test': { as: RUNNER, request: (of) => ({ params: { slug: of.runner.providerSlug } }) },
 
   // ── the wiki: a session the space's workspace runs ──────────────────────────────────────────────
   'GET /runner/wiki/spaces/:id/verifications': {
