@@ -917,7 +917,9 @@ const MAX_DIRECTORY_PROBES = 200;
  * directory and no address of its own. Two UPDATEs of the same readings, chained in lock order: this runner's live
  * workspaces (rank 15), then this runner's active machine rows of those workspaces (rank 18,
  * docs/workspace-machines-design.md §3.3), so the legacy columns and the machine row they mirror agree after the
- * statement. `ids` is the probed workspace ids, for the drift check the statement carries.
+ * statement. The checkout's git remotes have no legacy column: only the machine row keeps them
+ * (migration 2317_source_remote_missing_and_machine_remotes). `ids` is the probed workspace ids, for the drift check
+ * the statement carries.
  */
 function directoryProbesSql(runnerId: string, probes: readonly unknown[]): {
   workspaces: (after: Prisma.Sql) => Prisma.Sql;
@@ -968,11 +970,6 @@ function directoryProbesSql(runnerId: string, probes: readonly unknown[]): {
            "work_dir_free_bytes" = v."freeBytes",
            "work_dir_total_bytes" = v."totalBytes",
            "work_dir_probed_at" = (now() AT TIME ZONE 'UTC'),
-           "git_remotes" = CASE
-             WHEN v."gitRemotesGiven" THEN v."gitRemotes"
-             WHEN NOT v."exists" OR v."isGit" = false THEN NULL
-             ELSE wm."git_remotes"
-           END,
            "repo_url" = CASE
              WHEN v."learnRepoUrl" AND w."work_dir" = v."workDir" AND (w."repo_url" IS NULL OR w."repo_url" = '') THEN v."repoUrl"
              ELSE w."repo_url"
