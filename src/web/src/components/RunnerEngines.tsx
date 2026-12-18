@@ -1104,7 +1104,7 @@ function EngineRow({
         <FoldedAccounts runner={runner} engine={loginEngine} health={health} accounts={kept} next={next} usage={usage} now={now} />
       )}
       <div className="re-act">
-        <HelpForError error={helpError} />
+        <HelpForError object={{ objectKind: 'engine', objectId: `${runner.id}/${engine}` }} error={helpError} />
         {regionBlocked && (
           <Button
             size="small"
@@ -1665,7 +1665,7 @@ function AccountRow({
         <QuotaCell kind={kind} quota={quota} />
       )}
       <div className="re-act">
-        <HelpForError error={helpError} />
+        <HelpForError object={{ objectKind: 'account', objectId: `${runner.id}/${engine}/${account.id}` }} error={helpError} />
         {/* An unanswered check is not a sign-out: no button on the row. Sign in stays in More for
             the case the login really is gone. */}
         {kind === 'out' && !regionBlocked && (

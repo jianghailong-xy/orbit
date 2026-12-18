@@ -841,7 +841,7 @@ export function MachineSettingsPage() {
             <div className="rd-update-title">{updateCard.title}</div>
             <div className="rd-update-tag">{updateCard.tag}</div>
           </div>
-          <div className="rd-update-body">{updateCard.body} <HelpForError error="runner.outdated" /></div>
+          <div className="rd-update-body">{updateCard.body} <HelpForError object={{ objectKind: 'machine', objectId: runner.id }} error="runner.outdated" /></div>
           {updateCard.progress && (
             <>
               <div className="rd-update-progress-label">{updateCard.progress.label}</div>
@@ -921,10 +921,10 @@ export function MachineSettingsPage() {
                 <div className="rd-attention-main">
                   <div className="rd-attention-title">{item.title}</div>
                   <div className="rd-attention-detail">{attentionDetail(item)}</div>
-                  {action && <div className="rd-attention-action">{action}</div>}
-                  {error && (
-                    <div className="rd-attention-learn">
-                      <HelpForError error={error} />
+                  {(action || error) && (
+                    <div className={action ? "rd-attention-action" : "rd-attention-learn"}>
+                      {action}
+                      <HelpForError object={{ objectKind: 'machine', objectId: runner.id }} error={error} />
                     </div>
                   )}
                   <AgentFixLine view={fixView} />

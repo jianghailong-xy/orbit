@@ -4,7 +4,7 @@ import { useQuery, useQueryClient } from '@tanstack/react-query';
 import { defaultUrlTransform, type Components } from 'react-markdown';
 import remarkGfm from 'remark-gfm';
 import { ArrowUpOutlined, CheckOutlined, CloseOutlined, EditOutlined, ExportOutlined, FileTextOutlined, GithubOutlined, RightOutlined } from '@ant-design/icons';
-import type { HelpAskPage } from '@orbit/shared';
+import { guideObjectLabel, type HelpAskPage } from '@orbit/shared';
 import Markdown from '../Markdown';
 import { forThisPage, routeLabel } from '../../lib/help/drawerArticles';
 import { askAnswerId, useHelpVote } from '../../lib/help/helpFeedback';
@@ -201,9 +201,11 @@ function AskComposer({
  */
 export function AskConversation({
   askId,
+  onDetach,
   onOpenArticle,
 }: {
   askId: string;
+  onDetach?: () => void;
   onOpenArticle: (slug: string, path: string) => void;
 }) {
   const conversation = useQuery(helpAskQuery(askId));
@@ -236,6 +238,11 @@ export function AskConversation({
       <div className="help-ask-head">
         <div className="help-ask-head-text">
           <div className="help-ask-title">{data?.title ?? exchanges[0]?.question ?? 'Ask'}</div>
+          {data?.failure && (
+            <div data-help-failure-kind={data.failure.failureKind ?? 'unknown'}>
+              {data.failure.failureKind ? `Classified cause · ${data.failure.failureKind.toLowerCase().replace(/[._-]/g, ' ')}` : 'Cause not classified'}
+            </div>
+          )}
         </div>
       </div>
       <div className="help-ask-scroll help-ask-thread">
@@ -247,6 +254,7 @@ export function AskConversation({
             working={i === exchanges.length - 1 && working}
             last={i === exchanges.length - 1}
             onOpenArticle={onOpenArticle}
+            unknownCause={!!data?.failure && !data.failure.failureKind && i === 0}
             stillStuck={
               <StillStuck
                 askId={askId}
@@ -259,7 +267,7 @@ export function AskConversation({
         {conversation.isError && <div className="help-ask-error">{(conversation.error as Error).message || 'This question could not be read.'}</div>}
         <div ref={bottom} />
       </div>
-      <AskComposer placeholder="Ask a follow-up" disabled={working || !data} sending={sending} chip={null} onSend={followUp} inputRef={composer} />
+      <AskComposer placeholder="Ask a follow-up" disabled={working || !data} sending={sending} chip={data?.failure && onDetach ? { label: guideObjectLabel(data.failure), onRemove: onDetach } : null} onSend={followUp} inputRef={composer} />
     </div>
   );
 }
@@ -269,6 +277,7 @@ function Exchange({
   exchange,
   working,
   last,
+  unknownCause,
   onOpenArticle,
   stillStuck,
 }: {
@@ -276,6 +285,7 @@ function Exchange({
   exchange: AskExchange;
   working: boolean;
   last: boolean;
+  unknownCause: boolean;
   onOpenArticle: (slug: string, path: string) => void;
   /** The Still stuck card, shown under the last answer once it is answered No. */
   stillStuck: ReactNode;
@@ -300,7 +310,7 @@ function Exchange({
           <button type="button" aria-pressed={verdict === 'no'} onClick={() => setVerdict('no')}>No</button>
         </div>
       )}
-      {last && !working && verdict === 'no' && stillStuck}
+      {last && !working && (unknownCause || verdict === 'no') && stillStuck}
     </div>
   );
 }

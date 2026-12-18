@@ -1315,7 +1315,7 @@ export function CandidateReceiptCard({
         data-collapsed="true"
         onClick={openFromCard}
       >
-        <HelpForError error={helpError} />
+        <HelpForError object={{ objectKind: 'candidate', objectId: candidate.id }} error={helpError} />
         <div className="candidate-receipt-head">
           <div>
             <div className="candidate-receipt-title">
@@ -1595,7 +1595,7 @@ export function CandidateReceiptCard({
               <span aria-hidden="true">◆</span>
             )}
             <span>{headingTitle}</span>
-            <HelpForError error={helpError} />
+            <HelpForError object={{ objectKind: 'candidate', objectId: candidate.id }} error={helpError} />
           </div>
           <div className="candidate-receipt-meta">
             {[

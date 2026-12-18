@@ -1,4 +1,4 @@
-import { HelpForError } from './help/HelpLearnMore';
+import { HelpForError, WhyFailure } from './help/HelpLearnMore';
 import {
   ApartmentOutlined,
   ApiOutlined,
@@ -3320,6 +3320,7 @@ function NodeView({ node, live, queued }: { node: Node; live?: boolean; queued?:
               {!log || log.level === 'ERROR' ? '✖' : log.level === 'WARN' ? '⚠' : '·'}
             </span>
             <span className="chat-error-text">{log ? linkifyLogText(log.text) : node.message}</span>
+            {!log && <WhyFailure error={null} />}
             {(node.repeats ?? 1) > 1 && <span className="chat-error-repeat">×{node.repeats}</span>}
           </div>
         </Tooltip>

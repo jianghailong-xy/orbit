@@ -14,21 +14,7 @@ export const FOR_THIS_PAGE_MAX = 4;
  */
 export const HELP_ERROR_ATTR = 'data-help-error';
 
-// Use articles available to members even when an admin article also matches.
-export const ERROR_ARTICLE = {
-  'runner.offline': 'machine-offline',
-  'runner.enrollment-failed': 'add-a-machine',
-  'runner.outdated': 'add-a-machine',
-  'engine.not-installed': 'install-or-update-an-engine',
-  'engine.signed-out': 'install-or-update-an-engine',
-  'provider.key-invalid': 'api-keys',
-  'token.invalid': 'access-tokens',
-  'account.quota-exhausted': 'account-out-of-quota',
-  'session.waiting-to-resume': 'sessions-that-pause-and-resume',
-  'landing.conflict': 'when-a-merge-fails',
-  'landing.checks-failed': 'when-a-merge-fails',
-  'landing.error': 'when-a-merge-fails',
-} as const;
+export { ERROR_ARTICLE } from '@orbit/shared';
 
 const segmentsOf = (path: string) => path.split('?')[0].split('#')[0].split('/').filter(Boolean);
 

@@ -62,7 +62,7 @@ export function AccessTokenTable({
       title: 'Expires',
       cell: (token) =>
         token.state !== 'ACTIVE' ? (
-          <span className="access-token-ended-line">{endedLine(token)} <HelpForError error="token.invalid" /></span>
+          <span className="access-token-ended-line">{endedLine(token)} <HelpForError object={{ objectKind: 'token', objectId: token.id }} error="token.invalid" /></span>
         ) : token.expiresAt === null ? (
           <Badge tone="warning" className="access-token-never">
             {NEVER_EXPIRES}

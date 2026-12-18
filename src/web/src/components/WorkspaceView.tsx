@@ -1,4 +1,4 @@
-import { HelpForError } from './help/HelpLearnMore';
+import { GuideSession, HelpForError } from './help/HelpLearnMore';
 import { useRowWidth, useSideFit } from '../lib/panelLayout';
 import { usePanelWidth } from '../lib/usePanelWidth';
 import { PanelResizer } from './ui/PanelResizer';
@@ -14047,6 +14047,7 @@ export function WorkspaceView({
             </div>
           ) : selectedId ? (
             <div className="workspace-sessions" ref={scrollRef}>
+              <GuideSession.Provider value={selectedId}>
               <TranslationCtx.Provider value={translationActions}>
               <QuestionTranslationsCtx.Provider value={questionTranslations}>
               <WatchWakeNamesCtx.Provider value={wakeTargetName}>
@@ -14092,12 +14093,12 @@ export function WorkspaceView({
                       <>
                         <div className="chat-queued-title">{waitedStory ? waitedTitle(waitedStory.full) : queuedTitle(selectedSession ?? selected)}</div>
                         <div className="chat-queued-desc">{waitedStory ? waitedDescription(waitedStory.full) : slotWaitDescription}</div>
-                        <HelpForError error={waitError} />
                         {waitedStory && <OtherMachines others={waitedStory.others} />}
                         {startAnywayAction}
                       </>
                     )
                   )}
+                  <HelpForError error={waitError} />
                 </div>
               )}
               {placeholder === 'starting' && showStartingNotice && !neverStarted && !scheduleRunCard && (
@@ -14509,6 +14510,7 @@ export function WorkspaceView({
               </WatchWakeNamesCtx.Provider>
               </QuestionTranslationsCtx.Provider>
               </TranslationCtx.Provider>
+              </GuideSession.Provider>
             </div>
           ) : setupCardPage ? (
             // A scroller of its own, not `scrollRef`: this is no conversation, and the card is read from

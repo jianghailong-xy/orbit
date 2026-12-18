@@ -62,7 +62,7 @@ export function LandingFixCard({
         {failure.sha ? <code>{failure.sha}</code> : null}
         {failure.after}
         {' '}
-        <b>{turn.candidateId ? LANDING_FIX_COPY.NOTHING_WAS_MERGED : LANDING_FIX_COPY.NOTHING_WAS_PUSHED}</b> <HelpForError error={helpError} />
+        <b>{turn.candidateId ? LANDING_FIX_COPY.NOTHING_WAS_MERGED : LANDING_FIX_COPY.NOTHING_WAS_PUSHED}</b> <HelpForError object={turn.candidateId ? { objectKind: 'candidate', objectId: turn.candidateId } : undefined} error={helpError} />
       </div>
       {agentFailures.length > 0 ? (
         <div className="landing-fix-agent-list" data-landing-fix-agent="true">

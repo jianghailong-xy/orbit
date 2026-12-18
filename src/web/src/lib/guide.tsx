@@ -1,3 +1,6 @@
+import { useQueryClient } from '@tanstack/react-query';
+import type { GuideFailure } from '@orbit/shared';
+import { createHelpAsk } from './help/helpAsk';
 import { rightSlot, useRightSlot } from './rightSlot';
 import { createContext, useCallback, useContext, useEffect, useMemo, useRef, useState, type ReactNode } from 'react';
 
@@ -12,6 +15,8 @@ export interface GuideAt {
 }
 
 export interface GuideState {
+  failure: GuideFailure | null;
+  failureError: string | null;
   open: boolean;
   /** The question a new conversation starts from, when the guide was opened with one. */
   query: string | null;
@@ -26,11 +31,13 @@ export interface GuideState {
 }
 
 export interface GuideApi extends GuideState {
+  enabled: boolean;
   /**
    * Open the panel — on a question (`query`), holding an article (`article`), or on a conversation (`askSession`,
    * null for a new one). With nothing named the panel opens where it was left.
    */
   openGuide: (at?: GuideAt) => void;
+  explainFailure: (failure: GuideFailure) => void;
   toggleGuide: () => void;
   closeGuide: () => void;
   /** ＋: a new conversation, holding nothing handed over before. */
@@ -41,13 +48,15 @@ export interface GuideApi extends GuideState {
   showHistory: (shown: boolean) => void;
 }
 
-const CLOSED: GuideState = { open: false, query: null, article: null, askSession: null, draft: 0, history: false };
+const CLOSED: GuideState = { failure: null, failureError: null, open: false, query: null, article: null, askSession: null, draft: 0, history: false };
 const noop = () => {};
 
 /** Outside a provider (a share page, a component test) the panel is closed and asks do nothing. */
 const GuideCtx = createContext<GuideApi>({
   ...CLOSED,
+  enabled: false,
   openGuide: noop,
+  explainFailure: noop,
   toggleGuide: noop,
   closeGuide: noop,
   newConversation: noop,
@@ -66,6 +75,7 @@ const OVERLAY = '[role="dialog"], [role="alertdialog"], [aria-modal="true"], [ro
  * comes back. Esc closes the panel; the ✦ button in the sidebar's foot opens and closes it.
  */
 export function GuideProvider({ enabled = true, children }: { enabled?: boolean; children: ReactNode }) {
+  const qc = useQueryClient();
   const [state, setState] = useState<GuideState>(CLOSED);
   const { top } = useRightSlot();
   const open = enabled && top?.id === 'guide';
@@ -77,13 +87,26 @@ export function GuideProvider({ enabled = true, children }: { enabled?: boolean;
     rightSlot.open({ id: 'guide', backLabel: 'Guide', onEvict: noop }, 'push');
     setState((prev) => {
       // A session named continues that one; a question or an article handed over, or null, starts a new one.
-      if (at?.askSession) return { ...prev, askSession: at.askSession, history: false };
+      if (at?.askSession) return { ...CLOSED, draft: prev.draft, askSession: at.askSession, history: false };
       if (at && (at.askSession === null || at.query || at.article)) {
-        return { ...prev, query: at.query ?? null, article: at.article ?? null, askSession: null, draft: prev.draft + 1, history: false };
+        return { ...CLOSED, query: at.query ?? null, article: at.article ?? null, askSession: null, draft: prev.draft + 1, history: false };
       }
       return prev;
     });
   }, [enabled]);
+
+  const explainFailure = useCallback((failure: GuideFailure) => {
+    if (!enabled) return;
+    rightSlot.open({ id: 'guide', backLabel: 'Guide', onEvict: noop }, 'push');
+    setState(prev => ({ ...CLOSED, failure, draft: prev.draft + 1 }));
+    void createHelpAsk({ surface: 'failure-card', failure, content: 'Why?' }).then(
+      ({ id }) => {
+        void qc.invalidateQueries({ queryKey: ['help', 'ask', 'list'] });
+        setState(prev => prev.failure === failure ? { ...prev, askSession: id } : prev);
+      },
+      () => setState(prev => prev.failure === failure ? { ...prev, failureError: 'The explanation could not be loaded.' } : prev),
+    );
+  }, [enabled, qc]);
 
   const closeGuide = useCallback(() => { if (openRef.current) rightSlot.back(); }, []);
   const toggleGuide = useCallback(() => {
@@ -92,10 +115,10 @@ export function GuideProvider({ enabled = true, children }: { enabled?: boolean;
   }, [closeGuide, openGuide]);
   useEffect(() => () => rightSlot.release('guide'), [enabled]);
   const newConversation = useCallback(
-    () => setState((prev) => ({ ...prev, query: null, article: null, askSession: null, draft: prev.draft + 1, history: false })),
+    () => setState((prev) => ({ ...CLOSED, query: null, article: null, askSession: null, draft: prev.draft + 1, history: false })),
     [],
   );
-  const setGuideSession = useCallback((askSession: string) => setState((prev) => ({ ...prev, askSession, history: false })), []);
+  const setGuideSession = useCallback((askSession: string) => setState((prev) => ({ ...CLOSED, draft: prev.draft, askSession, history: false })), []);
   const showHistory = useCallback((history: boolean) => setState((prev) => ({ ...prev, history })), []);
 
   useEffect(() => {
@@ -116,8 +139,8 @@ export function GuideProvider({ enabled = true, children }: { enabled?: boolean;
   }, [enabled]);
 
   const api = useMemo<GuideApi>(
-    () => ({ ...state, open, openGuide, toggleGuide, closeGuide, newConversation, setGuideSession, showHistory }),
-    [state, open, openGuide, toggleGuide, closeGuide, newConversation, setGuideSession, showHistory],
+    () => ({ ...state, enabled, open, openGuide, explainFailure, toggleGuide, closeGuide, newConversation, setGuideSession, showHistory }),
+    [state, enabled, open, openGuide, explainFailure, toggleGuide, closeGuide, newConversation, setGuideSession, showHistory],
   );
   return <GuideCtx.Provider value={api}>{children}</GuideCtx.Provider>;
 }
