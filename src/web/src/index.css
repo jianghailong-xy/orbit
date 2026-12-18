@@ -11137,17 +11137,20 @@ button.chat-jump-start:focus-visible {
 /* A `#`-reference in a message, styled to read as the same object the composer chipped — the
    user typed a pill and should recognise it in their own bubble. Inline, not a block chip: it
    sits mid-sentence and must not disturb the line box. */
+/* A reference in a message reads as the composer's chip does: its kind's icon, then the title in the
+   link colour, with no pill (`.composer-chip`). */
 .md-reference {
-  padding: 1px 5px;
-  margin: 0 -1px;
-  border-radius: 6px;
-  background: color-mix(in srgb, var(--brand) 10%, transparent);
-  box-shadow: inset 0 0 0 1px color-mix(in srgb, var(--brand) 30%, transparent);
   color: var(--brand);
   text-decoration: none;
 }
 .md-reference:hover {
-  background: color-mix(in srgb, var(--brand) 18%, transparent);
+  text-decoration: underline;
+}
+.md-reference-icon {
+  display: inline-flex;
+  margin-right: 4px;
+  font-size: 0.87em;
+  vertical-align: -0.1em;
 }
 
 /* ── An Orbit link in a message, drawn as a card ──────────────────────────────────────────────
