@@ -526,7 +526,13 @@ test('workspace selection at POST /sessions on PostgreSQL', { skip: !url, timeou
     await db.runner.update({ where: { id: d.id }, data: { maxConcurrent: 3 } });
     await runTask(third, waits('All of its slots are busy.'));
   });
-  await t.test('project remote missing on a machine falls through, refuses when missing on all, and allows unknown', async () => {
+  await t.test('project remote missing on a machine falls through, refuses when missing on all, and allows unknown', async sub => {
+    const oldFlag = process.env.ORBIT_MULTI_MACHINE_READS;
+    process.env.ORBIT_MULTI_MACHINE_READS = 'true';
+    sub.after(() => {
+      if (oldFlag === undefined) delete process.env.ORBIT_MULTI_MACHINE_READS;
+      else process.env.ORBIT_MULTI_MACHINE_READS = oldFlag;
+    });
     const online = (name: string) => db.runner.create({ data: {
       ownerId, name, tokenHash: sha256(secret + name), status: 'ONLINE', lastHeartbeatAt: new Date(),
       maxConcurrent: 5, runtimeDefaultModels: { codex: 'model-x' },
