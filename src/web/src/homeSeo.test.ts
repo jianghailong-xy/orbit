@@ -25,7 +25,7 @@ describe('homepage SEO and GEO metadata', () => {
     expect([...byType.keys()]).toEqual(['Organization', 'WebSite', 'SoftwareApplication', 'FAQPage']);
 
     const app = byType.get('SoftwareApplication')!;
-    expect(app.license).toBe('https://opensource.org/licenses/MIT');
+    expect(app.license).toBeUndefined();
     expect(app.softwareVersion).toBe('0.2.4-beta.6');
     expect(app.downloadUrl).toBe('https://orbitd.io/download');
     expect(app.url).toBe('https://orbitd.io/');
@@ -82,6 +82,10 @@ describe('homepage SEO and GEO metadata', () => {
       expect(text).toContain(item.question);
       expect(text).toContain(item.answer);
     }
+    expect(text).not.toMatch(/open[- ]source/i);
+    expect(text).not.toMatch(/\bMIT\b/);
+    expect(HOME_SEO.description).not.toMatch(/open[- ]source|\bMIT\b/i);
+    expect(JSON.stringify(buildHomeJsonLd('1.0.0'))).not.toMatch(/open[- ]source|opensource\.org|\bMIT\b/i);
   });
 });
 

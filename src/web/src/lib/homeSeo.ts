@@ -10,7 +10,7 @@ export const HOME_SEO = {
   title: 'Orbit: distributed machines & agents for complex projects',
   ogTitle: 'Orbit — Distributed machines. Collaborating agents. Complex projects.',
   description:
-    'Connect your machines and Orbit Cloud so coding agents (Claude Code, Codex, and seven more) collaborate on complex project graphs 24 hours a day. MIT.',
+    'Connect your machines and Orbit Cloud so coding agents (Claude Code, Codex, and seven more) collaborate on complex project graphs 24 hours a day.',
   ogImage: `${HOME_ORIGIN}/og-image.png`,
   ogImageWidth: 1200,
   ogImageHeight: 630,
@@ -41,7 +41,7 @@ export const HOME_FAQ: ReadonlyArray<HomeFaqItem> = [
   {
     question: 'What is Orbit?',
     answer:
-      'Orbit is an open-source control plane for running and coordinating AI coding agents across your own Mac, Linux, and Windows machines and Orbit Cloud. It turns a goal into a task dependency graph that agents execute in parallel, while keeping plans, history, and human approvals in one place.',
+      'Orbit is a control plane for running and coordinating AI coding agents across your own Mac, Linux, and Windows machines and Orbit Cloud. It turns a goal into a task dependency graph that agents execute in parallel, while keeping plans, history, and human approvals in one place.',
   },
   {
     question: 'Which coding agent engines does Orbit support?',
@@ -55,7 +55,7 @@ export const HOME_FAQ: ReadonlyArray<HomeFaqItem> = [
   {
     question: 'What is the difference between Orbit Cloud and self-hosting?',
     answer:
-      'orbitd.io is the hosted Orbit service with open registration; it includes a Cloud Runner, on-demand Linux and Android sandboxes, and a shared Drive, and runs pre-1.0 on a best-effort basis with no SLA. Orbit is MIT licensed, so you can also self-host the server and PostgreSQL on your own infrastructure.',
+      'orbitd.io is the hosted Orbit service with open registration; it includes a Cloud Runner, on-demand Linux and Android sandboxes, and a shared Drive, and runs pre-1.0 on a best-effort basis with no SLA. You can also self-host the Orbit server and PostgreSQL on your own infrastructure.',
   },
   {
     question: 'How do multiple agents work on one project without colliding?',
@@ -82,7 +82,6 @@ export function buildHomeJsonLd(appVersion?: string): Record<string, unknown> {
     downloadUrl: HOME_SEO.downloadUrl,
     installUrl: `${HOME_ORIGIN}/login`,
     softwareHelp: HOME_SEO.helpUrl,
-    license: 'https://opensource.org/licenses/MIT',
     isAccessibleForFree: true,
     offers: {
       '@type': 'Offer',
@@ -96,7 +95,7 @@ export function buildHomeJsonLd(appVersion?: string): Record<string, unknown> {
       'Project task dependency graphs with coordinator and evidence-verified completion',
       'Orbit Cloud with managed Cloud Runner, Linux and Android sandboxes, and shared Drive',
       'Human-in-the-loop approval cards for decisions, keys, and confirmations across Web, Mac, iOS, and Android',
-      'Open source under the MIT license; hosted on orbitd.io or self-hosted via Docker Compose',
+      'Hosted on orbitd.io or self-hosted on your own servers via Docker Compose',
     ],
     publisher: { '@id': `${HOME_ORIGIN}/#organization` },
     sameAs: HOME_REPO_URL,

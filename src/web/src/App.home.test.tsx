@@ -225,6 +225,8 @@ describe('the root of Orbit\'s hosted service, signed out', () => {
     expect(hrefOf('Self-host')).toEqual([]);
     const hrefs = [...container.querySelectorAll('.home-page a')].map((a) => a.getAttribute('href') ?? '');
     expect(hrefs.some((href) => /github\.com/i.test(href))).toBe(false);
+    expect(container.textContent).not.toMatch(/open[- ]source/i);
+    expect(container.textContent).not.toMatch(/\bMIT\b/);
   });
 
   it('adapts the hero CTA for macOS and lazily loads phone QR codes when opening the popover', async () => {

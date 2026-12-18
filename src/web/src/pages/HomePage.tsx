@@ -1922,7 +1922,7 @@ export function HomePage() {
             </p>
           </div>
           <p className="home-aside">
-            Prefer to run Orbit on your own servers? The full server is MIT licensed and free to self-host — see the{' '}
+            Prefer to run Orbit on your own servers? The full server is free to self-host — see the{' '}
             <Link to="/help">self-hosting guide</Link>. When you opt into a monthly spend cap on Pro or Team, extra
             sandbox compute is $0.06 per core-hour.
           </p>
@@ -1956,7 +1956,7 @@ export function HomePage() {
         </main>
 
         <footer className="home-footer">
-          <span>Orbit is open source under the MIT licence.</span>
+          <span>Orbit</span>
           <nav aria-label="More">
             <a href="#pricing">Pricing</a>
             <Link to="/help">Docs</Link>
