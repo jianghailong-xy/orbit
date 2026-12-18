@@ -878,7 +878,7 @@
    and chrome-free right under the CTAs and shrinks into this framed stage as the hero copy scrolls away;
    the pseudo-element supplies the pinned scroll travel. ---- */
 .home-pin {
-  margin-top: 24px;
+  margin-top: 52px;
   --home-chrome: 1;
   --home-win-scale: 1;
   --home-win-lift: 0px;
