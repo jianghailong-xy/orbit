@@ -1,4 +1,4 @@
-import { AGY_HOOKS_TRUST_TOOL_NAME, agyHooksShortPath, delegateEndReceipt, delegateLaunchReceipt, toolResultText, type SubagentRunView, type SubagentSlotWait } from '@orbit/shared';
+import { delegateEndReceipt, delegateLaunchReceipt, toolResultText, type SubagentRunView, type SubagentSlotWait } from '@orbit/shared';
 import { useEffect, useMemo, useState } from 'react';
 import { getSessionSubagents } from '../api';
 import type { RunEvent } from '../components/Transcript';
@@ -313,9 +313,7 @@ type ToolUsePayload = { id?: unknown; name?: unknown; input?: unknown; parentToo
  * The `delegate` call a SubAgent's approval card was asked from (docs/subagent-design.md §5.3), or null for a card
  * the session asked itself. The card's `toolUseId` is the child's call as the parent's transcript writes it, the
  * run id and the child's own id; that call nests under the delegate call. Before the child's call reaches the
- * transcript, any event of the same run says which delegate call it nests under. A card asked before the child
- * started (Antigravity's hooks trust card) has neither, so it is the one delegate call still waiting for its child's
- * first event, when there is only one.
+ * transcript, any event of the same run says which delegate call it nests under.
  */
 export function delegateCallOfApproval(
   approval: { subagentRunId?: string; toolUseId?: string },
@@ -336,15 +334,6 @@ export function delegateCallOfApproval(
         return use.parentToolUseId;
       }
     }
-    const settled = new Set<unknown>();
-    for (const event of events) {
-      const p = (event.payload ?? {}) as { toolUseId?: unknown; parentToolUseId?: unknown; content?: unknown };
-      if (p.parentToolUseId) settled.add(p.parentToolUseId);
-      // A background call returns its launch receipt while its child is still starting.
-      if (event.type === 'tool_result' && !delegateLaunchReceipt(p.content)) settled.add(p.toolUseId);
-    }
-    const starting = [...uses].filter(([callId, use]) => use.name === DELEGATE_TOOL && !settled.has(callId));
-    if (starting.length === 1) return starting[0][0];
   }
   // Up through the child's own nesting, if the call was one of its sub-agent's.
   for (let hops = 0; typeof id === 'string' && hops < 8; hops++) {
@@ -374,7 +363,6 @@ export function approvalAction(toolName: string, input: unknown): string {
   const i = (input ?? {}) as Record<string, unknown>;
   const path = [i.file_path, i.notebook_path, i.path].find((v): v is string => typeof v === 'string' && v !== '');
   if (typeof i.command === 'string' && i.command.trim()) return `Run ${i.command.trim().split('\n')[0]}`;
-  if (path && toolName === AGY_HOOKS_TRUST_TOOL_NAME) return `Trust ${agyHooksShortPath(path)}`;
   if (path) return `${toolName} ${path.split('/').pop()}`;
   return toolName;
 }

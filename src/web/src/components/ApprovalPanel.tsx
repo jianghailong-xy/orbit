@@ -785,11 +785,6 @@ type OnDecide = (
   useBypass?: boolean,
 ) => unknown;
 
-/** Which SubAgent asked: the grey line above a card's own head. */
-const SubagentLine = ({ subagent }: { subagent: string }) => (
-  <div className="approval-subagent">{subagent ? `Agent · ${subagent}` : 'Agent'}</div>
-);
-
 /**
  * Antigravity found a `.agents/hooks.json` in the session's folder and holds the message until the owner answers
  * (docs/antigravity-runtime-contract.md §3.7). The card is the server's reading of the file: each hook's whole command
@@ -801,20 +796,17 @@ function HooksTrustCard({
   input,
   onDecide,
   answerable,
-  subagent,
 }: {
   approval: ApprovalInfo;
   input: AgyHooksTrustCardInput;
   onDecide: OnDecide;
   answerable: boolean;
-  subagent: string | null;
 }): JSX.Element {
   const [fileOpen, setFileOpen] = useState(false);
   const copy = AGY_HOOKS_TRUST_COPY;
   const executables = Array.isArray(input.executables) ? input.executables : [];
   return (
     <div className="approval-card">
-      {subagent !== null && <SubagentLine subagent={subagent} />}
       {approval.childSession && (
         <div className="approval-subagent">
           Session · <Link to={`/sessions/${encodeId(approval.childSession.id)}`}>{approval.childSession.title}</Link>
@@ -1006,7 +998,7 @@ export function ApprovalPanel({
     );
   }
   if (hooksTrust) {
-    return <HooksTrustCard approval={approval} input={hooksTrust} onDecide={onDecide} answerable={answerable} subagent={subagent} />;
+    return <HooksTrustCard approval={approval} input={hooksTrust} onDecide={onDecide} answerable={answerable} />;
   }
   // Settings › Translation (3A): the plan and a tool card's description as the owner reads them.
   const shown = approval.translation && !approval.translation.failed ? approval.translation : undefined;
@@ -1095,7 +1087,9 @@ export function ApprovalPanel({
       meta={!answerable ? 'No longer waiting for an answer' : undefined}
       open={reviewOpen} onOpenChange={setReviewOpen}>
     <div ref={anchor} className={plainCall ? 'approval-card is-tool-call' : 'approval-card'}>
-      {subagent !== null && <SubagentLine subagent={subagent} />}
+      {subagent !== null && (
+        <div className="approval-subagent">{subagent ? `Agent · ${subagent}` : 'Agent'}</div>
+      )}
       <div className="approval-head">
         {plainCall ? (
           <>

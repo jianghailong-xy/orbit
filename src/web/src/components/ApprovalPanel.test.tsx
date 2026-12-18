@@ -501,15 +501,6 @@ describe('Antigravity hooks trust approval', () => {
     expect(button('Use Bypass for this session')).toBeUndefined();
   });
 
-  it('asked by a SubAgent, names it', () => {
-    host = document.createElement('div');
-    document.body.appendChild(host);
-    root = createRoot(host);
-    act(() => root.render(<ApprovalPanel approval={card} onDecide={() => {}} active subagent="Fix the flaky test" />));
-    expect(text(host.querySelector('.approval-card > .approval-subagent')!)).toBe('Agent · Fix the flaky test');
-    expect(button('Review and trust')!.disabled).toBe(false);
-  });
-
   it('a card nobody is waiting on can still be read, not answered', () => {
     mount(() => {}, false);
     expect(button('Review and trust')!.disabled).toBe(true);

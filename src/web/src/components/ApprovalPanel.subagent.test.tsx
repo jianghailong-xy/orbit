@@ -52,17 +52,6 @@ const card: ApprovalInfo = {
 };
 
 describe('a SubAgent card finds its delegate call', () => {
-  it('asked before the child started: the one call still waiting for its first event', () => {
-    // Antigravity's hooks trust card: the run has written nothing the card could be matched through.
-    const trust = { ...card, toolName: 'orbit_agy_hooks_trust', toolUseId: 'run9:orbit_agy_hooks_trust:run9:abc' };
-    const call = events[0];
-    const finished = ev(0, 'tool_use', { id: 'toolu_done', name: 'mcp__orbit__delegate', input: { description: 'Done' } });
-    const result = ev(9, 'tool_result', { toolUseId: 'toolu_done', content: 'All done.' });
-    expect(delegateCallOfApproval(trust, [finished, call, result])).toBe('toolu_delegate');
-    // Two that could be it: the card names neither.
-    expect(delegateCallOfApproval(trust, [finished, call])).toBeNull();
-  });
-
   it('through the child call it was asked from', () => {
     const call = delegateCallOfApproval(card, events);
     expect(call).toBe('toolu_delegate');
@@ -80,7 +69,6 @@ describe('a SubAgent card finds its delegate call', () => {
   it('names the action in a few words', () => {
     expect(approvalAction('Bash', { command: 'go test ./quota/...' })).toBe('Run go test ./quota/...');
     expect(approvalAction('Edit', { file_path: '/repo/src/a/poller.ts' })).toBe('Edit poller.ts');
-    expect(approvalAction('orbit_agy_hooks_trust', { path: '/srv/app/.agents/hooks.json' })).toBe('Trust .agents/hooks.json');
     expect(approvalAction('WebFetch', { url: 'https://example.com' })).toBe('WebFetch');
   });
 });
