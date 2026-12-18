@@ -2119,7 +2119,7 @@ export function HomePage() {
                 </div>
                 <div className="home-row">
                   <span className="home-meta">Sandboxes</span>
-                  <span className="home-row-right home-row-right--strong">200 core-h/seat · then $0.04/core-h</span>
+                  <span className="home-row-right home-row-right--strong">200 core-h/seat pooled · +$0.04/core-h</span>
                 </div>
                 <div className="home-row">
                   <span className="home-meta">Shared infra</span>
