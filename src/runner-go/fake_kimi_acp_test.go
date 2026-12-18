@@ -194,6 +194,12 @@ func runFakeKimiACP(dir string) int {
 			writeFakeKimiACPWire(home, records)
 			mu.Unlock()
 			result["stopReason"] = "end_turn"
+			if end := readFakeKimiPromptEnd(dir); end.Error != nil {
+				write(map[string]interface{}{"jsonrpc": "2.0", "id": id, "error": end.Error})
+				continue
+			} else if end.StopReason != "" {
+				result["stopReason"] = end.StopReason
+			}
 		default:
 			write(map[string]interface{}{
 				"jsonrpc": "2.0",
@@ -310,6 +316,36 @@ func (f *fakeKimiEngine) withConflictsOn(promptIDs ...string) *fakeKimiEngine {
 		f.t.Fatal(err)
 	}
 	return f
+}
+
+// fakeKimiPromptEnd is how every prompt ends instead of completing (promptEnd.json): StopReason is the ACP prompt's
+// stop reason, Error a JSON-RPC error the ACP answers the prompt with, EndReason the end_reason of the kimi server's
+// turn.
+type fakeKimiPromptEnd struct {
+	StopReason string                 `json:"stopReason,omitempty"`
+	Error      map[string]interface{} `json:"error,omitempty"`
+	EndReason  string                 `json:"endReason,omitempty"`
+}
+
+// withPromptEnd has every prompt end as end says, after its scripted updates.
+func (f *fakeKimiEngine) withPromptEnd(end fakeKimiPromptEnd) *fakeKimiEngine {
+	f.t.Helper()
+	data, err := json.Marshal(end)
+	if err != nil {
+		f.t.Fatal(err)
+	}
+	if err := os.WriteFile(filepath.Join(f.rec, "promptEnd.json"), data, 0o644); err != nil {
+		f.t.Fatal(err)
+	}
+	return f
+}
+
+func readFakeKimiPromptEnd(dir string) fakeKimiPromptEnd {
+	var end fakeKimiPromptEnd
+	if data, err := os.ReadFile(filepath.Join(dir, "promptEnd.json")); err == nil {
+		_ = json.Unmarshal(data, &end)
+	}
+	return end
 }
 
 // prompts is how many session/prompt requests the fake was sent.
@@ -728,6 +764,9 @@ func runFakeKimiServer(dir string) int {
 		}
 		if turnErr != nil {
 			turnPayload["error"] = turnErr
+		}
+		if end := readFakeKimiPromptEnd(dir); end.EndReason != "" {
+			turnPayload["end_reason"] = end.EndReason
 		}
 		sendWS(map[string]interface{}{
 			"type": "turn.ended", "session_id": fakeKimiACPSession, "agent_id": "main", "turn": turnPayload,

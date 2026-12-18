@@ -1492,6 +1492,11 @@ const kimiQuotaExhaustedError = "APIProviderQuotaExhaustedError"
 // control plane re-sends on its own retry ladder instead of redelivering at once.
 const kimiNoTurn = "Kimi Code did not run this turn: the prompt was accepted without a turn starting"
 
+// kimiRefused is the reason of a turn Kimi ended as refused, which comes with no words of its own: a prompt the ACP
+// answered with the refusal stop reason, or a Kimi Server turn that ended filtered or blocked (with that word added).
+// Without it the control plane took the agent's last reply for the failure's reason.
+const kimiRefused = "Kimi Code refused this turn"
+
 // kimiTurnOutcomeWait bounds how long a turn's end is looked for in its wire once the prompt is
 // answered: Kimi writes that record a moment after it answers — within 70 ms on kimi 2.1.1.
 const kimiTurnOutcomeWait = 2 * time.Second
@@ -1987,15 +1992,16 @@ func runKimiSessionProcess(ctx context.Context, shutdownCtx context.Context, t *
 		numTurns := 1
 		var errorText string
 		if done.err != nil {
+			// Sent as the error too: a reply the record recovers below takes the result's place.
 			status, subtype = stFailed, "error"
 			resultText = done.err.Error()
-			emit(evError, map[string]interface{}{"message": resultText})
+			errorText = resultText
 		} else {
 			switch strings.ToLower(firstString(done.result, "stopReason", "stop_reason")) {
 			case "cancelled":
 				status, subtype = stInterrupted, "interrupted"
 			case "refusal":
-				status, subtype = stFailed, "refusal"
+				status, subtype, errorText = stFailed, "refusal", kimiRefused
 			default:
 				switch {
 				case done.outcome.failure != "":
