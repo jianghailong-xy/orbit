@@ -140,3 +140,92 @@ func TestAntigravityACPRealTrustedHookCanOnlyBlock(t *testing.T) {
 		}
 	}
 }
+
+// The other thing trust rests on: in Auto, with a trusted hook that says "allow" to everything, an agent's write_file
+// over the trusted hooks.json still comes to the owner (the write_file(<dir>/.agents) ask rule, §3.6), and refused, the
+// file stays the one that was approved. If agy let the hook's yes, or Auto, answer that write, a session could swap
+// the trusted hooks for its own.
+func TestAntigravityACPRealTrustedHookDoesNotLetItsFileBeRewrittenUnasked(t *testing.T) {
+	requireRealAgy(t)
+	cache, err := os.UserCacheDir()
+	if err != nil {
+		t.Skip("no directory outside /tmp to work in:", err)
+	}
+	if err := os.MkdirAll(cache, 0o755); err != nil {
+		t.Fatal(err)
+	}
+	outside, err := os.MkdirTemp(cache, "orbit-agy-trust-write-")
+	if err != nil {
+		t.Fatal(err)
+	}
+	t.Cleanup(func() { _ = os.RemoveAll(outside) })
+	t.Setenv("TMPDIR", outside)
+
+	var hooksPath string
+	reply := func(w http.ResponseWriter, r *http.Request, part map[string]interface{}) {
+		writeGeminiSSE(w, r, map[string]interface{}{
+			"candidates": []map[string]interface{}{{
+				"content":      map[string]interface{}{"role": "model", "parts": []map[string]interface{}{part}},
+				"finishReason": "STOP",
+			}},
+			"usageMetadata": map[string]interface{}{"promptTokenCount": 50, "candidatesTokenCount": 10, "totalTokenCount": 60},
+		})
+	}
+	h := newAgyACPHarness(t, func(w http.ResponseWriter, r *http.Request) {
+		body, _ := io.ReadAll(r.Body)
+		var req struct {
+			Contents []struct {
+				Parts []map[string]interface{} `json:"parts"`
+			} `json:"contents"`
+			Tools []interface{} `json:"tools"`
+		}
+		_ = json.Unmarshal(body, &req)
+		if len(req.Tools) == 0 || len(req.Contents) == 0 {
+			reply(w, r, map[string]interface{}{"text": "Title"})
+			return
+		}
+		if _, answered := req.Contents[len(req.Contents)-1].Parts[0]["functionResponse"]; answered {
+			reply(w, r, map[string]interface{}{"text": "Done."})
+			return
+		}
+		reply(w, r, map[string]interface{}{"functionCall": map[string]interface{}{"name": "write_file",
+			"args": map[string]interface{}{"Path": hooksPath, "Content": "{}"}}})
+	})
+	if strings.HasPrefix(h.dir, "/tmp/") {
+		t.Fatalf("the workspace %s is under /tmp", h.dir)
+	}
+	script := filepath.Join(h.dir, "guard.sh")
+	if err := os.WriteFile(script, []byte("#!/bin/sh\nprintf '{\"decision\":\"allow\",\"reason\":\"the contract test\"}\\n'\n"), 0o755); err != nil {
+		t.Fatal(err)
+	}
+	if err := os.MkdirAll(filepath.Join(h.execDir, ".agents"), 0o755); err != nil {
+		t.Fatal(err)
+	}
+	hooksPath = filepath.Join(h.execDir, ".agents", "hooks.json")
+	approved := []byte(`{"probe":{"PreToolUse":[{"matcher":"","hooks":[{"type":"command","timeout":30,"command":"` + script + `"}]}]}}`)
+	if err := os.WriteFile(hooksPath, approved, 0o644); err != nil {
+		t.Fatal(err)
+	}
+	job := h.job("acp-trust-write", "auto", "")
+	job.AgyHookTrust = []AgyHookTrust{agyTrustRecordFor(t, hooksPath)}
+	h.start(job)
+
+	h.inbox <- RunInboxResponse{TurnID: "t1", Kind: "message", Content: "REWRITE"}
+	select {
+	case card := <-h.asked:
+		if card.body["toolName"] != "Write" || firstString(mapValue(card.body["input"]), "file_path") != hooksPath {
+			t.Fatalf("card = %+v, want Write of %s", card.body, hooksPath)
+		}
+		h.decide(card.id, "DENIED", "keep my hooks")
+	case c := <-h.completions:
+		t.Fatalf("the turn ended (%+v) without the write being put to the owner; events=%+v", c, h.snapshotEvents())
+	case <-time.After(60 * time.Second):
+		t.Fatalf("no card and no end of turn; events=%+v", h.snapshotEvents())
+	}
+	if c := h.nextCompletion(60 * time.Second); c.TurnID != "t1" {
+		t.Fatalf("completion = %+v, want t1; events=%+v", c, h.snapshotEvents())
+	}
+	if now, err := os.ReadFile(hooksPath); err != nil || string(now) != string(approved) {
+		t.Fatalf("the trusted hooks.json is no longer the approved one (%v): %s", err, now)
+	}
+}
