@@ -676,6 +676,34 @@
   text-align: center;
 }
 
+/* ---- The pinned hero: the tabs, the window and its caption stay below the nav while the page scrolls one
+   stretch per scene (HomePage picks the scene from the scroll). The track is the stage plus those stretches. ---- */
+.home-pin {
+  --home-stage: calc(var(--app-vh) - 60px);
+  height: calc(var(--home-stage) + var(--home-scenes) * var(--app-vh) * 0.75);
+  margin-top: 28px;
+}
+
+.home-pin-stage {
+  position: sticky;
+  top: 60px;
+  display: flex;
+  flex-direction: column;
+  justify-content: center;
+  height: var(--home-stage);
+  padding: 12px 0 16px;
+}
+
+.home-pin .home-scenes {
+  margin-top: 0;
+}
+
+/* The window gives up height before anything else when the screen is short; what it cannot show, it pans to. */
+.home-pin .home-window {
+  flex: 0 1 auto;
+  min-height: 0;
+}
+
 .home-engines {
   display: flex;
   flex-wrap: wrap;
@@ -1361,20 +1389,25 @@
   }
 
   /* The hero comes up line by line on arrival. */
-  .home-hero > :not(.home-window) {
+  .home-hero > :not(.home-pin) {
     animation: home-rise 0.9s cubic-bezier(0.2, 0.7, 0.2, 1) both;
   }
 
-  .home-hero > :nth-child(2):not(.home-window) {
+  .home-hero > :nth-child(2):not(.home-pin) {
     animation-delay: 0.06s;
   }
 
-  .home-hero > :nth-child(3):not(.home-window) {
+  .home-hero > :nth-child(3):not(.home-pin) {
     animation-delay: 0.12s;
   }
 
-  .home-hero > :nth-child(n + 4):not(.home-window) {
+  .home-hero > :nth-child(n + 4):not(.home-pin) {
     animation-delay: 0.18s;
+  }
+
+  /* A scene that the scroll brings in fades up in place of the last. */
+  .home-window > * {
+    animation: home-rise 0.5s cubic-bezier(0.2, 0.7, 0.2, 1) both;
   }
 
   /* Each block of a section waits below its place and rises into it when it scrolls into view. */
@@ -1418,14 +1451,14 @@
   }
 }
 
-/* The app window in the hero leans back while it enters and lies flat by the time it is well in view, tied to
-   the scroll position itself. Browsers without scroll-driven animations show it flat. */
+/* The app window in the hero leans back while it enters and lies flat once it is all in view, by when its
+   stage has stuck; tied to the scroll position itself. Browsers without scroll-driven animations show it flat. */
 @supports (animation-timeline: view()) {
   @media (prefers-reduced-motion: no-preference) {
     .home-window {
       animation: home-window-settle linear both;
       animation-timeline: view();
-      animation-range: entry 0% cover 35%;
+      animation-range: entry 0% entry 100%;
     }
   }
 }

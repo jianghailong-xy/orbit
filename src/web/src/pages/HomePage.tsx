@@ -9,7 +9,7 @@ import {
   UnorderedListOutlined,
 } from '@ant-design/icons';
 import { ENGINE_CLI_NAMES } from '@orbit/shared';
-import { useEffect, useRef, useState, type ReactNode } from 'react';
+import { useEffect, useLayoutEffect, useRef, useState, type CSSProperties, type ReactNode } from 'react';
 import { Link } from 'react-router-dom';
 import { OrbitAppIcon } from './LoginPage';
 import './HomePage.css';
@@ -513,6 +513,68 @@ export function HomePage() {
     return () => page.removeEventListener('scroll', onScroll);
   }, []);
 
+  // The hero's window stays put below the nav while the page scrolls through one stretch per scene, and the
+  // stretch the page is in picks the scene. On a phone a scene is taller than the window, so through its stretch
+  // the window's own content moves from its top to its bottom.
+  const pinRef = useRef<HTMLDivElement>(null);
+  const windowRef = useRef<HTMLDivElement>(null);
+
+  /** Where in the page's scroll the stage sticks, and how far the page scrolls while it stays stuck. */
+  const pinSpan = (): { start: number; travel: number } | null => {
+    const page = pageRef.current;
+    const pin = pinRef.current;
+    const stage = pin?.firstElementChild as HTMLElement | null | undefined;
+    if (!page || !pin || !stage) return null;
+    const pinTop = pin.getBoundingClientRect().top - page.getBoundingClientRect().top + page.scrollTop;
+    const travel = pin.offsetHeight - stage.offsetHeight;
+    const stickAt = parseFloat(getComputedStyle(stage).top);
+    return travel > 0 && Number.isFinite(stickAt) ? { start: pinTop - stickAt, travel } : null;
+  };
+
+  const followScroll = () => {
+    const span = pinSpan();
+    if (!span) return;
+    const along = (pageRef.current!.scrollTop - span.start) / span.travel;
+    const at = Math.min(Math.max(along, 0), 1) * SCENES.length;
+    const index = Math.min(Math.floor(at), SCENES.length - 1);
+    setScene(SCENES[index].id);
+    const win = windowRef.current;
+    if (!win) return;
+    // The scene's top holds for the first part of its stretch and its bottom for the last.
+    const pan = Math.min(Math.max((at - index - 0.15) / 0.7, 0), 1);
+    win.scrollTop = pan * (win.scrollHeight - win.clientHeight);
+  };
+
+  /** A tab scrolls the page to the start of its scene's stretch; where there is no stretch, it just shows it. */
+  const showScene = (index: number) => {
+    const span = pinSpan();
+    if (!span) return setScene(SCENES[index].id);
+    pageRef.current!.scrollTo({ top: span.start + (span.travel * index) / SCENES.length + 1 });
+  };
+
+  useEffect(() => {
+    const page = pageRef.current;
+    if (!page) return;
+    let frame = 0;
+    const onScroll = () => {
+      cancelAnimationFrame(frame);
+      frame = requestAnimationFrame(followScroll);
+    };
+    page.addEventListener('scroll', onScroll, { passive: true });
+    window.addEventListener('resize', onScroll);
+    return () => {
+      cancelAnimationFrame(frame);
+      page.removeEventListener('scroll', onScroll);
+      window.removeEventListener('resize', onScroll);
+    };
+    // followScroll reads only refs and the state setter.
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, []);
+
+  // A new scene's window starts at the top; move it to where the scroll has got to.
+  // eslint-disable-next-line react-hooks/exhaustive-deps
+  useLayoutEffect(followScroll, [scene]);
+
   // Each block of a section rises into place the first time it scrolls into view. Without an observer, or when
   // the reader asked for less motion, nothing is ever hidden.
   const [motion, setMotion] = useState(false);
@@ -584,19 +646,29 @@ export function HomePage() {
             </span>
           </div>
 
-          <div className="home-scenes">
-            <div className="home-seg" role="tablist" aria-label="What the picture shows">
-              {SCENES.map((s) => (
-                <button key={s.id} type="button" role="tab" aria-selected={s.id === scene} onClick={() => setScene(s.id)}>
-                  {s.label}
-                </button>
-              ))}
+          <div ref={pinRef} className="home-pin" style={{ '--home-scenes': SCENES.length } as CSSProperties}>
+            <div className="home-pin-stage">
+              <div className="home-scenes">
+                <div className="home-seg" role="tablist" aria-label="What the picture shows">
+                  {SCENES.map((s, i) => (
+                    <button
+                      key={s.id}
+                      type="button"
+                      role="tab"
+                      aria-selected={s.id === scene}
+                      onClick={() => showScene(i)}
+                    >
+                      {s.label}
+                    </button>
+                  ))}
+                </div>
+              </div>
+              <div ref={windowRef} key={scene} className="home-window" role="tabpanel" aria-label={current.label}>
+                <SceneView />
+              </div>
+              <p className="home-caption">{current.caption} A drawing with demo data.</p>
             </div>
           </div>
-          <div className="home-window" role="tabpanel" aria-label={current.label}>
-            <SceneView />
-          </div>
-          <p className="home-caption">{current.caption} A drawing with demo data.</p>
 
           <div className="home-engines">
             <span>Runs the agents you already use</span>
