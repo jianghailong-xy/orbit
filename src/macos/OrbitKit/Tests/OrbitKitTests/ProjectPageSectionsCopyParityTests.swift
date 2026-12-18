@@ -289,13 +289,13 @@ final class ProjectPageSectionsCopyParityTests: XCTestCase {
 
     /// The native page draws the web's sections in the web's order (Agent-First): the goal, where the
     /// work stands, who coordinates it and what needs the reader; then the decisions — blockers,
-    /// crossings, acceptance, the plan and the run queue — and below the Details links, How it runs
+    /// crossings, the plan, acceptance and the run queue — and below the Details links, How it runs
     /// (once the project is started), Instructions and Tasks.
     func testTheWebPageStillOrdersItsSectionsTheWayTheNativePageDoes() throws {
         let web = try source(Self.page)
         let order = ["<ProjectGoalCard", "<ProjectPanoramaHeader", "<ProjectCoordinatorSection",
                      "<ProjectOpenItems", "<ProjectBlockersCard", "<ProjectCrossingsCard projectId",
-                     "<ProjectAcceptanceCard", "<ProjectTasksGraph", "<ProjectReadyToRun",
+                     "<ProjectTasksGraph", "<ProjectAcceptanceCard", "<ProjectReadyToRun",
                      "<nav className=\"project-details-nav\"", "<ProjectIntegrationLine",
                      "<ProjectRunSettings", "<Field label=\"Instructions\"", "<ProjectTasks projectId"]
         let positions = order.map { web.range(of: $0)?.lowerBound }
