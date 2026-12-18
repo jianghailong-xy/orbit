@@ -255,7 +255,7 @@ import { reachesPastOneMcpTool } from './remember-rules';
 import { runnerActiveTurns, runnerBackgroundHeldSessions, runnerQueuedSubagents, runnerSubagentSlots } from '../common/session-tree-sql';
 import { queuedRunnerUpdateOf } from '../common/runner-self-update';
 import { queuedGateLateral, queuedRunNowOf } from './queued-gate';
-import { grantRunNow, refuseRunNowForSession } from './run-now';
+import { grantRunNow, refuseRunNowForSession, RUN_NOW_REFUSED } from './run-now';
 import { grantStartAnyway, refuseStartAnywayForSession } from './start-anyway';
 import { QueueService } from '../queue/queue.service';
 import { mergeDispatchGate } from '../projects/task-checkpoint.service';
@@ -1489,6 +1489,11 @@ export class SessionsService {
        */
       ownerSent?: boolean;
       /**
+       * A person in the app opened it (POST /sessions with a login and no acting session): with `ownerSent`, a runner
+       * with no free slot starts it over its limit (startNewSessionOverLimit). Internal.
+       */
+      startOverLimitIfFull?: boolean;
+      /**
        * The session this start follows when the request names neither an engine nor a provider
        * (start-anchor.ts, docs/workspace-default-model-design.md §2.1): a project's coordinator for its
        * task runs, the previous coordinator for a new one, the parent for an MCP child. Null falls back
@@ -2031,6 +2036,11 @@ export class SessionsService {
         select: { id: true },
       });
       if (opening) this.startTurnTranslation(ownerId, session.id, opening.id, optimizedTranslation);
+    }
+    // A person's new conversation from the app, sent with words or files, does not wait behind a full runner.
+    if (opts?.ownerSent && opts.startOverLimitIfFull && !session.taskId && !wikiChat && !driveChat
+      && (dto.prompt?.trim() || attachmentIds.length > 0)) {
+      await this.startNewSessionOverLimit(ownerId, session.id);
     }
     this.queue.notifySessionQueued(session.assignedRunnerId);
     // The run this one replaced is released: its clients are told it settled, as the reaper tells them of a run it
@@ -14278,7 +14288,30 @@ export class SessionsService {
   async runNow(ownerId: string, id: string, actingSessionId: string | null) {
     refuseRunNowForSession(actingSessionId);
     assertEngineSessionRow(await this.get(ownerId, id)); // ownership check (404s otherwise); a landing is the platform's
-    const granted = await withTransactionRetry(this.prisma, async (tx) => {
+    const granted = await this.grantRunNowPass(ownerId, id);
+    if (!granted.alreadyPassed) this.realtime.publishSessionUpdated(id);
+    this.queue.notifySessionQueued(granted.runnerId);
+    return { ok: true, turnId: granted.turnId, alreadyPassed: granted.alreadyPassed };
+  }
+
+  /**
+   * A new conversation a person opens in the app with a message, on a runner, run or batch with no free slot, starts at
+   * once over the limit, as if they had pressed Run now on it: they are waiting on its answer. Whatever Run now would
+   * refuse (a free slot, an offline or updating runner, one too old to run over its limit, a held opening) leaves it
+   * queued as before, first in line for the next slot (personWaitingSql). Called before the queue is woken, so the
+   * claim that wake starts already sees the pass.
+   */
+  private async startNewSessionOverLimit(ownerId: string, id: string): Promise<void> {
+    try {
+      await this.grantRunNowPass(ownerId, id);
+    } catch (e: unknown) {
+      if ((e as { getResponse?: () => { code?: string } })?.getResponse?.()?.code === RUN_NOW_REFUSED) return;
+      this.logger.warn(`Starting new session ${id} over its runner's limit failed: ${(e as Error)?.message ?? e}`);
+    }
+  }
+
+  private grantRunNowPass(ownerId: string, id: string) {
+    return withTransactionRetry(this.prisma, async (tx) => {
       // The session row first, as every turn write takes it: the seed and the pass are then one decision about it.
       const [session] = await tx.$queryRaw<Array<{
         id: string; prompt: string; importedAt: Date | null; wikiChatSpaceId: string | null; openedBy: string;
@@ -14287,9 +14320,6 @@ export class SessionsService {
       if (!session) throw new NotFoundException('session not found');
       return grantRunNow(tx, ownerId, id, () => this.ensurePromptSeeded(tx, session));
     }, loggedRetry(this.logger, 'sessions.runNow'));
-    if (!granted.alreadyPassed) this.realtime.publishSessionUpdated(id);
-    this.queue.notifySessionQueued(granted.runnerId);
-    return { ok: true, turnId: granted.turnId, alreadyPassed: granted.alreadyPassed };
   }
 
   /**

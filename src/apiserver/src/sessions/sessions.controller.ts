@@ -132,14 +132,21 @@ export class SessionsController {
     @CurrentUser() user: AuthUser,
     @Body(PublicIdPipe.forFields('workspaceId', 'agentId', 'assignedRunnerId', 'machineId', 'taskId', 'attachmentIds', 'folderId'))
     dto: CreateSessionDto,
+    @Req() request: { headers: Record<string, string | string[] | undefined> },
   ) {
     // `agentId` is the pre-rename name every shipped client still sends.
     return this.sessions.create(
       user.userId,
       { ...dto, workspaceId: dto.workspaceId ?? dto.agentId },
       // The owner's own words: Settings › Translation applies (sessions/turn-translation.ts), and the opening is
-      // their send (session-owner-last-sent.ts).
-      { credential: user.credential, translate: true, ownerSent: true },
+      // their send (session-owner-last-sent.ts). A person in the app, not a token or a session on their behalf, does
+      // not wait behind a full runner: it starts over the limit, as Run now would (run-now.ts).
+      {
+        credential: user.credential,
+        translate: true,
+        ownerSent: true,
+        startOverLimitIfFull: user.credential?.kind === 'LOGIN' && actingSession(request.headers) === null,
+      },
     );
   }
 
