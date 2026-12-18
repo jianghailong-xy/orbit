@@ -64,3 +64,44 @@ func TestSendClockOnlyToADaemonThatNamedIt(t *testing.T) {
 		t.Fatalf("PONG after a reattach: flags %#x, clock %d after %d", c.Flags, c.Sent, b.Sent)
 	}
 }
+
+// A runner slow on its disk, on a fast link: a reply is stamped as it goes to the link, after its
+// files were read, so the daemon takes the disk's time for the runner's and not the link's, and the
+// rate it measures, and the budget, do not collapse.
+func TestSendClockSlowDiskFastLink(t *testing.T) {
+	const disk = 80 * time.Millisecond
+	d := daemon(t, Config{tune: tuning{bulkRead: func(string) { time.Sleep(disk) }}})
+	d.s.PeerFeatures([]string{FeatureSendClock})
+	var names []BulkName
+	for _, name := range []string{"a", "b"} {
+		put(t, d.s.cfg.Root, name, name+name)
+		names = append(names, BulkName{name, d.ask(OpLookup, RequestBody{Name: name}, OK).Entry.Gen})
+	}
+	m := d.makeRequest(OpBulkread, RequestBody{Names: names})
+	m.Flags = FlagPrefetch // one chunk, once both files are read
+	asked := int64(time.Since(d.s.clockBase))
+	d.send(m)
+	r := d.until(MsgTypeReply)
+	if r.Flags&FlagSent == 0 || len(r.Body.(*ReplyBody).Bulk) != 2 || r.Sent-asked < int64(disk) {
+		t.Fatalf("a reply after %s on the disk: flags %#x, stamped %s after it was asked for", disk, r.Flags,
+			time.Duration(r.Sent-asked))
+	}
+}
+
+// A slow link: a message is stamped as its first bytes go, before the link has carried them, so the
+// daemon counts the time the link takes to carry them as the link's, and never measures the link
+// faster than it is.
+func TestSendClockSlowLink(t *testing.T) {
+	const perFragment = 40 * time.Millisecond
+	root := t.TempDir()
+	mustOK(t, os.WriteFile(filepath.Join(root, "big"), make([]byte, 1<<20), 0644))
+	d := daemonOnLink(t, Config{Root: root}, perFragment)
+	d.s.PeerFeatures([]string{FeatureSendClock})
+	d.send(d.makeRequest(OpRead, RequestBody{Path: Path{"big"}, Size: 1 << 20})) // a reply of two fragments
+	r := d.until(MsgTypeReply)
+	arrived := int64(time.Since(d.s.clockBase))
+	if r.Flags&FlagSent == 0 || arrived-r.Sent < int64(2*perFragment) {
+		t.Fatalf("a message of two fragments on a link of %s each: flags %#x, arrived %s after its stamp", perFragment,
+			r.Flags, time.Duration(arrived-r.Sent))
+	}
+}
