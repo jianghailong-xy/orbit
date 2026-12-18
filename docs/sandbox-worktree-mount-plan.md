@@ -2115,7 +2115,7 @@ bytes over the row. Pressure is over each row, from totals sampled each second. 
 | 13, tar beside a touch loop | after `3fc054c593` | 113.1 / 75.7 | 9.50 (7.49–9.84) / 10.20 (2.06–11.25) | 10.12 / 10.62 | 2028 (2026, 19) / 130 (110, 50) | 28 / 32 | 31/26 / 31/22 | 97/96 / 93/92 |
 
 - **The rate.** Before, a runner busy on its disk counted as a slow link: the estimate's median was 0.05–0.23 MB/s,
-  at most 0.01 of what the relay delivered (its 16 MB/s maximum is the prior, before the first measure). After,
+  at most 0.05 of what the relay delivered (its 16 MB/s maximum is the prior, before the first measure). After,
   every row's median was 0.91–1.05 of the relay's busy goodput, and the estimate never passed the relay's fastest busy
   period (0.84–1.00 of it; 11.88 MB/s at most) nor its median by more than 11%. A first build that averaged the
   stretches over link time (`e473e0e0ea`) put the medians at 1.1–8.4 MB/s against 9.9–11.7 MB/s of relay goodput:
