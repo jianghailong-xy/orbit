@@ -3,6 +3,7 @@ package io.orbitd.android.projects
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.ui.test.*
 import androidx.compose.ui.test.junit4.createComposeRule
+import io.orbitd.android.TestOrbitApplication
 import io.orbitd.android.core.cards.ProjectsBrief
 import io.orbitd.android.core.protocol.Wire
 import io.orbitd.android.ui.OrbitTheme
@@ -16,16 +17,17 @@ import org.robolectric.annotation.Config
 import java.io.File
 
 @RunWith(RobolectricTestRunner::class)
-@Config(sdk = [29], qualifiers = "w800dp-h1800dp")
+@Config(sdk = [29], application = TestOrbitApplication::class, qualifiers = "w800dp-h1800dp")
 class ProjectsBriefViewTest {
     @get:Rule
     val compose = createComposeRule()
 
     private val fixture: JsonObject by lazy {
         val path = "src/shared/src/projects-brief.fixture.json"
-        val file = generateSequence(File(System.getProperty("user.dir")).absoluteFile) { it.parentFile }
+        val userDir = System.getProperty("user.dir") ?: "."
+        val file = generateSequence(File(userDir).absoluteFile) { it.parentFile }
             .map { File(it, path) }.firstOrNull { it.isFile }
-        assertNotNull("$path was not found above ${System.getProperty("user.dir")}", file)
+        assertNotNull("$path was not found above $userDir", file)
         Wire.json.parseToJsonElement(file!!.readText()).jsonObject
     }
 
