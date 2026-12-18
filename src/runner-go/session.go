@@ -1024,6 +1024,9 @@ func runInteractiveSession(t *Transport, job *ClaimedSession, ctx context.Contex
 	// finalize carries both on a FAILED end. Under lastErrMu.
 	var lastTurnFailure *RunFailure
 	var lastTurnAdmission *bool
+	// Whether the engine produced anything (a reply, thinking, a tool call or its result) since the last turn ended:
+	// what a run that ends on a failed start reports as its admission (runStartAdmission). Under lastErrMu.
+	producedSinceTurnEnd := false
 	// Baseline for the main-checkout card below, taken before this session runs anything so
 	// pre-existing changes are never blamed on it. Nil unless the session is isolated.
 	mainCheckout := watchMainCheckout(job.WT)
@@ -1061,6 +1064,11 @@ func runInteractiveSession(t *Transport, job *ClaimedSession, ctx context.Contex
 				lastErrorMessage, lastFailureCode = msg, code
 				lastErrMu.Unlock()
 			}
+		}
+		if engineProduced(eventType) || eventType == evTurnEnd {
+			lastErrMu.Lock()
+			producedSinceTurnEnd = eventType != evTurnEnd
+			lastErrMu.Unlock()
 		}
 		admitted := gate.run(func() {
 			var ended map[string]interface{}
@@ -2047,6 +2055,9 @@ func runInteractiveSession(t *Transport, job *ClaimedSession, ctx context.Contex
 		finalizeRequest.Error = lastErrorMessage
 		finalizeRequest.FailureCode = lastFailureCode
 		finalizeRequest.Failure, finalizeRequest.Admission = lastTurnFailure, lastTurnAdmission
+		if finalizeRequest.Admission == nil {
+			finalizeRequest.Admission = runStartAdmission(lastFailureCode, producedSinceTurnEnd)
+		}
 		lastErrMu.Unlock()
 		finalizeRequest.Subtype = finalizeSubtype
 	}

@@ -1238,6 +1238,59 @@ func TestKimiServerProtocolAnswersHeartbeatPings(t *testing.T) {
 	}
 }
 
+// A lost server is ENGINE_EXITED whatever the turn had done, and `admission` says whether it had done anything: that
+// pair is all the control plane reads to send the message once more (true) or never again (false).
+func TestKimiServerLostServerSaysWhetherAnythingRan(t *testing.T) {
+	if runtime.GOOS == "windows" {
+		t.Skip("Windows reports a terminated process as an exit status, not a signal")
+	}
+	kill := map[string]interface{}{"killSelf": true}
+	cases := []struct {
+		name      string
+		before    []map[string]interface{}
+		admission bool
+	}{
+		{name: "nothing ran", admission: true},
+		{
+			name: "after a reply",
+			before: []map[string]interface{}{{
+				"sessionUpdate": "agent_message_chunk",
+				"content":       map[string]interface{}{"type": "text", "text": "working"},
+			}},
+		},
+		{
+			name: "after a tool call",
+			before: []map[string]interface{}{{
+				"sessionUpdate": "tool_call", "toolCallId": "call_1", "title": "Bash",
+				"rawInput": map[string]interface{}{"command": "touch made-by-the-turn"},
+			}},
+		},
+	}
+	for _, tc := range cases {
+		t.Run(tc.name, func(t *testing.T) {
+			fake := newFakeKimiEngine(t, append(append([]map[string]interface{}{}, tc.before...), kill)...)
+			h := startFakeKimiServerHarness(t, fake, "auto")
+			h.inbox <- RunInboxResponse{TurnID: "turn-lost", Kind: "message", Content: "go"}
+			c := h.waitCompletion(10 * time.Second)
+			if c.TurnID != "turn-lost" || c.Status != stFailed {
+				t.Fatalf("completion = %+v, want the turn failed", c)
+			}
+			if c.FailureCode != failureCodeEngineExited {
+				t.Errorf("failure code = %q, want %q", c.FailureCode, failureCodeEngineExited)
+			}
+			if c.Admission == nil || *c.Admission != tc.admission {
+				t.Errorf("admission = %v, want %v", c.Admission, tc.admission)
+			}
+			select {
+			case <-h.done:
+			case <-time.After(10 * time.Second):
+				h.cancel()
+				<-h.done
+			}
+		})
+	}
+}
+
 // Losing kimi server mid-turn fails the turn with what actually happened: how the process exited
 // (with its last stderr lines), or that the connection ended while the process kept running. A server
 // that exited is the ENGINE_EXITED code (failure_code.go); a dropped connection names none.
