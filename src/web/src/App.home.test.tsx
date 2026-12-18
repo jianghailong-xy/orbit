@@ -33,7 +33,7 @@ vi.mock('./components/AppShell', async () => {
   };
 });
 
-const HEADLINE = 'Every machine. Many agents. One project.';
+const HEADLINE = 'Turn your machines into a 24-hour agent team for complex engineering.';
 
 const CLIENTS_PAYLOAD: LatestClientsResponse = {
   source: 'manifest',

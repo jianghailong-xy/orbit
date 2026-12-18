@@ -1163,11 +1163,12 @@ export function HomePage() {
         <main>
         <section className="home-hero" aria-label="Overview">
           <h1>
-            Every machine. Many agents. <span>One project.</span>
+            Turn your machines into a 24-hour agent team <span>for complex engineering.</span>
           </h1>
           <p className="home-sub">
-            Orbit runs coding agents on the computers you register and in its own cloud, turns a goal into tasks they
-            work on in parallel, and brings you only the decisions that are yours.
+            Connect every computer you use—and Orbit Cloud—into one control plane. Orbit organizes multi-step work as
+            projects with a coordinator, a dependency graph, pooled model accounts, and verified landing, so agents
+            collaborate in parallel around the clock and ask you only when a choice is yours.
           </p>
           <HeroCta
             visitor={visitor}
