@@ -705,48 +705,35 @@
 }
 
 .home-engines {
-  margin-top: 44px;
-  padding: 40px 0 68px;
+  margin-top: 20px;
+  padding: 36px 0 40px;
   border-top: 1px solid var(--border-subtle);
   text-align: center;
 }
 
 .home-engines-label {
   color: var(--text-3);
-  font-size: 13px;
-  letter-spacing: -0.008em;
+  font-size: 13.5px;
+  font-weight: 500;
+  letter-spacing: -0.01em;
 }
 
-/* Capped so nine badges split evenly (five over four) instead of crowding row one or leaving a short tail on row two. */
 .home-engines-list {
-  display: flex;
-  flex-wrap: wrap;
-  align-items: center;
-  justify-content: center;
-  gap: 10px;
-  max-width: 740px;
-  margin: 20px auto 0;
+  display: grid;
+  grid-template-columns: repeat(9, minmax(0, 1fr));
+  align-items: start;
+  gap: 16px 8px;
+  margin: 24px 0 0;
   padding: 0;
   list-style: none;
 }
 
 .home-engine {
-  display: inline-flex;
+  display: flex;
+  flex-direction: column;
   align-items: center;
-  gap: 9px;
-  padding: 6px 14px 6px 6px;
-  border: 1px solid var(--border);
-  border-radius: 11px;
-  background: var(--bg-raised);
-  box-shadow: 0 1px 2px rgba(15, 23, 42, 0.04);
+  gap: 10px;
   color: var(--text-1);
-  font-size: 13.5px;
-  line-height: 1.2;
-  white-space: nowrap;
-}
-
-:root[data-theme='dark'] .home-engine {
-  box-shadow: 0 1px 2px rgba(0, 0, 0, 0.24);
 }
 
 .home-engine-mark {
@@ -754,8 +741,27 @@
   flex: none;
 }
 
+.home-engine-mark .provider-tile {
+  border: 0 !important;
+  box-shadow:
+    inset 0 0 0 1px rgba(15, 23, 42, 0.08),
+    0 2px 6px rgba(15, 23, 42, 0.07);
+}
+
+/* Give all nine tiles one uniform specular rim in dark mode (including Codex and Kimi Code) instead of
+   doubling up with ProviderTile's inline border on Cursor/xAI/Pi. */
+:root[data-theme='dark'] .home-engine-mark .provider-tile {
+  box-shadow:
+    inset 0 0 0 1px rgba(255, 255, 255, 0.14),
+    0 4px 10px rgba(0, 0, 0, 0.36);
+}
+
 .home-engine b {
+  font-size: 12.5px;
   font-weight: 500;
+  line-height: 1.3;
+  letter-spacing: -0.01em;
+  text-wrap: balance;
 }
 
 /* ---- Lists inside a window or a panel ---- */
@@ -1287,6 +1293,13 @@
     max-width: 100%;
     margin: 0 auto;
   }
+
+  .home-engines-list {
+    grid-template-columns: repeat(3, minmax(0, 1fr));
+    max-width: 520px;
+    margin-inline: auto;
+    gap: 24px 16px;
+  }
 }
 
 @media (max-width: 700px) {
@@ -1373,19 +1386,22 @@
   }
 
   .home-engines {
-    margin-top: 32px;
-    padding: 24px 0 48px;
+    margin-top: 12px;
+    padding: 28px 0 32px;
   }
 
   .home-engines-list {
-    gap: 8px;
-    margin-top: 14px;
+    max-width: 360px;
+    margin-top: 18px;
+    gap: 20px 10px;
   }
 
   .home-engine {
-    gap: 7px;
-    padding: 5px 11px 5px 5px;
-    font-size: 13px;
+    gap: 8px;
+  }
+
+  .home-engine b {
+    font-size: 12px;
   }
 
   .home-sec h2 {

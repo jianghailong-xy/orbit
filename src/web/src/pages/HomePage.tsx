@@ -674,7 +674,7 @@ export function HomePage() {
               {ALL_ENGINES.map((engine) => (
                 <li key={engine} className="home-engine">
                   <div className="home-engine-mark" aria-hidden="true">
-                    <EngineTile engine={engine} size={24} />
+                    <EngineTile engine={engine} size={40} />
                   </div>
                   <b>{ENGINE_CLI_NAMES[engine]}</b>
                 </li>
