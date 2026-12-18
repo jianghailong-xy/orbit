@@ -408,6 +408,7 @@ import {
   stopScheduledWakeups,
 } from './scheduled-wakeup';
 import { nextAutoRetryAt } from '../sessions/auto-retry.service';
+import { harnessRetryAt, harnessRetryDecides } from '../sessions/harness-retry';
 import { SessionNotSendable, SessionsService } from '../sessions/sessions.service';
 import {
   assertEngineSession as assertEngineSessionRow,
@@ -8713,6 +8714,18 @@ export class RunnerApiController {
             : null
         : null;
       const filed = current.completedAt != null || current.archivedAt != null || current.deletedAt != null;
+      // A failure of Orbit's own (a HARNESS code: the engine did not start, exited or broke its protocol, or gave no
+      // reason) is re-sent once, 30 seconds later, and only when the runner measured that nothing had run in the turn
+      // (`admission`; absent, nothing is armed): sessions/harness-retry.ts. The code is the one this completion records
+      // below (failureDecision) for a message turn; a check's verdict is a shell turn's and is never re-sent. Where
+      // this rule decides, the ladder below does not: one retry, not five.
+      const harnessCode = failSession && completedTurn?.kind === 'message' && !swallowed
+        ? failureCodeOf(dto, { otherwise: failureText === NO_FAILURE_REASON ? 'REASON_MISSING' : null })
+        : null;
+      const harnessDecides = harnessRetryDecides(harnessCode);
+      const harnessArmAt = harnessDecides && current.retryAt == null
+        ? harnessRetryAt({ code: harnessCode, nothingRan: dto.admission, attempts: current.retryAttempts }, new Date())
+        : null;
       const retryArmAt = filed ? null : keyRetryAt
         ? new Date(keyRetryAt.getTime() + Math.floor(Math.random() * QUOTA_RETRY_JITTER_MS))
         : usageLimit
@@ -8722,9 +8735,11 @@ export class RunnerApiController {
           // drop. Never over an arm already standing, for the reason that case gives.
           : swallowed && current.retryAt == null
             ? nextAutoRetryAt(current.retryAttempts, new Date())
-            : unanswered && noEngineTurnRan && current.retryAt == null
-              ? nextAutoRetryAt(current.retryAttempts, new Date())
-              : null;
+            : harnessDecides
+              ? harnessArmAt
+              : unanswered && noEngineTurnRan && current.retryAt == null
+                ? nextAutoRetryAt(current.retryAttempts, new Date())
+                : null;
       // Idempotent ack: only the first turn-complete for this turn applies. `deliveredAt` is the
       // other half of that compare-and-set now that a completion can leave the row un-ANSWERED: a
       // turn put back in the queue is no longer out on a delivery, so a retried completion for it
@@ -9480,8 +9495,8 @@ export class RunnerApiController {
         overCapacityRequeued: overCapacityEnded && nextStatus === RunStatus.PENDING,
         failSession,
         // What the STATUS below announces beside FAILED: a usage limit this turn armed is a retry
-        // on its way, and the clients draw Retrying rather than Failed.
-        retryAt: usageLimit?.retryAt ?? current.retryAt,
+        // on its way, and the clients draw Retrying rather than Failed. The one retry of an Orbit fault too.
+        retryAt: usageLimit?.retryAt ?? (retryArmAt === harnessArmAt ? harnessArmAt : null) ?? current.retryAt,
         taskReclaimed,
         taskId: current.taskId,
         taskOwnerId: current.ownerId,
@@ -11440,6 +11455,16 @@ export class RunnerApiController {
       const releaseFailure = runFailureColumns(dto, failedRun, {
         decided: failedRun ? readDispatchRefusal(dto.error, current)?.code ?? null : null,
       });
+      // A run that ended on a failure of Orbit's own (a HARNESS code: the engine did not come up) with no failed turn
+      // reported is re-sent once, 30 seconds later, and only when the runner measured that nothing had run
+      // (`admission`; absent, nothing is armed): sessions/harness-retry.ts. Never over an arm already standing or one
+      // decided above, never for an end somebody asked for, and never on a session filed away.
+      const harnessRetry = engineFailed && !filed && current.retryAt == null && !quotaRetryAt && !signInRetryAt
+        ? harnessRetryAt(
+            { code: releaseFailure.failureCode, nothingRan: dto.admission, attempts: current.retryAttempts },
+            new Date(),
+          )
+        : null;
       // Only a LIVE session is finalized (updateMany count); duplicate/late completion
       // is a safe no-op but still returns the result derived from this locked snapshot.
       const res = await tx.session.updateMany({
@@ -11510,10 +11535,11 @@ export class RunnerApiController {
           // can't stay stuck on "Running Workspace…".
           ...CLEARED_RUNNING_WORK,
           ...(quotaRetryAt ? { retryAt: quotaRetryAt } : {}),
+          ...(harnessRetry ? { retryAt: harnessRetry } : {}),
           ...signInColumns,
         },
       });
-      const retryAt = quotaRetryAt ?? signInRetryAt ?? current.retryAt;
+      const retryAt = quotaRetryAt ?? signInRetryAt ?? harnessRetry ?? current.retryAt;
       if (res.count === 0) return { finalized: false, effectiveStatus, keepCheckout, retryAt };
       // The turn that carries the engine's failure, under the Session lock taken above and before the drain below
       // answers it: the one in flight, else the one the claim was for, else, with nothing queued (the events the
@@ -11605,7 +11631,10 @@ export class RunnerApiController {
       if (failureReported && current.taskId) {
         taskReclaimed = await releaseTaskAfterFailedTurn(tx, sessionId, current);
       }
-      if (current.taskId && effectiveStatus !== RunStatus.SUCCEEDED && !failureReported) {
+      // Not with the one retry of an Orbit fault armed above: the run goes on in 30 seconds, and its task is told
+      // nothing yet, as a failed turn with a retry armed tells it nothing (turnComplete's retryPending). Spent, the
+      // same end comes back with none armed and tells it here.
+      if (current.taskId && effectiveStatus !== RunStatus.SUCCEEDED && !failureReported && !harnessRetry) {
         taskReclaimed = await reclaimStalledTask(
           tx,
           current.taskId,

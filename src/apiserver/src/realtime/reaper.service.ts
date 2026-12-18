@@ -18,6 +18,7 @@ import { initializesRuntimeDynamically } from '../common/runtime-provider';
 import { flagDriveUsage } from '../drive/drive-usage-sql';
 import { sessionEngine } from '../providers/session-engine';
 import { carryingTurnOf, recordCarryingTurnOutcome } from '../common/carrying-turn';
+import { harnessRetryAt } from '../sessions/harness-retry';
 import { heldFilter } from '../common/session-release';
 import { isSessionExecuting } from '../common/session-working';
 import { LEGACY_STATUS_SELECT, legacySessionStatus } from '../sessions/session-legacy-words';
@@ -955,6 +956,7 @@ export class ReaperService implements OnModuleInit, OnModuleDestroy {
               taskFailure: 'ATTEMPT_LOST_CHECKOUT_NOT_PREPARED',
               // The run did not come up in time: Orbit's, not the task's (HARNESS).
               carryingTurn: { outcome: 'FAILED', orLatest: false, failureCode: 'ENGINE_START_TIMEOUT' },
+              harnessRetry: true,
             },
           );
           continue;
@@ -970,6 +972,7 @@ export class ReaperService implements OnModuleInit, OnModuleDestroy {
               onlyIfNotCancelling: true,
               taskFailure: 'ATTEMPT_LOST_RUNTIME_NOT_INITIALIZED',
               carryingTurn: { outcome: 'FAILED', orLatest: false, failureCode: 'RUNTIME_NOT_INITIALIZED' },
+              harnessRetry: true,
             },
           );
           continue;
@@ -1338,6 +1341,13 @@ export class ReaperService implements OnModuleInit, OnModuleDestroy {
       carryingTurn?:
         | { outcome: 'FAILED'; orLatest: boolean; failureCode: RecordedFailureCode }
         | { outcome: 'CANCELLED'; orLatest: boolean };
+      /**
+       * The failure is Orbit's own and the server is what ended the run (a HARNESS code on `carryingTurn`): it is re-sent
+       * once, 30 seconds later, when no engine event is under the turn it cut off (sessions/harness-retry.ts). The
+       * server's measurement of "nothing ran", for a run whose runner reported no end; with no turn to read, nothing is
+       * armed.
+       */
+      harnessRetry?: boolean;
       /** Leave the task as it is: a retry armed for the run's failure goes on with it (the new runner protocol's held
        *  failed turn, released by the cancel grace). */
       keepTask?: boolean;
@@ -1465,14 +1475,21 @@ export class ReaperService implements OnModuleInit, OnModuleDestroy {
         },
       });
       const arm = new Date();
+      // The one retry of a failure of Orbit's own that this sweep ended (`harnessRetry`), or null. Read before the
+      // write below, which expects the turn state the sweep saw (`expectedTurnStates`): a completion that moved the
+      // turn since makes that write match nothing, and nothing is armed.
+      const harnessArm = opts.harnessRetry && carrying?.outcome === 'FAILED' && !opts.armRetry
+        ? await harnessRetryOfReapedRun(tx, sessionId, carrying.failureCode, arm)
+        : null;
       // The reserved lease is written on a held row, which the engine acquisition guard (migration 0414,
       // common/session-scheduling.ts) exempts only on a revive: this replica reads session engines, and says so first.
       if (opts.holdForRunner === true && opts.armRetry === true) {
         await tx.$executeRaw`SELECT set_config('orbit.claim_reads_session_engine', '1', true)`;
       }
       const held = opts.holdForRunner === true && opts.armRetry === true && (await holdSession(arm)).count > 0;
-      let res = held ? { count: 1 } : opts.armRetry ? await endSession(arm) : { count: 0 };
-      retryAt = res.count > 0 ? arm : null;
+      const armAt = opts.armRetry ? arm : harnessArm;
+      let res = held ? { count: 1 } : armAt ? await endSession(armAt) : { count: 0 };
+      retryAt = res.count > 0 ? armAt : null;
       if (res.count === 0) res = await endSession(null);
       if (res.count === 0) return { ok: false, taskReclaimed: false, currentWorkTerminalized: 0 };
       // What the drain below says the run came to: released, in the word its status is; or held for its runner.
@@ -1542,8 +1559,10 @@ export class ReaperService implements OnModuleInit, OnModuleDestroy {
         { sessionId, taskId },
         `its run was reaped as ${status} (${reason})`,
       );
-      // Reclaim a now-stalled IN_PROGRESS task so it stops showing as running. A held run still holds it.
-      const taskReclaimed = taskId && status !== RunStatus.SUCCEEDED && !opts.keepTask && !held
+      // Reclaim a now-stalled IN_PROGRESS task so it stops showing as running. A held run still holds it, and a run
+      // with the one retry of an Orbit fault armed goes on in 30 seconds: its task is told nothing yet (`keepTask`).
+      const harnessRetryArmed = harnessArm != null && retryAt === harnessArm;
+      const taskReclaimed = taskId && status !== RunStatus.SUCCEEDED && !opts.keepTask && !held && !harnessRetryArmed
         ? await reclaimStalledTask(
             tx,
             taskId,
@@ -1692,4 +1711,36 @@ export class ReaperService implements OnModuleInit, OnModuleDestroy {
     }
     this.log.log(`recycling parked session ${sessionId}`);
   }
+}
+
+/**
+ * What a reaped run's engine wrote under a turn says nothing ran in it: the delivery itself, the runner's and the
+ * server's own notes, and the failure. Any other event under the turn (a reply, thinking, a tool call or its result,
+ * one this server does not know) is the engine having run, and such a turn is never sent again.
+ */
+const WRITTEN_WITHOUT_THE_ENGINE: RunEventType[] = [
+  RunEventType.USER, RunEventType.USER_DELIVERY, RunEventType.SYSTEM, RunEventType.STATUS, RunEventType.ERROR,
+];
+
+/**
+ * When a run the reaper ends on a failure of Orbit's own is re-sent (sessions/harness-retry.ts), or null: the server's
+ * measurement of "nothing ran" is that no engine event is under the turn the run was on. No such turn is nothing
+ * measured, which arms nothing; so does a retry already armed.
+ */
+async function harnessRetryOfReapedRun(
+  tx: Prisma.TransactionClient,
+  sessionId: string,
+  code: RecordedFailureCode,
+  now: Date,
+): Promise<Date | null> {
+  const session = await tx.session.findUnique({ where: { id: sessionId }, select: { retryAt: true, retryAttempts: true } });
+  if (!session || session.retryAt != null) return null;
+  // The turn the run was on: in flight, else the queued one its claim was for, which no engine was handed.
+  const turnId = await carryingTurnOf(tx, sessionId, { orLatest: false });
+  if (!turnId) return null;
+  const ran = await tx.runEvent.findFirst({
+    where: { sessionId, turnId, type: { notIn: WRITTEN_WITHOUT_THE_ENGINE } },
+    select: { id: true },
+  });
+  return harnessRetryAt({ code, nothingRan: ran === null, attempts: session.retryAttempts }, now);
 }
