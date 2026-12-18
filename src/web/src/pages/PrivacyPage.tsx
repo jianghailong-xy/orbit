@@ -143,7 +143,7 @@ export function PrivacyPage() {
 
       <div className="privacy-wrap">
         <footer className="privacy-footer">
-          <span>Orbit is open source under the MIT licence.</span>
+          <span>Orbit</span>
           <nav aria-label="More">
             <Link to="/help">Docs</Link>
             <Link to="/download">Download</Link>

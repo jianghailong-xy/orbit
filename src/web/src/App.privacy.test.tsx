@@ -208,9 +208,7 @@ describe('the privacy policy at /privacy', () => {
       ['Sign in', '/login'],
       ['Get started', '/login'],
     ]);
-    expect(container.querySelector('.privacy-footer')?.textContent).toContain(
-      'Orbit is open source under the MIT licence.',
-    );
+    expect(container.querySelector('.privacy-footer > span')?.textContent).toBe('Orbit');
     expect(
       [...container.querySelectorAll('.privacy-footer a')].map((a) => [a.textContent?.trim(), a.getAttribute('href')]),
     ).toEqual([
