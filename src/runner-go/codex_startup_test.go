@@ -223,14 +223,20 @@ func TestCodexStartupSession(t *testing.T) {
 				return
 			}
 			want := "failed to initialize codex app-server: codex app-server closed"
+			// A start that ran out of time is ENGINE_START_TIMEOUT (failure_code.go); a process that exited names none.
+			var wantCode interface{}
 			if tc.fault == "hang" {
 				want = "failed to initialize codex app-server: context deadline exceeded"
+				wantCode = failureCodeEngineStartTimeout
 				if handshakeMS < 2*codexConnectionInitTimeout.Milliseconds() {
 					t.Errorf("two hung attempts spent only %d ms handshaking", handshakeMS)
 				}
 			}
 			if failure["detail"] != want || failure["message"] != want {
 				t.Errorf("final error = %v, want %q", failure, want)
+			}
+			if failure[failureCodeKey] != wantCode {
+				t.Errorf("failure code = %v, want %v", failure[failureCodeKey], wantCode)
 			}
 		})
 	}

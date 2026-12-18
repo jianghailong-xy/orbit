@@ -348,7 +348,12 @@ func runCodexAppServerSessionProcess(ctx context.Context, shutdownCtx context.Co
 		if ctx.Err() != nil || shutdownCtx.Err() != nil {
 			return stCancelled, true, false
 		}
-		emit(evError, map[string]interface{}{"message": err.Error(), "detail": err.Error()})
+		failure := map[string]interface{}{"message": err.Error(), "detail": err.Error()}
+		// The handshake ran out of time (codexConnectionInitTimeout, retried once): the engine did not come up.
+		if errors.Is(err, context.DeadlineExceeded) {
+			failure[failureCodeKey] = failureCodeEngineStartTimeout
+		}
+		emit(evError, failure)
 		return stFailed, true, false
 	}
 	workerCtx, cancelWorkers := context.WithCancel(ctx)

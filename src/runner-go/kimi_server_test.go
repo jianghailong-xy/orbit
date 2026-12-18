@@ -1206,13 +1206,15 @@ func TestKimiServerProtocolAnswersHeartbeatPings(t *testing.T) {
 }
 
 // Losing kimi server mid-turn fails the turn with what actually happened: how the process exited
-// (with its last stderr lines), or that the connection ended while the process kept running.
+// (with its last stderr lines), or that the connection ended while the process kept running. A server
+// that exited is the ENGINE_EXITED code (failure_code.go); a dropped connection names none.
 func TestKimiServerProtocolLostServerSaysWhy(t *testing.T) {
 	cases := []struct {
-		name    string
-		step    map[string]interface{}
-		want    []string
-		notWant []string
+		name     string
+		step     map[string]interface{}
+		want     []string
+		notWant  []string
+		wantCode string
 	}{
 		{
 			name: "connection drops, process lives",
@@ -1220,15 +1222,17 @@ func TestKimiServerProtocolLostServerSaysWhy(t *testing.T) {
 			want: []string{"connection ended during this turn while the process kept running", "fake drop"},
 		},
 		{
-			name: "killed",
-			step: map[string]interface{}{"killSelf": true},
-			want: []string{"kimi server exited during this turn (", "killed"},
+			name:     "killed",
+			step:     map[string]interface{}{"killSelf": true},
+			want:     []string{"kimi server exited during this turn (", "killed"},
+			wantCode: failureCodeEngineExited,
 		},
 		{
-			name:    "exits with stderr",
-			step:    map[string]interface{}{"exitCode": 3, "stderrLines": 30},
-			want:    []string{"kimi server exited during this turn (exit status 3)", "fake stderr line 11", "fake stderr line 30"},
-			notWant: []string{"fake stderr line 10\n"},
+			name:     "exits with stderr",
+			step:     map[string]interface{}{"exitCode": 3, "stderrLines": 30},
+			want:     []string{"kimi server exited during this turn (exit status 3)", "fake stderr line 11", "fake stderr line 30"},
+			notWant:  []string{"fake stderr line 10\n"},
+			wantCode: failureCodeEngineExited,
 		},
 	}
 	for _, tc := range cases {
@@ -1248,6 +1252,9 @@ func TestKimiServerProtocolLostServerSaysWhy(t *testing.T) {
 			c := h.waitCompletion(10 * time.Second)
 			if c.TurnID != "turn-lost" || c.Status != stFailed {
 				t.Fatalf("completion = %+v, want the turn failed", c)
+			}
+			if c.FailureCode != tc.wantCode {
+				t.Errorf("failure code = %q, want %q", c.FailureCode, tc.wantCode)
 			}
 			for _, w := range tc.want {
 				if !strings.Contains(c.Error, w) {
