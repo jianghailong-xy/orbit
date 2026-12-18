@@ -129,12 +129,41 @@ export interface HelpAskMarker {
   page: HelpAskPage | null;
 }
 
+// Use articles available to members even when an admin article also matches.
+export const ERROR_ARTICLE = {
+  'runner.offline': 'machine-offline',
+  'runner.enrollment-failed': 'add-a-machine',
+  'runner.outdated': 'add-a-machine',
+  'engine.not-installed': 'install-or-update-an-engine',
+  'engine.signed-out': 'install-or-update-an-engine',
+  'provider.key-invalid': 'api-keys',
+  'token.invalid': 'access-tokens',
+  'account.quota-exhausted': 'account-out-of-quota',
+  'session.waiting-to-resume': 'sessions-that-pause-and-resume',
+  'landing.conflict': 'when-a-merge-fails',
+  'landing.checks-failed': 'when-a-merge-fails',
+  'landing.error': 'when-a-merge-fails',
+} as const;
+
+export const GUIDE_OBJECT_KINDS = ['session', 'machine', 'engine', 'account', 'candidate', 'token', 'enrollment'] as const;
+export interface GuideFailure {
+  objectKind: (typeof GUIDE_OBJECT_KINDS)[number];
+  objectId: string | null;
+  failureKind: keyof typeof ERROR_ARTICLE | import('./runFailureKind').RunFailureKind | null;
+}
+
+export function guideObjectLabel(failure: GuideFailure): string {
+  const kind = failure.objectKind;
+  return kind[0].toUpperCase() + kind.slice(1) + (failure.objectId ? ' · ' + failure.objectId : '');
+}
+
 /** POST /api/help/ask: the first question, and the page it was asked from. */
 export interface HelpAskCreateBody {
   content: string;
   page?: HelpAskPage | null;
-  /** Entry point. Object and failure are derived only from the attached page. */
-  surface?: 'drawer' | 'article' | 'help-center';
+  /** A tagged card supplies its own object. Other entrances derive their origin from the attached page. */
+  surface?: 'drawer' | 'article' | 'help-center' | 'failure-card';
+  failure?: GuideFailure;
 }
 
 /** POST /api/help/ask/:id/messages: a follow-up. */
@@ -148,6 +177,8 @@ export type HelpAskStatus = 'working' | 'answered' | 'failed';
 /** One message of an Ask, in the order said. An assistant message with `error` is a question that got no answer. */
 export interface HelpAskMessage {
   role: 'user' | 'assistant';
+  /** Set on answers written after Ask stopped including upstream diagnostics in its context. */
+  classifiedContext?: true;
   text: string;
   at: string;
   error?: string;
@@ -155,6 +186,7 @@ export interface HelpAskMessage {
 
 /** GET /api/help/ask/:id: one Ask, as the drawer and /help/questions/:id draw it. */
 export interface HelpAskConversation {
+  failure?: GuideFailure;
   id: string;
   /** The first question. */
   title: string;

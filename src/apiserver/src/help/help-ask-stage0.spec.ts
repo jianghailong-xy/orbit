@@ -9,6 +9,7 @@ import { HttpException } from '@nestjs/common';
 import { prismaClientFor } from '../prisma/prisma-client';
 import type { PrismaService } from '../prisma/prisma.service';
 import { HelpAsk, HELP_ASK_PER_HOUR } from './help-ask';
+import { HelpLibrary } from './help-library';
 import { HelpAskController } from './help-ask.controller';
 
 test('Ask admission and measurements on migrated PostgreSQL (PGlite)', async (t) => {
@@ -26,7 +27,7 @@ test('Ask admission and measurements on migrated PostgreSQL (PGlite)', async (t)
   const prisma = prismaClientFor(`postgresql://postgres@${server.getServerConn()}/postgres`);
   const oldKey = process.env.DEEPSEEK_API_KEY;
   process.env.DEEPSEEK_API_KEY = 'unused';
-  const ask = new HelpAsk(prisma as PrismaService, null!, null!);
+  const ask = new HelpAsk(prisma as PrismaService, null!, HelpLibrary.load());
   const controller = new HelpAskController(ask);
   let answers = 0;
   // Stop at the boundary to account reads and the paid model call.
@@ -56,7 +57,7 @@ test('Ask admission and measurements on migrated PostgreSQL (PGlite)', async (t)
       assert.deepEqual(after.updatedAt, before.updatedAt);
     });
 
-    await t.test('one hourly account limit for starts and follow-ups, 429 before writes or answers, then recovery', async () => {
+    await t.test('one hourly account limit for starts and follow-ups, 429 before writes or answers, then recovery', async (t) => {
       const message = { role: 'user', text: 'Help', at: new Date().toISOString() };
       await prisma.helpAskConversation.createMany({
         data: Array.from({ length: HELP_ASK_PER_HOUR - 2 }, () => ({
@@ -68,10 +69,22 @@ test('Ask admission and measurements on migrated PostgreSQL (PGlite)', async (t)
       const before = await row();
       const limited = (e: unknown) => e instanceof HttpException && e.getStatus() === 429
         && /30 questions per account per hour/.test(e.message);
+      await t.test('Why? answers a classified cause from the member article at the hourly limit with zero model calls', async () => {
+        delete process.env.DEEPSEEK_API_KEY;
+        const failure = { objectKind: 'machine', objectId: 'm123', failureKind: 'runner.offline' };
+        const fixed = await ask.create(owner, { surface: 'failure-card', failure, page: { errors: ['raw'] } });
+        const conversation = await ask.get(owner, fixed.id);
+        assert.deepEqual(conversation.failure, failure);
+        assert.equal(conversation.status, 'answered');
+        assert.match(conversation.messages[1].text, /three missed beats/);
+        assert.match(conversation.messages[1].text, /orbit:\/help\/machines-and-engines\/machine-offline/);
+        assert.equal(answers, 2);
+        process.env.DEEPSEEK_API_KEY = 'unused';
+      });
       await assert.rejects(ask.create(owner, body), limited);
       await assert.rejects(ask.followUp(owner, id, body), limited);
       assert.deepEqual(await row(), before);
-      assert.equal(await prisma.helpAskConversation.count({ where: { ownerId: owner } }), HELP_ASK_PER_HOUR - 1);
+      assert.equal(await prisma.helpAskConversation.count({ where: { ownerId: owner } }), HELP_ASK_PER_HOUR);
       assert.equal(answers, 2);
       const detached = await ask.create(other, { content: 'Help', surface: 'drawer', page: null });
       assert.deepEqual((await prisma.helpAskConversation.findUniqueOrThrow({ where: detached })).origin,

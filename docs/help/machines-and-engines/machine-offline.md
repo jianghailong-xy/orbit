@@ -9,6 +9,7 @@ common: true
 updated: 2026-11-14
 ---
 
+<!-- why: runner.offline -->
 Orbit marks a machine **Offline** when its runner has not checked in for 90 seconds. Runners check in every 30 seconds, so that is three missed beats. Sessions on it wait, and pick up once it is back.
 
 ## 1. Is the computer awake?

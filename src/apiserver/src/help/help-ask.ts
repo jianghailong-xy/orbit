@@ -1,6 +1,7 @@
 import { HttpException, HttpStatus, ConflictException, ForbiddenException, Injectable, Logger, NotFoundException, ServiceUnavailableException, BadRequestException } from '@nestjs/common';
 import { CreatorType, Prisma } from '@prisma/client';
 import {
+  guideObjectLabel, runFailureKind, toUuid,
   ORBIT_RELEASE_REPOSITORY_DEFAULT,
   uuidToBase62,
   type HelpAskAdminResult,
@@ -26,6 +27,7 @@ import {
 } from './help-ask-answer';
 import { readMachines, readQuota, readSessions, readTasks } from './help-ask-reads';
 import { helpAskTitle, readHelpAskPage } from './help-ask-marker';
+import { fixedFailureAnswer, isFailureOrigin, readGuideFailure } from './help-failure-answer';
 import { HelpLibrary } from './help-library';
 
 /**
@@ -55,6 +57,7 @@ const STALE_ERROR = 'The answer did not arrive. Ask again.';
 const CONVERSATION_SELECT = {
   id: true,
   title: true,
+  origin: true,
   page: true,
   messages: true,
   status: true,
@@ -135,7 +138,7 @@ export class HelpAsk {
       SELECT count(*)::int AS count
         FROM "help_ask_conversation" c, jsonb_array_elements(c.messages) m
        WHERE c.owner_id = ${ownerId}::uuid AND c.updated_at >= ${since}
-         AND m->>'role' = 'user' AND m->>'at' >= ${since.toISOString()}`;
+         AND m->>'role' = 'user' AND m->>'fixed' IS DISTINCT FROM 'true' AND m->>'at' >= ${since.toISOString()}`;
     if (usage.count >= HELP_ASK_PER_HOUR) {
       throw new HttpException({
         code: 'HELP_ASK_RATE_LIMITED',
@@ -146,26 +149,45 @@ export class HelpAsk {
 
   /** POST /api/help/ask: `{ content, page? }`. Writes the Ask working, starts its answer, and returns its id. */
   async create(ownerId: string, body: unknown): Promise<{ id: string }> {
-    const content = readQuestion(body);
-    const page = readHelpAskPage((body as { page?: unknown }).page);
-    const origin = askOrigin((body as { surface?: unknown }).surface, page);
-    if (!helpAskCanAnswer()) throw noKey();
-    const message: HelpAskMessage = { role: 'user', text: content, at: new Date().toISOString() };
+    const input = body as { surface?: unknown; failure?: unknown; page?: unknown } | null;
+    const failure = input?.surface === 'failure-card' ? readGuideFailure(input.failure) : null;
+    let retryAt: Date | null = null;
+    if (failure?.objectKind === 'session' && failure.objectId && !failure.failureKind) {
+      let id: string;
+      try { id = toUuid(failure.objectId); }
+      catch { throw new BadRequestException('Invalid session id.'); }
+      const session = await this.prisma.session.findFirst({
+        where: { id, ownerId, deletedAt: null }, select: { failureKind: true, error: true, retryAt: true },
+      });
+      failure.failureKind = session && runFailureKind(session);
+      retryAt = session?.retryAt ?? null;
+    }
+    const content = failure ? `Why did this ${failure.objectKind} fail?` : readQuestion(body);
+    const page = failure ? null : readHelpAskPage(input?.page);
+    const origin = failure ? { surface: 'failure-card', ...failure } : askOrigin(input?.surface, page);
+    const at = new Date().toISOString();
+    const messages: (HelpAskMessage & { fixed?: true })[] = [{ role: 'user', text: content, at, ...(failure ? { fixed: true } : {}) }];
+    if (failure) {
+      const text = fixedFailureAnswer(this.library, failure.failureKind, retryAt);
+      messages.push({ role: 'assistant', text, at, classifiedContext: true });
+    } else if (!helpAskCanAnswer()) {
+      throw noKey();
+    }
     const row = await withTransactionRetry(this.prisma, async (tx) => {
-      await this.checkLimit(tx, ownerId);
+      if (!failure) await this.checkLimit(tx, ownerId);
       return tx.helpAskConversation.create({
         data: {
           ownerId,
           origin,
           title: helpAskTitle(content),
           page: page ? (page as unknown as Prisma.InputJsonValue) : Prisma.DbNull,
-          messages: [message] as unknown as Prisma.InputJsonValue,
-          status: 'working',
+          messages: messages as unknown as Prisma.InputJsonValue,
+          status: failure ? 'answered' : 'working',
         },
         select: { id: true },
       });
     });
-    this.answerLater(row.id, ownerId);
+    if (!failure) this.answerLater(row.id, ownerId);
     return { id: row.id };
   }
 
@@ -212,6 +234,7 @@ export class HelpAsk {
     return {
       id: row.id,
       title: row.title,
+      ...(isFailureOrigin(row.origin) ? { failure: readGuideFailure(row.origin) } : {}),
       page: readPageOrNull(row.page),
       status,
       messages,
@@ -234,7 +257,7 @@ export class HelpAsk {
         return {
           id: row.id,
           title: row.title,
-          origin: readPageOrNull(row.page)?.label ?? null,
+          origin: isFailureOrigin(row.origin) ? guideObjectLabel(readGuideFailure(row.origin)) : readPageOrNull(row.page)?.label ?? null,
           // Sent to an admin, it is with them — unless a follow-up is being answered right now.
           outcome: row.sentToAdminAt && status !== 'working' ? 'with-admin' : status,
           sentTo: row.sentToAdminAt ? row.admin?.name ?? null : null,
@@ -260,7 +283,7 @@ export class HelpAsk {
   /** Answer the Ask's last question, and append the answer or why there is none. */
   private async answer(id: string, ownerId: string): Promise<void> {
     const [row, user] = await Promise.all([
-      this.prisma.helpAskConversation.findFirst({ where: { id, ownerId }, select: { page: true, messages: true } }),
+      this.prisma.helpAskConversation.findFirst({ where: { id, ownerId }, select: { page: true, messages: true, origin: true } }),
       this.prisma.user.findUnique({ where: { id: ownerId }, select: { role: true } }),
     ]);
     if (!row) return;
@@ -280,13 +303,13 @@ export class HelpAsk {
       const text = await askDeepSeek({
         library: helpAskLibraryPrompt(articles),
         context: helpAskContextPrompt({
-          account: { machines: machines.machines, sessions: sessions.sessions, tasks: tasks.tasks, quota: quota.machines },
+          account: { ...(isFailureOrigin(row.origin) ? { failedObject: readGuideFailure(row.origin) } : {}), machines: machines.machines, sessions: sessions.sessions, tasks: tasks.tasks, quota: quota.machines },
           page: readPageOrNull(row.page),
           now: new Date(),
         }),
         messages: messagesOf(row.messages),
       });
-      reply = { role: 'assistant', text, at: new Date().toISOString() };
+      reply = { role: 'assistant', text, classifiedContext: true, at: new Date().toISOString() };
     } catch (error) {
       if (!(error instanceof HelpAskAnswerFailed)) this.logger.error(`Ask ${id}: ${(error as Error).message}`);
       const words = error instanceof HelpAskAnswerFailed ? error.message : 'Orbit could not answer this one. Ask again.';

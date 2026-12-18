@@ -39,6 +39,7 @@ If something goes wrong, press **Having trouble?** for a prompt to give the agen
 The iPhone app lists your machines under **Settings → Machines & models**. Enrolling a new machine needs its terminal; run the command there and approve the browser page on any device.
 :::
 
+<!-- why: runner.enrollment-failed -->
 If the registration link expired, run `orbit register` again and open the new link within 10 minutes.
 
 ## Check it
@@ -54,6 +55,7 @@ orbit doctor    # engines found, sign-in state, and the service PATH
 
 Each machine's page under Settings shows whether it is **Online**, how many sessions are running out of how many it allows, its engines, and an **Actions** menu: **Rename**, **Update Runner Now**, **Update engines**, **Refresh models**, **Rotate token** and **Delete**.
 
+<!-- why: runner.outdated -->
 If the runner is behind, let active sessions finish so it can update, or choose **Update Runner Now**.
 
 ## Several people on one Linux server

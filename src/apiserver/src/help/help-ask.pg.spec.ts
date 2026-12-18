@@ -37,7 +37,7 @@ import '../test-support/daemon-routes-over-http';
 const URL_ = process.env.COORDINATOR_PG_URL;
 const RUN = randomUUID().slice(0, 8);
 const KEY = 'test-deepseek-key';
-const PAGE = { route: '/settings/machines', label: 'Settings → Machines', errors: ['build-box is offline'] };
+const PAGE = { route: '/settings/machines', label: 'Settings → Machines', errors: ['runner.offline', 'raw upstream detail from an older client'] };
 const QUESTION = 'Why is build-box offline?';
 const ANSWER = 'build-box last checked in 2 h ago, so it reads Offline [1].\n\nSources:\n[1] [A machine shows Offline](orbit:/help/machines-and-engines/machine-offline)';
 const FOLLOW_UP = 'It is awake now. What next?';
@@ -147,6 +147,7 @@ test('Ask: the server answers on its DeepSeek key, from the articles and the acc
     assert.equal(context.role, 'system');
     assert.ok(context.content.includes(boxName), `the account read names the machine: ${context.content.slice(0, 400)}`);
     assert.ok(context.content.includes(PAGE.label) && context.content.includes(PAGE.errors[0]), 'and the page it was asked from');
+    assert.ok(!context.content.includes(PAGE.errors[1]), 'unclassified page text stays out of the prompt');
     assert.deepEqual(conversation, [{ role: 'user', content: QUESTION }]);
   });
 

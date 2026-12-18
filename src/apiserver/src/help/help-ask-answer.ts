@@ -1,4 +1,4 @@
-import type { HelpArticle, HelpAskMessage, HelpAskPage } from '@orbit/shared';
+import { ERROR_ARTICLE, parseRunFailureKind, type HelpArticle, type HelpAskMessage, type HelpAskPage } from '@orbit/shared';
 
 // One Ask answer on the server's own DeepSeek key (help-ask.ts): the prompt and the call. The rules are the ones a
 // session-based Ask was told (runner-go help_ask.go helpAskSystemPrompt), with the articles and the account state
@@ -48,7 +48,8 @@ export function helpAskContextPrompt(input: { account: unknown; page: HelpAskPag
   let out = `<orbit_account>\nRead at ${input.now.toISOString()}.\n${JSON.stringify(input.account)}\n</orbit_account>`;
   if (input.page) {
     out += `\n\n<orbit_help_page>\nThe person asked from this page of Orbit: ${input.page.label} (${input.page.route}).`;
-    if (input.page.errors.length > 0) out += ` It shows these errors:\n${input.page.errors.map((e) => `- ${e}`).join('\n')}`;
+    const causes = input.page.errors.filter(e => Object.hasOwn(ERROR_ARTICLE, e) || parseRunFailureKind(e));
+    if (causes.length > 0) out += ` It shows these errors:\n${causes.map((e) => `- ${e}`).join('\n')}`;
     out += '\nArticles about this page list its path in their routes; start with those.\n</orbit_help_page>';
   }
   return out;
@@ -56,7 +57,8 @@ export function helpAskContextPrompt(input: { account: unknown; page: HelpAskPag
 
 /** The conversation as chat messages: each question, and each answer that came. */
 export function helpAskChatMessages(messages: readonly HelpAskMessage[]): { role: 'user' | 'assistant'; content: string }[] {
-  return messages.filter((m) => !m.error && m.text.trim() !== '').map((m) => ({ role: m.role, content: m.text }));
+  // Earlier assistant answers may quote a diagnostic from the old sessions or quota read.
+  return messages.filter((m) => (m.role === 'user' || m.classifiedContext) && !m.error && m.text.trim() !== '').map((m) => ({ role: m.role, content: m.text }));
 }
 
 /** Ask DeepSeek. Resolves to the answer's Markdown; rejects with HelpAskAnswerFailed. */
