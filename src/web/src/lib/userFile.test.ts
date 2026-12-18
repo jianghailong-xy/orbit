@@ -3,7 +3,7 @@ import { readdirSync, readFileSync } from 'node:fs';
 import path from 'node:path';
 import { fileURLToPath } from 'node:url';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
-import { inertObjectUrl, isRasterImage, openUserFile, saveUserFile, userFileUrl } from './userFile';
+import { inertObjectUrl, isRasterImage, openUserFile, playableVideoUrl, saveUserFile, userFileUrl } from './userFile';
 
 const made: Blob[] = [];
 let saved: { href: string; name: string }[] = [];
@@ -72,6 +72,24 @@ describe('userFileUrl', () => {
   it.each(['image/png', 'application/pdf', 'text/html', ''])('gives %s an object URL that cannot run', async (type) => {
     await expect(userFileUrl(new Blob(['bytes'], { type }))).resolves.toBe('blob:test/1');
     expect(made[0].type).toBe(type === 'text/html' || type === '' ? 'application/octet-stream' : type);
+  });
+});
+
+describe('playableVideoUrl', () => {
+  it('labels a video\'s bytes as the video they are, which Safari\'s player needs', async () => {
+    vi.spyOn(globalThis, 'fetch').mockResolvedValue({ blob: async () => new Blob(['mp4'], { type: 'application/octet-stream' }) } as Response);
+    expect(await playableVideoUrl('blob:test/inert', 'Video/MP4; codecs=avc1')).toBe('blob:test/1');
+    expect(made[0].type).toBe('video/mp4');
+    expect(await made[0].text()).toBe('mp4');
+  });
+
+  it('makes nothing for a type that is not a video', async () => {
+    const read = vi.spyOn(globalThis, 'fetch');
+    for (const type of ['text/html', 'image/svg+xml', 'application/octet-stream', 'video/', '']) {
+      expect(await playableVideoUrl('blob:test/inert', type)).toBeNull();
+    }
+    expect(read).not.toHaveBeenCalled();
+    expect(made).toEqual([]);
   });
 });
 

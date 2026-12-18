@@ -20,6 +20,7 @@ interface PlanNode {
   'Index Cond'?: string;
   'Actual Loops'?: number;
   'Sort Key'?: string[];
+  'Subplan Name'?: string;
   Plans?: PlanNode[];
 }
 
@@ -99,7 +100,18 @@ test('claim uses the queued-turn index and counts a shared tree once on a runner
       assert.equal(countScan['Actual Loops'], 1, 'one tree count for two queued siblings');
       const ordering = plan.find((node) => node['Sort Key']?.some((key) => key.includes('active_turns')));
       assert.ok(ordering, 'the candidate sort reads the joined tree count');
-      assert.ok(ordering['Sort Key']?.every((key) => !key.includes('SubPlan')));
+      // The sort may probe one subquery per candidate: whether a person is waiting (personWaitingSql), an index
+      // lookup on the partial conversation_turn_person_pending_idx. Anything else (a per-row tree count) stays out.
+      // Measured at 40,000 parked sessions, the probe costs the claim at most ~1.7 ms: 2.8 / 5.0 / 14.4 ms against
+      // 2.7 / 3.3 / 15.0 ms without it for 5 / 500 / 5,000 queued. Joining the waiting sessions instead was 209 ms
+      // at 5,000 queued (a nested loop over the joined set).
+      const sortSubPlans = (ordering['Sort Key'] ?? []).flatMap((key) => key.match(/SubPlan \d+/g) ?? []);
+      for (const name of sortSubPlans) {
+        const probe = plan.find((node) => node['Subplan Name'] === name);
+        assert.ok(probe, `${name} is in the plan`);
+        assert.deepEqual(planNodes(probe).flatMap((node) => node['Index Name'] ?? []),
+          ['conversation_turn_person_pending_idx'], `${name} in the claim sort is only the person-waiting probe`);
+      }
     } finally {
       await sql.query('ROLLBACK');
     }

@@ -237,6 +237,8 @@ public enum AgentDefaults {
                                         runtimeDefaults: [String: String]?) -> String {
         // A row on the retired `dsh` runtime names no model outside DeepSeek Harness; the runtime picks.
         if row.runtime == "dsh" { return "" }
+        // A key with no model has no default either: not the engine's, which its endpoint does not serve.
+        if KeyNoModels.applies(to: row) { return "" }
         let native = nativeEngine(row.runtime)
         if row.modelsFromRuntime == true {
             if let saved = runtimeDefaults?[native], !saved.isEmpty,

@@ -276,6 +276,22 @@ final class AgentsModel {
         return nil
     }
 
+    /// What the edit form of one of the account's own keys asks (`ProviderKeyEditSheet`): its edit saved here,
+    /// its two connection tests, and Fix with an agent's New Session, which is the app's (`fix`).
+    func keyEditActions(_ id: String, fix: @escaping (KeyFixHandoff) -> Void) -> ProviderKeyEditActions {
+        let api = api
+        return ProviderKeyEditActions(
+            save: { await self.updateKey(id, $0) },
+            test: { request in await Self.testAnswer { try await api.testProvider(request) } },
+            testStored: { await Self.testAnswer { try await api.testPersonalProvider(id) } },
+            fix: fix)
+    }
+
+    /// A connection test that could not be asked reads as one that failed, in the client's words.
+    private static func testAnswer(_ ask: () async throws -> ProviderTestAnswer) async -> ProviderTestAnswer {
+        do { return try await ask() } catch { return ProviderTestAnswer(ok: false, message: APIClient.failureReason(error)) }
+    }
+
     /// Delete one of the account's own keys: it is gone from the lists. Why it didn't, or nil.
     func deleteKey(_ id: String) async -> String? {
         do {

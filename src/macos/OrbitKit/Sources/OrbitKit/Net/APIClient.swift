@@ -594,9 +594,10 @@ public final class APIClient: @unchecked Sendable {
         return try await get("sandboxes/account/page", query: query)
     }
 
-    /// This account's core-hours, per calendar month, per UTC day and per sandbox (Settings → Sandboxes, §9).
+    /// This account's core-hours, per calendar month, per day and per sandbox (Settings → Sandboxes, §9): days and
+    /// months in this device's time zone.
     public func sandboxUsage() async throws -> SandboxUsage {
-        try await get("sandboxes/usage")
+        try await get("sandboxes/usage", query: [URLQueryItem(name: "tz", value: TimeZone.current.identifier)])
     }
 
     /// One sandbox's history, oldest first: created, each stop and wake, a failure, its delete (Settings → Sandboxes, §9).
@@ -2305,6 +2306,18 @@ public final class APIClient: @unchecked Sendable {
 
     /// Delete one of the account's own keys (DELETE /api/providers/mine/:id).
     public func deletePersonalProvider(_ id: String) async throws { try await deleteRaw("providers/mine/\(id)") }
+
+    /// Test a key before it is saved (POST /api/providers/test): one tiny request to its endpoint with the key
+    /// typed. Saves nothing (docs/mocks/provider-connect-fix-with-agent).
+    public func testProvider(_ request: ProviderTestRequest) async throws -> ProviderTestAnswer {
+        try await post("providers/test", body: request)
+    }
+
+    /// Test one of the account's own saved keys with the key it holds, turned off or not (POST
+    /// /api/providers/mine/:id/test): Test and enable asks it before turning a key back on. Changes nothing.
+    public func testPersonalProvider(_ id: String) async throws -> ProviderTestAnswer {
+        try await post("providers/mine/\(id)/test", body: Empty())
+    }
 
     /// Check Again on one of the account's own Cursor keys (POST /api/providers/mine/:id/key-check): one
     /// of its runners asks Cursor CLI's `agent models` with the key, which never comes here, and the

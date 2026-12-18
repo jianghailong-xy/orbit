@@ -2759,6 +2759,7 @@ struct NewSessionView: View {
                 if app.projectDraftIntent { projectIntentStrip }
                 #endif
                 if let intent = app.coordinatorDraftIntent { coordinatorIntentStrip(intent) }
+                if let fix = app.keyFixHandoff { keyFixStrip(fix) }
                 if let agents = app.agents, !machineInHero {
                     WorkspaceMachinePicker(console: draft, workspace: agent, agents: agents)
                 }
@@ -2774,6 +2775,8 @@ struct NewSessionView: View {
         // Start a new coordinator's draft: the Send replaces the project's coordinator, and the draft opens ready to
         // send — the project referenced and an instruction to take over — unless something is typed already.
         .task(id: app.coordinatorDraftIntent) { adoptCoordinatorIntent() }
+        // Fix with an agent's message (docs/mocks/provider-connect-fix-with-agent ④): into an empty draft, once.
+        .task(id: app.keyFixHandoff) { adoptKeyFix() }
         .onDisappear {
             if !app.composingAgentSession, let intent = app.coordinatorDraftIntent { leaveCoordinatorIntent(intent) }
         }
@@ -2984,6 +2987,39 @@ struct NewSessionView: View {
         guard draft.composerText.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty else { return }
         draft.composerText = CoordinatorDraftCopy.takeOverPrompt(project: intent.title)
         draft.composerRefs[intent.title] = ComposerPickedReference(kind: .project, id: intent.projectID)
+    }
+
+    /// Fix with an agent's message fills an empty draft and is gone; a draft already typed keeps what it holds, and
+    /// the message waits in `keyFixStrip` above it. Nothing is sent.
+    private func adoptKeyFix() {
+        guard let fix = app.keyFixHandoff,
+              draft.composerText.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty else { return }
+        draft.composerText = fix.text
+        app.keyFixHandoff = nil
+    }
+
+    /// "A message to fix “<label>” is ready. Use it · Dismiss" (docs/mocks/provider-connect-fix-with-agent ④):
+    /// over a draft already typed, which it replaces only when asked to.
+    private func keyFixStrip(_ fix: KeyFixHandoff) -> some View {
+        HStack(alignment: .firstTextBaseline, spacing: 4) {
+            Text(KeyFix.ready(fix.label))
+                .fixedSize(horizontal: false, vertical: true)
+            Button(KeyFix.useIt) {
+                draft.composerText = fix.text
+                app.keyFixHandoff = nil
+            }
+            .buttonStyle(.plain)
+            .underline()
+            Text("·")
+            Button(KeyFix.dismiss) { app.keyFixHandoff = nil }
+                .buttonStyle(.plain)
+                .underline()
+            Spacer(minLength: 0)
+        }
+        .font(.orbitMeta)
+        .foregroundStyle(.secondary)
+        .padding(.bottom, .composerBandGap)
+        .accessibilityIdentifier("key-fix-ready")
     }
 
     /// The intent goes, and so does the prefill if it is still untouched: a later plain draft here must not open on
@@ -3485,7 +3521,7 @@ struct SessionLiveIndicator: View {
         if let state = SessionDisplay.state(session.displayFacts) {
             switch state {
             case .running: SpinnerGlyph(color: .secondary)
-            case .queued:  Image(systemName: "clock").font(.orbitGlyph).foregroundStyle(.secondary)
+            case .queued, .sandboxQueued: Image(systemName: "clock").font(.orbitGlyph).foregroundStyle(.secondary)
             // Idle draws nothing (owner, 2026-11-27): a settled row is already said by its line and its
             // VoiceOver value, and a hollow circle beside the time read as a control.
             case .idle:    EmptyView()
@@ -3942,14 +3978,8 @@ struct AgentFormContent: View {
 
     var body: some View {
         // The sections of the workspace's Settings page, in its order (board docs/mocks/workspace-settings-redesign):
-        // Machines, General, Landing, Sessions, SubAgents, Agent environment and Danger zone.
+        // General, Landing, Machines, Sessions, SubAgents, Agent environment and Danger zone.
         Form {
-            if showsMachines {
-                Section("Machines") {
-                    WorkspaceMachinesSection(agents: agents, workspace: agent, opensAddMachine: opensAddMachine)
-                }
-            }
-
             Section("General") {
                 TextField("Name", text: $name, prompt: Text("e.g. tea-cli builder"))
                 if !showsMachines {
@@ -3959,6 +3989,12 @@ struct AgentFormContent: View {
             }
 
             WorkspaceLandingSection(agent: agent)
+
+            if showsMachines {
+                Section("Machines") {
+                    WorkspaceMachinesSection(agents: agents, workspace: agent, opensAddMachine: opensAddMachine)
+                }
+            }
 
             Section("Sessions") {
                 // A new session with this agent seeds its reasoning effort from here; "Default"

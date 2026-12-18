@@ -1,10 +1,15 @@
 # Android S1 internal releases
 
-S1 is direct installation of a signed APK on Android 10–16 (minSdk 29, targetSdk 36),
-downloaded from this repository's GitHub Releases. There is no store upload, AAB
-channel or server deployment. The existing `:app` / `:core`, pinned SDK, Java and
-Gradle wrapper remain the build system. See [the event/platform matrix](release-workflows.md)
-for which job runs when.
+Android ships through two channels from the same tag, on Android 10–16 (minSdk 29,
+targetSdk 36):
+
+- **GitHub Releases:** a signed APK installed directly, which then updates itself
+  ([In-app updates](#in-app-updates)).
+- **Google Play:** a signed bundle (AAB) without the self-updater; Play installs and
+  updates it ([Google Play](#google-play)).
+
+The existing `:app` / `:core`, pinned SDK, Java and Gradle wrapper remain the build
+system. See [the event/platform matrix](release-workflows.md) for which job runs when.
 
 ## Publishing a release
 
@@ -37,6 +42,72 @@ gh run list --workflow release.yml -L 3
 gh run view <run-id> --log --job <android-publish job id>
 gh release view vX.Y.Z --json assets -q '.assets[].name'
 ```
+
+## Google Play
+
+`release.yml` publishes every `v*` tag to Google Play as well:
+
+- a prerelease tag (`vX.Y.Z-beta.N`, any `-suffix`) goes to the **internal testing** track;
+- a stable tag (`vX.Y.Z`) goes to **production**, rolled out to everyone.
+
+The Play build is the same source with `-PorbitDistribution=play`
+(`ORBIT_ANDROID_DISTRIBUTION=play`). Play's policy forbids an app installing its own
+updates, so it has no updater (`BuildConfig.SELF_UPDATE` is false), its manifest
+drops `REQUEST_INSTALL_PACKAGES` and the install receiver (`app/src/play`), and
+Settings → About shows the version without the Updates card. Everything else
+(package, `versionName`, `versionCode`, signer, Firebase and analytics values) is the
+GitHub APK's.
+
+`android-build` builds it in the same signing step as the APK, with
+`scripts/build-play-bundle.sh`, which refuses a bundle that could update itself,
+carries another signer, package or version, or was built from another commit. The
+bundle and its `identity.json` go to `play-publish` as the run artifact
+`android-play-<run id>`. `play-publish` waits for `publish` and `android-build`, as
+`android-publish` does, and runs `scripts/google-play.py`, which talks to the Android
+Publisher API with the standard library and openssl (the service account key reaches
+no third-party action):
+
+- It uploads the bundle unless Play already holds that `versionCode`. A stable tag on
+  the commit its last beta was built from has no bundle of its own
+  (`android-build` skips it); the job moves the bundle Play already holds to
+  production. A re-run changes nothing that is already out.
+- The release is named after `versionName`, and its "What's new" (en-US) is the
+  Summary section of `release-notes/<version>.md`, as plain text cut to Play's 500
+  characters.
+- Until the app's first release has been rolled out in the Play Console, Play
+  accepts only draft releases. The job then creates a draft and warns; roll it out
+  in the Console, and later tags go out by themselves.
+
+### One-time setup (account owner)
+
+1. **Package.** The Play Console app's package name must be `ANDROID_APPLICATION_ID`
+   (`io.orbitd.android`).
+2. **Play App Signing with the release key.** In Play Console → the app → Test and
+   release → App integrity → App signing, choose to use the existing key, and upload
+   the `orbit-android` key (certificate SHA-256 above) with the PEPK tool the page
+   offers. Play then signs with the same certificate as the GitHub APK, and the same
+   key is the upload key, so CI needs no further signing secret. This is possible
+   only before Play has signed a release of this app with a key of its own; if it
+   already has, ask Play support to reset the upload key to this certificate
+   (Play-installed and GitHub-installed copies will then carry different signatures
+   and cannot update each other).
+3. **Service account.** In Google Cloud, enable the Google Play Android Developer
+   API, create a service account and a JSON key for it. In Play Console → Users and
+   permissions, invite its e-mail with access to this app only, and grant "Release
+   to production, exclude devices, and use Play App Signing" and "Release apps to
+   testing tracks".
+4. **GitHub environment `google-play`.** Deployment tags `v*` only, no required
+   reviewers (pushing the tag is the release decision), secret
+   `GOOGLE_PLAY_SERVICE_ACCOUNT_JSON` = the JSON key's text. Only `play-publish` uses
+   it; it holds no signing key. Until it exists, `play-publish` fails with a message
+   naming it, and nothing else in the release is affected.
+5. **Store presence**, in the Play Console: store listing, privacy policy, Data
+   safety, content rating, target audience, and **App access**: reviewers need a
+   server address and an account that can sign in. Internal testing needs a tester
+   list. A personal developer account created after November 2023 must also run a
+   closed test with at least 12 testers for 14 days before it can apply for
+   production; until then, a stable tag's production upload is refused, and the job
+   says so.
 
 ## Version and artifact identity
 

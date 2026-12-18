@@ -93,7 +93,7 @@ import {
   evidenceExpiryDate,
   evidenceFileExpiredLine,
 } from '../lib/evidenceFiles';
-import { isRasterImage, saveUserFile, userFileUrl } from '../lib/userFile';
+import { isRasterImage, playableVideoUrl, saveUserFile, userFileUrl } from '../lib/userFile';
 import { stripAnsi } from '../lib/ansi';
 import { Diff, ExportCtx, KeyVals, Pre, relPath, safeJson, type ExportMode } from './ToolBlocks';
 import { Tooltip, TEXT_TOOLTIP_DELAY_MS } from './ui/Tooltip';
@@ -3484,9 +3484,14 @@ function AuthErrorCard({ message, seq, settled }: { message: string; seq?: numbe
   const provider = help?.provider;
   const local = !!provider && LOCAL_LOGIN.has(provider);
   const relayable = !!provider && RELAY_LOGIN.has(provider);
+  // A session on Pi's own configuration that holds no key (the runner's "Pi has no API key for …"): no key
+  // of Orbit's was rejected, so the remedy is a key to run on, not an update to one.
+  const piKeyless = provider === 'pi' && message.includes('Pi has no API key');
   const title = !help
     ? 'Authentication failed'
-    : local
+    : piKeyless
+      ? `Pi has no API key${help.runnerName ? ` on “${help.runnerName}”` : ''}`
+      : local
         ? `Sign-in expired${help.accountLabel ? ` for ${help.accountLabel}` : ''}${help.runnerName ? ` on “${help.runnerName}”` : ''}`
         : 'Provider authentication failed';
   // The session moved past it: one muted line, the runtime's words a click away, and no actions —
@@ -3512,7 +3517,19 @@ function AuthErrorCard({ message, seq, settled }: { message: string; seq?: numbe
         <div className="chat-authfix-title">{title}</div>
       </div>
       <div className="chat-authfix-msg">{message}</div>
-      {local ? (
+      {piKeyless ? (
+        <>
+          <div className="chat-authfix-desc">
+            Pi's own configuration there has no key. Pick one of your API keys in this session's Provider menu,
+            or add one to <code>~/.pi/agent</code> on that machine, then send your message again.
+          </div>
+          {help?.onUseApiKey && (
+            <button className="chat-authfix-go" onClick={help.onUseApiKey} type="button">
+              Use an API key
+            </button>
+          )}
+        </>
+      ) : local ? (
         relayable ? (
           help?.runnerId && (
             <RunnerSignIn
@@ -4298,7 +4315,8 @@ function TurnAttachments({ node }: { node: TextNode }) {
   const localImgs = node.images && node.images.length ? node.images : undefined;
   const refs = node.attachmentRefs ?? [];
   const imgRefs = localImgs ? [] : refs.filter((r) => !r.mime || r.mime.startsWith('image/'));
-  const fileRefs = refs.filter((r) => r.mime && !r.mime.startsWith('image/'));
+  const videoRefs = refs.filter((r) => r.mime?.startsWith('video/'));
+  const fileRefs = refs.filter((r) => r.mime && !r.mime.startsWith('image/') && !r.mime.startsWith('video/'));
   return (
     <>
       {localImgs && (
@@ -4312,6 +4330,13 @@ function TurnAttachments({ node }: { node: TextNode }) {
         <div className={sentImageGridClass(imgRefs.length)}>
           {imgRefs.map((r) => (
             <AttachmentImage key={r.id} id={r.id} />
+          ))}
+        </div>
+      )}
+      {videoRefs.length > 0 && (
+        <div className="chat-images">
+          {videoRefs.map((r) => (
+            <AttachmentVideo key={r.id} id={r.id} mime={r.mime!} name={r.name} />
           ))}
         </div>
       )}
@@ -4549,6 +4574,61 @@ function ResolvedAttachmentImage({
   if (!url) return <span className={loadingClassName} />;
   return <ChatImage src={url} className={className} alt={alt} />;
 }
+
+// A video the user sent, in the browser's own player inside the bubble. Its bytes are fetched like an
+// image's (the endpoint is bearer-guarded). Whatever it cannot play (an export, which embeds no video;
+// bytes that have gone or would not load; a format this browser can't decode) is the download chip.
+export function AttachmentVideo({ id, mime, name }: { id: string; mime: string; name?: string }) {
+  const resolve = useContext(AttachmentResolverContext);
+  const exp = useContext(ExportCtx);
+  const [url, setUrl] = useState<string | null>(null);
+  const [failed, setFailed] = useState(false);
+  useEffect(() => {
+    if (exp) return;
+    let active = true;
+    let made: string | null = null;
+    setUrl(null);
+    setFailed(false);
+    resolveFileObjectUrl(resolve, id)
+      .then(async (inert) => {
+        try {
+          return await playableVideoUrl(inert, mime);
+        } finally {
+          URL.revokeObjectURL(inert);
+        }
+      })
+      .then((u) => {
+        if (!u) throw new Error('not a video');
+        if (active) {
+          made = u;
+          setUrl(u);
+        } else {
+          URL.revokeObjectURL(u);
+        }
+      })
+      .catch(() => {
+        if (active) setFailed(true);
+      });
+    return () => {
+      active = false;
+      if (made) URL.revokeObjectURL(made);
+    };
+  }, [id, mime, resolve, exp]);
+  if (exp || failed) return <AttachmentFile id={id} name={name} mime={mime} card />;
+  if (!url) return <span className="chat-video chat-image-loading" />;
+  return (
+    <video
+      className="chat-video"
+      src={url}
+      controls
+      preload="metadata"
+      playsInline
+      aria-label={name || 'Video sent by user'}
+      onError={() => setFailed(true)}
+    />
+  );
+}
+
 
 const GENERIC_ATTACHMENT_NAMES = new Set(['attached file', 'file', 'untitled file', 'attachment', 'download']);
 

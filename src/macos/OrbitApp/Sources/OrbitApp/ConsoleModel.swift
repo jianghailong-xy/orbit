@@ -425,10 +425,27 @@ final class ConsoleModel {
         api.baseURL.appendingPathComponent("providers/\(providerID)")
     }
 
+    /// The key this composer is on when it offers no model (docs/mocks/provider-key-no-models): the chip names
+    /// no model for it, the note under the composer says so, and nothing is sent on it until one is added.
+    /// DeepSeek Harness and Cursor CLI list their own catalogues whatever the key's list says.
+    var noModelsKey: ConfiguredProvider? {
+        KeyNoModels.shown(engine: engine, provider: provider, configured: configuredProviders)
+    }
+
+    /// Add a model →: the key's page in the web app, where its models are — by id where it is one of the
+    /// account's own keys (GET /providers carries none), else by its slug.
+    func addModelURL(_ key: ConfiguredProvider) async -> URL {
+        let keys = try? await api.personalProviders()
+        if let id = keys?.first(where: { $0.slug == key.slug })?.providerID { return webKeyURL(id) }
+        return api.baseURL.appendingPathComponent("settings/providers/keys/\(key.slug)")
+    }
+
     /// The web page a picker row's `fixEngine` is fixed on — connecting a DeepSeek key for DeepSeek
-    /// Harness, which these clients don't do themselves — or nil when the fix is that engine's page on the
+    /// Harness, or any key for "Pi's own config" that holds none, which these clients don't do themselves — or nil when the fix is that engine's page on the
     /// runner, in the app (`AppModel.openRunnerEngine`), where an engine is signed in and installed.
     func webFixURL(engine: String) -> URL? {
+        // "Pi's own config — No API key": connecting any API key Pi runs on (web `PI_CONNECT_KEY_HREF`).
+        if engine == SessionProviderChoices.piConnectFix { return api.baseURL.appendingPathComponent("providers/new") }
         guard engine == DshRuntime.connectFix else { return nil }
         return api.baseURL.appendingPathComponent("providers/new/\(DshRuntime.keyPreset)")
     }
@@ -2866,6 +2883,8 @@ final class ConsoleModel {
         guard !composerText.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty
                 || canSendAttachmentsAlone || replyContext?.target.sendsAlone == true else { return false }
         if replyContext != nil { return true }   // a question reply always sends (deny+message)
+        // A key with no model starts nothing until one is added (docs/mocks/provider-key-no-models ③).
+        if noModelsKey != nil { return false }
         return availability != .blocked
     }
 
@@ -4006,6 +4025,10 @@ final class ConsoleModel {
             if shell, fromComposer { clearComposerDraft() }
             return
         }
+        // Return reaches here without Send's `canSend`: on a key with no model only a local command answers
+        // (docs/mocks/provider-key-no-models ③, web parity). The draft stays as typed.
+        if fromComposer, replyContext == nil, noModelsKey != nil,
+           !(ComposerHostCommand.commandName(in: text).map(ComposerHostCommand.isLocal) ?? false) { return }
         if let command = ComposerHostCommand.commandName(in: text) {
             if ComposerHostCommand.isLocal(command) {
                 showStatusCommand()

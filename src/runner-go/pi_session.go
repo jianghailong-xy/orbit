@@ -71,8 +71,7 @@ func piCompactInstructions(content string) (string, bool) {
 	return strings.TrimSpace(rest), true
 }
 
-// piPrepareAuto readies Auto's sandbox for PI's bash, or says why it cannot be: PI's commands then run unsandboxed,
-// and Auto allows only what its conservative rule calls routine.
+// piPrepareAuto readies Auto's sandbox for PI's bash, or says why it cannot be: PI's commands then run unsandboxed.
 func piPrepareAuto(ctx context.Context, job *ClaimedSession, cwd, root string, hidden []string) (*piAutoLauncher, string) {
 	sandbox, notice := detectAutoSandbox(ctx, job, cwd)
 	if sandbox == nil {
@@ -92,7 +91,7 @@ func piPrepareAuto(ctx context.Context, job *ClaimedSession, cwd, root string, h
 // piSandboxUnavailableNotice is the session note that says PI's commands run without Auto's sandbox, and why.
 func piSandboxUnavailableNotice(why string) map[string]interface{} {
 	return map[string]interface{}{"noticeKind": "pi-sandbox-unavailable", "provider": providerPi,
-		"notice": "Pi's commands run without Auto's sandbox here (" + why + "); Auto allows only routine commands without a card."}
+		"notice": "Pi's commands run without Auto's sandbox here (" + why + ")."}
 }
 
 type piPromptResult struct {

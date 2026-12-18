@@ -3,6 +3,7 @@ import { Navigate, Outlet, Route, Routes, useLocation, useParams } from 'react-r
 import { useQuery } from '@tanstack/react-query';
 import { getToken } from './api';
 import { encodeId, routeId } from './lib/idCodec';
+import { servesPublicHome } from './lib/publicHome';
 import { useEffect, type ReactNode } from 'react';
 import { useManagedRunner } from './lib/managedRunner';
 import { useDriveEnabled } from './lib/driveSwitch';
@@ -15,6 +16,8 @@ import { HelpDrawerProvider } from './lib/helpDrawer';
 import { AdminLayout } from './components/settings/AdminLayout';
 import { SettingsLayout } from './components/settings';
 import { SettingsWorkspacePage } from './components/settings/WorkspaceSettingsPage';
+import { SettingsWikiPage } from './components/WikiSettingsPage';
+import { wikiSettingsPath } from './lib/wikiReviewMode';
 import { SettingsKeysPage, SettingsPoolsPage, SettingsProvidersHome } from './components/settings/SettingsProviderPages';
 import { MachineSettingsPage } from './components/settings/MachineSettingsPage';
 import { ManagedRunnerSetupPage } from './components/settings/ManagedRunnerSetupPage';
@@ -44,6 +47,7 @@ import { ProviderConnectPage, ProviderPickPage } from './pages/ProviderConnectPa
 import { ProviderPoolPage } from './pages/ProviderPoolPage';
 import { CliLoginPage } from './pages/CliLoginPage';
 import { EnrollPage } from './pages/EnrollPage';
+import { HomePage } from './pages/HomePage';
 import { LoginPage } from './pages/LoginPage';
 import { NotFoundPage } from './pages/NotFoundPage';
 import { DownloadPage } from './pages/DownloadPage';
@@ -92,6 +96,13 @@ function LegacySessionRedirect() {
 function DriveStorageRedirect() {
   const { pathname, search } = useLocation();
   return <Navigate to={{ pathname: pathname.replace(/^\/drive\/storage/, '/settings/storage'), search }} replace />;
+}
+
+/** A wiki's old settings address, /wiki/:space/settings, now in Settings (docs/mocks/wiki-settings-to-settings). */
+function WikiSettingsRedirect() {
+  const { space } = useParams();
+  const { search } = useLocation();
+  return <Navigate to={{ pathname: wikiSettingsPath(space ?? ''), search }} replace />;
 }
 
 /** The old /files/* and /documents/* addresses lead to /drive/* with the query kept. */
@@ -208,9 +219,11 @@ function InfrastructureRoute() {
 // Signed out on an in-app page: log in first, then come back to it. The page (path + query) rides
 // along as `next`, which LoginPage follows after a successful login — so an Orbit link clicked on
 // a share page, or a pasted task URL, isn't lost to the default landing. The bare root has nowhere
-// better to return to than where login lands anyway, so it keeps the plain /login.
+// better to return to than where login lands anyway, so it keeps the plain /login. On Orbit's own hosted
+// service the root is the public front page instead, whatever query the link to it carried.
 function LoginRedirect() {
   const { pathname, search } = useLocation();
+  if (pathname === '/' && servesPublicHome()) return <HomePage />;
   const next = pathname + search;
   return (
     <Navigate to={next === '/' ? '/login' : `/login?next=${encodeURIComponent(next)}`} replace />
@@ -414,6 +427,8 @@ export function App() {
             <Route path="providers/tiers" element={<KeepQueryRedirect to="/settings/providers/routing" />} />
             <Route path="providers/:vendor" element={<SettingsKeysPage />} />
             <Route path="workspaces/:id" element={<SettingsWorkspacePage />} />
+            {/* One wiki's settings (docs/mocks/wiki-settings-to-settings): review mode, workspaces, maintenance, Trash. */}
+            <Route path="wikis/:space" element={<SettingsWikiPage />} />
           </Route>
           <Route element={<AppShell />}>
             <Route index element={<DefaultLanding />} />
@@ -612,14 +627,8 @@ export function App() {
                 </BareView>
               }
             />
-            <Route
-              path="wiki/:space/settings"
-              element={
-                <BareView>
-                  <WikiPage route="settings" />
-                </BareView>
-              }
-            />
+            {/* A wiki's settings are Settings → Wikis now (docs/mocks/wiki-settings-to-settings). */}
+            <Route path="wiki/:space/settings" element={<WikiSettingsRedirect />} />
             <Route
               path="wiki/:space/run/:run"
               element={

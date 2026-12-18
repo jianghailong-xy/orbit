@@ -41,6 +41,10 @@ final class EngineAuthTests: XCTestCase {
         XCTAssertEqual(EngineAuth.remedy(forProvider: "kimi"), .signIn(.kimi))
         // OpenCode's login picks its provider interactively, so it can't be relayed from here.
         XCTAssertEqual(EngineAuth.remedy(forProvider: "opencode"), .runCommand("opencode auth login"))
+        // Pi's own configuration has no sign-in to drive: the card says to pick or add a key (web's same card).
+        XCTAssertEqual(EngineAuth.remedy(forProvider: "pi"), .piOwnConfig)
+        XCTAssertEqual(EngineAuth.piNoKeyTitle(runnerName: "box"), "Pi has no API key on “box”")
+        XCTAssertEqual(EngineAuth.piNoKeyTitle(runnerName: nil), "Pi has no API key")
         // Antigravity connects the encrypted Gemini key in Providers.
         XCTAssertEqual(EngineAuth.remedy(forProvider: "antigravity"), .connectGemini)
         // Any other slug is a control-plane–configured provider, i.e. a key to fix.

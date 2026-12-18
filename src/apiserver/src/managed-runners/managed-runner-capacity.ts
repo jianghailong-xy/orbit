@@ -44,7 +44,8 @@ export interface ManagedRunnerReservation {
   version: 1;
   /** The budget row the share was taken from. */
   pool: string;
-  storage: (StorageAmounts & { reservedAt: string }) | null;
+  /** `grownAt`: when a resize last grew it (`growStorageShare`); absent while it is the size it was taken at. */
+  storage: (StorageAmounts & { reservedAt: string; grownAt?: string }) | null;
   /** `size`: the Cloud Runner size the share was taken for, and its instance is built at — the mapping's own
    *  (managed-runner-size.ts `ownSize`), or null for the profile's; absent from a share taken before sizes, which was
    *  the profile's. */
@@ -119,7 +120,7 @@ function units(quantity: string, scale: 'unit' | 'milli' = 'unit'): number {
  * One managed runner's compute share, from the profile's Pod template: the larger of the runner and
  * the init container's requests (a Pod's init containers run before its containers, so the scheduler
  * reserves the larger of the two), `runner.tmpSizeLimit` as its ephemeral storage (a reservation: its /tmp is a
- * directory of its data volume, counted in `storage.capacity`), one Pod, one volume attachment and one active user.
+ * directory of its data volume, counted in its storage share), one Pod, one volume attachment and one active user.
  */
 export function computeShare(profile: Pick<ManagedRunnerProfile, 'runner'>): ComputeAmounts {
   const { runner, init } = profile.runner.resources;
@@ -133,9 +134,29 @@ export function computeShare(profile: Pick<ManagedRunnerProfile, 'runner'>): Com
   };
 }
 
-/** One managed runner's storage share: its data volume's requested size. */
-export function storageShare(profile: Pick<ManagedRunnerProfile, 'storage'>): StorageAmounts {
-  return { durableBytes: units(profile.storage.capacity) };
+const GiB = 2 ** 30;
+
+/**
+ * One managed runner's storage share: its data volume's size for a runner of `cpuMillis` (the size it is built at,
+ * managed-runner-size.ts `runnerVolumeBytes`; by default the profile's, its runner container's CPU limit):
+ * `storage.diskGiBPerCore` GiB for each core, rounded up to a whole GiB, and never less than `storage.capacity`.
+ */
+export function storageShare(
+  profile: Pick<ManagedRunnerProfile, 'storage' | 'runner'>,
+  cpuMillis = units(profile.runner.resources.runner.limits.cpu, 'milli'),
+): StorageAmounts {
+  const perCore = Math.ceil((cpuMillis * profile.storage.diskGiBPerCore) / 1000) * GiB;
+  return { durableBytes: Math.max(units(profile.storage.capacity), perCore) };
+}
+
+/** A volume's size as a claim asks for it: whole GiB as `<n>Gi`, any other size in bytes. */
+export function storageQuantity(bytes: number): string {
+  return bytes % GiB === 0 ? `${bytes / GiB}Gi` : String(bytes);
+}
+
+/** "256 GiB": a volume's size as a sentence says it. */
+export function storageText(bytes: number): string {
+  return bytes % GiB === 0 ? `${bytes / GiB} GiB` : `${(bytes / GiB).toFixed(1)} GiB`;
 }
 
 /** The environment's budget, from the profile. */
@@ -342,6 +363,27 @@ export async function releaseCapacity(db: Db, poolId: string, compute: ComputeAm
       updated_at = now()
     WHERE id = ${poolId}::uuid`;
   if (released !== 1) throw new Error(`capacity pool ${poolId} is gone; a reservation cannot be released into it`);
+}
+
+/**
+ * A resize's growth of the volume (managed-runner-size-admin.controller.ts), in the transaction that records the new size:
+ * a mapping holding a storage share smaller than `bytes`, the volume of its new size, takes the difference from the pool
+ * the share came from, and its share is raised to `bytes`. The manager raises the volume itself before its next instance
+ * mounts it (ManagedRunnerManager `volumeGrown`). Null, with nothing taken, when it holds no storage (its volume is made
+ * at its size when it is first admitted) or holds as much or more: a volume never shrinks, so a smaller size keeps the
+ * share and the volume it has. `refused`, with nothing taken, when the pool has no room for the difference.
+ */
+export async function growStorageShare(
+  db: Db,
+  reservation: ManagedRunnerReservation | null,
+  bytes: number,
+  at: Date,
+): Promise<{ grown: ManagedRunnerReservation; from: number } | { refused: { from: number } } | null> {
+  const held = reservation?.storage;
+  if (!reservation || !held || held.durableBytes >= bytes) return null;
+  const extra = { durableBytes: bytes - held.durableBytes };
+  if (!(await reserveCapacity(db, reservation.pool, null, extra))) return { refused: { from: held.durableBytes } };
+  return { grown: { ...reservation, storage: { ...held, durableBytes: bytes, grownAt: at.toISOString() } }, from: held.durableBytes };
 }
 
 /** The compute part of a stored share, as the amounts a release subtracts. */

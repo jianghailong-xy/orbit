@@ -23,6 +23,8 @@ import {
   GithubOutlined,
   BellOutlined,
   BlockOutlined,
+  BookOutlined,
+  DeleteOutlined,
   CloudOutlined,
   CodeOutlined,
   DatabaseOutlined,
@@ -51,7 +53,18 @@ import { managedRowOf, useManagedRunner, useManagedRunnerId } from '../../lib/ma
 import { Avatar } from '../ui/Avatar';
 import { Spinner } from '../ui/Spinner';
 import { Tooltip, TEXT_TOOLTIP_DELAY_MS } from '../ui/Tooltip';
-import { avatarQuery, meQuery, publishedRunnerVersionQuery, runnersQuery, workspacesQuery } from '../../lib/queries';
+import {
+  avatarQuery,
+  meQuery,
+  publishedRunnerVersionQuery,
+  runnersQuery,
+  wikiSpacesQuery,
+  wikiTrashQuery,
+  workspacesQuery,
+} from '../../lib/queries';
+import { WIKI_TRASH_PAGE_TITLE, wikiSettingsPath } from '../../lib/wikiReviewMode';
+import { wikisByName } from '../WikiSettingsPage';
+import { WikiTrashDialog } from '../WikiTrashDialog';
 import { PROVIDERS_BASE, PROVIDERS_LIST_KEY, type ProviderRow } from '../../lib/providerAdmin';
 import { providerPoolsQuery } from '../../lib/providerPools';
 import {
@@ -135,7 +148,7 @@ export function byRecentUse<T extends { lastActiveAt?: string | null }>(workspac
 
 /**
  * The Settings window (owner's choice A1): Settings takes over the whole window, the app's own sidebar
- * gone, with a nav of five groups on the left — Personal, Integrations, Machines, Providers, Workspaces — and the
+ * gone, with a nav of groups on the left — Personal, Resources, Integrations, Machines, Providers, Workspaces, Wikis — and the
  * chosen page in a centred column on the right. "Back to Orbit" and Esc go back to the page Settings
  * was opened from; Esc clears a search first.
  *
@@ -238,6 +251,9 @@ function SettingsNav({ query, onQuery }: { query: string; onQuery: (query: strin
   const navigate = useNavigate();
   const runners = (useQuery(runnersQuery()).data ?? []) as Runner[];
   const workspaces = (useQuery(workspacesQuery()).data ?? []) as SettingsWorkspace[];
+  // Null while the server has the wiki off for this account: then there is no Wikis group at all.
+  const wikiSpaces = useQuery(wikiSpacesQuery()).data;
+  const wikis = wikisByName(wikiSpaces ?? []);
   const latestVersion = latestRunnerVersion(useQuery(publishedRunnerVersionQuery()).data, runners);
   const providers = useQuery({
     queryKey: PROVIDERS_LIST_KEY,
@@ -321,6 +337,7 @@ function SettingsNav({ query, onQuery }: { query: string; onQuery: (query: strin
           webPush: Boolean(webPush.data),
           drive,
           sandboxes,
+          wikis: wikis.map(({ space, name }) => ({ slug: space.slug, name, repository: space.repoUrlNorm })),
         })}
       />
       {/* While there is a query its results are the nav; the groups stay mounted, as they were left. */}
@@ -429,6 +446,8 @@ function SettingsNav({ query, onQuery }: { query: string; onQuery: (query: strin
         <NavGroup title="Workspaces" add={{ label: 'New workspace', onClick: addWorkspace }} empty={workspaces.length === 0}>
           <WorkspaceRows workspaces={workspaces} machineOf={machineOf} />
         </NavGroup>
+
+        {wikiSpaces && <WikiRows wikis={wikis} />}
       </div>
     </nav>
   );
@@ -783,6 +802,34 @@ function WorkspaceRows({
         );
       })}
     </>
+  );
+}
+
+/**
+ * The Wikis group (docs/mocks/wiki-settings-to-settings ③④): every wiki by the name it has everywhere, each opening its
+ * settings, then Trash with its count while it holds anything, which opens the wikis' Trash where the reader is.
+ * Nothing at all while there is no wiki and Trash is empty.
+ */
+function WikiRows({ wikis }: { wikis: { space: { id: string; slug: string }; name: string }[] }) {
+  const trash = useQuery(wikiTrashQuery()).data?.spaces?.length ?? 0;
+  const [trashOpen, setTrashOpen] = useState(false);
+  if (wikis.length === 0 && trash === 0 && !trashOpen) return null;
+  return (
+    <NavGroup title="Wikis">
+      {wikis.map(({ space, name }) => (
+        <NavRow key={space.id} to={wikiSettingsPath(space.slug)} icon={<BookOutlined />} label={name} />
+      ))}
+      {trash > 0 && (
+        <button type="button" className="settings-nav-row settings-nav-row--button" data-row-focus onClick={() => setTrashOpen(true)}>
+          <span className="settings-nav-icon">
+            <DeleteOutlined />
+          </span>
+          <span className="settings-nav-label">{WIKI_TRASH_PAGE_TITLE}</span>
+          <span className="settings-nav-meta">{trash}</span>
+        </button>
+      )}
+      {trashOpen && <WikiTrashDialog onClose={() => setTrashOpen(false)} />}
+    </NavGroup>
   );
 }
 

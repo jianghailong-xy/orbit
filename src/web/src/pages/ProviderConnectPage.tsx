@@ -3,7 +3,9 @@ import { Link, Navigate, useLocation, useNavigate, useParams } from 'react-route
 import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query';
 import { DeleteOutlined, PlusOutlined } from '@ant-design/icons';
 import { api } from '../api';
-import { presetModelsQuery, providersQuery, type PresetCatalogEntry } from '../lib/queries';
+import { presetModelsQuery, providersQuery, workspacesQuery, type PresetCatalogEntry } from '../lib/queries';
+import { keyFixPrompt, keyFixTarget, setKeyFixHandoff } from '../lib/keyFixPrompt';
+import { settingsReturnPath } from '../lib/settingsReturn';
 import {
   AgentProvider,
   ENGINE_CLI_NAMES,
@@ -199,7 +201,8 @@ export function ProviderConnectPage() {
     presetSlug ? rows.filter((p) => p.presetSlug && vendorOf(p.presetSlug) === vendorOf(presetSlug) && p.id !== selfId) : [];
 
   if (id) {
-    const row = rows.find((p) => p.id === id);
+    // By id from the keys list, or by slug from a picker, whose rows carry no id (keySettingsHref).
+    const row = rows.find((p) => p.id === id) ?? rows.find((p) => p.slug === id);
     if (!row) {
       return (
         <div className="provider-form">
@@ -355,6 +358,9 @@ function ProviderForm({
   // the owner says so. Any edit that clears `probeError` clears this with it.
   const [probeAccepted, setProbeAccepted] = useState(false);
   const keyAccepted = probeAccepted && probeError !== null;
+  // A test that failed in a way an agent may be able to fix: not another region's key (Switch to …), not a
+  // key the vendor itself refused, not a key accepted whose model was busy.
+  const testFailed = !probing && !!probeError && !probeRefused && !keyAccepted && !probeRegion;
   // Why the server refused the save — a key in use on an engine its new endpoint can't serve among the
   // reasons (PROVIDER_DIALECT_IN_USE) — shown above the buttons, as the server worded it.
   const [saveError, setSaveError] = useState<string | null>(null);
@@ -369,14 +375,21 @@ function ProviderForm({
   const cursor = runtime === 'cursor';
   // What uses a saved DeepSeek key on each engine, beside each in Works with.
   const usage = useQuery({ ...keyUsageQuery(editing?.id ?? ''), enabled: !!editing && harness });
+  // A list that is the key's own and holds no model (docs/mocks/provider-key-no-models): saving it is
+  // allowed, and the step says what that means — and, for a saved key, who it stops.
+  const noOwnModels = !maintained && !cursor && !harness && !models.some((m) => m.value.trim());
+  const noModelsUsage = useQuery({ ...keyUsageQuery(editing?.id ?? ''), enabled: !!editing && noOwnModels });
 
   // What Save has to carry: a key that came back from Reveal is the one already stored, so only a
   // typed change is a new key — and only a new key is worth probing.
   const newKey = apiKey.trim() && apiKey !== storedKey ? apiKey.trim() : '';
 
+  // `fix`: Fix with an agent (docs/mocks/provider-connect-fix-with-agent) — the key the test failed is saved
+  // turned off, and a New Session opens with a message about it for the owner to review and send.
   const saveMut = useMutation({
     onMutate: () => setSaveError(null),
-    mutationFn: () => {
+    mutationFn: (vars: { fix?: boolean } | void) => {
+      const on = vars?.fix ? false : enabled;
       // Keep only complete model rows; carry contextWindow only when set.
       const modelPayload = models
         .filter((m) => m.value.trim() && m.label.trim())
@@ -409,7 +422,7 @@ function ProviderForm({
             ...catalogue,
             // Who owns the list from here on; the vendor identity is fixed at creation.
             followsPreset: follows,
-            enabled,
+            enabled: on,
             // Omit the key to keep the stored one; send it only when a new one was typed.
             ...(newKey ? { apiKey: newKey } : {}),
           },
@@ -426,11 +439,11 @@ function ProviderForm({
           apiKey: newKey,
           ...catalogue,
           ...(preset ? { presetSlug: preset.slug, followsPreset: follows } : {}),
-          enabled,
+          enabled: on,
         },
       });
     },
-    onSuccess: (saved) => {
+    onSuccess: async (saved, vars) => {
       // Both this list and the de-sensitized ['providers'] catalog the pickers read
       // must refresh on any change.
       void qc.invalidateQueries({ queryKey: PROVIDERS_LIST_KEY });
@@ -442,6 +455,29 @@ function ProviderForm({
         void api(`${PROVIDERS_BASE}/${id}/key-check`, { method: 'POST' })
           .catch(() => undefined)
           .finally(() => void qc.invalidateQueries({ queryKey: PROVIDERS_LIST_KEY }));
+      }
+      if (vars?.fix) {
+        const row = saved as Partial<ProviderRow> | undefined;
+        const presetSlug = preset?.slug ?? editing?.presetSlug ?? null;
+        setKeyFixHandoff({
+          label: label.trim(),
+          text: keyFixPrompt(
+            {
+              label: label.trim(),
+              slug: row?.slug ?? editing?.slug ?? '',
+              kind: presetSlug ? `${vendorName(vendorOf(presetSlug))} key` : 'custom endpoint',
+              runtime,
+              baseUrl,
+              model: probeModel || undefined,
+              error: probeError ?? '',
+              savedOff: true,
+            },
+            [newKey, apiKey],
+          ),
+        });
+        const workspaces = await qc.fetchQuery(workspacesQuery()).catch(() => undefined);
+        navigate(keyFixTarget(settingsReturnPath(), workspaces));
+        return;
       }
       message.success(editing ? 'Provider updated' : 'Provider created');
       navigate(vendorPage);
@@ -563,6 +599,37 @@ function ProviderForm({
     }
     await connect();
   };
+
+  /**
+   * Test and enable (docs/mocks/provider-connect-fix-with-agent ⑤): a key that is off — saved so by Fix with
+   * an agent, or turned off by hand — is tested by the server with the key it holds, and turned on only if
+   * that passes. A failure shows in the same panel as a failed connect.
+   */
+  const testAndEnable = async () => {
+    if (!editing) return;
+    setProbeAccepted(false);
+    setProbeError(null);
+    setProbeRefused(false);
+    setProbeRegion(null);
+    setProbing(true);
+    try {
+      const r = await api<{ ok: boolean; message: string }>(`${PROVIDERS_BASE}/${editing.id}/test`, { method: 'POST' });
+      if (!r.ok) {
+        setProbeError(r.message);
+        return;
+      }
+      await api(`${PROVIDERS_BASE}/${editing.id}`, { method: 'PATCH', body: { enabled: true } });
+      void qc.invalidateQueries({ queryKey: PROVIDERS_LIST_KEY });
+      void qc.invalidateQueries({ queryKey: providersQuery().queryKey });
+      setEnabled(true);
+      message.success(`${editing.label} is on`);
+    } catch (e) {
+      setProbeError((e as Error).message || 'Could not test the key');
+    } finally {
+      setProbing(false);
+    }
+  };
+  const offKey = !!editing && !editing.enabled && !enabled;
 
   /** Delete the key, once asked what that does to whatever uses it. */
   const deleteKey = () =>
@@ -1020,9 +1087,19 @@ function ProviderForm({
                     <span className="pf-sum-list">
                       {models.length
                         ? models.map((m) => m.label || m.value).join(' · ')
-                        : 'No models yet — the picker will have nothing to offer.'}
+                        : 'No models configured'}
                     </span>
                     <a onClick={() => setModelsOpen(true)}>Edit</a>
+                  </div>
+                )}
+                {noOwnModels && (
+                  <div className="pf-no-models" role="status">
+                    ⚠ No models configured. You can save this key, but no session can start on it until you add one.
+                    {noModelsUsage.data && keyInUse(noModelsUsage.data) && (
+                      <div className="pf-no-models-use">
+                        <KeyUse use={noModelsUsage.data} separator=" and " idle="" /> use this key. Their next turn won't start.
+                      </div>
+                    )}
                   </div>
                 )}
                 {/* The way back for a row saved while editing the list was still on offer: its
@@ -1063,6 +1140,24 @@ function ProviderForm({
         </div>
       )}
 
+      {testFailed && (
+        // One panel, one button (board ①): the agent is the way forward; saving without it is a link.
+        <div className="provider-test-failed" role="alert">
+          <b>Connection test failed</b>
+          <div className="provider-test-failed-error">{probeError}</div>
+          {plan && !onPlan && <div className="provider-test-failed-hint">A {plan.label} key needs Key type: {plan.label}.</div>}
+          <div className="provider-test-failed-actions">
+            <Button variant="primary" loading={saveMut.isPending && saveMut.variables?.fix} onClick={() => saveMut.mutate({ fix: true })}>
+              Fix with an agent
+            </Button>
+            <button type="button" className="provider-test-failed-save" disabled={saveMut.isPending} onClick={() => saveMut.mutate()}>
+              Save anyway
+            </button>
+          </div>
+          <div className="provider-test-failed-help">Saves this key as disabled and prepares a message for you to review and send.</div>
+        </div>
+      )}
+
       <div className="provider-actions">
         <span className="provider-actions-start">
           {editing && (
@@ -1079,10 +1174,10 @@ function ProviderForm({
                 <span style={{ color: 'var(--text-3)' }}>{probeError}</span>
               </>
             ) : (
-              probeError
+              !testFailed && probeError
             )}
             {/* A plan's key is refused on the pay-as-you-go endpoint with the same 401 as a wrong one. */}
-            {!probing && probeError && !probeRegion && plan && !onPlan && (
+            {!probing && probeError && !probeRegion && !testFailed && plan && !onPlan && (
               <span style={{ color: 'var(--text-3)' }}> · A {plan.label} key needs Key type: {plan.label}.</span>
             )}
           </span>
@@ -1098,19 +1193,16 @@ function ProviderForm({
             >
               Switch to {probeRegion.label}
             </Button>
-          ) : (
-            probeError &&
-            !probeRefused &&
-            !keyAccepted && (
-              <Button loading={saveMut.isPending} onClick={() => saveMut.mutate()}>
-                Save anyway
-              </Button>
-            )
-          )}
+          ) : null}
           <Button onClick={() => navigate(editing ? vendorPage : '/settings/providers')}>Cancel</Button>
+          {offKey && !signInPlan && (
+            <Button variant="primary" loading={probing} disabled={saveMut.isPending} onClick={() => void testAndEnable()}>
+              Test and enable
+            </Button>
+          )}
           {!signInPlan && (
             <Button
-              variant="primary"
+              variant={offKey ? undefined : 'primary'}
               disabled={!canSave}
               loading={probing || saveMut.isPending}
               // The key has been checked already: saving it needs no second probe.

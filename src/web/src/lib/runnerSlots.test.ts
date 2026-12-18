@@ -162,6 +162,9 @@ describe('why a queued session has not started', () => {
     expect(queuedTitle({ queuedReason: 'tree_at_capacity' })).toBe('Run full');
     expect(queuedTitle({ queuedReason: 'batch_at_capacity' })).toBe('Batch full');
     expect(queuedTitle({ queuedReason: 'runner_offline' })).toBe('Runner offline');
+    expect(queuedTitle({ queuedReason: 'runner_offline' }, 'Waking up…')).toBe('Waking up…');
+    expect(queuedLabel({ queuedReason: 'runner_offline' }, 'Waking up…')).toBe('Waking up…');
+    expect(queuedLabel({ queuedReason: 'runner_at_capacity' }, 'Waking up…')).toBe('Runner full');
     expect(queuedTitle({ queuedReason: 'worktree_op_pending' })).toBe(
       'Waiting for a git operation',
     );

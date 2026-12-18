@@ -118,6 +118,8 @@ async function account(db: PrismaClient, ownerId: string, label: string): Promis
       runtime: 'claude',
       baseUrl: 'https://api.anthropic.com',
       apiKeyEnc: encryptSecret(key),
+      // A key with no model of its own is refused at dispatch (docs/mocks/provider-key-no-models).
+      models: [{ value: 'claude-opus-4-7', label: 'Claude Opus 4.7' }],
       ownerId,
     },
   });

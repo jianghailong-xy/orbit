@@ -2784,6 +2784,27 @@ describe('runtime authentication help', () => {
     expect(html).not.toContain('opencode auth login');
   });
 
+  it("tells a session on Pi's own config that it has no key, not that a key was rejected", () => {
+    const html = renderToStaticMarkup(
+      <QueryClientProvider client={new QueryClient({ defaultOptions: { queries: { retry: false } } })}>
+        <AuthErrorCtx.Provider value={{ provider: 'pi', runtime: 'pi', runnerName: 'box', onUseApiKey: () => {} }}>
+          <Transcript
+            events={[
+              errorEvent(
+                1,
+                'Failed to authenticate: Pi has no API key for the selected model. Connect a model provider key for Pi in Orbit, or configure ~/.pi/agent on this runner.',
+              ),
+            ]}
+          />
+        </AuthErrorCtx.Provider>
+      </QueryClientProvider>,
+    );
+    expect(html).toContain('Pi has no API key on “box”');
+    expect(html).toContain('Use an API key');
+    expect(html).not.toContain('was rejected');
+    expect(html).not.toContain('Provider authentication failed');
+  });
+
   it('names the rejected key by its vendor and its own name, never its slug (board 8)', () => {
     const html = renderToStaticMarkup(
       <QueryClientProvider client={new QueryClient({ defaultOptions: { queries: { retry: false } } })}>
