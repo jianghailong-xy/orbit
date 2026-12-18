@@ -4,7 +4,7 @@ import { act } from 'react';
 import { createRoot, type Root } from 'react-dom/client';
 import { QueryClient, QueryClientProvider } from '@tanstack/react-query';
 import { BrowserRouter } from 'react-router-dom';
-import { ENGINE_CLI_NAMES } from '@orbit/shared';
+import { ENGINE_CLI_NAMES, IOS_APP_STORE_URL, type LatestClientsResponse } from '@orbit/shared';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import { App } from './App';
 import { BootGate } from './components/BootGate';
@@ -34,6 +34,38 @@ vi.mock('./components/AppShell', async () => {
 
 const HEADLINE = 'Every machine. Many agents. One project.';
 
+const CLIENTS_PAYLOAD: LatestClientsResponse = {
+  source: 'manifest',
+  ios: { appStoreUrl: IOS_APP_STORE_URL, minOs: 'iOS 17+' },
+  stable: {
+    version: '0.4.2',
+    tag: 'v0.4.2',
+    publishedAt: '2026-12-18T00:00:00Z',
+    macos: {
+      version: '0.4.2',
+      tag: 'v0.4.2',
+      url: 'https://dl.orbitd.io/macos/v0.4.2/Orbitd-v0.4.2-arm64.dmg',
+      filename: 'Orbitd-v0.4.2-arm64.dmg',
+      minOs: 'macOS 14+',
+    },
+    android: {
+      version: '0.4.2',
+      tag: 'v0.4.2',
+      url: 'https://dl.orbitd.io/android/v0.4.2/orbit-android-0.4.2.apk',
+      filename: 'orbit-android-0.4.2.apk',
+      minOs: 'Android 10+',
+    },
+  },
+};
+
+const originalUserAgent = navigator.userAgent;
+const originalMaxTouchPoints = navigator.maxTouchPoints;
+
+function setUserAgent(userAgent: string, maxTouchPoints = 0): void {
+  Object.defineProperty(window.navigator, 'userAgent', { value: userAgent, configurable: true });
+  Object.defineProperty(window.navigator, 'maxTouchPoints', { value: maxTouchPoints, configurable: true });
+}
+
 let container: HTMLDivElement;
 let root: Root | null = null;
 let requests: string[] = [];
@@ -54,7 +86,9 @@ beforeEach(() => {
             ? [200, { password: true, google: false, googleSignup: false }]
             : url === '/api/users/me'
               ? [200, { id: 'u1', email: 'ada@example.com', name: 'Ada', createdAt: '', preferences: {} }]
-              : [200, []];
+              : url === '/api/clients/latest'
+                ? [200, CLIENTS_PAYLOAD]
+                : [200, []];
       return new Response(JSON.stringify(answer[1]), {
         status: answer[0],
         headers: { 'content-type': 'application/json' },
@@ -77,6 +111,7 @@ beforeEach(() => {
 afterEach(async () => {
   await unmount();
   vi.unstubAllGlobals();
+  setUserAgent(originalUserAgent, originalMaxTouchPoints);
   localStorage.clear();
   window.history.replaceState(null, '', '/');
 });
@@ -151,20 +186,109 @@ describe('the root of Orbit\'s hosted service, signed out', () => {
     await visit('/');
 
     expect(hrefOf('Sign in')).toEqual(['/login']);
-    expect(hrefOf('Get started')).toEqual(['/login', '/login', '/login']);
+    expect(hrefOf('Get started')).toEqual(['/login']);
+    expect(hrefOf('Start on the web')).toEqual(['/login', '/login']);
     expect(hrefOf('Docs')).toEqual(['/help', '/help']);
     expect(hrefOf('Download')).toEqual(['/download', '/download']);
-    expect(hrefOf('macOS, iPhone and Android')).toEqual(['/download']);
+    expect(hrefOf('Download apps')).toEqual(['/download']);
     expect(hrefOf('Privacy')).toEqual(['/privacy']);
     expect(hrefOf('GitHub')).toEqual(Array(2).fill('https://github.com/jianghailong-xy/orbit'));
     expect(hrefOf('Self-host')).toEqual([]);
   });
 
-  it('names every engine the product runs, by the product\'s names, and says nine because there are nine', async () => {
+  it('adapts the hero CTA for macOS and lazily loads phone QR codes when opening the popover', async () => {
+    setUserAgent('Mozilla/5.0 (Macintosh; Intel Mac OS X 10_15_7) AppleWebKit/605.1.15');
     await visit('/');
 
-    const named = [...container.querySelectorAll('.home-engines b')].map((b) => b.textContent);
+    expect(requests).toEqual([]);
+    expect(hrefOf('Start on the web')).toEqual(['/login', '/login']);
+    expect(hrefOf('Download for Mac')).toEqual(['/download', '/download']);
+
+    const trigger = [...container.querySelectorAll('.home-cta button')].find((b) =>
+      b.textContent?.includes('iPhone & Android'),
+    ) as HTMLButtonElement | undefined;
+    expect(trigger).toBeTruthy();
+
+    await act(async () => {
+      trigger!.click();
+    });
+    for (let i = 0; i < 4; i += 1) {
+      await act(async () => {
+        await new Promise((resolve) => setTimeout(resolve, 0));
+      });
+    }
+
+    expect(requests).toEqual(['/api/clients/latest']);
+    const dialog = container.querySelector('[role="dialog"]');
+    expect(dialog).not.toBeNull();
+    expect(dialog!.querySelectorAll('.home-qr-svg')).toHaveLength(2);
+    expect(dialog!.textContent).toContain('Stable · v0.4.2');
+    expect(dialog!.querySelector('a[href="/download"]')?.textContent).toContain('All downloads & SHA-256');
+    // After lazy fetch resolves, the Download for Mac pill points directly at the signed DMG.
+    expect(hrefOf('Download for Mac')).toEqual([
+      'https://dl.orbitd.io/macos/v0.4.2/Orbitd-v0.4.2-arm64.dmg',
+      'https://dl.orbitd.io/macos/v0.4.2/Orbitd-v0.4.2-arm64.dmg',
+    ]);
+
+    await act(async () => {
+      document.dispatchEvent(new KeyboardEvent('keydown', { key: 'Escape' }));
+    });
+    expect(container.querySelector('[role="dialog"]')).toBeNull();
+  });
+
+  it('offers Mobile & Mac apps popover on Linux and Windows desktops without claiming a desktop installer', async () => {
+    setUserAgent('Mozilla/5.0 (X11; Linux x86_64) AppleWebKit/537.36');
+    await visit('/');
+
+    expect(requests).toEqual([]);
+    expect(hrefOf('Download for Mac')).toEqual([]);
+
+    const trigger = [...container.querySelectorAll('.home-cta button')].find((b) =>
+      b.textContent?.includes('Mobile & Mac apps'),
+    ) as HTMLButtonElement | undefined;
+    expect(trigger).toBeTruthy();
+
+    await act(async () => {
+      trigger!.click();
+    });
+    for (let i = 0; i < 4; i += 1) {
+      await act(async () => {
+        await new Promise((resolve) => setTimeout(resolve, 0));
+      });
+    }
+
+    const dialog = container.querySelector('[role="dialog"]');
+    expect(dialog).not.toBeNull();
+    expect(dialog!.querySelectorAll('.home-qr-svg')).toHaveLength(2);
+    expect(dialog!.textContent).toContain('Orbit for Mac');
+  });
+
+  it('shows a direct App Store link on iPhone/iPad and a direct APK button on Android with no QR popover', async () => {
+    setUserAgent('Mozilla/5.0 (iPhone; CPU iPhone OS 17_5 like Mac OS X) AppleWebKit/605.1.15', 5);
+    await visit('/');
+
+    expect(requests).toEqual([]);
+    expect(hrefOf('App Store')).toEqual([IOS_APP_STORE_URL, IOS_APP_STORE_URL]);
+    expect(hrefOf('Mac and Android')).toEqual(['/download']);
+    expect(container.querySelector('.home-cta button')).toBeNull();
+
+    setUserAgent('Mozilla/5.0 (Linux; Android 14; Pixel 8) AppleWebKit/537.36', 5);
+    await visit('/');
+
+    expect(requests).toEqual([]);
+    expect(hrefOf('Download APK')).toEqual(['/download', '/download']);
+    expect(hrefOf('Mac, iPhone & iPad')).toEqual(['/download']);
+    expect(container.querySelector('.home-cta button')).toBeNull();
+  });
+
+  it('names every engine the product runs, by the product\'s names, with its mark, and says nine because there are nine', async () => {
+    await visit('/');
+
+    const items = [...container.querySelectorAll('.home-engines .home-engine')];
+    const named = items.map((item) => item.querySelector('b')?.textContent);
     expect(named).toEqual(Object.values(ENGINE_CLI_NAMES));
+    // Every engine badge carries the product's own tile mark beside its name.
+    expect(items.every((item) => item.querySelector('.home-engine-mark[aria-hidden="true"] .provider-tile'))).toBe(true);
     // The copy counts them in words ("Nine engines", "and six more"): a tenth engine has to change those too.
     expect(named).toHaveLength(9);
     expect(container.textContent).toContain('Nine engines, chosen per session.');

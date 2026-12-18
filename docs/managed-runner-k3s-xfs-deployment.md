@@ -20,7 +20,7 @@ What that gives each account, and what the environment admits together:
 
 | | Per runner | Environment budget |
 | --- | --- | --- |
-| Data volume | 100 GiB, thin XFS PVC | 9 TiB usable, 1 TiB headroom |
+| Data volume | 128 GiB per core of its size, at least 100 GiB (256 GiB at the default 2 CPU); thin XFS PVC; 100 GiB until 2026-12-18 ([below](#cloud-runner-volumes-follow-cpu-2026-12-18)) | 9 TiB usable, 1 TiB headroom |
 | Waking compute | requests 250m CPU / 1 GiB, limits 2 CPU / 4 GiB; 1 GiB `/tmp` | 4 CPU / 16 GiB / 24 GiB ephemeral, 24 Pods, 24 attachments |
 | Users awake at once | 1 | `maxActiveUsers` 32 |
 
@@ -642,6 +642,19 @@ by the API server, logged, and the runner starts on the volume it has.
 Both objects' `kubectl.kubernetes.io/last-applied-configuration` annotations still describe them as they were, so a
 `kubectl apply` of an older copy of either would undo the change: apply this repository's
 `deploy/managed-runner/storage/storageclass.template.json`, which has `allowVolumeExpansion: true`.
+
+**Checked live 2026-12-18** on a test account's runner (claim `mr-data-01a1e2e5-df3f-…`, one PV throughout), its size set
+by the owner in Admin → Users:
+
+| Size | When it took effect | Claim and PV | `df -h /home/orbit` |
+| --- | --- | --- | --- |
+| 1 core, set while asleep | its next wake, 13:04Z: the claim raised to 128Gi before the Pod was made, ceph-csi grew the image, the node plugin grew XFS at mount | 128Gi | `128G` |
+| 2 cores, set while idle | drained and woken at once as the next generation, 14:15Z | 256Gi | `256G`, a file written at 1 core intact |
+| 1 core again | the next generation, 14:23Z, with 1 CPU; no patch, the reservation's `grownAt` unchanged | 256Gi | `256G` |
+
+The first start after the wake at 1 core exited 1. That was not the growth (the filesystem had been grown 3 s before the
+container started), but a home moved aside on 12-14 that took `.orbit-tmp` with it, on a start without `init-volume`;
+the manager's own fallback cleared `volumeInitializedAt`, and the next generation came up 40 s later.
 
 ## Incident 2026-12-02: a k3s restart under a new host name
 
