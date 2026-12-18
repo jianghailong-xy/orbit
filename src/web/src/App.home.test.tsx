@@ -157,7 +157,7 @@ describe('the root of Orbit\'s hosted service, signed out', () => {
     expect(hrefOf('macOS, iPhone and Android')).toEqual(['/download']);
     expect(hrefOf('Privacy')).toEqual(['/privacy']);
     expect(hrefOf('GitHub')).toEqual(Array(2).fill('https://github.com/jianghailong-xy/orbit'));
-    expect(hrefOf('Self-host')).toEqual(Array(2).fill('https://github.com/jianghailong-xy/orbit#quick-start'));
+    expect(hrefOf('Self-host')).toEqual([]);
   });
 
   it('names every engine the product runs, by the product\'s names, and says nine because there are nine', async () => {
