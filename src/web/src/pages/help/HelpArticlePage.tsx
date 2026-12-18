@@ -1,13 +1,13 @@
 import { Link, Navigate, useParams } from 'react-router-dom';
 import { useQuery } from '@tanstack/react-query';
 import { HELP_CATEGORIES } from '@orbit/shared';
+import { AskTheGuideAbout } from '../../components/GuidePanel';
 import { HelpMarkdown } from '../../components/help/HelpMarkdown';
 import { Spinner } from '../../components/ui/Spinner';
 import { articleMeta, forPlatform, tableOfContents } from '../../lib/help/helpContent';
 import { useHelpVote } from '../../lib/help/helpFeedback';
 import { useHelpLanguage } from '../../lib/help/helpLanguage';
 import { helpArticlePath, helpArticleQuery } from '../../lib/help/helpQueries';
-import { openGuide } from '../../lib/guide/openGuide';
 import { useHelpAccount } from '../../lib/help/useHelpAccount';
 import { useDocumentTitle } from './useDocumentTitle';
 
@@ -65,15 +65,8 @@ export function HelpArticlePage() {
             No
           </button>
         </div>
-        {signedIn && (
-          /* Every article ends by handing the reader to the guide, which opens holding the article (board 04 ④ ④). */
-          <div className="help-ask-guide">
-            <span>Still not sure what to do?</span>
-            <button type="button" className="help-ask-guide-button" onClick={() => openGuide({ article: a.slug })}>
-              ✦ Ask the guide about this
-            </button>
-          </div>
-        )}
+        {/* Signed in, every article ends by handing the reader to the guide, holding the article (board 04 ④ ④). */}
+        {signedIn && <AskTheGuideAbout slug={a.slug} />}
       </article>
       {toc.length > 0 && (
         <aside className="help-toc" aria-label="On this page">

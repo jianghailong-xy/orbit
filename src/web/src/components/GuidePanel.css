@@ -1,35 +1,11 @@
-/* The guide's own panel (board docs/mocks/guide-in-ask/04 ④): a 380px column at the window's right, docking in the
-   same right-hand slot as the help drawer (HelpDrawer.css), so it narrows the page rather than lying over it. */
-.guide-panel {
-  flex: none;
-  display: flex;
-  flex-direction: column;
-  width: 380px;
-  height: var(--app-vh, 100vh);
-  box-sizing: border-box;
-  border-left: 1px solid var(--border-subtle);
-  background: var(--bg-raised, var(--bg-base));
-  color: var(--text-1);
-}
-.guide-panel-head {
-  flex: none;
-  display: flex;
-  align-items: center;
-  gap: 6px;
-  height: 52px;
-  padding: 0 12px 0 16px;
-  border-bottom: 1px solid var(--border-subtle);
-}
+/* The guide's own panel (board docs/mocks/guide-in-ask/04 ④). Its frame is the help drawer's (HelpDrawer.css): the
+   same column, header, icons and foot; what is here is the guide's own. */
 .guide-panel-title {
-  flex: 1;
   display: flex;
   align-items: center;
   gap: 7px;
-  margin: 0;
-  font-size: 14px;
-  font-weight: 600;
 }
-/* The guide's mark (board 04 ⑤): ✦ on the purple-to-blue gradient. */
+/* The guide's mark: ✦ on the purple-to-blue square. */
 .guide-mark {
   display: inline-grid;
   place-items: center;
@@ -39,78 +15,44 @@
   background: linear-gradient(135deg, #7b61ff, #3370ff);
   color: #fff;
   font-size: 12px;
-}
-.guide-panel-icon {
-  display: inline-flex;
-  align-items: center;
-  justify-content: center;
-  width: 28px;
-  height: 28px;
-  padding: 0;
-  border: 0;
-  border-radius: 6px;
-  background: transparent;
-  color: var(--text-3);
-  font-size: 13px;
-  cursor: pointer;
-}
-.guide-panel-icon:hover,
-.guide-panel-icon[aria-pressed='true'] {
-  background: var(--bg-hover);
-  color: var(--text-1);
-}
-.guide-panel-icon:focus-visible {
-  outline: 2px solid var(--brand);
-  outline-offset: -2px;
-}
-.guide-panel-body {
-  flex: 1;
-  min-height: 0;
-  display: flex;
-  flex-direction: column;
-}
-/* The board's hello is prose, left-aligned, not the help center's centred hero. */
-.guide-panel .help-ask-hero {
-  align-items: flex-start;
-  padding: 20px 8px 16px;
-  text-align: left;
-}
-.guide-history {
-  flex: 1;
-  min-height: 0;
-  overflow-y: auto;
-  padding: 8px;
+  font-weight: 400;
 }
 .guide-panel-foot {
-  flex: none;
+  color: var(--text-2);
+}
+.guide-history-list {
+  margin-top: 0;
+}
+
+/* An article's last line: Still not sure what to do? and the guide's pill (board 04 ④ ④). */
+.guide-handoff {
   display: flex;
   align-items: center;
   justify-content: space-between;
   gap: 8px;
-  padding: 10px 16px;
+  margin-top: 14px;
+  padding-top: 10px;
   border-top: 1px solid var(--border-subtle);
   font-size: 12.5px;
   color: var(--text-2);
 }
-.guide-panel-foot-link {
-  border: 0;
-  padding: 0;
-  background: none;
-  color: var(--brand);
+.guide-pill {
+  display: inline-flex;
+  flex: none;
+  align-items: center;
+  height: 28px;
+  padding: 0 11px;
+  border: 1px solid var(--guide-border);
+  border-radius: 6px;
+  background: var(--guide-tint);
+  color: var(--guide-strong);
   font: inherit;
   cursor: pointer;
 }
-.guide-panel-foot-link:hover {
-  text-decoration: underline;
+.guide-pill:hover {
+  background: var(--guide-tint-hover);
 }
-
-/* A phone has no room for a column: the panel lies over the page, the full width (as the help drawer does). */
-@media (max-width: 767.98px) {
-  .guide-panel {
-    --side-panel-position: fixed;
-    --side-panel-inset: 0;
-    --side-panel-z: 1000;
-    width: auto;
-    border-left: 0;
-  }
+.guide-pill:focus-visible {
+  outline: 2px solid var(--guide);
+  outline-offset: 1px;
 }

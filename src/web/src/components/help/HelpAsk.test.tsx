@@ -332,7 +332,7 @@ describe('Still stuck (board 02 ② right frame, side note 5)', () => {
   it('offers the three ways out, in the board\'s words', async () => {
     await answeredNo();
     expect(stuckCard()!.textContent).toContain('Still stuck?');
-    expect(stuckCard()!.textContent).toContain("Say what's still wrong and the agent tries again, or hand it to a person.");
+    expect(stuckCard()!.textContent).toContain("Say what's still wrong and the guide tries again, or hand it to a person.");
     expect(row('retry')!.textContent).toContain("Tell it what's still wrong");
     expect(row('admin')!.textContent).toContain('Ask your admin');
     expect(row('admin')!.textContent).toContain('Alex Li · sends this chat as a task');

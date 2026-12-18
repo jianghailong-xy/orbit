@@ -13,6 +13,7 @@ import { helpArticleQuery, helpIndexQuery, helpSearchQuery } from '../../lib/hel
 import { useHelpAccount } from '../../lib/help/useHelpAccount';
 import { useVisibleHelpErrors } from '../../lib/help/useVisibleHelpErrors';
 import { Spinner } from '../ui/Spinner';
+import { AskTheGuideAbout } from '../GuidePanel';
 import { HelpMarkdown } from './HelpMarkdown';
 
 /** How long typing has to pause before the search is sent. */
@@ -163,7 +164,7 @@ function SearchResults({ query }: { query: string }) {
         </ul>
       )}
       <button type="button" className="help-art help-ask-row" data-help-ask onClick={() => guide.openGuide({ query })}>
-        <span className="help-art-icon brand" aria-hidden>
+        <span className="help-art-icon guide" aria-hidden>
           ✦
         </span>
         <span className="help-art-text">
@@ -175,10 +176,8 @@ function SearchResults({ query }: { query: string }) {
   );
 }
 
-/** One article read in the drawer: breadcrumb, title, read time and date, the body, Did this help? and Ask the guide. */
+/** One article read in the drawer: breadcrumb, title, read time and date, the body, Did this help? and the guide. */
 function DrawerArticle({ slug }: { slug: string }) {
-  const help = useHelpDrawer();
-  const guide = useGuide();
   const { language } = useHelpLanguage();
   const article = useQuery(helpArticleQuery(slug, language));
   const { links } = useHelpAccount();
@@ -212,10 +211,8 @@ function DrawerArticle({ slug }: { slug: string }) {
         <button type="button" className="help-helpful-button" data-answer="no" aria-pressed={vote === 'no'} onClick={() => choose('no')}>
           No
         </button>
-        <button type="button" className="help-drawer-link help-ask-instead" onClick={() => guide.openGuide({ article: slug })}>
-          ✦ Ask the guide about this
-        </button>
       </div>
+      <AskTheGuideAbout slug={slug} />
     </article>
   );
 }
