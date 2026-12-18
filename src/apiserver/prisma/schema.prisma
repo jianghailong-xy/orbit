@@ -2443,6 +2443,11 @@ model Session {
   // sender's and the platform's own messages leave it alone. Null when the owner never has. The share sheet
   // orders a workspace's sessions by it.
   ownerLastSentAt      DateTime? @map("owner_last_sent_at")
+  // Which client a person opened this conversation from (migration 2313, sessions/turn-sender-client.ts): web, ios,
+  // macos or android for the app (with no acting session), feishu for Feishu; null for a token, a session on the
+  // owner's behalf and every door Orbit opens on its own. Until the session first runs, it puts the session first in
+  // its runner's queue (personWaitingSql); an app's opening on a full runner starts over the limit.
+  openingSenderClient  String?   @map("opening_sender_client")
   // A free-model trial session (migration 2144, POST /sessions `freeTrial`): OpenCode's built-in provider on a pinned
   // free model (OPENCODE_FREE_MODELS), opened by an owner with no real model. Clients label it "<model> · Free trial".
   freeTrial            Boolean   @default(false) @map("free_trial")

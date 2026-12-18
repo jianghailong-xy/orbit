@@ -129,37 +129,7 @@
   padding: 64px 0 0;
 }
 
-.home-release {
-  display: inline-flex;
-  align-items: center;
-  gap: 8px;
-  height: 28px;
-  padding: 0 12px 0 10px;
-  border: 1px solid var(--border-subtle);
-  border-radius: 999px;
-  background: var(--bg-subtle);
-  font-size: 12.5px;
-}
-
-.home-release,
-.home-release:hover {
-  color: var(--text-2);
-}
-
-.home-release i {
-  width: 6px;
-  height: 6px;
-  border-radius: 50%;
-  background: var(--success-solid);
-}
-
-.home-release b {
-  font-weight: 500;
-  color: var(--text-1);
-}
-
 .home-hero h1 {
-  margin-top: 22px;
   font-size: 58px;
   line-height: 1.04;
   font-weight: 560;
@@ -704,6 +674,34 @@
   color: var(--text-3);
   font-size: 12.5px;
   text-align: center;
+}
+
+/* ---- The pinned hero: the tabs, the window and its caption stay below the nav while the page scrolls one
+   stretch per scene (HomePage picks the scene from the scroll). The track is the stage plus those stretches. ---- */
+.home-pin {
+  --home-stage: calc(var(--app-vh) - 60px);
+  height: calc(var(--home-stage) + var(--home-scenes) * var(--app-vh) * 0.75);
+  margin-top: 28px;
+}
+
+.home-pin-stage {
+  position: sticky;
+  top: 60px;
+  display: flex;
+  flex-direction: column;
+  justify-content: center;
+  height: var(--home-stage);
+  padding: 12px 0 16px;
+}
+
+.home-pin .home-scenes {
+  margin-top: 0;
+}
+
+/* The window gives up height before anything else when the screen is short; what it cannot show, it pans to. */
+.home-pin .home-window {
+  flex: 0 1 auto;
+  min-height: 0;
 }
 
 .home-engines {
@@ -1361,5 +1359,120 @@
 
   .home-footer nav {
     margin-left: 0;
+  }
+}
+
+/* ---- Scroll motion: the page answers the reader's scrolling. Every rule that moves something sits behind
+   prefers-reduced-motion, and nothing is hidden until HomePage has an observer to bring it back. ---- */
+
+/* The nav stays on top. At the very top it is the page; once the page moves under it, it turns to frosted glass. */
+.home-bar {
+  position: sticky;
+  top: 0;
+  z-index: 10;
+  border-bottom: 1px solid transparent;
+  transition:
+    background-color 0.3s ease,
+    border-color 0.3s ease;
+}
+
+.home-bar--scrolled {
+  border-bottom-color: var(--border-subtle);
+  background: color-mix(in srgb, var(--bg-base) 72%, transparent);
+  -webkit-backdrop-filter: saturate(180%) blur(20px);
+  backdrop-filter: saturate(180%) blur(20px);
+}
+
+@media (prefers-reduced-motion: no-preference) {
+  .home-page {
+    scroll-behavior: smooth;
+  }
+
+  /* The hero comes up line by line on arrival. */
+  .home-hero > :not(.home-pin) {
+    animation: home-rise 0.9s cubic-bezier(0.2, 0.7, 0.2, 1) both;
+  }
+
+  .home-hero > :nth-child(2):not(.home-pin) {
+    animation-delay: 0.06s;
+  }
+
+  .home-hero > :nth-child(3):not(.home-pin) {
+    animation-delay: 0.12s;
+  }
+
+  .home-hero > :nth-child(n + 4):not(.home-pin) {
+    animation-delay: 0.18s;
+  }
+
+  /* A scene that the scroll brings in fades up in place of the last. */
+  .home-window > * {
+    animation: home-rise 0.5s cubic-bezier(0.2, 0.7, 0.2, 1) both;
+  }
+
+  /* Each block of a section waits below its place and rises into it when it scrolls into view. */
+  .home-page--motion :is(.home-sec, .home-close) > * {
+    opacity: 0;
+    transform: translateY(32px);
+    transition:
+      opacity 0.9s cubic-bezier(0.2, 0.7, 0.2, 1),
+      transform 0.9s cubic-bezier(0.2, 0.7, 0.2, 1);
+  }
+
+  .home-page--motion :is(.home-sec, .home-close) > .home-in {
+    opacity: 1;
+    transform: none;
+  }
+
+  /* The short points under a section follow one after another. */
+  .home-page--motion .home-points > p {
+    opacity: 0;
+    transform: translateY(16px);
+    transition:
+      opacity 0.7s ease,
+      transform 0.7s cubic-bezier(0.2, 0.7, 0.2, 1);
+  }
+
+  .home-page--motion .home-points.home-in > p {
+    opacity: 1;
+    transform: none;
+  }
+
+  .home-page--motion .home-points.home-in > p:nth-child(2) {
+    transition-delay: 0.1s;
+  }
+
+  .home-page--motion .home-points.home-in > p:nth-child(3) {
+    transition-delay: 0.2s;
+  }
+
+  .home-page--motion .home-points.home-in > p:nth-child(4) {
+    transition-delay: 0.3s;
+  }
+}
+
+/* The app window in the hero leans back while it enters and lies flat once it is all in view, by when its
+   stage has stuck; tied to the scroll position itself. Browsers without scroll-driven animations show it flat. */
+@supports (animation-timeline: view()) {
+  @media (prefers-reduced-motion: no-preference) {
+    .home-window {
+      animation: home-window-settle linear both;
+      animation-timeline: view();
+      animation-range: entry 0% entry 100%;
+    }
+  }
+}
+
+@keyframes home-rise {
+  from {
+    opacity: 0;
+    transform: translateY(20px);
+  }
+}
+
+@keyframes home-window-settle {
+  from {
+    opacity: 0.5;
+    transform: perspective(1800px) rotateX(14deg) scale(0.92);
   }
 }

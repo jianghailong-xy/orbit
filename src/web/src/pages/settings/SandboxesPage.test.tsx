@@ -182,7 +182,7 @@ describe('Settings → Sandboxes: this month\'s usage', () => {
 
   it('says what each is doing and the session it works for, and offers Stop, which says it stops the core-hours', async () => {
     await mount();
-    expect(text(billOf(live).querySelector('.sandbox-account-facts'))).toMatch(/^Running · \dh \d+m left · for Fix the flaky migration test$/);
+    expect(text(billOf(live).querySelector('.sandbox-account-facts'))).toMatch(/^Running · started \d{1,2}:\d{2} · \dh \d+m left · for Fix the flaky migration test$/);
     expect(billOf(live).querySelector('a')!.getAttribute('href')).toBe(`/sessions/${live.runsForSessionId}`);
     expect(offered(billOf(live))).toEqual(['Stop']);
     expect(offered(billOf(other))).toEqual(['Stop']);
@@ -353,14 +353,16 @@ describe('Settings → Sandboxes: All sandboxes', () => {
       const { image: name, digest } = imageLine(sandbox);
       return `${name}${digest ? ` @${digest}` : ''}`;
     };
-    expect(facts(live)).toMatch(/^Running · \dh \d+m left · 1\.2 GB of 20 GB · orbit-sandbox @[0-9a-f]{12}$/);
+    expect(facts(live)).toMatch(/^Running · started \d{1,2}:\d{2} · \dh \d+m left · 1\.2 GB of 20 GB · orbit-sandbox @[0-9a-f]{12}$/);
     expect(facts(other)).toMatch(/ · web-builder:2 @[0-9a-f]{12}$/);
-    expect(facts(cancelled)).toBe(`Cancelled: stopped by an agent · 10 GB disk · ${image(cancelled)}`);
+    // The times a run started and stopped are the reader's local clock, so only their shape is pinned.
+    const literal = (words: string) => words.replace(/[.*+?^${}()|[\]\\]/g, '\\$&');
+    expect(facts(cancelled)).toMatch(new RegExp(`^Cancelled: stopped by an agent · made \\d{1,2}:\\d{2} · ${literal(`10 GB disk · ${image(cancelled)}`)}$`));
     expect(rowOf(cancelled).querySelector('.sandbox-account-failure')).toBeNull();
-    expect(facts(kept)).toBe(`Stopped: its time ran out · Disk kept until ${day(kept.purgeAt!)} · 50 MB of 5 GB · ${image(kept)}`);
-    expect(facts(failed)).toBe(`Failed: the unpack Pod ended (exit 1, Error). The sandbox's disk is 10 GiB · ${image(failed)}`);
+    expect(facts(kept)).toMatch(new RegExp(`^Stopped: its time ran out · ran [^·]+ · ${literal(`Disk kept until ${day(kept.purgeAt!)} · 50 MB of 5 GB · ${image(kept)}`)}$`));
+    expect(facts(failed)).toMatch(new RegExp(`^${literal("Failed: the unpack Pod ended (exit 1, Error). The sandbox's disk is 10 GiB")} · made \\d{1,2}:\\d{2} · ${literal(image(failed))}$`));
     expect(text(rowOf(failed).querySelector('.sandbox-account-failure'))).toBe("Failed: the unpack Pod ended (exit 1, Error). The sandbox's disk is 10 GiB");
-    expect(facts(purged)).toBe(`Deleted on ${day(purged.purgedAt!)}: 30 days after its last stop · 10 GB disk · postgres:17 @${purged.imageDigest!.slice(7, 19)}`);
+    expect(facts(purged)).toMatch(new RegExp(`^${literal(`Deleted on ${day(purged.purgedAt!)}: 30 days after its last stop`)} · last ran [^·]+ · ${literal(`10 GB disk · postgres:17 @${purged.imageDigest!.slice(7, 19)}`)}$`));
   });
 
   it('shows each sandbox\'s total core-hours across all runs, with no History button or row menu', async () => {
@@ -525,7 +527,7 @@ describe('Settings → Sandboxes: the account\'s switch', () => {
     for (const sandbox of [live, other]) expect(billOf(sandbox)).toBeNull();
     await openAllSandboxes();
     for (const sandbox of [live, other]) {
-      expect(text(rowOf(sandbox).querySelector('.sandbox-account-facts'))).toMatch(/^Stopped: turned off in Settings · Disk kept until /);
+      expect(text(rowOf(sandbox).querySelector('.sandbox-account-facts'))).toMatch(/^Stopped: turned off in Settings · ran [^·]+ · Disk kept until /);
       expect(offered(rowOf(sandbox))).toEqual([]);
     }
     // One stopped earlier keeps its own reason.

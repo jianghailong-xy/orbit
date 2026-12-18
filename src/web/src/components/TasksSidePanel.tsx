@@ -7,11 +7,9 @@ import {
   ClockCircleOutlined,
   CloudOutlined,
   DesktopOutlined,
-  DisconnectOutlined,
   DownloadOutlined,
   ExclamationCircleFilled,
   FolderAddOutlined,
-  FolderOutlined,
   HolderOutlined,
   LoadingOutlined,
   LogoutOutlined,
@@ -1530,11 +1528,14 @@ export function WorkspaceStateMark({
     const title = runnerLabel ? `${runnerLabel} is offline` : 'Runner offline';
     return (
       <Tooltip content={title}>
-        <DisconnectOutlined
+        <span
           className="tp-rail-offline"
+          role="img"
           aria-label={title}
-          style={{ color: 'var(--text-3)', fontSize: 16 }}
-        />
+          style={{ display: 'flex', color: 'var(--text-3)', fontSize: 16 }}
+        >
+          <SidebarNavIcon name="offline" />
+        </span>
       </Tooltip>
     );
   }
@@ -1726,17 +1727,16 @@ export function WorkspaceRow({
         role={offline ? 'img' : undefined}
         aria-label={offline ? offlineTitle : undefined}
       >
-        {cloud ? <CloudOutlined aria-hidden="true" data-machine="cloud" /> : <FolderOutlined aria-hidden="true" />}
+        {cloud ? <CloudOutlined aria-hidden="true" data-machine="cloud" /> : <SidebarNavIcon name="files" />}
         {showDiskBadge && <LowDiskMark className="tp-workspace-icon-disk" />}
         {managedRest(managed) && !showRunningDot && (
           <ManagedRunnerMark row={managed!} className="tp-workspace-icon-managed" />
         )}
         {offline && (
           <Tooltip content={offlineTitle}>
-            <DisconnectOutlined
-              className="tp-workspace-icon-offline"
-              aria-hidden="true"
-            />
+            <span className="tp-workspace-icon-offline" aria-hidden="true">
+              <SidebarNavIcon name="offline" />
+            </span>
           </Tooltip>
         )}
         {showWaiting && (
