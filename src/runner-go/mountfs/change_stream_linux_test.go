@@ -10,26 +10,27 @@ import (
 	"time"
 )
 
+// A settlement for the same generation can follow the contents mark
+// before PONG. Check the mark itself, but never accept an older write.
+func (d *fakeDaemon) contentMark(path string) ChangeItem {
+	latest := changes(d.events)[path]
+	for _, m := range d.events {
+		b, ok := m.Body.(*ChangeBody)
+		if !ok {
+			continue
+		}
+		for _, c := range b.Changes {
+			if c.MayChanged && keyOf(c.Path) == path && sameGen(c.Gen, latest.Gen) {
+				return c
+			}
+		}
+	}
+	return latest
+}
+
 func TestMountChangeStream(t *testing.T) {
 	root := t.TempDir()
 	d := daemon(t, Config{Root: root, Excludes: []string{"excluded"}, Locals: []string{"local"}})
-	// A settlement for the same generation can follow the contents mark
-	// before PONG. Check the mark itself, but never accept an older write.
-	contentMark := func(path string) ChangeItem {
-		t.Helper()
-		latest := changes(d.events)[path]
-		for _, m := range d.events {
-			if b, ok := m.Body.(*ChangeBody); ok {
-				for _, c := range b.Changes {
-					if c.MayChanged && keyOf(c.Path) == path && sameGen(c.Gen, latest.Gen) {
-						return c
-					}
-				}
-			}
-		}
-		t.Fatalf("missing contents mark for %s: %+v", path, latest)
-		return ChangeItem{}
-	}
 	d.ask(OpTree, RequestBody{}, OK)
 	put(t, root, "a/b/c/f", "one")
 	put(t, root, "excluded/file", "x")
@@ -47,14 +48,16 @@ func TestMountChangeStream(t *testing.T) {
 			t.Fatalf("hidden change %q", name)
 		}
 	}
-	if it := contentMark("a/b/c/f"); it.Gen.Settled {
+	if it := d.contentMark("a/b/c/f"); !it.MayChanged || it.Gen.Settled {
 		t.Fatalf("first contents mark %+v", it)
 	}
 	d.events = nil
 	put(t, root, "a/b/c/f", "two")
 	put(t, root, "a/b/c/f", "new")
 	d.ping()
-	contentMark("a/b/c/f")
+	if !d.contentMark("a/b/c/f").MayChanged {
+		t.Fatal("missing second contents change")
+	}
 	if b := d.ask(OpRead, RequestBody{Path: Path{"a", "b", "c", "f"}, Size: 32}, OK); string(b.Data) != "new" {
 		t.Fatal("old bytes remained")
 	}
@@ -75,10 +78,9 @@ func TestMountChangeStream(t *testing.T) {
 	mustOK(t, os.Rename(filepath.Join(root, "a/b/c/f"), filepath.Join(root, "a/b/c/g")))
 	d.ping()
 	c := changes(d.events)
-	if c["a/b/c/f"].Kind != changeGone {
+	if c["a/b/c/f"].Kind != changeGone || !d.contentMark("a/b/c/g").MayChanged {
 		t.Fatal("rename not delivered", c)
 	}
-	contentMark("a/b/c/g")
 	d.events = nil
 	mustOK(t, os.Remove(filepath.Join(root, "a/b/c/g")))
 	d.ping()

@@ -134,12 +134,11 @@ func TestMountSweep(t *testing.T) {
 	start := time.Now()
 	for {
 		d.ping()
-		got := changes(d.events)
-		if got["shared"].MayChanged && got["mapped"].MayChanged {
+		if d.contentMark("shared").MayChanged && d.contentMark("mapped").MayChanged {
 			break
 		}
 		if time.Since(start) > time.Second {
-			t.Fatalf("sweep missed a change: %v", got)
+			t.Fatalf("sweep missed a change: %v", changes(d.events))
 		}
 	}
 }
