@@ -31,6 +31,9 @@ func agySubagentRefusedNotice(c subagentChild, err error) map[string]interface{}
 	wayOut := "Remove it, or switch this session to Bypass, which turns off permission checks for the whole session"
 	if c.def.Readonly {
 		wayOut = "Remove it: a read-only SubAgent cannot run beside it in any mode"
+	} else if c.parent != nil && c.parent.Agent.PermissionMode == "bypassPermissions" {
+		// The type's own permissionMode is the stricter one, so there is nothing to switch here.
+		wayOut = "Remove it: this session is in Bypass, but this SubAgent's type runs with permission checks on"
 	}
 	return map[string]interface{}{
 		"noticeKind": agySubagentRefusedNoticeKind,

@@ -18,8 +18,10 @@ type agyChildRig struct {
 	mu     sync.Mutex
 	cards  []map[string]interface{}
 	events []agyChildEvent
-	fake   string
-	cwd    string
+	// parentMode is the parent's when it is not the child's.
+	parentMode string
+	fake       string
+	cwd        string
 }
 
 type agyChildEvent struct {
@@ -62,7 +64,7 @@ func (r *agyChildRig) run(t *testing.T, mode string, readonly bool, records []Ag
 	res, _, err := runAntigravityChild(withSubagentApprovals(ctx, "run1"), subagentChild{
 		t: NewTransport(srv.URL, "runner-token"),
 		parent: &ClaimedSession{SessionID: "s-parent", Provider: providerAntigravity, AgyHookTrust: records,
-			Agent: AgentExecConfig{Provider: providerAntigravity, PermissionMode: mode}},
+			Agent: AgentExecConfig{Provider: providerAntigravity, PermissionMode: firstNonEmpty(r.parentMode, mode)}},
 		exec: exec, def: subagentDefinition{Name: "general", Readonly: readonly}, runID: "run1", description: "Fix the flaky test",
 		cwd: r.cwd, scratch: t.TempDir(), stateDir: t.TempDir(), prompt: "go",
 		emit: func(kind string, payload map[string]interface{}) {
@@ -152,17 +154,20 @@ func TestAntigravitySubagentRefusalIsANoticeOnTheParent(t *testing.T) {
 	}
 	for _, c := range []struct {
 		name, mode string
+		parentMode string
 		readonly   bool
 		write      func(*testing.T, string) string
 		says       string
 	}{
-		{"default", "default", false, hooks, "or switch this session to Bypass"},
-		{"read-only in Bypass", "bypassPermissions", true, hooks, "a read-only SubAgent cannot run beside it in any mode"},
-		{"MCP config in Auto", "auto", false, mcpConfig, "defines MCP servers"},
-		{"the card is refused", "auto", false, hooks, "or switch this session to Bypass"},
+		{"default", "default", "", false, hooks, "or switch this session to Bypass"},
+		{"a stricter type under a Bypass parent", "default", "bypassPermissions", false, hooks, "this SubAgent's type runs with permission checks on"},
+		{"read-only in Bypass", "bypassPermissions", "", true, hooks, "a read-only SubAgent cannot run beside it in any mode"},
+		{"MCP config in Auto", "auto", "", false, mcpConfig, "defines MCP servers"},
+		{"the card is refused", "auto", "", false, hooks, "or switch this session to Bypass"},
 	} {
 		t.Run(c.name, func(t *testing.T) {
 			r := newAgyChildRig(t)
+			r.parentMode = c.parentMode
 			path := c.write(t, r.cwd)
 			res, err := r.run(t, c.mode, c.readonly, nil, nil)
 			if err == nil || res.Status != stFailed || r.started(t) {
