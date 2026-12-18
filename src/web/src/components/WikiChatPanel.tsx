@@ -185,6 +185,7 @@ import { useScheduleRunOfSession, useSessionScheduleCards, useSessionScheduleIns
 import { wikiDocSectionPath } from '../lib/wikiDocs';
 import { wikiPlanDocPath, wikiPlanPath } from '../lib/wikiPlan';
 import { wikiSettingsPath } from '../lib/wikiReviewMode';
+import { firstOpenableWorkspace } from '../lib/workspaceOrder';
 
 /**
  * What a page that docks the chat makes it (board drive-chat 01, owner Q1 A): its words, where its chats are read and
@@ -1126,8 +1127,12 @@ function WikiChatNew({
   // A new Drive chat runs on Claude Code only (S7c): a seed naming another engine is read as Claude Code's, so the
   // composer never offers another engine's models (the server would refuse the create DRIVE_CHAT_ENGINE_UNSUPPORTED).
   const seed = cloud?.seed ? (driveChatEngineSupported(cloud.seed.engine) ? cloud.seed : { ...cloud.seed, engine: 'claude', provider: 'claude', model: null }) : null;
-  const runsIn = list && !cloud
-    ? wikiChatRunsIn(origin.choices ? { workspace: list.workspace, choices: origin.choices } : list, picked)
+  const workspaces = useQuery(workspacesQuery());
+  // A Wiki chat starts on the account's default workspace when it may run there (owner 12-18); held until the
+  // workspaces are read, so Runs in does not open on the remembered one and then move.
+  const defaultId = origin.space ? firstOpenableWorkspace(workspaces.data ?? [])?.id ?? null : null;
+  const runsIn = list && !cloud && !(origin.space && workspaces.isPending)
+    ? wikiChatRunsIn(origin.choices ? { workspace: list.workspace, choices: origin.choices } : list, picked, defaultId)
     : null;
   const workspace = runsIn?.kind === 'chosen' ? runsIn.workspace : null;
   // Where a message may be typed and sent: a chosen workspace, or Orbit Cloud awake or asleep (the first message wakes it).
@@ -1135,7 +1140,6 @@ function WikiChatNew({
   // The model, mode, effort and speed a chat on `workspace` starts with unless the owner picks others, read as a new
   // session of that workspace reads them: the workspace's provider and model, the runner's catalogue, the account's
   // mode and effort.
-  const workspaces = useQuery(workspacesQuery());
   const me = useQuery(meQuery());
   const workspaceRow = cloud ? undefined : workspaces.data?.find(w => w.id === workspace?.id);
   const row = cloud ? seed : workspaceRow;
