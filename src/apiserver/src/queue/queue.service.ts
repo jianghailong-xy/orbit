@@ -94,6 +94,7 @@ import { claimRecordsMode, recordActualPermissionMode } from '../sessions/actual
 import {
   batchActiveTurns,
   overCapacityPassPendingSql,
+  personWaitingSql,
   runnerActiveTurns,
   runnerBackgroundHeldSessions,
   runnerSubagentSlots,
@@ -838,7 +839,11 @@ export class QueueService {
             -- Keep Free (runner-disk-gate.ts): a session that has never run waits while its workspace's disk is below the
             -- runner's floor; one that has run takes its next message. Shared with the session list (disk_below_floor).
             AND NOT ${sessionDiskHoldSql('s')}
-          -- Fair-queue across spawn trees, then oldest first. A hard sub-cap can only make a
+          -- A person first: a session whose queued work is a person's message, or a person's new conversation, takes
+          -- the next free slot before a task's, a schedule's or another session's (personWaitingSql). Someone is
+          -- watching it; the background work behind it is not.
+          --
+          -- Then fair-queue across spawn trees, then oldest first. A hard sub-cap can only make a
           -- runner idle while work waits; ordering gives the same protection without that —
           -- the tree already holding the most active turns is picked last, so one tree may use
           -- the whole machine while nothing else wants it and yields the next slot the moment
@@ -848,7 +853,8 @@ export class QueueService {
           -- This only decides who takes the NEXT free slot; it cannot reclaim one already held,
           -- and turns are long, so convergence is slow by construction. Preemption is the thing
           -- that would fix that, and is deliberately not attempted here.
-          ORDER BY COALESCE(tree_load.active_turns, 0) ASC,
+          ORDER BY ${personWaitingSql('s')} DESC,
+            COALESCE(tree_load.active_turns, 0) ASC,
             s."created_at" ASC
           FOR UPDATE OF s NOWAIT
           LIMIT 1

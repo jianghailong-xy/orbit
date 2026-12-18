@@ -23,6 +23,11 @@ export interface TurnSenderClient {
 }
 
 const APP_CLIENTS = new Set(['web', 'ios', 'macos', 'android']);
+
+/** Whether `client` is one of Orbit's apps (not Feishu or the runner): a person in the app sent it. */
+export function isAppClient(client: string | null | undefined): boolean {
+  return client != null && APP_CLIENTS.has(client);
+}
 const IOS_DEVICES = new Set(['iphone', 'ipad']);
 
 /** The client an owner's request came from, or undefined when nothing it proved or sent names one. */
@@ -74,4 +79,27 @@ export function sentFromOf(
     default:
       return null;
   }
+}
+
+/**
+ * The client a person opened a conversation from in the app (Session.openingSenderClient, migration 2313): the
+ * request's own app client, and nothing when it carries any `X-Orbit-Session-*` header — a session acting for the owner
+ * is not the owner waiting. `actingSession` is the caller's read of those headers (wiki.controller.ts).
+ */
+export function personSenderClient(
+  credential: AuthCredential | undefined,
+  actingSessionId: string | null,
+  clientHeader: string | undefined,
+  deviceHeader: string | undefined,
+): TurnSenderClient | undefined {
+  return actingSessionId === null ? senderClientOfRequest(credential, clientHeader, deviceHeader) : undefined;
+}
+
+/** `senderClientOfRequest` off a request's headers, for a door that reads them whole. */
+export function senderClientOfHeaders(
+  credential: AuthCredential | undefined,
+  headers: Record<string, string | string[] | undefined>,
+): TurnSenderClient | undefined {
+  const one = (value: string | string[] | undefined) => (Array.isArray(value) ? value[0] : value);
+  return senderClientOfRequest(credential, one(headers['x-orbit-client']), one(headers['x-orbit-device']));
 }
