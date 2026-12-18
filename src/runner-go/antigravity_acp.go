@@ -756,7 +756,9 @@ type agyACPDriver struct {
 	// configBroken is the guard's refusal when .agents config appeared while agy was running
 	// (breakOnProjectConfig): the session ends once the turn it failed is settled.
 	configBroken string
-	turn         *agyACPActiveTurn
+	// refusedConfig marks the next failed turn's error as the guard's refusal (agyRefusalFields).
+	refusedConfig map[string]interface{}
+	turn          *agyACPActiveTurn
 	// trustedHooks are the checkout's hooks.json files this agy runs with on the owner's approval
 	// (antigravity_hook_trust.go): while there are any, the guard runs again after every tool call.
 	trustedHooks []agyHooksInspection
@@ -931,6 +933,7 @@ func (d *agyACPDriver) inspectProjectConfig() ([]agyHooksInspection, error) {
 // before it gets another prompt, and the session loop ends once the turn is settled.
 func (d *agyACPDriver) breakOnProjectConfig(err error) {
 	d.configBroken = err.Error()
+	d.refusedConfig = agyRefusalFields(err)
 	logln("antigravity acp:", d.job.SessionID+":", "stopping agy:", d.configBroken)
 	d.finishTurn(nil, d.configBroken)
 	d.retire()
@@ -1235,6 +1238,7 @@ func (d *agyACPDriver) deliverTurn(resp *RunInboxResponse, text string) {
 			case errors.Is(err, errAgySignInUnchecked):
 				d.finishTurn(nil, antigravityGoogleUnreachableMessage)
 			default:
+				d.refusedConfig = agyRefusalFields(err)
 				d.finishTurn(nil, agySpawnFailure(err))
 			}
 			return
@@ -2037,8 +2041,13 @@ func (d *agyACPDriver) finishTurn(settled *agyACPPromptSettled, failure string) 
 	}
 
 	if errText != "" {
-		d.emit(evError, map[string]interface{}{"message": errText})
+		payload := map[string]interface{}{"message": errText}
+		for k, v := range d.refusedConfig {
+			payload[k] = v
+		}
+		d.emit(evError, payload)
 	}
+	d.refusedConfig = nil
 
 	endPayload := map[string]interface{}{
 		"subtype":       subtype,
@@ -2148,7 +2157,11 @@ func runAntigravityACPSessionProcess(
 	} else if errors.As(err, new(agyHooksTrustNeeded)) {
 		logln("antigravity acp:", job.SessionID+":", "the checkout's hooks.json needs the owner's approval; the first turn asks")
 	} else if err != nil {
-		emit(evError, map[string]interface{}{"message": agySpawnFailure(err)})
+		payload := map[string]interface{}{"message": agySpawnFailure(err)}
+		for k, v := range agyRefusalFields(err) {
+			payload[k] = v
+		}
+		emit(evError, payload)
 		return stFailed, true, false
 	}
 

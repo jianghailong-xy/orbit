@@ -118,6 +118,10 @@ func (d *agyACPDriver) handleHookTrustAnswer(answer agyHookTrustAnswer) {
 		d.job.notePermissionMode("bypassPermissions")
 		d.deliverTurn(held.resp, held.text)
 	default:
+		if decision == nil {
+			// Nobody answered, so the session that created this one is told (antigravity_refusal_notice.go).
+			d.refusedConfig = agyRefusalFields(held.need)
+		}
 		d.failHeldTurn()
 	}
 }

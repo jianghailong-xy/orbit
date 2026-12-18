@@ -4,6 +4,7 @@ import (
 	"context"
 	"encoding/json"
 	"errors"
+	"strings"
 )
 
 func init() {
@@ -30,12 +31,13 @@ func runAntigravityChild(ctx context.Context, c subagentChild) (ExecResult, stri
 		// Default does: its writes refused, and the rest answered by the parent's mode (decideAntigravityToolCall).
 		child.Agent.PermissionMode = "default"
 	}
-	if err := guardAntigravityProjectConfig(c.cwd, child.Agent.PermissionMode); err != nil {
+	trust, err := antigravityChildGuard(ctx, c, child)
+	if err != nil {
 		return ExecResult{Status: stFailed}, conversation, err
 	}
 	d := &agyDriver{
 		ctx: ctx, t: c.t, job: child, execDir: c.cwd, scratchDir: firstNonEmpty(c.stateDir, c.scratch),
-		emit: c.emit, setTurn: func(string) {},
+		emit: c.emit, setTurn: func(string) {}, hookTrust: trust,
 	}
 	defer func() {
 		if d.stopTimer != nil {
@@ -118,6 +120,17 @@ func runAntigravityChild(ctx context.Context, c subagentChild) (ExecResult, stri
 					}
 				}
 				handleAgyStep(step, turn, c.emit)
+				if trust != nil && firstString(step, "step_type") == "tool" && !strings.EqualFold(firstString(step, "state"), "ACTIVE") {
+					// agy reads a hooks.json again as it goes, so one changed since the owner approved it stops the run.
+					if _, err := inspectAntigravityProjectConfig(c.cwd, child.Agent.PermissionMode, trust); err != nil {
+						p.retiring = true
+						p.interrupt()
+						if notice := agySubagentRefusedNotice(c, err); notice != nil {
+							c.emit(evSystem, notice)
+						}
+						return end(nil, err.Error())
+					}
+				}
 			case "result":
 				result := mapValue(event["result"])
 				// A Google sign-in agy could not use: whether it was refused is known once it has exited.
@@ -138,5 +151,60 @@ func runAntigravityChild(ctx context.Context, c subagentChild) (ExecResult, stri
 			}
 			return end(nil, p.exitDetail())
 		}
+	}
+}
+
+// antigravityChildGuard is the .agents guard for a SubAgent, and what its agy may load: nil for no hooks at all.
+//
+// In Auto a hooks.json can be trusted from a card, as in a session (antigravity_acp_trust.go): the card is filed under
+// the parent, whose owner answers it, and the child starts on the answer. Headless Auto runs agy with
+// --dangerously-skip-permissions, so there is no question a hook's "allow" could answer for Orbit; its "deny" blocks.
+// Every other guarded mode keeps the refusal, since there agy's own refusals or Orbit's hook decide and what a second
+// hook does to them is not measured.
+//
+// A refusal nobody answered on a card is put to the parent's owner as a notice, beside the error its agent gets.
+func antigravityChildGuard(ctx context.Context, c subagentChild, child *ClaimedSession) (*agyGuardTrust, error) {
+	var trust *agyGuardTrust
+	if strings.TrimSpace(child.Agent.PermissionMode) == "auto" {
+		trust = &agyGuardTrust{records: child.AgyHookTrust, pathEnv: envValue(antigravityEnv(child, c.cwd), "PATH")}
+	}
+	asked := map[string]bool{}
+	for {
+		trusted, err := inspectAntigravityProjectConfig(c.cwd, child.Agent.PermissionMode, trust)
+		if err == nil {
+			if len(trusted) == 0 {
+				trust = nil
+			}
+			return trust, nil
+		}
+		var need agyHooksTrustNeeded
+		if c.t != nil && errors.As(err, &need) && !asked[need.hooks.key()] {
+			asked[need.hooks.key()] = true
+			var decision *ApprovalDecisionResponse
+			id, askErr := c.t.createApproval(ctx, c.parent.SessionID, need.hooks.card(c.runID))
+			if askErr == nil {
+				decision, askErr = awaitApprovalDecision(ctx, c.t, c.parent.SessionID, id)
+			}
+			switch {
+			case ctx.Err() != nil:
+				return nil, err // stopped: nobody is asked anything more
+			case askErr != nil:
+				logln("SubAgent", c.runID+":", "hooks trust card:", askErr)
+			case decision.Status == "ALLOWED" && decision.AgyHookTrust != nil:
+				// The server's record, not the yes: the file is read again and matched against this.
+				trust.records = withAgyHookTrust(trust.records, *decision.AgyHookTrust)
+				continue
+			case decision.UseBypass:
+				// The server moved the parent to Bypass before it recorded this answer, and the child runs in its mode.
+				child.Agent.PermissionMode = "bypassPermissions"
+				return nil, nil
+			case decision.Status == "DENIED":
+				return nil, err // the owner has read it and said no
+			}
+		}
+		if notice := agySubagentRefusedNotice(c, err); notice != nil {
+			c.emit(evSystem, notice)
+		}
+		return nil, err
 	}
 }

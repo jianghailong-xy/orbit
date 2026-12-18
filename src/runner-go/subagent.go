@@ -478,10 +478,20 @@ func subagentToolID(runID, id string) string {
 //
 // Dropped: live deltas (they carry no parent and would animate the parent's own text), system frames (an init or
 // a resume of the child would read as the parent's engine restarting), and the child's background lifecycle and
-// progress events, whose ids would clear or add the parent's own running work.
+// progress events, whose ids would clear or add the parent's own running work. The exception is the notice that a
+// checkout's .agents configuration refused an Antigravity child, which is the owner's to act on.
 func rewriteSubagentEvent(runID, parentToolUseID, eventType string, payload map[string]interface{}) (map[string]interface{}, bool) {
 	switch eventType {
 	case evAssistant, evThinking, evToolUse, evToolResult, evToolOutput, evError:
+	case evSystem:
+		if payload["noticeKind"] != agySubagentRefusedNoticeKind {
+			return nil, false
+		}
+		// The one notice for the parent's owner (antigravity_refusal_notice.go): a line of the parent's own, so it
+		// is not folded away inside the delegate call.
+		return map[string]interface{}{
+			"noticeKind": agySubagentRefusedNoticeKind, "notice": payload["notice"], "subagentRunId": runID,
+		}, true
 	default:
 		return nil, false
 	}
@@ -1423,7 +1433,7 @@ func (s *bgJobService) runSubagentChild(ctx context.Context, run *subagentRun, e
 		s.subagents.mu.Unlock()
 	}
 	res, conversation, err := runChild(withSubagentApprovals(ctx, run.id), subagentChild{
-		t: s.t, parent: s.currentJob(), exec: exec, def: def, runID: run.id, engineSession: engineSession, resume: resume,
+		t: s.t, parent: s.currentJob(), exec: exec, def: def, runID: run.id, description: run.description, engineSession: engineSession, resume: resume,
 		cwd: s.execDir, scratch: scratch, stateDir: stateDir, prompt: prompt, emit: emit, spawned: spawned, stderr: stderr,
 		onSteer: setSteer,
 	})
@@ -1743,6 +1753,8 @@ type subagentChild struct {
 	exec   AgentExecConfig
 	def    subagentDefinition
 	runID  string
+	// description is the delegate call's own, which a notice about the run names it by.
+	description string
 	// engineSession is the conversation to continue (resume) or, for Claude Code, the id to open one under; ""
 	// lets the engine name the one it opens.
 	engineSession string

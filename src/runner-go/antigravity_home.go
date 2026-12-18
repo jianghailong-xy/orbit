@@ -399,7 +399,7 @@ func inspectAntigravityProjectConfig(cwd, mode string, trust *agyGuardTrust) ([]
 			_, err := os.Lstat(path)
 			switch {
 			case err == nil:
-				refusal := fmt.Errorf("Antigravity didn't start. %s defines %s that run outside this session's permission checks. Remove %s, or use Bypass, which turns off permission checks for the whole session.", path, agyConfigNoun(name), agyConfigRemoval(name))
+				refusal := agyConfigRefusal{path: path, defines: agyConfigNoun(name), error: fmt.Errorf("Antigravity didn't start. %s defines %s that run outside this session's permission checks. Remove %s, or use Bypass, which turns off permission checks for the whole session.", path, agyConfigNoun(name), agyConfigRemoval(name))}
 				if name != "hooks.json" || trust == nil {
 					return nil, refusal
 				}
@@ -426,6 +426,15 @@ func inspectAntigravityProjectConfig(cwd, mode string, trust *agyGuardTrust) ([]
 		dir = parent
 	}
 }
+
+// agyConfigRefusal is the guard's refusal of one .agents entry, with what a notice on another session names it by
+// (antigravity_refusal_notice.go).
+type agyConfigRefusal struct {
+	error
+	path, defines string
+}
+
+func (r agyConfigRefusal) Unwrap() error { return r.error }
 
 // agyConfigNoun says what a guarded .agents entry defines, for the refusal's sentence.
 func agyConfigNoun(name string) string {
