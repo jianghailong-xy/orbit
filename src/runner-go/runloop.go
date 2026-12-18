@@ -3096,6 +3096,9 @@ func runLoop(cfg *RunnerConfig) (bool, func()) {
 			// Say what is at a path someone is choosing as a machine's first workspace folder
 			// (dir_probe.go), off this goroutine for the reason the history scan is.
 			startDirProbe(resp.DirProbeRequest, &heartbeatOps, t.dirProbeResult)
+			// Check the Cursor API keys somebody is waiting on (cursor_key_check.go), off this goroutine for
+			// the reason the history scan is.
+			startCursorKeyChecks(resp.CursorKeyChecks, &heartbeatOps, t.cursorKeyCheckResult)
 			// Collect the checks someone asked for in the guide's panel (guide_probe.go), off this goroutine too.
 			startGuideProbe(resp.GuideProbeRequest, &heartbeatOps, guideProbeSources{
 				logLines:   guideLog.snapshot,
@@ -3104,9 +3107,6 @@ func runLoop(cfg *RunnerConfig) (bool, func()) {
 				look:       lookAtGuideWorkspace,
 				names:      guideMachineNames,
 			}, t.guideProbeResult)
-			// Check the Cursor API keys somebody is waiting on (cursor_key_check.go), off this goroutine for
-			// the reason the history scan is.
-			startCursorKeyChecks(resp.CursorKeyChecks, &heartbeatOps, t.cursorKeyCheckResult)
 		}
 		// A managed instance beats before it claims anything: as soon as the engine probe has answered,
 		// rather than at the first tick, so that the control plane sees it online, with its engines,
