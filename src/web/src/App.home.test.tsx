@@ -221,6 +221,21 @@ describe('the root of Orbit\'s hosted service, signed out', () => {
     expect(hrefOf('Download')).toEqual(['/download', '/download']);
     expect(hrefOf('Download apps')).toEqual(['/download']);
     expect(hrefOf('Privacy')).toEqual(['/privacy']);
+    expect(
+      [...container.querySelectorAll('.home-nav-links a')].map((a) => [a.textContent?.trim(), a.getAttribute('href')]),
+    ).toEqual([
+      ['Download', '/download'],
+      ['Docs', '/help'],
+      ['Pricing', '#pricing'],
+    ]);
+    expect(
+      [...container.querySelectorAll('.home-footer nav a')].map((a) => [a.textContent?.trim(), a.getAttribute('href')]),
+    ).toEqual([
+      ['Download', '/download'],
+      ['Docs', '/help'],
+      ['Pricing', '#pricing'],
+      ['Privacy', '/privacy'],
+    ]);
     expect(hrefOf('GitHub')).toEqual([]);
     expect(hrefOf('Changelog')).toEqual([]);
     expect(hrefOf('Self-host')).toEqual([]);
@@ -428,12 +443,45 @@ describe('the root of Orbit\'s hosted service, signed out', () => {
     expect(pricing!.textContent).toContain('Team runners, pools & secrets');
     expect(pricing!.textContent).toContain('50 GiB');
     expect(pricing!.textContent).toContain('500 GiB');
-    expect(pricing!.textContent).toContain('1 TiB · shared Drive');
+    expect(pricing!.textContent).toContain('1 TiB / seat · shared pool');
+    expect(pricing!.textContent).toContain('100 core-h / mo · then $0.04/core-h');
+    expect(pricing!.textContent).toContain('200 core-h/seat pooled · +$0.04/core-h');
+    expect(pricing!.textContent).toContain('$0.04 per core-hour');
+    expect(pricing!.textContent).toContain('$15/ month');
+    expect(pricing!.textContent).toContain('$20/ seat / month');
+    expect(pricing!.textContent).not.toContain('Pre-1.0 pricing');
+    expect(pricing!.textContent).not.toContain('after 1.0');
     expect(hrefOf('Start for free')).toEqual(['/login']);
     expect(hrefOf('Start with Pro')).toEqual(['/login']);
     expect(hrefOf('Request early access')).toEqual(['/login']);
     expect(hrefOf('self-hosting guide')).toEqual([]);
     expect(requests).toEqual([]);
+  });
+
+  it('scrolls #pricing into view when opened via /#pricing from /download', async () => {
+    const scrolledIds: string[] = [];
+    Object.defineProperty(HTMLElement.prototype, 'scrollIntoView', {
+      configurable: true,
+      value(this: HTMLElement) {
+        scrolledIds.push(this.id);
+      },
+    });
+    try {
+      await visit('/download');
+      const pricingLink = [...container.querySelectorAll('.download-nav-links a')].find(
+        (a) => a.textContent?.trim() === 'Pricing',
+      ) as HTMLAnchorElement | undefined;
+      expect(pricingLink).toBeTruthy();
+
+      await act(async () => {
+        pricingLink!.click();
+      });
+
+      expect(window.location.pathname + window.location.hash).toBe('/#pricing');
+      expect(scrolledIds).toContain('pricing');
+    } finally {
+      delete (HTMLElement.prototype as { scrollIntoView?: unknown }).scrollIntoView;
+    }
   });
 
   it('draws one view at a time in its window, the one whose tab was pressed', async () => {

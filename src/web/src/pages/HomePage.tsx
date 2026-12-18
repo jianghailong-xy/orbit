@@ -33,7 +33,7 @@ import {
   type MouseEvent,
   type ReactNode,
 } from 'react';
-import { Link, useNavigate } from 'react-router-dom';
+import { Link, useLocation, useNavigate } from 'react-router-dom';
 import { EngineTile } from '../components/ProviderGallery';
 import { copyText } from '../lib/clipboard';
 import { HOME_FAQ, HOME_ORIGIN, HOME_SEO } from '../lib/homeSeo';
@@ -919,6 +919,7 @@ function MachineInstallBar() {
  */
 export function HomePage() {
   const navigate = useNavigate();
+  const { hash } = useLocation();
   const [scene, setScene] = useState<Scene>('project');
   const SceneView = SCENE_VIEW[scene];
   const current = SCENES.find((s) => s.id === scene)!;
@@ -1230,6 +1231,13 @@ export function HomePage() {
     return () => observer.disconnect();
   }, []);
 
+  useEffect(() => {
+    if (!hash) return;
+    const id = decodeURIComponent(hash.slice(1));
+    if (!id) return;
+    document.getElementById(id)?.scrollIntoView?.({ block: 'start' });
+  }, [hash]);
+
   return (
     <div ref={pageRef} tabIndex={-1} className={motion ? 'home-page home-page--motion' : 'home-page'}>
       <header className={scrolled ? 'home-bar home-bar--scrolled' : 'home-bar'}>
@@ -1240,9 +1248,9 @@ export function HomePage() {
               Orbit
             </Link>
             <div className="home-nav-links">
-              <a href="#pricing">Pricing</a>
-              <Link to="/help">Docs</Link>
               <Link to="/download">Download</Link>
+              <Link to="/help">Docs</Link>
+              <a href="#pricing">Pricing</a>
             </div>
             <div className="home-nav-right">
               <Link className="home-pill" to="/login">
@@ -2036,14 +2044,10 @@ export function HomePage() {
               <div className="home-plan-top">
                 <div className="home-plan-head">
                   <b>Pro</b>
-                  <span className="home-tag home-tag--live">
-                    <Dot kind="run" />
-                    Pre-1.0 pricing
-                  </span>
                 </div>
                 <p className="home-plan-price">
                   <strong>$15</strong>
-                  <span>/ month · $20 after 1.0</span>
+                  <span>/ month</span>
                 </p>
                 <p className="home-plan-desc">
                   Unlimited machines, a larger Cloud Runner and serious sandbox headroom.
@@ -2064,7 +2068,7 @@ export function HomePage() {
                 </div>
                 <div className="home-row">
                   <span className="home-meta">Sandboxes</span>
-                  <span className="home-row-right home-row-right--strong">100 core-h / mo</span>
+                  <span className="home-row-right home-row-right--strong">100 core-h / mo · then $0.04/core-h</span>
                 </div>
                 <div className="home-row">
                   <span className="home-meta">Sandbox cap</span>
@@ -2093,7 +2097,7 @@ export function HomePage() {
                   <span className="home-tag">Coming soon</span>
                 </div>
                 <p className="home-plan-price">
-                  <strong>$29</strong>
+                  <strong>$20</strong>
                   <span>/ seat / month</span>
                 </p>
                 <p className="home-plan-desc">
@@ -2115,7 +2119,7 @@ export function HomePage() {
                 </div>
                 <div className="home-row">
                   <span className="home-meta">Sandboxes</span>
-                  <span className="home-row-right home-row-right--strong">200 core-h / seat pooled</span>
+                  <span className="home-row-right home-row-right--strong">200 core-h/seat pooled · +$0.04/core-h</span>
                 </div>
                 <div className="home-row">
                   <span className="home-meta">Shared infra</span>
@@ -2123,7 +2127,7 @@ export function HomePage() {
                 </div>
                 <div className="home-row">
                   <span className="home-meta">Orbit Drive</span>
-                  <span className="home-row-right home-row-right--strong">1 TiB · shared Drive</span>
+                  <span className="home-row-right home-row-right--strong">1 TiB / seat · shared pool</span>
                 </div>
                 <div className="home-row">
                   <span className="home-meta">Past the limit</span>
@@ -2155,7 +2159,8 @@ export function HomePage() {
             </p>
           </div>
           <p className="home-aside">
-            When you opt into a monthly spend cap on Pro or Team, extra sandbox compute is $0.06 per core-hour.
+            Extra sandbox compute on Pro and Team is $0.04 per core-hour (4 GiB RAM and 8 GiB disk per core, metered
+            while running; stopped sandboxes cost $0), off by default until you set a monthly spend cap.
           </p>
         </section>
 
@@ -2189,9 +2194,9 @@ export function HomePage() {
         <footer className="home-footer">
           <span>Orbit</span>
           <nav aria-label="More">
-            <a href="#pricing">Pricing</a>
-            <Link to="/help">Docs</Link>
             <Link to="/download">Download</Link>
+            <Link to="/help">Docs</Link>
+            <a href="#pricing">Pricing</a>
             <Link to="/privacy">Privacy</Link>
           </nav>
         </footer>
