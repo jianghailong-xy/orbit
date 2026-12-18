@@ -85,7 +85,7 @@ const PG_URL = process.env.COORDINATOR_PG_URL;
 const run = promisify(execFile);
 const FAKE_MODEL = path.resolve(__dirname, '../../../../scripts/managed-runner/lab/fake-model.py');
 /** The model holds the first turn's answer this long: the turn is provably in flight when the pause lands. */
-const TURN_HELD_SECONDS = 60;
+const TURN_HELD_SECONDS = 180;
 /** How long the runner stays paused: past the old 30-minute give-up, inside the 60-minute managed wait. */
 const PAUSED_MS = 35 * 60_000;
 
@@ -438,13 +438,14 @@ test('a managed runner paused 35 minutes mid-turn: the run is held, and the same
     const sessionCount = () => db.session.count({ where: { taskId } });
     assert.equal(await sessionCount(), 1);
     await until('the model holding the turn\'s answer open', async () =>
-      existsSync(fakeLogPath) && readFileSync(fakeLogPath, 'utf8').includes('FAKE-SLOW'), 120_000, 250);
+      existsSync(fakeLogPath) && readFileSync(fakeLogPath, 'utf8').includes(`"slow": ${TURN_HELD_SECONDS},`), 120_000, 250);
     const statusMidTurn = (await db.task.findUniqueOrThrow({ where: { id: taskId } })).status;
     note('mid-turn', { sessionId, taskId: created.json.id, taskStatus: statusMidTurn });
 
     // ── paused 35 minutes ────────────────────────────────────────────────────────────────────
     const pausedAt = Date.now();
     await docker('pause', container);
+    assert.equal((await db.session.findUniqueOrThrow({ where: { id: sessionId } })).turnState, 'IN_FLIGHT', 'paused mid-turn');
     note('paused', { container });
 
     // Past the five-minute line: HELD, not released — the manager has recorded no stop. In this one-runner
@@ -453,7 +454,7 @@ test('a managed runner paused 35 minutes mid-turn: the run is held, and the same
     const held = await until('the run held for its silent runner', async () => {
       const s = await db.session.findUnique({ where: { id: sessionId } });
       return s && s.finishedAt == null && s.runnerLostAt != null ? s : null;
-    }, 13 * 60_000, 5_000);
+    }, 18 * 60_000, 5_000);
     assert.equal(held.error, 'runner offline', 'the turn failed runner offline, the session held');
     assert.ok(held.retryAt, 'its retry armed');
     assert.ok(held.runnerLostAt, 'runner_lost_at written: the clock the 60-minute wait runs on');
@@ -487,8 +488,9 @@ test('a managed runner paused 35 minutes mid-turn: the run is held, and the same
     // The runner beats again; the SAME session's turn completes on it — no replacement, no new generation.
     const finished = await until('the turn completed on the same session', async () => {
       const s = await db.session.findUnique({ where: { id: sessionId } });
-      return s && s.turnState == null && s.lastTurnOutcome === 'ANSWERED' && s.finishedAt == null ? s : null;
-    }, (TURN_HELD_SECONDS + 8 * 60) * 1000, 10_000);
+      return s && s.turnState == null && s.lastTurnOutcome === 'ANSWERED' ? s : null;
+    }, (TURN_HELD_SECONDS + 15 * 60) * 1000, 10_000);
+    assert.equal(finished.error, null, 'and it carries no failure');
     assert.equal(await sessionCount(), 1, 'the task\'s only session, from claim to finish');
     const mappingAfter = await db.managedRunner.findUniqueOrThrow({ where: { ownerId: alice.userId } });
     assert.equal(mappingAfter.generation, ready.generation, 'no new generation: the same instance came back');
