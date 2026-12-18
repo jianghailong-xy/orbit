@@ -301,7 +301,7 @@ answers one page of the list as top-level entries, with an ETag answered `304` w
 | `POST` | `/api/help/ask/:id/checks/:checkId/send` | path `checkId`, `id` | `HelpAskController.sendChecks` |
 | `POST` | `/api/help/ask/:id/messages` | body `Object`; path `id` | `HelpAskController.followUp` |
 | `GET` | `/api/help/ask/:id/stuck` | path `id` | `HelpAskController.stuck` |
-| `POST` | `/api/help/ask/:id/stuck` | body `Object (choice)`; path `id` | `HelpAskController.recordStuck` |
+| `POST` | `/api/help/ask/:id/stuck` | body `Object`; path `id` | `HelpAskController.recordStuck` |
 | `GET` | `/api/help/ask/conversations` | — | `HelpAskController.list` |
 | `POST` | `/api/help/feedback` | body `HelpFeedbackDto` | `HelpFeedbackController.record` |
 | `DELETE` | `/api/integrations/feishu` | — | `FeishuController.remove` |

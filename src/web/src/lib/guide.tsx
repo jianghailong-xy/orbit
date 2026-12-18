@@ -1,4 +1,4 @@
-import { useQueryClient } from '@tanstack/react-query';
+import { QueryClientContext } from '@tanstack/react-query';
 import type { GuideFailure } from '@orbit/shared';
 import { createHelpAsk } from './help/helpAsk';
 import { rightSlot, useRightSlot } from './rightSlot';
@@ -77,7 +77,9 @@ const OVERLAY = '[role="dialog"], [role="alertdialog"], [aria-modal="true"], [ro
  * comes back. Esc closes the panel; the ✦ button in the sidebar's foot opens and closes it.
  */
 export function GuideProvider({ enabled = true, children }: { enabled?: boolean; children: ReactNode }) {
-  const qc = useQueryClient();
+  // Not useQueryClient: App is drawn signed out with no QueryClientProvider (App.loginNext.test.tsx), and there the
+  // guide is disabled and refreshes nothing.
+  const qc = useContext(QueryClientContext);
   const [state, setState] = useState<GuideState>(CLOSED);
   const { top } = useRightSlot();
   const open = enabled && top?.id === 'guide';
@@ -103,7 +105,7 @@ export function GuideProvider({ enabled = true, children }: { enabled?: boolean;
     setState(prev => ({ ...CLOSED, failure, draft: prev.draft + 1 }));
     void createHelpAsk({ surface: 'failure-card', failure, content: 'Why?' }).then(
       ({ id }) => {
-        void qc.invalidateQueries({ queryKey: ['help', 'ask', 'list'] });
+        void qc?.invalidateQueries({ queryKey: ['help', 'ask', 'list'] });
         setState(prev => prev.failure === failure ? { ...prev, askSession: id } : prev);
       },
       () => setState(prev => prev.failure === failure ? { ...prev, failureError: 'The explanation could not be loaded.' } : prev),

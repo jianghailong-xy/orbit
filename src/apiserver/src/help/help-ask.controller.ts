@@ -1,6 +1,6 @@
 import { BadRequestException, Body, Controller, ForbiddenException, Get, HttpCode, HttpStatus, Param, Post, Req, UseGuards } from '@nestjs/common';
 import type {
-  GuideCheck, GuideCheckCollectBody, HelpAskAdminResult, HelpAskConversation, HelpAskCreateBody, HelpAskFollowUpBody, HelpAskList, HelpAskStuck,
+  GuideCheck, GuideCheckCollectBody, HelpAskAdminResult, HelpAskConversation, HelpAskCreateBody, HelpAskFollowUpBody, HelpAskList, HelpAskStuck, HelpAskStuckBody,
 } from '@orbit/shared';
 import { JwtAuthGuard } from '../auth/jwt-auth.guard';
 import { PatForbidden, PatScope } from '../auth/pat-scope.decorator';
@@ -175,7 +175,9 @@ export class HelpAskController {
 
   @PatScope('sessions:write', { workspaceConfinable: false })
   @Post(':id/stuck')
-  recordStuck(@CurrentUser() user: AuthUser, @Param('id', PublicIdPipe) id: string, @Body('choice') choice: unknown): Promise<void> {
+  // Typed, and carrying no id: the choice is checked by hand all the same, as a client may send anything.
+  recordStuck(@CurrentUser() user: AuthUser, @Param('id', PublicIdPipe) id: string, @Body() body: HelpAskStuckBody): Promise<void> {
+    const choice = (body as Partial<HelpAskStuckBody> | null)?.choice;
     if (choice !== 'github' && choice !== 'retry') throw new BadRequestException('Choose github or retry.');
     return this.ask.recordStuck(user.userId, id, choice);
   }
