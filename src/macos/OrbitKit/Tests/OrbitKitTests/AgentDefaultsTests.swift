@@ -432,15 +432,16 @@ final class AgentDefaultsTests: XCTestCase {
         XCTAssertEqual(AgentDefaults.defaultModel(engine: "claude", provider: "deepseek", catalog: nil, configured: []),
                        AgentDefaults.defaultModel(for: "deepseek", catalog: nil))
 
-        // An empty custom model space inherits only the static default of the runtime it borrows;
-        // resolving its unknown slug directly would incorrectly fall back to Claude.
+        // An empty custom model space names no model at all — not the static default of the runtime it
+        // borrows, which its endpoint does not serve: the composer says No models configured instead
+        // (docs/mocks/provider-key-no-models).
         let codexBacked = ConfiguredProvider(slug: "internal-codex", label: "Internal Codex",
                                              runtime: "codex", models: [], defaultModel: nil)
         XCTAssertEqual(AgentDefaults.defaultModel(
-            engine: "codex", provider: "internal-codex", catalog: nil, configured: [codexBacked]), "gpt-5.6-sol")
+            engine: "codex", provider: "internal-codex", catalog: nil, configured: [codexBacked]), "")
         XCTAssertEqual(AgentDefaults.defaultModel(
             engine: "codex", provider: "internal-codex", catalog: nil, configured: [codexBacked],
-            runtimeDefaults: ["codex": "runner-codex-default"]), "gpt-5.6-sol")
+            runtimeDefaults: ["codex": "runner-codex-default"]), "")
     }
 
     // MARK: modelsFromRuntime — a BYOK provider on the runtime CLI's own endpoint (Anthropic key)
