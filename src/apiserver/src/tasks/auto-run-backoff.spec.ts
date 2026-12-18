@@ -20,7 +20,7 @@ interface FailureHistory {
   failed?: number;
   /** `session.error` of each failed run, when it does (usage-limit filtering); null records none. A run whose
    *  runner classified its failure gives its stored kind beside it. */
-  errors?: Array<string | null | { error: string | null; failureKind: string | null }>;
+  errors?: Array<string | null | { error: string | null; failureKind: string | null; failureCode?: string | null }>;
   lastFailedAt: Date;
 }
 
@@ -118,6 +118,8 @@ function makeService(readyTaskIds: string[], history: FailureHistory[], options:
     // hand the sweep every task twice.
     $queryRaw: async (...args: unknown[]) => {
       const query = renderRawQuery(args);
+      // The hold for Orbit's own faults (harness-fault-hold.ts): no task here has three in a row.
+      if (query.text.includes('bool_and(r.fault)')) return [];
       if (query.shape !== 'tagged-template') {
         return [
           {
@@ -482,6 +484,25 @@ test("a runner's kind other than USAGE_LIMIT counts, even when its words read as
   await sweep(service);
   // One counted failure 30s ago -> inside the first backoff window.
   assert.deepEqual(executed, []);
+});
+
+test("a failure of Orbit's own (a HARNESS failure code) does not spend the budget; a failed task check does", async () => {
+  const fault = { error: 'kimi server exited during this turn (signal: killed)', failureKind: null, failureCode: 'ENGINE_EXITED' };
+  const { service, executed } = makeService(
+    [],
+    [
+      // More faults than the failure limit, the last 30s ago: counted, they would have retired the task.
+      { taskId: 'task-faults', errors: Array.from({ length: MAX_AUTO_RUN_FAILURES + 1 }, () => fault), lastFailedAt: agoMs(30_000) },
+      // One check that disagreed 30s ago: inside the first backoff window.
+      {
+        taskId: 'task-check',
+        errors: [{ error: 'acceptance command exited 1; expected 0', failureKind: null, failureCode: 'CHECK_MISMATCH' }],
+        lastFailedAt: agoMs(30_000),
+      },
+    ],
+  );
+  await sweep(service);
+  assert.deepEqual(executed, ['task-faults']);
 });
 
 // The hole these four close: planUsageBlockedUntil declines to block without a reported

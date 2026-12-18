@@ -2,7 +2,7 @@
  * What a session row answers to the failure-kind filters of common/run-failure-kind-filter.ts, evaluated the way
  * Postgres would, NULLs included: a test double of `session.groupBy` reads the clause its caller asked rather than
  * assuming which query it is. Only the operators those filters use are understood (OR, AND, NOT, `failureKind` null /
- * in / notIn, `error` null / insensitive contains, `accountHealthEffect` null / not null); anything else is refused, so a filter that grows a new shape fails
+ * in / notIn, `error` null / insensitive contains, `accountHealthEffect` null / not null, `failureCode` null / notIn); anything else is refused, so a filter that grows a new shape fails
  * its tests instead of being read as true.
  */
 export interface FailureRow {
@@ -10,6 +10,8 @@ export interface FailureRow {
   failureKind?: string | null;
   /** What account health did with the run (session.account_health_effect); absent is none. */
   accountHealthEffect?: string | null;
+  /** The code the failure was recorded with (session.failure_code); absent is none. */
+  failureCode?: string | null;
 }
 
 type Truth = boolean | null;
@@ -43,6 +45,11 @@ function evaluate(where: Record<string, unknown>, row: FailureRow): Truth {
       if (value === null) parts.push(effect === null);
       else if (JSON.stringify(value) === JSON.stringify({ not: null })) parts.push(effect !== null);
       else throw new Error(`failure-kind double: unknown accountHealthEffect filter ${JSON.stringify(value)}`);
+    } else if (key === 'failureCode') {
+      const code = row.failureCode ?? null;
+      if (value === null) parts.push(code === null);
+      else if ('notIn' in (value as object)) parts.push(code === null ? null : !(value as { notIn: string[] }).notIn.includes(code));
+      else throw new Error(`failure-kind double: unknown failureCode filter ${JSON.stringify(value)}`);
     } else throw new Error(`failure-kind double: unknown key ${key}`);
   }
   return and(parts);

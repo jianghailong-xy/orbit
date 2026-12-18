@@ -1,8 +1,9 @@
+import { Logger } from '@nestjs/common';
 import { CreatorType, Prisma } from '@prisma/client';
 
 import { harnessFailureSql } from '../common/run-not-counted';
 import { releaseWasFailureSql } from '../common/session-release';
-import { withTransactionRetry } from '../common/transaction-retry';
+import { loggedRetry, withTransactionRetry } from '../common/transaction-retry';
 import type { PrismaService } from '../prisma/prisma.service';
 
 /**
@@ -106,5 +107,7 @@ export async function recordHarnessFaultHold(prisma: PrismaService, taskId: stri
       },
     });
     return { ownerId: task.ownerId, taskId, title: task.title };
-  });
+  }, loggedRetry(logger, 'tasks.recordHarnessFaultHold'));
 }
+
+const logger = new Logger('HarnessFaultHold');
