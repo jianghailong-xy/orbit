@@ -34,6 +34,7 @@ import type { ApprovalTranslation } from './translation';
 import type { ManagedRunnerSleepRequest, ManagedRunnerWorkload } from './managedRunner';
 import type { ExternalMessageFrom } from './session-message';
 import type { SessionBackgroundFields, SessionPhaseFields } from './session-phase';
+import type { SessionFailureFields } from './sessionFailureReason';
 import type { OpenCodeFreeModel } from './openCodeFreeModels';
 
 /** Why an ended session cannot currently be resumed on its original runner. */
@@ -4741,6 +4742,10 @@ export interface TurnCompleteRequest {
   /** On a FAILED turn: true when it ended before the engine produced any reply, tool call or billed token (§5.2).
    *  Absent on other turns and from older runners. */
   admission?: boolean;
+  /** On a FAILED turn: the code the runner decided the failure with (RUNNER_FAILURE_CODES, e.g. ENGINE_EXITED), when
+   *  it decided one. A code this server does not know, or one only the server decides, is ignored: the failure is then
+   *  recorded as the server decides it, else UNCLASSIFIED. Absent from older runners. */
+  failureCode?: string;
   /** Present for a completed shell turn. The control plane consults it only for a
    *  server-generated taskAcceptance delivery. */
   shellExitCode?: number;
@@ -4947,6 +4952,9 @@ export interface RunFinalizeRequest {
   failure?: RunFailure;
   /** On a FAILED run: its last failed turn's admission flag (§5.2). Absent on other ends and from older runners. */
   admission?: boolean;
+  /** On a FAILED run: the code the runner decided its end with (RUNNER_FAILURE_CODES, e.g. ENGINE_START_TIMEOUT,
+   *  ENGINE_NOT_INSTALLED), as TurnCompleteRequest.failureCode. Absent from older runners. */
+  failureCode?: string;
   /** @deprecated Legacy alias for runtimeSessionId, still sent by older runners. Accepted only
    *  as a fallback when runtimeSessionId is absent; never stored separately. */
   claudeSessionId?: string;
@@ -5178,9 +5186,11 @@ export type SessionSearchMatchField =
 
 /** One row of GET /sessions/search. Deliberately thinner than a session-list row — the palette
  *  renders a title, a status glyph, an agent name and a snippet, and nothing else. */
-/** A search hit carries the six session facts and the Background mark's inputs (SessionPhaseFields,
- *  SessionBackgroundFields) as the list row does; all absent from an older control plane. */
-export interface SessionSearchHit extends Partial<SessionPhaseFields>, Partial<SessionBackgroundFields> {
+/** A search hit carries the six session facts, the Background mark's inputs and the failure reason
+ *  (SessionPhaseFields, SessionBackgroundFields, SessionFailureFields) as the list row does; all absent from an older
+ *  control plane. */
+export interface SessionSearchHit
+  extends Partial<SessionPhaseFields>, Partial<SessionBackgroundFields>, Partial<SessionFailureFields> {
   id: string;
   title: string;
   /** @deprecated Raw runner status; retained as a wire-compatible alias of `runStatus`. */

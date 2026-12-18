@@ -4039,7 +4039,11 @@ test('the ledger stays append-only, and every later migration is accounted for',
       // 2312 widens `wiki_repo_op_kind_chk` (0530) to admit the `grep` kind, wiki research's content search. Catalog-only:
       // DROP IF EXISTS + ADD NOT VALID + VALIDATE, no row written, and no `task`, preserved relation, trigger, function,
       // or DONE fence is named.
-      '2312_wiki_repo_op_grep'],
+      '2312_wiki_repo_op_grep',
+      // 2316 adds a nullable `failure_code` to `conversation_turn` and to `session` (the session failure reasons plan,
+      // T4): no default, CHECK, index or backfill; no row is written, and no `task`, preserved relation, trigger,
+      // function or DONE fence is named.
+      '2316_failure_code'],
 
     'a later migration exists; re-read it before trusting the assertions above');
   // Stated rather than described: 0230's fence differs from 0228's by exactly one added lane.

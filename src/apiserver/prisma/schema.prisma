@@ -2456,6 +2456,10 @@ model Session {
   // older runner, or a failure no adapter rule matched). A null failureScope is the whole account; a null
   // admissionFailure: the runner did not say.
   failureKind          String?   @map("failure_kind")
+  // The code the failure was recorded with (migration 2316): the carrying turn's failureCode, copied in the write that
+  // copies its outcome to lastTurnOutcome, and cleared with `error` on a revive. One of Orbit's codes, a source refusal
+  // code or UNCLASSIFIED; the class is derived from it by sessionFailureReason (@orbit/shared) and never stored.
+  failureCode          String?   @map("failure_code")
   failureScope         String?   @map("failure_scope")
   failureSaid          String?   @map("failure_said")
   admissionFailure     Boolean?  @map("admission_failure")
@@ -3490,6 +3494,10 @@ model ConversationTurn {
   /// control turns), and on every turn written before 1201. `error` is what it failed or was stopped with.
   outcome         String?
   error           String?
+  /// The code the place that decided this turn's failure recorded (migration 2316): one of Orbit's codes
+  /// (SESSION_FAILURE_CODE_CLASSES in @orbit/shared), a source refusal code, or UNCLASSIFIED. Null on a turn that
+  /// did not fail and on every turn written before 2316. Copied to the session beside its outcome.
+  failureCode     String?   @map("failure_code")
   createdAt       DateTime  @default(now()) @map("created_at")
 
   // Image blobs sent with this turn (web composer). Linked when the turn is enqueued;
