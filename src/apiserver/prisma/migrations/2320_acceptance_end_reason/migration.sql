@@ -1,9 +1,6 @@
 -- Old rounds have no reason. Their exit codes cannot distinguish a kill from a suite's own exit.
 BEGIN;
 
--- Mirror the latest turn beside last_turn_outcome. Model reports scan every run, including parked sessions.
-ALTER TABLE "session" ADD COLUMN "check_unavailable" boolean NOT NULL DEFAULT false;
-
 ALTER TABLE "task_acceptance_round"
   ADD COLUMN "end_reason" text CHECK ("end_reason" IN (
     'exited', 'runner_stopped', 'killed_memory', 'killed_signal', 'budget', 'tool_missing', 'start_failed')),
@@ -24,5 +21,8 @@ ALTER TABLE "project_open_item"
     'PROMOTION_APPROVAL', 'COORDINATOR_QUESTION', 'FUSE_PAUSED', 'START_REQUEST', 'DONE_REQUEST',
     'DELIVERY_REVIEW', 'LANDING_LEASE_EXPIRED', 'LANDING_UNOBSERVED', 'LANDED_WITHOUT_CONFIRMATION',
     'EVIDENCE_UNDECIDED', 'CHECK_UNAVAILABLE'));
+
+-- Take the session lock only after building the indexes and checking the item kinds.
+ALTER TABLE "session" ADD COLUMN "check_unavailable" boolean NOT NULL DEFAULT false;
 
 COMMIT;

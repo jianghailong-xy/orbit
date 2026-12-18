@@ -4059,7 +4059,10 @@ test('the ledger stays append-only, and every later migration is accounted for',
       // trigger, function, or DONE fence is touched. Written as 2313, renumbered to 2317 when the project line synced
       // main in (main took 2313 for session_opening_sender_client), then to 2318 at the next sync (main took 2317 for
       // retired_checkout_schema_drop).
-      '2318_source_remote_missing_and_machine_remotes'],
+      '2318_source_remote_missing_and_machine_remotes',
+      // 2320 records acceptance end reasons and retry state, widens the open item kind check and adds a default-false
+      // session flag. It leaves legacy exit codes, the task's declaration, preserved triggers and the DONE fence intact.
+      '2320_acceptance_end_reason'],
 
     'a later migration exists; re-read it before trusting the assertions above');
   // Stated rather than described: 0230's fence differs from 0228's by exactly one added lane.
