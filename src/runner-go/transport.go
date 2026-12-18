@@ -160,6 +160,7 @@ func init() {
 		wikiRepoOpGrepCapabilityV1,
 		cursorKeyCheckCapabilityV1,
 		dirProbeCapabilityV1,
+		guideProbeCapabilityV1,
 		createWorkDirCapabilityV1,
 		cloneWorkDirCapabilityV1,
 		cloneWorkDirCapabilityV2,
@@ -1388,6 +1389,12 @@ func (t *Transport) claudeHistoryResult(b RunnerClaudeHistoryResult) error {
 // under the path as it was asked, so an answer about a path since retyped is dropped.
 func (t *Transport) dirProbeResult(b RunnerDirProbeResult) error {
 	return t.do(nil, "POST", "/runner/dir-probe-result", b, nil, 15*time.Second)
+}
+
+// guideProbeResult answers a heartbeat-delivered GuideProbeCommand: the checks it asked for, redacted here
+// (guide_probe.go), under the collection's id.
+func (t *Transport) guideProbeResult(b RunnerGuideProbeResult) error {
+	return t.do(nil, "POST", "/runner/guide-probe-result", b, nil, 15*time.Second)
 }
 
 // loginResult reports one step of the browser-less sign-in relay: the URL to approve, then
