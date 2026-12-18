@@ -239,7 +239,8 @@ def manager_objects():
         {'apiVersion': 'rbac.authorization.k8s.io/v1', 'kind': 'Role', 'metadata': meta, 'rules': [
             # patch: only to take the manager's stop-report finalizer off a Pod whose stop it recorded.
             {'apiGroups': [''], 'resources': ['pods'], 'verbs': ['get', 'create', 'delete', 'patch']},
-            {'apiGroups': [''], 'resources': ['persistentvolumeclaims'], 'verbs': ['get', 'create']},
+            # patch: only to raise a runner's claim when a resize to more cores grows its volume.
+            {'apiGroups': [''], 'resources': ['persistentvolumeclaims'], 'verbs': ['get', 'create', 'patch']},
             {'apiGroups': [''], 'resources': ['secrets'], 'verbs': ['get', 'create', 'delete']},
             # Fencing receipts: read, never written.
             {'apiGroups': [''], 'resources': ['configmaps'], 'verbs': ['get']}]},
