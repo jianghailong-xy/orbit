@@ -5,8 +5,10 @@ import XCTest
 /// The iOS project page held to web's mobile page and to the shared fixtures every client reads
 /// (project "Project page and coordinator cards: iOS/web/Android parity", D2 A, D3 A, G1/G2, G4/G5):
 ///
-/// - the section order, read back out of web's `ProjectsPage.tsx`, with Open items second;
-/// - the Open items header's detail and its Needs you rows, for a project with none open and with two;
+/// - the section order, read back out of web's `ProjectsPage.tsx`: the goal first, then the status line, the
+///   coordinator row and Open items, the decisions, and the Details links over what they jump to;
+/// - the Open items header's detail and its Needs you rows, for a project with none open and with two, and
+///   "Nothing needs you" only after a read that succeeded;
 /// - How it runs' one-line summary, as web's `project-run-settings-summary` writes it;
 /// - `src/shared/src/project-page-labels.fixture.json`: the landing half-sentence and the task rows'
 ///   stalled and start-by-hand labels (web: `ProjectPageLabels.fixture.test.tsx`);
@@ -41,33 +43,33 @@ final class ProjectPageParityFixtureTests: XCTestCase {
 
     // MARK: - section order (D3 A)
 
-    /// Web's mobile page blocks, top to bottom, and the iOS row each is. Web draws three blocks the
-    /// iOS page carries elsewhere: the promotion card and the coordinator's questions are answered in
-    /// the coordinator conversation, and the chain strip is part of the task graph's own section.
+    /// Web's page blocks, top to bottom, and the Apple row each is. Web draws three blocks the Apple
+    /// page carries elsewhere: the promotion card and the coordinator's questions are answered in the
+    /// coordinator conversation, and the chain strip is part of the task graph's own section.
     private static let webBlockToRow: [String: ProjectPageListRow?] = [
-        // The title area's integration line is part of the iOS header row.
-        "integration-line": nil,
+        "goal": .goal,
+        "overview": .overview,
+        "coordinator": .coordinator,
         "open-items": .openItems,
         "promotion": nil,
         "coordinator-questions": nil,
-        "overview": .overview,
-        "coordinator": .coordinator,
-        "run-settings": .runSettings,
-        "goal": .goal,
+        "blockers": .blockers,
+        "crossings": .crossings,
+        "acceptance-criteria": .criteria,
         "task-graph": .graph,
         "chain-progress": nil,
-        "blockers": .blockers,
         "run-queue": .runQueue,
-        "acceptance-criteria": .criteria,
+        "details": .details,
+        "integration-line": .integrationLine,
+        "run-settings": .runSettings,
         "instructions": .instructions,
         "tasks": .tasks,
-        "crossings": .crossings,
     ]
 
     private func webMobileOrder() throws -> [ProjectPageListRow] {
         let page = String(decoding: try repoFile("src/web/src/pages/ProjectsPage.tsx"), as: UTF8.self)
-        // The blocks, and the command centre's two halves (Work overview, then Coordinator), by where
-        // each opens in the page's JSX.
+        // The blocks, the command centre's status line and coordinator row, and the Details links, by
+        // where each opens in the page's JSX.
         var marks: [(String.Index, String)] = []
         let block = try NSRegularExpression(pattern: #"<ProjectPageBlock name="([a-z-]+)">"#)
         for match in block.matches(in: page, range: NSRange(page.startIndex..., in: page)) {
@@ -76,7 +78,8 @@ final class ProjectPageParityFixtureTests: XCTestCase {
         }
         let overview = try XCTUnwrap(page.range(of: "<ProjectPanoramaHeader")?.lowerBound)
         let coordinator = try XCTUnwrap(page.range(of: "<ProjectCoordinatorSection")?.lowerBound)
-        marks += [(overview, "overview"), (coordinator, "coordinator")]
+        let details = try XCTUnwrap(page.range(of: "<nav className=\"project-details-nav\"")?.lowerBound)
+        marks += [(overview, "overview"), (coordinator, "coordinator"), (details, "details")]
         var rows: [ProjectPageListRow] = []
         for (_, name) in marks.sorted(by: { $0.0 < $1.0 }) {
             let row = try XCTUnwrap(Self.webBlockToRow[name], "web added a block \(name) this test does not map")
@@ -93,35 +96,62 @@ final class ProjectPageParityFixtureTests: XCTestCase {
     private let counted = ProjectDerivedDone(criteria: [ProjectDoneCriterion(definitionId: "c1", satisfied: false)],
                                              counts: ProjectDoneCounts(criteria: 1, met: 0, landed: 0, onMain: 0))
 
-    func testThePageOrderIsWebsMobileOrderWithOpenItemsSecond() throws {
-        // The web project page moved to the Agent-First layout (08c5f5b889); the Apple page follows in that task.
-        try XCTSkipIf(true, "Until macOS and iOS follow the web's Agent-First project page: task 35GUJRCEmYE9wkgoMG1el")
+    func testThePageOrderIsWebsMobileOrderWithTheGoalFirst() throws {
         let web = try webMobileOrder()
-        XCTAssertEqual(web.first, .openItems, "web's mobile page leads with Open items under its title area")
+        XCTAssertEqual(web.first, .goal, "web's page leads with the goal under its title")
         XCTAssertEqual(ProjectPageListLogic.rows, [.header] + web)
-        XCTAssertEqual(ProjectPageListLogic.rows.firstIndex(of: .openItems), 1)
+        XCTAssertEqual(ProjectPageListLogic.rows.firstIndex(of: .goal), 1)
         XCTAssertEqual(ProjectPageListLogic.rows.firstIndex(of: .overview), 2)
+        XCTAssertEqual(ProjectPageListLogic.rows.firstIndex(of: .coordinator), 3)
+        XCTAssertEqual(ProjectPageListLogic.rows.firstIndex(of: .openItems), 4)
+        // The decisions come before Details, and Details before everything it jumps to.
+        let details = try XCTUnwrap(ProjectPageListLogic.rows.firstIndex(of: .details))
+        for decision in [ProjectPageListRow.blockers, .criteria, .runQueue] {
+            XCTAssertLessThan(try XCTUnwrap(ProjectPageListLogic.rows.firstIndex(of: decision)), details)
+        }
+        for detail in [ProjectPageListRow.integrationLine, .runSettings, .instructions, .tasks] {
+            XCTAssertGreaterThan(try XCTUnwrap(ProjectPageListLogic.rows.firstIndex(of: detail)), details)
+        }
     }
 
     func testOpenItemsIsDrawnForAStartedProjectWithNothingOpen() throws {
-        // The web project page moved to the Agent-First layout (08c5f5b889); the Apple page follows in that task.
-        try XCTSkipIf(true, "Until macOS and iOS follow the web's Agent-First project page: task 35GUJRCEmYE9wkgoMG1el")
-        let section = try XCTUnwrap(ProjectPage.openItemsSection(status: .open, started: true, derivedDone: counted,
-                                                                 items: ProjectOpenItemsView()))
-        XCTAssertEqual(section.hint, "0 need you · oldest first")
-        XCTAssertTrue(section.drawsNeedsYou)
-        XCTAssertEqual(section.done, .own, "its Needs you row is the owner's own Record as done…")
-        XCTAssertEqual(ProjectDone.recordAsDoneRow, "Record as done…")
-        XCTAssertEqual(ProjectDone.notAskedYet, "not asked yet")
-        XCTAssertNil(section.start)
-        XCTAssertTrue(section.needsYou.isEmpty)
+        // Nothing open: no card. The owner's own Record as done… is the header's ⋯ menu's now, so the
+        // block says "Nothing needs you." — once a read has said so.
+        XCTAssertNil(ProjectPage.openItemsSection(status: .open, started: true, derivedDone: counted,
+                                                  items: ProjectOpenItemsView()))
+        XCTAssertEqual(ProjectPage.openItemsBlock(status: .open, started: true, derivedDone: counted,
+                                                  items: ProjectOpenItemsView(), readFailed: false),
+                       .nothingNeedsYou)
+        XCTAssertEqual(ProjectPage.nothingNeedsYou, "Nothing needs you.")
+        // Never claimed while the page cannot know: before the first read, nothing; after a failed
+        // one, that it couldn't check — even with an older read in hand.
+        XCTAssertNil(ProjectPage.openItemsBlock(status: .open, started: true, derivedDone: counted,
+                                                items: nil, readFailed: false))
+        XCTAssertEqual(ProjectPage.openItemsBlock(status: .open, started: true, derivedDone: counted,
+                                                  items: nil, readFailed: true),
+                       .unreadable)
+        XCTAssertEqual(ProjectPage.openItemsBlock(status: .open, started: true, derivedDone: counted,
+                                                  items: ProjectOpenItemsView(), readFailed: true),
+                       .unreadable)
+        XCTAssertEqual(ProjectPage.openItemsUnreadable, "Couldn't check what needs you.")
+        XCTAssertEqual(ProjectPage.openItemsRetry, "Retry")
+        let web = String(decoding: try repoFile("src/web/src/components/ProjectProgressStatus.tsx"), as: UTF8.self)
+        for piece in ["if (sayWhenEmpty && items.isError) {",
+                      "<span>\(ProjectPage.openItemsUnreadable)</span>",
+                      "onClick={() => items.refetch()}>\(ProjectPage.openItemsRetry)</Button>",
+                      "return sayWhenEmpty && items.isSuccess ? (",
+                      "<span>\(ProjectPage.nothingNeedsYou)</span>"] {
+            XCTAssertTrue(web.contains(piece), "web's Open items no longer reads \(piece)")
+        }
+        let page = String(decoding: try repoFile("src/web/src/pages/ProjectsPage.tsx"), as: UTF8.self)
+        XCTAssertTrue(page.contains("sayWhenEmpty"), "the project page asks Open items to say when nothing needs you")
+        XCTAssertFalse(page.contains("onRecordDone="), "the owner's own Record as done… is the ⋯ menu's, not a row")
+        XCTAssertFalse(page.contains("onStartProject="), "the owner's own Start project… is the ⋯ menu's, not a row")
         // The order does not depend on what is open: one row per block, the same for every project.
         XCTAssertEqual(ProjectPageListLogic.rows, [.header] + (try webMobileOrder()))
     }
 
     func testOpenItemsIsDrawnForAProjectWithTwoOpen() throws {
-        // The web project page moved to the Agent-First layout (08c5f5b889); the Apple page follows in that task.
-        try XCTSkipIf(true, "Until macOS and iOS follow the web's Agent-First project page: task 35GUJRCEmYE9wkgoMG1el")
         let items = ProjectOpenItemsView(needsYou: [row("q", .coordinatorQuestion, assignee: .owner),
                                                     row("r", .taskFailed, assignee: .owner)],
                                          withCoordinator: [row("f", .taskFailed, assignee: .coordinator)])
@@ -130,7 +160,11 @@ final class ProjectPageParityFixtureTests: XCTestCase {
         // The coordinator's item is neither counted nor drawn, as web's page does since c85d2d7ab7.
         XCTAssertEqual(section.hint, "2 need you · oldest first")
         XCTAssertEqual(section.needsYou.map(\.itemId), ["q", "r"])
-        XCTAssertEqual(section.done, .own)
+        XCTAssertNil(section.done, "nobody asked to record it done: that is the ⋯ menu's, not a row")
+        XCTAssertNil(section.start)
+        XCTAssertEqual(ProjectPage.openItemsBlock(status: .open, started: true, derivedDone: counted,
+                                                  items: items, readFailed: false),
+                       .items(section))
         XCTAssertEqual(ProjectPageListLogic.rows, [.header] + (try webMobileOrder()))
         // The pause is a card, not counted, as web's is.
         let paused = ProjectOpenItemsView(needsYou: [row("p", .fusePaused, assignee: .owner)])

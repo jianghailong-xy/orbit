@@ -99,6 +99,26 @@ final class ProjectsBriefShotsTests: XCTestCase {
         XCTAssertEqual(afterVanishedKind.groups.flatMap(\.rows).count, afterVanishedKind.view.groups.flatMap(\.rows).count)
     }
 
+    func testManyGroupNotesBeforeAndAfterShowAll() throws {
+        let many = try XCTUnwrap(try cases().first { $0.case == "many: 43 things across 9 projects" }?.input)
+        let view = ProjectsBrief.view(many)
+        let underWay = try XCTUnwrap(view.groups.first { $0.group == .underWay })
+        let notStarted = try XCTUnwrap(view.groups.first { $0.group == .notStarted })
+
+        // Wide (macOS / iPad): first 5 shown while cut, normal group note after Show all and when not cut.
+        XCTAssertEqual(ProjectsBriefContent.groupNoteText(underWay, compact: false, cut: true), "first 5 shown")
+        XCTAssertEqual(
+            ProjectsBriefContent.groupNoteText(underWay, compact: false, cut: false),
+            "blockers, questions, merges and other items on running projects · longest wait first",
+        )
+        XCTAssertEqual(ProjectsBriefContent.groupNoteText(notStarted, compact: false, cut: false), "Start requests · longest wait first")
+
+        // Compact (iOS): first 5 shown while cut, hidden after Show all and when not cut.
+        XCTAssertEqual(ProjectsBriefContent.groupNoteText(underWay, compact: true, cut: true), "first 5 shown")
+        XCTAssertNil(ProjectsBriefContent.groupNoteText(underWay, compact: true, cut: false))
+        XCTAssertNil(ProjectsBriefContent.groupNoteText(notStarted, compact: true, cut: false))
+    }
+
     private func brief(_ input: BriefInput) -> some View {
         #if os(iOS)
         let compact = true

@@ -397,6 +397,12 @@ public enum ProjectsBrief {
         }
     }
 
+    /// A phone-width row's context: severity is drawn beside the kind label there, so it is dropped here.
+    public static func compactContext(_ row: BriefRow) -> String {
+        guard let severity = row.severity else { return row.context }
+        return row.context.components(separatedBy: " · ").filter { $0 != severity }.joined(separator: " · ")
+    }
+
     /// "+N more <noun> on this project", naming the kind when all N share one.
     public static func more(_ rest: [BriefItemKind]) -> String? {
         guard let first = rest.first else { return nil }
@@ -647,8 +653,13 @@ extension ProjectsBrief {
                 case .escalated:
                     item.text = row.listTitle(owner: language)
                 case .promotionApproval:
-                    item.landingCandidateId = row.landingApproval?.candidateId
+                    item.landingCandidateId = row.landingCandidateId
                     item.promotionId = row.promotionId
+                    // The tasks the candidate includes, known only when the served candidate is this one.
+                    if let id = row.landingCandidateId, let candidate = openItems.awaitingLandingCandidate,
+                       candidate.id == id {
+                        item.taskCount = candidate.sourceTaskIds.count
+                    }
                 default:
                     break
                 }
@@ -691,7 +702,7 @@ extension ProjectsBrief {
     public static func anchor(of row: ProjectOpenItemRow) -> String? {
         guard let kind = BriefItemKind(ProjectPage.ownerItemKind(row)) else { return nil }
         let item = BriefItem(kind: kind, id: row.itemId, waitingSince: row.waitingSince,
-                             landingCandidateId: row.landingApproval?.candidateId, promotionId: row.promotionId)
+                             landingCandidateId: row.landingCandidateId, promotionId: row.promotionId)
         guard case .projectPage(_, let anchor) = target(item, projectId: "") else { return nil }
         return anchor
     }

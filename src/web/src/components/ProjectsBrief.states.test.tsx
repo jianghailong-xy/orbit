@@ -35,7 +35,7 @@ let root: Root | null = null;
 let container: HTMLDivElement | null = null;
 const onRetry = vi.fn();
 
-async function render(nameOrInput: string | BriefInput): Promise<void> {
+async function render(nameOrInput: string | BriefInput, options: { phone?: boolean } = {}): Promise<void> {
   if (!container) {
     container = document.createElement('div');
     document.body.appendChild(container);
@@ -48,7 +48,7 @@ async function render(nameOrInput: string | BriefInput): Promise<void> {
       <MemoryRouter>
         <BriefBody
           input={resolved}
-          phone={false}
+          phone={options.phone ?? false}
           onRetry={onRetry}
           restPath={(half) => `/projects?tab=all&rest=${half}`}
           onOpenCoordinator={() => {}}
@@ -172,8 +172,29 @@ describe('many items', () => {
     expect(rows('Work already under way')).toHaveLength(40);
     expect(page().textContent).not.toContain('Show all');
     expect(page().textContent).not.toContain('more blockers on this project');
+    expect(groupHeads()).toEqual([
+      'Work already under way40blockers, questions, merges and other items on running projects · longest wait first',
+      'Not started yet3Start requests · longest wait first',
+    ]);
     // The other group is untouched.
     expect(rows('Not started yet')).toHaveLength(3);
+  });
+
+  it('on phone, shows first 5 shown while cut and hides normal group notes', async () => {
+    await render(MANY, { phone: true });
+
+    expect(groupHeads()).toEqual([
+      'Work already under way40first 5 shown',
+      'Not started yet3',
+    ]);
+    expect(rows('Work already under way')).toHaveLength(5);
+
+    await press(button('Show all 40 ›'));
+    expect(rows('Work already under way')).toHaveLength(40);
+    expect(groupHeads()).toEqual([
+      'Work already under way40',
+      'Not started yet3',
+    ]);
   });
 
   it('a chip narrows the groups to its kind; the headline and closing still speak for all', async () => {

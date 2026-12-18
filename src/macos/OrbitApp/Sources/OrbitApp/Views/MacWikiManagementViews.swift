@@ -1097,6 +1097,8 @@ struct MacWikiSettingsPage: View {
 
     private var mode: WikiReviewMode { WikiModeLogic.mode(of: space.settings) }
     private var repoCard: WikiRepoCard? { health.flatMap { WikiRepoCardLogic.card($0, now: now) } }
+    /// Run now, while the card has nothing to set right and so draws no Check again and run now.
+    private var runNow: WikiRunNow? { health.flatMap { WikiRepoCardLogic.runNow($0, now: now) } }
     private var maintenance: WikiMaintenanceSettings { space.settings?.maintenance ?? .default }
 
     var body: some View {
@@ -1231,9 +1233,17 @@ struct MacWikiSettingsPage: View {
                             HStack(spacing: 8) {
                                 Button(WikiModeCopy.maintenanceEdit + "…", action: actions.setUp)
                                     .buttonStyle(MacWebButtonStyle(kind: .bordered))
+                                if let runNow {
+                                    Button(WikiRepoCardCopy.runNow) { actions.runNow(false) }
+                                        .buttonStyle(MacWebButtonStyle(kind: .bordered))
+                                        .disabled(!runNow.canRun)
+                                }
                                 Button(WikiModeCopy.turnOff, action: actions.turnOff)
                                     .buttonStyle(MacWebButtonStyle(kind: .danger))
                                 Spacer(minLength: 0)
+                            }
+                            if let blocked = runNow?.blocked {
+                                Text(blocked).font(.orbitLabel).foregroundStyle(OrbitTokens.Palette.text3)
                             }
                             if server != nil {
                                 Text(WikiModeCopy.privacyNote)

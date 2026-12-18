@@ -2,6 +2,10 @@ package io.orbitd.android.projects
 
 import io.orbitd.android.core.cards.ProjectsBrief
 import io.orbitd.android.core.cards.ProjectsBrief.Kind
+import io.orbitd.android.core.cards.number
+import io.orbitd.android.core.cards.obj
+import io.orbitd.android.core.cards.objects
+import io.orbitd.android.core.cards.text
 import io.orbitd.android.core.protocol.Wire
 import kotlinx.serialization.json.jsonArray
 import kotlinx.serialization.json.jsonObject
@@ -72,5 +76,27 @@ class ProjectsBriefDataTest {
         assertTrue(ProjectsBriefData.matches(projects[0], ProjectsBriefData.RestFilter.MOVED_TODAY, now))
         assertTrue(ProjectsBriefData.matches(projects[1], ProjectsBriefData.RestFilter.QUIET, now))
         assertFalse(ProjectsBriefData.matches(projects[1], ProjectsBriefData.RestFilter.MOVED_TODAY, now))
+    }
+
+    /** `projects-brief-candidate.fixture.json`: the merge approval's task count, read as the web, macOS and iOS read it. */
+    @Test fun aMergeApprovalCountsItsCandidatesTasksOnlyWhenTheCandidateIsItsOwn() {
+        val path = "src/shared/src/projects-brief-candidate.fixture.json"
+        val file = generateSequence(java.io.File(System.getProperty("user.dir")).absoluteFile) { it.parentFile }
+            .map { java.io.File(it, path) }.firstOrNull { it.isFile }
+        assertNotNull("$path was not found above ${System.getProperty("user.dir")}", file)
+        val fixture = j(file!!.readText())
+        val now = fixture.text("now")!!
+        val row = j("""{"id":"p1","title":"Launch","status":"OPEN"}""")
+        val cases = fixture.objects("cases")
+        assertEquals(5, cases.size)
+        for (c in cases) {
+            val name = c.text("case")
+            val project = ProjectsBriefData.project(row, c.obj("openItems")!!, null)
+            assertEquals(name, 1, project.items.size)
+            val item = project.items[0]
+            val expect = c.obj("expect")!!
+            assertEquals(name, expect.number("taskCount"), item.taskCount)
+            assertEquals(name, expect.text("context"), ProjectsBrief.context(item, project.title, now))
+        }
     }
 }

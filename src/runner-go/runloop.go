@@ -2406,7 +2406,8 @@ func runLoop(cfg *RunnerConfig) (bool, func()) {
 			sent := time.Now()
 			var workload *ManagedWorkload
 			if currentManagedInstance() != nil {
-				report := managedBeatWorkload(sleeper, dedupe.Load(), managedWorkloadCounts(pool, &heartbeatOps, login, install), draining)
+				report := managedBeatWorkload(sleeper, dedupe.Load(), managedWorkloadCounts(pool, &heartbeatOps, login, install), draining,
+					func() bool { return !managedWorkloadCounts(pool, &heartbeatOps, login, install).idle() })
 				workload = &report
 			}
 			probes := agentDirs.snapshot()

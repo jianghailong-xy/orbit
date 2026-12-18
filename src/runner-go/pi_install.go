@@ -320,7 +320,8 @@ func ensurePi(ctx context.Context, notify func(string)) string {
 }
 
 // checkPi is checkEngine's answer for PI: installed means Orbit's pinned version directory holds the entry
-// point. Auth stays unknown: a session's key is Orbit's, and the runner's own ~/.pi/agent is PI's to resolve.
+// point. Auth stays unknown: a session's key is Orbit's, and the runner's own ~/.pi/agent is PI's to resolve; what
+// is reported of it is only that it holds no credential at all (piOwnKeyless).
 func checkPi(h *engineHealth) {
 	node, nodeErr := piNode()
 	entry, err := piExecutableIn(piVersionDir())
@@ -342,5 +343,7 @@ func checkPi(h *engineHealth) {
 	}
 	if err != nil {
 		h.installError = err.Error()
+		return
 	}
+	h.piNoKey = piOwnKeyless()
 }

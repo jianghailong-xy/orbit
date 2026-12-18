@@ -2,6 +2,8 @@ import { useEffect, useMemo, useState } from 'react';
 import { useQueries } from '@tanstack/react-query';
 import { Link } from 'react-router-dom';
 import {
+  BRIEF_FIRST_SHOWN,
+  BRIEF_GROUP_COPY,
   briefRowsUncapped,
   briefView,
   type BriefChip,
@@ -260,12 +262,14 @@ export function BriefBody({
       {groups.map((group) => {
         const rows = rowsOf(group.group, group.rows);
         const allShown = expanded.has(group.group);
+        const cut = !allShown && group.showAll !== null;
+        const note = cut ? BRIEF_FIRST_SHOWN : BRIEF_GROUP_COPY[group.group].note;
         return (
           <section key={group.group} className="projects-brief-group" aria-label={group.title}>
             <div className="projects-brief-group-head">
               <h3>{group.title}</h3>
               <span className="projects-brief-count">{group.count}</span>
-              {phone ? null : <span className="projects-brief-note">{group.note}</span>}
+              {!phone || cut ? <span className="projects-brief-note">{note}</span> : null}
             </div>
             <ul className="projects-brief-rows">
               {rows.map((row) => (

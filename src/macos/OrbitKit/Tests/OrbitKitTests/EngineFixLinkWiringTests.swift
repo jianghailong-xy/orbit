@@ -54,12 +54,15 @@ final class EngineFixLinkWiringTests: XCTestCase {
 
     // MARK: the link
 
-    /// DeepSeek Harness's connect-a-key row is the one press that leaves the app: that row is about a
-    /// DeepSeek key to connect, and its page is the web's DeepSeek connect form. Every other engine is nil,
+    /// The two connect-a-key rows are the presses that leave the app: DeepSeek Harness's is about a
+    /// DeepSeek key to connect, and its page is the web's DeepSeek connect form; "Pi's own config — No API
+    /// key" is about any key Pi runs on, and its page is the web's connect form. Every other engine is nil,
     /// which sends the press to the engine's page in the app — no engine goes to the web's Providers list
     /// any more.
-    func testOnlyTheDeepSeekConnectFormIsAWebLink() throws {
+    func testOnlyTheConnectFormsAreWebLinks() throws {
         let fix = try webFix()
+        XCTAssertTrue(fix.contains("if engine == SessionProviderChoices.piConnectFix { return api.baseURL.appendingPathComponent(\"providers/new\") }"),
+                      "Pi's no-key row no longer opens the connect form")
         XCTAssertTrue(fix.contains("guard engine == DshRuntime.connectFix else { return nil }"),
                       "an engine other than the connect-a-key row has a web link again")
         XCTAssertTrue(fix.contains("return api.baseURL.appendingPathComponent(\"providers/new/\\(DshRuntime.keyPreset)\")"),

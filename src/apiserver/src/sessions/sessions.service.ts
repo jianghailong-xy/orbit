@@ -12,7 +12,7 @@ import { runningSessionCounts } from '../runners/runner-background-holders';
 import { WORKFLOW_RUN_VIEW_SELECT, workflowRunView } from '../runner-api/workflow-run';
 import { checkedWorkSubdir } from './work-subdir';
 import {
-  chatWorktreeRequired, resolveSessionMachineStart, resolveWorkspaceMachineStart, type SessionStartInput,
+  chatWorktreeRequired, resolveSessionMachineStart, resolveWorkspaceMachineStart, type SessionStartInput, type SkippedMachineRecord,
 } from './session-machine-start';
 import { forkRunnerNotAttached, machineManualOnly, runnerNotAttached } from './machine-selection';
 import { visibleQuestions, questionsWithCoordinator } from './run-question';
@@ -1532,6 +1532,12 @@ export class SessionsService {
        * task scheduler's CREATE plan that names it (TasksService.planWorkspaceRun).
        */
       releasesLostRun?: string;
+      /**
+       * Where a task run's frozen plan placed it, and why it did not start on the machines it passed over. The plan
+       * names its machine, so this create is an explicit pick that records nothing of its own; the record is the
+       * placement's (TasksService.runPlacement). Internal: set only by the task scheduler.
+       */
+      skippedMachines?: SkippedMachineRecord[];
     },
   ) {
     // Accepting the free-model trial is the owner's own decision, as a permission mode is.
@@ -1762,6 +1768,7 @@ export class SessionsService {
         })
       : { ...await resolveSessionMachineStart(this.prisma, this.engineProviderDeps(), input, legacyRunnerId!), skippedMachines: [] };
     const assignedRunnerId = start.runnerId;
+    const skippedMachines = start.skippedMachines.length ? start.skippedMachines : opts?.skippedMachines ?? [];
     const { engine: runtime } = start.columns;
     // Validate any compose-page image refs up front (caller's, still unscoped) so a bad
     // one fails the request before a session is created. They're scoped to the session
@@ -1856,7 +1863,7 @@ export class SessionsService {
         assignedRunnerId,
         // The machine it runs on (docs/workspace-machines-design.md §3.1 item 2), from this statement.
         workspaceMachineId,
-        ...(start.skippedMachines.length ? { skippedMachines: start.skippedMachines } : {}),
+        ...(skippedMachines.length ? { skippedMachines } : {}),
         taskId: dto.taskId,
         folderId,
         // §13.8: what this session is ABOUT, when it is not executing it. Mutually exclusive with

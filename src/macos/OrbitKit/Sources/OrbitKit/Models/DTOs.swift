@@ -974,6 +974,7 @@ public struct Session: Codable, Equatable, Sendable, Identifiable {
     /// answering, so nothing will arrive until it is back (web `SessionMarkSource.runnerUnreachable`).
     /// Nil from an older server.
     public var runnerUnreachable: Bool? { storage.fields.runnerUnreachable }
+    public var sandboxQueued: Bool? { storage.fields.sandboxQueued }
     public var createdTasksActive: SessionCreatedTasksActive? { storage.fields.createdTasksActive }
     /// Of `runningBgCount`, the ones that are jobs with an end (a `bg_run` of kind `job`/`watch`,
     /// never a `service`): the background work a session can be doing with nobody generating in it.
@@ -1163,6 +1164,7 @@ public struct Session: Codable, Equatable, Sendable, Identifiable {
                 lastUserFromExternal: ExternalMessageFrom? = nil,
                 recapText: String? = nil, recapAt: String? = nil,
                 runningBgCount: Int? = nil, runnerUnreachable: Bool? = nil,
+                sandboxQueued: Bool? = nil,
                 createdTasksActive: SessionCreatedTasksActive? = nil,
                 runningBgJobCount: Int? = nil,
                 runningSubagentCount: Int? = nil,
@@ -1255,6 +1257,7 @@ public struct Session: Codable, Equatable, Sendable, Identifiable {
         f.recapAt = recapAt
         f.runningBgCount = runningBgCount
         f.runnerUnreachable = runnerUnreachable
+        f.sandboxQueued = sandboxQueued
         f.createdTasksActive = createdTasksActive
         f.runningBgJobCount = runningBgJobCount
         f.runningSubagentCount = runningSubagentCount
@@ -1375,6 +1378,7 @@ public struct Session: Codable, Equatable, Sendable, Identifiable {
         var recapAt: String? = nil
         var runningBgCount: Int? = nil
         var runnerUnreachable: Bool? = nil
+        var sandboxQueued: Bool? = nil
         var createdTasksActive: SessionCreatedTasksActive? = nil
         var runningBgJobCount: Int? = nil
         var runningSubagentCount: Int? = nil
@@ -1508,6 +1512,7 @@ public struct Session: Codable, Equatable, Sendable, Identifiable {
             recapAt = try values.decodeIfPresent(String.self, forKey: .recapAt)
             runningBgCount = try values.decodeIfPresent(Int.self, forKey: .runningBgCount)
             runnerUnreachable = try values.decodeIfPresent(Bool.self, forKey: .runnerUnreachable)
+            sandboxQueued = try values.decodeIfPresent(Bool.self, forKey: .sandboxQueued)
             createdTasksActive = try values.decodeIfPresent(SessionCreatedTasksActive.self, forKey: .createdTasksActive)
             runningBgJobCount = try values.decodeIfPresent(Int.self, forKey: .runningBgJobCount)
             runningSubagentCount = try values.decodeIfPresent(Int.self, forKey: .runningSubagentCount)

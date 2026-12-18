@@ -80,13 +80,17 @@ internal fun ProjectsBriefPage(input: ProjectsBrief.Input, open: (ProjectsBrief.
             view.groups.forEach { full ->
                 val group = groups.firstOrNull { it.group == full.group } ?: return@forEach
                 val showsAll = full.group.name in shownGroups
+                val cut = !showsAll && group.showAll != null
                 item(key = "group:${group.group.name}") {
                     Row(Modifier.fillMaxWidth().padding(top = 14.dp, bottom = 6.dp).testTag("brief-group:${group.group.name}"),
                         verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(8.dp)) {
                         Text(group.title, Modifier.semantics { heading() }, style = MaterialTheme.typography.titleSmall, fontWeight = FontWeight.Bold)
                         Text("${group.count}", Modifier.background(muted.copy(alpha = 0.15f), RoundedCornerShape(50)).padding(horizontal = 6.dp, vertical = 1.dp),
                             style = MaterialTheme.typography.labelSmall, color = muted)
-                        Text(if (showsAll) group.group.note else group.note, Modifier.weight(1f), style = MaterialTheme.typography.labelSmall, color = muted)
+                        if (wide || cut) {
+                            Text(if (cut) ProjectsBrief.FIRST_SHOWN else group.group.note, Modifier.weight(1f).testTag("brief-group-note:${group.group.name}"),
+                                style = MaterialTheme.typography.labelSmall, color = muted)
+                        }
                     }
                     HorizontalDivider()
                 }

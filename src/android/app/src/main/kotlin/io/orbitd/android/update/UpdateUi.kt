@@ -74,9 +74,10 @@ import io.orbitd.android.ui.LocalOrbitColors
 import java.net.URI
 import java.util.Date
 
-/** Settings → About: the installed version, a manual check, and the state of any update in progress. */
+/** Settings → About: the installed version, a manual check, and the state of any update in progress. A Google Play
+ *  build shows the version alone: Play updates it. */
 @Composable
-fun AboutSection(updates: AppUpdater, modifier: Modifier = Modifier) {
+fun AboutSection(updates: AppUpdater, modifier: Modifier = Modifier, selfUpdate: Boolean = BuildConfig.SELF_UPDATE) {
     val state by updates.state.collectAsState()
     val includeBeta by updates.includeBeta.collectAsState()
     val context = LocalContext.current
@@ -105,6 +106,7 @@ fun AboutSection(updates: AppUpdater, modifier: Modifier = Modifier) {
                 textAlign = TextAlign.Center,
             )
         }
+        if (!selfUpdate) return@Column
 
         Text(
             stringResource(R.string.about_updates),

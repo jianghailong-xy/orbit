@@ -24,6 +24,7 @@ import {
   purposeLine,
   queuedLine,
   queuedPlaceLine,
+  ranLine,
   runningNowLine,
   sandboxResourceStrip,
   sandboxSizeLine,
@@ -455,15 +456,16 @@ function SandboxRow({
   const gone = row.state === 'PURGED';
   const failed = row.state === 'FAILED' ? failureLine(row) : null;
   const queued = row.state === 'QUEUED';
-  const said = queued ? [queuedLine(row)] : [gone ? deletedLine(row) : stateLine(row), gone ? null : timeLine(row, now)];
-  const facts = failed ? null : [...said, accountDiskLine(row)].filter(Boolean).join(' · ');
+  const ran = ranLine(row, now);
+  const said = queued ? [queuedLine(row)] : [gone ? deletedLine(row) : stateLine(row), ran, gone ? null : timeLine(row, now)];
+  const facts = failed ? (ran && ` · ${ran}`) : [...said, accountDiskLine(row)].filter(Boolean).join(' · ');
   return (
     <div className="settings-row sandbox-account-row sandbox-trouble-row" data-sandbox-state={row.state} data-sandbox-id={row.id}>
       <span className="sandbox-state-mark" data-state={row.state} aria-hidden />
       <div className="settings-row-text">
         <div className="settings-row-title sandbox-account-name">{purpose ?? machine ?? image}</div>
         <div className="settings-row-description sandbox-account-facts">
-          {failed ? <span className="sandbox-account-failure">{failed}</span> : facts}
+          {failed ? <><span className="sandbox-account-failure">{failed}</span>{facts}</> : facts}
           {machine ? (purpose && ` · ${machine}`) : ` · ${image}${digest ? ` @${digest}` : ''}`}
         </div>
       </div>

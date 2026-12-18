@@ -1,0 +1,9 @@
+<?xml version="1.0" encoding="utf-8"?>
+<!-- Merged into release builds made with -PorbitDistribution=play only: Google Play updates the app, and its policy
+     forbids an app installing its own updates, so the Play bundle has no install permission or install receiver. -->
+<manifest xmlns:android="http://schemas.android.com/apk/res/android" xmlns:tools="http://schemas.android.com/tools">
+    <uses-permission android:name="android.permission.REQUEST_INSTALL_PACKAGES" tools:node="remove" />
+    <application>
+        <receiver android:name=".update.UpdateInstallReceiver" tools:node="remove" />
+    </application>
+</manifest>

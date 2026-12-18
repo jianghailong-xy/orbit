@@ -117,6 +117,25 @@ final class ProjectsBriefParityTests: XCTestCase {
     }
 
     /// Show all and "+N more" expand to one row per item, oldest first, with nothing counted on any.
+    /// A phone-width row draws severity beside the kind label, so its context must not repeat it.
+    func testCompactContextDropsTheSeverityTheLabelCarries() {
+        for (raw, word) in [("CRITICAL", "Critical"), ("WARNING", "Warning"), ("INFO", "Info")] {
+            let project = BriefProject(
+                id: "p", title: "Alpha", lastActivityAt: nil, hasCoordinator: false,
+                items: [BriefItem(kind: .blocker, id: "b", waitingSince: "2026-01-01T00:00:00Z",
+                                  text: "Do it", severity: raw)])
+            let row = ProjectsBrief.rowsUncapped([project], group: .underWay, now: "2026-01-01T02:00:00Z")[0]
+            XCTAssertEqual(row.severity, word)
+            XCTAssertTrue(row.context.contains(word))
+            XCTAssertEqual(ProjectsBrief.compactContext(row), "Alpha · 2h")
+        }
+        let question = BriefProject(
+            id: "p", title: "Alpha", lastActivityAt: nil, hasCoordinator: false,
+            items: [BriefItem(kind: .escalated, id: "e", waitingSince: "2026-01-01T00:00:00Z", text: "t")])
+        let row = ProjectsBrief.rowsUncapped([question], group: .underWay, now: "2026-01-01T02:00:00Z")[0]
+        XCTAssertEqual(ProjectsBrief.compactContext(row), row.context)
+    }
+
     func testUncappedRowsAreEveryItemOldestFirst() throws {
         let fixture = try JSONDecoder().decode(Fixture.self, from: try fixtureData())
         let input = try XCTUnwrap(fixture.cases.first).input
@@ -158,5 +177,37 @@ final class ProjectsBriefParityTests: XCTestCase {
         XCTAssertEqual(project.items.first?.waitingSince, "2026-12-12T00:00:00.000Z")
         XCTAssertEqual(project.items.first?.text, "Do it")
         XCTAssertEqual(project.items.first?.severity, "WARNING")
+    }
+
+    /// `projects-brief-candidate.fixture.json`: a merge approval counts its candidate's tasks only when
+    /// the open-items read served that candidate, the same answer the web and Android give.
+    func testAMergeApprovalCountsItsCandidatesTasksOnlyWhenTheCandidateIsItsOwn() throws {
+        let path = "src/shared/src/projects-brief-candidate.fixture.json"
+        var dir = URL(fileURLWithPath: #filePath).deletingLastPathComponent()
+        var found: URL?
+        for _ in 0..<12 where found == nil {
+            let candidate = dir.appendingPathComponent(path)
+            if FileManager.default.fileExists(atPath: candidate.path) { found = candidate }
+            dir = dir.deletingLastPathComponent()
+        }
+        let url = try XCTUnwrap(found, "\(path) was not found above this test file")
+        let raw = try XCTUnwrap(JSONSerialization.jsonObject(with: Data(contentsOf: url)) as? [String: Any])
+        let now = try XCTUnwrap(raw["now"] as? String)
+        let cases = try XCTUnwrap(raw["cases"] as? [[String: Any]])
+        XCTAssertEqual(cases.count, 5)
+        let summary = try JSONDecoder().decode(ProjectSummary.self, from: Data("""
+        {"id":"p1","title":"Launch","status":"OPEN","createdAt":"2026-12-01T00:00:00.000Z","buckets":{}}
+        """.utf8))
+        for c in cases {
+            let name = c["case"] as? String ?? ""
+            let openItems = try JSONDecoder().decode(ProjectOpenItemsView.self,
+                                                     from: JSONSerialization.data(withJSONObject: c["openItems"]!))
+            let project = ProjectsBrief.project(summary, openItems: openItems, blockers: nil)
+            XCTAssertEqual(project.items.count, 1, name)
+            let item = try XCTUnwrap(project.items.first, name)
+            let expect = try XCTUnwrap(c["expect"] as? [String: Any], name)
+            XCTAssertEqual(item.taskCount, expect["taskCount"] as? Int, name)
+            XCTAssertEqual(ProjectsBrief.context(item, title: project.title, now: now), expect["context"] as? String, name)
+        }
     }
 }
