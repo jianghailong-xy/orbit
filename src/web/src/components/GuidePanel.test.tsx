@@ -57,6 +57,8 @@ const ANSWERED: HelpAskConversation = {
     said('assistant', 'It went to sleep [1].\n\nSources:\n[1] [A machine shows Offline](orbit:/help/machines-and-engines/a-machine-shows-offline)'),
   ],
   createdAt: AT,
+  checks: [],
+  actions: [],
 };
 let conversation: HelpAskConversation = ANSWERED;
 let list: HelpAskList = { questions: [] };

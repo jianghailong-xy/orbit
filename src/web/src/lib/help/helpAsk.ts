@@ -1,5 +1,8 @@
 import { queryOptions } from '@tanstack/react-query';
-import type { HelpArticleMeta, HelpAskConversation, HelpAskCreateBody, HelpAskList, HelpAskMessage, HelpAskPage } from '@orbit/shared';
+import type {
+  GuideCard, GuideCheck, GuideCheckCollectBody, GuideProbeFacts, HelpArticleMeta, HelpAskConversation, HelpAskCreateBody, HelpAskList, HelpAskMessage,
+  HelpAskPage,
+} from '@orbit/shared';
 import { api } from '../../api';
 import { helpArticleLink, ORBIT_LINK_PREFIX } from './helpContent';
 
@@ -15,7 +18,9 @@ export const helpAskQuery = (id: string) =>
   queryOptions({
     queryKey: ['help', 'ask', 'conversation', id] as const,
     queryFn: () => api<HelpAskConversation>(`/help/ask/${id}`),
-    refetchInterval: (q) => (q.state.data?.status === 'working' ? HELP_ASK_POLL_MS : false),
+    // Read again while the server is answering, and while a machine is collecting checks for it.
+    refetchInterval: (q) =>
+      q.state.data?.status === 'working' || q.state.data?.checks?.some((check) => check.state === 'collecting') ? HELP_ASK_POLL_MS : false,
   });
 
 /** GET /api/help/ask/conversations: /help → Your questions. */
@@ -33,6 +38,29 @@ export const createHelpAsk = (body: HelpAskCreateBody) =>
 /** POST /api/help/ask/:id/messages: a follow-up; answers with the Ask, working. */
 export const followUpHelpAsk = (id: string, content: string) =>
   api<HelpAskConversation>(`/help/ask/${id}/messages`, { method: 'POST', body: { content } });
+
+// ── machine checks (docs/mocks/guide-in-ask board 02 ③) ─────────────────────────────────────────────────────────
+
+/** POST /api/help/ask/:id/checks: Collect. The machine runs the named checks and holds the result for the person. */
+export const collectGuideChecks = (askId: string, body: GuideCheckCollectBody) =>
+  api<GuideCheck>(`/help/ask/${askId}/checks`, { method: 'POST', body });
+
+/** POST /api/help/ask/:id/checks/:checkId/send: Send to the guide; answers with the Ask, working. */
+export const sendGuideChecks = (askId: string, checkId: string) =>
+  api<HelpAskConversation>(`/help/ask/${askId}/checks/${checkId}/send`, { method: 'POST' });
+
+/** POST /api/help/ask/:id/checks/:checkId/discard: Discard; what was collected is deleted. */
+export const discardGuideChecks = (askId: string, checkId: string) =>
+  api<GuideCheck>(`/help/ask/${askId}/checks/${checkId}/discard`, { method: 'POST' });
+
+/** A fact's name as words: `signedIn` reads "signed in". */
+const factName = (key: string) => key.replace(/([a-z0-9])([A-Z])/gu, '$1 $2').toLowerCase();
+
+/** A check's facts as the person reads them, one `name: value` each: a flag reads yes or no, an unknown one unknown. */
+export function guideFactLines(facts: GuideProbeFacts | undefined): string[] {
+  return Object.entries(facts ?? {}).map(([key, value]) =>
+    `${factName(key)}: ${value === null ? 'unknown' : typeof value === 'boolean' ? (value ? 'yes' : 'no') : value}`);
+}
 
 // ── suggested questions (board 02 ①②) ────────────────────────────────────────────────────────────────────────────
 
@@ -186,8 +214,12 @@ export interface AskExchange {
   question: string;
   /** The question's place in the Ask's messages: what an answer's Yes / No is counted under. */
   index: number;
+  /** When the question was asked: what happened in the Ask before the next question is drawn under this one. */
+  at: string;
   answer: string;
   error: string | null;
+  /** The one action the answer proposes, written by the server. */
+  card: GuideCard | null;
 }
 
 /** The conversation as exchanges: each question, and the answer it got or why there is none. */
@@ -195,15 +227,26 @@ export function askExchanges(messages: readonly HelpAskMessage[]): AskExchange[]
   const out: AskExchange[] = [];
   messages.forEach((m, index) => {
     if (m.role === 'user') {
-      out.push({ question: m.text, index, answer: '', error: null });
+      out.push({ question: m.text, index, at: m.at, answer: '', error: null, card: null });
       return;
     }
     const current = out[out.length - 1];
     if (!current) return;
     if (m.error) current.error = m.error;
     else current.answer = m.text;
+    current.card = m.card ?? null;
   });
   return out;
+}
+
+/**
+ * The collections drawn under an exchange: those asked for after its question and before the next one. A discarded
+ * collection is not drawn: its output is gone.
+ */
+export function checksUnder(checks: readonly GuideCheck[], exchanges: readonly AskExchange[], i: number): GuideCheck[] {
+  const from = exchanges[i].at;
+  const until = exchanges[i + 1]?.at;
+  return checks.filter((check) => check.state !== 'discarded' && check.askedAt >= from && (until === undefined || check.askedAt < until));
 }
 
 /** The page chip: where the person is, by what the board calls it ("Settings → Machines"). */
