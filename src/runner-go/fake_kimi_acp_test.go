@@ -312,6 +312,25 @@ func (f *fakeKimiEngine) withConflictsOn(promptIDs ...string) *fakeKimiEngine {
 	return f
 }
 
+// withSlowPrompts has the fake (kimi server) take ms to answer POST .../prompts, and run nothing for it.
+func (f *fakeKimiEngine) withSlowPrompts(ms int) *fakeKimiEngine {
+	f.t.Helper()
+	if err := os.WriteFile(filepath.Join(f.rec, "slowprompts.json"), []byte(fmt.Sprintf(`{"ms":%d}`, ms)), 0o644); err != nil {
+		f.t.Fatal(err)
+	}
+	return f
+}
+
+// withMissingSession has the fake (kimi server) answer a resume's GET .../sessions/{id} as kimi does for a
+// conversation it cannot find.
+func (f *fakeKimiEngine) withMissingSession() *fakeKimiEngine {
+	f.t.Helper()
+	if err := os.WriteFile(filepath.Join(f.rec, "missing.json"), []byte(`true`), 0o644); err != nil {
+		f.t.Fatal(err)
+	}
+	return f
+}
+
 // prompts is how many session/prompt requests the fake was sent.
 func (f *fakeKimiEngine) prompts() string {
 	data, _ := os.ReadFile(filepath.Join(f.rec, "prompts.json"))
@@ -392,6 +411,12 @@ func runFakeKimiServer(dir string) int {
 	if data, err := os.ReadFile(filepath.Join(dir, "conflicts.json")); err == nil {
 		_ = json.Unmarshal(data, &conflictIDs)
 	}
+	var slowPrompts struct{ Ms int }
+	if data, err := os.ReadFile(filepath.Join(dir, "slowprompts.json")); err == nil {
+		_ = json.Unmarshal(data, &slowPrompts)
+	}
+	_, missingErr := os.Stat(filepath.Join(dir, "missing.json"))
+	missingSession := missingErr == nil
 	home := os.Getenv("KIMI_CODE_HOME")
 
 	var mu sync.Mutex
@@ -864,6 +889,13 @@ func runFakeKimiServer(dir string) int {
 	mux.HandleFunc("/api/v1/sessions/", func(w http.ResponseWriter, r *http.Request) {
 		path := r.URL.Path
 		switch {
+		case r.Method == http.MethodGet && path == "/api/v1/sessions/"+fakeKimiACPSession && missingSession:
+			w.Header().Set("Content-Type", "application/json")
+			w.WriteHeader(http.StatusNotFound)
+			_ = json.NewEncoder(w).Encode(map[string]interface{}{
+				"code": 40401, "msg": "session " + fakeKimiACPSession + " does not exist", "request_id": "fake-req",
+			})
+
 		case r.Method == http.MethodGet && path == "/api/v1/sessions/"+fakeKimiACPSession:
 			mu.Lock()
 			writeFakeKimiACPWire(home, []map[string]interface{}{})
@@ -1025,6 +1057,13 @@ func runFakeKimiServer(dir string) int {
 				PromptID string `json:"prompt_id"`
 			}
 			if !beginPrompt(w, r, "prompts", &body) {
+				return
+			}
+			if slowPrompts.Ms > 0 {
+				select {
+				case <-time.After(time.Duration(slowPrompts.Ms) * time.Millisecond):
+				case <-r.Context().Done():
+				}
 				return
 			}
 			mu.Lock()

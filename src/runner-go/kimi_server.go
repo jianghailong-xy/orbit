@@ -38,6 +38,9 @@ const (
 	kimiServerWSReadLimit    = 16 * 1024 * 1024
 )
 
+// kimiServerPromptTimeout is how long POST .../prompts may take to answer (a var so tests can shorten it).
+var kimiServerPromptTimeout = kimiServerRequestTimeout
+
 // kimiServerInterruptGrace is how long a stopped turn waits for Kimi's turn.ended before it is
 // closed anyway (a var so tests can shorten it).
 var kimiServerInterruptGrace = 15 * time.Second
@@ -1411,7 +1414,7 @@ func (d *kimiServerDriver) sendPromptAsync(turn *kimiServerActiveTurn, orbitTurn
 		default:
 		}
 		path := "/api/v1/sessions/" + url.PathEscape(sessionID) + "/prompts"
-		_, err := client.doJSON(d.ctx, http.MethodPost, path, body, kimiServerRequestTimeout)
+		_, err := client.doJSON(d.ctx, http.MethodPost, path, body, kimiServerPromptTimeout)
 		post.accepted = err == nil
 		posted = true
 		close(post.done)
@@ -2443,6 +2446,11 @@ func runKimiServerSessionProcess(ctx context.Context, shutdownCtx context.Contex
 
 	sessionID, err := d.startOrResumeSession(ctx)
 	if err != nil {
+		if job.RuntimeSessionID != "" {
+			logln("kimi could not resume conversation", job.RuntimeSessionID, "for", job.SessionID+", before its first turn:", err)
+		} else {
+			logln("kimi could not start a conversation for", job.SessionID+", before its first turn:", err)
+		}
 		emit(evError, map[string]interface{}{"message": kimiServerAuthMessage(err)})
 		return stFailed, true, false
 	}
@@ -2565,14 +2573,15 @@ func runKimiServerSessionProcess(ctx context.Context, shutdownCtx context.Contex
 			if ctx.Err() != nil || shutdownCtx.Err() != nil {
 				return stCancelled, true, false
 			}
-			if d.turn != nil {
-				if d.turn.interrupted {
-					d.finishTurn(nil, "")
-				} else {
-					msg := client.lostMessage()
-					logln("kimi:", d.job.SessionID, "—", msg)
-					d.finishTurn(nil, msg)
-				}
+			switch {
+			case d.turn == nil:
+				logln("kimi server lost for", d.job.SessionID+", between turns:", client.lostMessage())
+			case d.turn.interrupted:
+				d.finishTurn(nil, "")
+			default:
+				msg := client.lostMessage()
+				logln("kimi server lost for", d.job.SessionID+", turn", d.turn.orbitTurnID+":", msg)
+				d.finishTurn(nil, msg)
 			}
 			return stFailed, false, false
 
@@ -2583,6 +2592,13 @@ func runKimiServerSessionProcess(ctx context.Context, shutdownCtx context.Contex
 			}
 
 		case perr := <-d.promptErrCh:
+			if perr.err != nil {
+				select {
+				case <-client.done:
+					continue // the server is lost: the case above ends the turn and says why
+				default:
+				}
+			}
 			if d.turn != nil && d.turn.orbitTurnID == perr.orbitTurnID {
 				if perr.cancelled {
 					d.turn.interrupted = true
@@ -2590,6 +2606,11 @@ func runKimiServerSessionProcess(ctx context.Context, shutdownCtx context.Contex
 				} else if isKimiPromptConflict(perr.err) {
 					d.handlePromptConflict(perr.err)
 				} else if perr.err != nil {
+					if errors.Is(perr.err, context.DeadlineExceeded) {
+						logln("kimi prompt timed out after", kimiServerPromptTimeout, "for", job.SessionID+", turn", perr.orbitTurnID+":", perr.err)
+					} else {
+						logln("kimi prompt failed for", job.SessionID+", turn", perr.orbitTurnID+":", perr.err)
+					}
 					d.finishTurn(nil, kimiServerAuthMessage(perr.err))
 				}
 			} else if perr.err != nil {
