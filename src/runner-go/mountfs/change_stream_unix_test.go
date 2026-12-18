@@ -173,7 +173,14 @@ func TestMountBound(t *testing.T) {
 	if time.Since(start) > 2*time.Second || changes(d.events)["busy"].Kind != EntryServed {
 		t.Fatal("PONG exceeded freshness bound or overtook change")
 	}
+	// Creating the burst can outlast the relay's idle timeout on slow disks.
+	// Keep exchanging traffic like a live daemon, without a drain before READ.
+	lastPing := time.Now()
 	for i := 0; i < 10000; i++ {
+		if time.Since(lastPing) >= time.Second {
+			d.ping()
+			lastPing = time.Now()
+		}
 		put(t, root, fmt.Sprint(i), "test")
 	}
 	start = time.Now()

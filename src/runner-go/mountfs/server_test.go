@@ -118,11 +118,20 @@ func daemonOnLink(t *testing.T, cfg Config, latency time.Duration) *fakeDaemon {
 	d.until(MsgTypeMode)
 	return d
 }
-func (d *fakeDaemon) send(m *Message) { d.t.Helper(); mustOK(d.t, writeMessage(d.link, m)) }
+func (d *fakeDaemon) checkLink(err error) {
+	d.t.Helper()
+	if err != nil {
+		if why := d.s.LossReason(); why != "" {
+			d.t.Fatalf("%v: %s", err, why)
+		}
+		d.t.Fatal(err)
+	}
+}
+func (d *fakeDaemon) send(m *Message) { d.t.Helper(); d.checkLink(writeMessage(d.link, m)) }
 func (d *fakeDaemon) receive() *Message {
 	d.t.Helper()
 	w, err := readWire(d.link)
-	mustOK(d.t, err)
+	d.checkLink(err)
 	m, err := DecodeMessage(w)
 	mustOK(d.t, err)
 	if m.Type == MsgTypeChange || m.Type == MsgTypeTrust {
