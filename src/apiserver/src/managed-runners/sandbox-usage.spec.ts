@@ -6,7 +6,7 @@
 import assert from 'node:assert/strict';
 import { test } from 'node:test';
 
-import { sandboxUsage } from './sandbox-usage';
+import { sandboxMonthUsageByAccount, sandboxUsage } from './sandbox-usage';
 
 const run = (sandboxId: string, cpu: number, startedAt: string, endedAt: string | null) => ({
   sandboxId,
@@ -52,4 +52,24 @@ test('a month with no run yet has no day, while earlier months keep theirs', () 
   assert.deepEqual(usage.months[0].days, []);
   assert.equal(usage.months[0].coreHours, 0);
   assert.deepEqual(usage.months[1].days, [{ day: '2026-11-10', coreHours: 1, sandboxes: 1 }]);
+});
+
+test('Admin → Users: each account\'s core-hours this month, clipped at the month\'s start, a run still going up to now', () => {
+  const at = (accountId: string, r: ReturnType<typeof run>) => ({ ...r, accountId });
+  const usage = sandboxMonthUsageByAccount(
+    [
+      // Two cores from 22:00 on November 30 to 02:00 on December 1: only December's two hours, 4 core-hours.
+      at('u1', run('a', 2000, '2026-11-30T22:00:00.000Z', '2026-12-01T02:00:00.000Z')),
+      // One core still going since 01:30 on the 4th: three hours up to now.
+      at('u2', run('b', 1000, '2026-12-04T01:30:00.000Z', null)),
+      // November only: u3 used nothing this month and is not listed.
+      at('u3', run('c', 4000, '2026-11-10T00:00:00.000Z', '2026-11-10T01:00:00.000Z')),
+    ],
+    new Date('2026-12-04T04:30:00.000Z'),
+  );
+  assert.equal(usage.month, '2026-12');
+  assert.deepEqual(usage.accounts, [
+    { userId: 'u1', coreHours: 4 },
+    { userId: 'u2', coreHours: 3 },
+  ]);
 });

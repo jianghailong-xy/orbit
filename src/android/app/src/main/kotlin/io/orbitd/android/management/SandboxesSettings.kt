@@ -580,6 +580,40 @@ private fun ActiveSandboxRow(
     }
 }
 
+/**
+ * A History row's strip (web `.sandbox-history-meters`): when it ran, then its CPU, memory and disk. A cell with nothing
+ * to say (a queued row's time, an Android or Windows disk) stays empty, so the columns line up row to row.
+ */
+@Composable
+private fun HistoryStrip(row: AccountSandbox, now: Instant, modifier: Modifier = Modifier) {
+    val ran = AccountSandboxes.runWhen(row, now)
+    val res = AccountSandboxes.historyResources(row)
+    Row(
+        modifier
+            .fillMaxWidth()
+            .clip(RoundedCornerShape(8.dp))
+            .background(MaterialTheme.colorScheme.surface.copy(alpha = 0.55f))
+            .padding(horizontal = 10.dp, vertical = 6.dp)
+            .testTag("sandbox-history-strip:${row.id}"),
+        horizontalArrangement = Arrangement.spacedBy(12.dp),
+        verticalAlignment = Alignment.CenterVertically,
+    ) {
+        if (ran != null) ResourceMetric(ran.first, ran.second, Modifier.weight(1.4f)) else Spacer(Modifier.weight(1.4f))
+        ResourceMetric("CPU", res.cpu, Modifier.weight(1f))
+        ResourceMetric("Memory", res.memory, Modifier.weight(1f))
+        if (row.isEphemeral) Spacer(Modifier.weight(1.2f)) else Column(Modifier.weight(1.2f), verticalArrangement = Arrangement.spacedBy(3.dp)) {
+            ResourceMetric("Disk", res.diskDetail)
+            res.diskPercent?.let { pct ->
+                Gauge(
+                    fraction = pct / 100f,
+                    tint = if (res.diskWarn) Ink.amber else MaterialTheme.colorScheme.primary,
+                    height = 4.dp,
+                )
+            }
+        }
+    }
+}
+
 @Composable
 private fun ResourceMetric(label: String, value: String, modifier: Modifier = Modifier) {
     Column(modifier, verticalArrangement = Arrangement.spacedBy(1.dp)) {
@@ -820,11 +854,13 @@ private fun HistorySandboxRow(
 ) {
     var menuOpen by remember { mutableStateOf(false) }
     val hasActions = row.state == "RUNNING" || row.state == "QUEUED" || !row.deleted
+    // First line: what it is. Its strip under it: when it ran, and what it holds (web SandboxRow,
+    // docs/mocks/sandbox-run-start-native/history-rows.png).
     val statusLine = when {
         row.deleted -> AccountSandboxes.deletedLine(row) ?: AccountSandboxes.stateLine(row)
         row.state == "FAILED" -> AccountSandboxes.failureLine(row)
         row.state == "QUEUED" -> AccountSandboxes.queuedLine(row)
-        else -> listOfNotNull(AccountSandboxes.stateLine(row), AccountSandboxes.timeLine(row, now)).joinToString(" · ")
+        else -> listOfNotNull(AccountSandboxes.stateLine(row), AccountSandboxes.timeLine(row, now, withStart = false)).joinToString(" · ")
     }
     Column(
         Modifier
@@ -851,12 +887,13 @@ private fun HistorySandboxRow(
                 // The image and disk for Linux; an Android or Windows machine's label, unless it is already the headline.
                 val machine = AccountSandboxes.machineLabel(row)
                 val described = if (machine != null) machine.takeIf { AccountSandboxes.purposeLine(row) != null }
-                    else listOfNotNull(AccountSandboxes.imageLine(row), AccountSandboxes.accountDiskLine(row)).joinToString(" · ")
+                    else AccountSandboxes.imageLine(row)
                 if (described != null) Text(
                     described,
                     style = MaterialTheme.typography.labelSmall,
                     color = MaterialTheme.colorScheme.onSurfaceVariant,
                 )
+                HistoryStrip(row, now, Modifier.padding(top = 4.dp))
                 SessionAttributionLine(row, onOpenSession)
             }
             if (hasActions) {

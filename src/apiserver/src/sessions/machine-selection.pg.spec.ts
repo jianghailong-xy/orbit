@@ -506,5 +506,24 @@ test('workspace selection at POST /sessions on PostgreSQL', { skip: !url, timeou
     await db.runner.update({ where: { id: d.id }, data: { status: 'ONLINE', lastHeartbeatAt: new Date() } });
     // An owner's explicit pick of the full machine stays there.
     await placed({ ...dto, machineId: third.id }, third);
+
+    // A task's run is placed the same way, and its session keeps the placement's record: the run's plan names the
+    // machine, so the create alone would read as an explicit pick and record nothing.
+    const runTask = async (expected: typeof third, skipped: object[]) => {
+      const task = await db.task.create({ data: {
+        ownerId, assigneeId: pair.id, title: 'Overflow task ' + randomUUID(), creatorType: 'USER', creatorId: ownerId, engine: 'codex',
+        completionCriterion: 'EVIDENCE_JUDGMENT',
+      } });
+      const ran = await call(selected, 'POST', '/api/tasks/' + uuidToBase62(task.id) + '/execute', login, {});
+      assert.ok(ran.status === 200 || ran.status === 201, ran.text);
+      const run = await db.session.findFirstOrThrow({ where: { taskId: task.id } });
+      assert.equal(run.workspaceMachineId, expected.id);
+      assert.deepEqual(run.skippedMachines, skipped);
+    };
+    // Fourth (5 slots, 2 queued) has room: the run starts there and says Third was full.
+    await runTask(fourth, [full]);
+    // Fourth full too: the run waits on Third and records why Fourth could not take it.
+    await db.runner.update({ where: { id: d.id }, data: { maxConcurrent: 3 } });
+    await runTask(third, waits('All of its slots are busy.'));
   });
 });

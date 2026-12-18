@@ -80,6 +80,41 @@ describe('public/theme-boot.js', () => {
     expect(document.documentElement.hasAttribute('data-theme')).toBe(false);
   });
 
+  it.each([
+    ['orbitd.io', '/', null, true],
+    ['orbitd.io', '/', 'token', false],
+    ['self-hosted.example', '/', null, false],
+    ['orbitd.io', '/workspaces/abc', null, false],
+    ['orbitd.io', '/sessions/abc', 'token', false],
+    ['self-hosted.example', '/login', null, true],
+    ['self-hosted.example', '/enroll', null, true],
+    ['self-hosted.example', '/setup', null, true],
+    ['orbitd.io', '/privacy', 'token', true],
+    ['orbitd.io', '/download', null, true],
+    ['orbitd.io', '/help', null, true],
+    ['orbitd.io', '/help/start/welcome', 'token', true],
+    ['orbitd.io', '/s/tok123', null, true],
+    ['orbitd.io', '/settings', null, false],
+  ])('on %s%s with token %s, marks a public page %s', (host, path, token, marked) => {
+    vi.stubGlobal('location', { hostname: host, pathname: path });
+    document.documentElement.removeAttribute('data-boot');
+    if (token) localStorage.setItem('orbit_token', token);
+    prefersDark(false);
+    run();
+    expect(document.documentElement.getAttribute('data-boot') === 'public').toBe(marked);
+  });
+
+  it('marks the same routes BootGate lets through', () => {
+    const gate = readFileSync(resolve(process.cwd(), 'src/components/BootGate.tsx'), 'utf8');
+    expect(gate).toContain("const BYPASS = ['/login', '/enroll', '/setup', '/privacy', '/download'];");
+    expect(gate).toContain("pathname.startsWith('/s/') || pathname === '/help' || pathname.startsWith('/help/')");
+    expect(readFileSync(themeBoot, 'utf8')).toContain("['/login', '/enroll', '/setup', '/privacy', '/download']");
+  });
+
+  it('hides only the splash bar on a public page', () => {
+    expect(shellSource).toContain("html[data-boot='public'] #boot .boot-progress {\n        display: none;");
+  });
+
   it('paints the colours the app keeps in step afterwards', () => {
     const app = readFileSync(resolve(process.cwd(), 'src/lib/theme.tsx'), 'utf8');
     expect(app).toContain("const THEME_COLOR: Record<Resolved, string> = { light: '#ffffff', dark: '#202023' };");

@@ -87,12 +87,12 @@ answers one page of the list as top-level entries, with an ETag answered `304` w
 | Caller | Routes |
 | --- | --- |
 | `public` | 48 |
-| `user` | 628 |
-| `admin` | 48 |
-| `runner` | 288 |
+| `user` | 629 |
+| `admin` | 50 |
+| `runner` | 289 |
 | `channel` | 1 |
 | `link gateway` | 3 |
-| **Total** | **1016** |
+| **Total** | **1020** |
 
 ## Public routes
 
@@ -431,6 +431,7 @@ answers one page of the list as top-level entries, with an ETag answered `304` w
 | `GET` | `/api/providers/mine/:id/key` | path `id` | `ProvidersController.revealMineKey` |
 | `POST` | `/api/providers/mine/:id/key-check` | path `id` | `ProvidersController.recheckMineKey` |
 | `PATCH` | `/api/providers/mine/:id/model-tier` | body `UpdateProviderModelTierDto`; path `id` | `ProvidersController.setModelTier` |
+| `POST` | `/api/providers/mine/:id/test` | body `TestStoredProviderDto`; path `id` | `ProvidersController.testMine` |
 | `GET` | `/api/providers/mine/:id/usage` | path `id` | `ProvidersController.usageMine` |
 | `GET` | `/api/providers/pools` | — | `ProvidersController.listPools` |
 | `POST` | `/api/providers/pools` | body `CreateProviderPoolDto` | `ProvidersController.createPool` |
@@ -812,6 +813,8 @@ answers one page of the list as top-level entries, with an ETag answered `304` w
 | `PATCH` | `/api/admin/providers/:id` | body `UpdateModelProviderDto`; path `id` | `AdminProvidersController.update` |
 | `GET` | `/api/admin/sandboxes` | — | `SandboxAdminController.settings` |
 | `PUT` | `/api/admin/sandboxes` | body `SetSandboxAdminDto` | `SandboxAdminController.setLargest` |
+| `GET` | `/api/admin/sandboxes/usage` | — | `SandboxAdminController.usage` |
+| `GET` | `/api/admin/sandboxes/usage/:userId` | path `userId` | `SandboxAdminController.accountUsage` |
 | `GET` | `/api/admin/sign-in/google` | — | `AdminSignInController.google` |
 | `PUT` | `/api/admin/sign-in/google` | body `UpdateGoogleSignInDto` | `AdminSignInController.updateGoogle` |
 | `GET` | `/api/admin/users` | — | `AdminController.listUsers` |
@@ -960,6 +963,7 @@ answers one page of the list as top-level entries, with an ETag answered `304` w
 | `POST` | `/api/runner/providers` | body `CreateModelProviderDto` | `RunnerProvidersController.create` |
 | `DELETE` | `/api/runner/providers/:slug` | path `slug` | `RunnerProvidersController.remove` |
 | `PATCH` | `/api/runner/providers/:slug` | body `UpdateModelProviderDto`; path `slug` | `RunnerProvidersController.update` |
+| `POST` | `/api/runner/providers/:slug/test` | body `TestStoredProviderDto`; path `slug` | `RunnerProvidersController.test` |
 | `GET` | `/api/runner/region-check` | query `viaProxy` | `RunnerApiController.regionCheck` |
 | `GET` | `/api/runner/release` | query `latest`, `previous` | `RunnerReleaseController.assign` |
 | `POST` | `/api/runner/repo-cleanup-result` | body `Object` | `RunnerApiController.repoCleanupResult` |

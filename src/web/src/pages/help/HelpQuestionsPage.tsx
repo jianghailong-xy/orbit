@@ -4,8 +4,8 @@ import type { HelpAskOutcome, HelpAskRow } from '@orbit/shared';
 import { Spinner } from '../../components/ui/Spinner';
 import { AskConversation } from '../../components/help/HelpAsk';
 import '../../components/help/HelpAsk.css';
+import { useGuide } from '../../lib/guide';
 import { helpAskListQuery } from '../../lib/help/helpAsk';
-import { openHelpDrawer } from '../../lib/help/openHelpDrawer';
 import { routeId } from '../../lib/idCodec';
 import { useDocumentTitle } from './useDocumentTitle';
 
@@ -44,6 +44,7 @@ export function questionLine(row: HelpAskRow, now = new Date()): string {
 export function HelpQuestionsPage() {
   useDocumentTitle('Your questions');
   const navigate = useNavigate();
+  const guide = useGuide();
   const list = useQuery(helpAskListQuery());
   const rows = list.data?.questions ?? [];
   return (
@@ -51,41 +52,41 @@ export function HelpQuestionsPage() {
       <div className="help-questions-head">
         <div>
           <h1 className="help-title">Your questions</h1>
-          <p className="help-sub">Every Ask chat you started.</p>
+          <p className="help-sub">Every conversation you started with the guide.</p>
         </div>
-        <button type="button" className="help-ask-pill" onClick={() => openHelpDrawer({ tab: 'ask', askSession: null })}>
-          ✦ Ask
+        <button type="button" className="help-ask-pill" onClick={() => guide.openGuide({ askSession: null })}>
+          ✦ Ask the guide
         </button>
       </div>
       {list.isPending ? (
         <Spinner aria-busy="true" />
       ) : rows.length === 0 ? (
-        <p className="help-sub">You haven't asked anything yet. Press Ask, or ? anywhere in Orbit.</p>
+        <p className="help-sub">You haven't asked the guide anything yet. Press Ask the guide, or ✦ beside your avatar in Orbit.</p>
       ) : (
         <div className="help-questions-list">
           {rows.map((row) => (
-            <button
-              key={row.id}
-              type="button"
-              className="help-questions-row"
-              data-row-focus=""
-              data-help-question={row.id}
-              onClick={() => navigate(`/help/questions/${row.id}`)}
-            >
-              <span>
-                <span>{row.title}</span>
-                <br />
-                <span className="help-questions-sub">{questionLine(row)}</span>
-              </span>
-              <span className="help-questions-outcome">
-                <span className={`help-questions-dot is-${row.outcome}`} aria-hidden />
-                {OUTCOME[row.outcome]}
-              </span>
-            </button>
+            <QuestionRow key={row.id} row={row} onOpen={() => navigate(`/help/questions/${row.id}`)} />
           ))}
         </div>
       )}
     </div>
+  );
+}
+
+/** One question in a list of them: its title, when and where it was asked, and how it ended. Also the guide's ◷ list. */
+export function QuestionRow({ row, onOpen }: { row: HelpAskRow; onOpen: () => void }) {
+  return (
+    <button type="button" className="help-questions-row" data-row-focus="" data-help-question={row.id} onClick={onOpen}>
+      <span>
+        <span>{row.title}</span>
+        <br />
+        <span className="help-questions-sub">{questionLine(row)}</span>
+      </span>
+      <span className="help-questions-outcome">
+        <span className={`help-questions-dot is-${row.outcome}`} aria-hidden />
+        {OUTCOME[row.outcome]}
+      </span>
+    </button>
   );
 }
 

@@ -9,14 +9,13 @@ import {
   UnorderedListOutlined,
 } from '@ant-design/icons';
 import { ENGINE_CLI_NAMES } from '@orbit/shared';
-import { useEffect, useState, type ReactNode } from 'react';
+import { useEffect, useLayoutEffect, useRef, useState, type CSSProperties, type ReactNode } from 'react';
 import { Link } from 'react-router-dom';
 import { OrbitAppIcon } from './LoginPage';
 import './HomePage.css';
 
 const REPO_URL = 'https://github.com/jianghailong-xy/orbit';
 const RELEASES_URL = `${REPO_URL}/releases`;
-const SELF_HOST_URL = `${REPO_URL}#quick-start`;
 
 /** The engines by the names the app gives them, so the list cannot drift from the product. */
 const ENGINES = Object.values(ENGINE_CLI_NAMES);
@@ -26,8 +25,8 @@ type Scene = 'project' | 'machines' | 'cloud' | 'you';
 /** The four views the hero's window can show, and the line under each. */
 const SCENES: Array<{ id: Scene; label: string; caption: string }> = [
   { id: 'project', label: 'A project', caption: 'One project, three agents, three machines, one question for you.' },
-  { id: 'machines', label: 'Your machines', caption: 'Every machine you register, the sessions on it, and the command that adds the next one.' },
   { id: 'cloud', label: 'Orbit Cloud', caption: 'A session on your cloud runner asks for a sandbox, runs the tests in it and leaves the report in your drive.' },
+  { id: 'machines', label: 'Your machines', caption: 'Every machine you register, the sessions on it, and the command that adds the next one.' },
   { id: 'you', label: 'What needs you', caption: 'Six sessions open, three of them waiting on you, each saying what it wants.' },
 ];
 
@@ -503,39 +502,134 @@ export function HomePage() {
     };
   }, []);
 
-  return (
-    <div className="home-page">
-      <div className="home-wrap">
-        <nav className="home-nav" aria-label="Orbit">
-          <Link className="home-brand" to="/">
-            <OrbitAppIcon />
-            Orbit
-          </Link>
-          <div className="home-nav-links">
-            <Link to="/help">Docs</Link>
-            <Link to="/download">Download</Link>
-            <a href={RELEASES_URL} target="_blank" rel="noreferrer">
-              Changelog
-            </a>
-            <a href={REPO_URL} target="_blank" rel="noreferrer">
-              GitHub
-            </a>
-          </div>
-          <div className="home-nav-right">
-            <Link className="home-pill" to="/login">
-              Sign in
-            </Link>
-            <Link className="home-pill home-pill--solid" to="/login">
-              Get started
-            </Link>
-          </div>
-        </nav>
+  // The page is its own scroller. Once it leaves the top, the bar behind the nav turns frosted.
+  const pageRef = useRef<HTMLDivElement>(null);
+  const [scrolled, setScrolled] = useState(false);
+  useEffect(() => {
+    const page = pageRef.current;
+    if (!page) return;
+    const onScroll = () => setScrolled(page.scrollTop > 4);
+    page.addEventListener('scroll', onScroll, { passive: true });
+    return () => page.removeEventListener('scroll', onScroll);
+  }, []);
 
+  // The hero's window stays put below the nav while the page scrolls through one stretch per scene, and the
+  // stretch the page is in picks the scene. On a phone a scene is taller than the window, so through its stretch
+  // the window's own content moves from its top to its bottom.
+  const pinRef = useRef<HTMLDivElement>(null);
+  const windowRef = useRef<HTMLDivElement>(null);
+
+  /** Where in the page's scroll the stage sticks, and how far the page scrolls while it stays stuck. */
+  const pinSpan = (): { start: number; travel: number } | null => {
+    const page = pageRef.current;
+    const pin = pinRef.current;
+    const stage = pin?.firstElementChild as HTMLElement | null | undefined;
+    if (!page || !pin || !stage) return null;
+    const pinTop = pin.getBoundingClientRect().top - page.getBoundingClientRect().top + page.scrollTop;
+    const travel = pin.offsetHeight - stage.offsetHeight;
+    const stickAt = parseFloat(getComputedStyle(stage).top);
+    return travel > 0 && Number.isFinite(stickAt) ? { start: pinTop - stickAt, travel } : null;
+  };
+
+  const followScroll = () => {
+    const span = pinSpan();
+    if (!span) return;
+    const along = (pageRef.current!.scrollTop - span.start) / span.travel;
+    const at = Math.min(Math.max(along, 0), 1) * SCENES.length;
+    const index = Math.min(Math.floor(at), SCENES.length - 1);
+    setScene(SCENES[index].id);
+    const win = windowRef.current;
+    if (!win) return;
+    // The scene's top holds for the first part of its stretch and its bottom for the last.
+    const pan = Math.min(Math.max((at - index - 0.15) / 0.7, 0), 1);
+    win.scrollTop = pan * (win.scrollHeight - win.clientHeight);
+  };
+
+  /** A tab scrolls the page to the start of its scene's stretch; where there is no stretch, it just shows it. */
+  const showScene = (index: number) => {
+    const span = pinSpan();
+    if (!span) return setScene(SCENES[index].id);
+    pageRef.current!.scrollTo({ top: span.start + (span.travel * index) / SCENES.length + 1 });
+  };
+
+  useEffect(() => {
+    const page = pageRef.current;
+    if (!page) return;
+    let frame = 0;
+    const onScroll = () => {
+      cancelAnimationFrame(frame);
+      frame = requestAnimationFrame(followScroll);
+    };
+    page.addEventListener('scroll', onScroll, { passive: true });
+    window.addEventListener('resize', onScroll);
+    return () => {
+      cancelAnimationFrame(frame);
+      page.removeEventListener('scroll', onScroll);
+      window.removeEventListener('resize', onScroll);
+    };
+    // followScroll reads only refs and the state setter.
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, []);
+
+  // A new scene's window starts at the top; move it to where the scroll has got to.
+  // eslint-disable-next-line react-hooks/exhaustive-deps
+  useLayoutEffect(followScroll, [scene]);
+
+  // Each block of a section rises into place the first time it scrolls into view. Without an observer, or when
+  // the reader asked for less motion, nothing is ever hidden.
+  const [motion, setMotion] = useState(false);
+  useEffect(() => {
+    const page = pageRef.current;
+    if (!page || typeof IntersectionObserver === 'undefined') return;
+    if (window.matchMedia?.('(prefers-reduced-motion: reduce)').matches) return;
+    const observer = new IntersectionObserver(
+      (entries) => {
+        for (const entry of entries) {
+          if (!entry.isIntersecting) continue;
+          entry.target.classList.add('home-in');
+          observer.unobserve(entry.target);
+        }
+      },
+      { root: page, rootMargin: '0px 0px -12% 0px' },
+    );
+    page.querySelectorAll(':is(.home-sec, .home-close) > *').forEach((el) => observer.observe(el));
+    setMotion(true);
+    return () => observer.disconnect();
+  }, []);
+
+  return (
+    <div ref={pageRef} className={motion ? 'home-page home-page--motion' : 'home-page'}>
+      <div className={scrolled ? 'home-bar home-bar--scrolled' : 'home-bar'}>
+        <div className="home-wrap">
+          <nav className="home-nav" aria-label="Orbit">
+            <Link className="home-brand" to="/">
+              <OrbitAppIcon />
+              Orbit
+            </Link>
+            <div className="home-nav-links">
+              <Link to="/help">Docs</Link>
+              <Link to="/download">Download</Link>
+              <a href={RELEASES_URL} target="_blank" rel="noreferrer">
+                Changelog
+              </a>
+              <a href={REPO_URL} target="_blank" rel="noreferrer">
+                GitHub
+              </a>
+            </div>
+            <div className="home-nav-right">
+              <Link className="home-pill" to="/login">
+                Sign in
+              </Link>
+              <Link className="home-pill home-pill--solid" to="/login">
+                Get started
+              </Link>
+            </div>
+          </nav>
+        </div>
+      </div>
+
+      <div className="home-wrap">
         <header className="home-hero">
-          <a className="home-release" href="#cloud">
-            <i />
-            <b>New</b> Sandboxes on Orbit Cloud <span>→</span>
-          </a>
           <h1>
             Every machine. Many agents. <span>One project.</span>
           </h1>
@@ -547,27 +641,34 @@ export function HomePage() {
             <Link className="home-pill home-pill--solid home-pill--lg" to="/login">
               Get started
             </Link>
-            <a className="home-pill home-pill--lg" href={SELF_HOST_URL} target="_blank" rel="noreferrer">
-              Self-host
-            </a>
             <span className="home-cta-also">
               Apps for <Link to="/download">macOS, iPhone and Android</Link>
             </span>
           </div>
 
-          <div className="home-scenes">
-            <div className="home-seg" role="tablist" aria-label="What the picture shows">
-              {SCENES.map((s) => (
-                <button key={s.id} type="button" role="tab" aria-selected={s.id === scene} onClick={() => setScene(s.id)}>
-                  {s.label}
-                </button>
-              ))}
+          <div ref={pinRef} className="home-pin" style={{ '--home-scenes': SCENES.length } as CSSProperties}>
+            <div className="home-pin-stage">
+              <div className="home-scenes">
+                <div className="home-seg" role="tablist" aria-label="What the picture shows">
+                  {SCENES.map((s, i) => (
+                    <button
+                      key={s.id}
+                      type="button"
+                      role="tab"
+                      aria-selected={s.id === scene}
+                      onClick={() => showScene(i)}
+                    >
+                      {s.label}
+                    </button>
+                  ))}
+                </div>
+              </div>
+              <div ref={windowRef} key={scene} className="home-window" role="tabpanel" aria-label={current.label}>
+                <SceneView />
+              </div>
+              <p className="home-caption">{current.caption} A drawing with demo data.</p>
             </div>
           </div>
-          <div className="home-window" role="tabpanel" aria-label={current.label}>
-            <SceneView />
-          </div>
-          <p className="home-caption">{current.caption} A drawing with demo data.</p>
 
           <div className="home-engines">
             <span>Runs the agents you already use</span>
@@ -1130,9 +1231,6 @@ export function HomePage() {
             <Link className="home-pill home-pill--solid home-pill--lg" to="/login">
               Get started
             </Link>
-            <a className="home-pill home-pill--lg" href={SELF_HOST_URL} target="_blank" rel="noreferrer">
-              Self-host
-            </a>
           </div>
         </section>
 

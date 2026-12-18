@@ -14,6 +14,7 @@ import { emailSettingsQuery } from '../../pages/AdminEmailPage';
 import { modelTiersQuery } from '../../pages/AdminModelTiersPage';
 import { ImpersonationBanner } from '../ImpersonationBanner';
 import { HelpDrawer } from '../HelpDrawer';
+import { GuidePanel } from '../GuidePanel';
 import { NARROW_SETTINGS_QUERY, NavGroup, NavRow } from './SettingsLayout';
 import { Tooltip, TEXT_TOOLTIP_DELAY_MS } from '../ui/Tooltip';
 import './Settings.css';
@@ -77,6 +78,7 @@ export function AdminLayout() {
           </main>
         )}
         <HelpDrawer />
+        <GuidePanel />
       </div>
     </>
   );

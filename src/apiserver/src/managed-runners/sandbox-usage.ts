@@ -96,3 +96,34 @@ export function sandboxUsage(runs: readonly SandboxRunInterval[], now: Date): Sa
     days: listedDays(byMonthDays.get(currentMonth)),
   };
 }
+
+/** One account's core-hours in the current UTC month. */
+export interface SandboxAccountCoreHours {
+  userId: string;
+  coreHours: number;
+}
+
+/**
+ * Admin → Users' Sandbox column: each account's core-hours in the current UTC month, the largest first. Only accounts
+ * with a run in the month are listed; every other account used none this month.
+ */
+export function sandboxMonthUsageByAccount(
+  runs: readonly (SandboxRunInterval & { accountId: string })[],
+  now: Date,
+): { asOf: string; month: string; accounts: SandboxAccountCoreHours[] } {
+  const monthStart = new Date(Date.UTC(now.getUTCFullYear(), now.getUTCMonth(), 1));
+  const used = new Map<string, number>();
+  for (const run of runs) {
+    const from = Math.max(run.startedAt.getTime(), monthStart.getTime());
+    const to = Math.min((run.endedAt ?? now).getTime(), now.getTime());
+    if (to <= from) continue;
+    used.set(run.accountId, (used.get(run.accountId) ?? 0) + run.cpu * (to - from));
+  }
+  return {
+    asOf: now.toISOString(),
+    month: monthOf(now),
+    accounts: [...used]
+      .sort((a, b) => b[1] - a[1] || a[0].localeCompare(b[0]))
+      .map(([userId, sum]) => ({ userId, coreHours: coreHours(sum) })),
+  };
+}

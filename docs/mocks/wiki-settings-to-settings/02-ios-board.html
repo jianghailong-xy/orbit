@@ -1,0 +1,118 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<title>Wiki settings → Settings · Wikis · iPhone and iPad</title>
+<link rel="stylesheet" href="native.css">
+</head>
+<body>
+<div class="board">
+  <h1 class="b-title">Wiki settings → Settings · Wikis — iPhone and iPad</h1>
+  <div class="b-sub">Board 02 · iOS · 2026-12-18. The web moved each wiki's settings into a <b>Wikis</b> group in Settings (board 01, all A). On iOS, Settings is a sheet: Personal, Resources, Machines, Integrations, Providers, then Sign out. It has no Workspaces group, so Wikis goes after Providers, last of the groups, as on the web. Each row pushes today's <code>WikiSettingsPage</code>, which already takes the wiki it shows, so no screen is rebuilt.</div>
+
+  <div class="row">
+    <div class="frame">
+      <div class="f-label"><span class="n">1</span>Today: the wiki's settings, pushed inside the wiki</div>
+      <div class="phone">
+        <div class="ph-bar">9:41</div>
+        <div class="ph-title"><span class="l">‹ Wiki</span>Wiki settings</div>
+        <div class="ph-card"><b>Review mode</b>Manual · Tiered · Automatic</div>
+        <div class="ph-card"><b>Workspaces</b>orbit-prod, orbit-ws01 … switches</div>
+        <div class="ph-card"><b>Maintenance</b>Status · Repository from · Model</div>
+        <div class="ph-card"><b>Move to Trash</b>Move to Trash… · Trash 2 ›</div>
+        <div class="ph-pad"></div>
+      </div>
+      <div class="f-cap">Reached only from inside the wiki: its gear, Manage spaces, and the links on draft, plan and activity cards. Settings itself says nothing about wikis.</div>
+    </div>
+
+    <div class="frame">
+      <div class="f-label new"><span class="n">2</span>Proposal: Settings, with Wikis after Providers</div>
+      <div class="phone">
+        <div class="ph-bar">9:41</div>
+        <div class="ph-title">Settings</div>
+        <div class="ph-h">Personal</div>
+        <div class="ph-sec"><div class="ph-row"><span class="ic">⚙</span>General<span class="chev v">›</span></div><div class="ph-row"><span class="ic">🔔</span>Notifications<span class="v">On ›</span></div><div class="ph-row"><span class="ic">…</span>4 more</div></div>
+        <div class="ph-h">Machines · Integrations · Providers</div>
+        <div class="ph-sec"><div class="ph-row"><span class="ic">…</span>as today</div></div>
+        <div class="ph-h" style="position:relative">Wikis<span class="mk" style="left:80px;top:12px">3</span></div>
+        <div class="ph-sec">
+          <div class="ph-row newrow"><span class="ic" style="background:#3356d6">📖</span>docs<span class="v">›</span></div>
+          <div class="ph-row newrow"><span class="ic" style="background:#3356d6">📖</span>orbit<span class="v">›</span></div>
+          <div class="ph-row newrow"><span class="ic" style="background:#8e8e93">🗑</span>Trash<span class="v">2 ›</span><span class="mk" style="right:46px;top:10px">4</span></div>
+        </div>
+        <div class="ph-h"></div>
+        <div class="ph-sec"><div class="ph-row" style="color:#d83931;justify-content:center">Sign out</div></div>
+        <div class="ph-pad"></div>
+      </div>
+      <div class="f-cap"><b>3</b> One row per wiki, by the name it has everywhere, in that name's order (the web's <code>wikisByName</code>). The section is not drawn with no wiki and an empty Trash, or with the wiki off. <b>4</b> Trash with its count, only while it holds something; it pushes today's <code>WikiTrashView</code>.</div>
+    </div>
+
+    <div class="frame">
+      <div class="f-label new"><span class="n">5</span>Proposal: a wiki's page, from Settings</div>
+      <div class="phone">
+        <div class="ph-bar">9:41</div>
+        <div class="ph-title"><span class="l">‹ Settings</span>orbit</div>
+        <div class="ph-sub"><span>github.com/acme/orbit</span><a style="position:relative">Open wiki ›<span class="mk" style="left:-28px;top:-2px">6</span></a></div>
+        <div class="ph-card"><b>Review mode</b>Manual · Tiered · Automatic</div>
+        <div class="ph-card"><b>Workspaces</b>orbit-prod, orbit-ws01 … switches</div>
+        <div class="ph-card"><b>Maintenance</b>Status · Repository from · Model</div>
+        <div class="ph-card"><b>Move to Trash</b>Move to Trash…</div>
+        <div class="ph-pad"></div>
+      </div>
+      <div class="f-cap"><b>5</b> The title is the wiki's name and the line under it its repository, as on the web. The cards are today's. Trash's row leaves the foot of the card, since it is Settings' own row. <b>6</b> Only from Settings: "Open wiki ›" closes the sheet and opens that wiki. Pushed from inside the wiki (Q2 A), the page has no such link, because Back already goes there.</div>
+    </div>
+  </div>
+
+  <div class="row">
+    <div class="frame" style="width:760px">
+      <div class="f-label new"><span class="n">7</span>iPad: the two-column sheet (docs/mocks/ipad-settings-split)</div>
+      <div class="win" style="width:720px;height:330px;display:flex;background:#f2f2f7">
+        <div style="width:250px;padding:14px 0;font-size:13.5px">
+          <div class="ph-h" style="padding-left:20px">Providers</div>
+          <div class="ph-sec" style="margin:0 12px"><div class="ph-row" style="font-size:14px">Machines &amp; models</div></div>
+          <div class="ph-h" style="padding-left:20px">Wikis</div>
+          <div class="ph-sec" style="margin:0 12px"><div class="ph-row" style="font-size:14px">docs</div><div class="ph-row" style="font-size:14px;background:var(--accent);color:#fff">orbit</div><div class="ph-row" style="font-size:14px">Trash<span class="v">2</span></div></div>
+        </div>
+        <div style="flex:1;padding:18px 20px">
+          <div style="font-size:26px;font-weight:700">orbit</div>
+          <div class="ph-sub" style="padding:2px 0 10px"><span>github.com/acme/orbit</span><a>Open wiki ›</a></div>
+          <div class="ph-card" style="margin:0 0 8px"><b>Review mode</b>…</div>
+          <div class="ph-card" style="margin:0 0 8px"><b>Workspaces</b>…</div>
+          <div class="ph-card" style="margin:0"><b>Maintenance</b>…</div>
+        </div>
+      </div>
+      <div class="f-cap"><b>7</b> In the two-column sheet a Wikis row selects, as every other row does: the list stays and the page stands beside it.</div>
+    </div>
+
+    <div class="notes" style="width:1300px">
+      <h3>Rules</h3>
+      <table>
+        <tr><th style="width:38%">Case</th><th>What happens</th></tr>
+        <tr><td>Move to Trash… confirmed, from Settings</td><td>Back to the Settings list (iPad: the next wiki is selected, else General). From inside the wiki: as today.</td></tr>
+        <tr><td>A wiki in the list is moved to Trash on another client</td><td>Its row goes when the list is next read; an open page of it says the wiki is gone.</td></tr>
+        <tr><td>Who can change it</td><td>Unchanged: only the owner; the same writes as today.</td></tr>
+        <tr><td>Words</td><td>"Wikis" and "Open wiki ›" join <code>wiki-review-mode.fixture.json</code>, so the web, iOS, Mac and Android say the same.</td></tr>
+      </table>
+
+      <h3 style="margin-top:24px">Files it would touch</h3>
+      <table>
+        <tr><th style="width:52%">File</th><th>Change</th></tr>
+        <tr><td><code>OrbitKit/App/SettingsHome.swift</code></td><td>The Wikis group after Providers; its order and Trash rule</td></tr>
+        <tr><td><code>OrbitApp/Views/SettingsSheet.swift</code></td><td>The Wikis section: rows push <code>WikiSettingsView</code> for that wiki, and Trash pushes <code>WikiTrashView</code></td></tr>
+        <tr><td><code>OrbitApp/Views/WikiSettingsView.swift</code></td><td>Name and repository head, "Open wiki ›" from Settings only, no Trash row at the foot from Settings</td></tr>
+        <tr><td><code>src/shared/src/wiki-review-mode.fixture.json</code></td><td>The new words</td></tr>
+        <tr><td>OrbitKit tests: <code>WikiReviewModeCopyParityTests</code>, <code>WikiWiringTests</code>, a SettingsHome test</td><td>Follow the move</td></tr>
+      </table>
+
+      <h3 style="margin-top:24px">Decisions for you</h3>
+      <div class="q"><h4>Q1 · Where in Settings?</h4>
+        <div class="opt rec"><b>A · A Wikis section after Providers, one row per wiki</b> <span>(②)</span></div>
+        <div class="opt"><b>B · One "Wikis" row under Resources</b> <span>opening a list of wikis</span></div></div>
+      <div class="q"><h4>Q2 · What does the wiki's own gear do?</h4>
+        <div class="opt rec"><b>A · It keeps pushing the page inside the wiki</b> <span>the same page; Back returns to the wiki, and no sheet opens over it</span></div>
+        <div class="opt"><b>B · It opens the Settings sheet at that wiki</b> <span>as the web does, but a sheet over the wiki</span></div></div>
+    </div>
+  </div>
+</div>
+</body>
+</html>

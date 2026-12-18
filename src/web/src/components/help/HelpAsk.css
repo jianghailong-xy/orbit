@@ -38,19 +38,11 @@
 .help-ask-hero {
   display: flex;
   flex-direction: column;
-  align-items: center;
-  gap: 6px;
-  padding: 40px 8px 20px;
-  text-align: center;
+  gap: 4px;
+  padding: 16px 0 14px;
 }
-.help-ask-hero h3 { margin: 4px 0 0; font-size: 15px; font-weight: 600; }
-.help-ask-hero p { margin: 0; color: var(--text-2); line-height: 1.5; }
-.help-ask-mark {
-  width: 28px;
-  height: 28px;
-  border-radius: 8px;
-  background: var(--brand);
-}
+.help-ask-hero h3 { margin: 0; font-size: 15px; font-weight: 600; }
+.help-ask-hero p { margin: 0; color: var(--text-2); line-height: 1.55; }
 .help-ask-suggestions { display: flex; flex-direction: column; gap: 8px; }
 .help-ask-suggestion {
   padding: 8px 10px;
@@ -132,7 +124,6 @@
   padding: 8px 16px;
   border-bottom: 1px solid var(--border-subtle);
 }
-.help-ask-back { padding: 2px 4px; border: none; background: none; color: var(--text-2); cursor: pointer; }
 .help-ask-head-text { min-width: 0; }
 .help-ask-title { font-weight: 600; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
 .help-ask-thread { padding-top: 12px; }

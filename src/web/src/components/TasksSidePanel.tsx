@@ -7,11 +7,9 @@ import {
   ClockCircleOutlined,
   CloudOutlined,
   DesktopOutlined,
-  DisconnectOutlined,
   DownloadOutlined,
   ExclamationCircleFilled,
   FolderAddOutlined,
-  FolderOutlined,
   HolderOutlined,
   LoadingOutlined,
   LogoutOutlined,
@@ -117,6 +115,7 @@ import { compatibleUuid } from '../lib/uuid';
 import { Menu, type MenuItem } from './ui/Menu';
 import { Tooltip, TEXT_TOOLTIP_DELAY_MS } from './ui/Tooltip';
 import { HELP_PATH } from '../lib/helpDrawer';
+import { useGuide } from '../lib/guide';
 import { OPTIMIZE_LABELS } from '../lib/settingsChange';
 import { MODEL_ROUTING_PAGE } from '../pages/settings/settingsIndex';
 
@@ -566,6 +565,8 @@ export function TasksSidePanel({ open = false, onNavigate }: { open?: boolean; o
     if (!folded) setUnfolded(false);
   }, [folded]);
   const collapsed = kept || (folded && !unfolded);
+  // The guide's panel (lib/guide): its ✦ entrance sits in the footer below, beside the avatar.
+  const { open: guideOpen, toggleGuide } = useGuide();
   const toggleCollapsed = useCallback(() => {
     if (folded && !kept) {
       setUnfolded((u) => !u);
@@ -1430,6 +1431,19 @@ export function TasksSidePanel({ open = false, onNavigate }: { open?: boolean; o
             </button>
           }
         />
+        {/* The guide's entrance (board docs/mocks/guide-in-ask/04 B): its ✦ mark beside the avatar, opening and
+            closing the guide's own panel. On the collapsed rail it stacks under the avatar. */}
+        <Tooltip content="Guide">
+          <button
+            type="button"
+            className={`tp-guide${guideOpen ? ' active' : ''}`}
+            aria-label="Guide"
+            aria-pressed={guideOpen}
+            onClick={toggleGuide}
+          >
+            <span aria-hidden>✦</span>
+          </button>
+        </Tooltip>
       </div>
 
       <PanelResizer className="tp-resizer" aria-label="Resize navigation" {...handleProps} />
@@ -1530,11 +1544,14 @@ export function WorkspaceStateMark({
     const title = runnerLabel ? `${runnerLabel} is offline` : 'Runner offline';
     return (
       <Tooltip content={title}>
-        <DisconnectOutlined
+        <span
           className="tp-rail-offline"
+          role="img"
           aria-label={title}
-          style={{ color: 'var(--text-3)', fontSize: 16 }}
-        />
+          style={{ display: 'flex', color: 'var(--text-3)', fontSize: 16 }}
+        >
+          <SidebarNavIcon name="offline" />
+        </span>
       </Tooltip>
     );
   }
@@ -1726,17 +1743,16 @@ export function WorkspaceRow({
         role={offline ? 'img' : undefined}
         aria-label={offline ? offlineTitle : undefined}
       >
-        {cloud ? <CloudOutlined aria-hidden="true" data-machine="cloud" /> : <FolderOutlined aria-hidden="true" />}
+        {cloud ? <CloudOutlined aria-hidden="true" data-machine="cloud" /> : <SidebarNavIcon name="files" />}
         {showDiskBadge && <LowDiskMark className="tp-workspace-icon-disk" />}
         {managedRest(managed) && !showRunningDot && (
           <ManagedRunnerMark row={managed!} className="tp-workspace-icon-managed" />
         )}
         {offline && (
           <Tooltip content={offlineTitle}>
-            <DisconnectOutlined
-              className="tp-workspace-icon-offline"
-              aria-hidden="true"
-            />
+            <span className="tp-workspace-icon-offline" aria-hidden="true">
+              <SidebarNavIcon name="offline" />
+            </span>
           </Tooltip>
         )}
         {showWaiting && (

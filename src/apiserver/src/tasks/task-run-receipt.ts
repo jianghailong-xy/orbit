@@ -1,5 +1,6 @@
 import { ConflictException } from '@nestjs/common';
 import type { ModelRoutingLevel, ModelRoutingTrialArm } from './model-routing';
+import type { SkippedMachineRecord } from '../sessions/session-machine-start';
 
 /**
  * The doors a legacy run request can arrive at. One token used at two doors is two requests, so the
@@ -119,6 +120,8 @@ export interface TaskRunExecuteTarget {
   workspaceId: string;
   runnerId: string;
   workspaceMachineId?: string;
+  /** Why a fresh run did not start on the machines it passed over, as its placement recorded it (session.skipped_machines). */
+  skippedMachines?: SkippedMachineRecord[];
   /** The engine the Session is created on: the task's engine pin, or the routed engine. Null leaves it
    *  to the session's own resolution — the provider's default engine, else the workspace's seed. */
   engine: string | null;
@@ -166,6 +169,8 @@ export type TaskRunBatchItemPlan = TaskRunPlan & {
   workspaceId: string;
   runnerId: string;
   workspaceMachineId?: string;
+  /** Why a fresh run did not start on the machines it passed over, as its placement recorded it (session.skipped_machines). */
+  skippedMachines?: SkippedMachineRecord[];
   /** As on the single run: the engine pin, or the routed engine; null is resolved at session create. */
   engine: string | null;
   provider: string | null;

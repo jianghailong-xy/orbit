@@ -4,9 +4,13 @@ import {
   chipDeletionRange,
   materializeReferences,
   referenceToken,
+  replacePastedUrl,
   segmentComposer,
   type ReferenceMap,
 } from './composerRefs';
+
+/** The no-break space a chip carries between its sigil and title (`CHIP_GAP`). */
+const _ = '\u00a0';
 
 const LIST_ID = '6ba7b810-9dad-11d1-80b4-00c04fd430c8';
 const TASK_ID = '550e8400-e29b-41d4-a716-446655440000';
@@ -31,10 +35,10 @@ describe('segmentComposer', () => {
     for (const sample of [
       '',
       'no references here',
-      '帮我看下 #FineWeb CC-MAIN-2025-26 为什么卡住了',
-      '@wikova 先看 #W 009/250 → WARC，再对照 #FineWeb CC-MAIN-2025-26 的失败归因',
-      '#FineWeb CC-MAIN-2025-26',
-      '  @a  #FineWeb CC-MAIN-2025-26  ',
+      `帮我看下 #${_}FineWeb CC-MAIN-2025-26 为什么卡住了`,
+      `@wikova 先看 #${_}W 009/250 → WARC，再对照 #${_}FineWeb CC-MAIN-2025-26 的失败归因`,
+      `#${_}FineWeb CC-MAIN-2025-26`,
+      `  @a  #${_}FineWeb CC-MAIN-2025-26  `,
       'trailing newline\n',
     ]) {
       expect(rejoin(sample)).toBe(sample);
@@ -42,11 +46,11 @@ describe('segmentComposer', () => {
   });
 
   it('marks a recorded token as a reference and leaves prose alone', () => {
-    const segs = segmentComposer('帮我看下 #FineWeb CC-MAIN-2025-26 为什么卡住了', refs);
+    const segs = segmentComposer(`帮我看下 #${_}FineWeb CC-MAIN-2025-26 为什么卡住了`, refs);
 
     expect(segs).toEqual([
       { type: 'text', text: '帮我看下 ' },
-      { type: 'ref', text: '#FineWeb CC-MAIN-2025-26', kind: 'list' },
+      { type: 'ref', text: `#${_}FineWeb CC-MAIN-2025-26`, kind: 'list' },
       { type: 'text', text: ' 为什么卡住了' },
     ]);
   });
@@ -59,9 +63,9 @@ describe('segmentComposer', () => {
       'W 009/250 → WARC': { kind: 'task', id: LIST_ID },
     };
 
-    const segs = segmentComposer('看 #W 009/250 → WARC', nested);
+    const segs = segmentComposer(`看 #${_}W 009/250 → WARC`, nested);
 
-    expect(segs.find((s) => s.type === 'ref')?.text).toBe('#W 009/250 → WARC');
+    expect(segs.find((s) => s.type === 'ref')?.text).toBe(`#${_}W 009/250 → WARC`);
   });
 
   it('leaves an @ someone typed as prose until a session is picked', () => {
@@ -77,23 +81,23 @@ describe('segmentComposer', () => {
       'Runner link': { kind: 'project', id: 'P1' },
     };
 
-    const segs = segmentComposer('@Deploy main and #Runner link, not #Deploy main', both);
+    const segs = segmentComposer(`@${_}Deploy main and #${_}Runner link, not #${_}Deploy main`, both);
 
     expect(segs.filter((s) => s.type === 'ref')).toEqual([
-      { type: 'ref', text: '@Deploy main', kind: 'session' },
-      { type: 'ref', text: '#Runner link', kind: 'project' },
+      { type: 'ref', text: `@${_}Deploy main`, kind: 'session' },
+      { type: 'ref', text: `#${_}Runner link`, kind: 'project' },
     ]);
   });
 
   it('keeps an @ inside a reference title part of that title', () => {
     const withAt: ReferenceMap = {
-      'wikids @deepseek': { kind: 'list', id: LIST_ID },
+      [`wikids @${_}deepseek`]: { kind: 'list', id: LIST_ID },
       deepseek: { kind: 'session', id: 'S1' },
     };
 
-    const segs = segmentComposer('see #wikids @deepseek failures', withAt);
+    const segs = segmentComposer(`see #${_}wikids @${_}deepseek failures`, withAt);
 
-    expect(segs.filter((s) => s.type === 'ref').map((s) => s.text)).toEqual(['#wikids @deepseek']);
+    expect(segs.filter((s) => s.type === 'ref').map((s) => s.text)).toEqual([`#${_}wikids @${_}deepseek`]);
   });
 
   it('finds nothing to mark when nothing has been picked', () => {
@@ -104,13 +108,13 @@ describe('segmentComposer', () => {
 
 describe('materializeReferences', () => {
   it('expands a recorded token into the link the server understands', () => {
-    expect(materializeReferences('看下 #FineWeb CC-MAIN-2025-26 的归因', refs)).toBe(
+    expect(materializeReferences(`看下 #${_}FineWeb CC-MAIN-2025-26 的归因`, refs)).toBe(
       `看下 [FineWeb CC-MAIN-2025-26](orbit-list:${LIST_ID}) 的归因`,
     );
   });
 
   it('expands every occurrence of the same reference', () => {
-    const out = materializeReferences('#FineWeb CC-MAIN-2025-26 和 #FineWeb CC-MAIN-2025-26', refs);
+    const out = materializeReferences(`#${_}FineWeb CC-MAIN-2025-26 和 #${_}FineWeb CC-MAIN-2025-26`, refs);
 
     expect(out.match(/orbit-list:/g)).toHaveLength(2);
   });
@@ -118,8 +122,8 @@ describe('materializeReferences', () => {
   it('leaves an edited token as the literal text the user typed', () => {
     // The agreed degradation: the reference quietly does not expand. Nothing is sent that they
     // cannot see, and nothing errors.
-    expect(materializeReferences('看下 #FineWeb CC-MAIN-2025 的归因', refs)).toBe(
-      '看下 #FineWeb CC-MAIN-2025 的归因',
+    expect(materializeReferences(`看下 #${_}FineWeb CC-MAIN-2025 的归因`, refs)).toBe(
+      `看下 #${_}FineWeb CC-MAIN-2025 的归因`,
     );
   });
 
@@ -128,7 +132,7 @@ describe('materializeReferences', () => {
     // the link text and the bubble renders the uuid the chip existed to hide.
     const bracketed: ReferenceMap = { '[W 009/250] 000_00008.parquet': { kind: 'task', id: TASK_ID } };
 
-    expect(materializeReferences('看 #[W 009/250] 000_00008.parquet', bracketed)).toBe(
+    expect(materializeReferences(`看 #${_}[W 009/250] 000_00008.parquet`, bracketed)).toBe(
       `看 [\\[W 009/250\\] 000_00008.parquet](orbit-task:${TASK_ID})`,
     );
   });
@@ -145,7 +149,7 @@ describe('applyReferencePick', () => {
       id: LIST_ID,
     }, {});
 
-    expect(out.text).toBe('看下 #FineWeb 和 #FineWeb CC-MAIN-2025-26 ');
+    expect(out.text).toBe(`看下 #FineWeb 和 #${_}FineWeb CC-MAIN-2025-26 `);
     expect(out.refs['FineWeb CC-MAIN-2025-26']).toEqual({ kind: 'list', id: LIST_ID });
   });
 
@@ -178,7 +182,7 @@ describe('@ sessions and # projects', () => {
       'Runner link [v2]': { kind: 'project', id: 'P1' },
     };
 
-    expect(materializeReferences('@Deploy main is stuck; see #Runner link [v2]', picked)).toBe(
+    expect(materializeReferences(`@${_}Deploy main is stuck; see #${_}Runner link [v2]`, picked)).toBe(
       '[Deploy main](orbit-session:S1) is stuck; see [Runner link \\[v2\\]](orbit-project:P1)',
     );
   });
@@ -191,35 +195,35 @@ describe('@ sessions and # projects', () => {
 
     const next = applyReferencePick(typed, 'Deploy main', { kind: 'session', id: 'S1' }, {});
 
-    expect(next.text).toBe('compare #Runner link with @Deploy main ');
+    expect(next.text).toBe(`compare #Runner link with @${_}Deploy main `);
     expect(next.refs).toEqual({ 'Deploy main': { kind: 'session', id: 'S1' } });
   });
 
   it('inserts a title holding a $ as written', () => {
     const next = applyReferencePick('@co', 'Cost $5 cap', { kind: 'session', id: 'S1' }, {});
 
-    expect(next.text).toBe('@Cost $5 cap ');
+    expect(next.text).toBe(`@${_}Cost $5 cap `);
   });
 });
 
 describe('chipDeletionRange', () => {
   const picked: ReferenceMap = { 'Deploy main': { kind: 'session', id: 'S1' } };
-  const typed = 'see @Deploy main why';
+  const typed = `see @${_}Deploy main why`;
 
   it('takes the whole chip and its space with one Backspace at its end or after the space', () => {
-    expect(chipDeletionRange(typed, picked, 16, 'Backspace')).toEqual({ start: 4, end: 17 });
-    expect(chipDeletionRange(typed, picked, 17, 'Backspace')).toEqual({ start: 4, end: 17 });
+    expect(chipDeletionRange(typed, picked, 17, 'Backspace')).toEqual({ start: 4, end: 18 });
+    expect(chipDeletionRange(typed, picked, 18, 'Backspace')).toEqual({ start: 4, end: 18 });
   });
 
   it('takes it with Delete at its start', () => {
-    expect(chipDeletionRange(typed, picked, 4, 'Delete')).toEqual({ start: 4, end: 17 });
+    expect(chipDeletionRange(typed, picked, 4, 'Delete')).toEqual({ start: 4, end: 18 });
   });
 
   it('leaves other carets to delete one character', () => {
     expect(chipDeletionRange(typed, picked, 10, 'Backspace')).toBeNull();
-    expect(chipDeletionRange(typed, picked, 20, 'Backspace')).toBeNull();
-    expect(chipDeletionRange(typed, picked, 16, 'Delete')).toBeNull();
-    expect(chipDeletionRange('see @Deploy mai why', picked, 15, 'Backspace')).toBeNull();
+    expect(chipDeletionRange(typed, picked, 21, 'Backspace')).toBeNull();
+    expect(chipDeletionRange(typed, picked, 17, 'Delete')).toBeNull();
+    expect(chipDeletionRange(`see @${_}Deploy mai why`, picked, 16, 'Backspace')).toBeNull();
   });
 });
 
@@ -227,12 +231,12 @@ describe('referenceToken after a pick', () => {
   const picked: ReferenceMap = { 'Upgrade jerry deployment': { kind: 'session', id: 'S1' } };
 
   it('reads no query once the trailing text is a picked chip, with or without words after it', () => {
-    expect(referenceToken('@Upgrade jerry deployment ', '@', picked)).toBeNull();
-    expect(referenceToken('see @Upgrade jerry deployment why is it', '@', picked)).toBeNull();
+    expect(referenceToken(`@${_}Upgrade jerry deployment `, '@', picked)).toBeNull();
+    expect(referenceToken(`see @${_}Upgrade jerry deployment why is it`, '@', picked)).toBeNull();
   });
 
   it('still reads a query typed after the chip with its own sigil', () => {
-    expect(referenceToken('@Upgrade jerry deployment and @dep', '@', picked)).toBe('dep');
+    expect(referenceToken(`@${_}Upgrade jerry deployment and @dep`, '@', picked)).toBe('dep');
   });
 
   it('does not take a # project title for an @ session chip', () => {
@@ -243,18 +247,40 @@ describe('referenceToken after a pick', () => {
 describe('@ workspaces and machines (docs/mocks/at-workspace-machine)', () => {
   it('are typed with @, chip like a session, and go out as their own links', () => {
     const first = applyReferencePick('why is @orbit-w', 'orbit-ws01', { kind: 'workspace', id: 'W1' }, {});
-    expect(first.text).toBe('why is @orbit-ws01 ');
+    expect(first.text).toBe(`why is @${_}orbit-ws01 `);
     const second = applyReferencePick(`${first.text}slow on @hp`, 'hpc', { kind: 'machine', id: 'M1' }, first.refs);
-    expect(second.text).toBe('why is @orbit-ws01 slow on @hpc ');
+    expect(second.text).toBe(`why is @${_}orbit-ws01 slow on @${_}hpc `);
 
     expect(segmentComposer(second.text, second.refs).filter((s) => s.type === 'ref')).toEqual([
-      { type: 'ref', text: '@orbit-ws01', kind: 'workspace' },
-      { type: 'ref', text: '@hpc', kind: 'machine' },
+      { type: 'ref', text: `@${_}orbit-ws01`, kind: 'workspace' },
+      { type: 'ref', text: `@${_}hpc`, kind: 'machine' },
     ]);
     expect(materializeReferences(second.text, second.refs)).toBe(
       'why is [orbit-ws01](orbit-workspace:W1) slow on [hpc](orbit-machine:M1) ',
     );
     // The picked chip is not a new query: the menu does not reopen on it.
-    expect(referenceToken('why is @orbit-ws01 ', '@', first.refs)).toBeNull();
+    expect(referenceToken(`why is @${_}orbit-ws01 `, '@', first.refs)).toBeNull();
+  });
+});
+
+describe('replacePastedUrl', () => {
+  const url = 'https://orbitd.io/sessions/1YdZ0kthQV198CVpsiwGn5';
+
+  it('spaces the chip off from words on either side', () => {
+    expect(replacePastedUrl(`abc${url}def`, url, '@Deploy')).toBe('abc @Deploy def');
+  });
+
+  it('adds no second space where one is already there, and one after a chip at the end', () => {
+    expect(replacePastedUrl(`abc ${url} def`, url, '@Deploy')).toBe('abc @Deploy def');
+    expect(replacePastedUrl(url, url, '@Deploy')).toBe('@Deploy ');
+  });
+
+  it('keeps two chips pasted end to end apart', () => {
+    const once = replacePastedUrl(`@Deploy ${url}`, url, '#Review');
+    expect(once).toBe('@Deploy #Review ');
+  });
+
+  it('leaves a draft that no longer holds the URL as it was', () => {
+    expect(replacePastedUrl('edited away', url, '@Deploy')).toBe('edited away');
   });
 });

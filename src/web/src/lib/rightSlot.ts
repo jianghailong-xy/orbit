@@ -1,7 +1,7 @@
 import { useLayoutEffect, useRef, useSyncExternalStore } from 'react';
 
 export interface SlotEntry {
-  id: 'help' | 'chat' | 'project' | 'task' | 'html' | 'settings';
+  id: 'help' | 'chat' | 'project' | 'task' | 'html' | 'settings' | 'guide';
   backLabel?: string;
   onEvict: () => void;
   host?: HTMLElement;
@@ -63,8 +63,8 @@ export function useSlotOccupant(id: SlotEntry['id'], active: boolean, onEvict: (
   useLayoutEffect(() => {
     if (!active) return;
     const entry = { id, onEvict: () => latest.current(), backLabel, host };
-    if (id === 'project' || (id === 'chat' && stack.at(-1)?.id === 'help')) {
-      // The underlying page can finish loading after a deep link or the Help shortcut.
+    if (id === 'project' || (id === 'chat' && (stack.at(-1)?.id === 'help' || stack.at(-1)?.id === 'guide'))) {
+      // The underlying page can finish loading after a deep link, the Help shortcut or a link in the guide's answer.
       publish([entry, ...stack.filter(item => item.id !== id)]);
     } else if (stack[0]?.id === 'project') {
       publish([stack[0], entry], stack.slice(1));

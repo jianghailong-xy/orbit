@@ -16,7 +16,7 @@ test('Ask admission and measurements on migrated PostgreSQL (PGlite)', async (t)
   const server = new PGLiteSocketServer({ db, port: 0, host: '127.0.0.1' });
   t.after(async () => { await server.stop(); await db.close(); });
   await db.exec('CREATE TABLE "user" (id uuid PRIMARY KEY, name text); CREATE TABLE task (id uuid PRIMARY KEY);');
-  for (const name of ['1668_help_ask_conversation', '2313_help_ask_origin', '2313_help_ask_origin']) {
+  for (const name of ['1668_help_ask_conversation', '2319_help_ask_origin', '2319_help_ask_origin']) {
     await db.exec(readFileSync(resolve(__dirname, '../../prisma/migrations', name, 'migration.sql'), 'utf8'));
   }
   const owner = randomUUID();

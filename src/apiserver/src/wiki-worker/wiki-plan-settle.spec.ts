@@ -3,6 +3,7 @@ import { test } from 'node:test';
 
 import type { WikiPlanMaterials } from '@orbit/shared';
 
+import { wikiPlanSchemaErrors } from '../wiki/wiki-plan';
 import { wikiPlanAdoptCatalogue, wikiPlanNameCatalogue } from './wiki-plan-draft-job';
 import { parseWikiPlanCatalogue, parseWikiPlanDocBody, wikiPlanIdentifier, type WikiPlanDocRead } from './wiki-plan-format';
 import { wikiPlanAssemble, wikiPlanSettle, wikiPlanSettleNames } from './wiki-plan-gate';
@@ -249,6 +250,34 @@ test('a count outside the target stays, for the owner: it is no error and no not
   assert.equal(a.plan.docs.length, 3);
   assert.deepEqual(a.errors, []);
   assert.deepEqual(a.notes, []);
+});
+
+/**
+ * The first draft of git-haizhi-com-10022-reforge-docs, 2026-12-18: its third round passed this gate and the server
+ * refused it with 2 schema errors, which nothing on the last round could settle, so the job ended «Something went wrong
+ * on Orbit’s side». What a section names is held to the server's own schema check here, and settled to it on the last.
+ */
+test('what the server refuses of a section\'s sources is heard in the round, and the last round settles it', () => {
+  const r = drafted();
+  const many = Array.from({ length: 45 }, (_, i) => `k${i}`).join(', ');
+  r.units[0].sections = body([
+    '### 1. Flow | flow | 500',
+    'Covers: the flow',
+    `- Sessions: keywords ${many}; dates 2026-02-32 to 2026-03-01; look for: ${'x'.repeat(1200)}`,
+  ].join('\n')).sections;
+  const a = wikiPlanAssemble(r);
+  const paths = a.errors.filter((e) => e.check === 'schema').map((e) => e.path).sort();
+  assert.deepEqual(paths, [
+    'plan.docs[0].sections[0].sources.sessions.evidence',
+    'plan.docs[0].sections[0].sources.sessions.keywords',
+    'plan.docs[0].sections[0].sources.sessions.since',
+  ]);
+  const settled = wikiPlanSettle(r);
+  assert.deepEqual(wikiPlanSchemaErrors(settled.plan), [], 'the settled draft is one the server stores');
+  const s = settled.plan.docs[0].sections[0].sources;
+  assert.equal(s.sessions!.keywords.length, 40);
+  assert.equal(s.sessions!.since, null);
+  assert.equal([...s.sessions!.evidence].length, 1000);
 });
 
 test('a plan with no category for the agents settles with no note', () => {

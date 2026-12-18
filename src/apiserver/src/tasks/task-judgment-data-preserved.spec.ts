@@ -4040,8 +4040,13 @@ test('the ledger stays append-only, and every later migration is accounted for',
       // DROP IF EXISTS + ADD NOT VALID + VALIDATE, no row written, and no `task`, preserved relation, trigger, function,
       // or DONE fence is named.
       '2312_wiki_repo_op_grep',
-      // 2313 adds origin and press counters only on help_ask_conversation. No task or judgment data changes.
-      '2313_help_ask_origin'],
+      // 2313 adds the nullable `session.opening_sender_client` column (no default, backfill, constraint, trigger or
+      // index); 2314 builds the partial index `conversation_turn_person_pending_idx` CONCURRENTLY. Neither names
+      // `task`, a preserved relation, a trigger, a function or the DONE fence.
+      '2313_session_opening_sender_client',
+      '2314_conversation_turn_person_pending_idx',
+      // 2319 adds origin and press counters only on help_ask_conversation. No task or judgment data changes.
+      '2319_help_ask_origin'],
 
     'a later migration exists; re-read it before trusting the assertions above');
   // Stated rather than described: 0230's fence differs from 0228's by exactly one added lane.

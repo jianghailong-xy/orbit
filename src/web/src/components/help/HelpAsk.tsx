@@ -3,10 +3,9 @@ import { useLocation, useNavigate } from 'react-router-dom';
 import { useQuery, useQueryClient } from '@tanstack/react-query';
 import { defaultUrlTransform, type Components } from 'react-markdown';
 import remarkGfm from 'remark-gfm';
-import { ArrowUpOutlined, CheckOutlined, CloseOutlined, EditOutlined, ExportOutlined, FileTextOutlined, GithubOutlined, LeftOutlined, RightOutlined } from '@ant-design/icons';
+import { ArrowUpOutlined, CheckOutlined, CloseOutlined, EditOutlined, ExportOutlined, FileTextOutlined, GithubOutlined, RightOutlined } from '@ant-design/icons';
 import type { HelpAskPage } from '@orbit/shared';
 import Markdown from '../Markdown';
-import { useHelpDrawer } from '../../lib/helpDrawer';
 import { forThisPage, routeLabel } from '../../lib/help/drawerArticles';
 import { askAnswerId, useHelpVote } from '../../lib/help/helpFeedback';
 import { useHelpLanguage } from '../../lib/help/helpLanguage';
@@ -35,33 +34,21 @@ import {
   reportTitle,
 } from '../../lib/help/stillStuck';
 import { useVisibleHelpErrors } from '../../lib/help/useVisibleHelpErrors';
-import { runnersQuery } from '../../lib/queries';
+import { meQuery, runnersQuery } from '../../lib/queries';
 import { runnerIsOffline, type AttentionRunner } from '../../lib/runnerAttention';
 import { useToast } from '../../lib/toast';
 import './HelpAsk.css';
 
-/**
- * The help drawer's Ask tab (docs/mocks/help-center board 02 ①–②): a new question — suggested questions from the page
- * and its errors, the page attached as a chip, Read-only — or the conversation the drawer is on. The server answers on
- * its own DeepSeek key; the person only asks. `query` is a question handed over from the Articles tab's search,
- * `article` the article its Ask instead was pressed on.
- */
-export function HelpAskPane({ query, article }: { query: string | null; article: string | null }) {
-  const help = useHelpDrawer();
-  if (help.askSession) {
-    return (
-      <AskConversation
-        askId={help.askSession}
-        onBack={() => help.setAskSession(null)}
-        onOpenArticle={(slug) => help.openHelp({ slug })}
-      />
-    );
-  }
-  return <NewAsk query={query} article={article} onAsked={help.setAskSession} />;
-}
+/** The line beside send in every Ask composer: the guide reads, and changes nothing without the owner's approval. */
+const READS_ONLY = 'Reads only · asks before changing';
 
-/** A new question: the suggestions and the composer. */
-function NewAsk({
+/**
+ * A new conversation in the guide's panel (docs/mocks/guide-in-ask 04 ④; help-center board 02 ①): the guide says
+ * what it does, suggested questions from the page and its errors, and the composer with the page attached as a chip.
+ * The server answers on its own DeepSeek key; the person only asks. `query` is a question handed over from a Help
+ * center search, `article` the article "Ask the guide about this" was pressed on.
+ */
+export function NewAsk({
   query,
   article,
   onAsked,
@@ -71,6 +58,8 @@ function NewAsk({
   onAsked: (askId: string) => void;
 }) {
   const { pathname } = useLocation();
+  const me = useQuery(meQuery());
+  const firstName = me.data?.name?.trim().split(/\s+/u)[0];
   const errors = useVisibleHelpErrors();
   const { language } = useHelpLanguage();
   const index = useQuery(helpIndexQuery(language));
@@ -87,7 +76,7 @@ function NewAsk({
   const toast = useToast();
   const [sending, setSending] = useState(false);
 
-  // What was handed over, on the pane, as the Articles tab reads it back.
+  // What was handed over, on the pane, as the Help center's links read it back.
   const handedOver = { 'data-help-query': query ?? undefined, 'data-help-article': article ?? undefined };
   const now = Date.now();
   const offlineRunner = ((runners.data ?? []) as Array<AttentionRunner & { name: string; displayName?: string | null }>)
@@ -117,9 +106,11 @@ function NewAsk({
     <div className="help-ask-pane" data-help-pane="ask" {...handedOver}>
       <div className="help-ask-scroll">
         <div className="help-ask-hero">
-          <span className="help-ask-mark" aria-hidden />
-          <h3>Ask about Orbit</h3>
-          <p>Answers come from the help articles and what Orbit can see on your account. Nothing is changed unless you press a button.</p>
+          <h3>{firstName ? `Hi ${firstName}. What can I help with?` : 'What can I help with?'}</h3>
+          <p>
+            I can set things up with you, or work out what went wrong. I read your account&apos;s status and the help
+            center; I change nothing unless you approve.
+          </p>
         </div>
         <div className="help-ask-suggestions" role="group" aria-label="Suggested questions">
           {questions.map((q) => (
@@ -130,7 +121,7 @@ function NewAsk({
         </div>
       </div>
       <AskComposer
-        placeholder="Ask a question"
+        placeholder="Ask the guide"
         initial={query ?? ''}
         disabled={false}
         sending={sending}
@@ -141,7 +132,7 @@ function NewAsk({
   );
 }
 
-/** The composer: the page chip, the question, Read-only, and send. Enter sends; Shift+Enter is a new line. */
+/** The composer: the page chip, the question, the read-only line, and send. Enter sends; Shift+Enter is a new line. */
 function AskComposer({
   placeholder,
   initial = '',
@@ -194,7 +185,7 @@ function AskComposer({
         onKeyDown={onKey}
       />
       <div className="help-ask-composer-foot">
-        <span className="help-ask-readonly">Read-only</span>
+        <span className="help-ask-readonly">{READS_ONLY}</span>
         <button type="button" className="help-ask-send" aria-label="Send" disabled={!text.trim() || disabled || sending} onClick={send}>
           <ArrowUpOutlined />
         </button>
@@ -206,15 +197,13 @@ function AskComposer({
 /**
  * One Ask as a conversation (board 02 ②): each question, the answer with its [n] chips, the source list, the link
  * buttons, and "Did this answer it?" — whose No opens the slot the Still stuck card fills. A follow-up is the next
- * question of the same Ask. Drawn in the drawer and on /help → Your questions.
+ * question of the same Ask. Drawn in the guide's panel and on /help → Your questions.
  */
 export function AskConversation({
   askId,
-  onBack,
   onOpenArticle,
 }: {
   askId: string;
-  onBack?: () => void;
   onOpenArticle: (slug: string, path: string) => void;
 }) {
   const conversation = useQuery(helpAskQuery(askId));
@@ -245,11 +234,6 @@ export function AskConversation({
   return (
     <div className="help-ask-pane" data-help-pane="ask" data-help-ask-session={askId}>
       <div className="help-ask-head">
-        {onBack && (
-          <button type="button" className="help-ask-back" aria-label="New question" onClick={onBack}>
-            <LeftOutlined />
-          </button>
-        )}
         <div className="help-ask-head-text">
           <div className="help-ask-title">{data?.title ?? exchanges[0]?.question ?? 'Ask'}</div>
         </div>
@@ -383,7 +367,7 @@ function StillStuck({
       <div className="help-ask-stuck-card">
         <div className="help-ask-stuck-head">
           <div className="help-ask-stuck-title">Still stuck?</div>
-          <div className="help-ask-stuck-sub">Say what's still wrong and the agent tries again, or hand it to a person.</div>
+          <div className="help-ask-stuck-sub">Say what's still wrong and the guide tries again, or hand it to a person.</div>
         </div>
         <button type="button" className="help-ask-stuck-row" data-row-focus="" data-help-stuck="retry" onClick={() => {
           recordStuck(askId, 'retry');

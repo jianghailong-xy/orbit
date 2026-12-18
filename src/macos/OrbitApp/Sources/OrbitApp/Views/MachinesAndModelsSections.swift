@@ -272,8 +272,8 @@ enum PoolTone {
 
 /// The account's own keys, each vendor's together, each with the model a session on it starts on and the
 /// engines it runs on (board iOS 1 ③) — and Disabled for one that is switched off. A DeepSeek key's row
-/// ends with its account's balance, and opens the key's page where there is one to open (`open` set) —
-/// not on the Mac. Keys are added and changed on the web.
+/// ends with its account's balance. Each row opens the key's page where there is one to open (`open` set) —
+/// not on the Mac. Keys are added on the web.
 struct MachinesAndModelsKeysSection: View {
     let keys: [ConfiguredProvider]
     /// Each DeepSeek key's balance by provider id, as last read.
@@ -291,7 +291,7 @@ struct MachinesAndModelsKeysSection: View {
                 Text(ProvidersOverview.noKeys).foregroundStyle(.secondary)
             }
             ForEach(ProvidersOverview.byVendor(keys)) { key in
-                if let id = Self.pageID(key, mine: keys) {
+                if let id = key.providerID {
                     if let open {
                         Button { open(.providerDetail(providerID: id)) } label: {
                             HStack(spacing: 8) {
@@ -325,12 +325,6 @@ struct MachinesAndModelsKeysSection: View {
                 .padding(.leading, 38)
                 .listRowSeparator(.hidden, edges: .top)
         }
-    }
-
-    /// The keys with a page of their own: a DeepSeek key (its account's balance) and a Cursor key (its
-    /// last check, board iOS 4 ①).
-    private static func pageID(_ key: ConfiguredProvider, mine: [ConfiguredProvider]) -> String? {
-        DeepSeekBalance.key(for: key, mine: mine)?.providerID ?? (CursorRuntime.isKey(key) ? key.providerID : nil)
     }
 
     /// A key's name over its model and the engines it runs on, and at its end Disabled — or, for a

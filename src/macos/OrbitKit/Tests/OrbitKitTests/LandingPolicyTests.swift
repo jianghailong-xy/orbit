@@ -827,9 +827,11 @@ final class LandingPolicyTests: XCTestCase {
     /// draws the coordinator's options and no Merge of its own.
     func testEveryAppleMergeButtonIsGatedByOwnerActions() throws {
         let receipt = try appSource("Views/LandingCandidateReceiptView.swift")
-        let merges = receipt.components(separatedBy: "Button(InlineLandingCopy.mergeInto(branch)").count - 1
+        let merges = receipt.components(separatedBy: "InlineLandingCopy.mergeInto(branch)").count - 1
+        // The owner bar's Merge wraps its title (`ownerButtonTitle`) so it can stack at large text sizes (b5b42f7188).
         let gated = receipt.components(separatedBy: "if buttons.contains(.merge), let onApprove {\n"
-            + "            Button(InlineLandingCopy.mergeInto(branch)").count - 1
+            + "            Button(action: onApprove) {\n"
+            + "                ownerButtonTitle(InlineLandingCopy.mergeInto(branch)").count - 1
             + receipt.components(separatedBy: "if buttons.contains(.merge), let onApprove {\n"
             + "                        Button(InlineLandingCopy.mergeInto(branch)").count - 1
         XCTAssertEqual(merges, 2, "The receipt view draws Merge in its owner bar and its audit sheet's footer")

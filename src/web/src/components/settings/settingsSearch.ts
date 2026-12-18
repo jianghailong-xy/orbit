@@ -8,6 +8,19 @@ import {
 } from '../../pages/settings/settingsIndex';
 import { vendorName, vendorOf } from '../ProviderGallery';
 import { machineName } from '../../lib/machineSetup';
+import {
+  WIKI_MAINTENANCE,
+  WIKI_REVIEW_MODE,
+  WIKI_SPOT_CHECK,
+  wikiSettingsPath,
+} from '../../lib/wikiReviewMode';
+
+/** The settings on each wiki's page, by the anchor of the card that holds them (WikiSettingsPage). */
+const WIKI_SETTINGS_ROWS = [
+  { label: WIKI_REVIEW_MODE, anchor: 'review-mode' },
+  { label: WIKI_SPOT_CHECK, anchor: 'review-mode' },
+  { label: WIKI_MAINTENANCE, anchor: 'maintenance' },
+] as const;
 
 /**
  * Settings' search box (docs/mocks/settings-redesign, board-2 note 2): one query over all five groups —
@@ -25,7 +38,7 @@ export type SettingsHit = {
 };
 
 export type SettingsHitGroup = {
-  title: 'Profile' | 'Personal' | 'Resources' | 'Integrations' | 'Machines' | 'Providers' | 'Workspaces';
+  title: 'Profile' | 'Personal' | 'Resources' | 'Integrations' | 'Machines' | 'Providers' | 'Workspaces' | 'Wikis';
   hits: SettingsHit[];
 };
 
@@ -52,6 +65,8 @@ export type SettingsSearchSources = {
   drive?: boolean;
   /** The server has Orbit Cloud sandboxes, so Sandboxes is a page of Settings. */
   sandboxes?: boolean;
+  /** The account's wikis, each a page of the Wikis group, by the name it has everywhere. */
+  wikis?: ReadonlyArray<{ slug: string; name: string; repository?: string | null }>;
 };
 
 const has = (text: string | null | undefined, needle: string): boolean => !!text && text.toLowerCase().includes(needle);
@@ -188,6 +203,18 @@ export function searchSettings(query: string, sources: SettingsSearchSources): S
     });
   }
 
+  // A wiki is found by its name or repository, and each of its settings once per wiki, named for the wiki.
+  const wikis: SettingsHit[] = [];
+  for (const wiki of sources.wikis ?? []) {
+    const to = wikiSettingsPath(wiki.slug);
+    if (has(wiki.name, q) || has(wiki.repository, q) || has('Wiki', q))
+      wikis.push({ key: wiki.slug, label: wiki.name, detail: wiki.repository || undefined, to });
+    for (const row of WIKI_SETTINGS_ROWS) {
+      if (!has(row.label, q) && !has(`Wiki ${row.label}`, q)) continue;
+      wikis.push({ key: `${wiki.slug}:${row.label}`, label: `${wiki.name} · ${row.label}`, to, anchor: row.anchor });
+    }
+  }
+
   const groups: SettingsHitGroup[] = [
     { title: 'Profile', hits: profile },
     { title: 'Personal', hits: personal },
@@ -196,6 +223,7 @@ export function searchSettings(query: string, sources: SettingsSearchSources): S
     { title: 'Machines', hits: machines },
     { title: 'Providers', hits: providers },
     { title: 'Workspaces', hits: workspaces },
+    { title: 'Wikis', hits: wikis },
   ];
   return groups.filter((group) => group.hits.length > 0);
 }

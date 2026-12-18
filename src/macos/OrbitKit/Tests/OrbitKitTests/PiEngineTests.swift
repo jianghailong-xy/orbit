@@ -21,6 +21,28 @@ final class PiEngineTests: XCTestCase {
         XCTAssertEqual(AgentDefaults.defaultModel(for: "pi"), "")
     }
 
+    /// web `piEngine.test.ts`: "marks Pi's own config as having no API key when the runner says so".
+    func testPiOwnConfigWithNoKeyIsFixedByConnectingOne() {
+        let keyless = [RunnerEngineHealth(engine: "pi", installed: true, auth: "unknown", piNoKey: true)]
+        let row = SessionProviderChoices.piOwnChoice(ChoiceSources(configured: [], engines: keyless))
+        XCTAssertEqual(row.unavailable, "No API key")
+        XCTAssertEqual(row.fixEngine, SessionProviderChoices.piConnectFix)
+        XCTAssertEqual(SessionProviderChoices.fixSuffix(row.fixEngine), " →")
+
+        // Not installed outranks it: that is the first thing to fix.
+        let missing = [RunnerEngineHealth(engine: "pi", installed: false, auth: "unknown", piNoKey: true)]
+        let absent = SessionProviderChoices.piOwnChoice(ChoiceSources(configured: [], engines: missing))
+        XCTAssertEqual(absent.unavailable, "Not installed")
+        XCTAssertEqual(absent.fixEngine, "pi")
+
+        let configured = [RunnerEngineHealth(engine: "pi", installed: true, auth: "unknown")]
+        XCTAssertNil(SessionProviderChoices.piOwnChoice(ChoiceSources(configured: [], engines: configured)).unavailable)
+
+        let decoded = try? JSONDecoder().decode(RunnerEngineHealth.self,
+                                                from: Data(#"{"engine":"pi","installed":true,"auth":"unknown","piNoKey":true}"#.utf8))
+        XCTAssertEqual(decoded?.piNoKey, true)
+    }
+
     func testSupportsRunnerLocalPiConfigAndAllFourModelApiDialectsExcludingCursorAndSubscriptionTokens() {
         let own = ProviderEngines.Credential.pi
         XCTAssertEqual(ProviderEngines.credentialEngines(own), ["pi"])

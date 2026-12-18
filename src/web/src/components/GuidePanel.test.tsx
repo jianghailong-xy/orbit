@@ -1,0 +1,324 @@
+// @vitest-environment jsdom
+import { act, useState } from 'react';
+import { createRoot, type Root } from 'react-dom/client';
+import { QueryClient, QueryClientProvider } from '@tanstack/react-query';
+import { MemoryRouter } from 'react-router-dom';
+import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
+import type { HelpAskConversation, HelpAskList, HelpAskMessage, HelpArticleMeta, HelpIndex } from '@orbit/shared';
+import { GuideProvider, useGuide, type GuideAt } from '../lib/guide';
+import { HelpDrawerProvider } from '../lib/helpDrawer';
+import { rightSlot, useSlotOccupant } from '../lib/rightSlot';
+import { GuidePanel } from './GuidePanel';
+import { HelpDrawer } from './HelpDrawer';
+
+/**
+ * The guide's own panel (board docs/mocks/guide-in-ask/04 ④): the ✦ mark and "Guide" in the header, new conversation
+ * (＋), past conversations (◷), close; the guide's hello, the composer asking the guide, read-only until the owner
+ * approves; the foot linking to the Help center. The real panel and both providers over a stand-in server answering
+ * the Ask doors, which the guide uses unchanged.
+ */
+
+const meta = (slug: string, over: Partial<HelpArticleMeta> = {}): HelpArticleMeta => ({
+  slug,
+  title: slug,
+  summary: `About ${slug}.`,
+  category: 'get-started',
+  routes: [],
+  errors: [],
+  platforms: ['web'],
+  common: false,
+  updated: '2026-11-14',
+  ...over,
+});
+
+const INDEX: HelpIndex = {
+  categories: [
+    { slug: 'get-started', title: 'Get started' },
+    { slug: 'machines-and-engines', title: 'Machines & engines' },
+  ],
+  articles: [
+    meta('orbit-in-five-minutes', { title: 'Orbit in five minutes' }),
+    meta('a-machine-shows-offline', { title: 'A machine shows Offline', category: 'machines-and-engines' }),
+  ],
+};
+
+const AT = '2026-11-26T10:00:00.000Z';
+const said = (role: HelpAskMessage['role'], text: string): HelpAskMessage => ({ role, text, at: AT });
+const ANSWERED: HelpAskConversation = {
+  id: 's-ask',
+  title: 'Why is build-box offline?',
+  page: null,
+  status: 'answered',
+  messages: [
+    said('user', 'Why is build-box offline?'),
+    said('assistant', 'It went to sleep [1].\n\nSources:\n[1] [A machine shows Offline](orbit:/help/machines-and-engines/a-machine-shows-offline)'),
+  ],
+  createdAt: AT,
+};
+let conversation: HelpAskConversation = ANSWERED;
+let list: HelpAskList = { questions: [] };
+/** Every request the panel made, as `METHOD url`. */
+let requests: string[] = [];
+let container: HTMLDivElement;
+let root: Root | null = null;
+
+beforeEach(() => {
+  (globalThis as { IS_REACT_ACT_ENVIRONMENT?: boolean }).IS_REACT_ACT_ENVIRONMENT = true;
+  localStorage.clear();
+  localStorage.setItem('orbit_token', 'tok');
+  conversation = ANSWERED;
+  list = { questions: [] };
+  requests = [];
+  Element.prototype.scrollIntoView = function scrollIntoView() {
+    return Promise.resolve();
+  } as unknown as Element['scrollIntoView'];
+  vi.stubGlobal(
+    'fetch',
+    vi.fn(async (url: string, init?: RequestInit) => {
+      requests.push(`${init?.method ?? 'GET'} ${url}`);
+      const answer: [number, unknown] =
+        url === '/api/help'
+          ? [200, INDEX]
+          : url === '/api/help/articles/a-machine-shows-offline'
+            ? [200, { ...INDEX.articles[1], body: 'A machine that sleeps stops beating.' }]
+            : url === '/api/help/ask/conversations'
+              ? [200, list]
+              : url === '/api/help/ask' && init?.method === 'POST'
+                ? [201, { id: 's-ask' }]
+                : url === '/api/help/ask/s-ask'
+                  ? [200, conversation]
+                  : url === '/api/users/me'
+                    ? [200, { id: 'u1', email: 'mia@example.com', name: 'Mia Chen', createdAt: '', role: 'MEMBER', preferences: {} }]
+                    : url === '/api/runners'
+                      ? [200, []]
+                      : url === '/api/workspaces'
+                        ? [200, []]
+                        : [404, { statusCode: 404, message: `Cannot GET ${url}` }];
+      return new Response(JSON.stringify(answer[1]), { status: answer[0], headers: { 'content-type': 'application/json' } });
+    }),
+  );
+});
+
+afterEach(async () => {
+  await unmountNow();
+  rightSlot.closeAll();
+  vi.unstubAllGlobals();
+});
+
+async function settle(): Promise<void> {
+  for (let i = 0; i < 12; i += 1) {
+    await act(async () => {
+      await new Promise((resolve) => setTimeout(resolve, 0));
+    });
+  }
+}
+
+/** What any caller of the guide's API does: here a button for each hand-off a test makes. */
+function Opener({ at }: { at?: GuideAt }) {
+  const guide = useGuide();
+  return (
+    <>
+      <button type="button" data-testid="open" onClick={() => guide.openGuide(at)} />
+      <button type="button" data-testid="hand-article" onClick={() => guide.openGuide({ article: 'a-machine-shows-offline' })} />
+    </>
+  );
+}
+
+/** A page whose chat column comes up later, as one does after a link in an answer is followed. */
+function LateChat() {
+  const [up, setUp] = useState(false);
+  useSlotOccupant('chat', up, () => setUp(false), 'Chat');
+  return <button type="button" data-testid="chat-up" data-up={String(up)} onClick={() => setUp(true)} />;
+}
+
+async function mount(at?: GuideAt) {
+  container = document.createElement('div');
+  document.body.appendChild(container);
+  root = createRoot(container);
+  const client = new QueryClient({ defaultOptions: { queries: { retry: false } } });
+  await act(async () => {
+    root!.render(
+      <QueryClientProvider client={client}>
+        <MemoryRouter initialEntries={['/settings/machines']}>
+          <HelpDrawerProvider>
+            <GuideProvider>
+              <Opener at={at} />
+              <LateChat />
+              <HelpDrawer />
+              <GuidePanel />
+            </GuideProvider>
+          </HelpDrawerProvider>
+        </MemoryRouter>
+      </QueryClientProvider>,
+    );
+  });
+  await click(testId('open'));
+}
+
+async function unmountNow(): Promise<void> {
+  if (!root) return;
+  const mounted = root;
+  root = null;
+  await act(async () => mounted.unmount());
+  container.remove();
+}
+
+async function click(el: HTMLElement) {
+  await act(async () => el.click());
+  await settle();
+}
+
+const testId = (id: string) => container.querySelector<HTMLElement>(`[data-testid="${id}"]`)!;
+const panel = () => container.querySelector<HTMLElement>('aside.guide-panel');
+const drawer = () => container.querySelector<HTMLElement>('aside.help-drawer');
+const button = (name: string, within: ParentNode = container) =>
+  [...within.querySelectorAll<HTMLButtonElement>('button')].find((b) => b.getAttribute('aria-label') === name);
+const chip = () => panel()!.querySelector('[data-help-ask-chip]')?.textContent;
+
+describe('the panel (board 04 ④)', () => {
+  it('has the ✦ mark and "Guide" in the header, with new conversation, past conversations and close', async () => {
+    await mount();
+    expect(panel()!.getAttribute('aria-label')).toBe('Guide');
+    const head = panel()!.querySelector('header')!;
+    expect(head.querySelector('.guide-mark')!.textContent).toBe('✦');
+    expect(head.querySelector('h2')!.textContent).toBe('✦Guide');
+    expect([...head.querySelectorAll('button')].map((b) => b.getAttribute('aria-label'))).toEqual([
+      'New conversation',
+      'Past conversations',
+      'Close guide',
+    ]);
+
+    await click(button('Close guide', head)!);
+    expect(panel()).toBeNull();
+  });
+
+  it('says what it does, asks with "Ask the guide", reads only and asks before changing, and links to the Help center', async () => {
+    await mount();
+    expect(panel()!.querySelector('.help-ask-hero h3')!.textContent).toBe('Hi Mia. What can I help with?');
+    expect(panel()!.querySelector('.help-ask-hero p')!.textContent).toBe(
+      "I can set things up with you, or work out what went wrong. I read your account's status and the help center; I change nothing unless you approve.",
+    );
+    const composer = panel()!.querySelector<HTMLTextAreaElement>('textarea')!;
+    expect(composer.getAttribute('placeholder')).toBe('Ask the guide');
+    expect(panel()!.querySelector('.help-ask-readonly')!.textContent).toBe('Reads only · asks before changing');
+    expect(chip()).toContain('Settings → Machines');
+    expect(panel()!.querySelector('footer')!.textContent).toBe('Looking for an article?Help center ›');
+  });
+
+  it('asks on the Ask doors, unchanged, and shows the conversation it started', async () => {
+    conversation = { ...ANSWERED, status: 'working', messages: [said('user', 'Why is build-box offline?')] };
+    await mount();
+    const composer = panel()!.querySelector<HTMLTextAreaElement>('textarea')!;
+    await act(async () => {
+      Object.getOwnPropertyDescriptor(HTMLTextAreaElement.prototype, 'value')!.set!.call(composer, 'Why is build-box offline?');
+      composer.dispatchEvent(new Event('input', { bubbles: true }));
+    });
+    await click(button('Send')!);
+    expect(requests).toContain('POST /api/help/ask');
+    expect(panel()!.querySelector('[data-help-ask-session]')?.getAttribute('data-help-ask-session')).toBe('s-ask');
+    expect(panel()!.querySelector('.help-ask-question')!.textContent).toBe('Why is build-box offline?');
+    // ＋ in the header is the way to a new one: the conversation has no back button of its own.
+    expect(button('New question')).toBeUndefined();
+    expect(panel()!.querySelector('.help-ask-readonly')!.textContent).toBe('Reads only · asks before changing');
+  });
+
+  it('starts from a question handed over, and holds an article handed over as its chip', async () => {
+    await mount({ query: 'pool account' });
+    expect(panel()!.querySelector<HTMLTextAreaElement>('textarea')!.value).toBe('pool account');
+    expect(panel()!.querySelector('[data-help-pane="ask"]')!.getAttribute('data-help-query')).toBe('pool account');
+
+    await unmountNow();
+    await mount({ article: 'a-machine-shows-offline' });
+    expect(chip()).toContain('Article: A machine shows Offline');
+  });
+
+  it('＋ starts a new conversation, holding nothing handed over before', async () => {
+    await mount({ article: 'a-machine-shows-offline' });
+    expect(chip()).toContain('Article: A machine shows Offline');
+    await click(button('Remove Article: A machine shows Offline')!);
+    expect(chip()).toBeUndefined();
+
+    await click(button('New conversation')!);
+    expect(panel()!.querySelector('[data-help-pane="ask"]')!.hasAttribute('data-help-article')).toBe(false);
+    expect(chip(), 'back to the page it was opened on').toContain('Settings → Machines');
+
+    // An article handed over again shows as the chip, though a chip was removed before.
+    await click(button('Remove Settings → Machines')!);
+    await click(testId('hand-article'));
+    expect(chip()).toContain('Article: A machine shows Offline');
+  });
+
+  it('◷ lists past conversations and continues the one picked; a hand-off goes to the new one', async () => {
+    list = {
+      questions: [{ id: 's-ask', title: 'Why is build-box offline?', origin: 'Machines', outcome: 'answered', createdAt: AT, sentTo: null }],
+    };
+    await mount();
+    await click(button('Past conversations')!);
+    expect(button('Past conversations')!.getAttribute('aria-pressed')).toBe('true');
+    const rows = [...panel()!.querySelectorAll<HTMLElement>('[data-guide-history] [data-help-question]')];
+    expect(rows.map((r) => r.dataset.helpQuestion)).toEqual(['s-ask']);
+    expect(rows[0].textContent).toContain('Why is build-box offline?');
+    expect(rows[0].textContent).toContain('Answered');
+    await click(rows[0]);
+    expect(panel()!.querySelector('[data-guide-history]')).toBeNull();
+    expect(panel()!.querySelector('[data-help-ask-session]')?.getAttribute('data-help-ask-session')).toBe('s-ask');
+
+    await click(button('Past conversations')!);
+    await click(testId('hand-article'));
+    expect(panel()!.querySelector('[data-guide-history]')).toBeNull();
+    expect(chip()).toContain('Article: A machine shows Offline');
+  });
+
+  it('says so when there are no past conversations', async () => {
+    await mount();
+    await click(button('Past conversations')!);
+    expect(panel()!.querySelector('[data-guide-history]')!.textContent).toBe('No conversations yet.');
+  });
+
+  it('Esc closes it', async () => {
+    await mount();
+    await act(async () => {
+      document.body.dispatchEvent(new KeyboardEvent('keydown', { key: 'Escape', bubbles: true, cancelable: true }));
+    });
+    await settle();
+    expect(panel()).toBeNull();
+  });
+
+  it('a chat column that comes up while it is open waits under it', async () => {
+    await mount();
+    await click(testId('chat-up'));
+    expect(panel(), 'still open').toBeTruthy();
+    expect(testId('chat-up').dataset.up).toBe('true');
+
+    await click(button('Close guide')!);
+    expect(panel()).toBeNull();
+    expect(testId('chat-up').dataset.up, 'the chat was not closed under it').toBe('true');
+  });
+});
+
+describe('the panel and the Help center link both ways (board 04 ③④)', () => {
+  it('the foot link opens the Help center over the panel, which comes back on ‹', async () => {
+    await mount();
+    const foot = panel()!.querySelector('footer')!;
+    const toHelp = [...foot.querySelectorAll('button')].find((b) => b.textContent === 'Help center ›')!;
+    await click(toHelp);
+    expect(drawer()).toBeTruthy();
+    expect(drawer()!.getAttribute('aria-label')).toBe('Help center');
+    expect(panel(), 'the panel waits under the Help center').toBeNull();
+
+    await click(drawer()!.querySelector<HTMLElement>('[aria-label="Back to Guide"]')!);
+    expect(drawer()).toBeNull();
+    expect(panel()).toBeTruthy();
+  });
+
+  it('an answer’s citation opens the article in the Help center', async () => {
+    await mount({ askSession: 's-ask' });
+    expect(panel()!.querySelector('.help-ask-sources')!.textContent).toContain('A machine shows Offline');
+    await click(panel()!.querySelector<HTMLElement>('.help-ask-answer-body .help-ask-cite')!);
+    expect(drawer()!.querySelector('[data-help-pane="article"]')?.getAttribute('data-help-slug')).toBe('a-machine-shows-offline');
+    expect(panel()).toBeNull();
+
+    await click(drawer()!.querySelector<HTMLElement>('[aria-label="Back to Guide"]')!);
+    expect(panel()!.querySelector('[data-help-ask-session]')?.getAttribute('data-help-ask-session')).toBe('s-ask');
+  });
+});

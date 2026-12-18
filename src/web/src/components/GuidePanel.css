@@ -1,0 +1,58 @@
+/* The guide's own panel (board docs/mocks/guide-in-ask/04 ④). Its frame is the help drawer's (HelpDrawer.css): the
+   same column, header, icons and foot; what is here is the guide's own. */
+.guide-panel-title {
+  display: flex;
+  align-items: center;
+  gap: 7px;
+}
+/* The guide's mark: ✦ on the purple-to-blue square. */
+.guide-mark {
+  display: inline-grid;
+  place-items: center;
+  width: 22px;
+  height: 22px;
+  border-radius: 7px;
+  background: linear-gradient(135deg, #7b61ff, #3370ff);
+  color: #fff;
+  font-size: 12px;
+  font-weight: 400;
+}
+.guide-panel-foot {
+  color: var(--text-2);
+}
+.guide-history-list {
+  margin-top: 0;
+}
+
+/* An article's last line: Still not sure what to do? and the guide's pill (board 04 ④ ④). */
+.guide-handoff {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 8px;
+  margin-top: 14px;
+  padding-top: 10px;
+  border-top: 1px solid var(--border-subtle);
+  font-size: 12.5px;
+  color: var(--text-2);
+}
+.guide-pill {
+  display: inline-flex;
+  flex: none;
+  align-items: center;
+  height: 28px;
+  padding: 0 11px;
+  border: 1px solid var(--guide-border);
+  border-radius: 6px;
+  background: var(--guide-tint);
+  color: var(--guide-strong);
+  font: inherit;
+  cursor: pointer;
+}
+.guide-pill:hover {
+  background: var(--guide-tint-hover);
+}
+.guide-pill:focus-visible {
+  outline: 2px solid var(--guide);
+  outline-offset: 1px;
+}

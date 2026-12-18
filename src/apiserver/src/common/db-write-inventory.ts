@@ -2469,14 +2469,15 @@ export const TRANSACTION_UNITS: readonly TransactionUnit[] = [
   },
   {
     // Run now (sessions/run-now.ts, docs/mocks/queued-run-now): the pass for one queued message over the runner's limit.
-    at: 'sessions/sessions.service.ts#runNow',
+    // Pressed (`runNow`), or given to a person's new session on a full runner (`create`, startNewSessionOverLimit).
+    at: 'sessions/sessions.service.ts#grantRunNowPass',
     shape: 'TX_RETRIED',
     locks: 'session FOR UPDATE by id and owner (rank 30); plain reads of its runner, its conversation turns and the counts the queued gate reads (queued-gate.ts); then, for a session the claim has not seeded, the opening conversation_turn insert and the attachment rows linked to it (ensurePromptSeeded, rank 60); then one UPDATE of that same session row writing over_capacity_turn_id, conditional on its still being PENDING and not cancelled.',
     identity: "The session and its oldest queued message: a second press finds the pass already standing and writes nothing; the opening turn's fixed `initial-<session id>` clientTurnId is the one every seeder uses.",
     isolation: '',
     attempts: 4,
     replay: 'A victim wrote neither the seed nor the pass, so a re-run re-reads the gate under the Session lock and decides again from the rows as they stand: a claim that took the session meanwhile leaves it not PENDING, and the re-run refuses.',
-    effects: 'None inside. After commit `runNow` publishes session.updated and wakes the claim queue on its runner.',
+    effects: 'None inside. After commit `runNow` publishes session.updated and wakes the claim queue on its runner; `create` wakes it after a refusal too.',
     answer: 'Typed 503 from the global boundary; nothing was written.',
   },
   {
