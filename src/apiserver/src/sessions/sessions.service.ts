@@ -1754,11 +1754,20 @@ export class SessionsService {
       if (!legacyRunnerId) throw new BadRequestException('pick a workspace bound to a runner, or pass assignedRunnerId');
       await this.assertOwnedRunner(ownerId, legacyRunnerId);
     }
+    const sourceRemote = source.columns.sourceState !== 'UNBOUND' && source.columns.sourceRefAuthority === 'REMOTE'
+      ? (source.columns.sourceCodebaseId
+          ? (await this.prisma.projectCodebase.findUnique({
+              where: { id: source.columns.sourceCodebaseId },
+              select: { remoteName: true },
+            }))?.remoteName ?? 'origin'
+          : 'origin')
+      : undefined;
     const input: SessionStartInput = {
       ownerId, dto: { ...asked, provider: asked.provider ?? newWorkspaceProvider ?? trialSeed?.provider },
       workspace: workspace ?? undefined, accountPermissionMode, accountEffort, anchor: opts?.anchor,
       freeTrial, newWorkspaceTrialSeed: trialSeed, spawn: !!opts?.tree,
       worktree: wikiChat ? 'wiki' : source.columns.sourceKind === 'SESSION_FORK' ? 'fork' : undefined,
+      sourceRemote,
     };
     const ownerPick = opts?.credential?.kind === 'LOGIN' || opts?.credential?.kind === 'PAT';
     const start = selectMachine

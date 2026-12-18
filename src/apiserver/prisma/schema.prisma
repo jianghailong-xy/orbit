@@ -1765,6 +1765,7 @@ model WorkspaceMachine {
   workDirProbedAt     DateTime?                      @map("work_dir_probed_at")
   workDirFreeBytes    BigInt?                        @map("work_dir_free_bytes")
   workDirTotalBytes   BigInt?                        @map("work_dir_total_bytes")
+  gitRemotes          Json?                          @map("git_remotes")
 
   createdAt           DateTime                       @default(now()) @map("created_at")
   deletedAt           DateTime?                      @map("deleted_at")

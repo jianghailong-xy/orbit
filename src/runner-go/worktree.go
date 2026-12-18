@@ -847,14 +847,15 @@ func setupCandidateCommitWorktree(job *ClaimedSession, baseDir string) string {
 			if remote == "" {
 				remote = "origin"
 			}
+			if remoteErr := checkSourceRemoteExists(repoRoot, remote); remoteErr != nil {
+				return refuseSourceWorktree(job, sourceRefusalRemoteMissing,
+					fmt.Sprintf("checkout at %s has no %q remote: %s", repoRoot, remote, gitStderr(remoteErr)))
+			}
 			pinRef := sourcePinRefName(job.SessionID)
 			defer func() { _, _ = git(repoRoot, "update-ref", "-d", pinRef) }()
 			if fetchErr := fetchSourcePin(repoRoot, remote, src.Ref, pinRef); fetchErr != nil {
-				code := sourceRefusalAuthorityUnreachable
-				if mentionsMissingRef(fetchErr) && !isRefLockConflict(fetchErr) {
-					code = sourceRefusalRefNotFound
-				}
-				return refuseSourceWorktree(job, code,
+				refusal := classifySourceFetchRefusal(repoRoot, remote, src.Ref, src.RefAuthority, fetchErr)
+				return refuseSourceWorktree(job, refusal.Code,
 					fmt.Sprintf("could not fetch candidate holding ref %s from %s: %s", src.Ref, remote, gitStderr(fetchErr)))
 			}
 			fetched, revErr := git(repoRoot, "rev-parse", "--verify", pinRef+"^{commit}")

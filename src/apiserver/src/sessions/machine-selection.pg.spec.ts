@@ -526,4 +526,67 @@ test('workspace selection at POST /sessions on PostgreSQL', { skip: !url, timeou
     await db.runner.update({ where: { id: d.id }, data: { maxConcurrent: 3 } });
     await runTask(third, waits('All of its slots are busy.'));
   });
+  await t.test('project remote missing on a machine falls through, refuses when missing on all, and allows unknown', async sub => {
+    const oldFlag = process.env.ORBIT_MULTI_MACHINE_READS;
+    process.env.ORBIT_MULTI_MACHINE_READS = 'true';
+    sub.after(() => {
+      if (oldFlag === undefined) delete process.env.ORBIT_MULTI_MACHINE_READS;
+      else process.env.ORBIT_MULTI_MACHINE_READS = oldFlag;
+    });
+    const online = (name: string) => db.runner.create({ data: {
+      ownerId, name, tokenHash: sha256(secret + name), status: 'ONLINE', lastHeartbeatAt: new Date(),
+      maxConcurrent: 5, runtimeDefaultModels: { codex: 'model-x' },
+    } });
+    const r1 = await online('RemoteFirst');
+    const r2 = await online('RemoteSecond');
+    const ws = await db.workspace.create({ data: { ownerId, runnerId: r1.id, name: 'RemoteCheck' } });
+    const m1 = await attach(ws.id, r1.id, 0);
+    const m2 = await attach(ws.id, r2.id, 1);
+    const project = await db.project.create({ data: {
+      ownerId, title: 'Remote Check Project', status: 'OPEN',
+    } });
+    await db.projectCodebase.create({ data: {
+      ownerId, projectId: project.id, canonicalRepoUrl: 'https://github.com/acme/widgets',
+      remoteName: 'origin', refAuthority: 'REMOTE', upstreamRef: 'refs/heads/main', integrationRef: 'refs/heads/main',
+    } });
+    const task = await db.task.create({ data: {
+      ownerId, creatorType: 'USER', creatorId: ownerId, completionCriterion: 'EVIDENCE_JUDGMENT',
+      projectId: project.id, assigneeId: ws.id, title: 'Remote check task',
+      description: 'Check remote', status: 'OPEN',
+    } });
+
+    const createForTask = () => sessionsOn().create(ownerId, {
+      workspaceId: ws.id, taskId: task.id, prompt: 'Work here', engine: 'codex',
+    });
+
+    // 1. Missing on first machine, present on second -> starts on second.
+    await db.workspaceMachine.update({ where: { id: m1.id }, data: { gitRemotes: {} } });
+    await db.workspaceMachine.update({ where: { id: m2.id }, data: { gitRemotes: { origin: 'https://github.com/acme/widgets.git' } } });
+    const onSecond = await createForTask();
+    const secondRow = await db.session.findUniqueOrThrow({ where: { id: onSecond.id } });
+    assert.equal(secondRow.workspaceMachineId, m2.id);
+
+    // 2. Missing on all machines -> refused 409, no new session row, task still OPEN.
+    const countBefore = await db.session.count({ where: { taskId: task.id } });
+    await db.workspaceMachine.update({ where: { id: m2.id }, data: { gitRemotes: {} } });
+    const refused = await createForTask().then(() => null, (e: unknown) => e);
+    assert.ok(refused instanceof HttpException, `expected HttpException, got ${String(refused)}`);
+    assert.equal(refused.getStatus(), 409);
+    assert.equal((refused.getResponse() as { code?: string }).code, 'SOURCE_REMOTE_MISSING');
+    assert.equal(await db.session.count({ where: { taskId: task.id } }), countBefore);
+    assert.equal((await db.task.findUniqueOrThrow({ where: { id: task.id } })).status, 'OPEN');
+
+    // 3. Unknown on first machine (null) -> starts on first.
+    const task2 = await db.task.create({ data: {
+      ownerId, creatorType: 'USER', creatorId: ownerId, completionCriterion: 'EVIDENCE_JUDGMENT',
+      projectId: project.id, assigneeId: ws.id, title: 'Remote check task 2',
+      description: 'Check unknown remote', status: 'OPEN',
+    } });
+    await db.workspaceMachine.update({ where: { id: m1.id }, data: { gitRemotes: Prisma.DbNull } });
+    const onUnknown = await sessionsOn().create(ownerId, {
+      workspaceId: ws.id, taskId: task2.id, prompt: 'Work here', engine: 'codex',
+    });
+    const unknownRow = await db.session.findUniqueOrThrow({ where: { id: onUnknown.id } });
+    assert.equal(unknownRow.workspaceMachineId, m1.id);
+  });
 });

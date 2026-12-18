@@ -239,6 +239,10 @@ type AgentDirProbe struct {
 	IsGitRepo bool   `json:"isGitRepo"`
 	// Local origin URL without credentials. Missing origin or failed probe leaves this empty.
 	RepoURL string `json:"repoUrl,omitempty"`
+	// Configured git remotes on this checkout, keyed by remote name with credential-stripped URL.
+	// Nil when not probed (older runner, missing/non-git dir, or failed probe) -> "unknown".
+	// Non-nil empty map ({}) when git remote succeeded with no remotes -> all remotes "missing".
+	GitRemotes *map[string]string `json:"gitRemotes,omitempty"`
 	// Free/total bytes of the filesystem holding WorkDir. Per directory, not per machine: one
 	// runner's agents can sit on different mounts, and the only figure that can gate a run is
 	// the one for the filesystem it will actually write to. Omitted when the path is missing or

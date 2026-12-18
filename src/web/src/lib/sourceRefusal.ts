@@ -20,6 +20,8 @@ export const SOURCE_FIX_ACTION_WHY: Readonly<Record<SourceFixAction, string>> = 
   FIX_WORKSPACE_REPO:
     'The workspace this run belongs to is not the repository this project starts from.',
   RETRY_OR_FIX_CREDENTIALS: 'The runner could not reach the repository this ref lives in.',
+  FIX_WORKSPACE_REMOTE:
+    'The checkout on this machine does not have the git remote this project reads from.',
   FIX_REF:
     'Its baseline is a branch that doesn’t exist yet — this project’s integration line has not been created.',
   RESTORE_COMMIT: 'The commit this run was pinned to is missing from the runner’s repository.',

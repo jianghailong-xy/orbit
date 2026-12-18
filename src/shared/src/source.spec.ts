@@ -6,6 +6,7 @@ import {
   SOURCE_FIX_ACTIONS,
   SOURCE_REFUSAL_CODES,
 } from './source';
+import { dispatchRefusalNextStep } from './source-refusal';
 
 /**
  * The wire vocabulary against `docs/project-source-contract.md` itself.
@@ -60,5 +61,22 @@ describe('the SOURCE wire vocabulary', () => {
     // would arrive as something else, or as two things.
     expect(SESSION_SOURCE_PIN_V1).toBe(SESSION_SOURCE_PIN_V1.trim().toLowerCase());
     expect(SESSION_SOURCE_PIN_V1).not.toContain(',');
+  });
+
+  it('never leaks an internal action name or refusal code in dispatchRefusalNextStep', () => {
+    const internalTokens = [
+      ...SOURCE_REFUSAL_CODES,
+      ...Object.values(SOURCE_FIX_ACTIONS),
+      'SOME_UNKNOWN_INTERNAL_ACTION',
+    ];
+    for (const action of [...new Set(Object.values(SOURCE_FIX_ACTIONS)), 'SOME_UNKNOWN_INTERNAL_ACTION']) {
+      for (const ref of ['refs/heads/main', null]) {
+        const text = dispatchRefusalNextStep({ fixAction: action, ref });
+        expect(text.length).toBeGreaterThan(20);
+        for (const token of internalTokens) {
+          expect(text).not.toContain(token);
+        }
+      }
+    }
   });
 });
