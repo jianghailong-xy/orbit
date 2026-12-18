@@ -362,7 +362,18 @@ describe('the card as it is drawn', () => {
     expect(node.textContent).toContain(NEVER_STARTED_TITLE);
   });
 
-  it('renders a static card for the machine half too', () => {
+  it.each([
+    ['runner.outdated', 'opencode', 'OpenCode requires Orbit runner 0.1.82 or newer; update this runner first', 'add-a-machine'],
+    ['engine.not-installed', 'dsh', 'DSH_NOT_INSTALLED: DeepSeek Harness is not installed on this runner', 'install-or-update-an-engine'],
+    ['provider.key-invalid', 'dsh', 'DSH_CREDENTIAL_INVALID: DeepSeek rejected the key', 'api-keys'],
+  ] as const)('renders %s on the start failure card', (slug, runtime, error, article) => {
+    const never = facts({ status: 'QUEUED', numTurns: 0, engineStartedAt: null, error }, { runtime });
+    const card = paint(never).querySelector('.chat-authfix')!;
+    expect(card.getAttribute('data-help-error')).toBe(slug);
+    expect(card.querySelector('.help-learn-more')?.getAttribute('data-help-article')).toBe(article);
+  });
+
+  it('renders runner.offline on the machine failure card', () => {
     const machine = facts({ status: 'FAILED', numTurns: 0, engineStartedAt: null, error: 'runner offline' });
     const html = renderToStaticMarkup(
       <RunNeverStartedCard never={machine} actions={{ sendAgain: () => {}, openRunner: () => {} }} />,

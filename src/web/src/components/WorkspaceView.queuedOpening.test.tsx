@@ -226,6 +226,16 @@ describe('a session no runner has claimed yet', { timeout: 60_000 }, () => {
     expect(el.querySelectorAll('[data-seq]').length, 'the bubble is the echo, not the placeholder').toBeGreaterThan(0);
   });
 
+  it('renders session.waiting-to-resume when the assigned runner is offline', async () => {
+    sessionRow = sessionDetail = { ...SESSION, queuedReason: 'runner_offline' };
+    const el = await openConsole();
+    await drawn(() => {
+      const card = el.querySelector('.chat-queued-state, .chat-slot-wait');
+      expect(card?.getAttribute('data-help-error')).toBe('session.waiting-to-resume');
+      expect(card?.querySelector('[data-help-article="sessions-that-pause-and-resume"]')).toBeTruthy();
+    });
+  });
+
   it('offers Start anyway on a Low disk space hold, and posts it', async () => {
     sessionRow = { ...SESSION, queuedReason: 'disk_below_floor' };
     const fetchMock = vi.fn(async (url: string) => {
