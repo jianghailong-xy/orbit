@@ -222,6 +222,11 @@ struct ProjectsBriefContent: View {
         }
     }
 
+    static func groupNoteText(_ group: BriefGroupView, compact: Bool, cut: Bool) -> String? {
+        guard !compact || cut else { return nil }
+        return cut ? ProjectsBrief.firstShown : ProjectsBrief.groupNote(group.group)
+    }
+
     private func groupHead(_ group: BriefGroupView, cut: Bool) -> some View {
         HStack(alignment: .firstTextBaseline, spacing: 8) {
             Text(group.title)
@@ -234,8 +239,8 @@ struct ProjectsBriefContent: View {
                 .padding(.horizontal, 6)
                 .padding(.vertical, 1)
                 .background(BriefPalette.rule, in: Capsule())
-            if !compact || cut {
-                Text(cut ? ProjectsBrief.firstShown : group.note)
+            if let note = Self.groupNoteText(group, compact: compact, cut: cut) {
+                Text(note)
                     .font(.orbitMeta)
                     .foregroundStyle(BriefPalette.text3)
                     .lineLimit(1)
