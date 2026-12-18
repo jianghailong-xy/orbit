@@ -80,6 +80,24 @@ describe('public/theme-boot.js', () => {
     expect(document.documentElement.hasAttribute('data-theme')).toBe(false);
   });
 
+  it.each([
+    ['orbitd.io', '/', null, true],
+    ['orbitd.io', '/', 'token', false],
+    ['orbitd.io', '/login', null, false],
+    ['self-hosted.example', '/', null, false],
+  ])('on %s%s with token %s, marks the public home %s', (host, path, token, marked) => {
+    vi.stubGlobal('location', { hostname: host, pathname: path });
+    document.documentElement.removeAttribute('data-boot');
+    if (token) localStorage.setItem('orbit_token', token);
+    prefersDark(false);
+    run();
+    expect(document.documentElement.getAttribute('data-boot') === 'public-home').toBe(marked);
+  });
+
+  it('hides only the splash bar on the public home', () => {
+    expect(shellSource).toContain("html[data-boot='public-home'] #boot .boot-progress {\n        display: none;");
+  });
+
   it('paints the colours the app keeps in step afterwards', () => {
     const app = readFileSync(resolve(process.cwd(), 'src/lib/theme.tsx'), 'utf8');
     expect(app).toContain("const THEME_COLOR: Record<Resolved, string> = { light: '#ffffff', dark: '#202023' };");

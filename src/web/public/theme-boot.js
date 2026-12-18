@@ -18,3 +18,14 @@
     if (mc) mc.setAttribute('content', dark ? '#202023' : '#ffffff');
   } catch (e) {}
 })();
+
+// The hosted service's front page (lib/publicHome, pages/HomePage.tsx) for a signed-out visitor: the
+// app never loads a workspace there, so the splash in index.html shows only the logo, not its
+// "Loading your workspace…" bar. Same test as BootGate's: orbitd.io, the root, no token saved.
+(function () {
+  try {
+    if (location.hostname === 'orbitd.io' && location.pathname === '/' && !localStorage.getItem('orbit_token')) {
+      document.documentElement.setAttribute('data-boot', 'public-home');
+    }
+  } catch (e) {}
+})();
