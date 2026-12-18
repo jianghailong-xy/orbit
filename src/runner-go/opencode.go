@@ -62,9 +62,10 @@ func openCodeTurnFailureOf(result openCodeTurnResult) engineFailure {
 }
 
 type openCodePreparedTurn struct {
-	Prompt         string
-	AttachmentRefs []map[string]interface{}
-	FilePaths      []string
+	Prompt            string
+	AttachmentRefs    []map[string]interface{}
+	FilePaths         []string
+	FailedAttachments []string
 }
 
 type openCodeInboxResult struct {
@@ -175,6 +176,7 @@ func runOpenCodeSessionProcess(ctx context.Context, shutdownCtx context.Context,
 				done <- cancelledOpenCodeTurn(turnCtx, job.RuntimeSessionID)
 				return
 			}
+			emitAttachmentFailureNotice(emit, prepared.FailedAttachments)
 			done <- runOpenCodeTurnWithServer(turnCtx, job, execDir, scratchDir, prepared.Prompt, prepared.FilePaths, emit, server)
 		}()
 	}
@@ -417,11 +419,13 @@ func prepareOpenCodeTurn(ctx context.Context, t *Transport, job *ClaimedSession,
 		data, err := t.fetchAttachment(ctx, job.SessionID, att.ID)
 		if err != nil {
 			logln("attachment fetch failed for", job.SessionID, att.ID+":", err)
+			prepared.FailedAttachments = append(prepared.FailedAttachments, attachmentFailureName(att))
 			continue
 		}
 		path, err := writeUpload(job.SessionID, att.FileName, att.ID, data)
 		if err != nil {
 			logln("attachment write failed for", job.SessionID, att.ID+":", err)
+			prepared.FailedAttachments = append(prepared.FailedAttachments, attachmentFailureName(att))
 			continue
 		}
 		prepared.FilePaths = append(prepared.FilePaths, path)
@@ -430,6 +434,7 @@ func prepareOpenCodeTurn(ctx context.Context, t *Transport, job *ClaimedSession,
 	if strings.TrimSpace(prepared.Prompt) == "" && len(prepared.FilePaths) > 0 {
 		prepared.Prompt = "Please review the attached file(s)."
 	}
+	prepared.Prompt = prependPromptNote(attachmentFailurePromptNote(prepared.FailedAttachments), prepared.Prompt)
 	return prepared
 }
 

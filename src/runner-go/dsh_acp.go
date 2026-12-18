@@ -841,7 +841,7 @@ func runDshSessionProcess(p sessionProcessArgs) (string, bool, bool) {
 		// This composition takes text only (no image, audio or embedded-context prompts), so attachments
 		// are saved as files and named in the prompt. Fetched before the turn is recorded: a crash until
 		// then leaves a turn that is safe to run again.
-		text, refs := prepareTextOnlyPrompt(p.ctx, p.t, p.job, resp, shellContext)
+		text, refs := prepareTextOnlyPrompt(p.ctx, p.t, p.job, resp, shellContext, p.emit)
 		shellContext = nil
 		userEvent := map[string]interface{}{"text": resp.Content, "runtimeSessionId": sessionID, "localTurnId": activeID}
 		if len(refs) > 0 {

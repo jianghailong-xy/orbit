@@ -731,6 +731,7 @@ func runCodexAppServerSessionProcess(ctx context.Context, shutdownCtx context.Co
 			if workerCtx.Err() != nil {
 				return
 			}
+			emitAttachmentFailureNotice(emit, prepared.FailedAttachments)
 			activeMu.Lock()
 			if active != nil && active.orbitTurnID == respCopy.TurnID {
 				active.prepared = &prepared

@@ -707,6 +707,7 @@ type kimiServerPreparedPrompt struct {
 	content         []map[string]interface{}
 	fallbackContent []map[string]interface{}
 	refs            []map[string]interface{}
+	failed          []string
 }
 
 func (p kimiServerPreparedPrompt) hasPathImages() bool {
@@ -718,15 +719,18 @@ func prepareKimiServerPrompt(ctx context.Context, t *Transport, job *ClaimedSess
 	imageBlocks := []map[string]interface{}{}
 	writtenPaths := []string{}
 	allPaths := []string{}
+	var failed []string
 	for _, att := range resp.Attachments {
 		data, err := t.fetchAttachment(ctx, job.SessionID, att.ID)
 		if err != nil {
 			logln("attachment fetch failed for", job.SessionID, att.ID+":", err)
+			failed = append(failed, attachmentFailureName(att))
 			continue
 		}
 		path, writeErr := writeUpload(job.SessionID, att.FileName, att.ID, data)
 		if writeErr != nil {
 			logln("attachment write failed for", job.SessionID, att.ID+":", writeErr)
+			failed = append(failed, attachmentFailureName(att))
 			continue
 		}
 		allPaths = append(allPaths, path)
@@ -756,12 +760,9 @@ func prepareKimiServerPrompt(ctx context.Context, t *Transport, job *ClaimedSess
 		if len(paths) > 0 {
 			note := fmt.Sprintf("[The user uploaded %d file(s), saved at: %s - read or process them with your tools as needed.]",
 				len(paths), strings.Join(paths, ", "))
-			if feedText != "" {
-				feedText = note + "\n\n" + feedText
-			} else {
-				feedText = note
-			}
+			feedText = prependPromptNote(note, feedText)
 		}
+		feedText = prependPromptNote(attachmentFailurePromptNote(failed), feedText)
 		if includeInstructions {
 			feedText = kimiPromptText(job.instructionAgent(), job.sessionShape(orbitCLIExecutable()), feedText)
 		}
@@ -779,6 +780,7 @@ func prepareKimiServerPrompt(ctx context.Context, t *Transport, job *ClaimedSess
 		content:         content,
 		fallbackContent: fallbackContent,
 		refs:            refs,
+		failed:          failed,
 	}
 }
 
@@ -1505,6 +1507,7 @@ func (d *kimiServerDriver) startMessageTurn(resp *RunInboxResponse) {
 	d.inbox.markInflight(resp.TurnID)
 	prepared := prepareKimiServerPrompt(d.ctx, d.t, d.job, resp, d.pendingShell, d.instructions)
 	d.pendingShell = nil
+	emitAttachmentFailureNotice(d.emit, prepared.failed)
 	userEvent := map[string]interface{}{"text": resp.Content}
 	if len(prepared.refs) > 0 {
 		userEvent["attachments"] = prepared.refs
@@ -2795,6 +2798,7 @@ func runKimiServerSessionProcess(ctx context.Context, shutdownCtx context.Contex
 				return
 			case resp := <-steerRawCh:
 				prepared := prepareKimiServerPrompt(pollCtx, t, job, resp, nil, nil)
+				emitAttachmentFailureNotice(d.emit, prepared.failed)
 				done := make(chan struct{})
 				select {
 				case d.steerSubmitCh <- kimiServerSteerReq{resp: resp, prepared: prepared, done: done}:

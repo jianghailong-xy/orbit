@@ -2743,11 +2743,11 @@ func runClaudeSessionProcess(ctx context.Context, shutdownCtx context.Context, t
 				// the worktree), so it reads them with its tools instead of expecting inline
 				// content it never received.
 				if note := claudeUploadNote(attRes.WrittenPaths, attRes.WrittenPDFs); note != "" {
-					if feedText != "" {
-						feedText = note + "\n\n" + feedText
-					} else {
-						feedText = note
-					}
+					feedText = prependPromptNote(note, feedText)
+				}
+				if note := attachmentFailurePromptNote(attRes.Failed); note != "" {
+					feedText = prependPromptNote(note, feedText)
+					emitAttachmentFailureNotice(emit, attRes.Failed)
 				}
 				// Keep the text block unless this is an inline-attachment-only turn with
 				// nothing to feed.

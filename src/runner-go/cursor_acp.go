@@ -755,13 +755,14 @@ func cursorLaunchIdentity(env map[string]string) string {
 // no answer carries Orbit's own words through (measured 2026-12-17).
 const cursorRefusalWords = `"Rejected: User rejected" or "Cancelled"`
 
-func prepareCursorPrompt(ctx context.Context, t *Transport, job *ClaimedSession, resp *RunInboxResponse, images bool, shellContext []string, instructions string) ([]map[string]interface{}, []map[string]interface{}) {
+func prepareCursorPrompt(ctx context.Context, t *Transport, job *ClaimedSession, resp *RunInboxResponse, images bool, shellContext []string, instructions string, emit emitFn) ([]map[string]interface{}, []map[string]interface{}) {
 	var blocks, refs []map[string]interface{}
-	var paths []string
+	var paths, failed []string
 	for _, att := range resp.Attachments {
 		data, err := t.fetchAttachment(ctx, job.SessionID, att.ID)
 		if err != nil {
 			logln("attachment fetch failed for", job.SessionID, att.ID+":", err)
+			failed = append(failed, attachmentFailureName(att))
 			continue
 		}
 		switch att.MimeType {
@@ -776,6 +777,7 @@ func prepareCursorPrompt(ctx context.Context, t *Transport, job *ClaimedSession,
 		path, err := writeUpload(job.SessionID, att.FileName, att.ID, data)
 		if err != nil {
 			logln("attachment write failed for", job.SessionID, att.ID+":", err)
+			failed = append(failed, attachmentFailureName(att))
 			continue
 		}
 		paths = append(paths, path)
@@ -789,11 +791,11 @@ func prepareCursorPrompt(ctx context.Context, t *Transport, job *ClaimedSession,
 	if len(paths) > 0 {
 		note := fmt.Sprintf("[The user uploaded %d file(s), saved at: %s - read or process them with your tools as needed.]",
 			len(paths), strings.Join(paths, ", "))
-		if strings.TrimSpace(text) != "" {
-			text = note + "\n\n" + text
-		} else {
-			text = note
-		}
+		text = prependPromptNote(note, text)
+	}
+	if note := attachmentFailurePromptNote(failed); note != "" {
+		text = prependPromptNote(note, text)
+		emitAttachmentFailureNotice(emit, failed)
 	}
 	if instructions != "" {
 		text = "<orbit-agent-instructions>\n" + instructions + "\n</orbit-agent-instructions>\n\n" + text
@@ -1408,7 +1410,7 @@ func runCursorSessionProcess(p sessionProcessArgs) (string, bool, bool) {
 		}
 		activeID = resp.TurnID
 		p.setTurn(activeID)
-		blocks, refs := prepareCursorPrompt(p.ctx, p.t, p.job, resp, app.images, shellContext, instructions)
+		blocks, refs := prepareCursorPrompt(p.ctx, p.t, p.job, resp, app.images, shellContext, instructions, p.emit)
 		blocks = withModeRefusalNote(blocks, modeRefusalNote(cursorModeName(bridge.policy().Mode), cursorRefusalWords))
 		shellContext = nil
 		userEvent := map[string]interface{}{"text": resp.Content}
