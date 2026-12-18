@@ -94,7 +94,7 @@ var (
 	backgroundGate     = [6]string{cellRefused, cellOrbitCard, cellOrbitCard, cellRefused, cellRuns, cellRuns}
 )
 
-// ── Auto across all eight engines ──────────────────────────────────────────────────────────────
+// ── Auto across all nine engines ───────────────────────────────────────────────────────────────
 
 // autoMatrixEngines are the engines Orbit runs sessions on, in the order the Auto table lists them.
 var autoMatrixEngines = []struct{ Engine, Name string }{
@@ -106,6 +106,7 @@ var autoMatrixEngines = []struct{ Engine, Name string }{
 	{providerCursor, "Cursor CLI"},
 	{providerGrok, "Grok Build"},
 	{providerAntigravity, "Antigravity"},
+	{providerPi, "Pi"},
 }
 
 // autoMatrixWorkspace is the absolute workspace both rows are judged in: the routine classifier refuses an
@@ -114,7 +115,7 @@ const autoMatrixWorkspace = "/work/repo"
 
 // autoShellCell is what one engine's own shell tool does with a command in Auto. Codex sends the call to
 // its own reviewer; Claude Code, Kimi Code and OpenCode run their Auto shell tool unasked; and on the engines
-// whose asks Orbit answers (DeepSeek Harness, Cursor, Grok, Antigravity) the cell is what that engine's
+// whose asks Orbit answers (DeepSeek Harness, Cursor, Grok, Antigravity, Pi) the cell is what that engine's
 // permission bridge does with the ask.
 func autoShellCell(t *testing.T, engine, command string) string {
 	switch engine {
@@ -127,7 +128,7 @@ func autoShellCell(t *testing.T, engine, command string) string {
 }
 
 // reviewedShellCell drives one shell command's permission ask through the bridge Orbit answers it with on DeepSeek
-// Harness, Cursor, Grok or Antigravity, in mode, and says what came of it: run unasked, put on Orbit's card, or
+// Harness, Cursor, Grok, Antigravity or Pi, in mode, and says what came of it: run unasked, put on Orbit's card, or
 // refused unasked. A card is answered no, so nothing waits on it. "" for a mode the engine cannot be held to.
 func reviewedShellCell(t *testing.T, engine, mode, command string) string {
 	t.Helper()
@@ -253,6 +254,19 @@ func reviewedShellCell(t *testing.T, engine, mode, command string) string {
 		mu.Lock()
 		defer mu.Unlock()
 		return matrixBridgeCell(cards, option, "allow-1", "deny-1")
+	case providerPi:
+		cards := 0
+		answer := ""
+		bridge := newPiPermissionBridge(&ClaimedSession{SessionID: "s-matrix"}, autoMatrixWorkspace, func() string { return mode }, nil)
+		bridge.card = func(context.Context, string, interface{}, string) (*ApprovalDecisionResponse, error) {
+			cards++
+			return &ApprovalDecisionResponse{Status: "DENIED"}, nil
+		}
+		bridge.answer = func(_, value string) error { answer = value; return nil }
+		bridge.begin("t1")
+		bridge.request(piTestDialog("call", "bash", map[string]interface{}{"command": command}))
+		bridge.wait()
+		return matrixBridgeCell(cards, answer, piAllowOnce, piDenyPrefix)
 	}
 	t.Fatalf("no permission bridge for %s", engine)
 	return ""
@@ -312,7 +326,7 @@ func autoMatrixRows(t *testing.T) []autoMatrixRow {
 }
 
 // The promise this table exists to keep: in Auto, Orbit's bg_run makes the same decision as the engine's own
-// shell tool, on all eight engines; and on every engine but Codex, whose reviewer judges both, that decision is to
+// shell tool, on all nine engines; and on every engine but Codex, whose reviewer judges both, that decision is to
 // run the command unasked — a push, a container, a remote shell and an HTTP write included — as Claude Code does.
 func TestAutoBgRunMatchesEachEngineShell(t *testing.T) {
 	for _, e := range autoMatrixEngines {
@@ -334,8 +348,8 @@ func TestAutoBgRunMatchesEachEngineShell(t *testing.T) {
 func TestReviewedEnginesStillAskOutsideAuto(t *testing.T) {
 	want := map[string]string{"default": cellOrbitCard, "acceptEdits": cellOrbitCard, "plan": cellRefused, "dontAsk": cellRefused}
 	// The modes each engine can be held to, of these four: the cells read below must cover exactly these.
-	held := map[string]int{providerDsh: 2, providerCursor: 3, providerGrok: 4, providerAntigravity: 4}
-	for _, engine := range []string{providerDsh, providerCursor, providerGrok, providerAntigravity} {
+	held := map[string]int{providerDsh: 2, providerCursor: 3, providerGrok: 4, providerAntigravity: 4, providerPi: 4}
+	for _, engine := range []string{providerDsh, providerCursor, providerGrok, providerAntigravity, providerPi} {
 		modes := 0
 		for _, mode := range []string{"default", "acceptEdits", "plan", "dontAsk"} {
 			read := false
@@ -726,15 +740,13 @@ func renderPermissionMatrixMarkdown(t *testing.T) string {
 	return b.String()
 }
 
-// renderAutoMatrixMarkdown is the Auto table across all eight engines, appended to docs/permission-matrix.md.
+// renderAutoMatrixMarkdown is the Auto table across all nine engines, appended to docs/permission-matrix.md.
 func renderAutoMatrixMarkdown(t *testing.T, b *strings.Builder) {
-	b.WriteString("\n## Auto across the eight engines\n\n")
+	b.WriteString("\n## Auto across the nine engines\n\n")
 	b.WriteString("In Auto, Orbit's `bg_run` makes the same decision as the engine's own shell tool, for a routine ")
 	b.WriteString("command and for one Auto's routine rule would leave to a person: every engine but Codex runs both ")
-	b.WriteString("unasked, as Claude Code does, and Codex sends both to its own reviewer. Pi, the ninth engine, keeps its ")
-	b.WriteString("own sandbox and is not in this table: in Auto it starts only a routine background job unasked, and any ")
-	b.WriteString("other asks first (background_gate.go). On DeepSeek Harness, Cursor, Grok and Antigravity the shell ")
-	b.WriteString("tool's cell is what Orbit's permission bridge answers the engine's ask with.\n\n")
+	b.WriteString("unasked, as Claude Code does, and Codex sends both to its own reviewer. On DeepSeek Harness, ")
+	b.WriteString("Cursor, Grok, Antigravity and Pi the shell tool's cell is what Orbit's permission bridge answers the engine's ask with.\n\n")
 	b.WriteString("| Engine | Call | Routine command | Non-routine command |\n| --- | --- | --- | --- |\n")
 	for _, row := range autoMatrixRows(t) {
 		fmt.Fprintf(b, "| %s | %s | %s | %s |\n", row.Engine, row.Call, row.Routine, row.Other)

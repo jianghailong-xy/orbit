@@ -537,14 +537,15 @@ object MachineSetup {
     }
 
     /**
-     * Rule 5's Use an API Key: the first key or pool that can run here, the draft's own engine's first. Null with none, and then the
-     * card doesn't offer it: a key is connected on the web.
+     * Rule 5's Use an API Key: the first key or pool that can run here, the draft's own engine's first — never a key with no models
+     * configured ([KeyNoModels]), which no session can start on. Null with none, and then the card doesn't offer it: a key is
+     * connected on the web.
      */
     fun firstKey(engines: List<EngineOption>, preferring: String): EnginePick? {
         val ordered = engines.filter { it.engine == preferring } + engines.filter { it.engine != preferring }
         for (row in ordered) {
             val key = row.providers.firstOrNull {
-                (it.kind == CredentialKind.KEY || it.kind == CredentialKind.POOL) && it.unavailable == null
+                (it.kind == CredentialKind.KEY || it.kind == CredentialKind.POOL) && it.unavailable == null && !it.noModels
             }
             if (key != null) return EnginePick(engine = row.engine, provider = key.id)
         }

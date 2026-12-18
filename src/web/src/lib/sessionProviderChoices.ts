@@ -30,9 +30,18 @@ import {
   defaultModelFor,
   isLoginProvider,
   modelOptionsFor,
+  noModelsKey,
   providerEngines,
   type ConfiguredProvider,
 } from './workspaceDefaults';
+
+/** What a key with no model says wherever a model would be named (docs/mocks/provider-key-no-models). */
+export const NO_MODELS_CONFIGURED = 'No models configured';
+
+/** Where a key gets its models: its own page in Settings, addressed by its slug — the pickers' rows
+ *  carry no id (GET /providers keeps it out), and the key page reads either. */
+export const keySettingsHref = (row: Pick<ConfiguredProvider, 'slug'>): string =>
+  `/settings/providers/keys/${encodeURIComponent(row.slug)}`;
 
 /**
  * What the pickers offer, engine first: the New Session hero lists the engines — the CLIs a session
@@ -99,6 +108,9 @@ export interface ProviderChoice {
    *  resolved to a human label — so "switching provider changes your model" is visible before the
    *  click. */
   modelLabel: string;
+  /** A key that offers no model (keyHasNoModels): still pickable, but a session on it can't start
+   *  until one is added at `href`, the key's page. */
+  noModels?: { href: string };
   /** Why this row can't be picked, or absent when it can. Set for a credential the engine can't run
    *  on that machine — its CLI missing there, or its sign-in signed out: the row stays listed, and
    *  links to Infrastructure instead of picking, because that is where the install and the sign-in
@@ -204,6 +216,7 @@ export function defaultModelLabel(
   configured?: ConfiguredProvider[] | null,
   runtimeDefaultModels?: RuntimeDefaultModels,
 ): string {
+  if (noModelsKey(provider, configured)) return NO_MODELS_CONFIGURED;
   const model = defaultModelFor(engine, provider, modelCatalog, configured, runtimeDefaultModels);
   const named = modelOptionsFor(engine, provider, modelCatalog, configured).find((option) => option.value === model);
   if (named) return named.label;
@@ -501,6 +514,7 @@ export function engineProviders(engine: AgentProvider, sources: ChoiceSources): 
       ...(regionBlocker(engine, sources, { kind: 'key', presetSlug: p.presetSlug ?? null }) ??
         (carried ? { unavailable: carried, fixEngine: engine } : {})),
       ...(pooled.has(p.slug) ? { inPool: true } : {}),
+      ...(noModelsKey(p.slug, configured) ? { noModels: { href: keySettingsHref(p) } } : {}),
     }));
 
   return [...own, ...poolChoices, ...keys];
@@ -646,6 +660,7 @@ export function currentProviderChoice(
     kind: 'key',
     ...brandForProvider(provider, row?.label ?? provider, row?.presetSlug),
     modelLabel,
+    ...(row && noModelsKey(provider, configured) ? { noModels: { href: keySettingsHref(row) } } : {}),
   };
 }
 
@@ -704,6 +719,8 @@ function engineLanding(engine: AgentProvider, providers: ProviderChoice[], provi
  *  whose credentials can run lands on its own sign-in (or its first) and carries that reason. */
 function landingOf(engine: AgentProvider, providers: ProviderChoice[], preferred: readonly EnginePick[]): ProviderChoice {
   const ready = providers.filter((choice) => !choice.unavailable);
+  // A key with no model stays where somebody picked it, and is never landed on for them.
+  const offered = ready.filter((choice) => !choice.noModels);
   const own = (choice: ProviderChoice) => choice.kind === 'login' || choice.kind === 'opencode' || choice.kind === 'pi';
   return (
     preferred
@@ -711,10 +728,10 @@ function landingOf(engine: AgentProvider, providers: ProviderChoice[], preferred
       .map((pick) => ready.find((choice) => choice.slug === pick.provider))
       .find((choice): choice is ProviderChoice => !!choice) ??
     // Pi's own config (~/.pi/agent) is rarely set up on a runner, so Pi lands on an Orbit API key first.
-    (engine === AgentProvider.PI ? ready.find((choice) => choice.kind === 'key' && !choice.inPool) : undefined) ??
-    ready.find(own) ??
-    ready.find((choice) => !choice.inPool) ??
-    ready[0] ??
+    (engine === AgentProvider.PI ? offered.find((choice) => choice.kind === 'key' && !choice.inPool) : undefined) ??
+    offered.find(own) ??
+    offered.find((choice) => !choice.inPool) ??
+    offered[0] ??
     providers.find(own) ??
     providers[0]
   );
@@ -806,7 +823,7 @@ export function draftFallback(
     if (choice.provider && !choice.unavailable && ownReady(choice.provider)) {
       return choice.provider;
     }
-    const ready = choice.providers.filter((p) => !p.unavailable && ownReady(p));
+    const ready = choice.providers.filter((p) => !p.unavailable && !p.noModels && ownReady(p));
     return ready.find((p) => !p.inPool) ?? ready[0] ?? null;
   };
   const installed = (choice: EngineChoice) =>

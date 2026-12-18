@@ -5902,6 +5902,17 @@ export interface SandboxUsageView {
   days: SandboxDayUsage[];
 }
 
+/**
+ * Admin → Users' Sandbox column (`GET /admin/sandboxes/usage`): each account's core-hours in the current UTC month
+ * (`month`, `YYYY-MM`), the largest first. An account not listed used none this month; its earlier months are
+ * `GET /admin/sandboxes/usage/:userId`, a `SandboxUsageView`.
+ */
+export interface SandboxAccountsUsageView {
+  asOf: string;
+  month: string;
+  accounts: Array<{ userId: string; coreHours: number }>;
+}
+
 /** One UTC day of this month in `SandboxUsageView.days`. */
 export interface SandboxDayUsage {
   day: string;

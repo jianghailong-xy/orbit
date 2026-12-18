@@ -63,13 +63,16 @@ public struct ProviderChoice: Equatable, Sendable, Identifiable {
     /// Anthropic doesn't offer Claude (docs/claude-region-check-contract.md §8). Nothing on the page
     /// fixes that, so the row names no fix — the machine's Claude Code row (`fixEngine`) explains.
     public let regionBlocked: Bool
+    /// A key that offers no model (`KeyNoModels`): still pickable, said so in place of its model, but a
+    /// session on it can't start until one is added on its page — and it is never landed on for anyone.
+    public let noModels: Bool
     public var id: String { slug }
 
     public init(slug: String, label: String, kind: Kind, brandKey: String?, modelLabel: String,
                 unavailable: String? = nil, fixEngine: String? = nil, poolSize: Int? = nil,
                 poolUnit: String? = nil, inPool: Bool = false, note: String? = nil,
                 accounts: [AccountChoice]? = nil, labelDetail: String? = nil, regionBlocked: Bool = false,
-                notice: String? = nil) {
+                notice: String? = nil, noModels: Bool = false) {
         self.slug = slug
         self.label = label
         self.labelDetail = labelDetail
@@ -85,6 +88,7 @@ public struct ProviderChoice: Equatable, Sendable, Identifiable {
         self.note = note
         self.accounts = accounts
         self.regionBlocked = regionBlocked
+        self.noModels = noModels
     }
 
     /// The engine's own credential on the runner — its sign-in, or OpenCode's own configuration —
@@ -564,7 +568,8 @@ public enum SessionProviderChoices {
                     unavailable: region ? ClaudeRegionCopy.CLAUDE_REGION_NOT_SUPPORTED : carried,
                     fixEngine: region || carried != nil ? engine : nil,
                     inPool: pooled.contains(key.slug),
-                    regionBlocked: region)
+                    regionBlocked: region,
+                    noModels: KeyNoModels.applies(to: key))
             }
 
         return own + pools + keys
@@ -680,7 +685,8 @@ public enum SessionProviderChoices {
         }
         let row = sources.configured.first { $0.slug == provider }
         return ProviderChoice(slug: provider, label: row?.label ?? provider, kind: .key,
-                              brandKey: row?.presetSlug, modelLabel: label)
+                              brandKey: row?.presetSlug, modelLabel: label,
+                              noModels: row.map(KeyNoModels.applies(to:)) ?? false)
     }
 
     /// `engine` landing on `provider`, carrying its reason when it cannot run.
@@ -700,11 +706,13 @@ public enum SessionProviderChoices {
     private static func landingOf(_ engine: String, providers: [ProviderChoice],
                                   preferred: [EnginePick]) -> ProviderChoice {
         let ready = providers.filter { $0.unavailable == nil }
+        // A key with no model stays where somebody picked it, and is never landed on for them.
+        let offered = ready.filter { !$0.noModels }
         return preferred.filter { $0.engine == engine }
             .lazy.compactMap { pick in ready.first { $0.slug == pick.provider } }.first
-            ?? ready.first(where: \.isOwn)
-            ?? ready.first { !$0.inPool }
-            ?? ready.first
+            ?? offered.first(where: \.isOwn)
+            ?? offered.first { !$0.inPool }
+            ?? offered.first
             ?? providers.first(where: \.isOwn)
             ?? providers[0]
     }
@@ -763,7 +771,7 @@ public enum SessionProviderChoices {
                 return provider
             }
             let ready = choice.providers.filter {
-                $0.unavailable == nil
+                $0.unavailable == nil && !$0.noModels
                     && ($0.kind != .opencode || openCodeSignedIn)
                     && ($0.kind != .pi || piConfigured)
             }
@@ -914,6 +922,7 @@ public enum SessionProviderChoices {
     /// the option that says so — OpenCode's "Managed by OpenCode", agy's fallback named for Gemini's
     /// default. Mirrors web's `defaultModelLabel`.
     static func modelLabel(engine: String, provider: String, sources: ChoiceSources) -> String {
+        if KeyNoModels.key(provider: provider, configured: sources.configured) != nil { return KeyNoModels.configured }
         let model = AgentDefaults.defaultModel(engine: engine, provider: provider, catalog: sources.catalog,
                                                configured: sources.configured,
                                                runtimeDefaults: sources.runtimeDefaults)

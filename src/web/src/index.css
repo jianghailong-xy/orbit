@@ -23321,6 +23321,49 @@ button.chat-jump-start:focus-visible {
 .provider-save-error b {
   color: var(--error);
 }
+/* A connection test that failed (docs/mocks/provider-connect-fix-with-agent ①): the error, then one way
+   forward — Fix with an agent — and Save anyway as a link beside it. */
+.provider-test-failed {
+  margin-top: 16px;
+  padding: 12px 14px;
+  border-radius: 8px;
+  border: 1px solid var(--error-border);
+  background: var(--error-bg);
+  color: var(--text-1);
+  font-size: 12.5px;
+  line-height: 1.6;
+}
+.provider-test-failed > b {
+  color: var(--error);
+}
+.provider-test-failed-error {
+  margin-top: 4px;
+  overflow-wrap: anywhere;
+}
+.provider-test-failed-hint,
+.provider-test-failed-help {
+  margin-top: 6px;
+  color: var(--text-3);
+}
+.provider-test-failed-actions {
+  margin-top: 10px;
+  display: flex;
+  align-items: center;
+  gap: 14px;
+}
+.provider-test-failed-save {
+  padding: 0;
+  border: 0;
+  background: none;
+  color: var(--text-2);
+  font: inherit;
+  text-decoration: underline;
+  cursor: pointer;
+}
+.provider-test-failed-save:disabled {
+  cursor: default;
+  opacity: 0.5;
+}
 
 /* The engines a DeepSeek key works with on its connect and edit pages, and on the edit page what uses
    it on each right now. */
@@ -26552,6 +26595,53 @@ button.chat-jump-start:focus-visible {
 .admin-users-drive-full .admin-users-drive-bar > span {
   background: var(--error);
 }
+/* The Sandbox column: this month's core-hours as a link-like button that opens the account's months. */
+.admin-users-sandbox {
+  padding: 0;
+  border: 0;
+  background: none;
+  color: var(--text-2);
+  font: inherit;
+  cursor: pointer;
+  white-space: nowrap;
+}
+.admin-users-sandbox:hover,
+.admin-users-sandbox:focus-visible {
+  color: var(--brand);
+  text-decoration: underline;
+}
+/* The Sandbox usage dialog: the Settings → Sandboxes hero, then the months with any usage. */
+.admin-sandbox-usage {
+  align-self: stretch;
+}
+.admin-sandbox-usage-months {
+  align-self: stretch;
+  display: flex;
+  flex-direction: column;
+  gap: 4px;
+}
+.admin-sandbox-usage-months ul {
+  margin: 0;
+  padding: 0;
+  list-style: none;
+}
+.admin-sandbox-usage-months button {
+  display: flex;
+  justify-content: space-between;
+  width: 100%;
+  padding: 6px 8px;
+  border: 0;
+  border-radius: 6px;
+  background: none;
+  color: var(--text-1);
+  font: inherit;
+  font-size: 13px;
+  cursor: pointer;
+}
+.admin-sandbox-usage-months button:hover,
+.admin-sandbox-usage-months button[aria-current='true'] {
+  background: var(--fill-muted);
+}
 /* Where the Drive column gives way, the account's Drive is a line under its email instead. */
 .admin-users-drive-inline {
   display: none;
@@ -26594,8 +26684,14 @@ button.chat-jump-start:focus-visible {
   font-size: 12.5px;
 }
 /* Each step is the width the columns still shown need at most (a 280px account, its widest text in
-   every other column, Enable or View as beside the menu), with some to spare. Created gives way first,
-   then Drive (to a line under the account), then Sign-in, Status and Last active. */
+   every other column, Enable or View as beside the menu), with some to spare. Sandbox gives way first (its
+   menu entry still opens it), then Created, then Drive (to a line under the account), then Sign-in, Status
+   and Last active. */
+@container admin-users (max-width: 1219px) {
+  .admin-users-table .admin-users-col-sandbox {
+    display: none;
+  }
+}
 @container admin-users (max-width: 1099px) {
   .admin-users-table .admin-users-col-created {
     display: none;
@@ -29837,6 +29933,10 @@ button.project-open-item-action:disabled {
                   background: transparent; font: inherit; color: inherit; text-align: left; cursor: text; }
 .wk-status-row { margin-top: 14px; }
 .wk-status-row .wk-sep { color: var(--text-4); }
+/* Run now, at the row's end: it keeps its place on the first line while the facts wrap beside it. */
+.wk-status-row .project-integration-row:has(.wk-status-run) { flex-wrap: nowrap; align-items: flex-start; }
+.wk-status-row .project-integration-row:has(.wk-status-run) .project-integration-facts { flex: 1; padding-top: 2px; }
+.wk-status-run { margin-left: auto; flex: none; }
 .wk-status-row .wk-warn-text, .wk-status-row .wk-warn-text b { color: var(--warning); }
 .wk-status-review { display: inline-flex; align-items: center; gap: 8px; }
 /* The maintenance part of the status row (criterion 5, mocks 11 ② and 12 ④): amber while the run waits and red
@@ -31093,6 +31193,8 @@ button.project-open-item-action:disabled {
    than a question, what is not written yet folded into one row a category and opened to its titles in grey —
    and, on a phone, the ways to Browse and the A–Z index; a new space's one card; grey bars on the first read */
 .wk-home-state { margin-top: 6px; font-size: 12.5px; line-height: 1.6; color: var(--text-2); }
+/* The home's content line with Run now at its end. */
+.wk-home-state:has(.wk-status-run) { display: flex; align-items: center; gap: 12px; margin-bottom: 8px; }
 .wk-pl-doc .main > .q.lead { color: var(--text-2); }
 .wk-pl-doc.todo .main > .t { color: var(--text-3); }
 .wk-pl-doc.phone.topic { grid-template-columns: minmax(0, 1fr) 12px; }
@@ -34103,6 +34205,40 @@ td > .routing-report-tier + .model-routing-flag {
 }
 .sandbox-purged .bg-shell-head:hover {
   background: transparent;
+}
+
+/* A key with no model of its own (docs/mocks/provider-key-no-models): the chip, its row in the Provider
+   menu and the line under the composer say so in the warning colour; the line's two ways out read as links. */
+.composer-model-chip.is-key-no-models .composer-model-name,
+.np-label-detail.is-no-models {
+  color: var(--warning);
+}
+/* The key page's Models step, when the key's own list is empty. */
+.pf-no-models {
+  margin-top: 8px;
+  padding: 8px 10px;
+  border: 1px solid var(--warning-border, var(--border));
+  border-radius: 8px;
+  background: var(--warning-bg);
+  color: var(--warning);
+  font-size: 12.5px;
+  line-height: 1.5;
+}
+.pf-no-models-use {
+  margin-top: 4px;
+  color: var(--text-2);
+}
+.composer-provider-note.is-no-models {
+  color: var(--warning);
+}
+.composer-provider-note.is-no-models button,
+.composer-provider-note.is-key-fix button {
+  padding: 0;
+  border: 0;
+  background: none;
+  color: var(--brand);
+  font: inherit;
+  cursor: pointer;
 }
 
 /* The model chip where nothing can run here (board free-model-trial/04 ②): dashed, and it opens Connect a model. */
