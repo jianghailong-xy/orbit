@@ -10849,6 +10849,19 @@ button.chat-jump-start:focus-visible {
 .chat-image-btn:focus-visible .chat-image-mask {
   opacity: 1;
 }
+/* A video the user sent, played in the bubble. Wider than a picture's thumbnail: its controls need the room. */
+.chat-video {
+  display: block;
+  max-width: min(100%, 360px);
+  max-height: 260px;
+  border-radius: 8px;
+  background: #000;
+}
+.chat-video.chat-image-loading {
+  width: 240px;
+  height: 135px;
+  background: rgba(0, 0, 0, 0.06);
+}
 /* Placeholder box while a durable attachment blob is being fetched (post-reload). */
 .chat-image-loading {
   width: 120px;
@@ -30174,9 +30187,7 @@ button.project-open-item-action:disabled {
    The settings page is the app's Settings page for one space — one centred column of cards, a sentence
    on the left and its control on the right. The marks' bar and a run's drawer are the entry drawer's
    own frame; a challenge card is a Review card with its answers swapped. */
-.wk-settings { max-width: 600px; margin: 0 auto; }
-.wk-settings .page-title { margin-top: 8px; }
-.wk-settings-sub { margin: -4px 0 16px; font-size: 13px; color: var(--text-3); overflow-wrap: anywhere; }
+.wk-settings-open { font-size: 13px; color: var(--brand); text-decoration: none; white-space: nowrap; }
 .wk-settings-card { margin-bottom: 16px; }
 .wk-settings-hint { font-size: 12.5px; font-weight: 400; color: var(--text-3); }
 .wk-settings-lead { margin-bottom: 8px; font-size: 13px; color: var(--text-2); }
@@ -30199,7 +30210,6 @@ button.project-open-item-action:disabled {
 .wk-delete-lines > * + * { margin-top: 12px; }
 .wk-trash-link { font-size: 13px; line-height: 20px; color: var(--text-3); }
 .wk-trash-link .orbit-button.wk-trash-open { height: auto; padding: 0; font-size: inherit; line-height: inherit; vertical-align: baseline; }
-.wk-trash-link-card { margin-top: 12px; padding-top: 12px; border-top: 1px solid var(--border-subtle); }
 .wk-trash-link-start { margin-top: 10px; }
 /* Under the first-wiki card's lead, whose `.wk-start-h span` would grey out the link's own label. */
 .wk-start-h .wk-trash-link span { display: inline; margin-top: 0; color: inherit; font-size: inherit; line-height: inherit; }

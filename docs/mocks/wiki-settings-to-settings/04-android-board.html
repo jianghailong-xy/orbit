@@ -1,0 +1,95 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<title>Wiki settings → Settings · Wikis · Android</title>
+<link rel="stylesheet" href="native.css">
+</head>
+<body>
+<div class="board">
+  <h1 class="b-title">Wiki settings → Settings · Wikis — Android</h1>
+  <div class="b-sub">Board 04 · Android · 2026-12-18. Android's Settings screen (<code>SettingsScreen.kt</code>) has Personal, Resources, Machines and Integrations, then an untitled group with Providers and About. A <b>Wikis</b> group goes after Integrations, before that last group. Each row opens today's <code>WikiSettingsScreen</code>. That screen reads the Wiki tab's current wiki, so from Settings its route carries the wiki it shows instead.</div>
+
+  <div class="row">
+    <div class="frame">
+      <div class="f-label"><span class="n">1</span>Today: from the Wiki's bar</div>
+      <div class="phone android">
+        <div class="ph-bar">9:41</div>
+        <div class="ph-title"><span class="l">←</span>Wiki settings</div>
+        <div class="ph-card"><b>Review mode</b>Manual · Tiered · Automatic</div>
+        <div class="ph-card"><b>Workspaces</b>orbit-prod, orbit-ws01 … switches</div>
+        <div class="ph-card"><b>Maintenance</b>Status · Repository from · Model · Run now</div>
+        <div class="ph-card"><b>Move to Trash</b>Move to Trash… · Trash 2 ›</div>
+        <div class="ph-pad"></div>
+      </div>
+      <div class="f-cap">Opened by the Wiki bar's gear, Manage spaces in the space picker, and the plan and activity links (<code>Destination.WIKI_SETTINGS</code>), always for the wiki the Wiki tab has open.</div>
+    </div>
+
+    <div class="frame">
+      <div class="f-label new"><span class="n">2</span>Proposal: Settings, with Wikis after Integrations</div>
+      <div class="phone android">
+        <div class="ph-bar">9:41</div>
+        <div class="ph-title"><span class="l">←</span>Settings</div>
+        <div class="ph-h">Personal</div>
+        <div class="ph-sec"><div class="ph-row"><span class="ic">⚙</span>General</div><div class="ph-row"><span class="ic">…</span>5 more</div></div>
+        <div class="ph-h">Machines · Integrations</div>
+        <div class="ph-sec"><div class="ph-row"><span class="ic">…</span>as today</div></div>
+        <div class="ph-h" style="position:relative">Wikis<span class="mk" style="left:68px;top:14px">3</span></div>
+        <div class="ph-sec">
+          <div class="ph-row newrow"><span class="ic">📖</span>docs</div>
+          <div class="ph-row newrow"><span class="ic">📖</span>orbit</div>
+          <div class="ph-row newrow"><span class="ic">🗑</span>Trash<span class="v">2</span><span class="mk" style="right:40px;top:10px">4</span></div>
+        </div>
+        <div class="ph-h"></div>
+        <div class="ph-sec"><div class="ph-row"><span class="ic">☁</span>Providers</div><div class="ph-row"><span class="ic">ⓘ</span>About</div></div>
+        <div class="ph-pad"></div>
+      </div>
+      <div class="f-cap"><b>3</b> One row per wiki, by name in that name's order; not drawn with no wiki and an empty Trash, or with the wiki off. <b>4</b> Trash with its count while it holds something; it opens today's <code>WikiTrashScreen</code>.</div>
+    </div>
+
+    <div class="frame">
+      <div class="f-label new"><span class="n">5</span>Proposal: a wiki's page, from Settings</div>
+      <div class="phone android">
+        <div class="ph-bar">9:41</div>
+        <div class="ph-title"><span class="l">←</span>orbit</div>
+        <div class="ph-sub"><span>github.com/acme/orbit</span><a style="position:relative">Open wiki ›<span class="mk" style="left:-28px;top:-2px">6</span></a></div>
+        <div class="ph-card"><b>Review mode</b>Manual · Tiered · Automatic</div>
+        <div class="ph-card"><b>Workspaces</b>orbit-prod, orbit-ws01 … switches</div>
+        <div class="ph-card"><b>Maintenance</b>Status · Repository from · Model · Run now</div>
+        <div class="ph-card"><b>Move to Trash</b>Move to Trash…</div>
+        <div class="ph-pad"></div>
+      </div>
+      <div class="f-cap"><b>5</b> The title is the wiki's name and the line under it its repository. The cards are today's; Trash's row leaves the card's foot from Settings. <b>6</b> Only from Settings: "Open wiki ›" opens the Wiki tab on that wiki. From the Wiki's own gear (Q2 A) there is no such link, because Back goes there.</div>
+    </div>
+  </div>
+
+  <div class="row">
+    <div class="notes" style="width:1300px">
+      <h3>Rules</h3>
+      <table>
+        <tr><th style="width:38%">Case</th><th>What happens</th></tr>
+        <tr><td>Opening a wiki's page from Settings</td><td>The route names that wiki (its slug), so the page shows it without changing the wiki the Wiki tab has open.</td></tr>
+        <tr><td>Move to Trash… confirmed, from Settings</td><td>Back to Settings. From the Wiki: as today.</td></tr>
+        <tr><td>Who can change it</td><td>Unchanged: only the owner; the same writes as today.</td></tr>
+        <tr><td>Words</td><td>"Wikis" and "Open wiki ›" from <code>wiki-review-mode.fixture.json</code>, as on the other clients.</td></tr>
+      </table>
+      <h3 style="margin-top:24px">Files it would touch</h3>
+      <table>
+        <tr><th style="width:52%">File</th><th>Change</th></tr>
+        <tr><td><code>management/SettingsScreen.kt</code></td><td>The Wikis group after Integrations, with its Trash row</td></tr>
+        <tr><td><code>wiki/WikiSettingsScreen.kt</code>, <code>wiki/WikiDestination.kt</code>, <code>navigation/OrbitRoute.kt</code></td><td>The page for the wiki its route names; name and repository head; Open wiki › from Settings only</td></tr>
+        <tr><td><code>wiki/WikiCopy.kt</code>, <code>wiki/WikiLogic.kt</code></td><td>The new words; the group's order and Trash rule</td></tr>
+        <tr><td>Unit tests beside them; a device test for the Settings group</td><td>Follow the move (device tests run on GitHub CI: no Android SDK on ws01/ws02)</td></tr>
+      </table>
+      <h3 style="margin-top:24px">Decisions for you</h3>
+      <div class="q"><h4>Q1 · Where in Settings?</h4>
+        <div class="opt rec"><b>A · A Wikis group after Integrations, one row per wiki</b> <span>(②)</span></div>
+        <div class="opt"><b>B · One "Wikis" row under Resources</b> <span>opening a list of wikis</span></div></div>
+      <div class="q"><h4>Q2 · What does the Wiki bar's gear do?</h4>
+        <div class="opt rec"><b>A · It keeps opening the page over the Wiki</b> <span>the same page; Back returns to the Wiki</span></div>
+        <div class="opt"><b>B · It opens Settings at that wiki</b> <span>as the web does; Back then returns to Settings</span></div></div>
+    </div>
+  </div>
+</div>
+</body>
+</html>

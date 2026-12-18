@@ -1,7 +1,7 @@
 import { useState } from 'react';
-import { Link, useNavigate } from 'react-router-dom';
+import { Link, useNavigate, useParams } from 'react-router-dom';
 import { useQuery } from '@tanstack/react-query';
-import { ExclamationCircleOutlined, RightOutlined } from '@ant-design/icons';
+import { ExclamationCircleOutlined } from '@ant-design/icons';
 import {
   wikiSpaceSettings,
   type WikiMaintenanceSettings,
@@ -10,7 +10,7 @@ import {
 } from '@orbit/shared';
 import { wikiHealthQuery, wikiSpacesQuery, wikiSpaceWorkspacesQuery, wikiSystemModelQuery, workspacesQuery } from '../lib/queries';
 import { useToast } from '../lib/toast';
-import { WIKI_PATH, WIKI_SETTINGS_SAVED, WIKI_TITLE, wikiSpacePath, type WikiSpaceRow } from '../lib/wiki';
+import { WIKI_NO_SUCH_SPACE, WIKI_SETTINGS_SAVED, wikiSpacePath, type WikiSpaceRow } from '../lib/wiki';
 import { wikiSpaceNames } from '../lib/wikiSpace';
 import {
   WIKI_DAILY_LIMIT,
@@ -35,8 +35,6 @@ import {
   WIKI_REVIEW_MODE,
   WIKI_REVIEW_MODE_HINT,
   WIKI_REVIEW_MODE_LEAD,
-  WIKI_SETTINGS,
-  WIKI_SETTINGS_TITLE,
   WIKI_SET_UP,
   WIKI_SPOT_CHECK,
   WIKI_SPOT_CHECK_NOTE,
@@ -48,7 +46,6 @@ import {
   WIKI_TRASH_NOTE,
   WIKI_TRASH_OPEN,
   WIKI_TRASH_TITLE,
-  wikiTrashHolds,
   WIKI_WORKSPACE_LEFT_OUT,
   WIKI_WORKSPACES,
   WIKI_WORKSPACES_EMPTY,
@@ -56,6 +53,7 @@ import {
   WIKI_WORKSPACES_JOIN_NO_REPOSITORY,
   WIKI_WORKSPACES_LEAD,
   wikiWorkspaceLabel,
+  wikiSettingsPath,
 } from '../lib/wikiReviewMode';
 import { addWikiWorkspace, leaveWikiWorkspaceOut, runWikiMaintenanceNow, updateWikiSpace, useWikiWrite, type WikiSpaceUpdate } from '../lib/wikiWrites';
 import {
@@ -71,7 +69,7 @@ import {
   wikiRunNow,
 } from '../lib/wikiRepoCard';
 import { useConfirm } from './ui/ConfirmDialog';
-import { WikiTrashLink, useMoveWikiToTrash } from './WikiTrashDialog';
+import { useMoveWikiToTrash } from './WikiTrashDialog';
 import { WikiModelLine, WikiPrivacyNote } from './WikiSystemModel';
 import { WikiSetUpDialog } from './WikiSetUpDialog';
 import { Button } from './ui/Button';
@@ -80,14 +78,38 @@ import { Menu } from './ui/Menu';
 import { Radio, RadioGroup } from './ui/Radio';
 import { Switch } from './ui/Switch';
 import { useManagedRunnerId } from '../lib/managedRunner';
+import { SettingsHeader } from './settings/SettingsBlocks';
+
+/** The link in the page's head back to the wiki itself (docs/mocks/wiki-settings-to-settings ⑥). */
+export const WIKI_OPEN_WIKI = 'Open wiki ›';
+
+/** The wikis in Settings' Wikis group, by the name each is called everywhere, in that name's order. */
+export function wikisByName(spaces: readonly WikiSpaceRow[]): { space: WikiSpaceRow; name: string }[] {
+  const names = wikiSpaceNames(spaces);
+  return spaces
+    .map((space) => ({ space, name: names.get(space.id) ?? space.title }))
+    .sort((a, b) => a.name.localeCompare(b.name));
+}
+
+/**
+ * Settings → Wikis → one wiki, at `/settings/wikis/:space` (docs/mocks/wiki-settings-to-settings): the wiki its address
+ * names, or a line saying there is none — gone, in Trash, or the wiki switched off on this server.
+ */
+export function SettingsWikiPage() {
+  const { space: slug } = useParams();
+  const spaces = useQuery(wikiSpacesQuery());
+  if (spaces.isPending) return null;
+  const space = spaces.data?.find((row) => row.slug === slug);
+  if (!space) return <p className="settings-empty">{WIKI_NO_SUCH_SPACE}</p>;
+  return <WikiSettingsPage key={space.id} space={space} />;
+}
 
 /**
  * Wiki settings (criterion 8, mocks 19–20): which review mode the space runs in, whether Automatic
  * sends spot checks, and the space's Wiki maintenance run.
  *
- * THE APP'S OWN SETTINGS PAGE, not a new one: one centred column of the app's cards, a sentence on the
- * left and its control on the right (`SettingsPage.tsx`). What differs is only that these settings
- * belong to one space, which is why the page lives under `/wiki/:space`.
+ * A PAGE OF THE APP'S SETTINGS (docs/mocks/wiki-settings-to-settings): Settings → Wikis → this wiki, headed by the
+ * wiki's name and repository with a way back to the wiki itself; the Settings nav is the way back to the rest.
  *
  * EVERY CONTROL WRITES AT ONCE, through the owner's door (`PATCH /wiki/spaces/:id`), which refuses any
  * request that carries a session header — the mode that decides what an agent's writes do is never an
@@ -117,23 +139,21 @@ export function WikiSettingsPage({ space }: { space: WikiSpaceRow }) {
   const fallback = wikiModeFallback(settings);
   const mode = settings.reviewMode;
   const systemModel = useQuery(wikiSystemModelQuery());
+  const spaces = useQuery(wikiSpacesQuery());
+  const name = wikiSpaceNames(spaces.data ?? [space]).get(space.id) ?? space.title;
   const server = systemModel.data?.executor?.serverExecutes ? systemModel.data : null;
 
   return (
     <div className="wk-settings">
-      <div className="wk-crumb">
-        <Link to={wikiSpacePath(space.slug)}>{WIKI_TITLE}</Link>
-        <RightOutlined className="ic" />
-        <span>{WIKI_SETTINGS}</span>
-      </div>
-      <h1 className="page-title">{WIKI_SETTINGS_TITLE}</h1>
-      <div className="wk-settings-sub">
-        {space.slug}
-        {space.repoUrlNorm ? ` · ${space.repoUrlNorm}` : ''}
-      </div>
+      <SettingsHeader
+        title={name}
+        description={space.repoUrlNorm ?? undefined}
+        action={<Link className="wk-settings-open" to={wikiSpacePath(space.slug)}>{WIKI_OPEN_WIKI}</Link>}
+      />
 
       <Card
         className="wk-settings-card"
+        data-setting-anchor="review-mode"
         title={WIKI_REVIEW_MODE}
         extra={<span className="wk-settings-hint">{WIKI_REVIEW_MODE_HINT}</span>}
       >
@@ -181,7 +201,7 @@ export function WikiSettingsPage({ space }: { space: WikiSpaceRow }) {
 
       <WikiWorkspacesCard space={space} />
 
-      <Card className="wk-settings-card" title={<MaintenanceTitle space={space} />}>
+      <Card className="wk-settings-card" data-setting-anchor="maintenance" title={<MaintenanceTitle space={space} />}>
         {settings.maintenance.enabled ? (
           <MaintenanceOn
             space={space}
@@ -208,7 +228,7 @@ export function WikiSettingsPage({ space }: { space: WikiSpaceRow }) {
         )}
       </Card>
 
-      <WikiTrashCard space={space} />
+      <WikiTrashCard space={space} name={name} />
 
       {setUp && (
         <WikiSetUpDialog space={space} onClose={() => setSetUp(false)} />
@@ -218,21 +238,26 @@ export function WikiSettingsPage({ space }: { space: WikiSpaceRow }) {
 }
 
 /**
- * The last card of the page (docs/mocks/wiki-trash): it asks first, as nothing else on this page does, and under it the
- * way to Trash while anything is in it.
+ * The last card of the page (docs/mocks/wiki-trash): it asks first, as nothing else on this page does. The way to Trash
+ * is the Settings nav's own row under the Wikis group (docs/mocks/wiki-settings-to-settings ④).
  */
-function WikiTrashCard({ space }: { space: WikiSpaceRow }) {
+function WikiTrashCard({ space, name }: { space: WikiSpaceRow; name: string }) {
   const navigate = useNavigate();
   const spaces = useQuery(wikiSpacesQuery());
-  const [ask, confirmation] = useMoveWikiToTrash(() => navigate(WIKI_PATH));
-  const name = wikiSpaceNames(spaces.data ?? []).get(space.id) ?? space.title;
+  // Where the reader goes once it is in Trash: the next wiki in the Wikis group, else Settings itself.
+  const [ask, confirmation] = useMoveWikiToTrash((moved) => {
+    const rows = wikisByName(spaces.data ?? []).map((row) => row.space);
+    const at = rows.findIndex((row) => row.id === moved.id);
+    const rest = rows.filter((row) => row.id !== moved.id);
+    const next = rest[Math.min(Math.max(at, 0), rest.length - 1)];
+    navigate(next ? wikiSettingsPath(next.slug) : '/settings');
+  });
   return (
-    <Card className="wk-settings-card" title={WIKI_TRASH_TITLE}>
+    <Card className="wk-settings-card" data-setting-anchor="trash" title={WIKI_TRASH_TITLE}>
       <div className="wk-delete">
         <div className="wk-maint-d">{WIKI_TRASH_NOTE}</div>
         <Button danger onClick={() => ask(space, name)}>{WIKI_TRASH_OPEN}</Button>
       </div>
-      <WikiTrashLink sentence={wikiTrashHolds} className="wk-trash-link-card" />
       {confirmation}
     </Card>
   );
@@ -260,7 +285,7 @@ function WikiWorkspacesCard({ space }: { space: WikiSpaceRow }) {
   };
 
   return (
-    <Card className="wk-settings-card" title={WIKI_WORKSPACES}>
+    <Card className="wk-settings-card" data-setting-anchor="workspaces" title={WIKI_WORKSPACES}>
       <div className="wk-settings-lead">{WIKI_WORKSPACES_LEAD}</div>
       {listed.data && (
         <>

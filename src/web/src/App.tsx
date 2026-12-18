@@ -16,6 +16,8 @@ import { HelpDrawerProvider } from './lib/helpDrawer';
 import { AdminLayout } from './components/settings/AdminLayout';
 import { SettingsLayout } from './components/settings';
 import { SettingsWorkspacePage } from './components/settings/WorkspaceSettingsPage';
+import { SettingsWikiPage } from './components/WikiSettingsPage';
+import { wikiSettingsPath } from './lib/wikiReviewMode';
 import { SettingsKeysPage, SettingsPoolsPage, SettingsProvidersHome } from './components/settings/SettingsProviderPages';
 import { MachineSettingsPage } from './components/settings/MachineSettingsPage';
 import { ManagedRunnerSetupPage } from './components/settings/ManagedRunnerSetupPage';
@@ -94,6 +96,13 @@ function LegacySessionRedirect() {
 function DriveStorageRedirect() {
   const { pathname, search } = useLocation();
   return <Navigate to={{ pathname: pathname.replace(/^\/drive\/storage/, '/settings/storage'), search }} replace />;
+}
+
+/** A wiki's old settings address, /wiki/:space/settings, now in Settings (docs/mocks/wiki-settings-to-settings). */
+function WikiSettingsRedirect() {
+  const { space } = useParams();
+  const { search } = useLocation();
+  return <Navigate to={{ pathname: wikiSettingsPath(space ?? ''), search }} replace />;
 }
 
 /** The old /files/* and /documents/* addresses lead to /drive/* with the query kept. */
@@ -418,6 +427,8 @@ export function App() {
             <Route path="providers/tiers" element={<KeepQueryRedirect to="/settings/providers/routing" />} />
             <Route path="providers/:vendor" element={<SettingsKeysPage />} />
             <Route path="workspaces/:id" element={<SettingsWorkspacePage />} />
+            {/* One wiki's settings (docs/mocks/wiki-settings-to-settings): review mode, workspaces, maintenance, Trash. */}
+            <Route path="wikis/:space" element={<SettingsWikiPage />} />
           </Route>
           <Route element={<AppShell />}>
             <Route index element={<DefaultLanding />} />
@@ -616,14 +627,8 @@ export function App() {
                 </BareView>
               }
             />
-            <Route
-              path="wiki/:space/settings"
-              element={
-                <BareView>
-                  <WikiPage route="settings" />
-                </BareView>
-              }
-            />
+            {/* A wiki's settings are Settings → Wikis now (docs/mocks/wiki-settings-to-settings). */}
+            <Route path="wiki/:space/settings" element={<WikiSettingsRedirect />} />
             <Route
               path="wiki/:space/run/:run"
               element={
