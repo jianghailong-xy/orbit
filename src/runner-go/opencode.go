@@ -644,6 +644,7 @@ func openCodeBaseEnv(job *ClaimedSession, execDir, scratchDir, configContent str
 		"OPENCODE_CONFIG_CONTENT":     configContent,
 		"OPENCODE_CLIENT":             "orbit",
 		"OPENCODE_DISABLE_AUTOUPDATE": "1",
+		"OPENCODE_DISABLE_FILEWATCHER": "1",
 		// Orbit conversations must never be published through OpenCode's sharing
 		// service. The disable flag also stops an already-shared resumed session
 		// from syncing new messages; the auto flag is cleared for older releases.
@@ -690,7 +691,39 @@ func openCodeBaseEnv(job *ClaimedSession, execDir, scratchDir, configContent str
 	// terminateSessionProcessTree's ppid walk exists to catch. Stage 4 verdict.
 	env = append(env, bgJobEnvPairs(job.SessionID)...)
 	// On the Orbit Cloud runner with the browser on, a tool the agent runs opens its pages there (browser_opener.go).
-	return browserOpenerEnv(env, job.BrowserEnabled)
+	return browserOpenerEnv(openCodeLoopbackProxyEnv(env), job.BrowserEnabled)
+}
+
+// openCodeLoopbackProxyEnv exempts the private server and standalone loopback
+// traffic from ambient proxies, retaining existing bypass entries.
+func openCodeLoopbackProxyEnv(env []string) []string {
+	for _, key := range []string{"HTTP_PROXY", "http_proxy", "HTTPS_PROXY", "https_proxy", "ALL_PROXY", "all_proxy"} {
+		if envValue(env, key) == "" {
+			continue
+		}
+		upper, lower := envValue(env, "NO_PROXY"), envValue(env, "no_proxy")
+		if upper == "" {
+			upper = lower
+		}
+		if lower == "" {
+			lower = upper
+		}
+		replacements := map[string]string{}
+		for key, list := range map[string]string{"NO_PROXY": upper, "no_proxy": lower} {
+			if noProxyCovers(list, "127.0.0.1") {
+				continue
+			}
+			if list != "" {
+				list += ","
+			}
+			replacements[key] = list + "127.0.0.1"
+		}
+		if len(replacements) == 0 {
+			return env
+		}
+		return replaceEnv(append([]string(nil), env...), replacements)
+	}
+	return env
 }
 
 func runOpenCodeTurn(ctx context.Context, job *ClaimedSession, execDir, scratchDir, prompt string, filePaths []string, emit emitFn) openCodeTurnResult {

@@ -1496,3 +1496,48 @@ func TestOpenCode2EffortWithNoModelUsesTheConfiguredModel(t *testing.T) {
 		t.Fatalf("args = %v", args)
 	}
 }
+
+func TestOpenCodeBaseEnvDisablesFilewatcher(t *testing.T) {
+	job := &ClaimedSession{Agent: AgentExecConfig{Env: map[string]string{
+		"OPENCODE_DISABLE_FILEWATCHER": "0",
+		"HTTP_PROXY": "http://proxy.invalid",
+		"NO_PROXY": "",
+		"no_proxy": "example.com",
+	}}}
+	env := openCodeBaseEnv(job, t.TempDir(), t.TempDir(), "{}", 2)
+	if got := envValue(env, "OPENCODE_DISABLE_FILEWATCHER"); got != "1" {
+		t.Fatalf("OPENCODE_DISABLE_FILEWATCHER = %q, want 1", got)
+	}
+	for _, key := range []string{"NO_PROXY", "no_proxy"} {
+		if got := envValue(env, key); got != "example.com,127.0.0.1" {
+			t.Errorf("%s = %q", key, got)
+		}
+	}
+}
+
+func TestOpenCodeLoopbackProxyEnv(t *testing.T) {
+	for _, tc := range []struct {
+		name string
+		env []string
+		upper, lower string
+	}{
+		{"wildcard", []string{"HTTP_PROXY=proxy", "NO_PROXY=*"}, "*", ""},
+		{"covered", []string{"https_proxy=proxy", "no_proxy=example.com,127.0.0.1"}, "", "example.com,127.0.0.1"},
+		{"lowercase", []string{"ALL_PROXY=proxy", "no_proxy=example.com"}, "example.com,127.0.0.1", "example.com,127.0.0.1"},
+		{"uppercase", []string{"all_proxy=proxy", "NO_PROXY=example.com"}, "example.com,127.0.0.1", "example.com,127.0.0.1"},
+		{"different lists", []string{"HTTPS_PROXY=proxy", "NO_PROXY=*", "no_proxy=example.com"}, "*", "example.com,127.0.0.1"},
+		{"empty lists", []string{"http_proxy=proxy"}, "127.0.0.1", "127.0.0.1"},
+		{"last proxy wins", []string{"HTTP_PROXY=proxy", "HTTP_PROXY=", "no_proxy=example.com"}, "", "example.com"},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			before := append([]string(nil), tc.env...)
+			got := openCodeLoopbackProxyEnv(tc.env)
+			if upper, lower := envValue(got, "NO_PROXY"), envValue(got, "no_proxy"); upper != tc.upper || lower != tc.lower {
+				t.Errorf("NO_PROXY = %q, no_proxy = %q; want %q, %q", upper, lower, tc.upper, tc.lower)
+			}
+			if !reflect.DeepEqual(tc.env, before) {
+				t.Errorf("caller env changed: %v", tc.env)
+			}
+		})
+	}
+}

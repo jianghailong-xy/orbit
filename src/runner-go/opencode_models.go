@@ -93,7 +93,7 @@ func fetchOpenCode2ModelCatalog(ctx context.Context, binPath, dir string, env []
 	password := hex.EncodeToString(secret)
 	cmd := engineCommandContext(ctx, binPath, "serve", "--hostname", "127.0.0.1", "--port", "0")
 	cmd.Dir = dir
-	cmd.Env = replaceEnv(env, map[string]string{"OPENCODE_SERVER_PASSWORD": password})
+	cmd.Env = openCodeServerAuthEnv(env, password)
 	stdout, err := cmd.StdoutPipe()
 	if err != nil {
 		return nil, fmt.Errorf("opencode serve: %w", err)
@@ -125,7 +125,7 @@ func fetchOpenCode2ModelCatalog(ctx context.Context, binPath, dir string, env []
 	case <-ctx.Done():
 		return nil, fmt.Errorf("opencode serve did not start: %w", ctx.Err())
 	}
-	client := &http.Client{Timeout: 5 * time.Second}
+	client := &http.Client{Timeout: 5 * time.Second, Transport: &http.Transport{Proxy: nil, DisableKeepAlives: true}}
 	previous := -1
 	for {
 		models, err := openCode2Models(ctx, client, base+"/api/model", password)
