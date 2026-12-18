@@ -614,6 +614,18 @@ test('moving a session to another workspace: the panel, the move, its refusals a
     announced();
   });
 
+  await t.test('Grok starts from the record even in another workspace on the same runner', async () => {
+    const id = await conversation('Grok', { provider: 'grok', providerBuiltin: true });
+    const before = await row(id);
+    const moved = await move(id, { workspaceId: pub(ws.sibling) });
+    assert.equal(moved.status, 201, moved.text);
+    const after = await row(id);
+    assert.equal(after.workspace_id, ws.sibling);
+    assert.equal(after.runtime_session_id, null);
+    assert.deepEqual(after.seed_from_record, { workspace: `home ${RUN}`, branch: before.branch });
+    announced();
+  });
+
   await t.test('(6) the session itself: every §5.2 rule refuses with its reason; a child moves', async () => {
     const LIVE = { endReason: null, finishedAt: null};
     const taskId = randomUUID();

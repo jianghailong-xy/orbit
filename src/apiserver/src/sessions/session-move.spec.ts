@@ -178,6 +178,19 @@ test('a Kimi session can leave its workspace when idle or released', () => {
   assert.equal(sessionMoveVerdict(idleFacts({ ...kimi, turnState: 'IN_FLIGHT' })).reason, MOVE_REFUSAL.STOP);
 });
 
+test('a Grok session can leave its workspace when idle or released, and is handed over wherever it goes', () => {
+  const grok = { runtime: AgentProvider.GROK };
+  assert.deepEqual(sessionMoveVerdict(idleFacts(grok)), { reason: null, needsEnd: true });
+  assert.deepEqual(sessionMoveVerdict(idleFacts({ ...grok, finishedAt: new Date() })), { reason: null, needsEnd: false });
+  assert.equal(sessionMoveVerdict(idleFacts({ ...grok, turnState: 'IN_FLIGHT' })).reason, MOVE_REFUSAL.STOP);
+  // Its conversation is in a home of the session's own on the old runner, or that machine's ~/.grok: a move to the
+  // same runner hands it over too, so the target has to read the seed.
+  const moved = { ...grok, assignedRunnerId: 'destination' };
+  assert.equal(moveIsHandoff(AgentProvider.GROK, true), true);
+  assert.equal(moveTargetRefusal(moved, moveTarget([SESSION_MOVE_V1])), 'Update Mac mini to move sessions here');
+  assert.equal(moveTargetRefusal(moved, moveTarget([SESSION_MOVE_V1, 'session-handoff/v1'])), null);
+});
+
 test('Codex moves to another runner by handoff, and keeps its thread on its own', () => {
   const update = 'Update Mac mini to move sessions here';
   // Its thread stays in the old machine's account directory: another runner hands the conversation over, so it needs
