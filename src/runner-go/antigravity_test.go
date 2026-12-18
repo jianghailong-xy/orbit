@@ -902,6 +902,11 @@ func TestAntigravityRefusesACheckoutThatBringsItsOwnHooksOrMCP(t *testing.T) {
 			if err := guardAntigravityProjectConfig(sub, mode); err == nil || !strings.Contains(err.Error(), at) {
 				t.Fatalf("%s in %s mode: %v", at, mode, err)
 			}
+			if msg := guardAntigravityProjectConfig(sub, mode).Error(); !strings.HasPrefix(msg, "Antigravity didn't start. "+at+" defines ") ||
+				!strings.Contains(msg, "run outside this session's permission checks") ||
+				!strings.HasSuffix(msg, "use Bypass, which turns off permission checks for the whole session.") {
+				t.Fatalf("refusal text = %q", msg)
+			}
 		}
 		if err := guardAntigravityProjectConfig(sub, "bypassPermissions"); err != nil {
 			t.Fatalf("bypassPermissions mode refused: %v", err)

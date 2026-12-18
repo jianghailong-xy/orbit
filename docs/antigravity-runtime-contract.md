@@ -296,12 +296,18 @@ settings 从 gemini 目录读到）。真被拿掉时的退路是给 agy 一个�
 ### 3.5 仓库自带的 `.agents/` 配置【实测，安全】
 
 agy 会加载工作区里的 `.agents/hooks.json` 和 `.agents/mcp_config.json`：hook 在每次工具调用前执行，MCP 服务器在启动时就被拉起。
-**这和权限模式无关**，默认模式下也一样。查找位置是 cwd 所在 git 仓库的根目录，不在 git 仓库里就只看 cwd，不会往父目录找
+**这和权限模式无关**，默认模式下也一样。agy 1.2.16 会读 cwd 到 git 仓库根之间每一层的 `.agents/`；不在 git 仓库里就只看 cwd，不会往父目录找
 （实验 `r1`/`r2`/`r3`）。无头模式没有"信任这个工作区吗"的对话框，等于默认信任。
 
-**对策**：照 `guardKimiProjectMCP` 的做法，受保护模式（除 `auto`、`bypassPermissions` 外）在 `<git 根，否则 cwd>/.agents/`
-下发现 `hooks.json` 或 `mcp_config.json` 就拒绝启动，并说明原因。`.agents/plugins.json` 和插件目录也能带 hook 和 MCP，
-1.2.15 没实测，闸门应该一并按"存在即拒绝"处理。
+**对策**：照 `guardKimiProjectMCP` 的做法（`guardAntigravityProjectConfig`），除 `bypassPermissions` 外的每个模式（含 `auto`）
+都受保护：从 cwd 起逐层往上走到仓库根（不在 git 仓库里只查 cwd），任何一层的 `.agents/` 下有 `hooks.json`、`mcp_config.json`、
+`plugins.json` 或 `plugins/`（存在即拒绝，悬空软链也算）就拒绝启动。`plugins.json` 和插件目录也能带 hook 和 MCP，1.2.15 没实测，所以按存在处理。
+每次拉起 agy 都检查，包括首次启动、reload 之后的重启、agy 退出后的重启，所以在 Bypass 下启动、再切到别的模式的会话，
+下一次拉起 agy 时就会被拒绝（只让那一轮失败，会话继续；切回 Bypass 就能再跑）。
+
+拒绝的文案是英文：`Antigravity didn't start. <path> defines hooks that run outside this session's permission checks. Remove the file, or use Bypass, which turns off permission checks for the whole session.`
+（`mcp_config.json` 写 "MCP servers"，`plugins.json` 和 `plugins/` 写 "plugins"，`plugins/` 说 "Remove the directory"。）Bypass 关闭整个会话的权限检查，不只是这一个文件。
+本节不覆盖 agy 已经在跑时 `.agents/` 才出现的情况；这一点还没有实现，不要当作已保证。
 
 ---
 

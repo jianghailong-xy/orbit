@@ -387,7 +387,7 @@ func guardAntigravityProjectConfig(cwd, mode string) error {
 			_, err := os.Lstat(path)
 			switch {
 			case err == nil:
-				return fmt.Errorf("refusing to start Antigravity: the checkout's %s may run commands outside Orbit's permission policy (agy runs it in every mode). Switch this session to Bypass permissions, or remove it if you don't need it", path)
+				return fmt.Errorf("Antigravity didn't start. %s defines %s that run outside this session's permission checks. Remove %s, or use Bypass, which turns off permission checks for the whole session.", path, agyConfigNoun(name), agyConfigRemoval(name))
 			case !errors.Is(err, os.ErrNotExist):
 				return fmt.Errorf("cannot safely inspect %s: %w", path, err)
 			}
@@ -398,6 +398,25 @@ func guardAntigravityProjectConfig(cwd, mode string) error {
 		}
 		dir = parent
 	}
+}
+
+// agyConfigNoun says what a guarded .agents entry defines, for the refusal's sentence.
+func agyConfigNoun(name string) string {
+	switch name {
+	case "hooks.json":
+		return "hooks"
+	case "mcp_config.json":
+		return "MCP servers"
+	}
+	return "plugins"
+}
+
+// agyConfigRemoval names what to remove: the file, or the plugins directory.
+func agyConfigRemoval(name string) string {
+	if name == "plugins" {
+		return "the directory"
+	}
+	return "the file"
 }
 
 // agyProjectConfigRefusal is guardAntigravityProjectConfig's answer as a spawn returns it. Both drivers
