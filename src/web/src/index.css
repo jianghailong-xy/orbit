@@ -6875,6 +6875,16 @@ button.toast--pill:focus-visible {
   box-shadow: 0 2px 6px rgba(0, 0, 0, 0.12);
   pointer-events: none;
 }
+.session-drag-card.floating {
+  top: 0;
+  left: 0;
+  z-index: 10000;
+  will-change: transform;
+}
+body.dragging-session-global {
+  user-select: none;
+  -webkit-user-select: none;
+}
 /* The row being dragged stays in place, dimmed, while its image follows the pointer. */
 .session-row.dragging {
   opacity: 0.5;
