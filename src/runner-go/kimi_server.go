@@ -809,8 +809,9 @@ type kimiServerActiveTurn struct {
 	// started closes once a Kimi turn opened with one of promptIDs: Kimi took the prompt, whatever its POST answers.
 	started       chan struct{}
 	startedClosed bool
-	// unanswered: Kimi neither answered the prompt nor showed it running within kimiServerPromptBudget, so no engine
-	// turn ran for it (reported as 0 engine turns, which the control plane sends again on its retry ladder).
+	// unanswered: Kimi neither answered the prompt nor showed it running within kimiServerPromptBudget, or was never
+	// sent it because its conversation could not be opened (kimiServerDriver.unopened), so no engine turn ran for it
+	// (reported as 0 engine turns, which the control plane sends again on its retry ladder).
 	unanswered bool
 
 	interMu      sync.Mutex
@@ -1220,6 +1221,10 @@ type kimiServerDriver struct {
 
 	client    *kimiServerClient
 	sessionID string
+	// unopened is why the conversation this run resumes could not be opened although its files are on this machine
+	// (resumeMissingConversation). Set, the next message turn is answered with it, failed as no engine turn ran, which
+	// the control plane re-sends on its retry ladder, and the run then ends.
+	unopened string
 
 	// promptsSent counts the prompts and steers sent for each Orbit turn (promptIDFor).
 	promptsSent map[string]int
@@ -1320,6 +1325,47 @@ func (d *kimiServerDriver) startOrResumeSession(ctx context.Context) (string, er
 	return sid, nil
 }
 
+// kimiServerSessionMissing is Kimi's answer that it has no conversation under the id looked up: 40401 "session …
+// does not exist", which kap-server 2.9 and 2.10 send with HTTP 200 and the code in the body.
+func kimiServerSessionMissing(err error) bool {
+	var apiErr *kimiServerAPIError
+	return errors.As(err, &apiErr) && (apiErr.Code == 40401 || strings.Contains(apiErr.Message, "does not exist"))
+}
+
+// resumeMissingConversation follows a resume Kimi answered with "does not exist" (missing). With the conversation's
+// directory gone from the Kimi home, nothing can bring it back: the run ends saying so, and nothing is re-sent. With
+// its files on this machine, Kimi missed them (on 2026-12-07 a conversation copied from such a home was found every
+// time, by 2.9.0 and 2.10.1 alike), so Kimi is restarted (restart) and asked once more. Missed again, the run goes on
+// with d.unopened set: its next message is failed as no engine turn ran, which the control plane's retry ladder
+// re-sends, resuming here again. Returns the conversation's id, or the error the run ends with.
+func (d *kimiServerDriver) resumeMissingConversation(ctx context.Context, missing error, restart func() (*kimiServerClient, error)) (string, error) {
+	sid := d.job.RuntimeSessionID
+	dir := kimiSessionDirIn(d.realHome, sid)
+	if dir == "" {
+		logln("kimi:", d.job.SessionID, "— conversation", sid, "is not in", d.realHome, "("+missing.Error()+"); it cannot be resumed")
+		return "", fmt.Errorf("Kimi's conversation %s is no longer on this machine: %s has no directory for it, so it cannot be resumed. Start a new session to continue the work.",
+			sid, filepath.Join(d.realHome, "sessions"))
+	}
+	logln("kimi could not resume conversation", sid, "for", d.job.SessionID+", before its first turn, although its files are at", dir+"; restarting kimi server to look again:", missing)
+	d.client.close()
+	client, err := restart()
+	if err != nil {
+		return "", fmt.Errorf("Kimi could not open conversation %s, although its files are on this machine (%s), and restarting Kimi to look again failed: %w", sid, dir, err)
+	}
+	d.client = client
+	id, err := d.startOrResumeSession(ctx)
+	if err == nil {
+		logln("kimi:", d.job.SessionID, "— conversation", sid, "found after restarting Kimi")
+		return id, nil
+	}
+	if !kimiServerSessionMissing(err) {
+		return "", err
+	}
+	logln("kimi:", d.job.SessionID, "— Kimi still did not find conversation", sid, "after a restart ("+err.Error()+"); its next message fails as retryable")
+	d.unopened = fmt.Sprintf("Kimi could not open this conversation (%s), although its files are on this machine (%s). Kimi was restarted and still did not find it; Orbit will try again automatically.", sid, dir)
+	return sid, nil
+}
+
 // promptIDFor is the prompt_id the next prompt or steer of an Orbit turn goes under: the turn's own id, and for one sent
 // again the turn's id with a number. kap-server binds a prompt_id to the route and body first sent under it, for the
 // session and as long as its process runs (beginPromptAttempt): another request under it is 40927
@@ -1386,6 +1432,11 @@ func (d *kimiServerDriver) startMessageTurn(resp *RunInboxResponse) {
 	d.emit(evUserDelivery, map[string]interface{}{
 		"turnId": resp.TurnID, "delivery": string(deliveryAcknowledged),
 	})
+	if d.unopened != "" {
+		turn.unanswered = true
+		d.finishTurn(nil, d.unopened)
+		return
+	}
 
 	wire, wireFrom := kimiTurnWire(d.realHome, d.sessionID)
 	turn.wirePath = wire
@@ -2480,7 +2531,8 @@ func runKimiServerSessionProcess(ctx context.Context, shutdownCtx context.Contex
 		emit(evError, map[string]interface{}{"message": "failed to spawn kimi server: " + err.Error()})
 		return stFailed, true, false
 	}
-	defer client.close()
+	// Closes the process the run ends with: a resume that restarts Kimi (resumeMissingConversation) replaces it.
+	defer func() { client.close() }()
 
 	shellCalls := &openShellCalls{tools: kimiShellTools}
 	observed := func(eventType string, payload map[string]interface{}) {
@@ -2517,6 +2569,12 @@ func runKimiServerSessionProcess(ctx context.Context, shutdownCtx context.Contex
 	}
 
 	sessionID, err := d.startOrResumeSession(ctx)
+	if err != nil && job.RuntimeSessionID != "" && kimiServerSessionMissing(err) {
+		sessionID, err = d.resumeMissingConversation(ctx, err, func() (*kimiServerClient, error) {
+			return startKimiServer(ctx, job, execDir, kimiHome, emit)
+		})
+		client = d.client
+	}
 	if err != nil {
 		if job.RuntimeSessionID != "" {
 			logln("kimi could not resume conversation", job.RuntimeSessionID, "for", job.SessionID+", before its first turn:", err)
@@ -2532,9 +2590,12 @@ func runKimiServerSessionProcess(ctx context.Context, shutdownCtx context.Contex
 	d.instructions = newKimiInstructionLedger(realHome, sessionID)
 	writeKimiSessionMeta(scratchDir, job, execDir)
 
-	if err := client.subscribe(ctx, sessionID); err != nil {
-		emit(evError, map[string]interface{}{"message": "failed to subscribe to Kimi session: " + err.Error()})
-		return stFailed, true, false
+	// A conversation Kimi cannot open has no event stream to subscribe to: the run only waits for its next message.
+	if d.unopened == "" {
+		if err := client.subscribe(ctx, sessionID); err != nil {
+			emit(evError, map[string]interface{}{"message": "failed to subscribe to Kimi session: " + err.Error()})
+			return stFailed, true, false
+		}
 	}
 
 	emit(evSystem, map[string]interface{}{
@@ -2722,6 +2783,9 @@ func runKimiServerSessionProcess(ctx context.Context, shutdownCtx context.Contex
 
 			case "message":
 				d.startMessageTurn(resp)
+				if d.unopened != "" && d.turn == nil {
+					return stFailed, false, false
+				}
 
 			case "shell":
 				if !waitTurnPermit(ctx) {

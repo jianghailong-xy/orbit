@@ -319,6 +319,17 @@ func (f *fakeKimiEngine) withConflictsOn(promptIDs ...string) *fakeKimiEngine {
 	return f
 }
 
+// withMissingLookups has the fake (kimi server) answer the first n lookups of its session, counted across its
+// restarts, with kap-server's 40401 "does not exist" and without touching the session's files; n < 0 answers every
+// lookup that way.
+func (f *fakeKimiEngine) withMissingLookups(n int) *fakeKimiEngine {
+	f.t.Helper()
+	if err := os.WriteFile(filepath.Join(f.rec, "missing.json"), []byte(fmt.Sprintf(`{"n":%d}`, n)), 0o644); err != nil {
+		f.t.Fatal(err)
+	}
+	return f
+}
+
 // fakeKimiPromptEnd is how every prompt ends instead of completing (promptEnd.json): StopReason is the ACP prompt's
 // stop reason, Error a JSON-RPC error the ACP answers the prompt with, EndReason the end_reason of the kimi server's
 // turn.
@@ -387,14 +398,16 @@ func (f *fakeKimiEngine) promptBodies() []string {
 	return bodies
 }
 
-// withMissingSession has the fake (kimi server) answer a resume's GET .../sessions/{id} as kimi does for a
-// conversation it cannot find.
-func (f *fakeKimiEngine) withMissingSession() *fakeKimiEngine {
-	f.t.Helper()
-	if err := os.WriteFile(filepath.Join(f.rec, "missing.json"), []byte(`true`), 0o644); err != nil {
-		f.t.Fatal(err)
-	}
-	return f
+// lookups is how many times the fake (kimi server) was asked for its session, counted across its restarts.
+func (f *fakeKimiEngine) lookups() string {
+	data, _ := os.ReadFile(filepath.Join(f.rec, "lookups.json"))
+	return string(data)
+}
+
+// starts is how many times the fake (kimi server) was started.
+func (f *fakeKimiEngine) starts() string {
+	data, _ := os.ReadFile(filepath.Join(f.rec, "starts.json"))
+	return string(data)
 }
 
 // prompts is how many session/prompt requests the fake was sent.
@@ -489,8 +502,20 @@ func runFakeKimiServer(dir string) int {
 	silentPrompts := silentErr == nil
 	var stallUntil time.Time
 	var promptBodies []string
-	_, missingErr := os.Stat(filepath.Join(dir, "missing.json"))
-	missingSession := missingErr == nil
+	var missing struct{ N int }
+	if data, err := os.ReadFile(filepath.Join(dir, "missing.json")); err == nil {
+		_ = json.Unmarshal(data, &missing)
+	}
+	bump := func(name string) int {
+		n := 0
+		if data, err := os.ReadFile(filepath.Join(dir, name)); err == nil {
+			_, _ = fmt.Sscan(string(data), &n)
+		}
+		n++
+		_ = os.WriteFile(filepath.Join(dir, name), []byte(fmt.Sprint(n)), 0o644)
+		return n
+	}
+	bump("starts.json")
 	home := os.Getenv("KIMI_CODE_HOME")
 
 	var mu sync.Mutex
@@ -966,14 +991,14 @@ func runFakeKimiServer(dir string) int {
 	mux.HandleFunc("/api/v1/sessions/", func(w http.ResponseWriter, r *http.Request) {
 		path := r.URL.Path
 		switch {
-		case r.Method == http.MethodGet && path == "/api/v1/sessions/"+fakeKimiACPSession && missingSession:
-			w.Header().Set("Content-Type", "application/json")
-			w.WriteHeader(http.StatusNotFound)
-			_ = json.NewEncoder(w).Encode(map[string]interface{}{
-				"code": 40401, "msg": "session " + fakeKimiACPSession + " does not exist", "request_id": "fake-req",
-			})
-
 		case r.Method == http.MethodGet && path == "/api/v1/sessions/"+fakeKimiACPSession:
+			if n := bump("lookups.json"); missing.N < 0 || n <= missing.N {
+				w.Header().Set("Content-Type", "application/json")
+				_ = json.NewEncoder(w).Encode(map[string]interface{}{
+					"code": 40401, "msg": "session " + fakeKimiACPSession + " does not exist", "data": nil, "request_id": "fake-req",
+				})
+				return
+			}
 			mu.Lock()
 			writeFakeKimiACPWire(home, []map[string]interface{}{})
 			if ownTurn.Ms > 0 && !ownOpen {

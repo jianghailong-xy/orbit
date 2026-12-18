@@ -57,7 +57,7 @@ func TestKimiServerLogsEachDriverFaultOnce(t *testing.T) {
 		{
 			name: "resume failure",
 			run: func(t *testing.T) {
-				fake := newFakeKimiEngine(t).withMissingSession()
+				fake := newFakeKimiEngine(t).withMissingLookups(-1)
 				t.Setenv("PATH", fake.Dir+string(os.PathListSeparator)+os.Getenv("PATH"))
 				job := &ClaimedSession{
 					SessionID:        "kimi-proto-test",
@@ -85,7 +85,21 @@ func TestKimiServerLogsEachDriverFaultOnce(t *testing.T) {
 					t.Fatalf("status = %s, want %s", status, stFailed)
 				}
 			},
-			want: []string{"kimi could not resume conversation " + fakeKimiACPSession + " for kimi-proto-test, before its first turn:", "does not exist"},
+			want: []string{"kimi could not resume conversation " + fakeKimiACPSession + " for kimi-proto-test, before its first turn:", "is no longer on this machine"},
+		},
+		{
+			name: "resume failure with the conversation on disk",
+			run: func(t *testing.T) {
+				fake := newFakeKimiEngine(t).withMissingLookups(-1)
+				home, _ := kimiHomeWithConversation(t)
+				h := startFakeKimiServerHarnessFor(t, fake, "auto", home, fakeKimiACPSession, true)
+				h.inbox <- RunInboxResponse{TurnID: "turn-1", Kind: "message", Content: "go"}
+				if c := h.waitCompletion(10 * time.Second); c.TurnID != "turn-1" || c.Status != stFailed {
+					t.Fatalf("completion = %+v, want turn-1 failed", c)
+				}
+				waitKimiRunEnd(t, h)
+			},
+			want: []string{"kimi could not resume conversation " + fakeKimiACPSession + " for kimi-proto-test, before its first turn, although its files are at", "restarting kimi server to look again:", "does not exist"},
 		},
 		{
 			name: "prompt id conflict",

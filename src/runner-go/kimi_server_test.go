@@ -760,14 +760,24 @@ func TestKimiServerRealInterruptAndResumeLegacyACPConversation(t *testing.T) {
 	kimiHome := t.TempDir()
 	workDir := t.TempDir()
 
-	// Step 1: Create a legacy conversation using `kimi acp`.
+	// Step 1: Create a legacy conversation using `kimi acp`, through a per-session home as the ACP driver ran it
+	// (kimi_acp.go: the real home's stores, then an overlay under the run's scratch dir, removed when the run ends).
+	// The server below resumes it through an overlay of its own, after that one is gone — production's path for a
+	// conversation's first resume over the server transport.
+	if err := ensureKimiHomeStores(kimiHome); err != nil {
+		t.Fatal(err)
+	}
+	acpHome, err := prepareKimiHomeOverlay(t.TempDir(), kimiHome)
+	if err != nil {
+		t.Fatal(err)
+	}
 	llm.push(kimiMockTextReply("ACP_TURN_ONE_OK", ""))
 	acpCtx, acpCancel := context.WithTimeout(context.Background(), 30*time.Second)
 	defer acpCancel()
 	cmd := exec.CommandContext(acpCtx, bin, "acp")
 	cmd.Dir = workDir
 	cmd.Env = append(os.Environ(),
-		"KIMI_CODE_HOME="+kimiHome,
+		"KIMI_CODE_HOME="+acpHome,
 		"KIMI_MODEL_NAME=fake-model",
 		"KIMI_MODEL_API_KEY=sk-test",
 		"KIMI_MODEL_PROVIDER_TYPE=kimi",
@@ -816,6 +826,16 @@ func TestKimiServerRealInterruptAndResumeLegacyACPConversation(t *testing.T) {
 	_ = stdin.Close()
 	acpCancel()
 	_ = cmd.Wait()
+	if err := removeKimiHomeOverlay(acpHome); err != nil {
+		t.Fatal(err)
+	}
+	dir := kimiSessionDirIn(kimiHome, legacySID)
+	if dir == "" {
+		t.Fatalf("legacy conversation %s is not in the real Kimi home %s: the overlay kept it", legacySID, kimiHome)
+	}
+	if state, err := os.ReadFile(kimiSessionStatePath(dir)); err == nil && strings.Contains(string(state), acpHome) {
+		t.Logf("legacy conversation's record names the removed ACP overlay %s, as production's did", acpHome)
+	}
 
 	// Step 2: Resume the legacy ACP session in `kimi server` and verify history + :cancel!
 	llm.push(
@@ -830,6 +850,9 @@ func TestKimiServerRealInterruptAndResumeLegacyACPConversation(t *testing.T) {
 	cRes := h.waitCompletion(20 * time.Second)
 	if cRes.Status != stSucceeded || !strings.Contains(cRes.Result, "RESUMED_FROM_ACP_OK") {
 		t.Fatalf("resumed turn = %+v, want RESUMED_FROM_ACP_OK", cRes)
+	}
+	if cRes.RuntimeSessionID != legacySID {
+		t.Fatalf("resumed turn ran in conversation %q, want the legacy one %q", cRes.RuntimeSessionID, legacySID)
 	}
 	if llm.callCount() < 2 {
 		t.Fatalf("expected >= 2 LLM calls, got %d", llm.callCount())
@@ -884,6 +907,13 @@ func TestKimiServerRealQuotaErrorClassifiesUsageLimit(t *testing.T) {
 
 func startFakeKimiServerHarness(t *testing.T, fake *fakeKimiEngine, permMode string) *kimiServerTestHarness {
 	t.Helper()
+	return startFakeKimiServerHarnessFor(t, fake, permMode, t.TempDir(), "", true)
+}
+
+// startFakeKimiServerHarnessFor is startFakeKimiServerHarness on Kimi home kimiHome, resuming conversation runtimeID
+// when it is set, and waiting for the run's init event only when waitInit is.
+func startFakeKimiServerHarnessFor(t *testing.T, fake *fakeKimiEngine, permMode, kimiHome, runtimeID string, waitInit bool) *kimiServerTestHarness {
+	t.Helper()
 	t.Setenv("PATH", fake.Dir+string(os.PathListSeparator)+os.Getenv("PATH"))
 	h := &kimiServerTestHarness{
 		t:              t,
@@ -930,14 +960,15 @@ func startFakeKimiServerHarness(t *testing.T, fake *fakeKimiEngine, permMode str
 	t.Cleanup(control.Close)
 
 	job := &ClaimedSession{
-		SessionID:   "kimi-proto-test",
-		SessionUUID: "kimi-proto-test",
-		Provider:    providerKimi,
+		SessionID:        "kimi-proto-test",
+		SessionUUID:      "kimi-proto-test",
+		Provider:         providerKimi,
+		RuntimeSessionID: runtimeID,
 		Agent: AgentExecConfig{
 			Provider:       providerKimi,
 			PermissionMode: permMode,
 			Env: map[string]string{
-				"KIMI_CODE_HOME":     t.TempDir(),
+				"KIMI_CODE_HOME":     kimiHome,
 				"KIMI_MODEL_NAME":    "fake-model",
 				"KIMI_MODEL_API_KEY": "sk-test",
 			},
@@ -972,9 +1003,11 @@ func startFakeKimiServerHarness(t *testing.T, fake *fakeKimiEngine, permMode str
 		h.done <- status
 	}()
 
-	h.waitForEvent(10*time.Second, func(_ string, typ string, p map[string]interface{}) bool {
-		return typ == evSystem && p["subtype"] == "init" && p["runtime"] == "server"
-	})
+	if waitInit {
+		h.waitForEvent(10*time.Second, func(_ string, typ string, p map[string]interface{}) bool {
+			return typ == evSystem && p["subtype"] == "init" && p["runtime"] == "server"
+		})
+	}
 	return h
 }
 
