@@ -1363,3 +1363,118 @@
     margin-left: 0;
   }
 }
+
+/* ---- Scroll motion: the page answers the reader's scrolling. Every rule that moves something sits behind
+   prefers-reduced-motion, and nothing is hidden until HomePage has an observer to bring it back. ---- */
+
+/* The nav stays on top. At the very top it is the page; once the page moves under it, it turns to frosted glass. */
+.home-bar {
+  position: sticky;
+  top: 0;
+  z-index: 10;
+  border-bottom: 1px solid transparent;
+  transition:
+    background-color 0.3s ease,
+    border-color 0.3s ease;
+}
+
+.home-bar--scrolled {
+  border-bottom-color: var(--border-subtle);
+  background: color-mix(in srgb, var(--bg-base) 72%, transparent);
+  -webkit-backdrop-filter: saturate(180%) blur(20px);
+  backdrop-filter: saturate(180%) blur(20px);
+}
+
+/* A jump to a section (the "New" link in the hero) stops below the sticky nav, not under it. */
+.home-sec {
+  scroll-margin-top: 60px;
+}
+
+@media (prefers-reduced-motion: no-preference) {
+  .home-page {
+    scroll-behavior: smooth;
+  }
+
+  /* The hero comes up line by line on arrival. */
+  .home-hero > :not(.home-window) {
+    animation: home-rise 0.9s cubic-bezier(0.2, 0.7, 0.2, 1) both;
+  }
+
+  .home-hero > :nth-child(2):not(.home-window) {
+    animation-delay: 0.06s;
+  }
+
+  .home-hero > :nth-child(3):not(.home-window) {
+    animation-delay: 0.12s;
+  }
+
+  .home-hero > :nth-child(n + 4):not(.home-window) {
+    animation-delay: 0.18s;
+  }
+
+  /* Each block of a section waits below its place and rises into it when it scrolls into view. */
+  .home-page--motion :is(.home-sec, .home-close) > * {
+    opacity: 0;
+    transform: translateY(32px);
+    transition:
+      opacity 0.9s cubic-bezier(0.2, 0.7, 0.2, 1),
+      transform 0.9s cubic-bezier(0.2, 0.7, 0.2, 1);
+  }
+
+  .home-page--motion :is(.home-sec, .home-close) > .home-in {
+    opacity: 1;
+    transform: none;
+  }
+
+  /* The short points under a section follow one after another. */
+  .home-page--motion .home-points > p {
+    opacity: 0;
+    transform: translateY(16px);
+    transition:
+      opacity 0.7s ease,
+      transform 0.7s cubic-bezier(0.2, 0.7, 0.2, 1);
+  }
+
+  .home-page--motion .home-points.home-in > p {
+    opacity: 1;
+    transform: none;
+  }
+
+  .home-page--motion .home-points.home-in > p:nth-child(2) {
+    transition-delay: 0.1s;
+  }
+
+  .home-page--motion .home-points.home-in > p:nth-child(3) {
+    transition-delay: 0.2s;
+  }
+
+  .home-page--motion .home-points.home-in > p:nth-child(4) {
+    transition-delay: 0.3s;
+  }
+}
+
+/* The app window in the hero leans back while it enters and lies flat by the time it is well in view, tied to
+   the scroll position itself. Browsers without scroll-driven animations show it flat. */
+@supports (animation-timeline: view()) {
+  @media (prefers-reduced-motion: no-preference) {
+    .home-window {
+      animation: home-window-settle linear both;
+      animation-timeline: view();
+      animation-range: entry 0% cover 35%;
+    }
+  }
+}
+
+@keyframes home-rise {
+  from {
+    opacity: 0;
+    transform: translateY(20px);
+  }
+}
+
+@keyframes home-window-settle {
+  from {
+    opacity: 0.5;
+    transform: perspective(1800px) rotateX(14deg) scale(0.92);
+  }
+}

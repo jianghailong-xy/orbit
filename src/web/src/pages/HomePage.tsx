@@ -9,7 +9,7 @@ import {
   UnorderedListOutlined,
 } from '@ant-design/icons';
 import { ENGINE_CLI_NAMES } from '@orbit/shared';
-import { useEffect, useState, type ReactNode } from 'react';
+import { useEffect, useRef, useState, type ReactNode } from 'react';
 import { Link } from 'react-router-dom';
 import { OrbitAppIcon } from './LoginPage';
 import './HomePage.css';
@@ -502,34 +502,71 @@ export function HomePage() {
     };
   }, []);
 
-  return (
-    <div className="home-page">
-      <div className="home-wrap">
-        <nav className="home-nav" aria-label="Orbit">
-          <Link className="home-brand" to="/">
-            <OrbitAppIcon />
-            Orbit
-          </Link>
-          <div className="home-nav-links">
-            <Link to="/help">Docs</Link>
-            <Link to="/download">Download</Link>
-            <a href={RELEASES_URL} target="_blank" rel="noreferrer">
-              Changelog
-            </a>
-            <a href={REPO_URL} target="_blank" rel="noreferrer">
-              GitHub
-            </a>
-          </div>
-          <div className="home-nav-right">
-            <Link className="home-pill" to="/login">
-              Sign in
-            </Link>
-            <Link className="home-pill home-pill--solid" to="/login">
-              Get started
-            </Link>
-          </div>
-        </nav>
+  // The page is its own scroller. Once it leaves the top, the bar behind the nav turns frosted.
+  const pageRef = useRef<HTMLDivElement>(null);
+  const [scrolled, setScrolled] = useState(false);
+  useEffect(() => {
+    const page = pageRef.current;
+    if (!page) return;
+    const onScroll = () => setScrolled(page.scrollTop > 4);
+    page.addEventListener('scroll', onScroll, { passive: true });
+    return () => page.removeEventListener('scroll', onScroll);
+  }, []);
 
+  // Each block of a section rises into place the first time it scrolls into view. Without an observer, or when
+  // the reader asked for less motion, nothing is ever hidden.
+  const [motion, setMotion] = useState(false);
+  useEffect(() => {
+    const page = pageRef.current;
+    if (!page || typeof IntersectionObserver === 'undefined') return;
+    if (window.matchMedia?.('(prefers-reduced-motion: reduce)').matches) return;
+    const observer = new IntersectionObserver(
+      (entries) => {
+        for (const entry of entries) {
+          if (!entry.isIntersecting) continue;
+          entry.target.classList.add('home-in');
+          observer.unobserve(entry.target);
+        }
+      },
+      { root: page, rootMargin: '0px 0px -12% 0px' },
+    );
+    page.querySelectorAll(':is(.home-sec, .home-close) > *').forEach((el) => observer.observe(el));
+    setMotion(true);
+    return () => observer.disconnect();
+  }, []);
+
+  return (
+    <div ref={pageRef} className={motion ? 'home-page home-page--motion' : 'home-page'}>
+      <div className={scrolled ? 'home-bar home-bar--scrolled' : 'home-bar'}>
+        <div className="home-wrap">
+          <nav className="home-nav" aria-label="Orbit">
+            <Link className="home-brand" to="/">
+              <OrbitAppIcon />
+              Orbit
+            </Link>
+            <div className="home-nav-links">
+              <Link to="/help">Docs</Link>
+              <Link to="/download">Download</Link>
+              <a href={RELEASES_URL} target="_blank" rel="noreferrer">
+                Changelog
+              </a>
+              <a href={REPO_URL} target="_blank" rel="noreferrer">
+                GitHub
+              </a>
+            </div>
+            <div className="home-nav-right">
+              <Link className="home-pill" to="/login">
+                Sign in
+              </Link>
+              <Link className="home-pill home-pill--solid" to="/login">
+                Get started
+              </Link>
+            </div>
+          </nav>
+        </div>
+      </div>
+
+      <div className="home-wrap">
         <header className="home-hero">
           <a className="home-release" href="#cloud">
             <i />
