@@ -34,6 +34,7 @@ function input(name: string): BriefInput {
 let root: Root | null = null;
 let container: HTMLDivElement | null = null;
 const onRetry = vi.fn();
+const onOpenCoordinator = vi.fn();
 
 async function render(nameOrInput: string | BriefInput, options: { phone?: boolean } = {}): Promise<void> {
   if (!container) {
@@ -51,7 +52,7 @@ async function render(nameOrInput: string | BriefInput, options: { phone?: boole
           phone={options.phone ?? false}
           onRetry={onRetry}
           restPath={(half) => `/projects?tab=all&rest=${half}`}
-          onOpenCoordinator={() => {}}
+          onOpenCoordinator={onOpenCoordinator}
         />
       </MemoryRouter>,
     );
@@ -91,6 +92,7 @@ async function press(el: HTMLElement): Promise<void> {
 beforeEach(() => {
   (globalThis as { IS_REACT_ACT_ENVIRONMENT?: boolean }).IS_REACT_ACT_ENVIRONMENT = true;
   onRetry.mockReset();
+  onOpenCoordinator.mockReset();
 });
 
 afterEach(async () => {
@@ -274,6 +276,43 @@ describe('many items', () => {
     expect(button('All 40').getAttribute('aria-pressed')).toBe('true');
     expect(rows('Work already under way')).toHaveLength(5);
     expect(rows('Not started yet')).toHaveLength(0);
+  });
+
+  it('on phone, exposes both Reply to coordinator and Start a coordinator on the three eligible kinds beside the compact primary button', async () => {
+    await render(MANY, { phone: true });
+    await press(button('Show all 40 ›'));
+
+    const eligible = new Set(['BLOCKER', 'ESCALATED', 'START_REQUEST']);
+    const secondaryLabels = new Set<string>();
+    for (const row of rows()) {
+      const kind = row.dataset.kind ?? '';
+      const primary = row.querySelector<HTMLElement>('.projects-brief-button');
+      const secondary = row.querySelector<HTMLButtonElement>('.projects-brief-secondary');
+      expect(primary).not.toBeNull();
+      expect(primary?.getAttribute('aria-label')).toBeTruthy();
+      if (eligible.has(kind)) {
+        expect(secondary).not.toBeNull();
+        const label = secondary!.textContent?.trim() ?? '';
+        expect(['Reply to coordinator', 'Start a coordinator']).toContain(label);
+        expect(secondary!.getAttribute('aria-label')).toMatch(new RegExp(`^${label}, .+`));
+        secondaryLabels.add(label);
+      } else {
+        expect(secondary).toBeNull();
+      }
+    }
+    expect(secondaryLabels).toEqual(new Set(['Reply to coordinator', 'Start a coordinator']));
+
+    const replyBtn = rows().find(
+      (row) => row.querySelector('.projects-brief-secondary')?.textContent === 'Reply to coordinator',
+    )?.querySelector<HTMLButtonElement>('.projects-brief-secondary');
+    const startBtn = rows().find(
+      (row) => row.querySelector('.projects-brief-secondary')?.textContent === 'Start a coordinator',
+    )?.querySelector<HTMLButtonElement>('.projects-brief-secondary');
+    await press(replyBtn!);
+    await press(startBtn!);
+    expect(onOpenCoordinator).toHaveBeenCalledTimes(2);
+    expect(onOpenCoordinator).toHaveBeenNthCalledWith(1, expect.any(String), null);
+    expect(onOpenCoordinator).toHaveBeenNthCalledWith(2, expect.any(String), null);
   });
 });
 

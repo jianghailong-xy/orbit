@@ -358,6 +358,22 @@ function BriefRowItem({
       ) : null}
     </span>
   );
+  const secondary = row.secondary && row.secondaryTarget?.surface === 'COORDINATOR' ? (
+    <button
+      type="button"
+      className="projects-brief-secondary"
+      aria-label={accessibleName(row.secondary, projectTitle)}
+      onClick={() => onOpenCoordinator(row.projectId, null)}
+    >
+      {row.secondary}
+    </button>
+  ) : null;
+  const actions = (
+    <div className="projects-brief-actions">
+      {secondary}
+      {primary}
+    </div>
+  );
   return (
     <li className="projects-brief-row" data-kind={row.kind}>
       <span className={`projects-brief-kind projects-brief-kind-${KIND_TONE[row.kind]}`}>{row.kindLabel}</span>
@@ -367,27 +383,13 @@ function BriefRowItem({
         {phone ? (
           <div className="projects-brief-foot">
             {context}
-            {primary}
+            {actions}
           </div>
         ) : (
           context
         )}
       </div>
-      {phone ? null : (
-        <div className="projects-brief-actions">
-          {row.secondary && row.secondaryTarget?.surface === 'COORDINATOR' ? (
-            <button
-              type="button"
-              className="projects-brief-secondary"
-              aria-label={accessibleName(row.secondary, projectTitle)}
-              onClick={() => onOpenCoordinator(row.projectId, null)}
-            >
-              {row.secondary}
-            </button>
-          ) : null}
-          {primary}
-        </div>
-      )}
+      {phone ? null : actions}
     </li>
   );
 }

@@ -387,8 +387,10 @@ describe('the Brief on a phone', () => {
       'Answer ›',
       'Review ›',
     ]);
-    // No second door on a phone row; the coordinator is one press further, on the item's page.
-    expect(mounted().querySelector('.projects-brief-secondary')).toBeNull();
+    // Eligible kinds still expose the coordinator door on a phone row; non-eligible kinds do not.
+    expect(
+      rows().map((row) => row.querySelector('.projects-brief-secondary')?.textContent ?? null),
+    ).toEqual(['Reply to coordinator', null, 'Reply to coordinator']);
     // The group's small print gives way, as the list's section notes do.
     expect(mounted().querySelector('.projects-brief-note')).toBeNull();
   });

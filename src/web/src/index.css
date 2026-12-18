@@ -26704,10 +26704,16 @@ a.evidence-decision-receipt-title:hover {
 }
 .projects-brief-foot {
   display: flex;
+  flex-wrap: wrap;
   align-items: baseline;
   justify-content: space-between;
-  gap: 10px;
+  gap: 4px 10px;
   margin-top: 3px;
+}
+.projects-brief-phone .projects-brief-actions {
+  flex: none;
+  align-items: baseline;
+  margin-left: auto;
 }
 .projects-brief-phone .projects-brief-button {
   flex: none;

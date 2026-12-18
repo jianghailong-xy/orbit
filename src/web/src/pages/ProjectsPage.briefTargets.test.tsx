@@ -354,6 +354,47 @@ describe("each Brief row's button opens its item's existing review surface", () 
       [`/projects/${PROJECT}/coordinator`, 'POST'],
     ]);
   });
+
+  it.each([
+    { label: 'Reply to coordinator', hasCoordinator: true },
+    { label: 'Start a coordinator', hasCoordinator: false },
+  ])('on phone, "$label" opens the coordinator conversation while primary stays accessible', async ({
+    label,
+    hasCoordinator,
+  }) => {
+    vi.stubGlobal('matchMedia', (query: string) => ({
+      matches: query === '(max-width: 640px)',
+      media: query,
+      onchange: null,
+      addListener: () => {},
+      removeListener: () => {},
+      addEventListener: () => {},
+      removeEventListener: () => {},
+      dispatchEvent: () => false,
+    }));
+    serve([CASES[0]!]);
+    if (!hasCoordinator) {
+      const list = answers['/projects?status=OPEN'] as Record<string, unknown>[];
+      list[0] = { ...list[0]!, coordinatorActivity: null };
+    }
+    await mount();
+    await waitForUi(() => expect(brief().classList.contains('projects-brief-phone')).toBe(true));
+    await waitForUi(() => expect(rows().length).toBe(1));
+
+    const row = rows()[0]!;
+    const primary = row.querySelector<HTMLElement>('.projects-brief-button')!;
+    const secondary = row.querySelector<HTMLElement>('.projects-brief-secondary')!;
+    expect(primary.textContent).toBe('Open ›');
+    expect(primary.getAttribute('aria-label')).toBe(`Open, ${TITLE}`);
+    expect(secondary.textContent).toBe(label);
+    expect(secondary.getAttribute('aria-label')).toBe(`${label}, ${TITLE}`);
+
+    await press(secondary);
+    await waitForUi(() => expect(location()).toBe(session));
+    expect(writes().map(([path, init]) => [path, (init as { method: string }).method])).toEqual([
+      [`/projects/${PROJECT}/coordinator`, 'POST'],
+    ]);
+  });
 });
 
 describe('the Brief approves nothing', () => {
