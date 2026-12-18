@@ -53,7 +53,12 @@ export interface ManagedRunnerProfile {
     apiServer: string;
     namespace: string;
   };
-  storage: { className: string; capacity: string };
+  /**
+   * A runner's data volume (its claim's class and size). Its size follows its CPU: `diskGiBPerCore` GiB for each core
+   * of the size it is built at (its own, or the profile's default; managed-runner-size.ts `runnerVolumeBytes`), rounded
+   * up to a whole GiB, and never less than `capacity`. A resize to more cores grows the volume; a volume never shrinks.
+   */
+  storage: { className: string; capacity: string; diskGiBPerCore: number };
   /**
    * The Drive (docs/drive-technical-design.md §6.1). Absent, runner Pods get no drive: the
    * `drive.orbit.dev` CSI plugin (deploy/managed-runner/drive-csi) is not installed in this environment. Present, every
@@ -386,6 +391,10 @@ const PLACEHOLDER = /REPLACE_ME|__[A-Z0-9_]+__|\$\{/;
 /** Validate a parsed profile. Every problem is reported, not just the first. */
 /** The most pre-warmed volumes a profile may keep (`volumePool.size`): a handful covers the signups of an hour. */
 export const MANAGED_VOLUME_POOL_MAX = 10;
+/** The owner's ratio (2026-12-18): a Cloud Runner's data volume has 128 GiB for each core, unless the profile says otherwise. */
+export const MANAGED_RUNNER_DISK_GIB_PER_CORE = 128;
+/** The most `storage.diskGiBPerCore` may say: 1 TiB per core, so 8 cores (the largest size) is 8 TiB. */
+const MANAGED_RUNNER_DISK_GIB_PER_CORE_MAX = 1024;
 
 export function parseManagedRunnerProfile(value: unknown): ManagedRunnerProfileResult {
   const problems: string[] = [];
@@ -461,6 +470,9 @@ export function parseManagedRunnerProfile(value: unknown): ManagedRunnerProfileR
     storage: {
       className: text('storage.className', DNS_SUBDOMAIN, 'must be a DNS subdomain'),
       capacity: text('storage.capacity', QUANTITY, 'is not a quantity'),
+      diskGiBPerCore: at('storage.diskGiBPerCore') === undefined
+        ? MANAGED_RUNNER_DISK_GIB_PER_CORE
+        : count('storage.diskGiBPerCore', 1, MANAGED_RUNNER_DISK_GIB_PER_CORE_MAX),
     },
     ...(at('files') === undefined ? {} : { files: { namespace: text('files.namespace', DNS_LABEL, 'must be a DNS label') } }),
     ...(at('volumePool') === undefined ? {} : { volumePool: { size: count('volumePool.size', 0, MANAGED_VOLUME_POOL_MAX) } }),
@@ -955,25 +967,28 @@ function capacityProblems(profile: ManagedRunnerProfile): string[] {
   for (const [path, quantity] of [
     ['runner.resources.runner.requests.cpu', profile.runner.resources.runner.requests.cpu],
     ['runner.resources.init.requests.cpu', profile.runner.resources.init.requests.cpu],
+    ['runner.resources.runner.limits.cpu', profile.runner.resources.runner.limits.cpu],
   ] as const) {
     if (quantityUnits(quantity, 'milli') === null) problems.push(`${path} is too large to count exactly`);
   }
   for (const [path, quantity] of [
     ['runner.resources.runner.requests.memory', profile.runner.resources.runner.requests.memory],
     ['runner.resources.init.requests.memory', profile.runner.resources.init.requests.memory],
+    ['runner.resources.runner.limits.memory', profile.runner.resources.runner.limits.memory],
   ] as const) {
     if (quantityUnits(quantity) === null) problems.push(`${path} is too large to count exactly`);
   }
   if (problems.length) return problems;
   const budget = capacityBudget(profile);
   const compute = computeShare(profile);
+  // One volume of the profile's default size: what a runner with no size of its own reserves.
   const storage = storageShare(profile);
   if (budget.storageHeadroomBytes >= budget.storageUsableBytes) problems.push('capacity.storage.headroom must be below capacity.storage.usable');
   if (compute.cpuMillis > budget.cpuMillis) problems.push('capacity.compute.cpu is below one runner Pod\'s CPU request');
   if (compute.memoryBytes > budget.memoryBytes) problems.push('capacity.compute.memory is below one runner Pod\'s memory request');
   if (compute.ephemeralBytes > budget.ephemeralBytes) problems.push('capacity.compute.ephemeralStorage is below one runner Pod\'s runner.tmpSizeLimit');
   if (storage.durableBytes > budget.storageUsableBytes - budget.storageHeadroomBytes) {
-    problems.push('capacity.storage.usable less capacity.storage.headroom is below one data volume (storage.capacity)');
+    problems.push('capacity.storage.usable less capacity.storage.headroom is below one data volume (the default size's cores × storage.diskGiBPerCore, at least storage.capacity)');
   }
   return problems;
 }

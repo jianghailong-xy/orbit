@@ -124,7 +124,7 @@ parameters:
   # the usual provisioner/controller/node-stage secret parameters
 mountOptions: ["noatime", "discard"]
 reclaimPolicy: Retain
-allowVolumeExpansion: false
+allowVolumeExpansion: true   # false until 2026-12-18: a resize to more cores grows a runner's volume
 volumeBindingMode: Immediate
 ```
 

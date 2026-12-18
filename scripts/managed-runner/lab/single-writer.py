@@ -453,7 +453,8 @@ def lab_profile(image, webhook_token_sha256):
         'environmentId': ENVIRONMENT_ID, 'clusterKey': ENVIRONMENT_ID, 'resourceProfileId': 'orbit-mr-lab-t02a',
         'kubernetes': {'kubeconfig': str(MANAGER_KUBECONFIG), 'context': MANAGER_CONTEXT,
                        'apiServer': f"https://127.0.0.1:{ENV['LAB_API_PORT']}", 'namespace': NAMESPACE},
-        'storage': {'className': ENV['LAB_STORAGE_CLASS'], 'capacity': '2Gi'},
+        # 1 GiB per core: the lab's 2-core runner keeps its 2 GiB volume, which the 10 GiB pool holds.
+        'storage': {'className': ENV['LAB_STORAGE_CLASS'], 'capacity': '2Gi', 'diskGiBPerCore': 1},
         'runner': {
             'image': image, 'serverUrl': f'https://{WEBHOOK_HOST}', 'maxConcurrent': 2, 'tmpSizeLimit': '1Gi',
             'resources': {'runner': {'requests': {'cpu': '500m', 'memory': '768Mi'}, 'limits': {'cpu': '2', 'memory': '2Gi'}},

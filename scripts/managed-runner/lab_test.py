@@ -48,7 +48,7 @@ class LabTest(unittest.TestCase):
                            "csi.storage.k8s.io/fstype": "ext4"}.items():
             self.assertEqual(sc["parameters"][key], value)
         self.assertEqual((sc["reclaimPolicy"], sc["allowVolumeExpansion"], sc["volumeBindingMode"]),
-                         ("Retain", False, "Immediate"))
+                         ("Retain", True, "Immediate"))
         secrets = {v for k, v in sc["parameters"].items() if k.endswith("-secret-name")}
         self.assertEqual(secrets, {"orbit-mr-csi-rbd"})
 
