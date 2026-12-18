@@ -303,6 +303,32 @@ agy 会加载工作区里的 `.agents/hooks.json` 和 `.agents/mcp_config.json`�
 下发现 `hooks.json` 或 `mcp_config.json` 就拒绝启动，并说明原因。`.agents/plugins.json` 和插件目录也能带 hook 和 MCP，
 1.2.15 没实测，闸门应该一并按"存在即拒绝"处理。
 
+### 3.6 会话运行中冒出来的 `.agents/` 配置（ACP）【实测，agy 1.6.0】
+
+§3.5 的闸门只在起 agy 时查。ACP 路径下一个 agy 进程跨多轮常驻，所以还要管运行中才出现的配置。
+实测（API key 模式 + mockgemini，工作区不在 `/tmp` 下：那里的写入在任何模式下都不问）：
+
+- `accept-edits`（Orbit 的 Auto、Accept Edits 都映射到它）下，agent 用 `write_file` 写 `.agents/hooks.json`
+  **不发** `session/request_permission`，直接写入；`default` 下会问。
+- 写进去的 hook 在同一轮里后面的工具调用前不执行，从**下一次** `session/prompt` 起每次工具调用前都执行。
+- settings.json 加 `permissions.ask: ["write_file(<目录>/.agents)"]` 后，`accept-edits` 下同样的写入会发
+  `session/request_permission`，回 `reject_once` 就不写；同样写法的 `deny` 不问直接拒。规则要写目录本身：
+  `write_file(<目录>/.agents/**)` 匹配不上，照样不问就写。
+
+**对策**（`antigravity_acp.go`）：
+
+1. 除 Bypass 外的模式，起 agy 前在 settings.json 里给 §3.5 闸门查的每一级目录（会话目录到仓库根）各写一条
+   `write_file(<目录>/.agents)` 的 ask 规则（`agyACPConfigAskRules`）。这样 agent 写 `.agents/` 下的文件会走
+   `handlePermissionRequest`，Auto 和 Accept Edits 下出 Orbit 审批卡片，由 owner 决定。各模式写的规则相同，
+   模式间切换不重启 agy 也不会留旧规则。
+2. 每次给活着的 agy 发 `session/prompt` 之前（新的一轮、steer、被拒后接着跑的那次）都重跑
+   `guardAntigravityProjectConfig`。查到配置就让这一轮以它的拒绝原文失败，停掉 agy，会话结束，
+   不再发这一轮的 prompt（与无头路径 `agyApprovalGate.check` 的 `breakGate` 一致）。
+   Auto 下不问就跑的 shell 命令写出来的、owner 在卡片上批准写入的，都在这里拦住，agy 来不及加载。
+
+实测脚本、每次运行的 JSON-RPC 记录和 hook 日志：附件 `orbit-attachment:6QGFXC8s1wYOBLwOXGE6H2`；
+用真 agy 走 runner 的回归测试是 `TestAntigravityACPRealAgentsConfigIsAskedAndCaught`。
+
 ---
 
 ## 4. 中断与恢复
