@@ -33,7 +33,7 @@ import {
   type MouseEvent,
   type ReactNode,
 } from 'react';
-import { Link, useNavigate } from 'react-router-dom';
+import { Link, useLocation, useNavigate } from 'react-router-dom';
 import { EngineTile } from '../components/ProviderGallery';
 import { copyText } from '../lib/clipboard';
 import { HOME_FAQ, HOME_ORIGIN, HOME_SEO } from '../lib/homeSeo';
@@ -919,6 +919,7 @@ function MachineInstallBar() {
  */
 export function HomePage() {
   const navigate = useNavigate();
+  const { hash } = useLocation();
   const [scene, setScene] = useState<Scene>('project');
   const SceneView = SCENE_VIEW[scene];
   const current = SCENES.find((s) => s.id === scene)!;
@@ -1230,6 +1231,13 @@ export function HomePage() {
     return () => observer.disconnect();
   }, []);
 
+  useEffect(() => {
+    if (!hash) return;
+    const id = decodeURIComponent(hash.slice(1));
+    if (!id) return;
+    document.getElementById(id)?.scrollIntoView?.({ block: 'start' });
+  }, [hash]);
+
   return (
     <div ref={pageRef} tabIndex={-1} className={motion ? 'home-page home-page--motion' : 'home-page'}>
       <header className={scrolled ? 'home-bar home-bar--scrolled' : 'home-bar'}>
@@ -1240,9 +1248,9 @@ export function HomePage() {
               Orbit
             </Link>
             <div className="home-nav-links">
-              <a href="#pricing">Pricing</a>
-              <Link to="/help">Docs</Link>
               <Link to="/download">Download</Link>
+              <Link to="/help">Docs</Link>
+              <a href="#pricing">Pricing</a>
             </div>
             <div className="home-nav-right">
               <Link className="home-pill" to="/login">
@@ -2189,9 +2197,9 @@ export function HomePage() {
         <footer className="home-footer">
           <span>Orbit</span>
           <nav aria-label="More">
-            <a href="#pricing">Pricing</a>
-            <Link to="/help">Docs</Link>
             <Link to="/download">Download</Link>
+            <Link to="/help">Docs</Link>
+            <a href="#pricing">Pricing</a>
             <Link to="/privacy">Privacy</Link>
           </nav>
         </footer>

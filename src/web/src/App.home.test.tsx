@@ -221,6 +221,21 @@ describe('the root of Orbit\'s hosted service, signed out', () => {
     expect(hrefOf('Download')).toEqual(['/download', '/download']);
     expect(hrefOf('Download apps')).toEqual(['/download']);
     expect(hrefOf('Privacy')).toEqual(['/privacy']);
+    expect(
+      [...container.querySelectorAll('.home-nav-links a')].map((a) => [a.textContent?.trim(), a.getAttribute('href')]),
+    ).toEqual([
+      ['Download', '/download'],
+      ['Docs', '/help'],
+      ['Pricing', '#pricing'],
+    ]);
+    expect(
+      [...container.querySelectorAll('.home-footer nav a')].map((a) => [a.textContent?.trim(), a.getAttribute('href')]),
+    ).toEqual([
+      ['Download', '/download'],
+      ['Docs', '/help'],
+      ['Pricing', '#pricing'],
+      ['Privacy', '/privacy'],
+    ]);
     expect(hrefOf('GitHub')).toEqual([]);
     expect(hrefOf('Changelog')).toEqual([]);
     expect(hrefOf('Self-host')).toEqual([]);
@@ -434,6 +449,32 @@ describe('the root of Orbit\'s hosted service, signed out', () => {
     expect(hrefOf('Request early access')).toEqual(['/login']);
     expect(hrefOf('self-hosting guide')).toEqual([]);
     expect(requests).toEqual([]);
+  });
+
+  it('scrolls #pricing into view when opened via /#pricing from /download', async () => {
+    const scrolledIds: string[] = [];
+    Object.defineProperty(HTMLElement.prototype, 'scrollIntoView', {
+      configurable: true,
+      value(this: HTMLElement) {
+        scrolledIds.push(this.id);
+      },
+    });
+    try {
+      await visit('/download');
+      const pricingLink = [...container.querySelectorAll('.download-nav-links a')].find(
+        (a) => a.textContent?.trim() === 'Pricing',
+      ) as HTMLAnchorElement | undefined;
+      expect(pricingLink).toBeTruthy();
+
+      await act(async () => {
+        pricingLink!.click();
+      });
+
+      expect(window.location.pathname + window.location.hash).toBe('/#pricing');
+      expect(scrolledIds).toContain('pricing');
+    } finally {
+      delete (HTMLElement.prototype as { scrollIntoView?: unknown }).scrollIntoView;
+    }
   });
 
   it('draws one view at a time in its window, the one whose tab was pressed', async () => {
