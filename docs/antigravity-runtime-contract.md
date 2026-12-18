@@ -362,6 +362,8 @@ agy 会加载工作区里的 `.agents/hooks.json` 和 `.agents/mcp_config.json`�
 所以 hook 的 `allow` 不能替 owner 回答 Orbit 的审批，`deny` 只会让能跑的东西变少。`handlePermissionRequest` 没有因为信任改动任何一行，
 Plan 仍然靠它保持只读。这个顺序是 agy 内部的，升级后可能变：`TestAntigravityACPRealTrustedHookCanOnlyBlock`
 用真 agy 跑 default、accept-edits × allow、deny × `run_command` 四格，**每次升级 agy 都要重跑**；`allow` 那一半失败就说明信任变成了绕过卡片的路。
+同一个文件里的 `TestAntigravityACPRealTrustedHookDoesNotLetItsFileBeRewrittenUnasked` 测另一条：Auto 下带着一个只会说 `allow` 的受信 hook，
+agent 用 `write_file` 改写这份受信的 `hooks.json` 仍然要问 owner（§3.6 的 `write_file(<dir>/.agents)` ask 规则），拒绝后文件不变。
 信任一个 hook 仍然等于信任它的代码：它以会话的身份、在每次工具调用前运行。
 
 **钉住程序。** 批准时把每条 hook 命令的第一个词（绝对路径，或按会话的 PATH 找到的裸名字）和命令里其余是已存在普通文件的绝对路径的词
