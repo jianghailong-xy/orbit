@@ -339,6 +339,9 @@ public struct ProjectOpenItemRow: Codable, Equatable, Sendable, Identifiable {
     public let question: CoordinatorQuestion?
     /// The landing candidate a `COORDINATOR_QUESTION` is bound to; nil on every other row and from an older server.
     public let landingApproval: OpenItemLandingApproval?
+    /// The landing candidate a candidate-backed `PROMOTION_APPROVAL` (or a bound question) is about;
+    /// nil on every other row and from an older server.
+    public let landingCandidateId: String?
     /// The request a `START_REQUEST` carries — what the "Start this project?" card is drawn from
     /// (`StartProject.swift`) — and nil for every other kind, for a server that predates start
     /// requests, and for a request this build cannot read.
@@ -413,6 +416,7 @@ public struct ProjectOpenItemRow: Codable, Equatable, Sendable, Identifiable {
                 primaryAction: ProjectOpenItemAction? = nil, handledBy: [OpenItemFixTask]? = nil,
                 question: CoordinatorQuestion? = nil,
                 landingApproval: OpenItemLandingApproval? = nil,
+                landingCandidateId: String? = nil,
                 startRequest: ProjectStartRequest? = nil, doneRequest: DoneRequest? = nil,
                 facts: OpenItemFacts? = nil, handling: OpenItemHandling? = nil,
                 coordinatorUnreachable: Bool = false, handoverNote: String? = nil,
@@ -442,6 +446,7 @@ public struct ProjectOpenItemRow: Codable, Equatable, Sendable, Identifiable {
         self.handledBy = handledBy
         self.question = question
         self.landingApproval = landingApproval
+        self.landingCandidateId = landingCandidateId
         self.startRequest = startRequest
         self.doneRequest = doneRequest
         self.facts = facts
@@ -484,6 +489,7 @@ public struct ProjectOpenItemRow: Codable, Equatable, Sendable, Identifiable {
         handledBy = (try? c.decodeIfPresent([OpenItemFixTask].self, forKey: .handledBy)) ?? nil
         question = try c.decodeIfPresent(CoordinatorQuestion.self, forKey: .question)
         landingApproval = (try? c.decodeIfPresent(OpenItemLandingApproval.self, forKey: .landingApproval)) ?? nil
+        landingCandidateId = (try? c.decodeIfPresent(String.self, forKey: .landingCandidateId)) ?? nil
         // Read with `try?`: a request this build cannot read is an item without one — the card it
         // would have drawn is not drawn — rather than an open-items read that fails to decode.
         startRequest = (try? c.decodeIfPresent(ProjectStartRequest.self,
@@ -743,13 +749,17 @@ public struct ProjectOpenItemsView: Codable, Equatable, Sendable {
     public let latestDoneRequestSuperseded: ProjectDoneRequestSuperseded?
     /// Kept until a newer done request is filed.
     public let latestDoneRequestDecline: ProjectDoneRequestDecline?
+    /// The landing candidate waiting on the owner, or nil: the Brief counts a merge approval's tasks
+    /// from it when its id is the row's `landingCandidateId`. Absent from an older server.
+    public let awaitingLandingCandidate: ProjectLandingCandidate?
 
     public init(needsYou: [ProjectOpenItemRow] = [], withCoordinator: [ProjectOpenItemRow] = [],
                 withWorkSession: [ProjectOpenItemRow] = [],
                 closedQuestions: [ProjectClosedQuestion] = [],
                 startRequest: ProjectOpenItemRow? = nil, doneRequest: ProjectOpenItemRow? = nil,
                 latestDoneRequestSuperseded: ProjectDoneRequestSuperseded? = nil,
-                latestDoneRequestDecline: ProjectDoneRequestDecline? = nil) {
+                latestDoneRequestDecline: ProjectDoneRequestDecline? = nil,
+                awaitingLandingCandidate: ProjectLandingCandidate? = nil) {
         self.needsYou = needsYou
         self.withCoordinator = withCoordinator
         self.withWorkSession = withWorkSession
@@ -758,6 +768,7 @@ public struct ProjectOpenItemsView: Codable, Equatable, Sendable {
         self.latestDoneRequestDecline = latestDoneRequestDecline
         self.doneRequest = doneRequest
         self.latestDoneRequestSuperseded = latestDoneRequestSuperseded
+        self.awaitingLandingCandidate = awaitingLandingCandidate
     }
 
     public init(from decoder: Decoder) throws {
@@ -774,6 +785,8 @@ public struct ProjectOpenItemsView: Codable, Equatable, Sendable {
         latestDoneRequestSuperseded = try c.decodeIfPresent(ProjectDoneRequestSuperseded.self, forKey: .latestDoneRequestSuperseded)
         latestDoneRequestDecline = try c.decodeIfPresent(ProjectDoneRequestDecline.self, forKey: .latestDoneRequestDecline)
         doneRequest = (try? c.decodeIfPresent(ProjectOpenItemRow.self, forKey: .doneRequest)) ?? nil
+        awaitingLandingCandidate = (try? c.decodeIfPresent(ProjectLandingCandidate.self,
+                                                           forKey: .awaitingLandingCandidate)) ?? nil
     }
 }
 

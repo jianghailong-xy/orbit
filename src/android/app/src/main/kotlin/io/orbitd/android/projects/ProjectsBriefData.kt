@@ -2,6 +2,7 @@ package io.orbitd.android.projects
 
 import io.orbitd.android.core.cards.*
 import io.orbitd.android.core.cards.ProjectsBrief.Kind
+import kotlinx.serialization.json.JsonArray
 import kotlinx.serialization.json.JsonObject
 import java.time.Instant
 
@@ -49,6 +50,7 @@ object ProjectsBriefData {
             items += ProjectsBrief.Item(Kind.BLOCKER, blocker.text("id").orEmpty(), blocker.text("escalatedAt") ?: blocker.text("firstSeenAt"),
                 text = blocker.text("requiredAction"), severity = blocker.text("severity"))
         }
+        val candidate = openItems?.obj("awaitingLandingCandidate")
         openItems?.objects("needsYou").orEmpty().forEach { item ->
             val kind = ownerItemKind(item) ?: return@forEach
             val text = when (kind) {
@@ -57,8 +59,12 @@ object ProjectsBriefData {
                 Kind.ESCALATED -> item.text("title")
                 else -> null
             }
+            val candidateId = item.text("landingCandidateId")
+            // A merge approval: the tasks its candidate includes, known only when the served candidate is this one.
+            val taskCount = if (kind == Kind.PROMOTION_APPROVAL && candidateId != null && candidate?.text("id") == candidateId)
+                (candidate["sourceTaskIds"] as? JsonArray)?.size else null
             items += ProjectsBrief.Item(kind, item.text("itemId").orEmpty(), item.text("waitingSince"), text = text,
-                landingCandidateId = item.text("landingCandidateId"), promotionId = item.text("promotionId"))
+                taskCount = taskCount, landingCandidateId = candidateId, promotionId = item.text("promotionId"))
         }
         openItems?.obj("startRequest")?.let { start ->
             // The tasks its plan files: a project not started yet holds only those.
