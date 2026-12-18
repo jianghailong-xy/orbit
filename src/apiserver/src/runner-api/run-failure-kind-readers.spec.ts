@@ -109,10 +109,12 @@ test('route history: a usage-limit marker past character 40 still marks the run 
 
 test('notCountedSql is runNotCounted for a failed run: every exempt kind, the legacy markers, and what health acted on', () => {
   const sql = notCountedSql('s');
-  // Only a failed run is asked, as readRunHistory asks; then the two kinds with legacy markers, the other exempt
-  // kinds by the column alone, and account health's own mark. No part is NULL for a run with no kind.
-  assert.match(sql.sql, /^\(\(s\."finished_at" IS NOT NULL AND s\."end_reason" IS NULL AND s\."last_turn_outcome" IS NOT DISTINCT FROM 'FAILED'\) AND \(/);
-  assert.match(sql.sql, / OR \(s\.failure_kind IS NOT NULL AND s\.failure_kind IN \(\?,\?,\?,\?\)\) OR s\.account_health_effect IS NOT NULL\)\)$/);
+  // A check that could not run first, whatever the run's state (check_unavailable is NOT NULL). Otherwise only a
+  // failed run is asked, as readRunHistory asks; then the two kinds with legacy markers, the other exempt kinds by the
+  // column alone, and account health's own mark. No part is NULL for a run with no kind.
+  assert.match(sql.sql, /^\(s\.check_unavailable OR \(\(s\."finished_at" IS NOT NULL AND s\."end_reason" IS NULL AND s\."last_turn_outcome" IS NOT DISTINCT FROM 'FAILED'\) AND \(/);
+  assert.match(sql.sql, / OR \(s\.failure_kind IS NOT NULL AND s\.failure_kind IN \(\?,\?,\?,\?\)\) OR s\.account_health_effect IS NOT NULL\)\)\)$/);
+  assert.equal(runNotCounted({ checkUnavailable: true, failureKind: null, error: null, accountHealthEffect: null }), 'check');
   const kinds = sql.values.filter((value) => (NOT_COUNTED_KINDS as string[]).includes(value as string));
   assert.deepEqual([...kinds].sort(), [...NOT_COUNTED_KINDS].sort(), 'each kind runNotCounted exempts, once');
   assert.deepEqual(sql.values.filter((value) => String(value).startsWith('%')), [
