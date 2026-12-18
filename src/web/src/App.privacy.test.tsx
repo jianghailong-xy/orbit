@@ -203,8 +203,9 @@ describe('the privacy policy at /privacy', () => {
       [...container.querySelectorAll('.privacy-nav a')].map((a) => [a.textContent?.trim(), a.getAttribute('href')]),
     ).toEqual([
       ['Orbit', '/'],
-      ['Docs', '/help'],
       ['Download', '/download'],
+      ['Docs', '/help'],
+      ['Pricing', '/#pricing'],
       ['Sign in', '/login'],
       ['Get started', '/login'],
     ]);
@@ -212,8 +213,9 @@ describe('the privacy policy at /privacy', () => {
     expect(
       [...container.querySelectorAll('.privacy-footer a')].map((a) => [a.textContent?.trim(), a.getAttribute('href')]),
     ).toEqual([
-      ['Docs', '/help'],
       ['Download', '/download'],
+      ['Docs', '/help'],
+      ['Pricing', '/#pricing'],
       ['Privacy', '/privacy'],
     ]);
   });
@@ -261,6 +263,13 @@ describe('the privacy policy at /privacy', () => {
 describe('the login page', () => {
   it('links the policy at its foot, and the link opens it', async () => {
     await visit('/login');
+    expect(
+      [...container.querySelectorAll('.login-nav-links a')].map((a) => [a.textContent?.trim(), a.getAttribute('href')]),
+    ).toEqual([
+      ['Download', '/download'],
+      ['Docs', '/help'],
+      ['Pricing', '/#pricing'],
+    ]);
     const link = [...container.querySelectorAll('a')].find((a) => a.textContent === 'Privacy');
     expect(link, 'the Privacy link').toBeTruthy();
     expect(link!.getAttribute('href')).toBe('/privacy');

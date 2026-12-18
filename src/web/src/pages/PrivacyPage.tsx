@@ -49,8 +49,9 @@ export function PrivacyPage() {
               Orbit
             </Link>
             <div className="privacy-nav-links">
-              <Link to="/help">Docs</Link>
               <Link to="/download">Download</Link>
+              <Link to="/help">Docs</Link>
+              <Link to="/#pricing">Pricing</Link>
             </div>
             <div className="privacy-nav-right">
               {authed ? (
@@ -145,8 +146,9 @@ export function PrivacyPage() {
         <footer className="privacy-footer">
           <span>Orbit</span>
           <nav aria-label="More">
-            <Link to="/help">Docs</Link>
             <Link to="/download">Download</Link>
+            <Link to="/help">Docs</Link>
+            <Link to="/#pricing">Pricing</Link>
             <Link to="/privacy" aria-current="page">
               Privacy
             </Link>
