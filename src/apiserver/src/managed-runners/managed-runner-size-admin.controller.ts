@@ -130,14 +130,15 @@ export class ManagedRunnerSizeAdminController {
       // One holding no storage yet has its volume made at its size when it is admitted.
       const held = readReservation(before.reservation);
       const volume = held?.storage ? runnerVolumeBytes(profile, data) : 0;
-      const growth = held?.storage ? await growStorageShare(tx, held, volume, now) : null;
-      if (growth && 'refused' in growth) {
+      const asked = held?.storage ? await growStorageShare(tx, held, volume, now) : null;
+      if (asked && 'refused' in asked) {
         throw new ConflictException(
-          `There is no room in the storage pool to grow this Cloud Runner's data volume from ${storageText(growth.refused.from)} to `
+          `There is no room in the storage pool to grow this Cloud Runner's data volume from ${storageText(asked.refused.from)} to `
             + `${storageText(volume)}, which a size of ${size ? coresText(size.cpuMillis) : 'the default'} needs, so its size was not changed. `
             + 'Choose a size with fewer cores, or have an operator add room to the pool.',
         );
       }
+      const growth = asked && 'grown' in asked ? asked : null;
       // A predicate write of its own columns; the revision still moves, so a manager acting on what it read before is
       // told the row changed.
       const { count } = await tx.managedRunner.updateMany({
