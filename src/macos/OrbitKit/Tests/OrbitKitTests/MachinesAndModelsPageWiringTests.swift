@@ -116,16 +116,16 @@ final class MachinesAndModelsPageWiringTests: XCTestCase {
         }
     }
 
-    /// A DeepSeek key's row ends with its account's balance and, where the page is a stack's (iOS), opens
-    /// the key's page — from Settings' stack and from the Machines & models section's own — as the row of
-    /// Settings → Providers did before the two pages became one (936ebbd3c).
+    /// A DeepSeek key's row ends with its account's balance and, where the page is a stack's (iOS), every key's
+    /// row opens the key's page — from Settings' stack and from the Machines & models section's own — as the
+    /// row of Settings → Providers did before the two pages became one (936ebbd3c). A Cursor key's page is its
+    /// own, with its last check (board iOS 4 ①); any other key's has Edit key, where a key with no model says
+    /// so (docs/mocks/provider-key-no-models ⑤).
     func testADeepSeekKeysRowEndsWithItsBalanceAndOpensItsPage() throws {
         let sections = code(try appSource(Self.sectionsFile))
         let keys = try slice(sections, from: "struct MachinesAndModelsKeysSection: View {", to: "\n}\n")
         for piece in ["var balances: [String: ProviderBalanceReading] = [:]",
-                      "if let id = Self.pageID(key, mine: keys) {",
-                      // …as a Cursor key's opens its own, with its last check (board iOS 4 ①).
-                      "DeepSeekBalance.key(for: key, mine: mine)?.providerID ?? (CursorRuntime.isKey(key) ? key.providerID : nil)",
+                      "if let id = key.providerID {",
                       "Button { open(.providerDetail(providerID: id)) } label: {",
                       "} else if let balance, let value = DeepSeekBalance.rowValue(DeepSeekBalance.state(balance)) {"] {
             XCTAssertTrue(keys.contains(piece), "the API keys section lost `\(piece)`")

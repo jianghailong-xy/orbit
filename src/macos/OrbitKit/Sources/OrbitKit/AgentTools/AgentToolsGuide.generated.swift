@@ -857,6 +857,7 @@ let agentToolsGuideJSON = #"""
         "provider_create",
         "provider_delete",
         "provider_list",
+        "provider_test",
         "provider_update"
       ]
     },
@@ -1139,7 +1140,7 @@ let agentToolsGuideJSON = #"""
     {
       "mode": "auto",
       "label": "Auto",
-      "orbit": "Orbit's calls run, and a write that needs your card still asks; on Codex a destructive call goes to Codex's own review first. Background jobs start without asking, except on Pi, where a routine background job starts unasked and any other asks first."
+      "orbit": "Orbit's calls run, and a write that needs your card still asks; on Codex a destructive call goes to Codex's own review first. Background jobs start without asking."
     },
     {
       "mode": "bypassPermissions",

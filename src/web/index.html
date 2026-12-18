@@ -85,6 +85,10 @@
         font-size: 13px;
         color: #8f959e;
       }
+      /* The public pages load no workspace: theme-boot.js marks them, and the splash keeps only the logo. */
+      html[data-boot='public'] #boot .boot-progress {
+        display: none;
+      }
       /* Boot splash renders before index.css loads, so its dark variant lives
          here, keyed off the data-theme set by the script above. */
       html[data-theme='dark'] #boot {

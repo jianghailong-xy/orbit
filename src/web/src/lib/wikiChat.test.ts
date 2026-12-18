@@ -171,6 +171,23 @@ describe('where a chat runs (design §5.1)', () => {
     });
   });
 
+  it('starts on the account’s default workspace when it is one of the choices, over the remembered one', () => {
+    const remembered = { ...mac, eligible: true };
+    expect(wikiChatRunsIn({ workspace: remembered, choices: [develop, mac] }, null, 'w1')).toEqual({
+      kind: 'chosen', workspace: develop, remembered: false, choices: [develop, mac],
+    });
+    expect(wikiChatRunsIn({ workspace: null, choices: [develop, mac] }, null, 'w1')).toEqual({
+      kind: 'chosen', workspace: develop, remembered: false, choices: [develop, mac],
+    });
+    expect(wikiChatRunsIn({ workspace: remembered, choices: [develop, mac] }, 'w2', 'w1'), 'the owner’s pick wins').toEqual({
+      kind: 'chosen', workspace: mac, remembered: true, choices: [develop, mac],
+    });
+    expect(wikiChatRunsIn({ workspace: remembered, choices: [develop, mac] }, null, 'elsewhere'), 'a default that may not run chats').toEqual({
+      kind: 'chosen', workspace: mac, remembered: true, choices: [develop, mac],
+    });
+    expect(wikiChatRunsIn({ workspace: null, choices: [develop, mac] }, null, 'elsewhere')).toEqual({ kind: 'choose', choices: [develop, mac], again: false });
+  });
+
   it('is chosen again when the remembered one no longer qualifies', () => {
     expect(wikiChatRunsIn({ workspace: { ...mac, eligible: false }, choices: [develop] }, null)).toEqual({ kind: 'choose', choices: [develop], again: true });
   });

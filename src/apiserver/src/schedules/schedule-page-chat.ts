@@ -1,3 +1,4 @@
+import type { TurnSenderClient } from '../sessions/turn-sender-client';
 import { randomUUID } from 'node:crypto';
 
 import { BadRequestException, Injectable } from '@nestjs/common';
@@ -65,18 +66,19 @@ export class SchedulePageChats {
    * (another device or tab opened it meanwhile), says the words there and answers it with `created: false`. The
    * workspace is read under this owner by `SessionsService.create`, which refuses one that is not theirs.
    */
-  async open(user: AuthUser, workspaceId: string, text: string): Promise<SchedulePageChatOpenAnswer> {
+  async open(user: AuthUser, workspaceId: string, text: string, senderClient?: TurnSenderClient): Promise<SchedulePageChatOpenAnswer> {
     const words = text.trim();
     if (words === '') throw new BadRequestException("text is the person's first message, and it has to say something");
     const open = await openPageChat(this.prisma, user.userId, workspaceId);
     if (open) {
-      await this.sessions.createTurn(user.userId, open, { clientTurnId: randomUUID(), content: words }, { translate: true });
+      // The person's message, from the app it came from: it goes first in the runner's queue (personWaitingSql).
+      await this.sessions.createTurn(user.userId, open, { clientTurnId: randomUUID(), content: words }, { translate: true, senderClient });
       return { sessionId: open, created: false };
     }
     const session = await this.sessions.create(
       user.userId,
       { workspaceId, prompt: words },
-      { credential: user.credential, scheduleChat: true, translate: true },
+      { credential: user.credential, scheduleChat: true, translate: true, openingSenderClient: senderClient },
     );
     return { sessionId: (session as { id: string }).id, created: true };
   }

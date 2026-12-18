@@ -608,7 +608,7 @@ struct ProjectNotDoneCard: View {
     }
 }
 
-// MARK: - the project page's two rows
+// MARK: - the project page's row
 
 /// The coordinator's request in the project page's Open items: Ready to close, the card's question,
 /// who asked and how many gaps it could not prove, and Review — which opens the same card.
@@ -648,36 +648,6 @@ struct ProjectDoneRequestRow: View {
         .padding(.vertical, 2)
         .contentShape(Rectangle())
         .onTapGesture { if !busy { onReview() } }
-    }
-}
-
-/// The owner's own Record as done… — nobody asked, so it is a grey hint (dot and title alike, as the
-/// browser's `is-hint` row draws it), counted with nothing that needs the owner, and it opens the
-/// same card over the page with the facts Orbit fills in.
-struct ProjectOwnDoneRow: View {
-    var busy = false
-    let onRecord: () -> Void
-
-    var body: some View {
-        Button(action: onRecord) {
-            HStack(alignment: .center, spacing: 10) {
-                Circle().fill(Color.secondary.opacity(0.45)).frame(width: 8, height: 8)
-                VStack(alignment: .leading, spacing: 2) {
-                    Text(ProjectDone.recordAsDoneRow)
-                        .font(.orbitSubtext.weight(.semibold))
-                        .foregroundStyle(.secondary)
-                    Text(ProjectDone.notAskedYet).font(.orbitLabel).foregroundStyle(.secondary)
-                }
-                Spacer(minLength: 6)
-                Image(systemName: "chevron.forward")
-                    .font(.orbitMeta.weight(.semibold))
-                    .foregroundStyle(.tertiary)
-            }
-            .padding(.vertical, 2)
-            .contentShape(Rectangle())
-        }
-        .buttonStyle(.plain)
-        .disabled(busy)
     }
 }
 

@@ -451,7 +451,8 @@ test('T3 quota gate: a run on a key is neither held by the runner report nor bli
 });
 
 test('T3 providers: /providers, /providers/mine and /runner/providers carry the engines each key runs on', async () => {
-  const rows = [deepSeek('deepseek'), subscription(), gemini()];
+  // A key that offers no model is no provider to dispatch with (ownsNoModels): this one names one.
+  const rows = [deepSeek('deepseek', { models: [{ value: 'deepseek-v4-pro', label: 'DeepSeek V4 Pro' }] }), subscription(), gemini()];
   const prisma = {
     user: { findUnique: async () => ({ role: 'USER' }) },
     modelProvider: { findMany: async () => rows },

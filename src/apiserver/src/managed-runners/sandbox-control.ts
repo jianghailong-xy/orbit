@@ -36,7 +36,7 @@ import {
   runnerSandboxStateWhere,
 } from './sandbox-runner-page';
 import { queuedReceiptMessage } from './sandbox-queue';
-import { sandboxUsage, type SandboxUsage } from './sandbox-usage';
+import { sandboxMonthUsageByAccount, sandboxUsage, type SandboxUsage } from './sandbox-usage';
 import { SANDBOX_RUNTIME, type SandboxRuntime } from './sandbox-worker';
 
 /**
@@ -181,6 +181,12 @@ export interface SandboxView {
   /** While QUEUED (§16.5): its place in the order of asking, and when it last joined the queue. */
   queuePosition: number | null;
   queuedAt: string | null;
+  /** When its latest run started (a wake starts a new one); null until it has run. */
+  runStartedAt: string | null;
+  /** When it last stopped; null while it runs or wakes, and on one that never stopped. */
+  stoppedAt: string | null;
+  /** When it was asked for: the create call, or the latest wake call. */
+  requestedAt: string;
   /** On a create or a wake queued at the call, or a stop that cancelled a pre-run sandbox: the sentence that says so. */
   message?: string;
   /** Present when tagged for a `SANDBOX_SMOKE` `ProjectLandingPlanStep` (Agent-First Landing §6.4). */
@@ -212,6 +218,9 @@ export function sandboxView(row: ManagedSandbox, queuePosition: number | null = 
     createdAt: row.createdAt.toISOString(),
     queuePosition: queued ? queuePosition : null,
     queuedAt: queued ? row.queuedAt?.toISOString() ?? null : null,
+    runStartedAt: row.runStartedAt?.toISOString() ?? null,
+    stoppedAt: row.stoppedAt?.toISOString() ?? null,
+    requestedAt: row.requestedAt.toISOString(),
     ...(landingStepId ? { landingStepId } : {}),
   };
 }
@@ -787,6 +796,17 @@ export class SandboxControl {
       select: { sandboxId: true, cpu: true, startedAt: true, endedAt: true },
     });
     return sandboxUsage(runs, now);
+  }
+
+  /** Admin → Users: every account's core-hours this UTC month, from the runs that overlap it (§9, sandbox-usage.ts). */
+  async monthUsageByAccount(now = new Date()) {
+    const lifecycle = this.lifecycle();
+    const monthStart = new Date(Date.UTC(now.getUTCFullYear(), now.getUTCMonth(), 1));
+    const runs = await this.prisma.managedSandboxRun.findMany({
+      where: { sandbox: { deploymentId: lifecycle.deploymentId }, OR: [{ endedAt: null }, { endedAt: { gt: monthStart } }] },
+      select: { sandboxId: true, cpu: true, startedAt: true, endedAt: true, sandbox: { select: { accountId: true } } },
+    });
+    return sandboxMonthUsageByAccount(runs.map(({ sandbox, ...run }) => ({ ...run, accountId: sandbox.accountId })), now);
   }
 
   /**
