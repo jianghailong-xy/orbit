@@ -258,6 +258,12 @@
 .guide-card-text:hover { color: var(--text-1); }
 .guide-card-primary { border: none; background: var(--brand); color: #fff; }
 .guide-card-primary:disabled, .guide-card-text:disabled { opacity: 0.5; cursor: default; }
+.guide-card-tag { color: var(--text-3); font-size: 11px; font-weight: 400; }
+.guide-card-value { color: var(--text-2); }
+.guide-card-quote { border-left: 2px solid var(--border-subtle); padding-left: 8px; white-space: pre-wrap; max-height: 96px; overflow: auto; }
+.guide-card-link { border: none; background: none; padding: 0; color: var(--brand); font-size: 12px; cursor: pointer; text-decoration: none; }
+.guide-card-link:disabled { opacity: 0.5; cursor: default; }
+.guide-command { margin: 0; padding: 8px 10px; border-radius: 6px; background: var(--bg-subtle, rgba(0, 0, 0, 0.03)); color: var(--text-1); font-family: var(--font-mono, ui-monospace, SFMono-Regular, Menlo, monospace); font-size: 12px; white-space: pre-wrap; overflow-wrap: anywhere; }
 .guide-check-items { display: flex; flex-direction: column; }
 .guide-check-item { display: flex; align-items: flex-start; gap: 10px; padding: 6px 0; cursor: pointer; }
 .guide-check-item + .guide-check-item, .guide-check-result + .guide-check-result { border-top: 1px solid var(--border-subtle); }

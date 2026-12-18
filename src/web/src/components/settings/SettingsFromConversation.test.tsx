@@ -249,6 +249,16 @@ describe('a Settings row changed from a conversation', () => {
     expect(row('translationEnabled')!.querySelector('.settings-row-changed')).not.toBeNull();
   });
 
+  it("a row changed from one of the guide's cards names the guide, links its Ask, and Undo is the same save", async () => {
+    me = { ...me, changedByGuide: { recaps: { askId: 'ask1', at: new Date(NOW - 2 * 60_000).toISOString(), from: true } } };
+    await visit('/settings/general');
+    const line = row('recaps')!.querySelector('.settings-row-changed')!;
+    expect(words(line)).toBe('Turned off from the guide · 2m ago · Undo');
+    expect(line.querySelector('a')!.getAttribute('href')).toBe('/help/questions/ask1');
+    await click([...line.querySelectorAll('button')].find((b) => b.textContent === 'Undo'));
+    expect(writes).toEqual([{ path: '/users/me/preferences', method: 'PATCH', body: { recaps: true } }]);
+  });
+
   it('opening the conversation from the line goes to its session', async () => {
     await visit('/settings/general');
     await click(row('translationEnabled')!.querySelector('.settings-row-changed a'));

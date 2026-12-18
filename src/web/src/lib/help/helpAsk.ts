@@ -1,6 +1,6 @@
 import { queryOptions } from '@tanstack/react-query';
 import type {
-  GuideCard, GuideCheck, GuideCheckCollectBody, GuideProbeFacts, HelpArticleMeta, HelpAskConversation, HelpAskCreateBody, HelpAskList, HelpAskMessage,
+  GuideActionCard, GuideCard, GuideCheck, GuideCheckCollectBody, GuideProbeFacts, HelpArticleMeta, HelpAskConversation, HelpAskCreateBody, HelpAskList, HelpAskMessage,
   HelpAskPage,
 } from '@orbit/shared';
 import { api } from '../../api';
@@ -52,6 +52,16 @@ export const sendGuideChecks = (askId: string, checkId: string) =>
 /** POST /api/help/ask/:id/checks/:checkId/discard: Discard; what was collected is deleted. */
 export const discardGuideChecks = (askId: string, checkId: string) =>
   api<GuideCheck>(`/help/ask/${askId}/checks/${checkId}/discard`, { method: 'POST' });
+
+// ── action cards (docs/mocks/guide-in-ask board 02 ①) ──────────────────────────────────────────────────────────
+
+/** POST /api/help/ask/:id/actions/:actionId/approve: the owner's approval, which carries the card out. Answers the Ask. */
+export const approveGuideAction = (askId: string, actionId: string) =>
+  api<HelpAskConversation>(`/help/ask/${askId}/actions/${actionId}/approve`, { method: 'POST' });
+
+/** POST /api/help/ask/:id/actions/:actionId/dismiss: the owner's no; nothing is carried out. Answers the Ask. */
+export const dismissGuideAction = (askId: string, actionId: string) =>
+  api<HelpAskConversation>(`/help/ask/${askId}/actions/${actionId}/dismiss`, { method: 'POST' });
 
 /** A fact's name as words: `signedIn` reads "signed in". */
 const factName = (key: string) => key.replace(/([a-z0-9])([A-Z])/gu, '$1 $2').toLowerCase();
@@ -237,6 +247,13 @@ export function askExchanges(messages: readonly HelpAskMessage[]): AskExchange[]
     current.card = m.card ?? null;
   });
   return out;
+}
+
+/** The card an answer proposed that waits for, or had, the owner's decision: the one its `card` names. */
+export function actionUnder(actions: readonly GuideActionCard[], exchange: AskExchange): GuideActionCard | null {
+  const card = exchange.card;
+  if (!card || !('actionId' in card)) return null;
+  return actions.find((action) => action.id === card.actionId) ?? null;
 }
 
 /**

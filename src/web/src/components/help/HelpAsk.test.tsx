@@ -4,7 +4,7 @@ import { createRoot, type Root } from 'react-dom/client';
 import { QueryClient, QueryClientProvider } from '@tanstack/react-query';
 import { MemoryRouter, Route, Routes, useLocation } from 'react-router-dom';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
-import type { GuideCheck, GuideCheckOffer, HelpAskConversation, HelpAskMessage, HelpAskStuck, HelpArticleMeta, HelpIndex } from '@orbit/shared';
+import type { GuideActionCard, GuideCheck, GuideCheckOffer, HelpAskConversation, HelpAskMessage, HelpAskStuck, HelpArticleMeta, HelpIndex } from '@orbit/shared';
 import { HelpDrawerProvider, useHelpDrawer } from '../../lib/helpDrawer';
 import { GuideProvider, useGuide, type GuideAt } from '../../lib/guide';
 import { HELP_ERROR_ATTR } from '../../lib/help/drawerArticles';
@@ -543,5 +543,122 @@ describe('machine checks (guide-in-ask board 02 ③)', () => {
     expect(posts).toEqual([{ url: '/api/help/ask/s-ask/checks/c-1/discard', body: undefined }]);
     expect(pane().querySelector('[data-guide-check-state]')).toBeNull();
     expect(card()).not.toBeNull();
+  });
+});
+
+describe('action cards (guide-in-ask board 02 ①)', () => {
+  const SETTING: GuideActionCard = {
+    id: 'a-1', kind: 'change-setting', state: 'pending', title: 'Change a setting',
+    reason: "your account can't use Opus 5.5 right now, so new sessions fail at start.", decidedAt: null,
+    setting: { key: 'modelRouting', title: 'Model routing', path: '/settings/model-routing', link: 'orbit-settings:modelRouting', from: true, to: false },
+  };
+  const RESEND: GuideActionCard = {
+    id: 'a-2', kind: 'resend-message', state: 'pending', title: 'Re-send the last message', reason: '', decidedAt: null,
+    resend: { sessionId: 's-run', sessionTitle: 'Fix the login redirect', text: 'Fix the login redirect on the account page and run the tests.' },
+  };
+  /** An Ask whose answer proposed `action`, as the server reads it back. */
+  const proposed = (action: GuideActionCard) => {
+    ask([
+      said('user', "Why won't new sessions start?"),
+      { ...said('assistant', 'Your last 3 sessions stopped at their first turn.'), card: { kind: action.kind, actionId: action.id } },
+    ]);
+    conversation = { ...conversation, actions: [action] };
+  };
+  const card = () => pane().querySelector<HTMLElement>('[data-guide-action]');
+  /** The decision door answers with the Ask, its card decided. */
+  const decides = (what: 'approve' | 'dismiss', action: GuideActionCard, state: GuideActionCard['state']) => {
+    doors = (url, init) => {
+      if (url === '/api/users/me/preferences' && init?.method === 'PATCH') {
+        return [200, { id: 'u1', email: 'ada@example.com', name: 'Ada', createdAt: '', role: 'MEMBER', preferences: JSON.parse(String(init.body)) }];
+      }
+      if (url !== `/api/help/ask/s-ask/actions/${action.id}/${what}` || init?.method !== 'POST') return null;
+      conversation = { ...conversation, actions: [{ ...action, state, decidedAt: '2026-11-26T14:06:00.000Z' }] };
+      return [200, conversation];
+    };
+  };
+
+  it("a setting card is the server's words with the guide's reason apart, and changes nothing until Approve", async () => {
+    proposed(SETTING);
+    decides('approve', SETTING, 'approved');
+    await mount('/', { askSession: 's-ask' });
+    expect(card()!.dataset.guideActionState).toBe('pending');
+    expect(card()!.querySelector('.guide-card-head')!.textContent).toBe('Change a settingProposed by the guide');
+    expect(card()!.querySelector('.guide-card-title')!.textContent).toBe('Model routing On → Off');
+    expect(card()!.textContent).toContain("The guide's reason: your account can't use Opus 5.5 right now, so new sessions fail at start.");
+    expect(posts).toEqual([]);
+
+    await click(button('Approve')!);
+    expect(posts).toEqual([{ url: '/api/help/ask/s-ask/actions/a-1/approve', body: undefined }]);
+    expect(card()!.dataset.guideActionState).toBe('approved');
+    expect(card()!.querySelector('.guide-card-head')!.textContent).toBe('✓ Changed');
+    expect(card()!.querySelector('.guide-card-title')!.textContent).toBe('Model routing Off');
+    expect(card()!.textContent).toContain('Approved by you');
+    expect(card()!.querySelector('a')!.textContent).toBe('Open in Settings');
+    expect(button('Approve')).toBeUndefined();
+
+    // Undo is the owner's own save of the value the card replaced.
+    const saves: unknown[] = [];
+    const answer = doors;
+    doors = (url, init) => {
+      if (url === '/api/users/me/preferences') saves.push(JSON.parse(String(init?.body)));
+      return answer(url, init);
+    };
+    await click(button('Undo')!);
+    expect(saves).toEqual([{ modelRouting: true }]);
+    expect(card()!.textContent).toContain('Undone');
+  });
+
+  it('Dismiss declines the card, and it says nothing was changed', async () => {
+    proposed(SETTING);
+    decides('dismiss', SETTING, 'dismissed');
+    await mount('/', { askSession: 's-ask' });
+    await click(button('Dismiss')!);
+    expect(posts).toEqual([{ url: '/api/help/ask/s-ask/actions/a-1/dismiss', body: undefined }]);
+    expect(card()!.textContent).toContain('Dismissed. Nothing was changed.');
+    expect(button('Approve')).toBeUndefined();
+  });
+
+  it('a card whose setting moved offers nothing to approve', async () => {
+    proposed({ ...SETTING, state: 'stale' });
+    await mount('/', { askSession: 's-ask' });
+    expect(card()!.textContent).toContain('This setting changed since it was proposed. Nothing was changed.');
+    expect(button('Approve')).toBeUndefined();
+    expect(button('Dismiss')).toBeUndefined();
+  });
+
+  it('a re-send card names the session and the message, and sends only on Re-send', async () => {
+    proposed(RESEND);
+    decides('approve', RESEND, 'approved');
+    await mount('/', { askSession: 's-ask' });
+    expect(card()!.querySelector('.guide-card-head')!.textContent).toBe('Re-send the last messageProposed by the guide');
+    expect(card()!.querySelector('.guide-card-title')!.textContent).toBe('Fix the login redirect');
+    expect(card()!.querySelector('.guide-card-quote')!.textContent).toBe('Fix the login redirect on the account page and run the tests.');
+    expect(card()!.textContent).not.toContain("The guide's reason");
+    expect(posts).toEqual([]);
+    await click(button('Re-send')!);
+    expect(posts).toEqual([{ url: '/api/help/ask/s-ask/actions/a-2/approve', body: undefined }]);
+    expect(card()!.querySelector('.guide-card-head')!.textContent).toBe('✓ Sent again');
+    expect(button('Undo')).toBeUndefined();
+  });
+
+  it('a command card copies its command and asks the server nothing', async () => {
+    ask([
+      said('user', 'Codex is signed out on build-box.'),
+      {
+        ...said('assistant', 'Sign Codex in again on the machine.'),
+        card: { kind: 'copy-command' as const, title: 'Sign Codex in again on build-box', command: 'codex login --device-auth', note: 'Run it in a terminal on build-box. Nothing is changed from here.' },
+      },
+    ]);
+    const copied: string[] = [];
+    vi.stubGlobal('navigator', { ...navigator, clipboard: { writeText: async (text: string) => void copied.push(text) } });
+    await mount('/', { askSession: 's-ask' });
+    const command = pane().querySelector<HTMLElement>('[data-guide-card="copy-command"]')!;
+    expect(command.querySelector('.guide-card-head')!.textContent).toBe('Sign Codex in again on build-box');
+    expect(command.querySelector('.guide-command')!.textContent).toBe('codex login --device-auth');
+    expect(command.textContent).toContain('Run it in a terminal on build-box. Nothing is changed from here.');
+    await click(button('Copy command')!);
+    expect(copied).toEqual(['codex login --device-auth']);
+    expect(button('Copied')).toBeDefined();
+    expect(posts).toEqual([]);
   });
 });
