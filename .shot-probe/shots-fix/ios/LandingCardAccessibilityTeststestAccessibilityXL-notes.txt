@@ -1,0 +1,13 @@
+ios-ax-xl-title: in view after 0 move(s) at (73.0, 239.66666666666663, 114.33333333333334, 86.0)
+ios-ax-xl: card exists=false frame=none
+ios-ax-xl: outer card exists=true frame=(16.0, 227.66666666666663, 370.0, 1423.0)
+ios-ax-xl: title frame=(73.0, 239.66666666666663, 114.33333333333334, 86.0)
+ios-ax-xl-approve: in view after 7 move(s) at (28.0, 675.6666666666666, 346.0, 53.0)
+ios-ax-xl: screen (0.0, 0.0, 402.0, 874.0) width=402.0
+ios-ax-xl: card frame=none
+ios-ax-xl: outer card frame=(16.0, -682.3333333333334, 370.0, 1423.0)
+ios-ax-xl: seal exists=true label=4 checks done on tree 4fa1906 frame=(43.0, 567.0, 318.66668701171875, 39.66668701171875)
+ios-ax-xl: decline exists=true hittable=true label=Decline… frame=(28.0, 614.6666666666666, 346.0, 53.0)
+ios-ax-xl: approve exists=true hittable=true label=Merge into main frame=(28.0, 675.6666666666666, 346.0, 53.0)
+ios-ax-xl: Decline label 'Decline…'
+ios-ax-xl: Merge label 'Merge into main'

@@ -1,0 +1,201 @@
+Attributes: Application, 0x102a5bc00, pid: 79979, label: 'LandingSessionProbe'
+Element subtree:
+ →Application, 0x102a5bc00, pid: 79979, label: 'LandingSessionProbe'
+    Window (Main), 0x112470f00, {{0.0, 0.0}, {402.0, 874.0}}
+      Other, 0x1124726c0, {{0.0, 0.0}, {402.0, 874.0}}
+        Other, 0x112471180, {{0.0, 0.0}, {402.0, 874.0}}
+          Other, 0x1124712c0, {{0.0, 0.0}, {402.0, 874.0}}
+            Other, 0x112471400, {{0.0, 0.0}, {402.0, 874.0}}
+              CollectionView, 0x112471540, {{0.0, 0.0}, {305.5, 874.0}}
+                Other, 0x112471680, {{0.0, -1620.0}, {305.7, 3846.7}}
+                Cell, 0x1124717c0, {{0.0, 128.0}, {305.3, 44.3}}
+                  Other, 0x112471900, {{0.0, 128.0}, {305.3, 44.3}}
+                    Other, 0x112471a40, {{0.0, 128.0}, {305.3, 44.3}}
+                      Other, 0x112471b80, {{0.0, 128.0}, {305.3, 44.3}}
+                  Other, 0x112471cc0, {{0.0, 128.0}, {305.3, 44.3}}
+                    Other, 0x112471e00, {{0.0, 128.0}, {305.3, 44.3}}
+                      Other, 0x112471f40, {{0.0, 128.0}, {305.3, 44.3}}
+                        Button, 0x112472080, {{0.0, 128.0}, {305.3, 44.3}}, label: 'Projects'
+                          Image, 0x1124721c0, {{26.3, 142.3}, {15.3, 15.3}}, identifier: 'square.grid.2x2', label: 'Grid View'
+                          StaticText, 0x112472300, {{58.0, 140.0}, {62.3, 20.3}}, label: 'Projects'
+                Cell, 0x112472440, {{0.0, 172.3}, {305.3, 44.3}}
+                  Other, 0x11242c000, {{0.0, 172.3}, {305.3, 44.3}}
+                    Other, 0x11242c140, {{0.0, 172.3}, {305.3, 44.3}}
+                      Other, 0x11242c280, {{0.0, 172.3}, {305.3, 44.3}}
+                  Other, 0x11242c3c0, {{0.0, 172.3}, {305.3, 44.3}}
+                    Other, 0x11242c500, {{0.0, 172.3}, {305.3, 44.3}}
+                      Other, 0x11242c640, {{0.0, 172.3}, {305.3, 44.3}}
+                        Button, 0x11242c780, {{0.0, 172.3}, {305.3, 44.3}}, label: 'Tasks'
+                          Image, 0x11242c8c0, {{24.7, 186.0}, {18.7, 17.0}}, identifier: 'checklist', label: 'checklist'
+                          StaticText, 0x11242ca00, {{58.0, 184.3}, {43.0, 20.3}}, label: 'Tasks'
+                Cell, 0x11242cb40, {{0.0, 216.7}, {305.3, 44.3}}
+                  Other, 0x11242cc80, {{0.0, 216.7}, {305.3, 44.3}}
+                    Other, 0x11242cdc0, {{0.0, 216.7}, {305.3, 44.3}}
+                      Other, 0x11242cf00, {{0.0, 216.7}, {305.3, 44.3}}
+                  Other, 0x11242d040, {{0.0, 216.7}, {305.3, 44.3}}
+                    Other, 0x11242d180, {{0.0, 216.7}, {305.3, 44.3}}
+                      Other, 0x11242d2c0, {{0.0, 216.7}, {305.3, 44.3}}
+                        Button, 0x11242d400, {{0.0, 216.7}, {305.3, 44.3}}, label: 'Wiki'
+                          Image, 0x11242d540, {{27.0, 230.0}, {14.0, 18.0}}, identifier: 'book.closed', label: 'book.closed'
+                          StaticText, 0x11242d680, {{58.0, 228.7}, {32.7, 20.3}}, label: 'Wiki'
+                Cell, 0x11242d7c0, {{0.0, 261.0}, {305.3, 44.3}}
+                  Other, 0x11242d900, {{0.0, 261.0}, {305.3, 44.3}}
+                    Other, 0x11242da40, {{0.0, 261.0}, {305.3, 44.3}}
+                      Other, 0x11242db80, {{0.0, 261.0}, {305.3, 44.3}}
+                  Other, 0x11242dcc0, {{0.0, 261.0}, {305.3, 44.3}}
+                    Other, 0x11242de00, {{0.0, 261.0}, {305.3, 44.3}}
+                      Other, 0x11242df40, {{0.0, 261.0}, {305.3, 44.3}}
+                        Button, 0x11242e080, {{0.0, 261.0}, {305.3, 44.3}}, label: 'Drive'
+                          Image, 0x11242e1c0, {{24.7, 275.3}, {19.0, 15.3}}, identifier: 'folder', label: 'Move'
+                          StaticText, 0x11242e300, {{58.0, 273.0}, {39.7, 20.3}}, label: 'Drive'
+                Cell, 0x11242e440, {{0.0, 305.3}, {305.3, 48.7}}
+                  Other, 0x11242e580, {{0.0, 305.3}, {305.3, 48.7}}
+                    Other, 0x11242e6c0, {{0.0, 305.3}, {305.3, 48.7}}
+                      Other, 0x11242e800, {{0.0, 305.3}, {305.3, 48.7}}
+                  Other, 0x11242e940, {{0.0, 305.3}, {305.3, 48.7}}
+                    Other, 0x11242ea80, {{0.0, 305.3}, {305.3, 48.7}}
+                      Other, 0x11242ebc0, {{0.0, 305.3}, {305.3, 48.7}}
+                        StaticText, 0x11242ed00, {{22.0, 329.8}, {87.7, 18.0}}, label: 'Workspaces'
+                        Button, 0x11242ee40, {{263.3, 328.0}, {24.0, 22.0}}, identifier: 'new-workspace', label: 'New workspace'
+                Cell, 0x11242ef80, {{0.0, 354.0}, {305.3, 44.3}}
+                  Other, 0x11242f0c0, {{0.0, 354.0}, {305.3, 44.3}}
+                    Other, 0x11242f200, {{0.0, 354.0}, {305.3, 44.3}}
+                      Other, 0x11242f340, {{0.0, 354.0}, {305.3, 44.3}}
+                  Other, 0x11242f480, {{0.0, 354.0}, {305.3, 44.3}}
+                    Other, 0x11242f5c0, {{0.0, 354.0}, {305.3, 44.3}}
+                      Other, 0x11242f700, {{0.0, 354.0}, {305.3, 44.3}}
+                        Button, 0x11242f840, {{0.0, 354.0}, {305.3, 44.3}}, label: 'orbit-macos'
+                          Other, 0x11242f980, {{24.7, 368.3}, {19.0, 15.3}}, label: '0 sessions waiting for a free slot · wikova is full'
+                            Image, 0x11242fac0, {{24.7, 368.3}, {19.0, 15.3}}, identifier: 'folder', label: 'Move'
+                          StaticText, 0x11242fc00, {{10.0, 355.0}, {285.3, 42.3}}, label: 'orbit-macos'
+                Cell, 0x11242fd40, {{0.0, 398.3}, {305.3, 36.0}}
+                  Other, 0x11242fe80, {{0.0, 398.3}, {305.3, 36.0}}
+                    Other, 0x11243c000, {{0.0, 398.3}, {305.3, 36.0}}
+                      Other, 0x11243c140, {{0.0, 398.3}, {305.3, 36.0}}
+                  Other, 0x11243c280, {{0.0, 398.3}, {305.3, 36.0}}
+                    Other, 0x11243c3c0, {{0.0, 398.3}, {305.3, 36.0}}
+                      Other, 0x11243c500, {{0.0, 398.3}, {305.3, 36.0}}
+                        StaticText, 0x11243c640, {{22.0, 412.3}, {59.0, 18.0}}, label: 'Projects'
+                        StaticText, 0x11243c780, {{89.0, 414.7}, {5.3, 13.3}}, label: '1'
+                Cell, 0x11243c8c0, {{0.0, 434.3}, {305.3, 44.3}}
+                  Other, 0x11243ca00, {{0.0, 434.3}, {305.3, 44.3}}
+                    Other, 0x11243cb40, {{0.0, 434.3}, {305.3, 44.3}}
+                      Other, 0x11243cc80, {{0.0, 434.3}, {305.3, 44.3}}
+                  Other, 0x11243cdc0, {{0.0, 434.3}, {305.3, 44.3}}
+                    Other, 0x11243cf00, {{0.0, 434.3}, {305.3, 44.3}}
+                      Other, 0x11243d040, {{0.0, 434.3}, {305.3, 44.3}}
+                        Button, 0x11243d180, {{0.0, 434.3}, {305.3, 44.3}}, label: 'Runner hardening'
+                Other, 0x11243d2c0, {{272.2, 128.0}, {30.0, 746.0}}, label: 'Vertical scroll bar, 1 page', value: 0%
+                  Other, 0x11243d400, {{299.2, 605.3}, {3.0, 265.7}}
+                Other, 0x11243d540, {{272.2, 128.0}, {30.0, 746.0}}, label: 'Vertical scroll bar, 1 page', value: 0%
+                  Other, 0x11243d680, {{299.2, 605.3}, {3.0, 265.7}}
+              StaticText, 0x11243d7c0, {{22.0, 84.8}, {52.3, 26.3}}, label: 'Orbit'
+              Button, 0x11243d900, {{251.7, 76.0}, {44.0, 44.0}}, identifier: 'magnifyingglass', label: 'Search sessions'
+              Button, 0x11243da40, {{10.0, 788.7}, {165.0, 43.0}}, label: 'New session'
+                Image, 0x11243db80, {{31.0, 801.0}, {18.3, 18.3}}, identifier: 'square.and.pencil', label: 'Compose'
+                StaticText, 0x11243dcc0, {{57.0, 799.8}, {100.0, 20.3}}, label: 'New session'
+              Button, 0x11243de00, {{251.7, 788.0}, {44.0, 44.0}}, identifier: 'gearshape', label: 'Settings'
+              Other, 0x11243df40, {{0.0, 0.0}, {402.0, 874.0}}
+                NavigationBar, 0x11243e080, {{0.0, 62.0}, {402.0, 54.0}}, identifier: '_TtGC7SwiftUI32NavigationStackHosting'
+                  Button, 0x11243e1c0, {{16.0, 62.0}, {44.0, 44.0}}, identifier: 'BackButton', label: 'Back'
+                  Other, 0x11243e300, {{130.0, 66.0}, {141.7, 36.0}}
+                    Other, 0x11243e440, {{130.0, 66.0}, {141.7, 36.0}}
+                      StaticText, 0x11243e580, {{130.0, 66.3}, {141.7, 35.3}}, label: 'Runner hardening, Project · 2 sessions'
+                        StaticText, 0x11243e6c0, {{130.0, 66.2}, {141.7, 20.3}}, label: 'Runner hardening'
+                        StaticText, 0x11243e800, {{145.8, 87.5}, {110.0, 14.3}}, label: 'Project · 2 sessions'
+                  Other, 0x11243e940, {{346.0, 66.0}, {36.0, 36.0}}, identifier: 'square.grid.2x2', label: 'Open Project'
+                    Other, 0x11243ea80, {{346.0, 66.0}, {36.0, 36.0}}
+                      Button, 0x11243ebc0, {{349.3, 66.0}, {29.3, 36.0}}, identifier: 'square.grid.2x2', label: 'Open Project'
+                Other, 0x11243ed00, {{0.0, 0.0}, {402.0, 874.0}}
+                  Other, 0x11243ee40, {{0.0, 0.0}, {402.0, 874.0}}
+                    Other, 0x11243ef80, {{0.0, 0.0}, {402.0, 874.0}}
+                      Other, 0x11243f0c0, {{0.0, 0.0}, {402.0, 874.0}}
+                        CollectionView, 0x11243f200, {{0.0, 0.0}, {402.0, 874.0}}
+                          Other, 0x11243f340, {{0.0, -1632.0}, {402.0, 2333.3}}
+                          Other, 0x11243f480, {{0.0, 0.0}, {402.0, 874.0}}
+                            Other, 0x11243f5c0, {{0.0, 0.0}, {402.0, 170.8}}
+                          Other, 0x11243f700, {{0.0, 0.0}, {402.0, 874.0}}
+                          Cell, 0x11243f840, {{0.0, 116.0}, {402.0, 75.3}}
+                            Other, 0x11243f980, {{0.0, 116.0}, {402.0, 75.3}}
+                              Other, 0x11243fac0, {{0.0, 116.0}, {402.0, 75.3}}
+                            Other, 0x11243fc00, {{0.0, 116.0}, {402.0, 75.3}}
+                              Other, 0x11243fd40, {{0.0, 116.0}, {402.0, 75.3}}
+                                Other, 0x11243fe80, {{0.0, 116.0}, {402.0, 75.3}}
+                                  Other, 0x112464000, {{28.0, 151.7}, {66.0, 4.0}}
+                                  StaticText, 0x112464140, {{0.0, 116.0}, {402.0, 75.3}}, label: '1/3 done · 0 running'
+                          Cell, 0x112464280, {{0.0, 191.3}, {402.0, 510.0}}
+                            Other, 0x1124643c0, {{0.0, 191.3}, {402.0, 510.0}}
+                              Other, 0x112464500, {{0.0, 191.3}, {402.0, 510.0}}
+                            Other, 0x112464640, {{0.0, 191.3}, {402.0, 510.0}}
+                              Other, 0x112464780, {{0.0, 191.3}, {402.0, 510.0}}
+                                Other, 0x1124648c0, {{0.0, 191.3}, {402.0, 510.0}}
+                                  Other, 0x112464a00, {{16.0, 206.3}, {370.0, 480.0}}, identifier: 'inline-landing-candidate-card'
+                                    Image, 0x112464b40, {{29.0, 222.0}, {12.7, 12.7}}, identifier: 'landing-review-ownerReview', label: 'Diamond'
+                                    StaticText, 0x112464c80, {{49.7, 218.5}, {194.0, 38.0}}, identifier: 'landing-review-ownerReview', label: 'Ready to merge into main · 1 task'
+                                    StaticText, 0x112464dc0, {{308.3, 221.5}, {57.7, 13.3}}, identifier: 'landing-review-ownerReview', label: 'Needs you'
+                                    StaticText, 0x112464f00, {{28.0, 260.5}, {257.3, 15.7}}, identifier: 'landing-review-ownerReview', label: 'tree 4fa1906 · base 30a0a6c · 1 task'
+                                    Button, 0x112465040, {{304.7, 261.7}, {69.3, 13.3}}, identifier: 'landing-review-ownerReview', label: 'Full receipt ›'
+                                    Other, 0x112465180, {{28.0, 285.3}, {346.0, 18.0}}, identifier: 'landing-review-ownerReview', label: 'Prepare, Plan, Verify 3/4, Judge, Your decision', Selected
+                                      ScrollView, 0x1124652c0, {{28.0, 285.3}, {346.0, 18.0}}
+                                        Other, 0x112465400, {{28.0, 285.3}, {422.0, 18.0}}
+                                    StaticText, 0x112465540, {{38.0, 322.5}, {119.3, 13.3}}, identifier: 'landing-review-ownerReview', label: 'What changes for you'
+                                    StaticText, 0x112465680, {{38.0, 339.8}, {296.0, 33.7}}, identifier: 'landing-review-ownerReview', label: 'The sync settings screen shows a badge when a device is behind. Nothing else changes for you.'
+                                    Button, 0x1124657c0, {{28.0, 392.3}, {333.3, 34.0}}, identifier: 'landing-review-ownerReview', label: 'SHELL, 3 shell checks passed, 4m, Show ⌄', Selected
+                                      Image, 0x112465900, {{41.0, 404.7}, {10.0, 9.7}}, identifier: 'checkmark', label: 'Selected', Selected
+                                      StaticText, 0x112465a40, {{66.0, 403.5}, {33.3, 12.0}}, label: 'SHELL'
+                                      StaticText, 0x112465b80, {{111.3, 400.5}, {156.7, 18.0}}, label: '3 shell checks passed'
+                                      StaticText, 0x112465cc0, {{288.0, 402.8}, {16.7, 13.3}}, label: '4m'
+                                      StaticText, 0x112465e00, {{311.7, 402.8}, {39.7, 13.3}}, label: 'Show ⌄'
+                                    Image, 0x112465f40, {{40.7, 437.3}, {10.3, 10.3}}, identifier: 'landing-review-ownerReview', label: 'Needs a decision'
+                                    StaticText, 0x112466080, {{62.0, 434.8}, {172.3, 38.0}}, identifier: 'landing-review-ownerReview', label: 'Verify the sync settings screen on a Mac'
+                                    StaticText, 0x1124661c0, {{280.3, 438.8}, {32.7, 13.3}}, identifier: 'landing-review-ownerReview', label: '6m 0s'
+                                    Button, 0x112466300, {{319.0, 438.7}, {45.0, 13.7}}, identifier: 'landing-review-ownerReview', label: 'Report ›'
+                                    StaticText, 0x112466440, {{67.0, 477.3}, {36.0, 12.0}}, identifier: 'landing-review-ownerReview', label: 'AGENT'
+                                    StaticText, 0x112466580, {{118.0, 477.3}, {85.7, 12.0}}, identifier: 'landing-review-ownerReview', label: 'Needs a decision'
+                                    StaticText, 0x1124666c0, {{62.0, 493.8}, {265.3, 51.7}}, identifier: 'landing-review-ownerReview', label: 'Local checks passed. Can't pass under this policy: it needs uploaded IDs, uploads are forbidden.'
+                                    Button, 0x112466800, {{28.0, 562.7}, {346.0, 51.0}}, identifier: 'landing-review-ownerReview', label: '✦ Reviewer's plan and sign-off, This task touches the sync settings screen; every shell check passed locally, but the visual check needs uploaded screenshots and this project forbids uploads · verdict NEEDS_OWNER, Show ›'
+                                      StaticText, 0x112466940, {{37.0, 571.5}, {171.3, 13.3}}, label: '✦ Reviewer's plan and sign-off'
+                                      StaticText, 0x112466a80, {{37.0, 588.8}, {268.7, 15.7}}, label: 'This task touches the sync settings screen; every shell check passed locally, but the visual check needs uploaded screenshots and this project forbids uploads · verdict NEEDS_OWNER'
+                                      StaticText, 0x112466bc0, {{327.0, 590.0}, {38.0, 13.3}}, label: 'Show ›'
+                                    Image, 0x112466d00, {{33.0, 623.3}, {14.0, 14.0}}, identifier: 'landing-review-ownerReview', label: 'Selected', Selected
+                                    StaticText, 0x112466e40, {{33.0, 622.5}, {268.3, 15.7}}, identifier: 'landing-review-ownerReview', label: '4 checks done on tree 4fa1906'
+                                    Button, 0x112466f80, {{150.7, 646.3}, {83.0, 28.0}}, identifier: 'landing-review-ownerReview', label: 'Decline…'
+                                    Button, 0x1124670c0, {{243.7, 646.3}, {130.3, 28.0}}, identifier: 'landing-review-ownerReview', label: 'Merge into main'
+                          Other, 0x112467200, {{0.0, 701.3}, {402.0, 137.7}}
+                          Cell, 0x112467340, {{0.0, 723.3}, {402.0, 40.3}}
+                            Other, 0x112467480, {{0.0, 723.3}, {402.0, 40.3}}
+                            Other, 0x1124675c0, {{0.0, 723.3}, {402.0, 40.3}}
+                              Other, 0x112467700, {{0.0, 723.3}, {402.0, 40.3}}
+                                Other, 0x112467840, {{0.0, 723.3}, {402.0, 40.3}}
+                                  StaticText, 0x112467980, {{0.0, 723.3}, {402.0, 40.3}}, label: 'Coordinator'
+                          Cell, 0x112467ac0, {{0.0, 763.7}, {402.0, 75.3}}
+                            Other, 0x112467c00, {{0.0, 763.7}, {402.0, 75.3}}
+                              Other, 0x112467d40, {{0.0, 763.7}, {402.0, 75.3}}
+                            Other, 0x112467e80, {{0.0, 763.7}, {402.0, 75.3}}
+                              Other, 0x11203c000, {{0.0, 763.7}, {402.0, 75.3}}
+                                Other, 0x11203c140, {{0.0, 763.7}, {402.0, 75.3}}
+                                  Button, 0x11203c280, {{0.0, 763.7}, {402.0, 75.3}}, label: 'Runner hardening, 1h ago, Project coordinator, Waiting for your reply', value: Waiting for your r...
+                                    StaticText, 0x11203c3c0, {{16.0, 780.7}, {135.3, 20.3}}, label: 'Runner hardening'
+                                    StaticText, 0x11203c500, {{351.7, 784.2}, {34.3, 13.3}}, label: '1h ago'
+                                    StaticText, 0x11203c640, {{16.0, 805.3}, {77.3, 15.3}}, label: 'Project coordinator'
+                                    StaticText, 0x11203c780, {{100.3, 804.0}, {146.3, 18.0}}, label: 'Waiting for your reply'
+                          Other, 0x11203c8c0, {{0.0, 839.0}, {402.0, 1885.7}}
+                          Cell, 0x11203ca00, {{0.0, 861.0}, {402.0, 40.3}}
+                            Other, 0x11203cb40, {{0.0, 861.0}, {402.0, 40.3}}
+                            Other, 0x11203cc80, {{0.0, 861.0}, {402.0, 40.3}}
+                              Other, 0x11203cdc0, {{0.0, 861.0}, {402.0, 40.3}}
+                                Other, 0x11203cf00, {{0.0, 861.0}, {402.0, 40.3}}
+                                  StaticText, 0x11203d040, {{0.0, 861.0}, {402.0, 40.3}}, label: 'Today'
+                          Other, 0x11203d180, {{369.0, 116.0}, {30.0, 696.0}}, label: 'Vertical scroll bar, 2 pages', value: 0%
+                            Other, 0x11203d2c0, {{396.0, 808.0}, {3.0, 7.0}}
+                          Other, 0x11203d400, {{369.0, 116.0}, {30.0, 696.0}}, label: 'Vertical scroll bar, 2 pages', value: 0%
+                            Other, 0x11203d540, {{396.0, 808.0}, {3.0, 7.0}}
+                Other, 0x11203d680, {{0.0, 0.0}, {402.0, 874.0}}
+                  Other, 0x11203d7c0, {{0.0, 0.0}, {402.0, 874.0}}
+Path to element:
+ →Application, 0x102a5bc00, pid: 79979, label: 'LandingSessionProbe'
+Query chain:
+ →Find: Target Application 'io.orbitd.landingsessionprobe'
+  Output: {
+    Application, 0x11203d900, pid: 79979, label: 'LandingSessionProbe'
+  }

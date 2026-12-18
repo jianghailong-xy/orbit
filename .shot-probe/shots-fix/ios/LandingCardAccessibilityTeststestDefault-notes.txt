@@ -1,0 +1,13 @@
+ios-default-title: in view after 0 move(s) at (49.666666666666664, 218.49999999999997, 194.0, 38.00000000000003)
+ios-default: card exists=false frame=none
+ios-default: outer card exists=true frame=(16.0, 206.33333333333334, 370.0, 480.0)
+ios-default: title frame=(49.666666666666664, 218.49999999999997, 194.0, 38.00000000000003)
+ios-default-approve: in view after 0 move(s) at (243.66666666666666, 646.3333333333333, 130.33333333333334, 28.0)
+ios-default: screen (0.0, 0.0, 402.0, 874.0) width=402.0
+ios-default: card frame=none
+ios-default: outer card frame=(16.0, 206.33333333333334, 370.0, 480.0)
+ios-default: seal exists=true label=4 checks done on tree 4fa1906 frame=(33.0, 622.5, 268.33331298828125, 15.66668701171875)
+ios-default: decline exists=true hittable=true label=Decline… frame=(150.66666666666666, 646.3333333333333, 83.0, 28.0)
+ios-default: approve exists=true hittable=true label=Merge into main frame=(243.66666666666666, 646.3333333333333, 130.33333333333334, 28.0)
+ios-default: Decline label 'Decline…'
+ios-default: Merge label 'Merge into main'
