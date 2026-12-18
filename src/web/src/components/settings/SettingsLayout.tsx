@@ -822,7 +822,7 @@ function WikiRows({ wikis }: { wikis: { space: { id: string; slug: string }; nam
         <NavRow key={space.id} to={wikiSettingsPath(space.slug)} icon={<BookOutlined />} label={name} />
       ))}
       {trash > 0 && (
-        <button type="button" className="settings-nav-row settings-nav-row--button" onClick={() => setTrashOpen(true)}>
+        <button type="button" className="settings-nav-row settings-nav-row--button" data-row-focus onClick={() => setTrashOpen(true)}>
           <span className="settings-nav-icon">
             <DeleteOutlined />
           </span>

@@ -7036,6 +7036,8 @@ button.toast--pill:focus-visible {
 }
 .session-folder-preview .session-row {
   padding-left: 36px;
+  /* A row stepped onto with ↑ / ↓ is scrolled clear of its folder's pinned row. */
+  scroll-margin-top: 44px;
 }
 /* An open folder reads as a group (board docs/mocks/session-folder-expand/04-web-headers ②): a band behind
    the folder and its rows, with room before the next folder, the name in semibold, and the folder's row
@@ -7062,10 +7064,6 @@ button.toast--pill:focus-visible {
 }
 .session-folder-group.open .session-folder-show-all {
   border-bottom: 0;
-}
-/* A row stepped onto with ↑ / ↓ is scrolled clear of its folder's pinned row. */
-.session-folder-preview .session-row {
-  scroll-margin-top: 44px;
 }
 .session-folder-note {
   display: flex;
