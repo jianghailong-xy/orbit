@@ -61,12 +61,14 @@ import { addWikiWorkspace, leaveWikiWorkspaceOut, runWikiMaintenanceNow, updateW
 import {
   WIKI_CHANGE_WORKSPACE,
   WIKI_CHECK_AND_RUN,
+  WIKI_RUN_NOW,
   WIKI_RUN_REFUSED,
   WIKI_RUN_STARTED,
   WIKI_USE_FOLDER,
   WIKI_USE_FOLDER_NOTE,
   WIKI_USE_FOLDER_TITLE,
   wikiRepoCard,
+  wikiRunNow,
 } from '../lib/wikiRepoCard';
 import { useConfirm } from './ui/ConfirmDialog';
 import { WikiTrashLink, useMoveWikiToTrash } from './WikiTrashDialog';
@@ -395,6 +397,19 @@ function MaintenanceOn({
   const managedRunnerId = useManagedRunnerId();
   const workspace = (workspaces.data ?? []).find((row) => row.id === maintenance.workspaceId);
   const where = workspace ? wikiWorkspaceLabel(workspace, managedRunnerId) : (maintenance.workspaceId ?? '—');
+  // Run now, while the repository part above has nothing to set right and so draws no button of its own.
+  const toast = useToast();
+  const health = useQuery(wikiHealthQuery(space.id));
+  const run = useWikiWrite(() => runWikiMaintenanceNow(space.id));
+  const runNow = health.data ? wikiRunNow(health.data, Date.now()) : null;
+  const start = async () => {
+    try {
+      await run.mutateAsync(undefined);
+      toast.success(WIKI_RUN_STARTED);
+    } catch (error) {
+      toast.error(WIKI_RUN_REFUSED, error instanceof Error ? error.message : undefined);
+    }
+  };
   return (
     <>
       <MaintenanceRepo space={space} onChange={onEdit} />
@@ -423,10 +438,16 @@ function MaintenanceOn({
         <Button onClick={onEdit} disabled={busy}>
           {WIKI_MAINTENANCE_EDIT}
         </Button>
+        {runNow && (
+          <Button disabled={!runNow.canRun} loading={run.isPending} onClick={() => void start()}>
+            {WIKI_RUN_NOW}
+          </Button>
+        )}
         <Button variant="text" danger onClick={onTurnOff} disabled={busy}>
           {WIKI_TURN_OFF}
         </Button>
       </div>
+      {runNow?.blocked && <div className="wk-repo-blocked">{runNow.blocked}</div>}
     </>
   );
 }

@@ -30,6 +30,12 @@ public struct AccountSandbox: Decodable, Identifiable, Equatable, Sendable {
     public let queuePosition: Int?
     public let queuedAt: String?
     public let queueEndsAt: String?
+    /// When its latest run started (a wake starts a new one); nil until it has run, or from an older apiserver.
+    public let runStartedAt: String?
+    /// When it last stopped; nil while it runs or wakes.
+    public let stoppedAt: String?
+    /// When it was asked for: the create call, or the latest wake call. Nil from an older apiserver.
+    public let requestedAt: String?
     /// Total core-hours across all runs of this sandbox; populated on paginated reads (`GET /sandboxes/account/page`).
     public let coreHours: Double?
 
@@ -41,6 +47,7 @@ public struct AccountSandbox: Decodable, Identifiable, Equatable, Sendable {
                 purgeAt: String? = nil, purgedAt: String? = nil, purgeReason: String? = nil,
                 diskUsedBytes: String? = nil, failure: String? = nil, seedFailure: String? = nil,
                 queuePosition: Int? = nil, queuedAt: String? = nil, queueEndsAt: String? = nil,
+                runStartedAt: String? = nil, stoppedAt: String? = nil, requestedAt: String? = nil,
                 coreHours: Double? = nil) {
         self.id = id
         self.kind = kind
@@ -66,6 +73,9 @@ public struct AccountSandbox: Decodable, Identifiable, Equatable, Sendable {
         self.queuePosition = queuePosition
         self.queuedAt = queuedAt
         self.queueEndsAt = queueEndsAt
+        self.runStartedAt = runStartedAt
+        self.stoppedAt = stoppedAt
+        self.requestedAt = requestedAt
         self.coreHours = coreHours
     }
 
@@ -415,11 +425,12 @@ public enum AccountSandboxes {
                 .compactMap { $0 }.joined(separator: " · ")
         }
         if row.state == "RUNNING", let at = row.stopsAt.flatMap(RelativeTime.parse) {
+            let started = row.runStartedAt.flatMap { clock($0, timeZone: timeZone) }.map { "started \($0)" }
             let minutes = max(0, Int(ceil(at.timeIntervalSince(now) / 60)))
-            if minutes < 1 { return "Stops now" }
             let h = minutes / 60
             let m = minutes % 60
-            return h > 0 ? "\(h)h \(m)m left" : "\(m)m left"
+            let left = minutes < 1 ? (started == nil ? "Stops now" : "stops now") : (h > 0 ? "\(h)h \(m)m left" : "\(m)m left")
+            return [started, left].compactMap { $0 }.joined(separator: " · ")
         }
         if !row.isEphemeral, row.state == "STOPPED", let at = row.purgeAt.flatMap(RelativeTime.parse) {
             let f = DateFormatter()
@@ -429,6 +440,48 @@ public enum AccountSandboxes {
             return "Disk kept until \(f.string(from: at))"
         }
         return nil
+    }
+
+    /// "12:40" on the reader's today, "Dec 16, 21:05" on another day of this year, "Oct 15, 2025, 10:02" before it.
+    private static func when(_ date: Date, now: Date, timeZone: TimeZone, withDay: Bool = false) -> String {
+        var calendar = Calendar(identifier: .gregorian)
+        calendar.timeZone = timeZone
+        let f = DateFormatter()
+        f.locale = Locale(identifier: "en_US_POSIX")
+        f.timeZone = timeZone
+        if !withDay && calendar.isDate(date, inSameDayAs: now) {
+            f.dateFormat = "HH:mm"
+        } else {
+            let sameYear = calendar.component(.year, from: date) == calendar.component(.year, from: now)
+            f.dateFormat = sameYear ? "MMM d, HH:mm" : "MMM d, yyyy, HH:mm"
+        }
+        return f.string(from: date)
+    }
+
+    private static let historyStartingStates: Set<String> = ["RESOLVING", "PROVISIONING", "UNPACKING", "STARTING", "SEEDING", "WAKING"]
+
+    /// When a sandbox ran, on its History row (web `ranLine`): "since 14:03" while it starts, "ran 09:12–09:59" once its
+    /// last run has stopped ("last ran …" once deleted, "ran Dec 16, 22:40 – Dec 17, 01:10" across midnight), "made 11:30"
+    /// for one that never ran. Nil while it runs, waits for room or stops, and from an apiserver that sends no times.
+    public static func ranLine(_ row: AccountSandbox, now: Date, timeZone: TimeZone = .current) -> String? {
+        if historyStartingStates.contains(row.state) {
+            return row.requestedAt.flatMap(RelativeTime.parse).map { "since \(when($0, now: now, timeZone: timeZone))" }
+        }
+        guard ["STOPPED", "CANCELLED", "FAILED", "PURGED"].contains(row.state) else { return nil }
+        guard let start = row.runStartedAt.flatMap(RelativeTime.parse) else {
+            guard row.requestedAt != nil, let made = RelativeTime.parse(row.createdAt) else { return nil }
+            return "made \(when(made, now: now, timeZone: timeZone))"
+        }
+        let ran = row.state == "PURGED" ? "last ran" : "ran"
+        guard let stop = row.stoppedAt.flatMap(RelativeTime.parse) else {
+            return "\(ran) from \(when(start, now: now, timeZone: timeZone))"
+        }
+        var calendar = Calendar(identifier: .gregorian)
+        calendar.timeZone = timeZone
+        if calendar.isDate(start, inSameDayAs: stop) {
+            return "\(ran) \(when(start, now: now, timeZone: timeZone))–\(when(stop, now: stop, timeZone: timeZone))"
+        }
+        return "\(ran) \(when(start, now: now, timeZone: timeZone, withDay: true)) – \(when(stop, now: now, timeZone: timeZone, withDay: true))"
     }
 
     public static func queuedLine(_ row: AccountSandbox, timeZone: TimeZone = .current) -> String {

@@ -392,16 +392,19 @@ final class ProjectsWiringTests: XCTestCase {
                       "and a workspace row only takes the project's page off the list column")
     }
 
-    func testTheProjectPageLeadsWithProgressAndOpensItemsFromTheToolbar() throws {
+    func testTheProjectPageFollowsTheWebsOrderAndOpensItemsFromTheToolbar() throws {
         let view = code(try appSource("Views/ProjectsView.swift"))
         let page = try slice(view, from: "private func page(", to: ".projectPageListStyle()")
-        let order = ["openItemsPageSection(", "overviewSection(", "coordinatorSection(", "runSettingsSection(",
-                     "goalSection(", "graphSection(", "blockersSection(", "runQueueSection(", "criteriaSection(",
-                     "instructionsSection(", "tasksSection(", "crossingsSection("]
+        let order = ["goalSection(", "overviewSection(", "coordinatorSection(", "openItemsPageSection(",
+                     "blockersSection(", "crossingsSection(", "criteriaSection(", "graphSection(", "runQueueSection(",
+                     "detailsSection(", "integrationLineSection(", "runSettingsSection(", "instructionsSection(",
+                     "tasksSection("]
         let positions = order.map { page.range(of: $0)?.lowerBound }
         XCTAssertFalse(positions.contains(nil), "the page lost one of \(order)")
         XCTAssertEqual(positions.compactMap { $0 }, positions.compactMap { $0 }.sorted(),
-                       "Open items precede progress (D3 A); the remaining sections keep their order")
+                       "the web's Agent-First order: the goal, the status line, the coordinator row and Open items, "
+                       + "the decisions, then Details over what it jumps to")
+        XCTAssertFalse(page.contains("frame(width: 352)"), "the coordinator no longer sits beside the overview")
         let content = try slice(view, from: "private func content(", to: "private func page(")
         XCTAssertTrue(content.contains("ToolbarItem(placement: .primaryAction) { openItemsEntry(store, document) }"),
                       "the toolbar's Open items stays beside the section")
@@ -410,19 +413,33 @@ final class ProjectsWiringTests: XCTestCase {
         XCTAssertTrue(entry.contains("summary.count > 0"), "an empty inbox has no badge")
         // D3 A: the section is on the page at all times, with web's header detail and its groups.
         let section = try slice(view, from: "private func openItemsPageSection(", to: "private func openItemsSheet(")
-        XCTAssertTrue(section.contains("ProjectPage.openItemsSection(status: document.status, started: document.started,"))
+        XCTAssertTrue(section.contains("ProjectPage.openItemsBlock(status: document.status, started: document.started,"))
+        XCTAssertTrue(section.contains("readFailed: store.openItemsReadFailed)"),
+                      "a failed read is never drawn as nothing needing the reader")
         XCTAssertTrue(section.contains("Text(section.hint)"))
         XCTAssertTrue(section.contains("groupLabel(ProjectPage.needsYouGroup)"))
         XCTAssertTrue(section.contains("if let done = section.done { doneItem(done, store: store, now: now) }"),
-                      "the owner's own Record as done… · not asked yet is a Needs you row")
+                      "the coordinator's request to record it done is a Needs you row")
         XCTAssertTrue(section.contains("if let start = section.start { startItem(start, store: store, now: now) }"),
-                      "the owner's own Start… stays on the page")
+                      "the coordinator's request to start is a Needs you row")
+        XCTAssertTrue(section.contains("case .nothingNeedsYou?:"))
+        XCTAssertTrue(section.contains("Text(ProjectPage.nothingNeedsYou)"))
+        XCTAssertTrue(section.contains("case .unreadable?:"))
+        XCTAssertTrue(section.contains("Text(ProjectPage.openItemsUnreadable)"))
+        XCTAssertTrue(section.contains("Button(ProjectPage.openItemsRetry) { Task { await store.load(refreshGraph: false) } }"))
+        let model = code(try appSource("ProjectsModel.swift"))
+        XCTAssertTrue(model.contains("private(set) var openItemsReadFailed = false"))
+        XCTAssertTrue(model.contains("openItemsReadFailed = true"), "a failed read says so")
+        XCTAssertTrue(model.contains("openItemsReadFailed = false"), "and a good one takes it back")
         let sheet = try slice(view, from: "private func openItemsSheet(", to: "private func openItemsSection(")
         XCTAssertTrue(sheet.contains("openItemsSection(store, document, now: context.date)"))
         XCTAssertTrue(sheet.contains("TimelineView(.periodic(from: .now, by: 30))"), "the sheet's countdown keeps updating")
         XCTAssertTrue(sheet.contains(".presentationDetents([.medium, .large])"))
         XCTAssertTrue(sheet.contains("store.openItemsUnread"), "a failed first read offers Retry instead of an empty inbox")
-        let overview = try slice(view, from: "private func overviewSection(", to: "private func overviewCell(")
+        let overview = try slice(view, from: "private func overviewSection(", to: "private func overviewColor(")
+        XCTAssertTrue(overview.contains("ProjectPage.statusLine(cells, taskCount: panorama.shape.taskCount,"),
+                      "where the work stands is one line, not a grid of lanes")
+        XCTAssertFalse(overview.contains("Work overview"), "the status line has no card head")
         XCTAssertTrue(overview.contains("openTask(manual.taskId)"),
                       "manual work opens the named task over this project")
         XCTAssertFalse(overview.contains("model.selectedSection = .runners"),
@@ -434,7 +451,7 @@ final class ProjectsWiringTests: XCTestCase {
     /// criteria off the project document (as `ProjectAcceptanceCard` reads `integration.upstreamRef`).
     func testTheOverviewAndTheCriteriaNameTheProjectsMainBranch() throws {
         let view = code(try appSource("Views/ProjectsView.swift"))
-        let overview = try slice(view, from: "private func overviewSection(", to: "private func overviewCell(")
+        let overview = try slice(view, from: "private func overviewSection(", to: "private func overviewColor(")
         XCTAssertTrue(overview.contains("main: RunSettings.mainBranchName(store.integration?.upstreamRef))"))
         let criteria = try slice(view, from: "private func criteriaSection(", to: "private func criterionRow(")
         XCTAssertTrue(criteria.contains("main: RunSettings.mainBranchName(document.integration?.upstreamRef))"))
@@ -443,9 +460,10 @@ final class ProjectsWiringTests: XCTestCase {
     }
 
     /// A project nobody has started (mock board3 ②) says so in its header, and its Open items lead
-    /// with the start: the coordinator's request — whose Review lands on the card in the coordinator
-    /// conversation, by Answer's own door and origin, rather than a second copy drawn here — or,
-    /// while nobody has asked, the owner's own Start…, which opens that same card over the page.
+    /// with the coordinator's request to start — whose Review lands on the card in the coordinator
+    /// conversation, by Answer's own door and origin, rather than a second copy drawn here. While
+    /// nobody has asked, the owner's own Start project… is the header's ⋯ menu's, and opens that same
+    /// card over the page.
     func testANotStartedProjectLeadsItsOpenItemsWithTheStart() throws {
         let view = code(try appSource("Views/ProjectsView.swift"))
         XCTAssertTrue(view.contains(
@@ -453,18 +471,22 @@ final class ProjectsWiringTests: XCTestCase {
                       "the status tag says Not started for an open project nobody has started")
         let items = try slice(view, from: "private func openItemsSection(", to: "private func startItem(")
         XCTAssertTrue(items.contains("StartProject.pageRow(status: document.status, started: document.started,"))
+        XCTAssertTrue(items.contains("openItems: store.openItems)?.request"), "only the coordinator's request is a row")
         XCTAssertTrue(items.contains("if let start { startItem(start, store: store, now: now) }"))
 
         let row = try slice(view, from: "private func startItem(", to: "private func reviewStart(")
-        XCTAssertTrue(row.contains("case .asked(let row):"))
+        XCTAssertTrue(row.contains("private func startItem(_ row: ProjectOpenItemRow,"))
         XCTAssertTrue(row.contains("StartProject.requestSummary($0.settings, main: StartProject.mainBranch("),
                       "the request's row says directly into the main branch the start card opens with")
         XCTAssertTrue(row.contains("suggested: $0.settings.upstreamRef, standing: store.integration))"))
         XCTAssertTrue(row.contains("reviewStart(store)"))
-        XCTAssertTrue(row.contains("case .own:"))
-        XCTAssertTrue(row.contains("pageSheet = .start"))
+        XCTAssertFalse(row.contains("StartProject.rowOwn"), "the owner's own start is not a row any more")
         XCTAssertFalse(row.contains("StartProjectCard("),
                        "a request is answered on its card in the conversation; the page draws no second copy")
+        let menu = try slice(view, from: "private func menu(", to: "} label: { isOpen in")
+        XCTAssertTrue(menu.contains("if actions.contains(.start) {"))
+        XCTAssertTrue(menu.contains("OrbitMenuAction(ProjectPage.MenuAction.start.label, systemImage: \"play.circle\") {"))
+        XCTAssertTrue(menu.contains("pageSheet = .start"), "the ⋯ menu's Start project… opens the start card over the page")
 
         // Review is Answer's door with the start card as where it lands — one door, one origin.
         let review = try slice(view, from: "private func reviewStart(", to: "\n    }")

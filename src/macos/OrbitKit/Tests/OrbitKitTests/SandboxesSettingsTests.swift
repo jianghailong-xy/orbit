@@ -165,6 +165,36 @@ final class SandboxesSettingsTests: XCTestCase {
                        "Left the queue: stopped")
     }
 
+    /// The History row's "when it ran" (web `ranLine`) and the running line's start (web `timeLine`), in UTC.
+    func testRanLineAndRunningStartMatchSandboxRowsTS() throws {
+        let utc = TimeZone(secondsFromGMT: 0)!
+        let now = try XCTUnwrap(RelativeTime.parse("2026-12-17T15:00:00Z"))
+        func row(_ state: String, start: String? = nil, stop: String? = nil, stopsAt: String? = nil,
+                 requested: String? = "2026-12-17T14:03:00Z") -> AccountSandbox {
+            AccountSandbox(id: "s", state: state, imageRef: "orbit-sandbox", createdAt: "2026-12-17T11:30:00Z",
+                           stopsAt: stopsAt, runStartedAt: start, stoppedAt: stop, requestedAt: requested)
+        }
+        XCTAssertEqual(AccountSandboxes.ranLine(row("STARTING"), now: now, timeZone: utc), "since 14:03")
+        XCTAssertEqual(AccountSandboxes.ranLine(row("STOPPED", start: "2026-12-17T09:12:00Z", stop: "2026-12-17T09:59:00Z"), now: now, timeZone: utc),
+                       "ran 09:12–09:59")
+        XCTAssertEqual(AccountSandboxes.ranLine(row("STOPPED", start: "2026-12-16T13:05:00Z", stop: "2026-12-16T21:05:00Z"), now: now, timeZone: utc),
+                       "ran Dec 16, 13:05–21:05")
+        XCTAssertEqual(AccountSandboxes.ranLine(row("STOPPED", start: "2026-12-16T22:40:00Z", stop: "2026-12-17T01:10:00Z"), now: now, timeZone: utc),
+                       "ran Dec 16, 22:40 – Dec 17, 01:10")
+        XCTAssertEqual(AccountSandboxes.ranLine(row("PURGED", start: "2025-10-15T10:02:00Z", stop: "2025-10-15T10:44:00Z"), now: now, timeZone: utc),
+                       "last ran Oct 15, 2025, 10:02–10:44")
+        XCTAssertEqual(AccountSandboxes.ranLine(row("FAILED"), now: now, timeZone: utc), "made 11:30")
+        XCTAssertNil(AccountSandboxes.ranLine(row("RUNNING", start: "2026-12-17T12:40:00Z"), now: now, timeZone: utc))
+        XCTAssertNil(AccountSandboxes.ranLine(row("QUEUED"), now: now, timeZone: utc))
+        XCTAssertNil(AccountSandboxes.ranLine(row("FAILED", requested: nil), now: now, timeZone: utc), "an older apiserver sends no times")
+
+        XCTAssertEqual(AccountSandboxes.timeLine(row("RUNNING", start: "2026-12-17T12:40:00Z", stopsAt: "2026-12-17T16:17:00Z"), now: now, timeZone: utc),
+                       "started 12:40 · 1h 17m left")
+        XCTAssertEqual(AccountSandboxes.timeLine(row("RUNNING", stopsAt: "2026-12-17T16:17:00Z"), now: now, timeZone: utc), "1h 17m left")
+        XCTAssertEqual(AccountSandboxes.timeLine(row("RUNNING", start: "2026-12-17T12:40:00Z", stopsAt: "2026-12-17T15:00:00Z"), now: now, timeZone: utc),
+                       "started 12:40 · stops now")
+    }
+
     func testChartMathAndHomeRowValue() throws {
         XCTAssertEqual(AccountSandboxes.chartTop(0), 1)
         XCTAssertEqual(AccountSandboxes.chartTop(5.7), 6)

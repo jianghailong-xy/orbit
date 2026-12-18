@@ -8,6 +8,7 @@ import {
   WIKI_DAILY_LIMIT_HIT,
   WIKI_PROBE_CHECKING,
   WIKI_PROBE_FAILED,
+  WIKI_RUN_NOW,
   WIKI_RUN_REFUSED,
   WIKI_RUN_STARTED,
   WIKI_RUN_UNDER_WAY,
@@ -15,6 +16,7 @@ import {
   WIKI_USE_FOLDER_NOTE,
   WIKI_USE_FOLDER_TITLE,
   wikiRepoCard,
+  wikiRunNow,
   type WikiRepoCard,
 } from './wikiRepoCard';
 
@@ -25,7 +27,7 @@ import {
 interface Fixture {
   now: string;
   copy: Record<string, string>;
-  cases: Array<{ name: string; health: WikiSpaceHealth; card: WikiRepoCard | null }>;
+  cases: Array<{ name: string; health: WikiSpaceHealth; card: WikiRepoCard | null; runNow: Pick<WikiRepoCard, 'canRun' | 'blocked'> | null }>;
 }
 
 function fixture(): Fixture {
@@ -42,11 +44,13 @@ const shared = fixture();
 describe('the maintenance card says the fixture’s words for every case', () => {
   it.each(shared.cases.map((one) => [one.name, one] as const))('%s', (_name, one) => {
     expect(wikiRepoCard(one.health, Date.parse(shared.now))).toEqual(one.card);
+    expect(wikiRunNow(one.health, Date.parse(shared.now))).toEqual(one.runNow);
   });
 
   it('names its buttons and its confirmation in the fixture’s words', () => {
     expect({
       checkAndRun: WIKI_CHECK_AND_RUN,
+      runNow: WIKI_RUN_NOW,
       changeWorkspace: WIKI_CHANGE_WORKSPACE,
       useFolder: WIKI_USE_FOLDER,
       useFolderTitle: WIKI_USE_FOLDER_TITLE,

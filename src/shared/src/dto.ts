@@ -2732,6 +2732,10 @@ export interface RunnerEngineHealth {
    *  its config file is not listed. Absent otherwise, when the owner has Orbit keys that run on OpenCode,
    *  and from an older runner. */
   openCodeNoKey?: true;
+  /** Pi only: the runner's own Pi configuration (`~/.pi/agent` and Pi's provider variables in the
+   *  runner's environment) holds no credential, so a session on "Pi's own config" cannot run there.
+   *  `auth` stays `unknown`. Absent otherwise, and from an older runner. */
+  piNoKey?: true;
   /** OpenCode only: this account has at least one enabled Orbit API key that runs on OpenCode
    *  (set by the server on runner views when local `auth` is not `yes`; never sent by runners or stored). */
   openCodeOrbitKeys?: true;
@@ -5806,6 +5810,12 @@ export interface SandboxView {
   createdAt: string;
   queuePosition?: number | null;
   queuedAt?: string | null;
+  /** When its latest run started (a wake starts a new one); null until it has run. Absent on apiservers from before it. */
+  runStartedAt?: string | null;
+  /** When it last stopped; null while it runs or wakes. Absent on apiservers from before it. */
+  stoppedAt?: string | null;
+  /** When it was asked for: the create call, or the latest wake call. Absent on apiservers from before it. */
+  requestedAt?: string;
   message?: string;
 }
 

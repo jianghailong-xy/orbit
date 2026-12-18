@@ -15,6 +15,40 @@ final class SessionLineTests: XCTestCase {
                 runningBgCount: runningBgCount, engineTurnActive: engineTurnActive, endReason: endReason)
     }
 
+    func testSandboxQueuedRowShowsClockAndTakesPrecedenceOverWatchAndRecap() throws {
+        let data = Data(#"{"id":"s","status":"AWAITING_INPUT","phase":"IDLE","released":false,"sandboxQueued":true,"recapText":"Added a Swift check"}"#.utf8)
+        let row = try JSONDecoder().decode(Session.self, from: data)
+        let watching = try XCTUnwrap(WatchSessionSummary(sessionID: row.id, watches: [WatchFixture.watch(observer: row.id)]))
+        let state = try XCTUnwrap(SessionDisplay.state(row.displayFacts))
+        XCTAssertEqual(state.word, "Sandbox waiting for room")
+        XCTAssertEqual(state.glyph, SessionStatusGlyph(shape: .symbol("clock"), tone: .neutral, label: state.word))
+
+        let queued = SessionLine(text: "Sandbox waiting for room", tone: .queued)
+        XCTAssertEqual(SessionLine.make(for: row, live: true), queued)
+        XCTAssertEqual(SessionLine.make(for: row, live: true, watching: watching), queued)
+        XCTAssertEqual(SessionLine.make(for: row, live: false, watching: watching),
+                       .init(text: "Added a Swift check", tone: .preview))
+        XCTAssertEqual(SessionLine.make(for: row.settingPendingApprovals(1), live: true, watching: watching),
+                       .init(text: "Waiting for approval", tone: .approval))
+    }
+
+    func testSandboxQueuedRequiresIdlePhaseAndTrueFlag() throws {
+        let decoder = JSONDecoder()
+        let running = try decoder.decode(Session.self, from: Data(
+            #"{"id":"s","status":"RUNNING","phase":"RUNNING","released":false,"sandboxQueued":true}"#.utf8))
+        XCTAssertEqual(SessionDisplay.state(running.displayFacts), .running)
+        XCTAssertEqual(SessionLine.make(for: running, live: true), .init(text: "Running…", tone: .running))
+
+        for json in [
+            #"{"id":"s","status":"AWAITING_INPUT","phase":"IDLE","released":false,"sandboxQueued":false,"recapText":"Added a Swift check"}"#,
+            #"{"id":"s","status":"AWAITING_INPUT","phase":"IDLE","released":false,"recapText":"Added a Swift check"}"#,
+        ] {
+            let idle = try decoder.decode(Session.self, from: Data(json.utf8))
+            XCTAssertEqual(SessionDisplay.state(idle.displayFacts), .idle)
+            XCTAssertEqual(SessionLine.make(for: idle, live: true), .init(text: "Added a Swift check", tone: .preview))
+        }
+    }
+
     /// A turn the runtime started for itself — a background task reporting in, a scheduled
     /// wake-up — never reaches the control plane's turn bookkeeping, so the session stays parked
     /// at AWAITING_INPUT while it streams. The row has to say what it is doing rather than fall
