@@ -44,39 +44,12 @@ extension ProjectPage {
 
     // MARK: - Coordinator: a conversation that can be reached
 
-    /// The card's one press, which always opens the conversation: while something there waits on the
+    /// The row's one press, which always opens the conversation: while something there waits on the
     /// reader (`waiting`, the session's `pendingApprovals`), it says how much; otherwise it is the
     /// way in.
     public static func coordinatorPress(finished: Bool, waiting: Int) -> String {
         finished || waiting == 0 ? "Open coordinator" : "Review \(waiting) request\(waiting == 1 ? "" : "s")"
     }
-
-    /// The box under the rows — the work standing behind the conversation — counted from the
-    /// project's OPEN tasks, or said without a number when the read did not count them.
-    public static func dispatchNote(openTaskCount: Int?, finished: Bool) -> (heading: String, text: String) {
-        let text: String
-        if finished {
-            switch openTaskCount {
-            case nil:
-                text = "A completed conversation is told nothing new, and this project still points at it."
-            case 0?:
-                text = "A completed conversation is told nothing new. No open tasks remain."
-            case let n?:
-                text = "A completed conversation is told nothing new — and \(n) open task\(n == 1 ? " still points" : "s still point") at it."
-            }
-            return ("Open work", text)
-        }
-        switch openTaskCount {
-        case nil: text = "Open tasks are coordinated from this conversation."
-        case 0?: text = "No open tasks remain."
-        case let n?: text = "\(n) open task\(n == 1 ? " is" : "s are") coordinated from this conversation."
-        }
-        return ("Manual dispatch", text)
-    }
-
-    /// Said on a completed conversation, above the press that would start the next one.
-    public static let finishedCoordinatorNote =
-        "A new coordinator opens empty — this conversation stays completed and readable, and stops being the one this project is coordinated from."
 
     public static let startNewCoordinator = "Start a new coordinator"
 
@@ -435,6 +408,94 @@ extension ProjectPage {
 
     public static let instructionsHeading = "Instructions"
     public static let noInstructions = "No instructions set"
+
+    // MARK: - Goal
+
+    /// The goal leads the page under the title, folded to its first two lines with a disclosure for
+    /// the rest (web's `ProjectGoalCard` with `folded`): every block below reports on it.
+    public static let goalHeading = "Goal"
+    public static let noGoal = "No goal set"
+    public static let goalFoldedLines = 2
+
+    public static func goalToggle(expanded: Bool) -> String {
+        expanded ? "Show less" : "Show full goal"
+    }
+
+    // MARK: - Details
+
+    /// What the page keeps below the decisions, as the web's `project-details-nav` jumps to it.
+    public enum DetailsLink: String, CaseIterable, Sendable, Identifiable {
+        case tasks
+        case howItRuns
+        case instructions
+
+        public var id: String { rawValue }
+
+        public var label: String {
+            switch self {
+            case .tasks: "Tasks"
+            case .howItRuns: StartProject.howItRuns
+            case .instructions: ProjectPage.instructionsHeading
+            }
+        }
+    }
+
+    public static let detailsTitle = "Details"
+
+    /// How it runs only on a project that has started, or whose read does not say — the block it
+    /// jumps to is drawn on the same terms (`RunSettings.shown`).
+    public static func detailsLinks(started: Bool?) -> [DetailsLink] {
+        RunSettings.shown(started: started) ? [.tasks, .howItRuns, .instructions] : [.tasks, .instructions]
+    }
+
+    // MARK: - The header's ⋯ menu
+
+    /// The project's own actions, listed in the header's ⋯ menu under the share items (web's
+    /// `projectMenuItems`), each only while the server would accept it: Start project… before the
+    /// project has started — the owner's start needs no plan, unlike the coordinator's request —
+    /// Record as done… and Record as cancelled… while it is open, Reopen project… once it is not,
+    /// and Delete project… only while nothing is filed under it, since the server refuses to delete
+    /// a project that has tasks.
+    public enum MenuAction: String, CaseIterable, Sendable, Identifiable {
+        case start
+        case done
+        case cancelled
+        case reopen
+        case delete
+
+        public var id: String { rawValue }
+
+        public var label: String {
+            switch self {
+            case .start: "Start project…"
+            case .done: "Record as done…"
+            case .cancelled: "Record as cancelled…"
+            case .reopen: "Reopen project…"
+            case .delete: "Delete project…"
+            }
+        }
+    }
+
+    /// The status actions, in the menu's order; Delete is apart (`menuOffersDelete`), after its own
+    /// separator.
+    public static func menuStatusActions(status: ProjectStatus, started: Bool?) -> [MenuAction] {
+        guard status == .open else { return [.reopen] }
+        return (started == false ? [.start] : []) + [.done, .cancelled]
+    }
+
+    public static func menuOffersDelete(taskCount: Int) -> Bool {
+        taskCount == 0
+    }
+
+    /// Delete project…'s question names the project: it is the one press on the page nothing undoes,
+    /// and the only place the reader can tell which project they are about to lose.
+    public static func deleteTitle(_ title: String) -> String {
+        "Delete “\(title)”?"
+    }
+
+    public static let deleteMessage =
+        "This deletes the project and everything filed under it. This action cannot be undone."
+    public static let deleteConfirm = "Delete"
 
     // MARK: - Tasks
 
