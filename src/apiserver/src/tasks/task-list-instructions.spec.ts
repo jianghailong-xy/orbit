@@ -372,7 +372,10 @@ test('a task declaring EXECUTABLE keeps its step 3 word for word', async () => {
     step3,
     "3. Once this reply ends, Orbit automatically runs the task's one declared EXECUTABLE acceptance command " +
       "in this run session's workspace (expected exit code 0): a matching exit code derives DONE, anything " +
-      'else derives FAILED. The raw output and the actual exit code are not written to a task comment; the ' +
+      'else derives FAILED. While a bg_run job, watch or wake-up of this run is still pending, Orbit waits, and ' +
+      'runs the command once the last one ends. It cannot see a background shell your engine runs itself (such ' +
+      'as a shell started in the background with your own Bash tool): do not end a reply while you are waiting ' +
+      'on one; wait for it to finish within the reply, or run it with bg_run instead. The raw output and the actual exit code are not written to a task comment; the ' +
       'result is recorded in these places: the derived status is on the task (task_get shows it); the command ' +
       "and its raw output are in this session's record, as one of its Bash calls (to see the output again, " +
       'rerun the same command in the workspace); on FAILED this session ends failed, its error reading ' +

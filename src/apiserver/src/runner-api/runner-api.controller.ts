@@ -425,6 +425,7 @@ import {
   closeUnreadSteerRequests,
   foldQueuedReplyTurnsInto,
   foldRequeuedReplyTurns,
+  hasPendingWakeSource,
   holdTurnRepliesForRetry,
   holdUnreadSteerReplies,
   isSessionReplyTurn,
@@ -836,6 +837,8 @@ interface IngestOutcome {
   door: RunEventDoor;
   /** This batch changed the session's starting state or permission semantics, or the mode it runs in. */
   sessionUpdated: boolean;
+  /** This batch emptied the session's running background jobs: the last job it was waiting on has ended. */
+  lastBgJobEnded: boolean;
 }
 /**
  * A merged link call's own transaction, as each of its batches' ingest runs inside it (ingestLinkEventCall): the
@@ -1304,6 +1307,9 @@ const EXECUTABLE_ACCEPTANCE_PENDING_STATUSES: readonly TaskStatus[] = [
 function awaitsExecutableAcceptance(status: TaskStatus): boolean {
   return EXECUTABLE_ACCEPTANCE_PENDING_STATUSES.includes(status);
 }
+
+/** queueAcceptanceAfterLastWait's refusal under the lock: what was owed when it looked is not owed any more. */
+class AcceptanceNoLongerOwed extends Error {}
 
 function taskAcceptanceClientTurnId(
   completedTurnId: string,
@@ -8926,6 +8932,14 @@ export class RunnerApiController {
       // IN_FLIGHT (2026-09-29). Found, it is this turn's round. Not `skipDuplicates`: ON CONFLICT
       // DO NOTHING would swallow a `(session_id, seq)` conflict too, and lose the round in silence.
       // Every writer of this key holds the Session lock taken above, so nothing races the lookup.
+      //
+      // Not while the run is still waiting on something that will wake it (`hasPendingWakeSource`:
+      // a background job, a watch, a scheduled wake-up, an armed retry, a sandbox on its way, a
+      // request of its own). A run that answered "waiting for the install" is not done, and a check
+      // run then judges work that has not finished (2026-12-17: exit 127, `go` not installed yet).
+      // The round is queued when that wait ends instead: by the completion of the turn the wait
+      // wakes, or, for a job that ends without waking anyone, by the ingest that saw it end
+      // (`queueAcceptanceAfterLastWait`). Read last, so a completion of any other task pays nothing.
       if (
         completedMessageTurn != null
         && completedTask != null
@@ -8933,6 +8947,11 @@ export class RunnerApiController {
         && completedTask.completionCriterion === 'EXECUTABLE'
         && completedTask.acceptanceCommand != null
         && completedTask.acceptanceExpectedExitCode != null
+        && !(await hasPendingWakeSource(tx, {
+          id: sessionId,
+          runningBgJobs: current.runningBgJobs,
+          retryAt: retryArmAt ?? current.retryAt,
+        }))
       ) {
         const clientTurnId = taskAcceptanceClientTurnId(
           completedMessageTurn.id,
@@ -11008,9 +11027,77 @@ export class RunnerApiController {
         session, currentWorkAcknowledged, abandonedApprovals: [...abandonedApprovals, ...jobCardsCollected],
         accountReload, events, durable, alreadyStored: stored.size,
         restated, seqConflicts, door: link ? 'link' : 'https', sessionUpdated: engineStarted || modeRecorded,
+        lastBgJobEnded: session.runningBgJobs.length > 0 && jobs.length === 0,
       };
     };
     return ingest.call(this);
+  }
+
+  /**
+   * The EXECUTABLE round a completion held back because the run was still waiting (turnComplete: not while
+   * `hasPendingWakeSource`), queued once the last background job it waited on has ended.
+   *
+   * A job that wakes its session opens a turn, and that turn's completion queues the round itself. This is for a job
+   * that ends without waking anyone: nothing else would ever run the check. Queued only when nothing runs after it —
+   * the session parked with its last turn ANSWERED, no turn queued or in flight, and no other wait left — and keyed
+   * as turnComplete keys it, on the newest message turn (`taskAcceptanceClientTurnId`), so the round a completion
+   * queued and the round this queues are the same row: queued once, whichever gets there. Every condition is read
+   * again under the Session lock (createTurn's `coalesce`), where turnComplete takes its own decision.
+   *
+   * Best effort, after the batch's commit: a failure is logged and the batch stays acknowledged.
+   */
+  private async queueAcceptanceAfterLastWait(ownerId: string, sessionId: string): Promise<void> {
+    if (!this.sessions) return;
+    /** The round, if one is owed now; read before the lock for the key, and again under it. */
+    const owed = async (tx: Prisma.TransactionClient) => {
+      const session = await tx.session.findUnique({
+        where: { id: sessionId },
+        select: {
+          ...TURN_STATE_SELECT, taskId: true, cancelRequestedAt: true, engineTurnActive: true,
+          lastTurnOutcome: true, runningBgJobs: true, retryAt: true,
+        },
+      });
+      if (
+        !session?.taskId || !isParked(session) || session.cancelRequestedAt != null
+        || session.engineTurnActive || session.lastTurnOutcome !== 'ANSWERED'
+      ) return null;
+      const task = await tx.task.findUnique({
+        where: { id: session.taskId },
+        select: { status: true, completionCriterion: true, acceptanceCommand: true, acceptanceExpectedExitCode: true },
+      });
+      if (
+        !task || !awaitsExecutableAcceptance(task.status) || task.completionCriterion !== 'EXECUTABLE'
+        || task.acceptanceCommand == null || task.acceptanceExpectedExitCode == null
+      ) return null;
+      const newest = await tx.conversationTurn.findFirst({
+        where: { sessionId },
+        orderBy: { seq: 'desc' },
+        select: { id: true, kind: true, status: true },
+      });
+      if (newest?.kind !== 'message' || newest.status !== 'ANSWERED') return null;
+      if (await hasPendingWakeSource(tx, { id: sessionId, runningBgJobs: session.runningBgJobs, retryAt: session.retryAt })) {
+        return null;
+      }
+      return {
+        clientTurnId: taskAcceptanceClientTurnId(newest.id, task.acceptanceExpectedExitCode),
+        command: task.acceptanceCommand,
+      };
+    };
+    try {
+      const round = await owed(this.prisma as unknown as Prisma.TransactionClient);
+      if (!round) return;
+      await this.sessions.createTurn(ownerId, sessionId, { clientTurnId: round.clientTurnId, kind: 'shell', content: round.command }, {
+        coalesce: async (tx) => {
+          const now = await owed(tx);
+          if (now?.clientTurnId !== round.clientTurnId || now.command !== round.command) throw new AcceptanceNoLongerOwed();
+          return null;
+        },
+      });
+    } catch (error) {
+      if (error instanceof AcceptanceNoLongerOwed || error instanceof SessionNotSendable) return;
+      this.logger.warn(`session ${sessionId}: the acceptance check owed once its last background job ended was not queued: ${
+        error instanceof Error ? error.message : String(error)}`);
+    }
   }
 
   /**
@@ -11038,6 +11125,7 @@ export class RunnerApiController {
     }
 
     if (eventOutcome.accountReload) this.realtime.notifyInbox(sessionId);
+    if (eventOutcome.lastBgJobEnded) await this.queueAcceptanceAfterLastWait(eventOutcome.session.ownerId, sessionId);
     // One frame per collected card, as a takeover sends: the clients re-read the conversation's
     // count on it, and one still drawing the card drops it.
     for (const id of eventOutcome.abandonedApprovals) {
