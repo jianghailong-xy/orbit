@@ -1147,7 +1147,7 @@ export const resumeSession = (
     signal,
   });
 
-export interface ApprovalInfo extends Pick<SharedApprovalInfo, 'createdProject'> {
+export interface ApprovalInfo extends Pick<SharedApprovalInfo, 'createdProject' | 'childSession'> {
   id: string;
   sessionId: string;
   toolName: string;

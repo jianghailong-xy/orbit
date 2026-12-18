@@ -6997,7 +6997,9 @@ export function WorkspaceView({
   const answerableApprovalIds = new Set(
     approvals
       .filter((a) =>
-        a.subagentRunId
+        // A card of a session this one created is read there, whatever this one is doing; the server lists it only
+        // while it can be answered.
+        a.childSession ? true : a.subagentRunId
           ? (turnStillGenerating || subagentsStillRunning) && !(a.toolUseId && settledToolUseIds.has(a.toolUseId))
           : readByLiveJob(a) ||
             (turnStillGenerating && !(a.toolUseId && settledToolUseIds.has(a.toolUseId))),

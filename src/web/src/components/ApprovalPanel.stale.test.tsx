@@ -37,7 +37,7 @@ vi.mock('../api', async (importOriginal) => {
   const actual = await importOriginal<typeof import('../api')>();
   // getSessionEventPage calls the module-local `api`, so replacing the exported `api`
   // alone would never intercept the transcript seed.
-  return { ...actual, api: vi.fn(), getSessionEventPage: vi.fn(), decideApproval: vi.fn() };
+  return { ...actual, api: vi.fn(), getSessionEventPage: vi.fn(), decideApproval: vi.fn(), listApprovals: vi.fn() };
 });
 // jsdom has no IndexedDB, and a cached transcript would seed the window instead of the stub.
 vi.mock('../lib/transcriptStore', () => ({
@@ -45,7 +45,7 @@ vi.mock('../lib/transcriptStore', () => ({
   saveTranscript: async () => {},
 }));
 
-const { api, getSessionEventPage, decideApproval } = await import('../api');
+const { api, getSessionEventPage, decideApproval, listApprovals } = await import('../api');
 const apiMock = vi.mocked(api);
 const seedMock = vi.mocked(getSessionEventPage);
 const { WorkspaceView } = await import('./WorkspaceView');
@@ -154,6 +154,8 @@ class FakeEventSource {
 }
 
 let sessionRow: Record<string, unknown> = GENERATING;
+/** What the approvals listing answers; null fails it, so the cards on screen are the frames' alone. */
+let listed: unknown[] | null = null;
 const unstubbed: string[] = [];
 let container: HTMLDivElement | null = null;
 let root: Root | null = null;
@@ -190,10 +192,16 @@ beforeEach(() => {
   FakeEventSource.open = [];
   unstubbed.length = 0;
   sessionRow = GENERATING;
+  listed = null;
   vi.stubGlobal('localStorage', { getItem: () => null, setItem: () => {}, removeItem: () => {} });
   vi.stubGlobal('EventSource', FakeEventSource);
   apiMock.mockReset();
   seedMock.mockReset();
+  vi.mocked(listApprovals).mockReset();
+  vi.mocked(listApprovals).mockImplementation(async () => {
+    if (!listed) throw new Error('no listing');
+    return listed as never;
+  });
   vi.mocked(decideApproval).mockReset();
   vi.mocked(decideApproval).mockResolvedValue(undefined);
   seedMock.mockImplementation(async () => ({ events: TOOL_CALLS, hasMore: false }));
@@ -381,6 +389,27 @@ describe('an approval that arrived live outlives the question it was raised for'
     ]);
     expect(mounted().querySelectorAll('.approval-card')).toHaveLength(1);
     expect(cardFor('Which branch?')).toBeTruthy();
+  });
+
+  it('shows a created session’s hooks trust card as its line arrives, answerable while this one is parked', async () => {
+    sessionRow = PARKED;
+    await mount();
+    await publish([TURN_END]);
+    const path = '/srv/app/.agents/hooks.json';
+    listed = [{
+      id: 'approval-child', sessionId: 'child', toolName: 'orbit_agy_hooks_trust', status: 'PENDING', createdAt: '2026-09-07T13:56:00Z',
+      input: { path, sha256: 'a'.repeat(64), content: '{}', hooks: [{ group: 'g', matcher: '', command: '/bin/guard' }], executables: [] },
+      childSession: { id: RUNNER_ID, title: 'Port the parser' },
+    }];
+    await publish([{
+      seq: 14, type: 'system', ts: '2026-09-07T13:56:00Z',
+      payload: { noticeKind: 'antigravity-session-waiting', notice: `“Port the parser” is waiting for you about ${path}.`, childSessionId: RUNNER_ID },
+    }]);
+    await waitForUi(() => expect(cardFor('/bin/guard').textContent).toContain('Session · Port the parser'));
+    const trust = primaryOf(cardFor('/bin/guard'));
+    expect(trust.disabled).toBe(false);
+    await act(async () => trust.click());
+    expect(vi.mocked(decideApproval).mock.calls[0].slice(0, 3)).toEqual([SESSION_PUBLIC, 'approval-child', 'allow']);
   });
 
   it('stops offering an answer once the call it asks about has a result', async () => {

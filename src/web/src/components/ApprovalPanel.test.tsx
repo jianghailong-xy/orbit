@@ -488,6 +488,28 @@ describe('Antigravity hooks trust approval', () => {
     expect(text(host)).toContain('This runner runs as root, so its sessions can’t use Bypass.');
   });
 
+  it('on the session that created the one asking, names that session, and Use Bypass says which one it changes', () => {
+    const child = { ...card, childSession: { id: '019fe1dd-3f39-7610-8e5d-507e36a4ea9c', title: 'Port the parser' } } as ApprovalInfo;
+    host = document.createElement('div');
+    document.body.appendChild(host);
+    root = createRoot(host);
+    act(() => root.render(<MemoryRouter><ApprovalPanel approval={child} onDecide={() => {}} active /></MemoryRouter>));
+    const line = host.querySelector('.approval-card > .approval-subagent')!;
+    expect(text(line)).toBe('Session · Port the parser');
+    expect(line.querySelector('a')!.getAttribute('href')).toBe(`/sessions/${encodeId(child.childSession!.id)}`);
+    expect(button('Use Bypass for that session')).toBeDefined();
+    expect(button('Use Bypass for this session')).toBeUndefined();
+  });
+
+  it('asked by a SubAgent, names it', () => {
+    host = document.createElement('div');
+    document.body.appendChild(host);
+    root = createRoot(host);
+    act(() => root.render(<ApprovalPanel approval={card} onDecide={() => {}} active subagent="Fix the flaky test" />));
+    expect(text(host.querySelector('.approval-card > .approval-subagent')!)).toBe('Agent · Fix the flaky test');
+    expect(button('Review and trust')!.disabled).toBe(false);
+  });
+
   it('a card nobody is waiting on can still be read, not answered', () => {
     mount(() => {}, false);
     expect(button('Review and trust')!.disabled).toBe(true);

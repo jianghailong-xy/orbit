@@ -1226,6 +1226,13 @@ describe('engine stderr', () => {
       <Transcript events={[{ seq: 1, type: 'system', payload: { subtype: 'other', notice: 'Something to know' } }]} />,
     );
     expect(other).toContain('⚠ Something to know');
+
+    // A line about a session this one created links to it.
+    const child = '019fe1dd-3f39-7610-8e5d-507e36a4ea9c';
+    const refused = renderToStaticMarkup(
+      <Transcript events={[{ seq: 1, type: 'system', payload: { noticeKind: 'antigravity-session-refused', notice: 'It failed.', childSessionId: child } }]} />,
+    );
+    expect(refused).toMatch(new RegExp(`⚠ It failed\\. <a[^>]*href="/sessions/${encodeId(child)}"[^>]*>Open session</a>`));
   });
 
   it('recognizes the same recoverable diagnostic in an older persisted stderr event', () => {
