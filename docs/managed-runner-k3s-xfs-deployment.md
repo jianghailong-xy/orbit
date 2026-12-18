@@ -618,6 +618,31 @@ A wake with more CPU grows a sandbox's volume (docs/sandbox-design.md S26). Chec
 - **Seen in passing:** a node-wide `sync(2)` (busybox `sync`) in the test Pod took about 17 minutes on `workstation`
   while other sandbox volumes were busy, and held the Pod in Terminating that long. The run Pods do not call it.
 
+## Cloud Runner volumes follow CPU (2026-12-18)
+
+The owner's decision of 2026-12-18: a Cloud Runner's data volume is **128 GiB per core** of its size (the profile's
+`storage.diskGiBPerCore`, 128 when absent), at least `storage.capacity` (100 GiB here), and grows when the runner is
+resized to more cores ([the README](../deploy/managed-runner/README.md#the-data-volumes-size)). With this profile's
+default of 2 CPU, a new runner's volume is 256 GiB; one sized 1 core, 128 GiB. Volumes made before keep 100 GiB until
+a resize grows them, and none shrinks. The 9 TiB less 1 TiB of `capacity.storage` holds about 32 default-size volumes.
+
+The cluster needs, as the sandboxes' class did (above): `allowVolumeExpansion: true` on `runner-data-xfs`, and `patch`
+on PVCs for the manager's ServiceAccount `orbit-mr-manager` in `orbit-cloud`. Without them a resize's growth is refused
+by the API server, logged, and the runner starts on the volume it has.
+
+**Applied 2026-12-18, with the owner's approval**, from .3 with `kubectl`, after backing both objects up to
+`/root/backups/runner-volume-expansion-2026-12-18/` there:
+- `kubectl patch storageclass runner-data-xfs --type=merge -p '{"allowVolumeExpansion":true}'`: false before, true
+  after. `csi-resizer` already ran in the `ceph-csi-rbd-provisioner` Pod.
+- Role `orbit-cloud/orbit-mr-manager`, rule 1 (`persistentvolumeclaims`): verbs `get, create, delete` became `get,
+  create, delete, patch`, by a JSON Patch that tests the rule's resource first. `kubectl auth can-i patch
+  persistentvolumeclaims --as=system:serviceaccount:orbit-cloud:orbit-mr-manager` answers yes in `orbit-cloud` and no
+  in `default`.
+
+Both objects' `kubectl.kubernetes.io/last-applied-configuration` annotations still describe them as they were, so a
+`kubectl apply` of an older copy of either would undo the change: apply this repository's
+`deploy/managed-runner/storage/storageclass.template.json`, which has `allowVolumeExpansion: true`.
+
 ## Incident 2026-12-02: a k3s restart under a new host name
 
 At 09:38Z .3's host name was changed from `workstation` to `gateway`, because it clashed with the Ceph host's when

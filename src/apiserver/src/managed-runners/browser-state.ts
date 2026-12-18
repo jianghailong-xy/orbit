@@ -18,6 +18,7 @@ import {
 import {
   BROWSER_CLEAR_V1,
   BROWSER_OPEN_V1,
+  LOGIN_CLOUD_BROWSER_V1,
   LOGIN_RUNNER_BROWSER_V1,
   toUuid,
   uuidToBase62,
@@ -54,7 +55,9 @@ import { MANAGED_RUNNER_BROWSER_GATE, type ManagedRunnerBrowserGate } from './ma
  *   POST /api/runners/:id/browser/sign-in Use the runner's browser on an engine's sign-in waiting on its link
  *                                         (docs/runner-browser-engine-sign-in-design.md): the runner's next heartbeat
  *                                         is handed a LoginCommand `browser`, and the runner opens that link in its
- *                                         browser; its report on the attempt is the answer (RunnerLoginState.browser)
+ *                                         browser; its report on the attempt is the answer (RunnerLoginState.browser).
+ *                                         For any other runner of the owner's (§9), the Orbit Cloud runner's heartbeat
+ *                                         carries it (cloudBrowserSignIns), and its sign-in-result is the answer
  *   POST /api/runners/:id/browser/clear   Clear saved logins: the runner's next heartbeat is handed
  *                                         `clearBrowserProfile`, and the runner stops Chrome and deletes its profile
  *                                         (~/.orbit/browser/profile); its next report's profileClearedAt is the answer
@@ -184,6 +187,19 @@ export class ManagedRunnerBrowserService {
     return runner;
   }
 
+  /** The id of any runner of the caller's by the id in the path, or 404. */
+  private async ownRunnerId(ownerId: string, rawId: string): Promise<string> {
+    let id: string;
+    try {
+      id = toUuid(rawId);
+    } catch {
+      throw new NotFoundException(NOT_YOURS);
+    }
+    const runner = await this.prisma.runner.findFirst({ where: { id, ownerId }, select: { id: true } });
+    if (!runner) throw new NotFoundException(NOT_YOURS);
+    return runner.id;
+  }
+
   async state(ownerId: string, rawId: string): Promise<RunnerBrowserState> {
     const runner = await this.ownManagedRunner(ownerId, rawId);
     return browserStateOf(rawId, runner);
@@ -248,26 +264,37 @@ export class ManagedRunnerBrowserService {
   }
 
   /**
-   * Use the runner's browser: the sign-in this runner is waiting on its link is to be finished in the runner's browser.
-   * Only for a runner that declares login-runner-browser/v1 (409 otherwise), and only while a sign-in waits on its link
-   * (409 otherwise). Bound to that attempt: a sign-in started since is not the one asked about.
+   * Use the runner's browser: the sign-in this runner is waiting on its link is to be finished in the account's Orbit
+   * Cloud browser. On the Orbit Cloud runner itself, only when it declares login-runner-browser/v1; on any other runner
+   * of the caller's (docs/runner-browser-engine-sign-in-design.md §9), only when the Orbit Cloud runner declares
+   * login-cloud-browser/v1, which its heartbeat then carries the sign-in to (409 otherwise, 404 with no Orbit Cloud
+   * runner). Only while a sign-in waits on its link (409 otherwise), and bound to that attempt: a sign-in started since
+   * is not the one asked about.
    */
   async signIn(ownerId: string, rawId: string): Promise<RunnerLoginState> {
-    const runner = await this.ownManagedRunner(ownerId, rawId);
-    if (!runner.capabilities.includes(LOGIN_RUNNER_BROWSER_V1)) {
+    const target = await this.ownRunnerId(ownerId, rawId);
+    const managed = await this.prisma.managedRunner.findUnique({ where: { ownerId }, select: { runnerId: true } });
+    if (!managed) throw new NotFoundException(NOT_YOURS);
+    const cloud = await this.prisma.runner.findFirst({ where: { id: managed.runnerId, ownerId }, select: { id: true, capabilities: true } });
+    if (!cloud) throw new NotFoundException(NOT_YOURS);
+    if (target === cloud.id && !cloud.capabilities.includes(LOGIN_RUNNER_BROWSER_V1)) {
       throw new ConflictException('This runner is too old to open a sign-in in its browser: it does not declare login-runner-browser/v1');
     }
-    const login = await this.prisma.runner.findUniqueOrThrow({ where: { id: runner.id }, select: { loginStatus: true, loginAt: true } });
-    const waiting = login.loginStatus === 'awaiting_code' || login.loginStatus === 'awaiting_approval';
+    if (target !== cloud.id && !cloud.capabilities.includes(LOGIN_CLOUD_BROWSER_V1)) {
+      throw new ConflictException('The Orbit Cloud runner is too old to sign in another runner in its browser: it does not declare login-cloud-browser/v1');
+    }
+    const login = await this.prisma.runner.findUniqueOrThrow({ where: { id: target }, select: { loginStatus: true, loginAt: true, loginUrl: true } });
+    const waiting = (login.loginStatus === 'awaiting_code' || login.loginStatus === 'awaiting_approval') && !!login.loginUrl;
     const { count } = waiting && login.loginAt
       ? await this.prisma.runner.updateMany({
-        where: { id: runner.id, loginStatus: login.loginStatus, loginAt: login.loginAt },
+        where: { id: target, loginStatus: login.loginStatus, loginAt: login.loginAt },
         data: { loginBrowser: 'requested' },
       })
       : { count: 0 };
     if (count === 0) throw new ConflictException('No sign-in on this runner is waiting on its link');
-    this.realtime?.notifyRunnerWake(runner.id);
-    return loginStateOf(await this.prisma.runner.findUniqueOrThrow({ where: { id: runner.id } }));
+    // The browser's runner carries it out: the Orbit Cloud runner's own sign-in, or another runner's (§9).
+    this.realtime?.notifyRunnerWake(cloud.id);
+    return loginStateOf(await this.prisma.runner.findUniqueOrThrow({ where: { id: target } }));
   }
 
   /**

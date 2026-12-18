@@ -4049,11 +4049,17 @@ test('the ledger stays append-only, and every later migration is accounted for',
       // T4): no default, CHECK, index or backfill; no row is written, and no `task`, preserved relation, trigger,
       // function or DONE fence is named.
       '2316_failure_code',
-      // 2317 widens `session_source_refusal_code_chk` (0615) to admit `SOURCE_REMOTE_MISSING` and adds nullable
+      // 2317 drops what the abandoned-checkout feature left behind, unread since c047d3a411: its table, and on `session`
+      // the commit-action column with its CHECK (all three from 0474), once it has checked that nothing else uses them.
+      // Catalog changes only: no row is written, no judgment column is touched, and no `task` object, ledger table or
+      // preserved trigger is named. It creates or replaces no function, so it is not a writer of the DONE fence.
+      '2317_retired_checkout_schema_drop',
+      // 2318 widens `session_source_refusal_code_chk` (0615) to admit `SOURCE_REMOTE_MISSING` and adds nullable
       // `workspace_machine.git_remotes` (JSONB). Catalog-only: no row written, and no `task`, preserved relation,
-      // trigger, function, or DONE fence is touched. Written as 2313, renumbered above 2316 when the project
-      // line synced main in (main took 2313 for session_opening_sender_client).
-      '2317_source_remote_missing_and_machine_remotes'],
+      // trigger, function, or DONE fence is touched. Written as 2313, renumbered to 2317 when the project line synced
+      // main in (main took 2313 for session_opening_sender_client), then to 2318 at the next sync (main took 2317 for
+      // retired_checkout_schema_drop).
+      '2318_source_remote_missing_and_machine_remotes'],
 
     'a later migration exists; re-read it before trusting the assertions above');
   // Stated rather than described: 0230's fence differs from 0228's by exactly one added lane.

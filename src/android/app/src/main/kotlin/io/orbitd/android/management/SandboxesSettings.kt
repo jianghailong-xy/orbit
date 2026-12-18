@@ -42,6 +42,7 @@ import kotlinx.coroutines.launch
 import kotlinx.serialization.json.JsonObject
 import kotlinx.serialization.json.JsonPrimitive
 import java.time.Instant
+import java.time.ZoneId
 
 private const val MAX_PAST_MONTHS = 1200
 
@@ -75,7 +76,8 @@ internal class SandboxesSettingsModel(private val api: ManagementApi) {
 
     suspend fun loadUsage() {
         try {
-            usage = AccountSandboxes.decodeUsage(api.get("sandboxes/usage"))
+            // Days and months in this device's time zone, the zone `dayOfMonth` reads Today in.
+            usage = AccountSandboxes.decodeUsage(api.get("sandboxes/usage", listOf("tz" to ZoneId.systemDefault().id)))
         } catch (e: CancellationException) {
             throw e
         } catch (_: Exception) {
@@ -243,7 +245,7 @@ internal fun SandboxesSettingsPage(api: ManagementApi, revision: Long, open: (Or
                         val monthKey = AccountSandboxes.shiftMonth(current.month, -monthsBack)
                         val monthData = usage.months.firstOrNull { it.month == monthKey }
                         val days = AccountSandboxes.monthDays(usage, monthKey)
-                        val today = if (isCurrentMonth) AccountSandboxes.utcDayOfMonth(usage.asOf) else null
+                        val today = if (isCurrentMonth) AccountSandboxes.dayOfMonth(usage.asOf) else null
                         MonthUsageCardPage(
                             monthKey = monthKey,
                             coreHours = monthData?.coreHours ?: 0.0,

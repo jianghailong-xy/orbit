@@ -265,6 +265,7 @@ test('managed runners at sign-in: off changes nothing; on, sign-in records inten
       configMaps: resource(inner.configMaps),
       getPersistentVolume: wrap(inner.getPersistentVolume),
       listVolumeAttachments: wrap(inner.listVolumeAttachments),
+      growPersistentVolumeClaim: wrap(inner.growPersistentVolumeClaim),
     };
   };
   const realClient: string[] = [];

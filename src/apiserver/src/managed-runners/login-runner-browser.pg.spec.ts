@@ -10,14 +10,18 @@
  * Account A owns a managed runner R and a self-managed runner S. Account B is a stranger.
  *
  *   1. With the browser switch off, the route is 404, and nothing is written.
- *   2. With it on: no login is 401; B, and A on S, are 404; R not declaring login-runner-browser/v1 is 409; no sign-in
- *      waiting on its link is 409. Nothing is written by any of them.
+ *   2. With it on: no login is 401; B is 404; A on S while R does not declare login-cloud-browser/v1, and R not
+ *      declaring login-runner-browser/v1, are 409; no sign-in waiting on its link is 409. Nothing is written by any.
  *   3. A Claude Code sign-in waiting on its code: the press is 202 and the card reads `requested`; a beat that does not
  *      declare the capability is handed nothing; one that does is handed `browser` for that attempt and account, again
  *      on every beat until the runner answers; its `opened` keeps the link and is what the card reads, and no more
  *      `browser` goes out; a waiting report that says nothing of it (a rejected code's) leaves it; `code-taken` replaces
- *      it; `done` clears it.
+ *      it; `done` keeps it (the card shows none).
  *   4. An answer about an attempt the row has moved past changes nothing, and a new sign-in starts with none.
+ *   5. S's sign-in finished in the Orbit Cloud browser (design §9): with R declaring login-cloud-browser/v1, the press on
+ *      S is 202; R's beats list it with its link; R's `opened` is what S's card reads; R's `code-taken` puts the code on
+ *      S's row for S's next beat, as a paste does; S's `done` turns R's entry to done. S itself, and an answer about
+ *      another attempt, change nothing.
  *
  * Not destructive: every row belongs to the accounts this run creates.
  */
@@ -38,6 +42,7 @@ const URL_ = process.env.COORDINATOR_PG_URL;
 const RUN = randomUUID().slice(0, 8);
 const INSTANCE_CAPABILITY = 'managed-runner-instance-v1';
 const LOGIN_RUNNER_BROWSER = 'login-runner-browser/v1';
+const LOGIN_CLOUD_BROWSER = 'login-cloud-browser/v1';
 const LINK = 'https://claude.com/cai/oauth/authorize?code=true&redirect_uri=https%3A%2F%2Fplatform.claude.com%2Foauth%2Fcode%2Fcallback&state=S1';
 
 test('Use the runner\'s browser: owner only, 404 when off, handed to beats until the runner answers', {
@@ -154,13 +159,11 @@ test('Use the runner\'s browser: owner only, 404 when off, handed to beats until
     await prisma.runner.update({ where: { id: managed.id }, data: { capabilities: [INSTANCE_CAPABILITY, LOGIN_RUNNER_BROWSER] } });
     await waitingSignIn(new Date());
     assert.equal((await press(on, undefined)).status, 401);
-    for (const [who, token, runnerId] of [
-      ['another account', tokenB, managed.id],
-      ['the owner on a self-managed runner', tokenA, selfManaged.id],
-    ] as const) {
-      const reply = await press(on, token, runnerId);
-      assert.equal(reply.status, 404, `${who}: ${reply.text}`);
-    }
+    const stranger = await press(on, tokenB, managed.id);
+    assert.equal(stranger.status, 404, `another account: ${stranger.text}`);
+    const elsewhere = await press(on, tokenA, selfManaged.id);
+    assert.equal(elsewhere.status, 409, `the owner on a self-managed runner: ${elsewhere.text}`);
+    assert.match(elsewhere.text, /too old to sign in another runner/);
     await prisma.runner.update({ where: { id: managed.id }, data: { capabilities: [INSTANCE_CAPABILITY] } });
     const old = await press(on, tokenA);
     assert.equal(old.status, 409, old.text);
@@ -201,7 +204,7 @@ test('Use the runner\'s browser: owner only, 404 when off, handed to beats until
     assert.equal((await card(on, tokenA)).browser, 'code-taken');
 
     await report(on, { status: 'done', attempt });
-    assert.equal(await stored(), null, 'gone with the link');
+    assert.equal(await stored(), 'code-taken', 'kept with done, which the Orbit Cloud runner reads for another runner');
     assert.equal((await card(on, tokenA)).browser, undefined);
   });
 
@@ -217,5 +220,52 @@ test('Use the runner\'s browser: owner only, 404 when off, handed to beats until
     const started = await call(on, 'POST', `/api/runners/${managed.id}/login`, tokenA, { engine: 'claude' });
     assert.ok(started.status === 201 || started.status === 200, started.text);
     assert.equal(await stored(), null, 'a start clears it');
+  });
+
+  await t.test("5. a self-managed runner's sign-in, finished in the Orbit Cloud browser", async () => {
+    await prisma.runner.update({ where: { id: managed.id }, data: { capabilities: [INSTANCE_CAPABILITY, LOGIN_RUNNER_BROWSER, LOGIN_CLOUD_BROWSER] } });
+    const at = new Date();
+    const attempt = at.toISOString();
+    await prisma.runner.update({
+      where: { id: selfManaged.id },
+      data: { loginStatus: 'awaiting_code', loginEngine: 'claude', loginAccount: null, loginUrl: LINK, loginAt: at, loginCode: null, loginBrowser: null },
+    });
+    const cloudBeat = async () => {
+      const reply = await call(on, 'POST', '/api/runner/heartbeat', managed.token, { version: '0.1.0' }, {
+        'x-orbit-runner-capabilities': `${INSTANCE_CAPABILITY},${LOGIN_RUNNER_BROWSER},${LOGIN_CLOUD_BROWSER}`,
+        'x-orbit-cloud-runner-generation': '1',
+        'x-orbit-cloud-runner-pod-uid': podUid,
+      });
+      assert.equal(reply.status, 201, reply.text);
+      return reply.json.cloudBrowserSignIns as unknown[];
+    };
+    const answer = (token: string, body: object) => call(on, 'POST', '/api/runner/browser/sign-in-result', token, body, {
+      'x-orbit-runner-capabilities': `${INSTANCE_CAPABILITY},${LOGIN_RUNNER_BROWSER},${LOGIN_CLOUD_BROWSER}`,
+      'x-orbit-cloud-runner-generation': '1',
+      'x-orbit-cloud-runner-pod-uid': podUid,
+    });
+    const row = () => prisma.runner.findUniqueOrThrow({ where: { id: selfManaged.id }, select: { loginBrowser: true, loginCode: true } });
+
+    assert.deepEqual(await cloudBeat(), [], 'nothing asked yet: an empty list');
+    const pressed = await press(on, tokenA, selfManaged.id);
+    assert.equal(pressed.status, 202, pressed.text);
+    assert.equal(pressed.json.browser, 'requested');
+    assert.deepEqual(await cloudBeat(), [{ runnerId: selfManaged.id, attempt, engine: 'claude', url: LINK }]);
+
+    const fromS = await call(on, 'POST', '/api/runner/browser/sign-in-result', selfManaged.token, { runnerId: selfManaged.id, attempt, browser: 'opened' });
+    assert.equal(fromS.status, 403, `only the Orbit Cloud runner answers: ${fromS.text}`);
+    const stale = await answer(managed.token, { runnerId: selfManaged.id, attempt: new Date(0).toISOString(), browser: 'opened' });
+    assert.equal(stale.json.applied, false, stale.text);
+
+    assert.equal((await answer(managed.token, { runnerId: selfManaged.id, attempt, browser: 'opened' })).json.applied, true);
+    const shown = await call(on, 'GET', `/api/runners/${selfManaged.id}/login`, tokenA);
+    assert.equal(shown.json.browser, 'opened');
+
+    assert.equal((await answer(managed.token, { runnerId: selfManaged.id, attempt, browser: 'code-taken', code: 'THE-CODE#STATE' })).json.applied, true);
+    assert.deepEqual(await row(), { loginBrowser: 'code-taken', loginCode: 'THE-CODE#STATE' }, 'handed to S as a paste is');
+
+    const done = await call(on, 'POST', '/api/runner/login-result', selfManaged.token, { status: 'done', attempt });
+    assert.equal(done.status, 200, done.text);
+    assert.deepEqual(await cloudBeat(), [{ runnerId: selfManaged.id, attempt, engine: 'claude', done: true }]);
   });
 });
