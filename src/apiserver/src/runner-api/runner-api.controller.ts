@@ -8937,7 +8937,8 @@ export class RunnerApiController {
       // after the acceptance comparison, whose failure is this turn's (design §12.1 W1a, W1b).
       const turnEnd = turnOutcomeOf({
         kind: completedTurn?.kind,
-        status: environmentEnd ? RunStatus.SUCCEEDED : dto.status,
+        status: dto.status,
+        environmentEnd,
         regionStopped,
         swallowed,
         unanswered,
@@ -9262,9 +9263,10 @@ export class RunnerApiController {
             : {}),
           // The stopped sentence a region stop ends the turn with (§10), which the claim clears once the hold releases.
           ...(regionStopped && !failSession ? { error: dto.error || dto.result || null } : {}),
-          // The outcome just written on the turn, copied for list rows (design §4.2). A turn with none leaves the
-          // last one that had one.
-          ...(turnOutcome ? { lastTurnOutcome: turnOutcome, checkUnavailable: environmentEnd } : {}),
+          // The outcome just written on the turn, copied for list rows (design §4.2), with whether the turn was a check
+          // that could not run. A turn with none leaves the last one that had one.
+          ...(turnOutcome ? { checkUnavailable: environmentEnd } : {}),
+          ...(turnOutcome ? { lastTurnOutcome: turnOutcome } : {}),
           // Live worktree state for the composer's status bar, refreshed each turn (the
           // runner reports the worktree's uncommitted diff and the exact healed base used to
           // compute it on every turn-complete). Keep both in this one write so a rebase cannot
@@ -9331,7 +9333,8 @@ export class RunnerApiController {
               ...(acknowledgedCoordinatorContextKey
                 ? { coordinatorContextAckKey: acknowledgedCoordinatorContextKey }
                 : {}),
-              ...(turnOutcome ? { lastTurnOutcome: turnOutcome, checkUnavailable: environmentEnd } : {}),
+              ...(turnOutcome ? { checkUnavailable: environmentEnd } : {}),
+              ...(turnOutcome ? { lastTurnOutcome: turnOutcome } : {}),
               // A failure's code rides with its copy, as on the park (migration 2316).
               ...(turnOutcome === 'FAILED' ? { failureCode: failureCodeOf(failureBody, failureDecision) } : {}),
             },

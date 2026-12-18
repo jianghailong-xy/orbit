@@ -61,7 +61,7 @@ test('only exits and legacy reports reach comparison, and an environment end nev
   assert.match(handler, /if \(!checkRetryAt\) \{\s+checkNeedsAction = true;\s+const why = await openUnavailableCheck/);
   assert.match(handler, /if \(taskAcceptanceTurn && acceptanceTaskAwaitingResult && !acceptanceTaskChanged && !environmentEnd\)/);
   assert.match(handler, /await recordTaskAcceptanceRound\(tx, \{[^}]*endReason,[^}]*retryAt: checkRetryAt,/);
-  assert.match(handler, /status: environmentEnd \? RunStatus\.SUCCEEDED : dto\.status/);
+  assert.match(handler, /turnOutcomeOf\(\{\s+kind: completedTurn\?\.kind,\s+status: dto\.status,\s+environmentEnd,/);
 });
 
 test('the pure criterion boundary owns the comparison and has no default arm', () => {
