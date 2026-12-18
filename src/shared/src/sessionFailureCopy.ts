@@ -1,4 +1,5 @@
 import { AgentProvider } from './enums';
+import { quotaLimitModel } from './events';
 import type { SessionFailureClass, SessionFailureReason } from './sessionFailureReason';
 import { SOURCE_FIX_ACTIONS, type SourceFixAction, type SourceRefusalCode } from './source';
 
@@ -132,6 +133,16 @@ export function failureProviderName(provider: string | null | undefined, label?:
   return label || 'The provider';
 }
 
+/** Which limit a usage-limit failure says ran out, as its title names it, or null when it names none. Keyed on the whole
+ *  phrase the runtime uses: naming the wrong window tells the reader to wait days for hours. */
+export function failureLimitName(error: string | null | undefined): string | null {
+  const model = quotaLimitModel(error);
+  if (model) return model;
+  const said = (error ?? '').toLowerCase();
+  if (said.includes('hit your session limit') || said.includes('hit your 5-hour limit')) return '5-hour';
+  return said.includes('hit your weekly limit') ? 'Weekly' : null;
+}
+
 /** The facts beside the reason that the card's sentences name. Anything absent drops its clause, never guesses it. */
 export interface SessionFailureCopyInput {
   /** The server's `failureReason`; null or undefined from an older server. */
@@ -149,7 +160,7 @@ export interface SessionFailureCopyInput {
   retrying?: string | null;
   /** HARNESS: whether anything had run before it broke. */
   workRan?: boolean;
-  /** PROVIDER_LIMIT: which limit (`5-hour`, `Weekly`, a model's name) and when it resets (`at 6:20 PM`). */
+  /** PROVIDER_LIMIT: which limit (`failureLimitName`) and when it resets (`at 6:20 PM`). */
   limit?: string | null;
   resets?: string | null;
   /** AUTH: it runs on a configured key, which is fixed in the provider's account rather than by signing in. */
@@ -165,6 +176,8 @@ export interface SessionFailureCard {
   tone: SessionFailureTone;
   /** The filled press first. AUTO_RETRY is a switch; SHOW_DETAILS opens the details from the action's place. */
   actions: readonly [SessionFailureAction, SessionFailureAction];
+  /** Under the Auto-retry switch while a retry is armed. */
+  autoRetryNote?: string;
 }
 
 const firstLine = (text: string | null | undefined): string | null =>
@@ -229,6 +242,7 @@ export function sessionFailureCard(input: SessionFailureCopyInput): SessionFailu
         }`,
         tone: 'grey',
         actions: ['AUTO_RETRY', 'SWITCH_ACCOUNT_OR_MODEL'],
+        ...(armed ? { autoRetryNote: retry.trim() } : {}),
       };
     case 'PROVIDER_UNAVAILABLE':
       return {
@@ -236,6 +250,7 @@ export function sessionFailureCard(input: SessionFailureCopyInput): SessionFailu
         body: `${provider} couldn't answer. Your message didn't cause this.`,
         tone: 'grey',
         actions: ['AUTO_RETRY', 'RETRY_ON_MODEL'],
+        ...(armed ? { autoRetryNote: retry.trim() } : {}),
       };
     case 'AUTH': {
       const actions = or('OPEN_MACHINES_AND_MODELS', 'TRY_AGAIN');

@@ -13,6 +13,7 @@
     "rowWrap": "A mark never wraps onto a third line and never breaks its own words over two: the row’s line of text gives way (shortened with an ellipsis) first.",
     "headerPlacement": "In the conversation header the chip follows the state word.",
     "details": "Show details, on every card, holds the raw error, the code, the session id and Copy. REQUEST opens it from its second action; every other card has it under the actions.",
+    "autoRetrySwitch": "PROVIDER_LIMIT and PROVIDER_UNAVAILABLE draw AUTO_RETRY as a switch on its own row, with autoRetryNote under the label while a retry is armed. Where no retry can be armed (no reset time, or the attempts are spent) the row is gone and TRY_AGAIN is the filled press.",
     "oneCard": "One card per failure: while it is drawn, the error line and the sign-in or retry card the transcript drew for the same failure are not."
   },
   "marks": {
@@ -316,6 +317,32 @@
           "AUTO_RETRY",
           "RETRY_ON_MODEL"
         ]
+      },
+      "alert": "Failed · Provider unavailable"
+    },
+    {
+      "name": "PROVIDER_UNAVAILABLE, the switch on",
+      "input": {
+        "reason": {
+          "class": "PROVIDER_UNAVAILABLE",
+          "code": "CAPACITY",
+          "said": null
+        },
+        "error": "API Error: 529 Overloaded",
+        "provider": "Claude",
+        "engine": "Claude Code",
+        "machine": "studio-mac",
+        "retrying": "in 28 sec"
+      },
+      "card": {
+        "title": "Provider unavailable",
+        "body": "Claude couldn't answer. Your message didn't cause this.",
+        "tone": "grey",
+        "actions": [
+          "AUTO_RETRY",
+          "RETRY_ON_MODEL"
+        ],
+        "autoRetryNote": "Trying again in 28 sec."
       },
       "alert": "Failed · Provider unavailable"
     },

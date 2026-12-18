@@ -4,6 +4,7 @@ import { describe, expect, it } from 'vitest';
 import { sessionFailureReason, SESSION_FAILURE_CLASSES } from './sessionFailureReason';
 import {
   CODEX_STARTUP_FAILURES,
+  failureLimitName,
   failureProviderName,
   SESSION_FAILURE_ACTION_LABELS,
   SESSION_FAILURE_DETAILS,
@@ -59,6 +60,18 @@ describe('the Codex start-up messages', () => {
       const reason = sessionFailureReason({ lastTurnOutcome: 'FAILED', error, failureCode: code ?? 'UNCLASSIFIED' });
       expect(reason?.class).toBe(code ? 'HARNESS' : null);
     }
+  });
+});
+
+describe('failureLimitName', () => {
+  it.each([
+    ["You've hit your session limit · resets 6:20pm", '5-hour'],
+    ["You've hit your weekly limit · resets Aug 6", 'Weekly'],
+    ["You've hit your Fable limit · resets Dec 9, 6am (Asia/Shanghai)", 'Fable'],
+    ['You have reached your usage limit.', null],
+    [null, null],
+  ])('%s', (error, name) => {
+    expect(failureLimitName(error)).toBe(name);
   });
 });
 
