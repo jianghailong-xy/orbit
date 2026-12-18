@@ -159,3 +159,23 @@ export function overCapacityPassPendingSql(alias: string): Prisma.Sql {
        AND pass."status" = 'PENDING'
   ))`;
 }
+
+/**
+ * Whether a person is waiting on session `alias`'s queued work: one of its PENDING turns is a person's message
+ * (`by_person`), or it has never run and its opening is the owner's (`owner_last_sent_at`, written at POST /sessions
+ * only for a conversation with no task). The claim gives such a session the next free slot before a task's,
+ * a schedule's or another session's work. The opening needs the second arm: its turn is laid down at the claim, so
+ * until then there is no turn to read.
+ */
+export function personWaitingSql(alias: string): Prisma.Sql {
+  const s = Prisma.raw(alias);
+  return Prisma.sql`(
+    (${s}."started_at" IS NULL AND ${s}."owner_last_sent_at" IS NOT NULL)
+    OR EXISTS (
+      SELECT 1 FROM "conversation_turn" waiting
+       WHERE waiting."session_id" = ${s}."id"
+         AND waiting."status" = 'PENDING'
+         AND waiting."by_person"
+    )
+  )`;
+}
