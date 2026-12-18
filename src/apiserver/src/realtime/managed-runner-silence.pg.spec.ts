@@ -190,6 +190,8 @@ witnessed('a managed runner silent with no stop recorded: held, waited for 60 mi
     await sql.end().catch(() => undefined);
   });
 
+  const stillSilent = (error: unknown) => error instanceof HttpException
+    && (error.getResponse() as { code?: string }).code === 'LOST_RUNNER_STILL_SILENT';
   const reap = () => (reaper as unknown as { sweep(): Promise<void> }).sweep();
   const reconcile = () => tasks.reconcileTick();
 
@@ -529,6 +531,10 @@ witnessed('a managed runner silent with no stop recorded: held, waited for 60 mi
     await reconcile();
     assert.deepEqual(await runs(w), [{ id: w.sessionId, live: true }], 'no machine can start it now: still held');
     assert.equal((await run(w.sessionId)).held, true);
+    const asked = () => db.taskRunRequest.count({ where: { requestToken: TASK_RUN_TRIGGER.lostRunner(w.taskId!, w.sessionId) } });
+    assert.equal(await asked(), 0, 'and it took no place in the pass from a run that could start');
+    // A person's Run meets the same answer at the placement: the other machine is attached, but could not start it now.
+    await assert.rejects(tasks.execute(w.ownerId, w.taskId!), stillSilent);
 
     // The other machine is up: the next pass starts the replacement: exactly one, released in its own transaction, and
     // placed on the machine that can answer — never on the still-silent managed runner.
@@ -587,8 +593,7 @@ witnessed('a managed runner silent with no stop recorded: held, waited for 60 mi
         await reconcile();
         assert.deepEqual(await runs(w), [{ id: w.sessionId, live: true }], 'no replacement on the silent runner');
         // Nor does a person's Run put one there.
-        await assert.rejects(tasks.execute(w.ownerId, w.taskId!), (error: unknown) => error instanceof HttpException
-          && (error.getResponse() as { code?: string }).code === 'LOST_RUNNER_STILL_SILENT');
+        await assert.rejects(tasks.execute(w.ownerId, w.taskId!), stillSilent);
 
         await lastBeat(w, 0);
         await reconcile();

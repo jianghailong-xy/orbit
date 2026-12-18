@@ -12360,7 +12360,7 @@ export class TasksService implements OnModuleInit, OnModuleDestroy {
    * and the time the run waited for its runner bounds it to one start per lost run.
    *
    * Never on an Orbit Cloud runner that is still silent (runPlacement): with no other machine able to start it now, the
-   * start is refused, the run stays held, and each later pass asks again until a machine can or the runner is back.
+   * run stays held, and each later pass looks again until a machine can or the runner is back.
    *
    * The runner coming back first still wins after the retry gave up: a held run whose runner is present again when this
    * pass reaches it (runnerOfflineSql's negation, presence read as every reader reads it) is not replaced. Its retry is
@@ -12390,6 +12390,15 @@ export class TasksService implements OnModuleInit, OnModuleDestroy {
          AND ${Prisma.raw(projectNotCancelledSql('t'))}
          AND ${Prisma.raw(projectMovesForTaskSql('t'))}
          AND ${Prisma.raw(taskNotObsoleteSql('t'))}
+         -- Its Orbit Cloud runner still silent and no other machine online: nowhere to start it, so it takes no place in
+         -- this pass from a run that has one.
+         AND NOT (
+           ${runnerOfflineSql('r')}
+           AND EXISTS (SELECT 1 FROM "managed_runner" mr WHERE mr."runner_id" = r."id" AND mr."management_state" = 'READY')
+           AND NOT EXISTS (
+             SELECT 1 FROM "workspace_machine" m JOIN "runner" other ON other."id" = m."runner_id"
+              WHERE m."workspace_id" = t."assignee_id" AND m."deleted_at" IS NULL AND m."scheduling_mode" = 'AUTO'
+                AND other."id" <> r."id" AND NOT ${runnerOfflineSql('other')}))
        ORDER BY s."runner_lost_at"
        LIMIT ${LOST_RUN_REPLACEMENTS_PER_PASS}`);
     for (const run of lost) {
