@@ -40,6 +40,13 @@ import { detectVisitorPlatform, type VisitorPlatform } from '../lib/visitorPlatf
 import { AppleMark, OrbitAppIcon } from './LoginPage';
 import './HomePage.css';
 
+const INTERACTIVE_FOR_SPACE =
+  'button, summary, input, textarea, select, [contenteditable=""], [contenteditable="true"], [role="button"], [role="tab"], [role="checkbox"], [role="radio"], [role="switch"], [role="menuitem"], [role="dialog"]';
+const EDITABLE_FOR_PAGE =
+  'input, textarea, select, [contenteditable=""], [contenteditable="true"], [role="dialog"]';
+const TARGET_TTL_MS = 1000;
+
+type PinSpan = { start: number; travel: number; stageHeight: number };
 type Scene = 'project' | 'machines' | 'cloud' | 'you';
 
 /** The four views the hero's window can show, and the line under each. */
@@ -886,9 +893,10 @@ export function HomePage() {
   // the window's own content moves from its top to its bottom.
   const pinRef = useRef<HTMLDivElement>(null);
   const windowRef = useRef<HTMLDivElement>(null);
+  const scrollTargetRef = useRef<{ stop: number; top: number; at: number } | null>(null);
 
   /** Where in the page's scroll the stage sticks, and how far the page scrolls while it stays stuck. */
-  const pinSpan = (): { start: number; travel: number } | null => {
+  const pinSpan = (): PinSpan | null => {
     const page = pageRef.current;
     const pin = pinRef.current;
     const stage = pin?.firstElementChild as HTMLElement | null | undefined;
@@ -896,13 +904,29 @@ export function HomePage() {
     const pinTop = pin.getBoundingClientRect().top - page.getBoundingClientRect().top + page.scrollTop;
     const travel = pin.offsetHeight - stage.offsetHeight;
     const stickAt = parseFloat(getComputedStyle(stage).top);
-    return travel > 0 && Number.isFinite(stickAt) ? { start: pinTop - stickAt, travel } : null;
+    return travel > 0 && Number.isFinite(stickAt)
+      ? { start: pinTop - stickAt, travel, stageHeight: stage.offsetHeight }
+      : null;
+  };
+
+  const sceneTop = (span: PinSpan, index: number): number =>
+    Math.ceil(span.start + (span.travel * index) / SCENES.length) + 1;
+
+  const sceneIndexAt = (span: PinSpan, scrollTop: number): number => {
+    const along = (scrollTop - span.start) / span.travel;
+    const at = Math.min(Math.max(along, 0), 1) * SCENES.length;
+    return Math.min(Math.floor(at), SCENES.length - 1);
   };
 
   const followScroll = () => {
+    const page = pageRef.current;
     const span = pinSpan();
-    if (!span) return;
-    const along = (pageRef.current!.scrollTop - span.start) / span.travel;
+    if (!page || !span) return;
+    const target = scrollTargetRef.current;
+    if (target && Math.abs(page.scrollTop - target.top) <= 2) {
+      scrollTargetRef.current = null;
+    }
+    const along = (page.scrollTop - span.start) / span.travel;
     const at = Math.min(Math.max(along, 0), 1) * SCENES.length;
     const index = Math.min(Math.floor(at), SCENES.length - 1);
     setScene(SCENES[index].id);
@@ -917,7 +941,9 @@ export function HomePage() {
   const showScene = (index: number) => {
     const span = pinSpan();
     if (!span) return setScene(SCENES[index].id);
-    pageRef.current!.scrollTo({ top: span.start + (span.travel * index) / SCENES.length + 1 });
+    const top = sceneTop(span, index);
+    scrollTargetRef.current = { stop: index, top, at: performance.now() };
+    pageRef.current!.scrollTo({ top });
   };
 
   useEffect(() => {
@@ -928,14 +954,84 @@ export function HomePage() {
       cancelAnimationFrame(frame);
       frame = requestAnimationFrame(followScroll);
     };
+    const clearTarget = () => {
+      scrollTargetRef.current = null;
+    };
+    // One scene stretch (0.75vh) is shorter than a browser's Space/PageDown jump (~0.9vh), which otherwise skips
+    // straight over a scene. Step one stop at a time across the pinned hero: top -> each scene -> below the pin.
+    const onKeyDown = (event: KeyboardEvent) => {
+      if (event.defaultPrevented || event.isComposing || event.ctrlKey || event.metaKey || event.altKey) return;
+
+      const isSpace = event.key === ' ' || event.code === 'Space';
+      const isPageDown = event.key === 'PageDown' && !event.shiftKey;
+      const isPageUp = event.key === 'PageUp' && !event.shiftKey;
+      const step = (isSpace && !event.shiftKey) || isPageDown ? 1 : (isSpace && event.shiftKey) || isPageUp ? -1 : 0;
+      if (step === 0) {
+        if (event.key !== 'Shift' && event.key !== 'Control' && event.key !== 'Alt' && event.key !== 'Meta') {
+          scrollTargetRef.current = null;
+        }
+        return;
+      }
+
+      const selector = isSpace ? INTERACTIVE_FOR_SPACE : EDITABLE_FOR_PAGE;
+      const targetEl = event.target instanceof Element ? event.target : null;
+      const activeEl = document.activeElement instanceof Element ? document.activeElement : null;
+      if (targetEl?.closest(selector) || activeEl?.closest(selector)) return;
+
+      const span = pinSpan();
+      if (!span) return;
+
+      const afterPin = span.start + span.travel + span.stageHeight;
+      const enterMargin = Math.min(48, span.start / 2);
+      const target = scrollTargetRef.current;
+      let currentStop: number | null;
+      if (target && Math.abs(page.scrollTop - target.top) > 2 && performance.now() - target.at < TARGET_TTL_MS) {
+        currentStop = target.stop;
+      } else {
+        scrollTargetRef.current = null;
+        if (page.scrollTop < span.start - enterMargin) {
+          currentStop = -1;
+        } else if (page.scrollTop <= span.start + span.travel + 4) {
+          currentStop = sceneIndexAt(span, page.scrollTop);
+        } else if (page.scrollTop <= afterPin + 48) {
+          currentStop = SCENES.length;
+        } else {
+          currentStop = null;
+        }
+      }
+
+      if (currentStop === null) return;
+      if (step > 0 && currentStop >= SCENES.length) return;
+      if (step < 0 && currentStop <= -1) return;
+
+      event.preventDefault();
+      if (event.repeat) return;
+
+      const nextStop = currentStop + step;
+      const nextTop = nextStop < 0 ? 0 : nextStop >= SCENES.length ? afterPin : sceneTop(span, nextStop);
+      scrollTargetRef.current = { stop: nextStop, top: nextTop, at: performance.now() };
+      if (document.activeElement === document.body || document.activeElement === document.documentElement) {
+        page.focus({ preventScroll: true });
+      }
+      page.scrollTo({ top: nextTop });
+    };
+
     page.addEventListener('scroll', onScroll, { passive: true });
+    page.addEventListener('wheel', clearTarget, { passive: true });
+    page.addEventListener('touchstart', clearTarget, { passive: true });
+    page.addEventListener('pointerdown', clearTarget, { passive: true });
     window.addEventListener('resize', onScroll);
+    window.addEventListener('keydown', onKeyDown);
     return () => {
       cancelAnimationFrame(frame);
       page.removeEventListener('scroll', onScroll);
+      page.removeEventListener('wheel', clearTarget);
+      page.removeEventListener('touchstart', clearTarget);
+      page.removeEventListener('pointerdown', clearTarget);
       window.removeEventListener('resize', onScroll);
+      window.removeEventListener('keydown', onKeyDown);
     };
-    // followScroll reads only refs and the state setter.
+    // followScroll and pinSpan read only refs and the state setter.
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, []);
 
@@ -966,7 +1062,7 @@ export function HomePage() {
   }, []);
 
   return (
-    <div ref={pageRef} className={motion ? 'home-page home-page--motion' : 'home-page'}>
+    <div ref={pageRef} tabIndex={-1} className={motion ? 'home-page home-page--motion' : 'home-page'}>
       <header className={scrolled ? 'home-bar home-bar--scrolled' : 'home-bar'}>
         <div className="home-wrap">
           <nav className="home-nav" aria-label="Orbit">

@@ -340,6 +340,119 @@ describe('the root of Orbit\'s hosted service, signed out', () => {
     );
   });
 
+  it('steps one pinned hero scene at a time on Space/Shift+Space without skipping a scene', async () => {
+    await visit('/');
+    const page = container.querySelector('.home-page') as HTMLDivElement;
+    const pin = container.querySelector('.home-pin') as HTMLDivElement;
+    const stage = pin.firstElementChild as HTMLDivElement;
+
+    // Mirror a 900px desktop viewport: 60px sticky nav, 356px hero above the pin, 4 stretches of 0.75 * 900px = 675px.
+    const PIN_TOP = 356;
+    const STICK_AT = 60;
+    const STAGE_HEIGHT = 840;
+    const TRAVEL = 4 * 675;
+    stage.style.top = `${STICK_AT}px`;
+    Object.defineProperty(pin, 'offsetHeight', { value: STAGE_HEIGHT + TRAVEL, configurable: true });
+    Object.defineProperty(stage, 'offsetHeight', { value: STAGE_HEIGHT, configurable: true });
+    page.getBoundingClientRect = () => new DOMRect(0, 0, 1400, 900);
+    pin.getBoundingClientRect = () => new DOMRect(0, PIN_TOP - page.scrollTop, 1228, STAGE_HEIGHT + TRAVEL);
+
+    const scrolledTo: number[] = [];
+    let autoApplyScroll = true;
+    page.scrollTo = ((arg: ScrollToOptions | number, y?: number) => {
+      const top = typeof arg === 'number' ? (y ?? 0) : (arg.top ?? 0);
+      scrolledTo.push(top);
+      if (autoApplyScroll) {
+        page.scrollTop = top;
+        page.dispatchEvent(new Event('scroll'));
+      }
+    }) as typeof page.scrollTo;
+
+    const selected = () =>
+      [...container.querySelectorAll('[role="tab"]')]
+        .filter((t) => t.getAttribute('aria-selected') === 'true')
+        .map((t) => t.textContent);
+
+    const press = async (init: KeyboardEventInit, target: EventTarget = window): Promise<KeyboardEvent> => {
+      const event = new KeyboardEvent('keydown', { bubbles: true, cancelable: true, ...init });
+      await act(async () => {
+        target.dispatchEvent(event);
+        await new Promise((resolve) => requestAnimationFrame(resolve));
+      });
+      return event;
+    };
+
+    // From the very top of the page, Space pins the first scene, then steps through every scene one by one.
+    expect((await press({ key: ' ', code: 'Space' })).defaultPrevented).toBe(true);
+    expect(selected()).toEqual(['A project']);
+
+    expect((await press({ key: ' ', code: 'Space' })).defaultPrevented).toBe(true);
+    expect(selected()).toEqual(['Orbit Cloud']);
+
+    expect((await press({ key: ' ', code: 'Space' })).defaultPrevented).toBe(true);
+    expect(selected()).toEqual(['Your machines']);
+
+    expect((await press({ key: ' ', code: 'Space' })).defaultPrevented).toBe(true);
+    expect(selected()).toEqual(['What needs you']);
+
+    // One more Space leaves the pinned stage cleanly to the engines strip and sections below.
+    const afterPin = PIN_TOP - STICK_AT + TRAVEL + STAGE_HEIGHT;
+    expect((await press({ key: ' ', code: 'Space' })).defaultPrevented).toBe(true);
+    expect(page.scrollTop).toBe(afterPin);
+
+    // Below the pinned stage, Space is left to native page scrolling.
+    expect((await press({ key: ' ', code: 'Space' })).defaultPrevented).toBe(false);
+
+    // Shift+Space walks back one scene at a time from just below the pin to the top of the page.
+    expect((await press({ key: ' ', code: 'Space', shiftKey: true })).defaultPrevented).toBe(true);
+    expect(selected()).toEqual(['What needs you']);
+
+    expect((await press({ key: ' ', code: 'Space', shiftKey: true })).defaultPrevented).toBe(true);
+    expect(selected()).toEqual(['Your machines']);
+
+    expect((await press({ key: ' ', code: 'Space', shiftKey: true })).defaultPrevented).toBe(true);
+    expect(selected()).toEqual(['Orbit Cloud']);
+
+    expect((await press({ key: ' ', code: 'Space', shiftKey: true })).defaultPrevented).toBe(true);
+    expect(selected()).toEqual(['A project']);
+
+    expect((await press({ key: ' ', code: 'Space', shiftKey: true })).defaultPrevented).toBe(true);
+    expect(page.scrollTop).toBe(0);
+
+    // Starting late inside "A project" (where native Space's ~860px jump used to skip "Orbit Cloud" straight to
+    // "Your machines"), pressing Space once moves strictly to "Orbit Cloud".
+    page.scrollTop = 860;
+    await act(async () => {
+      page.dispatchEvent(new Event('scroll'));
+      await new Promise((resolve) => requestAnimationFrame(resolve));
+    });
+    expect(selected()).toEqual(['A project']);
+    expect((await press({ key: ' ', code: 'Space' })).defaultPrevented).toBe(true);
+    expect(selected()).toEqual(['Orbit Cloud']);
+
+    // Key repeat inside the pin is swallowed without jumping extra scenes.
+    const beforeRepeat = page.scrollTop;
+    expect((await press({ key: ' ', code: 'Space', repeat: true })).defaultPrevented).toBe(true);
+    expect(page.scrollTop).toBe(beforeRepeat);
+
+    // Rapid Space presses while smooth scroll is still animating advance one scene per press instead of stalling.
+    autoApplyScroll = false;
+    const countBefore = scrolledTo.length;
+    await press({ key: ' ', code: 'Space' });
+    await press({ key: ' ', code: 'Space' });
+    expect(scrolledTo.slice(countBefore)).toEqual([
+      Math.ceil(PIN_TOP - STICK_AT + (TRAVEL * 2) / 4) + 1,
+      Math.ceil(PIN_TOP - STICK_AT + (TRAVEL * 3) / 4) + 1,
+    ]);
+    autoApplyScroll = true;
+
+    // Space on a focused interactive button is left untouched for native activation.
+    const tab = container.querySelector('[role="tab"]') as HTMLButtonElement;
+    tab.focus();
+    const buttonEvent = await press({ key: ' ', code: 'Space' }, tab);
+    expect(buttonEvent.defaultPrevented).toBe(false);
+  });
+
   it('is only the root: any other address of the app still asks for a sign-in and comes back', async () => {
     await visit('/tasks');
 
