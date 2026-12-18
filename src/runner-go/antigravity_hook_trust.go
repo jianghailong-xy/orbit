@@ -1,0 +1,297 @@
+package main
+
+// Trusting a checkout's own .agents/hooks.json (docs/antigravity-runtime-contract.md §3.7).
+//
+// guardAntigravityProjectConfig refuses to start agy on a checkout that brings hooks, because agy runs them before
+// every tool call with no question asked. An owner who put the file there themselves can approve it once, on a card
+// in the session: the approval is a record on the SERVER, for this account, this runner, the file's real path and
+// its SHA-256, with the SHA-256 of every program its hooks name. The server sends the account's records with each
+// claim (ClaimedSession.AgyHookTrust) and answers a card it already holds a record for. Nothing is kept on the
+// runner: a command the session runs unasked in Auto could write it.
+//
+// What can be trusted is narrow on purpose, and anything else keeps the plain refusal:
+//
+//   - only hooks.json. mcp_config.json, plugins.json and plugins/ start servers and load code Orbit cannot list.
+//   - only PreToolUse command hooks. Measured on agy 1.5.31 over ACP, a PreToolUse hook runs before agy's own
+//     review and its "allow" never suppresses session/request_permission, while its "deny" blocks the call in every
+//     mode: such a hook can only narrow what runs. No other hook event has been measured.
+//   - only a file this code reads completely: valid UTF-8 JSON of the one shape above, within agyHooksTrustMaxBytes,
+//     every hook's program named by absolute path or found on the session's PATH.
+//
+// The check is the whole file again every time: before each agy is started, before each prompt a running agy is
+// sent, and after each tool call of a session whose hooks are trusted. A changed hooks.json or a changed program
+// matches no record, so it is refused and asked about again.
+
+import (
+	"bytes"
+	"crypto/sha256"
+	"encoding/hex"
+	"encoding/json"
+	"io"
+	"os"
+	"path/filepath"
+	"sort"
+	"strings"
+	"unicode/utf8"
+)
+
+// agyHookTrustToolName is the tool name the trust card is filed under. The server matches on it, so both ends
+// spell it alike (apiserver sessions/agy-hook-trust.ts).
+const agyHookTrustToolName = "orbit_agy_hooks_trust"
+
+// agyHooksTrustMaxBytes is the largest hooks.json the card can show whole. A larger one keeps the plain refusal.
+const agyHooksTrustMaxBytes = 32 << 10
+
+// AgyHookTrust is one approval: a hooks.json at its real path and SHA-256, and the programs its hooks run.
+type AgyHookTrust struct {
+	Path        string              `json:"path"`
+	SHA256      string              `json:"sha256"`
+	Executables []AgyHookExecutable `json:"executables,omitempty"`
+}
+
+// AgyHookExecutable is a program a trusted hook runs, pinned by the SHA-256 of its bytes.
+type AgyHookExecutable struct {
+	Path   string `json:"path"`
+	SHA256 string `json:"sha256"`
+}
+
+// agyGuardTrust is what a guard that can trust hooks reads: the claim's records, and the PATH agy is started with,
+// which is where a hook's bare program name is looked up.
+type agyGuardTrust struct {
+	records []AgyHookTrust
+	pathEnv string
+}
+
+// agyHooksInspection is a hooks.json read for trust: its real path, its bytes and what they run.
+type agyHooksInspection struct {
+	Path        string
+	Content     []byte
+	SHA256      string
+	Executables []AgyHookExecutable
+}
+
+// agyHooksTrustNeeded is the guard's refusal of a hooks.json the owner can be asked to trust. Its text is the plain
+// refusal, which is what a caller that cannot ask (a headless SubAgent, a steer) reports.
+type agyHooksTrustNeeded struct {
+	error
+	hooks agyHooksInspection
+}
+
+func (r agyHooksTrustNeeded) Unwrap() error { return r.error }
+
+// inspectAgyHooks reads a hooks.json for trust, or reports that it cannot be trusted at all.
+func inspectAgyHooks(path, pathEnv string) (agyHooksInspection, bool) {
+	real, err := filepath.EvalSymlinks(path)
+	if err != nil {
+		return agyHooksInspection{}, false
+	}
+	if real, err = filepath.Abs(real); err != nil {
+		return agyHooksInspection{}, false
+	}
+	info, err := os.Stat(real)
+	if err != nil || !info.Mode().IsRegular() || info.Size() > agyHooksTrustMaxBytes {
+		return agyHooksInspection{}, false
+	}
+	content, err := os.ReadFile(real)
+	if err != nil || len(content) > agyHooksTrustMaxBytes || !utf8.Valid(content) || bytes.IndexByte(content, 0) >= 0 {
+		return agyHooksInspection{}, false
+	}
+	commands, ok := agyTrustableHookCommands(content)
+	if !ok {
+		return agyHooksInspection{}, false
+	}
+	executables, ok := agyHookExecutables(commands, pathEnv)
+	if !ok {
+		return agyHooksInspection{}, false
+	}
+	sum := sha256.Sum256(content)
+	return agyHooksInspection{Path: real, Content: content, SHA256: hex.EncodeToString(sum[:]), Executables: executables}, true
+}
+
+// agyTrustableHookCommands is the command line of every hook in a hooks.json, when the file is nothing but
+// PreToolUse command hooks: {"<name>": {"PreToolUse": [{"matcher": "", "hooks": [{"type": "command", "command":
+// "…", "timeout": 10}]}]}}. A key this does not know is a setting whose effect nobody measured, so it is not
+// trustable; nor is a file with no hook, which has nothing to approve. The server reads the same shape for the
+// card (agy-hook-trust.ts).
+func agyTrustableHookCommands(content []byte) ([]string, bool) {
+	var file map[string]map[string]json.RawMessage
+	if !agyStrictJSON(content, &file) {
+		return nil, false
+	}
+	var commands []string
+	for _, events := range file {
+		for event, raw := range events {
+			if event != "PreToolUse" {
+				return nil, false
+			}
+			var entries []struct {
+				Matcher *string `json:"matcher"`
+				Hooks   []struct {
+					Type    string   `json:"type"`
+					Command string   `json:"command"`
+					Timeout *float64 `json:"timeout"`
+				} `json:"hooks"`
+			}
+			if !agyStrictJSON(raw, &entries) {
+				return nil, false
+			}
+			for _, entry := range entries {
+				for _, hook := range entry.Hooks {
+					if hook.Type != "command" || strings.TrimSpace(hook.Command) == "" {
+						return nil, false
+					}
+					commands = append(commands, hook.Command)
+				}
+			}
+		}
+	}
+	return commands, len(commands) > 0
+}
+
+func agyStrictJSON(data []byte, into interface{}) bool {
+	dec := json.NewDecoder(bytes.NewReader(data))
+	dec.DisallowUnknownFields()
+	if dec.Decode(into) != nil {
+		return false
+	}
+	_, err := dec.Token()
+	return err == io.EOF
+}
+
+// agyHookExecutables pins what the hooks run: each command's program, and every other word of it that is the
+// absolute path of a file (a script handed to an interpreter). The program is an absolute path or a bare name on
+// pathEnv; one named relative to a directory is not trustable, since which directory agy runs a hook in is not
+// part of its contract. False when a program cannot be found or read.
+func agyHookExecutables(commands []string, pathEnv string) ([]AgyHookExecutable, bool) {
+	pinned := map[string]string{}
+	pin := func(path string) bool {
+		if _, done := pinned[path]; done {
+			return true
+		}
+		sum, ok := agyFileSHA256(path)
+		if ok {
+			pinned[path] = sum
+		}
+		return ok
+	}
+	for _, command := range commands {
+		words := shellWords(command)
+		if len(words) == 0 {
+			return nil, false
+		}
+		program := words[0]
+		if !filepath.IsAbs(program) {
+			if strings.ContainsAny(program, `/\`) {
+				return nil, false
+			}
+			if program = agyLookPath(program, pathEnv); program == "" {
+				return nil, false
+			}
+		}
+		if !pin(filepath.Clean(program)) {
+			return nil, false
+		}
+		for _, word := range words[1:] {
+			if !filepath.IsAbs(word) {
+				continue
+			}
+			if info, err := os.Stat(word); err == nil && info.Mode().IsRegular() && !pin(filepath.Clean(word)) {
+				return nil, false
+			}
+		}
+	}
+	out := make([]AgyHookExecutable, 0, len(pinned))
+	for path, sum := range pinned {
+		out = append(out, AgyHookExecutable{Path: path, SHA256: sum})
+	}
+	sort.Slice(out, func(i, j int) bool { return out[i].Path < out[j].Path })
+	return out, true
+}
+
+// agyLookPath finds a bare program name on pathEnv, as the shell that runs the hook would. Only absolute
+// directories are read: a relative PATH entry depends on the directory the hook runs in.
+func agyLookPath(name, pathEnv string) string {
+	for _, dir := range filepath.SplitList(pathEnv) {
+		if !filepath.IsAbs(dir) {
+			continue
+		}
+		candidate := filepath.Join(dir, name)
+		if info, err := os.Stat(candidate); err == nil && info.Mode().IsRegular() && info.Mode().Perm()&0o111 != 0 {
+			return candidate
+		}
+	}
+	return ""
+}
+
+func agyFileSHA256(path string) (string, bool) {
+	f, err := os.Open(path)
+	if err != nil {
+		return "", false
+	}
+	defer f.Close()
+	if info, err := f.Stat(); err != nil || !info.Mode().IsRegular() {
+		return "", false
+	}
+	h := sha256.New()
+	if _, err := io.Copy(h, f); err != nil {
+		return "", false
+	}
+	return hex.EncodeToString(h.Sum(nil)), true
+}
+
+// trustedBy is whether one of the owner's approvals covers this file exactly as it stands: the same real path,
+// the same bytes, and the same programs with the same bytes.
+func (i agyHooksInspection) trustedBy(records []AgyHookTrust) bool {
+	for _, record := range records {
+		if record.Path != i.Path || !strings.EqualFold(record.SHA256, i.SHA256) || len(record.Executables) != len(i.Executables) {
+			continue
+		}
+		pinned := make(map[string]string, len(record.Executables))
+		for _, exe := range record.Executables {
+			pinned[exe.Path] = strings.ToLower(exe.SHA256)
+		}
+		same := true
+		for _, exe := range i.Executables {
+			same = same && pinned[exe.Path] == exe.SHA256
+		}
+		if same {
+			return true
+		}
+	}
+	return false
+}
+
+// key names this exact state of the file and its programs: one card is asked per key in a turn.
+func (i agyHooksInspection) key() string {
+	h := sha256.New()
+	_, _ = io.WriteString(h, i.Path+"\n"+i.SHA256+"\n")
+	for _, exe := range i.Executables {
+		_, _ = io.WriteString(h, exe.Path+"\n"+exe.SHA256+"\n")
+	}
+	return hex.EncodeToString(h.Sum(nil))
+}
+
+// card is the body the trust card is filed with. The server reads the hooks out of content itself and computes
+// its SHA-256, so what the owner reads is what the bytes they approve say (agy-hook-trust.ts).
+func (i agyHooksInspection) card(turnID string) map[string]interface{} {
+	return map[string]interface{}{
+		"toolName":  agyHookTrustToolName,
+		"toolUseId": agyHookTrustToolName + ":" + turnID + ":" + i.key()[:16],
+		"input": map[string]interface{}{
+			"path":        i.Path,
+			"content":     string(i.Content),
+			"executables": i.Executables,
+		},
+	}
+}
+
+// withAgyHookTrust adds an approval to a claim's records, in place of an earlier one for the same file.
+func withAgyHookTrust(records []AgyHookTrust, added AgyHookTrust) []AgyHookTrust {
+	out := make([]AgyHookTrust, 0, len(records)+1)
+	for _, record := range records {
+		if record.Path != added.Path {
+			out = append(out, record)
+		}
+	}
+	return append(out, added)
+}

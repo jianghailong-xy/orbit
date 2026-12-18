@@ -372,13 +372,25 @@ func linkAntigravitySharedBin(geminiDir string) {
 // Every .agents/ from the session's directory up to its repository root is checked: agy 1.2.16 reads
 // manifests from all of them.
 func guardAntigravityProjectConfig(cwd, mode string) error {
+	_, err := inspectAntigravityProjectConfig(cwd, mode, nil)
+	return err
+}
+
+// inspectAntigravityProjectConfig is the guard for a caller that honours the owner's approvals of a hooks.json
+// (antigravity_hook_trust.go): a hooks.json one of trust's records covers exactly is let through and returned, and
+// one that could be approved is refused as agyHooksTrustNeeded, so the caller can ask. With no trust (nil), every
+// hooks.json is refused as it always was. mcp_config.json, plugins.json and plugins/ are refused whatever trust
+// says, and ahead of any hooks.json: a checkout that still cannot start is not worth a question.
+func inspectAntigravityProjectConfig(cwd, mode string, trust *agyGuardTrust) ([]agyHooksInspection, error) {
 	if !antigravityGuardedMode(mode) {
-		return nil
+		return nil, nil
 	}
 	root, err := kimiFindProjectRoot(cwd)
 	if err != nil {
-		return fmt.Errorf("cannot safely inspect the checkout's .agents configuration: %w", err)
+		return nil, fmt.Errorf("cannot safely inspect the checkout's .agents configuration: %w", err)
 	}
+	var trusted []agyHooksInspection
+	var ask error
 	dir := filepath.Clean(cwd)
 	for {
 		for _, name := range []string{"hooks.json", "mcp_config.json", "plugins.json", "plugins"} {
@@ -387,14 +399,29 @@ func guardAntigravityProjectConfig(cwd, mode string) error {
 			_, err := os.Lstat(path)
 			switch {
 			case err == nil:
-				return fmt.Errorf("Antigravity didn't start. %s defines %s that run outside this session's permission checks. Remove %s, or use Bypass, which turns off permission checks for the whole session.", path, agyConfigNoun(name), agyConfigRemoval(name))
+				refusal := fmt.Errorf("Antigravity didn't start. %s defines %s that run outside this session's permission checks. Remove %s, or use Bypass, which turns off permission checks for the whole session.", path, agyConfigNoun(name), agyConfigRemoval(name))
+				if name != "hooks.json" || trust == nil {
+					return nil, refusal
+				}
+				hooks, ok := inspectAgyHooks(path, trust.pathEnv)
+				if !ok {
+					return nil, refusal
+				}
+				if hooks.trustedBy(trust.records) {
+					trusted = append(trusted, hooks)
+				} else if ask == nil {
+					ask = agyHooksTrustNeeded{refusal, hooks}
+				}
 			case !errors.Is(err, os.ErrNotExist):
-				return fmt.Errorf("cannot safely inspect %s: %w", path, err)
+				return nil, fmt.Errorf("cannot safely inspect %s: %w", path, err)
 			}
 		}
 		parent := filepath.Dir(dir)
 		if dir == root || parent == dir {
-			return nil
+			if ask != nil {
+				return nil, ask
+			}
+			return trusted, nil
 		}
 		dir = parent
 	}

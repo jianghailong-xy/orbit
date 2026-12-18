@@ -1812,6 +1812,10 @@ type ClaimedSession struct {
 	// ScheduleRun is set for the session of a scheduled task's run (Session.scheduleRunId); injected as
 	// ORBIT_SCHEDULE_RUN=1, which lists schedule_run_report in its `orbit mcp` (schedule_tools.go).
 	ScheduleRun bool `json:"scheduleRun,omitempty"`
+	// AgyHookTrust is the account owner's approvals of a checkout's own .agents/hooks.json on this runner, each for
+	// one file at one SHA-256 with the programs its hooks run (antigravity_hook_trust.go). The server keeps them and
+	// sends them with the claim; the runner stores none, since a command the session runs could write one.
+	AgyHookTrust []AgyHookTrust `json:"agyHookTrust,omitempty"`
 	// OpenedBy names the platform role that opened the session (e.g. POLICY_GATE, LANDING_VERIFIER,
 	// docs/design/agent-first-landing.md §6.1, §6.4, §9.2). When POLICY_GATE or LANDING_VERIFIER,
 	// the runner enforces strict MCP tool allowlists, read-only git credentials, and post-turn
@@ -2387,6 +2391,12 @@ type ApprovalDecisionResponse struct {
 	// also asks for the new task to be started at once, exactly as task_create's startNow does.
 	// The server sends it only on such an ALLOWED card; absent, the yes only creates.
 	StartAfterCreate bool `json:"startAfterCreate,omitempty"`
+	// An orbit_agy_hooks_trust card only (antigravity_hook_trust.go). AgyHookTrust is the record the owner's
+	// "Review and trust" wrote, read back from the server's table: an ALLOWED answer without it trusts nothing.
+	// UseBypass is their "Use Bypass for this session": the card is declined and the session's mode change
+	// follows as a reload.
+	AgyHookTrust *AgyHookTrust `json:"agyHookTrust,omitempty"`
+	UseBypass    bool          `json:"useBypass,omitempty"`
 }
 
 // resolveRememberRules prefers the array form, falling back to the deprecated singular
