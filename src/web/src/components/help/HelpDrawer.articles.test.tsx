@@ -302,7 +302,10 @@ describe('reading an article in the drawer', () => {
     // Signed out: the in-app link's target does not exist for the reader, so no button.
     expect(reading.querySelector('a.help-md-action')).toBeNull();
     const helpful = reading.querySelector<HTMLElement>('[aria-label="Did this help?"]')!;
-    expect([...helpful.querySelectorAll('button')].map((b) => b.textContent)).toEqual(['Yes', 'No', '✦ Ask the guide about this']);
+    expect([...helpful.querySelectorAll('button')].map((b) => b.textContent)).toEqual(['Yes', 'No']);
+    // The article ends by handing the reader to the guide (board guide-in-ask 04 ④ ④).
+    expect(reading.lastElementChild!.className).toBe('guide-handoff');
+    expect(reading.lastElementChild!.textContent).toBe('Still not sure what to do?✦ Ask the guide about this');
   });
 
   it('Did this help? sends the article\'s Yes / No, and only that; the last press is the one pressed', async () => {
@@ -338,13 +341,19 @@ describe('reading an article in the drawer', () => {
     expect(action.textContent).toBe('Open the machine ›');
   });
 
-  it('Ask the guide about this opens the guide holding the article', async () => {
+  it('Ask the guide about this opens the guide holding the article, over the drawer it comes back to', async () => {
     await readOffline('/tasks');
     await click(buttonNamed('✦ Ask the guide about this'));
     // The guide opens over the drawer, holding the article the reader was on as its chip.
-    const ask = container.querySelector<HTMLElement>('aside.guide-panel [data-help-pane="ask"]')!;
+    const guide = () => container.querySelector<HTMLElement>('aside.guide-panel');
+    const ask = guide()!.querySelector<HTMLElement>('[data-help-pane="ask"]')!;
     expect(ask.dataset.helpArticle).toBe('machine-offline');
     expect(ask.querySelector('[data-help-ask-chip]')!.textContent).toContain('Article: A machine shows Offline');
+    expect(container.querySelector('aside.help-drawer')).toBeNull();
+
+    await click(guide()!.querySelector<HTMLElement>('[aria-label="Back to Help center"]')!);
+    expect(guide()).toBeNull();
+    expect(drawer().querySelector<HTMLElement>('[data-help-pane="article"]')!.dataset.helpSlug).toBe('machine-offline');
   });
 });
 
@@ -355,7 +364,7 @@ async function readOffline(path: string) {
 }
 
 describe('search', () => {
-  it('searches as you type, once typing pauses, with the matches highlighted and Ask last', async () => {
+  it('searches as you type, once typing pauses, with the matches highlighted and the guide last', async () => {
     await mount('/settings/machines/r1');
     await type('off');
     await type('offline');

@@ -1,6 +1,8 @@
 /* The help drawer (board docs/mocks/help-center/01-web.png ①): a 380px column at the window's right, a flex sibling
-   of the page's main area in .app-shell and .settings-shell, so the page narrows rather than being covered. */
-.help-drawer {
+   of the page's main area in .app-shell and .settings-shell, so the page narrows rather than being covered. The guide's
+   panel (GuidePanel.tsx) is the same column in the same slot, so it shares this frame. */
+.help-drawer,
+.guide-panel {
   flex: none;
   display: flex;
   flex-direction: column;
@@ -169,9 +171,9 @@
   background: var(--warning-bg);
   color: var(--warning);
 }
-.help-art-icon.brand {
-  background: var(--brand-tint);
-  color: var(--brand);
+.help-art-icon.guide {
+  background: var(--guide-tint);
+  color: var(--guide);
 }
 .help-art-text,
 .help-res {
@@ -208,7 +210,7 @@
 }
 .help-ask-row {
   margin-top: 12px;
-  border: 1px dashed var(--brand);
+  border: 1px dashed var(--guide-border);
 }
 .help-crumb {
   margin-bottom: 6px;
@@ -250,9 +252,6 @@
 .help-helpful-button:hover {
   background: var(--bg-hover);
 }
-.help-ask-instead {
-  margin-left: auto;
-}
 .help-drawer-foot {
   flex: none;
   display: flex;
@@ -287,7 +286,8 @@
 
 /* A phone has no room for a column: the drawer lies over the page, the full width. */
 @media (max-width: 767.98px) {
-  .help-drawer {
+  .help-drawer,
+  .guide-panel {
     --side-panel-position: fixed;
     --side-panel-inset: 0;
     --side-panel-z: 1000;

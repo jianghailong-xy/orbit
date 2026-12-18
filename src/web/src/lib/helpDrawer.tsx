@@ -6,7 +6,7 @@ export const HELP_PATH = '/help';
 
 /**
  * Any page can open the drawer without importing it: a `window` CustomEvent of this name whose detail is a
- * `HelpDrawerAt` (`src/web/src/lib/help/openHelpDrawer.ts` sends it).
+ * `HelpDrawerAt`.
  */
 export const HELP_DRAWER_EVENT = 'orbit:help-drawer';
 
@@ -69,7 +69,7 @@ export function HelpDrawerProvider({ enabled = true, children }: { enabled?: boo
 
   const openHelp = useCallback((at?: HelpDrawerAt) => {
     if (!enabled) return;
-    rightSlot.open({ id: 'help', backLabel: 'Help', onEvict: noop }, 'push');
+    rightSlot.open({ id: 'help', backLabel: 'Help center', onEvict: noop }, 'push');
     setState((prev) => {
       if (at?.slug) return { ...prev, slug: at.slug };
       if (at && 'slug' in at) return { ...prev, slug: null };

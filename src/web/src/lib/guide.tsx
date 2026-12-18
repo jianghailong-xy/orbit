@@ -1,11 +1,15 @@
 import { rightSlot, useRightSlot } from './rightSlot';
 import { createContext, useCallback, useContext, useEffect, useMemo, useRef, useState, type ReactNode } from 'react';
-import { GUIDE_EVENT, type OpenGuide } from './guide/openGuide';
-
-export type { OpenGuide } from './guide/openGuide';
 
 /** Where the guide opens: a question to start from, an article it holds as context, or a conversation to continue. */
-export type GuideAt = OpenGuide;
+export interface GuideAt {
+  /** A question a new conversation starts from (a Help center search hands its words over). */
+  query?: string | null;
+  /** An article's slug, held as a new conversation's context ("Ask the guide about this"). */
+  article?: string | null;
+  /** The conversation to show (◷ past conversations), or null for a new one. */
+  askSession?: string | null;
+}
 
 export interface GuideState {
   open: boolean;
@@ -15,6 +19,10 @@ export interface GuideState {
   article: string | null;
   /** The conversation the panel shows, or null for a new question. Kept while the panel is closed. */
   askSession: string | null;
+  /** Counts the new conversations started, so each one starts from a clean composer. */
+  draft: number;
+  /** The panel lists past conversations (◷) instead. */
+  history: boolean;
 }
 
 export interface GuideApi extends GuideState {
@@ -25,11 +33,15 @@ export interface GuideApi extends GuideState {
   openGuide: (at?: GuideAt) => void;
   toggleGuide: () => void;
   closeGuide: () => void;
-  /** Show this conversation, or null to start a new question. */
-  setGuideSession: (sessionId: string | null) => void;
+  /** ＋: a new conversation, holding nothing handed over before. */
+  newConversation: () => void;
+  /** Show this conversation (the one just asked, or one picked from the past ones). */
+  setGuideSession: (sessionId: string) => void;
+  /** ◷: list the past conversations, or go back to the current one. */
+  showHistory: (shown: boolean) => void;
 }
 
-const CLOSED: GuideState = { open: false, query: null, article: null, askSession: null };
+const CLOSED: GuideState = { open: false, query: null, article: null, askSession: null, draft: 0, history: false };
 const noop = () => {};
 
 /** Outside a provider (a share page, a component test) the panel is closed and asks do nothing. */
@@ -38,7 +50,9 @@ const GuideCtx = createContext<GuideApi>({
   openGuide: noop,
   toggleGuide: noop,
   closeGuide: noop,
+  newConversation: noop,
   setGuideSession: noop,
+  showHistory: noop,
 });
 
 export const useGuide = (): GuideApi => useContext(GuideCtx);
@@ -62,29 +76,27 @@ export function GuideProvider({ enabled = true, children }: { enabled?: boolean;
     if (!enabled) return;
     rightSlot.open({ id: 'guide', backLabel: 'Guide', onEvict: noop }, 'push');
     setState((prev) => {
-      if (!at) return prev;
-      // A question or an article handed over starts a new conversation; a session named continues that one.
-      if (at.askSession !== undefined) return { ...prev, askSession: at.askSession };
-      if (at.query || at.article) {
-        return { ...prev, query: at.query ?? null, article: at.article ?? null, askSession: null };
+      // A session named continues that one; a question or an article handed over, or null, starts a new one.
+      if (at?.askSession) return { ...prev, askSession: at.askSession, history: false };
+      if (at && (at.askSession === null || at.query || at.article)) {
+        return { ...prev, query: at.query ?? null, article: at.article ?? null, askSession: null, draft: prev.draft + 1, history: false };
       }
       return prev;
     });
   }, [enabled]);
 
-  useEffect(() => {
-    if (!enabled) return;
-    const onOpen = (event: Event) => openGuide((event as CustomEvent<OpenGuide | null>).detail ?? undefined);
-    window.addEventListener(GUIDE_EVENT, onOpen);
-    return () => window.removeEventListener(GUIDE_EVENT, onOpen);
-  }, [openGuide, enabled]);
   const closeGuide = useCallback(() => { if (openRef.current) rightSlot.back(); }, []);
   const toggleGuide = useCallback(() => {
     if (openRef.current) closeGuide();
     else openGuide();
   }, [closeGuide, openGuide]);
   useEffect(() => () => rightSlot.release('guide'), [enabled]);
-  const setGuideSession = useCallback((askSession: string | null) => setState((prev) => ({ ...prev, askSession })), []);
+  const newConversation = useCallback(
+    () => setState((prev) => ({ ...prev, query: null, article: null, askSession: null, draft: prev.draft + 1, history: false })),
+    [],
+  );
+  const setGuideSession = useCallback((askSession: string) => setState((prev) => ({ ...prev, askSession, history: false })), []);
+  const showHistory = useCallback((history: boolean) => setState((prev) => ({ ...prev, history })), []);
 
   useEffect(() => {
     if (!enabled) return;
@@ -104,8 +116,8 @@ export function GuideProvider({ enabled = true, children }: { enabled?: boolean;
   }, [enabled]);
 
   const api = useMemo<GuideApi>(
-    () => ({ ...state, open, openGuide, toggleGuide, closeGuide, setGuideSession }),
-    [state, open, openGuide, toggleGuide, closeGuide, setGuideSession],
+    () => ({ ...state, open, openGuide, toggleGuide, closeGuide, newConversation, setGuideSession, showHistory }),
+    [state, open, openGuide, toggleGuide, closeGuide, newConversation, setGuideSession, showHistory],
   );
   return <GuideCtx.Provider value={api}>{children}</GuideCtx.Provider>;
 }

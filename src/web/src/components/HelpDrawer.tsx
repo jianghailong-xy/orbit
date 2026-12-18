@@ -40,7 +40,7 @@ export function HelpDrawer() {
   };
   const reading = help.slug ? index.data?.articles.find((a) => a.slug === help.slug) : undefined;
   const drawer = (
-    <SidePanel ref={attach} className="help-drawer" style={host ? { width: '100%', height: '100%' } : undefined} mode={host ? 'docked' : mode} label="Help" onClose={help.closeHelp}>
+    <SidePanel ref={attach} className="help-drawer" style={host ? { width: '100%', height: '100%' } : undefined} mode={host ? 'docked' : mode} label="Help center" onClose={help.closeHelp}>
       <header className="help-drawer-head">
         {help.slug && (
           <Tooltip content="All articles">
@@ -56,7 +56,7 @@ export function HelpDrawer() {
             </button>
           </Tooltip>
         )}
-        <h2 className="help-drawer-title">Help</h2>
+        <h2 className="help-drawer-title">Help center</h2>
         <Tooltip content="Open in help center">
           <button
             type="button"
