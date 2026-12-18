@@ -179,6 +179,14 @@ describe('the root of Orbit\'s hosted service, signed out', () => {
     expect(container.querySelector('.home-page header')).not.toBeNull();
     expect(container.querySelector('.home-page main')).not.toBeNull();
     expect(container.querySelector('.home-page footer')).not.toBeNull();
+    expect([...container.querySelectorAll('.home-sec')].map((s) => s.id)).toEqual([
+      'machines',
+      'agents',
+      'projects',
+      'cloud',
+      'pricing',
+      'faq',
+    ]);
   });
 
   it('renders every visible FAQ item matching the structured data source', async () => {
