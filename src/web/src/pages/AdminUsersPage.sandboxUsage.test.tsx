@@ -27,7 +27,8 @@ let root: Root | null = null;
 const base = { role: 'MEMBER', createdAt: '2026-02-01T12:00:00.000Z', signInMethods: { password: true, google: null }, disabledAt: null };
 const users = [
   { ...base, id: 'U1', email: 'admin@example.test', name: 'Admin', role: 'ADMIN' },
-  { ...base, id: 'U2', email: 'idle@example.test', name: 'Idle' },
+  { ...base, id: 'U2', email: 'idle@example.test', name: 'Idle', lastActive: { at: '2026-12-10T00:00:00.000Z', via: 'WEB' } },
+  { ...base, id: 'U3', email: 'bea@example.test', name: 'Bea', createdAt: '2026-06-01T12:00:00.000Z', lastActive: null },
 ];
 
 async function settle(): Promise<void> {
@@ -80,7 +81,7 @@ beforeEach(() => {
     if (path === '/admin/users' && method === 'GET') return structuredClone(users);
     if (path === '/auth/methods') return { password: true, google: false, googleSignup: false };
     if (path === '/users/me') return { id: 'U1', email: 'admin@example.test', name: 'Admin', role: 'ADMIN', sandboxesAvailable };
-    if (path === '/admin/sandboxes/usage') return { asOf: '2026-12-18T10:00:00.000Z', month: '2026-12', accounts: [{ userId: 'U1', coreHours: 12.5 }] };
+    if (path === '/admin/sandboxes/usage') return { asOf: '2026-12-18T10:00:00.000Z', month: '2026-12', accounts: [{ userId: 'U1', coreHours: 12.5 }, { userId: 'U3', coreHours: 40 }] };
     if (path === '/admin/sandboxes/usage/U2') {
       return {
         asOf: '2026-12-18T10:00:00.000Z',
@@ -107,7 +108,7 @@ afterEach(async () => {
   (globalThis as { IS_REACT_ACT_ENVIRONMENT?: boolean }).IS_REACT_ACT_ENVIRONMENT = false;
 });
 
-describe('Admin → Users · Sandbox usage', { timeout: 60_000 }, () => {
+describe('Admin → Users · Sandbox usage and ordering', { timeout: 60_000 }, () => {
   it('shows this month’s core-hours for every account, 0 for one with none', async () => {
     await open();
     expect(headers()).toEqual(['User', 'Sign-in', 'Status', 'Drive', 'Sandbox (Dec)', 'Last active', 'Created', '']);
@@ -126,6 +127,34 @@ describe('Admin → Users · Sandbox usage', { timeout: 60_000 }, () => {
     await click(october, 'October in the months with usage');
     expect(dialog.querySelector('.sandbox-hero')?.getAttribute('data-usage-month')).toBe('2026-10');
     expect(dialog.querySelector('.sandbox-hero-figure')?.textContent).toBe('7.25core-hours');
+  });
+
+  it('orders the list by a column’s title, the other way on a second click, an account without a value last', async () => {
+    await open();
+    const order = () => [...container!.querySelectorAll('tbody .admin-users-email')].map((e) => e.textContent);
+    const title = (name: string) =>
+      [...container!.querySelectorAll<HTMLButtonElement>('thead .admin-users-sort')].find((b) => b.textContent === name);
+    expect(order()).toEqual(['admin@example.test', 'idle@example.test', 'bea@example.test']);
+
+    await click(title('Sandbox (Dec)'), 'the Sandbox title');
+    expect(order()).toEqual(['bea@example.test', 'admin@example.test', 'idle@example.test']);
+    expect(title('Sandbox (Dec)')!.closest('th')!.getAttribute('aria-sort')).toBe('descending');
+    await click(title('Sandbox (Dec)'), 'the Sandbox title again');
+    expect(order()).toEqual(['idle@example.test', 'admin@example.test', 'bea@example.test']);
+    expect(title('Sandbox (Dec)')!.closest('th')!.getAttribute('aria-sort')).toBe('ascending');
+
+    await click(title('User'), 'the User title');
+    expect(order()).toEqual(['admin@example.test', 'bea@example.test', 'idle@example.test']);
+    expect(title('Sandbox (Dec)')!.closest('th')!.hasAttribute('aria-sort')).toBe(false);
+
+    // Bea never used Orbit: last whichever way.
+    await click(title('Last active'), 'the Last active title');
+    expect(order().at(-1)).toBe('bea@example.test');
+    await click(title('Last active'), 'the Last active title again');
+    expect(order().at(-1)).toBe('bea@example.test');
+
+    // Sign-in has no order to give.
+    expect([...container!.querySelectorAll('thead th')].find((th) => th.textContent === 'Sign-in')?.querySelector('button')).toBeNull();
   });
 
   it('has no Sandbox column on a server without sandboxes', async () => {

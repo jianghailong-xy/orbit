@@ -26488,6 +26488,27 @@ button.chat-jump-start:focus-visible {
 .admin-users-table thead th::before {
   display: none;
 }
+/* A sortable column's title: a button that reads as the title, its arrow only on the column the list is ordered by. */
+.admin-users-sort {
+  display: inline-flex;
+  align-items: center;
+  gap: 4px;
+  padding: 0;
+  border: 0;
+  background: none;
+  color: inherit;
+  font: inherit;
+  white-space: nowrap;
+  cursor: pointer;
+}
+.admin-users-sort:hover,
+.admin-users-sort:focus-visible,
+.admin-users-table thead th[aria-sort] .admin-users-sort {
+  color: var(--text-1);
+}
+.admin-users-sort .anticon {
+  font-size: 10px;
+}
 .admin-users-table td {
   padding: 12px;
   vertical-align: middle;

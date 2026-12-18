@@ -1,5 +1,5 @@
 import { useMemo, useState, type ReactNode } from 'react';
-import { MoreOutlined, SearchOutlined } from '@ant-design/icons';
+import { CaretDownOutlined, CaretUpOutlined, MoreOutlined, SearchOutlined } from '@ant-design/icons';
 import { queryOptions, useMutation, useQuery, useQueryClient } from '@tanstack/react-query';
 import type { SandboxAccountsUsageView, WikiPlanSupportBuildResult, WikiSupportSpace, WikiSupportSpaces } from '@orbit/shared';
 import { api, fetchUserAvatarDataUrl, listUserAccessTokens, revokeUserAccessToken, startImpersonation, type AccessToken } from '../api';
@@ -142,6 +142,26 @@ const plural = (n: number, one: string, many: string) => `${n} ${n === 1 ? one :
 /** "Dec" for the usage answer's "2026-12" (a calendar month of UTC). */
 const shortMonth = (month: string) =>
   new Date(`${month}-01T00:00:00Z`).toLocaleDateString('en-US', { month: 'short', timeZone: 'UTC' });
+
+type SortDir = 'asc' | 'desc';
+/** A column's order: by what, and which way a first click goes (text A–Z, figures and dates largest or newest first). */
+interface ColumnSort {
+  value: (u: AdminUser) => string | number | null;
+  first: SortDir;
+}
+
+/** `rows` in the order `value` gives, `dir` way; an account with no value (null) last either way. */
+function sortRows(rows: readonly AdminUser[], sort: ColumnSort, dir: SortDir): AdminUser[] {
+  const sign = dir === 'asc' ? 1 : -1;
+  return rows
+    .map((u) => ({ u, v: sort.value(u) }))
+    .sort((a, b) => {
+      if (a.v === null || b.v === null) return a.v === b.v ? 0 : a.v === null ? 1 : -1;
+      const by = typeof a.v === 'string' && typeof b.v === 'string' ? a.v.localeCompare(b.v) : Number(a.v) - Number(b.v);
+      return by * sign;
+    })
+    .map(({ u }) => u);
+}
 
 const nameOf = (u: AdminUser) => u.name.trim() || u.email.split('@')[0];
 
@@ -317,6 +337,8 @@ export function AdminUsersPage() {
   const [quotaOf, setQuotaOf] = useState<AdminUser | null>(null);
   const [runnerSizeOf, setRunnerSizeOf] = useState<AdminUser | null>(null);
   const [sandboxOf, setSandboxOf] = useState<AdminUser | null>(null);
+  // The column the list is ordered by, and which way; null: the server's order.
+  const [sortBy, setSortBy] = useState<{ key: string; dir: SortDir } | null>(null);
   const [viewAs, setViewAs] = useState<AdminUser | null>(null);
   const [reason, setReason] = useState('');
   const [confirm, confirmation] = useConfirm();
@@ -568,11 +590,11 @@ export function AdminUsersPage() {
   };
 
   const now = Date.now();
-  const columns: { key: string; title: string; className?: string; cell: (u: AdminUser) => ReactNode }[] = [
-    { key: 'user', title: 'User', cell: (u) => <UserCell user={u} you={u.id === meId} /> },
+  const columns: { key: string; title: string; className?: string; sort?: ColumnSort; cell: (u: AdminUser) => ReactNode }[] = [
+    { key: 'user', title: 'User', sort: { value: (u) => nameOf(u).toLowerCase(), first: 'asc' }, cell: (u) => <UserCell user={u} you={u.id === meId} /> },
     { key: 'signIn', title: 'Sign-in', className: 'admin-users-col-signin', cell: (u) => <SignInCell methods={u.signInMethods} /> },
-    { key: 'status', title: 'Status', className: 'admin-users-col-status', cell: (u) => <StatusCell disabledAt={u.disabledAt} welcomeEmail={u.welcomeEmail} /> },
-    { key: 'drive', title: 'Drive', className: 'admin-users-col-drive', cell: (u) => <DriveCell user={u} /> },
+    { key: 'status', title: 'Status', className: 'admin-users-col-status', sort: { value: (u) => (u.disabledAt ? 1 : 0), first: 'asc' }, cell: (u) => <StatusCell disabledAt={u.disabledAt} welcomeEmail={u.welcomeEmail} /> },
+    { key: 'drive', title: 'Drive', className: 'admin-users-col-drive', sort: { value: (u) => u.driveUsedBytes ?? null, first: 'desc' }, cell: (u) => <DriveCell user={u} /> },
     ...(sandboxesOn
       ? [
           {
@@ -580,6 +602,7 @@ export function AdminUsersPage() {
             // The month by name, so the column says which month it counts: "Sandbox (Dec)".
             title: sandboxUsage.data ? `Sandbox (${shortMonth(sandboxUsage.data.month)})` : 'Sandbox',
             className: 'admin-users-col-sandbox',
+            sort: { value: (u: AdminUser) => (sandboxUsage.data ? (sandboxHours.get(u.id) ?? 0) : null), first: 'desc' as SortDir },
             // This month's core-hours, short ("12.5 core-h") to fit beside Drive; 0 for an account with none. Each
             // opens the account's months.
             cell: (u: AdminUser) =>
@@ -595,16 +618,20 @@ export function AdminUsersPage() {
           },
         ]
       : []),
-    { key: 'lastActive', title: 'Last active', className: 'admin-users-col-active', cell: (u) => <LastActiveCell last={u.lastActive} now={now} /> },
-    { key: 'createdAt', title: 'Created', className: 'admin-users-col-created', cell: (u) => fullDate(u.createdAt) },
+    { key: 'lastActive', title: 'Last active', className: 'admin-users-col-active', sort: { value: (u) => (u.lastActive ? Date.parse(u.lastActive.at) : null), first: 'desc' }, cell: (u) => <LastActiveCell last={u.lastActive} now={now} /> },
+    { key: 'createdAt', title: 'Created', className: 'admin-users-col-created', sort: { value: (u) => Date.parse(u.createdAt), first: 'desc' }, cell: (u) => fullDate(u.createdAt) },
     { key: 'actions', title: '', className: 'admin-users-col-actions', cell: actions },
   ];
   const all = users.data ?? [];
   const wanted = query.trim().toLowerCase();
-  const rows = useMemo(
+  const found = useMemo(
     () => (wanted ? all.filter((u) => `${u.name}\n${u.email}`.toLowerCase().includes(wanted)) : all),
     [all, wanted],
   );
+  const sorted = sortBy && columns.find((c) => c.key === sortBy.key)?.sort;
+  const rows = sorted ? sortRows(found, sorted, sortBy.dir) : found;
+  const sortOn = (key: string, sort: ColumnSort) =>
+    setSortBy((now) => (now?.key === key ? { key, dir: now.dir === 'asc' ? 'desc' : 'asc' } : { key, dir: sort.first }));
   const admins = all.filter((u) => u.role === 'ADMIN').length;
   const disabled = all.filter((u) => u.disabledAt).length;
   const create = () =>
@@ -649,8 +676,20 @@ export function AdminUsersPage() {
           <thead>
             <tr>
               {columns.map((column) => (
-                <th key={column.key} scope="col" className={column.className}>
-                  {column.title}
+                <th
+                  key={column.key}
+                  scope="col"
+                  className={column.className}
+                  aria-sort={sortBy?.key === column.key ? (sortBy.dir === 'asc' ? 'ascending' : 'descending') : undefined}
+                >
+                  {column.sort ? (
+                    <button type="button" className="admin-users-sort" onClick={() => sortOn(column.key, column.sort!)}>
+                      {column.title}
+                      {sortBy?.key === column.key && (sortBy.dir === 'asc' ? <CaretUpOutlined aria-hidden /> : <CaretDownOutlined aria-hidden />)}
+                    </button>
+                  ) : (
+                    column.title
+                  )}
                 </th>
               ))}
             </tr>
