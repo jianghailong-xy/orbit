@@ -29880,6 +29880,10 @@ button.project-open-item-action:disabled {
                   background: transparent; font: inherit; color: inherit; text-align: left; cursor: text; }
 .wk-status-row { margin-top: 14px; }
 .wk-status-row .wk-sep { color: var(--text-4); }
+/* Run now, at the row's end: it keeps its place on the first line while the facts wrap beside it. */
+.wk-status-row .project-integration-row:has(.wk-status-run) { flex-wrap: nowrap; align-items: flex-start; }
+.wk-status-row .project-integration-row:has(.wk-status-run) .project-integration-facts { flex: 1; padding-top: 2px; }
+.wk-status-run { margin-left: auto; flex: none; }
 .wk-status-row .wk-warn-text, .wk-status-row .wk-warn-text b { color: var(--warning); }
 .wk-status-review { display: inline-flex; align-items: center; gap: 8px; }
 /* The maintenance part of the status row (criterion 5, mocks 11 ② and 12 ④): amber while the run waits and red
@@ -31136,6 +31140,8 @@ button.project-open-item-action:disabled {
    than a question, what is not written yet folded into one row a category and opened to its titles in grey —
    and, on a phone, the ways to Browse and the A–Z index; a new space's one card; grey bars on the first read */
 .wk-home-state { margin-top: 6px; font-size: 12.5px; line-height: 1.6; color: var(--text-2); }
+/* The home's content line with Run now at its end. */
+.wk-home-state:has(.wk-status-run) { display: flex; align-items: center; gap: 12px; margin-bottom: 8px; }
 .wk-pl-doc .main > .q.lead { color: var(--text-2); }
 .wk-pl-doc.todo .main > .t { color: var(--text-3); }
 .wk-pl-doc.phone.topic { grid-template-columns: minmax(0, 1fr) 12px; }
