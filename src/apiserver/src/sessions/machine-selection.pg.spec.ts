@@ -544,7 +544,7 @@ test('workspace selection at POST /sessions on PostgreSQL', { skip: !url, timeou
       remoteName: 'origin', refAuthority: 'REMOTE', upstreamRef: 'refs/heads/main', integrationRef: 'refs/heads/main',
     } });
     const task = await db.task.create({ data: {
-      ownerId, creatorType: 'HUMAN', creatorId: ownerId, completionCriterion: 'EVIDENCE_JUDGMENT',
+      ownerId, creatorType: 'USER', creatorId: ownerId, completionCriterion: 'EVIDENCE_JUDGMENT',
       projectId: project.id, assigneeId: ws.id, title: 'Remote check task',
       description: 'Check remote', status: 'OPEN',
     } });
