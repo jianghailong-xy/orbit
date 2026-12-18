@@ -1,6 +1,8 @@
+import { knownFailureClass, sessionFailureCard, type SessionFailureClass } from '@orbit/shared';
 import { CreatorType, Prisma, TaskStatus } from '@prisma/client';
 
 import { TaskFailureHow, recordTaskFailure } from '../projects/project-open-item';
+import { SESSION_FAILURE_COPY_SELECT, sessionFailureCopyInput } from '../common/session-failure-copy';
 import { HELD_SESSION_STATUSES, heldFilter } from '../common/session-release';
 
 /** Durable task-timeline signal emitted when a reserved L0 turn cannot yield a comparison. */
@@ -63,6 +65,18 @@ export async function reclaimStalledTask(
   return changed.count > 0;
 }
 
+/** Who does what next, per failure class: the last line of the failure comment. */
+const FAILURE_NEXT_STEP: Readonly<Record<SessionFailureClass, string>> = {
+  HARNESS: "This wasn't caused by the task. Run this task again to retry.",
+  PROVIDER_LIMIT: 'Run this task again once the limit resets, or on another account or model.',
+  PROVIDER_UNAVAILABLE: "This wasn't caused by the task. Run this task again to retry.",
+  AUTH: 'Fix the sign-in or the account on Machines & models, then run this task again.',
+  SETUP: "Fix the machine's or the project's set-up, then run this task again.",
+  REQUEST: 'Running this task again as it is will get the same answer. Change what it asks first.',
+  TASK_CHECK: "Fix the work until the task's check passes, then run this task again.",
+  POLICY_GATE: 'This is a wait, not a fault in the work. Run this task again once the prerequisite is there.',
+};
+
 /**
  * Record a run failure as a comment on the task, so the failure and its reason surface
  * on the task's own timeline instead of being buried in the session transcript (a run
@@ -74,10 +88,14 @@ export async function reclaimStalledTask(
  * that finalization actually happening (so one failure -> one comment). Independent of
  * the task's own status, so it also covers a run that died before its workspace ever moved
  * the task to IN_PROGRESS.
+ *
+ * It names the failure as its card does (the class's title, @orbit/shared sessionFailureCopy) and says who acts next;
+ * a failure nothing classifies keeps the reason alone.
  */
 export async function postRunFailureComment(
   tx: Prisma.TransactionClient,
   taskId: string,
+  sessionId: string,
   reason: string,
 ): Promise<void> {
   const task = await tx.task.findUnique({
@@ -85,6 +103,9 @@ export async function postRunFailureComment(
     select: { assigneeId: true, creatorType: true, creatorId: true },
   });
   if (!task) return;
+  const session = await tx.session.findUnique({ where: { id: sessionId }, select: SESSION_FAILURE_COPY_SELECT });
+  const failure = session && (await sessionFailureCopyInput(tx, session));
+  const cls = knownFailureClass(failure?.reason?.class);
   await tx.taskComment.create({
     data: {
       taskId,
@@ -92,7 +113,8 @@ export async function postRunFailureComment(
       authorId: task.assigneeId ?? task.creatorId,
       body:
         `**Run failed (recorded by Orbit)**\n\nA run session of this task stopped on a run error and did not finish.\n\n` +
-        `Reason:\n${reason}\n\nRun this task again to retry.`,
+        (failure && cls ? `${sessionFailureCard(failure).title} (${cls}, \`${failure.reason!.code}\`).\n\n` : '') +
+        `Reason:\n${reason}\n\n${cls ? FAILURE_NEXT_STEP[cls] : 'Run this task again to retry.'}`,
     },
   });
 }

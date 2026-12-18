@@ -1570,7 +1570,7 @@ async function releaseTaskAfterFailedTurn(
     how: 'RUN_FAILED',
     error,
   });
-  await postRunFailureComment(tx, current.taskId, error);
+  await postRunFailureComment(tx, current.taskId, sessionId, error);
   return reclaimed;
 }
 
@@ -9461,7 +9461,7 @@ export class RunnerApiController {
           how: 'RUN_FAILED',
           error: failureText || 'run failed',
         });
-        await postRunFailureComment(tx, current.taskId!, failureText || 'run failed');
+        await postRunFailureComment(tx, current.taskId!, sessionId, failureText || 'run failed');
       }
       taskReclaimed = taskReclaimed || acceptanceTaskChanged;
       // Last, because it reads which turns are still live and everything above is what settled
@@ -11642,7 +11642,7 @@ export class RunnerApiController {
             await recordDispatchRefusal(tx, current.taskId, current, refused, at);
             dispatchRefused = true;
           } else {
-            await postRunFailureComment(tx, current.taskId, dto.error || dto.result || 'run failed');
+            await postRunFailureComment(tx, current.taskId, sessionId, dto.error || dto.result || 'run failed');
           }
         }
       }
