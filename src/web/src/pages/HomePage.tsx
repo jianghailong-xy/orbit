@@ -34,6 +34,7 @@ import {
 } from 'react';
 import { Link, useNavigate } from 'react-router-dom';
 import { EngineTile } from '../components/ProviderGallery';
+import { HOME_FAQ, HOME_SEO } from '../lib/homeSeo';
 import { encodeQr, qrSvgPath } from '../lib/qrCode';
 import { detectVisitorPlatform, type VisitorPlatform } from '../lib/visitorPlatform';
 import { AppleMark, OrbitAppIcon } from './LoginPage';
@@ -200,7 +201,7 @@ function ProjectScene() {
           </svg>
           {TASKS.map((t) => (
             <div key={t.title} className={`home-node home-node--${t.state}`} style={{ left: t.left, top: t.top }}>
-              <h4>{t.title}</h4>
+              <div className="home-node-title">{t.title}</div>
               <p>{t.detail}</p>
             </div>
           ))}
@@ -309,11 +310,11 @@ function MachinesScene() {
           <b>Add a machine</b>
         </div>
         <div className="home-stack">
-          <h4>Run this on the new Mac or Linux machine</h4>
+          <div className="home-stack-head">Run this on the new Mac or Linux machine</div>
           <div className="home-cmd">curl -fsSL https://orbitd.io/install.sh | bash</div>
-          <h4>On Windows, in PowerShell</h4>
+          <div className="home-stack-head">On Windows, in PowerShell</div>
           <div className="home-cmd">irm https://orbitd.io/install.ps1 | iex</div>
-          <h4>Or ask the agent already on it</h4>
+          <div className="home-stack-head">Or ask the agent already on it</div>
           <p>Paste a prompt into Claude Code, Codex or Kimi there, and it installs the runner and checks its engines.</p>
           <RequestCard kind="Approve this machine?">
             <p>
@@ -366,7 +367,7 @@ function CloudScene() {
           </span>
         </div>
         <div className="home-stack">
-          <h4>Cloud Runner</h4>
+          <div className="home-stack-head">Cloud Runner</div>
           <div className="home-row">
             <span className="home-meta">When idle</span>
             <span className="home-row-right home-row-right--strong">sleeps after an hour</span>
@@ -375,7 +376,7 @@ function CloudScene() {
             <span className="home-meta">Wakes on</span>
             <span className="home-row-right home-row-right--strong">a message, a task, a schedule</span>
           </div>
-          <h4>Sandboxes</h4>
+          <div className="home-stack-head">Sandboxes</div>
           <div className="home-row">
             <Dot kind="run" />
             <Chip>linux</Chip>
@@ -386,7 +387,7 @@ function CloudScene() {
             <Chip>android</Chip>
             <span className="home-row-right">stopped · kept 30 days</span>
           </div>
-          <h4>Drive</h4>
+          <div className="home-stack-head">Drive</div>
           <div className="home-row">
             <FolderOutlined />
             <b>Reports</b>
@@ -846,10 +847,26 @@ export function HomePage() {
   );
 
   useEffect(() => {
-    const prev = document.title;
-    document.title = 'Orbit: every machine, many agents, one project';
+    const prevTitle = document.title;
+    document.title = HOME_SEO.title;
+
+    let descTag = document.head.querySelector('meta[name="description"]');
+    const createdDesc = !descTag;
+    const prevDesc = descTag?.getAttribute('content') ?? null;
+    if (!descTag) {
+      descTag = document.createElement('meta');
+      descTag.setAttribute('name', 'description');
+      document.head.appendChild(descTag);
+    }
+    descTag.setAttribute('content', HOME_SEO.description);
+
     return () => {
-      document.title = prev;
+      document.title = prevTitle;
+      if (createdDesc) {
+        descTag?.remove();
+      } else if (descTag && prevDesc !== null) {
+        descTag.setAttribute('content', prevDesc);
+      }
     };
   }, []);
 
@@ -950,7 +967,7 @@ export function HomePage() {
 
   return (
     <div ref={pageRef} className={motion ? 'home-page home-page--motion' : 'home-page'}>
-      <div className={scrolled ? 'home-bar home-bar--scrolled' : 'home-bar'}>
+      <header className={scrolled ? 'home-bar home-bar--scrolled' : 'home-bar'}>
         <div className="home-wrap">
           <nav className="home-nav" aria-label="Orbit">
             <Link className="home-brand" to="/">
@@ -971,10 +988,11 @@ export function HomePage() {
             </div>
           </nav>
         </div>
-      </div>
+      </header>
 
       <div className="home-wrap">
-        <header className="home-hero">
+        <main>
+        <section className="home-hero" aria-label="Overview">
           <h1>
             Every machine. Many agents. <span>One project.</span>
           </h1>
@@ -1027,7 +1045,7 @@ export function HomePage() {
               ))}
             </ul>
           </div>
-        </header>
+        </section>
 
         <section className="home-sec" id="machines">
           <h2>
@@ -1490,7 +1508,7 @@ export function HomePage() {
                 <b>Decision for you</b>
                 <div>Billing API v2: keep the v1 webhook endpoint for one more release, or remove it now?</div>
               </div>
-              <h4>Open</h4>
+              <div className="home-phone-head">Open</div>
               <div className="home-row">
                 <Dot kind="wait" />
                 <div>
@@ -1575,6 +1593,21 @@ export function HomePage() {
           </p>
         </section>
 
+        <section className="home-sec" id="faq" aria-labelledby="faq-heading">
+          <h2 id="faq-heading">
+            Questions, answered plainly.{' '}
+            <span>How Orbit connects to your machines, runs agents, and fits hosted or self-hosted setups.</span>
+          </h2>
+          <div className="home-faq">
+            {HOME_FAQ.map((item) => (
+              <article key={item.question} className="home-faq-item">
+                <h3>{item.question}</h3>
+                <p>{item.answer}</p>
+              </article>
+            ))}
+          </div>
+        </section>
+
         <section className="home-close">
           <h2>Start with one machine.</h2>
           <p>Sign up, register the computer in front of you, and give the first task to an agent you already use.</p>
@@ -1585,6 +1618,7 @@ export function HomePage() {
             onDirectDownload={onDirectDownload}
           />
         </section>
+        </main>
 
         <footer className="home-footer">
           <span>Orbit is open source under the MIT licence.</span>

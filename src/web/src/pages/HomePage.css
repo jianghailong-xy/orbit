@@ -26,7 +26,7 @@
 
 :where(.home-page) h1,
 :where(.home-page) h2,
-:where(.home-page) h4,
+:where(.home-page) h3,
 :where(.home-page) p {
   margin: 0;
 }
@@ -618,7 +618,7 @@
   border-color: var(--brand-border);
 }
 
-.home-node h4 {
+.home-node-title {
   display: -webkit-box;
   height: 34px;
   overflow: hidden;
@@ -1106,14 +1106,14 @@
   overflow: hidden;
 }
 
-.home-stack h4 {
+.home-stack-head {
   margin-top: 16px;
   color: var(--text-3);
   font-size: 11.5px;
   font-weight: 400;
 }
 
-.home-stack h4:first-child {
+.home-stack-head:first-child {
   margin-top: 0;
 }
 
@@ -1407,7 +1407,7 @@
   margin-left: auto;
 }
 
-.home-phone h4 {
+.home-phone-head {
   padding: 8px 16px 6px;
   font-size: 17px;
   font-weight: 600;
@@ -1428,6 +1428,34 @@
 
 .home-phone .home-row b {
   display: block;
+}
+
+/* ---- FAQ ---- */
+.home-faq {
+  display: grid;
+  grid-template-columns: repeat(2, minmax(0, 1fr));
+  gap: 32px 48px;
+  margin-top: 40px;
+}
+
+.home-faq-item {
+  padding-top: 20px;
+  border-top: 1px solid var(--border-subtle);
+}
+
+.home-faq-item h3 {
+  font-size: 16px;
+  font-weight: 560;
+  line-height: 1.35;
+  letter-spacing: -0.015em;
+  color: var(--text-1);
+}
+
+.home-faq-item p {
+  margin-top: 10px;
+  font-size: 14.5px;
+  line-height: 1.6;
+  color: var(--text-2);
 }
 
 /* ---- Closing ---- */
@@ -1544,7 +1572,7 @@
     margin-top: 8px;
   }
 
-  .home-node h4 {
+  .home-node-title {
     height: auto;
   }
 }
@@ -1644,7 +1672,8 @@
 
   .home-points,
   .home-points--four,
-  .home-cards {
+  .home-cards,
+  .home-faq {
     grid-template-columns: minmax(0, 1fr);
   }
 
