@@ -15,6 +15,14 @@
  *   (8) migration 1202's backfill, re-applied by the real `prisma migrate deploy` over one session per status,
  *       counted per status against design §4.3
  *
+ * A FAILED turn sent with no `error` (session 5NT9 stored its agent's last reply as the reason), on the turn and the
+ * session's error:
+ *
+ *   (9)  5NT9: a reply, then its ERROR event      → the event's message
+ *   (10) 5NT9 without its ERROR event             → "The engine reported a failure but gave no reason."
+ *   (11) a Claude API error that is the reply     → that API error
+ *   (12) a Codex failure with no reply            → the failure it sent as the result
+ *
  *     bash scripts/run-pg-spec.sh src/apiserver/src/runner-api/turn-complete-outcome.pg.spec.ts
  *
  * Not destructive: every id is freshly generated and every assertion is scoped to the rows it made.
@@ -79,7 +87,7 @@ async function fixture(
   db: PrismaClient,
   label: string,
   kind: 'message' | 'shell' = 'message',
-  session: { status?: RunStatus; endReason?: string | null } = {},
+  session: { status?: RunStatus; endReason?: string | null; provider?: string } = {},
 ): Promise<Fixture> {
   const ownerId = randomUUID();
   const runnerId = randomUUID();
@@ -112,7 +120,7 @@ async function fixture(
       assignedRunnerId: runnerId,
       title: `${label} session`,
       prompt: 'Explain the error in the log',
-      provider: 'claude',
+      provider: session.provider ?? 'claude',
       turnState: turnStateOfWord(session.status ?? RunStatus.RUNNING),
       ...(['SUCCEEDED', 'FAILED', 'CANCELLED'].includes(session.status ?? RunStatus.RUNNING)
         ? { finishedAt: new Date()}
@@ -196,9 +204,9 @@ test('turn-complete records the turn outcome on the turn and on the session', {
       `SELECT status, outcome, error FROM "conversation_turn" WHERE id = $1::uuid`, [turnId],
     )).rows[0] as { status: string; outcome: string | null; error: string | null };
     const session = (await sql.query(
-      `SELECT ${wordSql()} AS status, last_turn_outcome, finished_at FROM "session" WHERE id = $1::uuid`,
+      `SELECT ${wordSql()} AS status, last_turn_outcome, finished_at, error FROM "session" WHERE id = $1::uuid`,
       [f.sessionId],
-    )).rows[0] as { status: string; last_turn_outcome: string | null; finished_at: Date | null };
+    )).rows[0] as { status: string; last_turn_outcome: string | null; finished_at: Date | null; error: string | null };
     console.log(`# ${JSON.stringify({ turn, session })}`);
     return { turn, session };
   }
@@ -317,6 +325,67 @@ test('turn-complete records the turn outcome on the turn and on the session', {
     assert.equal(turn.outcome, 'ANSWERED');
     assert.equal(turn.error, null);
     assert.equal(session.last_turn_outcome, 'ANSWERED');
+  });
+
+  // (9) to (12) run before (8), which rolls the schema back and forward. Each is a FAILED turn sent with no `error`, as
+  // a runner that left it out sent it; its events are posted first, as the runner flushes them before it reports.
+  const LAST_REPLY = 'Shell escaping is painful through SSH. Let me write a PowerShell script locally and run it remotely.';
+
+  /** Session 5NT9's turn: OpenCode said LAST_REPLY, then failed, and the reply was sent as the result. */
+  async function failedAfterReply(label: string, errorEvent?: string) {
+    const f = await fixture(db, label, 'message', { provider: 'opencode' });
+    await say(api, f, 1, RunEventType.USER, { text: 'Explain the error in the log' });
+    await say(api, f, 2, RunEventType.ASSISTANT, { text: LAST_REPLY });
+    if (errorEvent) await say(api, f, 3, RunEventType.ERROR, { message: errorEvent });
+    await api.turnComplete({ id: f.runnerId }, f.sessionId, {
+      turnId: f.turnId, status: SharedRunStatus.FAILED, subtype: 'error', result: LAST_REPLY, numTurns: 44, costUsd: 0.4,
+    });
+    return rows(f);
+  }
+
+  await t.test('(9) 5NT9 with its ERROR event: the event\'s message, not the last reply', async () => {
+    const { turn, session } = await failedAfterReply('5nt9-error-event', 'upstream 500');
+    assert.equal(turn.outcome, 'FAILED');
+    assert.equal(turn.error, 'upstream 500');
+    assert.equal(session.status, 'FAILED');
+    assert.equal(session.error, 'upstream 500');
+  });
+
+  await t.test('(10) 5NT9 without its ERROR event: no reason given, and never the last reply', async () => {
+    const { turn, session } = await failedAfterReply('5nt9-no-error-event');
+    assert.equal(turn.outcome, 'FAILED');
+    assert.equal(turn.error, 'The engine reported a failure but gave no reason.');
+    assert.equal(session.status, 'FAILED');
+    assert.equal(session.error, 'The engine reported a failure but gave no reason.');
+  });
+
+  await t.test('(11) a Claude API error that arrives as the reply is the reason', async () => {
+    const apiError = 'API Error: 500 {"type":"error","error":{"type":"api_error","message":"Internal server error"}}';
+    const f = await fixture(db, 'claude-api-error');
+    await say(api, f, 1, RunEventType.USER, { text: 'Explain the error in the log' });
+    await say(api, f, 2, RunEventType.ASSISTANT, { text: 'Reading the log now.' });
+    await say(api, f, 3, RunEventType.ASSISTANT, { text: apiError });
+    // Claude Code ends such a turn with a `success` result frame; the runner reports it FAILED.
+    await api.turnComplete({ id: f.runnerId }, f.sessionId, {
+      turnId: f.turnId, status: SharedRunStatus.FAILED, subtype: 'success', result: apiError, numTurns: 1, costUsd: 0.01,
+    });
+    const { turn, session } = await rows(f);
+    assert.equal(turn.outcome, 'FAILED');
+    assert.equal(turn.error, apiError);
+    assert.equal(session.error, apiError);
+  });
+
+  await t.test('(12) a Codex failure with no reply: the failure it sent as the result', async () => {
+    const failure = 'stream disconnected before completion: error sending request for url (https://chatgpt.com/backend-api/codex/responses)';
+    const f = await fixture(db, 'codex-no-reply', 'message', { provider: 'codex' });
+    await say(api, f, 1, RunEventType.USER, { text: 'Explain the error in the log' });
+    await api.turnComplete({ id: f.runnerId }, f.sessionId, {
+      turnId: f.turnId, status: SharedRunStatus.FAILED, subtype: 'error', result: failure, numTurns: 1, costUsd: 0.01,
+    });
+    const { turn, session } = await rows(f);
+    assert.equal(turn.outcome, 'FAILED');
+    assert.equal(turn.error, failure);
+    assert.equal(session.error, failure);
   });
 
   await t.test('(8) migration 1202 backfills last_turn_outcome per status as design §4.3 says', async (st) => {

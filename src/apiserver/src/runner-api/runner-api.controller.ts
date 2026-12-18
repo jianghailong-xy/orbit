@@ -642,6 +642,7 @@ import { BROWSER_CLEAR_APPROVAL_TOOL_NAME, browserClearCardInput } from './runne
 import { sanitizeMachineWrite, sanitizeWorkspaceWrite } from './runner-agents.controller';
 import { workspaceWriteCardInput } from './runner-workspace-approval';
 import { turnOutcomeOf } from './turn-outcome';
+import { failedTurnReason } from './failed-turn-reason';
 import { carryingTurnOf, recordCarryingTurnOutcome } from '../common/carrying-turn';
 import { declaresSessionRelease, readRelease, sessionReleaseOffered } from './run-release';
 import { authorizeManagedRunnerInstance, type ManagedRunnerInstance } from '../managed-runners/managed-runner-instance';
@@ -8453,7 +8454,10 @@ export class RunnerApiController {
       // than as a reply (Codex) has it sent on its own; an older runner puts the reply in its place,
       // which for a turn that said anything before it died is the agent's last sentence — recorded
       // as the "reason" on the session and on its task, it named something that was not a failure.
-      const failureText = dto.error || dto.result;
+      // A failed turn sent without one is read from the turn's own events instead (failedTurnReason).
+      const failureText = failSession && !dto.error
+        ? await failedTurnReason(tx, sessionId, dto.turnId, dto.result)
+        : dto.error || dto.result;
       // Keep this formerly post-transaction cleanup behind the same process fence. It is
       // valid for duplicate completions too, so apply it before the idempotent ack check.
       let branchMerged = dto.branchMerged;
