@@ -32032,69 +32032,6 @@ button.agent-progress-agent:hover {
   color: var(--brand);
 }
 
-/* ---- Privacy policy (/privacy): public, the same page signed out or in, outside the app shell — the
-   policy alone, in one reading column on the page background. It owns its scroll, as every
-   full-height view does. ---- */
-.privacy-page {
-  height: var(--app-vh);
-  overflow-y: auto;
-  background: var(--bg-base);
-}
-
-.privacy-doc {
-  max-width: 680px;
-  margin: 0 auto;
-  padding: 56px 24px 80px;
-  font-size: 15px;
-  line-height: 1.7;
-  color: var(--text-1);
-}
-
-.privacy-doc h1 {
-  margin: 0;
-  font-size: 30px;
-  font-weight: 700;
-  line-height: 1.2;
-  color: var(--text-1);
-}
-
-.privacy-doc .privacy-updated {
-  margin: 8px 0 28px;
-  font-size: 14px;
-  color: var(--text-3);
-}
-
-.privacy-doc h2 {
-  margin: 32px 0 8px;
-  font-size: 18px;
-  font-weight: 600;
-  line-height: 1.4;
-  color: var(--text-1);
-}
-
-.privacy-doc p {
-  margin: 0 0 12px;
-}
-
-.privacy-doc ul {
-  margin: 0 0 12px;
-  padding-left: 22px;
-}
-
-.privacy-doc li + li {
-  margin-top: 6px;
-}
-
-@media (max-width: 600px) {
-  .privacy-doc {
-    padding: 32px 20px 56px;
-  }
-
-  .privacy-doc h1 {
-    font-size: 26px;
-  }
-}
-
 /* ── the wiki chat (docs/wiki-chat-design.md §3–§4, board 42 ⓪ ①) ──────────────────────────────────────────
    The round button at the window's bottom right, the panel it opens, the composer's chips and a document's Ask
    (components/WikiChat*.tsx). The button is fixed to the window and floats over the entry drawer (z 5) and its scrim
