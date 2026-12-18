@@ -1950,7 +1950,11 @@ struct ComposerView: View {
             }
         }
         .font(.orbitMeta)
+        #if os(macOS)
         .foregroundStyle(OrbitTokens.Palette.warning)
+        #else
+        .foregroundStyle(Color.orange)
+        #endif
         .frame(maxWidth: .infinity, alignment: .leading)
         .accessibilityIdentifier("composer-no-models-note")
     }
@@ -2156,9 +2160,9 @@ struct ComposerView: View {
         .background(smart ? Color.accentColor.opacity(0.12) : Color.clear, in: Capsule())
         .contentShape(Rectangle())
         #else
+        let nameInk = console.noModelsKey != nil ? OrbitTokens.Palette.warning : OrbitTokens.Palette.text1
         (Text(smart ? "✦ " : "").foregroundStyle(Color.accentColor)
-            + Text(chipModelName).fontWeight(.semibold)
-                .foregroundStyle(console.noModelsKey != nil ? OrbitTokens.Palette.warning : OrbitTokens.Palette.text1)
+            + Text(chipModelName).fontWeight(.semibold).foregroundStyle(nameInk)
             + Text(chipEffortLabel.isEmpty ? "" : " ")
             + Text(chipEffortLabel).foregroundStyle(OrbitTokens.Palette.text2))
             .lineLimit(1)
@@ -2177,7 +2181,7 @@ struct ComposerView: View {
             }
             Text(chipModelName)
                 .fontWeight(.semibold)
-                .foregroundStyle(console.noModelsKey != nil ? OrbitTokens.Palette.warning : Color.primary)
+                .foregroundStyle(console.noModelsKey != nil ? Color.orange : Color.primary)
                 .lineLimit(1)
                 .truncationMode(.tail)
             if effort {

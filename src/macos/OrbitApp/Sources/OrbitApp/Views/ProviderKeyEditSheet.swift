@@ -144,7 +144,11 @@ struct ProviderKeyEditSheet: View {
                 if KeyNoModels.applies(to: key) {
                     Section {
                         Text("⚠ " + KeyNoModels.editWarning)
+                            #if os(macOS)
                             .foregroundStyle(OrbitTokens.Palette.warning)
+                            #else
+                            .foregroundStyle(Color.orange)
+                            #endif
                     }
                 }
                 if testing {
@@ -205,7 +209,11 @@ struct ProviderKeyEditSheet: View {
             VStack(alignment: .leading, spacing: 4) {
                 Text(KeyFix.testFailed)
                     .fontWeight(.semibold)
+                    #if os(macOS)
                     .foregroundStyle(OrbitTokens.Palette.error)
+                    #else
+                    .foregroundStyle(Color.red)
+                    #endif
                 Text(failed.message)
                     .textSelection(.enabled)
                     .fixedSize(horizontal: false, vertical: true)

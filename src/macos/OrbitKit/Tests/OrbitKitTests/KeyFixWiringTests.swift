@@ -81,7 +81,10 @@ final class KeyFixWiringTests: XCTestCase {
             .contains("if console.noModelsKey != nil { return KeyNoModels.configured }"))
         let chip = try section(composer, from: "private var modelChipLabel: some View {", to: "private var chipEffortLabel")
         XCTAssertEqual(chip.components(separatedBy: "Text(chipModelName)").count - 1, 2, "the Mac's chip and the phone's")
-        XCTAssertEqual(chip.components(separatedBy: "console.noModelsKey != nil ? OrbitTokens.Palette.warning").count - 1, 2)
+        XCTAssertTrue(chip.contains("let nameInk = console.noModelsKey != nil ? OrbitTokens.Palette.warning : OrbitTokens.Palette.text1"),
+                      "the Mac's chip names it in the warning colour")
+        XCTAssertTrue(chip.contains(".foregroundStyle(console.noModelsKey != nil ? Color.orange : Color.primary)"),
+                      "the phone's in the system's: OrbitTokens is the Mac's alone")
 
         let menu = try section(composer, from: "private var modelMenu: some View {", to: "private var modelDisplayName")
         let mac = try section(menu, from: "#if os(macOS)", to: "#else")
