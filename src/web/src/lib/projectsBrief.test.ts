@@ -1,5 +1,7 @@
+import { readFileSync } from 'node:fs';
+import { resolve } from 'node:path';
 import { describe, expect, it } from 'vitest';
-import type { ProjectOpenItemsView } from '@orbit/shared';
+import { briefContext, type ProjectOpenItemsView } from '@orbit/shared';
 import type { ProjectBlocker } from '../components/ProjectBlockers';
 import {
   briefLastActivityAt,
@@ -208,4 +210,24 @@ describe('one project as the Brief reads it', () => {
       items: [],
     });
   });
+});
+
+/** `projects-brief-candidate.fixture.json`: the merge approval's task count, read the same way by every client. */
+describe('projects-brief-candidate.fixture.json', () => {
+  const fixture = JSON.parse(
+    readFileSync(resolve(__dirname, '../../../shared/src/projects-brief-candidate.fixture.json'), 'utf8'),
+  ) as {
+    now: string;
+    cases: { case: string; openItems: unknown; expect: { taskCount: number | null; context: string } }[];
+  };
+
+  for (const c of fixture.cases) {
+    it(c.case, () => {
+      const project = briefProjectOf(listRow(), c.openItems as ProjectOpenItemsView, undefined);
+      expect(project.items).toHaveLength(1);
+      const item = project.items[0]!;
+      expect(item.taskCount ?? null).toBe(c.expect.taskCount);
+      expect(briefContext(item, project, fixture.now)).toBe(c.expect.context);
+    });
+  }
 });
