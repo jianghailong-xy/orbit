@@ -307,6 +307,7 @@ agy 会加载工作区里的 `.agents/hooks.json` 和 `.agents/mcp_config.json`�
 
 拒绝的文案是英文：`Antigravity didn't start. <path> defines hooks that run outside this session's permission checks. Remove the file, or use Bypass, which turns off permission checks for the whole session.`
 （`mcp_config.json` 写 "MCP servers"，`plugins.json` 和 `plugins/` 写 "plugins"，`plugins/` 说 "Remove the directory"。）Bypass 关闭整个会话的权限检查，不只是这一个文件。
+唯一的例外是 owner 在卡片上批准过的 `hooks.json`（§3.7）：只在 ACP 路径、只对 `hooks.json`；`mcp_config.json`、`plugins.json`、`plugins/` 没有信任选项。
 本节不覆盖 agy 已经在跑时 `.agents/` 才出现的情况；这一点还没有实现，不要当作已保证。
 
 ### 3.6 会话运行中冒出来的 `.agents/` 配置（ACP）【实测，agy 1.6.0】
@@ -334,6 +335,67 @@ agy 会加载工作区里的 `.agents/hooks.json` 和 `.agents/mcp_config.json`�
 
 实测脚本、每次运行的 JSON-RPC 记录和 hook 日志：附件 `orbit-attachment:6QGFXC8s1wYOBLwOXGE6H2`；
 用真 agy 走 runner 的回归测试是 `TestAntigravityACPRealAgentsConfigIsAskedAndCaught`。
+
+### 3.7 owner 信任自己的 `hooks.json`（ACP）【实测，agy 1.5.31 与 1.6.0】
+
+自己装了 hook 的 owner 不该只能在"删掉 hook"和"整个会话用 Bypass"之间选。§3.5 的闸门对一份具体的 `hooks.json` 可以放行，
+前提是 owner 在会话里的卡片上批准过它。
+
+**信任是什么。** 服务端表 `agy_hook_trust` 的一行：账号、runner、文件的真实路径（软链已解析）、文件的 SHA-256，
+以及 hook 所跑的每个程序的路径和 SHA-256（`executables`）。一个文件一行，重新批准就覆盖。只有 owner 本人在 Orbit 里点卡片才会写
+（`SessionsService.decideApproval` 的同一个事务里，`recordAgyHookTrust`）；常设规则、飞书卡片、"Always allow" 都不行。
+服务端在每次 Antigravity 的 claim 里把这台 runner 上该账号的行带给 runner（`ClaimedSession.agyHookTrust`）。
+**runner 上不存任何信任**：Auto 下不问就跑的 shell 命令可以改 runner 上的任何文件。
+
+**能被信任的文件只有一种形状**（`parseTrustableAgyHooks` / `agyTrustableHookCommands`，两边都是严格解析）：
+`{"<名字>":{"PreToolUse":[{"matcher":"…","hooks":[{"type":"command","command":"…","timeout":10}]}]}}`，至少一个 hook，
+不超过 32 KiB，不含未知字段。别的事件（PreInvocation、PostToolUse 等）、别的 hook 类型、解析不了的文件，一律照 §3.5 拒绝，不出卡片。
+原因是下面的实测只覆盖 PreToolUse。
+
+**为什么只能拦不能放【实测】。** agy 内部的顺序是：PreToolUse hook → agy 自己的审查 → 需要时才发 `session/request_permission`。
+
+| 模式 | hook 输出 | 结果 |
+|---|---|---|
+| default、accept-edits、plan | `allow`、`ask`、空 | 和没有 hook 时一样：该问的照样发 `session/request_permission`，Orbit 的卡片照出 |
+| 任何模式（含 Bypass） | `deny` | 工具调用不执行，也不发 `session/request_permission` |
+
+所以 hook 的 `allow` 不能替 owner 回答 Orbit 的审批，`deny` 只会让能跑的东西变少。`handlePermissionRequest` 没有因为信任改动任何一行，
+Plan 仍然靠它保持只读。这个顺序是 agy 内部的，升级后可能变：`TestAntigravityACPRealTrustedHookCanOnlyBlock`
+用真 agy 跑 default、accept-edits × allow、deny × `run_command` 四格，**每次升级 agy 都要重跑**；`allow` 那一半失败就说明信任变成了绕过卡片的路。
+信任一个 hook 仍然等于信任它的代码：它以会话的身份、在每次工具调用前运行。
+
+**钉住程序。** 批准时把每条 hook 命令的第一个词（绝对路径，或按会话的 PATH 找到的裸名字）和命令里其余是已存在普通文件的绝对路径的词
+都按 SHA-256 记下（`agyHookExecutables`）。带 `/` 的相对路径、找不到的程序都不能信任。`hooks.json` 没变但被钉住的程序变了，同样重新问。
+注意命令里写的数据文件（比如日志路径）如果存在，也会被钉住，写一次就会重新问；卡片的 "Programs pinned with it" 会列出来。
+
+**runner 在哪里查**（`inspectAntigravityProjectConfig`，带信任记录；无头路径、SubAgent、审批闸门仍调不带记录的 `guardAntigravityProjectConfig`）：
+
+1. 起 agy 时；
+2. 每次给活着的 agy 发 `session/prompt` 前（§3.6 第 2 条的同一次检查）；
+3. 有受信任的 hook 时，每个工具调用结束后再查一次（hook 或它的程序在一轮中间被改掉）。
+
+路径和哈希都对上才放行。对不上时：轮次开始前发现的，停掉 agy（它已经加载了旧文件），把这条消息**扣住**，出卡片；
+steer 和轮次中间发现的，照 §3.6 以拒绝原文结束会话，下一条消息再问。同一轮里同一份内容只问一次。
+`mcp_config.json`、`plugins.json`、`plugins/` 和不能信任的 `hooks.json` 的拒绝优先于信任卡片。
+
+**卡片**（`toolName` 为 `orbit_agy_hooks_trust`）。runner 把文件的原文和钉住的程序发给服务端；哈希和 hook 列表由服务端从原文算出来
+（`agyHooksTrustCardInput`），卡片上显示的就是被批准的那些字节说的内容。三个按钮：
+
+- **Review and trust**：写入信任行；runner 轮询到的答复里带这行记录，runner 认的是记录而不是"yes"，拿到后重新读文件再比对
+  （卡片开着的时候文件被改了，就对不上，再问一次）。然后把扣住的消息发给 agy。transcript 里留一行
+  `Trusted .agents/hooks.json (sha256 3f9a…c21e)`。
+- **Open file**：显示服务端存下的原文，也就是哈希所对应的字节。不做决定。
+- **Use Bypass for this session**：不信任任何东西；服务端把会话改成 Bypass（`updateConfig`，给 runner 排一个 reload），卡片记为拒绝并带 `useBypass`。
+  runner 等 reload 到了再发扣住的消息，60 秒没等到就以拒绝原文结束这一轮。卡片开着时用模式选择器改成 Bypass 效果相同。
+
+claim 早于批准的会话（比如同一工作区里另一个已经在跑的会话）会照常出卡片，服务端发现表里已有完全相同的记录，
+直接以 "Already trusted on this runner." 放行，不打扰 owner。卡片没有 "Always allow"，没有回车快捷键，SubAgent 不能提交这张卡片。
+
+**不变的部分。** 无头的 agy、SubAgent（要求 gemini 目录里只有 Orbit 自己的 hooks）在 Default、Accept Edits 和只读下照旧拒绝；
+Orbit 从不把 owner 的 hook 抄进 gemini 目录（agy 自己读工作区的文件），所以 `removeAntigravityApprovalGate` 删 gemini 目录的 `hooks.json` 不会碰到它。
+任务和定时会话的 claim 同样带信任记录。
+
+未测：Google 账号登录模式、PreToolUse 以外的 hook 事件、MCP 和 subagent 的工具调用。
 
 ---
 
