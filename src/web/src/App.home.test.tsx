@@ -304,7 +304,7 @@ describe('the root of Orbit\'s hosted service, signed out', () => {
     expect(container.querySelector('.home-cta button')).toBeNull();
   });
 
-  it('renders a single-line copyable install command per OS and copies the agent setup prompt', async () => {
+  it('renders a single-line copyable command bar across macOS/Linux, Windows, and Ask an agent modes', async () => {
     const writeText = vi.fn(async () => {});
     Object.defineProperty(window.navigator, 'clipboard', {
       value: { writeText },
@@ -315,48 +315,55 @@ describe('the root of Orbit\'s hosted service, signed out', () => {
     await visit('/');
 
     const section = () => container.querySelector('#machines')!;
-    const code = () => section().querySelector('.home-install-code')!;
-    const copyCmd = () => section().querySelector('.home-install-copy') as HTMLButtonElement;
-    const copyPrompt = () => section().querySelector('.home-install-prompt-btn') as HTMLButtonElement;
-    const osBtn = (label: string) =>
-      [...section().querySelectorAll('.home-install-tabs button')].find((b) => b.textContent === label) as HTMLButtonElement;
+    const code = () => section().querySelector('.home-cmdbar-code')!;
+    const copyBtn = () => section().querySelector('.home-cmdbar-copy') as HTMLButtonElement;
+    const modeBtn = (label: string) =>
+      [...section().querySelectorAll('.home-cmdbar-tabs button')].find((b) => b.textContent === label) as HTMLButtonElement;
 
     // The code element holds only the exact single-line command — no shell prompt prefix or comments.
     expect(code().textContent).toBe('curl -fsSL https://orbitd.io/install.sh | bash');
-    expect(osBtn('macOS & Linux').getAttribute('aria-pressed')).toBe('true');
-    expect(osBtn('Windows').getAttribute('aria-pressed')).toBe('false');
+    expect(modeBtn('macOS & Linux').getAttribute('aria-pressed')).toBe('true');
+    expect(modeBtn('Windows').getAttribute('aria-pressed')).toBe('false');
+    expect(modeBtn('Ask an agent').getAttribute('aria-pressed')).toBe('false');
 
     await act(async () => {
-      copyCmd().click();
+      copyBtn().click();
     });
     expect(writeText).toHaveBeenLastCalledWith('curl -fsSL https://orbitd.io/install.sh | bash');
-    expect(copyCmd().textContent).toBe('Copied');
+    expect(copyBtn().textContent).toBe('Copied');
 
-    // Switching to Windows swaps the single-line command and clears the previous Copied badge.
+    // Switching to Windows swaps the single-line command in place and clears the Copied badge.
     await act(async () => {
-      osBtn('Windows').click();
+      modeBtn('Windows').click();
     });
-    expect(osBtn('Windows').getAttribute('aria-pressed')).toBe('true');
+    expect(modeBtn('Windows').getAttribute('aria-pressed')).toBe('true');
     expect(code().textContent).toBe('irm https://orbitd.io/install.ps1 | iex');
-    expect(section().textContent).toContain('Runs in PowerShell with no administrator needed');
-    expect(copyCmd().textContent).toBe('Copy');
+    expect(copyBtn().textContent).toBe('Copy');
 
     await act(async () => {
-      copyCmd().click();
+      copyBtn().click();
     });
     expect(writeText).toHaveBeenLastCalledWith('irm https://orbitd.io/install.ps1 | iex');
-    expect(copyCmd().textContent).toBe('Copied');
+    expect(copyBtn().textContent).toBe('Copied');
+
+    // Switching to Ask an agent shows the single-line agent setup prompt in the same bar.
+    await act(async () => {
+      modeBtn('Ask an agent').click();
+    });
+    expect(modeBtn('Ask an agent').getAttribute('aria-pressed')).toBe('true');
+    expect(code().textContent).toBe(welcomeAgentPrompt(HOME_ORIGIN));
+    expect(copyBtn().textContent).toBe('Copy');
 
     await act(async () => {
-      copyPrompt().click();
+      copyBtn().click();
     });
     expect(writeText).toHaveBeenLastCalledWith(welcomeAgentPrompt(HOME_ORIGIN));
-    expect(copyPrompt().textContent).toBe('Copied');
+    expect(copyBtn().textContent).toBe('Copied');
 
     // Visiting from a Windows browser selects the Windows command by default.
     setUserAgent('Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36');
     await visit('/');
-    expect(osBtn('Windows').getAttribute('aria-pressed')).toBe('true');
+    expect(modeBtn('Windows').getAttribute('aria-pressed')).toBe('true');
     expect(code().textContent).toBe('irm https://orbitd.io/install.ps1 | iex');
   });
 

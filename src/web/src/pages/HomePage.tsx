@@ -819,119 +819,94 @@ function ClosingCta({ visitor, clients, ensureClients, onDirectDownload }: Omit<
   );
 }
 
-type InstallOs = 'unix' | 'windows';
+type InstallMode = 'unix' | 'windows' | 'agent';
 
-const INSTALL_COMMANDS: Record<
-  InstallOs,
+const INSTALL_MODES: Record<
+  InstallMode,
   {
     label: string;
     prompt: string;
-    command: string;
-    serviceStep: string;
+    value: string;
+    prose?: boolean;
   }
 > = {
   unix: {
     label: 'macOS & Linux',
     prompt: '$',
-    command: `curl -fsSL ${HOME_ORIGIN}/install.sh | bash`,
-    serviceStep: 'Installs the runner and starts it as a service',
+    value: `curl -fsSL ${HOME_ORIGIN}/install.sh | bash`,
   },
   windows: {
     label: 'Windows',
     prompt: 'PS>',
-    command: `irm ${HOME_ORIGIN}/install.ps1 | iex`,
-    serviceStep: 'Runs in PowerShell with no administrator needed',
+    value: `irm ${HOME_ORIGIN}/install.ps1 | iex`,
+  },
+  agent: {
+    label: 'Ask an agent',
+    prompt: '✦',
+    value: welcomeAgentPrompt(HOME_ORIGIN),
+    prose: true,
   },
 };
 
-const INSTALL_AGENT_PROMPT = welcomeAgentPrompt(HOME_ORIGIN);
-
-function detectInstallOs(): InstallOs {
+function detectInstallMode(): InstallMode {
   if (typeof navigator !== 'undefined' && /\bWindows\b/i.test(navigator.userAgent)) {
     return 'windows';
   }
   return 'unix';
 }
 
-function InstallPanel() {
-  const [os, setOs] = useState<InstallOs>(detectInstallOs);
-  const [copied, setCopied] = useState<'cmd' | 'prompt' | null>(null);
+function MachineInstallBar() {
+  const [mode, setMode] = useState<InstallMode>(detectInstallMode);
+  const [copied, setCopied] = useState(false);
   const copiedResetRef = useRef<ReturnType<typeof setTimeout>>(undefined);
 
   useEffect(() => () => clearTimeout(copiedResetRef.current), []);
 
-  const active = INSTALL_COMMANDS[os];
+  const active = INSTALL_MODES[mode];
 
-  const handleCopy = (kind: 'cmd' | 'prompt', text: string) => {
-    void copyText(text).then((ok) => {
+  const handleCopy = () => {
+    void copyText(active.value).then((ok) => {
       if (!ok) return;
-      setCopied(kind);
+      setCopied(true);
       clearTimeout(copiedResetRef.current);
-      copiedResetRef.current = setTimeout(() => setCopied(null), 1600);
+      copiedResetRef.current = setTimeout(() => setCopied(false), 1600);
     });
   };
 
   return (
-    <div className="home-panel home-install">
-      <div className="home-panel-head">
-        <b>Add a machine</b>
-        <div className="home-install-tabs" role="group" aria-label="Machine operating system">
-          {(['unix', 'windows'] as const).map((key) => (
-            <button
-              key={key}
-              type="button"
-              aria-pressed={os === key}
-              onClick={() => {
-                setOs(key);
-                clearTimeout(copiedResetRef.current);
-                setCopied(null);
-              }}
-            >
-              {INSTALL_COMMANDS[key].label}
-            </button>
-          ))}
-        </div>
+    <div className="home-cmdbar">
+      <div className="home-cmdbar-tabs" role="group" aria-label="Machine registration method">
+        {(['unix', 'windows', 'agent'] as const).map((key) => (
+          <button
+            key={key}
+            type="button"
+            aria-pressed={mode === key}
+            onClick={() => {
+              setMode(key);
+              clearTimeout(copiedResetRef.current);
+              setCopied(false);
+            }}
+          >
+            {INSTALL_MODES[key].label}
+          </button>
+        ))}
       </div>
-      <div className="home-install-body">
-        <div className="home-install-bar">
-          <span className="home-install-prompt" aria-hidden="true">
+      <span className="home-cmdbar-sep" aria-hidden="true" />
+      <div className="home-cmdbar-row">
+        <div className="home-cmdbar-line">
+          <span className="home-cmdbar-prompt" aria-hidden="true">
             {active.prompt}
           </span>
-          <code className="home-install-code">{active.command}</code>
-          <button
-            type="button"
-            className={`home-install-copy${copied === 'cmd' ? ' home-install-copy--done' : ''}`}
-            aria-label={`Copy ${active.label} install command`}
-            onClick={() => handleCopy('cmd', active.command)}
-          >
-            {copied === 'cmd' ? <CheckOutlined /> : <CopyOutlined />}
-            <span>{copied === 'cmd' ? 'Copied' : 'Copy'}</span>
-          </button>
+          <code className={`home-cmdbar-code${active.prose ? ' home-cmdbar-code--prose' : ''}`}>{active.value}</code>
         </div>
-        <ul className="home-install-steps">
-          <li>
-            <CheckOutlined aria-hidden="true" />
-            <span>{active.serviceStep}</span>
-          </li>
-          <li>
-            <CheckOutlined aria-hidden="true" />
-            <span>Finds the coding CLIs already on this machine</span>
-          </li>
-          <li>
-            <CheckOutlined aria-hidden="true" />
-            <span>Opens your browser: approving a machine is your step</span>
-          </li>
-        </ul>
-      </div>
-      <div className="home-install-foot">
-        <span>Or paste a prompt into Claude Code, Codex or Kimi there.</span>
         <button
           type="button"
-          className={`home-install-prompt-btn${copied === 'prompt' ? ' home-install-prompt-btn--done' : ''}`}
-          onClick={() => handleCopy('prompt', INSTALL_AGENT_PROMPT)}
+          className={`home-cmdbar-copy${copied ? ' home-cmdbar-copy--done' : ''}`}
+          aria-label={active.prose ? 'Copy agent setup prompt' : `Copy ${active.label} install command`}
+          onClick={handleCopy}
         >
-          {copied === 'prompt' ? <CheckOutlined /> : <CopyOutlined />}
-          <span>{copied === 'prompt' ? 'Copied' : 'Copy prompt'}</span>
+          {copied ? <CheckOutlined /> : <CopyOutlined />}
+          <span>{copied ? 'Copied' : 'Copy'}</span>
         </button>
       </div>
     </div>
@@ -1347,8 +1322,48 @@ export function HomePage() {
               it.
             </span>
           </h2>
+          <MachineInstallBar />
           <div className="home-two">
-            <InstallPanel />
+            <div className="home-panel">
+              <div className="home-panel-head">
+                <b>mac-studio</b>
+                <span>macOS</span>
+                <span className="home-tag home-tag--ok">
+                  <Dot kind="on" />
+                  Approved &amp; online
+                </span>
+              </div>
+              <div className="home-row">
+                <CheckOutlined />
+                Runner started as a background service
+                <span className="home-row-right">
+                  <Chip>outbound only</Chip>
+                </span>
+              </div>
+              <div className="home-row">
+                <CheckOutlined />
+                Found the coding CLIs already signed in
+                <span className="home-row-right">
+                  <Chip>Claude Code</Chip>
+                  <Chip>Cursor CLI</Chip>
+                </span>
+              </div>
+              <div className="home-row">
+                <CheckOutlined />
+                Confirmed by you in the browser tab
+                <span className="home-row-right">
+                  <Chip>K7QFM-2XDPA</Chip>
+                </span>
+              </div>
+              <div className="home-row">
+                <CheckOutlined />
+                Ready to take sessions and delegated tasks
+                <span className="home-row-right">2 sessions</span>
+              </div>
+              <div className="home-row">
+                <span className="home-meta">Approving a machine is always your step — an agent cannot do it for you</span>
+              </div>
+            </div>
             <div className="home-panel">
               <div className="home-panel-head">
                 <b>Machines</b>
