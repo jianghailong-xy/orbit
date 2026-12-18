@@ -241,6 +241,16 @@ func runFakeOpenCode2Run(args []string, stateDir string) int {
 		case "fail":
 			fmt.Fprintln(os.Stderr, "attach rejected by server")
 			return 1
+		case "json_attach_error", "json_attach_error_exit_zero":
+			fmt.Fprintln(os.Stderr, "attach diagnostic")
+			fmt.Printf(`{"type":"error","sessionID":"","error":{"type":"unknown","message":"Could not reach server at %s: The operation timed out."}}`+"\n", attachURL)
+			if os.Getenv("FAKE_ATTACH_MODE") == "json_attach_error_exit_zero" {
+				return 0
+			}
+			return 1
+		case "empty_session_model_error":
+			fmt.Println(`{"type":"error","sessionID":"","error":{"type":"unknown","message":"Model not found"}}`)
+			return 1
 		case "model_error":
 			fmt.Println(`{"type":"error","sessionID":"ses_auth_err","error":{"name":"ProviderAuthError","data":{"message":"invalid api key"}}}`)
 			return 1
@@ -1127,6 +1137,15 @@ func TestOpenCode2FallsBackToStandaloneOnServerStartFailure(t *testing.T) {
 }
 
 func TestOpenCode2FallsBackToStandaloneOnAttachFailure(t *testing.T) {
+	for _, mode := range []string{"fail", "json_attach_error", "json_attach_error_exit_zero"} {
+		t.Run(mode, func(t *testing.T) {
+			testOpenCode2AttachFallback(t, mode)
+		})
+	}
+}
+
+func testOpenCode2AttachFallback(t *testing.T, mode string) {
+	t.Helper()
 	binDir := t.TempDir()
 	writeFakeOpenCode2Bin(t, binDir)
 	t.Setenv("PATH", binDir+string(os.PathListSeparator)+os.Getenv("PATH"))
@@ -1136,6 +1155,7 @@ func TestOpenCode2FallsBackToStandaloneOnAttachFailure(t *testing.T) {
 	completed := make(chan TurnCompleteRequest, 4)
 
 	var emittedErrors []map[string]interface{}
+	var emittedStderr []string
 	var evMu sync.Mutex
 
 	ctx, cancel := context.WithTimeout(context.Background(), 15*time.Second)
@@ -1148,7 +1168,7 @@ func TestOpenCode2FallsBackToStandaloneOnAttachFailure(t *testing.T) {
 		Agent: AgentExecConfig{
 			Env: map[string]string{
 				"FAKE_STATE_DIR":   stateDir,
-				"FAKE_ATTACH_MODE": "fail",
+				"FAKE_ATTACH_MODE": mode,
 			},
 		},
 	}
@@ -1159,10 +1179,13 @@ func TestOpenCode2FallsBackToStandaloneOnAttachFailure(t *testing.T) {
 			ctx, shutdownCtx, NewTransport(api.URL, "token"),
 			job, "", execDir, scratchDir,
 			func(typ string, payload map[string]interface{}) {
+				evMu.Lock()
+				defer evMu.Unlock()
 				if typ == evError {
-					evMu.Lock()
 					emittedErrors = append(emittedErrors, payload)
-					evMu.Unlock()
+				}
+				if line, ok := payload["stderr"].(string); ok {
+					emittedStderr = append(emittedStderr, line)
 				}
 			},
 			func(string, string, map[string]interface{}) {},
@@ -1191,6 +1214,9 @@ func TestOpenCode2FallsBackToStandaloneOnAttachFailure(t *testing.T) {
 	evMu.Lock()
 	errCount := len(emittedErrors)
 	evMu.Unlock()
+	if strings.Contains(strings.Join(emittedStderr, ""), "attach diagnostic") {
+		t.Fatalf("transparent attach fallback emitted buffered stderr: %v", emittedStderr)
+	}
 	if errCount != 0 {
 		t.Fatalf("transparent attach fallback emitted unexpected errors: %#v", emittedErrors)
 	}
@@ -1200,7 +1226,52 @@ func TestOpenCode2FallsBackToStandaloneOnAttachFailure(t *testing.T) {
 	}
 }
 
+func TestOpenCode2FallsBackToStandaloneOnlyForMatchingAttachError(t *testing.T) {
+	const url = "http://127.0.0.1:1234"
+	const runtimeID = "ses_existing"
+	for _, tc := range []struct {
+		name, attachURL, sessionID, eventType, message string
+		match                                          bool
+	}{
+		{"exact URL", url, "", "error", "Could not reach server at " + url, true},
+		{"timeout", url, "", "error", "Could not reach server at " + url + ": The operation timed out.", true},
+		{"resumed session", url, runtimeID, "error", "Server at " + url + " is unavailable", true},
+		{"other session", url, "ses_other", "error", "Could not reach server at " + url, false},
+		{"other port", url, "", "error", "Could not reach server at " + url + "5: timeout", false},
+		{"other path", url, "", "error", "Server at " + url + "/other is unavailable", false},
+		{"model", url, "", "error", "Model not found", false},
+		{"variant", url, "", "error", "Variant unavailable", false},
+		{"file", url, "", "error", "File not found", false},
+		{"standalone", "", "", "error", "Could not reach server at " + url, false},
+		{"other event", url, "", "text", "Could not reach server at " + url, false},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			event := map[string]interface{}{
+				"type":      tc.eventType,
+				"sessionID": tc.sessionID,
+				"error":     map[string]interface{}{"type": "unknown", "message": tc.message},
+			}
+			want := ""
+			if tc.match {
+				want = tc.message
+			}
+			if got := openCodeAttachError(event, tc.attachURL, runtimeID); got != want {
+				t.Fatalf("openCodeAttachError = %q, want %q", got, want)
+			}
+		})
+	}
+}
+
 func TestOpenCode2DoesNotFallbackAfterTurnErrorEvent(t *testing.T) {
+	testOpenCode2NoFallback(t, "model_error", "Failed to authenticate")
+}
+
+func TestOpenCode2DoesNotFallbackOnEmptySessionModelError(t *testing.T) {
+	testOpenCode2NoFallback(t, "empty_session_model_error", "Model not found")
+}
+
+func testOpenCode2NoFallback(t *testing.T, mode, wantError string) {
+	t.Helper()
 	binDir := t.TempDir()
 	writeFakeOpenCode2Bin(t, binDir)
 	t.Setenv("PATH", binDir+string(os.PathListSeparator)+os.Getenv("PATH"))
@@ -1219,7 +1290,7 @@ func TestOpenCode2DoesNotFallbackAfterTurnErrorEvent(t *testing.T) {
 		Agent: AgentExecConfig{
 			Env: map[string]string{
 				"FAKE_STATE_DIR":   stateDir,
-				"FAKE_ATTACH_MODE": "model_error",
+				"FAKE_ATTACH_MODE": mode,
 			},
 		},
 	}
@@ -1240,8 +1311,8 @@ func TestOpenCode2DoesNotFallbackAfterTurnErrorEvent(t *testing.T) {
 
 	inbox <- RunInboxResponse{TurnID: "t1", Kind: "message", Content: "auth-fail"}
 	c1 := <-completed
-	if c1.Status != stFailed || !strings.Contains(c1.Result, "Failed to authenticate") {
-		t.Fatalf("turn 1 = %#v, want failed auth error without standalone retry", c1)
+	if c1.Status != stFailed || !strings.Contains(c1.Result, wantError) {
+		t.Fatalf("turn 1 = %#v, want failed error %q without standalone retry", c1, wantError)
 	}
 
 	inbox <- RunInboxResponse{TurnID: "end1", Kind: "end"}
