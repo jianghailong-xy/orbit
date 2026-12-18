@@ -37,19 +37,14 @@ func readDeniedTable(t *testing.T) deniedTable {
 	return tab
 }
 
-func TestDeniedNamesTable(t *testing.T) {
-	tab := readDeniedTable(t)
-	if got, want := slices.Sorted(maps.Keys(fixedDenied)), slices.Sorted(slices.Values(tab.Fixed)); !slices.Equal(got, want) {
-		t.Fatalf("fixedDenied %v, the table %v", got, want)
-	}
-	if got, want := slices.Sorted(maps.Keys(deniedUnderGithub)), slices.Sorted(slices.Values(tab.UnderGithub)); !slices.Equal(got, want) {
-		t.Fatalf("deniedUnderGithub %v, the table %v", got, want)
-	}
+type deniedCase struct {
+	path   string
+	denied bool
+}
 
-	type deniedCase struct {
-		path   string
-		denied bool
-	}
+// deniedCases are the table's cases, and for each name of its lists the name alone and in upper
+// case at depth.
+func deniedCases(tab deniedTable) []deniedCase {
 	cases := []deniedCase{}
 	for _, c := range tab.Cases {
 		cases = append(cases, deniedCase{c.Path, c.Denied})
@@ -60,12 +55,29 @@ func TestDeniedNamesTable(t *testing.T) {
 	for _, name := range tab.UnderGithub {
 		cases = append(cases, deniedCase{".github/" + name, true}, deniedCase{name, false})
 	}
-	for _, c := range cases {
+	return cases
+}
+
+// TestDeniedNamesTable holds the runner's lists and its denied() to the table, on every OS.
+func TestDeniedNamesTable(t *testing.T) {
+	tab := readDeniedTable(t)
+	if got, want := slices.Sorted(maps.Keys(fixedDenied)), slices.Sorted(slices.Values(tab.Fixed)); !slices.Equal(got, want) {
+		t.Fatalf("fixedDenied %v, the table %v", got, want)
+	}
+	if got, want := slices.Sorted(maps.Keys(deniedUnderGithub)), slices.Sorted(slices.Values(tab.UnderGithub)); !slices.Equal(got, want) {
+		t.Fatalf("deniedUnderGithub %v, the table %v", got, want)
+	}
+	for _, c := range deniedCases(tab) {
 		if got := denied(canonicalPath(strings.Split(c.path, "/")), nil); got != c.denied {
 			t.Errorf("denied(%q) = %v, the table says %v", c.path, got, c.denied)
 		}
 	}
+}
 
+// TestDeniedNamesTableOps sends every operation on each denied path of the table to a file
+// server and expects the table's errno.
+func TestDeniedNamesTableOps(t *testing.T) {
+	tab := readDeniedTable(t)
 	errnos := map[string]Errno{"EACCES": EACCES, "EPERM": EPERM}
 	want := func(op string) Errno {
 		e, ok := errnos[tab.Errno[op]]
@@ -76,7 +88,7 @@ func TestDeniedNamesTable(t *testing.T) {
 	}
 	d := daemon(t, Config{})
 	put(t, d.s.cfg.Root, "src", "x")
-	for _, c := range cases {
+	for _, c := range deniedCases(tab) {
 		if !c.denied {
 			continue
 		}
