@@ -399,3 +399,21 @@ func guardAntigravityProjectConfig(cwd, mode string) error {
 		dir = parent
 	}
 }
+
+// agyProjectConfigRefusal is guardAntigravityProjectConfig's answer as a spawn returns it. Both drivers
+// guard every agy they start — the first, the one after a reload retired the last, the one after agy
+// exited — for the mode it starts in, so a session started in Bypass and switched to a mode that asks
+// is refused as soon as it would load the checkout's config.
+type agyProjectConfigRefusal struct{ error }
+
+func (r agyProjectConfigRefusal) Unwrap() error { return r.error }
+
+// agySpawnFailure is what a turn or a session says when agy did not start: the guard's refusal in
+// its own words, anything else as a failure to start.
+func agySpawnFailure(err error) string {
+	var refusal agyProjectConfigRefusal
+	if errors.As(err, &refusal) {
+		return err.Error()
+	}
+	return "failed to start Antigravity: " + err.Error()
+}

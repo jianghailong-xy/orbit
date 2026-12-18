@@ -891,6 +891,9 @@ type agyDriver struct {
 // spawn starts the next agy, continuing the session's conversation if it has one. In the modes that
 // ask, it does not start one until agy has confirmed Orbit's approval hook is loaded.
 func (d *agyDriver) spawn() error {
+	if err := guardAntigravityProjectConfig(d.execDir, d.job.Agent.PermissionMode); err != nil {
+		return agyProjectConfigRefusal{err}
+	}
 	orbitExe := orbitCLIExecutable()
 	auth := antigravitySessionAuth(d.job)
 	google := auth == antigravityAuthGoogle
@@ -1096,7 +1099,7 @@ func (d *agyDriver) startTurn(resp *RunInboxResponse, pendingShellCtx []string) 
 			d.failTurn(antigravityGoogleUnreachableMessage)
 			return
 		} else if err != nil {
-			d.failTurn("failed to start Antigravity: " + err.Error())
+			d.failTurn(agySpawnFailure(err))
 			return
 		}
 	}
@@ -1308,7 +1311,7 @@ func (d *agyDriver) restartWithoutConversation(requested string) {
 	}
 	if err := d.spawn(); err != nil {
 		if d.turn != nil {
-			d.failTurn("failed to start Antigravity: " + err.Error())
+			d.failTurn(agySpawnFailure(err))
 		}
 		return
 	}
@@ -1337,10 +1340,6 @@ type agyInboxResult struct {
 // runAntigravitySessionProcess drives one engine generation of an Antigravity session.
 func runAntigravitySessionProcess(ctx context.Context, shutdownCtx context.Context, t *Transport, job *ClaimedSession, leaseGeneration, execDir, scratchDir string, emit emitFn, emitFor emitTurnFn, setTurn func(string), _ bool, bg *bgTailer, completeTurn turnCompleter, waitTurnPermit turnPermitWaiter, onLeaseLost leaseLossHandler) (string, bool, bool) {
 	setTurn("")
-	if err := guardAntigravityProjectConfig(execDir, job.Agent.PermissionMode); err != nil {
-		emit(evError, map[string]interface{}{"message": err.Error()})
-		return stFailed, true, false
-	}
 	d := &agyDriver{
 		ctx: ctx, t: t, job: job, execDir: execDir, scratchDir: scratchDir,
 		emit: emit, setTurn: setTurn, completeTurn: completeTurn,
@@ -1362,7 +1361,7 @@ func runAntigravitySessionProcess(ctx context.Context, shutdownCtx context.Conte
 		// As when the session's own agy meets it (processExited): the first turn tries again.
 		logln("antigravity: agy for", job.SessionID, "could not check this runner's Google sign-in (a network error); the next turn tries again")
 	} else if err != nil {
-		emit(evError, map[string]interface{}{"message": "failed to start Antigravity: " + err.Error()})
+		emit(evError, map[string]interface{}{"message": agySpawnFailure(err)})
 		return stFailed, true, false
 	}
 

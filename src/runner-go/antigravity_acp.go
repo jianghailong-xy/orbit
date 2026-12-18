@@ -765,6 +765,9 @@ type agyACPDriver struct {
 }
 
 func (d *agyACPDriver) spawn() error {
+	if err := guardAntigravityProjectConfig(d.execDir, d.job.Agent.PermissionMode); err != nil {
+		return agyProjectConfigRefusal{err}
+	}
 	orbitExe := orbitCLIExecutable()
 	auth := antigravitySessionAuth(d.job)
 	google := auth == antigravityAuthGoogle
@@ -1117,7 +1120,7 @@ func (d *agyACPDriver) startTurn(resp *RunInboxResponse, pendingShellCtx []strin
 			return
 		} else if err != nil {
 			d.turn = newAgyACPActiveTurn(d.ctx, resp.TurnID, "")
-			d.finishTurn(nil, "failed to start Antigravity: "+err.Error())
+			d.finishTurn(nil, agySpawnFailure(err))
 			return
 		}
 	}
@@ -1965,10 +1968,6 @@ func runAntigravityACPSessionProcess(
 	onLeaseLost leaseLossHandler,
 ) (string, bool, bool) {
 	setTurn("")
-	if err := guardAntigravityProjectConfig(execDir, job.Agent.PermissionMode); err != nil {
-		emit(evError, map[string]interface{}{"message": err.Error()})
-		return stFailed, true, false
-	}
 
 	d := &agyACPDriver{
 		ctx: ctx, t: t, job: job, execDir: execDir, uploads: uploadsDir(job.SessionID), scratchDir: scratchDir,
@@ -1993,7 +1992,7 @@ func runAntigravityACPSessionProcess(
 	} else if errors.Is(err, errAgySignInUnchecked) {
 		logln("antigravity acp: agy for", job.SessionID, "could not check Google sign-in (network error); next turn retries")
 	} else if err != nil {
-		emit(evError, map[string]interface{}{"message": "failed to start Antigravity: " + err.Error()})
+		emit(evError, map[string]interface{}{"message": agySpawnFailure(err)})
 		return stFailed, true, false
 	}
 
