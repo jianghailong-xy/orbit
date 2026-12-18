@@ -345,11 +345,12 @@ internal fun DirectorySession.needsOwner() = pendingApprovals > 0 || (failedForL
 private fun DirectorySession.failedForList() = if (phase != null && released != null) displayRunState == RunState.FAILED else status == "FAILED"
 
 
-/** At work: the phase where the row carries one (RUNNING covers a background job or a SubAgent running between turns), otherwise the
- * legacy status; or a failure the server is retrying (web `sessionIsWorking`). */
+/** At work: the phase where the row carries one (RUNNING covers a background job or a SubAgent running between turns; IDLE with
+ * `sandboxQueued` covers a parked session whose sandboxes are all waiting for room), otherwise the legacy status; or a failure
+ * the server is retrying (web `sessionIsWorking`). */
 internal fun DirectorySession.isWorkingForList() = when (phase) {
     "RUNNING", "PENDING" -> true
-    "IDLE" -> false
+    "IDLE" -> sandboxQueued
     else -> status == "RUNNING" || status == "PENDING"
 } || (status == "FAILED" && retryAt != null)
 

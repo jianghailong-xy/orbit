@@ -570,6 +570,10 @@ type HeartbeatResponse struct {
 	// than SessionID holds the lease (browser_open.go, handleBrowserOpen). Handed over once and cleared, like
 	// ClearBrowserProfile; sent only to a runner that declares browser-open/v1.
 	OpenBrowser *BrowserOpenCommand `json:"openBrowser,omitempty"`
+	// The account's other runners' sign-ins the owner chose to finish in this runner's browser
+	// (login_cloud_browser.go): the whole list on every beat, an empty one included, to a runner that declares
+	// login-cloud-browser/v1. Nil: the control plane says nothing, and nothing changes.
+	CloudBrowserSignIns *[]CloudBrowserSignIn `json:"cloudBrowserSignIns,omitempty"`
 	// The control plane takes a claim scoped to named sessions (GET /runner/sessions/claim?drainScope=):
 	// a pool draining for an update claims only for sessions whose engine is running a turn here
 	// (drainClaimScope). False/absent on older control planes, which would ignore the scope, so the

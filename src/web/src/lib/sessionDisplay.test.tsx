@@ -295,8 +295,10 @@ describe('Sandbox waiting for room (a parked session whose sandboxes all wait fo
   const idle = { phase: 'IDLE', released: false, lastTurnOutcome: null, waitingOn: null, endReason: null, workFinished: false, runState: 'AWAITING_INPUT' };
   // What the server sends (sessions.service.ts listRowsByIds, sandboxQueuedSessions).
   const waiting = { ...idle, sandboxQueued: true, recapText: 'Added a pre-land Swift core check' };
-  it('reads "Sandbox waiting for room" with the Queued clock, and the line takes the recap\'s place', () => {
+  it('reads "Sandbox waiting for room" with the Queued clock, lands in Working, and the line takes the recap\'s place', () => {
     expect(sessionSandboxQueued(waiting)).toBe(true);
+    expect(groupOf(waiting)).toBe('Working');
+    expect(groupOf(idle)).toBe('-');
     expect(sessionDisplayState(waiting)).toEqual({ phase: 'IDLE', word: 'Sandbox waiting for room', icon: 'clock' });
     expect(renderToStaticMarkup(<StatusIcon session={waiting} />)).toContain('aria-label="Sandbox waiting for room"');
     expect(sessionLine(waiting, true)).toEqual({ text: 'Sandbox waiting for room', tone: 'queued' });

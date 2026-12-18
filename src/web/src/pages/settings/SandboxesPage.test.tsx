@@ -162,7 +162,7 @@ describe('Settings → Sandboxes: this month\'s usage', () => {
     // Two run for two sessions, one core and two: three cores, three core-hours an hour.
     expect(text(hero.querySelector('.sandbox-hero-now'))).toContain('2 running now · 3 cores · adds 3 core-hours an hour');
     expect(text(hero.querySelector('.sandbox-hero-note'))).toBe(
-      'A core-hour is one CPU core a sandbox asked for, for one hour it ran. Stopped sandboxes add nothing. Days and months in UTC.',
+      'A core-hour is one CPU core a sandbox asked for, for one hour it ran. Stopped sandboxes add nothing. Days and months in your time zone.',
     );
     expect([...container.querySelectorAll('.settings-section-title')].map(text)).not.toContain('By month');
   });
@@ -218,10 +218,10 @@ describe('Settings → Sandboxes: this month\'s usage', () => {
     expect(text(container.querySelector('.settings-empty'))).toBe('No sandbox is running or starting.');
   });
 
-  it('draws this month by UTC day: a slot for every day, today the lighter step, the days adding up to the month', async () => {
+  it('draws this month by day: a slot for every day, today the lighter step, the days adding up to the month', async () => {
     await mount();
     const days = captured.usage.days;
-    const today = new Date(captured.usage.asOf).getUTCDate();
+    const today = new Date(captured.usage.asOf).getDate();
     expect(days.length).toBeGreaterThan(0);
     expect(days.every((d) => d.day.startsWith(dec.month))).toBe(true);
     expect(days.reduce((sum, d) => sum + d.coreHours, 0)).toBeCloseTo(dec.coreHours, 2);

@@ -21,6 +21,12 @@
  *   (6) held by background jobs alone (the runner reports backgroundJobs=2, activeTurns=0, as production's did): it
  *       stays READY, and its owner's status and the administrator's size answer both name the 2 background jobs, then
  *       1 running session and 1 background job; idle, both say it restarts now, and it drains.
+ *   (7) its data volume follows its cores, at 128 GiB per core (managed-runner-size.ts `runnerVolumeBytes`), sized
+ *       through the administrator's endpoint: sized 1 core before it first starts, its claim asks for 128 GiB and the
+ *       pool reserves 128 GiB for it; resized to 2 cores, the same transaction reserves the extra 128 GiB while it still
+ *       runs on 128 GiB, and on the recreate the claim is raised to 256 GiB before the new Pod is made — no Pod while the
+ *       PV has not grown — on the same claim; resized back to 1 core, the claim, the PV and the 256 GiB reserved stay;
+ *   (8) a growth the storage pool has no room for refuses the size (409), and nothing is written or reserved.
  *
  * Not destructive: every row belongs to a user this run creates, and each world has a pool of its own.
  */
@@ -35,7 +41,9 @@ import { prismaClientFor } from '../prisma/prisma-client';
 import type { PrismaService } from '../prisma/prisma.service';
 import { assertCoordinatorPgUrlIsIsolated, verifyCoordinatorPgIdentity } from '../projects/coordinator-pg-test-safety';
 import { IDLE, managedRunnerWorld, type ManagedRunnerWorld } from '../test-support/managed-runner-world';
-import type { Pod } from './kube-client';
+import type { AuthUser } from '../common/current-user.decorator';
+import type { PersistentVolumeClaim, Pod } from './kube-client';
+import { readReservation } from './managed-runner-capacity';
 import { managedRunnerInstanceClaimable } from './managed-runner-instance';
 import type { ReconcileOutcome } from './managed-runner-manager';
 import { managedPodName, managedPvcName } from './managed-runner-resources';
@@ -339,5 +347,108 @@ test('a resized Cloud Runner is recreated at its new size only after its running
     });
     assert.equal(await w.primary.reconcile(mapping.id), 'DRAINING', 'idle, it drains to be recreated');
     assert.equal((await told())?.message, 'Restarting at 4 cores / 8 GiB.');
+  });
+  await t.test('(7) its data volume follows its cores: 128 GiB at 1 core, grown to 256 GiB on the recreate at 2, never shrunk', async () => {
+    const w = managedRunnerWorld(db, { diskGiBPerCore: 128 });
+    const admin = new ManagedRunnerSizeAdminController(prisma, w.runtime);
+    const ownerId = await w.makeUser('volume-follows');
+    const actor: AuthUser = { userId: ownerId, email: 'admin@example.invalid' };
+    await w.service.ensure(ownerId, 'ensure-volume-follows');
+    // Sized before it first starts: it holds nothing yet, and is admitted at its size.
+    await admin.set(actor, ownerId, { cpu: '1', memory: '4Gi' });
+    await untilReady(w, ownerId);
+    const one = await w.mappingOf(ownerId);
+    const claim = () => w.cluster.object<PersistentVolumeClaim>('persistentvolumeclaims', managedPvcName(one.runnerId))!;
+    const pvSize = () => w.cluster.persistentVolumes.get(claim().spec.volumeName!)!.spec.capacity?.storage;
+    const share = async () => readReservation((await w.mappingOf(ownerId)).reservation)!.storage!.durableBytes;
+    const claimGrowths = (from: number) => w.cluster.calls.slice(from).filter((c) => c.op === 'patch' && c.kind === 'persistentvolumeclaims');
+    const durable = async (bytes: number, why: string) => {
+      const { pool, shares } = await w.ledger();
+      assert.deepEqual(pool, shares, `${why}: the pool's reserved figures are the recorded shares`);
+      assert.equal(pool.durable, bytes, `${why}: the storage reserved is this runner's volume`);
+    };
+    assert.equal(claim().spec.resources?.requests?.storage, '128Gi', '1 core: a 128 GiB claim');
+    assert.equal(pvSize(), '128Gi');
+    assert.equal(await share(), 128 * GiB, 'its storage share is 1 core × 128 GiB, not the profile\'s storage.capacity');
+    await durable(128 * GiB, 'at 1 core');
+
+    // Resized to 2 cores while it runs: the extra 128 GiB is reserved with the size; the volume is not touched yet.
+    let mark = w.cluster.calls.length;
+    const answer = await admin.set(actor, ownerId, { cpu: '2', memory: '4Gi' });
+    assert.deepEqual(answer.resize?.size, { cpuMillis: 2000, memoryMiB: 4096 });
+    assert.equal(await share(), 256 * GiB, 'the share is raised in the transaction that stored the size');
+    await durable(256 * GiB, 'resized to 2 cores, still running at 1');
+    assert.equal(claim().spec.resources?.requests?.storage, '128Gi', 'the running Pod\'s claim is not touched');
+    assert.equal(claimGrowths(mark).length, 0);
+
+    // Idle: it drains and is recreated. The resizer is held, so the claim is raised and no Pod is made on it yet.
+    w.advance(1_000);
+    await w.heartbeat(one.runnerId);
+    assert.equal(await w.primary.reconcile(one.id), 'DRAINING');
+    await acceptAndExit(w, await w.mappingOf(ownerId));
+    w.cluster.resizerHeld = true;
+    mark = w.cluster.calls.length;
+    const held = await w.drive(ownerId, ['READY'], w.primary, 10);
+    assert.ok(!held.includes('READY'), `no instance while the volume grows: ${held.join(' → ')}`);
+    assert.equal(claim().spec.resources?.requests?.storage, '256Gi', 'the claim asks for 2 cores × 128 GiB');
+    assert.equal(pvSize(), '128Gi', 'the PV has not grown yet');
+    assert.equal(claimGrowths(mark).length, 1, 'asked once');
+    assert.equal(w.cluster.calls.slice(mark).filter((c) => c.op === 'create' && c.kind === 'pods').length, 0, 'no Pod mounts the volume before it has grown');
+    // The resizer grows the RBD image and the PV: the new Pod is made at once, on the same claim.
+    w.cluster.resizerHeld = false;
+    w.cluster.resize(claim().metadata.name);
+    await untilReady(w, ownerId);
+    const two = await w.mappingOf(ownerId);
+    assert.equal(two.generation, one.generation + 1, 'the next generation');
+    assert.equal(two.pvcUid, one.pvcUid, 'the same claim');
+    assert.equal(two.pvUid, one.pvUid, 'the same PV: the same files');
+    assert.equal(pvSize(), '256Gi', 'the PV grew');
+    assert.deepEqual((runnerResources(w, two) as { limits: unknown }).limits, PROFILE_LIMITS, '2 cores');
+    assert.equal(claimGrowths(mark).length, 1, 'asked once');
+    await durable(256 * GiB, 'at 2 cores');
+
+    // Back to 1 core: a volume never shrinks. The share, the claim and the PV keep 256 GiB, and nothing is asked of them.
+    mark = w.cluster.calls.length;
+    await admin.set(actor, ownerId, { cpu: '1', memory: '4Gi' });
+    assert.equal(await share(), 256 * GiB, 'a smaller size keeps its share');
+    w.advance(1_000);
+    await w.heartbeat(one.runnerId);
+    assert.equal(await w.primary.reconcile(one.id), 'DRAINING');
+    await acceptAndExit(w, await w.mappingOf(ownerId));
+    await untilReady(w, ownerId);
+    const smaller = await w.mappingOf(ownerId);
+    assert.equal(smaller.generation, two.generation + 1);
+    assert.equal(smaller.pvcUid, one.pvcUid, 'the same claim');
+    assert.deepEqual((runnerResources(w, smaller) as { limits: { cpu: string } }).limits.cpu, '1000m', 'recreated at 1 core');
+    assert.equal(claim().spec.resources?.requests?.storage, '256Gi', 'the claim is not shrunk');
+    assert.equal(pvSize(), '256Gi', 'nor the PV');
+    assert.equal(claimGrowths(mark).length, 0, 'nothing asked of the claim');
+    await durable(256 * GiB, 'back at 1 core');
+  });
+
+  await t.test('(8) a growth the storage pool has no room for refuses the size, and nothing is written', async () => {
+    // Room for one 2-core runner's 256 GiB and 34 GiB more: not for 4 cores' 512 GiB.
+    const w = managedRunnerWorld(db, { diskGiBPerCore: 128, capacity: { storage: { usable: '300Gi', headroom: '10Gi' } } });
+    const admin = new ManagedRunnerSizeAdminController(prisma, w.runtime);
+    const { ownerId, mapping } = await w.readyRunner('volume-no-room');
+    assert.equal(readReservation(mapping.reservation)!.storage!.durableBytes, 256 * GiB, 'the profile\'s 2 cores × 128 GiB');
+    const before = await w.ledger();
+    await assert.rejects(
+      admin.set({ userId: ownerId, email: 'admin@example.invalid' }, ownerId, { cpu: '4', memory: '8Gi' }),
+      (error: Error & { status?: number }) => {
+        assert.equal(error.status ?? (error as { getStatus?: () => number }).getStatus?.(), 409);
+        assert.equal(
+          error.message,
+          'There is no room in the storage pool to grow this Cloud Runner\'s data volume from 256 GiB to 512 GiB, which a size of 4 cores needs, '
+            + 'so its size was not changed. Choose a size with fewer cores, or have an operator add room to the pool.',
+        );
+        return true;
+      },
+    );
+    const after = await w.mappingOf(ownerId);
+    assert.equal(after.sizeCpuMillis, null, 'no size stored');
+    assert.equal(after.revision, mapping.revision, 'the row is not written');
+    assert.deepEqual(after.reservation, mapping.reservation, 'nor its share');
+    assert.deepEqual(await w.ledger(), before, 'nothing reserved');
   });
 });

@@ -788,14 +788,17 @@ export class SandboxControl {
     }));
   }
 
-  /** The account's core-hours, per month and per sandbox, from its sandboxes' recorded runs (§9, sandbox-usage.ts). */
-  async usage(caller: SandboxCaller, now = new Date()): Promise<SandboxUsage> {
+  /**
+   * The account's core-hours, per month and per sandbox, from its sandboxes' recorded runs (§9, sandbox-usage.ts), its
+   * days and months those of `timeZone`.
+   */
+  async usage(caller: SandboxCaller, now = new Date(), timeZone = 'UTC'): Promise<SandboxUsage> {
     const lifecycle = this.lifecycle();
     const runs = await this.prisma.managedSandboxRun.findMany({
       where: { sandbox: { accountId: caller.accountId, deploymentId: lifecycle.deploymentId } },
       select: { sandboxId: true, cpu: true, startedAt: true, endedAt: true },
     });
-    return sandboxUsage(runs, now);
+    return sandboxUsage(runs, now, timeZone);
   }
 
   /** Admin → Users: every account's core-hours this UTC month, from the runs that overlap it (§9, sandbox-usage.ts). */
