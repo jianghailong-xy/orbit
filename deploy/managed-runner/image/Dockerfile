@@ -42,7 +42,7 @@ FROM node:26.10.0-trixie-slim@sha256:ec7758ee051e457b468b32bde57b0879010b325bb98
 ARG TARGETARCH
 RUN test "$(node --version)" = v26.10.0 \
  && case "$TARGETARCH" in amd64) package=@opencode/cli-linux-x64-baseline ;; arm64) package=@opencode/cli-linux-arm64 ;; *) exit 1 ;; esac \
- && npm install --prefix /tmp/opencode --ignore-scripts --no-audit --no-fund "$package@2.6.3" \
+ && npm install --prefix /tmp/opencode --ignore-scripts --no-audit --no-fund "$package@2.6.4" \
  && install -D -m 0755 "/tmp/opencode/node_modules/$package/bin/opencode" /opt/opencode/bin/opencode
 
 FROM node:26.10.0-trixie-slim@sha256:ec7758ee051e457b468b32bde57b0879010b325bb9862718e9615225ce4aaae1 AS dsh
@@ -251,7 +251,7 @@ if platform.machine() == 'x86_64':
     actual['cursor'] = version(str(store / 'cursor/versions/2026.10.14-941492e/cursor-agent'), '--version')
     actual['dsh'] = version(str(store / 'engines/dsh/0.2.0-rc.2/node_modules/.bin/dsh'), '--version')
 expected_versions = {'go': 'go1.27.1', 'node': 'v26.10.0', 'codex': 'codex-cli 0.178.0',
-                     'claude': '2.1.352 (Claude Code)', 'opencode': 'opencode v2.6.3', 'kimi': '2.10.1', 'agy': '1.6.0'}
+                     'claude': '2.1.352 (Claude Code)', 'opencode': 'opencode v2.6.4', 'kimi': '2.10.1', 'agy': '1.6.0'}
 expected_versions.update(chromium='Chromium 154.0.8037.57 built on Debian GNU/Linux 13 (trixie)',
                          xvfb='2:21.1.16-1.3+deb13u4', x11vnc='x11vnc: 0.9.17 lastmod: 2025-04-11',
                          xclip='0.13-4', xdotool='1:3.20160805.1-5.1',
