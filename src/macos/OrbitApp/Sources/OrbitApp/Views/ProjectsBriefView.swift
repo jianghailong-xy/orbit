@@ -410,10 +410,10 @@ enum BriefPalette {
     static let amber = ProjectPalette.warningInk
     static let red = Color(light: Color(red: 0.84, green: 0.19, blue: 0.16), dark: Color(red: 0.94, green: 0.45, blue: 0.42))
 
-    /// The label's colour: blockers red, start requests the brand's, everything else amber.
+    /// The label's colour: blockers, escalations, spend fuses and unconfirmed landings red, start requests the brand's, everything else amber.
     static func kind(_ kind: BriefItemKind) -> Color {
         switch kind {
-        case .blocker: return red
+        case .blocker, .escalated, .fusePaused, .landedWithoutConfirmation: return red
         case .startRequest: return brand
         default: return amber
         }
