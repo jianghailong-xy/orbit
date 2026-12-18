@@ -1,5 +1,5 @@
 // @vitest-environment jsdom
-import { act } from 'react';
+import { act, type ReactNode } from 'react';
 import { createRoot, type Root } from 'react-dom/client';
 import { QueryClient, QueryClientProvider } from '@tanstack/react-query';
 import { MemoryRouter, useLocation } from 'react-router-dom';
@@ -9,12 +9,15 @@ import { HelpDrawer } from './HelpDrawer';
 import { GuidePanel } from './GuidePanel';
 import { HELP_DRAWER_EVENT, HelpDrawerProvider } from '../lib/helpDrawer';
 import { GuideProvider } from '../lib/guide';
+import { useGuideOffered } from '../lib/guideSwitch';
 
 /**
  * The ways into help on the web (board docs/mocks/help-center/01-web.png ⓪): the account menu's Help center row (the
  * full /help) and the ? key, which is a character while typing; Esc closes the drawer. The sidebar's foot holds the
  * account button and the guide's ✦ entrance (board docs/mocks/guide-in-ask/04 B), which opens the guide's own panel
  * and stays on the collapsed rail. The drawer's frame (①): Help center, articles only — the Ask tab is the guide's now.
+ * The guide is there only when the server's capability read says it holds a DeepSeek key (§8 Q1 = A), wired as App
+ * wires it; without one there is no ✦.
  */
 
 vi.mock('../api', async (importOriginal) => ({
@@ -33,8 +36,15 @@ function RouterProbe() {
   return null;
 }
 
-function serve(role: 'ADMIN' | 'MEMBER') {
+/** The guide's provider as App mounts it: on only when the server says it can answer. */
+function ServerGuide({ children }: { children: ReactNode }) {
+  return <GuideProvider enabled={useGuideOffered()}>{children}</GuideProvider>;
+}
+
+/** `helpAsk`: what `GET /auth/capabilities` says of the guide; null is a server from before the field. */
+function serve(role: 'ADMIN' | 'MEMBER', helpAsk: { enabled: boolean } | null = { enabled: true }) {
   vi.mocked(api).mockImplementation((async (path: string) => {
+    if (path === '/auth/capabilities') return { managedRunners: { enabled: false, contractVersion: 1 }, ...(helpAsk ? { helpAsk } : {}) };
     if (path === '/projects/sidebar') return [];
     if (path === '/runners') return [];
     if (path === '/workspaces') return [];
@@ -65,14 +75,14 @@ async function visit(path: string): Promise<void> {
       <MemoryRouter initialEntries={[path]}>
         <QueryClientProvider client={client}>
           <HelpDrawerProvider>
-            <GuideProvider>
+            <ServerGuide>
               <TasksSidePanel />
               <input aria-label="A field" />
               <textarea aria-label="A text area" />
               <div aria-label="An editor" contentEditable suppressContentEditableWarning />
               <HelpDrawer />
               <GuidePanel />
-            </GuideProvider>
+            </ServerGuide>
           </HelpDrawerProvider>
           <RouterProbe />
         </QueryClientProvider>
@@ -195,6 +205,38 @@ describe('the guide’s ✦ entrance (board guide-in-ask 04 B)', () => {
     await press(guideButton()!);
     expect(guide()).toBeNull();
     expect(drawer()).toBeTruthy();
+  });
+});
+
+describe('a server with no DeepSeek key (§8 Q1 = A)', () => {
+  for (const [server, helpAsk] of [
+    ['says it has no key', { enabled: false }],
+    ['predates the capability', null],
+  ] as const) {
+    it(`${server}: no ✦ beside the avatar, expanded or on the collapsed rail`, async () => {
+      serve('MEMBER', helpAsk);
+      await visit('/projects');
+      expect([...container!.querySelector('.tp-user')!.children].map((child) => child.className.split(' ')[0])).toEqual(['tp-user-trigger']);
+      expect(guideButton()).toBeNull();
+      expect(container!.textContent).not.toContain('✦');
+      await act(async () => root!.unmount());
+      container!.remove();
+      root = null;
+
+      localStorage.setItem('orbit:sidebar-collapsed', '1');
+      serve('MEMBER', helpAsk);
+      await visit('/projects');
+      expect(container!.querySelector('.app-nav')!.className).toContain('collapsed');
+      expect(container!.querySelector('.tp-guide')).toBeNull();
+    });
+  }
+
+  it('the Help center still opens from the ? key, with nothing of the guide in it', async () => {
+    serve('MEMBER', { enabled: false });
+    await visit('/projects');
+    await key(QUESTION);
+    expect(drawer()).toBeTruthy();
+    expect(guide()).toBeNull();
   });
 });
 

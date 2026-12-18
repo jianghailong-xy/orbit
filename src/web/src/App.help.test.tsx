@@ -99,6 +99,8 @@ interface Account {
 const NEW_ACCOUNT: Account = { runners: [], workspaces: [], keys: [], pools: [], doneTasks: [] };
 let account: Account = NEW_ACCOUNT;
 let sessionAlive = true;
+/** Whether the server holds a DeepSeek key, as `GET /auth/capabilities` says (`helpAsk`). */
+let guideKey = true;
 /** What `GET /users/me` says under `preferences`. */
 let mePreferences: Record<string, unknown> = {};
 
@@ -118,6 +120,7 @@ beforeEach(() => {
   account = NEW_ACCOUNT;
   sessionAlive = true;
   mePreferences = {};
+  guideKey = true;
   vi.stubGlobal(
     'fetch',
     vi.fn(async (url: string, init?: RequestInit) => {
@@ -143,6 +146,10 @@ beforeEach(() => {
                     ? [404, { statusCode: 404, message: 'no such help article' }]
                     : url.startsWith('/api/help/search?q=')
                       ? [200, { query: decodeURIComponent(url.slice('/api/help/search?q='.length)), hits: [] }]
+                    : url === '/api/auth/capabilities' && signedIn
+                      ? [200, { managedRunners: { enabled: false, contractVersion: 1 }, helpAsk: { enabled: guideKey } }]
+                    : url === '/api/help/ask/conversations' && signedIn
+                      ? [200, { questions: [] }]
                     : url === '/api/users/me' && signedIn
                       ? [200, { id: 'u1', email: 'ada@example.com', name: 'Ada', createdAt: '', role: 'MEMBER', preferences: mePreferences }]
                     : url === '/api/runners' && signedIn
@@ -552,6 +559,40 @@ describe('the /help home', () => {
       document.dispatchEvent(new KeyboardEvent('keydown', { key: 'Escape', bubbles: true }));
     });
     expect(guide(), 'closed by Esc').toBeNull();
+  });
+
+  it('on a server with no DeepSeek key (§8 Q1 = A), offers the guide nowhere: not by the search, in its results, under an article or on Your questions', async () => {
+    guideKey = false;
+    signIn();
+    await visit('/help');
+    expect(requests.map((r) => r.url)).toContain('/api/auth/capabilities');
+    expect(container.querySelector('.help-sub')?.textContent).toBe('Search the articles.');
+    expect(container.querySelector('.help-ask'), 'no Ask the guide beside the search').toBeNull();
+    await search('machine keeps sleeping');
+    expect(container.querySelector('.help-count')!.textContent).toBe('No articles match');
+    expect(container.querySelector('.help-result--ask'), 'no guide offered the words').toBeNull();
+
+    await visit('/help/machines-and-engines/machine-offline');
+    expect(container.querySelector('h1')?.textContent).toBe('A machine shows Offline');
+    expect(container.querySelector('.guide-handoff'), 'no Ask the guide about this').toBeNull();
+
+    await visit('/help/questions');
+    expect(container.querySelector('h1')?.textContent).toBe('Your questions');
+    expect(container.querySelector('.help-ask-pill'), 'no Ask the guide pill').toBeNull();
+    expect(container.textContent).not.toContain('✦');
+    expect(container.querySelector('.guide-panel')).toBeNull();
+  });
+
+  it('on a server with the key, the same pages offer the guide everywhere', async () => {
+    signIn();
+    await visit('/help');
+    expect(container.querySelector('.help-search-row .help-ask')?.textContent).toBe('✦ Ask the guide');
+    await search('machine keeps sleeping');
+    expect(container.querySelector('.help-result--ask')).not.toBeNull();
+    await visit('/help/machines-and-engines/machine-offline');
+    expect(container.querySelector('.guide-handoff')).not.toBeNull();
+    await visit('/help/questions');
+    expect(container.querySelector('.help-ask-pill')?.textContent).toBe('✦ Ask the guide');
   });
 
   it('signed out, renders with no drawer or guide, and the drawer event opens none', async () => {

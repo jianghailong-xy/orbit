@@ -566,7 +566,7 @@ export function TasksSidePanel({ open = false, onNavigate }: { open?: boolean; o
   }, [folded]);
   const collapsed = kept || (folded && !unfolded);
   // The guide's panel (lib/guide): its ✦ entrance sits in the footer below, beside the avatar.
-  const { open: guideOpen, toggleGuide } = useGuide();
+  const { available: guideAvailable, open: guideOpen, toggleGuide } = useGuide();
   const toggleCollapsed = useCallback(() => {
     if (folded && !kept) {
       setUnfolded((u) => !u);
@@ -1432,8 +1432,9 @@ export function TasksSidePanel({ open = false, onNavigate }: { open?: boolean; o
           }
         />
         {/* The guide's entrance (board docs/mocks/guide-in-ask/04 B): its ✦ mark beside the avatar, opening and
-            closing the guide's own panel. On the collapsed rail it stacks under the avatar. */}
-        <Tooltip content="Guide">
+            closing the guide's own panel. On the collapsed rail it stacks under the avatar. Not drawn on a server
+            with no guide (no DeepSeek key, lib/guideSwitch). */}
+        {guideAvailable && <Tooltip content="Guide">
           <button
             type="button"
             className={`tp-guide${guideOpen ? ' active' : ''}`}
@@ -1443,7 +1444,7 @@ export function TasksSidePanel({ open = false, onNavigate }: { open?: boolean; o
           >
             <span aria-hidden>✦</span>
           </button>
-        </Tooltip>
+        </Tooltip>}
       </div>
 
       <PanelResizer className="tp-resizer" aria-label="Resize navigation" {...handleProps} />

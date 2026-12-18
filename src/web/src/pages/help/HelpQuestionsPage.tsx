@@ -54,14 +54,18 @@ export function HelpQuestionsPage() {
           <h1 className="help-title">Your questions</h1>
           <p className="help-sub">Every conversation you started with the guide.</p>
         </div>
-        <button type="button" className="help-ask-pill" onClick={() => guide.openGuide({ askSession: null })}>
-          ✦ Ask the guide
-        </button>
+        {guide.available && (
+          <button type="button" className="help-ask-pill" onClick={() => guide.openGuide({ askSession: null })}>
+            ✦ Ask the guide
+          </button>
+        )}
       </div>
       {list.isPending ? (
         <Spinner aria-busy="true" />
       ) : rows.length === 0 ? (
-        <p className="help-sub">You haven't asked the guide anything yet. Press Ask the guide, or ✦ beside your avatar in Orbit.</p>
+        <p className="help-sub">
+          You haven't asked the guide anything yet.{guide.available && ' Press Ask the guide, or ✦ beside your avatar in Orbit.'}
+        </p>
       ) : (
         <div className="help-questions-list">
           {rows.map((row) => (

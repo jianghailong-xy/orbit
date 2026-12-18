@@ -37,6 +37,8 @@ export function HelpHomePage() {
   const index = useQuery(helpIndexQuery(language));
   const { signedIn, checklist } = useHelpAccount({ checklist: true });
   const guide = useGuide();
+  // The guide is offered signed in, on a server that has one (lib/guideSwitch).
+  const askable = signedIn && guide.available;
   const [query, setQuery] = useState('');
   const searching = query.trim() !== '';
   const articles = index.data?.articles ?? [];
@@ -45,10 +47,10 @@ export function HelpHomePage() {
     <div className="help-column">
       <section className="help-hero">
         <h1>How can we help?</h1>
-        <p className="help-sub">Search the articles{signedIn ? ', or ask the guide, which has read them' : ''}.</p>
+        <p className="help-sub">Search the articles{askable ? ', or ask the guide, which has read them' : ''}.</p>
         <div className="help-search-row">
           <SearchBox query={query} onQuery={setQuery} />
-          {signedIn && (
+          {askable && (
             <button type="button" className="help-ask" onClick={() => guide.openGuide({ query: query.trim() || null })}>
               ✦ Ask the guide
             </button>
@@ -56,7 +58,7 @@ export function HelpHomePage() {
         </div>
       </section>
       {searching ? (
-        <SearchResults query={query.trim()} signedIn={signedIn} />
+        <SearchResults query={query.trim()} askable={askable} />
       ) : (
         <>
           {signedIn && <GetStarted account={checklist} />}
@@ -132,8 +134,8 @@ function SearchBox({ query, onQuery }: { query: string; onQuery: (q: string) => 
   );
 }
 
-/** The results as the reader types, a moment after they stop, and signed in, the guide offered the same words. */
-function SearchResults({ query, signedIn }: { query: string; signedIn: boolean }) {
+/** The results as the reader types, a moment after they stop, and where there is a guide, it offered the same words. */
+function SearchResults({ query, askable }: { query: string; askable: boolean }) {
   const { language } = useHelpLanguage();
   const guide = useGuide();
   const [asked, setAsked] = useState(query);
@@ -163,7 +165,7 @@ function SearchResults({ query, signedIn }: { query: string; signedIn: boolean }
             </span>
           </Link>
         ))}
-        {signedIn && (
+        {askable && (
           <button type="button" className="help-result help-result--ask" onClick={() => guide.openGuide({ query })}>
             <span className="help-result-title">Ask the guide “{query}”</span>
             <span className="help-result-snippet">It reads the articles and your account, and answers.</span>

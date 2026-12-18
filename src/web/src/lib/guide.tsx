@@ -26,6 +26,9 @@ export interface GuideState {
 }
 
 export interface GuideApi extends GuideState {
+  /** Whether there is a guide to open: signed in, on a server that answers it (lib/guideSwitch). Every entrance to
+   *  the guide is drawn only when it is. */
+  available: boolean;
   /**
    * Open the panel — on a question (`query`), holding an article (`article`), or on a conversation (`askSession`,
    * null for a new one). With nothing named the panel opens where it was left.
@@ -44,9 +47,10 @@ export interface GuideApi extends GuideState {
 const CLOSED: GuideState = { open: false, query: null, article: null, askSession: null, draft: 0, history: false };
 const noop = () => {};
 
-/** Outside a provider (a share page, a component test) the panel is closed and asks do nothing. */
+/** Outside a provider (a share page, a component test) there is no guide: the panel is closed and asks do nothing. */
 const GuideCtx = createContext<GuideApi>({
   ...CLOSED,
+  available: false,
   openGuide: noop,
   toggleGuide: noop,
   closeGuide: noop,
@@ -116,8 +120,8 @@ export function GuideProvider({ enabled = true, children }: { enabled?: boolean;
   }, [enabled]);
 
   const api = useMemo<GuideApi>(
-    () => ({ ...state, open, openGuide, toggleGuide, closeGuide, newConversation, setGuideSession, showHistory }),
-    [state, open, openGuide, toggleGuide, closeGuide, newConversation, setGuideSession, showHistory],
+    () => ({ ...state, available: enabled, open, openGuide, toggleGuide, closeGuide, newConversation, setGuideSession, showHistory }),
+    [state, enabled, open, openGuide, toggleGuide, closeGuide, newConversation, setGuideSession, showHistory],
   );
   return <GuideCtx.Provider value={api}>{children}</GuideCtx.Provider>;
 }

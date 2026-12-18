@@ -163,7 +163,7 @@ function SearchResults({ query }: { query: string }) {
           ))}
         </ul>
       )}
-      <button type="button" className="help-art help-ask-row" data-help-ask onClick={() => guide.openGuide({ query })}>
+      {guide.available && <button type="button" className="help-art help-ask-row" data-help-ask onClick={() => guide.openGuide({ query })}>
         <span className="help-art-icon guide" aria-hidden>
           ✦
         </span>
@@ -171,7 +171,7 @@ function SearchResults({ query }: { query: string }) {
           <span className="help-art-title">Ask the guide “{query}”</span>
           <span className="help-art-summary">It reads the articles and your account, and answers.</span>
         </span>
-      </button>
+      </button>}
     </section>
   );
 }

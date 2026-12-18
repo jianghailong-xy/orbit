@@ -116,6 +116,7 @@ function GuideHistory({ onPick }: { onPick: (askId: string) => void }) {
  */
 export function AskTheGuideAbout({ slug }: { slug: string }) {
   const guide = useGuide();
+  if (!guide.available) return null;
   return (
     <div className="guide-handoff">
       <span>Still not sure what to do?</span>
