@@ -13185,6 +13185,71 @@ button.chat-jump-start:focus-visible {
   margin-top: 9px;
 }
 
+/* A failed session's card, by its failure's class (FailureCardFrame, docs/mocks/session-failure-cards). The two cards it
+   borrows its box from keep their own colours; here the class picks it: red is a failure, amber asks the reader to act,
+   grey is only a wait. */
+.failure-card[data-tone='red'] {
+  border-color: var(--error-border);
+  background: var(--error-bg);
+}
+.failure-card[data-tone='amber'] {
+  border-color: var(--warning-border);
+  background: var(--warning-bg);
+}
+.failure-card[data-tone='grey'] {
+  border-color: var(--border);
+  background: var(--bg-raised);
+}
+.failure-icon {
+  flex: none;
+  color: var(--text-3);
+}
+[data-tone='red'] > .chat-quota-head > .failure-icon {
+  color: var(--error);
+}
+[data-tone='amber'] > .chat-quota-head > .failure-icon {
+  color: var(--warning);
+}
+.failure-details {
+  margin-top: 12px;
+  color: var(--text-2);
+  font-size: 12px;
+  line-height: 1.6;
+}
+.failure-details summary {
+  width: max-content;
+  cursor: pointer;
+}
+.failure-raw {
+  max-height: 20em;
+  overflow-y: auto;
+  margin: 8px 0;
+  padding: 8px;
+  border-radius: 6px;
+  background: var(--fill-inset);
+  white-space: pre-wrap;
+  overflow-wrap: anywhere;
+}
+.failure-details button {
+  margin-top: 8px;
+}
+/* A refused message has nothing to press again, so its details take the second press's place. */
+.chat-quota-actions > .failure-details {
+  margin: 0;
+}
+.chat-quota-actions > .failure-details summary {
+  padding: 5px 12px;
+  border: 1px solid var(--border);
+  border-radius: 6px;
+  background: var(--bg-raised);
+  color: var(--text-1);
+  font-size: 12.5px;
+  line-height: normal;
+}
+.failure-card .sw[data-on='false'] {
+  background: var(--scrollbar-hover);
+}
+
 /* Provider quota exhausted. Not an error — a pause — and the card's weight follows one
    question: does the reader still have to do something? While a retry is armed the answer is
    no, so this sits neutral, a status line rather than an alarm; a card that stays orange for

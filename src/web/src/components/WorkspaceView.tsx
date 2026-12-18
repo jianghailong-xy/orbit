@@ -461,6 +461,9 @@ import {
 import { claudeRegionHeld, claudeRegionHeldWords, useClaudeRegionCheckAgain } from '../lib/claudeRegion';
 import { approvalRememberOffered, DSH_RUNNER_CAPABILITY, dshRepair } from '../lib/dshRuntime';
 import { DriveFilePicker } from './drive/DriveFilePicker';
+import { FailureCardShownCtx, type FailureCardPresses } from './FailureCardFrame';
+import { SessionFailureCard } from './SessionFailureCard';
+import { checkOutputTurnId, failureWorkRan, lastMessageSeq, showsFailureCard } from '../lib/sessionFailure';
 import { AcceptedTurnCancelCtx, AntigravityRepairCard, PendingSendCtx, Transcript, antigravityRepair, AttachmentImage, TurnStatusFootCtx, type AuthErrorHelp, type AutoRetryHelp, type CursorQuotaHelp, type FreeModelHelp, QueuedUserTurn, type SandboxFixHelp, type SteerWithdrawHandle, type TurnAttachmentRef, type TurnImage, type UnreadSteer, unreadSteersOf } from './Transcript';
 import { PendingTray, type PendingTrayRow } from './PendingTray';
 import { PROVIDERS_BASE, PROVIDERS_LIST_KEY, type ProviderRow } from '../lib/providerAdmin';
@@ -666,6 +669,8 @@ import {
   AgentProvider,
   CONTINUE_MESSAGE,
   ENGINE_CLI_NAMES,
+  isEngine,
+  quotaLimitModel,
   derivePermissionSemantics,
   encodeCursorModel,
   fastModeAvailable,
@@ -710,6 +715,7 @@ import {
   sessionHoldReasonOf,
   sessionWaitingOnOf,
   sessionEndedBanner,
+  sessionFailedOffline,
   sessionIsStarting,
   sessionLifecycleLabel,
   sessionLifecycleStateOf,
@@ -2600,8 +2606,7 @@ export function statusLabel(session: any, watching?: string | null, machine?: st
   }
   if (state === 'FAILED') {
     if (sessionRetryPending(session)) return 'Retrying';
-    const err: string = typeof session.error === 'string' ? session.error : '';
-    return err.toLowerCase().includes('offline') ? 'Disconnected' : 'Failed';
+    return sessionFailedOffline(session) ? 'Disconnected' : 'Failed';
   }
   if (state === 'INTERRUPTED') return 'Interrupted';
   if (state === 'ENDED') return 'Ended';
@@ -2613,7 +2618,7 @@ export function statusLabel(session: any, watching?: string | null, machine?: st
 function failedTitle(session: any): string {
   if (sessionRetryPending(session)) return 'Retrying — the run resumes on its own';
   const err: string = typeof session.error === 'string' ? session.error : '';
-  if (err.toLowerCase().includes('offline')) return 'Disconnected — runner went offline';
+  if (sessionFailedOffline(session)) return 'Disconnected — runner went offline';
   return err || 'Failed';
 }
 
@@ -2838,7 +2843,7 @@ export function StatusIcon({ session, watching, machine }: { session: any; watch
         </Tooltip>
       );
     const err: string = typeof session.error === 'string' ? session.error : '';
-    if (err.toLowerCase().includes('offline'))
+    if (sessionFailedOffline(session))
       return (
         <Tooltip content="Disconnected — runner went offline">
           <DisconnectOutlined style={{ color: 'var(--text-3)', fontSize }} />
@@ -12110,6 +12115,89 @@ export function WorkspaceView({
     retryClone: detailForSelected?.workspace?.cloneState === 'FAILED' ? () => retryCloneNow.mutate(detailForSelected.workspace!.id) : undefined,
     busy: retryCloneNow.isPending || retryInFlight || startRunAgain.isPending || installCursor.isPending || regionCheck.asking,
   };
+  // The card of a session its last turn failed (docs/mocks/session-failure-cards): one card per failure, so the
+  // never-started card and the transcript's own line or card for the same failure give way to it.
+  const failed =
+    selected && selectedSession && !selectedTrashed && !selectedMissing && !scheduleRunCard
+    && showsFailureCard(selectedSession, neverStarted !== null)
+      ? selectedSession
+      : null;
+  const failedClass = failed?.failureReason?.class;
+  // The prerequisite whose work the line lacks: the one the refusal named, else the task's own.
+  const gatedTask = useQuery({
+    queryKey: ['task', failed?.taskId, 'prerequisite'],
+    queryFn: () => api(`/tasks/${failed!.taskId}`),
+    enabled: failedClass === 'POLICY_GATE' && !!failed?.taskId,
+    meta: { entities: ['task'] },
+  }).data as any;
+  const prerequisiteId: string | undefined =
+    gatedTask?.dispatchRefusal?.missing?.find((m: any) => m.taskId)?.taskId ?? gatedTask?.dependsOn?.[0]?.dependsOnTaskId;
+  const checkTurnId = failedClass === 'TASK_CHECK' ? checkOutputTurnId(transcriptEvents) : null;
+  const failureApiKey = !isEngine(outageProvider);
+  const failedKeyRow = ownKeys.data?.find((p) => p.slug === outageProvider);
+  const failureRunAgain = neverStartedActions.startAgain ?? autoRetryHelp.onRetry;
+  const failurePresses: FailureCardPresses = {
+    TRY_NOW: autoRetryHelp.onRetry,
+    TURN_OFF_AUTO_RETRY: autoRetryHelp.onCancelAuto,
+    TRY_AGAIN: autoRetryHelp.onRetry,
+    CONTINUE: () => {
+      if (retryInFlight) return;
+      sendMutate({ content: CONTINUE_MESSAGE, images: [], attachmentIds: [], source: 'autoRetry' });
+    },
+    CHAT_ABOUT_THIS: neverStartedActions.chatAbout,
+    // Another Cursor CLI account is a new session's (cursorQuotaHelp); a model's own limit leaves the other models.
+    SWITCH_ACCOUNT_OR_MODEL:
+      cursorQuotaHelp?.elsewhere?.start
+      ?? (providerSwitchChoices.length > 1 && !quotaLimitModel(failed?.error) && configEditableForCard
+        ? openProviderMenu
+        : autoRetryHelp.onOtherModel),
+    RETRY_ON_MODEL: autoRetryHelp.retryOnNextModel?.run,
+    modelLabel: autoRetryHelp.retryOnNextModel?.label,
+    OPEN_MACHINES_AND_MODELS: () =>
+      navigate(
+        failureApiKey
+          ? failedKeyRow ? `/settings/providers/keys/${encodeId(failedKeyRow.id)}` : '/settings/providers'
+          : `/settings/machines/${encodeId(runner.id)}?engine=${selectedRuntime}`,
+      ),
+    OPEN_THE_RUNNER: neverStartedActions.openRunner,
+    START_IT_AGAIN: failureRunAgain,
+    EDIT_MESSAGE:
+      restoreUndelivered && autoRetryText
+        ? () => restoreUndelivered(autoRetryText, retryIsTheReaders ? retry.attachmentIds.map((id) => ({ id })) : undefined)
+        : undefined,
+    VIEW_CHECK_OUTPUT: checkTurnId
+      ? () =>
+          document
+            .querySelector(`[data-turn-id="${CSS.escape(checkTurnId)}"]`)
+            ?.scrollIntoView({ block: 'center', behavior: 'smooth' })
+      : undefined,
+    OPEN_THE_PREREQUISITE: prerequisiteId ? () => openTaskOverPage(encodeId(prerequisiteId)) : undefined,
+    busy: retryInFlight || startRunAgain.isPending,
+  };
+  const failureCard = failed && selectedId && (
+    <SessionFailureCard
+      key={`failure:${selectedId}`}
+      session={failed}
+      sessionId={encodeId(selectedId)}
+      names={{
+        provider: outageProvider,
+        providerLabel: outageProviderName,
+        engine: ENGINE_CLI_NAMES[selectedRuntime],
+        machine: runnerShownName,
+        // Default is the machine's own sign-in, so the machine is its name.
+        account: failureApiKey ? null : shownAccountRow && shownAccountRow.id !== 'default' ? shownAccountLabel : runnerShownName,
+        apiKey: failureApiKey,
+      }}
+      workRan={failureWorkRan(transcriptEvents, failed)}
+      failedAt={failed.lastTurnAt ?? null}
+      help={autoRetryHelp}
+      presses={failurePresses}
+    />
+  );
+  const failureShown = useMemo(
+    () => (failed?.error ? { error: failed.error as string, after: lastMessageSeq(transcriptEvents) } : null),
+    [failed?.error, transcriptEvents],
+  );
   const pickModel = (v: string): void => {
     // A pick applies to this session (or draft) only: the next draft's model is the workspace's
     // `lastModel`, not an account-wide memory. A re-selection still marks the picker touched.
@@ -14066,7 +14154,8 @@ export function WorkspaceView({
                   take, and suppresses them: the same empty transcript cannot be both a start that
                   is on its way and a start that was refused. Under a transcript that already has
                   content it stands where their one-line forms do, below the last turn. */}
-              {selected && !selectedTrashed && !scheduleRunCard && neverStarted && transcriptEvents.length === 0 && (
+              {transcriptEvents.length === 0 && failureCard}
+              {selected && !selectedTrashed && !scheduleRunCard && !failed && neverStarted && transcriptEvents.length === 0 && (
                 <RunNeverStartedCard never={neverStarted} actions={neverStartedActions} />
               )}
               {placeholder === 'queued' && showQueuedNotice && !neverStarted && !scheduleRunCard && !accountPausedHold && (
@@ -14128,6 +14217,7 @@ export function WorkspaceView({
               <TurnStatusFootCtx.Provider value={turnFoot}>
               <AcceptedTurnCancelCtx.Provider value={acceptedTurnCancels}>
               <ResolutionTurnsCtx.Provider value={resolutionTurns}>
+              <FailureCardShownCtx.Provider value={failureShown}>
               <SessionConversation
                 sessionId={selectedId}
                 stream={stream}
@@ -14158,6 +14248,7 @@ export function WorkspaceView({
                 projectId={coordinatedProjectId ?? selectedSession?.projectMembership?.projectId ?? null}
                 onClaimLandingCandidate={coordinatedProjectId ? handleClaimLandingCandidate : null}
               />
+              </FailureCardShownCtx.Provider>
               </ResolutionTurnsCtx.Provider>
               </AcceptedTurnCancelCtx.Provider>
               </TurnStatusFootCtx.Provider>
@@ -14313,7 +14404,8 @@ export function WorkspaceView({
               {/* A conversation that has talked, whose next message waits on something only the
                   reader or the machine can change (P9 §8.1): the card, in place of the queued
                   note, which would read as an ordinary wait for a slot. */}
-              {selected && !selectedTrashed && !scheduleRunCard && neverStarted && transcriptEvents.length > 0 && (
+              {transcriptEvents.length > 0 && failureCard}
+              {selected && !selectedTrashed && !scheduleRunCard && !failed && neverStarted && transcriptEvents.length > 0 && (
                 <RunNeverStartedCard never={neverStarted} actions={neverStartedActions} />
               )}
               {selected &&

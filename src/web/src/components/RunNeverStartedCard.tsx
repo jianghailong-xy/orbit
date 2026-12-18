@@ -24,6 +24,7 @@ import { formatResetTime } from '../lib/providerPools';
 import { ENGINE_CLI_NAME } from '../lib/runnerEngines';
 import { sessionRetryPending, sessionRunStateOf, type SessionStateSource } from '../lib/sessionState';
 import { sourceRefusalWhy } from '../lib/sourceRefusal';
+import { FailureCardFrame, type FailureCardFacts, type FailureCardPresses } from './FailureCardFrame';
 import { FROM_ORBIT } from './ProjectProgressStatus';
 import { antigravityRepair } from './Transcript';
 
@@ -539,13 +540,16 @@ function CardButton({
  * drawn, because a press that goes nowhere is worse than no press. The first action it can draw is
  * the filled one — the press this cause actually wants — and the rest are the ways out beside it.
  */
-export function RunNeverStartedCard({
-  never,
-  actions,
-}: {
-  never: NeverStartedFacts;
-  actions: NeverStartedActions;
-}) {
+export function RunNeverStartedCard(
+  props:
+    | { never: NeverStartedFacts; actions: NeverStartedActions }
+    /** The session failed before it started, for its set-up or a project rule: the class's card. */
+    | { failure: { facts: FailureCardFacts; presses: FailureCardPresses } },
+) {
+  return 'failure' in props ? <FailureCardFrame neverStarted {...props.failure} /> : <NeverStartedCard {...props} />;
+}
+
+function NeverStartedCard({ never, actions }: { never: NeverStartedFacts; actions: NeverStartedActions }) {
   const handlers: Record<NeverStartedActionId, (() => void) | undefined> = {
     'start-again': actions.startAgain,
     'send-again': actions.sendAgain,
