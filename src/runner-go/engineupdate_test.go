@@ -847,7 +847,7 @@ func TestLatestEngineVersion(t *testing.T) {
 	}
 }
 
-// An OpenCode 2 install against npm's 1.x `latest` is ahead, not behind.
+// An install ahead of its feed is not behind it, as every OpenCode 2 was while the feed was OpenCode 1's package.
 func TestCurrentVersionCountsAnInstallAheadOfTheFeed(t *testing.T) {
 	for _, c := range []struct {
 		installed, latest string
@@ -865,6 +865,124 @@ func TestCurrentVersionCountsAnInstallAheadOfTheFeed(t *testing.T) {
 	}
 	if since := driftSince("2026-12-01T00:00:00Z", "opencode v2.4.4", "1.19.6", "2026-12-04T00:00:00Z"); since != "" {
 		t.Fatalf("driftSince kept a 2.4.4 install behind 1.19.6: %q", since)
+	}
+}
+
+// OpenCode 2 ships as @opencode/cli on every system. opencode-ai is OpenCode 1 alone and stopped at 1.19.6: a runner
+// that asked it for the newest version called a machine on 1.19.6 current for good.
+func TestOpenCodeFollowsVersion2sPackage(t *testing.T) {
+	for _, goos := range []string{"linux", "darwin", "windows"} {
+		for _, s := range engineSpecsFor(goos) {
+			if s.bin != providerOpenCode {
+				continue
+			}
+			if s.latestURL != "https://registry.npmjs.org/@opencode/cli/latest" || s.latestField != "version" || s.npmPackage != "@opencode/cli" {
+				t.Errorf("%s: feed %q (%s), package %q, want @opencode/cli's latest", goos, s.latestURL, s.latestField, s.npmPackage)
+			}
+			if cmds := s.installCmd + "\n" + s.installAlt; strings.Contains(cmds, "opencode-ai") {
+				t.Errorf("%s: installs OpenCode 1: %s", goos, cmds)
+			}
+		}
+	}
+}
+
+func TestOpenCodeNeedsMajorFlag(t *testing.T) {
+	for _, c := range []struct {
+		installed, latest string
+		want              bool
+	}{
+		{"1.19.6", "2.6.4", true},
+		{"1.19.0", "2.6.4", true}, // the first release that has the flag
+		{"1.18.35", "2.6.4", false},
+		{"opencode v2.6.3", "2.6.4", false},
+		{"1.19.5", "1.19.6", false},
+		{"1.19.6", "", false}, // the feed did not answer
+		{"", "2.6.4", false},
+	} {
+		if got := openCodeNeedsMajorFlag(c.installed, c.latest); got != c.want {
+			t.Errorf("openCodeNeedsMajorFlag(%q, %q) = %v, want %v", c.installed, c.latest, got, c.want)
+		}
+	}
+}
+
+// openCodeMachine is a machine with one `opencode` on its service PATH, at version, which does on `upgrade` what
+// upgrade (sh, with the version it reports in $V) does, and a feed that says 2.6.4 is the newest.
+func openCodeMachine(t *testing.T, version, upgrade string) (spec engineSpec, bin, servicePath string) {
+	t.Helper()
+	t.Setenv("ORBIT_HOME", t.TempDir())
+	dir := t.TempDir()
+	v := filepath.Join(dir, "version")
+	if err := os.WriteFile(v, []byte(version+"\n"), 0o644); err != nil {
+		t.Fatal(err)
+	}
+	bin = writeFakeBin(t, dir, providerOpenCode, "V='"+v+"'\n[ \"$1\" = --version ] && exec cat \"$V\"\n"+upgrade)
+	feed := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, _ *http.Request) {
+		_, _ = w.Write([]byte(`{"name":"@opencode/cli","version":"2.6.4"}`))
+	}))
+	t.Cleanup(feed.Close)
+	spec, _ = specFor(providerOpenCode)
+	spec.latestURL = feed.URL
+	return spec, bin, dir + string(os.PathListSeparator) + os.Getenv("PATH")
+}
+
+// What each OpenCode does with `opencode upgrade`, as 1.18.35, 1.19.6 and 2.6.3 did it on 2026-12-19. Only 1.19 has
+// --major, and only with it does 1.19 leave 1.x; the other two stop at a flag they do not know.
+func TestUpdateOpenCodeAcrossVersions(t *testing.T) {
+	const refusesMajor = `[ "$2" = --major ] && { echo 'Unrecognized flag: --major in command opencode upgrade' >&2; exit 1; }
+`
+	for _, c := range []struct {
+		name, installed, upgrade, want, line string
+	}{
+		{"1.19 to 2 with --major", "1.19.6",
+			`[ "$2" = --major ] || { echo 'opencode upgrade skipped: 1.19.6 is already installed'; exit 0; }
+echo 'opencode v2.6.4' > "$V"`, "opencode v2.6.4", "OpenCode updated 1.19.6 → 2.6.4"},
+		{"within 2 without it", "opencode v2.6.3",
+			refusesMajor + `echo 'opencode v2.6.4' > "$V"`, "opencode v2.6.4", "OpenCode updated 2.6.3 → 2.6.4"},
+		{"1.18 to the last 1.x first", "1.18.35",
+			refusesMajor + `echo 1.19.6 > "$V"`, "1.19.6", "OpenCode updated 1.18.35 → 1.19.6"},
+	} {
+		t.Run(c.name, func(t *testing.T) {
+			spec, bin, servicePath := openCodeMachine(t, c.installed, c.upgrade)
+			rec, line := updateEngine(context.Background(), spec, servicePath, nil)
+			if v := engineVersion(bin); v != c.want || rec.Status != updateUpdated || line != c.line {
+				t.Fatalf("version %q, record %+v, line %q; want %q and %q", v, rec, line, c.want, c.line)
+			}
+		})
+	}
+}
+
+// OpenCode 1 says its upgrade failed and exits 0. That is not a machine that is up to date, and the reason is the line
+// it marks as an error: what 1.19.6 printed when npm could not reach its registry.
+func TestUpdateOpenCode1ReportsAFailureItExits0On(t *testing.T) {
+	spec, bin, servicePath := openCodeMachine(t, "1.19.6", `printf '┌  Upgrade\n│\n●  From 1.19.6 → OpenCode 2\n\033[?25l│\n'
+printf '◒  Installing OpenCode 2\033[999D\033[J◐  Installing OpenCode 2\033[999D\033[J■  Upgrade failed\n\033[?25h│\n'
+printf '■  Upgrade failed for npm (exit code 1).\n│\n●  To install OpenCode 2 manually, see https://opencode.ai/v2/docs\n│\n└  Done\n'`)
+	rec, line := updateEngine(context.Background(), spec, servicePath, nil)
+	if rec.Status != updateFailed || rec.BehindSince == "" {
+		t.Fatalf("record = %+v, want a failed update of a machine that is behind", rec)
+	}
+	failed := "`opencode upgrade --major` left " + bin + " at 1.19.6: Upgrade failed for npm (exit code 1)."
+	if want := "1.19.6 → 2.6.4: " + failed + " — install it by hand with `" + spec.installCmd + "`"; rec.Message != want {
+		t.Fatalf("message = %q, want %q", rec.Message, want)
+	}
+	if line != "OpenCode — update failed: "+failed || !updateRunFailed([]string{line}) {
+		t.Fatalf("line = %q, want the failure", line)
+	}
+}
+
+// OpenCode 1 asks about a copy it cannot place, and with nobody to answer it waited for the whole ceiling, holding the
+// lock every other install needs. It is answered, and what it said about that copy is the reason reported.
+func TestUpdateOpenCode1AnswersItsQuestion(t *testing.T) {
+	spec, bin, servicePath := openCodeMachine(t, "1.19.6", `printf '■  opencode is installed to %s and may be managed by a package manager\n' "$0"
+printf '\033[?25l│\n◆  Install anyways?\n│  ○ Yes\n│  ● No\n└\n'
+[ "$(head -c 1)" = "$(printf '\r')" ] || exec sleep 60
+printf '\033[999D\033[5A\033[1B\033[J◇  Install anyways?\n│  No\n\033[?25h│\n└  Done\n'`)
+	ctx, cancel := context.WithTimeout(context.Background(), 30*time.Second)
+	defer cancel()
+	rec, _ := updateEngine(ctx, spec, servicePath, nil)
+	if rec.Status != updateFailed || !strings.Contains(rec.Message, "left "+bin+" at 1.19.6: opencode is installed to ") ||
+		!strings.Contains(rec.Message, "and may be managed by a package manager") {
+		t.Fatalf("record = %+v, want the failure OpenCode explains once it is answered", rec)
 	}
 }
 
