@@ -1,4 +1,4 @@
-import { Body, Controller, Get, Param, Post, UseGuards } from '@nestjs/common';
+import { BadRequestException, Body, Controller, Get, Param, Post, UseGuards } from '@nestjs/common';
 import type { HelpAskAdminResult, HelpAskConversation, HelpAskCreateBody, HelpAskFollowUpBody, HelpAskList, HelpAskStuck } from '@orbit/shared';
 import { JwtAuthGuard } from '../auth/jwt-auth.guard';
 import { PatScope } from '../auth/pat-scope.decorator';
@@ -48,6 +48,13 @@ export class HelpAskController {
   @Get(':id/stuck')
   stuck(@CurrentUser() user: AuthUser, @Param('id', PublicIdPipe) id: string): Promise<HelpAskStuck> {
     return this.ask.stuck(user.userId, id);
+  }
+
+  @PatScope('sessions:write', { workspaceConfinable: false })
+  @Post(':id/stuck')
+  recordStuck(@CurrentUser() user: AuthUser, @Param('id', PublicIdPipe) id: string, @Body('choice') choice: unknown): Promise<void> {
+    if (choice !== 'github' && choice !== 'retry') throw new BadRequestException('Choose github or retry.');
+    return this.ask.recordStuck(user.userId, id, choice);
   }
 
   /** Still stuck → Ask your admin: the conversation, as a task in an admin's own list. */

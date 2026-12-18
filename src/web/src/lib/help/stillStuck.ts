@@ -14,6 +14,11 @@ export const helpAskStuckQuery = (askId: string) =>
     queryFn: () => api<HelpAskStuck>(`/help/ask/${askId}/stuck`),
   });
 
+// Telemetry must never block the composer or the report preview.
+export function recordStuck(askId: string, choice: 'retry' | 'github'): void {
+  void api(`/help/ask/${askId}/stuck`, { method: 'POST', body: { choice } }).catch(() => undefined);
+}
+
 /** POST /api/help/ask/:id/admin: the conversation, as the server holds it, as a task in an admin's own list. */
 export const askYourAdmin = (askId: string) =>
   api<HelpAskAdminResult>(`/help/ask/${askId}/admin`, { method: 'POST' });

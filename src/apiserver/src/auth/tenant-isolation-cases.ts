@@ -1100,6 +1100,8 @@ export const TENANT_ISOLATION_BY_HAND: Readonly<Record<string, string>> = {
     'the follow-up is written by one UPDATE keyed by (id, the caller), and when it matches nothing the Ask is read by (id, the caller), so another account\'s Ask answers 404 and nothing is written or asked (help/help-ask.ts:142, :146, :260); help-ask.pg.spec.ts "another account" sends it and reads the owner\'s Ask unchanged',
   'GET /help/ask/:id/stuck':
     'the Ask is read by (id, the caller) before anything else, so another account\'s Ask answers 404 (help/help-ask.ts:282, :260); help-ask.pg.spec.ts "another account" sends it with the owner\'s Ask',
+  'POST /help/ask/:id/stuck':
+    'the counter update matches both the Ask id and the caller as owner, otherwise 404 (help/help-ask.ts recordStuck, help-ask-stage0.spec.ts)',
   'POST /help/ask/:id/admin':
     'the Ask is read by (id, the caller) before the admin is looked up or the task made, so another account\'s Ask answers 404 and no task is made or Ask marked sent (help/help-ask.ts:300, :260); help-ask.pg.spec.ts "another account" sends it and counts both',
   'GET /integrations/github/repos/:id/branches':

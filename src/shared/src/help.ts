@@ -133,6 +133,8 @@ export interface HelpAskMarker {
 export interface HelpAskCreateBody {
   content: string;
   page?: HelpAskPage | null;
+  /** Entry point. Object and failure are derived only from the attached page. */
+  surface?: 'drawer' | 'article' | 'help-center';
 }
 
 /** POST /api/help/ask/:id/messages: a follow-up. */
