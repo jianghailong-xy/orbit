@@ -1808,6 +1808,15 @@ func (t *Transport) updateProvider(slug string, body map[string]interface{}) (js
 	return out, err
 }
 
+// testProvider tests one of the owner's own keys, by slug and turned off or not, with the key it holds
+// (docs/mocks/provider-connect-fix-with-agent). The key stays on the server: what comes back is the
+// endpoint's verdict with any copy of the key taken out. It changes nothing, so no card asks first.
+func (t *Transport) testProvider(slug string, body map[string]interface{}) (json.RawMessage, error) {
+	var out json.RawMessage
+	err := t.do(nil, "POST", "/runner/providers/"+url.PathEscape(slug)+"/test", body, &out, taskOpTimeout)
+	return out, err
+}
+
 func (t *Transport) deleteProvider(slug string) (json.RawMessage, error) {
 	var out json.RawMessage
 	err := t.do(nil, "DELETE", "/runner/providers/"+url.PathEscape(slug), nil, &out, taskOpTimeout)

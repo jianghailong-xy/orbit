@@ -857,6 +857,7 @@ let agentToolsGuideJSON = #"""
         "provider_create",
         "provider_delete",
         "provider_list",
+        "provider_test",
         "provider_update"
       ]
     },

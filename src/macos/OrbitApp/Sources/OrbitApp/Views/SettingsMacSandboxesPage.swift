@@ -413,6 +413,51 @@ struct SettingsMacSandboxesPage: View {
         .accessibilityLabel("Resources for \(AccountSandboxes.billName(row))")
     }
 
+    /// A History row's strip (web `.sandbox-history-meters`): when it ran, then its CPU, memory and disk. A cell with
+    /// nothing to say (a queued row's time, an Android or Windows disk) stays empty, so the columns line up.
+    private func historyMetersStrip(for row: AccountSandbox) -> some View {
+        let ran = AccountSandboxes.runWhen(row, now: now)
+        let res = AccountSandboxes.historyResources(row)
+        return HStack(spacing: 16) {
+            if let ran {
+                meterCell(label: ran.label, value: ran.value)
+                    .layoutPriority(1)
+            } else {
+                Color.clear.frame(maxWidth: .infinity, maxHeight: 1).accessibilityHidden(true)
+            }
+            meterCell(label: "CPU", value: res.cpu)
+            if let memory = res.memory {
+                meterCell(label: "Memory", value: memory)
+            } else {
+                Color.clear.frame(maxWidth: .infinity, maxHeight: 1).accessibilityHidden(true)
+            }
+            if let disk = res.disk {
+                HStack(spacing: 8) {
+                    Text("Disk")
+                        .font(.orbitNote.weight(.medium))
+                        .foregroundStyle(OrbitTokens.Palette.text2)
+                    Text(disk.detail)
+                        .font(.orbitNote.weight(.semibold))
+                        .monospacedDigit()
+                        .foregroundStyle(disk.warn ? OrbitTokens.Palette.warningSolid : OrbitTokens.Palette.text1)
+                        .lineLimit(1)
+                    if let percent = disk.percent {
+                        MacSandboxDiskMeterTrack(percent: percent, warn: disk.warn)
+                    }
+                }
+                .frame(maxWidth: .infinity, alignment: .leading)
+            } else {
+                Color.clear.frame(maxWidth: .infinity, maxHeight: 1).accessibilityHidden(true)
+            }
+        }
+        .padding(.horizontal, 12)
+        .padding(.vertical, 6)
+        .background(OrbitTokens.Palette.bgSunken, in: RoundedRectangle(cornerRadius: 8, style: .continuous))
+        .overlay(RoundedRectangle(cornerRadius: 8, style: .continuous)
+            .strokeBorder(OrbitTokens.Palette.borderSubtle, lineWidth: 1))
+        .accessibilityElement(children: .combine)
+    }
+
     private func meterCell(label: String, value: String) -> some View {
         HStack(spacing: 8) {
             Text(label)
@@ -473,15 +518,14 @@ struct SettingsMacSandboxesPage: View {
             }
             return " · \(AccountSandboxes.imageLine(row))"
         }()
-        let ran = AccountSandboxes.ranLine(row, now: now)
+        // First line: what it is. Its strip under it: when it ran, and what it holds (web SandboxRow,
+        // docs/mocks/sandbox-run-start-native/history-rows.png).
         let factsText: String = {
             let said: [String?] = isQueued
                 ? [AccountSandboxes.queuedLine(row)]
-                : [gone ? AccountSandboxes.deletedLine(row) : AccountSandboxes.stateLine(row), ran,
-                   gone ? nil : AccountSandboxes.timeLine(row, now: now)]
-            return (said + [AccountSandboxes.accountDiskLine(row)])
-                .compactMap { $0 }
-                .joined(separator: " · ")
+                : [gone ? AccountSandboxes.deletedLine(row) : AccountSandboxes.stateLine(row),
+                   gone ? nil : AccountSandboxes.timeLine(row, now: now, withStart: false)]
+            return said.compactMap { $0 }.joined(separator: " · ")
         }()
         let coreHours: Double? = row.coreHours ?? (hasUsage ? (totalOf[row.id] ?? 0) : nil)
 
@@ -496,7 +540,7 @@ struct SettingsMacSandboxesPage: View {
                     .lineLimit(1)
                 if isFailed {
                     (Text(AccountSandboxes.failureLine(row)).foregroundStyle(OrbitTokens.Palette.errorSolid)
-                     + Text((ran.map { " · \($0)" } ?? "") + suffix).foregroundStyle(OrbitTokens.Palette.text2))
+                     + Text(suffix).foregroundStyle(OrbitTokens.Palette.text2))
                         .font(.orbitNote)
                         .lineLimit(1)
                 } else {
@@ -505,6 +549,8 @@ struct SettingsMacSandboxesPage: View {
                         .foregroundStyle(OrbitTokens.Palette.text2)
                         .lineLimit(1)
                 }
+                historyMetersStrip(for: row)
+                    .padding(.top, 4)
             }
             .frame(maxWidth: .infinity, alignment: .leading)
 

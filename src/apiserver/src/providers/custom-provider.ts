@@ -41,7 +41,7 @@ import { catalogModelMetadata, catalogModels, presetModelPrice } from './model-c
 import { ANTHROPIC_HOST } from './plan-usage';
 import { decryptSecret } from './provider-crypto';
 import { LANDING_PROVIDER_SLUG } from './provider-slug';
-import { followsRuntimeCatalog, presetDefaultModel } from './preset-overlay';
+import { followsRuntimeCatalog, noModelsRefusal, ownsNoModels, presetDefaultModel } from './preset-overlay';
 import { stringEnv } from '../sessions/session-settings';
 import {
   firstRuntimeCatalogModel,
@@ -875,6 +875,12 @@ export function resolveProviderExec(args: {
       engine === AgentProvider.OPENCODE || engine === AgentProvider.PI || customRow.codexLogin
         ? dialectEngine(customRow.runtime)
         : engine;
+    // A key with no model of its own has nothing to run on: the fallbacks below would hand its endpoint
+    // the engine's default (Claude Opus), which it does not serve. DeepSeek Harness lists its own catalogue
+    // whatever the key's list says, and a pool's minted row names no list at all.
+    if (space !== AgentProvider.DSH && !customRow.codexLogin && ownsNoModels(customRow)) {
+      throw new BadRequestException(noModelsRefusal(customRow.slug ?? args.declaredProvider ?? ''));
+    }
     const pin = nonBlankModel(space, sessionModel);
     const retired = retiredPin(customRow, space, args, pin);
     // A custom provider's model space is its own; never coerce it through the claude/gpt

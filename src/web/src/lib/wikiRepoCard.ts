@@ -81,3 +81,13 @@ export function wikiRunNow(health: Pick<WikiSpaceHealth, 'repo' | 'maintenance'>
   const blocked = runBlocked(health.maintenance);
   return { canRun: blocked === null, blocked };
 }
+
+/**
+ * `Run now` on the Wiki page's status row, beside where maintenance stands: offered whenever maintenance is on, whatever
+ * the last run read, and off with its reason while a run is under way or the day is used up. Null while maintenance is off.
+ */
+export function wikiPageRunNow(health: Pick<WikiSpaceHealth, 'maintenance'>): Pick<WikiRepoCard, 'canRun' | 'blocked'> | null {
+  if (!health.maintenance.enabled) return null;
+  const blocked = runBlocked(health.maintenance);
+  return { canRun: blocked === null, blocked };
+}

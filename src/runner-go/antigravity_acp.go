@@ -1611,7 +1611,8 @@ func extractAgyACPInlineError(chunk string) (string, bool) {
 			strings.Contains(rest, "Error 400") ||
 			strings.Contains(rest, "Error 401") || strings.Contains(rest, "Error 402") ||
 			strings.Contains(rest, "Error 403") || strings.Contains(rest, "Error 429") ||
-			strings.Contains(rest, "API key not valid") {
+			strings.Contains(rest, "API key not valid") ||
+			agyGoogleStatusError.MatchString(rest) {
 			return rest, true
 		}
 	}

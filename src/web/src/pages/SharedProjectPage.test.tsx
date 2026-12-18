@@ -409,7 +409,7 @@ describe('a project link’s public page', { timeout: 60_000 }, () => {
     expect(requests).toEqual([`${SHARE}?limit=200&maxPayload=2048`]);
     // The public page: the app's order with the owner's blocks taken out, and nothing moved.
     expect(blocks()).toEqual(app.filter((key) => (PUBLIC_BLOCKS as readonly string[]).includes(key)));
-    expect(blocks()).toEqual(['header', 'goal', 'work-overview', 'acceptance-criteria', 'task-graph', 'chain-progress', 'tasks']);
+    expect(blocks()).toEqual(['header', 'goal', 'work-overview', 'task-graph', 'chain-progress', 'acceptance-criteria', 'tasks']);
     for (const key of OWNER_BLOCKS) {
       expect(container.querySelector(`[data-project-block="${key}"]`), key).toBeNull();
     }
@@ -566,7 +566,7 @@ describe('a project link’s public page', { timeout: 60_000 }, () => {
     stubViewport(true);
     criteriaCount = 7;
     await mount(`/s/${TOKEN}`);
-    expect(blocks()).toEqual(['header', 'goal', 'work-overview', 'acceptance-criteria', 'task-graph', 'chain-progress', 'tasks']);
+    expect(blocks()).toEqual(['header', 'goal', 'work-overview', 'task-graph', 'chain-progress', 'acceptance-criteria', 'tasks']);
     const card = container.querySelector('[data-project-block="acceptance-criteria"]')!;
     expect(card.querySelectorAll('.acceptance-row')).toHaveLength(4);
     expect(card.textContent).toContain('View all 7 criteria');

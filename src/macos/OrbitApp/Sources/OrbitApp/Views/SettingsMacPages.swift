@@ -1028,9 +1028,12 @@ private struct SecretDeleteSheet: View {
 /// Settings → Providers → API keys (web `SettingsKeysPage`): the account's keys, a section per vendor (its name and how
 /// many keys) with the vendor's keys in one card, each row its mark, its name, the model a session on it starts on and
 /// the engines it runs on. Connecting a key is the web's (OrbitKit has no call to create a provider), so neither the
-/// page's Add key nor a vendor's Add is drawn; each key's page is iOS's.
+/// page's Add key nor a vendor's Add is drawn. A key's row opens its edit form (`ProviderKeyEditSheet`), as iOS's key
+/// page does; a Cursor key is changed on the web.
 struct SettingsMacKeysPage: View {
     @Environment(AppModel.self) private var model
+    /// The key whose edit form is up.
+    @State private var editing: ConfiguredProvider?
 
     /// The web's `VENDOR_NAMES` (ProviderGallery.tsx), a section's head.
     private static let vendorNames = [
@@ -1055,7 +1058,15 @@ struct SettingsMacKeysPage: View {
                                    count: group.keys.count == 1 ? "1 key" : "\(group.keys.count) keys") {
                     SettingsMacCard {
                         ForEach(Array(group.keys.enumerated()), id: \.offset) { index, key in
-                            keyRow(key, first: index == 0, balance: key.providerID.flatMap { balances[$0] }, cursorModel: cursorModel)
+                            let row = keyRow(key, first: index == 0, balance: key.providerID.flatMap { balances[$0] },
+                                             cursorModel: cursorModel, opens: Self.editable(key))
+                            if Self.editable(key) {
+                                Button { editing = key } label: { row.contentShape(Rectangle()) }
+                                    .buttonStyle(.plain)
+                                    .help(ProviderKeyEdit.edit)
+                            } else {
+                                row
+                            }
                             if let id = key.providerID, let block = AccountHealth.block(health.blocks, providerID: id) {
                                 health.row(block).padding(.leading, 40).padding(.bottom, 10)
                             }
@@ -1066,6 +1077,15 @@ struct SettingsMacKeysPage: View {
         }
         .task { await model.agents?.loadOwnKeys() }
         .task { await model.agents?.loadDeepSeekBalances() }
+        .providerKeyEditSheet($editing) { key in
+            key.providerID.flatMap { id in model.agents?.keyEditActions(id, fix: { model.openKeyFix($0) }) }
+        }
+    }
+
+    /// Whether a key's row opens its edit form: one of the account's own, but not a Cursor key, whose key is
+    /// checked by a runner and changed on the web.
+    private static func editable(_ key: ConfiguredProvider) -> Bool {
+        key.providerID != nil && !CursorRuntime.isKey(key)
     }
 
     /// The keys by vendor, in the order of each vendor's first key (`ProvidersOverview.byVendor`'s groups).
@@ -1080,7 +1100,8 @@ struct SettingsMacKeysPage: View {
         return out
     }
 
-    private func keyRow(_ key: ConfiguredProvider, first: Bool, balance: ProviderBalanceReading?, cursorModel: String) -> some View {
+    private func keyRow(_ key: ConfiguredProvider, first: Bool, balance: ProviderBalanceReading?, cursorModel: String,
+                        opens: Bool) -> some View {
         HStack(spacing: 12) {
             ProviderMark(provider: key.slug, size: 28, brandKey: key.presetSlug, label: key.label)
             VStack(alignment: .leading, spacing: 2) {
@@ -1097,6 +1118,11 @@ struct SettingsMacKeysPage: View {
                 Text(CursorRuntime.keyRejectedTag).font(.orbitSubtext).foregroundStyle(Color.orange)
             } else if let balance, let value = DeepSeekBalance.rowValue(DeepSeekBalance.state(balance)) {
                 Text(value.label).font(.orbitSubtext).foregroundStyle(PoolTone.color(value.tone)).monospacedDigit()
+            }
+            if opens {
+                Image(systemName: "chevron.right")
+                    .font(.orbitChevronFine)
+                    .foregroundStyle(OrbitTokens.Palette.text3)
             }
         }
         .padding(.vertical, 12)

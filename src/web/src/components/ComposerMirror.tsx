@@ -1,5 +1,25 @@
-import { useLayoutEffect, useRef } from 'react';
-import { segmentComposer, type ReferenceMap } from '../lib/composerRefs';
+import { useLayoutEffect, useRef, type ReactNode } from 'react';
+import {
+  CheckSquareOutlined,
+  DesktopOutlined,
+  FileOutlined,
+  FolderOutlined,
+  MessageOutlined,
+  ProjectOutlined,
+  UnorderedListOutlined,
+} from '@ant-design/icons';
+import { CHIP_LEAD, segmentComposer, type ReferenceKind, type ReferenceMap } from '../lib/composerRefs';
+
+/** Each kind's mark, the message link card's own (`OrbitLinkCard`'s `KIND_ICONS`) where it has one. */
+const KIND_ICONS: Record<ReferenceKind, ReactNode> = {
+  session: <MessageOutlined />,
+  task: <CheckSquareOutlined />,
+  project: <ProjectOutlined />,
+  list: <UnorderedListOutlined />,
+  drive: <FileOutlined />,
+  workspace: <FolderOutlined />,
+  machine: <DesktopOutlined />,
+};
 
 /**
  * The layer that draws the composer's chips.
@@ -10,9 +30,9 @@ import { segmentComposer, type ReferenceMap } from '../lib/composerRefs';
  *
  * The constraint that makes this work is narrow: this layer may change **colour and background
  * and nothing else**. Any change to the characters, the font, or a chip's layout width slides
- * every glyph after it, and the caret goes with the textarea rather than with what is drawn. The
- * chips therefore cancel their own padding with an equal negative margin (see `.composer-chip`),
- * so the pill bleeds outward without occupying width.
+ * every glyph after it, and the caret goes with the textarea rather than with what is drawn. A
+ * chip is therefore its own characters in the link colour, and its kind's icon is drawn over its
+ * `@` or `#` and the gap after it, which stay in the text but are not painted (`.composer-chip-sigil`).
  *
  * `scrollTop` is mirrored because the textarea scrolls once the draft passes its auto-grow cap,
  * and a static mirror would leave the chips behind.
@@ -56,7 +76,11 @@ export function ComposerMirror({
         }
         return (
           <span key={i} className={`composer-chip composer-chip--${seg.kind}`}>
-            {seg.text}
+            <span className="composer-chip-sigil">
+              {seg.text.slice(0, CHIP_LEAD)}
+              <span className="composer-chip-icon">{KIND_ICONS[seg.kind]}</span>
+            </span>
+            {seg.text.slice(CHIP_LEAD)}
           </span>
         );
       })}
