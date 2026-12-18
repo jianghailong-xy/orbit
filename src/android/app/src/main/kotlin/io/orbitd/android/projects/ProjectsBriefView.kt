@@ -38,7 +38,8 @@ internal fun ProjectsBriefPage(input: ProjectsBrief.Input, open: (ProjectsBrief.
     var chip by rememberSaveable { mutableStateOf<String?>(null) }
     var shownGroups by rememberSaveable { mutableStateOf(setOf<String>()) }
     var shownProjects by rememberSaveable { mutableStateOf(setOf<String>()) }
-    val kind = chip?.let { name -> Kind.entries.firstOrNull { it.name == name } }?.takeIf { view.chips != null }
+    val kind = chip?.let { name -> Kind.entries.firstOrNull { it.name == name } }
+        ?.takeIf { selected -> view.chips?.any { it.kind == selected } == true }
     // A chip narrows the groups to one kind: the same rule over that kind's items alone.
     val drawn = remember(input, kind) {
         if (kind == null) input else input.copy(projects = input.projects.map { p -> p.copy(items = p.items.filter { it.kind == kind }) })
@@ -67,7 +68,11 @@ internal fun ProjectsBriefPage(input: ProjectsBrief.Input, open: (ProjectsBrief.
             view.chips?.let { chips -> item(key = "chips") {
                 FlowRow(Modifier.fillMaxWidth().padding(bottom = 4.dp), horizontalArrangement = Arrangement.spacedBy(6.dp)) {
                     chips.forEach { c ->
-                        FilterChip(selected = kind == c.kind, onClick = { chip = c.kind?.name }, label = { Text(c.label) },
+                        FilterChip(selected = kind == c.kind, onClick = {
+                            chip = c.kind?.name
+                            shownGroups = emptySet()
+                            shownProjects = emptySet()
+                        }, label = { Text(c.label) },
                             modifier = Modifier.testTag("brief-chip:${c.kind?.name ?: "ALL"}"))
                     }
                 }
