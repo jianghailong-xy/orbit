@@ -3451,7 +3451,7 @@ C6（草稿与按压）、C8 与 C9（web）、C11（iOS）、C12（plan 卡）�
 ### 28.2 跑在哪个 workspace、用什么代码
 
 - **合格的 workspace**：在这个 space 里（§2 绑定：同仓库或有行，没被留在外面）、没删、没停用（停用的 workspace 开不了会话）、`enableWorktree` 开着。只列这些、只存这些：聊天从不在共享目录里跑。
-- **选一次，记住**：每个 space 第一次聊天时从 `choices` 里选，存进 `space.settings.chat.workspaceId`；`Runs in` 里可以换（建聊天时带另一个 `workspaceId`，或 PATCH 设置）。
+- **选一次，记住**：每个 space 第一次聊天时从 `choices` 里选，存进 `space.settings.chat.workspaceId`；`Runs in` 里可以换（建聊天时带另一个 `workspaceId`，或 PATCH 设置）。客户端的 `Runs in` 先选账户默认 workspace（在 `choices` 里时），再选记住的（owner 12-18，设计 §5.1）。
   代码里不算任何默认：图 36 的「最近开过会话的」可能把聊天带到生产机上（设计 §5.1）。orbit 这个 space 用 `orbit-develop`（HPC）是 owner 11-06 的选择：
   是 owner 第一次选的值，不是写在代码里的名字。
 - **没有、不合格、离线**：一个合格的都没有，面板写 `Turn on worktrees for a workspace in this repository to chat here`，不给输入框，圆按钮照常在。记住的那个被删、
