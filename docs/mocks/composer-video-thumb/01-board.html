@@ -1,0 +1,169 @@
+<!doctype html>
+<html lang="zh"><head><meta charset="utf-8">
+<title>Composer: a staged video shows its first frame, like a photo</title>
+<style>
+*{box-sizing:border-box;margin:0;padding:0}
+body{background:#e9e9ee;font-family:-apple-system,BlinkMacSystemFont,Inter,'Noto Sans CJK SC','Noto Sans SC',sans-serif;color:#1c1c1e}
+.board{width:1880px;padding:48px 56px 64px;background:#f4f4f7}
+h1{font-size:34px;font-weight:700;margin-bottom:10px}
+h2.sec{font-size:26px;font-weight:700;margin:10px 0 18px;padding-top:18px;border-top:2px solid #d6d6dc}
+.lede{font-size:17px;color:#55555c;max-width:1760px;line-height:1.6;margin-bottom:30px}
+code{font-family:'JetBrains Mono',monospace;font-size:.88em;background:#e6e6ec;padding:1px 5px;border-radius:4px}
+.row{display:flex;gap:36px;align-items:flex-start;margin-bottom:40px;flex-wrap:wrap}
+.fh{font-size:19px;font-weight:650;margin-bottom:12px}
+.cap{font-size:15px;line-height:1.6;color:#3a3a40;margin-top:12px;width:400px}
+.opt{width:560px;background:#fff;border-radius:12px;box-shadow:0 0 0 1px #d6d6dc;padding:20px 22px}
+.opt.rec{box-shadow:0 0 0 3px #1a7f37}
+.opt h3{font-size:19px;margin-bottom:8px;display:flex;gap:10px;align-items:center}
+.tag{font-size:13px;font-weight:700;color:#fff;background:#1a7f37;border-radius:5px;padding:2px 8px}
+.tag.now{background:#6b6b73}
+.opt ul{margin:8px 0 0 20px;font-size:15px;line-height:1.6;color:#3a3a40}
+.pro{color:#1a7f37}.con{color:#b42318}
+
+/* iPhone composer card, drawn at 1pt = 1px */
+.phone{width:400px;background:#fff;border-radius:28px;padding:22px 16px 18px;box-shadow:0 0 0 1px #d0d0d6,0 14px 36px rgba(0,0,0,.10)}
+.box{border-radius:26px;box-shadow:0 0 0 1px #e3e3e8,0 4px 14px rgba(0,0,0,.05);background:#fff;padding:12px 0 10px}
+.atts{display:flex;gap:8px;align-items:flex-start;padding:0 12px}
+.text{padding:12px 16px 4px;font-size:17px;color:#1c1c1e}
+.text.ph{color:#b9b9c0}
+.tools{display:flex;align-items:center;gap:12px;padding:8px 14px 0;font-size:16px;color:#9a9aa1}
+.tools .plus{font-size:26px;font-weight:300;color:#6b6b73;line-height:1}
+.tools .model{margin-left:auto;color:#1c1c1e;font-weight:600}
+.tools .model i{font-style:normal;color:#9a9aa1;font-weight:400;margin-left:4px}
+.send{width:30px;height:30px;border-radius:15px;background:#1c1c1e;color:#fff;display:flex;align-items:center;justify-content:center;font-size:15px}
+
+/* today's file chip */
+.file{display:flex;align-items:center;gap:6px;background:rgba(128,128,128,.12);border-radius:8px;padding:4px 8px;font-size:13px;max-width:220px;white-space:nowrap}
+.file .sz{color:#8a8a90}
+.file .x{width:15px;height:15px;border-radius:8px;background:#8a8a90;color:#fff;font-size:10px;display:flex;align-items:center;justify-content:center;flex:none}
+.sp{width:13px;height:13px;border-radius:7px;border:2px solid #c8c8ce;border-top-color:#6b6b73;flex:none}
+.clip{color:#8a8a90;font-size:13px}
+
+/* thumbnails */
+.th{position:relative;width:48px;height:48px;border-radius:8px;flex:none}
+.th .img{position:absolute;inset:0;border-radius:8px;overflow:hidden;box-shadow:inset 0 0 0 1px rgba(0,0,0,.08)}
+.frame-v{background:radial-gradient(circle at 70% 30%,#f6c27a 0 14%,transparent 15%),linear-gradient(170deg,#7fb3e6 0 45%,#3f6e52 46% 70%,#2b4a37)}
+.frame-p{background:linear-gradient(135deg,#f1f3f6 0 30%,#d9e3f5 30% 60%,#c3d1ee)}
+.frame-p::after{content:"";position:absolute;left:8px;right:8px;top:10px;height:4px;border-radius:2px;background:#9fb3da;box-shadow:0 8px 0 #b9c7e5,0 16px 0 #b9c7e5}
+.dim{position:absolute;inset:0;border-radius:8px;background:rgba(0,0,0,.35);display:flex;align-items:center;justify-content:center}
+.dim .sp{border-color:rgba(255,255,255,.35);border-top-color:#fff}
+.play{position:absolute;left:50%;top:50%;width:20px;height:20px;margin:-10px 0 0 -10px;border-radius:10px;background:rgba(0,0,0,.45);display:flex;align-items:center;justify-content:center}
+.play::after{content:"";margin-left:2px;border-left:7px solid #fff;border-top:4.5px solid transparent;border-bottom:4.5px solid transparent}
+.rm{position:absolute;right:-5px;top:-5px;width:17px;height:17px;border-radius:9px;background:rgba(0,0,0,.55);box-shadow:0 0 0 1.5px #fff;color:#fff;font-size:10px;display:flex;align-items:center;justify-content:center}
+.hit{position:absolute;right:-12px;top:-12px;width:30px;height:30px;border:1.5px dashed #e5484d;border-radius:4px}
+.note{font-size:12.5px;color:#e5484d;margin-top:8px}
+.ann{font-size:13px;color:#55555c;margin-top:10px;line-height:1.5}
+
+table.t{border-collapse:collapse;font-size:15px;line-height:1.5;background:#fff;border-radius:10px;overflow:hidden;box-shadow:0 0 0 1px #d6d6dc}
+table.t th,table.t td{padding:9px 14px;border-bottom:1px solid #eceef1;text-align:left;vertical-align:top}
+table.t th{background:#f0f0f4;font-size:14px;color:#55555c}
+
+/* viewer mock for Q1 option B */
+.viewer{width:220px;height:300px;border-radius:18px;background:#0c0c0f;position:relative;overflow:hidden;margin-top:12px}
+.viewer .v{position:absolute;left:0;right:0;top:90px;height:124px}
+.viewer .xb{position:absolute;left:12px;top:12px;width:26px;height:26px;border-radius:13px;background:rgba(255,255,255,.16);color:#fff;font-size:13px;display:flex;align-items:center;justify-content:center}
+.viewer .ttl{position:absolute;left:0;right:0;top:16px;text-align:center;color:#fff;font-size:12px}
+.viewer .ctl{position:absolute;left:12px;right:12px;bottom:14px;height:24px;border-radius:8px;background:rgba(60,60,66,.8);display:flex;align-items:center;gap:8px;padding:0 10px;color:#fff;font-size:10px}
+.viewer .bar{flex:1;height:3px;border-radius:2px;background:#666;position:relative}
+.viewer .bar i{position:absolute;left:0;top:0;bottom:0;width:22%;background:#fff;border-radius:2px}
+</style></head><body><div class="board">
+
+<h1>输入框：待发的视频也显示成缩略图，和图片一样</h1>
+<p class="lede">2026-12-18。在 iPhone 上从相册选一段视频，输入框上方只出现一个文件名胶囊 “5766.MP4 14.6 MB”，选的照片却是 48×48 的缩略图。原因：输入框只给 <code>image/*</code> 生成缩略图，其余一律是文件名 + 大小。已做（<code>b991294b48</code>，iOS 和 Mac 共用这份代码，两端都已编译通过）：选中视频后在后台读出第一帧，画成和图片同样的 48×48 圆角缩略图，中间加一个小 ▶ 标，告诉你这是视频不是照片。界面文字全是英文。</p>
+
+<h2 class="sec">⓪ 今天 → 改后</h2>
+<div class="row">
+  <div>
+    <div class="fh">今天</div>
+    <div class="phone"><div class="box">
+      <div class="atts"><div class="file"><div class="sp"></div><span>5766.MP4</span><span class="sz">14.6 MB</span><span class="x">✕</span></div></div>
+      <div class="text">看下这个 bug</div>
+      <div class="tools"><span class="plus">+</span><span>Auto</span><span class="model">Opus 5.5<i>Default</i></span><span class="send">↑</span></div>
+    </div></div>
+    <p class="cap">视频和 PDF 一样只是一个名字。看不出选的是哪一段，选错了也不知道。</p>
+  </div>
+  <div>
+    <div class="fh">改后</div>
+    <div class="phone"><div class="box">
+      <div class="atts"><div class="th"><div class="img frame-v"></div><div class="play"></div><div class="rm">✕</div></div></div>
+      <div class="text">看下这个 bug</div>
+      <div class="tools"><span class="plus">+</span><span>Auto</span><span class="model">Opus 5.5<i>Default</i></span><span class="send">↑</span></div>
+    </div></div>
+    <p class="cap">第一帧 + ▶。尺寸、圆角、描边、右上角 ✕（含 30pt 的点按区域）都和图片缩略图一致。</p>
+  </div>
+  <div>
+    <div class="fh">和照片、文件放在一起</div>
+    <div class="phone"><div class="box">
+      <div class="atts">
+        <div class="th"><div class="img frame-p"></div><div class="rm">✕</div></div>
+        <div class="th"><div class="img frame-v"></div><div class="play"></div><div class="rm">✕</div></div>
+        <div class="file"><span class="clip">📎</span><span>trace.log</span><span class="sz">212 KB</span><span class="x">✕</span></div>
+      </div>
+      <div class="text ph">Message</div>
+      <div class="tools"><span class="plus">+</span><span>Auto</span><span class="model">Opus 5.5<i>Default</i></span><span class="send">↑</span></div>
+    </div></div>
+    <p class="cap">照片和视频是同一种方块，▶ 把两者分开；其它文件不变，还是名字胶囊。</p>
+  </div>
+</div>
+
+<h2 class="sec">① 一段视频从选中到可发送</h2>
+<div class="row">
+  <div>
+    <div class="fh">1 · 读第一帧（通常不到半秒）</div>
+    <div class="phone" style="width:300px"><div class="box"><div class="atts"><div class="file"><div class="sp"></div><span>5766.MP4</span><span class="sz">14.6 MB</span><span class="x">✕</span></div></div><div class="text ph">Message</div></div></div>
+    <p class="ann" style="width:300px">先出现今天这个胶囊，帧读出来就换成方块。读不出来（格式不认识、文件坏了）就一直是胶囊，照常上传和发送。</p>
+  </div>
+  <div>
+    <div class="fh">2 · 上传中</div>
+    <div class="phone" style="width:300px"><div class="box"><div class="atts"><div class="th"><div class="img frame-v"></div><div class="dim"><div class="sp"></div></div><div class="rm">✕</div></div></div><div class="text ph">Message</div></div></div>
+    <p class="ann" style="width:300px">变暗 + 转圈，和图片上传一样。这时点发送，会等它传完再发。</p>
+  </div>
+  <div>
+    <div class="fh">3 · 可以发送</div>
+    <div class="phone" style="width:300px"><div class="box"><div class="atts"><div class="th"><div class="img frame-v"></div><div class="play"></div><div class="rm">✕</div><div class="hit"></div></div></div><div class="text ph">Message</div></div></div>
+    <p class="ann" style="width:300px">转圈换成 ▶。<span style="color:#e5484d">红虚线</span> = ✕ 的点按区域（iOS 30pt，往右上伸出方块外，不挡缩略图）。</p>
+  </div>
+  <div style="width:520px">
+    <div class="fh">细节</div>
+    <table class="t" style="width:520px">
+      <tr><th style="width:130px"></th><th>值</th></tr>
+      <tr><td>方块</td><td>48×48，圆角 8，1px 描边 8% 黑</td></tr>
+      <tr><td>第一帧</td><td>按视频方向摆正（竖拍不会躺倒），缩到 96px 存 PNG，铺满方块</td></tr>
+      <tr><td>▶</td><td>白色实心三角，底下 45% 黑圆，正中</td></tr>
+      <tr><td>读屏</td><td>“Video 5766.MP4”；✕ 读作 “Remove 5766.MP4”</td></tr>
+      <tr><td>Mac</td><td>同样的方块；✕ 是紧贴角上的小徽标，鼠标悬停提示 “Remove video”</td></tr>
+    </table>
+  </div>
+</div>
+
+<h2 class="sec">Q1 · 点缩略图做什么</h2>
+<div class="row">
+  <div class="opt">
+    <h3>A · 什么也不做 <span class="tag now">现在这样</span></h3>
+    <ul>
+      <li class="pro">已经做好，没有新代码</li>
+      <li class="con">点照片会放大预览，点视频没反应，同样的方块行为不一样</li>
+      <li class="con">发之前没法确认是不是选对了那一段</li>
+    </ul>
+  </div>
+  <div class="opt rec">
+    <h3>B · 全屏播放 <span class="tag">推荐</span></h3>
+    <div style="display:flex;gap:18px">
+      <ul style="flex:1">
+        <li class="pro">和照片一致：点方块就看大图 / 播放</li>
+        <li class="pro">播放器用发出后气泡里那个（AVKit），本地文件直接播，不用等上传</li>
+        <li class="con">要多写一个播放窗口（iOS 全屏、Mac 弹出面板）；和图片的左右翻页分开，不混在一起</li>
+      </ul>
+      <div class="viewer"><div class="xb">✕</div><div class="ttl">5766.MP4</div><div class="v frame-v"></div><div class="ctl">▶<div class="bar"><i></i></div>0:03 / 0:14</div></div>
+    </div>
+  </div>
+  <div class="opt">
+    <h3>C · 在方块里原地播放</h3>
+    <ul>
+      <li class="con">48pt 太小，什么也看不清</li>
+      <li class="con">输入框里有声音很突兀</li>
+    </ul>
+  </div>
+</div>
+
+</div></body></html>
