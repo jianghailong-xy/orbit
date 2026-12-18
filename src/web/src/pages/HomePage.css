@@ -746,15 +746,10 @@
   padding: 10px 12px 12px;
 }
 
-.home-card-body ol,
 .home-card-body ul {
   margin: 6px 0 0;
-  padding-left: 18px;
-  color: var(--text-2);
-}
-
-.home-card-body ul {
   padding-left: 0;
+  color: var(--text-2);
   list-style: none;
 }
 
@@ -833,18 +828,6 @@
   border-color: var(--brand);
   background: var(--brand);
   color: #fff;
-}
-
-.home-field {
-  display: flex;
-  align-items: center;
-  height: 28px;
-  margin-top: 10px;
-  padding: 0 9px;
-  border: 1px solid var(--border);
-  border-radius: 7px;
-  color: var(--text-4);
-  font-size: 12.5px;
 }
 
 .home-rec {
@@ -1454,10 +1437,6 @@
   line-height: 1.5;
 }
 
-.home-points--four {
-  grid-template-columns: repeat(4, minmax(0, 1fr));
-}
-
 .home-points b {
   display: block;
   margin-bottom: 4px;
@@ -1477,95 +1456,6 @@
   margin-top: 28px;
   color: var(--text-3);
   font-size: 13.5px;
-}
-
-/* The requests beside a phone: the four cards on the left, the same session list on an iPhone on the right. */
-.home-you {
-  display: grid;
-  grid-template-columns: minmax(0, 1fr) 300px;
-  gap: 20px;
-  margin-top: 40px;
-}
-
-.home-cards {
-  display: grid;
-  grid-template-columns: repeat(2, minmax(0, 1fr));
-  gap: 20px;
-  align-content: start;
-}
-
-.home-cards .home-card {
-  margin-top: 0;
-}
-
-.home-phone {
-  border: 1px solid var(--border);
-  border-radius: 34px;
-  background: var(--bg-raised);
-  box-shadow: var(--home-shadow);
-  overflow: hidden;
-  font-size: 13px;
-  line-height: 1.45;
-  letter-spacing: -0.006em;
-}
-
-.home-phone-bar {
-  display: flex;
-  align-items: center;
-  justify-content: space-between;
-  padding: 14px 24px 6px;
-  font-size: 12px;
-  font-weight: 600;
-}
-
-.home-notice {
-  margin: 6px 12px 10px;
-  padding: 10px 12px;
-  border: 1px solid var(--border-subtle);
-  border-radius: 16px;
-  background: var(--bg-sunken);
-  font-size: 12.5px;
-}
-
-.home-notice-top {
-  display: flex;
-  align-items: center;
-  gap: 6px;
-  margin-bottom: 3px;
-  color: var(--text-3);
-  font-size: 11.5px;
-}
-
-.home-notice-top .login-icon {
-  width: 14px;
-  height: 14px;
-}
-
-.home-notice-top span {
-  margin-left: auto;
-}
-
-.home-phone-head {
-  padding: 8px 16px 6px;
-  font-size: 17px;
-  font-weight: 600;
-  letter-spacing: -0.02em;
-}
-
-.home-phone .home-row {
-  flex-wrap: nowrap;
-  align-items: flex-start;
-  min-height: 0;
-  padding: 10px 16px;
-  white-space: normal;
-}
-
-.home-phone .home-row .home-dot {
-  margin-top: 6px;
-}
-
-.home-phone .home-row b {
-  display: block;
 }
 
 /* ---- Pricing ---- */
@@ -1735,10 +1625,6 @@
   .home-side {
     display: none;
   }
-
-  .home-points--four {
-    grid-template-columns: repeat(2, minmax(0, 1fr));
-  }
 }
 
 @media (max-width: 1020px) {
@@ -1753,19 +1639,12 @@
   }
 
   .home-two,
-  .home-three,
-  .home-you {
+  .home-three {
     grid-template-columns: minmax(0, 1fr);
   }
 
   .home-plan-desc {
     min-height: 0;
-  }
-
-  .home-phone {
-    width: 300px;
-    max-width: 100%;
-    margin: 0 auto;
   }
 
   .home-engines-list {
@@ -1936,8 +1815,6 @@
   }
 
   .home-points,
-  .home-points--four,
-  .home-cards,
   .home-faq {
     grid-template-columns: minmax(0, 1fr);
   }
@@ -2037,10 +1914,6 @@
 
   .home-page--motion .home-points.home-in > p:nth-child(3) {
     transition-delay: 0.2s;
-  }
-
-  .home-page--motion .home-points.home-in > p:nth-child(4) {
-    transition-delay: 0.3s;
   }
 }
 
