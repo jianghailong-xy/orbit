@@ -30,8 +30,8 @@ import { runnerIsOnline, type RunnerBeats } from '../runners/runner-presence';
  * before and the next generation resumes it; the inbox lease then moves to the claiming process in one transaction
  * and the old process's writes are refused from that commit on (realtime/managed-runner-silence.pg.spec.ts).
  *
- * Kept as before: a session bound to a task, and a runner that signed off — a managed one's OFFLINE is its manager's
- * record of a stop — which is no silence.
+ * Not kept: a session bound to a task, and a runner that signed off — a managed one's OFFLINE is its manager's record
+ * of a stop — which is no silence.
  */
 
 /**

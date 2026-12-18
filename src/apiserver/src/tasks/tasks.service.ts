@@ -59,6 +59,7 @@ import {
 } from '../common/transaction-retry';
 import { codedRefusal } from '../common/refusal-recovery';
 import { SingleFlight } from '../common/single-flight';
+import { lostRunnerStillSilent } from '../sessions/machine-selection';
 import { resolveWorkspaceMachineStart, type SkippedMachineRecord } from '../sessions/session-machine-start';
 import { multiMachineReads } from '../workspaces/workspace-machine';
 import type { SeedMachine } from '../workspaces/workspace-provider';
@@ -147,7 +148,7 @@ import {
   isEngineSignedOut,
   signedOutEngineRefusal,
 } from '../sessions/engine-signin-preflight';
-import { RUNNER_BEATS, runnerOfflineSql } from '../runners/runner-presence';
+import { RUNNER_BEATS, runnerIsOnline, runnerOfflineSql } from '../runners/runner-presence';
 import { readSessionPhaseFields } from '../sessions/session-phase';
 import {
   LEGACY_STATUS_SELECT,
@@ -12346,8 +12347,8 @@ export class TasksService implements OnModuleInit, OnModuleDestroy {
    * claim and every scan above stands aside: each asks that nothing hold the task. That is the stand-aside the retry
    * policy names RUN_RETRY_ARMED, and it holds for as long as the retry is armed or a claim of it is in flight — a run
    * whose `retry_at` or `retry_claimed_at` is set is not selected here. The auto-retry resumes the same session if its
-   * runner comes back; once it has given up (the runner silent for its 30-minute wait), or somebody turned it off,
-   * this starts the task again: an automatic run at the task's current moment, under a request named after the held run
+   * runner comes back; once it has given up (the runner silent for 30 minutes, an Orbit Cloud one for 60), or somebody turned it
+   * off, this starts the task again: an automatic run at the task's current moment, under a request named after the held run
    * (TASK_RUN_TRIGGER.lostRunner), so every pass that finds that run is one request and it is replaced once. The plan
    * that request makes is a CREATE that names the held run (planWorkspaceRun), and the run is released in the
    * transaction that inserts the replacement's session (SessionsService.create `releasesLostRun`): the task has one live
@@ -12356,7 +12357,10 @@ export class TasksService implements OnModuleInit, OnModuleDestroy {
    * Every stand-down an automatic door takes applies to it (execute), and the scan below asks the standing ones first,
    * as the candidate scans do: a held list, a cancelled or paused project, a retired task. The quota gate, the failure
    * backoff and the project's budget are not asked: the replacement takes the held run's place rather than adding one,
-   * and the 30 minutes the run waited for its runner bound it to one start per lost run.
+   * and the time the run waited for its runner bounds it to one start per lost run.
+   *
+   * Never on an Orbit Cloud runner that is still silent (runPlacement): with no other machine able to start it now, the
+   * start is refused, the run stays held, and each later pass asks again until a machine can or the runner is back.
    *
    * The runner coming back first still wins after the retry gave up: a held run whose runner is present again when this
    * pass reaches it (runnerOfflineSql's negation, presence read as every reader reads it) is not replaced. Its retry is
@@ -17318,9 +17322,13 @@ export class TasksService implements OnModuleInit, OnModuleDestroy {
     reads: TaskRouteReads, task: TaskRouteSubject & { forkRunnerId: string | null },
     workspace: NonNullable<BatchRunTask['assignee']>, plan: TaskRunPlan, prompt: string,
   ) {
+    const silentRunnerId = plan.kind === 'CREATE' && plan.releasesLostRunId
+      ? await this.silentManagedRunnerOf(plan.releasesLostRunId) : undefined;
     if (multiMachineReads()) {
       if (plan.kind === 'CREATE') {
-        const start = await this.machineForFreshRun(reads, task, workspace.id, prompt);
+        const start = await this.machineForFreshRun(reads, task, workspace.id, prompt, silentRunnerId);
+        // Nor is the held run given up for a machine that could not start it now: it waits, and the next pass asks again.
+        if (silentRunnerId && start.pass === 3) throw lostRunnerStillSilent();
         return { id: workspace.id, runnerId: start.runnerId, machineId: start.machineId, machine: start.seedMachine,
           skippedMachines: start.skippedMachines, runner: autoRunnerFrom(await reads.runner(start.runnerId)) };
       }
@@ -17334,12 +17342,30 @@ export class TasksService implements OnModuleInit, OnModuleDestroy {
     }
     const runnerId = taskBindingRunner(workspace);
     if (!runnerId) throw new ConflictException({ code: 'WORKSPACE_NO_MACHINE', message: 'This workspace has no automatic machine.' });
+    if (runnerId === silentRunnerId) throw lostRunnerStillSilent();
     return { id: workspace.id, runnerId, runner: autoRunnerFrom(workspace.runner) };
+  }
+
+  /**
+   * The Orbit Cloud runner a lost run was held for, while it is still silent with no stop recorded (its manager calls it
+   * READY): its replacement never starts there (owner decision, 2026-12-17).
+   */
+  private async silentManagedRunnerOf(lostRunId: string): Promise<string | undefined> {
+    const run = await this.prisma.session.findUnique({
+      where: { id: lostRunId },
+      select: {
+        assignedRunnerId: true,
+        assignedRunner: { select: { status: true, ...RUNNER_BEATS, managedRunner: { select: { managementState: true } } } },
+      },
+    });
+    const runner = run?.assignedRunner;
+    return runner?.managedRunner?.managementState === 'READY' && !runnerIsOnline(runner) ? run!.assignedRunnerId! : undefined;
   }
 
   /** Choose placement before freezing a route. Only the winning machine can spend a trial claim or a batch allowance. */
   private async machineForFreshRun(
     reads: TaskRouteReads, task: TaskRouteSubject & { forkRunnerId?: string | null }, workspaceId: string, prompt: string,
+    silentRunnerId?: string,
   ) {
     const workspace = await reads.workspace(workspaceId);
     if (!workspace) throw new NotFoundException('workspace not found');
@@ -17349,7 +17375,7 @@ export class TasksService implements OnModuleInit, OnModuleDestroy {
         model: task.model ?? undefined, permissionMode: PermissionMode.AUTO },
       anchor: () => taskRunAnchor(this.prisma, task.id),
       taskRoute: machine => this.routeFreshRun(reads, task, { id: workspaceId, runnerId: machine.runnerId, machine }, prompt, undefined, true),
-    }, { forkRunnerId: task.forkRunnerId ?? undefined, taskId: task.id, ownerPick: false });
+    }, { forkRunnerId: task.forkRunnerId ?? undefined, taskId: task.id, silentRunnerId, ownerPick: false });
   }
 
   /**

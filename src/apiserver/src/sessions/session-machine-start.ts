@@ -207,14 +207,8 @@ export async function resolveSessionMachineStart(
   }
   const online = runnerIsOnline(runner, now.getTime());
   const catalog = model && online && !ownModelSpace(credential, engine) ? runtimeCatalogModels(runner?.modelCatalog, engine) : undefined;
-  // A managed runner wakes by demand — except one its manager still calls READY: that one is not asleep, it
-  // is silent, and nothing wakes a runner the manager believes is up. Placing a new session on it would queue
-  // the work behind a machine that may never answer (and a lost run's replacement would start on the very
-  // runner that went silent, which it must never do). It reads offline here, so any other attached machine
-  // that can start the session is preferred; queued on it only when no other machine can take the session.
-  const wakeable = managed?.comingBack === true && (managed.state !== 'READY' || online);
   const readiness = assessMachineReadiness({
-    online, wakeable, cloneState: machine?.cloneState ?? null,
+    online, wakeable: managed?.comingBack === true, cloneState: machine?.cloneState ?? null,
     workDirFreeBytes: machine?.workDirFreeBytes ?? null, minFreeDiskMb: runner?.minFreeDiskMb ?? null,
     accountDeferred: accountDeferred || !!route?.hold, modelMissing: !!catalog && !catalog.some(row => row.value === model),
   });
@@ -239,6 +233,7 @@ type Start = Awaited<ReturnType<typeof resolveSessionMachineStart>>;
 const NO_FREE_SLOT = 'All of its slots are busy.';
 const DISK_BUSY = 'Its disk is overloaded.';
 const OTHER_MODEL = 'It would run a different model than the first machine.';
+const STILL_SILENT = 'The run this one replaces was lost on it, and it is still not answering.';
 const ASLEEP = 'It is asleep and would have to wake up first.';
 
 /** A runner's slots as a new session finds them: busy with turns, background jobs and SubAgents, and sessions
@@ -361,6 +356,10 @@ export async function resolveWorkspaceMachineStart(
   // have no fallback. Persist the reasons from this decision, before health or priority can change.
   const higherPriority = automatic ? active.slice(0, active.findIndex(machine => machine.id === start.machineId)) : [];
   const describe = (machine: Machine) => {
+    if (machine.runnerId === placement.silentRunnerId) {
+      return { machineId: machine.id, runnerId: machine.runnerId, name: machine.runner.displayName || machine.runner.name,
+        pass: 3, reason: STILL_SILENT };
+    }
     const entry = assessed.find(row => row.machine.id === machine.id);
     if (!entry) return excludedManual.includes(machine)
       ? refusalDetail({ machine, refusal: machineManualOnly(machine.runner.displayName || machine.runner.name) })

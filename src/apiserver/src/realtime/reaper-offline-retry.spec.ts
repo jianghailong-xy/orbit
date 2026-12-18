@@ -14,9 +14,9 @@ const TASK_ID = '33333333-3333-4333-8333-333333333333';
  * drain, a deploy. `task` decides who owns getting the work moving again: nobody at all for a
  * session with no task (kept through the silence), auto-retry on the same session for every task
  * — held for its runner when the task auto-runs, so the scheduler stands aside until that retry is
- * spent (sessions/lost-runner-run.ts). A managed runner is held the same way while its manager has
- * recorded no stop (owner decision, 2026-12-17); with one recorded (`opts.stop`, the manager's
- * OFFLINE), it is released as before, and a task that opted into auto-run is the scheduler's alone.
+ * spent (sessions/lost-runner-run.ts), on a managed runner too (owner decision, 2026-12-17). `opts.stop`
+ * is the runner row's OFFLINE: a managed runner's manager recorded a stop, whose next generation the held
+ * run waits for; a self-hosted runner signed off, and a task that opted into auto-run is the scheduler's alone.
  */
 function sweepWithOfflineRunner(task: { autoRunWhenReady: boolean } | null, opts: { managed?: boolean; stop?: boolean } = {}) {
   let claimData: Record<string, unknown> | undefined;
@@ -200,13 +200,22 @@ test('holds an auto-running task\'s run on a managed runner its manager has not 
   assert.deepEqual(taskChanges, [], 'the task is not reclaimed: the held run still holds it');
 });
 
-// With a stop recorded the run is released as before (docs/runner-link-design.md §15.6), and reclaimStalledTask puts the
+// With a stop recorded it is held too: the next generation, on the same volume, resumes the same session however long it
+// takes to start.
+test('holds an auto-running task\'s run on a managed runner whose manager recorded a stop', async () => {
+  const { data, taskChanges } = await sweepWithOfflineRunner({ autoRunWhenReady: true }, { managed: true, stop: true });
+  assert.equal(writtenWord(data), RunStatus.AWAITING_INPUT, 'held, parked: not released');
+  assert.ok(data?.retryAt instanceof Date, 'the retry armed on this session');
+  assert.deepEqual(taskChanges, [], 'the task is not reclaimed: the held run still holds it');
+});
+
+// On a runner that signed off the run is released (docs/runner-link-design.md §15.19), and reclaimStalledTask puts the
 // task back in the actionable pool, where the scheduler selects it because it opted into auto-run — that IS its retry.
 // Arming here too would run the same work from two mechanisms.
-test('leaves an auto-running task\'s session on a stopped managed runner to the task scheduler', async () => {
+test('leaves an auto-running task\'s session on a runner that signed off to the task scheduler', async () => {
   const { data, taskChanges, readsAutoRunOptIn } = await sweepWithOfflineRunner({
     autoRunWhenReady: true,
-  }, { managed: true, stop: true });
+  }, { stop: true });
   assert.equal(writtenWord(data), RunStatus.FAILED);
   assert.ok(readsAutoRunOptIn, 'the standing-down is decided from the opt-in, not from having a task');
   assert.equal(data?.retryAt, undefined, 'the task going back to OPEN is already the retry');

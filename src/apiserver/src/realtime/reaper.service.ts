@@ -298,29 +298,24 @@ function signedOff(runner: RunnerLiveness): boolean {
 
 /**
  * Whether the run of an auto-run task whose runner has gone silent is HELD for that runner rather than released
- * (sessions/lost-runner-run.ts): a task that auto-runs, and a runner that is there and has not signed off — the
- * runner facts `keptThroughRunnerSilence` keeps a plain conversation for, a managed runner's included (owner
- * decision, 2026-12-17). A managed runner's OFFLINE is its manager's record of a proven stop, after which the next
- * generation reclaims on the same volume (§15.6), so it is released as before, as is a runner that signed off. But a
- * managed runner that is only silent has no such record: its instance may be partitioned and alive, and no next
- * generation exists to hand the run to — the manager issues one only on a proven stop. Its silence is read as a
- * self-hosted runner's is, and the run waits for it for the auto-retry's longer managed wait (field case 2026-12-16:
- * an Orbit Cloud runner silent for about 40 minutes that never stopped; the run was released and the work done twice).
+ * (sessions/lost-runner-run.ts): a task that auto-runs, and a runner that is there and has not signed off. An
+ * Orbit-managed runner is one (owner decision, 2026-12-17), whether or not its manager has recorded a stop: with none
+ * recorded it may be partitioned and alive, and is waited for up to 60 minutes; with one recorded its next generation
+ * comes up on the same volume, and resumes this session. A runner that signed off went away on purpose, and its run is
+ * released as before. Field case 2026-12-16: a managed runner silent for 40 minutes had not stopped, and its run,
+ * released at five, was done twice.
  */
 function heldForItsRunner(s: {
   taskId: string | null;
   task: { autoRunWhenReady: boolean } | null;
   assignedRunner: RunnerLiveness | null | undefined;
 }): boolean {
-  return s.taskId != null && s.task?.autoRunWhenReady === true && runnerOnlySilent(s.assignedRunner);
+  return s.taskId != null && s.task?.autoRunWhenReady === true && runnerNotSignedOff(s.assignedRunner);
 }
 
-/**
- * The runner half of `heldForItsRunner`: there, and no stop on the record — a self-hosted runner's OFFLINE is its own
- * sign-off, a managed runner's its manager's record of a proven stop. Re-asked of the row the hold writes.
- */
-function runnerOnlySilent(runner: RunnerLiveness | null | undefined): boolean {
-  return !!runner && runner.status !== 'OFFLINE';
+/** The runner half of `heldForItsRunner`: there, and not signed off. Re-asked of the row the hold writes. */
+function runnerNotSignedOff(runner: RunnerLiveness | null | undefined): boolean {
+  return !!runner && !signedOff(runner);
 }
 
 /** `runnerLooksOffline`'s claim clause as the finalizing write's WHERE: not claimed inside the window. */
@@ -872,10 +867,9 @@ export class ReaperService implements OnModuleInit, OnModuleDestroy {
               //    inserts its own session (releaseLostRun). A resume of this run after that is a revive,
               //    and it loses at the index: a 23505 the transaction classifier calls permanent, refused
               //    as the task already running, so auto-retry takes its ordinary backoff rather than
-              //    spinning (realtime/lost-runner-replacement.pg.spec.ts). On a runner that signed off — a
-              //    managed runner's OFFLINE is its manager's record of a proven stop — the run is released
-              //    and its task reclaimed as before, with nothing armed: the scheduler's re-dispatch is its
-              //    one retry.
+              //    spinning (realtime/lost-runner-replacement.pg.spec.ts). On a runner that signed off the
+              //    run is released and its task reclaimed as before, with nothing armed: the scheduler's
+              //    re-dispatch is its one retry.
               //  - A task that does not auto-run is retried by nobody else, so its run is released with
               //    the retry armed on it. It used to be left to a scheduler that would never select it:
               //    two of the four sessions reaped on 2026-09-15 were, one of them holding 88 uncommitted
@@ -1319,11 +1313,10 @@ export class ReaperService implements OnModuleInit, OnModuleDestroy {
       armRetry?: boolean;
       /**
        * Keep the session HELD for its runner instead of releasing it (sessions/lost-runner-run.ts): an auto-run task's
-       * run whose runner has only gone quiet — a managed runner's included while its manager has recorded no stop
-       * (`runnerOnlySilent`). The same write otherwise — its turn failed, its retry armed (with
+       * run whose runner has not signed off. The same write otherwise — its turn failed, its retry armed (with
        * `armRetry`), the queue drained — but no `finished_at` and no `cancel_requested_at`, so it keeps its task's
        * execution claim and parks for the retry; its inbox lease reserved for a claim, and `runner_lost_at` written.
-       * Its task is left as it is. Re-asked of the runner read under the lock (`runnerOnlySilent`); a session the hold
+       * Its task is left as it is. Re-asked of the runner read under the lock (`runnerNotSignedOff`); a session the hold
        * cannot be written on (filed away) is released as before.
        */
       holdForRunner?: boolean;
@@ -1396,10 +1389,9 @@ export class ReaperService implements OnModuleInit, OnModuleDestroy {
           )) {
           return { ok: false, taskReclaimed: false, currentWorkTerminalized: 0 };
         }
-        // The hold is for a runner that has only gone quiet, asked again of the row read here: one that
-        // signed off since — a managed runner's manager recording a stop is that too — is left for the
-        // next sweep, which releases it as before.
-        if (opts.holdForRunner && !runnerOnlySilent(runner)) {
+        // The hold is for a runner that has only gone quiet, asked again of the row read here: one that signed off
+        // since is left for the next sweep, which releases it as before.
+        if (opts.holdForRunner && !runnerNotSignedOff(runner)) {
           return { ok: false, taskReclaimed: false, currentWorkTerminalized: 0 };
         }
       }
