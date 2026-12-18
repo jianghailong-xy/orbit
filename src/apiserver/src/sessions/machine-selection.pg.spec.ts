@@ -549,28 +549,31 @@ test('workspace selection at POST /sessions on PostgreSQL', { skip: !url, timeou
       description: 'Check remote', status: 'OPEN',
     } });
 
+    const createForTask = () => sessionsOn().create(ownerId, {
+      workspaceId: ws.id, taskId: task.id, prompt: 'Work here', engine: 'codex',
+    });
+
     // 1. Missing on first machine, present on second -> starts on second.
     await db.workspaceMachine.update({ where: { id: m1.id }, data: { gitRemotes: {} } });
     await db.workspaceMachine.update({ where: { id: m2.id }, data: { gitRemotes: { origin: 'https://github.com/acme/widgets.git' } } });
-    const onSecond = await post(selected, { workspaceId: ws.id, taskId: task.id, engine: 'codex' });
-    assert.equal(onSecond.status, 201, onSecond.text);
-    const secondRow = await db.session.findUniqueOrThrow({ where: { id: toUuid(onSecond.json.id) } });
+    const onSecond = await createForTask();
+    const secondRow = await db.session.findUniqueOrThrow({ where: { id: onSecond.id } });
     assert.equal(secondRow.workspaceMachineId, m2.id);
 
     // 2. Missing on all machines -> refused 409, no new session row, task still OPEN.
     const countBefore = await db.session.count({ where: { taskId: task.id } });
     await db.workspaceMachine.update({ where: { id: m2.id }, data: { gitRemotes: {} } });
-    const refused = await post(selected, { workspaceId: ws.id, taskId: task.id, engine: 'codex' });
-    assert.equal(refused.status, 409, refused.text);
-    assert.equal(refused.json.code, 'SOURCE_REMOTE_MISSING');
+    const refused = await createForTask().then(() => null, (e: unknown) => e);
+    assert.ok(refused instanceof HttpException, `expected HttpException, got ${String(refused)}`);
+    assert.equal(refused.getStatus(), 409);
+    assert.equal((refused.getResponse() as { code?: string }).code, 'SOURCE_REMOTE_MISSING');
     assert.equal(await db.session.count({ where: { taskId: task.id } }), countBefore);
     assert.equal((await db.task.findUniqueOrThrow({ where: { id: task.id } })).status, 'OPEN');
 
     // 3. Unknown on first machine (null) -> starts on first.
     await db.workspaceMachine.update({ where: { id: m1.id }, data: { gitRemotes: Prisma.DbNull } });
-    const onUnknown = await post(selected, { workspaceId: ws.id, taskId: task.id, engine: 'codex' });
-    assert.equal(onUnknown.status, 201, onUnknown.text);
-    const unknownRow = await db.session.findUniqueOrThrow({ where: { id: toUuid(onUnknown.json.id) } });
+    const onUnknown = await createForTask();
+    const unknownRow = await db.session.findUniqueOrThrow({ where: { id: onUnknown.id } });
     assert.equal(unknownRow.workspaceMachineId, m1.id);
   });
 });
