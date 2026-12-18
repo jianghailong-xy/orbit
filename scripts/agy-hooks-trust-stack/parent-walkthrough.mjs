@@ -109,7 +109,9 @@ try {
   assert.equal((await get(`/sessions/${parent}/approvals?status=PENDING`)).length, 1);
   await card.getByRole('button', { name: 'Review and trust' }).click();
   await card.waitFor({ state: 'detached', timeout: 30_000 });
-  assert.equal((await idle(child)).status, 'AWAITING_INPUT');
+  const answered = await idle(child);
+  // agy has 30 s to start, which a host with a stalled disk can miss: the session's own error says so.
+  assert.equal(answered.status, 'AWAITING_INPUT', `the created session failed: ${answered.error}`);
   await open(child);
   await page.getByText(REPLY).first().waitFor({ timeout: 60_000 });
   await shot(page, `${out}/03-created-session-answered.png`);
