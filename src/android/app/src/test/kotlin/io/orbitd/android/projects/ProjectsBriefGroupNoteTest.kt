@@ -1,11 +1,13 @@
 package io.orbitd.android.projects
 
+import android.content.ComponentName
+import androidx.activity.ComponentActivity
 import androidx.compose.foundation.layout.Box
-import androidx.compose.foundation.layout.width
+import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.test.*
 import androidx.compose.ui.test.junit4.createComposeRule
-import androidx.compose.ui.unit.dp
+import io.orbitd.android.TestOrbitApplication
 import io.orbitd.android.core.cards.ProjectsBrief
 import io.orbitd.android.core.protocol.Wire
 import io.orbitd.android.ui.OrbitTheme
@@ -13,8 +15,11 @@ import kotlinx.serialization.json.*
 import org.junit.Assert.assertNotNull
 import org.junit.Rule
 import org.junit.Test
+import org.junit.rules.ExternalResource
 import org.junit.runner.RunWith
 import org.robolectric.RobolectricTestRunner
+import org.robolectric.RuntimeEnvironment
+import org.robolectric.Shadows.shadowOf
 import org.robolectric.annotation.Config
 import java.io.File
 
@@ -23,9 +28,17 @@ import java.io.File
  * (contract §13.2, §13.7), driven by the shared parity fixture.
  */
 @RunWith(RobolectricTestRunner::class)
-@Config(sdk = [29])
+@Config(sdk = [29], application = TestOrbitApplication::class, qualifiers = "w411dp-h1200dp")
 class ProjectsBriefGroupNoteTest {
-    @get:Rule
+    @get:Rule(order = 0)
+    val host = object : ExternalResource() {
+        override fun before() {
+            val app = RuntimeEnvironment.getApplication()
+            shadowOf(app.packageManager).addActivityIfNotPresent(ComponentName(app, ComponentActivity::class.java))
+        }
+    }
+
+    @get:Rule(order = 1)
     val compose = createComposeRule()
 
     private fun manyInput(): ProjectsBrief.Input {
@@ -60,7 +73,7 @@ class ProjectsBriefGroupNoteTest {
         val input = manyInput()
         compose.setContent {
             OrbitTheme {
-                Box(Modifier.width(400.dp)) {
+                Box(Modifier.fillMaxSize()) {
                     ProjectsBriefPage(input, open = { _, _ -> }, rest = {}, retry = {}, retrying = false)
                 }
             }
@@ -76,11 +89,13 @@ class ProjectsBriefGroupNoteTest {
         compose.onNodeWithTag("brief-group-note:NOT_STARTED").assertDoesNotExist()
     }
 
-    @Test fun wideShowsFirst5WhileCutAndNormalNoteAfterShowAll() {
+    @Test
+    @Config(qualifiers = "w800dp-h1200dp")
+    fun wideShowsFirst5WhileCutAndNormalNoteAfterShowAll() {
         val input = manyInput()
         compose.setContent {
             OrbitTheme {
-                Box(Modifier.width(700.dp)) {
+                Box(Modifier.fillMaxSize()) {
                     ProjectsBriefPage(input, open = { _, _ -> }, rest = {}, retry = {}, retrying = false)
                 }
             }
