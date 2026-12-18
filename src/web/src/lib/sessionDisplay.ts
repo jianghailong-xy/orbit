@@ -1,4 +1,10 @@
-import { SESSION_PHASES, type SessionPhase } from '@orbit/shared';
+import {
+  SESSION_FAILURE_MARKS,
+  SESSION_PHASES,
+  sessionFailureMark,
+  type SessionFailureMark,
+  type SessionPhase,
+} from '@orbit/shared';
 import type { SessionStateSource } from './sessionState';
 
 /**
@@ -76,7 +82,8 @@ export type SessionMark =
   | 'RETRYING'
   | 'ON_HOLD'
   | 'ACCOUNT_PAUSED'
-  | 'RUNNER_UNREACHABLE';
+  | 'RUNNER_UNREACHABLE'
+  | SessionFailureMark;
 
 /** The only colour a mark may carry: amber = the person has to act, red = a failure nobody is retrying, grey = everything
  *  else. */
@@ -90,6 +97,8 @@ export const SESSION_MARKS: Record<SessionMark, { word: string; tone: SessionMar
   // Held by the account it runs on, paused by hand: amber, because only the person can move it or resume the account.
   ACCOUNT_PAUSED: { word: 'Account paused', tone: 'amber' },
   RUNNER_UNREACHABLE: { word: 'Runner unreachable', tone: 'grey' },
+  // A failure's class, in place of Failed (the shared copy table, sessionFailureCopy.ts).
+  ...SESSION_FAILURE_MARKS,
 };
 
 /** The word a session held by its paused account says where a held one says On hold. */
@@ -112,31 +121,32 @@ export const sessionReleasedByMove = (session: SessionStateSource): boolean =>
   session.released === true && session.endReason === 'moved';
 
 /** A release the server counts as a failure (decision D9): released, the last turn failed, and nobody asked for an end. */
-const releasedByFailure = (session: SessionStateSource): boolean =>
+export const sessionReleasedByFailure = (session: SessionStateSource): boolean =>
   session.released === true && !session.endReason && session.lastTurnOutcome === 'FAILED';
 
 /**
  * The marks of one session, in the order they are drawn after the state word. Each reads one fact as the server sent
- * it. A released failure is red Failed whatever its error says (no client matches error text); one the server will
- * retry (`waitingOn` WAKE) is grey Retrying instead. Null from an older control plane.
+ * it. A released failure is its class's mark (docs/mocks/session-failure-cards), red Failed when the server names none
+ * this build knows, whatever its error says (no client matches error text); one the server will retry (`waitingOn`
+ * WAKE) is grey Retrying instead. Null from an older control plane.
  */
 export function sessionMarks(session: SessionMarkSource): SessionMark[] | null {
   if (!hasFacts(session)) return null;
   const waitingOn = session.waitingOn;
-  const failure = releasedByFailure(session);
+  const failure = sessionReleasedByFailure(session);
   const out: SessionMark[] = [];
   if (waitingOn === 'PERSON' || (session.pendingApprovals ?? 0) > 0) out.push('NEEDS_YOU');
-  if (failure) out.push(waitingOn === 'WAKE' ? 'RETRYING' : 'FAILED');
+  if (failure) out.push(waitingOn === 'WAKE' ? 'RETRYING' : (sessionFailureMark(session.failureReason) ?? 'FAILED'));
   if (waitingOn === 'HOLD') out.push(session.holdReason === 'ACCOUNT_PAUSED' ? 'ACCOUNT_PAUSED' : 'ON_HOLD');
   // A runner that stopped cleanly is said by the state word instead ("Runner stopped").
   if (session.runnerUnreachable === true && !sessionRunnerStopped(session)) out.push('RUNNER_UNREACHABLE');
   return out;
 }
 
-/** A fact a list row draws as an icon on its title line instead of a chip (the owner, 2026-11-27): a release by a
- *  failure (Failed, or Retrying when the server will retry it) and a held queued turn (On hold), which every other
- *  surface still draws as marks; background work still running and a wake (a watch, a scheduled wake-up or an armed
- *  retry) that will resume a held session, which no other surface draws. */
+/** A fact a list row draws as an icon on its title line instead of a chip (the owner, 2026-11-27): a held queued turn
+ *  (On hold), which every other surface still draws as a mark; background work still running and a wake (a watch, a
+ *  scheduled wake-up or an armed retry) that will resume a held session, which no other surface draws. Failed and
+ *  Retrying are a project row's alone: a session row says a failure as a chip (docs/mocks/session-failure-cards). */
 export type SessionRowIcon = 'FAILED' | 'RETRYING' | 'ON_HOLD' | 'BACKGROUND' | 'WILL_RESUME';
 
 export const SESSION_ROW_ICON_TIPS: Record<SessionRowIcon, string> = {
@@ -213,16 +223,16 @@ export function sessionCreatedTasksProgressTip(active: SessionCreatedTasksActive
 }
 
 /** The marks a list row draws as icons rather than chips. */
-const ROW_ICON_MARKS: ReadonlySet<SessionMark> = new Set<SessionMark>(['FAILED', 'RETRYING', 'ON_HOLD']);
+const ROW_ICON_MARKS: ReadonlySet<SessionMark> = new Set<SessionMark>(['ON_HOLD']);
 
-/** The chips a list row draws after its line: the marks less those it draws as title-line icons, so Needs you alone.
+/** The chips a list row draws after its line: the marks less On hold, its title-line icon.
  *  Null from an older control plane. */
 export function sessionRowMarks(session: SessionMarkSource): SessionMark[] | null {
   return sessionMarks(session)?.filter((mark) => !ROW_ICON_MARKS.has(mark)) ?? null;
 }
 
-/** The title-line icons of a list row, in drawing order: Failed / Retrying and On hold (the marks of those names), then
- *  Background and Will resume for a held session. Interrupted, Finished and Ended are not drawn at all. */
+/** The title-line icons of a list row, in drawing order: On hold (the mark of that name), then Background and Will
+ *  resume for a held session. Interrupted, Finished and Ended are not drawn at all. */
 export function sessionRowIcons(session: SessionMarkSource): SessionRowIcon[] {
   const out: SessionRowIcon[] = (sessionMarks(session) ?? []).filter((mark): mark is SessionRowIcon & SessionMark =>
     ROW_ICON_MARKS.has(mark));

@@ -63,7 +63,7 @@ const AFTER: Record<number, { state: string; icon: string; marks: string[]; icon
   5: { state: 'Idle', icon: 'message', marks: [], group: '-' },
   7: { state: 'Idle', icon: 'message', marks: [], group: '-' },
   9: { state: 'Idle', icon: 'message', marks: [], group: '-' },
-  11: { state: 'Idle', icon: 'message', marks: ['Failed'], icons: ['FAILED'], group: 'Needs you' },
+  11: { state: 'Idle', icon: 'message', marks: ['Failed'], group: 'Needs you' },
   13: { state: 'Idle', icon: 'message', marks: [], group: '-' },
   15: { state: 'Running', icon: 'spinner', marks: [], icons: ['BACKGROUND'], group: 'Working' },
   17: { state: 'Running', icon: 'spinner', marks: ['Needs you'], group: 'Needs you' },
@@ -142,8 +142,8 @@ describe('the board on web: facts present', () => {
       expect(sessionDisplayState(p)).toMatchObject({ word: want.state, icon: want.icon, phase: p.phase });
       expect(markWords(p)).toEqual(want.marks);
       expect(sessionRowIcons(p)).toEqual(want.icons ?? []);
-      // A list row draws Failed, Retrying and On hold as title-line icons, so its chips are the marks less those.
-      expect((sessionRowMarks(p) ?? []).map((m) => SESSION_MARKS[m].word)).toEqual(want.marks.filter((m) => m === 'Needs you'));
+      // A list row draws On hold as a title-line icon, so its chips are the marks less that one.
+      expect((sessionRowMarks(p) ?? []).map((m) => SESSION_MARKS[m].word)).toEqual(want.marks.filter((m) => m !== 'On hold'));
       const text = [want.state, ...want.marks].join(' · ');
       // Session list row: the state icon from phase alone, and the marks after its line.
       const glyph = renderToStaticMarkup(<StatusIcon session={p} />);
@@ -204,8 +204,8 @@ describe('the marks the fixture has no row for, on server-shaped payloads', () =
     const p = { ...failed, waitingOn: 'WAKE', retryAt: new Date(Date.now() + 30_000).toISOString() };
     expect(sessionDisplayState(p)?.word).toBe('Idle');
     expect(markWords(p)).toEqual(['Retrying']);
-    expect(sessionRowIcons(p)).toEqual(['RETRYING']);
-    expect(sessionRowMarks(p)).toEqual([]);
+    expect(sessionRowIcons(p)).toEqual([]);
+    expect(sessionRowMarks(p)).toEqual(['RETRYING']);
     expect(statusLabel(p)).toBe('Idle');
     expect(groupOf(p)).toBe('Working');
   });

@@ -101,7 +101,7 @@ import {
   type SessionRunState,
 } from '../lib/sessionState';
 import { QUEUED_LABEL } from '../lib/runnerSlots';
-import { sessionDisplayState, sessionDisplayText, sessionMarks } from '../lib/sessionDisplay';
+import { sessionDisplayState, sessionDisplayText, sessionMarks, sessionReleasedByFailure } from '../lib/sessionDisplay';
 import { SessionMarkChips } from './SessionStateDisplay';
 import { refreshTaskScheduleViews, scheduledStart } from '../lib/taskSchedule';
 import { MD, MarkdownImage, MarkdownLink, transcriptUrlTransform } from './Transcript';
@@ -1699,7 +1699,9 @@ export function TaskDetailPanel({
     const shown = sessionDisplayState(s);
     const marks = sessionMarks(s);
     const dot = shown ? shown.phase : sessionRunStateOf(s);
-    const failed = marks ? marks.includes('FAILED') : sessionRunStateOf(s) === 'FAILED';
+    const failed = marks
+      ? sessionReleasedByFailure(s) && !marks.includes('RETRYING')
+      : sessionRunStateOf(s) === 'FAILED';
     const meta = sessionStatusMeta(s);
     // The decision behind this run, when it named a tier (model routing §9). Applied,
     // the run is on its pick; not, the run kept the Agent's own model and the pick is

@@ -6614,19 +6614,15 @@ button.toast--pill:focus-visible {
 .status-pill.queued .session-state-glyph .anticon {
   color: inherit !important;
 }
-/* A list row's marks sit after its line while that line keeps a readable width; otherwise they take the lines below,
-   wrapping among themselves, and the row grows: every mark is drawn whole. */
-.session-sub:has(> .session-marks) {
-  flex-wrap: wrap;
-  row-gap: 4px;
-}
-.session-sub:has(> .session-marks) > .session-preview {
-  flex-basis: 10em;
-}
+/* A list row's marks stay on its second line, at the end under the time, and never wrap (the owner, 2026-12-18,
+   docs/mocks/session-failure-cards): the line of text gives way first, and only a row too narrow for the marks alone
+   shortens a mark's word. */
 .session-sub > .session-marks {
   flex: 0 1 auto;
-  flex-wrap: wrap;
-  max-width: 100%;
+  min-width: 0;
+}
+.session-sub > .session-marks > .session-mark {
+  min-width: 0;
 }
 .session-marks {
   display: inline-flex;
@@ -6651,6 +6647,11 @@ button.toast--pill:focus-visible {
 }
 .session-mark-svg {
   flex: none;
+}
+.session-mark-word {
+  min-width: 0;
+  overflow: hidden;
+  text-overflow: ellipsis;
 }
 .session-mark.tone-amber {
   border-color: var(--warning-border);
