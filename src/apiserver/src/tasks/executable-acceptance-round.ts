@@ -34,15 +34,7 @@
  */
 export const TASK_ACCEPTANCE_CLIENT_TURN_PREFIX = 'system:task-acceptance:v1:';
 
-/**
- * What the runner reports when the command did not return a code of its own: a start failure, a
- * timeout kill, a cancellation or a signal.
- *
- * It is compared like any other code — since 0227 removed the typed termination nothing can tell
- * those apart from a command that ran and disagreed — so it derives FAILED like any other
- * disagreement. It is named here because the coordinator's reading of a round is the one place
- * where the difference matters again, and a bare `-1` at that call site would be a magic number.
- */
+/** Diagnostic sentinel. Only legacy reports without an end reason compare it literally. */
 export const NO_COMPARABLE_EXIT_CODE = -1;
 
 /**

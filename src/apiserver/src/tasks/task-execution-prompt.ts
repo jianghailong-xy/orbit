@@ -198,7 +198,8 @@ export function buildTaskExecutionPrompt(task: {
     (executableAcceptance
       ? `3. Once this reply ends, Orbit automatically runs the task's one declared EXECUTABLE acceptance command ` +
         `in this run session's workspace (expected exit code ${task.acceptanceExpectedExitCode}): a matching ` +
-        `exit code derives DONE, anything else derives FAILED. ` +
+        `exit code derives DONE and only a real mismatch derives FAILED. Orbit retries kills and failed starts after ` +
+        `30 seconds, 2 minutes and 5 minutes. Exhausted retries, a missing tool or an expired budget leave the task pending. ` +
         // Orbit holds the command back while a wait it can see is pending (runner-api.controller.ts turnComplete,
         // `hasPendingWakeSource`); a background shell the engine runs itself is not one it can see.
         `While a bg_run job, watch or wake-up of this run is still pending, Orbit waits, and runs the command once ` +
