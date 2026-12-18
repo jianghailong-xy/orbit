@@ -494,7 +494,15 @@ func runFakeKimiServer(dir string) int {
 	}
 
 	var runSteerContinuation func(st *fakeSteerEntry)
-	streamTurn := func(promptIdx int) {
+	// openerItem is the user_message kimi server 2.10 opens a prompt's turn with: prompt_ids names the prompt.
+	openerItem := func(tid, promptID string) map[string]interface{} {
+		return map[string]interface{}{
+			"type": "item.ended", "session_id": fakeKimiACPSession, "agent_id": "main", "turn_id": tid,
+			"item": map[string]interface{}{"type": "user_message", "item_id": "u_" + tid, "status": "ended", "outcome": "completed",
+				"placement": "opener", "prompt_ids": []string{promptID}, "origin": map[string]interface{}{"kind": "user"}},
+		}
+	}
+	streamTurn := func(promptIdx int, promptID string) {
 		mu.Lock()
 		n := turnNo
 		turnNo++
@@ -522,6 +530,7 @@ func runFakeKimiServer(dir string) int {
 			"agent_id":   "main",
 			"turn":       map[string]interface{}{"turn_id": tid, "turn_number": n, "status": "running"},
 		})
+		sendWS(openerItem(tid, promptID))
 		itemSeq := 0
 		openReasonID, openReasonText := "", ""
 		closeOpenReason := func() {
@@ -864,6 +873,16 @@ func runFakeKimiServer(dir string) int {
 				writeFakeKimiACPWire(home, []map[string]interface{}{{"type": "turn.prompt", "agentId": "main", "turnId": 50,
 					"origin": map[string]interface{}{"kind": "task", "status": "lost"}}})
 				go func(cancelled <-chan struct{}) {
+					// kimi server 2.10.1 opens the turn with a notification item, not a user_message,
+					// and ends it with continuation "turn" when a prompt waits behind it.
+					sendWS(map[string]interface{}{
+						"type": "turn.started", "session_id": fakeKimiACPSession, "agent_id": "main",
+						"turn": map[string]interface{}{"turn_id": "t_fake_own", "turn_number": 50, "status": "running"},
+					})
+					sendWS(map[string]interface{}{
+						"type": "item.ended", "session_id": fakeKimiACPSession, "agent_id": "main", "turn_id": "t_fake_own",
+						"item": map[string]interface{}{"type": "notification", "item_id": "n_own", "status": "ended", "outcome": "completed"},
+					})
 					reason := "completed"
 					select {
 					case <-time.After(time.Duration(ownTurn.Ms) * time.Millisecond):
@@ -874,7 +893,7 @@ func runFakeKimiServer(dir string) int {
 					}
 					mu.Lock()
 					ownOpen = false
-					wasQueued := queued
+					wasQueued, qid := queued, queuedPromptID
 					queued = false
 					writeFakeKimiACPWire(home, []map[string]interface{}{{"type": "turn.ended", "agentId": "main", "turnId": 50, "reason": reason}})
 					if wasQueued {
@@ -887,11 +906,27 @@ func runFakeKimiServer(dir string) int {
 						})
 					}
 					mu.Unlock()
+					outcome, continuation := "completed", "none"
+					if reason == "cancelled" {
+						outcome = "interrupted"
+					}
+					if wasQueued {
+						continuation = "turn"
+					}
+					sendWS(map[string]interface{}{
+						"type": "item.ended", "session_id": fakeKimiACPSession, "agent_id": "main", "turn_id": "t_fake_own",
+						"item": map[string]interface{}{"type": "assistant_message", "item_id": "a_own", "status": "ended", "outcome": "completed", "text": "own turn chatter"},
+					})
+					sendWS(map[string]interface{}{
+						"type": "turn.ended", "session_id": fakeKimiACPSession, "agent_id": "main",
+						"turn": map[string]interface{}{"turn_id": "t_fake_own", "turn_number": 50, "status": "ended", "outcome": outcome, "continuation": continuation},
+					})
 					if wasQueued {
 						sendWS(map[string]interface{}{
 							"type": "turn.started", "session_id": fakeKimiACPSession, "agent_id": "main",
 							"turn": map[string]interface{}{"turn_id": "t_fake_queued", "turn_number": 51, "status": "running"},
 						})
+						sendWS(openerItem("t_fake_queued", qid))
 						sendWS(map[string]interface{}{
 							"type": "item.started", "session_id": fakeKimiACPSession, "agent_id": "main", "turn_id": "t_fake_queued",
 							"item": map[string]interface{}{"type": "assistant_message", "item_id": "a_queued", "status": "running", "text": "ran after the own turn"},
@@ -1003,7 +1038,7 @@ func runFakeKimiServer(dir string) int {
 			}
 			mu.Unlock()
 			writeOK(w, map[string]interface{}{"prompt_id": fmt.Sprintf("p-%d", idx), "status": "running"})
-			go streamTurn(idx)
+			go streamTurn(idx, body.PromptID)
 
 		case strings.HasSuffix(path, ":cancel"):
 			mu.Lock()
