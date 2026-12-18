@@ -175,6 +175,15 @@
   font-size: 14px;
   text-decoration: none;
 }
+/* The Wikis group's Trash row opens a dialog, not a page: a button drawn as a row. */
+.settings-nav-row--button {
+  width: 100%;
+  border: 0;
+  background: none;
+  font: inherit;
+  text-align: left;
+  cursor: pointer;
+}
 .settings-nav-row:hover {
   background: var(--bg-hover);
   color: var(--text-1);

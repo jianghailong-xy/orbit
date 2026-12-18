@@ -3256,6 +3256,7 @@ JSON 里是 `maintenance.job.server` 和 `jobs.kindRuns.maintain`；迁移 `0407
   `acceptFolder: true` 就是 `Use this folder`：这次的文件夹快照跳过路径重合度直接落地（§26.8），写进作业和快照操作的输入。
   Settings 的维护卡在 `health.repo.tier` 不是 `git`（null 除外）或最近一次运行失败时画 `Check again and run now` 和 `Change workspace…`，
   次数用完时按钮不可用、写 `Daily limit reached`；`health.repo.reason` 是 `path_overlap` 时再画 `Use this folder`，确认一次才发。
+  没有这些要处理的情况、维护开着时，卡片底部画 `Run now`：同一个请求，不带 `acceptFolder`；有运行在跑或次数用完时不可用，并写出原因。
 - 隐藏列表不是必需的：`settings.maintenance.enabled` 与 `workspaceId` 就够，P11 起也不再建列表（§16.1）。
 - 当日计数、追赶与熔断都按运行行统计：`wikiMaintenanceRunsToday` 数 `job_id` 非空的运行行（维护任务建的旧运行没有作业，不计），
   追赶期本地端点不计数的判定看运行行上的 `local_endpoint`——worker 起跑时按 System model 的地址写入，

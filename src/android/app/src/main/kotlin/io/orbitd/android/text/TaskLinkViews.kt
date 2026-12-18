@@ -92,6 +92,7 @@ private fun Registered(cards: TaskLinkCards, refs: List<TaskLinkRef>) {
  * the project, the facts and the time under the title. */
 @Composable
 fun TaskLinkCard(ref: TaskLinkRef, open: (String) -> Unit, modifier: Modifier = Modifier) {
+    if (ref.kind == "project") { ProjectLinkCard(ref, open, modifier); return }
     val cards = LocalTaskLinkCards.current ?: return
     Registered(cards, listOf(ref))
     val answer = cards.answer(ref.id)
@@ -106,7 +107,7 @@ fun TaskLinkCard(ref: TaskLinkRef, open: (String) -> Unit, modifier: Modifier = 
                 }
                 Box(Modifier.padding(start = glyphSize + glyphGap, top = 4.dp)) { SkeletonBar(0.4f) }
             }
-            TaskLinkCards.Unavailable -> {
+            TaskLinkCards.Unavailable, is TaskLinkCards.ReadyProject -> {
                 Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(glyphGap)) {
                     StateGlyph(Glyph.EMPTY, muted)
                     Text(TaskLinkCopy.NOT_AVAILABLE, style = MaterialTheme.typography.bodyMedium, fontWeight = FontWeight.Medium, maxLines = 1)
@@ -192,5 +193,79 @@ private fun TaskLinkRow(cards: TaskLinkCards, ref: TaskLinkRef, answer: TaskLink
             Text(state.word, style = MaterialTheme.typography.labelMedium, color = toneColor(state.tone), maxLines = 1)
             TaskLinkCopy.time(task)?.let { Text(it, style = MaterialTheme.typography.bodySmall, color = muted, maxLines = 1) }
         }
+    }
+}
+
+/** A project reference on its own (OrbitKit `projectCard`, drawn as iOS's `OrbitLinkCardView` draws it): the type's tile and name,
+ * the title, the meter (done green, ready amber, failed red, over the whole), the progress line, the stalled line when ready work has
+ * nothing running, and the coordinator under a rule. */
+@Composable
+fun ProjectLinkCard(ref: TaskLinkRef, open: (String) -> Unit, modifier: Modifier = Modifier) {
+    val cards = LocalTaskLinkCards.current ?: return
+    Registered(cards, listOf(ref))
+    val answer = cards.answer(ref.id)
+    val muted = MaterialTheme.colorScheme.onSurfaceVariant
+    val project = (answer as? TaskLinkCards.ReadyProject)?.project
+    Column(modifier.fillMaxWidth().clip(cardShape).border(1.dp, MaterialTheme.colorScheme.outlineVariant, cardShape)
+        .opens(ref, open).padding(horizontal = 12.dp, vertical = 9.dp).testTag("project-link-card"),
+        verticalArrangement = Arrangement.spacedBy(5.dp)) {
+        Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(7.dp)) {
+            val unavailable = answer != null && project == null
+            val tint = if (unavailable) muted else MaterialTheme.colorScheme.primary
+            Box(Modifier.size(20.dp).background(tint.copy(alpha = if (unavailable) 0.08f else 0.12f), RoundedCornerShape(5.dp)),
+                contentAlignment = Alignment.Center) {
+                Icon(painterResource(R.drawable.ic_project), null, Modifier.size(12.dp), tint = tint)
+            }
+            Text(TaskLinkCopy.PROJECT, style = MaterialTheme.typography.labelMedium, fontWeight = FontWeight.SemiBold, color = muted, maxLines = 1)
+        }
+        when {
+            answer == null -> { SkeletonBar(0.78f); SkeletonBar(0.46f) }
+            project == null -> {
+                Text(TaskLinkCopy.NOT_AVAILABLE, style = MaterialTheme.typography.bodyMedium, fontWeight = FontWeight.SemiBold, color = muted)
+                Text(TaskLinkCopy.UNAVAILABLE_REASON, style = MaterialTheme.typography.bodySmall, color = muted, maxLines = 1,
+                    overflow = TextOverflow.Ellipsis)
+            }
+            else -> {
+                Text(project.title.ifBlank { ref.reference.substringAfter(':') }, style = MaterialTheme.typography.bodyMedium,
+                    fontWeight = FontWeight.SemiBold, color = MaterialTheme.colorScheme.onSurface, maxLines = 2, overflow = TextOverflow.Ellipsis)
+                ProjectMeter(project)
+                Text(TaskLinkCopy.progressLine(project), style = MaterialTheme.typography.bodySmall, color = muted, maxLines = 1,
+                    overflow = TextOverflow.Ellipsis)
+                if (project.stalled) {
+                    val amber = LocalOrbitColors.current.needsYou
+                    Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(5.dp)) {
+                        Icon(painterResource(R.drawable.ic_warning), null, Modifier.size(12.dp), tint = amber)
+                        Text(TaskLinkCopy.stalled(project.ready), style = MaterialTheme.typography.bodySmall, color = amber, maxLines = 1,
+                            overflow = TextOverflow.Ellipsis)
+                    }
+                }
+                project.coordinatorWord?.let { word ->
+                    HorizontalDivider(Modifier.padding(top = 2.dp), color = MaterialTheme.colorScheme.outlineVariant)
+                    Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(6.dp)) {
+                        Icon(painterResource(R.drawable.ic_chat), null, Modifier.size(12.dp), tint = muted)
+                        Text(TaskLinkCopy.coordinatorLine(word), Modifier.weight(1f), style = MaterialTheme.typography.bodySmall,
+                            color = MaterialTheme.colorScheme.onSurface, maxLines = 1, overflow = TextOverflow.Ellipsis)
+                        project.coordinatorAt?.let { io.orbitd.android.tasks.TaskTime.relative(it) }?.let {
+                            Text(it, style = MaterialTheme.typography.bodySmall, color = muted, maxLines = 1)
+                        }
+                        Icon(painterResource(R.drawable.ic_chevron_forward), null, Modifier.size(10.dp), tint = muted)
+                    }
+                }
+            }
+        }
+    }
+}
+
+/** The project page's meter: done, ready and failed over the whole; a lane nothing is in draws nothing, and an empty project no bar. */
+@Composable
+private fun ProjectMeter(project: ProjectLinkPreview) {
+    if (project.total <= 0) return
+    val lanes = listOf(project.done to LocalOrbitColors.current.success, project.ready to LocalOrbitColors.current.needsYou,
+        project.failed to MaterialTheme.colorScheme.error).filter { it.first > 0 }
+    Row(Modifier.fillMaxWidth().height(4.dp).clip(RoundedCornerShape(2.dp))
+        .background(MaterialTheme.colorScheme.onSurface.copy(alpha = 0.08f)).testTag("project-link-meter")) {
+        lanes.forEach { (count, color) -> Box(Modifier.weight(count.toFloat()).fillMaxHeight().background(color)) }
+        val rest = project.total - lanes.sumOf { it.first }
+        if (rest > 0) Spacer(Modifier.weight(rest.toFloat()))
     }
 }
