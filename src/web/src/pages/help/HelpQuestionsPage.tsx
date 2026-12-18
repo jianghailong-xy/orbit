@@ -5,6 +5,7 @@ import { Spinner } from '../../components/ui/Spinner';
 import { AskConversation } from '../../components/help/HelpAsk';
 import '../../components/help/HelpAsk.css';
 import { useGuide } from '../../lib/guide';
+import { useGuideAvailable } from '../../lib/guideSwitch';
 import { helpAskListQuery } from '../../lib/help/helpAsk';
 import { routeId } from '../../lib/idCodec';
 import { useDocumentTitle } from './useDocumentTitle';
@@ -45,6 +46,7 @@ export function HelpQuestionsPage() {
   useDocumentTitle('Your questions');
   const navigate = useNavigate();
   const guide = useGuide();
+  const guideAvailable = useGuideAvailable();
   const list = useQuery(helpAskListQuery());
   const rows = list.data?.questions ?? [];
   return (
@@ -54,14 +56,18 @@ export function HelpQuestionsPage() {
           <h1 className="help-title">Your questions</h1>
           <p className="help-sub">Every conversation you started with the guide.</p>
         </div>
-        <button type="button" className="help-ask-pill" onClick={() => guide.openGuide({ askSession: null })}>
-          ✦ Ask the guide
-        </button>
+        {guideAvailable && (
+          <button type="button" className="help-ask-pill" onClick={() => guide.openGuide({ askSession: null })}>
+            ✦ Ask the guide
+          </button>
+        )}
       </div>
       {list.isPending ? (
         <Spinner aria-busy="true" />
       ) : rows.length === 0 ? (
-        <p className="help-sub">You haven't asked the guide anything yet. Press Ask the guide, or ✦ beside your avatar in Orbit.</p>
+        <p className="help-sub">
+          You haven't asked the guide anything yet.{guideAvailable && ' Press Ask the guide, or ✦ beside your avatar in Orbit.'}
+        </p>
       ) : (
         <div className="help-questions-list">
           {rows.map((row) => (

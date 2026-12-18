@@ -31,6 +31,8 @@ export interface GuideState {
 }
 
 export interface GuideApi extends GuideState {
+  /** The provider is on (signed in). Whether the server has a guide at all is `useGuideAvailable` (lib/guideSwitch),
+   *  which every entrance reads. */
   enabled: boolean;
   /**
    * Open the panel — on a question (`query`), holding an article (`article`), or on a conversation (`askSession`,
@@ -51,7 +53,7 @@ export interface GuideApi extends GuideState {
 const CLOSED: GuideState = { failure: null, failureError: null, open: false, query: null, article: null, askSession: null, draft: 0, history: false };
 const noop = () => {};
 
-/** Outside a provider (a share page, a component test) the panel is closed and asks do nothing. */
+/** Outside a provider (a share page, a component test) there is no guide: the panel is closed and asks do nothing. */
 const GuideCtx = createContext<GuideApi>({
   ...CLOSED,
   enabled: false,

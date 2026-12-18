@@ -4,6 +4,7 @@ import { useQuery } from '@tanstack/react-query';
 import { CloseOutlined, ExclamationOutlined, FileTextOutlined, SearchOutlined } from '@ant-design/icons';
 import { HELP_CATEGORIES, type HelpArticleMeta, type HelpMatch } from '@orbit/shared';
 import { useGuide } from '../../lib/guide';
+import { useGuideAvailable } from '../../lib/guideSwitch';
 import { useHelpDrawer } from '../../lib/helpDrawer';
 import { forThisPage, getStartedArticles, highlightPieces, routeLabel } from '../../lib/help/drawerArticles';
 import { articleMeta } from '../../lib/help/helpContent';
@@ -136,6 +137,7 @@ function Highlighted({ text, matches }: { text: string; matches: readonly HelpMa
 function SearchResults({ query }: { query: string }) {
   const help = useHelpDrawer();
   const guide = useGuide();
+  const guideAvailable = useGuideAvailable();
   const { language } = useHelpLanguage();
   const search = useQuery(helpSearchQuery(query, language));
   const hits = search.data?.hits ?? [];
@@ -163,7 +165,7 @@ function SearchResults({ query }: { query: string }) {
           ))}
         </ul>
       )}
-      <button type="button" className="help-art help-ask-row" data-help-ask onClick={() => guide.openGuide({ query })}>
+      {guideAvailable && <button type="button" className="help-art help-ask-row" data-help-ask onClick={() => guide.openGuide({ query })}>
         <span className="help-art-icon guide" aria-hidden>
           ✦
         </span>
@@ -171,7 +173,7 @@ function SearchResults({ query }: { query: string }) {
           <span className="help-art-title">Ask the guide “{query}”</span>
           <span className="help-art-summary">It reads the articles and your account, and answers.</span>
         </span>
-      </button>
+      </button>}
     </section>
   );
 }

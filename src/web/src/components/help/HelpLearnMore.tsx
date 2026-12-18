@@ -1,6 +1,7 @@
 import { createContext, useContext } from 'react';
 import type { GuideFailure } from '@orbit/shared';
 import { useGuide } from '../../lib/guide';
+import { useGuideAvailable } from '../../lib/guideSwitch';
 import { ERROR_ARTICLE } from '../../lib/help/drawerArticles';
 import { useHelpDrawer } from '../../lib/helpDrawer';
 
@@ -26,8 +27,15 @@ export function WhyFailure({ error, object }: { error: GuideFailure['failureKind
   const guide = useGuide();
   const ref = object ?? (sessionId ? { objectKind: 'session' as const, objectId: sessionId } : null);
   if (!ref || !guide.enabled) return null;
+  return <WhyButton failure={{ ...ref, failureKind: error }} />;
+}
+
+/** ✦ Why?, drawn only on a server that has a guide (lib/guideSwitch: its DeepSeek key, §8 Q1 = A). */
+function WhyButton({ failure }: { failure: GuideFailure }) {
+  const guide = useGuide();
+  if (!useGuideAvailable()) return null;
   return (
-    <button type="button" className="guide-pill" onClick={() => guide.explainFailure({ ...ref, failureKind: error })}>
+    <button type="button" className="guide-pill" onClick={() => guide.explainFailure({ ...failure })}>
       ✦ Why?
     </button>
   );

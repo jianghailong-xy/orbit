@@ -2491,6 +2491,8 @@ func runLoop(cfg *RunnerConfig) (bool, func()) {
 				agentDirs.trigger(resp.AgentDirs)
 				// Where an owner-request secret file may not go (secret_path.go).
 				setSecretWorkspaceDirs(resp.AgentDirs)
+				// The folders a guide workspace check may look at (guide_probe.go).
+				setGuideWorkspaces(resp.AgentDirs)
 			}
 			// Owner-request secrets: fetch what is newly listed and remove what is not. Off this goroutine, which
 			// the fetches must not hold up; one reconcile runs at a time, in the order the answers came.
@@ -3097,6 +3099,14 @@ func runLoop(cfg *RunnerConfig) (bool, func()) {
 			// Check the Cursor API keys somebody is waiting on (cursor_key_check.go), off this goroutine for
 			// the reason the history scan is.
 			startCursorKeyChecks(resp.CursorKeyChecks, &heartbeatOps, t.cursorKeyCheckResult)
+			// Collect the checks someone asked for in the guide's panel (guide_probe.go), off this goroutine too.
+			startGuideProbe(resp.GuideProbeRequest, &heartbeatOps, guideProbeSources{
+				logLines:   guideLog.snapshot,
+				engines:    engineHealth.snapshotNow,
+				workspaces: knownGuideWorkspaces,
+				look:       lookAtGuideWorkspace,
+				names:      guideMachineNames,
+			}, t.guideProbeResult)
 		}
 		// A managed instance beats before it claims anything: as soon as the engine probe has answered,
 		// rather than at the first tick, so that the control plane sees it online, with its engines,
@@ -3924,8 +3934,11 @@ func artifactRequestRoots(sessionID string) []string {
 }
 
 func logln(args ...interface{}) {
-	fmt.Print("[orbit-runner ", nowISO(), "] ")
+	stamp := nowISO()
+	fmt.Print("[orbit-runner ", stamp, "] ")
 	fmt.Println(args...)
+	// The newest lines, for the guide's log check (guide_probe.go), which reads them from here and opens no file.
+	guideLog.add(stamp + " " + strings.TrimSuffix(fmt.Sprintln(args...), "\n"))
 }
 
 func nowISO() string {

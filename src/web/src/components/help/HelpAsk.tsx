@@ -4,7 +4,7 @@ import { useQuery, useQueryClient } from '@tanstack/react-query';
 import { defaultUrlTransform, type Components } from 'react-markdown';
 import remarkGfm from 'remark-gfm';
 import { ArrowUpOutlined, CheckOutlined, CloseOutlined, EditOutlined, ExportOutlined, FileTextOutlined, GithubOutlined, RightOutlined } from '@ant-design/icons';
-import { guideObjectLabel, type HelpAskPage } from '@orbit/shared';
+import { guideObjectLabel, type GuideActionCard, type GuideCheck, type HelpAskPage } from '@orbit/shared';
 import Markdown from '../Markdown';
 import { forThisPage, routeLabel } from '../../lib/help/drawerArticles';
 import { askAnswerId, useHelpVote } from '../../lib/help/helpFeedback';
@@ -14,6 +14,8 @@ import { resolveOrbitLink } from '../../lib/help/helpContent';
 import {
   askExchanges,
   askPage,
+  actionUnder,
+  checksUnder,
   citationOf,
   createHelpAsk,
   followUpHelpAsk,
@@ -37,6 +39,8 @@ import { useVisibleHelpErrors } from '../../lib/help/useVisibleHelpErrors';
 import { meQuery, runnersQuery } from '../../lib/queries';
 import { runnerIsOffline, type AttentionRunner } from '../../lib/runnerAttention';
 import { useToast } from '../../lib/toast';
+import { GuideActionView, GuideCommandCard } from './GuideActions';
+import { GuideCheckOfferCard, GuideCheckView } from './GuideChecks';
 import './HelpAsk.css';
 
 /** The line beside send in every Ask composer: the guide reads, and changes nothing without the owner's approval. */
@@ -51,10 +55,12 @@ const READS_ONLY = 'Reads only · asks before changing';
 export function NewAsk({
   query,
   article,
+  setupQuestions,
   onAsked,
 }: {
   query: string | null;
   article: string | null;
+  setupQuestions?: string[];
   onAsked: (askId: string) => void;
 }) {
   const { pathname } = useLocation();
@@ -82,7 +88,7 @@ export function NewAsk({
   const offlineRunner = ((runners.data ?? []) as Array<AttentionRunner & { name: string; displayName?: string | null }>)
     .find((r) => runnerIsOffline(r, now));
   const offline = offlineRunner ? offlineRunner.displayName?.trim() || offlineRunner.name : null;
-  const questions = suggestedQuestions({
+  const questions = setupQuestions ?? suggestedQuestions({
     errors,
     articles,
     pageArticles: forThisPage(articles, pathname, errors).map((row) => row.article),
@@ -105,13 +111,13 @@ export function NewAsk({
   return (
     <div className="help-ask-pane" data-help-pane="ask" {...handedOver}>
       <div className="help-ask-scroll">
-        <div className="help-ask-hero">
+        {!setupQuestions && <div className="help-ask-hero">
           <h3>{firstName ? `Hi ${firstName}. What can I help with?` : 'What can I help with?'}</h3>
           <p>
             I can set things up with you, or work out what went wrong. I read your account&apos;s status and the help
             center; I change nothing unless you approve.
           </p>
-        </div>
+        </div>}
         <div className="help-ask-suggestions" role="group" aria-label="Suggested questions">
           {questions.map((q) => (
             <button key={q} type="button" className="help-ask-suggestion" disabled={sending} onClick={() => void ask(q)}>
@@ -212,6 +218,7 @@ export function AskConversation({
   const qc = useQueryClient();
   const data = conversation.data;
   const exchanges = useMemo(() => askExchanges(data?.messages ?? []), [data?.messages]);
+  const checks = data?.checks ?? [];
   const toast = useToast();
   const [sending, setSending] = useState(false);
   const bottom = useRef<HTMLDivElement>(null);
@@ -220,7 +227,7 @@ export function AskConversation({
   // Down to the newest words, and once more when the answer ends and "Did this answer it?" appears under it.
   useEffect(() => {
     bottom.current?.scrollIntoView?.({ block: 'end' });
-  }, [exchanges.length, working]);
+  }, [exchanges.length, working, checks.length]);
   const followUp = async (content: string) => {
     setSending(true);
     try {
@@ -253,6 +260,8 @@ export function AskConversation({
             exchange={ex}
             working={i === exchanges.length - 1 && working}
             last={i === exchanges.length - 1}
+            checks={checksUnder(checks, exchanges, i)}
+            action={actionUnder(data?.actions ?? [], ex)}
             onOpenArticle={onOpenArticle}
             unknownCause={!!data?.failure && !data.failure.failureKind && i === 0}
             stillStuck={
@@ -277,6 +286,8 @@ function Exchange({
   exchange,
   working,
   last,
+  checks,
+  action,
   unknownCause,
   onOpenArticle,
   stillStuck,
@@ -285,6 +296,10 @@ function Exchange({
   exchange: AskExchange;
   working: boolean;
   last: boolean;
+  /** The machine checks collected after this question, drawn under its answer. */
+  checks: readonly GuideCheck[];
+  /** The card this answer proposed that waits for, or had, the owner's decision. */
+  action: GuideActionCard | null;
   unknownCause: boolean;
   onOpenArticle: (slug: string, path: string) => void;
   /** The Still stuck card, shown under the last answer once it is answered No. */
@@ -303,6 +318,15 @@ function Exchange({
       ) : exchange.error ? (
         <div className="help-ask-error">{exchange.error}</div>
       ) : null}
+      {/* The answer's one proposal: an offer to check a machine, while it is the newest answer and nothing was collected from it. */}
+      {last && !working && exchange.card?.kind === 'check-machine' && checks.length === 0 && (
+        <GuideCheckOfferCard askId={askId} offer={exchange.card.offer} />
+      )}
+      {checks.map((check) => (
+        <GuideCheckView key={check.id} askId={askId} check={check} busy={working} />
+      ))}
+      {exchange.card?.kind === 'copy-command' && <GuideCommandCard card={exchange.card} />}
+      {action && <GuideActionView askId={askId} action={action} />}
       {last && !working && text && (
         <div className="help-ask-verdict">
           <span>Did this answer it?</span>

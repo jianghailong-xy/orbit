@@ -7,6 +7,7 @@ import { SidePanel } from './ui/SidePanel';
 import { PANEL_BREAKPOINT, useSideFit } from '../lib/panelLayout';
 import { useRightSlot } from '../lib/rightSlot';
 import { useGuide } from '../lib/guide';
+import { useGuideAvailable } from '../lib/guideSwitch';
 import { useHelpDrawer } from '../lib/helpDrawer';
 import { helpAskListQuery } from '../lib/help/helpAsk';
 import { AskConversation, NewAsk } from './help/HelpAsk';
@@ -128,6 +129,8 @@ function GuideHistory({ onPick }: { onPick: (askId: string) => void }) {
  */
 export function AskTheGuideAbout({ slug }: { slug: string }) {
   const guide = useGuide();
+  const available = useGuideAvailable();
+  if (!available) return null;
   return (
     <div className="guide-handoff">
       <span>Still not sure what to do?</span>

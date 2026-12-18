@@ -86,6 +86,7 @@ const workspace = (id: string, runnerId: string, createdAt: string, position: nu
 });
 
 interface Server {
+  priorSession?: "open" | "completed";
   capabilities: { httpStatus: number; body: unknown };
   status?: ManagedRunnerStatus | 'error';
   runners: unknown[];
@@ -112,7 +113,13 @@ beforeEach(() => {
     }
     if (path === '/managed-runner/ensure') return state('preparing: requested');
     if (path === '/runners') return server.runners;
-    if (path === '/workspaces') return server.workspaces;
+    if (path === '/workspaces' && options?.method === 'POST') {
+      const made = workspace(MANAGED_WORKSPACE, MANAGED_RUNNER, '2026-10-09T00:00:00Z');
+      server.workspaces.push(made);
+      return made;
+    }
+    if (path === '/workspaces') return [...server.workspaces];
+    if (path.startsWith('/sessions?view=')) return path.includes(`view=${server.priorSession}&`) ? [{ id: SESSION }] : [];
     throw new Error(`unexpected ${path}`);
   }) as typeof api);
   vi.mocked(getSession).mockImplementation((async (id: string) => {
@@ -341,5 +348,91 @@ describe('with the capability switched on', () => {
     await visit(`/sessions/${SESSION}`);
     expect(addressBar()).toBe(`/sessions/${SESSION}`);
     expect(consoleShows()).toBe('Mac|no managed state');
+  });
+});
+
+describe('first run in the guide (board 05)', () => {
+  const setupPath = `/runners/${MANAGED_RUNNER}/new`;
+  beforeEach(() => {
+    server = {
+      capabilities: { httpStatus: 200, body: { ...capability('switched on').body as object, helpAsk: { enabled: true } } },
+      status: state('preparing: starting'),
+      runners: [runner(MANAGED_RUNNER, 'Managed runner', false)],
+      workspaces: [],
+    };
+  });
+
+  it('opens /guide for a new account and Skip setup opens its existing card', async () => {
+    await visit('/');
+    expect(addressBar()).toBe('/guide');
+    expect(container.textContent).toContain('Getting started');
+    await act(async () => container.querySelector<HTMLAnchorElement>('a[href="/"]')!.click());
+    expect(addressBar()).toBe(setupPath);
+  });
+
+  it('not new: an open session keeps the prior landing', async () => {
+    server.priorSession = 'open';
+    await visit('/');
+    expect(addressBar()).toBe(setupPath);
+  });
+
+  it('deleted last workspace: a completed session keeps the prior landing', async () => {
+    server.priorSession = 'completed';
+    await visit('/');
+    expect(addressBar()).toBe(setupPath);
+  });
+
+  it('config-only workspace keeps the prior landing even with no sessions', async () => {
+    server.workspaces = [{ id: MAC_WORKSPACE, runnerId: null }];
+    await visit('/');
+    expect(addressBar()).toBe(setupPath);
+  });
+
+  it('an invited member opens their shared workspace', async () => {
+    server.workspaces = [workspace(MAC_WORKSPACE, MANAGED_RUNNER, '2026-10-09T00:00:00Z')];
+    await visit('/');
+    expect(addressBar()).toBe(`/workspaces/${MAC_WORKSPACE}`);
+  });
+
+  it.each(['/', '/guide'])('no DeepSeek key: %s opens the prior setup card', async path => {
+    server.capabilities.body = { ...capability('switched on').body as object, helpAsk: { enabled: false } };
+    await visit(path);
+    expect(addressBar()).toBe(setupPath);
+  });
+
+  it('managed runners off: opens registration', async () => {
+    server.capabilities.body = { ...capability('switched off').body as object, helpAsk: { enabled: true } };
+    server.runners = [];
+    await visit('/');
+    expect(addressBar()).toBe('/runners/register');
+  });
+
+  it('failed Orbit Cloud shows Retry and withholds workspace creation', async () => {
+    server.status = state('failed: retryable');
+    await visit('/guide');
+    expect(container.querySelector('.managed-runner-notice')?.textContent).toContain('Retry');
+    expect(container.querySelector('.msc')).toBeNull();
+  });
+
+  it('only Create workspace writes, opens the workspace, and ends first run on subsequent visits', async () => {
+    await visit('/');
+    const folder = container.querySelector<HTMLInputElement>('[data-field="folder"] input')!;
+    await act(async () => {
+      Object.getOwnPropertyDescriptor(HTMLInputElement.prototype, 'value')!.set!.call(folder, 'weather-site');
+      folder.dispatchEvent(new Event('input', { bubbles: true }));
+    });
+    const writes = () => apiMock.mock.calls.filter(([, options]) => options?.method && options.method !== 'GET');
+    expect(writes()).toEqual([]);
+    const create = [...container.querySelectorAll('button')].find(button => button.textContent === 'Create workspace')!;
+    expect(create.disabled).toBe(false);
+    await act(async () => create.click());
+    expect(writes()).toEqual([['/workspaces', expect.objectContaining({
+      method: 'POST', body: expect.objectContaining({ name: 'weather-site', runnerId: MANAGED_RUNNER }),
+    })]]);
+    await vi.waitFor(() => expect(addressBar()).toBe(`/workspaces/${MANAGED_WORKSPACE}`));
+    await act(async () => root!.unmount());
+    container.remove();
+    await visit('/');
+    expect(addressBar()).toBe(`/workspaces/${MANAGED_WORKSPACE}`);
   });
 });

@@ -3,6 +3,7 @@ import type { Request } from 'express';
 import { MANAGED_RUNNER_CONTRACT_VERSION, type ServerCapabilities } from '@orbit/shared';
 import { AuthUser, CurrentUser } from '../common/current-user.decorator';
 import { documentsEnabled } from '../drive/drive-switch';
+import { helpAskCanAnswer } from '../help/help-ask-answer';
 import { MANAGED_RUNNER_GATE, MANAGED_RUNNERS_OFF, type ManagedRunnerGate } from '../managed-runners/managed-runner-gate';
 import { visitorAddress } from '../shared/public-surface.guard';
 import { AuthService } from './auth.service';
@@ -72,6 +73,7 @@ export class AuthController {
     return {
       managedRunners: { enabled: this.managedRunners.enabled, contractVersion: MANAGED_RUNNER_CONTRACT_VERSION },
       documents: { enabled: documentsEnabled() },
+      helpAsk: { enabled: helpAskCanAnswer() },
     };
   }
 
