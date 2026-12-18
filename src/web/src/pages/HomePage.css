@@ -1152,6 +1152,7 @@
 .home-sec {
   padding: 84px 0;
   border-top: 1px solid var(--border-subtle);
+  scroll-margin-top: 64px;
 }
 
 .home-sec h2 {
@@ -1339,8 +1340,13 @@
   margin-bottom: 4px;
 }
 
-.home-points a {
+.home-points a,
+.home-aside a {
   border-bottom: 1px solid var(--border);
+}
+
+.home-aside a:hover {
+  color: var(--text-1);
 }
 
 .home-aside {
@@ -1437,6 +1443,91 @@
 
 .home-phone .home-row b {
   display: block;
+}
+
+/* ---- Pricing ---- */
+.home-plans {
+  align-items: stretch;
+}
+
+.home-plan {
+  display: flex;
+  flex-direction: column;
+}
+
+.home-plan--featured {
+  border-color: var(--brand-border);
+}
+
+.home-plan-top {
+  padding: 20px 18px 18px;
+  border-bottom: 1px solid var(--border-subtle);
+}
+
+.home-plan--featured .home-plan-top {
+  background: color-mix(in srgb, var(--brand-tint) 42%, var(--bg-raised));
+}
+
+.home-plan-head {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+}
+
+.home-plan-head b {
+  color: var(--text-1);
+  font-size: 15px;
+  font-weight: 600;
+  letter-spacing: -0.015em;
+}
+
+.home-plan-price {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: baseline;
+  gap: 7px;
+  margin-top: 14px;
+}
+
+.home-plan-price strong {
+  color: var(--text-1);
+  font-size: 34px;
+  font-weight: 560;
+  line-height: 1;
+  letter-spacing: -0.036em;
+  font-variant-numeric: tabular-nums;
+}
+
+.home-plan-price span {
+  color: var(--text-3);
+  font-size: 13px;
+}
+
+.home-plan-desc {
+  min-height: 38px;
+  margin-top: 10px;
+  color: var(--text-2);
+  font-size: 13px;
+  line-height: 1.48;
+}
+
+.home-plan-rows {
+  flex: 1;
+}
+
+.home-plan-rows .home-row {
+  min-height: 40px;
+  padding: 7px 18px;
+}
+
+.home-plan-foot {
+  padding: 14px 18px 16px;
+  border-top: 1px solid var(--border-subtle);
+}
+
+.home-plan-foot .home-pill {
+  width: 100%;
+  height: 38px;
 }
 
 /* ---- FAQ ---- */
@@ -1542,6 +1633,10 @@
   .home-three,
   .home-you {
     grid-template-columns: minmax(0, 1fr);
+  }
+
+  .home-plan-desc {
+    min-height: 0;
   }
 
   .home-phone {

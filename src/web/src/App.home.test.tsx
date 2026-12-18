@@ -206,6 +206,7 @@ describe('the root of Orbit\'s hosted service, signed out', () => {
     expect(hrefOf('Sign in')).toEqual(['/login']);
     expect(hrefOf('Get started')).toEqual(['/login']);
     expect(hrefOf('Start on the web')).toEqual(['/login', '/login']);
+    expect(hrefOf('Pricing')).toEqual(['#pricing', '#pricing']);
     expect(hrefOf('Docs')).toEqual(['/help', '/help']);
     expect(hrefOf('Download')).toEqual(['/download', '/download']);
     expect(hrefOf('Download apps')).toEqual(['/download']);
@@ -313,6 +314,27 @@ describe('the root of Orbit\'s hosted service, signed out', () => {
     // The copy counts them in words ("Nine engines", "and six more"): a tenth engine has to change those too.
     expect(named).toHaveLength(9);
     expect(container.textContent).toContain('Nine engines, chosen per session.');
+  });
+
+  it('shows Free, Pro and Team plans with their limits and links', async () => {
+    await visit('/');
+
+    const pricing = container.querySelector('#pricing');
+    expect(pricing).not.toBeNull();
+    const plans = [...pricing!.querySelectorAll('.home-plan')];
+    expect(plans.map((p) => p.querySelector('.home-plan-head b')?.textContent)).toEqual([
+      'Free',
+      'Pro',
+      'Team',
+    ]);
+    expect(pricing!.textContent).toContain('Pay for cloud hardware, not for agents.');
+    expect(pricing!.textContent).toContain('Own logins · $0 markup');
+    expect(pricing!.textContent).toContain('Team runners, pools & secrets');
+    expect(hrefOf('Start for free')).toEqual(['/login']);
+    expect(hrefOf('Start with Pro')).toEqual(['/login']);
+    expect(hrefOf('Request early access')).toEqual(['/login']);
+    expect(hrefOf('self-hosting guide')).toEqual(['/help']);
+    expect(requests).toEqual([]);
   });
 
   it('draws one view at a time in its window, the one whose tab was pressed', async () => {
