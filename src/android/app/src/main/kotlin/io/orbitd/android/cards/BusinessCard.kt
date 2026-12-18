@@ -67,6 +67,7 @@ fun BusinessCard(card: InteractionCard, fresh: Boolean, result: CardActionState 
     var confirming by remember { mutableStateOf<CardVerb?>(null) }
     // A08-7: the batch review's open task page, by its place in the window; the batch's yes waits on the review it came from.
     var batchPage by rememberSaveable(card.key, card.binding) { mutableStateOf<Int?>(null) }
+    var hooksFileOpen by rememberSaveable(card.key, card.binding) { mutableStateOf(false) }
     // Orbit's own cards in the owner's language: one foot flips the whole card to the agent's words and back.
     var showOriginal by rememberSaveable(card.key) { mutableStateOf(false) }
     // The owner cards outside a session — a coordinator's question, evidence, a criteria change, an owner confirmation — the same
@@ -111,7 +112,7 @@ fun BusinessCard(card: InteractionCard, fresh: Boolean, result: CardActionState 
                     recorded != null -> OwnerForm(recorded.ownerAnswers, false) {}
                     else -> OwnerForm(ownerAnswers, enabled) { answer -> ownerAnswers = ownerAnswers.filterNot { it.key == answer.key } + answer }
                 }, reopen = if (CardVerb.REOPEN_TASK in card.actions && enabled) ({ confirming = CardVerb.REOPEN_TASK }) else null,
-                recorded = recorded != null, asked = card)
+                recorded = recorded != null, asked = card, hooksFileOpen = hooksFileOpen)
         }
         if (recorded == null && (owned != null || OrbitCardTranslation.translated(card))) CardTranslationFoot(showOriginal, { showOriginal = !showOriginal })
         if (card.family == CardFamily.QUESTION && recorded != null) QuestionAnswered(card, recorded)
@@ -189,6 +190,10 @@ fun BusinessCard(card: InteractionCard, fresh: Boolean, result: CardActionState 
         result.response?.takeIf { it.text("code") in setOf("TASK_ALREADY_RUNNING", "TASK_RUN_PIN_CONFLICT", "TASK_RUN_PROVIDER_SWITCH_CONFIRMATION_REQUIRED") }
             ?.text("conflictingSessionId")?.takeIf { it.isNotBlank() }?.let { LinkButton("Open the run", "orbit-session:$it", open) }
         if (result.busy) LinearProgressIndicator(Modifier.fillMaxWidth())
+        if (card.family == CardFamily.AGY_HOOKS_TRUST) {
+            HooksTrustActions(card, enabled, hooksFileOpen, { hooksFileOpen = !hooksFileOpen }, ::send)
+            return@doors
+        }
         // Reopen task is pressed in the review's box (iOS `OwnerConfirmationReviewBarView`), not among the card's buttons.
         val visibleActions = card.actions.filter { it != CardVerb.REOPEN_TASK }
         if (visibleActions.isNotEmpty()) Column(verticalArrangement = Arrangement.spacedBy(10.dp)) {
@@ -288,6 +293,30 @@ private fun <T> jsonSaver(serializer: KSerializer<T>) = Saver<T, String>(
     save = { Wire.json.encodeToString(serializer, it) }, restore = { Wire.json.decodeFromString(serializer, it) })
 
 private enum class ActionWeight { PRIMARY, SECONDARY, DESTRUCTIVE }
+
+@OptIn(ExperimentalMaterial3Api::class)
+@Composable
+private fun HooksTrustActions(card: InteractionCard, enabled: Boolean, fileOpen: Boolean, toggleFile: () -> Unit, send: (CardVerb) -> Unit) {
+    val answerable = enabled && CardVerb.ALLOW in card.actions
+    val bypassUnavailable = card.source.obj("input")?.flag("bypassUnavailable") == true
+    val hint = if (bypassUnavailable) AgyHooksTrust.bypassUnavailable else AgyHooksTrust.useBypassHint
+    Column(verticalArrangement = Arrangement.spacedBy(10.dp)) {
+        if (card.actions.isEmpty()) Text("This turn has ended, so an answer here would reach nobody. If it still matters, say so in a new message.",
+            style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
+        ApprovalActionButton(AnnotatedString(AgyHooksTrust.trust), ActionWeight.PRIMARY, answerable, "${card.key}:ALLOW") { send(CardVerb.ALLOW) }
+        ApprovalActionButton(AnnotatedString(if (fileOpen) AgyHooksTrust.hideFile else AgyHooksTrust.openFile),
+            ActionWeight.SECONDARY, true, "${card.key}:OPEN_FILE", toggleFile)
+        TooltipBox(TooltipDefaults.rememberTooltipPositionProvider(TooltipAnchorPosition.Above),
+            tooltip = { PlainTooltip { Text(hint) } }, state = rememberTooltipState()) {
+            ApprovalActionButton(AnnotatedString(CardVerb.USE_BYPASS.label), ActionWeight.SECONDARY,
+                answerable && CardVerb.USE_BYPASS in card.actions && !bypassUnavailable, "${card.key}:USE_BYPASS") {
+                send(CardVerb.USE_BYPASS)
+            }
+        }
+        if (answerable) Text(AgyHooksTrust.waiting + if (bypassUnavailable) " · $hint" else "",
+            style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
+    }
+}
 
 private fun actionWeight(verb: CardVerb, visibleActions: List<CardVerb>): ActionWeight = when (verb) {
     CardVerb.DENY, CardVerb.WIKI_REJECT, CardVerb.WIKI_REJECT_ENTRY, CardVerb.WIKI_REVERT,
