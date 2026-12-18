@@ -3,7 +3,7 @@ import { test } from 'node:test';
 import { RunStatus } from '@orbit/shared';
 import { RunStatus as SharedRunStatus } from '@orbit/shared';
 import { buildCoordinatorDeliveryContextKey } from '../projects/coordinator-opening';
-import { currentWorkTerminalizationDouble, noSessionRequests } from '../test-support/prisma-transaction-double';
+import { currentWorkTerminalizationDouble, noSessionRequests, renderRawQuery } from '../test-support/prisma-transaction-double';
 import { RunnerApiController } from './runner-api.controller';
 import { turnStateOfWord } from '../sessions/session-turn-state';
 import { wordOfWrite } from '../test-support/session-word';
@@ -50,7 +50,7 @@ function makeController(
   const tx = {
     // No Agent check is waiting on these runs (projects/criterion-check-ended.ts).
     projectCriterionConfirmation: { findMany: async () => [] },
-    $queryRaw: async (sql: TemplateStringsArray) => acceptanceKey && sql.join('').includes('FROM "task"')
+    $queryRaw: async (...args: unknown[]) => acceptanceKey && renderRawQuery(args).text.includes('FROM "task"')
       ? [{ id: taskId, status: 'OPEN', projectId: PROJECT_ID, title: 'Test', ownerId: 'owner',
           completionCriterion: 'EXECUTABLE', acceptanceCommand: 'true', acceptanceExpectedExitCode: 0 }]
       : [{ id: sessionId, leaseOwnerMatches: true }],
