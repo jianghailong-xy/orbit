@@ -125,11 +125,11 @@
   opacity: 0.88;
 }
 
-/* ---- Editorial reading column ---- */
+/* ---- Editorial reading column: shares the 1228px .home-wrap / .privacy-wrap grid ---- */
 .privacy-shell {
   flex: 1;
   width: 100%;
-  max-width: 768px;
+  max-width: 1228px;
   margin: 0 auto;
   padding: 52px 24px 64px;
 }

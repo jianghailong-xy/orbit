@@ -3,6 +3,7 @@ import { test } from 'node:test';
 import type { PrismaService } from '../prisma/prisma.service';
 import { encryptSecret } from '../providers/provider-crypto';
 import { RunnerReleaseFeed } from '../runner-api/runner-release-feed';
+import { renderRawQuery } from '../test-support/prisma-transaction-double';
 import { RunnersService } from './runners.service';
 
 const RUNNER_ORDER = [
@@ -312,9 +313,9 @@ test('listRunners and getRunner omit drainWaiting on an offline runner even if i
     workspace: {
       findMany: async () => [],
     },
-    $queryRaw: async (query: { strings?: readonly string[]; values?: unknown[] }) => {
-      const sql = query?.strings?.join('') ?? '';
-      if (sql.includes('conversation_turn') && Array.isArray(query?.values?.[0])) {
+    $queryRaw: async (...args: unknown[]) => {
+      const query = renderRawQuery(args);
+      if (query.text.includes('conversation_turn') && Array.isArray(query.values[0])) {
         const ids = query.values[0] as string[];
         queriedDrainIds.push(ids);
         return ids.map((runnerId) => ({ runnerId, sessions: 1, messages: 0 }));

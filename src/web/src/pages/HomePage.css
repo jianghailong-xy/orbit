@@ -1458,6 +1458,356 @@
   font-size: 13.5px;
 }
 
+/* ---- Work from anywhere: iPhone, iPad split view, and Android ---- */
+.home-anywhere {
+  display: grid;
+  grid-template-columns: 272px minmax(0, 1fr) 272px;
+  gap: 0 20px;
+  margin-top: 40px;
+}
+
+.home-device-col {
+  display: grid;
+  grid-row: span 2;
+  grid-template-rows: subgrid;
+  min-width: 0;
+}
+
+.home-handset,
+.home-tablet {
+  display: flex;
+  flex-direction: column;
+  flex: 1;
+  border: 1px solid var(--border);
+  background: var(--bg-raised);
+  box-shadow: var(--home-shadow);
+  overflow: hidden;
+  font-size: 12.5px;
+  line-height: 1.45;
+  letter-spacing: -0.006em;
+}
+
+.home-handset--ios {
+  border-radius: 30px;
+}
+
+.home-handset--android {
+  border-radius: 24px;
+}
+
+.home-tablet {
+  border-radius: 22px;
+}
+
+.home-handset-bar,
+.home-tablet-bar {
+  position: relative;
+  display: flex;
+  flex: none;
+  align-items: center;
+  justify-content: space-between;
+  padding: 11px 20px 6px;
+  font-size: 11.5px;
+  font-weight: 600;
+}
+
+.home-tablet-bar {
+  padding: 8px 18px 6px;
+}
+
+.home-handset-net {
+  color: var(--text-3);
+  font-size: 11px;
+  font-weight: 500;
+}
+
+.home-island {
+  position: absolute;
+  left: 50%;
+  transform: translateX(-50%);
+  width: 52px;
+  height: 13px;
+  border: 1px solid var(--border-subtle);
+  border-radius: 999px;
+  background: var(--bg-sunken);
+}
+
+.home-punch {
+  position: absolute;
+  left: 50%;
+  transform: translateX(-50%);
+  width: 9px;
+  height: 9px;
+  border: 1px solid var(--border-subtle);
+  border-radius: 50%;
+  background: var(--bg-sunken);
+}
+
+.home-multitask {
+  position: absolute;
+  left: 50%;
+  transform: translateX(-50%);
+  width: 20px;
+  height: 4px;
+  border-radius: 999px;
+  background: var(--border);
+}
+
+.home-mhead {
+  display: flex;
+  flex: none;
+  align-items: center;
+  gap: 6px;
+  height: 38px;
+  padding: 0 14px;
+  border-bottom: 1px solid var(--border-subtle);
+  white-space: nowrap;
+}
+
+.home-mhead b {
+  min-width: 0;
+  overflow: hidden;
+  font-size: 12.5px;
+  font-weight: 600;
+  text-overflow: ellipsis;
+}
+
+.home-mhead-right {
+  margin-left: auto;
+}
+
+.home-mbody {
+  display: flex;
+  flex-direction: column;
+  flex: 1;
+  min-height: 0;
+  padding: 12px 14px;
+}
+
+.home-me--mobile {
+  margin-left: 16px;
+  padding: 8px 10px;
+  font-size: 12px;
+}
+
+.home-mattach {
+  display: block;
+  width: fit-content;
+  margin-bottom: 5px;
+  padding: 1px 6px;
+  border-radius: 4px;
+  background: var(--bg-raised);
+  color: var(--text-2);
+  font: 500 10.5px/1.4 var(--font-mono, ui-monospace, SFMono-Regular, Menlo, monospace);
+  letter-spacing: 0;
+}
+
+.home-mbody .home-work {
+  margin: 10px 0 4px;
+}
+
+.home-mbody .home-work--top {
+  margin-top: 0;
+}
+
+.home-mbody .home-step {
+  margin-top: 6px;
+  font-size: 11.5px;
+}
+
+.home-msay {
+  margin-top: 10px;
+  color: var(--text-1);
+}
+
+.home-msay:has(+ .home-mtray) {
+  margin-bottom: 12px;
+}
+
+.home-msay--top {
+  margin-top: 4px;
+}
+
+.home-mcomposer {
+  flex: none;
+  margin: auto 12px 12px;
+  padding: 8px 10px;
+  border: 1px solid var(--border);
+  border-radius: 12px;
+  background: var(--bg-raised);
+  color: var(--text-4);
+  font-size: 12px;
+}
+
+.home-mcomposer-row {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  margin-top: 8px;
+  color: var(--text-2);
+  font-size: 11.5px;
+}
+
+.home-mcomposer .home-send {
+  width: 22px;
+  height: 22px;
+  font-size: 10px;
+}
+
+/* iPad two-column split view */
+.home-tablet-split {
+  display: grid;
+  grid-template-columns: 188px minmax(0, 1fr);
+  flex: 1;
+  min-height: 0;
+  border-top: 1px solid var(--border-subtle);
+}
+
+.home-tablet-list {
+  display: flex;
+  flex-direction: column;
+  min-width: 0;
+  background: var(--bg-sunken);
+  border-right: 1px solid var(--border-subtle);
+}
+
+.home-tablet-rows {
+  flex: 1;
+  padding: 6px;
+}
+
+.home-tablet-row {
+  display: flex;
+  align-items: flex-start;
+  gap: 8px;
+  padding: 7px 8px;
+  border-radius: 7px;
+}
+
+.home-tablet-row .home-dot {
+  margin-top: 5px;
+}
+
+.home-tablet-row div {
+  min-width: 0;
+}
+
+.home-tablet-row b {
+  display: block;
+  overflow: hidden;
+  font-size: 12px;
+  font-weight: 500;
+  white-space: nowrap;
+  text-overflow: ellipsis;
+}
+
+.home-tablet-row span {
+  display: block;
+  overflow: hidden;
+  font-size: 11px;
+  white-space: nowrap;
+  text-overflow: ellipsis;
+}
+
+.home-tablet-foot {
+  display: flex;
+  align-items: center;
+  gap: 7px;
+  height: 34px;
+  padding: 0 12px;
+  border-top: 1px solid var(--border-subtle);
+  color: var(--text-3);
+  font-size: 11.5px;
+}
+
+.home-tablet-detail {
+  display: flex;
+  flex-direction: column;
+  min-width: 0;
+}
+
+.home-mfile {
+  display: flex;
+  align-items: center;
+  gap: 7px;
+  margin-top: 10px;
+  padding: 6px 10px;
+  border: 1px solid var(--border-subtle);
+  border-radius: 8px;
+  background: var(--bg-sunken);
+  font-size: 12px;
+}
+
+.home-mfile b {
+  min-width: 0;
+  overflow: hidden;
+  font-weight: 500;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+.home-tablet-detail .home-card {
+  margin-top: 10px;
+  font-size: 12.5px;
+}
+
+.home-tablet-detail .home-card-title {
+  padding: 6px 10px;
+  font-size: 11.5px;
+}
+
+.home-tablet-detail .home-card-body {
+  padding: 8px 10px 10px;
+}
+
+/* Android queued / steer pending tray above composer */
+.home-mtray {
+  margin-top: auto;
+  padding: 8px 10px;
+  border: 1px solid var(--border);
+  border-radius: 10px;
+  background: var(--bg-sunken);
+  font-size: 11.5px;
+}
+
+.home-mtray-top {
+  display: flex;
+  align-items: center;
+  gap: 6px;
+  color: var(--text-2);
+  font-size: 11px;
+  font-weight: 500;
+}
+
+.home-mtray-act {
+  margin-left: auto;
+  padding: 1px 7px;
+  border: 1px solid var(--brand-border);
+  border-radius: 999px;
+  background: var(--brand-tint);
+  color: var(--brand);
+  font-size: 10.5px;
+  font-weight: 500;
+}
+
+.home-mtray p {
+  margin-top: 4px;
+  color: var(--text-1);
+}
+
+.home-note-mark {
+  display: inline-flex;
+  margin-right: 5px;
+  font-size: 13px;
+  vertical-align: -1px;
+}
+
+.home-note-mark.home-cta-mark--apple {
+  width: 13px;
+  height: 13px;
+  transform: none;
+}
+
 /* ---- Pricing ---- */
 .home-plans {
   align-items: stretch;
@@ -1624,6 +1974,24 @@
 
   .home-side {
     display: none;
+  }
+}
+
+@media (max-width: 1140px) {
+  .home-anywhere {
+    grid-template-columns: repeat(2, minmax(0, 1fr));
+    gap: 24px 20px;
+  }
+
+  .home-device-col {
+    display: flex;
+    flex-direction: column;
+    grid-row: auto;
+  }
+
+  .home-device-col--tablet {
+    grid-column: 1 / -1;
+    order: -1;
   }
 }
 
@@ -1815,8 +2183,19 @@
   }
 
   .home-points,
+  .home-anywhere,
+  .home-tablet-split,
   .home-faq {
     grid-template-columns: minmax(0, 1fr);
+  }
+
+  .home-device-col--tablet {
+    order: 0;
+  }
+
+  .home-tablet-list {
+    border-right: 0;
+    border-bottom: 1px solid var(--border-subtle);
   }
 
   .home-close {
