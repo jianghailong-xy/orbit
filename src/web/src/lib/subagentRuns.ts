@@ -1,4 +1,4 @@
-import { delegateEndReceipt, delegateLaunchReceipt, toolResultText, type SubagentRunView, type SubagentSlotWait } from '@orbit/shared';
+import { AGY_HOOKS_TRUST_TOOL_NAME, agyHooksShortPath, delegateEndReceipt, delegateLaunchReceipt, toolResultText, type SubagentRunView, type SubagentSlotWait } from '@orbit/shared';
 import { useEffect, useMemo, useState } from 'react';
 import { getSessionSubagents } from '../api';
 import type { RunEvent } from '../components/Transcript';
@@ -374,6 +374,7 @@ export function approvalAction(toolName: string, input: unknown): string {
   const i = (input ?? {}) as Record<string, unknown>;
   const path = [i.file_path, i.notebook_path, i.path].find((v): v is string => typeof v === 'string' && v !== '');
   if (typeof i.command === 'string' && i.command.trim()) return `Run ${i.command.trim().split('\n')[0]}`;
+  if (path && toolName === AGY_HOOKS_TRUST_TOOL_NAME) return `Trust ${agyHooksShortPath(path)}`;
   if (path) return `${toolName} ${path.split('/').pop()}`;
   return toolName;
 }

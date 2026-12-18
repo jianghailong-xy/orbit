@@ -80,6 +80,7 @@ describe('a SubAgent card finds its delegate call', () => {
   it('names the action in a few words', () => {
     expect(approvalAction('Bash', { command: 'go test ./quota/...' })).toBe('Run go test ./quota/...');
     expect(approvalAction('Edit', { file_path: '/repo/src/a/poller.ts' })).toBe('Edit poller.ts');
+    expect(approvalAction('orbit_agy_hooks_trust', { path: '/srv/app/.agents/hooks.json' })).toBe('Trust .agents/hooks.json');
     expect(approvalAction('WebFetch', { url: 'https://example.com' })).toBe('WebFetch');
   });
 });
