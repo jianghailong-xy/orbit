@@ -17,7 +17,6 @@ public enum KeyFix {
     public static let testing = "Testing the connection…"
     /// A key that is off (board ⑤): tested with the key it holds, and turned on only if that passes.
     public static let testAndEnable = "Test and enable"
-    public static func enabled(_ label: String) -> String { "\(label) is on" }
 
     // The New Session that already holds a draft (board ④): the message waits above the composer.
     public static func ready(_ label: String) -> String { "A message to fix “\(label)” is ready." }

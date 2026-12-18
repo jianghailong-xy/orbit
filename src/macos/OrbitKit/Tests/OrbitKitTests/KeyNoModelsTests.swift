@@ -108,6 +108,14 @@ final class KeyNoModelsTests: XCTestCase {
                        EnginePick(engine: "claude", provider: "deepseek"))
     }
 
+    /// The new-machine card's Use an API Key lands on a key a session can start on, never on this one.
+    func testUseAnApiKeyPassesOverIt() throws {
+        let engines = SessionProviderChoices.engines(sources: sources([empty, deepseek]))
+        XCTAssertEqual(MachineSetup.firstKey(in: engines, preferring: "claude"),
+                       EnginePick(engine: "claude", provider: "deepseek"))
+        XCTAssertNil(MachineSetup.firstKey(in: SessionProviderChoices.engines(sources: sources([empty])), preferring: "claude"))
+    }
+
     func testTheWordsAreTheBoards() {
         XCTAssertEqual(KeyNoModels.composerNote("My endpoint"),
                        "“My endpoint” has no models configured, so a session can't start on it.")
