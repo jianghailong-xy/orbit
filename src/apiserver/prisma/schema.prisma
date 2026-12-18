@@ -2489,6 +2489,8 @@ model Session {
   // (migration 1201, CHECK session_last_turn_outcome_chk). Backfilled from status and endReason (1202); null
   // when no turn has settled since, or when the old row could not say.
   lastTurnOutcome      String?   @map("last_turn_outcome")
+  /// True while the latest turn ended without an acceptance verdict because of its environment.
+  checkUnavailable     Boolean   @default(false) @map("check_unavailable")
   // Denormalized preview: the text of the most recent `assistant` RunEvent, written on
   // event ingestion. Lets the session list show a last-reply line without querying the
   // (high-volume, append-only) run_event table per row. null until the first reply.
@@ -6534,7 +6536,7 @@ model TaskDispatchEpoch {
 /// from a transcript or from a shell's output: progress is what a reporter states.
 model TaskAcceptanceRound {
   /// One EXECUTABLE acceptance round, recorded by POST /runner/sessions/:id/turn-complete outside the exit-code
-  /// comparison (migration 1672, tasks/task-acceptance-round.ts). A record of what ran: nothing derives state from it.
+  /// comparison (migration 1672, tasks/task-acceptance-round.ts). The retry sweep consumes retryAt under the session lock.
   id               String           @id @default(uuid(7)) @db.Uuid
   ownerId          String           @map("owner_id") @db.Uuid
   taskId           String           @map("task_id") @db.Uuid
@@ -6542,6 +6544,13 @@ model TaskAcceptanceRound {
   sessionId        String           @map("session_id") @db.Uuid
   turnId           String           @unique @map("turn_id") @db.Uuid
   turn             ConversationTurn @relation(fields: [sessionId, turnId], references: [sessionId, id], onDelete: Cascade, map: "task_acceptance_round_turn_fkey")
+  /// End reason and elapsed wall time are absent on legacy reports. Keep the runner id even after retirement.
+  endReason        String?          @map("end_reason")
+  durationMs       Int?             @map("duration_ms")
+  runnerId         String?          @map("runner_id") @db.Uuid
+  /// A pending shell-only retry, consumed when queued. Otherwise one round per task can need attention.
+  retryAt          DateTime?        @map("retry_at") @db.Timestamptz(3)
+  needsAction      Boolean          @default(false) @map("needs_action")
   /// Null when the runner reported no exit code.
   exitCode         Int?             @map("exit_code")
   /// The code the turn was queued to expect (its client_turn_id).

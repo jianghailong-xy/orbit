@@ -51,6 +51,7 @@ const CONTROLLER_FILES = [
   // TASK_FAILED cell names (§4.7), so the controllers that dispatch the matrix's owner routes are
   // part of what the route census has to see.
   'tasks/tasks.controller.ts',
+  'tasks/task-rerun-check.controller.ts',
   // The landing session's two doors (OPEN_LANDING, §2.9 LS1): the coordinator's `session_get`
   // answers on the runner route, and the owner's own route is their session page.
   'sessions/sessions.controller.ts',
@@ -77,6 +78,7 @@ function routeMetadata(source: string): string[] {
     .map((match) => match[1]);
   const methods = [...source.matchAll(/@(Post|Get|Patch|Delete)\(\s*['"]([^'"]*)['"]\s*\)/g)]
     .map((match) => match[2]);
+  if (/@Post\(\)/.test(source)) methods.push('');
   return prefixes.flatMap((prefix) => methods.map((method) => `${prefix}/${method}`));
 }
 
@@ -200,6 +202,7 @@ const FIX_JOB_ID = '0198f0e2-1c4a-7b31-9a5e-0d2f3c4b5a73';
 function aboutATask(todoType: string, sourceJob?: string): boolean {
   if (sourceJob === 'OBSERVE_LANDING' || sourceJob === 'LINE_SYNC') return false;
   return todoType.startsWith('INTEGRATION_') || todoType === 'TASK_FAILED' || todoType === 'DELIVERY_REVIEW'
+    || todoType === 'CHECK_UNAVAILABLE'
     || todoType === 'LANDING_UNOBSERVED' || todoType === 'LANDED_WITHOUT_CONFIRMATION';
 }
 
@@ -257,6 +260,14 @@ function tableToolNames(): string[] {
   ];
   return [...new Set(doors.filter((door) => door.implemented && door.mcp).map((door) => door.mcp!))];
 }
+
+test('an unavailable check offers rerunning just the check and editing its declaration', () => {
+  for (const assignee of OPEN_ITEM_DOOR_ASSIGNEES) {
+    const row = { kind: 'CHECK_UNAVAILABLE', assignee, taskId: 'task' } as const;
+    assert.deepEqual(openItemActionsFromDoors(row), ['RERUN_CHECK', 'EDIT_CHECK']);
+    assert.equal(primaryAction(row), 'RERUN_CHECK');
+  }
+});
 
 test('no conflict cell holds the rerun its own decision refuses, and none projects RETRY', () => {
   // The integration kinds only: a TASK_FAILED cell's failureClass is a sentinel, and its RETRY is

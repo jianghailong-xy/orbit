@@ -1,28 +1,6 @@
 /**
- * EXECUTABLE end to end: one exit-code comparison, DONE or FAILED, and nothing written down.
- *
- * This file has been the record of three decisions in a row. It asserted the comparison; then
- * 0227/0228 removed it and it asserted that a completed acceptance turn moved nothing; and on
- * 2026-09-03 the account owner asked for the comparison back — "根据 exit code 来简单判断，不需要
- * 实际记录数据" — which is what it asserts now. The middle state is gone, not softened: a suite
- * that still said "a matching exit code derives nothing" would be describing a control plane
- * nobody is running.
- *
- * What is driven here is the real runner path — `turnComplete`, `dequeueTurn`, `turnComplete` —
- * against a real PostgreSQL transaction with 0193's DONE fence installed, because the fence is
- * the half of this that a unit test cannot reach.
- *
- * The three claims:
- *
- *   * 0177's `acceptance_command` / `acceptance_expected_exit_code` pair is still writable,
- *     readable, editable, clearable, and still enforced as a pair by its CHECK;
- *   * a matching exit code derives DONE and a mismatching one derives FAILED, in both cases
- *     WITHOUT the needs-human signal and WITHOUT a single row recording the code or the output;
- *   * a turn that produces no exit code at all still reaches the needs-human signal, which is
- *     what that signal is now for.
- *
- * Destructive: it truncates. COORDINATOR_PG_URL must name the disposable database accepted by the
- * coordinator PG safety guard, with all migrations (including 0177 and 0230) applied.
+ * EXECUTABLE end to end through turnComplete and dequeueTurn. Only a real mismatch fails.
+ * Destructive: COORDINATOR_PG_URL must name the disposable database accepted by the safety guard.
  */
 
 import assert from 'node:assert/strict';
@@ -48,6 +26,9 @@ import { QueueService } from '../queue/queue.service';
 import { RealtimeService } from '../realtime/realtime.service';
 import { RunnerApiController } from '../runner-api/runner-api.controller';
 import { EXECUTABLE_ACCEPTANCE_UNAVAILABLE_SIGNAL_CODE } from './reclaim-stalled-task';
+import { queueDueAcceptanceRetries } from './acceptance-retry';
+import { SessionsService } from '../sessions/sessions.service';
+import { TaskRerunCheckService } from './task-rerun-check.service';
 import { TasksService } from './tasks.service';
 import '../test-support/dequeue-under-lease';
 import { wordOf } from '../test-support/session-word';
@@ -310,7 +291,7 @@ suite('the declaration is stored, editable, clearable and still enforced as a pa
   assert.deepEqual(relations.rows, []);
 });
 
-suite('a matching exit code derives DONE, and records nothing', async (t) => {
+suite('a matching exit code derives DONE and records one round', async (t) => {
   assertCoordinatorPgUrlIsIsolated(URL);
   const sql = new Client({ connectionString: URL });
   await sql.connect();
@@ -443,7 +424,7 @@ suite('a matching acceptance exit code files earlier released failed runs', asyn
   await assertFailedRunFiled(db, failed);
 });
 
-suite('a different exit code derives FAILED, and records nothing either', async (t) => {
+suite('a different exit code from a legacy runner derives FAILED', async (t) => {
   assertCoordinatorPgUrlIsIsolated(URL);
   const sql = new Client({ connectionString: URL });
   await sql.connect();
@@ -525,8 +506,7 @@ suite('the DONE fence is what the derived status passes through, and it still re
 
     // 0193's trigger is a BEFORE UPDATE on `task` and 0228 left EXECUTABLE with no lane through
     // it, so the restored comparison would have been rolled back one statement after it ran.
-    // 0230 adds the lane. What it can check is the declaration — the only durable fact an
-    // EXECUTABLE task has once nothing is recorded — so this pins both directions of that.
+    // 0230 checks the declaration. The acceptance round is written after the guarded status change.
     const f = await fixture(db, 'fence', { command: 'true', expectedExitCode: 0 });
     await sql.query(`UPDATE "task" SET "status" = 'DONE' WHERE "id" = $1::uuid`, [f.taskId]);
     assert.equal((await db.task.findUniqueOrThrow({ where: { id: f.taskId } })).status,
@@ -688,4 +668,110 @@ suite('a task with no command keeps the pre-T10 turn-complete behaviour', async 
     0,
   );
   assert.equal((await db.task.findUniqueOrThrow({ where: { id: f.taskId } })).status, TaskStatus.OPEN);
+});
+
+suite('environment endings leave the task pending and retry only the check', async (t) => {
+  assertCoordinatorPgUrlIsIsolated(URL);
+  const sql = new Client({ connectionString: URL });
+  await sql.connect();
+  const db = prismaClientFor(URL!);
+  t.after(async () => {
+    await db.$disconnect();
+    await sql.end();
+  });
+  await empty(sql);
+  const api = controller(db);
+  const silent = new Proxy({}, { get: (_, key) => key === 'then' ? undefined : () => undefined });
+  const sessions = new SessionsService(db as never, silent as never, silent as never);
+  const sweep = (now: Date) => queueDueAcceptanceRetries(db as never, sessions, {
+    warn: (message: string) => assert.fail(message),
+  }, now);
+
+  for (const reason of ['killed_memory', 'killed_signal', 'start_failed', 'budget', 'tool_missing'] as const) {
+    await t.test(reason, async () => {
+      const project = reason !== 'tool_missing';
+      const f = await fixture(db, reason, { command: 'true', expectedExitCode: 0 }, project);
+      await finishMessage(api, f);
+      const delays = reason === 'budget' || reason === 'tool_missing' ? [] : [30_000, 120_000, 300_000];
+      const where = { taskId: f.taskId };
+      for (let i = 0; i <= delays.length; i++) {
+        const { turnId } = await dequeueAcceptance(api, f);
+        const request = {
+          turnId, status: RunStatus.SUCCEEDED, acceptanceEndReason: reason, acceptanceDurationMs: 1234,
+          shellExitCode: reason === 'tool_missing' ? 127 : reason === 'killed_memory' ? 137 : -1,
+        };
+        const report = () => api.turnComplete({ id: f.runnerId }, f.sessionId, request);
+        assert.equal((await report()).status, RunStatus.AWAITING_INPUT);
+        await report();
+        assert.equal(await db.taskAcceptanceRound.count({ where }), i + 1);
+        const round = await db.taskAcceptanceRound.findUniqueOrThrow({ where: { turnId } });
+        assert.equal(round.endReason, reason);
+        assert.equal(round.durationMs, 1234);
+        assert.equal(round.runnerId, f.runnerId);
+        const run = await db.session.findUniqueOrThrow({ where: { id: f.sessionId } });
+        assert.equal(wordOf(run), RunStatus.AWAITING_INPUT);
+        assert.equal(run.lastTurnOutcome, 'ANSWERED');
+        assert.equal(run.checkUnavailable, true);
+        assert.equal(run.error, null);
+        assert.equal((await db.task.findUniqueOrThrow({ where: { id: f.taskId } })).status, TaskStatus.OPEN);
+        if (i === delays.length) {
+          assert.equal(round.retryAt, null);
+          assert.equal(round.needsAction, true);
+          break;
+        }
+        assert.equal(await db.projectOpenItem.count({ where }), 0);
+        assert.equal(await db.taskComment.count({ where }), 0);
+        assert.ok(round.retryAt);
+        assert.equal(round.retryAt.getTime() - round.finishedAt.getTime(), delays[i]);
+        assert.equal(await sweep(new Date(round.retryAt.getTime() - 1)), 0);
+        const races = await Promise.all([sweep(round.retryAt), sweep(round.retryAt)]);
+        assert.equal(races[0] + races[1], 1);
+        assert.equal(await db.conversationTurn.count({ where: { sessionId: f.sessionId, status: 'PENDING' } }), 1);
+        // Simulate the runner claiming this parked session before it fetches its next turn.
+        assert.equal((await db.session.updateMany({
+          where: { id: f.sessionId, turnState: 'QUEUED' }, data: { turnState: 'IN_FLIGHT' },
+        })).count, 1);
+      }
+      const comments = await db.taskComment.findMany({ where });
+      assert.equal(comments.length, 1);
+      assert.match(comments[0].body, /The check could not run/);
+      const items = await db.projectOpenItem.findMany({ where: { ...where, state: 'OPEN' } });
+      assert.equal(items.length, project ? 1 : 0);
+      if (project) {
+        assert.equal(items[0].kind, 'CHECK_UNAVAILABLE');
+        assert.equal(items[0].assignee, 'COORDINATOR');
+        assert.match(items[0].title, /The check could not run/);
+      }
+      assert.equal(await db.conversationTurn.count({ where: { sessionId: f.sessionId, kind: 'message' } }), 1);
+      await db.runner.update({ where: { id: f.runnerId }, data: { lastHeartbeatAt: new Date() } });
+      const rerun = new TaskRerunCheckService(db as never, sessions, silent as never);
+      const receipt = await rerun.rerun(f.ownerId, f.taskId);
+      assert.equal((await rerun.rerun(f.ownerId, f.taskId)).turnId, receipt.turnId);
+      assert.equal(await db.projectOpenItem.count({ where: { ...where, state: 'OPEN' } }), 0);
+      assert.equal(await db.taskAcceptanceRound.count({ where: { ...where, needsAction: true } }), 0);
+      await db.session.update({ where: { id: f.sessionId }, data: { turnState: 'IN_FLIGHT' } });
+      const retry = await dequeueAcceptance(api, f);
+      await api.turnComplete({ id: f.runnerId }, f.sessionId, {
+        turnId: retry.turnId, status: RunStatus.SUCCEEDED, acceptanceEndReason: 'exited', shellExitCode: 0,
+      });
+      assert.equal((await db.task.findUniqueOrThrow({ where: { id: f.taskId } })).status, TaskStatus.DONE);
+      assert.equal((await db.session.findUniqueOrThrow({ where: { id: f.sessionId } })).checkUnavailable, false);
+    });
+  }
+
+  for (const [code, reason] of [[1, 'exited'], [137, undefined], [-1, undefined]] as const) {
+    await t.test(`exit ${code}, ${reason ?? 'legacy'} fails immediately`, async () => {
+      const f = await fixture(db, `exit-${code}`, { command: 'true', expectedExitCode: 0 });
+      await finishMessage(api, f);
+      const { turnId } = await dequeueAcceptance(api, f);
+      const result = await api.turnComplete({ id: f.runnerId }, f.sessionId, {
+        turnId, status: RunStatus.SUCCEEDED, acceptanceEndReason: reason, shellExitCode: code,
+      });
+      assert.equal(result.status, RunStatus.FAILED);
+      assert.equal((await db.task.findUniqueOrThrow({ where: { id: f.taskId } })).status, TaskStatus.FAILED);
+      const round = await db.taskAcceptanceRound.findUniqueOrThrow({ where: { turnId } });
+      assert.equal(round.endReason, reason ?? null);
+      assert.equal(round.retryAt, null);
+    });
+  }
 });

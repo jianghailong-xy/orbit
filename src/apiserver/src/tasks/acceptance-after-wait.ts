@@ -6,6 +6,7 @@ import { ControlPlaneLeader } from '../realtime/control-plane-leader';
 import { hasPendingWakeSource } from '../sessions/session-request';
 import { isParked, TURN_STATE_SELECT } from '../sessions/session-turn-state';
 import { SessionNotSendable, SessionsService } from '../sessions/sessions.service';
+import { queueDueAcceptanceRetries } from './acceptance-retry';
 import { TASK_ACCEPTANCE_CLIENT_TURN_PREFIX } from './executable-acceptance-round';
 
 /**
@@ -143,6 +144,8 @@ const SWEEP_LOOKBACK_DAYS = 7;
 export class AcceptanceAfterWaitSweep implements OnModuleInit, OnModuleDestroy {
   private readonly logger = new Logger('AcceptanceAfterWait');
   private timer?: ReturnType<typeof setInterval>;
+  private retryTimer?: ReturnType<typeof setInterval>;
+  private retrying = false;
 
   constructor(
     private readonly prisma: PrismaService,
@@ -154,10 +157,20 @@ export class AcceptanceAfterWaitSweep implements OnModuleInit, OnModuleDestroy {
   onModuleInit(): void {
     this.timer = setInterval(() => void this.tick(), SWEEP_INTERVAL_MS);
     this.timer.unref();
+    // The indexed due queue needs a finer clock than the last-wait scan.
+    this.retryTimer = setInterval(() => {
+      if (this.retrying || (this.leader && !this.leader.leads())) return;
+      this.retrying = true;
+      void queueDueAcceptanceRetries(this.prisma, this.sessions, this.logger)
+        .catch((error) => this.logger.error(`Acceptance retry sweep failed: ${String(error)}`))
+        .finally(() => { this.retrying = false; });
+    }, 1_000);
+    this.retryTimer.unref();
   }
 
   onModuleDestroy(): void {
     if (this.timer) clearInterval(this.timer);
+    if (this.retryTimer) clearInterval(this.retryTimer);
   }
 
   /** Never rejects. */

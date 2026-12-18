@@ -3998,10 +3998,11 @@ export class ProjectOpenItemService {
                "updated_at" = now()
           FROM "task" t
          WHERE i."task_id" = t."id"
-           AND i."kind" = 'TASK_FAILED'
+           AND i."kind" IN ('TASK_FAILED', 'CHECK_UNAVAILABLE')
            AND i."state" = 'OPEN'
            AND t."id" IN (${Prisma.join(ids.map((id) => Prisma.sql`${id}::uuid`))})
            AND (t."status" IN ('DONE', 'CANCELLED')
+                OR (i."kind" = 'CHECK_UNAVAILABLE' AND (t."status" = 'FAILED' OR t."completion_criterion" <> 'EXECUTABLE'))
                 OR t."superseded_by_task_id" IS NOT NULL
                 OR EXISTS (
                   SELECT 1 FROM "session" s
@@ -5039,6 +5040,7 @@ function detailLine(kind: string, payload: unknown): string {
   if (kind === 'INTEGRATION_ERROR' && outdatedRunner) {
     return `Runner ${outdatedRunner} is out of date: update it, then run this check again.`;
   }
+  if (kind === 'CHECK_UNAVAILABLE') return (payload as { message?: string })?.message ?? '';
   if (kind !== 'TASK_FAILED') return '';
   const failure = (payload ?? {}) as {
     how?: string;
