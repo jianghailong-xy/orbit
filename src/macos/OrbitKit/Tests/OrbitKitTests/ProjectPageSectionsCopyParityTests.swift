@@ -308,7 +308,7 @@ final class ProjectPageSectionsCopyParityTests: XCTestCase {
         // The native rows follow the same order.
         let rows = ProjectPageListLogic.rows
         let native: [ProjectPageListRow] = [.goal, .overview, .coordinator, .openItems, .blockers, .crossings,
-                                            .criteria, .graph, .runQueue, .details, .integrationLine,
+                                            .graph, .criteria, .runQueue, .details, .integrationLine,
                                             .runSettings, .instructions, .tasks]
         let indices = try native.map { try XCTUnwrap(rows.firstIndex(of: $0), "no \($0) row") }
         XCTAssertEqual(indices, indices.sorted())
