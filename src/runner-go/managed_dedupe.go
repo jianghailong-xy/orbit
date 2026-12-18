@@ -41,11 +41,18 @@ const (
 	// How long the next pass waits after one stopped at its budget, or one not started for want of space: long enough
 	// that the runner can sleep in between, rather than every idle beat starting a pass that holds sleep off again.
 	homeDedupeRecheckDelay = time.Hour
+	// Passes stopped at their budget one after another wait twice as long each time, up to this many doublings
+	// (16 h): on a volume whose walk alone outlasts the budget, every such pass is work for nothing.
+	homeDedupeRecheckDoublings = 4
 	// Free space a pass needs beyond the data volume's reserve (managed_disk_reserve.go): the hashfile grows on the
 	// volume it reads, to hundreds of MB on a volume of millions of files, and sharing blocks needs metadata space.
+	// Short of it, no pass starts and the hashfile is removed, to give its space back.
 	homeDedupeFreeHeadroom = 2 << 30
 	// How often a running pass checks for work, rather than waiting for the next heartbeat (heartbeatInterval).
 	homeDedupeWatchInterval = 2 * time.Second
+	// How often the volume's free space is checked while no pass runs, whether or not one is due: a volume short of
+	// space gives the hashfile's back within this, not only when the next pass would have started.
+	homeDedupeSpaceCheckInterval = 5 * time.Minute
 )
 
 // homeDedupe schedules the passes over one volume.
@@ -55,9 +62,12 @@ type homeDedupe struct {
 	root string
 	// hashfile is duperemove's record of what it has read; it lives under root and is left out of the scan.
 	hashfile string
-	// run runs one pass to the end, or until ctx ends, and returns what it shared, as duperemove says it.
-	run func(ctx context.Context, root, hashfile string) (shared string, err error)
-	// free reads the volume's free and total bytes; ok false when it cannot. nil: no check.
+	// run runs one pass to the end, or until ctx ends, and returns duperemove's net change in shared extents: its own
+	// figure, which counts every copy and can include what earlier passes shared.
+	run func(ctx context.Context, root, hashfile string) (reported string, err error)
+	// free reads the volume's free and total bytes; ok false when it cannot. nil: no check. It is the volume's own
+	// statfs, not the storage budget the admission hold judges by (measureDataVolumeHold): a managed runner's volume is
+	// its own XFS filesystem, where the two are the same.
 	free func() (free, total uint64, ok bool)
 	// budget and watchEvery are homeDedupeBudget and homeDedupeWatchInterval, apart from in tests.
 	budget, watchEvery time.Duration
@@ -69,9 +79,16 @@ type homeDedupe struct {
 	dirty      bool
 	idleSince  time.Time
 	retryAfter time.Time
-	// lowSpace: the last check found too little free space; said once, until there is enough again.
+	// lowSpace: the last check found too little free space for a pass; said once, until there is enough again.
 	lowSpace bool
-	cancel   context.CancelFunc
+	// spaceCheckAfter is when free space is next checked while no pass runs.
+	spaceCheckAfter time.Time
+	// regrow is the size of a hashfile removed for space: the next pass rebuilds it, so it starts only with that much
+	// more free, rather than refilling the space the removal gave back and having it removed again. 0 once a pass starts.
+	regrow uint64
+	// budgetStops counts the passes in a row stopped at their budget, for the wait before the next.
+	budgetStops int
+	cancel      context.CancelFunc
 	// pass is the running pass's number; 0 when none runs.
 	pass, passes int
 }
@@ -125,6 +142,9 @@ func (d *homeDedupe) tick(idle bool) {
 	d.mu.Lock()
 	defer d.mu.Unlock()
 	now := d.now()
+	if d.pass == 0 && !now.Before(d.spaceCheckAfter) {
+		d.checkSpace(now)
+	}
 	if !idle {
 		d.dirty = true
 		d.idleSince = time.Time{}
@@ -140,30 +160,82 @@ func (d *homeDedupe) tick(idle bool) {
 	if d.pass != 0 || !d.dirty || now.Before(d.retryAfter) || now.Sub(d.idleSince) < homeDedupeIdleDelay {
 		return
 	}
-	if d.free != nil {
-		if free, total, ok := d.free(); ok && free < dataVolumeReserve(total)+homeDedupeFreeHeadroom {
-			d.retryAfter = now.Add(homeDedupeRecheckDelay)
-			if !d.lowSpace {
-				d.lowSpace = true
-				logln(fmt.Sprintf("dedupe: no pass: %s free on the volume, under the %s a pass needs; checked again every %s",
-					sizeText(free), sizeText(dataVolumeReserve(total)+homeDedupeFreeHeadroom), homeDedupeRecheckDelay))
-			}
-			return
-		}
-		d.lowSpace = false
+	// A fresh reading for the pass about to start, and the free space its log measures the pass against.
+	freeBefore, measured, room := d.checkSpace(now)
+	if !room {
+		return
 	}
+	d.regrow = 0
 	d.passes++
 	pass := d.passes
 	ctx, cancel := context.WithTimeout(context.Background(), d.budget)
 	d.pass, d.cancel, d.dirty = pass, cancel, false
 	if d.busy != nil && d.watchEvery > 0 {
-		go watchForWork(ctx, cancel, d.busy, d.watchEvery)
+		go d.watchForWork(ctx, cancel, d.busy, d.watchEvery)
 	}
-	go d.finish(ctx, cancel, pass, now)
+	go d.finish(ctx, cancel, pass, now, freeBefore, measured)
+}
+
+// checkSpace reads the volume's free space while no pass runs, and says whether a pass has room to start. Short of
+// the reserve and homeDedupeFreeHeadroom, the hashfile is removed: it is space on the very volume that is short of it
+// (815 MB on a production runner at its reserve), and the next pass, once there is room, hashes the volume afresh.
+// No pass runs, so no duperemove has it open: d.pass clears only after the process is reaped. No reading is room.
+func (d *homeDedupe) checkSpace(now time.Time) (free uint64, measured, room bool) {
+	d.spaceCheckAfter = now.Add(homeDedupeSpaceCheckInterval)
+	if d.free == nil {
+		return 0, false, true
+	}
+	free, total, ok := d.free()
+	if !ok {
+		return 0, false, true
+	}
+	need := dataVolumeReserve(total) + homeDedupeFreeHeadroom
+	removed := ""
+	if free < need {
+		if size, err := removeHashfile(d.hashfile); err != nil {
+			logln("dedupe: the volume is short of space, and its hashfile could not be removed:", err)
+		} else if size > 0 {
+			d.regrow = size
+			removed = fmt.Sprintf("; removed the %s hashfile to give its space back, so the next pass hashes the volume afresh",
+				sizeText(size))
+		}
+	}
+	if free >= need+d.regrow {
+		d.lowSpace = false
+		return free, true, true
+	}
+	if !d.lowSpace || removed != "" {
+		d.lowSpace = true
+		logln(fmt.Sprintf("dedupe: no pass: %s free on the volume, under the %s a pass needs%s; checked again every %s",
+			sizeText(free), sizeText(need+d.regrow), removed, homeDedupeSpaceCheckInterval))
+	}
+	return free, true, false
+}
+
+// removeHashfile removes the hashfile and the rollback journal a killed pass can leave beside it, and returns the
+// bytes they held; 0 and no error when there was none.
+func removeHashfile(hashfile string) (uint64, error) {
+	var size uint64
+	for _, path := range []string{hashfile, hashfile + "-journal"} {
+		info, err := os.Stat(path)
+		if errors.Is(err, os.ErrNotExist) {
+			continue
+		}
+		if err != nil {
+			return size, err
+		}
+		if err := os.Remove(path); err != nil && !errors.Is(err, os.ErrNotExist) {
+			return size, err
+		}
+		size += uint64(info.Size())
+	}
+	return size, nil
 }
 
 // watchForWork stops the pass of ctx as soon as busy says something is at work, checking every interval until ctx ends.
-func watchForWork(ctx context.Context, cancel context.CancelFunc, busy func() bool, interval time.Duration) {
+// It is work as a heartbeat sees it: the idle delay starts over, so work that ends before the next beat does not let
+// that beat start a pass at once.
+func (d *homeDedupe) watchForWork(ctx context.Context, cancel context.CancelFunc, busy func() bool, interval time.Duration) {
 	ticker := time.NewTicker(interval)
 	defer ticker.Stop()
 	for {
@@ -172,6 +244,10 @@ func watchForWork(ctx context.Context, cancel context.CancelFunc, busy func() bo
 			return
 		case <-ticker.C:
 			if busy() {
+				d.mu.Lock()
+				d.dirty = true
+				d.idleSince = time.Time{}
+				d.mu.Unlock()
 				cancel()
 				return
 			}
@@ -214,9 +290,9 @@ func (d *homeDedupe) stop() {
 	}
 }
 
-func (d *homeDedupe) finish(ctx context.Context, cancel context.CancelFunc, pass int, started time.Time) {
+func (d *homeDedupe) finish(ctx context.Context, cancel context.CancelFunc, pass int, started time.Time, freeBefore uint64, measured bool) {
 	defer cancel()
-	shared, err := d.run(ctx, d.root, d.hashfile)
+	reported, err := d.run(ctx, d.root, d.hashfile)
 	d.mu.Lock()
 	defer d.mu.Unlock()
 	took := d.now().Sub(started).Round(time.Second)
@@ -225,38 +301,65 @@ func (d *homeDedupe) finish(ctx context.Context, cancel context.CancelFunc, pass
 		// Not finished: the volume still holds what this pass did not reach. Only the files it finished hashing are
 		// kept; the next pass walks the whole volume again.
 		d.dirty = true
-		d.retryAfter = d.now().Add(homeDedupeRecheckDelay)
-		logln(fmt.Sprintf("dedupe: pass %d stopped at its %s budget, unfinished; the files it finished hashing are kept, "+
-			"and the next pass, after %s, walks the volume again", pass, d.budget, d.retryAfter.UTC().Format(time.RFC3339)))
+		d.budgetStops++
+		d.retryAfter = d.now().Add(homeDedupeRecheckDelay << min(d.budgetStops-1, homeDedupeRecheckDoublings))
+		logln(fmt.Sprintf("dedupe: pass %d stopped at its %s budget, unfinished (%d in a row); the files it finished hashing "+
+			"are kept, and the next pass, after %s, walks the volume again", pass, d.budget, d.budgetStops,
+			d.retryAfter.UTC().Format(time.RFC3339)))
 	case ctx.Err() != nil:
 		d.dirty = true
 		logln(fmt.Sprintf("dedupe: pass %d stopped after %s: work came in, or the runner is stopping", pass, took))
 	case err != nil:
 		d.dirty = true
 		d.retryAfter = d.now().Add(homeDedupeRetryDelay)
-		// duperemove writes the hashfile without syncing it, so a lost node or volume can leave it broken, and every
-		// later pass would fail on it in turn. Removed, the next pass hashes the volume afresh.
+		// duperemove writes the hashfile without syncing it, so a lost node or volume, or a pass killed as it began,
+		// can leave it broken, and every later pass would fail on it in turn. Removed, the next pass hashes the volume
+		// afresh, and need not wait as long as for a failure whose cause is still there.
 		dropped := ""
 		if hashfileBroken(err) {
-			if rmErr := os.Remove(d.hashfile); rmErr == nil || errors.Is(rmErr, os.ErrNotExist) {
+			if _, rmErr := removeHashfile(d.hashfile); rmErr == nil {
 				dropped = "; the hashfile looked broken and was removed"
+				d.retryAfter = d.now().Add(homeDedupeRecheckDelay)
+			} else {
+				dropped = fmt.Sprintf("; the hashfile looked broken and could not be removed (%v)", rmErr)
 			}
 		}
 		logln(fmt.Sprintf("dedupe: pass %d failed after %s: %v%s; next try after %s", pass, took, err, dropped,
 			d.retryAfter.UTC().Format(time.RFC3339)))
 	default:
-		if shared == "" {
-			shared = "an amount duperemove did not say"
+		d.budgetStops = 0
+		// The free space gained is what this pass saved, give or take what else wrote meanwhile (a pass runs only while
+		// the runner is idle). duperemove's own figure counts every copy and can repeat earlier passes' sharing.
+		gained := "unmeasured"
+		if d.free != nil {
+			if freeAfter, _, ok := d.free(); ok && measured {
+				if freeAfter >= freeBefore {
+					gained = "+" + sizeText(freeAfter-freeBefore)
+				} else {
+					gained = "-" + sizeText(freeBefore-freeAfter)
+				}
+			}
 		}
-		logln(fmt.Sprintf("dedupe: pass %d done in %s; shared extents changed by %s", pass, took, shared))
+		if reported == "" {
+			reported = "nothing"
+		}
+		logln(fmt.Sprintf("dedupe: pass %d done in %s; free space changed by %s (duperemove reports a net change in shared extents of %s)",
+			pass, took, gained, reported))
 	}
 	d.pass, d.cancel = 0, nil
 }
 
-// hashfileBroken says whether a failed pass's error points at its hashfile, an SQLite database, rather than the volume.
+// hashfileBroken says whether a failed pass's error says its hashfile, an SQLite database, cannot be read as one.
+// Only those messages: duperemove words every SQLite failure "Database error N while <step>: <message>", a full disk
+// ("database or disk is full"), a lock ("database is locked") or an I/O error among them, and those leave the
+// hashfile sound, even at the step that reads it first.
 func hashfileBroken(err error) bool {
-	text := strings.ToLower(err.Error())
-	for _, sign := range []string{"database", "sqlite", "malformed"} {
+	text := err.Error()
+	for _, sign := range []string{
+		"database disk image is malformed",                 // SQLITE_CORRUPT
+		"file is not a database",                           // SQLITE_NOTADB
+		"while reading initial db config: SQL logic error", // no config table, as in an empty hashfile
+	} {
 		if strings.Contains(text, sign) {
 			return true
 		}
@@ -268,8 +371,8 @@ func hashfileBroken(err error) bool {
 const duperemoveSharedPrefix = "Comparison of extent info shows a net change in shared extents of:"
 
 // runDuperemove runs one duperemove pass over root at the lowest CPU and I/O priority, keeping its hashes in
-// hashfile, and returns what it shared. Killed with its context; a range the kernel is sharing at that moment is
-// shared whole or not at all.
+// hashfile, and returns duperemove's net change in shared extents. Killed with its context; a range the kernel is
+// sharing at that moment is shared whole or not at all.
 func runDuperemove(ctx context.Context, root, hashfile string) (string, error) {
 	if err := os.MkdirAll(filepath.Dir(hashfile), 0o700); err != nil {
 		return "", err
@@ -287,8 +390,10 @@ func runDuperemove(ctx context.Context, root, hashfile string) (string, error) {
 	}
 	cmd := exec.CommandContext(ctx, argv[0], argv[1:]...)
 	configureSessionProcessTree(cmd)
-	var out bytes.Buffer
-	cmd.Stdout, cmd.Stderr = &out, &out
+	// Apart, as duperemove writes them: its stdout is flushed only at exit, after any error on stderr, and its notices
+	// there would push the error out of a tail of the two together.
+	var stdout, stderr bytes.Buffer
+	cmd.Stdout, cmd.Stderr = &stdout, &stderr
 	if err := cmd.Start(); err != nil {
 		return "", err
 	}
@@ -298,7 +403,10 @@ func runDuperemove(ctx context.Context, root, hashfile string) (string, error) {
 	_ = os.WriteFile(fmt.Sprintf("/proc/%d/oom_score_adj", cmd.Process.Pid), []byte("1000"), 0)
 	err := cmd.Wait()
 	if err != nil && ctx.Err() == nil {
-		tail := strings.TrimSpace(out.String())
+		tail := strings.TrimSpace(stderr.String())
+		if tail == "" {
+			tail = strings.TrimSpace(stdout.String())
+		}
 		if len(tail) > 400 {
 			tail = tail[len(tail)-400:]
 		}
@@ -307,7 +415,7 @@ func runDuperemove(ctx context.Context, root, hashfile string) (string, error) {
 	if err != nil {
 		return "", err
 	}
-	for _, line := range strings.Split(out.String(), "\n") {
+	for _, line := range strings.Split(stdout.String(), "\n") {
 		if rest, ok := strings.CutPrefix(strings.TrimSpace(line), duperemoveSharedPrefix); ok {
 			return strings.TrimSpace(rest), nil
 		}
