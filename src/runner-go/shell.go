@@ -267,9 +267,18 @@ func runShellTurn(ctx context.Context, execDir, command string, emit emitFn, tur
 					reason = "tool_missing"
 				}
 			}
+		} else if errors.Is(err, exec.ErrWaitDelay) && cmd.ProcessState != nil {
+			// The command exited 0 while a process it started still held its output past WaitDelay
+			// (configureSessionProcessTree), and that process was stopped: the command's own end, as
+			// runIntegrationCommand reads it too.
+			exit = cmd.ProcessState.ExitCode()
+			out += "\n[" + err.Error() + "]"
 		} else {
-			// Failed to start, or killed by the timeout/shutdown — surface why inline.
-			reason = "start_failed"
+			// Failed to start, or killed by the timeout/shutdown — surface why inline. Only a process that
+			// never ran is a start failure; a budget or a runner stop is named below and by the caller.
+			if cmd.ProcessState == nil {
+				reason = "start_failed"
+			}
 			exit = -1
 			out += "\n[" + err.Error() + "]"
 		}

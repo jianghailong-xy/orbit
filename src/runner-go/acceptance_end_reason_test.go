@@ -19,6 +19,8 @@ func TestAcceptanceEndReason(t *testing.T) {
 		{"success", "true", "exited", 0},
 		{"mismatch", "exit 1", "exited", 1},
 		{"suite", "echo 'fixture not found'; exit 127", "exited", 127},
+		// Exits 0 while a child it started holds the output past WaitDelay: the command ran, so not start_failed.
+		{"held output", "sleep 30 & exit 0", "exited", 0},
 		{"shell", "orbit_missing_program_345", "tool_missing", 127},
 		{"env", "env orbit_missing_program_345", "tool_missing", 127},
 		{"group", "kill -KILL -- -$$", "killed_signal", -1},
