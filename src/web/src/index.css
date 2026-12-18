@@ -8387,28 +8387,28 @@ button.toast--pill:focus-visible {
     display: none;
   }
 }
-/* Zero net layout width: the padding shaping the pill is cancelled by an equal negative margin,
-   so the background bleeds outward while the glyphs stay exactly where the textarea puts them.
-   Any residual width here compounds — every chip pushes the rest of the line further off.
+/* A chip is its own characters in the link colour, with no pill: the mirror may not add width,
+   and a pill bleeding past its glyphs covered the letters beside it and ran into the next chip.
    A chip wraps wherever the textarea wraps it: `nowrap` here would keep a long title on one
-   clipped line while the textarea's (invisible) text and caret run on past its wrapped tail.
-   `clone` gives each wrapped piece its own pill, padding and cancelling margin. */
+   clipped line while the textarea's (invisible) text and caret run on past its wrapped tail. */
 .composer-chip {
-  border-radius: 6px;
-  padding: 1px 5px;
-  margin: 0 -5px;
-  -webkit-box-decoration-break: clone;
-  box-decoration-break: clone;
+  color: var(--brand);
 }
-.composer-chip--list,
-.composer-chip--task,
-.composer-chip--drive,
-.composer-chip--session,
-.composer-chip--workspace,
-.composer-chip--machine,
-.composer-chip--project {
-  background: color-mix(in srgb, var(--brand) 10%, transparent);
-  box-shadow: inset 0 0 0 1px color-mix(in srgb, var(--brand) 38%, transparent);
+/* The `@` or `#` and the no-break space after it (`CHIP_GAP`) stay in the text, unpainted, and the
+   kind's icon is drawn over them: absolute, so it takes no width, its right edge 2px short of the
+   title. A `#` and its gap are about as wide as the icon; an `@` leaves room before it. */
+.composer-chip-sigil {
+  position: relative;
+  color: transparent;
+}
+.composer-chip-icon {
+  position: absolute;
+  right: 2px;
+  top: 50%;
+  transform: translateY(-50%);
+  display: inline-flex;
+  font-size: 12px;
+  line-height: 0;
   color: var(--brand);
 }
 /* The shell draft is red mono; its metrics differ, so the mirror steps aside entirely rather
