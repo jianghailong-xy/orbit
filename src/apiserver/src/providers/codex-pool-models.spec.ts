@@ -13,6 +13,7 @@ import {
   planModelRefusal,
   planModelRefusalMessage,
   poolOfferedModels,
+  unwrapPoolPlanRefusalError,
 } from './codex-pool-models';
 
 const FREE = ['gpt-5.6-sol', 'gpt-5.6-mini'];
@@ -88,4 +89,16 @@ test('the refusal says, in English, the account, its plan, the model, what the p
   assert.equal(masked, 'The ChatGPT account …4bcd on "P" is on a plan, which does not include m.' +
     " Upgrade that account's plan, or sign in a paid ChatGPT account on the pool's page.");
   assert.doesNotMatch(message + masked, /[㐀-鿿]/);
+});
+
+test('unwrapPoolPlanRefusalError extracts Orbit gateway plan-refusal text and ignores everything else', () => {
+  const plain = 'The ChatGPT account badcompany29@gmx.com on "Codex Pool" is on the free plan, which does not include gpt-6.3-astra.';
+  const raw = JSON.stringify({ error: { message: plain, type: 'orbit_gateway', param: null, code: 'orbit_pool_model_not_in_plan' } });
+  assert.equal(unwrapPoolPlanRefusalError(raw), plain);
+  assert.equal(
+    unwrapPoolPlanRefusalError(JSON.stringify({ error: { message: 'signed out', type: 'orbit_gateway', code: 'orbit_pool_login_signed_out' } })),
+    null,
+  );
+  assert.equal(unwrapPoolPlanRefusalError('not json'), null);
+  assert.equal(unwrapPoolPlanRefusalError(null), null);
 });
