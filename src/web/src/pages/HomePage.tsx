@@ -2044,14 +2044,10 @@ export function HomePage() {
               <div className="home-plan-top">
                 <div className="home-plan-head">
                   <b>Pro</b>
-                  <span className="home-tag home-tag--live">
-                    <Dot kind="run" />
-                    Pre-1.0 pricing
-                  </span>
                 </div>
                 <p className="home-plan-price">
                   <strong>$15</strong>
-                  <span>/ month · $20 after 1.0</span>
+                  <span>/ month</span>
                 </p>
                 <p className="home-plan-desc">
                   Unlimited machines, a larger Cloud Runner and serious sandbox headroom.
@@ -2072,7 +2068,7 @@ export function HomePage() {
                 </div>
                 <div className="home-row">
                   <span className="home-meta">Sandboxes</span>
-                  <span className="home-row-right home-row-right--strong">100 core-h / mo</span>
+                  <span className="home-row-right home-row-right--strong">100 core-h / mo · then $0.04/core-h</span>
                 </div>
                 <div className="home-row">
                   <span className="home-meta">Sandbox cap</span>
@@ -2084,7 +2080,7 @@ export function HomePage() {
                 </div>
                 <div className="home-row">
                   <span className="home-meta">Past the limit</span>
-                  <span className="home-row-right home-row-right--strong">Pauses, or $0.04 / core-h</span>
+                  <span className="home-row-right home-row-right--strong">Pauses, or spend cap</span>
                 </div>
               </div>
               <div className="home-plan-foot">
@@ -2101,7 +2097,7 @@ export function HomePage() {
                   <span className="home-tag">Coming soon</span>
                 </div>
                 <p className="home-plan-price">
-                  <strong>$29</strong>
+                  <strong>$20</strong>
                   <span>/ seat / month</span>
                 </p>
                 <p className="home-plan-desc">
@@ -2123,7 +2119,7 @@ export function HomePage() {
                 </div>
                 <div className="home-row">
                   <span className="home-meta">Sandboxes</span>
-                  <span className="home-row-right home-row-right--strong">200 core-h / seat pooled</span>
+                  <span className="home-row-right home-row-right--strong">200 core-h/seat · then $0.04/core-h</span>
                 </div>
                 <div className="home-row">
                   <span className="home-meta">Shared infra</span>
@@ -2135,7 +2131,7 @@ export function HomePage() {
                 </div>
                 <div className="home-row">
                   <span className="home-meta">Past the limit</span>
-                  <span className="home-row-right home-row-right--strong">Pauses, or $0.04 / core-h</span>
+                  <span className="home-row-right home-row-right--strong">Pauses, or team cap</span>
                 </div>
               </div>
               <div className="home-plan-foot">
