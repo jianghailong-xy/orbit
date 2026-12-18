@@ -589,6 +589,35 @@ runner or Linux gVisor sandbox was disrupted.
   - Linux gVisor non-regression check passed (egress isolation intact, Android-only `screenshot`/`reset` refused,
     clean delete to `PURGED`).
 
+### Volume expansion (2026-12-17, with the owner's approval)
+
+A wake with more CPU grows a sandbox's volume (docs/sandbox-design.md S26). Checked and applied from workspace
+`orbit-ws03`, by `kubectl` only (SSH to the node is refused):
+
+- **Read first (read-only):** the provisioner Deployment `ceph-csi-rbd/ceph-csi-rbd-provisioner` runs the
+  `csi-resizer` sidecar (`registry.k8s.io/sig-storage/csi-resizer:v2.2.1`, `--handle-volume-inuse-error=false`,
+  holding the lease `external-resizer-rbd-csi-ceph-com`); controller and node plugin both run the patched
+  `quay.io/cephcsi/cephcsi:xfs-reflink-v3.18.2` (one local image, no registry digest). The StorageClass already named
+  the controller-expand secret (`csi-rbd-secret` in `ceph-csi-rbd`); no node-expand secret is needed. k3s
+  v1.37.2+k3s1, no feature gates (expansion and `RecoverVolumeExpansionFailure` are GA). No webhook intercepts a PVC
+  UPDATE in `orbit-cloud-sandboxes`. The two blockers: `allowVolumeExpansion: false` on `sandbox-data-xfs`, and no
+  `patch` on PVCs in the Role `orbit-sandbox-manager`. The quota `sandbox-budget` was 10Ti of storage with 3365Gi
+  used; its `last-applied` annotation still says 1Ti, so it must not be re-applied from that annotation.
+- **Applied:** `kubectl patch storageclass sandbox-data-xfs --type=merge -p '{"allowVolumeExpansion":true}'`, and
+  `patch` added to the Role's `persistentvolumeclaims` rule (a JSON Patch that tests the rule first). `kubectl auth
+  can-i` for the manager, 15 verb/resource pairs before and after: only `patch persistentvolumeclaims` changed.
+  Backups on `orbit-ws03`: `~/sc-sandbox-data-xfs.before-expansion-20261217.yaml`,
+  `~/role-orbit-sandbox-manager.before-pvc-patch-20261217.yaml`.
+- **Offline resize test** in a scratch namespace (deleted after): a 1Gi claim of `sandbox-data-xfs`, 200 MiB
+  written with its sha256 by a busybox Pod (`df`: `/dev/nbd11 960.0M`), the Pod deleted and its attachment gone;
+  the claim patched to 3Gi with no Pod. Within 4 s the PV was 3Gi and the claim `FileSystemResizePending`
+  (csi-rbdplugin `ControllerExpandVolume … resizing to 3221225472`, `node_expansion_required: true`). A new Pod on
+  it: NodeStage grew the filesystem (`FileSystemResizeSuccessful … NodeExpandVolume succeeded`), `df` showed
+  `/dev/nbd11 2.9G`, and `sha256sum -c` passed. The first mount of the grown volume took about 31 s, within
+  WAKING's 10 minutes. The claim, its PV and RBD image, and the namespace were deleted.
+- **Seen in passing:** a node-wide `sync(2)` (busybox `sync`) in the test Pod took about 17 minutes on `workstation`
+  while other sandbox volumes were busy, and held the Pod in Terminating that long. The run Pods do not call it.
+
 ## Incident 2026-12-02: a k3s restart under a new host name
 
 At 09:38Z .3's host name was changed from `workstation` to `gateway`, because it clashed with the Ceph host's when

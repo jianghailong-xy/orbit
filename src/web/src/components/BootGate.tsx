@@ -3,6 +3,7 @@ import { createContext, useContext, useEffect, useRef, useState } from 'react';
 import { Navigate, useLocation, useMatch } from 'react-router-dom';
 import { getToken } from '../api';
 import { routeId } from '../lib/idCodec';
+import { servesPublicHome } from '../lib/publicHome';
 import {
   avatarQuery,
   wikiSpacesQuery,
@@ -162,7 +163,8 @@ export function BootGate({ children }: { children: React.ReactNode }) {
   const agentsMatch = useMatch('/agents/:id/*');
   const workspaceMatch = workspacesMatch ?? agentsMatch;
   const hasToken = !!getToken();
-  const onBypass = isBypass(loc.pathname);
+  // The hosted service's front page is one more page that waits on nothing: it has users, so no setup to ask about.
+  const onBypass = isBypass(loc.pathname) || (!hasToken && loc.pathname === '/' && servesPublicHome());
   // Signed-out boot on a real route: the deployment may have zero users (fresh install),
   // in which case every path must funnel to /setup. The client can't know that locally,
   // so the splash holds while we ask the server. A token implies users exist, so only the
