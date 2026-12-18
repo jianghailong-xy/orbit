@@ -75,9 +75,10 @@ import { useReportChatOnScreen } from './BootGate';
 import {
   applyReferencePick,
   chipDeletionRange,
+  chipText,
   materializeReferences,
   referenceToken,
-  sigilOf,
+  replacePastedUrl,
   type ReferenceMap,
 } from '../lib/composerRefs';
 import { publicId, targetForPageURL } from '../lib/orbitLink';
@@ -278,6 +279,7 @@ import {
   modelOptionsFor,
   type ModelOption,
   newSessionEffortFor,
+  noModelsKey,
   newSessionModelFor,
   normalizeEffortFor,
   providerIdentityResolved,
@@ -353,10 +355,13 @@ import {
   engineChoices,
   engineTitleFor,
   keyName,
+  keySettingsHref,
+  NO_MODELS_CONFIGURED,
   providerNameOn,
   type ChoiceSources,
   type ProviderChoice,
 } from '../lib/sessionProviderChoices';
+import { clearKeyFixHandoff, readKeyFixHandoff, type KeyFixHandoff } from '../lib/keyFixPrompt';
 import { BackgroundShellsTray } from './BackgroundShellsTray';
 import { SessionCreatedTasksStrip } from './SessionCreatedTasksStrip';
 import { SessionAgentsStrip } from './SessionAgentsStrip';
@@ -1687,6 +1692,7 @@ export const sessionLine = (
   watching?: SessionWatching | null,
   recaps = true,
   machine?: string | null,
+  managedOfflineLabel?: string | null,
 ): SessionLine => {
   // `sessionReadingState`, not the run's own status: a refused SOURCE is over (SR34) and its row
   // wears what a dead run wears, rather than the Starting line the wait would otherwise draw.
@@ -1750,7 +1756,7 @@ export const sessionLine = (
     // workspace-disk-low-mark, S2). So does a paused account: only the owner can switch or resume it.
     const owners =
       !held && (isRunnerUpdating(s) || s.queuedReason === 'disk_below_floor' || sessionHoldReasonOf(s) === 'ACCOUNT_PAUSED');
-    return { text: held ?? holdWord(s) ?? queuedLabel(s), tone: owners ? 'warning' : 'queued' };
+    return { text: held ?? holdWord(s) ?? queuedLabel(s, managedOfflineLabel), tone: owners ? 'warning' : 'queued' };
   }
   // Parked (AWAITING_INPUT) but still doing background work — a sub-workspace and/or background
   // shells that outlive the turn — so it doesn't read as idle. A spawned sub-workspace parks the
@@ -1785,7 +1791,7 @@ export const sessionLine = (
   if (parked) return { text: `${parked.text}…`, tone: 'background' };
   // Nothing to preview at all (a run that died before even its user turn was recorded, or an older
   // row from before the server kept the pending message): say what happened rather than nothing.
-  return { text: statusLabel(s), tone: 'preview' };
+  return { text: statusLabel(s, undefined, machine, managedOfflineLabel), tone: 'preview' };
 };
 
 // Whether a conversation is at rest for its Recap card (SessionRecapCard): nothing it is doing or
@@ -2166,6 +2172,7 @@ const SessionEntryRow = memo(function SessionEntryRow({
   dropTargets,
   recaps,
   machine,
+  managedOfflineLabel,
   hoverTipOpen,
   picked,
   rows,
@@ -2190,6 +2197,8 @@ const SessionEntryRow = memo(function SessionEntryRow({
   dropTargets: boolean;
   recaps: boolean;
   machine: string | null;
+  /** The account's managed runner state label when it is not up (e.g. Waking up…), in place of Runner offline. */
+  managedOfflineLabel?: string | null;
   hoverTipOpen: boolean | undefined;
   /** How many rows are picked when this is one of them, else 0. */
   picked: number;
@@ -2217,7 +2226,7 @@ const SessionEntryRow = memo(function SessionEntryRow({
   // merged row for both status surfaces so the banner and its list warning point at
   // the same canonical obligation during that refresh gap.
   const watching: SessionWatching | null = watchingWord != null ? { word: watchingWord, line: watchingLine ?? '' } : null;
-  const ownLine = sessionLine(actionSession, openable, watching, recaps, machine);
+  const ownLine = sessionLine(actionSession, openable, watching, recaps, machine, managedOfflineLabel);
   // A task session fixing its own failed landing says so on the project's page (web a ③).
   const line = fixing
     ? { ...ownLine, text: LANDING_FIX_COPY.SESSION_ROW_LINE, tone: 'preview' as const, hint: LANDING_FIX_COPY.SESSION_ROW_LINE }
@@ -2328,7 +2337,7 @@ const SessionEntryRow = memo(function SessionEntryRow({
       }}
     >
       <span className="session-icon">
-        <StatusIcon session={actionSession} watching={watching?.word} machine={machine} />
+        <StatusIcon session={actionSession} watching={watching?.word} machine={machine} managedOfflineLabel={managedOfflineLabel} />
       </span>
       <div className="session-main">
         {renaming ? (
@@ -2568,7 +2577,12 @@ function sectionItems(sections: readonly ListSection[], page: boolean): ColumnIt
 //
 // `machine`, where the caller knows it, is the runner the session runs on: a session held for the
 // Claude region reads 'Anthropic unavailable on {machine}' in place of its queue word.
-export function statusLabel(session: any, watching?: string | null, machine?: string | null): string {
+export function statusLabel(
+  session: any,
+  watching?: string | null,
+  machine?: string | null,
+  managedOfflineLabel?: string | null,
+): string {
   // The state word is `phase` alone wherever the server sends the facts (lib/sessionDisplay); the marks beside it
   // are drawn by the caller. What follows is the reading for an older control plane, unchanged.
   const shown = sessionDisplayState(session);
@@ -2600,7 +2614,7 @@ export function statusLabel(session: any, watching?: string | null, machine?: st
   }
   if (state === 'INTERRUPTED') return 'Interrupted';
   if (state === 'ENDED') return 'Ended';
-  return claudeRegionHeldWords(session, machine) ?? holdWord(session) ?? queuedLabel(session); // PENDING
+  return claudeRegionHeldWords(session, machine) ?? holdWord(session) ?? queuedLabel(session, managedOfflineLabel); // PENDING
 }
 
 // What a failed session's glyph says — StatusIcon's FAILED tooltips, word for word: the error
@@ -2742,7 +2756,17 @@ function RunningStatusIcon() {
 //
 // `watching` is the word for the live watches that will resume this session (`statusLabel`'s), and
 // absent wherever a caller holds no watches.
-export function StatusIcon({ session, watching, machine }: { session: any; watching?: string | null; machine?: string | null }) {
+export function StatusIcon({
+  session,
+  watching,
+  machine,
+  managedOfflineLabel,
+}: {
+  session: any;
+  watching?: string | null;
+  machine?: string | null;
+  managedOfflineLabel?: string | null;
+}) {
   // With the facts, one of three icons from `phase` (lib/sessionDisplay); the marks are drawn after the row's line.
   const shown = sessionDisplayState(session);
   if (shown) return <SessionStateGlyph state={shown} />;
@@ -2862,7 +2886,7 @@ export function StatusIcon({ session, watching, machine }: { session: any; watch
     );
   // PENDING — waiting for an active turn slot, or held for the Claude region, as the row says.
   return (
-    <Tooltip content={claudeRegionHeldWords(session, machine) ?? holdWord(session) ?? queuedTitle(session)}>
+    <Tooltip content={claudeRegionHeldWords(session, machine) ?? holdWord(session) ?? queuedTitle(session, managedOfflineLabel)}>
       <ClockCircleOutlined style={{ color: 'var(--scrollbar-hover)', fontSize }} />
     </Tooltip>
   );
@@ -4258,6 +4282,9 @@ export function WorkspaceView({
     else ids.delete(folderId);
     writeOpenFolders(scopeWorkspaceId, ids);
     setOpenFolders({ workspaceId: scopeWorkspaceId, ids });
+    // Closed from its pinned header, deep in its rows: the list scrolls back so the folder's row stays in view.
+    if (!open) requestAnimationFrame(() => [...(listRef.current?.querySelectorAll<HTMLElement>('.session-folder-row') ?? [])]
+      .find((el) => el.dataset.folderId === folderId)?.scrollIntoView({ block: 'nearest' }));
   };
   const sessionsOpts = sessionsQuery({
     runnerId: listRunnerId,
@@ -4712,6 +4739,9 @@ export function WorkspaceView({
   const runnerTakesWork = !!runner.online || !!managed?.display.acceptsWork || autoCanQueue;
   // The managed runner's shared state, for the column head's dot and the composer's asleep line.
   const managedHeadRow = managedRowOf(managed, runner.id);
+  // While the account's managed runner is not up (Waking up…, Preparing, Asleep, …), queued sessions
+  // read its shared state in place of "Runner offline".
+  const managedOfflineLabel = managedHeadRow && managedHeadRow.kind !== 'available' ? managedHeadRow.label : null;
   const managedResumes = !!managed?.display.acceptsWork && selectedResumeBlockedReason === 'RUNNER_OFFLINE';
   const resumable = selectedSession
     ? sessionCapabilityOf(selectedSession, 'canResume', legacyResumable) || managedResumes
@@ -4978,15 +5008,15 @@ export function WorkspaceView({
             view: listingView,
             folderId: listingFolderId,
             motion: (s) => statusGlyphMotion(s),
-            line: (s) => sessionLine(s, effectiveView !== 'trash', null, recapsEnabled, runnerShownName),
+            line: (s) => sessionLine(s, effectiveView !== 'trash', null, recapsEnabled, runnerShownName, managedOfflineLabel),
           })
       : sessionProjectListing(visibleSessions, workspaceFolders, projectsQ.data ?? [], {
       ...listingOptions,
       motion: (s) => statusGlyphMotion(s),
-      line: (s) => sessionLine(s, effectiveView !== 'trash', null, recapsEnabled, runnerShownName),
+      line: (s) => sessionLine(s, effectiveView !== 'trash', null, recapsEnabled, runnerShownName, managedOfflineLabel),
     }),
     [openFolder, listByTag, listingPages, listingView, listingFolderId, visibleSessions, workspaceFolders, projectsQ.data,
-      listingOptions, effectiveView, recapsEnabled, runnerShownName],
+      listingOptions, effectiveView, recapsEnabled, runnerShownName, managedOfflineLabel],
   );
   // The folder rows and project rows as they read now. A folder row's dots and a project row's line
   // speak for the sessions in them, watches, clone frames and the open conversation's detail included,
@@ -5005,7 +5035,7 @@ export function WorkspaceView({
     const liveReadings = {
       motion: (s: SessionListItem) => statusGlyphMotion(s, sessionWatching(watchingBySession, s.id)?.word),
       line: (s: SessionListItem) => sessionLine(listedSelection?.id === s.id ? listedSelection : s,
-        effectiveView !== 'trash', sessionWatching(watchingBySession, s.id), recapsEnabled, runnerShownName),
+        effectiveView !== 'trash', sessionWatching(watchingBySession, s.id), recapsEnabled, runnerShownName, managedOfflineLabel),
     };
     // Read a page at a time, a folder row reads the server's tallies, and a project row the members the list
     // knows of (lib/sessionListing).
@@ -5030,7 +5060,7 @@ export function WorkspaceView({
     liveRows.current = { folders: new Map(folders.map((row) => [row.folder.id, row])), projects };
     return { folders, projects };
   }, [openFolder, listByTag, listingPages, listingView, listingFolderId, filedSessions, workspaceFolders, projectsQ.data,
-    listingOptions, watchingBySession, listedSelection, effectiveView, recapsEnabled, runnerShownName, cloneHeardVersion]);
+    listingOptions, watchingBySession, listedSelection, effectiveView, recapsEnabled, runnerShownName, managedOfflineLabel, cloneHeardVersion]);
   // A project's entry is in the list only where its coordinator runs (owner 2026-11-07), so it stands
   // for the coordinator; one with no coordinator is passed over, as a folder row is.
   const listedSessions = useMemo(
@@ -5387,6 +5417,9 @@ export function WorkspaceView({
   }, [coordinatorIntentProjectId, navigate]);
   const coordinatorIntentTitle = coordinatorIntentProject.data?.title ?? null;
   const prefilledCoordinatorFor = useRef<string | null>(null);
+  // A Fix with an agent message waiting while the New Session already holds a draft (docs/mocks/
+  // provider-connect-fix-with-agent ④): offered above the composer rather than put over what was typed.
+  const [pendingKeyFix, setPendingKeyFix] = useState<KeyFixHandoff | null>(null);
 
   // Remember the open session as this workspace's last-viewed one, so returning to the workspace
   // (a workspace-switch away and back, or clicking it in the sidebar) restores it below.
@@ -5813,6 +5846,14 @@ export function WorkspaceView({
   // them.
   const shownEngine: AgentProvider = selected ? selectedEngine : pickedEngine;
   const shownProvider: string = selected ? (pendingResumeProvider ?? selectedPick.provider) : pickedProvider;
+  // A key with no model of its own (docs/mocks/provider-key-no-models): the composer names no model for
+  // it — not the engine's default, which the key's endpoint does not serve — says so under the
+  // composer, and sends nothing on it until one is added. DeepSeek Harness and Cursor CLI list their
+  // own catalogues whatever the key's list says.
+  const shownNoModelsKey =
+    shownEngine !== AgentProvider.DSH && shownEngine !== AgentProvider.CURSOR
+      ? noModelsKey(shownProvider, configuredProviders)
+      : undefined;
   const shownProviderCapabilitiesResolved = providerIdentityResolved(
     shownProvider,
     configuredProvidersLoaded,
@@ -6002,7 +6043,7 @@ export function WorkspaceView({
       ...draftEngines.filter((row) => row.slug !== pickedEngine),
     ].flatMap((row) =>
       row.providers
-        .filter((choice) => (choice.kind === 'key' || choice.kind === 'pool') && !choice.unavailable)
+        .filter((choice) => (choice.kind === 'key' || choice.kind === 'pool') && !choice.unavailable && !choice.noModels)
         .map((choice) => ({ engine: row.slug, provider: choice.slug })),
     );
     if (keyed[0]) pickDraft(keyed[0].engine, keyed[0].provider);
@@ -6162,6 +6203,11 @@ export function WorkspaceView({
   );
   const showQueuedNotice =
     selectedIsQueued && queuedNoticeVisible(selectedStartingSession, delayedQueuedNotice);
+  // When this workspace's managed runner is not up, ManagedRunnerNotice (or the asleep composer line)
+  // already explains why a `runner_offline` queued session waits — suppress the generic "Runner offline"
+  // banner so waking up and offline are never shown together.
+  const managedOfflineHold =
+    selectedStartingSession?.queuedReason === 'runner_offline' && !!managed && managed.display.kind !== 'available';
   // Held by its runner's update: the page and the message foot row explain it (board 2).
   const runnerUpdatingGate: QueuedGate | null =
     selectedIsQueued && isRunnerUpdating(selectedStartingSession)
@@ -6720,6 +6766,23 @@ export function WorkspaceView({
       ta.setSelectionRange(ta.value.length, ta.value.length);
     }, 0);
   }, [coordinatorIntentProjectId, coordinatorIntentTitle, draftKey]);
+
+  // Fix with an agent (docs/mocks/provider-connect-fix-with-agent ②④): the message the connect page left
+  // for this tab fills an empty New Session draft once, and is gone from storage when it does, so a reload
+  // does not put it back. Over a draft already typed it waits in a bar to be used or dismissed. Runs after
+  // the target switch above, for the same reason as the coordinator's prefill.
+  useEffect(() => {
+    if (draftKey !== 'new') return;
+    const handoff = readKeyFixHandoff();
+    if (!handoff) return;
+    if ((drafts.current.get('new') ?? '').trim()) {
+      setPendingKeyFix(handoff);
+      return;
+    }
+    clearKeyFixHandoff();
+    setText(handoff.text);
+    setTimeout(() => taRef.current?.focus(), 0);
+  }, [draftKey]);
 
   // What this view keeps beside the conversation belongs to the session it was kept for: reset it
   // when the selection changes, in the same commit as the stream's own reset (useSessionStream).
@@ -9715,7 +9778,7 @@ export function WorkspaceView({
       maxConcurrent: runner.maxConcurrent,
       sessionTitle: selected?.title ?? (selectedMissing ? 'Session not found' : null),
       sessionStatus: selectedSession
-        ? statusLabel(selectedSession, selectedWatchingWord, runnerShownName)
+        ? statusLabel(selectedSession, selectedWatchingWord, runnerShownName, managedOfflineLabel)
         : selectedMissing
           ? 'not found'
           : null,
@@ -9954,6 +10017,8 @@ export function WorkspaceView({
     const c = text.trim();
     if (send.isPending) return;
     const commandName = slashCommandName(c);
+    // Enter reaches here without the Send button's canSend: a key with no model sends nothing either way.
+    if (shownNoModelsKey && !(commandName !== null && isLocalSlashCommand(commandName))) return;
     if (commandName !== null) {
       if (isLocalSlashCommand(commandName)) {
         showLocalStatus();
@@ -10167,6 +10232,7 @@ export function WorkspaceView({
       runnerTakesWork &&
       !(placement.machines.length > 1 && placement.refusal && !placement.override && !trialOffer) &&
       !(draftCantRun && !trialOffer) &&
+      !shownNoModelsKey &&
       !selectedTrashed &&
       !sameSessionSendBlocked &&
       !selectedMissing &&
@@ -10544,7 +10610,9 @@ export function WorkspaceView({
   // Runtime configuration can name a valid model that is not in the reported catalog yet. Keep
   // that effective default/selectable session value visible in the picker instead of rendering a
   // value the user cannot return to after trying another model.
-  const shownModelOptions = catalogModelOptions.some((option) => option.value === shownModelName)
+  const shownModelOptions = shownNoModelsKey
+    ? []
+    : catalogModelOptions.some((option) => option.value === shownModelName)
     ? catalogModelOptions
     : [
         {
@@ -11722,7 +11790,7 @@ export function WorkspaceView({
     );
     // One wrapper, open or not, so the row keeps its node (and keyboard focus) as it opens and closes.
     return (
-      <div key={row.folder.id} className="session-folder-group">
+      <div key={row.folder.id} className={`session-folder-group${expanded ? ' open' : ''}`}>
         {folderRow}
         {expanded && (
           <FolderPreviewRows
@@ -11739,7 +11807,7 @@ export function WorkspaceView({
               view: listingView,
               folderId: row.folder.id,
               motion: (s) => statusGlyphMotion(s),
-              line: (s) => sessionLine(s, effectiveView !== 'trash', null, recapsEnabled, runnerShownName),
+              line: (s) => sessionLine(s, effectiveView !== 'trash', null, recapsEnabled, runnerShownName, managedOfflineLabel),
             }).entries}
             renderEntry={(entry) => entryRow(entry, null)}
             onShown={(folderId, sessions) => {
@@ -12157,7 +12225,9 @@ export function WorkspaceView({
     if (live) configMut.mutate({ fastMode: next });
     else setFastMode(next);
   };
-  const shownModelLabel = shownModelOptions.find((o) => o.value === shownModelName)?.label ?? shownModelName;
+  const shownModelLabel = shownNoModelsKey
+    ? NO_MODELS_CONFIGURED
+    : (shownModelOptions.find((o) => o.value === shownModelName)?.label ?? shownModelName);
   // The Mode capsule (docs/mocks/permission-mode-actual, A1 and C1): the mode the session's engine actually
   // runs in, as the server recorded it, with any gap from the intent the menu's check stays on; before the
   // session runs, the mode it will start in.
@@ -12369,6 +12439,7 @@ export function WorkspaceView({
                       ? `${providerNameOn(shownEngine, choice)} — ${choice.unavailable}${choice.regionBlocked ? '' : ', fix it →'}`
                       : choice.label}
                     {choice.labelDetail && <small className="np-label-detail">{choice.labelDetail}</small>}
+                    {choice.noModels && <small className="np-label-detail is-no-models">⚠ {NO_MODELS_CONFIGURED}</small>}
                   </span>
                   {checkSlot(choice.slug === shownProvider)}
                 </span>
@@ -12523,6 +12594,12 @@ export function WorkspaceView({
     fastModeUsable,
     shownFastMode,
     pickFastMode,
+    addModel: shownNoModelsKey
+      ? () => {
+          setModelMenuOpen(false);
+          navigate(keySettingsHref(shownNoModelsKey));
+        }
+      : undefined,
     openTask: () => openTaskOverPage(encodeId(selected.taskId)),
     connectModel: () => {
       setModelMenuOpen(false);
@@ -12677,7 +12754,7 @@ export function WorkspaceView({
     ? ''
     : handingOver
       ? COORDINATOR_HANDOFF_COPY.badgeHandingOver
-      : statusLabel(selectedSession ?? selected, selectedWatchingWord, runnerShownName);
+      : statusLabel(selectedSession ?? selected, selectedWatchingWord, runnerShownName, managedOfflineLabel);
   // The agent tools' connection, for the ⋯ row and — when it has failed — a pill by the title.
   const selectedAgentToolsStatus = agentToolsMenuStatus(
     detailForSelected?.agentTools,
@@ -13124,6 +13201,7 @@ export function WorkspaceView({
         dropTargets={dropTargetsShown}
         recaps={recapsEnabled}
         machine={runnerShownName}
+        managedOfflineLabel={managedOfflineLabel}
         hoverTipOpen={hoverTipOpen}
         picked={!pageProjectId && pickedSet.has(entry.id) ? pickedIds.length : 0}
         rows={rowController}
@@ -14019,7 +14097,7 @@ export function WorkspaceView({
               {selected && !selectedTrashed && !scheduleRunCard && neverStarted && transcriptEvents.length === 0 && (
                 <RunNeverStartedCard never={neverStarted} actions={neverStartedActions} />
               )}
-              {placeholder === 'queued' && showQueuedNotice && !neverStarted && !scheduleRunCard && !accountPausedHold && (
+              {placeholder === 'queued' && showQueuedNotice && !neverStarted && !scheduleRunCard && !accountPausedHold && !managedOfflineHold && (
                 dshQueueRepair ? <DshRepairCard repair={dshQueueRepair} help={authErrorHelp} /> : antigravityQueueRepair ? <AntigravityRepairCard repair={antigravityQueueRepair} help={authErrorHelp} /> : <div className="chat-queued-state">
                   <div className="chat-queued-dots" aria-hidden="true">
                     <span />
@@ -14272,6 +14350,7 @@ export function WorkspaceView({
                 showQueuedNotice &&
                 !neverStarted &&
                 !accountPausedHold &&
+                !managedOfflineHold &&
                 // The foot row of the waiting message says it instead (board 2 ⑤).
                 !queuedFoot &&
                 !tailHeld &&
@@ -14816,6 +14895,53 @@ export function WorkspaceView({
         {composerProviderNote && (
           <div className="composer-provider-note" role="status">
             {composerProviderNote}
+          </div>
+        )}
+        {pendingKeyFix && draftKey === 'new' && (
+          <div className="composer-provider-note is-key-fix" role="status">
+            A message to fix “{pendingKeyFix.label}” is ready.{' '}
+            <button
+              type="button"
+              className="link-button"
+              onClick={() => {
+                setText(pendingKeyFix.text);
+                setPendingKeyFix(null);
+                clearKeyFixHandoff();
+                taRef.current?.focus();
+              }}
+            >
+              Use it
+            </button>
+            {' · '}
+            <button
+              type="button"
+              className="link-button"
+              onClick={() => {
+                setPendingKeyFix(null);
+                clearKeyFixHandoff();
+              }}
+            >
+              Dismiss
+            </button>
+          </div>
+        )}
+        {shownNoModelsKey && (
+          <div className="composer-provider-note is-no-models" role="status">
+            ⚠ “{shownNoModelsKey.label}” has no models configured, so a session can't start on it.{' '}
+            <button type="button" className="link-button" onClick={() => navigate(keySettingsHref(shownNoModelsKey))}>
+              Add a model →
+            </button>
+            {' · '}
+            <button
+              type="button"
+              className="link-button"
+              onClick={() => {
+                setModelMenuOpen(true);
+                setProviderMenuOpen(true);
+              }}
+            >
+              Use another provider
+            </button>
           </div>
         )}
         {/* A coordinator that handed over takes nothing more: its composer's place says where the
@@ -15718,7 +15844,7 @@ export function SessionComposer(props: SessionComposerProps | GuestSessionCompos
         const title = previewTitle(res.previews[0])?.trim();
         if (!title) return;
         const id = publicId(target);
-        setText((t) => (t.includes(url) ? t.replace(url, () => `${sigilOf(kind)}${title}`) : t));
+        setText((t) => replacePastedUrl(t, url, chipText(kind, title)));
         setComposerRefs((r) => ({ ...r, [title]: { kind, id } }));
       })
       .catch(() => undefined);
@@ -15761,7 +15887,7 @@ export function SessionComposer(props: SessionComposerProps | GuestSessionCompos
       const parent = file.path.split('/').slice(-2, -1)[0] ?? '';
       const token = taken && taken.path !== file.path ? `${parent}/${file.name}` : file.name;
       refs = { ...refs, [token]: { kind: 'drive', id: file.id, path: file.path } };
-      chips += `#${token} `;
+      chips += `${chipText('drive', token)} `;
     }
     setComposerRefs(refs);
     setText((t) => `${t}${t && !/\s$/.test(t) ? ' ' : ''}${chips}`);
@@ -16550,7 +16676,9 @@ export function SessionComposer(props: SessionComposerProps | GuestSessionCompos
               trigger={
                 <button
                   type="button"
-                  className={`composer-model-chip${smartRoute ? ' is-smart' : ''}${freeTrialLabel ? ' is-free-trial' : ''}`}
+                  className={`composer-model-chip${smartRoute ? ' is-smart' : ''}${freeTrialLabel ? ' is-free-trial' : ''}${
+                    shownModelLabel === NO_MODELS_CONFIGURED ? ' is-key-no-models' : ''
+                  }`}
                   disabled={!configEditable}
                   aria-label={freeTrialLabel ? `Model ${freeTrialLabel}` : `Model ${shownModelLabel}, effort ${shownEffortLabel}${
                     smartRoute ? ', picked by smart selection' : ''
@@ -16561,7 +16689,7 @@ export function SessionComposer(props: SessionComposerProps | GuestSessionCompos
                       ✦
                     </span>
                   )}
-                  <span className="composer-model-name">{freeTrialLabel ?? shownModelLabel}</span>
+                  <span className="composer-model-name">{freeTrialLabel ?? (shownModelLabel === NO_MODELS_CONFIGURED ? `⚠ ${shownModelLabel}` : shownModelLabel)}</span>
                   {/* Auto on Cursor CLI has no effort to name; a Cursor model names its context and fast
                       lane after it ("Claude Opus 5.5 High · 1M · Fast", board Web 5 ⑤). A free trial names
                       only its model and that it is a trial. */}
@@ -16815,6 +16943,7 @@ export function composerModelMenuItems({
   fastModeUsable,
   shownFastMode,
   pickFastMode,
+  addModel,
   openTask,
   connectModel,
 }: {
@@ -16843,6 +16972,9 @@ export function composerModelMenuItems({
   fastModeUsable: boolean;
   shownFastMode: boolean;
   pickFastMode: (fast: boolean) => void;
+  /** Set on a key with no model (docs/mocks/provider-key-no-models): the model rows become a line saying
+   *  so and this, which opens the key's page to add one. */
+  addModel?: () => void;
   openTask: () => void;
   /** Opens Connect a model where the host has it; else the free models' link opens a new key in a tab. */
   connectModel?: () => void;
@@ -16932,17 +17064,34 @@ export function composerModelMenuItems({
           { key: 'provider-divider', type: 'separator' as const },
         ]
       : []),
-    ...modelRows(shownModelOptions, (option) => ({
-      key: `model:${option.value}`,
-      disabled: !shownProviderCapabilitiesResolved,
-      label: (
-        <span className="scope-menu-row">
-          <ModelOptionName option={option} />
-          {checkSlot(option.value === shownModelName)}
-        </span>
-      ),
-      onSelect: () => pickModel(option.value),
-    }), connectModel),
+    ...(addModel
+      ? [
+          {
+            key: 'model-none',
+            type: 'group' as const,
+            label: (
+              <div className="composer-route-note">
+                <div className="composer-route-reason">No models configured on this key. Sessions on it need at least one.</div>
+              </div>
+            ),
+          },
+          {
+            key: 'model-add',
+            label: <span className="scope-menu-row">Add a model in Settings →</span>,
+            onSelect: addModel,
+          },
+        ]
+      : modelRows(shownModelOptions, (option) => ({
+          key: `model:${option.value}`,
+          disabled: !shownProviderCapabilitiesResolved,
+          label: (
+            <span className="scope-menu-row">
+              <ModelOptionName option={option} />
+              {checkSlot(option.value === shownModelName)}
+            </span>
+          ),
+          onSelect: () => pickModel(option.value),
+        }), connectModel)),
     { key: 'effort-divider', type: 'separator' as const },
     // Cursor CLI's Auto takes no parameters (contract §10): no Effort to offer, and a line on what it
     // does instead. Every other Cursor model offers the efforts it takes, by their own values.

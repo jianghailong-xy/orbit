@@ -154,7 +154,9 @@ import {
   InstallResult,
   LOGIN_BROWSER_OUTCOMES,
   LOGIN_FAILURE_REASONS,
+  LOGIN_CLOUD_BROWSER_V1,
   LOGIN_RUNNER_BROWSER_V1,
+  CloudBrowserSignIn,
   LoginCommand,
   LoginEngine,
   LoginResult,
@@ -3010,6 +3012,7 @@ export class RunnerApiController {
     let selfUpdateNow: RunnerHeartbeatResponse['selfUpdateNow'];
     let clearBrowserProfile: RunnerHeartbeatResponse['clearBrowserProfile'];
     let openBrowser: RunnerHeartbeatResponse['openBrowser'];
+    let cloudBrowserSignIns: RunnerHeartbeatResponse['cloudBrowserSignIns'];
     let regionCheckRequest: RunnerHeartbeatResponse['regionCheckRequest'];
     let forkSnapshotsOpen: RunnerHeartbeatResponse['forkSnapshotsOpen'];
     try {
@@ -3107,6 +3110,11 @@ export class RunnerApiController {
       // declares browser-open/v1 only.
       if (runnerSupportsCapability(capabilities, BROWSER_OPEN_V1)) {
         openBrowser = await this.drainBrowserOpenRequest(runner.id);
+      }
+      // The account's other runners' sign-ins the owner chose to finish in this runner's browser
+      // (docs/runner-browser-engine-sign-in-design.md §9): the whole list, to a runner that declares it.
+      if (runnerSupportsCapability(capabilities, LOGIN_CLOUD_BROWSER_V1)) {
+        cloudBrowserSignIns = await this.cloudBrowserSignIns(runner.id, updated.ownerId);
       }
       // The owner's Check again, redelivered rather than claimed: a beat that skips it costs nothing, so it is last.
       regionCheckRequest = await this.drainRegionCheckRequest(runner.id, capabilities);
@@ -3223,6 +3231,7 @@ export class RunnerApiController {
       selfUpdateNow,
       ...(clearBrowserProfile ? { clearBrowserProfile } : {}),
       ...(openBrowser ? { openBrowser } : {}),
+      ...(cloudBrowserSignIns ? { cloudBrowserSignIns } : {}),
       // Only when a claim holds a command for this process: an older runner's response stays the shape
       // it always was, and a direct caller comparing responses sees no new key.
       ...(codexRateLimitResetRequest ? { codexRateLimitResetRequest } : {}),
@@ -3612,6 +3621,34 @@ export class RunnerApiController {
     const asked = (row.browserOpenRequest ?? {}) as { sessionId?: unknown; url?: unknown };
     const sessionId = typeof asked.sessionId === 'string' ? asked.sessionId : '';
     return typeof asked.url === 'string' && asked.url !== '' ? { sessionId, url: asked.url } : { sessionId };
+  }
+
+  /**
+   * The sign-ins of the account's other runners that the owner chose to finish in this runner's browser (§9 of
+   * docs/runner-browser-engine-sign-in-design.md): each runner whose `login_browser` is set, with its link while it
+   * waits, or `done` once it is signed in, within its relay's timeout. Only for the account's own managed runner; any
+   * other is told nothing.
+   */
+  private async cloudBrowserSignIns(runnerId: string, ownerId: string): Promise<CloudBrowserSignIn[] | undefined> {
+    const managed = await this.prisma.managedRunner.findFirst({ where: { runnerId, ownerId }, select: { runnerId: true } });
+    if (!managed) return undefined;
+    const now = Date.now();
+    const rows = await this.prisma.runner.findMany({
+      where: {
+        ownerId,
+        id: { not: runnerId },
+        loginBrowser: { not: null },
+        loginStatus: { in: ['awaiting_code', 'awaiting_approval', 'done'] },
+        loginAt: { gte: new Date(now - CURSOR_LOGIN_RELAY_TIMEOUT_MS) },
+      },
+      select: { id: true, loginStatus: true, loginEngine: true, loginUrl: true, loginAt: true },
+    });
+    return rows.flatMap((r): CloudBrowserSignIn[] => {
+      if (!r.loginAt || now - r.loginAt.getTime() > loginRelayTimeoutMs(r.loginEngine)) return [];
+      const head = { runnerId: r.id, attempt: r.loginAt.toISOString(), engine: (r.loginEngine as LoginEngine) ?? 'claude' };
+      if (r.loginStatus === 'done') return [{ ...head, done: true }];
+      return r.loginUrl ? [{ ...head, url: r.loginUrl }] : [];
+    });
   }
 
   private async drainBrowserClearRequest(runnerId: string): Promise<true | undefined> {
@@ -4556,7 +4593,9 @@ export class RunnerApiController {
         // How long the link at loginUrl lasts, kept while it waits and dropped with it.
         loginExpiresAt: waiting && expiresAt && !Number.isNaN(expiresAt.getTime()) ? expiresAt : null,
         loginReason: status === 'failed' ? reason : null,
-        ...(waiting ? (browser ? { loginBrowser: browser } : {}) : { loginBrowser: null }),
+        // Kept with `done` too: the Orbit Cloud runner closes the tab of another runner's sign-in once it reads that
+        // runner signed in (cloudBrowserSignIns). Every reader shows it only while a link waits (loginStateOf).
+        ...(waiting ? (browser ? { loginBrowser: browser } : {}) : status === 'done' && !refused ? {} : { loginBrowser: null }),
         // Which account is signing in. For a new one this is the first the control plane hears of
         // the slot the runner added for it.
         ...(body.account ? { loginAccount: body.account } : {}),

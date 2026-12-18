@@ -1,0 +1,172 @@
+<!doctype html>
+<html><head><meta charset="utf-8"><title>Create project: the project card in the task card's two lines</title>
+<style>
+  * { box-sizing: border-box; }
+  body { margin: 0; background: #eceef1; font: 15px/1.5 -apple-system, BlinkMacSystemFont, Inter, "PingFang SC", "Noto Sans SC", sans-serif; color: #1f2329; }
+  .b-part { padding: 32px 36px 36px; width: 1960px; }
+  .b-h1 { font-size: 26px; font-weight: 700; margin: 0 0 6px; }
+  .b-lede { color: #555; margin: 0 0 24px; max-width: 1500px; }
+  .b-grid { display: grid; grid-template-columns: 1fr 1fr; gap: 28px; }
+  .b-grid + .b-grid { margin-top: 30px; }
+  .b-col h2 { font-size: 17px; margin: 0 0 4px; display: flex; gap: 8px; align-items: center; }
+  .b-tag { font-size: 12px; font-weight: 600; padding: 1px 8px; border-radius: 10px; background: #d6f0dd; color: #1d7a3a; }
+  .b-sub { color: #666; font-size: 13.5px; margin: 0 0 10px; }
+  .b-notes { font-size: 13.5px; color: #333; margin: 10px 0 0; padding-left: 18px; }
+  .b-notes li { margin: 0 0 3px; } .pro { color: #1d7a3a; } .con { color: #b3261e; } .neu { color: #444; }
+
+  .chat { --bg: #fff; --raised: #fff; --subtle: #fafbfc; --border: #dee0e3; --hair: #eceef1; --t1: #1f2329; --t2: #646a73; --t3: #8f959e;
+          --brand: #3370ff; --brand-tint: #eaf1ff; --agent: #7c5cff; --agent-tint: #efeaff;
+          --ok: #1a7f37; --err: #cf3b35; --warn: #c2710c;
+          background: var(--bg); color: var(--t1); border-radius: 14px; padding: 22px 26px; width: 920px; }
+  .chat.dark { --bg: #1e1e20; --raised: #2b2b2e; --subtle: #252528; --border: #424246; --hair: #38383c; --t1: #c9ced5; --t2: #a7adb6; --t3: #8a9099;
+               --brand: #5b8cff; --brand-tint: rgba(91,140,255,.16); --agent: #a08cff; --agent-tint: rgba(160,140,255,.16);
+               --ok: #4ac26b; --err: #f0837b; --warn: #e0a23b; }
+  svg { display: block; }
+  .steps { font-size: 14px; color: var(--t3); margin: 0 0 10px; }
+  .prose { font-size: 15px; margin: 10px 0 0; }
+
+  /* The tool row as the screenshot draws it */
+  .tool { border-left: 3px solid var(--agent); padding: 6px 0 6px 14px; }
+  .tool-row { display: flex; align-items: center; gap: 10px; min-height: 32px; }
+  .caret { color: var(--t3); width: 12px; font-size: 14px; }
+  .tile { width: 26px; height: 26px; border-radius: 7px; background: var(--agent-tint); color: var(--agent); display: flex; align-items: center; justify-content: center; flex: none; }
+  .label { font: 600 15px/1 "SF Mono", Menlo, ui-monospace, monospace; color: var(--t1); flex: none; }
+  .summary { color: var(--t2); font-size: 15px; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; min-width: 0; flex: 1; }
+  .summary.wait { color: var(--warn); }
+  .summary.err { color: var(--err); }
+  .status { flex: none; }
+
+  /* The compact task card (docs/mocks/task-link-card, A) */
+  .glyph { flex: none; width: 18px; height: 18px; display: flex; align-items: center; justify-content: center; }
+  .g-done { color: var(--ok); } .g-run { color: var(--brand); } .g-fail { color: var(--err); } .g-wait { color: var(--warn); } .g-idle { color: var(--t3); }
+  .title { min-width: 0; flex: 1; font-size: 14.5px; font-weight: 500; color: var(--t1); white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+  .word { flex: none; font-size: 12.5px; font-weight: 500; }
+  .meta { font-size: 12.5px; color: var(--t3); white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+  .meta b { font-weight: 500; color: var(--t2); }
+  .chev { flex: none; color: var(--t3); font-size: 15px; margin-left: 2px; }
+  .a-card { display: block; padding: 8px 12px 8px 10px; border: 1px solid var(--border); border-radius: 10px; background: var(--raised); }
+  .a-row { display: flex; align-items: center; gap: 8px; }
+  .a-card .meta { padding-left: 26px; margin-top: 1px; }
+  .start { flex: none; font-size: 12.5px; font-weight: 600; color: var(--brand); border: 1px solid var(--border); border-radius: 7px; padding: 1px 9px; margin-left: 4px; }
+
+  /* A: the card under the row, inside the same rail */
+  .under { margin: 6px 0 2px 48px; }
+  /* B: the card is the row */
+  .b-cap { display: flex; align-items: center; gap: 6px; font-size: 12.5px; color: var(--t3); margin: 0 0 5px 2px; }
+  .b-cap .tile { width: 18px; height: 18px; border-radius: 5px; }
+  /* C: the card behind the disclosure */
+  .open-body { margin: 8px 0 2px 48px; font-size: 14px; color: var(--t2); }
+  .open-body p { margin: 0 0 8px; }
+
+  .states { display: flex; flex-direction: column; gap: 16px; }
+  .st-h { font-size: 12px; font-weight: 600; color: var(--t3); text-transform: uppercase; letter-spacing: .04em; margin: 0 0 4px; }
+</style><style>
+  .p-card { display:block; padding: 8px 10px; border: 1px solid var(--border); border-radius: 10px; background: var(--raised); }
+  .p-head { display:flex; align-items:center; gap:6px; font-size:13px; font-weight:600; color:var(--t2); }
+  .p-tile { width:20px; height:20px; border-radius:5px; background:var(--brand-tint); color:var(--brand); display:flex; align-items:center; justify-content:center; }
+  .p-title { margin-top:4px; font-size:15px; font-weight:600; color:var(--brand); }
+  .p-line { margin-top:3px; font-size:13px; color:var(--t2); }
+  .p-foot { display:flex; margin-top:6px; padding-top:6px; border-top:1px solid var(--hair); font-size:12.5px; color:var(--t2); }
+  .p-foot span:last-child { margin-left:auto; color:var(--t3); }
+  .meta.warn { color: var(--warn); }
+  .word.trunc { flex: 0 1 auto; max-width: 34%; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+  .a-card.wide { width: 100%; }
+</style></head>
+<body>
+<section class="b-part" id="board">
+  <p class="b-h1">Create project: the project card in the task card's two lines</p>
+  <p class="b-lede">Today, once project_create is written, the row draws the full project link card: a "Project" header, the title again, a progress line that reads <code>Done 0 / 0 · Open 0</code> on a new project, and a coordinator footer behind a rule. That is four rows, and the title appears twice. docs/mocks/task-create-card says "Create project" uses the project card the same way the task row does, so the card under the row becomes the task card's two lines (docs/mocks/task-link-card, A). A project link on its own line in a reply keeps the full card.</p>
+
+  <div class="b-grid">
+    <div class="b-col">
+      <h2>Today</h2>
+      <p class="b-sub">The full project link card under the row (the screenshot).</p>
+      <div class="chat" id="today"></div>
+      <ul class="b-notes">
+        <li class="con">The title is said twice: in the row and as the card's link.</li>
+        <li class="con"><code>Done 0 / 0 · Open 0</code> counts nothing on a project created a second ago.</li>
+        <li class="con">Four rows and a rule, against the task card's two.</li>
+      </ul>
+    </div>
+    <div class="b-col">
+      <h2>A · Two lines, like a created task <span class="b-tag">Built</span></h2>
+      <p class="b-sub">Line 1: the project glyph in the coordinator's tone, the title (opens the project), the coordinator's state word. Line 2: the counts, or "No tasks yet", then Coordinator and the time.</p>
+      <div class="chat" id="a"></div>
+      <ul class="b-notes">
+        <li class="pro">Same shape and height as the card under "Create task", so the two creates read alike.</li>
+        <li class="pro">A new project says "No tasks yet" instead of zeros.</li>
+        <li class="con">No meter: the counts carry the progress. The project page and the full link card keep it.</li>
+      </ul>
+    </div>
+  </div>
+
+  <div class="b-grid">
+    <div class="b-col">
+      <h2>A, every state (light)</h2>
+      <p class="b-sub">The card follows the project live, as a link card does.</p>
+      <div class="chat states" id="states"></div>
+    </div>
+    <div class="b-col">
+      <h2>A, dark</h2>
+      <p class="b-sub">The same states in the dark theme.</p>
+      <div class="chat dark states" id="dark"></div>
+    </div>
+  </div>
+</section>
+<script>
+const ICON = {
+  done: '<svg width="16" height="16" viewBox="0 0 16 16"><rect x="1.5" y="1.5" width="13" height="13" rx="3.5" fill="currentColor" opacity=".14"/><rect x="1.5" y="1.5" width="13" height="13" rx="3.5" fill="none" stroke="currentColor" stroke-width="1.3"/><path d="M4.8 8.2l2.2 2.2 4.3-4.6" fill="none" stroke="currentColor" stroke-width="1.6" stroke-linecap="round" stroke-linejoin="round"/></svg>',
+  run: '<svg width="16" height="16" viewBox="0 0 16 16"><circle cx="8" cy="8" r="6" fill="none" stroke="currentColor" stroke-opacity=".22" stroke-width="2"/><path d="M8 2a6 6 0 0 1 6 6" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round"/></svg>',
+  fail: '<svg width="16" height="16" viewBox="0 0 16 16"><rect x="1.5" y="1.5" width="13" height="13" rx="3.5" fill="currentColor" opacity=".14"/><rect x="1.5" y="1.5" width="13" height="13" rx="3.5" fill="none" stroke="currentColor" stroke-width="1.3"/><path d="M5.6 5.6l4.8 4.8M10.4 5.6l-4.8 4.8" stroke="currentColor" stroke-width="1.6" stroke-linecap="round"/></svg>',
+  wait: '<svg width="16" height="16" viewBox="0 0 16 16"><rect x="1.5" y="1.5" width="13" height="13" rx="3.5" fill="currentColor" opacity=".14"/><rect x="1.5" y="1.5" width="13" height="13" rx="3.5" fill="none" stroke="currentColor" stroke-width="1.3"/><path d="M8 4.6v4.2" stroke="currentColor" stroke-width="1.7" stroke-linecap="round"/><circle cx="8" cy="11.2" r="1" fill="currentColor"/></svg>',
+  open: '<svg width="16" height="16" viewBox="0 0 16 16"><rect x="1.5" y="1.5" width="13" height="13" rx="3.5" fill="none" stroke="currentColor" stroke-width="1.3"/></svg>',
+  queued: '<svg width="16" height="16" viewBox="0 0 16 16"><circle cx="8" cy="8" r="6" fill="none" stroke="currentColor" stroke-width="1.4"/><path d="M8 4.8V8l2.2 1.4" fill="none" stroke="currentColor" stroke-width="1.4" stroke-linecap="round"/></svg>',
+  tool: '<svg width="15" height="15" viewBox="0 0 16 16"><rect x="1.5" y="1.5" width="13" height="13" rx="2.5" fill="none" stroke="currentColor" stroke-width="1.5"/><path d="M4.8 8.2l2.2 2.2 4.3-4.6" fill="none" stroke="currentColor" stroke-width="1.6" stroke-linecap="round" stroke-linejoin="round"/></svg>',
+  stack: '<svg width="15" height="15" viewBox="0 0 16 16"><rect x="3.5" y="1.5" width="11" height="9" rx="2" fill="none" stroke="currentColor" stroke-width="1.4"/><path d="M1.5 5v7.5a2 2 0 0 0 2 2H11" fill="none" stroke="currentColor" stroke-width="1.4" stroke-linecap="round"/></svg>',
+  ok: '<svg width="20" height="20" viewBox="0 0 20 20"><circle cx="10" cy="10" r="9" fill="#2f9e44"/><path d="M6 10.3l2.6 2.6 5.4-5.6" fill="none" stroke="#fff" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"/></svg>',
+  pending: '<svg width="18" height="18" viewBox="0 0 16 16"><circle cx="8" cy="8" r="6" fill="none" stroke="#c2710c" stroke-opacity=".25" stroke-width="2"/><path d="M8 2a6 6 0 0 1 6 6" fill="none" stroke="#c2710c" stroke-width="2" stroke-linecap="round"/></svg>',
+  bad: '<svg width="20" height="20" viewBox="0 0 20 20"><circle cx="10" cy="10" r="9" fill="#cf3b35"/><path d="M7 7l6 6M13 7l-6 6" stroke="#fff" stroke-width="2" stroke-linecap="round"/></svg>',
+};
+
+ICON.project = '<svg width="15" height="15" viewBox="0 0 16 16"><rect x="1.5" y="1.5" width="13" height="13" rx="2.5" fill="none" stroke="currentColor" stroke-width="1.4"/><path d="M5 4.5v4M8 4.5v6.5M11 4.5v3" stroke="currentColor" stroke-width="1.5" stroke-linecap="round"/></svg>';
+ICON.folder = '<svg width="15" height="15" viewBox="0 0 16 16"><path d="M1.5 4a1.5 1.5 0 0 1 1.5-1.5h3l1.5 1.5H13A1.5 1.5 0 0 1 14.5 5.5v6.5A1.5 1.5 0 0 1 13 13.5H3A1.5 1.5 0 0 1 1.5 12z" fill="none" stroke="currentColor" stroke-width="1.4"/><path d="M8 6.5v4M6 8.5h4" stroke="currentColor" stroke-width="1.4" stroke-linecap="round"/></svg>';
+const TITLE = 'Guide in Ask: a setup and troubleshooting guide';
+const STEPS = '<p class="steps">Thought for 1s, used 2 tools</p>';
+const REPLY = '<p class="prose">The project is created and I am coordinating it. Next I will draft the guide\'s outline as its first task…</p>';
+const row = (opts = {}) => `
+  <div class="tool-row">
+    <span class="caret">›</span>
+    <span class="tile">${ICON.folder}</span>
+    <span class="label">Create project</span>
+    <span class="summary ${opts.cls || ''}">${opts.summary || TITLE}</span>
+    <span class="status">${opts.status || ICON.ok}</span>
+  </div>`;
+const TONE = { live: ['g-run', 'var(--brand)'], wait: ['g-wait', 'var(--warn)'], fail: ['g-fail', 'var(--err)'], idle: ['g-idle', 'var(--t3)'], done: ['g-done', 'var(--ok)'] };
+const card = (tone, word, meta, warn) => {
+  const [g, wc] = TONE[tone];
+  return `<a class="a-card">
+    <div class="a-row"><span class="glyph ${g}">${ICON.project}</span><span class="title">${TITLE}</span>
+      ${word ? `<span class="word trunc" style="color:${wc}">${word}</span>` : ''}</div>
+    <div class="meta">${meta}</div>${warn ? `<div class="meta warn">${warn}</div>` : ''}</a>`;
+};
+const A = (...args) => `<div class="tool">${row()}<div class="under">${card(...args)}</div></div>`;
+const st = (h, body) => `<div><p class="st-h">${h}</p>${body}</div>`;
+const full = `<div class="p-card"><div class="p-head"><span class="p-tile">${ICON.project}</span>Project</div>
+  <div class="p-title">${TITLE}</div><div class="p-line">Done 0 / 0 · Open 0</div>
+  <div class="p-foot"><span>Coordinator · Running · just now</span><span>›</span></div></div>`;
+
+today.innerHTML = STEPS + `<div class="tool">${row()}<div class="under">${full}</div></div>` + REPLY;
+a.innerHTML = STEPS + A('live', 'Running', 'No tasks yet · Coordinator · just now') + REPLY;
+
+const STATES = (h) => [
+  st('Just created: no tasks yet', A('live', 'Running', 'No tasks yet · Coordinator · just now')),
+  st('Tasks under way', A('live', 'Running', 'Done 3 / 8 · Open 5 · Running 2 · Coordinator · 4m ago')),
+  st('Ready work, nothing running: the stall line', A('idle', 'Idle', 'Done 7 / 8 · Open 1 · Coordinator · 1h ago', '1 task is ready, but nothing is running.')),
+  st('Coordinator waiting on you', A('wait', 'Waiting for your reply', 'Done 7 / 8 · Open 1 · Coordinator · 12m ago')),
+  st('Coordinator failed: its error gives way to the title', A('fail', 'failed to initialize codex app-server: context deadline exceeded', 'Done 2 / 8 · Open 5 · Failed 1 · Coordinator · 2h ago')),
+  st('No coordinator it can show', A('idle', '', 'Done 0 / 4 · Open 4')),
+].join('');
+states.innerHTML = STATES();
+dark.innerHTML = STATES();
+</script>
+</body></html>

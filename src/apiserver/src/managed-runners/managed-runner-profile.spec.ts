@@ -4,7 +4,14 @@ import path from 'node:path';
 import { test } from 'node:test';
 
 import { testManagedRunnerProfile } from '../test-support/managed-runner-profile.fixture';
-import { MANAGED_VOLUME_POOL_MAX, loadManagedRunnerProfile, parseManagedRunnerProfile, type ManagedRunnerProfile } from './managed-runner-profile';
+import { storageShare } from './managed-runner-capacity';
+import {
+  MANAGED_RUNNER_DISK_GIB_PER_CORE,
+  MANAGED_VOLUME_POOL_MAX,
+  loadManagedRunnerProfile,
+  parseManagedRunnerProfile,
+  type ManagedRunnerProfile,
+} from './managed-runner-profile';
 
 // The environment profile is the only door to an enabled manager: one explicit file naming the
 // kubeconfig, context, API server and namespace, and every budget. Anything placeholder-shaped,
@@ -48,6 +55,33 @@ test('every field a manager acts on is required and checked', () => {
     assert.equal(result.ok, false, what);
     assert.ok(!result.ok && result.problems.some((p) => expected.test(p)), `${what}: ${JSON.stringify(!result.ok && result.problems)}`);
   }
+});
+
+test('a runner\'s volume follows its cores at storage.diskGiBPerCore, 128 unless the profile says, and never under storage.capacity', () => {
+  const GiB = 2 ** 30;
+  const absent = withChange((p) => delete p.storage.diskGiBPerCore);
+  assert.ok(absent.ok);
+  assert.equal(absent.ok && (absent.profile as ManagedRunnerProfile).storage.diskGiBPerCore, MANAGED_RUNNER_DISK_GIB_PER_CORE);
+  assert.equal(MANAGED_RUNNER_DISK_GIB_PER_CORE, 128);
+  const profile = testManagedRunnerProfile({ diskGiBPerCore: 128 });
+  assert.equal(storageShare(profile, 1000).durableBytes, 128 * GiB, '1 core: 128 GiB');
+  assert.equal(storageShare(profile, 2000).durableBytes, 256 * GiB, '2 cores: 256 GiB');
+  assert.equal(storageShare(profile).durableBytes, 256 * GiB, 'by default, the profile\'s size: its 2-core limit');
+  assert.equal(storageShare(profile, 8000).durableBytes, 1024 * GiB, '8 cores: 1 TiB');
+  assert.equal(storageShare(profile, 10).durableBytes, 20 * GiB, '0.01 core: storage.capacity, the floor');
+  assert.equal(storageShare(testManagedRunnerProfile({ diskGiBPerCore: 3 }), 1500).durableBytes, 20 * GiB, 'below the floor: the floor');
+  assert.equal(storageShare(testManagedRunnerProfile({ diskGiBPerCore: 15 }), 1500).durableBytes, 23 * GiB, '22.5 GiB rounds up to a whole GiB');
+
+  for (const bad of [0, 1.5, -1, '128', 1025]) {
+    const result = withChange((p) => (p.storage.diskGiBPerCore = bad));
+    assert.ok(!result.ok && result.problems.some((p) => /storage\.diskGiBPerCore must be an integer from 1 to 1024/.test(p)), `${String(bad)}: ${JSON.stringify(!result.ok && result.problems)}`);
+  }
+  // The pool must hold one volume of the default size: 2 cores × 128 GiB is more than 200 GiB less 10.
+  const small = withChange((p) => {
+    p.storage.diskGiBPerCore = 128;
+    p.capacity.storage = { usable: '200Gi', headroom: '10Gi' };
+  });
+  assert.ok(!small.ok && small.problems.some((p) => /below one data volume \(the default size's cores × storage\.diskGiBPerCore/.test(p)), JSON.stringify(!small.ok && small.problems));
 });
 
 test('the drive is optional, and its Secrets never share the runner namespace', () => {

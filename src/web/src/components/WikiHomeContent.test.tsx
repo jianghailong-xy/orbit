@@ -128,10 +128,19 @@ const local = new Map<string, string>();
 const reply = (status: number, body: unknown): Response =>
   ({ ok: status < 400, status, statusText: '', text: async () => JSON.stringify(body), json: async () => body }) as unknown as Response;
 
-async function serve(url: string): Promise<Response> {
+/** The space's health when a test gives one (the fixture answers 404 otherwise), and the runs Run now asked for. */
+let healthAnswer: Record<string, unknown> | null = null;
+const runs: unknown[] = [];
+
+async function serve(url: string, init?: RequestInit): Promise<Response> {
   const [path, search = ''] = url.split('?');
   const space = `/api/wiki/spaces/${SPACE_ID}`;
+  if (init?.method === 'POST' && path === `${space}/maintenance/run`) {
+    runs.push(JSON.parse(String(init.body)));
+    return reply(201, { jobId: 'j', runId: 'r' });
+  }
   reads.push(url);
+  if (path === `${space}/health` && healthAnswer) return reply(200, healthAnswer);
   if (path === '/api/wiki/spaces') return reply(200, [SPACE]);
   if (path === space) return reply(200, SPACE);
   if (path === `${space}/docs`) return reply(200, await docsAnswer());
@@ -149,6 +158,8 @@ beforeEach(() => {
   principles = [];
   docsAnswer = async () => DOCS;
   reads.length = 0;
+  healthAnswer = null;
+  runs.length = 0;
   local.clear();
   vi.stubGlobal('ResizeObserver', class { observe(): void {} unobserve(): void {} disconnect(): void {} });
   vi.stubGlobal('matchMedia', (query: string) => ({
@@ -303,6 +314,33 @@ describe('the Wiki home, by the confirmed plan', () => {
     await open();
     expect(reads.filter((url) => /\/review|\/timeline|kind=decision/.test(url))).toEqual([]);
     expect(container.querySelector('.wk-status-row, .wk-banner, .wk-card')).toBeNull();
+  });
+});
+
+describe('Run now on the home', () => {
+  const health = (maintenance: Record<string, unknown>) => ({
+    spaceId: SPACE_ID,
+    entries: 9,
+    maintenance: { look: 'ok', enabled: true, dailyLimitReached: false, running: null, lastRun: null, lastFailure: null, ...maintenance },
+  });
+  const runNow = (): HTMLButtonElement | undefined =>
+    all('.wk-home-state button').find((one) => words(one) === 'Run now') as HTMLButtonElement | undefined;
+
+  it('stands at the end of the line under the head while maintenance is on, and asks for a run', async () => {
+    healthAnswer = health({});
+    await open();
+    expect(words(container.querySelector('.wk-home-state'))).toMatch(/ written ?Run now$/);
+    await press(runNow());
+    expect(runs).toEqual([{}]);
+  });
+
+  it('is off while a run is under way, and is not drawn while maintenance is off', async () => {
+    healthAnswer = health({ running: { sessionId: null, jobId: 'j', startedAt: new Date().toISOString() } });
+    await open();
+    expect(runNow()?.disabled).toBe(true);
+    healthAnswer = health({ look: 'off', enabled: false });
+    await open();
+    expect(runNow()).toBeUndefined();
   });
 });
 

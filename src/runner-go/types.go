@@ -271,6 +271,9 @@ type EngineHealthReport struct {
 	// OpenCode only: `opencode auth list` listed no provider key, neither stored nor in its
 	// environment. Auth stays "unknown" — OpenCode's free models need none. Omitted otherwise.
 	OpenCodeNoKey bool `json:"openCodeNoKey,omitempty"`
+	// Pi only: the runner's own Pi configuration (~/.pi/agent, its provider variables) holds no
+	// credential, so a session on "Pi's own config" cannot run. Auth stays "unknown". Omitted otherwise.
+	PiNoKey bool `json:"piNoKey,omitempty"`
 	// What the updater last did to this engine. Nil until it has run once — which the UI shows
 	// as "not reported yet", never as a problem.
 	Update *EngineUpdateReport `json:"update,omitempty"`
@@ -567,6 +570,10 @@ type HeartbeatResponse struct {
 	// than SessionID holds the lease (browser_open.go, handleBrowserOpen). Handed over once and cleared, like
 	// ClearBrowserProfile; sent only to a runner that declares browser-open/v1.
 	OpenBrowser *BrowserOpenCommand `json:"openBrowser,omitempty"`
+	// The account's other runners' sign-ins the owner chose to finish in this runner's browser
+	// (login_cloud_browser.go): the whole list on every beat, an empty one included, to a runner that declares
+	// login-cloud-browser/v1. Nil: the control plane says nothing, and nothing changes.
+	CloudBrowserSignIns *[]CloudBrowserSignIn `json:"cloudBrowserSignIns,omitempty"`
 	// The control plane takes a claim scoped to named sessions (GET /runner/sessions/claim?drainScope=):
 	// a pool draining for an update claims only for sessions whose engine is running a turn here
 	// (drainClaimScope). False/absent on older control planes, which would ignore the scope, so the

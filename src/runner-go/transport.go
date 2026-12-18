@@ -195,7 +195,8 @@ func init() {
 	}
 	// Only a runner the managed image's entrypoint started has the browser (browser_supervisor.go).
 	if declaresBrowserClear(os.LookupEnv) {
-		runnerCapabilitiesV1 += "," + browserClearCapabilityV1 + "," + browserOpenCapabilityV1 + "," + loginRunnerBrowserCapabilityV1
+		runnerCapabilitiesV1 += "," + browserClearCapabilityV1 + "," + browserOpenCapabilityV1 + "," + loginRunnerBrowserCapabilityV1 +
+			"," + loginCloudBrowserCapabilityV1
 	}
 }
 
@@ -1396,6 +1397,11 @@ func (t *Transport) loginResult(b LoginResultRequest) error {
 	return t.do(nil, "POST", "/runner/login-result", b, nil, 15*time.Second)
 }
 
+// cloudBrowserSignInResult answers on another runner's sign-in finished in this runner's browser (login_cloud_browser.go).
+func (t *Transport) cloudBrowserSignInResult(b CloudBrowserSignInResult) error {
+	return t.do(nil, "POST", "/runner/browser/sign-in-result", b, nil, 15*time.Second)
+}
+
 // claudeAccountSwapResult reports where a heartbeat-delivered Claude account swap stands
 // (claude-account-swap/v1).
 func (t *Transport) claudeAccountSwapResult(b ClaudeAccountSwapResult) error {
@@ -1806,6 +1812,15 @@ func (t *Transport) createProvider(body map[string]interface{}) (json.RawMessage
 func (t *Transport) updateProvider(slug string, body map[string]interface{}) (json.RawMessage, error) {
 	var out json.RawMessage
 	err := t.do(nil, "PATCH", "/runner/providers/"+url.PathEscape(slug), body, &out, taskOpTimeout)
+	return out, err
+}
+
+// testProvider tests one of the owner's own keys, by slug and turned off or not, with the key it holds
+// (docs/mocks/provider-connect-fix-with-agent). The key stays on the server: what comes back is the
+// endpoint's verdict with any copy of the key taken out. It changes nothing, so no card asks first.
+func (t *Transport) testProvider(slug string, body map[string]interface{}) (json.RawMessage, error) {
+	var out json.RawMessage
+	err := t.do(nil, "POST", "/runner/providers/"+url.PathEscape(slug)+"/test", body, &out, taskOpTimeout)
 	return out, err
 }
 

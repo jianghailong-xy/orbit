@@ -944,6 +944,10 @@ struct ComposerView: View {
             // so nothing in this stack paints across the menu.
             .zIndex(1)
 
+            if let key = console.noModelsKey {
+                noModelsNote(key)
+            }
+
             // Frame 5: after Use, Undo puts the owner's own draft back, for as long as the box still
             // holds what Use put there, and for a few seconds.
             if console.promptOptimizer.offersUndo(current: console.composerText) {
@@ -1415,7 +1419,8 @@ struct ComposerView: View {
                     }
                 }
             }
-            .help(queueOffered ? "Send into the current turn — right-click to queue it for the next turn" : "Send")
+            .help(console.noModelsKey.map { KeyNoModels.sendHint($0.label) }
+                  ?? (queueOffered ? "Send into the current turn — right-click to queue it for the next turn" : "Send"))
             .accessibilityLabel("Send")
         }
     }
@@ -1654,22 +1659,29 @@ struct ComposerView: View {
                 }
             }
             OrbitMenuSection {
-                for m in modelMenuItems {
-                    OrbitMenuAction(
-                        m.name,
-                        disabled: !console.providerCapabilitiesResolved,
-                        selected: m.id == menuModelID
-                    ) {
-                        let nextEffort = AgentDefaults.normalizedEffort(
-                            console.effort, for: console.engine, provider: console.provider, model: m.id,
-                            catalog: console.modelCatalog, configured: console.configuredProviders)
-                        let resetEffort = nextEffort != console.effort
-                        console.selectModel(m.id)
-                        if resetEffort { console.effort = nextEffort }
-                        Task {
-                            await console.applyConfig(
-                                model: m.id,
-                                effort: resetEffort ? nextEffort.rawValue : nil)
+                // A key with no model lists none to pick (docs/mocks/provider-key-no-models ④): a line saying
+                // so, and the way to add one.
+                if console.noModelsKey != nil {
+                    OrbitMenuAction(KeyNoModels.menuNote, disabled: true) {}
+                    OrbitMenuAction(KeyNoModels.menuAddModel) { addModel() }
+                } else {
+                    for m in modelMenuItems {
+                        OrbitMenuAction(
+                            m.name,
+                            disabled: !console.providerCapabilitiesResolved,
+                            selected: m.id == menuModelID
+                        ) {
+                            let nextEffort = AgentDefaults.normalizedEffort(
+                                console.effort, for: console.engine, provider: console.provider, model: m.id,
+                                catalog: console.modelCatalog, configured: console.configuredProviders)
+                            let resetEffort = nextEffort != console.effort
+                            console.selectModel(m.id)
+                            if resetEffort { console.effort = nextEffort }
+                            Task {
+                                await console.applyConfig(
+                                    model: m.id,
+                                    effort: resetEffort ? nextEffort.rawValue : nil)
+                            }
                         }
                     }
                 }
@@ -1757,70 +1769,45 @@ struct ComposerView: View {
             // runner's own sign-in, the account pools, the keys — only what the session's engine runs.
             if !console.isDriveDraft && (console.providerSwitchChoices.count > 1 || console.accountRowsOffered) {
                 Menu {
-                    let choices = console.providerSwitchChoices
-                    ForEach(SessionProviderChoices.menuGroups(choices, listed: console.providerListed,
-                                                              runnerName: console.runnerName)) { group in
-                        Section(group.title) {
-                            ForEach(group.choices) { choice in
-                                if group.id == "session" {
-                                    sessionKeyItem(choice)
-                                } else {
-                                    providerItems(choice)
-                                }
-                            }
-                            // What a pool's row risks (`ProviderChoice.notice`), said once under the
-                            // pools (web parity).
-                            if group.id == "pools" {
-                                ForEach(SessionProviderChoices.notices(group.choices), id: \.self) { notice in
-                                    ForEach(ComposerLogic.sentences(notice), id: \.self) { Text($0) }
-                                }
-                            }
-                        }
-                    }
-                    // A Claude subscription token is the one key on Anthropic's protocol OpenCode does
-                    // not run, so its absence under OpenCode is said rather than left to be wondered
-                    // about (board iOS 4 ⑤).
-                    if let note = SessionProviderChoices.subscriptionOnlyNote(engine: console.engine,
-                                                                               configured: console.configuredProviders) {
-                        Section {
-                            Text(note)
-                        }
-                    }
-                    // A Cursor CLI session that has talked: why its other accounts and keys are listed
-                    // but greyed (board iOS 6 ⑤, D5).
-                    if console.cursorMoveBlocked {
-                        Section {
-                            ForEach(ComposerLogic.sentences(CursorRuntime.moveBlockedNote), id: \.self) { Text($0) }
-                        }
-                    }
+                    providerMenuItems
                 } label: {
                     menuSubmenuLabel("Provider", value: providerValue)
                 }
                 Divider()
             }
-            ForEach(modelMenuItems) { m in
-                Button {
-                    // An OpenCode variant is model-defined: a model switch can strip it. A model
-                    // that declares its levels moves the effort onto them instead (web parity).
-                    let nextEffort = AgentDefaults.normalizedEffort(
-                        console.effort, for: console.engine, provider: console.provider, model: m.id,
-                        catalog: console.modelCatalog, configured: console.configuredProviders)
-                    let resetEffort = nextEffort != console.effort
-                    console.selectModel(m.id)
-                    // The pick is this session's alone: no account-wide model memory is written
-                    // (docs/workspace-default-model-design.md).
-                    if resetEffort { console.effort = nextEffort }
-                    Task {
-                        await console.applyConfig(
-                            model: m.id,
-                            effort: resetEffort ? nextEffort.rawValue : nil)
-                    }
-                } label: {
-                    menuItemLabel(m.name, selected: m.id == menuModelID)
+            // A key with no model lists none to pick (docs/mocks/provider-key-no-models ④): a line saying so,
+            // and the way to add one.
+            if console.noModelsKey != nil {
+                Section {
+                    // An iOS menu item ends at its third line: the note's two sentences are two items.
+                    ForEach(ComposerLogic.sentences(KeyNoModels.menuNote), id: \.self) { Text($0) }
                 }
-                // No model space until the provider identity resolves: the row shows the value it
-                // will run with, and cannot be switched yet.
-                .disabled(!console.providerCapabilitiesResolved)
+                Button(KeyNoModels.menuAddModel) { addModel() }
+            } else {
+                ForEach(modelMenuItems) { m in
+                    Button {
+                        // An OpenCode variant is model-defined: a model switch can strip it. A model
+                        // that declares its levels moves the effort onto them instead (web parity).
+                        let nextEffort = AgentDefaults.normalizedEffort(
+                            console.effort, for: console.engine, provider: console.provider, model: m.id,
+                            catalog: console.modelCatalog, configured: console.configuredProviders)
+                        let resetEffort = nextEffort != console.effort
+                        console.selectModel(m.id)
+                        // The pick is this session's alone: no account-wide model memory is written
+                        // (docs/workspace-default-model-design.md).
+                        if resetEffort { console.effort = nextEffort }
+                        Task {
+                            await console.applyConfig(
+                                model: m.id,
+                                effort: resetEffort ? nextEffort.rawValue : nil)
+                        }
+                    } label: {
+                        menuItemLabel(m.name, selected: m.id == menuModelID)
+                    }
+                    // No model space until the provider identity resolves: the row shows the value it
+                    // will run with, and cannot be switched yet.
+                    .disabled(!console.providerCapabilitiesResolved)
+                }
             }
             Divider()
             // Cursor CLI's Auto takes no parameters: a line on what it does instead of an Effort row.
@@ -1886,6 +1873,90 @@ struct ComposerView: View {
         .keepsKeyboardOpen()
         .accessibilityLabel(chipAccessibilityLabel)
         #endif
+    }
+
+    #if os(iOS)
+    /// The Provider submenu's rows on iOS: in the model menu, and behind Use another provider under the
+    /// composer on a key with no model.
+    @ViewBuilder
+    private var providerMenuItems: some View {
+        let choices = console.providerSwitchChoices
+        ForEach(SessionProviderChoices.menuGroups(choices, listed: console.providerListed,
+                                                  runnerName: console.runnerName)) { group in
+            Section(group.title) {
+                ForEach(group.choices) { choice in
+                    if group.id == "session" {
+                        sessionKeyItem(choice)
+                    } else {
+                        providerItems(choice)
+                    }
+                }
+                // What a pool's row risks (`ProviderChoice.notice`), said once under the
+                // pools (web parity).
+                if group.id == "pools" {
+                    ForEach(SessionProviderChoices.notices(group.choices), id: \.self) { notice in
+                        ForEach(ComposerLogic.sentences(notice), id: \.self) { Text($0) }
+                    }
+                }
+            }
+        }
+        // A Claude subscription token is the one key on Anthropic's protocol OpenCode does
+        // not run, so its absence under OpenCode is said rather than left to be wondered
+        // about (board iOS 4 ⑤).
+        if let note = SessionProviderChoices.subscriptionOnlyNote(engine: console.engine,
+                                                                   configured: console.configuredProviders) {
+            Section {
+                Text(note)
+            }
+        }
+        // A Cursor CLI session that has talked: why its other accounts and keys are listed
+        // but greyed (board iOS 6 ⑤, D5).
+        if console.cursorMoveBlocked {
+            Section {
+                ForEach(ComposerLogic.sentences(CursorRuntime.moveBlockedNote), id: \.self) { Text($0) }
+            }
+        }
+    }
+    #endif
+
+    /// Under the composer on a key with no model (docs/mocks/provider-key-no-models ③): why nothing starts on
+    /// it, Add a model →, and Use another provider — the Provider menu's own rows, as a menu here since a
+    /// menu can't be opened from a link. In the composer's stack, so on a phone it rides above the keyboard.
+    private func noModelsNote(_ key: ConfiguredProvider) -> some View {
+        VStack(alignment: .leading, spacing: 2) {
+            Text("⚠ " + KeyNoModels.composerNote(key.label))
+                .fixedSize(horizontal: false, vertical: true)
+            HStack(spacing: 4) {
+                Button(KeyNoModels.addModel) { addModel() }
+                    .buttonStyle(.plain)
+                    .underline()
+                if console.providerSwitchChoices.count > 1 || console.accountRowsOffered {
+                    Text("·")
+                    #if os(macOS)
+                    OrbitMenu(side: .top, align: .leading, minWidth: 230, maxWidth: 340, wrapLabels: true) {
+                        macProviderSubmenuNodes()
+                    } label: { _ in
+                        Text(KeyNoModels.useAnotherProvider).underline()
+                    }
+                    #else
+                    Menu {
+                        providerMenuItems
+                    } label: {
+                        Text(KeyNoModels.useAnotherProvider).underline()
+                    }
+                    .menuOrder(.fixed)
+                    #endif
+                }
+            }
+        }
+        .font(.orbitMeta)
+        #if os(macOS)
+        .foregroundStyle(OrbitTokens.Palette.warning)
+        #else
+        .foregroundStyle(Color.orange)
+        #endif
+        .frame(maxWidth: .infinity, alignment: .leading)
+        .accessibilityIdentifier("composer-no-models-note")
     }
 
     #if os(macOS)
@@ -2005,9 +2076,12 @@ struct ComposerView: View {
             let icon: OrbitMenuIcon? = (choice.kind == .pool || choice.kind == .key)
                 ? .image(ProviderMenuIcon.tileImage(provider: choice.slug, brandKey: choice.brandKey, label: choice.label))
                 : nil
+            // A key with no model is still a pick, saying so under its name (docs/mocks/provider-key-no-models ②).
+            let noModels = !blocked && choice.noModels
             OrbitMenuAction(
                 blocked ? SessionProviderChoices.providerName(on: console.engine, choice) : choice.label,
-                subtitle: blocked ? "\(choice.unavailable ?? "")\(fix)" : nil,
+                subtitle: blocked ? "\(choice.unavailable ?? "")\(fix)" : noModels ? "⚠ \(KeyNoModels.configured)" : nil,
+                subtitleTone: noModels ? .warning : .quiet,
                 icon: icon,
                 disabled: (blocked && !fixable) || (console.cursorMoveBlocked && choice.slug != console.provider),
                 selected: !blocked && selected,
@@ -2042,14 +2116,28 @@ struct ComposerView: View {
     }
 
     /// The model's name as the chip shows it: "Runtime default" for a draft whose provider has not
-    /// resolved yet, else the catalog's friendly name.
+    /// resolved yet, "No models configured" on a key that offers none — not an engine default its endpoint
+    /// does not serve (docs/mocks/provider-key-no-models ③) — else the catalog's friendly name.
     private var modelDisplayName: String {
-        !console.providerCapabilitiesResolved && console.isDraft
+        if console.noModelsKey != nil { return KeyNoModels.configured }
+        return !console.providerCapabilitiesResolved && console.isDraft
             ? "Runtime default"
             : AgentDefaults.friendlyName(
                 console.modelID, engine: console.engine, provider: console.provider,
                 catalog: console.modelCatalog,
                 configured: console.configuredProviders)
+    }
+
+    /// The chip's model, with the warning a key with no model carries in front of it (in the warning colour).
+    private var chipModelName: String {
+        console.noModelsKey != nil ? "⚠ \(modelDisplayName)" : modelDisplayName
+    }
+
+    /// Add a model → (docs/mocks/provider-key-no-models ③④): the key's page in the web app, where its models
+    /// are kept — these clients edit no model list.
+    private func addModel() {
+        guard let key = console.noModelsKey else { return }
+        Task { openURL(await console.addModelURL(key)) }
     }
 
     /// "Opus 5.5 Max": the model in the label colour, the effort after it in the secondary one.
@@ -2072,8 +2160,9 @@ struct ComposerView: View {
         .background(smart ? Color.accentColor.opacity(0.12) : Color.clear, in: Capsule())
         .contentShape(Rectangle())
         #else
+        let nameInk = console.noModelsKey != nil ? OrbitTokens.Palette.warning : OrbitTokens.Palette.text1
         (Text(smart ? "✦ " : "").foregroundStyle(Color.accentColor)
-            + Text(modelDisplayName).fontWeight(.semibold).foregroundStyle(OrbitTokens.Palette.text1)
+            + Text(chipModelName).fontWeight(.semibold).foregroundStyle(nameInk)
             + Text(chipEffortLabel.isEmpty ? "" : " ")
             + Text(chipEffortLabel).foregroundStyle(OrbitTokens.Palette.text2))
             .lineLimit(1)
@@ -2090,9 +2179,9 @@ struct ComposerView: View {
                     .foregroundStyle(Color.accentColor)
                     .accessibilityHidden(true)
             }
-            Text(modelDisplayName)
+            Text(chipModelName)
                 .fontWeight(.semibold)
-                .foregroundStyle(Color.primary)
+                .foregroundStyle(console.noModelsKey != nil ? Color.orange : Color.primary)
                 .lineLimit(1)
                 .truncationMode(.tail)
             if effort {
@@ -2240,7 +2329,7 @@ struct ComposerView: View {
         .help("Add a command, skill, shell command, or attachment")
         .accessibilityLabel("Add attachment")
         .photosPicker(isPresented: $showPhotoPicker, selection: $pickedPhotos,
-                      maxSelectionCount: 5, matching: .images)
+                      maxSelectionCount: 5, matching: .any(of: [.images, .videos]))
         .onChange(of: pickedPhotos) { _, items in
             guard !items.isEmpty else { return }
             Task { await attachPhotos(items); pickedPhotos = [] }
@@ -2436,6 +2525,9 @@ struct ComposerView: View {
             let fix = fixable && !choice.regionBlocked ? SessionProviderChoices.fixSuffix(choice.fixEngine) : ""
             menuItemLabel("\(SessionProviderChoices.providerName(on: console.engine, choice)) — \(choice.unavailable ?? "")\(fix)",
                           selected: false)
+        } else if choice.noModels {
+            // Still a pick, saying so in its model's place (docs/mocks/provider-key-no-models ②).
+            accountRowLabel(choice.label, detail: "⚠ \(KeyNoModels.configured)", selected: selected)
         } else {
             accountRowLabel(choice.label, detail: choice.labelDetail, selected: selected)
         }
@@ -2866,8 +2958,13 @@ struct ComposerView: View {
     #if os(iOS)
     /// Photos-library picks: PhotosUI hands back the original bytes (often HEIC/JPEG);
     /// `orbitPhotoUpload` turns them into an inline image under the cap before the shared attach path.
+    /// A video is too big to go inline, so it goes up to Drive instead (`attachVideo`).
     private func attachPhotos(_ items: [PhotosPickerItem]) async {
         for item in items {
+            if item.supportedContentTypes.contains(where: { $0.conforms(to: .movie) }) {
+                Task { await attachVideo(item) }
+                continue
+            }
             guard let data = try? await item.loadTransferable(type: Data.self) else { continue }
             guard let photo = orbitPhotoUpload(data) else {
                 console.statusMessage = "Couldn\u{2019}t read that photo"
@@ -2879,6 +2976,26 @@ struct ComposerView: View {
             }
             console.attach(filename: photo.filename, mimeType: photo.mimeType, data: photo.data)
         }
+    }
+
+    /// A video from Photos: uploaded to the drive's root through Drive's resumable queue (it shows in
+    /// Drive's Uploads), then its path on the agent's mount goes into the draft, as Drive's picker puts it.
+    private func attachVideo(_ item: PhotosPickerItem) async {
+        guard let drive = app.drive, drive.shown else {
+            console.statusMessage = "Videos are sent through Drive, which this server doesn\u{2019}t have"
+            return
+        }
+        guard let media = try? await item.loadTransferable(type: DriveStagedMedia.self) else {
+            console.statusMessage = "Couldn\u{2019}t read that video"
+            return
+        }
+        let name = media.url.lastPathComponent
+        console.showTransientStatus("Uploading \(name) to Drive\u{2026}")
+        guard let entry = await drive.uploadToRoot(media.url) else {
+            console.statusMessage = "Couldn\u{2019}t upload \(name) to Drive"
+            return
+        }
+        insertDrivePaths([DriveLogic.agentPath(entryPath: entry.path, name: entry.name)])
     }
 
     /// Document-picker files: the URLs are security-scoped, so hold access across the read that

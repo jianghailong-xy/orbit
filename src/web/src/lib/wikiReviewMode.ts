@@ -33,7 +33,8 @@ import { machineName } from './machineSetup';
 
 // ── Routes ──────────────────────────────────────────────────────────────────────────────────────
 
-export const wikiSettingsPath = (spaceSlug: string): string => `/wiki/${spaceSlug}/settings`;
+/** A wiki's settings: its page in Settings' Wikis group (docs/mocks/wiki-settings-to-settings). */
+export const wikiSettingsPath = (spaceSlug: string): string => `/settings/wikis/${spaceSlug}`;
 export const wikiRunPath = (spaceSlug: string, changesetId: string): string =>
   `/wiki/${spaceSlug}/run/${encodeId(changesetId)}`;
 
