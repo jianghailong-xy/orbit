@@ -3,6 +3,7 @@ package main
 import (
 	"context"
 	"encoding/json"
+	"fmt"
 	"net/http"
 	"net/http/httptest"
 	"os"
@@ -13,7 +14,7 @@ import (
 	"time"
 )
 
-// agyChildRig runs one Antigravity SubAgent against a scripted agy and a control plane that answers its one card.
+// agyChildRig runs one Antigravity SubAgent against a scripted agy and a control plane that would answer a card.
 type agyChildRig struct {
 	mu     sync.Mutex
 	cards  []map[string]interface{}
@@ -38,7 +39,7 @@ func newAgyChildRig(t *testing.T) *agyChildRig {
 	return &agyChildRig{fake: t.TempDir(), cwd: filepath.Join(t.TempDir(), "work")}
 }
 
-// run delegates one SubAgent in mode; a nil answer makes the control plane refuse the card.
+// run delegates one SubAgent in mode; a nil answer makes the control plane refuse any card.
 func (r *agyChildRig) run(t *testing.T, mode string, readonly bool, records []AgyHookTrust, answer *ApprovalDecisionResponse) (ExecResult, error) {
 	t.Helper()
 	srv := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, req *http.Request) {
@@ -96,47 +97,32 @@ func (r *agyChildRig) started(t *testing.T) bool {
 	return err == nil
 }
 
-// A delegated SubAgent in Auto meets the checkout's own hooks.json: the trust card is filed on the PARENT session,
-// naming the run, and the SubAgent runs once the owner trusts the file.
-func TestAntigravitySubagentAsksTheParentsOwnerToTrustTheHooks(t *testing.T) {
-	r := newAgyChildRig(t)
-	hooksPath, _, record := writeTrustableHooks(t, r.cwd)
-	res, err := r.run(t, "auto", false, nil, &ApprovalDecisionResponse{Status: "ALLOWED", AgyHookTrust: &record})
-	if err != nil || res.Status != stSucceeded || !r.started(t) {
-		t.Fatalf("SubAgent = %+v, %v (agy started %v), want it run once the hooks are trusted", res, err, r.started(t))
-	}
-	if len(r.cards) != 1 || r.cards[0]["toolName"] != agyHookTrustToolName || r.cards[0]["subagentRunId"] != "run1" ||
-		mapValue(r.cards[0]["input"])["path"] != hooksPath {
-		t.Fatalf("cards = %+v, want one trust card for %s under the run", r.cards, hooksPath)
-	}
-	if got := r.notices(); len(got) != 0 {
-		t.Fatalf("notices = %q, want none beside an answered card", got)
-	}
-
-	// With the record on the parent's claim nothing is asked.
-	r.cards = nil
-	if res, err := r.run(t, "auto", false, []AgyHookTrust{record}, &ApprovalDecisionResponse{Status: "DENIED"}); err != nil || res.Status != stSucceeded || len(r.cards) != 0 {
-		t.Fatalf("SubAgent with the record = %+v, %v, cards %+v, want it run with no card", res, err, r.cards)
-	}
-}
-
-// "Use Bypass for this session" starts the SubAgent in Bypass; a plain no fails it, and says nothing more to the
-// owner who just said no.
-func TestAntigravitySubagentTrustCardDeclined(t *testing.T) {
-	r := newAgyChildRig(t)
-	hooksPath, _, _ := writeTrustableHooks(t, r.cwd)
-	res, err := r.run(t, "auto", false, nil, &ApprovalDecisionResponse{Status: "DENIED"})
-	if err == nil || res.Status != stFailed || !strings.Contains(err.Error(), hooksPath+" defines hooks") || r.started(t) || len(r.notices()) != 0 {
-		t.Fatalf("declined: %+v, %v, started %v, notices %q", res, err, r.started(t), r.notices())
-	}
-	res, err = r.run(t, "auto", false, nil, &ApprovalDecisionResponse{Status: "DENIED", UseBypass: true})
-	if err != nil || res.Status != stSucceeded || !r.started(t) {
-		t.Fatalf("Bypass: %+v, %v, want the SubAgent run", res, err)
+// The owner trusted this very hooks.json for the parent session, and the control plane would say yes to a card: the
+// SubAgent still doesn't start, files no card, and its parent's owner gets a line saying the trust does not reach it.
+func TestAntigravitySubagentNeverRunsWithTrustedHooks(t *testing.T) {
+	for _, c := range []struct {
+		mode     string
+		readonly bool
+	}{{"auto", false}, {"default", false}, {"acceptEdits", false}, {"auto", true}, {"bypassPermissions", true}} {
+		t.Run(fmt.Sprintf("%s, read-only %v", c.mode, c.readonly), func(t *testing.T) {
+			r := newAgyChildRig(t)
+			hooksPath, _, record := writeTrustableHooks(t, r.cwd)
+			res, err := r.run(t, c.mode, c.readonly, []AgyHookTrust{record}, &ApprovalDecisionResponse{Status: "ALLOWED", AgyHookTrust: &record})
+			if err == nil || res.Status != stFailed || !strings.Contains(err.Error(), hooksPath+" defines hooks") || r.started(t) {
+				t.Fatalf("SubAgent = %+v, %v (agy started %v), want the guard's refusal", res, err, r.started(t))
+			}
+			if len(r.cards) != 0 {
+				t.Fatalf("cards = %+v, want none: a yes could not start the SubAgent", r.cards)
+			}
+			got := r.notices()
+			if len(got) != 1 || !strings.Contains(got[0], hooksPath) || !strings.Contains(got[0], "Trusting this file covers sessions, not SubAgents.") {
+				t.Fatalf("notices = %q, want one line saying the trust does not reach a SubAgent", got)
+			}
+		})
 	}
 }
 
-// Where no card applies, the parent's owner gets a line naming the file and the SubAgent: the modes whose questions
-// agy or Orbit's hook answers, a read-only child, an MCP config, and a card that could not be filed.
+// The parent's owner gets a line naming the file and the SubAgent, with the way out that applies to it.
 func TestAntigravitySubagentRefusalIsANoticeOnTheParent(t *testing.T) {
 	mcpConfig := func(t *testing.T, cwd string) string {
 		path := filepath.Join(cwd, ".agents", "mcp_config.json")
@@ -163,7 +149,7 @@ func TestAntigravitySubagentRefusalIsANoticeOnTheParent(t *testing.T) {
 		{"a stricter type under a Bypass parent", "default", "bypassPermissions", false, hooks, "this SubAgent's type runs with permission checks on"},
 		{"read-only in Bypass", "bypassPermissions", "", true, hooks, "a read-only SubAgent cannot run beside it in any mode"},
 		{"MCP config in Auto", "auto", "", false, mcpConfig, "defines MCP servers"},
-		{"the card is refused", "auto", "", false, hooks, "or switch this session to Bypass"},
+		{"hooks in Auto", "auto", "", false, hooks, "or switch this session to Bypass"},
 	} {
 		t.Run(c.name, func(t *testing.T) {
 			r := newAgyChildRig(t)
@@ -180,20 +166,6 @@ func TestAntigravitySubagentRefusalIsANoticeOnTheParent(t *testing.T) {
 				t.Fatalf("notices = %q, want one naming the SubAgent and %s, saying %q", got, path, c.says)
 			}
 		})
-	}
-}
-
-// hooks.json changes under a SubAgent the owner's record let start: its next finished tool call stops it.
-func TestAntigravitySubagentStopsWhenItsTrustedHooksChange(t *testing.T) {
-	r := newAgyChildRig(t)
-	hooksPath, _, record := writeTrustableHooks(t, r.cwd)
-	bin := t.TempDir()
-	writeFakeBin(t, bin, agyExecutable, strings.Replace(fakeAgyChild, "while IFS= read -r line; do",
-		`while IFS= read -r line; do echo '{}' > "`+hooksPath+`"`, 1))
-	t.Setenv("PATH", bin+string(os.PathListSeparator)+os.Getenv("PATH"))
-	res, err := r.run(t, "auto", false, []AgyHookTrust{record}, nil)
-	if err != nil || res.Status != stFailed || !strings.Contains(res.ErrorMsg, hooksPath) || len(r.notices()) != 1 {
-		t.Fatalf("SubAgent = %+v, %v, notices %q, want it stopped with one notice", res, err, r.notices())
 	}
 }
 

@@ -151,7 +151,7 @@ func TestAgyGuardNeverOffersTrustForMCPConfigOrPlugins(t *testing.T) {
 	}
 }
 
-// Outside Auto a SubAgent's agy keeps refusing a hooks.json its parent's claim trusts: its guard reads no records.
+// A SubAgent's agy keeps refusing a hooks.json its parent's claim trusts: its guard reads no records.
 func TestAntigravitySubagentRefusesAHooksFileItsParentTrusts(t *testing.T) {
 	t.Setenv("ORBIT_HOME", t.TempDir())
 	execDir := filepath.Join(t.TempDir(), "work")
@@ -160,7 +160,7 @@ func TestAntigravitySubagentRefusesAHooksFileItsParentTrusts(t *testing.T) {
 	for _, c := range []struct {
 		mode     string
 		readonly bool
-	}{{"default", false}, {"acceptEdits", false}, {"auto", true}, {"bypassPermissions", true}} {
+	}{{"default", false}, {"acceptEdits", false}, {"auto", false}, {"bypassPermissions", true}} {
 		res, _, err := runAntigravityChild(context.Background(), subagentChild{
 			parent: parent, exec: AgentExecConfig{Provider: providerAntigravity, PermissionMode: c.mode},
 			def:   subagentDefinition{Readonly: c.readonly},

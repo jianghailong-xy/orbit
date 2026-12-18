@@ -19,7 +19,7 @@ import { announceSystemLine, writeSystemLine } from './session-system-line';
  *   - it holds a message behind a hooks trust card (agy-hook-trust.ts), which the parent then shows as well
  *     (SessionsService.listApprovals).
  *
- * A SubAgent needs none of this: it runs under its parent, which gets its card and its line directly.
+ * A SubAgent needs none of this: it runs under its parent, and its runner writes the line there directly.
  */
 
 const logger = new Logger('AgyRefusalNotice');

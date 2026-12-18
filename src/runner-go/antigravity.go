@@ -891,15 +891,12 @@ type agyDriver struct {
 	// lastFrame is the user frame the turn in flight sent, so a process that ended before reading it
 	// (conversationNotFound) can be replaced without losing the message.
 	lastFrame []byte
-	// hookTrust is set for a SubAgent in Auto alone (runAntigravityChild): the checkout's hooks.json its owner
-	// approved may load. Nil refuses every one, as this driver does wherever agy or Orbit's hook decides.
-	hookTrust *agyGuardTrust
 }
 
 // spawn starts the next agy, continuing the session's conversation if it has one. In the modes that
 // ask, it does not start one until agy has confirmed Orbit's approval hook is loaded.
 func (d *agyDriver) spawn() error {
-	if _, err := inspectAntigravityProjectConfig(d.execDir, d.job.Agent.PermissionMode, d.hookTrust); err != nil {
+	if err := guardAntigravityProjectConfig(d.execDir, d.job.Agent.PermissionMode); err != nil {
 		return agyProjectConfigRefusal{err}
 	}
 	orbitExe := orbitCLIExecutable()

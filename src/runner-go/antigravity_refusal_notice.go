@@ -35,6 +35,10 @@ func agySubagentRefusedNotice(c subagentChild, err error) map[string]interface{}
 		// The type's own permissionMode is the stricter one, so there is nothing to switch here.
 		wayOut = "Remove it: this session is in Bypass, but this SubAgent's type runs with permission checks on"
 	}
+	if refusal.defines == agyConfigNoun("hooks.json") {
+		// The owner may have trusted this very file for the session they are reading.
+		wayOut = "Trusting this file covers sessions, not SubAgents. " + wayOut
+	}
 	return map[string]interface{}{
 		"noticeKind": agySubagentRefusedNoticeKind,
 		"notice": fmt.Sprintf("The SubAgent “%s” didn't run: Antigravity refused to start because %s defines %s that run outside Orbit's permission checks. %s. Then ask for the SubAgent again.",

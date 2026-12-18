@@ -510,20 +510,17 @@ test('a creator live on its runner is handed the line as a notice turn, which it
   });
 });
 
-test('a SubAgent’s trust card is filed under its parent and names its run', { skip, timeout: 120_000 }, async () => {
+test('a SubAgent cannot ask to trust a hooks.json, even one its owner already trusts', { skip, timeout: 120_000 }, async () => {
   await withStack(async (stack) => {
     const f = await account(stack, 'subagent');
+    const own = await fileCard(stack, f, card());
+    await stack.sessions.decideApproval(f.ownerId, f.sessionId, own.id, { behavior: 'allow' }, LOGIN);
     const run = await stack.db.subagentRun.create({ data: {
       ownerId: f.ownerId, sessionId: f.sessionId, toolUseId: 'toolu_delegate', type: 'general', definitionSource: 'builtin', decision: {},
     } });
-    const asked = await stack.api.createApproval({ id: f.runnerId, ownerId: f.ownerId } as never, f.sessionId, {
+    await assert.rejects(stack.api.createApproval({ id: f.runnerId, ownerId: f.ownerId } as never, f.sessionId, {
       toolName: AGY_HOOKS_TRUST_TOOL_NAME, input: card(), toolUseId: `${run.id}:trust`, subagentRunId: run.id,
-    });
-    assert.equal(asked.status, 'PENDING');
-    const [shown] = await stack.sessions.listApprovals(f.ownerId, f.sessionId, 'PENDING');
-    assert.equal(shown.id, asked.id);
-    assert.equal(shown.subagentRunId, run.id);
-    await stack.sessions.decideApproval(f.ownerId, f.sessionId, asked.id, { behavior: 'allow' }, LOGIN);
-    assert.equal((await poll(stack, f, asked.id)).agyHookTrust?.path, HOOKS_PATH);
+    }), /a SubAgent cannot ask to trust a hooks\.json/);
+    assert.equal(await stack.db.approval.count({ where: { sessionId: f.sessionId, subagentRunId: run.id } }), 0);
   });
 });

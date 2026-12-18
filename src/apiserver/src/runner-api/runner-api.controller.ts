@@ -7325,8 +7325,11 @@ export class RunnerApiController {
     const refused = levelRefused || conditionAnswer?.status === 'DENIED';
     // A hooks trust card (sessions/agy-hook-trust.ts) says what this server read out of the file the runner sent, and
     // is not a question at all when the owner has already approved exactly that file and its programs on this runner:
-    // a session claimed before they did, or reclaimed since, asks and is answered from the table. A SubAgent in Auto
-    // files one under its parent, for the runner it runs on.
+    // a session claimed before they did, or reclaimed since, asks and is answered from the table. A SubAgent's agy
+    // keeps refusing hooks, so its run cannot file one.
+    if (stripNul(dto.toolName) === AGY_HOOKS_TRUST_TOOL_NAME && stripNul(dto.subagentRunId ?? '').trim() !== '') {
+      throw new BadRequestException('a SubAgent cannot ask to trust a hooks.json: its agy refuses checkout hooks');
+    }
     const trustCard = existing ? null
       : await agyHooksTrustCardInput(this.prisma, { ownerId: session.ownerId, runnerId: runner.id }, stripNul(dto.toolName), stripNul(dto.input));
     const alreadyTrusted = trustCard !== null && !refused && !conditionRun
