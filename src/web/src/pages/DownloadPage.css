@@ -71,7 +71,8 @@
   font-size: 14px;
 }
 
-.download-nav-links a[aria-current='page'] {
+.download-nav-links a[aria-current='page'],
+.download-footer a[aria-current='page'] {
   color: var(--text-1);
   font-weight: 500;
 }

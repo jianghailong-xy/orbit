@@ -333,10 +333,11 @@ export function DownloadPage() {
               Orbit
             </Link>
             <div className="download-nav-links">
-              <Link to="/help">Docs</Link>
               <Link to="/download" aria-current="page">
                 Download
               </Link>
+              <Link to="/help">Docs</Link>
+              <Link to="/#pricing">Pricing</Link>
             </div>
             <div className="download-nav-right">
               {authed ? (
@@ -401,7 +402,11 @@ export function DownloadPage() {
         <footer className="download-footer">
           <span>Orbit is open source under the MIT licence.</span>
           <nav aria-label="More">
+            <Link to="/download" aria-current="page">
+              Download
+            </Link>
             <Link to="/help">Docs</Link>
+            <Link to="/#pricing">Pricing</Link>
             <Link to="/privacy">Privacy</Link>
           </nav>
         </footer>

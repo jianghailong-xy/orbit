@@ -8,9 +8,10 @@ import { ENGINE_CLI_NAMES, IOS_APP_STORE_URL, type LatestClientsResponse } from 
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import { App } from './App';
 import { BootGate } from './components/BootGate';
-import { HOME_FAQ, HOME_SEO } from './lib/homeSeo';
+import { HOME_FAQ, HOME_ORIGIN, HOME_SEO } from './lib/homeSeo';
 import { servesPublicHome } from './lib/publicHome';
 import { ThemeProvider } from './lib/theme';
+import { welcomeAgentPrompt } from './lib/welcomeCopy';
 
 /**
  * The public front page: what a signed-out visitor sees at the root of Orbit's own hosted service, and nowhere
@@ -33,7 +34,7 @@ vi.mock('./components/AppShell', async () => {
   };
 });
 
-const HEADLINE = 'Every machine. Many agents. One project.';
+const HEADLINE = 'Distributed machines. Collaborating agents. Complex projects.';
 
 const CLIENTS_PAYLOAD: LatestClientsResponse = {
   source: 'manifest',
@@ -178,6 +179,15 @@ describe('the root of Orbit\'s hosted service, signed out', () => {
     expect(container.querySelector('.home-page header')).not.toBeNull();
     expect(container.querySelector('.home-page main')).not.toBeNull();
     expect(container.querySelector('.home-page footer')).not.toBeNull();
+    expect([...container.querySelectorAll('.home-sec')].map((s) => s.id)).toEqual([
+      'machines',
+      'agents',
+      'projects',
+      'cloud',
+      'anywhere',
+      'pricing',
+      'faq',
+    ]);
   });
 
   it('renders every visible FAQ item matching the structured data source', async () => {
@@ -206,15 +216,34 @@ describe('the root of Orbit\'s hosted service, signed out', () => {
     expect(hrefOf('Sign in')).toEqual(['/login']);
     expect(hrefOf('Get started')).toEqual(['/login']);
     expect(hrefOf('Start on the web')).toEqual(['/login', '/login']);
+    expect(hrefOf('Pricing')).toEqual(['#pricing', '#pricing']);
     expect(hrefOf('Docs')).toEqual(['/help', '/help']);
     expect(hrefOf('Download')).toEqual(['/download', '/download']);
     expect(hrefOf('Download apps')).toEqual(['/download']);
     expect(hrefOf('Privacy')).toEqual(['/privacy']);
+    expect(
+      [...container.querySelectorAll('.home-nav-links a')].map((a) => [a.textContent?.trim(), a.getAttribute('href')]),
+    ).toEqual([
+      ['Download', '/download'],
+      ['Docs', '/help'],
+      ['Pricing', '#pricing'],
+    ]);
+    expect(
+      [...container.querySelectorAll('.home-footer nav a')].map((a) => [a.textContent?.trim(), a.getAttribute('href')]),
+    ).toEqual([
+      ['Download', '/download'],
+      ['Docs', '/help'],
+      ['Pricing', '#pricing'],
+      ['Privacy', '/privacy'],
+    ]);
     expect(hrefOf('GitHub')).toEqual([]);
     expect(hrefOf('Changelog')).toEqual([]);
     expect(hrefOf('Self-host')).toEqual([]);
     const hrefs = [...container.querySelectorAll('.home-page a')].map((a) => a.getAttribute('href') ?? '');
     expect(hrefs.some((href) => /github\.com/i.test(href))).toBe(false);
+    expect(container.textContent).not.toMatch(/open[- ]source/i);
+    expect(container.textContent).not.toMatch(/\bMIT\b/);
+    expect(container.textContent).not.toMatch(/self[- ]?host/i);
   });
 
   it('adapts the hero CTA for macOS and lazily loads phone QR codes when opening the popover', async () => {
@@ -302,6 +331,69 @@ describe('the root of Orbit\'s hosted service, signed out', () => {
     expect(container.querySelector('.home-cta button')).toBeNull();
   });
 
+  it('renders a single-line copyable command bar across macOS/Linux, Windows, and Ask an agent modes', async () => {
+    const writeText = vi.fn(async () => {});
+    Object.defineProperty(window.navigator, 'clipboard', {
+      value: { writeText },
+      configurable: true,
+    });
+
+    setUserAgent('Mozilla/5.0 (Macintosh; Intel Mac OS X 10_15_7) AppleWebKit/605.1.15');
+    await visit('/');
+
+    const section = () => container.querySelector('#machines')!;
+    const code = () => section().querySelector('.home-cmdbar-code')!;
+    const copyBtn = () => section().querySelector('.home-cmdbar-copy') as HTMLButtonElement;
+    const modeBtn = (label: string) =>
+      [...section().querySelectorAll('.home-cmdbar-tabs button')].find((b) => b.textContent === label) as HTMLButtonElement;
+
+    // The code element holds only the exact single-line command — no shell prompt prefix or comments.
+    expect(code().textContent).toBe('curl -fsSL https://orbitd.io/install.sh | bash');
+    expect(modeBtn('macOS & Linux').getAttribute('aria-pressed')).toBe('true');
+    expect(modeBtn('Windows').getAttribute('aria-pressed')).toBe('false');
+    expect(modeBtn('Ask an agent').getAttribute('aria-pressed')).toBe('false');
+
+    await act(async () => {
+      copyBtn().click();
+    });
+    expect(writeText).toHaveBeenLastCalledWith('curl -fsSL https://orbitd.io/install.sh | bash');
+    expect(copyBtn().textContent).toBe('Copied');
+
+    // Switching to Windows swaps the single-line command in place and clears the Copied badge.
+    await act(async () => {
+      modeBtn('Windows').click();
+    });
+    expect(modeBtn('Windows').getAttribute('aria-pressed')).toBe('true');
+    expect(code().textContent).toBe('irm https://orbitd.io/install.ps1 | iex');
+    expect(copyBtn().textContent).toBe('Copy');
+
+    await act(async () => {
+      copyBtn().click();
+    });
+    expect(writeText).toHaveBeenLastCalledWith('irm https://orbitd.io/install.ps1 | iex');
+    expect(copyBtn().textContent).toBe('Copied');
+
+    // Switching to Ask an agent shows the single-line agent setup prompt in the same bar.
+    await act(async () => {
+      modeBtn('Ask an agent').click();
+    });
+    expect(modeBtn('Ask an agent').getAttribute('aria-pressed')).toBe('true');
+    expect(code().textContent).toBe(welcomeAgentPrompt(HOME_ORIGIN));
+    expect(copyBtn().textContent).toBe('Copy');
+
+    await act(async () => {
+      copyBtn().click();
+    });
+    expect(writeText).toHaveBeenLastCalledWith(welcomeAgentPrompt(HOME_ORIGIN));
+    expect(copyBtn().textContent).toBe('Copied');
+
+    // Visiting from a Windows browser selects the Windows command by default.
+    setUserAgent('Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36');
+    await visit('/');
+    expect(modeBtn('Windows').getAttribute('aria-pressed')).toBe('true');
+    expect(code().textContent).toBe('irm https://orbitd.io/install.ps1 | iex');
+  });
+
   it('names every engine the product runs, by the product\'s names, with its mark, and says nine because there are nine', async () => {
     await visit('/');
 
@@ -313,6 +405,83 @@ describe('the root of Orbit\'s hosted service, signed out', () => {
     // The copy counts them in words ("Nine engines", "and six more"): a tenth engine has to change those too.
     expect(named).toHaveLength(9);
     expect(container.textContent).toContain('Nine engines, chosen per session.');
+  });
+
+  it('shows the work-from-anywhere experience across iPhone, iPad and Android', async () => {
+    await visit('/');
+
+    const anywhere = container.querySelector('#anywhere');
+    expect(anywhere).not.toBeNull();
+    expect(anywhere!.querySelector('h2')?.textContent).toContain('Work from anywhere.');
+
+    const deviceLabels = [...anywhere!.querySelectorAll('.home-device-col > .home-note > b')].map((el) =>
+      el.textContent?.trim(),
+    );
+    expect(deviceLabels).toEqual(['iPhone.', 'iPad.', 'Android.']);
+
+    expect(anywhere!.querySelector('.home-handset--ios')?.textContent).toContain('Add to Orbit');
+    expect(anywhere!.querySelector('.home-tablet .home-tablet-split')?.textContent).toContain('Merge to main');
+    expect(anywhere!.querySelector('.home-handset--android')?.textContent).toContain('Queued for next turn');
+    expect(anywhere!.textContent).toContain('Your laptop can stay closed.');
+    expect(hrefOf('downloads page')).toEqual(['/download']);
+    expect(requests).toEqual([]);
+  });
+
+  it('shows Free, Pro and Team plans with their limits and links', async () => {
+    await visit('/');
+
+    const pricing = container.querySelector('#pricing');
+    expect(pricing).not.toBeNull();
+    const plans = [...pricing!.querySelectorAll('.home-plan')];
+    expect(plans.map((p) => p.querySelector('.home-plan-head b')?.textContent)).toEqual([
+      'Free',
+      'Pro',
+      'Team',
+    ]);
+    expect(pricing!.textContent).toContain('Pay for cloud hardware, not for agents.');
+    expect(pricing!.textContent).toContain('Own logins · $0 markup');
+    expect(pricing!.textContent).toContain('Team runners, pools & secrets');
+    expect(pricing!.textContent).toContain('50 GiB');
+    expect(pricing!.textContent).toContain('500 GiB');
+    expect(pricing!.textContent).toContain('1 TiB / seat · shared pool');
+    expect(pricing!.textContent).toContain('100 core-h / mo · then $0.04/core-h');
+    expect(pricing!.textContent).toContain('200 core-h/seat pooled · +$0.04/core-h');
+    expect(pricing!.textContent).toContain('$0.04 per core-hour');
+    expect(pricing!.textContent).toContain('$15/ month');
+    expect(pricing!.textContent).toContain('$20/ seat / month');
+    expect(pricing!.textContent).not.toContain('Pre-1.0 pricing');
+    expect(pricing!.textContent).not.toContain('after 1.0');
+    expect(hrefOf('Start for free')).toEqual(['/login']);
+    expect(hrefOf('Start with Pro')).toEqual(['/login']);
+    expect(hrefOf('Request early access')).toEqual(['/login']);
+    expect(hrefOf('self-hosting guide')).toEqual([]);
+    expect(requests).toEqual([]);
+  });
+
+  it('scrolls #pricing into view when opened via /#pricing from /download', async () => {
+    const scrolledIds: string[] = [];
+    Object.defineProperty(HTMLElement.prototype, 'scrollIntoView', {
+      configurable: true,
+      value(this: HTMLElement) {
+        scrolledIds.push(this.id);
+      },
+    });
+    try {
+      await visit('/download');
+      const pricingLink = [...container.querySelectorAll('.download-nav-links a')].find(
+        (a) => a.textContent?.trim() === 'Pricing',
+      ) as HTMLAnchorElement | undefined;
+      expect(pricingLink).toBeTruthy();
+
+      await act(async () => {
+        pricingLink!.click();
+      });
+
+      expect(window.location.pathname + window.location.hash).toBe('/#pricing');
+      expect(scrolledIds).toContain('pricing');
+    } finally {
+      delete (HTMLElement.prototype as { scrollIntoView?: unknown }).scrollIntoView;
+    }
   });
 
   it('draws one view at a time in its window, the one whose tab was pressed', async () => {
