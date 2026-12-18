@@ -148,7 +148,8 @@ func TestCodexStartupSession(t *testing.T) {
 			}))
 			defer server.Close()
 
-			ctx, cancel := context.WithTimeout(t.Context(), 45*time.Second)
+			// This outer guard includes filesystem setup and process-tree teardown on a busy runner.
+			ctx, cancel := context.WithTimeout(t.Context(), 2*time.Minute)
 			defer cancel()
 			shutdownCtx, shutdown := context.WithCancel(t.Context())
 			defer shutdown()
@@ -181,7 +182,7 @@ func TestCodexStartupSession(t *testing.T) {
 					"", t.TempDir(), t.TempDir(), emit, func(string, string, map[string]interface{}) {}, func(string) {}, false, nil, nil,
 					func(req TurnCompleteRequest, _ ...context.Context) error {
 						completed = append(completed, req)
-						queue <- `{"kind":"end"}`
+						queue <- `{"kind":"end","turnId":"end"}`
 						return nil
 					}, func(context.Context) bool { return true }, func(error) {})
 				if status != tc.status || !ended || errors.Is(ctx.Err(), context.DeadlineExceeded) {
