@@ -4263,6 +4263,9 @@ export function WorkspaceView({
     else ids.delete(folderId);
     writeOpenFolders(scopeWorkspaceId, ids);
     setOpenFolders({ workspaceId: scopeWorkspaceId, ids });
+    // Closed from its pinned header, deep in its rows: the list scrolls back so the folder's row stays in view.
+    if (!open) requestAnimationFrame(() => [...(listRef.current?.querySelectorAll<HTMLElement>('.session-folder-row') ?? [])]
+      .find((el) => el.dataset.folderId === folderId)?.scrollIntoView({ block: 'nearest' }));
   };
   const sessionsOpts = sessionsQuery({
     runnerId: listRunnerId,
@@ -11760,7 +11763,7 @@ export function WorkspaceView({
     );
     // One wrapper, open or not, so the row keeps its node (and keyboard focus) as it opens and closes.
     return (
-      <div key={row.folder.id} className="session-folder-group">
+      <div key={row.folder.id} className={`session-folder-group${expanded ? ' open' : ''}`}>
         {folderRow}
         {expanded && (
           <FolderPreviewRows
