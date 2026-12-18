@@ -66,7 +66,9 @@ function key(slug: string, row: { runtime: string; presetSlug: string | null; ba
     defaultModel: null,
     followsPreset: true,
     enabled: true,
-    models: [],
+    // A key without a preset owns its list, and one with no model is refused at dispatch
+    // (docs/mocks/provider-key-no-models): it lists the model it runs.
+    models: row.presetSlug ? [] : [{ value: 'claude-opus-4-7', label: 'Claude Opus 4.7' }],
   } as unknown as KeyRow;
 }
 

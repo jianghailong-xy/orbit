@@ -1937,6 +1937,10 @@ export const RUNNER_ISOLATION_FIELDS_BY_HAND: Readonly<Record<string, string>> =
   'POST /runner/owner-requests/:id/withdraw header x-orbit-session-id':
     'must be a session of the runner\'s owner that this runner hosts, else 403 (runner-api/runner-owner-requests.controller.ts:100), and must be the session that filed the request (owner-requests/owner-requests.service.ts:233)',
   // ── the Orbit Cloud browser's agent tools ─────────────────────────────────────────────────────────
+  'POST /runner/browser/sign-in-result body runnerId':
+    'only the caller\'s own managed runner may send it (403 otherwise), and the runner it names is read by (id, the '
+    + 'caller\'s owner) and must not be the caller, else 404 before anything is read or written '
+    + '(runner-api/runner-browser.controller.ts:100); another account\'s runner answers as an id that names nothing',
   'POST /runner/browser/sign-in-requests body clientRequestId':
     'the caller\'s own idempotency key, unique per asking session, and read back only by (the runner\'s owner, the asking session, the key) (owner-requests/owner-requests.service.ts:505, read at :309); it names nothing of anybody else\'s',
   'GET /runner/browser header x-orbit-session-id':

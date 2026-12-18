@@ -74,7 +74,7 @@ class PreparationTests(unittest.TestCase):
 
     def test_complete_fixture_render_preserves_reference_types(self):
         manifests = ceph_rbd.render(self.load(actual_fixture()))
-        self.assertIs(manifests["storageclass.json"]["allowVolumeExpansion"], False)
+        self.assertIs(manifests["storageclass.json"]["allowVolumeExpansion"], True)
         self.assertEqual(manifests["pvc.json"]["spec"]["resources"]["requests"]["storage"], "1Gi")
 
     def test_unsafe_profiles_are_rejected(self):

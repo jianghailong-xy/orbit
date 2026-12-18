@@ -3978,14 +3978,8 @@ struct AgentFormContent: View {
 
     var body: some View {
         // The sections of the workspace's Settings page, in its order (board docs/mocks/workspace-settings-redesign):
-        // Machines, General, Landing, Sessions, SubAgents, Agent environment and Danger zone.
+        // General, Landing, Machines, Sessions, SubAgents, Agent environment and Danger zone.
         Form {
-            if showsMachines {
-                Section("Machines") {
-                    WorkspaceMachinesSection(agents: agents, workspace: agent, opensAddMachine: opensAddMachine)
-                }
-            }
-
             Section("General") {
                 TextField("Name", text: $name, prompt: Text("e.g. tea-cli builder"))
                 if !showsMachines {
@@ -3995,6 +3989,12 @@ struct AgentFormContent: View {
             }
 
             WorkspaceLandingSection(agent: agent)
+
+            if showsMachines {
+                Section("Machines") {
+                    WorkspaceMachinesSection(agents: agents, workspace: agent, opensAddMachine: opensAddMachine)
+                }
+            }
 
             Section("Sessions") {
                 // A new session with this agent seeds its reasoning effort from here; "Default"

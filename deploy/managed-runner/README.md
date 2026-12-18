@@ -256,12 +256,33 @@ The optional `runner.hostAliases` (Kubernetes only) puts host entries in every r
 name resolves to a private address of the deployment: [an internal route](../../docs/self-hosting.md#an-internal-route-for-managed-runners-on-kubernetes).
 Absent, the Pod has none.
 
-The manager creates the PVC above from `storage/pvc.template.json` and the Pod above, by the fixed
-names `mr-data-<runner-uuid>` and `mr-<runner-uuid>`, with the runner credential of the Pod's
+The manager creates the PVC above from `storage/pvc.template.json` (`${storage.capacity}` there is the claim's
+size, below) and the Pod above, by the fixed names `mr-data-<runner-uuid>` and `mr-<runner-uuid>`, with the runner credential of the Pod's
 generation in Secret `mr-boot-<runner-uuid>`. The profile's `admission` section names the manager's
 Kubernetes username (the only identity allowed to create a Pod that uses a managed volume) and the
 SHA-256 of the bearer token the API server presents to the admission webhook. See the implementation
 records in [the design](../../docs/managed-runner-design.md#implementation-record-single-writer-protection).
+
+### The data volume's size
+
+A runner's volume follows its CPU: `storage.diskGiBPerCore` GiB for each core of the size it is built at (its own
+Cloud Runner size, or the profile's default, the runner container's CPU limit), **128** unless the profile says
+otherwise, rounded up to a whole GiB and never less than `storage.capacity`, which is now the floor. So 1 core is
+128 GiB and 2 cores 256 GiB. Capacity admission reserves that size for each runner from `capacity.storage`, and the
+profile is refused when `usable` less `headroom` cannot hold one volume of the default size.
+
+**A resize to more cores grows the volume.** The administrator's size write (Admin → Users) reserves the extra
+storage in the same transaction that stores the size; when the pool has no room for it, the size is refused (409,
+saying so) and nothing is written. When the manager recreates the runner at its new size, it raises the claim's
+`requests.storage` (a JSON Patch that tests the claim's UID) before the new Pod is made, and makes no Pod until the
+PV has grown: the Ceph-CSI `csi-resizer` grows the RBD image, and the kubelet runs `xfs_growfs` when the Pod mounts
+the volume. A smaller size keeps the volume, and its reservation, as they are: a volume never shrinks. This needs
+`allowVolumeExpansion: true` on the runner StorageClass (`storage/storageclass.template.json`; on an existing cluster,
+`kubectl patch storageclass <class> --type=merge -p '{"allowVolumeExpansion":true}'`) and `patch` on PVCs for the
+manager. Without them the API server refuses the growth (403): the manager logs it and the runner starts on the
+volume as it is, keeping the larger reservation, and asks again on its next start. Existing volumes keep the size
+they were made with until a resize grows them. The Docker backend's volumes keep `storage.capacity` as their limit,
+whatever the size: the channel sets a volume's limit when it makes it.
 
 ### Pinning the stable image
 
@@ -390,7 +411,8 @@ kubectl --context "$AUTHORIZED_TEST_CONTEXT" --namespace "$AUTHORIZED_TEST_NAMES
 ### Manager permissions
 
 In the managed namespace: Pods get, create (including `dryRun`), delete, patch (only to take its own
-finalizer off a Pod whose stop it recorded); PVCs get, create; Secrets get, create, delete;
+finalizer off a Pod whose stop it recorded); PVCs get, create, patch (only to raise a runner's claim when a resize to
+more cores grows its volume, below); Secrets get, create, delete;
 ConfigMaps get. Cluster-scoped and read-only: PersistentVolumes get, VolumeAttachments list. Nothing
 on nodes, Ceph or the webhook configuration. With the pool of blank volumes (`volumePool`,
 [docs/managed-runner-volume-pool.md](../../docs/managed-runner-volume-pool.md)), also PVCs delete and PersistentVolumes

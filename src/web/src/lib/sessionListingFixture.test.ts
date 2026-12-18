@@ -144,17 +144,19 @@ describe('the server reads a row into the attention sections as sessionGrouping.
   const endReasons = [undefined, null, '', 'user'];
   const retries = [undefined, null, '2026-11-26T00:00:00.000Z'];
   const approvals = [undefined, null, 0, 1];
+  const sandboxQueuedValues = [undefined, null, false, true];
   it('over every combination', () => {
     let n = 0;
     for (const phase of phases) for (const status of statuses) for (const rel of released) for (const lastTurnOutcome of outcomes)
-      for (const endReason of endReasons) for (const retryAt of retries) for (const pendingApprovals of approvals) {
-        const facts = { phase, status, released: rel, lastTurnOutcome, endReason, retryAt, pendingApprovals };
-        const web = { id: 'x', ...facts } as Parameters<typeof sessionNeedsOwner>[0];
-        expect([listingRowNeedsOwner(facts as ListingRowFacts), listingRowIsWorking(facts as ListingRowFacts),
-          listingRowIsRunning(facts as ListingRowFacts)], JSON.stringify(facts))
-          .toEqual([sessionNeedsOwner(web), sessionIsWorking(web), sessionIsRunning(web)]);
-        n += 1;
-      }
-    expect(n).toBe(phases.length * statuses.length * released.length * outcomes.length * endReasons.length * retries.length * approvals.length);
+      for (const endReason of endReasons) for (const retryAt of retries) for (const pendingApprovals of approvals)
+        for (const sandboxQueued of sandboxQueuedValues) {
+          const facts = { phase, status, released: rel, lastTurnOutcome, endReason, retryAt, pendingApprovals, sandboxQueued };
+          const web = { id: 'x', ...facts } as Parameters<typeof sessionNeedsOwner>[0];
+          expect([listingRowNeedsOwner(facts as ListingRowFacts), listingRowIsWorking(facts as ListingRowFacts),
+            listingRowIsRunning(facts as ListingRowFacts)], JSON.stringify(facts))
+            .toEqual([sessionNeedsOwner(web), sessionIsWorking(web), sessionIsRunning(web)]);
+          n += 1;
+        }
+    expect(n).toBe(phases.length * statuses.length * released.length * outcomes.length * endReasons.length * retries.length * approvals.length * sandboxQueuedValues.length);
   });
 });

@@ -549,9 +549,9 @@ final class SessionProjectPageWiringTests: XCTestCase {
 
         let page = code(try appSource("Views/SessionProjectPage.swift"))
         let projectRow = try slice(page, from: "struct SessionProjectListRow: View {", to: "\n}\n")
-        XCTAssertTrue(projectRow.contains(".listRowBackground(isOpenInColumnShell ? Color.accentColor : nil)"),
+        XCTAssertTrue(projectRow.contains(".listRowBackground(holdsOpenConversation ? Color.accentColor : nil)"),
                       "the project row lights as the list's own selection while its coordinator or a member is open")
-        XCTAssertTrue(projectRow.contains(".environment(\\.backgroundProminence, isOpenInColumnShell ? .increased : .standard)"),
+        XCTAssertTrue(projectRow.contains(".environment(\\.backgroundProminence, holdsOpenConversation ? .increased : .standard)"),
                       "its text reads as a selected row's")
         let showing = try slice(app, from: "func isIPadProjectColumnShowing(_ projectID: String) -> Bool {", to: "\n    }")
         XCTAssertTrue(showing.contains("guard taskOverPageID == nil else { return false }"),
@@ -559,7 +559,7 @@ final class SessionProjectPageWiringTests: XCTestCase {
         let taskSync = try slice(app, from: "func syncTaskRunSidebar(sessionID: String?, roomy: Bool, sessionChanged: Bool) {", to: "\n    }")
         XCTAssertTrue(taskSync.contains("if iPadProjectColumnAddress != nil { closed = true }"),
                       "a task's run does not dock its task over the iPad's project column, as on the Mac")
-        let open = try slice(projectRow, from: "private var isOpenInColumnShell: Bool {", to: "\n    }")
+        let open = try slice(projectRow, from: "private var holdsOpenConversation: Bool {", to: "\n    }")
         XCTAssertTrue(open.contains("projectMembership?.projectId"), "any member, not only the coordinator")
         XCTAssertTrue(page.contains("private var rightColumn: Bool { rowNavigation == .selection }"),
                       "the iPad's column-shell page is always the right-hand column")
