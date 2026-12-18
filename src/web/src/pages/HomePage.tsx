@@ -568,10 +568,6 @@ export function HomePage() {
 
       <div className="home-wrap">
         <header className="home-hero">
-          <a className="home-release" href="#cloud">
-            <i />
-            <b>New</b> Sandboxes on Orbit Cloud <span>→</span>
-          </a>
           <h1>
             Every machine. Many agents. <span>One project.</span>
           </h1>

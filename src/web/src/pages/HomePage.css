@@ -129,37 +129,7 @@
   padding: 64px 0 0;
 }
 
-.home-release {
-  display: inline-flex;
-  align-items: center;
-  gap: 8px;
-  height: 28px;
-  padding: 0 12px 0 10px;
-  border: 1px solid var(--border-subtle);
-  border-radius: 999px;
-  background: var(--bg-subtle);
-  font-size: 12.5px;
-}
-
-.home-release,
-.home-release:hover {
-  color: var(--text-2);
-}
-
-.home-release i {
-  width: 6px;
-  height: 6px;
-  border-radius: 50%;
-  background: var(--success-solid);
-}
-
-.home-release b {
-  font-weight: 500;
-  color: var(--text-1);
-}
-
 .home-hero h1 {
-  margin-top: 22px;
   font-size: 58px;
   line-height: 1.04;
   font-weight: 560;
@@ -1383,11 +1353,6 @@
   background: color-mix(in srgb, var(--bg-base) 72%, transparent);
   -webkit-backdrop-filter: saturate(180%) blur(20px);
   backdrop-filter: saturate(180%) blur(20px);
-}
-
-/* A jump to a section (the "New" link in the hero) stops below the sticky nav, not under it. */
-.home-sec {
-  scroll-margin-top: 60px;
 }
 
 @media (prefers-reduced-motion: no-preference) {
