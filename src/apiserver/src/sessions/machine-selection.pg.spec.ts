@@ -577,9 +577,15 @@ test('workspace selection at POST /sessions on PostgreSQL', { skip: !url, timeou
     assert.equal((await db.task.findUniqueOrThrow({ where: { id: task.id } })).status, 'OPEN');
 
     // 3. Unknown on first machine (null) -> starts on first.
-    await db.session.update({ where: { id: onSecond.id }, data: { status: 'FAILED', finishedAt: new Date() } });
+    const task2 = await db.task.create({ data: {
+      ownerId, creatorType: 'USER', creatorId: ownerId, completionCriterion: 'EVIDENCE_JUDGMENT',
+      projectId: project.id, assigneeId: ws.id, title: 'Remote check task 2',
+      description: 'Check unknown remote', status: 'OPEN',
+    } });
     await db.workspaceMachine.update({ where: { id: m1.id }, data: { gitRemotes: Prisma.DbNull } });
-    const onUnknown = await createForTask();
+    const onUnknown = await sessionsOn().create(ownerId, {
+      workspaceId: ws.id, taskId: task2.id, prompt: 'Work here', engine: 'codex',
+    });
     const unknownRow = await db.session.findUniqueOrThrow({ where: { id: onUnknown.id } });
     assert.equal(unknownRow.workspaceMachineId, m1.id);
   });
