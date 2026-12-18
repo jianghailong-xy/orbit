@@ -4,7 +4,9 @@ import {
   AGY_HOOKS_TRUST_MAX_BYTES,
   AGY_HOOKS_TRUST_TOOL_NAME,
   AgentProvider,
+  PermissionMode,
   parseTrustableAgyHooks,
+  permissionModeAvailableOnRunner,
   type AgyHookExecutable,
   type AgyHookTrust,
   type AgyHooksTrustCardInput,
@@ -92,7 +94,7 @@ export async function agyHooksTrustCardInput(
     ?? refuse('it is not only PreToolUse command hooks, which is all that can be trusted');
   const runner = await prisma.runner.findFirst({
     where: { id: asker.runnerId, ownerId: asker.ownerId },
-    select: { id: true, name: true, displayName: true },
+    select: { id: true, name: true, displayName: true, runsAsRoot: true },
   });
   if (!runner) return refuse('its runner is not this account’s');
   return {
@@ -103,6 +105,8 @@ export async function agyHooksTrustCardInput(
     executables: executablesOf(input.executables),
     runnerId: runner.id,
     runnerName: runner.displayName || runner.name,
+    // A root runner is never handed Bypass (claimPermissionMode): the card says so instead of offering it.
+    ...(permissionModeAvailableOnRunner(PermissionMode.BYPASS, runner.runsAsRoot) ? {} : { bypassUnavailable: true }),
   };
 }
 

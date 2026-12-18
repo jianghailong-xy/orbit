@@ -52,6 +52,8 @@ export interface AgyHooksTrustCardInput {
   executables: AgyHookExecutable[];
   runnerId: string;
   runnerName: string;
+  /** Set when the runner cannot run Bypass (it runs as root): the card's Use Bypass is disabled and refused. */
+  bypassUnavailable?: boolean;
   /** Set when the owner answered "Use Bypass for this session". */
   useBypass?: boolean;
 }
@@ -143,6 +145,7 @@ export const AGY_HOOKS_TRUST_COPY = {
   hideFile: 'Hide file',
   useBypass: 'Use Bypass for this session',
   useBypassHint: 'Bypass turns off permission checks for the whole session. Nothing is trusted.',
+  bypassUnavailable: 'This runner runs as root, so its sessions can’t use Bypass.',
   footnote:
     'Trust stays while this file and the programs it runs are unchanged; any edit asks again. '
     + 'A trusted hook can block a tool call, never approve one: Orbit’s own permission checks still apply.',

@@ -2,7 +2,7 @@ import { readSessionCoordinatorHandoffs } from '../projects/coordinator-handoff'
 import { CLEARED_RUN_FAILURE } from '../runner-api/run-failure-columns';
 import type {
   AgyHooksTrustCardInput, BackgroundJobStopResponse, BackgroundJobTailResponse, GuestQueuedMessage, HelpAskMarker, SessionPermissionModeChangePage, SubagentRunStatus, SubagentRunUpdateResponse, SubagentRunView, SubagentSlotWait, WorkflowRunView } from '@orbit/shared';
-import { BG_JOB_STOPPED_BY_OWNER, BG_JOB_TAIL_MAX_BYTES, BG_OUTPUT_TAIL_V1, BG_OWNER_STOP_V1, newFolderPath } from '@orbit/shared';
+import { AGY_HOOKS_TRUST_COPY, BG_JOB_STOPPED_BY_OWNER, BG_JOB_TAIL_MAX_BYTES, BG_OUTPUT_TAIL_V1, BG_OWNER_STOP_V1, newFolderPath } from '@orbit/shared';
 import { RunnerHints } from '../realtime/runner-hints';
 import { boundTailLines } from './background-job-tail';
 import { attemptsOf, modelLabels, subagentRunView } from '../runner-api/subagent-run';
@@ -11967,12 +11967,16 @@ export class SessionsService {
     if (useBypass && (!trustCard || dto.behavior !== 'deny')) {
       throw new BadRequestException('useBypass goes only with "deny" on a hooks trust card (orbit_agy_hooks_trust)');
     }
+    // A root runner is never handed Bypass: the press would decline the card and leave the message held for nothing.
+    if (useBypass && trustCard?.bypassUnavailable) {
+      throw new BadRequestException(AGY_HOOKS_TRUST_COPY.bypassUnavailable);
+    }
     if (trustCard && dto.behavior === 'allow') {
       if (feishu) throw new BadRequestException('trusting a hooks.json is answered in Orbit, where the card lists what it runs');
       if (dto.rememberRules !== undefined) throw new BadRequestException('a hooks trust card has no "always allow"');
     }
-    // Before the decision, so a mode change that is refused leaves the card asking. The runner holds the message
-    // until the reload this queues reaches it.
+    // Before the decision, so a mode change that is refused leaves the card asking. The reload this queues waits for
+    // the held turn to end, so the runner moves that turn to Bypass on the answer itself (antigravity_acp_trust.go).
     if (useBypass && answering?.status === 'PENDING') {
       await this.updateConfig(ownerId, id, { permissionMode: 'bypassPermissions' }, credential);
     }

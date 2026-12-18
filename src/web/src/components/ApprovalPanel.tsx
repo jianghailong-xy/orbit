@@ -813,7 +813,7 @@ function HooksTrustCard({
           <p className="dag-approval-note">{copy.lead(input.path)}</p>
           {input.hooks.map((hook, i) => (
             <Fragment key={i}>
-              <p className="dag-approval-caption">
+              <p className="dag-approval-caption is-verbatim">
                 {copy.before(hook.matcher)}
                 {typeof hook.timeoutSeconds === 'number' ? ` · ${copy.timeout(hook.timeoutSeconds)}` : ''}
               </p>
@@ -835,7 +835,7 @@ function HooksTrustCard({
           )}
           {fileOpen && (
             <>
-              <p className="dag-approval-caption">{input.path} · sha256 {shortSha256(input.sha256)}</p>
+              <p className="dag-approval-caption is-verbatim">{input.path} · sha256 {shortSha256(input.sha256)}</p>
               <pre className="approval-input">{input.content}</pre>
             </>
           )}
@@ -852,14 +852,19 @@ function HooksTrustCard({
         </CardActionButton>
         <CardActionButton
           tone="secondary"
-          disabled={!answerable}
-          title={copy.useBypassHint}
+          disabled={!answerable || input.bypassUnavailable === true}
+          title={input.bypassUnavailable ? copy.bypassUnavailable : copy.useBypassHint}
           onClick={() => onDecide(approval.id, 'deny', undefined, undefined, undefined, undefined, undefined, true)}
         >
           {copy.useBypass}
         </CardActionButton>
       </CardActions>
-      {answerable && <p className="dag-approval-foot">{copy.waiting}</p>}
+      {answerable && (
+        <p className="dag-approval-foot">
+          {copy.waiting}
+          {input.bypassUnavailable ? ` · ${copy.bypassUnavailable}` : ''}
+        </p>
+      )}
     </div>
   );
 }

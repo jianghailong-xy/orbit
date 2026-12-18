@@ -343,7 +343,7 @@ test('only the owner’s own press in Orbit writes trust: no standing rule, Feis
   });
 });
 
-test('“Use Bypass for this session” trusts nothing: the card is declined, the session’s mode becomes Bypass, and the runner is told both', { skip, timeout: 120_000 }, async () => {
+test('“Use Bypass for this session” trusts nothing: the card is declined, the session’s mode becomes Bypass, and the runner is told both; a root runner’s card does not offer it', { skip, timeout: 120_000 }, async () => {
   await withStack(async (stack) => {
     const f = await account(stack, 'bypass');
     const asked = await fileCard(stack, f, card());
@@ -367,5 +367,23 @@ test('“Use Bypass for this session” trusts nothing: the card is declined, th
     );
     assert.equal(rows.length, 1);
     assert.equal(JSON.parse(rows[0].content).permissionMode, 'bypassPermissions');
+    assert.equal(stored.input.bypassUnavailable, undefined, 'a runner that can run Bypass says nothing');
+
+    // A root runner is never handed Bypass (claimPermissionMode): its card says so, and the press is refused with the
+    // card still open and the session's mode as it was, instead of a decline that leaves the message held for nothing.
+    const rooted = await account(stack, 'rooted');
+    await stack.db.runner.update({ where: { id: rooted.runnerId }, data: { runsAsRoot: true } });
+    const onRoot = await fileCard(stack, rooted, card());
+    assert.equal((await storedCard(stack, onRoot.id)).input.bypassUnavailable, true);
+    await assert.rejects(
+      stack.sessions.decideApproval(rooted.ownerId, rooted.sessionId, onRoot.id, { behavior: 'deny', useBypass: true }, LOGIN),
+      (error: { status?: number; message?: string }) => error.status === 400 && /runs as root/.test(error.message ?? ''),
+    );
+    assert.equal((await storedCard(stack, onRoot.id)).status, 'PENDING');
+    const untouched = await stack.db.session.findUniqueOrThrow({ where: { id: rooted.sessionId }, select: { permissionMode: true } });
+    assert.equal(untouched.permissionMode, 'auto');
+    // Trust is still theirs to give there.
+    await stack.sessions.decideApproval(rooted.ownerId, rooted.sessionId, onRoot.id, { behavior: 'allow' }, LOGIN);
+    assert.equal((await trustRows(stack, rooted.ownerId)).length, 1);
   });
 });

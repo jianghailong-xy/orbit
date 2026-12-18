@@ -477,6 +477,17 @@ describe('Antigravity hooks trust approval', () => {
     expect(decided).toHaveBeenLastCalledWith('h1', 'deny', undefined, undefined, undefined, undefined, undefined, true);
   });
 
+  it('on a runner that cannot run Bypass, Use Bypass is disabled and the card says why', () => {
+    const rooted = { ...card, input: { ...(card.input as object), bypassUnavailable: true } } as ApprovalInfo;
+    host = document.createElement('div');
+    document.body.appendChild(host);
+    root = createRoot(host);
+    act(() => root.render(<ApprovalPanel approval={rooted} onDecide={() => {}} active />));
+    expect(button('Use Bypass for this session')!.disabled).toBe(true);
+    expect(button('Review and trust')!.disabled).toBe(false);
+    expect(text(host)).toContain('This runner runs as root, so its sessions can’t use Bypass.');
+  });
+
   it('a card nobody is waiting on can still be read, not answered', () => {
     mount(() => {}, false);
     expect(button('Review and trust')!.disabled).toBe(true);
