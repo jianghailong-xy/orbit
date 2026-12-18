@@ -540,11 +540,12 @@ test('workspace selection at POST /sessions on PostgreSQL', { skip: !url, timeou
       ownerId, title: 'Remote Check Project', status: 'OPEN', acceptanceCriteria: 'Tests pass',
     } });
     await db.projectCodebase.create({ data: {
-      projectId: project.id, repoUrl: 'https://github.com/acme/widgets.git',
-      remoteName: 'origin', refAuthority: 'REMOTE', integrationRef: 'refs/heads/main',
+      ownerId, projectId: project.id, canonicalRepoUrl: 'https://github.com/acme/widgets.git',
+      remoteName: 'origin', refAuthority: 'REMOTE', upstreamRef: 'refs/heads/main', integrationRef: 'refs/heads/main',
     } });
     const task = await db.task.create({ data: {
-      ownerId, projectId: project.id, assigneeId: ws.id, title: 'Remote check task',
+      ownerId, creatorType: 'HUMAN', creatorId: ownerId, completionCriterion: 'EVIDENCE_JUDGMENT',
+      projectId: project.id, assigneeId: ws.id, title: 'Remote check task',
       description: 'Check remote', status: 'OPEN',
     } });
 
