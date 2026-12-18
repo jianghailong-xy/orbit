@@ -2,6 +2,8 @@ import { describe, expect, it } from 'vitest';
 
 import { RunFailureKind } from './runFailureKind';
 import {
+  HARNESS_FAILURE_CODES,
+  isHarnessFailureCode,
   parseRecordedFailureCode,
   RUN_FAILURE_KIND_CLASSES,
   RUNNER_FAILURE_CODES,
@@ -156,5 +158,20 @@ describe('sessionFailureReason', () => {
     // The server's own: a runner cannot say a check disagreed or that it was itself lost.
     expect(runnerFailureCode('CHECK_MISMATCH')).toBeNull();
     expect(runnerFailureCode('RUNNER_LOST')).toBeNull();
+  });
+
+  it('lists the HARNESS codes off the one class table', () => {
+    expect([...HARNESS_FAILURE_CODES].sort()).toEqual([
+      'CHECK_INTERRUPTED', 'ENGINE_EXITED', 'ENGINE_PROTOCOL', 'ENGINE_START_TIMEOUT', 'NO_ANSWER', 'REASON_MISSING',
+      'RUNNER_LOST', 'RUNTIME_NOT_INITIALIZED',
+    ]);
+    for (const code of SESSION_FAILURE_CODES) {
+      expect(isHarnessFailureCode(code), code).toBe(SESSION_FAILURE_CODE_CLASSES[code] === 'HARNESS');
+    }
+    // A failed task check is the task's, and an unclassified failure is nobody's yet.
+    expect(isHarnessFailureCode('CHECK_MISMATCH')).toBe(false);
+    for (const value of [UNCLASSIFIED_FAILURE, 'A_NEWER_CODE', 'constructor', '', null, undefined, 7]) {
+      expect(isHarnessFailureCode(value)).toBe(false);
+    }
   });
 });

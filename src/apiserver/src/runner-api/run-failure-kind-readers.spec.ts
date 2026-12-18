@@ -1,11 +1,11 @@
 import assert from 'node:assert/strict';
 import { test } from 'node:test';
 import { Prisma } from '@prisma/client';
-import { RunFailureKind, USAGE_LIMIT_ERROR_MARKERS } from '@orbit/shared';
+import { HARNESS_FAILURE_CODES, RunFailureKind, USAGE_LIMIT_ERROR_MARKERS } from '@orbit/shared';
 import { failureKindIs, failureKindIsNot, failureKindIsSql } from '../common/run-failure-kind-filter';
 import { CLEARED_RUN_FAILURE, runFailureColumns } from './run-failure-columns';
 import { movableFailure } from './subagent-run';
-import { NOT_COUNTED_KINDS, notCountedSql, runNotCounted } from '../common/run-not-counted';
+import { countedFilter, harnessFailureSql, NOT_COUNTED_KINDS, notCountedSql, runNotCounted } from '../common/run-not-counted';
 
 /**
  * The server's readers of a failure's kind (docs/routing-account-health-design.md §5.4): the columns a run's end
@@ -92,7 +92,7 @@ test('failureKindIsSql reads the column first and the markers only when it is nu
 test('route history: a usage-limit marker past character 40 still marks the run as not counted', () => {
   const late = `Nothing answered this message across 3 deliveries of it to the engine. It was left for a retry.\n\n${CODEX_LIMIT}`;
   const run = (failureKind: string | null, error: string | null, accountHealthEffect: string | null = null) =>
-    runNotCounted({ failureKind, error, accountHealthEffect });
+    runNotCounted({ failureKind, failureCode: null, error, accountHealthEffect });
   assert.ok(late.toLowerCase().indexOf('hit your usage limit') > 40, 'the fixture puts the marker past the opening');
   assert.equal(run(null, late), 'usage-limit');
   assert.equal(run(null, 'Turn failed: Selected model is at capacity.'), 'capacity');
@@ -112,11 +112,40 @@ test('notCountedSql is runNotCounted for a failed run: every exempt kind, the le
   // Only a failed run is asked, as readRunHistory asks; then the two kinds with legacy markers, the other exempt
   // kinds by the column alone, and account health's own mark. No part is NULL for a run with no kind.
   assert.match(sql.sql, /^\(\(s\."finished_at" IS NOT NULL AND s\."end_reason" IS NULL AND s\."last_turn_outcome" IS NOT DISTINCT FROM 'FAILED'\) AND \(/);
-  assert.match(sql.sql, / OR \(s\.failure_kind IS NOT NULL AND s\.failure_kind IN \(\?,\?,\?,\?\)\) OR s\.account_health_effect IS NOT NULL\)\)$/);
+  assert.match(sql.sql, / OR \(s\.failure_kind IS NOT NULL AND s\.failure_kind IN \(\?,\?,\?,\?\)\) OR s\.account_health_effect IS NOT NULL OR \(s\.failure_code IS NOT NULL AND s\.failure_code IN \([?,]+\)\)\)\)$/);
   const kinds = sql.values.filter((value) => (NOT_COUNTED_KINDS as string[]).includes(value as string));
   assert.deepEqual([...kinds].sort(), [...NOT_COUNTED_KINDS].sort(), 'each kind runNotCounted exempts, once');
   assert.deepEqual(sql.values.filter((value) => String(value).startsWith('%')), [
     ...USAGE_LIMIT_ERROR_MARKERS.map((marker) => `%${marker}%`), '%at capacity%',
   ]);
-  for (const kind of NOT_COUNTED_KINDS) assert.notEqual(runNotCounted({ failureKind: kind, error: null, accountHealthEffect: null }), null);
+  for (const kind of NOT_COUNTED_KINDS) assert.notEqual(runNotCounted({ failureKind: kind, failureCode: null, error: null, accountHealthEffect: null }), null);
+});
+
+/**
+ * A fault of Orbit's own is not counted, in each of the three forms the one definition has (owner decision,
+ * 2026-12-17): read off the recorded code alone, with a failed task check and an unclassified failure still counted.
+ */
+test('a HARNESS code is not counted in runNotCounted, countedFilter and notCountedSql; a failed check still is', () => {
+  const run = (failureCode: string | null, over: { failureKind?: string; accountHealthEffect?: string } = {}) =>
+    runNotCounted({ failureKind: null, error: 'Error: something broke', accountHealthEffect: null, failureCode, ...over });
+  for (const code of HARNESS_FAILURE_CODES) assert.equal(run(code), 'harness', code);
+  for (const code of ['CHECK_MISMATCH', 'ENGINE_NOT_INSTALLED', 'UNCLASSIFIED', 'A_NEWER_CODE', null]) {
+    assert.equal(run(code), null, `${code} counts`);
+  }
+  // A reason the run already had keeps its name, so what is replaced on another account still is.
+  assert.equal(run('ENGINE_EXITED', { accountHealthEffect: 'SUSPECT' }), 'admission');
+  assert.equal(run('ENGINE_EXITED', { failureKind: 'TRANSPORT' }), 'transport');
+
+  // The Prisma form keeps a run with no code: `notIn` alone is not true of a NULL.
+  const byCode = (countedFilter().AND as Prisma.SessionWhereInput[])[1];
+  assert.deepEqual(byCode, { OR: [{ failureCode: null }, { failureCode: { notIn: [...HARNESS_FAILURE_CODES] } }] });
+
+  // The SQL form: the same codes, guarded so that it is never NULL for a run with no code.
+  const sql = harnessFailureSql('s');
+  assert.match(sql.sql, /^\(s\.failure_code IS NOT NULL AND s\.failure_code IN \([?,]+\)\)$/);
+  assert.deepEqual(sql.values, [...HARNESS_FAILURE_CODES]);
+  const whole = notCountedSql('s');
+  assert.ok(whole.sql.endsWith(` OR ${sql.sql}))`), 'notCountedSql excuses exactly those codes');
+  assert.deepEqual(whole.values.slice(-HARNESS_FAILURE_CODES.length), [...HARNESS_FAILURE_CODES]);
+  assert.ok(!whole.values.includes('CHECK_MISMATCH'));
 });

@@ -402,9 +402,9 @@ export type ModelRoutingOutcome =
 /**
  * Why a failed run is not counted against its task (docs/routing-account-health-design.md §7.4): its failure was the
  * account's or the provider's, not the task's (common/run-not-counted.ts decides it, for routing and the failure
- * budget alike).
+ * budget alike). `harness` is a failure of Orbit's own (a HARNESS failure code): not the task's, and not its model's.
  */
-export type ModelRoutingNotCounted = 'usage-limit' | 'capacity' | 'account' | 'transport' | 'admission';
+export type ModelRoutingNotCounted = 'usage-limit' | 'capacity' | 'account' | 'transport' | 'admission' | 'harness';
 
 /** The arm a run of the draw is recorded in (task_route_decision.trial_arm). */
 export type ModelRoutingTrialArm = 'trial' | 'control' | 'explore';
@@ -1318,6 +1318,7 @@ function notCountedLine(run: ModelRoutingRun): string {
     case 'capacity': return `${n} found the model at capacity — not counted`;
     case 'account': return `${n} was refused by its account before it started — not counted`;
     case 'transport': return `${n} lost its connection — not counted`;
+    case 'harness': return `${n} failed on a fault of Orbit's own — not counted`;
     default: return `${n} failed to start at no cost — not counted`;
   }
 }

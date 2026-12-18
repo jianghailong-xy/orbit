@@ -140,6 +140,16 @@ export const TRANSACTION_UNITS: readonly TransactionUnit[] = [
     effects: 'None inside. Called by TasksService.execute after an automatic start was refused by SessionsService.create; a failure here is logged and the start\'s own 409 is what the caller sees.',
     answer: 'Typed 503 after retry exhaustion, logged by the caller; the next automatic pass meets the same refusal and records it then.',
   },
+  // The hold after three of Orbit's own faults in a row (tasks/harness-fault-hold.ts): its record on the task, once.
+  {
+    at: 'tasks/harness-fault-hold.ts#recordHarnessFaultHold', shape: 'TX_RETRIED',
+    locks: 'task FOR UPDATE (rank 50), then plain reads of the newest runs of its work (session, no lock) and of its own task_comment rows, then at most one task_comment INSERT whose task foreign key re-checks the row this unit already holds.',
+    identity: 'The task and the row of faults that holds it (the oldest of its newest three runs): a re-run, or the next pass of the sweep, finds a hold comment newer than that run and writes nothing.',
+    isolation: '', attempts: 4,
+    replay: 'Every attempt re-locks the task and re-reads the hold and the comment inside the closure; a rolled-back attempt leaves no comment.',
+    effects: 'None inside. Called by TasksService.tellHarnessFaultHold from the ready sweep; the owner\'s alert (PushService.notifyOwner) and the task-row publish follow the commit, only when this unit wrote the comment.',
+    answer: 'Typed 503 after retry exhaustion, logged by the caller; the hold itself is derived from the runs and stands, and the next pass of the sweep records it then.',
+  },
   {
     at: 'projects/project-open-item.service.ts#returnLandingFix', shape: 'TX_RETRIED',
     locks: 'Revision 42 (§12.5 W7): plain reads of the item, its task segment\'s job count and its landing-fix turn, then one compare-and-set UPDATE of the project_open_item row (rank 60) on OPEN and still in its work session\'s hands (handBackLandingFix). No other row is locked.',
