@@ -3,6 +3,7 @@ package main
 import (
 	"math/rand/v2"
 	"net"
+	"slices"
 	"testing"
 	"time"
 
@@ -130,6 +131,74 @@ func TestMountRateSlowLinkNoOvershoot(t *testing.T) {
 				t.Fatalf("measured %.3f times the link's rate", got)
 			}
 		})
+	}
+}
+
+// A daemon that stalls for seconds now and then, as the bench rig's did for up to 4 s (plan
+// §6.8.6), on a fast link and a runner slow on its disk: what the runner sent during a stall
+// arrives together after it, as a stretch that measures the stall rather than the link. That
+// stretch holds the median until as many bytes have come after it, about as long as the stall
+// lasted, so the rate is low during the stalls and as long again at most (20% of the time here);
+// the rest of the time it is the link's, and it is never above it.
+func TestMountRateDaemonStalls(t *testing.T) {
+	l := &linkSim{rate: 12e6, delay: 6 * time.Millisecond, buffer: 4 << 20,
+		stalls: everyStall(2*time.Second, 20*time.Second, 10*time.Minute)} // 10% of the time
+	var r downRate
+	r.bps = 16e6
+	base := time.Now()
+	var seen []float64
+	low := 0
+	for at := time.Duration(0); at < 10*time.Minute; at += 300 * time.Millisecond {
+		l.pong(&r, base, at)
+		l.send(&r, base, at, 1<<20)
+		seen = append(seen, r.bps/l.rate)
+		if r.bps < 0.9*l.rate {
+			low++
+		}
+	}
+	slices.Sort(seen)
+	med, high, share := seen[len(seen)/2], seen[len(seen)-1], float64(low)/float64(len(seen))
+	t.Logf("measured %.4f times the link's rate at the median, %.4f at most; under 0.9 times it %.1f%% of the time",
+		med, high, 100*share)
+	if med < 0.98 || high > 1.01 || share > 0.2 {
+		t.Fatalf("measured %.3f times the link's rate at the median, %.3f at most; under 0.9 times it %.1f%% of the time",
+			med, high, 100*share)
+	}
+}
+
+// A link that slows from 12 to 2 MB/s under a runner that keeps it busy: the rate follows once the
+// link has brought half of rateWindow at its new rate, and is never above the faster rate.
+func TestMountRateFollowsASlowerLink(t *testing.T) {
+	l := &linkSim{rate: 12e6, delay: 6 * time.Millisecond, buffer: 4 << 20}
+	var r downRate
+	r.bps = 16e6
+	base := time.Now()
+	at := time.Duration(0)
+	for ; at < 30*time.Second; at += 300 * time.Millisecond {
+		l.pong(&r, base, at)
+		l.send(&r, base, at, 1<<20)
+	}
+	if got := r.bps / 12e6; got < 0.99 || got > 1.01 {
+		t.Fatalf("measured %.3f times the faster link's rate", got)
+	}
+	l.rate = 2e6
+	slowed, followed := l.free, time.Duration(-1) // the link brings what comes next at 2 MB/s
+	for ; at < 60*time.Second; at += 300 * time.Millisecond {
+		l.pong(&r, base, at)
+		at = l.send(&r, base, at, 1<<20)
+		if r.bps > 1.01*12e6 {
+			t.Fatalf("measured %.0f B/s", r.bps)
+		}
+		if followed < 0 && r.bps <= 1.1*l.rate {
+			followed = l.arrived - slowed
+		}
+	}
+	t.Logf("followed %v after the link slowed; measured %.4f times its rate", followed, r.bps/l.rate)
+	if followed < 0 || followed > 3*time.Second {
+		t.Fatalf("followed the slower link after %v", followed)
+	}
+	if got := r.bps / l.rate; got < 0.98 || got > 1.01 {
+		t.Fatalf("measured %.3f times the slower link's rate", got)
 	}
 }
 

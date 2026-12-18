@@ -1,13 +1,13 @@
 package main
 
 import (
+	"cmp"
 	"crypto/hmac"
 	"crypto/rand"
 	"encoding/binary"
 	"errors"
 	"fmt"
 	"io"
-	"math"
 	"net"
 	"os"
 	"slices"
@@ -107,7 +107,10 @@ const (
 // link time runs from its first message's ready time to its last arrival, so a daemon slow to read
 // what arrived makes the link look slower, never faster. Stretches of under stretchBytes say more
 // of scheduling than of the link and are left out, so a runner slow to produce its replies leaves
-// the rate where the last busy stretches put it.
+// the rate where the last busy stretches put it. The rate is the median, by bytes, of the newest
+// stretches that brought rateWindow bytes: a daemon that stalls now and then (descheduled, paging)
+// slows the stretches it stalls by seconds, and a sum of bytes over time would let those few stand
+// for the link, where a median moves only once they are half of what came.
 //
 // From messages without it (an older runner, or before the runner knows the daemon reads it), the
 // time the stream spent bringing data while enough was asked for to keep it busy (loading) counts.
@@ -120,23 +123,35 @@ type downRate struct {
 	last  time.Time
 
 	// With it: durations since origin, on the daemon's clock.
-	timed      bool // this stream's messages carry the send clock
-	known      bool // lag has been measured
-	origin     time.Time
-	lag        time.Duration
-	lagAt      time.Duration // when lag last leaked
-	prev       time.Duration // the previous message's arrival
-	start      time.Duration // the stretch's first ready time
-	run        int           // the stretch's bytes
-	sumB, sumT float64       // finished stretches' bytes and seconds, decayed by link time
+	timed     bool // this stream's messages carry the send clock
+	known     bool // lag has been measured
+	origin    time.Time
+	lag       time.Duration
+	lagAt     time.Duration          // when lag last leaked
+	prev      time.Duration          // the previous message's arrival
+	start     time.Duration          // the stretch's first ready time
+	run       int                    // the stretch's bytes
+	kept      [keptStretches]stretch // the newest finished stretches, the nth at n%keptStretches
+	stretches int                    // how many have finished
 }
+
+// stretch is a busy stretch of the link: what it brought and its link time.
+type stretch struct {
+	bytes int
+	link  time.Duration
+}
+
+func (s stretch) bps() float64 { return float64(s.bytes) / s.link.Seconds() }
 
 const (
 	// A message of up to lagBytes takes the link a negligible time, even at 1 MB/s.
 	lagBytes     = 512
 	stretchBytes = 128 << 10
-	// The weight of a stretch halves with each rateHalfLife of link time after it.
-	rateHalfLife = 2 * time.Second
+	// The rate is the median of the newest stretches that brought rateWindow bytes, at most
+	// keptStretches of them besides the one going on. A link that slows down is followed once it
+	// has brought half of rateWindow at its new rate: within about 2 s at 2 MB/s.
+	rateWindow    = 8 << 20
+	keptStretches = 16
 	// lag rises by this much per second, for runner and daemon clocks that drift apart by up to
 	// 50 ppm; any small message on an idle link brings it back down.
 	lagLeak = 50e-6
@@ -164,20 +179,36 @@ func (r *downRate) observeSent(now time.Time, sent int64, n int) {
 	}
 	r.run += n
 	r.prev = a
-	if t := (a - r.start).Seconds(); r.run >= stretchBytes && t > 0 {
-		r.bps = (r.sumB + float64(r.run)) / (r.sumT + t) // the stretch so far, beside the finished ones
+	if r.run >= stretchBytes && a > r.start {
+		r.bps = r.median(stretch{r.run, a - r.start}) // the stretch so far, beside the finished ones
 	}
 }
 
+// endStretch keeps the stretch that ended, which the rate already counts as the one going on.
 func (r *downRate) endStretch() {
-	t := (r.prev - r.start).Seconds()
-	if r.run < stretchBytes || t <= 0 {
-		return
+	if r.run >= stretchBytes && r.prev > r.start {
+		r.kept[r.stretches%keptStretches] = stretch{r.run, r.prev - r.start}
+		r.stretches++
 	}
-	f := math.Exp2(-t / rateHalfLife.Seconds())
-	r.sumB = r.sumB*f + float64(r.run)
-	r.sumT = r.sumT*f + t
-	r.bps = r.sumB / r.sumT
+}
+
+// median is the rate in the middle, by bytes, of cur and the finished stretches before it, newest
+// first, until they have brought rateWindow bytes.
+func (r *downRate) median(cur stretch) float64 {
+	var buf [keptStretches + 1]stretch
+	s, total := append(buf[:0], cur), cur.bytes
+	for i := 1; i <= min(r.stretches, keptStretches) && total < rateWindow; i++ {
+		e := r.kept[(r.stretches-i)%keptStretches]
+		s, total = append(s, e), total+e.bytes
+	}
+	slices.SortFunc(s, func(x, y stretch) int { return cmp.Compare(x.bps(), y.bps()) })
+	acc := 0
+	for _, e := range s[:len(s)-1] {
+		if acc += e.bytes; 2*acc >= total {
+			return e.bps()
+		}
+	}
+	return s[len(s)-1].bps()
 }
 
 // untimed starts the send clock's measure again on a new stream, whose path and delay may differ.
