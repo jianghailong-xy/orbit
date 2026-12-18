@@ -89,6 +89,7 @@ import { normalizeEffortForRuntimeModel } from '../common/runtime-provider';
 import { worktreeOperationFenceSql } from '../common/session-inbox-fence';
 import { claimMachineSelect, sessionWorkspaceMachineIdSql, workspaceMachineEnv } from '../common/session-workspace-machine';
 import { sessionDiskHoldSql } from '../common/runner-disk-gate';
+import { sessionDiskPressureHoldSql } from '../common/runner-disk-pressure-gate';
 import { workspaceCloneHoldSql } from '../common/workspace-clone-gate';
 import { claimRecordsMode, recordActualPermissionMode } from '../sessions/actual-permission-mode';
 import {
@@ -839,6 +840,9 @@ export class QueueService {
             -- Keep Free (runner-disk-gate.ts): a session that has never run waits while its workspace's disk is below the
             -- runner's floor; one that has run takes its next message. Shared with the session list (disk_below_floor).
             AND NOT ${sessionDiskHoldSql('s')}
+            -- Disk pressure (runner-disk-pressure-gate.ts): hold new, never-run sessions while the busy runner's
+            -- disk is saturated (full avg60 above threshold), releasing on recovery or at 15 minutes.
+            AND NOT ${sessionDiskPressureHoldSql('s')}
           -- A person first: a session whose queued work is a person's message, or a person's new conversation, takes
           -- the next free slot before a task's, a schedule's or another session's (personWaitingSql). Someone is
           -- watching it; the background work behind it is not.

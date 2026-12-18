@@ -7,6 +7,7 @@ import {
 
 import { runnerAccountPausedUntil } from '../common/account-pause';
 import { diskBelowFloor } from '../common/runner-disk-gate';
+import { runnerDiskPressureSaturatedSql } from '../common/runner-disk-pressure-gate';
 import { resolvePermissionMode } from '../common/permission-mode';
 import { cursorDefaultPermissionMode } from '../common/permission-semantics';
 import { firstRuntimeCatalogModel, runtimeCatalogModels, savedRuntimeDefaultModel } from '../common/runtime-model';
@@ -230,6 +231,7 @@ export async function resolveSessionMachineStart(
 type Start = Awaited<ReturnType<typeof resolveSessionMachineStart>>;
 
 const NO_FREE_SLOT = 'All of its slots are busy.';
+const DISK_BUSY = 'Its disk is overloaded.';
 const OTHER_MODEL = 'It would run a different model than the first machine.';
 const ASLEEP = 'It is asleep and would have to wake up first.';
 
@@ -238,15 +240,18 @@ const ASLEEP = 'It is asleep and would have to wake up first.';
  *  ahead of a new session in the claim's order. */
 export interface SlotUse { busy: number; waiting: number; total: number }
 
-async function slotUse(db: PrismaService, runnerId: string): Promise<SlotUse> {
+interface MachineLoad extends SlotUse { diskSaturated: boolean }
+
+async function slotUse(db: PrismaService, runnerId: string): Promise<MachineLoad> {
   const id = Prisma.sql`${runnerId}::uuid`;
-  const [row] = await db.$queryRaw<SlotUse[]>`
+  const [row] = await db.$queryRaw<MachineLoad[]>`
     SELECT (${runnerActiveTurns(id)} + ${runnerBackgroundHeldSessions(id)} + ${runnerSubagentSlots(id)})::int AS busy, (
       SELECT count(*) FROM "session" queued
       WHERE queued."assigned_runner_id" = ${id} AND ${sessionHeldSql('queued')} AND queued."turn_state" = 'QUEUED'
-    )::int AS waiting, (SELECT r."max_concurrent" FROM "runner" r WHERE r.id = ${id}) AS total
+    )::int AS waiting, (SELECT r."max_concurrent" FROM "runner" r WHERE r.id = ${id}) AS total,
+      ${runnerDiskPressureSaturatedSql(id)} AS "diskSaturated"
   `;
-  return row ?? { busy: 0, waiting: 0, total: 0 };
+  return row ?? { busy: 0, waiting: 0, total: 0, diskSaturated: false };
 }
 
 /** One machine a new session did not start on, and why, as the session records it (`session.skipped_machines`). */
@@ -279,13 +284,18 @@ function effectiveModel(start: Start, runner: Runner): string | undefined {
 async function behindFullMachine(
   db: PrismaService, candidates: readonly Machine[], assessed: MachineAssessment<Start>[],
   assess: (machine: Machine) => Promise<MachineAssessment<Start>>, selected: Start,
-): Promise<{ start: Start | null; reasons: Map<string, string>; full: SlotUse; later: Machine[] } | null> {
+): Promise<{ start: Start | null; reasons: Map<string, string>; full: SlotUse | null; later: Machine[] } | null> {
   const chosen = candidates.find(machine => machine.id === selected.machineId);
   const now = Date.now();
   if (!chosen || selected.pass !== 1 || !runnerIsOnline(chosen.runner, now)) return null;
-  const full = await slotUse(db, chosen.runnerId);
-  if (hasFreeSlot(full)) return null;
-  const reasons = new Map([[chosen.id, NO_FREE_SLOT]]);
+  const chosenLoad = await slotUse(db, chosen.runnerId);
+  const slotsFull = !hasFreeSlot(chosenLoad);
+  const chosenDiskBusy = chosenLoad.diskSaturated && chosenLoad.busy > 0;
+  if (!slotsFull && !chosenDiskBusy) return null;
+  const full: SlotUse | null = slotsFull
+    ? { busy: chosenLoad.busy, waiting: chosenLoad.waiting, total: chosenLoad.total }
+    : null;
+  const reasons = new Map([[chosen.id, slotsFull ? NO_FREE_SLOT : DISK_BUSY]]);
   const model = effectiveModel(selected, chosen.runner);
   const later = model ? candidates.slice(candidates.indexOf(chosen) + 1) : [];
   for (const machine of later) {
@@ -297,10 +307,15 @@ async function behindFullMachine(
     } else if (columns.engine !== selected.columns.engine || columns.provider !== selected.columns.provider
       || effectiveModel(entry.start, machine.runner) !== model) {
       reasons.set(machine.id, OTHER_MODEL);
-    } else if (!hasFreeSlot(await slotUse(db, machine.runnerId))) {
-      reasons.set(machine.id, NO_FREE_SLOT);
     } else {
-      return { start: entry.start, reasons, full, later };
+      const candidateLoad = await slotUse(db, machine.runnerId);
+      if (!hasFreeSlot(candidateLoad)) {
+        reasons.set(machine.id, NO_FREE_SLOT);
+      } else if (candidateLoad.diskSaturated) {
+        reasons.set(machine.id, DISK_BUSY);
+      } else {
+        return { start: entry.start, reasons, full, later };
+      }
     }
   }
   return { start: null, reasons, full, later };
@@ -361,7 +376,7 @@ export async function resolveWorkspaceMachineStart(
     .map(({ machine, row }) => ({
       machineId: row!.machineId, runnerId: row!.runnerId, name: row!.name,
       reason: typeof row!.reason === 'string' ? row!.reason : 'This machine could not start the session.',
-      ...(behind && machine === chosen ? { fullSlots: behind.full.total } : {}),
+      ...(behind?.full && machine === chosen ? { fullSlots: behind.full.total } : {}),
     }));
   const full = behind && !behind.start ? behind.full : null;
   return {

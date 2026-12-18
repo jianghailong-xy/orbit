@@ -65,7 +65,7 @@ test('machine resources: kept beside presence by the beat, read by the machine p
     return { id, token };
   }
   const stored = async (runnerId: string) =>
-    (await sql.query<{ resources: { at: number; latest: unknown; samples: number[][] } | null }>(
+    (await sql.query<{ resources: { at: number; latest: unknown; diskPressureHeld?: boolean; samples: number[][] } | null }>(
       'SELECT resources FROM runner_presence WHERE runner_id = $1', [runnerId],
     )).rows[0]?.resources ?? null;
 
@@ -119,6 +119,10 @@ test('machine resources: kept beside presence by the beat, read by the machine p
     assert.equal((await stored(r.id))!.samples.length, 3);
     await beat({ ...reading, cpuPercent: 60 });
     assert.deepEqual((await stored(r.id))!.samples.map((s) => s[1]), [38, 50, 60]);
+    await beat({ ...reading, ioPressureSomeAvg60: 27.16, ioPressureFullAvg60: 22.49 });
+    const withPsi = await stored(r.id);
+    assert.deepEqual(withPsi!.latest, { ...reading, ioPressureSomeAvg60: 27.16, ioPressureFullAvg60: 22.49 });
+    assert.equal(withPsi!.diskPressureHeld, false);
     assert.equal(texts.size, 1, 'one statement text with a reading and without one: one prepared statement');
   });
 
@@ -146,5 +150,31 @@ test('machine resources: kept beside presence by the beat, read by the machine p
     const eve = await owner('eve');
     const theirs = await call(server!, 'GET', `/api/runners/${r.id}/resources`, await eve.login());
     assert.equal(theirs.status, 404);
+  });
+
+  await t.test('(4) I/O pressure readings round-trip and diskPressureHeld tracks hysteresis across beats', async () => {
+    const cy = await owner('cy');
+    const r = await runner(cy.id, 'psi');
+    const token = await cy.login();
+    const postBeat = async (resources: Record<string, unknown>) => {
+      const res = await call(server!, 'POST', '/api/runner/heartbeat', r.token, {
+        status: 'ONLINE', idleCapacity: 1, leaseOwner: randomUUID(), resources,
+      });
+      assert.equal(res.status, 201, res.text);
+      return stored(r.id);
+    };
+
+    const high = await postBeat({ cpuPercent: 20, ioPressureSomeAvg60: 75.5, ioPressureFullAvg60: 70 });
+    assert.equal(high!.diskPressureHeld, true);
+    const answer = await call(server!, 'GET', `/api/runners/${r.id}/resources`, token);
+    assert.equal(answer.status, 200, answer.text);
+    assert.deepEqual(answer.json.latest, { cpuPercent: 20, ioPressureSomeAvg60: 75.5, ioPressureFullAvg60: 70 });
+
+    assert.equal((await postBeat({ cpuPercent: 20, ioPressureSomeAvg60: 55, ioPressureFullAvg60: 50 }))!.diskPressureHeld, true);
+    assert.equal((await postBeat({ cpuPercent: 20, ioPressureSomeAvg60: 42, ioPressureFullAvg60: 35 }))!.diskPressureHeld, false);
+    assert.equal((await postBeat({ cpuPercent: 20, ioPressureSomeAvg60: 55, ioPressureFullAvg60: 50 }))!.diskPressureHeld, false);
+    const noPsi = await postBeat({ cpuPercent: 10 });
+    assert.equal(noPsi!.diskPressureHeld, false);
+    assert.deepEqual(noPsi!.latest, { cpuPercent: 10 });
   });
 });

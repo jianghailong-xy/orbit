@@ -1477,6 +1477,10 @@ export interface RunnerResources {
    *  runner on Docker reports its volume instead: the volume's limit, and what is left of it. */
   diskTotalBytes?: number;
   diskFreeBytes?: number;
+  /** Linux PSI I/O pressure (60 s average, 0–100): share of time at least one task stalled on I/O. Absent where unavailable. */
+  ioPressureSomeAvg60?: number;
+  /** Linux PSI I/O pressure (60 s average, 0–100): share of time every task stalled on I/O. Absent where unavailable. */
+  ioPressureFullAvg60?: number;
 }
 
 /** One point of a machine's last hour: percentages in use, null where that reading had no figure. */
