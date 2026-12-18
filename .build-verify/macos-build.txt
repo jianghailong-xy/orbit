@@ -1,0 +1,122 @@
+HEAD=4c2254baf66a42b936dd429a9e9d8fce736e4ed8
+MACOS_EXIT=0
+ [0;36m65 |[0;0m #endif /* NSIMAGE_UNAVAILABLE_MACCATALYST */
+ [0;36m66 |[0;0m @interface NSImage : NSObject
+[0;36m    +--- [0;0m [0;36m--------------------------------------------------------------[0;0m
+[0;36m    |[0;0m[0;36m1 |[0;0m @_nonSendable(_assumed)
+[0;36m    |[0;0m  [0;36m|[0;0m `- [1;39mnote: [1;39mconformance of 'NSEvent' to 'Sendable' has been explicitly marked unavailable here[0;0m
+[0;36m    +-----[0;0m[0;36m--------------------------------------------------------------[0;0m
+ [0;36m67 |[0;0m 
+ [0;36m68 |[0;0m #pragma mark - Initialization
+
+/Users/long/.orbit/remote-subagents/35Gc6F0K6AnX4S9qzLsko/tree/src/macos/OrbitApp/Sources/OrbitApp/Platform.swift:1991:27: [1;33mwarning: [1;39mconformance of 'NSEvent' to 'Sendable' is unavailable; this is an error in the Swift 6 language mode[0;0m
+[0;36m1989 |[0;0m             guard window != nil, monitor == nil else { return }
+[0;36m1990 |[0;0m             monitor = NSEvent.addLocalMonitorForEvents(matching: .keyDown) { [weak self] event in
+[0;36m1991 |[0;0m                 MainActor.assumeIsolated {
+     [0;36m|[0;0m                           `- [1;33mwarning: [1;39mconformance of 'NSEvent' to 'Sendable' is unavailable; this is an error in the Swift 6 language mode[0;0m
+[0;36m1992 |[0;0m                     guard let self, let window = self.window else { return event }
+[0;36m1993 |[0;0m                     let handled = MacComposerHistoryKeyHandling.handleArrow(
+
+/Applications/Xcode.app/Contents/Developer/Platforms/MacOSX.platform/Developer/SDKs/MacOSX27.3.sdk/System/Library/Frameworks/AppKit.framework/Headers/NSImage.h: 0: [0;36m64 |[0;0m __attribute__((objc_subclassing_restricted))
+ [0;36m65 |[0;0m #endif /* NSIMAGE_UNAVAILABLE_MACCATALYST */
+ [0;36m66 |[0;0m @interface NSImage : NSObject
+[0;36m    +--- [0;0m [0;36m--------------------------------------------------------------[0;0m
+[0;36m    |[0;0m[0;36m1 |[0;0m @_nonSendable(_assumed)
+[0;36m    |[0;0m  [0;36m|[0;0m `- [1;39mnote: [1;39mconformance of 'NSEvent' to 'Sendable' has been explicitly marked unavailable here[0;0m
+[0;36m    +-----[0;0m[0;36m--------------------------------------------------------------[0;0m
+ [0;36m67 |[0;0m 
+ [0;36m68 |[0;0m #pragma mark - Initialization
+
+[#ImplicitStrongCapture]: <https://docs.swift.org/compiler/documentation/diagnostics/implicit-strong-capture>
+[304 / 314] OrbitKit
+[305 / 314] OrbitApp-product
+[305 / 314] OrbitKit
+/Users/long/.orbit/remote-subagents/35Gc6F0K6AnX4S9qzLsko/tree/src/macos/OrbitApp/Sources/OrbitApp/ScheduledModel.swift:368:44: [1;33mwarning: [1;39mtrailing closure in this context is confusable with the body of the statement; pass as a parenthesized argument to silence this warning[0;0m
+[0;36m366 |[0;0m     func loadChange(_ id: String) async {
+[0;36m367 |[0;0m         let api = api
+[0;36m368 |[0;0m         guard let answer = try? await Task { try await api.scheduleChangeConversation(id) }.value else { return }
+    [0;36m|[0;0m                                            `- [1;33mwarning: [1;39mtrailing closure in this context is confusable with the body of the statement; pass as a parenthesized argument to silence this warning[0;0m
+[0;36m369 |[0;0m         if changes[id] != answer { changes[id] = answer }
+[0;36m370 |[0;0m     }
+[306 / 314] OrbitApp-product
+[307 / 314] OrbitApp-product
+[308 / 314] OrbitShare-product
+[309 / 314] OrbitShare-product
+[310 / 314] OrbitApp-product
+/Users/long/.orbit/remote-subagents/35Gc6F0K6AnX4S9qzLsko/tree/src/macos/OrbitApp/Sources/OrbitApp/Views/ProjectsView.swift:530:111: [1;33mwarning: [1;39mbackward matching of the unlabeled trailing closure is deprecated; label the argument with 'onChange' to suppress this warning[0;0m [#]8;;https://docs.swift.org/compiler/documentation/diagnostics/trailing-closure-matching\TrailingClosureMatching]8;;\]
+ [0;36m528 |[0;0m         .sheet(isPresented: $sharing) {
+ [0;36m529 |[0;0m             if let baseURL = model.baseURL {
+ [0;36m530 |[0;0m                 ShareSheet(kind: .project, rootID: projectID, baseURL: baseURL, tokenStore: model.tokenStore) {
+     [0;36m|[0;0m                                                                                                               `- [1;33mwarning: [1;39mbackward matching of the unlabeled trailing closure is deprecated; label the argument with 'onChange' to suppress this warning[0;0m [#]8;;https://docs.swift.org/compiler/documentation/diagnostics/trailing-closure-matching\TrailingClosureMatching]8;;\]
+ [0;36m531 |[0;0m                     shareRead = $0
+ [0;36m532 |[0;0m                 }
+
+/Users/long/.orbit/remote-subagents/35Gc6F0K6AnX4S9qzLsko/tree/src/macos/OrbitApp/Sources/OrbitApp/Views/ShareSheet.swift:40:5: [1;39mnote: [1;39m'init(kind:rootID:baseURL:tokenStore:guests:onAccessChange:onChange:)' declared here[0;0m
+ [0;36m38 |[0;0m     @FocusState private var emailFocused: Bool
+ [0;36m39 |[0;0m 
+ [0;36m40 |[0;0m     init(kind: ShareRootKind, rootID: String, baseURL: URL, tokenStore: TokenStore,
+    [0;36m|[0;0m     `- [1;39mnote: [1;39m'init(kind:rootID:baseURL:tokenStore:guests:onAccessChange:onChange:)' declared here[0;0m
+ [0;36m41 |[0;0m          guests: SessionGuestContext? = nil,
+ [0;36m42 |[0;0m          onAccessChange: @escaping () -> Void = {},
+
+[#TrailingClosureMatching]: <https://docs.swift.org/compiler/documentation/diagnostics/trailing-closure-matching>
+/Users/long/.orbit/remote-subagents/35Gc6F0K6AnX4S9qzLsko/tree/src/macos/OrbitApp/Sources/OrbitApp/Views/WikiContentsColumn.swift:64:111: [1;33mwarning: [1;39mbackward matching of the unlabeled trailing closure is deprecated; label the argument with 'onChange' to suppress this warning[0;0m [#]8;;https://docs.swift.org/compiler/documentation/diagnostics/trailing-closure-matching\TrailingClosureMatching]8;;\]
+ [0;36m62 |[0;0m             .sheet(isPresented: $sharing) {
+ [0;36m63 |[0;0m                 if let baseURL = model.baseURL, let space = wiki.currentSpace {
+ [0;36m64 |[0;0m                     ShareSheet(kind: .wiki, rootID: space.id, baseURL: baseURL, tokenStore: model.tokenStore) {
+    [0;36m|[0;0m                                                                                                               `- [1;33mwarning: [1;39mbackward matching of the unlabeled trailing closure is deprecated; label the argument with 'onChange' to suppress this warning[0;0m [#]8;;https://docs.swift.org/compiler/documentation/diagnostics/trailing-closure-matching\TrailingClosureMatching]8;;\]
+ [0;36m65 |[0;0m                         shareRead = $0
+ [0;36m66 |[0;0m                     }
+
+/Users/long/.orbit/remote-subagents/35Gc6F0K6AnX4S9qzLsko/tree/src/macos/OrbitApp/Sources/OrbitApp/Views/ShareSheet.swift:40:5: [1;39mnote: [1;39m'init(kind:rootID:baseURL:tokenStore:guests:onAccessChange:onChange:)' declared here[0;0m
+ [0;36m38 |[0;0m     @FocusState private var emailFocused: Bool
+ [0;36m39 |[0;0m 
+ [0;36m40 |[0;0m     init(kind: ShareRootKind, rootID: String, baseURL: URL, tokenStore: TokenStore,
+    [0;36m|[0;0m     `- [1;39mnote: [1;39m'init(kind:rootID:baseURL:tokenStore:guests:onAccessChange:onChange:)' declared here[0;0m
+ [0;36m41 |[0;0m          guests: SessionGuestContext? = nil,
+ [0;36m42 |[0;0m          onAccessChange: @escaping () -> Void = {},
+
+/Users/long/.orbit/remote-subagents/35Gc6F0K6AnX4S9qzLsko/tree/src/macos/OrbitApp/Sources/OrbitApp/Views/WikiScreens.swift:70:111: [1;33mwarning: [1;39mbackward matching of the unlabeled trailing closure is deprecated; label the argument with 'onChange' to suppress this warning[0;0m [#]8;;https://docs.swift.org/compiler/documentation/diagnostics/trailing-closure-matching\TrailingClosureMatching]8;;\]
+  [0;36m68 |[0;0m             .sheet(isPresented: $sharing) {
+  [0;36m69 |[0;0m                 if let baseURL = model.baseURL, let space = wiki.currentSpace {
+  [0;36m70 |[0;0m                     ShareSheet(kind: .wiki, rootID: space.id, baseURL: baseURL, tokenStore: model.tokenStore) {
+     [0;36m|[0;0m                                                                                                               `- [1;33mwarning: [1;39mbackward matching of the unlabeled trailing closure is deprecated; label the argument with 'onChange' to suppress this warning[0;0m [#]8;;https://docs.swift.org/compiler/documentation/diagnostics/trailing-closure-matching\TrailingClosureMatching]8;;\]
+  [0;36m71 |[0;0m                         shareRead = $0
+  [0;36m72 |[0;0m                     }
+
+/Users/long/.orbit/remote-subagents/35Gc6F0K6AnX4S9qzLsko/tree/src/macos/OrbitApp/Sources/OrbitApp/Views/ShareSheet.swift:40:5: [1;39mnote: [1;39m'init(kind:rootID:baseURL:tokenStore:guests:onAccessChange:onChange:)' declared here[0;0m
+ [0;36m38 |[0;0m     @FocusState private var emailFocused: Bool
+ [0;36m39 |[0;0m 
+ [0;36m40 |[0;0m     init(kind: ShareRootKind, rootID: String, baseURL: URL, tokenStore: TokenStore,
+    [0;36m|[0;0m     `- [1;39mnote: [1;39m'init(kind:rootID:baseURL:tokenStore:guests:onAccessChange:onChange:)' declared here[0;0m
+ [0;36m41 |[0;0m          guests: SessionGuestContext? = nil,
+ [0;36m42 |[0;0m          onAccessChange: @escaping () -> Void = {},
+
+[#TrailingClosureMatching]: <https://docs.swift.org/compiler/documentation/diagnostics/trailing-closure-matching>
+/Users/long/.orbit/remote-subagents/35Gc6F0K6AnX4S9qzLsko/tree/src/macos/OrbitApp/Sources/OrbitApp/Views/OrbitMenu.swift:1335:22: [1;33mwarning: [1;39m'let' pattern has no effect; sub-pattern didn't bind any variables[0;0m
+[0;36m1333 |[0;0m             ForEach(state.entries) { entry in
+[0;36m1334 |[0;0m                 switch entry {
+[0;36m1335 |[0;0m                 case let [4;39m.divider(_)[0;0m:
+     [0;36m|[0;0m                      `- [1;33mwarning: [1;39m'let' pattern has no effect; sub-pattern didn't bind any variables[0;0m
+[0;36m1336 |[0;0m                     Rectangle()
+[0;36m1337 |[0;0m                         .fill(OrbitTokens.Menu.separator)
+/Users/long/.orbit/remote-subagents/35Gc6F0K6AnX4S9qzLsko/tree/src/macos/OrbitApp/Sources/OrbitApp/Views/TasksView.swift:1417:105: [1;33mwarning: [1;39mbackward matching of the unlabeled trailing closure is deprecated; label the argument with 'onChange' to suppress this warning[0;0m [#]8;;https://docs.swift.org/compiler/documentation/diagnostics/trailing-closure-matching\TrailingClosureMatching]8;;\]
+[0;36m1415 |[0;0m         .sheet(isPresented: $sharing) {
+[0;36m1416 |[0;0m             if let baseURL = model.baseURL {
+[0;36m1417 |[0;0m                 ShareSheet(kind: .task, rootID: taskID, baseURL: baseURL, tokenStore: model.tokenStore) {
+     [0;36m|[0;0m                                                                                                         `- [1;33mwarning: [1;39mbackward matching of the unlabeled trailing closure is deprecated; label the argument with 'onChange' to suppress this warning[0;0m [#]8;;https://docs.swift.org/compiler/documentation/diagnostics/trailing-closure-matching\TrailingClosureMatching]8;;\]
+[0;36m1418 |[0;0m                     shareRead = $0
+[0;36m1419 |[0;0m                 }
+
+/Users/long/.orbit/remote-subagents/35Gc6F0K6AnX4S9qzLsko/tree/src/macos/OrbitApp/Sources/OrbitApp/Views/ShareSheet.swift:40:5: [1;39mnote: [1;39m'init(kind:rootID:baseURL:tokenStore:guests:onAccessChange:onChange:)' declared here[0;0m
+ [0;36m38 |[0;0m     @FocusState private var emailFocused: Bool
+ [0;36m39 |[0;0m 
+ [0;36m40 |[0;0m     init(kind: ShareRootKind, rootID: String, baseURL: URL, tokenStore: TokenStore,
+    [0;36m|[0;0m     `- [1;39mnote: [1;39m'init(kind:rootID:baseURL:tokenStore:guests:onAccessChange:onChange:)' declared here[0;0m
+ [0;36m41 |[0;0m          guests: SessionGuestContext? = nil,
+ [0;36m42 |[0;0m          onAccessChange: @escaping () -> Void = {},
+
+[#TrailingClosureMatching]: <https://docs.swift.org/compiler/documentation/diagnostics/trailing-closure-matching>
+[312 / 314] OrbitApp-product
+[313 / 314] OrbitApp-product
+Build complete! (137.99 sec)

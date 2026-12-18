@@ -1,0 +1,425 @@
+Fetching https://github.com/apple/swift-markdown from cache
+Fetching https://github.com/sparkle-project/Sparkle from cache
+Fetching https://github.com/swiftlang/swift-cmark.git from cache
+Fetched https://github.com/swiftlang/swift-cmark.git from cache (0.68s)
+Fetched https://github.com/apple/swift-markdown from cache (0.68s)
+Fetched https://github.com/sparkle-project/Sparkle from cache (0.68s)
+Computing version for https://github.com/apple/swift-markdown
+Computed https://github.com/apple/swift-markdown at 0.8.0 (1.67s)
+Computing version for https://github.com/sparkle-project/Sparkle
+Computed https://github.com/sparkle-project/Sparkle at 2.10.1 (0.46s)
+Computing version for https://github.com/swiftlang/swift-cmark.git
+Computed https://github.com/swiftlang/swift-cmark.git at 0.8.0 (0.37s)
+Creating working copy for https://github.com/apple/swift-markdown
+Working copy of https://github.com/apple/swift-markdown resolved at 0.8.0
+Creating working copy for https://github.com/sparkle-project/Sparkle
+Working copy of https://github.com/sparkle-project/Sparkle resolved at 2.10.1
+Creating working copy for https://github.com/swiftlang/swift-cmark.git
+Working copy of https://github.com/swiftlang/swift-cmark.git resolved at 0.8.0
+Fetching binary artifact https://github.com/sparkle-project/Sparkle/releases/download/2.10.1/Sparkle-for-Swift-Package-Manager.zip from cache
+Fetched https://github.com/sparkle-project/Sparkle/releases/download/2.10.1/Sparkle-for-Swift-Package-Manager.zip from cache (0.48s)
+Building for debugging...
+[Constructing description]
+[Planning 1 / 256]
+[Planning deferred tasks]
+[49 / 158]
+[55 / 158]
+[64 / 159] Markdown
+[96 / 171] cmark-gfm
+[100 / 171] cmark-gfm-extensions
+[116 / 173] cmark-gfm
+[133 / 173] cmark-gfm
+[141 / 173] Markdown
+[152 / 219]
+[155 / 219]
+[161 / 219]
+[165 / 219]
+[169 / 219]
+[172 / 219]
+[177 / 219]
+[179 / 219]
+[180 / 219]
+[189 / 219] Markdown
+[190 / 219] Markdown
+[196 / 220] Markdown
+[198 / 220] OrbitKit
+[211 / 267]
+[216 / 267]
+[220 / 267]
+[222 / 267]
+[224 / 267]
+[227 / 267]
+[232 / 267] OrbitKit
+[237 / 267] OrbitKit
+/Users/long/.orbit/remote-subagents/35Gc6F0K6AnX4S9qzLsko/tree/src/macos/OrbitKit/Sources/OrbitKit/App/UsageAnalytics.swift:38:14: [1;33mwarning: [1;39mconverting non-Sendable function value to '@Sendable (String, [String : any Sendable]) -> Void' may introduce data races[0;0m
+ [0;36m36 |[0;0m         }()
+ [0;36m37 |[0;0m         let version = bundle.object(forInfoDictionaryKey: "CFBundleShortVersionString") as? String ?? ""
+ [0;36m38 |[0;0m         sink = MeasurementProtocolSender(measurementID: id, apiSecret: secret, clientID: clientID,
+    [0;36m|[0;0m              `- [1;33mwarning: [1;39mconverting non-Sendable function value to '@Sendable (String, [String : any Sendable]) -> Void' may introduce data races[0;0m
+ [0;36m39 |[0;0m                                          platform: platform, appVersion: version).send
+ [0;36m40 |[0;0m     }
+[238 / 267] OrbitKit
+[239 / 267] OrbitKit
+[240 / 267] OrbitKit
+[241 / 267] OrbitKit
+[242 / 267] OrbitKit
+/Users/long/.orbit/remote-subagents/35Gc6F0K6AnX4S9qzLsko/tree/src/macos/OrbitKit/Sources/OrbitKit/App/OwnerRequests.swift:527:17: [1;33mwarning: [1;39mstored property 'defaults' of 'Sendable'-conforming struct 'OwnerRequestSnoozes' has non-Sendable type 'UserDefaults'; this is an error in the Swift 6 language mode[0;0m
+[0;36m525 |[0;0m public struct OwnerRequestSnoozes: Sendable {
+[0;36m526 |[0;0m     public static let defaultsKey = "orbit.ownerRequestSnoozes"
+[0;36m527 |[0;0m     private let defaults: UserDefaults
+    [0;36m|[0;0m                 `- [1;33mwarning: [1;39mstored property 'defaults' of 'Sendable'-conforming struct 'OwnerRequestSnoozes' has non-Sendable type 'UserDefaults'; this is an error in the Swift 6 language mode[0;0m
+[0;36m528 |[0;0m 
+[0;36m529 |[0;0m     public init(defaults: UserDefaults = .standard) { self.defaults = defaults }
+
+/Applications/Xcode.app/Contents/Developer/Platforms/MacOSX.platform/Developer/SDKs/MacOSX27.3.sdk/System/Library/Frameworks/Foundation.framework/Headers/NSUserDefaults.h:144:12: [1;39mnote: [1;39mclass 'UserDefaults' does not conform to the 'Sendable' protocol[0;0m
+[0;36m142 |[0;0m /// - An app can modify settings for one of its app extensions.
+[0;36m143 |[0;0m /// - An app can modify settings for an app group to which it belongs.
+[0;36m144 |[0;0m @interface NSUserDefaults : NSObject {
+    [0;36m|[0;0m            `- [1;39mnote: [1;39mclass 'UserDefaults' does not conform to the 'Sendable' protocol[0;0m
+[0;36m145 |[0;0m @private
+[0;36m146 |[0;0m     id _kvo_;
+[243 / 267] OrbitKit
+[245 / 267] OrbitKit
+[250 / 267] OrbitKit
+[251 / 267] OrbitKit-product
+[255 / 268] OrbitShare-product
+[256 / 268]
+/Users/long/.orbit/remote-subagents/35Gc6F0K6AnX4S9qzLsko/tree/src/macos/OrbitKit/Sources/OrbitKit/App/ListReads.swift:60:41: [1;33mwarning: [1;39m'weak' ownership of capture 'self' differs from implicitly-captured strong reference in outer scope[0;0m [#]8;;https://docs.swift.org/compiler/documentation/diagnostics/implicit-strong-capture\ImplicitStrongCapture]8;;\]
+[0;36m57 |[0;0m             guard !Task.isCancelled else { return }
+[0;36m58 |[0;0m             if let last = self.lastReadAt, last >= asked { return }
+[0;36m59 |[0;0m             self.gate.read(self.key) {
+   [0;36m|[0;0m                                      |- [1;39mnote: [1;39m'self' implicitly strongly captured here[0;0m
+   [0;36m|[0;0m                                      `- [1;39mnote: [1;39madd 'self' as a capture list item to silence[0;0m
+[0;36m60 |[0;0m                 Task { @MainActor [weak self] in
+   [0;36m|[0;0m                                         |- [1;33mwarning: [1;39m'weak' ownership of capture 'self' differs from implicitly-captured strong reference in outer scope[0;0m [#]8;;https://docs.swift.org/compiler/documentation/diagnostics/implicit-strong-capture\ImplicitStrongCapture]8;;\]
+   [0;36m|[0;0m                                         `- [1;39mnote: [1;39mexplicitly assign the capture list item to silence[0;0m
+[0;36m61 |[0;0m                     // Owed and made on the way back: a read that started since the ask answers it too.
+[0;36m62 |[0;0m                     if let last = self?.lastReadAt, last >= asked { return }
+
+[#ImplicitStrongCapture]: <https://docs.swift.org/compiler/documentation/diagnostics/implicit-strong-capture>
+[257 / 269]
+[259 / 278]
+[260 / 278]
+[261 / 278]
+[263 / 278] OrbitShare-product
+[265 / 278] OrbitKit
+[267 / 278] OrbitShare-product
+[268 / 314]
+/Users/long/.orbit/remote-subagents/35Gc6F0K6AnX4S9qzLsko/tree/src/macos/OrbitKit/Sources/OrbitKit/Realtime/EventStream.swift:59:98: [1;33mwarning: [1;39mconverting non-Sendable function value to '@Sendable (SSEEvent) -> RunEvent?' may introduce data races[0;0m
+ [0;36m57 |[0;0m 
+ [0;36m58 |[0;0m     public func events(sessionID: String, sinceSeq: Int) -> AsyncThrowingStream<RunEvent, Error> {
+ [0;36m59 |[0;0m         frames(path: "api/sessions/\(sessionID)/events", sinceSeq: sinceSeq, decode: SSEDecoding.runEvent(from:))
+    [0;36m|[0;0m                                                                                                  `- [1;33mwarning: [1;39mconverting non-Sendable function value to '@Sendable (SSEEvent) -> RunEvent?' may introduce data races[0;0m
+ [0;36m60 |[0;0m     }
+ [0;36m61 |[0;0m 
+
+/Users/long/.orbit/remote-subagents/35Gc6F0K6AnX4S9qzLsko/tree/src/macos/OrbitKit/Sources/OrbitKit/Realtime/EventStream.swift:129:109: [1;33mwarning: [1;39mconverting non-Sendable function value to '@Sendable (SSEEvent) -> GuestStreamFrame?' may introduce data races[0;0m
+[0;36m127 |[0;0m     /// watchdog as the owner's, on the guest's own route.
+[0;36m128 |[0;0m     public func guestFrames(sessionID: String, sinceSeq: Int) -> AsyncThrowingStream<GuestStreamFrame, Error> {
+[0;36m129 |[0;0m         frames(path: "api/guest-sessions/\(sessionID)/stream", sinceSeq: sinceSeq, decode: GuestStreamFrame.decode)
+    [0;36m|[0;0m                                                                                                             `- [1;33mwarning: [1;39mconverting non-Sendable function value to '@Sendable (SSEEvent) -> GuestStreamFrame?' may introduce data races[0;0m
+[0;36m130 |[0;0m     }
+[0;36m131 |[0;0m }
+[270 / 314]
+[272 / 314]
+[273 / 314]
+[274 / 314]
+/Users/long/.orbit/remote-subagents/35Gc6F0K6AnX4S9qzLsko/tree/src/macos/OrbitApp/Sources/OrbitShare/ShareModel.swift:175:28: [1;33mwarning: [1;39mcapture of 'provider' with non-Sendable type 'NSItemProvider' in a '@Sendable' closure[0;0m [#]8;;https://docs.swift.org/compiler/documentation/diagnostics/sendable-closure-captures\SendableClosureCaptures]8;;\]
+[0;36m173 |[0;0m                     return
+[0;36m174 |[0;0m                 }
+[0;36m175 |[0;0m                 var name = provider.suggestedName ?? url.deletingPathExtension().lastPathComponent
+    [0;36m|[0;0m                            `- [1;33mwarning: [1;39mcapture of 'provider' with non-Sendable type 'NSItemProvider' in a '@Sendable' closure[0;0m [#]8;;https://docs.swift.org/compiler/documentation/diagnostics/sendable-closure-captures\SendableClosureCaptures]8;;\]
+[0;36m176 |[0;0m                 let ext = url.pathExtension.isEmpty ? (picked.preferredFilenameExtension ?? "") : url.pathExtension
+[0;36m177 |[0;0m                 if !ext.isEmpty, (name as NSString).pathExtension.lowercased() != ext.lowercased() {
+
+/Applications/Xcode.app/Contents/Developer/Platforms/MacOSX.platform/Developer/SDKs/MacOSX27.3.sdk/System/Library/Frameworks/Foundation.framework/Headers/NSItemProvider.h:123:12: [1;39mnote: [1;39mclass 'NSItemProvider' does not conform to the 'Sendable' protocol[0;0m
+[0;36m121 |[0;0m /// A single item provider may use custom blocks to provide its data in many different formats. When configuring an item provider, use the ``registerItem(forTypeIdentifier:loadHandler:)`` method to register your blocks and the formats each one supports. When a client requests data in a particular format, the item provider executes the corresponding block, which is then responsible for coercing the data to the appropriate type and returning it to the client.
+[0;36m122 |[0;0m API_AVAILABLE(macos(10.10), ios(8.0), watchos(2.0), tvos(9.0))
+[0;36m123 |[0;0m @interface NSItemProvider : NSObject <NSCopying>
+    [0;36m|[0;0m            `- [1;39mnote: [1;39mclass 'NSItemProvider' does not conform to the 'Sendable' protocol[0;0m
+[0;36m124 |[0;0m 
+[0;36m125 |[0;0m #pragma mark - Binary interface
+
+[#SendableClosureCaptures]: <https://docs.swift.org/compiler/documentation/diagnostics/sendable-closure-captures>
+[275 / 314]
+[277 / 314]
+[280 / 314]
+[283 / 314]
+[285 / 314]
+[287 / 314]
+[289 / 314]
+[291 / 314]
+[292 / 314]
+[296 / 314] OrbitShare-product
+[297 / 314] OrbitShare-product
+/Users/long/.orbit/remote-subagents/35Gc6F0K6AnX4S9qzLsko/tree/src/macos/OrbitKit/Sources/OrbitKit/App/OwnerConfirmation.swift:885:19: [1;33mwarning: [1;39mimmutable value 'report' was never used; consider replacing with '_' or removing it[0;0m [#]8;;https://docs.swift.org/compiler/documentation/diagnostics/no-usage\NoUsage]8;;\]
+ [0;36m883 |[0;0m     /// (`whatTheRunReported`).
+ [0;36m884 |[0;0m     public static func reportHeading(_ report: OwnerConfirmationReport?, time: String?) -> String {
+ [0;36m885 |[0;0m         guard let report, let time else { return whatTheRunReported }
+     [0;36m|[0;0m                   `- [1;33mwarning: [1;39mimmutable value 'report' was never used; consider replacing with '_' or removing it[0;0m [#]8;;https://docs.swift.org/compiler/documentation/diagnostics/no-usage\NoUsage]8;;\]
+ [0;36m886 |[0;0m         return "\(whatTheRunReported) · \(time)"
+ [0;36m887 |[0;0m     }
+
+/Users/long/.orbit/remote-subagents/35Gc6F0K6AnX4S9qzLsko/tree/src/macos/OrbitKit/Sources/OrbitKit/App/OwnerItemCards.swift:2031:45: [1;33mwarning: [1;39mleft side of nil coalescing operator '??' has non-optional type 'String?', so the right side is never used[0;0m
+[0;36m2029 |[0;0m     public static func leaseSilentMinutes(_ row: ProjectOpenItemRow) -> Int? {
+[0;36m2030 |[0;0m         guard let reported = row.lease?.lastReportAt.flatMap(RelativeTime.parse),
+[0;36m2031 |[0;0m               let opened = ([4;39mrow.escalatedAt[0;0m ?? row.waitingSince).flatMap(RelativeTime.parse)
+     [0;36m|[0;0m                                             `- [1;33mwarning: [1;39mleft side of nil coalescing operator '??' has non-optional type 'String?', so the right side is never used[0;0m
+[0;36m2032 |[0;0m         else { return nil }
+[0;36m2033 |[0;0m         return max(1, Int((opened.timeIntervalSince(reported) / 60).rounded(.down)))
+
+/Users/long/.orbit/remote-subagents/35Gc6F0K6AnX4S9qzLsko/tree/src/macos/OrbitKit/Sources/OrbitKit/App/OwnerRequests.swift:527:17: [1;33mwarning: [1;39mstored property 'defaults' of 'Sendable'-conforming struct 'OwnerRequestSnoozes' has non-Sendable type 'UserDefaults'; this is an error in the Swift 6 language mode[0;0m
+[0;36m525 |[0;0m public struct OwnerRequestSnoozes: Sendable {
+[0;36m526 |[0;0m     public static let defaultsKey = "orbit.ownerRequestSnoozes"
+[0;36m527 |[0;0m     private let defaults: UserDefaults
+    [0;36m|[0;0m                 `- [1;33mwarning: [1;39mstored property 'defaults' of 'Sendable'-conforming struct 'OwnerRequestSnoozes' has non-Sendable type 'UserDefaults'; this is an error in the Swift 6 language mode[0;0m
+[0;36m528 |[0;0m 
+[0;36m529 |[0;0m     public init(defaults: UserDefaults = .standard) { self.defaults = defaults }
+
+/Applications/Xcode.app/Contents/Developer/Platforms/MacOSX.platform/Developer/SDKs/MacOSX27.3.sdk/System/Library/Frameworks/Foundation.framework/Headers/NSUserDefaults.h:144:12: [1;39mnote: [1;39mclass 'UserDefaults' does not conform to the 'Sendable' protocol[0;0m
+[0;36m142 |[0;0m /// - An app can modify settings for one of its app extensions.
+[0;36m143 |[0;0m /// - An app can modify settings for an app group to which it belongs.
+[0;36m144 |[0;0m @interface NSUserDefaults : NSObject {
+    [0;36m|[0;0m            `- [1;39mnote: [1;39mclass 'UserDefaults' does not conform to the 'Sendable' protocol[0;0m
+[0;36m145 |[0;0m @private
+[0;36m146 |[0;0m     id _kvo_;
+
+[#NoUsage]: <https://docs.swift.org/compiler/documentation/diagnostics/no-usage>
+[299 / 314] OrbitApp-product
+[300 / 314] OrbitApp-product
+[301 / 314] OrbitApp-product
+[302 / 314] OrbitKit
+[303 / 314] OrbitKit
+/Users/long/.orbit/remote-subagents/35Gc6F0K6AnX4S9qzLsko/tree/src/macos/OrbitApp/Sources/OrbitApp/AppModel.swift:3832:57: [1;33mwarning: [1;39m'weak' ownership of capture 'self' differs from implicitly-captured strong reference in outer scope[0;0m [#]8;;https://docs.swift.org/compiler/documentation/diagnostics/implicit-strong-capture\ImplicitStrongCapture]8;;\]
+[0;36m3821 |[0;0m     func pauseProject(_ row: SessionProjectRow) {
+[0;36m3822 |[0;0m         guard let api else { return }
+[0;36m3823 |[0;0m         Task { @MainActor in
+     [0;36m|[0;0m              |- [1;39mnote: [1;39m'self' implicitly strongly captured here[0;0m
+     [0;36m|[0;0m              `- [1;39mnote: [1;39madd 'self' as a capture list item to silence[0;0m
+[0;36m3824 |[0;0m             do { _ = try await api.pauseProject(row.projectId) }
+[0;36m3825 |[0;0m             catch {
+     [0;36m:[0;0m
+[0;36m3830 |[0;0m             showToast(SessionProjectCopy.pausedTitle, subtitle: row.title,
+[0;36m3831 |[0;0m                       detail: SessionProjectCopy.pausedStill(running: row.runningCount),
+[0;36m3832 |[0;0m                       icon: "pause.fill", undo: { [weak self] in self?.resumeProject(row) })
+     [0;36m|[0;0m                                                         |- [1;33mwarning: [1;39m'weak' ownership of capture 'self' differs from implicitly-captured strong reference in outer scope[0;0m [#]8;;https://docs.swift.org/compiler/documentation/diagnostics/implicit-strong-capture\ImplicitStrongCapture]8;;\]
+     [0;36m|[0;0m                                                         `- [1;39mnote: [1;39mexplicitly assign the capture list item to silence[0;0m
+[0;36m3833 |[0;0m         }
+[0;36m3834 |[0;0m     }
+
+/Users/long/.orbit/remote-subagents/35Gc6F0K6AnX4S9qzLsko/tree/src/macos/OrbitApp/Sources/OrbitApp/AppModel.swift:3979:41: [1;33mwarning: [1;39m'weak' ownership of capture 'self' differs from implicitly-captured strong reference in outer scope[0;0m [#]8;;https://docs.swift.org/compiler/documentation/diagnostics/implicit-strong-capture\ImplicitStrongCapture]8;;\]
+[0;36m3967 |[0;0m             dropIfOpen(id)
+[0;36m3968 |[0;0m         }
+[0;36m3969 |[0;0m         Task { @MainActor in
+     [0;36m|[0;0m              |- [1;39mnote: [1;39m'self' implicitly strongly captured here[0;0m
+     [0;36m|[0;0m              `- [1;39mnote: [1;39madd 'self' as a capture list item to silence[0;0m
+[0;36m3970 |[0;0m             let (done, failed, error) = await settlePicked(ids) { try await api.deleteSession($0) }
+[0;36m3971 |[0;0m             for id in ids { filedSessions.remove(id) }
+     [0;36m:[0;0m
+[0;36m3977 |[0;0m             if !done.isEmpty {
+[0;36m3978 |[0;0m                 showToast("\(Self.sessionCount(done.count)) moved to Trash", tone: .neutral, icon: "trash",
+[0;36m3979 |[0;0m                           undo: { [weak self] in self?.restoreSessions(done, toast: false) })
+     [0;36m|[0;0m                                         |- [1;33mwarning: [1;39m'weak' ownership of capture 'self' differs from implicitly-captured strong reference in outer scope[0;0m [#]8;;https://docs.swift.org/compiler/documentation/diagnostics/implicit-strong-capture\ImplicitStrongCapture]8;;\]
+     [0;36m|[0;0m                                         `- [1;39mnote: [1;39mexplicitly assign the capture list item to silence[0;0m
+[0;36m3980 |[0;0m             }
+[0;36m3981 |[0;0m             await reloadSessionLists()
+
+/Users/long/.orbit/remote-subagents/35Gc6F0K6AnX4S9qzLsko/tree/src/macos/OrbitApp/Sources/OrbitApp/AppModel.swift:4007:41: [1;33mwarning: [1;39m'weak' ownership of capture 'self' differs from implicitly-captured strong reference in outer scope[0;0m [#]8;;https://docs.swift.org/compiler/documentation/diagnostics/implicit-strong-capture\ImplicitStrongCapture]8;;\]
+[0;36m3993 |[0;0m             dropIfOpen(id)
+[0;36m3994 |[0;0m         }
+[0;36m3995 |[0;0m         Task { @MainActor in
+     [0;36m|[0;0m              |- [1;39mnote: [1;39m'self' implicitly strongly captured here[0;0m
+     [0;36m|[0;0m              `- [1;39mnote: [1;39madd 'self' as a capture list item to silence[0;0m
+[0;36m3996 |[0;0m             let (done, failed, error) = await settlePicked(ids) {
+[0;36m3997 |[0;0m                 try await api.completeSession($0, withdrawPendingQuestions: withdrawing.contains($0))
+     [0;36m:[0;0m
+[0;36m4005 |[0;0m             if !done.isEmpty {
+[0;36m4006 |[0;0m                 showToast("\(Self.sessionCount(done.count)) completed",
+[0;36m4007 |[0;0m                           undo: { [weak self] in self?.restoreSessions(done, toast: false) })
+     [0;36m|[0;0m                                         |- [1;33mwarning: [1;39m'weak' ownership of capture 'self' differs from implicitly-captured strong reference in outer scope[0;0m [#]8;;https://docs.swift.org/compiler/documentation/diagnostics/implicit-strong-capture\ImplicitStrongCapture]8;;\]
+     [0;36m|[0;0m                                         `- [1;39mnote: [1;39mexplicitly assign the capture list item to silence[0;0m
+[0;36m4008 |[0;0m             }
+[0;36m4009 |[0;0m             await reloadSessionLists()
+
+/Users/long/.orbit/remote-subagents/35Gc6F0K6AnX4S9qzLsko/tree/src/macos/OrbitApp/Sources/OrbitApp/AppModel.swift:4221:41: [1;33mwarning: [1;39m'weak' ownership of capture 'self' differs from implicitly-captured strong reference in outer scope[0;0m [#]8;;https://docs.swift.org/compiler/documentation/diagnostics/implicit-strong-capture\ImplicitStrongCapture]8;;\]
+[0;36m4209 |[0;0m         guard let api else { return }
+[0;36m4210 |[0;0m         let name = agents?.agent(workspaceID)?.name
+[0;36m4211 |[0;0m         Task { @MainActor in
+     [0;36m|[0;0m              |- [1;39mnote: [1;39m'self' implicitly strongly captured here[0;0m
+     [0;36m|[0;0m              `- [1;39mnote: [1;39madd 'self' as a capture list item to silence[0;0m
+[0;36m4212 |[0;0m             do { _ = try await api.updateAgent(workspaceID, UpdateAgentRequest(enableWorktree: on)) }
+[0;36m4213 |[0;0m             catch {
+     [0;36m:[0;0m
+[0;36m4219 |[0;0m                 showToast(WorktreeBarLogic.worktreeIsolationOff(workspaceName: name),
+[0;36m4220 |[0;0m                           detail: WorktreeBarLogic.worktreeIsolationOffDetail, tone: .neutral,
+[0;36m4221 |[0;0m                           undo: { [weak self] in self?.setWorktreeIsolation(true, inWorkspace: workspaceID) },
+     [0;36m|[0;0m                                         |- [1;33mwarning: [1;39m'weak' ownership of capture 'self' differs from implicitly-captured strong reference in outer scope[0;0m [#]8;;https://docs.swift.org/compiler/documentation/diagnostics/implicit-strong-capture\ImplicitStrongCapture]8;;\]
+     [0;36m|[0;0m                                         `- [1;39mnote: [1;39mexplicitly assign the capture list item to silence[0;0m
+[0;36m4222 |[0;0m                           key: "keep-shared-\(workspaceID)")
+[0;36m4223 |[0;0m             }
+
+/Users/long/.orbit/remote-subagents/35Gc6F0K6AnX4S9qzLsko/tree/src/macos/OrbitApp/Sources/OrbitApp/Platform.swift:1346:27: [1;33mwarning: [1;39mconformance of 'NSEvent' to 'Sendable' is unavailable; this is an error in the Swift 6 language mode[0;0m
+[0;36m1344 |[0;0m             guard window != nil, monitor == nil else { return }
+[0;36m1345 |[0;0m             monitor = NSEvent.addLocalMonitorForEvents(matching: .keyDown) { [weak self] event in
+[0;36m1346 |[0;0m                 MainActor.assumeIsolated {
+     [0;36m|[0;0m                           `- [1;33mwarning: [1;39mconformance of 'NSEvent' to 'Sendable' is unavailable; this is an error in the Swift 6 language mode[0;0m
+[0;36m1347 |[0;0m                     guard let self, let window = self.window else { return event }
+[0;36m1348 |[0;0m                     let handled: Bool
+
+/Applications/Xcode.app/Contents/Developer/Platforms/MacOSX.platform/Developer/SDKs/MacOSX27.3.sdk/System/Library/Frameworks/AppKit.framework/Headers/NSImage.h: 0: [0;36m64 |[0;0m __attribute__((objc_subclassing_restricted))
+ [0;36m65 |[0;0m #endif /* NSIMAGE_UNAVAILABLE_MACCATALYST */
+ [0;36m66 |[0;0m @interface NSImage : NSObject
+[0;36m    +--- [0;0m [0;36m--------------------------------------------------------------[0;0m
+[0;36m    |[0;0m[0;36m1 |[0;0m @_nonSendable(_assumed)
+[0;36m    |[0;0m  [0;36m|[0;0m `- [1;39mnote: [1;39mconformance of 'NSEvent' to 'Sendable' has been explicitly marked unavailable here[0;0m
+[0;36m    +-----[0;0m[0;36m--------------------------------------------------------------[0;0m
+ [0;36m67 |[0;0m 
+ [0;36m68 |[0;0m #pragma mark - Initialization
+
+/Users/long/.orbit/remote-subagents/35Gc6F0K6AnX4S9qzLsko/tree/src/macos/OrbitApp/Sources/OrbitApp/Platform.swift:1507:27: [1;33mwarning: [1;39mconformance of 'NSEvent' to 'Sendable' is unavailable; this is an error in the Swift 6 language mode[0;0m
+[0;36m1505 |[0;0m             guard window != nil, monitor == nil else { return }
+[0;36m1506 |[0;0m             monitor = NSEvent.addLocalMonitorForEvents(matching: .keyDown) { [weak self] event in
+[0;36m1507 |[0;0m                 MainActor.assumeIsolated {
+     [0;36m|[0;0m                           `- [1;33mwarning: [1;39mconformance of 'NSEvent' to 'Sendable' is unavailable; this is an error in the Swift 6 language mode[0;0m
+[0;36m1508 |[0;0m                     guard let self, let window = self.window else { return event }
+[0;36m1509 |[0;0m                     let handled = MacEscapeKeyHandling.handleEscape(
+
+/Applications/Xcode.app/Contents/Developer/Platforms/MacOSX.platform/Developer/SDKs/MacOSX27.3.sdk/System/Library/Frameworks/AppKit.framework/Headers/NSImage.h: 0: [0;36m64 |[0;0m __attribute__((objc_subclassing_restricted))
+ [0;36m65 |[0;0m #endif /* NSIMAGE_UNAVAILABLE_MACCATALYST */
+ [0;36m66 |[0;0m @interface NSImage : NSObject
+[0;36m    +--- [0;0m [0;36m--------------------------------------------------------------[0;0m
+[0;36m    |[0;0m[0;36m1 |[0;0m @_nonSendable(_assumed)
+[0;36m    |[0;0m  [0;36m|[0;0m `- [1;39mnote: [1;39mconformance of 'NSEvent' to 'Sendable' has been explicitly marked unavailable here[0;0m
+[0;36m    +-----[0;0m[0;36m--------------------------------------------------------------[0;0m
+ [0;36m67 |[0;0m 
+ [0;36m68 |[0;0m #pragma mark - Initialization
+
+/Users/long/.orbit/remote-subagents/35Gc6F0K6AnX4S9qzLsko/tree/src/macos/OrbitApp/Sources/OrbitApp/Platform.swift:1814:27: [1;33mwarning: [1;39mconformance of 'NSEvent' to 'Sendable' is unavailable; this is an error in the Swift 6 language mode[0;0m
+[0;36m1812 |[0;0m             guard window != nil, monitor == nil else { return }
+[0;36m1813 |[0;0m             monitor = NSEvent.addLocalMonitorForEvents(matching: .scrollWheel) { [weak self] event in
+[0;36m1814 |[0;0m                 MainActor.assumeIsolated {
+     [0;36m|[0;0m                           `- [1;33mwarning: [1;39mconformance of 'NSEvent' to 'Sendable' is unavailable; this is an error in the Swift 6 language mode[0;0m
+[0;36m1815 |[0;0m                     guard let self, let window = self.window, event.window === window,
+[0;36m1816 |[0;0m                           !self.isHiddenOrHasHiddenAncestor else { return event }
+
+/Applications/Xcode.app/Contents/Developer/Platforms/MacOSX.platform/Developer/SDKs/MacOSX27.3.sdk/System/Library/Frameworks/AppKit.framework/Headers/NSImage.h: 0: [0;36m64 |[0;0m __attribute__((objc_subclassing_restricted))
+ [0;36m65 |[0;0m #endif /* NSIMAGE_UNAVAILABLE_MACCATALYST */
+ [0;36m66 |[0;0m @interface NSImage : NSObject
+[0;36m    +--- [0;0m [0;36m--------------------------------------------------------------[0;0m
+[0;36m    |[0;0m[0;36m1 |[0;0m @_nonSendable(_assumed)
+[0;36m    |[0;0m  [0;36m|[0;0m `- [1;39mnote: [1;39mconformance of 'NSEvent' to 'Sendable' has been explicitly marked unavailable here[0;0m
+[0;36m    +-----[0;0m[0;36m--------------------------------------------------------------[0;0m
+ [0;36m67 |[0;0m 
+ [0;36m68 |[0;0m #pragma mark - Initialization
+
+/Users/long/.orbit/remote-subagents/35Gc6F0K6AnX4S9qzLsko/tree/src/macos/OrbitApp/Sources/OrbitApp/Platform.swift:1991:27: [1;33mwarning: [1;39mconformance of 'NSEvent' to 'Sendable' is unavailable; this is an error in the Swift 6 language mode[0;0m
+[0;36m1989 |[0;0m             guard window != nil, monitor == nil else { return }
+[0;36m1990 |[0;0m             monitor = NSEvent.addLocalMonitorForEvents(matching: .keyDown) { [weak self] event in
+[0;36m1991 |[0;0m                 MainActor.assumeIsolated {
+     [0;36m|[0;0m                           `- [1;33mwarning: [1;39mconformance of 'NSEvent' to 'Sendable' is unavailable; this is an error in the Swift 6 language mode[0;0m
+[0;36m1992 |[0;0m                     guard let self, let window = self.window else { return event }
+[0;36m1993 |[0;0m                     let handled = MacComposerHistoryKeyHandling.handleArrow(
+
+/Applications/Xcode.app/Contents/Developer/Platforms/MacOSX.platform/Developer/SDKs/MacOSX27.3.sdk/System/Library/Frameworks/AppKit.framework/Headers/NSImage.h: 0: [0;36m64 |[0;0m __attribute__((objc_subclassing_restricted))
+ [0;36m65 |[0;0m #endif /* NSIMAGE_UNAVAILABLE_MACCATALYST */
+ [0;36m66 |[0;0m @interface NSImage : NSObject
+[0;36m    +--- [0;0m [0;36m--------------------------------------------------------------[0;0m
+[0;36m    |[0;0m[0;36m1 |[0;0m @_nonSendable(_assumed)
+[0;36m    |[0;0m  [0;36m|[0;0m `- [1;39mnote: [1;39mconformance of 'NSEvent' to 'Sendable' has been explicitly marked unavailable here[0;0m
+[0;36m    +-----[0;0m[0;36m--------------------------------------------------------------[0;0m
+ [0;36m67 |[0;0m 
+ [0;36m68 |[0;0m #pragma mark - Initialization
+
+[#ImplicitStrongCapture]: <https://docs.swift.org/compiler/documentation/diagnostics/implicit-strong-capture>
+[304 / 314] OrbitKit
+[305 / 314] OrbitApp-product
+[305 / 314] OrbitKit
+/Users/long/.orbit/remote-subagents/35Gc6F0K6AnX4S9qzLsko/tree/src/macos/OrbitApp/Sources/OrbitApp/ScheduledModel.swift:368:44: [1;33mwarning: [1;39mtrailing closure in this context is confusable with the body of the statement; pass as a parenthesized argument to silence this warning[0;0m
+[0;36m366 |[0;0m     func loadChange(_ id: String) async {
+[0;36m367 |[0;0m         let api = api
+[0;36m368 |[0;0m         guard let answer = try? await Task { try await api.scheduleChangeConversation(id) }.value else { return }
+    [0;36m|[0;0m                                            `- [1;33mwarning: [1;39mtrailing closure in this context is confusable with the body of the statement; pass as a parenthesized argument to silence this warning[0;0m
+[0;36m369 |[0;0m         if changes[id] != answer { changes[id] = answer }
+[0;36m370 |[0;0m     }
+[306 / 314] OrbitApp-product
+[307 / 314] OrbitApp-product
+[308 / 314] OrbitShare-product
+[309 / 314] OrbitShare-product
+[310 / 314] OrbitApp-product
+/Users/long/.orbit/remote-subagents/35Gc6F0K6AnX4S9qzLsko/tree/src/macos/OrbitApp/Sources/OrbitApp/Views/ProjectsView.swift:530:111: [1;33mwarning: [1;39mbackward matching of the unlabeled trailing closure is deprecated; label the argument with 'onChange' to suppress this warning[0;0m [#]8;;https://docs.swift.org/compiler/documentation/diagnostics/trailing-closure-matching\TrailingClosureMatching]8;;\]
+ [0;36m528 |[0;0m         .sheet(isPresented: $sharing) {
+ [0;36m529 |[0;0m             if let baseURL = model.baseURL {
+ [0;36m530 |[0;0m                 ShareSheet(kind: .project, rootID: projectID, baseURL: baseURL, tokenStore: model.tokenStore) {
+     [0;36m|[0;0m                                                                                                               `- [1;33mwarning: [1;39mbackward matching of the unlabeled trailing closure is deprecated; label the argument with 'onChange' to suppress this warning[0;0m [#]8;;https://docs.swift.org/compiler/documentation/diagnostics/trailing-closure-matching\TrailingClosureMatching]8;;\]
+ [0;36m531 |[0;0m                     shareRead = $0
+ [0;36m532 |[0;0m                 }
+
+/Users/long/.orbit/remote-subagents/35Gc6F0K6AnX4S9qzLsko/tree/src/macos/OrbitApp/Sources/OrbitApp/Views/ShareSheet.swift:40:5: [1;39mnote: [1;39m'init(kind:rootID:baseURL:tokenStore:guests:onAccessChange:onChange:)' declared here[0;0m
+ [0;36m38 |[0;0m     @FocusState private var emailFocused: Bool
+ [0;36m39 |[0;0m 
+ [0;36m40 |[0;0m     init(kind: ShareRootKind, rootID: String, baseURL: URL, tokenStore: TokenStore,
+    [0;36m|[0;0m     `- [1;39mnote: [1;39m'init(kind:rootID:baseURL:tokenStore:guests:onAccessChange:onChange:)' declared here[0;0m
+ [0;36m41 |[0;0m          guests: SessionGuestContext? = nil,
+ [0;36m42 |[0;0m          onAccessChange: @escaping () -> Void = {},
+
+[#TrailingClosureMatching]: <https://docs.swift.org/compiler/documentation/diagnostics/trailing-closure-matching>
+/Users/long/.orbit/remote-subagents/35Gc6F0K6AnX4S9qzLsko/tree/src/macos/OrbitApp/Sources/OrbitApp/Views/WikiContentsColumn.swift:64:111: [1;33mwarning: [1;39mbackward matching of the unlabeled trailing closure is deprecated; label the argument with 'onChange' to suppress this warning[0;0m [#]8;;https://docs.swift.org/compiler/documentation/diagnostics/trailing-closure-matching\TrailingClosureMatching]8;;\]
+ [0;36m62 |[0;0m             .sheet(isPresented: $sharing) {
+ [0;36m63 |[0;0m                 if let baseURL = model.baseURL, let space = wiki.currentSpace {
+ [0;36m64 |[0;0m                     ShareSheet(kind: .wiki, rootID: space.id, baseURL: baseURL, tokenStore: model.tokenStore) {
+    [0;36m|[0;0m                                                                                                               `- [1;33mwarning: [1;39mbackward matching of the unlabeled trailing closure is deprecated; label the argument with 'onChange' to suppress this warning[0;0m [#]8;;https://docs.swift.org/compiler/documentation/diagnostics/trailing-closure-matching\TrailingClosureMatching]8;;\]
+ [0;36m65 |[0;0m                         shareRead = $0
+ [0;36m66 |[0;0m                     }
+
+/Users/long/.orbit/remote-subagents/35Gc6F0K6AnX4S9qzLsko/tree/src/macos/OrbitApp/Sources/OrbitApp/Views/ShareSheet.swift:40:5: [1;39mnote: [1;39m'init(kind:rootID:baseURL:tokenStore:guests:onAccessChange:onChange:)' declared here[0;0m
+ [0;36m38 |[0;0m     @FocusState private var emailFocused: Bool
+ [0;36m39 |[0;0m 
+ [0;36m40 |[0;0m     init(kind: ShareRootKind, rootID: String, baseURL: URL, tokenStore: TokenStore,
+    [0;36m|[0;0m     `- [1;39mnote: [1;39m'init(kind:rootID:baseURL:tokenStore:guests:onAccessChange:onChange:)' declared here[0;0m
+ [0;36m41 |[0;0m          guests: SessionGuestContext? = nil,
+ [0;36m42 |[0;0m          onAccessChange: @escaping () -> Void = {},
+
+/Users/long/.orbit/remote-subagents/35Gc6F0K6AnX4S9qzLsko/tree/src/macos/OrbitApp/Sources/OrbitApp/Views/WikiScreens.swift:70:111: [1;33mwarning: [1;39mbackward matching of the unlabeled trailing closure is deprecated; label the argument with 'onChange' to suppress this warning[0;0m [#]8;;https://docs.swift.org/compiler/documentation/diagnostics/trailing-closure-matching\TrailingClosureMatching]8;;\]
+  [0;36m68 |[0;0m             .sheet(isPresented: $sharing) {
+  [0;36m69 |[0;0m                 if let baseURL = model.baseURL, let space = wiki.currentSpace {
+  [0;36m70 |[0;0m                     ShareSheet(kind: .wiki, rootID: space.id, baseURL: baseURL, tokenStore: model.tokenStore) {
+     [0;36m|[0;0m                                                                                                               `- [1;33mwarning: [1;39mbackward matching of the unlabeled trailing closure is deprecated; label the argument with 'onChange' to suppress this warning[0;0m [#]8;;https://docs.swift.org/compiler/documentation/diagnostics/trailing-closure-matching\TrailingClosureMatching]8;;\]
+  [0;36m71 |[0;0m                         shareRead = $0
+  [0;36m72 |[0;0m                     }
+
+/Users/long/.orbit/remote-subagents/35Gc6F0K6AnX4S9qzLsko/tree/src/macos/OrbitApp/Sources/OrbitApp/Views/ShareSheet.swift:40:5: [1;39mnote: [1;39m'init(kind:rootID:baseURL:tokenStore:guests:onAccessChange:onChange:)' declared here[0;0m
+ [0;36m38 |[0;0m     @FocusState private var emailFocused: Bool
+ [0;36m39 |[0;0m 
+ [0;36m40 |[0;0m     init(kind: ShareRootKind, rootID: String, baseURL: URL, tokenStore: TokenStore,
+    [0;36m|[0;0m     `- [1;39mnote: [1;39m'init(kind:rootID:baseURL:tokenStore:guests:onAccessChange:onChange:)' declared here[0;0m
+ [0;36m41 |[0;0m          guests: SessionGuestContext? = nil,
+ [0;36m42 |[0;0m          onAccessChange: @escaping () -> Void = {},
+
+[#TrailingClosureMatching]: <https://docs.swift.org/compiler/documentation/diagnostics/trailing-closure-matching>
+/Users/long/.orbit/remote-subagents/35Gc6F0K6AnX4S9qzLsko/tree/src/macos/OrbitApp/Sources/OrbitApp/Views/OrbitMenu.swift:1335:22: [1;33mwarning: [1;39m'let' pattern has no effect; sub-pattern didn't bind any variables[0;0m
+[0;36m1333 |[0;0m             ForEach(state.entries) { entry in
+[0;36m1334 |[0;0m                 switch entry {
+[0;36m1335 |[0;0m                 case let [4;39m.divider(_)[0;0m:
+     [0;36m|[0;0m                      `- [1;33mwarning: [1;39m'let' pattern has no effect; sub-pattern didn't bind any variables[0;0m
+[0;36m1336 |[0;0m                     Rectangle()
+[0;36m1337 |[0;0m                         .fill(OrbitTokens.Menu.separator)
+/Users/long/.orbit/remote-subagents/35Gc6F0K6AnX4S9qzLsko/tree/src/macos/OrbitApp/Sources/OrbitApp/Views/TasksView.swift:1417:105: [1;33mwarning: [1;39mbackward matching of the unlabeled trailing closure is deprecated; label the argument with 'onChange' to suppress this warning[0;0m [#]8;;https://docs.swift.org/compiler/documentation/diagnostics/trailing-closure-matching\TrailingClosureMatching]8;;\]
+[0;36m1415 |[0;0m         .sheet(isPresented: $sharing) {
+[0;36m1416 |[0;0m             if let baseURL = model.baseURL {
+[0;36m1417 |[0;0m                 ShareSheet(kind: .task, rootID: taskID, baseURL: baseURL, tokenStore: model.tokenStore) {
+     [0;36m|[0;0m                                                                                                         `- [1;33mwarning: [1;39mbackward matching of the unlabeled trailing closure is deprecated; label the argument with 'onChange' to suppress this warning[0;0m [#]8;;https://docs.swift.org/compiler/documentation/diagnostics/trailing-closure-matching\TrailingClosureMatching]8;;\]
+[0;36m1418 |[0;0m                     shareRead = $0
+[0;36m1419 |[0;0m                 }
+
+/Users/long/.orbit/remote-subagents/35Gc6F0K6AnX4S9qzLsko/tree/src/macos/OrbitApp/Sources/OrbitApp/Views/ShareSheet.swift:40:5: [1;39mnote: [1;39m'init(kind:rootID:baseURL:tokenStore:guests:onAccessChange:onChange:)' declared here[0;0m
+ [0;36m38 |[0;0m     @FocusState private var emailFocused: Bool
+ [0;36m39 |[0;0m 
+ [0;36m40 |[0;0m     init(kind: ShareRootKind, rootID: String, baseURL: URL, tokenStore: TokenStore,
+    [0;36m|[0;0m     `- [1;39mnote: [1;39m'init(kind:rootID:baseURL:tokenStore:guests:onAccessChange:onChange:)' declared here[0;0m
+ [0;36m41 |[0;0m          guests: SessionGuestContext? = nil,
+ [0;36m42 |[0;0m          onAccessChange: @escaping () -> Void = {},
+
+[#TrailingClosureMatching]: <https://docs.swift.org/compiler/documentation/diagnostics/trailing-closure-matching>
+[312 / 314] OrbitApp-product
+[313 / 314] OrbitApp-product
+Build complete! (137.99 sec)
