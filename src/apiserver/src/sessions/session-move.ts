@@ -119,13 +119,10 @@ export function sessionMoveVerdict(s: SessionMoveFacts): SessionMoveVerdict {
   if (s.taskId) return refuse(MOVE_REFUSAL.TASK);
   if (s.importSourceCwd != null) return refuse(MOVE_REFUSAL.IMPORTING);
   if (s.runtime === null) return refuse(MOVE_REFUSAL.ENGINE_UNKNOWN);
-  // How their conversations would carry over has not been verified. agy's lives in a per-session
-  // gemini directory on the runner (docs/antigravity-runtime-contract.md §3.1), and a resume from
-  // any other directory silently starts a new conversation (§4.3). Cursor CLI's loading a session in
-  // another directory is unverified too (docs/cursor-runtime-contract.md §17.1).
+  // How their conversations would carry over has not been verified. Cursor CLI's loading a session in
+  // another directory is unverified (docs/cursor-runtime-contract.md §17.1).
   if (
     s.runtime === AgentProvider.OPENCODE ||
-    s.runtime === AgentProvider.ANTIGRAVITY ||
     s.runtime === AgentProvider.DSH ||
     s.runtime === AgentProvider.CURSOR
   ) {

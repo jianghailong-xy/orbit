@@ -191,6 +191,17 @@ test('a Grok session can leave its workspace when idle or released, and is hande
   assert.equal(moveTargetRefusal(moved, moveTarget([SESSION_MOVE_V1, 'session-handoff/v1'])), null);
 });
 
+test('an Antigravity session can leave its workspace when idle or released, and is handed over wherever it goes', () => {
+  const agy = { runtime: AgentProvider.ANTIGRAVITY };
+  assert.deepEqual(sessionMoveVerdict(idleFacts(agy)), { reason: null, needsEnd: true });
+  assert.deepEqual(sessionMoveVerdict(idleFacts({ ...agy, finishedAt: new Date() })), { reason: null, needsEnd: false });
+  assert.equal(sessionMoveVerdict(idleFacts({ ...agy, turnState: 'IN_FLIGHT' })).reason, MOVE_REFUSAL.STOP);
+  const moved = { ...agy, assignedRunnerId: 'destination' };
+  assert.equal(moveIsHandoff(AgentProvider.ANTIGRAVITY, true), true);
+  assert.equal(moveTargetRefusal(moved, moveTarget([SESSION_MOVE_V1])), 'Update Mac mini to move sessions here');
+  assert.equal(moveTargetRefusal(moved, moveTarget([SESSION_MOVE_V1, 'session-handoff/v1'])), null);
+});
+
 test('Codex moves to another runner by handoff, and keeps its thread on its own', () => {
   const update = 'Update Mac mini to move sessions here';
   // Its thread stays in the old machine's account directory: another runner hands the conversation over, so it needs

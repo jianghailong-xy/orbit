@@ -15,6 +15,7 @@ import (
 	"os/exec"
 	"path/filepath"
 	"reflect"
+	"strconv"
 	"strings"
 	"sync"
 	"testing"
@@ -813,6 +814,7 @@ type agyACPHarness struct {
 	mu        sync.Mutex
 	events    []agyACPTestEvent
 	decisions map[string]ApprovalDecisionResponse
+	stored    []StoredEvent
 	nextAppID int
 }
 
@@ -854,6 +856,18 @@ func newAgyACPHarness(t *testing.T, geminiHandler http.HandlerFunc) *agyACPHarne
 				_, _ = w.Write([]byte(`{}`))
 			case <-r.Context().Done():
 			}
+		case strings.HasSuffix(r.URL.Path, "/events"):
+			after, _ := strconv.Atoi(r.URL.Query().Get("after"))
+			h.mu.Lock()
+			page := StoredEventsResponse{Events: []StoredEvent{}}
+			for _, e := range h.stored {
+				if e.Seq > after {
+					page.Events = append(page.Events, e)
+				}
+			}
+			h.mu.Unlock()
+			w.Header().Set("Content-Type", "application/json")
+			_ = json.NewEncoder(w).Encode(page)
 		case strings.HasSuffix(r.URL.Path, "/approvals") && r.Method == http.MethodPost:
 			var body map[string]interface{}
 			_ = json.NewDecoder(r.Body).Decode(&body)
@@ -2119,5 +2133,548 @@ func TestAntigravityACPModeRefusalCarriesTheTurnOn(t *testing.T) {
 				t.Fatalf("usage %+v, want both prompts' (40 in, 7 out)", req.Usage)
 			}
 		})
+	}
+}
+
+func TestAntigravityACPSeededOpenStartsFreshIgnoringRuntimeSessionID(t *testing.T) {
+	t.Setenv("ORBIT_HOME", t.TempDir())
+	var mu sync.Mutex
+	var methods []string
+	var resumeID string
+	var nextNew string
+	var failResume bool
+	client, _ := newMockAgyACPClient(t, func(msg agyACPRPCMessage) (interface{}, *agyACPRPCError) {
+		mu.Lock()
+		defer mu.Unlock()
+		methods = append(methods, msg.Method)
+		switch msg.Method {
+		case "session/resume":
+			var params map[string]interface{}
+			_ = json.Unmarshal(msg.Params, &params)
+			resumeID = firstString(params, "sessionId")
+			if failResume {
+				return nil, &agyACPRPCError{Code: agyACPNotFoundErr, Message: "session not found"}
+			}
+			return map[string]interface{}{"sessionId": resumeID}, nil
+		case "session/new":
+			return map[string]interface{}{"sessionId": nextNew}, nil
+		default:
+			return map[string]interface{}{}, nil
+		}
+	})
+
+	var events []agyACPTestEvent
+	emit := func(kind string, payload map[string]interface{}) {
+		events = append(events, agyACPTestEvent{kind: kind, payload: payload})
+	}
+	job := &ClaimedSession{
+		SessionID:        "s-agy-open",
+		Provider:         providerAntigravity,
+		RuntimeSessionID: "old-conv-99",
+		SeedFromRecord:   &SessionHandoffSeed{Workspace: "old-ws", Branch: "orbit/ledger"},
+	}
+	d := &agyACPDriver{
+		ctx:        context.Background(),
+		job:        job,
+		execDir:    t.TempDir(),
+		scratchDir: t.TempDir(),
+		emit:       emit,
+	}
+
+	// 1. Seeded claim opens a brand-new conversation without attempting session/resume or emitting lost notice.
+	nextNew = "new-conv-1"
+	got, err := d.openSession(context.Background(), client, false)
+	if err != nil || got != "new-conv-1" {
+		t.Fatalf("seeded openSession = (%q, %v), want (new-conv-1, nil)", got, err)
+	}
+	if !reflect.DeepEqual(methods, []string{"session/new"}) {
+		t.Fatalf("seeded methods = %v, want [session/new]", methods)
+	}
+	if job.RuntimeSessionID != "new-conv-1" {
+		t.Fatalf("job.RuntimeSessionID = %q, want new-conv-1", job.RuntimeSessionID)
+	}
+	sawInit := false
+	for _, ev := range events {
+		if ev.payload["noticeKind"] == "antigravity-conversation-lost" {
+			t.Fatalf("seeded openSession emitted lost notice: %+v", ev)
+		}
+		if ev.kind == evSystem && ev.payload["subtype"] == "init" && ev.payload["sessionId"] == "new-conv-1" {
+			sawInit = true
+		}
+	}
+	if !sawInit {
+		t.Fatalf("seeded openSession did not emit init for new-conv-1: %+v", events)
+	}
+
+	// 2. After delivery clears SeedFromRecord, a respawn resumes the newly seeded conversation.
+	job.SeedFromRecord = nil
+	methods = nil
+	events = nil
+	got, err = d.openSession(context.Background(), client, false)
+	if err != nil || got != "new-conv-1" {
+		t.Fatalf("post-delivery openSession = (%q, %v), want (new-conv-1, nil)", got, err)
+	}
+	if !reflect.DeepEqual(methods, []string{"session/resume"}) || resumeID != "new-conv-1" {
+		t.Fatalf("post-delivery methods=%v resumeID=%q, want [session/resume] new-conv-1", methods, resumeID)
+	}
+
+	// 3. Without SeedFromRecord, a missing conversation still tries session/resume, emits the lost notice, and falls back.
+	job.RuntimeSessionID = "missing-conv"
+	methods = nil
+	events = nil
+	failResume = true
+	nextNew = "fresh-2"
+	got, err = d.openSession(context.Background(), client, false)
+	if err != nil || got != "fresh-2" {
+		t.Fatalf("missing-conv openSession = (%q, %v), want (fresh-2, nil)", got, err)
+	}
+	if !reflect.DeepEqual(methods, []string{"session/resume", "session/new"}) || resumeID != "missing-conv" {
+		t.Fatalf("missing-conv methods=%v resumeID=%q, want [session/resume session/new] missing-conv", methods, resumeID)
+	}
+	sawLost := false
+	for _, ev := range events {
+		if ev.payload["noticeKind"] == "antigravity-conversation-lost" {
+			sawLost = true
+		}
+	}
+	if !sawLost {
+		t.Fatalf("missing-conv openSession did not emit antigravity-conversation-lost: %+v", events)
+	}
+}
+
+func newTestAgySeedEventsServer(t *testing.T, sessionID string, stored []StoredEvent) *Transport {
+	t.Helper()
+	srv := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		w.Header().Set("content-type", "application/json")
+		if strings.HasSuffix(r.URL.Path, "/sessions/"+sessionID+"/events") {
+			after, _ := strconv.Atoi(r.URL.Query().Get("after"))
+			page := StoredEventsResponse{Events: []StoredEvent{}}
+			for _, e := range stored {
+				if e.Seq > after {
+					page.Events = append(page.Events, e)
+				}
+			}
+			_ = json.NewEncoder(w).Encode(page)
+			return
+		}
+		_, _ = w.Write([]byte(`{}`))
+	}))
+	t.Cleanup(srv.Close)
+	return NewTransport(srv.URL, "runner-token")
+}
+
+func readNextAgyPromptText(t *testing.T, seen <-chan agyACPRPCMessage) string {
+	t.Helper()
+	select {
+	case msg := <-seen:
+		if msg.Method != "session/prompt" {
+			t.Fatalf("sent %s, want session/prompt", msg.Method)
+		}
+		var params map[string]interface{}
+		if err := json.Unmarshal(msg.Params, &params); err != nil {
+			t.Fatal(err)
+		}
+		blocks, _ := params["prompt"].([]interface{})
+		if len(blocks) == 0 {
+			t.Fatalf("prompt has no blocks: %s", msg.Params)
+		}
+		return firstString(mapValue(blocks[0]), "text")
+	case <-time.After(2 * time.Second):
+		t.Fatal("no session/prompt was sent")
+		return ""
+	}
+}
+
+func TestAntigravityACPSeededTurnPrependsHandoffAndConsumesOnSuccess(t *testing.T) {
+	stored := []StoredEvent{
+		ev(1, evUser, map[string]interface{}{"text": "the launch code word is cobalt-77"}),
+		ev(2, evToolUse, map[string]interface{}{"id": "call-1", "name": "Bash", "input": map[string]interface{}{"command": "go test ./ledger/..."}}),
+		ev(3, evToolResult, map[string]interface{}{"toolUseId": "call-1", "content": "TOOL-OUTPUT ok orbit/ledger"}),
+		ev(4, evAssistant, map[string]interface{}{"text": "Noted: cobalt-77."}),
+		ev(5, evUser, map[string]interface{}{"text": "AFTER-THE-CLAIM"}),
+	}
+	seed := &SessionHandoffSeed{Workspace: "ws-origin", Branch: "orbit/ledger"}
+	job := &ClaimedSession{
+		SessionID:        "01950000-0000-7000-8000-000000000101",
+		Provider:         providerAntigravity,
+		Agent:            AgentExecConfig{Provider: providerAntigravity, PermissionMode: "default"},
+		RuntimeSessionID: "agy-new-1",
+		MaxSeq:           4,
+		SeedFromRecord:   seed,
+	}
+	msgs, _, _ := replayMessagesFromEvents(stored[:4])
+	wantHandoff, _ := renderSessionHandoff(msgs, seed, sessionHandoffBudget(modelContextWindow(providerAntigravity, "")), func([]replayMessage) string {
+		t.Fatal("a record that fits was summarized")
+		return ""
+	})
+
+	tr := newTestAgySeedEventsServer(t, job.SessionID, stored)
+	client, seen := newMockAgyACPClient(t, nil)
+	var events []agyACPTestEvent
+	var completed []TurnCompleteRequest
+	emit := func(kind string, payload map[string]interface{}) {
+		events = append(events, agyACPTestEvent{kind: kind, payload: payload})
+	}
+	d := &agyACPDriver{
+		ctx:       context.Background(),
+		t:         tr,
+		job:       job,
+		client:    client,
+		sessionID: "agy-new-1",
+		emit:      emit,
+		emitFor:   func(_, kind string, payload map[string]interface{}) { emit(kind, payload) },
+		setTurn:   func(string) {},
+		completeTurn: func(req TurnCompleteRequest, _ ...context.Context) error {
+			completed = append(completed, req)
+			return nil
+		},
+	}
+	d.handoff = newSessionHandoff(context.Background(), tr, job, emit)
+
+	d.startTurn(&RunInboxResponse{Kind: "message", TurnID: "t1", Content: "What is the launch code word?"}, nil)
+	prompt1 := readNextAgyPromptText(t, seen)
+	if !strings.HasPrefix(prompt1, wantHandoff+"\n\n") || !strings.HasSuffix(prompt1, "What is the launch code word?") {
+		t.Fatalf("first prompt =\n%s\nwant prefix:\n%s", prompt1, wantHandoff)
+	}
+	for _, want := range []string{`moved here from the workspace "ws-origin"`, "user: the launch code word is cobalt-77", handoffTrace(t, "go test ./ledger/..."), "assistant: Noted: cobalt-77."} {
+		if !strings.Contains(prompt1, want) {
+			t.Errorf("first prompt missing %q", want)
+		}
+	}
+	if strings.Contains(prompt1, "AFTER-THE-CLAIM") || strings.Contains(prompt1, "TOOL-OUTPUT") {
+		t.Errorf("first prompt carried excluded content:\n%s", prompt1)
+	}
+	if job.SeedFromRecord == nil {
+		t.Fatal("SeedFromRecord was cleared before turn 1 settled")
+	}
+
+	d.handlePromptSettled(agyACPPromptSettled{reqID: d.turn.ownerReqID, result: json.RawMessage(`{"stopReason":"end_turn"}`)})
+	if job.SeedFromRecord != nil {
+		t.Fatal("SeedFromRecord was not cleared after turn 1 succeeded")
+	}
+
+	d.startTurn(&RunInboxResponse{Kind: "message", TurnID: "t2", Content: "Thanks."}, nil)
+	prompt2 := readNextAgyPromptText(t, seen)
+	if prompt2 != "Thanks." {
+		t.Fatalf("second prompt = %q, want %q", prompt2, "Thanks.")
+	}
+	d.handlePromptSettled(agyACPPromptSettled{reqID: d.turn.ownerReqID, result: json.RawMessage(`{"stopReason":"end_turn"}`)})
+
+	var users []string
+	var handoffIdx, turnEndIdx = -1, -1
+	var handoffs []map[string]interface{}
+	for i, ev := range events {
+		switch {
+		case ev.kind == evUser:
+			users = append(users, firstString(ev.payload, "text"))
+		case ev.kind == evSystem && ev.payload["subtype"] == sessionHandoffSubtype:
+			handoffs = append(handoffs, ev.payload)
+			if handoffIdx < 0 {
+				handoffIdx = i
+			}
+		case ev.kind == evTurnEnd && turnEndIdx < 0:
+			turnEndIdx = i
+		}
+	}
+	if !reflect.DeepEqual(users, []string{"What is the launch code word?", "Thanks."}) {
+		t.Fatalf("client user events = %q, want plain prompts only", users)
+	}
+	wantEvents := []map[string]interface{}{{"subtype": sessionHandoffSubtype, "sessionId": "agy-new-1", "messages": len(msgs), "summarized": 0}}
+	if !reflect.DeepEqual(handoffs, wantEvents) {
+		t.Fatalf("session_handoff events = %+v, want %+v", handoffs, wantEvents)
+	}
+	if handoffIdx < 0 || turnEndIdx < 0 || handoffIdx > turnEndIdx {
+		t.Fatalf("expected session_handoff (%d) before first turn_end (%d)", handoffIdx, turnEndIdx)
+	}
+	if len(completed) != 2 || completed[0].Status != stSucceeded || completed[1].Status != stSucceeded {
+		t.Fatalf("completions = %+v, want 2 succeeded turns", completed)
+	}
+}
+
+func TestAntigravityACPSeededTurnReleasesHandoffOnFailureAndRetries(t *testing.T) {
+	stored := []StoredEvent{
+		ev(1, evUser, map[string]interface{}{"text": "the secret word is spruce-55"}),
+		ev(2, evAssistant, map[string]interface{}{"text": "Noted."}),
+	}
+	newDriver := func(t *testing.T, mode string) (*agyACPDriver, *ClaimedSession, <-chan agyACPRPCMessage, *[]agyACPTestEvent, *[]TurnCompleteRequest) {
+		t.Helper()
+		job := &ClaimedSession{
+			SessionID:        "01950000-0000-7000-8000-000000000102",
+			Provider:         providerAntigravity,
+			Agent:            AgentExecConfig{Provider: providerAntigravity, PermissionMode: mode},
+			RuntimeSessionID: "agy-retry-1",
+			MaxSeq:           2,
+			SeedFromRecord:   &SessionHandoffSeed{Workspace: "ws-origin"},
+		}
+		tr := newTestAgySeedEventsServer(t, job.SessionID, stored)
+		client, seen := newMockAgyACPClient(t, nil)
+		var events []agyACPTestEvent
+		var completed []TurnCompleteRequest
+		emit := func(kind string, payload map[string]interface{}) {
+			events = append(events, agyACPTestEvent{kind: kind, payload: payload})
+		}
+		d := &agyACPDriver{
+			ctx:       context.Background(),
+			t:         tr,
+			job:       job,
+			client:    client,
+			sessionID: "agy-retry-1",
+			emit:      emit,
+			emitFor:   func(_, kind string, payload map[string]interface{}) { emit(kind, payload) },
+			setTurn:   func(string) {},
+			completeTurn: func(req TurnCompleteRequest, _ ...context.Context) error {
+				completed = append(completed, req)
+				return nil
+			},
+		}
+		d.handoff = newSessionHandoff(context.Background(), tr, job, emit)
+		return d, job, seen, &events, &completed
+	}
+	handoffCount := func(events []agyACPTestEvent) int {
+		n := 0
+		for _, ev := range events {
+			if ev.kind == evSystem && ev.payload["subtype"] == sessionHandoffSubtype {
+				n++
+			}
+		}
+		return n
+	}
+
+	for _, kind := range []string{"rpc error", "inline quota error", "interrupted", "startPrompt error"} {
+		t.Run(kind, func(t *testing.T) {
+			d, job, seen, events, _ := newDriver(t, "default")
+			if kind == "startPrompt error" {
+				d.client.failAllPending(errors.New("pipe broken"))
+				d.startTurn(&RunInboxResponse{Kind: "message", TurnID: "t1", Content: "First try"}, nil)
+				if job.SeedFromRecord == nil || handoffCount(*events) != 0 {
+					t.Fatalf("startPrompt error consumed handoff: seed=%v events=%+v", job.SeedFromRecord, *events)
+				}
+				client2, seen2 := newMockAgyACPClient(t, nil)
+				d.client = client2
+				seen = seen2
+			} else {
+				d.startTurn(&RunInboxResponse{Kind: "message", TurnID: "t1", Content: "First try"}, nil)
+				p1 := readNextAgyPromptText(t, seen)
+				if !strings.Contains(p1, "spruce-55") {
+					t.Fatalf("turn 1 prompt missing handoff: %q", p1)
+				}
+				switch kind {
+				case "rpc error":
+					d.handlePromptSettled(agyACPPromptSettled{reqID: d.turn.ownerReqID, err: errors.New("upstream failed")})
+				case "inline quota error":
+					d.handleUpdate(map[string]interface{}{"update": map[string]interface{}{
+						"sessionUpdate": "agent_message_chunk",
+						"content":       map[string]interface{}{"type": "text", "text": "⚠ Individual quota reached. Resets in 10m."},
+					}})
+					d.handlePromptSettled(agyACPPromptSettled{reqID: d.turn.ownerReqID, result: json.RawMessage(`{"stopReason":"end_turn"}`)})
+				case "interrupted":
+					d.turn.interrupted = true
+					d.handlePromptSettled(agyACPPromptSettled{reqID: d.turn.ownerReqID, result: json.RawMessage(`{"stopReason":"cancelled"}`)})
+				}
+				if job.SeedFromRecord == nil || handoffCount(*events) != 0 {
+					t.Fatalf("%s consumed handoff: seed=%v handoffs=%d", kind, job.SeedFromRecord, handoffCount(*events))
+				}
+			}
+
+			// Retry succeeds and carries the handoff once.
+			d.startTurn(&RunInboxResponse{Kind: "message", TurnID: "t2", Content: "Second try"}, nil)
+			p2 := readNextAgyPromptText(t, seen)
+			if !strings.Contains(p2, "spruce-55") || !strings.HasSuffix(p2, "Second try") {
+				t.Fatalf("retry prompt missing handoff: %q", p2)
+			}
+			d.handlePromptSettled(agyACPPromptSettled{reqID: d.turn.ownerReqID, result: json.RawMessage(`{"stopReason":"end_turn"}`)})
+			if job.SeedFromRecord != nil || handoffCount(*events) != 1 {
+				t.Fatalf("retry did not consume handoff once: seed=%v handoffs=%d", job.SeedFromRecord, handoffCount(*events))
+			}
+
+			// Third turn sends plain words alone.
+			d.startTurn(&RunInboxResponse{Kind: "message", TurnID: "t3", Content: "Third try"}, nil)
+			if p3 := readNextAgyPromptText(t, seen); p3 != "Third try" {
+				t.Fatalf("third prompt = %q, want plain text", p3)
+			}
+		})
+	}
+
+	t.Run("mid-turn steer handoff consumes seed once", func(t *testing.T) {
+		d, job, seen, events, _ := newDriver(t, "default")
+		d.startTurn(&RunInboxResponse{Kind: "message", TurnID: "t1", Content: "First"}, nil)
+		p1 := readNextAgyPromptText(t, seen)
+		if !strings.Contains(p1, "spruce-55") {
+			t.Fatalf("turn 1 prompt missing handoff: %q", p1)
+		}
+		steerDone := make(chan struct{})
+		d.handleSteerSubmit(agyACPSteerSubmit{
+			resp:       &RunInboxResponse{Kind: "steer", TurnID: "s1", TargetTurnID: "t1", Content: "Steer now"},
+			promptText: "Steer now",
+			done:       steerDone,
+		})
+		_ = readNextAgyPromptText(t, seen)
+		prevReqID := d.turn.pendingSteer.prevReqID
+		d.handlePromptSettled(agyACPPromptSettled{reqID: prevReqID, result: json.RawMessage(`{"stopReason":"end_turn"}`)})
+		if job.SeedFromRecord != nil || handoffCount(*events) != 1 {
+			t.Fatalf("steer handoff did not consume seed once: seed=%v handoffs=%d", job.SeedFromRecord, handoffCount(*events))
+		}
+		d.handlePromptSettled(agyACPPromptSettled{reqID: d.turn.ownerReqID, result: json.RawMessage(`{"stopReason":"end_turn"}`)})
+		if handoffCount(*events) != 1 {
+			t.Fatalf("steer completion emitted duplicate session_handoff: %d", handoffCount(*events))
+		}
+	})
+
+	t.Run("plan refusal carry-on consumes seed once", func(t *testing.T) {
+		d, job, seen, events, completed := newDriver(t, "plan")
+		d.startTurn(&RunInboxResponse{Kind: "message", TurnID: "t1", Content: "Run something"}, nil)
+		p1 := readNextAgyPromptText(t, seen)
+		if !strings.Contains(p1, "spruce-55") || !strings.HasSuffix(p1, "Run something") {
+			t.Fatalf("plan turn 1 prompt missing handoff: %q", p1)
+		}
+		d.handlePermissionRequest(agyACPPermReq{
+			id: 1,
+			params: map[string]interface{}{
+				"toolCall": map[string]interface{}{
+					"toolCallId": "tc-1",
+					"name":       "run_command",
+					"rawInput":   map[string]interface{}{"CommandLine": "echo hi"},
+				},
+				"options": []interface{}{
+					map[string]interface{}{"optionId": "allow-1", "kind": "allow_once"},
+					map[string]interface{}{"optionId": "deny-1", "kind": "reject_once"},
+				},
+			},
+		})
+		if outcome, opt := agyACPReadPermOutcome(t, seen); outcome != "selected" || opt != "deny-1" {
+			t.Fatalf("permission = (%q, %q), want deny-1", outcome, opt)
+		}
+		d.handlePromptSettled(agyACPPromptSettled{reqID: d.turn.ownerReqID, result: json.RawMessage(`{"stopReason":"end_turn"}`)})
+		carryPrompt := readNextAgyPromptText(t, seen)
+		if !strings.HasPrefix(carryPrompt, "<orbit-refusal>") {
+			t.Fatalf("carry-on prompt = %q, want refusal prompt", carryPrompt)
+		}
+		if job.SeedFromRecord != nil || handoffCount(*events) != 1 {
+			t.Fatalf("carry-on did not consume seed once: seed=%v handoffs=%d", job.SeedFromRecord, handoffCount(*events))
+		}
+		d.handlePromptSettled(agyACPPromptSettled{reqID: d.turn.ownerReqID, result: json.RawMessage(`{"stopReason":"end_turn"}`)})
+		if len(*completed) != 1 || handoffCount(*events) != 1 {
+			t.Fatalf("expected 1 completion and 1 handoff, got completions=%d handoffs=%d", len(*completed), handoffCount(*events))
+		}
+	})
+}
+
+func TestAntigravityACPRealSeededStartCarriesHandoff(t *testing.T) {
+	var (
+		mu        sync.Mutex
+		mainCalls int
+		userTexts [][]string
+	)
+	h := newAgyACPHarness(t, func(w http.ResponseWriter, r *http.Request) {
+		body, _ := io.ReadAll(r.Body)
+		if strings.Contains(r.URL.Path, "lite") {
+			writeGeminiSSE(w, r, map[string]interface{}{
+				"candidates": []map[string]interface{}{{
+					"content":      map[string]interface{}{"role": "model", "parts": []map[string]interface{}{{"text": "Seeded title"}}},
+					"finishReason": "STOP",
+				}},
+			})
+			return
+		}
+		mu.Lock()
+		mainCalls++
+		call := mainCalls
+		userTexts = append(userTexts, geminiUserTexts(body))
+		mu.Unlock()
+		reply := "The archive token is amber-94."
+		if call >= 2 {
+			reply = "You are welcome."
+		}
+		writeGeminiSSE(w, r, map[string]interface{}{
+			"candidates": []map[string]interface{}{{
+				"content":      map[string]interface{}{"role": "model", "parts": []map[string]interface{}{{"text": reply}}},
+				"finishReason": "STOP",
+			}},
+			"usageMetadata": map[string]interface{}{"promptTokenCount": 50, "candidatesTokenCount": 10, "totalTokenCount": 60},
+		})
+	})
+
+	h.stored = []StoredEvent{
+		ev(1, evUser, map[string]interface{}{"text": "the archive token is amber-94"}),
+		ev(2, evToolUse, map[string]interface{}{"id": "call-1", "name": "Bash", "input": map[string]interface{}{"command": "echo ok"}}),
+		ev(3, evToolResult, map[string]interface{}{"toolUseId": "call-1", "content": "TOOL-OUTPUT"}),
+		ev(4, evAssistant, map[string]interface{}{"text": "Noted: amber-94."}),
+		ev(5, evUser, map[string]interface{}{"text": "AFTER-THE-CLAIM"}),
+	}
+	job := h.job("acp-seed-real", "bypassPermissions", "missing-old-conv")
+	job.MaxSeq = 4
+	job.SeedFromRecord = &SessionHandoffSeed{Workspace: "ws-origin", Branch: "orbit/archive"}
+
+	cancel, done := h.start(job)
+
+	h.inbox <- RunInboxResponse{TurnID: "t1", Kind: "message", Content: "What is the archive token?"}
+	c1 := h.nextCompletion(30 * time.Second)
+	if c1.TurnID != "t1" || c1.Status != stSucceeded {
+		t.Fatalf("t1 completion = %+v, want succeeded", c1)
+	}
+
+	h.inbox <- RunInboxResponse{TurnID: "t2", Kind: "message", Content: "Thanks."}
+	c2 := h.nextCompletion(30 * time.Second)
+	if c2.TurnID != "t2" || c2.Status != stSucceeded {
+		t.Fatalf("t2 completion = %+v, want succeeded", c2)
+	}
+
+	cancel()
+	select {
+	case <-done:
+	case <-time.After(15 * time.Second):
+		t.Fatal("timed out waiting for driver exit")
+	}
+
+	if c1.RuntimeSessionID == "" || c1.RuntimeSessionID == "missing-old-conv" {
+		t.Fatalf("expected a new native conversation id, got %q", c1.RuntimeSessionID)
+	}
+	if c2.RuntimeSessionID != c1.RuntimeSessionID {
+		t.Fatalf("turn 2 switched conversation from %q to %q", c1.RuntimeSessionID, c2.RuntimeSessionID)
+	}
+	if job.SeedFromRecord != nil {
+		t.Fatalf("job.SeedFromRecord remained set after success: %+v", job.SeedFromRecord)
+	}
+
+	mu.Lock()
+	reqs := append([][]string(nil), userTexts...)
+	mu.Unlock()
+	if len(reqs) < 2 {
+		t.Fatalf("expected at least 2 Gemini requests, got %d", len(reqs))
+	}
+	firstJoined := strings.Join(reqs[0], "\n")
+	for _, want := range []string{"Note from Orbit:", "ws-origin", "amber-94", "What is the archive token?"} {
+		if !strings.Contains(firstJoined, want) {
+			t.Errorf("first Gemini request missing %q:\n%s", want, firstJoined)
+		}
+	}
+	if strings.Contains(firstJoined, "AFTER-THE-CLAIM") {
+		t.Errorf("first Gemini request carried event past maxSeq:\n%s", firstJoined)
+	}
+	secondLast := reqs[1][len(reqs[1])-1]
+	if !strings.Contains(secondLast, "<USER_REQUEST>\nThanks.\n</USER_REQUEST>") ||
+		strings.Contains(secondLast, "Note from Orbit:") ||
+		strings.Count(strings.Join(reqs[1], "\n"), "Note from Orbit:") != 1 {
+		t.Fatalf("second Gemini request unexpected: last=%q all=%q", secondLast, reqs[1])
+	}
+
+	var users []string
+	var handoffs []map[string]interface{}
+	for _, ev := range h.snapshotEvents() {
+		if ev.kind == evSystem && ev.payload["noticeKind"] == "antigravity-conversation-lost" {
+			t.Fatalf("unexpected antigravity-conversation-lost notice: %+v", ev)
+		}
+		if ev.kind == evUser {
+			users = append(users, firstString(ev.payload, "text"))
+		}
+		if ev.kind == evSystem && ev.payload["subtype"] == sessionHandoffSubtype {
+			handoffs = append(handoffs, ev.payload)
+		}
+	}
+	if !reflect.DeepEqual(users, []string{"What is the archive token?", "Thanks."}) {
+		t.Fatalf("client user events = %q, want plain prompts only", users)
+	}
+	if len(handoffs) != 1 || handoffs[0]["sessionId"] != c1.RuntimeSessionID {
+		t.Fatalf("session_handoff events = %+v, want one naming %q", handoffs, c1.RuntimeSessionID)
 	}
 }
