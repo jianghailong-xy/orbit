@@ -3,7 +3,8 @@ package main
 // The .agents guard on every agy an ACP session starts, against a scripted `agy acp`: TestMain re-enters this
 // binary as the child when fakeAgyACPDirEnv is set (the fake_kimi_acp_test.go pattern), so the runner's
 // exec.CommandContext("agy", "acp", …) lands here. Each start appends its argv to spawns.log; an exit-on-prompt
-// file has the next prompt end the process without an answer, and is spent by doing so.
+// file has the next prompt end the process without an answer, and is spent by doing so. Each prompt it is sent
+// appends a line to prompts.log.
 
 import (
 	"bufio"
@@ -58,6 +59,10 @@ func runFakeAgyACP(dir string) int {
 		case "session/new", "session/resume":
 			result["sessionId"] = "agy-fake-session"
 		case "session/prompt":
+			if f, err := os.OpenFile(filepath.Join(dir, "prompts.log"), os.O_APPEND|os.O_CREATE|os.O_WRONLY, 0o644); err == nil {
+				_, _ = fmt.Fprintln(f, "prompt")
+				_ = f.Close()
+			}
 			if os.Remove(filepath.Join(dir, "exit-on-prompt")) == nil {
 				return 1
 			}

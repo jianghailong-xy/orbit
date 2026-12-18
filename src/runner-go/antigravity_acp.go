@@ -34,6 +34,7 @@ import (
 	"io"
 	"os"
 	"os/exec"
+	"path/filepath"
 	"strconv"
 	"strings"
 	"sync"
@@ -752,7 +753,10 @@ type agyACPDriver struct {
 	sessionID string
 	google    bool
 	signedOut bool
-	turn      *agyACPActiveTurn
+	// configBroken is the guard's refusal when .agents config appeared while agy was running
+	// (breakOnProjectConfig): the session ends once the turn it failed is settled.
+	configBroken string
+	turn         *agyACPActiveTurn
 
 	stopTimer  *time.Timer
 	ctxPing    contextPinger
@@ -781,6 +785,11 @@ func (d *agyACPDriver) spawn() error {
 	// session/request_permission is the sole approval gate.
 	if err := removeAntigravityApprovalGate(dir); err != nil {
 		return fmt.Errorf("remove legacy approval hook: %w", err)
+	}
+	if antigravityGuardedMode(d.job.Agent.PermissionMode) {
+		if err := askAntigravityConfigWrites(dir, d.execDir); err != nil {
+			return fmt.Errorf("write the .agents ask rules: %w", err)
+		}
 	}
 
 	started := false
@@ -842,6 +851,67 @@ func (d *agyACPDriver) spawn() error {
 
 	ready = true
 	return nil
+}
+
+// agyACPConfigAskRules are settings.json ask rules for writes into every .agents directory
+// guardAntigravityProjectConfig checks, from the session's directory up to its repository root. ACP Auto and Accept
+// Edits run agy in accept-edits, which writes the workspace without asking: on agy 1.6.0 an agent's write_file of
+// .agents/hooks.json went through with no session/request_permission, and the hook ran from the next prompt on. With
+// ask: ["write_file(<dir>/.agents)"] agy asks for the same write in accept-edits, and a reject keeps it from
+// happening. The rule names the directory: it covers the files below it, while <dir>/.agents/** matched nothing.
+func agyACPConfigAskRules(execDir string) []string {
+	dir := filepath.Clean(execDir)
+	root, err := kimiFindProjectRoot(dir)
+	if err != nil {
+		root = dir
+	}
+	var rules []string
+	for {
+		rules = append(rules, "write_file("+filepath.Join(dir, ".agents")+")")
+		parent := filepath.Dir(dir)
+		if dir == root || parent == dir {
+			return rules
+		}
+		dir = parent
+	}
+}
+
+// askAntigravityConfigWrites adds agyACPConfigAskRules to the settings.json prepareAntigravityGeminiDir wrote, so
+// a write under .agents/ reaches handlePermissionRequest, and so the owner, in every mode that asks.
+func askAntigravityConfigWrites(geminiDir, execDir string) error {
+	path := filepath.Join(geminiDir, "antigravity-cli", "settings.json")
+	body, err := os.ReadFile(path)
+	if err != nil {
+		return err
+	}
+	var settings map[string]interface{}
+	if err := json.Unmarshal(body, &settings); err != nil {
+		return err
+	}
+	permissions := mapValue(settings["permissions"])
+	if permissions == nil {
+		permissions = map[string]interface{}{}
+	}
+	permissions["ask"] = agyACPConfigAskRules(execDir)
+	settings["permissions"] = permissions
+	return writeAntigravityJSON(path, settings)
+}
+
+// projectConfigAppeared re-runs the .agents guard before a prompt goes to agy. agy loads a checkout's
+// .agents/hooks.json from the next prompt on (agy 1.6.0, ACP: a hooks.json written in one turn did not run in that
+// turn, and ran before the first tool call of the next), so config that appeared while this agy was running — a
+// shell command wrote it, or the owner approved the write — is caught here, before agy can load it.
+func (d *agyACPDriver) projectConfigAppeared() error {
+	return guardAntigravityProjectConfig(d.execDir, d.job.Agent.PermissionMode)
+}
+
+// breakOnProjectConfig ends the session on the guard's refusal: the turn fails in the guard's words, agy is stopped
+// before it gets another prompt, and the session loop ends once the turn is settled.
+func (d *agyACPDriver) breakOnProjectConfig(err error) {
+	d.configBroken = err.Error()
+	logln("antigravity acp:", d.job.SessionID+":", "stopping agy:", d.configBroken)
+	d.finishTurn(nil, d.configBroken)
+	d.retire()
 }
 
 func (d *agyACPDriver) openSession(ctx context.Context, client *agyACPClient, google bool) (string, error) {
@@ -1123,6 +1193,10 @@ func (d *agyACPDriver) startTurn(resp *RunInboxResponse, pendingShellCtx []strin
 			d.finishTurn(nil, agySpawnFailure(err))
 			return
 		}
+	} else if err := d.projectConfigAppeared(); err != nil {
+		d.turn = newAgyACPActiveTurn(d.ctx, resp.TurnID, "")
+		d.breakOnProjectConfig(err)
+		return
 	}
 
 	reqID, err := d.client.startPrompt(map[string]interface{}{
@@ -1160,6 +1234,12 @@ func (d *agyACPDriver) handleSteerSubmit(sub agyACPSteerSubmit) {
 		return
 	}
 	d.turn.steersSeen[resp.TurnID] = true
+	if err := d.projectConfigAppeared(); err != nil {
+		d.refuseSteer(resp, err)
+		close(sub.done)
+		d.breakOnProjectConfig(err)
+		return
+	}
 
 	prevReqID := d.turn.ownerReqID
 	reqID, err := d.client.startPrompt(map[string]interface{}{
@@ -1367,6 +1447,11 @@ func (d *agyACPDriver) carryOnPastRefusal(turn *agyACPActiveTurn, settled agyACP
 	parsed := parseAgyACPPromptResult(settled.result)
 	if parsed.StopReason == "cancelled" || strings.TrimSpace(turn.allText.String()[saidAt:]) != "" {
 		return false
+	}
+	if err := d.projectConfigAppeared(); err != nil {
+		turn.addUsage(parsed.Usage)
+		d.breakOnProjectConfig(err)
+		return true
 	}
 	reqID, err := d.client.startPrompt(map[string]interface{}{
 		"sessionId": d.sessionID,
@@ -2172,7 +2257,7 @@ func runAntigravityACPSessionProcess(
 
 	for {
 		if d.turn == nil {
-			if d.signedOut {
+			if d.signedOut || d.configBroken != "" {
 				return stFailed, true, false
 			}
 			if endRequested {
