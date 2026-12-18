@@ -129,10 +129,10 @@ internal fun ProjectsBriefPage(input: ProjectsBrief.Input, open: (ProjectsBrief.
     }
 }
 
-/** The kind label's colour, as the board draws it: what is stuck reads red, a start blue, the rest amber. */
+/** The kind label's colour, as the board draws it: what is stuck or landed unconfirmed reads red, a start blue, the rest amber. */
 @Composable
 private fun kindInk(kind: Kind): Color = when (kind) {
-    Kind.BLOCKER, Kind.ESCALATED, Kind.FUSE_PAUSED -> MaterialTheme.colorScheme.error
+    Kind.BLOCKER, Kind.ESCALATED, Kind.FUSE_PAUSED, Kind.LANDED_WITHOUT_CONFIRMATION -> MaterialTheme.colorScheme.error
     Kind.START_REQUEST -> MaterialTheme.colorScheme.primary
     else -> LocalOrbitColors.current.needsYou
 }
