@@ -8389,12 +8389,16 @@ button.toast--pill:focus-visible {
 }
 /* Zero net layout width: the padding shaping the pill is cancelled by an equal negative margin,
    so the background bleeds outward while the glyphs stay exactly where the textarea puts them.
-   Any residual width here compounds — every chip pushes the rest of the line further off. */
+   Any residual width here compounds — every chip pushes the rest of the line further off.
+   A chip wraps wherever the textarea wraps it: `nowrap` here would keep a long title on one
+   clipped line while the textarea's (invisible) text and caret run on past its wrapped tail.
+   `clone` gives each wrapped piece its own pill, padding and cancelling margin. */
 .composer-chip {
   border-radius: 6px;
   padding: 1px 5px;
   margin: 0 -5px;
-  white-space: nowrap;
+  -webkit-box-decoration-break: clone;
+  box-decoration-break: clone;
 }
 .composer-chip--list,
 .composer-chip--task,
