@@ -26595,6 +26595,53 @@ button.chat-jump-start:focus-visible {
 .admin-users-drive-full .admin-users-drive-bar > span {
   background: var(--error);
 }
+/* The Sandbox column: this month's core-hours as a link-like button that opens the account's months. */
+.admin-users-sandbox {
+  padding: 0;
+  border: 0;
+  background: none;
+  color: var(--text-2);
+  font: inherit;
+  cursor: pointer;
+  white-space: nowrap;
+}
+.admin-users-sandbox:hover,
+.admin-users-sandbox:focus-visible {
+  color: var(--brand);
+  text-decoration: underline;
+}
+/* The Sandbox usage dialog: the Settings → Sandboxes hero, then the months with any usage. */
+.admin-sandbox-usage {
+  align-self: stretch;
+}
+.admin-sandbox-usage-months {
+  align-self: stretch;
+  display: flex;
+  flex-direction: column;
+  gap: 4px;
+}
+.admin-sandbox-usage-months ul {
+  margin: 0;
+  padding: 0;
+  list-style: none;
+}
+.admin-sandbox-usage-months button {
+  display: flex;
+  justify-content: space-between;
+  width: 100%;
+  padding: 6px 8px;
+  border: 0;
+  border-radius: 6px;
+  background: none;
+  color: var(--text-1);
+  font: inherit;
+  font-size: 13px;
+  cursor: pointer;
+}
+.admin-sandbox-usage-months button:hover,
+.admin-sandbox-usage-months button[aria-current='true'] {
+  background: var(--fill-muted);
+}
 /* Where the Drive column gives way, the account's Drive is a line under its email instead. */
 .admin-users-drive-inline {
   display: none;
@@ -26637,8 +26684,14 @@ button.chat-jump-start:focus-visible {
   font-size: 12.5px;
 }
 /* Each step is the width the columns still shown need at most (a 280px account, its widest text in
-   every other column, Enable or View as beside the menu), with some to spare. Created gives way first,
-   then Drive (to a line under the account), then Sign-in, Status and Last active. */
+   every other column, Enable or View as beside the menu), with some to spare. Sandbox gives way first (its
+   menu entry still opens it), then Created, then Drive (to a line under the account), then Sign-in, Status
+   and Last active. */
+@container admin-users (max-width: 1219px) {
+  .admin-users-table .admin-users-col-sandbox {
+    display: none;
+  }
+}
 @container admin-users (max-width: 1099px) {
   .admin-users-table .admin-users-col-created {
     display: none;

@@ -1,7 +1,7 @@
 import { useMemo, useState, type ReactNode } from 'react';
 import { MoreOutlined, SearchOutlined } from '@ant-design/icons';
 import { queryOptions, useMutation, useQuery, useQueryClient } from '@tanstack/react-query';
-import type { WikiPlanSupportBuildResult, WikiSupportSpace, WikiSupportSpaces } from '@orbit/shared';
+import type { SandboxAccountsUsageView, WikiPlanSupportBuildResult, WikiSupportSpace, WikiSupportSpaces } from '@orbit/shared';
 import { api, fetchUserAvatarDataUrl, listUserAccessTokens, revokeUserAccessToken, startImpersonation, type AccessToken } from '../api';
 import { AccessTokenTable } from '../components/AccessTokenTable';
 import { SettingsHeader } from '../components/settings';
@@ -21,6 +21,8 @@ import { TableEmptyRow, TableFrame } from '../components/ui/Table';
 import { Textarea } from '../components/ui/Textarea';
 import { fullDate } from '../lib/accessTokens';
 import { formatBinarySize } from '../lib/drive';
+import { coreHoursLine } from '../lib/sandboxRows';
+import { AdminSandboxUsageDialog, SANDBOX_USAGE } from './AdminSandboxUsageDialog';
 import { attemptTime, emailSettingsQuery } from './AdminEmailPage';
 import { authMethodsQuery } from '../lib/googleLink';
 import { serverCapabilitiesQuery } from '../lib/managedRunner';
@@ -281,7 +283,19 @@ export function AdminUsersPage() {
   // A Google-only account is offered only while Google sign-in is on: otherwise it could not sign in.
   const googleOn = useQuery(authMethodsQuery()).data?.google === true;
   // An administrator cannot disable or delete their own account, so their row does not offer it.
-  const meId = useQuery(meQuery()).data?.id;
+  const me = useQuery(meQuery()).data;
+  const meId = me?.id;
+  // The Sandbox column and its menu entry only where the server has sandboxes (GET /users/me `sandboxesAvailable`).
+  const sandboxesOn = me?.sandboxesAvailable === true;
+  const sandboxUsage = useQuery({
+    queryKey: ['admin', 'sandboxes', 'usage'],
+    queryFn: () => api<SandboxAccountsUsageView>('/admin/sandboxes/usage'),
+    enabled: sandboxesOn,
+  });
+  const sandboxHours = useMemo(
+    () => new Map((sandboxUsage.data?.accounts ?? []).map((a) => [a.userId, a.coreHours])),
+    [sandboxUsage.data],
+  );
   // A welcome email can be sent again only while this deployment's outgoing email is on.
   const emailOn = useQuery(emailSettingsQuery()).data?.on === true;
   // A Cloud Runner size is offered only while this server runs Cloud Runners.
@@ -298,6 +312,7 @@ export function AdminUsersPage() {
   const [wikiOf, setWikiOf] = useState<AdminUser | null>(null);
   const [quotaOf, setQuotaOf] = useState<AdminUser | null>(null);
   const [runnerSizeOf, setRunnerSizeOf] = useState<AdminUser | null>(null);
+  const [sandboxOf, setSandboxOf] = useState<AdminUser | null>(null);
   const [viewAs, setViewAs] = useState<AdminUser | null>(null);
   const [reason, setReason] = useState('');
   const [confirm, confirmation] = useConfirm();
@@ -492,6 +507,7 @@ export function AdminUsersPage() {
       { key: 'reset', label: RESET_PASSWORD, onSelect: () => void askReset(u) },
       { key: 'tokens', label: 'Access tokens', onSelect: () => setTokensOf(u) },
       ...(u.driveQuota ? [{ key: 'drive-quota', label: DRIVE_QUOTA, onSelect: () => setQuotaOf(u) }] : []),
+      ...(sandboxesOn ? [{ key: 'sandbox-usage', label: SANDBOX_USAGE, onSelect: () => setSandboxOf(u) }] : []),
       ...(cloudRunnersOn ? [{ key: 'cloud-runner-size', label: CLOUD_RUNNER_SIZE, onSelect: () => setRunnerSizeOf(u) }] : []),
       { key: 'wiki', label: UPDATE_WIKI_DOCS, onSelect: () => setWikiOf(u) },
       { key: 'feishu', label: REMOVE_FEISHU_APP, onSelect: () => askRemoveFeishu(u) },
@@ -553,6 +569,24 @@ export function AdminUsersPage() {
     { key: 'signIn', title: 'Sign-in', className: 'admin-users-col-signin', cell: (u) => <SignInCell methods={u.signInMethods} /> },
     { key: 'status', title: 'Status', className: 'admin-users-col-status', cell: (u) => <StatusCell disabledAt={u.disabledAt} welcomeEmail={u.welcomeEmail} /> },
     { key: 'drive', title: 'Drive', className: 'admin-users-col-drive', cell: (u) => <DriveCell user={u} /> },
+    ...(sandboxesOn
+      ? [
+          {
+            key: 'sandbox',
+            title: 'Sandbox',
+            className: 'admin-users-col-sandbox',
+            // This month's core-hours, 0 for an account with none; each opens the account's months.
+            cell: (u: AdminUser) =>
+              sandboxUsage.data ? (
+                <button type="button" className="admin-users-sandbox" aria-label={`${SANDBOX_USAGE} for ${u.email}`} onClick={() => setSandboxOf(u)}>
+                  {coreHoursLine(sandboxHours.get(u.id) ?? 0)}
+                </button>
+              ) : (
+                <span className="admin-users-quiet">—</span>
+              ),
+          },
+        ]
+      : []),
     { key: 'lastActive', title: 'Last active', className: 'admin-users-col-active', cell: (u) => <LastActiveCell last={u.lastActive} now={now} /> },
     { key: 'createdAt', title: 'Created', className: 'admin-users-col-created', cell: (u) => fullDate(u.createdAt) },
     { key: 'actions', title: '', className: 'admin-users-col-actions', cell: actions },
@@ -716,6 +750,9 @@ export function AdminUsersPage() {
       </Dialog>
       {wikiOf && <UserWikiDocs key={wikiOf.id} user={wikiOf} onClose={() => setWikiOf(null)} />}
       {quotaOf && <DriveQuotaDialog key={quotaOf.id} user={quotaOf} onClose={() => setQuotaOf(null)} />}
+      {sandboxOf && (
+        <AdminSandboxUsageDialog key={sandboxOf.id} user={{ ...sandboxOf, name: nameOf(sandboxOf) }} onClose={() => setSandboxOf(null)} />
+      )}
       {runnerSizeOf && <CloudRunnerSizeDialog key={runnerSizeOf.id} user={runnerSizeOf} onClose={() => setRunnerSizeOf(null)} />}
     </div>
   );

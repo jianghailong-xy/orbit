@@ -36,7 +36,7 @@ import {
   runnerSandboxStateWhere,
 } from './sandbox-runner-page';
 import { queuedReceiptMessage } from './sandbox-queue';
-import { sandboxUsage, type SandboxUsage } from './sandbox-usage';
+import { sandboxMonthUsageByAccount, sandboxUsage, type SandboxUsage } from './sandbox-usage';
 import { SANDBOX_RUNTIME, type SandboxRuntime } from './sandbox-worker';
 
 /**
@@ -796,6 +796,17 @@ export class SandboxControl {
       select: { sandboxId: true, cpu: true, startedAt: true, endedAt: true },
     });
     return sandboxUsage(runs, now);
+  }
+
+  /** Admin → Users: every account's core-hours this UTC month, from the runs that overlap it (§9, sandbox-usage.ts). */
+  async monthUsageByAccount(now = new Date()) {
+    const lifecycle = this.lifecycle();
+    const monthStart = new Date(Date.UTC(now.getUTCFullYear(), now.getUTCMonth(), 1));
+    const runs = await this.prisma.managedSandboxRun.findMany({
+      where: { sandbox: { deploymentId: lifecycle.deploymentId }, OR: [{ endedAt: null }, { endedAt: { gt: monthStart } }] },
+      select: { sandboxId: true, cpu: true, startedAt: true, endedAt: true, sandbox: { select: { accountId: true } } },
+    });
+    return sandboxMonthUsageByAccount(runs.map(({ sandbox, ...run }) => ({ ...run, accountId: sandbox.accountId })), now);
   }
 
   /**
