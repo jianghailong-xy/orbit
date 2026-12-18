@@ -444,6 +444,8 @@ describe('the root of Orbit\'s hosted service, signed out', () => {
     expect(pricing!.textContent).toContain('50 GiB');
     expect(pricing!.textContent).toContain('500 GiB');
     expect(pricing!.textContent).toContain('1 TiB · shared Drive');
+    expect(pricing!.textContent).toContain('Pauses, or $0.04 / core-h');
+    expect(pricing!.textContent).toContain('$0.04 per core-hour');
     expect(hrefOf('Start for free')).toEqual(['/login']);
     expect(hrefOf('Start with Pro')).toEqual(['/login']);
     expect(hrefOf('Request early access')).toEqual(['/login']);

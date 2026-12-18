@@ -2084,7 +2084,7 @@ export function HomePage() {
                 </div>
                 <div className="home-row">
                   <span className="home-meta">Past the limit</span>
-                  <span className="home-row-right home-row-right--strong">Pauses, or spend cap</span>
+                  <span className="home-row-right home-row-right--strong">Pauses, or $0.04 / core-h</span>
                 </div>
               </div>
               <div className="home-plan-foot">
@@ -2135,7 +2135,7 @@ export function HomePage() {
                 </div>
                 <div className="home-row">
                   <span className="home-meta">Past the limit</span>
-                  <span className="home-row-right home-row-right--strong">Pauses, or team cap</span>
+                  <span className="home-row-right home-row-right--strong">Pauses, or $0.04 / core-h</span>
                 </div>
               </div>
               <div className="home-plan-foot">
@@ -2163,7 +2163,8 @@ export function HomePage() {
             </p>
           </div>
           <p className="home-aside">
-            When you opt into a monthly spend cap on Pro or Team, extra sandbox compute is $0.06 per core-hour.
+            Extra sandbox compute on Pro and Team is $0.04 per core-hour (4 GiB RAM and 8 GiB disk per core, metered
+            while running; stopped sandboxes cost $0), off by default until you set a monthly spend cap.
           </p>
         </section>
 
