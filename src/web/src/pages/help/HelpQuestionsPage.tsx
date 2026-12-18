@@ -5,11 +5,11 @@ import { Spinner } from '../../components/ui/Spinner';
 import { AskConversation } from '../../components/help/HelpAsk';
 import '../../components/help/HelpAsk.css';
 import { helpAskListQuery } from '../../lib/help/helpAsk';
-import { openHelpDrawer } from '../../lib/help/openHelpDrawer';
+import { openGuide } from '../../lib/guide/openGuide';
 import { routeId } from '../../lib/idCodec';
 import { useDocumentTitle } from './useDocumentTitle';
 
-const OUTCOME: Record<HelpAskOutcome, string> = {
+export const OUTCOME: Record<HelpAskOutcome, string> = {
   answered: 'Answered',
   working: 'Working',
   failed: 'Did not finish',
@@ -53,14 +53,14 @@ export function HelpQuestionsPage() {
           <h1 className="help-title">Your questions</h1>
           <p className="help-sub">Every Ask chat you started.</p>
         </div>
-        <button type="button" className="help-ask-pill" onClick={() => openHelpDrawer({ tab: 'ask', askSession: null })}>
-          ✦ Ask
+        <button type="button" className="help-ask-pill" onClick={() => openGuide({ askSession: null })}>
+          ✦ Ask the guide
         </button>
       </div>
       {list.isPending ? (
         <Spinner aria-busy="true" />
       ) : rows.length === 0 ? (
-        <p className="help-sub">You haven't asked anything yet. Press Ask, or ? anywhere in Orbit.</p>
+        <p className="help-sub">You haven't asked anything yet. Ask the guide from the ✦ button in the sidebar.</p>
       ) : (
         <div className="help-questions-list">
           {rows.map((row) => (

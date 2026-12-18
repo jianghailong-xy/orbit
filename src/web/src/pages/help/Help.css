@@ -380,6 +380,27 @@
 .help-feedback-button:hover {
   background: var(--bg-hover);
 }
+/* The article's last word: a hand-off to the guide (board docs/mocks/guide-in-ask/04 ④ ④). */
+.help-ask-guide {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  margin-top: 16px;
+  font-size: 13px;
+  color: var(--text-2);
+}
+.help-ask-guide-button {
+  padding: 2px 12px;
+  border: 1px solid var(--brand-border, var(--brand));
+  border-radius: 6px;
+  background: var(--brand-tint);
+  color: var(--brand);
+  font-size: 13px;
+  cursor: pointer;
+}
+.help-ask-guide-button:hover {
+  background: var(--brand-tint-hover);
+}
 .help-toc {
   position: sticky;
   top: 32px;

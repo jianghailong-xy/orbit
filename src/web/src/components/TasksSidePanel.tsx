@@ -117,6 +117,7 @@ import { compatibleUuid } from '../lib/uuid';
 import { Menu, type MenuItem } from './ui/Menu';
 import { Tooltip, TEXT_TOOLTIP_DELAY_MS } from './ui/Tooltip';
 import { HELP_PATH } from '../lib/helpDrawer';
+import { useGuide } from '../lib/guide';
 import { OPTIMIZE_LABELS } from '../lib/settingsChange';
 import { MODEL_ROUTING_PAGE } from '../pages/settings/settingsIndex';
 
@@ -566,6 +567,8 @@ export function TasksSidePanel({ open = false, onNavigate }: { open?: boolean; o
     if (!folded) setUnfolded(false);
   }, [folded]);
   const collapsed = kept || (folded && !unfolded);
+  // The guide's panel (lib/guide): its ✦ entrance sits in the footer below, beside the avatar.
+  const { open: guideOpen, toggleGuide } = useGuide();
   const toggleCollapsed = useCallback(() => {
     if (folded && !kept) {
       setUnfolded((u) => !u);
@@ -1430,6 +1433,19 @@ export function TasksSidePanel({ open = false, onNavigate }: { open?: boolean; o
             </button>
           }
         />
+        {/* The guide's entrance (board docs/mocks/guide-in-ask/04 B): its ✦ mark beside the avatar, opening and
+            closing the guide's own panel. On the collapsed rail it stacks under the avatar. */}
+        <Tooltip content="Guide">
+          <button
+            type="button"
+            className={`tp-guide${guideOpen ? ' active' : ''}`}
+            aria-label="Guide"
+            aria-pressed={guideOpen}
+            onClick={toggleGuide}
+          >
+            <span aria-hidden>✦</span>
+          </button>
+        </Tooltip>
       </div>
 
       <PanelResizer className="tp-resizer" aria-label="Resize navigation" {...handleProps} />

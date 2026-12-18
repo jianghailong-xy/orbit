@@ -1,12 +1,9 @@
-/** The window event the help drawer (lib/helpDrawer) listens for: open it on a tab, an article or a question. */
+/** The window event the help drawer (lib/helpDrawer) listens for: open it on an article. Asking is the guide's (lib/guide/openGuide). */
 export const HELP_DRAWER_EVENT = 'orbit:help-drawer';
 
 export interface OpenHelpDrawer {
-  tab?: 'articles' | 'ask';
+  /** The article to read, or null for the article list. */
   slug?: string | null;
-  query?: string | null;
-  /** On Ask: the Ask session to continue, or null for a new question. */
-  askSession?: string | null;
 }
 
 /** Open the help drawer from anywhere, without importing the drawer itself (the /help pages sit outside it). */
