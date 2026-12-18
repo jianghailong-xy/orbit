@@ -796,7 +796,7 @@ func runOpenCodeTurnWithServer(ctx context.Context, job *ClaimedSession, execDir
 		if srvErr == nil && running != nil {
 			attachArgs := openCodeCommandArgsWithAttach(job, execDir, filePaths, running.agentName, major, running.url)
 			attachEnv := openCodeServerAuthEnv(baseEnv, running.password)
-			outcome := execOpenCodeProcess(ctx, job, binPath, attachArgs, execDir, attachEnv, prompt, emit, true, true)
+			outcome := execOpenCodeProcess(ctx, job, binPath, attachArgs, execDir, attachEnv, prompt, emit, running.url, true, true)
 			if ctx.Err() != nil {
 				// Interrupt/cancel/end must also reap the private server so no tool
 				// subprocess spawned by the server can outlive the cancelled turn.
@@ -834,7 +834,7 @@ func runOpenCodeTurnWithServer(ctx context.Context, job *ClaimedSession, execDir
 	}
 
 	args := openCodeCommandArgsWithAttach(job, execDir, filePaths, agentName, major, "")
-	return execOpenCodeProcess(ctx, job, binPath, args, execDir, baseEnv, prompt, emit, false, false).result
+	return execOpenCodeProcess(ctx, job, binPath, args, execDir, baseEnv, prompt, emit, "", false, false).result
 }
 
 type openCodeExecOutcome struct {
@@ -846,7 +846,7 @@ type openCodeExecOutcome struct {
 	scannerErr   error
 }
 
-func execOpenCodeProcess(ctx context.Context, job *ClaimedSession, binPath string, args []string, execDir string, env []string, prompt string, emit emitFn, attached bool, allowFallback bool) openCodeExecOutcome {
+func execOpenCodeProcess(ctx context.Context, job *ClaimedSession, binPath string, args []string, execDir string, env []string, prompt string, emit emitFn, attachURL string, attached bool, allowFallback bool) openCodeExecOutcome {
 	result := openCodeTurnResult{Status: stSucceeded, Subtype: "success", RuntimeSessionID: job.RuntimeSessionID, Model: job.Agent.Model}
 	cmd := engineCommandContext(ctx, binPath, args...)
 	cmd.Dir = execDir
@@ -931,6 +931,7 @@ func execOpenCodeProcess(ctx context.Context, job *ClaimedSession, binPath strin
 	// moves so a long turn's gauge isn't stuck at its pre-turn reading.
 	var ctxPing contextPinger
 	sawEvent := false
+	var attachErrMsg string
 	for scanner.Scan() {
 		line := strings.TrimSpace(scanner.Text())
 		if line == "" {
@@ -940,6 +941,12 @@ func execOpenCodeProcess(ctx context.Context, job *ClaimedSession, binPath strin
 		if err := json.Unmarshal([]byte(line), &event); err != nil {
 			logln("opencode emitted invalid JSON:", firstLine(line))
 			continue
+		}
+		if allowFallback && !sawEvent {
+			if msg := openCodeAttachError(event, attachURL, job.RuntimeSessionID); msg != "" {
+				attachErrMsg = msg
+				continue
+			}
 		}
 		if !sawEvent {
 			sawEvent = true
@@ -957,8 +964,11 @@ func execOpenCodeProcess(ctx context.Context, job *ClaimedSession, binPath strin
 		applyOpenCodeCancellation(ctx, &result)
 		return openCodeExecOutcome{result: result, sawEvent: sawEvent, waitErr: waitErr, scannerErr: scanErr}
 	}
-	if allowFallback && !sawEvent && (scanErr != nil || waitErr != nil) {
+	if attachErrMsg != "" || (allowFallback && !sawEvent && (scanErr != nil || waitErr != nil)) {
 		var reasonParts []string
+		if attachErrMsg != "" {
+			reasonParts = append(reasonParts, attachErrMsg)
+		}
 		if scanErr != nil {
 			reasonParts = append(reasonParts, scanErr.Error())
 		}
@@ -998,6 +1008,24 @@ func execOpenCodeProcess(ctx context.Context, job *ClaimedSession, binPath strin
 		result.Result = result.Error
 	}
 	return openCodeExecOutcome{result: result, sawEvent: sawEvent, waitErr: waitErr, scannerErr: scanErr}
+}
+
+// openCodeAttachError identifies a connection failure for the server of this turn.
+func openCodeAttachError(event map[string]interface{}, attachURL, runtimeSessionID string) string {
+	if attachURL == "" || firstString(event, "type") != "error" {
+		return ""
+	}
+	sessionID := firstString(event, "sessionID", "sessionId")
+	if sessionID != "" && sessionID != runtimeSessionID {
+		return ""
+	}
+	msg, _ := openCodeError(event["error"])
+	if msg == "Could not reach server at "+attachURL ||
+		strings.HasPrefix(msg, "Could not reach server at "+attachURL+":") ||
+		strings.HasPrefix(msg, "Server at "+attachURL+" ") {
+		return msg
+	}
+	return ""
 }
 
 func cancelledOpenCodeTurn(ctx context.Context, runtimeSessionID string) openCodeTurnResult {
