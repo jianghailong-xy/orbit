@@ -1294,7 +1294,7 @@ struct ProjectDetailView: View {
                             if section.start != nil { openItemRule }
                             doneItem(done, store: store, now: now)
                         }
-                        ForEach(section.needsYou) { row in
+                        ForEach(section.needsYou, id: \.briefAnchor) { row in
                             if section.start != nil || section.done != nil || row.id != section.needsYou.first?.id {
                                 openItemRule
                             }
@@ -1306,7 +1306,7 @@ struct ProjectDetailView: View {
                     groupLabel(ProjectPage.needsYouGroup)
                     if let start = section.start { startItem(start, store: store, now: now) }
                     if let done = section.done { doneItem(done, store: store, now: now) }
-                    ForEach(section.needsYou) { row in openItem(row, store: store, now: now) }
+                    ForEach(section.needsYou, id: \.briefAnchor) { row in openItem(row, store: store, now: now) }
                     #endif
                 }
                 beingFixedGroup(section.beingFixed, store: store, now: now)
@@ -2556,7 +2556,7 @@ struct ProjectDetailView: View {
                                  now: Date) -> some View {
         if let blockers = document.blockers, !blockers.open.isEmpty {
             pageSection {
-                ForEach(blockers.open) { blocker in blockerRow(blocker, store: store, now: now) }
+                ForEach(blockers.open, id: \.briefAnchor) { blocker in blockerRow(blocker, store: store, now: now) }
                 if let summary = ProjectPage.blockersResolvedSummary(blockers) {
                     DisclosureGroup {
                         ForEach(blockers.resolved) { blocker in
@@ -3691,6 +3691,16 @@ private struct ProjectDoneSheet: View {
             dismiss()
         }
     }
+}
+
+// A row's Brief anchor as its ForEach identity: on the Mac a ScrollViewReader finds a row by the
+// ForEach's id, which hides an `.id(_:)` set inside the row, so `scrollTo("blocker-…")` found nothing.
+private extension ProjectBlocker {
+    var briefAnchor: String { ProjectsBrief.anchor(of: self) }
+}
+
+private extension ProjectOpenItemRow {
+    var briefAnchor: String { ProjectsBrief.anchor(of: self) ?? itemId }
 }
 
 private extension View {
