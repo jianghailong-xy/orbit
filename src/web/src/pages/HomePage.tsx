@@ -16,7 +16,6 @@ import './HomePage.css';
 
 const REPO_URL = 'https://github.com/jianghailong-xy/orbit';
 const RELEASES_URL = `${REPO_URL}/releases`;
-const SELF_HOST_URL = `${REPO_URL}#quick-start`;
 
 /** The engines by the names the app gives them, so the list cannot drift from the product. */
 const ENGINES = Object.values(ENGINE_CLI_NAMES);
@@ -547,9 +546,6 @@ export function HomePage() {
             <Link className="home-pill home-pill--solid home-pill--lg" to="/login">
               Get started
             </Link>
-            <a className="home-pill home-pill--lg" href={SELF_HOST_URL} target="_blank" rel="noreferrer">
-              Self-host
-            </a>
             <span className="home-cta-also">
               Apps for <Link to="/download">macOS, iPhone and Android</Link>
             </span>
@@ -1130,9 +1126,6 @@ export function HomePage() {
             <Link className="home-pill home-pill--solid home-pill--lg" to="/login">
               Get started
             </Link>
-            <a className="home-pill home-pill--lg" href={SELF_HOST_URL} target="_blank" rel="noreferrer">
-              Self-host
-            </a>
           </div>
         </section>
 
