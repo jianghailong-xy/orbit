@@ -1780,6 +1780,10 @@ type ClaimedSession struct {
 	// so the `orbit mcp` server can attribute task work and resolve the current task.
 	AgentID string `json:"agentId,omitempty"`
 	TaskID  string `json:"taskId,omitempty"`
+	// AcceptanceCommand is the task's EXECUTABLE acceptance command, sent on the claim that starts a task run's
+	// first turn so the runner can look up the programs it calls before the work starts (acceptance_preflight.go).
+	// Absent on every other claim.
+	AcceptanceCommand string `json:"acceptanceCommand,omitempty"`
 	// AllowOrchestration mirrors the account's Session orchestration switch; injected as
 	// ORBIT_ALLOW_ORCHESTRATION so `orbit mcp` conditionally exposes the session_* tools.
 	AllowOrchestration bool `json:"allowOrchestration,omitempty"`
