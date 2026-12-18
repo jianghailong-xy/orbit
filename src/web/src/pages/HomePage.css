@@ -705,23 +705,56 @@
 }
 
 .home-engines {
+  margin-top: 44px;
+  padding: 40px 0 68px;
+  border-top: 1px solid var(--border-subtle);
+  text-align: center;
+}
+
+.home-engines-label {
+  color: var(--text-3);
+  font-size: 13px;
+  letter-spacing: -0.008em;
+}
+
+/* Capped so nine badges split evenly (five over four) instead of crowding row one or leaving a short tail on row two. */
+.home-engines-list {
   display: flex;
   flex-wrap: wrap;
   align-items: center;
   justify-content: center;
-  gap: 8px 22px;
-  margin-top: 44px;
-  padding: 22px 0 60px;
-  border-top: 1px solid var(--border-subtle);
-  color: var(--text-2);
-  font-size: 13px;
+  gap: 10px;
+  max-width: 740px;
+  margin: 20px auto 0;
+  padding: 0;
+  list-style: none;
 }
 
-.home-engines span {
-  color: var(--text-3);
+.home-engine {
+  display: inline-flex;
+  align-items: center;
+  gap: 9px;
+  padding: 6px 14px 6px 6px;
+  border: 1px solid var(--border);
+  border-radius: 11px;
+  background: var(--bg-raised);
+  box-shadow: 0 1px 2px rgba(15, 23, 42, 0.04);
+  color: var(--text-1);
+  font-size: 13.5px;
+  line-height: 1.2;
+  white-space: nowrap;
 }
 
-.home-engines b {
+:root[data-theme='dark'] .home-engine {
+  box-shadow: 0 1px 2px rgba(0, 0, 0, 0.24);
+}
+
+.home-engine-mark {
+  display: flex;
+  flex: none;
+}
+
+.home-engine b {
   font-weight: 500;
 }
 
@@ -1337,6 +1370,22 @@
 
   .home-sec {
     padding: 56px 0;
+  }
+
+  .home-engines {
+    margin-top: 32px;
+    padding: 24px 0 48px;
+  }
+
+  .home-engines-list {
+    gap: 8px;
+    margin-top: 14px;
+  }
+
+  .home-engine {
+    gap: 7px;
+    padding: 5px 11px 5px 5px;
+    font-size: 13px;
   }
 
   .home-sec h2 {

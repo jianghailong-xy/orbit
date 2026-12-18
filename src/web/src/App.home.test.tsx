@@ -160,11 +160,14 @@ describe('the root of Orbit\'s hosted service, signed out', () => {
     expect(hrefOf('Self-host')).toEqual([]);
   });
 
-  it('names every engine the product runs, by the product\'s names, and says nine because there are nine', async () => {
+  it('names every engine the product runs, by the product\'s names, with its mark, and says nine because there are nine', async () => {
     await visit('/');
 
-    const named = [...container.querySelectorAll('.home-engines b')].map((b) => b.textContent);
+    const items = [...container.querySelectorAll('.home-engines .home-engine')];
+    const named = items.map((item) => item.querySelector('b')?.textContent);
     expect(named).toEqual(Object.values(ENGINE_CLI_NAMES));
+    // Every engine badge carries the product's own tile mark beside its name.
+    expect(items.every((item) => item.querySelector('.home-engine-mark[aria-hidden="true"] .provider-tile'))).toBe(true);
     // The copy counts them in words ("Nine engines", "and six more"): a tenth engine has to change those too.
     expect(named).toHaveLength(9);
     expect(container.textContent).toContain('Nine engines, chosen per session.');

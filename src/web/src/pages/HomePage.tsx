@@ -8,17 +8,15 @@ import {
   MessageOutlined,
   UnorderedListOutlined,
 } from '@ant-design/icons';
-import { ENGINE_CLI_NAMES } from '@orbit/shared';
+import { ALL_ENGINES, ENGINE_CLI_NAMES } from '@orbit/shared';
 import { useEffect, useLayoutEffect, useRef, useState, type CSSProperties, type ReactNode } from 'react';
 import { Link } from 'react-router-dom';
+import { EngineTile } from '../components/ProviderGallery';
 import { OrbitAppIcon } from './LoginPage';
 import './HomePage.css';
 
 const REPO_URL = 'https://github.com/jianghailong-xy/orbit';
 const RELEASES_URL = `${REPO_URL}/releases`;
-
-/** The engines by the names the app gives them, so the list cannot drift from the product. */
-const ENGINES = Object.values(ENGINE_CLI_NAMES);
 
 type Scene = 'project' | 'machines' | 'cloud' | 'you';
 
@@ -671,10 +669,17 @@ export function HomePage() {
           </div>
 
           <div className="home-engines">
-            <span>Runs the agents you already use</span>
-            {ENGINES.map((name) => (
-              <b key={name}>{name}</b>
-            ))}
+            <p className="home-engines-label">Runs the agents you already use</p>
+            <ul className="home-engines-list">
+              {ALL_ENGINES.map((engine) => (
+                <li key={engine} className="home-engine">
+                  <div className="home-engine-mark" aria-hidden="true">
+                    <EngineTile engine={engine} size={24} />
+                  </div>
+                  <b>{ENGINE_CLI_NAMES[engine]}</b>
+                </li>
+              ))}
+            </ul>
           </div>
         </header>
 
