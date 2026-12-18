@@ -187,6 +187,7 @@ import {
   type BatchTakeoverTurnLeasesResult,
   TurnAttachment,
   ACCEPTANCE_END_REASONS,
+  type AcceptanceEndReason,
   TurnCompleteRequest,
   type WikiRepoOpCommand,
   type WikiRepoOpFragmentRequest,
@@ -8214,10 +8215,11 @@ export class RunnerApiController {
       const taskAcceptanceTurn =
         completedTurn?.kind === 'shell'
         && queuedAcceptanceExpectedExitCode != null;
-      const endReason = taskAcceptanceTurn ? dto.acceptanceEndReason ?? null : null;
-      if (endReason != null && !ACCEPTANCE_END_REASONS.includes(endReason)) {
-        throw new BadRequestException('Unknown acceptance end reason');
-      }
+      // A reason this server does not know is no reason: the round is compared as an older runner's is. Refusing the
+      // completion would only have it re-posted, and the check run again each time its lease ran out.
+      const reportedEndReason = taskAcceptanceTurn ? dto.acceptanceEndReason : undefined;
+      const endReason: AcceptanceEndReason | null = reportedEndReason != null
+        && (ACCEPTANCE_END_REASONS as readonly string[]).includes(reportedEndReason) ? reportedEndReason : null;
       // The runner normally withholds this completion. Leave the lease for handback even on replay.
       if (endReason === 'runner_stopped') {
         return { applied: false, steer: false, requeued: false, status: currentWord, failSession: false, retryAt: current.retryAt };

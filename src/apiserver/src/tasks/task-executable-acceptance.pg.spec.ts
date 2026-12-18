@@ -774,4 +774,17 @@ suite('environment endings leave the task pending and retry only the check', asy
       assert.equal(round.retryAt, null);
     });
   }
+
+  await t.test('an end reason this server does not know is judged as a legacy report', async () => {
+    const f = await fixture(db, 'unknown-reason', { command: 'true', expectedExitCode: 0 });
+    await finishMessage(api, f);
+    const { turnId } = await dequeueAcceptance(api, f);
+    const result = await api.turnComplete({ id: f.runnerId }, f.sessionId, {
+      turnId, status: RunStatus.SUCCEEDED, shellExitCode: 1, acceptanceEndReason: 'from_a_newer_runner' as never,
+    });
+    assert.equal(result.status, RunStatus.FAILED);
+    assert.equal((await db.task.findUniqueOrThrow({ where: { id: f.taskId } })).status, TaskStatus.FAILED);
+    assert.equal((await db.taskAcceptanceRound.findUniqueOrThrow({ where: { turnId } })).endReason, null);
+  });
+
 });

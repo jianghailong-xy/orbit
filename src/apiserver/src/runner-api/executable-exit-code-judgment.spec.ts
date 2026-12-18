@@ -51,7 +51,10 @@ test('the derived status is the only Task write, and it is a compare-and-set', (
 
 test('only exits and legacy reports reach comparison, and an environment end never fails the session', () => {
   const handler = turnCompleteHandler();
-  assert.match(handler, /const endReason = taskAcceptanceTurn \? dto\.acceptanceEndReason \?\? null : null/);
+  // A reason this server does not know is dropped, never refused: the round is judged as a legacy one.
+  assert.match(handler, /const reportedEndReason = taskAcceptanceTurn \? dto\.acceptanceEndReason : undefined/);
+  assert.match(handler, /\(ACCEPTANCE_END_REASONS as readonly string\[\]\)\.includes\(reportedEndReason\) \? reportedEndReason : null/);
+  assert.doesNotMatch(handler, /Unknown acceptance end reason/);
   assert.match(handler, /const environmentEnd = endReason != null && endReason !== 'exited'/);
   assert.match(handler, /if \(currentCheck && !environmentEnd && dto\.status === RunStatus\.SUCCEEDED && Number\.isInteger\(dto\.shellExitCode\)\)/);
   assert.match(handler, /if \(environmentEnd\) \{\s+checkRetryAt = acceptanceRetryAt/);
