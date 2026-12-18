@@ -537,7 +537,7 @@ test('workspace selection at POST /sessions on PostgreSQL', { skip: !url, timeou
     const m1 = await attach(ws.id, r1.id, 0);
     const m2 = await attach(ws.id, r2.id, 1);
     const project = await db.project.create({ data: {
-      ownerId, title: 'Remote Check Project', status: 'OPEN', acceptanceCriteria: 'Tests pass',
+      ownerId, title: 'Remote Check Project', status: 'OPEN',
     } });
     await db.projectCodebase.create({ data: {
       ownerId, projectId: project.id, canonicalRepoUrl: 'https://github.com/acme/widgets.git',
