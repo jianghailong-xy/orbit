@@ -4039,7 +4039,11 @@ test('the ledger stays append-only, and every later migration is accounted for',
       // 2312 widens `wiki_repo_op_kind_chk` (0530) to admit the `grep` kind, wiki research's content search. Catalog-only:
       // DROP IF EXISTS + ADD NOT VALID + VALIDATE, no row written, and no `task`, preserved relation, trigger, function,
       // or DONE fence is named.
-      '2312_wiki_repo_op_grep'],
+      '2312_wiki_repo_op_grep',
+      // 2313 widens `session_source_refusal_code_chk` (0615) to admit `SOURCE_REMOTE_MISSING` and adds nullable
+      // `workspace_machine.git_remotes` (JSONB). Catalog-only: no row written, and no `task`, preserved relation,
+      // trigger, function, or DONE fence is touched.
+      '2313_source_remote_missing_and_machine_remotes'],
 
     'a later migration exists; re-read it before trusting the assertions above');
   // Stated rather than described: 0230's fence differs from 0228's by exactly one added lane.

@@ -926,6 +926,18 @@ function directoryProbesSql(runnerId: string, probes: readonly unknown[]): {
     if (typeof p.exists !== 'boolean') throw new LinkReportUnwritable('a probe says nothing of its directory');
     const isGit = p.exists ? optional(p.isGitRepo, isBoolean, 'isGitRepo') : { given: true, value: null };
     const repoUrl = typeof p.repoUrl === 'string' ? p.repoUrl.trim() : '';
+    const rawRemotes = p.gitRemotes;
+    let gitRemotesGiven = false;
+    let gitRemotes: Record<string, string> | null = null;
+    if (p.exists && p.isGitRepo && rawRemotes !== null && typeof rawRemotes === 'object' && !Array.isArray(rawRemotes)) {
+      gitRemotesGiven = true;
+      gitRemotes = {};
+      for (const [k, v] of Object.entries(rawRemotes as Record<string, unknown>)) {
+        if (typeof k === 'string' && k && typeof v === 'string') {
+          gitRemotes[k] = v.trim();
+        }
+      }
+    }
     byId.set(p.agentId.toLowerCase(), {
       agentId: p.agentId.toLowerCase(),
       exists: p.exists,
@@ -936,12 +948,14 @@ function directoryProbesSql(runnerId: string, probes: readonly unknown[]): {
       learnRepoUrl: !!(p.exists && p.isGitRepo && typeof p.workDir === 'string' && p.workDir && repoUrl),
       workDir: typeof p.workDir === 'string' ? p.workDir : null,
       repoUrl: repoUrl || null,
+      gitRemotesGiven,
+      gitRemotes,
     });
   }
   const rows = JSON.stringify([...byId.values()].sort(byKey('agentId')));
   const recordset = Prisma.sql`jsonb_to_recordset(${rows}::jsonb) AS v(
              "agentId" uuid, "exists" boolean, "isGitGiven" boolean, "isGit" boolean, "freeBytes" bigint, "totalBytes" bigint,
-             "learnRepoUrl" boolean, "workDir" text, "repoUrl" text)`;
+             "learnRepoUrl" boolean, "workDir" text, "repoUrl" text, "gitRemotesGiven" boolean, "gitRemotes" jsonb)`;
   return {
     workspaces: (after) => Prisma.sql`
     UPDATE "workspace" w
@@ -950,6 +964,11 @@ function directoryProbesSql(runnerId: string, probes: readonly unknown[]): {
            "work_dir_free_bytes" = v."freeBytes",
            "work_dir_total_bytes" = v."totalBytes",
            "work_dir_probed_at" = (now() AT TIME ZONE 'UTC'),
+           "git_remotes" = CASE
+             WHEN v."gitRemotesGiven" THEN v."gitRemotes"
+             WHEN NOT v."exists" OR v."isGit" = false THEN NULL
+             ELSE wm."git_remotes"
+           END,
            "repo_url" = CASE
              WHEN v."learnRepoUrl" AND w."work_dir" = v."workDir" AND (w."repo_url" IS NULL OR w."repo_url" = '') THEN v."repoUrl"
              ELSE w."repo_url"
@@ -968,7 +987,12 @@ function directoryProbesSql(runnerId: string, probes: readonly unknown[]): {
            "work_dir_is_git" = CASE WHEN v."isGitGiven" THEN v."isGit" ELSE wm."work_dir_is_git" END,
            "work_dir_free_bytes" = v."freeBytes",
            "work_dir_total_bytes" = v."totalBytes",
-           "work_dir_probed_at" = (now() AT TIME ZONE 'UTC')
+           "work_dir_probed_at" = (now() AT TIME ZONE 'UTC'),
+           "git_remotes" = CASE
+             WHEN v."gitRemotesGiven" THEN v."gitRemotes"
+             WHEN NOT v."exists" OR v."isGit" = false THEN NULL
+             ELSE wm."git_remotes"
+           END
       FROM ${recordset}, "workspace" w
      WHERE wm."workspace_id" = v."agentId" AND wm."runner_id" = ${runnerId}::uuid AND wm."deleted_at" IS NULL
        AND w."id" = wm."workspace_id" AND w."deleted_at" IS NULL AND w."system_purpose" IS NULL AND ${after}

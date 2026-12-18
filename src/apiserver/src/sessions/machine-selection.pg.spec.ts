@@ -526,4 +526,50 @@ test('workspace selection at POST /sessions on PostgreSQL', { skip: !url, timeou
     await db.runner.update({ where: { id: d.id }, data: { maxConcurrent: 3 } });
     await runTask(third, waits('All of its slots are busy.'));
   });
+  await t.test('project remote missing on a machine falls through, refuses when missing on all, and allows unknown', async () => {
+    const online = (name: string) => db.runner.create({ data: {
+      ownerId, name, tokenHash: sha256(secret + name), status: 'ONLINE', lastHeartbeatAt: new Date(),
+      maxConcurrent: 5, runtimeDefaultModels: { codex: 'model-x' },
+    } });
+    const r1 = await online('RemoteFirst');
+    const r2 = await online('RemoteSecond');
+    const ws = await db.workspace.create({ data: { ownerId, runnerId: r1.id, name: 'RemoteCheck' } });
+    const m1 = await attach(ws.id, r1.id, 0);
+    const m2 = await attach(ws.id, r2.id, 1);
+    const project = await db.project.create({ data: {
+      ownerId, title: 'Remote Check Project', status: 'OPEN', acceptanceCriteria: 'Tests pass',
+    } });
+    await db.projectCodebase.create({ data: {
+      projectId: project.id, repoUrl: 'https://github.com/acme/widgets.git',
+      remoteName: 'origin', refAuthority: 'REMOTE', integrationRef: 'refs/heads/main',
+    } });
+    const task = await db.task.create({ data: {
+      ownerId, projectId: project.id, assigneeId: ws.id, title: 'Remote check task',
+      description: 'Check remote', status: 'OPEN',
+    } });
+
+    // 1. Missing on first machine, present on second -> starts on second.
+    await db.workspaceMachine.update({ where: { id: m1.id }, data: { gitRemotes: {} } });
+    await db.workspaceMachine.update({ where: { id: m2.id }, data: { gitRemotes: { origin: 'https://github.com/acme/widgets.git' } } });
+    const onSecond = await post(selected, { workspaceId: ws.id, taskId: task.id, engine: 'codex' });
+    assert.equal(onSecond.status, 201, onSecond.text);
+    const secondRow = await db.session.findUniqueOrThrow({ where: { id: toUuid(onSecond.json.id) } });
+    assert.equal(secondRow.workspaceMachineId, m2.id);
+
+    // 2. Missing on all machines -> refused 409, no new session row, task still OPEN.
+    const countBefore = await db.session.count({ where: { taskId: task.id } });
+    await db.workspaceMachine.update({ where: { id: m2.id }, data: { gitRemotes: {} } });
+    const refused = await post(selected, { workspaceId: ws.id, taskId: task.id, engine: 'codex' });
+    assert.equal(refused.status, 409, refused.text);
+    assert.equal(refused.json.code, 'SOURCE_REMOTE_MISSING');
+    assert.equal(await db.session.count({ where: { taskId: task.id } }), countBefore);
+    assert.equal((await db.task.findUniqueOrThrow({ where: { id: task.id } })).status, 'OPEN');
+
+    // 3. Unknown on first machine (null) -> starts on first.
+    await db.workspaceMachine.update({ where: { id: m1.id }, data: { gitRemotes: Prisma.DbNull } });
+    const onUnknown = await post(selected, { workspaceId: ws.id, taskId: task.id, engine: 'codex' });
+    assert.equal(onUnknown.status, 201, onUnknown.text);
+    const unknownRow = await db.session.findUniqueOrThrow({ where: { id: toUuid(onUnknown.json.id) } });
+    assert.equal(unknownRow.workspaceMachineId, m1.id);
+  });
 });
