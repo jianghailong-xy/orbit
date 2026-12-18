@@ -13,7 +13,7 @@ import {
   type HelpAskStatus,
   type HelpAskStuck,
 } from '@orbit/shared';
-import { withTransactionRetry } from '../common/transaction-retry';
+import { loggedRetry, withTransactionRetry } from '../common/transaction-retry';
 import { PrismaService } from '../prisma/prisma.service';
 import type { CreateTaskDto } from '../tasks/dto';
 import { TasksService } from '../tasks/tasks.service';
@@ -186,7 +186,7 @@ export class HelpAsk {
         },
         select: { id: true },
       });
-    });
+    }, loggedRetry(this.logger, 'helpAsk.create'));
     if (!failure) this.answerLater(row.id, ownerId);
     return { id: row.id };
   }
@@ -210,7 +210,7 @@ export class HelpAsk {
          WHERE "id" = ${id}::uuid AND "owner_id" = ${ownerId}::uuid
            AND ("status" <> 'working' OR "updated_at" < ${stale})
            AND jsonb_array_length("messages") < ${HELP_ASK_MAX_MESSAGES - 1}`;
-    });
+    }, loggedRetry(this.logger, 'helpAsk.followUp'));
     if (written === 0) {
       const row = await this.own(ownerId, id);
       if (messagesOf(row.messages).length >= HELP_ASK_MAX_MESSAGES - 1) {

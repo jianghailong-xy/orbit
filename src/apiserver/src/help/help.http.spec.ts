@@ -96,7 +96,8 @@ test('GET /api/help/articles/:slug: an article\'s front matter and Markdown, to 
   assert.equal(status, 200);
   assert.equal(json.title, 'A machine shows Offline');
   assert.equal(json.category, 'machines-and-engines');
-  assert.match(json.body, /^Orbit marks a machine \*\*Offline\*\*/);
+  // The article opens on its runner.offline answer, under the marker help-failure-answer.ts reads it by.
+  assert.match(json.body, /^<!-- why: runner\.offline -->\nOrbit marks a machine \*\*Offline\*\*/);
   assert.match(json.body, /```bash\norbit status\n```/);
   const missing = await get('/api/help/articles/no-such-article');
   assert.equal(missing.status, 404);

@@ -222,6 +222,11 @@ export interface HelpAskList {
 /** Where the release this instance runs came from, when the server is not told otherwise (ORBIT_RELEASE_REPOSITORY). */
 export const ORBIT_RELEASE_REPOSITORY_DEFAULT = 'jianghailong-xy/orbit';
 
+/** POST /api/help/ask/:id/stuck: which way out of Still stuck the person took. */
+export interface HelpAskStuckBody {
+  choice: 'github' | 'retry';
+}
+
 /** GET /api/help/ask/:id/stuck: what the Still stuck card offers for this Ask. */
 export interface HelpAskStuck {
   /** The admin Ask your admin sends to; null when the caller is an admin, or the instance has no other admin. */
