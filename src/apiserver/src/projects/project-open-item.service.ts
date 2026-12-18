@@ -16,6 +16,7 @@ import { Prisma } from '@prisma/client';
 import {
   COORDINATOR_LEAD_KINDS,
   type DoneRequest,
+  type OpenItemAction,
   type OpenItemChat,
   type ProjectOpenItemRow,
   type OpenItemFacts,
@@ -385,36 +386,11 @@ export interface OpenItemRow {
     at: Date | null;
   };
   /** Doors that exist today. An action nobody can perform is not offered. */
-  actions: Array<
-    | 'REVIEW'
-    | 'OPEN_COORDINATOR'
-    | 'OPEN_TASK_SESSION'
-    | 'RETRY'
-    | 'CANCEL_TASK'
-    | 'ASK_COORDINATOR_AGAIN'
-    | 'RESUME'
-    | 'ANSWER'
-    | 'OPEN_LANDING'
-    | 'ABANDON'
-    | 'ACCEPT'
-    | 'OBSERVE'
-  >;
+  actions: OpenItemAction[];
   /** The server's one-sentence next step, optional for rolling-version readers. */
   requiredAction?: string;
   /** The first compact door for this row, when one exists. */
-  primaryAction?:
-    | 'REVIEW'
-    | 'OPEN_COORDINATOR'
-    | 'OPEN_TASK_SESSION'
-    | 'RETRY'
-    | 'CANCEL_TASK'
-    | 'ASK_COORDINATOR_AGAIN'
-    | 'RESUME'
-    | 'ANSWER'
-    | 'OPEN_LANDING'
-    | 'ABANDON'
-    | 'ACCEPT'
-    | 'OBSERVE';
+  primaryAction?: OpenItemAction;
   /** What was asked, for a `COORDINATOR_QUESTION`; null for every other kind (§5.2, §4.8). */
   question: CoordinatorQuestion | null;
   /** The card's words in the owner's language (Settings › Translation); absent until translated. */
