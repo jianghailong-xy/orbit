@@ -5,5 +5,5 @@ const b = await chromium.launch({ executablePath: '/usr/bin/chromium' });
 const p = await b.newPage({ viewport: { width: 2400, height: 1600 }, deviceScaleFactor: 2 });
 await p.goto('file://' + html);
 await p.evaluate(() => document.fonts.ready);
-await p.locator('.board').screenshot({ path: out });
+await p.locator('.board').screenshot({ path: out, timeout: 180000 });
 await b.close();
