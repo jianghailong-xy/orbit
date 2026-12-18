@@ -106,6 +106,9 @@ function makeController(
       // ANSWERED. This file is about where the session parks and who is woken, over ordinary
       // turns the engine answered, so there is one.
       findFirst: async () => ({ id: 'assistant-event' }),
+      // The turn's replies, which a failed turn sent with no error is checked against (failedTurnReason): none with
+      // text here, so the result each failed case reports is its reason.
+      findMany: async () => [],
     },
   };
   const prisma = {

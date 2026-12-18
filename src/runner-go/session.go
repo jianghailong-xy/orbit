@@ -3431,8 +3431,8 @@ scanLoop:
 			if turnStatus == stFailed {
 				turnFailure = claudeTurnFailureOf(r.Result, lastAssistantText)
 				turnAdmitted = turnOutput.admission(r, firstNonEmpty(turnFailure.Said, strings.TrimSpace(r.Result), strings.TrimSpace(lastAssistantText)))
+				turnError = claudeTurnError(turnFailure, r, lastAssistantText)
 				if turnFailure.Text != "" && turnFailure.Text != turnFailure.Said {
-					turnError = turnFailure.Text
 					emit(evError, map[string]interface{}{"message": turnError})
 				}
 			}

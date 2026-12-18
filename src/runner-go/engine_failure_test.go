@@ -51,9 +51,9 @@ func assertEveryRuleSampled(t *testing.T, rules []failureRule, samples []failure
 	}
 }
 
-// The census (§5.3 item 3): every engine of AgentProvider has a table, read from the enum itself so an engine added
-// there fails here until its table — empty, if nothing is mapped — exists.
-func TestEngineFailureCensus(t *testing.T) {
+// agentProviderEngines is every engine of @orbit/shared's AgentProvider, read from the enum itself.
+func agentProviderEngines(t *testing.T) []string {
+	t.Helper()
 	source, err := os.ReadFile(filepath.Join("..", "shared", "src", "enums.ts"))
 	if err != nil {
 		t.Fatal(err)
@@ -69,6 +69,13 @@ func TestEngineFailureCensus(t *testing.T) {
 	if len(engines) < 7 {
 		t.Fatalf("read %d engines from AgentProvider (%q): the census reads the enum wrong", len(engines), engines)
 	}
+	return engines
+}
+
+// The census (§5.3 item 3): every engine of AgentProvider has a table, read from the enum itself so an engine added
+// there fails here until its table — empty, if nothing is mapped — exists.
+func TestEngineFailureCensus(t *testing.T) {
+	engines := agentProviderEngines(t)
 	for _, engine := range engines {
 		if _, ok := engineFailureRules[engine]; !ok {
 			t.Errorf("engine %q of AgentProvider has no failure table: add one to engineFailureRules (an empty one says nothing is mapped)", engine)

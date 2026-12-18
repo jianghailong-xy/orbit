@@ -2263,6 +2263,7 @@ func (d *kimiServerDriver) finishTurn(ended *kimiServerTurnEnd, directErr string
 				status, subtype = stInterrupted, "interrupted"
 			} else if ended.endReason == "filtered" || ended.endReason == "blocked" {
 				status, subtype = stFailed, "refusal"
+				errorText = kimiRefused + " (" + ended.endReason + ")"
 			}
 		}
 	}
