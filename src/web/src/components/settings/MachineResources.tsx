@@ -193,7 +193,7 @@ export function MachineResources({
       percent: disk?.usedPercent ?? null,
       detail: [diskBaseDetail, ioText].filter(Boolean).join(' · ') || noReading,
       warn: diskWarn || ioWarn,
-      note: ioWarn && online ? 'Disk is overloaded — new sessions wait until it recovers.' : undefined,
+      note: ioWarn && online ? 'Disk I/O is heavily loaded — starts may be slow.' : undefined,
       pick: (s) => s.disk,
     },
   ];

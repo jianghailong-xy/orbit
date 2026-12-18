@@ -24,6 +24,29 @@ test('a reading keeps finite non-negative figures only, bytes whole and CPU at m
   );
 });
 
+test('sanitizeRunnerResources keeps I/O pressure avg60, clamps above 100 to 100, and drops negative or invalid values', () => {
+  assert.deepEqual(
+    sanitizeRunnerResources({ ioPressureSomeAvg60: 27.16, ioPressureFullAvg60: 22.49 }),
+    { ioPressureSomeAvg60: 27.16, ioPressureFullAvg60: 22.49 },
+  );
+  assert.deepEqual(
+    sanitizeRunnerResources({ ioPressureSomeAvg60: 145, ioPressureFullAvg60: 101.2 }),
+    { ioPressureSomeAvg60: 100, ioPressureFullAvg60: 100 },
+  );
+  assert.deepEqual(
+    sanitizeRunnerResources({
+      ioPressureSomeAvg60: -0.01,
+      ioPressureFullAvg60: Number.POSITIVE_INFINITY,
+    }),
+    {},
+  );
+  assert.deepEqual(
+    sanitizeRunnerResources({ ioPressureSomeAvg60: '70', ioPressureFullAvg60: null }),
+    {},
+  );
+  assert.deepEqual(sanitizeRunnerResources({ cpuCores: 4 }), { cpuCores: 4 });
+});
+
 test('a sample is the share in use of each, a figure missing a null', () => {
   assert.deepEqual(resourceSampleOf({ cpuPercent: 38.04, memTotalBytes: 32, memAvailableBytes: 8, diskTotalBytes: 926, diskFreeBytes: 198 }), [
     38, 75, 78.6,

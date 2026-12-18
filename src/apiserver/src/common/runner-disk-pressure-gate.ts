@@ -35,16 +35,22 @@ export function diskPressureGateConfig(): DiskPressureGateConfig {
   const maxHoldMs = Math.round(maxMins * 60_000);
 
   const rawHold = process.env.ORBIT_DISK_PRESSURE_HOLD_PERCENT?.trim().toLowerCase();
-  if (rawHold === '0' || rawHold === 'off' || rawHold === 'false') {
+  if (!rawHold || rawHold === '0' || rawHold === 'off' || rawHold === 'false') {
+    // Observation mode is the shipped default until thresholds are set from a week of readings.
     // Keep prepared SQL shape identical while ensuring PSI in [0, 100] never triggers.
     return { enabled: false, holdPercent: 101, releasePercent: 101, maxHoldMs };
   }
 
-  const parsedHold = rawHold !== undefined && rawHold !== '' ? Number(rawHold) : Number.NaN;
-  const holdPercent =
-    Number.isFinite(parsedHold) && parsedHold > 0 && parsedHold <= 100
-      ? parsedHold
-      : DEFAULT_DISK_PRESSURE_HOLD_PERCENT;
+  let holdPercent: number;
+  if (rawHold === 'on' || rawHold === 'true' || rawHold === 'default') {
+    holdPercent = DEFAULT_DISK_PRESSURE_HOLD_PERCENT;
+  } else {
+    const parsedHold = Number(rawHold);
+    if (!Number.isFinite(parsedHold) || parsedHold <= 0 || parsedHold > 100) {
+      return { enabled: false, holdPercent: 101, releasePercent: 101, maxHoldMs };
+    }
+    holdPercent = parsedHold;
+  }
 
   const rawRelease = process.env.ORBIT_DISK_PRESSURE_RELEASE_PERCENT?.trim();
   const parsedRelease = rawRelease !== undefined && rawRelease !== '' ? Number(rawRelease) : Number.NaN;

@@ -25,7 +25,7 @@ function withEnv(vars: Record<string, string | undefined>, fn: () => void) {
   }
 }
 
-test('diskPressureGateConfig defaults to 60% hold, 40% release, 15 minutes max hold', () => {
+test('diskPressureGateConfig defaults to observation mode (holds nothing) when ORBIT_DISK_PRESSURE_HOLD_PERCENT is unset', () => {
   withEnv(
     {
       ORBIT_DISK_PRESSURE_HOLD_PERCENT: undefined,
@@ -34,17 +34,35 @@ test('diskPressureGateConfig defaults to 60% hold, 40% release, 15 minutes max h
     },
     () => {
       assert.deepEqual(diskPressureGateConfig(), {
-        enabled: true,
-        holdPercent: DEFAULT_DISK_PRESSURE_HOLD_PERCENT,
-        releasePercent: DEFAULT_DISK_PRESSURE_RELEASE_PERCENT,
+        enabled: false,
+        holdPercent: 101,
+        releasePercent: 101,
         maxHoldMs: DEFAULT_DISK_PRESSURE_MAX_HOLD_MINUTES * 60_000,
       });
     },
   );
 });
 
-test('diskPressureGateConfig disables on 0/off/false and validates custom thresholds', () => {
-  for (const off of ['0', 'off', 'false', ' OFF ']) {
+test('diskPressureGateConfig enables 60/40/15 via on/true/60, accepts custom thresholds, and stays off on 0/off/false', () => {
+  for (const on of ['on', 'true', 'default', ' ON ', '60']) {
+    withEnv(
+      {
+        ORBIT_DISK_PRESSURE_HOLD_PERCENT: on,
+        ORBIT_DISK_PRESSURE_RELEASE_PERCENT: undefined,
+        ORBIT_DISK_PRESSURE_MAX_HOLD_MINUTES: undefined,
+      },
+      () => {
+        assert.deepEqual(diskPressureGateConfig(), {
+          enabled: true,
+          holdPercent: DEFAULT_DISK_PRESSURE_HOLD_PERCENT,
+          releasePercent: DEFAULT_DISK_PRESSURE_RELEASE_PERCENT,
+          maxHoldMs: DEFAULT_DISK_PRESSURE_MAX_HOLD_MINUTES * 60_000,
+        });
+      },
+    );
+  }
+
+  for (const off of ['', '0', 'off', 'false', ' OFF ', '-5', '150', 'garbage']) {
     withEnv({ ORBIT_DISK_PRESSURE_HOLD_PERCENT: off }, () => {
       const cfg = diskPressureGateConfig();
       assert.equal(cfg.enabled, false);
@@ -69,7 +87,7 @@ test('diskPressureGateConfig disables on 0/off/false and validates custom thresh
     },
   );
 
-  // Release above hold falls back to <= holdPercent; invalid values fall back to defaults.
+  // Release above hold clamps to holdPercent; invalid maxHold falls back to 15 minutes.
   withEnv(
     {
       ORBIT_DISK_PRESSURE_HOLD_PERCENT: '30',

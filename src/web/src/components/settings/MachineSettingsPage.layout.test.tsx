@@ -581,7 +581,7 @@ describe('a runner’s page, laid out as web.png', () => {
     await mount(machine('real wikova', { capabilities: [MACHINE_RESOURCES_CAPABILITY] }));
     expect(tiles()[2]).toEqual([
       'disk',
-      'Disk46%426 of 926 GB used · 500 GB free · I/O pressure 68% full · 81% someDisk is overloaded — new sessions wait until it recovers.',
+      'Disk46%426 of 926 GB used · 500 GB free · I/O pressure 68% full · 81% someDisk I/O is heavily loaded — starts may be slow.',
     ]);
     expect($('[data-resource="disk"]').className).toBe('machine-res-tile warn');
   });

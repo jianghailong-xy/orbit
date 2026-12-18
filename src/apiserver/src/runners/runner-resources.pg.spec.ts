@@ -152,29 +152,50 @@ test('machine resources: kept beside presence by the beat, read by the machine p
     assert.equal(theirs.status, 404);
   });
 
-  await t.test('(4) I/O pressure readings round-trip and diskPressureHeld tracks hysteresis across beats', async () => {
-    const cy = await owner('cy');
-    const r = await runner(cy.id, 'psi');
+  await t.test('(4) default observation mode records I/O pressure readings without setting diskPressureHeld', async () => {
+    const cy = await owner('cy-obs');
+    const r = await runner(cy.id, 'psi-obs');
     const token = await cy.login();
-    const postBeat = async (resources: Record<string, unknown>) => {
-      const res = await call(server!, 'POST', '/api/runner/heartbeat', r.token, {
-        status: 'ONLINE', idleCapacity: 1, leaseOwner: randomUUID(), resources,
-      });
-      assert.equal(res.status, 201, res.text);
-      return stored(r.id);
-    };
-
-    const high = await postBeat({ cpuPercent: 20, ioPressureSomeAvg60: 75.5, ioPressureFullAvg60: 70 });
-    assert.equal(high!.diskPressureHeld, true);
+    const res = await call(server!, 'POST', '/api/runner/heartbeat', r.token, {
+      status: 'ONLINE', idleCapacity: 1, leaseOwner: randomUUID(),
+      resources: { cpuPercent: 20, ioPressureSomeAvg60: 85.2, ioPressureFullAvg60: 70 },
+    });
+    assert.equal(res.status, 201, res.text);
+    const saved = await stored(r.id);
+    assert.equal(saved!.diskPressureHeld, false);
     const answer = await call(server!, 'GET', `/api/runners/${r.id}/resources`, token);
     assert.equal(answer.status, 200, answer.text);
-    assert.deepEqual(answer.json.latest, { cpuPercent: 20, ioPressureSomeAvg60: 75.5, ioPressureFullAvg60: 70 });
+    assert.deepEqual(answer.json.latest, { cpuPercent: 20, ioPressureSomeAvg60: 85.2, ioPressureFullAvg60: 70 });
+  });
 
-    assert.equal((await postBeat({ cpuPercent: 20, ioPressureSomeAvg60: 55, ioPressureFullAvg60: 50 }))!.diskPressureHeld, true);
-    assert.equal((await postBeat({ cpuPercent: 20, ioPressureSomeAvg60: 42, ioPressureFullAvg60: 35 }))!.diskPressureHeld, false);
-    assert.equal((await postBeat({ cpuPercent: 20, ioPressureSomeAvg60: 55, ioPressureFullAvg60: 50 }))!.diskPressureHeld, false);
-    const noPsi = await postBeat({ cpuPercent: 10 });
-    assert.equal(noPsi!.diskPressureHeld, false);
-    assert.deepEqual(noPsi!.latest, { cpuPercent: 10 });
+  await t.test('(5) hysteresis tracks diskPressureHeld when ORBIT_DISK_PRESSURE_HOLD_PERCENT=60 is enabled', async () => {
+    const enabledServer = await startApiserver(url, jwtSecret, { ORBIT_DISK_PRESSURE_HOLD_PERCENT: '60' });
+    try {
+      const cy = await owner('cy');
+      const r = await runner(cy.id, 'psi');
+      const token = await cy.login();
+      const postBeat = async (resources: Record<string, unknown>) => {
+        const res = await call(enabledServer, 'POST', '/api/runner/heartbeat', r.token, {
+          status: 'ONLINE', idleCapacity: 1, leaseOwner: randomUUID(), resources,
+        });
+        assert.equal(res.status, 201, res.text);
+        return stored(r.id);
+      };
+
+      const high = await postBeat({ cpuPercent: 20, ioPressureSomeAvg60: 75.5, ioPressureFullAvg60: 70 });
+      assert.equal(high!.diskPressureHeld, true);
+      const answer = await call(enabledServer, 'GET', `/api/runners/${r.id}/resources`, token);
+      assert.equal(answer.status, 200, answer.text);
+      assert.deepEqual(answer.json.latest, { cpuPercent: 20, ioPressureSomeAvg60: 75.5, ioPressureFullAvg60: 70 });
+
+      assert.equal((await postBeat({ cpuPercent: 20, ioPressureSomeAvg60: 55, ioPressureFullAvg60: 50 }))!.diskPressureHeld, true);
+      assert.equal((await postBeat({ cpuPercent: 20, ioPressureSomeAvg60: 42, ioPressureFullAvg60: 35 }))!.diskPressureHeld, false);
+      assert.equal((await postBeat({ cpuPercent: 20, ioPressureSomeAvg60: 55, ioPressureFullAvg60: 50 }))!.diskPressureHeld, false);
+      const noPsi = await postBeat({ cpuPercent: 10 });
+      assert.equal(noPsi!.diskPressureHeld, false);
+      assert.deepEqual(noPsi!.latest, { cpuPercent: 10 });
+    } finally {
+      await enabledServer.stop();
+    }
   });
 });
