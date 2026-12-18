@@ -909,6 +909,7 @@ export function MachineSettingsPage() {
             const action = attentionAction(item, fixButton);
             const error = item.kind === 'offline' ? 'runner.offline'
               : item.kind === 'engineSignedOut' || item.kind === 'noCliSignedIn' ? 'engine.signed-out'
+              : item.kind === 'quotaNearLimit' && Number(item.params.percent) >= 100 ? 'account.quota-exhausted'
               : item.kind === 'cannotSelfUpdate' ? 'runner.outdated' : undefined;
             return (
               <div

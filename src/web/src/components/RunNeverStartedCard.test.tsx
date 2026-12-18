@@ -367,6 +367,8 @@ describe('the card as it is drawn', () => {
     const html = renderToStaticMarkup(
       <RunNeverStartedCard never={machine} actions={{ sendAgain: () => {}, openRunner: () => {} }} />,
     );
+    expect(html).toContain('data-help-error="runner.offline"');
+    expect(html).toContain('data-help-article="machine-offline"');
     expect(html).toContain('The runner holding this session went offline');
     expect(html).toContain('Disconnected — runner went offline');
     expect(html).toContain('Send it again');
