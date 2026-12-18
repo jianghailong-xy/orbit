@@ -94,8 +94,6 @@ final class ProjectPageParityFixtureTests: XCTestCase {
                                              counts: ProjectDoneCounts(criteria: 1, met: 0, landed: 0, onMain: 0))
 
     func testThePageOrderIsWebsMobileOrderWithOpenItemsSecond() throws {
-        // The web project page moved to the Agent-First layout (08c5f5b889); the Apple page follows in that task.
-        try XCTSkipIf(true, "Until macOS and iOS follow the web's Agent-First project page: task 35GUJRCEmYE9wkgoMG1el")
         let web = try webMobileOrder()
         XCTAssertEqual(web.first, .openItems, "web's mobile page leads with Open items under its title area")
         XCTAssertEqual(ProjectPageListLogic.rows, [.header] + web)
@@ -104,8 +102,6 @@ final class ProjectPageParityFixtureTests: XCTestCase {
     }
 
     func testOpenItemsIsDrawnForAStartedProjectWithNothingOpen() throws {
-        // The web project page moved to the Agent-First layout (08c5f5b889); the Apple page follows in that task.
-        try XCTSkipIf(true, "Until macOS and iOS follow the web's Agent-First project page: task 35GUJRCEmYE9wkgoMG1el")
         let section = try XCTUnwrap(ProjectPage.openItemsSection(status: .open, started: true, derivedDone: counted,
                                                                  items: ProjectOpenItemsView()))
         XCTAssertEqual(section.hint, "0 need you · oldest first")
@@ -120,8 +116,6 @@ final class ProjectPageParityFixtureTests: XCTestCase {
     }
 
     func testOpenItemsIsDrawnForAProjectWithTwoOpen() throws {
-        // The web project page moved to the Agent-First layout (08c5f5b889); the Apple page follows in that task.
-        try XCTSkipIf(true, "Until macOS and iOS follow the web's Agent-First project page: task 35GUJRCEmYE9wkgoMG1el")
         let items = ProjectOpenItemsView(needsYou: [row("q", .coordinatorQuestion, assignee: .owner),
                                                     row("r", .taskFailed, assignee: .owner)],
                                          withCoordinator: [row("f", .taskFailed, assignee: .coordinator)])
