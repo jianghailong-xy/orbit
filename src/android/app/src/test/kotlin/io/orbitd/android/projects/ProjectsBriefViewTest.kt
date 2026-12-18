@@ -1,0 +1,115 @@
+package io.orbitd.android.projects
+
+import androidx.compose.runtime.mutableStateOf
+import androidx.compose.ui.test.*
+import androidx.compose.ui.test.junit4.createComposeRule
+import io.orbitd.android.core.cards.ProjectsBrief
+import io.orbitd.android.core.protocol.Wire
+import io.orbitd.android.ui.OrbitTheme
+import kotlinx.serialization.json.*
+import org.junit.Assert.assertNotNull
+import org.junit.Rule
+import org.junit.Test
+import org.junit.runner.RunWith
+import org.robolectric.RobolectricTestRunner
+import org.robolectric.annotation.Config
+import java.io.File
+
+@RunWith(RobolectricTestRunner::class)
+@Config(sdk = [29], qualifiers = "w800dp-h1800dp")
+class ProjectsBriefViewTest {
+    @get:Rule
+    val compose = createComposeRule()
+
+    private val fixture: JsonObject by lazy {
+        val path = "src/shared/src/projects-brief.fixture.json"
+        val file = generateSequence(File(System.getProperty("user.dir")).absoluteFile) { it.parentFile }
+            .map { File(it, path) }.firstOrNull { it.isFile }
+        assertNotNull("$path was not found above ${System.getProperty("user.dir")}", file)
+        Wire.json.parseToJsonElement(file!!.readText()).jsonObject
+    }
+
+    private fun JsonElement?.text() = (this as? JsonPrimitive)?.takeUnless { it is JsonNull }?.contentOrNull
+    private fun JsonElement?.int() = (this as? JsonPrimitive)?.takeUnless { it is JsonNull }?.intOrNull
+
+    private fun item(o: JsonObject) = ProjectsBrief.Item(
+        ProjectsBrief.Kind.valueOf(o["kind"].text()!!), o["id"].text()!!, o["waitingSince"].text(),
+        o["text"].text(), o["severity"].text(), o["taskCount"].int(), o["gapCount"].int(),
+        o["landingCandidateId"].text(), o["promotionId"].text()
+    )
+
+    private fun project(o: JsonObject) = ProjectsBrief.Project(
+        o["id"].text()!!, o["title"].text()!!, o["mainBranch"].text(), o["lastActivityAt"].text(),
+        o["hasCoordinator"]!!.jsonPrimitive.boolean, o["items"]!!.jsonArray.map { item(it.jsonObject) }
+    )
+
+    private fun caseInput(prefix: String): ProjectsBrief.Input {
+        val found = fixture["cases"]!!.jsonArray.map { it.jsonObject }
+            .first { it["case"].text()!!.startsWith(prefix) }["input"]!!.jsonObject
+        return ProjectsBrief.Input(
+            found["projects"]!!.jsonArray.map { project(it.jsonObject) },
+            found["now"].text()!!,
+            found["checkedAt"].text()!!,
+            found["refreshFailed"]!!.jsonPrimitive.boolean,
+            found["checkedClock"].text()!!
+        )
+    }
+
+    @Test
+    fun switchingChipsResetsShowAllExpansion() {
+        val many = caseInput("many:")
+        compose.setContent {
+            OrbitTheme {
+                ProjectsBriefPage(input = many, open = { _, _ -> }, rest = {}, retry = {}, retrying = false)
+            }
+        }
+
+        compose.onNodeWithTag("brief-show-all:UNDER_WAY").performClick()
+        compose.onNodeWithTag("brief-show-all:UNDER_WAY").assertDoesNotExist()
+
+        compose.onNodeWithTag("brief-chip:BLOCKER").performClick()
+        compose.onNodeWithTag("brief-show-all:UNDER_WAY").assertDoesNotExist()
+
+        compose.onNodeWithTag("brief-chip:ALL").performClick()
+        compose.onNodeWithTag("brief-show-all:UNDER_WAY").assertExists()
+    }
+
+    @Test
+    fun showsAllApplicableRowsWhenRefreshRemovesChipsOrSelectedKind() {
+        val many = caseInput("many:")
+        val normal = caseInput("normal: the board")
+        val inputState = mutableStateOf(many)
+
+        compose.setContent {
+            OrbitTheme {
+                ProjectsBriefPage(input = inputState.value, open = { _, _ -> }, rest = {}, retry = {}, retrying = false)
+            }
+        }
+
+        // Select Questions chip, then refresh many -> normal (chips disappear).
+        compose.onNodeWithTag("brief-chip:COORDINATOR_QUESTION").performClick()
+        compose.onNodeWithTag("brief-group:NOT_STARTED").assertDoesNotExist()
+
+        inputState.value = normal
+        compose.waitForIdle()
+        compose.onNodeWithTag("brief-chip:COORDINATOR_QUESTION").assertDoesNotExist()
+        compose.onNodeWithTag("brief-group:UNDER_WAY").assertExists()
+        compose.onNodeWithTag("brief-group:NOT_STARTED").assertExists()
+
+        // Refresh back to many, select Start chip, then remove all START_REQUEST items (chips remain, Start vanishes).
+        inputState.value = many
+        compose.waitForIdle()
+        compose.onNodeWithTag("brief-chip:START_REQUEST").performClick()
+        compose.onNodeWithTag("brief-group:UNDER_WAY").assertDoesNotExist()
+
+        inputState.value = many.copy(
+            projects = many.projects.map { p ->
+                p.copy(items = p.items.filter { it.kind != ProjectsBrief.Kind.START_REQUEST })
+            }
+        )
+        compose.waitForIdle()
+        compose.onNodeWithTag("brief-chip:ALL").assertIsSelected()
+        compose.onNodeWithTag("brief-group:UNDER_WAY").assertExists()
+        compose.onNodeWithTag("brief-group:NOT_STARTED").assertDoesNotExist()
+    }
+}

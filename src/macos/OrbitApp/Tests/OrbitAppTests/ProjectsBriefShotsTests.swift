@@ -53,6 +53,52 @@ final class ProjectsBriefShotsTests: XCTestCase {
         try capture(brief(board), named: "normal-dark", scheme: .dark)
     }
 
+    func testFilterResetsObsoleteChipAndClearsExpansionsOnChipChange() throws {
+        let all = try cases()
+        let many = try XCTUnwrap(all.first { $0.case.hasPrefix("many:") }?.input)
+        let normal = try XCTUnwrap(all.first { $0.case.hasPrefix("normal: the board") }?.input)
+
+        var filter = BriefFilterState()
+        filter.showingAll.insert(.underWay)
+        filter.expanded.insert("UNDER_WAY:p1")
+
+        // Switching to a kind chip resets both Show all and +N more expansions.
+        filter.selectChip(.coordinatorQuestion)
+        XCTAssertTrue(filter.showingAll.isEmpty)
+        XCTAssertTrue(filter.expanded.isEmpty)
+
+        let filtered = filter.resolved(for: many)
+        XCTAssertEqual(filtered.activeKind, .coordinatorQuestion)
+        XCTAssertEqual(filtered.groups.flatMap(\.rows).count, 2)
+        XCTAssertTrue(filtered.groups.flatMap(\.rows).allSatisfy { $0.kind == .coordinatorQuestion })
+
+        // Refresh many -> normal: chips disappear, so all normal rows are shown.
+        let afterNormal = filter.resolved(for: normal)
+        XCTAssertNil(afterNormal.activeKind)
+        XCTAssertNil(afterNormal.view.chips)
+        XCTAssertEqual(afterNormal.groups.flatMap(\.rows).count, afterNormal.view.groups.flatMap(\.rows).count)
+        XCTAssertFalse(afterNormal.groups.isEmpty)
+
+        // Refresh many -> many without the selected kind (Start): chips remain, activeKind falls back to nil (All).
+        filter.selectChip(.startRequest)
+        let withoutStarts = BriefInput(
+            projects: many.projects.map { project in
+                var copy = project
+                copy.items = project.items.filter { $0.kind != .startRequest }
+                return copy
+            },
+            now: many.now,
+            checkedAt: many.checkedAt,
+            refreshFailed: many.refreshFailed,
+            checkedClock: many.checkedClock
+        )
+        let afterVanishedKind = filter.resolved(for: withoutStarts)
+        XCTAssertNil(afterVanishedKind.activeKind)
+        XCTAssertNotNil(afterVanishedKind.view.chips)
+        XCTAssertEqual(afterVanishedKind.groups.map(\.group), afterVanishedKind.view.groups.map(\.group))
+        XCTAssertEqual(afterVanishedKind.groups.flatMap(\.rows).count, afterVanishedKind.view.groups.flatMap(\.rows).count)
+    }
+
     private func brief(_ input: BriefInput) -> some View {
         #if os(iOS)
         let compact = true

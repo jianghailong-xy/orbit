@@ -87,6 +87,45 @@ struct ProjectsBriefView: View {
     }
 }
 
+/// Filter and in-place expansion state for `ProjectsBriefContent`.
+struct BriefFilterState: Equatable {
+    /// The many state's chip: nil is All.
+    var chip: BriefItemKind?
+    /// Groups whose Show all was pressed.
+    var showingAll: Set<BriefGroup> = []
+    /// Rows whose "+N more" was pressed, by group and project.
+    var expanded: Set<String> = []
+
+    mutating func selectChip(_ kind: BriefItemKind?) {
+        chip = kind
+        showingAll.removeAll()
+        expanded.removeAll()
+    }
+
+    func activeKind(in view: BriefView) -> BriefItemKind? {
+        guard let chip, let chips = view.chips, chips.contains(where: { $0.kind == chip }) else {
+            return nil
+        }
+        return chip
+    }
+
+    func resolved(for input: BriefInput) -> (view: BriefView, activeKind: BriefItemKind?, projects: [BriefProject], groups: [BriefGroupView]) {
+        let view = ProjectsBrief.view(input)
+        let active = activeKind(in: view)
+        let projects = active.map { kind in
+            input.projects.map { project in
+                var project = project
+                project.items = project.items.filter { $0.kind == kind }
+                return project
+            }
+        } ?? input.projects
+        let groups = active == nil ? view.groups : ProjectsBrief.view(
+            BriefInput(projects: projects, now: input.now, checkedAt: input.checkedAt,
+                       refreshFailed: input.refreshFailed, checkedClock: input.checkedClock)).groups
+        return (view, active, projects, groups)
+    }
+}
+
 /// The Brief as drawn from its input: no reads and no navigation of its own, so the screenshots can
 /// draw it from the shared fixture.
 struct ProjectsBriefContent: View {
@@ -96,30 +135,18 @@ struct ProjectsBriefContent: View {
     let rest: (BriefRestFilter) -> Void
     let retry: () -> Void
 
-    /// The many state's chip: nil is All.
-    @State private var chip: BriefItemKind?
-    /// Groups whose Show all was pressed.
-    @State private var showingAll: Set<BriefGroup> = []
-    /// Rows whose "+N more" was pressed, by group and project.
-    @State private var expanded: Set<String> = []
+    @State private var filter = BriefFilterState()
 
     var body: some View {
-        let view = ProjectsBrief.view(input)
-        let projects = chip.map { kind in
-            input.projects.map { project in
-                var project = project
-                project.items = project.items.filter { $0.kind == kind }
-                return project
-            }
-        } ?? input.projects
-        let groups = chip == nil ? view.groups : ProjectsBrief.view(
-            BriefInput(projects: projects, now: input.now, checkedAt: input.checkedAt,
-                       refreshFailed: input.refreshFailed, checkedClock: input.checkedClock)).groups
+        let state = filter.resolved(for: input)
+        let view = state.view
+        let projects = state.projects
+        let groups = state.groups
 
         VStack(alignment: .leading, spacing: compact ? 14 : 18) {
             if let banner = view.banner { bannerLine(banner) }
             head(view)
-            if let chips = view.chips { chipRow(chips) }
+            if let chips = view.chips { chipRow(chips, activeKind: state.activeKind) }
             ForEach(groups) { group in
                 groupBlock(group, projects: projects, now: input.now)
             }
@@ -170,12 +197,12 @@ struct ProjectsBriefContent: View {
         .accessibilityAddTraits(.isHeader)
     }
 
-    private func chipRow(_ chips: [BriefChip]) -> some View {
+    private func chipRow(_ chips: [BriefChip], activeKind: BriefItemKind?) -> some View {
         ScrollView(.horizontal, showsIndicators: false) {
             HStack(spacing: 6) {
                 ForEach(chips) { item in
-                    let on = item.kind == chip
-                    Button { chip = item.kind } label: {
+                    let on = item.kind == activeKind
+                    Button { filter.selectChip(item.kind) } label: {
                         Text(item.label)
                             .font(.orbitLabel)
                             .padding(.horizontal, 10)
@@ -195,14 +222,14 @@ struct ProjectsBriefContent: View {
     // MARK: groups
 
     private func groupBlock(_ group: BriefGroupView, projects: [BriefProject], now: String) -> some View {
-        let all = showingAll.contains(group.group)
+        let all = filter.showingAll.contains(group.group)
         let rows = all ? ProjectsBrief.rowsUncapped(projects, group: group.group, now: now) : group.rows
         let uncapped = ProjectsBrief.rowsUncapped(projects, group: group.group, now: now)
         return VStack(alignment: .leading, spacing: 0) {
             groupHead(group, cut: !all && group.showAll != nil)
             ForEach(rows) { row in
                 rule
-                if !all, row.moreCount > 0, expanded.contains(key(group.group, row.projectId)) {
+                if !all, row.moreCount > 0, filter.expanded.contains(key(group.group, row.projectId)) {
                     ForEach(uncapped.filter { $0.projectId == row.projectId }) { one in
                         if one.id != row.id { rule }
                         rowView(one, group: group.group)
@@ -213,7 +240,7 @@ struct ProjectsBriefContent: View {
             }
             if let showAll = group.showAll, !all {
                 rule
-                Button(showAll) { showingAll.insert(group.group) }
+                Button(showAll) { filter.showingAll.insert(group.group) }
                     .buttonStyle(.plain)
                     .font(.orbitLabel)
                     .foregroundStyle(BriefPalette.brand)
@@ -349,7 +376,7 @@ struct ProjectsBriefContent: View {
     }
 
     private func moreButton(_ more: String, row: BriefRow, group: BriefGroup) -> some View {
-        Button(more) { expanded.insert(key(group, row.projectId)) }
+        Button(more) { filter.expanded.insert(key(group, row.projectId)) }
             .buttonStyle(.plain)
             .foregroundStyle(BriefPalette.brand)
     }

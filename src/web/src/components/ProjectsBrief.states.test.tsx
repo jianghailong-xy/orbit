@@ -35,16 +35,19 @@ let root: Root | null = null;
 let container: HTMLDivElement | null = null;
 const onRetry = vi.fn();
 
-async function render(name: string): Promise<void> {
-  container = document.createElement('div');
-  document.body.appendChild(container);
-  root = createRoot(container);
-  const mountedRoot = root;
+async function render(nameOrInput: string | BriefInput): Promise<void> {
+  if (!container) {
+    container = document.createElement('div');
+    document.body.appendChild(container);
+    root = createRoot(container);
+  }
+  const mountedRoot = root!;
+  const resolved = typeof nameOrInput === 'string' ? input(nameOrInput) : nameOrInput;
   await act(async () => {
     mountedRoot.render(
       <MemoryRouter>
         <BriefBody
-          input={input(name)}
+          input={resolved}
           phone={false}
           onRetry={onRetry}
           restPath={(half) => `/projects?tab=all&rest=${half}`}
@@ -199,6 +202,57 @@ describe('many items', () => {
       'Work already under way40first 5 shown',
       'Not started yet3Start requests · longest wait first',
     ]);
+  });
+
+  it('switching chips resets Show all and +N more expansions', async () => {
+    await render(MANY);
+
+    await press(button('Show all 40 ›'));
+    expect(rows('Work already under way')).toHaveLength(40);
+
+    await press(button('Blockers 31'));
+    expect(rows('Work already under way')).toHaveLength(3);
+
+    await press(button('All 43'));
+    expect(rows('Work already under way')).toHaveLength(5);
+    expect(button('Show all 40 ›')).toBeTruthy();
+
+    await press(button('+14 more blockers on this project'));
+    expect(rows('Work already under way')).toHaveLength(19);
+
+    await press(button('Blockers 31'));
+    await press(button('All 43'));
+    expect(rows('Work already under way')).toHaveLength(5);
+    expect(button('+14 more blockers on this project')).toBeTruthy();
+  });
+
+  it('shows all applicable rows when a refresh removes chips or the selected kind', async () => {
+    await render(MANY);
+    await press(button('Questions 6'));
+    expect(rows()).toHaveLength(2);
+
+    // Refresh many -> normal: chips disappear and all normal rows are shown.
+    await render('normal: the board, 19 things across 6 projects');
+    expect(chips()).toEqual([]);
+    expect(rows()).toHaveLength(6);
+
+    // Refresh back to many, select Start 3, then remove all START_REQUEST items (chips remain, Start vanishes).
+    await render(MANY);
+    await press(button('Start 3'));
+    expect(rows()).toHaveLength(3);
+
+    const base = input(MANY);
+    const withoutStarts: BriefInput = {
+      ...base,
+      projects: base.projects.map((project) => ({
+        ...project,
+        items: project.items.filter((item) => item.kind !== 'START_REQUEST'),
+      })),
+    };
+    await render(withoutStarts);
+    expect(button('All 40').getAttribute('aria-pressed')).toBe('true');
+    expect(rows('Work already under way')).toHaveLength(5);
+    expect(rows('Not started yet')).toHaveLength(0);
   });
 });
 
