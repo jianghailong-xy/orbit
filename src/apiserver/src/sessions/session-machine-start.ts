@@ -207,8 +207,14 @@ export async function resolveSessionMachineStart(
   }
   const online = runnerIsOnline(runner, now.getTime());
   const catalog = model && online && !ownModelSpace(credential, engine) ? runtimeCatalogModels(runner?.modelCatalog, engine) : undefined;
+  // A managed runner wakes by demand — except one its manager still calls READY: that one is not asleep, it
+  // is silent, and nothing wakes a runner the manager believes is up. Placing a new session on it would queue
+  // the work behind a machine that may never answer (and a lost run's replacement would start on the very
+  // runner that went silent, which it must never do). It reads offline here, so any other attached machine
+  // that can start the session is preferred; queued on it only when no other machine can take the session.
+  const wakeable = managed?.comingBack === true && (managed.state !== 'READY' || online);
   const readiness = assessMachineReadiness({
-    online, wakeable: managed?.comingBack === true, cloneState: machine?.cloneState ?? null,
+    online, wakeable, cloneState: machine?.cloneState ?? null,
     workDirFreeBytes: machine?.workDirFreeBytes ?? null, minFreeDiskMb: runner?.minFreeDiskMb ?? null,
     accountDeferred: accountDeferred || !!route?.hold, modelMissing: !!catalog && !catalog.some(row => row.value === model),
   });

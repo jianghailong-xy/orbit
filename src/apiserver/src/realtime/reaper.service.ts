@@ -298,10 +298,14 @@ function signedOff(runner: RunnerLiveness): boolean {
 
 /**
  * Whether the run of an auto-run task whose runner has gone silent is HELD for that runner rather than released
- * (sessions/lost-runner-run.ts): a task that auto-runs, and a runner that is there, has not signed off and is not
- * Orbit-managed — the runner facts `keptThroughRunnerSilence` keeps a plain conversation for. A managed runner's silence
- * is its manager's record of a stop, and the next instance reclaims on the same volume (§15.6); a runner that signed off
- * went away on purpose. Both are released as before.
+ * (sessions/lost-runner-run.ts): a task that auto-runs, and a runner that is there and has not signed off — the
+ * runner facts `keptThroughRunnerSilence` keeps a plain conversation for, a managed runner's included (owner
+ * decision, 2026-12-17). A managed runner's OFFLINE is its manager's record of a proven stop, after which the next
+ * generation reclaims on the same volume (§15.6), so it is released as before, as is a runner that signed off. But a
+ * managed runner that is only silent has no such record: its instance may be partitioned and alive, and no next
+ * generation exists to hand the run to — the manager issues one only on a proven stop. Its silence is read as a
+ * self-hosted runner's is, and the run waits for it for the auto-retry's longer managed wait (field case 2026-12-16:
+ * an Orbit Cloud runner silent for about 40 minutes that never stopped; the run was released and the work done twice).
  */
 function heldForItsRunner(s: {
   taskId: string | null;
@@ -311,9 +315,12 @@ function heldForItsRunner(s: {
   return s.taskId != null && s.task?.autoRunWhenReady === true && runnerOnlySilent(s.assignedRunner);
 }
 
-/** The runner half of `heldForItsRunner`: there, not managed, not signed off. Re-asked of the row the hold writes. */
+/**
+ * The runner half of `heldForItsRunner`: there, and no stop on the record — a self-hosted runner's OFFLINE is its own
+ * sign-off, a managed runner's its manager's record of a proven stop. Re-asked of the row the hold writes.
+ */
 function runnerOnlySilent(runner: RunnerLiveness | null | undefined): boolean {
-  return !!runner && !runner.managedRunner && runner.status !== 'OFFLINE';
+  return !!runner && runner.status !== 'OFFLINE';
 }
 
 /** `runnerLooksOffline`'s claim clause as the finalizing write's WHERE: not claimed inside the window. */
@@ -865,9 +872,10 @@ export class ReaperService implements OnModuleInit, OnModuleDestroy {
               //    inserts its own session (releaseLostRun). A resume of this run after that is a revive,
               //    and it loses at the index: a 23505 the transaction classifier calls permanent, refused
               //    as the task already running, so auto-retry takes its ordinary backoff rather than
-              //    spinning (realtime/lost-runner-replacement.pg.spec.ts). On a managed runner, or one
-              //    that signed off, the run is released and its task reclaimed as before, with nothing
-              //    armed: the scheduler's re-dispatch is its one retry.
+              //    spinning (realtime/lost-runner-replacement.pg.spec.ts). On a runner that signed off — a
+              //    managed runner's OFFLINE is its manager's record of a proven stop — the run is released
+              //    and its task reclaimed as before, with nothing armed: the scheduler's re-dispatch is its
+              //    one retry.
               //  - A task that does not auto-run is retried by nobody else, so its run is released with
               //    the retry armed on it. It used to be left to a scheduler that would never select it:
               //    two of the four sessions reaped on 2026-09-15 were, one of them holding 88 uncommitted
@@ -875,8 +883,9 @@ export class ReaperService implements OnModuleInit, OnModuleDestroy {
               //    the scheduler finds a released run with its retry armed or claimed and stands aside
               //    (RUN_RETRY_ARMED, autoRunRetryDecisions); a dispatch that raced past that read meets
               //    the revive at the same index, where whichever writes second loses.
-              //  - A plain conversation here is on a managed runner or one that signed off (the others
-              //    are kept through the silence above), and nothing else retries it either.
+              //  - A plain conversation here is on a runner that signed off — a managed one's OFFLINE is
+              //    its manager's record of a stop (the others are kept through the silence above) — and
+              //    nothing else retries it either.
               //
               // Neither §13.6 SU6 nor §13.1 AG6 answers any of this; they are about supersession and
               // aggregate parents, and neither looks at who else is running.
@@ -1310,7 +1319,8 @@ export class ReaperService implements OnModuleInit, OnModuleDestroy {
       armRetry?: boolean;
       /**
        * Keep the session HELD for its runner instead of releasing it (sessions/lost-runner-run.ts): an auto-run task's
-       * run whose runner has only gone quiet. The same write otherwise — its turn failed, its retry armed (with
+       * run whose runner has only gone quiet — a managed runner's included while its manager has recorded no stop
+       * (`runnerOnlySilent`). The same write otherwise — its turn failed, its retry armed (with
        * `armRetry`), the queue drained — but no `finished_at` and no `cancel_requested_at`, so it keeps its task's
        * execution claim and parks for the retry; its inbox lease reserved for a claim, and `runner_lost_at` written.
        * Its task is left as it is. Re-asked of the runner read under the lock (`runnerOnlySilent`); a session the hold
@@ -1386,8 +1396,9 @@ export class ReaperService implements OnModuleInit, OnModuleDestroy {
           )) {
           return { ok: false, taskReclaimed: false, currentWorkTerminalized: 0 };
         }
-        // The hold is for a runner that has only gone quiet, asked again of the row read here: one that signed off
-        // since (or a row that says managed) is left for the next sweep, which releases it as before.
+        // The hold is for a runner that has only gone quiet, asked again of the row read here: one that
+        // signed off since — a managed runner's manager recording a stop is that too — is left for the
+        // next sweep, which releases it as before.
         if (opts.holdForRunner && !runnerOnlySilent(runner)) {
           return { ok: false, taskReclaimed: false, currentWorkTerminalized: 0 };
         }
