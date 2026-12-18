@@ -67,6 +67,9 @@ let requests: string[] = [];
 let container: HTMLDivElement;
 let root: Root | null = null;
 
+/** Whether the server holds a DeepSeek key, as `GET /auth/capabilities` says (`helpAsk`). */
+let guideKey = true;
+
 beforeEach(() => {
   (globalThis as { IS_REACT_ACT_ENVIRONMENT?: boolean }).IS_REACT_ACT_ENVIRONMENT = true;
   localStorage.clear();
@@ -74,6 +77,7 @@ beforeEach(() => {
   conversation = ANSWERED;
   list = { questions: [] };
   requests = [];
+  guideKey = true;
   Element.prototype.scrollIntoView = function scrollIntoView() {
     return Promise.resolve();
   } as unknown as Element['scrollIntoView'];
@@ -92,6 +96,8 @@ beforeEach(() => {
                 ? [201, { id: 's-ask' }]
                 : url === '/api/help/ask/s-ask'
                   ? [200, conversation]
+                  : url === '/api/auth/capabilities'
+                    ? [200, { managedRunners: { enabled: false, contractVersion: 1 }, helpAsk: { enabled: guideKey } }]
                   : url === '/api/users/me'
                     ? [200, { id: 'u1', email: 'mia@example.com', name: 'Mia Chen', createdAt: '', role: 'MEMBER', preferences: {} }]
                     : url === '/api/runners'
@@ -219,6 +225,15 @@ describe('the panel (board 04 ④)', () => {
     expect(panel()!.querySelector('[data-help-failure-kind]')?.textContent).toContain('runner offline');
     const post = vi.mocked(fetch).mock.calls.find(([url, init]) => url === '/api/help/ask' && init?.method === 'POST')!;
     expect(JSON.parse(String(post[1]?.body))).toEqual({ content: 'Why?', surface: 'failure-card', failure });
+  });
+
+  it('on a server with no DeepSeek key (§8 Q1 = A), a failure card offers no ✦ Why?', async () => {
+    guideKey = false;
+    await mount();
+    await click(button('Close guide')!);
+    expect(container.querySelectorAll('[data-help-error="token.invalid"]').length).toBeGreaterThan(0);
+    expect(container.querySelector('[data-run-never-started="RUNNER_OFFLINE"]')).not.toBeNull();
+    expect([...container.querySelectorAll('button')].filter((b) => b.textContent === '✦ Why?')).toEqual([]);
   });
 
   it('has the ✦ mark and "Guide" in the header, with new conversation, past conversations and close', async () => {
