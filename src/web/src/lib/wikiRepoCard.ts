@@ -45,7 +45,7 @@ export interface WikiRepoCard {
  */
 export function wikiRepoCard(health: Pick<WikiSpaceHealth, 'repo' | 'maintenance'>, now: number): WikiRepoCard | null {
   const { repo, maintenance } = health;
-  if (!maintenance.enabled) return null;
+  if (!maintenance?.enabled) return null;
   const tier = repo?.tier ?? null;
   const failed = maintenance.lastRun?.outcome === 'failed';
   if ((tier === null || tier === 'git') && !failed) return null;
