@@ -1,12 +1,13 @@
 // The second walkthrough on the isolated stack (stack.sh up, seed.mjs): the .agents guard stops something ANOTHER
 // session started, and the owner decides on that other session, its parent. Same parts as walkthrough.mjs: the stack's
 // web in a browser, a real runner, the installed agy, the scripted Gemini. Screenshots in <stack>/shots/parent/.
-//   1  a session delegates an Auto SubAgent: the trust card is on the delegating session; trusting it runs the SubAgent
-//   2  the file changes and the session creates an Auto session: its trust card is on the creating session too, and
+//   1  the owner trusts the hooks for an Auto session, which then delegates an Auto SubAgent: the SubAgent still refuses
+//      them, files no card, and leaves a line on the session
+//   2  the file changes and a session creates an Auto session: its trust card is on the creating session too, and
 //      pressed there it releases the created session's held message
 //   3  .agents/mcp_config.json, which has no card: a SubAgent it stops leaves a line on the parent
 //   4  and so does a created session it stops, linked from that line
-// The parent runs in Bypass, the one mode the guard does not hold the parent itself in.
+// From step 2 the parent runs in Bypass, the one mode the guard does not hold the parent itself in.
 import assert from 'node:assert/strict';
 import { execFileSync } from 'node:child_process';
 import { mkdirSync, readFileSync, rmSync, writeFileSync } from 'node:fs';
@@ -68,26 +69,34 @@ const open = async (id) => {
 };
 try {
   // 1
-  const parent = (await call('POST', '/sessions', T, {
-    workspaceId, provider: provider.slug, permissionMode: 'bypassPermissions', prompt: delegate('Say hello from a SubAgent'),
+  const trusting = (await call('POST', '/sessions', T, {
+    workspaceId, provider: provider.slug, permissionMode: 'auto', prompt: delegate('Say hello from a SubAgent'),
   })).id;
-  const asked = await trustCard(parent);
-  assert.ok(asked.subagentRunId, 'the card names the SubAgent run');
+  const asked = await trustCard(trusting);
   assert.equal(asked.input.path, hooksPath);
-  await open(parent);
-  await card.waitFor({ timeout: 60_000 });
-  await card.getByText('Agent · Say hello from a SubAgent').waitFor({ timeout: 10_000 });
-  await shot(page, `${out}/01-subagent-trust-card-on-the-parent.png`);
+  assert.ok(!asked.subagentRunId, 'the card is the session’s own');
+  await open(trusting);
   await card.getByRole('button', { name: 'Review and trust' }).click();
   const ran = await until('the SubAgent to finish', async () =>
-    (await get(`/sessions/${parent}/subagents`)).find((r) => r.status !== 'RUNNING'), { timeoutMs: 240_000 });
-  assert.equal(ran.status, 'DONE', JSON.stringify(ran));
-  await idle(parent);
-  note('1 PASS: the SubAgent’s trust card was on its parent, and trusting it there ran the SubAgent');
+    (await get(`/sessions/${trusting}/subagents`)).find((r) => r.status !== 'RUNNING'), { timeoutMs: 240_000 });
+  assert.equal(ran.status, 'FAILED', JSON.stringify(ran));
+  const hooksLine = page.getByText(/The SubAgent “Say hello from a SubAgent” didn't run: Antigravity refused to start because .*hooks\.json defines hooks/);
+  await hooksLine.waitFor({ timeout: 240_000 });
+  assert.match(await hooksLine.innerText(), /Trusting this file covers sessions, not SubAgents\./);
+  await idle(trusting);
+  const cards = (await get(`/sessions/${trusting}/approvals`)).filter((a) => a.toolName === 'orbit_agy_hooks_trust');
+  assert.deepEqual(cards.map((a) => [a.id, a.status]), [[asked.id, 'ALLOWED']], 'the SubAgent filed no card');
+  assert.equal(await card.count(), 0);
+  await hooksLine.scrollIntoViewIfNeeded();
+  await shot(page, `${out}/01-subagent-refused-beside-trusted-hooks.png`);
+  note('1 PASS: a SubAgent refused the hooks its parent’s owner trusts, and left a line on the parent:', await hooksLine.innerText());
 
   // 2
   changeHooks();
-  await send(parent, createSession('Port the parser'));
+  const parent = (await call('POST', '/sessions', T, {
+    workspaceId, provider: provider.slug, permissionMode: 'bypassPermissions', prompt: createSession('Port the parser'),
+  })).id;
+  await open(parent);
   const childCard = await trustCard(parent, asked.input.sha256);
   assert.equal(childCard.childSession.title, 'Port the parser');
   const child = childCard.childSession.id;
