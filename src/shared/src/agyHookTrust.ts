@@ -144,6 +144,8 @@ export const AGY_HOOKS_TRUST_COPY = {
   openFile: 'Open file',
   hideFile: 'Hide file',
   useBypass: 'Use Bypass for this session',
+  /** The same button where the card is shown on the session that created the one asking. */
+  useBypassThere: 'Use Bypass for that session',
   useBypassHint: 'Bypass turns off permission checks for the whole session. Nothing is trusted.',
   bypassUnavailable: 'This runner runs as root, so its sessions can’t use Bypass.',
   footnote:
@@ -154,6 +156,22 @@ export const AGY_HOOKS_TRUST_COPY = {
   usedBypass: 'Not trusted · this session uses Bypass',
   declined: (path: string) => `Not trusted · ${agyHooksShortPath(path)}`,
 } as const;
+
+/** The system-event noticeKinds that tell the owner, on a session that created another, what stopped the other one. */
+export const AGY_REFUSAL_NOTICE_KINDS = {
+  /** Antigravity refuses to run there beside the checkout's `.agents` configuration. */
+  refused: 'antigravity-session-refused',
+  /** It holds a message behind a hooks trust card, which this session shows as well (`ApprovalInfo.childSession`). */
+  waiting: 'antigravity-session-waiting',
+} as const;
+
+export interface AgyRefusalNotice {
+  noticeKind: (typeof AGY_REFUSAL_NOTICE_KINDS)[keyof typeof AGY_REFUSAL_NOTICE_KINDS];
+  /** What the line is about: one is written per key. */
+  noticeKey: string;
+  notice: string;
+  childSessionId: string;
+}
 
 /** `.agents/hooks.json`: the file's last two segments, which is how the card's chip names it. */
 export function agyHooksShortPath(path: string): string {

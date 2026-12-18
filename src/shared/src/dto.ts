@@ -4202,6 +4202,9 @@ export interface ApprovalInfo {
    *  `toolUseId` is then the child's own call, prefixed with the run id as the parent's transcript writes it.
    *  Absent on every card the session asked itself. */
   subagentRunId?: string;
+  /** A session this one created, whose hooks trust card this is (`orbit_agy_hooks_trust`): listed here too because
+   *  its owner may never open that session. `sessionId` is that session; the card is answered through either. */
+  childSession?: { id: string; title: string };
   status: ApprovalStatus;
   message?: string;
   createdAt: string;

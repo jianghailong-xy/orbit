@@ -387,3 +387,143 @@ test('“Use Bypass for this session” trusts nothing: the card is declined, th
     assert.equal((await trustRows(stack, rooted.ownerId)).length, 1);
   });
 });
+
+/** What the owner reads in a session's transcript, as stored or as its runner is handed it. */
+async function lines(stack: Stack, sessionId: string): Promise<Array<{ noticeKind: string; notice: string; childSessionId: string }>> {
+  const { rows } = await stack.sql.query<{ payload: { noticeKind: string; notice: string; childSessionId: string } }>(
+    `SELECT payload FROM run_event WHERE session_id = $1 AND type = 'system' AND payload ? 'noticeKind' ORDER BY seq`, [sessionId]);
+  return rows.map((row) => row.payload);
+}
+
+async function childOf(stack: Stack, f: Fixture, title: string): Promise<string> {
+  const id = await idleSession(stack, f);
+  // Its turn is running: the message its card holds.
+  await stack.db.session.update({ where: { id }, data: { parentSessionId: f.sessionId, title, engineTurnActive: true } });
+  return id;
+}
+
+test('a session another one created asks to trust its hooks: the card and a line are on the creating session, and the answer there reaches the one that asked', { skip, timeout: 120_000 }, async () => {
+  await withStack(async (stack) => {
+    const f = await account(stack, 'sibling', 'claude');
+    const child = await childOf(stack, f, 'Port the parser');
+    const listedBefore = (await stack.db.session.findUniqueOrThrow({ where: { id: f.sessionId } })).listedAt;
+    const asked = await fileCard(stack, f, card(), undefined, child);
+    assert.equal(asked.status, 'PENDING');
+
+    const [shown, ...others] = await stack.sessions.listApprovals(f.ownerId, f.sessionId, 'PENDING');
+    assert.deepEqual(others, []);
+    assert.equal(shown.id, asked.id);
+    assert.equal(shown.sessionId, child);
+    assert.deepEqual(shown.childSession, { id: child, title: 'Port the parser' });
+    assert.deepEqual((await stack.sessions.listApprovals(f.ownerId, child, 'PENDING')).map((a) => [a.id, a.childSession]), [[asked.id, undefined]],
+      'and it is still on its own session, as its own');
+    const [line, ...more] = await lines(stack, f.sessionId);
+    assert.deepEqual(more, []);
+    assert.equal(line.noticeKind, 'antigravity-session-waiting');
+    assert.equal(line.childSessionId, child);
+    assert.match(line.notice, /“Port the parser”, a session this one created, is waiting for you/);
+    assert.ok(line.notice.includes(HOOKS_PATH), line.notice);
+    const listedAfter = (await stack.db.session.findUniqueOrThrow({ where: { id: f.sessionId } })).listedAt;
+    assert.ok(listedAfter! > listedBefore!, 'the creating session moves up the owner’s list');
+
+    // A token confined to another workspace sees neither, and cannot answer it through the parent.
+    const confined = { kind: 'PAT', tokenId: randomUUID(), scopes: [], workspaceIds: [randomUUID()] } as const;
+    assert.deepEqual(await stack.sessions.listApprovals(f.ownerId, f.sessionId, 'PENDING', undefined, confined as never), []);
+    await assert.rejects(stack.sessions.decideApproval(f.ownerId, f.sessionId, asked.id, { behavior: 'allow' }, confined as never));
+    // Nor does a session that did not create it.
+    const unrelated = await idleSession(stack, f, 'claude');
+    await assert.rejects(stack.sessions.decideApproval(f.ownerId, unrelated, asked.id, { behavior: 'allow' }, LOGIN));
+
+    await stack.sessions.decideApproval(f.ownerId, f.sessionId, asked.id, { behavior: 'allow' }, LOGIN);
+    const answer = await poll(stack, f, asked.id, child);
+    assert.equal(answer.status, 'ALLOWED');
+    assert.equal(answer.agyHookTrust?.path, HOOKS_PATH, 'the session that asked is handed the approval');
+    assert.deepEqual(await stack.sessions.listApprovals(f.ownerId, f.sessionId, 'PENDING'), []);
+    await assert.rejects(stack.sessions.decideApproval(f.ownerId, f.sessionId, asked.id, { behavior: 'deny' }, LOGIN),
+      /no longer waiting for this answer/);
+  });
+});
+
+test('Use Bypass pressed on the creating session moves the session that asked to Bypass, and not its creator', { skip, timeout: 120_000 }, async () => {
+  await withStack(async (stack) => {
+    const f = await account(stack, 'sibling-bypass');
+    const child = await childOf(stack, f, 'Port the parser');
+    const asked = await fileCard(stack, f, card(), undefined, child);
+    await stack.sessions.decideApproval(f.ownerId, f.sessionId, asked.id, { behavior: 'deny', useBypass: true }, LOGIN);
+    const modes = await stack.db.session.findMany({ where: { id: { in: [child, f.sessionId] } }, select: { id: true, permissionMode: true } });
+    assert.equal(modes.find((s) => s.id === child)?.permissionMode, 'bypassPermissions');
+    assert.equal(modes.find((s) => s.id === f.sessionId)?.permissionMode, 'auto');
+    assert.equal((await poll(stack, f, asked.id, child)).useBypass, true);
+  });
+});
+
+test('a created session the guard refused puts one line on its creator per file, and an ordinary failure none', { skip, timeout: 120_000 }, async () => {
+  await withStack(async (stack) => {
+    const f = await account(stack, 'refused', 'claude');
+    const child = await childOf(stack, f, 'Port the parser');
+    const mcp = '/home/orbit/eric/.agents/mcp_config.json';
+    let seq = 0;
+    const fail = (sessionId: string, refused?: string) => stack.api.events({ id: f.runnerId } as never, sessionId, {
+      events: [{ seq: ++seq, type: 'error', ts: new Date().toISOString(), payload: {
+        message: 'Antigravity didn’t start.', ...(refused ? { agyConfigRefused: { path: refused, defines: 'MCP servers' } } : {}),
+      } }],
+    } as never);
+    const told = async (count: number): Promise<Awaited<ReturnType<typeof lines>>> => {
+      // Written after the batch is answered, so waited for.
+      for (let i = 0; i < 100; i++) {
+        const now = await lines(stack, f.sessionId);
+        if (now.length >= count) return now;
+        await new Promise((resolve) => setTimeout(resolve, 50));
+      }
+      return lines(stack, f.sessionId);
+    };
+    await fail(child);
+    await fail(child, mcp);
+    const [line] = await told(1);
+    assert.equal(line?.noticeKind, 'antigravity-session-refused');
+    assert.equal(line.childSessionId, child);
+    assert.match(line.notice, /“Port the parser”, a session this one created, failed/);
+    assert.ok(line.notice.includes(`${mcp} defines MCP servers`), line.notice);
+
+    await fail(child, mcp);
+    await fail(child, HOOKS_PATH);
+    assert.deepEqual((await told(2)).map((l) => l.notice.includes(mcp)), [true, false], 'the same file says nothing twice; another file does');
+
+    // A session nobody created has nobody to tell.
+    await fail(f.sessionId, mcp);
+    await new Promise((resolve) => setTimeout(resolve, 300));
+    assert.equal((await lines(stack, f.sessionId)).length, 2);
+  });
+});
+
+test('a creator live on its runner is handed the line as a notice turn, which its runner numbers', { skip, timeout: 120_000 }, async () => {
+  await withStack(async (stack) => {
+    const f = await account(stack, 'live-parent', 'claude');
+    const child = await childOf(stack, f, 'Port the parser');
+    await stack.db.runner.update({ where: { id: f.runnerId }, data: { capabilities: ['main-checkout-git/v1'] } });
+    await stack.db.session.update({ where: { id: f.sessionId }, data: { turnState: turnStateOfWord(RunStatus.RUNNING) } });
+    await fileCard(stack, f, card(), undefined, child);
+    assert.deepEqual(await lines(stack, f.sessionId), [], 'no event is numbered behind the runner’s back');
+    const turns = await stack.db.conversationTurn.findMany({ where: { sessionId: f.sessionId, kind: 'notice' } });
+    assert.equal(turns.length, 1);
+    assert.match((JSON.parse(turns[0].content!) as { notice: string }).notice, /is waiting for you/);
+  });
+});
+
+test('a SubAgent’s trust card is filed under its parent and names its run', { skip, timeout: 120_000 }, async () => {
+  await withStack(async (stack) => {
+    const f = await account(stack, 'subagent');
+    const run = await stack.db.subagentRun.create({ data: {
+      ownerId: f.ownerId, sessionId: f.sessionId, toolUseId: 'toolu_delegate', type: 'general', definitionSource: 'builtin', decision: {},
+    } });
+    const asked = await stack.api.createApproval({ id: f.runnerId, ownerId: f.ownerId } as never, f.sessionId, {
+      toolName: AGY_HOOKS_TRUST_TOOL_NAME, input: card(), toolUseId: `${run.id}:trust`, subagentRunId: run.id,
+    });
+    assert.equal(asked.status, 'PENDING');
+    const [shown] = await stack.sessions.listApprovals(f.ownerId, f.sessionId, 'PENDING');
+    assert.equal(shown.id, asked.id);
+    assert.equal(shown.subagentRunId, run.id);
+    await stack.sessions.decideApproval(f.ownerId, f.sessionId, asked.id, { behavior: 'allow' }, LOGIN);
+    assert.equal((await poll(stack, f, asked.id)).agyHookTrust?.path, HOOKS_PATH);
+  });
+});

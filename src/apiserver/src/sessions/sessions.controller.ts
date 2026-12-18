@@ -1054,7 +1054,7 @@ export class SessionsController {
     @Query('status') status?: string,
     @Query('toolName') toolName?: string,
   ) {
-    return this.sessions.listApprovals(user.userId, id, status, toolName);
+    return this.sessions.listApprovals(user.userId, id, status, toolName, user.credential);
   }
 
   /** Allow or deny a pending tool-permission approval. */

@@ -646,6 +646,7 @@ import {
   AGY_HOOKS_ALREADY_TRUSTED_MESSAGE, AGY_HOOKS_TRUST_TOOL_NAME, agyHooksAlreadyTrusted, agyHooksTrustCardInput,
   agyHookTrustAnswer,
 } from '../sessions/agy-hook-trust';
+import { refusedAgyConfigOf, tellParentOfAgyRefusal, tellParentOfAgyTrustCard } from '../sessions/agy-refusal-notice';
 import { sanitizeMachineWrite, sanitizeWorkspaceWrite } from './runner-agents.controller';
 import { workspaceWriteCardInput } from './runner-workspace-approval';
 import { turnOutcomeOf } from './turn-outcome';
@@ -7324,11 +7325,8 @@ export class RunnerApiController {
     const refused = levelRefused || conditionAnswer?.status === 'DENIED';
     // A hooks trust card (sessions/agy-hook-trust.ts) says what this server read out of the file the runner sent, and
     // is not a question at all when the owner has already approved exactly that file and its programs on this runner:
-    // a session claimed before they did, or reclaimed since, asks and is answered from the table. A SubAgent's agy
-    // keeps refusing hooks, so its run cannot file one.
-    if (stripNul(dto.toolName) === AGY_HOOKS_TRUST_TOOL_NAME && stripNul(dto.subagentRunId ?? '').trim() !== '') {
-      throw new BadRequestException('a SubAgent cannot ask to trust a hooks.json: its agy refuses checkout hooks');
-    }
+    // a session claimed before they did, or reclaimed since, asks and is answered from the table. A SubAgent in Auto
+    // files one under its parent, for the runner it runs on.
     const trustCard = existing ? null
       : await agyHooksTrustCardInput(this.prisma, { ownerId: session.ownerId, runnerId: runner.id }, stripNul(dto.toolName), stripNul(dto.input));
     const alreadyTrusted = trustCard !== null && !refused && !conditionRun
@@ -7502,6 +7500,8 @@ export class RunnerApiController {
       // slow APNs round-trip can't delay the runner's approval-create response.
       if (fallback) void this.push.notifyApprovalRequest(sessionId, approval.id, approval.toolName, true);
       else void this.push.notifyApprovalRequest(sessionId, approval.id, approval.toolName);
+      // The session that created this one shows the card too, under a line that names this session.
+      if (trustCard) await tellParentOfAgyTrustCard(this.prisma, this.realtime, sessionId, approval.id, trustCard.path);
       // Settings › Translation (3A, reply-translation.ts): the card goes out in the agent's words at once, and again in
       // the owner's language once it is translated.
       if (cardHasText(approval.input, approval.toolName)) {
@@ -11121,6 +11121,9 @@ export class RunnerApiController {
         })();
       }
     }
+    // A start the checkout's .agents configuration refused is put to the owner on the session that created this one.
+    const refusedConfig = refusedAgyConfigOf(durable);
+    if (refusedConfig) void tellParentOfAgyRefusal(this.prisma, this.realtime, sessionId, refusedConfig);
     // Settings › Translation (reply-translation.ts): a reply or suggestion this batch stored whole is translated
     // for an owner with translation on, in the background. The owner's switch is read only for a batch that holds
     // something to translate — most hold none.

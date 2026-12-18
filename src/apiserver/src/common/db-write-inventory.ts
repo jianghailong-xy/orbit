@@ -4088,6 +4088,18 @@ export const TRANSACTION_UNITS: readonly TransactionUnit[] = [
     effects: 'None inside. A settled subject and its container\'s terminal status commit together or not at all; the next fact-driven compensation point re-runs the unit.',
     answer: 'Typed 503 from the global boundary; the edge that called it runs from the fact it had already committed, and the conditional write makes a second attempt a no-op.',
   },
+  // The line that tells a session its created session was stopped by .agents config (docs/antigravity-runtime-contract.md §3.7).
+  {
+    at: 'sessions/agy-refusal-notice.ts#tellParent',
+    shape: 'TX_RETRIED',
+    locks: "The creating session's row (rank 30) by SELECT … FOR UPDATE (writeSystemLine), alone: the created session is read before, unlocked, and its own transaction has committed. Then either one conversation_turn INSERT (the `notice` turn, seq max+1 read under that lock) or one run_event INSERT at max(seq)+1 read under the same lock (rank 60), then one UPDATE of the same session's listed_at.",
+    identity: 'The notice key — its kind with the created session and the file or card it is about — which is the notice turn’s client_turn_id and is looked up in the session’s stored system events under the lock, so a session refused again by the same file, or an event batch sent again, writes no second line.',
+    isolation: '',
+    attempts: 4,
+    replay: "The stored lines, the session's state, its runner's capability and max(seq) are read inside the closure under the session lock, so a re-run decides afresh.",
+    effects: 'None inside. After commit the event is published, or the runner hinted that a notice waits in the inbox, and the session row announced.',
+    answer: 'Logged and swallowed: the caller (an event batch, a filed card) has committed its own work, and the created session still says what stopped it.',
+  },
   // The main checkout relay (migration 0534, docs/main-checkout-git-contract.md §10): an outcome and its line.
   {
     at: 'workspaces/main-checkout.service.ts#act',
@@ -4849,7 +4861,7 @@ export const TRANSACTION_PARTICIPANTS: readonly TransactionParticipant[] = [
   // `session_request` has none to the asker.
   { at: 'sessions/session-message.ts#chargeSessionMessage', under: "sessions.createTurn and sessions.resume (its revive) through participateSendTransaction, and sessions.interrupt through participateFollowUpTransaction, for the three session-to-session doors (runnerSessions.sendMessage, runnerSessions.interruptSession, projects.sendToCoordinator) — under the rank-30 Session lock of the RECIPIENT those transactions already hold, before the turn row is written. A DELETE of this pair's session_message_charge rows whose 5-minute window is over, a count of the rest, and one INSERT when the message is admitted (rank 60, its one foreign key that same session row), so it takes no lock outside the one its caller holds; a replay of a committed clientTurnId never reaches it, and a refusal after it rolls it back with the turn" },
   // Test-only, and reachable only from the harness's own transaction.
-  { at: 'workspaces/main-checkout.service.ts#writeLine', under: 'workspaces/main-checkout.service.ts#finish, #finishNew, #actionResult and #act — the initiating session row FOR UPDATE, then its notice turn or its run_event at max(seq)+1, after the request row its caller already wrote' },
+  { at: 'sessions/session-system-line.ts#writeSystemLine', under: "workspaces/main-checkout.service.ts#finish, #finishNew, #actionResult and #act (through writeLine, after the request row its caller already wrote) and sessions/agy-refusal-notice.ts#tellParent — the named session's row FOR UPDATE, then its notice turn or its run_event at max(seq)+1" },
   { at: 'drive/drive-chat-change-record.ts#groupFor', under: "drive.createFolder, drive.createFile, drive.rename, drive.moveToTrash, drive.commit (finishCommit) and drive.setMtime, last of every row they lock: for the owner's Apply the group it names FOR UPDATE, else collectingGroup for the Drive-chat turn of the writer" },
   { at: 'drive/drive-chat-change-record.ts#collectingGroup', under: "groupFor, inside a drive.service.ts unit: the turn's collecting drive_chat_change_group INSERTed ON CONFLICT (drive_chat_change_group_collecting_key) DO NOTHING, its foreign keys taking the user and the session FOR KEY SHARE, then FOR UPDATE; a concurrent write of the same turn waits here for the first to commit" },
   { at: 'drive/drive-chat-change-record.ts#insertChange', under: 'recordDriveChatChange and followDriveChatChange, under the group row FOR UPDATE that groupFor holds: one drive_chat_change INSERT, its foreign keys taking that group and the user FOR KEY SHARE' },
