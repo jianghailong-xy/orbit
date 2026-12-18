@@ -14,7 +14,6 @@ import (
 	"bufio"
 	"bytes"
 	"context"
-	"encoding/base64"
 	"encoding/json"
 	"errors"
 	"fmt"
@@ -648,6 +647,56 @@ func kimiServerRejectedThinking(err error) bool {
 	return strings.Contains(low, "thinking") || strings.Contains(low, "effort") || apiErr.Code == 40001 || apiErr.Status == http.StatusBadRequest
 }
 
+const kimiServerMaxPromptBytes = 1048576
+
+type kimiServerTooLargeError struct {
+	bytes int
+}
+
+func (e *kimiServerTooLargeError) Error() string {
+	return kimiServerTooLargeMessage(e.bytes)
+}
+
+func kimiServerTooLargeMessage(bodyBytes int) string {
+	if bodyBytes <= 0 {
+		return "This message is over 1 MB. Kimi Code accepts up to 1 MB per message. Shorten the text or attach it as a file."
+	}
+	return fmt.Sprintf("This message is %.1f MB. Kimi Code accepts up to 1 MB per message. Shorten the text or attach it as a file.",
+		float64(bodyBytes)/float64(kimiServerMaxPromptBytes))
+}
+
+func isKimiTooLargeError(err error) bool {
+	var tooLarge *kimiServerTooLargeError
+	if errors.As(err, &tooLarge) {
+		return true
+	}
+	var apiErr *kimiServerAPIError
+	return errors.As(err, &apiErr) && (apiErr.Code == 50001 || strings.Contains(strings.ToLower(apiErr.Message), "request body is too large"))
+}
+
+func kimiServerRejectedImagePath(err error) bool {
+	var apiErr *kimiServerAPIError
+	if !errors.As(err, &apiErr) {
+		return false
+	}
+	if apiErr.Code == 40001 || apiErr.Status == http.StatusBadRequest || apiErr.Status == http.StatusUnprocessableEntity {
+		return true
+	}
+	low := strings.ToLower(apiErr.Error())
+	return strings.Contains(low, "invalid") && (strings.Contains(low, "source") || strings.Contains(low, "path") || strings.Contains(low, "image"))
+}
+
+func checkKimiPromptSize(body map[string]interface{}) (int, error) {
+	raw, err := json.Marshal(body)
+	if err != nil {
+		return 0, err
+	}
+	if len(raw) > kimiServerMaxPromptBytes {
+		return len(raw), &kimiServerTooLargeError{bytes: len(raw)}
+	}
+	return len(raw), nil
+}
+
 // isKimiPromptConflict is kap-server's PROMPT_ID_CONFLICT (promptIDFor).
 func isKimiPromptConflict(err error) bool {
 	var apiErr *kimiServerAPIError
@@ -655,61 +704,82 @@ func isKimiPromptConflict(err error) bool {
 }
 
 type kimiServerPreparedPrompt struct {
-	content []map[string]interface{}
-	refs    []map[string]interface{}
+	content         []map[string]interface{}
+	fallbackContent []map[string]interface{}
+	refs            []map[string]interface{}
+}
+
+func (p kimiServerPreparedPrompt) hasPathImages() bool {
+	return len(p.fallbackContent) > 0
 }
 
 func prepareKimiServerPrompt(ctx context.Context, t *Transport, job *ClaimedSession, resp *RunInboxResponse, pendingShellCtx []string, instructions *kimiInstructionLedger) kimiServerPreparedPrompt {
-	content := []map[string]interface{}{}
 	refs := []map[string]interface{}{}
+	imageBlocks := []map[string]interface{}{}
 	writtenPaths := []string{}
+	allPaths := []string{}
 	for _, att := range resp.Attachments {
 		data, err := t.fetchAttachment(ctx, job.SessionID, att.ID)
 		if err != nil {
 			logln("attachment fetch failed for", job.SessionID, att.ID+":", err)
 			continue
 		}
+		path, writeErr := writeUpload(job.SessionID, att.FileName, att.ID, data)
+		if writeErr != nil {
+			logln("attachment write failed for", job.SessionID, att.ID+":", writeErr)
+			continue
+		}
+		allPaths = append(allPaths, path)
 		if att.MimeType == "image/png" || att.MimeType == "image/jpeg" ||
 			att.MimeType == "image/webp" || att.MimeType == "image/gif" {
-			content = append(content, map[string]interface{}{
+			imageBlocks = append(imageBlocks, map[string]interface{}{
 				"type": "image",
 				"source": map[string]interface{}{
-					"kind":       "base64",
-					"media_type": att.MimeType,
-					"data":       base64.StdEncoding.EncodeToString(data),
+					"kind": "path",
+					"path": path,
 				},
 			})
 		} else {
-			path, writeErr := writeUpload(job.SessionID, att.FileName, att.ID, data)
-			if writeErr != nil {
-				logln("attachment write failed for", job.SessionID, att.ID+":", writeErr)
-				continue
-			}
 			writtenPaths = append(writtenPaths, path)
 		}
 		refs = append(refs, map[string]interface{}{"id": att.ID, "mime": att.MimeType, "name": att.FileName})
 	}
-	feedText := resp.Content
-	if len(pendingShellCtx) > 0 {
-		feedText = strings.Join(pendingShellCtx, "\n") + "\n\n" + feedText
-	}
-	feedText = leadWithReplyFileCorrection(job.SessionID, resp, feedText)
-	if len(writtenPaths) > 0 {
-		note := fmt.Sprintf("[The user uploaded %d file(s), saved at: %s - read or process them with your tools as needed.]",
-			len(writtenPaths), strings.Join(writtenPaths, ", "))
-		if feedText != "" {
-			feedText = note + "\n\n" + feedText
-		} else {
-			feedText = note
+	includeInstructions := instructions != nil && instructions.due()
+	buildContent := func(images []map[string]interface{}, paths []string) []map[string]interface{} {
+		out := make([]map[string]interface{}, 0, len(images)+1)
+		out = append(out, images...)
+		feedText := resp.Content
+		if len(pendingShellCtx) > 0 {
+			feedText = strings.Join(pendingShellCtx, "\n") + "\n\n" + feedText
 		}
+		feedText = leadWithReplyFileCorrection(job.SessionID, resp, feedText)
+		if len(paths) > 0 {
+			note := fmt.Sprintf("[The user uploaded %d file(s), saved at: %s - read or process them with your tools as needed.]",
+				len(paths), strings.Join(paths, ", "))
+			if feedText != "" {
+				feedText = note + "\n\n" + feedText
+			} else {
+				feedText = note
+			}
+		}
+		if includeInstructions {
+			feedText = kimiPromptText(job.instructionAgent(), job.sessionShape(orbitCLIExecutable()), feedText)
+		}
+		if feedText != "" || len(out) == 0 {
+			out = append(out, map[string]interface{}{"type": "text", "text": feedText})
+		}
+		return out
 	}
-	if instructions != nil && instructions.due() {
-		feedText = kimiPromptText(job.instructionAgent(), job.sessionShape(orbitCLIExecutable()), feedText)
+	content := buildContent(imageBlocks, writtenPaths)
+	var fallbackContent []map[string]interface{}
+	if len(imageBlocks) > 0 {
+		fallbackContent = buildContent(nil, allPaths)
 	}
-	if feedText != "" || len(content) == 0 {
-		content = append(content, map[string]interface{}{"type": "text", "text": feedText})
+	return kimiServerPreparedPrompt{
+		content:         content,
+		fallbackContent: fallbackContent,
+		refs:            refs,
 	}
-	return kimiServerPreparedPrompt{content: content, refs: refs}
 }
 
 type kimiServerSteerRefusal struct {
@@ -732,6 +802,8 @@ func classifyKimiServerSteerFailure(err error) kimiServerSteerRefusal {
 		return kimiServerSteerRefusal{code: "E-ENGINE-GONE", retryable: true, requeue: true}
 	case errors.Is(err, errKimiSteerDropped):
 		return kimiServerSteerRefusal{code: "E-TURN-ENDED", retryable: true, requeue: true}
+	case isKimiTooLargeError(err):
+		return kimiServerSteerRefusal{code: "E-REQUEST-TOO-LARGE", retryable: false, requeue: false}
 	default:
 		return kimiServerSteerRefusal{code: "E-STEER-FAILED", retryable: true, requeue: false}
 	}
@@ -777,9 +849,12 @@ type kimiServerPromptPost struct {
 }
 
 type kimiServerActiveTurn struct {
-	orbitTurnID string
-	promptBody  map[string]interface{}
-	post        *kimiServerPromptPost // the latest prompt sent for this turn
+	orbitTurnID       string
+	promptBody        map[string]interface{}
+	fallbackContent   []map[string]interface{}
+	hasPathImages     bool
+	retriedImagePaths bool
+	post              *kimiServerPromptPost // the latest prompt sent for this turn
 	wirePath    string
 	wireFrom    int64
 	attempts    int
@@ -1441,6 +1516,8 @@ func (d *kimiServerDriver) startMessageTurn(resp *RunInboxResponse) {
 		"content":   prepared.content,
 		"prompt_id": d.promptIDFor(turn, resp.TurnID),
 	}
+	turn.fallbackContent = prepared.fallbackContent
+	turn.hasPathImages = prepared.hasPathImages()
 	d.turn = turn
 	d.emit(evUserDelivery, map[string]interface{}{
 		"turnId": resp.TurnID, "delivery": string(deliveryAcknowledged),
@@ -1448,6 +1525,17 @@ func (d *kimiServerDriver) startMessageTurn(resp *RunInboxResponse) {
 	if d.unopened != "" {
 		turn.unanswered = true
 		d.finishTurn(nil, d.unopened)
+		return
+	}
+	if _, sizeErr := checkKimiPromptSize(turn.promptBody); sizeErr != nil {
+		turn.unanswered = true
+		msg := sizeErr.Error()
+		d.finishTurnClassified(nil, msg, "", engineFailure{
+			Kind:  failureRequestRefused,
+			Scope: failureScopeRequest,
+			Said:  msg,
+			Text:  msg,
+		})
 		return
 	}
 
@@ -1525,6 +1613,10 @@ func (d *kimiServerDriver) sendPromptAsync(turn *kimiServerActiveTurn, orbitTurn
 // (turn.started) is Kimi's acceptance, whatever the POST answers. unanswered: the budget ran out with neither an answer
 // nor the turn; stopped: the turn was stopped or ended while Kimi kept quiet.
 func (d *kimiServerDriver) postPrompt(client *kimiServerClient, turn *kimiServerActiveTurn, path string, body map[string]interface{}) (err error, unanswered, stopped bool) {
+	bodyBytes, sizeErr := checkKimiPromptSize(body)
+	if sizeErr != nil {
+		return sizeErr, false, false
+	}
 	deadline := time.Now().Add(kimiServerPromptBudget)
 	for sent := 1; ; sent++ {
 		wait := kimiServerPromptTimeout
@@ -1532,6 +1624,9 @@ func (d *kimiServerDriver) postPrompt(client *kimiServerClient, turn *kimiServer
 			wait = left
 		}
 		_, err = client.doJSON(d.ctx, http.MethodPost, path, body, wait)
+		if isKimiTooLargeError(err) {
+			return &kimiServerTooLargeError{bytes: bodyBytes}, false, false
+		}
 		if err == nil || !errors.Is(err, context.DeadlineExceeded) || d.ctx.Err() != nil {
 			return err, false, false
 		}
@@ -1580,21 +1675,46 @@ func (d *kimiServerDriver) handleSteerSubmit(sub kimiServerSteerReq) {
 		return
 	}
 	turn.steersSeen[resp.TurnID] = true
+	body := map[string]interface{}{
+		"content":   sub.prepared.content,
+		"prompt_id": d.promptIDFor(turn, resp.TurnID),
+	}
+	bodyBytes, sizeErr := checkKimiPromptSize(body)
+	if sizeErr != nil {
+		d.refuseSteer(resp, sub.prepared.refs, sizeErr)
+		close(sub.done)
+		return
+	}
+	var fallbackPromptID string
+	if sub.prepared.hasPathImages() {
+		fallbackPromptID = d.promptIDFor(turn, resp.TurnID)
+	}
 	turn.steersInFlight++
 
 	steerCopy := sub
 	orbitTurnID := turn.orbitTurnID
 	sessionID := d.sessionID
 	client := d.client
-	body := map[string]interface{}{
-		"content":   sub.prepared.content,
-		"prompt_id": d.promptIDFor(turn, resp.TurnID),
-	}
 	client.wg.Add(1)
 	go func() {
 		defer client.wg.Done()
 		path := "/api/v1/sessions/" + url.PathEscape(sessionID) + "/steer"
 		raw, err := client.doJSON(d.ctx, http.MethodPost, path, body, kimiServerSteerTimeout)
+		if err != nil && sub.prepared.hasPathImages() && kimiServerRejectedImagePath(err) {
+			fallbackBody := map[string]interface{}{
+				"content":   sub.prepared.fallbackContent,
+				"prompt_id": fallbackPromptID,
+			}
+			if fbBytes, fbSizeErr := checkKimiPromptSize(fallbackBody); fbSizeErr != nil {
+				err = fbSizeErr
+			} else {
+				bodyBytes = fbBytes
+				raw, err = client.doJSON(d.ctx, http.MethodPost, path, fallbackBody, kimiServerSteerTimeout)
+			}
+		}
+		if isKimiTooLargeError(err) {
+			err = &kimiServerTooLargeError{bytes: bodyBytes}
+		}
 		var data map[string]interface{}
 		if err == nil {
 			data = rawObject(raw)
@@ -2351,12 +2471,16 @@ func (d *kimiServerDriver) handleTurnEnded(turn *kimiServerActiveTurn, ev map[st
 }
 
 func (d *kimiServerDriver) finishTurn(ended *kimiServerTurnEnd, directErr string) {
-	d.finishTurnCoded(ended, directErr, "")
+	d.finishTurnClassified(ended, directErr, "", engineFailure{})
 }
 
 // finishTurnCoded is finishTurn with the code a direct failure was decided with (failure_code.go), sent on the turn's
 // completion and its ERROR event when the turn fails.
 func (d *kimiServerDriver) finishTurnCoded(ended *kimiServerTurnEnd, directErr, directCode string) {
+	d.finishTurnClassified(ended, directErr, directCode, engineFailure{})
+}
+
+func (d *kimiServerDriver) finishTurnClassified(ended *kimiServerTurnEnd, directErr, directCode string, directClassified engineFailure) {
 	turn := d.turn
 	if turn == nil {
 		return
@@ -2391,7 +2515,11 @@ func (d *kimiServerDriver) finishTurnCoded(ended *kimiServerTurnEnd, directErr, 
 		status, subtype = stFailed, "error"
 		errorText, failureCode = directErr, directCode
 		resultText = directErr
-		_, classified = kimiServerTurnFailure(nil, directErr)
+		if directClassified.Kind != "" {
+			classified = directClassified
+		} else {
+			_, classified = kimiServerTurnFailure(nil, directErr)
+		}
 	case ended != nil:
 		switch ended.outcome {
 		case "interrupted":
@@ -2771,6 +2899,33 @@ func runKimiServerSessionProcess(ctx context.Context, shutdownCtx context.Contex
 				} else if perr.unanswered {
 					// Its turn opened just as the last wait ran out: Kimi took the prompt, and the turn goes on.
 					logln("kimi took the prompt for", job.SessionID+", turn", perr.orbitTurnID, "as its last wait ran out; its turn is running")
+				} else if isKimiTooLargeError(perr.err) {
+					d.turn.unanswered = true
+					msg := perr.err.Error()
+					d.finishTurnClassified(nil, msg, "", engineFailure{
+						Kind:  failureRequestRefused,
+						Scope: failureScopeRequest,
+						Said:  msg,
+						Text:  msg,
+					})
+				} else if d.turn.hasPathImages && !d.turn.retriedImagePaths && kimiServerRejectedImagePath(perr.err) {
+					d.turn.retriedImagePaths = true
+					d.turn.promptBody = map[string]interface{}{
+						"content":   d.turn.fallbackContent,
+						"prompt_id": d.promptIDFor(d.turn, d.turn.orbitTurnID),
+					}
+					if _, sizeErr := checkKimiPromptSize(d.turn.promptBody); sizeErr != nil {
+						d.turn.unanswered = true
+						msg := sizeErr.Error()
+						d.finishTurnClassified(nil, msg, "", engineFailure{
+							Kind:  failureRequestRefused,
+							Scope: failureScopeRequest,
+							Said:  msg,
+							Text:  msg,
+						})
+					} else {
+						d.sendPromptAsync(d.turn, d.turn.orbitTurnID, d.turn.promptBody)
+					}
 				} else if perr.err != nil {
 					if errors.Is(perr.err, context.DeadlineExceeded) {
 						logln("kimi prompt timed out after", kimiServerPromptTimeout, "for", job.SessionID+", turn", perr.orbitTurnID+":", perr.err)

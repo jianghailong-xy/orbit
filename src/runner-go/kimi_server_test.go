@@ -370,6 +370,37 @@ type kimiServerTestHarness struct {
 	approvalMu     sync.Mutex
 	approvalSeen   chan map[string]interface{}
 	approvalAnswer chan ApprovalDecisionResponse
+
+	attMu       sync.Mutex
+	attachments map[string][]byte
+}
+
+func (h *kimiServerTestHarness) setAttachment(id string, data []byte) {
+	h.attMu.Lock()
+	defer h.attMu.Unlock()
+	if h.attachments == nil {
+		h.attachments = map[string][]byte{}
+	}
+	h.attachments[id] = data
+}
+
+func (h *kimiServerTestHarness) serveAttachment(w http.ResponseWriter, r *http.Request) bool {
+	const marker = "/attachments/"
+	idx := strings.Index(r.URL.Path, marker)
+	if idx < 0 {
+		return false
+	}
+	attID := r.URL.Path[idx+len(marker):]
+	h.attMu.Lock()
+	data, ok := h.attachments[attID]
+	h.attMu.Unlock()
+	if !ok {
+		http.NotFound(w, r)
+		return true
+	}
+	w.Header().Set("Content-Type", "application/octet-stream")
+	_, _ = w.Write(data)
+	return true
 }
 
 func startRealKimiServerHarness(t *testing.T, llm *kimiMockLLMServer, kimiHome, execDir, runtimeID, permMode string) *kimiServerTestHarness {
@@ -413,6 +444,7 @@ func startRealKimiServerHarness(t *testing.T, llm *kimiMockLLMServer, kimiHome, 
 				_, _ = w.Write([]byte(`{"status":"PENDING"}`))
 			case <-r.Context().Done():
 			}
+		case h.serveAttachment(w, r):
 		default:
 			_, _ = w.Write([]byte(`{}`))
 		}
@@ -953,6 +985,7 @@ func startFakeKimiServerHarnessFor(t *testing.T, fake *fakeKimiEngine, permMode,
 				_, _ = w.Write([]byte(`{"status":"PENDING"}`))
 			case <-r.Context().Done():
 			}
+		case h.serveAttachment(w, r):
 		default:
 			_, _ = w.Write([]byte(`{}`))
 		}

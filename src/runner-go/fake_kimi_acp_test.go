@@ -398,6 +398,32 @@ func (f *fakeKimiEngine) promptBodies() []string {
 	return bodies
 }
 
+// steerBodies are the bodies of every POST .../steer the fake (kimi server) received, in order.
+func (f *fakeKimiEngine) steerBodies() []string {
+	data, _ := os.ReadFile(filepath.Join(f.rec, "steer-bodies.json"))
+	var bodies []string
+	_ = json.Unmarshal(data, &bodies)
+	return bodies
+}
+
+// withRejectImagePath has the fake (kimi server) refuse image blocks with source.kind == "path" using 40001.
+func (f *fakeKimiEngine) withRejectImagePath() *fakeKimiEngine {
+	f.t.Helper()
+	if err := os.WriteFile(filepath.Join(f.rec, "reject-image-path.json"), []byte(`true`), 0o644); err != nil {
+		f.t.Fatal(err)
+	}
+	return f
+}
+
+// withBodyLimit overrides the fake (kimi server) 1 MiB request body limit for testing 50001 responses.
+func (f *fakeKimiEngine) withBodyLimit(limit int) *fakeKimiEngine {
+	f.t.Helper()
+	if err := os.WriteFile(filepath.Join(f.rec, "bodylimit.json"), []byte(fmt.Sprintf(`{"limit":%d}`, limit)), 0o644); err != nil {
+		f.t.Fatal(err)
+	}
+	return f
+}
+
 // lookups is how many times the fake (kimi server) was asked for its session, counted across its restarts.
 func (f *fakeKimiEngine) lookups() string {
 	data, _ := os.ReadFile(filepath.Join(f.rec, "lookups.json"))
@@ -500,8 +526,19 @@ func runFakeKimiServer(dir string) int {
 	}
 	_, silentErr := os.Stat(filepath.Join(dir, "silentprompts.json"))
 	silentPrompts := silentErr == nil
+	_, rejectImagePathErr := os.Stat(filepath.Join(dir, "reject-image-path.json"))
+	rejectImagePath := rejectImagePathErr == nil
+	bodyLimit := 1048576
+	var bodyLimitCfg struct{ Limit int }
+	if data, err := os.ReadFile(filepath.Join(dir, "bodylimit.json")); err == nil {
+		_ = json.Unmarshal(data, &bodyLimitCfg)
+		if bodyLimitCfg.Limit > 0 {
+			bodyLimit = bodyLimitCfg.Limit
+		}
+	}
 	var stallUntil time.Time
 	var promptBodies []string
+	var steerBodies []string
 	var missing struct{ N int }
 	if data, err := os.ReadFile(filepath.Join(dir, "missing.json")); err == nil {
 		_ = json.Unmarshal(data, &missing)
@@ -573,9 +610,36 @@ func runFakeKimiServer(dir string) int {
 	attempts := map[string]string{}
 	beginPrompt := func(w http.ResponseWriter, r *http.Request, route string, into interface{}) bool {
 		raw, _ := io.ReadAll(r.Body)
+		if len(raw) > bodyLimit {
+			w.Header().Set("Content-Type", "application/json")
+			_ = json.NewEncoder(w).Encode(map[string]interface{}{
+				"code": 50001, "msg": "Request body is too large",
+				"data": nil, "request_id": "fake-req",
+			})
+			return false
+		}
 		_ = json.Unmarshal(raw, into)
 		var body map[string]interface{}
 		_ = json.Unmarshal(raw, &body)
+		if rejectImagePath {
+			if parts, ok := body["content"].([]interface{}); ok {
+				for idx, part := range parts {
+					pm, _ := part.(map[string]interface{})
+					if firstString(pm, "type") == "image" {
+						if src, ok := pm["source"].(map[string]interface{}); ok && firstString(src, "kind") == "path" {
+							pathStr := fmt.Sprintf("content.%d.source.kind", idx)
+							w.Header().Set("Content-Type", "application/json")
+							_ = json.NewEncoder(w).Encode(map[string]interface{}{
+								"code": 40001, "msg": pathStr + ": Invalid input",
+								"data": nil, "request_id": "fake-req",
+								"details": []map[string]interface{}{{"path": pathStr, "message": "Invalid input"}},
+							})
+							return false
+						}
+					}
+				}
+			}
+		}
 		canonical, _ := json.Marshal(map[string]interface{}{"route": route, "body": body})
 		id := firstString(body, "prompt_id")
 		mu.Lock()
@@ -1089,6 +1153,12 @@ func runFakeKimiServer(dir string) int {
 			writeOK(w, map[string]interface{}{"session": map[string]interface{}{"id": fakeKimiACPSession}})
 
 		case strings.HasSuffix(path, "/steer"):
+			raw, _ := io.ReadAll(r.Body)
+			r.Body = io.NopCloser(bytes.NewReader(raw))
+			mu.Lock()
+			steerBodies = append(steerBodies, string(raw))
+			recordFile("steer-bodies.json", steerBodies)
+			mu.Unlock()
 			var body struct {
 				PromptID string                   `json:"prompt_id"`
 				Content  []map[string]interface{} `json:"content"`
