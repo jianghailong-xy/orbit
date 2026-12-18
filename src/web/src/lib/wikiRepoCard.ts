@@ -77,7 +77,7 @@ function runBlocked(maintenance: Pick<WikiSpaceHealth['maintenance'], 'running' 
  * repository part is drawn and its `Check again and run now` is the button.
  */
 export function wikiRunNow(health: Pick<WikiSpaceHealth, 'repo' | 'maintenance'>, now: number): Pick<WikiRepoCard, 'canRun' | 'blocked'> | null {
-  if (!health.maintenance.enabled || wikiRepoCard(health, now)) return null;
+  if (!health.maintenance?.enabled || wikiRepoCard(health, now)) return null;
   const blocked = runBlocked(health.maintenance);
   return { canRun: blocked === null, blocked };
 }
@@ -87,7 +87,8 @@ export function wikiRunNow(health: Pick<WikiSpaceHealth, 'repo' | 'maintenance'>
  * the last run read, and off with its reason while a run is under way or the day is used up. Null while maintenance is off.
  */
 export function wikiPageRunNow(health: Pick<WikiSpaceHealth, 'maintenance'>): Pick<WikiRepoCard, 'canRun' | 'blocked'> | null {
-  if (!health.maintenance.enabled) return null;
+  // A wiki with nothing kept yet answers no maintenance at all (`maintenance: null`): nothing to run.
+  if (!health.maintenance?.enabled) return null;
   const blocked = runBlocked(health.maintenance);
   return { canRun: blocked === null, blocked };
 }
