@@ -117,6 +117,7 @@ test('the daemon\'s own calls are the machine protocol\'s, and the agents\' door
     'GET /runner/providers',
     'PATCH /runner/providers/:slug',
     'POST /runner/providers',
+    'POST /runner/providers/:slug/test',
   ]);
   assert.deepEqual(routesOf(RunnerNotifyController), ['POST /runner/notify'], '`orbit notify` and the notify MCP tool');
 });

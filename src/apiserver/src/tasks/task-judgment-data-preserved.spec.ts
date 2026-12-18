@@ -4040,14 +4040,20 @@ test('the ledger stays append-only, and every later migration is accounted for',
       // DROP IF EXISTS + ADD NOT VALID + VALIDATE, no row written, and no `task`, preserved relation, trigger, function,
       // or DONE fence is named.
       '2312_wiki_repo_op_grep',
-      // 2313 widens `session_source_refusal_code_chk` (0615) to admit `SOURCE_REMOTE_MISSING` and adds nullable
-      // `workspace_machine.git_remotes` (JSONB). Catalog-only: no row written, and no `task`, preserved relation,
-      // trigger, function, or DONE fence is touched.
-      '2313_source_remote_missing_and_machine_remotes',
+      // 2313 adds the nullable `session.opening_sender_client` column (no default, backfill, constraint, trigger or
+      // index); 2314 builds the partial index `conversation_turn_person_pending_idx` CONCURRENTLY. Neither names
+      // `task`, a preserved relation, a trigger, a function or the DONE fence.
+      '2313_session_opening_sender_client',
+      '2314_conversation_turn_person_pending_idx',
       // 2316 adds a nullable `failure_code` to `conversation_turn` and to `session` (the session failure reasons plan,
       // T4): no default, CHECK, index or backfill; no row is written, and no `task`, preserved relation, trigger,
       // function or DONE fence is named.
-      '2316_failure_code'],
+      '2316_failure_code',
+      // 2317 widens `session_source_refusal_code_chk` (0615) to admit `SOURCE_REMOTE_MISSING` and adds nullable
+      // `workspace_machine.git_remotes` (JSONB). Catalog-only: no row written, and no `task`, preserved relation,
+      // trigger, function, or DONE fence is touched. Written as 2313, renumbered above 2316 when the project
+      // line synced main in (main took 2313 for session_opening_sender_client).
+      '2317_source_remote_missing_and_machine_remotes'],
 
     'a later migration exists; re-read it before trusting the assertions above');
   // Stated rather than described: 0230's fence differs from 0228's by exactly one added lane.

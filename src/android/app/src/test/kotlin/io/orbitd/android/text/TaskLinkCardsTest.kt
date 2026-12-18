@@ -222,7 +222,7 @@ class TaskLinkCardsTest {
     /** A task a "Create task" row above already draws (docs/mocks/task-create-card, A) stays a link in the reply; another task is
      *  still a card. The created set is read off the create's receipt link. */
     @Test fun aCreatedTaskIsNotDrawnTwice() {
-        val shown = TaskLinkPlacement.created(listOf("orbit-task:${ObjectId.toPublic(a)}", "orbit-project:p1")).map { it.id }.toSet()
+        val shown = TaskLinkPlacement.created(listOf("orbit-task:${ObjectId.toPublic(a)}", "orbit-session:s1")).map { it.id }.toSet()
         assertEquals(setOf(a), shown)
         val markdown = "${ref(a)}\n\n${ref(b)}"
         val runs = TaskLinkPlacement.blocks(markdownParser.parse(markdown).children(), markdown, shown)

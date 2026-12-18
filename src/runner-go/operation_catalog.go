@@ -2831,6 +2831,19 @@ func buildOperationCatalog() []*operation {
 			}, "slug"),
 		},
 		{
+			"name": "provider_test",
+			"description": "Test one of this account's own API keys, named by its slug, with the key it holds — turned off " +
+				"or not: one minimal request to its endpoint on its protocol, as a session would send it, on its default " +
+				"model or `model`. Use it after a provider_update the owner confirmed, to see whether the fix works. The " +
+				"key never leaves the server: the answer is the endpoint's verdict (`ok`, `status`, `message`) with any " +
+				"copy of the key taken out, and whether the key is on (`enabled`). It changes nothing and asks nobody: " +
+				"turning the key back on is the owner's, from the key's page.",
+			"inputSchema": obj(map[string]interface{}{
+				"slug":  map[string]interface{}{"type": "string", "description": "The provider's slug."},
+				"model": map[string]interface{}{"type": "string", "description": "The model to ask with; defaults to the key's own default."},
+			}, "slug"),
+		},
+		{
 			"name": "provider_delete",
 			"description": "Remove one of this account's own providers, named by the slug provider_list shows. New sessions " +
 				"and tasks can no longer name it, and nothing already on it moves to another engine or to the runner's own " +
@@ -4010,9 +4023,7 @@ func bgToolDescriptors(obj func(map[string]interface{}, ...string) map[string]in
 				" accepts a message mid-turn; new output and silence always wait for your next turn. Whether a job" +
 				" may start follows this session's permission mode: Plan and Don't Ask refuse it, Default and Accept" +
 				" Edits show the owner a card first, in which case this may answer that the job is waiting for them" +
-				" (status waiting_for_owner), Bypass starts it, and Auto starts it — except on Pi," +
-				" where Auto starts a routine command and puts anything else to the" +
-				" owner on a card.",
+				" (status waiting_for_owner), and Bypass and Auto start it.",
 			"inputSchema": obj(map[string]interface{}{
 				"command": map[string]interface{}{
 					"type":        "string",
@@ -4305,6 +4316,7 @@ var providerCLICapabilities = []cliCapabilitySpec{
 	{Tool: "provider_list", Argv: []string{"orbit", "provider", "list"}, Usage: "orbit provider list [--workspace NAME_OR_ID] [--json]", Arguments: []string{"--workspace <name or id> (judge every provider × engine against that workspace's runner)", "--json"}},
 	{Tool: "provider_create", Argv: []string{"orbit", "provider", "create"}, Usage: "orbit provider create --label LABEL --base-url URL (--api-key KEY | --api-key-file -) --models JSON [options]", Arguments: []string{"--label <text> (required)", "--runtime <claude|codex|kimi|antigravity|cursor> (the protocol the endpoint speaks: Anthropic Messages, OpenAI Responses, Moonshot, Gemini or a Cursor User API Key; it decides which engines can run the key)", "--base-url <url> (required but for --runtime cursor; resolved on the runner the session runs on)", "--api-key <key> | --api-key-file - (required)", "--models <json array> (required but for --runtime cursor; [{value,label,contextWindow?,reasoningLevels?}])", "--default-model <model id>", "--json"}, Mutates: true},
 	{Tool: "provider_update", Argv: []string{"orbit", "provider", "update"}, Usage: "orbit provider update SLUG [options]", Arguments: []string{"[slug] (required)", "--label <text>", "--runtime <claude|codex|kimi|antigravity|cursor> (the protocol the endpoint speaks)", "--base-url <url>", "--api-key <key> | --api-key-file -", "--models <json array> (replaces the list)", "--default-model <model id>", "--json"}, Mutates: true},
+	{Tool: "provider_test", Argv: []string{"orbit", "provider", "test"}, Usage: "orbit provider test SLUG [--model ID] [--json]", Arguments: []string{"[slug] (required)", "--model <model id> (defaults to the key's own default)", "--json"}},
 	{Tool: "provider_delete", Argv: []string{"orbit", "provider", "delete"}, Usage: "orbit provider delete SLUG [--json]", Arguments: []string{"[slug] (required)", "--json"}, Mutates: true},
 }
 
@@ -5589,6 +5601,11 @@ var catalogMetadata = map[string]operationMeta{
 		Intent:      "Change a credential provider.",
 		Approval:    approvalKindCard,
 		ApprovalKey: "orbit_provider_update",
+	},
+	"provider_test": {
+		Object:          objectProvider,
+		Intent:          "Test one of the owner's own keys with the key it holds, without changing it.",
+		SuccessEvidence: "The endpoint's verdict (ok, status, message) and whether the key is on.",
 	},
 	"provider_delete": {
 		Object:      objectProvider,

@@ -155,14 +155,14 @@ const clock = (iso: string): string => new Date(iso).toLocaleTimeString('en-GB',
 /** "started 12:40 · 1h 50m left" for a running one ("1h 50m left" from an apiserver that does not send its run's
  *  start); "Waiting for room · position 2 · since 14:02" for a queued one (§16.8: since S35 no time it stops waiting);
  *  "Disk kept until Jan 3, 2027" for a stopped one; null when it has none of these. */
-export function timeLine(row: SandboxView, now: number): string | null {
+export function timeLine(row: SandboxView, now: number, withStart = true): string | null {
   if (row.state === 'QUEUED') {
     return ['Waiting for room', row.queuePosition && `position ${row.queuePosition}`, row.queuedAt && `since ${clock(row.queuedAt)}`]
       .filter(Boolean)
       .join(' · ');
   }
   if (row.state === 'RUNNING' && row.stopsAt) {
-    const started = row.runStartedAt ? `started ${clock(row.runStartedAt)}` : null;
+    const started = withStart && row.runStartedAt ? `started ${clock(row.runStartedAt)}` : null;
     const minutes = Math.max(0, Math.ceil((Date.parse(row.stopsAt) - now) / 60_000));
     const h = Math.floor(minutes / 60);
     const m = minutes % 60;
@@ -184,24 +184,37 @@ function when(iso: string, now: number, withDay = false): string {
   return `${at.toLocaleDateString('en-US', { month: 'short', day: 'numeric', year })}, ${clock(iso)}`;
 }
 
-const STARTING: ReadonlySet<SandboxView['state']> = new Set(['RESOLVING', 'PROVISIONING', 'UNPACKING', 'STARTING', 'SEEDING', 'WAKING']);
+const STARTING: ReadonlySet<SandboxView['state']> = new Set(['RESOLVING', 'PROVISIONING', 'UNPACKING', 'STARTING', 'WAKING']);
 
 /**
- * When a sandbox ran, on its History row: "since 14:03" while it starts (asked for then), "ran 09:12–09:59" once its
- * last run has stopped ("last ran …" once it is deleted, "ran Dec 16, 22:40 – Dec 17, 01:10" across midnight), and
- * "made 11:30" for one that never ran. Null while it runs or waits for room (timeLine says those), while it stops, and
- * from an apiserver that does not send these times.
+ * When a sandbox ran, as the first cell of its History row's strip (docs/mocks/sandbox-run-start-native/history-rows.png):
+ * Started 12:40 while it runs, Since 14:03 while it starts (asked for then), Ran 09:12–09:59 once its last run has
+ * stopped (Last ran … once it is deleted, Ran Dec 16, 22:40 – Dec 17, 01:10 across midnight), and Made 11:30 for one
+ * that never ran. Null while it waits for room (its first line says since when) or stops, and from an apiserver that
+ * does not send these times.
  */
-export function ranLine(row: SandboxView, now: number): string | null {
-  if (STARTING.has(row.state)) return row.requestedAt ? `since ${when(row.requestedAt, now)}` : null;
+export function runWhen(row: SandboxView, now: number): { label: string; value: string } | null {
+  if (row.state === 'RUNNING' || row.state === 'SEEDING') {
+    return row.runStartedAt ? { label: 'Started', value: when(row.runStartedAt, now) } : null;
+  }
+  if (STARTING.has(row.state)) return row.requestedAt ? { label: 'Since', value: when(row.requestedAt, now) } : null;
   if (!['STOPPED', 'CANCELLED', 'FAILED', 'PURGED'].includes(row.state)) return null;
-  if (!row.runStartedAt) return row.requestedAt === undefined ? null : `made ${when(row.createdAt, now)}`;
-  const ran = row.state === 'PURGED' ? 'last ran' : 'ran';
+  if (!row.runStartedAt) return row.requestedAt === undefined ? null : { label: 'Made', value: when(row.createdAt, now) };
+  const label = row.state === 'PURGED' ? 'Last ran' : 'Ran';
   const start = when(row.runStartedAt, now);
-  if (!row.stoppedAt) return `${ran} from ${start}`;
+  if (!row.stoppedAt) return { label: 'Started', value: start };
   const sameDay = new Date(row.runStartedAt).toDateString() === new Date(row.stoppedAt).toDateString();
-  if (sameDay) return `${ran} ${start}–${clock(row.stoppedAt)}`;
-  return `${ran} ${when(row.runStartedAt, now, true)} – ${when(row.stoppedAt, now, true)}`;
+  if (sameDay) return { label, value: `${start}–${clock(row.stoppedAt)}` };
+  return { label, value: `${when(row.runStartedAt, now, true)} – ${when(row.stoppedAt, now, true)}` };
+}
+
+/** What a sandbox holds, on its History row's strip: the cores and memory it asked for, and its disk ("5.8 / 40 GB"
+ *  with a meter once measured, its size alone before that or once deleted); no disk for Android and Windows. */
+export function historyResources(row: SandboxView): { cpu: string; memory: string; disk: SandboxResourceStrip['disk'] | null } {
+  const strip = sandboxResourceStrip(row);
+  if (isEphemeral(row)) return { cpu: strip.cpu, memory: strip.memory, disk: null };
+  if (row.state === 'PURGED') return { ...strip, disk: { detail: `${row.diskGiB} GB`, percent: null, warn: false } };
+  return strip;
 }
 
 /** The confirmation's words: what is deleted, and that it cannot be undone. */

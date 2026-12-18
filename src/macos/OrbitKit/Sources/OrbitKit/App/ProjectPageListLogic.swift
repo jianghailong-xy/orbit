@@ -4,9 +4,9 @@ import Foundation
 /// row per block through one ForEach; a block with nothing to say draws no row (its own builder
 /// returns an empty view), so the array is the same for every project.
 ///
-/// The web's Agent-First order (docs/mocks/project-page-agent-first; web 08c5f5b889, b8a274686a):
+/// The web's Agent-First order (docs/mocks/project-page-agent-first; web 08c5f5b889, b8a274686a, 558d004642):
 /// the goal, then where the work stands and who coordinates it, then what needs the owner, then
-/// the decisions — blockers, crossings, the criteria and the plan they serve, the run queue — and
+/// the decisions — blockers, crossings, the plan and then the criteria it serves, the run queue — and
 /// last the Details row with what it jumps to: where the work lands, How it runs, Instructions and
 /// the task list.
 public enum ProjectPageListRow: String, CaseIterable, Sendable, Identifiable {
@@ -17,8 +17,8 @@ public enum ProjectPageListRow: String, CaseIterable, Sendable, Identifiable {
     case openItems
     case blockers
     case crossings
-    case criteria
     case graph
+    case criteria
     case runQueue
     case details
     case integrationLine
