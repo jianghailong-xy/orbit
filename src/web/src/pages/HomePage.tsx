@@ -1,18 +1,42 @@
 import {
+  AndroidOutlined,
   AppstoreOutlined,
   ArrowUpOutlined,
   BookOutlined,
   CalendarOutlined,
   CheckOutlined,
+  DownOutlined,
+  DownloadOutlined,
   FolderOutlined,
   MessageOutlined,
+  QrcodeOutlined,
   UnorderedListOutlined,
 } from '@ant-design/icons';
-import { ALL_ENGINES, ENGINE_CLI_NAMES } from '@orbit/shared';
-import { useEffect, useLayoutEffect, useRef, useState, type CSSProperties, type ReactNode } from 'react';
-import { Link } from 'react-router-dom';
+import {
+  ALL_ENGINES,
+  ANDROID_MIN_OS,
+  ENGINE_CLI_NAMES,
+  IOS_APP_STORE_URL,
+  IOS_MIN_OS,
+  MACOS_MIN_OS,
+  type LatestClientsResponse,
+} from '@orbit/shared';
+import {
+  useCallback,
+  useEffect,
+  useLayoutEffect,
+  useMemo,
+  useRef,
+  useState,
+  type CSSProperties,
+  type MouseEvent,
+  type ReactNode,
+} from 'react';
+import { Link, useNavigate } from 'react-router-dom';
 import { EngineTile } from '../components/ProviderGallery';
-import { OrbitAppIcon } from './LoginPage';
+import { encodeQr, qrSvgPath } from '../lib/qrCode';
+import { detectVisitorPlatform, type VisitorPlatform } from '../lib/visitorPlatform';
+import { AppleMark, OrbitAppIcon } from './LoginPage';
 import './HomePage.css';
 
 const REPO_URL = 'https://github.com/jianghailong-xy/orbit';
@@ -483,14 +507,346 @@ const SCENE_VIEW: Record<Scene, () => ReactNode> = {
   you: YouScene,
 };
 
+function HomeQr({ value, label }: { value: string; label: string }) {
+  const { viewBox, d } = useMemo(() => {
+    const qr = encodeQr(value);
+    const margin = 4;
+    const total = qr.size + margin * 2;
+    return { viewBox: `0 0 ${total} ${total}`, d: qrSvgPath(qr, margin) };
+  }, [value]);
+  return (
+    <svg className="home-qr-svg" viewBox={viewBox} role="img" aria-label={label} shapeRendering="crispEdges">
+      <rect width="100%" height="100%" fill="#ffffff" />
+      <path d={d} fill="#1f2329" />
+    </svg>
+  );
+}
+
+/**
+ * Lazily fetches `/api/clients/latest` on first user intent (hover, focus, or click) so initial load of `/`
+ * makes zero network requests while direct download links and phone QR codes resolve before click.
+ */
+function useLazyClients() {
+  const [clients, setClients] = useState<LatestClientsResponse | null>(null);
+  const [loaded, setLoaded] = useState(false);
+  const inflightRef = useRef<Promise<LatestClientsResponse | null> | null>(null);
+  const mountedRef = useRef(true);
+
+  useEffect(() => {
+    mountedRef.current = true;
+    return () => {
+      mountedRef.current = false;
+    };
+  }, []);
+
+  const ensureClients = useCallback((): Promise<LatestClientsResponse | null> => {
+    if (inflightRef.current) return inflightRef.current;
+    const req = fetch('/api/clients/latest', { headers: { accept: 'application/json' } })
+      .then((res) => (res.ok ? (res.json() as Promise<LatestClientsResponse>) : null))
+      .then((payload) => {
+        const valid = payload && payload.ios?.appStoreUrl ? payload : null;
+        if (mountedRef.current) {
+          if (valid) setClients(valid);
+          setLoaded(true);
+        }
+        return valid;
+      })
+      .catch(() => {
+        if (mountedRef.current) setLoaded(true);
+        return null;
+      });
+    inflightRef.current = req;
+    return req;
+  }, []);
+
+  return { clients, loaded, ensureClients };
+}
+
+function downloadFallbackOrigin(): string {
+  if (typeof window !== 'undefined' && window.location.origin && window.location.origin !== 'null') {
+    return `${window.location.origin}/download`;
+  }
+  return 'https://orbitd.io/download';
+}
+
+interface HomeCtaProps {
+  visitor: VisitorPlatform;
+  clients: LatestClientsResponse | null;
+  loaded: boolean;
+  ensureClients: () => Promise<LatestClientsResponse | null>;
+  onDirectDownload: (platform: 'macos' | 'android', event: MouseEvent<HTMLAnchorElement>) => void;
+}
+
+function HeroCta({ visitor, clients, loaded, ensureClients, onDirectDownload }: HomeCtaProps) {
+  const [appsOpen, setAppsOpen] = useState(false);
+  const popWrapRef = useRef<HTMLDivElement>(null);
+
+  useEffect(() => {
+    if (!appsOpen) return;
+    const onPointerDown = (event: PointerEvent) => {
+      if (popWrapRef.current && !popWrapRef.current.contains(event.target as Node)) {
+        setAppsOpen(false);
+      }
+    };
+    const onKeyDown = (event: KeyboardEvent) => {
+      if (event.key === 'Escape') setAppsOpen(false);
+    };
+    document.addEventListener('pointerdown', onPointerDown);
+    document.addEventListener('keydown', onKeyDown);
+    return () => {
+      document.removeEventListener('pointerdown', onPointerDown);
+      document.removeEventListener('keydown', onKeyDown);
+    };
+  }, [appsOpen]);
+
+  const stable = clients?.stable ?? null;
+  const macos = stable?.macos ?? null;
+  const android = stable?.android ?? null;
+  const iosUrl = clients?.ios?.appStoreUrl ?? IOS_APP_STORE_URL;
+  const iosMinOs = clients?.ios?.minOs ?? IOS_MIN_OS;
+  const androidQrUrl = android?.url ?? downloadFallbackOrigin();
+
+  const togglePopover = () => {
+    void ensureClients();
+    setAppsOpen((open) => !open);
+  };
+
+  const prefetch = () => {
+    void ensureClients();
+  };
+
+  if (visitor === 'ios') {
+    return (
+      <div className="home-cta" onPointerEnter={prefetch} onFocus={prefetch}>
+        <Link className="home-pill home-pill--solid home-pill--lg" to="/login">
+          Start on the web
+        </Link>
+        <a className="home-pill home-pill--lg" href={iosUrl} target="_blank" rel="noopener noreferrer">
+          <AppleMark className="home-cta-mark home-cta-mark--apple" />
+          App Store
+        </a>
+        <span className="home-cta-also">
+          Also for <Link to="/download">Mac and Android</Link>
+        </span>
+      </div>
+    );
+  }
+
+  if (visitor === 'android') {
+    return (
+      <div className="home-cta" onPointerEnter={prefetch} onFocus={prefetch}>
+        <Link className="home-pill home-pill--solid home-pill--lg" to="/login">
+          Start on the web
+        </Link>
+        <a
+          className="home-pill home-pill--lg"
+          href={android?.url ?? '/download'}
+          onClick={(e) => onDirectDownload('android', e)}
+        >
+          <AndroidOutlined className="home-cta-mark" />
+          Download APK
+        </a>
+        <span className="home-cta-also">
+          Also for <Link to="/download">Mac, iPhone &amp; iPad</Link>
+        </span>
+      </div>
+    );
+  }
+
+  const isMac = visitor === 'macos';
+  const popTitle = isMac ? 'Get Orbit on your phone' : 'Get Orbit on your devices';
+
+  return (
+    <div className="home-cta" onPointerEnter={prefetch} onFocus={prefetch}>
+      <Link className="home-pill home-pill--solid home-pill--lg" to="/login">
+        Start on the web
+      </Link>
+      {isMac && (
+        <a
+          className="home-pill home-pill--lg"
+          href={macos?.url ?? '/download'}
+          onClick={(e) => onDirectDownload('macos', e)}
+        >
+          <AppleMark className="home-cta-mark home-cta-mark--apple" />
+          Download for Mac
+        </a>
+      )}
+      <div ref={popWrapRef} className="home-cta-pop-wrap">
+        <button
+          type="button"
+          className={`home-pill home-pill--lg home-pill--muted${appsOpen ? ' home-pill--open' : ''}`}
+          aria-expanded={appsOpen}
+          aria-haspopup="dialog"
+          onClick={togglePopover}
+        >
+          <QrcodeOutlined className="home-cta-mark" />
+          {isMac ? 'iPhone & Android' : 'Mobile & Mac apps'}
+          <DownOutlined className={`home-cta-caret${appsOpen ? ' home-cta-caret--open' : ''}`} />
+        </button>
+
+        {appsOpen && (
+          <div
+            className={`home-pop${isMac ? ' home-pop--end' : ' home-pop--start'}`}
+            role="dialog"
+            aria-label={popTitle}
+          >
+            <div className="home-pop-head">
+              <b>{popTitle}</b>
+              <span>Point camera to install</span>
+            </div>
+            <div className="home-pop-qrs">
+              <a className="home-pop-qr" href={iosUrl} target="_blank" rel="noopener noreferrer">
+                <HomeQr value={iosUrl} label="QR code for Orbit on the Apple App Store" />
+                <strong>
+                  <AppleMark className="home-pop-plat home-cta-mark--apple" />
+                  iPhone &amp; iPad
+                </strong>
+                <span>App Store · {iosMinOs}</span>
+              </a>
+              <a
+                className="home-pop-qr"
+                href={android?.url ?? '/download'}
+                onClick={(e) => {
+                  setAppsOpen(false);
+                  onDirectDownload('android', e);
+                }}
+              >
+                <HomeQr
+                  value={androidQrUrl}
+                  label={android ? 'QR code to download Orbit for Android' : 'QR code for Orbit downloads page'}
+                />
+                <strong>
+                  <AndroidOutlined className="home-pop-plat" />
+                  Android
+                </strong>
+                <span>
+                  {android ? `Signed APK · ${android.minOs ?? ANDROID_MIN_OS}` : loaded ? 'APK on download page' : `Signed APK · ${ANDROID_MIN_OS}`}
+                </span>
+              </a>
+            </div>
+            {!isMac && (
+              <a
+                className="home-pop-mac"
+                href={macos?.url ?? '/download'}
+                onClick={(e) => {
+                  setAppsOpen(false);
+                  onDirectDownload('macos', e);
+                }}
+              >
+                <AppleMark className="home-pop-mac-icon home-cta-mark--apple" />
+                <div>
+                  <strong>Orbit for Mac</strong>
+                  <span>
+                    Apple Silicon · {macos?.minOs ?? MACOS_MIN_OS}
+                    {macos?.version ? ` · v${macos.version}` : ''}
+                  </span>
+                </div>
+                <DownloadOutlined className="home-pop-mac-dl" />
+              </a>
+            )}
+            <div className="home-pop-foot">
+              <span className="home-pop-ver">
+                {stable?.version ? (
+                  <>
+                    <Dot kind="on" />
+                    Stable · v{stable.version}
+                  </>
+                ) : (
+                  'Native apps'
+                )}
+              </span>
+              <Link className="home-pop-all" to="/download" onClick={() => setAppsOpen(false)}>
+                All downloads &amp; SHA-256 →
+              </Link>
+            </div>
+          </div>
+        )}
+      </div>
+    </div>
+  );
+}
+
+function ClosingCta({ visitor, clients, ensureClients, onDirectDownload }: Omit<HomeCtaProps, 'loaded'>) {
+  const macos = clients?.stable?.macos ?? null;
+  const android = clients?.stable?.android ?? null;
+  const iosUrl = clients?.ios?.appStoreUrl ?? IOS_APP_STORE_URL;
+  const prefetch = () => {
+    void ensureClients();
+  };
+
+  return (
+    <div className="home-cta" onPointerEnter={prefetch} onFocus={prefetch}>
+      <Link className="home-pill home-pill--solid home-pill--lg" to="/login">
+        Start on the web
+      </Link>
+      {visitor === 'macos' ? (
+        <a
+          className="home-pill home-pill--lg"
+          href={macos?.url ?? '/download'}
+          onClick={(e) => onDirectDownload('macos', e)}
+        >
+          <AppleMark className="home-cta-mark home-cta-mark--apple" />
+          Download for Mac
+        </a>
+      ) : visitor === 'ios' ? (
+        <a className="home-pill home-pill--lg" href={iosUrl} target="_blank" rel="noopener noreferrer">
+          <AppleMark className="home-cta-mark home-cta-mark--apple" />
+          App Store
+        </a>
+      ) : visitor === 'android' ? (
+        <a
+          className="home-pill home-pill--lg"
+          href={android?.url ?? '/download'}
+          onClick={(e) => onDirectDownload('android', e)}
+        >
+          <AndroidOutlined className="home-cta-mark" />
+          Download APK
+        </a>
+      ) : (
+        <Link className="home-pill home-pill--lg" to="/download">
+          Download apps
+        </Link>
+      )}
+    </div>
+  );
+}
+
 /**
  * Orbit's public front page: what a signed-out visitor to orbitd.io's root sees (App.tsx shows it nowhere
  * else). Everything on it that looks like the product is drawn here from the app's tokens, with made-up data.
  */
 export function HomePage() {
+  const navigate = useNavigate();
   const [scene, setScene] = useState<Scene>('project');
   const SceneView = SCENE_VIEW[scene];
   const current = SCENES.find((s) => s.id === scene)!;
+
+  const visitor = useMemo(
+    () =>
+      detectVisitorPlatform(
+        typeof navigator !== 'undefined' ? navigator.userAgent : '',
+        typeof navigator !== 'undefined' ? navigator.maxTouchPoints ?? 0 : 0,
+      ),
+    [],
+  );
+  const { clients, loaded, ensureClients } = useLazyClients();
+
+  const onDirectDownload = useCallback(
+    (platform: 'macos' | 'android', event: MouseEvent<HTMLAnchorElement>) => {
+      const readyUrl = clients?.stable?.[platform]?.url;
+      if (readyUrl) return;
+      event.preventDefault();
+      void ensureClients().then((payload) => {
+        const url = payload?.stable?.[platform]?.url;
+        if (url) {
+          window.location.assign(url);
+        } else {
+          navigate('/download');
+        }
+      });
+    },
+    [clients, ensureClients, navigate],
+  );
 
   useEffect(() => {
     const prev = document.title;
@@ -635,14 +991,13 @@ export function HomePage() {
             Orbit runs coding agents on the computers you register and in its own cloud, turns a goal into tasks they
             work on in parallel, and brings you only the decisions that are yours.
           </p>
-          <div className="home-cta">
-            <Link className="home-pill home-pill--solid home-pill--lg" to="/login">
-              Get started
-            </Link>
-            <span className="home-cta-also">
-              Apps for <Link to="/download">macOS, iPhone and Android</Link>
-            </span>
-          </div>
+          <HeroCta
+            visitor={visitor}
+            clients={clients}
+            loaded={loaded}
+            ensureClients={ensureClients}
+            onDirectDownload={onDirectDownload}
+          />
 
           <div ref={pinRef} className="home-pin" style={{ '--home-scenes': SCENES.length } as CSSProperties}>
             <div className="home-pin-stage">
@@ -1232,11 +1587,12 @@ export function HomePage() {
         <section className="home-close">
           <h2>Start with one machine.</h2>
           <p>Sign up, register the computer in front of you, and give the first task to an agent you already use.</p>
-          <div className="home-cta">
-            <Link className="home-pill home-pill--solid home-pill--lg" to="/login">
-              Get started
-            </Link>
-          </div>
+          <ClosingCta
+            visitor={visitor}
+            clients={clients}
+            ensureClients={ensureClients}
+            onDirectDownload={onDirectDownload}
+          />
         </section>
 
         <footer className="home-footer">
