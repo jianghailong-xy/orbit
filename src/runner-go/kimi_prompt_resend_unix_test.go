@@ -12,7 +12,8 @@ import (
 	"time"
 )
 
-// kimiServerChildPID is the pid of the `kimi server` this test process started, read off /proc.
+// kimiServerChildPID is the pid of the `kimi server` this test process started, read off /proc. Kimi rewrites its
+// argv (to "kimi-code"), so it is found by its process name.
 func kimiServerChildPID(t *testing.T) int {
 	t.Helper()
 	stats, _ := filepath.Glob("/proc/[0-9]*/stat")
@@ -28,12 +29,12 @@ func kimiServerChildPID(t *testing.T) int {
 			continue
 		}
 		pid, _ := strconv.Atoi(filepath.Base(filepath.Dir(stat)))
-		cmdline, _ := os.ReadFile(filepath.Join(filepath.Dir(stat), "cmdline"))
-		if strings.Contains(string(cmdline), "server\x00--json") {
+		comm, _ := os.ReadFile(filepath.Join(filepath.Dir(stat), "comm"))
+		if strings.HasPrefix(strings.TrimSpace(string(comm)), "kimi") {
 			return pid
 		}
 	}
-	t.Skip("no `kimi server` child found in /proc")
+	t.Fatal("no `kimi server` child of this test process found in /proc")
 	return 0
 }
 
