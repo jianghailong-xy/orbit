@@ -338,6 +338,7 @@ import { CreatedWorkspaceLine } from './CreatedWorkspaceLine';
 import { MachineSetupCard, RevealedOnArrival, setupCredentialOf, type HistoryChoice } from './MachineSetupCard';
 import { NEW_WORKSPACE } from '../lib/newWorkspace';
 import { FreeModelCard } from './FreeModelCard';
+import { readModelStepChoice } from '../lib/firstRunModelStep';
 import { ConnectModelDialog } from './ConnectModelDialog';
 import { freeModelTrialQuery, freeTrialPillLabel, trialModelOf } from '../lib/freeModelTrial';
 import { startHistoryImport } from '../lib/claudeHistoryImport';
@@ -9920,16 +9921,19 @@ export function WorkspaceView({
       const key = `pending:${clientRequestId}`;
       // No model connected and the trial offered: an account that accepted it once goes straight onto it; one
       // that has not holds the message under the card ('Not sent yet'), which sends it.
+      // First run's Use a free model for now, pressed in this browser, is the card's press made ahead (board
+      // guide-in-ask/05 part 4): the message goes on the trial and carries the acceptance.
       const trial = trialOffer && trialEligibility.data
-        ? { model: trialOffer.id, consented: trialEligibility.data.consented }
+        ? { model: trialOffer.id, consented: trialEligibility.data.consented, chosen: readModelStepChoice(me.data?.id) === 'free' }
         : null;
       const pendingVars: ComposerSendVars = {
         ...vars,
         clientRequestId,
         pendingKey: key,
         ...(trial?.consented ? { freeTrial: { model: trial.model, consent: false } } : {}),
+        ...(trial && !trial.consented && trial.chosen ? { freeTrial: { model: trial.model, consent: true } } : {}),
       };
-      const holds = !!trial && !trial.consented;
+      const holds = !!trial && !trial.consented && !trial.chosen;
       pendingSendsRef.current.set(key, pendingVars);
       setDraftPending({
         key,

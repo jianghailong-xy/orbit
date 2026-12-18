@@ -17,3 +17,7 @@
 .first-run-workspace h2 { margin-bottom: 12px; }
 .first-run-thread .help-ask-pane { height: auto; margin-top: 16px; }
 .first-run-workspace .msc { padding: 0; border: 0; box-shadow: none; background: transparent; }
+.first-run-fine { color: var(--text-2); font-size: 0.8125rem; margin: 0 0 8px; }
+.first-run-way-past { margin-top: 12px; padding-top: 12px; border-top: 1px solid var(--border-subtle); }
+.first-run-way-past p { margin: 0 0 8px; }
+.first-run-way-past .first-run-fine { margin: 8px 0 0; }
