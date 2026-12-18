@@ -10,7 +10,6 @@ import { Popconfirm } from '../../components/ui/Popconfirm';
 import { Switch } from '../../components/ui/Switch';
 import { useNow } from '../../components/WatchParts';
 import {
-  accountDiskLine,
   billName,
   coreHoursLine,
   coreHoursNumber,
@@ -24,7 +23,8 @@ import {
   purposeLine,
   queuedLine,
   queuedPlaceLine,
-  ranLine,
+  historyResources,
+  runWhen,
   runningNowLine,
   sandboxResourceStrip,
   sandboxSizeLine,
@@ -456,17 +456,51 @@ function SandboxRow({
   const gone = row.state === 'PURGED';
   const failed = row.state === 'FAILED' ? failureLine(row) : null;
   const queued = row.state === 'QUEUED';
-  const ran = ranLine(row, now);
-  const said = queued ? [queuedLine(row)] : [gone ? deletedLine(row) : stateLine(row), ran, gone ? null : timeLine(row, now)];
-  const facts = failed ? (ran && ` · ${ran}`) : [...said, accountDiskLine(row)].filter(Boolean).join(' · ');
+  // First line: what it is. Its strip under it: when it ran, and what it holds (docs/mocks/sandbox-run-start-native/history-rows.png).
+  const facts = failed ? null : (queued ? [queuedLine(row)] : [gone ? deletedLine(row) : stateLine(row), gone ? null : timeLine(row, now, false)])
+    .filter(Boolean)
+    .join(' · ');
+  const ran = runWhen(row, now);
+  const res = historyResources(row);
   return (
     <div className="settings-row sandbox-account-row sandbox-trouble-row" data-sandbox-state={row.state} data-sandbox-id={row.id}>
       <span className="sandbox-state-mark" data-state={row.state} aria-hidden />
       <div className="settings-row-text">
         <div className="settings-row-title sandbox-account-name">{purpose ?? machine ?? image}</div>
         <div className="settings-row-description sandbox-account-facts">
-          {failed ? <><span className="sandbox-account-failure">{failed}</span>{facts}</> : facts}
+          {failed ? <span className="sandbox-account-failure">{failed}</span> : facts}
           {machine ? (purpose && ` · ${machine}`) : ` · ${image}${digest ? ` @${digest}` : ''}`}
+        </div>
+        <div className="sandbox-meters sandbox-history-meters" aria-label={`When and resources for ${purpose ?? machine ?? image}`}>
+          <div className="sandbox-meter" data-resource="when">
+            {ran && (
+              <>
+                <span className="sandbox-meter-label">{ran.label}</span>
+                <span className="sandbox-meter-value">{ran.value}</span>
+              </>
+            )}
+          </div>
+          <div className="sandbox-meter" data-resource="cpu">
+            <span className="sandbox-meter-label">CPU</span>
+            <span className="sandbox-meter-value">{res.cpu}</span>
+          </div>
+          <div className="sandbox-meter" data-resource="memory">
+            <span className="sandbox-meter-label">Memory</span>
+            <span className="sandbox-meter-value">{res.memory}</span>
+          </div>
+          <div className={`sandbox-meter${res.disk?.warn ? ' warn' : ''}`} data-resource="disk">
+            {res.disk && (
+              <>
+                <span className="sandbox-meter-label">Disk</span>
+                <span className="sandbox-meter-value">{res.disk.detail}</span>
+                {res.disk.percent !== null && (
+                  <span className="sandbox-meter-track" aria-hidden>
+                    <span className="sandbox-meter-fill" style={{ width: `${res.disk.percent}%` }} />
+                  </span>
+                )}
+              </>
+            )}
+          </div>
         </div>
       </div>
       <div className="settings-row-control sandbox-account-side">

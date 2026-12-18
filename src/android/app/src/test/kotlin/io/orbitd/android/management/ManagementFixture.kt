@@ -137,6 +137,8 @@ object ManagementFixture {
      * as a runner's answer kept on the key would. */
     @Volatile var keyCheckAnswer = """{"ok":true,"keyCheck":"VALID","message":"Cursor accepted this key.","recorded":true,"keyCheckState":"VALID","keyCheckedAt":null}"""
     @Volatile var onKeyCheck: () -> Unit = {}
+    /** A connection test — of a new key (POST providers/test) and of a saved key's own (POST providers/mine/:id/test) — answers this. */
+    @Volatile var keyTestAnswer = """{"ok":true,"message":"Connected."}"""
     /** GET runners/device/:code for [DEVICE_CODE], the request `orbit register` made, as the server reads it. POST …/approve and …/deny
      * decide a PENDING one; deciding one already decided the other way is refused 409 in the server's words. [deviceGate], while set,
      * holds a decision until it completes. */
@@ -175,7 +177,7 @@ object ManagementFixture {
         queries.clear(); modelRouting = null; optimizeFor = null; recaps = null; accessTokens = emptyList(); accessTokensFail = false; providerCatalog = "[]"; providersMine = "[]" ; accountHealth = """{"blocks":[]}"""
         balances.clear(); balanceGates.clear(); task = "{}"; attachments.clear(); evidence = "[]"; project = "{}"
         keyCheckAnswer = """{"ok":true,"keyCheck":"VALID","message":"Cursor accepted this key.","recorded":true,"keyCheckState":"VALID","keyCheckedAt":null}"""
-        onKeyCheck = {}
+        onKeyCheck = {}; keyTestAnswer = """{"ok":true,"message":"Connected."}"""
         subagentTiers = """{"providers":[]}"""; subagentBlocked = null; workspaceExtra = ""; bodies.clear()
         routingReport = """{"subagents":[],"workflows":[]}"""; routingReportFailure = null
         capabilities = null; runnerVersion = "0.1.200"; managedStatus = "{}"; ensured = "{}"; ensureRefusal = null; onEnsure = {}; ensureBodies.clear()
@@ -290,6 +292,7 @@ object ManagementFixture {
             "access-tokens" -> if (accessTokensFail) fail(503, "token list failed") else ok("""{"tokens":${JsonArray(accessTokens)}}""")
             "providers" -> ok(providerCatalog)
             "providers/mine" -> ok(providersMine)
+            "providers/test" -> ok(keyTestAnswer)
             "account-health" -> ok(accountHealth)
             "providers/subagent-tiers" -> ok(subagentTiers)
             "tasks/model-routing/report/subagents" -> routingReportFailure?.let { fail(503, it) } ?: ok(routingReport)
@@ -370,6 +373,7 @@ object ManagementFixture {
                 }
                 path.startsWith("account-health/") && path.endsWith("/check") && api.method == HttpMethod.POST -> { accountHealth = """{"blocks":[]}"""; ok("""{"cleared":1}""") }
                 path.startsWith("providers/mine/") && path.endsWith("/key-check") && api.method == HttpMethod.POST -> { onKeyCheck(); ok(keyCheckAnswer) }
+                path.startsWith("providers/mine/") && path.endsWith("/test") && api.method == HttpMethod.POST -> ok(keyTestAnswer)
                 path.startsWith("providers/mine/") && path.endsWith("/balance") -> {
                     val id = path.removePrefix("providers/mine/").removeSuffix("/balance")
                     balanceGates[id]?.await()

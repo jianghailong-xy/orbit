@@ -1521,9 +1521,10 @@ struct AccountPoolSettingsPage: View {
     }
 }
 
-/// A DeepSeek key's page: the key as the account's own list last read it, and the balance of its DeepSeek
-/// account — read with the list, and asked of DeepSeek again by Refresh or Retry — with Edit key and Delete
-/// key. Pushed from Machines & models' API keys, on Settings' stack or the Machines & models section's own.
+/// One of the account's own keys' page: the key as the account's own list last read it — a DeepSeek key with the
+/// balance of its DeepSeek account, read with the list, and asked of DeepSeek again by Refresh or Retry — with
+/// Edit key and Delete key; a Cursor key's is its own. Pushed from Machines & models' API keys, on Settings'
+/// stack or the Machines & models section's own.
 struct ProviderDetailSettingsPage: View {
     @Environment(AppModel.self) private var model
     @Environment(\.dismiss) private var dismiss
@@ -1541,7 +1542,7 @@ struct ProviderDetailSettingsPage: View {
             } else {
                 DeepSeekKeyPageView(key: provider, reading: agents.deepSeekBalances[providerID],
                                     refresh: { await agents.refreshDeepSeekBalance(providerID) },
-                                    save: { await agents.updateKey(providerID, $0) },
+                                    edit: agents.keyEditActions(providerID, fix: { model.openKeyFix($0) }),
                                     delete: {
                                         if let failure = await agents.deleteKey(providerID) { return failure }
                                         dismiss()

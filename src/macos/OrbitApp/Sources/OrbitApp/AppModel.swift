@@ -386,6 +386,9 @@ final class AppModel {
     /// `?intent=coordinator`, board coordinator-replace-model ⑦): its Send replaces the coordinator on what the
     /// draft picked, with the draft as the first instruction. Cleared on send, on ✕ and when the draft is left.
     var coordinatorDraftIntent: CoordinatorDraftIntent?
+    /// Fix with an agent's message (docs/mocks/provider-connect-fix-with-agent ④): held until a New Session
+    /// takes it — into an empty draft, once — or, over a draft already typed, until it is used or dismissed.
+    var keyFixHandoff: KeyFixHandoff?
     /// True while a new-session draft is showing on the Agents stack: the three-column detail pane
     /// renders it inline, the compact shell pushes it (`NewSessionView` either way). A read of the
     /// stack like every other fact here — the draft is a frame, not a flag beside one. Cleared once a
@@ -2739,6 +2742,14 @@ final class AppModel {
         coordinatorDraftIntent = composingAgentSession
             ? CoordinatorDraftIntent(projectID: PublicID.toPublic(projectID), title: title) : nil
         newSessionFocusRequests &+= 1
+    }
+
+    /// Fix with an agent (docs/mocks/provider-connect-fix-with-agent ③): Settings goes, and New session opens
+    /// where New session would, holding the message for the owner to read, change and send. Nothing is sent.
+    func openKeyFix(_ handoff: KeyFixHandoff) {
+        keyFixHandoff = handoff
+        settingsPresented = false
+        newSessionInCurrentAgent()
     }
 
     /// Bumped by every New session (⌘N included): a draft already on screen moves nothing its
