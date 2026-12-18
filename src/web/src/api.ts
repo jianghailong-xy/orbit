@@ -1215,6 +1215,8 @@ export const decideApproval = (
   rememberRules?: PermissionRule[],
   startAfterCreate?: boolean,
   sendAsWritten?: boolean,
+  /** The hooks trust card's Use Bypass for this session: a deny that also moves the session to Bypass. */
+  useBypass?: boolean,
 ) =>
   api<ApprovalInfo>(`/sessions/${sessionId}/approvals/${approvalId}/decision`, {
     method: 'POST',
@@ -1225,6 +1227,7 @@ export const decideApproval = (
       rememberRules,
       ...(startAfterCreate ? { startAfterCreate: true } : {}),
       ...(sendAsWritten ? { sendAsWritten: true } : {}),
+      ...(useBypass ? { useBypass: true } : {}),
     },
   });
 

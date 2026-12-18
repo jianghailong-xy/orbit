@@ -1,5 +1,5 @@
 import { LANDING_CHECK_COPY } from '../lib/landingCheck';
-import { useRef, useState, type JSX } from 'react';
+import { Fragment, useRef, useState, type JSX } from 'react';
 import Markdown from './Markdown';
 import remarkGfm from 'remark-gfm';
 import type { ApprovalInfo, PermissionRule } from '../api';
@@ -20,7 +20,10 @@ import {
   OWNER_CONFIRMATION_SHOW_LESS,
   REPORT_CLAMP,
 } from './OwnerConfirmationCard';
-import { bashCommandRules, type ApprovalTranslation } from '@orbit/shared';
+import {
+  AGY_HOOKS_TRUST_COPY, agyHooksTrustCard, bashCommandRules, shortSha256,
+  type AgyHooksTrustCardInput, type ApprovalTranslation,
+} from '@orbit/shared';
 import { shownQuestions } from '../lib/translation';
 import type { HeldDecision } from '../lib/approvalDecisions';
 import { CardTranslationFoot, UntranslatedDecisionFoot } from './TranslationParts';
@@ -690,6 +693,8 @@ export function rememberRulesFor(a: ApprovalInfo): PermissionRule[] {
   // standing yes would answer nothing — and each delete is a different runner or workspace anyway.
   // Nor a workspace write, which the server takes on the same terms, and each one writes other values.
   // Nor clearing the browser's saved logins (browser_clear_logins): the server clears only on a card a person answered.
+  // Nor trusting a hooks.json: the server records trust only on a card a person answered, for that file's bytes.
+  if (agyHooksTrustCard(a.toolName, a.input)) return [];
   if (isTaskCreate(a) || isProjectCreate(a) || isBlockerResolve(a) || isProviderWrite(a)
     || isSkipMergeCheck(a) || isMergeCheckChange(a) || isRunnerDelete(a) || isWorkspaceDelete(a)
     || isWorkspaceCreate(a) || isWorkspaceUpdate(a) || a.toolName === 'orbit_browser_clear_logins') {
@@ -776,7 +781,88 @@ type OnDecide = (
   startAfterCreate?: boolean,
   /** Settings › Translation's Send as written, after the decision was refused 422 TRANSLATION_FAILED. */
   sendAsWritten?: boolean,
+  /** The hooks trust card's Use Bypass for this session, on a deny; every other press leaves it out. */
+  useBypass?: boolean,
 ) => unknown;
+
+/**
+ * Antigravity found a `.agents/hooks.json` in the session's folder and holds the message until the owner answers
+ * (docs/antigravity-runtime-contract.md §3.7). The card is the server's reading of the file: each hook's whole command
+ * line and which tool calls it runs before, and the programs pinned with the file. Trusting it is one press and has no
+ * shortcut and no standing rule; Open file shows the bytes the SHA-256 is of.
+ */
+function HooksTrustCard({
+  approval,
+  input,
+  onDecide,
+  answerable,
+}: {
+  approval: ApprovalInfo;
+  input: AgyHooksTrustCardInput;
+  onDecide: OnDecide;
+  answerable: boolean;
+}): JSX.Element {
+  const [fileOpen, setFileOpen] = useState(false);
+  const copy = AGY_HOOKS_TRUST_COPY;
+  const executables = Array.isArray(input.executables) ? input.executables : [];
+  return (
+    <div className="approval-card">
+      <div className="approval-head">{copy.title}</div>
+      <div className="approval-body is-plan">
+        <div className="dag-approval">
+          <p className="dag-approval-note">{copy.lead(input.path)}</p>
+          {input.hooks.map((hook, i) => (
+            <Fragment key={i}>
+              <p className="dag-approval-caption">
+                {copy.before(hook.matcher)}
+                {typeof hook.timeoutSeconds === 'number' ? ` · ${copy.timeout(hook.timeoutSeconds)}` : ''}
+              </p>
+              <pre className="approval-input">{hook.command}</pre>
+            </Fragment>
+          ))}
+          {executables.length > 0 && (
+            <>
+              <p className="dag-approval-caption">{copy.pinned}</p>
+              <ul className="dag-approval-ops">
+                {executables.map((exe) => (
+                  <li key={exe.path} className="dag-op">
+                    <span className="dag-op-text">{exe.path}</span>
+                    <span className="dag-op-noop">sha256 {shortSha256(exe.sha256)}</span>
+                  </li>
+                ))}
+              </ul>
+            </>
+          )}
+          {fileOpen && (
+            <>
+              <p className="dag-approval-caption">{input.path} · sha256 {shortSha256(input.sha256)}</p>
+              <pre className="approval-input">{input.content}</pre>
+            </>
+          )}
+          <p className="create-criteria-note">{copy.footnote}</p>
+        </div>
+      </div>
+      {!answerable && <UnanswerableNote />}
+      <CardActions className="approval-actions">
+        <CardActionButton tone="primary" disabled={!answerable} onClick={() => onDecide(approval.id, 'allow')}>
+          {copy.trust}
+        </CardActionButton>
+        <CardActionButton tone="secondary" onClick={() => setFileOpen((open) => !open)}>
+          {fileOpen ? copy.hideFile : copy.openFile}
+        </CardActionButton>
+        <CardActionButton
+          tone="secondary"
+          disabled={!answerable}
+          title={copy.useBypassHint}
+          onClick={() => onDecide(approval.id, 'deny', undefined, undefined, undefined, undefined, undefined, true)}
+        >
+          {copy.useBypass}
+        </CardActionButton>
+      </CardActions>
+      {answerable && <p className="dag-approval-foot">{copy.waiting}</p>}
+    </div>
+  );
+}
 
 /** "Couldn't translate, so it wasn't sent · Retry · Send as written" under a card whose decision the
  *  server refused 422 TRANSLATION_FAILED, its first sentence saying why when the refusal did (frame 5):
@@ -846,6 +932,7 @@ export function ApprovalPanel({
   onDecline?: (id: string, toolName: string, subject: string) => void;
 }): JSX.Element {
   const isQuestion = approval.toolName === 'AskUserQuestion';
+  const hooksTrust = agyHooksTrustCard(approval.toolName, approval.input);
   const narrow = useIsMobile();
   const [reviewOpen, setReviewOpen] = useState(false);
   // One flip for the whole card (board 04-owner-cards, mark A), never persisted.
@@ -866,7 +953,8 @@ export function ApprovalPanel({
   // the screen holds them first, and this one holds them over every card below it (`CardHotkey.ts`)
   // — the hint goes with the keys, because it and the keys are one fact.
   const anchor = useRef<HTMLDivElement>(null);
-  const keys = useCardKeyClaim(armed && !isQuestion, anchor);
+  // Nor does trusting a hooks.json: a yes to code that runs before every tool call is pressed, not typed past.
+  const keys = useCardKeyClaim(armed && !isQuestion && !hooksTrust, anchor);
   // Plain card: Enter approves; ⌘/Ctrl + Enter always-allows (only when that option exists).
   // Questions have no submit hotkey — they submit only via the Submit button.
   // Where Create and start leads, Enter presses it: the hint and the key go with the filled button.
@@ -898,6 +986,9 @@ export function ApprovalPanel({
         untranslated={untranslated}
       />
     );
+  }
+  if (hooksTrust) {
+    return <HooksTrustCard approval={approval} input={hooksTrust} onDecide={onDecide} answerable={answerable} />;
   }
   // Settings › Translation (3A): the plan and a tool card's description as the owner reads them.
   const shown = approval.translation && !approval.translation.failed ? approval.translation : undefined;

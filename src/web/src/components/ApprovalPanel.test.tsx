@@ -401,6 +401,91 @@ describe('browser clear logins approval', () => {
   });
 });
 
+describe('Antigravity hooks trust approval', () => {
+  // As the server files it (apiserver sessions/agy-hook-trust.ts): its own reading of the file's bytes.
+  const content = JSON.stringify({
+    rico: { PreToolUse: [{ matcher: 'delegate|session_create', hooks: [{ type: 'command', command: '/home/orbit/.local/bin/rico-guard-agy --strict', timeout: 10 }] }] },
+  });
+  const sha = `3f9a${'0'.repeat(56)}c21e`;
+  const card = {
+    id: 'h1', sessionId: 's1', toolName: 'orbit_agy_hooks_trust', status: 'PENDING', createdAt: new Date(0).toISOString(),
+    input: {
+      path: '/home/orbit/eric/.agents/hooks.json',
+      sha256: sha,
+      content,
+      hooks: [{ group: 'rico', matcher: 'delegate|session_create', command: '/home/orbit/.local/bin/rico-guard-agy --strict', timeoutSeconds: 10 }],
+      executables: [{ path: '/home/orbit/.local/bin/rico-guard-agy', sha256: `ab12${'1'.repeat(56)}cd34` }],
+      runnerId: '019fe1dd-3f39-7610-8e5d-507e36a4ea9b',
+      runnerName: 'instance-1',
+    },
+  } as ApprovalInfo;
+  const text = (el: Element) => el.textContent ?? '';
+  let host: HTMLDivElement;
+  let root: Root;
+  const mount = (onDecide: (...args: unknown[]) => void, answerable = true) => {
+    host = document.createElement('div');
+    document.body.appendChild(host);
+    root = createRoot(host);
+    act(() => root.render(<ApprovalPanel approval={card} onDecide={onDecide} active answerable={answerable} />));
+  };
+  const button = (label: string) =>
+    [...host.querySelectorAll('button')].find((b) => text(b).trim() === label) as HTMLButtonElement | undefined;
+  afterEach(() => {
+    act(() => root?.unmount());
+    host?.remove();
+  });
+
+  it('shows the file, each hook’s whole command line and what it runs before, and the program pinned with it', () => {
+    const html = render(card);
+    expect(html).toContain('Antigravity found hooks in this folder');
+    expect(html).toContain('/home/orbit/eric/.agents/hooks.json runs these before the session&#x27;s tool calls:');
+    expect(html).toContain('Before delegate and session_create calls · timeout 10s');
+    expect(html).toContain('/home/orbit/.local/bin/rico-guard-agy --strict');
+    expect(html).toContain('Programs pinned with it');
+    expect(html).toContain('sha256 ab12…cd34');
+    expect(html).toContain('A trusted hook can block a tool call, never approve one');
+    expect(html).toContain('Waiting for you · message held');
+  });
+
+  it('offers Review and trust, Open file and Use Bypass for this session, and no standing yes or Reject', () => {
+    mount(() => {});
+    expect([...host.querySelectorAll('button')].map((b) => text(b).trim())).toEqual([
+      'Review and trust', 'Open file', 'Use Bypass for this session',
+    ]);
+    expect(rememberRulesFor(card)).toEqual([]);
+    // Trust is pressed, never typed past: the card shows no Enter hint.
+    expect(host.querySelector('.approval-kbd')).toBeNull();
+  });
+
+  it('Open file shows the bytes the SHA-256 is of, and decides nothing', () => {
+    const decided = vi.fn();
+    mount(decided);
+    expect(text(host)).not.toContain('"PreToolUse"');
+    act(() => button('Open file')!.click());
+    expect(text(host)).toContain(content);
+    expect(text(host)).toContain('sha256 3f9a…c21e');
+    expect(button('Hide file')).toBeDefined();
+    expect(decided).not.toHaveBeenCalled();
+  });
+
+  it('Review and trust allows; Use Bypass denies with useBypass and trusts nothing', () => {
+    const decided = vi.fn();
+    mount(decided);
+    act(() => button('Review and trust')!.click());
+    expect(decided).toHaveBeenLastCalledWith('h1', 'allow');
+    act(() => button('Use Bypass for this session')!.click());
+    expect(decided).toHaveBeenLastCalledWith('h1', 'deny', undefined, undefined, undefined, undefined, undefined, true);
+  });
+
+  it('a card nobody is waiting on can still be read, not answered', () => {
+    mount(() => {}, false);
+    expect(button('Review and trust')!.disabled).toBe(true);
+    expect(button('Use Bypass for this session')!.disabled).toBe(true);
+    expect(button('Open file')!.disabled).toBe(false);
+    expect(text(host)).not.toContain('Waiting for you');
+  });
+});
+
 describe('workspace write approval', () => {
   const card = (toolName: string, input: Record<string, unknown>): ApprovalInfo =>
     ({ id: 'w1', sessionId: 's1', toolName, input, status: 'PENDING', createdAt: new Date(0).toISOString() }) as ApprovalInfo;

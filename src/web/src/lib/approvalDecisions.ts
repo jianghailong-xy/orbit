@@ -40,12 +40,15 @@ export function useApprovalDecisions(
     rememberRules?: PermissionRule[],
     startAfterCreate?: boolean,
     sendAsWritten?: boolean,
+    useBypass?: boolean,
   ): Promise<void> => {
     if (!sessionId) return;
     setApprovals((prev) => prev.filter((x) => x.id !== approvalId));
     try {
       // Every other press calls the door exactly as it always has, with no eighth argument.
-      await (sendAsWritten
+      await (useBypass
+        ? decideApproval(sessionId, approvalId, behavior, message, answers, rememberRules, startAfterCreate, undefined, true)
+        : sendAsWritten
         ? decideApproval(sessionId, approvalId, behavior, message, answers, rememberRules, startAfterCreate, true)
         : decideApproval(sessionId, approvalId, behavior, message, answers, rememberRules, startAfterCreate));
       setUntranslated((prev) => {
