@@ -11,6 +11,7 @@ import org.junit.Assert.assertTrue
 import org.junit.Test
 import java.io.File
 import java.time.Instant
+import java.time.ZoneId
 import java.time.ZoneOffset
 
 /**
@@ -208,7 +209,8 @@ class AccountSandboxesTest {
         assertEquals("2026-11", AccountSandboxes.shiftMonth("2026-12", -1))
         assertEquals("2025-12", AccountSandboxes.shiftMonth("2026-01", -1))
         assertEquals("2027-01", AccountSandboxes.shiftMonth("2026-12", 1))
-        assertEquals(5, AccountSandboxes.utcDayOfMonth("2026-12-05T12:05:54.609Z"))
+        assertEquals(5, AccountSandboxes.dayOfMonth("2026-12-05T12:05:54.609Z", ZoneOffset.UTC))
+        assertEquals(6, AccountSandboxes.dayOfMonth("2026-12-05T20:05:54.609Z", ZoneId.of("Asia/Shanghai")))
 
         val usageWithMonthDays = SandboxUsage(
             asOf = "2026-12-05T12:05:54.609Z",

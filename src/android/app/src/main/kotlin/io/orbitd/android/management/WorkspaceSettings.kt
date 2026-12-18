@@ -130,12 +130,10 @@ fun WorkspaceSettings(api: ManagementApi, workspaceId: String?, revision: Long, 
             TextButton(onClick = ::commit, enabled = !saving) { Text("Done") }
         }
         failure?.let { Text(it, color = Ink.red, style = MaterialTheme.typography.labelMedium) }
-        // The sections of the workspace's Settings page, in its order (board docs/mocks/workspace-settings-redesign): Machines,
-        // General, Landing, Sessions, SubAgents, Agent environment and Danger zone.
+        // The sections of the workspace's Settings page, in its order (board docs/mocks/workspace-settings-redesign): General,
+        // Landing, Machines, Sessions, SubAgents, Agent environment and Danger zone.
         // A workspace with attached machines (docs/workspace-machines-design.md §9.3) manages where it runs here, and no longer by one path.
         val attached = saved["machines"] is JsonArray
-        if (attached) WorkspaceMachinesPanel(api, id, saved.text("name"), revision,
-            openAdd = io.orbitd.android.cards.LocalSettingsAnchor.current == io.orbitd.android.composer.ADD_MACHINE_ANCHOR, changed = changed)
         FormSection("General") {
             OutlinedTextField(name, { name = it }, Modifier.fillMaxWidth().padding(vertical = 6.dp), label = { Text("Name") },
                 placeholder = { Text("e.g. tea-cli builder") }, singleLine = true)
@@ -143,6 +141,8 @@ fun WorkspaceSettings(api: ManagementApi, workspaceId: String?, revision: Long, 
                 label = { Text("Working directory") }, placeholder = { Text("/path/to/project on the runner (optional)") }, singleLine = true)
         }
         WorkspaceLandingSetting(api, id, saved, open, changed) { failure = personalFailure(it) }
+        if (attached) WorkspaceMachinesPanel(api, id, saved.text("name"), revision,
+            openAdd = io.orbitd.android.cards.LocalSettingsAnchor.current == io.orbitd.android.composer.ADD_MACHINE_ANCHOR, changed = changed)
         FormSection("Sessions") {
             var expanded by remember { mutableStateOf(false) }
             Box {

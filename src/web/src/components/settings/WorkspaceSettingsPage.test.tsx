@@ -279,6 +279,10 @@ describe('workspace machine attachments', () => {
   const path = `/settings/workspaces/${ORBIT}`;
   it('protects the last attachment and retries its own clone', async () => {
     const { sent } = await mount(path, [workspace(ORBIT, 'orbit', { source: 'GITHUB', machines: [machine] })]);
+    // Machines sits under General and Landing, above Sessions.
+    const titles = $$('.settings-section-title').map(text);
+    expect(titles.indexOf('Machines')).toBeGreaterThan(Math.max(titles.indexOf('General'), titles.indexOf('Landing')));
+    expect(titles.indexOf('Machines')).toBeLessThan(titles.indexOf('Sessions'));
     // One row a machine: its priority, one status, and Remove behind ⋯ — refused for the last one.
     expect(text(section('Machines').querySelector('.wm-rank'))).toBe('1');
     expect(text(section('Machines').querySelector('.wm-status'))).toBe('Clone failed');

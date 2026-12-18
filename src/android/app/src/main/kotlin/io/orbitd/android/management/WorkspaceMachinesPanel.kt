@@ -5,6 +5,8 @@ import androidx.compose.foundation.border
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.gestures.detectDragGestures
 import androidx.compose.foundation.layout.*
+import androidx.compose.foundation.relocation.BringIntoViewRequester
+import androidx.compose.foundation.relocation.bringIntoViewRequester
 import androidx.compose.foundation.selection.selectable
 import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
@@ -151,7 +153,11 @@ internal fun WorkspaceMachinesPanel(api: ManagementApi, id: String, name: String
     val machines = shown.machines ?: return
     val source = shown.source ?: return
     val editable = source == "GITHUB"
-    LaunchedEffect(id, openAdd, editable) { if (openAdd && editable) adding = true }
+    // Machines sits under Landing, so the composer's Add a machine opens the page scrolled to its add form.
+    val requester = remember { BringIntoViewRequester() }
+    LaunchedEffect(id, openAdd, editable) {
+        if (openAdd && editable) { adding = true; delay(100); requester.bringIntoView() }
+    }
     fun change(method: String, path: String, body: JsonObject = JsonObject(emptyMap()), then: () -> Unit = {}) {
         busy = true; failure = null
         scope.launch {
@@ -167,7 +173,8 @@ internal fun WorkspaceMachinesPanel(api: ManagementApi, id: String, name: String
         }
     }
     val managed = LocalManagedRunnerStatus.current
-    FormSection(Copy.MACHINES, footer = when {
+    // A Column, not a Box: FormSection draws its header and its card one under the other.
+    Column(Modifier.bringIntoViewRequester(requester)) { FormSection(Copy.MACHINES, footer = when {
         adding -> null
         !editable -> Copy.LOCAL_ONE_MACHINE
         machines.size == 1 -> Copy.LAST_MACHINE
@@ -194,7 +201,7 @@ internal fun WorkspaceMachinesPanel(api: ManagementApi, id: String, name: String
                 putJsonArray("machineIds") { ids.forEach { add(it) } } }) }, onChange = ::change)
             failure?.let { Text(it, Modifier.padding(top = 4.dp), color = Ink.red, style = MaterialTheme.typography.labelMedium) }
         }
-    }
+    } }
 }
 
 /** The machine rows, draggable by their handles while there is more than one. */

@@ -219,7 +219,7 @@ struct SandboxesSettingsPage: View {
         }()
         let today: Int? = {
             guard isCurrentMonth, let usage else { return nil }
-            return AccountSandboxes.utcDayOfMonth(usage.asOf)
+            return AccountSandboxes.dayOfMonth(usage.asOf)
         }()
 
         return VStack(alignment: .leading, spacing: 10) {
@@ -721,7 +721,7 @@ private struct SandboxShareBar: View {
 
 // MARK: - Daily chart
 
-/// A month's core-hours by UTC day: 3 round gridlines, peak & Today values printed, Today in lighter tint,
+/// A month's core-hours by day (the device's time zone's): 3 round gridlines, peak & Today values printed, Today in lighter tint,
 /// and tap-to-inspect callout pill (since iOS has no hover).
 struct SandboxDailyChart: View {
     let month: String

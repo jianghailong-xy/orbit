@@ -1,25 +1,6 @@
-import { useLayoutEffect, useRef, type ReactNode } from 'react';
-import {
-  CheckSquareOutlined,
-  DesktopOutlined,
-  FileOutlined,
-  FolderOutlined,
-  MessageOutlined,
-  ProjectOutlined,
-  UnorderedListOutlined,
-} from '@ant-design/icons';
-import { CHIP_LEAD, segmentComposer, type ReferenceKind, type ReferenceMap } from '../lib/composerRefs';
-
-/** Each kind's mark, the message link card's own (`OrbitLinkCard`'s `KIND_ICONS`) where it has one. */
-const KIND_ICONS: Record<ReferenceKind, ReactNode> = {
-  session: <MessageOutlined />,
-  task: <CheckSquareOutlined />,
-  project: <ProjectOutlined />,
-  list: <UnorderedListOutlined />,
-  drive: <FileOutlined />,
-  workspace: <FolderOutlined />,
-  machine: <DesktopOutlined />,
-};
+import { useLayoutEffect, useRef } from 'react';
+import { CHIP_LEAD, segmentComposer, type ReferenceMap } from '../lib/composerRefs';
+import { REFERENCE_KIND_ICONS } from '../lib/referenceKindIcons';
 
 /**
  * The layer that draws the composer's chips.
@@ -78,7 +59,7 @@ export function ComposerMirror({
           <span key={i} className={`composer-chip composer-chip--${seg.kind}`}>
             <span className="composer-chip-sigil">
               {seg.text.slice(0, CHIP_LEAD)}
-              <span className="composer-chip-icon">{KIND_ICONS[seg.kind]}</span>
+              <span className="composer-chip-icon">{REFERENCE_KIND_ICONS[seg.kind]}</span>
             </span>
             {seg.text.slice(CHIP_LEAD)}
           </span>

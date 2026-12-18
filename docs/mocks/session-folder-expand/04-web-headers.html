@@ -1,0 +1,203 @@
+<!doctype html>
+<html><head><meta charset="utf-8">
+<title>Open folders that read as groups: header, sticky, guide line</title>
+<style>
+  * { box-sizing: border-box; }
+  body { margin: 0; background: #eef0f3; font: 14px/1.4 -apple-system, "SF Pro Text", "Inter", "Segoe UI", system-ui, sans-serif; color: #1d1d1f; }
+  .board { width: 1640px; padding: 36px 36px 40px; background: #f5f6f8; }
+  h1 { font-size: 28px; margin: 0 0 6px; }
+  .lede { color: #555; margin: 0 0 24px; max-width: 1500px; }
+  .row { display: flex; gap: 24px; align-items: flex-start; }
+  .col { width: 374px; }
+  .col h2 { font-size: 15.5px; margin: 0 0 10px; display: flex; gap: 8px; align-items: center; }
+  .num { display: inline-flex; width: 22px; height: 22px; border-radius: 11px; border: 1.5px solid #1d1d1f; align-items: center; justify-content: center; font-size: 12px; font-weight: 700; flex: none; }
+  .rec { background: #e7f0ff; color: #2563eb; font-size: 11px; padding: 2px 7px; border-radius: 6px; font-weight: 600; }
+  .cap { color: #666; font-size: 12.5px; margin: 10px 2px 0; }
+
+  /* the sidebar viewport: a fixed window onto the list */
+  .vp { position: relative; height: 820px; overflow: hidden; background: #fff; border-radius: 14px; box-shadow: 0 1px 3px rgba(0,0,0,.08); }
+  .list { position: absolute; left: 0; right: 0; top: 0; padding: 6px 10px 0; }
+  .scrollbar { position: absolute; right: 3px; width: 4px; border-radius: 2px; background: #c9ccd2; }
+
+  /* folder row */
+  .f { display: flex; align-items: center; height: 44px; padding: 0 10px 0 6px; font-size: 15px; position: relative; color: #1d1d1f; }
+  .f .tri { width: 22px; display: flex; justify-content: center; color: #9a9ca2; font-size: 8px; }
+  .f.open .tri span { display: inline-block; transform: rotate(90deg); }
+  .f .tri.none { visibility: hidden; }
+  .f .ic { width: 17px; height: 13px; border: 1.6px solid #5b5bd6; border-radius: 2px 2px 3px 3px; position: relative; flex: none; margin: 0 12px 0 4px; }
+  .f .ic::before { content: ""; position: absolute; left: -1.6px; top: -4px; width: 7px; height: 3px; border: 1.6px solid #5b5bd6; border-bottom: none; border-radius: 2px 2px 0 0; }
+  .f .dot { position: absolute; left: 41px; top: 25px; width: 7px; height: 7px; border-radius: 4px; background: #2f6bf0; border: 1.5px solid #fff; box-sizing: content-box; }
+  .f .clk { position: absolute; left: 40px; top: 23px; width: 9px; height: 9px; border-radius: 5px; border: 1.3px solid #8a8d93; background: #fff; }
+  .f .nm { flex: 1; }
+  .f .cnt { color: #9a9ca2; font-weight: 400; font-size: 13px; margin-left: 6px; }
+  .f .chev { color: #b5b5b8; font-size: 13px; }
+  .sep { border-bottom: 1px solid #f0f1f3; }
+
+  /* session row: the main list's */
+  .s { display: flex; gap: 12px; padding: 9px 10px 9px 10px; min-height: 64px; position: relative; }
+  .s .g { width: 20px; flex: none; display: flex; justify-content: center; padding-top: 12px; }
+  .s .m { flex: 1; min-width: 0; }
+  .s .l1 { display: flex; gap: 8px; font-size: 15px; }
+  .s .l1 .t { flex: 1; overflow: hidden; white-space: nowrap; text-overflow: ellipsis; }
+  .s .l1 .tm { color: #9a9ca2; font-size: 13px; flex: none; }
+  .s .l2 { color: #80838a; font-size: 13.5px; overflow: hidden; white-space: nowrap; text-overflow: ellipsis; margin-top: 2px; }
+  .s.sel { background: #e8efff; border-radius: 8px; }
+  .s + .s::before { content: ""; position: absolute; left: 42px; right: 10px; top: 0; border-top: 1px solid #f0f1f3; }
+  .bub { width: 18px; height: 18px; border: 1.6px solid #9a9ca2; border-radius: 50%; }
+  .spin { width: 14px; height: 14px; border: 2px solid #2f6bf0; border-right-color: transparent; border-bottom-color: transparent; border-radius: 50%; }
+  .clock { width: 17px; height: 17px; border: 1.5px solid #c2c4c9; border-radius: 50%; }
+  .chip { font-size: 12px; color: #2f6bf0; font-weight: 600; }
+  .more { height: 38px; display: flex; align-items: center; color: #2f6bf0; font-size: 14px; padding-left: 52px; }
+
+  /* ① group: header + band */
+  .grp { background: #f6f7fa; border-radius: 12px; margin: 6px 0 10px; padding-bottom: 2px; position: relative; }
+  .grp > .f { font-weight: 600; }
+  .grp .s + .s::before { border-top-color: #eceef2; }
+  .grp .s.sel { background: #e3ebff; }
+  .closed { margin: 0; }
+  .closed + .closed .f, .grp + .closed .f { }
+
+  /* ② sticky: the header pinned at the viewport's top */
+  .pin { position: absolute; left: 10px; right: 10px; top: 0; z-index: 2; background: #f6f7fa; border-radius: 0 0 10px 10px; box-shadow: 0 6px 10px -8px rgba(0,0,0,.25); }
+  .pin .f { font-weight: 600; }
+  .pinlbl { position: absolute; right: 14px; top: 48px; z-index: 3; font-size: 11px; color: #7c3aed; font-weight: 600; background: #f3ecff; padding: 1px 6px; border-radius: 5px; }
+
+  /* ③ guide line */
+  .guide .s { padding-left: 26px; }
+  .guide .s + .s::before { left: 58px; }
+  .guide .more { padding-left: 68px; }
+  .guide::after { content: ""; position: absolute; left: 16px; top: 42px; bottom: 44px; width: 1.5px; background: #d9dbe3; border-radius: 1px; }
+  .guide .s.sel::after { content: ""; position: absolute; left: 15px; top: 10px; bottom: 10px; width: 3px; border-radius: 2px; background: #2f6bf0; }
+
+  .note { position: absolute; z-index: 4; font-size: 11px; font-weight: 600; color: #7c3aed; background: #f3ecff; padding: 2px 6px; border-radius: 5px; }
+
+  .cards { display: grid; grid-template-columns: 1.1fr 1fr; gap: 24px; margin-top: 30px; }
+  .card { background: #fff; border-radius: 14px; padding: 18px 22px; box-shadow: 0 1px 3px rgba(0,0,0,.06); }
+  .card h3 { margin: 0 0 10px; font-size: 16px; }
+  .card ul, .card ol { margin: 0; padding-left: 20px; } .card li { margin: 4px 0; }
+  table { border-collapse: collapse; width: 100%; font-size: 13.5px; }
+  th, td { text-align: left; padding: 6px 8px; border-bottom: 1px solid #eee; vertical-align: top; }
+  th { color: #666; font-weight: 600; }
+  .ask { background: #fff8e6; border: 1px solid #f5d48a; }
+  code { font: 12px ui-monospace, Menlo, monospace; background: #f2f3f5; padding: 1px 5px; border-radius: 4px; }
+  .src { font-size: 12px; color: #666; }
+</style></head>
+<body><div class="board">
+<h1>Open folders that read as groups: a header, a sticky header, a guide line</h1>
+<p class="lede">The problem (your screenshot): an open folder's row is shorter and lighter than the two-line session rows under it, so with several folders open the folders sink between the sessions. Slack, Notion, Linear and Claude Code's group-by-project draw an open group's name as a <b>header</b>, and file trees (VS Code, Obsidian) add a <b>sticky</b> header and an <b>indent guide</b>. Each column adds one step to the one before. Rows inside a folder stay the main list's own rows. Titles are sample data, translated from the screenshot.</p>
+
+<div class="row">
+  <div class="col"><h2><span class="num">0</span> Now</h2><div class="vp" id="now"></div>
+    <p class="cap">Every line looks like the same list. "Cloud" (44 px, outline icon, regular weight) carries less ink than the sessions around it, and nothing shows where Android ends and Cloud begins.</p></div>
+  <div class="col"><h2><span class="num">1</span> Header + band</h2><div class="vp" id="band"></div>
+    <p class="cap">An open folder's name turns semibold with its count beside it, and a faint band runs behind the folder and its rows, with space before the next folder. A closed folder stays a plain row. This is the Notion / Slack section look, kept as one block.</p></div>
+  <div class="col"><h2><span class="num">2</span> + Sticky header <span class="rec">Recommended</span></h2><div class="vp" id="sticky"></div>
+    <p class="cap">Scrolled halfway through Cloud: its header stays at the top, over the rows passing under it, until Drive's row pushes it off. The ▾ and the name still work there: ▾ closes Cloud (and the list scrolls back so its row stays in place), the name opens its page.</p></div>
+  <div class="col"><h2><span class="num">3</span> + Guide line</h2><div class="vp" id="guide"></div>
+    <p class="cap">A thin line runs down from the ▾ to Show all, and the rows move in 16 px beside it. The open session's mark sits on the line. Clearest hierarchy, but the rows lose 16 px of title width in a sidebar that is already narrow.</p></div>
+</div>
+
+<div class="cards">
+  <div class="card">
+    <h3>What each step costs</h3>
+    <table>
+      <tr><th></th><th>Tells folders from sessions</th><th>Shows where a group ends</th><th>Which folder am I in, mid-scroll</th><th>Cost</th></tr>
+      <tr><td>① Header + band</td><td>Yes: weight, count, band</td><td>Yes: the band ends, then space</td><td>No</td><td>CSS only</td></tr>
+      <tr><td>② + Sticky</td><td>Yes</td><td>Yes</td><td>Yes: the header stays in view</td><td>Sticky inside the virtualized list: the header is drawn once more over it, read from the open folders' positions</td></tr>
+      <tr><td>③ + Guide line</td><td>Yes</td><td>Yes, twice over</td><td>Yes</td><td>16 px less title per row; one more line in a busy column</td></tr>
+    </table>
+    <h3 style="margin-top:16px">Unchanged</h3>
+    <ul>
+      <li>Rows inside a folder are the main list's own (your rule): same height, glyph, title, preview, time, ⋯.</li>
+      <li>▸ / ▾ opens and closes; the name opens the folder page; ↑ ↓ ← → as shipped.</li>
+      <li>A closed folder looks as it does today.</li>
+    </ul>
+  </div>
+  <div class="card">
+    <h3>Where the pattern comes from</h3>
+    <ul class="src">
+      <li>Section headers that collapse their group: Slack custom sections, Notion's Teamspaces / Shared / Private, Linear's "Your teams", Claude Code desktop's group by project.</li>
+      <li>Sticky folder headers while scrolling a tree: VS Code's sticky scroll, copied into Obsidian's file explorer by Neat File Tree, Sticky Folders and Better Explorer.</li>
+      <li>Indent guides by depth: VS Code and Obsidian trees.</li>
+      <li>Several groups open at once, not an accordion: Balsamiq's tree pane guidelines.</li>
+    </ul>
+  </div>
+</div>
+
+<div class="card ask" style="margin-top:24px">
+  <h3>For you to decide</h3>
+  <ol>
+    <li>Which column: ① header + band, ② + sticky (recommended), or ③ + guide line?</li>
+    <li>The count beside an open folder's name ("Cloud · 7"): keep it, or keep the rule that a folder shows no number (2026-11-30)? It only shows while the folder is open.</li>
+  </ol>
+</div>
+</div>
+
+<script>
+const ANDROID = [
+  ['spin', 'Android vs iOS folder icon differences', 'Drive test crashed on unregistered ComponentActivity; added the repo’s…', ''],
+  ['bub', 'Unify the Android sidebar icons', 'Android sidebar icons now match iOS: folder for workspaces, grid for Proj…', '5h ago'],
+];
+const CLOUD = [
+  ['spin', 'Sandbox mount: cold reads and link stalls', 'Cold BULKREAD benchmark: serial baseline timed out 4/4, par…', '10m ago'],
+  ['bub', 'FUSE bootstrap and mount troubleshooting', 'Orbit Cloud runner still on beta.31 at tick 44; live seed test for task…', '12m ago'],
+  ['bub', 'FUSE capability consult', 'Filed Orbit task: restore EXDEV on director…', '32m ago'],
+  ['clock', 'Check whether file dedup works in production', 'Waiting for a free slot', '33m ago'],
+  ['bub', 'Change the default disk size', 'Default sandbox disk raised to 128 GiB per core (commit f0a555847d); G…', '1h ago', 1],
+];
+const INFRA = [
+  ['clock', 'Confirm the Grafana monitoring machine', 'Waiting for a free slot', '1m ago'],
+  ['bub', 'Deploy GitLab on k3s', 'git.orbitd.io is live via Cloudflare tunnel; verified sign-in page, HTTPS redi…', '12/16, 08:56'],
+  ['bub', 'Discuss: performance regression testing', 'Audited client perf tooling: Android has OrbitPerf/WindowFrames probes,…', '12/16, 08:55'],
+];
+const sess = ([g, t, p, tm, sel]) => `<div class="s${sel ? ' sel' : ''}"><span class="g"><span class="${g}"></span></span><div class="m"><div class="l1"><span class="t">${t}</span><span class="tm">${tm}</span></div><div class="l2">${p}</div></div></div>`;
+const folder = (name, { open, mark, count, empty } = {}) =>
+  `<div class="f${open ? ' open' : ''}"><span class="tri${empty ? ' none' : ''}"><span>▶</span></span><span class="ic"></span>${mark === 'dot' ? '<span class="dot"></span>' : mark === 'clk' ? '<span class="clk"></span>' : ''}<span class="nm">${name}${open && count ? `<span class="cnt">· ${count}</span>` : ''}</span>${empty ? '<span class="chev">›</span>' : ''}</div>`;
+
+const groups = [
+  ['Android', ANDROID, { mark: 'dot', count: 2 }, false],
+  ['Cloud', CLOUD, { mark: 'dot', count: 7 }, true],
+  ['Drive', null, { empty: true }],
+  ['Infrastructure', INFRA, { mark: 'clk', count: 3 }, false],
+  ['iOS', null, { mark: 'clk' }],
+  ['Product', null, {}],
+  ['Project', null, {}],
+  ['Runner', null, {}],
+  ['Task', null, {}],
+  ['Team', null, {}],
+  ['Web', null, {}],
+];
+function flat() {
+  let h = '';
+  for (const [n, rows, o, more] of groups) {
+    h += `<div class="sep">${folder(n, { ...o, open: !!rows, count: undefined })}</div>`;
+    if (rows) h += rows.map(sess).join('') + (more ? '<div class="more sep">Show all 7 ›</div>' : '<div class="sep"></div>');
+  }
+  return h;
+}
+function grouped(guide) {
+  let h = '';
+  for (const [n, rows, o, more] of groups) {
+    if (!rows) { h += `<div class="closed sep">${folder(n, o)}</div>`; continue; }
+    h += `<div class="grp${guide ? ' guide' : ''}" data-g="${n}">${folder(n, { ...o, open: true })}${rows.map(sess).join('')}${more ? '<div class="more">Show all 7 ›</div>' : ''}</div>`;
+  }
+  return h;
+}
+function view(id, html, { scroll = 0, pin = null, guide = false } = {}) {
+  const vp = document.getElementById(id);
+  vp.innerHTML = `<div class="list" style="top:${-scroll}px">${html}</div>`;
+  if (pin) {
+    const [n, o] = pin;
+    vp.insertAdjacentHTML('beforeend', `<div class="pin">${folder(n, { ...o, open: true })}</div><span class="pinlbl">sticky</span>`);
+  }
+  const list = vp.querySelector('.list');
+  const h = list.scrollHeight, v = vp.clientHeight;
+  vp.insertAdjacentHTML('beforeend', `<span class="scrollbar" style="top:${4 + (scroll / h) * v}px;height:${(v / h) * v}px"></span>`);
+}
+view('now', flat());
+view('band', grouped(false));
+// ②: scrolled so Cloud's header has left the top and its rows pass under the pinned copy
+view('sticky', grouped(false), { scroll: 300, pin: ['Cloud', { mark: 'dot', count: 7 }] });
+view('guide', grouped(true), { scroll: 300, pin: ['Cloud', { mark: 'dot', count: 7 }] });
+</script>
+</body></html>

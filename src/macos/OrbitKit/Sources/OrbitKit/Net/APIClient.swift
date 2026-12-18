@@ -594,9 +594,10 @@ public final class APIClient: @unchecked Sendable {
         return try await get("sandboxes/account/page", query: query)
     }
 
-    /// This account's core-hours, per calendar month, per UTC day and per sandbox (Settings → Sandboxes, §9).
+    /// This account's core-hours, per calendar month, per day and per sandbox (Settings → Sandboxes, §9): days and
+    /// months in this device's time zone.
     public func sandboxUsage() async throws -> SandboxUsage {
-        try await get("sandboxes/usage")
+        try await get("sandboxes/usage", query: [URLQueryItem(name: "tz", value: TimeZone.current.identifier)])
     }
 
     /// One sandbox's history, oldest first: created, each stop and wake, a failure, its delete (Settings → Sandboxes, §9).

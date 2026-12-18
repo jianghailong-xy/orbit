@@ -59,7 +59,7 @@ function SessionLink({ id, title }: { id: string; title: string }) {
 
 /**
  * Settings → Sandboxes (docs/sandbox-design.md §9; docs/mocks/sandboxes-page-rethink boards 02 to 05): the account's switch, Enable sandboxes, at the top; then what the account
- * uses, first. This month's core-hours as the page's figure, with what is adding to it now and a chart of it by UTC day;
+ * uses, first. This month's core-hours as the page's figure, with what is adding to it now and a chart of it by day;
  * the sandboxes running or on their way to it, each with its share of this month and a bar; the months as a chart, the earlier ones each
  * opening to its shares; and every
  * sandbox the account has had, with its total core-hours, folded under History as All sandboxes. The switch is the preference
@@ -265,10 +265,10 @@ export function SandboxesSettingsPage() {
             <DailyChart
               month={viewedMonth}
               days={viewedDays}
-              today={isCurrentMonth ? new Date(usage.data.asOf).getUTCDate() : null}
+              today={isCurrentMonth ? new Date(usage.data.asOf).getDate() : null}
             />
           )}
-          <div className="sandbox-hero-note">A core-hour is one CPU core a sandbox asked for, for one hour it ran. Stopped sandboxes add nothing. Days and months in UTC.</div>
+          <div className="sandbox-hero-note">A core-hour is one CPU core a sandbox asked for, for one hour it ran. Stopped sandboxes add nothing. Days and months in your time zone.</div>
         </div>
       </SettingsCard>
 
