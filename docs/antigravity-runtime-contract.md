@@ -307,7 +307,7 @@ agy 会加载工作区里的 `.agents/hooks.json` 和 `.agents/mcp_config.json`�
 
 拒绝的文案是英文：`Antigravity didn't start. <path> defines hooks that run outside this session's permission checks. Remove the file, or use Bypass, which turns off permission checks for the whole session.`
 （`mcp_config.json` 写 "MCP servers"，`plugins.json` 和 `plugins/` 写 "plugins"，`plugins/` 说 "Remove the directory"。）Bypass 关闭整个会话的权限检查，不只是这一个文件。
-唯一的例外是 owner 在卡片上批准过的 `hooks.json`（§3.7）：只在 ACP 路径、只对 `hooks.json`；`mcp_config.json`、`plugins.json`、`plugins/` 没有信任选项。
+唯一的例外是 owner 在卡片上批准过的 `hooks.json`（§3.7）：只在 ACP 路径和 Auto 下的 SubAgent、只对 `hooks.json`；`mcp_config.json`、`plugins.json`、`plugins/` 没有信任选项。
 引擎还没说过话就被拒绝的会话，各端的 "This run never started" 卡片写 `Orbit refused to start Antigravity because of <path>`，
 下面是拒绝原文，不提供 "Send it again"（不删文件、不换模式，再发一次还是同样被拒）。客户端按拒绝原文识别（含 `cannot safely inspect …` 两句），
 改文案时要一起改：web `RunNeverStartedCard.tsx`、OrbitKit `SessionRunStart.swift`、Android `SessionRunStart.kt`，三端测试都从 `antigravity_home.go` 读原句。
@@ -373,7 +373,7 @@ agent 用 `write_file` 改写这份受信的 `hooks.json` 仍然要问 owner（�
 都按 SHA-256 记下（`agyHookExecutables`）。带 `/` 的相对路径、找不到的程序都不能信任。`hooks.json` 没变但被钉住的程序变了，同样重新问。
 注意命令里写的数据文件（比如日志路径）如果存在，也会被钉住，写一次就会重新问；卡片的 "Programs pinned with it" 会列出来。
 
-**runner 在哪里查**（`inspectAntigravityProjectConfig`，带信任记录；无头路径、SubAgent、审批闸门仍调不带记录的 `guardAntigravityProjectConfig`）：
+**runner 在哪里查**（`inspectAntigravityProjectConfig`，带信任记录；Auto 下的 SubAgent 也带，见下；其余无头路径、审批闸门仍不带记录）：
 
 1. 起 agy 时；
 2. 每次给活着的 agy 发 `session/prompt` 前（§3.6 第 2 条的同一次检查）；
@@ -397,7 +397,19 @@ steer 和轮次中间发现的，照 §3.6 以拒绝原文结束会话，下一�
   各端把这个按钮置灰并写明原因（`This runner runs as root, so its sessions can’t use Bypass.`），带 `useBypass` 的答复会被 400 拒绝，卡片保持待答。
 
 claim 早于批准的会话（比如同一工作区里另一个已经在跑的会话）会照常出卡片，服务端发现表里已有完全相同的记录，
-直接以 "Already trusted on this runner." 放行，不打扰 owner。卡片没有 "Always allow"，没有回车快捷键，SubAgent 不能提交这张卡片。
+直接以 "Already trusted on this runner." 放行，不打扰 owner。卡片没有 "Always allow"，没有回车快捷键。
+
+**SubAgent 和别的会话创建的会话：把决定放到父会话里。** 拒绝是 owner 的决定，而出事的会话往往不是 owner 正在看的那个。
+
+- **Auto 下的 SubAgent**（`antigravityChildGuard`）：在父会话上出同一张信任卡片，带 `subagentRunId`，卡片上方写 `Agent · <描述>`。
+  批准后 SubAgent 接着起；Use Bypass 把父会话切到 Bypass，SubAgent 随之用 Bypass。无头 Auto 带 `--dangerously-skip-permissions`，
+  没有任何审批问题可以被 hook 的 `allow` 回答，所以信任不会绕过什么。每个工具调用结束后再查一次，文件变了就停。
+- **不出卡片的情况**（别的模式、只读 SubAgent、MCP 配置和 plugins、卡片提交失败）：照旧拒绝，另在父会话的 transcript 里留一行
+  `antigravity-subagent-refused`，写明文件和 SubAgent。`rewriteSubagentEvent` 和远程的 `rewriteRemoteSubagentEvent` 只放行这一种 system 事件。
+  owner 自己在卡片上说了不，就不再写这一行。
+- **别的会话创建的会话**（`Session.parentSessionId`）：它的信任卡片也列在父会话里（`ApprovalInfo.childSession`，`listApprovals` 的
+  `childTrustCards`），在哪边回答都作用于提出它的会话；父会话另留一行 `antigravity-session-waiting`。没有卡片的拒绝由 runner 在 error 事件上标
+  `agyConfigRefused`，服务端据此在父会话留一行 `antigravity-session-refused`，每个文件一行（`sessions/agy-refusal-notice.ts`）。
 
 **不变的部分。** 无头的 agy、SubAgent（要求 gemini 目录里只有 Orbit 自己的 hooks）在 Default、Accept Edits 和只读下照旧拒绝；
 Orbit 从不把 owner 的 hook 抄进 gemini 目录（agy 自己读工作区的文件），所以 `removeAntigravityApprovalGate` 删 gemini 目录的 `hooks.json` 不会碰到它。
