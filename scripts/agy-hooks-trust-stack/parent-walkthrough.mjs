@@ -5,12 +5,12 @@
 //      them, files no card, and leaves a line on the session
 //   2  the file changes and a session creates an Auto session: its trust card is on the creating session too, and
 //      pressed there it releases the created session's held message
-//   3  .agents/mcp_config.json, which has no card: a SubAgent it stops leaves a line on the parent
+//   3  .agents/mcp_config.json alone, which has no card: a SubAgent it stops leaves a line on the parent
 //   4  and so does a created session it stops, linked from that line
 // From step 2 the parent runs in Bypass, the one mode the guard does not hold the parent itself in.
 import assert from 'node:assert/strict';
 import { execFileSync } from 'node:child_process';
-import { mkdirSync, readFileSync, rmSync, writeFileSync } from 'node:fs';
+import { existsSync, mkdirSync, readFileSync, renameSync, rmSync, writeFileSync } from 'node:fs';
 import { dirname } from 'node:path';
 import './env.mjs';
 
@@ -24,6 +24,7 @@ const { provider, runners } = seed();
 const { workspaceId, hooksPath } = runners['agy-box'];
 const work = dirname(dirname(hooksPath));
 const mcpConfig = `${dirname(hooksPath)}/mcp_config.json`;
+const hooksAside = `${work}/hooks.json.aside`;
 const REPLY = 'Hello from the fixture model. Your message was delivered.';
 
 const get = (path) => call('GET', path, T, undefined, { quiet: true });
@@ -117,7 +118,8 @@ try {
   await shot(page, `${out}/03-created-session-answered.png`);
   note('2 PASS: the created session’s trust card was on its creator, and trusting it there released its message');
 
-  // 3
+  // 3: without the hooks.json, which a SubAgent refuses first
+  renameSync(hooksPath, hooksAside);
   writeFileSync(mcpConfig, '{"mcpServers":{}}\n');
   await idle(parent);
   await send(parent, delegate('Say hello beside an MCP config'));
@@ -148,5 +150,6 @@ try {
   process.exitCode = 1;
 } finally {
   rmSync(mcpConfig, { force: true });
+  if (existsSync(hooksAside)) renameSync(hooksAside, hooksPath);
   await b.close();
 }
