@@ -3492,9 +3492,15 @@ export class SessionsService {
       orderBy: [{ lastTurnAt: 'desc' }, { createdAt: 'desc' }],
       take: 100,
     });
-    const engines = await sessionEnginesOf(this.prisma, sessions.map((session) => ({ ...session, ownerId })));
-    return sessions.map(({ providerBuiltin: _providerBuiltin, ...session }) =>
-      withoutWordFacts(withSessionState({ ...session, engine: engines.get(session.id) ?? null })));
+    const [engines, phases] = await Promise.all([
+      sessionEnginesOf(this.prisma, sessions.map((session) => ({ ...session, ownerId }))),
+      readSessionPhaseFields(this.prisma, sessions.map((session) => session.id)),
+    ]);
+    return sessions.map(({ providerBuiltin: _providerBuiltin, ...session }) => ({
+      ...withoutWordFacts(withSessionState({ ...session, engine: engines.get(session.id) ?? null })),
+      // phase, released, lastTurnOutcome, waitingOn and failureReason, as every payload kind carries them.
+      ...phases.get(session.id),
+    }));
   }
 
   /**
@@ -3637,7 +3643,8 @@ export class SessionsService {
       wakeups: await readSessionWakeups(this.prisma, id),
       ...(landing ? { landing } : {}),
     }, landing);
-    return worded;
+    // phase, released, lastTurnOutcome, waitingOn and failureReason, as every payload kind carries them.
+    return { ...worded, ...(await readOneSessionPhaseFields(this.prisma, id)) };
   }
 
   /**

@@ -2,6 +2,7 @@ import assert from 'node:assert/strict';
 import { readFileSync } from 'node:fs';
 import path from 'node:path';
 import { test } from 'node:test';
+import { SESSION_FAILURE_CLASSES } from '@orbit/shared';
 
 /**
  * Agents see the session-state fields (docs/session-three-state-plan.md §8 step 5.5). The agent contract
@@ -16,10 +17,11 @@ const read = (relative: string): string => readFileSync(path.join(ROOT, relative
 const CATALOG = read('src/runner-go/operation_catalog.go');
 const FIELDS = ['phase', 'released', 'lastTurnOutcome', 'waitingOn'];
 
-test('the shared note names the four fields, and both session tools carry it', () => {
+test('the shared note names the four fields and the failure reason with every class, and both session tools carry it', () => {
   const note = CATALOG.match(/const sessionStateFieldsNote = "(.*)"\n/u);
   assert.ok(note, 'sessionStateFieldsNote is declared');
   for (const field of FIELDS) assert.ok(note[1].includes(field), `the note names ${field}`);
+  for (const name of ['failureReason', 'canRetry', ...SESSION_FAILURE_CLASSES]) assert.ok(note[1].includes(name), `the note names ${name}`);
   for (const tool of ['session_list', 'session_get']) {
     const start = CATALOG.indexOf(`"name":        "${tool}"`);
     assert.ok(start > 0, `${tool} is declared`);
