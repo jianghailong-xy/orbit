@@ -1094,12 +1094,31 @@ What §3 hides (`.git`, a repository, an excluded or local path) is no entry at 
   from a Cloud session (180 ms from the Mac, at B1a.3's rates). On the runner, prefetch draws on a bucket of its own
   and a request a process waits on never waits for prefetch's debt (§4; review finding 7). **Settled** (B1c §9.5):
   a cap of 4 MiB bought nothing over 8 MiB. The daemon sizes the bytes loads may ask for from the stream's
-  measured rate, and a runner slow on its disk still measures as a slow link. A daemon-only fix, leaving the
-  stream's silences out of the rate, was tried and **not taken** (2026-12-17): the relay and the sandbox's `ctl`
-  hand the daemon each message whole, so the wait for a message's own bytes looks the same as a runner busy on its
-  disk. On the bench rig under a 12 MB/s relay it measured **26 to 47 MB/s** and let PONGs wait up to **3.2 s**
-  behind what prefetch then asked for. Leaving disk time out needs the runner to report how long each reply waited
-  to be sent (task 35GNk8AHJ4LkDh8OqjuUD).
+  measured rate: what the stream brings in 400 ms, between 2 and 32 MiB. Measured by arrivals alone, a runner slow
+  on its disk measured as a slow link and starved prefetch. A daemon-only fix, leaving the stream's silences out of
+  the rate, was tried and **not taken** (2026-12-17): the relay and the sandbox's `ctl` hand the daemon each message
+  whole, so the wait for a message's own bytes looks the same as a runner busy on its disk. On the bench rig under a
+  12 MB/s relay it measured **26 to 47 MB/s** and let PONGs wait up to **3.2 s** behind what prefetch then asked for.
+  **The runner's send clock** (2026-12-18, task 35GNk8AHJ4LkDh8OqjuUD; contract v1, amendment 2026-12-18) tells the
+  two apart. To a daemon that names `send-clock`, the runner stamps every message of its stream with the moment its
+  first bytes go to the link, on a monotonic clock of its own: after the disk work that made it, and before the link
+  has carried it. The daemon takes the least arrival minus stamp of a message of at most 512 bytes as the clocks'
+  offset plus the link's fixed delay (lag), rising by 50 µs a second for clocks that drift apart. A message's stamp
+  plus lag is when it was ready. One ready after the message before it had arrived found the link idle and begins a
+  stretch; the time before it was the runner's. A stretch's link time runs from its first message's ready time to its
+  last arrival, taken before the daemon's lock, so a daemon slow to read makes the link look slower, never faster,
+  and messages that queued behind a stall and arrive together cannot shorten it. Stretches under 128 KiB say more of
+  scheduling than of the link and are left out, so a runner busy on its disk leaves the rate where the last busy
+  stretches put it. The rate is the median, by bytes, of the newest stretches that brought 8 MiB (at most 16 besides
+  the one going on). A daemon that stalls, descheduled or paging, slows the stretches it stalls by seconds, and on the
+  rig an average over link time let those few stand for the link (§6.8.6); the median moves only once they are half
+  of what came. So a stall holds the rate down for about as long as it lasted, and a link that slows from 12 to
+  2 MB/s is followed within about 2 s, once it has brought 4 MiB at its new rate.
+  Without stamps (an older runner, or before the runner hears `mounted`) the daemon measures as before. The task
+  chose the send clock over the two timings it was offered, how long a reply waited in the runner's send queue and
+  the runner's disk time per reply: the first is zero while the relay's buffers take what the runner writes, which is
+  just when the runner is slower than the link, and the second overlaps with the sending of earlier replies, so taking
+  it out makes the link look faster than it is. Figures: §6.8.6.
 - **Mutations are never answered from the cache**, with the one exception §6.3.6 gives. They go to the runner, and
   their replies update it. A reply of `ESTALE` (the runner replaced the object before its change arrived) refreshes
   that node from the reply. For a request that names a **path** (UNLINK, RMDIR, RENAME, and a SETATTR without a file
@@ -2069,6 +2088,55 @@ drain). PSI percentages use cumulative stall-time differences over the same inte
 mount lifetime, the runner’s longest PING-to-PONG queueing delay fell from 7723.2 ms to 74.6 ms.
 On the changed runner, the p95 upper bucket edge was 0.512 ms for 167 refresh passes and 0.002 ms
 for 153 exclusive view-lock waits. No walk step ran during that mount.
+
+**The link rate by the runner's send clock, on a runner slow on its disk (2026-12-18 UTC, task
+35GNk8AHJ4LkDh8OqjuUD; §6.3.7).** The Linux FUSE rig (`scripts/mount-bench/rig.sh`), on a shared x86 workstation
+under other jobs (load 30–58, swap mostly in use): the sandbox side on one CPU, the runner on four, a 12 MB/s relay
+with a 12 ms round trip, and only the runner in a cgroup v2 whose `io.max` held its loop device to 3 MiB/s and 24 IOPS
+each way. bench.py rows 7 and 13, two runs of each build, the builds alternated: before, the base `4e8a005ef7`;
+after, `3fc054c593`. The rig's trace (`ORBIT_MOUNT_RIG_TRACE`) records when the relay took and delivered each
+message toward the daemon, its send clock, and the daemon's estimate every 100 ms. The relay's real rate is its own,
+from those times alone: its busy periods of at least 128 KiB (each message taken before the one before it was
+delivered), bytes over the time from taking the first to delivering the last less the one-way delay, the median by
+bytes over the row. Pressure is over each row, from totals sampled each second. Each cell is run 1 / run 2;
+"lost" is a run that lost its stream before the row.
+
+| Row | Build | Time s | Estimate median (min–max) MB/s | Relay busy goodput median MB/s | PONG p95 ms (send clock: up+runner, down) | PREFETCH BULKREADs | Host I/O PSI some/full % | Runner cgroup I/O PSI some/full % |
+| --- | --- | ---: | ---: | ---: | ---: | ---: | ---: | ---: |
+| 7, tar (cold) | before `4e8a005ef7` | 109.7 / 79.6 | 0.08 (0.00–16.00) / 0.13 (0.00–16.00) | 11.78 / 11.80 | 15 / 14 | 15 / 15 | 32/26 / 49/43 | 98/98 / 97/97 |
+| 7, tar (cold) | after `3fc054c593` | 107.6 / 108.5 | 11.80 (11.38–11.86) / 11.81 (11.37–11.85) | 11.82 / 11.84 | 13 (13, 1) / 14 (13, 1) | 17 / 17 | 39/35 / 33/24 | 98/98 / 99/98 |
+| 7, grep -r (cold) | before `4e8a005ef7` | 298.9 / 230.7 | 0.05 (0.00–1.71) / 0.17 (0.00–2.26) | 11.19 / 11.74 | 69 / 15 | 58 / 59 | 41/31 / 32/26 | 96/96 / 97/97 |
+| 7, grep -r (cold) | after `3fc054c593` | 304.3 / 293.9 | 11.27 (1.68–11.86) / 10.15 (0.78–11.88) | 10.70 / 11.12 | 16 (14, 2) / 94 (28, 52) | 76 / 71 | 38/31 / 51/40 | 96/96 / 97/97 |
+| 7, cp -a (cold) | before `4e8a005ef7` | 219.4 / 146.8 | 0.23 (0.00–1.71) / 0.06 (0.00–1.54) | 4.84 / 11.71 | 102 / 15 | 119 / 116 | 46/37 / 36/30 | 96/96 / 98/98 |
+| 7, cp -a (cold) | after `3fc054c593` | 139.9 / 150.5 | 11.77 (6.48–11.88) / 11.76 (9.72–11.85) | 11.78 / 11.25 | 26 (14, 4) / 27 (14, 10) | 118 / 119 | 37/32 / 43/30 | 98/98 / 98/97 |
+| 13, grep beside a 500 MiB write | before `4e8a005ef7` | 177.0 / 169.6 | 0.08 (0.00–0.81) / 0.07 (0.00–1.59) | 5.45 / 11.44 | 7353 / 496 | 0 / 132 | 48/42 / 31/25 | 51/51 / 83/83 |
+| 13, grep beside a 500 MiB write | after `3fc054c593` | 206.3 / 167.7 | 10.37 (6.48–11.29) / 11.22 (9.05–11.58) | 10.50 / 10.81 | 3977 (3976, 13) / 1900 (1900, 2) | 132 / 132 | 33/29 / 36/29 | 92/91 / 91/90 |
+| 13, tar beside a touch loop | before `4e8a005ef7` | lost / 133.0 | lost / 0.06 (0.00–3.45) | lost / 10.03 | lost / 2439 | lost / 25 | lost / 47/39 | lost / 85/85 |
+| 13, tar beside a touch loop | after `3fc054c593` | 113.1 / 75.7 | 9.50 (7.49–9.84) / 10.20 (2.06–11.25) | 10.12 / 10.62 | 2028 (2026, 19) / 130 (110, 50) | 28 / 32 | 31/26 / 31/22 | 97/96 / 93/92 |
+
+- **The rate.** Before, a runner busy on its disk counted as a slow link: the estimate's median was 0.05–0.23 MB/s,
+  at most 0.01 of what the relay delivered (its 16 MB/s maximum is the prior, before the first measure). After,
+  every row's median was 0.91–1.05 of the relay's busy goodput, and the estimate never passed the relay's fastest busy
+  period (0.84–1.00 of it; 11.88 MB/s at most) nor its median by more than 11%. A first build that averaged the
+  stretches over link time (`e473e0e0ea`) put the medians at 1.1–8.4 MB/s against 9.9–11.7 MB/s of relay goodput:
+  in that run the daemon stalled for up to 4 s at a time (its 100 ms sampler paused 11 times in the cold tar row),
+  and the few stretches those stalls slowed carried most of the link time. The median replaced it.
+- **Prefetch** asked a little more where the budget had starved it: 76 / 71 PREFETCH BULKREADs in the cold grep
+  against 58 / 59, 17 against 15 in the cold tar, 28 / 32 against 25 in row 13's tar; the cold cp and row 13's grep
+  asked as many either way.
+- **The times are the runner's disk's.** Every cold row ran at 25–33 s per 1,000 reads the runner's cgroup counted,
+  in both builds, and in row 7 the cgroup's I/O pressure was 96–99% (some), so a budget that no longer collapses does
+  not shorten them on this rig. Runs of one build differ by how many reads missed the host's page cache: the cold grep
+  took 298.9 s before with 11,836 reads and 230.7 s with 8,710. Row 7's warm rows took 0.9–2.8 s in all per run and
+  overlapped between the builds; the link carried only PONGs and, in the cp, 43–47 PREFETCH BULKREADs whose replies
+  were 111 bytes each.
+- **Pings.** In row 7 the PONG p95 was 12–94 ms after and 13–102 ms before. In row 13 it was over 750 ms in 3 of 4
+  runs after and in 2 of 3 before (one run before lost its stream during the 500 MiB write). By the send clock the
+  PONG's way down took 2–50 ms at p95; the rest was before the runner sent it. The runner's own longest wait from a
+  PING to its PONG was 4.7–11.4 s after and 8.7–11.3 s before, with 19–34 walk steps over 4.2 s per mount: the
+  change loop answers an owed PING once the keys of its drain are read again, and reads none while a walk step is in
+  flight, which on a disk at 24 IOPS lasts seconds while the write or the touch loop keeps keys dirty. Follow-up:
+  task 35Ghef1tal8VIWAz4Fq0q.
 
 ### 6.9 Spike B1c: the design in the lab
 
