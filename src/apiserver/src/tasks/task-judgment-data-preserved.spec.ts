@@ -4045,6 +4045,11 @@ test('the ledger stays append-only, and every later migration is accounted for',
       // `task`, a preserved relation, a trigger, a function or the DONE fence.
       '2313_session_opening_sender_client',
       '2314_conversation_turn_person_pending_idx',
+      // 2317 drops what the abandoned-checkout feature left behind, unread since c047d3a411: its table, and on `session`
+      // the commit-action column with its CHECK (all three from 0474), once it has checked that nothing else uses them.
+      // Catalog changes only: no row is written, no judgment column is touched, and no `task` object, ledger table or
+      // preserved trigger is named. It creates or replaces no function, so it is not a writer of the DONE fence.
+      '2317_retired_checkout_schema_drop',
       // 2319 adds origin and press counters only on help_ask_conversation. No task or judgment data changes.
       '2319_help_ask_origin'],
 

@@ -466,7 +466,7 @@ final class WikiCopyParityTests: XCTestCase {
         // desktop's directory column (board docs/mocks/wiki-rail 02 ③). The status row is Activity's alone.
         assertSays(frame, "<div className=\"wk-search\" role=\"search\">", in: Self.page)
         assertOrder(frame, ["<h1 className=\"page-title\">{WIKI_TITLE}</h1>",
-                            "{space && (home || activity) && <WikiHomeState spaceId={space.id} />}",
+                            "<WikiHomeState spaceId={space.id} action={home ? <WikiHomeRunNow spaceId={space.id} /> : undefined} />",
                             "{space && search}",
                             "<div className={`wk-layout${home ? ' home' : ''}`}>"], "the web's head, line and search")
         XCTAssertFalse(frame.contains("<WikiStatusRow"), "the web's frame draws the status row, which is Activity's alone")

@@ -7037,6 +7037,36 @@ button.toast--pill:focus-visible {
 .session-folder-preview .session-row {
   padding-left: 36px;
 }
+/* An open folder reads as a group (board docs/mocks/session-folder-expand/04-web-headers ②): a band behind
+   the folder and its rows, with room before the next folder, the name in semibold, and the folder's row
+   pinned at the top of the list while its rows scroll under it. The group is one item of the windowed list,
+   so its row sticks only while the group is in view, and the next folder's group takes over. */
+.session-folder-group.open {
+  margin: 6px 0 10px;
+  border-radius: 12px;
+  background: var(--bg-sunken);
+  --session-menu-surface: var(--bg-sunken);
+}
+/* Zero specificity, so hover, focus, an open menu and a drop target still tint the pinned row. */
+:where(.session-folder-group.open > .session-folder-row) {
+  position: sticky;
+  top: 0;
+  z-index: 2;
+  border-bottom-color: transparent;
+  border-radius: 12px 12px 0 0;
+  background: var(--bg-sunken);
+  --row-bg: var(--bg-sunken);
+}
+.session-folder-group.open > .session-folder-row .session-folder-name {
+  font-weight: 600;
+}
+.session-folder-group.open .session-folder-show-all {
+  border-bottom: 0;
+}
+/* A row stepped onto with ↑ / ↓ is scrolled clear of its folder's pinned row. */
+.session-folder-preview .session-row {
+  scroll-margin-top: 44px;
+}
 .session-folder-note {
   display: flex;
   align-items: center;
@@ -11154,17 +11184,20 @@ button.chat-jump-start:focus-visible {
 /* A `#`-reference in a message, styled to read as the same object the composer chipped — the
    user typed a pill and should recognise it in their own bubble. Inline, not a block chip: it
    sits mid-sentence and must not disturb the line box. */
+/* A reference in a message reads as the composer's chip does: its kind's icon, then the title in the
+   link colour, with no pill (`.composer-chip`). */
 .md-reference {
-  padding: 1px 5px;
-  margin: 0 -1px;
-  border-radius: 6px;
-  background: color-mix(in srgb, var(--brand) 10%, transparent);
-  box-shadow: inset 0 0 0 1px color-mix(in srgb, var(--brand) 30%, transparent);
   color: var(--brand);
   text-decoration: none;
 }
 .md-reference:hover {
-  background: color-mix(in srgb, var(--brand) 18%, transparent);
+  text-decoration: underline;
+}
+.md-reference-icon {
+  display: inline-flex;
+  margin-right: 4px;
+  font-size: 0.87em;
+  vertical-align: -0.1em;
 }
 
 /* ── An Orbit link in a message, drawn as a card ──────────────────────────────────────────────

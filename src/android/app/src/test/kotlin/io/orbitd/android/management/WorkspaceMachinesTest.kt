@@ -252,6 +252,10 @@ class WorkspaceMachinesTest {
         // Landing's header sits above its card, not under it.
         compose.onNodeWithText(io.orbitd.android.core.cards.WorkspaceLandingWords.SECTION).performScrollTo().assertIsDisplayed()
         compose.onAllNodesWithText("Delete agent").assertCountEquals(0)
+        // The sections' order, as the web's: General, Landing, Machines, Sessions.
+        val tops = listOf("General", io.orbitd.android.core.cards.WorkspaceLandingWords.SECTION, Copy.MACHINES, "Sessions")
+            .map { compose.onAllNodesWithText(it)[0].fetchSemanticsNode().positionInRoot.y }
+        assertEquals(tops.sorted(), tops)
         compose.onNodeWithTag("workspace-machines").performScrollTo()
         compose.ghShot("wm-07-form")
     }
