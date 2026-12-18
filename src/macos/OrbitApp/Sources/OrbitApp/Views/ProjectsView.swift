@@ -1109,7 +1109,7 @@ struct ProjectDetailView: View {
                 Button(link.label) { jump(to: link, store: store, proxy: proxy) }
             }
         } header: {
-            Text(ProjectPage.detailsTitle)
+            sectionHeader(ProjectPage.detailsTitle, detail: nil)
         }
         #else
         VStack(alignment: .leading, spacing: 0) {
