@@ -375,6 +375,18 @@ public enum SessionProviderChoices {
         return engines.first { $0.engine == "pi" }?.installed != true
     }
 
+    /// The runner says its own Pi configuration holds no credential (`piNoKey`): Pi would refuse every
+    /// prompt of a session on it (web `piNoKey`).
+    static func piNoKey(_ engines: [RunnerEngineHealth]?) -> Bool {
+        engines?.first { $0.engine == "pi" }?.piNoKey == true
+    }
+
+    /// The `fixEngine` of "Pi's own config" while it holds no key: fixed by connecting an API key Pi runs on,
+    /// in the web's Machines & models (web `PI_CONNECT_KEY_HREF`), not on any runner.
+    public static let piConnectFix = "pi-connect"
+    /// What "Pi's own config" says while the runner's configuration holds no key (web's same row).
+    public static let piNoKeyReason = "No API key"
+
     /// The arrow that closes a picker row's reason: where tapping the row goes.
     ///
     /// A sign-in this client can drive is a promise the row can keep, so those engines get ", sign
@@ -388,7 +400,7 @@ public enum SessionProviderChoices {
     /// an install, a runner update, a build put back — take the bare arrow (board iOS 1 ④).
     public static func fixSuffix(_ fixEngine: String?, unavailable: String? = nil) -> String {
         if fixEngine == CursorRuntime.engine { return unavailable == "Not signed in" ? ", sign in →" : " →" }
-        return ["antigravity", "dsh", DshRuntime.connectFix, "opencode", "pi"].contains(fixEngine ?? "")
+        return ["antigravity", "dsh", DshRuntime.connectFix, "opencode", "pi", piConnectFix].contains(fixEngine ?? "")
             ? " →" : ", sign in →"
     }
 
@@ -575,14 +587,15 @@ public enum SessionProviderChoices {
     /// PI's own runner-local configuration (`~/.pi/agent` auth.json / models.json).
     static func piOwnChoice(_ sources: ChoiceSources) -> ProviderChoice {
         let missing = piMissing(sources.engines)
+        let keyless = !missing && piNoKey(sources.engines)
         return ProviderChoice(
             slug: "pi",
             label: "Pi's own config",
             kind: .pi,
             brandKey: nil,
             modelLabel: modelLabel(engine: "pi", provider: "pi", sources: sources),
-            unavailable: missing ? "Not installed" : nil,
-            fixEngine: missing ? "pi" : nil,
+            unavailable: missing ? "Not installed" : keyless ? piNoKeyReason : nil,
+            fixEngine: missing ? "pi" : keyless ? piConnectFix : nil,
             labelDetail: "~/.pi/agent")
     }
 

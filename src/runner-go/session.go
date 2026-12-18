@@ -1181,6 +1181,8 @@ func runInteractiveSession(t *Transport, job *ClaimedSession, ctx context.Contex
 	if job.FreshBaseNotice != "" {
 		emit(evSystem, map[string]interface{}{"notice": job.FreshBaseNotice})
 	}
+	// Before any engine fetches the first turn, so the control plane can hand the run the warning with it.
+	runAcceptancePreflight(sessionCtx, t, job, execDir, emit)
 
 	// Snappier streaming for interactive: flush every 250ms (vs 1s one-shot).
 	stopFlush := make(chan struct{})

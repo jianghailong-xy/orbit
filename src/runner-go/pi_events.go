@@ -2,6 +2,7 @@ package main
 
 import (
 	"encoding/json"
+	"errors"
 	"fmt"
 	"strings"
 	"sync"
@@ -290,7 +291,8 @@ func (m *piEventMapper) settle(turnID string, stopped bool, err error) (TurnComp
 	case stopped || turn.stop == "aborted":
 		req.Status, req.Subtype = stInterrupted, "interrupted"
 	case err != nil:
-		req.Status, req.Subtype, req.Error = stFailed, "error", err.Error()
+		failure := piTurnFailureOf(err)
+		req.Status, req.Subtype, req.Error, req.Failure = stFailed, "error", failure.Text, failure.wire()
 	case turn.stop == "error":
 		req.Status, req.Subtype, req.Error = stFailed, "error", firstNonEmpty(turn.errorText, "Pi's model call failed")
 	case turn.stop == "length":
@@ -327,4 +329,52 @@ func piTurnError(err error) error {
 		return nil
 	}
 	return fmt.Errorf("Pi did not take the prompt: %w", err)
+}
+
+// piSignInHint is where a Pi session gets a model credential from in Orbit.
+const piSignInHint = "connect a model provider key for Pi in Orbit, or configure ~/.pi/agent on this runner"
+
+// piFailureRules is Pi's table (§5.3), matched against the reason Pi refused a prompt with. Pi 1.9.1 ends its
+// credential refusals with its terminal's sign-in help (core/auth-guidance.js: "Use /login to log into a provider via
+// OAuth or API key. See:" and two doc paths on the runner), which nobody in Orbit can follow:
+//   - "No API key found for <provider>.": the session's model has no credential, a sign-in in the words Orbit reads
+//     as one (isAuthError).
+//
+// Not mapped: "No model selected." and "No models available.", which end in the same help; piTurnFailureOf swaps it
+// for Orbit's and leaves them unclassified.
+var piFailureRules = []failureRule{
+	{Prefix: "No API key found for ", Kind: failureCredentialRefused, Text: func(said string) string {
+		provider := strings.TrimSuffix(strings.TrimPrefix(piFirstSentence(said), "No API key found for "), ".")
+		return "Failed to authenticate: Pi has no API key for " + provider + ". " + piSignInHintSentence()
+	}},
+}
+
+// piLoginHelp opens the sign-in help Pi ends a refusal with (core/auth-guidance.js getProviderLoginHelp).
+const piLoginHelp = "Use /login "
+
+// piFirstSentence is said up to and with its first full stop.
+func piFirstSentence(said string) string {
+	if i := strings.Index(said, "."); i >= 0 {
+		return said[:i+1]
+	}
+	return said
+}
+
+func piSignInHintSentence() string {
+	return strings.ToUpper(piSignInHint[:1]) + piSignInHint[1:] + "."
+}
+
+// piTurnFailureOf is what a turn Pi did not take failed with: a refusal piFailureRules knows in Orbit's words, one
+// that ends in Pi's sign-in help with Orbit's in its place, anything else as it was said.
+func piTurnFailureOf(err error) engineFailure {
+	var refused *piCommandError
+	if errors.As(err, &refused) {
+		if failure := matchFailure(piFailureRules, refused.Message, ""); failure.Said != "" {
+			return failure
+		}
+		if strings.Contains(refused.Message, piLoginHelp) {
+			return engineFailure{Text: "Pi did not take the prompt: " + piFirstSentence(strings.TrimSpace(refused.Message)) + " " + piSignInHintSentence()}
+		}
+	}
+	return engineFailure{Text: err.Error()}
 }

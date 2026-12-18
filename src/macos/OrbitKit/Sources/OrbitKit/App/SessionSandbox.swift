@@ -16,13 +16,15 @@ public struct SessionSandbox: Decodable, Identifiable, Equatable, Sendable {
     /// nothing says when it stops waiting.
     public var queuePosition: Int?
     public var queuedAt: String?
+    /// When its latest run started; nil until it has run, or from an older apiserver.
+    public var runStartedAt: String?
 
     public init(id: String, state: String, kind: String? = nil, profile: String? = nil, runsForSessionId: String? = nil,
                 createdAt: String = "", purpose: String? = nil, imageRef: String = "",
                 imageDigest: String? = nil, stopReason: String? = nil, purgeReason: String? = nil,
                 purgeAt: String? = nil, purgedAt: String? = nil, stopsAt: String? = nil,
                 diskUsedBytes: String? = nil, failure: String? = nil, diskGiB: Int = 0,
-                queuePosition: Int? = nil, queuedAt: String? = nil) {
+                queuePosition: Int? = nil, queuedAt: String? = nil, runStartedAt: String? = nil) {
         self.id = id
         self.state = state
         self.kind = kind
@@ -42,6 +44,7 @@ public struct SessionSandbox: Decodable, Identifiable, Equatable, Sendable {
         self.diskGiB = diskGiB
         self.queuePosition = queuePosition
         self.queuedAt = queuedAt
+        self.runStartedAt = runStartedAt
     }
 
     public var deleted: Bool { state == "PURGED" }
@@ -137,7 +140,7 @@ public struct SessionSandbox: Decodable, Identifiable, Equatable, Sendable {
         return "\(size) of \(diskGiB) GB"
     }
 
-    /// "1h 50m left" for a running one; "Waiting for room · position 2 · since 14:02" for a queued one (§16.8, S35);
+    /// "started 12:40 · 1h 50m left" for a running one ("1h 50m left" from an apiserver that sends no start); "Waiting for room · position 2 · since 14:02" for a queued one (§16.8, S35);
     /// "Disk kept until Jan 3, 2027" for a stopped one; nil when it has none of these.
     public func timeLine(now: Date) -> String? {
         if state == "QUEUED" {
@@ -152,9 +155,17 @@ public struct SessionSandbox: Decodable, Identifiable, Equatable, Sendable {
                 .compactMap { $0 }.joined(separator: " · ")
         }
         if state == "RUNNING", let at = stopsAt.flatMap(RelativeTime.parse) {
+            var started: String?
+            if let start = runStartedAt.flatMap(RelativeTime.parse) {
+                let format = DateFormatter()
+                format.locale = Locale(identifier: "en_US_POSIX")
+                format.dateFormat = "HH:mm"
+                started = "started " + format.string(from: start)
+            }
             let minutes = Int(ceil(at.timeIntervalSince(now) / 60))
-            guard minutes > 0 else { return "Stops now" }
-            return (minutes >= 60 ? "\(minutes / 60)h " : "") + "\(minutes % 60)m left"
+            let left = minutes > 0 ? (minutes >= 60 ? "\(minutes / 60)h " : "") + "\(minutes % 60)m left"
+                : (started == nil ? "Stops now" : "stops now")
+            return [started, left].compactMap { $0 }.joined(separator: " · ")
         }
         if !isEphemeral, state == "STOPPED", let at = purgeAt.flatMap(RelativeTime.parse) {
             let format = DateFormatter()

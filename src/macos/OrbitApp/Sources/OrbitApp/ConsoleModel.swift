@@ -426,9 +426,11 @@ final class ConsoleModel {
     }
 
     /// The web page a picker row's `fixEngine` is fixed on — connecting a DeepSeek key for DeepSeek
-    /// Harness, which these clients don't do themselves — or nil when the fix is that engine's page on the
+    /// Harness, or any key for "Pi's own config" that holds none, which these clients don't do themselves — or nil when the fix is that engine's page on the
     /// runner, in the app (`AppModel.openRunnerEngine`), where an engine is signed in and installed.
     func webFixURL(engine: String) -> URL? {
+        // "Pi's own config — No API key": connecting any API key Pi runs on (web `PI_CONNECT_KEY_HREF`).
+        if engine == SessionProviderChoices.piConnectFix { return api.baseURL.appendingPathComponent("providers/new") }
         guard engine == DshRuntime.connectFix else { return nil }
         return api.baseURL.appendingPathComponent("providers/new/\(DshRuntime.keyPreset)")
     }

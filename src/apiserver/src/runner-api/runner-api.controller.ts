@@ -425,6 +425,7 @@ import {
   closeUnreadSteerRequests,
   foldQueuedReplyTurnsInto,
   foldRequeuedReplyTurns,
+  hasPendingWakeSource,
   holdTurnRepliesForRetry,
   holdUnreadSteerReplies,
   isSessionReplyTurn,
@@ -671,6 +672,12 @@ import { recordRunnerResources, sanitizeRunnerResources } from '../runners/runne
 import { ownBackgroundJobSessionIds, ownQueuedSubagentRunIds, sanitizeBackgroundJobSessionIds, sanitizeQueuedSubagentRunIds, sanitizeSubagentSlots } from '../runners/runner-background-holders';
 import { executingStatedAt, replaceExecutingSets, sanitizeExecuting } from '../runners/runner-executing-sets';
 import {
+  awaitsExecutableAcceptance,
+  EXECUTABLE_ACCEPTANCE_PENDING_STATUSES,
+  queueAcceptanceAfterLastWait,
+  taskAcceptanceClientTurnId,
+} from '../tasks/acceptance-after-wait';
+import {
   CHECK_ONLY_REFUSED_MESSAGE,
   checkOnlyRefusesApproval,
   scheduleRunDeniesApproval,
@@ -685,6 +692,12 @@ import {
   scheduleRunDisallowedTools,
 } from '../schedules/schedule-access';
 import { storableBranchCommits } from './branch-commits';
+import {
+  AcceptancePreflightDto,
+  type AcceptancePreflightOutcome,
+  appendAcceptancePreflightNote,
+  recordAcceptancePreflight,
+} from '../tasks/acceptance-preflight';
 import {
   gitIdentityPausedLine,
   gitIdentityRefusal,
@@ -831,6 +844,8 @@ interface IngestOutcome {
   door: RunEventDoor;
   /** This batch changed the session's starting state or permission semantics, or the mode it runs in. */
   sessionUpdated: boolean;
+  /** This batch emptied the session's running background jobs: the last job it was waiting on has ended. */
+  lastBgJobEnded: boolean;
 }
 /**
  * A merged link call's own transaction, as each of its batches' ingest runs inside it (ingestLinkEventCall): the
@@ -1286,27 +1301,6 @@ function supportsSparseCoordinatorContext(
       ? SESSION_CODEX_COORDINATOR_CONTEXT_V1
       : null;
   return capability != null && capabilities.includes(capability);
-}
-
-// A normal task starts OPEN and stays there while its run does the work. IN_PROGRESS exists only
-// for the retry of a prior FAILED run. Neither is an assertion about completion, so both are valid
-// inputs to the same mechanical EXECUTABLE evaluator; no actor has to write an interim status.
-const EXECUTABLE_ACCEPTANCE_PENDING_STATUSES: readonly TaskStatus[] = [
-  TaskStatus.OPEN,
-  TaskStatus.IN_PROGRESS,
-];
-
-function awaitsExecutableAcceptance(status: TaskStatus): boolean {
-  return EXECUTABLE_ACCEPTANCE_PENDING_STATUSES.includes(status);
-}
-
-function taskAcceptanceClientTurnId(
-  completedTurnId: string,
-  expectedExitCode: number,
-): string {
-  // The expectation is part of the queued work's identity. If somebody edits it while the shell
-  // is running, that old result must not be judged against the new declaration.
-  return `${TASK_ACCEPTANCE_CLIENT_TURN_PREFIX}${completedTurnId}:${expectedExitCode}`;
 }
 
 function taskAcceptanceExpectedExitCode(
@@ -2345,6 +2339,10 @@ export class RunnerApiController {
     try {
       const moved = await replaceExecutingSets(this.prisma, { runnerId, leaseOwner, entries, statedAt: executingStatedAt(dto?.executingAt) });
       for (const sessionId of moved) this.realtime.publishSessionUpdated(sessionId);
+      // A beat that took the last job off a session is a wait that ended with no turn to say so: the acceptance
+      // round a completion held back for it is owed now (tasks/acceptance-after-wait.ts), and the check reads the
+      // rest itself, so a session whose beat moved something else answers nothing.
+      for (const sessionId of moved) await this.queueAcceptanceAfterLastWait(sessionId);
     } catch (error) {
       this.logger.warn(`runner ${runnerId}: executing sets not recorded this heartbeat (${(error as { code?: string })?.code ?? (error as Error)?.name})`);
     }
@@ -6929,6 +6927,11 @@ export class RunnerApiController {
               content,
             );
           }
+          // A task run's opening message carries what its runner found missing from the acceptance command's
+          // programs before delivering it (tasks/acceptance-preflight.ts), after the brief.
+          if (t.kind === 'message') {
+            content = await appendAcceptancePreflightNote(tx, sessionId, sessionContext?.taskId, t.clientTurnId, content);
+          }
           // Another Orbit session's message says so, in a block after its words (session-message.ts,
           // contract §2.2): without it the recipient reads another agent as the account owner. After
           // the words and never before them, so the echo still opens with what the sender wrote and
@@ -7686,6 +7689,23 @@ export class RunnerApiController {
    * turn after the exit was read, to report output the exit already reported, or a job that has ended
    * as still running.
    */
+  /**
+   * The programs a task run's acceptance command calls that its runner's login shell cannot find, looked up before
+   * the run's first turn (runner-go/acceptance_preflight.go). A warning to the task's owner and coordinator, and to
+   * the run with its opening message; nothing about the task or the session changes (tasks/acceptance-preflight.ts).
+   */
+  @UseGuards(RunnerAuthGuard)
+  @Post('sessions/:id/acceptance-preflight')
+  @HttpCode(200)
+  async acceptancePreflight(
+    @CurrentRunner() runner: { id: string; ownerId: string },
+    @Param('id', PublicIdPipe) sessionId: string,
+    @Body() dto: AcceptancePreflightDto,
+  ): Promise<{ outcome: AcceptancePreflightOutcome }> {
+    await this.assertSessionOwnership(sessionId, runner.id, (runner as { ownerId?: string }).ownerId);
+    return recordAcceptancePreflight(this.prisma, this.sessions, sessionId, dto.missing);
+  }
+
   @UseGuards(RunnerAuthGuard)
   @Post('sessions/:id/background-wake')
   @HttpCode(200)
@@ -8902,6 +8922,14 @@ export class RunnerApiController {
       // IN_FLIGHT (2026-09-29). Found, it is this turn's round. Not `skipDuplicates`: ON CONFLICT
       // DO NOTHING would swallow a `(session_id, seq)` conflict too, and lose the round in silence.
       // Every writer of this key holds the Session lock taken above, so nothing races the lookup.
+      //
+      // Not while the run is still waiting on something that will wake it (`hasPendingWakeSource`:
+      // a background job, a watch, a scheduled wake-up, an armed retry, a sandbox on its way, a
+      // request of its own). A run that answered "waiting for the install" is not done, and a check
+      // run then judges work that has not finished (2026-12-17: exit 127, `go` not installed yet).
+      // The round is queued when that wait ends instead: by the completion of the turn the wait
+      // wakes, or, for a job that ends without waking anyone, by the ingest that saw it end
+      // (`queueAcceptanceAfterLastWait`). Read last, so a completion of any other task pays nothing.
       if (
         completedMessageTurn != null
         && completedTask != null
@@ -8909,6 +8937,11 @@ export class RunnerApiController {
         && completedTask.completionCriterion === 'EXECUTABLE'
         && completedTask.acceptanceCommand != null
         && completedTask.acceptanceExpectedExitCode != null
+        && !(await hasPendingWakeSource(tx, {
+          id: sessionId,
+          runningBgJobs: current.runningBgJobs,
+          retryAt: retryArmAt ?? current.retryAt,
+        }))
       ) {
         const clientTurnId = taskAcceptanceClientTurnId(
           completedMessageTurn.id,
@@ -10984,9 +11017,16 @@ export class RunnerApiController {
         session, currentWorkAcknowledged, abandonedApprovals: [...abandonedApprovals, ...jobCardsCollected],
         accountReload, events, durable, alreadyStored: stored.size,
         restated, seqConflicts, door: link ? 'link' : 'https', sessionUpdated: engineStarted || modeRecorded,
+        lastBgJobEnded: session.runningBgJobs.length > 0 && jobs.length === 0,
       };
     };
     return ingest.call(this);
+  }
+
+  /** The round a completion held back while the run waited, once the last wait has ended (tasks/acceptance-after-wait.ts). */
+  private async queueAcceptanceAfterLastWait(sessionId: string): Promise<void> {
+    if (!this.sessions) return;
+    await queueAcceptanceAfterLastWait({ prisma: this.prisma, sessions: this.sessions, logger: this.logger }, sessionId);
   }
 
   /**
@@ -11014,6 +11054,7 @@ export class RunnerApiController {
     }
 
     if (eventOutcome.accountReload) this.realtime.notifyInbox(sessionId);
+    if (eventOutcome.lastBgJobEnded) await this.queueAcceptanceAfterLastWait(sessionId);
     // One frame per collected card, as a takeover sends: the clients re-read the conversation's
     // count on it, and one still drawing the card drops it.
     for (const id of eventOutcome.abandonedApprovals) {

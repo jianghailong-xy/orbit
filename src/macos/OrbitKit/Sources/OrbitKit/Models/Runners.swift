@@ -333,6 +333,10 @@ public struct RunnerEngineHealth: Codable, Equatable, Sendable, Identifiable {
     /// unknown — OpenCode's free models need none. Absent otherwise, when Orbit keys run on OpenCode,
     /// and from an older runner.
     public let openCodeNoKey: Bool?
+    /// Pi only: the runner's own Pi configuration (`~/.pi/agent` and Pi's provider variables there) holds
+    /// no credential, so a session on "Pi's own config" cannot run. `auth` stays unknown. Absent otherwise,
+    /// and from an older runner (shared `RunnerEngineHealth.piNoKey`).
+    public let piNoKey: Bool?
     /// OpenCode only: this account has at least one enabled Orbit API key that runs on OpenCode
     /// (set by the server on runner views when local `auth` is not `yes`).
     public let openCodeOrbitKeys: Bool?
@@ -352,9 +356,10 @@ public struct RunnerEngineHealth: Codable, Equatable, Sendable, Identifiable {
                 authSource: String? = nil, planUsage: PlanUsageSnapshot? = nil,
                 installationError: String? = nil, dsh: DshRuntimeHealth? = nil, kimiRegion: String? = nil,
                 removedDefault: RunnerRemovedDefault? = nil, openCodeNoKey: Bool? = nil,
-                openCodeOrbitKeys: Bool? = nil) {
+                openCodeOrbitKeys: Bool? = nil, piNoKey: Bool? = nil) {
         self.engine = engine
         self.openCodeNoKey = openCodeNoKey
+        self.piNoKey = piNoKey
         self.openCodeOrbitKeys = openCodeOrbitKeys
         self.installationError = installationError
         self.dsh = dsh

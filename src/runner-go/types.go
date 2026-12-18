@@ -271,6 +271,9 @@ type EngineHealthReport struct {
 	// OpenCode only: `opencode auth list` listed no provider key, neither stored nor in its
 	// environment. Auth stays "unknown" — OpenCode's free models need none. Omitted otherwise.
 	OpenCodeNoKey bool `json:"openCodeNoKey,omitempty"`
+	// Pi only: the runner's own Pi configuration (~/.pi/agent, its provider variables) holds no
+	// credential, so a session on "Pi's own config" cannot run. Auth stays "unknown". Omitted otherwise.
+	PiNoKey bool `json:"piNoKey,omitempty"`
 	// What the updater last did to this engine. Nil until it has run once — which the UI shows
 	// as "not reported yet", never as a problem.
 	Update *EngineUpdateReport `json:"update,omitempty"`
@@ -1780,6 +1783,10 @@ type ClaimedSession struct {
 	// so the `orbit mcp` server can attribute task work and resolve the current task.
 	AgentID string `json:"agentId,omitempty"`
 	TaskID  string `json:"taskId,omitempty"`
+	// AcceptanceCommand is the task's EXECUTABLE acceptance command, sent on the claim that starts a task run's
+	// first turn so the runner can look up the programs it calls before the work starts (acceptance_preflight.go).
+	// Absent on every other claim.
+	AcceptanceCommand string `json:"acceptanceCommand,omitempty"`
 	// AllowOrchestration mirrors the account's Session orchestration switch; injected as
 	// ORBIT_ALLOW_ORCHESTRATION so `orbit mcp` conditionally exposes the session_* tools.
 	AllowOrchestration bool `json:"allowOrchestration,omitempty"`

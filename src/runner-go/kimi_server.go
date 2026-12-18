@@ -38,6 +38,9 @@ const (
 	kimiServerWSReadLimit    = 16 * 1024 * 1024
 )
 
+// kimiServerPromptTimeout is how long POST .../prompts may take to answer (a var so tests can shorten it).
+var kimiServerPromptTimeout = kimiServerRequestTimeout
+
 // kimiServerInterruptGrace is how long a stopped turn waits for Kimi's turn.ended before it is
 // closed anyway (a var so tests can shorten it).
 var kimiServerInterruptGrace = 15 * time.Second
@@ -762,6 +765,9 @@ type kimiServerActiveTurn struct {
 	wireFrom    int64
 	attempts    int
 	conflicted  bool // its prompt was sent again after a 40927 (handlePromptConflict)
+	// promptIDs are the prompt_ids sent for this turn, its steers' included (promptIDFor): a Kimi turn that opens
+	// with one of them is this turn's (ownKimiTurnEvent).
+	promptIDs map[string]bool
 
 	kimiTurnID     string
 	kimiTurnNumber int
@@ -808,6 +814,7 @@ func newKimiServerActiveTurn(parentCtx context.Context, orbitTurnID string) *kim
 		itemStream:   map[string]int{},
 		tools:        map[string]*kimiServerToolTrack{},
 		steersSeen:   map[string]bool{},
+		promptIDs:    map[string]bool{},
 		unsent:       make(chan struct{}),
 		interactions: map[string]context.CancelFunc{},
 		interCtx:     ictx,
@@ -1194,7 +1201,11 @@ type kimiServerDriver struct {
 	sessionID string
 
 	// promptsSent counts the prompts and steers sent for each Orbit turn (promptIDFor).
-	promptsSent   map[string]int
+	promptsSent map[string]int
+	// kimiTurns says, for each Kimi turn seen, whether it is the Orbit turn's (true) or one Kimi ran on its own
+	// (false), as its opening item shows (ownKimiTurnEvent). heldStarts keeps a turn.started until that item comes.
+	kimiTurns     map[string]bool
+	heldStarts    map[string]map[string]interface{}
 	turn          *kimiServerActiveTurn
 	cut           turnCommands
 	stopTimer     *time.Timer
@@ -1290,14 +1301,17 @@ func (d *kimiServerDriver) startOrResumeSession(ctx context.Context) (string, er
 // promptIDFor is the prompt_id the next prompt or steer of an Orbit turn goes under: the turn's own id, and for one sent
 // again the turn's id with a number. kap-server binds a prompt_id to the route and body first sent under it, for the
 // session and as long as its process runs (beginPromptAttempt): another request under it is 40927
-// PROMPT_ID_CONFLICT, and the same request again is answered without running anything.
-func (d *kimiServerDriver) promptIDFor(orbitTurnID string) string {
+// PROMPT_ID_CONFLICT, and the same request again is answered without running anything. The id is recorded on turn,
+// the active turn it is sent into, so the Kimi turn it opens is known as that turn's.
+func (d *kimiServerDriver) promptIDFor(turn *kimiServerActiveTurn, orbitTurnID string) string {
 	sent := d.promptsSent[orbitTurnID]
 	d.promptsSent[orbitTurnID]++
-	if sent == 0 {
-		return orbitTurnID
+	id := orbitTurnID
+	if sent > 0 {
+		id = fmt.Sprintf("%s-retry-%d", orbitTurnID, sent)
 	}
-	return fmt.Sprintf("%s-retry-%d", orbitTurnID, sent)
+	turn.promptIDs[id] = true
+	return id
 }
 
 // handlePromptConflict is a 40927 for the running turn: Kimi has seen the prompt's id with another request and ran
@@ -1310,7 +1324,7 @@ func (d *kimiServerDriver) handlePromptConflict(conflict error) {
 		turn.conflicted = true
 		d.sendPromptAsync(turn, turn.orbitTurnID, map[string]interface{}{
 			"content":   turn.promptBody["content"],
-			"prompt_id": d.promptIDFor(turn.orbitTurnID),
+			"prompt_id": d.promptIDFor(turn, turn.orbitTurnID),
 		})
 		return
 	}
@@ -1344,7 +1358,7 @@ func (d *kimiServerDriver) startMessageTurn(resp *RunInboxResponse) {
 	turn := newKimiServerActiveTurn(d.ctx, resp.TurnID)
 	turn.promptBody = map[string]interface{}{
 		"content":   prepared.content,
-		"prompt_id": d.promptIDFor(resp.TurnID),
+		"prompt_id": d.promptIDFor(turn, resp.TurnID),
 	}
 	d.turn = turn
 	d.emit(evUserDelivery, map[string]interface{}{
@@ -1400,7 +1414,7 @@ func (d *kimiServerDriver) sendPromptAsync(turn *kimiServerActiveTurn, orbitTurn
 		default:
 		}
 		path := "/api/v1/sessions/" + url.PathEscape(sessionID) + "/prompts"
-		_, err := client.doJSON(d.ctx, http.MethodPost, path, body, kimiServerRequestTimeout)
+		_, err := client.doJSON(d.ctx, http.MethodPost, path, body, kimiServerPromptTimeout)
 		post.accepted = err == nil
 		posted = true
 		close(post.done)
@@ -1445,7 +1459,7 @@ func (d *kimiServerDriver) handleSteerSubmit(sub kimiServerSteerReq) {
 	client := d.client
 	body := map[string]interface{}{
 		"content":   sub.prepared.content,
-		"prompt_id": d.promptIDFor(resp.TurnID),
+		"prompt_id": d.promptIDFor(turn, resp.TurnID),
 	}
 	client.wg.Add(1)
 	go func() {
@@ -1627,6 +1641,10 @@ func (d *kimiServerDriver) handleWSEvent(ev map[string]interface{}) {
 		}
 	}
 
+	if !d.ownKimiTurnEvent(kind, ev) {
+		return
+	}
+
 	turn := d.turn
 	if turn == nil {
 		return
@@ -1665,6 +1683,84 @@ func (d *kimiServerDriver) handleWSEvent(ev map[string]interface{}) {
 	default:
 		logUnhandledStreamKind("kimi-server", kind)
 	}
+}
+
+// ownKimiTurnEvent says whether a turn's event belongs to the Orbit turn. Kimi runs turns of its own (a background
+// task's notification, a cron) and runs a prompt queued behind one in the turn after it, so a Kimi turn is the Orbit
+// turn's only when it opens with a user_message naming one of that turn's prompt ids. A turn.started is held until that
+// opening item comes; the events of Kimi's own turns are dropped whole.
+func (d *kimiServerDriver) ownKimiTurnEvent(kind string, ev map[string]interface{}) bool {
+	var id string
+	switch kind {
+	case "turn.started", "turn.ended":
+		id = firstString(mapValue(ev["turn"]), "turn_id")
+	case "item.started", "item.delta", "item.updated", "item.ended":
+		id = firstString(ev, "turn_id")
+	}
+	if id == "" {
+		return true
+	}
+	if d.kimiTurns == nil {
+		d.kimiTurns = map[string]bool{}
+		d.heldStarts = map[string]map[string]interface{}{}
+	}
+	ours, known := d.kimiTurns[id]
+	switch kind {
+	case "turn.started":
+		if !known {
+			d.heldStarts[id] = ev
+		}
+		return ours
+	case "turn.ended":
+		delete(d.heldStarts, id)
+		if !known {
+			d.kimiTurns[id] = false
+			d.logOwnKimiTurn(id)
+		}
+		if ours {
+			return true
+		}
+		// The Stop that withdrew the Orbit turn's prompt cancelled the turn it waited behind: that turn's end is
+		// the stopped turn's end.
+		turn := d.turn
+		return turn != nil && turn.interrupted && turn.kimiTurnID == ""
+	}
+	if known {
+		return ours
+	}
+	ours = d.opensOrbitTurn(ev)
+	d.kimiTurns[id] = ours
+	held := d.heldStarts[id]
+	delete(d.heldStarts, id)
+	if !ours {
+		d.logOwnKimiTurn(id)
+	} else if held != nil {
+		d.handleWSEvent(held)
+	}
+	return ours
+}
+
+// opensOrbitTurn: the item is a user_message naming a prompt id the active Orbit turn sent.
+func (d *kimiServerDriver) opensOrbitTurn(ev map[string]interface{}) bool {
+	item := mapValue(ev["item"])
+	if d.turn == nil || firstString(item, "type") != "user_message" {
+		return false
+	}
+	ids, _ := item["prompt_ids"].([]interface{})
+	for _, v := range ids {
+		if id, _ := v.(string); d.turn.promptIDs[id] {
+			return true
+		}
+	}
+	return false
+}
+
+func (d *kimiServerDriver) logOwnKimiTurn(kimiTurnID string) {
+	if d.turn == nil {
+		logln("kimi ran a turn of its own for", d.job.SessionID+":", kimiTurnID)
+		return
+	}
+	logln("kimi ran a turn of its own for", d.job.SessionID+", turn", d.turn.orbitTurnID+":", kimiTurnID, "is kept out of it")
 }
 
 func (d *kimiServerDriver) handleCompactionItem(eventKind string, ev map[string]interface{}) bool {
@@ -2105,7 +2201,7 @@ func (d *kimiServerDriver) handleTurnEnded(turn *kimiServerActiveTurn, ev map[st
 			turn.wireFrom = wireFrom
 			retryBody := map[string]interface{}{
 				"content":   turn.promptBody["content"],
-				"prompt_id": d.promptIDFor(turn.orbitTurnID),
+				"prompt_id": d.promptIDFor(turn, turn.orbitTurnID),
 			}
 			d.sendPromptAsync(turn, turn.orbitTurnID, retryBody)
 			return
@@ -2351,6 +2447,11 @@ func runKimiServerSessionProcess(ctx context.Context, shutdownCtx context.Contex
 
 	sessionID, err := d.startOrResumeSession(ctx)
 	if err != nil {
+		if job.RuntimeSessionID != "" {
+			logln("kimi could not resume conversation", job.RuntimeSessionID, "for", job.SessionID+", before its first turn:", err)
+		} else {
+			logln("kimi could not start a conversation for", job.SessionID+", before its first turn:", err)
+		}
 		emit(evError, map[string]interface{}{"message": kimiServerAuthMessage(err)})
 		return stFailed, true, false
 	}
@@ -2473,14 +2574,15 @@ func runKimiServerSessionProcess(ctx context.Context, shutdownCtx context.Contex
 			if ctx.Err() != nil || shutdownCtx.Err() != nil {
 				return stCancelled, true, false
 			}
-			if d.turn != nil {
-				if d.turn.interrupted {
-					d.finishTurn(nil, "")
-				} else {
-					msg := client.lostMessage()
-					logln("kimi:", d.job.SessionID, "—", msg)
-					d.finishTurn(nil, msg)
-				}
+			switch {
+			case d.turn == nil:
+				logln("kimi server lost for", d.job.SessionID+", between turns:", client.lostMessage())
+			case d.turn.interrupted:
+				d.finishTurn(nil, "")
+			default:
+				msg := client.lostMessage()
+				logln("kimi server lost for", d.job.SessionID+", turn", d.turn.orbitTurnID+":", msg)
+				d.finishTurn(nil, msg)
 			}
 			return stFailed, false, false
 
@@ -2491,6 +2593,13 @@ func runKimiServerSessionProcess(ctx context.Context, shutdownCtx context.Contex
 			}
 
 		case perr := <-d.promptErrCh:
+			if perr.err != nil {
+				select {
+				case <-client.done:
+					continue // the server is lost: the case above ends the turn and says why
+				default:
+				}
+			}
 			if d.turn != nil && d.turn.orbitTurnID == perr.orbitTurnID {
 				if perr.cancelled {
 					d.turn.interrupted = true
@@ -2498,6 +2607,11 @@ func runKimiServerSessionProcess(ctx context.Context, shutdownCtx context.Contex
 				} else if isKimiPromptConflict(perr.err) {
 					d.handlePromptConflict(perr.err)
 				} else if perr.err != nil {
+					if errors.Is(perr.err, context.DeadlineExceeded) {
+						logln("kimi prompt timed out after", kimiServerPromptTimeout, "for", job.SessionID+", turn", perr.orbitTurnID+":", perr.err)
+					} else {
+						logln("kimi prompt failed for", job.SessionID+", turn", perr.orbitTurnID+":", perr.err)
+					}
 					d.finishTurn(nil, kimiServerAuthMessage(perr.err))
 				}
 			} else if perr.err != nil {

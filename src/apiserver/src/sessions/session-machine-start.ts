@@ -238,6 +238,17 @@ async function slotUse(db: PrismaService, runnerId: string): Promise<SlotUse> {
   return row ?? { busy: 0, waiting: 0, total: 0 };
 }
 
+/** One machine a new session did not start on, and why, as the session records it (`session.skipped_machines`). */
+// A type, not an interface, so it stays assignable to the JSON column (an interface has no index signature).
+export type SkippedMachineRecord = {
+  machineId: string;
+  runnerId: string;
+  name: string;
+  reason: string;
+  /** On the machine whose slots were all busy: how many it has. */
+  fullSlots?: number;
+};
+
 const hasFreeSlot = ({ busy, waiting, total }: SlotUse) => busy + waiting < total;
 
 /** The model a session runs on this runner: its own, else the runner's default for its engine. Unknown is undefined. */
@@ -334,7 +345,7 @@ export async function resolveWorkspaceMachineStart(
   const passedOver = behind && !behind.start && chosen && behind.later.length
     ? [chosen, ...higherPriority, ...behind.later]
     : higherPriority;
-  const skippedMachines = passedOver.map(machine => ({ machine, row: describe(machine) }))
+  const skippedMachines: SkippedMachineRecord[] = passedOver.map(machine => ({ machine, row: describe(machine) }))
     .filter(({ row }) => row !== null)
     .map(({ machine, row }) => ({
       machineId: row!.machineId, runnerId: row!.runnerId, name: row!.name,

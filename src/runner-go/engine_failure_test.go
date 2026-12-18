@@ -230,6 +230,7 @@ func TestEveryRuleTextKeepsTodaysServerMarkers(t *testing.T) {
 		providerClaude:      claudeFailureSamples,
 		providerKimi:        kimiFailureSamples,
 		providerAntigravity: antigravityFailureSamples,
+		providerPi:          piFailureSamples,
 	}
 	classify := map[string]func(failureSample) engineFailure{
 		providerCursor:      classifyCursorSample,
@@ -237,6 +238,7 @@ func TestEveryRuleTextKeepsTodaysServerMarkers(t *testing.T) {
 		providerClaude:      classifyClaudeSample,
 		providerKimi:        classifyKimiSample,
 		providerAntigravity: classifyAntigravitySample,
+		providerPi:          classifyPiSample,
 	}
 	for engine, list := range samples {
 		for _, sample := range list {

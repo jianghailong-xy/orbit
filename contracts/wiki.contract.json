@@ -1381,7 +1381,7 @@
       "request": "{ acceptFolder? }. acceptFolder true is Use this folder: the run's folder snapshot is kept even when it shares less than repoOps.folder.minPathOverlap of the last snapshot's paths, and later runs compare with it (job input acceptFolder, snapshot input acceptFolder).",
       "makes": "One maintain job and its run row at once, due owner, under the space's lock by the writer a fact's run is made by: its first step is the probe, so the folder is checked again before anything else. Its expected position is what a fact's run would be given, or none when nothing settled is pending.",
       "answer": "201 { jobId, runId }. Maintenance off: 400. Another run not ended: 409 WIKI_MAINTENANCE_RUNNING. The day's runs used up: 409 WIKI_MAINTENANCE_DAILY_LIMIT, and the card says Daily limit reached with the button off (health.maintenance.dailyLimitReached).",
-      "card": "The Settings maintenance card shows Check again and run now and Change workspace… while health.repo.tier is not git (null excepted) or the last run's outcome is failed; Use this folder as well while health.repo.reason is path_overlap, asked once in a confirmation."
+      "card": "The Settings maintenance card shows Check again and run now and Change workspace… while health.repo.tier is not git (null excepted) or the last run's outcome is failed; Use this folder as well while health.repo.reason is path_overlap, asked once in a confirmation. A card with none of that to set right, maintenance on, shows Run now at its foot instead: the same request with no acceptFolder, off with A run is under way or Daily limit reached (src/shared/src/wiki-repo-card.fixture.json runNow)."
     },
     "health": {
       "phase": 2,
