@@ -18,12 +18,23 @@ type testLink struct {
 	once    *sync.Once
 	latency time.Duration
 	gate    *sync.Mutex // held by a test to stall the writer
+	host    bool
 }
 
 func relayPair() (*testLink, *testLink) {
 	a, b := make(chan []byte, 64), make(chan []byte, 64)
 	done, once := make(chan struct{}), new(sync.Once)
-	return &testLink{in: a, out: b, done: done, once: once}, &testLink{in: b, out: a, done: done, once: once}
+	return &testLink{in: a, out: b, done: done, once: once, host: true}, &testLink{in: b, out: a, done: done, once: once}
+}
+
+// Bound the test's waits for the server. In the other direction the server
+// already enforces handshake and liveness, and closes the link on loss.
+// The test may be busy on disk, neither sending nor draining changes.
+func (l *testLink) timeout() <-chan time.Time {
+	if l.host {
+		return nil
+	}
+	return time.After(8 * time.Second)
 }
 func (l *testLink) ReadFragment() ([]byte, error) {
 	select {
@@ -31,7 +42,7 @@ func (l *testLink) ReadFragment() ([]byte, error) {
 		return p, nil
 	case <-l.done:
 		return nil, io.EOF
-	case <-time.After(8 * time.Second):
+	case <-l.timeout():
 		return nil, errors.New("timed out reading test relay")
 	}
 }
@@ -48,7 +59,7 @@ func (l *testLink) WriteFragment(p []byte) error {
 		return nil
 	case <-l.done:
 		return io.EOF
-	case <-time.After(8 * time.Second):
+	case <-l.timeout():
 		return errors.New("timed out writing test relay")
 	}
 }
