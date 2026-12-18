@@ -39,6 +39,26 @@ type openCodeTurnResult struct {
 	ContextTokens    int
 	NumTurns         int
 	CostUSD          float64
+	// Produced is whether the turn put out a reply or a tool call, for a failed turn's admission (§5.2).
+	Produced bool
+}
+
+// openCodeTurnError is what a failed turn failed with, for /turn-complete's `error`: an error event, a broken output
+// stream, a non-zero exit or a refused start. Result is the agent's last reply whenever it said anything first, so
+// without this the control plane recorded that reply as the failure's reason. Empty for a turn that did not fail.
+func openCodeTurnError(result openCodeTurnResult) string {
+	if result.Status != stFailed {
+		return ""
+	}
+	return result.Error
+}
+
+// openCodeTurnFailureOf is a failed turn's error as OpenCode's table classifies it; unclassified for any other turn.
+func openCodeTurnFailureOf(result openCodeTurnResult) engineFailure {
+	if result.Status != stFailed {
+		return engineFailure{}
+	}
+	return matchFailure(engineFailureRules[providerOpenCode], result.Error, "")
 }
 
 type openCodePreparedTurn struct {
@@ -184,6 +204,7 @@ func runOpenCodeSessionProcess(ctx context.Context, shutdownCtx context.Context,
 			TurnID:           turnID,
 			Status:           result.Status,
 			Result:           result.Result,
+			Error:            openCodeTurnError(result),
 			Subtype:          result.Subtype,
 			NumTurns:         numTurns,
 			CostUsd:          result.CostUSD,
@@ -196,7 +217,7 @@ func runOpenCodeSessionProcess(ctx context.Context, shutdownCtx context.Context,
 			WorktreeDirty:    worktreeIsDirty(job.WT),
 			BranchMerged:     branchMergedInto(job.WT),
 			WorktreeBranch:   currentBranch(job.WT),
-		}); err != nil {
+		}.withFailure(openCodeTurnFailureOf(result), turnAdmission(result.Produced, result.Usage, result.CostUSD))); err != nil {
 			logln("turn-complete failed for", job.SessionID+":", err)
 		}
 		activeID = ""
@@ -1059,12 +1080,14 @@ func handleOpenCodeEvent(event map[string]interface{}, emit emitFn, result *open
 		if text := firstString(part, "text"); text != "" {
 			emit(evAssistant, map[string]interface{}{"text": text})
 			result.Result = text
+			result.Produced = true
 		}
 	case "reasoning":
 		if text := firstString(part, "text"); text != "" {
 			emit(evThinking, map[string]interface{}{"text": text})
 		}
 	case "tool_use":
+		result.Produced = true
 		handleOpenCodeTool(part, emit)
 	case "step_finish":
 		result.NumTurns++
@@ -1086,14 +1109,16 @@ func handleOpenCodeEvent(event map[string]interface{}, emit emitFn, result *open
 		} else {
 			message = asAuthError(message)
 		}
-		result.Status, result.Subtype, result.Error = stFailed, "error", message
-		if message != "" {
-			payload := map[string]interface{}{"message": message}
-			if isOpenCodeFreeModelFailure(result.Model, message) {
-				payload["code"], payload["model"] = freeModelUnavailableCode, result.Model
-			}
-			emit(evError, payload)
+		if message == "" {
+			// The failure still needs a reason: without one, the control plane fell back to the agent's last reply.
+			message = "OpenCode reported an error without a message."
 		}
+		result.Status, result.Subtype, result.Error = stFailed, "error", message
+		payload := map[string]interface{}{"message": message}
+		if isOpenCodeFreeModelFailure(result.Model, message) {
+			payload["code"], payload["model"] = freeModelUnavailableCode, result.Model
+		}
+		emit(evError, payload)
 	}
 }
 
