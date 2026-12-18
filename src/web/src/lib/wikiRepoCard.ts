@@ -9,6 +9,7 @@ import { WIKI_REPO_FOLDER_SHORT, WIKI_REPO_PAUSED, WIKI_REPO_WRONG_SHORT, wikiAg
  * `src/shared/src/wiki-repo-card.fixture.json`.
  */
 export const WIKI_CHECK_AND_RUN = 'Check again and run now';
+export const WIKI_RUN_NOW = 'Run now';
 export const WIKI_CHANGE_WORKSPACE = 'Change workspace…';
 export const WIKI_USE_FOLDER = 'Use this folder';
 export const WIKI_DAILY_LIMIT_HIT = 'Daily limit reached';
@@ -62,6 +63,21 @@ export function wikiRepoCard(health: Pick<WikiSpaceHealth, 'repo' | 'maintenance
       : WIKI_LAST_RUN_FAILED_LINE;
   const when = repo?.checkedAt ?? maintenance.lastRun?.endedAt ?? null;
   const line = when ? `${said} · checked ${wikiAgo(when, now)}` : said;
-  const blocked = maintenance.running ? WIKI_RUN_UNDER_WAY : maintenance.dailyLimitReached ? WIKI_DAILY_LIMIT_HIT : null;
+  const blocked = runBlocked(maintenance);
   return { tag, line, canRun: blocked === null, blocked, useFolder: repo?.reason === 'path_overlap' };
+}
+
+function runBlocked(maintenance: Pick<WikiSpaceHealth['maintenance'], 'running' | 'dailyLimitReached'>): string | null {
+  return maintenance.running ? WIKI_RUN_UNDER_WAY : maintenance.dailyLimitReached ? WIKI_DAILY_LIMIT_HIT : null;
+}
+
+/**
+ * `Run now` at the card's foot, for a space with nothing to set right: the owner asks for a run without waiting for the
+ * next fact (the same `maintenance.run`, counted against the day). Null while maintenance is off, or while the
+ * repository part is drawn and its `Check again and run now` is the button.
+ */
+export function wikiRunNow(health: Pick<WikiSpaceHealth, 'repo' | 'maintenance'>, now: number): Pick<WikiRepoCard, 'canRun' | 'blocked'> | null {
+  if (!health.maintenance.enabled || wikiRepoCard(health, now)) return null;
+  const blocked = runBlocked(health.maintenance);
+  return { canRun: blocked === null, blocked };
 }

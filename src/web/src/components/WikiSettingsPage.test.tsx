@@ -595,6 +595,22 @@ describe('The settings’ probe and the maintenance card (docs/wiki-repo-tiers-d
     await mount(space({ maintenance: on }));
     expect(button('Check again and run now').disabled).toBe(true);
     expect(container.querySelector('.wk-repo-blocked')?.textContent).toBe('Daily limit reached');
+    expect(() => button('Run now')).toThrow();
+  });
+
+  it('offers Run now at the foot of a card with nothing to set right, and makes the run', async () => {
+    health = read({ tier: 'git', reason: null, detail: null });
+    await mount(space({ maintenance: on }));
+    expect(container.querySelector('.wk-repo-card')).toBeNull();
+    await press(button('Run now'));
+    expect(runs).toEqual([{}]);
+  });
+
+  it('turns Run now off with its reason while a run is under way', async () => {
+    health = read({ tier: 'git', reason: null, detail: null }, { running: { sessionId: null, jobId: 'j', startedAt: new Date().toISOString() } });
+    await mount(space({ maintenance: on }));
+    expect(button('Run now').disabled).toBe(true);
+    expect(container.querySelector('.wk-repo-blocked')?.textContent).toBe('A run is under way');
   });
 
   it('offers Use this folder after a path_overlap read, and asks once before the run that keeps it', async () => {
