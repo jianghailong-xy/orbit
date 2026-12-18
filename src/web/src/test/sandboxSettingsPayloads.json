@@ -47,7 +47,10 @@
       "purgedAt": null,
       "createdBySessionPublicId": "35EeDOba1njn5Qn9T2wrp",
       "runsForSessionPublicId": "35EeDOba1njn5Qn9T2wrp",
-      "publicId": "6VVSDuO2WYHrWfQwHNWmx5"
+      "publicId": "6VVSDuO2WYHrWfQwHNWmx5",
+      "requestedAt": "2026-12-14T16:37:27.150Z",
+      "runStartedAt": "2026-12-14T16:37:27.150Z",
+      "stoppedAt": null
     },
     {
       "id": "3h8kU8A4Muj1zpowwZlQue",
@@ -77,7 +80,10 @@
       "purgedAt": null,
       "createdBySessionPublicId": "35EeDOba1njn5Qn9T2wrp",
       "runsForSessionPublicId": "35EeDOba1njn5Qn9T2wrp",
-      "publicId": "3h8kU8A4Muj1zpowwZlQue"
+      "publicId": "3h8kU8A4Muj1zpowwZlQue",
+      "requestedAt": "2026-12-14T16:27:27.150Z",
+      "runStartedAt": null,
+      "stoppedAt": "2026-12-14T16:28:27.150Z"
     },
     {
       "id": "6DulzlwcuARiN35egmFDA6",
@@ -107,7 +113,10 @@
       "purgedAt": null,
       "createdBySessionPublicId": "35EeDOba1njn5Qn9T2wrp",
       "runsForSessionPublicId": "35EeDOba1njn5Qn9T2wrp",
-      "publicId": "6DulzlwcuARiN35egmFDA6"
+      "publicId": "6DulzlwcuARiN35egmFDA6",
+      "requestedAt": "2026-12-14T16:22:27.150Z",
+      "runStartedAt": null,
+      "stoppedAt": null
     },
     {
       "id": "1PKKPeWuMIP3Hsx0WViMSk",
@@ -137,7 +146,10 @@
       "purgedAt": null,
       "createdBySessionPublicId": "35EeDOXyXtePaPeARpxIy",
       "runsForSessionPublicId": "35EeDOXyXtePaPeARpxIy",
-      "publicId": "1PKKPeWuMIP3Hsx0WViMSk"
+      "publicId": "1PKKPeWuMIP3Hsx0WViMSk",
+      "requestedAt": "2026-12-14T16:07:27.150Z",
+      "runStartedAt": "2026-12-14T16:07:27.150Z",
+      "stoppedAt": null
     },
     {
       "id": "2925WifR1pR5o8ZS9RlV0A",
@@ -167,7 +179,10 @@
       "purgedAt": null,
       "createdBySessionPublicId": null,
       "runsForSessionPublicId": null,
-      "publicId": "2925WifR1pR5o8ZS9RlV0A"
+      "publicId": "2925WifR1pR5o8ZS9RlV0A",
+      "requestedAt": "2026-11-30T09:00:00.000Z",
+      "runStartedAt": "2026-11-30T09:00:00.000Z",
+      "stoppedAt": "2026-11-30T12:00:00.000Z"
     },
     {
       "id": "rKue7tCWGU5YKtGG1sEUn",
@@ -197,7 +212,10 @@
       "purgedAt": "2026-11-14T12:31:00.000Z",
       "createdBySessionPublicId": "35EeDOXyXtePaPeARpxIy",
       "runsForSessionPublicId": "35EeDOXyXtePaPeARpxIy",
-      "publicId": "rKue7tCWGU5YKtGG1sEUn"
+      "publicId": "rKue7tCWGU5YKtGG1sEUn",
+      "requestedAt": "2026-10-15T12:00:00.000Z",
+      "runStartedAt": "2026-10-15T12:00:00.000Z",
+      "stoppedAt": "2026-10-15T12:30:00.000Z"
     }
   ],
   "history": {
@@ -539,7 +557,10 @@
       "purgedAt": null,
       "createdBySessionPublicId": "35EeDOba1njn5Qn9T2wrp",
       "runsForSessionPublicId": "35EeDOba1njn5Qn9T2wrp",
-      "publicId": "6VVSDuO2WYHrWfQwHNWmx5"
+      "publicId": "6VVSDuO2WYHrWfQwHNWmx5",
+      "requestedAt": "2026-12-14T16:37:27.150Z",
+      "runStartedAt": "2026-12-14T16:37:27.150Z",
+      "stoppedAt": null
     },
     {
       "id": "3h8kU8A4Muj1zpowwZlQue",
@@ -569,7 +590,10 @@
       "purgedAt": null,
       "createdBySessionPublicId": "35EeDOba1njn5Qn9T2wrp",
       "runsForSessionPublicId": "35EeDOba1njn5Qn9T2wrp",
-      "publicId": "3h8kU8A4Muj1zpowwZlQue"
+      "publicId": "3h8kU8A4Muj1zpowwZlQue",
+      "requestedAt": "2026-12-14T16:27:27.150Z",
+      "runStartedAt": null,
+      "stoppedAt": "2026-12-14T16:28:27.150Z"
     },
     {
       "id": "6DulzlwcuARiN35egmFDA6",
@@ -599,7 +623,10 @@
       "purgedAt": null,
       "createdBySessionPublicId": "35EeDOba1njn5Qn9T2wrp",
       "runsForSessionPublicId": "35EeDOba1njn5Qn9T2wrp",
-      "publicId": "6DulzlwcuARiN35egmFDA6"
+      "publicId": "6DulzlwcuARiN35egmFDA6",
+      "requestedAt": "2026-12-14T16:22:27.150Z",
+      "runStartedAt": null,
+      "stoppedAt": null
     },
     {
       "id": "1PKKPeWuMIP3Hsx0WViMSk",
@@ -629,7 +656,10 @@
       "purgedAt": null,
       "createdBySessionPublicId": "35EeDOXyXtePaPeARpxIy",
       "runsForSessionPublicId": "35EeDOXyXtePaPeARpxIy",
-      "publicId": "1PKKPeWuMIP3Hsx0WViMSk"
+      "publicId": "1PKKPeWuMIP3Hsx0WViMSk",
+      "requestedAt": "2026-12-14T16:07:27.150Z",
+      "runStartedAt": "2026-12-14T16:07:27.150Z",
+      "stoppedAt": null
     },
     {
       "id": "2925WifR1pR5o8ZS9RlV0A",
@@ -659,7 +689,10 @@
       "purgedAt": null,
       "createdBySessionPublicId": null,
       "runsForSessionPublicId": null,
-      "publicId": "2925WifR1pR5o8ZS9RlV0A"
+      "publicId": "2925WifR1pR5o8ZS9RlV0A",
+      "requestedAt": "2026-11-30T09:00:00.000Z",
+      "runStartedAt": "2026-11-30T09:00:00.000Z",
+      "stoppedAt": "2026-11-30T12:00:00.000Z"
     },
     {
       "id": "rKue7tCWGU5YKtGG1sEUn",
@@ -689,7 +722,10 @@
       "purgedAt": "2026-11-14T12:31:00.000Z",
       "createdBySessionPublicId": "35EeDOXyXtePaPeARpxIy",
       "runsForSessionPublicId": "35EeDOXyXtePaPeARpxIy",
-      "publicId": "rKue7tCWGU5YKtGG1sEUn"
+      "publicId": "rKue7tCWGU5YKtGG1sEUn",
+      "requestedAt": "2026-10-15T12:00:00.000Z",
+      "runStartedAt": "2026-10-15T12:00:00.000Z",
+      "stoppedAt": "2026-10-15T12:30:00.000Z"
     }
   ],
   "sandboxesOff": [
@@ -721,7 +757,10 @@
       "purgedAt": null,
       "createdBySessionPublicId": "35EeDOba1njn5Qn9T2wrp",
       "runsForSessionPublicId": "35EeDOba1njn5Qn9T2wrp",
-      "publicId": "6VVSDuO2WYHrWfQwHNWmx5"
+      "publicId": "6VVSDuO2WYHrWfQwHNWmx5",
+      "requestedAt": "2026-12-14T16:37:27.150Z",
+      "runStartedAt": "2026-12-14T16:37:27.150Z",
+      "stoppedAt": "2026-12-14T16:57:49.495Z"
     },
     {
       "id": "3h8kU8A4Muj1zpowwZlQue",
@@ -751,7 +790,10 @@
       "purgedAt": null,
       "createdBySessionPublicId": "35EeDOba1njn5Qn9T2wrp",
       "runsForSessionPublicId": "35EeDOba1njn5Qn9T2wrp",
-      "publicId": "3h8kU8A4Muj1zpowwZlQue"
+      "publicId": "3h8kU8A4Muj1zpowwZlQue",
+      "requestedAt": "2026-12-14T16:27:27.150Z",
+      "runStartedAt": null,
+      "stoppedAt": "2026-12-14T16:28:27.150Z"
     },
     {
       "id": "6DulzlwcuARiN35egmFDA6",
@@ -781,7 +823,10 @@
       "purgedAt": null,
       "createdBySessionPublicId": "35EeDOba1njn5Qn9T2wrp",
       "runsForSessionPublicId": "35EeDOba1njn5Qn9T2wrp",
-      "publicId": "6DulzlwcuARiN35egmFDA6"
+      "publicId": "6DulzlwcuARiN35egmFDA6",
+      "requestedAt": "2026-12-14T16:22:27.150Z",
+      "runStartedAt": null,
+      "stoppedAt": null
     },
     {
       "id": "1PKKPeWuMIP3Hsx0WViMSk",
@@ -811,7 +856,10 @@
       "purgedAt": null,
       "createdBySessionPublicId": "35EeDOXyXtePaPeARpxIy",
       "runsForSessionPublicId": "35EeDOXyXtePaPeARpxIy",
-      "publicId": "1PKKPeWuMIP3Hsx0WViMSk"
+      "publicId": "1PKKPeWuMIP3Hsx0WViMSk",
+      "requestedAt": "2026-12-14T16:07:27.150Z",
+      "runStartedAt": "2026-12-14T16:07:27.150Z",
+      "stoppedAt": "2026-12-14T16:57:49.495Z"
     },
     {
       "id": "2925WifR1pR5o8ZS9RlV0A",
@@ -841,7 +889,10 @@
       "purgedAt": null,
       "createdBySessionPublicId": null,
       "runsForSessionPublicId": null,
-      "publicId": "2925WifR1pR5o8ZS9RlV0A"
+      "publicId": "2925WifR1pR5o8ZS9RlV0A",
+      "requestedAt": "2026-11-30T09:00:00.000Z",
+      "runStartedAt": "2026-11-30T09:00:00.000Z",
+      "stoppedAt": "2026-11-30T12:00:00.000Z"
     },
     {
       "id": "rKue7tCWGU5YKtGG1sEUn",
@@ -871,7 +922,10 @@
       "purgedAt": "2026-11-14T12:31:00.000Z",
       "createdBySessionPublicId": "35EeDOXyXtePaPeARpxIy",
       "runsForSessionPublicId": "35EeDOXyXtePaPeARpxIy",
-      "publicId": "rKue7tCWGU5YKtGG1sEUn"
+      "publicId": "rKue7tCWGU5YKtGG1sEUn",
+      "requestedAt": "2026-10-15T12:00:00.000Z",
+      "runStartedAt": "2026-10-15T12:00:00.000Z",
+      "stoppedAt": "2026-10-15T12:30:00.000Z"
     }
   ],
   "historyOff": {
