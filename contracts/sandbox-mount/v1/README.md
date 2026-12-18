@@ -55,6 +55,36 @@ offer from it as from `mounted`; what makes a reattached mount ready is still th
 whose first relay was lost during the tree load, before `mounted`, ran for its life with neither: on the relay, a
 round trip per WRITE. An older `ctl` sends no `attached`, and an older apiserver or runner ignores it.
 
+**Amendment 2026-12-18 (task 35GNk8AHJ4LkDh8OqjuUD): the runner's send clock.** The daemon sizes what loads may
+ask for by the rate of the runner's stream (plan §6.3.7). From arrivals alone it cannot tell a runner busy on its
+disk from a link carrying a message's bytes, since the relay and `ctl` hand it each message whole. A daemon that
+names `send-clock` in `features` (of `mounted` and `attached`) is now sent, on every message of the runner's stream,
+the time the runner began to write that message to the link: flag bit 2 (`0x04`) **SENT** is set and the reserved
+bytes hold the **send clock**, an i64 of nanoseconds on a monotonic clock of the runner's. Its origin is the runner's
+choice, so only the difference between two stamps of one mount means anything. The rules that keep older peers
+working:
+
+- A runner sets SENT only toward a daemon that named `send-clock`. An older daemon names nothing and gets the header
+  as before; it would read SENT as an unknown flag bit and the clock as nonzero reserved bytes, both `MALFORMED`.
+- A daemon takes any message with or without SENT. An older runner never sets it. A runner does not set it during
+  the handshake (§6.8–§6.11), on OPEN, or before the daemon's features have reached it. Without SENT the daemon
+  measures the link from arrivals alone, as before.
+- SENT is defined on the types the runner's stream sends: REPLY, CHANGE, TRUST, MODE, BARRIER, PONG, END and DRAIN.
+  On any other type it is `MALFORMED`. Without SENT the reserved bytes are still zero.
+
+Three vectors were added (`reply-bulkread-sent`, `pong-sent`, `change-sent`), and two protocol errors
+(`malformed-sent-on-ping`, `malformed-reserved`). Every other layout is byte-identical.
+
+The send clock was chosen over the two timings first proposed: how long a reply waited in the runner's send queue,
+and the runner's disk time per reply. Neither places a message on the daemon's clock. The queue wait is zero while
+the relay's buffers (up to 4 MiB) take what the runner writes, which is whenever the runner is slower than the link,
+and that is the case this is for. Disk time overlaps with the sending of earlier messages, so taking it out of the
+daemon's timing makes the link look faster than it is. With the send clock, the least difference between a
+message's arrival and its stamp is the clocks' offset plus the link's fixed delay. A stamp plus that difference is
+the earliest moment the link could have begun to carry the message. A message stamped after the one before it had
+arrived found the link idle: the time between the two was the runner's, not the link's. The queue wait is the stamp
+minus the time the message was queued, and the runner's stats already keep it (`outNs`).
+
 ## 1. Fragments (§6.3.1)
 
 A mount message travels in kind-4 frames. Each kind-4 payload is one **fragment**:
@@ -85,11 +115,11 @@ Every message opens with:
 | 0 | u8 | type | §3 |
 | 1 | u8 | version | **1**; any other value is `BAD_VERSION` |
 | 2 | u16 | op | §4; nonzero only on REQUEST and REPLY, zero elsewhere |
-| 4 | u32 | flags | per type and op: bit 0 (`0x01`) **MORE** on a REPLY with chunks still to come; bit 1 (`0x02`) **PREFETCH** on a READ or BULKREAD no process waits on (§6.3.7). All other bits zero |
+| 4 | u32 | flags | per type and op: bit 0 (`0x01`) **MORE** on a REPLY with chunks still to come; bit 1 (`0x02`) **PREFETCH** on a READ or BULKREAD no process waits on (§6.3.7); bit 2 (`0x04`) **SENT** on a message of the runner's stream to a daemon that named `send-clock` (amendment 2026-12-18). All other bits zero |
 | 8 | u64 | id | the request id on REQUEST, REPLY and CANCEL (§6.4.2); the barrier's id on BARRIER; the attach epoch on HELLO, PROVE, ACCEPT and REFUSE (§6.5); zero elsewhere |
 | 16 | u64 | floor | the daemon's floor on every message the daemon sends (§6.4.2): the lowest id of a mutating request it still waits on, or its next id when it waits on none. Zero on runner→daemon messages |
 | 24 | u64 | seq | on CHANGE and TRUST, the number in the change stream; on every message the daemon sends, the last change it applied (§6.3.8). Zero on runner→daemon messages other than CHANGE/TRUST semantics |
-| 32 | 8 | reserved | zero; nonzero is `MALFORMED` |
+| 32 | 8 | reserved | zero; nonzero is `MALFORMED`. Under SENT, the runner's send clock, an i64 (amendment 2026-12-18) |
 
 ## 3. Types
 
@@ -342,7 +372,7 @@ stream is up, and logs why (§6.3.2, §6.4.2, §4). The codes:
 | UNKNOWN_TYPE | a type outside §3 |
 | UNKNOWN_OP | an op outside 1–21 on REQUEST or REPLY (a LINK included; §6.4.6) |
 | MALFORMED_PATH | a component `.`, `..`, empty, or holding `/` or NUL (§3.3, E35) |
-| MALFORMED | a message that cannot be parsed, a field out of range (a path over 64 components, a BULKREAD over 256 names, a BULKWRITE or BULKUNLINK of no entries or over 256, a BULKWRITE file over 256 KiB, a READ over 1 MiB, WRITE data over max_write, unknown flag bits, nonzero reserved bytes), or a message over 1 MiB + 64 KiB (§6.3.2) |
+| MALFORMED | a message that cannot be parsed, a field out of range (a path over 64 components, a BULKREAD over 256 names, a BULKWRITE or BULKUNLINK of no entries or over 256, a BULKWRITE file over 256 KiB, a READ over 1 MiB, WRITE data over max_write, unknown flag bits, SENT on a type the runner's stream does not send, nonzero reserved bytes without SENT), or a message over 1 MiB + 64 KiB (§6.3.2) |
 | ID_BELOW_FLOOR | a mutating request id below the daemon's floor (§6.4.2 rule 1) |
 | ID_DIGEST_MISMATCH | an id in the runner's table with a different request digest (§6.4.2 rule 3) |
 | ID_WINDOW_FULL | a new mutating id while the table holds 128 entries (§6.4.2) |
@@ -358,7 +388,8 @@ stream is up, and logs why (§6.3.2, §6.4.2, §4). The codes:
   them, and the header fields and body content the decoders must produce. Coverage: every type and every op's
   request and reply; both kinds of entry; a settled and an unsettled generation; CREATE with truncate and with
   exclusive; a BULKREAD with a name left out for each reason; a chunked TREE and LISTDIR (MORE); a PREFETCH
-  BULKREAD; an ESTALE reply with its entry; a 1 MiB WRITE as two fragments.
+  BULKREAD; an ESTALE reply with its entry; a 1 MiB WRITE as two fragments; a reply chunk, a PONG and a CHANGE
+  with SENT and the send clock.
 - `protocolErrors`: one vector per code of §8, as wire bytes where the error is in the message itself, or as a
   scenario (an id-table state and the incoming request; a TREE already served; the waiting PINGs) where it is in
   the state.
