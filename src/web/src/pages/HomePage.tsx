@@ -1741,6 +1741,244 @@ export function HomePage() {
           </p>
         </section>
 
+        <section className="home-sec" id="anywhere" aria-labelledby="anywhere-heading">
+          <h2 id="anywhere-heading">
+            Work from anywhere.{' '}
+            <span>
+              Native apps for iPhone, iPad and Android drive the same machines and cloud runners, so closing your laptop
+              never pauses the work.
+            </span>
+          </h2>
+          <div className="home-anywhere">
+            <div className="home-device-col">
+              <div className="home-handset home-handset--ios">
+                <div className="home-handset-bar" aria-hidden="true">
+                  <span>9:41</span>
+                  <i className="home-island" />
+                  <span className="home-handset-net">5G</span>
+                </div>
+                <div className="home-mhead">
+                  <span className="home-crumb">‹ Sessions</span>
+                  <b>Checkout pay bar</b>
+                  <span className="home-tag home-tag--live">
+                    <Dot kind="run" />
+                    Live
+                  </span>
+                </div>
+                <div className="home-mbody">
+                  <div className="home-me home-me--mobile">
+                    <span className="home-mattach">Add to Orbit · IMG_4821.png</span>
+                    On Safari iOS the sticky pay bar covers the order total. Fix it and check on Simulator.
+                  </div>
+                  <p className="home-work">mac-studio · Claude Code · 1m 40s</p>
+                  <Step>Fixed safe-area in CheckoutBar.tsx</Step>
+                  <Step>24 UI tests passed on Simulator</Step>
+                  <Step tool="drive_put">Captures/pay-bar.png</Step>
+                  <p className="home-msay">Fixed on the branch. Put the simulator capture in Drive.</p>
+                </div>
+                <div className="home-mcomposer">
+                  <span>Reply or steer</span>
+                  <div className="home-mcomposer-row">
+                    <span>+</span>
+                    <Chip>mac-studio</Chip>
+                    <span className="home-send">
+                      <ArrowUpOutlined />
+                    </span>
+                  </div>
+                </div>
+              </div>
+              <p className="home-note">
+                <b>
+                  <AppleMark className="home-note-mark home-cta-mark--apple" />
+                  iPhone.
+                </b>{' '}
+                Share a screenshot or link from any app with Add to Orbit, start or steer a session one-handed, and tap a
+                push alert straight to the card waiting on you.
+              </p>
+            </div>
+
+            <div className="home-device-col home-device-col--tablet">
+              <div className="home-tablet">
+                <div className="home-tablet-bar" aria-hidden="true">
+                  <span>9:41</span>
+                  <i className="home-multitask" />
+                  <span className="home-handset-net">iPad · Wi-Fi</span>
+                </div>
+                <div className="home-tablet-split">
+                  <div className="home-tablet-list">
+                    <div className="home-mhead">
+                      <b>Billing API v2</b>
+                      <span className="home-meta home-mhead-right">1 need you</span>
+                    </div>
+                    <div className="home-tablet-rows">
+                      <div className="home-tablet-row home-item--on">
+                        <Dot kind="wait" />
+                        <div>
+                          <b>Coordinator</b>
+                          <span className="home-row-right--wait">Merge to main?</span>
+                        </div>
+                      </div>
+                      <div className="home-tablet-row">
+                        <Dot kind="on" />
+                        <div>
+                          <b>Per-key rate limits</b>
+                          <span className="home-meta">Confirmed done</span>
+                        </div>
+                      </div>
+                      <div className="home-tablet-row">
+                        <Dot kind="run" />
+                        <div>
+                          <b>Webhooks job queue</b>
+                          <span className="home-meta">build-server · Codex</span>
+                        </div>
+                      </div>
+                      <div className="home-tablet-row">
+                        <Dot kind="run" />
+                        <div>
+                          <b>Postgres 16 suite</b>
+                          <span className="home-meta">Orbit Cloud · Claude</span>
+                        </div>
+                      </div>
+                      <div className="home-tablet-row">
+                        <Dot kind="run" />
+                        <div>
+                          <b>iOS client update</b>
+                          <span className="home-meta">mac-studio · Claude</span>
+                        </div>
+                      </div>
+                    </div>
+                    <div className="home-tablet-foot">
+                      <FolderOutlined />
+                      <span>Drive · 3 reports today</span>
+                    </div>
+                  </div>
+                  <div className="home-tablet-detail">
+                    <div className="home-mhead">
+                      <b>Billing API v2 · Coordinator</b>
+                      <span className="home-tag home-tag--ok">
+                        <Dot kind="on" />
+                        Checks green
+                      </span>
+                    </div>
+                    <div className="home-mbody">
+                      <p className="home-work home-work--top">3 machines working · candidate 8c4e12a verified</p>
+                      <p className="home-msay home-msay--top">
+                        Rate limits and the Postgres 16 migration passed policy checks in an Orbit Cloud sandbox. Ready
+                        to land while webhooks finish on <code>build-server</code>.
+                      </p>
+                      <div className="home-mfile">
+                        <FolderOutlined />
+                        <b>Reports/pg16-run.md</b>
+                        <span className="home-row-right">214 / 214 passed</span>
+                      </div>
+                      <RequestCard kind="Ready to land">
+                        <p>
+                          Merge <code>orbit/billing-v2</code> into <code>main</code>?
+                        </p>
+                        <div className="home-opts">
+                          <span className="home-btn home-btn--pri">Merge to main</span>
+                          <span className="home-btn">Inspect diff</span>
+                        </div>
+                      </RequestCard>
+                    </div>
+                    <div className="home-mcomposer">
+                      <span>Message the coordinator</span>
+                      <div className="home-mcomposer-row">
+                        <span>+</span>
+                        <span>Auto</span>
+                        <span className="home-mono">Claude Code</span>
+                        <span className="home-send">
+                          <ArrowUpOutlined />
+                        </span>
+                      </div>
+                    </div>
+                  </div>
+                </div>
+              </div>
+              <p className="home-note">
+                <b>
+                  <AppleMark className="home-note-mark home-cta-mark--apple" />
+                  iPad.
+                </b>{' '}
+                A multi-column split view keeps the project list, live transcript, Drive reports and landing verdict side
+                by side, adapting to portrait and Stage Manager.
+              </p>
+            </div>
+
+            <div className="home-device-col">
+              <div className="home-handset home-handset--android">
+                <div className="home-handset-bar" aria-hidden="true">
+                  <span>9:41</span>
+                  <i className="home-punch" />
+                  <span className="home-handset-net">5G</span>
+                </div>
+                <div className="home-mhead">
+                  <b>Webhooks job queue</b>
+                  <span className="home-tag home-tag--live">
+                    <Dot kind="run" />
+                    Codex
+                  </span>
+                </div>
+                <div className="home-mbody">
+                  <p className="home-work home-work--top">build-server · running 12m</p>
+                  <Step>Moved worker onto Redis stream</Step>
+                  <Step>Drained v1 deliveries cleanly</Step>
+                  <Step>Running backoff stress suite</Step>
+                  <p className="home-msay">182 of 190 checks green so far. Stress test finishes in under a minute.</p>
+                  <div className="home-mtray">
+                    <div className="home-mtray-top">
+                      <Dot kind="wait" />
+                      <span>Queued for next turn</span>
+                      <span className="home-mtray-act">Steer</span>
+                    </div>
+                    <p>Cap retry backoff at 5m and log dead letters.</p>
+                  </div>
+                </div>
+                <div className="home-mcomposer">
+                  <span>Write a follow-up</span>
+                  <div className="home-mcomposer-row">
+                    <span>+</span>
+                    <Chip>build-server</Chip>
+                    <span className="home-send">
+                      <ArrowUpOutlined />
+                    </span>
+                  </div>
+                </div>
+              </div>
+              <p className="home-note">
+                <b>
+                  <AndroidOutlined className="home-note-mark" />
+                  Android.
+                </b>{' '}
+                Native Kotlin and Compose APK with push notifications, in-turn steering, in-app updates, and a local
+                cache that keeps recent sessions readable offline.
+              </p>
+            </div>
+          </div>
+          <div className="home-points">
+            <p>
+              <b>Your laptop can stay closed.</b>
+              Agents run on your registered machines and Orbit Cloud, never on your phone. Shut your MacBook, get on the
+              train, and every task keeps moving.
+            </p>
+            <p>
+              <b>Full control, not a read-only feed.</b>
+              Start sessions, switch models, steer a running turn, read Drive files and approve landings on the same
+              live stream as the web.
+            </p>
+            <p>
+              <b>Synced across every screen.</b>
+              Answer a card on iPhone and its banner clears on iPad, Android and Mac. Pick up any conversation mid-stream
+              without losing your place.
+            </p>
+          </div>
+          <p className="home-aside">
+            Install Orbit on iPhone and iPad from the App Store ({IOS_MIN_OS}), or get the signed Android package (
+            {ANDROID_MIN_OS}) with in-app updates on the <Link to="/download">downloads page</Link>. Works with{' '}
+            <code>orbitd.io</code> and self-hosted servers alike.
+          </p>
+        </section>
+
         <section className="home-sec" id="pricing" aria-labelledby="pricing-heading">
           <h2 id="pricing-heading">
             Pay for cloud hardware, not for agents.{' '}

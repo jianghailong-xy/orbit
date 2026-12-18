@@ -184,6 +184,7 @@ describe('the root of Orbit\'s hosted service, signed out', () => {
       'agents',
       'projects',
       'cloud',
+      'anywhere',
       'pricing',
       'faq',
     ]);
@@ -388,6 +389,26 @@ describe('the root of Orbit\'s hosted service, signed out', () => {
     // The copy counts them in words ("Nine engines", "and six more"): a tenth engine has to change those too.
     expect(named).toHaveLength(9);
     expect(container.textContent).toContain('Nine engines, chosen per session.');
+  });
+
+  it('shows the work-from-anywhere experience across iPhone, iPad and Android', async () => {
+    await visit('/');
+
+    const anywhere = container.querySelector('#anywhere');
+    expect(anywhere).not.toBeNull();
+    expect(anywhere!.querySelector('h2')?.textContent).toContain('Work from anywhere.');
+
+    const deviceLabels = [...anywhere!.querySelectorAll('.home-device-col > .home-note > b')].map((el) =>
+      el.textContent?.trim(),
+    );
+    expect(deviceLabels).toEqual(['iPhone.', 'iPad.', 'Android.']);
+
+    expect(anywhere!.querySelector('.home-handset--ios')?.textContent).toContain('Add to Orbit');
+    expect(anywhere!.querySelector('.home-tablet .home-tablet-split')?.textContent).toContain('Merge to main');
+    expect(anywhere!.querySelector('.home-handset--android')?.textContent).toContain('Queued for next turn');
+    expect(anywhere!.textContent).toContain('Your laptop can stay closed.');
+    expect(hrefOf('downloads page')).toEqual(['/download']);
+    expect(requests).toEqual([]);
   });
 
   it('shows Free, Pro and Team plans with their limits and links', async () => {
