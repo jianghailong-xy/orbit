@@ -9,7 +9,7 @@ import { assertCoordinatorPgUrlIsIsolated, verifyCoordinatorPgIdentity } from '.
 
 const url = process.env.COORDINATOR_PG_URL;
 const migration = readFileSync(
-  path.join(__dirname, '../../prisma/migrations/2320_acceptance_end_reason/migration.sql'), 'utf8',
+  path.join(__dirname, '../../prisma/migrations/2322_acceptance_end_reason/migration.sql'), 'utf8',
 );
 
 test('the end reason migration preserves legacy verdicts and permits one actionable round per task', {
