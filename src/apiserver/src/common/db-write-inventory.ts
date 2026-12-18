@@ -4931,7 +4931,6 @@ export const TRANSACTION_PARTICIPANTS: readonly TransactionParticipant[] = [
   { at: 'drive/drive.service.ts#deleteTrashLeaves', under: 'drive.deleteGroup and drive.emptyTrash, under the per-account lock: select and lock up to DRIVE_TRASH_BATCH leaf entries in scope, folders first. Recheck for children on a fresh snapshot, then delete the leaves, cascading their versions, chunk rows, commit answers, stagings and share links. Read affected entry and version group ids from the deletion snapshot and call deleteEmptyGroups.' },
   { at: 'drive/drive.service.ts#deleteTrashVersions', under: 'drive.deleteGroup and drive.emptyTrash, under the per-account lock: select and lock up to DRIVE_TRASH_BATCH replaced versions in scope and delete them, cascading their chunk rows and share links, then call deleteEmptyGroups.' },
   { at: 'drive/drive.service.ts#deleteEmptyGroups', under: 'drive.restoreVersion, drive.restoreGroup, drive.restoreItem, drive.deleteGroup, drive.deleteVersion, deleteTrashLeaves and deleteTrashVersions: a drive_trash_group DELETE of the named groups nothing is in, and an UPDATE of the counts of the rest' },
-  { at: 'help/help-ask.ts#checkLimit', under: "helpAsk.create and helpAsk.followUp, first: the account's pg_advisory_xact_lock on help-ask:<owner>, then a read of the questions it asked in the last hour, so two replicas admit one question at a time against the same hourly budget" },
 ];
 
 /** The recurring shapes an autocommit write takes. */
