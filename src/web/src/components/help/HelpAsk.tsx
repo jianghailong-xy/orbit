@@ -55,10 +55,12 @@ const READS_ONLY = 'Reads only · asks before changing';
 export function NewAsk({
   query,
   article,
+  setupQuestions,
   onAsked,
 }: {
   query: string | null;
   article: string | null;
+  setupQuestions?: string[];
   onAsked: (askId: string) => void;
 }) {
   const { pathname } = useLocation();
@@ -86,7 +88,7 @@ export function NewAsk({
   const offlineRunner = ((runners.data ?? []) as Array<AttentionRunner & { name: string; displayName?: string | null }>)
     .find((r) => runnerIsOffline(r, now));
   const offline = offlineRunner ? offlineRunner.displayName?.trim() || offlineRunner.name : null;
-  const questions = suggestedQuestions({
+  const questions = setupQuestions ?? suggestedQuestions({
     errors,
     articles,
     pageArticles: forThisPage(articles, pathname, errors).map((row) => row.article),
@@ -109,13 +111,13 @@ export function NewAsk({
   return (
     <div className="help-ask-pane" data-help-pane="ask" {...handedOver}>
       <div className="help-ask-scroll">
-        <div className="help-ask-hero">
+        {!setupQuestions && <div className="help-ask-hero">
           <h3>{firstName ? `Hi ${firstName}. What can I help with?` : 'What can I help with?'}</h3>
           <p>
             I can set things up with you, or work out what went wrong. I read your account&apos;s status and the help
             center; I change nothing unless you approve.
           </p>
-        </div>
+        </div>}
         <div className="help-ask-suggestions" role="group" aria-label="Suggested questions">
           {questions.map((q) => (
             <button key={q} type="button" className="help-ask-suggestion" disabled={sending} onClick={() => void ask(q)}>

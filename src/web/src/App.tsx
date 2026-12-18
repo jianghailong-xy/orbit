@@ -13,6 +13,9 @@ import { machineDraftPath } from './lib/machineSetup';
 import { firstOpenableWorkspace } from './lib/workspaceOrder';
 import { AppShell, BareView, DocView, FlushView } from './components/AppShell';
 import { HelpDrawerProvider } from './lib/helpDrawer';
+import { FirstRunGuide } from './components/FirstRunGuide';
+import { useNewAccount } from './components/WelcomeCard';
+import { useGuideAvailable } from './lib/guideSwitch';
 import { GuideProvider } from './lib/guide';
 import { AdminLayout } from './components/settings/AdminLayout';
 import { SettingsLayout } from './components/settings';
@@ -239,7 +242,9 @@ function LoginRedirect() {
 // yet, open the first machine ready for setup: one online, or the managed runner accepting queued work.
 // Other offline machines open Settings. With no machine, show managed setup when offered, otherwise
 // the registration guide. BootGate pre-warms the workspace and runner lists.
-function DefaultLanding() {
+function DefaultLanding({ guidePage = false }: { guidePage?: boolean }) {
+  const location = useLocation();
+  const guideAvailable = useGuideAvailable();
   const workspaces = useQuery(workspacesQuery());
   const runners = useQuery(runnersQuery());
   const first =
@@ -249,8 +254,12 @@ function DefaultLanding() {
   const listed = workspaces.isFetched && runners.isFetched;
   const runnerList = runners.data ?? [];
   const managed = useManagedRunner(listed && !first);
+  const cloud = managed.managed;
+  const candidate = guideAvailable && !!cloud && cloud.display.kind !== 'notOffered'
+    && workspaces.isSuccess && workspaces.data.length === 0 && !location.state?.skipSetup;
+  const newAccount = useNewAccount(candidate);
   if (first) return <Navigate to={`/workspaces/${encodeId(first.id)}`} replace />;
-  if (!listed || (!first && !managed.settled)) {
+  if (!listed || !managed.settled || newAccount === undefined) {
     return (
       <main className="app-main">
         <div className="app-view app-view--doc panel" style={{ padding: 48, textAlign: 'center' }}>
@@ -259,6 +268,11 @@ function DefaultLanding() {
       </main>
     );
   }
+  if (newAccount && cloud) {
+    if (!guidePage) return <Navigate to="/guide" replace />;
+    return <BareView><FirstRunGuide managed={cloud} runners={runnerList} /></BareView>;
+  }
+  if (guidePage) return <Navigate to="/" replace />;
   if (runnerList.length === 0) {
     return managed.managed ? (
       <ManagedRunnerLanding managed={managed.managed} />
@@ -440,6 +454,7 @@ export function App() {
           </Route>
           <Route element={<AppShell />}>
             <Route index element={<DefaultLanding />} />
+            <Route path="guide" element={<DefaultLanding guidePage />} />
             {/* One element for all three, so the list is one instance across them (TaskRoute). */}
             <Route path="tasks" element={<TaskRoute />} />
             <Route path="tasks/:id" element={<TaskRoute />} />
