@@ -157,7 +157,7 @@ interface CodeRow {
 
 async function codeRow(sql: Client, id: string, turnId: string): Promise<CodeRow> {
   const row = (await sql.query(
-    `SELECT ${wordSql()} AS status, s.error, s.last_turn_outcome, s.failure_code AS session_code,
+    `SELECT ${wordSql('s')} AS status, s.error, s.last_turn_outcome, s.failure_code AS session_code,
             t.outcome AS turn_outcome, t.failure_code AS turn_code
        FROM "session" s JOIN "conversation_turn" t ON t.session_id = s.id AND t.id = $2::uuid
       WHERE s.id = $1::uuid`,
