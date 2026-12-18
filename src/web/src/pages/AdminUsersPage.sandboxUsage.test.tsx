@@ -64,7 +64,7 @@ async function open(): Promise<void> {
 const headers = () => [...container!.querySelectorAll('thead th')].map((th) => th.textContent?.trim() ?? '');
 const rowOf = (email: string) =>
   [...container!.querySelectorAll<HTMLTableRowElement>('tbody tr')].find((row) => row.querySelector('.admin-users-email')?.textContent === email);
-const sandboxCell = (email: string) => rowOf(email)?.querySelectorAll('td')[headers().indexOf('Sandbox')];
+const sandboxCell = (email: string) => rowOf(email)?.querySelectorAll('td')[headers().indexOf('Sandbox (Dec)')];
 
 beforeEach(() => {
   (globalThis as { IS_REACT_ACT_ENVIRONMENT?: boolean }).IS_REACT_ACT_ENVIRONMENT = true;
@@ -110,9 +110,9 @@ afterEach(async () => {
 describe('Admin → Users · Sandbox usage', { timeout: 60_000 }, () => {
   it('shows this month’s core-hours for every account, 0 for one with none', async () => {
     await open();
-    expect(headers()).toEqual(['User', 'Sign-in', 'Status', 'Drive', 'Sandbox', 'Last active', 'Created', '']);
-    expect(sandboxCell('admin@example.test')?.textContent).toBe('12.5 core-hours');
-    expect(sandboxCell('idle@example.test')?.textContent).toBe('0 core-hours');
+    expect(headers()).toEqual(['User', 'Sign-in', 'Status', 'Drive', 'Sandbox (Dec)', 'Last active', 'Created', '']);
+    expect(sandboxCell('admin@example.test')?.textContent).toBe('12.5 core-h');
+    expect(sandboxCell('idle@example.test')?.textContent).toBe('0 core-h');
   });
 
   it('opens an account with no usage this month, and goes to an earlier month it did use', async () => {
@@ -131,7 +131,7 @@ describe('Admin → Users · Sandbox usage', { timeout: 60_000 }, () => {
   it('has no Sandbox column on a server without sandboxes', async () => {
     sandboxesAvailable = false;
     await open();
-    expect(headers()).not.toContain('Sandbox');
+    expect(headers().some((h) => h.startsWith('Sandbox'))).toBe(false);
     expect(vi.mocked(api).mock.calls.some(([path]) => String(path).startsWith('/admin/sandboxes'))).toBe(false);
   });
 });

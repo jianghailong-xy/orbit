@@ -21,7 +21,7 @@ import { TableEmptyRow, TableFrame } from '../components/ui/Table';
 import { Textarea } from '../components/ui/Textarea';
 import { fullDate } from '../lib/accessTokens';
 import { formatBinarySize } from '../lib/drive';
-import { coreHoursLine } from '../lib/sandboxRows';
+import { coreHoursLine, coreHoursNumber, monthLabel } from '../lib/sandboxRows';
 import { AdminSandboxUsageDialog, SANDBOX_USAGE } from './AdminSandboxUsageDialog';
 import { attemptTime, emailSettingsQuery } from './AdminEmailPage';
 import { authMethodsQuery } from '../lib/googleLink';
@@ -139,6 +139,10 @@ const MONTH = 30 * 24 * 60 * 60 * 1000;
 const plural = (n: number, one: string, many: string) => `${n} ${n === 1 ? one : many}`;
 
 /** The account as the list names it: its name, or the part of its email before the @ while it has none. */
+/** "Dec" for the usage answer's "2026-12" (a calendar month of UTC). */
+const shortMonth = (month: string) =>
+  new Date(`${month}-01T00:00:00Z`).toLocaleDateString('en-US', { month: 'short', timeZone: 'UTC' });
+
 const nameOf = (u: AdminUser) => u.name.trim() || u.email.split('@')[0];
 
 /** The account: its photo (its initial while it has none), its name, a mark for you and for an administrator, and its email. */
@@ -573,14 +577,18 @@ export function AdminUsersPage() {
       ? [
           {
             key: 'sandbox',
-            title: 'Sandbox',
+            // The month by name, so the column says which month it counts: "Sandbox (Dec)".
+            title: sandboxUsage.data ? `Sandbox (${shortMonth(sandboxUsage.data.month)})` : 'Sandbox',
             className: 'admin-users-col-sandbox',
-            // This month's core-hours, 0 for an account with none; each opens the account's months.
+            // This month's core-hours, short ("12.5 core-h") to fit beside Drive; 0 for an account with none. Each
+            // opens the account's months.
             cell: (u: AdminUser) =>
               sandboxUsage.data ? (
-                <button type="button" className="admin-users-sandbox" aria-label={`${SANDBOX_USAGE} for ${u.email}`} onClick={() => setSandboxOf(u)}>
-                  {coreHoursLine(sandboxHours.get(u.id) ?? 0)}
-                </button>
+                <Tooltip content={`${coreHoursLine(sandboxHours.get(u.id) ?? 0)} in ${monthLabel(sandboxUsage.data.month)}`}>
+                  <button type="button" className="admin-users-sandbox" aria-label={`${SANDBOX_USAGE} for ${u.email}`} onClick={() => setSandboxOf(u)}>
+                    {coreHoursNumber(sandboxHours.get(u.id) ?? 0)} core-h
+                  </button>
+                </Tooltip>
               ) : (
                 <span className="admin-users-quiet">—</span>
               ),
