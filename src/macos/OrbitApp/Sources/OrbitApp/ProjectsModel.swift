@@ -188,7 +188,9 @@ final class ProjectDetailModel {
     private(set) var tasks: [ProjectTaskRow] = []
     private(set) var nextTaskCursor: String?
     private(set) var loadingMoreTasks = false
-    @ObservationIgnored private var refreshing = false
+    /// A load is under way. Observed: the Mac's page waits for it to end before it lands on a Brief
+    /// row's anchor (`ProjectDetailView.landOnBriefAnchor`).
+    private(set) var refreshing = false
     private(set) var loadState = ListLoadState()
     /// The project is gone (deleted here or elsewhere); the page says so instead of spinning.
     private(set) var missing = false
