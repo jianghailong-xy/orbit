@@ -1,3 +1,4 @@
+import type { TurnSenderClient } from '../sessions/turn-sender-client';
 import { BadRequestException, ConflictException, ForbiddenException, Inject, Injectable, Logger, NotFoundException, Optional } from '@nestjs/common';
 import { Prisma, type ManagedRunner } from '@prisma/client';
 import {
@@ -175,6 +176,8 @@ export class DriveChat {
     actingSessionId: string | null,
     credential?: AuthCredential,
     options: DriveChatCreateOptions = {},
+    /** The app the person opened it from (Session.openingSenderClient): first in the runner's queue. */
+    senderClient?: TurnSenderClient,
   ): Promise<DriveChatCreateAnswer> {
     refuseActingSession(actingSessionId, 'Making a Drive chat');
     const input = (body !== null && typeof body === 'object' && !Array.isArray(body) ? body : {}) as Record<string, unknown>;
@@ -238,6 +241,7 @@ export class DriveChat {
     const session = await this.sessions.create(ownerId, dto, {
       credential,
       openedBy: 'DRIVE_CHAT',
+      openingSenderClient: senderClient,
       driveChat: { clientTurnId: input.clientTurnId, driveContext },
     });
     const created = await this.prisma.session.findUniqueOrThrow({ where: { id: session.id }, select: CHAT_SELECT });

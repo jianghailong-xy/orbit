@@ -3,11 +3,14 @@
  * startNewSessionOverLimit). Against a real PostgreSQL that `scripts/run-pg-spec.sh` migrates from empty, through the
  * production apiserver's POST /api/sessions and the runner's GET /api/runner/sessions/claim. What it is held to:
  *
- *   (1) when a slot comes free, a session whose queued work is a person's message, or a person's new conversation that
- *       has not run, is claimed before older work no person is waiting on (a task's, a schedule's, a session's);
+ *   (1) when a slot comes free, a session whose queued work is a message a person sent from the app or Feishu, or a
+ *       new conversation a person opened there that has not run, is claimed before older work no person is waiting on
+ *       (a task's, a schedule's, a session's) — and before a message or a session a token sent;
  *   (2) a new conversation a person opens in the app on a full runner starts at once over its limit (a Run now pass);
  *   (3) it does not when a slot is free, when a token or a session on the person's behalf opens it, or when the runner
- *       cannot run over its limit, and the create succeeds all the same.
+ *       cannot run over its limit, and the create succeeds all the same;
+ *   (4) an opening held for its translation gets the pass when it is released;
+ *   (5) a Scheduled page chat opened in the app is a person's too: first in line, and over the limit.
  *
  *   bash scripts/run-pg-spec.sh src/apiserver/src/sessions/person-first-claim.pg.spec.ts
  *
@@ -33,12 +36,15 @@ import {
 } from '../projects/coordinator-pg-test-safety';
 import '../test-support/daemon-routes-over-http';
 import { turnStateOfWord } from './session-turn-state';
+import { openingTurnKey } from './orbit-authored-turn';
 
 const URL = process.env.COORDINATOR_PG_URL;
 const RUN = randomUUID().slice(0, 8);
 const MINUTE = 60_000;
 const sha256 = (text: string) => createHash('sha256').update(text).digest('hex');
 const CAPABLE = ['source-pin/v1', OVER_CAPACITY_V1];
+/** What every Orbit app sends on every request (turn-sender-client.ts). */
+const APP = { 'x-orbit-client': 'web/1.0.0' };
 
 test('A person\'s message takes the next free slot first, and a person\'s new session starts over a full runner\'s limit', {
   skip: !URL, concurrency: 1, timeout: 600_000,
@@ -97,8 +103,8 @@ test('A person\'s message takes the next free slot first, and a person\'s new se
     await new Promise((resolve) => setTimeout(resolve, 5));
     return id;
   }
-  /** A session that has run once and now has a queued message, a person's or not. */
-  async function ranWithQueuedMessage(r: Machine, title: string, byPerson: boolean, extra: Partial<Prisma.SessionUncheckedCreateInput> = {}) {
+  /** A session that has run once and now has a queued message, from `senderClient` (null: a token's, a session's). */
+  async function ranWithQueuedMessage(r: Machine, title: string, senderClient: string | null, extra: Partial<Prisma.SessionUncheckedCreateInput> = {}) {
     const id = await session(r, title, RunStatus.PENDING, {
       startedAt: new Date(Date.now() - 50 * MINUTE), runtimeSessionId: randomUUID(), numTurns: 1, ...extra,
     });
@@ -106,7 +112,8 @@ test('A person\'s message takes the next free slot first, and a person\'s new se
       data: { sessionId: id, seq: 1, clientTurnId: `opening-${id}`, kind: 'message', content: title, status: 'ANSWERED' },
     });
     await db.conversationTurn.create({
-      data: { sessionId: id, seq: 2, clientTurnId: `next-${id}`, kind: 'message', content: 'and then?', status: 'PENDING', byPerson },
+      // byPerson either way: a token's message at the owner's turn door is marked so too. Only the app's counts.
+      data: { sessionId: id, seq: 2, clientTurnId: `next-${id}`, kind: 'message', content: 'and then?', status: 'PENDING', byPerson: true, senderClient },
     });
     return id;
   }
@@ -119,9 +126,11 @@ test('A person\'s message takes the next free slot first, and a person\'s new se
   const claimedId = (claimed: Record<string, any> | null) => (claimed ? toUuid(String(claimed.sessionId)) : null);
   /** A turn that ended: its slot is free. */
   const finish = (id: string) => sql.query(`UPDATE "session" SET "turn_state" = NULL WHERE "id" = $1::uuid`, [id]);
+  const opener = async (id: string) =>
+    (await db.session.findUniqueOrThrow({ where: { id }, select: { openingSenderClient: true } })).openingSenderClient;
   const pass = async (id: string) =>
     (await db.session.findUniqueOrThrow({ where: { id }, select: { overCapacityTurnId: true } })).overCapacityTurnId;
-  async function open(r: Machine, bearer: string, headers?: Record<string, string>): Promise<string> {
+  async function open(r: Machine, bearer: string, headers: Record<string, string> = APP): Promise<string> {
     const reply = await api('POST', '/api/sessions', bearer, { prompt: 'Look at the failing build', workspaceId: uuidToBase62(r.workspaceId) }, headers);
     assert.equal(reply.status, 201, reply.text);
     return toUuid(String(reply.json.id));
@@ -132,19 +141,22 @@ test('A person\'s message takes the next free slot first, and a person\'s new se
     const running = await session(r, 'running', RunStatus.RUNNING);
     // Oldest first, so without the person rule each of these would be claimed before the person's.
     const taskRun = await session(r, 'a task list run', RunStatus.PENDING, { runSource: SessionRunSource.TASK_LIST_AUTO });
-    const agentMessage = await ranWithQueuedMessage(r, 'a message from another session', false);
-    const personMessage = await ranWithQueuedMessage(r, 'the person asked again', true);
-    const personNew = await session(r, 'the person opened this', RunStatus.PENDING, { ownerLastSentAt: new Date() });
+    const tokenMessage = await ranWithQueuedMessage(r, 'a message a token sent', null);
+    const tokenNew = await session(r, 'a token opened this', RunStatus.PENDING, { ownerLastSentAt: new Date() });
+    const personMessage = await ranWithQueuedMessage(r, 'the person asked again', 'ios');
+    const feishuMessage = await ranWithQueuedMessage(r, 'the person wrote in Feishu', 'feishu');
+    const personNew = await session(r, 'the person opened this', RunStatus.PENDING, { openingSenderClient: 'web' });
 
     assert.equal(await claim(r), null, 'the runner is full');
-    await finish(running);
-    assert.equal(claimedId(await claim(r)), personMessage, 'the person\'s queued message takes the free slot first');
-    await finish(personMessage);
-    assert.equal(claimedId(await claim(r)), personNew, 'then the person\'s new session');
-    await finish(personNew);
-    assert.equal(claimedId(await claim(r)), taskRun, 'then the rest, oldest first');
-    await finish(taskRun);
-    assert.equal(claimedId(await claim(r)), agentMessage);
+    const order: Array<string | null> = [];
+    let last: string = running;
+    for (let i = 0; i < 6; i += 1) {
+      await finish(last);
+      last = claimedId(await claim(r))!;
+      order.push(last);
+    }
+    assert.deepEqual(order, [personMessage, feishuMessage, personNew, taskRun, tokenMessage, tokenNew],
+      'the person\'s work first, oldest first; then the rest, a token\'s included, oldest first');
   });
 
   await t.test('(2) a person\'s new session in the app starts over a full runner\'s limit', async () => {
@@ -172,12 +184,47 @@ test('A person\'s message takes the next free slot first, and a person\'s new se
     const pat = (await new PatService(db as unknown as PrismaService).issue(aliceId, {
       name: 'every scope', scopes: [...PAT_SCOPES], expiresInDays: 90, createdVia: 'WEB',
     })).token;
-    assert.equal(await pass(await open(full, pat)), null, 'a token\'s session waits its turn');
-    assert.equal(await pass(await open(full, login, { 'x-orbit-session-id': uuidToBase62(running) })), null,
-      'a session on the person\'s behalf waits its turn');
+    const byToken = await open(full, pat);
+    assert.equal(await pass(byToken), null, 'a token\'s session waits its turn');
+    assert.equal(await opener(byToken), null, '...and is not first in line');
+    const bySession = await open(full, login, { ...APP, 'x-orbit-session-id': uuidToBase62(running) });
+    assert.equal(await pass(bySession), null, 'a session on the person\'s behalf waits its turn');
+    assert.equal(await opener(bySession), null, '...and is not first in line');
 
     const old = await runner('old', 1, ['source-pin/v1']);
     await session(old, 'running', RunStatus.RUNNING);
     assert.equal(await pass(await open(old, login)), null, 'a runner too old to run over its limit: queued, not refused');
   });
+
+  await t.test('(4) an opening held for its translation gets the pass when it is released', async () => {
+    const r = await runner('translated', 1);
+    await session(r, 'running', RunStatus.RUNNING);
+    // As createWithHeldOpening leaves it: the app's opening, HELD while it is translated (here: its translation failed).
+    const id = await session(r, 'bonjour', RunStatus.PENDING, { openingSenderClient: 'android' });
+    const held = await db.conversationTurn.create({
+      data: {
+        sessionId: id, seq: 1, clientTurnId: openingTurnKey(id), kind: 'message', content: 'bonjour', status: 'HELD',
+        displayPrompt: 'bonjour', translationState: 'FAILED', translationLang: 'fr',
+      },
+    });
+    assert.equal(await claim(r), null, 'a held opening is not claimed');
+    const sent = await api('POST', `/api/sessions/${uuidToBase62(id)}/turns/${uuidToBase62(held.id)}/translation/send-as-written`, login);
+    assert.ok(sent.status === 200 || sent.status === 201, sent.text);
+    assert.equal(await pass(id), held.id, 'released, it holds a pass for its opening');
+    const claimed = await claim(r);
+    assert.equal(claimedId(claimed), id, 'and starts at once, over the limit');
+    assert.equal(claimed!.overCapacity, true);
+  });
+
+  await t.test('(5) a Scheduled page chat opened in the app is first in line and starts over the limit', async () => {
+    const r = await runner('page-chat', 1);
+    await session(r, 'running', RunStatus.RUNNING);
+    const reply = await api('POST', '/api/schedules/chat', login, { workspaceId: uuidToBase62(r.workspaceId), text: 'What runs tonight?' }, APP);
+    assert.equal(reply.status, 200, reply.text);
+    const id = toUuid(String(reply.json.sessionId));
+    assert.equal(await opener(id), 'web');
+    assert.ok(await pass(id), 'the page chat holds a pass');
+    assert.equal(claimedId(await claim(r)), id);
+  });
+
 });

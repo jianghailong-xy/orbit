@@ -97,7 +97,7 @@ import {
   readSessionMessageFrom,
   type ExternalTurnSender,
 } from './session-message';
-import { senderClientColumns, type TurnSenderClient } from './turn-sender-client';
+import { isAppClient, senderClientColumns, type TurnSenderClient } from './turn-sender-client';
 import {
   type ConfigChangeOrigin,
   configTurnKey,
@@ -1489,10 +1489,13 @@ export class SessionsService {
        */
       ownerSent?: boolean;
       /**
-       * A person in the app opened it (POST /sessions with a login and no acting session): with `ownerSent`, a runner
-       * with no free slot starts it over its limit (startNewSessionOverLimit). Internal.
+       * The client a person opened it from (Session.openingSenderClient, migration 2313): an app (POST /sessions, a
+       * Wiki, Drive or Scheduled chat, with a login and no acting session) or Feishu. It puts the session first in its
+       * runner's queue until it runs (personWaitingSql), and an app's opening on a runner with no free slot starts over
+       * its limit (startNewSessionOverLimit). Absent for a token, a session on the owner's behalf and Orbit's own doors.
+       * Internal.
        */
-      startOverLimitIfFull?: boolean;
+      openingSenderClient?: TurnSenderClient;
       /**
        * The session this start follows when the request names neither an engine nor a provider
        * (start-anchor.ts, docs/workspace-default-model-design.md §2.1): a project's coordinator for its
@@ -1896,6 +1899,7 @@ export class SessionsService {
         parentSessionId: opts?.parentSessionId ?? null,
         creatorId: ownerId,
         ownerId,
+        openingSenderClient: opts?.openingSenderClient?.client ?? null,
         // SR28: the SOURCE selector is frozen by THIS statement, not a follow-up UPDATE. The
         // database agrees — migration 0231's freeze guard refuses every later write to these nine
         // columns, so there is no second statement that could write them.
@@ -2037,8 +2041,9 @@ export class SessionsService {
       });
       if (opening) this.startTurnTranslation(ownerId, session.id, opening.id, optimizedTranslation);
     }
-    // A person's new conversation from the app, sent with words or files, does not wait behind a full runner.
-    if (opts?.ownerSent && opts.startOverLimitIfFull && !session.taskId && !wikiChat && !driveChat
+    // A person's new conversation from the app, sent with words or files, does not wait behind a full runner. A
+    // translated opening is still HELD here, so Run now refuses it; its release asks again (releaseHeldTurn).
+    if (isAppClient(opts?.openingSenderClient?.client) && !session.taskId
       && (dto.prompt?.trim() || attachmentIds.length > 0)) {
       await this.startNewSessionOverLimit(ownerId, session.id);
     }
@@ -2075,6 +2080,8 @@ export class SessionsService {
       titleBeforeProjectManagement: _titleBeforeProjectManagement,
       // Read where the row is (orbit-authored-turn.ts); the row already says it as `lastUserFromOrbit`.
       promptByOrbit: _promptByOrbit,
+      // Read by the claim's order (personWaitingSql), not by clients.
+      openingSenderClient: _openingSenderClient,
       // Read by the workspace default (workspace-provider.ts), not by clients.
       openedBy: _openedBy,
       // The create request's own key, not something about the session.
@@ -2092,6 +2099,8 @@ export class SessionsService {
       titleManagedByProject: _titleManagedByProject,
       titleBeforeProjectManagement: _titleBeforeProjectManagement,
       promptByOrbit: _promptByOrbit,
+      // Read by the claim's order (personWaitingSql), not by clients.
+      openingSenderClient: _openingSenderClient,
       openedBy: _openedBy,
       clientRequestId: _clientRequestId,
       ...publicSession
@@ -6262,6 +6271,8 @@ export class SessionsService {
       titleBeforeProjectManagement: _titleBeforeProjectManagement,
       // Internal, as in `create`: the row says it as `lastUserFromOrbit`, the queue as `authoredByOrbit`.
       promptByOrbit: _promptByOrbit,
+      // Read by the claim's order (personWaitingSql), not by clients.
+      openingSenderClient: _openingSenderClient,
       // Read, never spread: answered as `chatOrigin` below.
       openedBy,
       // Read, never spread: it is the input to the count below, and a client that wants to know
@@ -9381,7 +9392,11 @@ export class SessionsService {
   ): Promise<{ turn: ConversationTurn } | { ended: true } | null> {
     let runnerId: string | null = null;
     let nextTurn: TurnState | null = null;
+    // The owner of an app's opening released here, not yet run: it starts over a full runner's limit, as it would have
+    // at create had it not waited for its translation (startNewSessionOverLimit).
+    let overLimitFor: string | null = null;
     const released = await withTransactionRetry(this.prisma, async (tx) => {
+      overLimitFor = null;
       const locked = await tx.$queryRaw<Array<{ id: string }>>`
         SELECT id FROM "session" WHERE id = ${sessionId}::uuid FOR UPDATE`;
       if (locked.length === 0) return null;
@@ -9407,6 +9422,10 @@ export class SessionsService {
         },
       });
       runnerId = session.assignedRunnerId;
+      if (turn.clientTurnId === SessionsService.initialTurnClientId(sessionId) && session.startedAt == null
+        && session.taskId == null && isAppClient(session.openingSenderClient)) {
+        overLimitFor = session.ownerId;
+      }
       // statusAfterTurnEnqueued on the turn state (plan §2.2 #21): parked or abandoned now waits for a claim.
       const turnBefore = turnStateOf(session);
       nextTurn = turnStateAfterTurnEnqueued(turnBefore);
@@ -9418,6 +9437,7 @@ export class SessionsService {
       return { turn: updated };
     }, loggedRetry(this.logger, 'sessions.releaseHeldTurn', { transaction: { maxWait: 10_000, timeout: 30_000 } }));
     if (!released || 'ended' in released) return released;
+    if (overLimitFor && nextTurn === 'QUEUED') await this.startNewSessionOverLimit(overLimitFor, sessionId);
     if (nextTurn === 'QUEUED') {
       this.queue.notifySessionQueued(runnerId);
       await this.wakeManagedRunner(runnerId, 'turn');
@@ -14297,9 +14317,10 @@ export class SessionsService {
   /**
    * A new conversation a person opens in the app with a message, on a runner, run or batch with no free slot, starts at
    * once over the limit, as if they had pressed Run now on it: they are waiting on its answer. Whatever Run now would
-   * refuse (a free slot, an offline or updating runner, one too old to run over its limit, a held opening) leaves it
-   * queued as before, first in line for the next slot (personWaitingSql). Called before the queue is woken, so the
-   * claim that wake starts already sees the pass.
+   * refuse (a free slot, an offline or updating runner, one too old to run over its limit) leaves it queued as before,
+   * first in line for the next slot (personWaitingSql). An opening held for its translation is refused at create and
+   * asked again when it is released (releaseHeldTurn). Called before the queue is woken, so the claim that wake starts
+   * already sees the pass.
    */
   private async startNewSessionOverLimit(ownerId: string, id: string): Promise<void> {
     try {
