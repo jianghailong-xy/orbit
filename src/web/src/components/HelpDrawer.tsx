@@ -24,6 +24,12 @@ const SERVER_VERSION = __APP_VERSION__;
  * Drawn by each window that has it — the app shell and Settings — from the state `HelpDrawerProvider` keeps.
  */
 export function HelpDrawer() {
+  // Closed, it reads nothing: not even the language preference, which is the account's (GET /users/me) — so a page
+  // that mounts it, such as /enroll, asks the server for nothing more until it opens.
+  return useHelpDrawer().open ? <OpenHelpDrawer /> : null;
+}
+
+function OpenHelpDrawer() {
   const [row, setRow] = useState<HTMLElement | null>(null);
   const attach = useCallback((el: HTMLElement | null) => setRow(el?.parentElement ?? null), []);
   const mode = useSideFit(row, { width: 380, keepMain: 320, dockAt: PANEL_BREAKPOINT.helpDock });
@@ -32,8 +38,7 @@ export function HelpDrawer() {
   const host = top?.host;
   const navigate = useNavigate();
   const { language } = useHelpLanguage();
-  const index = useQuery({ ...helpIndexQuery(language), enabled: help.open });
-  if (!help.open) return null;
+  const index = useQuery(helpIndexQuery(language));
   const leaveTo = (path: string) => {
     help.closeHelp();
     navigate(path);

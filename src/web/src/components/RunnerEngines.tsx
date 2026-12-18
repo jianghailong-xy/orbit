@@ -1063,6 +1063,11 @@ function EngineRow({
             <div className="re-name">{engineNameOf(engine)}</div>
             {meta && <div className="re-meta">{meta}</div>}
             <AccountHealthLine runnerId={runner.id} engine={engine} account={single?.id ?? 'default'} />
+            {/* Under the row's own words, not in .re-act: that column is the row's actions. A runner too old for
+                Antigravity already says what to do, and offers nothing to press. */}
+            {helpError && antigravity?.supported !== false && (
+              <div className="re-meta"><HelpForError object={{ objectKind: 'engine', objectId: `${runner.id}/${engine}` }} error={helpError} /></div>
+            )}
           </div>
         </div>
       )}
@@ -1104,7 +1109,6 @@ function EngineRow({
         <FoldedAccounts runner={runner} engine={loginEngine} health={health} accounts={kept} next={next} usage={usage} now={now} />
       )}
       <div className="re-act">
-        <HelpForError object={{ objectKind: 'engine', objectId: `${runner.id}/${engine}` }} error={helpError} />
         {regionBlocked && (
           <Button
             size="small"
@@ -1643,6 +1647,9 @@ function AccountRow({
             </div>
           </Tooltip>
           <AccountHealthLine runnerId={runner.id} engine={engine} account={account.id} />
+          {helpError && (
+            <div className="re-meta"><HelpForError object={{ objectKind: 'account', objectId: `${runner.id}/${engine}/${account.id}` }} error={helpError} /></div>
+          )}
         </div>
       </div>
       {removing || signOut.pending ? (
@@ -1665,7 +1672,6 @@ function AccountRow({
         <QuotaCell kind={kind} quota={quota} />
       )}
       <div className="re-act">
-        <HelpForError object={{ objectKind: 'account', objectId: `${runner.id}/${engine}/${account.id}` }} error={helpError} />
         {/* An unanswered check is not a sign-out: no button on the row. Sign in stays in More for
             the case the login really is gone. */}
         {kind === 'out' && !regionBlocked && (
