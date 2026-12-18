@@ -9,6 +9,7 @@ import (
 	"os/exec"
 	"os/user"
 	"path/filepath"
+	"runtime"
 	"strings"
 	"testing"
 	"time"
@@ -909,6 +910,9 @@ func TestOpenCodeNeedsMajorFlag(t *testing.T) {
 // upgrade (sh, with the version it reports in $V) does, and a feed that says 2.6.4 is the newest.
 func openCodeMachine(t *testing.T, version, upgrade string) (spec engineSpec, bin, servicePath string) {
 	t.Helper()
+	if runtime.GOOS == "windows" {
+		t.Skip("a fake here is a .cmd, as an npm install's command is, and the runner updates that one with npm (windowsNpmUpdate)")
+	}
 	t.Setenv("ORBIT_HOME", t.TempDir())
 	dir := t.TempDir()
 	v := filepath.Join(dir, "version")
