@@ -549,6 +549,43 @@ describe('a runner’s page, laid out as web.png', () => {
     expect(runs[0].getAttribute('points')).toBe('40.0,35.2 42.0,33.0');
   });
 
+  it('shows Linux I/O pressure on the Disk tile when present and warns amber above 60% full', async () => {
+    const at = new Date(NOW - 10_000).toISOString();
+    const GB = 1024 ** 3;
+    resourcesAnswer = {
+      at,
+      latest: {
+        diskTotalBytes: 926 * GB,
+        diskFreeBytes: 500 * GB,
+        ioPressureFullAvg60: 22.49,
+        ioPressureSomeAvg60: 27.16,
+      },
+      samples: [],
+    };
+    await mount(machine('real wikova', { capabilities: [MACHINE_RESOURCES_CAPABILITY] }));
+    expect(tiles()[2]).toEqual(['disk', 'Disk46%426 of 926 GB used · 500 GB free · I/O pressure 22% full · 27% some']);
+    expect($('[data-resource="disk"]').className).toBe('machine-res-tile');
+
+    act(() => root?.unmount());
+    host?.remove();
+    resourcesAnswer = {
+      at,
+      latest: {
+        diskTotalBytes: 926 * GB,
+        diskFreeBytes: 500 * GB,
+        ioPressureFullAvg60: 68.4,
+        ioPressureSomeAvg60: 81.2,
+      },
+      samples: [],
+    };
+    await mount(machine('real wikova', { capabilities: [MACHINE_RESOURCES_CAPABILITY] }));
+    expect(tiles()[2]).toEqual([
+      'disk',
+      'Disk46%426 of 926 GB used · 500 GB free · I/O pressure 68% full · 81% someDisk is overloaded — new sessions wait until it recovers.',
+    ]);
+    expect($('[data-resource="disk"]').className).toBe('machine-res-tile warn');
+  });
+
   it('an offline machine shows its last reading in grey, and when it came', async () => {
     resourcesAnswer = {
       at: new Date(NOW - 14 * 60_000).toISOString(),

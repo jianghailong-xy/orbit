@@ -817,7 +817,7 @@ import {
   queuedTitle,
   DISK_LOW_START_ANYWAY,
   DISK_LOW_START_ANYWAY_FAILED,
-  isDiskLowHeld,
+  isStartAnywayHeld,
   runnerSlotUsage,
   startingDescription,
   startingLabel,
@@ -6607,8 +6607,8 @@ export function WorkspaceView({
   // The tag says it on each turn of the queued tail the update holds — what is actually waiting
   // (board queued-card-runner-updating ②⑤) — and falls back to that last message only where the
   // tail holds none.
-  // Keep Free's hold, with the press that starts the session on the full disk regardless.
-  const startAnywayAction = selectedId && !selectedTrashed && isDiskLowHeld(selectedSession ?? selected) ? (
+  // Keep Free / disk pressure holds, with the press that starts the session regardless.
+  const startAnywayAction = selectedId && !selectedTrashed && isStartAnywayHeld(selectedSession ?? selected) ? (
     <div className="queued-start-anyway">
       <Button size="small" loading={startAnywayMut.isPending && startAnywayMut.variables === selectedId}
         onClick={() => startAnywayMut.mutate(selectedId)}>
