@@ -31,7 +31,8 @@ final class OrbitAskPreviewTests: XCTestCase {
                      "orbit_provider_delete", "orbit_project_update_integration",
                      "orbit_integration_skip_merge_check",
                      "orbit_runner_delete", "orbit_agent_delete",
-                     "orbit_agent_create", "orbit_agent_update"] {
+                     "orbit_agent_create", "orbit_agent_update",
+                     "orbit_agy_hooks_trust"] {
             XCTAssertEqual(Approvals.rememberRules(toolName: tool, input: json("{}")), [],
                            "\(tool) must not offer Allow & remember")
         }
