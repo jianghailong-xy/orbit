@@ -968,7 +968,7 @@ button.toast--pill:focus-visible {
     animation: none;
   }
 }
-/* Runner availability belongs to the Workspace identity: a tiny disconnect badge overlays the
+/* Runner availability belongs to the Workspace identity: a tiny wifi.slash badge (as on iOS) overlays the
    folder only when that Runner is explicitly offline. Online folders stay visually quiet. */
 .tp-workspace-icon-offline {
   position: absolute;
@@ -984,7 +984,7 @@ button.toast--pill:focus-visible {
   background: var(--bg-raised);
   box-shadow: 0 0 0 1px var(--bg-raised);
   color: var(--text-3);
-  font-size: 9px;
+  font-size: 10px;
 }
 /* A session Keep Free holds for low disk (board docs/mocks/workspace-disk-low-mark, B): the offline badge's corner
    and size, in amber, because only the owner can free the space. */

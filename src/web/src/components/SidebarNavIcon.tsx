@@ -40,6 +40,13 @@ const glyphs = {
   files: (
     <path d="M2.5 6.5a2 2 0 0 1 2-2h4.6l2.2 2.4h8.2a2 2 0 0 1 2 2v9.6a2 2 0 0 1-2 2H4.5a2 2 0 0 1-2-2V6.5ZM2.5 9.5h19" />
   ),
+  // wifi.slash — a Workspace's runner is offline: the folder's corner badge. Drawn at badge size, so heavier.
+  offline: (
+    <g strokeWidth="2.6">
+      <path d="M2.5 9.5a13.5 13.5 0 0 1 19 0M5.8 12.8a9 9 0 0 1 12.4 0M9 16a4.6 4.6 0 0 1 6 0M3.5 3.5l17 17" />
+      <circle cx="12" cy="19.5" r="1.3" fill="currentColor" stroke="none" />
+    </g>
+  ),
 };
 
 export function SidebarNavIcon({ name }: { name: keyof typeof glyphs }) {

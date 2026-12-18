@@ -25,8 +25,8 @@ type Scene = 'project' | 'machines' | 'cloud' | 'you';
 /** The four views the hero's window can show, and the line under each. */
 const SCENES: Array<{ id: Scene; label: string; caption: string }> = [
   { id: 'project', label: 'A project', caption: 'One project, three agents, three machines, one question for you.' },
-  { id: 'machines', label: 'Your machines', caption: 'Every machine you register, the sessions on it, and the command that adds the next one.' },
   { id: 'cloud', label: 'Orbit Cloud', caption: 'A session on your cloud runner asks for a sandbox, runs the tests in it and leaves the report in your drive.' },
+  { id: 'machines', label: 'Your machines', caption: 'Every machine you register, the sessions on it, and the command that adds the next one.' },
   { id: 'you', label: 'What needs you', caption: 'Six sessions open, three of them waiting on you, each saying what it wants.' },
 ];
 
