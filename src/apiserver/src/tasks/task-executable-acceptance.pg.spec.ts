@@ -787,4 +787,34 @@ suite('environment endings leave the task pending and retry only the check', asy
     assert.equal((await db.taskAcceptanceRound.findUniqueOrThrow({ where: { turnId } })).endReason, null);
   });
 
+  await t.test('an environment end of a declaration edited while it ran blocks the task without a retry', async () => {
+    const f = await fixture(db, 'edited-mid-check', { command: 'true', expectedExitCode: 0 }, true);
+    await finishMessage(api, f);
+    const { turnId } = await dequeueAcceptance(api, f);
+    await db.task.update({ where: { id: f.taskId }, data: { acceptanceCommand: 'true && true' } });
+    const result = await api.turnComplete({ id: f.runnerId }, f.sessionId, {
+      turnId, status: RunStatus.SUCCEEDED, acceptanceEndReason: 'killed_memory', shellExitCode: 137,
+    });
+    assert.equal(result.status, RunStatus.AWAITING_INPUT);
+    const where = { taskId: f.taskId };
+    const round = await db.taskAcceptanceRound.findUniqueOrThrow({ where: { turnId } });
+    assert.equal(round.retryAt, null, 'the command a retry would run is no longer the check');
+    assert.equal(round.needsAction, true);
+    assert.equal(await sweep(new Date(Date.now() + 3_600_000)), 0);
+    assert.equal((await db.task.findUniqueOrThrow({ where: { id: f.taskId } })).status, TaskStatus.OPEN);
+    const run = await db.session.findUniqueOrThrow({ where: { id: f.sessionId } });
+    assert.equal(wordOf(run), RunStatus.AWAITING_INPUT);
+    assert.equal(run.error, null);
+    const items = await db.projectOpenItem.findMany({ where: { ...where, state: 'OPEN' } });
+    assert.deepEqual(items.map((item) => item.kind), ['CHECK_UNAVAILABLE']);
+    const comments = await db.taskComment.findMany({ where });
+    assert.equal(comments.length, 1);
+    assert.match(comments[0].body, /The check could not run[\s\S]*Command: true\n/);
+    // "Run check again" runs the declaration as it is now.
+    await db.runner.update({ where: { id: f.runnerId }, data: { lastHeartbeatAt: new Date() } });
+    const rerun = new TaskRerunCheckService(db as never, sessions, silent as never);
+    const receipt = await rerun.rerun(f.ownerId, f.taskId);
+    assert.equal((await db.conversationTurn.findUniqueOrThrow({ where: { id: receipt.turnId } })).content, 'true && true');
+    assert.equal(await db.projectOpenItem.count({ where: { ...where, state: 'OPEN' } }), 0);
+  });
 });

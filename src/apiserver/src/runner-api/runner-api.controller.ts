@@ -8797,16 +8797,30 @@ export class RunnerApiController {
           ? { ...lockedAcceptanceTask, acceptanceCommand: lockedAcceptanceTask.acceptanceCommand,
               acceptanceExpectedExitCode: lockedAcceptanceTask.acceptanceExpectedExitCode }
           : null;
-      if (currentCheck) {
-        await clearUnavailableCheck(tx, currentCheck.id);
+      // An environment end of a declaration edited while it ran is not retried: its command is gone. Nothing else
+      // would queue the current one, so it blocks the task as an exhausted retry does, and "Run check again" runs
+      // the declaration as it is now.
+      const checkTask = currentCheck ?? (
+        taskAcceptanceTurn
+        && environmentEnd
+        && lockedAcceptanceTask != null
+        && awaitsExecutableAcceptance(lockedAcceptanceTask.status)
+        && lockedAcceptanceTask.completionCriterion === 'EXECUTABLE'
+        && lockedAcceptanceTask.acceptanceCommand != null
+        && lockedAcceptanceTask.acceptanceExpectedExitCode != null
+          ? lockedAcceptanceTask
+          : null);
+      if (checkTask) {
+        await clearUnavailableCheck(tx, checkTask.id);
         if (environmentEnd) {
-          checkRetryAt = acceptanceRetryAt(endReason, completedTurn!.clientTurnId, finishedAt);
+          checkRetryAt = currentCheck ? acceptanceRetryAt(endReason, completedTurn!.clientTurnId, finishedAt) : null;
           if (!checkRetryAt) {
             checkNeedsAction = true;
-            const why = await openUnavailableCheck(tx, currentCheck, sessionId, dto.turnId, endReason);
+            const why = await openUnavailableCheck(tx, checkTask, sessionId, dto.turnId, endReason);
+            // The command that could not run and the code it was queued to expect.
             await postExecutableAcceptanceUnavailableComment(
-              tx, currentCheck.id, currentCheck.acceptanceCommand,
-              currentCheck.acceptanceExpectedExitCode, why, true,
+              tx, checkTask.id, completedTurn?.content ?? checkTask.acceptanceCommand!,
+              queuedAcceptanceExpectedExitCode!, why, true,
             );
           }
         }

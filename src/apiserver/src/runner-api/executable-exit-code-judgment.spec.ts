@@ -57,7 +57,7 @@ test('only exits and legacy reports reach comparison, and an environment end nev
   assert.doesNotMatch(handler, /Unknown acceptance end reason/);
   assert.match(handler, /const environmentEnd = endReason != null && endReason !== 'exited'/);
   assert.match(handler, /if \(currentCheck && !environmentEnd && dto\.status === RunStatus\.SUCCEEDED && Number\.isInteger\(dto\.shellExitCode\)\)/);
-  assert.match(handler, /if \(environmentEnd\) \{\s+checkRetryAt = acceptanceRetryAt/);
+  assert.match(handler, /if \(environmentEnd\) \{\s+checkRetryAt = currentCheck \? acceptanceRetryAt/);
   assert.match(handler, /if \(!checkRetryAt\) \{\s+checkNeedsAction = true;\s+const why = await openUnavailableCheck/);
   assert.match(handler, /if \(taskAcceptanceTurn && acceptanceTaskAwaitingResult && !acceptanceTaskChanged && !environmentEnd\)/);
   assert.match(handler, /await recordTaskAcceptanceRound\(tx, \{[^}]*endReason,[^}]*retryAt: checkRetryAt,/);
