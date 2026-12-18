@@ -7,6 +7,7 @@ import (
 	"errors"
 	"fmt"
 	"io"
+	"math"
 	"net"
 	"os"
 	"slices"
@@ -95,14 +96,92 @@ const (
 	maxLoadBytes = 32 << 20
 )
 
-// downRate estimates the stream's rate toward the daemon, from the time it spent bringing data
-// while enough was asked for to keep it busy (loading).
+// downRate estimates the rate of the runner's stream toward the daemon (plan §6.3.7).
+//
+// From messages that carry the runner's send clock (contract v1, amendment 2026-12-18) it counts
+// only the time the link spent carrying them. lag is the least arrival minus send clock of a
+// message too small to take the link measurable time: the two clocks' offset plus the link's fixed
+// delay. A message's send clock plus lag is when it was ready, the earliest the link could have
+// begun to bring it. One ready after the message before it had arrived found the link idle and
+// begins a stretch: the time before it was the runner's own, on its disk or its CPU. A stretch's
+// link time runs from its first message's ready time to its last arrival, so a daemon slow to read
+// what arrived makes the link look slower, never faster. Stretches of under stretchBytes say more
+// of scheduling than of the link and are left out, so a runner slow to produce its replies leaves
+// the rate where the last busy stretches put it.
+//
+// From messages without it (an older runner, or before the runner knows the daemon reads it), the
+// time the stream spent bringing data while enough was asked for to keep it busy (loading) counts.
 type downRate struct {
-	bps   float64
+	bps float64
+
+	// Without the send clock.
 	bytes int
 	busy  time.Duration
 	last  time.Time
+
+	// With it: durations since origin, on the daemon's clock.
+	timed      bool // this stream's messages carry the send clock
+	known      bool // lag has been measured
+	origin     time.Time
+	lag        time.Duration
+	lagAt      time.Duration // when lag last leaked
+	prev       time.Duration // the previous message's arrival
+	start      time.Duration // the stretch's first ready time
+	run        int           // the stretch's bytes
+	sumB, sumT float64       // finished stretches' bytes and seconds, decayed by link time
 }
+
+const (
+	// A message of up to lagBytes takes the link a negligible time, even at 1 MB/s.
+	lagBytes     = 512
+	stretchBytes = 128 << 10
+	// The weight of a stretch halves with each rateHalfLife of link time after it.
+	rateHalfLife = 2 * time.Second
+	// lag rises by this much per second, for runner and daemon clocks that drift apart by up to
+	// 50 ppm; any small message on an idle link brings it back down.
+	lagLeak = 50e-6
+)
+
+// observeSent takes a message of n bytes stamped with the runner's send clock that arrived now.
+func (r *downRate) observeSent(now time.Time, sent int64, n int) {
+	if !r.timed {
+		*r = downRate{bps: r.bps, timed: true, origin: now}
+	}
+	a := now.Sub(r.origin)
+	gap := a - time.Duration(sent)
+	r.lag += time.Duration(float64(a-r.lagAt) * lagLeak)
+	r.lagAt = a
+	if n <= lagBytes && (!r.known || gap < r.lag) {
+		r.lag, r.known = gap, true
+	}
+	if !r.known {
+		r.prev = a
+		return
+	}
+	if ready := time.Duration(sent) + r.lag; ready >= r.prev {
+		r.endStretch()
+		r.start, r.run = ready, 0
+	}
+	r.run += n
+	r.prev = a
+	if t := (a - r.start).Seconds(); r.run >= stretchBytes && t > 0 {
+		r.bps = (r.sumB + float64(r.run)) / (r.sumT + t) // the stretch so far, beside the finished ones
+	}
+}
+
+func (r *downRate) endStretch() {
+	t := (r.prev - r.start).Seconds()
+	if r.run < stretchBytes || t <= 0 {
+		return
+	}
+	f := math.Exp2(-t / rateHalfLife.Seconds())
+	r.sumB = r.sumB*f + float64(r.run)
+	r.sumT = r.sumT*f + t
+	r.bps = r.sumB / r.sumT
+}
+
+// untimed starts the send clock's measure again on a new stream, whose path and delay may differ.
+func (r *downRate) untimed() { r.timed = false }
 
 func (r *downRate) observe(now time.Time, n int, busy bool) {
 	if busy && !r.last.IsZero() {
@@ -379,6 +458,7 @@ func (d *mountDaemon) attach(c net.Conn, epoch uint64) *mountStream {
 	}
 	st := &mountStream{Conn: c, done: make(chan struct{})}
 	d.stream, d.epoch, d.lost, d.lastHeard = st, epoch, time.Time{}, d.now()
+	d.down.untimed()
 	d.confirmed = time.Time{}
 	var ids []uint64
 	for id := range d.reqs {
@@ -622,6 +702,7 @@ func (d *mountDaemon) interrupt(k *fuseCall) {
 func (d *mountDaemon) reader(st *mountStream) {
 	for {
 		b, err := readMountWire(st.Conn)
+		arrived := time.Now() // before the lock: what the daemon does meanwhile is not the link's time
 		var m *mountMessage
 		if err == nil {
 			m, err = decodeMountMessage(b)
@@ -644,7 +725,12 @@ func (d *mountDaemon) reader(st *mountStream) {
 		d.lastHeard = d.now()
 		d.heardSincePing = true
 		d.stats.bytesDown += uint64(len(b))
-		d.down.observe(time.Now(), len(b), d.loading())
+		switch {
+		case m.Flags&flagSent != 0:
+			d.down.observeSent(arrived, m.Sent, len(b))
+		case !d.down.timed:
+			d.down.observe(arrived, len(b), d.loading())
+		}
 		if err := d.receive(st, m); err != nil {
 			d.endLocked(3, err.Error())
 		}

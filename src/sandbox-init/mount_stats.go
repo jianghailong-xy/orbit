@@ -158,6 +158,7 @@ type mountStatsJSON struct {
 	HandleHits       uint64                `json:"handleHits"`
 	WritesKept       uint64                `json:"writesKept"`
 	DownRateBps      int64                 `json:"downRateBps"`
+	DownRateTimed    bool                  `json:"downRateTimed"` // measured by the runner's send clock
 	BulkRequests     uint64                `json:"bulkRequests"`
 	BulkNames        uint64                `json:"bulkNames"`
 	BulkAhead        uint64                `json:"bulkAhead"`
@@ -183,7 +184,7 @@ func (d *mountDaemon) statsJSON() mountStatsJSON {
 		Fuse: map[string]fuseTiming{}, Runner: map[string]rpcTiming{},
 		PongCount: s.pings, PongLapses: s.pingLapses, PongNs: int64(s.pingTime), PongMaxNs: int64(s.pingMax), PongHist: s.pingHist,
 		CacheHits: s.cacheHits, CacheMisses: s.cacheMisses, ReadsNotKept: s.notKept, ReadsDropped: s.dropped,
-		HandleHits: s.handleHits, WritesKept: s.writesKept, DownRateBps: int64(d.down.bps),
+		HandleHits: s.handleHits, WritesKept: s.writesKept, DownRateBps: int64(d.down.bps), DownRateTimed: d.down.timed,
 		BulkRequests: s.bulkRequests, BulkNames: s.bulkNames, BulkAhead: s.bulkAhead, BulkJoins: s.bulkJoins, BulkEarly: s.bulkEarly,
 		BytesUp: s.bytesUp, BytesDown: s.bytesDown,
 		JournalOps: len(d.journal), JournalBytes: d.journalBytes, Folds: s.folds, PutsDropped: s.putsDropped, Batches: s.batches}
