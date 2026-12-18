@@ -6,7 +6,6 @@ import remarkGfm from 'remark-gfm';
 import { ArrowUpOutlined, CheckOutlined, CloseOutlined, EditOutlined, ExportOutlined, FileTextOutlined, GithubOutlined, LeftOutlined, RightOutlined } from '@ant-design/icons';
 import type { HelpAskPage } from '@orbit/shared';
 import Markdown from '../Markdown';
-import { useHelpDrawer } from '../../lib/helpDrawer';
 import { forThisPage, routeLabel } from '../../lib/help/drawerArticles';
 import { askAnswerId, useHelpVote } from '../../lib/help/helpFeedback';
 import { useHelpLanguage } from '../../lib/help/helpLanguage';
@@ -40,34 +39,28 @@ import { useToast } from '../../lib/toast';
 import './HelpAsk.css';
 
 /**
- * The help drawer's Ask tab (docs/mocks/help-center board 02 ①–②): a new question — suggested questions from the page
- * and its errors, the page attached as a chip, Read-only — or the conversation the drawer is on. The server answers on
- * its own DeepSeek key; the person only asks. `query` is a question handed over from the Articles tab's search,
- * `article` the article its Ask instead was pressed on.
+ * The Ask conversation UI (docs/mocks/help-center board 02; the guide's panel, docs/mocks/guide-in-ask 04 ④): a new
+ * question — suggested questions from the page and its errors, the page attached as a chip — or the conversation
+ * being read. The server answers on its own DeepSeek key; the person only asks. `query` is a question handed over
+ * from a Help center search, `article` the article "Ask the guide about this" was pressed on.
  */
-export function HelpAskPane({ query, article }: { query: string | null; article: string | null }) {
-  const help = useHelpDrawer();
-  if (help.askSession) {
-    return (
-      <AskConversation
-        askId={help.askSession}
-        onBack={() => help.setAskSession(null)}
-        onOpenArticle={(slug) => help.openHelp({ slug })}
-      />
-    );
-  }
-  return <NewAsk query={query} article={article} onAsked={help.setAskSession} />;
-}
-
-/** A new question: the suggestions and the composer. */
-function NewAsk({
+export function NewAsk({
   query,
   article,
   onAsked,
+  placeholder = 'Ask a question',
+  note = 'Read-only',
+  hero,
 }: {
   query: string | null;
   article: string | null;
   onAsked: (askId: string) => void;
+  /** The composer's placeholder ("Ask the guide" in the guide's panel). */
+  placeholder?: string;
+  /** The line beside send ("Reads only · asks before changing" in the guide's panel). */
+  note?: string;
+  /** The greeting over the suggestions; the help center's own when not given. */
+  hero?: ReactNode;
 }) {
   const { pathname } = useLocation();
   const errors = useVisibleHelpErrors();
@@ -115,9 +108,13 @@ function NewAsk({
     <div className="help-ask-pane" data-help-pane="ask" {...handedOver}>
       <div className="help-ask-scroll">
         <div className="help-ask-hero">
-          <span className="help-ask-mark" aria-hidden />
-          <h3>Ask about Orbit</h3>
-          <p>Answers come from the help articles and what Orbit can see on your account. Nothing is changed unless you press a button.</p>
+          {hero ?? (
+            <>
+              <span className="help-ask-mark" aria-hidden />
+              <h3>Ask about Orbit</h3>
+              <p>Answers come from the help articles and what Orbit can see on your account. Nothing is changed unless you press a button.</p>
+            </>
+          )}
         </div>
         <div className="help-ask-suggestions" role="group" aria-label="Suggested questions">
           {questions.map((q) => (
@@ -128,7 +125,8 @@ function NewAsk({
         </div>
       </div>
       <AskComposer
-        placeholder="Ask a question"
+        placeholder={placeholder}
+        note={note}
         initial={query ?? ''}
         disabled={false}
         sending={sending}
@@ -139,9 +137,10 @@ function NewAsk({
   );
 }
 
-/** The composer: the page chip, the question, Read-only, and send. Enter sends; Shift+Enter is a new line. */
+/** The composer: the page chip, the question, the read-only note, and send. Enter sends; Shift+Enter is a new line. */
 function AskComposer({
   placeholder,
+  note = 'Read-only',
   initial = '',
   disabled,
   sending,
@@ -150,6 +149,8 @@ function AskComposer({
   inputRef,
 }: {
   placeholder: string;
+  /** The line beside send: "Read-only", or the guide's "Reads only · asks before changing". */
+  note?: string;
   initial?: string;
   disabled: boolean;
   sending: boolean;
@@ -192,7 +193,7 @@ function AskComposer({
         onKeyDown={onKey}
       />
       <div className="help-ask-composer-foot">
-        <span className="help-ask-readonly">Read-only</span>
+        <span className="help-ask-readonly">{note}</span>
         <button type="button" className="help-ask-send" aria-label="Send" disabled={!text.trim() || disabled || sending} onClick={send}>
           <ArrowUpOutlined />
         </button>
@@ -210,10 +211,13 @@ export function AskConversation({
   askId,
   onBack,
   onOpenArticle,
+  composerNote = 'Read-only',
 }: {
   askId: string;
   onBack?: () => void;
   onOpenArticle: (slug: string, path: string) => void;
+  /** The line beside send in the follow-up composer; the guide's panel passes its own. */
+  composerNote?: string;
 }) {
   const conversation = useQuery(helpAskQuery(askId));
   const qc = useQueryClient();
@@ -273,7 +277,7 @@ export function AskConversation({
         {conversation.isError && <div className="help-ask-error">{(conversation.error as Error).message || 'This question could not be read.'}</div>}
         <div ref={bottom} />
       </div>
-      <AskComposer placeholder="Ask a follow-up" disabled={working || !data} sending={sending} chip={null} onSend={followUp} inputRef={composer} />
+      <AskComposer placeholder="Ask a follow-up" note={composerNote} disabled={working || !data} sending={sending} chip={null} onSend={followUp} inputRef={composer} />
     </div>
   );
 }

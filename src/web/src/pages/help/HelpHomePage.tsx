@@ -6,7 +6,7 @@ import { HELP_CATEGORIES, type HelpMatch, type HelpSearchHit } from '@orbit/shar
 import { getStartedSteps, type GetStartedAccount } from '../../lib/help/getStarted';
 import { useHelpLanguage } from '../../lib/help/helpLanguage';
 import { helpArticlePath, helpIndexQuery, helpSearchQuery } from '../../lib/help/helpQueries';
-import { openHelpDrawer } from '../../lib/help/openHelpDrawer';
+import { openGuide } from '../../lib/guide/openGuide';
 import { useHelpAccount } from '../../lib/help/useHelpAccount';
 import { useDocumentTitle } from './useDocumentTitle';
 
@@ -44,12 +44,12 @@ export function HelpHomePage() {
     <div className="help-column">
       <section className="help-hero">
         <h1>How can we help?</h1>
-        <p className="help-sub">Search the guides{signedIn ? ', or ask an agent that has read them' : ''}.</p>
+        <p className="help-sub">Search the guides{signedIn ? ', or ask the guide — it has read them' : ''}.</p>
         <div className="help-search-row">
           <SearchBox query={query} onQuery={setQuery} />
           {signedIn && (
-            <button type="button" className="help-ask" onClick={() => openHelpDrawer({ tab: 'ask', query: query.trim() || null })}>
-              ✦ Ask
+            <button type="button" className="help-ask" onClick={() => openGuide({ query: query.trim() || null })}>
+              ✦ Ask the guide
             </button>
           )}
         </div>
@@ -162,9 +162,9 @@ function SearchResults({ query, signedIn }: { query: string; signedIn: boolean }
           </Link>
         ))}
         {signedIn && (
-          <button type="button" className="help-result help-result--ask" onClick={() => openHelpDrawer({ tab: 'ask', query })}>
-            <span className="help-result-title">Ask “{query}”</span>
-            <span className="help-result-snippet">Get an answer from an agent that reads these articles.</span>
+          <button type="button" className="help-result help-result--ask" onClick={() => openGuide({ query })}>
+            <span className="help-result-title">Ask the guide “{query}”</span>
+            <span className="help-result-snippet">It reads the articles and your account, and answers.</span>
           </button>
         )}
       </div>

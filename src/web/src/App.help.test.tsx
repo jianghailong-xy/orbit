@@ -9,6 +9,7 @@ import { App } from './App';
 import { BootGate } from './components/BootGate';
 import { ThemeProvider } from './lib/theme';
 import { HELP_DRAWER_EVENT } from './lib/help/openHelpDrawer';
+import { GUIDE_EVENT } from './lib/guide/openGuide';
 
 /**
  * The help center at /help and /help/:category/:slug (docs/mocks/help-center board 01 §3–4), mounted as main.tsx
@@ -340,6 +341,24 @@ describe('an article page', () => {
     expect(addressBar()).toBe('/help/machines-and-engines/machine-offline');
   });
 
+  it('signed in, an article ends with Ask the guide about this, which opens the guide holding it (board 04 ④ ④)', async () => {
+    signIn();
+    await visit('/help/machines-and-engines/machine-offline');
+    const ask = container.querySelector<HTMLButtonElement>('.help-ask-guide')!;
+    expect(ask.textContent).toContain('Still not sure what to do?');
+    await act(async () => ask.querySelector<HTMLButtonElement>('.help-ask-guide-button')!.click());
+    await settle();
+    const panel = container.querySelector<HTMLElement>('aside.guide-panel')!;
+    expect(panel.getAttribute('aria-label')).toBe('Guide');
+    expect(panel.querySelector('[data-help-pane="ask"]')?.getAttribute('data-help-article')).toBe('machine-offline');
+    expect(panel.querySelector('[data-help-ask-chip]')!.textContent).toContain('Article: A machine shows Offline');
+  });
+
+  it('signed out, an article does not offer the guide', async () => {
+    await visit('/help/machines-and-engines/machine-offline');
+    expect(container.querySelector('.help-ask-guide')).toBeNull();
+  });
+
   it('says so for an article that does not exist', async () => {
     await visit('/help/wiki/nothing-here');
     expect(container.querySelector('h1')?.textContent).toBe("This article doesn't exist");
@@ -466,47 +485,49 @@ describe('the /help home', () => {
     expect(container.querySelector('.help-get-started'), 'still hidden after a reload').toBeNull();
   });
 
-  it("Ask opens the help drawer's Ask tab", async () => {
+  it("Ask the guide opens the guide", async () => {
     signIn();
     const opened: unknown[] = [];
     const listen = (event: Event) => opened.push((event as CustomEvent).detail);
-    window.addEventListener(HELP_DRAWER_EVENT, listen);
+    window.addEventListener(GUIDE_EVENT, listen);
     try {
       await visit('/help');
       await act(async () => (container.querySelector('.help-ask') as HTMLButtonElement).click());
-      expect(opened).toEqual([{ tab: 'ask', query: null }]);
+      expect(opened).toEqual([{ query: null }]);
     } finally {
-      window.removeEventListener(HELP_DRAWER_EVENT, listen);
+      window.removeEventListener(GUIDE_EVENT, listen);
     }
   });
 
-  it('signed in, Ask opens the help drawer docked beside the page on its Ask tab, and Esc closes it', async () => {
+  it('signed in, Ask the guide opens the guide’s panel docked beside the page, and Esc closes it', async () => {
     signIn();
     await visit('/help');
-    const drawer = () => container.querySelector('aside.help-drawer[aria-label="Help"]');
-    expect(drawer(), 'closed until asked').toBeNull();
+    const guide = () => container.querySelector('aside.guide-panel[aria-label="Guide"]');
+    expect(guide(), 'closed until asked').toBeNull();
 
     await act(async () => (container.querySelector('.help-ask') as HTMLButtonElement).click());
     // Docked: the shell's last child, a sibling of the page's main area, not an overlay.
     const shell = container.querySelector('.help-shell')!;
-    expect(drawer()).not.toBeNull();
-    expect(shell.lastElementChild).toBe(drawer());
-    expect(drawer()!.previousElementSibling?.classList.contains('help-main')).toBe(true);
-    expect(drawer()!.querySelector('[data-help-pane]')?.getAttribute('data-help-pane')).toBe('ask');
+    expect(guide()).not.toBeNull();
+    expect(shell.lastElementChild).toBe(guide());
+    expect(guide()!.previousElementSibling?.classList.contains('help-main')).toBe(true);
+    expect(guide()!.querySelector('[data-help-pane]')?.getAttribute('data-help-pane')).toBe('ask');
 
     await act(async () => {
       document.dispatchEvent(new KeyboardEvent('keydown', { key: 'Escape', bubbles: true }));
     });
-    expect(drawer(), 'closed by Esc').toBeNull();
+    expect(guide(), 'closed by Esc').toBeNull();
   });
 
-  it('signed out, renders with no drawer, and the drawer event opens none', async () => {
+  it('signed out, renders with no drawer, and neither event opens one', async () => {
     await visit('/help');
     expect(container.querySelector('.help-shell')!.lastElementChild?.classList.contains('help-main')).toBe(true);
     await act(async () => {
-      window.dispatchEvent(new CustomEvent(HELP_DRAWER_EVENT, { detail: { tab: 'ask' } }));
+      window.dispatchEvent(new CustomEvent(HELP_DRAWER_EVENT, { detail: { slug: 'machine-offline' } }));
+      window.dispatchEvent(new CustomEvent(GUIDE_EVENT, { detail: { query: 'offline' } }));
     });
     expect(container.querySelector('.help-drawer')).toBeNull();
+    expect(container.querySelector('.guide-panel')).toBeNull();
   });
 
   it('lists the categories and More in its nav, the open category listing its articles', async () => {

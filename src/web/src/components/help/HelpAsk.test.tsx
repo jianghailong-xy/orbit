@@ -6,13 +6,16 @@ import { MemoryRouter, Route, Routes, useLocation } from 'react-router-dom';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import type { HelpAskConversation, HelpAskMessage, HelpAskStuck, HelpArticleMeta, HelpIndex } from '@orbit/shared';
 import { HelpDrawerProvider, useHelpDrawer } from '../../lib/helpDrawer';
+import { GuideProvider, useGuide, type GuideAt } from '../../lib/guide';
 import { HELP_ERROR_ATTR } from '../../lib/help/drawerArticles';
 import { HelpDrawer } from '../HelpDrawer';
+import { GuidePanel } from '../GuidePanel';
 
 /**
- * The help drawer's Ask tab (docs/mocks/help-center board 02 ①–②): suggested questions from the page and its errors,
- * the page chip, Read-only, asking; and an answer with its [n] chips, sources, link buttons and Did this answer it?.
- * The server answers on its own DeepSeek key; here the real drawer runs over a stand-in server.
+ * The guide's Ask (docs/mocks/guide-in-ask board 04 ④; help-center board 02 ①–②): suggested questions from the page
+ * and its errors, the page chip, "Reads only · asks before changing", asking; and an answer with its [n] chips,
+ * sources, link buttons and Did this answer it?. The server answers on its own DeepSeek key; here the real panel runs
+ * over a stand-in server.
  */
 
 const meta = (slug: string, over: Partial<HelpArticleMeta> = {}): HelpArticleMeta => ({
@@ -136,15 +139,15 @@ async function settle(): Promise<void> {
 function Where() {
   const location = useLocation();
   const help = useHelpDrawer();
-  return <div data-testid="where" data-path={location.pathname} data-tab={help.tab} data-slug={help.slug ?? ''} />;
+  return <div data-testid="where" data-path={location.pathname} data-slug={help.slug ?? ''} />;
 }
 
-function Opener({ at }: { at: Parameters<ReturnType<typeof useHelpDrawer>['openHelp']>[0] }) {
-  const help = useHelpDrawer();
-  return !help.open ? <button type="button" data-testid="open" onClick={() => help.openHelp(at)} /> : null;
+function Opener({ at }: { at?: GuideAt }) {
+  const guide = useGuide();
+  return !guide.open ? <button type="button" data-testid="open" onClick={() => guide.openGuide(at)} /> : null;
 }
 
-async function mount(path: string, at: Parameters<ReturnType<typeof useHelpDrawer>['openHelp']>[0] = { tab: 'ask' }, errorCard = false) {
+async function mount(path: string, at?: GuideAt, errorCard = false) {
   container = document.createElement('div');
   document.body.appendChild(container);
   root = createRoot(container);
@@ -154,12 +157,15 @@ async function mount(path: string, at: Parameters<ReturnType<typeof useHelpDrawe
       <QueryClientProvider client={client}>
         <MemoryRouter initialEntries={[path]}>
           <HelpDrawerProvider>
-            <Routes>
-              <Route path="*" element={errorCard ? <div {...{ [HELP_ERROR_ATTR]: 'runner.offline' }}>build-box is offline</div> : <main />} />
-            </Routes>
-            <Where />
-            <Opener at={at} />
-            <HelpDrawer />
+            <GuideProvider>
+              <Routes>
+                <Route path="*" element={errorCard ? <div {...{ [HELP_ERROR_ATTR]: 'runner.offline' }}>build-box is offline</div> : <main />} />
+              </Routes>
+              <Where />
+              <Opener at={at} />
+              <HelpDrawer />
+              <GuidePanel />
+            </GuideProvider>
           </HelpDrawerProvider>
         </MemoryRouter>
       </QueryClientProvider>,
@@ -179,15 +185,15 @@ const button = (name: string) =>
   [...container.querySelectorAll<HTMLButtonElement>('button')].find((b) => b.textContent?.trim() === name || b.getAttribute('aria-label') === name);
 
 describe('a new question (board 02 ①)', () => {
-  it('suggestions from the page and its errors, the page chip, Read-only, and asking: no machine to pick', async () => {
-    await mount('/settings/machines', { tab: 'ask' }, true);
+  it('suggestions from the page and its errors, the page chip, read-only until approved, and asking: no machine to pick', async () => {
+    await mount('/settings/machines', undefined, true);
     expect(pane().querySelector('.help-ask-runs-on')).toBeNull();
     const suggestions = [...pane().querySelectorAll('.help-ask-suggestion')].map((b) => b.textContent);
     expect(suggestions).toHaveLength(3);
     expect(suggestions[0]).toBe('Why is build-box offline?');
     expect(suggestions).toContain('How do I add a second machine?');
     expect(pane().querySelector('[data-help-ask-chip]')!.textContent).toContain('Settings → Machines');
-    expect(pane().querySelector('.help-ask-readonly')!.textContent).toBe('Read-only');
+    expect(pane().querySelector('.help-ask-readonly')!.textContent).toBe('Reads only · asks before changing');
 
     ask([said('user', 'Why is build-box offline?')], 'working');
     await click(pane().querySelectorAll<HTMLElement>('.help-ask-suggestion')[0]);
@@ -209,16 +215,15 @@ describe('a new question (board 02 ①)', () => {
     expect((posts[0].body as { page: unknown }).page).toBeNull();
   });
 
-  it('takes a query handed over from the Articles tab, and an article as its chip', async () => {
-    await mount('/', { tab: 'ask', query: 'pool account' });
+  it('takes a query handed over from a search, and an article as its chip', async () => {
+    await mount('/', { query: 'pool account' });
     expect(pane().querySelector('textarea')!.value).toBe('pool account');
     await act(async () => root!.unmount());
     root = null;
     container.remove();
 
-    await mount('/', { slug: 'a-machine-shows-offline' });
-    await click(button('Ask instead')!);
-    // Ask instead keeps the article the reader was on: it rides as the chip.
+    // "Ask the guide about this" on an article hands the article over: it rides as the chip.
+    await mount('/', { article: 'a-machine-shows-offline' });
     expect(container.querySelector('[data-help-ask-chip]')!.textContent).toContain('Article: A machine shows Offline');
     await click(pane().querySelectorAll<HTMLElement>('.help-ask-suggestion')[0]);
     expect((posts[0].body as { page: unknown }).page).toEqual({
@@ -244,7 +249,7 @@ describe('an answer (board 02 ②)', () => {
         '[2] [Keep a machine awake for long tasks](orbit:/help/machines-and-engines/keep-a-machine-awake)',
       ].join('\n')),
     ]);
-    await mount('/', { tab: 'ask', askSession: 's-ask' });
+    await mount('/', { askSession: 's-ask' });
     expect(pane().querySelector('.help-ask-question')!.textContent).toBe('Why is build-box offline?');
     expect(pane().querySelector('.help-ask-meta')).toBeNull();
     const chips = [...pane().querySelectorAll<HTMLElement>('.help-ask-answer-body .help-ask-cite')];
@@ -266,14 +271,14 @@ describe('an answer (board 02 ②)', () => {
     expect(votes).toEqual([{ kind: 'answer', id: 's-ask:0', helpful: true }, { kind: 'answer', id: 's-ask:0', helpful: false }]);
     expect(pane().querySelector('[data-help-still-stuck]')).not.toBeNull();
 
+    // A citation opens its article in the Help center, over the panel (board 04 ④ ③).
     await click([...pane().querySelectorAll<HTMLElement>('.help-ask-answer-body .help-ask-cite')][2]);
-    expect(where().tab).toBe('articles');
     expect(where().slug).toBe('keep-a-machine-awake');
   });
 
   it('a link button goes where it points, inside Orbit', async () => {
     ask([said('user', 'Where are paused sessions?'), said('assistant', 'They are under [Paused sessions](orbit:/sessions).')]);
-    await mount('/', { tab: 'ask', askSession: 's-ask' });
+    await mount('/', { askSession: 's-ask' });
     expect(pane().querySelector('.help-ask-answer-body')!.textContent).toBe('They are under Paused sessions.');
     await click(pane().querySelector<HTMLElement>('.help-ask-button')!);
     expect(where().path).toBe('/sessions');
@@ -281,7 +286,7 @@ describe('an answer (board 02 ②)', () => {
 
   it('while the server answers: Looking…, and no follow-up until it has', async () => {
     ask([said('user', 'Why is build-box offline?')], 'working');
-    await mount('/', { tab: 'ask', askSession: 's-ask' });
+    await mount('/', { askSession: 's-ask' });
     expect(pane().querySelector('.help-ask-working')!.textContent).toBe('Looking…');
     expect(pane().querySelector<HTMLTextAreaElement>('textarea[aria-label="Ask a follow-up"]')).not.toBeNull();
     expect(button('Send')!.disabled).toBe(true);
@@ -290,7 +295,7 @@ describe('an answer (board 02 ②)', () => {
 
   it('an answer that did not come says why, and the question can be asked again', async () => {
     ask([said('user', 'Why is build-box offline?'), said('assistant', '', 'DeepSeek answered 503. Ask again in a moment.')], 'failed');
-    await mount('/', { tab: 'ask', askSession: 's-ask' });
+    await mount('/', { askSession: 's-ask' });
     expect(pane().querySelector('.help-ask-error')!.textContent).toBe('DeepSeek answered 503. Ask again in a moment.');
     expect(button('Yes')).toBeUndefined();
     const box = pane().querySelector<HTMLTextAreaElement>('textarea[aria-label="Ask a follow-up"]')!;
@@ -318,7 +323,7 @@ describe('Still stuck (board 02 ② right frame, side note 5)', () => {
 
   async function answeredNo() {
     ask(ANSWERED);
-    await mount('/', { tab: 'ask', askSession: 's-ask' });
+    await mount('/', { askSession: 's-ask' });
     expect(stuckCard()).toBeNull();
     await click(button('No')!);
     expect(stuckCard()).not.toBeNull();

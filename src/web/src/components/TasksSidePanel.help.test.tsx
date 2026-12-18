@@ -6,12 +6,16 @@ import { MemoryRouter, useLocation } from 'react-router-dom';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import { TasksSidePanel } from './TasksSidePanel';
 import { HelpDrawer } from './HelpDrawer';
+import { GuidePanel } from './GuidePanel';
 import { HELP_DRAWER_EVENT, HelpDrawerProvider } from '../lib/helpDrawer';
+import { GuideProvider } from '../lib/guide';
+import { GUIDE_EVENT } from '../lib/guide/openGuide';
 
 /**
  * The ways into help on the web (board docs/mocks/help-center/01-web.png ⓪): the account menu's Help center row (the
  * full /help) and the ? key, which is a character while typing; Esc closes the drawer. The sidebar's foot holds the
- * account button alone. The drawer's frame (①): Help, Articles | Ask, ↗ to /help, and close.
+ * account button and the guide's ✦ entrance (board docs/mocks/guide-in-ask/04 B), which opens the guide's own panel
+ * and stays on the collapsed rail. The drawer's frame (①): Help, articles only — the Ask tab is the guide's now.
  */
 
 vi.mock('../api', async (importOriginal) => ({
@@ -38,6 +42,7 @@ function serve(role: 'ADMIN' | 'MEMBER') {
     if (path === '/sessions/counts') return [];
     if (path === '/users/me') return { id: 'me', name: 'Me', email: 'me@example.com', role, avatarUpdatedAt: null };
     if (path === '/wiki/spaces') return [];
+    if (path === '/help') return { categories: [], articles: [] };
     throw new Error(`unstubbed ${path}`);
   }) as never);
 }
@@ -61,11 +66,14 @@ async function visit(path: string): Promise<void> {
       <MemoryRouter initialEntries={[path]}>
         <QueryClientProvider client={client}>
           <HelpDrawerProvider>
-            <TasksSidePanel />
-            <input aria-label="A field" />
-            <textarea aria-label="A text area" />
-            <div aria-label="An editor" contentEditable suppressContentEditableWarning />
-            <HelpDrawer />
+            <GuideProvider>
+              <TasksSidePanel />
+              <input aria-label="A field" />
+              <textarea aria-label="A text area" />
+              <div aria-label="An editor" contentEditable suppressContentEditableWarning />
+              <HelpDrawer />
+              <GuidePanel />
+            </GuideProvider>
           </HelpDrawerProvider>
           <RouterProbe />
         </QueryClientProvider>
@@ -76,6 +84,8 @@ async function visit(path: string): Promise<void> {
 }
 
 const drawer = () => document.querySelector<HTMLElement>('aside.help-drawer');
+const guide = () => document.querySelector<HTMLElement>('aside.guide-panel');
+const guideButton = () => container!.querySelector<HTMLButtonElement>('.tp-user .tp-guide');
 
 async function press(node: HTMLElement): Promise<void> {
   await act(async () => node.click());
@@ -104,6 +114,7 @@ const menuRows = () =>
 
 beforeEach(() => {
   (globalThis as { IS_REACT_ACT_ENVIRONMENT?: boolean }).IS_REACT_ACT_ENVIRONMENT = true;
+  localStorage.clear();
   vi.stubGlobal('ResizeObserver', class { observe() {} unobserve() {} disconnect() {} });
   vi.stubGlobal('matchMedia', (query: string) => ({
     matches: false,
@@ -131,26 +142,50 @@ afterEach(async () => {
 });
 
 describe('the sidebar foot', () => {
-  it('holds the account button and no ? button', async () => {
+  it('holds the account button and the guide’s ✦ entrance', async () => {
     serve('MEMBER');
     await visit('/projects');
     const foot = container!.querySelector('.tp-user')!;
-    expect([...foot.children].map((child) => child.className.split(' ')[0])).toEqual(['tp-user-trigger']);
+    expect([...foot.children].map((child) => child.className.split(' ')[0])).toEqual(['tp-user-trigger', 'tp-guide']);
+  });
+});
+
+describe('the guide’s ✦ entrance (board guide-in-ask 04 B)', () => {
+  it('opens the guide’s panel and closes it again', async () => {
+    serve('MEMBER');
+    await visit('/projects');
+    expect(guide()).toBeNull();
+    await press(guideButton()!);
+    expect(guide()).toBeTruthy();
+    expect(guide()!.querySelector('.guide-panel-title')!.textContent).toBe('✦Guide');
+    expect(guideButton()!.getAttribute('aria-pressed')).toBe('true');
+
+    await press(guideButton()!);
+    expect(guide()).toBeNull();
+  });
+
+  it('is there on the collapsed rail, and opens the panel from it', async () => {
+    localStorage.setItem('orbit:sidebar-collapsed', '1');
+    serve('MEMBER');
+    await visit('/projects');
+    expect(container!.querySelector('.app-nav')!.className).toContain('collapsed');
+    expect(guideButton()).toBeTruthy();
+    await press(guideButton()!);
+    expect(guide()).toBeTruthy();
   });
 });
 
 describe('the help drawer', () => {
-  it('opens the drawer frame: Help, Articles | Ask, open in /help and close', async () => {
+  it('opens the drawer frame: Help, articles only (the Ask tab is the guide’s now), open in /help and close', async () => {
     serve('MEMBER');
     await visit('/projects');
     await key(QUESTION);
     const frame = drawer()!;
     expect(frame.querySelector('.help-drawer-title')?.textContent).toBe('Help');
-    expect([...frame.querySelectorAll('[role="radio"]')].map((tab) => tab.textContent)).toEqual(['Articles', 'Ask']);
+    expect(frame.querySelectorAll('[role="radio"]')).toHaveLength(0);
+    expect(frame.textContent).not.toContain('Ask');
+    expect(frame.querySelector('[data-help-pane="ask"]')).toBeNull();
     expect(frame.querySelector('[data-help-pane="articles"]')).toBeTruthy();
-
-    await press(frame.querySelectorAll<HTMLElement>('[role="radio"]')[1]!);
-    expect(drawer()!.querySelector('[data-help-pane="ask"]')).toBeTruthy();
 
     await press(drawer()!.querySelector<HTMLElement>('[aria-label="Open in help center"]')!);
     expect(pathname).toBe('/help');
@@ -161,7 +196,7 @@ describe('the help drawer', () => {
     expect(drawer()).toBeNull();
   });
 
-  it('opens at an article or a tab when asked by the window event others send', async () => {
+  it('opens at an article when asked by the window event others send; a question goes to the guide', async () => {
     serve('MEMBER');
     await visit('/projects');
     await act(async () => {
@@ -169,9 +204,10 @@ describe('the help drawer', () => {
     });
     expect(drawer()!.querySelector('[data-help-pane="article"]')?.getAttribute('data-help-slug')).toBe('machine-offline');
     await act(async () => {
-      window.dispatchEvent(new CustomEvent(HELP_DRAWER_EVENT, { detail: { tab: 'ask', query: 'offline' } }));
+      window.dispatchEvent(new CustomEvent(GUIDE_EVENT, { detail: { query: 'offline' } }));
     });
-    expect(drawer()!.querySelector('[data-help-pane="ask"]')?.getAttribute('data-help-query')).toBe('offline');
+    expect(drawer()).toBeNull();
+    expect(guide()!.querySelector('[data-help-pane="ask"]')?.getAttribute('data-help-query')).toBe('offline');
   });
 });
 

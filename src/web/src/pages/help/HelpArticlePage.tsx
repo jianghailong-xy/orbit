@@ -7,6 +7,7 @@ import { articleMeta, forPlatform, tableOfContents } from '../../lib/help/helpCo
 import { useHelpVote } from '../../lib/help/helpFeedback';
 import { useHelpLanguage } from '../../lib/help/helpLanguage';
 import { helpArticlePath, helpArticleQuery } from '../../lib/help/helpQueries';
+import { openGuide } from '../../lib/guide/openGuide';
 import { useHelpAccount } from '../../lib/help/useHelpAccount';
 import { useDocumentTitle } from './useDocumentTitle';
 
@@ -20,7 +21,7 @@ export function HelpArticlePage() {
   const { category = '', slug = '' } = useParams();
   const { language } = useHelpLanguage();
   const article = useQuery(helpArticleQuery(slug, language));
-  const { links } = useHelpAccount();
+  const { signedIn, links } = useHelpAccount();
   const { vote, choose } = useHelpVote('article', slug);
   useDocumentTitle(article.data?.title);
   if (article.isPending) {
@@ -64,6 +65,15 @@ export function HelpArticlePage() {
             No
           </button>
         </div>
+        {signedIn && (
+          /* Every article ends by handing the reader to the guide, which opens holding the article (board 04 ④ ④). */
+          <div className="help-ask-guide">
+            <span>Still not sure what to do?</span>
+            <button type="button" className="help-ask-guide-button" onClick={() => openGuide({ article: a.slug })}>
+              ✦ Ask the guide about this
+            </button>
+          </div>
+        )}
       </article>
       {toc.length > 0 && (
         <aside className="help-toc" aria-label="On this page">

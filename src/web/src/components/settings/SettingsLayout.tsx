@@ -88,6 +88,7 @@ import {
 import { ControlPlaneProvider } from '../../lib/useControlPlane';
 import { ImpersonationBanner } from '../ImpersonationBanner';
 import { HelpDrawer } from '../HelpDrawer';
+import { GuidePanel } from '../GuidePanel';
 
 import type { Runner } from '../TasksSidePanel';
 import { SettingChangedLine, SettingChangedLineSlot } from './SettingChangedLine';
@@ -205,6 +206,7 @@ export function SettingsLayout() {
           </main>
         )}
         <HelpDrawer />
+        <GuidePanel />
       </div>
     </ControlPlaneProvider>
   );
