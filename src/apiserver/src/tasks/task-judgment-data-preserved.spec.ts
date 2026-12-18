@@ -4039,7 +4039,18 @@ test('the ledger stays append-only, and every later migration is accounted for',
       // 2312 widens `wiki_repo_op_kind_chk` (0530) to admit the `grep` kind, wiki research's content search. Catalog-only:
       // DROP IF EXISTS + ADD NOT VALID + VALIDATE, no row written, and no `task`, preserved relation, trigger, function,
       // or DONE fence is named.
-      '2312_wiki_repo_op_grep'],
+      '2312_wiki_repo_op_grep',
+      // 2313 adds the nullable `session.opening_sender_client` column (which client a person opened the conversation
+      // from), with no default, backfill, constraint, trigger or index. `session` is not a preserved relation, and no
+      // `task`, ledger table, trigger, function or DONE fence is named.
+      '2313_session_opening_sender_client',
+      // 2314 builds the partial index `conversation_turn_person_pending_idx` concurrently, for the claim's person-first
+      // order. Index only: no row is written, and no `task`, preserved relation, trigger, function or DONE fence is named.
+      '2314_conversation_turn_person_pending_idx',
+      // 2315 creates `agy_hook_trust` (an owner's approval of one `.agents/hooks.json` on one runner) with its unique
+      // index and a foreign key to `runner`. A new table with no trigger; no `task`, preserved relation, trigger,
+      // function or DONE fence is named.
+      '2315_agy_hook_trust'],
 
     'a later migration exists; re-read it before trusting the assertions above');
   // Stated rather than described: 0230's fence differs from 0228's by exactly one added lane.

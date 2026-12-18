@@ -1275,12 +1275,12 @@ export const TRANSACTION_UNITS: readonly TransactionUnit[] = [
   {
     at: 'sessions/sessions.service.ts#decideApproval',
     shape: 'TX_RETRIED',
-    locks: "The approval row: one UPDATE by id and session predicated on status PENDING, so of two decisions only the first applies; then, only when that UPDATE took the row and the decision came from a Feishu card, one INSERT into activity (type feishu.approval.decided, credential_kind FEISHU), or, when it came from a terminal, one (type terminal.approval.decided, credential_kind TERMINAL); activity has no foreign key and no trigger. approval has no trigger.",
+    locks: "The approval row: one UPDATE by id and session predicated on status PENDING, so of two decisions only the first applies; then, only when that UPDATE took the row and the decision came from a Feishu card, one INSERT into activity (type feishu.approval.decided, credential_kind FEISHU), or, when it came from a terminal, one (type terminal.approval.decided, credential_kind TERMINAL); activity has no foreign key and no trigger. approval has no trigger. An allow of an Antigravity hooks trust card (orbit_agy_hooks_trust) that took the row then upserts one agy_hook_trust row by (owner_id, runner_id, path) (recordAgyHookTrust, migration 2315), its foreign key taking the runner row FOR KEY SHARE; agy_hook_trust has no trigger.",
     identity: "The approval, its session and the decision (behavior, message, answers, remember rules, the credential with a Feishu card's open_id and message_id or a terminal's machine name), all fixed before the closure.",
     isolation: '',
     attempts: 4,
-    replay: "A re-run decides against what committed: if a concurrent decision landed first, the UPDATE takes no row and no activity row is written. A decision whose event is handled again, or a click on a stale card, finds the row decided and writes nothing.",
-    effects: "None inside. After commit, the standing grant of an allow that carried remember rules (rememberForWorkspace) and the APPROVAL_RESOLVED publish, both only when the decision landed.",
+    replay: "A re-run decides against what committed: if a concurrent decision landed first, the UPDATE takes no row and no activity row is written. A decision whose event is handled again, or a click on a stale card, finds the row decided and writes nothing. The trust upsert follows the same UPDATE, so it is written once, with the decision that took the row, from the card's stored input.",
+    effects: "None inside. Before the transaction, a hooks trust card's Use Bypass changes the session's mode through updateConfig, which is idempotent. After commit, the standing grant of an allow that carried remember rules (rememberForWorkspace) and the APPROVAL_RESOLVED publish, both only when the decision landed.",
     answer: 'Typed 503 from the global boundary; the person, or the Feishu inbox, asks again, and the decision either landed or did not.',
   },
   // A session guest's invitation (docs/session-guests-design.md §7) and its one email (migration 0618, D7 = A).
@@ -4874,6 +4874,7 @@ export const TRANSACTION_PARTICIPANTS: readonly TransactionParticipant[] = [
   { at: 'drive/drive.service.ts#deleteTrashLeaves', under: 'drive.deleteGroup and drive.emptyTrash, under the per-account lock: select and lock up to DRIVE_TRASH_BATCH leaf entries in scope, folders first. Recheck for children on a fresh snapshot, then delete the leaves, cascading their versions, chunk rows, commit answers, stagings and share links. Read affected entry and version group ids from the deletion snapshot and call deleteEmptyGroups.' },
   { at: 'drive/drive.service.ts#deleteTrashVersions', under: 'drive.deleteGroup and drive.emptyTrash, under the per-account lock: select and lock up to DRIVE_TRASH_BATCH replaced versions in scope and delete them, cascading their chunk rows and share links, then call deleteEmptyGroups.' },
   { at: 'drive/drive.service.ts#deleteEmptyGroups', under: 'drive.restoreVersion, drive.restoreGroup, drive.restoreItem, drive.deleteGroup, drive.deleteVersion, deleteTrashLeaves and deleteTrashVersions: a drive_trash_group DELETE of the named groups nothing is in, and an UPDATE of the counts of the rest' },
+  { at: 'sessions/agy-hook-trust.ts#recordAgyHookTrust', under: "sessions/sessions.service.ts#decideApproval, after its UPDATE took a PENDING orbit_agy_hooks_trust card to ALLOWED: one agy_hook_trust upsert by (owner_id, runner_id, path) carrying the card's SHA-256 and pinned programs (migration 2315), its foreign key taking the runner row FOR KEY SHARE; no trigger" },
 ];
 
 /** The recurring shapes an autocommit write takes. */

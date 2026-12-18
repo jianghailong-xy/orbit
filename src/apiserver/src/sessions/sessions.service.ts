@@ -1,6 +1,7 @@
 import { readSessionCoordinatorHandoffs } from '../projects/coordinator-handoff';
 import { CLEARED_RUN_FAILURE } from '../runner-api/run-failure-columns';
-import type { BackgroundJobStopResponse, BackgroundJobTailResponse, GuestQueuedMessage, HelpAskMarker, SessionPermissionModeChangePage, SubagentRunStatus, SubagentRunUpdateResponse, SubagentRunView, SubagentSlotWait, WorkflowRunView } from '@orbit/shared';
+import type {
+  AgyHooksTrustCardInput, BackgroundJobStopResponse, BackgroundJobTailResponse, GuestQueuedMessage, HelpAskMarker, SessionPermissionModeChangePage, SubagentRunStatus, SubagentRunUpdateResponse, SubagentRunView, SubagentSlotWait, WorkflowRunView } from '@orbit/shared';
 import { BG_JOB_STOPPED_BY_OWNER, BG_JOB_TAIL_MAX_BYTES, BG_OUTPUT_TAIL_V1, BG_OWNER_STOP_V1, newFolderPath } from '@orbit/shared';
 import { RunnerHints } from '../realtime/runner-hints';
 import { boundTailLines } from './background-job-tail';
@@ -248,6 +249,7 @@ import {
 import { cursorDefaultPermissionMode } from '../common/permission-semantics';
 import { PatRefusal, refuseOwnerFieldsToToken } from '../auth/pat-scope.decorator';
 import type { AuthCredential } from '../common/current-user.decorator';
+import { AGY_HOOKS_TRUST_TOOL_NAME, AGY_HOOKS_USE_BYPASS_MESSAGE, recordAgyHookTrust } from './agy-hook-trust';
 import { orchestrationEnabled } from '../common/orchestration-switch';
 import { isStopping } from '../common/graceful-stop';
 import { backgroundJobCardRules, normalizePermissionRules } from '../common/permission-rules';
@@ -11952,6 +11954,28 @@ export class SessionsService {
       where: { id: approvalId, sessionId: id },
       select: { toolName: true, input: true, translation: true, status: true, backgroundJobId: true },
     });
+    // A hooks trust card (agy-hook-trust.ts). Its yes writes the approval of that file for the account, so it is the
+    // owner's own press in Orbit and nothing else: not a Feishu click, and never with "always allow". Its "Use
+    // Bypass for this session" is a no that also changes the session's mode, and belongs to no other card.
+    const trustCard = answering?.toolName === AGY_HOOKS_TRUST_TOOL_NAME
+      ? (answering.input as unknown as AgyHooksTrustCardInput)
+      : null;
+    if (dto.useBypass != null && typeof dto.useBypass !== 'boolean') {
+      throw new BadRequestException('useBypass must be a boolean');
+    }
+    const useBypass = dto.useBypass === true;
+    if (useBypass && (!trustCard || dto.behavior !== 'deny')) {
+      throw new BadRequestException('useBypass goes only with "deny" on a hooks trust card (orbit_agy_hooks_trust)');
+    }
+    if (trustCard && dto.behavior === 'allow') {
+      if (feishu) throw new BadRequestException('trusting a hooks.json is answered in Orbit, where the card lists what it runs');
+      if (dto.rememberRules !== undefined) throw new BadRequestException('a hooks trust card has no "always allow"');
+    }
+    // Before the decision, so a mode change that is refused leaves the card asking. The runner holds the message
+    // until the reload this queues reaches it.
+    if (useBypass && answering?.status === 'PENDING') {
+      await this.updateConfig(ownerId, id, { permissionMode: 'bypassPermissions' }, credential);
+    }
     // CHECK_ONLY scheduled approvals remember only the complete command, computed here. Older clients'
     // prefixes express intent but never become the stored grant. Other approvals keep the client's rules.
     const checkOnlyRules = dto.behavior === 'allow' && !!dto.rememberRules?.length && !!answering
@@ -11993,7 +12017,8 @@ export class SessionsService {
         ...(answering && holdsWorkspaceWriteValues(answering.toolName)
           ? { input: withoutEnvValues(answering.input) as Prisma.InputJsonValue }
           : {}),
-        message: english.message ?? null,
+        ...(trustCard && useBypass ? { input: { ...trustCard, useBypass: true } as unknown as Prisma.InputJsonValue } : {}),
+        message: english.message ?? (useBypass ? AGY_HOOKS_USE_BYPASS_MESSAGE : null),
         answers: english.answers ? (english.answers as Prisma.InputJsonValue) : Prisma.DbNull,
         // Literal scheduled grants are matched here on every request. Never send them back as
         // engine patterns: wildcard characters in the approved command must remain literal.
@@ -12009,6 +12034,10 @@ export class SessionsService {
         decidedAt: new Date(),
       },
     });
+      // The approval itself, written with the yes that landed and by no other (agy-hook-trust.ts).
+      if (trustCard && status === 'ALLOWED' && landed.count > 0) {
+        await recordAgyHookTrust(db, ownerId, approvalId, trustCard);
+      }
       if (feishu && landed.count > 0) {
         await db.activity.create({
           data: {

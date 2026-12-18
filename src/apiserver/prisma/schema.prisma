@@ -1258,6 +1258,8 @@ model Runner {
   accountHealth     AccountHealth[]
   // The directory syncs into Drive this runner runs (migration 1560).
   driveSyncs     DriveSync[]
+  // The owner's approvals of a checkout's own .agents/hooks.json on this machine (migration 2315).
+  agyHookTrusts  AgyHookTrust[]
 
   @@index([ownerId])
   /// The tenancy fence `project_codebase` hangs off: naming BOTH the runner and the owner in one
@@ -2165,6 +2167,29 @@ model WorkspacePermissionRule {
   @@unique([workspaceId, toolName, ruleContent])
   @@index([workspaceId])
   @@map("workspace_permission_rule")
+}
+
+/// The account owner's approval of a checkout's own `.agents/hooks.json` for Antigravity sessions on one runner
+/// (migration 2315, sessions/agy-hook-trust.ts): the file at `path` — its real path on that machine — with this
+/// SHA-256, and the SHA-256 of each program its hooks run. Written only by the owner's "Review and trust" on an
+/// `orbit_agy_hooks_trust` card, and sent to the runner with each Antigravity claim: the runner keeps none of it,
+/// since a command a session runs unasked could write one there. One row per file; approving it again replaces the row.
+model AgyHookTrust {
+  id          String   @id @default(uuid(7)) @db.Uuid
+  /// No FK, like Approval.decidedById: the rows go with their runner, which goes with its owner.
+  ownerId     String   @map("owner_id") @db.Uuid
+  runnerId    String   @map("runner_id") @db.Uuid
+  runner      Runner   @relation(fields: [runnerId], references: [id], onDelete: Cascade)
+  path        String
+  sha256      String
+  /// [{ path, sha256 }]: what the hooks run, as the runner resolved it when the card was asked.
+  executables Json
+  /// The card the owner answered (no FK: its session may be deleted long before the trust is).
+  approvalId  String?  @map("approval_id") @db.Uuid
+  createdAt   DateTime @default(now()) @map("created_at")
+
+  @@unique([ownerId, runnerId, path])
+  @@map("agy_hook_trust")
 }
 
 // A first-class interactive chat session (Route B): a long-lived conversation

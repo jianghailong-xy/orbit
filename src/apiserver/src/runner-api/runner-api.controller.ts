@@ -9,7 +9,8 @@ import { acceptedFinalizeBranch, codelessClaimFields } from '../sessions/codeles
 import { readReleasedLostRuns } from '../sessions/lost-runner-run';
 import { AccountHealthService, makeTrialDue } from '../providers/account-health.service';
 import { runFailureColumns } from './run-failure-columns';
-import { acceptsBetaUpdates, BG_OWNER_STOP_V1, BROWSER_CLEAR_V1, BROWSER_OPEN_V1, type BackgroundJobStopCommand, CONDITION_PROBE_CAPABILITY, readMergeRecovery, mergeRecoveryReady, RUNNER_BURST_UNBOUNDED, RUNNER_RESTART_INTERRUPT_REASON, RUNNER_UPDATE_INTERRUPT_REASON, type MergeRecovery, SESSION_MERGE_PULL_REQUEST_CAPABILITY, PUSH_AS_ME_CAPABILITY, SESSION_ATTACH_V1, SESSION_RELEASED_V1 } from '@orbit/shared';
+import {
+  type AgyHooksTrustCardInput, acceptsBetaUpdates, BG_OWNER_STOP_V1, BROWSER_CLEAR_V1, BROWSER_OPEN_V1, type BackgroundJobStopCommand, CONDITION_PROBE_CAPABILITY, readMergeRecovery, mergeRecoveryReady, RUNNER_BURST_UNBOUNDED, RUNNER_RESTART_INTERRUPT_REASON, RUNNER_UPDATE_INTERRUPT_REASON, type MergeRecovery, SESSION_MERGE_PULL_REQUEST_CAPABILITY, PUSH_AS_ME_CAPABILITY, SESSION_ATTACH_V1, SESSION_RELEASED_V1 } from '@orbit/shared';
 import { recordSessionMergePullRequest, storedBypassedRules } from '../projects/pull-request-landing';
 import { OWNER_SECRET_CAPABILITY, OwnerSecretsService } from '../owner-requests/owner-secrets.service';
 import { ConditionsService } from '../conditions/conditions.service';
@@ -639,6 +640,10 @@ import { storedBrowserState } from '../managed-runners/browser-state';
 import { deleteRunnerWithWorkspaces } from '../runners/runner-deletion';
 import { DELETE_APPROVAL_TOOL_NAMES, deleteCardInput } from './runner-delete-approval';
 import { BROWSER_CLEAR_APPROVAL_TOOL_NAME, browserClearCardInput } from './runner-browser-clear-approval';
+import {
+  AGY_HOOKS_ALREADY_TRUSTED_MESSAGE, AGY_HOOKS_TRUST_TOOL_NAME, agyHooksAlreadyTrusted, agyHooksTrustCardInput,
+  agyHookTrustAnswer,
+} from '../sessions/agy-hook-trust';
 import { sanitizeMachineWrite, sanitizeWorkspaceWrite } from './runner-agents.controller';
 import { workspaceWriteCardInput } from './runner-workspace-approval';
 import { turnOutcomeOf } from './turn-outcome';
@@ -7278,6 +7283,17 @@ export class RunnerApiController {
       ? conditionRunApproval(conditionRun.commands, stripNul(dto.toolName), dto.input, stripNul(dto.backgroundJobId ?? ''))
       : null;
     const refused = levelRefused || conditionAnswer?.status === 'DENIED';
+    // A hooks trust card (sessions/agy-hook-trust.ts) says what this server read out of the file the runner sent, and
+    // is not a question at all when the owner has already approved exactly that file and its programs on this runner:
+    // a session claimed before they did, or reclaimed since, asks and is answered from the table. A SubAgent's agy
+    // keeps refusing hooks, so its run cannot file one.
+    if (stripNul(dto.toolName) === AGY_HOOKS_TRUST_TOOL_NAME && stripNul(dto.subagentRunId ?? '').trim() !== '') {
+      throw new BadRequestException('a SubAgent cannot ask to trust a hooks.json: its agy refuses checkout hooks');
+    }
+    const trustCard = existing ? null
+      : await agyHooksTrustCardInput(this.prisma, { ownerId: session.ownerId, runnerId: runner.id }, stripNul(dto.toolName), stripNul(dto.input));
+    const alreadyTrusted = trustCard !== null && !refused && !conditionRun
+      && await agyHooksAlreadyTrusted(this.prisma, session.ownerId, trustCard);
     const projectCard = stripNul(dto.toolName) === PROJECT_CREATE_APPROVAL_TOOL_NAME;
     const projectInput = projectCard ? stripNul(dto.input) as Record<string, unknown> | null : null;
     const context = projectCard
@@ -7316,7 +7332,9 @@ export class RunnerApiController {
     // The same shape for a coordinator's task creates in its own project when nobody has started it
     // (the start card reviews them) or once it has started (the coordinator decides them): none of
     // them is a question on its own (`unstarted-project-create.ts`).
-    const allowedMessage = replayMessage ?? (conditionAnswer?.status === 'ALLOWED'
+    const allowedMessage = replayMessage ?? (alreadyTrusted
+      ? AGY_HOOKS_ALREADY_TRUSTED_MESSAGE
+      : conditionAnswer?.status === 'ALLOWED'
       ? conditionAnswer.message
       : autoAllowed
       ? AUTO_ALLOWED_MESSAGE
@@ -7355,7 +7373,7 @@ export class RunnerApiController {
       // 22P05, and the runner retries a 5xx forever. An approval that cannot be written is an
       // agent that waits for a card nobody can ever be shown.
       toolName: stripNul(dto.toolName),
-      input: await this.cardInput(session.ownerId, stripNul(dto.toolName),
+      input: trustCard ? trustCard as unknown as Prisma.InputJsonValue : await this.cardInput(session.ownerId, stripNul(dto.toolName),
         checkOnly ? { ...(dto.input as object), orbitScheduleCheckOnly: true } : dto.input, { runnerId: runner.id, sessionId },
         dto.acceptsStartAfterCreate === true, context && {
           mode: projectInput?.newCoordinator === true ? 'new' : 'bind',
@@ -7585,6 +7603,8 @@ export class RunnerApiController {
     if (dto.toolName === BROWSER_CLEAR_APPROVAL_TOOL_NAME) return false;
     // The same for a workspace write: each one is its own question, about values no rule has read.
     if (WORKSPACE_WRITE_APPROVAL_TOOL_NAMES.has(dto.toolName)) return false;
+    // And trusting a hooks.json: only the owner's own press on that card writes the approval (agy-hook-trust.ts).
+    if (dto.toolName === AGY_HOOKS_TRUST_TOOL_NAME) return false;
     // A card that names only a server may be about any of its tools, and a rule cannot have been
     // given for a tool nobody named.
     if (reachesPastOneMcpTool(dto.toolName)) return false;
@@ -7619,7 +7639,7 @@ export class RunnerApiController {
     @CurrentRunnerLink() link?: RunnerLinkContext,
   ): Promise<ApprovalDecisionResponse> {
     const card = await this.prisma.approval.findFirst({ where: { id: approvalId, sessionId }, select: { subagentRunId: true } });
-    await this.assertSessionOrSubagentTarget(sessionId, runner, card?.subagentRunId ?? undefined);
+    const session = await this.assertSessionOrSubagentTarget(sessionId, runner, card?.subagentRunId ?? undefined);
     const deadline = Date.now() + (link ? 0 : APPROVAL_LONG_POLL_MS);
     for (;;) {
       const a = await this.prisma.approval.findFirst({
@@ -7647,6 +7667,13 @@ export class RunnerApiController {
             : {}),
           // Only when the owner chose it, so every other answer reads exactly as it did before.
           ...(a.startAfterCreate ? { startAfterCreate: true } : {}),
+          // A hooks trust card (agy-hook-trust.ts): the yes carries the row that covers it, read from the table, and
+          // the no says when it was "Use Bypass for this session".
+          ...(a.toolName === AGY_HOOKS_TRUST_TOOL_NAME
+            ? a.status === 'ALLOWED'
+              ? await agyHookTrustAnswer(this.prisma, session.ownerId, a.input as unknown as AgyHooksTrustCardInput)
+              : (a.input as { useBypass?: unknown } | null)?.useBypass === true ? { useBypass: true } : {}
+            : {}),
         };
       }
       // A stopping apiserver answers at once, as when the window elapses: the reader asks again, of another apiserver.
