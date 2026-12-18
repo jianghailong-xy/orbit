@@ -1,3 +1,4 @@
+import { HelpForError } from './help/HelpLearnMore';
 import {
   ApartmentOutlined,
   ApiOutlined,
@@ -532,8 +533,11 @@ export type AntigravityRepair = 'needsKey' | 'updateRunner' | 'notInstalled';
 export function DshRepairCard({ repair, help, seq }: { repair: DshRepair; help: AuthErrorHelp; seq?: number }) {
   const machine = help.runnerName || 'this runner';
   const keyProblem = repair === 'needsKey' || repair === 'invalidKey';
+  const helpError = repair === 'invalidKey' ? 'provider.key-invalid'
+    : repair === 'updateRunner' ? 'runner.outdated' : repair === 'notInstalled' ? 'engine.not-installed' : undefined;
   return (
-    <div className="chat-authfix" data-seq={seq} data-dsh-repair={repair}>
+    <div className="chat-authfix" data-seq={seq} data-dsh-repair={repair} data-help-error={helpError}>
+      <HelpForError error={helpError} />
       <div className="chat-authfix-head">
         <WarningFilled className="chat-authfix-icon" />
         <div className="chat-authfix-title">
@@ -593,8 +597,11 @@ export function AntigravityRepairCard({ repair, help, seq }: {
   seq?: number;
 }) {
   const machine = help.runnerName || 'this runner';
+  const helpError = repair === 'updateRunner' ? 'runner.outdated'
+    : repair === 'notInstalled' ? 'engine.not-installed' : 'engine.signed-out';
   return (
-    <div className="chat-authfix" data-seq={seq}>
+    <div className="chat-authfix" data-seq={seq} data-help-error={helpError}>
+      <HelpForError error={helpError} />
       <div className="chat-authfix-head">
         <WarningFilled className="chat-authfix-icon" />
         <div className="chat-authfix-title">
@@ -3505,8 +3512,10 @@ function AuthErrorCard({ message, seq, settled }: { message: string; seq?: numbe
   if (help && (provider === 'antigravity' || (help.runtime === 'antigravity' && antigravityRepair(message) === 'needsKey'))) {
     return <AntigravityRepairCard repair="needsKey" help={help} seq={seq} />;
   }
+  const helpError = local ? 'engine.signed-out' : provider ? 'provider.key-invalid' : undefined;
   return (
-    <div className="chat-authfix" data-seq={seq}>
+    <div className="chat-authfix" data-seq={seq} data-help-error={helpError}>
+      <HelpForError error={helpError} />
       <div className="chat-authfix-head">
         <WarningFilled className="chat-authfix-icon" />
         <div className="chat-authfix-title">{title}</div>
@@ -3815,7 +3824,8 @@ function AutoRetryCard({
   const onNextModel = !quota && !dropped && !unreachable ? (help?.retryOnNextModel ?? null) : null;
 
   return (
-    <div className="chat-quota" data-seq={seq} data-needs-you={needsYou}>
+    <div className="chat-quota" data-seq={seq} data-needs-you={needsYou} data-help-error={quota ? 'account.quota-exhausted' : undefined}>
+      {quota && <HelpForError error="account.quota-exhausted" />}
       <div className="chat-quota-head">
         {needsYou ? (
           <WarningFilled className="chat-quota-icon" />

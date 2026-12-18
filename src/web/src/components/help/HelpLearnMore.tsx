@@ -1,3 +1,4 @@
+import { ERROR_ARTICLE } from '../../lib/help/drawerArticles';
 import { useHelpDrawer } from '../../lib/helpDrawer';
 
 /**
@@ -11,4 +12,8 @@ export function HelpLearnMore({ slug }: { slug: string }) {
       Learn more →
     </button>
   );
+}
+
+export function HelpForError({ error }: { error?: keyof typeof ERROR_ARTICLE }) {
+  return error ? <HelpLearnMore slug={ERROR_ARTICLE[error]} /> : null;
 }

@@ -1,3 +1,4 @@
+import { HelpForError } from './help/HelpLearnMore';
 import { Fragment, useEffect, useRef, useState, type JSX, type MouseEvent } from 'react';
 import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query';
 import {
@@ -1125,6 +1126,9 @@ export function CandidateReceiptCard({
       <div>{ownerBrief}</div>
     </div>
   ) : null;
+  const helpError = candidate.state === 'CONFLICT' ? 'landing.conflict'
+    : candidate.state !== 'FAILED' ? undefined
+    : hasShellFailure || hasAgentFailure ? 'landing.checks-failed' : 'landing.error';
   const stateClass = isLanded ? 'is-landed' : isAwaiting ? 'is-awaiting' : isFailed ? 'is-failed' : '';
   const headingTitle = isLanded
     ? COPY.LANDED_INTO(branch, taskCount)
@@ -1305,11 +1309,13 @@ export function CandidateReceiptCard({
         className={`candidate-receipt-card is-compact-card ${cardClass}`.trim()}
         data-candidate-id={candidate.id}
         data-candidate-state={candidate.state}
+        data-help-error={helpError}
         data-review-mode={mode ?? undefined}
         data-owner-item-id={(mode !== null ? mode !== 'coordinator' : isAwaiting) ? candidate.id : undefined}
         data-collapsed="true"
         onClick={openFromCard}
       >
+        <HelpForError error={helpError} />
         <div className="candidate-receipt-head">
           <div>
             <div className="candidate-receipt-title">
@@ -1571,6 +1577,7 @@ export function CandidateReceiptCard({
     <section
       className={`candidate-receipt-card ${stateClass}`.trim()}
       data-candidate-id={candidate.id}
+      data-help-error={helpError}
       data-candidate-state={candidate.state}
       data-owner-item-id={isAwaiting ? candidate.id : undefined}
       data-collapsed="false"
@@ -1588,6 +1595,7 @@ export function CandidateReceiptCard({
               <span aria-hidden="true">◆</span>
             )}
             <span>{headingTitle}</span>
+            <HelpForError error={helpError} />
           </div>
           <div className="candidate-receipt-meta">
             {[
