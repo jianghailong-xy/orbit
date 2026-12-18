@@ -208,6 +208,28 @@ class PiEngineTest {
         assertTrue(source.contains("export const SESSION_PI_STEER_V1 = '${ProviderTransport.SESSION_PI_STEER_V1}';"))
     }
 
+    // Pi's own config with no credential (web `piEngine.test.ts`, iOS `PiEngineTests`): its row says so and fixes on Pi's
+    // page, the pick lands on a key instead, and Pi's page says the same.
+    @Test fun piOwnConfigWithNoKeyIsListedWithTheReasonAndLandsOnAKey() {
+        val keyless = """{"engine":"pi","installed":true,"auth":"unknown","piNoKey":true}"""
+        val runner = obj("""{"id":"r-pi","name":"pi-box","online":true,"status":"ONLINE","capabilities":["provider:pi"],"engines":[$keyless]}""")
+        val deepseekKey = obj(
+            """{"slug":"deepseek","label":"DeepSeek","runtime":"claude","presetSlug":"deepseek",
+            "defaultModel":"deepseek-flash","engines":["claude","opencode","dsh","pi"],"enabled":true,
+            "models":[{"value":"deepseek-flash","label":"DeepSeek V4.1 Flash"}]}"""
+        )
+        val pi = ComposerCatalog(runner, listOf(deepseekKey)).engines().single { it.engine == ProviderEngines.PI }
+        val own = pi.providers.first()
+        assertEquals(EngineCopy.PI_NO_KEY, own.unavailable)
+        assertEquals(ProviderEngines.PI, own.fixEngine)
+        assertNull(pi.providers.single { it.id == "deepseek" }.unavailable)
+        assertEquals("deepseek", pi.landing?.id)
+        assertNull(pi.unavailable)
+
+        val health = RunnerPage.engines(runner).single { it.text("engine") == ProviderEngines.PI }
+        assertEquals(RunnerCopy.NO_PROVIDER_KEY to "muted", RunnerPage.engineStatus(health, runner))
+    }
+
     // 6. Android composer, runner page, workspace effort, account health, and subagent UI integration
     @Test fun composerRunnerAndWorkspaceSupportPiEngine() {
         val claude = """{"engine":"claude","installed":true,"auth":"yes"}"""

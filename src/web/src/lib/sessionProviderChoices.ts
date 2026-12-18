@@ -337,6 +337,14 @@ const openCodeMissing = (engineHealth?: RunnerEngineHealth[] | null): boolean =>
 const piMissing = (engineHealth?: RunnerEngineHealth[] | null): boolean =>
   !!engineHealth && engineHealth.find((e) => e.engine === AgentProvider.PI)?.installed !== true;
 
+/** The runner says its own Pi configuration holds no credential (`piNoKey`): Pi would refuse every
+ *  prompt of a session on it, so the row is fixed by connecting a key Pi runs on instead. */
+const piNoKey = (engineHealth?: RunnerEngineHealth[] | null): boolean =>
+  engineHealth?.find((e) => e.engine === AgentProvider.PI)?.piNoKey === true;
+
+/** Where "Pi's own config — No API key" is fixed: connecting an API key, which Pi then runs on. */
+export const PI_CONNECT_KEY_HREF = '/settings/providers/new';
+
 /** What an account's sign-in is called in the menu: the one account the runner reports by its own
  *  name, else Default — the account dispatch resolves a session on the sign-in to. */
 const signInLabel = (health?: RunnerEngineHealth): string =>
@@ -532,7 +540,11 @@ function piOwnChoice(sources: ChoiceSources): ProviderChoice {
       sources.configured,
       sources.runtimeDefaultModels,
     ),
-    ...(piMissing(sources.engineHealth) ? { unavailable: 'Not installed', fixEngine: AgentProvider.PI } : {}),
+    ...(piMissing(sources.engineHealth)
+      ? { unavailable: 'Not installed', fixEngine: AgentProvider.PI }
+      : piNoKey(sources.engineHealth)
+        ? { unavailable: 'No API key', fixHref: PI_CONNECT_KEY_HREF }
+        : {}),
   };
 }
 

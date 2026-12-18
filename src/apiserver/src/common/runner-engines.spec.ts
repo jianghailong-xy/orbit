@@ -444,6 +444,22 @@ test("OpenCode's no-key answer is carried for OpenCode alone, and never beside a
   }
 });
 
+test("Pi's no-key answer is carried for Pi alone, and never beside a yes", () => {
+  assert.deepEqual(
+    sanitizeRunnerEngines([
+      { engine: 'pi', installed: true, auth: 'unknown', piNoKey: true },
+      { engine: 'opencode', installed: true, auth: 'unknown', piNoKey: true },
+    ]),
+    [
+      { engine: 'opencode', installed: true, auth: 'unknown' },
+      { engine: 'pi', installed: true, auth: 'unknown', piNoKey: true },
+    ],
+  );
+  for (const [auth, piNoKey] of [['yes', true], ['unknown', 'true'], ['unknown', 1], ['unknown', false]] as const) {
+    assert.equal('piNoKey' in sanitizeRunnerEngines([{ engine: 'pi', installed: true, auth, piNoKey }])![0], false);
+  }
+});
+
 test("Kimi's site is carried for Kimi alone, and only as one of its two", () => {
   assert.deepEqual(
     sanitizeRunnerEngines([
