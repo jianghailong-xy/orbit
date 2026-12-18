@@ -671,6 +671,12 @@ import { recordRunnerResources, sanitizeRunnerResources } from '../runners/runne
 import { ownBackgroundJobSessionIds, ownQueuedSubagentRunIds, sanitizeBackgroundJobSessionIds, sanitizeQueuedSubagentRunIds, sanitizeSubagentSlots } from '../runners/runner-background-holders';
 import { executingStatedAt, replaceExecutingSets, sanitizeExecuting } from '../runners/runner-executing-sets';
 import {
+  awaitsExecutableAcceptance,
+  EXECUTABLE_ACCEPTANCE_PENDING_STATUSES,
+  queueAcceptanceAfterLastWait,
+  taskAcceptanceClientTurnId,
+} from '../tasks/acceptance-after-wait';
+import {
   CHECK_ONLY_REFUSED_MESSAGE,
   checkOnlyRefusesApproval,
   scheduleRunDeniesApproval,
@@ -1294,30 +1300,6 @@ function supportsSparseCoordinatorContext(
       ? SESSION_CODEX_COORDINATOR_CONTEXT_V1
       : null;
   return capability != null && capabilities.includes(capability);
-}
-
-// A normal task starts OPEN and stays there while its run does the work. IN_PROGRESS exists only
-// for the retry of a prior FAILED run. Neither is an assertion about completion, so both are valid
-// inputs to the same mechanical EXECUTABLE evaluator; no actor has to write an interim status.
-const EXECUTABLE_ACCEPTANCE_PENDING_STATUSES: readonly TaskStatus[] = [
-  TaskStatus.OPEN,
-  TaskStatus.IN_PROGRESS,
-];
-
-function awaitsExecutableAcceptance(status: TaskStatus): boolean {
-  return EXECUTABLE_ACCEPTANCE_PENDING_STATUSES.includes(status);
-}
-
-/** queueAcceptanceAfterLastWait's refusal under the lock: what was owed when it looked is not owed any more. */
-class AcceptanceNoLongerOwed extends Error {}
-
-function taskAcceptanceClientTurnId(
-  completedTurnId: string,
-  expectedExitCode: number,
-): string {
-  // The expectation is part of the queued work's identity. If somebody edits it while the shell
-  // is running, that old result must not be judged against the new declaration.
-  return `${TASK_ACCEPTANCE_CLIENT_TURN_PREFIX}${completedTurnId}:${expectedExitCode}`;
 }
 
 function taskAcceptanceExpectedExitCode(
@@ -2356,6 +2338,10 @@ export class RunnerApiController {
     try {
       const moved = await replaceExecutingSets(this.prisma, { runnerId, leaseOwner, entries, statedAt: executingStatedAt(dto?.executingAt) });
       for (const sessionId of moved) this.realtime.publishSessionUpdated(sessionId);
+      // A beat that took the last job off a session is a wait that ended with no turn to say so: the acceptance
+      // round a completion held back for it is owed now (tasks/acceptance-after-wait.ts), and the check reads the
+      // rest itself, so a session whose beat moved something else answers nothing.
+      for (const sessionId of moved) await this.queueAcceptanceAfterLastWait(sessionId);
     } catch (error) {
       this.logger.warn(`runner ${runnerId}: executing sets not recorded this heartbeat (${(error as { code?: string })?.code ?? (error as Error)?.name})`);
     }
@@ -11033,71 +11019,10 @@ export class RunnerApiController {
     return ingest.call(this);
   }
 
-  /**
-   * The EXECUTABLE round a completion held back because the run was still waiting (turnComplete: not while
-   * `hasPendingWakeSource`), queued once the last background job it waited on has ended.
-   *
-   * A job that wakes its session opens a turn, and that turn's completion queues the round itself. This is for a job
-   * that ends without waking anyone: nothing else would ever run the check. Queued only when nothing runs after it —
-   * the session parked with its last turn ANSWERED, no turn queued or in flight, and no other wait left — and keyed
-   * as turnComplete keys it, on the newest message turn (`taskAcceptanceClientTurnId`), so the round a completion
-   * queued and the round this queues are the same row: queued once, whichever gets there. Every condition is read
-   * again under the Session lock (createTurn's `coalesce`), where turnComplete takes its own decision.
-   *
-   * Best effort, after the batch's commit: a failure is logged and the batch stays acknowledged.
-   */
-  private async queueAcceptanceAfterLastWait(ownerId: string, sessionId: string): Promise<void> {
+  /** The round a completion held back while the run waited, once the last wait has ended (tasks/acceptance-after-wait.ts). */
+  private async queueAcceptanceAfterLastWait(sessionId: string): Promise<void> {
     if (!this.sessions) return;
-    /** The round, if one is owed now; read before the lock for the key, and again under it. */
-    const owed = async (tx: Prisma.TransactionClient) => {
-      const session = await tx.session.findUnique({
-        where: { id: sessionId },
-        select: {
-          ...TURN_STATE_SELECT, taskId: true, cancelRequestedAt: true, engineTurnActive: true,
-          lastTurnOutcome: true, runningBgJobs: true, retryAt: true,
-        },
-      });
-      if (
-        !session?.taskId || !isParked(session) || session.cancelRequestedAt != null
-        || session.engineTurnActive || session.lastTurnOutcome !== 'ANSWERED'
-      ) return null;
-      const task = await tx.task.findUnique({
-        where: { id: session.taskId },
-        select: { status: true, completionCriterion: true, acceptanceCommand: true, acceptanceExpectedExitCode: true },
-      });
-      if (
-        !task || !awaitsExecutableAcceptance(task.status) || task.completionCriterion !== 'EXECUTABLE'
-        || task.acceptanceCommand == null || task.acceptanceExpectedExitCode == null
-      ) return null;
-      const newest = await tx.conversationTurn.findFirst({
-        where: { sessionId },
-        orderBy: { seq: 'desc' },
-        select: { id: true, kind: true, status: true },
-      });
-      if (newest?.kind !== 'message' || newest.status !== 'ANSWERED') return null;
-      if (await hasPendingWakeSource(tx, { id: sessionId, runningBgJobs: session.runningBgJobs, retryAt: session.retryAt })) {
-        return null;
-      }
-      return {
-        clientTurnId: taskAcceptanceClientTurnId(newest.id, task.acceptanceExpectedExitCode),
-        command: task.acceptanceCommand,
-      };
-    };
-    try {
-      const round = await owed(this.prisma as unknown as Prisma.TransactionClient);
-      if (!round) return;
-      await this.sessions.createTurn(ownerId, sessionId, { clientTurnId: round.clientTurnId, kind: 'shell', content: round.command }, {
-        coalesce: async (tx) => {
-          const now = await owed(tx);
-          if (now?.clientTurnId !== round.clientTurnId || now.command !== round.command) throw new AcceptanceNoLongerOwed();
-          return null;
-        },
-      });
-    } catch (error) {
-      if (error instanceof AcceptanceNoLongerOwed || error instanceof SessionNotSendable) return;
-      this.logger.warn(`session ${sessionId}: the acceptance check owed once its last background job ended was not queued: ${
-        error instanceof Error ? error.message : String(error)}`);
-    }
+    await queueAcceptanceAfterLastWait({ prisma: this.prisma, sessions: this.sessions, logger: this.logger }, sessionId);
   }
 
   /**
@@ -11125,7 +11050,7 @@ export class RunnerApiController {
     }
 
     if (eventOutcome.accountReload) this.realtime.notifyInbox(sessionId);
-    if (eventOutcome.lastBgJobEnded) await this.queueAcceptanceAfterLastWait(eventOutcome.session.ownerId, sessionId);
+    if (eventOutcome.lastBgJobEnded) await this.queueAcceptanceAfterLastWait(sessionId);
     // One frame per collected card, as a takeover sends: the clients re-read the conversation's
     // count on it, and one still drawing the card drops it.
     for (const id of eventOutcome.abandonedApprovals) {

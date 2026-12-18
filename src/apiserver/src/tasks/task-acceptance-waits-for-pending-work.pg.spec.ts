@@ -11,6 +11,13 @@
  *      it, and the ingest of the end queues nothing beside it;
  *   3. with no waits, the answered turn queues the round in its own completion, as before.
  *
+ * And the ends of a wait that open no turn, each queueing the round exactly once and nothing on a repeat:
+ *
+ *   * the runner heartbeat's corrective set takes the last job off the session (runners/runner-executing-sets.ts);
+ *   * the last watch the run set expires, or is cancelled, and the sweep (AcceptanceAfterWaitSweep) finds it;
+ *   * the last wake-up the run scheduled is cancelled, and the sweep finds it — and while either is still live the
+ *     sweep queues nothing.
+ *
  * Driven through the real runner doors — `events`, `turnComplete`, `dequeueTurn` — against PostgreSQL.
  *
  * Destructive: it truncates. COORDINATOR_PG_URL must name the disposable database accepted by the
@@ -29,6 +36,7 @@ import { assertCoordinatorPgUrlIsIsolated, verifyCoordinatorPgIdentity } from '.
 import { prismaClientFor } from '../prisma/prisma-client';
 import { RunnerApiController } from '../runner-api/runner-api.controller';
 import { SessionsService } from '../sessions/sessions.service';
+import { AcceptanceAfterWaitSweep } from './acceptance-after-wait';
 import { TASK_ACCEPTANCE_CLIENT_TURN_PREFIX } from './executable-acceptance-round';
 import { TasksService } from './tasks.service';
 import '../test-support/dequeue-under-lease';
@@ -310,4 +318,97 @@ suite('(3) with no waits, the answered turn queues the round in its own completi
     content: 'true',
     status: 'PENDING',
   }]);
+});
+
+suite('(2) the heartbeat\'s corrective set takes the last job off: queued once, and a repeat beat queues nothing', async (t) => {
+  const db = await connect(t);
+  const { api } = door(db);
+  const f = await fixture(db, 'beat-empties');
+
+  await reportJob(api, f, 'running');
+  await complete(api, f, f.messageTurnId);
+  assert.deepEqual(await rounds(db, f.sessionId), []);
+
+  // The beat is matched to the process holding the session's inbox lease.
+  const leaseOwner = randomUUID();
+  await db.session.update({ where: { id: f.sessionId }, data: { inboxLeaseOwner: leaseOwner } });
+  const beat = (api as unknown as {
+    recordExecuting: (runnerId: string, leaseOwner: string | null, dto: unknown) => Promise<void>;
+  });
+  // The job's terminal report was lost; the beat states no jobs, and that is what empties the set.
+  await beat.recordExecuting(f.runnerId, leaseOwner, { executing: [{ sessionId: f.sessionId, jobs: [] }] });
+  assert.deepEqual(await runningJobs(db, f.sessionId), []);
+  assert.deepEqual((await rounds(db, f.sessionId)).map((r) => r.clientTurnId), [
+    `${TASK_ACCEPTANCE_CLIENT_TURN_PREFIX}${f.messageTurnId}:0`,
+  ]);
+  const session = await db.session.findUniqueOrThrow({ where: { id: f.sessionId }, select: { turnState: true } });
+  assert.equal(session.turnState, 'QUEUED');
+
+  await beat.recordExecuting(f.runnerId, leaseOwner, { executing: [{ sessionId: f.sessionId, jobs: [] }] });
+  await beat.recordExecuting(f.runnerId, leaseOwner, { executing: [{ sessionId: f.sessionId, jobs: [], engineTurnActive: true }] });
+  assert.equal((await rounds(db, f.sessionId)).length, 1, 'a repeat beat queues nothing more');
+});
+
+/** A RESUME_SESSION watch the run set on itself, as watch_create writes one. */
+async function watchOn(db: PrismaClient, f: Fixture): Promise<string> {
+  const watch = await db.watch.create({
+    data: {
+      ownerId: f.ownerId,
+      observerType: 'SESSION',
+      observerSessionId: f.sessionId,
+      predicate: { kind: 'TASK_STATUS' },
+      action: 'RESUME_SESSION',
+      expiresAt: new Date(Date.now() + 3_600_000),
+    },
+    select: { id: true },
+  });
+  return watch.id;
+}
+
+for (const ended of ['EXPIRED', 'CANCELLED'] as const) {
+  suite(`(2) the last watch ends ${ended} with no turn: the sweep queues the round once, and a repeat sweep nothing`, async (t) => {
+    const db = await connect(t);
+    const { api, sessions } = door(db);
+    const sweep = new AcceptanceAfterWaitSweep(db as never, sessions);
+    const f = await fixture(db, `watch-${ended.toLowerCase()}`);
+
+    const watchId = await watchOn(db, f);
+    const answer = await complete(api, f, f.messageTurnId);
+    assert.deepEqual(answer, { ok: true, status: RunStatus.AWAITING_INPUT });
+    assert.deepEqual(await rounds(db, f.sessionId), [], 'no round while the watch is live');
+    assert.equal(await sweep.sweep(), 0, 'nor from the sweep while it is live');
+    assert.deepEqual(await rounds(db, f.sessionId), []);
+
+    await db.watch.update({ where: { id: watchId }, data: { state: ended } });
+    assert.equal(await sweep.sweep(), 1);
+    assert.deepEqual((await rounds(db, f.sessionId)).map((r) => r.clientTurnId), [
+      `${TASK_ACCEPTANCE_CLIENT_TURN_PREFIX}${f.messageTurnId}:0`,
+    ]);
+    assert.equal(await sweep.sweep(), 0);
+    assert.equal((await rounds(db, f.sessionId)).length, 1, 'a repeat sweep queues nothing more');
+  });
+}
+
+suite('(2) the last wake-up is cancelled with no turn: the sweep queues the round once, and a repeat sweep nothing', async (t) => {
+  const db = await connect(t);
+  const { api, sessions } = door(db);
+  const sweep = new AcceptanceAfterWaitSweep(db as never, sessions);
+  const f = await fixture(db, 'wakeup-cancelled');
+
+  const wakeup = await db.sessionScheduledWakeup.create({
+    data: { sessionId: f.sessionId, delaySeconds: 600, reason: 'check the build again', dueAt: new Date(Date.now() + 600_000) },
+    select: { id: true },
+  });
+  const answer = await complete(api, f, f.messageTurnId);
+  assert.deepEqual(answer, { ok: true, status: RunStatus.AWAITING_INPUT });
+  assert.deepEqual(await rounds(db, f.sessionId), [], 'no round while the wake-up is pending');
+  assert.equal(await sweep.sweep(), 0, 'nor from the sweep while it is pending');
+
+  await db.sessionScheduledWakeup.update({ where: { id: wakeup.id }, data: { state: 'CANCELLED', settledAt: new Date() } });
+  assert.equal(await sweep.sweep(), 1);
+  assert.deepEqual((await rounds(db, f.sessionId)).map((r) => r.clientTurnId), [
+    `${TASK_ACCEPTANCE_CLIENT_TURN_PREFIX}${f.messageTurnId}:0`,
+  ]);
+  assert.equal(await sweep.sweep(), 0);
+  assert.equal((await rounds(db, f.sessionId)).length, 1, 'a repeat sweep queues nothing more');
 });
