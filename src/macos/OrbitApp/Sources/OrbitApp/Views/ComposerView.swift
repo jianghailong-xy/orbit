@@ -2240,7 +2240,7 @@ struct ComposerView: View {
         .help("Add a command, skill, shell command, or attachment")
         .accessibilityLabel("Add attachment")
         .photosPicker(isPresented: $showPhotoPicker, selection: $pickedPhotos,
-                      maxSelectionCount: 5, matching: .images)
+                      maxSelectionCount: 5, matching: .any(of: [.images, .videos]))
         .onChange(of: pickedPhotos) { _, items in
             guard !items.isEmpty else { return }
             Task { await attachPhotos(items); pickedPhotos = [] }
@@ -2866,8 +2866,13 @@ struct ComposerView: View {
     #if os(iOS)
     /// Photos-library picks: PhotosUI hands back the original bytes (often HEIC/JPEG);
     /// `orbitPhotoUpload` turns them into an inline image under the cap before the shared attach path.
+    /// A video is too big to go inline, so it goes up to Drive instead (`attachVideo`).
     private func attachPhotos(_ items: [PhotosPickerItem]) async {
         for item in items {
+            if item.supportedContentTypes.contains(where: { $0.conforms(to: .movie) }) {
+                Task { await attachVideo(item) }
+                continue
+            }
             guard let data = try? await item.loadTransferable(type: Data.self) else { continue }
             guard let photo = orbitPhotoUpload(data) else {
                 console.statusMessage = "Couldn\u{2019}t read that photo"
@@ -2879,6 +2884,26 @@ struct ComposerView: View {
             }
             console.attach(filename: photo.filename, mimeType: photo.mimeType, data: photo.data)
         }
+    }
+
+    /// A video from Photos: uploaded to the drive's root through Drive's resumable queue (it shows in
+    /// Drive's Uploads), then its path on the agent's mount goes into the draft, as Drive's picker puts it.
+    private func attachVideo(_ item: PhotosPickerItem) async {
+        guard let drive = app.drive, drive.shown else {
+            console.statusMessage = "Videos are sent through Drive, which this server doesn\u{2019}t have"
+            return
+        }
+        guard let media = try? await item.loadTransferable(type: DriveStagedMedia.self) else {
+            console.statusMessage = "Couldn\u{2019}t read that video"
+            return
+        }
+        let name = media.url.lastPathComponent
+        console.showTransientStatus("Uploading \(name) to Drive\u{2026}")
+        guard let entry = await drive.uploadToRoot(media.url) else {
+            console.statusMessage = "Couldn\u{2019}t upload \(name) to Drive"
+            return
+        }
+        insertDrivePaths([DriveLogic.agentPath(entryPath: entry.path, name: entry.name)])
     }
 
     /// Document-picker files: the URLs are security-scoped, so hold access across the read that
