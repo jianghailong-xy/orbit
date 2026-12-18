@@ -22,9 +22,6 @@ import {
 } from '../lib/googleSignIn';
 import './LoginPage.css';
 
-const REPO_URL = 'https://github.com/jianghailong-xy/orbit';
-const RELEASES_URL = `${REPO_URL}/releases`;
-
 interface AuthResponse {
   accessToken: string;
   refreshToken: string;
@@ -256,12 +253,6 @@ export function LoginPage() {
             <div className="login-nav-links">
               <a href="/help">Docs</a>
               <a href="/download">Download</a>
-              <a href={RELEASES_URL} target="_blank" rel="noreferrer">
-                Changelog
-              </a>
-              <a href={REPO_URL} target="_blank" rel="noreferrer">
-                GitHub
-              </a>
             </div>
           </nav>
         </div>
