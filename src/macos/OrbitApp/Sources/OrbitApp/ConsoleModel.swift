@@ -1,3 +1,4 @@
+import AVFoundation
 import Foundation
 import Observation
 import UniformTypeIdentifiers
@@ -31,6 +32,9 @@ struct PendingAttachment: Identifiable, Equatable, Sendable {
     /// A small PNG thumbnail for an inline image, downsampled once at attach time so SwiftUI
     /// isn't re-decoding the full-resolution source on every body pass; nil for a non-image file.
     let previewImageData: Data?
+    /// A small PNG of a staged video's first frame, filled in shortly after attach time so the chip
+    /// draws like an image's (with a play badge); nil for anything else, or until the frame is read.
+    var videoPosterData: Data? = nil
 
     /// True until the background upload resolves — drives the chip's spinner and makes a send that
     /// lands in this window wait for the bytes (mirrors the web composer's `status === 'uploading'`).
@@ -5711,6 +5715,13 @@ final class ConsoleModel {
         pendingAttachments.append(PendingAttachment(id: uid, remoteID: nil, filename: filename,
                                                     mimeType: mimeType, byteCount: data.count,
                                                     previewImageData: preview))
+        if mimeType.lowercased().hasPrefix("video/") {
+            Task {
+                guard let poster = await composerVideoPoster(from: data, mimeType: mimeType, filename: filename),
+                      let idx = pendingAttachments.firstIndex(where: { $0.id == uid }) else { return }
+                pendingAttachments[idx].videoPosterData = poster
+            }
+        }
         uploadTasks[uid] = Task {
             defer {
                 uploadTasks[uid] = nil
@@ -8402,6 +8413,26 @@ func composerThumbnail(from data: Data, maxDimension: CGFloat = 96) -> Data? {
     #elseif os(iOS)
     let renderer = UIGraphicsImageRenderer(size: target)
     return renderer.pngData { _ in source.draw(in: CGRect(origin: .zero, size: target)) }
+    #endif
+}
+
+/// A staged video's first frame as a small PNG for the composer chip. AVFoundation reads a file, not bytes,
+/// so they go to a temporary file named with the extension the type names, which is removed once the frame
+/// is read. Best-effort: nil leaves the name + size chip.
+func composerVideoPoster(from data: Data, mimeType: String, filename: String, maxDimension: CGFloat = 96) async -> Data? {
+    let url = FileManager.default.temporaryDirectory
+        .appendingPathComponent("orbit-staged-video-\(UUID().uuidString)")
+        .appendingPathExtension(ChatAttachmentVideo.fileExtension(mime: mimeType, name: filename))
+    guard (try? data.write(to: url, options: .atomic)) != nil else { return nil }
+    defer { try? FileManager.default.removeItem(at: url) }
+    let generator = AVAssetImageGenerator(asset: AVURLAsset(url: url))
+    generator.appliesPreferredTrackTransform = true
+    generator.maximumSize = CGSize(width: maxDimension, height: maxDimension)
+    guard let frame = try? await generator.image(at: .zero).image else { return nil }
+    #if os(macOS)
+    return NSBitmapImageRep(cgImage: frame).representation(using: .png, properties: [:])
+    #elseif os(iOS)
+    return UIImage(cgImage: frame).pngData()
     #endif
 }
 

@@ -3140,6 +3140,8 @@ struct ComposerAttachmentsView: View {
                 onPreview: tapAction(att, in: previews),
                 onRemove: { console.removeAttachment(att) }
             )
+        } else if let data = att.videoPosterData, let poster = PlatformImage(data: data) {
+            ComposerVideoChip(att: att, poster: poster, onRemove: { console.removeAttachment(att) })
         } else {
             // Other file: a name + size chip (web's .composer-file). The leading icon spins while
             // the upload is in flight, then settles to a paperclip (web parity).
@@ -3251,6 +3253,56 @@ private struct ComposerImageChip: View {
                 .padding(2)
                 #endif
                 .help("Remove image")
+            }
+    }
+}
+
+/// One staged video in the composer: its first frame as a 48×48 thumbnail like an image's, with a
+/// play badge so it doesn't read as a photo, the upload spinner and the same corner remove button.
+private struct ComposerVideoChip: View {
+    let att: PendingAttachment
+    let poster: PlatformImage
+    let onRemove: () -> Void
+
+    var body: some View {
+        Image(platformImage: poster)
+            .resizable()
+            .scaledToFill()
+            .frame(width: 48, height: 48)
+            .clipShape(RoundedRectangle(cornerRadius: 8))
+            .overlay { RoundedRectangle(cornerRadius: 8).strokeBorder(.primary.opacity(0.08)) }
+            .overlay {
+                if att.isUploading {
+                    RoundedRectangle(cornerRadius: 8).fill(.black.opacity(0.35))
+                    ProgressView().controlSize(.small).tint(.white)
+                } else {
+                    Image(systemName: "play.fill")
+                        .font(.orbitMeta)
+                        .foregroundStyle(.white)
+                        .padding(5)
+                        .background(.black.opacity(0.45), in: Circle())
+                }
+            }
+            .accessibilityElement()
+            .accessibilityLabel("Video \(att.filename)")
+            .overlay(alignment: .topTrailing) {
+                Button(action: onRemove) {
+                    Image(systemName: "xmark.circle.fill")
+                        .font(removeGlyphFont)
+                        .foregroundStyle(.white, .black.opacity(0.55))
+                        #if os(iOS)
+                        // The image chip's enlarged touch target (see `ComposerImageChip`).
+                        .frame(width: 30, height: 30)
+                        .contentShape(Rectangle())
+                        .offset(x: 7, y: -7)
+                        #endif
+                }
+                .buttonStyle(.plain)
+                #if os(macOS)
+                .padding(2)
+                #endif
+                .help("Remove video")
+                .accessibilityLabel("Remove \(att.filename)")
             }
     }
 }
