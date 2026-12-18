@@ -16,6 +16,7 @@ import {
   type OutgoingCoordinator,
   type PickerWorkspace,
 } from '../lib/coordinatorWorkspace';
+import { chipText } from '../lib/composerRefs';
 import { encodeId } from '../lib/idCodec';
 import { runnersQuery, workspacesQuery } from '../lib/queries';
 import { moveFailureText, moveFilesSentence, movedToWorkspaceToast } from '../lib/sessionFolders';
@@ -69,7 +70,7 @@ const providerName = (slug: string): string => (isEngine(slug) ? ENGINE_CLI_NAME
 
 /** The first instruction Start a new coordinator's draft opens with: the project as a `#` reference, and what to do. */
 export const coordinatorTakeOverPrompt = (projectTitle: string): string =>
-  `#${projectTitle} Take over coordinating this project: read where it stands, report it, and carry on from there.`;
+  `${chipText('project', projectTitle)} Take over coordinating this project: read where it stands, report it, and carry on from there.`;
 
 /** The New Session page as this project's next coordinator (WorkspaceView's coordinator intent): nothing is completed
  *  until its Send. */

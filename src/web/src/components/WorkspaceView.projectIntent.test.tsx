@@ -275,7 +275,7 @@ describe('New Session coordinator intent (board coordinator-replace-model ⑦)',
   }
 
   const entry = `${NEW_SESSION_PATH}?intent=coordinator&coordinatorFor=${PROJECT_ID}`;
-  const READY = '#Website Revamp Take over coordinating this project: read where it stands, report it, and carry on from there.';
+  const READY = '#\u00a0Website Revamp Take over coordinating this project: read where it stands, report it, and carry on from there.';
 
   it('names the project in the banner and opens on a draft ready to send', async () => {
     serveProject([]);
@@ -302,7 +302,7 @@ describe('New Session coordinator intent (board coordinator-replace-model ⑦)',
     const textarea = one('textarea') as HTMLTextAreaElement;
     const setter = Object.getOwnPropertyDescriptor(HTMLTextAreaElement.prototype, 'value')!.set!;
     await act(async () => {
-      setter.call(textarea, '#Website Revamp pick up the landing first');
+      setter.call(textarea, '#\u00a0Website Revamp pick up the landing first');
       textarea.dispatchEvent(new Event('input', { bubbles: true }));
     });
     await waitForUi(() => expect((one('.composer-send') as HTMLButtonElement).disabled).toBe(false));
