@@ -643,6 +643,19 @@ Both objects' `kubectl.kubernetes.io/last-applied-configuration` annotations sti
 `kubectl apply` of an older copy of either would undo the change: apply this repository's
 `deploy/managed-runner/storage/storageclass.template.json`, which has `allowVolumeExpansion: true`.
 
+**Checked live 2026-12-18** on a test account's runner (claim `mr-data-01a1e2e5-df3f-…`, one PV throughout), its size set
+by the owner in Admin → Users:
+
+| Size | When it took effect | Claim and PV | `df -h /home/orbit` |
+| --- | --- | --- | --- |
+| 1 core, set while asleep | its next wake, 13:04Z: the claim raised to 128Gi before the Pod was made, ceph-csi grew the image, the node plugin grew XFS at mount | 128Gi | `128G` |
+| 2 cores, set while idle | drained and woken at once as the next generation, 14:15Z | 256Gi | `256G`, a file written at 1 core intact |
+| 1 core again | the next generation, 14:23Z, with 1 CPU; no patch, the reservation's `grownAt` unchanged | 256Gi | `256G` |
+
+The first start after the wake at 1 core exited 1. That was not the growth (the filesystem had been grown 3 s before the
+container started), but a home moved aside on 12-14 that took `.orbit-tmp` with it, on a start without `init-volume`;
+the manager's own fallback cleared `volumeInitializedAt`, and the next generation came up 40 s later.
+
 ## Incident 2026-12-02: a k3s restart under a new host name
 
 At 09:38Z .3's host name was changed from `workstation` to `gateway`, because it clashed with the Ceph host's when
