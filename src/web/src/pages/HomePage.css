@@ -2,6 +2,7 @@
    follows the theme; the product pictures on it are drawn here too, not screenshots. ---- */
 .home-page {
   height: var(--app-vh);
+  overflow-x: hidden;
   overflow-y: auto;
   background: var(--bg-base);
   color: var(--text-1);
@@ -10,6 +11,10 @@
   letter-spacing: -0.011em;
   -webkit-font-smoothing: antialiased;
   --home-shadow: 0 1px 2px rgba(15, 23, 42, 0.04), 0 24px 60px -20px rgba(15, 23, 42, 0.18);
+}
+
+.home-page:focus {
+  outline: none;
 }
 
 :root[data-theme='dark'] .home-page {
@@ -26,7 +31,7 @@
 
 :where(.home-page) h1,
 :where(.home-page) h2,
-:where(.home-page) h4,
+:where(.home-page) h3,
 :where(.home-page) p {
   margin: 0;
 }
@@ -142,7 +147,7 @@
 
 /* ---- Hero ---- */
 .home-hero {
-  padding: 64px 0 0;
+  padding: 52px 0 0;
 }
 
 .home-hero h1 {
@@ -618,7 +623,7 @@
   border-color: var(--brand-border);
 }
 
-.home-node h4 {
+.home-node-title {
   display: -webkit-box;
   height: 34px;
   overflow: hidden;
@@ -886,17 +891,21 @@
 }
 
 /* ---- The pinned hero: the tabs, the window and its caption stay below the nav while the page scrolls one
-   stretch per scene (HomePage picks the scene from the scroll). The stage stays its own height up to the
-   viewport so tall screens do not open a blank gap above or below it, and the pseudo-element gives it room
-   to travel while stuck. ---- */
+   stretch per scene (HomePage picks the scene from the scroll). On desktop, the window starts slightly larger
+   and chrome-free right under the CTAs and shrinks into this framed stage as the hero copy scrolls away;
+   the pseudo-element supplies the pinned scroll travel. ---- */
 .home-pin {
-  margin-top: 40px;
+  margin-top: 24px;
+  --home-chrome: 1;
+  --home-win-scale: 1;
+  --home-win-lift: 0px;
+  --home-win-radius: 12px;
 }
 
 .home-pin::after {
   content: '';
   display: block;
-  height: calc(var(--home-scenes) * var(--app-vh) * 0.75);
+  height: calc(var(--home-scenes) * clamp(360px, calc(var(--app-vh) * 0.55), 560px));
 }
 
 .home-pin-stage {
@@ -1106,14 +1115,14 @@
   overflow: hidden;
 }
 
-.home-stack h4 {
+.home-stack-head {
   margin-top: 16px;
   color: var(--text-3);
   font-size: 11.5px;
   font-weight: 400;
 }
 
-.home-stack h4:first-child {
+.home-stack-head:first-child {
   margin-top: 0;
 }
 
@@ -1407,7 +1416,7 @@
   margin-left: auto;
 }
 
-.home-phone h4 {
+.home-phone-head {
   padding: 8px 16px 6px;
   font-size: 17px;
   font-weight: 600;
@@ -1428,6 +1437,34 @@
 
 .home-phone .home-row b {
   display: block;
+}
+
+/* ---- FAQ ---- */
+.home-faq {
+  display: grid;
+  grid-template-columns: repeat(2, minmax(0, 1fr));
+  gap: 32px 48px;
+  margin-top: 40px;
+}
+
+.home-faq-item {
+  padding-top: 20px;
+  border-top: 1px solid var(--border-subtle);
+}
+
+.home-faq-item h3 {
+  font-size: 16px;
+  font-weight: 560;
+  line-height: 1.35;
+  letter-spacing: -0.015em;
+  color: var(--text-1);
+}
+
+.home-faq-item p {
+  margin-top: 10px;
+  font-size: 14.5px;
+  line-height: 1.6;
+  color: var(--text-2);
 }
 
 /* ---- Closing ---- */
@@ -1544,7 +1581,7 @@
     margin-top: 8px;
   }
 
-  .home-node h4 {
+  .home-node-title {
     height: auto;
   }
 }
@@ -1644,7 +1681,8 @@
 
   .home-points,
   .home-points--four,
-  .home-cards {
+  .home-cards,
+  .home-faq {
     grid-template-columns: minmax(0, 1fr);
   }
 
@@ -1750,15 +1788,45 @@
   }
 }
 
-/* The app window in the hero leans back while it enters and lies flat once it is all in view, by when its
-   stage has stuck; tied to the scroll position itself. Browsers without scroll-driven animations show it flat. */
-@supports (animation-timeline: view()) {
-  @media (prefers-reduced-motion: no-preference) {
-    .home-window {
-      animation: home-window-settle linear both;
-      animation-timeline: view();
-      animation-range: entry 0% entry 100%;
-    }
+/* Desktop shrink-to-dock: while the hero copy scrolls out, the oversized window shrinks into the framed
+   stage and the scene tabs and caption fade in around it. Once settled, transform drops back to none so
+   the 13px UI drawing renders at crisp native resolution. */
+@media (prefers-reduced-motion: no-preference) and (min-width: 1021px) {
+  .home-pin-stage {
+    padding-top: clamp(16px, calc((var(--app-vh) - 730px) * 0.42), 96px);
+  }
+
+  .home-pin[data-hero-shrink='true'] .home-scenes {
+    opacity: var(--home-chrome);
+    transform: translate3d(0, calc((1 - var(--home-chrome)) * 10px), 0);
+  }
+
+  .home-pin[data-hero-shrink='true'] .home-caption {
+    opacity: var(--home-chrome);
+    transform: translate3d(0, calc((1 - var(--home-chrome)) * -8px), 0);
+  }
+
+  .home-pin[data-chrome-hidden='true'] .home-scenes {
+    pointer-events: none;
+  }
+
+  .home-pin[data-hero-shrink='true'] .home-scenes:focus-within {
+    opacity: 1;
+    transform: none;
+    pointer-events: auto;
+  }
+
+  .home-pin[data-hero-shrink='true'] .home-window {
+    transform-origin: 50% 0%;
+    transform: translate3d(0, var(--home-win-lift), 0) scale(var(--home-win-scale));
+    border-radius: var(--home-win-radius);
+    will-change: transform;
+  }
+
+  .home-pin[data-hero-shrink='true'][data-settled='true'] .home-window {
+    transform: none;
+    border-radius: 12px;
+    will-change: auto;
   }
 }
 
@@ -1766,12 +1834,5 @@
   from {
     opacity: 0;
     transform: translateY(20px);
-  }
-}
-
-@keyframes home-window-settle {
-  from {
-    opacity: 0.5;
-    transform: perspective(1800px) rotateX(14deg) scale(0.92);
   }
 }

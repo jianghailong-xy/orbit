@@ -1359,6 +1359,7 @@ exec sleep 300
       await ask(bearer, 'GET', 'providers/mine/:id/balance', at, undefined, 404);
       await ask(bearer, 'GET', 'providers/mine/:id/usage', at, undefined, 404);
       await ask(bearer, 'POST', 'providers/mine/:id/key-check', at, undefined, 404);
+      await ask(bearer, 'POST', 'providers/mine/:id/test', at, {}, 404);
       await ask(bearer, 'PATCH', 'providers/mine/:id', at, { label: 'Renamed' }, 404);
       await ask(bearer, 'PATCH', 'providers/mine/:id/model-tier', at, { model: 'gpt-5.5-codex', tier: 'M' }, 404);
       // Her tier for a built-in engine's catalogue: taken for either of them, and keyless.
@@ -1371,6 +1372,7 @@ exec sleep 300
       await ask(bearer, 'DELETE', 'admin/providers/:id', at, undefined, 403);
       await ask(runner, 'PATCH', 'runner/providers/:slug', { slug: pool.slug }, { label: 'Renamed' }, 404);
       await ask(runner, 'DELETE', 'runner/providers/:slug', { slug: pool.slug }, undefined, 404);
+      await ask(runner, 'POST', 'runner/providers/:slug/test', { slug: pool.slug }, {}, 404);
       // A runner's answer about the Cursor key a session of its own runs on, about no session of theirs:
       // refused before anything is read. RunnerApiController's route, as is the next (CURSOR_KEY_ANSWERS).
       await ask(runner, 'POST', 'runner/sessions/:id/cursor-key-check', { id: randomUUID() }, { state: 'VALID', keyFingerprint: '0123456789abcdef' }, 403);

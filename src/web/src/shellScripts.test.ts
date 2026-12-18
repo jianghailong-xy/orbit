@@ -81,27 +81,27 @@ describe('public/theme-boot.js', () => {
   });
 
   it.each([
-    ['orbitd.io', '/', null, true],
-    ['orbitd.io', '/', 'token', false],
-    ['self-hosted.example', '/', null, false],
-    ['orbitd.io', '/workspaces/abc', null, false],
-    ['orbitd.io', '/sessions/abc', 'token', false],
-    ['self-hosted.example', '/login', null, true],
-    ['self-hosted.example', '/enroll', null, true],
-    ['self-hosted.example', '/setup', null, true],
-    ['orbitd.io', '/privacy', 'token', true],
-    ['orbitd.io', '/download', null, true],
-    ['orbitd.io', '/help', null, true],
-    ['orbitd.io', '/help/start/welcome', 'token', true],
-    ['orbitd.io', '/s/tok123', null, true],
-    ['orbitd.io', '/settings', null, false],
-  ])('on %s%s with token %s, marks a public page %s', (host, path, token, marked) => {
+    ['orbitd.io', '/', null, 'public'],
+    ['orbitd.io', '/', 'token', 'app'],
+    ['self-hosted.example', '/', null, null],
+    ['orbitd.io', '/workspaces/abc', null, null],
+    ['orbitd.io', '/sessions/abc', 'token', null],
+    ['self-hosted.example', '/login', null, 'public'],
+    ['self-hosted.example', '/enroll', null, 'public'],
+    ['self-hosted.example', '/setup', null, 'public'],
+    ['orbitd.io', '/privacy', 'token', 'public'],
+    ['orbitd.io', '/download', null, 'public'],
+    ['orbitd.io', '/help', null, 'public'],
+    ['orbitd.io', '/help/start/welcome', 'token', 'public'],
+    ['orbitd.io', '/s/tok123', null, 'public'],
+    ['orbitd.io', '/settings', null, null],
+  ])('on %s%s with token %s, sets data-boot=%s', (host, path, token, expected) => {
     vi.stubGlobal('location', { hostname: host, pathname: path });
     document.documentElement.removeAttribute('data-boot');
     if (token) localStorage.setItem('orbit_token', token);
     prefersDark(false);
     run();
-    expect(document.documentElement.getAttribute('data-boot') === 'public').toBe(marked);
+    expect(document.documentElement.getAttribute('data-boot')).toBe(expected);
   });
 
   it('marks the same routes BootGate lets through', () => {

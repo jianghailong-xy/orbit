@@ -8,6 +8,7 @@ import { ENGINE_CLI_NAMES, IOS_APP_STORE_URL, type LatestClientsResponse } from 
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import { App } from './App';
 import { BootGate } from './components/BootGate';
+import { HOME_FAQ, HOME_SEO } from './lib/homeSeo';
 import { servesPublicHome } from './lib/publicHome';
 import { ThemeProvider } from './lib/theme';
 
@@ -172,7 +173,24 @@ describe('the root of Orbit\'s hosted service, signed out', () => {
     expect(headline()).toBe(HEADLINE);
     expect(container.querySelector('input[type="password"]'), 'a login form').toBeNull();
     expect(requests).toEqual([]);
-    expect(document.title).toBe('Orbit: every machine, many agents, one project');
+    expect(document.title).toBe(HOME_SEO.title);
+    expect(document.head.querySelector('meta[name="description"]')?.getAttribute('content')).toBe(HOME_SEO.description);
+    expect(container.querySelector('.home-page header')).not.toBeNull();
+    expect(container.querySelector('.home-page main')).not.toBeNull();
+    expect(container.querySelector('.home-page footer')).not.toBeNull();
+  });
+
+  it('renders every visible FAQ item matching the structured data source', async () => {
+    await visit('/');
+
+    const faqItems = [...container.querySelectorAll('#faq .home-faq-item')];
+    expect(faqItems).toHaveLength(HOME_FAQ.length);
+    expect(
+      faqItems.map((el) => ({
+        question: el.querySelector('h3')?.textContent,
+        answer: el.querySelector('p')?.textContent,
+      })),
+    ).toEqual(HOME_FAQ);
   });
 
   it('is the front page whatever query the link to it carried', async () => {
@@ -182,7 +200,7 @@ describe('the root of Orbit\'s hosted service, signed out', () => {
     expect(headline()).toBe(HEADLINE);
   });
 
-  it('leads to sign in, the downloads, the help center and the source', async () => {
+  it('leads to sign in, the downloads and the help center, with no links to GitHub', async () => {
     await visit('/');
 
     expect(hrefOf('Sign in')).toEqual(['/login']);
@@ -192,8 +210,11 @@ describe('the root of Orbit\'s hosted service, signed out', () => {
     expect(hrefOf('Download')).toEqual(['/download', '/download']);
     expect(hrefOf('Download apps')).toEqual(['/download']);
     expect(hrefOf('Privacy')).toEqual(['/privacy']);
-    expect(hrefOf('GitHub')).toEqual(Array(2).fill('https://github.com/jianghailong-xy/orbit'));
+    expect(hrefOf('GitHub')).toEqual([]);
+    expect(hrefOf('Changelog')).toEqual([]);
     expect(hrefOf('Self-host')).toEqual([]);
+    const hrefs = [...container.querySelectorAll('.home-page a')].map((a) => a.getAttribute('href') ?? '');
+    expect(hrefs.some((href) => /github\.com/i.test(href))).toBe(false);
   });
 
   it('adapts the hero CTA for macOS and lazily loads phone QR codes when opening the popover', async () => {
@@ -317,6 +338,119 @@ describe('the root of Orbit\'s hosted service, signed out', () => {
     expect(container.querySelector('.home-caption')?.textContent).toBe(
       'Six sessions open, three of them waiting on you, each saying what it wants. A drawing with demo data.',
     );
+  });
+
+  it('steps one pinned hero scene at a time on Space/Shift+Space without skipping a scene', async () => {
+    await visit('/');
+    const page = container.querySelector('.home-page') as HTMLDivElement;
+    const pin = container.querySelector('.home-pin') as HTMLDivElement;
+    const stage = pin.firstElementChild as HTMLDivElement;
+
+    // Mirror a 900px desktop viewport: 60px sticky nav, 356px hero above the pin, 4 stretches of 0.75 * 900px = 675px.
+    const PIN_TOP = 356;
+    const STICK_AT = 60;
+    const STAGE_HEIGHT = 840;
+    const TRAVEL = 4 * 675;
+    stage.style.top = `${STICK_AT}px`;
+    Object.defineProperty(pin, 'offsetHeight', { value: STAGE_HEIGHT + TRAVEL, configurable: true });
+    Object.defineProperty(stage, 'offsetHeight', { value: STAGE_HEIGHT, configurable: true });
+    page.getBoundingClientRect = () => new DOMRect(0, 0, 1400, 900);
+    pin.getBoundingClientRect = () => new DOMRect(0, PIN_TOP - page.scrollTop, 1228, STAGE_HEIGHT + TRAVEL);
+
+    const scrolledTo: number[] = [];
+    let autoApplyScroll = true;
+    page.scrollTo = ((arg: ScrollToOptions | number, y?: number) => {
+      const top = typeof arg === 'number' ? (y ?? 0) : (arg.top ?? 0);
+      scrolledTo.push(top);
+      if (autoApplyScroll) {
+        page.scrollTop = top;
+        page.dispatchEvent(new Event('scroll'));
+      }
+    }) as typeof page.scrollTo;
+
+    const selected = () =>
+      [...container.querySelectorAll('[role="tab"]')]
+        .filter((t) => t.getAttribute('aria-selected') === 'true')
+        .map((t) => t.textContent);
+
+    const press = async (init: KeyboardEventInit, target: EventTarget = window): Promise<KeyboardEvent> => {
+      const event = new KeyboardEvent('keydown', { bubbles: true, cancelable: true, ...init });
+      await act(async () => {
+        target.dispatchEvent(event);
+        await new Promise((resolve) => requestAnimationFrame(resolve));
+      });
+      return event;
+    };
+
+    // From the very top of the page, Space pins the first scene, then steps through every scene one by one.
+    expect((await press({ key: ' ', code: 'Space' })).defaultPrevented).toBe(true);
+    expect(selected()).toEqual(['A project']);
+
+    expect((await press({ key: ' ', code: 'Space' })).defaultPrevented).toBe(true);
+    expect(selected()).toEqual(['Orbit Cloud']);
+
+    expect((await press({ key: ' ', code: 'Space' })).defaultPrevented).toBe(true);
+    expect(selected()).toEqual(['Your machines']);
+
+    expect((await press({ key: ' ', code: 'Space' })).defaultPrevented).toBe(true);
+    expect(selected()).toEqual(['What needs you']);
+
+    // One more Space leaves the pinned stage cleanly to the engines strip and sections below.
+    const afterPin = PIN_TOP - STICK_AT + TRAVEL + STAGE_HEIGHT;
+    expect((await press({ key: ' ', code: 'Space' })).defaultPrevented).toBe(true);
+    expect(page.scrollTop).toBe(afterPin);
+
+    // Below the pinned stage, Space is left to native page scrolling.
+    expect((await press({ key: ' ', code: 'Space' })).defaultPrevented).toBe(false);
+
+    // Shift+Space walks back one scene at a time from just below the pin to the top of the page.
+    expect((await press({ key: ' ', code: 'Space', shiftKey: true })).defaultPrevented).toBe(true);
+    expect(selected()).toEqual(['What needs you']);
+
+    expect((await press({ key: ' ', code: 'Space', shiftKey: true })).defaultPrevented).toBe(true);
+    expect(selected()).toEqual(['Your machines']);
+
+    expect((await press({ key: ' ', code: 'Space', shiftKey: true })).defaultPrevented).toBe(true);
+    expect(selected()).toEqual(['Orbit Cloud']);
+
+    expect((await press({ key: ' ', code: 'Space', shiftKey: true })).defaultPrevented).toBe(true);
+    expect(selected()).toEqual(['A project']);
+
+    expect((await press({ key: ' ', code: 'Space', shiftKey: true })).defaultPrevented).toBe(true);
+    expect(page.scrollTop).toBe(0);
+
+    // Starting late inside "A project" (where native Space's ~860px jump used to skip "Orbit Cloud" straight to
+    // "Your machines"), pressing Space once moves strictly to "Orbit Cloud".
+    page.scrollTop = 860;
+    await act(async () => {
+      page.dispatchEvent(new Event('scroll'));
+      await new Promise((resolve) => requestAnimationFrame(resolve));
+    });
+    expect(selected()).toEqual(['A project']);
+    expect((await press({ key: ' ', code: 'Space' })).defaultPrevented).toBe(true);
+    expect(selected()).toEqual(['Orbit Cloud']);
+
+    // Key repeat inside the pin is swallowed without jumping extra scenes.
+    const beforeRepeat = page.scrollTop;
+    expect((await press({ key: ' ', code: 'Space', repeat: true })).defaultPrevented).toBe(true);
+    expect(page.scrollTop).toBe(beforeRepeat);
+
+    // Rapid Space presses while smooth scroll is still animating advance one scene per press instead of stalling.
+    autoApplyScroll = false;
+    const countBefore = scrolledTo.length;
+    await press({ key: ' ', code: 'Space' });
+    await press({ key: ' ', code: 'Space' });
+    expect(scrolledTo.slice(countBefore)).toEqual([
+      Math.ceil(PIN_TOP - STICK_AT + (TRAVEL * 2) / 4) + 1,
+      Math.ceil(PIN_TOP - STICK_AT + (TRAVEL * 3) / 4) + 1,
+    ]);
+    autoApplyScroll = true;
+
+    // Space on a focused interactive button is left untouched for native activation.
+    const tab = container.querySelector('[role="tab"]') as HTMLButtonElement;
+    tab.focus();
+    const buttonEvent = await press({ key: ' ', code: 'Space' }, tab);
+    expect(buttonEvent.defaultPrevented).toBe(false);
   });
 
   it('is only the root: any other address of the app still asks for a sign-in and comes back', async () => {

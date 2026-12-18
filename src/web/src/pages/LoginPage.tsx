@@ -20,6 +20,7 @@ import {
   startGoogleSignIn,
   takeGoogleSignIn,
 } from '../lib/googleSignIn';
+import './LoginPage.css';
 
 interface AuthResponse {
   accessToken: string;
@@ -73,6 +74,14 @@ export function LoginPage() {
   // Leaving for Google or Apple, or back with a ticket and exchanging it.
   const [googleBusy, setGoogleBusy] = useState(false);
   const [appleBusy, setAppleBusy] = useState(false);
+
+  useEffect(() => {
+    const prev = document.title;
+    document.title = 'Sign in — Orbit';
+    return () => {
+      document.title = prev;
+    };
+  }, []);
 
   useEffect(() => {
     let live = true;
@@ -233,100 +242,120 @@ export function LoginPage() {
   const signupLine = signupLineFor(methods);
 
   return (
-    <div className="login-page">
-      <form className="login-form" onSubmit={submit}>
-        <div className="login-brand">
-          <span className="login-orbits" aria-hidden />
-          <OrbitAppIcon />
-        </div>
-        <h1 className="login-title">Welcome back</h1>
-        <p className="login-subtitle">Sign in to continue to Orbit</p>
-
-        <div className="login-fields">
-          <label className="login-field">
-            <span className="login-field-label">Email</span>
-            <input
-              type="email"
-              name="email"
-              autoComplete="username"
-              placeholder="you@example.com"
-              autoFocus={!remembered}
-              value={email}
-              onChange={(e) => setEmail(e.target.value)}
-            />
-          </label>
-          <label className="login-field">
-            <span className="login-field-label">Password</span>
-            <span className="login-field-row">
-              <input
-                type={showsPassword ? 'text' : 'password'}
-                name="password"
-                autoComplete="current-password"
-                placeholder="Enter your password"
-                autoFocus={Boolean(remembered)}
-                value={password}
-                onChange={(e) => setPassword(e.target.value)}
-              />
-              <button
-                type="button"
-                className="login-eye"
-                aria-label={showsPassword ? 'Hide password' : 'Show password'}
-                onClick={() => setShowsPassword((v) => !v)}
-              >
-                {showsPassword ? <EyeInvisibleOutlined /> : <EyeOutlined />}
-              </button>
-            </span>
-          </label>
-
-          {error && (
-            <div className="login-error" role="alert">
-              {error}
+    <div className="login-page login-view">
+      <header className="login-bar">
+        <div className="login-wrap">
+          <nav className="login-nav" aria-label="Orbit">
+            <a className="login-nav-brand" href="/">
+              <OrbitAppIcon />
+              Orbit
+            </a>
+            <div className="login-nav-links">
+              <a href="/help">Docs</a>
+              <a href="/download">Download</a>
             </div>
-          )}
-
-          <button type="submit" className="login-submit" disabled={busy || googleBusy || appleBusy || !email || !password}>
-            {busy ? 'Signing in…' : 'Sign In'}
-          </button>
-
-          {(appleOffered || googleOffered) && (
-            <>
-              <div className="login-or">or</div>
-              {appleOffered && (
-                <Button
-                  className="login-apple"
-                  size="large"
-                  icon={<AppleMark />}
-                  loading={appleBusy}
-                  disabled={busy || googleBusy}
-                  onClick={continueWithApple}
-                >
-                  Continue with Apple
-                </Button>
-              )}
-              {googleOffered && (
-                <Button
-                  className="login-google"
-                  size="large"
-                  icon={<GoogleMark />}
-                  loading={googleBusy}
-                  disabled={busy || appleBusy}
-                  onClick={continueWithGoogle}
-                >
-                  Continue with Google
-                </Button>
-              )}
-              {signupLine && <p className="login-signup">{signupLine}</p>}
-            </>
-          )}
+          </nav>
         </div>
-      </form>
-      <footer className="login-footer">
-        <a href="/download">Download apps</a>
-        <span className="login-footer-sep" aria-hidden="true">
-          ·
-        </span>
-        <a href="/privacy">Privacy</a>
-      </footer>
+      </header>
+
+      <main className="login-main">
+        <div className="login-head">
+          <h1 className="login-title">Welcome back</h1>
+          <p className="login-subtitle">Sign in to continue to Orbit</p>
+        </div>
+
+        <form className="login-form" onSubmit={submit}>
+          <div className="login-fields">
+            <label className="login-field">
+              <span className="login-field-label">Email</span>
+              <span className="login-field-box">
+                <input
+                  type="email"
+                  name="email"
+                  autoComplete="username"
+                  placeholder="you@example.com"
+                  autoFocus={!remembered}
+                  value={email}
+                  onChange={(e) => setEmail(e.target.value)}
+                />
+              </span>
+            </label>
+            <label className="login-field">
+              <span className="login-field-label">Password</span>
+              <span className="login-field-box">
+                <input
+                  type={showsPassword ? 'text' : 'password'}
+                  name="password"
+                  autoComplete="current-password"
+                  placeholder="Enter your password"
+                  autoFocus={Boolean(remembered)}
+                  value={password}
+                  onChange={(e) => setPassword(e.target.value)}
+                />
+                <button
+                  type="button"
+                  className="login-eye"
+                  aria-label={showsPassword ? 'Hide password' : 'Show password'}
+                  onClick={() => setShowsPassword((v) => !v)}
+                >
+                  {showsPassword ? <EyeInvisibleOutlined /> : <EyeOutlined />}
+                </button>
+              </span>
+            </label>
+
+            {error && (
+              <div className="login-error" role="alert">
+                {error}
+              </div>
+            )}
+
+            <button type="submit" className="login-submit" disabled={busy || googleBusy || appleBusy || !email || !password}>
+              {busy ? 'Signing in…' : 'Sign In'}
+            </button>
+
+            {(appleOffered || googleOffered) && (
+              <>
+                <div className="login-or">or</div>
+                {appleOffered && (
+                  <Button
+                    className="login-apple"
+                    size="large"
+                    icon={<AppleMark />}
+                    loading={appleBusy}
+                    disabled={busy || googleBusy}
+                    onClick={continueWithApple}
+                  >
+                    Continue with Apple
+                  </Button>
+                )}
+                {googleOffered && (
+                  <Button
+                    className="login-google"
+                    size="large"
+                    icon={<GoogleMark />}
+                    loading={googleBusy}
+                    disabled={busy || appleBusy}
+                    onClick={continueWithGoogle}
+                  >
+                    Continue with Google
+                  </Button>
+                )}
+                {signupLine && <p className="login-signup">{signupLine}</p>}
+              </>
+            )}
+          </div>
+        </form>
+      </main>
+
+      <div className="login-wrap">
+        <footer className="login-footer">
+          <span>Orbit is open source under the MIT licence.</span>
+          <div className="login-footer-links">
+            <a href="/download">Download apps</a>
+            <a href="/privacy">Privacy</a>
+          </div>
+        </footer>
+      </div>
     </div>
   );
 }

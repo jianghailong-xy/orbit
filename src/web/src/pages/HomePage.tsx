@@ -34,14 +34,19 @@ import {
 } from 'react';
 import { Link, useNavigate } from 'react-router-dom';
 import { EngineTile } from '../components/ProviderGallery';
+import { HOME_FAQ, HOME_SEO } from '../lib/homeSeo';
 import { encodeQr, qrSvgPath } from '../lib/qrCode';
 import { detectVisitorPlatform, type VisitorPlatform } from '../lib/visitorPlatform';
 import { AppleMark, OrbitAppIcon } from './LoginPage';
 import './HomePage.css';
 
-const REPO_URL = 'https://github.com/jianghailong-xy/orbit';
-const RELEASES_URL = `${REPO_URL}/releases`;
+const INTERACTIVE_FOR_SPACE =
+  'button, summary, input, textarea, select, [contenteditable=""], [contenteditable="true"], [role="button"], [role="tab"], [role="checkbox"], [role="radio"], [role="switch"], [role="menuitem"], [role="dialog"]';
+const EDITABLE_FOR_PAGE =
+  'input, textarea, select, [contenteditable=""], [contenteditable="true"], [role="dialog"]';
+const TARGET_TTL_MS = 1000;
 
+type PinSpan = { start: number; travel: number; stageHeight: number };
 type Scene = 'project' | 'machines' | 'cloud' | 'you';
 
 /** The four views the hero's window can show, and the line under each. */
@@ -203,7 +208,7 @@ function ProjectScene() {
           </svg>
           {TASKS.map((t) => (
             <div key={t.title} className={`home-node home-node--${t.state}`} style={{ left: t.left, top: t.top }}>
-              <h4>{t.title}</h4>
+              <div className="home-node-title">{t.title}</div>
               <p>{t.detail}</p>
             </div>
           ))}
@@ -312,11 +317,11 @@ function MachinesScene() {
           <b>Add a machine</b>
         </div>
         <div className="home-stack">
-          <h4>Run this on the new Mac or Linux machine</h4>
+          <div className="home-stack-head">Run this on the new Mac or Linux machine</div>
           <div className="home-cmd">curl -fsSL https://orbitd.io/install.sh | bash</div>
-          <h4>On Windows, in PowerShell</h4>
+          <div className="home-stack-head">On Windows, in PowerShell</div>
           <div className="home-cmd">irm https://orbitd.io/install.ps1 | iex</div>
-          <h4>Or ask the agent already on it</h4>
+          <div className="home-stack-head">Or ask the agent already on it</div>
           <p>Paste a prompt into Claude Code, Codex or Kimi there, and it installs the runner and checks its engines.</p>
           <RequestCard kind="Approve this machine?">
             <p>
@@ -369,7 +374,7 @@ function CloudScene() {
           </span>
         </div>
         <div className="home-stack">
-          <h4>Cloud Runner</h4>
+          <div className="home-stack-head">Cloud Runner</div>
           <div className="home-row">
             <span className="home-meta">When idle</span>
             <span className="home-row-right home-row-right--strong">sleeps after an hour</span>
@@ -378,7 +383,7 @@ function CloudScene() {
             <span className="home-meta">Wakes on</span>
             <span className="home-row-right home-row-right--strong">a message, a task, a schedule</span>
           </div>
-          <h4>Sandboxes</h4>
+          <div className="home-stack-head">Sandboxes</div>
           <div className="home-row">
             <Dot kind="run" />
             <Chip>linux</Chip>
@@ -389,7 +394,7 @@ function CloudScene() {
             <Chip>android</Chip>
             <span className="home-row-right">stopped · kept 30 days</span>
           </div>
-          <h4>Drive</h4>
+          <div className="home-stack-head">Drive</div>
           <div className="home-row">
             <FolderOutlined />
             <b>Reports</b>
@@ -849,10 +854,26 @@ export function HomePage() {
   );
 
   useEffect(() => {
-    const prev = document.title;
-    document.title = 'Orbit: every machine, many agents, one project';
+    const prevTitle = document.title;
+    document.title = HOME_SEO.title;
+
+    let descTag = document.head.querySelector('meta[name="description"]');
+    const createdDesc = !descTag;
+    const prevDesc = descTag?.getAttribute('content') ?? null;
+    if (!descTag) {
+      descTag = document.createElement('meta');
+      descTag.setAttribute('name', 'description');
+      document.head.appendChild(descTag);
+    }
+    descTag.setAttribute('content', HOME_SEO.description);
+
     return () => {
-      document.title = prev;
+      document.title = prevTitle;
+      if (createdDesc) {
+        descTag?.remove();
+      } else if (descTag && prevDesc !== null) {
+        descTag.setAttribute('content', prevDesc);
+      }
     };
   }, []);
 
@@ -868,27 +889,108 @@ export function HomePage() {
   }, []);
 
   // The hero's window stays put below the nav while the page scrolls through one stretch per scene, and the
-  // stretch the page is in picks the scene. On a phone a scene is taller than the window, so through its stretch
-  // the window's own content moves from its top to its bottom.
+  // stretch the page is in picks the scene. On desktop, the window starts slightly larger and chrome-free
+  // directly under the CTAs, then shrinks into the framed stage as the hero copy scrolls off. On a phone a
+  // scene is taller than the window, so through its stretch the window's own content moves top to bottom.
   const pinRef = useRef<HTMLDivElement>(null);
   const windowRef = useRef<HTMLDivElement>(null);
+  const scrollTargetRef = useRef<{ stop: number; top: number; at: number } | null>(null);
+  const pinLayoutRef = useRef<(PinSpan & {
+    canShrink: boolean;
+    maxScale: number;
+    lift0: number;
+  }) | null>(null);
 
-  /** Where in the page's scroll the stage sticks, and how far the page scrolls while it stays stuck. */
-  const pinSpan = (): { start: number; travel: number } | null => {
+  /** Measure where the stage sticks, its travel, and the desktop shrink-to-dock geometry (constant during scroll). */
+  const measurePin = () => {
     const page = pageRef.current;
     const pin = pinRef.current;
     const stage = pin?.firstElementChild as HTMLElement | null | undefined;
-    if (!page || !pin || !stage) return null;
+    if (!page || !pin || !stage) {
+      pinLayoutRef.current = null;
+      return null;
+    }
     const pinTop = pin.getBoundingClientRect().top - page.getBoundingClientRect().top + page.scrollTop;
     const travel = pin.offsetHeight - stage.offsetHeight;
     const stickAt = parseFloat(getComputedStyle(stage).top);
-    return travel > 0 && Number.isFinite(stickAt) ? { start: pinTop - stickAt, travel } : null;
+    if (!(travel > 0 && Number.isFinite(stickAt))) {
+      pinLayoutRef.current = null;
+      return null;
+    }
+    const start = pinTop - stickAt;
+    const prefersReduced = window.matchMedia?.('(prefers-reduced-motion: reduce)').matches ?? false;
+    const winW = windowRef.current?.offsetWidth ?? 0;
+    const availW = page.clientWidth - 32;
+    const canShrink = !prefersReduced && page.clientWidth > 1020 && start > 40 && winW > 0;
+    const maxScale = canShrink ? Math.max(1, Math.min(1.13, availW / winW)) : 1;
+    const stagePadTop = parseFloat(getComputedStyle(stage).paddingTop) || 0;
+    const scenesEl = stage.querySelector('.home-scenes') as HTMLElement | null;
+    const scenesSlot = scenesEl ? scenesEl.offsetHeight + 16 : 0;
+    const lift0 = canShrink ? -(stagePadTop + scenesSlot - 12) : 0;
+    const layout = {
+      start,
+      travel,
+      stageHeight: stage.offsetHeight,
+      canShrink: canShrink && maxScale > 1.005,
+      maxScale,
+      lift0,
+    };
+    pinLayoutRef.current = layout;
+    return layout;
   };
 
-  const followScroll = () => {
-    const span = pinSpan();
-    if (!span) return;
-    const along = (pageRef.current!.scrollTop - span.start) / span.travel;
+  const sceneTop = (span: PinSpan, index: number): number =>
+    Math.ceil(span.start + (span.travel * index) / SCENES.length) + 1;
+
+  const sceneIndexAt = (span: PinSpan, scrollTop: number): number => {
+    const along = (scrollTop - span.start) / span.travel;
+    const at = Math.min(Math.max(along, 0), 1) * SCENES.length;
+    return Math.min(Math.floor(at), SCENES.length - 1);
+  };
+
+  const resetHeroShrink = (pin: HTMLDivElement) => {
+    delete pin.dataset.heroShrink;
+    delete pin.dataset.settled;
+    delete pin.dataset.chromeHidden;
+    pin.style.removeProperty('--home-chrome');
+    pin.style.removeProperty('--home-win-scale');
+    pin.style.removeProperty('--home-win-lift');
+    pin.style.removeProperty('--home-win-radius');
+  };
+
+  const followScroll = (remeasure = false) => {
+    const page = pageRef.current;
+    const pin = pinRef.current;
+    if (!page || !pin) return;
+    const span = remeasure || !pinLayoutRef.current ? measurePin() : pinLayoutRef.current;
+    if (!span) {
+      resetHeroShrink(pin);
+      return;
+    }
+
+    const target = scrollTargetRef.current;
+    if (target && Math.abs(page.scrollTop - target.top) <= 2) {
+      scrollTargetRef.current = null;
+    }
+
+    if (span.canShrink) {
+      const rawSettle = Math.min(Math.max(page.scrollTop / span.start, 0), 1);
+      const eased = 1 - Math.pow(1 - rawSettle, 3);
+      const scale = 1 + (1 - eased) * (span.maxScale - 1);
+      const lift = (1 - eased) * span.lift0;
+      const radius = 12 + (1 - eased) * 4;
+      const chrome = Math.min(Math.max((rawSettle - 0.58) / 0.42, 0), 1);
+      pin.dataset.heroShrink = 'true';
+      pin.dataset.settled = rawSettle >= 0.999 ? 'true' : 'false';
+      pin.dataset.chromeHidden = chrome < 0.2 ? 'true' : 'false';
+      pin.style.setProperty('--home-chrome', chrome.toFixed(4));
+      pin.style.setProperty('--home-win-scale', scale.toFixed(4));
+      pin.style.setProperty('--home-win-lift', `${lift.toFixed(2)}px`);
+      pin.style.setProperty('--home-win-radius', `${radius.toFixed(2)}px`);
+    } else {
+      resetHeroShrink(pin);
+    }
+    const along = (page.scrollTop - span.start) / span.travel;
     const at = Math.min(Math.max(along, 0), 1) * SCENES.length;
     const index = Math.min(Math.floor(at), SCENES.length - 1);
     setScene(SCENES[index].id);
@@ -901,33 +1003,113 @@ export function HomePage() {
 
   /** A tab scrolls the page to the start of its scene's stretch; where there is no stretch, it just shows it. */
   const showScene = (index: number) => {
-    const span = pinSpan();
+    const span = measurePin();
     if (!span) return setScene(SCENES[index].id);
-    pageRef.current!.scrollTo({ top: span.start + (span.travel * index) / SCENES.length + 1 });
+    const top = sceneTop(span, index);
+    scrollTargetRef.current = { stop: index, top, at: performance.now() };
+    pageRef.current!.scrollTo({ top });
   };
 
   useEffect(() => {
     const page = pageRef.current;
     if (!page) return;
     let frame = 0;
-    const onScroll = () => {
+    const schedule = (remeasure: boolean) => {
       cancelAnimationFrame(frame);
-      frame = requestAnimationFrame(followScroll);
+      frame = requestAnimationFrame(() => followScroll(remeasure));
     };
+    const onScroll = () => schedule(false);
+    const onResize = () => schedule(true);
+    const clearTarget = () => {
+      scrollTargetRef.current = null;
+    };
+    // One scene stretch is shorter than a browser's Space/PageDown jump (~0.9vh), which otherwise skips
+    // straight over a scene. Step one stop at a time across the pinned hero: top -> each scene -> below the pin.
+    const onKeyDown = (event: KeyboardEvent) => {
+      if (event.defaultPrevented || event.isComposing || event.ctrlKey || event.metaKey || event.altKey) return;
+
+      const isSpace = event.key === ' ' || event.code === 'Space';
+      const isPageDown = event.key === 'PageDown' && !event.shiftKey;
+      const isPageUp = event.key === 'PageUp' && !event.shiftKey;
+      const step = (isSpace && !event.shiftKey) || isPageDown ? 1 : (isSpace && event.shiftKey) || isPageUp ? -1 : 0;
+      if (step === 0) {
+        if (event.key !== 'Shift' && event.key !== 'Control' && event.key !== 'Alt' && event.key !== 'Meta') {
+          scrollTargetRef.current = null;
+        }
+        return;
+      }
+
+      const selector = isSpace ? INTERACTIVE_FOR_SPACE : EDITABLE_FOR_PAGE;
+      const targetEl = event.target instanceof Element ? event.target : null;
+      const activeEl = document.activeElement instanceof Element ? document.activeElement : null;
+      if (targetEl?.closest(selector) || activeEl?.closest(selector)) return;
+
+      const span = measurePin();
+      if (!span) return;
+
+      const afterPin = span.start + span.travel + span.stageHeight;
+      const enterMargin = Math.min(48, span.start / 2);
+      const target = scrollTargetRef.current;
+      let currentStop: number | null;
+      if (target && Math.abs(page.scrollTop - target.top) > 2 && performance.now() - target.at < TARGET_TTL_MS) {
+        currentStop = target.stop;
+      } else {
+        scrollTargetRef.current = null;
+        if (page.scrollTop < span.start - enterMargin) {
+          currentStop = -1;
+        } else if (page.scrollTop <= span.start + span.travel + 4) {
+          currentStop = sceneIndexAt(span, page.scrollTop);
+        } else if (page.scrollTop <= afterPin + 48) {
+          currentStop = SCENES.length;
+        } else {
+          currentStop = null;
+        }
+      }
+
+      if (currentStop === null) return;
+      if (step > 0 && currentStop >= SCENES.length) return;
+      if (step < 0 && currentStop <= -1) return;
+
+      event.preventDefault();
+      if (event.repeat) return;
+
+      const nextStop = currentStop + step;
+      const nextTop = nextStop < 0 ? 0 : nextStop >= SCENES.length ? afterPin : sceneTop(span, nextStop);
+      scrollTargetRef.current = { stop: nextStop, top: nextTop, at: performance.now() };
+      if (document.activeElement === document.body || document.activeElement === document.documentElement) {
+        page.focus({ preventScroll: true });
+      }
+      page.scrollTo({ top: nextTop });
+    };
+
     page.addEventListener('scroll', onScroll, { passive: true });
-    window.addEventListener('resize', onScroll);
+    page.addEventListener('wheel', clearTarget, { passive: true });
+    page.addEventListener('touchstart', clearTarget, { passive: true });
+    page.addEventListener('pointerdown', clearTarget, { passive: true });
+    window.addEventListener('resize', onResize);
+    window.addEventListener('keydown', onKeyDown);
+    const ro = typeof ResizeObserver !== 'undefined' ? new ResizeObserver(onResize) : null;
+    ro?.observe(page);
     return () => {
       cancelAnimationFrame(frame);
       page.removeEventListener('scroll', onScroll);
-      window.removeEventListener('resize', onScroll);
+      page.removeEventListener('wheel', clearTarget);
+      page.removeEventListener('touchstart', clearTarget);
+      page.removeEventListener('pointerdown', clearTarget);
+      window.removeEventListener('resize', onResize);
+      window.removeEventListener('keydown', onKeyDown);
+      ro?.disconnect();
     };
-    // followScroll reads only refs and the state setter.
+    // followScroll and pinSpan read only refs and the state setter.
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, []);
 
-  // A new scene's window starts at the top; move it to where the scroll has got to.
-  // eslint-disable-next-line react-hooks/exhaustive-deps
-  useLayoutEffect(followScroll, [scene]);
+  // Measure before first paint so desktop loads directly into the oversized chrome-free state without flicker,
+  // and re-sync win.scrollTop whenever a new scene mounts.
+  useLayoutEffect(() => {
+    followScroll(true);
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [scene]);
 
   // Each block of a section rises into place the first time it scrolls into view. Without an observer, or when
   // the reader asked for less motion, nothing is ever hidden.
@@ -952,8 +1134,8 @@ export function HomePage() {
   }, []);
 
   return (
-    <div ref={pageRef} className={motion ? 'home-page home-page--motion' : 'home-page'}>
-      <div className={scrolled ? 'home-bar home-bar--scrolled' : 'home-bar'}>
+    <div ref={pageRef} tabIndex={-1} className={motion ? 'home-page home-page--motion' : 'home-page'}>
+      <header className={scrolled ? 'home-bar home-bar--scrolled' : 'home-bar'}>
         <div className="home-wrap">
           <nav className="home-nav" aria-label="Orbit">
             <Link className="home-brand" to="/">
@@ -963,12 +1145,6 @@ export function HomePage() {
             <div className="home-nav-links">
               <Link to="/help">Docs</Link>
               <Link to="/download">Download</Link>
-              <a href={RELEASES_URL} target="_blank" rel="noreferrer">
-                Changelog
-              </a>
-              <a href={REPO_URL} target="_blank" rel="noreferrer">
-                GitHub
-              </a>
             </div>
             <div className="home-nav-right">
               <Link className="home-pill" to="/login">
@@ -980,10 +1156,11 @@ export function HomePage() {
             </div>
           </nav>
         </div>
-      </div>
+      </header>
 
       <div className="home-wrap">
-        <header className="home-hero">
+        <main>
+        <section className="home-hero" aria-label="Overview">
           <h1>
             Every machine. Many agents. <span>One project.</span>
           </h1>
@@ -1036,7 +1213,7 @@ export function HomePage() {
               ))}
             </ul>
           </div>
-        </header>
+        </section>
 
         <section className="home-sec" id="machines">
           <h2>
@@ -1499,7 +1676,7 @@ export function HomePage() {
                 <b>Decision for you</b>
                 <div>Billing API v2: keep the v1 webhook endpoint for one more release, or remove it now?</div>
               </div>
-              <h4>Open</h4>
+              <div className="home-phone-head">Open</div>
               <div className="home-row">
                 <Dot kind="wait" />
                 <div>
@@ -1584,6 +1761,21 @@ export function HomePage() {
           </p>
         </section>
 
+        <section className="home-sec" id="faq" aria-labelledby="faq-heading">
+          <h2 id="faq-heading">
+            Questions, answered plainly.{' '}
+            <span>How Orbit connects to your machines, runs agents, and fits hosted or self-hosted setups.</span>
+          </h2>
+          <div className="home-faq">
+            {HOME_FAQ.map((item) => (
+              <article key={item.question} className="home-faq-item">
+                <h3>{item.question}</h3>
+                <p>{item.answer}</p>
+              </article>
+            ))}
+          </div>
+        </section>
+
         <section className="home-close">
           <h2>Start with one machine.</h2>
           <p>Sign up, register the computer in front of you, and give the first task to an agent you already use.</p>
@@ -1594,18 +1786,13 @@ export function HomePage() {
             onDirectDownload={onDirectDownload}
           />
         </section>
+        </main>
 
         <footer className="home-footer">
           <span>Orbit is open source under the MIT licence.</span>
           <nav aria-label="More">
             <Link to="/help">Docs</Link>
             <Link to="/download">Download</Link>
-            <a href={RELEASES_URL} target="_blank" rel="noreferrer">
-              Changelog
-            </a>
-            <a href={REPO_URL} target="_blank" rel="noreferrer">
-              GitHub
-            </a>
             <Link to="/privacy">Privacy</Link>
           </nav>
         </footer>

@@ -35,6 +35,7 @@ export interface GroupableSession {
   released?: boolean | null;
   lastTurnOutcome?: string | null;
   endReason?: string | null;
+  sandboxQueued?: boolean | null;
   tags?: SessionTagRef[] | null;
 }
 
@@ -90,14 +91,14 @@ const sessionFailed = (s: GroupableSession): boolean =>
 export const sessionNeedsOwner = (s: GroupableSession): boolean =>
   (s.pendingApprovals ?? 0) > 0 || s.needsYou === true || (sessionFailed(s) && !s.retryAt);
 
-/** Working: running or queued, or a failure the server is retrying. With the session facts, phase RUNNING (a turn
- *  or work outside one, such as a background job) or PENDING decides; without them (an older control plane) the
- *  run status does. */
+/** Working: running or queued, parked with all sandboxes waiting for room (`sandboxQueued`), or a failure the server is
+ *  retrying. With the session facts, phase RUNNING (a turn or work outside one, such as a background job), PENDING, or
+ *  IDLE with `sandboxQueued` decides; without them (an older control plane) the run status does. */
 export const sessionIsWorking = (s: GroupableSession): boolean => {
   const status = s.status ?? s.runStatus;
   const phase = sessionPhaseOf(s);
   const inFlight = phase ? phase === 'RUNNING' || phase === 'PENDING' : status === 'RUNNING' || status === 'PENDING';
-  return s.running === true || inFlight || (status === 'FAILED' && !!s.retryAt);
+  return s.running === true || inFlight || (phase === 'IDLE' && s.sandboxQueued === true) || (status === 'FAILED' && !!s.retryAt);
 };
 
 /** Actively running (not queued or waiting to retry): leads the Working section ahead of queued rows. */
