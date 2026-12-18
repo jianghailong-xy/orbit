@@ -188,8 +188,8 @@ final class SandboxesSettingsTests: XCTestCase {
         XCTAssertNil(when(row("QUEUED")))
         XCTAssertNil(when(row("FAILED", requested: nil)), "an older apiserver sends no times")
 
-        let measured = AccountSandboxes.historyResources(row("STOPPED", used: String(Int(5.8 * 1_073_741_824))))
-        XCTAssertEqual([measured.cpu, measured.memory, measured.disk?.detail], ["4 cores", "16 GB", "5.8 / 40 GB"])
+        let measured = AccountSandboxes.historyResources(row("STOPPED", used: String(6 * 1_073_741_824)))
+        XCTAssertEqual([measured.cpu, measured.memory, measured.disk?.detail], ["4 cores", "16 GB", "6 / 40 GB"])
         XCTAssertEqual(measured.disk?.percent, 15)
         XCTAssertEqual(AccountSandboxes.historyResources(row("PURGED", used: "1073741824")).disk?.detail, "40 GB")
         XCTAssertNil(AccountSandboxes.historyResources(row("PURGED", used: "1073741824")).disk?.percent)

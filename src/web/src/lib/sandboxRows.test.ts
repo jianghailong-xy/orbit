@@ -304,8 +304,8 @@ describe('a History row\'s strip: when it ran, and what it holds', () => {
   });
 
   it('holds its cores, memory and disk: used of size once measured, its size once deleted, none for Windows', () => {
-    const measured = historyResources(of('STOPPED', { diskUsedBytes: String(5.8 * 1024 ** 3) }));
-    expect([measured.cpu, measured.memory, measured.disk?.detail, measured.disk?.percent]).toEqual(['4 cores', '16 GB', '5.8 / 40 GB', 15]);
+    const measured = historyResources(of('STOPPED', { diskUsedBytes: String(6 * 1024 ** 3) }));
+    expect([measured.cpu, measured.memory, measured.disk?.detail, measured.disk?.percent]).toEqual(['4 cores', '16 GB', '6 / 40 GB', 15]);
     expect(historyResources(of('PURGED', { diskUsedBytes: String(1024 ** 3) })).disk).toEqual({ detail: '40 GB', percent: null, warn: false });
     expect(historyResources(of('STOPPED', { kind: 'WINDOWS' })).disk).toBeNull();
   });

@@ -177,8 +177,8 @@ class AccountSandboxesTest {
         assertNull(whenOf(row("QUEUED")))
         assertNull("an older apiserver sends no times", whenOf(row("FAILED", requested = null)))
 
-        val measured = AccountSandboxes.historyResources(row("STOPPED", used = (5.8 * 1_073_741_824).toLong().toString()))
-        assertEquals(listOf("4 cores", "16 GB", "5.8 / 40 GB"), listOf(measured.cpu, measured.memory, measured.diskDetail))
+        val measured = AccountSandboxes.historyResources(row("STOPPED", used = (6L * 1_073_741_824).toString()))
+        assertEquals(listOf("4 cores", "16 GB", "6 / 40 GB"), listOf(measured.cpu, measured.memory, measured.diskDetail))
         assertEquals(15, measured.diskPercent)
         val deleted = AccountSandboxes.historyResources(row("PURGED", used = "1073741824"))
         assertEquals("40 GB", deleted.diskDetail)

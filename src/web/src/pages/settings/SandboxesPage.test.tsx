@@ -829,7 +829,8 @@ describe('Settings over a payload from an apiserver before kinds', () => {
     expect(text(popup())).toContain('Its disk is kept for 30 days');
     await click(button(popup()!, 'Cancel'));
     await openAllSandboxes();
-    expect(text(rowOf(kept))).toMatch(/Disk kept until .* · .*GB.* · .*@/);
+    expect(text(rowOf(kept).querySelector('.sandbox-account-facts'))).toMatch(/Disk kept until .* · .*@/);
+    expect(text(rowOf(kept).querySelector('.sandbox-history-meters [data-resource="disk"]'))).toMatch(/^Disk.*GB$/);
     expect(container.textContent).not.toMatch(/Windows ·|Android ·|Files deleted/);
   });
 });
