@@ -298,7 +298,7 @@ struct ProviderKeyEditSheet: View {
     private func fixWithAgent(_ failed: TestFailure) {
         let label = name.trimmingCharacters(in: .whitespacesAndNewlines)
         let facts = KeyFix.Facts(label: label, slug: key.slug, kind: KeyFix.kind(presetSlug: key.presetSlug),
-                                 runtime: key.runtime, baseUrl: endpoint, model: failed.model,
+                                 runtime: key.runtime ?? "claude", baseUrl: endpoint, model: failed.model,
                                  error: failed.message, savedOff: true)
         let handoff = KeyFixHandoff(label: label, text: KeyFix.prompt(facts, secrets: [apiKey]))
         saving = true
