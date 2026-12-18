@@ -1,5 +1,6 @@
 // @vitest-environment jsdom
 import { readFileSync } from 'node:fs';
+import path from 'node:path';
 import { act } from 'react';
 import { createRoot, type Root } from 'react-dom/client';
 import { renderToStaticMarkup } from 'react-dom/server';
@@ -210,7 +211,7 @@ describe('a session with no SOURCE refusal', () => {
 
   describe('an Antigravity .agents refusal', () => {
     // The runner's own sentences, out of its source: a rewording there that the card no longer reads fails here.
-    const go = readFileSync(new URL('../../../runner-go/antigravity_home.go', import.meta.url), 'utf8');
+    const go = readFileSync(path.resolve(import.meta.dirname, '../../../runner-go/antigravity_home.go'), 'utf8');
     const said = (start: string, ...values: string[]): string => {
       const format = [...go.matchAll(/fmt\.Errorf\("([^"]+)"/g)].map((m) => m[1]!).find((f) => f.startsWith(start));
       if (!format) throw new Error(`antigravity_home.go no longer says ${start}`);
