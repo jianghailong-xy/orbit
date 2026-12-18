@@ -194,7 +194,7 @@ struct SettingsMacSandboxesPage: View {
         }()
         let today: Int? = {
             guard isCurrentMonth, let usage else { return nil }
-            return AccountSandboxes.utcDayOfMonth(usage.asOf)
+            return AccountSandboxes.dayOfMonth(usage.asOf)
         }()
 
         return SettingsMacCard {
@@ -716,7 +716,7 @@ private struct MacSandboxDiskMeterTrack: View {
     }
 }
 
-/// Monthly core-hours by UTC day matching web's `DailyChart` (`SandboxUsageCharts.tsx`):
+/// Monthly core-hours by day (the device's time zone's) matching web's `DailyChart` (`SandboxUsageCharts.tsx`):
 /// 3 round gridlines, Y-axis ticks, column per day (today in lighter tint), busiest & today value labels,
 /// hover highlight + live detail readout, and weekly X-axis ticks + Today.
 private struct MacSandboxDailyChart: View {

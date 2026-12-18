@@ -1,4 +1,4 @@
-import { ConflictException, ForbiddenException, Injectable, Logger, NotFoundException, ServiceUnavailableException, BadRequestException } from '@nestjs/common';
+import { HttpException, HttpStatus, ConflictException, ForbiddenException, Injectable, Logger, NotFoundException, ServiceUnavailableException, BadRequestException } from '@nestjs/common';
 import { CreatorType, Prisma } from '@prisma/client';
 import {
   ORBIT_RELEASE_REPOSITORY_DEFAULT,
@@ -7,10 +7,12 @@ import {
   type HelpAskConversation,
   type HelpAskList,
   type HelpAskMessage,
+  type HelpAskPage,
   type HelpAskRow,
   type HelpAskStatus,
   type HelpAskStuck,
 } from '@orbit/shared';
+import { withTransactionRetry } from '../common/transaction-retry';
 import { PrismaService } from '../prisma/prisma.service';
 import type { CreateTaskDto } from '../tasks/dto';
 import { TasksService } from '../tasks/tasks.service';
@@ -86,6 +88,25 @@ function readQuestion(body: unknown): string {
   return content.trim();
 }
 
+// The page is optional. A removed chip must leave no object id or failure behind.
+function askOrigin(surface: unknown, page: HelpAskPage | null) {
+  if (surface !== undefined && surface !== 'drawer' && surface !== 'article' && surface !== 'help-center') {
+    throw new BadRequestException('Unknown Ask surface.');
+  }
+  const path = page?.route.split(/[?#]/)[0] ?? '';
+  const object = /^\/(?:settings\/)?(machine|session|task|project|workspace)s\/([a-zA-Z0-9_-]+)(?:\/|$)/.exec(path);
+  const article = /^\/help\/[^/]+\/([a-z0-9-]+)$/.exec(path);
+  const identified = object && object[2] !== 'new';
+  return {
+    surface: surface ?? (article ? 'article' : page ? 'page' : 'api'),
+    objectKind: identified ? object[1] : article ? 'article' : null,
+    objectId: identified ? object[2] : article?.[1] ?? null,
+    failureKind: page?.errors.find((error) => /^[a-z]+\.[a-z-]+$/.test(error)) ?? null,
+  };
+}
+
+export const HELP_ASK_PER_HOUR = 30;
+
 function noKey(): ServiceUnavailableException {
   return new ServiceUnavailableException({
     code: 'HELP_ASK_NO_KEY',
@@ -105,21 +126,44 @@ export class HelpAsk {
     private readonly library: HelpLibrary,
   ) {}
 
+  // Serialize admission and the question write across replicas. Only user messages consume
+  // budget, including failed attempts. A refused write spends nothing. Never wait for the model here.
+  private async checkLimit(tx: Prisma.TransactionClient, ownerId: string): Promise<void> {
+    await tx.$queryRaw`SELECT pg_advisory_xact_lock(hashtextextended(${'help-ask:' + ownerId}, 0))::text`;
+    const since = new Date(Date.now() - 3_600_000);
+    const [usage] = await tx.$queryRaw<{ count: number }[]>`
+      SELECT count(*)::int AS count
+        FROM "help_ask_conversation" c, jsonb_array_elements(c.messages) m
+       WHERE c.owner_id = ${ownerId}::uuid AND c.updated_at >= ${since}
+         AND m->>'role' = 'user' AND m->>'at' >= ${since.toISOString()}`;
+    if (usage.count >= HELP_ASK_PER_HOUR) {
+      throw new HttpException({
+        code: 'HELP_ASK_RATE_LIMITED',
+        message: `Ask allows ${HELP_ASK_PER_HOUR} questions per account per hour, including follow-ups. Please try again later.`,
+      }, HttpStatus.TOO_MANY_REQUESTS);
+    }
+  }
+
   /** POST /api/help/ask: `{ content, page? }`. Writes the Ask working, starts its answer, and returns its id. */
   async create(ownerId: string, body: unknown): Promise<{ id: string }> {
     const content = readQuestion(body);
     const page = readHelpAskPage((body as { page?: unknown }).page);
+    const origin = askOrigin((body as { surface?: unknown }).surface, page);
     if (!helpAskCanAnswer()) throw noKey();
     const message: HelpAskMessage = { role: 'user', text: content, at: new Date().toISOString() };
-    const row = await this.prisma.helpAskConversation.create({
-      data: {
-        ownerId,
-        title: helpAskTitle(content),
-        page: page ? (page as unknown as Prisma.InputJsonValue) : Prisma.DbNull,
-        messages: [message] as unknown as Prisma.InputJsonValue,
-        status: 'working',
-      },
-      select: { id: true },
+    const row = await withTransactionRetry(this.prisma, async (tx) => {
+      await this.checkLimit(tx, ownerId);
+      return tx.helpAskConversation.create({
+        data: {
+          ownerId,
+          origin,
+          title: helpAskTitle(content),
+          page: page ? (page as unknown as Prisma.InputJsonValue) : Prisma.DbNull,
+          messages: [message] as unknown as Prisma.InputJsonValue,
+          status: 'working',
+        },
+        select: { id: true },
+      });
     });
     this.answerLater(row.id, ownerId);
     return { id: row.id };
@@ -134,14 +178,17 @@ export class HelpAsk {
     if (!helpAskCanAnswer()) throw noKey();
     const message: HelpAskMessage = { role: 'user', text: content, at: new Date().toISOString() };
     const stale = new Date(Date.now() - HELP_ASK_STALE_MS);
-    const written = await this.prisma.$executeRaw`
-      UPDATE "help_ask_conversation"
-         SET "messages" = "messages" || jsonb_build_array(${JSON.stringify(message)}::jsonb),
-             "status" = 'working',
-             "updated_at" = CURRENT_TIMESTAMP
-       WHERE "id" = ${id}::uuid AND "owner_id" = ${ownerId}::uuid
-         AND ("status" <> 'working' OR "updated_at" < ${stale})
-         AND jsonb_array_length("messages") < ${HELP_ASK_MAX_MESSAGES - 1}`;
+    const written = await withTransactionRetry(this.prisma, async (tx) => {
+      await this.checkLimit(tx, ownerId);
+      return tx.$executeRaw`
+        UPDATE "help_ask_conversation"
+           SET "messages" = "messages" || jsonb_build_array(${JSON.stringify(message)}::jsonb),
+               "status" = 'working',
+               "updated_at" = CURRENT_TIMESTAMP
+         WHERE "id" = ${id}::uuid AND "owner_id" = ${ownerId}::uuid
+           AND ("status" <> 'working' OR "updated_at" < ${stale})
+           AND jsonb_array_length("messages") < ${HELP_ASK_MAX_MESSAGES - 1}`;
+    });
     if (written === 0) {
       const row = await this.own(ownerId, id);
       if (messagesOf(row.messages).length >= HELP_ASK_MAX_MESSAGES - 1) {
@@ -276,6 +323,17 @@ export class HelpAsk {
     });
   }
 
+  /** Count choices, never reads of the Still stuck panel. Leave updated_at (the answer clock) alone. */
+  async recordStuck(ownerId: string, id: string, choice: 'retry' | 'github' | 'admin'): Promise<void> {
+    const written = await this.prisma.$executeRaw`
+      UPDATE help_ask_conversation
+         SET stuck_retry = stuck_retry + (${choice} = 'retry')::int,
+             stuck_github = stuck_github + (${choice} = 'github')::int,
+             stuck_admin = stuck_admin + (${choice} = 'admin')::int
+       WHERE id = ${id}::uuid AND owner_id = ${ownerId}::uuid`;
+    if (!written) throw new NotFoundException('no such question');
+  }
+
   /** GET /api/help/ask/:id/stuck: who Ask your admin sends to, whether it was sent, and what a report carries. */
   async stuck(ownerId: string, id: string): Promise<HelpAskStuck> {
     const [row, admin, workspaces] = await Promise.all([
@@ -297,6 +355,7 @@ export class HelpAsk {
    * with the task already sent. Refused to an administrator, and when the instance has no other.
    */
   async askAdmin(ownerId: string, id: string): Promise<HelpAskAdminResult> {
+    await this.recordStuck(ownerId, id, 'admin');
     const row = await this.own(ownerId, id);
     if (row.sentToAdminAt) {
       return { taskId: row.adminTaskId ?? '', adminName: row.admin?.name ?? 'your admin', at: row.sentToAdminAt.toISOString() };

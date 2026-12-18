@@ -1,3 +1,4 @@
+import { HelpForError } from './help/HelpLearnMore';
 import { useRowWidth, useSideFit } from '../lib/panelLayout';
 import { usePanelWidth } from '../lib/usePanelWidth';
 import { PanelResizer } from './ui/PanelResizer';
@@ -4263,6 +4264,9 @@ export function WorkspaceView({
     else ids.delete(folderId);
     writeOpenFolders(scopeWorkspaceId, ids);
     setOpenFolders({ workspaceId: scopeWorkspaceId, ids });
+    // Closed from its pinned header, deep in its rows: the list scrolls back so the folder's row stays in view.
+    if (!open) requestAnimationFrame(() => [...(listRef.current?.querySelectorAll<HTMLElement>('.session-folder-row') ?? [])]
+      .find((el) => el.dataset.folderId === folderId)?.scrollIntoView({ block: 'nearest' }));
   };
   const sessionsOpts = sessionsQuery({
     runnerId: listRunnerId,
@@ -6176,6 +6180,7 @@ export function WorkspaceView({
     QUEUED_NOTICE_DELAY_MS,
     queuedNoticeScope,
   );
+  const waitError = selectedStartingSession?.queuedReason === 'runner_offline' ? 'session.waiting-to-resume' : undefined;
   const showQueuedNotice =
     selectedIsQueued && queuedNoticeVisible(selectedStartingSession, delayedQueuedNotice);
   // Held by its runner's update: the page and the message foot row explain it (board 2).
@@ -11760,7 +11765,7 @@ export function WorkspaceView({
     );
     // One wrapper, open or not, so the row keeps its node (and keyboard focus) as it opens and closes.
     return (
-      <div key={row.folder.id} className="session-folder-group">
+      <div key={row.folder.id} className={`session-folder-group${expanded ? ' open' : ''}`}>
         {folderRow}
         {expanded && (
           <FolderPreviewRows
@@ -14067,7 +14072,7 @@ export function WorkspaceView({
                 <RunNeverStartedCard never={neverStarted} actions={neverStartedActions} />
               )}
               {placeholder === 'queued' && showQueuedNotice && !neverStarted && !scheduleRunCard && !accountPausedHold && (
-                dshQueueRepair ? <DshRepairCard repair={dshQueueRepair} help={authErrorHelp} /> : antigravityQueueRepair ? <AntigravityRepairCard repair={antigravityQueueRepair} help={authErrorHelp} /> : <div className="chat-queued-state">
+                dshQueueRepair ? <DshRepairCard repair={dshQueueRepair} help={authErrorHelp} /> : antigravityQueueRepair ? <AntigravityRepairCard repair={antigravityQueueRepair} help={authErrorHelp} /> : <div className="chat-queued-state" data-help-error={waitError}>
                   <div className="chat-queued-dots" aria-hidden="true">
                     <span />
                     <span />
@@ -14087,6 +14092,7 @@ export function WorkspaceView({
                       <>
                         <div className="chat-queued-title">{waitedStory ? waitedTitle(waitedStory.full) : queuedTitle(selectedSession ?? selected)}</div>
                         <div className="chat-queued-desc">{waitedStory ? waitedDescription(waitedStory.full) : slotWaitDescription}</div>
+                        <HelpForError error={waitError} />
                         {waitedStory && <OtherMachines others={waitedStory.others} />}
                         {startAnywayAction}
                       </>
@@ -14337,7 +14343,8 @@ export function WorkspaceView({
                     </div>
                     {startAnywayAction}
                   </div>
-                ) : <div className="chat-note chat-slot-wait">
+                ) : <div className="chat-note chat-slot-wait" data-help-error={waitError}>
+                  <HelpForError error={waitError} />
                   <span>{waitedStory ? waitedTitle(waitedStory.full) : queuedTitle(selectedSession ?? selected)}</span>
                   <span>{waitedStory ? waitedDescription(waitedStory.full) : slotWaitDescription}</span>
                 </div>

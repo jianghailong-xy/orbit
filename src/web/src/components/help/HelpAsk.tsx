@@ -27,6 +27,7 @@ import { useHelpAccount } from '../../lib/help/useHelpAccount';
 import {
   askYourAdmin,
   helpAskStuckQuery,
+  recordStuck,
   REPORT_NOT_INCLUDED,
   reportBody,
   reportIssueUrl,
@@ -91,7 +92,8 @@ export function NewAsk({
     if (sending) return;
     setSending(true);
     try {
-      const made = await createHelpAsk({ content, page });
+      const surface = handed ? 'article' : pathname === '/help' || pathname.startsWith('/help/') ? 'help-center' : 'drawer';
+      const made = await createHelpAsk({ content, page, surface });
       void qc.invalidateQueries({ queryKey: ['help', 'ask', 'list'] });
       onAsked(made.id);
     } catch (error) {
@@ -367,7 +369,10 @@ function StillStuck({
           <div className="help-ask-stuck-title">Still stuck?</div>
           <div className="help-ask-stuck-sub">Say what's still wrong and the guide tries again, or hand it to a person.</div>
         </div>
-        <button type="button" className="help-ask-stuck-row" data-row-focus="" data-help-stuck="retry" onClick={onTellIt}>
+        <button type="button" className="help-ask-stuck-row" data-row-focus="" data-help-stuck="retry" onClick={() => {
+          recordStuck(askId, 'retry');
+          onTellIt();
+        }}>
           <span className="help-ask-stuck-icon" aria-hidden><EditOutlined /></span>
           <span className="help-ask-stuck-text"><span>Tell it what's still wrong</span></span>
           <RightOutlined className="help-ask-stuck-chevron" />
@@ -402,7 +407,10 @@ function StillStuck({
           data-help-stuck="github"
           aria-expanded={reviewing}
           disabled={!data}
-          onClick={() => setReviewing((r) => !r)}
+          onClick={() => {
+            if (!reviewing) recordStuck(askId, 'github');
+            setReviewing(!reviewing);
+          }}
         >
           <span className="help-ask-stuck-icon is-github" aria-hidden><GithubOutlined /></span>
           <span className="help-ask-stuck-text">

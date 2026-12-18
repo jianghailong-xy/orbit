@@ -57,7 +57,7 @@ function EnrollMark({ mark }: { mark: Mark }) {
 function EnrollShell({ mark, children }: { mark: Mark; children: ReactNode }) {
   return (
     <div className="login-page enroll-page">
-      <main className="enroll-form">
+      <main className="enroll-form" data-help-error={mark === 'expired' ? 'runner.enrollment-failed' : undefined}>
         <EnrollMark mark={mark} />
         {children}
       </main>
@@ -240,6 +240,7 @@ export function EnrollPage() {
         <a className="enroll-quiet-link" href="/">
           Go to Orbit
         </a>
+        <a href="/help/machines-and-engines/add-a-machine">Learn more →</a>
       </EnrollShell>
     );
   }

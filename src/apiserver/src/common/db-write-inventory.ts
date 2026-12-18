@@ -103,6 +103,24 @@ export interface TransactionUnit {
  */
 export const TRANSACTION_UNITS: readonly TransactionUnit[] = [
   {
+    at: 'help/help-ask.ts#create', shape: 'TX_RETRIED',
+    locks: 'Account advisory transaction lock before reading usage and the new conversation insert.',
+    identity: 'The caller and the submitted question, timestamped before admission.',
+    isolation: '', attempts: 4,
+    replay: 'Rollback discards the question. Each retry locks the account and checks its rolling hour again.',
+    effects: 'Answer generation starts only after commit.',
+    answer: 'Typed 503 after retry exhaustion, with no question or model call.',
+  },
+  {
+    at: 'help/help-ask.ts#followUp', shape: 'TX_RETRIED',
+    locks: 'Account advisory transaction lock before reading usage and the conditional update by conversation and owner.',
+    identity: 'The caller and the submitted question, timestamped before admission.',
+    isolation: '', attempts: 4,
+    replay: 'Rollback discards the question. Each retry locks the account and checks its rolling hour again.',
+    effects: 'Answer generation starts only after commit.',
+    answer: 'Typed 503 after retry exhaustion, with no question or model call.',
+  },
+  {
     at: 'users/users.controller.ts#updatePreferences', shape: 'TX_RETRIED',
     locks: 'The authenticated user row FOR NO KEY UPDATE, then its preference UPDATE. A changed default permission mode appends one activity row, which has no foreign key or trigger.',
     identity: 'The user id and validated preference patch. An unchanged default permission mode needs no audit row.',
@@ -5516,10 +5534,9 @@ export const STATEMENT_UNITS: readonly StatementUnit[] = [
   // settings write that does not arrive changes nothing a reader decides from — the space's entries
   // and its review queue are untouched by either.
   { at: "wiki/wiki.service.ts#updateSpace", class: "ONE_ROW_BY_KEY", statements: 1, note: "The space's settings (push, autoAcceptReinforce, automaticSpotChecks, the review mode with when and by whom it last changed, and where its chats run) and its title. One UPDATE predicated on the space and its owner, which is what makes another account's id write nothing; the keys it writes are merged into the stored settings in SQL (`settings || $patch`) and never include `maintenance`, nor `chat` unless the request names it, so a concurrent write of the maintenance key — `wiki.setWikiMaintenance`, the unit this method calls first when a request names maintenance — survives it, as does the workspace a chat's create remembers (`wiki/wiki-chat.ts#create`)." },
-  { at: 'help/help-ask.ts#create', class: 'INSERT', statements: 1, note: "A question to the help center's Ask (1668): one INSERT of the caller's own help_ask_conversation row, working, with the question as its first message. Refused before it when the server has no DeepSeek key, so nothing is written for a question nobody can answer. Its answer is written after it by #answer, off the request." },
-  { at: 'help/help-ask.ts#followUp', class: 'ONE_ROW_CAS', statements: 1, note: "A follow-up (1668): one UPDATE of the caller's own help_ask_conversation row by (id, owner_id), only while it is not waiting on an answer (or the wait went stale) and has room, appending the question to `messages` in SQL (`messages || $message`) and setting it working. Two follow-ups that race: the second matches nothing and is told the last question is still being answered." },
   { at: 'help/help-ask.ts#answer', class: 'ONE_ROW_CAS', statements: 1, note: "An Ask's answer (1668), once DeepSeek has answered or failed, outside any request: one UPDATE of the help_ask_conversation row by id, only while it is working, appending the answer (or why there is none) to `messages` in SQL and setting it answered or failed. An answer that arrives after the wait went stale and a follow-up was asked lands on that follow-up's turn; one that arrives after another answer matches nothing." },
   { at: 'help/help-feedback.ts#record', class: 'ONE_ROW_BY_KEY', statements: 1, note: "Did this help? / Did this answer it? (0900): one upsert of the person's own vote, keyed by (user_id, kind, item_id), whose primary key keeps one vote per person per item; its update half is how a second vote replaces the first, the answer and its time with it. Two presses that race both land on the one row, and the later one stands." },
+  { at: 'help/help-ask.ts#recordStuck', class: 'ONE_ROW_CAS', statements: 1, note: "One atomic increment on a single Ask by id and owner_id. Concurrent presses each count once and leave the answer clock unchanged." },
   { at: 'help/help-ask.ts#askAdmin', class: 'ONE_ROW_CAS', statements: 1, note: "Still stuck → Ask your admin (1668): one UPDATE of the caller's own help_ask_conversation row by (id, owner_id), only while sent_to_admin_at is null, writing the admin, the admin's task and the time, after the admin's task was made by tasks/tasks.service.ts#create (its own unit, under the caller key `help-ask-admin:<Ask>`, so a retry finds the same task). A second press that raced the first matches nothing; the row it then reads is the first one's. A crash between the two leaves the admin's task and an unsent Ask, and the next press finds that task by its key and writes the row." },
   { at: 'wiki/wiki-chat.ts#create', class: 'ONE_ROW_BY_KEY', statements: 1, note: "The workspace a space's chats run in, remembered once a chat was made in another (contract `chat.create.rules`): one UPDATE predicated on the space and its owner that merges the `chat` key over the settings in SQL (`settings || $patch`), so a concurrent write of any other key survives it. After the session's own transaction (sessions.writeChat) committed, so a refused chat remembers nothing; a crash between the two leaves a chat whose workspace the next create names again." },
   { at: "wiki/wiki.service.ts#bindWorkspace", class: "ONE_ROW_CAS", statements: 1, note: "The manual half of the binding (§2.1): one upsert keyed by the workspace, whose unique index is what makes a workspace belong to at most one space. The workspace and the space are read first, each owner-scoped, so another account's workspace or space is a 404 rather than a row written; the upsert's `update` half is what re-binds a workspace the owner moved to another space, and what clears `left_out_at` when the owner turns one back on." },

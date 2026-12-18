@@ -194,7 +194,8 @@ func init() {
 	}
 	// Only a runner the managed image's entrypoint started has the browser (browser_supervisor.go).
 	if declaresBrowserClear(os.LookupEnv) {
-		runnerCapabilitiesV1 += "," + browserClearCapabilityV1 + "," + browserOpenCapabilityV1 + "," + loginRunnerBrowserCapabilityV1
+		runnerCapabilitiesV1 += "," + browserClearCapabilityV1 + "," + browserOpenCapabilityV1 + "," + loginRunnerBrowserCapabilityV1 +
+			"," + loginCloudBrowserCapabilityV1
 	}
 }
 
@@ -1393,6 +1394,11 @@ func (t *Transport) dirProbeResult(b RunnerDirProbeResult) error {
 // whether this machine ended up signed in.
 func (t *Transport) loginResult(b LoginResultRequest) error {
 	return t.do(nil, "POST", "/runner/login-result", b, nil, 15*time.Second)
+}
+
+// cloudBrowserSignInResult answers on another runner's sign-in finished in this runner's browser (login_cloud_browser.go).
+func (t *Transport) cloudBrowserSignInResult(b CloudBrowserSignInResult) error {
+	return t.do(nil, "POST", "/runner/browser/sign-in-result", b, nil, 15*time.Second)
 }
 
 // claudeAccountSwapResult reports where a heartbeat-delivered Claude account swap stands

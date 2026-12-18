@@ -312,6 +312,9 @@ export const TENANT_ISOLATION_CASES: Readonly<Record<string, TenantCase>> = {
   // Followed from /role and /disabled (same AdminController, same admin-only guard): the subject is an enabled member whose
   // quota the administrator sets; mode DEFAULT is already what the account has, so it is answered as it is and nothing is written.
   'PATCH /admin/users/:id/drive-quota': { request: (of) => ({ params: { id: of.adminSubjectId }, body: { mode: 'DEFAULT' } }) },
+  // Admin → Users' sandbox usage (SandboxAdminController, admin-only guard): the administrator reads the subject's
+  // core-hours; a member is refused, and a read writes nothing.
+  'GET /admin/sandboxes/usage/:userId': { request: (of) => ({ params: { userId: of.adminSubjectId } }) },
   // The subject is enabled, and an administrator besides it is too: the administrator disables it.
   'PATCH /admin/users/:id/disabled': { request: (of) => ({ params: { id: of.adminSubjectId }, body: { disabled: true } }) },
   // The subject has no Google account linked: the administrator is answered its sign-in methods as they are.
@@ -1092,8 +1095,9 @@ export const TENANT_ISOLATION_BY_HAND: Readonly<Record<string, string>> = {
     + 'a self-managed one or a guest\'s view is 404 with no row written (managed-runners/browser-state.ts:122); '
     + 'browser-state.pg.spec.ts section 2 sends it as each and checks browser_clear_requested_at stayed NULL',
   'POST /runners/:id/browser/sign-in':
-    "behind the browser switch, which the census server leaves off. The owner's managed runner is read by (runnerId, ownerId) "
-    + 'before its sign-in is read or updated (managed-runners/browser-state.ts:177); login-runner-browser.pg.spec.ts sends it as another account.',
+    "behind the browser switch, which the census server leaves off. The runner is read by (runnerId, ownerId) before its "
+    + "sign-in is read or updated, another account's answering 404 (managed-runners/browser-state.ts:198); "
+    + 'login-runner-browser.pg.spec.ts sends it as another account.',
   // ── The help center's Ask (board 02): the id is an Ask, which the census's fixture account has none of ──
   'GET /help/ask/:id':
     'the Ask is read by (id, the caller) before anything else, so another account\'s Ask answers 404 (help/help-ask.ts:158, :260); help-ask.pg.spec.ts "another account" sends it with the owner\'s Ask',
@@ -1101,6 +1105,8 @@ export const TENANT_ISOLATION_BY_HAND: Readonly<Record<string, string>> = {
     'the follow-up is written by one UPDATE keyed by (id, the caller), and when it matches nothing the Ask is read by (id, the caller), so another account\'s Ask answers 404 and nothing is written or asked (help/help-ask.ts:142, :146, :260); help-ask.pg.spec.ts "another account" sends it and reads the owner\'s Ask unchanged',
   'GET /help/ask/:id/stuck':
     'the Ask is read by (id, the caller) before anything else, so another account\'s Ask answers 404 (help/help-ask.ts:282, :260); help-ask.pg.spec.ts "another account" sends it with the owner\'s Ask',
+  'POST /help/ask/:id/stuck':
+    'the counter update matches both the Ask id and the caller as owner, otherwise 404 (help/help-ask.ts recordStuck, help-ask-stage0.spec.ts)',
   'POST /help/ask/:id/admin':
     'the Ask is read by (id, the caller) before the admin is looked up or the task made, so another account\'s Ask answers 404 and no task is made or Ask marked sent (help/help-ask.ts:300, :260); help-ask.pg.spec.ts "another account" sends it and counts both',
   'GET /integrations/github/repos/:id/branches':

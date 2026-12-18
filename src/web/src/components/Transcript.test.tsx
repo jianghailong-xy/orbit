@@ -83,7 +83,7 @@ describe('transcript sign-in cards', () => {
     expect(html).toContain('data-settled="superseded"');
   });
 
-  it('shows the message the retry would re-send', () => {
+  it('renders engine.signed-out and shows the message the retry would re-send', () => {
     const html = renderToStaticMarkup(
       <AuthErrorCtx.Provider
         value={{ provider: 'codex', onRetry: () => {}, retryText: 'ship the thing' }}
@@ -92,6 +92,8 @@ describe('transcript sign-in cards', () => {
       </AuthErrorCtx.Provider>,
     );
 
+    expect(html).toMatch(/<div class="chat-authfix"[^>]*data-help-error="engine\.signed-out"/);
+    expect(html).toContain('data-help-article="install-or-update-an-engine"');
     expect(html).toContain('ship the thing');
     expect(html).toContain('Retry — re-send my last message');
   });
@@ -177,6 +179,7 @@ describe('transient provider error card', () => {
     const html = render(OVERLOADED);
 
     expect(html).toContain('chat-quota');
+    expect(html).not.toContain('data-help-error="account.quota-exhausted"');
     expect(html).toContain('Provider unavailable');
     expect(html).toContain('overloaded_error');
     expect(html).not.toContain('chat-error');
@@ -569,8 +572,10 @@ describe('spent quota card', () => {
       </AutoRetryCtx.Provider>,
     );
 
-  it('keeps the switch on the card when auto-retry is off, in the off position', () => {
+  it('renders account.quota-exhausted and keeps the switch visible when auto-retry is off', () => {
     const html = offCard(LIMIT);
+    expect(html).toMatch(/<div class="chat-quota"[^>]*data-help-error="account\.quota-exhausted"/);
+    expect(html).toContain('data-help-article="account-out-of-quota"');
 
     expect(html).toContain('data-on="false"');
     expect(html).toContain('aria-checked="false"');

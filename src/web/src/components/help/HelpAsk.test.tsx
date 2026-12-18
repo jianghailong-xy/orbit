@@ -201,6 +201,7 @@ describe('a new question (board 02 ①)', () => {
       url: '/api/help/ask',
       body: {
         content: 'Why is build-box offline?',
+        surface: 'drawer',
         page: { route: '/settings/machines', label: 'Settings → Machines', errors: ['runner.offline'] },
       },
     }]);
@@ -353,7 +354,10 @@ describe('Still stuck (board 02 ② right frame, side note 5)', () => {
       box.dispatchEvent(new Event('input', { bubbles: true }));
     });
     await click(button('Send')!);
-    expect(posts).toEqual([{ url: '/api/help/ask/s-ask/messages', body: { content: 'It is awake and still shows Offline.' } }]);
+    expect(posts).toEqual([
+      { url: '/api/help/ask/s-ask/stuck', body: { choice: 'retry' } },
+      { url: '/api/help/ask/s-ask/messages', body: { content: 'It is awake and still shows Offline.' } },
+    ]);
     expect(pane().dataset.helpAskSession).toBe('s-ask');
     // The follow-up shows at once, being answered.
     expect([...pane().querySelectorAll('.help-ask-question')].map((q) => q.textContent)).toEqual([
@@ -395,6 +399,7 @@ describe('Still stuck (board 02 ② right frame, side note 5)', () => {
     vi.stubGlobal('open', (url: string) => { opened.push(url); return null; });
     await answeredNo();
     await click(row('github')!);
+    expect(posts).toEqual([{ url: '/api/help/ask/s-ask/stuck', body: { choice: 'github' } }]);
     expect(opened).toEqual([]);
     const shown = pane().querySelector('[data-help-report-body]')!.textContent!;
     expect(pane().querySelector('[data-help-report]')!.textContent).toContain('What a report includes');

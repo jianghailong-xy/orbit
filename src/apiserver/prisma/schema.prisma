@@ -11722,6 +11722,10 @@ model HelpAskConversation {
   owner         User      @relation("HelpAskConversationOwner", fields: [ownerId], references: [id], onDelete: Cascade)
   title         String
   page          Json?
+  origin        Json?
+  stuckRetry    Int       @default(0) @map("stuck_retry")
+  stuckGithub   Int       @default(0) @map("stuck_github")
+  stuckAdmin    Int       @default(0) @map("stuck_admin")
   messages      Json      @default("[]")
   status        String
   adminId       String?   @map("admin_id") @db.Uuid

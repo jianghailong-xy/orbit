@@ -1,3 +1,4 @@
+import { HelpForError } from './help/HelpLearnMore';
 import type { ReactNode } from 'react';
 import type { AccessToken } from '../api';
 import {
@@ -61,7 +62,7 @@ export function AccessTokenTable({
       title: 'Expires',
       cell: (token) =>
         token.state !== 'ACTIVE' ? (
-          <span className="access-token-ended-line">{endedLine(token)}</span>
+          <span className="access-token-ended-line">{endedLine(token)} <HelpForError error="token.invalid" /></span>
         ) : token.expiresAt === null ? (
           <Badge tone="warning" className="access-token-never">
             {NEVER_EXPIRES}
@@ -143,7 +144,7 @@ export function AccessTokenTable({
             </tr>
           ) : (
             tokens.map((token) => (
-              <tr key={token.id} className={token.state === 'ACTIVE' ? undefined : 'access-token-ended'}>
+              <tr key={token.id} data-help-error={token.state === 'ACTIVE' ? undefined : 'token.invalid'} className={token.state === 'ACTIVE' ? undefined : 'access-token-ended'}>
                 {columns.map((column, index) => (
                   <td key={index} style={column.end ? end : undefined}>
                     {column.cell(token)}

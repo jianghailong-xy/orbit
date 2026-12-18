@@ -362,6 +362,11 @@ describe('a runner’s page, laid out as web.png', () => {
       ['warn', 'Can’t update itself', 'Copy Command'],
       ['warn', 'Claude Code update failed', 'Update Engines Now'],
     ]);
+    const warnings = $$('.rd-attention-card');
+    expect(warnings[0].dataset.helpError).toBe('engine.signed-out');
+    expect(warnings[0].querySelector('[data-help-article="install-or-update-an-engine"]')).not.toBeNull();
+    expect(warnings[2].dataset.helpError).toBeUndefined(); // 99% is not exhausted.
+    expect(warnings[5].dataset.helpError).toBe('runner.outdated');
     // A window with no reset time reported says nothing about one.
     expect(cards()[3].detail).toBe('tools runs on this machine’s Codex login — its sessions pause if the limit runs out.');
 
@@ -668,13 +673,13 @@ describe('a runner’s page, laid out as web.png', () => {
     expect(offlineCard.getAttribute('data-help-error')).toBe('runner.offline');
     expect(text($('.help-learn-more', offlineCard))).toBe('Learn more →');
     expect($('.help-learn-more', offlineCard).dataset.helpArticle).toBe('machine-offline');
-    expect($$('.rd-attention-card')[1].hasAttribute('data-help-error')).toBe(false);
+    expect($$('.rd-attention-card')[1].dataset.helpError).toBe('runner.outdated');
     // Nothing on it can be updated, re-read or signed in from here while it is away, and the page
     // says why.
     // The keys footer's Connect a provider is the account's, not the machine's, and stays.
     expect(
       $$('.machine-section-engines button')
-        .filter((b) => !(b as HTMLButtonElement).disabled && !b.closest('.re-keys-foot'))
+        .filter((b) => !(b as HTMLButtonElement).disabled && !b.closest('.re-keys-foot, .help-learn-more'))
         .map(text),
     ).toEqual([]);
     expect(text($('.machine-section-engines .re-keys-foot button'))).toBe('Connect a provider');
