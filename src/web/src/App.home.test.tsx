@@ -8,9 +8,10 @@ import { ENGINE_CLI_NAMES, IOS_APP_STORE_URL, type LatestClientsResponse } from 
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import { App } from './App';
 import { BootGate } from './components/BootGate';
-import { HOME_FAQ, HOME_SEO } from './lib/homeSeo';
+import { HOME_FAQ, HOME_ORIGIN, HOME_SEO } from './lib/homeSeo';
 import { servesPublicHome } from './lib/publicHome';
 import { ThemeProvider } from './lib/theme';
+import { welcomeAgentPrompt } from './lib/welcomeCopy';
 
 /**
  * The public front page: what a signed-out visitor sees at the root of Orbit's own hosted service, and nowhere
@@ -301,6 +302,62 @@ describe('the root of Orbit\'s hosted service, signed out', () => {
     expect(hrefOf('Download APK')).toEqual(['/download', '/download']);
     expect(hrefOf('Mac, iPhone & iPad')).toEqual(['/download']);
     expect(container.querySelector('.home-cta button')).toBeNull();
+  });
+
+  it('renders a single-line copyable install command per OS and copies the agent setup prompt', async () => {
+    const writeText = vi.fn(async () => {});
+    Object.defineProperty(window.navigator, 'clipboard', {
+      value: { writeText },
+      configurable: true,
+    });
+
+    setUserAgent('Mozilla/5.0 (Macintosh; Intel Mac OS X 10_15_7) AppleWebKit/605.1.15');
+    await visit('/');
+
+    const section = () => container.querySelector('#machines')!;
+    const code = () => section().querySelector('.home-install-code')!;
+    const copyCmd = () => section().querySelector('.home-install-copy') as HTMLButtonElement;
+    const copyPrompt = () => section().querySelector('.home-install-prompt-btn') as HTMLButtonElement;
+    const osBtn = (label: string) =>
+      [...section().querySelectorAll('.home-install-tabs button')].find((b) => b.textContent === label) as HTMLButtonElement;
+
+    // The code element holds only the exact single-line command — no shell prompt prefix or comments.
+    expect(code().textContent).toBe('curl -fsSL https://orbitd.io/install.sh | bash');
+    expect(osBtn('macOS & Linux').getAttribute('aria-pressed')).toBe('true');
+    expect(osBtn('Windows').getAttribute('aria-pressed')).toBe('false');
+
+    await act(async () => {
+      copyCmd().click();
+    });
+    expect(writeText).toHaveBeenLastCalledWith('curl -fsSL https://orbitd.io/install.sh | bash');
+    expect(copyCmd().textContent).toBe('Copied');
+
+    // Switching to Windows swaps the single-line command and clears the previous Copied badge.
+    await act(async () => {
+      osBtn('Windows').click();
+    });
+    expect(osBtn('Windows').getAttribute('aria-pressed')).toBe('true');
+    expect(code().textContent).toBe('irm https://orbitd.io/install.ps1 | iex');
+    expect(section().textContent).toContain('Runs in PowerShell with no administrator needed');
+    expect(copyCmd().textContent).toBe('Copy');
+
+    await act(async () => {
+      copyCmd().click();
+    });
+    expect(writeText).toHaveBeenLastCalledWith('irm https://orbitd.io/install.ps1 | iex');
+    expect(copyCmd().textContent).toBe('Copied');
+
+    await act(async () => {
+      copyPrompt().click();
+    });
+    expect(writeText).toHaveBeenLastCalledWith(welcomeAgentPrompt(HOME_ORIGIN));
+    expect(copyPrompt().textContent).toBe('Copied');
+
+    // Visiting from a Windows browser selects the Windows command by default.
+    setUserAgent('Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36');
+    await visit('/');
+    expect(osBtn('Windows').getAttribute('aria-pressed')).toBe('true');
+    expect(code().textContent).toBe('irm https://orbitd.io/install.ps1 | iex');
   });
 
   it('names every engine the product runs, by the product\'s names, with its mark, and says nine because there are nine', async () => {

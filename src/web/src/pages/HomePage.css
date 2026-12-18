@@ -1212,19 +1212,209 @@
   text-overflow: ellipsis;
 }
 
-.home-term {
-  min-height: 232px;
-  padding: 16px 16px 18px;
-  overflow-x: auto;
-  background: var(--bg-sunken);
-  color: var(--text-3);
-  font: 400 12.5px/1.75 var(--font-mono, ui-monospace, SFMono-Regular, Menlo, monospace);
-  letter-spacing: 0;
-  white-space: nowrap;
+.home-install {
+  display: flex;
+  flex-direction: column;
 }
 
-.home-term span {
+.home-install-tabs {
+  display: inline-flex;
+  gap: 2px;
+  margin-left: auto;
+  padding: 2px;
+  border: 1px solid var(--border-subtle);
+  border-radius: 999px;
+  background: var(--bg-sunken);
+}
+
+.home-install-tabs button {
+  height: 24px;
+  padding: 0 10px;
+  border: 0;
+  border-radius: 999px;
+  background: none;
+  color: var(--text-2);
+  font: inherit;
+  font-size: 11.5px;
+  white-space: nowrap;
+  cursor: pointer;
+}
+
+.home-install-tabs button:hover {
   color: var(--text-1);
+}
+
+.home-install-tabs button[aria-pressed='true'] {
+  background: var(--bg-raised);
+  color: var(--text-1);
+  font-weight: 500;
+  box-shadow: 0 0 0 1px var(--border-subtle), 0 1px 2px rgba(15, 23, 42, 0.06);
+}
+
+.home-install-body {
+  display: flex;
+  flex: 1;
+  flex-direction: column;
+  justify-content: center;
+  padding: 18px 16px;
+}
+
+.home-install-bar {
+  display: flex;
+  align-items: center;
+  gap: 10px;
+  height: 44px;
+  padding: 0 6px 0 13px;
+  border: 1px solid var(--border);
+  border-radius: 9px;
+  background: var(--bg-sunken);
+  transition: border-color 0.15s ease;
+}
+
+.home-install-bar:hover {
+  border-color: color-mix(in srgb, var(--text-1) 24%, var(--border));
+}
+
+.home-install-prompt {
+  flex: none;
+  color: var(--text-3);
+  font: 400 12.5px/1 var(--font-mono, ui-monospace, SFMono-Regular, Menlo, monospace);
+  letter-spacing: 0;
+  -webkit-user-select: none;
+  user-select: none;
+}
+
+.home-page .home-install-code {
+  flex: 1;
+  min-width: 0;
+  padding: 4px 0;
+  border-radius: 0;
+  background: none;
+  overflow-x: auto;
+  scrollbar-width: none;
+  color: var(--text-1);
+  font: 400 12.5px/1.4 var(--font-mono, ui-monospace, SFMono-Regular, Menlo, monospace);
+  letter-spacing: 0;
+  white-space: nowrap;
+  -webkit-user-select: all;
+  user-select: all;
+  cursor: text;
+}
+
+.home-page .home-install-code::-webkit-scrollbar {
+  display: none;
+}
+
+.home-install-copy {
+  display: inline-flex;
+  flex: none;
+  align-items: center;
+  justify-content: center;
+  gap: 6px;
+  height: 32px;
+  padding: 0 12px;
+  border: 1px solid var(--border);
+  border-radius: 6px;
+  background: var(--bg-raised);
+  color: var(--text-1);
+  font: inherit;
+  font-size: 12.5px;
+  font-weight: 500;
+  white-space: nowrap;
+  cursor: pointer;
+  -webkit-user-select: none;
+  user-select: none;
+  box-shadow: 0 1px 2px rgba(15, 23, 42, 0.04);
+  transition:
+    background-color 0.15s ease,
+    border-color 0.15s ease,
+    color 0.15s ease;
+}
+
+.home-install-copy:hover {
+  background: var(--bg-hover);
+  border-color: color-mix(in srgb, var(--text-1) 24%, var(--border));
+}
+
+.home-install-copy--done,
+.home-install-copy--done:hover {
+  border-color: var(--success-border);
+  background: var(--success-bg);
+  color: var(--success);
+}
+
+.home-install-steps {
+  display: flex;
+  flex-direction: column;
+  gap: 8px;
+  margin: 16px 0 0;
+  padding: 0 2px;
+  list-style: none;
+  color: var(--text-2);
+  font-size: 12.5px;
+  line-height: 1.45;
+}
+
+.home-install-steps li {
+  display: flex;
+  align-items: baseline;
+  gap: 8px;
+}
+
+.home-install-steps .anticon {
+  flex: none;
+  color: var(--success);
+  font-size: 11px;
+}
+
+.home-install-foot {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  justify-content: space-between;
+  gap: 8px 12px;
+  min-height: 46px;
+  padding: 10px 16px;
+  border-top: 1px solid var(--border-subtle);
+  color: var(--text-3);
+  font-size: 12px;
+}
+
+.home-install-prompt-btn {
+  display: inline-flex;
+  flex: none;
+  align-items: center;
+  gap: 5px;
+  height: 26px;
+  padding: 0 10px;
+  border: 1px solid var(--border-subtle);
+  border-radius: 999px;
+  background: var(--bg-sunken);
+  color: var(--text-2);
+  font: inherit;
+  font-size: 11.5px;
+  font-weight: 500;
+  white-space: nowrap;
+  cursor: pointer;
+  -webkit-user-select: none;
+  user-select: none;
+  transition:
+    background-color 0.15s ease,
+    border-color 0.15s ease,
+    color 0.15s ease;
+}
+
+.home-install-prompt-btn:hover {
+  border-color: var(--border);
+  background: var(--bg-hover);
+  color: var(--text-1);
+}
+
+.home-install-prompt-btn--done,
+.home-install-prompt-btn--done:hover {
+  border-color: var(--success-border);
+  background: var(--success-bg);
+  color: var(--success);
 }
 
 .home-panel-body {
@@ -1731,11 +1921,6 @@
 
   .home-seg button {
     border-radius: 11px;
-  }
-
-  .home-term {
-    white-space: normal;
-    overflow-wrap: anywhere;
   }
 
   .home-counts,

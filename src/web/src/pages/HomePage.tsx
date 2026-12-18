@@ -5,6 +5,7 @@ import {
   BookOutlined,
   CalendarOutlined,
   CheckOutlined,
+  CopyOutlined,
   DownOutlined,
   DownloadOutlined,
   FolderOutlined,
@@ -34,9 +35,11 @@ import {
 } from 'react';
 import { Link, useNavigate } from 'react-router-dom';
 import { EngineTile } from '../components/ProviderGallery';
-import { HOME_FAQ, HOME_SEO } from '../lib/homeSeo';
+import { copyText } from '../lib/clipboard';
+import { HOME_FAQ, HOME_ORIGIN, HOME_SEO } from '../lib/homeSeo';
 import { encodeQr, qrSvgPath } from '../lib/qrCode';
 import { detectVisitorPlatform, type VisitorPlatform } from '../lib/visitorPlatform';
+import { welcomeAgentPrompt } from '../lib/welcomeCopy';
 import { AppleMark, OrbitAppIcon } from './LoginPage';
 import './HomePage.css';
 
@@ -816,6 +819,125 @@ function ClosingCta({ visitor, clients, ensureClients, onDirectDownload }: Omit<
   );
 }
 
+type InstallOs = 'unix' | 'windows';
+
+const INSTALL_COMMANDS: Record<
+  InstallOs,
+  {
+    label: string;
+    prompt: string;
+    command: string;
+    serviceStep: string;
+  }
+> = {
+  unix: {
+    label: 'macOS & Linux',
+    prompt: '$',
+    command: `curl -fsSL ${HOME_ORIGIN}/install.sh | bash`,
+    serviceStep: 'Installs the runner and starts it as a service',
+  },
+  windows: {
+    label: 'Windows',
+    prompt: 'PS>',
+    command: `irm ${HOME_ORIGIN}/install.ps1 | iex`,
+    serviceStep: 'Runs in PowerShell with no administrator needed',
+  },
+};
+
+const INSTALL_AGENT_PROMPT = welcomeAgentPrompt(HOME_ORIGIN);
+
+function detectInstallOs(): InstallOs {
+  if (typeof navigator !== 'undefined' && /\bWindows\b/i.test(navigator.userAgent)) {
+    return 'windows';
+  }
+  return 'unix';
+}
+
+function InstallPanel() {
+  const [os, setOs] = useState<InstallOs>(detectInstallOs);
+  const [copied, setCopied] = useState<'cmd' | 'prompt' | null>(null);
+  const copiedResetRef = useRef<ReturnType<typeof setTimeout>>(undefined);
+
+  useEffect(() => () => clearTimeout(copiedResetRef.current), []);
+
+  const active = INSTALL_COMMANDS[os];
+
+  const handleCopy = (kind: 'cmd' | 'prompt', text: string) => {
+    void copyText(text).then((ok) => {
+      if (!ok) return;
+      setCopied(kind);
+      clearTimeout(copiedResetRef.current);
+      copiedResetRef.current = setTimeout(() => setCopied(null), 1600);
+    });
+  };
+
+  return (
+    <div className="home-panel home-install">
+      <div className="home-panel-head">
+        <b>Add a machine</b>
+        <div className="home-install-tabs" role="group" aria-label="Machine operating system">
+          {(['unix', 'windows'] as const).map((key) => (
+            <button
+              key={key}
+              type="button"
+              aria-pressed={os === key}
+              onClick={() => {
+                setOs(key);
+                clearTimeout(copiedResetRef.current);
+                setCopied(null);
+              }}
+            >
+              {INSTALL_COMMANDS[key].label}
+            </button>
+          ))}
+        </div>
+      </div>
+      <div className="home-install-body">
+        <div className="home-install-bar">
+          <span className="home-install-prompt" aria-hidden="true">
+            {active.prompt}
+          </span>
+          <code className="home-install-code">{active.command}</code>
+          <button
+            type="button"
+            className={`home-install-copy${copied === 'cmd' ? ' home-install-copy--done' : ''}`}
+            aria-label={`Copy ${active.label} install command`}
+            onClick={() => handleCopy('cmd', active.command)}
+          >
+            {copied === 'cmd' ? <CheckOutlined /> : <CopyOutlined />}
+            <span>{copied === 'cmd' ? 'Copied' : 'Copy'}</span>
+          </button>
+        </div>
+        <ul className="home-install-steps">
+          <li>
+            <CheckOutlined aria-hidden="true" />
+            <span>{active.serviceStep}</span>
+          </li>
+          <li>
+            <CheckOutlined aria-hidden="true" />
+            <span>Finds the coding CLIs already on this machine</span>
+          </li>
+          <li>
+            <CheckOutlined aria-hidden="true" />
+            <span>Opens your browser: approving a machine is your step</span>
+          </li>
+        </ul>
+      </div>
+      <div className="home-install-foot">
+        <span>Or paste a prompt into Claude Code, Codex or Kimi there.</span>
+        <button
+          type="button"
+          className={`home-install-prompt-btn${copied === 'prompt' ? ' home-install-prompt-btn--done' : ''}`}
+          onClick={() => handleCopy('prompt', INSTALL_AGENT_PROMPT)}
+        >
+          {copied === 'prompt' ? <CheckOutlined /> : <CopyOutlined />}
+          <span>{copied === 'prompt' ? 'Copied' : 'Copy prompt'}</span>
+        </button>
+      </div>
+    </div>
+  );
+}
+
 /**
  * Orbit's public front page: what a signed-out visitor to orbitd.io's root sees (App.tsx shows it nowhere
  * else). Everything on it that looks like the product is drawn here from the app's tokens, with made-up data.
@@ -1226,22 +1348,7 @@ export function HomePage() {
             </span>
           </h2>
           <div className="home-two">
-            <div className="home-panel">
-              <div className="home-panel-head">
-                <b>Terminal</b>
-                <span className="home-panel-head-right">no open ports: the runner connects outward</span>
-              </div>
-              <div className="home-term">
-                <span>$ curl -fsSL https://orbitd.io/install.sh | bash</span>
-                <br /># installs the runner and starts it as a service
-                <br /># finds the coding CLIs already on this machine
-                <br /># opens your browser: approving a machine is your step
-                <br />
-                <br />
-                <span>PS&gt; irm https://orbitd.io/install.ps1 | iex</span>
-                <br /># the same on Windows, with no administrator needed
-              </div>
-            </div>
+            <InstallPanel />
             <div className="home-panel">
               <div className="home-panel-head">
                 <b>Machines</b>
