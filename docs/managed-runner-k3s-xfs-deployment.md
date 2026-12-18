@@ -20,7 +20,7 @@ What that gives each account, and what the environment admits together:
 
 | | Per runner | Environment budget |
 | --- | --- | --- |
-| Data volume | 100 GiB, thin XFS PVC | 9 TiB usable, 1 TiB headroom |
+| Data volume | 128 GiB per core of its size, at least 100 GiB (256 GiB at the default 2 CPU); thin XFS PVC; 100 GiB until 2026-12-18 ([below](#cloud-runner-volumes-follow-cpu-2026-12-18)) | 9 TiB usable, 1 TiB headroom |
 | Waking compute | requests 250m CPU / 1 GiB, limits 2 CPU / 4 GiB; 1 GiB `/tmp` | 4 CPU / 16 GiB / 24 GiB ephemeral, 24 Pods, 24 attachments |
 | Users awake at once | 1 | `maxActiveUsers` 32 |
 
