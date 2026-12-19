@@ -124,6 +124,15 @@ final class SessionRunStartTests: XCTestCase {
         XCTAssertEqual(card.actions.first?.label, "Send it again")
     }
 
+    func testARuntimeThatNeverInitializedOffersAResend() throws {
+        let card = try XCTUnwrap(SessionRunStart.card(
+            for: session(.failed, error: "antigravity runtime not initialized"), runnerName: "Orbit Cloud"))
+        XCTAssertEqual(card.why, "The engine died before it could read your message")
+        XCTAssertEqual(card.lines, ["antigravity runtime not initialized"])
+        XCTAssertEqual(card.actions.map(\.kind), [.sendItAgain, .openRunner])
+        XCTAssertEqual(card.actions.first?.label, "Send it again")
+    }
+
     /// An engine too old for the run: the why is the app's existing word for it, and the body names
     /// the release the SERVER's sentence names rather than a number of this file's own.
     func testAnEngineThatNeedsANewerRunnerWaitsForTheRunnersOwnUpdate() throws {

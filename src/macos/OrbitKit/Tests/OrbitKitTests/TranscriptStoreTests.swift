@@ -222,11 +222,36 @@ final class TranscriptStoreTests: XCTestCase {
         // Rewind the stored envelope to the previous schema version.
         let url = dir.appendingPathComponent("sess-A.json")
         let text = try String(contentsOf: url, encoding: .utf8)
-        let downgraded = text.replacingOccurrences(of: #""version":12"#, with: #""version":11"#)
-        XCTAssertNotEqual(downgraded, text, "expected a v12 envelope to rewrite")
+        let downgraded = text.replacingOccurrences(of: #""version":13"#, with: #""version":12"#)
+        XCTAssertNotEqual(downgraded, text, "expected a v13 envelope to rewrite")
         try downgraded.write(to: url, atomically: true, encoding: .utf8)
 
         XCTAssertNil(store.load(sessionID: "sess-A"))
+    }
+
+    /// v13 drops v12 snapshots that persisted Antigravity abnormal-exit / ACP-startup `error` events
+    /// as plain `.error` rows before `EngineErrors` learned to classify them as `.autoRetry` cards
+    /// (production sessions 35GslTfPg7HNuZFB4kYiH and `session/new: context deadline exceeded`, 2026-12-19).
+    func testV13DropsV12SnapshotHoldingStaleAntigravityErrorRow() throws {
+        let dir = tempDir(); defer { try? FileManager.default.removeItem(at: dir) }
+        let store = FileTranscriptStore(directory: dir)
+        var stale = TranscriptReducer()
+        stale.apply(RunEvent(seq: 1, type: .user, payload: .object(["text": .string("check the horizontal lines")])))
+        let staleJSON = try JSONSerialization.jsonObject(with: JSONEncoder().encode(stale))
+        let url = dir.appendingPathComponent("sess-agy.json")
+        let v12Envelope = try JSONSerialization.data(withJSONObject: ["version": 12, "reducer": staleJSON])
+        try v12Envelope.write(to: url)
+        XCTAssertNil(store.load(sessionID: "sess-agy"), "v12 snapshot must be discarded so the tail page re-reduces")
+
+        var fresh = TranscriptReducer()
+        fresh.applyTailPage(EventPage(events: [
+            RunEvent(seq: 1, type: .user, payload: .object(["text": .string("check the horizontal lines")])),
+            RunEvent(seq: 2, type: .error, payload: .object(["message": .string("Antigravity exited with code 2 before finishing the turn")])),
+        ], hasMore: false))
+        guard case .autoRetry(let notice)? = fresh.state.items.last else {
+            return XCTFail("expected cold tail re-fetch to fold Antigravity exit into .autoRetry")
+        }
+        XCTAssertEqual(notice.message, "Antigravity exited with code 2 before finishing the turn")
     }
 
     /// v12 heals the steer row already stuck on a phone (production session 356t2FIZQrHDM4Z6G4HW7,
