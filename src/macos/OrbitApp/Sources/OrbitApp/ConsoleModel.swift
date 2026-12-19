@@ -238,6 +238,9 @@ final class ConsoleModel {
     private(set) var workspaceEnv: [String: String]?
     private var workspaceAntigravityKeys: [String: Bool]?
     private(set) var runnerAntigravity: RunnerAntigravityState?
+    private(set) var runnerLastHeartbeatAt: String?
+    private(set) var runnerLoginState: RunnerLoginState?
+    private var sawSignedOutScopes: Set<String> = []
     private(set) var runnerVersion: String?
     private(set) var sessionError: String?
     /// The SOURCE refusal this session's row carries, adopted by name like `sessionError` — the
@@ -501,6 +504,85 @@ final class ConsoleModel {
         if let providers = try? await api.providers() { adoptProviders(providers, pools: providerPools) }
         _ = await refreshServerStatus()
         await refreshAntigravityRunner()
+    }
+
+    /// Refresh runner, providers, session detail, and relay login state for an open `AuthErrorCardView`.
+    func refreshAuthErrorContext() async {
+        if let providers = try? await api.providers() { adoptProviders(providers, pools: providerPools) }
+        _ = await refreshServerStatus()
+        await refreshRetryState()
+        await refreshAntigravityRunner()
+        if let runnerID {
+            runnerLoginState = try? await api.runnerLoginState(runnerID)
+            recordSignedOutScopeIfNeeded()
+        }
+    }
+
+    /// Account slot of the current login engine for `AuthErrorCardView`'s sign-in relay.
+    var authRepairAccount: String? {
+        guard let login = LoginEngine(rawValue: provider), accountEngine != nil else { return nil }
+        return account(for: login.rawValue)
+    }
+
+    /// Display label of a non-default account once signed back in, or nil for the default slot.
+    var authReadyAccountLabel: String? {
+        guard let label = accountLabel, let engine = accountEngine, account(for: engine) != "default" else {
+            return nil
+        }
+        return label
+    }
+
+    /// Friendly name of the currently picked provider (for `AuthErrorCardView` after a key switch).
+    var currentProviderDisplayName: String {
+        SessionProviderChoices.providerName(
+            on: engine,
+            SessionProviderChoices.current(engine: engine, provider: provider,
+                                           in: engineProviders, sources: choiceSources)
+        )
+    }
+
+    /// Effective timestamp of a sign-in failure (`ts` from the transcript event, else the session's `updatedAt`).
+    func authFailureDate(at ts: String?) -> Date? {
+        (ts ?? sessionUpdatedAt).flatMap(RelativeTime.parse)
+    }
+
+    private func recordSignedOutScopeIfNeeded() {
+        guard let runnerID, let login = LoginEngine(rawValue: provider) else { return }
+        let slot = EngineAuth.normalizedAccountSlot(authRepairAccount)
+        if EngineAuth.probeAuth(engines: runnerEngines, engine: login, account: slot) == "no" {
+            sawSignedOutScopes.insert("\(runnerID):\(login.rawValue):\(slot)")
+        }
+    }
+
+    /// Whether an open `AuthErrorCardView` has been satisfied by re-authentication or a credential switch.
+    func isSignInFailureResolved(at ts: String?, message: String, signedInHere: Bool) -> Bool {
+        let login = LoginEngine(rawValue: provider)
+        let acct = authRepairAccount
+        let slot = EngineAuth.normalizedAccountSlot(acct)
+        let probe = login.flatMap { EngineAuth.probeAuth(engines: runnerEngines, engine: $0, account: acct) }
+        if probe == "no", let runnerID, let login {
+            sawSignedOutScopes.insert("\(runnerID):\(login.rawValue):\(slot)")
+        }
+        let flipped: Bool = {
+            guard let runnerID, let login else { return false }
+            return sawSignedOutScopes.contains("\(runnerID):\(login.rawValue):\(slot)") && probe == "yes"
+        }()
+        let available = providerSwitchChoices.contains { $0.slug == provider && $0.unavailable == nil }
+        let switchedAccount = !isLive && pendingResumeProvider == provider && pendingResumeAccount != nil
+        return EngineAuth.isReauthenticated(
+            failedProvider: outageProvider,
+            currentProvider: provider,
+            currentProviderAvailable: available,
+            targetAccount: acct,
+            signedInHere: signedInHere,
+            flippedToSignedIn: flipped,
+            switchedAccount: switchedAccount,
+            probeAuthState: probe,
+            failureAt: authFailureDate(at: ts),
+            errorMessage: message,
+            loginState: runnerLoginState,
+            heartbeatAt: runnerLastHeartbeatAt.flatMap(RelativeTime.parse)
+        )
     }
 
     func refreshAntigravityRunner() async {
@@ -2967,6 +3049,7 @@ final class ConsoleModel {
         runtimeDefaultModels = runner.runtimeDefaultModels
         runnerEngines = runner.engines
         runnerAntigravity = runner.antigravity
+        runnerLastHeartbeatAt = runner.lastHeartbeatAt
         runnerVersion = runner.version
         runnerInstall = runner.install
         runnerAgentFix = runner.agentFix
@@ -2986,6 +3069,7 @@ final class ConsoleModel {
         runtimeDefaultModels = nil
         runnerEngines = nil
         runnerAntigravity = nil
+        runnerLastHeartbeatAt = nil
         runnerVersion = nil
         runnerInstall = nil
         runnerAgentFix = nil
@@ -3270,6 +3354,7 @@ final class ConsoleModel {
         guard let session, session.id == sessionID else { return }
         adoptPermissionMode(session)
         if conversationCreatedAt != session.createdAt { conversationCreatedAt = session.createdAt }
+        if sessionUpdatedAt != session.updatedAt { sessionUpdatedAt = session.updatedAt }
         // A list row carries no flag, so only the detail moves this; it never goes back to false.
         if let agent = session.agent, agent.cloneState != nil {
             cloneWorkspace = agent
@@ -6029,6 +6114,8 @@ final class ConsoleModel {
     private(set) var promotion: ProjectPromotionView?
     private var mergedPromotions: [ProjectPromotionView] = []
     private(set) var conversationCreatedAt: String?
+    /// The session's last `updatedAt` from a server snapshot; the fallback time of a sign-in failure.
+    private(set) var sessionUpdatedAt: String?
 
     func coordinatorHistoryCounts(createdAt: String?) -> CoordinatorCleanStart.Counts {
         var decisions = openItems?.closedQuestions.map(\.resolvedAt) ?? []

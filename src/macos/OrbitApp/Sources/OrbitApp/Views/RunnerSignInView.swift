@@ -51,6 +51,11 @@ struct RunnerSignInView: View {
     var signInTitle: String? = nil
     /// Offered beside the button, where a key that can run here is the other way (board 03, rule 5).
     var onUseApiKey: (() -> Void)? = nil
+    /// Instant of the sign-in failure this card repairs, so a `done` relay completed after it counts.
+    var since: Date? = nil
+    /// Hidden probe mode once `AuthErrorCardView` has transitioned to its signed-in state: keeps
+    /// listening to an in-flight relay without drawing a second `"Signed in"` line inside the card.
+    var hidden = false
 
     @Environment(AppModel.self) private var app
     @Environment(\.openURL) private var openURL
@@ -62,7 +67,9 @@ struct RunnerSignInView: View {
 
     var body: some View {
         Group {
-            if let model {
+            if hidden {
+                Color.clear.frame(width: 0, height: 0)
+            } else if let model {
                 content(model)
             } else {
                 // Only until the first `task` runs — or forever on a signed-out app, which has no
@@ -70,11 +77,14 @@ struct RunnerSignInView: View {
                 ProgressView().controlSize(.small)
             }
         }
+        .onChange(of: model?.status == .done) { _, done in
+            if done { onSignedIn?() }
+        }
         .task(id: runnerID) {
             guard let baseURL = app.baseURL else { return }
             let fresh = model == nil
             let m = model ?? RunnerSignInModel(runnerID: runnerID, engine: engine, account: account,
-                                               adding: accountName != nil,
+                                               adding: accountName != nil, since: since,
                                                baseURL: baseURL, tokenStore: app.tokenStore)
             model = m
             // Started by the card's first appearance only: a later one picks the relay back up. A card
@@ -120,9 +130,6 @@ struct RunnerSignInView: View {
             if let e = model.errorText {
                 Text(e).font(.orbitLabel).foregroundStyle(.red)
             }
-        }
-        .onChange(of: model.status == .done) { _, done in
-            if done { onSignedIn?() }
         }
     }
 
@@ -505,15 +512,36 @@ private struct PasteBackForm: View {
 struct AuthErrorCardView: View {
     let console: ConsoleModel
     let message: String
+    /// Event timestamp of this sign-in failure, when recorded on the transcript event.
+    var ts: String? = nil
     /// The conversation moved past this failure (`TranscriptSettlement`): one muted row, the
     /// runtime's words a tap away, and no actions — signing in or re-sending from here would act on
     /// a failure that is over, and its Retry would re-send a later message than the one it ate.
     var settled: TranscriptSettlement.Auth? = nil
     @State private var expanded = false
+    @State private var signedInHere = false
     @Environment(\.openURL) private var openURL
+    @Environment(\.scenePhase) private var scenePhase
 
     private var remedy: EngineAuth.Remedy { EngineAuth.remedy(forProvider: console.provider, googleLogin: console.runnerAntigravity?.googleLogin) }
-    private var retryText: String { console.retryMessageText }
+    private var continues: Bool { console.retryMessageText.isEmpty && console.retryContinues }
+    private var retryText: String { continues ? "" : console.retryMessageText }
+    private var isLocalLogin: Bool {
+        switch remedy {
+        case .signIn, .runCommand: return true
+        case .connectGemini, .piOwnConfig, .apiKey: return false
+        }
+    }
+    private var failedWasLocalLogin: Bool {
+        switch EngineAuth.remedy(forProvider: console.outageProvider, googleLogin: console.runnerAntigravity?.googleLogin) {
+        case .signIn, .runCommand: return true
+        case .connectGemini, .piOwnConfig, .apiKey: return false
+        }
+    }
+    private var signedIn: Bool {
+        (isLocalLogin || failedWasLocalLogin)
+            && console.isSignInFailureResolved(at: ts, message: message, signedInHere: signedInHere)
+    }
 
     var body: some View {
         if let settled {
@@ -522,20 +550,63 @@ struct AuthErrorCardView: View {
             AntigravityRepairCardView(console: console, repair: .needsKey)
         } else {
             ordinaryCard
+                .task {
+                    await console.refreshAuthErrorContext()
+                    await console.refreshRetryText()
+                }
+                .onChange(of: scenePhase) { _, phase in
+                    if phase == .active {
+                        Task {
+                            await console.refreshAuthErrorContext()
+                            await console.refreshRetryText()
+                        }
+                    }
+                }
         }
     }
 
     private var ordinaryCard: some View {
-        VStack(alignment: .leading, spacing: 8) {
-            Label(title, systemImage: "exclamationmark.triangle.fill")
-                .foregroundStyle(.orange).font(.orbitProse.bold())
-            Text(message).font(.orbitLabel).foregroundStyle(.secondary).textSelection(.enabled)
-            remedyView
-            retryView
+        let ready = signedIn
+        return VStack(alignment: .leading, spacing: 8) {
+            if ready {
+                HStack(spacing: 6) {
+                    Image(systemName: "checkmark.circle.fill").foregroundStyle(.green)
+                    Text(signedInTitle).font(.orbitProse.bold())
+                }
+                Text(EngineAuth.signedInBody(continues: continues))
+                    .font(.orbitLabel).foregroundStyle(.secondary)
+                if case .signIn(let engine) = remedy, let runnerID = console.runnerID {
+                    RunnerSignInView(runnerID: runnerID, engine: engine,
+                                     account: console.authRepairAccount,
+                                     onSignedIn: { signedInHere = true },
+                                     since: console.authFailureDate(at: ts),
+                                     hidden: true)
+                }
+            } else {
+                Label(title, systemImage: "exclamationmark.triangle.fill")
+                    .foregroundStyle(.orange).font(.orbitProse.bold())
+                Text(message).font(.orbitLabel).foregroundStyle(.secondary).textSelection(.enabled)
+                remedyView
+            }
+            retryView(ready: ready)
         }
         .padding(10)
-        .background(.orange.opacity(0.08), in: RoundedRectangle(cornerRadius: 10))
-        .task { await console.refreshRetryText() }
+        .background(ready ? Color.secondary.opacity(0.08) : Color.orange.opacity(0.08),
+                    in: RoundedRectangle(cornerRadius: 10))
+        .overlay(
+            RoundedRectangle(cornerRadius: 10)
+                .strokeBorder(ready ? Color.secondary.opacity(0.2) : Color.clear)
+        )
+    }
+
+    private var signedInTitle: String {
+        if LoginEngine(rawValue: console.provider) != nil || isLocalLogin {
+            return EngineAuth.signedInTitle(engine: console.provider,
+                                            accountLabel: console.authReadyAccountLabel,
+                                            runnerName: console.runnerName)
+        }
+        // Switched from a signed-out local engine onto an API key / pool provider.
+        return "Ready to run on \(console.currentProviderDisplayName)"
     }
 
     private func settledRow(_ settled: TranscriptSettlement.Auth) -> some View {
@@ -585,7 +656,11 @@ struct AuthErrorCardView: View {
         switch remedy {
         case .signIn(let engine):
             if let runnerID = console.runnerID {
-                RunnerSignInView(runnerID: runnerID, engine: engine, onDone: retry)
+                RunnerSignInView(runnerID: runnerID, engine: engine,
+                                 account: console.authRepairAccount,
+                                 onDone: retry,
+                                 onSignedIn: { signedInHere = true },
+                                 since: console.authFailureDate(at: ts))
             } else {
                 // No runner on the session record (an older payload, or a session that never got
                 // assigned): there is no machine to point the relay at, so say so rather than
@@ -610,20 +685,36 @@ struct AuthErrorCardView: View {
     }
 
     @ViewBuilder
-    private var retryView: some View {
-        if !retryText.isEmpty {
-            // "my last message" is a promise the reader can't check — by this point it has usually
-            // scrolled away. Quote it, clamped, so the button is a decision rather than a leap of
-            // faith.
-            Text(retryText)
-                .font(.orbitLabel).foregroundStyle(.secondary).lineLimit(2)
-                .padding(.horizontal, 8).padding(.vertical, 6)
-                .frame(maxWidth: .infinity, alignment: .leading)
-                .background(Color.secondary.opacity(0.12), in: RoundedRectangle(cornerRadius: 8))
-            Button("Retry — re-send my last message") { Task { await retry() } }
-                .buttonStyle(.bordered)
-                // A press already in flight is not offered a second one (criterion 19).
-                .disabled(console.sending || console.retryInFlight)
+    private func retryView(ready: Bool) -> some View {
+        if !retryText.isEmpty || continues {
+            if !retryText.isEmpty {
+                // "my last message" is a promise the reader can't check — by this point it has usually
+                // scrolled away, and on a pre-inbox auth refusal it was never in the transcript at all.
+                // Quote it, clamped, so the button is a decision rather than a leap of faith.
+                Text(retryText)
+                    .font(.orbitLabel).foregroundStyle(.secondary).lineLimit(2)
+                    .padding(.horizontal, 8).padding(.vertical, 6)
+                    .frame(maxWidth: .infinity, alignment: .leading)
+                    .background(Color.secondary.opacity(0.12), in: RoundedRectangle(cornerRadius: 8))
+            }
+            HStack(spacing: 8) {
+                let label = continues ? "Continue" : "Retry — re-send my last message"
+                if ready {
+                    Button(label) { Task { await retry() } }
+                        .buttonStyle(.borderedProminent)
+                        // A press already in flight is not offered a second one (criterion 19).
+                        .disabled(console.sending || console.retryInFlight)
+                } else {
+                    Button(label) { Task { await retry() } }
+                        .buttonStyle(.bordered)
+                        // A press already in flight is not offered a second one (criterion 19).
+                        .disabled(console.sending || console.retryInFlight)
+                }
+                if continues {
+                    Text("Sends “\(AutoRetryLogic.continueMessage)”")
+                        .font(.orbitMeta).foregroundStyle(.secondary)
+                }
+            }
         }
     }
 
