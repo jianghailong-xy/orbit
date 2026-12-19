@@ -251,8 +251,9 @@ export function LoginPage() {
               Orbit
             </a>
             <div className="login-nav-links">
-              <a href="/help">Docs</a>
               <a href="/download">Download</a>
+              <a href="/help">Docs</a>
+              <a href="/#pricing">Pricing</a>
             </div>
           </nav>
         </div>

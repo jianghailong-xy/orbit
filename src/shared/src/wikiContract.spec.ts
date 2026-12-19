@@ -2745,6 +2745,23 @@ describe('wiki contract', () => {
     expect(queue.lease.partialSeconds).toBe(WIKI_MODEL_QUEUE.partialSeconds);
     expect(queue.retry.backoffSeconds).toEqual([...WIKI_MODEL_QUEUE.retryBackoffSeconds]);
     expect(queue.retry.streamServerErrorMaxAttempts).toBe(WIKI_MODEL_QUEUE.streamServerErrorMaxAttempts);
+    // A call out of its budget is the platform's and made once, its job's attempts bounded by it (2026-12-18); an answer that
+    // fell into a repetition loop is the work's, caught as it streams, and ends its own piece of work; and a wait counts only when the
+    // model makes it, never for the time in line behind other calls.
+    expect(CONTRACT.systemModel.request.errors.retryable).toMatch(/the call's own budget running out/u);
+    expect(CONTRACT.systemModel.request.errors.other).not.toMatch(/budget/u);
+    expect(CONTRACT.systemModel.request.errors.other).toMatch(/fell into a repetition loop \(repetition\)/u);
+    const { rule: repetitionRule, ...repetition } = CONTRACT.systemModel.request.repetition;
+    expect(repetition).toEqual(WIKI_SYSTEM_MODEL.repetition);
+    expect(repetitionRule).toMatch(/disconnected at once, not at its budget/u);
+    expect(queue.retry.rule).toMatch(/Nothing else is retried: [^.]*fell into a repetition loop/u);
+    expect(queue.retry.timedOut).toMatch(/is made once[^]*error_kind retryable[^]*jobs\.retry\.timedOutMaxAttempts/u);
+    expect(CONTRACT.jobs.retry.timedOutMaxAttempts).toBe(WIKI_JOB.timedOutMaxAttempts);
+    expect(CONTRACT.jobs.retry.limit).toMatch(/ran out of its budget, at the attempt that makes timedOutMaxAttempts/u);
+    expect(CONTRACT.maintenance.job.server.loops.rule).toMatch(/Extraction: the session yields nothing[^]*stalenessSweep: the entry is counted unsettled[^]*The run goes on\.$/u);
+    expect(CONTRACT.maintenance.job.server.loops.guard).toMatch(/rules\.loopedSessionsMax or more[^]*before the cursor moves, and ends failed \/ content/u);
+    expect(queue.waitLimit.rule).toMatch(/Time in line behind other calls never counts/u);
+    expect(CONTRACT.maintenance.job.server.failureKinds).toMatch(/^infra: [^]*a call the model server kept failing[^]*a call that ran out of its budget[^]*content: [^]*answered with a repetition loop/u);
     expect(queue.waitLimit.defaultSeconds).toBe(WIKI_MODEL_QUEUE.defaultWaitLimitSeconds);
     expect(queue.waitLimit.byStep).toEqual({ ...WIKI_MODEL_QUEUE.waitLimitSeconds });
     expect(queue.callBudget.defaultSeconds).toBe(WIKI_MODEL_QUEUE.defaultCallBudgetSeconds);

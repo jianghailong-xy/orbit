@@ -98,6 +98,21 @@ describe('transcript sign-in cards', () => {
     expect(html).toContain('Retry — re-send my last message');
   });
 
+  it('drops the guide help once the engine is signed back in, and keeps the retry', () => {
+    const html = renderToStaticMarkup(
+      <AuthErrorCtx.Provider
+        value={{ provider: 'codex', onRetry: () => {}, retryText: 'ship the thing', isSignedIn: () => true }}
+      >
+        <Transcript events={[errorEvent(1, AUTH_FAILED)]} />
+      </AuthErrorCtx.Provider>,
+    );
+
+    expect(html).toContain('data-signed-in="true"');
+    expect(html).toContain('Signed in to Codex');
+    expect(html).not.toContain('data-help-');
+    expect(html).toContain('Retry — re-send my last message');
+  });
+
   // Once the session has moved past a failure its card is history: one muted row, no sign-in and
   // no Retry — whose re-send is the session's latest message, not the one this failure ate.
   describe('a card the session has moved past', () => {
