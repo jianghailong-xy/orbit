@@ -13,6 +13,100 @@ import (
 	"time"
 )
 
+// A sweep blocked acquiring the view has no watcher changes to publish for this PING.
+func TestCleanDrainDuringBlockedSweep(t *testing.T) {
+	d := daemon(t, Config{Root: t.TempDir()})
+	d.ask(OpTree, RequestBody{}, OK)
+	d.ping()
+	d.s.viewMu.Lock()
+	defer d.s.viewMu.Unlock()
+	d.s.startScan(false)
+	d.s.kick()
+	deadline := time.Now().Add(time.Second)
+	for {
+		d.s.mu.Lock()
+		started := d.s.scan != nil && len(d.s.scan.queue) == 0
+		d.s.mu.Unlock()
+		if started {
+			break
+		}
+		if time.Now().After(deadline) {
+			t.Fatal("sweep did not start")
+		}
+		time.Sleep(time.Millisecond)
+	}
+	before := d.s.Stats().PongCount
+	d.send(&Message{Type: MsgTypePing, Body: &PingBody{Clock: 43}})
+	deadline = time.Now().Add(750 * time.Millisecond)
+	for d.s.Stats().PongCount == before {
+		if time.Now().After(deadline) {
+			t.Fatal("PONG waited for the sweep's disk pass")
+		}
+		time.Sleep(time.Millisecond)
+	}
+	if d.until(MsgTypePong).Body.(*PingBody).Clock != 43 {
+		t.Fatal("unexpected PONG")
+	}
+}
+
+func TestWriteReplyUnderChangedView(t *testing.T) {
+	for _, bulk := range []bool{false, true} {
+		t.Run(fmt.Sprintf("bulk=%v", bulk), func(t *testing.T) {
+			root := t.TempDir()
+			d := daemon(t, Config{Root: root})
+			path := Path{"file"}
+			op := uint16(OpWrite)
+			req := RequestBody{Path: path, Data: []byte("daemon")}
+			if bulk {
+				op = OpBulkwrite
+				req = RequestBody{Puts: []BulkPut{{Name: "file", Mode: 0600, Data: req.Data}}}
+				d.s.PeerFeatures([]string{FeatureWriteBehind})
+			} else {
+				req.ID = d.ask(OpCreate, RequestBody{Name: "file", Mode: 0600}, OK).Gen.ID
+			}
+			d.ask(OpTree, RequestBody{}, OK)
+			func() {
+				d.s.viewMu.Lock()
+				defer d.s.viewMu.Unlock()
+				d.send(d.makeRequest(op, req))
+				deadline := time.Now().Add(2 * time.Second)
+				for d.s.viewWaiting.Load() == 0 {
+					if time.Now().After(deadline) {
+						t.Fatal("write never reached the final view lock")
+					}
+					time.Sleep(time.Millisecond)
+				}
+				data, err := os.ReadFile(filepath.Join(root, "file"))
+				if err != nil || string(data) != "daemon" {
+					t.Fatalf("disk write did not precede the view lock: %q, %v", data, err)
+				}
+				put(t, root, "file", "runner-side change")
+				dir, e := d.s.root.walk(nil)
+				if e != OK {
+					t.Fatal(e)
+				}
+				defer dir.close()
+				b := &batch{s: d.s}
+				budget := d.s.tune.inline
+				d.s.refresh(dir, "", path, evContents, b, &budget)
+				b.flush()
+			}()
+			r := d.until(MsgTypeReply).Body.(*ReplyBody)
+			gen := r.GenAfter
+			if bulk {
+				if len(r.Results) != 1 || r.Results[0].Gen == nil {
+					t.Fatalf("unexpected batch reply: %+v", r)
+				}
+				gen = *r.Results[0].Gen
+			}
+			change := changes(d.events)["file"]
+			if gen.Size != uint64(len("runner-side change")) || !sameGen(gen, change.Gen) {
+				t.Fatalf("reply generation %+v after CHANGE %+v", gen, change.Gen)
+			}
+		})
+	}
+}
+
 func TestMountSweep(t *testing.T) {
 	if sweepEvery != 120*time.Second {
 		t.Fatal(sweepEvery)
@@ -40,12 +134,11 @@ func TestMountSweep(t *testing.T) {
 	start := time.Now()
 	for {
 		d.ping()
-		got := changes(d.events)
-		if got["shared"].MayChanged && got["mapped"].MayChanged {
+		if d.contentMark("shared").MayChanged && d.contentMark("mapped").MayChanged {
 			break
 		}
 		if time.Since(start) > time.Second {
-			t.Fatalf("sweep missed a change: %v", got)
+			t.Fatalf("sweep missed a change: %v", changes(d.events))
 		}
 	}
 }
@@ -79,7 +172,14 @@ func TestMountBound(t *testing.T) {
 	if time.Since(start) > 2*time.Second || changes(d.events)["busy"].Kind != EntryServed {
 		t.Fatal("PONG exceeded freshness bound or overtook change")
 	}
+	// Creating the burst can outlast the relay's idle timeout on slow disks.
+	// Keep exchanging traffic like a live daemon, without a drain before READ.
+	lastPing := time.Now()
 	for i := 0; i < 10000; i++ {
+		if time.Since(lastPing) >= time.Second {
+			d.ping()
+			lastPing = time.Now()
+		}
 		put(t, root, fmt.Sprint(i), "test")
 	}
 	start = time.Now()

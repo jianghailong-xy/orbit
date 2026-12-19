@@ -64,7 +64,10 @@ func TestBenchRigRunner(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	features := []string{FeatureMkdirGeneration}
+	// What the rig's daemon half (src/sandbox-init's mountFeatures) names. The send clock is
+	// spelled out, as rig.sh builds this file into trees from before FeatureSendClock too, whose
+	// runner ignores the name and whose daemon could not read SENT.
+	features := []string{FeatureMkdirGeneration, "send-clock"}
 	if os.Getenv("ORBIT_MOUNT_RIG_WRITE_BEHIND") != "0" {
 		features = append(features, FeatureWriteBehind)
 	}

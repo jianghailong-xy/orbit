@@ -226,8 +226,6 @@ func (s *Server) perform(ctx context.Context, m *Message, computed [][]string) *
 		return s.opOpen(b, computed)
 	case OpRead:
 		return s.opRead(b, nil)
-	case OpWrite:
-		return s.opWrite(b, computed)
 	case OpCreate:
 		return s.opCreate(b, computed)
 	case OpMkdir:
@@ -426,7 +424,7 @@ func (s *Server) readFile(d *dir, name string, st objStat, off int64, size int, 
 	return buf[:n], gen, OK
 }
 
-func (s *Server) opWrite(b *RequestBody, computed [][]string) *ReplyBody {
+func (s *Server) opWrite(b *RequestBody, computed [][]string, lockView func()) *ReplyBody {
 	if s.isGitPath(b.Path) {
 		return fail(EROFS)
 	}
@@ -470,6 +468,9 @@ func (s *Server) opWrite(b *RequestBody, computed [][]string) *ReplyBody {
 		count, err = f.Write(b.Data)
 	} else {
 		count, err = f.WriteAt(b.Data, int64(b.Offset))
+	}
+	if lockView != nil {
+		lockView()
 	}
 	after, e := t.d.fstat(f)
 	if e != OK {
@@ -991,10 +992,20 @@ func (s *Server) opBulkread(ctx context.Context, m *Message, emit func(*ReplyBod
 		d = sub
 	}
 	dcanon := canonicalPath(b.Path)
-	var chunk []BulkResult
-	chunkBytes, total := 0, 0
+	// Which files to read is decided one by one, in order, as before; only the reads themselves
+	// run side by side (bulkReadWorkers, runnerBulkReads), and the replies keep the request's order.
+	// A file is handed to the workers as soon as it is decided, so the waited file is being read
+	// while the rest are still looked up.
+	results := make([]BulkResult, len(b.Names))
+	done := make([]chan struct{}, len(b.Names)) // set for a file being read
+	next := make(chan bulkRead, len(b.Names))
+	var wg sync.WaitGroup
+	defer wg.Wait()   // before the directory handle is closed
+	defer close(next) // runs first: the workers finish what they were handed
+	workers, total := 0, 0
 	for i, want := range b.Names {
-		res := BulkResult{Name: want.Name}
+		res := &results[i]
+		res.Name = want.Name
 		waited := i == 0 && m.Flags&FlagPrefetch == 0
 		haveToken := waited || s.lim.prefetch.try(1)
 		var v view
@@ -1020,23 +1031,67 @@ func (s *Server) opBulkread(ctx context.Context, m *Message, emit func(*ReplyBod
 			if waited && s.lim.read(ctx, int(v.st.size)) != nil {
 				return
 			}
-			data, gen, e := s.readFile(d, want.Name, v.st, 0, int(v.st.size), nil)
-			switch {
-			case e != OK || !sameGen(gen, want.Gen):
-				res.Outcome = BulkChanged
-			case len(data) > bulkFileCap:
-				res.Outcome = BulkTooLarge
-			default:
-				res.Gen, res.Data = gen, data
-				total += len(data)
+			// Counted toward the 4 MiB now, by its size: a read that then fails or finds the file
+			// changed leaves the rest of the request a little less room, never more.
+			total += int(v.st.size)
+			done[i] = make(chan struct{})
+			next <- bulkRead{i: i, name: want.Name, st: v.st, gen: want.Gen}
+			if workers < bulkReadWorkers {
+				workers++
+				wg.Add(1)
+				go func() {
+					defer wg.Done()
+					for r := range next {
+						if s.tune.bulkRead != nil {
+							s.tune.bulkRead(r.name)
+						}
+						s.lim.runner.bulkReads <- struct{}{}
+						data, gen, e := s.readFile(d, r.name, r.st, 0, int(r.st.size), nil)
+						<-s.lim.runner.bulkReads
+						res := &results[r.i]
+						switch {
+						case e != OK || !sameGen(gen, r.gen):
+							res.Outcome = BulkChanged
+						case len(data) > bulkFileCap:
+							res.Outcome = BulkTooLarge
+						default:
+							res.Gen, res.Data = gen, data
+						}
+						close(done[r.i])
+					}
+				}()
 			}
 		}
+	}
+	// The file a process waits on goes in a chunk of its own as soon as it is read: the daemon
+	// answers the process on it, while the rest of the request still comes.
+	waited := m.Flags&FlagPrefetch == 0 && len(results) > 1
+	var chunk []BulkResult
+	chunkBytes := 0
+	for i := range results {
+		if done[i] != nil {
+			<-done[i]
+		}
+		res := results[i]
 		if size := len(res.Name) + len(res.Data) + 64; chunkBytes+size > replyChunkBytes {
 			emit(&ReplyBody{Bulk: chunk}, true)
 			chunk, chunkBytes = nil, 0
 		}
 		chunk = append(chunk, res)
 		chunkBytes += len(res.Name) + len(res.Data) + 64
+		if waited && i == 0 {
+			emit(&ReplyBody{Bulk: chunk}, true)
+			chunk, chunkBytes = nil, 0
+		}
 	}
 	emit(&ReplyBody{Bulk: chunk}, false)
+}
+
+// bulkRead is one file a BULKREAD decided to read: its place in the reply, and what the decision
+// saw of it.
+type bulkRead struct {
+	i    int
+	name string
+	st   objStat
+	gen  Generation
 }

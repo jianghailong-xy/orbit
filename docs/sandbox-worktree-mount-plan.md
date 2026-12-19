@@ -1035,13 +1035,28 @@ What §3 hides (`.git`, a repository, an excluded or local path) is no entry at 
     4 MiB), the files that follow the one read in the listing's order; a later miss there brings the next. Only the
     file read is charged as an operation; the others take the prefetch bucket (§4), and when it is empty the runner
     leaves them out and the file read still comes at once;
+  - **the file read comes first** (2026-12-17). The runner reads a BULKREAD's files on up to 16 workers (32 across
+    a runner's mounts) and sends the file a process waits on in a reply chunk of its own as soon as it is read; the
+    daemon answers the READ on that chunk, and the rest of the reply fills the cache behind the answer. A file named
+    in a BULKREAD still on its way is waited for, never asked for again;
+  - **the next directories** (2026-12-17). Once a reader of small files has gone forward through two directory
+    changes in a row in the order a sorted depth-first walk takes (READDIR lists by name, so `grep -r`, `tar` and
+    `cp -a` walk that way), the daemon asks, marked PREFETCH, for the small files neither cached nor on their way in
+    the next **4** directories with small files in that order (looking at no more than 64 directories), in
+    requests of at most **1 MiB** and 256 files, at most **1,024 files and 4 MiB** each time the reader changes
+    directory. As the reader moves on, only the directory that came into reach is asked for;
   - for a larger file, READ of 1 MiB at the offset and, while reads stay sequential, up to 8 MiB ahead, at most 4
     requests in flight, the ones ahead marked PREFETCH. Files over 8 MiB are not kept whole.
 
   **Settled** (B1c §9.2): with BULKREAD a cold `grep -r` took 0.41 s at the Cloud profile and 0.38 s at the Mac's;
   without it, 8.89 s and 12.63 s. There is **no background prefetch** of the whole tree: the cold read that still
   misses the Cloud bar is the package's bytes at the link's rate (§6.8.3), which a prefetch does not shorten for the
-  directory a program reads first, and B1c §7 shows what unbounded prefetch does to the runner.
+  directory a program reads first, and B1c §7 shows what unbounded prefetch does to the runner. **Amended
+  2026-12-17:** the next-directory prefetch above is not that. It stays four directories ahead of a reader that is
+  walking in order, stops when the reader stops or turns back, and draws on the same slots, byte bound and prefetch
+  bucket as the rest of prefetch. It was added because a cold `grep -r src/apiserver/src` from a loaded runner took
+  362 s: 593 BULKREADs of about 3.2 s each, one after another, since each small directory's first miss waited for
+  its whole BULKREAD and nothing was on its way for the next directory.
 - **Kept only when certain.** Contents are kept for a node only when they came under a **settled** generation
   (§6.3.3). The daemon drops them when a CHANGE brings another generation or says the contents may have changed
   (§6.3.8), and after any WRITE of its own (§6.3.6).
@@ -1078,7 +1093,32 @@ What §3 hides (`.git`, a repository, an excluded or local path) is no entry at 
   a process's own request never queues behind more than 16 of them, nor behind more than about 250 ms of their bytes
   from a Cloud session (180 ms from the Mac, at B1a.3's rates). On the runner, prefetch draws on a bucket of its own
   and a request a process waits on never waits for prefetch's debt (§4; review finding 7). **Settled** (B1c §9.5):
-  a cap of 4 MiB bought nothing over 8 MiB.
+  a cap of 4 MiB bought nothing over 8 MiB. The daemon sizes the bytes loads may ask for from the stream's
+  measured rate: what the stream brings in 400 ms, between 2 and 32 MiB. Measured by arrivals alone, a runner slow
+  on its disk measured as a slow link and starved prefetch. A daemon-only fix, leaving the stream's silences out of
+  the rate, was tried and **not taken** (2026-12-17): the relay and the sandbox's `ctl` hand the daemon each message
+  whole, so the wait for a message's own bytes looks the same as a runner busy on its disk. On the bench rig under a
+  12 MB/s relay it measured **26 to 47 MB/s** and let PONGs wait up to **3.2 s** behind what prefetch then asked for.
+  **The runner's send clock** (2026-12-18, task 35GNk8AHJ4LkDh8OqjuUD; contract v1, amendment 2026-12-18) tells the
+  two apart. To a daemon that names `send-clock`, the runner stamps every message of its stream with the moment its
+  first bytes go to the link, on a monotonic clock of its own: after the disk work that made it, and before the link
+  has carried it. The daemon takes the least arrival minus stamp of a message of at most 512 bytes as the clocks'
+  offset plus the link's fixed delay (lag), rising by 50 µs a second for clocks that drift apart. A message's stamp
+  plus lag is when it was ready. One ready after the message before it had arrived found the link idle and begins a
+  stretch; the time before it was the runner's. A stretch's link time runs from its first message's ready time to its
+  last arrival, taken before the daemon's lock, so a daemon slow to read makes the link look slower, never faster,
+  and messages that queued behind a stall and arrive together cannot shorten it. Stretches under 128 KiB say more of
+  scheduling than of the link and are left out, so a runner busy on its disk leaves the rate where the last busy
+  stretches put it. The rate is the median, by bytes, of the newest stretches that brought 8 MiB (at most 16 besides
+  the one going on). A daemon that stalls, descheduled or paging, slows the stretches it stalls by seconds, and on the
+  rig an average over link time let those few stand for the link (§6.8.6); the median moves only once they are half
+  of what came. So a stall holds the rate down for about as long as it lasted, and a link that slows from 12 to
+  2 MB/s is followed within about 2 s, once it has brought 4 MiB at its new rate.
+  Without stamps (an older runner, or before the runner hears `mounted`) the daemon measures as before. The task
+  chose the send clock over the two timings it was offered, how long a reply waited in the runner's send queue and
+  the runner's disk time per reply: the first is zero while the relay's buffers take what the runner writes, which is
+  just when the runner is slower than the link, and the second overlaps with the sending of earlier replies, so taking
+  it out makes the link look faster than it is. Figures: §6.8.6.
 - **Mutations are never answered from the cache**, with the one exception §6.3.6 gives. They go to the runner, and
   their replies update it. A reply of `ESTALE` (the runner replaced the object before its change arrived) refreshes
   that node from the reply. For a request that names a **path** (UNLINK, RMDIR, RENAME, and a SETATTR without a file
@@ -1146,6 +1186,10 @@ What §3 hides (`.git`, a repository, an excluded or local path) is no entry at 
   on the runner cannot hold a PONG back (review finding 4). The runner drains at most once per 100 ms per mount; a
   PING that arrives sooner is answered by the next drain (§4). So when the PONG of a PING sent at time P arrives,
   every change that finished on the runner before P, and that its watcher was told of, is in the daemon's tree.
+  A sweep, subtree expansion under TRUST off, or settled-generation re-read may still be in progress
+  when the runner queues PONG. None supplies a missing watcher change for that drain. An unsettled
+  generation still prevents contents caching, and an untrusted subtree still requires round trips.
+  Dirty paths from the drain are refreshed before PONG, even when that requires waiting for a walk.
   The daemon answers from its tree and contents only within **750 ms** of the newest P it holds a PONG for. Past that
   (a stream stalled, slow or lost), each such request waits until a PONG brings the view back within 750 ms, or the
   reattach (§6.5), or `EIO` at L (§6.4.5). On a working stream the newest answered P is at most the 250 ms between
@@ -1412,6 +1456,15 @@ in the command's result, and coalesced, batched operations (§7 C11). It is buil
   journal and the ledger, and answered. A process reads its own changes at once. The runner's rules (§3, the denied
   paths, §4's caps and floor, the session's mode) are still the runner's and still enforced there: a change they refuse
   is refused **after** the call returned.
+- **Room at the call** (amended 2026-12-17). The runner's STATFS reports the room above its floor (§6.7.5). On
+  2026-12-17 a runner's disk reached the floor while the daemon's last reading was old or missing (it read STATFS only
+  when a process asked), so 606 creates and writes were answered and then refused after the fact: the command saw
+  `ENOENT`, `ESTALE` and `EEXIST` mid-run and learned of the full disk only at its end. Now, while the journal holds
+  changes, the daemon reads STATFS by itself about once a second; after any `ENOSPC` from the runner it counts the room
+  as none until the next reading. A CREATE, MKDIR, SYMLINK, or a WRITE or SETATTR that grows a file, is refused at the
+  call with `ENOSPC` when it, with what the journal already holds, would not fit in that room less a **1 MiB** margin.
+  A refused allocation can also trigger a refresh after the journal drains. The command-end report of refused changes
+  stays: other sessions share the disk, so a refusal after the call is still possible.
 - **The journal.** At most **2,000** changes or **64 MiB** of data. Past either, the next change waits until there is
   room; it is never refused for it. The journal goes to the runner in order, pipelined with request ids (window 2,048,
   §6.4.2); the runner applies it in that order and each id at most once, as before. Across a reattach (§6.5), and a
@@ -1975,12 +2028,12 @@ daemon on the host's FUSE with a stand-in relay, not under gVisor. Figures: §6.
   volume or in a local directory. Make `node_modules/`, `.venv/` and `target/` local.
   §6.12 holds the text.
 
-#### 6.8.6 Figures as built (W4 and T1 labs, 2026-12-10)
+#### 6.8.6 Figures as built
 
-The latest measurements, which S22's sentence (§1.1), the tool descriptions and the guide (§6.12) quote. They are the
+S22’s sentence (§1.1), the tool descriptions and the guide (§6.12) quote the 2026-12-10 measurements. They are the
 lab's, except the two rows marked **production**: the project's idle benchmark (task `35BjmM5dmU1i125YQMsn6`,
 2026-12-10) differed from the lab there by more than half, so they carry its figures. It measured only the large writes
-and the re-read, and nothing here is from the loaded benchmark.
+and the re-read under idle conditions.
 
 **Through the relay, with write-behind (W4).** Phase 0's kit (`scripts/mount-bench/bench.py`) in the gVisor lab
 (`scripts/mount-bench/lab`: runsc, a 1-CPU sandbox, the real daemon and file server, the relay modelled at 30 MB/s and
@@ -2017,6 +2070,74 @@ project's criterion for one-process create and `rm -r` to 8× and 3 s (2026-12-1
 **Direct (T1).** §6.13.10's lab, before write-behind: a request 0.12–0.43 ms instead of about 13 ms on the relay;
 500 files created by one process in 0.31 s instead of 13.90 s; 100 MiB written with `fsync` in 0.58 s instead of
 6.67 s; 100 MiB re-read in 0.38 s instead of 5.97 s. The two have not been measured together.
+
+**Freshness during a 100 MiB random write under disk load (2026-12-17 UTC).** The Linux FUSE rig
+built both the runner and daemon from each commit. Each fresh mount served the same ext4 tree on a
+4-vCPU Debian ARM64 VM, with a 12 MB/s relay and 12 ms RTT. Only the runner ran in the throttled
+cgroup. On the loop device and backing disk, cgroup v2 `io.max` limited reads and writes to 3 MiB/s
+and 24 IOPS each. Both runs used the same 100 MiB input and produced an identical file on the runner.
+
+| Build | Row 5 duration | Daemon PONGs | Daemon p95 bucket (ms) | PONGs ≥750 ms | Host I/O PSI some / full | Runner cgroup I/O PSI some / full |
+| --- | ---: | ---: | ---: | ---: | ---: | ---: |
+| Baseline `0e75f5aff0` | 53.60 s | 85 | [4194.304, 8388.608) | 58 | 67.08% / 66.13% | 66.11% / 66.07% |
+| Changed `11c27bab69` | 43.78 s | 175 | [262.144, 524.288) | 0 | 62.28% / 61.50% | 66.24% / 66.10% |
+
+The histogram is the difference between daemon stats snapshots taken immediately before and after
+`bench.py` row 5 (`dd bs=1M count=100 conv=fsync`, including the daemon’s FSYNC reply and journal
+drain). PSI percentages use cumulative stall-time differences over the same interval. Across the
+mount lifetime, the runner’s longest PING-to-PONG queueing delay fell from 7723.2 ms to 74.6 ms.
+On the changed runner, the p95 upper bucket edge was 0.512 ms for 167 refresh passes and 0.002 ms
+for 153 exclusive view-lock waits. No walk step ran during that mount.
+
+**The link rate by the runner's send clock, on a runner slow on its disk (2026-12-18 UTC, task
+35GNk8AHJ4LkDh8OqjuUD; §6.3.7).** The Linux FUSE rig (`scripts/mount-bench/rig.sh`), on a shared x86 workstation
+under other jobs (load 30–58, swap mostly in use): the sandbox side on one CPU, the runner on four, a 12 MB/s relay
+with a 12 ms round trip, and only the runner in a cgroup v2 whose `io.max` held its loop device to 3 MiB/s and 24 IOPS
+each way. bench.py rows 7 and 13, two runs of each build, the builds alternated: before, the base `4e8a005ef7`;
+after, `3fc054c593`. The rig's trace (`ORBIT_MOUNT_RIG_TRACE`) records when the relay took and delivered each
+message toward the daemon, its send clock, and the daemon's estimate every 100 ms. The relay's real rate is its own,
+from those times alone: its busy periods of at least 128 KiB (each message taken before the one before it was
+delivered), bytes over the time from taking the first to delivering the last less the one-way delay, the median by
+bytes over the row. Pressure is over each row, from totals sampled each second. Each cell is run 1 / run 2;
+"lost" is a run that lost its stream before the row.
+
+| Row | Build | Time s | Estimate median (min–max) MB/s | Relay busy goodput median MB/s | PONG p95 ms (send clock: up+runner, down) | PREFETCH BULKREADs | Host I/O PSI some/full % | Runner cgroup I/O PSI some/full % |
+| --- | --- | ---: | ---: | ---: | ---: | ---: | ---: | ---: |
+| 7, tar (cold) | before `4e8a005ef7` | 109.7 / 79.6 | 0.08 (0.00–16.00) / 0.13 (0.00–16.00) | 11.78 / 11.80 | 15 / 14 | 15 / 15 | 32/26 / 49/43 | 98/98 / 97/97 |
+| 7, tar (cold) | after `3fc054c593` | 107.6 / 108.5 | 11.80 (11.38–11.86) / 11.81 (11.37–11.85) | 11.82 / 11.84 | 13 (13, 1) / 14 (13, 1) | 17 / 17 | 39/35 / 33/24 | 98/98 / 99/98 |
+| 7, grep -r (cold) | before `4e8a005ef7` | 298.9 / 230.7 | 0.05 (0.00–1.71) / 0.17 (0.00–2.26) | 11.19 / 11.74 | 69 / 15 | 58 / 59 | 41/31 / 32/26 | 96/96 / 97/97 |
+| 7, grep -r (cold) | after `3fc054c593` | 304.3 / 293.9 | 11.27 (1.68–11.86) / 10.15 (0.78–11.88) | 10.70 / 11.12 | 16 (14, 2) / 94 (28, 52) | 76 / 71 | 38/31 / 51/40 | 96/96 / 97/97 |
+| 7, cp -a (cold) | before `4e8a005ef7` | 219.4 / 146.8 | 0.23 (0.00–1.71) / 0.06 (0.00–1.54) | 4.84 / 11.71 | 102 / 15 | 119 / 116 | 46/37 / 36/30 | 96/96 / 98/98 |
+| 7, cp -a (cold) | after `3fc054c593` | 139.9 / 150.5 | 11.77 (6.48–11.88) / 11.76 (9.72–11.85) | 11.78 / 11.25 | 26 (14, 4) / 27 (14, 10) | 118 / 119 | 37/32 / 43/30 | 98/98 / 98/97 |
+| 13, grep beside a 500 MiB write | before `4e8a005ef7` | 177.0 / 169.6 | 0.08 (0.00–0.81) / 0.07 (0.00–1.59) | 5.45 / 11.44 | 7353 / 496 | 0 / 132 | 48/42 / 31/25 | 51/51 / 83/83 |
+| 13, grep beside a 500 MiB write | after `3fc054c593` | 206.3 / 167.7 | 10.37 (6.48–11.29) / 11.22 (9.05–11.58) | 10.50 / 10.81 | 3977 (3976, 13) / 1900 (1900, 2) | 132 / 132 | 33/29 / 36/29 | 92/91 / 91/90 |
+| 13, tar beside a touch loop | before `4e8a005ef7` | lost / 133.0 | lost / 0.06 (0.00–3.45) | lost / 10.03 | lost / 2439 | lost / 25 | lost / 47/39 | lost / 85/85 |
+| 13, tar beside a touch loop | after `3fc054c593` | 113.1 / 75.7 | 9.50 (7.49–9.84) / 10.20 (2.06–11.25) | 10.12 / 10.62 | 2028 (2026, 19) / 130 (110, 50) | 28 / 32 | 31/26 / 31/22 | 97/96 / 93/92 |
+
+- **The rate.** Before, a runner busy on its disk counted as a slow link: the estimate's median was 0.05–0.23 MB/s,
+  at most 0.05 of what the relay delivered (its 16 MB/s maximum is the prior, before the first measure). After,
+  every row's median was 0.91–1.05 of the relay's busy goodput, and the estimate never passed the relay's fastest busy
+  period (0.84–1.00 of it; 11.88 MB/s at most) nor its median by more than 11%. A first build that averaged the
+  stretches over link time (`e473e0e0ea`) put the medians at 1.1–8.4 MB/s against 9.9–11.7 MB/s of relay goodput:
+  in that run the daemon stalled for up to 4 s at a time (its 100 ms sampler paused 11 times in the cold tar row),
+  and the few stretches those stalls slowed carried most of the link time. The median replaced it.
+- **Prefetch** asked a little more where the budget had starved it: 76 / 71 PREFETCH BULKREADs in the cold grep
+  against 58 / 59, 17 against 15 in the cold tar, 28 / 32 against 25 in row 13's tar; the cold cp and row 13's grep
+  asked as many either way.
+- **The times are the runner's disk's.** Every cold row ran at 46–56 s per 1,000 reads of the throttled loop device
+  (18–22 a second under its 24 IOPS) in both builds, but for the row 13 grep of the run that lost its stream, and in
+  row 7 the cgroup's I/O pressure was 96–99% (some), so a budget that no longer collapses does not shorten them on this
+  rig. Runs of one build differ by how many reads missed the host's page cache: the cold grep took 298.9 s before with
+  6,011 reads and 230.7 s with 4,789. Row 7's warm rows took 0.9–2.8 s in all per run and
+  overlapped between the builds; the link carried only PONGs and, in the cp, 43–47 PREFETCH BULKREADs whose replies
+  were 111 bytes each.
+- **Pings.** In row 7 the PONG p95 was 12–94 ms after and 13–102 ms before. In row 13 it was over 750 ms in 3 of 4
+  runs after and in 2 of 3 before (one run before lost its stream during the 500 MiB write). By the send clock the
+  PONG's way down took 2–50 ms at p95; the rest was before the runner sent it. The runner's own longest wait from a
+  PING to its PONG was 4.7–11.4 s after and 8.7–11.3 s before, with 19–34 walk steps over 4.2 s per mount: the
+  change loop answers an owed PING once the keys of its drain are read again, and reads none while a walk step is in
+  flight, which on a disk at 24 IOPS lasts seconds while the write or the touch loop keeps keys dirty. Follow-up:
+  task 35Ghef1tal8VIWAz4Fq0q.
 
 ### 6.9 Spike B1c: the design in the lab
 

@@ -67,7 +67,18 @@ const (
 const (
 	flagMore     = 0x01 // on a REPLY with chunks still to come
 	flagPrefetch = 0x02 // on a READ or BULKREAD no process waits on
+	flagSent     = 0x04 // the reserved bytes hold the runner's send clock (amendment 2026-12-18)
 )
+
+// sentAllowed says whether a message of this type may carry SENT: the types the runner's stream
+// sends (contract §2, amendment 2026-12-18).
+func sentAllowed(typ uint8) bool {
+	switch typ {
+	case msgTypeReply, msgTypeChange, msgTypeTrust, msgTypeMode, msgTypeBarrier, msgTypePong, msgTypeEnd, msgTypeDrain:
+		return true
+	}
+	return false
+}
 
 // Protocol version (contract §2).
 const mountProtoVersion = 1
@@ -198,6 +209,7 @@ type mountMessage struct {
 	ID    uint64
 	Floor uint64
 	Seq   uint64
+	Sent  int64 // the runner's send clock in nanoseconds, under flagSent
 	Body  any
 }
 
@@ -662,7 +674,7 @@ func decodeMountMessage(wire []byte) (*mountMessage, error) {
 	if err != nil {
 		return nil, err
 	}
-	if flags&^(uint32(flagMore)|uint32(flagPrefetch)) != 0 {
+	if flags&^(uint32(flagMore)|uint32(flagPrefetch)|uint32(flagSent)) != 0 {
 		return nil, protoErr(protoMalformed, "unknown flag bits %#x", flags)
 	}
 	if flags&flagMore != 0 && typ != msgTypeReply {
@@ -670,6 +682,9 @@ func decodeMountMessage(wire []byte) (*mountMessage, error) {
 	}
 	if flags&flagPrefetch != 0 && !(typ == msgTypeRequest && (op == opRead || op == opBulkread)) {
 		return nil, protoErr(protoMalformed, "PREFETCH on a message that is not a read or bulkread request")
+	}
+	if flags&flagSent != 0 && !sentAllowed(typ) {
+		return nil, protoErr(protoMalformed, "SENT on a message of type %d, which the runner does not send", typ)
 	}
 	m := &mountMessage{Type: typ, Op: op, Flags: flags}
 	if m.ID, err = c.u64("id"); err != nil {
@@ -681,13 +696,19 @@ func decodeMountMessage(wire []byte) (*mountMessage, error) {
 	if m.Seq, err = c.u64("seq"); err != nil {
 		return nil, err
 	}
-	res, err := c.take(8, "reserved bytes")
-	if err != nil {
-		return nil, err
-	}
-	for _, v := range res {
-		if v != 0 {
-			return nil, protoErr(protoMalformed, "the reserved bytes are not zero")
+	if flags&flagSent != 0 {
+		if m.Sent, err = c.i64("send clock"); err != nil {
+			return nil, err
+		}
+	} else {
+		var res []byte
+		if res, err = c.take(8, "reserved bytes"); err != nil {
+			return nil, err
+		}
+		for _, v := range res {
+			if v != 0 {
+				return nil, protoErr(protoMalformed, "the reserved bytes are not zero")
+			}
 		}
 	}
 
@@ -1522,7 +1543,11 @@ func encodeMountMessage(m *mountMessage) ([]byte, error) {
 	w.u64(m.ID)
 	w.u64(m.Floor)
 	w.u64(m.Seq)
-	w.raw(make([]byte, 8))
+	if m.Flags&flagSent != 0 {
+		w.i64(m.Sent)
+	} else {
+		w.raw(make([]byte, 8))
+	}
 	switch b := m.Body.(type) {
 	case *openBody:
 		w.raw(b.K[:])

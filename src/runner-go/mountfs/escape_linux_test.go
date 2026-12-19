@@ -17,7 +17,12 @@ func makePlaceholder(*testing.T, string, string) {}
 
 func TestMountEscapeTableMountPoint(t *testing.T) {
 	// /dev/shm is a separate tmpfs on Linux CI. This read-only fixture requires no mount privilege.
-	d := daemon(t, Config{Root: "/dev", ReadOnly: true, Excludes: []string{"fd", "pts", "mqueue"}})
+	// Replay only shm, independent of the host's device tree. Anchor the
+	// exclusions so they cannot hide a mistaken traversal below shm.
+	d := daemon(t, Config{
+		Root: "/dev", ReadOnly: true,
+		Excludes: []string{"/[!s]*", "/s", "/s[!h]*", "/sh", "/sh[!m]*", "/shm?*"},
+	})
 	p := Path{"shm"}
 	tree := treeEntries(d.ask(OpTree, RequestBody{}, OK).Tree)
 	e := tree["shm"]
