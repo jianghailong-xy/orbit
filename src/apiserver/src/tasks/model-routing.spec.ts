@@ -1,5 +1,6 @@
 import assert from 'node:assert/strict';
 import { test } from 'node:test';
+import { runNotCounted } from '../common/run-not-counted';
 import {
   ENGINE_QUOTA_LIMIT,
   MODEL_ROUTING_POLICY_VERSION,
@@ -280,6 +281,24 @@ test('escalation takes the higher of previous tier plus one and the current sugg
   assert.ok(result.reasons.some((reason) => /Coordinator suggested tier XL: high cost/.test(reason)));
 });
 
+test('a killed_memory check keeps the tier, an exit 1 mismatch escalates it', () => {
+  const value = input();
+  value.task.modelHint = 'M';
+  const facts = { failureKind: null, failureCode: null, error: null, accountHealthEffect: null };
+  value.history = [{
+    ordinal: 1, level: 'M', status: 'AWAITING_INPUT', outcome: 'OK',
+    notCounted: runNotCounted({ ...facts, checkUnavailable: true }),
+  }];
+  const afterKill = route(value);
+  assert.equal(afterKill.level, 'M');
+  assert.ok(afterKill.reasons.some((line) => line.includes('could not run its acceptance check')));
+  value.history = [{
+    ordinal: 1, level: 'M', status: 'FAILED', outcome: 'ACCEPTANCE_FAILED',
+    notCounted: runNotCounted({ ...facts, checkUnavailable: false, error: 'acceptance command exited 1; expected 0' }),
+  }];
+  assert.equal(route(value).level, 'L');
+});
+
 test('acceptance failure, verifier FAIL and owner SEND_BACK all escalate', () => {
   for (const outcome of ['ACCEPTANCE_FAILED', 'VERIFICATION_FAILED', 'SENT_BACK'] as const) {
     const value = input();
@@ -380,6 +399,42 @@ test('quota failures neither add escalation nor interrupt the preceding failure 
   assert.equal(result.reasons.filter((reason) => /not counted/.test(reason)).length, 2);
   value.history = [{ ordinal: 2, status: 'SUCCEEDED', level: 'S' }, prior];
   assertDecision(route(value), { ...value.baseline, level: null });
+});
+
+test('a fault of Orbit\'s own keeps the tier and the failure chain behind it; a failed check raises it', () => {
+  const value = input();
+  value.task.modelHint = 'M';
+  // Three runs lost to Orbit's own faults: the next run is the one the task asked for.
+  value.history = [3, 2, 1].map((ordinal) => (
+    { ordinal, status: 'FAILED', outcome: 'FAILED', notCounted: 'harness', level: 'M' } as ModelRoutingRun
+  ));
+  const kept = route(value);
+  assert.equal(kept.level, 'M');
+  assert.equal(kept.reasons.filter((reason) => /failed on a fault of Orbit's own — not counted/.test(reason)).length, 3);
+
+  // The same run counted (a task check that disagreed): one tier up.
+  value.history = [{ ordinal: 1, status: 'FAILED', outcome: 'FAILED', level: 'M' }];
+  assert.equal(route(value).level, 'L');
+  // And a fault after it neither adds a tier nor hides it.
+  value.history = [{ ordinal: 2, status: 'FAILED', outcome: 'FAILED', notCounted: 'harness', level: 'L' }, ...value.history];
+  assert.equal(route(value).level, 'L');
+});
+
+test('a SETUP failure and a POLICY_GATE refusal keep the tier, each with its own line; a failed check raises it', () => {
+  const value = input();
+  value.task.modelHint = 'M';
+  value.history = [
+    { ordinal: 2, status: 'FAILED', outcome: 'FAILED', notCounted: 'policy-gate', level: 'M' },
+    { ordinal: 1, status: 'FAILED', outcome: 'FAILED', notCounted: 'setup', level: 'M' },
+  ];
+  const kept = route(value);
+  assert.equal(kept.level, 'M');
+  assert.deepEqual(kept.reasons.filter((reason) => /not counted/.test(reason)), [
+    'Run 2 was refused by a project rule before it started — not counted',
+    'Run 1 could not run on its machine or workspace — not counted',
+  ]);
+  value.history = [{ ordinal: 3, status: 'FAILED', outcome: 'FAILED', level: 'M' }, ...value.history];
+  assert.equal(route(value).level, 'L');
 });
 
 test('a Codex run that found the model at capacity keeps the tier; a genuine failure still raises it', () => {

@@ -56,6 +56,8 @@ function world(failedAt: Record<string, Date> = {}) {
     [WRONG_PROTOCOL]: key(WRONG_PROTOCOL, 'codex', 'sk-ant-oat01-on-another-protocol'),
   };
   const prisma = {
+    // The hold for Orbit's own faults (harness-fault-hold.ts): no task here has three in a row.
+    $queryRaw: async () => [],
     runner: { findMany: async () => [{ id: 'runner-1', planUsage: null, engines: null }] },
     workspace: { findMany: async () => [{ id: 'workspace-1', env: null, codexAccount: null, claudeAccount: null }] },
     modelProvider: {

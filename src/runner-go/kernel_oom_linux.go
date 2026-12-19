@@ -34,19 +34,17 @@ func cgroupOOMKills(dir string) (uint64, bool) {
 // status while the PID still belongs to that tool, before cmd.Wait reaps it.
 // A tool ended through ctx was killed by the runner (a budget, bg_kill, a
 // stop), not by the kernel, even if another tool's OOM moved the counter.
-func watchMemoryTool(ctx context.Context, session string) func(int) {
+func watchMemoryTool(ctx context.Context, session string) func(int) bool {
 	w := activeMemoryWatchdog.Load()
 	if w != nil && !w.scoreOnly && session != "" {
 		if before, ok := w.readOOMKills(); ok {
-			return func(pid int) {
+			return func(pid int) bool {
 				awaitChildExit(pid)
-				if ctx.Err() == nil {
-					w.reportKernelOOM(session, pid, os.Getpid(), before)
-				}
+				return ctx.Err() == nil && w.reportKernelOOM(session, pid, os.Getpid(), before) != ""
 			}
 		}
 	}
-	return func(int) {}
+	return func(int) bool { return false }
 }
 
 // reportKernelOOM returns the notice for the tool's memory kill, the watchdog's or the kernel's,

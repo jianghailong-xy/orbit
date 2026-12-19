@@ -3492,9 +3492,15 @@ export class SessionsService {
       orderBy: [{ lastTurnAt: 'desc' }, { createdAt: 'desc' }],
       take: 100,
     });
-    const engines = await sessionEnginesOf(this.prisma, sessions.map((session) => ({ ...session, ownerId })));
-    return sessions.map(({ providerBuiltin: _providerBuiltin, ...session }) =>
-      withoutWordFacts(withSessionState({ ...session, engine: engines.get(session.id) ?? null })));
+    const [engines, phases] = await Promise.all([
+      sessionEnginesOf(this.prisma, sessions.map((session) => ({ ...session, ownerId }))),
+      readSessionPhaseFields(this.prisma, sessions.map((session) => session.id)),
+    ]);
+    return sessions.map(({ providerBuiltin: _providerBuiltin, ...session }) => ({
+      ...withoutWordFacts(withSessionState({ ...session, engine: engines.get(session.id) ?? null })),
+      // phase, released, lastTurnOutcome, waitingOn and failureReason, as every payload kind carries them.
+      ...phases.get(session.id),
+    }));
   }
 
   /**
@@ -3637,7 +3643,8 @@ export class SessionsService {
       wakeups: await readSessionWakeups(this.prisma, id),
       ...(landing ? { landing } : {}),
     }, landing);
-    return worded;
+    // phase, released, lastTurnOutcome, waitingOn and failureReason, as every payload kind carries them.
+    return { ...worded, ...(await readOneSessionPhaseFields(this.prisma, id)) };
   }
 
   /**
@@ -5397,9 +5404,10 @@ export class SessionsService {
       lastTurnAt: s.lastTurnAt, completedAt: s.completedAt, projectId: s.projectId, row,
     });
     if (view === 'completed' || scoped.length === 0) return scoped.map((s) => place(s, null));
-    const [cards, decisions] = await Promise.all([
+    const [cards, decisions, sandboxQueued] = await Promise.all([
       this.liveCardCounts(scoped),
       readOwnerDecisionsBySession(this.prisma, ownerId, { sessionIds: scoped.map((s) => s.id) }),
+      sandboxQueuedSessions(this.prisma, scoped.map((s) => s.id)),
     ]);
     return scoped.map((s) => place(s, {
       // listOverlay's count: the cards held open for a person, plus the owner decisions on the row.
@@ -5410,6 +5418,7 @@ export class SessionsService {
       released: s.finishedAt != null,
       lastTurnOutcome: s.lastTurnOutcome,
       endReason: s.endReason,
+      sandboxQueued: sandboxQueued.has(s.id),
     }));
   }
 

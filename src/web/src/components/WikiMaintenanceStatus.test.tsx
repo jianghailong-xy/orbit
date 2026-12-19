@@ -89,6 +89,11 @@ function statusRow(html: string): string {
   return html.slice(start, end);
 }
 
+/** The row without Run now, which stands after the line at the row's end and is no part of its words. */
+function statusLine(row: string): string {
+  return row.replace(/<[a-z]+[^>]*wk-status-run[\s\S]*$/u, '');
+}
+
 /** A row's words as a reader sees them, with the review count the phone hides left out. */
 function phoneText(row: string): string {
   return row
@@ -113,7 +118,10 @@ function wideText(row: string): string {
 describe('Activity’s status line', () => {
   for (const one of shared.cases) {
     it(`says the fixture’s line: ${one.name}`, () => {
-      const row = statusRow(paint(one.health));
+      const whole = statusRow(paint(one.health));
+      const row = statusLine(whole);
+      // Run now ends the row while maintenance is on, and only then.
+      expect(whole.includes('>Run now<')).toBe(one.health.maintenance.enabled);
       // The dot is drawn, not written: each `● ` of the line is the coloured dot before the look's words, or before
       // the server's reason (P9).
       expect(phoneText(row)).toBe(one.line.replaceAll('● ', ''));

@@ -268,16 +268,27 @@ test('a settled session alerts its owner, collapsing on the session', async () =
   assert.equal(sent[0].collapseId, 'settled-s-1');
 });
 
-test('a failure carries its first error line', async () => {
-  const { service, sent } = settleHarness(
-    settledSession({ ...releaseFactsOf('failed'), status: RunStatus.FAILED, error: 'API Error: 529 overloaded_error' }),
+test('a failure says its class, read off the row', async () => {
+  const { service, sent, lookups } = settleHarness(
+    settledSession({ ...releaseFactsOf('failed'), status: RunStatus.FAILED, error: 'context deadline exceeded', failureCode: 'ENGINE_START_TIMEOUT' }),
   );
 
   await service.notifySessionSettled('s-1');
 
   const payload = JSON.parse(sent[0].body);
   assert.equal(payload.kind, 'failed');
-  assert.equal(payload.aps.alert.body, 'Failed · API Error: 529 overloaded_error');
+  assert.equal(payload.aps.alert.body, 'Failed · Orbit hit a problem');
+  for (const column of ['error', 'failureCode', 'failureKind', 'failureSaid', 'sourceRefusalCode', 'provider', 'engine']) {
+    assert.equal(lookups[0].select[column], true, column);
+  }
+});
+
+test('a run a project rule stopped rings nobody', async () => {
+  const { service, sent } = settleHarness(
+    settledSession({ ...releaseFactsOf('failed'), status: RunStatus.FAILED, error: 'x', sourceRefusalCode: 'DEPENDENCY_BASE_NOT_LANDED' }),
+  );
+  await service.notifySessionSettled('s-1');
+  assert.equal(sent.length, 0);
 });
 
 test('an ending not worth an interruption sends nothing', async () => {

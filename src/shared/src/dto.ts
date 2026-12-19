@@ -3720,7 +3720,8 @@ export interface ModelSubagentQuality {
 /**
  * Tasks whose first run was on this model in the last MODEL_QUALITY_WINDOW_DAYS days and that are done, and how
  * many of them passed first time: one run, never failed, sent back or failed by a verifier. A run that failed for a
- * reason outside the model (a usage limit, a model at capacity, the account, the connection) is not counted at all.
+ * reason outside the model (a usage limit, a model at capacity, the account, the connection, a fault of Orbit's own, a
+ * machine or workspace that cannot run it, a project rule that refused the start) is not counted at all.
  * The rate is null below MODEL_QUALITY_MIN_TASKS.
  */
 export interface ModelTaskQuality {
@@ -4733,13 +4734,31 @@ export const SESSION_ATTACH_V1 = 'session-attach/v1';
  */
 export const SESSION_RELEASED_V1 = 'session-released-v1';
 
+export const ACCEPTANCE_END_REASONS = [
+  'exited', 'runner_stopped', 'killed_memory', 'killed_signal', 'budget', 'tool_missing', 'start_failed',
+] as const;
+export type AcceptanceEndReason = (typeof ACCEPTANCE_END_REASONS)[number];
+
+export const ACCEPTANCE_END_MESSAGES: Record<Exclude<AcceptanceEndReason, 'exited'>, string> = {
+  runner_stopped: 'A runner update interrupted the check.',
+  killed_memory: 'The machine ran out of memory during the check.',
+  killed_signal: 'The check was killed before it finished.',
+  start_failed: 'The shell could not start on this machine.',
+  budget: 'The check reached its time limit. Raise the limit or shorten the command.',
+  tool_missing: 'The shell could not find a required program. Install it or edit the command.',
+};
+
 /**
  * One EXECUTABLE acceptance round: what the runner's turn-complete reported for a server-queued acceptance shell turn
  * (migration 1672). GET /tasks/:id lists them on each of its runs, as `sessions[].acceptanceRounds`, newest first; a
- * run that ran none has an empty list. A record for a reader: the task's status is still decided by the exit-code
- * comparison alone.
+ * run that ran none has an empty list. Only an ordinary exit or a legacy report supplies a verdict.
  */
 export interface TaskAcceptanceRound {
+  endReason?: AcceptanceEndReason | null;
+  durationMs?: number | null;
+  runnerId?: string | null;
+  retryAt?: string | null;
+  needsAction?: boolean;
   id: string;
   /** The acceptance shell turn of the run's conversation that this round was. */
   turnId: string;
@@ -4785,6 +4804,9 @@ export interface TurnCompleteRequest {
   /** Present for a completed shell turn. The control plane consults it only for a
    *  server-generated taskAcceptance delivery. */
   shellExitCode?: number;
+  /** Reserved acceptance turns only. Older runners omit both. A runner stop normally sends no completion. */
+  acceptanceEndReason?: AcceptanceEndReason;
+  acceptanceDurationMs?: number;
   /** The shell's combined stdout/stderr, untrimmed. An empty string is a real raw output and is
    *  therefore distinct from omission by older runners. */
   shellOutput?: string;

@@ -68,6 +68,19 @@ export const SESSION_FAILURE_CODE_CLASSES = {
 export type SessionFailureCode = keyof typeof SESSION_FAILURE_CODE_CLASSES;
 export const SESSION_FAILURE_CODES = Object.keys(SESSION_FAILURE_CODE_CLASSES) as SessionFailureCode[];
 
+/**
+ * Orbit's own codes classed HARNESS: the failures that are Orbit's, its runner's or the engine process's, never the
+ * task's or its model's. Not counted against the task, as every code in NOT_COUNTED_FAILURE_CODES is; this narrower
+ * list is what earns the one automatic re-send of a run where nothing ran (apiserver sessions/harness-retry.ts).
+ */
+export const HARNESS_FAILURE_CODES: readonly SessionFailureCode[] = SESSION_FAILURE_CODES
+  .filter((code) => SESSION_FAILURE_CODE_CLASSES[code] === 'HARNESS');
+
+/** Whether a recorded `failure_code` is one of Orbit's HARNESS codes. Absent, unknown or any other class: false. */
+export function isHarnessFailureCode(value: unknown): value is SessionFailureCode {
+  return typeof value === 'string' && (HARNESS_FAILURE_CODES as readonly string[]).includes(value);
+}
+
 /** What a writer records in `failure_code`: one of Orbit's codes, a source refusal code, or the explicit unclassified. */
 export type RecordedFailureCode = SessionFailureCode | SourceRefusalCode | typeof UNCLASSIFIED_FAILURE;
 
@@ -115,6 +128,43 @@ export const SOURCE_REFUSAL_CLASSES: Readonly<Record<SourceRefusalCode, SessionF
   FORK_SOURCE_NOT_REACHABLE: 'SETUP',
   FORK_IN_BOUND_PROJECT: 'POLICY_GATE',
 };
+
+/**
+ * The classes whose failures say nothing about the task or its model: Orbit, its runner or the engine process broke
+ * (HARNESS), the machine or workspace cannot run it (SETUP), or a project rule refused the start (POLICY_GATE).
+ */
+export const NOT_COUNTED_FAILURE_CLASSES = ['HARNESS', 'SETUP', 'POLICY_GATE'] as const;
+export type NotCountedFailureClass = (typeof NOT_COUNTED_FAILURE_CLASSES)[number];
+
+/**
+ * Every recorded code in a NOT_COUNTED_FAILURE_CLASSES class, Orbit's own and the source refusal codes alike. A failed
+ * run recorded with one is not counted against its task's failure budget or its model tier (apiserver
+ * common/run-not-counted.ts, in TypeScript, Prisma and SQL), so this list is read by code, not by text.
+ */
+export const NOT_COUNTED_FAILURE_CODES: readonly RecordedFailureCode[] = [
+  ...SESSION_FAILURE_CODES.filter((code) => isNotCountedClass(SESSION_FAILURE_CODE_CLASSES[code])),
+  ...SOURCE_REFUSAL_CODES.filter((code) => isNotCountedClass(SOURCE_REFUSAL_CLASSES[code])),
+];
+
+function isNotCountedClass(cls: SessionFailureClass): cls is NotCountedFailureClass {
+  return (NOT_COUNTED_FAILURE_CLASSES as readonly string[]).includes(cls);
+}
+
+/**
+ * The class of a recorded `failure_code` when that class is not counted (NOT_COUNTED_FAILURE_CLASSES), else null:
+ * absent, unknown, UNCLASSIFIED, or a class that is the task's (a failed check, CHECK_MISMATCH).
+ */
+export function notCountedFailureClass(value: unknown): NotCountedFailureClass | null {
+  if (isOrbitCode(value)) {
+    const cls = SESSION_FAILURE_CODE_CLASSES[value];
+    return isNotCountedClass(cls) ? cls : null;
+  }
+  if (isSourceRefusalCode(value)) {
+    const cls = SOURCE_REFUSAL_CLASSES[value];
+    return isNotCountedClass(cls) ? cls : null;
+  }
+  return null;
+}
 
 /**
  * The classes a card offers to run the same thing again for (Try again, Continue, Start it again, or an automatic

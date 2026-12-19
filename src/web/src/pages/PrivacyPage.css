@@ -1,0 +1,288 @@
+/* ---- Privacy Policy (/privacy): public policy page, styled in the same visual language as
+   HomePage, LoginPage and DownloadPage — flat theme canvas, matching 60px top bar (sticky frosted on
+   scroll) and split footer on the 1228px grid, tight-tracked editorial headings, hairline section
+   dividers, and monochrome pill CTAs. ---- */
+.privacy-page {
+  min-height: var(--app-vh);
+  height: var(--app-vh);
+  display: flex;
+  flex-direction: column;
+  overflow-x: hidden;
+  overflow-y: auto;
+  background: var(--bg-base);
+  color: var(--text-1);
+  font-size: 15px;
+  line-height: 1.55;
+  letter-spacing: -0.011em;
+  -webkit-font-smoothing: antialiased;
+}
+
+:where(.privacy-page) a,
+:where(.privacy-page) a:hover,
+:where(.privacy-page) a:active {
+  color: inherit;
+  text-decoration: none;
+}
+
+.privacy-wrap {
+  width: 100%;
+  max-width: 1228px;
+  margin: 0 auto;
+  padding: 0 24px;
+}
+
+/* ---- Top bar: mirrors .home-bar / .home-nav ---- */
+.privacy-bar {
+  position: sticky;
+  top: 0;
+  z-index: 10;
+  flex: none;
+  width: 100%;
+  border-bottom: 1px solid transparent;
+  transition:
+    background-color 0.3s ease,
+    border-color 0.3s ease;
+}
+
+.privacy-bar--scrolled {
+  border-bottom-color: var(--border-subtle);
+  background: color-mix(in srgb, var(--bg-base) 72%, transparent);
+  -webkit-backdrop-filter: saturate(180%) blur(20px);
+  backdrop-filter: saturate(180%) blur(20px);
+}
+
+.privacy-nav {
+  display: flex;
+  align-items: center;
+  height: 60px;
+}
+
+.privacy-nav-brand {
+  display: inline-flex;
+  align-items: center;
+  gap: 9px;
+  font-weight: 600;
+  font-size: 16px;
+  letter-spacing: -0.02em;
+  color: var(--text-1);
+}
+
+.privacy-nav-brand .login-icon {
+  width: 24px;
+  height: 24px;
+  filter: none;
+}
+
+.privacy-nav-links {
+  display: flex;
+  gap: 26px;
+  margin-left: 40px;
+  color: var(--text-2);
+  font-size: 14px;
+}
+
+.privacy-nav-links a:hover,
+.privacy-footer a:hover {
+  color: var(--text-1);
+}
+
+.privacy-nav-right {
+  display: flex;
+  align-items: center;
+  gap: 10px;
+  margin-left: auto;
+}
+
+.privacy-pill {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  gap: 8px;
+  height: 34px;
+  padding: 0 15px;
+  border: 1px solid var(--border);
+  border-radius: 999px;
+  background: var(--bg-raised);
+  color: var(--text-1);
+  font-weight: 500;
+  font-size: 14px;
+  white-space: nowrap;
+  transition: background-color 0.15s, opacity 0.15s;
+}
+
+.privacy-pill:hover {
+  background: var(--bg-hover);
+}
+
+.privacy-pill--solid,
+.privacy-pill--solid:hover {
+  border-color: var(--invert-surface);
+  background: var(--invert-surface);
+  color: var(--invert-text);
+}
+
+.privacy-pill--solid:hover {
+  opacity: 0.88;
+}
+
+/* ---- Editorial reading column: shares the 1228px .home-wrap / .privacy-wrap grid ---- */
+.privacy-shell {
+  flex: 1;
+  width: 100%;
+  max-width: 1228px;
+  margin: 0 auto;
+  padding: 52px 24px 64px;
+}
+
+.privacy-doc {
+  width: 100%;
+}
+
+.privacy-doc h1 {
+  margin: 0;
+  font-size: 40px;
+  line-height: 1.08;
+  font-weight: 560;
+  letter-spacing: -0.038em;
+  color: var(--text-1);
+}
+
+.privacy-doc p {
+  margin: 0 0 12px;
+  font-size: 15px;
+  line-height: 1.65;
+  letter-spacing: -0.011em;
+  color: var(--text-2);
+}
+
+.privacy-doc .privacy-updated {
+  display: inline-flex;
+  align-items: center;
+  margin: 16px 0 0;
+  padding: 4px 12px;
+  border-radius: 999px;
+  background: var(--bg-sunken);
+  border: 1px solid var(--border-subtle);
+  font-size: 12.5px;
+  line-height: 1.4;
+  letter-spacing: -0.006em;
+  color: var(--text-2);
+}
+
+.privacy-doc .privacy-updated + p {
+  margin: 22px 0 0;
+  font-size: 17px;
+  line-height: 1.55;
+  letter-spacing: -0.013em;
+  color: var(--text-2);
+}
+
+.privacy-doc h2 {
+  margin: 28px 0 10px;
+  padding-top: 24px;
+  border-top: 1px solid var(--border-subtle);
+  font-size: 17px;
+  font-weight: 560;
+  line-height: 1.35;
+  letter-spacing: -0.018em;
+  color: var(--text-1);
+}
+
+.privacy-doc .privacy-updated + p + h2 {
+  margin-top: 36px;
+}
+
+.privacy-doc ul {
+  margin: 0 0 12px;
+  padding-left: 20px;
+  font-size: 15px;
+  line-height: 1.65;
+  letter-spacing: -0.011em;
+  color: var(--text-2);
+}
+
+.privacy-doc li + li {
+  margin-top: 8px;
+}
+
+.privacy-doc li::marker {
+  color: var(--text-3);
+}
+
+.privacy-doc a {
+  color: var(--text-1);
+  font-weight: 500;
+  border-bottom: 1px solid var(--border);
+  transition: border-color 0.15s ease;
+}
+
+.privacy-doc a:hover {
+  color: var(--text-1);
+  border-bottom-color: var(--text-1);
+}
+
+/* ---- Footer: mirrors .home-footer and .download-footer ---- */
+.privacy-footer {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 10px 26px;
+  padding: 20px 0 28px;
+  border-top: 1px solid var(--border-subtle);
+  font-size: 13px;
+  color: var(--text-3);
+}
+
+.privacy-footer nav {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 10px 26px;
+  margin-left: auto;
+  color: var(--text-2);
+}
+
+.privacy-footer a[aria-current='page'] {
+  color: var(--text-1);
+  font-weight: 500;
+}
+
+@media (max-width: 700px) {
+  .privacy-nav-links {
+    display: none;
+  }
+}
+
+@media (max-width: 640px) {
+  .privacy-wrap {
+    padding: 0 16px;
+  }
+
+  .privacy-shell {
+    padding: 28px 16px 44px;
+  }
+
+  .privacy-doc h1 {
+    font-size: 30px;
+  }
+
+  .privacy-doc .privacy-updated + p {
+    font-size: 15.5px;
+  }
+
+  .privacy-footer nav {
+    margin-left: 0;
+  }
+}
+
+@media (prefers-reduced-motion: no-preference) {
+  .privacy-doc {
+    animation: privacy-rise 0.55s cubic-bezier(0.2, 0.7, 0.2, 1) both;
+  }
+}
+
+@keyframes privacy-rise {
+  from {
+    opacity: 0;
+    transform: translateY(14px);
+  }
+}

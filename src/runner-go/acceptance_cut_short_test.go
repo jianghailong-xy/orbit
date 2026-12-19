@@ -9,8 +9,8 @@ import (
 )
 
 // Which shell turns runSynchronousShellTurn marks as cut short by the runner: an acceptance command whose context the
-// runner ended before the command did, and nothing else. Its budget expiring is the command's own verdict, as is a
-// command that ran to its end; a person's `!` command is never one, and a person's Stop still ends it INTERRUPTED.
+// runner ended before the command did, and nothing else. Its own budget expiring is distinct from a runner stop.
+// a person's `!` command is never one, and a person's Stop still ends it INTERRUPTED.
 func TestOnlyAnAcceptanceCommandTheRunnerEndedIsCutShort(t *testing.T) {
 	cases := []struct {
 		name       string
@@ -20,13 +20,14 @@ func TestOnlyAnAcceptanceCommandTheRunnerEndedIsCutShort(t *testing.T) {
 		wantStatus string
 		wantExit   int
 		wantCut    bool
+		wantReason string
 	}{
 		{name: "acceptance ended by the runner", resp: RunInboxResponse{TaskAcceptance: true, Content: "sleep 60"},
-			cancel: true, wantStatus: stSucceeded, wantExit: -1, wantCut: true},
+			cancel: true, wantStatus: stSucceeded, wantExit: -1, wantCut: true, wantReason: "runner_stopped"},
 		{name: "acceptance at its budget", resp: RunInboxResponse{TaskAcceptance: true, Content: "sleep 60", AcceptanceTimeoutSeconds: 1},
-			wantStatus: stSucceeded, wantExit: -1},
+			wantStatus: stSucceeded, wantExit: -1, wantReason: "budget"},
 		{name: "acceptance run to its end", resp: RunInboxResponse{TaskAcceptance: true, Content: "exit 3"},
-			wantStatus: stSucceeded, wantExit: 3},
+			wantStatus: stSucceeded, wantExit: 3, wantReason: "exited"},
 		{name: "a person's command ended by the runner", resp: RunInboxResponse{Content: "sleep 60"},
 			cancel: true, wantStatus: stSucceeded, wantExit: -1},
 		{name: "a person's command ended by their Stop", resp: RunInboxResponse{Content: "sleep 60"},
@@ -66,6 +67,9 @@ func TestOnlyAnAcceptanceCommandTheRunnerEndedIsCutShort(t *testing.T) {
 			}
 			if c.wantStatus == stSucceeded && (req.ShellExitCode == nil || *req.ShellExitCode != c.wantExit) {
 				t.Errorf("the turn reported exit %v, want %d", req.ShellExitCode, c.wantExit)
+			}
+			if req.AcceptanceEndReason != c.wantReason || (req.AcceptanceDurationMs != nil) != resp.TaskAcceptance {
+				t.Errorf("reason = %q, duration = %v, want %q on acceptance turns only", req.AcceptanceEndReason, req.AcceptanceDurationMs, c.wantReason)
 			}
 			if req.AcceptanceCutShort != c.wantCut {
 				t.Errorf("the turn is cut short by the runner: %v, want %v", req.AcceptanceCutShort, c.wantCut)

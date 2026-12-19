@@ -233,47 +233,42 @@ must not pin a session) is not the reason an unattended suite is. The declared v
 exactly as given: nothing negotiates it, clamps it, or decides before the command starts whether
 it was allowed to ask for that long.
 
-Migration `0236` made the budget declarable because a fixed two-minute ceiling made EXECUTABLE
-unusable for any repository whose suite runs longer than that, including this one — a suite
-measured at 101s, 104s, 105s and 126s across four runs of the same tree derived `DONE` or `FAILED`
-according to host load. The default was raised from those two minutes to an hour afterwards, on
-the evidence of what authors who found the knob actually asked for: of the tasks carrying a
-declared budget on 2026-09-06, none asked for less than 300s and the common values were 3000 to
-4200s. Two minutes was a default only reachable by someone who already knew it could be escaped.
+### How the check ends
 
-A budget is not a second chance. Exceeding whichever budget applies kills the command and reports
-`-1`, which is compared like any other exit code, so it derives `FAILED` exactly as it did before —
-size the budget above a passing run rather than raising it after a failure. The one thing that
-changed is diagnosis: the killed command's output ends with a bracketed line naming the budget that
-expired, so a reader can tell it from a suite that genuinely went red. That line is transcript text
-and nothing else — it is not stored, and it is not a termination kind.
+The owner decision of 2026-12-17 supersedes the exit-only rule of 2026-09-03 for checks
+that could not finish. The task stays pending (`OPEN`, or `IN_PROGRESS` on a retry)
+until the server can compare a result for the current command and expectation.
 
-The ordinary execution turn does not first write `IN_PROGRESS`. A newly dispatched task remains
-`OPEN` until the reserved shell turn reports; a retry of a prior failed attempt may already be
-`IN_PROGRESS`. Both are pending inputs to the comparison. A matching actual exit code derives
-`DONE` and a non-matching one derives `FAILED`, in the transaction that acknowledges the turn.
+| Runner end reason | Server action |
+| --- | --- |
+| `exited` | Compare the actual and expected codes on the first acknowledgement. A match derives `DONE`. A mismatch immediately derives `FAILED`. |
+| `runner_stopped` | The runner sends and journals no completion. Its next process takes the same turn again. |
+| `killed_memory` | Retry the check after 30 seconds, 2 minutes and 5 minutes. |
+| `killed_signal` | Use the same retry schedule for a signal or exit 137 without memory evidence. |
+| `start_failed` | Use the same retry schedule when the shell cannot start. |
+| `budget` | Ask for a longer time limit or a faster command without retrying. |
+| `tool_missing` | Ask for the missing program or a corrected command without retrying. |
 
-Nothing about the run is stored. The account owner decided on 2026-09-03 that the exit code is a
-comparison input and not data — "根据 exit code 来简单判断，不需要实际记录数据" — so migration `0230`
-restored the comparison alone: no judgment request, no result row, no attempt, no evidence, and no
-comment carrying the command's output. Two consequences follow and are accepted:
+The runner checks the watchdog, the cgroup OOM counter and kernel reports for the check's
+processes. Exit 127 requires a shell or `env` diagnostic naming a missing program to count
+as `tool_missing`. A suite returning 127 on its own is `exited`.
 
-- A timeout, a cancellation, a signal and a start failure are **not distinguishable** from a
-  command that ran and returned the wrong code. The runner reports `-1` for all of them and it is
-  compared like any other integer, so every one of them derives `FAILED`. Declaring
-  `acceptanceTimeoutSeconds` changes when the timeout fires, never what it derives.
-- The reason a task failed is **not recorded on the task**. Diagnosis is reading the session: the
-  run's own `error` carries `acceptance command exited N; expected M`, and the command's output is
-  in the session transcript where the shell turn ran. A task in a project also gets a `TASK_FAILED`
-  exception carrying the two codes, opened in the transaction that writes the `FAILED`
-  (`docs/project-integration-line-contract.md` §4.3 A). The run's brief
-  (`src/apiserver/src/tasks/task-execution-prompt.ts`) names these same places and says that no
-  comment carries the output.
+An automatic retry runs only the command in the same session. When the third retry also
+cannot finish, or immediately for a budget or missing tool, Orbit opens one **The check could
+not run** item for the project coordinator or, outside a project, the task owner. Fix the
+environment or edit the check, then run the check again. These endings leave the session
+resumable and do not count towards model escalation, failure budgets or model statistics.
 
-If the reserved turn cannot return a comparable result at all (an old runner omits the shell
-fields, the turn never reports one, or the declaration changes while the command runs), there is
-nothing to compare and Orbit does not guess. It leaves the task's pending status untouched and
-appends an `EXECUTABLE_ACCEPTANCE_UNAVAILABLE` needs-human signal instead of silently parking it.
+The first acknowledgement stores the reason, duration, runner, actual and expected codes,
+branch SHA, completion time and up to 16 KB of redacted output on the acceptance round.
+The task detail lists the rounds under their run. The session transcript contains the shell
+output. A mismatch records `acceptance command exited N; expected M` on the session and
+opens a `TASK_FAILED` item in a project.
+
+Older runners omit the reason. Orbit keeps the literal comparison for these reports, including
+`-1`, `127` and `137`. It never guesses a reason from a number. A missing result or a stale
+declaration still cannot decide the task. The existing `EXECUTABLE_ACCEPTANCE_UNAVAILABLE`
+signal calls attention to an unavailable result.
 
 The working directory is the session execution directory:
 

@@ -27,6 +27,8 @@ test('each runner word on a message turn', () => {
 
 test('a shell turn is a turn of work too', () => {
   assert.deepEqual(turnOutcomeOf({ ...base, kind: 'shell', status: 'FAILED' }), { outcome: 'FAILED', error: 'the failure' });
+  // An acceptance check that could not run is retried or blocks its task: answered, whatever status it reports.
+  assert.deepEqual(turnOutcomeOf({ ...base, kind: 'shell', status: 'FAILED', environmentEnd: true }), { outcome: 'ANSWERED', error: null });
 });
 
 test('a region stop is an interrupt, whatever the runner word, with the stopped sentence', () => {

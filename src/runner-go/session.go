@@ -1024,6 +1024,9 @@ func runInteractiveSession(t *Transport, job *ClaimedSession, ctx context.Contex
 	// finalize carries both on a FAILED end. Under lastErrMu.
 	var lastTurnFailure *RunFailure
 	var lastTurnAdmission *bool
+	// Whether the engine produced anything (a reply, thinking, a tool call or its result) since the last turn ended:
+	// what a run that ends on a failed start reports as its admission (runStartAdmission). Under lastErrMu.
+	producedSinceTurnEnd := false
 	// Baseline for the main-checkout card below, taken before this session runs anything so
 	// pre-existing changes are never blamed on it. Nil unless the session is isolated.
 	mainCheckout := watchMainCheckout(job.WT)
@@ -1061,6 +1064,11 @@ func runInteractiveSession(t *Transport, job *ClaimedSession, ctx context.Contex
 				lastErrorMessage, lastFailureCode = msg, code
 				lastErrMu.Unlock()
 			}
+		}
+		if engineProduced(eventType) || eventType == evTurnEnd {
+			lastErrMu.Lock()
+			producedSinceTurnEnd = eventType != evTurnEnd
+			lastErrMu.Unlock()
 		}
 		admitted := gate.run(func() {
 			var ended map[string]interface{}
@@ -1368,9 +1376,7 @@ func runInteractiveSession(t *Transport, job *ClaimedSession, ctx context.Contex
 	// releases this generation's permit (AWAITING_INPUT also starts the warm TTL).
 	completeTurn := func(req TurnCompleteRequest, providerContexts ...context.Context) error {
 		// An acceptance command the runner's own stop killed (an update's drain, a shutdown) has no verdict to
-		// deliver: its -1 is the kill's, and the control plane would derive FAILED from it. The turn is left in
-		// flight, sent nowhere and kept nowhere, and the release at detach hands it to the next process, which
-		// runs the command again and reports the code it ends with.
+		// deliver. Leave it in flight without sending or journaling it. The next process runs it again.
 		if req.AcceptanceCutShort && shutdownCtx.Err() != nil {
 			logln(fmt.Sprintf("acceptance command of turn %s of session %s was cut short by the runner's stop: no completion is sent or kept, and the runner's next process runs it again",
 				req.TurnID, sessionID))
@@ -2047,6 +2053,9 @@ func runInteractiveSession(t *Transport, job *ClaimedSession, ctx context.Contex
 		finalizeRequest.Error = lastErrorMessage
 		finalizeRequest.FailureCode = lastFailureCode
 		finalizeRequest.Failure, finalizeRequest.Admission = lastTurnFailure, lastTurnAdmission
+		if finalizeRequest.Admission == nil {
+			finalizeRequest.Admission = runStartAdmission(lastFailureCode, producedSinceTurnEnd)
+		}
 		lastErrMu.Unlock()
 		finalizeRequest.Subtype = finalizeSubtype
 	}
@@ -2279,8 +2288,7 @@ const drainPollInterval = 150 * time.Millisecond
 // and --resumes. An idle session (nothing in flight) detaches at once.
 //
 // A shell turn used to count for nothing here: the drain found `pending` empty and tore the
-// process down at once, killing the command mid-run. It reported exit -1, and an acceptance
-// command's -1 is a FAILED task. It gets the same budget as a turn in the engine.
+// process down at once, killing the command mid-run. It gets the same budget as a turn in the engine.
 //
 // A turn still unfinished at the deadline loses its process without a result of its own, so it
 // is marked interrupted in the transcript first. Otherwise the reply simply stops: the last
@@ -2303,7 +2311,7 @@ func watchShutdownDrain(procCtx, shutdownCtx context.Context, pending <-chan str
 	tk := time.NewTicker(drainPollInterval)
 	defer tk.Stop()
 	// The owner's Update Now cuts a turn in the engine at once (stopDrainBudget); a shell turn the
-	// runner runs itself — a `!cmd`, an acceptance command whose -1 would fail its task — still gets
+	// runner runs itself — a `!cmd`, an acceptance command — still gets
 	// the whole drain.
 	turnDeadline := time.After(stopDrainBudget(shutdownCtx, timeout))
 	deadline := time.After(timeout)

@@ -126,3 +126,24 @@ test('?status= lists the rows the stored word listed, but for the §3.4 kinds', 
     }
   });
 });
+
+test('a failed run says why, as a class, on session_list and session_get', { skip, timeout: 300_000 }, async (t) => {
+  const db = prismaClientFor(URL!);
+  t.after(() => db.$disconnect());
+  const sessions = Object.create(SessionsService.prototype) as SessionsService;
+  Object.assign(sessions, { prisma: db });
+  const ownerId = randomUUID();
+  await db.user.create({ data: { id: ownerId, email: `why-${ownerId}@status-filter.invalid`, name: 'why', passwordHash: 'x' } });
+  const { id } = await db.session.create({
+    data: {
+      ownerId, creatorId: ownerId, title: 'failed', prompt: 'why', turnState: null, dispatchOrigin: SessionDispatchOrigin.USER,
+      provider: 'claude', providerBuiltin: true, startedAt: new Date(), finishedAt: new Date(), lastTurnOutcome: 'FAILED',
+      error: 'engine process exited', failureCode: 'ENGINE_EXITED',
+    },
+  });
+  const want = { class: 'HARNESS', code: 'ENGINE_EXITED', said: null, canRetry: true };
+  for (const row of [(await sessions.listForOrchestration(ownerId, {}))[0], await sessions.getForOrchestration(ownerId, id)]) {
+    const { phase, released, lastTurnOutcome, failureReason } = row as Record<string, unknown>;
+    assert.deepEqual({ phase, released, lastTurnOutcome, failureReason }, { phase: 'IDLE', released: true, lastTurnOutcome: 'FAILED', failureReason: want });
+  }
+});
