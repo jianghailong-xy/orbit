@@ -35,6 +35,38 @@ QUEUE = [
 REFUSED = {'status': 'FAILED', 'runState': 'FAILED', 'runStatus': 'FAILED', 'sourceState': 'REFUSED', 'sourceRefusalCode': 'BASE_REF_NOT_FOUND',
     'sourceRefusalDetail': {'fixAction': 'FIX_REF', 'ref': 'refs/heads/project/' + PID,
         'stderr': "git: fatal: couldn't find remote ref refs/heads/project/" + PID}}
+# The failure cards (docs/mocks/session-failure-cards), one case per board row: `failure-<name>` fails the corpus session
+# with the server's failureReason beside the status, as every session payload carries it (contracts/session-state).
+# Each: class, code, error, the provider's own words (said), canRetry.
+FAILURES = {
+    'harness-empty': ('HARNESS', 'ENGINE_START_TIMEOUT', 'failed to initialize codex app-server: context deadline exceeded', None, True),
+    'harness-work': ('HARNESS', 'ENGINE_EXITED', 'Engine process exited unexpectedly.', None, True),
+    'harness-armed': ('HARNESS', 'ENGINE_START_TIMEOUT', 'failed to initialize codex app-server: context deadline exceeded', None, True),
+    'limit': ('PROVIDER_LIMIT', 'USAGE_LIMIT', "You've hit your session limit · resets 6:20pm (Europe/Berlin)", None, True),
+    'unavailable': ('PROVIDER_UNAVAILABLE', 'CAPACITY', 'API Error: 529 Overloaded', None, True),
+    'auth-refused': ('AUTH', 'CREDENTIAL_REFUSED', 'Authentication failed.', None, True),
+    'auth-account': ('AUTH', 'ACCOUNT_ACTION_REQUIRED', 'Credit balance is too low', 'Credit balance is too low', True),
+    'setup': ('SETUP', 'ENGINE_NOT_INSTALLED', 'raw words', None, True),
+    'request': ('REQUEST', 'REQUEST_REFUSED', 'The request was refused.', None, False),
+    'task-check': ('TASK_CHECK', 'CHECK_MISMATCH', 'acceptance command exited 1; expected 0', None, True),
+    'policy-gate': ('POLICY_GATE', 'DEPENDENCY_BASE_NOT_LANDED', 'DEPENDENCY_BASE_NOT_LANDED: missing', None, False),
+    'none': (None, 'UNCLASSIFIED', 'The engine exited unexpectedly.', None, True),
+}
+def failure(name):
+    cls, code, error, said, can_retry = FAILURES[name]
+    detail = {'status': 'FAILED', 'runState': 'FAILED', 'runStatus': 'FAILED', 'phase': 'IDLE', 'released': True,
+        'lastTurnOutcome': 'FAILED', 'provider': 'claude', 'engine': 'claude', 'model': 'claude-opus-5-5',
+        'assignedRunnerId': 'a08-runner', 'assignedRunner': {'id': 'a08-runner', 'name': 'studio-mac'},
+        'lastTurnAt': time.strftime('%Y-%m-%dT%H:%M:%SZ', time.gmtime()),
+        'error': error, 'failureReason': {'class': cls, 'code': code, 'said': said, 'canRetry': can_retry}, 'taskId': TID}
+    if name == 'harness-armed':
+        detail['waitingOn'] = 'WAKE'
+        detail['retryAt'] = time.strftime('%Y-%m-%dT%H:%M:%SZ', time.gmtime(time.time() + 28))
+    if name == 'policy-gate':
+        detail.update(sourceState='REFUSED', sourceRefusalCode='DEPENDENCY_BASE_NOT_LANDED',
+            sourceRefusalDetail={'fixAction': 'SYNC_INTEGRATION_LINE', 'ref': 'refs/heads/project/' + PID},
+            sourceRef='refs/heads/project/' + PID)
+    return detail
 CREATED = {'total': 3, 'running': 1, 'failed': 1, 'done': 1, 'projects': [], 'items': [
     {'id': '34ZaIKb2sLBtndX7DqxH1', 'title': 'Wire the drain watchdog', 'status': 'IN_PROGRESS', 'running': True, 'queued': False,
      'createdAt': '2026-10-09T08:00:00.000Z', 'projectId': PID, 'replaces': None},
@@ -64,6 +96,7 @@ def snapshot():
     value = copy.deepcopy(CORPUS['snapshot'])
     value['detail'].update(title='Card verification', workspaceId=WS)
     if state['case'] == 'run-start': value['detail'].update(REFUSED)
+    if state['case'].startswith('failure-'): value['detail'].update(failure(state['case'][8:]))
     value['approvals'] = [a for a in value['approvals'] + [MERGE_CHECK] if a['id'] == state['case'] and state['pending']]
     for approval in value['approvals']:
         if approval['id'] == 'a4':
@@ -176,6 +209,16 @@ class Handler(BaseHTTPRequestHandler):
             return self.reply([turn for turn in QUEUE if turn['turnId'] not in state['cancelled']])
         if path.endswith('/events/page') and state['case'] == 'wake':
             return self.reply({'events':[{'seq':1,'type':'user','payload':{'text':WAKE,'controlPlaneNote':WAKE}},{'seq':2,'type':'assistant','payload':{'text':'Review the Orbit card below.'}},{'seq':3,'type':'turn_end','payload':{}}], 'hasMore':False,'after':None})
+        if path.endswith('/events/page') and state['case'].startswith('failure-'):
+            events = [{'seq':1,'type':'user','payload':{'text':'Review the release'}}]
+            if state['case'] == 'failure-harness-work':
+                # Work had run before it broke: the card offers Continue, not Try again (SessionFailure.workRan).
+                events += [{'seq':2,'type':'tool_use','turnId':'t1','payload':{'name':'Bash','toolUseId':'tu1','input':{'command':'make release'}}},
+                    {'seq':3,'type':'tool_result','turnId':'t1','payload':{'toolUseId':'tu1','content':'ok'}}]
+            if state['case'] == 'failure-none':
+                # The transcript's own error line for the failure the card says is not drawn a second time (oneCard).
+                events += [{'seq':2,'type':'error','payload':{'message':'The engine exited unexpectedly.'}}]
+            return self.reply({'events':events,'hasMore':False,'after':None})
         if path.endswith('/events/page'):
             attachment_only = {'text':'','attachments':[{'id':'01a0cca7-8609-70ed-a0e2-d4b55b832b65','mime':'text/plain','name':'card-notes.txt'}]}
             return self.reply({'events':[{'seq':1,'type':'user','payload':attachment_only if state['case'] == 'attachment-only' else {'text':'Controlled card verification'}},{'seq':2,'type':'assistant','payload':{'text':'Review the Orbit card below.'}},{'seq':3,'type':'turn_end','payload':{}}], 'hasMore':False,'after':None})
