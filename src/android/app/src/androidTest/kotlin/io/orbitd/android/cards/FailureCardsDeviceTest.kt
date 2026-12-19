@@ -54,16 +54,18 @@ class FailureCardsDeviceTest {
     /** Back to the directory, as the device's back button does it (the project's device tests). */
     private fun EspressolessBack() = compose.runOnUiThread { compose.activity.onBackPressedDispatcher.onBackPressed() }
 
-    /** The board's rows: the fixture case, the row's mark, and the card's title and sentence. */
-    private data class BoardRow(val name: String, val mark: String, val title: String, val body: String)
+    /** The board's rows: the fixture case, the row's mark, the card's title and sentence, and the press the board draws on it. */
+    private data class BoardRow(val name: String, val mark: String, val title: String, val body: String, val press: String? = null)
     private val rows = listOf(
         BoardRow("harness-empty", "ORBIT_ERROR", "Orbit hit a problem",
             "This wasn't caused by your message or your task. Nothing had run yet, so it's safe to try again."),
         BoardRow("harness-work", "ORBIT_ERROR", "Orbit hit a problem",
             "Some steps had already run. Continue picks up from there."),
         BoardRow("harness-armed", "RETRYING", "Orbit hit a problem", "Trying again in"),
-        BoardRow("limit", "LIMIT_REACHED", "5-hour limit reached", "studio-mac's limit on Claude is used up."),
-        BoardRow("unavailable", "PROVIDER_UNAVAILABLE", "Provider unavailable", "Claude couldn't answer. Your message didn't cause this."),
+        BoardRow("limit", "LIMIT_REACHED", "5-hour limit reached", "studio-mac's limit on Claude is used up.",
+            "Switch account or model"),
+        BoardRow("unavailable", "PROVIDER_UNAVAILABLE", "Provider unavailable", "Claude couldn't answer. Your message didn't cause this.",
+            "Retry on Sonnet 5.5"),
         BoardRow("auth-refused", "SIGN_IN_NEEDED", "Sign in to Claude Code",
             "studio-mac's Claude Code sign-in was refused. Sign in again, then retry."),
         BoardRow("auth-account", "SIGN_IN_NEEDED", "Claude account needs attention",
@@ -77,32 +79,51 @@ class FailureCardsDeviceTest {
         // Last: its card opens Show details for the raw error, the code and the session id.
         BoardRow("none", "FAILED", "This run failed", "The engine exited unexpectedly."),
     )
+    /** The dark pass, per the review: the marks and three cards — one red, one grey wait, one amber. */
+    private val darkRows = rows.filter { it.name in setOf("harness-empty", "limit", "auth-refused") }
 
-    @Test fun theBoardsCardsAndMarks() {
+    /** One row of the board: its mark chip on the session's list row, then the card's title, sentence and press under the
+     * conversation. [suffix] tells the dark pass's captures apart. */
+    private fun walk(row: BoardRow, suffix: String) {
+        // The row's chip says the class's mark before the page opens (the board's list row); the search bar marks the list
+        // fully drawn before the capture.
+        awaitTag("session-mark:${row.mark}")
+        compose.waitUntil(15_000) { compose.onAllNodesWithText("Search sessions").fetchSemanticsNodes().isNotEmpty() }
+        compose.waitForIdle()
+        capture("failure-${row.name}-row$suffix")
+        compose.onNodeWithText("Card verification").performClick()
+        await(row.title); await(row.body)
+        row.press?.let { await(it) }
+        compose.waitForIdle()
+        capture("failure-${row.name}-card$suffix")
+    }
+
+    /** Signed in on the fixture with [firstCase] served, the directory fresh. One sign-in per test: the login page's
+     * remembered-email focus has crashed a second sign-in under the test's frame clock. */
+    private fun login(firstCase: String) {
+        instrument.sendStatus(0, Bundle().apply { putString("a08_pid", Process.myPid().toString()) })
+        File(output, "identity.txt").writeText("sha=${BuildConfig.SOURCE_SHA}\ndirty=${BuildConfig.SOURCE_DIRTY}\n")
+        // No remembered email: the login page's focus-on-prefill has crashed a sign-in under the test's frame clock.
+        File(app.noBackupFilesDir, "orbit/emails.bin").delete()
+        http("/__control", """{"reset":true,"case":"failure-$firstCase"}""")
+        compose.waitUntil(10_000) { app.session.state.value !is AuthState.Restoring }
+        compose.chooseServer(server)
+        compose.onNodeWithText("Email").performTextReplacement("a08@example.test")
+        compose.onNodeWithText("Password").performTextReplacement("a08-fixture-password")
+        compose.pressSignIn()
+        compose.waitUntil(15_000) { app.session.state.value is AuthState.SignedIn && app.realtime.state.value.directoryFresh }
+        await("Card verification")
+    }
+
+    private fun walkAll(board: List<BoardRow>, suffix: String, result: String) {
         try {
-            instrument.sendStatus(0, Bundle().apply { putString("a08_pid", Process.myPid().toString()) })
-            File(output, "identity.txt").writeText("sha=${BuildConfig.SOURCE_SHA}\ndirty=${BuildConfig.SOURCE_DIRTY}\n")
-            // No remembered email: the login page's focus-on-prefill has crashed a sign-in under the test's frame clock.
-            File(app.noBackupFilesDir, "orbit/emails.bin").delete()
-            http("/__control", """{"reset":true,"case":"failure-${rows.first().name}"}""")
-            compose.waitUntil(10_000) { app.session.state.value !is AuthState.Restoring }
-            compose.chooseServer(server)
-            compose.onNodeWithText("Email").performTextReplacement("a08@example.test")
-            compose.onNodeWithText("Password").performTextReplacement("a08-fixture-password")
-            compose.pressSignIn()
-            compose.waitUntil(15_000) { app.session.state.value is AuthState.SignedIn && app.realtime.state.value.directoryFresh }
-            await("Card verification")
-            for ((i, row) in rows.withIndex()) {
+            login(board.first().name)
+            for ((i, row) in board.withIndex()) {
                 if (i > 0) {
                     http("/__control", """{"reset":true,"case":"failure-${row.name}"}""")
                     runBlocking { app.realtime.refreshDirectory() }
                 }
-                // The row's chip says the class's mark before the page opens (the board's list row).
-                awaitTag("session-mark:${row.mark}")
-                capture("failure-${row.name}-row")
-                compose.onNodeWithText("Card verification").performClick()
-                await(row.title); await(row.body)
-                capture("failure-${row.name}-card")
+                walk(row, suffix)
                 if (row.name == "none") {
                     compose.onNodeWithTag("session-failure-card:details-toggle").performClick()
                     await("Code: UNCLASSIFIED")
@@ -112,12 +133,18 @@ class FailureCardsDeviceTest {
                 EspressolessBack()
                 await("Card verification")
             }
-            File(output, "failure-cards-result.txt").writeText("PASS\n")
+            File(output, "$result-result.txt").writeText("PASS\n")
         } catch (error: Throwable) {
-            capture("failure-cards-failed"); throw error
+            capture("$result-failed"); throw error
         } finally {
-            File(output, "failure-cards-journal.json").writeText(http("/__stats").toString())
+            File(output, "$result-journal.json").writeText(http("/__stats").toString())
             runBlocking { app.session.logout() }
         }
     }
+
+    @Test fun theBoardsCardsAndMarks() = walkAll(rows, "", "failure-cards")
+
+    /** The board's dark half (the review): the marks and three cards — one red, one grey wait, one amber. The run script
+     * sets the device to night mode for this test (A08_NIGHT=yes). */
+    @Test fun theBoardsDark() = walkAll(darkRows, "-dark", "failure-cards-dark")
 }

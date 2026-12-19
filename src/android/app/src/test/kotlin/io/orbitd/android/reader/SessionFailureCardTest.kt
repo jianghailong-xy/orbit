@@ -19,6 +19,9 @@ import org.junit.Test
  */
 class SessionFailureCardTest : ComposerShellTest() {
     private fun failed(cls: String, code: String, error: String, vararg events: String, extra: Map<String, kotlinx.serialization.json.JsonElement> = emptyMap()) {
+        ComposerShell.runner = ComposerShell.obj("""{"id":"${ComposerShell.RUNNER}","name":"studio-mac","online":true,"status":"ONLINE",
+            "version":"0.1.230","engines":[{"engine":"claude","installed":true,"auth":"yes"}],
+            "modelCatalog":{"claude":[{"value":"claude-opus-5-5","label":"Opus 5.5"}]}}""")
         ComposerShell.session = buildMap {
             put("status", JsonPrimitive("FAILED"))
             put("runStatus", JsonPrimitive("FAILED"))
@@ -50,6 +53,8 @@ class SessionFailureCardTest : ComposerShellTest() {
     }
 
     @Test fun aLimitReachedIsAGreyWaitWithTheAutoRetrySwitch() {
+        // A second credential that runs Claude, so the board's second press has somewhere to go (the review's finding).
+        ComposerShell.providers = """[{"slug":"youdao-1","label":"Youdao","engines":["claude"]}]"""
         failed("PROVIDER_LIMIT", "USAGE_LIMIT", "You've hit your session limit · resets 6:20pm (Europe/Berlin)",
             user(1, "Ship it"), error(2, "You've hit your session limit · resets 6:20pm (Europe/Berlin)"),
             // The limit's window counts from the failure: the reset reads ahead of now, so the switch can be armed.
@@ -58,6 +63,7 @@ class SessionFailureCardTest : ComposerShellTest() {
         awaitText("5-hour limit reached")
         awaitPart("studio-mac's limit on Claude is used up.")
         assertTrue("the switch row carries the Auto-retry press", has(hasTestTag("session-failure-card:auto-retry")))
+        awaitText("Switch account or model")
         assertFalse("no retry card of the transcript's beside it", has(hasTestTag("auto-retry-card")))
     }
 
