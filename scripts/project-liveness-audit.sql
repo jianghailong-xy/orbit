@@ -209,6 +209,12 @@ SELECT item."project_id"                                       AS project_id,
          WHERE owed_task."id" = "item"."task_id"
            AND owed_task."status" = 'DONE'
            AND owed_task."superseded_by_task_id" IS NULL)
+      WHEN "item"."kind" = 'CHECK_UNAVAILABLE' THEN EXISTS (
+        SELECT 1 FROM "task" owed_task
+         WHERE owed_task."id" = "item"."task_id"
+           AND owed_task."status" IN ('OPEN', 'IN_PROGRESS')
+           AND owed_task."completion_criterion" = 'EXECUTABLE'
+           AND owed_task."superseded_by_task_id" IS NULL)
       WHEN "item"."task_id" IS NOT NULL AND "item"."kind" = 'TASK_FAILED' THEN EXISTS (
         SELECT 1 FROM "task" owed_task
          WHERE owed_task."id" = "item"."task_id"
