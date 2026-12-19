@@ -218,9 +218,11 @@ internal object SessionHeader {
                 else -> SessionLineCopy.waitingForReply
             }
             RunState.SUCCEEDED -> if (s.releasedRunState == RunState.SUCCEEDED) SessionLineCopy.finished else SessionLineCopy.succeeded
-            // Not "Failed" while the server is still going to send it again.
+            // Not "Failed" while the server is still going to send it again. "Disconnected" is read out of the error's words only
+            // from a server too old to send failureReason (web `sessionFailedOffline`): with it, the class's mark says what happened.
             RunState.FAILED -> if (s.retryPending(now)) SessionLineCopy.retrying
-                else if (s.error.orEmpty().lowercase().contains("offline")) SessionLineCopy.disconnected else SessionLineCopy.failed
+                else if (s.failureReason == null && s.error.orEmpty().lowercase().contains("offline")) SessionLineCopy.disconnected
+                else SessionLineCopy.failed
             RunState.INTERRUPTED -> SessionLineCopy.interrupted
             RunState.ENDED, RunState.UNKNOWN -> SessionLineCopy.ended
         }
