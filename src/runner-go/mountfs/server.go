@@ -101,7 +101,8 @@ type tuning struct {
 	inline                             int // entries of new subtrees one drain sends before the rest waits
 	sweepEvery, liveness, handshake    time.Duration
 	barrierWait                        time.Duration
-	endLinger                          time.Duration // how long an ended mount waits for the daemon to close its stream
+	endLinger                          time.Duration     // how long an ended mount waits for the daemon to close its stream
+	bulkRead                           func(name string) // called before a BULKREAD reads a file: tests hold reads back
 }
 
 func (t tuning) withDefaults() tuning {

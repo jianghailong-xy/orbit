@@ -34,6 +34,12 @@ const (
 	runnerWriteBytesPerSecond = 128 << 20
 	runnerReadBytesPerSecond  = 256 << 20
 
+	// A BULKREAD reads its files this many at a time, and a runner's mounts read at most
+	// runnerBulkReads files at once together: on a loaded disk one file at a time left a cold
+	// grep waiting about 100 ms a file (2026-12-17 measurement).
+	bulkReadWorkers = 16
+	runnerBulkReads = 32
+
 	maxInFlight     = 256
 	renameWalkCap   = 10000
 	listingCap      = 100000
@@ -167,7 +173,8 @@ func (b *bucket) try(n float64) bool {
 // and the inotify watches the runner's mounts may hold together.
 type RunnerLimits struct {
 	walks, writeBytes, readBytes *bucket
-	volumes                      sync.Map // device id to its shared free-space reading and reservations
+	volumes                      sync.Map      // device id to its shared free-space reading and reservations
+	bulkReads                    chan struct{} // a slot per file a BULKREAD is reading
 
 	mu           sync.Mutex
 	watchesHeld  int
@@ -189,6 +196,7 @@ func newRunnerLimits(clk *clock, watchLimit func() int) *RunnerLimits {
 		walks:        newBucket(clk, runnerWalkPerSecond, walkBurst),
 		writeBytes:   newBucket(clk, runnerWriteBytesPerSecond, runnerWriteBytesPerSecond),
 		readBytes:    newBucket(clk, runnerReadBytesPerSecond, runnerReadBytesPerSecond),
+		bulkReads:    make(chan struct{}, runnerBulkReads),
 		watchesLimit: watchLimit,
 	}
 }

@@ -1035,13 +1035,28 @@ What §3 hides (`.git`, a repository, an excluded or local path) is no entry at 
     4 MiB), the files that follow the one read in the listing's order; a later miss there brings the next. Only the
     file read is charged as an operation; the others take the prefetch bucket (§4), and when it is empty the runner
     leaves them out and the file read still comes at once;
+  - **the file read comes first** (2026-12-17). The runner reads a BULKREAD's files on up to 16 workers (32 across
+    a runner's mounts) and sends the file a process waits on in a reply chunk of its own as soon as it is read; the
+    daemon answers the READ on that chunk, and the rest of the reply fills the cache behind the answer. A file named
+    in a BULKREAD still on its way is waited for, never asked for again;
+  - **the next directories** (2026-12-17). Once a reader of small files has gone forward through two directory
+    changes in a row in the order a sorted depth-first walk takes (READDIR lists by name, so `grep -r`, `tar` and
+    `cp -a` walk that way), the daemon asks, marked PREFETCH, for the small files neither cached nor on their way in
+    the next **4** directories with small files in that order (looking at no more than 64 directories), in
+    requests of at most **1 MiB** and 256 files, at most **1,024 files and 4 MiB** each time the reader changes
+    directory. As the reader moves on, only the directory that came into reach is asked for;
   - for a larger file, READ of 1 MiB at the offset and, while reads stay sequential, up to 8 MiB ahead, at most 4
     requests in flight, the ones ahead marked PREFETCH. Files over 8 MiB are not kept whole.
 
   **Settled** (B1c §9.2): with BULKREAD a cold `grep -r` took 0.41 s at the Cloud profile and 0.38 s at the Mac's;
   without it, 8.89 s and 12.63 s. There is **no background prefetch** of the whole tree: the cold read that still
   misses the Cloud bar is the package's bytes at the link's rate (§6.8.3), which a prefetch does not shorten for the
-  directory a program reads first, and B1c §7 shows what unbounded prefetch does to the runner.
+  directory a program reads first, and B1c §7 shows what unbounded prefetch does to the runner. **Amended
+  2026-12-17:** the next-directory prefetch above is not that. It stays four directories ahead of a reader that is
+  walking in order, stops when the reader stops or turns back, and draws on the same slots, byte bound and prefetch
+  bucket as the rest of prefetch. It was added because a cold `grep -r src/apiserver/src` from a loaded runner took
+  362 s: 593 BULKREADs of about 3.2 s each, one after another, since each small directory's first miss waited for
+  its whole BULKREAD and nothing was on its way for the next directory.
 - **Kept only when certain.** Contents are kept for a node only when they came under a **settled** generation
   (§6.3.3). The daemon drops them when a CHANGE brings another generation or says the contents may have changed
   (§6.3.8), and after any WRITE of its own (§6.3.6).
@@ -1078,7 +1093,13 @@ What §3 hides (`.git`, a repository, an excluded or local path) is no entry at 
   a process's own request never queues behind more than 16 of them, nor behind more than about 250 ms of their bytes
   from a Cloud session (180 ms from the Mac, at B1a.3's rates). On the runner, prefetch draws on a bucket of its own
   and a request a process waits on never waits for prefetch's debt (§4; review finding 7). **Settled** (B1c §9.5):
-  a cap of 4 MiB bought nothing over 8 MiB.
+  a cap of 4 MiB bought nothing over 8 MiB. The daemon sizes the bytes loads may ask for from the stream's
+  measured rate, and a runner slow on its disk still measures as a slow link. A daemon-only fix, leaving the
+  stream's silences out of the rate, was tried and **not taken** (2026-12-17): the relay and the sandbox's `ctl`
+  hand the daemon each message whole, so the wait for a message's own bytes looks the same as a runner busy on its
+  disk. On the bench rig under a 12 MB/s relay it measured **26 to 47 MB/s** and let PONGs wait up to **3.2 s**
+  behind what prefetch then asked for. Leaving disk time out needs the runner to report how long each reply waited
+  to be sent (task 35GNk8AHJ4LkDh8OqjuUD).
 - **Mutations are never answered from the cache**, with the one exception §6.3.6 gives. They go to the runner, and
   their replies update it. A reply of `ESTALE` (the runner replaced the object before its change arrived) refreshes
   that node from the reply. For a request that names a **path** (UNLINK, RMDIR, RENAME, and a SETATTR without a file

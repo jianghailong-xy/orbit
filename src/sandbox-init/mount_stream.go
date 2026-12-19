@@ -200,7 +200,8 @@ type mountDaemon struct {
 	proofs                                 chan struct{}
 	stats                                  mountStats
 	down                                   downRate
-	heldBytes                              int64 // in handles' read buffers
+	walk                                   dirWalk // a reader going from directory to directory (dirAhead)
+	heldBytes                              int64   // in handles' read buffers
 	directMu                               sync.Mutex
 	directLn                               net.Listener // the direct path's listener, once a grant opened it (§6.13)
 

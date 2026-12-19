@@ -72,6 +72,8 @@ type mountStats struct {
 	cacheHits, cacheMisses  uint64 // kernel READs answered from the contents cache, or not
 	notKept, dropped        uint64 // READ replies not kept (unsettled), dropped (revision)
 	bulkRequests, bulkNames uint64
+	bulkAhead, bulkJoins    uint64 // BULKREADs for directories ahead of a walk (dirAhead); reads that waited for a file on its way
+	bulkEarly               uint64 // reads answered on the waited file's chunk, before the rest of its BULKREAD
 	handleHits, writesKept  uint64 // kernel READs answered from the handle's buffer; WRITEs kept (A7)
 	folds, putsDropped      uint64 // W4: WRITEs and SETATTRs folded into a put; puts dropped with their UNLINK
 	batches                 uint64 // W4: BULKWRITE and BULKUNLINK requests sent
@@ -158,6 +160,9 @@ type mountStatsJSON struct {
 	DownRateBps      int64                 `json:"downRateBps"`
 	BulkRequests     uint64                `json:"bulkRequests"`
 	BulkNames        uint64                `json:"bulkNames"`
+	BulkAhead        uint64                `json:"bulkAhead"`
+	BulkJoins        uint64                `json:"bulkJoins"`
+	BulkEarly        uint64                `json:"bulkEarly"`
 	BytesUp          uint64                `json:"bytesUp"`
 	BytesDown        uint64                `json:"bytesDown"`
 	// The write-behind journal's entries not yet applied or refused on the runner, and their bytes.
@@ -179,7 +184,8 @@ func (d *mountDaemon) statsJSON() mountStatsJSON {
 		PongCount: s.pings, PongLapses: s.pingLapses, PongNs: int64(s.pingTime), PongMaxNs: int64(s.pingMax), PongHist: s.pingHist,
 		CacheHits: s.cacheHits, CacheMisses: s.cacheMisses, ReadsNotKept: s.notKept, ReadsDropped: s.dropped,
 		HandleHits: s.handleHits, WritesKept: s.writesKept, DownRateBps: int64(d.down.bps),
-		BulkRequests: s.bulkRequests, BulkNames: s.bulkNames, BytesUp: s.bytesUp, BytesDown: s.bytesDown,
+		BulkRequests: s.bulkRequests, BulkNames: s.bulkNames, BulkAhead: s.bulkAhead, BulkJoins: s.bulkJoins, BulkEarly: s.bulkEarly,
+		BytesUp: s.bytesUp, BytesDown: s.bytesDown,
 		JournalOps: len(d.journal), JournalBytes: d.journalBytes, Folds: s.folds, PutsDropped: s.putsDropped, Batches: s.batches}
 	for op, t := range s.fuse {
 		if t.Count != 0 {
