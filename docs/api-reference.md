@@ -516,7 +516,7 @@ answers one page of the list as top-level entries, with an ETag answered `304` w
 | `POST` | `/api/sandboxes/:id/wake` | body `SandboxWakeDto`; path `id` | `OwnerSandboxController.wake` |
 | `GET` | `/api/sandboxes/account` | — | `OwnerSandboxController.accountList` |
 | `GET` | `/api/sandboxes/account/page` | query `cursor`, `limit`, `month`, `scope` | `OwnerSandboxController.accountPage` |
-| `GET` | `/api/sandboxes/usage` | — | `OwnerSandboxController.usage` |
+| `GET` | `/api/sandboxes/usage` | query `tz` | `OwnerSandboxController.usage` |
 | `GET` | `/api/schedule-requests` | query `kind`, `state` | `SchedulesController.requests` |
 | `GET` | `/api/schedule-requests/:id` | path `id` | `SchedulesController.request` |
 | `POST` | `/api/schedule-requests/:id/allow` | body `ScheduleDecisionDto`; path `id` | `SchedulesController.allow` |
@@ -847,6 +847,7 @@ answers one page of the list as top-level entries, with an ETag answered `304` w
 | `POST` | `/api/runner/browser/clear` | body `Object` | `RunnerBrowserController.clear` |
 | `POST` | `/api/runner/browser/open` | body `Object` | `RunnerBrowserController.open` |
 | `POST` | `/api/runner/browser/sign-in-requests` | body `BrowserSignInRequestDto` | `RunnerBrowserController.requestSignIn` |
+| `POST` | `/api/runner/browser/sign-in-result` | body `CloudBrowserSignInResultDto` | `RunnerBrowserController.signInResult` |
 | `POST` | `/api/runner/claude-account-swap-result` | body `Object` | `RunnerApiController.claudeAccountSwapResult` |
 | `POST` | `/api/runner/claude-history-result` | body `Object` | `RunnerApiController.claudeHistoryResult` |
 | `POST` | `/api/runner/codex-account-remove-result` | body `Object` | `RunnerApiController.codexAccountRemoveResult` |

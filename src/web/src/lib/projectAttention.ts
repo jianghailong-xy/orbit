@@ -440,6 +440,7 @@ export const COORDINATOR_LEAD_COPY: Record<CoordinatorLeadKind, string> = {
   INTEGRATION_CHECK_FAILED: 'checks failed',
   INTEGRATION_ERROR: 'handling an integration error',
   TASK_FAILED: 'handling a failed task',
+  CHECK_UNAVAILABLE: 'handling an unavailable check',
   DELIVERY_REVIEW: 'reviewing a delivery',
   LANDING_UNOBSERVED: 'handling work not on the line yet',
 };

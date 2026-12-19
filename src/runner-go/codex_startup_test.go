@@ -241,3 +241,44 @@ func TestCodexStartupSession(t *testing.T) {
 		})
 	}
 }
+
+// The whole session, to the run's last word: a start that timed out twice ends the run FAILED through /finalize, with
+// the code and with `admission` true, because the engine never produced anything. That pair is what the control plane
+// reads to send the waiting message once more (failure_code.go runStartAdmission).
+func TestCodexStartTimeoutFinalizeSaysNothingRan(t *testing.T) {
+	saved := codexConnectionInitTimeout
+	codexConnectionInitTimeout = 2 * time.Second
+	t.Cleanup(func() { codexConnectionInitTimeout = saved })
+	fake := newFakeCodexBinary(t, nil, nil)
+	testShellScriptLauncher(t, filepath.Join(fake.bin, "codex"))
+	fake.useAsRunnerDefault(t)
+	fake.answerSessionsWith(t)
+	if err := os.WriteFile(filepath.Join(fake.dir, "initialize-fault"), []byte("hang"), 0o600); err != nil {
+		t.Fatal(err)
+	}
+
+	api := newRunnerStopControlPlane()
+	api.inbox = []RunInboxResponse{{TurnID: "queued", Kind: "message", Content: "already queued"}}
+	job := &ClaimedSession{SessionID: "start-timeout", Provider: providerCodex, Agent: AgentExecConfig{
+		Provider: providerCodex, Env: map[string]string{"OPENAI_API_KEY": "test"},
+	}}
+	s := superviseUntilRunnerStop(t, job, true, api)
+	s.awaitReturn(t, 2*time.Minute)
+
+	api.mu.Lock()
+	finalizes, completions := api.finalizes, api.completions
+	api.mu.Unlock()
+	if len(completions) != 0 {
+		t.Errorf("turn completions = %+v, want none: the engine never took the message", completions)
+	}
+	if len(finalizes) != 1 {
+		t.Fatalf("finalizes = %+v, want one", finalizes)
+	}
+	end := finalizes[0]
+	if end.Status != stFailed || end.FailureCode != failureCodeEngineStartTimeout {
+		t.Errorf("finalize = %s with code %q, want %s with %q", end.Status, end.FailureCode, stFailed, failureCodeEngineStartTimeout)
+	}
+	if end.Admission == nil || !*end.Admission {
+		t.Errorf("finalize admission = %v, want true: nothing ran", end.Admission)
+	}
+}

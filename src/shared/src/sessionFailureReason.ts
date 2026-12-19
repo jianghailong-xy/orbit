@@ -68,6 +68,19 @@ export const SESSION_FAILURE_CODE_CLASSES = {
 export type SessionFailureCode = keyof typeof SESSION_FAILURE_CODE_CLASSES;
 export const SESSION_FAILURE_CODES = Object.keys(SESSION_FAILURE_CODE_CLASSES) as SessionFailureCode[];
 
+/**
+ * Orbit's own codes classed HARNESS: the failures that are Orbit's, its runner's or the engine process's, never the
+ * task's or its model's. A failed run recorded with one is not counted against its task's failure budget or its model
+ * tier (apiserver common/run-not-counted.ts, in TypeScript and in SQL), so this list is read by code, not by text.
+ */
+export const HARNESS_FAILURE_CODES: readonly SessionFailureCode[] = SESSION_FAILURE_CODES
+  .filter((code) => SESSION_FAILURE_CODE_CLASSES[code] === 'HARNESS');
+
+/** Whether a recorded `failure_code` is one of Orbit's HARNESS codes. Absent, unknown or any other class: false. */
+export function isHarnessFailureCode(value: unknown): value is SessionFailureCode {
+  return typeof value === 'string' && (HARNESS_FAILURE_CODES as readonly string[]).includes(value);
+}
+
 /** What a writer records in `failure_code`: one of Orbit's codes, a source refusal code, or the explicit unclassified. */
 export type RecordedFailureCode = SessionFailureCode | SourceRefusalCode | typeof UNCLASSIFIED_FAILURE;
 

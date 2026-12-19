@@ -69,3 +69,27 @@ func TestFailureCodeOnTheWire(t *testing.T) {
 		t.Fatalf("a coded ERROR = %v", ev)
 	}
 }
+
+// A run that ends on a start timeout says whether the engine had produced anything since the last turn ended; any other
+// end says nothing, and the control plane re-sends nothing without it.
+func TestRunStartAdmission(t *testing.T) {
+	if got := runStartAdmission(failureCodeEngineStartTimeout, false); got == nil || !*got {
+		t.Errorf("a start timeout with nothing produced = %v, want true", got)
+	}
+	if got := runStartAdmission(failureCodeEngineStartTimeout, true); got == nil || *got {
+		t.Errorf("a start timeout after the engine produced something = %v, want false", got)
+	}
+	for _, code := range []string{"", failureCodeEngineExited, failureCodeEngineNotInstalled} {
+		if got := runStartAdmission(code, false); got != nil {
+			t.Errorf("code %q sends admission %v, want none", code, *got)
+		}
+	}
+	for eventType, want := range map[string]bool{
+		evAssistant: true, evTextDelta: true, evThinking: true, evToolUse: true, evToolResult: true,
+		evUser: false, evUserDelivery: false, evError: false, evTurnEnd: false,
+	} {
+		if got := engineProduced(eventType); got != want {
+			t.Errorf("engineProduced(%q) = %v, want %v", eventType, got, want)
+		}
+	}
+}

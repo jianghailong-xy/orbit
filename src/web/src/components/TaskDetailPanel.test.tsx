@@ -130,6 +130,18 @@ function renderPanel(data: Record<string, unknown>, deleting = false, client?: Q
   );
 }
 
+it('offers a check-only rerun and an editor when a pending task needs help with its check', () => {
+  const html = renderPanel(task({
+    completionCriterion: 'EXECUTABLE', acceptanceCommand: 'npm test', acceptanceExpectedExitCode: 0,
+    sessions: [{ id: LIVE_RUN, status: 'AWAITING_INPUT', createdAt: '2026-12-17T09:00:00.000Z',
+      acceptanceRounds: [{ id: 'round', endReason: 'budget', needsAction: true, exitCode: -1,
+        expectedExitCode: 0, finishedAt: '2026-12-17T10:00:00.000Z', outputTail: '' }] }],
+  }));
+  expect(html).toContain('The check could not run');
+  expect(html).toContain('Edit check');
+  expect(html).toContain('Run check again');
+});
+
 describe('the landing of a DONE task, apart from its status (§2.7a)', () => {
   const QUEUED_AT = '2026-10-04T01:00:00.000Z';
   const STARTED_AT = '2026-10-04T01:02:00.000Z';

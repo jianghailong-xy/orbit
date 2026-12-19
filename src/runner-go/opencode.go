@@ -263,7 +263,7 @@ func runOpenCodeSessionProcess(ctx context.Context, shutdownCtx context.Context,
 				}
 			} else {
 				// A runner stop leaves the command the drain budget an active turn gets, not an
-				// immediate kill that reports it as exit -1 (a FAILED task, for an acceptance command).
+				// immediate kill that would force an acceptance check to start over.
 				shellCtx, stopShell := contextWithStopGrace(ctx, shutdownCtx, shutdownDrainTimeout)
 				req, shellErr := runSynchronousShellTurn(shellCtx, t, job, execDir, resp, emit, inbox)
 				stopShell()
@@ -1341,6 +1341,11 @@ func openCodeConfigContent(job *ClaimedSession, scratchDir, agentName string, es
 	// agent environment. OPENCODE_DISABLE_SHARE is also forced on the child, but
 	// keeping the resolved config disabled protects older OpenCode releases.
 	config["share"] = "disabled"
+	// OpenCode's own workspace snapshot runs `git add --all` over the whole checkout before
+	// the first event or session id. On 1.19.6 that took 57-169 s of CPU on checkouts of
+	// 40,704 and 99,126 files, and the turns were failed as never started; without it they
+	// start in 1.9 s and 3.9 s. OpenCode 2 reads the same key, as `snapshots`.
+	config["snapshot"] = false
 	if openCodeGuardedMode(job.Agent.PermissionMode) {
 		// OpenCode's read/edit implementations can start LSP servers and formatters
 		// without a separate tool permission. Both may resolve executables from the

@@ -186,6 +186,8 @@ import {
   type BatchTakeoverTurnLeasesResponse,
   type BatchTakeoverTurnLeasesResult,
   TurnAttachment,
+  ACCEPTANCE_END_REASONS,
+  type AcceptanceEndReason,
   TurnCompleteRequest,
   type WikiRepoOpCommand,
   type WikiRepoOpFragmentRequest,
@@ -359,6 +361,7 @@ import {
   TASK_ACCEPTANCE_CLIENT_TURN_PREFIX,
   executableAcceptanceFailureReason,
 } from '../tasks/executable-acceptance-round';
+import { acceptanceRetryAt, clearUnavailableCheck, openUnavailableCheck } from '../tasks/acceptance-retry';
 import { recordTaskAcceptanceRound } from '../tasks/task-acceptance-round';
 import {
   postExecutableAcceptanceUnavailableComment,
@@ -408,6 +411,7 @@ import {
   stopScheduledWakeups,
 } from './scheduled-wakeup';
 import { nextAutoRetryAt } from '../sessions/auto-retry.service';
+import { harnessRetryAt, harnessRetryDecides } from '../sessions/harness-retry';
 import { SessionNotSendable, SessionsService } from '../sessions/sessions.service';
 import {
   assertEngineSession as assertEngineSessionRow,
@@ -1506,6 +1510,7 @@ function settlingFields(dto: TurnCompleteRequest): TurnCompleteRequest {
   const { turnId, leaseOwner, status, result, error, shellExitCode, shellOutput, subtype, runtimeSessionId, branchSha } = dto;
   return {
     turnId, leaseOwner, status, result, error, shellExitCode, shellOutput, subtype, runtimeSessionId, branchSha,
+    acceptanceEndReason: dto.acceptanceEndReason, acceptanceDurationMs: dto.acceptanceDurationMs,
     // Zero says no engine turn ran, which decides whether its message is still owed its delivery.
     // Any other count books as the one turn a completion is when it reports none.
     ...(dto.numTurns === 0 ? { numTurns: 0 } : {}),
@@ -8211,6 +8216,16 @@ export class RunnerApiController {
       const taskAcceptanceTurn =
         completedTurn?.kind === 'shell'
         && queuedAcceptanceExpectedExitCode != null;
+      // A reason this server does not know is no reason: the round is compared as an older runner's is. Refusing the
+      // completion would only have it re-posted, and the check run again each time its lease ran out.
+      const reportedEndReason = taskAcceptanceTurn ? dto.acceptanceEndReason : undefined;
+      const endReason: AcceptanceEndReason | null = reportedEndReason != null
+        && (ACCEPTANCE_END_REASONS as readonly string[]).includes(reportedEndReason) ? reportedEndReason : null;
+      // The runner normally withholds this completion. Leave the lease for handback even on replay.
+      if (endReason === 'runner_stopped') {
+        return { applied: false, steer: false, requeued: false, status: currentWord, failSession: false, retryAt: current.retryAt };
+      }
+      const environmentEnd = endReason != null && endReason !== 'exited';
       let lockedAcceptanceTask: {
         id: string;
         ownerId: string;
@@ -8505,7 +8520,7 @@ export class RunnerApiController {
       // it's what the list must show. The session stays resumable, so retrying is still one
       // message away. A task-bound session additionally reclaims its task as FAILED (it
       // would otherwise sit IN_PROGRESS with nothing watching).
-      let failSession = dto.status === RunStatus.FAILED && !regionStopped;
+      let failSession = dto.status === RunStatus.FAILED && !regionStopped && !environmentEnd;
       let settledWork = false;
       // A reserved L0 turn that cannot produce a comparison is unsettled, not a guessed task
       // failure. An ordinary failed model/shell turn retains the existing FAILED behaviour.
@@ -8713,6 +8728,18 @@ export class RunnerApiController {
             : null
         : null;
       const filed = current.completedAt != null || current.archivedAt != null || current.deletedAt != null;
+      // A failure of Orbit's own (a HARNESS code: the engine did not start, exited or broke its protocol, or gave no
+      // reason) is re-sent once, 30 seconds later, and only when the runner measured that nothing had run in the turn
+      // (`admission`; absent, nothing is armed): sessions/harness-retry.ts. The code is the one this completion records
+      // below (failureDecision) for a message turn; a check's verdict is a shell turn's and is never re-sent. Where
+      // this rule decides, the ladder below does not: one retry, not five.
+      const harnessCode = failSession && completedTurn?.kind === 'message' && !swallowed
+        ? failureCodeOf(dto, { otherwise: failureText === NO_FAILURE_REASON ? 'REASON_MISSING' : null })
+        : null;
+      const harnessDecides = harnessRetryDecides(harnessCode);
+      const harnessArmAt = harnessDecides && current.retryAt == null
+        ? harnessRetryAt({ code: harnessCode, nothingRan: dto.admission, attempts: current.retryAttempts }, new Date())
+        : null;
       const retryArmAt = filed ? null : keyRetryAt
         ? new Date(keyRetryAt.getTime() + Math.floor(Math.random() * QUOTA_RETRY_JITTER_MS))
         : usageLimit
@@ -8722,9 +8749,11 @@ export class RunnerApiController {
           // drop. Never over an arm already standing, for the reason that case gives.
           : swallowed && current.retryAt == null
             ? nextAutoRetryAt(current.retryAttempts, new Date())
-            : unanswered && noEngineTurnRan && current.retryAt == null
-              ? nextAutoRetryAt(current.retryAttempts, new Date())
-              : null;
+            : harnessDecides
+              ? harnessArmAt
+              : unanswered && noEngineTurnRan && current.retryAt == null
+                ? nextAutoRetryAt(current.retryAttempts, new Date())
+                : null;
       // Idempotent ack: only the first turn-complete for this turn applies. `deliveredAt` is the
       // other half of that compare-and-set now that a completion can leave the row un-ANSWERED: a
       // turn put back in the queue is no longer out on a delivery, so a retried completion for it
@@ -8767,19 +8796,11 @@ export class RunnerApiController {
       } | null = null;
       let acceptanceFailureReason: string | null = null;
       let acceptanceFailure: TaskFailure | null = null;
-      // The whole EXECUTABLE decision, restored on 2026-09-03 at the account owner's direction:
-      // one comparison between the code this callback reports and the code the declaration asks
-      // for. Every input is already in hand under the rank-50 task lock taken above, so this
-      // reads nothing further and writes nothing but `task.status` — no attempt row, no result
-      // ledger, no evidence. The exit code exists for the length of this block; the round's own record
-      // (migration 1672) is written past its end, beside `recordTaskFailure`.
-      //
-      // The guards around it are the identity checks, not evidence: the turn must be the reserved
-      // shell turn this session queued, the declaration must not have been edited since it was
-      // queued (the expectation is part of the turn's client id), and the command must still be
-      // the one that ran. A declaration that moved falls through to the unavailable signal, which
-      // is the honest answer — that result is about a question nobody is asking any more.
-      if (
+      const finishedAt = new Date();
+      let checkRetryAt: Date | null = null;
+      let checkNeedsAction = false;
+      // Both verdicts and retries belong only to the locked declaration that queued this shell.
+      const currentCheck =
         taskAcceptanceTurn
         && lockedAcceptanceTask != null
         && awaitsExecutableAcceptance(lockedAcceptanceTask.status)
@@ -8788,17 +8809,43 @@ export class RunnerApiController {
         && lockedAcceptanceTask.acceptanceExpectedExitCode != null
         && lockedAcceptanceTask.acceptanceExpectedExitCode === queuedAcceptanceExpectedExitCode
         && completedTurn?.content === lockedAcceptanceTask.acceptanceCommand
-        && dto.status === RunStatus.SUCCEEDED
-        // -1 is what the runner reports for a start failure, a timeout kill or a signal. It is
-        // compared like any other code, because since 0227 removed the typed termination nothing
-        // can tell those apart from a command that ran and disagreed — the owner accepted that,
-        // so they all become FAILED rather than a second, quieter "unavailable" class.
-        && Number.isInteger(dto.shellExitCode)
-      ) {
+          ? { ...lockedAcceptanceTask, acceptanceCommand: lockedAcceptanceTask.acceptanceCommand,
+              acceptanceExpectedExitCode: lockedAcceptanceTask.acceptanceExpectedExitCode }
+          : null;
+      // An environment end of a declaration edited while it ran is not retried: its command is gone. Nothing else
+      // would queue the current one, so it blocks the task as an exhausted retry does, and "Run check again" runs
+      // the declaration as it is now.
+      const checkTask = currentCheck ?? (
+        taskAcceptanceTurn
+        && environmentEnd
+        && lockedAcceptanceTask != null
+        && awaitsExecutableAcceptance(lockedAcceptanceTask.status)
+        && lockedAcceptanceTask.completionCriterion === 'EXECUTABLE'
+        && lockedAcceptanceTask.acceptanceCommand != null
+        && lockedAcceptanceTask.acceptanceExpectedExitCode != null
+          ? lockedAcceptanceTask
+          : null);
+      if (checkTask) {
+        await clearUnavailableCheck(tx, checkTask.id);
+        if (environmentEnd) {
+          checkRetryAt = currentCheck ? acceptanceRetryAt(endReason, completedTurn!.clientTurnId, finishedAt) : null;
+          if (!checkRetryAt) {
+            checkNeedsAction = true;
+            const why = await openUnavailableCheck(tx, checkTask, sessionId, dto.turnId, endReason);
+            // The command that could not run and the code it was queued to expect.
+            await postExecutableAcceptanceUnavailableComment(
+              tx, checkTask.id, completedTurn?.content ?? checkTask.acceptanceCommand!,
+              queuedAcceptanceExpectedExitCode!, why, true,
+            );
+          }
+        }
+      }
+      // A legacy runner supplies only a code. Never infer a reason from its numeric value.
+      if (currentCheck && !environmentEnd && dto.status === RunStatus.SUCCEEDED && Number.isInteger(dto.shellExitCode)) {
         const actualExitCode = dto.shellExitCode!;
-        const expectedExitCode = lockedAcceptanceTask.acceptanceExpectedExitCode;
+        const expectedExitCode = currentCheck.acceptanceExpectedExitCode;
         const completed = deriveTaskCompletionStatus({
-          completionCriterion: lockedAcceptanceTask.completionCriterion,
+          completionCriterion: 'EXECUTABLE',
           acceptanceExpectedExitCode: expectedExitCode,
           executableExitCode: actualExitCode,
         });
@@ -8810,9 +8857,9 @@ export class RunnerApiController {
         // is ever moved away from the lock without its guard.
         const changed = await tx.task.updateMany({
           where: {
-            id: lockedAcceptanceTask.id,
+            id: currentCheck.id,
             status: { in: [...EXECUTABLE_ACCEPTANCE_PENDING_STATUSES] },
-            acceptanceCommand: lockedAcceptanceTask.acceptanceCommand,
+            acceptanceCommand: currentCheck.acceptanceCommand,
             acceptanceExpectedExitCode: expectedExitCode,
             completionCriterion: 'EXECUTABLE',
           },
@@ -8834,7 +8881,7 @@ export class RunnerApiController {
             // the account owner's direction), while the item is still opened in the transaction
             // that wrote the FAILED (contract §4.3 A).
             acceptanceFailure = {
-              taskId: lockedAcceptanceTask.id,
+              taskId: currentCheck.id,
               sessionId,
               how: 'ACCEPTANCE_EXIT_MISMATCH',
               exitCode: actualExitCode,
@@ -8849,7 +8896,7 @@ export class RunnerApiController {
       // that never produced one, or a declaration edited while its old command was still running.
       // Persist the human-facing signal in this same first-ACK transaction so the failure can
       // never become a silent OPEN task.
-      if (taskAcceptanceTurn && acceptanceTaskAwaitingResult && !acceptanceTaskChanged) {
+      if (taskAcceptanceTurn && acceptanceTaskAwaitingResult && !acceptanceTaskChanged && !environmentEnd) {
         failSession = true;
         acceptanceFailureReason = dto.status === RunStatus.FAILED
           ? (dto.result || 'acceptance command did not return a comparable result')
@@ -8889,6 +8936,12 @@ export class RunnerApiController {
           sessionId,
           turnId: dto.turnId,
           expectedExitCode: queuedAcceptanceExpectedExitCode!,
+          endReason,
+          durationMs: dto.acceptanceDurationMs,
+          runnerId: runner.id,
+          finishedAt,
+          retryAt: checkRetryAt,
+          needsAction: checkNeedsAction,
           shellExitCode: dto.shellExitCode,
           shellOutput: dto.shellOutput,
           branchSha: dto.branchSha,
@@ -8900,6 +8953,7 @@ export class RunnerApiController {
       const turnEnd = turnOutcomeOf({
         kind: completedTurn?.kind,
         status: dto.status,
+        environmentEnd,
         regionStopped,
         swallowed,
         unanswered,
@@ -9224,8 +9278,9 @@ export class RunnerApiController {
             : {}),
           // The stopped sentence a region stop ends the turn with (§10), which the claim clears once the hold releases.
           ...(regionStopped && !failSession ? { error: dto.error || dto.result || null } : {}),
-          // The outcome just written on the turn, copied for list rows (design §4.2). A turn with none leaves the
-          // last one that had one.
+          // The outcome just written on the turn, copied for list rows (design §4.2), with whether the turn was a check
+          // that could not run. A turn with none leaves the last one that had one.
+          ...(turnOutcome ? { checkUnavailable: environmentEnd } : {}),
           ...(turnOutcome ? { lastTurnOutcome: turnOutcome } : {}),
           // Live worktree state for the composer's status bar, refreshed each turn (the
           // runner reports the worktree's uncommitted diff and the exact healed base used to
@@ -9293,6 +9348,7 @@ export class RunnerApiController {
               ...(acknowledgedCoordinatorContextKey
                 ? { coordinatorContextAckKey: acknowledgedCoordinatorContextKey }
                 : {}),
+              ...(turnOutcome ? { checkUnavailable: environmentEnd } : {}),
               ...(turnOutcome ? { lastTurnOutcome: turnOutcome } : {}),
               // A failure's code rides with its copy, as on the park (migration 2316).
               ...(turnOutcome === 'FAILED' ? { failureCode: failureCodeOf(failureBody, failureDecision) } : {}),
@@ -9480,14 +9536,15 @@ export class RunnerApiController {
         overCapacityRequeued: overCapacityEnded && nextStatus === RunStatus.PENDING,
         failSession,
         // What the STATUS below announces beside FAILED: a usage limit this turn armed is a retry
-        // on its way, and the clients draw Retrying rather than Failed.
-        retryAt: usageLimit?.retryAt ?? current.retryAt,
+        // on its way, and the clients draw Retrying rather than Failed. The one retry of an Orbit fault too.
+        retryAt: usageLimit?.retryAt ?? (retryArmAt === harnessArmAt ? harnessArmAt : null) ?? current.retryAt,
         taskReclaimed,
         taskId: current.taskId,
         taskOwnerId: current.ownerId,
         taskCompleted: acceptanceTaskCompleted,
         acceptanceFailed,
         acceptanceUnavailable,
+        checkNeedsAction,
         requestsClosed: [...stoppedRequestsClosed, ...requestsClosed],
         reviewToDeliver,
         reviewsAbandoned,
@@ -9631,6 +9688,10 @@ export class RunnerApiController {
       await this.tasks?.dispatchDependentsOfSettledWork(finalized.taskOwnerId, finalized.taskId).catch((error) =>
         this.logger.warn(`dependents of task ${finalized.taskId} not dispatched after its work settled: ${
           error instanceof Error ? error.message : error}`));
+    }
+    if ('checkNeedsAction' in finalized && finalized.checkNeedsAction && finalized.taskId) {
+      await this.openItems?.deliverForTasks([finalized.taskId]);
+      this.realtime.publishTaskChanged(sessionId, finalized.taskId);
     }
     let deferredToReplacement = false;
     if (
@@ -11440,6 +11501,16 @@ export class RunnerApiController {
       const releaseFailure = runFailureColumns(dto, failedRun, {
         decided: failedRun ? readDispatchRefusal(dto.error, current)?.code ?? null : null,
       });
+      // A run that ended on a failure of Orbit's own (a HARNESS code: the engine did not come up) with no failed turn
+      // reported is re-sent once, 30 seconds later, and only when the runner measured that nothing had run
+      // (`admission`; absent, nothing is armed): sessions/harness-retry.ts. Never over an arm already standing or one
+      // decided above, never for an end somebody asked for, and never on a session filed away.
+      const harnessRetry = engineFailed && !filed && current.retryAt == null && !quotaRetryAt && !signInRetryAt
+        ? harnessRetryAt(
+            { code: releaseFailure.failureCode, nothingRan: dto.admission, attempts: current.retryAttempts },
+            new Date(),
+          )
+        : null;
       // Only a LIVE session is finalized (updateMany count); duplicate/late completion
       // is a safe no-op but still returns the result derived from this locked snapshot.
       const res = await tx.session.updateMany({
@@ -11510,10 +11581,11 @@ export class RunnerApiController {
           // can't stay stuck on "Running Workspace…".
           ...CLEARED_RUNNING_WORK,
           ...(quotaRetryAt ? { retryAt: quotaRetryAt } : {}),
+          ...(harnessRetry ? { retryAt: harnessRetry } : {}),
           ...signInColumns,
         },
       });
-      const retryAt = quotaRetryAt ?? signInRetryAt ?? current.retryAt;
+      const retryAt = quotaRetryAt ?? signInRetryAt ?? harnessRetry ?? current.retryAt;
       if (res.count === 0) return { finalized: false, effectiveStatus, keepCheckout, retryAt };
       // The turn that carries the engine's failure, under the Session lock taken above and before the drain below
       // answers it: the one in flight, else the one the claim was for, else, with nothing queued (the events the
@@ -11605,7 +11677,10 @@ export class RunnerApiController {
       if (failureReported && current.taskId) {
         taskReclaimed = await releaseTaskAfterFailedTurn(tx, sessionId, current);
       }
-      if (current.taskId && effectiveStatus !== RunStatus.SUCCEEDED && !failureReported) {
+      // Not with the one retry of an Orbit fault armed above: the run goes on in 30 seconds, and its task is told
+      // nothing yet, as a failed turn with a retry armed tells it nothing (turnComplete's retryPending). Spent, the
+      // same end comes back with none armed and tells it here.
+      if (current.taskId && effectiveStatus !== RunStatus.SUCCEEDED && !failureReported && !harnessRetry) {
         taskReclaimed = await reclaimStalledTask(
           tx,
           current.taskId,

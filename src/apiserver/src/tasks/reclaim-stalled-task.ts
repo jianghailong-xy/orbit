@@ -186,6 +186,7 @@ export async function postExecutableAcceptanceUnavailableComment(
   command: string,
   expectedExitCode: number,
   reason: string,
+  canRerunCheck = false,
 ): Promise<void> {
   const task = await tx.task.findUnique({
     where: { id: taskId },
@@ -199,12 +200,15 @@ export async function postExecutableAcceptanceUnavailableComment(
       authorId: task.assigneeId ?? task.creatorId,
       body:
         `<!-- orbit:${EXECUTABLE_ACCEPTANCE_UNAVAILABLE_SIGNAL_CODE} -->\n` +
-        `**Needs a person: EXECUTABLE acceptance could not be decided (recorded by Orbit)**\n\n` +
-        `The acceptance command the task declares did not return a raw result that can be compared with the expected one; Orbit did not guess the task's status.\n\n` +
+        (canRerunCheck
+          ? `**The check could not run (recorded by Orbit)**\n\n`
+          : `**Needs a person: EXECUTABLE acceptance could not be decided (recorded by Orbit)**\n\n`) +
+        `${reason}\n\nThe task is still pending.\n\n` +
         `Command: ${command}\n\n` +
         `Expected exit code: ${expectedExitCode}\n\n` +
-        `Why it could not be decided:\n${reason}\n\n` +
-        `Fix the run environment or the declaration, then run the task again; if the work cannot go on, the run session should report FAILED explicitly.\n\n` +
+        (canRerunCheck
+          ? 'Fix the environment or edit the check, then run the check again.\n\n'
+          : 'Fix the run environment or the declaration, then run the task again.\n\n') +
         `Signal source: ${EXECUTABLE_ACCEPTANCE_UNAVAILABLE_SIGNAL_CODE}`,
     },
   });

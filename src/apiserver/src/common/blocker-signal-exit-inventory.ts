@@ -216,4 +216,10 @@ export const BLOCKER_SIGNAL_EXIT_INVENTORY = [
     resolveWhen:
       "Another run is put on the task — any start door's applyWorkspaceRun clears task.dispatch_refusal unless the refusal is that very run's — and that run is not refused in turn; a run refused again replaces the fact with its own. Also ends when the task is deleted. The timeline comment and the TASK_DISPATCH_REFUSED wake row remain append-only audit evidence.",
   },
+  {
+    family: 'DURABLE_SIGNAL',
+    type: 'HARNESS_FAULTS_HELD',
+    resolveWhen:
+      "A run of the task's work that is not one of Orbit's own faults joins its newest three: a run started by hand (Run Now / task_start) lifts the hold while it runs, and for good unless it too ends on a HARNESS failure code. The hold is derived from the runs (tasks/harness-fault-hold.ts), so nothing has to be cleared. Also ends when the task is DONE, CANCELLED or deleted. The timeline comment remains append-only audit evidence.",
+  },
 ] as const satisfies readonly BlockerSignalExitRegistration[];

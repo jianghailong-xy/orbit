@@ -5,7 +5,7 @@
   "type": "module",
   "scripts": {
     "dev": "vite",
-    "build": "tsc -b && vite build",
+    "build": "tsc -b && vite build && node scripts/prerender-home.mjs",
     "preview": "vite preview",
     "test": "vitest run --maxWorkers=2",
     "test:ui-migration": "playwright test --config ui-migration/playwright.config.mjs",

@@ -127,6 +127,8 @@ const machines = [
   { id: 'm2', runnerId: 'r2', runner: labRunner, schedulingMode: 'AUTO' },
 ];
 let attached: typeof machines | undefined;
+// An openable workspace the account lists first, ahead of w1: none of the space's choices, so no new chat starts on it.
+let leading: Array<Record<string, unknown>>;
 
 /** The space's chats as the server serves them; a case sets what it needs. */
 let chats: WikiChatList;
@@ -190,7 +192,7 @@ async function serve(url: string, init?: RequestInit): Promise<Response> {
   if (path === `${space}/entries`) return reply(200, []);
   if (path === `${space}/timeline`) return reply(200, { items: [] });
   if (path === '/api/sessions/S1chat') return reply(200, session);
-  if (path === '/api/workspaces') return reply(200, [{ id: 'w1', name: 'orbit-develop', runnerId: 'r1', provider: null, model: null,
+  if (path === '/api/workspaces') return reply(200, [...leading, { id: 'w1', name: 'orbit-develop', runnerId: 'r1', provider: null, model: null,
     ...(attached && { machines: attached, source: 'GITHUB', recommendedMachineId: attached.length ? 'm2' : null }) }]);
   if (path === '/api/runners') {
     return reply(200, [
@@ -239,6 +241,7 @@ function windowWidth(width: number): void {
 
 beforeEach(() => {
   attached = undefined;
+  leading = [];
   (globalThis as { IS_REACT_ACT_ENVIRONMENT?: boolean }).IS_REACT_ACT_ENVIRONMENT = true;
   chats = { spaceId: SPACE_ID, workspace: { ...DEVELOP, eligible: true }, choices: [DEVELOP, MAC], fab: NO_COUNTS, chats: [] };
   writes = [];
@@ -539,6 +542,8 @@ describe('the panel (design §4.1, board 42 ①)', () => {
 
 describe('where a chat runs (design §5.1)', () => {
   it('is chosen the first time, among the workspaces with worktrees, and sent with the first message', async () => {
+    // The account's default workspace is not one this space's chats may run in (owner 12-18: a new chat starts there when it is).
+    leading = [{ id: 'w9', name: 'orbit-laptop', runnerId: 'r1', provider: null, model: null, position: 0 }];
     chats = { ...chats, workspace: null };
     await open('/wiki/orbit/d/session-runtime?chat=new');
     expect(panel()!.querySelector('.wk-chat-choose .h')?.textContent).toBe("Choose where this space's chats run");
@@ -549,10 +554,8 @@ describe('where a chat runs (design §5.1)', () => {
 
     await press(document.querySelectorAll('.wk-chat-choice')[0]);
     expect(document.querySelector('.wk-chat-choose')).toBeNull();
-    // Runs in holds the workspace alone (board 43 ②): the model and the mode are the composer's toolbar's.
-    expect([...document.querySelectorAll('.wk-chat-run .k, .wk-chat-run .v')].map((node) => node.textContent)).toEqual([
-      'Runs in', 'orbit-develop · HPC',
-    ]);
+    // A Wiki chat draws no Runs in line (owner 12-18).
+    expect(document.querySelector('.wk-chat-run')).toBeNull();
     expect(composer()!.querySelector('.composer-model-name')?.textContent).toBe('Claude Opus 5.5');
     await press(byLabel('Send'));
     const created = writes.find((write) => write.path === `/api/wiki/spaces/${SPACE_ID}/chats`)!;
@@ -567,10 +570,12 @@ describe('where a chat runs (design §5.1)', () => {
     expect(stream.accepted).toEqual([expect.objectContaining({ key: 'initial:S1chat', text: '这句少了原因：留三次心跳的余量，是为了扛住一次网关重启。' })]);
     await press(byLabel('New chat'));
     expect(document.querySelector('.wk-chat-choose')).toBeNull();
-    expect(document.querySelector('.wk-chat-run .wk-chat-pick .v')?.textContent).toBe('orbit-develop · HPC');
+    expect(document.querySelector('.wk-chat-run')).toBeNull();
   });
 
   it('is chosen again when the remembered one no longer qualifies', async () => {
+    // The account's default workspace is not one this space's chats may run in (owner 12-18: a new chat starts there when it is).
+    leading = [{ id: 'w9', name: 'orbit-laptop', runnerId: 'r1', provider: null, model: null, position: 0 }];
     chats = { ...chats, workspace: { ...MAC, eligible: false }, choices: [DEVELOP] };
     await open('/wiki/orbit?chat=new');
     expect(panel()!.querySelector('.wk-chat-choose .h')?.textContent).toBe("Choose where this space's chats run");
@@ -614,10 +619,12 @@ describe('where a chat runs (design §5.1)', () => {
   });
 
   it('says so when the machine is offline, and keeps it', async () => {
+    // The account's default workspace is not one this space's chats may run in (owner 12-18: a new chat starts there when it is).
+    leading = [{ id: 'w9', name: 'orbit-laptop', runnerId: 'r1', provider: null, model: null, position: 0 }];
     chats = { ...chats, workspace: { ...MAC, eligible: true } };
     await open('/wiki/orbit?chat=new');
     expect(document.querySelector('.wk-chat-note')?.textContent).toBe('austin is offline. The chat waits for it to come back.');
-    expect(document.querySelector('.wk-chat-run .wk-chat-pick .v')?.textContent).toBe('orbit-mac · austin');
+    expect(document.querySelector('.wk-chat-run')).toBeNull();
   });
 });
 
@@ -864,9 +871,9 @@ describe('the composer: the session page’s own (board 43, plan A)', () => {
     expect(source('WikiChatPanel.tsx')).not.toMatch(/<textarea|function WikiChatComposer/u);
   });
 
-  it('a new chat’s Runs in holds only the workspace; the model and the mode picked in the toolbar go with its create (②)', async () => {
+  it('a new chat has no Runs in line; the model and the mode picked in the toolbar go with its create (②)', async () => {
     await open('/wiki/orbit/d/session-runtime?chat=new');
-    expect([...document.querySelectorAll('.wk-chat-run select')].map((picker) => picker.getAttribute('aria-label'))).toEqual(['Workspace']);
+    expect(document.querySelector('.wk-chat-run')).toBeNull();
     // The mode from its picker, the model from the chip's menu: where the session page has them.
     await openMode();
     await point(option('Plan'));
@@ -886,7 +893,6 @@ describe('the composer: the session page’s own (board 43, plan A)', () => {
       model: 'claude-sonnet-5-5',
       permissionMode: 'plan',
     });
-    // Once the chat runs, Runs in is gone.
     expect(where()).toBe('/wiki/orbit/d/session-runtime?chat=S1chat');
     expect(document.querySelector('.wk-chat-run')).toBeNull();
   });
@@ -1168,7 +1174,7 @@ describe('@ sessions and # projects in the composer (docs/composer-references-de
     expect(row.querySelector('.composer-ref-sub')?.textContent).toBe('orbit-prod');
     expect(row.querySelector('.composer-ref-state')?.textContent).toBe('Failed');
     await key('Enter');
-    expect(field().value).toBe('compare with @Deploy main to staging ');
+    expect(field().value).toBe('compare with @\u00a0Deploy main to staging ');
     // Picking closes the menu: the chip just inserted is not a new search.
     await settle();
     expect(document.querySelector('.composer-ref-menu')).toBeNull();
@@ -1192,7 +1198,7 @@ describe('@ sessions and # projects in the composer (docs/composer-references-de
     await type('see @');
     await settle();
     await key('Enter');
-    expect(field().value).toBe('see @Deploy main to staging ');
+    expect(field().value).toBe('see @\u00a0Deploy main to staging ');
     const area = field();
     area.setSelectionRange(area.value.length, area.value.length);
     await key('Backspace');

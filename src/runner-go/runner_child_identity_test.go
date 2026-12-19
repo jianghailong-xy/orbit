@@ -96,8 +96,8 @@ func TestRunnerStartedShellsActAsTheMachineBesideASavedLogin(t *testing.T) {
 	// A `!` command runs in a shell turn built the same way; `orbit whoami` there says who it is and why.
 	t.Run("a ! shell", func(t *testing.T) {
 		user, runner, orbit := aRunnerWithASavedLogin(t)
-		out, exit := runShellTurn(context.Background(), t.TempDir(), orbit+" whoami --json",
-			func(string, map[string]interface{}) {}, "bang", nil, shellTurnTimeout, "")
+		out, exit, _ := runShellTurn(context.Background(), t.TempDir(), orbit+" whoami --json",
+			func(string, map[string]interface{}) {}, "bang", nil, shellTurnTimeout, "", false)
 		if exit != 0 {
 			t.Fatalf("orbit whoami exited %d:\n%s", exit, out)
 		}
