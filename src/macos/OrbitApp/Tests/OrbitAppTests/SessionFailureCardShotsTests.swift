@@ -25,7 +25,7 @@ final class SessionFailureCardShotsTests: XCTestCase {
         return URL(fileURLWithPath: NSTemporaryDirectory())
     }
 
-    private func console(error: String?, reason: [String: Any]?) throws -> ConsoleModel {
+    private func console(error: String?, reason: [String: Any]?, branch: String? = nil) throws -> ConsoleModel {
         let configuration = URLSessionConfiguration.ephemeral
         configuration.protocolClasses = [FailureCardURLProtocol.self]
         let baseURL = URL(string: "https://orbit.test")!
@@ -35,9 +35,12 @@ final class SessionFailureCardShotsTests: XCTestCase {
                                    session: URLSession(configuration: configuration))
         var payload: [String: Any] = ["id": "35GExampleSession01", "title": "Review the release", "status": "FAILED",
                                       "phase": "IDLE", "released": true, "lastTurnOutcome": "FAILED",
-                                      "workFinished": false]
+                                      "workFinished": false, "assignedRunnerId": "r1"]
         payload["error"] = error
         payload["failureReason"] = reason
+        if let branch {
+            payload["sourceRefusalDetail"] = ["ref": branch]
+        }
         let session = try JSONDecoder().decode(Session.self, from: JSONSerialization.data(withJSONObject: payload))
         console.adoptServerSnapshot(session)
         let runner = try JSONDecoder().decode(
@@ -125,7 +128,8 @@ final class SessionFailureCardShotsTests: XCTestCase {
             reason: ["class": "TASK_CHECK", "code": "CHECK_MISMATCH", "said": nil, "canRetry": true]))
         try frame("policy-gate", console: console(
             error: "DEPENDENCY_BASE_NOT_LANDED: missing",
-            reason: ["class": "POLICY_GATE", "code": "DEPENDENCY_BASE_NOT_LANDED", "said": nil, "canRetry": false]))
+            reason: ["class": "POLICY_GATE", "code": "DEPENDENCY_BASE_NOT_LANDED", "said": nil, "canRetry": false],
+            branch: "refs/heads/project/release"))
         try frame("no-class", console: console(
             error: "The engine exited unexpectedly.",
             reason: nil))
