@@ -875,8 +875,10 @@ export async function retryRecords(
  *
  * "Last" is by turn: message and shell turns are taken one at a time and in order, so a shell the owner
  * revived the session with after it is newer, and so is a message put back in the queue with a record of
- * its own. "The run ended under it": answered unrun, or — inside the very transaction that ends the run
- * and drains it, after the end is written — still out on its delivery.
+ * its own. "The run ended under it": answered unrun (`delivered_at` stamped by the inbox claim, or
+ * `outcome = 'FAILED'` recorded on the carrying turn when a pre-inbox startup check ended the run before
+ * `inbox.next`), or — inside the very transaction that ends the run and drains it, after the end is
+ * written — still out on its delivery.
  */
 async function lostDelivery(
   db: Pick<Prisma.TransactionClient, 'runEvent' | 'conversationTurn' | 'session'>,

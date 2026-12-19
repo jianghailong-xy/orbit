@@ -561,3 +561,16 @@ test('quotaRetryAt honors runner failure.until and Gemini API-key retryDelay for
   const delta = at!.getTime() - before;
   assert.ok(delta >= 39_000 && delta <= 105_000, `expected ~40s + jitter, got ${delta}ms`);
 });
+
+test('arms Antigravity abnormal exit before finishing the turn on the transient backoff ladder', async () => {
+  const before = Date.now();
+  const plan = await planFor(
+    { provider: 'antigravity', retryAttempts: 0 },
+    'Antigravity exited with code 2 before finishing the turn',
+  );
+  const delay = plan.retryAt!.getTime() - before;
+  assert.ok(
+    delay >= API_ERROR_RETRY_BACKOFF_MS[0] && delay <= API_ERROR_RETRY_BACKOFF_MS[0] * 1.3,
+    `expected first transient backoff step (+jitter), got ${delay}ms`,
+  );
+});

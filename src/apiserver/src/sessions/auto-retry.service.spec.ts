@@ -5,6 +5,7 @@ import { CONTINUE_MESSAGE, type PlanUsageSnapshot } from '@orbit/shared';
 import { encryptSecret } from '../providers/provider-crypto';
 import { QueueService } from '../queue/queue.service';
 import { AutoRetryService, RetryClaimLost } from './auto-retry.service';
+import { retryRecords } from './session-request';
 import type { SessionsService } from './sessions.service';
 import { AUTO_RETRY_TURN_KEY_PREFIX } from './watch-turn-key';
 import { turnStateOf, type TurnStateFacts } from './session-turn-state';
@@ -1467,4 +1468,35 @@ test('an account pool session with every member spent is re-armed for the EARLIE
   assert.deepEqual(resumed, [], 'every member would refuse the re-send');
   assert.deepEqual(rows[0].retryAt, new Date(sooner), 'the first member to reset, not the last');
   assert.equal(rows[0].retryAttempts, 0, 'a deferral is not a failed attempt');
+});
+
+test('retryRecords recovers a follow-up turn that failed at runner preflight before inbox delivery', async () => {
+  const turn1 = '11111111-1111-4111-8111-111111111111';
+  const turn2 = '22222222-2222-4222-8222-222222222222';
+  const seenWheres: Array<Record<string, unknown>> = [];
+  const db = {
+    runEvent: {
+      findMany: async (args: { where: { type?: string } }) =>
+        args.where.type === 'user'
+          ? [{ seq: 1, turnId: turn1, payload: { text: 'turn 1 question' } }]
+          : [],
+      findFirst: async () => null,
+    },
+    conversationTurn: {
+      findFirst: async (args: { where: Record<string, unknown> }) => {
+        seenWheres.push(args.where);
+        // First call is `taken` (OR includes outcome: 'FAILED'); second call is `after` (seq > taken.seq).
+        if (Array.isArray(args.where.OR)) {
+          return { id: turn2, seq: 2, kind: 'message', status: 'ANSWERED' };
+        }
+        return null;
+      },
+    },
+    session: {
+      findUnique: async () => ({ finishedAt: NOW }),
+    },
+  };
+  const records = await retryRecords(db as never, 'session-1');
+  assert.deepEqual(records.map((r) => r.turnId), [turn1, turn2]);
+  assert.deepEqual(seenWheres[0].OR, [{ deliveredAt: { not: null } }, { outcome: 'FAILED' }]);
 });
