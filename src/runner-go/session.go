@@ -370,7 +370,11 @@ type sessionMeta struct {
 	// to another of this machine's workspaces last ran, and so where its Claude conversation is
 	// (carryMovedClaudeConversation). Each run records its own WorkDir before its engine starts.
 	PreviousWorkDir string `json:"previousWorkDir,omitempty"`
-	Title           string `json:"title"`
+	// ArrivedWithHistory marks a session whose conversation had already run when this machine first
+	// recorded it: it was moved here from another runner, which is all a rebuild can learn of that
+	// (movedSessionNote).
+	ArrivedWithHistory bool   `json:"arrivedWithHistory,omitempty"`
+	Title              string `json:"title"`
 }
 
 func runtimeProvider(job *ClaimedSession) string {
@@ -542,7 +546,9 @@ func writeSessionMetaRecord(scratch string, job *ClaimedSession, execDir, layout
 	}
 	// The directory the session ran in before this one is kept until the session moves again.
 	var previousWorkDir string
+	arrived := existing == nil && job.Resume && job.MaxSeq > 0
 	if existing != nil {
+		arrived = existing.ArrivedWithHistory
 		previousWorkDir = existing.PreviousWorkDir
 		if existing.WorkDir != "" && existing.WorkDir != execDir {
 			previousWorkDir = existing.WorkDir
@@ -562,6 +568,7 @@ func writeSessionMetaRecord(scratch string, job *ClaimedSession, execDir, layout
 		CursorIdentity:       cursorIdentity,
 		WorkDir:              execDir,
 		PreviousWorkDir:      previousWorkDir,
+		ArrivedWithHistory:   arrived,
 		Title:                job.Title,
 	}
 	if b, err := json.Marshal(meta); err == nil {
