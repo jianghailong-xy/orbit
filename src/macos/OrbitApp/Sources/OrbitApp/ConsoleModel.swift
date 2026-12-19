@@ -233,6 +233,12 @@ final class ConsoleModel {
     private(set) var runnerAntigravity: RunnerAntigravityState?
     private(set) var runnerVersion: String?
     private(set) var sessionError: String?
+    /// Why this session's last turn failed, as the server classed it — adopted by name like
+    /// `sessionError` (contracts/session-state failureFields). Nil when the row carries none, and
+    /// from an older control plane, which reads as unclassified.
+    private(set) var sessionFailureReason: SessionFailureReason?
+    /// The end the row records, if anybody asked for one: such a failure is ended, not failed.
+    private(set) var sessionEndReason: String?
     /// The SOURCE refusal this session's row carries, adopted by name like `sessionError` — the
     /// three columns the "never started" card reads to say WHY a run that produced no transcript
     /// never began. Nil on a session that was not refused.
@@ -353,6 +359,107 @@ final class ConsoleModel {
             await refreshRunner()
             if ClaudeRegion.checkAnswered(checkedAt: runnerRegion?.checkedAt, askedAt: askedAt) { return }
         }
+    }
+
+    // MARK: - the failure card (docs/mocks/session-failure-cards)
+
+    /// Whether this console draws the failure card for the session's failed run: the run failed and
+    /// nobody asked for its end. With the server's class it is the ONE card for that failure (the
+    /// golden table's `oneCard`): the run-start card and the transcript's own error line or retry
+    /// card for the same failure give way. An older control plane sends no class, so a failure an
+    /// earlier card already reads out of the error's text (a never-started run, an engine repair, a
+    /// quota, an outage or a sign-in) keeps that card, and any other draws "This run failed".
+    var failureCardStands: Bool {
+        guard !isDraft, sessionStatus == .failed, (sessionEndReason ?? "").isEmpty else { return false }
+        if sessionFailureReason != nil { return true }
+        if runStart != nil || queuedDshRepair != nil || queuedAntigravityRepair != nil { return false }
+        return !EngineErrors.isUsageLimitErrorText(sessionError)
+            && !EngineErrors.isRetryableApiErrorText(sessionError)
+            && !EngineAuth.isAuthErrorText(sessionError)
+    }
+
+    /// Whether the agent had done anything since the last message, so the card offers Continue
+    /// rather than Try again (web `failureWorkRan`). A window with neither says the engine did.
+    var failureWorkRan: Bool {
+        for item in state.items.reversed() {
+            switch item {
+            case .toolCall, .thinking: return true
+            // An engine that reports its failure as its own reply has not answered with it.
+            case .assistant(let bubble) where bubble.text != sessionError: return true
+            case .user: return false
+            default: continue
+            }
+        }
+        return conversationStarted
+    }
+
+    /// The input `SessionFailureCopy.card` renders this failure from, on the view's clock — web's
+    /// `SessionFailureCard` facts: who and where its sentences name, and whether a retry is armed.
+    func failureCardInput(now: Date) -> SessionFailureCopy.CardInput {
+        let retryAt = armedRetryAt
+        let apiKey = !ProviderEngines.isEngine(outageProvider)
+        let label = apiKey ? ProviderEngines.configuredRow(outageProvider, configuredProviders)?.label : nil
+        var resets: String?
+        if SessionFailureCopy.knownClass(sessionFailureReason?.class) == .providerLimit,
+           let at = EngineErrors.parseQuotaResetAt(sessionError, now: now) ?? retryAt {
+            resets = Self.resetsWhen(at, now: now)
+        }
+        return SessionFailureCopy.CardInput(
+            reason: sessionFailureReason,
+            error: sessionError?.trimmingCharacters(in: .whitespacesAndNewlines),
+            provider: SessionFailureCopy.providerName(outageProvider, label: label),
+            engine: ProviderEngines.cliName(engine),
+            machine: runnerName,
+            // The default is the machine's own sign-in, so the machine is its name (web parity).
+            account: apiKey ? nil : runnerName,
+            retrying: retryAt.map { $0.timeIntervalSince(now) > 0
+                ? AutoRetryLogic.countdownText(seconds: $0.timeIntervalSince(now)) : "now" },
+            workRan: failureWorkRan,
+            limit: SessionFailureCopy.limitName(sessionError),
+            resets: resets,
+            apiKey: apiKey,
+            branch: sessionSourceRefusalDetail?.ref)
+    }
+
+    /// `at 6:20 PM` today, `on Wed, Aug 6, 1:00 PM` beyond it (web `resetsWhen`).
+    static func resetsWhen(_ at: Date, now: Date) -> String {
+        if Calendar.current.isDate(at, inSameDayAs: now) {
+            return "at \(Self.failureClock.string(from: at))"
+        }
+        return "on \(Self.failureDayAndClock.string(from: at))"
+    }
+
+    private static let failureClock: DateFormatter = {
+        let f = DateFormatter()
+        f.locale = Locale(identifier: "en_US_POSIX")
+        f.dateFormat = "h:mm a"
+        return f
+    }()
+
+    private static let failureDayAndClock: DateFormatter = {
+        let f = DateFormatter()
+        f.locale = Locale(identifier: "en_US_POSIX")
+        f.dateFormat = "EEE, MMM d, h:mm a"
+        return f
+    }()
+
+    /// The card's Continue: the platform's own sentence in the reader's name, through the same send
+    /// as anything typed (`AutoRetryLogic.continueMessage`).
+    func continueAfterFailure() async {
+        guard !sending, !retryInFlight else { return }
+        retryInFlight = true
+        defer { retryInFlight = false }
+        sendingAutoRetry = true
+        defer { sendingAutoRetry = false }
+        await send(overrideText: AutoRetryLogic.continueMessage, overrideAttachments: [])
+    }
+
+    /// The card's Edit message: the failed message back in the composer, where changing it and
+    /// sending it is the fix (web `restoreUndelivered`).
+    func editFailedMessage() {
+        let words = retryMessageText
+        guard !words.isEmpty else { return }
+        composerText = words
     }
 
     /// "Start it again" for a refused run: SR34's recovery, which is a NEW run on the task — a
@@ -3262,6 +3369,8 @@ final class ConsoleModel {
         if serverStatus != session.effectiveRunStatus { serverStatus = session.effectiveRunStatus }
         if serverReleased != session.released { serverReleased = session.released }
         if sessionError != session.error { sessionError = session.error }
+        if sessionFailureReason != session.failureReason { sessionFailureReason = session.failureReason }
+        if sessionEndReason != session.endReason { sessionEndReason = session.endReason }
         if !conversationStarted, CursorRuntime.conversationStarted(session) { conversationStarted = true }
         if sessionSourceState != session.sourceState { sessionSourceState = session.sourceState }
         if sessionSourceRefusalCode != session.sourceRefusalCode {
