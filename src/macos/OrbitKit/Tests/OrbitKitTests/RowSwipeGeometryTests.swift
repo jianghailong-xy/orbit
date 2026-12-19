@@ -116,4 +116,71 @@ final class RowSwipeGeometryTests: XCTestCase {
         XCTAssertEqual(open.offset(at: .leading), 150)
         XCTAssertEqual(open.offset(at: .trailing), -80)
     }
+
+    func testPanYieldsLeadingEdgeToNavigationBackSwipeOnPushedPages() {
+        // Rightward drag near the leading edge of a pushed page yields to the nav stack's back-swipe.
+        XCTAssertFalse(RowSwipeGeometry.shouldBeginPan(
+            velocityX: 400, velocityY: 20, leadingDistance: 5,
+            canPopNavigation: true, hasLeading: true, hasTrailing: true, isOpen: false))
+        XCTAssertFalse(RowSwipeGeometry.shouldBeginPan(
+            velocityX: 400, velocityY: 20, leadingDistance: RowSwipeGeometry.backSwipeEdgeWidth,
+            canPopNavigation: true, hasLeading: true, hasTrailing: true, isOpen: false))
+        // Past the reserved leading edge, a rightward drag still opens the row's leading actions.
+        XCTAssertTrue(RowSwipeGeometry.shouldBeginPan(
+            velocityX: 400, velocityY: 20, leadingDistance: RowSwipeGeometry.backSwipeEdgeWidth + 1,
+            canPopNavigation: true, hasLeading: true, hasTrailing: true, isOpen: false))
+        // A leftward drag (trailing actions) is never a back-swipe and still starts near the edge.
+        XCTAssertTrue(RowSwipeGeometry.shouldBeginPan(
+            velocityX: -400, velocityY: 20, leadingDistance: 20,
+            canPopNavigation: true, hasLeading: true, hasTrailing: true, isOpen: false))
+        // On a root page (cannot pop), the navigation edge reservation does not apply.
+        XCTAssertTrue(RowSwipeGeometry.shouldBeginPan(
+            velocityX: 400, velocityY: 20, leadingDistance: 20,
+            canPopNavigation: false, hasLeading: true, hasTrailing: true, isOpen: false))
+    }
+
+    func testPanRespectsDirectionActionAvailabilityAndOpenState() {
+        // Mostly vertical drags always stay with the list's scroll view.
+        XCTAssertFalse(RowSwipeGeometry.shouldBeginPan(
+            velocityX: 50, velocityY: 300, leadingDistance: 120,
+            canPopNavigation: false, hasLeading: true, hasTrailing: true, isOpen: false))
+        // A closed row with no actions on the dragged side declines so content-pop or scroll wins.
+        XCTAssertFalse(RowSwipeGeometry.shouldBeginPan(
+            velocityX: 400, velocityY: 0, leadingDistance: 120,
+            canPopNavigation: true, hasLeading: false, hasTrailing: true, isOpen: false))
+        XCTAssertFalse(RowSwipeGeometry.shouldBeginPan(
+            velocityX: -400, velocityY: 0, leadingDistance: 120,
+            canPopNavigation: true, hasLeading: true, hasTrailing: false, isOpen: false))
+        // An already-open row can always be dragged closed, even near the edge or on an empty side.
+        XCTAssertTrue(RowSwipeGeometry.shouldBeginPan(
+            velocityX: 400, velocityY: 0, leadingDistance: 10,
+            canPopNavigation: true, hasLeading: false, hasTrailing: true, isOpen: true))
+    }
+
+    func testSidewaysPanDefersToNavigationBackSwipeByIdentity() throws {
+        var dir = URL(fileURLWithPath: #filePath).deletingLastPathComponent()
+        var source: String?
+        for _ in 0..<12 {
+            let candidate = dir.appendingPathComponent("src/macos/OrbitApp/Sources/OrbitApp/Views/RowSwipeActions.swift")
+            if FileManager.default.fileExists(atPath: candidate.path) {
+                source = try String(contentsOf: candidate, encoding: .utf8)
+                break
+            }
+            dir.deleteLastPathComponent()
+        }
+        let text = try XCTUnwrap(source, "RowSwipeActions.swift not found above test file")
+        let code = text.split(separator: "\n", omittingEmptySubsequences: false)
+            .filter { !$0.trimmingCharacters(in: .whitespaces).hasPrefix("//") }
+            .joined(separator: "\n")
+        XCTAssertTrue(code.contains("shouldRequireFailureOf other: UIGestureRecognizer"),
+                      "SidewaysPan must defer to the enclosing nav controller's edge-pop recognizer")
+        XCTAssertTrue(code.contains("other === edgePop"),
+                      "SidewaysPan must match interactivePopGestureRecognizer by identity")
+        XCTAssertFalse(code.contains("other is UIScreenEdgePanGestureRecognizer"),
+                       "matching by type also captures iOS 26's interactiveContentPopGestureRecognizer and breaks mid-row leading swipes")
+        XCTAssertTrue(code.contains("RowSwipeGeometry.shouldBeginPan("),
+                      "SidewaysPan must delegate pan start gating to RowSwipeGeometry.shouldBeginPan")
+        XCTAssertTrue(code.contains("updateUIGestureRecognizer("),
+                      "SidewaysPan must sync hasLeading/hasTrailing/isOpen into its Coordinator on updates")
+    }
 }
