@@ -161,8 +161,12 @@ production (W9, 2026-12-15), and the image and supervisor answer one each:
    completes. A restored guest keeps the driver state it captured, so only a fresh capture carries the value; a
    rewrap of an older image cannot deliver it.
 3. **The qcow2 high-water mark.** Clusters written once and never trimmed stay allocated. With the burst suppressed
-   and retrim working, the emptyDir stays 15 GiB and the guard 14 GiB; the numbers the new budget is validated
-   against are the acceptance runs' peak overlay and minimum headroom on the fixed image.
+   and retrim working, the emptyDir stays 15 GiB and the guard 14 GiB. Measured on .3 on the image built from these
+   changes (2026-12-19), at production's 2 CPU request: an hour idle after restore peaked at 1.48 GiB, and three
+   seeded runs (runner-go's tree as the seed, `go mod download`, then the 129 root runner-go tests in one `go test`)
+   peaked at 4.67, 4.74 and 4.71 GiB, at least 9.26 GiB under the guard. A delete's own TRIM reaches the overlay
+   within seconds (4.74 → 4.39 GiB as `go test` exited and removed its files), so the overlay follows what the guest
+   keeps, and after ordinary work a full retrim has little left to return.
 
 **Shared identity.** Every clone shares the machine SID and the hostname `ORBIT-WIN`. This is acceptable for
 non-domain-joined ephemeral machines. The guest clock wakes at capture time, so PID 1 sets UTC through the agent right after every restore.

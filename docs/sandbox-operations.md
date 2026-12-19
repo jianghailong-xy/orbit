@@ -616,15 +616,19 @@ The Pod's supervisor (`orbit-win-init`) ends the machine and the row goes `LOST`
   defragmented `C:` for five minutes and put ~11 GiB into the overlay. Each moved cluster is new overlay space, and
   the old ones never came back because the guest's bulk retrim failed with the Windows defragsvc regression against
   virtio's default discard granularity (guest error 40004 / Defrag event 264). NTFS makes the moves for defragsvc,
-  so no process is charged for the writes. The fix is in the image and supervisor from 2026-12-16: `ScheduledDefrag`
-  and the other burst writers are off at bake and the virtio-blk device reports `discard_granularity=64K`, so
-  `Optimize-Volume -ReTrim` completes and the overlay can shrink. On the fixed image a guest that still grows into
-  the guard is a regression: capture its overlay series and its Defrag events (258 = a pass ran) and report it.
+  so no process is charged for the writes. The fix is in the image and supervisor source from 2026-12-16 and in the
+  `win11-dev` image built from it on 2026-12-19: `ScheduledDefrag` and the other burst writers are off at bake and
+  the virtio-blk device reports `discard_granularity=64K`, so `Optimize-Volume -ReTrim` completes and the overlay
+  can shrink. On that image the 129 root runner-go tests peak at about 4.7 GiB of overlay. A guest on it that still
+  grows into the guard is a regression: capture its overlay series and its Defrag events (258 = a pass ran) and
+  report it.
 - `AGENT_OFFLINE`: three consecutive 5 s heartbeats went unanswered. A guest under extreme CPU pressure can stop
   answering; so can a guest that hangs. Restarting Windows from inside the guest ends in that shape too. The agent
   stops with Windows, and the supervisor ends the sandbox before Windows is back: on the production image,
   `shutdown /r /t 5` gave `AGENT_OFFLINE` 28 s later (2026-12-16). So **restarting Windows inside a sandbox ends the
-  sandbox: use `orbit sandbox reset <id>`, which is the supported way to a clean machine.**
+  sandbox: use `orbit sandbox reset <id>`, which is the supported way to a clean machine.** The `AGENT_OFFLINE` seen
+  during a seed on the first image (2026-12-15) did not recur in four seeded runs on the 2026-12-19 image at the same
+  2 CPU request; its cause was not found.
 - `BOOT_TIMEOUT`, `RESTORE_FAILED`, `GUEST_PANIC`, `QEMU_EXIT`, `HELPER_EXIT`, `RESET_FAILED`,
   `GUEST_CHECK_FAILED`, `IMAGE_EXPIRED`, `NETWORK_UNCONFINED`: read the message; for a recurring one, the node's
   KVM, the image's machine/CPU pins and the canary's log are the first places to look.
