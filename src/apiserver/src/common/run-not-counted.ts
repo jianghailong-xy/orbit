@@ -1,8 +1,9 @@
 import { Prisma } from '@prisma/client';
 import {
-  HARNESS_FAILURE_CODES,
-  isHarnessFailureCode,
   MODEL_AT_CAPACITY_ERROR_MARKER,
+  NOT_COUNTED_FAILURE_CODES,
+  type NotCountedFailureClass,
+  notCountedFailureClass,
   parseRunFailureKind,
   RunFailureKind,
   USAGE_LIMIT_ERROR_MARKERS,
@@ -24,11 +25,13 @@ import { releaseWasFailureSql } from './session-release';
  * - with neither, account health acted on it (session.account_health_effect): the breaker struck or blocked the
  *   account, or the run was a refused trial. An unclassified admission failure counts again once health no longer
  *   acts on it, because then the evidence points at the task;
- * - with none of those, the code the failure was recorded with is one of Orbit's HARNESS codes (`failure_code`,
- *   HARNESS_FAILURE_CODES in @orbit/shared): Orbit, its runner or the engine process broke, which says nothing of the
- *   task or its model (owner decision, 2026-12-17). Read off the code alone, never off the error's words. What keeps
- *   such a task from being started forever is its own brake, three in a row (tasks/harness-fault-hold.ts).
- * A kind health has no word for (REQUEST_REFUSED) and an ordinary failure count.
+ * - with none of those, the code the failure was recorded with (`failure_code`, NOT_COUNTED_FAILURE_CODES in
+ *   @orbit/shared) is classed HARNESS (Orbit, its runner or the engine process broke; owner decision, 2026-12-17),
+ *   SETUP (the machine or workspace cannot run it: an engine not installed, a runner too old, a source it cannot
+ *   reach) or POLICY_GATE (a project rule refused the start). None of those says anything of the task or its model.
+ *   Read off the code alone, never off the error's words. What keeps such a task from being started forever is its
+ *   own brake, three in a row (tasks/harness-fault-hold.ts).
+ * A kind health has no word for (REQUEST_REFUSED), a failed task check (CHECK_MISMATCH) and an ordinary failure count.
  */
 export function runNotCounted(run: {
   failureKind: string | null;
@@ -46,9 +49,16 @@ export function runNotCounted(run: {
     if (LEGACY_CAPACITY.some((marker) => error.includes(marker))) return 'capacity';
   }
   if (run.accountHealthEffect) return kind ? 'account' : 'admission';
-  if (isHarnessFailureCode(run.failureCode)) return 'harness';
+  const byCode = notCountedFailureClass(run.failureCode);
+  if (byCode) return CODE_CLASS_NOT_COUNTED[byCode];
   return null;
 }
+
+const CODE_CLASS_NOT_COUNTED: Record<NotCountedFailureClass, ModelRoutingNotCounted> = {
+  HARNESS: 'harness',
+  SETUP: 'setup',
+  POLICY_GATE: 'policy-gate',
+};
 
 const KIND_NOT_COUNTED: Partial<Record<RunFailureKind, ModelRoutingNotCounted>> = {
   [RunFailureKind.USAGE_LIMIT]: 'usage-limit',
@@ -79,8 +89,8 @@ export function countedFilter(): Prisma.SessionWhereInput {
   return {
     AND: [
       { accountHealthEffect: null },
-      // Not one of Orbit's HARNESS codes. A run with no code is kept: `notIn` alone is not true of a NULL.
-      { OR: [{ failureCode: null }, { failureCode: { notIn: [...HARNESS_FAILURE_CODES] } }] },
+      // Not a HARNESS, SETUP or POLICY_GATE code. A run with no code is kept: `notIn` alone is not true of a NULL.
+      { OR: [{ failureCode: null }, { failureCode: { notIn: [...NOT_COUNTED_FAILURE_CODES] } }] },
       {
         OR: [
           { AND: [{ NOT: { failureKind: null } }, { failureKind: { notIn: [...NOT_COUNTED_KINDS] } }] },
@@ -100,14 +110,14 @@ export function countedFilter(): Prisma.SessionWhereInput {
 export function notCountedSql(alias: string): Prisma.Sql {
   const s = Prisma.raw(alias);
   const unmarked = NOT_COUNTED_KINDS.filter((kind) => !(MARKED_KINDS as readonly RunFailureKind[]).includes(kind));
-  return Prisma.sql`(${releaseWasFailureSql(alias)} AND (${failureKindIsSql(alias, MARKED_KINDS)} OR (${s}.failure_kind IS NOT NULL AND ${s}.failure_kind IN (${Prisma.join(unmarked)})) OR ${s}.account_health_effect IS NOT NULL OR ${harnessFailureSql(alias)}))`;
+  return Prisma.sql`(${releaseWasFailureSql(alias)} AND (${failureKindIsSql(alias, MARKED_KINDS)} OR (${s}.failure_kind IS NOT NULL AND ${s}.failure_kind IN (${Prisma.join(unmarked)})) OR ${s}.account_health_effect IS NOT NULL OR ${notCountedCodeSql(alias)}))`;
 }
 
 /**
- * Raw SQL over the session row aliased `alias` (a constant, never input): its failure was recorded with one of Orbit's
- * HARNESS codes (isHarnessFailureCode). Never NULL, so a NOT of it keeps the runs with no code.
+ * Raw SQL over the session row aliased `alias` (a constant, never input): its failure was recorded with a HARNESS,
+ * SETUP or POLICY_GATE code (notCountedFailureClass). Never NULL, so a NOT of it keeps the runs with no code.
  */
-export function harnessFailureSql(alias: string): Prisma.Sql {
+export function notCountedCodeSql(alias: string): Prisma.Sql {
   const s = Prisma.raw(alias);
-  return Prisma.sql`(${s}.failure_code IS NOT NULL AND ${s}.failure_code IN (${Prisma.join([...HARNESS_FAILURE_CODES])}))`;
+  return Prisma.sql`(${s}.failure_code IS NOT NULL AND ${s}.failure_code IN (${Prisma.join([...NOT_COUNTED_FAILURE_CODES])}))`;
 }

@@ -62,9 +62,9 @@ export interface TaskFirstPassRow {
  * The done tasks whose first counted run started at or after `since`, by that run's provider × engine × model, and
  * how many passed first time: the report's rule — one run, not FAILED, no FAIL verdict and no send-back in its
  * window — with every run the router does not count (notCountedSql: a usage limit, a model at capacity, the account,
- * the connection, an admission failure account health acted on) left out entirely, so such a run neither takes the
- * task nor makes it a second run. It is the set the adaptive tiers' evidence leaves out
- * (docs/model-tier-adaptive-design.md §3.1). Reads only; routing never calls it.
+ * the connection, an admission failure account health acted on, a HARNESS, SETUP or POLICY_GATE failure code) left
+ * out entirely, so such a run neither takes the task nor makes it a second run. It is the set the adaptive tiers'
+ * evidence leaves out (docs/model-tier-adaptive-design.md §3.1). Reads only; routing never calls it.
  */
 export async function taskFirstPassByModel(
   db: Prisma.TransactionClient,

@@ -1,21 +1,24 @@
 import { Logger } from '@nestjs/common';
 import { CreatorType, Prisma } from '@prisma/client';
 
-import { harnessFailureSql } from '../common/run-not-counted';
+import { notCountedCodeSql } from '../common/run-not-counted';
 import { releaseWasFailureSql } from '../common/session-release';
 import { loggedRetry, withTransactionRetry } from '../common/transaction-retry';
 import type { PrismaService } from '../prisma/prisma.service';
 
 /**
- * The brake on a task whose runs keep failing on Orbit's own faults (owner decision, 2026-12-17: "hold after 3 in a
- * row").
+ * The brake on a task whose runs keep failing for reasons that are not the task's (owner decision, 2026-12-17: "hold
+ * after 3 in a row").
  *
- * A failed run recorded with a HARNESS code is not counted against its task (common/run-not-counted.ts), so the
- * failure budget never stops it and its backoff never slows it: without a brake of its own the auto-run sweep would
- * start such a task again every minute for as long as the fault lasts. This is that brake. A task whose newest
- * HARNESS_FAULTS_IN_A_ROW runs of its work each ended on a HARNESS code is held: the retry policy does not start it
- * again (TasksService.autoRunHoldOff), its read says why (`autoRunSkipped`, ORBIT_FAULTS_HELD), and its owner is told
- * once (recordHarnessFaultHold). A run that ends any other way, started by hand, breaks the row and lifts the hold.
+ * A failed run recorded with a HARNESS, SETUP or POLICY_GATE code is not counted against its task
+ * (common/run-not-counted.ts), so the failure budget never stops it and its backoff never slows it: without a brake of
+ * its own the auto-run sweep would start such a task again every minute for as long as Orbit is broken, the machine
+ * cannot run it, or the project rule refuses it. This is that brake, one for all three classes: each needs a person
+ * (or Orbit) to fix something outside the task, and a mixed row (a fault, then a missing engine) is no closer to
+ * running. A task whose newest HARNESS_FAULTS_IN_A_ROW runs of its work each ended on such a code is held: the retry
+ * policy does not start it again (TasksService.autoRunHoldOff), its read says why (`autoRunSkipped`,
+ * ORBIT_FAULTS_HELD), and its owner is told once (recordHarnessFaultHold). A run that ends any other way, started by
+ * hand, breaks the row and lifts the hold.
  */
 export const HARNESS_FAULTS_IN_A_ROW = 3;
 
@@ -33,7 +36,7 @@ type Reader = Pick<Prisma.TransactionClient, '$queryRaw'>;
 
 /**
  * Of `taskIds`, the tasks held: the newest HARNESS_FAULTS_IN_A_ROW runs of the task's work were each released by a
- * failure recorded with a HARNESS code. A run still held, or one that ended any other way, is not a fault, so a task
+ * failure recorded with a HARNESS, SETUP or POLICY_GATE code (notCountedCodeSql). A run still held, or one that ended any other way, is not a fault, so a task
  * with one among its newest runs is not held.
  */
 export async function harnessFaultHolds(db: Reader, taskIds: readonly string[]): Promise<Map<string, HarnessFaultHold>> {
@@ -44,7 +47,7 @@ export async function harnessFaultHolds(db: Reader, taskIds: readonly string[]):
            (array_agg(r.error ORDER BY r.n))[1] AS "lastError"
       FROM (
         SELECT s.task_id, s.created_at, s.error,
-               (${releaseWasFailureSql('s')} AND ${harnessFailureSql('s')}) AS fault,
+               (${releaseWasFailureSql('s')} AND ${notCountedCodeSql('s')}) AS fault,
                row_number() OVER (PARTITION BY s.task_id ORDER BY s.created_at DESC, s.id DESC) AS n
           FROM session s
          WHERE s.task_id IN (${Prisma.join(taskIds.map((id) => Prisma.sql`${id}::uuid`))})
@@ -97,12 +100,13 @@ export async function recordHarnessFaultHold(prisma: PrismaService, taskId: stri
         authorId: task.assigneeId ?? task.creatorId,
         body:
           `<!-- orbit:${HARNESS_FAULTS_HELD_SIGNAL_CODE} -->\n` +
-          `**Held after ${HARNESS_FAULTS_IN_A_ROW} Orbit faults in a row (recorded by Orbit)**\n\n` +
-          `The last ${HARNESS_FAULTS_IN_A_ROW} runs of this task each stopped on a fault of Orbit's own (Orbit, its runner or ` +
-          `the engine process), not on the task's work. Those runs are not counted against the task or its model, and ` +
-          `Orbit does not start the task again by itself.\n\n` +
-          `The last fault:\n${hold.lastError || 'no reason recorded'}\n\n` +
-          `Start the task by hand (Run Now / task_start) once the fault is fixed.\n\n` +
+          `**Held after ${HARNESS_FAULTS_IN_A_ROW} failures in a row that were not the task's (recorded by Orbit)**\n\n` +
+          `The last ${HARNESS_FAULTS_IN_A_ROW} runs of this task each stopped before its work could be judged: on a fault ` +
+          `of Orbit's own (Orbit, its runner or the engine process), on a machine or workspace that cannot run it, or on ` +
+          `a project rule that refused the start. Those runs are not counted against the task or its model, and Orbit ` +
+          `does not start the task again by itself.\n\n` +
+          `The last failure:\n${hold.lastError || 'no reason recorded'}\n\n` +
+          `Start the task by hand (Run Now / task_start) once that is fixed.\n\n` +
           `Signal source: ${HARNESS_FAULTS_HELD_SIGNAL_CODE}`,
       },
     });

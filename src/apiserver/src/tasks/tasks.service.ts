@@ -1642,9 +1642,10 @@ const AUTO_RUN_SKIPPED_REQUIRED_ACTION = {
     `find out why its runs fail, then start it by hand (Run Now / task_start): they have failed ` +
     `${MAX_AUTO_RUN_FAILURES} times, and the sweep does not retry it again`,
   ORBIT_FAULTS_HELD:
-    `start the task by hand (Run Now / task_start) once the fault is fixed: its last ${HARNESS_FAULTS_IN_A_ROW} runs ` +
-    "each stopped on a fault of Orbit's own, its runner's or the engine process's. Those runs do not count toward " +
-    'the retry limit or against its model, so the sweep holds the task instead of starting it again',
+    `start the task by hand (Run Now / task_start) once the cause is fixed: its last ${HARNESS_FAULTS_IN_A_ROW} runs ` +
+    "each stopped on a fault of Orbit's own, its runner's or the engine process's, on a machine or workspace that " +
+    'cannot run it, or on a project rule that refused the start. Those runs do not count toward the retry limit or ' +
+    'against its model, so the sweep holds the task instead of starting it again',
   QUOTA_EXHAUSTED:
     'nothing: the provider quota resets at retryAt, and the sweep retries the task then. Runs the ' +
     'quota killed do not count toward the retry limit',
@@ -12336,7 +12337,8 @@ export class TasksService implements OnModuleInit, OnModuleDestroy {
     if (moments.length === 0) return;
     const decisions = await this.autoRunRetryDecisions(moments);
     for (const moment of moments) {
-      // Held for Orbit's own faults: said on the task and to its owner, once (harness-fault-hold.ts).
+      // Held for failures that are not the task's (Orbit's, the machine's, a project rule's): said on the task and to
+      // its owner, once (harness-fault-hold.ts).
       if (decisions.get(moment.id)?.code === 'ORBIT_FAULTS_HELD') await this.tellHarnessFaultHold(moment.id);
       if (decisions.get(moment.id)?.code !== 'RETRY') continue;
       if (!(await this.rearmAutoRunMoment(moment.id, moment.dispatchEpoch))) continue;
@@ -12348,7 +12350,8 @@ export class TasksService implements OnModuleInit, OnModuleDestroy {
   }
 
   /**
-   * A task the retry policy holds for Orbit's own faults (ORBIT_FAULTS_HELD) is recorded on its timeline and its owner
+   * A task the retry policy holds for failures that are not its own (ORBIT_FAULTS_HELD: HARNESS, SETUP or POLICY_GATE
+   * codes) is recorded on its timeline and its owner
    * alerted, once for each row of faults (recordHarnessFaultHold): the sweep reads a held task every minute, and the
    * comment is what says the alert was already sent. The push follows the commit and is best effort, as every alert
    * is; a failure here is logged and the hold stands.
@@ -12357,11 +12360,12 @@ export class TasksService implements OnModuleInit, OnModuleDestroy {
     try {
       const alert = await recordHarnessFaultHold(this.prisma, taskId);
       if (!alert) return;
-      this.logger.warn(`auto-run task ${taskId} held: its last ${HARNESS_FAULTS_IN_A_ROW} runs each stopped on a fault of Orbit's own`);
+      this.logger.warn(`auto-run task ${taskId} held: its last ${HARNESS_FAULTS_IN_A_ROW} runs each failed for a reason not its own`);
       this.publishKnownTaskRows(alert.ownerId, [taskId]);
       await this.push?.notifyOwner(alert.ownerId, {
-        title: `Task held after ${HARNESS_FAULTS_IN_A_ROW} Orbit faults`,
-        message: `"${alert.title}" stopped on a fault of Orbit's own ${HARNESS_FAULTS_IN_A_ROW} times in a row. `
+        title: `Task held after ${HARNESS_FAULTS_IN_A_ROW} failures that were not its own`,
+        message: `"${alert.title}" stopped ${HARNESS_FAULTS_IN_A_ROW} times in a row before its work could be judged `
+          + "(a fault of Orbit's own, a machine or workspace that cannot run it, or a project rule). "
           + 'Orbit will not start it again by itself.',
         priority: 'normal',
         url: orbitUrl({ taskId }),
@@ -13867,7 +13871,7 @@ export class TasksService implements OnModuleInit, OnModuleDestroy {
     quotaBlindTaskIds: ReadonlySet<string>,
     { countUnrequestedEnds = false, orbitFaults }: {
       countUnrequestedEnds?: boolean;
-      /** Filled with the tasks held for Orbit's own faults (harness-fault-hold.ts), for a caller that names the hold. */
+      /** Filled with the tasks held for failures not their own (harness-fault-hold.ts), for a caller that names the hold. */
       orbitFaults?: Map<string, HarnessFaultHold>;
     } = {},
   ): Promise<Map<string, Date | null>> {
@@ -13876,8 +13880,9 @@ export class TasksService implements OnModuleInit, OnModuleDestroy {
     const now = this.now().getTime();
     for (let offset = 0; offset < uniqueIds.length; offset += TASK_ID_QUERY_CHUNK) {
       const ids = uniqueIds.slice(offset, offset + TASK_ID_QUERY_CHUNK);
-      // Orbit's own faults are not counted below, so they have a brake of their own: three in a row hold the task
-      // (harness-fault-hold.ts), with no end to wait for, as the failure limit holds it.
+      // Orbit's own faults, a machine that cannot run the task and a project rule's refusal are not counted below, so
+      // they have a brake of their own: three in a row hold the task (harness-fault-hold.ts), with no end to wait for,
+      // as the failure limit holds it.
       for (const [taskId, fault] of await harnessFaultHolds(this.prisma, ids)) {
         held.set(taskId, null);
         orbitFaults?.set(taskId, fault);
@@ -13888,8 +13893,9 @@ export class TasksService implements OnModuleInit, OnModuleDestroy {
           taskId: { in: ids },
           // Released by a failure (common/session-release.ts) that counts against the task: the one definition tier
           // escalation reads too (common/run-not-counted.ts, routing-account-health-design §7.4). A spent quota, a model
-          // at capacity, an account's refusal, a failure account health acted on or a fault of Orbit's own (a HARNESS
-          // failure code) is not the task's. A run that failed with no kind and no error text is an ordinary failure and
+          // at capacity, an account's refusal, a failure account health acted on, or a failure code classed HARNESS (a
+          // fault of Orbit's own), SETUP (the machine or workspace cannot run it) or POLICY_GATE (a project rule refused
+          // the start) is not the task's. A run that failed with no kind and no error text is an ordinary failure and
           // counts (countedFilter keeps those NULLs).
           AND: [releaseWasFailureFilter(), countedFilter()],
         },

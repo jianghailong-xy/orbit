@@ -505,6 +505,27 @@ test("a failure of Orbit's own (a HARNESS failure code) does not spend the budge
   assert.deepEqual(executed, ['task-faults']);
 });
 
+test('a SETUP failure or a POLICY_GATE refusal does not spend the budget either; a failed task check does', async () => {
+  const setup = { error: 'claude is not installed on this machine', failureKind: null, failureCode: 'ENGINE_NOT_INSTALLED' };
+  const refused = {
+    error: 'DEPENDENCY_BASE_NOT_LANDED: the prerequisite has not landed', failureKind: null, failureCode: 'DEPENDENCY_BASE_NOT_LANDED',
+  };
+  const { service, executed } = makeService(
+    [],
+    [
+      { taskId: 'task-setup', errors: Array.from({ length: MAX_AUTO_RUN_FAILURES + 1 }, () => setup), lastFailedAt: agoMs(30_000) },
+      { taskId: 'task-refused', errors: Array.from({ length: MAX_AUTO_RUN_FAILURES + 1 }, () => refused), lastFailedAt: agoMs(30_000) },
+      {
+        taskId: 'task-check',
+        errors: [{ error: 'acceptance command exited 1; expected 0', failureKind: null, failureCode: 'CHECK_MISMATCH' }],
+        lastFailedAt: agoMs(30_000),
+      },
+    ],
+  );
+  await sweep(service);
+  assert.deepEqual([...executed].sort(), ['task-refused', 'task-setup']);
+});
+
 // The hole these four close: planUsageBlockedUntil declines to block without a reported
 // `resetsAt` on the grounds that "the caller's normal failure backoff" will handle it, while
 // that backoff exempts usage-limit failures on the grounds that the gate will. Between the two,

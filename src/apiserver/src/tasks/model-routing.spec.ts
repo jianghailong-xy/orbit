@@ -401,6 +401,23 @@ test('a fault of Orbit\'s own keeps the tier and the failure chain behind it; a 
   assert.equal(route(value).level, 'L');
 });
 
+test('a SETUP failure and a POLICY_GATE refusal keep the tier, each with its own line; a failed check raises it', () => {
+  const value = input();
+  value.task.modelHint = 'M';
+  value.history = [
+    { ordinal: 2, status: 'FAILED', outcome: 'FAILED', notCounted: 'policy-gate', level: 'M' },
+    { ordinal: 1, status: 'FAILED', outcome: 'FAILED', notCounted: 'setup', level: 'M' },
+  ];
+  const kept = route(value);
+  assert.equal(kept.level, 'M');
+  assert.deepEqual(kept.reasons.filter((reason) => /not counted/.test(reason)), [
+    'Run 2 was refused by a project rule before it started — not counted',
+    'Run 1 could not run on its machine or workspace — not counted',
+  ]);
+  value.history = [{ ordinal: 3, status: 'FAILED', outcome: 'FAILED', level: 'M' }, ...value.history];
+  assert.equal(route(value).level, 'L');
+});
+
 test('a Codex run that found the model at capacity keeps the tier; a genuine failure still raises it', () => {
   const value = codexInput();
   const prior: ModelRoutingRun = {

@@ -1,11 +1,17 @@
 import assert from 'node:assert/strict';
 import { test } from 'node:test';
 import { Prisma } from '@prisma/client';
-import { HARNESS_FAILURE_CODES, RunFailureKind, USAGE_LIMIT_ERROR_MARKERS } from '@orbit/shared';
+import {
+  HARNESS_FAILURE_CODES,
+  NOT_COUNTED_FAILURE_CODES,
+  notCountedFailureClass,
+  RunFailureKind,
+  USAGE_LIMIT_ERROR_MARKERS,
+} from '@orbit/shared';
 import { failureKindIs, failureKindIsNot, failureKindIsSql } from '../common/run-failure-kind-filter';
 import { CLEARED_RUN_FAILURE, runFailureColumns } from './run-failure-columns';
 import { movableFailure } from './subagent-run';
-import { countedFilter, harnessFailureSql, NOT_COUNTED_KINDS, notCountedSql, runNotCounted } from '../common/run-not-counted';
+import { countedFilter, NOT_COUNTED_KINDS, notCountedCodeSql, notCountedSql, runNotCounted } from '../common/run-not-counted';
 
 /**
  * The server's readers of a failure's kind (docs/routing-account-health-design.md §5.4): the columns a run's end
@@ -122,14 +128,21 @@ test('notCountedSql is runNotCounted for a failed run: every exempt kind, the le
 });
 
 /**
- * A fault of Orbit's own is not counted, in each of the three forms the one definition has (owner decision,
- * 2026-12-17): read off the recorded code alone, with a failed task check and an unclassified failure still counted.
+ * A fault of Orbit's own, a machine or workspace that cannot run the task and a project rule's refusal are not counted,
+ * in each of the three forms the one definition has (owner decision, 2026-12-17, extended to SETUP and POLICY_GATE):
+ * read off the recorded code alone, with a failed task check and an unclassified failure still counted.
  */
-test('a HARNESS code is not counted in runNotCounted, countedFilter and notCountedSql; a failed check still is', () => {
+test('a HARNESS, SETUP or POLICY_GATE code is not counted in runNotCounted, countedFilter and notCountedSql; a failed '
+  + 'check still is', () => {
   const run = (failureCode: string | null, over: { failureKind?: string; accountHealthEffect?: string } = {}) =>
     runNotCounted({ failureKind: null, error: 'Error: something broke', accountHealthEffect: null, failureCode, ...over });
   for (const code of HARNESS_FAILURE_CODES) assert.equal(run(code), 'harness', code);
-  for (const code of ['CHECK_MISMATCH', 'ENGINE_NOT_INSTALLED', 'UNCLASSIFIED', 'A_NEWER_CODE', null]) {
+  for (const code of ['ENGINE_NOT_INSTALLED', 'RUNNER_TOO_OLD', 'WORK_DIR_UNUSABLE', 'CHECK_TOOL_MISSING', 'SOURCE_AUTHORITY_UNREACHABLE']) {
+    assert.equal(run(code), 'setup', code);
+  }
+  for (const code of ['DEPENDENCY_BASE_NOT_LANDED', 'FORK_IN_BOUND_PROJECT']) assert.equal(run(code), 'policy-gate', code);
+  for (const code of NOT_COUNTED_FAILURE_CODES) assert.notEqual(run(code), null, code);
+  for (const code of ['CHECK_MISMATCH', 'UNCLASSIFIED', 'A_NEWER_CODE', null]) {
     assert.equal(run(code), null, `${code} counts`);
   }
   // A reason the run already had keeps its name, so what is replaced on another account still is.
@@ -138,14 +151,15 @@ test('a HARNESS code is not counted in runNotCounted, countedFilter and notCount
 
   // The Prisma form keeps a run with no code: `notIn` alone is not true of a NULL.
   const byCode = (countedFilter().AND as Prisma.SessionWhereInput[])[1];
-  assert.deepEqual(byCode, { OR: [{ failureCode: null }, { failureCode: { notIn: [...HARNESS_FAILURE_CODES] } }] });
+  assert.deepEqual(byCode, { OR: [{ failureCode: null }, { failureCode: { notIn: [...NOT_COUNTED_FAILURE_CODES] } }] });
 
   // The SQL form: the same codes, guarded so that it is never NULL for a run with no code.
-  const sql = harnessFailureSql('s');
+  const sql = notCountedCodeSql('s');
   assert.match(sql.sql, /^\(s\.failure_code IS NOT NULL AND s\.failure_code IN \([?,]+\)\)$/);
-  assert.deepEqual(sql.values, [...HARNESS_FAILURE_CODES]);
+  assert.deepEqual(sql.values, [...NOT_COUNTED_FAILURE_CODES]);
   const whole = notCountedSql('s');
   assert.ok(whole.sql.endsWith(` OR ${sql.sql}))`), 'notCountedSql excuses exactly those codes');
-  assert.deepEqual(whole.values.slice(-HARNESS_FAILURE_CODES.length), [...HARNESS_FAILURE_CODES]);
+  assert.deepEqual(whole.values.slice(-NOT_COUNTED_FAILURE_CODES.length), [...NOT_COUNTED_FAILURE_CODES]);
+  for (const code of NOT_COUNTED_FAILURE_CODES) assert.notEqual(notCountedFailureClass(code), null, code);
   assert.ok(!whole.values.includes('CHECK_MISMATCH'));
 });
