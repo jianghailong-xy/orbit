@@ -104,6 +104,11 @@ func TestCodexStartupSession(t *testing.T) {
 	if codexConnectionInitTimeout != 5*time.Minute {
 		t.Fatalf("production handshake deadline = %s", codexConnectionInitTimeout)
 	}
+	// On Windows the runner asks Codex once whether its sandbox starts (`codex sandbox ...`), and the fake records that
+	// process beside the app-servers counted here.
+	sandboxStarts := codexUnelevatedSandboxStarts
+	codexUnelevatedSandboxStarts = func() bool { return false }
+	t.Cleanup(func() { codexUnelevatedSandboxStarts = sandboxStarts })
 	for _, tc := range []struct {
 		name, fault, status string
 		attempts            int
