@@ -462,6 +462,14 @@ final class ConsoleModel {
         composerText = words
     }
 
+    /// The POLICY_GATE card's prerequisite: the task whose work the line this run starts from
+    /// lacks — the task's own first prerequisite (web `prerequisiteId`). Nil when the run names no
+    /// task or the task names none.
+    func failurePrerequisiteID() async -> String? {
+        guard let taskID else { return nil }
+        return try? await api.task(taskID).dependsOn?.first?.dependsOnTask?.id
+    }
+
     /// "Start it again" for a refused run: SR34's recovery, which is a NEW run on the task — a
     /// refused session never re-resolves. The same door the task page's Run press uses, with this
     /// press's own trigger id (the server's idempotency name for one ask).
@@ -3371,6 +3379,9 @@ final class ConsoleModel {
         if sessionError != session.error { sessionError = session.error }
         if sessionFailureReason != session.failureReason { sessionFailureReason = session.failureReason }
         if sessionEndReason != session.endReason { sessionEndReason = session.endReason }
+        // A row that names no task says nothing (a session's task never changes over its life),
+        // so a payload that leaves it out is not taken as its end.
+        if let task = session.taskId, taskID != task { taskID = task }
         if !conversationStarted, CursorRuntime.conversationStarted(session) { conversationStarted = true }
         if sessionSourceState != session.sourceState { sessionSourceState = session.sourceState }
         if sessionSourceRefusalCode != session.sourceRefusalCode {

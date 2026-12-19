@@ -191,7 +191,15 @@ struct SessionFailureCardView: View {
         case .editMessage:
             guard !console.retryMessageText.isEmpty else { return nil }
             return { console.editFailedMessage() }
-        case .viewCheckOutput, .openThePrerequisite, .autoRetry, .showDetails:
+        case .openThePrerequisite:
+            guard console.taskID != nil else { return nil }
+            return {
+                Task {
+                    guard let id = await console.failurePrerequisiteID() else { return }
+                    app.route(to: .task(id))
+                }
+            }
+        case .viewCheckOutput, .autoRetry, .showDetails:
             return nil
         }
     }

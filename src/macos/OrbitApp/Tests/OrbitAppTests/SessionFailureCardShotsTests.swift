@@ -25,7 +25,8 @@ final class SessionFailureCardShotsTests: XCTestCase {
         return URL(fileURLWithPath: NSTemporaryDirectory())
     }
 
-    private func console(error: String?, reason: [String: Any]?, branch: String? = nil) throws -> ConsoleModel {
+    private func console(error: String?, reason: [String: Any]?, branch: String? = nil,
+                         taskID: String? = nil) throws -> ConsoleModel {
         let configuration = URLSessionConfiguration.ephemeral
         configuration.protocolClasses = [FailureCardURLProtocol.self]
         let baseURL = URL(string: "https://orbit.test")!
@@ -38,6 +39,7 @@ final class SessionFailureCardShotsTests: XCTestCase {
                                       "workFinished": false, "assignedRunnerId": "r1"]
         payload["error"] = error
         payload["failureReason"] = reason
+        payload["taskId"] = taskID
         if let branch {
             payload["sourceRefusalDetail"] = ["ref": branch]
         }
@@ -129,7 +131,7 @@ final class SessionFailureCardShotsTests: XCTestCase {
         try frame("policy-gate", console: console(
             error: "DEPENDENCY_BASE_NOT_LANDED: missing",
             reason: ["class": "POLICY_GATE", "code": "DEPENDENCY_BASE_NOT_LANDED", "said": nil, "canRetry": false],
-            branch: "refs/heads/project/release"))
+            branch: "refs/heads/project/release", taskID: "t1"))
         try frame("no-class", console: console(
             error: "The engine exited unexpectedly.",
             reason: nil))
