@@ -18,7 +18,9 @@ import androidx.compose.foundation.clickable
 import androidx.compose.foundation.combinedClickable
 import androidx.compose.foundation.layout.*
 import androidx.compose.foundation.lazy.LazyListState
+import androidx.compose.foundation.border
 import androidx.compose.foundation.shape.CircleShape
+import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.foundation.text.BasicTextField
 import androidx.compose.material3.*
 import androidx.compose.runtime.*
@@ -36,6 +38,7 @@ import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.platform.testTag
 import androidx.compose.ui.res.painterResource
 import androidx.compose.ui.semantics.*
+import androidx.compose.ui.text.font.FontStyle
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.DpOffset
@@ -44,6 +47,8 @@ import androidx.core.content.edit
 import io.orbitd.android.OrbitApplication
 import io.orbitd.android.composer.CloneHeard
 import io.orbitd.android.composer.CloneState
+import io.orbitd.android.composer.SessionDraftIndex
+import io.orbitd.android.composer.SessionDraftPreview
 import io.orbitd.android.composer.WorkspaceClone
 import io.orbitd.android.core.realtime.OpenListFreshness
 import kotlinx.coroutines.flow.MutableStateFlow
@@ -157,19 +162,24 @@ internal object SessionListTime {
 @OptIn(ExperimentalFoundationApi::class)
 @Composable
 internal fun SessionRow(session: DirectorySession, machine: String?, onOpen: () -> Unit,
-    deleted: Boolean = false, watching: WatchSessionSummary? = null, mark: SessionProjectMark? = null, onOptions: () -> Unit) {
+    deleted: Boolean = false, watching: WatchSessionSummary? = null, mark: SessionProjectMark? = null,
+    draft: SessionDraftPreview? = null, onOptions: () -> Unit) {
     val muted = MaterialTheme.colorScheme.onSurfaceVariant
     val recaps = LocalSessionRecaps.current
+    val app = LocalContext.current.applicationContext as? OrbitApplication
     // A session held by its clone says git's percentage once the stream has relayed one.
-    val clones = (LocalContext.current.applicationContext as? OrbitApplication)?.clones
+    val clones = app?.clones
     val heard by (clones?.all ?: remember { MutableStateFlow(emptyMap<String, CloneHeard>()) }).collectAsState()
+    val allDrafts by (app?.sessionDrafts?.all ?: remember { MutableStateFlow(emptyMap<String, SessionDraftPreview>()) }).collectAsState()
+    val draftPreview = if (deleted) null else draft ?: allDrafts[SessionDraftIndex.keyOf(session.id)]
     val cloneProgress = session.takeIf { QueuedClone.isCloning(it.queuedGate) }?.workspace?.let { heard[WorkspaceClone.keyOf(it)] }
         ?.takeIf { it.state == CloneState.CLONING }?.progress
     val line = remember(session, deleted, watching, recaps, machine, cloneProgress) {
         SessionLine.make(session, live = !deleted, watching = watching, recaps = recaps, machine = machine, cloneProgress = cloneProgress)
     }
     // With the session facts, the row's value is the state and its marks ("Idle, Needs you"); from an older server, today's word.
-    val word = remember(session, watching) { SessionDisplay.text(session.displayFacts, ", ") ?: SessionHeader.statusWord(session, watching) }
+    val baseWord = remember(session, watching) { SessionDisplay.text(session.displayFacts, ", ") ?: SessionHeader.statusWord(session, watching) }
+    val word = if (draftPreview != null) "$baseWord, ${draftPreview.hint}" else baseWord
     // The chips after the line: Needs you alone, the rest being title-line icons.
     val marks = remember(session) { SessionDisplay.rowMarks(session.displayFacts) }
     val rowIcons = remember(session) { SessionDisplay.rowIcons(session.displayFacts) }
@@ -194,11 +204,44 @@ internal fun SessionRow(session: DirectorySession, machine: String?, onOpen: () 
                 Text(tag, Modifier.background(muted.copy(alpha = 0.14f), CircleShape).padding(horizontal = 6.dp, vertical = 1.dp).testTag("session-origin-tag"),
                     style = MaterialTheme.typography.labelSmall, fontWeight = FontWeight.SemiBold, maxLines = 1, softWrap = false)
             }
-            Text(line.text, (if (marks.isNullOrEmpty()) Modifier else Modifier.weight(1f)).testTag("session-state:${session.id}"), maxLines = 1,
-                overflow = TextOverflow.Ellipsis, style = MaterialTheme.typography.bodyMedium, color = lineColor(line.tone))
+            if (draftPreview != null) {
+                SessionDraftPill(session.id)
+                Text(
+                    draftPreview.text,
+                    (if (marks.isNullOrEmpty()) Modifier else Modifier.weight(1f)).testTag("session-draft:${session.id}"),
+                    maxLines = 1,
+                    overflow = TextOverflow.Ellipsis,
+                    style = MaterialTheme.typography.bodyMedium,
+                    fontStyle = if (draftPreview.attachmentOnly) FontStyle.Italic else FontStyle.Normal,
+                    color = if (draftPreview.attachmentOnly) muted else MaterialTheme.colorScheme.onSurface.copy(alpha = 0.88f),
+                )
+            } else {
+                Text(line.text, (if (marks.isNullOrEmpty()) Modifier else Modifier.weight(1f)).testTag("session-state:${session.id}"), maxLines = 1,
+                    overflow = TextOverflow.Ellipsis, style = MaterialTheme.typography.bodyMedium, color = lineColor(line.tone))
+            }
             // The marks at the line's right end, two at most (the board's phone rows).
             SessionMarkChips(marks, max = 2)
         }
+    }
+}
+
+/** Neutral `Draft` pill with pencil icon for a session row whose Composer holds unsent content (Option B + P1). */
+@Composable
+private fun SessionDraftPill(sessionId: String) {
+    val muted = MaterialTheme.colorScheme.onSurfaceVariant
+    val shape = RoundedCornerShape(4.dp)
+    Row(
+        Modifier
+            .background(muted.copy(alpha = 0.10f), shape)
+            .border(0.5.dp, muted.copy(alpha = 0.24f), shape)
+            .padding(horizontal = 5.dp, vertical = 1.dp)
+            .testTag("session-draft-pill:$sessionId")
+            .clearAndSetSemantics {},
+        verticalAlignment = Alignment.CenterVertically,
+        horizontalArrangement = Arrangement.spacedBy(3.dp),
+    ) {
+        Icon(painterResource(R.drawable.ic_edit), null, Modifier.size(11.dp), tint = muted)
+        Text("Draft", style = MaterialTheme.typography.labelSmall, fontWeight = FontWeight.SemiBold, color = muted, maxLines = 1, softWrap = false)
     }
 }
 

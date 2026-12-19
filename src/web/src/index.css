@@ -6601,6 +6601,35 @@ button.toast--pill:focus-visible {
 .session-preview.tone-review {
   color: var(--text-3);
 }
+/* Unsent Composer draft on a session row (Option B + P1): compact neutral pill + pencil glyph beside
+   the flattened draft text; preserves red = Failed, amber = Needs you, blue = Running. */
+.session-draft-pill {
+  display: inline-flex;
+  align-items: center;
+  gap: 3px;
+  flex: none;
+  height: 17px;
+  padding: 0 5px 0 4px;
+  border-radius: 4px;
+  background: var(--bg-subtle);
+  border: 1px solid var(--border);
+  color: var(--text-2);
+  font-size: 10.5px;
+  font-weight: 600;
+  line-height: 1;
+  letter-spacing: 0.01em;
+}
+.session-draft-pill svg {
+  flex: none;
+  color: var(--text-3);
+}
+.session-preview.session-draft-preview {
+  color: var(--text-1);
+}
+.session-preview.session-draft-preview.is-attachment {
+  color: var(--text-2);
+  font-style: italic;
+}
 /* A session's state icon and its marks (components/SessionStateDisplay, docs/mocks/session-display-three-states):
    one small labelled chip per fact after the state word. Amber = you have to act, red = a failure nobody is
    retrying, green = the work finished, grey = everything else. */

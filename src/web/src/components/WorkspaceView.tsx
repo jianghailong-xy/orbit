@@ -306,6 +306,13 @@ import {
   type ComposerSlashItem,
   type LocalStatusRow,
 } from '../lib/slashCommands';
+import {
+  clearStoredSessionDraft,
+  formatSessionDraftPreview,
+  loadStoredSessionDrafts,
+  saveStoredSessionDraft,
+  syncSessionDraftMap,
+} from '../lib/composerDrafts';
 import { accountIsPaused } from '../lib/accountPause';
 import { cursorUsageLimit, sessionPlanUsage } from '../lib/planUsage';
 import {
@@ -2171,6 +2178,12 @@ function sameProjectRow(left: object, right: object): boolean {
  * the row reads the same: a watch frame, a clone frame or the open conversation's fresher detail redraws
  * the row it is about and no other (docs/session-list-scale-design.md §4).
  */
+const DRAFT_PENCIL_SVG = (
+  <svg width="10" height="10" viewBox="0 0 16 16" fill="currentColor" aria-hidden="true">
+    <path d="M11.65 2.15a1.5 1.5 0 0 1 2.12 2.12l-7.6 7.6a1 1 0 0 1-.46.26l-2.6.65a.5.5 0 0 1-.6-.6l.65-2.6a1 1 0 0 1 .26-.46l7.6-7.6Zm1.27.85a.3.3 0 0 0-.42 0l-1.05 1.05 1.27 1.27 1.05-1.05a.3.3 0 0 0 0-.42l-.85-.85ZM10.6 4.9 4.35 11.15l-.36 1.44 1.44-.36L11.68 5.98 10.6 4.9Z" />
+  </svg>
+);
+
 const SessionEntryRow = memo(function SessionEntryRow({
   entry: s,
   detail,
@@ -2179,6 +2192,8 @@ const SessionEntryRow = memo(function SessionEntryRow({
   fixing,
   watchingWord,
   watchingLine,
+  draftPreviewText,
+  draftAttachmentOnly,
   active,
   renaming,
   menuOpen,
@@ -2204,6 +2219,10 @@ const SessionEntryRow = memo(function SessionEntryRow({
   fixing: boolean;
   watchingWord: string | null;
   watchingLine: string | null;
+  /** Single-line unsent Composer draft preview for this session, or null when empty. */
+  draftPreviewText: string | null;
+  /** True when the draft consists only of staged attachments (no text). */
+  draftAttachmentOnly: boolean;
   active: boolean;
   renaming: boolean;
   menuOpen: boolean;
@@ -2397,13 +2416,30 @@ const SessionEntryRow = memo(function SessionEntryRow({
                   </button>
                 </Tooltip>
               )}
-              <Tooltip content={line.hint} align="start" delay={TEXT_TOOLTIP_DELAY_MS}>
-                <div
-                  className={`session-preview${line.tone === 'preview' ? '' : ` tone-${line.tone}`}`}
-                >
-                  {line.text}
-                </div>
-              </Tooltip>
+              {openable && !fixing && draftPreviewText !== null ? (
+                <>
+                  <span className="session-draft-pill" aria-hidden="true">
+                    {DRAFT_PENCIL_SVG}
+                    Draft
+                  </span>
+                  <Tooltip content={`Draft: ${draftPreviewText}`} align="start" delay={TEXT_TOOLTIP_DELAY_MS}>
+                    <div
+                      className={`session-preview session-draft-preview${draftAttachmentOnly ? ' is-attachment' : ''}`}
+                      aria-label={`Draft: ${draftPreviewText}`}
+                    >
+                      {draftPreviewText}
+                    </div>
+                  </Tooltip>
+                </>
+              ) : (
+                <Tooltip content={line.hint} align="start" delay={TEXT_TOOLTIP_DELAY_MS}>
+                  <div
+                    className={`session-preview${line.tone === 'preview' ? '' : ` tone-${line.tone}`}`}
+                  >
+                    {line.text}
+                  </div>
+                </Tooltip>
+              )}
               <SessionMarkChips marks={sessionRowMarks(actionSession)} />
             </div>
           </>
@@ -3676,7 +3712,14 @@ export function WorkspaceView({
   // hover, on a tap where it cannot (the composer model menu's `triggerSubMenuAction`).
   const canHover = useMediaQuery('(hover: hover)');
   const hoverTipOpen = canHover ? undefined : false;
-  const [text, setText] = useState('');
+  // Composer drafts are isolated per target — each session by its id, the new-session
+  // compose under the 'new' key — so switching sessions never drags one composer's text
+  // into another, and existing-session drafts survive reloads and surface on their list row.
+  const draftKey = selectedId ?? 'new';
+  const [savedSessionDrafts, setSavedSessionDrafts] = useState<Record<string, string>>(loadStoredSessionDrafts);
+  const savedSessionDraftsRef = useRef(savedSessionDrafts);
+  savedSessionDraftsRef.current = savedSessionDrafts;
+  const [text, setText] = useState(() => (draftKey !== 'new' ? savedSessionDrafts[draftKey] ?? '' : ''));
   // The prompt optimizer's text, while it is what Use put in the box (D2): a send of exactly it goes with
   // the optimizer's own translation, or as written. Any other text is translated as usual.
   const [optimizedInsert, setOptimizedInsert] = useState<OptimizedInsert | null>(null);
@@ -3689,14 +3732,7 @@ export function WorkspaceView({
   // so stepping back past the newest entry restores it (shell-style).
   const [histIdx, setHistIdx] = useState(-1);
   const [histDraft, setHistDraft] = useState('');
-  // Composer drafts are isolated per target — each session by its id, the new-session
-  // compose under the 'new' key — so switching sessions never drags one composer's text
-  // into another, and the new-session draft survives leaving and coming back. textRef
-  // mirrors `text` so the switch effect (below) can stash the *outgoing* draft without
-  // re-running on every keystroke; prevDraftKey tracks which target `text` belongs to.
-  const draftKey = selectedId ?? 'new';
   const drafts = useRef<Map<string, string>>(new Map());
-  const textRef = useRef('');
   const prevDraftKey = useRef(draftKey);
   const [mode, setMode] = useState('Auto');
   // When this client last changed the live session's mode: while the change travels to the engine, the
@@ -6745,23 +6781,33 @@ export function WorkspaceView({
     streaming: !!streamingText || !!streamingThink,
   });
 
-  // Mirror the live composer text into a ref. Declared before the switch effect so that
-  // on a commit changing both `text` and `draftKey` (e.g. send → navigate + clear) this
-  // runs first and the switch effect reads the latest text.
-  useEffect(() => {
-    textRef.current = text;
-  }, [text]);
-
   // On a target switch, stash the outgoing draft under its key and restore the incoming
-  // one (empty if none). Resets the history cursor so recall starts fresh per target.
+  // one (empty if none), resetting history recall. While staying on a target, keep its
+  // draft map and localStorage in sync so the session list reflects live edits immediately.
   useEffect(() => {
-    if (prevDraftKey.current === draftKey) return;
-    drafts.current.set(prevDraftKey.current, textRef.current);
-    setText(drafts.current.get(draftKey) ?? '');
-    setHistIdx(-1);
-    setHistDraft('');
-    prevDraftKey.current = draftKey;
-  }, [draftKey]);
+    if (prevDraftKey.current !== draftKey) {
+      const outgoing = prevDraftKey.current;
+      drafts.current.set(outgoing, text);
+      if (outgoing !== 'new') {
+        saveStoredSessionDraft(outgoing, text);
+        setSavedSessionDrafts((prev) => syncSessionDraftMap(prev, outgoing, text));
+      }
+      const incoming =
+        drafts.current.get(draftKey) ??
+        (draftKey !== 'new' ? savedSessionDraftsRef.current[draftKey] : undefined) ??
+        '';
+      prevDraftKey.current = draftKey;
+      setText(incoming);
+      setHistIdx(-1);
+      setHistDraft('');
+      return;
+    }
+    drafts.current.set(draftKey, text);
+    if (draftKey !== 'new') {
+      saveStoredSessionDraft(draftKey, text);
+      setSavedSessionDrafts((prev) => syncSessionDraftMap(prev, draftKey, text));
+    }
+  }, [draftKey, text]);
 
   // Start a new coordinator's draft opens ready to send: the project referenced as a `#` pick would put it, and an
   // instruction to take over, so picking the model and pressing Enter is enough. Once per project, never over
@@ -9069,6 +9115,9 @@ export function WorkspaceView({
   const purgeMut = useMutation({
     mutationFn: (session: SessionToastTarget) => purgeSession(session.id),
     onSuccess: (_d, session) => {
+      drafts.current.delete(session.id);
+      clearStoredSessionDraft(session.id);
+      setSavedSessionDrafts((prev) => syncSessionDraftMap(prev, session.id, ''));
       leaveIfOpen(session.id);
       dropFromLists(session.id);
       refreshSessionLists();
@@ -13616,6 +13665,10 @@ export function WorkspaceView({
       );
     }
     const watching = sessionWatching(watchingBySession, entry.id);
+    const draftPreview = formatSessionDraftPreview(
+      savedSessionDrafts[entry.id],
+      imagesByDraft[entry.id],
+    );
     return (
       <SessionEntryRow
         key={entry.id}
@@ -13626,6 +13679,8 @@ export function WorkspaceView({
         fixing={!!pageProjectId && pageFixingSessions.has(entry.id)}
         watchingWord={watching?.word ?? null}
         watchingLine={watching?.line ?? null}
+        draftPreviewText={draftPreview?.text ?? null}
+        draftAttachmentOnly={draftPreview?.attachmentOnly ?? false}
         active={entry.id === selectedId}
         renaming={renamingId === entry.id}
         menuOpen={menuOpenId === entry.id}

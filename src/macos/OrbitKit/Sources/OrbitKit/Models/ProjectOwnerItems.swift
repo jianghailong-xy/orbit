@@ -746,13 +746,19 @@ public struct ProjectOpenItemsView: Codable, Equatable, Sendable {
     public let latestDoneRequestSuperseded: ProjectDoneRequestSuperseded?
     /// Kept until a newer done request is filed.
     public let latestDoneRequestDecline: ProjectDoneRequestDecline?
+    /// The newest Agent-First Landing candidate currently waiting on the owner's merge decision
+    /// (`AWAITING_OWNER`, owner-held), hydrated on the open-items read so clients can surface the
+    /// waiting card and scroll target even when its `landing_submit_candidate` call is off-screen
+    /// or paged out of the loaded transcript window. Absent from an older server.
+    public let awaitingLandingCandidate: ProjectLandingCandidate?
 
     public init(needsYou: [ProjectOpenItemRow] = [], withCoordinator: [ProjectOpenItemRow] = [],
                 withWorkSession: [ProjectOpenItemRow] = [],
                 closedQuestions: [ProjectClosedQuestion] = [],
                 startRequest: ProjectOpenItemRow? = nil, doneRequest: ProjectOpenItemRow? = nil,
                 latestDoneRequestSuperseded: ProjectDoneRequestSuperseded? = nil,
-                latestDoneRequestDecline: ProjectDoneRequestDecline? = nil) {
+                latestDoneRequestDecline: ProjectDoneRequestDecline? = nil,
+                awaitingLandingCandidate: ProjectLandingCandidate? = nil) {
         self.needsYou = needsYou
         self.withCoordinator = withCoordinator
         self.withWorkSession = withWorkSession
@@ -761,6 +767,7 @@ public struct ProjectOpenItemsView: Codable, Equatable, Sendable {
         self.latestDoneRequestDecline = latestDoneRequestDecline
         self.doneRequest = doneRequest
         self.latestDoneRequestSuperseded = latestDoneRequestSuperseded
+        self.awaitingLandingCandidate = awaitingLandingCandidate
     }
 
     public init(from decoder: Decoder) throws {
@@ -777,6 +784,8 @@ public struct ProjectOpenItemsView: Codable, Equatable, Sendable {
         latestDoneRequestSuperseded = try c.decodeIfPresent(ProjectDoneRequestSuperseded.self, forKey: .latestDoneRequestSuperseded)
         latestDoneRequestDecline = try c.decodeIfPresent(ProjectDoneRequestDecline.self, forKey: .latestDoneRequestDecline)
         doneRequest = (try? c.decodeIfPresent(ProjectOpenItemRow.self, forKey: .doneRequest)) ?? nil
+        awaitingLandingCandidate = (try? c.decodeIfPresent(ProjectLandingCandidate.self,
+                                                           forKey: .awaitingLandingCandidate)) ?? nil
     }
 }
 
