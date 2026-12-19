@@ -1,6 +1,8 @@
 import { WarningFilled } from '@ant-design/icons';
 import {
   dispatchRefusalNextStep,
+  isRetryableApiErrorText,
+  isUsageLimitErrorText,
   SOURCE_FIX_ACTIONS,
   SOURCE_REFUSAL_CODES,
   type RunnerRegionView,
@@ -459,6 +461,9 @@ function machineCause(input: NeverStartedInput, error: string): NeverStartedFact
       foot: MACHINE_COPY.offlineFoot,
     };
   }
+  // A failure that Transcript already renders as an AutoRetryCard (a spent quota or a retryable
+  // engine/startup error) owns its own card even on a 0-turn run whose auto-retry is off or spent.
+  if (isUsageLimitErrorText(error) || isRetryableApiErrorText(error)) return null;
   // Nothing named a cause and the run is over: the engine was started and never said anything.
   // Claimed only for a run that produced no turn at all, which is what makes "died before it could
   // read your message" a fact rather than a reading of the silence.

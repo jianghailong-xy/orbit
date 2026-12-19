@@ -11479,6 +11479,26 @@ export class RunnerApiController {
             retryAt: signInRetryAt,
           }
         : {};
+      // A transient startup failure that ended the run before any turn was taken from the inbox
+      // (e.g. a filesystem I/O error inspecting `.agents` or an ACP startup exit): its error event
+      // arrived with no turnId, so `retryPlanFor` did not arm at ingestion. Arm the transient
+      // backoff ladder from the terminal message unless a non-retryable failure kind says otherwise.
+      const transientRetryAt =
+        failedRun
+        && !filed
+        && !current.cancelRequestedAt
+        && current.retryAt == null
+        && !quotaRetryAt
+        && !signInRetryAt
+        && !runFailureIs(failure, [
+          RunFailureKind.ACCOUNT_ACTION_REQUIRED,
+          RunFailureKind.ACCESS_DENIED,
+          RunFailureKind.REQUEST_REFUSED,
+          RunFailureKind.CREDENTIAL_REFUSED,
+        ])
+        && isRetryableApiErrorText(dto.error)
+          ? apiErrorRetryAt(current.retryAttempts ?? 0, new Date())
+          : null;
 
       // The runner failed the session with no end asked: released by the engine's failure (design §12.1 W6).
       const engineFailed = !current.cancelRequestedAt && failedRun;
@@ -11511,6 +11531,8 @@ export class RunnerApiController {
             new Date(),
           )
         : null;
+      // Where that rule decides, the transient ladder above does not, as at turn-complete: one retry, not five.
+      const ladderRetryAt = harnessRetryDecides(releaseFailure.failureCode) ? null : transientRetryAt;
       // Only a LIVE session is finalized (updateMany count); duplicate/late completion
       // is a safe no-op but still returns the result derived from this locked snapshot.
       const res = await tx.session.updateMany({
@@ -11582,10 +11604,11 @@ export class RunnerApiController {
           ...CLEARED_RUNNING_WORK,
           ...(quotaRetryAt ? { retryAt: quotaRetryAt } : {}),
           ...(harnessRetry ? { retryAt: harnessRetry } : {}),
+          ...(ladderRetryAt ? { retryAt: ladderRetryAt } : {}),
           ...signInColumns,
         },
       });
-      const retryAt = quotaRetryAt ?? signInRetryAt ?? harnessRetry ?? current.retryAt;
+      const retryAt = quotaRetryAt ?? signInRetryAt ?? harnessRetry ?? ladderRetryAt ?? current.retryAt;
       if (res.count === 0) return { finalized: false, effectiveStatus, keepCheckout, retryAt };
       // The turn that carries the engine's failure, under the Session lock taken above and before the drain below
       // answers it: the one in flight, else the one the claim was for, else, with nothing queued (the events the

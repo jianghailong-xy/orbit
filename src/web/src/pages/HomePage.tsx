@@ -55,7 +55,7 @@ type Scene = 'project' | 'machines' | 'cloud' | 'you';
 /** The four views the hero's window can show, and the line under each. */
 const SCENES: Array<{ id: Scene; label: string; caption: string }> = [
   { id: 'project', label: 'A project', caption: 'One project, three agents, three machines, one question for you.' },
-  { id: 'cloud', label: 'Orbit Cloud', caption: 'A session on your cloud runner asks for a sandbox, runs the tests in it and leaves the report in your drive.' },
+  { id: 'cloud', label: 'Orbit Cloud', caption: 'A session on your cloud machine asks for a sandbox, runs the tests in it and leaves the report in your drive.' },
   { id: 'machines', label: 'Your machines', caption: 'Every machine you register, the sessions on it, and the command that adds the next one.' },
   { id: 'you', label: 'What needs you', caption: 'Six sessions open, three of them waiting on you, each saying what it wants.' },
 ];
@@ -377,7 +377,7 @@ function CloudScene() {
           </span>
         </div>
         <div className="home-stack">
-          <div className="home-stack-head">Cloud Runner</div>
+          <div className="home-stack-head">Cloud Machine</div>
           <div className="home-row">
             <span className="home-meta">When idle</span>
             <span className="home-row-right home-row-right--strong">sleeps after an hour</span>
@@ -1409,7 +1409,7 @@ export function HomePage() {
               <div className="home-row">
                 <Dot kind="on" />
                 <b>Orbit Cloud</b>
-                <span className="home-meta">Cloud Runner</span>
+                <span className="home-meta">Cloud Machine</span>
                 <span className="home-row-right">
                   <Chip>Claude Code</Chip>
                   <Chip>Kimi Code</Chip>1 session
@@ -1654,7 +1654,7 @@ export function HomePage() {
             <div>
               <div className="home-panel">
                 <div className="home-panel-head">
-                  <b>Cloud Runner</b>
+                  <b>Cloud Machine</b>
                   <span className="home-tag home-tag--ok">
                     <Dot kind="on" />
                     Awake
@@ -1678,7 +1678,8 @@ export function HomePage() {
                 </div>
               </div>
               <p className="home-note">
-                <b>Cloud Runner.</b> A runner of your own, so the first session needs no machine at all.
+                <b>Cloud Machine.</b> A machine of your own in Orbit Cloud, so the first session needs no local setup at
+                all.
               </p>
             </div>
             <div>
@@ -1738,7 +1739,7 @@ export function HomePage() {
                 </div>
               </div>
               <p className="home-note">
-                <b>Drive.</b> One drive shared by you and your agents: a folder on the cloud runner, a file browser on
+                <b>Drive.</b> One drive shared by you and your agents: a folder on the cloud machine, a file browser on
                 the web and your phone.
               </p>
             </div>
@@ -1976,8 +1977,8 @@ export function HomePage() {
                   <span className="home-row-right home-row-right--strong">Up to 2 registered</span>
                 </div>
                 <div className="home-row">
-                  <span className="home-meta">Cloud Runner</span>
-                  <span className="home-row-right home-row-right--strong">2 cores · 4 GiB</span>
+                  <span className="home-meta">Cloud Machine</span>
+                  <span className="home-row-right home-row-right--strong">2 cores · 4 GiB · 256 GiB disk</span>
                 </div>
                 <div className="home-row">
                   <span className="home-meta">Sandboxes</span>
@@ -2013,7 +2014,7 @@ export function HomePage() {
                   <span>/ month</span>
                 </p>
                 <p className="home-plan-desc">
-                  Unlimited machines, a larger Cloud Runner and serious sandbox headroom.
+                  Unlimited machines, a larger Cloud Machine and serious sandbox headroom.
                 </p>
               </div>
               <div className="home-plan-rows">
@@ -2026,8 +2027,8 @@ export function HomePage() {
                   <span className="home-row-right home-row-right--strong">Unlimited</span>
                 </div>
                 <div className="home-row">
-                  <span className="home-meta">Cloud Runner</span>
-                  <span className="home-row-right home-row-right--strong">4 cores · 16 GiB</span>
+                  <span className="home-meta">Cloud Machine</span>
+                  <span className="home-row-right home-row-right--strong">4 cores · 8 GiB · 512 GiB disk</span>
                 </div>
                 <div className="home-row">
                   <span className="home-meta">Sandboxes</span>
@@ -2077,8 +2078,8 @@ export function HomePage() {
                   <span className="home-row-right home-row-right--strong">Unlimited · shared fleet</span>
                 </div>
                 <div className="home-row">
-                  <span className="home-meta">Cloud Runner</span>
-                  <span className="home-row-right home-row-right--strong">4 cores · 16 GiB / seat</span>
+                  <span className="home-meta">Cloud Machine</span>
+                  <span className="home-row-right home-row-right--strong">4c · 8 GiB · 512 GiB disk / seat</span>
                 </div>
                 <div className="home-row">
                   <span className="home-meta">Sandboxes</span>

@@ -181,6 +181,7 @@ const NOT_A_WRITE: Record<string, Record<string, string>> = {
     "| { outcome: 'FAILED'; orLatest: boolean; failureCode: RecordedFailureCode }": 'the option\'s type, which takes the code',
   },
   'realtime/unreachable-conversation.ts': { "outcome: 'FAILED',": 'BOUNCED_TURN_WHERE, a filter' },
+  'sessions/session-request.ts': { "outcome: 'FAILED',": 'lostDelivery\'s filter, a read' },
 };
 
 /** The plan's section 3 writers, each with the sites it fails a session through. */

@@ -1499,3 +1499,46 @@ func TestOpenCode2EffortWithNoModelUsesTheConfiguredModel(t *testing.T) {
 		t.Fatalf("args = %v", args)
 	}
 }
+
+func TestOpenCodeBaseEnvDisablesFilewatcherAndBypassesLoopback(t *testing.T) {
+	job := &ClaimedSession{Agent: AgentExecConfig{Env: map[string]string{
+		"HTTP_PROXY": "http://proxy.example:8080", "NO_PROXY": "", "no_proxy": "example.com",
+		"OPENCODE_DISABLE_FILEWATCHER": "0",
+	}}}
+	env := openCodeBaseEnv(job, t.TempDir(), t.TempDir(), "{}", 2)
+	for key, want := range map[string]string{
+		"OPENCODE_DISABLE_FILEWATCHER": "1", "NO_PROXY": "example.com,127.0.0.1", "no_proxy": "example.com,127.0.0.1",
+	} {
+		if got := envValue(env, key); got != want {
+			t.Errorf("%s = %q, want %q", key, got, want)
+		}
+	}
+}
+
+func TestOpenCodeLoopbackProxyEnv(t *testing.T) {
+	for _, tc := range []struct {
+		name         string
+		env          []string
+		upper, lower string
+	}{
+		{"wildcard", []string{"HTTPS_PROXY=proxy", "NO_PROXY=*"}, "*", ""},
+		{"already covered", []string{"all_proxy=proxy", "no_proxy=localhost,127.0.0.1"}, "", "localhost,127.0.0.1"},
+		{"lower only", []string{"HTTP_PROXY=proxy", "no_proxy=example.com"}, "example.com,127.0.0.1", "example.com,127.0.0.1"},
+		{"upper only", []string{"http_proxy=proxy", "NO_PROXY=example.com"}, "example.com,127.0.0.1", "example.com,127.0.0.1"},
+		{"both casings", []string{"ALL_PROXY=proxy", "NO_PROXY=*", "no_proxy=example.com"}, "*", "example.com,127.0.0.1"},
+		{"no exemptions", []string{"https_proxy=proxy"}, "127.0.0.1", "127.0.0.1"},
+		{"last wins", []string{"HTTP_PROXY=proxy", "HTTP_PROXY=", "no_proxy=example.com"}, "", "example.com"},
+		{"no proxy", []string{"no_proxy=example.com"}, "", "example.com"},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			before := append([]string(nil), tc.env...)
+			got := openCodeLoopbackProxyEnv(tc.env)
+			if envValue(got, "NO_PROXY") != tc.upper || envValue(got, "no_proxy") != tc.lower {
+				t.Fatalf("NO_PROXY = %q, no_proxy = %q; want %q, %q", envValue(got, "NO_PROXY"), envValue(got, "no_proxy"), tc.upper, tc.lower)
+			}
+			if !reflect.DeepEqual(tc.env, before) {
+				t.Fatal("caller environment was mutated")
+			}
+		})
+	}
+}

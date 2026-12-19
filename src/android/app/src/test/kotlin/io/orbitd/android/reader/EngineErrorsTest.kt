@@ -121,6 +121,34 @@ class EngineErrorsTest {
         assertFalse(EngineErrors.isNetworkIssueErrorText(null))
     }
 
+    /** Antigravity exiting abnormally mid-turn or during ACP handshake is retried (production 2026-12-18). */
+    @Test fun antigravityAbnormalExitIsRetried() {
+        for (exited in listOf(
+            "Antigravity exited with code 2 before finishing the turn",
+            "Antigravity exited before finishing the turn",
+            "Antigravity signal: killed before finishing the turn",
+            "failed to start Antigravity: initialize agy acp: Antigravity exited with code 2 before finishing the turn",
+            "failed to start Antigravity: session/new: Antigravity exited with code 2 before finishing the turn",
+            "failed to start Antigravity: session/resume: Antigravity exited with code 2 before finishing the turn",
+        )) {
+            assertTrue(EngineErrors.isRetryableApiErrorText(exited))
+            assertTrue(EngineErrors.isAntigravityExitedErrorText("  $exited"))
+        }
+        assertTrue(EngineErrors.retryableEngineErrorPrefixes.containsAll(EngineErrors.antigravityExitedErrorPrefixes))
+        assertFalse(EngineErrors.isAntigravityExitedErrorText("Antigravity requires a newer Orbit runner; update this runner first"))
+        assertFalse(EngineErrors.isAntigravityExitedErrorText(null))
+    }
+
+    /** Runner filesystem error while inspecting the checkout's .agents or project MCP configuration is retried (production 2026-12-18). */
+    @Test fun checkoutInspectionErrorIsRetried() {
+        val inspectErr = "cannot safely inspect the checkout's .agents configuration: inspect \"/home/orbit/orbit/.git\": stat /home/orbit/orbit/.git: input/output error"
+        assertTrue(EngineErrors.isRetryableApiErrorText(inspectErr))
+        assertTrue(EngineErrors.isCheckoutInspectErrorText("  $inspectErr"))
+        assertTrue(EngineErrors.retryableEngineErrorPrefixes.contains(EngineErrors.checkoutInspectErrorPrefix))
+        assertFalse(EngineErrors.isRetryableApiErrorText("refusing to start Antigravity: the checkout's /repo/.agents/hooks.json may run commands outside Orbit's permission policy"))
+        assertFalse(EngineErrors.isCheckoutInspectErrorText(null))
+    }
+
     /** Antigravity refusing a model and effort Google's model list briefly left out is retried (production 2026-12-09). */
     @Test fun anAntigravityRefusedEffortIsRetried() {
         val refused = "invalid model selection (--model \"gemini-4-neon\" --effort \"high\"): --effort is not supported for model \"gemini-4-neon\""
@@ -138,6 +166,9 @@ class EngineErrorsTest {
     @Test fun autoRetryRowsAreTitledAsTheCardIs() {
         assertEquals("Provider unavailable", EngineErrors.autoRetryTitle(false, "API Error: 529"))
         assertEquals("Connection dropped", EngineErrors.autoRetryTitle(false, "agent executor error: generating and executing: request failed: Post \"https://daily-cloudcode-pa.googleapis.com/v1internal:streamGenerateContent?alt=sse\": write tcp 198.18.0.1:51987->198.18.14.125:443: write: broken pipe"))
+        assertEquals("Can’t reach Google", EngineErrors.autoRetryTitle(false, "There was a network issue connecting to the server, please try again."))
+        assertEquals("Antigravity exited unexpectedly", EngineErrors.autoRetryTitle(false, "Antigravity exited with code 2 before finishing the turn"))
+        assertEquals("Couldn’t read the checkout", EngineErrors.autoRetryTitle(false, "cannot safely inspect the checkout's .agents configuration: input/output error"))
         assertEquals("5-hour limit reached", EngineErrors.autoRetryTitle(true, "You've hit your session limit · resets 6:20pm (Europe/Berlin)"))
         assertEquals("5-hour limit reached", EngineErrors.autoRetryTitle(true, "You've hit your 5-hour limit · resets 1:30pm (America/Los_Angeles)"))
         assertEquals("Weekly limit reached", EngineErrors.autoRetryTitle(true, "You've hit your weekly limit · resets 1pm (UTC)"))

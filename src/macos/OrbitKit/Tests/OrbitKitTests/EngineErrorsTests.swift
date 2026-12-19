@@ -64,6 +64,30 @@ final class EngineErrorsTests: XCTestCase {
         XCTAssertTrue(EngineErrors.retryableEngineErrorPrefixes.contains(EngineErrors.networkIssueErrorPrefix))
         XCTAssertFalse(EngineErrors.isRetryableApiErrorText("agy said \"" + issue + "\" twice."))
         XCTAssertFalse(EngineErrors.isNetworkIssueErrorText(nil))
+        // Antigravity exiting abnormally mid-turn or during ACP handshake is retried.
+        for exited in [
+            "Antigravity exited with code 2 before finishing the turn",
+            "Antigravity exited before finishing the turn",
+            "Antigravity signal: killed before finishing the turn",
+            "failed to start Antigravity: initialize agy acp: Antigravity exited with code 2 before finishing the turn",
+            "failed to start Antigravity: session/new: Antigravity exited with code 2 before finishing the turn",
+            "failed to start Antigravity: session/resume: Antigravity exited with code 2 before finishing the turn",
+        ] {
+            XCTAssertTrue(EngineErrors.isRetryableApiErrorText(exited))
+            XCTAssertTrue(EngineErrors.isAntigravityExitedErrorText("  " + exited))
+        }
+        for prefix in EngineErrors.antigravityExitedErrorPrefixes {
+            XCTAssertTrue(EngineErrors.retryableEngineErrorPrefixes.contains(prefix))
+        }
+        XCTAssertFalse(EngineErrors.isAntigravityExitedErrorText("Antigravity requires a newer Orbit runner; update this runner first"))
+        XCTAssertFalse(EngineErrors.isAntigravityExitedErrorText(nil))
+        // Checkout .agents / MCP filesystem inspection error is retried; deliberate policy refusal is not.
+        let inspectErr = "cannot safely inspect the checkout's .agents configuration: inspect \"/home/orbit/orbit/.git\": stat /home/orbit/orbit/.git: input/output error"
+        XCTAssertTrue(EngineErrors.isRetryableApiErrorText(inspectErr))
+        XCTAssertTrue(EngineErrors.isCheckoutInspectErrorText("  " + inspectErr))
+        XCTAssertTrue(EngineErrors.retryableEngineErrorPrefixes.contains(EngineErrors.checkoutInspectErrorPrefix))
+        XCTAssertFalse(EngineErrors.isRetryableApiErrorText("refusing to start Antigravity: the checkout's /repo/.agents/hooks.json may run commands outside Orbit's permission policy"))
+        XCTAssertFalse(EngineErrors.isCheckoutInspectErrorText(nil))
         // Antigravity refusing a model and effort Google's model list briefly left out is retried.
         let refusedEffort = "invalid model selection (--model \"gemini-4-neon\" --effort \"high\"): --effort is not supported for model \"gemini-4-neon\""
         XCTAssertTrue(EngineErrors.isRetryableApiErrorText(refusedEffort))
