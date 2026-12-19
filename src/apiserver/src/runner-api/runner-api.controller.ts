@@ -11386,6 +11386,26 @@ export class RunnerApiController {
             retryAt: signInRetryAt,
           }
         : {};
+      // A transient startup failure that ended the run before any turn was taken from the inbox
+      // (e.g. a filesystem I/O error inspecting `.agents` or an ACP startup exit): its error event
+      // arrived with no turnId, so `retryPlanFor` did not arm at ingestion. Arm the transient
+      // backoff ladder from the terminal message unless a non-retryable failure kind says otherwise.
+      const transientRetryAt =
+        failedRun
+        && !filed
+        && !current.cancelRequestedAt
+        && current.retryAt == null
+        && !quotaRetryAt
+        && !signInRetryAt
+        && !runFailureIs(failure, [
+          RunFailureKind.ACCOUNT_ACTION_REQUIRED,
+          RunFailureKind.ACCESS_DENIED,
+          RunFailureKind.REQUEST_REFUSED,
+          RunFailureKind.CREDENTIAL_REFUSED,
+        ])
+        && isRetryableApiErrorText(dto.error)
+          ? apiErrorRetryAt(current.retryAttempts ?? 0, new Date())
+          : null;
 
       // The runner failed the session with no end asked: released by the engine's failure (design §12.1 W6).
       const engineFailed = !current.cancelRequestedAt && failedRun;
@@ -11471,11 +11491,11 @@ export class RunnerApiController {
           // its own terminal signal (e.g. an async workspace killed with the session), so the list
           // can't stay stuck on "Running Workspace…".
           ...CLEARED_RUNNING_WORK,
-          ...(quotaRetryAt ? { retryAt: quotaRetryAt } : {}),
+          ...((quotaRetryAt ?? transientRetryAt) ? { retryAt: quotaRetryAt ?? transientRetryAt } : {}),
           ...signInColumns,
         },
       });
-      const retryAt = quotaRetryAt ?? signInRetryAt ?? current.retryAt;
+      const retryAt = quotaRetryAt ?? signInRetryAt ?? transientRetryAt ?? current.retryAt;
       if (res.count === 0) return { finalized: false, effectiveStatus, keepCheckout, retryAt };
       // The turn that carries the engine's failure, under the Session lock taken above and before the drain below
       // answers it: the one in flight, else the one the claim was for, else, with nothing queued (the events the

@@ -356,6 +356,88 @@ describe('transient provider error card', () => {
     expect(one).toContain('This runner couldn’t reach Google’s server');
   });
 
+  it('turns an Antigravity abnormal exit or checkout inspection I/O error into a retry card naming the runner', () => {
+    const EXITED = 'Antigravity exited with code 2 before finishing the turn';
+    const INSPECT =
+      'cannot safely inspect the checkout\'s .agents configuration: inspect "/home/orbit/orbit/.git": stat /home/orbit/orbit/.git: input/output error';
+
+    const exitedArmed = renderToStaticMarkup(
+      <AutoRetryCtx.Provider
+        value={{
+          provider: 'Antigravity CLI',
+          runnerName: 'Orbit Cloud',
+          retryAt: new Date(Date.now() + 30_000).toISOString(),
+          attempts: 0,
+          onRetry: () => {},
+          retryText: 'Do the top and bottom horizontal lines need to be there?',
+        }}
+      >
+        <Transcript events={[errorEvent(1, EXITED)]} />
+      </AutoRetryCtx.Provider>,
+    );
+    expect(exitedArmed).not.toContain('chat-error');
+    expect(exitedArmed).toContain('Antigravity exited unexpectedly');
+    expect(exitedArmed).toContain(
+      'Antigravity stopped on “Orbit Cloud” before finishing the turn — nothing about your message caused it. If this keeps happening, check that machine’s memory and disk space.',
+    );
+    expect(exitedArmed).toContain('The runner may still be under load — this could fail again.');
+    expect(exitedArmed).toContain('Retry now anyway');
+    expect(exitedArmed).not.toContain('Provider unavailable');
+
+    const exitedUnarmed = renderToStaticMarkup(
+      <AutoRetryCtx.Provider
+        value={{
+          provider: 'Antigravity CLI',
+          runnerName: 'Orbit Cloud',
+          retryAt: null,
+          attempts: 0,
+          onRetry: () => {},
+          retryText: 'Do the top and bottom horizontal lines need to be there?',
+        }}
+      >
+        <Transcript events={[errorEvent(1, EXITED)]} />
+      </AutoRetryCtx.Provider>,
+    );
+    expect(exitedUnarmed).toContain('Retry now');
+    expect(exitedUnarmed).toContain('Auto-retry is off.');
+
+    const exitedGaveUp = renderToStaticMarkup(
+      <AutoRetryCtx.Provider value={{ provider: 'Antigravity CLI', runnerName: 'Orbit Cloud', retryAt: null, attempts: 3 }}>
+        <Transcript events={[errorEvent(1, EXITED)]} />
+      </AutoRetryCtx.Provider>,
+    );
+    expect(exitedGaveUp).toContain('Tried 3 times — Antigravity keeps exiting on “Orbit Cloud”. Check its memory and disk space, then retry.');
+
+    const inspectArmed = renderToStaticMarkup(
+      <AutoRetryCtx.Provider
+        value={{
+          provider: 'Antigravity CLI',
+          runnerName: 'Orbit Cloud',
+          retryAt: new Date(Date.now() + 30_000).toISOString(),
+          attempts: 0,
+          onRetry: () => {},
+          retryText: 'Migrate the help page style.',
+        }}
+      >
+        <Transcript events={[errorEvent(1, INSPECT)]} />
+      </AutoRetryCtx.Provider>,
+    );
+    expect(inspectArmed).not.toContain('chat-error');
+    expect(inspectArmed).toContain('Couldn’t read the checkout');
+    expect(inspectArmed).toContain(
+      '“Orbit Cloud” hit a filesystem error while checking the checkout before starting — nothing about your message caused it, and nothing ran. If this keeps happening, check that machine’s disk.',
+    );
+    expect(inspectArmed).toContain('The disk error may not have cleared — this could fail again.');
+    expect(inspectArmed).not.toContain('Provider unavailable');
+
+    const inspectGaveUp = renderToStaticMarkup(
+      <AutoRetryCtx.Provider value={{ provider: 'Antigravity CLI', runnerName: 'Orbit Cloud', retryAt: null, attempts: 3 }}>
+        <Transcript events={[errorEvent(1, INSPECT)]} />
+      </AutoRetryCtx.Provider>,
+    );
+    expect(inspectGaveUp).toContain('Tried 3 times — “Orbit Cloud” still can’t read the checkout. Check its disk, then retry.');
+  });
+
   it('keeps a card per failure when the failures differ', () => {
     const html = render(OVERLOADED);
     const two = renderToStaticMarkup(
@@ -535,6 +617,18 @@ describe('spent quota card', () => {
 
     expect(html).toContain('Can’t reach Google');
     expect(html).not.toContain('Or another model:');
+  });
+
+  it('offers no other model when Antigravity exits abnormally or the checkout cannot be read', () => {
+    const exited = withModels('Antigravity exited with code 2 before finishing the turn');
+    expect(exited).toContain('Antigravity exited unexpectedly');
+    expect(exited).not.toContain('Or another model:');
+
+    const inspect = withModels(
+      'cannot safely inspect the checkout\'s .agents configuration: inspect "/home/orbit/orbit/.git": stat /home/orbit/orbit/.git: input/output error',
+    );
+    expect(inspect).toContain('Couldn’t read the checkout');
+    expect(inspect).not.toContain('Or another model:');
   });
 
   it('names the weekly window only when the runtime does', () => {

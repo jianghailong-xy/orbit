@@ -3088,6 +3088,8 @@ struct ComposerAttachmentsView: View {
     @Namespace private var previewNS
     /// Clicked/tapped staged image → image viewer (full-screen pager on iOS, dark preview sheet on macOS).
     @State private var previewTarget: ImagePreviewTarget?
+    /// Tapped staged video → its player (full screen on iOS, a sheet on macOS).
+    @State private var playingVideo: StagedVideo?
 
     /// The staged images, in chip order, at the best resolution on hand: the full-size bytes from
     /// the in-flight upload or the shared attachment store, falling back to a store fetch if evicted
@@ -3127,6 +3129,7 @@ struct ComposerAttachmentsView: View {
             // The staged images are one group: clicking/tapping any of them opens a viewer over all
             // of them, the same way this turn's attachments will page together once the message lands.
             .imagePreview($previewTarget, images: previews, ns: previewNS, store: console.attachments)
+            .stagedVideoPlayer($playingVideo)
         }
     }
 
@@ -3138,6 +3141,13 @@ struct ComposerAttachmentsView: View {
                 image: image,
                 previewNS: previewNS,
                 onPreview: tapAction(att, in: previews),
+                onRemove: { console.removeAttachment(att) }
+            )
+        } else if let data = att.videoPosterData, let poster = PlatformImage(data: data) {
+            ComposerVideoChip(
+                att: att,
+                poster: poster,
+                onPlay: { if let url = att.localVideoURL { playingVideo = StagedVideo(id: att.id, url: url, title: att.filename) } },
                 onRemove: { console.removeAttachment(att) }
             )
         } else {
@@ -3251,6 +3261,65 @@ private struct ComposerImageChip: View {
                 .padding(2)
                 #endif
                 .help("Remove image")
+            }
+    }
+}
+
+/// One staged video in the composer: its first frame as a 48×48 thumbnail like an image's, with a
+/// play badge so it doesn't read as a photo, the upload spinner and the same corner remove button.
+/// Tapping it plays the video, as tapping an image opens it.
+private struct ComposerVideoChip: View {
+    let att: PendingAttachment
+    let poster: PlatformImage
+    let onPlay: () -> Void
+    let onRemove: () -> Void
+
+    var body: some View {
+        Image(platformImage: poster)
+            .resizable()
+            .scaledToFill()
+            .frame(width: 48, height: 48)
+            .clipShape(RoundedRectangle(cornerRadius: 8))
+            .overlay { RoundedRectangle(cornerRadius: 8).strokeBorder(.primary.opacity(0.08)) }
+            .overlay {
+                if att.isUploading {
+                    RoundedRectangle(cornerRadius: 8).fill(.black.opacity(0.35))
+                    ProgressView().controlSize(.small).tint(.white)
+                } else {
+                    Image(systemName: "play.fill")
+                        .font(.orbitMeta)
+                        .foregroundStyle(.white)
+                        .padding(5)
+                        .background(.black.opacity(0.45), in: Circle())
+                }
+            }
+            // The remove button is overlaid after this, so its taps aren't taken by the play.
+            .contentShape(Rectangle())
+            .onTapGesture(perform: onPlay)
+            #if os(macOS)
+            .help("Play video")
+            #endif
+            .accessibilityElement()
+            .accessibilityLabel("Play \(att.filename)")
+            .accessibilityAddTraits(.isButton)
+            .overlay(alignment: .topTrailing) {
+                Button(action: onRemove) {
+                    Image(systemName: "xmark.circle.fill")
+                        .font(removeGlyphFont)
+                        .foregroundStyle(.white, .black.opacity(0.55))
+                        #if os(iOS)
+                        // The image chip's enlarged touch target (see `ComposerImageChip`).
+                        .frame(width: 30, height: 30)
+                        .contentShape(Rectangle())
+                        .offset(x: 7, y: -7)
+                        #endif
+                }
+                .buttonStyle(.plain)
+                #if os(macOS)
+                .padding(2)
+                #endif
+                .help("Remove video")
+                .accessibilityLabel("Remove \(att.filename)")
             }
     }
 }

@@ -182,6 +182,11 @@ public enum AutoRetryLogic {
         // Antigravity's own "network issue" sentence: Google could not be reached, but unlike a dropped
         // connection it does not say nothing ran, so the card does not promise that (web parity).
         let unreachable = !quota && EngineErrors.isNetworkIssueErrorText(notice.message)
+        // Antigravity exiting abnormally mid-turn or during ACP handshake (web parity).
+        let exited = !quota && EngineErrors.isAntigravityExitedErrorText(notice.message)
+        // Runner filesystem error while inspecting the checkout before starting (web parity).
+        let checkoutInspect = !quota && EngineErrors.isCheckoutInspectErrorText(notice.message)
+        let runnerLocal = dropped || unreachable || exited || checkoutInspect
         let runner = runnerName.flatMap { $0.isEmpty ? nil : "“\($0)”" }
 
         let title: String
@@ -189,6 +194,8 @@ public enum AutoRetryLogic {
         else if quota { title = window.title }
         else if dropped { title = "Connection dropped" }
         else if unreachable { title = "Can’t reach Google" }
+        else if exited { title = "Antigravity exited unexpectedly" }
+        else if checkoutInspect { title = "Couldn’t read the checkout" }
         else { title = "Provider unavailable" }
 
         // An unarmed card cannot tell WHY it is unarmed: "the user switched it off" and "no moment
@@ -210,6 +217,10 @@ public enum AutoRetryLogic {
                         + (runner.map { "\($0)’s" } ?? "the runner’s") + " network, then retry."
                     : unreachable
                     ? "Tried \(attempts) times — \(runner ?? "the runner") still can’t reach Google. Check its network, then retry."
+                    : exited
+                    ? "Tried \(attempts) times — Antigravity keeps exiting on \(runner ?? "the runner"). Check its memory and disk space, then retry."
+                    : checkoutInspect
+                    ? "Tried \(attempts) times — \(runner ?? "the runner") still can’t read the checkout. Check its disk, then retry."
                     : "Tried \(attempts) times — the API is still failing. Over to you."
         } else if quota {
             let on = runnerName.map { $0.isEmpty ? "" : " on “\($0)”" } ?? ""
@@ -227,6 +238,12 @@ public enum AutoRetryLogic {
                 : unreachable
                 ? "\(runner ?? "This runner") couldn’t reach Google’s server — nothing about your message caused it. "
                     + "If this keeps happening, check that machine’s proxy or VPN."
+                : exited
+                ? "Antigravity stopped on \(runner ?? "this runner") before finishing the turn — nothing about your message caused it. "
+                    + "If this keeps happening, check that machine’s memory and disk space."
+                : checkoutInspect
+                ? "\(runner ?? "This runner") hit a filesystem error while checking the checkout before starting — "
+                    + "nothing about your message caused it, and nothing ran. If this keeps happening, check that machine’s disk."
                 : "The \(provider) API could not answer — nothing about your message caused it.")
                 + (continues ? " \(nothingToSend)" : needsYou ? " Auto-retry is off." : "")
         }
@@ -269,6 +286,8 @@ public enum AutoRetryLogic {
                 ? (armed
                     ? (quota ? "The quota hasn’t reset yet — this will likely fail again."
                              : dropped || unreachable ? "The connection may still drop — this could fail again."
+                             : exited ? "The runner may still be under load — this could fail again."
+                             : checkoutInspect ? "The disk error may not have cleared — this could fail again."
                                        : "The API may still be failing — this could fail again.")
                     : continues ? "Sends “\(continueMessage)”" : nil)
                 : nil,
@@ -277,7 +296,7 @@ public enum AutoRetryLogic {
             takenOver: takenOver,
             cursorAnswer: cursor.map { cursorAnswer($0, message: notice.message, timeZone: timeZone) },
             cursorElsewhere: cursor?.elsewhere,
-            offersOtherModel: !quota && !dropped && !unreachable && live && !firing && (hasRetryText || continues) && takenOver == nil)
+            offersOtherModel: !quota && !runnerLocal && live && !firing && (hasRetryText || continues) && takenOver == nil)
     }
 
     /// What Cursor answered, as the runner quoted it (`Cursor said: "…"`), and whose plan has nothing
