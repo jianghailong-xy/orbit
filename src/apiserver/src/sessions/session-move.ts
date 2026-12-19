@@ -5,7 +5,7 @@
  * the rows it has locked — judge by the same rules and give the same reasons. The reasons are
  * English sentences the clients show exactly as they are.
  */
-import { AgentProvider, ENGINE_CLI_NAMES } from '@orbit/shared';
+import { AgentProvider, ENGINE_CLI_NAMES, type SessionHandoffSeed } from '@orbit/shared';
 import { sanitizeRunnerEngines } from '../common/runner-engines';
 import { reportedRunAccount } from '../providers/plan-usage-accounts';
 import { makeBranchName } from './naming';
@@ -17,6 +17,9 @@ import { isParked, type TurnStateFacts, turnStateOf } from './session-turn-state
  *  old checkout's repository and branch before reusing it, and carries a Claude conversation over to
  *  the new directory (runner session_move.go). Only such a runner is offered as a place to move to. */
 export const SESSION_MOVE_V1 = 'session-move/v1';
+
+/** The runner can seed a new conversation from Orbit's record (runner session_handoff.go). */
+export const SESSION_HANDOFF_V1 = 'session-handoff/v1';
 
 const RUNTIME_LABEL: Record<AgentProvider, string> = {
   [AgentProvider.CLAUDE]: 'Claude',
@@ -121,13 +124,10 @@ export function sessionMoveVerdict(s: SessionMoveFacts): SessionMoveVerdict {
   // any other directory silently starts a new conversation (§4.3). Cursor CLI's loading a session in
   // another directory is unverified too (docs/cursor-runtime-contract.md §17.1).
   if (
-    s.runtime === AgentProvider.KIMI ||
     s.runtime === AgentProvider.OPENCODE ||
     s.runtime === AgentProvider.ANTIGRAVITY ||
     s.runtime === AgentProvider.DSH ||
-    s.runtime === AgentProvider.CURSOR ||
-    s.runtime === AgentProvider.GROK ||
-    s.runtime === AgentProvider.PI
+    s.runtime === AgentProvider.CURSOR
   ) {
     return refuse(`Moving ${RUNTIME_LABEL[s.runtime]} sessions isn't supported yet.`);
   }
@@ -196,7 +196,7 @@ export function runnerLabel(runner: { name: string; displayName: string | null }
  * move only changes where the session belongs, and its next message waits for the runner.
  */
 export function moveTargetRefusal(
-  session: { runtime: AgentProvider | null; assignedRunnerId: string | null; runnerName: string },
+  session: { runtime: AgentProvider | null; assignedRunnerId: string | null },
   target: MoveTargetFacts,
 ): string | null {
   if (!target.enabled) return 'This workspace is disabled.';
@@ -207,12 +207,13 @@ export function moveTargetRefusal(
   // or none for this engine, is a runner too old to say — not one that cannot run it.
   const engine = sanitizeRunnerEngines(target.runner.engines)?.find((entry) => entry.engine === session.runtime);
   if (engine && !engine.installed) return `${runner} can't run ${RUNTIME_LABEL[session.runtime]}`;
-  // A Codex thread lives in the account directory of the machine that ran it.
-  if (session.runtime === AgentProvider.CODEX && target.runnerId !== session.assignedRunnerId) {
-    return `Codex keeps this conversation on ${session.runnerName}`;
+  // Every move needs the checkout checks (§5.5). A handoff also needs a runner that reads the seed: a Codex thread
+  // lives in the account directory of the machine that ran it, so on another runner it is handed over (moveIsHandoff).
+  const { capabilities } = target.runner;
+  const handoff = moveIsHandoff(session.runtime, target.runnerId === session.assignedRunnerId);
+  if (!capabilities.includes(SESSION_MOVE_V1) || (handoff && !capabilities.includes(SESSION_HANDOFF_V1))) {
+    return `Update ${runner} to move sessions here`;
   }
-  // Without it the runner would reuse the old checkout of another repository (§5.5).
-  if (!target.runner.capabilities.includes(SESSION_MOVE_V1)) return `Update ${runner} to move sessions here`;
   return null;
 }
 
@@ -234,6 +235,50 @@ export function branchAfterMove(
 ): string | null {
   if (fromWorktree === toWorktree) return session.branch;
   return toWorktree ? session.branch ?? makeBranchName(session.title) : null;
+}
+
+/**
+ * Whether the move hands the conversation over rather than carrying it: its engine cannot take its own conversation
+ * to where the session goes, so the session starts a new one there, seeded from Orbit's record of the old one (runner
+ * session_handoff.go). Claude's is carried on the same runner and rebuilt natively on another (runner
+ * transcript_rebuild.go). A Codex thread, and PI's session file, are the runner's, so they continue on the same runner
+ * and are handed over on another. Every other engine's conversation is handed over wherever it goes.
+ */
+export function moveIsHandoff(runtime: AgentProvider, sameRunner: boolean): boolean {
+  if (runtime === AgentProvider.CLAUDE) return false;
+  if (runtime === AgentProvider.CODEX || runtime === AgentProvider.PI) return !sameRunner;
+  return true;
+}
+
+/**
+ * What a move that hands the conversation over (moveIsHandoff) writes: the runtime session id goes, since the
+ * conversation it names is not one the engine can open where the session is going, and the seed-from-record flag is
+ * set, to where the session came from for the note its handoff opens with. A flag already set stays as it is: that
+ * handoff has not been taken yet, so the conversation, and the work done in it, are still where it says. A claim that
+ * carries the flag starts the engine's new-session path, and the runner's `session_handoff` event clears it.
+ */
+export function handoffAfterMove(session: {
+  seedFromRecord: unknown;
+  branch: string | null;
+  workspace: { name: string } | null;
+}) {
+  if (session.seedFromRecord != null) return { runtimeSessionId: null };
+  return {
+    runtimeSessionId: null,
+    seedFromRecord: {
+      ...(session.workspace?.name ? { workspace: session.workspace.name } : {}),
+      ...(session.branch ? { branch: session.branch } : {}),
+    },
+  };
+}
+
+/** A stored seed-from-record flag as the claim hands it to the runner (ClaimedSession.seedFromRecord). */
+export function sessionHandoffSeedOf(stored: unknown): SessionHandoffSeed {
+  const seed = stored !== null && typeof stored === 'object' ? (stored as Record<string, unknown>) : {};
+  return {
+    ...(typeof seed.workspace === 'string' && seed.workspace ? { workspace: seed.workspace } : {}),
+    ...(typeof seed.branch === 'string' && seed.branch ? { branch: seed.branch } : {}),
+  };
 }
 
 /**

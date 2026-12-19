@@ -812,6 +812,7 @@ func claimedSessionFromReclaim(r ReclaimSession) *ClaimedSession {
 		Reclaimed:          true,
 		SessionUUID:        r.SessionUUID,
 		RuntimeSessionID:   r.RuntimeSessionID,
+		SeedFromRecord:     r.SeedFromRecord,
 		LeaseOwner:         r.LeaseOwner,
 		MaxSeq:             r.MaxSeq,
 		Source:             r.Source,

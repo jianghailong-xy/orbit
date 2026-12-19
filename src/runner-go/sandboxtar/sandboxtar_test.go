@@ -280,8 +280,17 @@ func TestABenignTarIsExtracted(t *testing.T) {
 		t.Errorf("a.txt's time: %v %v", fi, err)
 	}
 	if runtime.GOOS != "windows" {
-		if fi, _ := os.Stat(filepath.Join(dest, "top", "sub", "b.sh")); fi == nil || fi.Mode().Perm() != 0o755 {
-			t.Errorf("b.sh's mode: %v", fi)
+		// File creation applies the host's umask to the archived mode.
+		ref := filepath.Join(t.TempDir(), "ref")
+		if err := os.WriteFile(ref, nil, 0o755); err != nil {
+			t.Fatal(err)
+		}
+		want, err := os.Stat(ref)
+		if err != nil {
+			t.Fatal(err)
+		}
+		if fi, err := os.Stat(filepath.Join(dest, "top", "sub", "b.sh")); err != nil || fi.Mode().Perm() != want.Mode().Perm() {
+			t.Errorf("b.sh's mode: %v %v, want %o", fi, err, want.Mode().Perm())
 		}
 	}
 	if links {

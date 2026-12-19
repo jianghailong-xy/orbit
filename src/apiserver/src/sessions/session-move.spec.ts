@@ -5,10 +5,15 @@ import { AgentProvider } from '@orbit/shared';
 
 import {
   MOVE_REFUSAL,
+  SESSION_MOVE_V1,
   type SessionMoveFacts,
   accountsAfterMove,
+  handoffAfterMove,
   mergeTargetOf,
+  moveIsHandoff,
   moveNeedsRunnerOnline,
+  moveTargetRefusal,
+  sessionHandoffSeedOf,
   sessionMoveVerdict,
 } from './session-move';
 
@@ -109,4 +114,118 @@ test('the move releases a held session itself: idle, or already being let go, it
   for (const sentence of Object.values(MOVE_REFUSAL)) assert.doesNotMatch(sentence, /\bend(ed|ing)?\b/i);
   assert.equal(moveNeedsRunnerOnline({ name: 'ws04', displayName: 'Mac mini' }), 'Mac mini has to be online to move this session.');
   assert.equal(moveNeedsRunnerOnline(null), 'Its runner has to be online to move this session.');
+});
+
+test('a move hands the conversation over where its engine cannot take it: never Claude, Codex and PI only across runners', () => {
+  for (const runtime of Object.values(AgentProvider)) {
+    const across = moveIsHandoff(runtime, false);
+    const within = moveIsHandoff(runtime, true);
+    if (runtime === AgentProvider.CLAUDE) {
+      assert.deepEqual([within, across], [false, false], 'Claude is carried on its runner and rebuilt on another');
+    } else if (runtime === AgentProvider.CODEX || runtime === AgentProvider.PI) {
+      assert.deepEqual([within, across], [false, true], `${runtime} continues on its own runner`);
+    } else {
+      assert.deepEqual([within, across], [true, true], `${runtime} is handed over wherever it goes`);
+    }
+  }
+});
+
+test('a PI session moves: natively to its own runner, by handoff to another that reads the seed', () => {
+  assert.deepEqual(sessionMoveVerdict(idleFacts({ runtime: AgentProvider.PI, finishedAt: new Date() })), { reason: null, needsEnd: false });
+  const target = {
+    enabled: true, runnerId: 'wikova',
+    runner: { name: 'wikova', displayName: null, capabilities: [SESSION_MOVE_V1], engines: [{ engine: 'pi', installed: true }] },
+  };
+  const pi = { runtime: AgentProvider.PI, assignedRunnerId: 'wikova', runnerName: 'wikova' };
+  assert.equal(moveIsHandoff(AgentProvider.PI, true), false);
+  assert.equal(moveTargetRefusal(pi, target), null, 'a same-runner target is offered');
+  const elsewhere = { ...pi, assignedRunnerId: 'laptop', runnerName: 'Laptop' };
+  assert.equal(moveTargetRefusal(elsewhere, target), 'Update wikova to move sessions here');
+  const handoff = { ...target, runner: { ...target.runner, capabilities: [SESSION_MOVE_V1, 'session-handoff/v1'] } };
+  assert.equal(moveTargetRefusal(elsewhere, handoff), null);
+  const noPi = { ...handoff, runner: { ...handoff.runner, engines: [{ engine: 'pi', installed: false }] } };
+  assert.equal(moveTargetRefusal(pi, noPi), "wikova can't run Pi");
+});
+
+const moveTarget = (capabilities: string[]) => ({
+  enabled: true, runnerId: 'destination',
+  runner: { name: 'ws04', displayName: 'Mac mini', capabilities, engines: null },
+});
+
+test('a handoff target needs both move and handoff support', () => {
+  const pi = { runtime: AgentProvider.PI, assignedRunnerId: 'source' };
+  const kimi = { runtime: AgentProvider.KIMI, assignedRunnerId: 'destination' };
+  const update = 'Update Mac mini to move sessions here';
+  for (const session of [pi, kimi]) {
+    assert.equal(moveTargetRefusal(session, moveTarget([SESSION_MOVE_V1])), update);
+    assert.equal(moveTargetRefusal(session, moveTarget(['session-handoff/v1'])), update);
+    assert.equal(moveTargetRefusal(session, moveTarget([SESSION_MOVE_V1, 'session-handoff/v1'])), null);
+  }
+});
+
+test('native moves still work on a runner with only move support', () => {
+  const target = moveTarget([SESSION_MOVE_V1]);
+  const pi = { runtime: AgentProvider.PI, assignedRunnerId: target.runnerId };
+  const claude = { runtime: AgentProvider.CLAUDE, assignedRunnerId: 'source' };
+  assert.equal(moveTargetRefusal(pi, target), null);
+  assert.equal(moveTargetRefusal(claude, target), null);
+});
+
+test('a Kimi session can leave its workspace when idle or released', () => {
+  const kimi = { runtime: AgentProvider.KIMI };
+  assert.deepEqual(sessionMoveVerdict(idleFacts(kimi)), { reason: null, needsEnd: true });
+  assert.deepEqual(sessionMoveVerdict(idleFacts({ ...kimi, finishedAt: new Date() })), { reason: null, needsEnd: false });
+  assert.equal(sessionMoveVerdict(idleFacts({ ...kimi, turnState: 'IN_FLIGHT' })).reason, MOVE_REFUSAL.STOP);
+});
+
+test('a Grok session can leave its workspace when idle or released, and is handed over wherever it goes', () => {
+  const grok = { runtime: AgentProvider.GROK };
+  assert.deepEqual(sessionMoveVerdict(idleFacts(grok)), { reason: null, needsEnd: true });
+  assert.deepEqual(sessionMoveVerdict(idleFacts({ ...grok, finishedAt: new Date() })), { reason: null, needsEnd: false });
+  assert.equal(sessionMoveVerdict(idleFacts({ ...grok, turnState: 'IN_FLIGHT' })).reason, MOVE_REFUSAL.STOP);
+  // Its conversation is in a home of the session's own on the old runner, or that machine's ~/.grok: a move to the
+  // same runner hands it over too, so the target has to read the seed.
+  const moved = { ...grok, assignedRunnerId: 'destination' };
+  assert.equal(moveIsHandoff(AgentProvider.GROK, true), true);
+  assert.equal(moveTargetRefusal(moved, moveTarget([SESSION_MOVE_V1])), 'Update Mac mini to move sessions here');
+  assert.equal(moveTargetRefusal(moved, moveTarget([SESSION_MOVE_V1, 'session-handoff/v1'])), null);
+});
+
+test('Codex moves to another runner by handoff, and keeps its thread on its own', () => {
+  const update = 'Update Mac mini to move sessions here';
+  // Its thread stays in the old machine's account directory: another runner hands the conversation over, so it needs
+  // a runner that seeds from the record — and nothing else stops it now.
+  const across = { runtime: AgentProvider.CODEX, assignedRunnerId: 'source' };
+  assert.equal(moveTargetRefusal(across, moveTarget([SESSION_MOVE_V1])), update);
+  assert.equal(moveTargetRefusal(across, moveTarget([SESSION_MOVE_V1, 'session-handoff/v1'])), null);
+  // Its own runner resumes the thread: move support alone will do.
+  const within = { runtime: AgentProvider.CODEX, assignedRunnerId: 'destination' };
+  assert.equal(moveTargetRefusal(within, moveTarget([SESSION_MOVE_V1])), null);
+  // A runner that says it has no Codex still can't take it.
+  const target = moveTarget([SESSION_MOVE_V1, 'session-handoff/v1']);
+  const noCodex = { ...target, runner: { ...target.runner, engines: [{ engine: AgentProvider.CODEX, installed: false }] } };
+  assert.equal(moveTargetRefusal(across, noCodex), "Mac mini can't run Codex");
+});
+
+test('a handoff move clears the runtime session id and sets the flag to where the session came from', () => {
+  assert.deepEqual(
+    handoffAfterMove({ seedFromRecord: null, branch: 'orbit/ledger-a1b2c3', workspace: { name: 'wikova home' } }),
+    { runtimeSessionId: null, seedFromRecord: { workspace: 'wikova home', branch: 'orbit/ledger-a1b2c3' } },
+  );
+  // One that ran in its workspace's own directory left its work there, on no branch of its own.
+  assert.deepEqual(
+    handoffAfterMove({ seedFromRecord: null, branch: null, workspace: { name: 'notes' } }),
+    { runtimeSessionId: null, seedFromRecord: { workspace: 'notes' } },
+  );
+  // Moved again before the handoff was taken: the conversation is still where the first move found it.
+  assert.deepEqual(
+    handoffAfterMove({ seedFromRecord: { workspace: 'wikova home' }, branch: 'orbit/ledger-a1b2c3', workspace: { name: 'site' } }),
+    { runtimeSessionId: null },
+  );
+});
+
+test('the claim hands on what a stored flag says of where the session came from, and nothing else', () => {
+  assert.deepEqual(sessionHandoffSeedOf({ workspace: 'wikova home', branch: 'orbit/ledger' }), { workspace: 'wikova home', branch: 'orbit/ledger' });
+  assert.deepEqual(sessionHandoffSeedOf({ workspace: '', branch: 7, extra: 'x' }), {});
+  assert.deepEqual(sessionHandoffSeedOf('not an object'), {});
 });

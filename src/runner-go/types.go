@@ -1762,6 +1762,11 @@ type ClaimedSession struct {
 	HelpAsk          *HelpAskMarker `json:"helpAsk,omitempty"`
 	SessionUUID      string         `json:"sessionUuid"`
 	RuntimeSessionID string         `json:"runtimeSessionId,omitempty"`
+	// SeedFromRecord is the seed-from-record flag (session_handoff.go): the session was moved by handoff and its new
+	// native conversation has not taken the handoff yet. The engine starts its new-session path whatever
+	// RuntimeSessionID names, and its first prompt opens with Orbit's record of the old conversation. Nil otherwise;
+	// cleared on the job once the engine took that prompt, so a respawn resumes the conversation it went into.
+	SeedFromRecord *SessionHandoffSeed `json:"seedFromRecord,omitempty"`
 	// LeaseOwner is the runner process identity observed when the server built this claim.
 	// A fresh process CAS-takes it over before it may activate an inbox generation.
 	LeaseOwner string `json:"leaseOwner,omitempty"`
@@ -2063,6 +2068,9 @@ type ReclaimSession struct {
 	// ImportSourceCwd, cf. ClaimedSession.ImportSourceCwd: non-nil only while a transcript
 	// import is unfinished, and it names the cwd the runner locates the transcript from.
 	ImportSourceCwd *string `json:"importSourceCwd,omitempty"`
+	// SeedFromRecord, cf. ClaimedSession.SeedFromRecord: a runner that restarted before the engine took the handoff
+	// starts the new conversation again, rather than resume one the handoff never reached.
+	SeedFromRecord *SessionHandoffSeed `json:"seedFromRecord,omitempty"`
 	// ImportOnly, cf. ClaimedSession.ImportOnly: the reclaimed session is an unfinished import
 	// on a control plane that ends the claim with the import, so finishing it here does not
 	// spawn either — a runner that restarted mid-import must not warm an engine for a

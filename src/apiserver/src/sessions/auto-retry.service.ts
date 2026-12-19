@@ -515,6 +515,7 @@ export class AutoRetryService implements OnModuleInit, OnModuleDestroy {
         cancelRequestedAt: true,
         startedAt: true,
         runtimeSessionId: true,
+        seedFromRecord: true,
         assignedRunner: {
           select: {
             planUsage: true, engines: true, status: true, ...RUNNER_BEATS, capabilities: true, accountPauses: true,
