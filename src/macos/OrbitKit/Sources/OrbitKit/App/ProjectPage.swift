@@ -1143,7 +1143,7 @@ public enum ProjectPage {
         case .landedWithoutConfirmation: return .landedWithoutConfirmation
         case .unknown: return .unknown
         case .integrationConflict, .integrationCheckFailed, .integrationError, .taskFailed,
-             .deliveryReview, .landingLeaseExpired, .landingUnobserved:
+             .checkUnavailable, .deliveryReview, .landingLeaseExpired, .landingUnobserved:
             return .escalated
         }
     }

@@ -208,8 +208,8 @@ final class OpenItemDeliveryCopyParityTests: XCTestCase {
         let table = try section(web, from: "const KIND_LABEL", to: "\n};", Self.webCard)
         let pairs = try zip(captures(table, "(?m)^  (\\w+):"),
                             captures(table, "(?m)^  \\w+: '([^']*)',")).map { ($0, $1) }
-        guard pairs.count == 7 else {
-            throw ParityError.notDeclared(what: "the seven kind labels", file: Self.webCard)
+        guard pairs.count == 8 else {
+            throw ParityError.notDeclared(what: "the eight kind labels", file: Self.webCard)
         }
         for (kind, label) in pairs {
             let mine = ProjectOpenItemKind(rawValue: kind)

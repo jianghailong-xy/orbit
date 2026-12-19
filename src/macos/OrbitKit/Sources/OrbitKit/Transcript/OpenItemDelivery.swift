@@ -246,6 +246,7 @@ public enum OpenItemDeliveryCard {
         case .integrationCheckFailed: return "Checks failed"
         case .integrationError:       return "Integration error"
         case .taskFailed:             return "Task failed"
+        case .checkUnavailable:       return "The check could not run"
         case .promotionApproval:      return "Merge approval"
         case .coordinatorQuestion:    return "Question"
         case .fusePaused:             return "Project paused"
