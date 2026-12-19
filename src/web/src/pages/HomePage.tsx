@@ -55,7 +55,12 @@ type Scene = 'project' | 'machines' | 'cloud' | 'you';
 /** The four views the hero's window can show, and the line under each. */
 const SCENES: Array<{ id: Scene; label: string; caption: string }> = [
   { id: 'project', label: 'A project', caption: 'One project, three agents, three machines, one question for you.' },
-  { id: 'cloud', label: 'Orbit Cloud', caption: 'A session on your cloud machine asks for a sandbox, runs the tests in it and leaves the report in your drive.' },
+  {
+    id: 'cloud',
+    label: 'Orbit Cloud',
+    caption:
+      'A session on your cloud machine claims a 4-core sandbox on demand, runs the suite, writes the report to Drive and returns the compute.',
+  },
   { id: 'machines', label: 'Your machines', caption: 'Every machine you register, the sessions on it, and the command that adds the next one.' },
   { id: 'you', label: 'What needs you', caption: 'Six sessions open, three of them waiting on you, each saying what it wants.' },
 ];
@@ -357,13 +362,13 @@ function CloudScene() {
         <div className="home-talk">
           <div className="home-me">Run the integration tests against Postgres 16 and tell me what breaks.</div>
           <p className="home-work">Worked for 6m 12s</p>
-          <Step tool="sandbox_create">A Linux sandbox of its own, ready in 40s</Step>
-          <Step>Started Postgres 16 inside the sandbox</Step>
-          <Step>Ran 214 tests: 212 passed, 2 failed</Step>
+          <Step tool="sandbox_create">Claimed a 4-core Linux sandbox (16 GB RAM), ready in 40s</Step>
+          <Step>Started Postgres 16 and ran 214 tests: 212 passed, 2 failed</Step>
           <Step tool="drive_put">Reports/pg16-run.md</Step>
+          <Step tool="sandbox_stop">Returned the sandbox compute (disk kept 30 days)</Step>
           <p className="home-say">
             Two failures, both in the invoice rounding tests. The report in your Drive has the failing queries and the
-            fix I would make. The sandbox stops with this session and is kept for 30 days.
+            fix I would make. The sandbox is stopped and its compute returned.
           </p>
         </div>
         <Composer placeholder="Reply" />
@@ -379,6 +384,10 @@ function CloudScene() {
         <div className="home-stack">
           <div className="home-stack-head">Cloud Machine</div>
           <div className="home-row">
+            <span className="home-meta">Environment</span>
+            <span className="home-row-right home-row-right--strong">repos, sign-ins &amp; 9 CLIs</span>
+          </div>
+          <div className="home-row">
             <span className="home-meta">When idle</span>
             <span className="home-row-right home-row-right--strong">sleeps after an hour</span>
           </div>
@@ -388,14 +397,14 @@ function CloudScene() {
           </div>
           <div className="home-stack-head">Sandboxes</div>
           <div className="home-row">
-            <Dot kind="run" />
-            <Chip>linux</Chip>
-            <span className="home-row-right">running · 6 min</span>
+            <Dot />
+            <Chip>linux · 4 cores</Chip>
+            <span className="home-row-right">returned · disk kept 30d</span>
           </div>
           <div className="home-row">
             <Dot />
             <Chip>android</Chip>
-            <span className="home-row-right">stopped · kept 30 days</span>
+            <span className="home-row-right">returned after APK check</span>
           </div>
           <div className="home-stack-head">Drive</div>
           <div className="home-row">
@@ -1647,7 +1656,8 @@ export function HomePage() {
           <h2>
             Orbit Cloud.{' '}
             <span>
-              A runner, sandboxes and a drive, there the moment you sign up, working beside your own machines.
+              A cloud development environment ready when you sign up, and elastic compute your agents use on demand and
+              return at any time.
             </span>
           </h2>
           <div className="home-three">
@@ -1661,12 +1671,12 @@ export function HomePage() {
                   </span>
                 </div>
                 <div className="home-row">
-                  <span className="home-meta">Checkouts</span>
-                  <span className="home-row-right home-row-right--strong">3 repositories</span>
+                  <span className="home-meta">Environment</span>
+                  <span className="home-row-right home-row-right--strong">Linux · 9 agent CLIs &amp; tools</span>
                 </div>
                 <div className="home-row">
-                  <span className="home-meta">Engine sign-ins</span>
-                  <span className="home-row-right home-row-right--strong">kept on its volume</span>
+                  <span className="home-meta">Persistent volume</span>
+                  <span className="home-row-right home-row-right--strong">3 repos · sign-ins kept</span>
                 </div>
                 <div className="home-row">
                   <span className="home-meta">When idle</span>
@@ -1678,24 +1688,25 @@ export function HomePage() {
                 </div>
               </div>
               <p className="home-note">
-                <b>Cloud Machine.</b> A machine of your own in Orbit Cloud, so the first session needs no local setup at
-                all.
+                <b>Cloud Machine.</b> A cloud-based development environment for your agents: repositories, tools and
+                sign-ins stay on its persistent volume, ready from the web or your phone even when your laptop is
+                closed.
               </p>
             </div>
             <div>
               <div className="home-panel">
                 <div className="home-panel-head">
                   <b>Sandboxes</b>
-                  <span className="home-panel-head-right">2 kept</span>
+                  <span className="home-panel-head-right">1 running · 4 cores</span>
                 </div>
                 <div className="home-row">
                   <Dot kind="run" />
                   <b>Integration tests on Postgres 16</b>
                 </div>
                 <div className="home-row">
-                  <Chip>linux</Chip>
-                  <span className="home-meta">running · 6 min</span>
-                  <span className="home-row-right">stops with its session</span>
+                  <Chip>linux · 4 cores · 16 GB</Chip>
+                  <span className="home-meta">running</span>
+                  <span className="home-row-right">returned when done</span>
                 </div>
                 <div className="home-row">
                   <Dot />
@@ -1703,13 +1714,14 @@ export function HomePage() {
                 </div>
                 <div className="home-row">
                   <Chip>android</Chip>
-                  <span className="home-meta">stopped</span>
-                  <span className="home-row-right">kept 30 days · wake</span>
+                  <span className="home-meta">stopped by agent</span>
+                  <span className="home-row-right">compute returned</span>
                 </div>
               </div>
               <p className="home-note">
-                <b>Sandbox.</b> A separate environment an agent asks for when its tests need a real database, another
-                Linux or an Android emulator.
+                <b>Sandboxes.</b> Elastic compute available at any time: agents on the cloud or on your own machines
+                spin up isolated Linux, Windows or Android machines for heavy builds, parallel test suites, databases or
+                untrusted code, and return them as soon as the job is done.
               </p>
             </div>
             <div>
@@ -1739,8 +1751,9 @@ export function HomePage() {
                 </div>
               </div>
               <p className="home-note">
-                <b>Drive.</b> One drive shared by you and your agents: a folder on the cloud machine, a file browser on
-                the web and your phone.
+                <b>Drive.</b> Shared storage that outlives every session and sandbox: a folder at <code>~/Drive</code>{' '}
+                on your cloud machine and a file browser on the web and your phone, for the specs you hand in and the
+                reports agents hand back.
               </p>
             </div>
           </div>

@@ -510,6 +510,13 @@ describe('the root of Orbit\'s hosted service, signed out', () => {
 
     await openTab('Orbit Cloud');
     expect(drawing().textContent).toContain('sandbox_create');
+    expect(drawing().textContent).toContain('sandbox_stop');
+
+    const cloudSection = container.querySelector('#cloud');
+    expect(cloudSection?.querySelector('h2')?.textContent).toContain('A cloud development environment ready when you sign up');
+    expect(cloudSection?.querySelector('h2')?.textContent).toContain('elastic compute your agents use on demand and return at any time');
+    expect(cloudSection?.textContent).toContain('A cloud-based development environment for your agents');
+    expect(cloudSection?.textContent).toContain('Elastic compute available at any time');
 
     await openTab('What needs you');
     expect(drawing().textContent).toContain('Confirm this task is done?');
