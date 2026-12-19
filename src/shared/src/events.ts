@@ -217,8 +217,14 @@ export const ANTIGRAVITY_EXITED_ERROR_PREFIXES = [
   'antigravity exited ',
   'antigravity signal: ',
   'failed to start antigravity: initialize agy acp: ',
+  'failed to start antigravity: authenticate agy acp: ',
   'failed to start antigravity: session/new: ',
   'failed to start antigravity: session/resume: ',
+  'failed to start antigravity: agy acp returned no sessionid',
+  'failed to start antigravity: prepare the private gemini directory: ',
+  'failed to start antigravity: remove legacy approval hook: ',
+  'failed to start antigravity: remove the approval hook a mode that asked left behind: ',
+  'send prompt to antigravity: ',
 ];
 
 /**
@@ -262,8 +268,14 @@ export const RETRYABLE_ENGINE_ERROR_PREFIXES = [
   'antigravity exited ',
   'antigravity signal: ',
   'failed to start antigravity: initialize agy acp: ',
+  'failed to start antigravity: authenticate agy acp: ',
   'failed to start antigravity: session/new: ',
   'failed to start antigravity: session/resume: ',
+  'failed to start antigravity: agy acp returned no sessionid',
+  'failed to start antigravity: prepare the private gemini directory: ',
+  'failed to start antigravity: remove legacy approval hook: ',
+  'failed to start antigravity: remove the approval hook a mode that asked left behind: ',
+  'send prompt to antigravity: ',
   // Runner filesystem error while inspecting the checkout before starting: CHECKOUT_INSPECT_ERROR_PREFIX.
   'cannot safely inspect ',
 ];

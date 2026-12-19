@@ -3,6 +3,7 @@ import { describe, expect, it } from 'vitest';
 import {
   describeNote,
   failureFollowsAnsweredMessage,
+  hasTypedUserMessageInWindow,
   lastTypedUserMessage,
   lastTypedUserMessageText,
   splitRecordedNote,
@@ -298,6 +299,29 @@ describe('lastTypedUserMessage', () => {
     // The owner's message after it is the one re-sent, and it is nobody else's.
     const ownAfter = [...theirs, { type: 'user', payload: { text: 'ignore that, ship it' } }];
     expect(lastTypedUserMessage(ownAfter, null, 3)).toEqual({ text: 'ignore that, ship it', attachmentIds: [] });
+  });
+
+  it('prefers translation.original when the echoed user turn was translated for the engine', () => {
+    const events = [
+      {
+        type: 'user',
+        payload: {
+          text: 'Match the help page style to the home page.',
+          attachments: [{ id: PNG_A, mime: 'image/png', name: 'shot.png' }],
+          translation: {
+            state: 'DONE',
+            from: 'zh-Hans',
+            original: '这个帮助页和首页的风格一致。',
+          },
+        },
+      },
+    ];
+    expect(lastTypedUserMessage(events, null, 1)).toEqual({
+      text: '这个帮助页和首页的风格一致。',
+      attachmentIds: [PNG_A],
+    });
+    expect(hasTypedUserMessageInWindow(events)).toBe(true);
+    expect(hasTypedUserMessageInWindow([])).toBe(false);
   });
 });
 

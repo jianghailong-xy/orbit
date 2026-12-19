@@ -45,8 +45,14 @@ internal object EngineErrors {
         "antigravity exited ",
         "antigravity signal: ",
         "failed to start antigravity: initialize agy acp: ",
+        "failed to start antigravity: authenticate agy acp: ",
         "failed to start antigravity: session/new: ",
         "failed to start antigravity: session/resume: ",
+        "failed to start antigravity: agy acp returned no sessionid",
+        "failed to start antigravity: prepare the private gemini directory: ",
+        "failed to start antigravity: remove legacy approval hook: ",
+        "failed to start antigravity: remove the approval hook a mode that asked left behind: ",
+        "send prompt to antigravity: ",
         // Runner filesystem error while inspecting the checkout before starting (checkoutInspectErrorPrefix).
         "cannot safely inspect ")
 
@@ -71,8 +77,14 @@ internal object EngineErrors {
         "antigravity exited ",
         "antigravity signal: ",
         "failed to start antigravity: initialize agy acp: ",
+        "failed to start antigravity: authenticate agy acp: ",
         "failed to start antigravity: session/new: ",
         "failed to start antigravity: session/resume: ",
+        "failed to start antigravity: agy acp returned no sessionid",
+        "failed to start antigravity: prepare the private gemini directory: ",
+        "failed to start antigravity: remove legacy approval hook: ",
+        "failed to start antigravity: remove the approval hook a mode that asked left behind: ",
+        "send prompt to antigravity: ",
     )
 
     /** Is this Antigravity exiting abnormally mid-turn or during ACP startup handshake? */

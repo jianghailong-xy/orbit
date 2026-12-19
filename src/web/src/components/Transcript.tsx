@@ -547,6 +547,9 @@ export function DshRepairCard({ repair, help, seq }: { repair: DshRepair; help: 
   const keyProblem = repair === 'needsKey' || repair === 'invalidKey';
   const helpError = repair === 'invalidKey' ? 'provider.key-invalid'
     : repair === 'updateRunner' ? 'runner.outdated' : repair === 'notInstalled' ? 'engine.not-installed' : undefined;
+  useEffect(() => {
+    if (keyProblem && !help.retryWordsAreTheReaders) help.onNeedRetryText?.();
+  }, [keyProblem, help.retryWordsAreTheReaders, help.onNeedRetryText]);
   return (
     <div className="chat-authfix" data-seq={seq} data-dsh-repair={repair} data-help-error={helpError}>
       <HelpForError error={helpError} />
@@ -658,6 +661,9 @@ export function AntigravityRepairCard({ repair, help, seq, ts }: {
   const machine = help.runnerName || 'this runner';
   const helpError = repair === 'updateRunner' ? 'runner.outdated'
     : repair === 'notInstalled' ? 'engine.not-installed' : 'engine.signed-out';
+  useEffect(() => {
+    if (repair === 'needsKey' && !help.retryWordsAreTheReaders) help.onNeedRetryText?.();
+  }, [repair, help.retryWordsAreTheReaders, help.onNeedRetryText]);
   return (
     <div className="chat-authfix" data-seq={seq} data-help-error={helpError}>
       <HelpForError error={helpError} />

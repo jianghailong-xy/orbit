@@ -240,16 +240,26 @@ describe('isRetryableApiErrorText', () => {
     const killed = 'Antigravity signal: killed before finishing the turn';
     const acpInit =
       'failed to start Antigravity: initialize agy acp: Antigravity exited with code 2 before finishing the turn';
+    const acpAuth =
+      'failed to start Antigravity: authenticate agy acp: context deadline exceeded';
     const acpNew =
-      'failed to start Antigravity: session/new: Antigravity exited with code 2 before finishing the turn';
+      'failed to start Antigravity: session/new: context deadline exceeded';
     const acpResume =
       'failed to start Antigravity: session/resume: Antigravity exited with code 2 before finishing the turn';
-    for (const error of [code2, cleanExit, killed, acpInit, acpNew, acpResume]) {
+    const acpNoSession =
+      'failed to start Antigravity: agy acp returned no sessionId';
+    const geminiDir =
+      'failed to start Antigravity: prepare the private Gemini directory: input/output error';
+    const sendPrompt =
+      'send prompt to Antigravity: write |1: broken pipe';
+    for (const error of [code2, cleanExit, killed, acpInit, acpAuth, acpNew, acpResume, acpNoSession, geminiDir, sendPrompt]) {
       expect(isRetryableApiErrorText(error)).toBe(true);
       expect(isRetryableApiErrorText(`  ${error}`)).toBe(true);
       expect(isAntigravityExitedErrorText(error)).toBe(true);
     }
     // Policy refusals, missing binaries and ordinary replies mentioning the sentence are not abnormal exits.
+    expect(isAntigravityExitedErrorText('failed to start Antigravity: Antigravity CLI ("agy") not found')).toBe(false);
+    expect(isRetryableApiErrorText('failed to start Antigravity: Antigravity CLI ("agy") not found')).toBe(false);
     expect(isAntigravityExitedErrorText('Antigravity requires a newer Orbit runner; update this runner first')).toBe(false);
     expect(isAntigravityExitedErrorText(`Session failed: "${code2}".`)).toBe(false);
     expect(isRetryableApiErrorText(`Session failed: "${code2}".`)).toBe(false);
