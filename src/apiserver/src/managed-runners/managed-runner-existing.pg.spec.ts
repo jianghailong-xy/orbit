@@ -18,7 +18,7 @@
  *   - unregistering or removing the managed runner, or deleting its owner, is refused;
  *   - work addressed to a sleeping managed runner — a message, a task run, a due scheduled wakeup, a
  *     watch's delivery and an armed auto retry — goes exactly the self-managed way (queued, waiting
- *     for its runner; the retry gives up after the ordinary 30 minutes) and wakes nothing: no demand,
+ *     for its runner; the retry gives up after the 60 minutes a managed runner is waited for) and wakes nothing: no demand,
  *     no desired state, no capacity pool written;
  *   - a draining mapping holds nothing back while management is off: its instance still claims, is
  *     asked to stop for nothing, and its workload report is not stored;
@@ -210,7 +210,7 @@ test('managed runners switched off with existing state: nothing is stopped, dele
   async function disabledBoot(label: string, extra: NodeJS.ProcessEnv) {
     // Work addressed to the sleeping managed runner, one of each kind, written before the boot so the
     // server's own workers meet it: a parked session a message goes to, one a due wakeup belongs to,
-    // one a watch observes, and a failed run armed for retry 45 minutes after it failed.
+    // one a watch observes, and a failed run armed for retry 75 minutes after it failed.
     const messaged = await session(asleep, 'AWAITING_INPUT');
     const scheduled = await session(asleep, 'AWAITING_INPUT');
     await sql.query(
@@ -221,7 +221,7 @@ test('managed runners switched off with existing state: nothing is stopped, dele
     const observer = await session(asleep, 'AWAITING_INPUT');
     const retried = await session(asleep, 'FAILED', { retry_attempts: 1, error: 'overloaded' });
     // Timestamps without a zone, written by the database's own clock as the application writes them.
-    await sql.query(`UPDATE "session" SET retry_at = now() - interval '1 second', finished_at = now() - interval '45 minutes' WHERE id = $1`, [retried]);
+    await sql.query(`UPDATE "session" SET retry_at = now() - interval '1 second', finished_at = now() - interval '75 minutes' WHERE id = $1`, [retried]);
     await sql.query(
       `INSERT INTO "run_event"("id","session_id","seq","type","payload") VALUES (gen_random_uuid(),$1,1,'user','{"text":"do the work"}'::jsonb)`,
       [retried],
@@ -337,7 +337,7 @@ test('managed runners switched off with existing state: nothing is stopped, dele
       }
       const retry = await statusOf(retried);
       assert.equal(retry.status, 'FAILED');
-      assert.equal(retry.retryAttempts, 1, 'the retry gave up the ordinary way, after 30 minutes offline, spending nothing');
+      assert.equal(retry.retryAttempts, 1, 'the retry gave up the ordinary way, after 60 minutes offline, spending nothing');
 
       // The draining mapping holds nothing back while management is off: its instance claims, is not
       // asked to stop, and its workload report is not stored.
