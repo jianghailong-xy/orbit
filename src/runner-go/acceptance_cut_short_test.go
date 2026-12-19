@@ -38,7 +38,7 @@ func TestOnlyAnAcceptanceCommandTheRunnerEndedIsCutShort(t *testing.T) {
 			started := filepath.Join(t.TempDir(), "started")
 			resp := c.resp
 			resp.TurnID, resp.Kind = "turn-1", "shell"
-			resp.Content = "touch " + started + "; " + resp.Content
+			resp.Content = "touch " + shellQuote(filepath.ToSlash(started)) + "; " + resp.Content
 			ctx, cancel := context.WithCancel(context.Background())
 			defer cancel()
 			poller := &inboxPoller{}
@@ -65,8 +65,12 @@ func TestOnlyAnAcceptanceCommandTheRunnerEndedIsCutShort(t *testing.T) {
 			if req.Status != c.wantStatus {
 				t.Fatalf("the turn settled %s (%q), want %s", req.Status, req.Result, c.wantStatus)
 			}
-			if c.wantStatus == stSucceeded && (req.ShellExitCode == nil || *req.ShellExitCode != c.wantExit) {
-				t.Errorf("the turn reported exit %v, want %d", req.ShellExitCode, c.wantExit)
+			if c.wantStatus == stSucceeded {
+				if req.ShellExitCode == nil {
+					t.Errorf("the turn reported no exit code, want %d", c.wantExit)
+				} else if *req.ShellExitCode != c.wantExit {
+					t.Errorf("the turn reported exit %d, want %d", *req.ShellExitCode, c.wantExit)
+				}
 			}
 			if req.AcceptanceEndReason != c.wantReason || (req.AcceptanceDurationMs != nil) != resp.TaskAcceptance {
 				t.Errorf("reason = %q, duration = %v, want %q on acceptance turns only", req.AcceptanceEndReason, req.AcceptanceDurationMs, c.wantReason)

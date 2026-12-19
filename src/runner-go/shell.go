@@ -282,8 +282,12 @@ func runShellTurn(ctx context.Context, execDir, command string, emit emitFn, tur
 			exit = -1
 			out += "\n[" + err.Error() + "]"
 		}
-		if errors.Is(endErr, context.DeadlineExceeded) && ctx.Err() == nil {
+		// Windows ends a killed process with the code it is given, not a signal: a kill at the budget or at a
+		// runner stop is -1 there too.
+		if endErr != nil {
 			exit = -1
+		}
+		if errors.Is(endErr, context.DeadlineExceeded) && ctx.Err() == nil {
 			reason = "budget"
 			out += fmt.Sprintf(
 				"\n[orbit: killed at this shell turn's %s budget. For an acceptance check, raise acceptanceTimeoutSeconds or shorten the command.]",
