@@ -39,7 +39,15 @@ internal object EngineErrors {
         // Antigravity refusing to start on a model and effort Google's model list briefly did not offer.
         "invalid model selection (",
         // Antigravity's own sentence for a request to Google that failed (networkIssueErrorPrefix).
-        "there was a network issue connecting to the server")
+        "there was a network issue connecting to the server",
+        // Antigravity exiting abnormally mid-turn or during ACP startup handshake (antigravityExitedErrorPrefixes).
+        "antigravity exited ",
+        "antigravity signal: ",
+        "failed to start antigravity: initialize agy acp: ",
+        "failed to start antigravity: session/new: ",
+        "failed to start antigravity: session/resume: ",
+        // Runner filesystem error while inspecting the checkout before starting (checkoutInspectErrorPrefix).
+        "cannot safely inspect ")
 
     /** Antigravity's wrapper around a model request whose connection broke before Google answered (web
      * `DROPPED_CONNECTION_ERROR_PREFIX`): nothing ran, so it is retried, and the card says the connection dropped. */
@@ -56,6 +64,29 @@ internal object EngineErrors {
     /** Is this Antigravity saying it could not reach Google's server? */
     fun isNetworkIssueErrorText(text: String?): Boolean =
         text != null && text.trimStart().lowercase().startsWith(networkIssueErrorPrefix)
+
+    /** Antigravity (`agy`) exiting abnormally mid-turn or during ACP startup handshake (web `ANTIGRAVITY_EXITED_ERROR_PREFIXES`). */
+    internal val antigravityExitedErrorPrefixes = listOf(
+        "antigravity exited ",
+        "antigravity signal: ",
+        "failed to start antigravity: initialize agy acp: ",
+        "failed to start antigravity: session/new: ",
+        "failed to start antigravity: session/resume: ",
+    )
+
+    /** Is this Antigravity exiting abnormally mid-turn or during ACP startup handshake? */
+    fun isAntigravityExitedErrorText(text: String?): Boolean {
+        if (text == null) return false
+        val opening = text.trimStart().lowercase()
+        return antigravityExitedErrorPrefixes.any { opening.startsWith(it) }
+    }
+
+    /** Runner filesystem error while inspecting the checkout before starting (web `CHECKOUT_INSPECT_ERROR_PREFIX`). */
+    internal const val checkoutInspectErrorPrefix = "cannot safely inspect "
+
+    /** Is this the runner failing to read the checkout's `.agents` or project MCP configuration? */
+    fun isCheckoutInspectErrorText(text: String?): Boolean =
+        text != null && text.trimStart().lowercase().startsWith(checkoutInspectErrorPrefix)
 
     /** Wording of a failure in the *connection* to the API rather than a credential it rejected: Cloudflare's
      * block page at the edge, and a socket the request died on. Claude Code wraps both in "Failed to authenticate",
@@ -194,7 +225,13 @@ internal object EngineErrors {
 
     /** The auto-retry card's own title for a failure that fixes itself (OrbitKit `AutoRetryLogic`). */
     fun autoRetryTitle(quota: Boolean, message: String): String =
-        if (!quota) (if (isDroppedConnectionErrorText(message)) "Connection dropped" else "Provider unavailable") else "${quotaWindow(message).replaceFirstChar(Char::uppercase)} reached"
+        if (!quota) when {
+            isDroppedConnectionErrorText(message) -> "Connection dropped"
+            isNetworkIssueErrorText(message) -> "Can’t reach Google"
+            isAntigravityExitedErrorText(message) -> "Antigravity exited unexpectedly"
+            isCheckoutInspectErrorText(message) -> "Couldn’t read the checkout"
+            else -> "Provider unavailable"
+        } else "${quotaWindow(message).replaceFirstChar(Char::uppercase)} reached"
 
     /** Which quota window a usage-limit message says ran out (web `quotaWindow`): the runtime's "session limit" is its 5-hour one. */
     fun quotaWindow(message: String): String {

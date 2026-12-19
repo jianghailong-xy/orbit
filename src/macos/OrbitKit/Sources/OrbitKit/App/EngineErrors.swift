@@ -67,6 +67,14 @@ public enum EngineErrors {
         "invalid model selection (",
         // Antigravity's own sentence for a request to Google that failed (networkIssueErrorPrefix).
         "there was a network issue connecting to the server",
+        // Antigravity exiting abnormally mid-turn or during ACP startup handshake (antigravityExitedErrorPrefixes).
+        "antigravity exited ",
+        "antigravity signal: ",
+        "failed to start antigravity: initialize agy acp: ",
+        "failed to start antigravity: session/new: ",
+        "failed to start antigravity: session/resume: ",
+        // Runner filesystem error while inspecting the checkout before starting (checkoutInspectErrorPrefix).
+        "cannot safely inspect ",
     ]
 
     /// Antigravity's wrapper around a model request whose connection broke before Google answered
@@ -89,6 +97,33 @@ public enum EngineErrors {
     static func isNetworkIssueErrorText(_ text: String?) -> Bool {
         guard let text else { return false }
         return text.drop(while: { $0.isWhitespace }).lowercased().hasPrefix(networkIssueErrorPrefix)
+    }
+
+    /// Antigravity (`agy`) exiting abnormally mid-turn or during ACP startup handshake
+    /// (web `ANTIGRAVITY_EXITED_ERROR_PREFIXES`).
+    static let antigravityExitedErrorPrefixes = [
+        "antigravity exited ",
+        "antigravity signal: ",
+        "failed to start antigravity: initialize agy acp: ",
+        "failed to start antigravity: session/new: ",
+        "failed to start antigravity: session/resume: ",
+    ]
+
+    /// Is this Antigravity exiting abnormally mid-turn or during ACP startup handshake?
+    static func isAntigravityExitedErrorText(_ text: String?) -> Bool {
+        guard let text else { return false }
+        let opening = text.drop(while: { $0.isWhitespace }).lowercased()
+        return antigravityExitedErrorPrefixes.contains { opening.hasPrefix($0) }
+    }
+
+    /// Runner filesystem error while inspecting the checkout's `.agents` or project MCP configuration
+    /// before starting the engine (web `CHECKOUT_INSPECT_ERROR_PREFIX`).
+    static let checkoutInspectErrorPrefix = "cannot safely inspect "
+
+    /// Is this the runner failing to read the checkout's `.agents` or project MCP configuration?
+    static func isCheckoutInspectErrorText(_ text: String?) -> Bool {
+        guard let text else { return false }
+        return text.drop(while: { $0.isWhitespace }).lowercased().hasPrefix(checkoutInspectErrorPrefix)
     }
 
     /// Wording of a failure in the *connection* to the API rather than a credential it rejected:
