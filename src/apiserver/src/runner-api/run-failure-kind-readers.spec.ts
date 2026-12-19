@@ -115,10 +115,12 @@ test('route history: a usage-limit marker past character 40 still marks the run 
 
 test('notCountedSql is runNotCounted for a failed run: every exempt kind, the legacy markers, and what health acted on', () => {
   const sql = notCountedSql('s');
-  // Only a failed run is asked, as readRunHistory asks; then the two kinds with legacy markers, the other exempt
-  // kinds by the column alone, and account health's own mark. No part is NULL for a run with no kind.
-  assert.match(sql.sql, /^\(\(s\."finished_at" IS NOT NULL AND s\."end_reason" IS NULL AND s\."last_turn_outcome" IS NOT DISTINCT FROM 'FAILED'\) AND \(/);
-  assert.match(sql.sql, / OR \(s\.failure_kind IS NOT NULL AND s\.failure_kind IN \(\?,\?,\?,\?\)\) OR s\.account_health_effect IS NOT NULL OR \(s\.failure_code IS NOT NULL AND s\.failure_code IN \([?,]+\)\)\)\)$/);
+  // A check that could not run first, whatever the run's state (check_unavailable is NOT NULL). Otherwise only a
+  // failed run is asked, as readRunHistory asks; then the two kinds with legacy markers, the other exempt kinds by the
+  // column alone, account health's own mark and Orbit's HARNESS codes. No part is NULL for a run with no kind.
+  assert.match(sql.sql, /^\(s\.check_unavailable OR \(\(s\."finished_at" IS NOT NULL AND s\."end_reason" IS NULL AND s\."last_turn_outcome" IS NOT DISTINCT FROM 'FAILED'\) AND \(/);
+  assert.match(sql.sql, / OR \(s\.failure_kind IS NOT NULL AND s\.failure_kind IN \(\?,\?,\?,\?\)\) OR s\.account_health_effect IS NOT NULL OR \(s\.failure_code IS NOT NULL AND s\.failure_code IN \([?,]+\)\)\)\)\)$/);
+  assert.equal(runNotCounted({ checkUnavailable: true, failureKind: null, failureCode: null, error: null, accountHealthEffect: null }), 'check');
   const kinds = sql.values.filter((value) => (NOT_COUNTED_KINDS as string[]).includes(value as string));
   assert.deepEqual([...kinds].sort(), [...NOT_COUNTED_KINDS].sort(), 'each kind runNotCounted exempts, once');
   assert.deepEqual(sql.values.filter((value) => String(value).startsWith('%')), [
@@ -158,7 +160,8 @@ test('a HARNESS, SETUP or POLICY_GATE code is not counted in runNotCounted, coun
   assert.match(sql.sql, /^\(s\.failure_code IS NOT NULL AND s\.failure_code IN \([?,]+\)\)$/);
   assert.deepEqual(sql.values, [...NOT_COUNTED_FAILURE_CODES]);
   const whole = notCountedSql('s');
-  assert.ok(whole.sql.endsWith(` OR ${sql.sql}))`), 'notCountedSql excuses exactly those codes');
+  // The third parenthesis closes the check_unavailable OR that wraps the failed-run clause.
+  assert.ok(whole.sql.endsWith(` OR ${sql.sql})))`), 'notCountedSql excuses exactly those codes');
   assert.deepEqual(whole.values.slice(-NOT_COUNTED_FAILURE_CODES.length), [...NOT_COUNTED_FAILURE_CODES]);
   for (const code of NOT_COUNTED_FAILURE_CODES) assert.notEqual(notCountedFailureClass(code), null, code);
   assert.ok(!whole.values.includes('CHECK_MISMATCH'));

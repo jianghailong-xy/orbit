@@ -17,6 +17,8 @@ import { releaseWasFailureSql } from './session-release';
  * tier escalation (task-route-decision.ts readRunHistory) and by the auto-run failure budget (autoRunHoldOff, through
  * notCountedFilter, its SQL twin), so the two cannot disagree (model-routing-design.md §3.3).
  *
+ * A check that could not run leaves a parked session. Skip it even in reports that also count
+ * successful runs. The next answered turn replaces the flag, so a retry that exits counts normally.
  * Not counted, in this order:
  * - the runner's kind says the failure was the account's or the provider's: a usage limit, a model at capacity, an
  *   account that needs action, a refused credential, an access denial, a lost connection;
@@ -34,11 +36,13 @@ import { releaseWasFailureSql } from './session-release';
  * A kind health has no word for (REQUEST_REFUSED), a failed task check (CHECK_MISMATCH) and an ordinary failure count.
  */
 export function runNotCounted(run: {
+  checkUnavailable?: boolean;
   failureKind: string | null;
   failureCode: string | null;
   error: string | null;
   accountHealthEffect: string | null;
 }): ModelRoutingNotCounted | null {
+  if (run.checkUnavailable) return 'check';
   const kind = parseRunFailureKind(run.failureKind);
   if (kind) {
     const byKind = KIND_NOT_COUNTED[kind];
@@ -97,6 +101,8 @@ export function countedFilter(): Prisma.SessionWhereInput {
           { failureKind: null, OR: [{ error: null }, { NOT: { OR: markers } }] },
         ],
       },
+      // Not a run whose acceptance check could not run (check_unavailable is NOT NULL).
+      { checkUnavailable: false },
     ],
   };
 }
@@ -110,7 +116,7 @@ export function countedFilter(): Prisma.SessionWhereInput {
 export function notCountedSql(alias: string): Prisma.Sql {
   const s = Prisma.raw(alias);
   const unmarked = NOT_COUNTED_KINDS.filter((kind) => !(MARKED_KINDS as readonly RunFailureKind[]).includes(kind));
-  return Prisma.sql`(${releaseWasFailureSql(alias)} AND (${failureKindIsSql(alias, MARKED_KINDS)} OR (${s}.failure_kind IS NOT NULL AND ${s}.failure_kind IN (${Prisma.join(unmarked)})) OR ${s}.account_health_effect IS NOT NULL OR ${notCountedCodeSql(alias)}))`;
+  return Prisma.sql`(${s}.check_unavailable OR (${releaseWasFailureSql(alias)} AND (${failureKindIsSql(alias, MARKED_KINDS)} OR (${s}.failure_kind IS NOT NULL AND ${s}.failure_kind IN (${Prisma.join(unmarked)})) OR ${s}.account_health_effect IS NOT NULL OR ${notCountedCodeSql(alias)})))`;
 }
 
 /**

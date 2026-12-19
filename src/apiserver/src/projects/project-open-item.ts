@@ -87,6 +87,7 @@ export const OPEN_ITEM_KINDS = [
   'INTEGRATION_CHECK_FAILED',
   'INTEGRATION_ERROR',
   'TASK_FAILED',
+  'CHECK_UNAVAILABLE',
   'PROMOTION_APPROVAL',
   'COORDINATOR_QUESTION',
   'FUSE_PAUSED',
@@ -141,6 +142,7 @@ export const OPEN_ITEM_ESCALATION_REASONS: ReadonlyArray<OpenItemAssigneeReason>
  */
 export const COORDINATOR_EXCEPTION_KINDS: ReadonlyArray<OpenItemKind> = [
   'TASK_FAILED',
+  'CHECK_UNAVAILABLE',
   'INTEGRATION_CONFLICT',
   'INTEGRATION_CHECK_FAILED',
   'INTEGRATION_ERROR',
@@ -379,6 +381,7 @@ export function ownerItemNeed(kind: OpenItemKind | string): string {
     case 'INTEGRATION_CHECK_FAILED': return 'Checks failed';
     case 'INTEGRATION_ERROR': return 'Integration error';
     case 'TASK_FAILED': return 'Task failed';
+    case 'CHECK_UNAVAILABLE': return 'The check could not run';
     case 'PROMOTION_APPROVAL': return 'Approve merge to main';
     case 'COORDINATOR_QUESTION': return 'Question from coordinator';
     case 'FUSE_PAUSED': return 'Paused';
@@ -400,6 +403,7 @@ function primaryActionPreference(row: OpenItemDecisionRow): OpenItemAction[] {
   const sourceJob = sourceJobForOpenItem(doorInputForRow(row));
   const owner = row.assignee === 'OWNER';
   // §10.8: what this item asks the owner for is the Accept.
+  if (row.kind === 'CHECK_UNAVAILABLE') return ['RERUN_CHECK', 'EDIT_CHECK'];
   if (row.kind === 'LANDED_WITHOUT_CONFIRMATION') return ['ACCEPT'];
   // Undecided evidence asks the owner to read it: the Review opens the revision.
   if (row.kind === 'EVIDENCE_UNDECIDED') return ['REVIEW'];
@@ -505,6 +509,7 @@ export function openItemRequiredAction(row: OpenItemDecisionRow): string {
   if (row.kind === 'PROMOTION_APPROVAL') {
     return `${actor} must decide whether this promotion reaches ${main} — review it, then approve, decline, or cancel it.`;
   }
+  if (row.kind === 'CHECK_UNAVAILABLE') return 'Fix the environment or edit the check, then run the check again.';
   if (row.kind === 'TASK_FAILED') {
     return `${actor} must get this task past its failure — retry it, file a repair task, or close it.`;
   }
@@ -1129,6 +1134,12 @@ export function openItemOwed(alias: string): Prisma.Sql {
         SELECT 1 FROM "task" owed_task
          WHERE owed_task."id" = ${item}."task_id"
            AND owed_task."status" = 'DONE'
+           AND owed_task."superseded_by_task_id" IS NULL)
+      WHEN ${item}."kind" = 'CHECK_UNAVAILABLE' THEN EXISTS (
+        SELECT 1 FROM "task" owed_task
+         WHERE owed_task."id" = ${item}."task_id"
+           AND owed_task."status" IN ('OPEN', 'IN_PROGRESS')
+           AND owed_task."completion_criterion" = 'EXECUTABLE'
            AND owed_task."superseded_by_task_id" IS NULL)
       WHEN ${item}."task_id" IS NOT NULL AND ${item}."kind" = 'TASK_FAILED' THEN EXISTS (
         SELECT 1 FROM "task" owed_task
@@ -3519,6 +3530,11 @@ function openItemBody(item: OpenItemMessageSource): string {
   }
   if (item.kind === LANDING_UNOBSERVED_KIND && item.taskId) {
     return landingUnobservedMessage(item, projectId, payload, notice, doorNames);
+  }
+  if (item.kind === 'CHECK_UNAVAILABLE' && item.taskId) {
+    const why = (item.payload as { message?: string })?.message ?? 'The check could not run.';
+    return `${item.title} (task ${uuidToBase62(item.taskId)}). ${why} The task is still pending. `
+      + 'Fix the environment or edit the check with task_update, then run the check again.\n\n' + notice;
   }
   if (item.kind !== 'TASK_FAILED' || !item.taskId) {
     return `From Orbit · exception item: ${item.title}\n\n`

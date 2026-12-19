@@ -2,7 +2,8 @@
  * What a session row answers to the failure-kind filters of common/run-failure-kind-filter.ts, evaluated the way
  * Postgres would, NULLs included: a test double of `session.groupBy` reads the clause its caller asked rather than
  * assuming which query it is. Only the operators those filters use are understood (OR, AND, NOT, `failureKind` null /
- * in / notIn, `error` null / insensitive contains, `accountHealthEffect` null / not null, `failureCode` null / notIn); anything else is refused, so a filter that grows a new shape fails
+ * in / notIn, `error` null / insensitive contains, `accountHealthEffect` null / not null, `failureCode` null / notIn,
+ * `checkUnavailable` equal to a boolean); anything else is refused, so a filter that grows a new shape fails
  * its tests instead of being read as true.
  */
 export interface FailureRow {
@@ -12,6 +13,8 @@ export interface FailureRow {
   accountHealthEffect?: string | null;
   /** The code the failure was recorded with (session.failure_code); absent is none. */
   failureCode?: string | null;
+  /** The run's acceptance check could not run (session.check_unavailable, NOT NULL); absent is false. */
+  checkUnavailable?: boolean;
 }
 
 type Truth = boolean | null;
@@ -50,6 +53,9 @@ function evaluate(where: Record<string, unknown>, row: FailureRow): Truth {
       if (value === null) parts.push(code === null);
       else if ('notIn' in (value as object)) parts.push(code === null ? null : !(value as { notIn: string[] }).notIn.includes(code));
       else throw new Error(`failure-kind double: unknown failureCode filter ${JSON.stringify(value)}`);
+    } else if (key === 'checkUnavailable') {
+      if (typeof value !== 'boolean') throw new Error(`failure-kind double: unknown checkUnavailable filter ${JSON.stringify(value)}`);
+      parts.push((row.checkUnavailable ?? false) === value);
     } else throw new Error(`failure-kind double: unknown key ${key}`);
   }
   return and(parts);

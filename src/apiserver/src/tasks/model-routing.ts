@@ -407,7 +407,7 @@ export type ModelRoutingOutcome =
  * rule refused (a POLICY_GATE code): none of them is the task's, and none is its model's.
  */
 export type ModelRoutingNotCounted =
-  | 'usage-limit' | 'capacity' | 'account' | 'transport' | 'admission' | 'harness' | 'setup' | 'policy-gate';
+  | 'check' | 'usage-limit' | 'capacity' | 'account' | 'transport' | 'admission' | 'harness' | 'setup' | 'policy-gate';
 
 /** The arm a run of the draw is recorded in (task_route_decision.trial_arm). */
 export type ModelRoutingTrialArm = 'trial' | 'control' | 'explore';
@@ -1317,6 +1317,7 @@ function notCountedLine(run: ModelRoutingRun): string {
   const n = `Run ${run.ordinal}`;
   if (run.trialOf) return `${n} was a trial of ${run.trialOf}, which refused it — not counted`;
   switch (run.notCounted) {
+    case 'check': return `${n} could not run its acceptance check — not counted`;
     case 'usage-limit': return `${n} hit a usage limit — not counted`;
     case 'capacity': return `${n} found the model at capacity — not counted`;
     case 'account': return `${n} was refused by its account before it started — not counted`;

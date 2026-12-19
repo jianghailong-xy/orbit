@@ -32,6 +32,7 @@ const KIND_LABEL: Partial<Record<OpenItemKind, string>> = {
   INTEGRATION_CHECK_FAILED: 'Checks failed',
   INTEGRATION_ERROR: 'Integration error',
   TASK_FAILED: 'Task failed',
+  CHECK_UNAVAILABLE: 'The check could not run',
   PROMOTION_APPROVAL: 'Merge approval',
   COORDINATOR_QUESTION: 'Question',
   FUSE_PAUSED: 'Project paused',

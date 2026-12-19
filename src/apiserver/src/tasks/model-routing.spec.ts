@@ -1,5 +1,6 @@
 import assert from 'node:assert/strict';
 import { test } from 'node:test';
+import { runNotCounted } from '../common/run-not-counted';
 import {
   ENGINE_QUOTA_LIMIT,
   MODEL_ROUTING_POLICY_VERSION,
@@ -278,6 +279,24 @@ test('escalation takes the higher of previous tier plus one and the current sugg
   const result = route(value);
   assert.equal(result.level, 'XL');
   assert.ok(result.reasons.some((reason) => /Coordinator suggested tier XL: high cost/.test(reason)));
+});
+
+test('a killed_memory check keeps the tier, an exit 1 mismatch escalates it', () => {
+  const value = input();
+  value.task.modelHint = 'M';
+  const facts = { failureKind: null, failureCode: null, error: null, accountHealthEffect: null };
+  value.history = [{
+    ordinal: 1, level: 'M', status: 'AWAITING_INPUT', outcome: 'OK',
+    notCounted: runNotCounted({ ...facts, checkUnavailable: true }),
+  }];
+  const afterKill = route(value);
+  assert.equal(afterKill.level, 'M');
+  assert.ok(afterKill.reasons.some((line) => line.includes('could not run its acceptance check')));
+  value.history = [{
+    ordinal: 1, level: 'M', status: 'FAILED', outcome: 'ACCEPTANCE_FAILED',
+    notCounted: runNotCounted({ ...facts, checkUnavailable: false, error: 'acceptance command exited 1; expected 0' }),
+  }];
+  assert.equal(route(value).level, 'L');
 });
 
 test('acceptance failure, verifier FAIL and owner SEND_BACK all escalate', () => {

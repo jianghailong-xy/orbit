@@ -2029,9 +2029,7 @@ type RunInboxResponse struct {
 	// only thing that reads this. Meaningful only alongside TaskAcceptance: an interactive
 	// `!`-shell is never run under a task's budget.
 	//
-	// It buys wall-clock and nothing else. There is no admission, no ceiling to negotiate against
-	// and no typed termination behind it: a command that outlives this is killed and reported as
-	// exit -1, exactly as one that outlives the default is.
+	// An expired budget reports "budget" alongside the diagnostic exit code.
 	AcceptanceTimeoutSeconds int `json:"acceptanceTimeoutSeconds,omitempty"`
 	// fetch numbers the poller's fetch that brought this turn (inboxPoller.stale).
 	fetch int
@@ -2154,6 +2152,10 @@ type TurnCompleteRequest struct {
 	// the difference between a real zero/empty result and an older runner that sent neither.
 	ShellExitCode *int                   `json:"shellExitCode,omitempty"`
 	ShellOutput   *string                `json:"shellOutput,omitempty"`
+	// Only a server-queued acceptance shell reports these. A runner stop stays local.
+	AcceptanceEndReason  string `json:"acceptanceEndReason,omitempty"`
+	AcceptanceDurationMs *int64 `json:"acceptanceDurationMs,omitempty"`
+
 	Subtype       string                 `json:"subtype,omitempty"`
 	NumTurns      int                    `json:"numTurns"`
 	CostUsd       float64                `json:"costUsd"`

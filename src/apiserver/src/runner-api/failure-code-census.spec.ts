@@ -161,6 +161,9 @@ const SITES: Record<string, Record<string, Site>> = {
 
 /** Lines the pattern finds that write no FAILED onto a turn or a session, each with why. */
 const NOT_A_WRITE: Record<string, Record<string, string>> = {
+  'common/session-failure-copy.ts': {
+    "reason: sessionFailureReason({ ...row, lastTurnOutcome: 'FAILED' }),": 'reads the class of a session its caller knows failed',
+  },
   'common/transaction-retry.ts': { "notify(options.onOutcome, { ...base, outcome: 'FAILED' });": 'a transaction retry\'s own outcome' },
   'common/carrying-turn.ts': { "outcome: 'FAILED',": 'the overload\'s parameter type, which takes the code beside it' },
   'tasks/task-failure-to-creator.ts': { "where: { sessionId: runSessionId, outcome: 'FAILED' },": 'a read' },

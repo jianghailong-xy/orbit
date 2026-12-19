@@ -7,6 +7,7 @@ import (
 	"fmt"
 	"os/exec"
 	"path/filepath"
+	"regexp"
 	"strings"
 	"sync"
 	"time"
@@ -33,11 +34,7 @@ const (
 	// escape, and a task whose author did not know it was judged by host load. An hour holds a real
 	// suite; a task that needs more still says so, and one that wants the old bound declares 120.
 	//
-	// It buys wall-clock and decides nothing. A command that outlives this is killed, reported as
-	// exit -1 and compared literally against the task's expectation exactly as before — raising a
-	// default cannot turn a failing suite into a passing one. The cost is the other side of the
-	// same fact: an acceptance command that HANGS now holds its session for an hour rather than
-	// two minutes, which is the exposure tasks declaring 3600-7200 already ran under.
+	// An expired budget leaves acceptance pending until the command or its limit can be fixed.
 	acceptanceTurnTimeout = time.Hour
 	// tool_output is broadcast-only, so it cannot use the realtime bridge's durable-row
 	// fallback when a JSON event exceeds PostgreSQL NOTIFY's payload limit. 1 KiB remains
@@ -194,11 +191,6 @@ func waitWithForegroundShellOutput(wait func() error, output shellOutputSnapshot
 // declared `acceptanceTimeoutSeconds` replaces it for that task alone. Both defaults are
 // parameters rather than reads of the constants so the substitution can be exercised at
 // millisecond scale instead of across a real hour.
-//
-// This changes how long a command may run and nothing else. A command that outlives whichever
-// budget applies is still killed, still reported as exit -1, and still compared literally against
-// the task's expectation like any other integer — 0227 removed the typed termination that could
-// tell a kill from a disagreement, and nothing here brings it back.
 func shellTurnBudget(resp *RunInboxResponse, interactive, acceptance time.Duration) time.Duration {
 	if resp == nil || !resp.TaskAcceptance {
 		return interactive
@@ -216,7 +208,7 @@ func shellTurnBudget(resp *RunInboxResponse, interactive, acceptance time.Durati
 // emits a Bash tool_use/tool_result pair — the same shape claude's own Bash tool emits,
 // so the transcript renders it identically (a `$ command` card + output) with no UI
 // changes — and returns the combined stdout+stderr plus the process exit code.
-func runShellTurn(ctx context.Context, execDir, command string, emit emitFn, turnID string, env map[string]string, budget time.Duration, sessionID string) (string, int) {
+func runShellTurn(ctx context.Context, execDir, command string, emit emitFn, turnID string, env map[string]string, budget time.Duration, sessionID string, acceptance bool) (string, int, string) {
 	toolUseID := "shell-" + turnID
 	emit(evToolUse, map[string]interface{}{
 		"id": toolUseID, "name": "Bash", "input": map[string]interface{}{"command": command},
@@ -230,43 +222,71 @@ func runShellTurn(ctx context.Context, execDir, command string, emit emitFn, tur
 	var combined shellOutputBuffer
 	cmd.Stdout = &combined
 	cmd.Stderr = &combined
+	started := time.Now()
+	var oomBefore uint64
+	var hasOOMBefore, memoryKill bool
+	var pids map[int]struct{}
+	if acceptance {
+		oomBefore, hasOOMBefore = readIntegrationCgroupOOMKills()
+	}
 	checkOOM := watchMemoryTool(cctx, sessionID)
 	err := startSessionProcessTree(cmd)
 	if err == nil {
 		trackMemoryRoots(sessionID, true, cmd.Process.Pid)
+		var tracker *integrationProcessTracker
+		if acceptance {
+			tracker = startIntegrationProcessTracker(cmd.Process.Pid)
+		}
 		err = waitWithForegroundShellOutput(
 			func() error {
-				checkOOM(cmd.Process.Pid)
+				memoryKill = checkOOM(cmd.Process.Pid)
 				return waitSessionProcessTree(cmd)
 			}, &combined, emit, toolUseID,
 		)
+		if tracker != nil {
+			pids = tracker.stop()
+		}
 	}
+	endErr := cctx.Err()
 	out := combined.output()
 	exit := 0
+	reason := "exited"
 	if err != nil {
 		if ee, ok := err.(*exec.ExitError); ok {
 			exit = ee.ExitCode()
+			if acceptance && endErr == nil {
+				switch {
+				case exit < 0 || exit == 137:
+					// A shared cgroup can see another tool's OOM. Only consult it for a kill.
+					reason = "killed_signal"
+					kill := detectIntegrationCheckKill(ee, &exit, started, oomBefore, hasOOMBefore, pids)
+					if memoryKill || (kill != nil && kill.OOM) {
+						reason = "killed_memory"
+					}
+				case exit == 127 && missingShellCommand.MatchString(out):
+					reason = "tool_missing"
+				}
+			}
+		} else if errors.Is(err, exec.ErrWaitDelay) && cmd.ProcessState != nil {
+			// The command exited 0 while a process it started still held its output past WaitDelay
+			// (configureSessionProcessTree), and that process was stopped: the command's own end, as
+			// runIntegrationCommand reads it too.
+			exit = cmd.ProcessState.ExitCode()
+			out += "\n[" + err.Error() + "]"
 		} else {
-			// Failed to start, or killed by the timeout/shutdown — surface why inline.
+			// Failed to start, or killed by the timeout/shutdown — surface why inline. Only a process that
+			// never ran is a start failure; a budget or a runner stop is named below and by the caller.
+			if cmd.ProcessState == nil {
+				reason = "start_failed"
+			}
 			exit = -1
 			out += "\n[" + err.Error() + "]"
 		}
-		// A command killed at its budget arrives here as an *ExitError too — SIGKILL, so
-		// ExitCode() is already -1 — which means the branch above never ran and the transcript
-		// showed a truncated log and an exit code that a genuinely failing suite could equally
-		// have produced. Say which one it was, in the output TEXT and nowhere else: no typed
-		// termination field, no change to the exit code, and nothing stored. The transcript is
-		// the only place this difference is recorded, which is the accepted consequence of 0230.
-		// `ctx.Err() == nil` keeps the claim honest: a supervisor shutting the session down
-		// cancels this context too, and that is not the budget expiring.
-		if errors.Is(cctx.Err(), context.DeadlineExceeded) && ctx.Err() == nil {
-			// Windows ends a killed process with the code it is given, not a signal: the budget's kill is -1
-			// there too.
+		if errors.Is(endErr, context.DeadlineExceeded) && ctx.Err() == nil {
 			exit = -1
+			reason = "budget"
 			out += fmt.Sprintf(
-				"\n[orbit: killed at this shell turn's %s budget — the budget expired, the command"+
-					" did not report a failure of its own. Exit -1 is compared literally and still"+
-					" derives FAILED; declare acceptanceTimeoutSeconds on the task to raise it.]",
+				"\n[orbit: killed at this shell turn's %s budget. For an acceptance check, raise acceptanceTimeoutSeconds or shorten the command.]",
 				budget)
 		}
 		// Killed by a Stop (shell_turn_stop.go): said in the output too, which is what the engine is handed with
@@ -279,8 +299,11 @@ func runShellTurn(ctx context.Context, execDir, command string, emit emitFn, tur
 	emit(evToolResult, map[string]interface{}{
 		"toolUseId": toolUseID, "content": out, "isError": exit != 0,
 	})
-	return out, exit
+	return out, exit, reason
 }
+
+// Exit 127 alone can be a suite's own result. Require a shell or env diagnostic naming a missing program.
+var missingShellCommand = regexp.MustCompile(`(?m)^(?:(?:[^\n]*: )?[^:\n]+: command not found|(?:[^\n]*/)?(?:bash|sh|env): (?:line [0-9]+: |[0-9]+: )?[^:\n]+: (?:not found|No such file or directory))\r?$`)
 
 // splitBackground detects a user `!`-shell asking to run in the background — a single trailing
 // `&` (not `&&`) — and returns the command without it. Mirrors shell convention.
@@ -338,12 +361,8 @@ func runShellTurnBackground(bg *bgTailer, execDir, scratchDir, command, turnID s
 	})
 }
 
-// runSynchronousShellTurn executes the server-generated EXECUTABLE acceptance command in the
-// foreground and reports its exit code and complete output. There is one protocol: the control
-// plane compares that exit code against the task's declared expectation. A process that never
-// exited (timeout, cancellation, signal, failed start) has no exit code to report and is reported
-// as a failed turn like any other -- 0227 removed the typed-termination protocol that used to
-// tell those apart, and nothing here may reintroduce it.
+// runSynchronousShellTurn reports why an acceptance check ended. Only "exited" is a verdict.
+// A runner stop hands the turn back without sending or journaling a completion.
 //
 // A person's `!` command runs the same way, and is the one an interrupt stops: inbox, the poller of the loop that runs
 // it, ends its context when it reads one (shell_turn_stop.go). That turn settles INTERRUPTED with what the command had
@@ -358,9 +377,10 @@ func runSynchronousShellTurn(
 	inbox *inboxPoller,
 ) (TurnCompleteRequest, error) {
 	shellCtx, end := inbox.beginShellTurn(ctx, resp)
-	out, exitCode := runShellTurn(
+	started := time.Now()
+	out, exitCode, reason := runShellTurn(
 		shellCtx, execDir, resp.Content, emit, resp.TurnID, job.Agent.Env,
-		shellTurnBudget(resp, shellTurnTimeout, acceptanceTurnTimeout), job.SessionID,
+		shellTurnBudget(resp, shellTurnTimeout, acceptanceTurnTimeout), job.SessionID, resp.TaskAcceptance,
 	)
 	if end() {
 		emit(evInterrupt, map[string]interface{}{})
@@ -369,11 +389,18 @@ func runSynchronousShellTurn(
 			ShellOutput: &out, Subtype: "interrupted",
 		}, nil
 	}
-	return TurnCompleteRequest{
+	req := TurnCompleteRequest{
 		TurnID: resp.TurnID, Status: stSucceeded, Result: fmt.Sprintf("exit %d", exitCode),
 		ShellExitCode: &exitCode, ShellOutput: &out, Subtype: "shell",
-		// The context an acceptance command runs under ends before the command only when this runner ends it: its
-		// budget is a context of its own (runShellTurn), and no interrupt reaches it (beginShellTurn).
-		AcceptanceCutShort: resp.TaskAcceptance && ctx.Err() != nil,
-	}, nil
+	}
+	if resp.TaskAcceptance {
+		if ctx.Err() != nil {
+			reason = "runner_stopped"
+			req.AcceptanceCutShort = true
+		}
+		duration := time.Since(started).Milliseconds()
+		req.AcceptanceEndReason = reason
+		req.AcceptanceDurationMs = &duration
+	}
+	return req, nil
 }
