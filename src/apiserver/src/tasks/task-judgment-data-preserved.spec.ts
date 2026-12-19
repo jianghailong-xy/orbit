@@ -4049,7 +4049,12 @@ test('the ledger stays append-only, and every later migration is accounted for',
       // the commit-action column with its CHECK (all three from 0474), once it has checked that nothing else uses them.
       // Catalog changes only: no row is written, no judgment column is touched, and no `task` object, ledger table or
       // preserved trigger is named. It creates or replaces no function, so it is not a writer of the DONE fence.
-      '2317_retired_checkout_schema_drop'],
+      '2317_retired_checkout_schema_drop',
+      // 2318 adds two nullable columns to `session` (move_sync_ref, move_sync_sha) and creates the empty
+      // `session_machine_move` table with its index, one expiring machine-move handoff per session. No row is written,
+      // and no `task`, preserved relation, trigger, function, or DONE fence is named. Written as 2310, renumbered above
+      // main's 2317 when the project line synced main in.
+      '2318_session_machine_move'],
 
     'a later migration exists; re-read it before trusting the assertions above');
   // Stated rather than described: 0230's fence differs from 0228's by exactly one added lane.

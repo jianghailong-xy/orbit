@@ -5427,9 +5427,9 @@ export class RunnerApiController {
         }>
       >`
         SELECT CASE WHEN "end_reason" = 'moved' AND "cancel_requested_at" IS NOT NULL THEN (
-                 SELECT "operation_id" FROM "session_machine_move"
-                  WHERE "session_id" = ${sessionId}::uuid AND "runner_id" = ${runner.id}::uuid
-                    AND phase = 'release' AND expires_at > now()
+                 SELECT m."operation_id" FROM "session_machine_move" m
+                  WHERE m."session_id" = ${sessionId}::uuid AND m."runner_id" = ${runner.id}::uuid
+                    AND m."phase" = 'release' AND m."expires_at" > now()
                ) END AS "moveSyncId", id, provider, "provider_builtin" AS "providerBuiltin", engine, "owner_id" AS "ownerId", "inbox_lease_generation" AS "inboxLeaseGeneration",
                "inbox_lease_owner" AS "inboxLeaseOwner", ${legacySessionStatusSql('"session"')} AS "status", ${sessionTurnStateSql('"session"')} AS "turnState", "finished_at" AS "finishedAt",
                "merge_status" AS "mergeStatus",

@@ -970,11 +970,14 @@ export interface SessionMoveReport {
   moveSyncError?: string;
 }
 
+/** A runner's answer to one of a heartbeat's sessionMoveRequests, echoing the ids that request carried. */
+export interface SessionMoveResult extends SessionMoveReport {
+  sessionId: string;
+  status: 'pushed' | 'fetched' | 'failed';
+}
+
 export interface RunnerHeartbeatRequest {
-  sessionMoveResults?: (SessionMoveReport & {
-    sessionId: string;
-    status: 'pushed' | 'fetched' | 'failed';
-  })[];
+  sessionMoveResults?: SessionMoveResult[];
   status: RunnerStatus;
   /** How many more active turns the runner can accept right now. Warm idle
    *  runtime processes do not consume this logical scheduling capacity. */

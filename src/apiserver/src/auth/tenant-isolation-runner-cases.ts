@@ -1169,6 +1169,17 @@ export const RUNNER_ISOLATION_FIELD_CASES: Readonly<Record<string, RunnerFieldCa
     as: RUNNER,
     request: (of) => ({ params: {}, body: heartbeat({ agentDirProbes: [{ agentId: of.workspaceId, exists: true, isGitRepo: false }] }) }),
   },
+  // A machine-move result is matched only against the attempts waiting on the calling runner (sessions/session-machine-move.ts
+  // sessionMoveHeartbeat): one naming A's session matches none, so nothing of A's is advanced or failed. Sent with the
+  // capability that makes the heartbeat read the results at all.
+  'POST /runner/heartbeat body sessionMoveResults[].sessionId': {
+    as: RUNNER,
+    request: (of) => ({
+      params: {},
+      headers: { 'x-orbit-runner-capabilities': 'session-machine-move/v1' },
+      body: heartbeat({ sessionMoveResults: [{ sessionId: of.runner.machineSessionId, moveSyncId: LEASE, status: 'failed', moveSyncError: 'census' }] }),
+    }),
+  },
   // A clone report about A's workspace from B's runner moves nothing (github/github-workspace.service.ts applyCloneReports).
   'POST /runner/heartbeat body cloneReports[].workspaceId': {
     as: RUNNER,
@@ -1376,6 +1387,11 @@ export const RUNNER_ISOLATION_FIELD_CASES: Readonly<Record<string, RunnerFieldCa
   'POST /runner/sessions/:id/move body folderId': {
     as: SESSION,
     request: (of, mine) => ({ params: { id: mine.sessionId }, body: { folderId: of.folderId } }),
+  },
+  // As the owner's door: only a machine of B's own session's workspace can be chosen (sessions.service.ts switchMachine).
+  'POST /runner/sessions/:id/move body machineId': {
+    as: SESSION,
+    request: (of, mine) => ({ params: { id: mine.sessionId }, body: { machineId: of.machineId } }),
   },
   'POST /runner/sessions/:id/interrupt body clientTurnId': {
     as: SESSION,
@@ -1990,6 +2006,17 @@ export const RUNNER_ISOLATION_FIELDS_BY_HAND: Readonly<Record<string, string>> =
   'POST /runner/heartbeat body expiredCommitErrors[].operationId':
     'the commit attempt token the server minted for one of the machine\'s own sessions: compared only in the update '
     + 'scoped to that session on this runner (runner-api.controller.ts:1255)',
+  'POST /runner/heartbeat body sessionMoveResults[].moveSyncId':
+    'the machine-move attempt token the server minted and handed this runner: compared only among the attempts waiting '
+    + 'on the calling runner (sessions/session-machine-move.ts:33), and written only by a CAS that names that runner '
+    + '(sessions/session-machine-move.ts:18)',
+  'POST /runner/sessions/:id/finalize body moveSyncId':
+    'the machine-move attempt token the takeover handed this runner: recorded only after the lease-fenced finalize of '
+    + 'its own session (runner-api.controller.ts:11458), by a CAS that names the calling runner '
+    + '(sessions/session-machine-move.ts:18)',
+  'POST /runner/sessions/:id/release body moveSyncId':
+    'read only by the finalize the release hands its report to (runner-api.controller.ts:11458), as on finalize: a CAS '
+    + 'that names the calling runner and its own session (sessions/session-machine-move.ts:18)',
   'POST /runner/heartbeat body commands[].agentId':
     'part of the slash-command catalogue the machine reports about itself, stored on its own row and read back only '
     + 'through it (runner-api.controller.ts:1024)',
