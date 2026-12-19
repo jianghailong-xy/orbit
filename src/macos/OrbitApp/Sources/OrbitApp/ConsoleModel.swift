@@ -4637,7 +4637,8 @@ final class ConsoleModel {
     /// on 2026-10-07 a card quoting the window's bubble (another session's, with the failure on a
     /// turn nobody sent) had its press answered with 'no message for a retry to re-send'.
     func refreshRetryText() async {
-        guard !retryWordsAreTheReaders, serverRetryText.isEmpty, serverRetryAttachments.isEmpty, serverRetrySender == nil else { return }
+        guard !retryWordsAreTheReaders, serverRetryText.isEmpty, serverRetryAttachments.isEmpty,
+              serverRetrySender == nil, !serverNothingToResend else { return }
         let answer = try? await api.retryMessage(sessionID: sessionID)
         serverRetryText = answer?.text ?? ""
         serverRetryAttachments = answer?.attachments ?? []
@@ -4652,13 +4653,16 @@ final class ConsoleModel {
     /// the user is part-way through typing having to be moved aside and put back.
     func retryLastMessage() async {
         // The bubble when this client holds one: its words AND the files they went out with, off
-        // the same bubble. When it holds none — a run's message is thousands of events behind the
-        // window — the server's words stand in, and there are no files to carry with them.
+        // the same bubble. When it holds none — a first run before its user echo, or a run whose
+        // message is thousands of events behind the window — the server's answer supplies both.
         let last = lastUserMessage
         // Whose words this press may carry: the reader's own off their bubble, and otherwise the
         // server's answer — the only thing that knows what its chooser would re-send.
         let readers = retryWordsAreTheReaders
         guard !sending, !retryInFlight else { return }
+        if !readers, serverRetryText.isEmpty, serverRetryAttachments.isEmpty, serverRetrySender == nil, !serverNothingToResend {
+            await refreshRetryText()
+        }
         // Nothing of anybody's to re-send — the failure landed on a turn nobody sent, and the server
         // said so. The press sends the platform's own sentence in the reader's name
         // (`AutoRetryLogic.continueMessage`, quoted under the button they pressed), through the same
@@ -8188,6 +8192,7 @@ final class ConsoleModel {
     func resumeCoordinator(failed: Bool) async {
         guard !sending, !retryInFlight else { return }
         if failed {
+            await refreshRetryText()
             let readers = retryWordsAreTheReaders
             let last = lastUserMessage
             switch RetryRoute.of(loadedText: readers ? last.text : "",

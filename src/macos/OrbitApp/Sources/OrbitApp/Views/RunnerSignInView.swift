@@ -777,10 +777,8 @@ struct AntigravityRepairCardView: View {
         }
         .padding(10)
         .composerBandWash(.orange, opacity: 0.08)
-        .task {
-            await console.refreshAntigravityRepairContext()
-            if repair == .needsKey { await console.refreshRetryText() }
-        }
+        .task { await console.refreshAntigravityRepairContext() }
+        .task(id: repair) { if repair == .needsKey { await console.refreshRetryText() } }
         .onChange(of: scenePhase) { _, phase in
             if phase == .active { Task { await console.refreshAntigravityRepairContext() } }
         }

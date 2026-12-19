@@ -1639,6 +1639,9 @@ fun SessionReader(app: OrbitApplication, handle: SessionHandle, route: OrbitRout
                 val waitingProjectId = waitingSnap?.detail?.text("projectId")
                     ?: waitingSnap?.detail?.obj("projectMembership")?.text("projectId")
                 if (waitingMode != null && route.id != null) {
+                    LaunchedEffect(route.id, waitingMode) {
+                        if (waitingMode == CoordinatorWaitingMode.FAILED) console.loadRetryText()
+                    }
                     val projectApi = remember(handle) { ProjectApi(app.session, handle) { app.canWrite(handle) } }
                     Box(Modifier.padding(horizontal = 16.dp, vertical = 4.dp).conversationCard()) {
                         CoordinatorWaitingStrip(
@@ -1647,7 +1650,7 @@ fun SessionReader(app: OrbitApplication, handle: SessionHandle, route: OrbitRout
                             entries = waitingEntries,
                             onOpenTask = { taskId -> open(OrbitRoute(Destination.TASK, taskId)) },
                             onResumeCoordinator = {
-                                if (waitingMode == CoordinatorWaitingMode.FAILED && console.serverRetryText.isNotEmpty()) {
+                                if (waitingMode == CoordinatorWaitingMode.FAILED && console.retryText.isNotEmpty()) {
                                     console.retryLastMessage()
                                 } else {
                                     scope.launch { composer.sendMessage(AutoRetryLogic.continueMessage) }
