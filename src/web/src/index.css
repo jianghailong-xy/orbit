@@ -13252,6 +13252,9 @@ button.chat-jump-start:focus-visible {
 [data-tone='amber'] > .chat-quota-head > .failure-icon {
   color: var(--warning);
 }
+.failure-card[data-signed-in='true'] > .chat-quota-head > .failure-icon {
+  color: var(--success);
+}
 .failure-details {
   margin-top: 12px;
   color: var(--text-2);

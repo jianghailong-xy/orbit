@@ -469,7 +469,7 @@ import { approvalRememberOffered, DSH_RUNNER_CAPABILITY, dshRepair } from '../li
 import { DriveFilePicker } from './drive/DriveFilePicker';
 import { FailureCardShownCtx, type FailureCardPresses } from './FailureCardFrame';
 import { SessionFailureCard } from './SessionFailureCard';
-import { checkOutputTurnId, failureWorkRan, lastMessageSeq, showsFailureCard } from '../lib/sessionFailure';
+import { checkOutputTurnId, failureEventTs, failureWorkRan, lastMessageSeq, showsFailureCard } from '../lib/sessionFailure';
 import { AcceptedTurnCancelCtx, AntigravityRepairCard, hasOpenTranscriptRepairCard, PendingSendCtx, Transcript, antigravityRepair, AttachmentImage, TurnStatusFootCtx, type AuthErrorHelp, type AutoRetryHelp, type CursorQuotaHelp, type FreeModelHelp, QueuedUserTurn, type SandboxFixHelp, type SteerWithdrawHandle, type TurnAttachmentRef, type TurnImage, type UnreadSteer, unreadSteersOf } from './Transcript';
 import { PendingTray, type PendingTrayRow } from './PendingTray';
 import { PROVIDERS_BASE, PROVIDERS_LIST_KEY, type ProviderRow } from '../lib/providerAdmin';
@@ -12138,7 +12138,7 @@ export function WorkspaceView({
   );
   const hasOpenSignInFailure =
     !!selected && !selectedTrashed && !selectedMissing && !live
-    && (openTranscriptRepair || neverStarted?.cause === 'ENGINE_SIGNED_OUT');
+    && (openTranscriptRepair || neverStarted?.cause === 'ENGINE_SIGNED_OUT' || selectedSession?.failureReason?.class === 'AUTH');
   const cachedRunners = useQuery({ ...runnersQuery(), enabled: false }).data as Runner[] | undefined;
   const liveRunner = useMemo(
     () => cachedRunners?.find((r) => r.id === runner.id) ?? runner,
@@ -12438,6 +12438,10 @@ export function WorkspaceView({
   const checkTurnId = failedClass === 'TASK_CHECK' ? checkOutputTurnId(transcriptEvents) : null;
   const failureApiKey = !isEngine(outageProvider);
   const failedKeyRow = ownKeys.data?.find((p) => p.slug === outageProvider);
+  // A refused sign-in done again since it failed, by the same reading as the transcript's own sign-in card.
+  const failureSignedIn =
+    failedClass === 'AUTH' && failed?.failureReason?.code === 'CREDENTIAL_REFUSED' && !failureApiKey
+    && checkSignedIn(failureEventTs(transcriptEvents, failed.error) ?? undefined, failed.error ?? undefined);
   const failureRunAgain = neverStartedActions.startAgain ?? autoRetryHelp.onRetry;
   const failurePresses: FailureCardPresses = {
     TRY_NOW: autoRetryHelp.onRetry,
@@ -12493,6 +12497,7 @@ export function WorkspaceView({
       }}
       workRan={failureWorkRan(transcriptEvents, failed)}
       failedAt={failed.lastTurnAt ?? null}
+      signedIn={failureSignedIn ? { account: readyAccountLabel } : null}
       help={autoRetryHelp}
       presses={failurePresses}
     />
