@@ -145,6 +145,45 @@ func runFakeOpenCode2Serve(args []string, stateDir string) int {
 
 	var turnCount atomic.Int32
 	mux := http.NewServeMux()
+	var infoCount atomic.Int32
+	mux.HandleFunc("/api/info", func(w http.ResponseWriter, r *http.Request) {
+		user, pass, ok := r.BasicAuth()
+		if !ok || user != wantUser || pass != wantPass {
+			w.WriteHeader(http.StatusUnauthorized)
+			return
+		}
+		if r.Method != http.MethodGet {
+			w.WriteHeader(http.StatusMethodNotAllowed)
+			return
+		}
+		count := infoCount.Add(1)
+		if stateDir != "" {
+			_ = appendLine(filepath.Join(stateDir, "info.log"), fmt.Sprint(count))
+		}
+		switch os.Getenv("FAKE_SERVE_MODE") {
+		case "info_delayed":
+			if count < 3 {
+				w.WriteHeader(http.StatusServiceUnavailable)
+				return
+			}
+		case "info_404":
+			w.WriteHeader(http.StatusNotFound)
+			return
+		case "info_500":
+			w.WriteHeader(http.StatusInternalServerError)
+			return
+		case "info_401":
+			w.WriteHeader(http.StatusUnauthorized)
+			return
+		case "info_403":
+			w.WriteHeader(http.StatusForbidden)
+			return
+		case "info_hang":
+			<-r.Context().Done()
+			return
+		}
+		w.WriteHeader(http.StatusOK)
+	})
 	mux.HandleFunc("/turn", func(w http.ResponseWriter, r *http.Request) {
 		user, pass, ok := r.BasicAuth()
 		if !ok || user != wantUser || pass != wantPass {
@@ -1051,14 +1090,22 @@ func TestOpenCode2ServerRotatesWhenWorkspaceSymlinksChange(t *testing.T) {
 	waitForPIDDead(t, pids[1], "server 2 after end")
 }
 
-func TestOpenCode2FallsBackToStandaloneOnServerStartFailure(t *testing.T) {
+func TestOpenCode2ServerStartupReadinessAndFallback(t *testing.T) {
 	for _, tc := range []struct {
-		name      string
-		serveMode string
-		timeout   time.Duration
+		name       string
+		serveMode  string
+		timeout    time.Duration
+		wantProbes int
+		wantAttach bool
 	}{
 		{name: "serve_exits_nonzero", serveMode: "fail", timeout: 5 * time.Second},
 		{name: "serve_times_out", serveMode: "hang", timeout: 150 * time.Millisecond},
+		{name: "delayed_readiness", serveMode: "info_delayed", timeout: 5 * time.Second, wantProbes: 3, wantAttach: true},
+		{name: "pre_2_5_ready", serveMode: "info_404", timeout: 5 * time.Second, wantProbes: 1, wantAttach: true},
+		{name: "boot_failure", serveMode: "info_500", timeout: 5 * time.Second, wantProbes: 1},
+		{name: "auth_failure", serveMode: "info_401", timeout: 5 * time.Second, wantProbes: 1},
+		{name: "forbidden", serveMode: "info_403", timeout: 5 * time.Second, wantProbes: 1},
+		{name: "readiness_timeout", serveMode: "info_hang", timeout: time.Second, wantProbes: 1},
 	} {
 		t.Run(tc.name, func(t *testing.T) {
 			origStartTimeout := openCodeServerStartTimeout
@@ -1111,10 +1158,36 @@ func TestOpenCode2FallsBackToStandaloneOnServerStartFailure(t *testing.T) {
 				)
 			}()
 
+			start := time.Now()
 			inbox <- RunInboxResponse{TurnID: "t1", Kind: "message", Content: "fallback-prompt"}
 			c1 := <-completed
-			if c1.Status != stSucceeded || c1.Result != "standalone:prompt=fallback-prompt" {
-				t.Fatalf("turn 1 = %#v, want transparent standalone fallback", c1)
+			elapsed := time.Since(start)
+			wantMode := "standalone"
+			if tc.wantAttach {
+				wantMode = "attach"
+			}
+			if c1.Status != stSucceeded || !strings.HasPrefix(c1.Result, wantMode+":") {
+				t.Fatalf("turn 1 = %#v, want successful %s", c1, wantMode)
+			}
+			pids := readFakeServePIDs(t, stateDir)
+			if len(pids) != 1 {
+				t.Fatalf("serve pids = %v, want exactly 1", pids)
+			}
+			if !tc.wantAttach && processAlive(pids[0]) {
+				t.Fatalf("server %d still alive after fallback", pids[0])
+			}
+			if tc.wantProbes > 0 {
+				raw, err := os.ReadFile(filepath.Join(stateDir, "info.log"))
+				if err != nil || len(strings.Fields(string(raw))) != tc.wantProbes {
+					t.Fatalf("readiness probes = %q (%v), want %d", raw, err, tc.wantProbes)
+				}
+				if tc.serveMode == "info_hang" {
+					if elapsed < tc.timeout || elapsed > tc.timeout+2*time.Second {
+						t.Fatalf("readiness timeout took %s, budget %s", elapsed, tc.timeout)
+					}
+				} else if elapsed >= tc.timeout {
+					t.Fatalf("readiness result took %s, want before %s budget", elapsed, tc.timeout)
+				}
 			}
 			inbox <- RunInboxResponse{TurnID: "end1", Kind: "end"}
 			<-done
@@ -1129,8 +1202,8 @@ func TestOpenCode2FallsBackToStandaloneOnServerStartFailure(t *testing.T) {
 				waitForPIDDead(t, pid, "failed/hung opencode serve")
 			}
 			runs := readFakeRunRecords(t, stateDir)
-			if len(runs) != 1 || runs[0].Mode != "standalone" {
-				t.Fatalf("runs = %#v, want 1 standalone fallback run", runs)
+			if len(runs) != 1 || runs[0].Mode != wantMode {
+				t.Fatalf("runs = %#v, want 1 %s run", runs, wantMode)
 			}
 		})
 	}
