@@ -476,7 +476,7 @@ func TestTerminalFinalizeCommitsToTheBranchAndLeavesTheCheckoutStanding(t *testi
 // breaks silently. Nothing fails, nothing logs — a checkout is simply deleted at the wrong moment,
 // or never deleted at all, and only a disk filling up months later says so.
 func TestGcWorktreesIsTheOnlyDeleterAndTheRunLoopKeepsCallingIt(t *testing.T) {
-	session, err := os.ReadFile("session.go")
+	session, err := readGoSource("session.go")
 	if err != nil {
 		t.Fatalf("read session.go: %v", err)
 	}
@@ -489,7 +489,7 @@ func TestGcWorktreesIsTheOnlyDeleterAndTheRunLoopKeepsCallingIt(t *testing.T) {
 			"lease-loss branch in particular must not carry a second copy of the reclamation")
 	}
 
-	loop, err := os.ReadFile("runloop.go")
+	loop, err := readGoSource("runloop.go")
 	if err != nil {
 		t.Fatalf("read runloop.go: %v", err)
 	}

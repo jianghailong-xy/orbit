@@ -2,7 +2,6 @@ package main
 
 import (
 	"context"
-	"os"
 	"strings"
 	"testing"
 	"time"
@@ -50,7 +49,7 @@ func TestClaimRetryWaitEndsWithItsContext(t *testing.T) {
 }
 
 func TestTheClaimLoopPacesItsRetries(t *testing.T) {
-	src, err := os.ReadFile("runloop.go")
+	src, err := readGoSource("runloop.go")
 	if err != nil {
 		t.Fatalf("read runloop.go: %v", err)
 	}

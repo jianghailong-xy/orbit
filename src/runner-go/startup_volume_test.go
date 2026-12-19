@@ -273,7 +273,7 @@ func TestRunLoopStartsTheVolumeWorkWithoutWaitingForIt(t *testing.T) {
 			t.Errorf("runLoop calls %s before its first heartbeat", wait)
 		}
 	}
-	main, err := os.ReadFile("main.go")
+	main, err := readGoSource("main.go")
 	must(t, err)
 	if strings.Contains(string(main), "\trecoverManagedRepositories()") {
 		t.Error("cmdRun still runs the volume check before the run loop")

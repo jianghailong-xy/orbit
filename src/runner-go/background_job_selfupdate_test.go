@@ -350,7 +350,7 @@ func TestTheWorktreeSweepSparesTheCheckoutOfAJobAdoptedFromItsRecord(t *testing.
 // fails when the adoption moves behind the reclaim or the first sweep, a checkout is simply deleted
 // under a running job once in a while.
 func TestTheRunLoopAdoptsRecordedJobsBeforeAnythingElse(t *testing.T) {
-	src, err := os.ReadFile("runloop.go")
+	src, err := readGoSource("runloop.go")
 	if err != nil {
 		t.Fatalf("read runloop.go: %v", err)
 	}
@@ -372,7 +372,7 @@ func TestTheRunLoopAdoptsRecordedJobsBeforeAnythingElse(t *testing.T) {
 	if wait < 0 || reclaim < wait || strings.Contains(body[:wait], "reclaimNeededSessions(") {
 		t.Error("the startup reclaim does not wait for the adoption of recorded jobs")
 	}
-	src, err = os.ReadFile("startup_volume.go")
+	src, err = readGoSource("startup_volume.go")
 	if err != nil {
 		t.Fatal(err)
 	}

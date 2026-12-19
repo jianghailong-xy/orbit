@@ -1233,7 +1233,7 @@ exec "`+realGit+`" "$@"`)
 // directories from the agent list (TestBackgroundScansReadOnlyAgentWorkDirs) or runs in the private
 // probe directory (TestSlashRegistryProbeRunsInPrivateProbeDirectory).
 func TestRunLoopReadsItsOwnWorkDirOnlyForSessionFallback(t *testing.T) {
-	data, err := os.ReadFile("runloop.go")
+	data, err := readGoSource("runloop.go")
 	if err != nil {
 		t.Fatalf("read runloop.go: %v", err)
 	}

@@ -141,7 +141,7 @@ func TestTheResumableSweepPassesOverACheckoutASessionIsStartingIn(t *testing.T) 
 // Asked of the source, as the run loop cannot be run here: a start takes the hold before it looks at the checkout, and
 // the stop tells the sweep and waits for it.
 func TestTheRunLoopHoldsACheckoutForItsStartAndWaitsForTheSweepAtItsEnd(t *testing.T) {
-	source, err := os.ReadFile("runloop.go")
+	source, err := readGoSource("runloop.go")
 	must(t, err)
 	body := string(source)
 	body = body[strings.Index(body, "func runLoop("):]

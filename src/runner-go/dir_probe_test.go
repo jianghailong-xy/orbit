@@ -139,7 +139,7 @@ func TestProbeDirAnswersByItsDeadlineWhenTheLookHangs(t *testing.T) {
 // and a link heartbeat's reconcile are the same HeartbeatResponse, applied by the same beat closure, which this tree
 // tests by its source (TestTheRunLoopAppliesAQuietAnswerAsNoChange).
 func TestTheRunLoopAnswersADirProbe(t *testing.T) {
-	src, err := os.ReadFile("runloop.go")
+	src, err := readGoSource("runloop.go")
 	if err != nil {
 		t.Fatal(err)
 	}

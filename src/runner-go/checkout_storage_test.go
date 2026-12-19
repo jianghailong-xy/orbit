@@ -398,7 +398,7 @@ func TestTheHeartbeatAnswerCarriesTheStorageBudget(t *testing.T) {
 // Asked of the source, as the run loop's other wiring is: the budget is stored from every answer, beside the
 // floor, into the one checkoutStorage both sweeps read.
 func TestTheRunLoopKeepsTheStorageBudgetBesideTheFloor(t *testing.T) {
-	src, err := os.ReadFile("runloop.go")
+	src, err := readGoSource("runloop.go")
 	if err != nil {
 		t.Fatal(err)
 	}

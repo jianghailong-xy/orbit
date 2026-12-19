@@ -3016,7 +3016,7 @@ func TestResumableSweepBudgetIsReadAfterACheckoutTheSecondLookKept(t *testing.T)
 // Asked of the source, as the file beside this one asks it: a later edit breaks these silently, and all
 // anyone sees is a session that fails to start, or a disk that stays full, months on.
 func TestTheRunLoopCallsEverySideOfTheResumableSweep(t *testing.T) {
-	source, err := os.ReadFile("runloop.go")
+	source, err := readGoSource("runloop.go")
 	if err != nil {
 		t.Fatal(err)
 	}

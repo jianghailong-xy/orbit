@@ -74,7 +74,7 @@ func TestAQuietLinkAnswerIsATakenBeatThatHandsOutNothing(t *testing.T) {
 // TestRunLoopBeatsBeforeAManagedInstanceClaims does): each field the quiet answer leaves out or repeats is applied
 // so that leaving it out or repeating it changes nothing.
 func TestTheRunLoopAppliesAQuietAnswerAsNoChange(t *testing.T) {
-	src, err := os.ReadFile("runloop.go")
+	src, err := readGoSource("runloop.go")
 	if err != nil {
 		t.Fatal(err)
 	}

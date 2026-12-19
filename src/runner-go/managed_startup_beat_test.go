@@ -2,7 +2,6 @@ package main
 
 import (
 	"context"
-	"os"
 	"strings"
 	"sync/atomic"
 	"testing"
@@ -166,7 +165,7 @@ func TestBeatOnceProbedEndsWithTheRunner(t *testing.T) {
 // the supervisors it advertises (heartbeatMerge), and the reclaim is what makes those. The engines the
 // probe finds get a beat of their own. Its first claim is not held back for any of it.
 func TestRunLoopBeatsOnceASelfManagedRunnerHasReclaimed(t *testing.T) {
-	src, err := os.ReadFile("runloop.go")
+	src, err := readGoSource("runloop.go")
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -194,7 +193,7 @@ func TestRunLoopBeatsOnceASelfManagedRunnerHasReclaimed(t *testing.T) {
 // the claim loop waits for that before its first claim. A self-managed runner does neither: its first
 // beat is asked for by the reclaim, above, and its first claim is not held back.
 func TestRunLoopBeatsBeforeAManagedInstanceClaims(t *testing.T) {
-	src, err := os.ReadFile("runloop.go")
+	src, err := readGoSource("runloop.go")
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -268,7 +267,7 @@ func TestStartupBeatLine(t *testing.T) {
 // waits for the probe, and a CLI starting beside it is what made the probe take 10 s on a Cloud runner (2026-11-28).
 // The region check is not among them: it is a network check, and Claude's auth probe must wait for its verdict.
 func TestRunLoopHoldsStartupCLIWorkUntilTheProbeAnswers(t *testing.T) {
-	src, err := os.ReadFile("runloop.go")
+	src, err := readGoSource("runloop.go")
 	if err != nil {
 		t.Fatal(err)
 	}

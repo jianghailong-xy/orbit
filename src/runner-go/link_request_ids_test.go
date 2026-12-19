@@ -468,7 +468,7 @@ func testALostClaimAnswerComesBack(t *testing.T, late int32) {
 // is the late check's, once the claim has been answered. Read from runLoop's source, as the claim loop's other rules are
 // (late_claim_check_test.go, claim_retry_backoff_test.go).
 func TestTheClaimLoopHoldsItsReconciliationsWhileAClaimWaitsForItsAnswer(t *testing.T) {
-	src, err := os.ReadFile("runloop.go")
+	src, err := readGoSource("runloop.go")
 	if err != nil {
 		t.Fatal(err)
 	}
