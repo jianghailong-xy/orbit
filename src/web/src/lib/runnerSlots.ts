@@ -496,10 +496,10 @@ export function pendingSlotDescription(
  * been asked. Only the first can be reported as a plain queue; the second keeps the capacity
  * wording it has always had, because there is nothing better to say about it.
  */
-export function queuedTitle(gate?: QueuedGate | null): string {
+export function queuedTitle(gate?: QueuedGate | null, managedOfflineLabel?: string | null): string {
   switch (gate?.queuedReason) {
     case 'runner_offline':
-      return 'Runner offline';
+      return managedOfflineLabel || 'Runner offline';
     case 'runner_updating':
       return runnerUpdatingTitle(gate);
     case 'worktree_op_pending':
@@ -524,10 +524,10 @@ export function queuedTitle(gate?: QueuedGate | null): string {
 }
 
 /** The short chip form of queuedTitle, for the session list. */
-export function queuedLabel(gate?: QueuedGate | null): string {
+export function queuedLabel(gate?: QueuedGate | null, managedOfflineLabel?: string | null): string {
   switch (gate?.queuedReason) {
     case 'runner_offline':
-      return 'Runner offline';
+      return managedOfflineLabel || 'Runner offline';
     case 'runner_updating':
       return runnerUpdatingTitle(gate);
     case 'WORKSPACE_CLONING':

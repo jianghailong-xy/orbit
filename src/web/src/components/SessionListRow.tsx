@@ -1,4 +1,4 @@
-import { memo, useRef, useState, type CSSProperties, type DragEvent as ReactDragEvent, type FocusEvent as ReactFocusEvent, type ReactNode, type TouchEvent as ReactTouchEvent } from 'react';
+import { memo, useRef, useState, type CSSProperties, type FocusEvent as ReactFocusEvent, type PointerEvent as ReactPointerEvent, type ReactNode, type TouchEvent as ReactTouchEvent } from 'react';
 import { EllipsisOutlined } from '@ant-design/icons';
 import { Menu, type MenuItem } from './ui/Menu';
 import { actionWidths, restingOffset, swipeActionsOnScreen, swipeReveal, type SwipeSide } from '../lib/sessionSwipe';
@@ -77,8 +77,7 @@ export interface SessionRowController {
   /** Each row's ⋯ by row id, where focus goes back to when a confirmation its menu opened closes. */
   kebabRef: (id: string) => (node: HTMLButtonElement | null) => void;
   kebab: (id: string) => HTMLElement | null;
-  startDrag: (e: ReactDragEvent, subject: any) => void;
-  endDrag: () => void;
+  pointerDownDrag: (e: ReactPointerEvent, subject: any, title: string) => void;
 }
 
 /** The menu a row offers, from its ⋯, a right-click or a held press. `close` closes the menu the item
@@ -189,14 +188,9 @@ export const SessionListRow = memo(function SessionListRow({
       tabIndex={0}
       onFocus={keyFocus.onFocus}
       onBlur={keyFocus.onBlur}
-      draggable={canDrag || undefined}
-      onDragStart={canDrag ? (e) => {
-        // Nothing in the list stays selected under the drag, and the image is the title alone.
-        window.getSelection()?.removeAllRanges();
-        setTitleDragImage(e.dataTransfer, title);
-        rows.startDrag(e, subject);
-      } : undefined}
-      onDragEnd={canDrag ? rows.endDrag : undefined}
+      data-session-draggable={canDrag ? 'true' : undefined}
+      onPointerDown={canDrag ? (e) => rows.pointerDownDrag(e, subject, title) : undefined}
+      onDragStart={canDrag ? (e) => e.preventDefault() : undefined}
       // While a field is open, a press anywhere else on the row keeps the field's focus (leaving the
       // field saves).
       onMouseDown={(e) => {

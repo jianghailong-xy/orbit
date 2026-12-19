@@ -312,9 +312,6 @@ export const TENANT_ISOLATION_CASES: Readonly<Record<string, TenantCase>> = {
   // Followed from /role and /disabled (same AdminController, same admin-only guard): the subject is an enabled member whose
   // quota the administrator sets; mode DEFAULT is already what the account has, so it is answered as it is and nothing is written.
   'PATCH /admin/users/:id/drive-quota': { request: (of) => ({ params: { id: of.adminSubjectId }, body: { mode: 'DEFAULT' } }) },
-  // Admin → Users' sandbox usage (SandboxAdminController, admin-only guard): the administrator reads the subject's
-  // core-hours; a member is refused, and a read writes nothing.
-  'GET /admin/sandboxes/usage/:userId': { request: (of) => ({ params: { userId: of.adminSubjectId } }) },
   // The subject is enabled, and an administrator besides it is too: the administrator disables it.
   'PATCH /admin/users/:id/disabled': { request: (of) => ({ params: { id: of.adminSubjectId }, body: { disabled: true } }) },
   // The subject has no Google account linked: the administrator is answered its sign-in methods as they are.
@@ -1061,6 +1058,8 @@ export const TENANT_ISOLATION_CASES: Readonly<Record<string, TenantCase>> = {
  */
 export const TENANT_ISOLATION_BY_HAND: Readonly<Record<string, string>> = {
   // ── sandboxes (docs/sandbox-design.md §7.1): the census apiserver runs with the sandbox switch off ──────────────
+  'GET /admin/sandboxes/usage/:userId':
+    "an administrator reading another account is the route's purpose, and only an ADMIN reaches it: SandboxAdminController is behind SandboxesAvailableGuard, JwtAuthGuard and AdminRoleGuard (managed-runners/sandbox-admin.controller.ts:25), so a member is refused 403 before the handler; it only reads that account's usage and writes nothing",
   'POST /sandboxes/:id/wake':
     "read by (id, the caller's account) and nothing else, so another account's id answers 404 'sandbox not found' before anything is written (managed-runners/managed-sandbox-capacity.ts:282 (wakeSandbox)); sandbox-control.pg.spec.ts sends another account's sandbox to every route, at the owner's web login, and reads the rows unchanged",
   'POST /sandboxes/:id/extend':
