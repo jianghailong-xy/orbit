@@ -494,7 +494,7 @@ func runFakeKimiServer(dir string) int {
 	}
 
 	var runSteerContinuation func(st *fakeSteerEntry)
-	streamTurn := func(promptIdx int) {
+	streamTurn := func(promptIdx int, promptID string) {
 		mu.Lock()
 		n := turnNo
 		turnNo++
@@ -521,6 +521,10 @@ func runFakeKimiServer(dir string) int {
 			"session_id": fakeKimiACPSession,
 			"agent_id":   "main",
 			"turn":       map[string]interface{}{"turn_id": tid, "turn_number": n, "status": "running"},
+		})
+		sendWS(map[string]interface{}{
+			"type": "item.ended", "session_id": fakeKimiACPSession, "agent_id": "main", "turn_id": tid,
+			"item": map[string]interface{}{"type": "user_message", "placement": "opener", "prompt_ids": []string{promptID}},
 		})
 		itemSeq := 0
 		openReasonID, openReasonText := "", ""
@@ -987,13 +991,15 @@ func runFakeKimiServer(dir string) int {
 
 		case strings.HasSuffix(path, "/prompts"):
 			var body struct {
-				PromptID string `json:"prompt_id"`
+				PromptID string                   `json:"prompt_id"`
+				Content  []map[string]interface{} `json:"content"`
 			}
 			if !beginPrompt(w, r, "prompts", &body) {
 				return
 			}
 			mu.Lock()
 			idx := countPrompt()
+			recordFile(fmt.Sprintf("prompt-%d.json", idx), body.Content)
 			if ownOpen {
 				queued = true
 				queuedPromptID = body.PromptID
@@ -1003,7 +1009,7 @@ func runFakeKimiServer(dir string) int {
 			}
 			mu.Unlock()
 			writeOK(w, map[string]interface{}{"prompt_id": fmt.Sprintf("p-%d", idx), "status": "running"})
-			go streamTurn(idx)
+			go streamTurn(idx, body.PromptID)
 
 		case strings.HasSuffix(path, ":cancel"):
 			mu.Lock()

@@ -124,6 +124,10 @@ type codexAppServer struct {
 	// a version guess, so once it is set no later steer spends a round trip finding out again
 	// (docs/codex-turn-steer-contract.md §5.2).
 	steerUnsupported atomic.Bool
+
+	// handoff leads the first turn/start of a thread started for a claim that seeds from Orbit's record
+	// (session_handoff.go); nil for any other claim.
+	handoff *sessionHandoff
 }
 
 type codexAppActiveTurn struct {
@@ -386,7 +390,10 @@ func runCodexAppServerSessionProcess(ctx context.Context, shutdownCtx context.Co
 	// instruction mode, which needs the engine to cross 0.125 mid-session; the
 	// inject_items band is itself a narrow compatibility window, so prefer the
 	// bounded transcript over a per-generation copy.
-	resumedThread := job.RuntimeSessionID != ""
+	// A claim that seeds from Orbit's record starts a new thread whatever thread it names, and its first turn carries
+	// the handoff (session_handoff.go).
+	app.handoff = newSessionHandoff(workerCtx, t, job, emit)
+	resumedThread := job.RuntimeSessionID != "" && app.handoff == nil
 	requestedThread := job.RuntimeSessionID
 	threadID, replaced, err := app.startOrResumeThread(ctx, job, execDir, upDir)
 	if err != nil {
@@ -1526,10 +1533,13 @@ func (a *codexAppServer) initialize(ctx context.Context) error {
 // startOrResumeThread starts the session's thread, or resumes the one it ran on. replaced reports that the thread asked
 // for was one codex will not reopen under this session's provider (codexThreadProviderGone) or reopened on another one
 // (codexThreadOnOtherProvider), and a new one was started in its place: the caller says so in the transcript and gives the new thread the agent's context.
+// A claim that seeds from Orbit's record (SeedFromRecord) starts a new thread whatever thread it names: the one it names
+// is not here to resume, or the handoff never reached it.
 func (a *codexAppServer) startOrResumeThread(ctx context.Context, job *ClaimedSession, execDir, upDir string) (threadID string, replaced bool, err error) {
 	params := codexThreadParams(job, execDir, upDir)
 	method := "thread/start"
-	if job.RuntimeSessionID != "" {
+	seeded := job.SeedFromRecord != nil
+	if job.RuntimeSessionID != "" && !seeded {
 		method = "thread/resume"
 		params["threadId"] = job.RuntimeSessionID
 	}
@@ -1551,7 +1561,7 @@ func (a *codexAppServer) startOrResumeThread(ctx context.Context, job *ClaimedSe
 	if err != nil {
 		return "", false, err
 	}
-	if method == "thread/resume" || replaced {
+	if method == "thread/resume" || replaced || seeded {
 		a.resetNotePending.Store(true)
 	}
 	if id := threadIDFromResult(result); id != "" {
@@ -1603,7 +1613,9 @@ func (a *codexAppServer) startTurn(ctx context.Context, threadID string, job *Cl
 	mode, generation := a.prepareInstructionContext(func() error {
 		return a.injectAgentContext(ctx, threadID, job.instructionAgent(), job.sessionShape(a.orbitExecutable))
 	})
-	prompt = a.turnPrompt(prompt, job.insideRecordedWork())
+	// The handoff leads what the engine reads, ahead of the reset note and the person's words; the `user` event the
+	// clients show was emitted from the words alone.
+	prompt, claimed := a.handoff.lead(a.turnPrompt(prompt, job.insideRecordedWork()))
 	result, err := a.request(ctx, "turn/start", codexTurnParams(
 		threadID, job, execDir, upDir, orbitTurnID, prompt, imagePaths,
 		codexTurnContextOptions{
@@ -1614,7 +1626,13 @@ func (a *codexAppServer) startTurn(ctx context.Context, threadID string, job *Cl
 		},
 	))
 	if err != nil {
+		if claimed {
+			a.handoff.release()
+		}
 		return "", err
+	}
+	if claimed {
+		a.handoff.delivered(threadID)
 	}
 	return turnIDFromResult(result), nil
 }

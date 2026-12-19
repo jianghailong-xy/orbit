@@ -44,6 +44,9 @@ export interface SessionCapabilityFields extends SessionFilingFields {
   startedAt: Date | string | null;
   numTurns: number;
   runtimeSessionId: string | null;
+  /** The seed-from-record flag (session-move.ts handoffAfterMove): moved by handoff, its next conversation starts from
+   *  Orbit's record, so no runtime session id is no lost context. A read that leaves it out judges as before. */
+  seedFromRecord?: unknown;
   assignedRunnerId?: string | null;
   /** Its liveness as runners/runner-presence.ts reads it: a row read with RUNNER_BEATS, or a list
    *  row whose `lastHeartbeatAt` already carries the reading. */
@@ -75,7 +78,7 @@ export function deriveSessionCapabilities(
     resumeBlockedReason = 'NOT_TERMINAL';
   } else if (session.startedAt == null) {
     resumeBlockedReason = 'NOT_STARTED';
-  } else if (session.numTurns > 0 && !session.runtimeSessionId) {
+  } else if (session.numTurns > 0 && !session.runtimeSessionId && session.seedFromRecord == null) {
     resumeBlockedReason = 'MISSING_CONTEXT';
   } else if (!(session.assignedRunnerId ?? session.assignedRunner?.id)) {
     resumeBlockedReason = 'NO_RUNNER';

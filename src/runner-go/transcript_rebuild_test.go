@@ -1,7 +1,11 @@
 package main
 
 import (
+	"context"
 	"encoding/json"
+	"fmt"
+	"net/http"
+	"net/http/httptest"
 	"os"
 	"path/filepath"
 	"strings"
@@ -113,6 +117,51 @@ func TestReplayMessagesFromEvents(t *testing.T) {
 	}
 }
 
+// A subagent's events nest under the Task call that launched it (parentToolUseId). None of them
+// belongs in the main conversation; the Task call and its result do, answered by each other
+// rather than by a synthetic result forced out by the subagent's interleaved text.
+func TestReplayDropsSubagentEvents(t *testing.T) {
+	sub := func(p map[string]interface{}) map[string]interface{} {
+		p["parentToolUseId"] = "task1"
+		return p
+	}
+	msgs, _, _ := replayMessagesFromEvents([]StoredEvent{
+		ev(1, evUser, map[string]interface{}{"text": "investigate the parser"}),
+		ev(2, evToolUse, map[string]interface{}{"id": "task1", "name": "Task", "input": map[string]interface{}{
+			"description": "Find the parser", "prompt": "SUBAGENT-PROMPT find it"}}),
+		ev(3, evAssistant, sub(map[string]interface{}{"text": "SUBAGENT-TEXT looking"})),
+		ev(4, evThinking, sub(map[string]interface{}{"text": "SUBAGENT-THINKING"})),
+		ev(5, evToolUse, sub(map[string]interface{}{"id": "subgrep", "name": "Grep", "input": map[string]interface{}{"pattern": "SUBAGENT-PATTERN"}})),
+		ev(6, evToolResult, sub(map[string]interface{}{"toolUseId": "subgrep", "content": "SUBAGENT-RESULT parser.go"})),
+		ev(7, evToolResult, map[string]interface{}{"toolUseId": "task1", "content": "TASK-RESULT it is in parser.go"}),
+		ev(8, evAssistant, map[string]interface{}{"text": "it is in parser.go"}),
+	})
+
+	var got []string
+	for _, m := range msgs {
+		b := m.blocks[0]
+		got = append(got, m.role+"/"+b["type"].(string))
+		raw, _ := json.Marshal(m.blocks)
+		for _, marker := range []string{"SUBAGENT-TEXT", "SUBAGENT-THINKING", "SUBAGENT-PATTERN", "SUBAGENT-RESULT", "subgrep"} {
+			if strings.Contains(string(raw), marker) {
+				t.Fatalf("subagent event leaked into the replay: %s", raw)
+			}
+		}
+	}
+	want := []string{"user/text", "assistant/tool_use", "user/tool_result", "assistant/text"}
+	if strings.Join(got, ",") != strings.Join(want, ",") {
+		t.Fatalf("blocks = %v, want %v", got, want)
+	}
+	if call := msgs[1].blocks[0]; call["id"] != "task1" || call["name"] != "Task" {
+		t.Fatalf("parent call = %v, want the Task call", call)
+	}
+	// The real result answers the Task call, slimmed like any other: not a synthetic error.
+	if res := msgs[2].blocks[0]; res["tool_use_id"] != "task1" || res["is_error"] != false ||
+		res["content"] != replayToolOutputOmitted {
+		t.Fatalf("parent result = %v, want task1's slimmed result", res)
+	}
+}
+
 // A log that opens mid-tool-call (the tail of an older run) must not start the replay on the
 // tool_result: splitForReplay snaps budget cuts forward to a user turn and would have nowhere to
 // land, and the API rejects a conversation that doesn't open on a user message.
@@ -163,7 +212,9 @@ func TestStoredCompactSummaryIsReusedAndPositioned(t *testing.T) {
 	msgs, summary, cut := replayMessagesFromEvents([]StoredEvent{
 		// Dropped by the open-on-a-user-turn trim, which also has to shift `cut` back by one.
 		ev(1, evAssistant, map[string]interface{}{"text": "leftover"}),
-		ev(2, evUser, map[string]interface{}{"text": "old work"}),
+		// Oversized so the whole history does not fit: the stored summary is only the choice when
+		// the history has to be cut, and this test is about that choice.
+		ev(2, evUser, map[string]interface{}{"text": strings.Repeat("x", transcriptReplayTokenBudget*8)}),
 		ev(3, evAssistant, map[string]interface{}{"text": "done"}),
 		ev(4, evSystem, map[string]interface{}{"subtype": "compact_boundary"}),
 		ev(5, evSystem, map[string]interface{}{"subtype": "compact_summary", "text": "claude's own summary"}),
@@ -192,6 +243,44 @@ func TestStoredCompactSummaryIsReusedAndPositioned(t *testing.T) {
 	})
 	if latest != "second" {
 		t.Fatalf("latest stored summary = %q, want \"second\"", latest)
+	}
+}
+
+// A stored compact summary is not reached for while the whole history still fits verbatim, even
+// with one. The tool results here are what make the unslimmed history overflow the budget (each
+// is clipped to transcriptToolResultMaxRunes, so it takes many of them); once slimmed they are
+// gone and the history fits, so the replay keeps all of it and writes no summary.
+func TestPlanReplayPrefersWholeHistoryOverStoredSummary(t *testing.T) {
+	events := []StoredEvent{ev(1, evUser, map[string]interface{}{"text": "old work"})}
+	for i := 0; i < 20; i++ {
+		id := fmt.Sprintf("t%d", i)
+		events = append(events,
+			ev(len(events)+1, evToolUse, map[string]interface{}{"id": id, "name": "Bash", "input": map[string]interface{}{"command": "cat big.log"}}),
+			ev(len(events)+2, evToolResult, map[string]interface{}{"toolUseId": id, "content": strings.Repeat("x", transcriptToolResultMaxRunes)}),
+		)
+	}
+	events = append(events,
+		ev(len(events)+1, evAssistant, map[string]interface{}{"text": "done"}),
+		ev(len(events)+2, evSystem, map[string]interface{}{"subtype": "compact_boundary"}),
+		ev(len(events)+3, evSystem, map[string]interface{}{"subtype": "compact_summary", "text": "claude's own summary"}),
+		ev(len(events)+4, evUser, map[string]interface{}{"text": "keep going"}),
+	)
+	if raw, _, _ := messagesFromEvents(events, false); splitForReplay(raw, transcriptReplayTokenBudget) == 0 {
+		t.Fatal("test setup: the unslimmed history must overflow the budget")
+	}
+	msgs, summary, cut := replayMessagesFromEvents(events)
+	if summary == "" || cut == 0 {
+		t.Fatalf("test setup: want a stored summary with a pre-boundary cut, got (%d, %q)", cut, summary)
+	}
+	if splitForReplay(msgs, transcriptReplayTokenBudget) != 0 {
+		t.Fatal("test setup: the slimmed history must fit the budget")
+	}
+	gotCut, gotSummary := planReplay(msgs, summary, cut, func([]replayMessage) string {
+		t.Fatal("a history that fits verbatim must not reach the summarizer")
+		return ""
+	})
+	if gotCut != 0 || gotSummary != "" {
+		t.Fatalf("planReplay = (%d, %q), want (0, \"\") — replay the whole history, no summary", gotCut, gotSummary)
 	}
 }
 
@@ -309,5 +398,369 @@ func TestRenderTranscriptJSONLNoCompaction(t *testing.T) {
 	}
 	if body := second["message"].(map[string]interface{}); body["model"] == nil || body["stop_reason"] != "end_turn" {
 		t.Fatalf("assistant record is missing its message envelope: %v", body)
+	}
+}
+
+// slimFixture is one session's worth of stored events with every kind of tool traffic a rebuild
+// hollows out. Each payload that must NOT survive carries a marker of its own, so a test can ask
+// the rebuilt file whether any of it leaked.
+type slimFixture struct {
+	events                          []StoredEvent
+	userText, assistantText         string
+	longCommand, oldString, newText string
+	errorText                       string
+	leaks                           []string // markers of tool output, written content and thinking
+}
+
+func newSlimFixture() slimFixture {
+	f := slimFixture{
+		// Longer than the old 20,000-rune result cap: conversation text is never clipped.
+		userText:      "fix the parser. " + strings.Repeat("the spec says so. ", 2000),
+		assistantText: "the parser is fixed. " + strings.Repeat("here is why. ", 2000),
+		longCommand:   "go test ./... " + strings.Repeat("-run TestParser ", 60),
+		oldString:     "OLD-HEAD " + strings.Repeat("o", 5000) + " OLD-TAIL",
+		newText:       "NEW-HEAD " + strings.Repeat("n", 5000) + " NEW-TAIL",
+		errorText:     "ERR-HEAD exit status 1\n" + strings.Repeat("stack frame\n", 1000) + "ERR-TAIL",
+		leaks: []string{
+			"THINKING-MARKER", "READ-OUTPUT", "BASH-OUTPUT", "EDIT-OUTPUT", "WRITE-OUTPUT",
+			"WRITE-CONTENT", "OTHER-OUTPUT", "OTHER-TAIL", "OLD-TAIL", "NEW-TAIL", "ERR-TAIL",
+		},
+	}
+	big := func(marker string) string { return strings.Repeat(marker+" line of tool output\n", 20000) }
+	f.events = []StoredEvent{
+		ev(1, evUser, map[string]interface{}{"text": f.userText}),
+		ev(2, evThinking, map[string]interface{}{"text": "THINKING-MARKER where is the parser"}),
+		ev(3, evToolUse, map[string]interface{}{"id": "read", "name": "Read", "input": map[string]interface{}{
+			"file_path": "/repo/parser.go", "offset": float64(10), "limit": float64(2000)}}),
+		ev(4, evToolResult, map[string]interface{}{"toolUseId": "read", "content": big("READ-OUTPUT")}),
+		ev(5, evToolUse, map[string]interface{}{"id": "bash", "name": "Bash", "input": map[string]interface{}{
+			"command": f.longCommand, "description": "Run the parser tests"}}),
+		// The block form a tool returns its output in is flattened and dropped like any other.
+		ev(6, evToolResult, map[string]interface{}{"toolUseId": "bash", "content": []interface{}{
+			map[string]interface{}{"type": "text", "text": big("BASH-OUTPUT")}}}),
+		ev(7, evToolUse, map[string]interface{}{"id": "edit", "name": "Edit", "input": map[string]interface{}{
+			"file_path": "/repo/parser.go", "old_string": f.oldString, "new_string": f.newText}}),
+		ev(8, evToolResult, map[string]interface{}{"toolUseId": "edit", "content": "EDIT-OUTPUT the file was updated"}),
+		ev(9, evToolUse, map[string]interface{}{"id": "write", "name": "Write", "input": map[string]interface{}{
+			"file_path": "/repo/parser_test.go", "content": strings.Repeat("WRITE-CONTENT\n", 40)}}),
+		ev(10, evToolResult, map[string]interface{}{"toolUseId": "write", "content": "WRITE-OUTPUT file created"}),
+		ev(11, evToolUse, map[string]interface{}{"id": "fail", "name": "Bash", "input": map[string]interface{}{
+			"command": "go vet ./..."}}),
+		ev(12, evToolResult, map[string]interface{}{"toolUseId": "fail", "content": f.errorText, "isError": true}),
+		ev(13, evToolUse, map[string]interface{}{"id": "other", "name": "mcp__orbit__task_comment", "input": map[string]interface{}{
+			"body": "OTHER-HEAD " + strings.Repeat("b", 5000) + " OTHER-TAIL"}}),
+		ev(14, evToolResult, map[string]interface{}{"toolUseId": "other", "content": big("OTHER-OUTPUT")}),
+		ev(15, evToolUse, map[string]interface{}{"id": "short", "name": "TodoWrite", "input": map[string]interface{}{
+			"todos": []interface{}{"fix the parser"}}}),
+		ev(16, evToolResult, map[string]interface{}{"toolUseId": "short", "content": "OTHER-OUTPUT todos saved"}),
+		ev(17, evAssistant, map[string]interface{}{"text": f.assistantText}),
+	}
+	return f
+}
+
+// The whole point of a rebuild is the conversation, and tool output used to crowd it out of the
+// replay budget. This reads back the file a rebuild writes: the user's and the assistant's words
+// are whole, every tool call is still there and still answered, and what each one read or printed
+// is gone, along with the thinking.
+func TestRebuiltTranscriptKeepsConversationAndSlimsToolTraffic(t *testing.T) {
+	f := newSlimFixture()
+	msgs, _, _ := replayMessagesFromEvents(f.events)
+	// Slimmed before the tokens are estimated: megabytes of tool output no longer cost budget.
+	if cut := splitForReplay(msgs, transcriptReplayTokenBudget); cut != 0 {
+		t.Fatalf("cut = %d, want 0: the slimmed history fits the replay budget whole", cut)
+	}
+	job := &ClaimedSession{SessionUUID: "11111111-2222-4333-8444-555555555555"}
+	data, err := renderTranscriptJSONL(msgs, 0, "", job, "/work")
+	if err != nil {
+		t.Fatal(err)
+	}
+	for _, marker := range f.leaks {
+		if strings.Contains(string(data), marker) {
+			t.Fatalf("the rebuilt transcript carries %s", marker)
+		}
+	}
+
+	// Read the file back the way the CLI does: one record per line, blocks under message.content.
+	type block = map[string]interface{}
+	var texts []string
+	calls := map[string]block{}   // tool_use id → block
+	results := map[string]block{} // tool_use id → the tool_result in the record right after it
+	var awaiting string
+	for _, line := range strings.Split(strings.TrimSpace(string(data)), "\n") {
+		var rec struct {
+			Type    string `json:"type"`
+			Message struct {
+				Content []block `json:"content"`
+			} `json:"message"`
+		}
+		if err := json.Unmarshal([]byte(line), &rec); err != nil {
+			t.Fatal(err)
+		}
+		if len(rec.Message.Content) != 1 {
+			t.Fatalf("record holds %d blocks, want 1: %s", len(rec.Message.Content), clip(line, 200))
+		}
+		b := rec.Message.Content[0]
+		if awaiting != "" && (b["type"] != "tool_result" || b["tool_use_id"] != awaiting) {
+			t.Fatalf("call %s is not answered by the next record, got %v", awaiting, b["type"])
+		}
+		awaiting = ""
+		switch b["type"] {
+		case "text":
+			texts = append(texts, rec.Type+": "+b["text"].(string))
+		case "tool_use":
+			awaiting = b["id"].(string)
+			calls[awaiting] = b
+		case "tool_result":
+			if _, called := calls[b["tool_use_id"].(string)]; !called || rec.Type != "user" {
+				t.Fatalf("result %v does not follow its call", b["tool_use_id"])
+			}
+			results[b["tool_use_id"].(string)] = b
+		default:
+			t.Fatalf("unexpected %v block in a rebuilt transcript", b["type"])
+		}
+	}
+	if awaiting != "" {
+		t.Fatalf("call %s was left unanswered", awaiting)
+	}
+
+	if len(texts) != 2 || texts[0] != "user: "+f.userText || texts[1] != "assistant: "+f.assistantText {
+		t.Fatalf("user and assistant text must come back whole, got %d text blocks", len(texts))
+	}
+	if len(calls) != 7 || len(results) != 7 {
+		t.Fatalf("calls = %d, results = %d, want 7 of each", len(calls), len(results))
+	}
+	clipped := func(s string, n int) string { return string([]rune(s)[:n]) + "…" }
+	wantInputs := map[string]block{
+		"read": {"file_path": "/repo/parser.go"},
+		"bash": {"command": clipped(f.longCommand, replayToolInputMaxRunes)},
+		"edit": {
+			"file_path":  "/repo/parser.go",
+			"old_string": clipped(f.oldString, replayToolDetailMaxRunes),
+			"new_string": clipped(f.newText, replayToolDetailMaxRunes),
+		},
+		"write": {"file_path": "/repo/parser_test.go", "content": "[40 lines]"},
+		"fail":  {"command": "go vet ./..."},
+		// A short input of any other tool is kept as it was.
+		"short": {"todos": []interface{}{"fix the parser"}},
+	}
+	wantNames := map[string]string{"read": "Read", "bash": "Bash", "edit": "Edit", "write": "Write",
+		"fail": "Bash", "other": "mcp__orbit__task_comment", "short": "TodoWrite"}
+	for id, name := range wantNames {
+		if calls[id]["name"] != name {
+			t.Fatalf("call %s is named %v, want %s", id, calls[id]["name"], name)
+		}
+	}
+	for id, want := range wantInputs {
+		got, _ := json.Marshal(calls[id]["input"])
+		w, _ := json.Marshal(want)
+		if string(got) != string(w) {
+			t.Fatalf("%s input = %s\nwant %s", id, clip(string(got), 400), clip(string(w), 400))
+		}
+	}
+	// A long input of any other tool keeps its opening, inside an object the API still accepts.
+	other, _ := calls["other"]["input"].(block)
+	opening, _ := other["input"].(string)
+	if len(other) != 1 || !strings.HasPrefix(opening, `{"body":"OTHER-HEAD bbb`) ||
+		len([]rune(opening)) != replayToolInputMaxRunes+1 {
+		t.Fatalf("other input = %s", clip(opening, 400))
+	}
+
+	for id, r := range results {
+		if id == "fail" {
+			continue
+		}
+		if r["content"] != "[output not carried over]" || r["is_error"] != false {
+			t.Fatalf("%s result = %v (is_error %v), want the one-line stand-in", id, r["content"], r["is_error"])
+		}
+	}
+	// A failure is what the turns after it were about: its opening is kept, and only that.
+	failed := results["fail"]
+	if failed["is_error"] != true || failed["content"] != clipped(f.errorText, replayToolDetailMaxRunes) {
+		t.Fatalf("error result = %s (is_error %v)", clip(asString(failed["content"]), 200), failed["is_error"])
+	}
+	if n := len([]rune(asString(failed["content"]))); n < 1000 || n > 2001 {
+		t.Fatalf("error result keeps %d runes, want its first 1-2k", n)
+	}
+}
+
+// Each slim rule on its own, at the edges the end-to-end case does not reach.
+func TestSlimToolInput(t *testing.T) {
+	long := strings.Repeat("p", 1000)
+	cases := []struct {
+		name  string
+		input interface{}
+		want  string
+	}{
+		// A search is its pattern as much as its path.
+		{"Grep", map[string]interface{}{"pattern": "func main", "path": "/repo", "output_mode": "content", "-n": true},
+			`{"path":"/repo","pattern":"func main"}`},
+		{"Glob", map[string]interface{}{"pattern": "**/*.go"}, `{"pattern":"**/*.go"}`},
+		{"Read", map[string]interface{}{"file_path": long},
+			`{"file_path":"` + long[:replayToolInputMaxRunes] + `…"}`},
+		// Short strings are kept whole, with no ellipsis.
+		{"Edit", map[string]interface{}{"file_path": "/a", "old_string": "x", "new_string": "y", "replace_all": true},
+			`{"file_path":"/a","new_string":"y","old_string":"x"}`},
+		{"Write", map[string]interface{}{"file_path": "/a", "content": ""}, `{"content":"[0 lines]","file_path":"/a"}`},
+		{"Write", map[string]interface{}{"file_path": "/a", "content": "one\ntwo"}, `{"content":"[2 lines]","file_path":"/a"}`},
+		{"Write", map[string]interface{}{"file_path": "/a", "content": "one\ntwo\n"}, `{"content":"[2 lines]","file_path":"/a"}`},
+		// The API needs an object for an input, whatever was recorded.
+		{"Bash", nil, `{}`},
+		{"tool", nil, `{}`},
+		{"tool", "a bare string", `{"input":"\"a bare string\""}`},
+	}
+	for _, c := range cases {
+		got, _ := json.Marshal(slimToolInput(c.name, c.input))
+		if string(got) != c.want {
+			t.Fatalf("slimToolInput(%s, %v) = %s, want %s", c.name, c.input, got, c.want)
+		}
+	}
+}
+
+// The digest is what the summarizer reads and what stands in for it when it is unavailable, so it
+// shows tool traffic the way the rebuilt transcript does: one line for a call, one for a failure,
+// nothing for output that was not carried over.
+func TestReplayDigestTracesToolCallsOnOneLine(t *testing.T) {
+	f := newSlimFixture()
+	msgs, _, _ := replayMessagesFromEvents(f.events)
+	digest := replayDigest(msgs, transcriptSummaryInputTokenBudget)
+	for _, marker := range f.leaks {
+		if strings.Contains(digest, marker) {
+			t.Fatalf("the digest carries %s", marker)
+		}
+	}
+	if !strings.Contains(digest, "user: "+f.userText) || !strings.Contains(digest, "assistant: "+f.assistantText) {
+		t.Fatal("the digest must keep user and assistant text whole")
+	}
+	var lines []string
+	for _, line := range strings.Split(digest, "\n") {
+		if strings.HasPrefix(line, "assistant called ") || strings.HasPrefix(line, "tool ") {
+			lines = append(lines, line)
+		}
+	}
+	// What each line opens with, in call order; the two whole ones are given whole.
+	want := []string{
+		`assistant called Read({"file_path":"/repo/parser.go"})`,
+		`assistant called Bash({"command":"go test ./... -run TestParser `,
+		`assistant called Edit({"file_path":"/repo/parser.go","new_string":"NEW-HEAD nnn`,
+		`assistant called Write({"content":"[40 lines]","file_path":"/repo/parser_test.go"})`,
+		`assistant called Bash({"command":"go vet ./..."})`,
+		// The failure's many lines come to one.
+		`tool error: ERR-HEAD exit status 1 stack frame stack frame `,
+		`assistant called mcp__orbit__task_comment({"input":"{\"body\":\"OTHER-HEAD bbb`,
+		`assistant called TodoWrite({"todos":["fix the parser"]})`,
+	}
+	if len(lines) != len(want) {
+		t.Fatalf("digest has %d tool lines, want %d:\n%s", len(lines), len(want), clip(strings.Join(lines, "\n"), 2000))
+	}
+	for i, w := range want {
+		whole := strings.HasSuffix(w, ")")
+		if whole && lines[i] != w || !strings.HasPrefix(lines[i], w) {
+			t.Fatalf("digest tool line %d = %s\nwant %s", i+1, clip(lines[i], 200), w)
+		}
+	}
+	if strings.Contains(digest, replayToolOutputOmitted) {
+		t.Fatal("a successful result has no line of its own in the digest")
+	}
+}
+
+// An import vouches for its events by replaying them and comparing with the transcript it read,
+// which only works on the whole tool traffic: that replay is not the slimmed one.
+func TestVerbatimMessagesKeepToolTrafficWhole(t *testing.T) {
+	f := newSlimFixture()
+	msgs := verbatimMessagesFromEvents(f.events)
+	slim, _, _ := replayMessagesFromEvents(f.events)
+	if len(msgs) != len(slim) {
+		t.Fatalf("verbatim = %d messages, slimmed = %d: slimming must not change the sequence", len(msgs), len(slim))
+	}
+	edit, written := msgs[5].blocks[0], msgs[6].blocks[0]
+	if in := edit["input"].(map[string]interface{}); in["old_string"] != f.oldString || in["new_string"] != f.newText {
+		t.Fatal("the verbatim replay must keep an Edit's strings whole")
+	}
+	if written["content"] != "EDIT-OUTPUT the file was updated" {
+		t.Fatalf("the verbatim replay must keep a result's output, got %v", written["content"])
+	}
+}
+
+// A moved session's rebuilt conversation tells the model the directory changed, names the branch its
+// earlier work is on and says to re-read files — in what the model reads, with or without a summary,
+// whether the session came from another runner or from another directory on this one.
+func TestRebuiltTranscriptTellsAMovedSessionToReReadFiles(t *testing.T) {
+	// Over the replay budget, so the stored compaction summary stands in for what came before it.
+	long := []StoredEvent{
+		ev(1, evUser, map[string]interface{}{"text": strings.Repeat("y", transcriptReplayTokenBudget*4)}),
+		ev(2, evSystem, map[string]interface{}{"subtype": "compact_summary", "text": "we renamed the widget"}),
+		ev(3, evUser, map[string]interface{}{"text": "now the gadget"}),
+	}
+	short := []StoredEvent{
+		ev(1, evUser, map[string]interface{}{"text": "rename the widget"}),
+		ev(2, evAssistant, map[string]interface{}{"text": "done"}),
+	}
+	for _, tc := range []struct {
+		name          string
+		events        []StoredEvent
+		otherRunner   bool
+		otherDir      bool
+		wantNote      bool
+		wantInSummary bool
+	}{
+		{name: "from another runner, whole history", events: short, otherRunner: true, wantNote: true},
+		{name: "from another runner, summarized", events: long, otherRunner: true, wantNote: true, wantInSummary: true},
+		{name: "from another directory, whole history", events: short, otherDir: true, wantNote: true},
+		{name: "from another directory, summarized", events: long, otherDir: true, wantNote: true, wantInSummary: true},
+		{name: "not moved", events: short},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			t.Setenv("ORBIT_HOME", t.TempDir())
+			t.Setenv("CLAUDE_CONFIG_DIR", t.TempDir())
+			execDir := t.TempDir()
+			job := moveJob()
+			job.Branch = "orbit/rename-the-widget"
+			job.Resume, job.MaxSeq = true, len(tc.events)
+
+			scratch := runDir(job.SessionID)
+			if err := os.MkdirAll(scratch, 0o755); err != nil {
+				t.Fatal(err)
+			}
+			switch {
+			case tc.otherDir:
+				writeSessionMeta(scratch, job, t.TempDir())
+			case !tc.otherRunner:
+				// The session's first run was here, before it had any history.
+				first := *job
+				first.Resume, first.MaxSeq = false, 0
+				writeSessionMeta(scratch, &first, execDir)
+			}
+			// As a run does: its directory is recorded before its engine starts.
+			writeSessionMeta(scratch, job, execDir)
+
+			api := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+				_ = json.NewEncoder(w).Encode(StoredEventsResponse{Events: tc.events})
+			}))
+			t.Cleanup(api.Close)
+			if !ensureClaudeTranscript(context.Background(), NewTransport(api.URL, "runner-token"), job, execDir, noEmit) {
+				t.Fatal("nothing to resume")
+			}
+			path, _ := claudeTranscriptPath(execDir, job.SessionUUID)
+			data, err := os.ReadFile(path)
+			if err != nil {
+				t.Fatal(err)
+			}
+			// The model reads from the last compact boundary on.
+			read := string(data)
+			if i := strings.LastIndex(read, `"subtype":"compact_boundary"`); i >= 0 {
+				read = read[i:]
+			} else if tc.wantInSummary {
+				t.Fatal("expected a summarized rebuild")
+			}
+			for _, want := range []string{
+				"the working directory of this session has changed. It is now " + execDir,
+				"on branch orbit/rename-the-widget in the previous workspace",
+				"re-read files before relying on their contents",
+			} {
+				if got := strings.Count(read, want); tc.wantNote && got != 1 || !tc.wantNote && got != 0 {
+					t.Errorf("%q appears %d times in what the model reads", want, got)
+				}
+			}
+		})
 	}
 }
