@@ -1343,6 +1343,22 @@ func (s *bgJobService) reportSubagentStarted(runID string) {
 // empties the session's running set on that handshake (runner-api.controller bgReset), and these runs did not end
 // with the replaced engine. A foreground run's call did, though — it was the replaced engine's — so its end is now
 // owed as a wake, recorded on the server as a detach would be.
+// runningSubagentCalls is the launch call id of every delegate run still running in the registry, a remote one
+// followed here included: what the heartbeat states beside the event fold (executingProbeFor), so a run whose launch
+// call came back as an error (its socket exchange timed out while the run started) still reads as running. A
+// workflow's calls are left out, as announceSubagents leaves them.
+func (s *bgJobService) runningSubagentCalls() []string {
+	s.subagents.mu.Lock()
+	defer s.subagents.mu.Unlock()
+	var ids []string
+	for _, r := range s.subagents.runs {
+		if r.status == subagentStatusRunning && r.workflowID == "" && r.toolUseID != "" {
+			ids = append(ids, r.toolUseID)
+		}
+	}
+	return ids
+}
+
 func (s *bgJobService) announceSubagents() {
 	s.subagents.mu.Lock()
 	var running []subagentReport

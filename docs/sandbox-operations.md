@@ -70,7 +70,7 @@ Each of these must hold on every node that may run a sandbox. None is written by
    `clusterDns` only where the cluster DNS service is not `10.43.0.10:53`
    (`$K -n kube-system get svc kube-dns -o jsonpath='{.spec.clusterIP}'`). `sizes` and `deadlines` are optional, and
    `.3` names neither: a sandbox then gets 1 core unless it asks for more, 4 GiB of memory per core
-   (`sizes.memoryGiBPerCore`) and 50 GiB of disk per core (`sizes.diskGiBPerCore`), with the deadlines of
+   (`sizes.memoryGiBPerCore`) and 8 GiB of disk per core (`sizes.diskGiBPerCore`), with the deadlines of
    [the design §6](sandbox-design.md). `sizes` holds no CPU, memory or disk ceiling: the largest sandbox is set in Admin
    ([the largest sandbox](#the-largest-sandbox)), and a profile that still names `sizes.cpuMillis.ceiling`,
    `sizes.memoryMiB` or `sizes.diskGiB` is refused ([upgrading](#upgrading-to-memory-follows-cpu)). The section has **no budget**: the totals are the
@@ -340,8 +340,8 @@ ceiling (owner, 2026-12-04;
 
   Each change is logged: `largest sandbox set to 8 cores by administrator <id>`. Only an administrator reads or
   writes it (`GET` and `PUT /admin/sandboxes`); other accounts see it only in the refusal.
-- **Disk** follows CPU too (2026-12-05; 50 GiB per core since 2026-12-16): 50 GiB per core (`sizes.diskGiBPerCore`), so the largest sandbox's disk is
-  its cores × 50, 800 GiB at the default 16. A wake never resizes it. Size the quota's `__QUOTA_STORAGE__` for that.
+- **Disk** follows CPU too (2026-12-05; 8 GiB per core since 2026-12-18): 8 GiB per core (`sizes.diskGiBPerCore`), so the largest sandbox's disk is
+  its cores × 8, 128 GiB at the default 16. A wake never resizes it. Size the quota's `__QUOTA_STORAGE__` for that.
 
 ### Upgrading to memory-follows-CPU
 

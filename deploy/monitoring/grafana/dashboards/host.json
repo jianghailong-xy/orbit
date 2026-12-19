@@ -29,7 +29,7 @@
           "refId": "PrometheusVariableQueryEditor-VariableQuery"
         },
         "definition": "query_result(up{job=~\"node|node-extra\"})",
-        "regex": "/(?:host=\"(?<text>[^\"]+)\".*)?instance=\"(?<value>[^\"]+)\"/",
+        "regex": "/instance=\"(?<value>(?:(?<text>\\d+\\.\\d+\\.\\d+\\.\\d+)[^\"]*|[^\"]+))\"/",
         "current": {
           "selected": true,
           "text": "node-exporter:9100",

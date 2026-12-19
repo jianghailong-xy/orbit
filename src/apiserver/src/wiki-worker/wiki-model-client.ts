@@ -12,7 +12,8 @@ import { WIKI_SYSTEM_MODEL, type WikiSystemModelErrorKind, type WikiSystemModelT
  *   - Three things end a call early, all through one AbortController: its own budget, five minutes without
  *     a byte (idle), and the caller's signal (cancel). The text received so far is handed to the caller
  *     after every delta, and carried by the error of a call that fails — the partial the queue keeps.
- *   - A failure is classed `retryable` (5xx, 429, a connection that failed, dropped or went idle),
+ *   - A failure is classed `retryable` (5xx, 429, a connection that failed, dropped or went idle, an error the
+ *     stream carries from the server itself: internal_error or a 5xx code),
  *     `unauthorized` (401: the key was refused) or `other`, and its message names neither the endpoint's
  *     address nor its key, so it can be stored and shown as it is.
  *   - The probe is `GET {base}/health`: 200 and 404 are up, 401 is the key refused, anything else down.
@@ -110,10 +111,26 @@ type EndedBy = keyof typeof ENDED_BY;
  */
 const STREAM_END_GRACE_MS = 1_000;
 
-/** The classes of the SSE error event's types (contract `systemModel.request.errors`). */
-function streamErrorKind(type: string): WikiSystemModelErrorKind {
+/**
+ * The classes of the SSE error event's types and codes (contract `systemModel.request.errors`). The server's own failure is
+ * retryable as a 5xx status is: an `internal_error`, or an error whose code is 5xx. Production, 2026-12-17: the self-hosted
+ * vLLM sent `internal_error` mid-answer, its message echoing the upstream's `{'error': {..., 'code': 500}}`; classed `other`,
+ * that one request failed an 85-minute maintain run as content.
+ */
+function streamErrorKind(type: string, code: number | null): WikiSystemModelErrorKind {
+  if (code !== null && code >= 400) return statusKind(code);
   if (type === 'authentication_error') return 'unauthorized';
-  return ['overloaded_error', 'api_error', 'rate_limit_error'].includes(type) ? 'retryable' : 'other';
+  return ['overloaded_error', 'api_error', 'rate_limit_error', 'internal_error'].includes(type) ? 'retryable' : 'other';
+}
+
+/** The HTTP-like code a stream's error object names: its `code` or `status`, else the one its message echoes (`'code': 500`). */
+function streamErrorCode(error: { code?: unknown; status?: unknown }, message: string): number | null {
+  for (const value of [error.code, error.status]) {
+    const code = typeof value === 'number' ? value : typeof value === 'string' && /^\d{3}$/u.test(value) ? Number(value) : NaN;
+    if (code >= 100 && code <= 599) return code;
+  }
+  const echoed = /['"]code['"]\s*:\s*(\d{3})\b/u.exec(message);
+  return echoed ? Number(echoed[1]) : null;
 }
 
 function statusKind(status: number): WikiSystemModelErrorKind {
@@ -238,11 +255,15 @@ export async function askWikiSystemModel(endpoint: WikiModelEndpoint, call: Wiki
       event = null;
     }
     const type = typeof event?.type === 'string' ? event.type : name;
-    if (type === 'error') {
-      const error = (event?.error ?? {}) as { type?: unknown; message?: unknown };
+    // An error object in place of an event — `{"error": {...}}` with no type, as an OpenAI-style server streams one — is an error too.
+    const bare = typeof event?.type !== 'string' && typeof event?.error === 'object' && event.error !== null;
+    if (type === 'error' || bare) {
+      const error = (event?.error ?? {}) as { type?: unknown; message?: unknown; code?: unknown; status?: unknown };
       const kind = typeof error.type === 'string' ? error.type : 'error';
-      const said = typeof error.message === 'string' ? scrub(error.message, endpoint) : '';
-      throw new WikiModelError(streamErrorKind(kind), 'stream', `stream error ${kind}${said ? `: ${said}` : ''}`, status, text);
+      const message = typeof error.message === 'string' ? error.message : '';
+      const said = scrub(message, endpoint);
+      const kindOf = streamErrorKind(kind, streamErrorCode(error, message));
+      throw new WikiModelError(kindOf, 'stream', `stream error ${kind}${said ? `: ${said}` : ''}`, status, text);
     }
     // Data that is not an event object — a `[DONE]` some servers end with — names nothing to act on.
     if (!event) return;

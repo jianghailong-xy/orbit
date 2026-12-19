@@ -240,6 +240,11 @@ class SandboxesSettingsTest {
             compose.onAllNodesWithText("Cancelled: stopped by an agent").fetchSemanticsNodes().isNotEmpty()
         }
         compose.onNodeWithText("Failed: the unpack Pod ended (exit 1, Error). The sandbox's disk is 10 GiB").assertExists()
+        // When each was made is in its strip under the first line (docs/mocks/sandbox-run-start-native/history-rows.png).
+        for (state in listOf("CANCELLED", "FAILED")) {
+            val row = AccountSandboxes.decodeSandboxes(cap["sandboxes"]!!).first { it.state == state }
+            compose.onNode(hasText("Made") and hasAnyAncestor(hasTestTag("sandbox-history-strip:${row.id}")), useUnmergedTree = true).assertExists()
+        }
         compose.onAllNodes(hasText(AccountSandboxes.HISTORY_BUTTON) and hasClickAction())[0].performScrollTo().performClick()
         compose.waitUntil(60_000) {
             api.calls.any { it.endsWith("/history") }

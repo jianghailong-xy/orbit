@@ -425,10 +425,27 @@ final class ConsoleModel {
         api.baseURL.appendingPathComponent("providers/\(providerID)")
     }
 
+    /// The key this composer is on when it offers no model (docs/mocks/provider-key-no-models): the chip names
+    /// no model for it, the note under the composer says so, and nothing is sent on it until one is added.
+    /// DeepSeek Harness and Cursor CLI list their own catalogues whatever the key's list says.
+    var noModelsKey: ConfiguredProvider? {
+        KeyNoModels.shown(engine: engine, provider: provider, configured: configuredProviders)
+    }
+
+    /// Add a model →: the key's page in the web app, where its models are — by id where it is one of the
+    /// account's own keys (GET /providers carries none), else by its slug.
+    func addModelURL(_ key: ConfiguredProvider) async -> URL {
+        let keys = try? await api.personalProviders()
+        if let id = keys?.first(where: { $0.slug == key.slug })?.providerID { return webKeyURL(id) }
+        return api.baseURL.appendingPathComponent("settings/providers/keys/\(key.slug)")
+    }
+
     /// The web page a picker row's `fixEngine` is fixed on — connecting a DeepSeek key for DeepSeek
-    /// Harness, which these clients don't do themselves — or nil when the fix is that engine's page on the
+    /// Harness, or any key for "Pi's own config" that holds none, which these clients don't do themselves — or nil when the fix is that engine's page on the
     /// runner, in the app (`AppModel.openRunnerEngine`), where an engine is signed in and installed.
     func webFixURL(engine: String) -> URL? {
+        // "Pi's own config — No API key": connecting any API key Pi runs on (web `PI_CONNECT_KEY_HREF`).
+        if engine == SessionProviderChoices.piConnectFix { return api.baseURL.appendingPathComponent("providers/new") }
         guard engine == DshRuntime.connectFix else { return nil }
         return api.baseURL.appendingPathComponent("providers/new/\(DshRuntime.keyPreset)")
     }
@@ -2577,9 +2594,13 @@ final class ConsoleModel {
                                       tick: scrollTick)
     }
 
-    /// Scroll the transcript to a bg_run job's card, from the Background list (R1): the call whose receipt
-    /// names the job. Whether there is one to scroll to; a job whose call the loaded window no longer holds
-    /// keeps its row's own accordion.
+    /// Whether the loaded conversation holds a bg_run job's card: its opened Background row offers Go to card.
+    func hasJobCard(_ jobID: String) -> Bool {
+        BgJobCard.card(forJob: jobID, in: reducer.state.items) != nil
+    }
+
+    /// Scroll the transcript to a bg_run job's card, from its opened Background row's Go to card: the call
+    /// whose receipt names the job. Whether there was one to scroll to.
     @discardableResult
     func revealJob(_ jobID: String) -> Bool {
         guard let cardID = BgJobCard.card(forJob: jobID, in: reducer.state.items) else { return false }
@@ -2610,6 +2631,23 @@ final class ConsoleModel {
                            live: isLive, place: place, consoleID: ObjectIdentifier(self),
                            tail: { try await api.backgroundJobTail(sessionID: sessionID, jobID: $0) },
                            stop: { try await api.stopBackgroundJob(sessionID: sessionID, jobID: $0) })
+    }
+
+    /// The objects this conversation's create rows draw as cards: read off the loaded results, plus what a
+    /// row read off a result it fetched whole (`noteCreatedLinks`). A reply's lone link to one stays a link.
+    @ObservationIgnored private var createdLinkKeysCache: (revision: Int, keys: Set<String>)?
+    private var lateCreatedLinkKeys: Set<String> = []
+    var createdLinkKeys: Set<String> {
+        if let cached = createdLinkKeysCache, cached.revision == structuralStateRevision {
+            return cached.keys.union(lateCreatedLinkKeys)
+        }
+        let keys = ToolReceiptLinks.createdKeys(in: state.items)
+        createdLinkKeysCache = (structuralStateRevision, keys)
+        return keys.union(lateCreatedLinkKeys)
+    }
+    func noteCreatedLinks(_ keys: [String]) {
+        let missing = keys.filter { !createdLinkKeys.contains($0) }
+        if !missing.isEmpty { lateCreatedLinkKeys.formUnion(missing) }
     }
 
     @ObservationIgnored private var jobWakesCache: (revision: Int, wakes: [String: [BgJobCard.WakeSeen]])?
@@ -2845,6 +2883,8 @@ final class ConsoleModel {
         guard !composerText.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty
                 || canSendAttachmentsAlone || replyContext?.target.sendsAlone == true else { return false }
         if replyContext != nil { return true }   // a question reply always sends (deny+message)
+        // A key with no model starts nothing until one is added (docs/mocks/provider-key-no-models ③).
+        if noModelsKey != nil { return false }
         return availability != .blocked
     }
 
@@ -3985,6 +4025,10 @@ final class ConsoleModel {
             if shell, fromComposer { clearComposerDraft() }
             return
         }
+        // Return reaches here without Send's `canSend`: on a key with no model only a local command answers
+        // (docs/mocks/provider-key-no-models ③, web parity). The draft stays as typed.
+        if fromComposer, replyContext == nil, noModelsKey != nil,
+           !(ComposerHostCommand.commandName(in: text).map(ComposerHostCommand.isLocal) ?? false) { return }
         if let command = ComposerHostCommand.commandName(in: text) {
             if ComposerHostCommand.isLocal(command) {
                 showStatusCommand()

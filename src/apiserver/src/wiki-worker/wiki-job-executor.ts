@@ -47,6 +47,18 @@ export class WikiJobInfraError extends Error {
 }
 
 /**
+ * A model request the server kept failing (it ended failed with error_kind `retryable`, its bounded tries spent): the
+ * platform's, so it stops a job as infra, unless the job can end just that request's piece of work — the maintain run's
+ * challenge triage marks that challenge's research failed and goes on.
+ */
+export class WikiModelRequestServerFailed extends WikiJobInfraError {
+  constructor(message: string) {
+    super(message);
+    this.name = 'WikiModelRequestServerFailed';
+  }
+}
+
+/**
  * Not a failure: the job parked itself on a repository operation (contract `repoOps.waiting`) —
  * `waitForWikiRepoOpAsJob` gave its lease up, waited, and put the row back in the queue — so this run of it
  * is over and there is nothing left to settle. The next claim replays it, the operation's answer in hand.
@@ -360,6 +372,9 @@ export class WikiJobExecutor implements OnApplicationBootstrap, OnModuleDestroy 
     if (row.state === 'succeeded') return row;
     if (row.state === 'failed' && wikiModelRequestFailedOnWaitLimit(row.error)) {
       throw new WikiJobInfraError(row.error ?? 'the request waited past its step\'s limit');
+    }
+    if (row.state === 'failed' && row.errorKind === 'retryable') {
+      throw new WikiModelRequestServerFailed(row.error ?? `the model request '${step}/${unit}' kept failing on the server`);
     }
     throw new WikiJobContentError(row.error ?? `the model request '${step}/${unit}' ended ${row.state}`);
   }

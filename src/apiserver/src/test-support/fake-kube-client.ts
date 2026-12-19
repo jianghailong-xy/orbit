@@ -197,7 +197,7 @@ export class FakeKubeCluster {
   /**
    * A ResourceQuota in the namespace: object counts, and sizes as quantities (`requests.cpu` and
    * `requests.memory` over Pods, `requests.storage` over claims), enforced on every create (dry runs
-   * included) after the webhook, as the API server orders its admission. A create that would pass a
+   * included) and on a claim's growth after the webhook, as the API server orders its admission. A create that would pass a
    * count or a size is refused 403 "exceeded quota", nothing stored. Pods in a terminal phase do not
    * count, as Kubernetes does not count them. None until set.
    */
@@ -208,6 +208,10 @@ export class FakeKubeCluster {
   /** The cluster's RuntimeClasses and StorageClasses by name, which `sandboxClient()` reads (§3's readiness). */
   readonly runtimeClasses = new Set<string>(['gvisor']);
   readonly storageClasses = new Set<string>(['sandbox-data-xfs']);
+  /** The StorageClasses with `allowVolumeExpansion: true`: a claim of another is refused its growth. */
+  readonly expandableClasses = new Set<string>(['sandbox-data-xfs', 'runner-data']);
+  /** While set, a claim's growth is taken but the CSI resizer does not act on it: its PV keeps its size (`resize`). */
+  resizerHeld = false;
   /** Every exec opened through `sandboxClient()`, in order. */
   readonly execs: FakeExec[] = [];
   /** Plays the command of each new exec; without it an exec stays open until the test ends it. */
@@ -267,6 +271,29 @@ export class FakeKubeCluster {
         this.bindReserved(after);
         return clone(after);
       },
+      growPersistentVolumeClaim: async (name, uid, storage) => {
+        this.calls.push({ op: 'patch', kind: 'persistentvolumeclaims', name });
+        this.fault('patch', 'persistentvolumeclaims');
+        const before = this.stores.persistentvolumeclaims.get(name) as PersistentVolumeClaim | undefined;
+        if (!before) throw new KubeApiError(404, 'NotFound', `persistentvolumeclaims "${name}" not found`);
+        if (before.metadata.uid !== uid) throw new KubeApiError(422, 'Invalid', 'the server rejected our request due to an error in our request: testing value /metadata/uid failed');
+        const was = quotaUnits('requests.storage', before.spec.resources?.requests?.storage);
+        if (quotaUnits('requests.storage', storage) < was) {
+          throw new KubeApiError(422, 'Invalid', `PersistentVolumeClaim "${name}" is invalid: spec.resources.requests.storage: Forbidden: field can not be less than previous value`);
+        }
+        if (!this.expandableClasses.has(before.spec.storageClassName ?? '')) {
+          throw new KubeApiError(403, 'Forbidden', `persistentvolumeclaims "${name}" is forbidden: only dynamically provisioned pvc can be resized and the storageclass that provisions the pvc must support resize`);
+        }
+        const after = clone(before);
+        after.spec.resources = { ...after.spec.resources, requests: { ...after.spec.resources?.requests, storage } };
+        this.enforceQuota('persistentvolumeclaims', after, true);
+        after.metadata.resourceVersion = String(this.version++);
+        this.stores.persistentvolumeclaims.set(name, after);
+        // The CSI resizer grows the image and the PV at once, unless the test holds it; the filesystem is the kubelet's,
+        // at the next mount.
+        if (!this.resizerHeld) this.resize(name);
+        return clone(this.stores.persistentvolumeclaims.get(name) as PersistentVolumeClaim);
+      },
       listVolumeAttachments: async () => {
         await pause();
         this.calls.push({ op: 'listVolumeAttachments' });
@@ -283,6 +310,7 @@ export class FakeKubeCluster {
     return {
       namespace: this.namespace,
       persistentVolumeClaims: base.persistentVolumeClaims,
+      growPersistentVolumeClaim: base.growPersistentVolumeClaim,
       pods: base.pods,
       networkPolicies: { get: policies.get, create: policies.create, list: policies.list, delete: policies.delete },
       exec: async (pod, execOptions) => this.exec(pod, execOptions),
@@ -565,6 +593,23 @@ export class FakeKubeCluster {
     }
   }
 
+  /**
+   * The CSI resizer's work on the claim `name`: its PV made as large as it asks, and the claim's `status.capacity` with
+   * it (the filesystem's growth, the kubelet's at the next mount, is not played).
+   */
+  resize(name: string): void {
+    const claim = this.stores.persistentvolumeclaims.get(name) as PersistentVolumeClaim | undefined;
+    const storage = claim?.spec.resources?.requests?.storage;
+    if (!claim || !storage) return;
+    const pv = claim.spec.volumeName ? this.persistentVolumes.get(claim.spec.volumeName) : undefined;
+    if (pv) {
+      pv.spec.capacity = { ...pv.spec.capacity, storage };
+      pv.metadata.resourceVersion = String(this.version++);
+    }
+    claim.status = { ...claim.status, capacity: { storage } };
+    claim.metadata.resourceVersion = String(this.version++);
+  }
+
   /** Bind a pending claim to a fresh PV with a CSI volume handle. */
   bind(name: string): PersistentVolume {
     const pvc = this.stores.persistentvolumeclaims.get(name) as PersistentVolumeClaim | undefined;
@@ -588,6 +633,7 @@ export class FakeKubeCluster {
           };
         })(),
         persistentVolumeReclaimPolicy: 'Retain',
+        ...(pvc.spec.resources?.requests?.storage ? { capacity: { storage: pvc.spec.resources.requests.storage } } : {}),
       },
       status: { phase: 'Bound' },
     };
@@ -657,11 +703,13 @@ export class FakeKubeCluster {
   }
 
   /** The ResourceQuota's admission of one more object of `kind`, in the words the API server refuses with. */
-  private enforceQuota(kind: Kind, object: KubeObject): void {
+  private enforceQuota(kind: Kind, object: KubeObject, update = false): void {
     const quota = this.resourceQuota;
     if (!quota || kind === 'configmaps' || kind === 'drivesecrets' || kind === 'networkpolicies') return;
     const name = object.metadata.name;
+    // An update is counted in place of the object it replaces, as one more object it is not.
     const counted = [...this.stores[kind].values()].filter((stored) => {
+      if (update && stored.metadata.name === name) return false;
       const phase = kind === 'pods' ? (stored as unknown as Pod).status?.phase : undefined;
       return phase !== 'Succeeded' && phase !== 'Failed';
     });
@@ -673,7 +721,7 @@ export class FakeKubeCluster {
       );
     };
     const hard = quota.hard[kind];
-    if (hard !== undefined && counted.length + 1 > hard) refuse(kind, 1, counted.length, hard);
+    if (hard !== undefined && !update && counted.length + 1 > hard) refuse(kind, 1, counted.length, hard);
     for (const size of QUOTA_SIZES[kind] ?? []) {
       const limit = quota.hard[size];
       if (limit === undefined) continue;
@@ -1049,5 +1097,6 @@ export function tripwireKubeClient(record: string[]): ManagedKubeClient {
     configMaps: { get: trap('configMaps.get') },
     getPersistentVolume: trap('getPersistentVolume'),
     listVolumeAttachments: trap('listVolumeAttachments'),
+    growPersistentVolumeClaim: trap('growPersistentVolumeClaim'),
   };
 }

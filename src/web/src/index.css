@@ -968,7 +968,7 @@ button.toast--pill:focus-visible {
     animation: none;
   }
 }
-/* Runner availability belongs to the Workspace identity: a tiny disconnect badge overlays the
+/* Runner availability belongs to the Workspace identity: a tiny wifi.slash badge (as on iOS) overlays the
    folder only when that Runner is explicitly offline. Online folders stay visually quiet. */
 .tp-workspace-icon-offline {
   position: absolute;
@@ -984,7 +984,7 @@ button.toast--pill:focus-visible {
   background: var(--bg-raised);
   box-shadow: 0 0 0 1px var(--bg-raised);
   color: var(--text-3);
-  font-size: 9px;
+  font-size: 10px;
 }
 /* A session Keep Free holds for low disk (board docs/mocks/workspace-disk-low-mark, B): the offline badge's corner
    and size, in amber, because only the owner can free the space. */
@@ -4039,6 +4039,10 @@ button.toast--pill:focus-visible {
   text-overflow: ellipsis;
   white-space: nowrap;
 }
+.bg-shell-goto {
+  align-self: flex-start;
+  font-size: 12px;
+}
 /* The Tasks card (SessionCreatedTasksStrip.tsx) sits in the tray's shell above; these are
    only what a task list adds to it. Collapsed, the title never wraps and stays whole: beside a lone
    task's name the name truncates, beside the band (`N running · <task>`, `<total> · <task>`) the
@@ -6871,6 +6875,16 @@ button.toast--pill:focus-visible {
   box-shadow: 0 2px 6px rgba(0, 0, 0, 0.12);
   pointer-events: none;
 }
+.session-drag-card.floating {
+  top: 0;
+  left: 0;
+  z-index: 10000;
+  will-change: transform;
+}
+body.dragging-session-global {
+  user-select: none;
+  -webkit-user-select: none;
+}
 /* The row being dragged stays in place, dimmed, while its image follows the pointer. */
 .session-row.dragging {
   opacity: 0.5;
@@ -6948,6 +6962,124 @@ button.toast--pill:focus-visible {
   font-size: 12px;
   font-weight: 600;
   line-height: 18px;
+}
+/* A folder opened in place (board docs/mocks/session-folder-expand/03-web ①): the 24px triangle before the
+   icon opens it, the rest of the row still opens its page. Its rows are the list's own session and project
+   rows, moved in so their icon sits under the folder's and their title under its name. */
+.session-folder-toggle {
+  display: inline-flex;
+  flex: none;
+  align-items: center;
+  justify-content: center;
+  width: 24px;
+  height: 24px;
+  margin-right: -8px;
+  padding: 0;
+  border: 0;
+  border-radius: 5px;
+  background: none;
+  color: var(--text-4);
+  font-size: 9px;
+  cursor: pointer;
+}
+.session-folder-toggle .anticon {
+  transition: transform 0.15s ease;
+}
+.session-folder-row.expanded .session-folder-toggle .anticon {
+  transform: rotate(90deg);
+}
+.session-folder-toggle:focus-visible {
+  outline: 2px solid var(--brand);
+  outline-offset: 1px;
+}
+/* The open chat is in this folder, folded away: the row says so faintly, under focus, hover and a drop. */
+.session-folder-row.holds-active:not(:focus-visible):not(.drop-target):not(.menu-open) {
+  background: var(--brand-tint);
+  --row-bg: var(--brand-tint);
+}
+.session-folder-preview .session-row {
+  padding-left: 36px;
+  /* A row stepped onto with ↑ / ↓ is scrolled clear of its folder's pinned row. */
+  scroll-margin-top: 44px;
+}
+/* An open folder reads as a group (board docs/mocks/session-folder-expand/04-web-headers ②): a band behind
+   the folder and its rows, with room before the next folder, the name in semibold, and the folder's row
+   pinned at the top of the list while its rows scroll under it. The group is one item of the windowed list,
+   so its row sticks only while the group is in view, and the next folder's group takes over. */
+.session-folder-group.open {
+  margin: 6px 0 10px;
+  border-radius: 12px;
+  background: var(--bg-sunken);
+  --session-menu-surface: var(--bg-sunken);
+}
+/* Zero specificity, so hover, focus, an open menu and a drop target still tint the pinned row. */
+:where(.session-folder-group.open > .session-folder-row) {
+  position: sticky;
+  top: 0;
+  z-index: 2;
+  border-bottom-color: transparent;
+  border-radius: 12px 12px 0 0;
+  background: var(--bg-sunken);
+  --row-bg: var(--bg-sunken);
+}
+.session-folder-group.open > .session-folder-row .session-folder-name {
+  font-weight: 600;
+}
+.session-folder-group.open .session-folder-show-all {
+  border-bottom: 0;
+}
+.session-folder-note {
+  display: flex;
+  align-items: center;
+  min-height: 32px;
+  padding: 0 8px 0 64px;
+  font-size: 13px;
+  color: var(--text-4);
+}
+.session-folder-note.failed {
+  color: var(--error);
+}
+.session-folder-skeleton {
+  flex: 1;
+  max-width: 180px;
+  height: 8px;
+  border-radius: 4px;
+  background: var(--bg-hover);
+}
+.session-folder-retry,
+.session-folder-show-all {
+  padding: 0;
+  border: 0;
+  background: none;
+  color: var(--brand);
+  font: inherit;
+  cursor: pointer;
+}
+.session-folder-retry {
+  margin-left: 8px;
+}
+.session-folder-show-all {
+  display: flex;
+  align-items: center;
+  gap: 4px;
+  width: 100%;
+  height: 36px;
+  padding-left: 64px;
+  border-bottom: 1px solid var(--bg-hover);
+  font-size: 13px;
+}
+.session-folder-show-all .anticon {
+  font-size: 9px;
+}
+.session-folder-show-all:focus-visible {
+  outline: none;
+  background: var(--bg-hover);
+}
+@media (hover: hover) {
+  .session-folder-toggle:hover {
+    background: var(--bg-hover-strong);
+    color: var(--text-1);
+  }
 }
 /* The trailing slot: the chevron at rest, the folder's ⋯ in its place on hover or while its menu
    is open. On touch there is no hover, and the folder's page carries the same ⋯. */
@@ -8293,24 +8425,28 @@ button.toast--pill:focus-visible {
     display: none;
   }
 }
-/* Zero net layout width: the padding shaping the pill is cancelled by an equal negative margin,
-   so the background bleeds outward while the glyphs stay exactly where the textarea puts them.
-   Any residual width here compounds — every chip pushes the rest of the line further off. */
+/* A chip is its own characters in the link colour, with no pill: the mirror may not add width,
+   and a pill bleeding past its glyphs covered the letters beside it and ran into the next chip.
+   A chip wraps wherever the textarea wraps it: `nowrap` here would keep a long title on one
+   clipped line while the textarea's (invisible) text and caret run on past its wrapped tail. */
 .composer-chip {
-  border-radius: 6px;
-  padding: 1px 5px;
-  margin: 0 -5px;
-  white-space: nowrap;
+  color: var(--brand);
 }
-.composer-chip--list,
-.composer-chip--task,
-.composer-chip--drive,
-.composer-chip--session,
-.composer-chip--workspace,
-.composer-chip--machine,
-.composer-chip--project {
-  background: color-mix(in srgb, var(--brand) 10%, transparent);
-  box-shadow: inset 0 0 0 1px color-mix(in srgb, var(--brand) 38%, transparent);
+/* The `@` or `#` and the no-break space after it (`CHIP_GAP`) stay in the text, unpainted, and the
+   kind's icon is drawn over them: absolute, so it takes no width, its right edge 2px short of the
+   title. A `#` and its gap are about as wide as the icon; an `@` leaves room before it. */
+.composer-chip-sigil {
+  position: relative;
+  color: transparent;
+}
+.composer-chip-icon {
+  position: absolute;
+  right: 2px;
+  top: 50%;
+  transform: translateY(-50%);
+  display: inline-flex;
+  font-size: 12px;
+  line-height: 0;
   color: var(--brand);
 }
 /* The shell draft is red mono; its metrics differ, so the mirror steps aside entirely rather
@@ -8893,6 +9029,16 @@ button.toast--pill:focus-visible {
   flex: none;
   font-size: 10px;
   color: var(--text-3);
+}
+.composer-machine-full {
+  flex: none;
+  padding: 0 5px;
+  border-radius: 4px;
+  font-size: 11px;
+  font-weight: 600;
+  line-height: 16px;
+  color: var(--warning);
+  background: var(--warning-bg);
 }
 .composer-toolbar .composer-machine-pill.is-warning .orbit-choice-value {
   color: var(--warning);
@@ -10025,6 +10171,42 @@ button.chat-jump-start:focus-visible {
 .runner-updating-pop .capacity-held-when {
   margin-top: 8px;
 }
+/* Why each other machine could not take a new session waiting on a full one (board workspace-overflow-reasons ②). */
+.placement-other-machines {
+  display: grid;
+  gap: 4px;
+  margin-top: 10px;
+  padding-top: 8px;
+  border-top: 1px solid var(--border-subtle);
+  font-size: 12px;
+  text-align: left;
+}
+.placement-other-machines-title {
+  color: var(--text-3);
+  font-weight: 600;
+}
+.placement-other-machine {
+  display: grid;
+  gap: 1px;
+  color: var(--text-2);
+}
+.placement-other-machine b {
+  color: var(--text-1);
+  font-weight: 600;
+}
+.placement-other-machine a {
+  color: var(--brand);
+  white-space: nowrap;
+}
+.placement-moved .msc-created-mark {
+  color: var(--text-3);
+}
+/* The header chip's popover: a line a reason, then the full runner's slot count under a hairline. */
+.waiting-chip-runner {
+  margin-top: 10px;
+  padding-top: 10px;
+  border-top: 1px solid var(--border-subtle);
+}
 .queued-run-now-action {
   display: flex;
   align-items: center;
@@ -10709,6 +10891,19 @@ button.chat-jump-start:focus-visible {
 .chat-image-btn:focus-visible .chat-image-mask {
   opacity: 1;
 }
+/* A video the user sent, played in the bubble. Wider than a picture's thumbnail: its controls need the room. */
+.chat-video {
+  display: block;
+  max-width: min(100%, 360px);
+  max-height: 260px;
+  border-radius: 8px;
+  background: #000;
+}
+.chat-video.chat-image-loading {
+  width: 240px;
+  height: 135px;
+  background: rgba(0, 0, 0, 0.06);
+}
 /* Placeholder box while a durable attachment blob is being fetched (post-reload). */
 .chat-image-loading {
   width: 120px;
@@ -10950,17 +11145,20 @@ button.chat-jump-start:focus-visible {
 /* A `#`-reference in a message, styled to read as the same object the composer chipped — the
    user typed a pill and should recognise it in their own bubble. Inline, not a block chip: it
    sits mid-sentence and must not disturb the line box. */
+/* A reference in a message reads as the composer's chip does: its kind's icon, then the title in the
+   link colour, with no pill (`.composer-chip`). */
 .md-reference {
-  padding: 1px 5px;
-  margin: 0 -1px;
-  border-radius: 6px;
-  background: color-mix(in srgb, var(--brand) 10%, transparent);
-  box-shadow: inset 0 0 0 1px color-mix(in srgb, var(--brand) 30%, transparent);
   color: var(--brand);
   text-decoration: none;
 }
 .md-reference:hover {
-  background: color-mix(in srgb, var(--brand) 18%, transparent);
+  text-decoration: underline;
+}
+.md-reference-icon {
+  display: inline-flex;
+  margin-right: 4px;
+  font-size: 0.87em;
+  vertical-align: -0.1em;
 }
 
 /* ── An Orbit link in a message, drawn as a card ──────────────────────────────────────────────
@@ -11138,6 +11336,21 @@ button.chat-jump-start:focus-visible {
   flex: none;
   font-size: 12.5px;
   font-weight: 500;
+}
+.olc-glyph.is-attention,
+.olc-word.is-attention {
+  color: var(--warning);
+}
+/* A coordinator's word can be its whole error: it gives way to the title past a third of the row. */
+.orbit-link-card[data-kind='project'] .olc-word {
+  flex: 0 1 auto;
+  max-width: 34%;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+.olc-meta.is-warning {
+  color: var(--warning);
 }
 .olc-meta {
   overflow: hidden;
@@ -13770,6 +13983,17 @@ button.chat-jump-start:focus-visible {
 }
 .chat-subagent .chat-subagent-waiting {
   padding: 4px 0 2px;
+}
+/* What a create wrote, under its row (docs/mocks/task-create-card, A): lined up with the row's label
+   (10px padding, the caret's 10px, the 22px icon and two 8px gaps). */
+.chat-tool-created {
+  padding: 0 10px 6px 58px;
+}
+.chat-tool-created > :first-child {
+  margin-top: 0;
+}
+.chat-tool-created > :last-child {
+  margin-bottom: 0;
 }
 .chat-subagent-sync {
   display: flex;
@@ -23153,6 +23377,49 @@ button.chat-jump-start:focus-visible {
 .provider-save-error b {
   color: var(--error);
 }
+/* A connection test that failed (docs/mocks/provider-connect-fix-with-agent ①): the error, then one way
+   forward — Fix with an agent — and Save anyway as a link beside it. */
+.provider-test-failed {
+  margin-top: 16px;
+  padding: 12px 14px;
+  border-radius: 8px;
+  border: 1px solid var(--error-border);
+  background: var(--error-bg);
+  color: var(--text-1);
+  font-size: 12.5px;
+  line-height: 1.6;
+}
+.provider-test-failed > b {
+  color: var(--error);
+}
+.provider-test-failed-error {
+  margin-top: 4px;
+  overflow-wrap: anywhere;
+}
+.provider-test-failed-hint,
+.provider-test-failed-help {
+  margin-top: 6px;
+  color: var(--text-3);
+}
+.provider-test-failed-actions {
+  margin-top: 10px;
+  display: flex;
+  align-items: center;
+  gap: 14px;
+}
+.provider-test-failed-save {
+  padding: 0;
+  border: 0;
+  background: none;
+  color: var(--text-2);
+  font: inherit;
+  text-decoration: underline;
+  cursor: pointer;
+}
+.provider-test-failed-save:disabled {
+  cursor: default;
+  opacity: 0.5;
+}
 
 /* The engines a DeepSeek key works with on its connect and edit pages, and on the edit page what uses
    it on each right now. */
@@ -24151,8 +24418,77 @@ button.chat-jump-start:focus-visible {
   color: var(--text-3);
 }
 
-/* A project's stable purpose follows the live work account. Long Markdown stays complete here, so
-   links, lists and code are always readable without a disclosure control or a second copy. */
+/* “Nothing needs you”, said only after a read that answered; the failed read's retry in its place. */
+.project-open-items-calm {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  margin: 0 0 14px;
+  padding: 2px 2px;
+  font-size: 13.5px;
+  color: var(--text-2);
+}
+.project-open-items-calm > .anticon {
+  color: var(--success);
+}
+.project-open-items-calm.is-error {
+  color: var(--error);
+}
+
+/* The project page's details: a row of jump links over the blocks the owner opens when needed. */
+.project-details-nav {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 6px;
+  margin: 22px 0 12px;
+  padding-top: 12px;
+  border-top: 1px solid var(--border-subtle);
+  font-size: 13px;
+}
+.project-details-title {
+  margin-inline-end: 6px;
+  font-weight: 600;
+  color: var(--text-2);
+}
+.project-details-nav a {
+  padding: 3px 10px;
+  border: 1px solid var(--border-subtle);
+  border-radius: 7px;
+  background: var(--bg-raised);
+  color: var(--text-2);
+  text-decoration: none;
+}
+.project-details-nav a:hover {
+  color: var(--text-1);
+}
+.project-details-anchor {
+  scroll-margin-top: 16px;
+}
+
+/* The project's status line: its task count, then every bucket that holds something. */
+.project-status-line {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 4px 14px;
+  margin: 0;
+  font-size: 14px;
+  color: var(--text-2);
+}
+.project-status-total {
+  font-weight: 600;
+  color: var(--text-1);
+}
+.project-status-count {
+  display: inline-flex;
+  align-items: center;
+  gap: 6px;
+  font-variant-numeric: tabular-nums;
+}
+
+/* The goal the owner handed over leads the project page. On the app page it is folded to two lines
+   (`.is-folded`) with a disclosure for the rest; the full Markdown is one press away, never a copy. */
 .project-goal-card {
   margin-bottom: 14px;
   padding: 15px 18px 16px;
@@ -24182,6 +24518,34 @@ button.chat-jump-start:focus-visible {
 .project-goal-content {
   margin-top: 8px;
   color: var(--text-1);
+}
+/* Two lines of the first paragraph: the Markdown's own margins are dropped so the clamp measures
+   text, and the last line fades rather than cutting a word in half. */
+.project-goal-content.is-folded {
+  max-height: 3.2em;
+  line-height: 1.6em;
+  overflow: hidden;
+  -webkit-mask-image: linear-gradient(to bottom, #000 60%, transparent);
+  mask-image: linear-gradient(to bottom, #000 60%, transparent);
+}
+.project-goal-content.is-folded > * > :first-child,
+.project-goal-content.is-folded > :first-child {
+  margin-top: 0;
+}
+.project-goal-toggle {
+  margin-top: 4px;
+  padding: 0;
+  border: 0;
+  background: none;
+  color: var(--brand);
+  font: inherit;
+  font-size: 13px;
+  cursor: pointer;
+}
+.project-goal-toggle:focus-visible {
+  outline: 2px solid var(--brand);
+  outline-offset: 2px;
+  border-radius: 3px;
 }
 .project-goal-empty.orbit-typography {
   margin: 8px 0 0;
@@ -24456,15 +24820,13 @@ button.chat-jump-start:focus-visible {
   }
 }
 
-/* Work account and human control are one command centre: a flexible evidence card and a stable
-   352px action rail. Both stretch to one row, so the overview absorbs the coordinator's height
-   instead of leaving dead canvas under the title. Below 920px each gets the full reading width. */
+/* Where the work stands, then who coordinates it: the status line and the coordinator row, stacked
+   at full width under the goal. */
 .project-command-center {
   display: grid;
-  grid-template-columns: minmax(0, 1fr) 352px;
-  gap: 14px;
-  align-items: stretch;
-  margin-bottom: 20px;
+  grid-template-columns: minmax(0, 1fr);
+  gap: 0;
+  margin-bottom: 14px;
 }
 .project-command-center > * {
   min-width: 0;
@@ -24651,6 +25013,32 @@ button.chat-jump-start:focus-visible {
 .project-command-rail > .project-command-coordinator {
   flex: 1 1 auto;
 }
+/* The coordinator as one row under the status line: label, workspace, state, the conversation's
+   title (truncated), and the split button at the end. It wraps under its name on a phone. */
+.project-coordinator-row {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 8px 10px;
+  padding: 7px 8px 7px 12px;
+  background: var(--bg-raised);
+  border: 1px solid var(--border-subtle);
+  border-radius: 10px;
+}
+.project-coordinator-row-title {
+  flex: 1 1 120px;
+  min-width: 0;
+  overflow: hidden;
+  white-space: nowrap;
+  text-overflow: ellipsis;
+  font-size: 13px;
+  color: var(--text-3);
+}
+.project-coordinator-row > .project-coordinator-split {
+  width: auto;
+  margin-inline-start: auto;
+}
+
 /* The coordinator's lead press and the caret beside it, joined as one control: the shared edge is
    one 1px line (the caret laps the lead by its border), only the outer corners are rounded, and
    between the two primary fills a 1px hover-blue seam stands in for the border, gone while the caret
@@ -25968,6 +26356,13 @@ button.chat-jump-start:focus-visible {
   gap: 10px;
   margin-bottom: 12px;
 }
+.feishu-agent-code-entry {
+  margin-top: 8px;
+}
+.feishu-inline-fix {
+  margin-top: 0;
+  font-size: inherit;
+}
 .feishu-stepper-wrap {
   margin-bottom: 16px;
 }
@@ -26100,6 +26495,27 @@ button.chat-jump-start:focus-visible {
 }
 .admin-users-table thead th::before {
   display: none;
+}
+/* A sortable column's title: a button that reads as the title, its arrow only on the column the list is ordered by. */
+.admin-users-sort {
+  display: inline-flex;
+  align-items: center;
+  gap: 4px;
+  padding: 0;
+  border: 0;
+  background: none;
+  color: inherit;
+  font: inherit;
+  white-space: nowrap;
+  cursor: pointer;
+}
+.admin-users-sort:hover,
+.admin-users-sort:focus-visible,
+.admin-users-table thead th[aria-sort] .admin-users-sort {
+  color: var(--text-1);
+}
+.admin-users-sort .anticon {
+  font-size: 10px;
 }
 .admin-users-table td {
   padding: 12px;
@@ -26256,6 +26672,53 @@ button.chat-jump-start:focus-visible {
 .admin-users-drive-full .admin-users-drive-bar > span {
   background: var(--error);
 }
+/* The Sandbox column: this month's core-hours as a link-like button that opens the account's months. */
+.admin-users-sandbox {
+  padding: 0;
+  border: 0;
+  background: none;
+  color: var(--text-2);
+  font: inherit;
+  cursor: pointer;
+  white-space: nowrap;
+}
+.admin-users-sandbox:hover,
+.admin-users-sandbox:focus-visible {
+  color: var(--brand);
+  text-decoration: underline;
+}
+/* The Sandbox usage dialog: the Settings → Sandboxes hero, then the months with any usage. */
+.admin-sandbox-usage {
+  align-self: stretch;
+}
+.admin-sandbox-usage-months {
+  align-self: stretch;
+  display: flex;
+  flex-direction: column;
+  gap: 4px;
+}
+.admin-sandbox-usage-months ul {
+  margin: 0;
+  padding: 0;
+  list-style: none;
+}
+.admin-sandbox-usage-months button {
+  display: flex;
+  justify-content: space-between;
+  width: 100%;
+  padding: 6px 8px;
+  border: 0;
+  border-radius: 6px;
+  background: none;
+  color: var(--text-1);
+  font: inherit;
+  font-size: 13px;
+  cursor: pointer;
+}
+.admin-sandbox-usage-months button:hover,
+.admin-sandbox-usage-months button[aria-current='true'] {
+  background: var(--fill-muted);
+}
 /* Where the Drive column gives way, the account's Drive is a line under its email instead. */
 .admin-users-drive-inline {
   display: none;
@@ -26298,14 +26761,20 @@ button.chat-jump-start:focus-visible {
   font-size: 12.5px;
 }
 /* Each step is the width the columns still shown need at most (a 280px account, its widest text in
-   every other column, Enable or View as beside the menu), with some to spare. Created gives way first,
-   then Drive (to a line under the account), then Sign-in, Status and Last active. */
-@container admin-users (max-width: 1099px) {
+   every other column, Enable or View as beside the menu), with some to spare. Created gives way first, then
+   Sign-in, then Drive (to a line under the account), then Sandbox (its menu entry still opens it), Status
+   and Last active. */
+@container admin-users (max-width: 1169px) {
   .admin-users-table .admin-users-col-created {
     display: none;
   }
 }
-@container admin-users (max-width: 929px) {
+@container admin-users (max-width: 1059px) {
+  .admin-users-table .admin-users-col-signin {
+    display: none;
+  }
+}
+@container admin-users (max-width: 909px) {
   .admin-users-table .admin-users-col-drive {
     display: none;
   }
@@ -26313,8 +26782,8 @@ button.chat-jump-start:focus-visible {
     display: block;
   }
 }
-@container admin-users (max-width: 819px) {
-  .admin-users-table .admin-users-col-signin {
+@container admin-users (max-width: 719px) {
+  .admin-users-table .admin-users-col-sandbox {
     display: none;
   }
 }
@@ -29541,6 +30010,10 @@ button.project-open-item-action:disabled {
                   background: transparent; font: inherit; color: inherit; text-align: left; cursor: text; }
 .wk-status-row { margin-top: 14px; }
 .wk-status-row .wk-sep { color: var(--text-4); }
+/* Run now, at the row's end: it keeps its place on the first line while the facts wrap beside it. */
+.wk-status-row .project-integration-row:has(.wk-status-run) { flex-wrap: nowrap; align-items: flex-start; }
+.wk-status-row .project-integration-row:has(.wk-status-run) .project-integration-facts { flex: 1; padding-top: 2px; }
+.wk-status-run { margin-left: auto; flex: none; }
 .wk-status-row .wk-warn-text, .wk-status-row .wk-warn-text b { color: var(--warning); }
 .wk-status-review { display: inline-flex; align-items: center; gap: 8px; }
 /* The maintenance part of the status row (criterion 5, mocks 11 ② and 12 ④): amber while the run waits and red
@@ -29895,9 +30368,7 @@ button.project-open-item-action:disabled {
    The settings page is the app's Settings page for one space — one centred column of cards, a sentence
    on the left and its control on the right. The marks' bar and a run's drawer are the entry drawer's
    own frame; a challenge card is a Review card with its answers swapped. */
-.wk-settings { max-width: 600px; margin: 0 auto; }
-.wk-settings .page-title { margin-top: 8px; }
-.wk-settings-sub { margin: -4px 0 16px; font-size: 13px; color: var(--text-3); overflow-wrap: anywhere; }
+.wk-settings-open { font-size: 13px; color: var(--brand); text-decoration: none; white-space: nowrap; }
 .wk-settings-card { margin-bottom: 16px; }
 .wk-settings-hint { font-size: 12.5px; font-weight: 400; color: var(--text-3); }
 .wk-settings-lead { margin-bottom: 8px; font-size: 13px; color: var(--text-2); }
@@ -29920,7 +30391,6 @@ button.project-open-item-action:disabled {
 .wk-delete-lines > * + * { margin-top: 12px; }
 .wk-trash-link { font-size: 13px; line-height: 20px; color: var(--text-3); }
 .wk-trash-link .orbit-button.wk-trash-open { height: auto; padding: 0; font-size: inherit; line-height: inherit; vertical-align: baseline; }
-.wk-trash-link-card { margin-top: 12px; padding-top: 12px; border-top: 1px solid var(--border-subtle); }
 .wk-trash-link-start { margin-top: 10px; }
 /* Under the first-wiki card's lead, whose `.wk-start-h span` would grey out the link's own label. */
 .wk-start-h .wk-trash-link span { display: inline; margin-top: 0; color: inherit; font-size: inherit; line-height: inherit; }
@@ -30800,6 +31270,8 @@ button.project-open-item-action:disabled {
    than a question, what is not written yet folded into one row a category and opened to its titles in grey —
    and, on a phone, the ways to Browse and the A–Z index; a new space's one card; grey bars on the first read */
 .wk-home-state { margin-top: 6px; font-size: 12.5px; line-height: 1.6; color: var(--text-2); }
+/* The home's content line with Run now at its end. */
+.wk-home-state:has(.wk-status-run) { display: flex; align-items: center; gap: 12px; margin-bottom: 8px; }
 .wk-pl-doc .main > .q.lead { color: var(--text-2); }
 .wk-pl-doc.todo .main > .t { color: var(--text-3); }
 .wk-pl-doc.phone.topic { grid-template-columns: minmax(0, 1fr) 12px; }
@@ -31162,11 +31634,9 @@ button.agent-progress-agent:hover {
   opacity: 0.8;
 }
 
-/* ---- Login: the Mac/iOS login page on the web — icon in faint orbits, standing-label fields,
-   one full-width capsule that fades rather than greys while it can't be pressed. ---- */
-/* Three rows: the form in the middle one, centred between two equal rows as it was alone, and the
-   footer at the bottom of the last. The small viewport (--app-vh) keeps that bottom above Safari's
-   toolbar on an iPhone, where 100vh is the height with the toolbars collapsed. */
+/* ---- Auth/Enroll shared primitives (LoginPage's own layout and controls live in pages/LoginPage.css;
+   EnrollPage still reuses .login-page, .login-icon, .login-orbits, .login-title, .login-subtitle and
+   .login-submit, and HomePage/DownloadPage reuse .login-icon). ---- */
 .login-page {
   min-height: var(--app-vh);
   display: grid;
@@ -31177,23 +31647,6 @@ button.agent-progress-agent:hover {
   background: radial-gradient(circle at 50% 0, color-mix(in srgb, var(--brand) 10%, transparent), transparent 520px),
     var(--bg-base);
   overflow: hidden;
-}
-
-.login-form {
-  grid-row: 2;
-  width: 100%;
-  max-width: 360px;
-  display: flex;
-  flex-direction: column;
-  align-items: center;
-  text-align: center;
-}
-
-.login-brand {
-  position: relative;
-  width: 76px;
-  height: 76px;
-  margin-bottom: 20px;
 }
 
 .login-icon {
@@ -31254,84 +31707,6 @@ button.agent-progress-agent:hover {
   color: var(--text-2);
 }
 
-.login-fields {
-  position: relative;
-  width: 100%;
-  margin-top: 36px;
-  display: flex;
-  flex-direction: column;
-  gap: 12px;
-  text-align: left;
-}
-
-.login-field {
-  display: flex;
-  flex-direction: column;
-  gap: 2px;
-  padding: 9px 16px;
-  border-radius: 14px;
-  background: var(--fill-inset);
-  box-shadow: inset 0 0 0 1.5px transparent;
-  cursor: text;
-  transition: background 0.15s, box-shadow 0.15s;
-}
-
-.login-field:focus-within {
-  background: var(--bg-base);
-  box-shadow: inset 0 0 0 1.5px var(--brand);
-}
-
-.login-field-label {
-  font-size: 12px;
-  color: var(--text-2);
-}
-
-.login-field:focus-within .login-field-label {
-  color: var(--brand);
-}
-
-.login-field-row {
-  display: flex;
-  align-items: center;
-  gap: 8px;
-}
-
-.login-field input {
-  flex: 1;
-  min-width: 0;
-  padding: 0;
-  border: 0;
-  outline: 0;
-  background: transparent;
-  font: inherit;
-  font-size: 15px;
-  line-height: 22px;
-  color: var(--text-1);
-}
-
-.login-field input::placeholder {
-  color: var(--text-4);
-}
-
-.login-eye {
-  display: inline-flex;
-  padding: 2px;
-  border: 0;
-  background: none;
-  font-size: 16px;
-  color: var(--text-3);
-  cursor: pointer;
-}
-
-.login-eye:hover {
-  color: var(--text-1);
-}
-
-.login-error {
-  font-size: 13px;
-  color: var(--error);
-}
-
 .login-submit {
   margin-top: 8px;
   min-height: 50px;
@@ -31358,143 +31733,6 @@ button.agent-progress-agent:hover {
 .login-submit:disabled {
   opacity: 0.38;
   cursor: default;
-}
-
-/* Google under the password, when the server offers it: Google's own button in the login's capsule —
-   the four-colour G on white with a grey stroke, or on near-black in dark mode, with Google's 8% / 12%
-   state layers, as its sign-in branding guidelines draw it. Two classes to outrank the ui Button's
-   own sheet, which loads after this one. */
-.login-or {
-  display: flex;
-  align-items: center;
-  gap: 12px;
-  margin-top: 4px;
-  font-size: 13px;
-  color: var(--text-3);
-}
-
-.login-or::before,
-.login-or::after {
-  content: '';
-  flex: 1;
-  border-top: 1px solid var(--border);
-}
-
-.login-apple.orbit-button {
-  height: 50px;
-  gap: 10px;
-  border-color: #000;
-  border-radius: 999px;
-  background: #000;
-  color: #fff;
-  font-size: 16px;
-  font-weight: 500;
-}
-
-.login-apple.orbit-button:hover:not(:disabled) {
-  border-color: #1a1a1a;
-  background: #1a1a1a;
-  color: #fff;
-}
-
-.login-apple.orbit-button:active:not(:disabled) {
-  border-color: #2c2c2c;
-  background: #2c2c2c;
-}
-
-:root[data-theme='dark'] .login-apple.orbit-button {
-  border-color: #fff;
-  background: #fff;
-  color: #000;
-}
-
-:root[data-theme='dark'] .login-apple.orbit-button:hover:not(:disabled) {
-  border-color: #ebebeb;
-  background: #ebebeb;
-  color: #000;
-}
-
-:root[data-theme='dark'] .login-apple.orbit-button:active:not(:disabled) {
-  border-color: #dcdcdc;
-  background: #dcdcdc;
-}
-
-.login-apple-mark {
-  display: block;
-  width: 19px;
-  height: 19px;
-  transform: translateY(-1px);
-}
-
-.login-google.orbit-button {
-  height: 50px;
-  gap: 12px;
-  border-color: #747775;
-  border-radius: 999px;
-  background: #fff;
-  color: #1f1f1f;
-  font-size: 16px;
-  font-weight: 500;
-}
-
-.login-google.orbit-button:hover:not(:disabled) {
-  border-color: #747775;
-  background: color-mix(in srgb, #303030 8%, #fff);
-  color: #1f1f1f;
-  box-shadow: 0 1px 2px rgba(60, 64, 67, 0.3), 0 1px 3px 1px rgba(60, 64, 67, 0.15);
-}
-
-.login-google.orbit-button:active:not(:disabled) {
-  background: color-mix(in srgb, #303030 12%, #fff);
-}
-
-:root[data-theme='dark'] .login-google.orbit-button {
-  border-color: #8e918f;
-  background: #131314;
-  color: #e3e3e3;
-}
-
-:root[data-theme='dark'] .login-google.orbit-button:hover:not(:disabled) {
-  border-color: #8e918f;
-  background: color-mix(in srgb, #e3e3e3 8%, #131314);
-  color: #e3e3e3;
-}
-
-:root[data-theme='dark'] .login-google.orbit-button:active:not(:disabled) {
-  background: color-mix(in srgb, #e3e3e3 12%, #131314);
-}
-
-.login-google-mark {
-  display: block;
-  width: 20px;
-  height: 20px;
-}
-
-.login-signup {
-  margin: 0;
-  font-size: 13px;
-  color: var(--text-2);
-  text-align: center;
-  text-wrap: balance;
-}
-
-/* Public links at the login page's foot (Download apps · Privacy), where a signed-out visitor finds them. */
-.login-footer {
-  grid-row: 3;
-  align-self: end;
-  display: flex;
-  align-items: center;
-  gap: 10px;
-  font-size: 13px;
-  color: var(--text-3);
-}
-
-.login-footer a {
-  color: var(--text-3);
-}
-
-.login-footer a:hover {
-  color: var(--text-1);
 }
 
 /* ---- Enroll (/enroll): the browser half of `orbit register`, drawn as the login is — the machine and
@@ -31802,69 +32040,6 @@ button.agent-progress-agent:hover {
   margin-top: 20px;
   font-size: 14px;
   color: var(--brand);
-}
-
-/* ---- Privacy policy (/privacy): public, the same page signed out or in, outside the app shell — the
-   policy alone, in one reading column on the page background. It owns its scroll, as every
-   full-height view does. ---- */
-.privacy-page {
-  height: var(--app-vh);
-  overflow-y: auto;
-  background: var(--bg-base);
-}
-
-.privacy-doc {
-  max-width: 680px;
-  margin: 0 auto;
-  padding: 56px 24px 80px;
-  font-size: 15px;
-  line-height: 1.7;
-  color: var(--text-1);
-}
-
-.privacy-doc h1 {
-  margin: 0;
-  font-size: 30px;
-  font-weight: 700;
-  line-height: 1.2;
-  color: var(--text-1);
-}
-
-.privacy-doc .privacy-updated {
-  margin: 8px 0 28px;
-  font-size: 14px;
-  color: var(--text-3);
-}
-
-.privacy-doc h2 {
-  margin: 32px 0 8px;
-  font-size: 18px;
-  font-weight: 600;
-  line-height: 1.4;
-  color: var(--text-1);
-}
-
-.privacy-doc p {
-  margin: 0 0 12px;
-}
-
-.privacy-doc ul {
-  margin: 0 0 12px;
-  padding-left: 22px;
-}
-
-.privacy-doc li + li {
-  margin-top: 6px;
-}
-
-@media (max-width: 600px) {
-  .privacy-doc {
-    padding: 32px 20px 56px;
-  }
-
-  .privacy-doc h1 {
-    font-size: 26px;
-  }
 }
 
 /* ── the wiki chat (docs/wiki-chat-design.md §3–§4, board 42 ⓪ ①) ──────────────────────────────────────────
@@ -33810,6 +33985,40 @@ td > .routing-report-tier + .model-routing-flag {
 }
 .sandbox-purged .bg-shell-head:hover {
   background: transparent;
+}
+
+/* A key with no model of its own (docs/mocks/provider-key-no-models): the chip, its row in the Provider
+   menu and the line under the composer say so in the warning colour; the line's two ways out read as links. */
+.composer-model-chip.is-key-no-models .composer-model-name,
+.np-label-detail.is-no-models {
+  color: var(--warning);
+}
+/* The key page's Models step, when the key's own list is empty. */
+.pf-no-models {
+  margin-top: 8px;
+  padding: 8px 10px;
+  border: 1px solid var(--warning-border, var(--border));
+  border-radius: 8px;
+  background: var(--warning-bg);
+  color: var(--warning);
+  font-size: 12.5px;
+  line-height: 1.5;
+}
+.pf-no-models-use {
+  margin-top: 4px;
+  color: var(--text-2);
+}
+.composer-provider-note.is-no-models {
+  color: var(--warning);
+}
+.composer-provider-note.is-no-models button,
+.composer-provider-note.is-key-fix button {
+  padding: 0;
+  border: 0;
+  background: none;
+  color: var(--brand);
+  font: inherit;
+  cursor: pointer;
 }
 
 /* The model chip where nothing can run here (board free-model-trial/04 ②): dashed, and it opens Connect a model. */

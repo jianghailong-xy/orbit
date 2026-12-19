@@ -1,0 +1,45 @@
+{
+  "_comment": "Contract for reading the objects a successful Orbit create wrote out of its receipt (src/runner-go/tool_receipt.go). Shared by @orbit/shared toolReceiptLinks.ts, OrbitKit ToolReceiptLinks.swift, and Android ToolReceiptLinks.kt.",
+  "cases": [
+    {
+      "name": "task_create written",
+      "result": "{\n  \"receiptVersion\": 1,\n  \"ok\": true,\n  \"outcome\": \"written\",\n  \"operation\": \"task_create\",\n  \"action\": \"create\",\n  \"entityType\": \"task\",\n  \"id\": \"35Wq0cK1xY\",\n  \"status\": \"TODO\",\n  \"link\": \"orbit-task:35Wq0cK1xY\",\n  \"changedFields\": [\"title\", \"description\"],\n  \"approval\": {\"required\": true, \"kind\": \"card\", \"outcome\": \"approved\"},\n  \"idempotency\": {\"kind\": \"none\"}\n}",
+      "expected": ["orbit-task:35Wq0cK1xY"]
+    },
+    {
+      "name": "project_create written, inside structuredContent",
+      "result": "{\"structuredContent\":{\"receiptVersion\":1,\"ok\":true,\"outcome\":\"written\",\"operation\":\"project_create\",\"entityType\":\"project\",\"id\":\"35Wp7\",\"link\":\"orbit-project:35Wp7\"}}",
+      "expected": ["orbit-project:35Wp7"]
+    },
+    {
+      "name": "task_create_batch written: the items' links in input order",
+      "result": "{\"receiptVersion\":1,\"ok\":true,\"outcome\":\"written\",\"operation\":\"task_create_batch\",\"entityType\":\"task\",\"id\":null,\"count\":3,\"items\":[{\"index\":0,\"ref\":\"a\",\"id\":\"T1\",\"link\":\"orbit-task:T1\"},{\"index\":1,\"ref\":\"b\",\"id\":null},{\"index\":2,\"ref\":\"c\",\"id\":\"T3\",\"link\":\"orbit-task:T3\"}]}",
+      "expected": ["orbit-task:T1", "orbit-task:T3"]
+    },
+    {
+      "name": "still waiting on the owner's card",
+      "result": "{\"receiptVersion\":1,\"ok\":false,\"outcome\":\"pending\",\"operation\":\"task_create\",\"entityType\":\"task\",\"id\":null}",
+      "expected": []
+    },
+    {
+      "name": "declined",
+      "result": "{\"receiptVersion\":1,\"ok\":false,\"outcome\":\"declined\",\"operation\":\"task_create\",\"entityType\":\"task\",\"id\":null,\"link\":\"orbit-task:nope\"}",
+      "expected": []
+    },
+    {
+      "name": "a read names its object but wrote nothing",
+      "result": "{\"receiptVersion\":1,\"ok\":true,\"outcome\":\"read\",\"operation\":\"task_get\",\"entityType\":\"task\",\"id\":\"T1\",\"link\":\"orbit-task:T1\"}",
+      "expected": []
+    },
+    {
+      "name": "not a receipt",
+      "result": "Created task T1.",
+      "expected": []
+    },
+    {
+      "name": "unparseable JSON",
+      "result": "{\"receiptVersion\":1,\"ok\":true,",
+      "expected": []
+    }
+  ]
+}

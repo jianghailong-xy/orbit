@@ -30,9 +30,17 @@ interface MachineReason {
   reason: string;
 }
 
+/** The automatic pick's slots when every one is taken and the session would wait for one (`full` on the preview). */
+export interface SlotUse {
+  busy: number;
+  waiting: number;
+  total: number;
+}
+
 interface PlacementPreview {
   machineId: string | null;
   machines: MachineReason[];
+  full?: SlotUse | null;
 }
 
 /** The preview describes Auto. Only the owner's override pins a session, even when both name the same machine. */
@@ -60,8 +68,9 @@ export function useComposerMachine(workspace: ComposerWorkspace | undefined, req
   const reasons = refusal ? (refusal.body?.machines as MachineReason[] | undefined) : preview.data?.machines;
   const recommendedId = preview.data ? preview.data.machineId : workspace?.recommendedMachineId;
   const recommended = refusal ? undefined : machines.find(m => m.id === recommendedId);
+  const full = recommended && !refusal ? preview.data?.full ?? null : null;
   return {
-    machines, override, recommended, refusal, reasons,
+    machines, override, recommended, refusal, reasons, full,
     runnerId: override?.runnerId ?? recommended?.runnerId ?? machines[0]?.runnerId ?? workspace?.runnerId,
     choose: (machineId: string | null) => setPick(machineId && workspace ? { workspaceId: workspace.id, machineId } : null),
   };

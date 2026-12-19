@@ -33,7 +33,8 @@ import { machineName } from './machineSetup';
 
 // ── Routes ──────────────────────────────────────────────────────────────────────────────────────
 
-export const wikiSettingsPath = (spaceSlug: string): string => `/wiki/${spaceSlug}/settings`;
+/** A wiki's settings: its page in Settings' Wikis group (docs/mocks/wiki-settings-to-settings). */
+export const wikiSettingsPath = (spaceSlug: string): string => `/settings/wikis/${spaceSlug}`;
 export const wikiRunPath = (spaceSlug: string, changesetId: string): string =>
   `/wiki/${spaceSlug}/run/${encodeId(changesetId)}`;
 
@@ -405,7 +406,7 @@ export interface WikiRunSummary {
   added: WikiRunRow[];
   amended: WikiRunRow[];
   reinforced: WikiRunRow[];
-  /** What it settled about challenged entries, in their own group rather than Amended. */
+  /** What it settled about challenged entries and spot checks, in their own group rather than Amended. */
   settled: WikiSettledRow[];
   /** Whether the server says Revert run… would take anything back now. */
   revertible: boolean;
@@ -452,7 +453,9 @@ export function wikiRunSummary(changeset: WikiChangesetView): WikiRunSummary {
   };
   for (const op of [...changeset.ops].sort((a, b) => a.seq - b.seq)) {
     if (!wikiOpApplied(op)) continue;
-    if (typeof (op.payload as { answersChallenge?: unknown } | null)?.answersChallenge === 'string' && (op.op === 'amend' || op.op === 'retire')) {
+    const settles = (op.payload ?? {}) as { answersChallenge?: unknown; settlesSpotCheck?: unknown };
+    // What maintenance settled about a challenged entry, or about a spot check (`reviewModes.spotChecks.settled`).
+    if ((typeof settles.answersChallenge === 'string' || typeof settles.settlesSpotCheck === 'string') && (op.op === 'amend' || op.op === 'retire')) {
       summary.settled.push(settledRow(op, entries, changeset.undoableOpIds ?? [], changeset.undoneOpIds ?? []));
       continue;
     }

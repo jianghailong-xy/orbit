@@ -181,7 +181,7 @@ example 16 cores, and it should support configuration in Admin."
 | S23 | Memory follows CPU | **CPU is the one size an agent chooses**, a positive number of cores in steps of 0.5, 1 by default. Memory is not chosen: it is CPU × `memoryGiBPerCore`, a profile value that is **4** unless the profile says otherwise, so 1 core has 4 GiB and 4 cores have 16 GiB. `memoryGiB` and `--memory` are no longer inputs (§7.1). |
 | S24 | The largest sandbox | **No ceiling is fixed in the profile or the code.** The most CPU one sandbox may ask for is **"Largest sandbox (CPU cores)" in Admin → Sandboxes**, **16** by default, which an administrator raises, lowers or clears (no limit). It holds from the next create and the next wake, with no restart (§5). |
 | S25 | .3's memory total | The quota's memory on .3 is **32 GiB**, raised from 24 GiB (§5, §13 Q8). Its CPU is still 4 cores of requests. |
-| S26 | Disk follows CPU | The owner's decision of 2026-12-05. **A sandbox's disk is not chosen either:** it is CPU × `diskGiBPerCore`, a profile value that is **50** unless the profile says otherwise (10 until the owner raised it on 2026-12-16), so 1 core has 50 GiB, 0.5 cores 25 GiB and 4 cores 200 GiB (rounded up to a whole GiB). It is fixed when the sandbox is created: a wake with another `cpu` resizes memory, never the volume. The disk's default of 10 and ceiling of 20 are gone, and `diskGiB` and `--disk` are no longer inputs (§7.1). |
+| S26 | Disk follows CPU | The owner's decision of 2026-12-05. **A sandbox's disk is not chosen either:** it is CPU × `diskGiBPerCore`, a profile value that is **8** unless the profile says otherwise (the owner's decision of 2026-12-18; it was 10 until 2026-12-16, then briefly 50 and 128), so 1 core has 8 GiB, 0.5 cores 4 GiB and 4 cores 32 GiB (rounded up to a whole GiB). **A wake with more `cpu` grows the volume** (the owner's decision of 2026-12-17) to what that cpu gives, when that is larger: the wake's transaction raises `diskGiB` and `reservedDiskGiB`, and the manager raises the claim's requested storage before the run Pod mounts it (§4.2). A volume never shrinks (XFS cannot), so a wake with the same or less `cpu` keeps the volume it has, and only more `cpu` grows one: a sandbox made at an earlier ratio (10, 50 or 128 GiB per core) keeps its volume, and a wake grows it only when its cpu gives more than the volume has. When the namespace's quota has room for the Pod but not for the extra disk, the wake is **queued** for room (QUOTA, §16), its volume at the size it had, and no stopped sandbox is deleted for a growth (§16.13 is for new volumes). The disk's default of 10 and ceiling of 20 are gone, and `diskGiB` and `--disk` are no longer inputs (§7.1). |
 
 ## Owner decision (2026-12-04): Settings → Sandboxes leads with usage
 
@@ -194,7 +194,7 @@ usage and billing; tracking history is only needed when troubleshooting." The bo
 | S26 | Usage first | The page opens with **this month's core-hours** as its one large figure, what is adding to it now (the sandboxes running, their cores, the core-hours they add an hour), and last month beside it. Then **this month by sandbox**: each sandbox's share of this month, running ones first, then the largest; five, then "N more" with their sum, then a Total the column adds up to. **Stop** is the one action there. Earlier months follow, each opening to its shares. The switch (S19) comes after, under Access. |
 | S27 | History is troubleshooting | S20's list of every sandbox, with its state and reason, disk, image and history, is folded under **All sandboxes** (renamed from "Troubleshooting" the same day: the owner found that name wrong for a list of every sandbox), its fold row "State, disk and history". It is ordered running, stopped and cancelled, failed, deleted; a failure says why on its row and a cancelled one its stop reason; **Delete** is behind ⋯ and still asks first. Core-hours are not repeated there. |
 | S28 | Core-hours, not money | Until there is a price, the page shows core-hours only; it names no amount. Only CPU-hours of runs are metered: a stopped sandbox's kept disk adds nothing, and the page says so. |
-| S29 | Usage as charts | Board 03, the owner's choice of its recommendations (2026-12-04). The figure stays a number; three charts answer what it cannot: **when** (this month's core-hours by UTC day, a column per day of the month, today the lighter step), **which sandbox** (a bar beside each share, against the largest), and **compared with other months** (a column per month from the first with any usage, six to twelve, this month the lighter step, a press opening that month's row; the section is "By month"). The bill keeps running sandboxes first (Stop stays in reach); phones get the same charts; days are UTC days, like the months. One series in the accent, no chart library. |
+| S29 | Usage as charts | Board 03, the owner's choice of its recommendations (2026-12-04). The figure stays a number; three charts answer what it cannot: **when** (this month's core-hours by day, a column per day of the month, today the lighter step), **which sandbox** (a bar beside each share, against the largest), and **compared with other months** (a column per month from the first with any usage, six to twelve, this month the lighter step, a press opening that month's row; the section is "By month"). The bill keeps running sandboxes first (Stop stays in reach); phones get the same charts; days are the reader's own, like the months (UTC's until 2026-12-17, when the owner asked for their own time zone's). One series in the accent, no chart library. |
 | S30 | Only what is live is listed | The owner, 2026-12-04: the by-sandbox list shows only Running and pending sandboxes. Stopped ones (most of a month's rows) leave it, with its "N more" and its Total: what they used is in the figure and the charts, and the sandboxes themselves under All sandboxes. The section is "Running and pending". Its mark: filled green for a sandbox adding core-hours (running, copying its checkout), a green ring for one starting, waking or stopping (board 04). |
 | S31 | Enable sandboxes first | The owner, 2026-12-04: the switch is an **Enable** toggle at the very top. It leads the page as "Enable sandboxes", in its own card under the heading, with no Access section: whether agents may use sandboxes at all comes before what they used. Search and the other clients' settings cards still call the setting Sandboxes (PERSONAL_SETTINGS), so only the page's row is renamed. Board 05. |
 | S32 | The fold is History | The owner, 2026-12-05: the list of every sandbox reads as history. Its section is **History**, and its fold row "All sandboxes" with their count (it was the section "All sandboxes" with the fold row "State, disk and history"). On 2026-12-06 the owner dropped the per-row History button and the `⋯` menu, showing each sandbox's total core-hours (`GET /sandboxes/usage`'s `sandboxes`) on the right instead. |
@@ -335,11 +335,16 @@ written as every account setting is: the owner's `PATCH /users/me/preferences`, 
 
 ### 4.2 Storage on Ceph RBD (S14)
 
-- **One PVC per sandbox,** `sandbox-<id>`, of `diskGiB` (CPU × `diskGiBPerCore`, 50 GiB per core; S26), labelled with the sandbox and the
+- **One PVC per sandbox,** `sandbox-<id>`, of `diskGiB` (CPU × `diskGiBPerCore`, 8 GiB per core; S26), labelled with the sandbox and the
   deployment. Its StorageClass, `sandbox-data-xfs`, is the runners' class but for two settings:
   - same pool, Ceph-CSI build, XFS, `rbd-nbd` mounter and mount options;
   - `reclaimPolicy: Delete`, so the purge removes the RBD image with the claim;
   - `reflink` is not needed.
+- **A wake with more CPU grows it (S26).** `sandbox-data-xfs` has `allowVolumeExpansion: true`. Before a wake's run Pod
+  is made, after the volume's previous attachment has gone, the manager patches the claim's `requests.storage` up to
+  the row's `diskGiB` (the Role's `patch` on persistentvolumeclaims, a JSON Patch that tests the claim's uid). Ceph-CSI's
+  `csi-resizer` grows the RBD image, and the kubelet runs `xfs_growfs` when the run Pod mounts it, so `/work` has the
+  new size on that run with its files as they were. A claim is never patched down.
 - **The size is a hard limit.** A full sandbox gets "No space left on device", as a full disk does. It is not
   stopped. `ctl df` reports the usage that `sandbox_list` and the panel show.
 - **What it holds:**
@@ -406,7 +411,7 @@ with `IMAGE_TOO_LARGE`.
   - **The size is the CPU, and memory follows it** (S23): memory = CPU × `memoryGiBPerCore`. At the defaults, a sandbox
     of 4 cores requests 2 CPU (`0.5 × 4`) and 16 GiB, with a memory limit of 16 GiB and a CPU limit of 8.
   - The sizes are profile values (`sandbox.sizes`), not constants. Where the profile names none: CPU 1 core
-    (`cpuMillis.default`); `memoryGiBPerCore` 4, so 4 GiB; `diskGiBPerCore` 50, so 50 GiB of disk; ephemeral 1 GiB;
+    (`cpuMillis.default`); `memoryGiBPerCore` 4, so 4 GiB; `diskGiBPerCore` 8, so 8 GiB of disk; ephemeral 1 GiB;
     `cpuRequestFactor` 0.5; `cpuLimitFactor` 2. The profile holds **no CPU, memory or disk ceiling**: one that still
     names `cpuMillis.ceiling`, `memoryMiB` or `diskGiB` is refused with what replaced it. The largest sandbox is the
     administrator's setting (§5).
@@ -755,7 +760,7 @@ from their own terminal (S17) runs for no session.
 
 | Tool | Input | Returns |
 | --- | --- | --- |
-| `sandbox_create` | `purpose` (required: one short sentence saying what it will do in the sandbox, §5), `image?` (default `orbit-sandbox`), `cpu?` (cores in steps of 0.5, default 1; memory follows at 4 GiB per core and disk at 50 GiB per core), `ttlMinutes?`, `seed?` (`checkout` or `none`, default `none`) | a receipt at once, state `RESOLVING`, with id, purpose and link; the session is woken when it is `RUNNING` (with the digest) or `FAILED` |
+| `sandbox_create` | `purpose` (required: one short sentence saying what it will do in the sandbox, §5), `image?` (default `orbit-sandbox`), `cpu?` (cores in steps of 0.5, default 1; memory follows at 4 GiB per core and disk at 8 GiB per core), `ttlMinutes?`, `seed?` (`checkout` or `none`, default `none`) | a receipt at once, state `RESOLVING`, with id, purpose and link; the session is woken when it is `RUNNING` (with the digest) or `FAILED` |
 | `sandbox_wake` | `id`, `ttlMinutes?`, `cpu?` (a new size for the run, and its memory with it, up to the largest sandbox; absent, as before) | a receipt at once, state `WAKING`; woken as for create |
 | `sandbox_list` | none | the account's sandboxes that are not purged, this session's first, with purpose, state, disk used (as last measured while running), purge date and the session each runs for |
 | `sandbox_extend` | `id`, `minutes` | the new stop time, or a refusal past 8 h for this run |
@@ -1026,12 +1031,13 @@ secret.
     setting changed from a conversation gets. Turning it off asks first and names how many running sandboxes will stop;
     turning it on saves at once.
   - **This month's figure**, in **core-hours**: the CPU cores a sandbox asked for, times the hours it ran, for the
-    calendar month (UTC) so far. Under it, what is adding to it now: "2 running now · 3 cores · adds 3 core-hours an
+    calendar month so far. Under it, what is adding to it now: "2 running now · 3 cores · adds 3 core-hours an
     hour" (the sandboxes in `RUNNING` or `SEEDING`, and their `cpuMillis`), or "Nothing running now"; last month's
-    total beside it. Then **by day**: a column for each UTC day of the month, the days to come empty, today the lighter
+    total beside it. Then **by day**: a column for each day of the month, the days to come empty, today the lighter
     step; only the busiest day and today print a value, and every day names its core-hours and how many sandboxes ran
     on hover, on focus and to a screen reader (the answer's `days`, this month only). A footnote says what a core-hour
-    is, that a stopped sandbox adds nothing, and that days and months are UTC's. `GET /sandboxes/usage`.
+    is and that a stopped sandbox adds nothing. `GET /sandboxes/usage?tz=`: days and months are the reader's own, in
+    the IANA time zone the client sends (its device's), UTC's when it sends none.
     - It is **metered from recorded runs, not sampled**: a run is recorded when the sandbox becomes `RUNNING` (or
       `SEEDING`), with the cores of that run, and ended when its stop is recorded (or it is deleted while running).
       A run whose Pod ended by itself (`LOST`, `OUT_OF_MEMORY`, `NETWORK_UNCONFINED`) ends when Kubernetes says the
@@ -1043,7 +1049,7 @@ secret.
       unreachable, so it is not billed on to its stop time. The earliest of these ends is taken.
       A stop and a wake are two runs; the time stopped counts for nothing; a wake at another size counts at that size.
     - A run still going counts up to the moment of the read. A run across a month's end is split there, and this
-      month's runs at each midnight (UTC) for `days`.
+      month's runs at each midnight of that zone for `days`; a day the clocks change in is 23 or 25 hours long.
     - The figure is what was asked for, not what was used, and is a usage figure, not a bill (S28).
   - **Running and pending** (S30): only the sandboxes running or on their way to it (starting, copying the checkout,
     waking, stopping), the running ones first, then the largest share. A row names the sandbox by its purpose (one from

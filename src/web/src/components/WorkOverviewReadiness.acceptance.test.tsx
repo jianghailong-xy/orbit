@@ -123,9 +123,10 @@ describe('mobile Work overview consumes canonical readiness', () => {
   const html = renderFixture();
 
   it('renders every exhaustive count including failed denominator work', () => {
-    expect(html).toContain('Awaiting verification');
-    expect(html).toContain('Failed');
-    expect(html).toContain('Cancelled');
+    // The status line names every bucket that holds something, with its count.
+    expect(html).toContain('5 awaiting verification');
+    expect(html).toContain('1 failed');
+    expect(html).toContain('2 cancelled');
     expect(html).toContain('25 tasks');
     expect(html).toContain(
       'Task status: 1 running, 2 ready, 3 waiting, 5 awaiting verification, 11 done, 1 failed, 2 cancelled',

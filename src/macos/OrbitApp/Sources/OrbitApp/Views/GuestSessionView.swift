@@ -63,6 +63,9 @@ final class GuestConversationModel {
     /// are drawn in the conversation with their translation state, and refreshed by the stream's
     /// `guest_turns_changed`.
     private(set) var ownTurns: [GuestQueuedTurn] = []
+    /// What the head lists as still waiting to be delivered (`queued`: the owner's, or a non-guest
+    /// outsider's), as last read from the root, a follow read or the stream's head.
+    private(set) var listedQueued: [GuestQueuedMessage] = []
     /// A Retry or Send as written on a held message, so a second tap does not ask twice.
     private(set) var turnActionInFlight: Set<String> = []
 
@@ -101,6 +104,21 @@ final class GuestConversationModel {
     /// Words, or at least one image on its own; never while a message is going.
     var canSend: Bool { !sending && GuestComposer.canSend(text: draft, imageCount: images.count) }
 
+    /// The head's queued messages still to draw, after the transcript (web `othersQueued`): not one
+    /// whose echo is in the window, nor one of the guest's own, which its send or its list draws.
+    var othersQueued: [GuestQueuedMessage] {
+        let echoed = reducer.state.items.compactMap { item -> String? in
+            if case .user(let bubble) = item { return bubble.turnId }
+            return nil
+        }
+        return GuestQueuedMessages.others(listedQueued, echoed: echoed,
+                                          own: sent.events.compactMap(\.turnId) + ownTurns.map(\.turnId),
+                                          myName: myName())
+    }
+
+    /// The turns of `othersQueued`, so a row can tell its bubble is one and draw "Queued" under it.
+    var othersQueuedIDs: Set<String> { Set(othersQueued.map(\.turnId)) }
+
     var items: [TranscriptItem] {
         let held = GuestHeldTurns.held(ownTurns)
         let heldIDs = Set(held.map(\.turnId))
@@ -109,7 +127,7 @@ final class GuestConversationModel {
         let drawn = sent.events.filter { event in
             event.turnId.map { !heldIDs.contains($0) } ?? true
         }
-        let extra = held.map(GuestHeldTurns.event) + drawn
+        let extra = GuestQueuedMessages.events(othersQueued) + held.map(GuestHeldTurns.event) + drawn
         guard !extra.isEmpty else { return reducer.state.items }
         // Folded by a copy of the reducer, so a drawn message reads as the echo will, and the real window is never touched.
         var copy = reducer
@@ -144,6 +162,7 @@ final class GuestConversationModel {
     private func seed(_ session: GuestSession) {
         title = session.title
         adopt(session.state)
+        listedQueued = session.queued
         var fresh = TranscriptReducer()
         fresh.applyTailPage(EventPage(events: own(session.events), hasMore: session.hasMore))
         reducer = fresh
@@ -209,6 +228,7 @@ final class GuestConversationModel {
                         case .head(let head):
                             if let newTitle = head.title, !newTitle.isEmpty { title = newTitle }
                             adopt(head.state)
+                            listedQueued = head.queued
                             if head.state.live { expecting = false }
                         case .gone:
                             phase = .notShared
@@ -291,6 +311,7 @@ final class GuestConversationModel {
                 }
                 if let newTitle = now.title, !newTitle.isEmpty { title = newTitle }
                 adopt(now.state)
+                listedQueued = now.queued
                 if now.state.live { expecting = false }
                 more = now.after != nil && !added.isEmpty
             }
@@ -718,7 +739,7 @@ private final class GuestPasteFocus {
 }
 #endif
 
-private struct GuestConversationPage: View {
+struct GuestConversationPage: View {
     @Environment(AppModel.self) private var app
     @Bindable var conversation: GuestConversationModel
     @FocusState private var composerFocused: Bool
@@ -936,6 +957,13 @@ private struct GuestConversationPage: View {
             if case .user(let bubble) = item, bubble.translation?.held != true,
                let queued = conversation.sent.queued(turnId: bubble.turnId) {
                 queuedLine(queued)
+            }
+            // Someone else's message no runner has taken yet, drawn as its echo will be (web `chat-queued-tag`).
+            if case .user(let bubble) = item, let turnId = bubble.turnId, conversation.othersQueuedIDs.contains(turnId) {
+                Text(GuestQueuedMessages.tag)
+                    .font(.caption)
+                    .foregroundStyle(.secondary)
+                    .accessibilityIdentifier("guest-others-queued")
             }
         }
         .listRowSeparator(.hidden)

@@ -18,3 +18,24 @@
     if (mc) mc.setAttribute('content', dark ? '#202023' : '#ffffff');
   } catch (e) {}
 })();
+
+// The pages that load no workspace, so the splash in index.html shows only the logo there, not its
+// "Loading your workspace…" bar: the routes BootGate lets straight through (components/BootGate.tsx
+// BYPASS, /s/<token>, the help center), and the hosted service's front page (lib/publicHome,
+// pages/HomePage.tsx) for a signed-out visitor: orbitd.io, the root, no token saved.
+// When a signed-in visitor lands on orbitd.io/, mark data-boot="app" so the prerendered home.html
+// hides its marketing markup behind the normal loading splash until the workspace mounts.
+(function () {
+  try {
+    var p = location.pathname;
+    var bypass = ['/login', '/enroll', '/setup', '/privacy', '/download'].indexOf(p) >= 0 ||
+      p.indexOf('/s/') === 0 || p === '/help' || p.indexOf('/help/') === 0;
+    var isHostedRoot = location.hostname === 'orbitd.io' && p === '/';
+    var signedIn = !!localStorage.getItem('orbit_token');
+    if (bypass || (isHostedRoot && !signedIn)) {
+      document.documentElement.setAttribute('data-boot', 'public');
+    } else if (isHostedRoot && signedIn) {
+      document.documentElement.setAttribute('data-boot', 'app');
+    }
+  } catch (e) {}
+})();

@@ -192,8 +192,8 @@ func TestSandboxToolDescriptionsCarryTheWarnings(t *testing.T) {
 		}
 	}
 	for tool, parts := range map[string][]string{
-		"sandbox_create": {"a .env included", "30 days", "8 GiB", "follows cpu at 4 GiB per core", "disk at 50 GiB per core", "ask for cpu 2", "set by this server's administrator in Admin (16 cores unless they changed it)"},
-		"sandbox_wake":   {"does NOT reseed", "orbit sandbox cp", "30 days", "follows cpu at 4 GiB per core", "never more disk", "woken with more cpu"},
+		"sandbox_create": {"a .env included", "30 days", "8 GiB", "follows cpu at 4 GiB per core", "disk at 8 GiB per core", "ask for cpu 2", "set by this server's administrator in Admin (16 cores unless they changed it)"},
+		"sandbox_wake":   {"does NOT reseed", "orbit sandbox cp", "30 days", "follows cpu at 4 GiB per core", "grows the disk to what that cpu gives", "never shrinks the disk", "woken with more cpu"},
 		"sandbox_stop":   {"30 days", "Stopping one that has not run yet cancels it: nothing is kept and it cannot be woken."},
 	} {
 		for _, part := range parts {
@@ -212,7 +212,7 @@ func TestSandboxToolDescriptionsCarryTheWarnings(t *testing.T) {
 			t.Errorf("the sandbox topic's sandbox_stop step does not warn of cancelling before first run: %s", steps)
 		}
 	}
-	for _, part := range []string{"30 days", "does not reseed", "8 GiB", "follows cpu at 4 GiB", "disk at 50 GiB per core", "never more disk", "memory limit", "woken with more cpu", "16 cores unless they changed it"} {
+	for _, part := range []string{"30 days", "does not reseed", "8 GiB", "follows cpu at 4 GiB", "disk at 8 GiB per core", "grows the disk to what that cpu gives", "never shrinks the disk", "memory limit", "woken with more cpu", "16 cores unless they changed it"} {
 		if !strings.Contains(rules, part) {
 			t.Errorf("the sandbox topic does not say %q", part)
 		}
@@ -266,7 +266,7 @@ func TestSandboxToolsTakeCpuAndNoMemory(t *testing.T) {
 		"sandbox_wake":   {"id": "sb1", "diskGiB": 20, "cpu": 2},
 	} {
 		result := s.callTool(tool, args)
-		want := tool + ": diskGiB is not an input: disk follows cpu at 50 GiB per core; set cpu instead"
+		want := tool + ": diskGiB is not an input: disk follows cpu at 8 GiB per core; set cpu instead"
 		if result["isError"] != true || sandboxResultText(result) != want {
 			t.Errorf("%s with diskGiB: %#v", tool, result)
 		}

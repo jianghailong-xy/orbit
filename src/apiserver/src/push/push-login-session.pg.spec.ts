@@ -55,7 +55,7 @@ test('a push registration ends with the login session that made it', { skip: !ur
   const auth = new AuthService(db as never, jwt, {} as never);
   const guard = new JwtAuthGuard(jwt, {} as never);
   const ctrl = new PushController(db as never);
-  const signIn = () => auth.login(user.email, PASSWORD);
+  const signIn = () => auth.login(user.email, PASSWORD, '203.0.113.7');
   /** The request's user, as JwtAuthGuard makes it from this bearer. */
   const caller = async (accessToken: string): Promise<AuthUser> => {
     const req: Record<string, unknown> = { headers: { authorization: `Bearer ${accessToken}` }, query: {} };

@@ -1,0 +1,3 @@
+# Self-hosted Orbit instances redirect signed-out visitors to sign in and are not indexed by default.
+User-agent: *
+Disallow: /

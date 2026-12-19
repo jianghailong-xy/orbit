@@ -2954,7 +2954,7 @@ JSON 里是 `repoOps` 一节；设计见 `docs/wiki-server-execution-design.md` 
   `workspace_id`（复合外键到 `workspace`：读的是它的 `work_dir`，路由按它的 `runner_id`）、`runner_id`（领取时写入，接管时刷新）、
   `kind`、`input`（JSONB，从不含地址和 key）、`state`、租约四列（`lease_owner` / `claim_generation` / `claimed_at` / `heartbeat_at`）、
   `result`、`error`、`created_at` / `updated_at` / `ended_at`。
-- `state`：`queued` / `running` / `succeeded` / `failed` / `cancelled`；`kind`：`snapshot` / `read` / `diff` / `anchors` / `probe`（0530 加 `probe`）。
+- `state`：`queued` / `running` / `succeeded` / `failed` / `cancelled`；`kind`：`snapshot` / `read` / `diff` / `anchors` / `probe` / `grep`（0530 加 `probe`，2312 加 `grep`）。
 - CHECK：租约三列（owner、claimed_at、heartbeat_at）与 `running` 互为条件；只有结束态有 `ended_at`；`succeeded` 没有 `error`；
   `input` / `result` 是对象。
 - 领取**不占槽位**：仓库操作不是任务也不是会话，`runnerActiveTurns`（runner 上 RUNNING 的会话数）在领取前后不变
@@ -2972,6 +2972,7 @@ JSON 里是 `repoOps` 一节；设计见 `docs/wiki-server-execution-design.md` 
   入队时（`enqueueWikiRepoOp`）只有 workspace 的 runner 声明了它，服务端才在操作的 `input` 里写 `allowFolder: true`，**每一种操作都写**。
   带它的 runner 遇到不是 git checkout 的工作目录，按文件夹读（26.8），而不是以 `not_git` 失败。没声明它的 runner 照旧答 `not_git`，
   维护运行按 `sessions` 档跑，运行行的 detail 写 `Upgrade the runner to read folders`。
+- 第五个能力 `wiki-repo-op-grep/v1`（`repoOps.grepCapability`，`WIKI_REPO_OP_GREP_CAPABILITY`）：只有声明了它的 runner 领得到 `grep`——wiki 研究的内容搜索（`repoOps.kindRuns.grep`，上限见 `repoOps.grep`；git 上是 `git grep` 在快照 commit，文件夹上读文件夹的现状）。没声明的 runner，研究不提供 grep 这一看法。
 - 第四个能力 `wiki-repo-op-probe/v1`（`repoOps.probeCapability`，`WIKI_REPO_OP_PROBE_CAPABILITY`）：只有声明了它的 runner 领得到 `probe`（26.9）；
   旧 runner 不认识这个种类，会先 fetch 再报错，所以服务端根本不问它。
 - 领取照集成作业：一条 `WITH candidate AS (SELECT … JOIN workspace w ON w.id = o.workspace_id
@@ -3255,6 +3256,7 @@ JSON 里是 `maintenance.job.server` 和 `jobs.kindRuns.maintain`；迁移 `0407
   `acceptFolder: true` 就是 `Use this folder`：这次的文件夹快照跳过路径重合度直接落地（§26.8），写进作业和快照操作的输入。
   Settings 的维护卡在 `health.repo.tier` 不是 `git`（null 除外）或最近一次运行失败时画 `Check again and run now` 和 `Change workspace…`，
   次数用完时按钮不可用、写 `Daily limit reached`；`health.repo.reason` 是 `path_overlap` 时再画 `Use this folder`，确认一次才发。
+  没有这些要处理的情况、维护开着时，卡片底部画 `Run now`：同一个请求，不带 `acceptFolder`；有运行在跑或次数用完时不可用，并写出原因。
 - 隐藏列表不是必需的：`settings.maintenance.enabled` 与 `workspaceId` 就够，P11 起也不再建列表（§16.1）。
 - 当日计数、追赶与熔断都按运行行统计：`wikiMaintenanceRunsToday` 数 `job_id` 非空的运行行（维护任务建的旧运行没有作业，不计），
   追赶期本地端点不计数的判定看运行行上的 `local_endpoint`——worker 起跑时按 System model 的地址写入，
@@ -3449,7 +3451,7 @@ C6（草稿与按压）、C8 与 C9（web）、C11（iOS）、C12（plan 卡）�
 ### 28.2 跑在哪个 workspace、用什么代码
 
 - **合格的 workspace**：在这个 space 里（§2 绑定：同仓库或有行，没被留在外面）、没删、没停用（停用的 workspace 开不了会话）、`enableWorktree` 开着。只列这些、只存这些：聊天从不在共享目录里跑。
-- **选一次，记住**：每个 space 第一次聊天时从 `choices` 里选，存进 `space.settings.chat.workspaceId`；`Runs in` 里可以换（建聊天时带另一个 `workspaceId`，或 PATCH 设置）。
+- **选一次，记住**：每个 space 第一次聊天时从 `choices` 里选，存进 `space.settings.chat.workspaceId`；`Runs in` 里可以换（建聊天时带另一个 `workspaceId`，或 PATCH 设置）。客户端的 `Runs in` 先选账户默认 workspace（在 `choices` 里时），再选记住的（owner 12-18，设计 §5.1）。
   代码里不算任何默认：图 36 的「最近开过会话的」可能把聊天带到生产机上（设计 §5.1）。orbit 这个 space 用 `orbit-develop`（HPC）是 owner 11-06 的选择：
   是 owner 第一次选的值，不是写在代码里的名字。
 - **没有、不合格、离线**：一个合格的都没有，面板写 `Turn on worktrees for a workspace in this repository to chat here`，不给输入框，圆按钮照常在。记住的那个被删、

@@ -1,9 +1,11 @@
 import assert from 'node:assert/strict';
+import { readFileSync } from 'node:fs';
+import path from 'node:path';
 import { test } from 'node:test';
 import { WIKI_CHALLENGE_TRIAGE, type WikiChallengeQuestion } from '@orbit/shared';
 import type { Prisma } from '@prisma/client';
 import {
-  ChallengeRepo, challengeSnapshotOf, excerpt, lookAt, termsOf, type ChallengeSnapshot, type RepoChange, type ShownText,
+  ChallengeRepo, challengeSnapshotOf, excerpt, lookAt, lookOf, termsOf, type ChallengeSnapshot, type RepoChange, type ShownText,
 } from './wiki-challenge-evidence';
 import {
   lookAnswerable, researchWikiChallenge, researchWikiStaleness, wikiQuestionRetaken, type openWikiChallenges, type WikiInvestigation,
@@ -768,7 +770,8 @@ const PAUSE_NOW = [
 ].join('\n');
 const CENSUS_LINE = "test('every operation label in the tree is a constant, so none can carry an id', () => {";
 const CENSUS = [
-  "import { operationLabels } from './db-conflict-metrics';",
+  // Split so watchdog-coordinator-removal.spec's scan for dangling relative imports does not read this fixture as one.
+  "import { operationLabels } from " + "'./db-conflict-metrics';",
   '',
   CENSUS_LINE,
   '  for (const label of operationLabels()) assert.match(label.source, /^\'[a-z.]+\'$/u);',
@@ -930,4 +933,196 @@ test('a rule of six things with one of them gone ends as an amend that drops it,
   assert.equal(found.verdict, 'amend', found.rationale);
   assert.match(found.objection!, /the other five still apply/u);
   assert.equal(found.changes?.title, FIVE.title);
+});
+
+/**
+ * Method 8: research reads what files say. Production (method 7, 2026-12-17) retired three entries whose rule still held,
+ * each on a search for paths and declared names that could not see inside a file: the steer refusal's session-loop test
+ * (TestEverySessionLoopThatCannotSteerRefusesOne, declared in a _test.go the index left out), the Android source-pin tests
+ * ("no Android test file was found that asserts on source code text"), and the screenshot tests that write under build/evidence.
+ */
+const STEER_TEST = 'src/runner-go/provider_steer_refusal_test.go';
+const MENU = 'src/android/app/src/main/kotlin/Menu.kt';
+const MENU_TEST = 'src/android/app/src/test/kotlin/MenuStyleConsistencyTest.kt';
+const SHOTS_TEST = 'src/android/app/src/test/kotlin/DrawerShotsTest.kt';
+const MENU_LINE = 'fun menuStyle() = MenuStyle.Shared';
+const PIN_LINE = 'val source = File("src/main/kotlin/Menu.kt").readText()';
+const SHOTS_LINE = 'private val out = File(System.getProperty("orbit.evidence") ?: "build/evidence/drawer")';
+const CONTENT_TREE: Record<string, string> = {
+  [MENU]: `package io.orbitd.android\n\n${MENU_LINE}\n`,
+  [MENU_TEST]: ['class MenuStyleConsistencyTest {', '    @Test fun everyMenuUsesTheSharedStyle() {', `        ${PIN_LINE}`,
+    '        assertTrue(source.contains("MenuStyle.Shared"))', '    }', '}'].join('\n'),
+  [SHOTS_TEST]: ['class DrawerShotsTest {', `    ${SHOTS_LINE}`, '}'].join('\n'),
+  [STEER_TEST]: ['package main', '', 'func TestEverySessionLoopThatCannotSteerRefusesOne(t *testing.T) {', '}'].join('\n'),
+};
+const CONTENT_TREES = { [HEAD]: CONTENT_TREE, [PARENT]: CONTENT_TREE };
+
+/** The runner's grep over a tree, as repoOps.grep bounds it: case ignored, under a path, at most four lines of a file. */
+function grepOf(tree: Record<string, string>, calls: Array<{ pattern: string; regex?: boolean; path?: string }> = []) {
+  return async (query: { pattern: string; regex?: boolean; path?: string }) => {
+    calls.push(query);
+    const match = query.regex ? (line: string) => new RegExp(query.pattern, 'iu').test(line)
+      : (line: string) => line.toLowerCase().includes(query.pattern.toLowerCase());
+    const hits: Array<{ path: string; line: number; text: string }> = [];
+    let files = 0;
+    let matches = 0;
+    for (const [path, text] of Object.entries(tree).sort(([a], [b]) => a.localeCompare(b))) {
+      if (query.path && path !== query.path && !path.startsWith(`${query.path}/`)) continue;
+      const found = text.split('\n').flatMap((line, at) => (match(line) ? [{ path, line: at + 1, text: line.trim() }] : []));
+      if (found.length === 0) continue;
+      files += 1;
+      matches += found.length;
+      hits.push(...found.slice(0, 4));
+    }
+    return { sha: HEAD, hits: hits.slice(0, 40), files, matches, complete: true };
+  };
+}
+
+/** The production index's shape: source files' symbols, and test files' as testSymbols (index version 2). */
+function contentSnapshot(grep?: ReturnType<typeof grepOf>): ChallengeSnapshot {
+  const base = treeSnapshot(CONTENT_TREES, {});
+  return challengeSnapshotOf(HEAD, 'git', {
+    files: Object.keys(CONTENT_TREE).map((path) => ({ path })), commits: [HEAD, PARENT],
+    symbols: { [MENU]: ['menuStyle()'] },
+    testSymbols: { [STEER_TEST]: ['TestEverySessionLoopThatCannotSteerRefusesOne()'], [MENU_TEST]: ['MenuStyleConsistencyTest', 'MenuStyleConsistencyTest.everyMenuUsesTheSharedStyle'] },
+  }, { diff: base.diff, files: base.files, ...(grep ? { grep } : {}) });
+}
+
+const UNSEARCHED = 'It retires the entry, but no look of yours searched what the files say.';
+const SECOND_GREP_RULE = 'Object as well to a retire that rests on a search, a read or a history finding nothing';
+
+test('(a) a search by name finds a Go test function a _test.go declares, from the index\'s testSymbols (the steer refusal case)', async () => {
+  const repo = new ChallengeRepo(contentSnapshot());
+  const about = { terms: termsOf('steer'), base: PARENT, missingAt: null, anchored: [] };
+  for (const word of ['TestEverySessionLoopThatCannotSteerRefusesOne', 'TestEverySessionLoop', 'CannotSteer', 'session-loop']) {
+    const found = await lookAt(repo, { search: word }, about, 4_000, []);
+    assert.match(found.text, new RegExp(`Declared names with "${word}": TestEverySessionLoopThatCannotSteerRefusesOne\\(\\) in src/runner-go/provider_steer_refusal_test\\.go`, 'u'), word);
+  }
+  assert.ok(repo.knows('TestEverySessionLoopThatCannotSteerRefusesOne()'.replace(/\(.*$/u, '')), 'the snapshot knows the name');
+  // End to end with the runner: the index it writes for the eight languages' fixture lists its Go test, and a search finds it.
+  const fixture = JSON.parse(readFileSync(path.join(__dirname, '../../../shared/src/wiki-plan-languages.fixture.json'), 'utf8')) as {
+    index: { files: Array<{ path: string }>; commits: string[]; symbols: Record<string, string[]>; testSymbols: Record<string, string[]> };
+  };
+  const runnerRepo = new ChallengeRepo(challengeSnapshotOf(fixture.index.commits[0]!, 'git', fixture.index, { diff: async () => [], files: async () => ({}) }));
+  assert.match((await lookAt(runnerRepo, { search: 'TestNewServer' }, about, 4_000, [])).text, /Declared names with "TestNewServer": TestNewServer\(\) in gateway\/main_test\.go/u);
+  assert.match((await lookAt(runnerRepo, { search: 'NewServer' }, about, 4_000, [])).text, /NewServer\(\) in gateway\/main\.go/u, 'source names still found');
+});
+
+test('(b) a grep look finds a text inside a file, as path:line and the line, within its bounds, and only what it shows can be quoted', async () => {
+  const calls: Array<{ pattern: string; regex?: boolean; path?: string }> = [];
+  const repo = new ChallengeRepo(contentSnapshot(grepOf(CONTENT_TREE, calls)));
+  const about = { terms: termsOf('evidence'), base: PARENT, missingAt: null, anchored: [] };
+  const shown: ShownText[] = [];
+  const found = await lookAt(repo, { grep: 'BUILD/EVIDENCE', in: 'src/android' }, about, 12_000, shown);
+  assert.equal(found.text, `Lines that hold "BUILD/EVIDENCE" under src/android: 1 in 1 file(s); 1 shown, at most 4 of a file (read a file for the rest).\n${SHOTS_TEST}:2: ${SHOTS_LINE}`);
+  assert.deepEqual(calls, [{ pattern: 'BUILD/EVIDENCE', path: 'src/android' }], 'asked of the runner with its path');
+  assert.deepEqual(shown, [{ path: SHOTS_TEST, kind: 'current', text: SHOTS_LINE }], 'the line can be quoted, at its file');
+  // A regular expression, and the look as the model writes it.
+  assert.deepEqual(lookOf({ grep: 'readText\\(\\)', regex: true, path: './src/android/' }), { grep: 'readText\\(\\)', regex: true, in: 'src/android' });
+  assert.match((await lookAt(repo, { grep: 'readText\\(\\)', regex: true }, about, 12_000, [])).text, new RegExp(`\n${MENU_TEST}:3: ${PIN_LINE.replace(/[().]/gu, '\\$&')}$`, 'u'));
+  // Nothing found, and an invalid pattern, are answers.
+  assert.equal((await lookAt(repo, { grep: 'docs/evidence' }, about, 12_000, [])).text, 'No line of any file holds "docs/evidence".');
+  const invalid = new ChallengeRepo(contentSnapshot(async () => ({ sha: HEAD, hits: [], files: 0, matches: 0, complete: true, invalid: 'Unmatched ( or \\(' })));
+  assert.match((await lookAt(invalid, { grep: 'a(b', regex: true }, about, 12_000, [])).text, /is not a regular expression the search reads \(Unmatched/u);
+  // Bounded: the look's room cuts it, and a line that did not fit was not shown and cannot be quoted.
+  const many = Object.fromEntries(Array.from({ length: 60 }, (_, i) => [`src/f${String(i).padStart(2, '0')}.kt`, `val evidence = "build/evidence/${i}"`]));
+  const wide = new ChallengeRepo(contentSnapshot(grepOf(many)));
+  const cutShown: ShownText[] = [];
+  const cut = await lookAt(wide, { grep: 'build/evidence' }, about, 600, cutShown);
+  assert.ok(cut.text.length <= 600, `${cut.text.length} characters`);
+  assert.match(cut.text, /^Lines that hold "build\/evidence": 60 in 60 file\(s\); 40 shown/u);
+  assert.equal(cutShown.length, cut.text.split('\n').length - 1, 'only the lines in the text were shown');
+  // A folder that moved since its snapshot says so; and where the runner cannot search, the look says that plainly.
+  const folder = challengeSnapshotOf(HEAD, 'folder', { files: [] }, { diff: async () => [], files: async () => ({}),
+    grep: async () => ({ sha: FIX, hits: [{ path: SHOTS_TEST, line: 2, text: SHOTS_LINE }], files: 1, matches: 1, complete: true }) });
+  assert.match((await lookAt(new ChallengeRepo(folder), { grep: 'build/evidence' }, about, 12_000, [])).text, /The folder has changed since its snapshot: these are its files as they are now\./u);
+  assert.match((await lookAt(new ChallengeRepo(contentSnapshot()), { grep: 'build/evidence' }, about, 12_000, [])).text, /^A content search is not available here/u);
+});
+
+/** The source-pin convention (production, method 7): anchored to a file that is there, retired on a name search that found nothing. */
+const SOURCE_PIN = {
+  kind: 'convention', title: 'Source-pin tests quote the calls you change',
+  summary: 'Android unit tests read .kt source text and assert on its calls: changing such a call means updating the test that quotes it.',
+  reason: 'Check whether Android tests still assert on source text.',
+  anchors: [{ path: MENU, state: 'verified' as const }],
+};
+const NOTHING_ENFORCES = { verdict: 'retire', reason: 'No Android test file was found that asserts on source code text: a search for SourcePin finds no path or declared name, so nothing enforces it.',
+  evidence: [{ path: MENU, quote: MENU_LINE }] };
+const PIN_KEEP = { verdict: 'keep', reason: `${MENU_TEST} still reads Menu.kt and asserts on its call.`, evidence: [{ path: MENU_TEST, quote: PIN_LINE }] };
+
+test('(c) a retire that says nothing enforces the rule, with no grep made, is re-asked; with the grep showing the enforcing test it ends keep (the source-pin case)', async () => {
+  const model = agent((prompt) => {
+    if (isSecond(prompt)) return AGREE;
+    const looks = (partsOf(prompt).state.looks ?? []) as Array<{ look: Record<string, unknown> }>;
+    if (looks.some(({ look }) => 'grep' in look)) return PIN_KEEP;
+    if (prompt.includes(UNSEARCHED)) return { look: [{ grep: 'readText()', in: 'src/android/app/src/test' }], why: 'Which tests read source text?' };
+    if (looks.length > 0) return NOTHING_ENFORCES;
+    return { look: [{ search: 'SourcePin' }], why: 'Is there a source-pin test?' };
+  });
+  const found = await researchWikiChallenge(challenge({ ...SOURCE_PIN, payload: {} }), contentSnapshot(grepOf(CONTENT_TREE)), [], model.ask);
+  assert.ok(model.prompts[0]!.includes('{"grep": "<text>"} for the lines of the files that hold a text'), 'the task offers the grep look');
+  assert.ok(model.prompts[0]!.includes('which is how to find where a rule is enforced or followed'), 'and says what it is for');
+  const reasks = model.prompts.filter((prompt) => prompt.includes(UNSEARCHED));
+  assert.equal(reasks.length, 1, 'the retire was re-asked once');
+  assert.match(reasks[0]!, /Your answer was:\n<<<\n[^]*"verdict":"retire"[^]*\n>>>\nIt retires the entry, but no look of yours searched what the files say\. A search finds paths and declared names only[^]*make a grep look for the entry's key text/u);
+  assert.match(reasks[0]!, /Reply now with only the JSON object, nothing before or after it: a look/u, 'it may look now');
+  assert.ok(!model.prompts.some((prompt) => prompt.includes('Your last answer was not taken')), 'not counted as an answer not taken');
+  assert.equal(found.verdict, 'keep', found.rationale);
+  assert.deepEqual(found.evidence, [{ path: MENU_TEST, quote: PIN_LINE }], 'the grep\'s line is the evidence');
+  assert.ok(found.read.includes('grep "readText()" in src/android/app/src/test'), found.read.join(', '));
+  const seconds = model.prompts.filter(isSecond);
+  assert.equal(seconds.length, 1);
+  assert.ok(seconds[0]!.includes(SECOND_GREP_RULE), 'the second reader is told to object to a retire without a grep');
+  assert.ok(seconds[0]!.includes('A search finds paths and declared names only, never what a file says'), 'and the general rule says how to find it');
+
+  // The re-ask is made once: a retire held to after it, with the grep found empty, stands.
+  const gone = agent((prompt) => {
+    if (isSecond(prompt)) return AGREE;
+    if (prompt.includes(UNSEARCHED)) return { look: [{ grep: 'LegacyPanel' }], why: 'Is anything of it left?' };
+    return NOTHING_ENFORCES;
+  });
+  const retired = await researchWikiChallenge(challenge({ ...SOURCE_PIN, payload: {} }), contentSnapshot(grepOf(CONTENT_TREE)), [], gone.ask);
+  assert.equal(gone.prompts.filter((prompt) => prompt.includes(UNSEARCHED)).length, 1);
+  assert.equal(retired.verdict, 'retire', retired.rationale);
+
+  // Where the runner cannot search what files say, nothing is offered or asked about it.
+  const old = agent((prompt) => (isSecond(prompt) ? AGREE : NOTHING_ENFORCES));
+  const kept = await researchWikiChallenge(challenge({ ...SOURCE_PIN, payload: {} }), contentSnapshot(), [], old.ask);
+  assert.equal(kept.verdict, 'retire');
+  assert.ok(!old.prompts.some((prompt) => prompt.includes('"grep"') || prompt.includes(UNSEARCHED) || prompt.includes(SECOND_GREP_RULE)));
+});
+
+test('(c) on the last round the second reader objects to a retire with no grep, and the agent greps and ends keep (the screenshot case, staleness sweep)', async () => {
+  const SHOTS_ENTRY = {
+    id: 'entry-shots', kind: 'convention', title: 'Android screenshot tests write under build/evidence, never into committed docs/evidence',
+    summary: 'Robolectric screenshot tests write their PNGs under src/android/build/evidence/ by default, so a run never overwrites committed docs/evidence.',
+    fields: { rule: 'Screenshot tests write under build/evidence by default.', scope: [SHOTS_TEST] },
+    anchors: [{ type: 'path', path: SHOTS_TEST }], currentRevision: 2, baseRef: PARENT, modifiedPaths: [SHOTS_TEST],
+  };
+  const RETIRE = { verdict: 'retire', reason: 'The screenshot test this was about was removed; no search finds a test writing screenshots, so nothing enforces it.',
+    evidence: [{ path: SHOTS_TEST, quote: 'class DrawerShotsTest {' }] };
+  const model = agent((prompt) => {
+    if (isSecond(prompt)) {
+      const state = JSON.parse(prompt.split('\n\n')[1]!) as { looks?: Array<{ look: Record<string, unknown> }> };
+      const { conclusion } = JSON.parse(prompt.split('\n\n')[2]!) as { conclusion: { verdict: string } };
+      return prompt.includes(SECOND_GREP_RULE) && conclusion.verdict === 'retire' && !(state.looks ?? []).some(({ look }) => 'grep' in look)
+        ? { agree: false, objection: 'It rests on no search finding a screenshot test, and no grep for build/evidence was made.' } : AGREE;
+    }
+    const { state } = partsOf(prompt);
+    const looks = (state.looks ?? []) as Array<{ look: Record<string, unknown> }>;
+    if (looks.some(({ look }) => 'grep' in look)) {
+      return { verdict: 'keep', reason: `${SHOTS_TEST} still writes under build/evidence by default.`, evidence: [{ path: SHOTS_TEST, quote: SHOTS_LINE }] };
+    }
+    if (state.objection) return { look: [{ grep: 'build/evidence' }], why: 'Which tests write under build/evidence?' };
+    return state.roundsLeft === 1 ? RETIRE : { look: [{ search: 'ShotsTest' }] };
+  });
+  const found = await researchWikiStaleness(SHOTS_ENTRY, contentSnapshot(grepOf(CONTENT_TREE)), [], model.ask);
+  assert.ok(!model.prompts.some((prompt) => prompt.includes(UNSEARCHED)), 'on the last round no look can be taken: no re-ask');
+  const seconds = model.prompts.filter(isSecond);
+  assert.equal(seconds.length, 1, 'one second reading');
+  assert.ok(seconds[0]!.includes(SECOND_GREP_RULE));
+  assert.match(found.objection!, /no grep for build\/evidence was made/u);
+  assert.equal(found.verdict, 'keep', found.rationale);
+  assert.deepEqual(found.evidence, [{ path: SHOTS_TEST, quote: SHOTS_LINE }]);
+  assert.ok(found.read.includes('grep "build/evidence"'));
 });

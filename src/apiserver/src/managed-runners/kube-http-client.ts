@@ -207,6 +207,20 @@ export class KubeHttpClient implements ManagedKubeClient {
     return this.parse<PersistentVolume>(response, `PATCH persistentvolume ${name}`);
   }
 
+  /** A JSON Patch of one PVC of the namespace: all its operations, or none when a `test` fails. */
+  async patchPersistentVolumeClaim(name: string, operations: JsonPatchOperation[]): Promise<PersistentVolumeClaim> {
+    const response = await this.send('PATCH', `/api/v1/namespaces/${this.namespace}/persistentvolumeclaims/${objectName(name)}`, JSON.stringify(operations), 'application/json-patch+json');
+    return this.parse<PersistentVolumeClaim>(response, `PATCH persistentvolumeclaims ${name}`);
+  }
+
+  /** A claim's requested storage raised to `storage`, only if it is still the claim of `uid`. */
+  growPersistentVolumeClaim(name: string, uid: string, storage: string): Promise<PersistentVolumeClaim> {
+    return this.patchPersistentVolumeClaim(name, [
+      { op: 'test', path: '/metadata/uid', value: uid },
+      { op: 'replace', path: '/spec/resources/requests/storage', value: storage },
+    ]);
+  }
+
   /** Whether a cluster-scoped object exists at `path` (a 404 is no; any other refusal is thrown). */
   async clusterObjectExists(path: string, what: string): Promise<boolean> {
     const response = await this.send('GET', path);
@@ -565,6 +579,7 @@ export function sandboxKubeClient(options: Omit<KubeHttpClientOptions, 'filesNam
   return {
     namespace: base.namespace,
     persistentVolumeClaims: { create: claims.create, get: claims.get, list: claims.list, delete: claims.delete },
+    growPersistentVolumeClaim: (name, uid, storage) => base.growPersistentVolumeClaim(name, uid, storage),
     networkPolicies: { create: policies.create, get: policies.get, list: policies.list, delete: policies.delete },
     pods: { create: pods.create, get: pods.get, list: pods.list, watch: pods.watch, delete: pods.delete },
     exec: (pod, execOptions) => openExec(options, pod, execOptions),

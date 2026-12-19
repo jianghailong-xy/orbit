@@ -1,4 +1,4 @@
-import type { WikiChallengeResearch, WikiStalenessResearch } from '../wiki-worker/wiki-challenge-research';
+import type { WikiChallengeResearch, WikiSpotCheckResearch, WikiStalenessResearch } from '../wiki-worker/wiki-challenge-research';
 import { writeWikiJobCarry } from '../wiki-worker/wiki-jobs';
 import { BadRequestException, ConflictException, HttpException, Injectable, Logger, NotFoundException } from '@nestjs/common';
 import { Prisma } from '@prisma/client';
@@ -2583,7 +2583,9 @@ export class WikiService {
       async (tx) => {
         // Serialize with triage appends before reading the ops the owner is undoing.
         await tx.wikiChangeset.updateMany({
-          where: { id: changesetId, ownerId, idempotencyKey: { startsWith: 'challenge-triage:' }, space: { deletedAt: null } },
+          where: { id: changesetId, ownerId, space: { deletedAt: null }, OR: [
+            { idempotencyKey: { startsWith: 'challenge-triage:' } }, { idempotencyKey: { startsWith: 'spot-check-triage:' } },
+          ] },
           data: { status: 'settled' },
         });
         const changeset = await tx.wikiChangeset.findFirst({ where: { id: changesetId, ownerId, space: { deletedAt: null } }, select: CHANGESET_SELECT });
@@ -2868,7 +2870,8 @@ export class WikiService {
           decisionNote: input.note ?? null,
         });
         await this.settleChangeset(tx, ownerId, made.changesetId);
-        const trip = made.spotCheck ? await this.tripIfRejecting(tx, ownerId, entry.spaceId) : null;
+        // An open spot check's answer counts; one maintenance already settled is no longer the owner's sample.
+        const trip = made.spotCheck && made.decision === 'pending' ? await this.tripIfRejecting(tx, ownerId, entry.spaceId) : null;
         const after = await this.ownEntryById(tx, ownerId, entry.id);
         return { view: entryView(after!), trip };
       },
@@ -2975,6 +2978,8 @@ export class WikiService {
         ownerId,
         spotCheck: true,
         decision: { in: ['accepted', 'edited', 'rejected'] },
+        // The owner's answers alone: what maintenance settled itself (answered_by research) is no sample of the owner's.
+        answeredBy: null,
         changeset: { spaceId, createdAt: { gte: since } },
       },
       orderBy: [{ decidedAt: 'desc' }, { id: 'desc' }],
@@ -4120,6 +4125,158 @@ export class WikiService {
     }, loggedRetry(this.logger, 'wiki.applyChallengeResearch', { transaction: { isolationLevel: Prisma.TransactionIsolationLevel.Serializable, timeout: 60000 } }));
     if (asked) this.realtime?.publishWikiChanged(ownerId, spaceId);
     return saved;
+  }
+
+  /**
+   * Settle one spot check of an Automatic space by maintenance's own research, and advance the run's spot-check selection in
+   * the same transaction (contract `reviewModes.spotChecks.settled`). Never the owner's answer: the card is answered by
+   * research (`answered_by`), which the spot checks' reject rate does not count, so nothing here trips the mode.
+   *
+   * - KEEP: the op stands as any op its verdict applied does (`auto_applied`); the entry keeps its trust — only the owner
+   *   confirms — and stays in its own run's Revert run, and in its Reject from the entry.
+   * - AMEND: maintenance's own revision with the exact new text, in the run's `spot-check-triage:<job id>` changeset; the card
+   *   is `auto_applied` too, its op having stood until this revision.
+   * - RETIRE: what the op applied is undone, as the owner's Reject would undo it, but as maintenance's own op in that
+   *   changeset — an add's entry retired, an amend's entry put back to the revision the amend replaced, unreviewed — and the
+   *   card is `rejected`. The run's record lists the op, and Undo takes it back.
+   *
+   * An entry that changed after the op applied, or left active, is not answered for it: `conflict`, as the owner's answer
+   * would be. An investigation with no answer leaves the card pending, kept as `spotCheckResearchFailure` for the next run.
+   * Amend and retire share the run's circuit breaker and `opsPerChangeset`; without room the card waits for the next run.
+   * Answers what it did, or null when the job's lease was lost.
+   */
+  async applySpotCheckResearch(
+    ownerId: string,
+    spaceId: string,
+    jobId: string,
+    result: WikiSpotCheckResearch,
+    checkpoint: { generation: string; carry: Record<string, unknown> },
+  ): Promise<'kept' | 'amended' | 'retired' | 'unsettled' | 'deferred' | 'conflict' | 'skipped' | null> {
+    let changedAny = false;
+    const outcome = await withTransactionRetry(this.prisma, async (tx) => {
+      changedAny = false;
+      const pending = await tx.wikiJob.findFirst({ where: {
+        id: jobId, ownerId, spaceId, kind: 'maintain',
+        report: { path: ['carry', 'spotChecks'], array_contains: [result.spotCheckId] },
+      }, select: { id: true } });
+      if (!pending || !await writeWikiJobCarry(tx, { id: jobId, ...checkpoint })) return null;
+      const space = await tx.wikiSpace.findFirstOrThrow({ where: { id: spaceId, ownerId } });
+      // Tiered's spot checks are the owner's sample: only an Automatic space's are maintenance's.
+      if (wikiSpaceSettings(space.settings).reviewMode !== 'automatic') return 'skipped' as const;
+      const card = await tx.wikiChangesetOp.findFirst({ where: {
+        id: result.spotCheckId, ownerId, spotCheck: true, decision: 'pending', op: { in: ['add', 'amend'] }, changeset: { spaceId },
+      } });
+      if (!card) return 'skipped' as const;
+      const where = { id: card.id, ownerId, decision: 'pending' as const };
+      const now = new Date();
+      const entryId = card.op === 'add' ? card.resultEntryId ?? card.entryId : card.entryId;
+      const entry = entryId ? await this.ownEntryById(tx, ownerId, entryId) : null;
+      if (!entry || entry.status !== 'active' || entry.currentRevision !== card.resultRevision) {
+        await tx.wikiChangesetOp.updateMany({ where, data: { decision: 'conflict', decidedAt: now, answeredBy: 'research' } });
+        await this.settleChangeset(tx, ownerId, card.changesetId);
+        return 'conflict' as const;
+      }
+      // Research about another revision or other anchors than the entry holds now answers nothing: the next run asks again.
+      if (entry.currentRevision !== result.revision || JSON.stringify(entry.anchors) !== result.anchorFingerprint) return 'skipped' as const;
+      const { anchorFingerprint: _fingerprint, failed, changes: proposed, ...metadata } = result;
+      const { spotCheckResearch: _research, spotCheckResearchFailure, ...base } = (card.payload ?? {}) as Prisma.JsonObject;
+      const { method, revision, state, ref } = result;
+      const unanswered = async (why: string) => {
+        const last = spotCheckResearchFailure as { method?: number; revision?: number; state?: string; count?: number } | undefined;
+        const again = last?.method === method && last.revision === revision && last.state === state;
+        await tx.wikiChangesetOp.updateMany({ where, data: { payload: { ...base,
+          spotCheckResearchFailure: { method, revision, state, ref, jobId, count: (again ? last.count ?? 0 : 0) + 1, why } } } });
+        return 'unsettled' as const;
+      };
+      if (failed || !result.verdict) return unanswered(result.rationale);
+      const verdict = result.verdict;
+      const kind = entry.kind as WikiKind;
+      const changes: WikiEntryChanges = {};
+      if (verdict === 'amend' && proposed) {
+        if (proposed.title) changes.title = proposed.title;
+        if (proposed.summary) changes.summary = proposed.summary;
+        if (proposed.fields) changes.fields = { ...(entry.fields as Record<string, unknown>), ...proposed.fields } as unknown as WikiEntryChanges['fields'];
+      }
+      const amend = verdict === 'amend' && Object.keys(changes).length > 0;
+      if (amend && (!KIND_SPECS[kind].amendable || validateWikiEntryChanges(changes, kind, 'changes').length)) {
+        return unanswered(`The new text is not one a ${kind} takes.`);
+      }
+      const research = { ...metadata, ...(proposed ? { changes: proposed } : {}), jobId };
+      // A keep — or an amend that changes nothing, which is a keep — lets the op stand: the card is settled, the entry untouched.
+      if (!amend && verdict !== 'retire') {
+        await tx.wikiChangesetOp.updateMany({ where, data: { decision: 'auto_applied', decidedAt: now, answeredBy: 'research',
+          payload: { ...base, spotCheckResearch: research } as unknown as Prisma.InputJsonObject } });
+        await this.settleChangeset(tx, ownerId, card.changesetId);
+        changedAny = true;
+        return 'kept' as const;
+      }
+      const key = `spot-check-triage:${jobId}`;
+      const changeset = await tx.wikiChangeset.findFirst({
+        where: { ownerId, spaceId, idempotencyKey: key },
+        select: { id: true, ops: { orderBy: { seq: 'desc' }, take: 1, select: { seq: true } } },
+      });
+      const seq = (changeset?.ops[0]?.seq ?? -1) + 1;
+      const run = await wikiMaintenanceRunChanges(tx, ownerId, spaceId, { jobId, sessionId: null });
+      const active = await tx.wikiEntry.count({ where: { ownerId, spaceId, status: 'active' } }) - run.activeDelta;
+      const limit = active < WIKI_REVIEW_RULES.breakerMinActiveEntries ? Infinity
+        : Math.floor(active * WIKI_REVIEW_RULES.breakerMaxChangedPercent / 100);
+      const reverted = changeset && await tx.wikiChangeset.findFirst({
+        where: { ownerId, idempotencyKey: `revert:${changeset.id}` }, select: { id: true },
+      });
+      // No room left in this run: the card stays pending, with what was found, and the next run takes it up again.
+      if (reverted || seq >= WIKI_LIMITS.opsPerChangeset || (!run.changed.includes(entry.id) && run.changed.length >= limit)) {
+        await tx.wikiChangesetOp.updateMany({ where, data: { payload: { ...base,
+          spotCheckResearch: { ...research, deferred: true } } as unknown as Prisma.InputJsonObject } });
+        return 'deferred' as const;
+      }
+      // An amend's spot check undone: the revision the amend replaced put back, with what it rested on, unreviewed.
+      const restore = verdict === 'retire' && card.op === 'amend' && card.baseRevision !== null
+        ? await tx.wikiEntryRevision.findFirst({
+          where: { entryId: entry.id, ownerId, revision: card.baseRevision },
+          select: { id: true, title: true, summary: true, fields: true, topics: true, aliases: true, anchors: true },
+        })
+        : null;
+      if (verdict === 'retire' && card.op === 'amend' && !restore) return unanswered('The revision the amend replaced is not on record.');
+      // The card first, so the retire below does not withdraw it with the entry's other waiting ops.
+      await tx.wikiChangesetOp.updateMany({ where, data: {
+        decision: verdict === 'retire' ? 'rejected' : 'auto_applied', decidedAt: now, answeredBy: 'research',
+        ...(verdict === 'retire' ? { decisionReason: 'not_true' } : {}),
+        payload: { ...base, spotCheckResearch: research } as unknown as Prisma.InputJsonObject,
+      } });
+      await this.settleChangeset(tx, ownerId, card.changesetId);
+      let changesetId = changeset?.id;
+      if (!changesetId) {
+        const row = await tx.wikiChangeset.create({ data: { ownerId, spaceId, jobId, origin: 'maintenance',
+          rationale: 'Settle the spot checks of what the review mode applied, against the maintenance repository snapshot.',
+          status: 'settled', decidedAt: now, idempotencyKey: key, requestSha256: sha256(key) } });
+        changesetId = row.id;
+      } else {
+        // A concurrent revert writing this row makes the serializable transaction retry.
+        await tx.wikiChangeset.update({ where: { id: changesetId }, data: { status: 'settled' } });
+      }
+      const principal: WikiPrincipal = { ownerId, origin: 'maintenance', authorKind: 'system', sessionId: null, userId: null, jobId };
+      const before = { title: entry.title, summary: entry.summary, fields: entry.fields, anchors: anchorsWithoutChecks(entry.anchors) };
+      const op = amend || restore ? 'amend' : 'retire';
+      const written: WikiEntryChanges = restore
+        ? { title: restore.title, summary: restore.summary, fields: restore.fields, topics: restore.topics, aliases: restore.aliases,
+          anchors: restore.anchors } as unknown as WikiEntryChanges
+        : changes;
+      const restorations: Restorations | null = restore
+        ? new Map([[entry.id, { sources: await this.sourcesOfRevision(tx, ownerId, restore.id), trust: 'unreviewed' as WikiTrust }]])
+        : null;
+      await this.recordOp(tx, principal, spaceId, changesetId, seq, {
+        seq, op, entryId: entry.id, baseRevision: entry.currentRevision, applied: true, verifying: false,
+        spotCheck: false, waitsForOwner: false, byMode: { mode: 'automatic', trust: null },
+        draft: null, changes: op === 'amend' ? written : null, similar: [], tainted: false, answersChallenge: null,
+        sources: await this.liveSourcesOf(tx, ownerId, entry),
+        payload: { op, entryId: entry.id, baseRevision: entry.currentRevision, settlesSpotCheck: card.id, reason: result.rationale,
+          before, trust: entry.trust, ...(op === 'amend' ? { changes: written } : {}), ...(restore ? { restores: card.baseRevision } : {}) },
+      }, false, restorations);
+      changedAny = true;
+      return verdict === 'retire' ? 'retired' as const : 'amended' as const;
+    }, loggedRetry(this.logger, 'wiki.applySpotCheckResearch', { transaction: { isolationLevel: Prisma.TransactionIsolationLevel.Serializable, timeout: 60000 } }));
+    if (changedAny) this.realtime?.publishWikiChanged(ownerId, spaceId);
+    return outcome;
   }
 
   /**

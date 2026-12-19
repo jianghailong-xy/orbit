@@ -168,7 +168,7 @@ export function SettingsWorkspacePage() {
 }
 
 /**
- * A workspace's Settings page (board-5, docs/mocks/workspace-settings-redesign): Machines, General, Landing,
+ * A workspace's Settings page (board-5, docs/mocks/workspace-settings-redesign): General, Landing, Machines,
  * Sessions, SubAgents, Agent environment and Danger zone, every
  * row saved on its own (owner's choice D1) — a toggle or select when it changes, a text field on blur
  * or Enter, a drawer on its Save — each with one PATCH carrying only that field.
@@ -426,10 +426,6 @@ function WorkspaceSettingsPage({ id }: { id: string }) {
         }
       />
 
-      {workspace.source && workspace.machines && <WorkspaceMachinesPanel key={workspace.id}
-        id={workspace.id} name={workspace.name} machines={workspace.machines} runners={runners}
-        editable={workspace.source === 'GITHUB'} openAdd={search.get('addMachine') === '1'} />}
-
       <SettingsSection title="General" className="workspace-section-location">
         <SettingsCard>
           <SettingsRow
@@ -505,6 +501,10 @@ function WorkspaceSettingsPage({ id }: { id: string }) {
           onChoose={(landingMode) => save({ landingMode })}
         />
       ) : null}
+
+      {workspace.source && workspace.machines && <WorkspaceMachinesPanel key={workspace.id}
+        id={workspace.id} name={workspace.name} machines={workspace.machines} runners={runners}
+        editable={workspace.source === 'GITHUB'} openAdd={search.get('addMachine') === '1'} />}
 
       <SettingsSection title="Sessions" className="workspace-section-sessions">
         <SettingsCard>

@@ -181,7 +181,7 @@ type piPermissionBridge struct {
 	// workspace is the session's canonical checkout; uploads its uploads directory.
 	workspace string
 	uploads   string
-	// Auto's sandbox, when it is in force for PI's bash, and the escape grants a person's Allow leaves for it.
+	// Auto's sandbox, when it is in force for PI's bash, and the escape grants for the commands it would not confine.
 	sandboxInForce bool
 	grants         *autoGrantBroker
 
@@ -202,8 +202,8 @@ func (b *piPermissionBridge) begin(turnID string) {
 	b.mu.Unlock()
 }
 
-// close refuses everything from here on and withdraws the cards still open. A grant a person left for Auto's
-// sandbox ends with the turn it was given in.
+// close refuses everything from here on and withdraws the cards still open. A grant left for Auto's sandbox ends
+// with the turn it was given in.
 func (b *piPermissionBridge) close() {
 	b.mu.Lock()
 	b.open = false
@@ -288,8 +288,8 @@ func (b *piPermissionBridge) decide(mode string, ask piToolAsk) (piVerdict, stri
 		if b.editInWorkspace(ask) {
 			return piAllow, cursorModeName(mode) + " allows an edit in the session's workspace"
 		}
-		if mode == "auto" && ask.Name == "Bash" && autoRoutineCommand(firstString(ask.Input, "command"), b.workspace, b.sandboxInForce) {
-			return piAllow, "Auto allows a routine command in the workspace"
+		if mode == "auto" && ask.Name == "Bash" {
+			return piAllow, "Auto allows a shell command without asking"
 		}
 	}
 	return piAsk, ""
@@ -306,6 +306,20 @@ func (b *piPermissionBridge) editInWorkspace(ask piToolAsk) bool {
 		return false
 	}
 	return pathWithin(path, b.workspace) || pathWithin(path, b.uploads) || pathWithinAny(path, driveGrantRoots())
+}
+
+// grantEscape lets a command Auto's routine rule would not confine to the sandbox leave it, once, as an owner's Allow
+// on its card does. Every other command stays in the sandbox.
+func (b *piPermissionBridge) grantEscape(ask piToolAsk) {
+	command := firstString(ask.Input, "command")
+	if !b.sandboxInForce || b.grants == nil || autoRoutineCommand(command, b.workspace, true, b.uploads) {
+		return
+	}
+	b.mu.Lock()
+	defer b.mu.Unlock()
+	if b.open {
+		b.grants.add("auto:"+ask.ToolCallID, autoGrantKey{Conversation: ask.ToolCallID, Cwd: b.workspace, Command: command})
+	}
 }
 
 // request answers one dialog. It runs on the RPC reader, so a card is waited for on a goroutine of its own.
@@ -326,6 +340,9 @@ func (b *piPermissionBridge) request(d piDialog) {
 	verdict, reason := b.decide(mode, ask)
 	switch verdict {
 	case piAllow:
+		if mode == "auto" && ask.Name == "Bash" {
+			b.grantEscape(ask)
+		}
 		if reason != "" {
 			b.note(turnID, "permission_auto_allowed", ask, reason)
 		}

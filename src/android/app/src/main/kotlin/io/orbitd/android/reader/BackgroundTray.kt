@@ -163,11 +163,11 @@ internal fun BackgroundTray(procs: List<JsonObject>, clearedAt: String?, session
                 procs.forEachIndexed { index, proc ->
                     val id = proc.text("shellId").orEmpty()
                     if (index > 0) HorizontalDivider(color = MaterialTheme.colorScheme.onSurface.copy(alpha = 0.06f))
-                    // A bg_run job's row goes to its Job card, as the Agents list goes to a run's block (R1); one whose card is not
-                    // drawn opens to its output as any row does.
+                    // Every row opens in place; an opened bg_run job's row offers Go to card when its card is drawn (owner,
+                    // 2026-12-17, replacing R1's tap-to-scroll; web `BgShellRow`, iOS `BackgroundRow`).
                     val jump = if (proc.text("kind") == "job") jumpToJob(id) else null
-                    ProcRow(proc, sessionLive, expanded == id) {
-                        if (jump != null) { open = false; jump() } else expanded = if (expanded == id) null else id
+                    ProcRow(proc, sessionLive, expanded == id, goToCard = jump?.let { { open = false; it() } }) {
+                        expanded = if (expanded == id) null else id
                     }
                 }
             }
@@ -267,7 +267,7 @@ private fun OpenHeader(procs: List<JsonObject>, sessionLive: Boolean, close: () 
 
 /** One process: status · name · age, opening to its command (when a description names it) and its output tail. */
 @Composable
-private fun ProcRow(proc: JsonObject, sessionLive: Boolean, expanded: Boolean, toggle: () -> Unit) {
+private fun ProcRow(proc: JsonObject, sessionLive: Boolean, expanded: Boolean, goToCard: (() -> Unit)? = null, toggle: () -> Unit) {
     val secondary = MaterialTheme.colorScheme.onSurfaceVariant
     val id = proc.text("shellId").orEmpty()
     val status = BackgroundTrayLogic.status(proc, sessionLive)
@@ -317,6 +317,9 @@ private fun ProcRow(proc: JsonObject, sessionLive: Boolean, expanded: Boolean, t
                 else Text(tail.lines().takeLast(16).joinToString("\n"), Modifier.fillMaxWidth()
                     .background(secondary.copy(alpha = 0.08f), RoundedCornerShape(6.dp)).padding(horizontal = 9.dp, vertical = 6.dp),
                     style = MaterialTheme.typography.labelSmall.copy(fontFamily = FontFamily.Monospace))
+                if (goToCard != null) Text("Go to card", Modifier.clickable(role = Role.Button, onClick = goToCard)
+                    .padding(vertical = 2.dp).testTag("background-proc:$id:go-to-card"),
+                    style = MaterialTheme.typography.labelSmall, color = MaterialTheme.colorScheme.primary)
             }
         }
     }

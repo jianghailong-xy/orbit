@@ -316,17 +316,17 @@ final class BgJobCardTests: XCTestCase {
     // MARK: the Background list
 
     /// R1 (E2, revised 2026-11-21): the owner can do nothing about a failed job, so the row does not count it;
-    /// tapping a job in the opened list goes to its card.
-    func testTheBackgroundListDoesNotCountAFailedJobAndGoesToTheCard() {
+    /// a job in the opened list opens in place and offers its card (2026-12-17).
+    func testTheBackgroundListDoesNotCountAFailedJobAndOffersTheCard() {
         let failed = proc(status: "failed", exitCode: 1, endedAt: "2026-11-21T10:32:40.000Z")
         let other = BackgroundProc(id: "bgj_other", command: "npm run dev", status: "running", outputTail: "",
                                    startedAt: Self.ts, kind: "job")
         let row = BackgroundRowRule.row([failed, other], items: [], sessionLive: true)
         XCTAssertNil(row?.countParts.first { $0.kind == "failed" }, "a failed job is not counted")
-        XCTAssertTrue(WorktreeBarLogic.jobRowScrollsToCard(failed))
+        XCTAssertTrue(WorktreeBarLogic.jobRowOffersCard(failed))
         var shell = failed
         shell.kind = "shell"
-        XCTAssertFalse(WorktreeBarLogic.jobRowScrollsToCard(shell), "an engine's own shell opens in place as ever")
+        XCTAssertFalse(WorktreeBarLogic.jobRowOffersCard(shell), "an engine's own shell has no card to offer")
     }
 
     // MARK: Stop

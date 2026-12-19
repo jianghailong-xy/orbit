@@ -510,6 +510,7 @@ struct AuthErrorCardView: View {
     /// a failure that is over, and its Retry would re-send a later message than the one it ate.
     var settled: TranscriptSettlement.Auth? = nil
     @State private var expanded = false
+    @Environment(\.openURL) private var openURL
 
     private var remedy: EngineAuth.Remedy { EngineAuth.remedy(forProvider: console.provider, googleLogin: console.runnerAntigravity?.googleLogin) }
     private var retryText: String { console.lastUserMessageText }
@@ -571,6 +572,8 @@ struct AuthErrorCardView: View {
             return "Sign-in expired"
         case .connectGemini:
             return EngineAuth.antigravityTitle(.needsKey, runnerName: console.runnerName)
+        case .piOwnConfig:
+            return EngineAuth.piNoKeyTitle(runnerName: console.runnerName)
         case .apiKey:
             return "Provider authentication failed"
         }
@@ -594,6 +597,11 @@ struct AuthErrorCardView: View {
                 .font(.orbitLabel).foregroundStyle(.secondary)
         case .connectGemini:
             EmptyView()
+        case .piOwnConfig:
+            Text(EngineAuth.piNoKeyBody).font(.orbitLabel).foregroundStyle(.secondary)
+            if let url = console.webFixURL(engine: SessionProviderChoices.piConnectFix) {
+                Button("Use an API key") { openURL(url) }.buttonStyle(.bordered)
+            }
         case .apiKey(let slug):
             Text("The API key for \(Text(slug).font(.orbitMono)) was rejected. Update it on the Machines & models page of the Orbit web app, then send your message again.")
                 .font(.orbitLabel).foregroundStyle(.secondary)

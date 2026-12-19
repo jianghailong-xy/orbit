@@ -76,6 +76,9 @@ data class GuestView(
     /** The guest's own queued messages a Steer is out for. */
     val steering: Set<String> = emptySet(),
 ) {
+    /** Whether the bubble at [seq] is someone else's message still waiting to be delivered (the head's `queued`), drawn as its echo
+     *  will be with a "Queued" tag under it (web `othersQueued`). */
+    fun queuedFromOthers(seq: Long): Boolean = seq in GuestConversation.OTHERS_QUEUED_SEQS
     /** An image is still on its way to the door: a send waits for it. */
     val uploading: Boolean get() = images.any { it.uploading }
     /** Words, images or both, and no message already on its way. */
@@ -136,6 +139,8 @@ class GuestConversation(
     private var sentCount = 0L
     /** The guest's own messages the door lists as not delivered yet; the held ones are drawn with their translation state. */
     private var ownTurns: List<GuestOwnTurn> = emptyList()
+    /** What the head lists as still waiting to be delivered (the owner's, or a non-guest outsider's), as last read. */
+    private var listedQueued: List<GuestQueuedMessage> = emptyList()
     /** A Retry or Send as written on a held message, so a second press does not ask twice. */
     private val pressed = mutableSetOf<String>()
 
@@ -150,15 +155,18 @@ class GuestConversation(
     private fun seed(root: GuestSession) {
         raw = merge(emptyList(), root.events)
         after = raw.lastOrNull()?.seq ?: 0
+        listedQueued = root.queued
         mutable.update { it.copy(loaded = true, error = null, title = root.title, ownerName = root.ownerName, state = root.state,
             permissionMode = root.state.permissionMode ?: it.permissionMode, events = shown(), queued = queuedLines(), held = heldLines(), hasOlder = root.hasMore && raw.isNotEmpty()) }
     }
 
-    /** The door's events, the reader's own read as theirs, and below them what this view sent that is not echoed yet. A drawn
-     *  message's seq sits just under [SENTINEL_SEQ]: after every real event, and never one a real event can take. */
+    /** The door's events, the reader's own read as theirs, then what everyone else still has waiting to be delivered, and below them
+     *  what this view sent that is not echoed yet. A drawn message's seq sits just under [SENTINEL_SEQ]: after every real event, and
+     *  never one a real event can take. */
     private fun shown(): List<RunEvent> {
         val read = GuestTranscript.ownMessages(raw, myName)
-        return read + heldTurns().map { turn -> GuestHeldTurns.event(turn, heldSeq(turn)) } + waiting().map { turn ->
+        return read + othersQueued().mapIndexed { index, q -> GuestQueuedMessages.event(q, OTHERS_QUEUED_SEQS.first + index) } +
+            heldTurns().map { turn -> GuestHeldTurns.event(turn, heldSeq(turn)) } + waiting().map { turn ->
             RunEvent(type = "user", seq = drawnSeq(turn), turnId = turn.turnId, ts = turn.ts,
                 payload = buildJsonObject {
                     put("text", turn.text)
@@ -175,6 +183,11 @@ class GuestConversation(
     }
 
     private fun heldTurns(): List<GuestOwnTurn> = GuestHeldTurns.held(ownTurns)
+
+    /** The head's queued messages still to draw: not one whose echo is read, nor one of the guest's own — sent from this view or on
+     *  their own list, which draw it themselves (web `othersQueued`). */
+    private fun othersQueued(): List<GuestQueuedMessage> = GuestQueuedMessages.others(listedQueued, raw,
+        own = sent.mapNotNull { it.turnId } + ownTurns.map { it.turnId }, myName = myName)
 
     /** A held message sits after every real event and before every drawn send, in the order the door lists them. */
     private fun heldSeq(turn: GuestOwnTurn) = SENTINEL_SEQ - DRAWN_SEQS - HELD_SEQS + heldTurns().indexOf(turn)
@@ -276,8 +289,9 @@ class GuestConversation(
             "head" -> {
                 val (title, state) = GuestWire.head(event.fields)
                 if (state.live) expecting = false
+                listedQueued = GuestWire.queued(event.fields)
                 mutable.update { view ->
-                    view.copy(state = state, title = title ?: view.title, permissionMode = state.permissionMode ?: view.permissionMode,
+                    view.copy(state = state, events = shown(), title = title ?: view.title, permissionMode = state.permissionMode ?: view.permissionMode,
                         textDrafts = if (state.live) view.textDrafts else emptyMap(),
                         thinkingDrafts = if (state.live) view.thinkingDrafts else emptyMap(),
                         thinkingStartedTs = if (state.live) view.thinkingStartedTs else emptyMap())
@@ -331,6 +345,7 @@ class GuestConversation(
         val now = clock()
         awaitingEcho.values.removeAll { until -> until <= now }
         if (answer.state.live) expecting = false
+        listedQueued = answer.queued
         mutable.update { it.copy(state = answer.state, title = answer.title ?: it.title,
             permissionMode = answer.state.permissionMode ?: it.permissionMode, events = shown(), queued = queuedLines(), held = heldLines()) }
         val next = if (answer.after != null) 0 else GuestFollow.delay(answer.state, added.isNotEmpty(), expecting)
@@ -668,9 +683,11 @@ class GuestConversation(
         }
     }
 
-    private companion object {
+    internal companion object {
         /** The seqs a held message takes below the drawn sends'. */
         const val HELD_SEQS = 1_000L
+        /** The seqs someone else's queued message takes: below the held ones, after every real event. */
+        val OTHERS_QUEUED_SEQS = (SENTINEL_SEQ - DRAWN_SEQS - 2 * HELD_SEQS).let { it until it + HELD_SEQS }
         /** How soon it asks again while a message it sent has not come back from the runner: written a moment after the send is
          *  accepted, it was otherwise seen only at the next 4 s read. */
         const val ECHO_MS = 500L

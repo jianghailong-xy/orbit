@@ -381,7 +381,7 @@ internal fun TranscriptRowView(row: TranscriptRow, model: FullEvents, live: Tran
         if (event.type == "auto_retry" && console != null) {
             val eventTsMs = event.ts?.let { runCatching { java.time.Instant.parse(it).toEpochMilli() }.getOrNull() }
             Box(Modifier.conversationCard()) { AutoRetryCard(AutoRetryNotice(shown.body(), shown.fields.string("variant") == "quota", shown.fields["stale"] == JsonPrimitive(true),
-                shown.fields["afterUserMsg"] == JsonPrimitive(true), eventTsMs), console) }
+                shown.fields["afterUserMsg"] == JsonPrimitive(true), eventTsMs, (shown.fields["times"] as? JsonPrimitive)?.intOrNull ?: 1), console) }
             return@Column
         }
         // The main checkout's card (board 01) and an action's outcome line (board 03).

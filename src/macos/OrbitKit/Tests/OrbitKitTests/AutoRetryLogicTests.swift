@@ -105,6 +105,24 @@ final class AutoRetryLogicTests: XCTestCase {
         XCTAssertEqual(state(notice(.apiError), retryAt: now.addingTimeInterval(30)).title, "Provider unavailable")
     }
 
+    /// Antigravity's network-issue sentence (a user's session, 2026-12-16): the card names the runner
+    /// reaching Google but, unlike a dropped connection, does not promise that nothing ran (web parity).
+    func testNetworkIssueNamesTheRunnerReachingGoogle() {
+        let issue = AutoRetryNotice(
+            id: "i3", message: "There was a network issue connecting to the server, please try again.",
+            variant: .apiError, seq: 7, stale: false, afterUserMsg: false)
+        let armed = state(issue, retryAt: now.addingTimeInterval(30))
+        XCTAssertEqual(armed.title, "Can’t reach Google")
+        XCTAssertEqual(armed.body, "“wikova” couldn’t reach Google’s server — nothing about your message caused it. "
+            + "If this keeps happening, check that machine’s proxy or VPN.")
+        XCTAssertTrue(armed.showsMessage)
+        XCTAssertEqual(armed.retryNowNote, "The connection may still drop — this could fail again.")
+        XCTAssertFalse(armed.offersOtherModel, "no model fixes the network")
+        let gaveUp = state(issue, retryAt: nil, attempts: 3)
+        XCTAssertEqual(gaveUp.title, "Auto-retry gave up")
+        XCTAssertEqual(gaveUp.body, "Tried 3 times — “wikova” still can’t reach Google. Check its network, then retry.")
+    }
+
     /// Switched off by the user: still open, still theirs to move, but flippable — and the re-armed
     /// instant is re-derived from the same reply the server read it off.
     func testSwitchedOffCanBePutBack() {

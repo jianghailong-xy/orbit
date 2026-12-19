@@ -293,6 +293,65 @@ describe('transient provider error card', () => {
     expect(refused).not.toContain('Connection dropped');
   });
 
+  // Production, 2026-12-16: agy said its network sentence three times in one turn on a user's Mac, and the turn stopped there.
+  it("turns Antigravity's network-issue sentence into one retry card, worded as the runner reaching Google", () => {
+    const ISSUE = 'There was a network issue connecting to the server, please try again.';
+    const three = [errorEvent(1, ISSUE), errorEvent(2, ISSUE), errorEvent(3, ISSUE)];
+    const armed = renderToStaticMarkup(
+      <AutoRetryCtx.Provider
+        value={{
+          provider: 'Antigravity CLI',
+          runnerName: 'studio-mac',
+          retryAt: new Date(Date.now() + 30_000).toISOString(),
+          attempts: 0,
+          onRetry: () => {},
+          retryText: 'Move the leftover task.',
+        }}
+      >
+        <Transcript events={three} />
+      </AutoRetryCtx.Provider>,
+    );
+    expect(armed).not.toContain('chat-error');
+    // One card for the three, counted, and it is the live one.
+    expect(armed.match(/class="chat-quota"/g)).toHaveLength(1);
+    expect(armed).toContain('×3');
+    expect(armed).toContain('Retrying');
+    expect(armed).toContain('Can’t reach Google');
+    expect(armed).toContain('“studio-mac” couldn’t reach Google’s server — nothing about your message caused it.');
+    expect(armed).toContain('check that machine’s proxy or VPN');
+    // Unlike a dropped connection, this sentence does not say the model never answered.
+    expect(armed).not.toContain('nothing ran');
+    expect(armed).toContain('The connection may still drop — this could fail again.');
+    expect(armed).not.toContain('Provider unavailable');
+
+    const gaveUp = renderToStaticMarkup(
+      <AutoRetryCtx.Provider value={{ provider: 'Antigravity CLI', runnerName: 'studio-mac', retryAt: null, attempts: 3 }}>
+        <Transcript events={three} />
+      </AutoRetryCtx.Provider>,
+    );
+    expect(gaveUp).toContain('Auto-retry gave up');
+    expect(gaveUp).toContain('Tried 3 times — “studio-mac” still can’t reach Google. Check its network, then retry.');
+
+    // A single one is not counted; without a runner name it still reads as a sentence.
+    const one = render(ISSUE);
+    expect(one).not.toContain('×');
+    expect(one).toContain('This runner couldn’t reach Google’s server');
+  });
+
+  it('keeps a card per failure when the failures differ', () => {
+    const html = render(OVERLOADED);
+    const two = renderToStaticMarkup(
+      <AutoRetryCtx.Provider value={{ provider: 'claude', retryAt: null, attempts: 0 }}>
+        <Transcript
+          events={[errorEvent(1, OVERLOADED), errorEvent(2, 'There was a network issue connecting to the server, please try again.')]}
+        />
+      </AutoRetryCtx.Provider>,
+    );
+    expect(html.match(/class="chat-quota"/g)).toHaveLength(1);
+    expect(two.match(/class="chat-quota"/g)).toHaveLength(2);
+    expect(two).not.toContain('×2');
+  });
+
   it('says so once the attempts are spent, rather than showing a dead countdown', () => {
     const html = render(OVERLOADED, { provider: 'claude', retryAt: null, attempts: 3 });
 
@@ -451,6 +510,13 @@ describe('spent quota card', () => {
     expect(html).toContain('Connection dropped');
     expect(html).not.toContain('Or another model:');
     expect(html).not.toContain('Retry on Gemini 3.1 Pro');
+  });
+
+  it('offers no other model when the runner cannot reach Google, which no model fixes', () => {
+    const html = withModels('There was a network issue connecting to the server, please try again.');
+
+    expect(html).toContain('Can’t reach Google');
+    expect(html).not.toContain('Or another model:');
   });
 
   it('names the weekly window only when the runtime does', () => {
@@ -2718,6 +2784,27 @@ describe('runtime authentication help', () => {
     expect(html).not.toContain('opencode auth login');
   });
 
+  it("tells a session on Pi's own config that it has no key, not that a key was rejected", () => {
+    const html = renderToStaticMarkup(
+      <QueryClientProvider client={new QueryClient({ defaultOptions: { queries: { retry: false } } })}>
+        <AuthErrorCtx.Provider value={{ provider: 'pi', runtime: 'pi', runnerName: 'box', onUseApiKey: () => {} }}>
+          <Transcript
+            events={[
+              errorEvent(
+                1,
+                'Failed to authenticate: Pi has no API key for the selected model. Connect a model provider key for Pi in Orbit, or configure ~/.pi/agent on this runner.',
+              ),
+            ]}
+          />
+        </AuthErrorCtx.Provider>
+      </QueryClientProvider>,
+    );
+    expect(html).toContain('Pi has no API key on “box”');
+    expect(html).toContain('Use an API key');
+    expect(html).not.toContain('was rejected');
+    expect(html).not.toContain('Provider authentication failed');
+  });
+
   it('names the rejected key by its vendor and its own name, never its slug (board 8)', () => {
     const html = renderToStaticMarkup(
       <QueryClientProvider client={new QueryClient({ defaultOptions: { queries: { retry: false } } })}>
@@ -2837,6 +2924,89 @@ describe('tool run folding', () => {
     const bare = new JSDOM(renderToStaticMarkup(<Transcript events={events} />)).window.document;
     expect(bare.querySelector('.chat-session-card-title')?.textContent).toBe('New session');
     expect(bare.querySelector('.chat-session-card-status')?.textContent).toBe('pending');
+  });
+
+  // A create's receipt names what it wrote; the row draws that task's card under itself
+  // (docs/mocks/task-create-card, A), and only once the receipt says it was written.
+  it('draws the task a create wrote under its row', () => {
+    const taskUuid = '0193f2a1-0000-7000-8000-000000000002';
+    const linkCards: OrbitLinkCards = {
+      host: 'orbit.test',
+      register: () => {},
+      previewFor: (link) =>
+        link.target.kind === 'task' && link.target.id === taskUuid
+          ? ({ kind: 'task', id: taskUuid, state: 'ok', task: { title: 'Fix login redirect', status: 'TODO', runs: 0 } } as any)
+          : undefined,
+      stateWord: (row: any) => String(row.status),
+    };
+    const receipt = (outcome: string) =>
+      JSON.stringify({
+        receiptVersion: 1,
+        ok: outcome === 'written',
+        outcome,
+        operation: 'task_create',
+        entityType: 'task',
+        id: encodeId(taskUuid),
+        link: `orbit-task:${encodeId(taskUuid)}`,
+      });
+    const draw = (outcome: string) =>
+      new JSDOM(
+        renderToStaticMarkup(
+          <MemoryRouter>
+            <OrbitLinkCardsCtx.Provider value={linkCards}>
+              <Transcript events={callWith('mcp__orbit__task_create', { title: 'Fix login redirect' }, receipt(outcome))} />
+            </OrbitLinkCardsCtx.Provider>
+          </MemoryRouter>,
+        ),
+      ).window.document;
+
+    const written = draw('written');
+    const under = written.querySelector('.chat-tool-card .chat-tool-created');
+    expect(under?.textContent).toContain('Fix login redirect');
+
+    // Waiting on the owner's card, or declined: nothing was written, so there is no card.
+    expect(draw('pending').querySelector('.chat-tool-created')).toBeNull();
+    expect(draw('declined').querySelector('.chat-tool-created')).toBeNull();
+  });
+
+  // The agent then links what it filed, as it is told to: that task's card is already under the row,
+  // so the reply keeps the link and draws no second card. Another task in the reply still gets one.
+  it('does not draw a created task twice when the reply links it', () => {
+    const taskUuid = '0193f2a1-0000-7000-8000-000000000002';
+    const otherUuid = '0193f2a1-0000-7000-8000-000000000003';
+    const linkCards: OrbitLinkCards = {
+      host: 'orbit.test',
+      register: () => {},
+      previewFor: (link) =>
+        link.target.kind === 'task'
+          ? ({ kind: 'task', id: link.target.id, state: 'ok', task: { title: `Task ${link.target.id.slice(-1)}`, status: 'TODO', runs: 0 } } as any)
+          : undefined,
+      stateWord: (row: any) => String(row.status),
+    };
+    const receipt = JSON.stringify({
+      receiptVersion: 1, ok: true, outcome: 'written', operation: 'task_create', entityType: 'task',
+      id: encodeId(taskUuid), link: `orbit-task:${encodeId(taskUuid)}`,
+    });
+    const events: RunEvent[] = [
+      ...callWith('mcp__orbit__task_create', { title: 'Task 2' }, receipt),
+      { seq: 100000, type: 'assistant', payload: { text: `Filed it:\n\n[Task 2](orbit-task:${encodeId(taskUuid)})\n\nAnd the older one:\n\n[Task 3](orbit-task:${encodeId(otherUuid)})` } } as RunEvent,
+    ];
+    const doc = new JSDOM(
+      renderToStaticMarkup(
+        <MemoryRouter>
+          <OrbitLinkCardsCtx.Provider value={linkCards}>
+            <Transcript events={events} />
+          </OrbitLinkCardsCtx.Provider>
+        </MemoryRouter>,
+      ),
+    ).window.document;
+
+    const cards = [...doc.querySelectorAll('.orbit-link-card')];
+    // One under the create row, one for the other task in the reply — none for the created task in the reply.
+    expect(cards.map((card) => !!card.closest('.chat-tool-created'))).toEqual([true, false]);
+    expect(cards[1].textContent).toContain('Task 3');
+    const reply = [...doc.querySelectorAll('a')].find((a) => a.textContent === 'Task 2');
+    expect(reply).toBeTruthy();
   });
 
   // A sub-workspace card was kept out only by its children, which arrive after the call — so it

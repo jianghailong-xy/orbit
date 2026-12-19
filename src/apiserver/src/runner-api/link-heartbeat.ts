@@ -305,6 +305,10 @@ export const HEARTBEAT_DELIVERIES = {
     pending: "an owner's stop of a bg_run job still in its session's running set: every full answer lists it (backgroundJobStopsFor)",
   },
   managedSleep: { how: 'FULL_ONLY', reads: 'a managed runner is admitted by RunnerAuthGuard and reconciles in full on every beat' },
+  cloudBrowserSignIns: {
+    how: 'FULL_ONLY',
+    reads: "the account's other runners' sign-ins with login_browser set, sent only to its managed runner, which is admitted by RunnerAuthGuard and reconciles in full on every beat",
+  },
   cursorKeyChecks: {
     how: 'IN_PROCESS',
     reads: 'cursorKeyCheckRelay.takeAnywhere, asked on every beat, here and of the process holding one (providers.service.ts#checkCursorKey also marks)',

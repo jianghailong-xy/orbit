@@ -24,6 +24,7 @@ import {
   ArrowUpOutlined,
   CheckCircleFilled,
   CheckCircleOutlined,
+  CaretRightFilled,
   CheckOutlined,
   ClockCircleOutlined,
   CloseCircleFilled,
@@ -74,12 +75,15 @@ import { useReportChatOnScreen } from './BootGate';
 import {
   applyReferencePick,
   chipDeletionRange,
+  chipText,
   materializeReferences,
   referenceToken,
-  sigilOf,
+  replacePastedUrl,
   type ReferenceMap,
 } from '../lib/composerRefs';
 import { publicId, targetForPageURL } from '../lib/orbitLink';
+import { machinePlacementStory, waitedDescription, waitedTitle, type SkippedMachine } from '../lib/machinePlacement';
+import { MovedMachineLine, OtherMachines } from './MachinePlacementNotes';
 import {
   ContextActions,
   CoordinatorHandedOverBanner,
@@ -121,6 +125,7 @@ import { plainPreview } from '../lib/plainPreview';
 import { navigateWithPaneSlide, showsConversation } from '../lib/paneTransition';
 import { conversationProjectPage, setConversationProjectPage, useConversationProjectPage } from '../lib/conversationProjectPage';
 import { useOpenMobileNav } from './AppShell';
+import { createPortal } from 'react-dom';
 import {
   type ComponentProps,
   type CSSProperties,
@@ -128,6 +133,7 @@ import {
   type DragEvent as ReactDragEvent,
   Fragment,
   type MouseEvent as ReactMouseEvent,
+  type PointerEvent as ReactPointerEvent,
   type ReactElement,
   type ReactNode,
   type RefObject,
@@ -207,13 +213,15 @@ import {
 import { SEARCH_HINT, openSessionSearch, setSessionSearchScope } from './SessionSearch';
 import { SessionMoveModal, useSessionFolderFiling, type MoveDialogSession } from './SessionMoveModal';
 import {
-  SESSION_DRAG_TYPE,
+  SESSION_DRAG_THRESHOLD,
+  dispatchWorkspaceDrop,
   dragCarriesFiles,
-  dragCarriesSession,
   dragEdgeScrollStep,
   folderDropVerdict,
   sessionRowDraggable,
   setActiveSessionDrag,
+  setHoveredWorkspaceDrop,
+  workspaceDropTakes,
   type DraggedSession,
 } from '../lib/sessionDrag';
 import {
@@ -230,6 +238,7 @@ import {
   type SessionFolderRow,
 } from '../lib/sessionFolders';
 import { rememberListFolder } from '../lib/workspaceListFolder';
+import { folderPreview, readOpenFolders, writeOpenFolders } from '../lib/sessionFolderPreview';
 import {
   SESSION_PROJECT_COPY,
   PROJECT_ROW_FULL_SWIPE,
@@ -274,6 +283,7 @@ import {
   modelOptionsFor,
   type ModelOption,
   newSessionEffortFor,
+  noModelsKey,
   newSessionModelFor,
   normalizeEffortFor,
   providerIdentityResolved,
@@ -349,10 +359,13 @@ import {
   engineChoices,
   engineTitleFor,
   keyName,
+  keySettingsHref,
+  NO_MODELS_CONFIGURED,
   providerNameOn,
   type ChoiceSources,
   type ProviderChoice,
 } from '../lib/sessionProviderChoices';
+import { clearKeyFixHandoff, readKeyFixHandoff, type KeyFixHandoff } from '../lib/keyFixPrompt';
 import { BackgroundShellsTray } from './BackgroundShellsTray';
 import { SessionCreatedTasksStrip } from './SessionCreatedTasksStrip';
 import { SessionAgentsStrip } from './SessionAgentsStrip';
@@ -608,8 +621,8 @@ import { useConfirm } from './ui/ConfirmDialog';
 import { Image } from './ui/Image';
 import { Menu, type MenuItem } from './ui/Menu';
 import {
+  DRAG_CARD_OFFSET,
   SessionListRow,
-  setTitleDragImage,
   useRowKeyFocus,
   type SessionRowController,
   type SessionRowPress,
@@ -826,7 +839,6 @@ import {
   capacityHeldWaited,
   heldByFullRunner,
   isCapacityHeld,
-  RUNNER_FULL_TITLE,
   RUN_NOW,
   RUN_NOW_FAILED,
   runNowNote,
@@ -836,8 +848,13 @@ import {
   type RunningOverLimit,
   type SlotMeter,
   slotWaitGate,
+  WAITING_CHIP_SLOT_NOTE,
+  WAITING_CHIP_TITLE,
+  waitingChipHint,
+  waitingChipLines,
   waitingChipText,
-  waitingMarkHint,
+  waitingTotal,
+  type WaitingTally,
 } from '../lib/queuedCapacity';
 import { type QueuedTurn, type RunEvent, useSessionStream } from '../lib/useSessionStream';
 import { SessionConversation } from './SessionConversation';
@@ -1679,6 +1696,7 @@ export const sessionLine = (
   watching?: SessionWatching | null,
   recaps = true,
   machine?: string | null,
+  managedOfflineLabel?: string | null,
 ): SessionLine => {
   // `sessionReadingState`, not the run's own status: a refused SOURCE is over (SR34) and its row
   // wears what a dead run wears, rather than the Starting line the wait would otherwise draw.
@@ -1742,7 +1760,7 @@ export const sessionLine = (
     // workspace-disk-low-mark, S2). So does a paused account: only the owner can switch or resume it.
     const owners =
       !held && (isRunnerUpdating(s) || s.queuedReason === 'disk_below_floor' || sessionHoldReasonOf(s) === 'ACCOUNT_PAUSED');
-    return { text: held ?? holdWord(s) ?? queuedLabel(s), tone: owners ? 'warning' : 'queued' };
+    return { text: held ?? holdWord(s) ?? queuedLabel(s, managedOfflineLabel), tone: owners ? 'warning' : 'queued' };
   }
   // Parked (AWAITING_INPUT) but still doing background work — a sub-workspace and/or background
   // shells that outlive the turn — so it doesn't read as idle. A spawned sub-workspace parks the
@@ -1777,7 +1795,7 @@ export const sessionLine = (
   if (parked) return { text: `${parked.text}…`, tone: 'background' };
   // Nothing to preview at all (a run that died before even its user turn was recorded, or an older
   // row from before the server kept the pending message): say what happened rather than nothing.
-  return { text: statusLabel(s), tone: 'preview' };
+  return { text: statusLabel(s, undefined, machine, managedOfflineLabel), tone: 'preview' };
 };
 
 // Whether a conversation is at rest for its Recap card (SessionRecapCard): nothing it is doing or
@@ -2158,6 +2176,7 @@ const SessionEntryRow = memo(function SessionEntryRow({
   dropTargets,
   recaps,
   machine,
+  managedOfflineLabel,
   hoverTipOpen,
   picked,
   rows,
@@ -2182,6 +2201,8 @@ const SessionEntryRow = memo(function SessionEntryRow({
   dropTargets: boolean;
   recaps: boolean;
   machine: string | null;
+  /** The account's managed runner state label when it is not up (e.g. Waking up…), in place of Runner offline. */
+  managedOfflineLabel?: string | null;
   hoverTipOpen: boolean | undefined;
   /** How many rows are picked when this is one of them, else 0. */
   picked: number;
@@ -2209,7 +2230,7 @@ const SessionEntryRow = memo(function SessionEntryRow({
   // merged row for both status surfaces so the banner and its list warning point at
   // the same canonical obligation during that refresh gap.
   const watching: SessionWatching | null = watchingWord != null ? { word: watchingWord, line: watchingLine ?? '' } : null;
-  const ownLine = sessionLine(actionSession, openable, watching, recaps, machine);
+  const ownLine = sessionLine(actionSession, openable, watching, recaps, machine, managedOfflineLabel);
   // A task session fixing its own failed landing says so on the project's page (web a ③).
   const line = fixing
     ? { ...ownLine, text: LANDING_FIX_COPY.SESSION_ROW_LINE, tone: 'preview' as const, hint: LANDING_FIX_COPY.SESSION_ROW_LINE }
@@ -2320,7 +2341,7 @@ const SessionEntryRow = memo(function SessionEntryRow({
       }}
     >
       <span className="session-icon">
-        <StatusIcon session={actionSession} watching={watching?.word} machine={machine} />
+        <StatusIcon session={actionSession} watching={watching?.word} machine={machine} managedOfflineLabel={managedOfflineLabel} />
       </span>
       <div className="session-main">
         {renaming ? (
@@ -2560,7 +2581,12 @@ function sectionItems(sections: readonly ListSection[], page: boolean): ColumnIt
 //
 // `machine`, where the caller knows it, is the runner the session runs on: a session held for the
 // Claude region reads 'Anthropic unavailable on {machine}' in place of its queue word.
-export function statusLabel(session: any, watching?: string | null, machine?: string | null): string {
+export function statusLabel(
+  session: any,
+  watching?: string | null,
+  machine?: string | null,
+  managedOfflineLabel?: string | null,
+): string {
   // The state word is `phase` alone wherever the server sends the facts (lib/sessionDisplay); the marks beside it
   // are drawn by the caller. What follows is the reading for an older control plane, unchanged.
   const shown = sessionDisplayState(session);
@@ -2592,7 +2618,7 @@ export function statusLabel(session: any, watching?: string | null, machine?: st
   }
   if (state === 'INTERRUPTED') return 'Interrupted';
   if (state === 'ENDED') return 'Ended';
-  return claudeRegionHeldWords(session, machine) ?? holdWord(session) ?? queuedLabel(session); // PENDING
+  return claudeRegionHeldWords(session, machine) ?? holdWord(session) ?? queuedLabel(session, managedOfflineLabel); // PENDING
 }
 
 // What a failed session's glyph says — StatusIcon's FAILED tooltips, word for word: the error
@@ -2647,6 +2673,74 @@ export function statusGlyphMotion(session: any, watching?: string | null): 'spin
 export const sessionNeedsYou = (session: any): boolean =>
   (session.pendingApprovals ?? 0) > 0 && session.waitingKind !== 'START_REQUEST';
 
+/**
+ * An open folder's rows under its row (board docs/mocks/session-folder-expand/03-web): the first page of the folder
+ * page's own read, so opening the page after draws at once. Each row is the list's own (`entries`, `renderEntry`:
+ * the same entries and the same row a session or a project draws outside a folder), then Show all when the
+ * folder holds more. A refresh that fails keeps the rows it had.
+ */
+function FolderPreviewRows({ folderId, label, total, runnerId, workspaceId, view, selectedId, poll, entries, renderEntry, onShown, onShowAll }: {
+  folderId: string;
+  label: string;
+  total: number;
+  runnerId: string | null;
+  workspaceId: string | null;
+  view: 'open' | 'completed' | 'all';
+  selectedId: string | null;
+  poll: (query: { queryHash: string }) => number;
+  entries: (pages: readonly SessionListingPage[]) => Array<SessionProjectEntry<SessionListItem>>;
+  renderEntry: (entry: SessionProjectEntry<SessionListItem>) => ReactNode;
+  /** The rows drawn, as the sessions ↑ / ↓ step onto (a project's by its coordinator); null once none are. */
+  onShown: (folderId: string, sessions: SessionListItem[] | null) => void;
+  onShowAll: () => void;
+}) {
+  const q = useInfiniteQuery({
+    ...sessionListingQuery({ runnerId, workspaceId, view, folderId }),
+    refetchInterval: poll,
+  });
+  const rows = q.data ? entries(q.data.pages) : [];
+  const shown = folderPreview(rows, (e) => (e.kind === 'project' ? e.needsYou : sessionNeedsYou(e)), selectedId);
+  const steps = shown.flatMap((e): SessionListItem[] => e.kind === 'project' ? e.coordinator ? [e.coordinator] : [] : [e]);
+  const stepIds = steps.map((step) => step.id).join(' ');
+  useEffect(() => {
+    onShown(folderId, steps);
+    return () => onShown(folderId, null);
+    // eslint-disable-next-line react-hooks/exhaustive-deps -- the rows are told again when their ids change
+  }, [folderId, stepIds]);
+  if (!q.data) {
+    return (
+      <div className="session-folder-preview" role="group" aria-label={label} aria-busy={q.isPending}>
+        {q.isPending
+          ? [0, 1].map((i) => <div key={i} className="session-folder-note"><span className="session-folder-skeleton" /></div>)
+          : (
+            <div className="session-folder-note failed">
+              Couldn’t load sessions.
+              <button type="button" className="session-folder-retry" onClick={() => void q.refetch()}>Try again</button>
+            </div>
+          )}
+      </div>
+    );
+  }
+  const count = Math.max(total, rows.length);
+  return (
+    <div className="session-folder-preview" role="group" aria-label={label}>
+      {shown.length ? shown.map(renderEntry) : <div className="session-folder-note">No sessions</div>}
+      {q.isError && (
+        <div className="session-folder-note failed">
+          Couldn’t refresh.
+          <button type="button" className="session-folder-retry" onClick={() => void q.refetch()}>Try again</button>
+        </div>
+      )}
+      {(count > shown.length || q.hasNextPage) && (
+        <button type="button" className="session-folder-show-all" onClick={onShowAll}>
+          Show all {count}
+          <RightOutlined aria-hidden />
+        </button>
+      )}
+    </div>
+  );
+}
+
 // The spinner turns, and so does its box: its tip is placed once, as the replaced tip was, instead of bobbing with it.
 function RunningStatusIcon() {
   return (
@@ -2666,7 +2760,17 @@ function RunningStatusIcon() {
 //
 // `watching` is the word for the live watches that will resume this session (`statusLabel`'s), and
 // absent wherever a caller holds no watches.
-export function StatusIcon({ session, watching, machine }: { session: any; watching?: string | null; machine?: string | null }) {
+export function StatusIcon({
+  session,
+  watching,
+  machine,
+  managedOfflineLabel,
+}: {
+  session: any;
+  watching?: string | null;
+  machine?: string | null;
+  managedOfflineLabel?: string | null;
+}) {
   // With the facts, one of three icons from `phase` (lib/sessionDisplay); the marks are drawn after the row's line.
   const shown = sessionDisplayState(session);
   if (shown) return <SessionStateGlyph state={shown} />;
@@ -2786,7 +2890,7 @@ export function StatusIcon({ session, watching, machine }: { session: any; watch
     );
   // PENDING — waiting for an active turn slot, or held for the Claude region, as the row says.
   return (
-    <Tooltip content={claudeRegionHeldWords(session, machine) ?? holdWord(session) ?? queuedTitle(session)}>
+    <Tooltip content={claudeRegionHeldWords(session, machine) ?? holdWord(session) ?? queuedTitle(session, managedOfflineLabel)}>
       <ClockCircleOutlined style={{ color: 'var(--scrollbar-hover)', fontSize }} />
     </Tooltip>
   );
@@ -2971,11 +3075,13 @@ export function RunnerUpdatingTag({
  * `Queued · runner full`, drawn as RunnerUpdatingTag draws its tag (and in its classes), the popover
  * counting how the slots are taken and offering Run now where the server supports it.
  */
-export function CapacityHeldTag({ gate, machine, runnerActive, runnerLimit, onRunNow, pending }: {
+export function CapacityHeldTag({ gate, machine, runnerActive, runnerLimit, otherMachines, onRunNow, pending }: {
   gate: CapacityGate;
   machine?: string | null;
   runnerActive?: number;
   runnerLimit?: number;
+  /** A new session's record of why no other machine in its workspace could take it. */
+  otherMachines?: SkippedMachine[];
   onRunNow?: () => void;
   pending?: boolean;
 }) {
@@ -3014,6 +3120,7 @@ export function CapacityHeldTag({ gate, machine, runnerActive, runnerLimit, onRu
             {pop.when}
             {waited && ` ${waited}.`}
           </p>
+          {otherMachines && <OtherMachines others={otherMachines} />}
           {note && (
             <div className="queued-run-now-action">
               <p className="queued-run-now-note">{note}</p>
@@ -3046,40 +3153,45 @@ function CapacityMeter({ meter }: { meter: SlotMeter }) {
 }
 
 /**
- * The list header's chip while a full runner holds this workspace's sessions (board queue-on-folder-and-workspace ②):
- * `2 waiting`, opening the slot count the runner-full popover draws. Run now stays on each held message, the
- * one it starts; the header names the cause.
+ * The list header's chip: `3 waiting`, every session here drawn with the waiting clock — queued for any reason, or
+ * parked while its sandbox waits for room. It opens a line a reason, and, while a full runner holds some of them,
+ * the slot count the runner-full popover draws (board queue-on-folder-and-workspace ②). Run now stays on each held
+ * message, the one it starts.
  */
-export function WaitingChip({ count, gate, machine }: { count: number; gate: CapacityGate | null; machine?: string | null }) {
+export function WaitingChip({ tally, gate, machine }: { tally: WaitingTally; gate: CapacityGate | null; machine?: string | null }) {
   const [open, setOpen] = useState(false);
+  const count = waitingTotal(tally);
   if (count <= 0) return null;
-  const pop = capacityHeldPop(gate ?? { queuedReason: 'runner_at_capacity' }, machine);
+  const pop = tally.capacityHeld > 0 ? capacityHeldPop(gate ?? { queuedReason: 'runner_at_capacity' }, machine) : null;
   return (
     <Popover
       open={open}
       onOpenChange={setOpen}
-      title={RUNNER_FULL_TITLE}
+      title={WAITING_CHIP_TITLE}
       side="bottom"
       align="start"
       trigger={
-        <button type="button" className="session-waiting-chip" aria-label={waitingMarkHint(count, machine)}>
+        <button type="button" className="session-waiting-chip" aria-label={waitingChipHint(tally)}>
           <ClockCircleOutlined aria-hidden="true" />
           {waitingChipText(count)}
         </button>
       }
     >
       <div className="runner-updating-pop">
-        <p className="capacity-held-headline">{pop.headline}</p>
-        {pop.meter && <CapacityMeter meter={pop.meter} />}
-        {pop.legend.length > 0 && (
-          <p className="capacity-held-legend">
-            <span><i className="is-turn" />{pop.legend[0]}</span>
-            <span><i className="is-job" />{pop.legend[1]}</span>
-          </p>
+        {waitingChipLines(tally).map((line) => <p key={line} className="waiting-chip-line">{line}</p>)}
+        {pop && (
+          <div className="waiting-chip-runner">
+            <p className="capacity-held-headline">{pop.headline}</p>
+            {pop.meter && <CapacityMeter meter={pop.meter} />}
+            {pop.legend.length > 0 && (
+              <p className="capacity-held-legend">
+                <span><i className="is-turn" />{pop.legend[0]}</span>
+                <span><i className="is-job" />{pop.legend[1]}</span>
+              </p>
+            )}
+            <p className="capacity-held-when">{WAITING_CHIP_SLOT_NOTE}</p>
+          </div>
         )}
-        <p className="capacity-held-when">
-          {count === 1 ? '1 session here is waiting.' : `${count} sessions here are waiting.`} Each starts as soon as a slot frees up.
-        </p>
       </div>
     </Popover>
   );
@@ -4160,6 +4272,24 @@ export function WorkspaceView({
   // they can never drift apart; it's also the exact key the BootGate splash pre-warms.
   const workspaceAcrossMachines = workspacesQ.data?.some(w => w.id === scopeWorkspaceId && w.source === 'GITHUB');
   const listRunnerId = workspaceAcrossMachines ? null : runner.id;
+  // The folders opened in place on this workspace's list (board session-folder-expand 02), kept on this device.
+  const [openFolders, setOpenFolders] = useState<{ workspaceId: string | null; ids: Set<string> }>(() => ({
+    workspaceId: scopeWorkspaceId, ids: scopeWorkspaceId ? readOpenFolders(scopeWorkspaceId) : new Set(),
+  }));
+  if (openFolders.workspaceId !== scopeWorkspaceId) {
+    setOpenFolders({ workspaceId: scopeWorkspaceId, ids: scopeWorkspaceId ? readOpenFolders(scopeWorkspaceId) : new Set() });
+  }
+  const setFolderOpen = (folderId: string, open: boolean): void => {
+    if (!scopeWorkspaceId || openFolders.ids.has(folderId) === open) return;
+    const ids = new Set(openFolders.ids);
+    if (open) ids.add(folderId);
+    else ids.delete(folderId);
+    writeOpenFolders(scopeWorkspaceId, ids);
+    setOpenFolders({ workspaceId: scopeWorkspaceId, ids });
+    // Closed from its pinned header, deep in its rows: the list scrolls back so the folder's row stays in view.
+    if (!open) requestAnimationFrame(() => [...(listRef.current?.querySelectorAll<HTMLElement>('.session-folder-row') ?? [])]
+      .find((el) => el.dataset.folderId === folderId)?.scrollIntoView({ block: 'nearest' }));
+  };
   const sessionsOpts = sessionsQuery({
     runnerId: listRunnerId,
     workspaceId: scopeWorkspaceId,
@@ -4613,6 +4743,9 @@ export function WorkspaceView({
   const runnerTakesWork = !!runner.online || !!managed?.display.acceptsWork || autoCanQueue;
   // The managed runner's shared state, for the column head's dot and the composer's asleep line.
   const managedHeadRow = managedRowOf(managed, runner.id);
+  // While the account's managed runner is not up (Waking up…, Preparing, Asleep, …), queued sessions
+  // read its shared state in place of "Runner offline".
+  const managedOfflineLabel = managedHeadRow && managedHeadRow.kind !== 'available' ? managedHeadRow.label : null;
   const managedResumes = !!managed?.display.acceptsWork && selectedResumeBlockedReason === 'RUNNER_OFFLINE';
   const resumable = selectedSession
     ? sessionCapabilityOf(selectedSession, 'canResume', legacyResumable) || managedResumes
@@ -4834,16 +4967,21 @@ export function WorkspaceView({
   // not the open conversation's fresher detail, so a frame of any of them leaves it as it is; what a
   // row says about them is the row's own to work out when it is drawn (SessionEntryRow), and the
   // folder and project rows' live readings are `liveListing`'s below.
-  // The list header's chip (board queue-on-folder-and-workspace): how many of this workspace's sessions a full runner
-  // holds, counted by the server as the sidebar's row counts them, and a held row's gate for the popover's slot count.
+  // The list header's chip (board queue-on-folder-and-workspace): every session of this workspace drawn with the
+  // waiting clock, counted by the server, and a held row's gate for the popover's slot count.
   const waitingCountsQ = useQuery(workspaceSessionCountsQuery());
-  const waitingHere = runner.online === false || !resolvedWorkspaceId ? 0
-    : (waitingCountsQ.data ?? []).find((c) => routeId(c.workspaceId) === routeId(resolvedWorkspaceId))?.capacityHeld ?? 0;
+  const waitingHere = useMemo((): WaitingTally => {
+    const counts = runner.online === false || !resolvedWorkspaceId ? undefined
+      : (waitingCountsQ.data ?? []).find((c) => routeId(c.workspaceId) === routeId(resolvedWorkspaceId));
+    const capacityHeld = counts?.capacityHeld ?? 0;
+    // A control plane from before `queued` counted only the full runner's.
+    return { capacityHeld, queued: counts?.queued ?? capacityHeld, sandboxQueued: counts?.sandboxQueued ?? 0 };
+  }, [runner.online, resolvedWorkspaceId, waitingCountsQ.data]);
   const waitingGate = useMemo(
     () => (visibleSessions.find((s) => heldByFullRunner(s as CapacityGate)) as CapacityGate | undefined) ?? null,
     [visibleSessions],
   );
-  const waitingChip = <WaitingChip count={waitingHere} gate={waitingGate} machine={runnerShownName} />;
+  const waitingChip = <WaitingChip tally={waitingHere} gate={waitingGate} machine={runnerShownName} />;
   const listingOptions = useMemo(() => ({
     view: effectiveView,
     byTag: listByTag,
@@ -4874,15 +5012,15 @@ export function WorkspaceView({
             view: listingView,
             folderId: listingFolderId,
             motion: (s) => statusGlyphMotion(s),
-            line: (s) => sessionLine(s, effectiveView !== 'trash', null, recapsEnabled, runnerShownName),
+            line: (s) => sessionLine(s, effectiveView !== 'trash', null, recapsEnabled, runnerShownName, managedOfflineLabel),
           })
       : sessionProjectListing(visibleSessions, workspaceFolders, projectsQ.data ?? [], {
       ...listingOptions,
       motion: (s) => statusGlyphMotion(s),
-      line: (s) => sessionLine(s, effectiveView !== 'trash', null, recapsEnabled, runnerShownName),
+      line: (s) => sessionLine(s, effectiveView !== 'trash', null, recapsEnabled, runnerShownName, managedOfflineLabel),
     }),
     [openFolder, listByTag, listingPages, listingView, listingFolderId, visibleSessions, workspaceFolders, projectsQ.data,
-      listingOptions, effectiveView, recapsEnabled, runnerShownName],
+      listingOptions, effectiveView, recapsEnabled, runnerShownName, managedOfflineLabel],
   );
   // The folder rows and project rows as they read now. A folder row's dots and a project row's line
   // speak for the sessions in them, watches, clone frames and the open conversation's detail included,
@@ -4901,7 +5039,7 @@ export function WorkspaceView({
     const liveReadings = {
       motion: (s: SessionListItem) => statusGlyphMotion(s, sessionWatching(watchingBySession, s.id)?.word),
       line: (s: SessionListItem) => sessionLine(listedSelection?.id === s.id ? listedSelection : s,
-        effectiveView !== 'trash', sessionWatching(watchingBySession, s.id), recapsEnabled, runnerShownName),
+        effectiveView !== 'trash', sessionWatching(watchingBySession, s.id), recapsEnabled, runnerShownName, managedOfflineLabel),
     };
     // Read a page at a time, a folder row reads the server's tallies, and a project row the members the list
     // knows of (lib/sessionListing).
@@ -4926,7 +5064,7 @@ export function WorkspaceView({
     liveRows.current = { folders: new Map(folders.map((row) => [row.folder.id, row])), projects };
     return { folders, projects };
   }, [openFolder, listByTag, listingPages, listingView, listingFolderId, filedSessions, workspaceFolders, projectsQ.data,
-    listingOptions, watchingBySession, listedSelection, effectiveView, recapsEnabled, runnerShownName, cloneHeardVersion]);
+    listingOptions, watchingBySession, listedSelection, effectiveView, recapsEnabled, runnerShownName, managedOfflineLabel, cloneHeardVersion]);
   // A project's entry is in the list only where its coordinator runs (owner 2026-11-07), so it stands
   // for the coordinator; one with no coordinator is passed over, as a folder row is.
   const listedSessions = useMemo(
@@ -4948,6 +5086,12 @@ export function WorkspaceView({
     if (selectedRole && selectedRole !== 'COORDINATOR' && selectedRole !== 'LANDING' && headerCoordinator == null && !headerCoordinatorRead) return;
     placedSessionId.current = selectedId;
     if (listProjectId || listedSessions.some((s) => s.id === selectedId)) return;
+    // Its folder is open in place on this list and has it read: the folder's rows show it (folderPreview keeps the
+    // open one). One the folder's read doesn't hold yet is placed on the folder's page, as before.
+    const openHere = selectedSession.folderId && openFolders.ids.has(selectedSession.folderId) ? selectedSession.folderId : null;
+    if (!folderParam && openHere && listingRows(qc.getQueryData(sessionListingQuery({
+      runnerId: listRunnerId, workspaceId: scopeWorkspaceId, view: listingView, folderId: openHere,
+    }).queryKey)).some((s) => s.id === selectedId)) return;
     const memberOf = selectedSession.projectMembership?.projectId;
     if (memberOf && folderListing.entries.some((entry) => entry.kind === 'project' && entry.projectId === memberOf)) return;
     // The project's row stands for its coordinator, so a member opened from elsewhere (a link, a notification, a
@@ -4958,7 +5102,7 @@ export function WorkspaceView({
     if (place !== folderParam) setConversationPage(place);
   }, [selectedId, selectedSession, scopeWorkspaceId, resolvedWorkspaceId, sessionsQ.isSuccess,
     sessionsQ.isPlaceholderData, foldersQ.isSuccess, listProjectId, listedSessions, folderListing, folderParam,
-    selectedRole, headerCoordinator, headerCoordinatorRead]);
+    selectedRole, headerCoordinator, headerCoordinatorRead, openFolders, qc, listRunnerId, listingView]);
   // The list's page on a list's own address (a workspace's list, its New session), so a reload keeps it.
   const folderSearch = openFolder ? `?folder=${encodeId(openFolder.id)}` : '';
   // The project's page on a list's own address (a phone's list): beside a conversation the console
@@ -5225,6 +5369,8 @@ export function WorkspaceView({
   // server sort — Completed arrives ordered by completion time but buckets by last activity,
   // and tag grouping regroups outright — so anything that moves the cursor by a row (Up/Down,
   // "open the next one after completing") has to walk this, not the pre-section list.
+  // Each open folder's rows as drawn under it (FolderPreviewRows tells them), for ↑ / ↓.
+  const folderSteps = useRef(new Map<string, SessionListItem[]>());
   const orderedSessions = useMemo(() => sections.flatMap((s) => s.sessions.flatMap((entry) =>
     entry.kind === 'project' ? entry.coordinator ? [entry.coordinator] : [] : [entry],
   )), [sections]);
@@ -5275,6 +5421,9 @@ export function WorkspaceView({
   }, [coordinatorIntentProjectId, navigate]);
   const coordinatorIntentTitle = coordinatorIntentProject.data?.title ?? null;
   const prefilledCoordinatorFor = useRef<string | null>(null);
+  // A Fix with an agent message waiting while the New Session already holds a draft (docs/mocks/
+  // provider-connect-fix-with-agent ④): offered above the composer rather than put over what was typed.
+  const [pendingKeyFix, setPendingKeyFix] = useState<KeyFixHandoff | null>(null);
 
   // Remember the open session as this workspace's last-viewed one, so returning to the workspace
   // (a workspace-switch away and back, or clicking it in the sidebar) restores it below.
@@ -5385,29 +5534,87 @@ export function WorkspaceView({
   // below. Returns false (a no-op) at the list ends, on an empty list, or on the trash
   // view with nothing open. With nothing selected, Down enters from the top, Up from
   // the bottom.
-  const stepSession = useCallback(
-    (dir: 1 | -1): boolean => {
-      const from = stepFrom.current;
-      if (!from && view === 'trash') return false;
-      if (orderedSessions.length === 0) return false;
-      const cur = orderedSessions.findIndex((s) => s.id === from);
-      let next: number;
-      if (cur === -1) next = dir === 1 ? 0 : orderedSessions.length - 1;
-      else {
-        next = cur + dir;
-        if (next < 0 || next >= orderedSessions.length) return false; // stop at the ends
+  // ↑ / ↓ go line by line (owner 2026-12-17): each folder row is a line, then the rows of an open folder as
+  // drawn under it, then the list's sessions. On a folder row the step only moves keyboard focus there; on a
+  // session it opens it, as before.
+  const stepLines = (): Array<{ folder: string } | { session: SessionListItem; inFolder?: string }> => {
+    const lines: Array<{ folder: string } | { session: SessionListItem; inFolder?: string }> = [];
+    for (const item of listItemsNow.current) {
+      if (item.kind !== 'folder') continue;
+      const id = item.row.folder.id;
+      lines.push({ folder: id });
+      if (item.row.sessionCount > 0 && openFolders.ids.has(id)) {
+        for (const session of folderSteps.current.get(id) ?? []) lines.push({ session, inFolder: id });
       }
-      const target = orderedSessions[next];
-      // Wider than a phone, stepping onto a project row opens its column beside the coordinator, as
-      // the row's click does, even with none open (owner 2026-11-14).
-      const rowProjectId = isMobile ? undefined : listedCoordinatorProjects.get(target.id);
-      if (rowProjectId) carryProjectPage(rowProjectId);
-      stepFrom.current = target.id;
-      navigate(sessionItemPath(target));
+    }
+    for (const session of orderedSessions) lines.push({ session });
+    return lines;
+  };
+  const focusedFolderRow = (): string | null => {
+    const el = document.activeElement;
+    return el instanceof HTMLElement && el.classList.contains('session-folder-row') ? el.dataset.folderId ?? null : null;
+  };
+  // Keyboard focus onto a folder's row, scrolled to by its item first when the window hasn't drawn it.
+  const focusFolderRow = (folderId: string): void => {
+    const find = () => [...(listRef.current?.querySelectorAll<HTMLElement>('.session-folder-row') ?? [])]
+      .find((el) => el.dataset.folderId === folderId);
+    const found = find();
+    if (found) {
+      found.focus({ preventScroll: true });
+      found.scrollIntoView({ block: 'nearest' });
+      return;
+    }
+    const index = listItemsNow.current.findIndex((item) => item.kind === 'folder' && item.row.folder.id === folderId);
+    if (index < 0) return;
+    listWindowRef.current?.scrollToIndex(index);
+    requestAnimationFrame(() => find()?.focus({ preventScroll: true }));
+  };
+  const stepSession = (dir: 1 | -1): boolean => {
+    const from = stepFrom.current;
+    const onFolder = focusedFolderRow();
+    if (!from && !onFolder && view === 'trash') return false;
+    const lines = stepLines();
+    if (lines.length === 0) return false;
+    const cur = onFolder
+      ? lines.findIndex((line) => 'folder' in line && line.folder === onFolder)
+      : lines.findIndex((line) => 'session' in line && line.session.id === from);
+    let next: number;
+    if (cur === -1) next = dir === 1 ? 0 : lines.length - 1;
+    else {
+      next = cur + dir;
+      if (next < 0 || next >= lines.length) return false; // stop at the ends
+    }
+    const line = lines[next];
+    if ('folder' in line) {
+      focusFolderRow(line.folder);
       return true;
-    },
-    [orderedSessions, view, navigate, sessionItemPath, isMobile, listedCoordinatorProjects],
-  );
+    }
+    const target = line.session;
+    if (target.id === selectedId) {
+      // Back onto the open one from a folder's row: only the focus moves.
+      listRef.current?.querySelector<HTMLElement>('.session-row.active')?.focus({ preventScroll: true });
+      return true;
+    }
+    // Wider than a phone, stepping onto a project row opens its column beside the coordinator, as
+    // the row's click does, even with none open (owner 2026-11-14).
+    const rowProjectId = isMobile ? undefined : listedCoordinatorProjects.get(target.id);
+    if (rowProjectId) carryProjectPage(rowProjectId);
+    stepFrom.current = target.id;
+    navigate(sessionItemPath(target));
+    return true;
+  };
+  // ← on a row inside an open folder closes the folder and puts the focus on its row; on a folder's row, ← and →
+  // are the row's own (folderRowView).
+  const collapseFromRow = (): boolean => {
+    const from = stepFrom.current;
+    if (!from || focusedFolderRow()) return false;
+    const folderId = [...folderSteps.current].find(([id, sessions]) =>
+      openFolders.ids.has(id) && sessions.some((s) => s.id === from))?.[0];
+    if (!folderId) return false;
+    setFolderOpen(folderId, false);
+    focusFolderRow(folderId);
+    return true;
+  };
 
   // Up/Down arrows step through the session list (left column), switching the open
   // session like tabs. Skipped while typing in an input/textarea (so the composer and
@@ -5416,7 +5623,7 @@ export function WorkspaceView({
   const onArrowKey = useRef<(e: KeyboardEvent) => void>(() => {});
   useLayoutEffect(() => {
     onArrowKey.current = (e) => {
-      if (e.key !== 'ArrowDown' && e.key !== 'ArrowUp') return;
+      if (e.key !== 'ArrowDown' && e.key !== 'ArrowUp' && e.key !== 'ArrowLeft') return;
       if (menuOpenId || e.defaultPrevented) return;
       if (e.metaKey || e.ctrlKey || e.altKey || e.shiftKey) return;
       const el = document.activeElement;
@@ -5425,6 +5632,11 @@ export function WorkspaceView({
         (el.isContentEditable || el.tagName === 'INPUT' || el.tagName === 'TEXTAREA')
       )
         return;
+      if (e.key === 'ArrowLeft') {
+        // Only from the list, or with focus nowhere in particular: elsewhere ← is the page's own.
+        if ((el === document.body || (el instanceof Node && !!listRef.current?.contains(el))) && collapseFromRow()) e.preventDefault();
+        return;
+      }
       if (stepSession(e.key === 'ArrowDown' ? 1 : -1)) e.preventDefault();
     };
   });
@@ -5447,7 +5659,8 @@ export function WorkspaceView({
     const list = listRef.current;
     if (!list) return;
     const focused = document.activeElement;
-    const rowFocused = (focused instanceof HTMLElement && focused.classList.contains('session-row') && list.contains(focused))
+    const rowFocused = (focused instanceof HTMLElement && list.contains(focused) &&
+      (focused.classList.contains('session-row') || focused.classList.contains('session-folder-row')))
       || (focusOwed.current && focused === document.body);
     focusOwed.current = false;
     const reveal = (): boolean => {
@@ -5637,6 +5850,14 @@ export function WorkspaceView({
   // them.
   const shownEngine: AgentProvider = selected ? selectedEngine : pickedEngine;
   const shownProvider: string = selected ? (pendingResumeProvider ?? selectedPick.provider) : pickedProvider;
+  // A key with no model of its own (docs/mocks/provider-key-no-models): the composer names no model for
+  // it — not the engine's default, which the key's endpoint does not serve — says so under the
+  // composer, and sends nothing on it until one is added. DeepSeek Harness and Cursor CLI list their
+  // own catalogues whatever the key's list says.
+  const shownNoModelsKey =
+    shownEngine !== AgentProvider.DSH && shownEngine !== AgentProvider.CURSOR
+      ? noModelsKey(shownProvider, configuredProviders)
+      : undefined;
   const shownProviderCapabilitiesResolved = providerIdentityResolved(
     shownProvider,
     configuredProvidersLoaded,
@@ -5826,7 +6047,7 @@ export function WorkspaceView({
       ...draftEngines.filter((row) => row.slug !== pickedEngine),
     ].flatMap((row) =>
       row.providers
-        .filter((choice) => (choice.kind === 'key' || choice.kind === 'pool') && !choice.unavailable)
+        .filter((choice) => (choice.kind === 'key' || choice.kind === 'pool') && !choice.unavailable && !choice.noModels)
         .map((choice) => ({ engine: row.slug, provider: choice.slug })),
     );
     if (keyed[0]) pickDraft(keyed[0].engine, keyed[0].provider);
@@ -5986,6 +6207,11 @@ export function WorkspaceView({
   );
   const showQueuedNotice =
     selectedIsQueued && queuedNoticeVisible(selectedStartingSession, delayedQueuedNotice);
+  // When this workspace's managed runner is not up, ManagedRunnerNotice (or the asleep composer line)
+  // already explains why a `runner_offline` queued session waits — suppress the generic "Runner offline"
+  // banner so waking up and offline are never shown together.
+  const managedOfflineHold =
+    selectedStartingSession?.queuedReason === 'runner_offline' && !!managed && managed.display.kind !== 'available';
   // Held by its runner's update: the page and the message foot row explain it (board 2).
   const runnerUpdatingGate: QueuedGate | null =
     selectedIsQueued && isRunnerUpdating(selectedStartingSession)
@@ -5997,6 +6223,11 @@ export function WorkspaceView({
     selectedIsQueued && isCapacityHeld(selectedStartingSession)
       ? (selectedStartingSession as CapacityGate)
       : slotWaitGate(selectedStartingSession);
+  // A new session that waits on a full machine because no other could take it: which, and why the others could not
+  // (board workspace-overflow-reasons ②). Only before its first start; it never moves after that.
+  const placementStory = useMemo(() => machinePlacementStory(detailForSelected), [detailForSelected]);
+  const waitedStory = placementStory?.kind === 'waited' && capacityGate && !detailForSelected?.startedAt
+    ? placementStory : null;
   const selectedIsStarting = selected ? sessionIsStarting(selectedStartingSession) : false;
   // Starting or compacting — see waitingNoticeFor. Its `since` is the clock the notice counts from.
   const selectedWaiting = selected ? waitingNoticeFor(selectedStartingSession) : null;
@@ -6433,6 +6664,7 @@ export function WorkspaceView({
       machine={runnerShownName}
       runnerActive={activeSlots}
       runnerLimit={runner.maxConcurrent}
+      otherMachines={waitedStory?.others}
       onRunNow={selectedId && !selectedTrashed ? () => runNowMut.mutate(selectedId) : undefined}
       pending={runNowMut.isPending && runNowMut.variables === selectedId}
     />
@@ -6538,6 +6770,23 @@ export function WorkspaceView({
       ta.setSelectionRange(ta.value.length, ta.value.length);
     }, 0);
   }, [coordinatorIntentProjectId, coordinatorIntentTitle, draftKey]);
+
+  // Fix with an agent (docs/mocks/provider-connect-fix-with-agent ②④): the message the connect page left
+  // for this tab fills an empty New Session draft once, and is gone from storage when it does, so a reload
+  // does not put it back. Over a draft already typed it waits in a bar to be used or dismissed. Runs after
+  // the target switch above, for the same reason as the coordinator's prefill.
+  useEffect(() => {
+    if (draftKey !== 'new') return;
+    const handoff = readKeyFixHandoff();
+    if (!handoff) return;
+    if ((drafts.current.get('new') ?? '').trim()) {
+      setPendingKeyFix(handoff);
+      return;
+    }
+    clearKeyFixHandoff();
+    setText(handoff.text);
+    setTimeout(() => taRef.current?.focus(), 0);
+  }, [draftKey]);
 
   // What this view keeps beside the conversation belongs to the session it was kept for: reset it
   // when the selection changes, in the same commit as the stream's own reset (useSessionStream).
@@ -7481,11 +7730,26 @@ export function WorkspaceView({
     ],
   );
 
+  // A new session that started on a later machine because the first was full: one quiet line under its first
+  // message (board workspace-overflow-reasons ③). Only once that message is loaded.
+  const movedStory = placementStory?.kind === 'moved' ? placementStory : null;
+  const firstUserSeq = movedStory && !hasMoreOlder ? transcriptEvents.find((event) => event.type === 'user')?.seq : undefined;
+  const movedInserts = useMemo(
+    () => movedStory && firstUserSeq !== undefined && selectedSession?.createdAt
+      ? [{
+          anchor: firstUserSeq,
+          moment: selectedSession.createdAt,
+          key: `moved-machine:${selectedId}`,
+          element: <MovedMachineLine story={movedStory} machine={runnerShownName} />,
+        }]
+      : [],
+    [movedStory, firstUserSeq, selectedSession?.createdAt, selectedId, runnerShownName],
+  );
   // One array for the transcript, memoized: a fresh array on every render would rebuild the whole
   // conversation with it (`Transcript` memoizes on this prop).
   const transcriptInserts = useMemo(
-    () => [...decisionReceipts, ...questionRecords, ...ownerRequestCards, ...scheduleInserts, ...crossingCards.inserts, ...blockedPromotionCard, ...exceptionCards, ...permissionModeInserts],
-    [decisionReceipts, questionRecords, ownerRequestCards, scheduleInserts, crossingCards.inserts, blockedPromotionCard, exceptionCards, permissionModeInserts],
+    () => [...movedInserts, ...decisionReceipts, ...questionRecords, ...ownerRequestCards, ...scheduleInserts, ...crossingCards.inserts, ...blockedPromotionCard, ...exceptionCards, ...permissionModeInserts],
+    [movedInserts, decisionReceipts, questionRecords, ownerRequestCards, scheduleInserts, crossingCards.inserts, blockedPromotionCard, exceptionCards, permissionModeInserts],
   );
 
   // Follow `/sessions/<id>?item=<itemId>` only after the open-item insert has been rendered. The
@@ -9518,7 +9782,7 @@ export function WorkspaceView({
       maxConcurrent: runner.maxConcurrent,
       sessionTitle: selected?.title ?? (selectedMissing ? 'Session not found' : null),
       sessionStatus: selectedSession
-        ? statusLabel(selectedSession, selectedWatchingWord, runnerShownName)
+        ? statusLabel(selectedSession, selectedWatchingWord, runnerShownName, managedOfflineLabel)
         : selectedMissing
           ? 'not found'
           : null,
@@ -9757,6 +10021,8 @@ export function WorkspaceView({
     const c = text.trim();
     if (send.isPending) return;
     const commandName = slashCommandName(c);
+    // Enter reaches here without the Send button's canSend: a key with no model sends nothing either way.
+    if (shownNoModelsKey && !(commandName !== null && isLocalSlashCommand(commandName))) return;
     if (commandName !== null) {
       if (isLocalSlashCommand(commandName)) {
         showLocalStatus();
@@ -9970,6 +10236,7 @@ export function WorkspaceView({
       runnerTakesWork &&
       !(placement.machines.length > 1 && placement.refusal && !placement.override && !trialOffer) &&
       !(draftCantRun && !trialOffer) &&
+      !shownNoModelsKey &&
       !selectedTrashed &&
       !sameSessionSendBlocked &&
       !selectedMissing &&
@@ -10347,7 +10614,9 @@ export function WorkspaceView({
   // Runtime configuration can name a valid model that is not in the reported catalog yet. Keep
   // that effective default/selectable session value visible in the picker instead of rendering a
   // value the user cannot return to after trying another model.
-  const shownModelOptions = catalogModelOptions.some((option) => option.value === shownModelName)
+  const shownModelOptions = shownNoModelsKey
+    ? []
+    : catalogModelOptions.some((option) => option.value === shownModelName)
     ? catalogModelOptions
     : [
         {
@@ -10355,7 +10624,10 @@ export function WorkspaceView({
           label:
             !shownProviderCapabilitiesResolved && !selected
               ? 'Runtime default'
-              : shownEngine === AgentProvider.CLAUDE
+              : // No model named (Pi's own config with no catalogue reported): the engine picks its own.
+                !shownModelName
+                ? 'Default'
+                : shownEngine === AgentProvider.CLAUDE
                 ? claudeModelName(shownModelName)
                 : shownModelName,
         },
@@ -11312,134 +11584,294 @@ export function WorkspaceView({
   // ── Drag a row onto a folder (lib/sessionDrag): Move…'s first group, as a shortcut ──
   // Somewhere to drop: the workspace's folder rows, on a folder's page its head (No Folder), and
   // always the sidebar's other workspaces (Move… → Another Workspace, confirmed as there).
+  // Driven by window pointer events instead of native HTML5 drag-and-drop so Chrome on macOS
+  // never traps the mouse in a stuck OS dragging session, and releasing the mouse always settles
+  // the drag even if an expanded source folder scrolls or refreshes mid-drag.
   const dropTargetsShown = !listProjectId && !!scopeWorkspaceId;
   const { fileInFolder } = useSessionFolderFiling();
   // A picked row carries the rows picked with it that may be filed too (sessionRowDraggable's rule).
-  const [draggedSession, setDraggedSession] = useState<(DraggedSession & { with?: DraggedSession[] }) | null>(null);
+  const [draggedSession, setDraggedSession] = useState<(DraggedSession & { with?: DraggedSession[]; label: string; x: number; y: number }) | null>(null);
   // The target under the pointer that would take the drop: a folder's id, or null for No Folder.
   const [dropHover, setDropHover] = useState<string | null | undefined>(undefined);
   const knownFolderIds = useMemo(() => new Set(workspaceFolders.map((f) => f.id)), [workspaceFolders]);
-  const startSessionDrag = (e: ReactDragEvent, s: any): void => {
-    const workspaceId = s.workspaceId ?? s.workspace?.id ?? scopeWorkspaceId;
-    if (!workspaceId) return;
-    // Only the session's own type: no text, so neither the composer nor drop-to-upload takes it.
-    e.dataTransfer.setData(SESSION_DRAG_TYPE, s.id);
-    e.dataTransfer.effectAllowed = 'move';
-    setSwipeOpen(null);
-    setMenuOpenId(null);
-    const dragged = (row: any): DraggedSession => ({ id: row.id, title: row.title,
-      workspaceId: row.workspaceId ?? row.workspace?.id ?? workspaceId, folderId: row.folderId ?? null,
-      projectId: row.projectMembership?.projectId });
-    // Dragged from among the picked rows, the drag takes them all (Finder's and Gmail's way).
-    const group = pickedSet.has(s.id) && pickedIds.length > 1
-      ? pickedRows().filter((row) => sessionMovable(row) || !!row.projectMark).map(dragged)
-      : [];
-    if (group.length > 1) setTitleDragImage(e.dataTransfer, PICKED_COPY.sessions(group.length));
-    const drag = { ...dragged(s), ...(group.length > 1 ? { with: group } : {}) };
-    setDraggedSession(drag);
-    setActiveSessionDrag(drag);
+  const dragCardRef = useRef<HTMLDivElement | null>(null);
+  const dragPointer = useRef<{ x: number; y: number } | null>(null);
+  const dragCleanupRef = useRef<(() => void) | null>(null);
+  const dragCtxRef = useRef({
+    scopeWorkspaceId,
+    workspaceFolders,
+    knownFolderIds,
+    pickedSet,
+    pickedIds,
+    pickedRows,
+    fileInFolder,
+    clearPicked,
+    message,
+  });
+  dragCtxRef.current = {
+    scopeWorkspaceId,
+    workspaceFolders,
+    knownFolderIds,
+    pickedSet,
+    pickedIds,
+    pickedRows,
+    fileInFolder,
+    clearPicked,
+    message,
   };
-  const endSessionDrag = (): void => {
+  type SessionDropHit =
+    | { kind: 'folder'; folderId: string | null; files: DraggedSession[] }
+    | { kind: 'workspace'; workspaceId: string }
+    | null;
+  const resolveSessionDropHit = (
+    drag: DraggedSession & { with?: DraggedSession[] },
+    x: number,
+    y: number,
+    fallbackTarget: EventTarget | null,
+  ): SessionDropHit => {
+    const { scopeWorkspaceId: wsId, knownFolderIds: known } = dragCtxRef.current;
+    const hit = typeof document.elementFromPoint === 'function' ? document.elementFromPoint(x, y) : null;
+    const el = hit ?? (fallbackTarget instanceof Element ? fallbackTarget : null);
+    if (!el) return null;
+    const target = el.closest<HTMLElement>('.session-folder-row[data-folder-id], .session-folder-head, [data-workspace-drop-id]');
+    if (!target) return null;
+    if (target.dataset.workspaceDropId) {
+      const workspaceId = target.dataset.workspaceDropId;
+      return workspaceDropTakes(drag, workspaceId) ? { kind: 'workspace', workspaceId } : null;
+    }
+    if (!wsId) return null;
+    const folderId = target.classList.contains('session-folder-head') ? null : (target.dataset.folderId ?? null);
+    const files = (drag.with ?? [drag]).filter((d) =>
+      folderDropVerdict(d, { workspaceId: wsId, folderId }, known) === 'move');
+    return files.length > 0 ? { kind: 'folder', folderId, files } : null;
+  };
+  const endSessionDrag = useCallback((): void => {
+    dragCleanupRef.current?.();
+    dragCleanupRef.current = null;
+    dragPointer.current = null;
     setActiveSessionDrag(null);
     setDraggedSession(null);
     setDropHover(undefined);
-  };
-  // A folder row or a folder page's head, as a place to drop the dragged row: only one where it
-  // would move (not its own folder, not another workspace's), and only that one lights up.
-  const folderDropProps = (folder: SessionFolder | null) => {
-    const folderId = folder?.id ?? null;
-    // The rows a drop here would file: each of the dragged ones not already in it.
-    const moving = (): DraggedSession[] => !draggedSession || !scopeWorkspaceId ? []
-      : (draggedSession.with ?? [draggedSession]).filter((d) =>
-        folderDropVerdict(d, { workspaceId: scopeWorkspaceId, folderId }, knownFolderIds) === 'move');
-    const takes = (e: ReactDragEvent): boolean =>
-      dragCarriesSession(e.dataTransfer?.types) && moving().length > 0;
-    return {
-      onDragEnter: (e: ReactDragEvent) => {
-        if (!takes(e)) return;
-        e.preventDefault();
-        setDropHover(folderId);
-      },
-      onDragOver: (e: ReactDragEvent) => {
-        if (!takes(e)) return;
-        e.preventDefault();
-        e.dataTransfer.dropEffect = 'move';
-        if (dropHover !== folderId) setDropHover(folderId);
-      },
-      onDragLeave: (e: ReactDragEvent) => {
-        if (e.relatedTarget instanceof Node && e.currentTarget.contains(e.relatedTarget)) return;
-        setDropHover((hover) => (hover === folderId ? undefined : hover));
-      },
-      onDrop: (e: ReactDragEvent) => {
-        const dragged = draggedSession;
-        if (!dragged || !takes(e)) return;
-        const files = moving();
-        e.preventDefault();
-        endSessionDrag();
-        if (files.length === 1) {
-          const origin = workspaceFolders.find((f) => f.id === files[0].folderId) ?? null;
-          void fileInFolder(files[0], folder, origin);
-          return;
-        }
-        clearPicked();
-        void Promise.all(files.map((d) => fileInFolder(d, folder, null, true))).then((done) => {
-          const n = done.filter(Boolean).length;
-          if (n) message.success(PICKED_COPY.filed(n, folder?.name ?? null));
-        });
-      },
+    document.body.classList.remove('dragging-session-global');
+  }, []);
+  useEffect(() => () => { endSessionDrag(); }, [endSessionDrag]);
+  const pointerDownSessionDrag = (e: ReactPointerEvent, s: any, title: string): void => {
+    if (e.pointerType === 'touch' || e.button !== 0 || e.shiftKey || e.metaKey || e.ctrlKey || e.altKey) return;
+    if (e.target instanceof Element && e.target.closest('button, input, textarea, a, .session-right')) return;
+    const { scopeWorkspaceId: wsId } = dragCtxRef.current;
+    const workspaceId = s.workspaceId ?? s.workspace?.id ?? wsId;
+    if (!workspaceId) return;
+
+    dragCleanupRef.current?.();
+    dragCleanupRef.current = null;
+
+    const pointerId = e.pointerId;
+    const startX = e.clientX;
+    const startY = e.clientY;
+    let active: (DraggedSession & { with?: DraggedSession[]; label: string; x: number; y: number }) | null = null;
+
+    const applyHit = (hit: SessionDropHit): void => {
+      const nextFolder = hit?.kind === 'folder' ? hit.folderId : undefined;
+      setDropHover((prev) => (prev === nextFolder ? prev : nextFolder));
+      setHoveredWorkspaceDrop(hit?.kind === 'workspace' ? hit.workspaceId : null);
     };
+
+    const suppressNextClick = (): void => {
+      const stop = (ev: MouseEvent): void => {
+        ev.preventDefault();
+        ev.stopPropagation();
+      };
+      window.addEventListener('click', stop, true);
+      window.setTimeout(() => window.removeEventListener('click', stop, true), 0);
+    };
+
+    const cleanup = (): void => {
+      window.removeEventListener('pointermove', onMove, true);
+      window.removeEventListener('pointerup', onUp, true);
+      window.removeEventListener('pointercancel', onCancel, true);
+      window.removeEventListener('keydown', onKeyDown, true);
+      window.removeEventListener('blur', onCancel);
+    };
+
+    const finish = (dropEvent: PointerEvent | null): void => {
+      const drag = active;
+      active = null;
+      dragCleanupRef.current = null;
+      cleanup();
+      dragPointer.current = null;
+      setActiveSessionDrag(null);
+      setDraggedSession(null);
+      setDropHover(undefined);
+      document.body.classList.remove('dragging-session-global');
+      if (!drag) return;
+      suppressNextClick();
+      if (!dropEvent) return;
+      const hit = resolveSessionDropHit(drag, dropEvent.clientX, dropEvent.clientY, dropEvent.target);
+      if (!hit) return;
+      if (hit.kind === 'workspace') {
+        dispatchWorkspaceDrop(hit.workspaceId, drag);
+        return;
+      }
+      const { workspaceFolders: folders, fileInFolder: file, clearPicked: clear, message: toast } = dragCtxRef.current;
+      const folder = hit.folderId ? (folders.find((f) => f.id === hit.folderId) ?? null) : null;
+      if (hit.folderId && !folder) return;
+      if (hit.files.length === 1) {
+        const origin = folders.find((f) => f.id === hit.files[0].folderId) ?? null;
+        void file(hit.files[0], folder, origin);
+        return;
+      }
+      clear();
+      void Promise.all(hit.files.map((d) => file(d, folder, null, true))).then((done) => {
+        const n = done.filter(Boolean).length;
+        if (n) toast.success(PICKED_COPY.filed(n, folder?.name ?? null));
+      });
+    };
+
+    const activate = (x: number, y: number): void => {
+      const { pickedSet: pSet, pickedIds: pIds, pickedRows: pRows } = dragCtxRef.current;
+      window.getSelection()?.removeAllRanges();
+      setSwipeOpen(null);
+      setMenuOpenId(null);
+      const dragged = (row: any): DraggedSession => ({
+        id: row.id,
+        title: row.title,
+        workspaceId: row.workspaceId ?? row.workspace?.id ?? workspaceId,
+        folderId: row.folderId ?? null,
+        projectId: row.projectMembership?.projectId,
+      });
+      // Dragged from among the picked rows, the drag takes them all (Finder's and Gmail's way).
+      const group = pSet.has(s.id) && pIds.length > 1
+        ? pRows().filter((row) => sessionMovable(row) || !!row.projectMark).map(dragged)
+        : [];
+      const label = group.length > 1 ? PICKED_COPY.sessions(group.length) : title;
+      active = { ...dragged(s), ...(group.length > 1 ? { with: group } : {}), label, x, y };
+      document.body.classList.add('dragging-session-global');
+      setActiveSessionDrag(active);
+      setDraggedSession(active);
+    };
+
+    const onMove = (ev: PointerEvent): void => {
+      if (ev.pointerId !== pointerId) return;
+      // If the mouse button was released outside the window, end the drag immediately.
+      if (ev.pointerType === 'mouse' && ev.buttons === 0) {
+        finish(null);
+        return;
+      }
+      if (!active) {
+        if (Math.hypot(ev.clientX - startX, ev.clientY - startY) < SESSION_DRAG_THRESHOLD) return;
+        activate(ev.clientX, ev.clientY);
+      }
+      dragPointer.current = { x: ev.clientX, y: ev.clientY };
+      if (dragCardRef.current) {
+        dragCardRef.current.style.transform = `translate3d(${ev.clientX + DRAG_CARD_OFFSET}px, ${ev.clientY + DRAG_CARD_OFFSET}px, 0)`;
+      }
+      applyHit(resolveSessionDropHit(active!, ev.clientX, ev.clientY, ev.target));
+    };
+
+    const onUp = (ev: PointerEvent): void => {
+      if (ev.pointerId !== pointerId) return;
+      finish(ev);
+    };
+
+    const onCancel = (): void => {
+      finish(null);
+    };
+
+    const onKeyDown = (ev: KeyboardEvent): void => {
+      if (ev.key === 'Escape' && active) {
+        ev.preventDefault();
+        ev.stopPropagation();
+        finish(null);
+      }
+    };
+
+    dragCleanupRef.current = cleanup;
+    window.addEventListener('pointermove', onMove, true);
+    window.addEventListener('pointerup', onUp, true);
+    window.addEventListener('pointercancel', onCancel, true);
+    window.addEventListener('keydown', onKeyDown, true);
+    window.addEventListener('blur', onCancel);
   };
   // Held near the list's top or bottom edge, a drag scrolls it, so the folders at the top are in
-  // reach from a row far down. The pointer is read on every dragover; a frame loop scrolls.
-  const dragPointerY = useRef<number | null>(null);
+  // reach from a row far down. A frame loop scrolls and re-checks which folder sits under the pointer.
   useEffect(() => {
     if (!draggedSession) return;
     let frame = 0;
     const tick = (): void => {
       const list = listRef.current;
-      const y = dragPointerY.current;
-      if (list && y !== null) {
-        const step = dragEdgeScrollStep(y, list.getBoundingClientRect());
-        if (step) list.scrollTop += step;
+      const pt = dragPointer.current;
+      if (list && pt) {
+        const rect = list.getBoundingClientRect();
+        if (pt.x >= rect.left && pt.x <= rect.right) {
+          const step = dragEdgeScrollStep(pt.y, rect);
+          if (step) {
+            const before = list.scrollTop;
+            list.scrollTop += step;
+            if (list.scrollTop !== before) {
+              const hit = resolveSessionDropHit(draggedSession, pt.x, pt.y, null);
+              const nextFolder = hit?.kind === 'folder' ? hit.folderId : undefined;
+              setDropHover((prev) => (prev === nextFolder ? prev : nextFolder));
+              setHoveredWorkspaceDrop(hit?.kind === 'workspace' ? hit.workspaceId : null);
+            }
+          }
+        }
       }
       frame = requestAnimationFrame(tick);
     };
     frame = requestAnimationFrame(tick);
     return () => {
       cancelAnimationFrame(frame);
-      dragPointerY.current = null;
+      dragPointer.current = null;
     };
   }, [draggedSession]);
-  const listDragProps = draggedSession ? {
-    onDragOver: (e: ReactDragEvent) => { dragPointerY.current = e.clientY; },
-    onDragLeave: (e: ReactDragEvent) => {
-      if (e.relatedTarget instanceof Node && e.currentTarget.contains(e.relatedTarget)) return;
-      dragPointerY.current = null;
-    },
-  } : {};
   // A folder row: the folder, and who in it waits on you. No count of what it holds (the owner, 2026-11-30: a
   // folder shows that it is doing something, not how much is in it). Activity sits on the folder itself as on the
   // sidebar's Workspace rows: a still dot while a session runs or runs a task it created, a breathing one while
   // only a background job does. Its ⋯ takes the chevron's place on hover.
   const folderRowView = (row: SessionFolderRow): ReactNode => {
     const enter = (): void => enterFolder(row.folder);
+    // The triangle opens the folder in place; the rest of the row still opens its page. An empty folder has none.
+    const expandable = row.sessionCount > 0;
+    const expanded = expandable && openFolders.ids.has(row.folder.id);
     // One number on the row: who waits on you takes the total's place, which moves into its label.
     const waiting = `${row.needsYou} ${row.needsYou === 1 ? 'session needs' : 'sessions need'} your reply · ${row.sessionCount} ${row.sessionCount === 1 ? 'session' : 'sessions'}`;
-    return (
+    const folderRow = (
       <div
-        key={row.folder.id}
+        data-folder-id={row.folder.id}
         className={`session-folder-row${folderMenuOpenId === row.folder.id ? ' menu-open' : ''}${
-          dropHover === row.folder.id ? ' drop-target' : ''}`}
+          dropHover === row.folder.id ? ' drop-target' : ''}${expanded ? ' expanded' : ''}${
+          !expanded && selectedSession?.folderId === row.folder.id ? ' holds-active' : ''}`}
         role="button"
         tabIndex={0}
         onClick={enter}
-        {...folderDropProps(row.folder)}
         onKeyDown={(e) => {
-          if (e.target !== e.currentTarget || (e.key !== 'Enter' && e.key !== ' ')) return;
+          if (e.target !== e.currentTarget) return;
+          if (expandable && (e.key === 'ArrowRight' || e.key === 'ArrowLeft')) {
+            e.preventDefault();
+            setFolderOpen(row.folder.id, e.key === 'ArrowRight');
+            return;
+          }
+          if (e.key !== 'Enter' && e.key !== ' ') return;
           e.preventDefault();
           enter();
         }}
       >
+        {expandable ? (
+          <button
+            type="button"
+            className="session-folder-toggle"
+            aria-expanded={expanded}
+            aria-label={`${expanded ? 'Collapse' : 'Expand'} ${row.folder.name}`}
+            onClick={(e) => {
+              e.stopPropagation();
+              setFolderOpen(row.folder.id, !expanded);
+            }}
+          >
+            <CaretRightFilled aria-hidden />
+          </button>
+        ) : (
+          <span className="session-folder-toggle" aria-hidden="true" />
+        )}
         <span className="session-icon session-folder-icon">
           <FolderOutlined />
           {row.folder.pinnedAt ? (
@@ -11470,7 +11902,8 @@ export function WorkspaceView({
           </Tooltip>
         ) : null}
         <span className="session-folder-end">
-          <RightOutlined className="session-folder-chev" />
+          {/* A folder with a triangle has no ›: two arrows on one row would mean two things. */}
+          {expandable ? null : <RightOutlined className="session-folder-chev" />}
           <Menu
             side="bottom"
             align="end"
@@ -11491,6 +11924,37 @@ export function WorkspaceView({
             }
           />
         </span>
+      </div>
+    );
+    // One wrapper, open or not, so the row keeps its node (and keyboard focus) as it opens and closes.
+    return (
+      <div key={row.folder.id} className={`session-folder-group${expanded ? ' open' : ''}`}>
+        {folderRow}
+        {expanded && (
+          <FolderPreviewRows
+            folderId={row.folder.id}
+            label={row.folder.name}
+            total={row.sessionCount}
+            runnerId={listRunnerId}
+            workspaceId={scopeWorkspaceId}
+            view={listingView}
+            selectedId={selectedId}
+            poll={(query) => listPollMs(controlLive, query)}
+            entries={(pages) => sessionListingView(pages, workspaceFolders, projectsQ.data ?? [], {
+              ...listingOptions,
+              view: listingView,
+              folderId: row.folder.id,
+              motion: (s) => statusGlyphMotion(s),
+              line: (s) => sessionLine(s, effectiveView !== 'trash', null, recapsEnabled, runnerShownName, managedOfflineLabel),
+            }).entries}
+            renderEntry={(entry) => entryRow(entry, null)}
+            onShown={(folderId, sessions) => {
+              if (sessions) folderSteps.current.set(folderId, sessions);
+              else folderSteps.current.delete(folderId);
+            }}
+            onShowAll={enter}
+          />
+        )}
       </div>
     );
   };
@@ -11899,7 +12363,9 @@ export function WorkspaceView({
     if (live) configMut.mutate({ fastMode: next });
     else setFastMode(next);
   };
-  const shownModelLabel = shownModelOptions.find((o) => o.value === shownModelName)?.label ?? shownModelName;
+  const shownModelLabel = shownNoModelsKey
+    ? NO_MODELS_CONFIGURED
+    : (shownModelOptions.find((o) => o.value === shownModelName)?.label ?? shownModelName);
   // The Mode capsule (docs/mocks/permission-mode-actual, A1 and C1): the mode the session's engine actually
   // runs in, as the server recorded it, with any gap from the intent the menu's check stays on; before the
   // session runs, the mode it will start in.
@@ -12111,6 +12577,7 @@ export function WorkspaceView({
                       ? `${providerNameOn(shownEngine, choice)} — ${choice.unavailable}${choice.regionBlocked ? '' : ', fix it →'}`
                       : choice.label}
                     {choice.labelDetail && <small className="np-label-detail">{choice.labelDetail}</small>}
+                    {choice.noModels && <small className="np-label-detail is-no-models">⚠ {NO_MODELS_CONFIGURED}</small>}
                   </span>
                   {checkSlot(choice.slug === shownProvider)}
                 </span>
@@ -12265,6 +12732,12 @@ export function WorkspaceView({
     fastModeUsable,
     shownFastMode,
     pickFastMode,
+    addModel: shownNoModelsKey
+      ? () => {
+          setModelMenuOpen(false);
+          navigate(keySettingsHref(shownNoModelsKey));
+        }
+      : undefined,
     openTask: () => openTaskOverPage(encodeId(selected.taskId)),
     connectModel: () => {
       setModelMenuOpen(false);
@@ -12419,7 +12892,7 @@ export function WorkspaceView({
     ? ''
     : handingOver
       ? COORDINATOR_HANDOFF_COPY.badgeHandingOver
-      : statusLabel(selectedSession ?? selected, selectedWatchingWord, runnerShownName);
+      : statusLabel(selectedSession ?? selected, selectedWatchingWord, runnerShownName, managedOfflineLabel);
   // The agent tools' connection, for the ⋯ row and — when it has failed — a pill by the title.
   const selectedAgentToolsStatus = agentToolsMenuStatus(
     detailForSelected?.agentTools,
@@ -12685,8 +13158,7 @@ export function WorkspaceView({
     touchMove: onRowTouchMove,
     touchEnd: onRowTouchEnd,
     touchCancel: onRowTouchCancel,
-    startDrag: startSessionDrag,
-    endDrag: endSessionDrag,
+    pointerDownDrag: pointerDownSessionDrag,
   });
   rowFns.current = {
     takeClick: () => {
@@ -12705,8 +13177,7 @@ export function WorkspaceView({
     touchMove: onRowTouchMove,
     touchEnd: onRowTouchEnd,
     touchCancel: onRowTouchCancel,
-    startDrag: startSessionDrag,
-    endDrag: endSessionDrag,
+    pointerDownDrag: pointerDownSessionDrag,
   };
   const rowController = useMemo<SessionRowController>(() => ({
     touch: isMobile,
@@ -12726,8 +13197,7 @@ export function WorkspaceView({
       else rowKebabs.current.delete(id);
     },
     kebab: (id) => rowKebabs.current.get(id) ?? null,
-    startDrag: (e, subject) => rowFns.current.startDrag(e, subject),
-    endDrag: () => rowFns.current.endDrag(),
+    pointerDownDrag: (e, subject, title) => rowFns.current.pointerDownDrag(e, subject, title),
   }), [isMobile]);
   // What a row asks the list to do, as this render's functions (SessionListActions).
   const listActions = useRef<SessionListActions>(null!);
@@ -12815,12 +13285,18 @@ export function WorkspaceView({
       .filter((id): id is string => !!id));
     const keep = [0];
     if (ids.size) listItems.forEach((item, i) => {
+      if (item.kind === 'folder') {
+        const folderId = item.row.folder.id;
+        if (draggedSession?.folderId === folderId ||
+          (folderSteps.current.get(folderId)?.some((s) => ids.has(s.id)) ?? false)) keep.push(i);
+        return;
+      }
       if (item.kind !== 'entry') return;
       const { entry } = item;
       if (ids.has(entry.id) || (entry.kind === 'project' && !!entry.coordinator && ids.has(entry.coordinator.id))) keep.push(i);
     });
     return keep;
-  }, [listItems, draggedSession?.id, menuOpenId, pressMenu?.id, renamingId, swipeOpen?.id, swipeDrag?.id]);
+  }, [listItems, draggedSession?.id, draggedSession?.folderId, menuOpenId, pressMenu?.id, renamingId, swipeOpen?.id, swipeDrag?.id]);
   // One row of the list or of a project's page (`pageProjectId`), whose rows open with the page kept in
   // the address: everything the row reads, each as the same value while it reads the same.
   const entryRow = (entry: SessionProjectEntry<SessionListItem>, pageProjectId: string | null): ReactNode => {
@@ -12866,6 +13342,7 @@ export function WorkspaceView({
         dropTargets={dropTargetsShown}
         recaps={recapsEnabled}
         machine={runnerShownName}
+        managedOfflineLabel={managedOfflineLabel}
         hoverTipOpen={hoverTipOpen}
         picked={!pageProjectId && pickedSet.has(entry.id) ? pickedIds.length : 0}
         rows={rowController}
@@ -13014,7 +13491,6 @@ export function WorkspaceView({
           // A row dragged onto the head — the back control or the title — leaves the folder (No Folder).
           <div
             className={`session-col-head session-folder-head${dropHover === null ? ' drop-target' : ''}`}
-            {...folderDropProps(null)}
           >
             <Tooltip side="bottom" align="start" content={FOLDER_COPY.back(headWorkspaceName)}>
               <button
@@ -13180,7 +13656,6 @@ export function WorkspaceView({
         <div
           className={`workspace-sessions session-col-list autohide-scrollbar${draggedSession ? ' dragging-session' : ''}${pickedIds.length ? ' picking' : ''}`}
           ref={listRef}
-          {...listDragProps}
         >
           {/* Everything the column draws, windowed: the rows near the viewport are mounted, the rest are
               measured space (SessionListWindow). The top block holds a terminal asking to be approved — one
@@ -13237,6 +13712,17 @@ export function WorkspaceView({
             </div>
           )}
         </div>
+        {draggedSession && typeof document !== 'undefined' && createPortal(
+          <div
+            ref={dragCardRef}
+            className="session-drag-card floating"
+            aria-hidden="true"
+            style={{ transform: `translate3d(${draggedSession.x + DRAG_CARD_OFFSET}px, ${draggedSession.y + DRAG_CARD_OFFSET}px, 0)` }}
+          >
+            {draggedSession.label}
+          </div>,
+          document.body,
+        )}
       </aside>
 
       <PanelResizer
@@ -13761,7 +14247,7 @@ export function WorkspaceView({
               {selected && !selectedTrashed && !scheduleRunCard && neverStarted && transcriptEvents.length === 0 && (
                 <RunNeverStartedCard never={neverStarted} actions={neverStartedActions} />
               )}
-              {placeholder === 'queued' && showQueuedNotice && !neverStarted && !scheduleRunCard && !accountPausedHold && (
+              {placeholder === 'queued' && showQueuedNotice && !neverStarted && !scheduleRunCard && !accountPausedHold && !managedOfflineHold && (
                 dshQueueRepair ? <DshRepairCard repair={dshQueueRepair} help={authErrorHelp} /> : antigravityQueueRepair ? <AntigravityRepairCard repair={antigravityQueueRepair} help={authErrorHelp} /> : <div className="chat-queued-state">
                   <div className="chat-queued-dots" aria-hidden="true">
                     <span />
@@ -13780,8 +14266,9 @@ export function WorkspaceView({
                       <CloneWaitNotice clone={cloneWait} machine={runnerShownName} />
                     ) : (
                       <>
-                        <div className="chat-queued-title">{queuedTitle(selectedSession ?? selected)}</div>
-                        <div className="chat-queued-desc">{slotWaitDescription}</div>
+                        <div className="chat-queued-title">{waitedStory ? waitedTitle(waitedStory.full) : queuedTitle(selectedSession ?? selected)}</div>
+                        <div className="chat-queued-desc">{waitedStory ? waitedDescription(waitedStory.full) : slotWaitDescription}</div>
+                        {waitedStory && <OtherMachines others={waitedStory.others} />}
                         {startAnywayAction}
                       </>
                     )
@@ -14013,6 +14500,7 @@ export function WorkspaceView({
                 showQueuedNotice &&
                 !neverStarted &&
                 !accountPausedHold &&
+                !managedOfflineHold &&
                 // The foot row of the waiting message says it instead (board 2 ⑤).
                 !queuedFoot &&
                 !tailHeld &&
@@ -14032,8 +14520,8 @@ export function WorkspaceView({
                     {startAnywayAction}
                   </div>
                 ) : <div className="chat-note chat-slot-wait">
-                  <span>{queuedTitle(selectedSession ?? selected)}</span>
-                  <span>{slotWaitDescription}</span>
+                  <span>{waitedStory ? waitedTitle(waitedStory.full) : queuedTitle(selectedSession ?? selected)}</span>
+                  <span>{waitedStory ? waitedDescription(waitedStory.full) : slotWaitDescription}</span>
                 </div>
               )}
               {/* Held by its paused account: what it is and the ways out, with or without a transcript above it. */}
@@ -14557,6 +15045,53 @@ export function WorkspaceView({
         {composerProviderNote && (
           <div className="composer-provider-note" role="status">
             {composerProviderNote}
+          </div>
+        )}
+        {pendingKeyFix && draftKey === 'new' && (
+          <div className="composer-provider-note is-key-fix" role="status">
+            A message to fix “{pendingKeyFix.label}” is ready.{' '}
+            <button
+              type="button"
+              className="link-button"
+              onClick={() => {
+                setText(pendingKeyFix.text);
+                setPendingKeyFix(null);
+                clearKeyFixHandoff();
+                taRef.current?.focus();
+              }}
+            >
+              Use it
+            </button>
+            {' · '}
+            <button
+              type="button"
+              className="link-button"
+              onClick={() => {
+                setPendingKeyFix(null);
+                clearKeyFixHandoff();
+              }}
+            >
+              Dismiss
+            </button>
+          </div>
+        )}
+        {shownNoModelsKey && (
+          <div className="composer-provider-note is-no-models" role="status">
+            ⚠ “{shownNoModelsKey.label}” has no models configured, so a session can't start on it.{' '}
+            <button type="button" className="link-button" onClick={() => navigate(keySettingsHref(shownNoModelsKey))}>
+              Add a model →
+            </button>
+            {' · '}
+            <button
+              type="button"
+              className="link-button"
+              onClick={() => {
+                setModelMenuOpen(true);
+                setProviderMenuOpen(true);
+              }}
+            >
+              Use another provider
+            </button>
           </div>
         )}
         {/* A coordinator that handed over takes nothing more: its composer's place says where the
@@ -15459,7 +15994,7 @@ export function SessionComposer(props: SessionComposerProps | GuestSessionCompos
         const title = previewTitle(res.previews[0])?.trim();
         if (!title) return;
         const id = publicId(target);
-        setText((t) => (t.includes(url) ? t.replace(url, () => `${sigilOf(kind)}${title}`) : t));
+        setText((t) => replacePastedUrl(t, url, chipText(kind, title)));
         setComposerRefs((r) => ({ ...r, [title]: { kind, id } }));
       })
       .catch(() => undefined);
@@ -15502,7 +16037,7 @@ export function SessionComposer(props: SessionComposerProps | GuestSessionCompos
       const parent = file.path.split('/').slice(-2, -1)[0] ?? '';
       const token = taken && taken.path !== file.path ? `${parent}/${file.name}` : file.name;
       refs = { ...refs, [token]: { kind: 'drive', id: file.id, path: file.path } };
-      chips += `#${token} `;
+      chips += `${chipText('drive', token)} `;
     }
     setComposerRefs(refs);
     setText((t) => `${t}${t && !/\s$/.test(t) ? ' ' : ''}${chips}`);
@@ -16291,7 +16826,9 @@ export function SessionComposer(props: SessionComposerProps | GuestSessionCompos
               trigger={
                 <button
                   type="button"
-                  className={`composer-model-chip${smartRoute ? ' is-smart' : ''}${freeTrialLabel ? ' is-free-trial' : ''}`}
+                  className={`composer-model-chip${smartRoute ? ' is-smart' : ''}${freeTrialLabel ? ' is-free-trial' : ''}${
+                    shownModelLabel === NO_MODELS_CONFIGURED ? ' is-key-no-models' : ''
+                  }`}
                   disabled={!configEditable}
                   aria-label={freeTrialLabel ? `Model ${freeTrialLabel}` : `Model ${shownModelLabel}, effort ${shownEffortLabel}${
                     smartRoute ? ', picked by smart selection' : ''
@@ -16302,7 +16839,7 @@ export function SessionComposer(props: SessionComposerProps | GuestSessionCompos
                       ✦
                     </span>
                   )}
-                  <span className="composer-model-name">{freeTrialLabel ?? shownModelLabel}</span>
+                  <span className="composer-model-name">{freeTrialLabel ?? (shownModelLabel === NO_MODELS_CONFIGURED ? `⚠ ${shownModelLabel}` : shownModelLabel)}</span>
                   {/* Auto on Cursor CLI has no effort to name; a Cursor model names its context and fast
                       lane after it ("Claude Opus 5.5 High · 1M · Fast", board Web 5 ⑤). A free trial names
                       only its model and that it is a trial. */}
@@ -16556,6 +17093,7 @@ export function composerModelMenuItems({
   fastModeUsable,
   shownFastMode,
   pickFastMode,
+  addModel,
   openTask,
   connectModel,
 }: {
@@ -16584,6 +17122,9 @@ export function composerModelMenuItems({
   fastModeUsable: boolean;
   shownFastMode: boolean;
   pickFastMode: (fast: boolean) => void;
+  /** Set on a key with no model (docs/mocks/provider-key-no-models): the model rows become a line saying
+   *  so and this, which opens the key's page to add one. */
+  addModel?: () => void;
   openTask: () => void;
   /** Opens Connect a model where the host has it; else the free models' link opens a new key in a tab. */
   connectModel?: () => void;
@@ -16673,17 +17214,34 @@ export function composerModelMenuItems({
           { key: 'provider-divider', type: 'separator' as const },
         ]
       : []),
-    ...modelRows(shownModelOptions, (option) => ({
-      key: `model:${option.value}`,
-      disabled: !shownProviderCapabilitiesResolved,
-      label: (
-        <span className="scope-menu-row">
-          <ModelOptionName option={option} />
-          {checkSlot(option.value === shownModelName)}
-        </span>
-      ),
-      onSelect: () => pickModel(option.value),
-    }), connectModel),
+    ...(addModel
+      ? [
+          {
+            key: 'model-none',
+            type: 'group' as const,
+            label: (
+              <div className="composer-route-note">
+                <div className="composer-route-reason">No models configured on this key. Sessions on it need at least one.</div>
+              </div>
+            ),
+          },
+          {
+            key: 'model-add',
+            label: <span className="scope-menu-row">Add a model in Settings →</span>,
+            onSelect: addModel,
+          },
+        ]
+      : modelRows(shownModelOptions, (option) => ({
+          key: `model:${option.value}`,
+          disabled: !shownProviderCapabilitiesResolved,
+          label: (
+            <span className="scope-menu-row">
+              <ModelOptionName option={option} />
+              {checkSlot(option.value === shownModelName)}
+            </span>
+          ),
+          onSelect: () => pickModel(option.value),
+        }), connectModel)),
     { key: 'effort-divider', type: 'separator' as const },
     // Cursor CLI's Auto takes no parameters (contract §10): no Effort to offer, and a line on what it
     // does instead. Every other Cursor model offers the efforts it takes, by their own values.

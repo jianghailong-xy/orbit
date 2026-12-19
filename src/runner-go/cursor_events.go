@@ -62,6 +62,8 @@ type cursorTool struct {
 	emitted, done bool
 	// refused: Orbit answered the permission request about this call with no allow, so it did not run.
 	refused bool
+	// refusal is why: the mode's own words (explain), "" for anything else Orbit did not allow.
+	refusal string
 	// withdrawn: the turn's end withdrew the approval card of this call's permission request before anybody
 	// answered it, and the request was answered cancelled, so it did not run.
 	withdrawn bool
@@ -732,6 +734,9 @@ func cursorTodos(value interface{}) []interface{} {
 // own (refused); an MCP call Orbit refused says {rejected:true}.
 func cursorToolResult(tool *cursorTool) (string, bool) {
 	out := mapValue(tool.rawOutput)
+	if tool.refusal != "" {
+		return tool.refusal, true
+	}
 	if tool.refused || out["rejected"] == true {
 		return "Not run: the tool call was rejected.", true
 	}
@@ -863,6 +868,18 @@ func (m *cursorEventMapper) refuse(turnID, toolID string) {
 // withdraw marks the running turn's card toolID as a call whose approval card the turn's end withdrew before
 // anybody answered it, before the turn settles: its request is answered cancelled, so it settles as not run
 // (settle). No card of that id in that turn, nothing to mark.
+// explain records why the mode refused the running turn's card toolID, so its result names the mode rather
+// than Cursor CLI's "User rejected".
+func (m *cursorEventMapper) explain(turnID, toolID, reason string) {
+	m.mu.Lock()
+	defer m.mu.Unlock()
+	if turn := m.active; turn != nil && turn.id == turnID {
+		if tool := turn.tools[toolID]; tool != nil {
+			tool.refusal = reason
+		}
+	}
+}
+
 func (m *cursorEventMapper) withdraw(turnID, toolID string) {
 	m.mu.Lock()
 	defer m.mu.Unlock()

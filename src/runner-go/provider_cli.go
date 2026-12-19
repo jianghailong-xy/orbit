@@ -71,6 +71,7 @@ Usage:
   orbit provider create --label LABEL --base-url URL (--api-key KEY | --api-key-file -) --models JSON [options]
   orbit provider create --label LABEL --runtime cursor (--api-key KEY | --api-key-file -) [--json]
   orbit provider update SLUG [options]
+  orbit provider test SLUG [--model ID] [--json]
   orbit provider delete SLUG [--json]
 
 Run 'orbit provider <command> --help' for options.
@@ -166,6 +167,20 @@ SLUG is the one 'orbit provider list' shows. Only the account's own providers ca
 never a shared one. Inside a session the change is put on a confirmation card first, exactly as
 a create is. A running session keeps the endpoint it was started with until it next restarts.
 `,
+	"test": `orbit provider test — test one of this account's own keys with the key it holds
+
+Usage:
+  orbit provider test SLUG [--model ID] [--json]
+
+Options:
+  --model ID  The model to ask with; defaults to the key's own default.
+  --json
+
+Sends one minimal request to the key's endpoint on its protocol, as a session would, whether the
+key is turned on or off. The key never leaves the server: the answer is the endpoint's verdict
+(ok, status, message) with any copy of the key taken out, and whether the key is on (enabled).
+It changes nothing and asks nobody; turning a key back on is the owner's, from its page.
+`,
 	"delete": `orbit provider delete — remove one of this account's own providers
 
 Usage:
@@ -212,6 +227,8 @@ func cmdProviderCLI(args []string, in io.Reader, out io.Writer) error {
 		return cliProviderCreate(args[1:], in, out)
 	case "update":
 		return cliProviderUpdate(args[1:], in, out)
+	case "test":
+		return cliProviderTest(args[1:], out)
 	case "delete":
 		return cliProviderDelete(args[1:], out)
 	default:
@@ -405,6 +422,38 @@ func cliProviderUpdate(args []string, in io.Reader, out io.Writer) error {
 	raw, err := t.updateProvider(slug, body)
 	if err != nil {
 		return fmt.Errorf("update provider: %w", err)
+	}
+	return writeCLIRawJSON(out, raw, *jsonOut)
+}
+
+func cliProviderTest(args []string, out io.Writer) error {
+	slug, rest := peelLeadingID(args)
+	fs := newCLIFlagSet("orbit provider test")
+	model := fs.String("model", "", "the model to ask with; defaults to the key's own default")
+	jsonOut := fs.Bool("json", false, "emit compact JSON")
+	if err := fs.Parse(rest); err != nil {
+		return err
+	}
+	if err := rejectTrailing(fs); err != nil {
+		return err
+	}
+	if slug == "" {
+		return fmt.Errorf("provider slug is required")
+	}
+	body := map[string]interface{}{}
+	if flagWasSet(fs, "model") {
+		if strings.TrimSpace(*model) == "" {
+			return fmt.Errorf("--model cannot be empty")
+		}
+		body["model"] = strings.TrimSpace(*model)
+	}
+	t, err := cliTransport()
+	if err != nil {
+		return err
+	}
+	raw, err := t.testProvider(slug, body)
+	if err != nil {
+		return fmt.Errorf("test provider: %w", err)
 	}
 	return writeCLIRawJSON(out, raw, *jsonOut)
 }

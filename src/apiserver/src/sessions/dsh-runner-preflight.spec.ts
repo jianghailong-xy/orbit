@@ -18,7 +18,8 @@ const continuation = { clientTurnId: 'continue-1', content: 'Continue from the p
 const row = (slug: string, runtime = 'dsh', enabled = true) => ({
   slug, runtime, enabled, ownerId, label: slug,
   baseUrl: 'https://api.deepseek.com/anthropic', apiKeyEnc: encryptSecret('test-dsh-key'),
-  defaultModel: null, models: [], presetSlug: null, followsPreset: false,
+  // A key with no model of its own is refused at dispatch (docs/mocks/provider-key-no-models).
+  defaultModel: null, models: [{ value: 'deepseek-v4-pro', label: 'DeepSeek V4 Pro' }], presetSlug: null, followsPreset: false,
 });
 type ProviderRow = ReturnType<typeof row>;
 

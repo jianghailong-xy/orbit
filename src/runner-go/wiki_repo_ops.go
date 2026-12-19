@@ -55,8 +55,9 @@ const wikiRepoOpReadCapabilityV1 = "wiki-repo-op-read/v1"
 // beside its sha and digest, and kept on the space's snapshot row. The server names a held commit as `skipSha` only
 // when the snapshot it holds is at this version or later, so raising it makes every space's next job rebuild its
 // index once, unchanged commit or not. Raise it whenever what the index holds changes (1: the eight languages'
-// symbols, T13/T14). Its apiserver twin is WIKI_REPO_INDEX_VERSION in src/shared/src/wikiRepoOps.ts.
-const wikiRepoIndexVersion = 1
+// symbols, T13/T14; 2: what test files declare, as testSymbols). Its apiserver twin is WIKI_REPO_INDEX_VERSION in
+// src/shared/src/wikiRepoOps.ts.
+const wikiRepoIndexVersion = 2
 
 // The contract's numbers (`repoOps.fragments`, `.read`), mirrored here as the runner applies them.
 const (
@@ -94,6 +95,11 @@ type wikiRepoOpInput struct {
 	DocPaths []string `json:"docPaths,omitempty"`
 	// anchors: what to check, at the commit the snapshot was taken at.
 	Anchors []wikiDueAnchor `json:"anchors,omitempty"`
+	// grep (wiki_repo_grep.go): the text to look for at Sha, as a fixed string or an extended regular expression, in the
+	// files at or under a path when one is named.
+	Pattern  string `json:"pattern,omitempty"`
+	Regex    bool   `json:"regex,omitempty"`
+	GrepPath string `json:"path,omitempty"`
 	// Any kind: a working directory that is not a git checkout may be read as a folder (wiki_repo_folder.go). The server
 	// writes it only for a runner that declares wikiRepoOpFolderCapabilityV1.
 	AllowFolder bool `json:"allowFolder,omitempty"`
@@ -227,6 +233,9 @@ type wikiRepoOpIndex struct {
 	Docs []wikiRepoOpIndexDoc `json:"docs"`
 	// Every source file's symbols, which `hasSymbol` answers from first.
 	Symbols map[string][]string `json:"symbols"`
+	// What every test file declares, read as a source file of its language is (wikiPlanTestSymbols): what wiki research
+	// searches by name beside Symbols. Kept apart so the plan gate, which reads Symbols as source, is unchanged.
+	TestSymbols map[string][]string `json:"testSymbols,omitempty"`
 	// The contracts/ inventory: each file's size and its top-level keys.
 	Contracts []wikiRepoOpIndexContract `json:"contracts"`
 	// Every commit reachable from the default branch, which a commit anchor's reachability answers from.
@@ -295,6 +304,8 @@ func runWikiRepoOp(cmd WikiRepoOpCommand, progress func()) wikiRepoOpOutcome {
 		return wikiRepoOpDiff(root, input)
 	case "anchors":
 		return wikiRepoOpAnchors(root, ref, input)
+	case "grep":
+		return wikiRepoOpGrep(root, input)
 	default:
 		return wikiRepoOpFailed(fmt.Sprintf("%s is not a repository operation this runner knows", cmd.Kind))
 	}
@@ -395,12 +406,12 @@ func wikiRepoNoOriginError(root, want string) error {
 	return wikiRepoOpReasonf(wikiRepoReasonWrongRepository, "%s has no origin remote, so it cannot be checked against %s", root, want)
 }
 
-// wikiRepoOpLocalCommits is the commits a read or a diff names, when the checkout already has every one of
+// wikiRepoOpLocalCommits is the commits a read, a grep or a diff names, when the checkout already has every one of
 // them; nil otherwise, and always for a snapshot or anchors, which ask about the default branch as it is now.
 func wikiRepoOpLocalCommits(root, kind string, input wikiRepoOpInput) []string {
 	var named []string
 	switch kind {
-	case "read":
+	case "read", "grep":
 		named = []string{input.Sha}
 	case "diff":
 		named = []string{input.From, input.To}
@@ -492,6 +503,12 @@ func wikiRepoOpSnapshotIndex(repo *wikiPlanRepo, commits []string, readme string
 	index.Symbols = map[string][]string{}
 	for file, symbols := range repo.symbols {
 		index.Symbols[file] = symbols
+	}
+	if len(repo.testSymbols) > 0 {
+		index.TestSymbols = map[string][]string{}
+		for file, symbols := range repo.testSymbols {
+			index.TestSymbols[file] = symbols
+		}
 	}
 	for _, file := range repo.files {
 		if !strings.HasPrefix(file, "contracts/") {

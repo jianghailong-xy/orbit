@@ -19,11 +19,13 @@ interface ServerFacts {
   startedAt?: string | null;
   /** Work runs for the session outside a turn: a background job or a SubAgent (session-phase.ts, OUTSIDE_TURN_FACTS). */
   runningWork?: boolean;
+  /** Its sandboxes that run or wait are all waiting for room (sandbox-queue.ts#sandboxQueuedSessions). */
+  sandboxQueued?: boolean;
 }
 interface Row {
   id: string; status: string; serverFacts: ServerFacts; pinnedAt: string | null; pendingApprovals: number; retryAt: string | null;
   completedAt: string | null; deletedAt: string | null; needsOwner: boolean;
-  listedAt: string | null; lastTurnAt: string | null; createdAt: string; phase?: string;
+  listedAt: string | null; lastTurnAt: string | null; createdAt: string; phase?: string; sandboxQueued?: boolean;
 }
 const FIXTURE = JSON.parse(readFileSync(path.join(ROOT, 'contracts/session-list-order.fixtures.json'), 'utf8')) as {
   rule: string[]; sectionTitles: string[]; now: string; timeZone: string; sessions: Row[];
@@ -36,7 +38,8 @@ const DATE_TITLES = ['Today', 'Yesterday', '2–7 days ago', '8–30 days ago', 
 const failed = ({ serverFacts: f }: Row) => f.finishedAt != null && f.endReason == null && f.lastTurnOutcome === 'FAILED';
 const needsOwner = (s: Row) => s.pendingApprovals > 0 || (failed(s) && s.retryAt == null);
 const running = ({ serverFacts: f }: Row) => f.turnState === 'IN_FLIGHT' || f.runningWork === true;
-const working = (s: Row) => running(s) || s.serverFacts.turnState === 'QUEUED' || (failed(s) && s.retryAt != null);
+const working = (s: Row) =>
+  running(s) || s.serverFacts.turnState === 'QUEUED' || s.serverFacts.sandboxQueued === true || (failed(s) && s.retryAt != null);
 const listed = (s: Row) => Date.parse(s.listedAt ?? s.createdAt);
 // Calendar days in UTC, the fixture's time zone.
 const day = (ms: number) => Math.floor(ms / 86_400_000);

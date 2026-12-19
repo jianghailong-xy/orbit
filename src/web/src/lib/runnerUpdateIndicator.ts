@@ -7,6 +7,7 @@ import type { RunnerDrainWaiting, RunnerSelfUpdate, RunnerUpdateTurn } from '@or
  */
 export interface UpdateIndicatorRunner {
   id: string;
+  online?: boolean;
   selfUpdate?: RunnerSelfUpdate | null;
   updateTurns?: RunnerUpdateTurn[];
   drainWaiting?: RunnerDrainWaiting | null;
@@ -65,6 +66,7 @@ export function runnerUpdateIndicatorWaits(waiting: RunnerDrainWaiting): string 
 
 /** The indicator for this runner, or null when it is not draining or nothing of the reader's waits on it. */
 export function runnerUpdateIndicator(runner: UpdateIndicatorRunner, machine: string): RunnerUpdateIndicator | null {
+  if (runner.online === false) return null;
   const waiting = runner.drainWaiting;
   if (!waiting || waiting.sessions + waiting.messages <= 0) return null;
   const report = runner.selfUpdate ?? null;

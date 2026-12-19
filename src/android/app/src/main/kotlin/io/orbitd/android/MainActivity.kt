@@ -480,7 +480,6 @@ private fun OrbitShell(auth: AuthViewModel, app: OrbitApplication, incoming: Pai
                                     },
                                     trailing = when (dest) {
                                         Destination.WIKI -> ({ WikiDrawerCount(app, signedIn.handle) })
-                                        Destination.PROJECTS -> ({ ProjectsDrawerCount(projects) })
                                         Destination.SCHEDULED -> ({ ScheduledDrawerCount(scheduledState.needsYouCount) })
                                         else -> null
                                     },
@@ -682,7 +681,7 @@ private fun OrbitShell(auth: AuthViewModel, app: OrbitApplication, incoming: Pai
                                                     workspaceDeleted = { deletedWorkspace = pageRoute.workspaceId; land("workspaces", OrbitRoute(Destination.WORKSPACES)) },
                                                     deviceAlerts = { if (app.push.configured) app.push.notifications.allowed() else null },
                                                     notifications = { NotificationSettings(app.push) }, about = { AboutSection(app.updates) },
-                                                    driveStorage = driveStorageValue(app, signedIn.handle))
+                                                    driveStorage = driveStorageValue(app, signedIn.handle), newSession = { openNewSession() })
                                                 Destination.RUNNER -> RunnerScreen(management, pageRoute.id, pageRoute.recordId, revision, ::open, { navigation = navigation.back() }) {
                                                     land(it, OrbitRoute(Destination.WORKSPACE, it, it))
                                                 }

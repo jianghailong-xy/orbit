@@ -130,9 +130,9 @@ var sandboxActiveStates = map[string]bool{
 // sandbox is the administrators' setting. The figures for this repository were measured on the cluster: the apiserver's whole test
 // tree does not fit 8 GiB; the specs-only compile does.
 const sandboxMemoryAdvice = "A sandbox's size is its cpu, in cores in steps of 0.5; memory and disk are not chosen: memory follows cpu at 4 GiB " +
-	"per core and disk at 50 GiB per core, so the default cpu 1 has 4 GiB of memory and a 50 GiB disk. " +
-	"The disk is fixed when the sandbox is created: a wake with more cpu brings more memory, " +
-	"never more disk, so create one with enough cpu for the disk it needs. The largest sandbox is set by this server's administrator " +
+	"per core and disk at 8 GiB per core, so the default cpu 1 has 4 GiB of memory and an 8 GiB disk. " +
+	"A wake with more cpu brings more memory and grows the disk to what that cpu gives (its files kept); " +
+	"a wake with less cpu never shrinks the disk. The largest sandbox is set by this server's administrator " +
 	"in Admin (16 cores unless they changed it): a larger cpu is refused, and says the largest. A full TypeScript build of a large " +
 	"repository can exceed 8 GiB, so compile only what you run. For this repository's apiserver pg specs, ask for cpu 2 and run them " +
 	"with the specs-only compile, `RUN_PG_SPEC_COMPILE=specs scripts/run-pg-spec.sh` (it peaks at about 6 GiB); the whole apiserver " +
@@ -212,7 +212,7 @@ func mountListProperty(max int, description string) map[string]any {
 
 // sandboxDiskNotAnInput answers a call that still names diskGiB, an input until disk followed cpu, as the server
 // answers an older runner that sends one that is not what its cpu gives (SANDBOX_DISK_FOLLOWS_CPU).
-const sandboxDiskNotAnInput = "diskGiB is not an input: disk follows cpu at 50 GiB per core; set cpu instead"
+const sandboxDiskNotAnInput = "diskGiB is not an input: disk follows cpu at 8 GiB per core; set cpu instead"
 
 func sandboxToolDescriptors(obj func(map[string]interface{}, ...string) map[string]interface{}) []map[string]interface{} {
 	str := map[string]interface{}{"type": "string"}
@@ -259,7 +259,7 @@ func sandboxToolDescriptors(obj func(map[string]interface{}, ...string) map[stri
 				"purpose": map[string]interface{}{"type": "string", "minLength": 1, "maxLength": sandboxPurposeMax,
 					"description": "Required: " + sandboxPurposeAdvice + ". The owner sees it as the sandbox's title. At most 200 characters."},
 				"image":      map[string]interface{}{"type": "string", "description": "Linux only: the image to start from. Default orbit-sandbox."},
-				"cpu":        num("Linux only: cores, in steps of 0.5. Default 1. Memory follows at 4 GiB per core and disk at 50 GiB per core: ask for 2 for the apiserver pg specs (specs-only compile)."),
+				"cpu":        num("Linux only: cores, in steps of 0.5. Default 1. Memory follows at 4 GiB per core and disk at 8 GiB per core: ask for 2 for the apiserver pg specs (specs-only compile)."),
 				"ttlMinutes": integer("Minutes before this run stops by itself. Default 120; sandbox_extend adds time up to 8 hours per run."),
 				"seed":       map[string]interface{}{"type": "string", "enum": []string{"checkout", "none"}, "description": "checkout copies this session's checkout into /work, or C:\\work on Windows (read the warning above); none, the default, copies nothing. Not for Android."},
 			}, "purpose"),
@@ -277,7 +277,7 @@ func sandboxToolDescriptors(obj func(map[string]interface{}, ...string) map[stri
 				"id":    idProp,
 				"mount": mountModeProperty(), "mountExclude": excludes, "mountLocal": locals,
 				"ttlMinutes": integer("Minutes before this run stops by itself."),
-				"cpu":        num("Cores for this run, in steps of 0.5; its memory follows at 4 GiB per core. Absent, as it was. A sandbox that ran out of memory is woken with more."),
+				"cpu":        num("Cores for this run, in steps of 0.5; its memory follows at 4 GiB per core, and more cpu grows its disk at 8 GiB per core (never shrunk). Absent, as it was. A sandbox that ran out of memory is woken with more."),
 			}, "id"),
 			"outputSchema": sandboxOut,
 		},

@@ -41,7 +41,7 @@ import { ReferenceLink, referenceUrlTransform } from '../lib/markdownLinks';
 import { formatThinkingDuration, formatThinkingSize } from '../lib/thinkingDraft';
 import { checkDuration } from '../lib/checkDuration';
 import { quotaWindowKind } from '../lib/quotaWindow';
-import { Fragment, createContext, isValidElement, memo, useContext, useEffect, useId, useMemo, useReducer, useRef, useState } from 'react';
+import { Fragment, createContext, isValidElement, memo, useCallback, useContext, useEffect, useId, useMemo, useReducer, useRef, useState } from 'react';
 import type { ComponentProps, ContextType, ReactNode } from 'react';
 import { UNTITLED_FILE, fileKind } from '../lib/fileKind';
 import {
@@ -54,6 +54,7 @@ import {
   isAuthErrorText,
   isBenignEngineStderr,
   isDroppedConnectionErrorText,
+  isNetworkIssueErrorText,
   isRetryableApiErrorText,
   isUsageLimitErrorText,
   quotaLimitModel,
@@ -72,6 +73,7 @@ import {
   questionReplyLine,
   ownerChatWords,
   parseToolReceiptError,
+  writtenReceiptLinks,
   workflowLaunchReceipt,
   workflowTitle,
   type AskedQuestion,
@@ -91,7 +93,7 @@ import {
   evidenceExpiryDate,
   evidenceFileExpiredLine,
 } from '../lib/evidenceFiles';
-import { isRasterImage, saveUserFile, userFileUrl } from '../lib/userFile';
+import { isRasterImage, playableVideoUrl, saveUserFile, userFileUrl } from '../lib/userFile';
 import { stripAnsi } from '../lib/ansi';
 import { Diff, ExportCtx, KeyVals, Pre, relPath, safeJson, type ExportMode } from './ToolBlocks';
 import { Tooltip, TEXT_TOOLTIP_DELAY_MS } from './ui/Tooltip';
@@ -245,13 +247,14 @@ import Markdown from './Markdown';
 import { WikiDiagram } from './WikiDiagram';
 import {
   canonicalId,
+  linkKey,
   loneReference,
   orbitLinkGroupRemarkPlugin,
   orbitLinkRemarkPlugin,
   targetForReference,
   type OrbitLinkRef,
 } from '../lib/orbitLink';
-import { OrbitLinkCardsCtx, orbitLinkCardComponents } from './OrbitLinkCard';
+import { OrbitLinkCardsCtx, OrbitLinkCreated, orbitLinkCardComponents } from './OrbitLinkCard';
 import { remarkHardBreaks } from '../lib/remarkHardBreaks';
 import { dshRepair, type DshRepair } from '../lib/dshRuntime';
 import { claudeRegionErrorLine } from '../lib/claudeRegion';
@@ -979,6 +982,8 @@ type AutoRetryNode = {
   afterUserMsg?: boolean;
   /** Event timestamp (ISO), used to anchor relative reset durations like "Resets in 40m27s." */
   ts?: string;
+  /** How many identical failures in a row this card stands for (agy says its network sentence up to three times a turn). */
+  times?: number;
 };
 /** A turn an OpenCode free model could not run (the runner's FREE_MODEL_UNAVAILABLE). `stale` once the
  *  conversation has moved on, as on AutoRetryNode: the line stays, the offer does not. */
@@ -1438,8 +1443,18 @@ function buildTranscript(
     ts?: string,
   ) => {
     armTaskStartRetry(parentId);
-    if (liveRetry) liveRetry.stale = true;
     const list = into(parentId);
+    // The same failure again, straight after the last one, is the same outage: one card, counted
+    // (docs/mocks/agy-network-issue-retry). It takes the newer seq and time, so it is still the live card.
+    const last = list[list.length - 1];
+    if (last?.kind === 'autoRetry' && !last.stale && last.message === message && last.variant === variant) {
+      last.seq = seq;
+      last.times = (last.times ?? 1) + 1;
+      if (ts) last.ts = ts;
+      liveRetry = last;
+      return;
+    }
+    if (liveRetry) liveRetry.stale = true;
     // A quota is usually spent on the message that just went out, which puts that bubble
     // directly above the card — quoting it there is the same sentence twice, and it is the
     // tallest thing in the card. A textless bubble (image-only turn) is not what
@@ -2372,7 +2387,19 @@ export const Transcript = memo(function Transcript({
     }
     return { results, writtenAt };
   }, [events]);
+  // The tasks the create rows draw (CreatedLinksCtx): read off the loaded results, plus whatever a
+  // row adds once it has its whole one.
+  const [lateCreated, setLateCreated] = useState<ReadonlySet<string>>(() => new Set());
+  const addCreated = useCallback((keys: string[]) => {
+    setLateCreated((prev) => (keys.every((key) => prev.has(key)) ? prev : new Set([...prev, ...keys])));
+  }, []);
+  const createdLinksValue = useMemo(() => {
+    const shown = createdKeysOf(nodes);
+    for (const key of lateCreated) shown.add(key);
+    return { shown, add: addCreated };
+  }, [nodes, lateCreated, addCreated]);
   const body = (
+    <CreatedLinksCtx.Provider value={createdLinksValue}>
     <MainCheckoutResultsCtx.Provider value={mainCheckoutResults}>
       <SubagentWakesCtx.Provider value={subagentWakes}>
       <JobWakesCtx.Provider value={jobWakes}>
@@ -2393,6 +2420,7 @@ export const Transcript = memo(function Transcript({
       </JobWakesCtx.Provider>
       </SubagentWakesCtx.Provider>
     </MainCheckoutResultsCtx.Provider>
+    </CreatedLinksCtx.Provider>
   );
   return artifactResolve ? (
     <ArtifactResolverContext.Provider value={artifactResolve}>{body}</ArtifactResolverContext.Provider>
@@ -3313,6 +3341,7 @@ function NodeView({ node, live, queued }: { node: Node; live?: boolean; queued?:
           message={node.message}
           seq={node.seq}
           stale={node.stale}
+          times={node.times}
           ts={node.ts}
           variant={node.variant}
         />
@@ -3455,9 +3484,14 @@ function AuthErrorCard({ message, seq, settled }: { message: string; seq?: numbe
   const provider = help?.provider;
   const local = !!provider && LOCAL_LOGIN.has(provider);
   const relayable = !!provider && RELAY_LOGIN.has(provider);
+  // A session on Pi's own configuration that holds no key (the runner's "Pi has no API key for …"): no key
+  // of Orbit's was rejected, so the remedy is a key to run on, not an update to one.
+  const piKeyless = provider === 'pi' && message.includes('Pi has no API key');
   const title = !help
     ? 'Authentication failed'
-    : local
+    : piKeyless
+      ? `Pi has no API key${help.runnerName ? ` on “${help.runnerName}”` : ''}`
+      : local
         ? `Sign-in expired${help.accountLabel ? ` for ${help.accountLabel}` : ''}${help.runnerName ? ` on “${help.runnerName}”` : ''}`
         : 'Provider authentication failed';
   // The session moved past it: one muted line, the runtime's words a click away, and no actions —
@@ -3483,7 +3517,19 @@ function AuthErrorCard({ message, seq, settled }: { message: string; seq?: numbe
         <div className="chat-authfix-title">{title}</div>
       </div>
       <div className="chat-authfix-msg">{message}</div>
-      {local ? (
+      {piKeyless ? (
+        <>
+          <div className="chat-authfix-desc">
+            Pi's own configuration there has no key. Pick one of your API keys in this session's Provider menu,
+            or add one to <code>~/.pi/agent</code> on that machine, then send your message again.
+          </div>
+          {help?.onUseApiKey && (
+            <button className="chat-authfix-go" onClick={help.onUseApiKey} type="button">
+              Use an API key
+            </button>
+          )}
+        </>
+      ) : local ? (
         relayable ? (
           help?.runnerId && (
             <RunnerSignIn
@@ -3707,6 +3753,7 @@ function AutoRetryCard({
   message,
   seq,
   stale,
+  times,
   ts,
   variant,
 }: {
@@ -3714,6 +3761,7 @@ function AutoRetryCard({
   message: string;
   seq?: number;
   stale?: boolean;
+  times?: number;
   ts?: string;
   variant: AutoRetryVariant;
 }) {
@@ -3776,8 +3824,12 @@ function AutoRetryCard({
   // The runner's own connection broke before the provider answered (Antigravity's `request failed:`): the
   // card names the machine and its network instead of blaming the provider's API.
   const dropped = !quota && isDroppedConnectionErrorText(message);
+  // Antigravity's own "network issue" sentence: Google could not be reached, but unlike a dropped
+  // connection it does not say nothing ran, so the card does not promise that.
+  const unreachable = !quota && isNetworkIssueErrorText(message);
   const runner = help?.runnerName ? `“${help.runnerName}”` : null;
-  const onNextModel = !quota && !dropped ? (help?.retryOnNextModel ?? null) : null;
+  // The next model is the same engine's, behind the same network: no model fixes the runner's connection.
+  const onNextModel = !quota && !dropped && !unreachable ? (help?.retryOnNextModel ?? null) : null;
 
   return (
     <div className="chat-quota" data-seq={seq} data-needs-you={needsYou}>
@@ -3788,7 +3840,15 @@ function AutoRetryCard({
           <ClockCircleFilled className="chat-quota-icon" />
         )}
         <div className="chat-quota-title">
-          {gaveUp ? 'Auto-retry gave up' : quota ? window.title : dropped ? 'Connection dropped' : 'Provider unavailable'}
+          {gaveUp
+            ? 'Auto-retry gave up'
+            : quota
+              ? window.title
+              : dropped
+                ? 'Connection dropped'
+                : unreachable
+                  ? 'Can’t reach Google'
+                  : 'Provider unavailable'}
         </div>
       </div>
       <div className="chat-quota-msg">
@@ -3801,7 +3861,9 @@ function AutoRetryCard({
             ? `Tried ${help?.attempts} times — the quota still reports as spent. Over to you.`
             : dropped
               ? `Tried ${help?.attempts} times — the connection to Google still drops. Check ${runner ? `${runner}’s` : 'the runner’s'} network, then retry.`
-              : `Tried ${help?.attempts} times — the API is still failing. Over to you.`
+              : unreachable
+                ? `Tried ${help?.attempts} times — ${runner ?? 'the runner'} still can’t reach Google. Check its network, then retry.`
+                : `Tried ${help?.attempts} times — the API is still failing. Over to you.`
           : quota
             ? `${window.what} for ${cursor ? `${cursor.account} (${ENGINE_CLI_NAMES[AgentProvider.CURSOR]})` : (help?.provider ?? 'this provider')}${
                 help?.runnerName ? ` on “${help.runnerName}”` : ''
@@ -3810,7 +3872,9 @@ function AutoRetryCard({
                 : needsYou && !window.model ? ' Auto-retry is off.' : ''}`
             : `${dropped
                 ? `The connection from ${runner ?? 'this runner'} to Google broke before the model answered — nothing about your message caused it, and nothing ran. If this keeps happening, check that machine’s proxy or VPN.`
-                : `The ${help?.provider ?? 'provider'} API could not answer — nothing about your message caused it.`}${continues
+                : unreachable
+                  ? `${runner ?? 'This runner'} couldn’t reach Google’s server — nothing about your message caused it. If this keeps happening, check that machine’s proxy or VPN.`
+                  : `The ${help?.provider ?? 'provider'} API could not answer — nothing about your message caused it.`}${continues
                  ? ` Nothing to re-send — the failure landed on a turn that wasn’t yours.`
                  : needsYou ? ' Auto-retry is off.' : ''}`}
       </div>
@@ -3835,7 +3899,12 @@ function AutoRetryCard({
       )}
       {/* The error verbatim. Which one it was is the only actionable detail if it keeps
           recurring, and unlike a quota's sentence it is not restated by anything above. */}
-      {!quota && <div className="chat-quota-err">{message}</div>}
+      {!quota && (
+        <div className="chat-quota-err">
+          {message}
+          {times && times > 1 ? `  ×${times}` : ''}
+        </div>
+      )}
       {!armed && !firing && !gaveUp && live && window.model && rearmAt() && (
         <div className="chat-quota-when">
           Resets <b>{formatClock(rearmAt()!)}</b>{' '}
@@ -3956,7 +4025,7 @@ function AutoRetryCard({
               <span className="chat-quota-note">
                 {quota
                   ? 'The quota hasn’t reset yet — this will likely fail again.'
-                  : dropped
+                  : dropped || unreachable
                     ? 'The connection may still drop — this could fail again.'
                     : 'The API may still be failing — this could fail again.'}
               </span>
@@ -3967,7 +4036,7 @@ function AutoRetryCard({
             ) : null}
           </div>
           )}
-          {(onNextModel || (!quota && !dropped && help.onOtherModel)) && (
+          {(onNextModel || (!quota && !dropped && !unreachable && help.onOtherModel)) && (
             // The provider could not answer on this model; another may (docs/mocks/agy-output-retries). The
             // same words go out on it, and the session stays on that model. A row of its own, so the note
             // beside Retry ("this could fail again") is not read as said of the other model.
@@ -4246,7 +4315,8 @@ function TurnAttachments({ node }: { node: TextNode }) {
   const localImgs = node.images && node.images.length ? node.images : undefined;
   const refs = node.attachmentRefs ?? [];
   const imgRefs = localImgs ? [] : refs.filter((r) => !r.mime || r.mime.startsWith('image/'));
-  const fileRefs = refs.filter((r) => r.mime && !r.mime.startsWith('image/'));
+  const videoRefs = refs.filter((r) => r.mime?.startsWith('video/'));
+  const fileRefs = refs.filter((r) => r.mime && !r.mime.startsWith('image/') && !r.mime.startsWith('video/'));
   return (
     <>
       {localImgs && (
@@ -4260,6 +4330,13 @@ function TurnAttachments({ node }: { node: TextNode }) {
         <div className={sentImageGridClass(imgRefs.length)}>
           {imgRefs.map((r) => (
             <AttachmentImage key={r.id} id={r.id} />
+          ))}
+        </div>
+      )}
+      {videoRefs.length > 0 && (
+        <div className="chat-images">
+          {videoRefs.map((r) => (
+            <AttachmentVideo key={r.id} id={r.id} mime={r.mime!} name={r.name} />
           ))}
         </div>
       )}
@@ -4497,6 +4574,61 @@ function ResolvedAttachmentImage({
   if (!url) return <span className={loadingClassName} />;
   return <ChatImage src={url} className={className} alt={alt} />;
 }
+
+// A video the user sent, in the browser's own player inside the bubble. Its bytes are fetched like an
+// image's (the endpoint is bearer-guarded). Whatever it cannot play (an export, which embeds no video;
+// bytes that have gone or would not load; a format this browser can't decode) is the download chip.
+export function AttachmentVideo({ id, mime, name }: { id: string; mime: string; name?: string }) {
+  const resolve = useContext(AttachmentResolverContext);
+  const exp = useContext(ExportCtx);
+  const [url, setUrl] = useState<string | null>(null);
+  const [failed, setFailed] = useState(false);
+  useEffect(() => {
+    if (exp) return;
+    let active = true;
+    let made: string | null = null;
+    setUrl(null);
+    setFailed(false);
+    resolveFileObjectUrl(resolve, id)
+      .then(async (inert) => {
+        try {
+          return await playableVideoUrl(inert, mime);
+        } finally {
+          URL.revokeObjectURL(inert);
+        }
+      })
+      .then((u) => {
+        if (!u) throw new Error('not a video');
+        if (active) {
+          made = u;
+          setUrl(u);
+        } else {
+          URL.revokeObjectURL(u);
+        }
+      })
+      .catch(() => {
+        if (active) setFailed(true);
+      });
+    return () => {
+      active = false;
+      if (made) URL.revokeObjectURL(made);
+    };
+  }, [id, mime, resolve, exp]);
+  if (exp || failed) return <AttachmentFile id={id} name={name} mime={mime} card />;
+  if (!url) return <span className="chat-video chat-image-loading" />;
+  return (
+    <video
+      className="chat-video"
+      src={url}
+      controls
+      preload="metadata"
+      playsInline
+      aria-label={name || 'Video sent by user'}
+      onError={() => setFailed(true)}
+    />
+  );
+}
+
 
 const GENERIC_ATTACHMENT_NAMES = new Set(['attached file', 'file', 'untitled file', 'attachment', 'download']);
 
@@ -5474,13 +5606,14 @@ export const MD = memo(function MD({
   // stays the link it is today; nothing here asks the server for card data it could not draw.
   const cards = useContext(OrbitLinkCardsCtx);
   const exporting = useContext(ExportCtx) != null;
+  const shown = useContext(CreatedLinksCtx)?.shown;
   const plugins: RemarkPlugins = breaks
     ? [remarkGfm, remarkHardBreaks, remarkHtmlBlocks]
     : [remarkGfm, remarkHtmlBlocks];
   // The plugin and its options, as unified's own tuple: an entry here is an *attacher*, and a card
   // plugin handed over already called would be installed as one and asked to read a tree it was
   // never given.
-  if (cards && !exporting) plugins.push([orbitLinkRemarkPlugin, { host: cards.host }], orbitLinkGroupRemarkPlugin);
+  if (cards && !exporting) plugins.push([orbitLinkRemarkPlugin, { host: cards.host, shown }], orbitLinkGroupRemarkPlugin);
   if (tail) plugins.push(remarkTail);
   return (
     <div className="md">
@@ -5811,6 +5944,34 @@ function batchTasks(node: ToolNode): BatchTaskInput[] | null {
  * big enough to clip is past the ceiling anyway, and refetching it would be the price of a card
  * nobody asked to open.
  */
+/** Orbit's creates, whose row draws what they wrote under it once the receipt says it was written. */
+const ORBIT_CREATE_TOOLS = new Set(['mcp__orbit__task_create', 'mcp__orbit__task_create_batch', 'mcp__orbit__project_create']);
+
+/** What a create call wrote, as the refs its row draws cards for; empty for any other call, or one that wrote nothing. */
+function createdLinks(name: string, content: unknown, isError: boolean | undefined): OrbitLinkRef[] {
+  if (!ORBIT_CREATE_TOOLS.has(name) || isError) return [];
+  return writtenReceiptLinks(resultText(content)).flatMap((ref): OrbitLinkRef[] => {
+    const target = targetForReference(ref);
+    return target ? [{ target, source: { kind: 'ref', ref } }] : [];
+  });
+}
+
+/**
+ * The objects this transcript's create rows already draw as cards (by `linkKey`), so a reply that
+ * names one on a line of its own leaves it a link instead of drawing it twice. Seeded from the loaded
+ * results; a row whose result was clipped adds its own once it has read the whole one.
+ */
+const CreatedLinksCtx = createContext<{ shown: ReadonlySet<string>; add: (keys: string[]) => void } | null>(null);
+
+function createdKeysOf(nodes: Node[], out = new Set<string>()): Set<string> {
+  for (const node of nodes) {
+    if (node.kind !== 'tool') continue;
+    if (node.result) for (const link of createdLinks(node.name, node.result.content, node.result.isError)) out.add(linkKey(link.target));
+    createdKeysOf(node.children, out);
+  }
+  return out;
+}
+
 function isAutoOpenBatch(node: ToolNode): boolean {
   const tasks = batchTasks(node);
   return !!tasks && !node.truncated && tasks.length <= BATCH_AUTO_OPEN_MAX;
@@ -5894,18 +6055,29 @@ function ToolView({ node, live, startOpen }: { node: ToolNode; live?: boolean; s
   // So does the owner's chat reply to a card, whose words are the end of the result.
   const chatReply = ownerChatReplyOf(node) !== null;
   const landingSubmitCall = isLandingSubmitCandidateTool(node.name);
-  const needsWholeResult = node.name === 'mcp__orbit__session_create' || isQuestion || draftCall || chatReply || landingSubmitCall;
+  // A create draws what it wrote under its row (`OrbitLinkCreated`), read off its receipt while folded.
+  const createCall = ORBIT_CREATE_TOOLS.has(node.name);
+  const needsWholeResult =
+    node.name === 'mcp__orbit__session_create' || isQuestion || draftCall || chatReply || landingSubmitCall || createCall;
   const hideResult = resultRepeatsBody(node);
   const fullResult = useFullPayload(
     node.result?.seq ?? 0,
     node.result?.truncated,
-    ((manualOpen ?? usuallyOpen) || needsWholeResult) && !!node.result && !hideResult,
+    ((manualOpen ?? usuallyOpen) || needsWholeResult) && !!node.result && (!hideResult || createCall),
   );
   const input = fullInput?.input ?? node.input;
   const resultContent = fullResult ? fullResult.content : node.result?.content;
   // How a question ended lives only in the result text ("The user answered: …"), so the card reads
   // it back (`questionOutcome`, the same reader the native client is held to).
   const answer = node.result ? resultText(resultContent) : '';
+  const created = useMemo(
+    () => (createCall ? createdLinks(node.name, answer, node.result?.isError) : []),
+    [createCall, node.name, answer, node.result?.isError],
+  );
+  const createdLinksCtx = useContext(CreatedLinksCtx);
+  useEffect(() => {
+    if (created.length) createdLinksCtx?.add(created.map((link) => linkKey(link.target)));
+  }, [createdLinksCtx, created]);
   const ownerWords = chatReply ? ownerChatWords(answer) : null;
   const questions = useMemo(() => (isQuestion ? askedQuestions(input) : []), [isQuestion, input]);
   const outcome = useMemo(
@@ -6088,6 +6260,11 @@ function ToolView({ node, live, startOpen }: { node: ToolNode; live?: boolean; s
             ) : (
               <SubagentLiveLine node={node} live={live} />
             )))}
+        {created.length > 0 && (
+          <div className="chat-tool-created">
+            <OrbitLinkCreated links={created} />
+          </div>
+        )}
         {questions.length > 0 && !(hasDetail && open) && (
           <QuestionFolded
             questions={shown}

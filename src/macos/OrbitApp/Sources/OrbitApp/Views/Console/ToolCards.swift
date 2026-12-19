@@ -171,6 +171,51 @@ extension EnvironmentValues {
     }
 }
 
+private struct CreatedLinkKeysKey: EnvironmentKey {
+    static let defaultValue: Set<String> = []
+}
+
+private struct NoteCreatedLinksKey: EnvironmentKey {
+    static let defaultValue: (@MainActor ([String]) -> Void)? = nil
+}
+
+extension EnvironmentValues {
+    /// The objects this conversation's create rows draw as cards (`OrbitLinkTarget.key`): a reply's lone
+    /// link to one stays a link rather than drawing the card twice. Empty where no console sets it.
+    var createdLinkKeys: Set<String> {
+        get { self[CreatedLinkKeysKey.self] }
+        set { self[CreatedLinkKeysKey.self] = newValue }
+    }
+
+    /// Where a create row adds what it read off a result it had to fetch whole (`ConsoleModel.noteCreatedLinks`).
+    var noteCreatedLinks: (@MainActor ([String]) -> Void)? {
+        get { self[NoteCreatedLinksKey.self] }
+        set { self[NoteCreatedLinksKey.self] = newValue }
+    }
+}
+
+/// What an Orbit create wrote, under its "Create task" row (docs/mocks/task-create-card, A): the
+/// card a lone link in a reply draws, or one list for several tasks, and a project in the same two
+/// lines (docs/mocks/project-create-card) — read through the app's link cards, so it follows the
+/// object as a link's card does.
+struct CreatedCardsView: View {
+    let refs: [OrbitLinkRef]
+    @Environment(AppModel.self) private var app: AppModel?
+
+    var body: some View {
+        Group {
+            if refs.count > 1, refs.allSatisfy({ $0.kind == .task }) {
+                OrbitLinkTaskListView(refs: refs)
+            } else {
+                VStack(alignment: .leading, spacing: 6) {
+                    ForEach(refs, id: \.target.key) { OrbitLinkCardView(ref: $0, compact: true) }
+                }
+            }
+        }
+        .task(id: refs.map(\.target.key)) { app?.linkCards?.note(refs) }
+    }
+}
+
 struct ToolCardView: View {
     let card: ToolCard
     /// Workflow rows provide their own labeled disclosure and reuse this card's full detail.
@@ -212,6 +257,7 @@ struct ToolCardView: View {
     /// A SubAgent's end turns, joined to their cards by run id (`SubagentCardEnd`).
     @Environment(\.subagentWakes) private var subagentWakes
     @Environment(\.subagentQueuedWakes) private var subagentQueuedWakes
+    @Environment(\.noteCreatedLinks) private var noteCreatedLinks
 
     init(card: ToolCard, fullPayload: (@MainActor (Int) async -> JSONValue?)? = nil, showsHeader: Bool = true) {
         self.card = card
@@ -410,8 +456,15 @@ struct ToolCardView: View {
         guard LandingCandidateCall.isToolName(card.name) else { return nil }
         return LandingCandidateCall.parse(name: card.name, input: card.input, result: result)
     }
+    /// What an Orbit create wrote, read off its receipt even while folded: drawn under the row
+    /// (`CreatedCardsView`, docs/mocks/task-create-card A; web `OrbitLinkCreated`).
+    private var createdRefs: [OrbitLinkRef] {
+        guard ToolReceiptLinks.createTools.contains(card.name), card.status == .ok else { return [] }
+        return ToolReceiptLinks.refs(result)
+    }
     private var needsWholeResult: Bool {
         card.name == "mcp__orbit__session_create"
+            || ToolReceiptLinks.createTools.contains(card.name)
             || LandingCandidateCall.isToolName(card.name)
             || WikiChatLogic.isDraftingCall(card.name, command: card.input["command"]?.stringValue)
     }
@@ -495,6 +548,12 @@ struct ToolCardView: View {
                     .font(.orbitMonoFine).italic().foregroundStyle(.secondary)
                     .lineLimit(1).truncationMode(.tail)
                     .padding(.leading, 42)
+            }
+            if !createdRefs.isEmpty {
+                CreatedCardsView(refs: createdRefs).padding(.leading, 42)
+                    // A clipped receipt is only read here, once fetched whole: tell the console, so the
+                    // reply's own link to the task does not draw it a second time.
+                    .task(id: createdRefs.map(\.target.key)) { noteCreatedLinks?(createdRefs.map(\.target.key)) }
             }
             if isOpen {
                 detail

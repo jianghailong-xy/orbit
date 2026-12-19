@@ -1,6 +1,6 @@
 ---
 name: upgrade
-description: Upgrade the Orbit Docker Compose deployment — rebuild the apiserver and web images from the current source and recreate only the services that changed (apiserver applies DB migrations on boot); an unchanged postgres is left running. Refreshing the postgres/gateway base images is opt-in via --pull-base. With ORBIT_REGISTRY set it is a two-stage release instead: build, boot-check and push here, tagged by commit, then pull and recreate on ORBIT_DEPLOY_HOST, which builds nothing, handing the apiserver and web over without a gap; a rollback deploys an earlier commit (--deploy). From a session on another workspace, production is deployed through SubAgents: orbit-ws03 builds and deploys, then orbit-prod checks the host and moves its checkout to the release. Use whenever someone wants to deploy the latest code, update/upgrade the running containers, bring a Compose deployment up to date, or roll one back.
+description: Upgrade the Orbit Docker Compose deployment — rebuild the apiserver and web images from the current source and recreate only the services that changed (apiserver applies DB migrations on boot); an unchanged postgres is left running. Refreshing the postgres/gateway base images is opt-in via --pull-base. With ORBIT_REGISTRY set it is a two-stage release instead: build, boot-check and push here, tagged by commit, then pull and recreate on ORBIT_DEPLOY_HOST, which builds nothing, handing the apiserver and web over without a gap; a rollback deploys an earlier commit (--deploy --rollback). From a session on another workspace, production is deployed through SubAgents: orbit-ws03 builds and deploys, then orbit-prod checks the host and moves its checkout to the release. Use whenever someone wants to deploy the latest code, update/upgrade the running containers, bring a Compose deployment up to date, or roll one back.
 ---
 
 # Upgrade the Orbit stack
@@ -219,8 +219,11 @@ applies, and the script does exactly what the sections above say.
 ORBIT_REGISTRY=10.66.0.3:30500 ORBIT_DEPLOY_HOST=root@10.66.0.4 .claude/skills/upgrade/upgrade.sh --prune
 # Build, check and push only: the release is in the registry, and nothing runs it yet.
 ORBIT_REGISTRY=10.66.0.3:30500 .claude/skills/upgrade/upgrade.sh --build-only
-# Deploy a release that is in the registry already, building nothing. A rollback is this, with an earlier commit.
+# Deploy a release that is in the registry already, building nothing. Refused when the commit the target
+# runs is not an ancestor of it: that would roll the target back. A rollback is this, with --rollback.
 ORBIT_REGISTRY=10.66.0.3:30500 ORBIT_DEPLOY_HOST=root@10.66.0.4 .claude/skills/upgrade/upgrade.sh --deploy <40-character commit>
+# Roll back to an earlier or diverged release.
+ORBIT_REGISTRY=10.66.0.3:30500 ORBIT_DEPLOY_HOST=root@10.66.0.4 .claude/skills/upgrade/upgrade.sh --deploy <40-character commit> --rollback
 # What that deploy would change on the target, changing nothing there.
 ORBIT_REGISTRY=10.66.0.3:30500 ORBIT_DEPLOY_HOST=root@10.66.0.4 .claude/skills/upgrade/upgrade.sh --plan <40-character commit>
 # A release whose migration the running release's code cannot run against: stop, then start (below).
@@ -301,8 +304,21 @@ the two Compose files a target lists beside `docker-compose.yml`, `deploy/postgr
 `scripts/pg-monitor-role.sh`. They are staged under `.upgrade/release-<commit>/` there, beside
 `deploy/two-stage/deploy-stage.sh`, which then, on the target:
 
+**The ancestry guard, on this host, before anything is pulled or changed.** A deploy — `--deploy <commit>`, and
+a plain release's deploy stage — is refused unless the commit the target runs (the second field of
+`.upgrade/history`'s last line there) is an ancestor of the commit being deployed, or that commit itself:
+deploying anything else would roll the target back, dropping the commits between, which the refusal names
+(`git log --oneline <new>..<running>`, first 10). A missing or empty history (a first deploy) passes; a running
+commit this checkout does not have is fetched from origin once, and if it still cannot be placed the deploy is
+refused. `--rollback` is the documented way past the guard, for a deliberate rollback. The answer holds only for
+the history the guard read, so the deploy stage reads it again on the target under the deploy lock (step 1) and
+stops, changing nothing, if another deploy landed between the two reads. A plan is not held to the guard: a
+rollback is planned before it is deployed.
+
 1. takes the target's upgrade lock, `/tmp/orbit-upgrade.lock`, as a single host's upgrade takes its own: one
-   upgrade at a time, a second refused at once, a lock whose holder is gone taken over;
+   upgrade at a time, a second refused at once, a lock whose holder is gone taken over. Under it, a guarded
+   deploy's first check is the ancestry guard's commit (below): the history is read again, and the deploy stops,
+   changing nothing, if it moved since release.sh read it;
 2. stops, having changed nothing, where the target has no `.env`, where its `.env` switches on managed
    runners on Docker (the `managed-runners-docker` profile: their images are built where they run), or where a `postgres` of the name this release renders
    keeps its `/archive` in another directory;
@@ -397,8 +413,10 @@ to be copied to the registry, as `base-images.env` says, before a release names 
 failing before anything is recreated. `release.sh` ships the script from the checkout that runs it, not from the commit
 deployed, so drive every rollback from a checkout that has the new `deploy-stage.sh`, not from the release rolled back to.
 
-**Rollback.** Deploy an earlier release: `upgrade.sh --deploy <its commit>`, with the same
-`ORBIT_REGISTRY` and `ORBIT_DEPLOY_HOST`; `--plan <its commit>` first shows what it changes. Its images are in
+**Rollback.** Deploy an earlier release with `--rollback`: `upgrade.sh --deploy <its commit> --rollback`, with the same
+`ORBIT_REGISTRY` and `ORBIT_DEPLOY_HOST`; `--plan <its commit>` first shows what it changes. Without `--rollback`
+the ancestry guard (above) refuses the deploy, since the commit the target runs is not an ancestor of an earlier
+one. Its images are in
 the registry (the target keeps only the last 3 releases' images, so an older one is pulled again), its files come from its commit, nothing is built, and `up` recreates what differs from it. Its hosted
 runners' image is its own too: the profile names it again, and the runners move back onto it once idle. The
 target's `.upgrade/history` lists the releases it ran, newest last. The database keeps the migrations a later

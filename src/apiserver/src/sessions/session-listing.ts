@@ -44,6 +44,7 @@ export interface ListingRowFacts {
   released?: boolean | null;
   lastTurnOutcome?: string | null;
   endReason?: string | null;
+  sandboxQueued?: boolean | null;
 }
 
 const knownPhase = (phase: string | null | undefined): string | null =>
@@ -59,12 +60,12 @@ const rowFailed = (row: ListingRowFacts): boolean =>
 export const listingRowNeedsOwner = (row: ListingRowFacts): boolean =>
   (row.pendingApprovals ?? 0) > 0 || (rowFailed(row) && !row.retryAt);
 
-/** `sessionIsWorking`: phase RUNNING or PENDING (the status word without the phase fields), or a failure the server
- *  is retrying. */
+/** `sessionIsWorking`: phase RUNNING or PENDING (the status word without the phase fields), phase IDLE with
+ *  `sandboxQueued` (all of its sandboxes waiting for room), or a failure the server is retrying. */
 export const listingRowIsWorking = (row: ListingRowFacts): boolean => {
   const phase = knownPhase(row.phase);
   const inFlight = phase ? phase === 'RUNNING' || phase === 'PENDING' : row.status === 'RUNNING' || row.status === 'PENDING';
-  return inFlight || (row.status === 'FAILED' && !!row.retryAt);
+  return inFlight || (phase === 'IDLE' && row.sandboxQueued === true) || (row.status === 'FAILED' && !!row.retryAt);
 };
 
 /** `sessionIsRunning`: executing now (phase RUNNING, or status RUNNING without phase), rather than queued or

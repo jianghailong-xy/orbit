@@ -110,6 +110,17 @@ class EngineErrorsTest {
         assertFalse(EngineErrors.isDroppedConnectionErrorText(null))
     }
 
+    /** Antigravity's own sentence for a request to Google that failed (a user's session, 2026-12-16) is retried, as its own kind. */
+    @Test fun antigravitysNetworkIssueIsRetried() {
+        val issue = "There was a network issue connecting to the server, please try again."
+        assertTrue(EngineErrors.isRetryableApiErrorText(issue))
+        assertTrue(EngineErrors.isNetworkIssueErrorText("  $issue"))
+        assertFalse(EngineErrors.isDroppedConnectionErrorText(issue))
+        assertTrue(EngineErrors.retryableEngineErrorPrefixes.contains(EngineErrors.networkIssueErrorPrefix))
+        assertFalse(EngineErrors.isRetryableApiErrorText("agy said \"$issue\" twice."))
+        assertFalse(EngineErrors.isNetworkIssueErrorText(null))
+    }
+
     /** Antigravity refusing a model and effort Google's model list briefly left out is retried (production 2026-12-09). */
     @Test fun anAntigravityRefusedEffortIsRetried() {
         val refused = "invalid model selection (--model \"gemini-4-neon\" --effort \"high\"): --effort is not supported for model \"gemini-4-neon\""

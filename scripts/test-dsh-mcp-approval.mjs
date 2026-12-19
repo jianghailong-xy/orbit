@@ -22,6 +22,7 @@ export const unitScenarios = [
   'TestDshAutoRoutineEscalation',
   'TestDshAutoUploadsEdit',
   'TestDshToolGate',
+  'TestDshContainerGateByMode',
   'TestDshPermissionCard',
   'TestDshMCPServers',
   ...['orbit-server-and-session-identity', 'sse-entry-refused-before-launch', 'unverified-remote-refused', 'relative-command-refused',
@@ -57,6 +58,9 @@ export const realScenarios = [
   'TestDshRealAutoUploads',
   'TestDshRealToolGateAsksInAuto',
   'TestDshRealToolGateRefusesInDontAsk',
+  'TestDshRealContainerGateAsksInDefault',
+  'TestDshRealContainerGateRefusesInDontAsk',
+  'TestDshRealContainerGateAllowsInAuto',
 ];
 export const goScenarios = [...unitScenarios, ...regressionScenarios, ...realScenarios];
 export const raceScenarios = [...unitScenarios, ...regressionScenarios];

@@ -142,6 +142,10 @@ test('the attention sections read a row as sessionGrouping.ts does', () => {
   assert.deepEqual(row({ phase: 'IDLE', released: true, lastTurnOutcome: 'FAILED', endReason: 'user', status: 'CANCELLED' }),
     { needs: false, working: false, running: false });
   assert.deepEqual(row({ phase: 'PENDING', released: false, status: 'QUEUED' }), { needs: false, working: true, running: false });
+  assert.deepEqual(row({ phase: 'IDLE', released: false, status: 'AWAITING_INPUT', sandboxQueued: true }),
+    { needs: false, working: true, running: false });
+  assert.deepEqual(row({ phase: 'IDLE', released: false, status: 'AWAITING_INPUT', sandboxQueued: false }),
+    { needs: false, working: false, running: false });
   // Without them (an unknown phase reads as none), the status word decides.
   assert.deepEqual(row({ phase: 'LATER', status: 'PENDING' }), { needs: false, working: true, running: false });
   assert.deepEqual(row({ phase: 'LATER', status: 'RUNNING' }), { needs: false, working: true, running: true });

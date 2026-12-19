@@ -75,7 +75,7 @@ internal fun AutoRetryCard(notice: AutoRetryNotice, console: SessionConsole) {
             }
         }
         if (s.showsMessage) SelectionContainer {
-            Text(notice.message, style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
+            Text(notice.shownMessage, style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
         }
         // A quota leads with the moment its window resets, the countdown beside it; a provider error's minutes are the whole story.
         s.countdown?.let { countdown ->
