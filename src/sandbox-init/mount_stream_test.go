@@ -15,6 +15,24 @@ func (r *mountRig) barrier(t *testing.T, id uint64) {
 	r.send(t, &mountMessage{Type: msgTypeBarrier, ID: id, Body: &struct{}{}})
 }
 
+func TestFreshnessQueuePreservesRequestOrder(t *testing.T) {
+	d := newMountDaemon([16]byte{}, testOpen(), 1<<20)
+	d.stream = &mountStream{}
+	write := mountMessage{Type: msgTypeRequest, Op: opWrite, ID: 1}
+	read := mountMessage{Type: msgTypeRequest, Op: opRead, ID: 2}
+	bulk := mountMessage{Type: msgTypeRequest, Op: opBulkread, ID: 3}
+	ping := mountMessage{Type: msgTypePing}
+	barrier := mountMessage{Type: msgTypeBarrier, ID: 4}
+	for _, m := range []mountMessage{write, read, ping, bulk, barrier} {
+		d.send(m)
+	}
+	for i, want := range []mountMessage{ping, barrier, write, read, bulk} {
+		if got := d.stream.queue[i]; got != want {
+			t.Fatalf("queue[%d] = %+v, want %+v", i, got, want)
+		}
+	}
+}
+
 func TestMountStreamTrustAndRescan(t *testing.T) {
 	f := fixture("d/f", 3, unix.S_IFREG|0644, 3)
 	dir := fixture("d", 2, unix.S_IFDIR|0755, 0)
