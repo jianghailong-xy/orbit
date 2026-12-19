@@ -23,7 +23,7 @@ import (
 // "Missing optional dependency @openai/codex-linux-x64". The runner said so in its log and left the
 // machine like that until somebody reinstalled Codex by hand 70 minutes later. 2026-10-05's 0.160.1
 // break was the same window (18:33:51Z and 18:35:04Z). Every npm engine that ships its binary as a
-// per-platform optional dependency can do it: Codex, OpenCode (opencode-ai), Claude Code installed
+// per-platform optional dependency can do it: Codex, OpenCode (@opencode/cli), Claude Code installed
 // from npm.
 //
 // So the update loop now repairs it, unattended, in the order that keeps the most: the version the
@@ -115,32 +115,39 @@ func (n npmGlobalInstall) version() string {
 // --prefer-online because the registry lets npm cache a package's version list for five minutes,
 // and the list the update just cached is the one that did not have the platform package yet.
 func (n npmGlobalInstall) installArgs(version string) []string {
-	return []string{"install", "-g", "--prefix", n.prefix, "--include=optional", "--prefer-online", n.pkg + "@" + version}
+	args := append([]string{"install", "-g", "--prefix", n.prefix, "--include=optional", "--prefer-online"}, openCodeNpmFlags(n.pkg)...)
+	return append(args, n.pkg+"@"+version)
 }
 
 func (n npmGlobalInstall) installLine(version string) string {
 	return "npm " + strings.Join(n.installArgs(version), " ")
 }
 
-// repairNpmEngine reinstalls an npm engine that does not start, trying each version in turn until
+// npmRelease is one version of an npm engine to reinstall.
+type npmRelease struct {
+	npmGlobalInstall
+	at string
+}
+
+// repairNpmEngine reinstalls an npm engine that does not start, trying each release in turn until
 // binPath starts again. It returns the version and the command line that repaired it ("" when none
 // did) and one line per attempt that did not.
-func repairNpmEngine(ctx context.Context, inst npmGlobalInstall, binPath, servicePath string, env []string, versions []string) (fixedAt, fixedWith string, tried []string) {
+func repairNpmEngine(ctx context.Context, binPath, servicePath string, env []string, releases []npmRelease) (fixedAt, fixedWith string, tried []string) {
 	npm, ok := lookPathIn("npm", servicePath)
 	if !ok {
 		return "", "", []string{"npm isn't on this runner's PATH"}
 	}
-	seen := map[string]bool{}
-	for _, v := range versions {
-		if v == "" || seen[v] {
+	seen := map[npmRelease]bool{}
+	for _, r := range releases {
+		if r.at == "" || seen[r] {
 			continue
 		}
-		seen[v] = true
-		line := inst.installLine(v)
+		seen[r] = true
+		line := r.installLine(r.at)
 		logln("engine-repair: running", line)
-		err := runNpm(ctx, npm, inst.installArgs(v), env)
+		err := runNpm(ctx, npm, r.installArgs(r.at), env)
 		if engineRunnableAt(binPath) {
-			return v, line, tried
+			return r.at, line, tried
 		}
 		result := "still does not start"
 		if err != nil {
@@ -183,9 +190,15 @@ func repairAfterUpdate(ctx context.Context, spec engineSpec, binPath, servicePat
 		if errors.Is(ctx.Err(), context.DeadlineExceeded) {
 			ctx = context.WithoutCancel(ctx)
 		}
-		target := inst.version()
+		// What the update put in, read off the command again: OpenCode's step from 1 to 2 is another
+		// package, @opencode/cli in place of opencode-ai.
+		put := inst
+		if now, ok := npmGlobalInstallOf(binPath); ok {
+			put = now
+		}
+		target := put.version()
 		var fixedAt, fixedWith string
-		fixedAt, fixedWith, tried = repairNpmEngine(ctx, inst, binPath, servicePath, env, []string{target, prev})
+		fixedAt, fixedWith, tried = repairNpmEngine(ctx, binPath, servicePath, env, []npmRelease{{put, target}, {inst, prev}})
 		if fixedWith != "" {
 			now := engineVersion(binPath)
 			facts.installed = now
@@ -203,8 +216,12 @@ func repairAfterUpdate(ctx context.Context, spec engineSpec, binPath, servicePat
 				return rec, spec.name + " — repaired " + shownVersion(now) + " with `" + fixedWith + "`"
 			}
 			logln("engine-update:", spec.name, "rolled back to", fixedAt, "with", fixedWith)
+			notTarget := ""
+			if target != "" { // empty when the update took the package out and put none in
+				notTarget = "reinstalling " + target + " did not make it start, so "
+			}
 			rec := recordEngineUpdate(spec.bin, updateFailed,
-				step+detail+"; reinstalling "+target+" did not make it start, so Orbit put "+fixedAt+" back with `"+fixedWith+
+				step+detail+"; "+notTarget+"Orbit put "+fixedAt+" back with `"+fixedWith+
 					"`. The next pass tries the update again.", facts)
 			return rec, spec.name + " — update failed, rolled back to " + fixedAt + ": " + detail
 		}
