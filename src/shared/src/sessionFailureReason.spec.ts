@@ -4,6 +4,8 @@ import { RunFailureKind } from './runFailureKind';
 import {
   HARNESS_FAILURE_CODES,
   isHarnessFailureCode,
+  NOT_COUNTED_FAILURE_CODES,
+  notCountedFailureClass,
   parseRecordedFailureCode,
   RUN_FAILURE_KIND_CLASSES,
   RUNNER_FAILURE_CODES,
@@ -172,6 +174,26 @@ describe('sessionFailureReason', () => {
     expect(isHarnessFailureCode('CHECK_MISMATCH')).toBe(false);
     for (const value of [UNCLASSIFIED_FAILURE, 'A_NEWER_CODE', 'constructor', '', null, undefined, 7]) {
       expect(isHarnessFailureCode(value)).toBe(false);
+    }
+  });
+
+  it('lists the codes not counted against a task off both class tables: every HARNESS, SETUP and POLICY_GATE code', () => {
+    const expected = [
+      ...SESSION_FAILURE_CODES.filter((code) => ['HARNESS', 'SETUP', 'POLICY_GATE'].includes(SESSION_FAILURE_CODE_CLASSES[code])),
+      ...SOURCE_REFUSAL_CODES.filter((code) => ['SETUP', 'POLICY_GATE'].includes(SOURCE_REFUSAL_CLASSES[code])),
+    ];
+    expect([...NOT_COUNTED_FAILURE_CODES].sort()).toEqual([...expected].sort());
+    // Every source refusal code is SETUP or POLICY_GATE today, so every refused start is excused.
+    expect(SOURCE_REFUSAL_CODES.every((code) => NOT_COUNTED_FAILURE_CODES.includes(code))).toBe(true);
+    for (const code of SESSION_FAILURE_CODES) {
+      const cls = SESSION_FAILURE_CODE_CLASSES[code];
+      expect(notCountedFailureClass(code), code).toBe(['HARNESS', 'SETUP', 'POLICY_GATE'].includes(cls) ? cls : null);
+    }
+    for (const code of SOURCE_REFUSAL_CODES) expect(notCountedFailureClass(code), code).toBe(SOURCE_REFUSAL_CLASSES[code]);
+    // A failed task check is the task's, and an unclassified failure is nobody's yet.
+    expect(notCountedFailureClass('CHECK_MISMATCH')).toBeNull();
+    for (const value of [UNCLASSIFIED_FAILURE, 'A_NEWER_CODE', 'constructor', '', null, undefined, 7]) {
+      expect(notCountedFailureClass(value)).toBeNull();
     }
   });
 });

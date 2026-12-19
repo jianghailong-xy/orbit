@@ -220,6 +220,6 @@ export const BLOCKER_SIGNAL_EXIT_INVENTORY = [
     family: 'DURABLE_SIGNAL',
     type: 'HARNESS_FAULTS_HELD',
     resolveWhen:
-      "A run of the task's work that is not one of Orbit's own faults joins its newest three: a run started by hand (Run Now / task_start) lifts the hold while it runs, and for good unless it too ends on a HARNESS failure code. The hold is derived from the runs (tasks/harness-fault-hold.ts), so nothing has to be cleared. Also ends when the task is DONE, CANCELLED or deleted. The timeline comment remains append-only audit evidence.",
+      "A run of the task's work that did not fail on a HARNESS, SETUP or POLICY_GATE code joins its newest three: a run started by hand (Run Now / task_start) lifts the hold while it runs, and for good unless it too ends on one of those failure codes. The hold is derived from the runs (tasks/harness-fault-hold.ts), so nothing has to be cleared. Also ends when the task is DONE, CANCELLED or deleted. The timeline comment remains append-only audit evidence.",
   },
 ] as const satisfies readonly BlockerSignalExitRegistration[];

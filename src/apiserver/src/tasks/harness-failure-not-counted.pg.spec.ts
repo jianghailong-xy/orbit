@@ -3,7 +3,16 @@ import { randomUUID } from 'node:crypto';
 import test from 'node:test';
 
 import { CreatorType, Prisma, PrismaClient, RunnerStatus, TaskStatus } from '@prisma/client';
-import { HARNESS_FAILURE_CODES, RunStatus } from '@orbit/shared';
+import {
+  HARNESS_FAILURE_CODES,
+  NOT_COUNTED_FAILURE_CODES,
+  notCountedFailureClass,
+  RunStatus,
+  SESSION_FAILURE_CODE_CLASSES,
+  SESSION_FAILURE_CODES,
+  SOURCE_REFUSAL_CLASSES,
+  SOURCE_REFUSAL_CODES,
+} from '@orbit/shared';
 
 import { countedFilter, notCountedSql, runNotCounted } from '../common/run-not-counted';
 import { releaseWasFailureFilter } from '../common/session-release';
@@ -20,17 +29,20 @@ import { readRunHistory } from './task-route-decision';
 import { TasksService } from './tasks.service';
 
 /**
- * A failure that is Orbit's own is not the task's (owner decision, 2026-12-17; the session failure reasons plan, T7).
+ * A failure that is Orbit's own, the machine's or a project rule's is not the task's (owner decision, 2026-12-17; the
+ * session failure reasons plan, T7; extended to SETUP and POLICY_GATE on 2026-12-19).
  *
- * A failed run recorded with a HARNESS failure code neither raises the next run's model tier nor counts against the
- * task's failure budget, while a failed task check (CHECK_MISMATCH) still does both. What is proven here, over a real
- * PostgreSQL and through the doors that start a run:
+ * A failed run recorded with a HARNESS, SETUP or POLICY_GATE failure code neither raises the next run's model tier nor
+ * counts against the task's failure budget, while a failed task check (CHECK_MISMATCH) still does both. What is proven
+ * here, over a real PostgreSQL and through the doors that start a run:
  *
- * - the three forms of the one definition agree on one fixture: runNotCounted (TypeScript), countedFilter (the Prisma
- *   filter the failure budget reads) and notCountedSql (the raw SQL the routing report and tier evidence read);
+ * - the three forms of the one definition agree on one fixture holding every one of those codes: runNotCounted
+ *   (TypeScript), countedFilter (the Prisma filter the failure budget reads) and notCountedSql (the raw SQL the routing
+ *   report and tier evidence read);
  * - the route of the next run, read off its recorded decision;
  * - the sweep's retry policy: no backoff and no budget spent on such a failure;
- * - its brake: the third such failure in a row holds the task, and its owner is told once.
+ * - its brake: the third such failure in a row, of any of the three classes, holds the task, and its owner is told
+ *   once.
  *
  *     bash scripts/run-pg-spec.sh src/apiserver/src/tasks/harness-failure-not-counted.pg.spec.ts
  *
@@ -158,11 +170,18 @@ async function runNow(s: Services, target: Fixture, taskId: string): Promise<str
  * The run ends FAILED as the runner's /finalize, the reaper or a task check leaves it: released by a failure, with the
  * code its failure was recorded with (null for a row written before codes were).
  */
-async function fail(db: PrismaClient, sessionId: string, failureCode: string | null, error = 'the engine stopped') {
+async function fail(db: PrismaClient, sessionId: string, failureCode: string | null, error = errorOf(failureCode)) {
   await db.session.update({
     where: { id: sessionId },
     data: { turnState: null, finishedAt: new Date(), lastTurnOutcome: 'FAILED', error, failureCode },
   });
+}
+
+/** A source refusal's run reads `<CODE>: <reason>`, as session-source.ts writes it; any other run a plain sentence. */
+function errorOf(failureCode: string | null): string {
+  return (SOURCE_REFUSAL_CODES as readonly (string | null)[]).includes(failureCode)
+    ? `${failureCode}: the runner refused the start before any engine ran`
+    : 'the engine stopped';
 }
 
 const workRuns = (db: PrismaClient, taskId: string) => db.session.findMany({
@@ -203,24 +222,35 @@ async function routeOf(db: PrismaClient, sessionId: string) {
   };
 }
 
-test('one fixture, three forms: a HARNESS code is not counted by runNotCounted, countedFilter or notCountedSql, and '
-  + 'every other failure still is',
+test('one fixture, three forms: a HARNESS, SETUP or POLICY_GATE code is not counted by runNotCounted, countedFilter or '
+  + 'notCountedSql, and every other failure still is',
 { skip, timeout: 300_000 }, async () => {
   assertCoordinatorPgUrlIsIsolated(URL!);
   const s = connect();
   try {
     const target = await fixture(s.db, 'three-forms');
     const taskId = await taskIn(s.db, target);
-    // One failed run for each HARNESS code, then the failures that are not Orbit's: a task check that disagreed, an
-    // engine that is not installed, a failure nobody classified, and a row from before codes were recorded.
-    const counted = ['CHECK_MISMATCH', 'ENGINE_NOT_INSTALLED', 'UNCLASSIFIED', null];
+    // One failed run for each HARNESS, SETUP and POLICY_GATE code, Orbit's own and the source refusals', then the
+    // failures that are the task's or nobody's yet: a task check that disagreed, a failure nobody classified, and a row
+    // from before codes were recorded.
+    const counted = ['CHECK_MISMATCH', 'UNCLASSIFIED', null];
     const codeOf = new Map<string, string | null>();
-    for (const code of [...HARNESS_FAILURE_CODES, ...counted]) {
+    for (const code of [...NOT_COUNTED_FAILURE_CODES, ...counted]) {
       const run = await runNow(s, target, taskId);
       await fail(s.db, run, code, code === 'CHECK_MISMATCH' ? CHECK_FAILED : undefined);
       codeOf.set(run, code);
     }
-    assert.ok(HARNESS_FAILURE_CODES.length >= 8, 'the fixture covers every HARNESS code there is');
+    // The fixture covers every code of the three classes there is, read off the two class tables themselves.
+    const excused = (cls: string) => ['HARNESS', 'SETUP', 'POLICY_GATE'].includes(cls);
+    const everyCode = [
+      ...SESSION_FAILURE_CODES.filter((code) => excused(SESSION_FAILURE_CODE_CLASSES[code])),
+      ...SOURCE_REFUSAL_CODES.filter((code) => excused(SOURCE_REFUSAL_CLASSES[code])),
+    ];
+    assert.deepEqual([...NOT_COUNTED_FAILURE_CODES].sort(), [...everyCode].sort());
+    const fixtureCodes = new Set(codeOf.values());
+    for (const code of [...HARNESS_FAILURE_CODES, ...everyCode]) assert.ok(fixtureCodes.has(code), `${code} is in the fixture`);
+    const classes = new Set(NOT_COUNTED_FAILURE_CODES.map((code) => notCountedFailureClass(code)));
+    assert.deepEqual([...classes].sort(), ['HARNESS', 'POLICY_GATE', 'SETUP'], 'each class is in the fixture');
 
     const rows = await s.db.session.findMany({
       where: { taskId, startsTaskWork: true },
@@ -241,15 +271,17 @@ test('one fixture, three forms: a HARNESS code is not counted by runNotCounted, 
     const history = await readRunHistory(s.prisma, target.ownerId, taskId);
     assert.equal(history.length, rows.length);
 
+    const expectedOf = { HARNESS: 'harness', SETUP: 'setup', POLICY_GATE: 'policy-gate' } as const;
     for (const [index, [id, code]] of [...codeOf].entries()) {
-      const harness = (HARNESS_FAILURE_CODES as readonly (string | null)[]).includes(code);
-      assert.equal(byTs.get(id), harness ? 'harness' : null, `runNotCounted, ${code}`);
-      assert.equal(budget.has(id), !harness, `countedFilter, ${code}`);
-      assert.equal(bySql.get(id), harness, `notCountedSql, ${code}`);
+      const cls = notCountedFailureClass(code);
+      const expected = cls ? expectedOf[cls] : null;
+      assert.equal(byTs.get(id), expected, `runNotCounted, ${code}`);
+      assert.equal(budget.has(id), expected === null, `countedFilter, ${code}`);
+      assert.equal(bySql.get(id), expected !== null, `notCountedSql, ${code}`);
       const inHistory = history.find((run) => run.ordinal === index + 1);
-      assert.equal(inHistory?.notCounted ?? null, harness ? 'harness' : null, `readRunHistory, ${code}`);
+      assert.equal(inHistory?.notCounted ?? null, expected, `readRunHistory, ${code}`);
     }
-    assert.equal(budget.size, counted.length, 'the budget counts exactly the failures that are not Orbit\'s own');
+    assert.equal(budget.size, counted.length, 'the budget counts exactly the failures that are the task\'s or unclassified');
   } finally {
     await s.db.$disconnect();
   }
@@ -378,12 +410,12 @@ test(`the third HARNESS failure in a row holds the task and tells its owner once
     assert.match(held?.requiredAction ?? '', /start the task by hand/);
     const [comment, ...more] = await holdComments(db, taskId);
     assert.deepEqual(more, []);
-    assert.match(comment.body, /Held after 3 Orbit faults in a row \(recorded by Orbit\)/);
+    assert.match(comment.body, /Held after 3 failures in a row that were not the task's \(recorded by Orbit\)/);
     assert.match(comment.body, /the engine did not come up \(start 3\)/, 'the comment carries the last fault\'s own words');
     assert.equal(s.alerts.length, 1);
     assert.deepEqual({ ownerId: s.alerts[0].ownerId, title: s.alerts[0].title },
-      { ownerId: target.ownerId, title: 'Task held after 3 Orbit faults' });
-    assert.match(s.alerts[0].message, new RegExp(`"${target.label} task" stopped on a fault of Orbit's own 3 times in a row`));
+      { ownerId: target.ownerId, title: 'Task held after 3 failures that were not its own' });
+    assert.match(s.alerts[0].message, new RegExp(`"${target.label} task" stopped 3 times in a row before its work could be judged`));
 
     // Once: the sweep reads the held task again every minute, and a day on.
     await sweep(s);
@@ -412,3 +444,156 @@ test(`the third HARNESS failure in a row holds the task and tells its owner once
     await s.db.$disconnect();
   }
 });
+
+
+test('the next run keeps its tier and its model after a SETUP failure or a POLICY_GATE refusal, and is one tier up '
+  + 'after a failed check',
+{ skip, timeout: 300_000 }, async () => {
+  assertCoordinatorPgUrlIsIsolated(URL!);
+  const s = connect();
+  try {
+    const { db } = s;
+    const target = await fixture(db, 'tier-setup');
+    const taskId = await taskIn(db, target);
+    const kept = { level: 'M', model: SONNET, escalatedFrom: null, priorFailures: 0 };
+    const routeFacts = async (run: string) => {
+      const route = await routeOf(db, run);
+      return {
+        facts: { level: route.level, model: route.model, escalatedFrom: route.escalatedFrom, priorFailures: route.priorFailures },
+        reasons: route.reasons,
+      };
+    };
+
+    // Run 1's engine was not installed, run 2's runner could not reach its source, and a project rule refused run 3
+    // before any engine ran: none of them is the model's, so each next run is what the task asked for.
+    const run1 = await runNow(s, target, taskId);
+    assert.deepEqual((await routeFacts(run1)).facts, kept);
+    await fail(db, run1, 'ENGINE_NOT_INSTALLED', 'claude is not installed on this machine and could not be installed');
+    const run2 = await runNow(s, target, taskId);
+    const after1 = await routeFacts(run2);
+    assert.deepEqual(after1.facts, kept);
+    assert.ok(after1.reasons.includes('Run 1 could not run on its machine or workspace — not counted'), JSON.stringify(after1.reasons));
+    assert.ok(!after1.reasons.some((reason) => /again: run 1 failed on it/.test(reason)), 'the model is not set aside either');
+
+    await fail(db, run2, 'SOURCE_AUTHORITY_UNREACHABLE');
+    const run3 = await runNow(s, target, taskId);
+    assert.deepEqual((await routeFacts(run3)).facts, kept);
+
+    await fail(db, run3, 'DEPENDENCY_BASE_NOT_LANDED');
+    const run4 = await runNow(s, target, taskId);
+    const after3 = await routeFacts(run4);
+    assert.deepEqual(after3.facts, kept);
+    assert.deepEqual(after3.reasons.filter((reason) => /not counted/.test(reason)), [
+      'Run 3 was refused by a project rule before it started — not counted',
+      'Run 2 could not run on its machine or workspace — not counted',
+      'Run 1 could not run on its machine or workspace — not counted',
+    ]);
+
+    // Run 4's task check disagreed: that one is the task's, and run 5 is one tier up.
+    await fail(db, run4, 'CHECK_MISMATCH', CHECK_FAILED);
+    const run5 = await runNow(s, target, taskId);
+    assert.deepEqual((await routeFacts(run5)).facts, { level: 'L', model: OPUS, escalatedFrom: 'M', priorFailures: 1 });
+
+    // And a refusal after it neither climbs to XL nor hides run 4.
+    await fail(db, run5, 'FORK_IN_BOUND_PROJECT');
+    const run6 = await runNow(s, target, taskId);
+    assert.deepEqual((await routeFacts(run6)).facts, { level: 'L', model: OPUS, escalatedFrom: 'M', priorFailures: 1 });
+  } finally {
+    await s.db.$disconnect();
+  }
+});
+
+test('the failure budget: a SETUP failure and a POLICY_GATE refusal are retried with no backoff and spend nothing, a '
+  + 'failed check spends one and opens the first backoff window',
+{ skip, timeout: 300_000 }, async () => {
+  assertCoordinatorPgUrlIsIsolated(URL!);
+  const s = connect();
+  try {
+    const { db } = s;
+    const target = await fixture(db, 'budget-setup');
+    const taskId = await autoRunTask(db, target);
+    const spent = () => db.session.count({ where: { taskId, AND: [releaseWasFailureFilter(), countedFilter()] } });
+    await sweep(s);
+    const run1 = await openRun(db, taskId);
+
+    await fail(db, run1.id, 'ENGINE_NOT_INSTALLED');
+    s.clock.now = new Date(run1.createdAt.getTime() + 1_000);
+    await sweep(s);
+    const run2 = await openRun(db, taskId);
+    assert.notEqual(run2.id, run1.id, 'the SETUP failure was held in a backoff window');
+    assert.equal(await autoRunSkippedOf(s, target, taskId), null);
+    assert.equal(await spent(), 0, 'the SETUP failure spent the budget');
+
+    await fail(db, run2.id, 'DEPENDENCY_BASE_NOT_LANDED');
+    s.clock.now = new Date(run2.createdAt.getTime() + 1_000);
+    await sweep(s);
+    const run3 = await openRun(db, taskId);
+    assert.notEqual(run3.id, run2.id, 'the POLICY_GATE refusal was held in a backoff window');
+    assert.equal(await spent(), 0, 'the POLICY_GATE refusal spent the budget');
+
+    await fail(db, run3.id, 'CHECK_MISMATCH', CHECK_FAILED);
+    assert.equal(await spent(), 1, 'a failed check is the task\'s');
+    const windowEnds = new Date(run3.createdAt.getTime() + AUTO_RUN_RETRY_BACKOFF_MS[0]);
+    s.clock.now = new Date(windowEnds.getTime() - 1_000);
+    await sweep(s);
+    assert.equal((await workRuns(db, taskId)).length, 3, 'a failed check was retried inside its backoff window');
+    const waiting = await autoRunSkippedOf(s, target, taskId);
+    assert.deepEqual({ code: waiting?.code, retryAt: waiting?.retryAt }, { code: 'RETRY_BACKOFF', retryAt: windowEnds });
+  } finally {
+    await s.db.$disconnect();
+  }
+});
+
+/**
+ * The brake covers SETUP and POLICY_GATE too: they are not counted, so without it a broken runner or a rule that keeps
+ * refusing would be started again every minute. One hold for all three classes, in any mix.
+ */
+for (const [label, codes] of [
+  ['setup', ['ENGINE_NOT_INSTALLED', 'RUNNER_TOO_OLD', 'SOURCE_AUTHORITY_UNREACHABLE']],
+  ['policy-gate', ['DEPENDENCY_BASE_NOT_LANDED', 'DEPENDENCY_BASE_NOT_LANDED', 'FORK_IN_BOUND_PROJECT']],
+  ['mixed', ['ENGINE_EXITED', 'WORK_DIR_UNUSABLE', 'DEPENDENCY_BASE_NOT_LANDED']],
+] as const) {
+  test(`three ${label} failures in a row (${codes.join(', ')}) hold the task and tell its owner once`,
+  { skip, timeout: 300_000 }, async () => {
+    assertCoordinatorPgUrlIsIsolated(URL!);
+    const s = connect();
+    try {
+      const { db } = s;
+      const target = await fixture(db, `hold-${label}`);
+      const taskId = await autoRunTask(db, target);
+      assert.equal(codes.length, HARNESS_FAULTS_IN_A_ROW);
+
+      let last = new Date();
+      for (const [index, code] of codes.entries()) {
+        await sweep(s);
+        const run = await openRun(db, taskId);
+        assert.equal((await workRuns(db, taskId)).length, index + 1, `failure ${index} was not followed by a run`);
+        assert.equal((await holdComments(db, taskId)).length, 0, `held after ${index} failures`);
+        await fail(db, run.id, code, `${errorOf(code)} (start ${index + 1})`);
+        last = run.createdAt;
+        s.clock.now = new Date(last.getTime() + 1_000);
+      }
+
+      await sweep(s);
+      assert.equal((await workRuns(db, taskId)).length, HARNESS_FAULTS_IN_A_ROW, 'a fourth run was started');
+      const held = await autoRunSkippedOf(s, target, taskId);
+      assert.deepEqual({ code: held?.code, retryAt: held?.retryAt ?? null }, { code: 'ORBIT_FAULTS_HELD', retryAt: null });
+      assert.match(held?.requiredAction ?? '', /machine or workspace that cannot run it, or on a project rule/);
+      const [comment, ...more] = await holdComments(db, taskId);
+      assert.deepEqual(more, []);
+      assert.match(comment.body, /\(start 3\)/, 'the comment carries the last failure\'s own words');
+      assert.equal(s.alerts.length, 1);
+      assert.equal(s.alerts[0].title, 'Task held after 3 failures that were not its own');
+
+      // Once: the sweep reads the held task again, and a day on.
+      await sweep(s);
+      s.clock.now = new Date(last.getTime() + 24 * 60 * 60_000);
+      await sweep(s);
+      assert.equal((await workRuns(db, taskId)).length, HARNESS_FAULTS_IN_A_ROW, 'the hold did not last');
+      assert.equal((await holdComments(db, taskId)).length, 1, 'the hold was recorded again');
+      assert.equal(s.alerts.length, 1, 'the owner was alerted again');
+    } finally {
+      await s.db.$disconnect();
+    }
+  });
+}
