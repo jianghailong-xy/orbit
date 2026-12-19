@@ -99,6 +99,44 @@ public struct TranscriptState: Equatable, Sendable, Codable {
     /// them is authoritative about: what `reconcileQueuedTurns` is told was known before its fetch.
     public var listedTurnIDs: Set<String> { Set((accepted + queued).compactMap(\.turnId)) }
 
+    /// Whether a retryable or sign-in failure arrived after the latest typed user message had already
+    /// finished its turn — a `turn_end` lies between them (web parity: `failureFollowsAnsweredMessage`
+    /// in `deliveredMessage.ts`). Then the failure belongs to a message this window never saw echoed
+    /// (for example a pre-inbox checkout inspection or startup refusal), and only the server's chooser
+    /// knows what a retry re-sends (`GET /sessions/:id/retry-message`).
+    public var failureFollowsAnsweredMessage: Bool {
+        var latestUserSeq: Int?
+        var hasTypedUser = false
+        var typedIndex = items.count - 1
+        while typedIndex >= 0 {
+            if case .user(let b) = items[typedIndex],
+               !b.text.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty {
+                hasTypedUser = true
+                if b.pending { return false }
+                latestUserSeq = b.opensTurn?.seq ?? b.seq
+                break
+            }
+            typedIndex -= 1
+        }
+        let floor = hasTypedUser ? (latestUserSeq ?? Int.max) : 0
+        guard floor < Int.max,
+              let firstEndAfterUser = turnEnds.first(where: { $0.seq > floor })?.seq,
+              typedIndex + 1 < items.count else {
+            return false
+        }
+        for idx in (typedIndex + 1)..<items.count {
+            switch items[idx] {
+            case .autoRetry(let n):
+                if n.seq > firstEndAfterUser { return true }
+            case .authError:
+                if idx > typedIndex + 1 || turnEnds.filter({ $0.seq > floor }).count >= 2 { return true }
+            default:
+                break
+            }
+        }
+        return false
+    }
+
     // Tolerant decode so snapshots written before `queued` (or the history-window cursor) existed
     // still rehydrate (the keys just default) instead of discarding the whole cached session; the
     // other fields keep their prior strictness. `encode(to:)` stays synthesized from these keys.

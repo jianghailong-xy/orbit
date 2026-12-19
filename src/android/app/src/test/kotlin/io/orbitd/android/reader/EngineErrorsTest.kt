@@ -1,5 +1,8 @@
 package io.orbitd.android.reader
 
+import io.orbitd.android.core.realtime.RunEvent
+import kotlinx.serialization.json.buildJsonObject
+import kotlinx.serialization.json.put
 import org.junit.Assert.*
 import org.junit.Test
 
@@ -173,5 +176,27 @@ class EngineErrorsTest {
         assertEquals("5-hour limit reached", EngineErrors.autoRetryTitle(true, "You've hit your 5-hour limit · resets 1:30pm (America/Los_Angeles)"))
         assertEquals("Weekly limit reached", EngineErrors.autoRetryTitle(true, "You've hit your weekly limit · resets 1pm (UTC)"))
         assertEquals("Usage limit reached", EngineErrors.autoRetryTitle(true, "You've hit your usage limit."))
+    }
+
+    @Test fun failureFollowsAnsweredMessageDetectsPreInboxFollowUpFailuresOnly() {
+        val preInbox = listOf(
+            RunEvent("user", 1, buildJsonObject { put("text", "Summarize the rules.") }),
+            RunEvent("assistant", 2, buildJsonObject { put("text", "Here are the rules.") }),
+            RunEvent("turn_end", 3, buildJsonObject { put("subtype", "completed") }),
+            RunEvent("error", 4, buildJsonObject {
+                put("message", "cannot safely inspect the checkout's .agents configuration: input/output error")
+            }),
+        )
+        assertTrue(EngineErrors.failureFollowsAnsweredMessage(preInbox))
+
+        val midTurn = listOf(
+            RunEvent("user", 1, buildJsonObject { put("text", "Check the borders.") }),
+            RunEvent("assistant", 2, buildJsonObject { put("text", "Locating the section.") }),
+            RunEvent("error", 3, buildJsonObject {
+                put("message", "Antigravity exited with code 2 before finishing the turn")
+            }),
+            RunEvent("turn_end", 4, buildJsonObject { put("subtype", "error") }),
+        )
+        assertFalse(EngineErrors.failureFollowsAnsweredMessage(midTurn))
     }
 }

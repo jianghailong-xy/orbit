@@ -9,6 +9,7 @@ import {
   DownOutlined,
   DownloadOutlined,
   FolderOutlined,
+  LaptopOutlined,
   MessageOutlined,
   QrcodeOutlined,
   UnorderedListOutlined,
@@ -55,7 +56,12 @@ type Scene = 'project' | 'machines' | 'cloud' | 'you';
 /** The four views the hero's window can show, and the line under each. */
 const SCENES: Array<{ id: Scene; label: string; caption: string }> = [
   { id: 'project', label: 'A project', caption: 'One project, three agents, three machines, one question for you.' },
-  { id: 'cloud', label: 'Orbit Cloud', caption: 'A session on your cloud machine asks for a sandbox, runs the tests in it and leaves the report in your drive.' },
+  {
+    id: 'cloud',
+    label: 'Orbit Cloud',
+    caption:
+      'A session on your cloud machine claims a 4-core sandbox on demand, runs the suite, writes the report to Drive and returns the compute.',
+  },
   { id: 'machines', label: 'Your machines', caption: 'Every machine you register, the sessions on it, and the command that adds the next one.' },
   { id: 'you', label: 'What needs you', caption: 'Six sessions open, three of them waiting on you, each saying what it wants.' },
 ];
@@ -136,6 +142,10 @@ const MACHINES: Array<{ name: string; os: string }> = [
   { name: 'win-dev', os: 'windows' },
   { name: 'Orbit Cloud', os: 'cloud' },
 ];
+
+const CLOUD_PREVIEW_ENGINES = ALL_ENGINES.slice(0, 6);
+const CLOUD_MORE_ENGINES = ALL_ENGINES.length - CLOUD_PREVIEW_ENGINES.length;
+const CLOUD_POOL_SEGMENTS = Array.from({ length: 16 }, (_, i) => (i < 8 ? 'hi' : i < 12 ? 'mid' : 'idle'));
 
 function Sidebar({ on }: { on: string }) {
   const item = (label: string, icon: ReactNode) => (
@@ -357,13 +367,13 @@ function CloudScene() {
         <div className="home-talk">
           <div className="home-me">Run the integration tests against Postgres 16 and tell me what breaks.</div>
           <p className="home-work">Worked for 6m 12s</p>
-          <Step tool="sandbox_create">A Linux sandbox of its own, ready in 40s</Step>
-          <Step>Started Postgres 16 inside the sandbox</Step>
-          <Step>Ran 214 tests: 212 passed, 2 failed</Step>
+          <Step tool="sandbox_create">Claimed a 4-core Linux sandbox (16 GB RAM), ready in 40s</Step>
+          <Step>Started Postgres 16 and ran 214 tests: 212 passed, 2 failed</Step>
           <Step tool="drive_put">Reports/pg16-run.md</Step>
+          <Step tool="sandbox_stop">Returned the sandbox compute (disk kept 30 days)</Step>
           <p className="home-say">
             Two failures, both in the invoice rounding tests. The report in your Drive has the failing queries and the
-            fix I would make. The sandbox stops with this session and is kept for 30 days.
+            fix I would make. The sandbox is stopped and its compute returned.
           </p>
         </div>
         <Composer placeholder="Reply" />
@@ -379,6 +389,10 @@ function CloudScene() {
         <div className="home-stack">
           <div className="home-stack-head">Cloud Machine</div>
           <div className="home-row">
+            <span className="home-meta">Environment</span>
+            <span className="home-row-right home-row-right--strong">repos, sign-ins &amp; 9 CLIs</span>
+          </div>
+          <div className="home-row">
             <span className="home-meta">When idle</span>
             <span className="home-row-right home-row-right--strong">sleeps after an hour</span>
           </div>
@@ -388,14 +402,14 @@ function CloudScene() {
           </div>
           <div className="home-stack-head">Sandboxes</div>
           <div className="home-row">
-            <Dot kind="run" />
-            <Chip>linux</Chip>
-            <span className="home-row-right">running · 6 min</span>
+            <Dot />
+            <Chip>linux · 4 cores</Chip>
+            <span className="home-row-right">returned · disk kept 30d</span>
           </div>
           <div className="home-row">
             <Dot />
             <Chip>android</Chip>
-            <span className="home-row-right">stopped · kept 30 days</span>
+            <span className="home-row-right">returned after APK check</span>
           </div>
           <div className="home-stack-head">Drive</div>
           <div className="home-row">
@@ -1647,12 +1661,13 @@ export function HomePage() {
           <h2>
             Orbit Cloud.{' '}
             <span>
-              A runner, sandboxes and a drive, there the moment you sign up, working beside your own machines.
+              A cloud development environment ready when you sign up, and elastic compute your agents use on demand and
+              return at any time.
             </span>
           </h2>
-          <div className="home-three">
-            <div>
-              <div className="home-panel">
+          <div className="home-cloud-stage">
+            <div className="home-cloud-left">
+              <div className="home-cloud-card">
                 <div className="home-panel-head">
                   <b>Cloud Machine</b>
                   <span className="home-tag home-tag--ok">
@@ -1660,89 +1675,244 @@ export function HomePage() {
                     Awake
                   </span>
                 </div>
-                <div className="home-row">
-                  <span className="home-meta">Checkouts</span>
-                  <span className="home-row-right home-row-right--strong">3 repositories</span>
-                </div>
-                <div className="home-row">
-                  <span className="home-meta">Engine sign-ins</span>
-                  <span className="home-row-right home-row-right--strong">kept on its volume</span>
-                </div>
-                <div className="home-row">
-                  <span className="home-meta">When idle</span>
-                  <span className="home-row-right home-row-right--strong">sleeps after an hour</span>
-                </div>
-                <div className="home-row">
-                  <span className="home-meta">Wakes on</span>
-                  <span className="home-row-right home-row-right--strong">a message, a task, a schedule</span>
+                <div className="home-cloud-body">
+                  <div className="home-cloud-kicker">Your cloud dev environment</div>
+                  <div className="home-cloud-engines" aria-hidden="true">
+                    {CLOUD_PREVIEW_ENGINES.map((engine) => (
+                      <EngineTile key={engine} engine={engine} size={22} />
+                    ))}
+                    {CLOUD_MORE_ENGINES > 0 && <span className="home-cloud-more">+{CLOUD_MORE_ENGINES}</span>}
+                  </div>
+                  <div className="home-cloud-kv">
+                    <span>Persistent disk</span>
+                    <strong>3 repos · sign-ins · ~/Drive</strong>
+                  </div>
+                  <div className="home-cloud-kv">
+                    <span>Lifecycle</span>
+                    <strong>Sleeps idle · wakes on task</strong>
+                  </div>
                 </div>
               </div>
-              <p className="home-note">
-                <b>Cloud Machine.</b> A machine of your own in Orbit Cloud, so the first session needs no local setup at
-                all.
-              </p>
-            </div>
-            <div>
-              <div className="home-panel">
-                <div className="home-panel-head">
-                  <b>Sandboxes</b>
-                  <span className="home-panel-head-right">2 kept</span>
+              <div className="home-cloud-card home-cloud-card--local">
+                <div className="home-cloud-local">
+                  <div className="home-cloud-local-top">
+                    <LaptopOutlined />
+                    <b>Your own machines</b>
+                    <Chip>mac-studio</Chip>
+                  </div>
+                  <div className="home-cloud-local-sub">Local agents can burst into cloud sandboxes too</div>
                 </div>
-                <div className="home-row">
+              </div>
+            </div>
+
+            <div className="home-cloud-bridge" aria-hidden="true">
+              <svg viewBox="0 0 148 276" preserveAspectRatio="none">
+                <defs>
+                  <marker
+                    id="home-cloud-arr-claim"
+                    viewBox="0 0 8 8"
+                    refX="7"
+                    refY="4"
+                    markerWidth="6"
+                    markerHeight="6"
+                    orient="auto"
+                  >
+                    <path
+                      d="M 1 1 L 7 4 L 1 7"
+                      fill="none"
+                      stroke="var(--brand)"
+                      strokeWidth="1.5"
+                      strokeLinecap="round"
+                      strokeLinejoin="round"
+                    />
+                  </marker>
+                  <marker
+                    id="home-cloud-arr-return"
+                    viewBox="0 0 8 8"
+                    refX="1"
+                    refY="4"
+                    markerWidth="6"
+                    markerHeight="6"
+                    orient="auto"
+                  >
+                    <path
+                      d="M 7 1 L 1 4 L 7 7"
+                      fill="none"
+                      stroke="var(--success-solid)"
+                      strokeWidth="1.5"
+                      strokeLinecap="round"
+                      strokeLinejoin="round"
+                    />
+                  </marker>
+                </defs>
+                <path
+                  d="M 0 76 C 54 76, 92 94, 146 94"
+                  fill="none"
+                  stroke="var(--brand)"
+                  strokeWidth="1.6"
+                  markerEnd="url(#home-cloud-arr-claim)"
+                />
+                <path
+                  d="M 0 202 C 54 202, 92 162, 146 162"
+                  fill="none"
+                  stroke="var(--brand)"
+                  strokeWidth="1.6"
+                  markerEnd="url(#home-cloud-arr-claim)"
+                />
+                <path
+                  d="M 2 246 C 54 246, 92 232, 148 232"
+                  fill="none"
+                  stroke="var(--success-solid)"
+                  strokeWidth="1.5"
+                  strokeDasharray="4 3.5"
+                  markerStart="url(#home-cloud-arr-return)"
+                />
+              </svg>
+              <span className="home-cloud-pill home-cloud-pill--claim">claim on demand →</span>
+              <span className="home-cloud-pill home-cloud-pill--return">← return any time</span>
+            </div>
+
+            <div className="home-cloud-pool">
+              <div className="home-cloud-pool-head">
+                <b>Elastic Sandboxes</b>
+                <span className="home-tag home-tag--live">
                   <Dot kind="run" />
-                  <b>Integration tests on Postgres 16</b>
+                  12 cores active
+                </span>
+              </div>
+              <div className="home-cloud-meter" aria-hidden="true">
+                {CLOUD_POOL_SEGMENTS.map((tone, idx) => (
+                  <i key={idx} className={`home-cloud-seg home-cloud-seg--${tone}`} />
+                ))}
+              </div>
+              <div className="home-cloud-nodes">
+                <div className="home-cloud-sb home-cloud-sb--run">
+                  <div className="home-cloud-sb-top">
+                    <Dot kind="run" />
+                    <b>Postgres 16 integration suite</b>
+                    <span className="home-cloud-spec">8 CPU · 32 GB</span>
+                  </div>
+                  <div className="home-cloud-sb-sub">
+                    <Chip>linux · root</Chip>
+                    <span>from Cloud Machine · auto-returns</span>
+                  </div>
                 </div>
-                <div className="home-row">
-                  <Chip>linux</Chip>
-                  <span className="home-meta">running · 6 min</span>
-                  <span className="home-row-right">stops with its session</span>
+                <div className="home-cloud-sb home-cloud-sb--run">
+                  <div className="home-cloud-sb-top">
+                    <Dot kind="run" />
+                    <b>Smoke-test Windows installer</b>
+                    <span className="home-cloud-spec">4 CPU · 16 GB</span>
+                  </div>
+                  <div className="home-cloud-sb-sub">
+                    <Chip>windows 11</Chip>
+                    <span>from mac-studio · auto-returns</span>
+                  </div>
                 </div>
-                <div className="home-row">
-                  <Dot />
-                  <b>Check the Android release build</b>
-                </div>
-                <div className="home-row">
-                  <Chip>android</Chip>
-                  <span className="home-meta">stopped</span>
-                  <span className="home-row-right">kept 30 days · wake</span>
+                <div className="home-cloud-sb home-cloud-sb--returned">
+                  <div className="home-cloud-sb-top">
+                    <CheckOutlined />
+                    <b>Android release APK</b>
+                    <span className="home-cloud-spec home-cloud-spec--returned">0 CPU · returned</span>
+                  </div>
+                  <div className="home-cloud-sb-sub">
+                    <Chip>android</Chip>
+                    <span>compute freed 2m ago</span>
+                  </div>
                 </div>
               </div>
-              <p className="home-note">
-                <b>Sandbox.</b> A separate environment an agent asks for when its tests need a real database, another
-                Linux or an Android emulator.
-              </p>
             </div>
-            <div>
-              <div className="home-panel">
+
+            <div className="home-cloud-out" aria-hidden="true">
+              <svg viewBox="0 0 54 276" preserveAspectRatio="none">
+                <defs>
+                  <marker
+                    id="home-cloud-arr-out"
+                    viewBox="0 0 8 8"
+                    refX="7"
+                    refY="4"
+                    markerWidth="5.5"
+                    markerHeight="5.5"
+                    orient="auto"
+                  >
+                    <path
+                      d="M 1 1 L 7 4 L 1 7"
+                      fill="none"
+                      stroke="var(--text-3)"
+                      strokeWidth="1.4"
+                      strokeLinecap="round"
+                      strokeLinejoin="round"
+                    />
+                  </marker>
+                </defs>
+                <path
+                  d="M 0 100 C 24 100, 28 138, 52 138"
+                  fill="none"
+                  stroke="var(--border)"
+                  strokeWidth="1.5"
+                  markerEnd="url(#home-cloud-arr-out)"
+                />
+                <path
+                  d="M 0 228 C 24 228, 28 192, 52 192"
+                  fill="none"
+                  stroke="var(--border)"
+                  strokeWidth="1.5"
+                  strokeDasharray="3.5 3.5"
+                  markerEnd="url(#home-cloud-arr-out)"
+                />
+              </svg>
+            </div>
+
+            <div className="home-cloud-drive">
+              <div className="home-cloud-card">
                 <div className="home-panel-head">
                   <b>Drive</b>
                   <span className="home-mono">~/Drive</span>
-                  <span className="home-panel-head-right">Upload</span>
+                  <span className="home-panel-head-right">Web &amp; Phone</span>
                 </div>
-                <div className="home-row">
-                  <FolderOutlined />
-                  <b>Specs</b>
-                  <span className="home-row-right">2 items · today</span>
+                <div className="home-cloud-files">
+                  <div className="home-cloud-file">
+                    <span className="home-cloud-ext">MD</span>
+                    <div className="home-cloud-file-info">
+                      <b>Specs/billing-v2.md</b>
+                      <span>From your phone</span>
+                    </div>
+                  </div>
+                  <div className="home-cloud-file">
+                    <span className="home-cloud-ext home-cloud-ext--report">RPT</span>
+                    <div className="home-cloud-file-info">
+                      <b>Reports/pg16-run.md</b>
+                      <span>From Linux sandbox</span>
+                    </div>
+                  </div>
+                  <div className="home-cloud-file">
+                    <span className="home-cloud-ext home-cloud-ext--bin">APK</span>
+                    <div className="home-cloud-file-info">
+                      <b>Builds/orbit-0.4.2.apk</b>
+                      <span>From Android sandbox</span>
+                    </div>
+                  </div>
                 </div>
-                <div className="home-row">
-                  <FolderOutlined />
-                  <b>Reports</b>
-                  <span className="home-row-right">written by an agent · today</span>
-                </div>
-                <div className="home-row">
-                  <FolderOutlined />
-                  <b>Assets</b>
-                  <span className="home-row-right">1 item · yesterday</span>
-                </div>
-                <div className="home-row">
-                  <span className="home-meta">Kept until someone deletes it</span>
-                </div>
+                <div className="home-cloud-drive-foot">Outlives returned sandboxes</div>
               </div>
-              <p className="home-note">
-                <b>Drive.</b> One drive shared by you and your agents: a folder on the cloud machine, a file browser on
-                the web and your phone.
-              </p>
             </div>
+          </div>
+          <div className="home-points">
+            <p>
+              <b>Cloud Machine: your cloud dev environment.</b>A cloud-based development environment for your agents:
+              repositories, tools and sign-ins stay on a persistent volume, sleeping when idle and waking on any
+              message, task or schedule, even with your laptop closed.
+            </p>
+            <p>
+              <b>Sandboxes: elastic compute on demand.</b>
+              Elastic compute available at any time: agents on the cloud or on your own machines spin up isolated Linux,
+              Windows or Android machines for heavy builds, parallel test suites, databases or untrusted code, and
+              return them as soon as the job is done.
+            </p>
+            <p>
+              <b>Drive: shared files that stay put.</b>
+              Drop in specs from the web or your phone and pick up the reports and builds your agents write, mounted at{' '}
+              <code>~/Drive</code> on your cloud machine and kept after sandboxes stop.
+            </p>
           </div>
         </section>
 
