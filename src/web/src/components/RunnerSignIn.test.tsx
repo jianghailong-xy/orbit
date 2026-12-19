@@ -425,3 +425,58 @@ describe('RunnerSignIn for Kimi', () => {
     expect(probeReportsSignedIn(on('mainland-cn'), RUNNER, 'kimi', undefined, 'Work', 'global')).toBe(false);
   });
 });
+
+describe('RunnerSignIn for a sign-in completed after a session failure (`since`)', () => {
+  const renderSince = (
+    state: RunnerLoginState,
+    props: { since?: string; account?: string },
+    auth: 'yes' | 'no' = 'yes',
+  ) => {
+    const qc = new QueryClient({ defaultOptions: { queries: { retry: false } } });
+    qc.setQueryData(['runner-login', RUNNER], state);
+    qc.setQueryData(['runners'], [{
+      id: RUNNER,
+      engines: [{
+        engine: 'claude' as const,
+        installed: true,
+        auth,
+        accounts: [
+          { id: 'default', home: '/root/.claude', auth },
+          { id: '44bf2acd', name: 'Account 3', home: '/slot', auth },
+        ],
+      }],
+    }]);
+    return renderToStaticMarkup(
+      <QueryClientProvider client={qc}>
+        <RunnerSignIn runnerId={RUNNER} engine="claude" {...props} />
+      </QueryClientProvider>,
+    );
+  };
+
+  it('reports ready when the sign-in finished after `since` and the probe agrees', () => {
+    const html = renderSince(
+      loginState({ status: 'done', engine: 'claude', account: 'default', at: '2026-12-19T01:05:00.000Z' }),
+      { since: '2026-12-19T01:00:00.000Z' },
+      'yes',
+    );
+    expect(html).toContain('Signed in — this runner is ready.');
+  });
+
+  it('ignores a sign-in from before `since` and one for a different account slot', () => {
+    const older = renderSince(
+      loginState({ status: 'done', engine: 'claude', at: '2026-12-19T00:55:00.000Z' }),
+      { since: '2026-12-19T01:00:00.000Z' },
+      'yes',
+    );
+    expect(older).not.toContain('this runner is ready');
+    expect(older).toContain('Sign in to Claude Code');
+
+    const otherSlot = renderSince(
+      loginState({ status: 'done', engine: 'claude', account: '44bf2acd', at: '2026-12-19T01:05:00.000Z' }),
+      { since: '2026-12-19T01:00:00.000Z' },
+      'yes',
+    );
+    expect(otherSlot).not.toContain('this runner is ready');
+    expect(otherSlot).toContain('Sign in to Claude Code');
+  });
+});

@@ -174,6 +174,8 @@ export interface NeverStartedInput {
   region?: RunnerRegionView | null;
   /** The GitHub repository its workspace clones, `owner/name`, and why the clone failed, for WORKSPACE_CLONE_FAILED. */
   clone?: { repository: string | null; error: string | null } | null;
+  /** Whether the engine/account a signed-out run failed on is now signed in and ready to retry. */
+  signedIn?: boolean;
 }
 
 /** The engine's product name, from the one table that keeps them (lib/runnerEngines). */
@@ -401,17 +403,27 @@ function machineCause(input: NeverStartedInput, error: string): NeverStartedFact
     };
   }
   if (antigravity === 'needsKey' || SIGNED_OUT_SENTENCE.test(error)) {
+    const ready = !!input.signedIn && sessionRunStateOf(session) !== 'QUEUED';
     return {
       cause: 'ENGINE_SIGNED_OUT',
       subject: null,
       detail: null,
-      why:
-        antigravity === 'needsKey'
+      why: ready
+        ? `${engineName(runtime)} is signed in${input.runnerName ? ` on “${input.runnerName}”` : ''}`
+        : antigravity === 'needsKey'
           ? MACHINE_COPY.antigravityAuthWhy
           : `${engineName(runtime)} needs authentication`,
-      body: antigravity === 'needsKey' ? MACHINE_COPY.antigravityAuthBody : error,
+      body: ready
+        ? task
+          ? 'This runner is ready. Start it again to run the task.'
+          : 'This runner is ready. Send your message again to continue.'
+        : antigravity === 'needsKey'
+          ? MACHINE_COPY.antigravityAuthBody
+          : error,
       next: null,
-      actions: ['open-providers', task ? 'start-again' : 'send-again'],
+      actions: ready
+        ? [task ? 'start-again' : 'send-again', 'open-providers']
+        : ['open-providers', task ? 'start-again' : 'send-again'],
       foot: MACHINE_COPY.waitingFoot,
     };
   }
