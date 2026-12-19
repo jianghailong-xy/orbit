@@ -101,9 +101,10 @@ export function FirstRunGuide({ managed, runners }: { managed: ManagedRunner; ru
           <section className="first-run-workspace" aria-label={MODEL_STEP_TITLE} data-step="model">
             <h2>{MODEL_STEP_TITLE} <small>Step 1 of 2</small></h2>
             <p className="first-run-fine">{MODEL_STEP_INTRO}</p>
-            {signInEngines.length === 0 && <p className="first-run-fine">{MODEL_STEP_STARTING}</p>}
+            {signInEngines.length === 0 && <p className="first-run-fine">{runnerId ? MODEL_STEP_STARTING : managed.display.detail}</p>}
             {runnerId && <ConnectModelOptions runnerId={runnerId} signInEngines={signInEngines} onSignedIn={signedIn} />}
-            {trial.isFetched && (freeModel ? (
+            {/* With no managed runner yet there is no trial to read, so Skip for now does not wait for one. */}
+            {(!runnerId || trial.isFetched) && (freeModel ? (
               <div className="first-run-way-past" data-variant="free">
                 <p>No model yet? Start on a free one: <b>{freeModel.label}</b>, through OpenCode.</p>
                 <Button variant="primary" onClick={() => choose('free')}>{MODEL_STEP_USE_FREE}</Button>
