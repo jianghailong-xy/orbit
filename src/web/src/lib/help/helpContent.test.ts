@@ -49,6 +49,13 @@ describe('resolveOrbitLink: an orbit:/ link for the reader', () => {
   });
 });
 
+describe("forPlatform: the guide's markers", () => {
+  it('drops a comment line, and keeps one that is code', () => {
+    const body = ['<!-- why: runner.offline -->', 'The runner is **offline**.', '', '```html', '<!-- kept -->', '```'].join('\n');
+    expect(forPlatform(body, 'web')).toBe(['The runner is **offline**.', '', '```html', '<!-- kept -->', '```'].join('\n'));
+  });
+});
+
 describe('forPlatform: platform-only passages', () => {
   const body = [
     'Everyone reads this.',
