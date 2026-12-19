@@ -125,6 +125,7 @@ import { plainPreview } from '../lib/plainPreview';
 import { navigateWithPaneSlide, showsConversation } from '../lib/paneTransition';
 import { conversationProjectPage, setConversationProjectPage, useConversationProjectPage } from '../lib/conversationProjectPage';
 import { useOpenMobileNav } from './AppShell';
+import { createPortal } from 'react-dom';
 import {
   type ComponentProps,
   type CSSProperties,
@@ -132,6 +133,7 @@ import {
   type DragEvent as ReactDragEvent,
   Fragment,
   type MouseEvent as ReactMouseEvent,
+  type PointerEvent as ReactPointerEvent,
   type ReactElement,
   type ReactNode,
   type RefObject,
@@ -211,13 +213,15 @@ import {
 import { SEARCH_HINT, openSessionSearch, setSessionSearchScope } from './SessionSearch';
 import { SessionMoveModal, useSessionFolderFiling, type MoveDialogSession } from './SessionMoveModal';
 import {
-  SESSION_DRAG_TYPE,
+  SESSION_DRAG_THRESHOLD,
+  dispatchWorkspaceDrop,
   dragCarriesFiles,
-  dragCarriesSession,
   dragEdgeScrollStep,
   folderDropVerdict,
   sessionRowDraggable,
   setActiveSessionDrag,
+  setHoveredWorkspaceDrop,
+  workspaceDropTakes,
   type DraggedSession,
 } from '../lib/sessionDrag';
 import {
@@ -617,8 +621,8 @@ import { useConfirm } from './ui/ConfirmDialog';
 import { Image } from './ui/Image';
 import { Menu, type MenuItem } from './ui/Menu';
 import {
+  DRAG_CARD_OFFSET,
   SessionListRow,
-  setTitleDragImage,
   useRowKeyFocus,
   type SessionRowController,
   type SessionRowPress,
@@ -11583,111 +11587,246 @@ export function WorkspaceView({
   // ── Drag a row onto a folder (lib/sessionDrag): Move…'s first group, as a shortcut ──
   // Somewhere to drop: the workspace's folder rows, on a folder's page its head (No Folder), and
   // always the sidebar's other workspaces (Move… → Another Workspace, confirmed as there).
+  // Driven by window pointer events instead of native HTML5 drag-and-drop so Chrome on macOS
+  // never traps the mouse in a stuck OS dragging session, and releasing the mouse always settles
+  // the drag even if an expanded source folder scrolls or refreshes mid-drag.
   const dropTargetsShown = !listProjectId && !!scopeWorkspaceId;
   const { fileInFolder } = useSessionFolderFiling();
   // A picked row carries the rows picked with it that may be filed too (sessionRowDraggable's rule).
-  const [draggedSession, setDraggedSession] = useState<(DraggedSession & { with?: DraggedSession[] }) | null>(null);
+  const [draggedSession, setDraggedSession] = useState<(DraggedSession & { with?: DraggedSession[]; label: string; x: number; y: number }) | null>(null);
   // The target under the pointer that would take the drop: a folder's id, or null for No Folder.
   const [dropHover, setDropHover] = useState<string | null | undefined>(undefined);
   const knownFolderIds = useMemo(() => new Set(workspaceFolders.map((f) => f.id)), [workspaceFolders]);
-  const startSessionDrag = (e: ReactDragEvent, s: any): void => {
-    const workspaceId = s.workspaceId ?? s.workspace?.id ?? scopeWorkspaceId;
-    if (!workspaceId) return;
-    // Only the session's own type: no text, so neither the composer nor drop-to-upload takes it.
-    e.dataTransfer.setData(SESSION_DRAG_TYPE, s.id);
-    e.dataTransfer.effectAllowed = 'move';
-    setSwipeOpen(null);
-    setMenuOpenId(null);
-    const dragged = (row: any): DraggedSession => ({ id: row.id, title: row.title,
-      workspaceId: row.workspaceId ?? row.workspace?.id ?? workspaceId, folderId: row.folderId ?? null,
-      projectId: row.projectMembership?.projectId });
-    // Dragged from among the picked rows, the drag takes them all (Finder's and Gmail's way).
-    const group = pickedSet.has(s.id) && pickedIds.length > 1
-      ? pickedRows().filter((row) => sessionMovable(row) || !!row.projectMark).map(dragged)
-      : [];
-    if (group.length > 1) setTitleDragImage(e.dataTransfer, PICKED_COPY.sessions(group.length));
-    const drag = { ...dragged(s), ...(group.length > 1 ? { with: group } : {}) };
-    setDraggedSession(drag);
-    setActiveSessionDrag(drag);
+  const dragCardRef = useRef<HTMLDivElement | null>(null);
+  const dragPointer = useRef<{ x: number; y: number } | null>(null);
+  const dragCleanupRef = useRef<(() => void) | null>(null);
+  const dragCtxRef = useRef({
+    scopeWorkspaceId,
+    workspaceFolders,
+    knownFolderIds,
+    pickedSet,
+    pickedIds,
+    pickedRows,
+    fileInFolder,
+    clearPicked,
+    message,
+  });
+  dragCtxRef.current = {
+    scopeWorkspaceId,
+    workspaceFolders,
+    knownFolderIds,
+    pickedSet,
+    pickedIds,
+    pickedRows,
+    fileInFolder,
+    clearPicked,
+    message,
   };
-  const endSessionDrag = (): void => {
+  type SessionDropHit =
+    | { kind: 'folder'; folderId: string | null; files: DraggedSession[] }
+    | { kind: 'workspace'; workspaceId: string }
+    | null;
+  const resolveSessionDropHit = (
+    drag: DraggedSession & { with?: DraggedSession[] },
+    x: number,
+    y: number,
+    fallbackTarget: EventTarget | null,
+  ): SessionDropHit => {
+    const { scopeWorkspaceId: wsId, knownFolderIds: known } = dragCtxRef.current;
+    const hit = typeof document.elementFromPoint === 'function' ? document.elementFromPoint(x, y) : null;
+    const el = hit ?? (fallbackTarget instanceof Element ? fallbackTarget : null);
+    if (!el) return null;
+    const target = el.closest<HTMLElement>('.session-folder-row[data-folder-id], .session-folder-head, [data-workspace-drop-id]');
+    if (!target) return null;
+    if (target.dataset.workspaceDropId) {
+      const workspaceId = target.dataset.workspaceDropId;
+      return workspaceDropTakes(drag, workspaceId) ? { kind: 'workspace', workspaceId } : null;
+    }
+    if (!wsId) return null;
+    const folderId = target.classList.contains('session-folder-head') ? null : (target.dataset.folderId ?? null);
+    const files = (drag.with ?? [drag]).filter((d) =>
+      folderDropVerdict(d, { workspaceId: wsId, folderId }, known) === 'move');
+    return files.length > 0 ? { kind: 'folder', folderId, files } : null;
+  };
+  const endSessionDrag = useCallback((): void => {
+    dragCleanupRef.current?.();
+    dragCleanupRef.current = null;
+    dragPointer.current = null;
     setActiveSessionDrag(null);
     setDraggedSession(null);
     setDropHover(undefined);
-  };
-  // A folder row or a folder page's head, as a place to drop the dragged row: only one where it
-  // would move (not its own folder, not another workspace's), and only that one lights up.
-  const folderDropProps = (folder: SessionFolder | null) => {
-    const folderId = folder?.id ?? null;
-    // The rows a drop here would file: each of the dragged ones not already in it.
-    const moving = (): DraggedSession[] => !draggedSession || !scopeWorkspaceId ? []
-      : (draggedSession.with ?? [draggedSession]).filter((d) =>
-        folderDropVerdict(d, { workspaceId: scopeWorkspaceId, folderId }, knownFolderIds) === 'move');
-    const takes = (e: ReactDragEvent): boolean =>
-      dragCarriesSession(e.dataTransfer?.types) && moving().length > 0;
-    return {
-      onDragEnter: (e: ReactDragEvent) => {
-        if (!takes(e)) return;
-        e.preventDefault();
-        setDropHover(folderId);
-      },
-      onDragOver: (e: ReactDragEvent) => {
-        if (!takes(e)) return;
-        e.preventDefault();
-        e.dataTransfer.dropEffect = 'move';
-        if (dropHover !== folderId) setDropHover(folderId);
-      },
-      onDragLeave: (e: ReactDragEvent) => {
-        if (e.relatedTarget instanceof Node && e.currentTarget.contains(e.relatedTarget)) return;
-        setDropHover((hover) => (hover === folderId ? undefined : hover));
-      },
-      onDrop: (e: ReactDragEvent) => {
-        const dragged = draggedSession;
-        if (!dragged || !takes(e)) return;
-        const files = moving();
-        e.preventDefault();
-        endSessionDrag();
-        if (files.length === 1) {
-          const origin = workspaceFolders.find((f) => f.id === files[0].folderId) ?? null;
-          void fileInFolder(files[0], folder, origin);
-          return;
-        }
-        clearPicked();
-        void Promise.all(files.map((d) => fileInFolder(d, folder, null, true))).then((done) => {
-          const n = done.filter(Boolean).length;
-          if (n) message.success(PICKED_COPY.filed(n, folder?.name ?? null));
-        });
-      },
+    document.body.classList.remove('dragging-session-global');
+  }, []);
+  useEffect(() => () => { endSessionDrag(); }, [endSessionDrag]);
+  const pointerDownSessionDrag = (e: ReactPointerEvent, s: any, title: string): void => {
+    if (e.pointerType === 'touch' || e.button !== 0 || e.shiftKey || e.metaKey || e.ctrlKey || e.altKey) return;
+    if (e.target instanceof Element && e.target.closest('button, input, textarea, a, .session-right')) return;
+    const { scopeWorkspaceId: wsId } = dragCtxRef.current;
+    const workspaceId = s.workspaceId ?? s.workspace?.id ?? wsId;
+    if (!workspaceId) return;
+
+    dragCleanupRef.current?.();
+    dragCleanupRef.current = null;
+
+    const pointerId = e.pointerId;
+    const startX = e.clientX;
+    const startY = e.clientY;
+    let active: (DraggedSession & { with?: DraggedSession[]; label: string; x: number; y: number }) | null = null;
+
+    const applyHit = (hit: SessionDropHit): void => {
+      const nextFolder = hit?.kind === 'folder' ? hit.folderId : undefined;
+      setDropHover((prev) => (prev === nextFolder ? prev : nextFolder));
+      setHoveredWorkspaceDrop(hit?.kind === 'workspace' ? hit.workspaceId : null);
     };
+
+    const suppressNextClick = (): void => {
+      const stop = (ev: MouseEvent): void => {
+        ev.preventDefault();
+        ev.stopPropagation();
+      };
+      window.addEventListener('click', stop, true);
+      window.setTimeout(() => window.removeEventListener('click', stop, true), 0);
+    };
+
+    const cleanup = (): void => {
+      window.removeEventListener('pointermove', onMove, true);
+      window.removeEventListener('pointerup', onUp, true);
+      window.removeEventListener('pointercancel', onCancel, true);
+      window.removeEventListener('keydown', onKeyDown, true);
+      window.removeEventListener('blur', onCancel);
+    };
+
+    const finish = (dropEvent: PointerEvent | null): void => {
+      const drag = active;
+      active = null;
+      dragCleanupRef.current = null;
+      cleanup();
+      dragPointer.current = null;
+      setActiveSessionDrag(null);
+      setDraggedSession(null);
+      setDropHover(undefined);
+      document.body.classList.remove('dragging-session-global');
+      if (!drag) return;
+      suppressNextClick();
+      if (!dropEvent) return;
+      const hit = resolveSessionDropHit(drag, dropEvent.clientX, dropEvent.clientY, dropEvent.target);
+      if (!hit) return;
+      if (hit.kind === 'workspace') {
+        dispatchWorkspaceDrop(hit.workspaceId, drag);
+        return;
+      }
+      const { workspaceFolders: folders, fileInFolder: file, clearPicked: clear, message: toast } = dragCtxRef.current;
+      const folder = hit.folderId ? (folders.find((f) => f.id === hit.folderId) ?? null) : null;
+      if (hit.folderId && !folder) return;
+      if (hit.files.length === 1) {
+        const origin = folders.find((f) => f.id === hit.files[0].folderId) ?? null;
+        void file(hit.files[0], folder, origin);
+        return;
+      }
+      clear();
+      void Promise.all(hit.files.map((d) => file(d, folder, null, true))).then((done) => {
+        const n = done.filter(Boolean).length;
+        if (n) toast.success(PICKED_COPY.filed(n, folder?.name ?? null));
+      });
+    };
+
+    const activate = (x: number, y: number): void => {
+      const { pickedSet: pSet, pickedIds: pIds, pickedRows: pRows } = dragCtxRef.current;
+      window.getSelection()?.removeAllRanges();
+      setSwipeOpen(null);
+      setMenuOpenId(null);
+      const dragged = (row: any): DraggedSession => ({
+        id: row.id,
+        title: row.title,
+        workspaceId: row.workspaceId ?? row.workspace?.id ?? workspaceId,
+        folderId: row.folderId ?? null,
+        projectId: row.projectMembership?.projectId,
+      });
+      // Dragged from among the picked rows, the drag takes them all (Finder's and Gmail's way).
+      const group = pSet.has(s.id) && pIds.length > 1
+        ? pRows().filter((row) => sessionMovable(row) || !!row.projectMark).map(dragged)
+        : [];
+      const label = group.length > 1 ? PICKED_COPY.sessions(group.length) : title;
+      active = { ...dragged(s), ...(group.length > 1 ? { with: group } : {}), label, x, y };
+      document.body.classList.add('dragging-session-global');
+      setActiveSessionDrag(active);
+      setDraggedSession(active);
+    };
+
+    const onMove = (ev: PointerEvent): void => {
+      if (ev.pointerId !== pointerId) return;
+      // If the mouse button was released outside the window, end the drag immediately.
+      if (ev.pointerType === 'mouse' && ev.buttons === 0) {
+        finish(null);
+        return;
+      }
+      if (!active) {
+        if (Math.hypot(ev.clientX - startX, ev.clientY - startY) < SESSION_DRAG_THRESHOLD) return;
+        activate(ev.clientX, ev.clientY);
+      }
+      dragPointer.current = { x: ev.clientX, y: ev.clientY };
+      if (dragCardRef.current) {
+        dragCardRef.current.style.transform = `translate3d(${ev.clientX + DRAG_CARD_OFFSET}px, ${ev.clientY + DRAG_CARD_OFFSET}px, 0)`;
+      }
+      applyHit(resolveSessionDropHit(active!, ev.clientX, ev.clientY, ev.target));
+    };
+
+    const onUp = (ev: PointerEvent): void => {
+      if (ev.pointerId !== pointerId) return;
+      finish(ev);
+    };
+
+    const onCancel = (): void => {
+      finish(null);
+    };
+
+    const onKeyDown = (ev: KeyboardEvent): void => {
+      if (ev.key === 'Escape' && active) {
+        ev.preventDefault();
+        ev.stopPropagation();
+        finish(null);
+      }
+    };
+
+    dragCleanupRef.current = cleanup;
+    window.addEventListener('pointermove', onMove, true);
+    window.addEventListener('pointerup', onUp, true);
+    window.addEventListener('pointercancel', onCancel, true);
+    window.addEventListener('keydown', onKeyDown, true);
+    window.addEventListener('blur', onCancel);
   };
   // Held near the list's top or bottom edge, a drag scrolls it, so the folders at the top are in
-  // reach from a row far down. The pointer is read on every dragover; a frame loop scrolls.
-  const dragPointerY = useRef<number | null>(null);
+  // reach from a row far down. A frame loop scrolls and re-checks which folder sits under the pointer.
   useEffect(() => {
     if (!draggedSession) return;
     let frame = 0;
     const tick = (): void => {
       const list = listRef.current;
-      const y = dragPointerY.current;
-      if (list && y !== null) {
-        const step = dragEdgeScrollStep(y, list.getBoundingClientRect());
-        if (step) list.scrollTop += step;
+      const pt = dragPointer.current;
+      if (list && pt) {
+        const rect = list.getBoundingClientRect();
+        if (pt.x >= rect.left && pt.x <= rect.right) {
+          const step = dragEdgeScrollStep(pt.y, rect);
+          if (step) {
+            const before = list.scrollTop;
+            list.scrollTop += step;
+            if (list.scrollTop !== before) {
+              const hit = resolveSessionDropHit(draggedSession, pt.x, pt.y, null);
+              const nextFolder = hit?.kind === 'folder' ? hit.folderId : undefined;
+              setDropHover((prev) => (prev === nextFolder ? prev : nextFolder));
+              setHoveredWorkspaceDrop(hit?.kind === 'workspace' ? hit.workspaceId : null);
+            }
+          }
+        }
       }
       frame = requestAnimationFrame(tick);
     };
     frame = requestAnimationFrame(tick);
     return () => {
       cancelAnimationFrame(frame);
-      dragPointerY.current = null;
+      dragPointer.current = null;
     };
   }, [draggedSession]);
-  const listDragProps = draggedSession ? {
-    onDragOver: (e: ReactDragEvent) => { dragPointerY.current = e.clientY; },
-    onDragLeave: (e: ReactDragEvent) => {
-      if (e.relatedTarget instanceof Node && e.currentTarget.contains(e.relatedTarget)) return;
-      dragPointerY.current = null;
-    },
-  } : {};
   // A folder row: the folder, and who in it waits on you. No count of what it holds (the owner, 2026-11-30: a
   // folder shows that it is doing something, not how much is in it). Activity sits on the folder itself as on the
   // sidebar's Workspace rows: a still dot while a session runs or runs a task it created, a breathing one while
@@ -11708,7 +11847,6 @@ export function WorkspaceView({
         role="button"
         tabIndex={0}
         onClick={enter}
-        {...folderDropProps(row.folder)}
         onKeyDown={(e) => {
           if (e.target !== e.currentTarget) return;
           if (expandable && (e.key === 'ArrowRight' || e.key === 'ArrowLeft')) {
@@ -13023,8 +13161,7 @@ export function WorkspaceView({
     touchMove: onRowTouchMove,
     touchEnd: onRowTouchEnd,
     touchCancel: onRowTouchCancel,
-    startDrag: startSessionDrag,
-    endDrag: endSessionDrag,
+    pointerDownDrag: pointerDownSessionDrag,
   });
   rowFns.current = {
     takeClick: () => {
@@ -13043,8 +13180,7 @@ export function WorkspaceView({
     touchMove: onRowTouchMove,
     touchEnd: onRowTouchEnd,
     touchCancel: onRowTouchCancel,
-    startDrag: startSessionDrag,
-    endDrag: endSessionDrag,
+    pointerDownDrag: pointerDownSessionDrag,
   };
   const rowController = useMemo<SessionRowController>(() => ({
     touch: isMobile,
@@ -13064,8 +13200,7 @@ export function WorkspaceView({
       else rowKebabs.current.delete(id);
     },
     kebab: (id) => rowKebabs.current.get(id) ?? null,
-    startDrag: (e, subject) => rowFns.current.startDrag(e, subject),
-    endDrag: () => rowFns.current.endDrag(),
+    pointerDownDrag: (e, subject, title) => rowFns.current.pointerDownDrag(e, subject, title),
   }), [isMobile]);
   // What a row asks the list to do, as this render's functions (SessionListActions).
   const listActions = useRef<SessionListActions>(null!);
@@ -13153,12 +13288,18 @@ export function WorkspaceView({
       .filter((id): id is string => !!id));
     const keep = [0];
     if (ids.size) listItems.forEach((item, i) => {
+      if (item.kind === 'folder') {
+        const folderId = item.row.folder.id;
+        if (draggedSession?.folderId === folderId ||
+          (folderSteps.current.get(folderId)?.some((s) => ids.has(s.id)) ?? false)) keep.push(i);
+        return;
+      }
       if (item.kind !== 'entry') return;
       const { entry } = item;
       if (ids.has(entry.id) || (entry.kind === 'project' && !!entry.coordinator && ids.has(entry.coordinator.id))) keep.push(i);
     });
     return keep;
-  }, [listItems, draggedSession?.id, menuOpenId, pressMenu?.id, renamingId, swipeOpen?.id, swipeDrag?.id]);
+  }, [listItems, draggedSession?.id, draggedSession?.folderId, menuOpenId, pressMenu?.id, renamingId, swipeOpen?.id, swipeDrag?.id]);
   // One row of the list or of a project's page (`pageProjectId`), whose rows open with the page kept in
   // the address: everything the row reads, each as the same value while it reads the same.
   const entryRow = (entry: SessionProjectEntry<SessionListItem>, pageProjectId: string | null): ReactNode => {
@@ -13353,7 +13494,6 @@ export function WorkspaceView({
           // A row dragged onto the head — the back control or the title — leaves the folder (No Folder).
           <div
             className={`session-col-head session-folder-head${dropHover === null ? ' drop-target' : ''}`}
-            {...folderDropProps(null)}
           >
             <Tooltip side="bottom" align="start" content={FOLDER_COPY.back(headWorkspaceName)}>
               <button
@@ -13519,7 +13659,6 @@ export function WorkspaceView({
         <div
           className={`workspace-sessions session-col-list autohide-scrollbar${draggedSession ? ' dragging-session' : ''}${pickedIds.length ? ' picking' : ''}`}
           ref={listRef}
-          {...listDragProps}
         >
           {/* Everything the column draws, windowed: the rows near the viewport are mounted, the rest are
               measured space (SessionListWindow). The top block holds a terminal asking to be approved — one
@@ -13576,6 +13715,17 @@ export function WorkspaceView({
             </div>
           )}
         </div>
+        {draggedSession && typeof document !== 'undefined' && createPortal(
+          <div
+            ref={dragCardRef}
+            className="session-drag-card floating"
+            aria-hidden="true"
+            style={{ transform: `translate3d(${draggedSession.x + DRAG_CARD_OFFSET}px, ${draggedSession.y + DRAG_CARD_OFFSET}px, 0)` }}
+          >
+            {draggedSession.label}
+          </div>,
+          document.body,
+        )}
       </aside>
 
       <PanelResizer
