@@ -4063,7 +4063,11 @@ test('the ledger stays append-only, and every later migration is accounted for',
       // 2322 records acceptance end reasons and retry state, widens the open item kind check and adds a default-false
       // session flag. It leaves legacy exit codes, the task's declaration, preserved triggers and the DONE fence intact.
       // Written as 2320, renumbered to 2322 because the help-ask project's candidates already use 2319 to 2321.
-      '2322_acceptance_end_reason'],
+      '2322_acceptance_end_reason',
+      // 2323 validates the `session_source_refusal_code_chk` that 2318 re-added NOT VALID, in a file of its own so the
+      // scan runs outside 2318's ACCESS EXCLUSIVE lock. Catalog-only: no row written, and no `task`, preserved relation,
+      // trigger, function, or DONE fence is named. 2319 to 2321 are the help-ask project's, 2322 this project's.
+      '2323_source_refusal_code_chk_validate'],
 
     'a later migration exists; re-read it before trusting the assertions above');
   // Stated rather than described: 0230's fence differs from 0228's by exactly one added lane.
