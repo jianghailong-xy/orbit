@@ -800,6 +800,12 @@ test('0453 §10.4 §10.9 on the schema before it, over rows of every table it al
           .replace(/ALTER TABLE "project_integration_job_event"[\s\S]*?;\n/m, ''));
         await sql.query(readFileSync(path.join(MIGRATIONS, '2255_retire_v1_landing_checks', 'migration.sql'), 'utf8'));
         await sql.query(readFileSync(path.join(MIGRATIONS, '2272_integration_job_not_before', 'migration.sql'), 'utf8'));
+        // 2322 restates the open item's kind CHECK (over 1110's). Its other sections alter `task_acceptance_round` and
+        // `session`, so only its `project_open_item` statement is replayed, as it ships.
+        const migration2322 = readFileSync(path.join(MIGRATIONS, '2322_acceptance_end_reason', 'migration.sql'), 'utf8');
+        const itemStatement = /^ALTER TABLE "project_open_item"[\s\S]*?;$/m.exec(migration2322);
+        assert.ok(itemStatement, 'migration 2322 no longer alters project_open_item');
+        await sql.query(itemStatement[0]);
         // 1060 adds `task.start_when_condition_id` with its unique index, its foreign key to `condition` and
         // `task_run_at_or_start_when_chk`. The key needs 1030's `condition` table, which needs `schedule` and more,
         // so 1060 cannot be replayed here alone: its four objects, by name, are left out of the empty side instead.
