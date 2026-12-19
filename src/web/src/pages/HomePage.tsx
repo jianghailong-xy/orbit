@@ -1000,10 +1000,10 @@ export function HomePage() {
     return () => page.removeEventListener('scroll', onScroll);
   }, []);
 
-  // The hero's window stays put below the nav while the page scrolls through one stretch per scene, and the
-  // stretch the page is in picks the scene. On desktop, the window starts slightly larger and chrome-free
-  // directly under the CTAs, then shrinks into the framed stage as the hero copy scrolls off. On a phone a
-  // scene is taller than the window, so through its stretch the window's own content moves top to bottom.
+  // On desktop, the hero's window stays put below the nav while the page scrolls through one stretch per scene,
+  // starting slightly larger and chrome-free directly under the CTAs and shrinking into the framed stage as the
+  // hero copy scrolls off. On narrower screens, CSS disables the sticky travel so the stacked window renders in
+  // full without clipping and the tabs switch scenes in place.
   const pinRef = useRef<HTMLDivElement>(null);
   const windowRef = useRef<HTMLDivElement>(null);
   const scrollTargetRef = useRef<{ stop: number; top: number; at: number } | null>(null);
@@ -1070,13 +1070,14 @@ export function HomePage() {
     pin.style.removeProperty('--home-win-radius');
   };
 
-  const followScroll = (remeasure = false) => {
+  const followScroll = (remeasure = false, syncScene = true) => {
     const page = pageRef.current;
     const pin = pinRef.current;
     if (!page || !pin) return;
     const span = remeasure || !pinLayoutRef.current ? measurePin() : pinLayoutRef.current;
     if (!span) {
       resetHeroShrink(pin);
+      if (windowRef.current) windowRef.current.scrollTop = 0;
       return;
     }
 
@@ -1105,7 +1106,9 @@ export function HomePage() {
     const along = (page.scrollTop - span.start) / span.travel;
     const at = Math.min(Math.max(along, 0), 1) * SCENES.length;
     const index = Math.min(Math.floor(at), SCENES.length - 1);
-    setScene(SCENES[index].id);
+    if (syncScene) {
+      setScene(SCENES[index].id);
+    }
     const win = windowRef.current;
     if (!win) return;
     // The scene's top holds for the first part of its stretch and its bottom for the last.
@@ -1216,10 +1219,15 @@ export function HomePage() {
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, []);
 
-  // Measure before first paint so desktop loads directly into the oversized chrome-free state without flicker,
-  // and re-sync win.scrollTop whenever a new scene mounts.
+  // Measure before first paint so desktop loads directly into the oversized chrome-free state without flicker.
   useLayoutEffect(() => {
-    followScroll(true);
+    followScroll(true, true);
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, []);
+
+  // Re-sync win.scrollTop whenever a new scene mounts without re-triggering scene switches.
+  useLayoutEffect(() => {
+    followScroll(false, false);
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [scene]);
 

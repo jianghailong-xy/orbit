@@ -905,19 +905,22 @@ async function lostDelivery(
       ],
     },
     orderBy: { seq: 'desc' },
-    select: { id: true, seq: true, kind: true, status: true, deliveredAt: true },
+    select: { id: true, seq: true, kind: true, status: true, deliveredAt: true, error: true },
   });
   const recorded = new Set(records.flatMap((record) => (record.turnId ? [record.turnId] : [])));
   if (!taken || taken.kind !== 'message' || recorded.has(taken.id)) return null;
   if (taken.status !== 'ANSWERED' || taken.deliveredAt == null) {
     // The run is over: a reap or a finalize released it before draining its turns, or finalized a
-    // pre-inbox startup failure before any turn was leased (`cancelRequestedAt == null`).
+    // pre-inbox startup failure before any turn was leased (`cancelRequestedAt == null`, or reaped as
+    // `runner offline` / `<engine> runtime not initialized` where `forceFinalize` stamps `cancelRequestedAt`).
     const session = await db.session.findUnique({
       where: { id: sessionId },
       select: { finishedAt: true, cancelRequestedAt: true },
     });
     if (!session || !isReleased(session)) return null;
-    if (taken.deliveredAt == null && session.cancelRequestedAt != null) return null;
+    const reapedBeforeInbox =
+      taken.error === 'runner offline' || Boolean(taken.error?.endsWith(' runtime not initialized'));
+    if (taken.deliveredAt == null && session.cancelRequestedAt != null && !reapedBeforeInbox) return null;
   }
   // Looked for under the turn itself, not in the window of records.
   const reached = await db.runEvent.findFirst({

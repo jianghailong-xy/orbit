@@ -545,6 +545,9 @@ export type AntigravityRepair = 'needsKey' | 'updateRunner' | 'notInstalled';
 export function DshRepairCard({ repair, help, seq }: { repair: DshRepair; help: AuthErrorHelp; seq?: number }) {
   const machine = help.runnerName || 'this runner';
   const keyProblem = repair === 'needsKey' || repair === 'invalidKey';
+  useEffect(() => {
+    if (keyProblem && !help.retryWordsAreTheReaders) help.onNeedRetryText?.();
+  }, [keyProblem, help.retryWordsAreTheReaders, help.onNeedRetryText]);
   return (
     <div className="chat-authfix" data-seq={seq} data-dsh-repair={repair}>
       <div className="chat-authfix-head">
@@ -653,6 +656,9 @@ export function AntigravityRepairCard({ repair, help, seq, ts }: {
   ts?: string;
 }) {
   const machine = help.runnerName || 'this runner';
+  useEffect(() => {
+    if (repair === 'needsKey' && !help.retryWordsAreTheReaders) help.onNeedRetryText?.();
+  }, [repair, help.retryWordsAreTheReaders, help.onNeedRetryText]);
   return (
     <div className="chat-authfix" data-seq={seq}>
       <div className="chat-authfix-head">

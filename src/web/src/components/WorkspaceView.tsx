@@ -688,7 +688,11 @@ import {
   withEnginePlanUsage,
   type AccountEngine,
 } from '@orbit/shared';
-import { failureFollowsAnsweredMessage, lastTypedUserMessage } from '../lib/deliveredMessage';
+import {
+  failureFollowsAnsweredMessage,
+  hasTypedUserMessageInWindow,
+  lastTypedUserMessage,
+} from '../lib/deliveredMessage';
 import {
   firstEngineOn,
   installedLogins,
@@ -10851,8 +10855,11 @@ export function WorkspaceView({
   //
   // Words only: `retry.attachmentIds` are read off the bubble this page holds, and a page holding
   // no bubble has no files to name — so the fallback re-sends the message's text and nothing else.
+  const retryFromWindow = useMemo(() => hasTypedUserMessageInWindow(events), [events]);
   const failureAfterAnswer = useMemo(() => failureFollowsAnsweredMessage(events), [events]);
-  const retryIsTheReaders = !!retryText && !retry.sessionMessage && !failureAfterAnswer;
+  const retryIsTheReaders = retryFromWindow && !!retryText && !retry.sessionMessage && !failureAfterAnswer;
+  const fallbackOpeningRetryText =
+    !retryFromWindow && !retry.sessionMessage && !failureAfterAnswer ? retryText : '';
   const [retryMessageAskedFor, setRetryMessageAskedFor] = useState<string | null>(null);
   const serverRetry = useQuery({
     queryKey: ['session', selectedId, 'retry-message'],
@@ -10861,6 +10868,13 @@ export function WorkspaceView({
     enabled: !!selectedId && (retryMessageAskedFor === selectedId || (!!neverStarted && !retryIsTheReaders)),
   }).data;
   const serverRetryText = serverRetry?.text ?? '';
+  const serverRetryAttachmentIds = useMemo(
+    () => (serverRetry?.attachments ?? []).map((a) => a.id),
+    [serverRetry?.attachments],
+  );
+  const resolvedServerRetryText = serverRetry?.nothingToResend
+    ? ''
+    : (serverRetryText || fallbackOpeningRetryText);
   // Whose words the window's answer is an answer for. Another Orbit session's are not the reader's
   // to send again: through `send` they would go out in the owner's name, signed by nobody. So that
   // press goes to the server's own chooser (`resendFromSession`, docs/session-request-reply-contract.md
@@ -10877,7 +10891,7 @@ export function WorkspaceView({
   // The words a re-send would carry: the reader's own when they are the reader's to send, and the
   // server's answer whenever the press would be the server's own re-send — including when it
   // answers with nothing, which is the one thing the window cannot rule out.
-  const autoRetryText = retryIsTheReaders ? retryText : serverRetryText;
+  const autoRetryText = retryIsTheReaders ? retryText : resolvedServerRetryText;
   // …and whether the server said there is nothing at all for a re-send to carry. The card swaps
   // its verb for a continue then — and there is nothing to quote or to hand `send` as the reader's
   // words, because the continue is the platform's own sentence (`CONTINUE_MESSAGE`). Only while the
@@ -11192,7 +11206,9 @@ export function WorkspaceView({
             sendMutate({
               content: nothingToResend ? CONTINUE_MESSAGE : autoRetryText,
               images: [],
-              attachmentIds: !nothingToResend && retryIsTheReaders ? retry.attachmentIds : [],
+              attachmentIds: !nothingToResend
+                ? (retryIsTheReaders ? retry.attachmentIds : serverRetryAttachmentIds)
+                : [],
               model: next.value,
               source: 'autoRetry',
               held: true,
@@ -11231,9 +11247,9 @@ export function WorkspaceView({
                   sendMutate({
                     content: autoRetryText,
                     images: [],
-                    // The files of the bubble THOSE words came from — and none at all when they
-                    // came from the server's answer, which this page holds no bubble for.
-                    attachmentIds: retryIsTheReaders ? retry.attachmentIds : [],
+                    // The files of the bubble THOSE words came from — or the attachments the server's
+                    // chooser found on the turn when the window holds no echoed bubble for it.
+                    attachmentIds: retryIsTheReaders ? retry.attachmentIds : serverRetryAttachmentIds,
                     source: 'autoRetry',
                   });
                 }
@@ -11291,6 +11307,7 @@ export function WorkspaceView({
       nothingToResend,
       retry,
       retryIsTheReaders,
+      serverRetryAttachmentIds,
       retryInFlight,
       retryFromSession,
       runConflict?.conflict,
@@ -12124,7 +12141,7 @@ export function WorkspaceView({
   // The sign-in card's Retry is the same press through the same two doors, so it makes the same
   // promise: the window's words only while they are the reader's own to send. Another session's go
   // to the server's chooser, and are quoted — and routed — only as the server answered them.
-  const authRetryText = retryIsTheReaders ? retryText : serverRetryText;
+  const authRetryText = retryIsTheReaders ? retryText : resolvedServerRetryText;
   const authRetryFromSession = retryIsTheReaders ? undefined : serverRetry?.sessionMessage;
   // The account the session is on, while its runner reports it signed out: the card names it and signs
   // that one in. Signing in the runner's own login instead left the session where it was. Once the
@@ -12292,9 +12309,9 @@ export function WorkspaceView({
                   sendMutate({
                     content: authRetryText,
                     images: [],
-                    // As the quota card's: only the words the reader's own bubble carries bring its
-                    // files; the server's answer comes without any this page could name.
-                    attachmentIds: retryIsTheReaders ? retry.attachmentIds : [],
+                    // As the quota card's: the reader's echoed bubble carries its files, and when
+                    // the window holds no echoed bubble the server's chooser supplies them.
+                    attachmentIds: retryIsTheReaders ? retry.attachmentIds : serverRetryAttachmentIds,
                   });
                 }
           : undefined,
@@ -12348,6 +12365,7 @@ export function WorkspaceView({
       nothingToResend,
       checkSignedIn,
       retryIsTheReaders,
+      serverRetryAttachmentIds,
       retryInFlight,
       selectedId,
       selectedTrashed,
