@@ -291,6 +291,9 @@ public enum SessionRunStart {
         // sending it again is not offered. A run whose engine spoke before the refusal did start, and a queued
         // row can still carry the last run's: neither is this card's, and the transcript has the refusal.
         if let named = projectConfigRefused(error) {
+            // Not a refusal: a checkout the runner could not read ("cannot safely inspect …") is re-sent, on the
+            // transcript's auto-retry card.
+            if EngineErrors.isUsageLimitErrorText(error) || EngineErrors.isRetryableApiErrorText(error) { return nil }
             guard status == .failed, engineStartedAt == nil else { return nil }
             return Card(why: "Orbit refused to start Antigravity because of \(named)",
                         body: error,

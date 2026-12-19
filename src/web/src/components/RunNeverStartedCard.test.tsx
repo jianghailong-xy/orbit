@@ -4,7 +4,7 @@ import path from 'node:path';
 import { act } from 'react';
 import { createRoot, type Root } from 'react-dom/client';
 import { renderToStaticMarkup } from 'react-dom/server';
-import { dispatchRefusalNextStep } from '@orbit/shared';
+import { dispatchRefusalNextStep, isRetryableApiErrorText } from '@orbit/shared';
 import { afterEach, describe, expect, it, vi } from 'vitest';
 import {
   NEVER_STARTED_TITLE,
@@ -243,15 +243,21 @@ describe('a session with no SOURCE refusal', () => {
       }
     });
 
-    it('reads the refusal of a configuration it could not inspect the same way', () => {
-      const file = said('cannot safely inspect %s: ', '/srv/repo/.agents/hooks.json', 'permission denied');
-      expect(facts({ ...row, error: file }, antigravity).why).toBe(
-        'Orbit refused to start Antigravity because of /srv/repo/.agents/hooks.json',
-      );
-      const whole = said("cannot safely inspect the checkout's .agents configuration: ", 'permission denied');
-      expect(facts({ ...row, error: whole }, antigravity).why).toBe(
-        "Orbit refused to start Antigravity because of the checkout's .agents configuration",
-      );
+    it('leaves a configuration the runner could not read to the AutoRetryCard, and still refuses one it read', () => {
+      for (const error of [
+        said("cannot safely inspect the checkout's .agents configuration: ", 'input/output error'),
+        said('cannot safely inspect %s: ', '/srv/repo/.agents/hooks.json', 'input/output error'),
+        said('cannot safely inspect %s: ', '/srv/repo/.agents/hooks.json', 'permission denied'),
+        // Words other causes are read by, in the path.
+        said('cannot safely inspect %s: ', '/srv/offline not installed/.agents/plugins', 'input/output error'),
+      ]) {
+        expect(isRetryableApiErrorText(error)).toBe(true);
+        expect(runNeverStarted(input({ ...row, retryAt: null, error }, antigravity))).toBeNull();
+      }
+      // What inspecting the same file says when it is there, a symlink included (the runner reads it with Lstat).
+      const refused = refusal('/srv/repo/.agents/hooks.json', 'hooks', 'the file');
+      expect(isRetryableApiErrorText(refused)).toBe(false);
+      expect(facts({ ...row, retryAt: null, error: refused }, antigravity).cause).toBe('PROJECT_CONFIG_REFUSED');
     });
 
     it('draws no "engine died" and no Send it again, though the host can send', () => {

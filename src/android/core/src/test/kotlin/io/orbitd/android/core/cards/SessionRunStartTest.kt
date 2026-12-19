@@ -140,12 +140,19 @@ class SessionRunStartTest {
             assertEquals(listOf(SessionRunStart.Kind.OPEN_RUNNER), card.actions.map { it.kind })
             assertEquals("No engine ran · your message is still here", card.footer)
         }
-        assertEquals("Orbit refused to start Antigravity because of /srv/repo/.agents/hooks.json",
-            SessionRunStart.card(session(error = runnerSays("cannot safely inspect %s: ", "/srv/repo/.agents/hooks.json", "permission denied")))!!.why)
-        assertEquals("Orbit refused to start Antigravity because of the checkout's .agents configuration",
-            SessionRunStart.card(session(error = runnerSays("cannot safely inspect the checkout's .agents configuration: ", "permission denied")))!!.why)
         // The web card's words (`MACHINE_COPY.projectConfigWhy`).
         assertTrue(source("src/web/src/components/RunNeverStartedCard.tsx").contains("`Orbit refused to start Antigravity because of \${named}`"))
+    }
+
+    /** A checkout the runner could not read is the transcript's auto-retry card's; one it read and refused is this card's. */
+    @Test fun aConfigurationTheRunnerCouldNotReadIsLeftToTheAutoRetryCard() {
+        listOf(runnerSays("cannot safely inspect the checkout's .agents configuration: ", "input/output error"),
+            runnerSays("cannot safely inspect %s: ", "/srv/repo/.agents/hooks.json", "input/output error"),
+            // Words other reasons are read by, in the path.
+            runnerSays("cannot safely inspect %s: ", "/srv/offline/.agents/plugins", "input/output error")).forEach { error ->
+            assertNull(error, SessionRunStart.card(session(error = error)))
+        }
+        assertNotNull(SessionRunStart.card(session(error = runnerSays("Antigravity didn't start. ", "/srv/repo/.agents/hooks.json", "hooks", "the file"))))
     }
 
     /** A run whose engine spoke before the refusal did start, a queued row can carry the last run's, and an Antigravity that really

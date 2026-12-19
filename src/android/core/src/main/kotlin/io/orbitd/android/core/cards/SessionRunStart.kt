@@ -122,6 +122,9 @@ object SessionRunStart {
         // is refused the same way until the checkout or the mode changes, so sending it again is not offered. A run whose engine spoke
         // before the refusal did start, and a queued row can still carry the last run's: the transcript has the refusal.
         projectConfigRefused(said)?.let { named ->
+            // Not a refusal: a checkout the runner could not read is re-sent, on the transcript's auto-retry card. Of these sentences it is
+            // the only one `EngineErrors.isRetryableApiErrorText` retries; that lives in the app module, so its prefix is spelled here.
+            if (said.startsWith("cannot safely inspect ")) return null
             if (status != "FAILED" || engineStartedAt != null) return null
             return Card("Orbit refused to start Antigravity because of $named", said,
                 actions = listOf(Action(Kind.OPEN_RUNNER, "Open the runner")), footer = waitingFoot)

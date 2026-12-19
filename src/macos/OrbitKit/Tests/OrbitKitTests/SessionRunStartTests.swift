@@ -186,15 +186,25 @@ final class SessionRunStartTests: XCTestCase {
             XCTAssertEqual(card.actions.map(\.kind), [.openRunner])
             XCTAssertEqual(card.footer, "No engine ran · your message is still here")
         }
-        let file = try runnerSays("cannot safely inspect %s: ", "/srv/repo/.agents/hooks.json", "permission denied")
-        XCTAssertEqual(SessionRunStart.card(for: session(.failed, error: file))?.why,
-                       "Orbit refused to start Antigravity because of /srv/repo/.agents/hooks.json")
-        let whole = try runnerSays("cannot safely inspect the checkout's .agents configuration: ", "permission denied")
-        XCTAssertEqual(SessionRunStart.card(for: session(.failed, error: whole))?.why,
-                       "Orbit refused to start Antigravity because of the checkout's .agents configuration")
         // The web card's words (`MACHINE_COPY.projectConfigWhy`).
         XCTAssertTrue(try source("src/web/src/components/RunNeverStartedCard.tsx")
             .contains("`Orbit refused to start Antigravity because of ${named}`"))
+    }
+
+    /// A checkout the runner could not read is the transcript's auto-retry card's; one it read and refused is this card's.
+    func testAConfigurationTheRunnerCouldNotReadIsLeftToTheAutoRetryCard() throws {
+        for error in [
+            try runnerSays("cannot safely inspect the checkout's .agents configuration: ", "input/output error"),
+            try runnerSays("cannot safely inspect %s: ", "/srv/repo/.agents/hooks.json", "input/output error"),
+            // Words other reasons are read by, in the path.
+            try runnerSays("cannot safely inspect %s: ", "/srv/offline/.agents/plugins", "input/output error"),
+        ] {
+            XCTAssertTrue(EngineErrors.isRetryableApiErrorText(error))
+            XCTAssertNil(SessionRunStart.card(for: session(.failed, error: error)))
+        }
+        let refused = try runnerSays("Antigravity didn't start. ", "/srv/repo/.agents/hooks.json", "hooks", "the file")
+        XCTAssertFalse(EngineErrors.isRetryableApiErrorText(refused))
+        XCTAssertNotNil(SessionRunStart.card(for: session(.failed, error: refused)))
     }
 
     /// A run whose engine spoke before the refusal did start, a queued row can carry the last run's, and an

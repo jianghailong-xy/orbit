@@ -374,6 +374,8 @@ function machineCause(input: NeverStartedInput, error: string): NeverStartedFact
   // is refused the same way until the checkout or the mode changes, so sending it again is not offered.
   const refusedConfig = projectConfigRefused(error);
   if (refusedConfig) {
+    // Not a refusal: a checkout the runner could not read ("cannot safely inspect …") is re-sent, on Transcript's AutoRetryCard.
+    if (isUsageLimitErrorText(error) || isRetryableApiErrorText(error)) return null;
     // A queued or running row can still carry the last run's refusal; it is this run's only once it ended on it.
     if (sessionRunStateOf(session) !== 'FAILED') return null;
     return {
