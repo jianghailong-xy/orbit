@@ -2326,6 +2326,24 @@
   }
 }
 
+@media (max-width: 1020px), (max-height: 560px) {
+  /* Below the side-by-side breakpoint (or on very short screens), the window stacks taller than a single
+     viewport. Leave it in normal document flow so nothing is clipped and tab taps switch scenes in place. */
+  .home-pin::after {
+    display: none;
+  }
+
+  .home-pin-stage {
+    position: static;
+    max-height: none;
+    padding: 0 0 16px;
+  }
+
+  .home-pin .home-window {
+    flex: none;
+  }
+}
+
 @media (max-width: 1020px) {
   .home-window {
     grid-template-columns: minmax(0, 1fr);
@@ -2478,7 +2496,7 @@
   }
 
   .home-hero h1 {
-    font-size: 38px;
+    font-size: clamp(32px, 10vw, 38px);
   }
 
   .home-sub {
@@ -2517,7 +2535,27 @@
   }
 
   .home-seg button {
+    padding: 7px 10px;
     border-radius: 11px;
+  }
+
+  .home-head,
+  .home-main .home-row,
+  .home-foot {
+    padding-left: 14px;
+    padding-right: 14px;
+  }
+
+  .home-talk {
+    padding: 14px;
+  }
+
+  .home-me {
+    margin-left: 24px;
+  }
+
+  .home-stack .home-row {
+    padding: 4px 0;
   }
 
   .home-counts,
@@ -2527,6 +2565,22 @@
 
   .home-row {
     white-space: normal;
+  }
+
+  .home-row-right {
+    flex: 0 1 auto;
+    flex-wrap: wrap;
+    justify-content: flex-end;
+    max-width: 100%;
+    text-align: right;
+  }
+
+  .home-plan-rows .home-row {
+    padding: 7px 14px;
+  }
+
+  .home-cloud-kv {
+    flex-wrap: wrap;
   }
 
   .home-sec {
@@ -2577,6 +2631,10 @@
 
   .home-close h2 {
     font-size: 30px;
+  }
+
+  .home-footer {
+    padding-bottom: calc(40px + env(safe-area-inset-bottom, 0px));
   }
 
   .home-footer nav {
@@ -2672,7 +2730,7 @@
 /* Desktop shrink-to-dock: while the hero copy scrolls out, the oversized window shrinks into the framed
    stage and the scene tabs and caption fade in around it. Once settled, transform drops back to none so
    the 13px UI drawing renders at crisp native resolution. */
-@media (prefers-reduced-motion: no-preference) and (min-width: 1021px) {
+@media (prefers-reduced-motion: no-preference) and (min-width: 1021px) and (min-height: 561px) {
   .home-pin-stage {
     padding-top: clamp(16px, calc((var(--app-vh) - 730px) * 0.42), 96px);
   }

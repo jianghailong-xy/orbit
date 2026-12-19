@@ -131,13 +131,19 @@ class EngineErrorsTest {
             "Antigravity exited before finishing the turn",
             "Antigravity signal: killed before finishing the turn",
             "failed to start Antigravity: initialize agy acp: Antigravity exited with code 2 before finishing the turn",
-            "failed to start Antigravity: session/new: Antigravity exited with code 2 before finishing the turn",
+            "failed to start Antigravity: authenticate agy acp: context deadline exceeded",
+            "failed to start Antigravity: session/new: context deadline exceeded",
             "failed to start Antigravity: session/resume: Antigravity exited with code 2 before finishing the turn",
+            "failed to start Antigravity: agy acp returned no sessionId",
+            "failed to start Antigravity: prepare the private Gemini directory: input/output error",
+            "send prompt to Antigravity: write |1: broken pipe",
         )) {
             assertTrue(EngineErrors.isRetryableApiErrorText(exited))
             assertTrue(EngineErrors.isAntigravityExitedErrorText("  $exited"))
         }
         assertTrue(EngineErrors.retryableEngineErrorPrefixes.containsAll(EngineErrors.antigravityExitedErrorPrefixes))
+        assertFalse(EngineErrors.isAntigravityExitedErrorText("failed to start Antigravity: Antigravity CLI (\"agy\") not found"))
+        assertFalse(EngineErrors.isRetryableApiErrorText("failed to start Antigravity: Antigravity CLI (\"agy\") not found"))
         assertFalse(EngineErrors.isAntigravityExitedErrorText("Antigravity requires a newer Orbit runner; update this runner first"))
         assertFalse(EngineErrors.isAntigravityExitedErrorText(null))
     }

@@ -4028,7 +4028,8 @@ final class ConsoleModel {
         // Empty text still sends when something is staged to carry the message (see
         // `canSendAttachmentsAlone`) — but never as a shell turn: a bare `!` is a no-op that only
         // clears itself, and attachments mean nothing to a raw command (web ignores them there too).
-        guard !text.isEmpty || (!shell && (canSendAttachmentsAlone || replyContext?.target.sendsAlone == true)) else {
+        let carriesOverrideAttachments = overrideAttachments?.isEmpty == false && replyContext == nil && wikiChat?.create == nil
+        guard !text.isEmpty || (!shell && (canSendAttachmentsAlone || carriesOverrideAttachments || replyContext?.target.sendsAlone == true)) else {
             if shell, fromComposer { clearComposerDraft() }
             return
         }
@@ -4473,8 +4474,11 @@ final class ConsoleModel {
     /// are — the sending session's card, when they are another Orbit session's (`RetryRoute`).
     var lastUserMessage: (text: String, attachments: [TurnAttachment], sessionMessage: SessionMessage?) {
         for item in state.items.reversed() {
-            if case .user(let b) = item, !b.text.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty {
-                return (b.text, b.attachments, b.sessionMessage)
+            if case .user(let b) = item {
+                let words = (b.translation?.original ?? b.text)
+                if !words.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty {
+                    return (words, b.attachments, b.sessionMessage)
+                }
             }
         }
         return ("", [], nil)
@@ -4491,11 +4495,10 @@ final class ConsoleModel {
     /// alone hid the Retry button entirely on exactly the sessions a provider outage kills.
     /// Fetched by `refreshRetryText`, from the same chooser the automatic retry re-sends with
     /// (auto-retry.service `messageToResend`). Web parity: `AutoRetryHelp.onNeedRetryText`.
-    ///
-    /// Words only. The files a message went out with are read off its bubble, and a session with no
-    /// bubble to read has none to offer — so this stands in for `lastUserMessage.text` alone and
-    /// never for its attachments.
     private(set) var serverRetryText = ""
+    /// Attachments carried by the failed turn when the loaded window holds no echoed `user` bubble
+    /// (for example a first-turn startup failure, a pre-inbox follow-up failure, or a buried turn).
+    private(set) var serverRetryAttachments: [TurnAttachment] = []
     /// Whose those words are, when the server's answer says they are another Orbit session's
     /// (`RetryMessage.sessionMessage`): what routes the Retry to the server (`RetryRoute`).
     private(set) var serverRetrySender: SessionMessage?
@@ -4536,9 +4539,10 @@ final class ConsoleModel {
     /// on 2026-10-07 a card quoting the window's bubble (another session's, with the failure on a
     /// turn nobody sent) had its press answered with 'no message for a retry to re-send'.
     func refreshRetryText() async {
-        guard !retryWordsAreTheReaders, serverRetryText.isEmpty, serverRetrySender == nil else { return }
+        guard !retryWordsAreTheReaders, serverRetryText.isEmpty, serverRetryAttachments.isEmpty, serverRetrySender == nil else { return }
         let answer = try? await api.retryMessage(sessionID: sessionID)
         serverRetryText = answer?.text ?? ""
+        serverRetryAttachments = answer?.attachments ?? []
         serverRetrySender = answer?.sessionMessage
         serverNothingToResend = answer?.nothingToResend ?? false
     }
@@ -4583,9 +4587,9 @@ final class ConsoleModel {
             defer { retryInFlight = false }
             sendingAutoRetry = true
             defer { sendingAutoRetry = false }
-            // The files of the bubble THOSE words came from — and none at all when they came from
-            // the server's answer, which this client holds no bubble for.
-            await send(overrideText: text, overrideAttachments: readers ? last.attachments : [])
+            // The files of the bubble THOSE words came from — or the attachments the server's
+            // chooser found on the turn when this window holds no echoed bubble for it.
+            await send(overrideText: text, overrideAttachments: readers ? last.attachments : serverRetryAttachments)
         }
     }
 

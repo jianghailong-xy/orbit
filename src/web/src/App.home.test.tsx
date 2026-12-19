@@ -640,6 +640,48 @@ describe('the root of Orbit\'s hosted service, signed out', () => {
     expect(buttonEvent.defaultPrevented).toBe(false);
   });
 
+  it('switches scenes in place without scroll-jacking when the hero is unpinned on mobile', async () => {
+    await visit('/');
+    const page = container.querySelector('.home-page') as HTMLDivElement;
+    const pin = container.querySelector('.home-pin') as HTMLDivElement;
+    const stage = pin.firstElementChild as HTMLDivElement;
+    const win = container.querySelector('.home-window') as HTMLDivElement;
+
+    // On mobile/tablet (<= 1020px), CSS removes the sticky pin travel so pin and stage match height.
+    Object.defineProperty(pin, 'offsetHeight', { value: 980, configurable: true });
+    Object.defineProperty(stage, 'offsetHeight', { value: 980, configurable: true });
+    win.scrollTop = 120;
+
+    const scrollToSpy = vi.fn();
+    page.scrollTo = scrollToSpy as typeof page.scrollTo;
+
+    await openTab('Orbit Cloud');
+    expect(scrollToSpy).not.toHaveBeenCalled();
+    expect(container.querySelector('[role="tabpanel"]')?.textContent).toContain('sandbox_create');
+    expect(pin.dataset.heroShrink).toBeUndefined();
+    expect((container.querySelector('.home-window') as HTMLDivElement).scrollTop).toBe(0);
+
+    await openTab('Your machines');
+    expect(scrollToSpy).not.toHaveBeenCalled();
+    expect(container.querySelector('[role="tabpanel"]')?.textContent).toContain('Add a machine');
+
+    // Resizing from a panned state into the unpinned layout resets any leftover inner scrollTop.
+    const activeWin = container.querySelector('.home-window') as HTMLDivElement;
+    activeWin.scrollTop = 90;
+    await act(async () => {
+      window.dispatchEvent(new Event('resize'));
+      await new Promise((resolve) => requestAnimationFrame(resolve));
+    });
+    expect(activeWin.scrollTop).toBe(0);
+
+    // Space stays native when the hero is not pinned.
+    const space = new KeyboardEvent('keydown', { key: ' ', code: 'Space', bubbles: true, cancelable: true });
+    await act(async () => {
+      window.dispatchEvent(space);
+    });
+    expect(space.defaultPrevented).toBe(false);
+  });
+
   it('is only the root: any other address of the app still asks for a sign-in and comes back', async () => {
     await visit('/tasks');
 
