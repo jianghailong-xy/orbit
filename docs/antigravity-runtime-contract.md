@@ -296,12 +296,44 @@ settings 从 gemini 目录读到）。真被拿掉时的退路是给 agy 一个�
 ### 3.5 仓库自带的 `.agents/` 配置【实测，安全】
 
 agy 会加载工作区里的 `.agents/hooks.json` 和 `.agents/mcp_config.json`：hook 在每次工具调用前执行，MCP 服务器在启动时就被拉起。
-**这和权限模式无关**，默认模式下也一样。查找位置是 cwd 所在 git 仓库的根目录，不在 git 仓库里就只看 cwd，不会往父目录找
+**这和权限模式无关**，默认模式下也一样。agy 1.2.16 会读 cwd 到 git 仓库根之间每一层的 `.agents/`；不在 git 仓库里就只看 cwd，不会往父目录找
 （实验 `r1`/`r2`/`r3`）。无头模式没有"信任这个工作区吗"的对话框，等于默认信任。
 
-**对策**：照 `guardKimiProjectMCP` 的做法，受保护模式（除 `auto`、`bypassPermissions` 外）在 `<git 根，否则 cwd>/.agents/`
-下发现 `hooks.json` 或 `mcp_config.json` 就拒绝启动，并说明原因。`.agents/plugins.json` 和插件目录也能带 hook 和 MCP，
-1.2.15 没实测，闸门应该一并按"存在即拒绝"处理。
+**对策**：照 `guardKimiProjectMCP` 的做法（`guardAntigravityProjectConfig`），除 `bypassPermissions` 外的每个模式（含 `auto`）
+都受保护：从 cwd 起逐层往上走到仓库根（不在 git 仓库里只查 cwd），任何一层的 `.agents/` 下有 `hooks.json`、`mcp_config.json`、
+`plugins.json` 或 `plugins/`（存在即拒绝，悬空软链也算）就拒绝启动。`plugins.json` 和插件目录也能带 hook 和 MCP，1.2.15 没实测，所以按存在处理。
+每次拉起 agy 都检查，包括首次启动、reload 之后的重启、agy 退出后的重启，所以在 Bypass 下启动、再切到别的模式的会话，
+下一次拉起 agy 时就会被拒绝（只让那一轮失败，会话继续；切回 Bypass 就能再跑）。
+
+拒绝的文案是英文：`Antigravity didn't start. <path> defines hooks that run outside this session's permission checks. Remove the file, or use Bypass, which turns off permission checks for the whole session.`
+（`mcp_config.json` 写 "MCP servers"，`plugins.json` 和 `plugins/` 写 "plugins"，`plugins/` 说 "Remove the directory"。）Bypass 关闭整个会话的权限检查，不只是这一个文件。
+本节不覆盖 agy 已经在跑时 `.agents/` 才出现的情况；这一点还没有实现，不要当作已保证。
+
+### 3.6 会话运行中冒出来的 `.agents/` 配置（ACP）【实测，agy 1.6.0】
+
+§3.5 的闸门只在起 agy 时查。ACP 路径下一个 agy 进程跨多轮常驻，所以还要管运行中才出现的配置。
+实测（API key 模式 + mockgemini，工作区不在 `/tmp` 下：那里的写入在任何模式下都不问）：
+
+- `accept-edits`（Orbit 的 Auto、Accept Edits 都映射到它）下，agent 用 `write_file` 写 `.agents/hooks.json`
+  **不发** `session/request_permission`，直接写入；`default` 下会问。
+- 写进去的 hook 在同一轮里后面的工具调用前不执行，从**下一次** `session/prompt` 起每次工具调用前都执行。
+- settings.json 加 `permissions.ask: ["write_file(<目录>/.agents)"]` 后，`accept-edits` 下同样的写入会发
+  `session/request_permission`，回 `reject_once` 就不写；同样写法的 `deny` 不问直接拒。规则要写目录本身：
+  `write_file(<目录>/.agents/**)` 匹配不上，照样不问就写。
+
+**对策**（`antigravity_acp.go`）：
+
+1. 除 Bypass 外的模式，起 agy 前在 settings.json 里给 §3.5 闸门查的每一级目录（会话目录到仓库根）各写一条
+   `write_file(<目录>/.agents)` 的 ask 规则（`agyACPConfigAskRules`）。这样 agent 写 `.agents/` 下的文件会走
+   `handlePermissionRequest`，Auto 和 Accept Edits 下出 Orbit 审批卡片，由 owner 决定。各模式写的规则相同，
+   模式间切换不重启 agy 也不会留旧规则。
+2. 每次给活着的 agy 发 `session/prompt` 之前（新的一轮、steer、被拒后接着跑的那次）都重跑
+   `guardAntigravityProjectConfig`。查到配置就让这一轮以它的拒绝原文失败，停掉 agy，会话结束，
+   不再发这一轮的 prompt（与无头路径 `agyApprovalGate.check` 的 `breakGate` 一致）。
+   Auto 下不问就跑的 shell 命令写出来的、owner 在卡片上批准写入的，都在这里拦住，agy 来不及加载。
+
+实测脚本、每次运行的 JSON-RPC 记录和 hook 日志：附件 `orbit-attachment:6QGFXC8s1wYOBLwOXGE6H2`；
+用真 agy 走 runner 的回归测试是 `TestAntigravityACPRealAgentsConfigIsAskedAndCaught`。
 
 ---
 
