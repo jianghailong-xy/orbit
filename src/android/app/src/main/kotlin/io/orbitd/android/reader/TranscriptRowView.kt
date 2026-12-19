@@ -39,6 +39,7 @@ import androidx.compose.ui.window.Dialog
 import androidx.compose.ui.window.DialogProperties
 import io.orbitd.android.core.realtime.*
 import io.orbitd.android.core.cards.AntigravityRepair
+import io.orbitd.android.core.cards.SessionFailure
 import io.orbitd.android.core.cards.DshRuntime
 import io.orbitd.android.core.cards.QuestionRecords
 import io.orbitd.android.core.cards.transcriptCards
@@ -146,6 +147,13 @@ internal fun TranscriptRowView(row: TranscriptRow, model: FullEvents, live: Tran
     val scope = rememberCoroutineScope()
     val shown = fullEvent ?: event
     val result = fullResult ?: row.result
+    // One card per failure (the golden table's oneCard rule; web FailureCardShownCtx): while the failure card stands under
+    // the conversation, the transcript's own error line and retry card for that failure are not drawn.
+    val failureShown = LocalFailureCardShown.current
+    if (failureShown != null) when (event.type) {
+        "error" -> if (event.seq > failureShown.after && SessionFailure.sameFailure(shown.body(), failureShown.error)) return
+        "auto_retry" -> if (shown.fields["stale"] != JsonPrimitive(true)) return
+    }
     val tool = event.type in setOf("tool_use", "tool_result")
     val cards = remember(shown) { transcriptCards(shown) }
     // The turns Orbit opens for its own news — a background job's news or a wakeup coming due, a watch's wake — are lines
