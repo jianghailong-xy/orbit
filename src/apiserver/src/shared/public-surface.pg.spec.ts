@@ -107,7 +107,8 @@ const LINK_FIELDS = ['kind', 'include', 'sharedAt'];
 // header's as every session payload's: words about the state the root already shows, never what is asked.
 // endReason and workFinished (plan phase 5) likewise: the stored end word and one boolean, no cause and no error.
 // holdReason too: an enum naming a hold (a paused account), never the error it is read from.
-const STATE_FIELDS = ['waitingOnOwner', 'phase', 'released', 'lastTurnOutcome', 'waitingOn', 'holdReason', 'endReason', 'workFinished'];
+// failureReason too (contracts/session-state.contract.json, sharedHead): its class and code, never the provider's words.
+const STATE_FIELDS = ['waitingOnOwner', 'phase', 'released', 'lastTurnOutcome', 'waitingOn', 'holdReason', 'endReason', 'workFinished', 'failureReason'];
 
 type Json = Record<string, any>;
 type Answer = { status: number; headers: IncomingHttpHeaders; body: Buffer; json: Json };
@@ -752,7 +753,7 @@ test('the public share surface: stored artifacts only, a paged transcript, no-st
       const endToken = newToken();
       const id = await conversation(`Ended: ${end.label}`, { shareToken: endToken });
       await event(id, 1, RunEventType.USER, { text: 'hello' });
-      await db.session.update({ where: { id }, data: { ...fixtureFacts(end.row), finishedAt: new Date(), error: secret } });
+      await db.session.update({ where: { id }, data: { ...fixtureFacts(end.row), finishedAt: new Date(), error: secret, failureSaid: secret } });
       const root = await visit(`${encodeURIComponent(endToken)}`);
       assert.equal(root.status, 200, root.body.toString());
       assert.deepEqual(

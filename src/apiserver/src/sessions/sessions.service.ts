@@ -6820,6 +6820,8 @@ export class SessionsService {
       lifecycleState: stateful.lifecycleState,
       filingState: stateful.filingState,
       ...phase,
+      // The class and code only: the provider's own words can name the owner's account, as the error can.
+      ...(phase?.failureReason ? { failureReason: { ...phase.failureReason, said: null } } : {}),
       createdAt: session.createdAt,
     };
   }
