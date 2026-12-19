@@ -2322,8 +2322,8 @@ export function HomePage() {
         </section>
 
         <section className="home-close">
-          <h2>Start with one machine.</h2>
-          <p>Sign up, register the computer in front of you, and give the first task to an agent you already use.</p>
+          <h2>Start in Orbit Cloud.</h2>
+          <p>Sign up and start your first session with nothing to install. Add your own machines whenever you want.</p>
           <ClosingCta
             visitor={visitor}
             clients={clients}
