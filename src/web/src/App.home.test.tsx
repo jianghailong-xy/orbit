@@ -407,7 +407,7 @@ describe('the root of Orbit\'s hosted service, signed out', () => {
     expect(container.textContent).toContain('Nine engines, chosen per session.');
   });
 
-  it('shows the work-from-anywhere experience across iPhone, iPad and Android', async () => {
+  it('shows the work-from-anywhere experience on computer and phone simultaneously', async () => {
     await visit('/');
 
     const anywhere = container.querySelector('#anywhere');
@@ -417,11 +417,15 @@ describe('the root of Orbit\'s hosted service, signed out', () => {
     const deviceLabels = [...anywhere!.querySelectorAll('.home-device-col > .home-note > b')].map((el) =>
       el.textContent?.trim(),
     );
-    expect(deviceLabels).toEqual(['iPhone.', 'iPad.', 'Android.']);
+    expect(deviceLabels).toEqual(['On your computer.', 'On your phone.']);
 
-    expect(anywhere!.querySelector('.home-handset--ios')?.textContent).toContain('Add to Orbit');
-    expect(anywhere!.querySelector('.home-tablet .home-tablet-split')?.textContent).toContain('Merge to main');
-    expect(anywhere!.querySelector('.home-handset--android')?.textContent).toContain('Queued for next turn');
+    // One desktop window and one phone handset share the same live Coordinator session without duplicate mobile frames.
+    expect(anywhere!.querySelectorAll('.home-desktop')).toHaveLength(1);
+    expect(anywhere!.querySelectorAll('.home-handset')).toHaveLength(1);
+    expect(anywhere!.querySelector('.home-desktop')?.textContent).toContain('Merge to main');
+    expect(anywhere!.querySelector('.home-handset')?.textContent).toContain('Merge to main');
+    expect(anywhere!.querySelector('.home-handset')?.textContent).toContain('Queued for next turn');
+    expect(anywhere!.textContent).toContain('One live workspace, every screen.');
     expect(anywhere!.textContent).toContain('Your laptop can stay closed.');
     expect(hrefOf('downloads page')).toEqual(['/download']);
     expect(requests).toEqual([]);

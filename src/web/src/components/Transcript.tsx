@@ -107,7 +107,7 @@ import { splitRecordedNote } from '../lib/deliveredMessage';
 import { offersSteerWithdraw, steerDeliveryState, WITHDRAWN_DELIVERY } from '../lib/steerDelivery';
 import { BatchGraph } from './BatchGraph';
 import { buildBatchGraph, describeShape, validBatchTasks, type BatchTaskInput } from '../lib/batchGraph';
-import { RunnerSignIn } from './RunnerSignIn';
+import { ENGINE_NAME, RunnerSignIn } from './RunnerSignIn';
 import { AppLink } from './AppLink';
 import { Button } from './ui/Button';
 import { Dialog } from './ui/Dialog';
@@ -394,6 +394,16 @@ export interface AuthErrorHelp {
   /** Open Infrastructure — the other way back in, and the only one when the rejected credential is
    *  a configured key rather than a login on the runner. */
   onUseApiKey?: () => void;
+  /** The provider the failed run actually executed on, when the reader picked another for the next turn. */
+  failedProvider?: string;
+  /** When the session's failed run ended, fallback for an auth error event without its own `ts`. */
+  failedAt?: string | null;
+  /** The non-Default account name to show once that account is signed back in (`accountLabel` clears once `auth` is `yes`). */
+  readyAccountLabel?: string | null;
+  /** Nothing of anybody's waits to be re-sent: the failure landed on a wake or reply turn, so the press sends Continue. */
+  nothingToResend?: boolean;
+  /** Whether this failure's engine/account (or the credential picked to replace it) is now signed in and ready. */
+  isSignedIn?: (ts?: string, message?: string) => boolean;
 }
 export const AuthErrorCtx = createContext<AuthErrorHelp | null>(null);
 
@@ -591,10 +601,57 @@ export function antigravityRepair(message: string): AntigravityRepair | null {
   return null;
 }
 
-export function AntigravityRepairCard({ repair, help, seq }: {
+/**
+ * Whether `Transcript` already draws an unsettled repair or retry card (`AuthErrorCard`, `DshRepairCard`,
+ * `AntigravityRepairCard`, or `AutoRetryCard`) at the tail of `events`, so `WorkspaceView` does not draw
+ * a second `RunNeverStartedCard` underneath it for the same failure.
+ */
+export function hasOpenTranscriptRepairCard(
+  events: readonly { type: string; payload?: unknown }[],
+  runtime?: string,
+): boolean {
+  let openAuth = false;
+  let openRepair = false;
+  let openAutoRetry = false;
+  for (const ev of events) {
+    const p = (ev.payload ?? {}) as Record<string, unknown>;
+    if (p.parentToolUseId) continue;
+    if (ev.type === 'user') {
+      openAuth = false;
+      openRepair = false;
+      openAutoRetry = false;
+    } else if (ev.type === 'assistant') {
+      if (!p.text) continue;
+      const text = String(p.text);
+      if (isAuthErrorText(text)) openAuth = true;
+      else if (isUsageLimitErrorText(text) || isRetryableApiErrorText(text)) openAutoRetry = true;
+      else if (!isApiErrorText(text)) {
+        openAuth = false;
+        openRepair = false;
+      }
+    } else if (ev.type === 'error') {
+      if (p.code === FREE_MODEL_UNAVAILABLE && typeof p.model === 'string') {
+        openAutoRetry = false;
+        continue;
+      }
+      const msg = stripAnsi(String(p.message ?? 'error'));
+      const region = claudeRegionErrorLine(msg);
+      if (region !== undefined) continue;
+      if (isAuthErrorText(msg)) openAuth = true;
+      else if (isUsageLimitErrorText(msg) || isRetryableApiErrorText(msg)) openAutoRetry = true;
+      else if ((runtime === 'dsh' && dshRepair(msg) !== null) || (runtime === 'antigravity' && antigravityRepair(msg) !== null)) {
+        openRepair = true;
+      }
+    }
+  }
+  return openAuth || openRepair || openAutoRetry;
+}
+
+export function AntigravityRepairCard({ repair, help, seq, ts }: {
   repair: AntigravityRepair;
   help: AuthErrorHelp;
   seq?: number;
+  ts?: string;
 }) {
   const machine = help.runnerName || 'this runner';
   const helpError = repair === 'updateRunner' ? 'runner.outdated'
@@ -619,7 +676,7 @@ export function AntigravityRepairCard({ repair, help, seq }: {
       </div>
       {repair === 'needsKey' && help.provider === 'antigravity' && (
         help.googleLogin === 'available' && help.runnerId
-          ? <RunnerSignIn runnerId={help.runnerId} engine="antigravity" onDone={help.onRetry} />
+          ? <RunnerSignIn runnerId={help.runnerId} engine="antigravity" since={ts ?? help.failedAt} onDone={help.onRetry} />
           : <div className="chat-authfix-desc">Update this runner to sign in with Google.</div>
       )}
       <div className="chat-authfix-actions">
@@ -961,7 +1018,7 @@ type DiagnosticNode = {
 // 'resolved' once the agent did work after it, 'superseded' once a later message or failure came
 // first. Only an unsettled card offers sign-in and Retry: its Retry re-sends the session's latest
 // message, which above a later bubble is no longer the message this failure ate.
-type AuthErrorNode = { kind: 'authError'; seq: number; message: string; settled?: 'resolved' | 'superseded' };
+type AuthErrorNode = { kind: 'authError'; seq: number; message: string; ts?: string; settled?: 'resolved' | 'superseded' };
 /** A runner-side heads-up that isn't a failure: the turn worked, but something about WHERE it
  *  worked needs saying — today, edits it left in the machine's shared checkout instead of this
  *  session's worktree. Rendered as a calm note, not an error: nothing is broken yet. */
@@ -1411,13 +1468,13 @@ function buildTranscript(
   // reports the identical one seconds later. That card is a remedy, not a log line: stacking
   // two says nothing new and puts two live copies of a sign-in there is only one of — with two
   // codes to read and two Cancels for the same relay. A repeat folds into the card above it.
-  const authError = (parentId: string | undefined, seq: number, message: string) => {
+  const authError = (parentId: string | undefined, seq: number, message: string, ts?: string) => {
     armTaskStartRetry(parentId);
     const list = into(parentId);
     const prev = list[list.length - 1];
     if (prev?.kind === 'authError' && prev.message === message) return;
     if (openAuth) openAuth.settled ??= 'superseded';
-    openAuth = { kind: 'authError', seq, message };
+    openAuth = { kind: 'authError', seq, message, ts };
     list.push(openAuth);
   };
   // The latest sign-in card whose outcome is still open. A next message supersedes it (its Retry
@@ -1831,7 +1888,7 @@ function buildTranscript(
           // unmistakable instead of looking like a normal reply. An expired sign-in arrives
           // the same way but gets its own card: the fix is a human action, so a bare error
           // line would leave the user staring at a diagnosis with no remedy.
-          if (isAuthErrorText(text)) authError(parent, ev.seq, text);
+          if (isAuthErrorText(text)) authError(parent, ev.seq, text, ev.ts);
           // A spent account quota arrives the same way again, and so does the provider simply
           // being unable to answer right now. Those two fix themselves: their card carries the
           // pending auto-retry rather than an action for the user. Everything else keeps the
@@ -2014,7 +2071,7 @@ function buildTranscript(
         const region = claudeRegionErrorLine(msg);
         if (region === null) break;
         if (region !== undefined) into(parent).push({ kind: 'error', seq: ev.seq, message: region });
-        else if (isAuthErrorText(msg)) authError(parent, ev.seq, msg);
+        else if (isAuthErrorText(msg)) authError(parent, ev.seq, msg, ev.ts);
         // Codex reports quota failures as `error` events. Give them the same card as quota
         // assistant text so they carry the session's pending retry.
         else if (isUsageLimitErrorText(msg)) autoRetry(parent, ev.seq, msg, 'quota', ev.ts);
@@ -3341,7 +3398,7 @@ function NodeView({ node, live, queued }: { node: Node; live?: boolean; queued?:
     case 'freeModel':
       return <FreeModelCard node={node} />;
     case 'authError':
-      return <AuthErrorCard message={node.message} seq={node.seq} settled={node.settled} />;
+      return <AuthErrorCard message={node.message} seq={node.seq} ts={node.ts} settled={node.settled} />;
     case 'autoRetry':
       return (
         <AutoRetryCard
@@ -3478,8 +3535,19 @@ const RELAY_LOGIN = new Set(['claude', 'codex', 'kimi', 'antigravity']);
  * needs nothing on that box, and the cases it can't cover (a CLI too old to relay, no `script`)
  * report themselves with the command to run — as does the runtime's own message above.
  */
-function AuthErrorCard({ message, seq, settled }: { message: string; seq?: number; settled?: 'resolved' | 'superseded' }) {
+function AuthErrorCard({
+  message,
+  seq,
+  ts,
+  settled,
+}: {
+  message: string;
+  seq?: number;
+  ts?: string;
+  settled?: 'resolved' | 'superseded';
+}) {
   const help = useContext(AuthErrorCtx);
+  const [signedInHere, setSignedInHere] = useState(false);
   // A press that would be the server's own re-send is a promise only the server makes, and the
   // window's last bubble can be somebody else's — so this card asks for the answer rather than
   // quoting the bubble (the same rule, and the same hook, as the quota card's). Above the branches
@@ -3489,7 +3557,7 @@ function AuthErrorCard({ message, seq, settled }: { message: string; seq?: numbe
   useEffect(() => {
     if (retryIsTheServers) onNeedRetryText?.();
   }, [retryIsTheServers, onNeedRetryText]);
-  const provider = help?.provider;
+  const provider = help?.failedProvider ?? help?.provider;
   const local = !!provider && LOCAL_LOGIN.has(provider);
   const relayable = !!provider && RELAY_LOGIN.has(provider);
   // A session on Pi's own configuration that holds no key (the runner's "Pi has no API key for …"): no key
@@ -3516,61 +3584,96 @@ function AuthErrorCard({ message, seq, settled }: { message: string; seq?: numbe
     );
   }
   if (help && (provider === 'antigravity' || (help.runtime === 'antigravity' && antigravityRepair(message) === 'needsKey'))) {
-    return <AntigravityRepairCard repair="needsKey" help={help} seq={seq} />;
+    return <AntigravityRepairCard repair="needsKey" help={help} seq={seq} ts={ts} />;
   }
-  const helpError = local ? 'engine.signed-out' : provider ? 'provider.key-invalid' : undefined;
+  const failureAt = ts ?? help?.failedAt ?? undefined;
+  const signedIn = local && (signedInHere || !!help?.isSignedIn?.(failureAt, message));
+  const engineLabel = provider && provider in ENGINE_NAME ? ENGINE_NAME[provider as LoginEngine] : 'OpenCode';
+  const signedInAccount = help?.accountLabel ?? help?.readyAccountLabel;
+  const signedInTitle = `Signed in to ${engineLabel}${signedInAccount ? ` (${signedInAccount})` : ''}${help?.runnerName ? ` on “${help.runnerName}”` : ''}`;
+  const continues = !help?.retryText && !!help?.nothingToResend;
+  // Signed back in, the card reports no failure, so it offers no help for one either.
+  const helpError = signedIn ? undefined : local ? 'engine.signed-out' : provider ? 'provider.key-invalid' : undefined;
   return (
-    <div className="chat-authfix" data-seq={seq} data-help-error={helpError}>
+    <div className="chat-authfix" data-seq={seq} data-signed-in={signedIn ? 'true' : undefined} data-help-error={helpError}>
       <HelpForError error={helpError} />
       <div className="chat-authfix-head">
-        <WarningFilled className="chat-authfix-icon" />
-        <div className="chat-authfix-title">{title}</div>
+        {signedIn ? (
+          <CheckCircleFilled className="chat-authfix-settled-ok" />
+        ) : (
+          <WarningFilled className="chat-authfix-icon" />
+        )}
+        <div className="chat-authfix-title">{signedIn ? signedInTitle : title}</div>
       </div>
-      <div className="chat-authfix-msg">{message}</div>
-      {piKeyless ? (
+      {signedIn ? (
         <>
           <div className="chat-authfix-desc">
-            Pi's own configuration there has no key. Pick one of your API keys in this session's Provider menu,
-            or add one to <code>~/.pi/agent</code> on that machine, then send your message again.
+            {continues
+              ? 'This runner is ready — nothing to re-send, so continue where it left off.'
+              : 'This runner is ready.'}
           </div>
-          {help?.onUseApiKey && (
-            <button className="chat-authfix-go" onClick={help.onUseApiKey} type="button">
-              Use an API key
-            </button>
-          )}
-        </>
-      ) : local ? (
-        relayable ? (
-          help?.runnerId && (
+          {relayable && help?.runnerId && (
             <RunnerSignIn
               runnerId={help.runnerId}
-              engine={help.provider as LoginEngine}
+              engine={provider as LoginEngine}
               account={help.account}
-              onDone={help.onRetry}
-              onUseApiKey={help.onUseApiKey}
+              since={failureAt}
+              onSignedIn={() => setSignedInHere(true)}
+              hidden
             />
-          )
-        ) : (
-          <div className="chat-authfix-desc">
-            Run <code>opencode auth login</code> on that machine and choose the provider there —
-            OpenCode's sign-in is provider-specific, so it can't be driven from here.
-          </div>
-        )
-      ) : help ? (
-        <>
-          {/* The key by its vendor and its own name — the same key may run on Claude Code, OpenCode and
-              DeepSeek Harness, so the engine is no way to name it, and its slug is nobody's. */}
-          <div className="chat-authfix-desc">
-            {help.keyName ? `${help.keyName.charAt(0).toUpperCase()}${help.keyName.slice(1)}` : 'The API key'} was
-            rejected. Update it on the Machines & models page, then send your message again.
-          </div>
-          {help.onUseApiKey && (
-            <button className="chat-authfix-go" onClick={help.onUseApiKey} type="button">
-              Update the API key
-            </button>
           )}
         </>
-      ) : null}
+      ) : (
+        <>
+          <div className="chat-authfix-msg">{message}</div>
+          {piKeyless ? (
+            <>
+              <div className="chat-authfix-desc">
+                Pi's own configuration there has no key. Pick one of your API keys in this session's Provider menu,
+                or add one to <code>~/.pi/agent</code> on that machine, then send your message again.
+              </div>
+              {help?.onUseApiKey && (
+                <button className="chat-authfix-go" onClick={help.onUseApiKey} type="button">
+                  Use an API key
+                </button>
+              )}
+            </>
+          ) : local ? (
+            relayable ? (
+              help?.runnerId && (
+                <RunnerSignIn
+                  runnerId={help.runnerId}
+                  engine={provider as LoginEngine}
+                  account={help.account}
+                  since={failureAt}
+                  onDone={help.onRetry}
+                  onSignedIn={() => setSignedInHere(true)}
+                  onUseApiKey={help.onUseApiKey}
+                />
+              )
+            ) : (
+              <div className="chat-authfix-desc">
+                Run <code>opencode auth login</code> on that machine and choose the provider there —
+                OpenCode's sign-in is provider-specific, so it can't be driven from here.
+              </div>
+            )
+          ) : help ? (
+            <>
+              {/* The key by its vendor and its own name — the same key may run on Claude Code, OpenCode and
+                  DeepSeek Harness, so the engine is no way to name it, and its slug is nobody's. */}
+              <div className="chat-authfix-desc">
+                {help.keyName ? `${help.keyName.charAt(0).toUpperCase()}${help.keyName.slice(1)}` : 'The API key'} was
+                rejected. Update it on the Machines & models page, then send your message again.
+              </div>
+              {help.onUseApiKey && (
+                <button className="chat-authfix-go" onClick={help.onUseApiKey} type="button">
+                  Update the API key
+                </button>
+              )}
+            </>
+          ) : null}
+        </>
+      )}
       {help?.onRetry && (
         <>
           {/* "my last message" is a promise the reader can't check — by this point it has usually
@@ -3578,14 +3681,17 @@ function AuthErrorCard({ message, seq, settled }: { message: string; seq?: numbe
               (the card is the whole session). Quote it, clamped, so the button is a decision
               rather than a leap of faith. */}
           {help.retryText && <div className="chat-authfix-last">{help.retryText}</div>}
-          <button
-            className="chat-authfix-retry"
-            onClick={help.onRetry}
-            disabled={help.retryDisabled}
-            type="button"
-          >
-            Retry — re-send my last message
-          </button>
+          <div className="chat-authfix-actions">
+            <button
+              className="chat-authfix-retry"
+              onClick={help.onRetry}
+              disabled={help.retryDisabled}
+              type="button"
+            >
+              {continues ? 'Continue' : 'Retry — re-send my last message'}
+            </button>
+            {continues && <span className="chat-authfix-note">Sends “{CONTINUE_MESSAGE}”</span>}
+          </div>
         </>
       )}
     </div>

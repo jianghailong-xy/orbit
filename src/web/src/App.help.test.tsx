@@ -330,6 +330,12 @@ describe('an article page', () => {
     expect(sentTo, 'sent to log in').toEqual([]);
     expect(addressBar()).toBe('/help/machines-and-engines/machine-offline');
     expect(localStorage.getItem('orbit_token')).toBeNull();
+    expect(
+      [...container.querySelectorAll('.help-top-right a')].map((a) => [a.textContent?.trim(), a.getAttribute('href')]),
+    ).toEqual([
+      ['Sign in', '/login'],
+      ['Get started', '/login'],
+    ]);
   });
 
   it("signed in, resolves the machine button to the account's offline machine", async () => {
@@ -446,6 +452,25 @@ describe('the /help home', () => {
     ]);
     expect([...container.querySelectorAll('.help-list-row')].map((r) => [r.textContent, r.getAttribute('href')])).toEqual([
       ['A machine shows Offline', '/help/machines-and-engines/machine-offline'],
+    ]);
+    expect(
+      [...container.querySelectorAll('.help-top-nav a')].map((a) => [a.textContent?.trim(), a.getAttribute('href')]),
+    ).toEqual([
+      ['Orbit', '/'],
+      ['Download', '/download'],
+      ['Docs', '/help'],
+      ['Pricing', '/#pricing'],
+      ['Sign in', '/login'],
+      ['Get started', '/login'],
+    ]);
+    expect(container.querySelector('.help-footer > span')?.textContent).toBe('Orbit');
+    expect(
+      [...container.querySelectorAll('.help-footer nav a')].map((a) => [a.textContent?.trim(), a.getAttribute('href')]),
+    ).toEqual([
+      ['Download', '/download'],
+      ['Docs', '/help'],
+      ['Pricing', '/#pricing'],
+      ['Privacy', '/privacy'],
     ]);
   });
 
@@ -617,6 +642,14 @@ describe('the /help home', () => {
       "What's new",
     ]);
     expect(nav.querySelector('a.active')?.textContent).toBe('A machine shows Offline');
-    expect(nav.querySelector('button')?.textContent).toBe('Back to Orbit');
+    expect(nav.querySelector('button')).toBeNull();
+  });
+
+  it('signed in, shows Open Orbit in the top navigation bar', async () => {
+    signIn();
+    await visit('/help');
+    expect(
+      [...container.querySelectorAll('.help-top-right a')].map((a) => [a.textContent?.trim(), a.getAttribute('href')]),
+    ).toEqual([['Open Orbit', '/']]);
   });
 });
