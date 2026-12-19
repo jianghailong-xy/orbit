@@ -158,6 +158,30 @@ describe('/download public route and entry points', () => {
     expect(container.textContent).not.toContain('Back to Orbit');
     expect(container.textContent).not.toContain('GitHub');
 
+    expect(
+      Array.from(container.querySelectorAll('.download-nav-links a')).map((a) => ({
+        text: a.textContent?.trim(),
+        href: a.getAttribute('href'),
+        current: a.getAttribute('aria-current'),
+      })),
+    ).toEqual([
+      { text: 'Download', href: '/download', current: 'page' },
+      { text: 'Docs', href: '/help', current: null },
+      { text: 'Pricing', href: '/#pricing', current: null },
+    ]);
+    expect(
+      Array.from(container.querySelectorAll('.download-footer nav a')).map((a) => ({
+        text: a.textContent?.trim(),
+        href: a.getAttribute('href'),
+        current: a.getAttribute('aria-current'),
+      })),
+    ).toEqual([
+      { text: 'Download', href: '/download', current: 'page' },
+      { text: 'Docs', href: '/help', current: null },
+      { text: 'Pricing', href: '/#pricing', current: null },
+      { text: 'Privacy', href: '/privacy', current: null },
+    ]);
+
     expect(container.textContent).toContain('Download Orbit');
     expect(container.textContent).toContain('Stable · v0.2.1');
     expect(container.textContent).toContain('Orbitd-v0.2.1-arm64.dmg');

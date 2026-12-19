@@ -185,24 +185,53 @@ describe('the privacy policy at /privacy', () => {
     expect(document.title).toBe('Privacy Policy — Orbit');
   });
 
-  it('says what the task gives, word for word, and nothing besides', async () => {
+  it('says what the task gives, word for word, inside the homepage header and footer frame', async () => {
     await visit('/privacy');
 
+    const article = container.querySelector('article');
+    expect(article, 'the policy').not.toBeNull();
     expect(blocks()).toEqual(LINES);
-    expect(container.textContent).toBe(LINES.map((line) => line.replace(/^- /, '')).join(''));
+    expect(article!.textContent).toBe(LINES.map((line) => line.replace(/^- /, '')).join(''));
     // The address it gives, twice, as one a click writes to.
-    expect([...container.querySelectorAll('a')].map((a) => [a.textContent, a.getAttribute('href')])).toEqual([
+    expect([...article!.querySelectorAll('a')].map((a) => [a.textContent, a.getAttribute('href')])).toEqual([
       ['privacy@orbitd.io', 'mailto:privacy@orbitd.io'],
       ['privacy@orbitd.io', 'mailto:privacy@orbitd.io'],
     ]);
+
+    // Top navigation bar and footer mirror HomePage / DownloadPage.
+    expect(
+      [...container.querySelectorAll('.privacy-nav a')].map((a) => [a.textContent?.trim(), a.getAttribute('href')]),
+    ).toEqual([
+      ['Orbit', '/'],
+      ['Download', '/download'],
+      ['Docs', '/help'],
+      ['Pricing', '/#pricing'],
+      ['Sign in', '/login'],
+      ['Get started', '/login'],
+    ]);
+    expect(container.querySelector('.privacy-footer > span')?.textContent).toBe('Orbit');
+    expect(
+      [...container.querySelectorAll('.privacy-footer a')].map((a) => [a.textContent?.trim(), a.getAttribute('href')]),
+    ).toEqual([
+      ['Download', '/download'],
+      ['Docs', '/help'],
+      ['Pricing', '/#pricing'],
+      ['Privacy', '/privacy'],
+    ]);
   });
 
-  it('opens the same page signed in, with nothing of the app read for it', async () => {
+  it('opens the same page signed in, showing Open Orbit with nothing of the app read for it', async () => {
     localStorage.setItem('orbit_token', 'access-token');
     await visit('/privacy');
 
     expect(addressBar()).toBe('/privacy');
     expect(blocks()).toEqual(LINES);
+    expect(
+      [...container.querySelectorAll('.privacy-nav-right a')].map((a) => [
+        a.textContent?.trim(),
+        a.getAttribute('href'),
+      ]),
+    ).toEqual([['Open Orbit', '/']]);
     // The theme's read of the account, as on every page; no first screen is warmed behind a splash.
     expect(requests).toEqual(['/api/users/me']);
     expect(sentTo).toEqual([]);
@@ -219,12 +248,28 @@ describe('the privacy policy at /privacy', () => {
     expect(addressBar()).toBe('/privacy');
     expect(blocks()).toEqual(LINES);
     expect(localStorage.getItem('orbit_token')).toBeNull();
+    expect(
+      [...container.querySelectorAll('.privacy-nav-right a')].map((a) => [
+        a.textContent?.trim(),
+        a.getAttribute('href'),
+      ]),
+    ).toEqual([
+      ['Sign in', '/login'],
+      ['Get started', '/login'],
+    ]);
   });
 });
 
 describe('the login page', () => {
   it('links the policy at its foot, and the link opens it', async () => {
     await visit('/login');
+    expect(
+      [...container.querySelectorAll('.login-nav-links a')].map((a) => [a.textContent?.trim(), a.getAttribute('href')]),
+    ).toEqual([
+      ['Download', '/download'],
+      ['Docs', '/help'],
+      ['Pricing', '/#pricing'],
+    ]);
     const link = [...container.querySelectorAll('a')].find((a) => a.textContent === 'Privacy');
     expect(link, 'the Privacy link').toBeTruthy();
     expect(link!.getAttribute('href')).toBe('/privacy');

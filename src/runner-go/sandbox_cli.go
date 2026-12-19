@@ -80,9 +80,9 @@ Flags:
   --profile PROFILE    Android device profile: api36-phone (default) or api36-tablet. Windows profile: win11-dev,
                        the default and only one.
   --image REF          Linux image to start from (default orbit-sandbox).
-  --cpu N              Linux cores, in steps of 0.5 (default 1). Memory follows at 4 GiB per core and disk at 128 GiB
+  --cpu N              Linux cores, in steps of 0.5 (default 1). Memory follows at 4 GiB per core and disk at 8 GiB
                        per core: 2 cores have 8 GiB of memory, which the apiserver pg specs need (specs-only
-                       compile), and a 256 GiB disk. A wake with more cpu grows the disk; none shrinks it. The largest
+                       compile), and a 16 GiB disk. A wake with more cpu grows the disk; none shrinks it. The largest
                        sandbox is set by this server's administrator (16 cores unless they changed it).
   --ttl-minutes N      Minutes before this run stops by itself (default 120; extend adds time up to 8 hours).
   --seed checkout|none checkout copies this session's checkout into /work (C:\work on Windows): whatever it holds,
@@ -103,7 +103,7 @@ Orbit Cloud has no room. A wake does not reseed /work, and its services are not 
 Flags:
   --ttl-minutes N   Minutes before this run stops by itself.
   --cpu N           Cores for this run, in steps of 0.5; its memory follows at 4 GiB per core (a sandbox that
-                    ran out of memory is woken with more cpu). More cpu grows its disk to 128 GiB per core, its
+                    ran out of memory is woken with more cpu). More cpu grows its disk to 8 GiB per core, its
                     files kept; less cpu never shrinks it. Absent, as it was.
   --json            Compact JSON.
 

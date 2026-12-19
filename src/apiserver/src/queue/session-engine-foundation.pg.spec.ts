@@ -121,6 +121,8 @@ test('T2 provider-engine foundation on PostgreSQL', { timeout: 600_000 }, async 
       slug, label: slug, runtime: opts.runtime ?? 'claude', presetSlug: opts.presetSlug ?? null,
       baseUrl: opts.baseUrl ?? 'https://api.example.test', apiKeyEnc: encryptSecret(apiKey),
       enabled: opts.enabled ?? true, ownerId,
+      // A key with no model of its own is refused at dispatch (docs/mocks/provider-key-no-models).
+      models: [{ value: 'test-model', label: 'Test model' }],
     } });
     return { id, slug, apiKey };
   }
@@ -309,6 +311,7 @@ test('T2 provider-engine foundation on PostgreSQL', { timeout: 600_000 }, async 
     if (!existing) {
       await db.modelProvider.create({ data: {
         slug: collidingSlug, label: 'colliding', runtime: 'codex', baseUrl: 'https://x.test', apiKeyEnc: encryptSecret('x'), ownerId: other,
+        models: [{ value: 'test-model', label: 'Test model' }],
       } });
       collidingTask = await task(other, collidingSlug);
     }

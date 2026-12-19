@@ -35,8 +35,7 @@ const rows: SessionRowController = {
   // Asked for on every draw of the row: the count of its draws.
   kebabRef: vi.fn(() => () => {}),
   kebab: () => null,
-  startDrag: vi.fn(),
-  endDrag: vi.fn(),
+  pointerDownDrag: vi.fn(),
 };
 const subject = { id: 'S1' };
 const swipe: SessionRowSwipe = { leading: [], trailing: [], fullSwipe: false };
