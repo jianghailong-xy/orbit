@@ -4,6 +4,7 @@ import (
 	"context"
 	"encoding/json"
 	"fmt"
+	"net"
 	"net/http"
 	"net/http/httptest"
 	"os"
@@ -551,5 +552,74 @@ func TestSourceRefusedRunFailsBeforeAnyEngine(t *testing.T) {
 	if len(events) != 1 || !strings.HasPrefix(events[0], evError+": ") ||
 		!strings.Contains(events[0], sourceRefusalDependencyNotLanded) || !strings.Contains(events[0], "does not contain prerequisite") {
 		t.Errorf("events = %q, want exactly one error naming the refusal", events)
+	}
+}
+
+func TestSourcePinFourDistinctFailuresAndNetworkOnlyRetry(t *testing.T) {
+	origPause := sourceFetchNetworkPause
+	var pauses int
+	sourceFetchNetworkPause = func(time.Duration) { pauses++ }
+	t.Cleanup(func() { sourceFetchNetworkPause = origPause })
+
+	// 1. Missing remote: SOURCE_REMOTE_MISSING, never retried.
+	pauses = 0
+	_, noRemoteClone, _ := originAndClone(t)
+	mustGit(t, noRemoteClone, "remote", "remove", "origin")
+	_, noRemoteRefusal := resolveSourceSha(selectedJob(noRemoteClone))
+	if noRemoteRefusal == nil || noRemoteRefusal.Code != sourceRefusalRemoteMissing {
+		t.Fatalf("no remote: got %+v, want %s", noRemoteRefusal, sourceRefusalRemoteMissing)
+	}
+	if pauses != 0 {
+		t.Fatalf("no remote: expected 0 network retries, got %d pauses", pauses)
+	}
+
+	// 2. Unreachable host (network fault): SOURCE_AUTHORITY_UNREACHABLE with cause=network, retried.
+	pauses = 0
+	ln, err := net.Listen("tcp", "127.0.0.1:0")
+	if err != nil {
+		t.Fatal(err)
+	}
+	closedAddr := ln.Addr().String()
+	_ = ln.Close()
+	_, netClone, _ := originAndClone(t)
+	mustGit(t, netClone, "remote", "set-url", "origin", "http://"+closedAddr+"/acme/widgets.git")
+	_, netRefusal := resolveSourceSha(selectedJob(netClone))
+	if netRefusal == nil || netRefusal.Code != sourceRefusalAuthorityUnreachable || netRefusal.Detail["cause"] != "network" {
+		t.Fatalf("unreachable host: got %+v, want %s (cause=network)", netRefusal, sourceRefusalAuthorityUnreachable)
+	}
+	if pauses != sourceFetchNetworkAttempts-1 {
+		t.Fatalf("unreachable host: expected %d network retry pauses, got %d", sourceFetchNetworkAttempts-1, pauses)
+	}
+
+	// 3. Refused credentials: SOURCE_AUTHORITY_UNREACHABLE with cause=credentials_refused, never retried.
+	pauses = 0
+	var authHits int
+	authSrv := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		authHits++
+		w.Header().Set("WWW-Authenticate", `Basic realm="git"`)
+		http.Error(w, "unauthorized", http.StatusUnauthorized)
+	}))
+	defer authSrv.Close()
+	_, authClone, _ := originAndClone(t)
+	mustGit(t, authClone, "remote", "set-url", "origin", authSrv.URL+"/acme/widgets.git")
+	_, authRefusal := resolveSourceSha(selectedJob(authClone))
+	if authRefusal == nil || authRefusal.Code != sourceRefusalAuthorityUnreachable || authRefusal.Detail["cause"] != "credentials_refused" {
+		t.Fatalf("refused credentials: got %+v, want %s (cause=credentials_refused)", authRefusal, sourceRefusalAuthorityUnreachable)
+	}
+	if pauses != 0 {
+		t.Fatalf("refused credentials: expected 0 network retries, got %d pauses", pauses)
+	}
+
+	// 4. Missing ref: BASE_REF_NOT_FOUND, never retried.
+	pauses = 0
+	_, missingRefClone, _ := originAndClone(t)
+	missingRefJob := selectedJob(missingRefClone)
+	missingRefJob.Source.Ref = "refs/heads/no-such-branch"
+	_, missingRefRefusal := resolveSourceSha(missingRefJob)
+	if missingRefRefusal == nil || missingRefRefusal.Code != sourceRefusalRefNotFound {
+		t.Fatalf("missing ref: got %+v, want %s", missingRefRefusal, sourceRefusalRefNotFound)
+	}
+	if pauses != 0 {
+		t.Fatalf("missing ref: expected 0 network retries, got %d pauses", pauses)
 	}
 }

@@ -40,6 +40,7 @@ const NOT_AN_ICON_OR_WORD: Record<string, Record<string, string>> = {
     sessionEndedBanner: 'the ended banner\'s prose about how the session ended, not the state word',
   },
   'lib/sessionGrouping.ts': { sessionFailed: 'Needs you group membership, which must not change' },
+  'lib/sessionFailure.ts': { showsFailureCard: 'whether the failure card shows' },
   'lib/claudeRegion.ts': { claudeRegionHeld: 'whether a queued turn is held for the Claude region (the queue line)' },
   'lib/runnerSlots.ts': { waitingNoticeFor: 'whether the starting/compacting notice shows (the row line, the notice)' },
   'lib/queuedCapacity.ts': {

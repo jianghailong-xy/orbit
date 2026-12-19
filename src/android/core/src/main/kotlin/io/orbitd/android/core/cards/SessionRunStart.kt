@@ -75,7 +75,9 @@ object SessionRunStart {
         "FIX_WORKSPACE_REPO" -> "This workspace's checkout isn't this project's repository" to
             "The run starts from the project's repository, and the machine it was handed checks out a different one."
         "RETRY_OR_FIX_CREDENTIALS" -> "The runner couldn't reach the repository" to
-            "Asking the authority for this ref failed — the network, the credentials or the remote itself."
+            "Asking the authority for this ref failed — the network or the credentials."
+        "FIX_WORKSPACE_REMOTE" -> "This checkout has no matching git remote" to
+            "The project reads from a git remote that is not configured in this machine's checkout."
         "FIX_CODEBASE_CONFIG" -> "This project's repository binding isn't usable" to
             "A ref name or a commit in it is written in a form the server won't resolve."
         else -> "This run's baseline couldn't be resolved" to
@@ -104,7 +106,11 @@ object SessionRunStart {
                 "this workspace's workDir is a git repository and that worktree isolation is not turned off, " +
                 "and work through the `git worktree add` error in " +
                 "the runner's own words above, then start it. " + again
-            else -> "Fix it as ${fixAction.orEmpty()} says, then start it. " + again
+            "RETRY_OR_FIX_CREDENTIALS" -> "The runner could not reach the repository or its credentials were refused. Check the network " +
+                "connection and the runner's git credentials for this repository, then start it. " + again
+            "FIX_WORKSPACE_REMOTE" -> "The checkout on this machine does not have the git remote this project reads from. Add the " +
+                "missing remote in that checkout, choose another machine, or mark the task as not needing code, then start it. " + again
+            else -> "Check the refusal details above, fix the repository or workspace setup, then start it. " + again
         }
     }
 

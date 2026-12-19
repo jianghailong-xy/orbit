@@ -7,6 +7,7 @@ import {
 
 import { runnerAccountPausedUntil } from '../common/account-pause';
 import { diskBelowFloor } from '../common/runner-disk-gate';
+import { runnerDiskPressureSaturatedSql } from '../common/runner-disk-pressure-gate';
 import { resolvePermissionMode } from '../common/permission-mode';
 import { cursorDefaultPermissionMode } from '../common/permission-semantics';
 import { firstRuntimeCatalogModel, runtimeCatalogModels, savedRuntimeDefaultModel } from '../common/runtime-model';
@@ -49,7 +50,7 @@ const RUNNER = {
 
 const MACHINE = {
   id: true, runnerId: true, schedulingMode: true, position: true, createdAt: true, env: true,
-  cloneState: true, workDirFreeBytes: true, workDirIsGit: true, runner: { select: RUNNER },
+  cloneState: true, workDirFreeBytes: true, workDirIsGit: true, gitRemotes: true, runner: { select: RUNNER },
 } as const satisfies Prisma.WorkspaceMachineSelect;
 type Machine = Prisma.WorkspaceMachineGetPayload<{ select: typeof MACHINE }>;
 type Runner = Machine['runner'];
@@ -64,6 +65,7 @@ export interface SessionStartInput {
   freeTrial: FreeTrialRequest | null;
   newWorkspaceTrialSeed?: AgentProviderSeed | null;
   worktree?: 'wiki' | 'fork';
+  sourceRemote?: string;
   spawn?: boolean;
   taskRoute?: (machine: SeedMachine) => Promise<PlannedTaskRunRoute | null>;
 }
@@ -131,6 +133,16 @@ export async function resolveSessionMachineStart(
   if (input.worktree && machine?.workDirIsGit === false) {
     if (input.worktree === 'wiki') throw chatWorktreeRequired();
     throw new ConflictException({ code: 'WORKTREE_REQUIRED', message: 'A forked session needs a Git checkout on this machine.' });
+  }
+  if (input.sourceRemote && machine?.gitRemotes && typeof machine.gitRemotes === 'object' && !Array.isArray(machine.gitRemotes)) {
+    const remotes = machine.gitRemotes as Record<string, unknown>;
+    if (!(input.sourceRemote in remotes)) {
+      const name = machine.runner.displayName || machine.runner.name;
+      throw new ConflictException({
+        code: 'SOURCE_REMOTE_MISSING',
+        message: `This project's code comes from \`${input.sourceRemote}\`, but the checkout on ${name} has no \`${input.sourceRemote}\` remote. Add it there, choose another machine, or mark the task as not needing code.`,
+      });
+    }
   }
 
   // Interactive starts resolve their requested pair or anchor directly. For a fresh task run the planner
@@ -219,7 +231,9 @@ export async function resolveSessionMachineStart(
 type Start = Awaited<ReturnType<typeof resolveSessionMachineStart>>;
 
 const NO_FREE_SLOT = 'All of its slots are busy.';
+const DISK_BUSY = 'Its disk is overloaded.';
 const OTHER_MODEL = 'It would run a different model than the first machine.';
+const STILL_SILENT = 'The run this one replaces was lost on it, and it is still not answering.';
 const ASLEEP = 'It is asleep and would have to wake up first.';
 
 /** A runner's slots as a new session finds them: busy with turns, background jobs and SubAgents, and sessions
@@ -227,15 +241,18 @@ const ASLEEP = 'It is asleep and would have to wake up first.';
  *  ahead of a new session in the claim's order. */
 export interface SlotUse { busy: number; waiting: number; total: number }
 
-async function slotUse(db: PrismaService, runnerId: string): Promise<SlotUse> {
+interface MachineLoad extends SlotUse { diskSaturated: boolean }
+
+async function slotUse(db: PrismaService, runnerId: string): Promise<MachineLoad> {
   const id = Prisma.sql`${runnerId}::uuid`;
-  const [row] = await db.$queryRaw<SlotUse[]>`
+  const [row] = await db.$queryRaw<MachineLoad[]>`
     SELECT (${runnerActiveTurns(id)} + ${runnerBackgroundHeldSessions(id)} + ${runnerSubagentSlots(id)})::int AS busy, (
       SELECT count(*) FROM "session" queued
       WHERE queued."assigned_runner_id" = ${id} AND ${sessionHeldSql('queued')} AND queued."turn_state" = 'QUEUED'
-    )::int AS waiting, (SELECT r."max_concurrent" FROM "runner" r WHERE r.id = ${id}) AS total
+    )::int AS waiting, (SELECT r."max_concurrent" FROM "runner" r WHERE r.id = ${id}) AS total,
+      ${runnerDiskPressureSaturatedSql(id)} AS "diskSaturated"
   `;
-  return row ?? { busy: 0, waiting: 0, total: 0 };
+  return row ?? { busy: 0, waiting: 0, total: 0, diskSaturated: false };
 }
 
 /** One machine a new session did not start on, and why, as the session records it (`session.skipped_machines`). */
@@ -268,13 +285,18 @@ function effectiveModel(start: Start, runner: Runner): string | undefined {
 async function behindFullMachine(
   db: PrismaService, candidates: readonly Machine[], assessed: MachineAssessment<Start>[],
   assess: (machine: Machine) => Promise<MachineAssessment<Start>>, selected: Start,
-): Promise<{ start: Start | null; reasons: Map<string, string>; full: SlotUse; later: Machine[] } | null> {
+): Promise<{ start: Start | null; reasons: Map<string, string>; full: SlotUse | null; later: Machine[] } | null> {
   const chosen = candidates.find(machine => machine.id === selected.machineId);
   const now = Date.now();
   if (!chosen || selected.pass !== 1 || !runnerIsOnline(chosen.runner, now)) return null;
-  const full = await slotUse(db, chosen.runnerId);
-  if (hasFreeSlot(full)) return null;
-  const reasons = new Map([[chosen.id, NO_FREE_SLOT]]);
+  const chosenLoad = await slotUse(db, chosen.runnerId);
+  const slotsFull = !hasFreeSlot(chosenLoad);
+  const chosenDiskBusy = chosenLoad.diskSaturated && chosenLoad.busy > 0;
+  if (!slotsFull && !chosenDiskBusy) return null;
+  const full: SlotUse | null = slotsFull
+    ? { busy: chosenLoad.busy, waiting: chosenLoad.waiting, total: chosenLoad.total }
+    : null;
+  const reasons = new Map([[chosen.id, slotsFull ? NO_FREE_SLOT : DISK_BUSY]]);
   const model = effectiveModel(selected, chosen.runner);
   const later = model ? candidates.slice(candidates.indexOf(chosen) + 1) : [];
   for (const machine of later) {
@@ -286,10 +308,15 @@ async function behindFullMachine(
     } else if (columns.engine !== selected.columns.engine || columns.provider !== selected.columns.provider
       || effectiveModel(entry.start, machine.runner) !== model) {
       reasons.set(machine.id, OTHER_MODEL);
-    } else if (!hasFreeSlot(await slotUse(db, machine.runnerId))) {
-      reasons.set(machine.id, NO_FREE_SLOT);
     } else {
-      return { start: entry.start, reasons, full, later };
+      const candidateLoad = await slotUse(db, machine.runnerId);
+      if (!hasFreeSlot(candidateLoad)) {
+        reasons.set(machine.id, NO_FREE_SLOT);
+      } else if (candidateLoad.diskSaturated) {
+        reasons.set(machine.id, DISK_BUSY);
+      } else {
+        return { start: entry.start, reasons, full, later };
+      }
     }
   }
   return { start: null, reasons, full, later };
@@ -329,6 +356,10 @@ export async function resolveWorkspaceMachineStart(
   // have no fallback. Persist the reasons from this decision, before health or priority can change.
   const higherPriority = automatic ? active.slice(0, active.findIndex(machine => machine.id === start.machineId)) : [];
   const describe = (machine: Machine) => {
+    if (machine.runnerId === placement.silentRunnerId) {
+      return { machineId: machine.id, runnerId: machine.runnerId, name: machine.runner.displayName || machine.runner.name,
+        pass: 3, reason: STILL_SILENT };
+    }
     const entry = assessed.find(row => row.machine.id === machine.id);
     if (!entry) return excludedManual.includes(machine)
       ? refusalDetail({ machine, refusal: machineManualOnly(machine.runner.displayName || machine.runner.name) })
@@ -350,7 +381,7 @@ export async function resolveWorkspaceMachineStart(
     .map(({ machine, row }) => ({
       machineId: row!.machineId, runnerId: row!.runnerId, name: row!.name,
       reason: typeof row!.reason === 'string' ? row!.reason : 'This machine could not start the session.',
-      ...(behind && machine === chosen ? { fullSlots: behind.full.total } : {}),
+      ...(behind?.full && machine === chosen ? { fullSlots: behind.full.total } : {}),
     }));
   const full = behind && !behind.start ? behind.full : null;
   return {

@@ -17,6 +17,7 @@ import (
 	"strconv"
 	"strings"
 	"sync"
+	"sync/atomic"
 	"time"
 )
 
@@ -38,12 +39,33 @@ type openCodeTurnResult struct {
 	ContextTokens    int
 	NumTurns         int
 	CostUSD          float64
+	// Produced is whether the turn put out a reply or a tool call, for a failed turn's admission (§5.2).
+	Produced bool
+}
+
+// openCodeTurnError is what a failed turn failed with, for /turn-complete's `error`: an error event, a broken output
+// stream, a non-zero exit or a refused start. Result is the agent's last reply whenever it said anything first, so
+// without this the control plane recorded that reply as the failure's reason. Empty for a turn that did not fail.
+func openCodeTurnError(result openCodeTurnResult) string {
+	if result.Status != stFailed {
+		return ""
+	}
+	return result.Error
+}
+
+// openCodeTurnFailureOf is a failed turn's error as OpenCode's table classifies it; unclassified for any other turn.
+func openCodeTurnFailureOf(result openCodeTurnResult) engineFailure {
+	if result.Status != stFailed {
+		return engineFailure{}
+	}
+	return matchFailure(engineFailureRules[providerOpenCode], result.Error, "")
 }
 
 type openCodePreparedTurn struct {
-	Prompt         string
-	AttachmentRefs []map[string]interface{}
-	FilePaths      []string
+	Prompt            string
+	AttachmentRefs    []map[string]interface{}
+	FilePaths         []string
+	FailedAttachments []string
 }
 
 type openCodeInboxResult struct {
@@ -154,6 +176,7 @@ func runOpenCodeSessionProcess(ctx context.Context, shutdownCtx context.Context,
 				done <- cancelledOpenCodeTurn(turnCtx, job.RuntimeSessionID)
 				return
 			}
+			emitAttachmentFailureNotice(emit, prepared.FailedAttachments)
 			done <- runOpenCodeTurnWithServer(turnCtx, job, execDir, scratchDir, prepared.Prompt, prepared.FilePaths, emit, server)
 		}()
 	}
@@ -183,6 +206,7 @@ func runOpenCodeSessionProcess(ctx context.Context, shutdownCtx context.Context,
 			TurnID:           turnID,
 			Status:           result.Status,
 			Result:           result.Result,
+			Error:            openCodeTurnError(result),
 			Subtype:          result.Subtype,
 			NumTurns:         numTurns,
 			CostUsd:          result.CostUSD,
@@ -195,7 +219,7 @@ func runOpenCodeSessionProcess(ctx context.Context, shutdownCtx context.Context,
 			WorktreeDirty:    worktreeIsDirty(job.WT),
 			BranchMerged:     branchMergedInto(job.WT),
 			WorktreeBranch:   currentBranch(job.WT),
-		}); err != nil {
+		}.withFailure(openCodeTurnFailureOf(result), turnAdmission(result.Produced, result.Usage, result.CostUSD))); err != nil {
 			logln("turn-complete failed for", job.SessionID+":", err)
 		}
 		activeID = ""
@@ -239,7 +263,7 @@ func runOpenCodeSessionProcess(ctx context.Context, shutdownCtx context.Context,
 				}
 			} else {
 				// A runner stop leaves the command the drain budget an active turn gets, not an
-				// immediate kill that reports it as exit -1 (a FAILED task, for an acceptance command).
+				// immediate kill that would force an acceptance check to start over.
 				shellCtx, stopShell := contextWithStopGrace(ctx, shutdownCtx, shutdownDrainTimeout)
 				req, shellErr := runSynchronousShellTurn(shellCtx, t, job, execDir, resp, emit, inbox)
 				stopShell()
@@ -395,11 +419,13 @@ func prepareOpenCodeTurn(ctx context.Context, t *Transport, job *ClaimedSession,
 		data, err := t.fetchAttachment(ctx, job.SessionID, att.ID)
 		if err != nil {
 			logln("attachment fetch failed for", job.SessionID, att.ID+":", err)
+			prepared.FailedAttachments = append(prepared.FailedAttachments, attachmentFailureName(att))
 			continue
 		}
 		path, err := writeUpload(job.SessionID, att.FileName, att.ID, data)
 		if err != nil {
 			logln("attachment write failed for", job.SessionID, att.ID+":", err)
+			prepared.FailedAttachments = append(prepared.FailedAttachments, attachmentFailureName(att))
 			continue
 		}
 		prepared.FilePaths = append(prepared.FilePaths, path)
@@ -408,6 +434,7 @@ func prepareOpenCodeTurn(ctx context.Context, t *Transport, job *ClaimedSession,
 	if strings.TrimSpace(prepared.Prompt) == "" && len(prepared.FilePaths) > 0 {
 		prepared.Prompt = "Please review the attached file(s)."
 	}
+	prepared.Prompt = prependPromptNote(attachmentFailurePromptNote(prepared.FailedAttachments), prepared.Prompt)
 	return prepared
 }
 
@@ -729,6 +756,8 @@ func runOpenCodeTurn(ctx context.Context, job *ClaimedSession, execDir, scratchD
 }
 
 func runOpenCodeTurnWithServer(ctx context.Context, job *ClaimedSession, execDir, scratchDir, prompt string, filePaths []string, emit emitFn, server *openCodeSessionServer) openCodeTurnResult {
+	// The start-up limits (opencode_startup.go) run from here: the turn's OpenCode start, private server included.
+	started := time.Now()
 	result := openCodeTurnResult{Status: stSucceeded, Subtype: "success", RuntimeSessionID: job.RuntimeSessionID, Model: job.Agent.Model}
 	if ctx.Err() != nil {
 		return cancelledOpenCodeTurn(ctx, result.RuntimeSessionID)
@@ -825,9 +854,36 @@ func runOpenCodeTurnWithServer(ctx context.Context, job *ClaimedSession, execDir
 			return cancelledOpenCodeTurn(ctx, result.RuntimeSessionID)
 		}
 		if srvErr == nil && running != nil {
-			attachArgs := openCodeCommandArgsWithAttach(job, execDir, filePaths, running.agentName, major, running.url)
 			attachEnv := openCodeServerAuthEnv(baseEnv, running.password)
-			outcome := execOpenCodeProcess(ctx, job, binPath, attachArgs, execDir, attachEnv, prompt, emit, running.url, true, true)
+			if job.RuntimeSessionID == "" {
+				// Create the session before `run`, so its id is reported now rather than with OpenCode's first output
+				// event, which a provider that never answers holds back indefinitely.
+				idCtx, cancelID := context.WithDeadline(ctx, started.Add(openCodeSessionIDTimeout))
+				id, idErr := createOpenCodeServerSession(idCtx, running, job.Title)
+				idTimedOut := idErr != nil && errors.Is(idCtx.Err(), context.DeadlineExceeded)
+				cancelID()
+				if ctx.Err() != nil {
+					server.release(running, false)
+					return cancelledOpenCodeTurn(ctx, result.RuntimeSessionID)
+				}
+				if idTimedOut {
+					server.release(running, false)
+					what := fmt.Sprintf("OpenCode did not create its session within %s, so Orbit stopped it.", openCodeSilentFor(openCodeSessionIDTimeout))
+					return failOpenCodeStartup(result, newOpenCodeStartupFailure(what, nil, attachEnv, started, "", execDir), emit)
+				}
+				if idErr != nil {
+					// Not a limit: the id then comes with the first output event, as before.
+					logln("opencode session create failed for", job.SessionID+"; its id comes with the first output:", idErr)
+				} else {
+					turnJob := *job
+					turnJob.RuntimeSessionID = id
+					job = &turnJob
+					result.RuntimeSessionID = id
+					emit(evSystem, map[string]interface{}{"subtype": "init", "sessionId": id, "provider": providerOpenCode})
+				}
+			}
+			attachArgs := openCodeCommandArgsWithAttach(job, execDir, filePaths, running.agentName, major, running.url)
+			outcome := execOpenCodeProcess(ctx, job, binPath, attachArgs, execDir, attachEnv, prompt, emit, running.url, true, true, started)
 			if ctx.Err() != nil {
 				// Interrupt/cancel/end must also reap the private server so no tool
 				// subprocess spawned by the server can outlive the cancelled turn.
@@ -865,8 +921,11 @@ func runOpenCodeTurnWithServer(ctx context.Context, job *ClaimedSession, execDir
 	}
 
 	args := openCodeCommandArgsWithAttach(job, execDir, filePaths, agentName, major, "")
-	return execOpenCodeProcess(ctx, job, binPath, args, execDir, baseEnv, prompt, emit, "", false, false).result
+	return execOpenCodeProcess(ctx, job, binPath, args, execDir, baseEnv, prompt, emit, "", false, false, started).result
 }
+
+// openCodeAttachStderrHold is how long an attached run's first error output waits, in case the attach fails at once.
+const openCodeAttachStderrHold = 500 * time.Millisecond
 
 type openCodeExecOutcome struct {
 	result       openCodeTurnResult
@@ -877,9 +936,13 @@ type openCodeExecOutcome struct {
 	scannerErr   error
 }
 
-func execOpenCodeProcess(ctx context.Context, job *ClaimedSession, binPath string, args []string, execDir string, env []string, prompt string, emit emitFn, attachURL string, attached bool, allowFallback bool) openCodeExecOutcome {
+func execOpenCodeProcess(ctx context.Context, job *ClaimedSession, binPath string, args []string, execDir string, env []string, prompt string, emit emitFn, attachURL string, attached bool, allowFallback bool, started time.Time) openCodeExecOutcome {
 	result := openCodeTurnResult{Status: stSucceeded, Subtype: "success", RuntimeSessionID: job.RuntimeSessionID, Model: job.Agent.Model}
-	cmd := engineCommandContext(ctx, binPath, args...)
+	// procCtx is the process's own: cancelled with errOpenCodeNoOutput when the first-output limit passes, which
+	// kills its process tree as a cancelled turn's would (configureSessionProcessTree).
+	procCtx, cancelProc := context.WithCancelCause(ctx)
+	defer cancelProc(nil)
+	cmd := engineCommandContext(procCtx, binPath, args...)
 	cmd.Dir = execDir
 	cmd.Env = env
 	cmd.Stdin = strings.NewReader(prompt)
@@ -919,24 +982,31 @@ func execOpenCodeProcess(ctx context.Context, job *ClaimedSession, binPath strin
 		spawned(cmd)
 	}
 
-	var stderrMu sync.Mutex
-	stderrLive := !allowFallback
-	var bufferedStderr []string
-	flushBufferedStderr := func() {
-		stderrMu.Lock()
-		if stderrLive {
-			stderrMu.Unlock()
-			return
+	var gotOutput atomic.Bool
+	silence := time.AfterFunc(time.Until(started.Add(openCodeFirstOutputTimeout)), func() {
+		if !gotOutput.Load() {
+			cancelProc(errOpenCodeNoOutput)
 		}
-		pending := bufferedStderr
-		bufferedStderr = nil
+	})
+	defer silence.Stop()
+
+	// Error output is shown as it arrives: held back until the first event, it was lost whenever the turn ended
+	// before one. Its tail is also kept for a failure's reason. While an attach may still fall back to --standalone its
+	// first lines wait up to openCodeAttachStderrHold, or for its end once it reported an attach error, and only that
+	// fallback drops them: the turn goes on without it.
+	var stderrMu sync.Mutex
+	var stderrTail, stderrHeld []string
+	stderrLive := !allowFallback
+	var attachFailed atomic.Bool
+	showStderr := func() {
+		stderrMu.Lock()
+		defer stderrMu.Unlock()
 		stderrLive = true
-		stderrMu.Unlock()
-		for _, line := range pending {
+		for _, line := range stderrHeld {
 			emit(evSystem, map[string]interface{}{"stderr": line})
 		}
+		stderrHeld = nil
 	}
-
 	var stderrWG sync.WaitGroup
 	stderrWG.Add(1)
 	go func() {
@@ -946,13 +1016,17 @@ func execOpenCodeProcess(ctx context.Context, job *ClaimedSession, binPath strin
 		for scanner.Scan() {
 			line := stripANSI(scanner.Text()) + "\n"
 			stderrMu.Lock()
+			stderrTail = lastN(append(stderrTail, line), openCodeDiagLines)
 			if stderrLive {
-				stderrMu.Unlock()
 				emit(evSystem, map[string]interface{}{"stderr": line})
-			} else {
-				bufferedStderr = append(bufferedStderr, line)
-				stderrMu.Unlock()
+			} else if stderrHeld = append(stderrHeld, line); len(stderrHeld) == 1 {
+				time.AfterFunc(openCodeAttachStderrHold, func() {
+					if !attachFailed.Load() {
+						showStderr()
+					}
+				})
 			}
+			stderrMu.Unlock()
 		}
 	}()
 
@@ -976,14 +1050,15 @@ func execOpenCodeProcess(ctx context.Context, job *ClaimedSession, binPath strin
 		if allowFallback && !sawEvent {
 			if msg := openCodeAttachError(event, attachURL, job.RuntimeSessionID); msg != "" {
 				attachErrMsg = msg
+				attachFailed.Store(true)
 				continue
 			}
 		}
 		if !sawEvent {
 			sawEvent = true
-			if allowFallback {
-				flushBufferedStderr()
-			}
+			gotOutput.Store(true)
+			silence.Stop()
+			showStderr()
 		}
 		handleOpenCodeEvent(event, emit, &result)
 		ctxPing.ping(emit, result.ContextTokens, job)
@@ -992,8 +1067,18 @@ func execOpenCodeProcess(ctx context.Context, job *ClaimedSession, binPath strin
 	stderrWG.Wait()
 	scanErr := scanner.Err()
 	if ctx.Err() != nil {
+		showStderr()
 		applyOpenCodeCancellation(ctx, &result)
 		return openCodeExecOutcome{result: result, sawEvent: sawEvent, waitErr: waitErr, scannerErr: scanErr}
+	}
+	stderrMu.Lock()
+	stderrLines := append([]string(nil), stderrTail...)
+	stderrMu.Unlock()
+	if errors.Is(context.Cause(procCtx), errOpenCodeNoOutput) && !sawEvent {
+		showStderr()
+		what := fmt.Sprintf("OpenCode started but gave no output for %s, so Orbit stopped it.", openCodeSilentFor(openCodeFirstOutputTimeout))
+		failure := newOpenCodeStartupFailure(what, stderrLines, env, started, result.RuntimeSessionID, execDir)
+		return openCodeExecOutcome{result: failOpenCodeStartup(result, failure, emit), waitErr: waitErr, scannerErr: scanErr}
 	}
 	if attachErrMsg != "" || (allowFallback && !sawEvent && (scanErr != nil || waitErr != nil)) {
 		var reasonParts []string
@@ -1006,17 +1091,11 @@ func execOpenCodeProcess(ctx context.Context, job *ClaimedSession, binPath strin
 		if waitErr != nil {
 			reasonParts = append(reasonParts, waitErr.Error())
 		}
-		stderrMu.Lock()
-		if len(bufferedStderr) > 0 {
-			tailStart := 0
-			if len(bufferedStderr) > 5 {
-				tailStart = len(bufferedStderr) - 5
-			}
-			tail := strings.TrimSpace(strings.Join(bufferedStderr[tailStart:], ""))
-			if tail != "" {
-				reasonParts = append(reasonParts, tail)
-			}
+		if tail := strings.TrimSpace(strings.Join(lastN(stderrLines, 5), "")); tail != "" {
+			reasonParts = append(reasonParts, tail)
 		}
+		stderrMu.Lock()
+		stderrHeld = nil
 		stderrMu.Unlock()
 		return openCodeExecOutcome{
 			failedBefore: true,
@@ -1025,9 +1104,7 @@ func execOpenCodeProcess(ctx context.Context, job *ClaimedSession, binPath strin
 			scannerErr:   scanErr,
 		}
 	}
-	if allowFallback {
-		flushBufferedStderr()
-	}
+	showStderr()
 	if scanErr != nil && result.Status == stSucceeded {
 		result.Status, result.Subtype, result.Error = stFailed, "stream_error", scanErr.Error()
 		emit(evError, map[string]interface{}{"message": result.Error})
@@ -1099,12 +1176,14 @@ func handleOpenCodeEvent(event map[string]interface{}, emit emitFn, result *open
 		if text := firstString(part, "text"); text != "" {
 			emit(evAssistant, map[string]interface{}{"text": text})
 			result.Result = text
+			result.Produced = true
 		}
 	case "reasoning":
 		if text := firstString(part, "text"); text != "" {
 			emit(evThinking, map[string]interface{}{"text": text})
 		}
 	case "tool_use":
+		result.Produced = true
 		handleOpenCodeTool(part, emit)
 	case "step_finish":
 		result.NumTurns++
@@ -1126,14 +1205,16 @@ func handleOpenCodeEvent(event map[string]interface{}, emit emitFn, result *open
 		} else {
 			message = asAuthError(message)
 		}
-		result.Status, result.Subtype, result.Error = stFailed, "error", message
-		if message != "" {
-			payload := map[string]interface{}{"message": message}
-			if isOpenCodeFreeModelFailure(result.Model, message) {
-				payload["code"], payload["model"] = freeModelUnavailableCode, result.Model
-			}
-			emit(evError, payload)
+		if message == "" {
+			// The failure still needs a reason: without one, the control plane fell back to the agent's last reply.
+			message = "OpenCode reported an error without a message."
 		}
+		result.Status, result.Subtype, result.Error = stFailed, "error", message
+		payload := map[string]interface{}{"message": message}
+		if isOpenCodeFreeModelFailure(result.Model, message) {
+			payload["code"], payload["model"] = freeModelUnavailableCode, result.Model
+		}
+		emit(evError, payload)
 	}
 }
 
@@ -1351,6 +1432,11 @@ func openCodeConfigContent(job *ClaimedSession, scratchDir, agentName string, es
 	// agent environment. OPENCODE_DISABLE_SHARE is also forced on the child, but
 	// keeping the resolved config disabled protects older OpenCode releases.
 	config["share"] = "disabled"
+	// OpenCode's own workspace snapshot runs `git add --all` over the whole checkout before
+	// the first event or session id. On 1.19.6 that took 57-169 s of CPU on checkouts of
+	// 40,704 and 99,126 files, and the turns were failed as never started; without it they
+	// start in 1.9 s and 3.9 s. OpenCode 2 reads the same key, as `snapshots`.
+	config["snapshot"] = false
 	if openCodeGuardedMode(job.Agent.PermissionMode) {
 		// OpenCode's read/edit implementations can start LSP servers and formatters
 		// without a separate tool permission. Both may resolve executables from the

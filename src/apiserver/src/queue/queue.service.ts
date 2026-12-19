@@ -1,5 +1,6 @@
 import { randomUUID } from 'crypto';
 import { claudeSwapHoldsSession } from '../runners/claude-account-swap';
+import { acceptancePreflightClaimFields } from '../tasks/acceptance-preflight';
 import { setTimeout as delay } from 'node:timers/promises';
 import { BadRequestException, ConflictException, Inject, Injectable, Logger, Optional } from '@nestjs/common';
 import { Prisma, type ManagedRunnerManagementState } from '@prisma/client';
@@ -88,6 +89,7 @@ import { normalizeEffortForRuntimeModel } from '../common/runtime-provider';
 import { worktreeOperationFenceSql } from '../common/session-inbox-fence';
 import { claimMachineSelect, sessionWorkspaceMachineIdSql, workspaceMachineEnv } from '../common/session-workspace-machine';
 import { sessionDiskHoldSql } from '../common/runner-disk-gate';
+import { sessionDiskPressureHoldSql } from '../common/runner-disk-pressure-gate';
 import { workspaceCloneHoldSql } from '../common/workspace-clone-gate';
 import { claimRecordsMode, recordActualPermissionMode } from '../sessions/actual-permission-mode';
 import {
@@ -838,6 +840,9 @@ export class QueueService {
             -- Keep Free (runner-disk-gate.ts): a session that has never run waits while its workspace's disk is below the
             -- runner's floor; one that has run takes its next message. Shared with the session list (disk_below_floor).
             AND NOT ${sessionDiskHoldSql('s')}
+            -- Disk pressure (runner-disk-pressure-gate.ts): hold new, never-run sessions while the busy runner's
+            -- disk is saturated (full avg60 above threshold), releasing on recovery or at 15 minutes.
+            AND NOT ${sessionDiskPressureHoldSql('s')}
           -- A person first: a session whose queued work is a person's message, or a person's new conversation, takes
           -- the next free slot before a task's, a schedule's or another session's (personWaitingSql). Someone is
           -- watching it; the background work behind it is not.
@@ -1028,6 +1033,9 @@ export class QueueService {
         task: {
           select: {
             codeless: true,
+            // The claim that starts a run's first turn carries its acceptance command (acceptancePreflightClaimFields).
+            acceptanceCommand: true,
+            acceptanceExpectedExitCode: true,
             project: {
               select: {
                 codebases: {
@@ -1414,6 +1422,10 @@ export class QueueService {
       // Only the tool default: `context_task_id` takes no execution claim, occupies no slot and is
       // invisible to the reaper, which is exactly why the two columns are separate.
       taskId: session.taskId ?? session.contextTaskId ?? undefined,
+      // A task run's first turn: the runner looks up the programs its acceptance command calls before the engine
+      // fetches the turn, and warns about missing ones (tasks/acceptance-preflight.ts). Never on a resume, and never
+      // for a conversation about a task (`contextTaskId`), which runs no check.
+      ...(session.taskId ? acceptancePreflightClaimFields(session.task, resume) : {}),
       // Mirror the owner's Session orchestration switch so the runner injects
       // ORBIT_ALLOW_ORCHESTRATION and `orbit mcp` exposes the session_* tools only while it is on.
       allowOrchestration: workspace != null && orchestrationEnabled(session.owner),

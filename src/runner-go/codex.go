@@ -139,9 +139,10 @@ func codexTurnEndPayload(result codexTurnResult, numTurns int, costUsd float64, 
 }
 
 type codexPreparedTurn struct {
-	Prompt         string
-	AttachmentRefs []map[string]interface{}
-	ImagePaths     []string
+	Prompt            string
+	AttachmentRefs    []map[string]interface{}
+	ImagePaths        []string
+	FailedAttachments []string
 }
 
 func runCodexSessionProcess(ctx context.Context, shutdownCtx context.Context, t *Transport, job *ClaimedSession, leaseGeneration, execDir, scratchDir string, emit emitFn, emitFor emitTurnFn, setTurn func(string), firstSpawn bool, bg *bgTailer, onRateLimits codexRateLimitSink, completeTurn turnCompleter, waitTurnPermit turnPermitWaiter, onLeaseLost leaseLossHandler) (string, bool, bool) {
@@ -189,6 +190,7 @@ func runCodexExecSessionProcess(ctx context.Context, shutdownCtx context.Context
 			setTurn(resp.TurnID)
 			prepared := prepareCodexTurn(ctx, t, job, resp, pendingShellCtx)
 			pendingShellCtx = nil
+			emitAttachmentFailureNotice(emit, prepared.FailedAttachments)
 			userEv := map[string]interface{}{"text": resp.Content}
 			if len(prepared.AttachmentRefs) > 0 {
 				userEv["attachments"] = prepared.AttachmentRefs
@@ -371,11 +373,13 @@ func prepareCodexTurn(ctx context.Context, t *Transport, job *ClaimedSession, re
 		data, ferr := t.fetchAttachment(ctx, job.SessionID, att.ID)
 		if ferr != nil {
 			logln("attachment fetch failed for", job.SessionID, att.ID+":", ferr)
+			prepared.FailedAttachments = append(prepared.FailedAttachments, attachmentFailureName(att))
 			continue
 		}
 		abs, werr := writeUpload(job.SessionID, att.FileName, att.ID, data)
 		if werr != nil {
 			logln("attachment write failed for", job.SessionID, att.ID+":", werr)
+			prepared.FailedAttachments = append(prepared.FailedAttachments, attachmentFailureName(att))
 			continue
 		}
 		if isCodexImage(att.MimeType) {
@@ -390,12 +394,9 @@ func prepareCodexTurn(ctx context.Context, t *Transport, job *ClaimedSession, re
 	if len(writtenPaths) > 0 {
 		note := fmt.Sprintf("[The user uploaded %d file(s), saved at: %s - read or process them with your tools as needed.]",
 			len(writtenPaths), strings.Join(writtenPaths, ", "))
-		if feedText != "" {
-			feedText = note + "\n\n" + feedText
-		} else {
-			feedText = note
-		}
+		feedText = prependPromptNote(note, feedText)
 	}
+	feedText = prependPromptNote(attachmentFailurePromptNote(prepared.FailedAttachments), feedText)
 	prepared.Prompt = feedText
 	return prepared
 }

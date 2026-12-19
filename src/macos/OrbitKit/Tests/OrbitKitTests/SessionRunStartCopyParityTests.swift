@@ -22,6 +22,7 @@ final class SessionRunStartCopyParityTests: XCTestCase {
     private static let refusal = "src/shared/src/source-refusal.ts"
     private static let providerSupport = "src/apiserver/src/runner-api/runner-provider-support.ts"
     private static let workspace = "src/web/src/components/WorkspaceView.tsx"
+    private static let sessionState = "src/web/src/lib/sessionState.ts"
 
     private struct Missing: Error, CustomStringConvertible {
         let file: String
@@ -89,9 +90,8 @@ final class SessionRunStartCopyParityTests: XCTestCase {
                           "the port dropped \(action)'s sentence")
         }
 
-        // Anything else: the server's generic line, with the action's own name in it.
-        assertSays(server, "Fix it as ", in: Self.refusal)
-        assertSays(server, " says, then start it.", in: Self.refusal)
+        // Anything else: a plain-language fallback that never exposes internal action names.
+        assertSays(server, "Check the refusal details above, fix the repository or workspace setup, then start it.", in: Self.refusal)
     }
 
     /// The machine-side sentences the card recognizes, taken from the server's file and handed to
@@ -125,11 +125,15 @@ final class SessionRunStartCopyParityTests: XCTestCase {
         XCTAssertEqual(card.why, "OpenCode isn't installed on machine")
     }
 
-    /// The word for a run the machine stopped reporting under, in the web file it comes from.
+    /// The word for a run the machine stopped reporting under, in the web file it comes from. The
+    /// text check itself lives in `sessionFailedOffline` (sessionState.ts) since the failure
+    /// classes: only a control plane too old to send `failureReason` reads the error's text.
     func testTheOfflineLabelIsWebs() throws {
         let web = try source(Self.workspace)
         assertSays(web, "Disconnected — runner went offline", in: Self.workspace)
-        assertSays(web, "'offline'", in: Self.workspace)
+        let state = try source(Self.sessionState)
+        assertSays(state, "includes('offline')", in: Self.sessionState)
+        assertSays(state, "failureReason === undefined", in: Self.sessionState)
         XCTAssertEqual(SessionStatusGlyph.offlineLabel, "Disconnected — runner went offline")
         let card = try XCTUnwrap(SessionRunStart.card(for: session(error: "runner offline")))
         XCTAssertEqual(card.lines, [SessionStatusGlyph.offlineLabel])

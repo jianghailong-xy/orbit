@@ -28,6 +28,7 @@ import { TaskInputs } from './TaskInputs';
 import { LandTaskStatus, landingBadge, landingIsLive } from './LandTaskStatus';
 import { useMutation, useQuery, useQueryClient, type QueryClient } from '@tanstack/react-query';
 import {
+  ACCEPTANCE_END_MESSAGES,
   AgentProvider,
   ALL_ENGINES,
   ENGINE_CLI_NAMES,
@@ -48,6 +49,7 @@ import { Select } from './ui/Select';
 import { Spinner } from './ui/Spinner';
 import { Switch } from './ui/Switch';
 import { Textarea } from './ui/Textarea';
+import { Input } from './ui/Input';
 import { Tooltip } from './ui/Tooltip';
 import { Fragment, lazy, type MouseEvent as ReactMouseEvent, type ReactElement, type ReactNode, useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import { TaskAccountHoldNote, RelaxedRunNote } from './TaskAccountHold';
@@ -101,7 +103,7 @@ import {
   type SessionRunState,
 } from '../lib/sessionState';
 import { QUEUED_LABEL } from '../lib/runnerSlots';
-import { sessionDisplayState, sessionDisplayText, sessionMarks } from '../lib/sessionDisplay';
+import { sessionDisplayState, sessionDisplayText, sessionMarks, sessionReleasedByFailure } from '../lib/sessionDisplay';
 import { SessionMarkChips } from './SessionStateDisplay';
 import { refreshTaskScheduleViews, scheduledStart } from '../lib/taskSchedule';
 import { MD, MarkdownImage, MarkdownLink, transcriptUrlTransform } from './Transcript';
@@ -223,7 +225,7 @@ export function doneMeansChecklist({
 }: {
   criteria: string | null;
   command: string | null;
-  round: Pick<TaskAcceptanceRound, 'exitCode' | 'expectedExitCode'> | null;
+  round: Pick<TaskAcceptanceRound, 'exitCode' | 'expectedExitCode' | 'endReason'> | null;
   status: string;
   evidenceDecision: string | null;
 }): DoneMeansRow[] {
@@ -233,7 +235,8 @@ export function doneMeansChecklist({
       key: 'command',
       text: command,
       code: true,
-      mark: !round ? 'pending' : round.exitCode === round.expectedExitCode ? 'passed' : 'failed',
+      mark: !round || (round.endReason && round.endReason !== 'exited')
+        ? 'pending' : round.exitCode === round.expectedExitCode ? 'passed' : 'failed',
     });
   }
   const settled = status === 'DONE' || evidenceDecision === 'CONFIRM';
@@ -1699,7 +1702,9 @@ export function TaskDetailPanel({
     const shown = sessionDisplayState(s);
     const marks = sessionMarks(s);
     const dot = shown ? shown.phase : sessionRunStateOf(s);
-    const failed = marks ? marks.includes('FAILED') : sessionRunStateOf(s) === 'FAILED';
+    const failed = marks
+      ? sessionReleasedByFailure(s) && !marks.includes('RETRYING')
+      : sessionRunStateOf(s) === 'FAILED';
     const meta = sessionStatusMeta(s);
     // The decision behind this run, when it named a tier (model routing §9). Applied,
     // the run is on its pick; not, the run kept the Agent's own model and the pick is
@@ -2454,6 +2459,16 @@ export function TaskDetailPanel({
     </div>
   );
 
+  const blockedCheck = executable && newestRound?.needsAction && (task?.status === 'OPEN' || task?.status === 'IN_PROGRESS') ? (
+    <section className="tdp-section" aria-label="The check could not run">
+      <div className="tdp-section-title">The check could not run</div>
+      {newestRound.endReason && newestRound.endReason !== 'exited' && <p>{ACCEPTANCE_END_MESSAGES[newestRound.endReason]}</p>}
+      <EditUnavailableCheck key={newestRound.id} taskId={taskId} command={q.data.acceptanceCommand}
+        timeout={q.data.acceptanceTimeoutSeconds} expected={q.data.acceptanceExpectedExitCode} />
+      <Button variant="primary" loading={rerunCheck.isPending} onClick={() => rerunCheck.mutate()}>Run check again</Button>
+    </section>
+  ) : null;
+
   const compactStateBlock =
     compactState === 'RUNNING' ? (
       <div className="tdp-state is-running" data-block="state">{nowSection}</div>
@@ -2506,12 +2521,13 @@ export function TaskDetailPanel({
         {rounds.length > 0 ? (
           <ul className="tdp-checklist tdp-rounds">
             {rounds.map((round) => {
+              const problem = round.endReason && round.endReason !== 'exited' ? ACCEPTANCE_END_MESSAGES[round.endReason] : null;
               const passed = round.exitCode === round.expectedExitCode;
               return (
-                <li key={round.id} className={passed ? 'is-passed' : 'is-failed'}>
-                  <span className="tdp-check-mark">{passed ? '✓' : '✕'}</span>
+                <li key={round.id} className={problem ? 'is-pending' : passed ? 'is-passed' : 'is-failed'}>
+                  <span className="tdp-check-mark">{problem ? '–' : passed ? '✓' : '✕'}</span>
                   <span>
-                    {`Acceptance check · exit ${round.exitCode ?? 'none'}, expected ${round.expectedExitCode} · ${clock(round.finishedAt)}`}
+                    {problem ?? `Acceptance check · exit ${round.exitCode ?? 'none'}, expected ${round.expectedExitCode}`} · {clock(round.finishedAt)}
                     {round.branchSha ? <> on <code>{round.branchSha.slice(0, 7)}</code></> : null}
                     {' · '}
                     <button type="button" className="tdp-link-button" onClick={() => showOutput(round)}>Output</button>
@@ -2562,7 +2578,7 @@ export function TaskDetailPanel({
 
   const compactBody = (
     <div className="tdp-body tdp-compact-body">
-      {compactStateBlock}
+      {blockedCheck ?? compactStateBlock}
       {branchSession?.branch ? (
         <section className="tdp-section" data-block="branch" aria-label="Branch">
           <div className="tdp-section-title">Branch</div>
@@ -2820,7 +2836,7 @@ export function TaskDetailPanel({
           )}
           {/* What the agent is doing now: the run that is going, and the position it last reported
               (task_progress_report). A run that never reported shows its first line alone. */}
-          {nowSection}
+          {blockedCheck ?? nowSection}
           {/* What the work delivered, and on what grounds: the newest evidence version and its
               decision. The header's "Judged by · submitted evidence" points here. */}
           {latestEvidence && (
@@ -3190,5 +3206,36 @@ export function TaskDetailPanel({
         returnFocus={moreButton}
       />
     </SidePanel>
+  );
+}
+
+function EditUnavailableCheck({ taskId, command, timeout, expected }: {
+  taskId: string; command: string; timeout: number | null; expected: number;
+}) {
+  const qc = useQueryClient();
+  const [text, setText] = useState(command);
+  const [seconds, setSeconds] = useState(String(timeout ?? ''));
+  const limit = seconds ? Number(seconds) : null;
+  const validLimit = limit == null || (Number.isInteger(limit) && limit >= 1 && limit <= 86400);
+  const save = useMutation({
+    mutationFn: () => api(`/tasks/${encodeURIComponent(taskId)}`, {
+      method: 'PATCH',
+      body: { acceptanceCommand: text, acceptanceExpectedExitCode: expected, acceptanceTimeoutSeconds: limit },
+    }),
+    onSuccess: () => qc.invalidateQueries({ queryKey: ['task', taskId] }),
+  });
+  return (
+    <details id="edit-check" open={typeof window !== 'undefined' && window.location.hash === '#edit-check'}>
+      <summary>Edit check</summary>
+      <label>Command (expected exit {expected})
+        <Textarea value={text} onChange={(e) => setText(e.target.value)} />
+      </label>
+      <label>Time limit in seconds (1 to 86400)
+        <Input type="number" min={1} max={86400} placeholder="3600" invalid={!validLimit} value={seconds} onChange={(e) => setSeconds(e.target.value)} />
+      </label>
+      <Button loading={save.isPending} disabled={!text.trim() || !validLimit} onClick={() => save.mutate()}>Save check</Button>
+      {save.isError && <Alert type="error" title="Could not save the check" description={save.error.message} />}
+      {save.isSuccess && <span>Check saved</span>}
+    </details>
   );
 }

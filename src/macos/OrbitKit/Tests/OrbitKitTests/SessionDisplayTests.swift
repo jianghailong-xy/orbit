@@ -123,7 +123,9 @@ final class SessionDisplayTests: XCTestCase {
     }
 
     func testRow11_StatusFAILEDReleasedByAFailedTurn_FactsPresent() throws {
-        try assertDrawn(row: 11, state: .idle, marks: [.failed], icons: [.failed], group: "Needs you")
+        // A failure is a chip at the right end of the row's second line, never a title-line icon
+        // (docs/mocks/session-failure-cards, the board's one-line-row fix).
+        try assertDrawn(row: 11, state: .idle, marks: [.failed], group: "Needs you")
     }
 
     func testRow12_StatusFAILEDReleasedByAFailedTurn_FactsAbsent() throws {
@@ -320,12 +322,14 @@ final class SessionDisplayTests: XCTestCase {
         XCTAssertEqual(SessionDisplay.rowIcons(facts(released: true, runningBgCount: 1)), [])
     }
 
-    /// A list row draws Failed, Retrying and On hold as title-line icons (Failed red), so Needs you is its only chip.
-    func testAListRowDrawsFailedRetryingAndOnHoldAsIconsAndNeedsYouAsItsOnlyChip() {
+    /// A list row draws On hold as a title-line icon; a failure — Failed, Retrying or a class's
+    /// mark — is a chip beside it (docs/mocks/session-failure-cards; web `sessionRowMarks`). Failed
+    /// and Retrying stay `SessionRowIcon`s for the project rows that draw them.
+    func testAListRowDrawsOnHoldAsAnIconAndAFailureAsAChip() {
         let failed = facts(released: true, outcome: .failed, pendingApprovals: 1)
         XCTAssertEqual(SessionDisplay.marks(failed), [.needsYou, .failed])
-        XCTAssertEqual(SessionDisplay.rowMarks(failed), [.needsYou])
-        XCTAssertEqual(SessionDisplay.rowIcons(failed), [.failed])
+        XCTAssertEqual(SessionDisplay.rowMarks(failed), [.needsYou, .failed])
+        XCTAssertEqual(SessionDisplay.rowIcons(failed), [])
         XCTAssertEqual(SessionDisplay.rowIcons(facts(.pending, waitingOn: .hold, runningBgCount: 1)), [.onHold, .background])
         XCTAssertNil(SessionDisplay.rowMarks(SessionDisplayFacts(phase: nil, released: nil)))
         XCTAssertEqual(SessionRowIcon.allCases.filter { $0.tone != .neutral }, [.failed])
@@ -334,7 +338,8 @@ final class SessionDisplayTests: XCTestCase {
 
     func testAWakeUnderAHeldSessionIsTheWillResumeRowIconAfterBackground() {
         XCTAssertEqual(SessionDisplay.rowIcons(facts(waitingOn: .wake, activity: "BACKGROUND_JOB")), [.background, .willResume])
-        XCTAssertEqual(SessionDisplay.rowIcons(facts(released: true, outcome: .failed, waitingOn: .wake)), [.retrying])
+        XCTAssertEqual(SessionDisplay.rowIcons(facts(released: true, outcome: .failed, waitingOn: .wake)), [])
+        XCTAssertEqual(SessionDisplay.rowMarks(facts(released: true, outcome: .failed, waitingOn: .wake)), [.retrying])
         XCTAssertEqual(SessionDisplay.rowIcons(SessionDisplayFacts(phase: nil, released: nil, runningBgCount: 1)), [])
     }
 
@@ -357,7 +362,9 @@ final class SessionDisplayTests: XCTestCase {
         XCTAssertEqual(SessionDisplayState.queued.glyph, SessionStatusGlyph(shape: .symbol("clock"), tone: .neutral, label: "Queued"))
         XCTAssertEqual(SessionDisplayState.running.glyph, SessionStatusGlyph(shape: .spinner, tone: .brand, label: "Running"))
         XCTAssertEqual(SessionDisplayState.idle.glyph, SessionStatusGlyph(shape: .symbol("message"), tone: .neutral, label: "Idle"))
-        XCTAssertEqual(SessionMark.allCases.filter { $0.tone != .neutral }, [.needsYou, .failed, .accountPaused])
+        XCTAssertEqual(SessionMark.allCases.filter { $0.tone != .neutral },
+                       [.needsYou, .failed, .accountPaused, .orbitError, .signInNeeded, .setupNeeded,
+                        .messageRefused, .checkFailed])
         XCTAssertEqual(SessionMark.needsYou.tone, .warning)
         XCTAssertEqual(SessionMark.accountPaused.tone, .warning)
         XCTAssertEqual(SessionMark.failed.tone, .error)
@@ -371,11 +378,14 @@ final class SessionDisplayTests: XCTestCase {
         for (key, state) in [("PENDING", SessionDisplayState.queued), ("RUNNING", .running), ("IDLE", .idle)] {
             XCTAssertTrue(rules.contains("\(key): { word: '\(state.word)'"), "STATES.\(key) says \(state.word)")
         }
+        // The six classic marks; the eight failure marks are the golden copy table's, checked by
+        // SessionFailureCopyParityTests against sessionFailureCopy.golden.json instead.
+        let classics: [SessionMark] = [.needsYou, .failed, .retrying, .onHold, .accountPaused, .runnerUnreachable]
         let keys: [SessionMark: String] = [.needsYou: "NEEDS_YOU", .failed: "FAILED", .retrying: "RETRYING",
                                            .onHold: "ON_HOLD", .accountPaused: "ACCOUNT_PAUSED",
                                            .runnerUnreachable: "RUNNER_UNREACHABLE"]
         let tones: [SessionStatusGlyph.Tone: String] = [.warning: "amber", .error: "red", .neutral: "grey"]
-        for mark in SessionMark.allCases {
+        for mark in classics {
             let key = keys[mark]!
             XCTAssertTrue(rules.contains("\(key): { word: '\(mark.word)'"), "MARKS.\(key) says \(mark.word)")
             XCTAssertTrue(rules.contains("\(key): { word: '\(mark.word)', icon: '")
@@ -393,7 +403,7 @@ final class SessionDisplayTests: XCTestCase {
             // Disconnected was never drawn; Interrupted, Background, Will resume, Finished and Ended are not marks since
             // the owner's 2026-11-27 change (Background and Will resume are `SessionRowIcon`s).
             .filter { Set(keys.values).contains($0) }
-        XCTAssertEqual(declared, SessionMark.allCases.map { keys[$0]! })
+        XCTAssertEqual(declared, classics.map { keys[$0]! })
     }
 
     /// The web's two functions (src/web/src/lib/sessionDisplay.ts) say the same words, give each mark the same tone,
@@ -403,21 +413,25 @@ final class SessionDisplayTests: XCTestCase {
         for (key, state) in [("PENDING", SessionDisplayState.queued), ("RUNNING", .running), ("IDLE", .idle)] {
             XCTAssertTrue(web.contains("\(key): { word: '\(state.word)'"), "web says \(state.word) for \(key)")
         }
+        // The six classic marks, as above; the failure marks spread into web's table from the
+        // shared copy table, and the golden parity test holds Swift to that same table.
+        let classics: [SessionMark] = [.needsYou, .failed, .retrying, .onHold, .accountPaused, .runnerUnreachable]
         let keys: [SessionMark: String] = [.needsYou: "NEEDS_YOU", .failed: "FAILED", .retrying: "RETRYING",
                                            .onHold: "ON_HOLD", .accountPaused: "ACCOUNT_PAUSED",
                                            .runnerUnreachable: "RUNNER_UNREACHABLE"]
         let tones: [SessionStatusGlyph.Tone: String] = [.warning: "amber", .error: "red", .neutral: "grey"]
-        for mark in SessionMark.allCases {
+        for mark in classics {
             XCTAssertTrue(web.contains("\(keys[mark]!): { word: '\(mark.word)', tone: '\(tones[mark.tone]!)' }"),
                           "web SESSION_MARKS.\(keys[mark]!)")
         }
+        XCTAssertTrue(web.contains("...SESSION_FAILURE_MARKS"), "web's failure classes spread into its marks")
         let block = web.components(separatedBy: "export const SESSION_MARKS")[1].components(separatedBy: "};")[0]
         let declared = block.components(separatedBy: "\n").compactMap { line -> String? in
             let t = line.trimmingCharacters(in: .whitespaces)
             guard let colon = t.firstIndex(of: ":"), t[colon...].hasPrefix(": { word:") else { return nil }
             return String(t[..<colon])
         }
-        XCTAssertEqual(declared, SessionMark.allCases.map { keys[$0]! })
+        XCTAssertEqual(declared, classics.map { keys[$0]! })
         XCTAssertTrue(web.contains("return [state.word, ...marks.map((m) => SESSION_MARKS[m].word)].join(' · ');"))
         XCTAssertEqual(SessionDisplay.written(.idle, [.needsYou]), "Idle · Needs you")
         for (icon, key) in [(SessionRowIcon.failed, "FAILED"), (.retrying, "RETRYING"), (.onHold, "ON_HOLD"),

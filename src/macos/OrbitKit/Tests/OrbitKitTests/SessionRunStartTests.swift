@@ -74,7 +74,7 @@ final class SessionRunStartTests: XCTestCase {
         XCTAssertTrue(SessionRunStart.nextStep(fixAction: "FIX_REF", ref: nil)
             .contains("The repository had no ref for this run to start from when it was resolved:"))
         XCTAssertEqual(SessionRunStart.nextStep(fixAction: "SOMETHING_NEW", ref: nil),
-                       "Fix it as SOMETHING_NEW says, then start it. Until then, a new start meets the same refusal.")
+                       "Check the refusal details above, fix the repository or workspace setup, then start it. Until then, a new start meets the same refusal.")
     }
 
     /// The prose and the step are keyed on the same field, so a card cannot pair one action's

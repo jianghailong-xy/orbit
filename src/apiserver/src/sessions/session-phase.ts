@@ -4,6 +4,8 @@ import {
   type RunStatus,
   SESSION_TURN_OUTCOMES,
   SessionLifecycleState,
+  type SessionFailureFields,
+  sessionFailureReason,
   type SessionHoldReason,
   type SessionPhase,
   type SessionPhaseFields,
@@ -218,6 +220,11 @@ interface FactsRow {
   turnState: string | null;
   lastTurnOutcome: string | null;
   error: string | null;
+  /** What `failureReason` is derived from beside the outcome and the error (sessionFailureReason, migration 2316). */
+  failureCode: string | null;
+  failureKind: string | null;
+  failureSaid: string | null;
+  sourceRefusalCode: string | null;
   endReason: string | null;
   sessionKind: string;
   completedAt: Date | null;
@@ -237,8 +244,14 @@ interface FactsRow {
 
 type Db = Prisma.TransactionClient;
 
+/** The fields every payload kind carries: the phase fields and, beside them, the failure the row carries. */
+export type SessionStateFields = SessionPhaseFields & SessionFailureFields;
+
 /**
- * The fields for the sessions `ids`, by id; a session that is not there is absent. One statement reads the row,
+ * The fields for the sessions `ids`, by id; a session that is not there is absent. With them, `failureReason`
+ * (sessionFailureReason in @orbit/shared): the class, code, provider's words and retry offer of the failure the row
+ * carries, or null — derived from the same row, so every kind answers it alike (contracts/session-state.contract.json
+ * `failureFields`). One statement reads the row,
  * its wake facts, its runner and the dispatch pause. `pendingApprovals` is the count the caller already has (the list
  * row, the realtime summary, the link preview); a session it does not name is counted here, the way
  * `session.updated` counts it (`countLiveApprovals` plus the owner decisions on it), for all of them in one batch
@@ -248,14 +261,14 @@ export async function readSessionPhaseFields(
   db: Db,
   ids: readonly string[],
   pendingApprovals?: ReadonlyMap<string, number>,
-): Promise<Map<string, SessionPhaseFields>> {
+): Promise<Map<string, SessionStateFields>> {
   const readings = await readSessionPhaseReadings(db, ids, pendingApprovals);
   return new Map([...readings].map(([id, reading]) => [id, reading.fields]));
 }
 
 /** The published fields and, from the same row, `sessionWakes`: for a server reader that asks the wake beside PERSON. */
 export interface SessionPhaseReading {
-  fields: SessionPhaseFields;
+  fields: SessionStateFields;
   wakes: boolean;
 }
 
@@ -269,6 +282,8 @@ export async function readSessionPhaseReadings(
   const rows = await db.$queryRaw<FactsRow[]>(Prisma.sql`
     SELECT s."id" AS "id", s."owner_id"::text AS "ownerId", s."task_id" AS "taskId",
            ${legacySessionStatusSql('s')} AS "status", ${sessionTurnStateSql('s')} AS "turnState", s."finished_at" AS "finishedAt", s."last_turn_outcome" AS "lastTurnOutcome", s."error" AS "error",
+           s."failure_code" AS "failureCode", s."failure_kind" AS "failureKind", s."failure_said" AS "failureSaid",
+           s."source_refusal_code" AS "sourceRefusalCode",
            s."end_reason" AS "endReason", s."kind"::text AS "sessionKind",
            s."completed_at" AS "completedAt", s."archived_at" AS "archivedAt", s."deleted_at" AS "deletedAt",
            s."engine_turn_active" AS "engineTurnActive", s."running_subagents" AS "runningSubagents",
@@ -292,11 +307,14 @@ export async function readSessionPhaseReadings(
     }
   }
   return new Map(rows.map((row) => [row.id, {
-    fields: sessionPhaseFields(
-      row,
-      { dispatchPaused: row.dispatchPaused === true, runnerUnavailable: row.runnerUnavailable === true },
-      counted.get(row.id) ?? 0,
-    ),
+    fields: {
+      ...sessionPhaseFields(
+        row,
+        { dispatchPaused: row.dispatchPaused === true, runnerUnavailable: row.runnerUnavailable === true },
+        counted.get(row.id) ?? 0,
+      ),
+      failureReason: sessionFailureReason(row),
+    },
     wakes: sessionWakes(row),
   }]));
 }
@@ -306,7 +324,7 @@ export async function readOneSessionPhaseFields(
   db: Db,
   id: string,
   pendingApprovals?: number,
-): Promise<SessionPhaseFields | null> {
+): Promise<SessionStateFields | null> {
   const given = pendingApprovals === undefined ? undefined : new Map([[id, pendingApprovals]]);
   return (await readSessionPhaseFields(db, [id], given)).get(id) ?? null;
 }

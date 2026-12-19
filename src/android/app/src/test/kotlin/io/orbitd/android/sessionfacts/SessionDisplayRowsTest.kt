@@ -109,7 +109,7 @@ class SessionDisplayRowsTest {
     @Test fun row08_stoppedTurn_withoutFacts_drawsToday() = withoutFacts(8)
     @Test fun row09_taskRunFinished_withFacts_isIdleWithNoMark() = withFacts(9, I, listOf(), "-")
     @Test fun row10_taskRunFinished_withoutFacts_drawsToday() = withoutFacts(10)
-    @Test fun row11_releasedByAFailedTurn_withFacts_isIdleFailedInNeedsYou() = withFacts(11, I, listOf("Failed"), "Needs you", listOf(SessionRowIcon.FAILED))
+    @Test fun row11_releasedByAFailedTurn_withFacts_isIdleFailedInNeedsYou() = withFacts(11, I, listOf("Failed"), "Needs you")
     @Test fun row12_releasedByAFailedTurn_withoutFacts_drawsToday() = withoutFacts(12)
     @Test fun row13_releasedByEnd_withFacts_isIdleWithNoMark() = withFacts(13, I, listOf(), "-")
     @Test fun row14_releasedByEnd_withoutFacts_drawsToday() = withoutFacts(14)
@@ -141,9 +141,23 @@ class SessionDisplayRowsTest {
     @Test fun aReleasedFailureTheServerWillRetryIsRetryingNotFailed() {
         val f = SessionDisplay.Facts("IDLE", true, "FAILED", waitingOn = "WAKE")
         assertEquals(listOf("Retrying"), SessionDisplay.marks(f)!!.map { it.word })
-        // A list row draws it as its title-line icon, not a chip.
-        assertEquals(listOf(SessionRowIcon.RETRYING), SessionDisplay.rowIcons(f))
-        assertEquals(listOf<SessionMark>(), SessionDisplay.rowMarks(f))
+        // A failure mark is a chip at the right end of the row's second line, never a title-line icon (the board's rowPlacement).
+        assertEquals(listOf<SessionRowIcon>(), SessionDisplay.rowIcons(f))
+        assertEquals(listOf(SessionMark.RETRYING), SessionDisplay.rowMarks(f))
+    }
+    @Test fun aReleasedFailureIsItsClasssMarkWhenTheServerNamesOne() {
+        // docs/mocks/session-failure-cards: the mark words and tones per class; Retrying still wins while the server will retry.
+        assertEquals(listOf(SessionMark.ORBIT_ERROR),
+            SessionDisplay.marks(SessionDisplay.Facts("IDLE", true, "FAILED", failureReasonClass = "HARNESS")))
+        assertEquals(listOf(SessionMark.LIMIT_REACHED),
+            SessionDisplay.marks(SessionDisplay.Facts("IDLE", true, "FAILED", failureReasonClass = "PROVIDER_LIMIT")))
+        assertEquals(listOf(SessionMark.WAITING_FOR_PREREQUISITE),
+            SessionDisplay.marks(SessionDisplay.Facts("IDLE", true, "FAILED", failureReasonClass = "POLICY_GATE")))
+        // A class this build does not know keeps the plain red Failed.
+        assertEquals(listOf(SessionMark.FAILED),
+            SessionDisplay.marks(SessionDisplay.Facts("IDLE", true, "FAILED", failureReasonClass = "SOMETHING_NEWER")))
+        assertEquals(listOf(SessionMark.RETRYING),
+            SessionDisplay.marks(SessionDisplay.Facts("IDLE", true, "FAILED", waitingOn = "WAKE", failureReasonClass = "HARNESS")))
     }
     @Test fun aReleasedFailureWhoseRunnerWentOfflineIsFailedLikeAnyOther() {
         // The owner's approval of 2026-11-25 dropped Disconnected: the error text is never read.

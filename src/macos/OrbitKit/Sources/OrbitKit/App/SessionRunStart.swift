@@ -209,7 +209,10 @@ public enum SessionRunStart {
                     "The run starts from the project's repository, and the machine it was handed checks out a different one.")
         case "RETRY_OR_FIX_CREDENTIALS":
             return ("The runner couldn't reach the repository",
-                    "Asking the authority for this ref failed — the network, the credentials or the remote itself.")
+                    "Asking the authority for this ref failed — the network or the credentials.")
+        case "FIX_WORKSPACE_REMOTE":
+            return ("This checkout has no matching git remote",
+                    "The project reads from a git remote that is not configured in this machine's checkout.")
         case "FIX_CODEBASE_CONFIG":
             return ("This project's repository binding isn't usable",
                     "A ref name or a commit in it is written in a form the server won't resolve.")
@@ -249,8 +252,14 @@ public enum SessionRunStart {
                 + "this workspace's workDir is a git repository and that worktree isolation is not turned off, "
                 + "and work through the `git worktree add` error in "
                 + "the runner's own words above, then start it. " + again
+        case "RETRY_OR_FIX_CREDENTIALS":
+            return "The runner could not reach the repository or its credentials were refused. Check the network "
+                + "connection and the runner's git credentials for this repository, then start it. " + again
+        case "FIX_WORKSPACE_REMOTE":
+            return "The checkout on this machine does not have the git remote this project reads from. Add the "
+                + "missing remote in that checkout, choose another machine, or mark the task as not needing code, then start it. " + again
         default:
-            return "Fix it as \(fixAction ?? "") says, then start it. " + again
+            return "Check the refusal details above, fix the repository or workspace setup, then start it. " + again
         }
     }
 

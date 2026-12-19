@@ -1096,7 +1096,7 @@ func (d *agyACPDriver) stopTimerC() <-chan time.Time {
 // startTurn launches an ordinary executable turn over `session/prompt`.
 func (d *agyACPDriver) startTurn(resp *RunInboxResponse, pendingShellCtx []string) {
 	d.setTurn(resp.TurnID)
-	text, refs := prepareTextOnlyPrompt(d.ctx, d.t, d.job, resp, pendingShellCtx)
+	text, refs := prepareTextOnlyPrompt(d.ctx, d.t, d.job, resp, pendingShellCtx, d.emit)
 	if note := modeRefusalNote(agyACPModeName(strings.TrimSpace(d.job.Agent.PermissionMode)), agyRefusalWords); note != "" {
 		text = note + "\n\n" + text
 	}
@@ -2033,7 +2033,7 @@ func runAntigravityACPSessionProcess(
 		for {
 			select {
 			case resp := <-steerQueue:
-				text, refs := prepareTextOnlyPrompt(workerCtx, t, job, resp, nil)
+				text, refs := prepareTextOnlyPrompt(workerCtx, t, job, resp, nil, emit)
 				if workerCtx.Err() != nil {
 					d.refuseSteer(resp, errAgySteerEngineGone)
 					continue
