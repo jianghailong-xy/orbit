@@ -127,6 +127,7 @@ class DirectoryGroupingTest {
     @Test fun queuedSessionsSortBelowRunningOnesInWorking() {
         val rows = listOf(
             DirectorySession("q-newer", status = "PENDING", phase = "PENDING", listedAt = "2026-10-04T00:25:00Z"),
+            DirectorySession("sb-mid", status = "AWAITING_INPUT", phase = "IDLE", sandboxQueued = true, listedAt = "2026-10-04T00:20:00Z"),
             DirectorySession("r-older", status = "RUNNING", phase = "RUNNING", listedAt = "2026-10-04T00:10:00Z"),
             DirectorySession("bg-older", status = "AWAITING_INPUT", phase = "RUNNING", listedAt = "2026-10-04T00:05:00Z"),
             DirectorySession("q-older", status = "PENDING", phase = "PENDING", listedAt = "2026-10-04T00:15:00Z"),
@@ -134,6 +135,6 @@ class DirectoryGroupingTest {
         )
         val groups = directoryGroups(rows, SessionView.OPEN, Grouping.RECENCY, now, ZoneId.of("UTC"))
         assertEquals(listOf("Working"), groups.map { it.title })
-        assertEquals(listOf("r-newer", "r-older", "bg-older", "q-newer", "q-older"), groups[0].sessions.map { it.id })
+        assertEquals(listOf("r-newer", "r-older", "bg-older", "q-newer", "sb-mid", "q-older"), groups[0].sessions.map { it.id })
     }
 }

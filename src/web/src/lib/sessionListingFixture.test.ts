@@ -36,7 +36,7 @@ interface Read {
   view: string;
   folderId: string | null;
   expected: {
-    folders: Array<{ folderId: string; rowCount: number; needsYou: number; running: boolean; jobs: boolean; waiting: boolean }> | null;
+    folders: Array<{ folderId: string; rowCount: number; needsYou: number; running: boolean; jobs: boolean; waiting: boolean; queued: boolean }> | null;
     entries: Array<Record<string, unknown>>;
   };
 }
@@ -112,7 +112,7 @@ describe('session listing fixture (contracts/session-listing.fixtures.json)', ()
         const merged = <E extends { running?: boolean; jobs?: boolean }>({ jobs, ...rest }: E) =>
           'running' in rest ? { ...rest, running: !!rest.running || !!jobs } : rest;
         expect(listing.folders.map((f) => ({
-          folderId: f.folder.id, rowCount: f.sessionCount, needsYou: f.needsYou, running: f.running, waiting: f.waiting,
+          folderId: f.folder.id, rowCount: f.sessionCount, needsYou: f.needsYou, running: f.running, waiting: f.waiting, queued: f.queued,
         }))).toEqual((read.expected.folders ?? []).map(merged));
         // The order the column draws: in Open (and All) its sections flattened, in Completed the listing's own.
         const drawn = drawnAsOpen(read.view)
@@ -144,17 +144,19 @@ describe('the server reads a row into the attention sections as sessionGrouping.
   const endReasons = [undefined, null, '', 'user'];
   const retries = [undefined, null, '2026-11-26T00:00:00.000Z'];
   const approvals = [undefined, null, 0, 1];
+  const sandboxQueuedValues = [undefined, null, false, true];
   it('over every combination', () => {
     let n = 0;
     for (const phase of phases) for (const status of statuses) for (const rel of released) for (const lastTurnOutcome of outcomes)
-      for (const endReason of endReasons) for (const retryAt of retries) for (const pendingApprovals of approvals) {
-        const facts = { phase, status, released: rel, lastTurnOutcome, endReason, retryAt, pendingApprovals };
-        const web = { id: 'x', ...facts } as Parameters<typeof sessionNeedsOwner>[0];
-        expect([listingRowNeedsOwner(facts as ListingRowFacts), listingRowIsWorking(facts as ListingRowFacts),
-          listingRowIsRunning(facts as ListingRowFacts)], JSON.stringify(facts))
-          .toEqual([sessionNeedsOwner(web), sessionIsWorking(web), sessionIsRunning(web)]);
-        n += 1;
-      }
-    expect(n).toBe(phases.length * statuses.length * released.length * outcomes.length * endReasons.length * retries.length * approvals.length);
+      for (const endReason of endReasons) for (const retryAt of retries) for (const pendingApprovals of approvals)
+        for (const sandboxQueued of sandboxQueuedValues) {
+          const facts = { phase, status, released: rel, lastTurnOutcome, endReason, retryAt, pendingApprovals, sandboxQueued };
+          const web = { id: 'x', ...facts } as Parameters<typeof sessionNeedsOwner>[0];
+          expect([listingRowNeedsOwner(facts as ListingRowFacts), listingRowIsWorking(facts as ListingRowFacts),
+            listingRowIsRunning(facts as ListingRowFacts)], JSON.stringify(facts))
+            .toEqual([sessionNeedsOwner(web), sessionIsWorking(web), sessionIsRunning(web)]);
+          n += 1;
+        }
+    expect(n).toBe(phases.length * statuses.length * released.length * outcomes.length * endReasons.length * retries.length * approvals.length * sandboxQueuedValues.length);
   });
 });

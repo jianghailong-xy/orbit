@@ -192,10 +192,12 @@ func toolResultWithData(text string, data interface{}, isErr bool) map[string]in
 func runWikiTool(t *Transport, caller cliOrchestrationContext, name string, args map[string]interface{}) (wikiAnswer, error) {
 	switch name {
 	case "wiki_search":
+		includeChallenged, _ := args["includeChallenged"].(bool)
 		query := wikiSearchQuery{
-			Q:     strings.TrimSpace(getString(args, "query")),
-			Topic: strings.TrimSpace(getString(args, "topic")),
-			Paths: trimmed(getStringSlice(args, "paths")),
+			Q:                 strings.TrimSpace(getString(args, "query")),
+			Topic:             strings.TrimSpace(getString(args, "topic")),
+			Paths:             trimmed(getStringSlice(args, "paths")),
+			IncludeChallenged: includeChallenged,
 		}
 		// A kind is named in lower case, and this is where the caller's spelling is settled: a
 		// "Decision" accepted here and forwarded as written would match nothing, which reads as an
@@ -361,11 +363,12 @@ func runWikiTool(t *Transport, caller cliOrchestrationContext, name string, args
 
 // wikiSearchQuery is one search as the runner door takes it.
 type wikiSearchQuery struct {
-	Q     string
-	Kinds []string
-	Topic string
-	Paths []string
-	Limit int
+	Q                 string
+	Kinds             []string
+	Topic             string
+	Paths             []string
+	Limit             int
+	IncludeChallenged bool
 }
 
 // wikiSearchAnswer is `GET /api/runner/wiki/search` (contract `agentSurface.toolSpecs.wiki_search`).
@@ -396,6 +399,8 @@ type wikiSearchHit struct {
 	ChangedAt        string `json:"changedAt,omitempty"`
 	AnchorCheckedRef string `json:"anchorCheckedRef,omitempty"`
 	AnchorCheckedAt  string `json:"anchorCheckedAt,omitempty"`
+	Challenged       bool   `json:"challenged,omitempty"`
+	ChallengeReason  string `json:"challengeReason,omitempty"`
 }
 
 // wikiGetAnswer is what wiki_get returns: the entries that were read, and the ids that were not.
@@ -705,8 +710,15 @@ func describeWikiSearch(answer wikiSearchAnswer, query wikiSearchQuery) string {
 	}
 	out.WriteString(":\n")
 	for _, hit := range answer.Hits {
-		fmt.Fprintf(&out, "  %s  %s  [%s · anchor %s · %s]  matched: %s\n",
-			hit.ID, hit.Title, hit.Trust, hit.AnchorState, hit.Kind, strings.Join(hit.Match, ", "))
+		challenged := ""
+		if hit.Challenged {
+			challenged = " · CHALLENGED"
+		}
+		fmt.Fprintf(&out, "  %s  %s  [%s · anchor %s · %s%s]  matched: %s\n",
+			hit.ID, hit.Title, hit.Trust, hit.AnchorState, hit.Kind, challenged, strings.Join(hit.Match, ", "))
+		if hit.ChallengeReason != "" {
+			fmt.Fprintf(&out, "    challenged: %s\n", hit.ChallengeReason)
+		}
 		if age := describeWikiHitAge(hit); age != "" {
 			fmt.Fprintf(&out, "    %s\n", age)
 		}

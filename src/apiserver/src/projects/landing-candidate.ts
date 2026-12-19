@@ -32,6 +32,7 @@ export const CANDIDATE_TERMINAL_STATES: ReadonlySet<ProjectLandingCandidateTermi
 export const CANDIDATE_FAILURE_CODES = [
   'GATE_SESSION_FAILED',
   'STEP_OUTPUT_STALLED',
+  'STEP_WALL_TIMEOUT',
   'STEP_SANDBOX_FAILED',
   'TARGET_MOVED_EXHAUSTED',
   'BASELINE_FAILED',
@@ -39,10 +40,18 @@ export const CANDIDATE_FAILURE_CODES = [
   'CHECK_MUTATED_TREE',
   'VERIFIER_FAILED',
   'VERDICT_FAIL',
+  'CANDIDATE_JOB_RESULT_INVALID',
+  'CANDIDATE_JOB_MISSING',
   'PREPARE_ERROR',
   'LAND_ERROR',
   'PULL_REQUEST_CLOSED',
   'PULL_REQUEST_HEAD_CHANGED',
+  /**
+   * The gate signed NEEDS_OWNER (for any reason but PROMPT_INJECTION) while some check had not
+   * finished, or the owner cleared a flagged injection on such a candidate: agents fix it, the owner
+   * never sees it (docs/landing-agent-first-design.md R2). No CHECK constraint names failure codes.
+   */
+  'VERIFICATION_INCOMPLETE',
 ] as const;
 export type CandidateFailureCode = (typeof CANDIDATE_FAILURE_CODES)[number];
 
@@ -106,8 +115,12 @@ export const CANDIDATE_TRANSITIONS: Readonly<
   PREPARING: ['PLANNING', 'CONFLICT', 'FAILED', 'CANCELLED', 'SUPERSEDED'],
   PLANNING: ['VERIFYING', 'JUDGING', 'FAILED', 'CANCELLED', 'SUPERSEDED'],
   VERIFYING: ['JUDGING', 'FAILED', 'CANCELLED', 'SUPERSEDED'],
-  JUDGING: ['AWAITING_OWNER', 'LANDING', 'FAILED', 'CANCELLED', 'SUPERSEDED'],
-  AWAITING_OWNER: ['LANDING', 'DECLINED', 'CANCELLED', 'SUPERSEDED'],
+  // JUDGING -> VERIFYING: the reviewer amended its own plan and the amended steps run again, at most
+  // MAX_PLAN_AMENDMENTS times (docs/landing-agent-first-design.md §3.2, §5.1).
+  JUDGING: ['VERIFYING', 'AWAITING_OWNER', 'LANDING', 'FAILED', 'CANCELLED', 'SUPERSEDED'],
+  // AWAITING_OWNER -> FAILED: the owner cleared a flagged injection, or the deploy-time reconcile found an
+  // owner-held candidate the owner could not merge (docs/landing-agent-first-design.md §3.4, §9.2).
+  AWAITING_OWNER: ['LANDING', 'DECLINED', 'FAILED', 'CANCELLED', 'SUPERSEDED'],
   LANDING: ['PULL_REQUEST', 'LANDED', 'FAILED', 'CANCELLED', 'SUPERSEDED'],
   PULL_REQUEST: ['LANDED', 'FAILED', 'CANCELLED', 'SUPERSEDED'],
   LANDED: [],
@@ -180,6 +193,46 @@ export function candidatePrepareSerialKey(candidateId: string): string {
 /** Dedicated per-step serial key for `LANDING_STEP_SHELL` jobs so parallel steps in one stage run concurrently. */
 export function candidateStepSerialKey(candidateId: string, stepId: string): string {
   return `candidate:${candidateId}:step:${stepId}`;
+}
+
+/**
+ * A finished LANDING_STEP_SHELL job's step summary: the tail of its command's output, or, for a step whose command
+ * never ran (its sandbox could not be provisioned or seeded, §6.4.1), the runner's own reason from
+ * `errorDetail.detail`, such as "copying the candidate tree into the sandbox: ...".
+ */
+export function shellStepResultSummary(outputTail: unknown, errorDetail: unknown): string | null {
+  if (typeof outputTail === 'string' && outputTail.trim()) return outputTail.trim().slice(-500);
+  const detail = errorDetail && typeof errorDetail === 'object' && !Array.isArray(errorDetail)
+    ? (errorDetail as { detail?: unknown }).detail
+    : undefined;
+  return typeof detail === 'string' && detail.trim() ? detail.trim().slice(0, 500) : null;
+}
+
+/** A whole-second duration as people read it: `45m`, `1h 30m`, `2m 5s`, `0s`. */
+function formatStepDuration(totalSeconds: number): string {
+  const seconds = Math.max(0, Math.round(totalSeconds));
+  const h = Math.floor(seconds / 3600);
+  const m = Math.floor((seconds % 3600) / 60);
+  const s = seconds % 60;
+  const parts = [h ? `${h}h` : '', m ? `${m}m` : '', s ? `${s}s` : ''].filter(Boolean);
+  return parts.length ? parts.join(' ') : '0s';
+}
+
+/**
+ * The summary of a landing `SHELL` step the runner stopped at its wall-clock ceiling (`STEP_WALL_TIMEOUT`, §7.3): the
+ * step, the ceiling it hit and how long it ran. Either number may be unknown (an older runner, a lost check), and the
+ * sentence says so rather than inventing one.
+ */
+export function stepWallTimeoutSummary(input: {
+  stepName: string;
+  wallCeilingSeconds: number | null;
+  ranMs: number | null;
+}): string {
+  const ceiling = input.wallCeilingSeconds != null ? formatStepDuration(input.wallCeilingSeconds) : 'an unknown length';
+  const ran = input.ranMs != null ? formatStepDuration(input.ranMs / 1000) : 'an unknown time';
+  return `STEP_WALL_TIMEOUT: Step "${input.stepName}" ran for ${ran} and hit its wall-clock ceiling of ${ceiling}, `
+    + 'so the runner stopped it. This is a time limit, not a failing check: look at the host\'s load, or raise the '
+    + 'step\'s timeoutSeconds in the landing policy, before running it again.';
 }
 
 /** Maps a terminal candidate state to `project_landing.settled_as` (`project_landing_settled_as_check`, 0436). */
@@ -325,8 +378,9 @@ export function computeCandidateQuiet(
         ? { quiet: true, quietSeconds: maxQuietSeconds }
         : { quiet: false, quietSeconds: null };
     }
+    if (!input.activeJob) return { quiet: false, quietSeconds: null };
     const anchor =
-      input.activeJob?.heartbeatAt
+      input.activeJob.heartbeatAt
       ?? input.activeJob?.claimedAt
       ?? input.activeJob?.createdAt
       ?? input.planCreatedAt
@@ -352,8 +406,9 @@ export function computeCandidateQuiet(
   }
 
   if (input.state === 'PREPARING' || input.state === 'LANDING') {
+    if (!input.activeJob) return { quiet: false, quietSeconds: null };
     const anchor =
-      input.activeJob?.heartbeatAt
+      input.activeJob.heartbeatAt
       ?? input.activeJob?.claimedAt
       ?? input.activeJob?.createdAt
       ?? input.createdAt;
@@ -404,30 +459,50 @@ export interface LandTreeGatePreconditions {
 }
 
 /**
- * Atomically enforces every `land_tree` authority & physics invariant (J2, M7, §7.1, §9.3) before
- * a candidate enters `LANDING` or is handed out to a runner:
+ * Why a candidate may not land, as the merge door would refuse it: the HTTP class of the refusal and
+ * the exact body `assertLandTreePreconditions` throws.
+ */
+export interface LandTreeRefusal {
+  httpStatus: 400 | 409;
+  body: { code: string; message: string; [field: string]: unknown };
+}
+
+/**
+ * Step statuses that never count against a candidate, in any mode. PREEXISTING failed the same way on
+ * main in the baseline view (docs/landing-agent-first-design.md §3.1).
+ */
+const LANDABLE_STEP_STATUSES: ReadonlySet<string> = new Set(['PASSED', 'REUSED', 'PREEXISTING']);
+
+/**
+ * Every `land_tree` authority & physics invariant (J2, M7, §7.1, §9.3), checked before a candidate
+ * enters `LANDING` or is handed out to a runner, returned instead of thrown so that the owner's
+ * actions (`ownerActionsFor`) are computed by the very function that guards the merge door
+ * (docs/landing-agent-first-design.md §2.3):
  *   1. `policy.confirmedAt !== null`
  *   2. `candidate.policyRevision === policy.policyRevision`
- *   3. `plan.candidateTreeSha === candidate.candidateTreeSha` and every plan step is `PASSED` or `REUSED`
+ *   3. `plan.candidateTreeSha === candidate.candidateTreeSha` and every current plan step is `PASSED`,
+ *      `REUSED` or `PREEXISTING` (`AMENDED` steps were replaced by the reviewer and are never counted)
  *   4. `gateVerdict === 'PASS'`
  *   An owner `/approve` also accepts `NEEDS_OWNER` steps and a `NEEDS_OWNER` verdict: the Policy Gate
  *   handed exactly that call to the owner (agent-first-landing.md, approval view), so refusing it here
  *   left the candidate with no way to land.
  *   5. (`authority === 'AUTOMATIC'` with no `requiresOwnerNote`) OR owner `/approve` with matching
  *      `{ candidateTreeSha, policyRevision }` CAS.
+ * Returns null when the candidate may land in `mode`.
  */
-export function assertLandTreePreconditions(input: LandTreeGatePreconditions): void {
+export function landTreePreconditionFailure(input: LandTreeGatePreconditions): LandTreeRefusal | null {
   const { candidate, policy, plan, steps, mode } = input;
   const verdict = input.effectiveGateVerdict !== undefined ? input.effectiveGateVerdict : candidate.gateVerdict;
+  const conflict = (body: LandTreeRefusal['body']): LandTreeRefusal => ({ httpStatus: 409, body });
 
   if (!policy || policy.confirmedAt === null) {
-    throw new ConflictException({
+    return conflict({
       code: 'LANDING_POLICY_UNCONFIRMED',
       message: 'Cannot land candidate: project landing policy has not been confirmed by the owner.',
     });
   }
   if (candidate.policyRevision !== policy.policyRevision) {
-    throw new ConflictException({
+    return conflict({
       code: 'LANDING_POLICY_REVISION_MISMATCH',
       message: `Cannot land candidate: candidate policyRevision ${candidate.policyRevision} does not match current policyRevision ${policy.policyRevision}.`,
       candidatePolicyRevision: candidate.policyRevision,
@@ -435,13 +510,13 @@ export function assertLandTreePreconditions(input: LandTreeGatePreconditions): v
     });
   }
   if (!candidate.candidateCommitSha || !candidate.candidateTreeSha || !SHA40_RE.test(candidate.candidateTreeSha)) {
-    throw new ConflictException({
+    return conflict({
       code: 'CANDIDATE_NOT_PREPARED',
       message: 'Cannot land candidate without a prepared candidateCommitSha and candidateTreeSha.',
     });
   }
   if (!plan || plan.candidateTreeSha !== candidate.candidateTreeSha) {
-    throw new ConflictException({
+    return conflict({
       code: 'CANDIDATE_TREE_MISMATCH',
       message: 'Cannot land candidate: verified InspectionPlan candidateTreeSha does not match candidate.candidateTreeSha (J2).',
       candidateTreeSha: candidate.candidateTreeSha,
@@ -449,18 +524,17 @@ export function assertLandTreePreconditions(input: LandTreeGatePreconditions): v
     });
   }
   const ownerDecides = mode.kind === 'OWNER_APPROVE';
-  const unpassed = steps.filter((step) =>
-    step.status !== 'PASSED'
-    && step.status !== 'REUSED'
+  const unpassed = currentPlanSteps(steps).filter((step) =>
+    !LANDABLE_STEP_STATUSES.has(step.status)
     && !(ownerDecides && step.status === 'NEEDS_OWNER'));
   if (unpassed.length > 0) {
-    throw new ConflictException({
+    return conflict({
       code: 'CANDIDATE_STEPS_NOT_PASSED',
       message: `Cannot land candidate: ${unpassed.length} verification step(s) are not PASSED or REUSED (${unpassed.map((s) => `${s.name}:${s.status}`).join(', ')}).`,
     });
   }
   if (verdict !== 'PASS' && !(ownerDecides && verdict === 'NEEDS_OWNER')) {
-    throw new ConflictException({
+    return conflict({
       code: 'CANDIDATE_GATE_VERDICT_REQUIRED',
       message: `Cannot land candidate: Policy Agent gateVerdict must be PASS (got ${verdict ?? 'null'}).`,
       gateVerdict: verdict,
@@ -469,12 +543,12 @@ export function assertLandTreePreconditions(input: LandTreeGatePreconditions): v
 
   if (mode.kind === 'AUTOMATIC') {
     if (policy.authority !== 'AUTOMATIC' || plan.requiresOwnerNote !== null) {
-      throw new ConflictException({
+      return conflict({
         code: 'LANDING_OWNER_APPROVAL_REQUIRED',
         message: 'Cannot land automatically: policy requires owner approval or the plan flagged requiresOwnerReview.',
       });
     }
-    return;
+    return null;
   }
 
   if (mode.kind === 'INHERITED_OWNER_APPROVAL') {
@@ -484,33 +558,156 @@ export function assertLandTreePreconditions(input: LandTreeGatePreconditions): v
       childPlan: { riskLevel: mode.childRiskLevel, requiresOwnerNote: plan.requiresOwnerNote },
       approvedAncestors: mode.approvedAncestors,
     })) {
-      throw new ConflictException({
+      return conflict({
         code: 'LANDING_OWNER_APPROVAL_REQUIRED',
         message: 'Cannot inherit owner approval on Smart Catch-Up child: riskLevel increased, requiresOwnerReview is set, or policyRevision changed (M7).',
       });
     }
-    return;
+    return null;
   }
 
   const normalizedTreeSha = mode.candidateTreeSha.trim().toLowerCase();
   if (!SHA40_RE.test(normalizedTreeSha) || !Number.isInteger(mode.policyRevision) || mode.policyRevision < 1) {
-    throw new BadRequestException({
-      code: 'CANDIDATE_APPROVAL_CAS_INVALID',
-      message: 'approve requires a 40-char hex candidateTreeSha and positive integer policyRevision.',
-    });
+    return {
+      httpStatus: 400,
+      body: {
+        code: 'CANDIDATE_APPROVAL_CAS_INVALID',
+        message: 'approve requires a 40-char hex candidateTreeSha and positive integer policyRevision.',
+      },
+    };
   }
   if (
     normalizedTreeSha !== candidate.candidateTreeSha.toLowerCase()
     || mode.policyRevision !== candidate.policyRevision
     || mode.policyRevision !== policy.policyRevision
   ) {
-    throw new ConflictException({
+    return conflict({
       code: 'CANDIDATE_APPROVAL_CAS_MISMATCH',
       message: 'Approval CAS mismatch: candidateTreeSha or policyRevision does not match the standing candidate/policy.',
       expectedCandidateTreeSha: candidate.candidateTreeSha,
       expectedPolicyRevision: policy.policyRevision,
     });
   }
+  return null;
+}
+
+/** Throws the refusal `landTreePreconditionFailure` returns (400 or 409, with the same body); no-op when it may land. */
+export function assertLandTreePreconditions(input: LandTreeGatePreconditions): void {
+  const refusal = landTreePreconditionFailure(input);
+  if (refusal === null) return;
+  throw refusal.httpStatus === 400 ? new BadRequestException(refusal.body) : new ConflictException(refusal.body);
+}
+
+/** The plan's current steps: every step but the `AMENDED` ones a reviewer amendment replaced (§2.1). */
+export function currentPlanSteps<T extends { status: string }>(steps: readonly T[]): T[] {
+  return steps.filter((step) => step.status !== 'AMENDED');
+}
+
+/** One plan step as `verificationOf` reads it: its status and, for INCONCLUSIVE, whether it has finished. */
+export interface StepState {
+  status: string;
+  /** Null while a step is still being worked on (an INCONCLUSIVE agent check its verifier retries). */
+  finishedAt: Date | string | null;
+}
+
+export type CandidateVerification = 'IN_PROGRESS' | 'COMPLETE' | 'INCOMPLETE';
+
+/**
+ * Whether a candidate's checks are done (docs/landing-agent-first-design.md §2.1), over its current
+ * steps (`AMENDED` ignored):
+ *   - `IN_PROGRESS` while a step is `PENDING` or `RUNNING`, or `INCONCLUSIVE` and not finished;
+ *   - otherwise `COMPLETE` when every step is `PASSED`, `REUSED`, `PREEXISTING` or `NEEDS_OWNER`;
+ *   - otherwise `INCOMPLETE` (a `FAILED`, finished `INCONCLUSIVE`, `SKIPPED_UPSTREAM_FAIL` or `CANCELLED` step).
+ */
+export function verificationOf(steps: readonly StepState[]): CandidateVerification {
+  const current = currentPlanSteps(steps);
+  if (current.some((step) =>
+    step.status === 'PENDING'
+    || step.status === 'RUNNING'
+    || (step.status === 'INCONCLUSIVE' && step.finishedAt === null))) {
+    return 'IN_PROGRESS';
+  }
+  return current.every((step) => LANDABLE_STEP_STATUSES.has(step.status) || step.status === 'NEEDS_OWNER')
+    ? 'COMPLETE'
+    : 'INCOMPLETE';
+}
+
+/** What `ownerActionsFor` and `mayReachOwner` read about the candidate itself. */
+export interface CandidateFacts {
+  id: string;
+  state: string;
+  policyRevision: number;
+  candidateCommitSha: string | null;
+  candidateTreeSha: string | null;
+  gateVerdict: string | null;
+  needsOwnerReason: string | null;
+}
+
+/** The buttons an owner-held candidate may draw; each one is a door that accepts it. */
+export interface OwnerActions {
+  /** `assertLandTreePreconditions(OWNER_APPROVE)` passes for the CAS the client sends. */
+  merge: boolean;
+  decline: boolean;
+  /** "It's safe · let agents continue": a PROMPT_INJECTION verdict whose checks did not all finish (R3). */
+  clearInjection: boolean;
+}
+
+type LandTreePolicy = LandTreeGatePreconditions['policy'];
+type LandTreePlan = LandTreeGatePreconditions['plan'];
+type LandTreeStep = LandTreeGatePreconditions['steps'][number] & StepState;
+
+/** The merge door's own check, for the CAS a client sends back: the candidate's tree and policy revision. */
+function ownerMayMerge(
+  c: CandidateFacts,
+  policy: LandTreePolicy,
+  plan: LandTreePlan,
+  steps: readonly LandTreeStep[],
+): boolean {
+  return landTreePreconditionFailure({
+    candidate: c,
+    policy,
+    plan,
+    steps,
+    mode: { kind: 'OWNER_APPROVE', candidateTreeSha: c.candidateTreeSha ?? '', policyRevision: c.policyRevision },
+  }) === null;
+}
+
+function isInjectionVerdict(c: CandidateFacts): boolean {
+  return c.gateVerdict === 'NEEDS_OWNER' && c.needsOwnerReason === 'PROMPT_INJECTION';
+}
+
+/**
+ * The owner's actions on an `AWAITING_OWNER` candidate, null in every other state
+ * (docs/landing-agent-first-design.md §2.3-2.4). `merge` is the merge door's own check
+ * (`landTreePreconditionFailure` in `OWNER_APPROVE` mode, for the CAS the client sends), so a drawn
+ * Merge is never refused by it.
+ */
+export function ownerActionsFor(
+  c: CandidateFacts,
+  policy: LandTreePolicy,
+  plan: LandTreePlan,
+  steps: readonly LandTreeStep[],
+): OwnerActions | null {
+  if (c.state !== 'AWAITING_OWNER') return null;
+  return {
+    merge: ownerMayMerge(c, policy, plan, steps),
+    decline: true,
+    clearInjection: isInjectionVerdict(c) && verificationOf(steps) === 'INCOMPLETE',
+  };
+}
+
+/**
+ * Whether a candidate may be put in front of the owner (R1, R3): the owner could merge it, or the gate
+ * flagged a prompt injection. Unlike `ownerActionsFor` it does not require `AWAITING_OWNER`, since it
+ * decides whether the candidate goes there; pass the verdict being recorded in `c.gateVerdict`.
+ */
+export function mayReachOwner(
+  c: CandidateFacts,
+  policy: LandTreePolicy,
+  plan: LandTreePlan,
+  steps: readonly LandTreeStep[],
+): boolean {
+  return ownerMayMerge(c, policy, plan, steps) || isInjectionVerdict(c);
 }
 
 interface UniqueConstraintInspection {

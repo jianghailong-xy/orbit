@@ -278,17 +278,22 @@ export function wikiChatToOpen(chats: readonly WikiChatRow[] | null | undefined)
 /**
  * Where the panel says the chat will run (contract `chat.workspace`, design §5.1):
  * - none: no workspace of the space runs its sessions in worktrees, so there is nothing to choose and no composer;
- * - choose: nothing remembered, or the remembered one no longer qualifies — no default is worked out in code;
- * - chosen: the owner's pick in this panel, else the remembered one, with whether its machine is offline.
+ * - choose: neither the account's default nor a remembered one qualifies;
+ * - chosen: the owner's pick in this panel, else the account's default workspace when it is one of the choices (owner
+ *   12-18: a new chat starts there), else the remembered one, with whether its machine is offline.
  */
 export type WikiChatRunsIn =
   | { kind: 'none' }
   | { kind: 'choose'; choices: WikiChatWorkspace[]; again: boolean }
   | { kind: 'chosen'; workspace: WikiChatWorkspace; remembered: boolean; choices: WikiChatWorkspace[] };
 
-export function wikiChatRunsIn(list: Pick<WikiChatList, 'workspace' | 'choices'>, picked: string | null): WikiChatRunsIn {
+export function wikiChatRunsIn(
+  list: Pick<WikiChatList, 'workspace' | 'choices'>,
+  picked: string | null,
+  defaultId: string | null = null,
+): WikiChatRunsIn {
   const choices = list.choices;
-  const pick = picked ? choices.find((choice) => choice.id === picked) : undefined;
+  const pick = choices.find((choice) => choice.id === picked) ?? choices.find((choice) => choice.id === defaultId);
   if (pick) return { kind: 'chosen', workspace: pick, remembered: pick.id === list.workspace?.id, choices };
   if (list.workspace?.eligible) {
     const { eligible: _eligible, ...workspace } = list.workspace;
@@ -744,7 +749,8 @@ export const sendChatTurn = (
   sessionId: string,
   content: string,
   context: Record<string, unknown> | undefined,
-  options: { intent?: SessionTurnIntent; attachmentIds?: string[]; kind?: 'message' | 'shell' } = {},
+  /** `intent: null`: the server places it (the chat's composer, as the session page's does). */
+  options: { intent?: SessionTurnIntent | null; attachmentIds?: string[]; kind?: 'message' | 'shell' } = {},
   clientTurnId: string = compatibleUuid(),
 ) =>
   api<{ turnId: string; seq: number; kind: string; placement: SessionTurnPlacement; targetTurnId?: string }>(
@@ -754,7 +760,7 @@ export const sendChatTurn = (
       body: {
         clientTurnId,
         content,
-        intent: options.intent ?? 'NEXT_TURN',
+        ...(options.intent === null ? {} : { intent: options.intent ?? 'NEXT_TURN' }),
         ...(options.attachmentIds?.length ? { attachmentIds: options.attachmentIds } : {}),
         ...(options.kind === 'shell' ? { kind: 'shell' } : {}),
         ...(context ?? {}),

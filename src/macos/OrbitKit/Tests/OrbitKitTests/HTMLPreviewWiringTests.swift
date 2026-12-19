@@ -50,8 +50,8 @@ final class HTMLPreviewWiringTests: XCTestCase {
         XCTAssertTrue(selectable.contains("openTextFilePreview"))
         XCTAssertTrue(selectable.contains("TextFilePreview(data: data, fileName: fileName)"))
 
-        let console = try source("src/macos/OrbitApp/Sources/OrbitApp/Views/Console/ConsoleView.swift")
-        XCTAssertTrue(console.contains(".environment(\\.openTextFilePreview"))
+        let host = try source("src/macos/OrbitApp/Sources/OrbitApp/Views/Console/TranscriptHost.swift")
+        XCTAssertTrue(host.contains(".environment(\\.openTextFilePreview"))
     }
 
     func testDrivePreviewsRenderHTMLWithScriptsDisabled() throws {

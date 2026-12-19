@@ -99,6 +99,44 @@ public struct TranscriptState: Equatable, Sendable, Codable {
     /// them is authoritative about: what `reconcileQueuedTurns` is told was known before its fetch.
     public var listedTurnIDs: Set<String> { Set((accepted + queued).compactMap(\.turnId)) }
 
+    /// Whether a retryable or sign-in failure arrived after the latest typed user message had already
+    /// finished its turn — a `turn_end` lies between them (web parity: `failureFollowsAnsweredMessage`
+    /// in `deliveredMessage.ts`). Then the failure belongs to a message this window never saw echoed
+    /// (for example a pre-inbox checkout inspection or startup refusal), and only the server's chooser
+    /// knows what a retry re-sends (`GET /sessions/:id/retry-message`).
+    public var failureFollowsAnsweredMessage: Bool {
+        var latestUserSeq: Int?
+        var hasTypedUser = false
+        var typedIndex = items.count - 1
+        while typedIndex >= 0 {
+            if case .user(let b) = items[typedIndex],
+               !b.text.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty {
+                hasTypedUser = true
+                if b.pending { return false }
+                latestUserSeq = b.opensTurn?.seq ?? b.seq
+                break
+            }
+            typedIndex -= 1
+        }
+        let floor = hasTypedUser ? (latestUserSeq ?? Int.max) : 0
+        guard floor < Int.max,
+              let firstEndAfterUser = turnEnds.first(where: { $0.seq > floor })?.seq,
+              typedIndex + 1 < items.count else {
+            return false
+        }
+        for idx in (typedIndex + 1)..<items.count {
+            switch items[idx] {
+            case .autoRetry(let n):
+                if n.seq > firstEndAfterUser { return true }
+            case .authError:
+                if idx > typedIndex + 1 || turnEnds.filter({ $0.seq > floor }).count >= 2 { return true }
+            default:
+                break
+            }
+        }
+        return false
+    }
+
     // Tolerant decode so snapshots written before `queued` (or the history-window cursor) existed
     // still rehydrate (the keys just default) instead of discarding the whole cached session; the
     // other fields keep their prior strictness. `encode(to:)` stays synthesized from these keys.
@@ -2207,6 +2245,15 @@ public struct TranscriptReducer: Sendable, Codable {
     /// error line: nothing is being asked of the reader, and the message will go out again on its
     /// own (web parity: `autoRetry`).
     private mutating func appendAutoRetry(_ message: String, variant: AutoRetryNotice.Variant, seq: Int, ts: String? = nil) {
+        // The same failure again, straight after the last one, is the same outage: one card, counted
+        // (web parity, docs/mocks/agy-network-issue-retry). It takes the newer seq and time and stays live.
+        if case .autoRetry(let prev)? = state.items.last, !prev.stale,
+           prev.message == message, prev.variant == variant {
+            state.items[state.items.count - 1] = .autoRetry(AutoRetryNotice(
+                id: prev.id, message: message, variant: variant, seq: seq, afterUserMsg: prev.afterUserMsg,
+                ts: ts.flatMap(RelativeTime.parse) ?? prev.ts, times: (prev.times ?? 1) + 1))
+            return
+        }
         markOutageOver()
         // A quota is usually spent on the message that just went out, which puts that bubble
         // directly above the card — quoting it there is the same sentence twice, and it is the

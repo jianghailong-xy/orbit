@@ -111,6 +111,9 @@ public enum TranslationCopy {
     /// which swaps the translation for the original).
     public static let hideOriginal = "Hide original"
     public static let showBoth = "Show both"
+    /// Its mirror with both languages on: hides one reply's translation, leaving the original alone
+    /// (docs/mocks/translation-original-only); "Show both" brings it back.
+    public static let hideTranslation = "Hide translation"
     public static let showTranslation = "Show translation"
     public static let original = "Original"
     public static let translating = "Translating…"
@@ -1063,15 +1066,20 @@ public enum SessionTranslation {
     /// The line under an agent reply: "Translated · Show original" ↔ "Original · Show translation";
     /// failed (2A), "Couldn't translate this reply · Retry"; still to come, the chip "Translates when
     /// the reply is done".
-    /// With both languages on, a translated reply's foot is "Translated · Hide original" ↔ "Translated ·
-    /// Show both" (`originalHidden`, docs/mocks/translation-hide-original).
+    /// With both languages on, a translated reply's foot is "Translated · Hide original · Hide
+    /// translation"; then "Translated · Show both" once its original is hidden (`originalHidden`,
+    /// docs/mocks/translation-hide-original), or "Original · Show both" once its translation is
+    /// (`flipped`, docs/mocks/translation-original-only).
     public static func replyFoot(_ translation: ReplyTranslation?, pending: Bool, flipped: Bool,
                                  bilingual: Bool = false, originalHidden: Bool = false) -> [FootPart] {
         if let translation, translation.failed {
             return [.text(TranslationCopy.replyFailed), .action(TranslationCopy.retry, .retryReply)]
         }
         if bilingual, translation?.text != nil {
-            return [.text(TranslationCopy.translated), hideOriginalAction(originalHidden)]
+            if flipped { return [.text(TranslationCopy.original), .action(TranslationCopy.showBoth, .flip)] }
+            if originalHidden { return [.text(TranslationCopy.translated), hideOriginalAction(true)] }
+            return [.text(TranslationCopy.translated), hideOriginalAction(false),
+                    .action(TranslationCopy.hideTranslation, .flip)]
         }
         if translation?.text != nil {
             return flipped

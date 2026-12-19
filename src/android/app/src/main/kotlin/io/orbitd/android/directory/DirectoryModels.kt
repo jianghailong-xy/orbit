@@ -43,10 +43,19 @@ data class DirectoryWorkspace(val id: String, val name: String, val runnerId: St
             !viable -> WorkspaceMachinesCopy.NO_AUTO_MACHINE
             else -> null
         }
+        // Only a warning is drawn in the row: one machine is said by its name, several by a long press listing them (web: a tooltip).
+        if (warning == null) return null
         return MachineBadge(WorkspaceMachinesCopy.machineCount(attached.size), warning)
     }
 }
 data class MachineBadge(val label: String, val warning: String?)
+
+/** A GitHub workspace's machines by name, in priority order: [runners]' names (Orbit Cloud by its label), else the machine's own runner's. */
+fun DirectoryWorkspace.machineNames(runners: List<DirectoryRunner>): List<String> = machines?.takeIf { source == "GITHUB" }.orEmpty().mapNotNull { m ->
+    runners.firstOrNull { ObjectId.same(it.id, m.runnerId) }
+        ?.let { if (io.orbitd.android.management.RunnerPage.isManaged(it.id, managed = it.managed)) io.orbitd.android.management.RunnerCopy.MANAGED_RUNNER_LABEL else it.name }
+        ?: m.runner?.let { it.displayName?.takeIf(String::isNotBlank) ?: it.name }
+}
 
 /** One machine attached to a workspace (`GET /workspaces` `machines[]`, server `machineView`): the runner it is, where its checkout is,
  * whether Auto may place sessions on it, and its clone. Every slot but the ids optional: the server sends nulls. */
@@ -125,6 +134,7 @@ data class DirectorySession(
     val runnerUnreachable: Boolean? = null,
     /** Tasks this session created that are still running or queued; null when none and from an older server. */
     val createdTasksActive: SessionCreatedTasksActive? = null,
+    val sandboxQueued: Boolean = false,
     /** What the newest running sub-agent is doing, as its launch call described it; null when none is or it said nothing. */
     val runningSubagentTitle: String? = null,
     /** What a parked session is still doing (`TURN`, `BACKGROUND_JOB`, `WAITING`), as the server decides it; null when none and
@@ -295,7 +305,19 @@ internal data class FolderRowSummary(
     val previewTitle: String? = null,
     val previewTimestamp: String? = null,
     val previewNeedsYou: Boolean = false,
+    /** How many of its sessions a full runner holds while nothing in it runs: the grey clock (OrbitKit `SessionFolderRow.waiting`). */
+    val heldByFullRunner: Int = 0,
+    /** A session in it has a queued turn, for any reason: the same clock while nothing in it runs (OrbitKit `SessionFolderRow.queued`). */
+    val queued: Boolean = false,
 )
+
+/** A turn waiting to be claimed (OrbitKit `SessionFolderGrouping.isQueued`, web `isSessionQueued`): phase PENDING but not a wake or an
+ *  armed retry; from an older server, the run state Queued. */
+internal fun DirectorySession.isQueuedTurn(): Boolean {
+    val phase = phase ?: return effectiveRunState == RunState.QUEUED
+    if (phase != "PENDING" || waitingOn == "WAKE") return false
+    return !(waitingOn == "PERSON" && retryAt != null && effectiveRunState != RunState.QUEUED)
+}
 
 /** Whether this session counts toward the menu badge, the drawer's workspace badge and a folder row's badge
  *  (OrbitKit `NeedsYouLogic.isCounted` + `SessionGrouping.bucket`, Android [NeedsYouLogic.needsYou]): one per waiting
@@ -323,11 +345,12 @@ internal fun DirectorySession.needsOwner() = pendingApprovals > 0 || (failedForL
 private fun DirectorySession.failedForList() = if (phase != null && released != null) displayRunState == RunState.FAILED else status == "FAILED"
 
 
-/** At work: the phase where the row carries one (RUNNING covers a background job or a SubAgent running between turns), otherwise the
- * legacy status; or a failure the server is retrying (web `sessionIsWorking`). */
+/** At work: the phase where the row carries one (RUNNING covers a background job or a SubAgent running between turns; IDLE with
+ * `sandboxQueued` covers a parked session whose sandboxes are all waiting for room), otherwise the legacy status; or a failure
+ * the server is retrying (web `sessionIsWorking`). */
 internal fun DirectorySession.isWorkingForList() = when (phase) {
     "RUNNING", "PENDING" -> true
-    "IDLE" -> false
+    "IDLE" -> sandboxQueued
     else -> status == "RUNNING" || status == "PENDING"
 } || (status == "FAILED" && retryAt != null)
 

@@ -196,7 +196,7 @@ test('owner_last_sent_at moves on the owner\'s own message and on nobody else\'s
   });
 
   await t.test('the owner\'s new session sets it; one an internal door opens does not', async () => {
-    const opened = await owners.create(user, { workspaceId, prompt: 'look at the flaky test' } as never) as { id: string };
+    const opened = await owners.create(user, { workspaceId, prompt: 'look at the flaky test' } as never, { headers: {} }) as { id: string };
     const row = await db.session.findUniqueOrThrow({ where: { id: opened.id }, select: { ownerLastSentAt: true, createdAt: true } });
     assert.ok(row.ownerLastSentAt, 'the owner\'s opening did not set it');
     assert.ok(Math.abs(row.ownerLastSentAt.getTime() - row.createdAt.getTime()) < 5_000, 'it is not the creation');

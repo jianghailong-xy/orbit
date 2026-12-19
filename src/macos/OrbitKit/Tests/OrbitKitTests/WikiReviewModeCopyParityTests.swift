@@ -966,8 +966,10 @@ final class WikiReviewModeCopyParityTests: XCTestCase {
         let page = try web(Self.page)
         assertOrder(page, ["<WikiActivityButton spaceSlug={space.slug}", "<WikiSettingsButton spaceSlug={space.slug} />"],
                     "the web head's actions")
-        // 1bbe0ee22c wraps every route in the page's own panel (docPanel); the route is the same.
-        assertSays(page, "if (route === 'settings') return docPanel(<WikiSettingsPage space={resolved} />);", in: Self.page)
+        // 80f19bc09b moved a wiki's settings into Settings → Wikis: the head's button opens that page.
+        let button = "src/web/src/components/WikiSettingsButton.tsx"
+        assertSays(try web(button), "onClick={() => navigate(wikiSettingsPath(spaceSlug))}", in: button)
+        assertSays(try web("src/web/src/App.tsx"), "<Route path=\"wikis/:space\" element={<SettingsWikiPage />} />", in: "src/web/src/App.tsx")
         let view = try native("Views/WikiView.swift")
         let home = try slice(view, from: "struct WikiHomePage: View {", to: "private struct WikiRowLabel: View {")
         let toolbar = try slice(home, from: ".toolbar {", to: ".task(id: query) {")
@@ -1051,13 +1053,18 @@ final class WikiReviewModeCopyParityTests: XCTestCase {
     /// a kind that can be amended) and Retire…, none filled, Retire… red and opening the dialog both ends share.
     func testAChallengeCardSaysWhatBrokeAndOffersTheThreeAnswers() throws {
         let review = try web(Self.review)
-        let actions = try slice(review, from: ") : challenge ? (", to: ") : (")
+        let actions = try slice(review, from: ") : challenge ? (", to: "{WIKI_CHALLENGE_WAITS}</span>")
         assertOrder(actions, ["action: 'reconfirm'", "{WIKI_RECONFIRM}", "{amendable && (", "setAmending(true)",
                               "{WIKI_AMEND_ANSWER}",
                               "className=\"card-action card-action--danger\" onClick={() => setRetiring(true)}",
                               "{WIKI_RETIRE_ANSWER}", "{WIKI_CHALLENGE_WAITS}"], "the web's challenge answers")
         XCTAssertFalse(actions.contains("card-action--primary"), "the web's challenge has a filled answer")
-        XCTAssertFalse(actions.contains("action: 'retire'"), "the web's Retire… decides straight from the card")
+        // A current research ruling of `retire` is the one answer the card sends in one press (web-only); the plain
+        // Retire… still asks first.
+        let researched = try slice(actions, from: "currentResearch?.verdict === 'retire'", to: ") : (")
+        XCTAssertTrue(researched.contains("action: 'retire'"), "the researched retire no longer decides from the card")
+        XCTAssertFalse(actions.replacingOccurrences(of: researched, with: "").contains("action: 'retire'"),
+                       "the web's Retire… decides straight from the card")
         assertSays(review, "const amendable = !kind || !(kind in KIND_SPECS) || KIND_SPECS[kind as WikiKind].amendable;",
                    in: Self.review)
         let after = try slice(review, from: "<span className=\"v wk-challenge-after\">", to: "</span>")

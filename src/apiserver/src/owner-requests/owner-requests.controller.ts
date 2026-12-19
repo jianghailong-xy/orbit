@@ -146,7 +146,8 @@ export class OwnerRequestsController {
   /**
    * The owner's Apply on a CHANGE card (docs/design/owner-request-change.md §4): writes the runner's Max Concurrent — the
    * requested value or the one the owner typed — and settles the card DONE with `{ applied, actualBefore }`, in one
-   * transaction. Answers with the card. Guarded as `PATCH /runners/:id` is: no access token changes a runner, so none
+   * transaction. Answers with the card, and with `notice` when a managed runner's ceiling lowered the value, as
+   * `PATCH /runners/:id` answers. Guarded as `PATCH /runners/:id` is: no access token changes a runner, so none
    * applies a change either, the asking agent's own included.
    */
   @Post(':id/apply')

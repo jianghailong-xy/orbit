@@ -1,7 +1,8 @@
 // Dragging a session row onto a folder row: a shortcut for Move…'s first group, filing a session in
-// a folder of its own workspace (docs/session-folders-move-design.md §7). Move… stays the complete
-// way to move; a drag never leaves the workspace. Pure, so the rules are tested without mounting
-// the console.
+// a folder of its own workspace (docs/session-folders-move-design.md §7). Dropped on another
+// workspace's row in the sidebar, it is Move… → Another Workspace with that workspace picked: the
+// same server check and the same confirmation, into No Folder there. Move… stays the complete way to
+// move. Pure, so the rules are tested without mounting the console.
 import { sessionMovable } from './sessionSwipe';
 import type { SessionListView } from './queries';
 
@@ -47,9 +48,63 @@ export function folderDropVerdict(
   return current === target.folderId ? 'here' : 'move';
 }
 
+/** How far the pointer must move from pointerdown before a click becomes a session drag (px). */
+export const SESSION_DRAG_THRESHOLD = 6;
+
+/** The drag under way, for drop targets outside the list (the sidebar's workspace rows). */
+let activeDrag: (DraggedSession & { with?: DraggedSession[] }) | null = null;
+export const setActiveSessionDrag = (drag: (DraggedSession & { with?: DraggedSession[] }) | null): void => {
+  activeDrag = drag;
+  if (!drag) setHoveredWorkspaceDrop(null);
+};
+export const activeSessionDrag = (): (DraggedSession & { with?: DraggedSession[] }) | null => activeDrag;
+
+/** Which sidebar workspace row is currently hovered as a valid drop target for the active session drag. */
+let hoveredWorkspaceId: string | null = null;
+const workspaceHoverListeners = new Set<(workspaceId: string | null) => void>();
+const workspaceDropHandlers = new Map<string, (session: DraggedSession) => void>();
+
+export const setHoveredWorkspaceDrop = (workspaceId: string | null): void => {
+  if (hoveredWorkspaceId === workspaceId) return;
+  hoveredWorkspaceId = workspaceId;
+  for (const listener of workspaceHoverListeners) listener(workspaceId);
+};
+
+export const hoveredWorkspaceDrop = (): string | null => hoveredWorkspaceId;
+
+export const subscribeWorkspaceDropHover = (listener: (workspaceId: string | null) => void): (() => void) => {
+  workspaceHoverListeners.add(listener);
+  return () => { workspaceHoverListeners.delete(listener); };
+};
+
+export const registerWorkspaceDropHandler = (
+  workspaceId: string,
+  handler: (session: DraggedSession) => void,
+): (() => void) => {
+  workspaceDropHandlers.set(workspaceId, handler);
+  return () => {
+    if (workspaceDropHandlers.get(workspaceId) === handler) workspaceDropHandlers.delete(workspaceId);
+  };
+};
+
+export const dispatchWorkspaceDrop = (workspaceId: string, session: DraggedSession): boolean => {
+  const handler = workspaceDropHandlers.get(workspaceId);
+  if (!handler) return false;
+  handler(session);
+  return true;
+};
+
+/** Whether a workspace's sidebar row takes the dragged session: one session (rows picked together
+ *  each need their own confirmation, so only Move… takes them), from another workspace. */
+export const workspaceDropTakes = (
+  dragged: (DraggedSession & { with?: DraggedSession[] }) | null,
+  workspaceId: string,
+): dragged is DraggedSession => !!dragged && !dragged.with && dragged.workspaceId !== workspaceId;
+
 /**
- * Whether a session row may be picked up. Only where the list offers somewhere to drop it — folder
- * rows on a workspace's list, or a folder's page, whose head means No Folder — and only a row Move…
+ * Whether a session row may be picked up. Only where there is somewhere to drop it — a workspace's
+ * list, whose sidebar holds the other workspaces and may hold folder rows, or a folder's page, whose
+ * head means No Folder — and only a row Move…
  * would file: not in Trash, and not a member that goes where its project's coordinator goes. A
  * project's row is its coordinator's session row, so it is asked about its coordinator, and the
  * members follow; a project with no coordinator is no session row and is never asked. Not on a

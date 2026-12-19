@@ -1,18 +1,24 @@
-import type { ManagedRunnerManagementState, ManagedSandboxState } from '@prisma/client';
+import type { ManagedRunnerManagementState, ManagedSandboxState, ManagedVolumePoolState } from '@prisma/client';
 
-import type { Pod } from './kube-client';
+import type { PersistentVolume, PersistentVolumeClaim, Pod } from './kube-client';
 import type { ManagedRunnerSandboxProfile } from './managed-runner-profile';
 import {
   DRIVE_CSI_DRIVER,
   DRIVE_MOUNT,
   GENERATION_ANNOTATION,
+  INIT_VOLUME_CAPABILITIES,
   LEGACY_DRIVE_MOUNTS,
   OWNER_ANNOTATION,
   PVC_UID_ANNOTATION,
   RUNNER_ANNOTATION,
+  TMP_SUBPATH,
   managedPodName,
   managedSecretName,
+  reservedClaimRef,
   runnerIdOfManagedPvc,
+  volumePoolClaimName,
+  volumePoolIdOfClaim,
+  volumePoolInitPodName,
 } from './managed-runner-resources';
 import {
   buildSandboxCanaryPod, buildAndroidCanaryPod, buildAndroidSandboxRunPod,
@@ -65,6 +71,13 @@ import { windowsProfiles } from './windows-sandbox-profile';
  *     its own path). Outside this namespace the cluster-wide policy `orbit-drive-driver` refuses the
  *     driver (deploy/managed-runner/drive-csi/admission-policy.yaml), and the plugin checks the
  *     namespace too.
+ *
+ * A pool volume's claim (`mr-pool-<uuid>`, docs/managed-runner-volume-pool.md) is managed too, before any user has
+ * it: only the manager may create a Pod that uses it, only under the name `mr-pool-init-<uuid>` of the same row, only
+ * while that row is being prepared and not yet initialized, and only as the init Pod (`decideVolumePoolPod`): the
+ * runner image's `init-volume` alone, on that claim alone, with no token, Secret, environment or runner label. No Pod
+ * uses a pool claim beside a runner's claim. The pool's two other writes, a claim delete and a PV's claimRef, are
+ * reviewed by the guard's second configuration (`decideVolumePoolClaimDelete`, `decideVolumePoolPvUpdate`).
  *
  * Concurrent creates under the fixed name are left to the API server, which stores one object per
  * name; a create under any other name, or by anyone else, or for a generation that is not reserved,
@@ -160,6 +173,15 @@ export function claimNamesOf(pod: Pod | null | undefined): string[] {
 export function managedLookingClaims(request: PodAdmissionRequest): string[] {
   const names = new Set([...claimNamesOf(request.object), ...claimNamesOf(request.oldObject)]);
   return [...names].filter((name) => runnerIdOfManagedPvc(name) !== null);
+}
+
+/** The pool rows (by id) the claims of a request name: a pool volume's own claims, `mr-pool-<uuid>`. */
+export function volumePoolIdsOf(request: PodAdmissionRequest): string[] {
+  const names = new Set([...claimNamesOf(request.object), ...claimNamesOf(request.oldObject)]);
+  return [...names].flatMap((name) => {
+    const id = volumePoolIdOfClaim(name);
+    return id ? [id] : [];
+  });
 }
 
 const ORBIT_ANNOTATIONS = [OWNER_ANNOTATION, RUNNER_ANNOTATION, GENERATION_ANNOTATION, PVC_UID_ANNOTATION];
@@ -261,6 +283,7 @@ export function decidePodAdmission(
   request: PodAdmissionRequest,
   mappings: ReadonlyMap<string, PodAdmissionMapping | null>,
   policy: PodAdmissionPolicy,
+  pool: ReadonlyMap<string, VolumePoolAdmissionRow | null> = new Map(),
 ): PodAdmissionDecision {
   if (request.resource?.resource !== undefined && request.resource.resource !== 'pods') {
     return deny('UNEXPECTED_RESOURCE', `this guard reviews Pods, not ${request.resource.resource}`);
@@ -269,6 +292,12 @@ export function decidePodAdmission(
   if (request.namespace !== policy.namespace) return { allowed: true, reason: 'NOT_MANAGED' };
   const claims = [...new Set([...claimNamesOf(request.object), ...claimNamesOf(request.oldObject)])];
   const managed = claims.filter((name) => runnerIdOfManagedPvc(name) !== null || mappings.get(name));
+  const pooled = claims.filter((name) => volumePoolIdOfClaim(name) !== null);
+  if (pooled.length > 0) {
+    if (managed.length + pooled.length > 1) return deny('MULTIPLE_MANAGED_CLAIMS', 'a Pod may use at most one managed runner volume');
+    const id = volumePoolIdOfClaim(pooled[0])!;
+    return decideVolumePoolPod(request, id, pool.get(id) ?? null, policy);
+  }
   if (managed.length === 0) {
     const label = runnerLabelOf(request.object);
     if (label !== undefined && (request.operation === 'CREATE' || label !== runnerLabelOf(request.oldObject))) {
@@ -343,6 +372,166 @@ export function admissionReviewResponse(uid: string, decision: PodAdmissionDecis
         status: { code: 403, reason: 'Forbidden', message: `${MANAGED_ADMISSION_DENIAL_MARKER}: ${decision.code}: ${decision.message}` },
       },
   };
+}
+
+// ---- the pool of blank volumes (docs/managed-runner-volume-pool.md) ---------------------------------------------
+
+/** What the pool decisions read of the `managed_volume_pool` row a name or a PV points at, from the database. */
+export interface VolumePoolAdmissionRow {
+  id: string;
+  state: ManagedVolumePoolState;
+  claimUid: string | null;
+  pvName: string | null;
+  pvUid: string | null;
+  initializedAt: Date | null;
+  runnerId: string | null;
+}
+
+/** The parts of an AdmissionReview v1 request for a claim delete or a PV update that the pool decisions read. */
+export interface VolumeAdmissionRequest {
+  uid: string;
+  resource?: { group?: string; version?: string; resource?: string };
+  subResource?: string;
+  operation: string;
+  namespace?: string;
+  name?: string;
+  userInfo?: { username?: string };
+  object?: PersistentVolumeClaim | PersistentVolume | null;
+  oldObject?: PersistentVolumeClaim | PersistentVolume | null;
+  dryRun?: boolean;
+}
+
+/**
+ * Why `pod` is not a pool volume's init Pod (`buildVolumePoolInitPod`), or null when it is: what makes it safe is read
+ * here, field by field, rather than compared whole, so the API server's own defaults (its DNS policy, its scheduler,
+ * its quantities' canonical spelling) never make the manager's own Pod a stranger.
+ */
+function volumePoolPodProblem(pod: Pod, poolId: string, policy: PodAdmissionPolicy): string | null {
+  const spec = pod.spec as Record<string, unknown>;
+  if (spec.hostNetwork === true || spec.hostPID === true || spec.hostIPC === true || spec.hostUsers === true) return 'it uses a host namespace';
+  if (spec.automountServiceAccountToken !== false) return 'it mounts a service account token';
+  if (containersOf(pod, 'ephemeralContainers').length > 0) return 'it has ephemeral containers';
+  if (containersOf(pod, 'initContainers').length > 0) return 'it has init containers';
+  const containers = containersOf(pod, 'containers');
+  if (containers.length !== 1) return 'it does not have exactly one container';
+  const [container] = containers;
+  const pinned = [policy.image, policy.previousImage].filter((pin): pin is string => !!pin);
+  if (typeof container.image !== 'string' || !pinned.includes(container.image)) return 'its container does not run the pinned runner image';
+  if (container.command !== undefined || JSON.stringify(container.args) !== JSON.stringify(['init-volume'])) return 'its container does not run init-volume alone';
+  if (container.env !== undefined || container.envFrom !== undefined) return 'its container has an environment';
+  const security = (container.securityContext ?? {}) as Record<string, any>;
+  if (security.privileged === true) return 'its container is privileged';
+  if (security.allowPrivilegeEscalation !== false) return 'its container may escalate privileges';
+  const added: unknown[] = Array.isArray(security.capabilities?.add) ? security.capabilities.add : [];
+  if (added.some((capability) => !INIT_VOLUME_CAPABILITIES.includes(String(capability)))) return 'its container adds a capability init-volume does not need';
+  const volumes = volumesOf(pod);
+  const claim = volumePoolClaimName(poolId);
+  if (volumes.length !== 1 || Object.keys(volumes[0]).some((key) => key !== 'name' && key !== 'persistentVolumeClaim')
+      || volumes[0].persistentVolumeClaim?.claimName !== claim || Object.keys(volumes[0].persistentVolumeClaim).some((key) => key !== 'claimName')) {
+    return `its volumes are not ${claim} alone`;
+  }
+  const mounts = Array.isArray(container.volumeMounts) ? (container.volumeMounts as Array<Record<string, unknown>>) : [];
+  const allowedMounts = new Set(['/home/orbit', `/tmp|${TMP_SUBPATH}`]);
+  if (mounts.some((mount) => mount.name !== volumes[0].name || !allowedMounts.has(mount.subPath === undefined ? String(mount.mountPath) : `${String(mount.mountPath)}|${String(mount.subPath)}`)
+      || Object.keys(mount).some((key) => !['name', 'mountPath', 'subPath'].includes(key)))) {
+    return 'its container mounts the claim somewhere a runner\'s init does not';
+  }
+  if (runnerLabelOf(pod) !== undefined) return `it carries the ${RUNNER_ANNOTATION} label`;
+  if (ORBIT_ANNOTATIONS.some((key) => pod.metadata?.annotations?.[key] !== undefined)) return 'it carries a runner\'s identity annotations';
+  return null;
+}
+
+/**
+ * A Pod that uses a pool volume's claim. Only the manager creates one, only `mr-pool-init-<id>` of the claim's own row,
+ * only while that row is PREPARING with its claim recorded and its volume not yet initialized, and only as the init
+ * Pod. An update may change none of its identity, volumes or images.
+ */
+function decideVolumePoolPod(request: PodAdmissionRequest, poolId: string, row: VolumePoolAdmissionRow | null, policy: PodAdmissionPolicy): PodAdmissionDecision {
+  if (request.operation === 'UPDATE') {
+    const before = request.oldObject;
+    const after = request.object;
+    if (!before || !after) return deny('MALFORMED_REQUEST', 'an update needs the Pod before and after');
+    if (request.subResource === 'ephemeralcontainers' && containersOf(after, 'ephemeralContainers').length > 0) {
+      return deny('EPHEMERAL_CONTAINER', 'no container may be added to a pool volume\'s init Pod');
+    }
+    const changed = identityChanged(before, after);
+    return changed ? deny('IMMUTABLE_IDENTITY', `an update may not change ${changed}`) : { allowed: true, reason: 'UNCHANGED' };
+  }
+  if (request.operation !== 'CREATE' || request.subResource) {
+    return deny('UNEXPECTED_OPERATION', `${request.operation}${request.subResource ? ` ${request.subResource}` : ''} on a Pod using a pool volume`);
+  }
+  const pod = request.object;
+  if (!pod?.metadata) return deny('MALFORMED_REQUEST', 'a create needs the Pod');
+  if (request.userInfo?.username !== policy.managerUsername) {
+    return deny('NOT_THE_MANAGER', 'only the managed runner manager may create a Pod that uses a pool volume');
+  }
+  const name = pod.metadata.name ?? request.name;
+  if (name !== volumePoolInitPodName(poolId)) return deny('NOT_THE_FIXED_NAME', `the one Pod of this pool volume is ${volumePoolInitPodName(poolId)}`);
+  if (!row || row.id !== poolId) return deny('NO_SUCH_POOL_VOLUME', `no pool volume ${poolId} is being prepared`);
+  if (row.state !== 'PREPARING' || row.claimUid === null || row.initializedAt !== null) {
+    return deny('NOT_RESERVED', `pool volume ${poolId} is ${row.state}${row.initializedAt ? ', initialized' : ''}: its init Pod is created only while it is prepared`);
+  }
+  const problem = volumePoolPodProblem(pod, poolId, policy);
+  return problem ? deny('NOT_THE_TEMPLATE', `the Pod is not a pool volume's init Pod: ${problem}`) : { allowed: true, reason: 'AUTHORIZED' };
+}
+
+/**
+ * The manager's delete of a claim in the runners' namespace (the second configuration sends only the manager's, by its
+ * `matchConditions`). It never deletes a runner's data volume; it deletes a pool volume's own claim only once that
+ * volume is initialized and its init Pod done with it (the PV, retained, is what the pool keeps), or once the row has
+ * FAILED, and only the claim the row recorded.
+ */
+export function decideVolumePoolClaimDelete(request: VolumeAdmissionRequest, row: VolumePoolAdmissionRow | null, policy: PodAdmissionPolicy): PodAdmissionDecision {
+  if (request.userInfo?.username !== policy.managerUsername || request.namespace !== policy.namespace) return { allowed: true, reason: 'NOT_MANAGED' };
+  if (request.operation !== 'DELETE') return deny('UNEXPECTED_OPERATION', `the manager may not ${request.operation} a claim here`);
+  const name = request.name ?? '';
+  if (runnerIdOfManagedPvc(name) !== null) return deny('DATA_VOLUME', 'the manager never deletes a runner\'s data volume claim');
+  const poolId = volumePoolIdOfClaim(name);
+  if (!poolId) return deny('NOT_A_POOL_CLAIM', `the manager deletes only a pool volume's own claim, not ${JSON.stringify(name)}`);
+  if (!row || row.id !== poolId) return deny('NO_SUCH_POOL_VOLUME', `no pool volume ${poolId} holds this claim`);
+  const uid = request.oldObject?.metadata?.uid;
+  const released = row.state === 'PREPARING' && row.initializedAt !== null && row.claimUid !== null && uid === row.claimUid;
+  const abandoned = row.state === 'FAILED' && (row.claimUid === null || uid === row.claimUid);
+  return released || abandoned
+    ? { allowed: true, reason: 'AUTHORIZED' }
+    : deny('NOT_RELEASABLE', `pool volume ${poolId} is ${row.state}${row.initializedAt ? '' : ' and not initialized'}: the pool does not let go of this claim now`);
+}
+
+const sameShape = (a: unknown, b: unknown) => JSON.stringify(a ?? null) === JSON.stringify(b ?? null);
+
+/**
+ * The manager's update of a PV (the second configuration sends only the manager's). The one it may make: reserving a
+ * CLAIMED pool volume's PV for the mapping that claimed it — the claimRef moved from the pool's own deleted claim to
+ * `mr-data-<runner uuid>` of the row's runner in the runners' namespace, with no UID, and nothing else of the PV
+ * changed. Any other PV, any other claim name, a claimRef already bound to a claim's UID, any other change: refused.
+ * Without this, the cluster-scoped patch the pool needs could move any tenant's volume to another's claim.
+ */
+export function decideVolumePoolPvUpdate(request: VolumeAdmissionRequest, row: VolumePoolAdmissionRow | null, policy: PodAdmissionPolicy): PodAdmissionDecision {
+  if (request.userInfo?.username !== policy.managerUsername) return { allowed: true, reason: 'NOT_MANAGED' };
+  if (request.operation !== 'UPDATE' || request.subResource) {
+    return deny('UNEXPECTED_OPERATION', `the manager may not ${request.operation}${request.subResource ? ` ${request.subResource}` : ''} a PV`);
+  }
+  const before = request.oldObject as PersistentVolume | null | undefined;
+  const after = request.object as PersistentVolume | null | undefined;
+  if (!before?.metadata || !after?.metadata || !before.spec || !after.spec) return deny('MALFORMED_REQUEST', 'an update needs the PV before and after');
+  if (!row || row.pvUid !== before.metadata.uid || row.pvName !== before.metadata.name) {
+    return deny('NOT_A_POOL_VOLUME', `the manager changes only a claimed pool volume's PV, not ${before.metadata.name}`);
+  }
+  if (row.state !== 'CLAIMED' || !row.runnerId) return deny('NOT_CLAIMED', `pool volume ${row.id} is ${row.state}: its PV is reserved only once claimed`);
+  const { claimRef: beforeRef, ...beforeRest } = before.spec;
+  const { claimRef: afterRef, ...afterRest } = after.spec;
+  const meta = (pv: PersistentVolume) => [pv.metadata.name, pv.metadata.uid, pv.metadata.labels, pv.metadata.annotations, pv.metadata.finalizers, pv.metadata.ownerReferences];
+  if (!sameShape(beforeRest, afterRest) || !sameShape(meta(before), meta(after))) return deny('IMMUTABLE_IDENTITY', 'an update may change only the PV\'s claimRef');
+  const reserved = reservedClaimRef(row.runnerId, policy.namespace);
+  if (sameShape(beforeRef, afterRef)) return { allowed: true, reason: 'UNCHANGED' };
+  if (beforeRef?.name !== volumePoolClaimName(row.id) || beforeRef?.namespace !== policy.namespace || !row.claimUid || beforeRef?.uid !== row.claimUid) {
+    return deny('NOT_THE_POOL_CLAIM', `the PV is not held by pool volume ${row.id}'s own claim`);
+  }
+  if (!afterRef || Object.keys(afterRef).length !== Object.keys(reserved).length
+      || Object.entries(reserved).some(([key, value]) => (afterRef as Record<string, unknown>)[key] !== value)) {
+    return deny('NOT_THE_RESERVED_CLAIM', `a claimed pool volume's PV is reserved only for ${reserved.namespace}/${reserved.name}, with no UID`);
+  }
+  return { allowed: true, reason: 'AUTHORIZED' };
 }
 
 // ---- Orbit Cloud sandboxes (docs/sandbox-design.md §4.1) ------------------------------------------------------

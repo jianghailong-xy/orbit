@@ -38,6 +38,7 @@ import {
   releaseCapacity,
   reserveCapacity,
   shortDimensions,
+  storageText,
   syncCapacityPool,
   type CapacityPool,
   type ComputeAmounts,
@@ -48,11 +49,12 @@ import { ownerAccountDisabled } from './managed-runner-eligibility';
 import { stopProofFor, wasOutOfMemoryStop, type ManagedRunnerPredecessor, type ManagedRunnerStopProof } from './managed-runner-fencing';
 import type { ManagedRunnerProfile } from './managed-runner-profile';
 import { MANAGED_RUNNER_UNSCHEDULABLE, ownSize, pendingResize, sizeText, unschedulableMessage, type ManagedRunnerSizeAmounts } from './managed-runner-size';
-import { freshInstanceReport, workloadIdle, type StoredManagedWorkload } from './managed-runner-sleep';
+import { freshInstanceReport, noUserWork, workloadIdle, type StoredManagedWorkload } from './managed-runner-sleep';
 import { acceptsBetaUpdates, heldBetaVersion, runsNewerBeta } from './managed-runner-beta';
 import { ownerUpdateDrain, ownerUpdatePending } from './managed-runner-status';
 import { SANDBOX_UNSCHEDULABLE_AFTER_MS } from './sandbox-queue';
 import { readVolumeMeasurement, type VolumeMeasurement } from './managed-runner-storage';
+import type { ManagedVolumePool, VolumePoolRow } from './managed-volume-pool';
 import { managedKeySupply, managedRuntimeSupply, managedTrialSupply, type ManagedSupplyRunner } from './managed-runner-supply';
 import {
   MANAGED_RUNNER_VOLUME_SWITCHED_ACTIVITY,
@@ -239,6 +241,12 @@ export interface ManagedRunnerManagerOptions {
    * gate, as on Docker and in a manager built by hand.
    */
   imageAgreement?: () => Promise<RunnerImageAgreement>;
+  /**
+   * The environment's pool of blank data volumes (Tier 5A, managed-volume-pool.ts), present when its profile keeps one
+   * (Kubernetes only): a new mapping's claim is bound to one of its volumes when one is READY, and on demand when none
+   * is. The worker's passes keep it filled (`replenishVolumePool`). Absent: every volume on demand, as before it.
+   */
+  volumePool?: ManagedVolumePool;
 }
 
 /** What `imageAgreement` answers: whether the live processes agree, and those that pin another image. */
@@ -442,8 +450,28 @@ export type TransientWaitKind =
   | 'AWAITING_RUNNING'
   | 'AWAITING_HEARTBEAT';
 
-/** What a step decided: stop the pass with an outcome, or go on from the row it committed. */
-type Step = { done: ReconcileOutcome; transientWait?: TransientWaitKind } | { next: ManagedRunner };
+/**
+ * A cheap read of whether the condition a transient wait waits on has cleared (`volumeReady` for a volume wait), which
+ * the worker repeats between passes so the mapping is driven on as soon as it holds rather than at the next poll.
+ */
+export type TransientWaitClearance = () => Promise<boolean>;
+
+/**
+ * What a step decided: stop the pass with an outcome, or go on from the row it committed. `verified`, given with the
+ * row that just entered STARTING, is the volume and storage the same step read and checked a moment ago: the next
+ * step of the same pass starts the instance on them rather than reading them again (`starting`).
+ */
+type Step = { done: ReconcileOutcome; transientWait?: TransientWaitKind; cleared?: TransientWaitClearance } | { next: ManagedRunner; verified?: VerifiedVolume };
+
+/**
+ * Every promise settled, then the first rejection in the order given thrown, or the values: reads and writes sent side
+ * by side, of which none is left running, and none of whose failures goes unhandled, once the caller decides.
+ */
+async function settledInOrder<T extends readonly unknown[] | []>(work: T): Promise<{ -readonly [K in keyof T]: Awaited<T[K]> }> {
+  const settled = await Promise.allSettled(work);
+  for (const result of settled) if (result.status === 'rejected') throw result.reason;
+  return settled.map((result) => (result as PromiseFulfilledResult<unknown>).value) as unknown as { -readonly [K in keyof T]: Awaited<T[K]> };
+}
 
 /** The states a RUNNING desire drives towards READY (and READY itself, watched). */
 const ACTIVE_STATES = ['REQUESTED', 'PROVISIONING', 'STARTING', 'READY', 'FENCING'] as const;
@@ -463,6 +491,8 @@ const OBSERVING_STATES: ReadonlySet<ManagedRunner['managementState']> = new Set(
 const MAX_STEPS_PER_PASS = 12;
 /** Sleeping mappings the demand sweep wakes per pass. */
 const SWEEP_BATCH = 50;
+/** How often `releaseAbandonedStopReports` reads the instances of the mappings no pass drives. */
+const ABANDONED_SWEEP_INTERVAL_MS = 60_000;
 
 /** The drain was called off: why, for the log. */
 type DrainAbort = 'DEMAND' | 'WORK' | 'RUNNER_BUSY' | 'TELEMETRY_MISSING' | 'NOT_ACKNOWLEDGED';
@@ -477,19 +507,25 @@ export class ManagedRunnerManager {
   private readonly log: Pick<Logger, 'warn' | 'error'>;
   private readonly linkOnly: () => boolean | Promise<boolean>;
   private readonly imageAgreement?: () => Promise<RunnerImageAgreement>;
+  /** The blank data volumes a new mapping's claim may be bound to (`ManagedRunnerManagerOptions.volumePool`). */
+  private readonly volumePool?: ManagedVolumePool;
   /** Since when this process's reads, at any gate, have found the processes disagreeing, and when `noteSkew` last logged it. */
   private skewSince: Date | null = null;
   private skewErrorAt: Date | null = null;
   /** This environment's capacity pool, created or brought to the backend's totals once per process. */
   private pool?: Promise<string>;
+  /** When `releaseAbandonedStopReports` last read them. */
+  private abandonedSweptAt?: number;
   /** Which mappings are this manager's: its backend's, and with `ownLocationOnly` its location's only. */
   readonly scope: { backend: string; clusterKey?: string; namespace?: string };
   /**
    * Called when `reconcile` ends in WAITING on a transient provisioning/starting condition
    * (unbound PVC, unreadable backing PV, removing instance/credential, or STARTING awaiting Pod
-   * Running/first heartbeat). Wired by ManagedRunnerWorker for bounded fast re-kick.
+   * Running/first heartbeat). Wired by ManagedRunnerWorker for bounded fast re-kick. `cleared`, given for a volume
+   * wait on a backend that can answer it cheaply, says when the wait is over: the worker probes it and drives the
+   * mapping at once when it holds (the PVC-Bound re-kick).
    */
-  onTransientWait?: (mappingId: string, kind: TransientWaitKind) => void;
+  onTransientWait?: (mappingId: string, kind: TransientWaitKind, cleared?: TransientWaitClearance) => void;
 
   /** On `backend`, with the profile's lifecycle budgets. */
   constructor(prisma: PrismaService, backend: ManagedRunnerBackend, profile: Pick<ManagedRunnerProfile, 'lifecycle'>, options?: ManagedRunnerManagerOptions);
@@ -508,6 +544,7 @@ export class ManagedRunnerManager {
     this.log = options.log ?? new Logger('ManagedRunnerManager');
     this.linkOnly = options.linkOnly ?? (() => true);
     this.imageAgreement = options.imageAgreement;
+    this.volumePool = options.volumePool;
     this.scope = options.ownLocationOnly
       ? { backend: this.backend.name, clusterKey: this.backend.location.clusterKey, namespace: this.backend.location.namespace }
       : { backend: this.backend.name };
@@ -624,6 +661,79 @@ export class ManagedRunnerManager {
     return runners.length;
   }
 
+  /**
+   * The backstop for a deleted instance that nothing else would ever release (docs/managed-runner-kubernetes-operations.md,
+   * "The stop-report finalizer"). A mapping a pass leaves alone — FAILED and not to be retried, or not wanted running
+   * (`notDriven`: IDLE or FAILED) — is never driven, so its recorded instance, once deleted, stays held by the
+   * stop-report finalizer however long ago its container ended: a runner that failed on 2026-12-14 kept its Pod
+   * terminating for nine hours after a node reboot and a deletion. Each such mapping with an instance recorded is read,
+   * under its lease, and its instance released when the backend says it is abandoned (`stopReportAbandoned`: deleted,
+   * its containers unable to report, past the grace). What is released is recorded first, never invented:
+   *
+   *   - its host's full report of the stop (`stopConfirmed`) is recorded as the stop proof, as the ordinary pass
+   *     records it (`observedStopRecord`), and the runner row marked offline;
+   *   - without one, the mapping fences (PREDECESSOR_STOP_UNPROVEN) with the missing report named in its detail: the
+   *     next generation waits for an operator's fencing receipt, as for any instance gone without a proof.
+   *
+   * Then the instance is removed by UID and its finalizer taken off (`removeInstance`). An instance whose runner is
+   * still alive is never released here; nor is one of a mapping a pass drives, which records its stop itself. It
+   * reads at most once every ABANDONED_SWEEP_INTERVAL_MS, by name (the manager may get Pods, not list them), and
+   * answers how many it released.
+   */
+  async releaseAbandonedStopReports(): Promise<number> {
+    if (!this.backend.stopReportAbandoned) return 0;
+    const at = this.now().getTime();
+    if (this.abandonedSweptAt !== undefined && at - this.abandonedSweptAt < ABANDONED_SWEEP_INTERVAL_MS) return 0;
+    this.abandonedSweptAt = at;
+    const parked = await this.prisma.managedRunner.findMany({
+      where: { ...this.scope, podUid: { not: null }, managementState: { notIn: ['DRAINING', 'SLEEPING'] } },
+      orderBy: { updatedAt: 'asc' },
+      take: SWEEP_BATCH,
+      select: { id: true },
+    });
+    let released = 0;
+    for (const { id } of parked) {
+      const leased = await this.acquireLease(id);
+      if (!leased) continue;
+      try {
+        if (await this.releaseAbandoned(leased)) released += 1;
+      } catch (error) {
+        if (!(error instanceof Superseded)) this.log.warn(`managed runner ${id}: abandoned stop report not released: ${(error as Error).message}`);
+      } finally {
+        await this.releaseLease(id).catch((error: Error) =>
+          this.log.warn(`managed runner ${id}: lease not released (it expires on its own): ${error.message}`),
+        );
+      }
+    }
+    return released;
+  }
+
+  private async releaseAbandoned(mapping: ManagedRunner): Promise<boolean> {
+    if (!mapping.podUid || (await this.drivenWhileDisabled(mapping))) return false;
+    const waiting = await this.notDriven(mapping);
+    if (waiting !== 'IDLE' && waiting !== 'FAILED') return false;
+    const instance = await this.backend.readInstance(mapping);
+    if (!instance || instance.uid !== mapping.podUid) return false;
+    const now = this.now();
+    if (!this.backend.stopReportAbandoned!(instance, now)) return false;
+    const predecessor = this.predecessorOf(mapping);
+    const held = `${this.backend.terms.instance} ${instance.uid} of generation ${mapping.generation}, deleted and ${instance.phase ?? 'ended'}`;
+    if (!stopProofFor(mapping.fencingReceipt, predecessor)) {
+      if (instance.stopConfirmed) {
+        this.log.warn(`managed runner ${mapping.id}: ${held} in ${mapping.managementState}, which no pass drives; recording ${this.backend.terms.stopReport} and releasing it`);
+        const { recorded, interruptSessions } = this.observedStopRecord(mapping, instance);
+        mapping = await this.commit(mapping, recorded, { runnerOffline: true, interruptSessions });
+      } else {
+        const detail = `${held}, ended without ${this.backend.terms.stopReport} of every container: STOP_REPORT_MISSING; released after its grace`;
+        this.log.warn(`managed runner ${mapping.id}: ${detail}`);
+        await this.fence(mapping, 'PREDECESSOR_STOP_UNPROVEN', detail);
+      }
+    }
+    // Released by UID: a successor under the same name is never removed.
+    await this.backend.removeInstance(mapping);
+    return true;
+  }
+
   /** One pass over one mapping, under this replica's lease. A mapping not in this manager's scope (another backend's, or another host's) is not driven, nor leased. */
   async reconcile(mappingId: string): Promise<ReconcileOutcome> {
     const leased = await this.acquireLease(mappingId);
@@ -634,15 +744,17 @@ export class ManagedRunnerManager {
     }
     try {
       let mapping = leased;
+      let verified: VerifiedVolume | undefined;
       for (let steps = 0; steps < MAX_STEPS_PER_PASS; steps += 1) {
-        const step = await this.step(mapping);
+        const step = await this.step(mapping, verified);
         if ('done' in step) {
           if (step.done === 'WAITING' && step.transientWait) {
-            this.onTransientWait?.(mappingId, step.transientWait);
+            this.onTransientWait?.(mappingId, step.transientWait, step.cleared);
           }
           return step.done;
         }
         mapping = step.next;
+        verified = step.verified;
       }
       return 'WAITING';
     } finally {
@@ -652,50 +764,60 @@ export class ManagedRunnerManager {
     }
   }
 
-  private async step(mapping: ManagedRunner): Promise<Step> {
+  private async step(mapping: ManagedRunner, verified?: VerifiedVolume): Promise<Step> {
     // A disabled owner's mapping goes to sleep whatever it wants and whenever it was to be retried.
     // FAILED, deletion and the states nothing drives are left to the rules below.
-    const disabled = mapping.desiredState !== 'DELETED' && DRIVEN_WHILE_DISABLED.has(mapping.managementState)
-      && (await ownerAccountDisabled(this.prisma, mapping.ownerId));
+    const disabled = await this.drivenWhileDisabled(mapping);
     if (!disabled) {
-      switch (mapping.managementState) {
-        // Whatever is desired: a drain finishes or is called off; a sleeping mapping wakes or stays.
-        case 'DRAINING':
-        case 'SLEEPING':
-          break;
-        // READY is watched under either desire: SLEEPING there is an owner's request to sleep.
-        case 'READY':
-          if (mapping.desiredState === 'DELETED') return { done: 'IDLE' };
-          break;
-        case 'WAITING_CAPACITY':
-          if (mapping.desiredState !== 'RUNNING') return { done: 'IDLE' };
-          if (!this.capacityDue(mapping, await this.capacityPool())) return { done: 'WAITING_CAPACITY' };
-          break;
-        // A failure waits for a retry, or for its slow retry (`crashRetried`); only a missing volume is looked for
-        // again meanwhile. A runner a previous version failed for want of a login waits for one now: it is taken up
-        // again as a retry would (`loginWaitResumed`).
-        case 'FAILED': {
-          const code = (mapping.lastError as { code?: unknown } | null)?.code;
-          if ((code === MODEL_UNAVAILABLE || code === 'STARTUP_TIMEOUT') && mapping.desiredState === 'RUNNING') break;
-          if (this.slowRetryDue(mapping)) break;
-          if (code !== 'PVC_MISSING') return { done: mapping.desiredState === 'RUNNING' ? 'FAILED' : 'IDLE' };
-          break;
-        }
-        default:
-          if (mapping.desiredState !== 'RUNNING') return { done: 'IDLE' };
-          if (!(ACTIVE_STATES as readonly string[]).includes(mapping.managementState)) return { done: 'IDLE' };
-          if (mapping.nextAttemptAt && mapping.nextAttemptAt > this.now()) return { done: 'BACKOFF' };
-      }
+      const waiting = await this.notDriven(mapping);
+      if (waiting) return { done: waiting };
     }
     try {
-      return await this.drive(mapping, disabled);
+      return await this.drive(mapping, disabled, verified);
     } catch (error) {
       if (error instanceof Superseded) return { done: 'SUPERSEDED' };
       throw error;
     }
   }
 
-  private async drive(mapping: ManagedRunner, ownerDisabled = false): Promise<Step> {
+  /** Whether `mapping` is driven this pass as a disabled owner's: put to sleep, whatever it wants (`whileDisabled`). */
+  private async drivenWhileDisabled(mapping: ManagedRunner): Promise<boolean> {
+    return mapping.desiredState !== 'DELETED' && DRIVEN_WHILE_DISABLED.has(mapping.managementState)
+      && (await ownerAccountDisabled(this.prisma, mapping.ownerId));
+  }
+
+  /** Where a pass leaves a mapping of an owner who is not disabled without driving it, or null when it drives it. */
+  private async notDriven(mapping: ManagedRunner): Promise<ReconcileOutcome | null> {
+    switch (mapping.managementState) {
+      // Whatever is desired: a drain finishes or is called off; a sleeping mapping wakes or stays.
+      case 'DRAINING':
+      case 'SLEEPING':
+        return null;
+      // READY is watched under either desire: SLEEPING there is an owner's request to sleep.
+      case 'READY':
+        return mapping.desiredState === 'DELETED' ? 'IDLE' : null;
+      case 'WAITING_CAPACITY':
+        if (mapping.desiredState !== 'RUNNING') return 'IDLE';
+        return this.capacityDue(mapping, await this.capacityPool()) ? null : 'WAITING_CAPACITY';
+      // A failure waits for a retry, or for its slow retry (`crashRetried`); only a missing volume is looked for
+      // again meanwhile. A runner a previous version failed for want of a login waits for one now: it is taken up
+      // again as a retry would (`loginWaitResumed`).
+      case 'FAILED': {
+        const code = (mapping.lastError as { code?: unknown } | null)?.code;
+        if ((code === MODEL_UNAVAILABLE || code === 'STARTUP_TIMEOUT') && mapping.desiredState === 'RUNNING') return null;
+        if (this.slowRetryDue(mapping)) return null;
+        if (code !== 'PVC_MISSING') return mapping.desiredState === 'RUNNING' ? 'FAILED' : 'IDLE';
+        return null;
+      }
+      default:
+        if (mapping.desiredState !== 'RUNNING') return 'IDLE';
+        if (!(ACTIVE_STATES as readonly string[]).includes(mapping.managementState)) return 'IDLE';
+        if (mapping.nextAttemptAt && mapping.nextAttemptAt > this.now()) return 'BACKOFF';
+        return null;
+    }
+  }
+
+  private async drive(mapping: ManagedRunner, ownerDisabled = false, verified?: VerifiedVolume): Promise<Step> {
     try {
       if (ownerDisabled) return await this.whileDisabled(mapping);
       switch (mapping.managementState) {
@@ -706,7 +828,7 @@ export class ManagedRunnerManager {
         case 'PROVISIONING':
           return await this.provisioning(mapping);
         case 'STARTING':
-          return await this.starting(mapping);
+          return await this.starting(mapping, verified);
         case 'FENCING':
           return (await this.replacePredecessor(mapping)) ?? { done: 'FENCING' };
         case 'DRAINING':
@@ -793,6 +915,10 @@ export class ManagedRunnerManager {
    * the pool's figures change in one transaction, the pool's by a single conditional UPDATE that
    * takes nothing unless every dimension still fits (managed-runner-capacity.ts).
    *
+   * A new storage share is the volume of the mapping's size (`storageShare(mapping)`); one held is kept, whatever the
+   * size now: a resize that grows the volume raised it already, in the transaction that recorded the size
+   * (managed-runner-capacity.ts `growStorageShare`), and a smaller size never shrinks it.
+   *
    * A compute share records the size it was taken for (managed-runner-size.ts). One held for another size than the
    * mapping's now — a retry that kept it after the size changed, or a size changed between admission and the instance
    * being made (`starting` sends that one back here) — is given back and taken again at the size the instance will be
@@ -803,7 +929,7 @@ export class ManagedRunnerManager {
     const pool = await this.capacityPool();
     const held = readReservation(mapping.reservation);
     const resized = held?.compute ? this.resizeTo(mapping) : null;
-    const needStorage = held?.storage ? null : this.backend.storageShare();
+    const needStorage = held?.storage ? null : this.backend.storageShare(mapping);
     const needCompute = held?.compute && !resized ? null : this.backend.computeShare(mapping);
     const size = this.builtSize(mapping);
     const reservation: ManagedRunnerReservation = {
@@ -885,43 +1011,102 @@ export class ManagedRunnerManager {
     return { done: 'WAITING_CAPACITY' };
   }
 
+  /**
+   * The data volume, then the generation's credentials, then the volume's storage, then STARTING. The volume and both
+   * credentials are read side by side, and the credentials are made as soon as the volume exists rather than once it is
+   * bound: they need nothing of it, so a claim still binding (a provisioner's RBD create, the PV controller's bind of a
+   * pool volume) is waited for with them in place, and the PVC-Bound re-kick goes straight on to the Pod. Once the
+   * volume is bound and its storage checked and recorded, the same step enters STARTING, handing `starting` what it
+   * read (`Step.verified`).
+   */
   private async provisioning(start: ManagedRunner): Promise<Step> {
-    const { mapping, volume } = await this.ensureVolume(start);
+    const drive = this.backend.driveMount;
+    const [{ mapping, volume }, credential, mount] = await settledInOrder([
+      this.ensureVolume(start),
+      start.pvcUid ? this.backend.readCredential(start) : Promise.resolve(null),
+      start.pvcUid && drive ? drive.read(start) : Promise.resolve(null),
+    ]);
     if (!mapping.pvcUid) return { next: await this.commit(mapping, { pvcUid: volume.uid, ...this.settled(mapping), ...this.roomMade(mapping) }) };
-    if (!volume.boundTo) return this.waitWithin(mapping, 'PVC_UNBOUND');
 
-    const backing = await this.backend.readBacking(volume);
-    if (!backing) return this.waitWithin(mapping, 'PV_UNREADABLE');
-    const backingProblem = this.backend.backingProblem(backing, mapping);
+    const prepared = await this.credentialsInPlace(mapping, credential, mount);
+    if ('step' in prepared) return prepared.step;
+    let current = prepared.mapping;
+    // Pending when read, and something was made since: the claim may have bound meanwhile, and is read once more.
+    const bound = volume.boundTo || !prepared.made ? volume : await this.readVolumeAgain(current);
+    if (!bound.boundTo) return this.volumeWait(current, 'PVC_UNBOUND');
+
+    const backing = await this.backend.readBacking(bound);
+    if (!backing) return this.volumeWait(current, 'PV_UNREADABLE');
+    const backingProblem = this.backend.backingProblem(backing, current);
     if (backingProblem) throw new ManagedRunnerConflict('PV_CONFLICT', backingProblem);
-    if (!mapping.pvUid || !mapping.volumeHandle) {
-      return { next: await this.commit(mapping, { pvUid: backing.uid, volumeHandle: backing.handle }) };
-    }
-
-    const retired = await this.replaceRetiredCredential(mapping);
-    if (retired) return retired;
-    const issued = await this.ensureCredential(mapping);
-    if (!issued.mapping.podUid) {
-      const adopted = await this.adoptCredential(issued.mapping, issued.credential);
-      if (adopted) return { next: adopted };
-    }
-    const drive = await this.ensureDriveMount(issued.mapping);
-    if (drive) return drive;
+    if (!current.pvUid || !current.volumeHandle) current = await this.recordBacking(current, backing);
     return {
-      next: await this.commit(issued.mapping, {
+      next: await this.commit(current, {
         managementState: 'STARTING',
         stateEnteredAt: this.now(),
-        lastError: this.restartReason(issued.mapping),
-        ...this.settled(issued.mapping),
-        ...this.roomMade(issued.mapping),
+        lastError: this.restartReason(current),
+        ...this.settled(current),
+        ...this.roomMade(current),
       }),
+      verified: { volume: bound, backing },
     };
   }
 
-  private async starting(start: ManagedRunner): Promise<Step> {
-    const storage = await this.verifyStorage(start);
+  /**
+   * The generation's bootstrap credential, its hash adopted by the runner row, and the drive's mount credential
+   * delivered, from the reads `provisioning` made (`found`, `mount`). A retired generation's bootstrap credential is
+   * removed first (`replaceRetiredCredential`). The two are independent and made side by side: the mount credential's
+   * delivery writes no mapping row, so it never races the bootstrap credential's commits on the revision. `made` says
+   * whether anything was created here.
+   */
+  private async credentialsInPlace(
+    mapping: ManagedRunner,
+    found: ManagedCredential | null,
+    mount: ManagedCredential | null,
+  ): Promise<{ step: Step } | { mapping: ManagedRunner; made: boolean }> {
+    const retired = await this.replaceRetiredCredential(mapping, found);
+    if (retired) return { step: retired };
+    const [issued, delivered] = await settledInOrder([this.bootstrapCredential(mapping, found), this.driveMountInPlace(mapping, mount)]);
+    if (delivered === 'PENDING') return { step: await this.waitWithin(issued.mapping, 'DRIVE_MOUNT_PENDING') };
+    return { mapping: issued.mapping, made: issued.issued || delivered === 'DELIVERED' };
+  }
+
+  /** The bootstrap credential (`ensureCredential`) and, before any instance exists, the runner row's adoption of it. */
+  private async bootstrapCredential(mapping: ManagedRunner, found: ManagedCredential | null): Promise<{ mapping: ManagedRunner; issued: boolean }> {
+    const ensured = await this.ensureCredential(mapping, found);
+    if (ensured.mapping.podUid) return ensured;
+    return { mapping: (await this.adoptCredential(ensured.mapping, ensured.credential)) ?? ensured.mapping, issued: ensured.issued };
+  }
+
+  /** The mapping's recorded volume read again, held to the same identity as `ensureVolume` holds it. */
+  private async readVolumeAgain(mapping: ManagedRunner): Promise<ManagedVolume> {
+    const volume = await this.backend.readVolume(mapping);
+    if (!volume) throw new ManagedRunnerConflict('PVC_MISSING', `${this.backend.terms.volume} ${mapping.pvcName} (${mapping.pvcUid}) is gone`);
+    const problem = this.backend.volumeProblem(volume, mapping);
+    if (problem) throw new ManagedRunnerConflict('PVC_CONFLICT', problem);
+    return volume;
+  }
+
+  /**
+   * The instance of the generation: created once nothing holds the volume and the guard is proved in force, then
+   * watched until READY. `verified` is the volume and storage the step before, in the same pass, read and checked
+   * (`provisioning`); otherwise they are read and checked here (`verifyStorage`). With no instance recorded, one is
+   * about to be made, so what its create needs — the volume's holders, the processes' image agreement, the image
+   * channel — is read beside the instance rather than after it; each is still decided on in the order below, and all
+   * of them before anything is created.
+   */
+  private async starting(start: ManagedRunner, verified?: VerifiedVolume): Promise<Step> {
+    const creating = !start.podUid;
+    const storageRead = verified ? this.recordVolumeMeasurement(start, verified.volume).then(() => verified) : this.verifyStorage(start);
+    const [storage, found, holders, skewed, channel] = await settledInOrder([
+      storageRead,
+      this.backend.readInstance(start),
+      creating ? storageRead.then((read) => this.backend.volumeHolders(read)) : Promise.resolve([]),
+      creating ? this.skewedPeers() : Promise.resolve(null),
+      creating ? this.imageChannel(start) : Promise.resolve(null),
+    ]);
     let mapping = start;
-    let instance = await this.backend.readInstance(mapping);
+    let instance = found;
     if (!instance && mapping.podUid) {
       // The recorded instance is gone, and nothing proves it stopped writing.
       return this.fence(mapping, 'PREDECESSOR_STOP_UNPROVEN', this.goneUnproven(mapping));
@@ -935,10 +1120,8 @@ export class ManagedRunnerManager {
       // The one instance of this generation, created only on a volume nothing else holds (a backup's
       // helper container, an attachment left behind), and only where the backend's single-instance
       // guard is known to refuse any other.
-      const holders = await this.backend.volumeHolders(storage);
       if (holders.length > 0) return this.volumeInUse(mapping, holders.join(', '));
       // Read afresh before every create; a read that fails throws, and nothing is written or created.
-      const skewed = await this.skewedPeers();
       if (skewed) return this.imageSkew(mapping, skewed);
       const waited = (mapping.lastError as { code?: unknown } | null)?.code;
       if (waited === 'VOLUME_IN_USE' || waited === 'RUNNER_IMAGE_SKEW') {
@@ -948,12 +1131,14 @@ export class ManagedRunnerManager {
           startupDeadlineAt: new Date(this.now().getTime() + this.profile.lifecycle.startupDeadlineSeconds * 1000),
         });
       }
+      // Resized to more cores: its volume grows before the instance mounts it.
+      const growing = await this.volumeGrown(mapping, storage);
+      if (growing) return growing;
       // An account without Beta updates has its Pods made from the stable release's image, where one is pinned.
-      const channel = await this.imageChannel(mapping);
-      await this.backend.requireInstanceGuard(mapping, channel);
+      await this.backend.requireInstanceGuard(mapping, channel!);
       const begun = await this.beginOperation(mapping, 'CREATE_POD');
       try {
-        instance = await this.backend.createInstance(begun, channel);
+        instance = await this.backend.createInstance(begun, channel!);
       } catch (error) {
         // Refused for a holder that came after the look above, with nothing made: the same wait.
         if (error instanceof ManagedVolumeHeld) return this.volumeInUse(begun, error.detail, { resourceOperationState: 'COMPLETED' });
@@ -1065,6 +1250,27 @@ export class ManagedRunnerManager {
     const image = channel === 'stable' ? (this.backend.stableImage ?? this.backend.rollImage) : this.backend.rollImage;
     if (!image) return null;
     return this.rollWhenIdle(mapping, image, `idle at a size it no longer has, to be ${sizeText(size)}`);
+  }
+
+  /**
+   * Before an instance is made: the volume as large as the mapping's storage share says (a resize to more cores raised
+   * the share, managed-runner-capacity.ts `growStorageShare`), by the backend (`growVolume`). Null when it is, and the
+   * instance is made; a wait (within the startup deadline) while the growth is asked for or under way, so no instance
+   * mounts the volume before it has grown. A growth the backend's host refuses is logged, and the instance starts on the
+   * volume as it is, the share kept: the next instance made asks again. Never shrinks.
+   */
+  private async volumeGrown(mapping: ManagedRunner, verified: VerifiedVolume): Promise<Step | null> {
+    const bytes = readReservation(mapping.reservation)?.storage?.durableBytes;
+    if (bytes === undefined || !this.backend.growVolume) return null;
+    const growth = await this.backend.growVolume(mapping, verified, bytes);
+    if (growth.state === 'ready') return null;
+    const sizes = `from ${storageText(growth.from)} to ${storageText(growth.to)}`;
+    if (growth.state === 'refused') {
+      this.log.warn(`managed runner ${mapping.id}: its ${this.backend.terms.volume} ${mapping.pvcName} was not grown ${sizes}: ${growth.detail}; it starts at the size it has`);
+      return null;
+    }
+    if (growth.asked) this.log.warn(`managed runner ${mapping.id}: its ${this.backend.terms.volume} ${mapping.pvcName} asked to grow ${sizes} before its instance starts`);
+    return this.waitWithin(mapping);
   }
 
   /** The size the mapping's running instance is to be recreated at (managed-runner-size.ts `pendingResize`), or null. */
@@ -1297,7 +1503,8 @@ export class ManagedRunnerManager {
     const quietSince = Math.max(mapping.stateEnteredAt.getTime(), mapping.lastDemandAt?.getTime() ?? 0);
     if (!asked && now.getTime() - quietSince < idleMs) return null;
     const report = await this.instanceReport(mapping, now);
-    if (!report || !workloadIdle(report) || report.draining) return null;
+    // The runner's own upkeep (a dedupe pass) holds off only the idle interval's sleep: asked, the instance stops it.
+    if (!report || !(asked ? noUserWork(report) : workloadIdle(report)) || report.draining) return null;
     if (asked && mapping.sleepRequestedAt && Date.parse(report.receivedAt) <= mapping.sleepRequestedAt.getTime()) return null;
     if (!asked && Date.parse(report.receivedAt) - report.idleSeconds * 1000 > now.getTime() - idleMs) return null;
     if ((await managedRunnerWork(this.prisma, mapping.runnerId)).length > 0) return null;
@@ -1417,7 +1624,9 @@ export class ManagedRunnerManager {
     if (!owners && (await managedRunnerWork(this.prisma, mapping.runnerId)).length > 0) return 'WORK';
     const report = await this.instanceReport(mapping, now);
     if (!report) return 'TELEMETRY_MISSING';
-    if (!workloadIdle(report)) return 'RUNNER_BUSY';
+    // Its own upkeep (a dedupe pass) is not work: one can start in the beat after the drain began, before the instance
+    // has seen the request, and the instance stops it once it accepts.
+    if (!noUserWork(report)) return 'RUNNER_BUSY';
     const asked = mapping.stopRequestedAt ?? mapping.stateEnteredAt;
     if (now.getTime() - asked.getTime() > this.profile.lifecycle.drainSeconds * 1000) return 'NOT_ACKNOWLEDGED';
     return null;
@@ -1947,12 +2156,11 @@ export class ManagedRunnerManager {
   }
 
   /**
-   * The bootstrap credential of a generation the gate retired: removed, by UID, before this
-   * generation's is issued under the same name. It stopped working when the generation advanced.
+   * The bootstrap credential of a generation the gate retired (`credential`, as just read): removed, by UID, before
+   * this generation's is issued under the same name. It stopped working when the generation advanced.
    */
-  private async replaceRetiredCredential(mapping: ManagedRunner): Promise<Step | null> {
+  private async replaceRetiredCredential(mapping: ManagedRunner, credential: ManagedCredential | null): Promise<Step | null> {
     if (mapping.podUid) return null;
-    const credential = await this.backend.readCredential(mapping);
     if (!credential || credential.generation === null || credential.generation >= mapping.generation) return null;
     // Not this runner's: ensureCredential reports the conflict.
     if (credential.ownerId !== mapping.ownerId || credential.runnerId !== mapping.runnerId) return null;
@@ -2194,18 +2402,122 @@ export class ManagedRunnerManager {
 
   // ── resources ──────────────────────────────────────────────────────────────────────────────
 
-  /** The mapping's data volume: created once, adopted by identity, never recreated once its UID is recorded. */
+  /**
+   * The mapping's data volume: created once, adopted by identity, never recreated once its UID is recorded. Created on
+   * a blank volume of the pool when one is READY (`pooledVolume`), else provisioned on demand.
+   */
   private async ensureVolume(mapping: ManagedRunner): Promise<{ mapping: ManagedRunner; volume: ManagedVolume }> {
     let current = mapping;
     let volume = await this.backend.readVolume(mapping);
     if (!volume) {
       if (mapping.pvcUid) throw new ManagedRunnerConflict('PVC_MISSING', `${this.backend.terms.volume} ${mapping.pvcName} (${mapping.pvcUid}) is gone`);
-      current = await this.beginOperation(mapping, 'CREATE_PVC');
-      volume = await this.backend.createVolume(current);
+      const pooled = await this.pooledVolume(mapping);
+      current = pooled.mapping;
+      if (pooled.volumeName) {
+        volume = await this.backend.createVolume(current, { volumeName: pooled.volumeName });
+      } else {
+        current = await this.beginOperation(current, 'CREATE_PVC');
+        volume = await this.backend.createVolume(current);
+      }
     }
     const problem = this.backend.volumeProblem(volume, current);
     if (problem) throw new ManagedRunnerConflict('PVC_CONFLICT', problem);
     return { mapping: current, volume };
+  }
+
+  /**
+   * The pool volume the mapping's claim is to name (`spec.volumeName`), its PV reserved for that claim; none when the
+   * mapping has none claimed and the pool is off or has none READY, or when the one it claimed cannot be reserved —
+   * then dropped from the pool, and the claim provisioned on demand. A claim made by an earlier pass that stopped short
+   * is gone on with, whatever the pool's size now: the volume is this mapping's.
+   */
+  private async pooledVolume(mapping: ManagedRunner): Promise<{ mapping: ManagedRunner; volumeName?: string }> {
+    const pool = this.volumePool;
+    if (!pool) return { mapping };
+    let current = mapping;
+    let row = await pool.claimOf(mapping.id);
+    if (row) {
+      current = await this.beginOperation(current, 'CREATE_PVC');
+    } else {
+      if (!pool.enabled) return { mapping };
+      // Its volume is its size's: a pool volume is the profile's default size's, and only a runner of that size takes one.
+      const bytes = readReservation(mapping.reservation)?.storage?.durableBytes;
+      if (bytes === undefined || !pool.fits(bytes)) return { mapping };
+      const claimed = await this.claimPooledVolume(mapping, pool);
+      if (!claimed) return { mapping };
+      ({ mapping: current, row } = claimed);
+    }
+    const reserved = await pool.reserve(row);
+    if (reserved === true) return { mapping: current, volumeName: row.pvName! };
+    this.log.warn(`managed runner ${mapping.id}: pool volume ${row.id} not used (${reserved}); its volume is provisioned on demand`);
+    await pool.drop(row, reserved);
+    // The volume made on demand is blank: its first instance initializes it.
+    return { mapping: await this.commit(current, { volumeInitializedAt: null }) };
+  }
+
+  /**
+   * One READY pool volume CLAIMED by the mapping, and the mapping's CREATE_PVC begun with its volume counted as
+   * initialized (the pool's init Pod did it: the first instance omits init-volume), in one transaction: no mapping
+   * holds a claim it does not know of, and no volume is claimed twice (`ManagedVolumePool.take`). Null, with nothing
+   * written, when none is READY.
+   */
+  private async claimPooledVolume(mapping: ManagedRunner, pool: ManagedVolumePool): Promise<{ mapping: ManagedRunner; row: VolumePoolRow } | null> {
+    const now = this.now();
+    const row = await withTransactionRetry(
+      this.prisma,
+      async (tx) => {
+        const taken = await pool.take(tx, mapping);
+        if (!taken) return null;
+        const { count } = await tx.managedRunner.updateMany({
+          where: { id: mapping.id, revision: mapping.revision, leaseHolder: this.holder },
+          data: {
+            resourceOperationId: randomUUID(),
+            resourceOperationKind: 'CREATE_PVC',
+            resourceOperationState: 'PENDING',
+            volumeInitializedAt: now,
+            revision: { increment: 1 },
+            leaseExpiresAt: this.leaseUntil(now),
+          },
+        });
+        if (count === 0) throw new Superseded();
+        return taken;
+      },
+      loggedRetry(this.log, 'managedRunners.claimPooledVolume'),
+    );
+    return row ? { mapping: await this.reread(mapping.id), row } : null;
+  }
+
+  /**
+   * The PV the mapping's claim was bound to, recorded; and when that claim named a pool volume, the pool row settled in
+   * the same transaction: BOUND, the volume the mapping's for good, or FAILED if the claim was bound to another PV —
+   * whose first instance then initializes it.
+   */
+  private async recordBacking(mapping: ManagedRunner, backing: { uid: string; handle: string }): Promise<ManagedRunner> {
+    const data = { pvUid: backing.uid, volumeHandle: backing.handle };
+    const pool = this.volumePool;
+    const claimed = pool ? await pool.claimOf(mapping.id) : null;
+    if (!pool || !claimed) return this.commit(mapping, data);
+    const used = claimed.pvUid === backing.uid && claimed.volumeHandle === backing.handle;
+    const now = this.now();
+    await withTransactionRetry(
+      this.prisma,
+      async (tx) => {
+        const { count } = await tx.managedRunner.updateMany({
+          where: { id: mapping.id, revision: mapping.revision, leaseHolder: this.holder },
+          data: { ...data, ...(used ? {} : { volumeInitializedAt: null }), revision: { increment: 1 }, leaseExpiresAt: this.leaseUntil(now) },
+        });
+        if (count === 0) throw new Superseded();
+        await pool.settle(tx, claimed, used);
+      },
+      loggedRetry(this.log, 'managedRunners.recordBacking'),
+    );
+    if (!used) this.log.warn(`managed runner ${mapping.id}: its claim was bound to ${backing.uid}, not pool volume ${claimed.id}`);
+    return this.reread(mapping.id);
+  }
+
+  /** One pass of upkeep of the pool of blank volumes, when there is one: a fill started, those under way gone on with. */
+  async replenishVolumePool(): Promise<void> {
+    await this.volumePool?.replenish();
   }
 
   /**
@@ -2282,12 +2594,15 @@ export class ManagedRunnerManager {
   }
 
   /**
-   * The bootstrap credential of the mapping's generation. A new one carries a fresh credential; once
-   * an instance has been started no new credential is ever issued under it here.
+   * The bootstrap credential of the mapping's generation (`found`, as just read). A new one carries a fresh credential;
+   * once an instance has been started no new credential is ever issued under it here.
    */
-  private async ensureCredential(mapping: ManagedRunner): Promise<{ mapping: ManagedRunner; credential: ManagedCredential }> {
+  private async ensureCredential(
+    mapping: ManagedRunner,
+    found: ManagedCredential | null,
+  ): Promise<{ mapping: ManagedRunner; credential: ManagedCredential; issued: boolean }> {
     let current = mapping;
-    let credential = await this.backend.readCredential(mapping);
+    let credential = found;
     if (!credential) {
       if (mapping.podUid) {
         const { terms } = this.backend;
@@ -2301,7 +2616,7 @@ export class ManagedRunnerManager {
     }
     const problem = this.backend.credentialProblem(credential, current);
     if (problem) throw new ManagedRunnerConflict('SECRET_CONFLICT', problem);
-    return { mapping: current, credential };
+    return { mapping: current, credential, issued: !found };
   }
 
   /**
@@ -2309,31 +2624,32 @@ export class ManagedRunnerManager {
    * instance of the generation is created (docs/drive-technical-design.md §4.3, §6.1): the CSI plugin reads
    * it when the kubelet publishes the drive. An older generation's is removed first. Issuing revokes every live mount
    * credential of the runner, this generation's included, so one that was issued and never delivered (a crash, a
-   * failed create) holds nothing. Null once it is in place, or where runners receive no drive.
+   * failed create) holds nothing. `found` is the read `provisioning` made. IN_PLACE when it already was (or where
+   * runners receive no drive), DELIVERED once delivered here, PENDING while another one under the name is removed: the
+   * caller waits (DRIVE_MOUNT_PENDING). It writes no mapping row.
    */
-  private async ensureDriveMount(mapping: ManagedRunner): Promise<Step | null> {
+  private async driveMountInPlace(mapping: ManagedRunner, found: ManagedCredential | null): Promise<'IN_PLACE' | 'DELIVERED' | 'PENDING'> {
     const drive = this.backend.driveMount;
-    if (!drive) return null;
-    const mine = (found: ManagedCredential) => found.ownerId === mapping.ownerId && found.runnerId === mapping.runnerId;
-    const current = (found: ManagedCredential) => mine(found) && found.generation === mapping.generation && !!found.token && !found.removing;
-    const found = await drive.read(mapping);
-    if (found && current(found)) return null;
+    if (!drive) return 'IN_PLACE';
+    const mine = (read: ManagedCredential) => read.ownerId === mapping.ownerId && read.runnerId === mapping.runnerId;
+    const current = (read: ManagedCredential) => mine(read) && read.generation === mapping.generation && !!read.token && !read.removing;
+    if (found && current(found)) return 'IN_PLACE';
     if (found && !mine(found)) {
       throw new ManagedRunnerConflict('DRIVE_SECRET_CONFLICT', `${drive.name} names another owner or runner`);
     }
     if (found) {
-      if (found.removing) return this.waitWithin(mapping, 'DRIVE_MOUNT_PENDING');
+      if (found.removing) return 'PENDING';
       await drive.remove(mapping, found);
     }
     await revokeDriveMountCredentials(this.prisma, mapping.runnerId, mapping.generation + 1);
     const { token } = await issueDriveMountCredential(this.prisma, { ownerId: mapping.ownerId, runnerId: mapping.runnerId, generation: mapping.generation });
     const delivered = await drive.deliver(mapping, token);
     if (!mine(delivered)) throw new ManagedRunnerConflict('DRIVE_SECRET_CONFLICT', `${drive.name} names another owner or runner`);
-    if (current(delivered) && delivered.token === token) return null;
+    if (current(delivered) && delivered.token === token) return 'DELIVERED';
     // Another one under the name (an older one not gone yet, or one whose credential the issue above revoked):
     // removed, and this generation's delivered on a later pass.
     if (!delivered.removing) await drive.remove(mapping, delivered);
-    return this.waitWithin(mapping, 'DRIVE_MOUNT_PENDING');
+    return 'PENDING';
   }
 
   /** An instance under the fixed name that is not this generation's is a conflict for an operator.
@@ -2644,6 +2960,17 @@ export class ManagedRunnerManager {
       nextAttemptAt: new Date(this.now().getTime() + this.profile.lifecycle.capacityRetrySeconds * 1000),
     });
     return { done: 'WAITING' };
+  }
+
+  /**
+   * Wait for the volume to bind and its backing to be readable, with the read that says when it has
+   * (`volumeReady`), so the worker drives the mapping on the moment it holds instead of at its next poll.
+   */
+  private async volumeWait(mapping: ManagedRunner, kind: 'PVC_UNBOUND' | 'PV_UNREADABLE'): Promise<Step> {
+    const step = await this.waitWithin(mapping, kind);
+    const backend = this.backend;
+    if (!('done' in step) || step.done !== 'WAITING' || !backend.volumeReady) return step;
+    return { ...step, cleared: () => backend.volumeReady!(mapping) };
   }
 
   /** Keep waiting, unless the startup deadline has passed. */

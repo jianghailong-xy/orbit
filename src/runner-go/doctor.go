@@ -213,6 +213,14 @@ func engineSpecsFor(goos string) []engineSpec {
 			loginHeadless: "connect a DeepSeek API key in Orbit; only a real model request validates it",
 		},
 		{
+			name:          "Pi",
+			bin:           providerPi,
+			installCmd:    piInstallDescription,
+			updateCmd:     piInstallDescription,
+			installAlt:    "install Pi from Orbit or run orbit doctor",
+			loginHeadless: piSignInHint,
+		},
+		{
 			name: "Cursor CLI",
 			bin:  providerCursor,
 			exe:  cursorEntryPoint,
@@ -286,6 +294,8 @@ type engineHealth struct {
 	kimiRegion string
 	// OpenCode only: `opencode auth list` listed no key at all (probeOpenCodeAuth).
 	openCodeNoKey bool
+	// Pi only: the runner's own Pi configuration holds no credential at all (piOwnKeyless).
+	piNoKey bool
 	// Claude Code only: doctor's region check found Claude's connection to Anthropic in a region Anthropic does
 	// not offer Claude in (doctorRegion). Its line says so, and doctor suggests no sign-in for it.
 	regionBlocked bool
@@ -324,6 +334,13 @@ func lookPathIn(bin, pathList string) (string, bool) {
 }
 
 func checkEngine(spec engineSpec, servicePath string) engineHealth {
+	return checkEngineWith(spec, servicePath, false)
+}
+
+// checkEngineWith is checkEngine, which for storedAuth answers an Antigravity sign-in from its stored files alone
+// (antigravityStoredAuth) rather than asking agy's /usage, which takes seconds: the engine probe's first answer, whose
+// full one follows (engineHealthProbe.refreshLocked).
+func checkEngineWith(spec engineSpec, servicePath string, storedAuth bool) engineHealth {
 	h := engineHealth{spec: spec}
 	if spec.bin == providerDsh {
 		node, platformErr := dshPlatform()
@@ -360,6 +377,10 @@ func checkEngine(spec engineSpec, servicePath string) engineHealth {
 		}
 		return h // Auth is unknown; neither an API key nor ACP authenticate proves login.
 	}
+	if spec.bin == providerPi {
+		checkPi(&h)
+		return h
+	}
 	if spec.bin == providerCursor {
 		checkCursor(&h)
 		return h
@@ -391,7 +412,9 @@ func checkEngine(spec engineSpec, servicePath string) engineHealth {
 	} else {
 		h.version = engineVersion(abs)
 	}
-	if spec.bin == providerAntigravity {
+	if spec.bin == providerAntigravity && storedAuth {
+		h.auth, h.authSource = antigravityStoredAuth(nil)
+	} else if spec.bin == providerAntigravity {
 		ctx, cancel := context.WithTimeout(context.Background(), 10*time.Second)
 		defer cancel()
 		h.auth, h.authSource, h.planUsage = probeAntigravityAuth(ctx, abs, nil)
@@ -844,6 +867,17 @@ func runInstallCmd(spec engineSpec, proxyVars []envVar) bool {
 		}
 		return true
 	}
+	if spec.bin == providerPi {
+		engineInstall.mu.Lock()
+		defer engineInstall.mu.Unlock()
+		ctx, cancel := context.WithTimeout(context.Background(), engineInstallTimeout)
+		defer cancel()
+		if err := installPi(ctx, proxyVars); err != nil {
+			fmt.Printf("  ✗ install failed (%s)\n", err)
+			return false
+		}
+		return true
+	}
 	if spec.bin == providerCursor {
 		engineInstall.mu.Lock()
 		defer engineInstall.mu.Unlock()
@@ -998,7 +1032,7 @@ func runDoctor(proxyVars []envVar, anthropicBlocked bool) []engineHealth {
 }
 
 func formatEngineLine(h engineHealth) string {
-	if h.spec.bin == providerDsh {
+	if h.spec.bin == providerDsh || h.spec.bin == providerPi {
 		if h.installError != "" {
 			return fmt.Sprintf("✗ %s — %s", h.spec.name, h.installError)
 		}

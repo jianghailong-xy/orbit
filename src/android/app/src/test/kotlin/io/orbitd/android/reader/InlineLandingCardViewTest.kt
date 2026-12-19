@@ -5,6 +5,8 @@ import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.verticalScroll
 import androidx.compose.ui.Modifier
+import androidx.compose.runtime.key
+import androidx.compose.ui.graphics.asImageBitmap
 import androidx.compose.ui.test.*
 import androidx.compose.ui.test.junit4.createAndroidComposeRule
 import io.orbitd.android.MainActivity
@@ -14,7 +16,10 @@ import io.orbitd.android.core.landing.*
 import io.orbitd.android.core.realtime.RunEvent
 import io.orbitd.android.ui.OrbitTheme
 import java.time.Instant
+import kotlinx.serialization.json.Json
+import kotlinx.serialization.json.JsonObject
 import kotlinx.serialization.json.buildJsonObject
+import kotlinx.serialization.json.jsonObject
 import kotlinx.serialization.json.put
 import kotlinx.serialization.json.putJsonArray
 import org.junit.Assert.*
@@ -28,7 +33,7 @@ import org.robolectric.annotation.Config
  * Compose UI & logic tests for the inline Live Landing Card in Coordinator Chat (§11.3, mockup
  * `05-coordinator-chat-inline-landing.png`): in-flight 5-stage progress strip, Policy Agent
  * Turn 1/Turn 2 notes with `Transcript ›`, live `SHELL`/`AGENT` rows (`Log ›`/`Watch ›`),
- * inline `Not now` / `Merge into main`, and auto-collapsed settled receipt.
+ * inline `Decline…` / `Merge into main`, and auto-collapsed settled receipt.
  */
 @RunWith(RobolectricTestRunner::class)
 @Config(sdk = [29], application = TestOrbitApplication::class, qualifiers = "w411dp-h1400dp")
@@ -131,7 +136,6 @@ class InlineLandingCardViewTest {
         compose.onNodeWithTag("$tag:steps:s2:sandbox").assertTextEquals("Sandbox")
         compose.onNodeWithTag("$tag:steps:s4:sandbox").assertTextEquals("Sandbox · ci-node:22-bookworm · 2 CPU")
         assertEquals("0.5 CPU", LandingCandidateCopy.sandboxCpu(0.5))
-        assertEquals("Landing blocked · CHECK_FAILED", LandingCandidateCopy.blockedTitle("CHECK_FAILED", "Failed"))
     }
 
     @Test fun inFlightCardShowsFiveStageStripTurn1PlanLiveStepsAndCancel() {
@@ -157,7 +161,7 @@ class InlineLandingCardViewTest {
 
         val tag = "inline-landing:cand-ui-1"
         compose.onNodeWithTag("$tag:live").assertExists()
-        compose.onNodeWithTag("$tag:title").assertTextContains("Landing into main · 4 tasks batched", substring = true)
+        compose.onNodeWithTag("$tag:title").assertTextEquals("↻ Landing into main")
         compose.onNodeWithTag("$tag:stages:prepare").assertTextEquals("✓ Prepare")
         compose.onNodeWithTag("$tag:stages:plan").assertTextEquals("✓ Plan")
         compose.onNodeWithTag("$tag:stages:verify").assertTextEquals("↻ Verify 2/3")
@@ -182,9 +186,8 @@ class InlineLandingCardViewTest {
         assertTrue(cancelled)
     }
 
-    @Test fun awaitingOwnerCardShowsTurn2SignOffAndInlineNotNowAndMergeButtons() {
+    @Test fun awaitingOwnerCardShowsTurn2SignOffAndInlineDeclineAndMergeButtons() {
         var approved = false
-        var declined = false
         val candidate = sampleCandidate(
             state = LandingCandidateStates.AWAITING_OWNER,
             allPassed = true,
@@ -199,7 +202,7 @@ class InlineLandingCardViewTest {
                         InlineLandingCandidateCard(
                             candidate = candidate,
                             onApprove = { approved = true; null },
-                            onDecline = { declined = true; null },
+                            onDecline = { _, _, _ -> null },
                             now = now,
                         )
                     }
@@ -215,13 +218,52 @@ class InlineLandingCardViewTest {
         compose.onNodeWithTag("$tag:policy-agent:verdict").assertTextEquals("Verdict: PASS")
         compose.onNodeWithTag("$tag:verified-tree").assertTextEquals("✓ verified tree 5e5bfca")
 
-        compose.onNodeWithTag("$tag:decline").assertTextEquals("Not now").performClick()
-        compose.waitForIdle()
-        assertTrue(declined)
+        compose.onNodeWithText("Not now").assertDoesNotExist()
+        compose.onNodeWithTag("$tag:steps:shell").assertExists()
+        compose.onNodeWithTag("$tag:steps:s1").assertDoesNotExist()
+        compose.onNodeWithTag("$tag:decline").assertTextEquals("Decline…").assertIsEnabled()
+        // The device Compose test exercises the dialog and its text input.
 
         compose.onNodeWithTag("$tag:approve").assertTextEquals("Merge into main").performClick()
         compose.waitForIdle()
         assertTrue(approved)
+    }
+
+    @Test fun awaitingOwnerCardHidesMergeWhenOwnerActionsMergeIsFalse() {
+        val refused = sampleCandidate(state = LandingCandidateStates.AWAITING_OWNER, allPassed = true, verdict = "NEEDS_OWNER")
+            .copy(ownerActions = LandingCandidateOwnerActions(merge = false, decline = true, clearInjection = false))
+
+        compose.runOnUiThread {
+            compose.activity.setContent {
+                OrbitTheme(darkTheme = false) {
+                    Column(Modifier.verticalScroll(rememberScrollState())) {
+                        InlineLandingCandidateCard(candidate = refused, onApprove = { null }, onDecline = { _, _, _ -> null }, now = now)
+                    }
+                }
+            }
+        }
+        compose.waitForIdle()
+
+        val tag = "inline-landing:cand-ui-1"
+        compose.onNodeWithTag("$tag:decline").assertTextEquals("Decline…")
+        compose.onNodeWithTag("$tag:approve").assertDoesNotExist()
+    }
+
+    @Test fun ownerActionsDecodeAndAMissingFieldKeepsMerge() {
+        val withField = ProjectLandingCandidate.decode(buildJsonObject {
+            put("id", "c1")
+            put("state", LandingCandidateStates.AWAITING_OWNER)
+            put("ownerActions", buildJsonObject { put("merge", false); put("decline", true); put("clearInjection", true) })
+        })!!
+        assertEquals(LandingCandidateOwnerActions(merge = false, decline = true, clearInjection = true), withField.ownerActions)
+        assertFalse(withField.ownerMayMerge)
+
+        val olderServer = ProjectLandingCandidate.decode(buildJsonObject {
+            put("id", "c2")
+            put("state", LandingCandidateStates.AWAITING_OWNER)
+        })!!
+        assertNull(olderServer.ownerActions)
+        assertTrue(olderServer.ownerMayMerge)
     }
 
     @Test fun settledLandedCardCollapsesCompactlyAndExpandsInPlace() {
@@ -245,7 +287,8 @@ class InlineLandingCardViewTest {
 
         val tag = "inline-landing:cand-ui-1"
         compose.onNodeWithTag("$tag:settled").assertExists()
-        compose.onNodeWithTag("$tag:title").assertTextContains("Landed into main · 3f1c2a9 · 4 tasks", substring = true)
+        compose.onNodeWithTag("$tag:title").assertTextEquals("✓ Landed into main · 3f1c2a9")
+        compose.onNodeWithTag("$tag:summary").assertTextContains("4 tasks · ", substring = true)
         compose.onNodeWithTag("$tag:tree-seal").assertTextEquals("✓ verified tree 5e5bfca == landed tree 5e5bfca")
         compose.onNodeWithTag("$tag:steps").assertDoesNotExist()
 
@@ -254,6 +297,133 @@ class InlineLandingCardViewTest {
         compose.waitForIdle()
         compose.onNodeWithTag("$tag:steps").assertExists()
         compose.onNodeWithTag("$tag:turn2").assertExists()
+    }
+
+    // ── A check the verifier left without a result (board docs/mocks/landing-card-needs-owner-native step 1) ──────────────
+
+    private val macNote = "Couldn't run: this verifier has no Mac to reach (the step needs os:darwin), so the menu bar was never " +
+        "opened. Nothing on macOS was checked; a person or a Mac verifier has to run it."
+
+    private fun noResultCandidate(state: String, holder: String? = null, status: String = LandingPlanStepStatuses.NEEDS_OWNER) =
+        sampleCandidate(state).let { base ->
+            base.copy(
+                reviewHolder = holder,
+                plan = base.plan!!.copy(steps = sampleSteps().take(2) + ProjectLandingPlanStep(
+                    id = "mac",
+                    kind = LandingPlanStepKinds.AGENT_CHECK,
+                    name = "Check the menu bar sync badge on macOS",
+                    status = status,
+                    verifierSessionId = "sess-verifier-mac",
+                    summary = macNote,
+                    evidenceFileIds = listOf("note-1", "note-2"),
+                    startedAt = "2026-12-07T14:12:38Z",
+                    finishedAt = "2026-12-07T14:16:48Z",
+                )),
+            )
+        }
+
+    private fun picture() = android.graphics.Bitmap.createBitmap(4, 4, android.graphics.Bitmap.Config.ARGB_8888).asImageBitmap()
+
+    /** Every file loads as a picture, so a tile that is missing was left out by the card, not by the loader. */
+    private val everyFileAPicture: suspend (String) -> LandingEvidencePicture? = { LandingEvidencePicture(picture(), "$it.png") }
+
+    private fun show(candidate: ProjectLandingCandidate, hasCoordinator: Boolean, load: (suspend (String) -> LandingEvidencePicture?)? = everyFileAPicture) {
+        compose.runOnUiThread {
+            compose.activity.setContent {
+                OrbitTheme(darkTheme = false) {
+                    // Each frame its own composition: a note opened in one case is not carried into the next.
+                    key(candidate, hasCoordinator, load) {
+                        Column(Modifier.verticalScroll(rememberScrollState())) {
+                            InlineLandingCandidateCard(candidate = candidate, now = now, hasCoordinator = hasCoordinator, loadEvidence = load)
+                        }
+                    }
+                }
+            }
+        }
+        compose.waitForIdle()
+    }
+
+    private val row = "inline-landing:cand-ui-1:steps:mac"
+
+    private fun assertHandedOver(line: String) {
+        compose.onNodeWithTag("$row:mark").assertTextEquals("◇")
+        compose.onNodeWithTag("$row:no-result").assertTextEquals(line)
+        compose.onNodeWithTag("$row:needs-decision").assertDoesNotExist()
+        compose.onNodeWithTag("$row:sub").assertDoesNotExist()
+        // The note is folded behind "Verifier's note ⌄" and opens in place.
+        compose.onNodeWithTag("$row:verifier-note:body").assertDoesNotExist()
+        compose.onNodeWithTag("$row:verifier-note").assertTextEquals("Verifier's note ⌄").performScrollTo().performClick()
+        compose.waitForIdle()
+        compose.onNodeWithTag("$row:verifier-note:body").assertTextEquals(macNote)
+        compose.onNodeWithTag("$row:verifier-note").assertTextEquals("Verifier's note ⌃")
+        // Its two files are the verifier's notes, not evidence for the owner: no tile.
+        compose.onNodeWithTag("inline-landing:cand-ui-1:evidence").assertDoesNotExist()
+    }
+
+    private fun assertOwnerDecides() {
+        compose.onNodeWithTag("$row:mark").assertTextEquals("◆")
+        compose.onNodeWithTag("$row:needs-decision").assertTextEquals("Needs a decision")
+        compose.onNodeWithTag("$row:sub").assertTextEquals(macNote)
+        compose.onNodeWithTag("$row:no-result").assertDoesNotExist()
+        compose.onNodeWithTag("$row:verifier-note").assertDoesNotExist()
+    }
+
+    @Test fun verifyingWithACoordinatorReadsNoResultYetWithTheNoteFolded() {
+        for (status in listOf(LandingPlanStepStatuses.NEEDS_OWNER, LandingPlanStepStatuses.INCONCLUSIVE)) {
+            show(noResultCandidate(LandingCandidateStates.VERIFYING, status = status), hasCoordinator = true)
+            assertHandedOver("No result from the verifier yet")
+        }
+    }
+
+    @Test fun anAwaitingReviewTheCoordinatorHoldsSaysTheCoordinatorIsHandlingIt() {
+        show(noResultCandidate(LandingCandidateStates.AWAITING_OWNER, LandingReviewHolders.COORDINATOR), hasCoordinator = true)
+        compose.onNodeWithTag("inline-landing:cand-ui-1:approval").assertExists()
+        assertHandedOver("No result from the verifier · the coordinator is handling it")
+    }
+
+    @Test fun theOwnerHoldingItOrNoCoordinatorGetsTheAmberMarkThePillAndTheWholeNote() {
+        show(noResultCandidate(LandingCandidateStates.AWAITING_OWNER, LandingReviewHolders.OWNER), hasCoordinator = true)
+        assertOwnerDecides()
+        show(noResultCandidate(LandingCandidateStates.VERIFYING, status = LandingPlanStepStatuses.INCONCLUSIVE), hasCoordinator = false)
+        assertOwnerDecides()
+        // The owner's to decide: its files are evidence again.
+        compose.onNodeWithTag("inline-landing:cand-ui-1:evidence:mac").assertExists()
+    }
+
+    @Test fun theEvidenceRowMergesOneStepsFilesAndDrawsOnlyStoredPictures() {
+        val base = sampleCandidate(LandingCandidateStates.VERIFYING, allPassed = true)
+        val steps = base.plan!!.steps.map {
+            if (it.id == "s3") it.copy(evidenceFileIds = listOf("shot-1", "shot-2", "notes-1", "shot-1")) else it
+        } + sampleSteps()[0].copy(id = "s5", name = "Copy review", kind = LandingPlanStepKinds.AGENT_CHECK,
+            status = LandingPlanStepStatuses.PASSED, evidenceFileIds = listOf("notes-2"))
+        val candidate = base.copy(plan = base.plan!!.copy(steps = steps))
+        val asked = mutableListOf<String>()
+        // Only "shot-*" files are stored pictures; "notes-*" are text, and "shot-2" is stored under no name.
+        show(candidate, hasCoordinator = true) { id ->
+            asked += id
+            if (id.startsWith("shot")) LandingEvidencePicture(picture(), if (id == "shot-1") "menu-bar.png" else "") else null
+        }
+        val tag = "inline-landing:cand-ui-1:evidence"
+        compose.onNodeWithTag(tag).assertExists()
+        compose.onNodeWithTag("$tag:s3").assertExists()
+        compose.onNodeWithTag("$tag:s3:name").assertTextEquals("menu-bar.png +1")
+        compose.onNodeWithTag("$tag:s3:caption").assertTextEquals("Verified desktop & mobile layouts; zero console errors.")
+        // One tile per step: no second tile for the same text, none for a step whose only file is not a picture.
+        compose.onAllNodes(hasTestTagStartingWith("$tag:s3")).assertCountEquals(3)
+        compose.onNodeWithTag("$tag:s5").assertDoesNotExist()
+        assertEquals(listOf("shot-1", "shot-2", "notes-1", "notes-2"), asked)
+
+        // Nothing stored as a picture: no row at all.
+        show(candidate, hasCoordinator = true) { null }
+        compose.onNodeWithTag(tag).assertDoesNotExist()
+        // No reader: no row.
+        show(candidate, hasCoordinator = true, load = null)
+        compose.onNodeWithTag(tag).assertDoesNotExist()
+    }
+
+    private fun hasTestTagStartingWith(prefix: String) = SemanticsMatcher("testTag starts with $prefix") {
+        val key = androidx.compose.ui.semantics.SemanticsProperties.TestTag
+        key in it.config && it.config[key].startsWith(prefix)
     }
 
     @Test fun parseReceiptReadsSubmitCandidateToolResponse() {
@@ -313,9 +483,261 @@ class InlineLandingCardViewTest {
         compose.waitForIdle()
 
         // Displays descendant C2 (with its Smart Catch-Up banner) instead of freezing on superseded C1.
-        compose.onNodeWithTag("inline-landing:cand-child:live").assertExists()
-        compose.onNodeWithTag("inline-landing:cand-child:catchup").assertExists()
-        compose.onNodeWithTag("inline-landing:cand-old:live").assertDoesNotExist()
+        compose.onNodeWithTag("inline-landing:cand-child:compact").assertExists()
+        compose.onNodeWithTag("inline-landing:cand-child:catchup", useUnmergedTree = true).assertExists()
+        compose.onNodeWithTag("inline-landing:cand-old:compact").assertDoesNotExist()
+    }
+
+    // The conversation's card is compact in every state; its details open in a sheet (board landing-card-compact-popup).
+
+    private fun showCompact(
+        candidate: ProjectLandingCandidate,
+        opened: MutableList<String> = mutableListOf(),
+        onApprove: (suspend (ProjectLandingCandidate) -> String?)? = null,
+        onCancel: (suspend (ProjectLandingCandidate) -> String?)? = null,
+        review: LandingReviewContext = LandingReviewContext(),
+        callLabel: Boolean = true,
+    ) {
+        compose.runOnUiThread {
+            compose.activity.setContent {
+                OrbitTheme(darkTheme = false) {
+                    Column(Modifier.verticalScroll(rememberScrollState())) {
+                        InlineLandingCandidateCard(
+                            candidate = candidate,
+                            callLabel = callLabel,
+                            onOpenSession = { opened += it },
+                            onApprove = onApprove,
+                            onDecline = { _, _, _ -> null },
+                            onCancel = onCancel,
+                            now = now,
+                            compact = true,
+                            review = review,
+                        )
+                    }
+                }
+            }
+        }
+        compose.waitForIdle()
+    }
+
+    @Test fun compactChatCardNamesTheRunningCheckAndKeepsTheRowsInItsDetailsSheet() {
+        val opened = mutableListOf<String>()
+        showCompact(sampleCandidate(LandingCandidateStates.VERIFYING), opened, onCancel = { null })
+        val tag = "inline-landing:cand-ui-1"
+        compose.onNodeWithTag("$tag:compact").assertExists()
+        compose.onNodeWithTag("$tag:title", useUnmergedTree = true).assertTextEquals("↻ Landing into main")
+        compose.onNodeWithTag("$tag:stages:verify", useUnmergedTree = true).assertTextEquals("↻ Verify 2/3")
+        compose.onNodeWithTag("$tag:line", useUnmergedTree = true).assertTextEquals("Browser visual check · Settings & Start Card · 2m 22s")
+        compose.onNodeWithTag("$tag:cancel").assertExists()
+        compose.onNodeWithTag("$tag:steps:s1:kind").assertDoesNotExist()
+        compose.onNodeWithTag("$tag:policy-agent").assertDoesNotExist()
+
+        compose.onNodeWithTag("$tag:details").performClick()
+        compose.waitForIdle()
+        compose.onNodeWithTag("$tag:details-sheet").assertExists()
+        compose.onNodeWithTag("$tag:steps:s1:kind").assertTextEquals("SHELL")
+        compose.onNodeWithTag("$tag:policy-agent").assertExists()
+        // A session link in the sheet opens the session and closes the sheet.
+        compose.onNodeWithTag("$tag:steps:s3:action").assertTextEquals("Watch ›").performClick()
+        compose.waitForIdle()
+        assertEquals("sess-verifier-1", opened.last())
+        compose.onNodeWithTag("$tag:details-sheet").assertDoesNotExist()
+    }
+
+    @Test fun projectPageCardLeavesOutTheToolCallLabel() {
+        val label = "landing_submit_candidate"
+        showCompact(sampleCandidate(LandingCandidateStates.VERIFYING))
+        compose.onNodeWithText(label, substring = true).assertExists()
+        showCompact(sampleCandidate(LandingCandidateStates.VERIFYING), callLabel = false)
+        compose.onNodeWithTag("inline-landing:cand-ui-1:compact").assertExists()
+        compose.onNodeWithText(label, substring = true).assertDoesNotExist()
+    }
+
+    @Test fun compactChatCardCancelsWithoutOpeningAndATapOnTheCardOpensTheDetails() {
+        var cancelled = false
+        showCompact(sampleCandidate(LandingCandidateStates.VERIFYING), onCancel = { cancelled = true; null })
+        val tag = "inline-landing:cand-ui-1"
+        compose.onNodeWithTag("$tag:cancel").performClick()
+        compose.waitForIdle()
+        assertTrue(cancelled)
+        compose.onNodeWithTag("$tag:details-sheet").assertDoesNotExist()
+
+        compose.onNodeWithTag("$tag:title", useUnmergedTree = true).performClick()
+        compose.waitForIdle()
+        compose.onNodeWithTag("$tag:details-sheet").assertExists()
+    }
+
+    @Test fun compactChatCardKeepsDeclineAndMergeOnTheCard() {
+        var approved = false
+        showCompact(
+            sampleCandidate(LandingCandidateStates.AWAITING_OWNER, allPassed = true, verdict = "PASS"),
+            onApprove = { approved = true; null },
+        )
+        val tag = "inline-landing:cand-ui-1"
+        compose.onNodeWithTag("$tag:line", useUnmergedTree = true).assertTextEquals("✓ verified tree 5e5bfca")
+        compose.onNodeWithText("Not now").assertDoesNotExist()
+        compose.onNodeWithTag("$tag:decline").assertTextEquals("Decline…").assertIsEnabled()
+        // The Decline… dialog never idles under Robolectric (its line breaker spins); LandingOwnerReviewDeviceTest
+        // opens it from this card on the emulator and checks the kind and note it sends.
+        compose.onNodeWithTag("$tag:approve").assertTextEquals("Merge into main").performClick()
+        compose.waitForIdle()
+        assertTrue(approved)
+        compose.onNodeWithTag("$tag:details-sheet").assertDoesNotExist()
+    }
+
+    @Test fun compactChatCardHidesMergeWhenOwnerActionsMergeIsFalse() {
+        showCompact(
+            sampleCandidate(LandingCandidateStates.AWAITING_OWNER, allPassed = true, verdict = "NEEDS_OWNER")
+                .copy(ownerActions = LandingCandidateOwnerActions(merge = false, decline = true, clearInjection = false)),
+            onApprove = { null },
+        )
+        val tag = "inline-landing:cand-ui-1"
+        compose.onNodeWithTag("$tag:decline").assertTextEquals("Decline…")
+        compose.onNodeWithTag("$tag:approve").assertDoesNotExist()
+    }
+
+    // Frames C–G on the compact card: the web's compact card (CandidateReceiptCard `compact`) state by state.
+
+    private val reviewProject = Json.parseToJsonElement("""{"title":"Acme Notes","coordinatorSessionId":"coordinator"}""").jsonObject
+
+    private fun heldCandidate(holder: String, reason: String) = sampleCandidate(LandingCandidateStates.AWAITING_OWNER, allPassed = true).copy(
+        reviewHolder = holder,
+        needsOwnerReason = reason,
+        gateVerdict = "NEEDS_OWNER",
+        gateSummary = "Check 7 needs uploaded screenshots to pass, but the policy forbids uploads.",
+    )
+
+    private fun boundQuestion(candidateId: String): JsonObject = Json.parseToJsonElement("""
+        {"needsYou":[{"itemId":"item-1","kind":"COORDINATOR_QUESTION",
+          "landingApproval":{"candidateId":"$candidateId","candidateTreeSha":"5e5bfca99999"},
+          "question":{"question":"How should this land?","recommendedOption":1,"options":[
+            {"label":"Allow uploads for this check"},{"label":"Land on local evidence"},{"label":"Don't land this work"}]}}]}
+    """.trimIndent()).jsonObject
+
+    @Test fun compactCoordinatorHandlingSaysWhyAndOpensTheCoordinatorNotTheButtons() {
+        val opened = mutableListOf<String>()
+        showCompact(heldCandidate(LandingReviewHolders.COORDINATOR, "OWNER_JUDGMENT"), opened, review = LandingReviewContext(project = reviewProject))
+        val tag = "inline-landing:cand-ui-1"
+        compose.onNodeWithTag("$tag:title", useUnmergedTree = true).assertTextEquals("◐ Coordinator is sorting out one check")
+        compose.onNodeWithTag("$tag:status", useUnmergedTree = true).assertTextEquals("Coordinator handling")
+        compose.onNodeWithTag("$tag:stages:judge", useUnmergedTree = true).assertTextEquals("◆ Judge")
+        compose.onNodeWithTag("$tag:stages:land", useUnmergedTree = true).assertTextEquals("○ Land")
+        compose.onNodeWithTag("$tag:line", useUnmergedTree = true)
+            .assertTextEquals("Why it stopped: Check 7 needs uploaded screenshots to pass, but the policy forbids uploads.")
+        compose.onNodeWithTag("$tag:approve").assertDoesNotExist()
+        compose.onNodeWithTag("$tag:decline").assertDoesNotExist()
+        compose.onNodeWithTag("$tag:open-conversation").assertTextEquals("Open conversation ›").performClick()
+        compose.waitForIdle()
+        assertEquals(listOf("coordinator"), opened)
+
+        // The full card, with Decide myself ›, is in Details.
+        compose.onNodeWithTag("$tag:details").performClick()
+        compose.waitForIdle()
+        compose.onNodeWithTag("$tag:details-sheet").assertExists()
+        compose.onNode(hasText("Coordinator · Acme Notes") and hasAnyAncestor(hasTestTag("$tag:details-sheet")), useUnmergedTree = true).assertExists()
+        compose.onNodeWithTag("$tag:decide-myself").assertTextEquals("Decide myself ›").performClick()
+        compose.waitForIdle()
+        compose.onNode(hasTestTag("$tag:decline") and hasAnyAncestor(hasTestTag("$tag:details-sheet"))).assertTextEquals("Decline…")
+    }
+
+    @Test fun compactQuestionShowsTheQuestionAndAnswerOpensItInDetails() {
+        showCompact(
+            heldCandidate(LandingReviewHolders.COORDINATOR, "OWNER_JUDGMENT"),
+            review = LandingReviewContext(project = reviewProject, openItems = boundQuestion("cand-ui-1"), onAnswer = { _, _ -> null }),
+        )
+        val tag = "inline-landing:cand-ui-1"
+        compose.onNodeWithTag("$tag:title", useUnmergedTree = true).assertTextEquals("◆ One question before landing into main")
+        compose.onNodeWithTag("$tag:status", useUnmergedTree = true).assertTextEquals("Needs you")
+        compose.onNodeWithTag("$tag:stages:land", useUnmergedTree = true).assertTextEquals("◆ Your answer")
+        compose.onNodeWithTag("$tag:line", useUnmergedTree = true).assertTextEquals("Coordinator asks How should this land?")
+        compose.onNodeWithTag("$tag:approve").assertDoesNotExist()
+        compose.onNodeWithTag("$tag:details").assertDoesNotExist()
+        compose.onNodeWithTag("$tag:answer").assertTextEquals("Answer ›").performClick()
+        compose.waitForIdle()
+        compose.onNodeWithTag("$tag:details-sheet").assertExists()
+        compose.onNodeWithTag("$tag:question:answer").assertExists()
+    }
+
+    @Test fun compactUntrustedReviewLeadsWithTheWarningAndKeepsTheOwnersButtons() {
+        showCompact(heldCandidate(LandingReviewHolders.OWNER, "PROMPT_INJECTION"))
+        val tag = "inline-landing:cand-ui-1"
+        compose.onNodeWithTag("$tag:title", useUnmergedTree = true).assertTextEquals("◆ The diff tried to steer the reviewer")
+        compose.onNodeWithTag("$tag:status", useUnmergedTree = true).assertTextEquals("Needs you")
+        compose.onNodeWithTag("$tag:line", useUnmergedTree = true).assertTextEquals("The diff tried to steer the reviewer.")
+        compose.onNodeWithTag("$tag:decline").assertTextEquals("Decline…")
+        compose.onNodeWithTag("$tag:approve").assertTextEquals("Merge into main")
+    }
+
+    @Test fun compactUntrustedReviewHidesMergeWhenOwnerActionsMergeIsFalse() {
+        showCompact(
+            heldCandidate(LandingReviewHolders.OWNER, "PROMPT_INJECTION")
+                .copy(ownerActions = LandingCandidateOwnerActions(merge = false, decline = true, clearInjection = true)),
+            onApprove = { null },
+        )
+        val tag = "inline-landing:cand-ui-1"
+        compose.onNodeWithTag("$tag:title", useUnmergedTree = true).assertTextEquals("◆ The diff tried to steer the reviewer")
+        compose.onNodeWithTag("$tag:decline").assertTextEquals("Decline…")
+        compose.onNodeWithTag("$tag:approve").assertDoesNotExist()
+    }
+
+    @Test fun compactDeclinedReceiptSaysWhoDeclinedAndThatNothingWasPushed() {
+        showCompact(
+            heldCandidate(LandingReviewHolders.OWNER, "OWNER_JUDGMENT").copy(
+                state = LandingCandidateStates.DECLINED,
+                settledAt = "2026-12-07T14:13:00Z",
+                declineReason = "Needs changes",
+                declineReasonKind = LandingDeclineKind.NEEDS_CHANGES.name,
+            ),
+        )
+        val tag = "inline-landing:cand-ui-1"
+        compose.onNodeWithTag("$tag:title", useUnmergedTree = true).assertTextContains("× You declined this landing", substring = true)
+        compose.onNodeWithTag("$tag:status", useUnmergedTree = true).assertTextEquals("Declined")
+        compose.onNodeWithTag("$tag:stages", useUnmergedTree = true).assertDoesNotExist()
+        compose.onNodeWithTag("$tag:line", useUnmergedTree = true).assertTextEquals("tree 5e5bfca · nothing pushed to main")
+        compose.onNodeWithTag("$tag:approve").assertDoesNotExist()
+        compose.onNodeWithTag("$tag:details").performClick()
+        compose.waitForIdle()
+        compose.onNodeWithText("“Needs changes”").assertExists()
+        compose.onNodeWithText("Coordinator is revising").assertExists()
+    }
+
+    @Test fun compactChatCardSaysWhatLandedAndOpensTheFullReceipt() {
+        showCompact(sampleCandidate(LandingCandidateStates.LANDED, allPassed = true, verdict = "PASS"))
+        val tag = "inline-landing:cand-ui-1"
+        compose.onNodeWithTag("$tag:title", useUnmergedTree = true).assertTextEquals("✓ Landed into main · 3f1c2a9")
+        compose.onNodeWithTag("$tag:stages", useUnmergedTree = true).assertDoesNotExist()
+        compose.onNodeWithTag("$tag:line", useUnmergedTree = true).assertTextContains("Shell", substring = true)
+        compose.onNodeWithTag("$tag:details").performClick()
+        compose.waitForIdle()
+        compose.onNodeWithTag("$tag:tree-seal").assertTextEquals("✓ verified tree 5e5bfca == landed tree 5e5bfca")
+        compose.onNodeWithTag("$tag:steps:s1:kind").assertExists()
+        // The sheet's receipt is drawn open, with nothing to fold it.
+        compose.onNodeWithTag("$tag:expand").assertDoesNotExist()
+    }
+
+    @Test fun chatLineNamesTheFailedCheckAndTheQuietWait() {
+        val failedStep = sampleSteps()[0].copy(status = LandingPlanStepStatuses.FAILED, summary = "3 failed\nmore")
+        val failed = sampleCandidate(LandingCandidateStates.FAILED).let { it.copy(plan = it.plan!!.copy(steps = listOf(failedStep))) }
+        assertEquals(LandingChatLine.Failed("✕ Web typecheck & affected vitest — 3 failed"), InlineLandingCalls.chatLine(failed, now))
+        val quiet = sampleCandidate(LandingCandidateStates.VERIFYING).copy(quiet = true, quietSeconds = 360)
+        assertEquals(LandingChatLine.Quiet("Quiet · no output for 6m"), InlineLandingCalls.chatLine(quiet, now))
+        val running = sampleCandidate(LandingCandidateStates.VERIFYING)
+        assertEquals(LandingChatLine.Running("Browser visual check · Settings & Start Card", "2m 22s", 0), InlineLandingCalls.chatLine(running, now))
+    }
+
+    @Test fun compactTitleLeavesTheCountToTheCallLabelAndNamesTheKindOfBlock() {
+        val failedShell = sampleSteps()[0].copy(status = LandingPlanStepStatuses.FAILED)
+        val failed = sampleCandidate(LandingCandidateStates.FAILED).let {
+            it.copy(failureCode = "STEP_FAILED", plan = it.plan!!.copy(steps = listOf(failedShell)))
+        }
+        assertEquals("✕ Landing blocked · Shell check failed", InlineLandingCalls.compactTitle(failed))
+        val failedAgent = failedShell.copy(kind = LandingPlanStepKinds.AGENT_CHECK)
+        assertEquals("✕ Landing blocked · Agent check failed",
+            InlineLandingCalls.compactTitle(failed.copy(plan = failed.plan!!.copy(steps = listOf(failedAgent)))))
+        assertEquals("✕ Landing blocked · Conflict", InlineLandingCalls.compactTitle(failed.copy(state = LandingCandidateStates.CONFLICT)))
+        assertEquals("✕ Landing blocked", InlineLandingCalls.compactTitle(failed.copy(plan = null)))
+        assertEquals("◆ Ready to merge into main", InlineLandingCalls.compactTitle(sampleCandidate(LandingCandidateStates.AWAITING_OWNER)))
+        assertEquals("↻ Landing into main", InlineLandingCalls.compactTitle(sampleCandidate(LandingCandidateStates.VERIFYING)))
     }
 
     @Test fun sessionCardsLandingApprovalRevealCardTriggersRevealOnTap() {

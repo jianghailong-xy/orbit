@@ -1,4 +1,5 @@
 import type { PersistentVolume, PersistentVolumeClaim, Pod, Secret } from './kube-client';
+import { storageQuantity, storageShare } from './managed-runner-capacity';
 import type { ManagedRunnerProfile } from './managed-runner-profile';
 
 /**
@@ -56,6 +57,13 @@ export const MANAGED_RUNNER_NAME = 'Orbit Cloud';
 export const MANAGED_STOP_REPORT_FINALIZER = 'orbit.dev/managed-runner-stop-report';
 /** The Pod example's grace: beyond the 170-second supervisor/lease/event envelope. */
 export const MANAGED_POD_TERMINATION_GRACE_SECONDS = 240;
+/**
+ * How long past its `deletionTimestamp` a deleted Pod whose containers can no longer report (`podCannotReport`) is
+ * left to the manager's ordinary pass before the backstop releases its stop-report finalizer (`stopReportAbandoned`).
+ * The kubelet sets the stamp at the delete plus the Pod's grace, so the runner has had its whole termination grace
+ * before the stamp, and the manager this much longer to record the kubelet's report itself.
+ */
+export const MANAGED_STOP_REPORT_RELEASE_GRACE_SECONDS = 300;
 export const BOOTSTRAP_MOUNT = '/run/orbit-bootstrap';
 /**
  * The data volume's directory mounted at /tmp, on both backends (docker-channel/channel.py says the same).
@@ -107,6 +115,131 @@ export function runnerIdOfManagedPvc(claimName: string): string | null {
   return match ? match[1] : null;
 }
 
+// ── the pool of blank volumes (Tier 5A, docs/managed-runner-volume-pool.md) ─────────────────────────────────────────
+
+/** The label every object of a pool volume carries, naming its `managed_volume_pool` row. */
+export const VOLUME_POOL_LABEL = 'orbit.dev/volume-pool';
+/** A pool volume's own claim, which exists only while the volume is made. */
+export const volumePoolClaimName = (poolId: string): string => `mr-pool-${canonical(poolId)}`;
+/** The one Pod that formats and initializes a pool volume. */
+export const volumePoolInitPodName = (poolId: string): string => `mr-pool-init-${canonical(poolId)}`;
+
+/** The pool row a claim name was derived from, or null for any other name. */
+export function volumePoolIdOfClaim(claimName: string | undefined): string | null {
+  const match = /^mr-pool-([0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12})$/.exec(claimName ?? '');
+  return match ? match[1] : null;
+}
+
+/** The pool row an init Pod name was derived from, or null for any other name. */
+export function volumePoolIdOfInitPod(podName: string | undefined): string | null {
+  const match = /^mr-pool-init-([0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12})$/.exec(podName ?? '');
+  return match ? match[1] : null;
+}
+
+/** The capabilities the init-volume step adds, and nothing else: the runner Pod's init container's. */
+export const INIT_VOLUME_CAPABILITIES: readonly string[] = ['CHOWN', 'FOWNER', 'DAC_OVERRIDE'];
+
+/**
+ * A pool volume's claim: the data volume's shape (`buildManagedPvc`) under the pool's name, owned by nobody. Its PV is
+ * made by the same StorageClass as a runner's, which must retain it (`Retain`): deleting this claim once the volume is
+ * ready leaves the PV, formatted and initialized, Released for one mapping's claim to take.
+ */
+export function buildVolumePoolPvc(poolId: string, shape: { storageClass: string; capacity: string }, namespace: string): PersistentVolumeClaim {
+  return {
+    apiVersion: 'v1',
+    kind: 'PersistentVolumeClaim',
+    metadata: {
+      name: volumePoolClaimName(poolId),
+      namespace,
+      labels: { 'app.kubernetes.io/name': 'orbit-cloud-volume-pool', [VOLUME_POOL_LABEL]: canonical(poolId) },
+    },
+    spec: {
+      storageClassName: shape.storageClass,
+      accessModes: ['ReadWriteOnce'],
+      volumeMode: 'Filesystem',
+      resources: { requests: { storage: shape.capacity } },
+    },
+  };
+}
+
+/**
+ * The Pod that makes a pool volume ready: the runner image's `init-volume` alone, as root with the runner Pod's init
+ * container's three capabilities, on the pool claim mounted where a runner's is (/home/orbit, and its `.orbit-tmp` at
+ * /tmp). The kubelet's first mount formats the volume (mkfs.xfs), so the runner that later claims it is spared both.
+ * No token, Secret, drive, environment, network name or runner label: it can reach nothing a runner can, and there is
+ * nothing of a user on the volume to reach. The admission guard admits exactly this (`decidePodAdmission`, for a pool claim).
+ */
+export function buildVolumePoolInitPod(poolId: string, profile: ManagedRunnerProfile, image = profile.runner.image): Pod {
+  return {
+    apiVersion: 'v1',
+    kind: 'Pod',
+    metadata: {
+      name: volumePoolInitPodName(poolId),
+      namespace: profile.kubernetes.namespace,
+      labels: {
+        'app.kubernetes.io/name': 'orbit-cloud-volume-pool',
+        'orbit-test-environment': profile.environmentId,
+        [VOLUME_POOL_LABEL]: canonical(poolId),
+      },
+    },
+    spec: {
+      restartPolicy: 'Never',
+      automountServiceAccountToken: false,
+      enableServiceLinks: false,
+      hostNetwork: false,
+      hostPID: false,
+      hostIPC: false,
+      // Formatting a 100 GiB XFS volume and making a few directories: minutes would mean a stuck attach.
+      activeDeadlineSeconds: 600,
+      securityContext: { seccompProfile: { type: 'RuntimeDefault' } },
+      containers: [
+        {
+          name: 'init-volume',
+          image,
+          args: ['init-volume'],
+          securityContext: {
+            runAsUser: 0,
+            runAsGroup: 0,
+            runAsNonRoot: false,
+            allowPrivilegeEscalation: false,
+            readOnlyRootFilesystem: true,
+            capabilities: { drop: ['ALL'], add: [...INIT_VOLUME_CAPABILITIES] },
+          },
+          resources: profile.runner.resources.init,
+          volumeMounts: [
+            { name: 'user-state', mountPath: '/home/orbit' },
+            { name: 'user-state', mountPath: '/tmp', subPath: TMP_SUBPATH },
+          ],
+        },
+      ],
+      volumes: [{ name: 'user-state', persistentVolumeClaim: { claimName: volumePoolClaimName(poolId) } }],
+    },
+  };
+}
+
+/**
+ * Why the PV a pool claim was bound to cannot be a pool volume, or null when it can: bound to that claim, of the
+ * pool's storage class, a CSI volume, and retained — a PV the StorageClass would delete with its claim would be
+ * destroyed when the pool lets go of the claim.
+ */
+export function volumePoolPvProblem(pv: PersistentVolume, claimUid: string, storageClass: string): string | null {
+  if (pv.spec.claimRef?.uid !== claimUid) return 'the PV is bound to another claim';
+  if (pv.spec.storageClassName !== storageClass) return 'the PV belongs to another storage class';
+  if (!pv.spec.csi?.volumeHandle) return 'the PV has no CSI volume handle';
+  if (pv.spec.persistentVolumeReclaimPolicy !== 'Retain') {
+    return `the PV's reclaim policy is ${pv.spec.persistentVolumeReclaimPolicy ?? 'unset'}, not Retain: its storage class would delete it with the pool's claim`;
+  }
+  return null;
+}
+
+/**
+ * The claimRef that reserves a pool PV for one mapping's fixed-name claim, and nothing else: no UID, which the PV
+ * controller writes when that claim binds, so no claim of another name or namespace can bind it meanwhile.
+ */
+export function reservedClaimRef(runnerId: string, namespace: string) {
+  return { kind: 'PersistentVolumeClaim', apiVersion: 'v1', namespace, name: managedPvcName(runnerId) };
+}
+
 /** What every builder and check needs to know about the mapping. */
 export interface ManagedRunnerIdentity {
   ownerId: string;
@@ -115,7 +248,18 @@ export interface ManagedRunnerIdentity {
   namespace: string;
 }
 
-export function buildManagedPvc(identity: ManagedRunnerIdentity, profile: ManagedRunnerProfile): PersistentVolumeClaim {
+/**
+ * The data volume's claim, asking for `storage`: the runner's storage share (managed-runner-size.ts `runnerVolumeBytes`),
+ * by default a runner's of the profile's size. `volumeName`, a pool volume's PV reserved for this claim
+ * (`reservedClaimRef`), makes it bind to that PV instead of a new one: the claim is the same fixed-name claim either way,
+ * with the same marks.
+ */
+export function buildManagedPvc(
+  identity: ManagedRunnerIdentity,
+  profile: ManagedRunnerProfile,
+  volumeName?: string,
+  storage = storageQuantity(storageShare(profile).durableBytes),
+): PersistentVolumeClaim {
   return {
     apiVersion: 'v1',
     kind: 'PersistentVolumeClaim',
@@ -131,7 +275,8 @@ export function buildManagedPvc(identity: ManagedRunnerIdentity, profile: Manage
       storageClassName: profile.storage.className,
       accessModes: ['ReadWriteOnce'],
       volumeMode: 'Filesystem',
-      resources: { requests: { storage: profile.storage.capacity } },
+      resources: { requests: { storage } },
+      ...(volumeName ? { volumeName } : {}),
     },
   };
 }
@@ -414,11 +559,43 @@ export function podHeldForStopReport(pod: Pod): boolean {
 }
 
 /**
+ * Whether the kubelet says nothing of this Pod runs any more, so no further report of its stop will come: no container
+ * running, and the Pod terminal (Succeeded or Failed) or at least one container reported terminated. A node that
+ * rebooted under the Pod reports its containers so (exit 255, reason Unknown). A Pod the control plane made terminal
+ * for a node it cannot reach (PodGC, the taint manager) is not one: its node has said nothing, and may still be
+ * writing to the volume.
+ */
+export function podCannotReport(pod: Pod): boolean {
+  if (markedByControlPlane(pod)) return false;
+  const states = [...(pod.status?.initContainerStatuses ?? []), ...(pod.status?.containerStatuses ?? [])].map((c) => c.state);
+  if (states.some((state) => state?.running)) return false;
+  return podTerminated(pod) || states.some((state) => state?.terminated);
+}
+
+/**
+ * Whether the backstop may take the stop-report finalizer off this Pod at `now`: held by it, deleted, its containers
+ * unable to report (`podCannotReport`), and past its deletion stamp by MANAGED_STOP_REPORT_RELEASE_GRACE_SECONDS.
+ * A runner still alive keeps the finalizer, however long ago it was deleted, until its kubelet reports the stop.
+ */
+export function stopReportAbandoned(pod: Pod, now: Date): boolean {
+  const deletedAt = pod.metadata.deletionTimestamp ? Date.parse(pod.metadata.deletionTimestamp) : NaN;
+  if (!podHeldForStopReport(pod) || !Number.isFinite(deletedAt)) return false;
+  return now.getTime() - deletedAt >= MANAGED_STOP_REPORT_RELEASE_GRACE_SECONDS * 1000 && podCannotReport(pod);
+}
+
+/**
  * The reasons of a DisruptionTarget condition the control plane writes for a node it cannot reach
  * or has been told is out of service — PodGC and the taint manager. A Pod they made terminal was
  * declared stopped on its node's behalf, which is exactly when its processes cannot be vouched for.
  */
 const CONTROL_PLANE_DISRUPTIONS: ReadonlySet<string> = new Set(['DeletionByPodGC', 'DeletionByTaintManager']);
+
+/** Whether the control plane made the Pod terminal on its node's behalf (a DisruptionTarget of CONTROL_PLANE_DISRUPTIONS). */
+function markedByControlPlane(pod: Pod): boolean {
+  return (pod.status?.conditions ?? []).some(
+    (c) => c.type === 'DisruptionTarget' && c.status === 'True' && CONTROL_PLANE_DISRUPTIONS.has(c.reason ?? ''),
+  );
+}
 
 function declaredContainers(pod: Pod, key: 'initContainers' | 'containers'): string[] {
   const list = pod.spec[key];
@@ -436,10 +613,7 @@ function declaredContainers(pod: Pod, key: 'initContainers' | 'containers'): str
 export function podStopConfirmed(pod: Pod): boolean {
   if (!podTerminated(pod)) return false;
   const status = pod.status ?? {};
-  const markedByControlPlane = (status.conditions ?? []).some(
-    (c) => c.type === 'DisruptionTarget' && c.status === 'True' && CONTROL_PLANE_DISRUPTIONS.has(c.reason ?? ''),
-  );
-  if (markedByControlPlane) return false;
+  if (markedByControlPlane(pod)) return false;
   const declared = [...declaredContainers(pod, 'initContainers'), ...declaredContainers(pod, 'containers')];
   const reported = new Map([...(status.initContainerStatuses ?? []), ...(status.containerStatuses ?? [])].map((c) => [c.name, c.state]));
   if (declared.length === 0) return false;

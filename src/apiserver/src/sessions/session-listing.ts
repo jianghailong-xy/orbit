@@ -44,6 +44,7 @@ export interface ListingRowFacts {
   released?: boolean | null;
   lastTurnOutcome?: string | null;
   endReason?: string | null;
+  sandboxQueued?: boolean | null;
 }
 
 const knownPhase = (phase: string | null | undefined): string | null =>
@@ -59,12 +60,12 @@ const rowFailed = (row: ListingRowFacts): boolean =>
 export const listingRowNeedsOwner = (row: ListingRowFacts): boolean =>
   (row.pendingApprovals ?? 0) > 0 || (rowFailed(row) && !row.retryAt);
 
-/** `sessionIsWorking`: phase RUNNING or PENDING (the status word without the phase fields), or a failure the server
- *  is retrying. */
+/** `sessionIsWorking`: phase RUNNING or PENDING (the status word without the phase fields), phase IDLE with
+ *  `sandboxQueued` (all of its sandboxes waiting for room), or a failure the server is retrying. */
 export const listingRowIsWorking = (row: ListingRowFacts): boolean => {
   const phase = knownPhase(row.phase);
   const inFlight = phase ? phase === 'RUNNING' || phase === 'PENDING' : row.status === 'RUNNING' || row.status === 'PENDING';
-  return inFlight || (row.status === 'FAILED' && !!row.retryAt);
+  return inFlight || (phase === 'IDLE' && row.sandboxQueued === true) || (row.status === 'FAILED' && !!row.retryAt);
 };
 
 /** `sessionIsRunning`: executing now (phase RUNNING, or status RUNNING without phase), rather than queued or
@@ -72,6 +73,15 @@ export const listingRowIsWorking = (row: ListingRowFacts): boolean => {
 export const listingRowIsRunning = (row: ListingRowFacts): boolean => {
   const phase = knownPhase(row.phase);
   return phase ? phase === 'RUNNING' : row.status === 'RUNNING';
+};
+
+/** `isSessionQueued`: a turn waiting to be claimed (`phase` PENDING, not an armed retry's); from an older control plane,
+ *  the word PENDING/QUEUED. The word holds under the phase facts too: an armed retry is PENDING in phase but reads
+ *  AWAITING_INPUT or FAILED, while a queued turn reads PENDING (session-turn-state). */
+export const listingRowIsQueued = (row: ListingRowFacts): boolean => {
+  const word = row.status === 'PENDING' || row.status === 'QUEUED';
+  const phase = knownPhase(row.phase);
+  return word && (!phase || phase === 'PENDING');
 };
 
 /** A project's coordinator, in either lifecycle but never in Trash, as `GET /sessions/project-placement` finds it. */
@@ -112,6 +122,8 @@ export interface ListingFolderTally {
   jobs: boolean;
   /** A session in it waits for a free slot on a full runner (board docs/mocks/queue-on-folder-and-workspace). */
   waiting: boolean;
+  /** A session in it has a queued turn (any reason, plain Queued included): the folder's queued clock. */
+  queued: boolean;
 }
 
 /**
@@ -316,6 +328,7 @@ export function buildSessionListing(input: {
           : false,
         jobs: activity ? filed.some((session) => activity.jobs.has(session.id)) : false,
         waiting: activity ? filed.some((session) => !!activity.capacityHeld?.has(session.id)) : false,
+        queued: filed.some((session) => !!session.row && listingRowIsQueued(session.row)),
       });
     }
   }

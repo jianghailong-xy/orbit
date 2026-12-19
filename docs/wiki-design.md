@@ -686,7 +686,7 @@ EXECUTABLE 判据）——随维护会话在 P11（2026-10-19）删除：维护�
   - TOP 的 `Wiki` 行留着：它是 W（§12.3.3）、侧栏收起后的入口，也是没有 space 时的入口。
   - 亮哪一行：屏幕上是哪个 space 就亮它那一行，`/wiki` 不带 slug 时亮默认打开的那个（§12.3.4）；TOP 的 `Wiki` 只在不属于这一组的页面亮，即跨 space 的 Review、不存在的 space，以及这一组折叠时。收起的图标栏没有这一组，所有 wiki 路由都亮 Wiki 图标。
   - 这一组目前只在 web（桌面侧栏和手机网页的抽屉）；iOS、iPad、macOS、Android 的抽屉还是 §12.2 那一行。
-- **路由**：`/wiki`、`/wiki/:space`、`/wiki/:space/t/:topic`、`/wiki/:space/e/:entry`（右侧抽屉）、`/wiki/review`。10-06 起加 `/wiki/:space/activity`；`/wiki` 不带 slug 时按 §12.3.4 的默认规则打开，不再是第一个 space。
+- **路由**：`/wiki`、`/wiki/:space`、`/wiki/:space/t/:topic`、`/wiki/:space/e/:entry`（右侧抽屉）、`/wiki/:space/review`（12-17 起每个 space 只在自己的 Review 里审阅，`/wiki/review` 跨 space 的 Review 已移除）。10-06 起加 `/wiki/:space/activity`；`/wiki` 不带 slug 时按 §12.3.4 的默认规则打开，不再是第一个 space。
 - **首页**：Principles → Topics 网格 → Recent decisions；右栏依次是 Review、Recently changed、Agents used the wiki。10-06 改为：首页是内容，即原则组和按大类排的文档；Review、Plan、Recent decisions、Recently changed、Agents used 连同状态行都进 Activity 页（§12.3.1–12.3.2，效果图 30、31、33）。
 - **主题页**：Summary（生成的、每句都有脚注、标注生成时的 ref）加上按类型分组的条目。
   - Summary 是 `wiki_topic_summary` 缓存，只能引用本主题的条目下标，越界的引用会被剥掉（Wikova 问答路径那种确定性校验）；

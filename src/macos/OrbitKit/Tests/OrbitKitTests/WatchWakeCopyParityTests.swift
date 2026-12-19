@@ -7,7 +7,7 @@ import XCTest
 ///
 /// `WatchWake.swift` is a hand-copy of the browser's reading of a wake (`lib/watches.ts`'s
 /// `parseWatchWake`) and of the card it draws (`WatchWakeCard.tsx`), and the console's Watching strip
-/// is a hand-copy of `WatchCard.tsx` and `WatchRelations.tsx`. The Swift client and the browser bundle
+/// is a hand-copy of `WatchRelations.tsx`. The Swift client and the browser bundle
 /// share no compiler, so a sentence reworded at one end simply never appears at the other — and the
 /// one that matters most here is the reading itself: a head line the server reworded, or a marker
 /// only one end knows, turns every wake back into a bubble that looks typed by the user. That was the
@@ -30,7 +30,6 @@ final class WatchWakeCopyParityTests: XCTestCase {
 
     private static let webWatches = "src/web/src/lib/watches.ts"
     private static let webWakeCard = "src/web/src/components/WatchWakeCard.tsx"
-    private static let webCard = "src/web/src/components/WatchCard.tsx"
     private static let webRelations = "src/web/src/components/WatchRelations.tsx"
     private static let webWorkspace = "src/web/src/components/WorkspaceView.tsx"
 
@@ -199,7 +198,6 @@ final class WatchWakeCopyParityTests: XCTestCase {
                                                          reason: nil, changedTargets: [])),
                        "the line saying nobody typed the turn", Self.webWakeCard)
         assertRendered(web, WatchWakeCard.undelivered, "the undelivered line", Self.webWakeCard)
-        assertRendered(web, WatchWakeCard.viewWatch, "the way to the watch", Self.webWakeCard)
         assertRendered(web, WatchWakeCard.rawSummary, "the fold the original text stays behind",
                        Self.webWakeCard)
         // How many targets are named before the card stops counting them out.
@@ -341,37 +339,6 @@ final class WatchWakeCopyParityTests: XCTestCase {
 
     // MARK: the strip above the composer
 
-    /// The card's labelled rows. This client had none of them — one headline and one line of
-    /// condition — and the two it was missing entirely (what happens when the condition holds, and
-    /// when the watch runs out) are exactly what a person above a composer is deciding about.
-    func testTheCardsRowLabelsAreTheBrowsersRowLabels() throws {
-        let labels = try captures(try flat(Self.webCard), "<dt>(.*?)</dt>")
-        guard !labels.isEmpty else {
-            throw ParityError.notDeclared(what: "any <dt> label", file: Self.webCard)
-        }
-        let mine = [WatchRowLabel.watching, WatchRowLabel.progress, WatchRowLabel.updated,
-                    WatchRowLabel.then, WatchRowLabel.expires]
-        var last = -1
-        for label in mine {
-            // Written bare, or as one arm of the live/ended ternary the browser picks it with.
-            guard let at = labels.firstIndex(where: { $0 == label || $0.contains("'\(label)'") }) else {
-                return XCTFail("the \(label) row drifted: \(Self.webCard) no longer labels a row "
-                                   + "\(label.debugDescription). Rows this client draws and the "
-                                   + "browser doesn't are rows one set of readers can't ask about.")
-            }
-            XCTAssertGreaterThan(at, last, "the \(label) row moved: the two cards read top to bottom "
-                                     + "in different orders, which is the same card twice only to "
-                                     + "somebody who never sees both.")
-            last = at
-        }
-        // The cap itself lives in the shared library, not in the card: the strip's Watching row caps
-        // at the same number, and one declaration is what keeps the two ends of the browser from
-        // drifting apart from each other as well as from this client.
-        let shown = try capture(try flat(Self.webWatches), "const SHOWN_TARGETS = (\\d+)",
-                                "SHOWN_TARGETS", Self.webWatches)
-        XCTAssertEqual(String(WatchProjection.shownTargets), shown)
-    }
-
     /// The line the strip always opens as: the fixed "Watching" title, then what the wait is for —
     /// the one target a lone watch over one names, the threshold a lone watch over several asks
     /// for, or the distinct targets several watches cover — and, when it names no one target,
@@ -418,23 +385,18 @@ final class WatchWakeCopyParityTests: XCTestCase {
             WatchFixture.watch(id: "W1", targets: WatchFixture.tasks(4, met: 2)),
         ]))
         XCTAssertEqual(waitAll.lineTargetWord, "all 4 tasks")
-        // The one condition the two ends say different things about, and why: the browser reads
-        // predicateVersion 2, so it states the quorum's own count — "2 of 4 tasks" — while this
-        // client reads grammar 1, where a quorum is a term it does not know, and counts the targets
-        // instead. Both halves are asserted — the browser's branch here, this client's own word in
-        // `SessionWatchingTests` — so neither drifts, and the difference stays the grammar each
-        // client reads rather than becoming a copy that happens to agree.
+        // A quorum states its own count at both ends, never past the targets it reads: the
+        // browser's branch is asserted here beside this client's word, so neither drifts.
         let webLib = try flat(Self.webWatches)
         XCTAssertTrue(webLib.contains("if (p.kind === 'AT_LEAST') return { needed: Math.min(p.count, of), of };"),
                       "the browser stopped stating an AT_LEAST's own count: \(Self.webWatches) no "
-                          + "longer reads the quorum through `thresholdOf`. This client's v1 line "
-                          + "still counts the targets instead of naming a requirement it can't read.")
+                          + "longer reads the quorum through `thresholdOf`, as this client's line does.")
         let quorum = try XCTUnwrap(WatchSessionSummary(sessionID: "S1", watches: [
             WatchFixture.watch(id: "W1", predicate: ["kind": "AT_LEAST", "count": 2,
                                                      "over": "ALL_TARGETS", "leaf": "TASK_TERMINAL"],
                                targets: WatchFixture.tasks(4), predicateVersion: 2),
         ]))
-        XCTAssertEqual(quorum.lineTargetWord, "4 tasks", "a condition this client can't read states no threshold")
+        XCTAssertEqual(quorum.lineTargetWord, "2 of 4 tasks")
         let several = try XCTUnwrap(WatchSessionSummary(sessionID: "S1", watches: [
             WatchFixture.watch(id: "W1", targets: [WatchFixture.target("T1"), WatchFixture.target("T2")]),
             WatchFixture.watch(id: "W2", targets: [WatchFixture.target("T2")]),

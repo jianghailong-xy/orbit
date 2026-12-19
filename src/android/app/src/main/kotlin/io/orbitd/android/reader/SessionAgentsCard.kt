@@ -196,7 +196,7 @@ internal fun SessionAgentsCardView(
 @Composable
 private fun AgentsBandCurrent(summary: SubagentSessionSummary) {
     val run = summary.current ?: return
-    val place = run.workspaceName?.takeIf { it.isNotEmpty() }
+    val place = run.place
     if (place != null) {
         AgentFactChip(text = place)
     } else if (!summary.currentIsOwnModel) {
@@ -334,7 +334,7 @@ private fun AgentListRow(
     val stopped = !run.isRunning && tone == SubagentEnd.Tone.STOPPED
     val parts = buildList {
         SubagentSessionSummary.sheetModelLabel(run)?.let(::add)
-        run.workspaceName?.takeIf { it.isNotEmpty() }?.let(::add)
+        run.place?.let(::add)
         if (!run.isRunning && !run.readonly && tone == SubagentEnd.Tone.OK && run.changedFiles.isNotEmpty()) {
             add(if (run.changedFiles.size == 1) "1 file" else "${run.changedFiles.size} files")
         }
@@ -514,6 +514,6 @@ private fun agentEngineTint(engine: String?): Color = when (engine) {
     "dsh" -> Color(0xFF4D6BFF)
     "kimi" -> Color(0xFF1A73F2)
     "antigravity" -> Color(0xFF4285F4)
-    "cursor", "codex", "opencode", "grok" -> MaterialTheme.colorScheme.onSurface
+    "cursor", "codex", "opencode", "grok", "pi" -> MaterialTheme.colorScheme.onSurface
     else -> MaterialTheme.colorScheme.onSurfaceVariant
 }

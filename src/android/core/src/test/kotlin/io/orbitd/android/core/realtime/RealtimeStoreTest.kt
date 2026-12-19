@@ -40,6 +40,7 @@ class RealtimeStoreTest {
         val pageFailures = mutableMapOf<Long, Int>()
         var pending = true
         var title = "original"
+        var openResponse: String? = null
         var workspaces = """[{"id":"w1","name":"Alpha"}]"""
         var directoryError: Int? = null
         var detailError: Int? = null
@@ -90,6 +91,7 @@ class RealtimeStoreTest {
                     val captured = title
                     heldDirectory?.let { withContext(NonCancellable) { it.await() } }
                     directoryError?.let { return@HttpTransport ApiResponse(it, "{}".encodeToByteArray()) }
+                    openResponse?.let { return@HttpTransport response(it) }
                     response("""[{"id":"s1","title":"$captured","status":"RUNNING","capabilities":{"canSend":true},"permissionMode":"safe"}]""")
                 }
                 path == listOf("workspaces") -> response(workspaces)
@@ -254,6 +256,20 @@ class RealtimeStoreTest {
         assertTrue(store.state.value.session!!.fresh)
         assertFalse(rig.reads.any { it.api.path == listOf("projects", "p1", "integration") })
         assertNull(store.state.value.session!!.snapshot!!.standing["integration"])
+    }
+
+    @Test fun deselectSessionOnlyClearsMatchingSelection() = runTest {
+        val rig = Rig(this)
+        val (_, store) = rig.start()
+        assertEquals("s1", store.state.value.session?.id)
+        store.selectSession("s2"); runCurrent()
+        assertEquals("s2", store.state.value.session?.id)
+        // Exiting s1 disposes after s2 already mounted: s2 must stay selected.
+        store.deselectSession("s1"); runCurrent()
+        assertEquals("s2", store.state.value.session?.id)
+        // Exiting s2 clears the selection once it matches.
+        store.deselectSession("s2"); runCurrent()
+        assertNull(store.state.value.session)
     }
 
     /** A read of it that fails costs the conversation nothing: the snapshot is fresh without it, and the card draws no row. */
@@ -829,6 +845,23 @@ class RealtimeStoreTest {
         advanceTimeBy(5_000); runCurrent()
         assertEquals(emptyList<String>(), rig.lists(start))
         assertEquals(revision + 1, store.state.value.invalidationRevision)
+    }
+
+    @Test fun aSandboxQueueChangeRefreshesTheOpenListWithoutItsCursor() = runTest {
+        val rig = Rig(this)
+        rig.openResponse = """{"full":true,"sessions":[{"id":"s1","phase":"IDLE"}],"cursor":"c0"}"""
+        val (_, store) = rig.start()
+        rig.event("sessions.list_changed", "", """{"version":"v1"}""")
+        val start = rig.reads.size
+        rig.openResponse = """{"full":true,"sessions":[{"id":"s1","phase":"IDLE","sandboxQueued":true}],"cursor":"c1"}"""
+        rig.event("session.updated", "s1", """{"id":"s1","phase":"IDLE","sandboxQueued":true}""")
+        assertEquals(listOf(""), rig.openReads(start))
+        assertEquals("true", store.state.value.directory?.sessions?.get("open")?.single()?.text("sandboxQueued"))
+        val next = rig.reads.size
+        rig.openResponse = """{"full":true,"sessions":[{"id":"s1","phase":"IDLE"}],"cursor":"c2"}"""
+        rig.event("session.updated", "s1", """{"id":"s1","phase":"IDLE"}""")
+        assertEquals(listOf(""), rig.openReads(next))
+        assertNull(store.state.value.directory?.sessions?.get("open")?.single()?.text("sandboxQueued"))
     }
 
     /** R1's safety read: the stream up and no hint, the Open list is read at most once a minute — and it is read. */

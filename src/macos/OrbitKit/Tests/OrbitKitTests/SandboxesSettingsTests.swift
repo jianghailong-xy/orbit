@@ -80,11 +80,15 @@ final class SandboxesSettingsTests: XCTestCase {
         XCTAssertEqual(cap.me.sandboxesAvailable, true)
         XCTAssertTrue(cap.me.preferences?.sandboxesOn ?? true)
         XCTAssertEqual(cap.turnedOn.preferences?.sandboxesEnabled, true)
-        XCTAssertEqual(cap.sandboxes.count, 5)
+        XCTAssertEqual(cap.sandboxes.count, 6)
 
-        // History order: Running/Pending -> Stopped -> Failed -> Deleted (newest first within each).
+        // History order: Running/Pending -> Stopped/Cancelled -> Failed -> Deleted (newest first within each).
         let ordered = AccountSandboxes.orderedHistory(cap.sandboxes)
-        XCTAssertEqual(ordered.map(\.state), ["RUNNING", "RUNNING", "STOPPED", "FAILED", "PURGED"])
+        XCTAssertEqual(ordered.map(\.state), ["RUNNING", "RUNNING", "CANCELLED", "STOPPED", "FAILED", "PURGED"])
+        XCTAssertEqual(AccountSandboxes.groupRank("CANCELLED"), AccountSandboxes.groupRank("STOPPED"))
+        XCTAssertLessThan(AccountSandboxes.groupRank("CANCELLED"), AccountSandboxes.groupRank("FAILED"))
+        XCTAssertEqual(AccountSandboxes.dotKind("CANCELLED"), .stopped)
+        XCTAssertTrue(AccountSandboxes.settledStates.contains("CANCELLED"))
 
         // Running & pending rows sorted by metered first then largest core-hours share.
         let current = try XCTUnwrap(cap.usageOff.months.first)
@@ -95,9 +99,14 @@ final class SandboxesSettingsTests: XCTestCase {
         XCTAssertEqual(active[0].row.id, canary.id)
         XCTAssertGreaterThan(active[0].coreHours, active[1].coreHours)
         XCTAssertEqual(active[1].row.id, webBuilder.id)
+        // A queued one adds nothing while it waits: no share, even when it ran earlier this month.
+        let waiting = AccountSandbox(id: canary.id, state: "QUEUED", imageRef: canary.imageRef, createdAt: canary.createdAt)
+        XCTAssertEqual(AccountSandboxes.activeRows([waiting], currentMonth: current).first?.coreHours, 0)
 
         // StoppedByTurningOff counts only active/pending sandboxes.
         XCTAssertEqual(AccountSandboxes.stoppedByTurningOff(cap.sandboxes).count, 2)
+        let cancelledRow = try XCTUnwrap(cap.sandboxes.first { $0.state == "CANCELLED" })
+        XCTAssertTrue(AccountSandboxes.stoppedByTurningOff([cancelledRow]).isEmpty)
 
         // Empty usage decodes cleanly.
         XCTAssertEqual(cap.emptyUsage.months.first?.coreHours, 0)
@@ -107,6 +116,7 @@ final class SandboxesSettingsTests: XCTestCase {
     func testFormattingMatchesSandboxRowsTS() throws {
         let cap = try capture()
         let running = try XCTUnwrap(cap.sandboxes.first { $0.purpose?.contains("canary") == true })
+        let cancelled = try XCTUnwrap(cap.sandboxes.first { $0.state == "CANCELLED" })
         let failed = try XCTUnwrap(cap.sandboxes.first { $0.state == "FAILED" })
         let stopped = try XCTUnwrap(cap.sandboxes.first { $0.state == "STOPPED" })
         let purged = try XCTUnwrap(cap.sandboxes.first { $0.state == "PURGED" })
@@ -114,7 +124,9 @@ final class SandboxesSettingsTests: XCTestCase {
         XCTAssertEqual(AccountSandboxes.billName(running), "Run the apiserver pg specs for the canary fix")
         XCTAssertEqual(AccountSandboxes.imageLine(running), "orbit-sandbox @eeeeeeeeeeee")
         XCTAssertEqual(AccountSandboxes.accountDiskLine(running), "1.2 GB of 20 GB")
-        XCTAssertEqual(AccountSandboxes.failureLine(failed), "Failed: stopped (AGENT) before it first ran")
+        XCTAssertEqual(AccountSandboxes.stateLine(cancelled), "Cancelled: stopped by an agent")
+        XCTAssertEqual(AccountSandboxes.accountDiskLine(cancelled), "10 GB disk")
+        XCTAssertEqual(AccountSandboxes.failureLine(failed), "Failed: the unpack Pod ended (exit 1, Error). The sandbox's disk is 10 GiB")
         XCTAssertEqual(AccountSandboxes.stateLine(stopped), "Stopped: its time ran out")
         XCTAssertEqual(AccountSandboxes.accountDiskLine(purged), "10 GB disk")
         XCTAssertEqual(AccountSandboxes.deletedLine(purged, timeZone: TimeZone(secondsFromGMT: 0)!),
@@ -151,6 +163,42 @@ final class SandboxesSettingsTests: XCTestCase {
                        "Started after 2 h 10 min in the queue")
         XCTAssertEqual(AccountSandboxes.historyLine(SandboxEvent(id: "q3", kind: "QUEUE_ENDED", at: "2026-12-04T00:00:00Z", queueOutcome: "CANCELLED")),
                        "Left the queue: stopped")
+    }
+
+    /// The History row's strip (web `runWhen`, `historyResources`) and the running line's start (web `timeLine`), in UTC.
+    func testHistoryStripMatchesSandboxRowsTS() throws {
+        let utc = TimeZone(secondsFromGMT: 0)!
+        let now = try XCTUnwrap(RelativeTime.parse("2026-12-17T15:00:00Z"))
+        func row(_ state: String, start: String? = nil, stop: String? = nil, stopsAt: String? = nil,
+                 requested: String? = "2026-12-17T14:03:00Z", kind: String? = nil, used: String? = nil) -> AccountSandbox {
+            AccountSandbox(id: "s", kind: kind, state: state, imageRef: "orbit-sandbox", cpuMillis: 4000, memoryMiB: 16384, diskGiB: 40,
+                           createdAt: "2026-12-17T11:30:00Z", stopsAt: stopsAt, diskUsedBytes: used,
+                           runStartedAt: start, stoppedAt: stop, requestedAt: requested)
+        }
+        func when(_ r: AccountSandbox) -> String? {
+            AccountSandboxes.runWhen(r, now: now, timeZone: utc).map { "\($0.label) \($0.value)" }
+        }
+        XCTAssertEqual(when(row("RUNNING", start: "2026-12-17T12:40:00Z")), "Started 12:40")
+        XCTAssertEqual(when(row("STARTING")), "Since 14:03")
+        XCTAssertEqual(when(row("STOPPED", start: "2026-12-17T09:12:00Z", stop: "2026-12-17T09:59:00Z")), "Ran 09:12–09:59")
+        XCTAssertEqual(when(row("STOPPED", start: "2026-12-16T13:05:00Z", stop: "2026-12-16T21:05:00Z")), "Ran Dec 16, 13:05–21:05")
+        XCTAssertEqual(when(row("STOPPED", start: "2026-12-16T22:40:00Z", stop: "2026-12-17T01:10:00Z")), "Ran Dec 16, 22:40 – Dec 17, 01:10")
+        XCTAssertEqual(when(row("PURGED", start: "2025-10-15T10:02:00Z", stop: "2025-10-15T10:44:00Z")), "Last ran Oct 15, 2025, 10:02–10:44")
+        XCTAssertEqual(when(row("FAILED")), "Made 11:30")
+        XCTAssertNil(when(row("QUEUED")))
+        XCTAssertNil(when(row("FAILED", requested: nil)), "an older apiserver sends no times")
+
+        let measured = AccountSandboxes.historyResources(row("STOPPED", used: String(6 * 1_073_741_824)))
+        XCTAssertEqual([measured.cpu, measured.memory, measured.disk?.detail], ["4 cores", "16 GB", "6 / 40 GB"])
+        XCTAssertEqual(measured.disk?.percent, 15)
+        XCTAssertEqual(AccountSandboxes.historyResources(row("PURGED", used: "1073741824")).disk?.detail, "40 GB")
+        XCTAssertNil(AccountSandboxes.historyResources(row("PURGED", used: "1073741824")).disk?.percent)
+        XCTAssertNil(AccountSandboxes.historyResources(row("STOPPED", kind: "WINDOWS")).disk)
+
+        let running = row("RUNNING", start: "2026-12-17T12:40:00Z", stopsAt: "2026-12-17T16:17:00Z")
+        XCTAssertEqual(AccountSandboxes.timeLine(running, now: now, timeZone: utc), "started 12:40 · 1h 17m left")
+        XCTAssertEqual(AccountSandboxes.timeLine(running, now: now, timeZone: utc, withStart: false), "1h 17m left")
+        XCTAssertEqual(AccountSandboxes.timeLine(row("RUNNING", stopsAt: "2026-12-17T16:17:00Z"), now: now, timeZone: utc), "1h 17m left")
     }
 
     func testChartMathAndHomeRowValue() throws {
@@ -196,6 +244,11 @@ final class SandboxesSettingsTests: XCTestCase {
         let activeVal = AccountSandboxes.homeRowValue(enabled: true, rows: cap.sandboxes)
         XCTAssertEqual(activeVal?.text, "2 running")
         XCTAssertEqual(activeVal?.active, true)
+        // Cancelled and stopped rows are settled: only the running one and the queued one count.
+        let mixed = ["RUNNING", "QUEUED", "CANCELLED", "CANCELLED", "STOPPED"].enumerated().map { i, state in
+            AccountSandbox(id: "s\(i)", state: state, imageRef: "orbit", createdAt: "2026-12-15T00:00:00Z")
+        }
+        XCTAssertEqual(AccountSandboxes.homeRowValue(enabled: true, rows: mixed)?.text, "1 running · 1 queued")
     }
 
     // MARK: - APIClient routes
@@ -228,7 +281,7 @@ final class SandboxesSettingsTests: XCTestCase {
         let events = try await api.sandboxHistory(failedID)
         try await api.deleteSandbox("sb-1")
 
-        XCTAssertEqual(rows.count, 5)
+        XCTAssertEqual(rows.count, 6)
         XCTAssertEqual(usage.months.count, 3)
         XCTAssertEqual(events.count, 2)
         XCTAssertEqual(seen.calls.map { "\($0.0) \($0.1)" }, [
@@ -436,7 +489,7 @@ final class SandboxesSettingsTests: XCTestCase {
         XCTAssertTrue(pages.contains("case .sandboxes: return AccountSandboxes.pageDescription"))
 
         let shell = try raw("src/macos/OrbitApp/Sources/OrbitApp/Views/SettingsMacShell.swift")
-        XCTAssertTrue(shell.contains(".storage, .sandboxes, .profile"))
+        XCTAssertTrue(shell.contains("group(\"Resources\", pages: [.storage, .sandboxes]"))
         XCTAssertTrue(shell.contains("$0 != .sandboxes || model.user?.sandboxesAvailable == true"))
         XCTAssertTrue(shell.contains("case .sandboxes: SettingsMacSandboxesPage()"))
 

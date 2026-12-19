@@ -234,10 +234,16 @@ class SandboxesSettingsTest {
         ).assertExists()
         compose.onNodeWithText(AccountSandboxes.CANCEL).performClick()
 
-        // Expanding History → All sandboxes shows all 5 captured sandboxes and loads event timeline on demand
+        // Expanding History → All sandboxes shows all 6 captured sandboxes and loads event timeline on demand
         compose.onNodeWithTag("sandboxes-all-toggle").performScrollTo().performClick()
         compose.waitUntil(60_000) {
-            compose.onAllNodesWithText("Failed: stopped (AGENT) before it first ran").fetchSemanticsNodes().isNotEmpty()
+            compose.onAllNodesWithText("Cancelled: stopped by an agent").fetchSemanticsNodes().isNotEmpty()
+        }
+        compose.onNodeWithText("Failed: the unpack Pod ended (exit 1, Error). The sandbox's disk is 10 GiB").assertExists()
+        // When each was made is in its strip under the first line (docs/mocks/sandbox-run-start-native/history-rows.png).
+        for (state in listOf("CANCELLED", "FAILED")) {
+            val row = AccountSandboxes.decodeSandboxes(cap["sandboxes"]!!).first { it.state == state }
+            compose.onNode(hasText("Made") and hasAnyAncestor(hasTestTag("sandbox-history-strip:${row.id}")), useUnmergedTree = true).assertExists()
         }
         compose.onAllNodes(hasText(AccountSandboxes.HISTORY_BUTTON) and hasClickAction())[0].performScrollTo().performClick()
         compose.waitUntil(60_000) {
@@ -260,8 +266,12 @@ class SandboxesSettingsTest {
             compose.onAllNodesWithText("Run the runner-go tests on Windows").fetchSemanticsNodes().isNotEmpty()
         }
         compose.onNodeWithText("Windows · win11-dev · Running", substring = true).assertExists()
-        // The queued one has no core-hours this month, so Running and pending leaves it to History (web `activeRows`).
-        compose.onNodeWithText("Queued · position 2", substring = true).assertDoesNotExist()
+        // Queued sandboxes appear in Running and pending even without core-hours this month, with no Stop (web `active`, 7a5451d20b).
+        val queued = AccountSandboxes.decodeSandboxes((scene["all"] as JsonObject)["items"]!!).single { it.state == "QUEUED" }
+        compose.onNode(hasText("Windows · win11-dev · Queued · position 2", substring = true) and hasAnyAncestor(hasTestTag("sandbox-active:${queued.id}")))
+            .assertExists()
+        compose.onAllNodes(hasText(AccountSandboxes.STOP_BUTTON) and hasClickAction() and hasAnyAncestor(hasTestTag("sandbox-active:${queued.id}")))
+            .assertCountEquals(0)
         compose.onAllNodesWithText("Disk").assertCountEquals(0)
 
         // Turning off: both are Windows, so no Linux disk is promised.

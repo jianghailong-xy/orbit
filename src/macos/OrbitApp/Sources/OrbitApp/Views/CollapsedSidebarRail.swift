@@ -15,6 +15,7 @@ struct CollapsedSidebarRail: View {
     var onToggleSidebar: () -> Void = {}
     /// The workspace whose settings its avatar's right-click menu opened.
     @State private var editingWorkspace: Agent?
+    @State private var opensAddMachine = false
 
     private var selectedProjectID: String? {
         guard model.selectedSection == .agents, let address = model.projectSessionsColumnDestination else { return nil }
@@ -38,10 +39,10 @@ struct CollapsedSidebarRail: View {
         let sections = AgentListLogic.sidebarSections(
             AppSection.workSections,
             wiki: model.wiki?.shown == true,
-            projectsWaiting: model.projects?.needsYouCount ?? 0,
             wikiWaiting: model.wiki?.waiting ?? 0,
             scheduled: model.scheduled.map { !$0.unsupported } ?? false,
             scheduledNeedsYou: model.scheduled?.needsYouCount ?? 0,
+            scheduledRunning: model.scheduled?.running ?? false,
             drive: model.drive?.shown == true
         )
         let workspaces = agents?.orderedItems ?? []
@@ -63,7 +64,7 @@ struct CollapsedSidebarRail: View {
             .frame(maxWidth: .infinity)
             .frame(height: OrbitTokens.Sidebar.brandHeight)
             ScrollView(.vertical) {
-                VStack(spacing: 4) {
+                VStack(spacing: OrbitTextScale.points(4)) {
                     if !isFullScreen {
                         CollapsedRailToggleItem(action: onToggleSidebar)
                     }
@@ -80,7 +81,7 @@ struct CollapsedSidebarRail: View {
                         Rectangle()
                             .fill(OrbitTokens.Palette.borderSubtle)
                             .frame(width: OrbitTokens.Sidebar.railDividerWidth, height: 1)
-                            .padding(.vertical, 4)
+                            .padding(.vertical, OrbitTextScale.points(4))
                     }
 
                     ForEach(workspaces) { agent in
@@ -113,7 +114,7 @@ struct CollapsedSidebarRail: View {
                     }
                 }
                 .frame(maxWidth: .infinity)
-                .padding(.vertical, 8)
+                .padding(.vertical, OrbitTextScale.points(8))
             }
             .scrollIndicators(.never)
             .frame(maxHeight: .infinity)
@@ -125,7 +126,9 @@ struct CollapsedSidebarRail: View {
         .background(OrbitTokens.Palette.canvas.ignoresSafeArea())
         .ignoresSafeArea(.container, edges: .top)
         .sheet(item: $editingWorkspace) { agent in
-            if let agents = model.agents { AgentSettingsSheet(agents: agents, agent: agent) }
+            if let agents = model.agents {
+                AgentSettingsSheet(agents: agents, agent: agent, opensAddMachine: opensAddMachine)
+            }
         }
         // If the app launches with the sidebar already collapsed, `SectionSidebar` may not mount
         // until expanded — ensure the rail's own data loads immediately (including over a launch snapshot).
@@ -142,20 +145,31 @@ struct CollapsedSidebarRail: View {
         model.openAgent(id)
     }
 
-    @ViewBuilder
+    /// A workspace row's right-click menu (docs/mocks/workspace-row-menu).
     private func workspaceMenu(_ agent: Agent) -> some View {
-        Button("New Session") {
-            openWorkspace(agent.id)
-            model.newSessionInCurrentAgent()
-        }
-        Button("Open Sessions") { openWorkspace(agent.id) }
-        Divider()
-        Button("Workspace Settings…") { editingWorkspace = agent }
-        if let path = agent.workDir {
-            Button("Copy Path") { PlatformPasteboard.copyString(path) }
-        }
-        if let runnerID = agent.runnerId {
-            Button("Show Machine") { model.route(to: .runner(runnerID)) }
+        ForEach(WorkspaceRowMenuItem.items(for: agent, managedStatus: model.managedRunner?.status), id: \.self) { item in
+            switch item {
+            case .wakeMachine:
+                Button("Wake Machine") { Task { await model.managedRunner?.wake(for: agent) } }
+                    .disabled(model.managedRunner?.acting == true)
+            case .newSession:
+                Button("New Session") {
+                    openWorkspace(agent.id)
+                    model.newSessionInCurrentAgent()
+                }
+            case .divider:
+                Divider()
+            case .addMachine:
+                Button("Add Machine…") {
+                    opensAddMachine = true
+                    editingWorkspace = agent
+                }
+            case .settings:
+                Button("Settings…") {
+                    opensAddMachine = false
+                    editingWorkspace = agent
+                }
+            }
         }
     }
 }
@@ -211,6 +225,18 @@ struct CollapsedRailSectionItem: View {
                     CollapsedRailNeedsYouBadge(count: row.waiting)
                         .padding(.top, 1)
                         .padding(.trailing, 1)
+                }
+            }
+            .overlay(alignment: .bottomTrailing) {
+                // A scheduled run running: a workspace avatar's running dot, in the same corner.
+                if row.running {
+                    Circle()
+                        .fill(OrbitTokens.Palette.brand)
+                        .frame(width: OrbitTextScale.points(6), height: OrbitTextScale.points(6))
+                        .overlay(Circle().stroke(OrbitTokens.Palette.canvas, lineWidth: 1.5))
+                        .padding(.trailing, OrbitTextScale.points(4))
+                        .padding(.bottom, OrbitTextScale.points(4))
+                        .accessibilityLabel("A scheduled run is running")
                 }
             }
             .contentShape(Rectangle())
@@ -280,16 +306,16 @@ struct CollapsedRailWorkspaceItem: View {
             // cut out cleanly from the avatar with a canvas ring.
             Circle()
                 .fill(OrbitTokens.Palette.brand)
-                .frame(width: 6, height: 6)
+                .frame(width: OrbitTextScale.points(6), height: OrbitTextScale.points(6))
                 .overlay(Circle().stroke(OrbitTokens.Palette.canvas, lineWidth: 1.5))
-                .padding(.trailing, 4)
-                .padding(.bottom, 4)
+                .padding(.trailing, OrbitTextScale.points(4))
+                .padding(.bottom, OrbitTextScale.points(4))
                 .accessibilityLabel("Session running")
         case .offline:
             Image(systemName: "wifi.slash")
                 .font(.orbitMicroLabel.weight(.semibold))
                 .foregroundStyle(OrbitTokens.Palette.text3)
-                .padding(2)
+                .padding(OrbitTextScale.points(2))
                 .background(OrbitTokens.Palette.canvas, in: Circle())
                 .padding(.trailing, 1)
                 .padding(.bottom, 1)
@@ -299,8 +325,8 @@ struct CollapsedRailWorkspaceItem: View {
                 .font(.orbitLabel.weight(.semibold))
                 .foregroundStyle(OrbitTokens.Palette.warningSolid)
                 .background(OrbitTokens.Palette.canvas, in: Circle())
-                .padding(.trailing, 2)
-                .padding(.bottom, 2)
+                .padding(.trailing, OrbitTextScale.points(2))
+                .padding(.bottom, OrbitTextScale.points(2))
                 .accessibilityLabel(QueuedDiskLow.title)
         case .managed(let tone):
             let fill: Color = {
@@ -312,10 +338,10 @@ struct CollapsedRailWorkspaceItem: View {
             }()
             Circle()
                 .fill(fill)
-                .frame(width: 8, height: 8)
+                .frame(width: OrbitTextScale.points(8), height: OrbitTextScale.points(8))
                 .overlay(Circle().stroke(OrbitTokens.Palette.canvas, lineWidth: 1.5))
-                .padding(.trailing, 3)
-                .padding(.bottom, 3)
+                .padding(.trailing, OrbitTextScale.points(3))
+                .padding(.bottom, OrbitTextScale.points(3))
         case nil:
             EmptyView()
         }
@@ -331,8 +357,8 @@ struct CollapsedRailNeedsYouBadge: View {
             .font(.orbitBadge.weight(.semibold))
             .monospacedDigit()
             .foregroundStyle(Color.white)
-            .padding(.horizontal, 4)
-            .frame(minWidth: 16, minHeight: 16)
+            .padding(.horizontal, OrbitTextScale.points(4))
+            .frame(minWidth: OrbitTextScale.points(16), minHeight: OrbitTextScale.points(16))
             .background(OrbitTokens.Palette.warningSolid, in: Capsule())
             .accessibilityLabel("\(count) waiting on you")
     }

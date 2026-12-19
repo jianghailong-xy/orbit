@@ -188,6 +188,23 @@ public struct OpenItemBaseline: Codable, Equatable, Sendable {
     public let check: LandingCheckResult
 }
 
+/// What binds a `COORDINATOR_QUESTION` to one landing candidate (`ProjectOpenItemRow.landingApproval`): the
+/// candidate, the tree and policy revision captured when it was asked, and the option index that merges it.
+public struct OpenItemLandingApproval: Codable, Equatable, Sendable {
+    public let candidateId: String
+    public let candidateTreeSha: String?
+    public let policyRevision: Int?
+    public let approveOption: Int?
+
+    public init(candidateId: String, candidateTreeSha: String? = nil, policyRevision: Int? = nil,
+                approveOption: Int? = nil) {
+        self.candidateId = candidateId
+        self.candidateTreeSha = candidateTreeSha
+        self.policyRevision = policyRevision
+        self.approveOption = approveOption
+    }
+}
+
 public struct ProjectOpenItemRow: Codable, Equatable, Sendable, Identifiable {
     /// Where this item is on its way to the coordinator (§4.4), which is the address `Open
     /// coordinator` reaches. Read for the same reason as every other field here: a press is drawn
@@ -320,6 +337,8 @@ public struct ProjectOpenItemRow: Codable, Equatable, Sendable, Identifiable {
     public let handledBy: [OpenItemFixTask]?
     /// What was asked, for a `COORDINATOR_QUESTION`; nil for every other kind.
     public let question: CoordinatorQuestion?
+    /// The landing candidate a `COORDINATOR_QUESTION` is bound to; nil on every other row and from an older server.
+    public let landingApproval: OpenItemLandingApproval?
     /// The request a `START_REQUEST` carries — what the "Start this project?" card is drawn from
     /// (`StartProject.swift`) — and nil for every other kind, for a server that predates start
     /// requests, and for a request this build cannot read.
@@ -393,6 +412,7 @@ public struct ProjectOpenItemRow: Codable, Equatable, Sendable, Identifiable {
                 actions: [ProjectOpenItemAction] = [], requiredAction: String? = nil,
                 primaryAction: ProjectOpenItemAction? = nil, handledBy: [OpenItemFixTask]? = nil,
                 question: CoordinatorQuestion? = nil,
+                landingApproval: OpenItemLandingApproval? = nil,
                 startRequest: ProjectStartRequest? = nil, doneRequest: DoneRequest? = nil,
                 facts: OpenItemFacts? = nil, handling: OpenItemHandling? = nil,
                 coordinatorUnreachable: Bool = false, handoverNote: String? = nil,
@@ -421,6 +441,7 @@ public struct ProjectOpenItemRow: Codable, Equatable, Sendable, Identifiable {
         self.primaryAction = primaryAction
         self.handledBy = handledBy
         self.question = question
+        self.landingApproval = landingApproval
         self.startRequest = startRequest
         self.doneRequest = doneRequest
         self.facts = facts
@@ -462,6 +483,7 @@ public struct ProjectOpenItemRow: Codable, Equatable, Sendable, Identifiable {
                                                 forKey: .primaryAction)) ?? nil
         handledBy = (try? c.decodeIfPresent([OpenItemFixTask].self, forKey: .handledBy)) ?? nil
         question = try c.decodeIfPresent(CoordinatorQuestion.self, forKey: .question)
+        landingApproval = (try? c.decodeIfPresent(OpenItemLandingApproval.self, forKey: .landingApproval)) ?? nil
         // Read with `try?`: a request this build cannot read is an item without one — the card it
         // would have drawn is not drawn — rather than an open-items read that fails to decode.
         startRequest = (try? c.decodeIfPresent(ProjectStartRequest.self,
@@ -721,13 +743,19 @@ public struct ProjectOpenItemsView: Codable, Equatable, Sendable {
     public let latestDoneRequestSuperseded: ProjectDoneRequestSuperseded?
     /// Kept until a newer done request is filed.
     public let latestDoneRequestDecline: ProjectDoneRequestDecline?
+    /// The newest Agent-First Landing candidate currently waiting on the owner's merge decision
+    /// (`AWAITING_OWNER`, owner-held), hydrated on the open-items read so clients can surface the
+    /// waiting card and scroll target even when its `landing_submit_candidate` call is off-screen
+    /// or paged out of the loaded transcript window. Absent from an older server.
+    public let awaitingLandingCandidate: ProjectLandingCandidate?
 
     public init(needsYou: [ProjectOpenItemRow] = [], withCoordinator: [ProjectOpenItemRow] = [],
                 withWorkSession: [ProjectOpenItemRow] = [],
                 closedQuestions: [ProjectClosedQuestion] = [],
                 startRequest: ProjectOpenItemRow? = nil, doneRequest: ProjectOpenItemRow? = nil,
                 latestDoneRequestSuperseded: ProjectDoneRequestSuperseded? = nil,
-                latestDoneRequestDecline: ProjectDoneRequestDecline? = nil) {
+                latestDoneRequestDecline: ProjectDoneRequestDecline? = nil,
+                awaitingLandingCandidate: ProjectLandingCandidate? = nil) {
         self.needsYou = needsYou
         self.withCoordinator = withCoordinator
         self.withWorkSession = withWorkSession
@@ -736,6 +764,7 @@ public struct ProjectOpenItemsView: Codable, Equatable, Sendable {
         self.latestDoneRequestDecline = latestDoneRequestDecline
         self.doneRequest = doneRequest
         self.latestDoneRequestSuperseded = latestDoneRequestSuperseded
+        self.awaitingLandingCandidate = awaitingLandingCandidate
     }
 
     public init(from decoder: Decoder) throws {
@@ -752,6 +781,8 @@ public struct ProjectOpenItemsView: Codable, Equatable, Sendable {
         latestDoneRequestSuperseded = try c.decodeIfPresent(ProjectDoneRequestSuperseded.self, forKey: .latestDoneRequestSuperseded)
         latestDoneRequestDecline = try c.decodeIfPresent(ProjectDoneRequestDecline.self, forKey: .latestDoneRequestDecline)
         doneRequest = (try? c.decodeIfPresent(ProjectOpenItemRow.self, forKey: .doneRequest)) ?? nil
+        awaitingLandingCandidate = (try? c.decodeIfPresent(ProjectLandingCandidate.self,
+                                                           forKey: .awaitingLandingCandidate)) ?? nil
     }
 }
 

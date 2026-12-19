@@ -34,11 +34,14 @@ final class LaunchAtLoginTests: XCTestCase {
         XCTAssertTrue(LaunchAtLoginStatus.requiresApproval.canToggle)
         XCTAssertTrue(LaunchAtLoginStatus.requiresApproval.showsApprovalNotice)
 
-        for disabled in [LaunchAtLoginStatus.notFound, .unavailable] {
-            XCTAssertFalse(disabled.isOn)
-            XCTAssertFalse(disabled.canToggle)
-            XCTAssertFalse(disabled.showsApprovalNotice)
-        }
+        // An installed app that was never registered reports notFound; it must stay toggleable.
+        XCTAssertFalse(LaunchAtLoginStatus.notFound.isOn)
+        XCTAssertTrue(LaunchAtLoginStatus.notFound.canToggle)
+        XCTAssertFalse(LaunchAtLoginStatus.notFound.showsApprovalNotice)
+
+        XCTAssertFalse(LaunchAtLoginStatus.unavailable.isOn)
+        XCTAssertFalse(LaunchAtLoginStatus.unavailable.canToggle)
+        XCTAssertFalse(LaunchAtLoginStatus.unavailable.showsApprovalNotice)
     }
 
     func testFailedMessageFormatsReason() {
@@ -57,18 +60,31 @@ final class LaunchAtLoginTests: XCTestCase {
         XCTAssertTrue(app.contains("@State private var launchAtLogin = LaunchAtLoginModel()"))
         XCTAssertTrue(app.contains(".environment(launchAtLogin)"))
 
-        let general = try repoSource("src/macos/OrbitApp/Sources/OrbitApp/Views/SettingsMacCorePages.swift")
-        XCTAssertTrue(general.contains("LaunchAtLoginMacSection()"))
-        XCTAssertTrue(general.contains("private struct LaunchAtLoginMacSection: View"))
-        XCTAssertTrue(general.contains("SettingsMacSection(title: LaunchAtLoginCopy.sectionTitle)"))
-        XCTAssertTrue(general.contains("SettingsMacSwitch(label: LaunchAtLoginCopy.toggleTitle, isOn: toggleBinding)"))
-        XCTAssertTrue(general.contains(".onAppear { launchAtLogin.refresh() }"))
-        XCTAssertTrue(general.contains(".onChange(of: scenePhase)"))
+        XCTAssertTrue(app.contains("RunnerManagerWindow().environment(model).environment(launchAtLogin)"),
+                      "the standalone This Mac window draws the At login card too")
+
+        // Launch at login is per-Mac, so it sits on This Mac beside the runner, not on General or Updates.
+        let core = try repoSource("src/macos/OrbitApp/Sources/OrbitApp/Views/SettingsMacCorePages.swift")
+        XCTAssertFalse(core.contains("LaunchAtLoginMacSection"))
+
+        let pane = try repoSource("src/macos/OrbitApp/Sources/OrbitApp/Views/RunnerControlPane.swift")
+        XCTAssertTrue(pane.contains("struct LaunchAtLoginMacSection: View"))
+        XCTAssertTrue(pane.contains("serviceSection\n        LaunchAtLoginMacSection(runnerConnected: control.serviceInstalled)"))
+        XCTAssertTrue(pane.contains("LaunchAtLoginMacSection(runnerConnected: false)\n        proxySection(forConnect: true)"))
+        XCTAssertTrue(pane.contains("SettingsMacSection(title: LaunchAtLoginCopy.sectionTitle)"))
+        XCTAssertTrue(pane.contains("title: LaunchAtLoginCopy.runnerTitle"))
+        XCTAssertTrue(pane.contains("SettingsMacSwitch(label: LaunchAtLoginCopy.toggleTitle, isOn: toggleBinding)"))
+        XCTAssertTrue(pane.contains(".task { await launchAtLogin.refresh() }"))
+        XCTAssertTrue(pane.contains("set: { enabled in Task { await launchAtLogin.setEnabled(enabled) } }"),
+                      "the switch must not call SMAppService on the main thread")
+        XCTAssertTrue(pane.contains(".onChange(of: scenePhase)"))
 
         let shell = try repoSource("src/macos/OrbitApp/Sources/OrbitApp/Views/SettingsMacShell.swift")
-        XCTAssertTrue(shell.contains("case .general: SettingsMacGeneralPage()"))
-        XCTAssertTrue(shell.contains("LaunchAtLoginCopy.sectionTitle"))
-        XCTAssertTrue(shell.contains("LaunchAtLoginCopy.toggleTitle"))
+        XCTAssertTrue(shell.contains("case .thisMac: SettingsMacThisMacPage()"))
+        let thisMacSearch = try XCTUnwrap(shell.range(of: "let thisMacMatches").map { shell[$0.lowerBound...].prefix(400) })
+        XCTAssertTrue(thisMacSearch.contains("matches(LaunchAtLoginCopy.sectionTitle)"))
+        XCTAssertTrue(thisMacSearch.contains("matches(LaunchAtLoginCopy.toggleTitle)"))
+        XCTAssertFalse(shell.contains("$0 == .updates && (matches(LaunchAtLoginCopy"))
 
         let iosSpec = try repoSource("src/ios/project.yml")
         XCTAssertTrue(iosSpec.contains("\"LaunchAtLoginModel.swift\""),

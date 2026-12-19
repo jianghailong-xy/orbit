@@ -21,6 +21,18 @@ func TestACreditChangeIsToldToTheConnectionsAFewAtATime(t *testing.T) {
 	for i := range tcs {
 		tcs[i], _ = h.connectLink(fmt.Sprintf("0190a0b0-0000-7000-8000-%012x", 0x500+i), fmt.Sprintf("0190a0b0-0000-4000-8000-%012x", 0x500+i))
 	}
+	// A connection still between its Welcome and its start is told a change by start, beside the walk.
+	eventually(t, 5*time.Second, "every connection started", func() bool {
+		started := 0
+		for _, c := range h.g.reg.snapshot() {
+			c.link.mu.Lock()
+			if c.link.credit != (creditLevel{}) {
+				started++
+			}
+			c.link.mu.Unlock()
+		}
+		return started == conns
+	})
 	book := h.g.credit
 	credits := func() int { return int(h.g.metrics.framesSent.get("credit")) }
 	if credits() != 0 {
@@ -35,8 +47,10 @@ func TestACreditChangeIsToldToTheConnectionsAFewAtATime(t *testing.T) {
 	// However the walk is scheduled, it has written at most one batch per step begun since it started.
 	steps := 0
 	for credits() < conns {
+		// The count before the clock: a pause between the two then allows more frames, never fewer than were due.
+		got := credits()
 		elapsed := time.Since(start)
-		if got, most := credits(), perStep*(int(elapsed/every)+1); got > most {
+		if most := perStep * (int(elapsed/every) + 1); got > most {
 			t.Fatalf("%d credit frames written %s after the change: more than %d steps of %d", got, elapsed, int(elapsed/every)+1, perStep)
 		}
 		if elapsed > 20*time.Second {

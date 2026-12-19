@@ -10,7 +10,7 @@ import {
   LeftOutlined,
   RightOutlined,
 } from '@ant-design/icons';
-import { KIND_SPECS, type WikiEntryChanges, type WikiKind } from '@orbit/shared';
+import { KIND_SPECS, WIKI_CHALLENGE_TRIAGE, type WikiChallengeQuestion, type WikiEntryChanges, type WikiKind } from '@orbit/shared';
 import { relTime } from './Transcript';
 import { wikiReviewItemAnchor } from '../lib/wikiChat';
 import { WikiCard, WikiEmpty } from './WikiCards';
@@ -22,7 +22,7 @@ import { Button } from './ui/Button';
 import { Dialog } from './ui/Dialog';
 import { Menu } from './ui/Menu';
 import { Textarea } from './ui/Textarea';
-import { wikiEntriesQuery, wikiEntryQuery, wikiReviewQuery, wikiSpacesQuery } from '../lib/queries';
+import { wikiEntriesQuery, wikiEntryQuery, wikiHandledChallengesQuery, wikiReviewQuery, wikiSpacesQuery } from '../lib/queries';
 import { PHONE_QUERY, useMediaQuery } from '../lib/useMediaQuery';
 import {
   WIKI_ACCEPT_NOTE,
@@ -35,9 +35,22 @@ import {
   WIKI_CHALLENGE,
   WIKI_CHALLENGE_NOTE,
   WIKI_DECIDE_FAILED,
+  WIKI_HANDLED_FAILED,
+  WIKI_HANDLED_HINT,
+  WIKI_HANDLED_AGAIN,
+  WIKI_HANDLED_NO_ANSWER,
+  WIKI_HANDLED_WAITS,
   WIKI_NEXT,
   WIKI_NO_REVIEW,
   WIKI_PREVIOUS,
+  WIKI_QUESTION_AFTER,
+  WIKI_QUESTION_ANSWERED,
+  WIKI_QUESTION_FOUND,
+  WIKI_QUESTION_HEAD,
+  WIKI_QUESTION_OWN,
+  WIKI_QUESTION_SEND,
+  WIKI_QUESTION_SUGGESTED,
+  WIKI_QUESTION_WENT_BACK,
   WIKI_REINFORCE,
   WIKI_REINFORCE_NOTE,
   WIKI_REJECT_MENU,
@@ -52,6 +65,7 @@ import {
   WIKI_SHOW_THE_PAGES,
   WIKI_SIMILAR_ENTRIES,
   WIKI_SIMILAR_NONE,
+  WIKI_SPOT_CHECK_LABEL,
   WIKI_TAB_ADD,
   WIKI_TAB_ALL,
   WIKI_TAB_AMEND,
@@ -61,6 +75,12 @@ import {
   WIKI_WEB_DERIVED_NOTE,
   wikiComparedWith,
   wikiFieldRows,
+  wikiHandledAnswered,
+  wikiHandledChallenges,
+  wikiHandledDeferred,
+  wikiHandledSuggests,
+  wikiQuestionReply,
+  wikiQuestionSuggests,
   wikiKindWord,
   wikiOfCount,
   wikiOldest,
@@ -72,6 +92,7 @@ import {
   wikiDecidedToast,
   wikiDecisionRefusal,
   wikiRecordedDecision,
+  wikiSpotCheckNote,
   type WikiChangeset,
   type WikiAnchor,
   type WikiChangesetOp,
@@ -116,18 +137,13 @@ import {
  * what it would remove is the current revision's own value — which is a fact about the entry, not
  * about the proposal.
  */
-export function WikiReviewPage({ spaceSlug }: { spaceSlug: string | null }) {
-  // Handed down to every card: how many entries the proposal was compared against. Null when the
-  // queue spans every space, because then there is no one corpus to name.
+export function WikiReviewPage({ spaceSlug }: { spaceSlug: string }) {
+  // Each space is reviewed in its own Review, never across spaces (owner, 2026-12-17): the queue is the
+  // space's, and every card is handed how many entries the proposal was compared against.
   const spaces = useQuery(wikiSpacesQuery());
-  const spaceId = spaceSlug ? (spaces.data?.find((row) => row.slug === spaceSlug)?.id ?? null) : null;
-  // With a space in the URL the queue is that space's; Review's own route has none and asks across
-  // every space, which is a different question (and a different cache entry — see `lib/queries.ts`).
-  const review = useQuery({
-    ...wikiReviewQuery(spaceSlug ? spaceId : null),
-    enabled: !spaceSlug || spaceId !== null,
-  });
-  const entries = useQuery({ ...wikiEntriesQuery(spaceSlug ? spaceId : null), enabled: spaceId !== null });
+  const spaceId = spaces.data?.find((row) => row.slug === spaceSlug)?.id ?? null;
+  const review = useQuery({ ...wikiReviewQuery(spaceId), enabled: spaceId !== null });
+  const entries = useQuery({ ...wikiEntriesQuery(spaceId), enabled: spaceId !== null });
 
   const changesets = useMemo(() => review.data ?? [], [review.data]);
   const [tab, setTab] = useState<'all' | 'add' | 'amend' | 'retire'>('all');
@@ -182,12 +198,16 @@ export function WikiReviewPage({ spaceSlug }: { spaceSlug: string | null }) {
     if (before !== undefined && before !== shownId) list.current?.scrollIntoView?.({ block: 'start' });
   }, [shownId]);
   const sessions = new Set(changesets.map((changeset) => changeset.sessionId).filter(Boolean));
+  // The challenges that are maintenance's (`maintenanceChallenges`): in no count above, one quiet line below.
+  const handled = (spaces.data ?? [])
+    .filter((row) => row.slug === spaceSlug)
+    .reduce((sum, row) => sum + (row.maintenanceChallenges ?? 0), 0);
   const oldest = [...changesets].sort((a, b) => (a.createdAt < b.createdAt ? -1 : 1))[0]?.createdAt;
 
   return (
     <div className="rv-page">
       <div className="wk-crumb wk-crumb--back">
-        <Link to={spaceSlug ? `/wiki/${spaceSlug}` : '/wiki'}>
+        <Link to={`/wiki/${spaceSlug}`}>
           <ArrowLeftOutlined className="back" />
           {WIKI_TITLE}
         </Link>
@@ -263,6 +283,14 @@ export function WikiReviewPage({ spaceSlug }: { spaceSlug: string | null }) {
               />
             ))
           )}
+          {handled > 0 && spaceId && (
+            <HandledChallenges
+              spaceId={spaceId}
+              count={handled}
+              item={review.isSuccess && asked < 0 ? item : ''}
+              comparedTo={entries.data ? entries.data.length : null}
+            />
+          )}
         </div>
         <div className="rv-rail">
           <WikiCard title={WIKI_AUTO_ACCEPT}>
@@ -291,16 +319,145 @@ export function WikiReviewPage({ spaceSlug }: { spaceSlug: string | null }) {
   );
 }
 
+/** What maintenance last found about a challenge, in a line. */
+function handledFinding(op: WikiChangesetOp): string {
+  const { research, researchFailure, question } = wikiOpPayload(op) as {
+    research?: { verdict?: string; rationale?: string; method?: number; deferred?: boolean; asked?: boolean };
+    researchFailure?: unknown;
+    question?: WikiChallengeQuestion;
+  };
+  if (question?.reply && research?.asked) return wikiHandledAnswered(wikiQuestionReply(question));
+  if (!research) return researchFailure ? WIKI_HANDLED_NO_ANSWER : WIKI_HANDLED_WAITS;
+  // What research's earlier method found, an escalation among them, is investigated again (`triage.selection`).
+  if (!research.verdict || research.method !== WIKI_CHALLENGE_TRIAGE.method) return WIKI_HANDLED_AGAIN;
+  const found = research.deferred ? wikiHandledDeferred(research.verdict) : wikiHandledSuggests(research.verdict);
+  return research.rationale ? `${found} · ${research.rationale}` : found;
+}
+
+/**
+ * The question maintenance asked about a challenge (contract `reviewModes.challenge.question`): what it found, the answer
+ * it suggests and why, the answers with the suggested one first — one press sends it — and the owner's own words. Any
+ * answer goes back to maintenance, which continues the investigation from where it stopped; once answered, the card says so.
+ */
+function ChallengeQuestion({ question, busy, onAnswer }: {
+  question: WikiChallengeQuestion;
+  busy: boolean;
+  onAnswer: (answer: { answer?: number; note?: string }) => void;
+}) {
+  const [own, setOwn] = useState('');
+  if (question.reply) {
+    return (
+      <div className="wk-question is-answered">
+        <div className="chat-q-header">{WIKI_QUESTION_HEAD}</div>
+        <div className="chat-q-text">{question.text}</div>
+        <p><b>{WIKI_QUESTION_ANSWERED}</b> · {wikiQuestionReply(question)}</p>
+        <p className="dim">{WIKI_QUESTION_WENT_BACK}</p>
+      </div>
+    );
+  }
+  const send = () => {
+    if (own.trim()) onAnswer({ note: own.trim() });
+  };
+  return (
+    <div className="wk-question chat-q">
+      <div className="chat-q-header">{WIKI_QUESTION_HEAD}</div>
+      <div className="chat-q-text">{question.text}</div>
+      <p className="wk-question-found"><b>{WIKI_QUESTION_FOUND}</b> · {question.found}</p>
+      <p className="wk-question-why"><b>{wikiQuestionSuggests(question.answers[0]?.label ?? '')}</b> · {question.why}</p>
+      <div className="chat-q-opts">
+        {question.answers.map((one, i) => (
+          <button type="button" key={i} className={`chat-q-opt chat-q-opt-btn${i === 0 ? ' is-suggested' : ''}`} disabled={busy}
+            onClick={() => onAnswer({ answer: i })}>
+            <span className="chat-q-opt-label">
+              {one.label}
+              {i === 0 && <span className="wk-question-suggested">{WIKI_QUESTION_SUGGESTED}</span>}
+            </span>
+            {one.description && <span className="chat-q-opt-desc">{one.description}</span>}
+          </button>
+        ))}
+      </div>
+      <form className="wk-question-own" onSubmit={(event) => { event.preventDefault(); send(); }}>
+        <input type="text" className="chat-q-custom" placeholder={WIKI_QUESTION_OWN} value={own} disabled={busy}
+          onChange={(event) => setOwn(event.target.value)} />
+        <button type="submit" className="card-action card-action--secondary" disabled={busy || own.trim() === ''}>{WIKI_QUESTION_SEND}</button>
+      </form>
+      <p className="dim wk-question-after">{WIKI_QUESTION_AFTER}</p>
+    </div>
+  );
+}
+
+/**
+ * The open challenges that are maintenance's and not the owner's to-do (contract `reviewModes.challenge.ownerQueue`):
+ * one quiet line with their number, and behind it a row each — the entry and what maintenance last found — that opens
+ * the card a challenge always had. Opened at one of them (`item`, as the page is for its own) when a link names it.
+ */
+function HandledChallenges({
+  spaceId,
+  count,
+  item,
+  comparedTo,
+}: {
+  spaceId: string;
+  count: number;
+  item: string;
+  comparedTo: number | null;
+}) {
+  const [pressed, setPressed] = useState<boolean | null>(null);
+  const open = pressed ?? item !== '';
+  const read = useQuery({ ...wikiHandledChallengesQuery(spaceId), enabled: open });
+  const rows = (read.data ?? []).flatMap((changeset) => changeset.ops.map((op) => ({ changeset, op })));
+  const [toggled, setToggled] = useState<Record<string, boolean>>({});
+  const linked = item !== '' && rows.some(({ changeset, op }) => wikiReviewItemAnchor(changeset.id, op.seq) === item);
+  useEffect(() => {
+    if (linked) document.getElementById(item)?.scrollIntoView?.({ block: 'center' });
+  }, [linked, item]);
+
+  return (
+    <section className="rv-handled">
+      <button type="button" className="rv-handled-line" aria-expanded={open} onClick={() => setPressed(!open)}>
+        {wikiHandledChallenges(count)}
+        {open ? <DownOutlined className="ic" /> : <RightOutlined className="ic" />}
+      </button>
+      {open && (
+        <>
+          <p className="rv-handled-hint">{read.isError ? WIKI_HANDLED_FAILED : WIKI_HANDLED_HINT}</p>
+          {rows.map(({ changeset, op }) => {
+            const shown = toggled[op.id] ?? wikiReviewItemAnchor(changeset.id, op.seq) === item;
+            return (
+              <div className="rv-handled-item" key={op.id}>
+                <button
+                  type="button"
+                  className="rv-handled-row"
+                  data-row-focus=""
+                  aria-expanded={shown}
+                  onClick={() => setToggled((before) => ({ ...before, [op.id]: !shown }))}
+                >
+                  <span className="t">{op.entryTitle ?? WIKI_ENTRY_WORD}</span>
+                  <span className="d">{handledFinding(op)}</span>
+                </button>
+                {shown && <ReviewCard changeset={changeset} op={op} comparedTo={comparedTo} handled />}
+              </div>
+            );
+          })}
+        </>
+      )}
+    </section>
+  );
+}
+
 /** One op, as a card the owner answers. */
 function ReviewCard({
   changeset,
   op,
   comparedTo,
+  handled = false,
 }: {
   changeset: WikiChangeset;
   op: WikiChangesetOp;
   /** How many entries `similar[]` was computed against, or null when the corpus is not known. */
   comparedTo: number | null;
+  /** A challenge that is maintenance's: it may be answered, and waits for nobody. */
+  handled?: boolean;
 }) {
   const payload = wikiOpPayload(op);
   const draft = (payload.entry ?? {}) as Record<string, unknown>;
@@ -310,12 +467,24 @@ function ReviewCard({
   // main (`reconfirm`), Amend it, or Retire it — in words that say what becomes of the entry, none of them filled,
   // the one that cannot be undone red and asking first (owner, 2026-11-07, docs/mocks/wiki-challenge-answers).
   const challenge = op.op === 'challenge';
+  const research = challenge && typeof payload.research === 'object' && payload.research !== null
+    ? payload.research as Record<string, unknown> : null;
   const diffed = !retire && Object.keys(changes).length > 0;
   // The entry this op is about, read for two reasons: what a proposal would REMOVE is a fact about
   // the entry rather than about the proposal (which is what makes the red lines real rather than
   // invented), and a retirement's own payload names nothing but a reason — the title it retires and
   // the kind it retires are the entry's.
   const target = useQuery({ ...wikiEntryQuery(op.entryId ?? null) });
+  const currentResearch = target.data && research?.revision === target.data.currentRevision ? research : null;
+  // An amend research concluded and a run had no room to apply: its new summary, in this method's shape or the earlier one's.
+  const researchedSummary = currentResearch?.verdict !== 'amend' ? null
+    : typeof currentResearch.summary === 'string' ? currentResearch.summary
+      : typeof (currentResearch.changes as { summary?: unknown } | undefined)?.summary === 'string'
+        ? String((currentResearch.changes as { summary: string }).summary) : null;
+  // The question maintenance asked about it, while it is about the entry as it is.
+  const question = challenge && typeof payload.question === 'object' && payload.question !== null
+    && (!target.data || (payload.question as WikiChallengeQuestion).revision === target.data.currentRevision)
+    ? payload.question as WikiChallengeQuestion : null;
   const kind = (draft.kind as string) ?? (target.data?.kind ?? null);
   // Until that read lands, or when it fails, the title Review's own read carries for the entry.
   const title =
@@ -385,7 +554,21 @@ function ReviewCard({
         <span className="age">{relTime(changeset.createdAt)}</span>
       </div>
       <div className="approval-body">
+        {research && typeof research.verdict === 'string' && research.verdict !== 'escalate' && typeof research.rationale === 'string' && (
+          <p><b>Research recommends {research.verdict}</b> · {research.rationale}
+            {typeof research.ref === 'string' && <span className="dim"> · {research.source === 'folder' ? 'Folder' : 'Repository'} {research.ref.slice(0, 12)}</span>}
+          </p>
+        )}
+        {question && (
+          <ChallengeQuestion question={question} busy={write.isPending}
+            onAnswer={(answer) => void decide({ opId: op.id, action: 'answer', question: question.id, ...answer })} />
+        )}
         {challenge && <ChallengeLine reason={payload.reason} anchors={target.data?.anchors} />}
+        {op.spotCheck && (
+          <p className="wk-spot-check">
+            <b>{WIKI_SPOT_CHECK_LABEL}</b> · {wikiSpotCheckNote(op.op)}
+          </p>
+        )}
         {op.tainted && (
           <div className="wk-warn">
             <GlobalOutlined className="ic" />
@@ -532,6 +715,12 @@ function ReviewCard({
             >
               {WIKI_RECONFIRM}
             </button>
+            {amendable && researchedSummary !== null && (
+                <button type="button" className="card-action card-action--secondary"
+                  onClick={() => decide({ opId: op.id, action: 'amend', edited: { summary: researchedSummary } })}>
+                  Apply researched summary · {researchedSummary}
+                </button>
+              )}
             {amendable && (
               <button
                 type="button"
@@ -542,11 +731,18 @@ function ReviewCard({
                 {WIKI_AMEND_ANSWER}
               </button>
             )}
-            <button type="button" className="card-action card-action--danger" onClick={() => setRetiring(true)}>
-              {WIKI_RETIRE_ANSWER}
-            </button>
+            {currentResearch?.verdict === 'retire' && typeof currentResearch.rationale === 'string' ? (
+              <button type="button" className="card-action card-action--danger"
+                onClick={() => decide({ opId: op.id, action: 'retire', note: String(currentResearch.rationale) })}>
+                Retire as researched
+              </button>
+            ) : (
+              <button type="button" className="card-action card-action--danger" onClick={() => setRetiring(true)}>
+                {WIKI_RETIRE_ANSWER}
+              </button>
+            )}
             <span className="grow" />
-            <span className="note wk-challenge-note">{WIKI_CHALLENGE_WAITS}</span>
+            {!handled && <span className="note wk-challenge-note">{WIKI_CHALLENGE_WAITS}</span>}
           </>
         ) : (
           <>

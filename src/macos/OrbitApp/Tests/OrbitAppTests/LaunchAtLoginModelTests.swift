@@ -3,79 +3,169 @@ import XCTest
 import OrbitKit
 @testable import OrbitApp
 
-private final class FakeLaunchAtLoginService: LaunchAtLoginService {
+/// The model calls the service from detached tasks, so the fake guards its state with a lock and
+/// records whether each call ran on the main thread.
+private final class FakeLaunchAtLoginService: LaunchAtLoginService, @unchecked Sendable {
     struct StubError: LocalizedError {
         let errorDescription: String?
     }
 
-    var status: LaunchAtLoginStatus
+    private let lock = NSLock()
+    private var _status: LaunchAtLoginStatus
+    private var _registerCalls = 0
+    private var _unregisterCalls = 0
+    private var _openSettingsCalls = 0
+    private var _calledOnMainThread = false
+    private var _registerStarted = false
+
     var registerOutcome: Result<LaunchAtLoginStatus, Error>?
     var unregisterOutcome: Result<LaunchAtLoginStatus, Error>?
-    private(set) var registerCalls = 0
-    private(set) var unregisterCalls = 0
-    private(set) var openSettingsCalls = 0
+    /// When set, `register()` waits on it, standing in for a slow login-items service.
+    var registerGate: DispatchSemaphore?
 
     init(status: LaunchAtLoginStatus = .notRegistered) {
-        self.status = status
+        _status = status
     }
 
+    private func locked<T>(_ body: () -> T) -> T {
+        lock.lock()
+        defer { lock.unlock() }
+        return body()
+    }
+
+    private func noteThread() {
+        if Thread.isMainThread { locked { _calledOnMainThread = true } }
+    }
+
+    var status: LaunchAtLoginStatus {
+        get { noteThread(); return locked { _status } }
+        set { locked { _status = newValue } }
+    }
+    var registerCalls: Int { locked { _registerCalls } }
+    var unregisterCalls: Int { locked { _unregisterCalls } }
+    var openSettingsCalls: Int { locked { _openSettingsCalls } }
+    var calledOnMainThread: Bool { locked { _calledOnMainThread } }
+    var registerStarted: Bool { locked { _registerStarted } }
+
     func register() throws {
-        registerCalls += 1
+        noteThread()
+        locked { _registerCalls += 1; _registerStarted = true }
+        registerGate?.wait()
         switch registerOutcome {
         case .success(let next):
-            status = next
+            locked { _status = next }
         case .failure(let error):
             throw error
         case nil:
-            status = .enabled
+            locked { _status = .enabled }
         }
     }
 
     func unregister() throws {
-        unregisterCalls += 1
+        noteThread()
+        locked { _unregisterCalls += 1 }
         switch unregisterOutcome {
         case .success(let next):
-            status = next
+            locked { _status = next }
         case .failure(let error):
             throw error
         case nil:
-            status = .notRegistered
+            locked { _status = .notRegistered }
         }
     }
 
     func openSystemSettingsLoginItems() {
-        openSettingsCalls += 1
+        locked { _openSettingsCalls += 1 }
     }
 }
 
 @MainActor
 final class LaunchAtLoginModelTests: XCTestCase {
-    func testEnableAndDisableTransitions() {
-        let service = FakeLaunchAtLoginService(status: .notRegistered)
+    private func loadedModel(_ service: FakeLaunchAtLoginService) async -> LaunchAtLoginModel {
         let model = LaunchAtLoginModel(service: service)
+        await model.refresh()
+        return model
+    }
+
+    func testNotLoadedUntilFirstRefresh() async {
+        let service = FakeLaunchAtLoginService(status: .enabled)
+        let model = LaunchAtLoginModel(service: service)
+        XCTAssertFalse(model.loaded)
+        XCTAssertFalse(model.canToggle)
+        XCTAssertFalse(model.isUnavailable, "the dev-build hint must not flash before the status is read")
+
+        await model.refresh()
+        XCTAssertTrue(model.loaded)
+        XCTAssertTrue(model.isEnabled)
+        XCTAssertTrue(model.canToggle)
+    }
+
+    func testEnableAndDisableTransitions() async {
+        let service = FakeLaunchAtLoginService(status: .notRegistered)
+        let model = await loadedModel(service)
 
         XCTAssertFalse(model.isEnabled)
         XCTAssertTrue(model.canToggle)
 
-        model.setEnabled(true)
+        await model.setEnabled(true)
         XCTAssertEqual(service.registerCalls, 1)
         XCTAssertEqual(model.status, .enabled)
         XCTAssertTrue(model.isEnabled)
         XCTAssertNil(model.errorMessage)
 
-        model.setEnabled(false)
+        await model.setEnabled(false)
         XCTAssertEqual(service.unregisterCalls, 1)
         XCTAssertEqual(model.status, .notRegistered)
         XCTAssertFalse(model.isEnabled)
         XCTAssertNil(model.errorMessage)
     }
 
-    func testRequiresApprovalFlowAndRefreshAfterSystemSettings() {
+    func testServiceIsNeverCalledOnTheMainThread() async {
+        let service = FakeLaunchAtLoginService(status: .notRegistered)
+        let model = await loadedModel(service)
+        await model.setEnabled(true)
+        await model.setEnabled(false)
+        await model.refresh()
+        XCTAssertFalse(service.calledOnMainThread,
+                       "SMAppService calls block for seconds; on the main thread they freeze the window")
+    }
+
+    func testSlowRegisterKeepsTheUIResponsiveAndShowsTheValueAskedFor() async throws {
+        let service = FakeLaunchAtLoginService(status: .notRegistered)
+        let gate = DispatchSemaphore(value: 0)
+        service.registerGate = gate
+        let model = await loadedModel(service)
+
+        let press = Task { await model.setEnabled(true) }
+        for _ in 0..<200 where !service.registerStarted {
+            try await Task.sleep(nanoseconds: 10_000_000)
+        }
+        XCTAssertTrue(service.registerStarted)
+
+        // The main actor is free while macOS works: the switch already reads on, a spinner shows,
+        // and a second press is refused.
+        XCTAssertTrue(model.isWorking)
+        XCTAssertTrue(model.isEnabled)
+        XCTAssertFalse(model.canToggle)
+        await model.setEnabled(false)
+        XCTAssertEqual(service.unregisterCalls, 0)
+        await model.refresh()
+        XCTAssertTrue(model.isEnabled, "a refresh must not undo the value being applied")
+
+        gate.signal()
+        await press.value
+        XCTAssertFalse(model.isWorking)
+        XCTAssertEqual(model.status, .enabled)
+        XCTAssertTrue(model.isEnabled)
+        XCTAssertTrue(model.canToggle)
+    }
+
+    func testRequiresApprovalFlowAndRefreshAfterSystemSettings() async {
         let service = FakeLaunchAtLoginService(status: .notRegistered)
         service.registerOutcome = .success(.requiresApproval)
-        let model = LaunchAtLoginModel(service: service)
+        let model = await loadedModel(service)
 
-        model.setEnabled(true)
+        await model.setEnabled(true)
         XCTAssertEqual(model.status, .requiresApproval)
         XCTAssertTrue(model.isEnabled)
         XCTAssertTrue(model.showsApprovalNotice)
@@ -86,50 +176,65 @@ final class LaunchAtLoginModelTests: XCTestCase {
 
         // User approves Orbitd in macOS System Settings and returns to the app.
         service.status = .enabled
-        model.refresh()
+        await model.refresh()
         XCTAssertEqual(model.status, .enabled)
         XCTAssertTrue(model.isEnabled)
         XCTAssertFalse(model.showsApprovalNotice)
     }
 
-    func testCanUnregisterWhileRequiresApproval() {
+    func testCanUnregisterWhileRequiresApproval() async {
         let service = FakeLaunchAtLoginService(status: .requiresApproval)
-        let model = LaunchAtLoginModel(service: service)
+        let model = await loadedModel(service)
 
-        model.setEnabled(false)
+        await model.setEnabled(false)
         XCTAssertEqual(service.unregisterCalls, 1)
         XCTAssertEqual(model.status, .notRegistered)
         XCTAssertFalse(model.isEnabled)
         XCTAssertFalse(model.showsApprovalNotice)
     }
 
-    func testFailureSurfacesErrorAndReconcilesState() {
+    func testFailureSurfacesErrorAndReconcilesState() async {
         let service = FakeLaunchAtLoginService(status: .notRegistered)
         service.registerOutcome = .failure(FakeLaunchAtLoginService.StubError(errorDescription: "Permission denied"))
-        let model = LaunchAtLoginModel(service: service)
+        let model = await loadedModel(service)
 
-        model.setEnabled(true)
+        await model.setEnabled(true)
         XCTAssertEqual(model.status, .notRegistered)
         XCTAssertFalse(model.isEnabled)
+        XCTAssertFalse(model.isWorking)
         XCTAssertEqual(model.errorMessage, "Couldn't enable launch at login: Permission denied")
 
         // External change clears the stale error on refresh.
         service.status = .enabled
-        model.refresh()
+        await model.refresh()
         XCTAssertEqual(model.status, .enabled)
         XCTAssertNil(model.errorMessage)
     }
 
-    func testUnbundledServiceReportsUnavailableAndIgnoresToggle() {
+    func testNeverRegisteredInstalledAppReportingNotFoundCanEnable() async {
+        // SMAppService.mainApp reports .notFound for an installed app that was never registered.
+        let service = FakeLaunchAtLoginService(status: .notFound)
+        let model = await loadedModel(service)
+        XCTAssertTrue(model.canToggle)
+        XCTAssertFalse(model.isEnabled)
+
+        await model.setEnabled(true)
+        XCTAssertEqual(service.registerCalls, 1)
+        XCTAssertEqual(model.status, .enabled)
+        XCTAssertNil(model.errorMessage)
+    }
+
+    func testUnbundledServiceReportsUnavailableAndIgnoresToggle() async {
         let liveUnbundled = SystemLaunchAtLoginService(isBundledApp: { false })
         XCTAssertEqual(liveUnbundled.status, .unavailable)
 
         let service = FakeLaunchAtLoginService(status: .unavailable)
-        let model = LaunchAtLoginModel(service: service)
+        let model = await loadedModel(service)
         XCTAssertFalse(model.canToggle)
         XCTAssertFalse(model.isEnabled)
+        XCTAssertTrue(model.isUnavailable)
 
-        model.setEnabled(true)
+        await model.setEnabled(true)
         XCTAssertEqual(service.registerCalls, 0)
         XCTAssertEqual(model.status, .unavailable)
     }

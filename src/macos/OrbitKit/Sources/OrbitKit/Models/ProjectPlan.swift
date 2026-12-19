@@ -142,12 +142,34 @@ public struct ResolveProjectBlockerRequest: Codable, Equatable, Sendable {
 }
 
 /// `POST /projects/:id/coordinator/replace` naming where the new coordinator opens ("Start a new
-/// coordinator in…"); the project is coordinated from there afterwards.
+/// coordinator in…"); the project is coordinated from there afterwards. From the New Session draft
+/// (board coordinator-replace-model ⑦) it also names what the new one runs on and the owner's first
+/// instruction, which the server queues after the coordinator's opening. Each left out is omitted.
 public struct ReplaceProjectCoordinatorRequest: Codable, Equatable, Sendable {
-    public let workspaceId: String
+    public let workspaceId: String?
+    public let successor: ReplaceCoordinatorSuccessor?
+    public let message: String?
 
-    public init(workspaceId: String) {
+    public init(workspaceId: String?, successor: ReplaceCoordinatorSuccessor? = nil, message: String? = nil) {
         self.workspaceId = workspaceId
+        self.successor = successor
+        self.message = message
+    }
+}
+
+/// What a replace's new coordinator runs on: the engine, the credential of it, the model and the effort
+/// the draft picked. Each nil is left to the server (the previous coordinator's, or the model's default).
+public struct ReplaceCoordinatorSuccessor: Codable, Equatable, Sendable {
+    public let engine: String?
+    public let provider: String?
+    public let model: String?
+    public let effort: String?
+
+    public init(engine: String? = nil, provider: String? = nil, model: String? = nil, effort: String? = nil) {
+        self.engine = engine
+        self.provider = provider
+        self.model = model
+        self.effort = effort
     }
 }
 

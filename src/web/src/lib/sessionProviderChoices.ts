@@ -30,9 +30,18 @@ import {
   defaultModelFor,
   isLoginProvider,
   modelOptionsFor,
+  noModelsKey,
   providerEngines,
   type ConfiguredProvider,
 } from './workspaceDefaults';
+
+/** What a key with no model says wherever a model would be named (docs/mocks/provider-key-no-models). */
+export const NO_MODELS_CONFIGURED = 'No models configured';
+
+/** Where a key gets its models: its own page in Settings, addressed by its slug — the pickers' rows
+ *  carry no id (GET /providers keeps it out), and the key page reads either. */
+export const keySettingsHref = (row: Pick<ConfiguredProvider, 'slug'>): string =>
+  `/settings/providers/keys/${encodeURIComponent(row.slug)}`;
 
 /**
  * What the pickers offer, engine first: the New Session hero lists the engines — the CLIs a session
@@ -55,7 +64,7 @@ export const ENGINE_SLUGS = [
 
 /** Where a credential comes from: the engine's own sign-in on the runner (`login`), OpenCode's own
  *  configuration there (`opencode`), an account pool, or one of the user's keys. */
-export type ProviderChoiceKind = 'login' | 'opencode' | 'pool' | 'key';
+export type ProviderChoiceKind = 'login' | 'opencode' | 'pi' | 'pool' | 'key';
 
 /** An account pool as the picker needs it: its slug, its name, and which providers it holds — and,
  *  when none of them can run, why (ProviderPool.unavailable) and the pool's id, whose page fixes it.
@@ -99,6 +108,9 @@ export interface ProviderChoice {
    *  resolved to a human label — so "switching provider changes your model" is visible before the
    *  click. */
   modelLabel: string;
+  /** A key that offers no model (keyHasNoModels): still pickable, but a session on it can't start
+   *  until one is added at `href`, the key's page. */
+  noModels?: { href: string };
   /** Why this row can't be picked, or absent when it can. Set for a credential the engine can't run
    *  on that machine — its CLI missing there, or its sign-in signed out: the row stays listed, and
    *  links to Infrastructure instead of picking, because that is where the install and the sign-in
@@ -164,6 +176,13 @@ export const ENGINE_PRESET: Record<string, string> = {
   [AgentProvider.GROK]: 'xai',
 };
 
+// An engine with no vendor preset to borrow from, but a mark of its own: Pi's, white on Pi's official
+// dark (pi.dev press kit). Its glyph is PROVIDER_GLYPHS[slug]; it is no preset, so nothing offers it as
+// a provider to connect.
+const ENGINE_BRAND: Record<string, ProviderBrand> = {
+  [AgentProvider.PI]: { mono: 'P', from: '#111111', to: '#111111' },
+};
+
 const NEUTRAL_BRAND = (label: string): ProviderBrand => ({
   mono: (label.trim()[0] ?? '?').toUpperCase(),
   from: '#9aa0a8',
@@ -183,6 +202,7 @@ export function brandForProvider(
   const preset = presetOf(presetSlug) ?? presetOf(ENGINE_PRESET[slug]);
   // A coding plan wears its vendor's mark.
   if (preset) return { brand: preset.brand, glyphKey: preset.planOf ?? preset.slug };
+  if (ENGINE_BRAND[slug]) return { brand: ENGINE_BRAND[slug], glyphKey: slug };
   return { brand: NEUTRAL_BRAND(label) };
 }
 
@@ -196,6 +216,7 @@ export function defaultModelLabel(
   configured?: ConfiguredProvider[] | null,
   runtimeDefaultModels?: RuntimeDefaultModels,
 ): string {
+  if (noModelsKey(provider, configured)) return NO_MODELS_CONFIGURED;
   const model = defaultModelFor(engine, provider, modelCatalog, configured, runtimeDefaultModels);
   const named = modelOptionsFor(engine, provider, modelCatalog, configured).find((option) => option.value === model);
   if (named) return named.label;
@@ -325,6 +346,18 @@ export const CODEX_POOL_ON_CLAUDE_NOTICE =
 const openCodeMissing = (engineHealth?: RunnerEngineHealth[] | null): boolean =>
   !!engineHealth && engineHealth.find((e) => e.engine === AgentProvider.OPENCODE)?.installed !== true;
 
+/** PI has no Orbit-driven login, only whether the CLI is installed on the runner. */
+const piMissing = (engineHealth?: RunnerEngineHealth[] | null): boolean =>
+  !!engineHealth && engineHealth.find((e) => e.engine === AgentProvider.PI)?.installed !== true;
+
+/** The runner says its own Pi configuration holds no credential (`piNoKey`): Pi would refuse every
+ *  prompt of a session on it, so the row is fixed by connecting a key Pi runs on instead. */
+const piNoKey = (engineHealth?: RunnerEngineHealth[] | null): boolean =>
+  engineHealth?.find((e) => e.engine === AgentProvider.PI)?.piNoKey === true;
+
+/** Where "Pi's own config — No API key" is fixed: connecting an API key, which Pi then runs on. */
+export const PI_CONNECT_KEY_HREF = '/settings/providers/new';
+
 /** What an account's sign-in is called in the menu: the one account the runner reports by its own
  *  name, else Default — the account dispatch resolves a session on the sign-in to. */
 const signInLabel = (health?: RunnerEngineHealth): string =>
@@ -400,7 +433,11 @@ export function engineProviders(engine: AgentProvider, sources: ChoiceSources): 
             ? openCodeMissing(engineHealth)
               ? 'Not installed'
               : undefined
-            : byokBlocker(health);
+            : engine === AgentProvider.PI
+              ? piMissing(engineHealth)
+                ? 'Not installed'
+                : undefined
+              : byokBlocker(health);
 
   const own: ProviderChoice[] = [];
   if (isLoginProvider(engine) && (engine !== AgentProvider.ANTIGRAVITY || antigravityKeyAvailable || antigravity?.authSource === 'google')) {
@@ -426,6 +463,7 @@ export function engineProviders(engine: AgentProvider, sources: ChoiceSources): 
     });
   }
   if (engine === AgentProvider.OPENCODE) own.push(openCodeOwnChoice(sources));
+  if (engine === AgentProvider.PI) own.push(piOwnChoice(sources));
 
   // Somebody a pool's owner added runs on the pool's ChatGPT accounts first and on its keys when none
   // can (pool-credential-select.ts, 2026-10-03), so what the pool holds is what they can run on, and
@@ -463,6 +501,7 @@ export function engineProviders(engine: AgentProvider, sources: ChoiceSources): 
         !poolSlugs.has(p.slug) &&
         !isLoginProvider(p.slug) &&
         p.slug !== AgentProvider.OPENCODE &&
+        p.slug !== AgentProvider.PI &&
         providerEngines(p.slug, configured).includes(engine),
     )
     .map((p) => ({
@@ -475,6 +514,7 @@ export function engineProviders(engine: AgentProvider, sources: ChoiceSources): 
       ...(regionBlocker(engine, sources, { kind: 'key', presetSlug: p.presetSlug ?? null }) ??
         (carried ? { unavailable: carried, fixEngine: engine } : {})),
       ...(pooled.has(p.slug) ? { inPool: true } : {}),
+      ...(noModelsKey(p.slug, configured) ? { noModels: { href: keySettingsHref(p) } } : {}),
     }));
 
   return [...own, ...poolChoices, ...keys];
@@ -496,6 +536,29 @@ function openCodeOwnChoice(sources: ChoiceSources): ProviderChoice {
       sources.runtimeDefaultModels,
     ),
     ...(openCodeMissing(sources.engineHealth) ? { unavailable: 'Not installed', fixEngine: AgentProvider.OPENCODE } : {}),
+  };
+}
+
+/** PI's own runner-local configuration (`~/.pi/agent` auth.json / models.json). */
+function piOwnChoice(sources: ChoiceSources): ProviderChoice {
+  return {
+    slug: AgentProvider.PI,
+    label: "Pi's own config",
+    kind: 'pi',
+    labelDetail: '~/.pi/agent',
+    ...brandForProvider(AgentProvider.PI, ENGINE_CLI_NAMES[AgentProvider.PI]),
+    modelLabel: defaultModelLabel(
+      AgentProvider.PI,
+      AgentProvider.PI,
+      sources.modelCatalog,
+      sources.configured,
+      sources.runtimeDefaultModels,
+    ),
+    ...(piMissing(sources.engineHealth)
+      ? { unavailable: 'Not installed', fixEngine: AgentProvider.PI }
+      : piNoKey(sources.engineHealth)
+        ? { unavailable: 'No API key', fixHref: PI_CONNECT_KEY_HREF }
+        : {}),
   };
 }
 
@@ -565,6 +628,7 @@ export function currentProviderChoice(
   const { configured, modelCatalog, runtimeDefaultModels, antigravity } = sources;
   const modelLabel = defaultModelLabel(engine, provider, modelCatalog, configured, runtimeDefaultModels);
   if (provider === AgentProvider.OPENCODE) return openCodeOwnChoice(sources);
+  if (provider === AgentProvider.PI) return piOwnChoice(sources);
   if (isLoginProvider(provider)) {
     const google = antigravity?.authSource === 'google';
     const blocker =
@@ -596,6 +660,7 @@ export function currentProviderChoice(
     kind: 'key',
     ...brandForProvider(provider, row?.label ?? provider, row?.presetSlug),
     modelLabel,
+    ...(row && noModelsKey(provider, configured) ? { noModels: { href: keySettingsHref(row) } } : {}),
   };
 }
 
@@ -649,19 +714,24 @@ function engineLanding(engine: AgentProvider, providers: ProviderChoice[], provi
 /** Where a pick of `engine` lands: the first of `preferred` it holds that can run (the draft's pick,
  *  then what the workspace last ran there), else its own sign-in (OpenCode's own configuration), else
  *  the first of its credentials that can run — one in a pool last, since the pool beside it is the
- *  usual answer. DeepSeek Harness, with no sign-in, lands on the first DeepSeek key. An engine none of
+ *  usual answer. DeepSeek Harness, with no sign-in, lands on the first DeepSeek key, and Pi on its first
+ *  API key before its own config. An engine none of
  *  whose credentials can run lands on its own sign-in (or its first) and carries that reason. */
 function landingOf(engine: AgentProvider, providers: ProviderChoice[], preferred: readonly EnginePick[]): ProviderChoice {
   const ready = providers.filter((choice) => !choice.unavailable);
-  const own = (choice: ProviderChoice) => choice.kind === 'login' || choice.kind === 'opencode';
+  // A key with no model stays where somebody picked it, and is never landed on for them.
+  const offered = ready.filter((choice) => !choice.noModels);
+  const own = (choice: ProviderChoice) => choice.kind === 'login' || choice.kind === 'opencode' || choice.kind === 'pi';
   return (
     preferred
       .filter((pick) => pick.engine === engine)
       .map((pick) => ready.find((choice) => choice.slug === pick.provider))
       .find((choice): choice is ProviderChoice => !!choice) ??
-    ready.find(own) ??
-    ready.find((choice) => !choice.inPool) ??
-    ready[0] ??
+    // Pi's own config (~/.pi/agent) is rarely set up on a runner, so Pi lands on an Orbit API key first.
+    (engine === AgentProvider.PI ? offered.find((choice) => choice.kind === 'key' && !choice.inPool) : undefined) ??
+    offered.find(own) ??
+    offered.find((choice) => !choice.inPool) ??
+    offered[0] ??
     providers.find(own) ??
     providers[0]
   );
@@ -694,6 +764,28 @@ export function engineChoices(sources: ChoiceSources, preferred: readonly Engine
   });
 }
 
+/**
+ * The engines with one pair taken out of play for a reason of its own, as the hero lists an engine that can't run:
+ * a new coordinator's draft does not open on the model the one before it just failed on (a quota, a sign-in). The
+ * engine keeps its other credentials, and lands on one of them; with none left it carries the reason.
+ */
+export function blockEngineChoices(
+  engines: EngineChoice[],
+  blocked: { engine: string; provider?: string | null; reason: string } | null,
+): EngineChoice[] {
+  if (!blocked) return engines;
+  const mark = (choice: ProviderChoice): ProviderChoice =>
+    !blocked.provider || choice.slug === blocked.provider ? { ...choice, unavailable: blocked.reason } : choice;
+  return engines.map((engine) => {
+    if (engine.slug !== blocked.engine) return engine;
+    const providers = engine.providers.map(mark);
+    const current = engine.provider ? mark(engine.provider) : null;
+    const ready = (current && !current.unavailable ? current : null) ?? providers.find((choice) => !choice.unavailable);
+    if (ready) return { ...engine, providers, provider: ready };
+    return { ...engine, providers, provider: current, unavailable: blocked.reason };
+  });
+}
+
 /** The hero's current engine: `engine` landing on `provider` — the draft's pick, or what the workspace
  *  last ran on — even where that provider is not one of the credentials listed for it (a key since
  *  removed), which is then drawn as it is rather than silently replaced. */
@@ -721,14 +813,17 @@ export function draftFallback(
 ): { engine: AgentProvider; provider: string } | null {
   if (!remembered.unavailable) return null;
   const openCodeSignedIn = !!engineHealth?.some((health) => health.engine === AgentProvider.OPENCODE && health.auth === 'yes');
-  // OpenCode's own config is always listed when installed (free models need no key), so never fall back
-  // onto it silently without an explicit sign-in (`auth: 'yes'`); a configured key or pool on OpenCode still runs.
+  const piConfigured = !!engineHealth?.some((health) => health.engine === AgentProvider.PI && health.auth === 'yes');
+  const ownReady = (choice: ProviderChoice) =>
+    (choice.kind !== 'opencode' || openCodeSignedIn) && (choice.kind !== 'pi' || piConfigured);
+  // OpenCode's and PI's own runner-local configs are always listed when installed, so never fall back
+  // onto them silently without explicit auth confirmation (`auth: 'yes'`); a configured key still runs.
   const usableProvider = (choice: EngineChoice | undefined): ProviderChoice | null => {
     if (!choice) return null;
-    if (choice.provider && !choice.unavailable && (choice.provider.kind !== 'opencode' || openCodeSignedIn)) {
+    if (choice.provider && !choice.unavailable && ownReady(choice.provider)) {
       return choice.provider;
     }
-    const ready = choice.providers.filter((p) => !p.unavailable && (p.kind !== 'opencode' || openCodeSignedIn));
+    const ready = choice.providers.filter((p) => !p.unavailable && !p.noModels && ownReady(p));
     return ready.find((p) => !p.inPool) ?? ready[0] ?? null;
   };
   const installed = (choice: EngineChoice) =>

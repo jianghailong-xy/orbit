@@ -52,6 +52,7 @@ podman) for `make image-cephcsi`.
 git clone --depth 1 --branch v3.18.2 https://github.com/ceph/ceph-csi.git
 cd ceph-csi
 git apply /path/to/deploy/managed-runner/csi-xfs-reflink/xfs-reflink.patch
+git apply /path/to/deploy/managed-runner/csi-xfs-reflink/nbd-skip-cgroup-qos.patch
 
 make image-cephcsi \
   CONTAINER_CMD=docker \
@@ -62,8 +63,8 @@ docker push <registry>/cephcsi:xfs-reflink-v3.18.2
 docker inspect --format '{{index .RepoDigests 0}}' <registry>/cephcsi:xfs-reflink-v3.18.2
 ```
 
-Pin the resulting `@sha256:…` digest. The patch only changes the node stage
-formatting path, but the same image serves both the controller and node plugin;
+Pin the resulting `@sha256:…` digest. The patches only change the node plugin's
+stage formatting and publish paths, but the same image serves both the controller and node plugin;
 overriding both is harmless and keeps one digest for the release.
 
 ## Deploy
@@ -123,7 +124,7 @@ parameters:
   # the usual provisioner/controller/node-stage secret parameters
 mountOptions: ["noatime", "discard"]
 reclaimPolicy: Retain
-allowVolumeExpansion: false
+allowVolumeExpansion: true   # false until 2026-12-18: a resize to more cores grows a runner's volume
 volumeBindingMode: Immediate
 ```
 
@@ -157,6 +158,47 @@ It clones the pinned tag, applies the patch, checks `gofmt`, and runs
 `go-ceph`, so the test needs the Ceph client development headers
 (`librados-dev`, `librbd-dev`) or the project's devel container; the script
 stops with a clear message when they are missing.
+
+## Second patch: no cgroup QoS lookup for rbd-nbd volumes
+
+`nbd-skip-cgroup-qos.patch` applies on top of `xfs-reflink.patch`. It makes the node plugin's
+`NodePublishVolume` return right after its bind mount for an `rbd-nbd` volume, instead of first
+looking up cgroup QoS.
+
+Without it, Ceph-CSI v3.18.2 runs that lookup on every publish of a volume whose PV has a
+NodePublish secret. On `.3`, every `runner-data-xfs` and `sandbox-data-xfs` PV has one. The lookup:
+
+1. opens a Ceph connection;
+2. reads the volume's omap;
+3. opens the RBD image four times, once for each `.rbd.csi.ceph.com/cgroup_qos_*` metadata key.
+
+For an `rbd-nbd` volume it can only find those keys unset, because Ceph-CSI refuses cgroup QoS for
+`rbd-nbd` (`cgroupQoSHandler.HasParams`). The kubelet starts the Pod sandbox only once every volume
+is published, so the lookup's time is added to every runner wake.
+
+On `.3`, on 2026-12-16/17, the nodeplugin logged 66 publishes:
+
+- The bind mount took 3 ms to 1.3 s, usually under 25 ms.
+- The QoS lookup took 0.04–26.5 s; it is slow when the HDD OSDs are loaded.
+- On a production wake (task 35G19LNrXW2hudnXJ9xDT), it took 7.26 s of the 7.5 s between
+  `MountDevice` and `RunPodSandbox`.
+
+A PV's CSI source, its NodePublish secret included, cannot be changed after creation, and the
+kubelet passes that secret on every publish. A StorageClass change would therefore not help the
+existing volumes, so the change is made in the plugin.
+
+`TestApplyCgroupQoSIfConfiguredSkipsNbd` checks both cases:
+
+- an `rbd-nbd` volume returns before the credential lookup;
+- a krbd volume still reaches it.
+
+`verify.sh` applies both patches and runs both tests. Build the image as in [Build](#build),
+applying `xfs-reflink.patch` and then `nbd-skip-cgroup-qos.patch`, and give it a new tag, for
+example `xfs-reflink-nbdqos-v3.18.2`.
+
+Deploying it upgrades the nodeplugin DaemonSet. That restarts the `csi-rbdplugin` container, and
+with it the `rbd-nbd` processes of every mapped volume on the node. Plan that upgrade as you would
+any nodeplugin restart on `.3`.
 
 ## Maintenance
 

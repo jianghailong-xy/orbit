@@ -80,9 +80,9 @@ Flags:
   --profile PROFILE    Android device profile: api36-phone (default) or api36-tablet. Windows profile: win11-dev,
                        the default and only one.
   --image REF          Linux image to start from (default orbit-sandbox).
-  --cpu N              Linux cores, in steps of 0.5 (default 1). Memory follows at 4 GiB per core and disk at 10 GiB
+  --cpu N              Linux cores, in steps of 0.5 (default 1). Memory follows at 4 GiB per core and disk at 8 GiB
                        per core: 2 cores have 8 GiB of memory, which the apiserver pg specs need (specs-only
-                       compile), and a 20 GiB disk. The disk is fixed at create; a wake never grows it. The largest
+                       compile), and a 16 GiB disk. A wake with more cpu grows the disk; none shrinks it. The largest
                        sandbox is set by this server's administrator (16 cores unless they changed it).
   --ttl-minutes N      Minutes before this run stops by itself (default 120; extend adds time up to 8 hours).
   --seed checkout|none checkout copies this session's checkout into /work (C:\work on Windows): whatever it holds,
@@ -103,7 +103,8 @@ Orbit Cloud has no room. A wake does not reseed /work, and its services are not 
 Flags:
   --ttl-minutes N   Minutes before this run stops by itself.
   --cpu N           Cores for this run, in steps of 0.5; its memory follows at 4 GiB per core (a sandbox that
-                    ran out of memory is woken with more cpu). Its disk stays as it was made. Absent, as it was.
+                    ran out of memory is woken with more cpu). More cpu grows its disk to 8 GiB per core, its
+                    files kept; less cpu never shrinks it. Absent, as it was.
   --json            Compact JSON.
 
 Refused in Plan and Don't Ask modes.
@@ -115,14 +116,14 @@ Refused in Plan and Don't Ask modes.
 Usage:
   orbit sandbox list [--query TEXT] [--state STATE] [--mine] [--limit N] [--cursor TOKEN] [--summary] [--json]
 
-Lists this session's sandboxes first, then other active/queued, then stopped (wakeable), then failed, newest first
+Lists this session's sandboxes first, then other active/queued, then stopped (wakeable), then failed or cancelled, newest first
 within each group. A sandbox waiting for room on Orbit Cloud shows QUEUED (position N) as its state, and "waiting since"
 the time it joined the queue where a running sandbox shows its stop time. It waits until room frees unless it is stopped.
 --json prints the server's fields as they are.
 
 Flags:
   --query TEXT     Filter by purpose, image, or exact sandbox id.
-  --state STATE    Filter by state: active, wakeable, or a specific state (RUNNING, STOPPED, QUEUED, FAILED, ...).
+  --state STATE    Filter by state: active, wakeable, or a specific state (RUNNING, STOPPED, QUEUED, CANCELLED, FAILED, ...).
   --mine           Only sandboxes running for this session.
   --limit N        Maximum sandboxes to return (default 20, max 100).
   --cursor TOKEN   Opaque cursor from a previous page's nextCursor.
@@ -138,7 +139,7 @@ Flags:
   --minutes N   Minutes to add; refused past 8 hours for this run.
   --json        Compact JSON.
 `,
-	"stop": `orbit sandbox stop — stop a sandbox. Linux files stay until the purge date. Android apps and data are discarded.
+	"stop": `orbit sandbox stop — stop a sandbox. Linux files stay until the purge date, or are discarded if it has not run yet (cancelled). Android apps and data are discarded.
 
 Usage:
   orbit sandbox stop <id> [--json]
@@ -186,10 +187,10 @@ Usage:
   orbit sandbox cp <path> <id>:<dir>     into the sandbox: <path> lands in <dir> (made if missing)
   orbit sandbox cp <id>:<path> <dir>     out of the sandbox: <path> lands in <dir> (made if missing)
 
-A sandbox path is absolute, or drive-absolute in a Windows sandbox (<id>:C:/work/out.txt). At most 2 GiB either way. A copy out refuses to replace what is already in <dir>.
+A sandbox path is absolute, or drive-absolute in a Windows sandbox (<id>:C:/work/out.txt). At most 4 GiB either way. A copy out refuses to replace what is already in <dir>.
 
 The sandbox is untrusted, so a copy out keeps only regular files, directories and links that stay inside <dir>.
-It refuses absolute paths, "..", devices and links pointing out, and stops at 2 GiB or 1,000,000 entries while it
+It refuses absolute paths, "..", devices and links pointing out, and stops at 4 GiB or 1,000,000 entries while it
 reads. On Windows it also refuses drive letters, "\", reserved names (CON, NUL...) and names that differ only in
 case; on macOS, names that differ only in case. A refused copy writes nothing.
 `,
@@ -652,8 +653,8 @@ type sandboxTerminal interface {
 type sandboxExecClient struct {
 	// dial opens the exec WebSocket with query q; onPing is called for each ping the apiserver sends.
 	dial func(ctx context.Context, q url.Values, onPing func()) (*websocket.Conn, error)
-	// stopReason reads why the sandbox stopped ("" when it cannot).
-	stopReason     func(ctx context.Context) string
+	// stopReason reads why the sandbox stopped and the failure its row records ("" when it cannot).
+	stopReason     func(ctx context.Context) (reason, failure string)
 	stdin          io.Reader
 	stdout, stderr io.Writer
 	terminal       sandboxTerminal // nil: stdin is not a terminal
@@ -718,10 +719,10 @@ func newSandboxExecClientFor(t *Transport, id, session string, in io.Reader, out
 		conn.SetReadLimit(4 << 20)
 		return conn, nil
 	}
-	c.stopReason = func(ctx context.Context) string {
+	c.stopReason = func(ctx context.Context) (string, string) {
 		data, err := runSandboxTool(t, session, "sandbox_list", map[string]interface{}{"query": id, "limit": 1})
 		if err != nil {
-			return ""
+			return "", ""
 		}
 		return sandboxStopReasonIn(data, id)
 	}
@@ -752,17 +753,19 @@ func sandboxRefusalOf(resp *http.Response) *sandboxDialError {
 	return e
 }
 
-// sandboxStopReasonIn finds the sandbox's stopReason in a sandbox_list answer.
-func sandboxStopReasonIn(data interface{}, id string) string {
+// sandboxStopReasonIn finds the sandbox's stopReason, and the failure its row records, in a sandbox_list answer. An
+// Android or Windows sandbox that stopped unasked is listed, PURGED, for a day after its stop.
+func sandboxStopReasonIn(data interface{}, id string) (string, string) {
 	list, _ := data.(map[string]interface{})["sandboxes"].([]interface{})
 	for _, item := range list {
 		row, _ := item.(map[string]interface{})
 		if rowID, _ := row["id"].(string); rowID == id {
 			reason, _ := row["stopReason"].(string)
-			return reason
+			failure, _ := row["failure"].(string)
+			return reason, failure
 		}
 	}
-	return ""
+	return "", ""
 }
 
 // sandboxBackoff is the wait before reattach attempt n: 1 s, doubling, at most 15 s.
@@ -905,7 +908,7 @@ func (c *sandboxExecClient) refusalMessage(ctx context.Context, err error, reatt
 	}
 	switch {
 	case refused.status == http.StatusConflict && refused.code == "SANDBOX_NOT_RUNNING" && reattaching:
-		return c.stoppedMessage(ctx, "")
+		return c.stoppedMessage(ctx, "", "")
 	case refused.status == http.StatusNotFound && refused.code == "SANDBOX_EXEC_UNKNOWN_COMMAND":
 		return sandboxExecLostMessage
 	case refused.status == http.StatusNotFound:
@@ -923,15 +926,22 @@ func (s *sandboxExecState) lostMessage() string {
 	return sandboxExecLostMessage
 }
 
-// stoppedMessage is what a client says of a command its sandbox stopped under: out of memory has its own words.
-func (c *sandboxExecClient) stoppedMessage(ctx context.Context, stopReason string) string {
+// stoppedMessage is what a client says of a command its sandbox stopped under: out of memory has its own words, and
+// any other stop names its reason and the failure recorded for it when they are known.
+func (c *sandboxExecClient) stoppedMessage(ctx context.Context, stopReason, failure string) string {
 	if stopReason == "" && c.stopReason != nil {
-		stopReason = c.stopReason(ctx)
+		stopReason, failure = c.stopReason(ctx)
 	}
-	if stopReason == "OUT_OF_MEMORY" {
+	switch {
+	case stopReason == "OUT_OF_MEMORY":
 		return sandboxExecOutOfMemoryMessage
+	case stopReason == "":
+		return sandboxExecStoppedMessage
 	}
-	return sandboxExecStoppedMessage
+	if failure = strings.TrimSuffix(strings.TrimSpace(failure), "."); failure != "" {
+		return sandboxExecStoppedMessage + " (" + stopReason + ": " + failure + ")"
+	}
+	return sandboxExecStoppedMessage + " (" + stopReason + ")"
 }
 
 // reattach dials op=attach until it holds a connection, for up to the window from s.lostAt: a connection that is
@@ -1026,6 +1036,7 @@ func (c *sandboxExecClient) session(ctx context.Context, conn *websocket.Conn, s
 				Reason     string `json:"reason"`
 				Message    string `json:"message"`
 				StopReason string `json:"stopReason"`
+				Failure    string `json:"failure"`
 			}
 			if json.Unmarshal(payload, &m) != nil {
 				continue
@@ -1049,7 +1060,7 @@ func (c *sandboxExecClient) session(ctx context.Context, conn *websocket.Conn, s
 				case "KILLED_UNATTACHED":
 					message = sandboxExecUnattachedMessage
 				case "SANDBOX_STOPPED":
-					message = c.stoppedMessage(ctx, m.StopReason)
+					message = c.stoppedMessage(ctx, m.StopReason, m.Failure)
 				}
 				if message == "" {
 					message = "the command was killed"

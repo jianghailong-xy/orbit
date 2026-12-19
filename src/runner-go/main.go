@@ -1011,11 +1011,14 @@ func cmdRun() {
 	clearInheritedSessionContext()
 	// Before anything reads HOME, ORBIT_HOME or PATH — loadConfig below is already one
 	// such reader — settle what this process's environment actually is.
+	stepBegan := time.Now()
 	resolveRunnerEnv()
+	logStartupStep("asking the login shell for PATH", stepBegan)
 	// Every git this runner and its sessions start reads paths longer than MAX_PATH (git_long_paths_windows.go).
 	enableGitLongPaths()
 	// Runner startup is a trusted path (unlike an agent-invoked read-only CLI
 	// command), so migrate the legacy 0755/0644 credential storage before use.
+	stepBegan = time.Now()
 	if err := hardenConfigStorage(); err != nil && !os.IsNotExist(err) {
 		fmt.Fprintln(os.Stderr, "cannot secure runner config storage:", err)
 		os.Exit(1)
@@ -1031,11 +1034,22 @@ func cmdRun() {
 		fmt.Fprintln(os.Stderr, "managed runner instance:", err)
 		os.Exit(1)
 	}
-	// A runner that receives the drive shows it to its agents as ~/Drive (drive_link.go).
-	ensureDriveLink(func(format string, args ...interface{}) { fmt.Fprintf(os.Stderr, format+"\n", args...) })
-	// A managed runner's volume has to survive its node's power loss (volume_durability.go): before
-	// anything runs Git there, it looks at what the last stop left.
-	recoverManagedRepositories()
+	logStartupStep("securing and reading the runner's config", stepBegan)
+	// A managed runner's container bootstrap checked this instance's credential and left it to the start to record on
+	// the volume (managedStartRecord): the config there may still hold the last instance's.
+	if managedStartRecord.token != "" {
+		cfg.RunnerToken = managedStartRecord.token
+	}
+	// A runner that receives the drive shows it to its agents as ~/Drive (drive_link.go). A managed runner makes the link
+	// beside its link and first heartbeat, before any session starts (startStartupReads).
+	if currentManagedInstance() == nil {
+		stepBegan = time.Now()
+		ensureDriveLinkLogged()
+		logStartupStep("making the drive link", stepBegan)
+	}
+	logStartupStep("the container's checks, the environment and the runner's config, from the process's start,", runnerProcessStarted)
+	// A managed runner's volume has to survive its node's power loss (volume_durability.go): what the
+	// last stop left is looked at as the daemon starts, beside the link (startManagedVolumeWork).
 	logManagedVolumeSyncs()
 	// The binaries earlier self-updates moved aside on Windows (selfupdate_restart_windows.go).
 	removeReplacedExecutables()
@@ -1297,6 +1311,12 @@ func resumeCommand(sessionID, sessionDir string, meta *sessionMeta) (*exec.Cmd, 
 		// each run Orbit dispatches.
 		return nil, fmt.Errorf("this session runs on Cursor CLI, which orbit resume cannot open in a terminal: "+
 			"Orbit drives Cursor CLI over ACP, and the session's credential reaches it only with each run Orbit "+
+			"dispatches. Continue it in Orbit, or from here with `orbit session send %s --message TEXT --resume-if-ended`", publicID(sessionID))
+	case providerPi:
+		// Orbit runs PI only over RPC, behind orbit-gate.ts, in a private directory of the session's own
+		// (pi_launch.go): a terminal PI would run the conversation without the gate.
+		return nil, fmt.Errorf("this session runs on Pi, which orbit resume cannot open in a terminal: "+
+			"Orbit drives Pi over RPC behind its permission gate, and a BYOK key reaches it only with each run Orbit "+
 			"dispatches. Continue it in Orbit, or from here with `orbit session send %s --message TEXT --resume-if-ended`", publicID(sessionID))
 	case providerGrok:
 		return nil, fmt.Errorf("this session runs on Grok Build, which orbit resume cannot open in a terminal: "+

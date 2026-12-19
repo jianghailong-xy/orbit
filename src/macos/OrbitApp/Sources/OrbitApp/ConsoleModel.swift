@@ -1,3 +1,4 @@
+import AVFoundation
 import Foundation
 import Observation
 import UniformTypeIdentifiers
@@ -31,6 +32,12 @@ struct PendingAttachment: Identifiable, Equatable, Sendable {
     /// A small PNG thumbnail for an inline image, downsampled once at attach time so SwiftUI
     /// isn't re-decoding the full-resolution source on every body pass; nil for a non-image file.
     let previewImageData: Data?
+    /// A small PNG of a staged video's first frame, filled in shortly after attach time so the chip
+    /// draws like an image's (with a play badge); nil for anything else, or until the frame is read.
+    var videoPosterData: Data? = nil
+    /// Where a staged video's bytes sit on this device, so its thumbnail can play it before the upload
+    /// lands; nil for anything else, or until they're written.
+    var localVideoURL: URL? = nil
 
     /// True until the background upload resolves — drives the chip's spinner and makes a send that
     /// lands in this window wait for the bytes (mirrors the web composer's `status === 'uploading'`).
@@ -64,6 +71,10 @@ struct QuestionReply: Equatable, Sendable {
         /// is the conversation this card is drawn in. A request this session filed for the owner
         /// (`OwnerRequestCard`), talked about rather than answered, goes the same way to this session.
         case ownerItem(context: String)
+        /// The main checkout's "Ask the agent" (`MainCheckoutCard`): an ordinary turn with its prompt
+        /// in front, through no door. The prompt is a whole request, so it goes with nothing typed
+        /// (web: `replyTo.target.kind === 'mainCheckout'`).
+        case mainCheckoutAsk(context: String)
 
         /// Whether the typed sentence IS the message: a plan change carries nothing but text (an
         /// attachment cannot say what should change), so an empty composer leaves the bar armed
@@ -71,7 +82,7 @@ struct QuestionReply: Equatable, Sendable {
         var needsText: Bool {
             switch self {
             case .planChange: return true
-            case .ownerItem, .approval, .ownerConfirmation, .evidenceDecision: return false
+            case .ownerItem, .mainCheckoutAsk, .approval, .ownerConfirmation, .evidenceDecision: return false
             }
         }
 
@@ -80,6 +91,14 @@ struct QuestionReply: Equatable, Sendable {
         /// (web: `if (!c && readyImages.length === 0) return`).
         var sendsAttachmentsAlone: Bool {
             if case .ownerItem = self { return true }
+            if case .mainCheckoutAsk = self { return true }
+            return false
+        }
+
+        /// Whether the armed context is a whole message on its own, so Send goes with nothing typed
+        /// or staged: only the main checkout's ask, whose prompt already says what to do.
+        var sendsAlone: Bool {
+            if case .mainCheckoutAsk = self { return true }
             return false
         }
     }
@@ -97,7 +116,8 @@ struct QuestionReply: Equatable, Sendable {
     var optimizerContext: String {
         if let about, !about.isEmpty { return about }
         switch target {
-        case .planChange(let context), .ownerItem(let context): return banner + "\n\n" + context
+        case .planChange(let context), .ownerItem(let context), .mainCheckoutAsk(let context):
+            return banner + "\n\n" + context
         case .approval, .ownerConfirmation, .evidenceDecision: return banner
         }
     }
@@ -254,6 +274,15 @@ final class ConsoleModel {
         sessionSandboxesByID[PublicID.storageKey(id)]
     }
 
+    /// The sandbox a notice's `Open in Sandboxes ›` asked for, by its id in the session's list: the Sandboxes band
+    /// opens on it and marks it for a moment. A fresh request each press, so the same sandbox can be asked for again.
+    private(set) var sandboxReveal: SandboxReveal?
+
+    func revealSandbox(_ id: String) {
+        guard let row = sessionSandbox(id: id) else { return }
+        sandboxReveal = SandboxReveal(id: row.id)
+    }
+
     var canInstallAntigravity: Bool {
         runnerID != nil && runnerOnline == true && runnerAntigravity?.supported == true
             && !antigravityInstalling && runnerInstall?.inFlight != true
@@ -403,10 +432,27 @@ final class ConsoleModel {
         api.baseURL.appendingPathComponent("providers/\(providerID)")
     }
 
+    /// The key this composer is on when it offers no model (docs/mocks/provider-key-no-models): the chip names
+    /// no model for it, the note under the composer says so, and nothing is sent on it until one is added.
+    /// DeepSeek Harness and Cursor CLI list their own catalogues whatever the key's list says.
+    var noModelsKey: ConfiguredProvider? {
+        KeyNoModels.shown(engine: engine, provider: provider, configured: configuredProviders)
+    }
+
+    /// Add a model →: the key's page in the web app, where its models are — by id where it is one of the
+    /// account's own keys (GET /providers carries none), else by its slug.
+    func addModelURL(_ key: ConfiguredProvider) async -> URL {
+        let keys = try? await api.personalProviders()
+        if let id = keys?.first(where: { $0.slug == key.slug })?.providerID { return webKeyURL(id) }
+        return api.baseURL.appendingPathComponent("settings/providers/keys/\(key.slug)")
+    }
+
     /// The web page a picker row's `fixEngine` is fixed on — connecting a DeepSeek key for DeepSeek
-    /// Harness, which these clients don't do themselves — or nil when the fix is that engine's page on the
+    /// Harness, or any key for "Pi's own config" that holds none, which these clients don't do themselves — or nil when the fix is that engine's page on the
     /// runner, in the app (`AppModel.openRunnerEngine`), where an engine is signed in and installed.
     func webFixURL(engine: String) -> URL? {
+        // "Pi's own config — No API key": connecting any API key Pi runs on (web `PI_CONNECT_KEY_HREF`).
+        if engine == SessionProviderChoices.piConnectFix { return api.baseURL.appendingPathComponent("providers/new") }
         guard engine == DshRuntime.connectFix else { return nil }
         return api.baseURL.appendingPathComponent("providers/new/\(DshRuntime.keyPreset)")
     }
@@ -605,10 +651,21 @@ final class ConsoleModel {
     private var serverCapabilities: SessionCapabilities?
 
     // composer
-    var composerText = ""
+    var composerText = "" {
+        didSet {
+            guard composerText != oldValue else { return }
+            onDraftChanged?(composerText, pendingAttachments.map(\.mimeType))
+        }
+    }
+    /// Notifies `ConsoleRegistry` whenever unsent text or staged attachments change so the session
+    /// list row updates and text drafts persist across launches.
+    @ObservationIgnored var onDraftChanged: ((String, [String]) -> Void)?
     /// Picked inline `@` / `#` references keyed by their visible title after the sigil.
     /// Materialised into canonical `[title](orbit-<kind>:<id>)` links on send (web `composerRefs.ts`).
     var composerRefs: [String: ComposerPickedReference] = [:]
+    /// Draft only: the project this draft starts the next coordinator for (``AppModel/coordinatorDraftIntent``).
+    /// Its Send replaces that project's coordinator instead of creating a session.
+    var coordinatorForProjectID: String?
     /// Current caret UTF-16 offset reported by the iOS text view; nil reads the end of `composerText`.
     var composerCaretUTF16: Int? = nil
     /// One-shot caret offset requested after inserting a picked chip; consumed by `GrowingTextEditor`.
@@ -710,7 +767,12 @@ final class ConsoleModel {
     /// (web parity — `fastModeUsable`), and the value travels the way effort does: onto a live
     /// session's config, or into the payload of the create/resume that builds the process.
     var fastMode = false
-    private(set) var pendingAttachments: [PendingAttachment] = []
+    private(set) var pendingAttachments: [PendingAttachment] = [] {
+        didSet {
+            guard pendingAttachments != oldValue else { return }
+            onDraftChanged?(composerText, pendingAttachments.map(\.mimeType))
+        }
+    }
     /// The in-flight `attach` uploads, keyed by their chip's local id, so a send that lands while
     /// the bytes are still going up can wait for them instead of leaving them behind. Each upload
     /// clears its own entry when it resolves.
@@ -1359,7 +1421,7 @@ final class ConsoleModel {
     }
 
     var providerCapabilitiesResolved: Bool {
-        AgentDefaults.isBuiltInProvider(provider) || configuredProvidersLoaded
+        AgentDefaults.isProviderIdentityResolved(provider, configuredLoaded: configuredProvidersLoaded)
     }
 
     // `/` command & skill autocomplete (the `+` menu opens it scoped). `slashItems` is the
@@ -2290,7 +2352,7 @@ final class ConsoleModel {
             // one failed poll.
             let standing = evidenceStanding(row.taskId, row.evidenceRevision)
             if !EvidenceDecisions.holdsReply(standing) { replyContext = nil }
-        case .planChange, .ownerItem:
+        case .planChange, .ownerItem, .mainCheckoutAsk:
             // Nothing answers either of these another way: no call is pending on them, so there is
             // no question that can go out from under the reader mid-sentence — and a sentence about
             // an item that has since moved is still one the coordinator can act on. They stay armed
@@ -2552,9 +2614,13 @@ final class ConsoleModel {
                                       tick: scrollTick)
     }
 
-    /// Scroll the transcript to a bg_run job's card, from the Background list (R1): the call whose receipt
-    /// names the job. Whether there is one to scroll to; a job whose call the loaded window no longer holds
-    /// keeps its row's own accordion.
+    /// Whether the loaded conversation holds a bg_run job's card: its opened Background row offers Go to card.
+    func hasJobCard(_ jobID: String) -> Bool {
+        BgJobCard.card(forJob: jobID, in: reducer.state.items) != nil
+    }
+
+    /// Scroll the transcript to a bg_run job's card, from its opened Background row's Go to card: the call
+    /// whose receipt names the job. Whether there was one to scroll to.
     @discardableResult
     func revealJob(_ jobID: String) -> Bool {
         guard let cardID = BgJobCard.card(forJob: jobID, in: reducer.state.items) else { return false }
@@ -2585,6 +2651,23 @@ final class ConsoleModel {
                            live: isLive, place: place, consoleID: ObjectIdentifier(self),
                            tail: { try await api.backgroundJobTail(sessionID: sessionID, jobID: $0) },
                            stop: { try await api.stopBackgroundJob(sessionID: sessionID, jobID: $0) })
+    }
+
+    /// The objects this conversation's create rows draw as cards: read off the loaded results, plus what a
+    /// row read off a result it fetched whole (`noteCreatedLinks`). A reply's lone link to one stays a link.
+    @ObservationIgnored private var createdLinkKeysCache: (revision: Int, keys: Set<String>)?
+    private var lateCreatedLinkKeys: Set<String> = []
+    var createdLinkKeys: Set<String> {
+        if let cached = createdLinkKeysCache, cached.revision == structuralStateRevision {
+            return cached.keys.union(lateCreatedLinkKeys)
+        }
+        let keys = ToolReceiptLinks.createdKeys(in: state.items)
+        createdLinkKeysCache = (structuralStateRevision, keys)
+        return keys.union(lateCreatedLinkKeys)
+    }
+    func noteCreatedLinks(_ keys: [String]) {
+        let missing = keys.filter { !createdLinkKeys.contains($0) }
+        if !missing.isEmpty { lateCreatedLinkKeys.formUnion(missing) }
     }
 
     @ObservationIgnored private var jobWakesCache: (revision: Int, wakes: [String: [BgJobCard.WakeSeen]])?
@@ -2818,8 +2901,10 @@ final class ConsoleModel {
         // One first message at a time: one that reads Not sent is retried or put back first.
         guard draftPending == nil else { return false }
         guard !composerText.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty
-                || canSendAttachmentsAlone else { return false }
+                || canSendAttachmentsAlone || replyContext?.target.sendsAlone == true else { return false }
         if replyContext != nil { return true }   // a question reply always sends (deny+message)
+        // A key with no model starts nothing until one is added (docs/mocks/provider-key-no-models ③).
+        if noModelsKey != nil { return false }
         return availability != .blocked
     }
 
@@ -3041,7 +3126,7 @@ final class ConsoleModel {
         // What became of the session's own key, when its engine's menu no longer lists it (board iOS 5
         // ④): only the account's own keys still hold one that is turned off.
         if configuredProvidersLoaded, !providerListed, !ProviderEngines.isLoginProvider(provider),
-           provider != "opencode", !configuredProviders.contains(where: { $0.slug == provider }) {
+           provider != "opencode", provider != "pi", !configuredProviders.contains(where: { $0.slug == provider }) {
             ownKeys = try? await api.personalProviders()
         }
         // A stored model the Runtime has since retired is no longer something this session can
@@ -3634,7 +3719,7 @@ final class ConsoleModel {
         // parent's list carries no pools, so this draft's own stay folded in.
         if loaded { adoptProviders(providers, pools: providerPools) }
         if modelSelectionRevision.isPristine,
-           AgentDefaults.isBuiltInProvider(provider) || loaded {
+           AgentDefaults.isProviderIdentityResolved(provider, configuredLoaded: loaded) {
             // `defaultModel` is the parent's, computed for the WORKSPACE's engine and provider. Once
             // this draft has been pointed somewhere else, that value belongs to a different model space
             // — resolve the picked pair's own default instead of dragging the workspace's back in.
@@ -3956,10 +4041,15 @@ final class ConsoleModel {
         // Empty text still sends when something is staged to carry the message (see
         // `canSendAttachmentsAlone`) — but never as a shell turn: a bare `!` is a no-op that only
         // clears itself, and attachments mean nothing to a raw command (web ignores them there too).
-        guard !text.isEmpty || (!shell && canSendAttachmentsAlone) else {
+        let carriesOverrideAttachments = overrideAttachments?.isEmpty == false && replyContext == nil && wikiChat?.create == nil
+        guard !text.isEmpty || (!shell && (canSendAttachmentsAlone || carriesOverrideAttachments || replyContext?.target.sendsAlone == true)) else {
             if shell, fromComposer { clearComposerDraft() }
             return
         }
+        // Return reaches here without Send's `canSend`: on a key with no model only a local command answers
+        // (docs/mocks/provider-key-no-models ③, web parity). The draft stays as typed.
+        if fromComposer, replyContext == nil, noModelsKey != nil,
+           !(ComposerHostCommand.commandName(in: text).map(ComposerHostCommand.isLocal) ?? false) { return }
         if let command = ComposerHostCommand.commandName(in: text) {
             if ComposerHostCommand.isLocal(command) {
                 showStatusCommand()
@@ -3968,7 +4058,7 @@ final class ConsoleModel {
             }
             // Asked of the engine: Codex, OpenCode, Antigravity and DeepSeek Harness take slash text as
             // an ordinary prompt, whichever key they run on.
-            if replyContext == nil, !["codex", "opencode", "antigravity", "dsh"].contains(engine) {
+            if replyContext == nil, !["codex", "opencode", "antigravity", "dsh", "pi"].contains(engine) {
                 if command.isEmpty {
                     statusMessage = "Pick a slash command before sending"
                     return
@@ -4020,6 +4110,12 @@ final class ConsoleModel {
             // The chips staged with the sentence go with it, as on the web: they were picked for
             // this message, and left behind they would sit in the composer looking unsent.
             case .ownerItem(let context):
+                await send(authoritative: authoritative,
+                           overrideText: text.isEmpty ? context : "\(context)\n\n\(text)",
+                           takesStagedAttachments: true)
+            // The main checkout's ask is the same ordinary turn, its prompt in front of whatever
+            // was typed; with nothing typed the prompt goes alone.
+            case .mainCheckoutAsk(let context):
                 await send(authoritative: authoritative,
                            overrideText: text.isEmpty ? context : "\(context)\n\n\(text)",
                            takesStagedAttachments: true)
@@ -4391,8 +4487,11 @@ final class ConsoleModel {
     /// are — the sending session's card, when they are another Orbit session's (`RetryRoute`).
     var lastUserMessage: (text: String, attachments: [TurnAttachment], sessionMessage: SessionMessage?) {
         for item in state.items.reversed() {
-            if case .user(let b) = item, !b.text.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty {
-                return (b.text, b.attachments, b.sessionMessage)
+            if case .user(let b) = item {
+                let words = (b.translation?.original ?? b.text)
+                if !words.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty {
+                    return (words, b.attachments, b.sessionMessage)
+                }
             }
         }
         return ("", [], nil)
@@ -4409,11 +4508,10 @@ final class ConsoleModel {
     /// alone hid the Retry button entirely on exactly the sessions a provider outage kills.
     /// Fetched by `refreshRetryText`, from the same chooser the automatic retry re-sends with
     /// (auto-retry.service `messageToResend`). Web parity: `AutoRetryHelp.onNeedRetryText`.
-    ///
-    /// Words only. The files a message went out with are read off its bubble, and a session with no
-    /// bubble to read has none to offer — so this stands in for `lastUserMessage.text` alone and
-    /// never for its attachments.
     private(set) var serverRetryText = ""
+    /// Attachments carried by the failed turn when the loaded window holds no echoed `user` bubble
+    /// (for example a first-turn startup failure, a pre-inbox follow-up failure, or a buried turn).
+    private(set) var serverRetryAttachments: [TurnAttachment] = []
     /// Whose those words are, when the server's answer says they are another Orbit session's
     /// (`RetryMessage.sessionMessage`): what routes the Retry to the server (`RetryRoute`).
     private(set) var serverRetrySender: SessionMessage?
@@ -4432,6 +4530,7 @@ final class ConsoleModel {
     /// the answer the asking produces.
     var retryWordsAreTheReaders: Bool {
         !lastUserMessageText.isEmpty && lastUserMessage.sessionMessage == nil
+            && !state.failureFollowsAnsweredMessage
     }
 
     /// What a retry sends: what is on screen when the reader sent it, and the server's answer when
@@ -4453,9 +4552,10 @@ final class ConsoleModel {
     /// on 2026-10-07 a card quoting the window's bubble (another session's, with the failure on a
     /// turn nobody sent) had its press answered with 'no message for a retry to re-send'.
     func refreshRetryText() async {
-        guard !retryWordsAreTheReaders, serverRetryText.isEmpty, serverRetrySender == nil else { return }
+        guard !retryWordsAreTheReaders, serverRetryText.isEmpty, serverRetryAttachments.isEmpty, serverRetrySender == nil else { return }
         let answer = try? await api.retryMessage(sessionID: sessionID)
         serverRetryText = answer?.text ?? ""
+        serverRetryAttachments = answer?.attachments ?? []
         serverRetrySender = answer?.sessionMessage
         serverNothingToResend = answer?.nothingToResend ?? false
     }
@@ -4500,9 +4600,9 @@ final class ConsoleModel {
             defer { retryInFlight = false }
             sendingAutoRetry = true
             defer { sendingAutoRetry = false }
-            // The files of the bubble THOSE words came from — and none at all when they came from
-            // the server's answer, which this client holds no bubble for.
-            await send(overrideText: text, overrideAttachments: readers ? last.attachments : [])
+            // The files of the bubble THOSE words came from — or the attachments the server's
+            // chooser found on the turn when this window holds no echoed bubble for it.
+            await send(overrideText: text, overrideAttachments: readers ? last.attachments : serverRetryAttachments)
         }
     }
 
@@ -4520,13 +4620,45 @@ final class ConsoleModel {
             // means "re-send this there", and the server moves the session as it would on a send.
             _ = try await api.resendRetryMessage(sessionID: sessionID,
                                                  provider: pendingResumeProvider,
-                                                 account: pendingResumeProvider != nil ? pendingResumeAccount : nil)
+                                                 account: pendingResumeProvider != nil ? pendingResumeAccount : nil,
+                                                 model: retryModel)
             statusMessage = ComposerLogic.statusAfterAcceptedSend(statusMessage)
         } catch {
             statusMessage = ComposerLogic.sendFailureMessage(error)
         }
         // The card reads the retry state off the session detail; the re-send has just changed it.
         await refreshRetryState()
+    }
+
+    /// The model "Retry on <model>" is re-sending on, for the length of that press: the server's re-send
+    /// carries it, as `send` carries `modelID`. Nil for every other Retry, which runs on the session's own.
+    private var retryModel: String?
+
+    /// The model the provider-error card offers: the composer's next one after the session's, as its
+    /// model menu lists them (the composer's provider, which the re-send goes out on) — nil until those
+    /// models are known, or when it lists no other (web `modelAfterCurrent`).
+    var nextRetryModel: ModelOption? {
+        guard providerCapabilitiesResolved else { return nil }
+        return AutoRetryLogic.modelAfterCurrent(
+            modelID, in: AgentDefaults.models(engine: engine, provider: provider,
+                                              catalog: modelCatalog, configured: configuredProviders))
+    }
+
+    /// The provider-error card's "Retry on <model>" (docs/mocks/agy-output-retries, web parity): the
+    /// model picked as the composer's model menu picks it — effort kept to what it allows — then the
+    /// same press as Retry, on it. The session stays on that model afterwards.
+    func retryOnModel(_ model: String) async {
+        guard !sending, !retryInFlight else { return }
+        let nextEffort = AgentDefaults.normalizedEffort(
+            effort, for: engine, provider: provider, model: model,
+            catalog: modelCatalog, configured: configuredProviders)
+        let resetEffort = nextEffort != effort
+        selectModel(model)
+        if resetEffort { effort = nextEffort }
+        await applyConfig(model: model, effort: resetEffort ? nextEffort.rawValue : nil)
+        retryModel = model
+        defer { retryModel = nil }
+        await retryLastMessage()
     }
 
     // MARK: auto-retry (the quota / provider-error card)
@@ -4723,7 +4855,7 @@ final class ConsoleModel {
     }
 
     private func showStatusCommand() {
-        let window: Int? = engine == "opencode" && modelID.isEmpty
+        let window: Int? = (engine == "opencode" || engine == "pi") && modelID.isEmpty
             ? nil
             : state.contextWindow ?? AgentDefaults.contextWindow(for: modelID, catalog: modelCatalog,
                                                                  configured: configuredProviders,
@@ -4786,6 +4918,10 @@ final class ConsoleModel {
             if shell { clearComposerDraft() }
             return
         }
+        if let projectID = coordinatorForProjectID, !shell {
+            await replaceCoordinator(projectID, in: agent, firstMessage: materializedText)
+            return
+        }
         let attachmentIds = pendingAttachments.compactMap(\.remoteID)
         // A message is drawn as the bubble it will be and waits there for its session (a `!cmd` does not).
         if !shell {
@@ -4828,6 +4964,32 @@ final class ConsoleModel {
             draftSessionCreated(session)
         } catch {
             statusMessage = "Couldn't start the session — \(APIClient.failureReason(error))."
+        }
+    }
+
+    /// Start a new coordinator's Send (board coordinator-replace-model ⑦): the server completes the current
+    /// coordinator, starts the next one in this workspace on what the draft shows, and queues the draft after its
+    /// opening. Then the draft goes to the new conversation, as any first message does.
+    private func replaceCoordinator(_ projectID: String, in agent: Agent, firstMessage: String) async {
+        guard !sending else { return }
+        sending = true
+        defer { sending = false }
+        statusMessage = nil
+        do {
+            let opened = try await api.replaceProjectCoordinator(
+                projectID, workspaceID: agent.id,
+                successor: ReplaceCoordinatorSuccessor(
+                    engine: engine, provider: provider,
+                    model: providerCapabilitiesResolved ? modelID : nil,
+                    effort: effort.rawValue.isEmpty ? nil : effort.rawValue),
+                message: firstMessage)
+            let session = try await api.session(opened.sessionId)
+            coordinatorForProjectID = nil
+            clearComposerDraft()
+            composerHistory.reset()
+            draftSessionCreated(session)
+        } catch {
+            statusMessage = CoordinatorDraftCopy.failed(APIClient.failureReason(error))
         }
     }
 
@@ -5574,6 +5736,20 @@ final class ConsoleModel {
         pendingAttachments.append(PendingAttachment(id: uid, remoteID: nil, filename: filename,
                                                     mimeType: mimeType, byteCount: data.count,
                                                     previewImageData: preview))
+        if mimeType.lowercased().hasPrefix("video/") {
+            Task {
+                guard let url = await writeStagedVideo(data, id: uid, mimeType: mimeType, filename: filename) else { return }
+                // Removed (or failed) while the bytes were being written: nothing will play them.
+                guard let idx = pendingAttachments.firstIndex(where: { $0.id == uid }) else {
+                    try? FileManager.default.removeItem(at: url)
+                    return
+                }
+                pendingAttachments[idx].localVideoURL = url
+                guard let poster = await composerVideoPoster(url: url),
+                      let idx = pendingAttachments.firstIndex(where: { $0.id == uid }) else { return }
+                pendingAttachments[idx].videoPosterData = poster
+            }
+        }
         uploadTasks[uid] = Task {
             defer {
                 uploadTasks[uid] = nil
@@ -5588,6 +5764,9 @@ final class ConsoleModel {
                 if isImage { attachments.seed(id, data: data) }
                 pendingAttachments[idx].remoteID = id
             } catch {
+                if let url = pendingAttachments.first(where: { $0.id == uid })?.localVideoURL {
+                    try? FileManager.default.removeItem(at: url)
+                }
                 pendingAttachments.removeAll { $0.id == uid }
                 statusMessage = "Upload failed — \(filename): \(APIClient.failureReason(error))"
             }
@@ -5606,6 +5785,9 @@ final class ConsoleModel {
     }
 
     func removeAttachment(_ att: PendingAttachment) {
+        if let url = pendingAttachments.first(where: { $0.id == att.id })?.localVideoURL {
+            try? FileManager.default.removeItem(at: url)
+        }
         pendingAttachments.removeAll { $0.id == att.id }
         stagedUploadingImages[att.id] = nil
     }
@@ -5734,6 +5916,14 @@ final class ConsoleModel {
             placeholder: OwnerRequests.chatPlaceholder)
     }
 
+    /// The main checkout card's "Ask the agent" and its result lines' asks: the next composer send
+    /// is an ordinary turn with the prompt in front of whatever is typed, and the card keeps its own
+    /// buttons. The same bar every other card's Chat about this arms (web: `startMainCheckoutAsk`).
+    func startMainCheckoutAsk(banner: String, prompt: String) {
+        replyContext = QuestionReply(target: .mainCheckoutAsk(context: prompt), banner: banner,
+                                     placeholder: MainCheckoutCopy.askPlaceholder)
+    }
+
     func cancelChatReply() { replyContext = nil }
 
     /// Resolve a pending question conversationally (deny + the typed text → claude reads it as
@@ -5829,6 +6019,10 @@ final class ConsoleModel {
     /// read has not come back. Nil is `unread` here too, for the reason the two above give: a card
     /// that quietly claimed its question went away would be indistinguishable from a broken read.
     private(set) var openItems: ProjectOpenItemsView?
+    /// The newest Agent-First Landing candidate waiting on the owner's merge decision, read off
+    /// `openItems.awaitingLandingCandidate` so the nav-bar waiting capsule works even while the
+    /// `landing_submit_candidate` row is off-screen.
+    private(set) var awaitingLandingCandidate: ProjectLandingCandidate?
     /// The merge this project is asking its owner to confirm (§3.6). Two nils, and they mean
     /// different things: the property is nil while unread, and the read answers nil when this
     /// project is asking nothing — which is the ordinary case and draws no card.
@@ -6099,8 +6293,12 @@ final class ConsoleModel {
     /// The direction word is the one part of the line this conversation cannot answer by itself: it
     /// is about the reader's own place, reported by the transcript (`topVisibleItemID`). Everything
     /// else is the count and what kind of thing it points at.
+    ///
+    /// The landing cards waiting for the owner's Merge or Decline come after the delivered cards: each
+    /// is drawn under its own `landing_submit_candidate` call, so it scrolls out of sight as an
+    /// approval would not (the owner, 2026-12-16: found as quickly as an approval).
     var waitingBelow: WaitingBelow? {
-        let rows = openBelowRows
+        let rows = openBelowRows + waitingLandingRows
         return NeedsYouLogic.here(rows: rows, approvalIDs: state.pendingApprovals.map(\.id),
                                   side: rows.first.flatMap { side(ofRow: $0.rowID) })
     }
@@ -6142,10 +6340,58 @@ final class ConsoleModel {
     /// of the window — and the bar then says the count and no direction (`NeedsYouLogic.below`).
     private func side(ofRow rowID: String) -> ReaderSide? {
         guard let top = topVisibleItemID,
-              let item = state.items.firstIndex(where: { $0.id == top }),
-              let card = decisionCards.first(where: { $0.id == rowID }) else { return nil }
+              let item = state.items.firstIndex(where: { $0.id == top }) else { return nil }
+        // A landing card is its call's own row, so it lies where that item does.
+        if waitingLandingRowIDs.contains(rowID) {
+            return state.items.firstIndex { $0.id == rowID }.map { $0 < item ? .above : .below }
+        }
+        guard let card = decisionCards.first(where: { $0.id == rowID }) else { return nil }
         var clocks: ReceiptAnchor.Clocks?
         return flowIndex(of: card, clocks: &clocks) < item ? .above : .below
+    }
+
+    /// The `landing_submit_candidate` calls whose landing card waits on the owner's press
+    /// (`OwnerReviewLanding.waitsOnOwner`), as each card last read its candidate. A card reports only
+    /// while it is drawn; one recycled off screen keeps its last answer until it is drawn again.
+    private(set) var waitingLandingIDs: Set<String> = []
+
+    /// The mounted `landing_submit_candidate` item in `state.items` for `awaitingLandingCandidate`,
+    /// when one is waiting on the owner and its call is inside the loaded transcript window.
+    private var mountedAwaitingLandingItemID: String? {
+        guard let awaiting = awaitingLandingCandidate, OwnerReviewLanding.waitsOnOwner(awaiting) else { return nil }
+        return LandingCandidateCall.mountedItemID(for: awaiting, in: state.items)
+    }
+
+    /// All mounted `landing_submit_candidate` item IDs currently waiting on the owner: reported by
+    /// rendered cards (`waitingLandingIDs`) plus the server-hydrated `awaitingLandingCandidate`
+    /// matched against `state.items` even when that row has not been scrolled into view.
+    private var waitingLandingRowIDs: Set<String> {
+        var ids = waitingLandingIDs
+        if let mounted = mountedAwaitingLandingItemID { ids.insert(mounted) }
+        return ids
+    }
+
+    /// What one landing card read of its candidate (`InlineLandingCandidateCardView`).
+    func noteLandingCard(_ rowID: String, waitsOnOwner: Bool) {
+        if waitingLandingIDs.contains(rowID) != waitsOnOwner {
+            if waitsOnOwner { waitingLandingIDs.insert(rowID) } else { waitingLandingIDs.remove(rowID) }
+        }
+        // When a rendered landing card transitions out of waiting (e.g. after pressing Merge or
+        // Decline), clear the cached awaiting candidate immediately so the nav-bar capsule updates
+        // without waiting for the next poll, and refresh openItems from the server.
+        if !waitsOnOwner, rowID == mountedAwaitingLandingItemID {
+            awaitingLandingCandidate = nil
+            Task { await refreshRulerQuestions(force: true) }
+        }
+    }
+
+    /// Those landing cards in the conversation's order, leaving out one whose call has been trimmed
+    /// out of the window: a press must scroll to a row that is there.
+    private var waitingLandingRows: [BelowRow] {
+        let ids = waitingLandingRowIDs
+        guard !ids.isEmpty else { return [] }
+        return state.items.filter { ids.contains($0.id) }
+            .map { BelowRow(rowID: $0.id, isQuestion: false, glyph: .merge) }
     }
 
     /// The item straddling the top edge of the reader's viewport, as `TranscriptView` reports it
@@ -6224,6 +6470,15 @@ final class ConsoleModel {
         // that fails leaves the last answer standing, and neither may close a card.
         if let items = try? await api.projectOpenItems(projectID: projectID) {
             openItems = items
+            let nextAwaiting = items.awaitingLandingCandidate.flatMap {
+                OwnerReviewLanding.waitsOnOwner($0) ? $0 : nil
+            }
+            awaitingLandingCandidate = nextAwaiting
+            if nextAwaiting == nil {
+                // Server reports no owner-awaiting candidate: clear any stale off-screen reports
+                // left from a card that was recycled before the merge settled elsewhere.
+                waitingLandingIDs.removeAll()
+            }
             // The questions that have ended first, each as the record it became where it ended,
             // with its question card let go of (`adoptQuestionRecords`). Then the open ones — but
             // not one this console already holds a record of: a read that left before an answer
@@ -7669,10 +7924,14 @@ final class ConsoleModel {
             let id = DeliveredDecisionCard(kind: .coordinatorQuestion(itemID: item.itemId)).id
             return decisionCards.contains { $0.id == id } ? id : nil
         case .promotionApproval:
-            return decisionCards.first {
+            if let legacy = decisionCards.first(where: {
                 if case .promotionApproval = $0.kind { return true }
                 return false
-            }?.id
+            })?.id {
+                return legacy
+            }
+            return LandingCandidateCall.mountedItemID(candidateID: item.itemId, in: state.items)
+                ?? mountedAwaitingLandingItemID
         // The exception that became the owner's, and the pause they lift: both by their own item's
         // id, which is the address the card was delivered under (`ExceptionCards.cards`). A pause
         // is drawn as the pause card because that is the card it is; every other item the owner's
@@ -8230,6 +8489,30 @@ func composerThumbnail(from data: Data, maxDimension: CGFloat = 96) -> Data? {
     #elseif os(iOS)
     let renderer = UIGraphicsImageRenderer(size: target)
     return renderer.pngData { _ in source.draw(in: CGRect(origin: .zero, size: target)) }
+    #endif
+}
+
+/// Writes a staged video's bytes to a temporary file, named with the extension its type names because
+/// AVFoundation tells a container by it, for its thumbnail to read the first frame from and to play.
+/// Off the main actor: a video can be tens of MB.
+func writeStagedVideo(_ data: Data, id: String, mimeType: String, filename: String) async -> URL? {
+    let url = FileManager.default.temporaryDirectory
+        .appendingPathComponent("orbit-staged-video-\(id)")
+        .appendingPathExtension(ChatAttachmentVideo.fileExtension(mime: mimeType, name: filename))
+    return (try? data.write(to: url, options: .atomic)) != nil ? url : nil
+}
+
+/// A staged video's first frame as a small PNG for the composer chip. Best-effort: nil leaves the
+/// name + size chip.
+func composerVideoPoster(url: URL, maxDimension: CGFloat = 96) async -> Data? {
+    let generator = AVAssetImageGenerator(asset: AVURLAsset(url: url))
+    generator.appliesPreferredTrackTransform = true
+    generator.maximumSize = CGSize(width: maxDimension, height: maxDimension)
+    guard let frame = try? await generator.image(at: .zero).image else { return nil }
+    #if os(macOS)
+    return NSBitmapImageRep(cgImage: frame).representation(using: .png, properties: [:])
+    #elseif os(iOS)
+    return UIImage(cgImage: frame).pngData()
     #endif
 }
 

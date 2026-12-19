@@ -55,17 +55,37 @@ class WorkspaceMachinesDeviceTest : IncrementDeviceTest() {
         back(); settle()
     }
 
+    /** The drawer's row for a workspace on several healthy machines names none; a long press opens its menu (board
+     * docs/mocks/workspace-row-menu): New session, then Add machine… and Settings. */
+    private fun drawerMachineNames(shot: String) {
+        compose.onAllNodesWithContentDescription("Open navigation").onFirst().performClick(); settle()
+        await("the drawer's workspace row") { exists(hasText("orbit-web"), unmerged = true) }
+        verify("no count in the row", !exists(hasTestTag("workspace-machines"), unmerged = true))
+        compose.onAllNodesWithText("orbit-web").onFirst().performTouchInput { longClick() }; settle()
+        awaitTag("workspace-row-menu")
+        verify("the row's menu", listOf("New session", "Add machine…", "Settings").all {
+            exists(hasText(it) and hasAnyAncestor(hasTestTag("workspace-row-menu")), unmerged = true) })
+        capture(shot)
+        // The menu is a popup window: a real Back key reaches it, the activity's dispatcher would close the drawer under it.
+        androidx.test.platform.app.InstrumentationRegistry.getInstrumentation().uiAutomation
+            .executeShellCommand("input keyevent KEYCODE_BACK").close()
+        await("the row's menu closed") { !exists(hasTestTag("workspace-row-menu"), unmerged = true) }
+        back(); settle()
+    }
+
     @Test fun theMachinePillAndTheMachinesPanel() = journey {
         signIn()
-        drawer("3 machines", "wm-drawer-badge")
+        drawerMachineNames("wm-drawer-machine-names")
         open("orbit-workspace:$workspace")
         compose.startNewSession()
         awaitTag("new-session-machine")
         await("the recommendation read") { calls.any { it == "POST workspaces/$workspace/resolve-machine" } }
-        verify("Auto names the recommended machine", says("new-session-machine", "Auto · mac-studio", substring = true))
+        verify("the machine pill names the recommended machine", says("new-session-machine", "mac-studio", substring = true))
         capture("wm-composer-auto")
         compose.onNodeWithTag("new-session-machine", useUnmergedTree = true).performClick(); settle()
         awaitTag("new-session-machine-menu")
+        verify("the menu opens with Pick for me", exists(hasText("Pick for me") and hasAnyAncestor(hasTestTag("new-session-machine-menu")),
+            unmerged = true))
         capture("wm-composer-menu")
         compose.onAllNodes(hasText("Fixture runner", substring = true) and hasAnyAncestor(hasTestTag("new-session-machine-menu")))
             .onFirst().performClick(); settle()

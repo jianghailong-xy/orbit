@@ -938,6 +938,9 @@ func TestSessionListQuery(t *testing.T) {
 	if q := sessionListQuery(map[string]interface{}{"status": "RUNNING"}); q != "?status=RUNNING" {
 		t.Fatalf("status query = %q", q)
 	}
+	if q := sessionListQuery(map[string]interface{}{"folderId": "351vZpKmunBa7lCNW7dqh"}); q != "?folderId=351vZpKmunBa7lCNW7dqh" {
+		t.Fatalf("folder query = %q", q)
+	}
 }
 
 func TestSessionSearchQuery(t *testing.T) {
@@ -2092,14 +2095,14 @@ func TestMCPEngineSchemasNameTheSixEngines(t *testing.T) {
 					enum = append(enum, value.(string))
 				}
 			}
-			if !reflect.DeepEqual(enum, []string{"claude", "codex", "kimi", "antigravity", "opencode", "dsh", "cursor", "grok"}) {
+			if !reflect.DeepEqual(enum, []string{"claude", "codex", "kimi", "antigravity", "opencode", "dsh", "cursor", "grok", "pi"}) {
 				t.Fatalf("%s engine enum = %#v", tc.tool, engine["enum"])
 			}
 			if hasNull != tc.nullable {
 				t.Fatalf("%s engine enum null = %v, want %v", tc.tool, hasNull, tc.nullable)
 			}
 			description, _ := engine["description"].(string)
-			for _, name := range []string{"Claude Code", "Codex", "Kimi Code", "Antigravity CLI", "OpenCode", "DeepSeek Harness", "Cursor CLI"} {
+			for _, name := range []string{"Claude Code", "Codex", "Kimi Code", "Antigravity CLI", "OpenCode", "DeepSeek Harness", "Cursor CLI", "(Pi)"} {
 				if !strings.Contains(description, name) {
 					t.Fatalf("%s engine description does not name %s: %q", tc.tool, name, description)
 				}
@@ -2192,6 +2195,17 @@ func TestMCPReadsNameTheLandingSession(t *testing.T) {
 				t.Fatalf("%s's description does not mention %q: %q", tool, want, desc)
 			}
 		}
+	}
+}
+
+func TestSessionCreateForwardsMachineChoice(t *testing.T) {
+	_, body := callEngineDoor(t, engineDoorCall{
+		tool: "session_create", request: "POST /api/runner/sessions",
+		args: map[string]interface{}{"prompt": "read the logs", "machineId": "c2"},
+		body: func(b map[string]interface{}) map[string]interface{} { return b },
+	})
+	if body["machineId"] != "c2" {
+		t.Fatalf("session_create forwarded machineId = %v, want c2", body["machineId"])
 	}
 }
 

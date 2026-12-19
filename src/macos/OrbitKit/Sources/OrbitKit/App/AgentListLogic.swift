@@ -36,12 +36,15 @@ public struct SidebarSectionRow: Equatable, Sendable, Identifiable {
     public let section: AppSection
     /// What waits on the reader there — the drawer's amber count.
     public let waiting: Int
+    /// Work running there now — Scheduled's running mark while a scheduled run runs.
+    public let running: Bool
 
     public var id: String { "section:\(section.rawValue)" }
 
-    public init(_ section: AppSection, waiting: Int = 0) {
+    public init(_ section: AppSection, waiting: Int = 0, running: Bool = false) {
         self.section = section
         self.waiting = waiting
+        self.running = running
     }
 }
 
@@ -149,7 +152,8 @@ public enum AgentListLogic {
 
     /// The work rows the Mac source list opens with, in `sections`' order. `wiki` is the server's
     /// answer (`WikiLogic.shown`): a false one drops the Wiki row here, as data, so the List body
-    /// holds no branch. The waiting counts are the drawer's amber numbers, 0 when nothing waits.
+    /// holds no branch. The Wiki's waiting count is its amber number, 0 when nothing waits; Projects carries
+    /// none, as the web's Projects row carries none.
     /// `scheduled` (the server serves scheduled tasks) adds Scheduled right under Tasks, as the drawer does
     /// (`DrawerWorkLogic.rows(scheduled:)`, board docs/mocks/scheduled-tasks/web/01-board.png ①), its count the
     /// schedules failing or held (`scheduledNeedsYou`). Account-wide: it is never a row of a workspace's list.
@@ -157,21 +161,16 @@ public enum AgentListLogic {
     /// Documents (`documents`, the server's switch) goes right under the Wiki, or where the Wiki would be, with no
     /// count (docs/mocks/drive, 03-mac ①).
     public static func sidebarSections(_ sections: [AppSection], wiki: Bool,
-                                       projectsWaiting: Int, wikiWaiting: Int,
+                                       wikiWaiting: Int,
                                        scheduled: Bool = false, scheduledNeedsYou: Int = 0,
+                                       scheduledRunning: Bool = false,
                                        drive: Bool = false) -> [SidebarSectionRow] {
         let shown = sections.contains(.wiki) && drive && !sections.contains(.drive)
             ? sections.flatMap { $0 == .wiki ? [$0, .drive] : [$0] }
             : sections
         return shown.filter { ($0 != .wiki || wiki) && ($0 != .drive || drive) }.flatMap { section -> [SidebarSectionRow] in
-            let waiting: Int
-            switch section {
-            case .projects: waiting = projectsWaiting
-            case .wiki:     waiting = wikiWaiting
-            default:        waiting = 0
-            }
-            let row = SidebarSectionRow(section, waiting: waiting)
-            if section == .tasks && scheduled { return [row, SidebarSectionRow(.scheduled, waiting: scheduledNeedsYou)] }
+            let row = SidebarSectionRow(section, waiting: section == .wiki ? wikiWaiting : 0)
+            if section == .tasks && scheduled { return [row, SidebarSectionRow(.scheduled, waiting: scheduledNeedsYou, running: scheduledRunning)] }
             return [row]
         }
     }

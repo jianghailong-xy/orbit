@@ -81,7 +81,8 @@ struct UserBubbleView: View {
     private func pageID(_ attachment: TurnAttachment) -> String {
         SessionPreviewImages.attachmentKey(itemID: bubble.id, attachmentID: attachment.id)
     }
-    private var files: [TurnAttachment] { bubble.attachments.filter { !$0.isImage } }
+    private var videos: [TurnAttachment] { bubble.attachments.filter(\.isVideo) }
+    private var files: [TurnAttachment] { bubble.attachments.filter { !$0.isImage && !$0.isVideo } }
 
     /// The words on screen: what the owner wrote, or — a delivered message flipped — the English the
     /// agent got. Copy hands back the same (`SessionTranslation.shownUserText`).
@@ -118,9 +119,10 @@ struct UserBubbleView: View {
                 }
                 if !images.isEmpty {
                     imageBlock
-                        .padding(.bottom, bubble.text.isEmpty && files.isEmpty ? 0 : SentImageGrid.bubbleGap - 3)
+                        .padding(.bottom, bubble.text.isEmpty && files.isEmpty && videos.isEmpty ? 0 : SentImageGrid.bubbleGap - 3)
                         .opacity(bubble.strength)
                 }
+                ForEach(videos) { ChatAttachmentVideo(attachment: $0).opacity(bubble.strength) }
                 if !files.isEmpty {
                     attachmentRow { ForEach(files) { ChatAttachmentFile(attachment: $0) } }.opacity(bubble.strength)
                 }
@@ -134,7 +136,13 @@ struct UserBubbleView: View {
                         // bubble still hugs the wider of its two lines rather than taking the row.
                         .hugWidth(!showsCard)
                         .padding(.horizontal, bubbleInset(showsCard))
+                        #if os(macOS)
+                        // The web's bubble holds its words in 22.5px line boxes: 3pt more above and below than
+                        // SwiftUI's lines leave (a one-line bubble 39pt tall, not 33; board row A8).
+                        .padding(.vertical, showsCard ? 5 : 11)
+                        #else
                         .padding(.vertical, showsCard ? 5 : 8)
+                        #endif
                         .background(.tint.opacity(0.15), in: RoundedRectangle(cornerRadius: 12))
                         // A card takes the bubble's whole width (the owner's mock ②: the card sits in
                         // the bubble where the address was), so the bubble grows to the row for it —
@@ -291,7 +299,7 @@ struct UserBubbleView: View {
     // (empty text) has nothing to copy, so the row is suppressed unless it has a state to show.
     @ViewBuilder
     private var meta: some View {
-        if !bubble.text.isEmpty || unconfirmed || heldFoot != nil || overLimit != nil {
+        if !bubble.text.isEmpty || unconfirmed || heldFoot != nil || overLimit != nil || acceptedCancelPress != nil {
             if delivered {
                 // A phone's column is too narrow for copy, time and "Sent to the agent in English ·
                 // Hide original" together: rather than wrap the foot into two lines beside the time,
@@ -319,6 +327,8 @@ struct UserBubbleView: View {
                         .contentShape(Rectangle())
                 }
                 .buttonStyle(.plain).foregroundStyle(.secondary).help("Copy message")
+                // A click leaves the button key-focused; without this macOS rings it in the accent blue.
+                .focusEffectDisabled()
                 .opacity(copyShown ? 1 : 0)
                 .allowsHitTesting(copyShown)
             }
@@ -403,6 +413,20 @@ struct UserBubbleView: View {
                 // moves the foot under the time instead of letting it wrap beside it.
                 translationFoot.fixedSize(horizontal: true, vertical: false)
             }
+            // Accepted and not taken by a runner yet, with nothing holding it: Cancel ends the row, shown
+            // with the time, so a message a runner takes at once does not flash it (web `chat-accepted-cancel`).
+            if let acceptedCancelPress {
+                if stateOrTimeDrawn || (delivered && footInline) {
+                    Text("·").font(.orbitMeta).foregroundStyle(.tertiary).opacity(timeShown ? 1 : 0)
+                }
+                Button { acceptedCancelPress() } label: {
+                    Text(HeldCancel.label).font(.orbitMeta)
+                }
+                .buttonStyle(.plain).foregroundStyle(.tint)
+                .contentShape(Rectangle())
+                .opacity(timeShown ? 1 : 0)
+                .allowsHitTesting(timeShown)
+            }
             // What holds this message (web `QueuedFootCtx`): always shown, unlike the time.
             if let heldFoot {
                 RunnerUpdatingTagView(foot: heldFoot, onCancel: heldCancelPress)
@@ -424,6 +448,14 @@ struct UserBubbleView: View {
         guard let heldCancel, HeldCancel.offers(bubble) else { return nil }
         let bubble = self.bubble
         return { heldCancel(bubble) }
+    }
+
+    /// The same Cancel on an accepted message nothing holds: the server still takes it back until a
+    /// runner has it (web parity: `AcceptedTurnCancelCtx`). Not while its translation holds it, whose
+    /// line has its own presses.
+    private var acceptedCancelPress: (() -> Void)? {
+        guard heldFoot == nil, bubble.translation?.held != true else { return nil }
+        return heldCancelPress
     }
 
     /// The words of a message that never reached the engine, back in the composer — beside the state
@@ -537,7 +569,8 @@ struct UserBubbleView: View {
 
 struct AssistantBubbleView: View {
     let bubble: AssistantBubble
-    /// Settings › Translation: this reply flipped to the English the agent wrote (board frame 5).
+    /// Settings › Translation: this reply flipped to the English the agent wrote (board frame 5). With
+    /// both languages on, its translation hidden ("Hide translation", docs/mocks/translation-original-only).
     @State private var flipped = false
     /// "Show both languages": this reply's original hidden ("Hide original"). Per message, not kept.
     @State private var originalHidden = false
@@ -547,6 +580,8 @@ struct AssistantBubbleView: View {
     @Environment(\.translationActions) private var translationActions
     /// "Show both languages" is on: a translated reply also shows the words the agent wrote.
     private var bilingual: Bool { translationActions?.bilingual == true }
+    /// Both languages on screen: neither hidden for this reply.
+    private var bothShown: Bool { bilingual && !originalHidden && !flipped }
     /// "Agents work in": the language the agent wrote the reply in.
     private var agentLanguage: TranslationLanguage { translationActions?.agentLanguage ?? .agentDefault }
     @Environment(\.openURL) private var openURL
@@ -555,7 +590,8 @@ struct AssistantBubbleView: View {
     @Environment(\.turnFeet) private var turnFeet
     #endif
 
-    /// The in-app link the tail's "Show original" / "Show translation" opens.
+    /// The in-app link the tail's "Show original" / "Show translation" opens, and with both languages
+    /// on "Hide translation" / its "Show both".
     private static let flipURL = URL(string: "orbit-translation:flip")!
     /// The in-app link the tail's "Hide original" / "Show both" opens.
     private static let hideOriginalURL = URL(string: "orbit-translation:hide-original")!
@@ -564,13 +600,19 @@ struct AssistantBubbleView: View {
     /// (macOS): the flip, shown on hover and always while the original is on screen
     /// (docs/mocks/translation-reply-hover). Both languages: "Translated · Hide original", shown on
     /// hover (macOS) or once the reply is tapped (iOS), and always as "Show both" once the original is
-    /// hidden (docs/mocks/translation-bilingual-hover).
+    /// hidden (docs/mocks/translation-bilingual-hover). Beside it "Hide translation", and once that is
+    /// pressed "Original · Show both", always shown (docs/mocks/translation-original-only).
     private var tail: MarkdownTail? {
         guard let translation = bubble.translation, translation.text != nil, !translation.failed else { return nil }
+        if bilingual, flipped {
+            return MarkdownTail(lead: TranslationCopy.original, action: TranslationCopy.showBoth,
+                                url: Self.flipURL, shown: true)
+        }
         if bilingual {
             return MarkdownTail(lead: TranslationCopy.translated,
                                 action: originalHidden ? TranslationCopy.showBoth : TranslationCopy.hideOriginal,
-                                url: Self.hideOriginalURL, shown: hovering || revealed || originalHidden)
+                                url: Self.hideOriginalURL, shown: hovering || revealed || originalHidden,
+                                extra: originalHidden ? nil : .init(action: TranslationCopy.hideTranslation, url: Self.flipURL))
         }
         #if os(macOS)
         return MarkdownTail(lead: flipped ? TranslationCopy.original : TranslationCopy.translated,
@@ -584,13 +626,13 @@ struct AssistantBubbleView: View {
     /// "Show both languages" with a reply whose blocks pair: drawn block by block, each original under
     /// its translation (03-interleaved.png). Nil draws it as before, whole (frame 4).
     private var pairs: [BilingualPairs.Pair]? {
-        SessionTranslation.replyPairs(bubble.displayText, bubble.translation, bilingual: bilingual && !originalHidden)
+        SessionTranslation.replyPairs(bubble.displayText, bubble.translation, bilingual: bothShown)
     }
 
     /// "Show both languages" with a reply drawn whole: the English under the divider (frame 4).
     private var english: String? {
         guard bubble.isFinalized else { return nil }
-        return SessionTranslation.replyEnglish(bubble.displayText, bubble.translation, bilingual: bilingual && !originalHidden)
+        return SessionTranslation.replyEnglish(bubble.displayText, bubble.translation, bilingual: bothShown)
     }
 
     /// Waiting for its translation (2A): streaming while the account translates, or settled in a
@@ -613,7 +655,7 @@ struct AssistantBubbleView: View {
                     InterleavedReplyView(pairs: pairs, tail: tail)
                 } else if bubble.isFinalized {
                     MarkdownView(source: SessionTranslation.shownReplyText(bubble.displayText, bubble.translation,
-                                                                    flipped: flipped && !bilingual),
+                                                                    flipped: flipped),
                                  tail: english == nil ? tail : nil)
                         .equatable()
                 } else {
@@ -626,6 +668,12 @@ struct AssistantBubbleView: View {
             .opacity(awaiting ? 0.5 : 1)
             .textSelection(.enabled)
             .environment(\.previewOwnerID, bubble.id)
+            #if os(macOS)
+            // The web's reply sits in 22.5px line boxes, which keep room above its first line and under its last;
+            // SwiftUI's line spacing only goes between lines. The 4pt is what that room measures against the
+            // web's tool rows, time foot and turn head (parity run 48909308269, board row A8).
+            .padding(.vertical, 4)
+            #endif
             if !bubble.isFinalized { TypingDots() }
             if let english {
                 BilingualEnglishView(english: english, agentLanguage: agentLanguage, collapsible: true, tail: tail)
@@ -645,7 +693,7 @@ struct AssistantBubbleView: View {
             // The foot of a finished turn under its last reply: copy, and the time it ended (web `TurnFoot`).
             if bubble.isFinalized, let ended = turnFeet[bubble.id].flatMap({ ThinkingSummary.date($0) }) {
                 TurnFootView(reply: SessionTranslation.shownReplyText(bubble.displayText, bubble.translation,
-                                                                      flipped: flipped && !bilingual),
+                                                                      flipped: flipped),
                              endedAt: ended)
             }
             #endif
@@ -928,6 +976,7 @@ struct TurnFootView: View {
                     .contentShape(Rectangle())
             }
             .buttonStyle(.plain)
+            .focusEffectDisabled()
             .help(copied ? "Copied" : "Copy reply")
             .accessibilityLabel(copied ? "Copied" : "Copy reply")
             Text(Self.clock(endedAt))

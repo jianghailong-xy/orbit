@@ -8,6 +8,8 @@ import androidx.compose.ui.semantics.SemanticsProperties
 import androidx.compose.ui.semantics.getOrNull
 import androidx.compose.ui.test.*
 import androidx.compose.ui.test.junit4.createComposeRule
+import io.orbitd.android.composer.SessionDraftPreview
+import io.orbitd.android.core.protocol.Wire
 import io.orbitd.android.ui.OrbitTheme
 import io.orbitd.android.watch.WatchFixture
 import io.orbitd.android.watch.WatchSessionSummary
@@ -37,8 +39,8 @@ class SessionRowTest {
     private val marks = listOf("needs-you", "review", "queued", "running", "watching", "jobs", "services", "failed").map { "session-mark-$it" }
 
     private fun draw(session: DirectorySession, watching: WatchSessionSummary? = null, deleted: Boolean = false, machine: String? = null,
-        mark: SessionProjectMark? = null) {
-        compose.setContent { OrbitTheme { SessionRow(session, machine, {}, deleted, watching, mark) {} } }
+        mark: SessionProjectMark? = null, draft: SessionDraftPreview? = null) {
+        compose.setContent { OrbitTheme { SessionRow(session, machine, {}, deleted, watching, mark, draft) {} } }
         compose.waitForIdle()
     }
     private fun mark(): List<String> = marks.filter { compose.onAllNodesWithTag(it, useUnmergedTree = true).fetchSemanticsNodes().isNotEmpty() }
@@ -75,6 +77,37 @@ class SessionRowTest {
     @Test fun aSessionQueuedForASlotDrawsTheClock() {
         draw(parked().copy(runState = "QUEUED", status = "QUEUED")); assertEquals(listOf("session-mark-queued"), mark())
     }
+    @Test fun sandboxQueueShowsTheClockAndLineAndKeepsTheWatchEye() {
+        val queued = parked().copy(phase = "IDLE", released = false, sandboxQueued = true, recapText = "The recap")
+        val watching = WatchSessionSummary(listOf(WatchFixture.watch(observer = "s")))
+        draw(queued, watching)
+        compose.onNodeWithTag("session-state-icon:SANDBOX_QUEUED", useUnmergedTree = true).assertExists()
+        assertEquals(listOf("session-mark-watching"), mark())
+        val row = compose.onNode(hasText("Row") and hasClickAction()).fetchSemanticsNode().config
+        assertEquals("Sandbox waiting for room", row.getOrNull(SemanticsProperties.StateDescription))
+        assertEquals("Sandbox waiting for room", line())
+        assertEquals(SessionLine.Tone.QUEUED, SessionLine.make(queued, live = true, watching = watching).tone)
+    }
+
+    @Test fun approvalTakesTheLineFromTheSandboxQueue() {
+        val queued = parked().copy(phase = "IDLE", released = false, sandboxQueued = true, pendingApprovals = 1)
+        assertEquals(SessionLine("Waiting for approval", SessionLine.Tone.APPROVAL), SessionLine.make(queued, live = true))
+    }
+
+    @Test fun sandboxQueueRequiresTheWireFlagAndAnIdlePhase() {
+        val idle = """{"id":"s","phase":"IDLE","released":false,"recapText":"The recap"}"""
+        val queued = Wire.json.decodeFromString<DirectorySession>(idle.dropLast(1) + ""","sandboxQueued":true}""")
+        assertEquals(SessionDisplayState.Icon.CLOCK, SessionDisplay.state(queued.displayFacts)?.icon)
+        val running = queued.copy(phase = "RUNNING", runState = "RUNNING", status = "RUNNING")
+        assertEquals(SessionDisplayState.RUNNING, SessionDisplay.state(running.displayFacts))
+        assertNotEquals("Sandbox waiting for room", SessionLine.make(running, live = true).text)
+        val unqueued = Wire.json.decodeFromString<DirectorySession>(idle.dropLast(1) + ""","sandboxQueued":false}""")
+        for (row in listOf(unqueued, Wire.json.decodeFromString<DirectorySession>(idle))) {
+            assertEquals(SessionDisplayState.IDLE, SessionDisplay.state(row.displayFacts))
+            assertEquals("The recap", SessionLine.make(row, live = true).text)
+        }
+    }
+
     @Test fun aQueuedSessionWaitingOnYouDrawsTheAmberDot() {
         draw(parked().copy(runState = "QUEUED", status = "QUEUED", pendingApprovals = 1)); assertEquals(listOf("session-mark-needs-you"), mark())
     }
@@ -192,5 +225,23 @@ class SessionRowTest {
         assertEquals(Color(0xFFFF3B30), tagColor("#FF3B30"))
         assertEquals(Color.Gray, tagColor("red"))
         assertEquals(Color.Gray, tagColor(null))
+    }
+
+    @Test fun unsentDraftShowsNeutralPillAndKeepsNeedsYouChip() {
+        val waiting = parked().copy(phase = "IDLE", released = false, waitingOn = "PERSON", pendingApprovals = 1, recapText = "Old recap")
+        draw(waiting, draft = SessionDraftPreview("Merge into main to upgrade"))
+        compose.onNodeWithTag("session-draft-pill:s", useUnmergedTree = true).assertExists()
+        val draftNode = compose.onNodeWithTag("session-draft:s", useUnmergedTree = true).fetchSemanticsNode()
+        assertEquals("Merge into main to upgrade", draftNode.config[SemanticsProperties.Text].joinToString { it.text })
+        compose.onAllNodesWithTag("session-state:s", useUnmergedTree = true).assertCountEquals(0)
+        compose.onNodeWithTag("session-mark:NEEDS_YOU", useUnmergedTree = true).assertExists()
+        val row = compose.onNode(hasText("Row") and hasClickAction()).fetchSemanticsNode().config
+        assertTrue(row.getOrNull(SemanticsProperties.StateDescription).orEmpty().contains("Draft: Merge into main to upgrade"))
+    }
+
+    @Test fun trashRowSuppressesComposerDraft() {
+        draw(parked().copy(recapText = "Old recap"), deleted = true, draft = SessionDraftPreview("Hidden in trash"))
+        compose.onAllNodesWithTag("session-draft-pill:s", useUnmergedTree = true).assertCountEquals(0)
+        assertEquals("Old recap", line())
     }
 }

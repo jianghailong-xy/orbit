@@ -100,6 +100,11 @@ export interface ManagedRunnerWorkload {
   unflushedEvents: number;
   /** drive handles holding bytes no commit has taken yet; absent from a runner that has no drive. */
   driveWrites?: number;
+  /** The runner's own upkeep of its volume in progress (a dedupe pass); absent while none runs, and from a runner that
+   *  counts it among `operations`. Not work: drains the control plane begins on its own (an idle sleep, a roll, a
+   *  resize) wait for it, but it neither holds off an owner's sleep nor calls off a drain under way, nor stands in the
+   *  way of `sleepReady` — the instance stops it once it accepts. `idleSeconds` runs through it. */
+  maintenance?: number;
   /** How long, in whole seconds, all four have been zero; 0 while any is not. */
   idleSeconds: number;
   /** The `requestedAt` of a sleep request this instance, idle, is ready to honour: its acceptance.

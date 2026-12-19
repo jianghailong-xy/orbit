@@ -3,8 +3,7 @@ import XCTest
 @testable import OrbitKit
 
 /// The console's Watching strip is a hand-copy of the browser's (`lib/watches.ts`'s `STRIP_*`
-/// constants, drawn by `WatchRelations.tsx`'s `SessionWatchStrip`), and the Stop warning the strip
-/// sends people to the detail page for is a hand-copy of `WatchCard.tsx`'s. The two clients share no
+/// constants, drawn by `WatchRelations.tsx`'s `SessionWatchStrip`). The two clients share no
 /// compiler, so a sentence reworded at one end simply never appears at the other — and the strip is
 /// the one place both say the same thing above a composer, so a drift is one session reading two
 /// different things about the same wait.
@@ -16,7 +15,6 @@ final class WatchStripCopyParityTests: XCTestCase {
 
     private static let webWatches = "src/web/src/lib/watches.ts"
     private static let webRelations = "src/web/src/components/WatchRelations.tsx"
-    private static let webCard = "src/web/src/components/WatchCard.tsx"
 
     private enum ParityError: Error, CustomStringConvertible {
         case noRepo
@@ -99,9 +97,9 @@ final class WatchStripCopyParityTests: XCTestCase {
         let lib = try flat(Self.webWatches)
         let pairs: [(what: String, declaration: String, mine: String)] = [
             ("the strip's title", "STRIP_LABEL", WatchProjection.stripLabel),
-            ("the way to the Following page", "STRIP_MANAGE", WatchProjection.stripManage),
             ("the way to a lone task", "STRIP_OPEN_TASK", WatchProjection.stripOpenTask),
             ("the way to a lone session", "STRIP_OPEN_SESSION", WatchProjection.stripOpenSession),
+            ("the way to a lone landing's coordinator", "STRIP_OPEN_COORDINATOR", WatchProjection.stripOpenCoordinator),
             ("the sentence's opening", "STRIP_RESUMES", WatchProjection.stripResumes),
             ("a paused watch's opening", "STRIP_PAUSED", WatchProjection.stripPaused),
             ("a condition neither end reads", "STRIP_UNREAD", WatchProjection.stripUnread),
@@ -230,6 +228,9 @@ final class WatchStripCopyParityTests: XCTestCase {
         let rows: [Row]
         let fold: [Fold]
         let sessionWords: [String: String]
+        let landingWords: [String: String]
+        let landingSuccess: [String]
+        let openCoordinator: String
     }
 
     /// Any JSON value, kept as the Foundation object the watch fixture is built from.
@@ -387,25 +388,25 @@ final class WatchStripCopyParityTests: XCTestCase {
         }
     }
 
-    /// What Stop costs, said before it happens, on both ends' detail views. CANCELLED is the one end
-    /// nobody is told about (contract §3), so the warning names the consequence the person would
-    /// otherwise assume — the web's `WatchControls` and this client's detail toolbar read the same
-    /// two sentences.
-    func testWhatStopCostsIsSaidInTheBrowsersWords() throws {
-        let card = try flat(Self.webCard)
-        let pairs: [(declaration: String, watch: Watch)] = [
-            ("STOP_WARNING_RESUME", WatchFixture.watch(action: "RESUME_SESSION")),
-            ("STOP_WARNING_NOTIFY", WatchFixture.watch(action: "NOTIFY_USER")),
-        ]
-        for pair in pairs {
-            // A backreference to the opening quote: these sentences contain apostrophes, and a
-            // character class would stop at the one inside "won't".
-            let web = try capture(card, "const \(pair.declaration) = ([\"'])(.+?)\\1;",
-                                  pair.declaration, Self.webCard, group: 2)
-            XCTAssertEqual(WatchProjection.stopWarning(for: pair.watch), web,
-                           "the warning for a \(pair.watch.action.rawValue) watch drifted — first "
-                               + "is WatchProjection.stopWarning, second is \(pair.declaration) in "
-                               + "\(Self.webCard).")
+    /// A landing target says how its landing stands, never "Waiting for your reply": its run state
+    /// is AWAITING_INPUT for as long as it is open (board docs/mocks/watch-target-landing-word).
+    func testALandingTargetsWordIsItsLandings() throws {
+        let f = try fixture()
+        XCTAssertEqual(WatchProjection.landingWords, f.landingWords)
+        XCTAssertEqual(WatchProjection.landingSuccess, Set(f.landingSuccess))
+        XCTAssertEqual(WatchProjection.stripOpenCoordinator, f.openCoordinator)
+        for (settled, word) in f.landingWords {
+            let target = WatchFixture.watch(targets: [{
+                var object = WatchFixture.target("S0", kind: "SESSION")
+                object["targetStatus"] = ["status": "AWAITING_INPUT", "running": false, "queued": false]
+                let settledAs: Any = settled == "OPEN" ? NSNull() : settled
+                object["targetLanding"] = ["settledAs": settledAs, "coordinatorSessionId": "C0"] as [String: Any]
+                return object
+            }()]).targets[0]
+            let glyph = WatchProjection.stripGlyph(target)
+            XCTAssertEqual(glyph?.label, word, settled)
+            XCTAssertEqual(glyph?.tone, f.landingSuccess.contains(settled) ? .success : .neutral, settled)
+            XCTAssertEqual(target.targetLanding?.coordinatorSessionId, "C0")
         }
     }
 

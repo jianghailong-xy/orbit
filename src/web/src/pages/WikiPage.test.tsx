@@ -5,7 +5,7 @@ import { beforeEach, describe, expect, it, vi } from 'vitest';
 import { WikiActivityPage } from '../components/WikiActivityPage';
 import type { WikiArticleDirectory, WikiDocsDirectory } from '@orbit/shared';
 import type { WikiChangeset, WikiEntry, WikiSpaceWithUsage, WikiTimeline } from '../lib/wiki';
-import { WIKI_DISABLED_NOTE, WIKI_NO_ENTRIES, WIKI_NO_SPACES } from '../lib/wiki';
+import { WIKI_DISABLED_NOTE, WIKI_NO_ENTRIES, WIKI_NO_SPACES, WIKI_NO_SUCH_SPACE } from '../lib/wiki';
 import { wikiBrowseCategories } from '../lib/wikiArticles';
 import { WIKI_NO_DOCUMENTS } from '../lib/wikiDocs';
 import { WIKI_FROM_WORKSPACE_KEY, WIKI_LAST_SPACE_KEY, wikiWaiting } from '../lib/wikiSpace';
@@ -293,7 +293,6 @@ function paint(
             URL here exactly as it is in `App.tsx`. */}
         <Routes>
           <Route path="/wiki" element={<WikiPage route="home" />} />
-          <Route path="/wiki/review" element={<WikiPage route="review" />} />
           <Route path="/wiki/:space" element={<WikiPage route="home" />} />
           <Route path="/wiki/:space/activity" element={<WikiPage route="activity" />} />
           <Route path="/wiki/:space/t/:topic" element={<WikiPage route={route} />} />
@@ -488,12 +487,20 @@ describe('a topic page', () => {
 
 describe('the Wiki, for an account the server has not switched it on for', () => {
   it('says so on every route, instead of drawing a wiki with nothing in it', () => {
-    for (const path of ['/wiki', '/wiki/orbit', '/wiki/review', '/wiki/orbit/t/tasks-dispatch']) {
+    for (const path of ['/wiki', '/wiki/orbit', '/wiki/orbit/t/tasks-dispatch']) {
       const html = paint('topic', path, { spaces: null });
       expect(html, path).toContain(WIKI_DISABLED_NOTE);
       expect(html, path).not.toContain(WIKI_NO_SPACES);
       expect(html, path).not.toContain('>Principles<');
     }
+  });
+});
+
+describe('Review across every wiki, which is gone', () => {
+  it('reads `/wiki/review` as a wiki named review: there is none, and no Review over every space', () => {
+    const html = paint('home', '/wiki/review');
+    expect(html).toContain(WIKI_NO_SUCH_SPACE);
+    expect(html).not.toContain('rv-sub');
   });
 });
 

@@ -181,7 +181,7 @@ const pendingRequests = (db: PrismaClient, ownerId: string) =>
 
 /** A queued Commit as the runner performs it on a repository git has no identity for. */
 async function commitRefused(s: Stack, w: World, id: string, root: string) {
-  const [command] = await s.drain.drainCommitRequests(w.runnerId, LEASE, false);
+  const [command] = await s.drain.drainCommitRequests(w.runnerId, LEASE);
   assert.equal(command?.sessionId, id, 'the heartbeat hands out the queued commit');
   await s.api.commitResult({ id: w.runnerId, ownerId: w.ownerId } as never, id, {
     operationId: command!.operationId, leaseOwner: LEASE, status: 'error', code: GIT_IDENTITY_MISSING_CODE, root,
@@ -424,7 +424,7 @@ test('an unattended git write that hits a missing identity pauses, asks the owne
       'the paused merge is queued again');
 
     // ...and the runner, with the identity saved, now does them.
-    const [commit] = await s.drain.drainCommitRequests(w.runnerId, LEASE, false);
+    const [commit] = await s.drain.drainCommitRequests(w.runnerId, LEASE);
     assert.equal(commit?.sessionId, committing);
     await s.api.commitResult({ id: w.runnerId, ownerId: w.ownerId } as never, committing, {
       operationId: commit!.operationId, leaseOwner: LEASE, status: 'committed',
@@ -561,7 +561,7 @@ test('a paused write whose door refuses the first resume stays paused and runs o
   resumed = (row.payload as unknown as GitIdentityPayload).paused[0]!.resumed;
   assert.deepEqual([resumed?.outcome, resumed?.attempts], ['QUEUED', 3]);
   assert.equal((await s.db.session.findUniqueOrThrow({ where: { id } })).commitStatus, 'pending');
-  const [commit] = await s.drain.drainCommitRequests(w.runnerId, LEASE, false);
+  const [commit] = await s.drain.drainCommitRequests(w.runnerId, LEASE);
   assert.equal(commit?.sessionId, id, 'the heartbeat hands out the resumed commit');
   await s.api.commitResult({ id: w.runnerId, ownerId: w.ownerId } as never, id, {
     operationId: commit!.operationId, leaseOwner: LEASE, status: 'committed',

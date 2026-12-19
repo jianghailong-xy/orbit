@@ -232,8 +232,8 @@ async function open(path: string): Promise<void> {
             <Route path="/wiki/:space/plan" element={<WikiPage route="plan" />} />
             <Route path="/wiki/:space/plan/d/:doc" element={<WikiPage route="planDoc" />} />
             <Route path="/wiki/:space/plan/d/:doc/:section" element={<WikiPage route="planSection" />} />
-            <Route path="/wiki/:space/settings" element={<span>settings</span>} />
-            <Route path="/wiki/review" element={<span>review</span>} />
+            <Route path="/settings/wikis/:space" element={<span>settings</span>} />
+            <Route path="/wiki/:space/review" element={<span>review</span>} />
             <Route path="/runners" element={<span>runners</span>} />
             <Route path="/sessions/:id" element={<span>session</span>} />
           </Routes>
@@ -325,7 +325,7 @@ describe('the plan page, by what its job is doing', () => {
       expect(jobCard()).toEqual(['Held No usable maintenance provider is set up — documents are written on the provider maintenance uses. Set up maintenance']),
     );
     await press(planPage().querySelector('.wk-pl-job a'));
-    expect(where()).toBe('/wiki/orbit/settings');
+    expect(where()).toBe('/settings/wikis/orbit');
 
     plan = stateOf('writingStopped');
     await open('/wiki/orbit/plan');
@@ -664,6 +664,6 @@ describe('the plan on Activity', () => {
     await vi.waitFor(() => expect(container.querySelector('.wk-plan-banner')).toBeTruthy());
     expect(text('.wk-plan-banner .t')).toEqual(['Plan draft held — set up maintenance']);
     await press(container.querySelector('.wk-plan-banner'));
-    expect(where()).toBe('/wiki/orbit/settings');
+    expect(where()).toBe('/settings/wikis/orbit');
   });
 });

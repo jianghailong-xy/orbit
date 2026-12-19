@@ -73,10 +73,10 @@ func withoutSandboxTools(tools []map[string]interface{}) []map[string]interface{
 
 // sandboxInstructionLine is §7.4's line in the agent instructions, for every session whose tools include the sandbox
 // ones (the sandbox.check unit of the instruction registry, guarded by I10-sandbox-check).
-const sandboxInstructionLine = "When a check needs root, another OS, or a service such as Postgres, create a sandbox and run the check there " +
-	"with `bg_run {sandbox}`. Stop it when you are done; it is kept for 30 days and `sandbox_wake` brings it back as it was, " +
-	"but you must start its services again. On your own machine, its Docker is usually faster when it has one. " +
-	"Run services as root or on high ports: file capabilities are not kept."
+const sandboxInstructionLine = "An Orbit Cloud sandbox gives you cloud computing resources on demand: an isolated machine with its own CPU, memory and disk, " +
+	"apart from this machine and production. Use one to run untrusted code, a check that needs root, another OS or a service such as Postgres, or a heavy " +
+	"check (a full test suite, a large build): create it and run the check there with `bg_run {sandbox}`. Stop it when you are done; it is kept for 30 days and `sandbox_wake` " +
+	"brings it back as it was, but you must start its services again. Run services as root or on high ports: file capabilities are not kept."
 
 // sandboxLimitsAdvice is the limit an account's sandboxes are held to (docs/sandbox-design.md §5): there is no
 // per-account running cap, and the kept limit recycles instead (the owner's decisions of 2026-12-04 and 2026-12-06).
@@ -117,7 +117,7 @@ const (
 var sandboxNonPurgedStates = map[string]bool{
 	"RESOLVING": true, "PROVISIONING": true, "UNPACKING": true, "STARTING": true,
 	"SEEDING": true, "RUNNING": true, "STOPPING": true, "STOPPED": true,
-	"WAKING": true, "QUEUED": true, "FAILED": true,
+	"WAKING": true, "QUEUED": true, "CANCELLED": true, "FAILED": true,
 }
 
 var sandboxActiveStates = map[string]bool{
@@ -130,13 +130,15 @@ var sandboxActiveStates = map[string]bool{
 // sandbox is the administrators' setting. The figures for this repository were measured on the cluster: the apiserver's whole test
 // tree does not fit 8 GiB; the specs-only compile does.
 const sandboxMemoryAdvice = "A sandbox's size is its cpu, in cores in steps of 0.5; memory and disk are not chosen: memory follows cpu at 4 GiB " +
-	"per core and disk at 10 GiB per core, so the default cpu 1 has 4 GiB of memory and a 10 GiB disk, cpu 2 has 8 GiB and 20 GiB, " +
-	"and cpu 4 has 16 GiB and 40 GiB. The disk is fixed when the sandbox is created: a wake with more cpu brings more memory, " +
-	"never more disk, so create one with enough cpu for the disk it needs. The largest sandbox is set by this server's administrator " +
+	"per core and disk at 8 GiB per core, so the default cpu 1 has 4 GiB of memory and an 8 GiB disk. " +
+	"A wake with more cpu brings more memory and grows the disk to what that cpu gives (its files kept); " +
+	"a wake with less cpu never shrinks the disk. The largest sandbox is set by this server's administrator " +
 	"in Admin (16 cores unless they changed it): a larger cpu is refused, and says the largest. A full TypeScript build of a large " +
 	"repository can exceed 8 GiB, so compile only what you run. For this repository's apiserver pg specs, ask for cpu 2 and run them " +
 	"with the specs-only compile, `RUN_PG_SPEC_COMPILE=specs scripts/run-pg-spec.sh` (it peaks at about 6 GiB); the whole apiserver " +
-	"test tree's tsc does not fit 8 GiB. A sandbox over its memory limit stops whole (every process and service; its files are " +
+	"test tree's tsc does not fit 8 GiB. In /work, a main checkout rather than a worktree, the script installs and generates " +
+	"nothing: run `npm ci` in /work and `npx prisma generate` in src/apiserver first. It runs the image's own PostgreSQL, as a sandbox " +
+	"has no Docker. A sandbox over its memory limit stops whole (every process and service; its files are " +
 	"kept) and can be woken with more cpu, which brings more memory."
 
 // sandboxMemoryNotAnInput answers a call that still names memoryGiB, an input until memory followed cpu, as the server
@@ -210,7 +212,7 @@ func mountListProperty(max int, description string) map[string]any {
 
 // sandboxDiskNotAnInput answers a call that still names diskGiB, an input until disk followed cpu, as the server
 // answers an older runner that sends one that is not what its cpu gives (SANDBOX_DISK_FOLLOWS_CPU).
-const sandboxDiskNotAnInput = "diskGiB is not an input: disk follows cpu at 10 GiB per core; set cpu instead"
+const sandboxDiskNotAnInput = "diskGiB is not an input: disk follows cpu at 8 GiB per core; set cpu instead"
 
 func sandboxToolDescriptors(obj func(map[string]interface{}, ...string) map[string]interface{}) []map[string]interface{} {
 	str := map[string]interface{}{"type": "string"}
@@ -224,14 +226,14 @@ func sandboxToolDescriptors(obj func(map[string]interface{}, ...string) map[stri
 	view := map[string]interface{}{
 		"id":            str,
 		"purpose":       map[string]interface{}{"type": []string{"string", "null"}, "description": "What the sandbox is for, as whoever created it said; null on one made before create asked."},
-		"state":         map[string]interface{}{"type": "string", "description": "RESOLVING, QUEUED, STARTING, SEEDING, RUNNING, STOPPING, STOPPED, WAKING, FAILED, LOST or DELETING. QUEUED: Orbit Cloud has no room for it yet."},
+		"state":         map[string]interface{}{"type": "string", "description": "RESOLVING, PROVISIONING, UNPACKING, STARTING, SEEDING, RUNNING, STOPPING, STOPPED, WAKING, QUEUED, CANCELLED, FAILED or PURGED. QUEUED: Orbit Cloud has no room for it yet. CANCELLED: stopped on purpose before its first run; nothing is kept and it cannot be woken."},
 		"stopsAt":       map[string]interface{}{"type": []string{"string", "null"}, "description": "When this run stops by its TTL."},
 		"purgeAt":       map[string]interface{}{"type": []string{"string", "null"}, "description": "When a stopped sandbox's storage is deleted."},
 		"failure":       map[string]interface{}{"type": []string{"string", "null"}},
 		"seedFailure":   map[string]interface{}{"type": []string{"string", "null"}, "description": "Why seeding the checkout failed; the sandbox still runs and you can copy files in."},
 		"queuePosition": map[string]interface{}{"type": []string{"integer", "null"}, "description": "A queued sandbox's place in the order of asking; a smaller request behind it may still start first."},
 		"queuedAt":      map[string]interface{}{"type": []string{"string", "null"}, "description": "When a queued sandbox joined the queue. It waits until room frees unless it is stopped."},
-		"message":       map[string]interface{}{"type": "string", "description": "On a create or a wake queued at the call: that it is queued, and its position."},
+		"message":       map[string]interface{}{"type": "string", "description": "On a create or a wake queued at the call, that it is queued and its position; on a stop of one that had not run yet, that it was cancelled with nothing kept."},
 	}
 	view["kind"] = map[string]any{"type": "string", "enum": []string{"LINUX", "ANDROID", "WINDOWS"}}
 	view["profile"] = map[string]any{"type": []string{"string", "null"}}
@@ -243,11 +245,11 @@ func sandboxToolDescriptors(obj func(map[string]interface{}, ...string) map[stri
 		{
 			"name": "sandbox_create",
 			"description": "Create an Android emulator for APK testing, a Windows 11 machine for Windows tests, native builds and desktop apps, or a Linux machine with root, Docker-free services such as Postgres, and its own " +
-				"disk, for a check that needs root, another OS or a service. Returns at once with state RESOLVING and its id; this " +
+				"disk, for a check that needs root, another OS or a service, untrusted code, or a heavy check. Returns at once with state RESOLVING and its id; this " +
 				"session is woken when it is RUNNING (or FAILED). For Android, run orbit sandbox adb ID on the runner and use the printed serial. For Linux and Windows, run commands with bg_run {sandbox: id}, which records " +
 				"the job you cite as evidence. " + sandboxWindowsAdvice + " purpose is required: " + sandboxPurposeAdvice + ". The owner sees it as the sandbox's " +
 				"title, so write what tells this sandbox from another. seed 'checkout' copies this session's checkout (HEAD as one commit on its branch, without " +
-				"its history, then the uncommitted changes and untracked files, at most 2 GiB) into /work once it runs. WARNING: whatever the checkout holds, a .env included, " +
+				"its history, then the uncommitted changes and untracked files, at most 4 GiB) into /work once it runs. WARNING: whatever the checkout holds, a .env included, " +
 				"goes into the sandbox and stays there for up to 30 days after it stops. seed 'none' (the default) copies nothing. " +
 				"Stop it when you are done. " + sandboxQueueAdvice + " " + sandboxKeptLimitNote + " " + sandboxMemoryAdvice + " Refused in Plan and Don't Ask modes. " + mountDescription,
 			"inputSchema": obj(map[string]interface{}{
@@ -257,7 +259,7 @@ func sandboxToolDescriptors(obj func(map[string]interface{}, ...string) map[stri
 				"purpose": map[string]interface{}{"type": "string", "minLength": 1, "maxLength": sandboxPurposeMax,
 					"description": "Required: " + sandboxPurposeAdvice + ". The owner sees it as the sandbox's title. At most 200 characters."},
 				"image":      map[string]interface{}{"type": "string", "description": "Linux only: the image to start from. Default orbit-sandbox."},
-				"cpu":        num("Linux only: cores, in steps of 0.5. Default 1. Memory follows at 4 GiB per core and disk at 10 GiB per core: ask for 2 for the apiserver pg specs (specs-only compile)."),
+				"cpu":        num("Linux only: cores, in steps of 0.5. Default 1. Memory follows at 4 GiB per core and disk at 8 GiB per core: ask for 2 for the apiserver pg specs (specs-only compile)."),
 				"ttlMinutes": integer("Minutes before this run stops by itself. Default 120; sandbox_extend adds time up to 8 hours per run."),
 				"seed":       map[string]interface{}{"type": "string", "enum": []string{"checkout", "none"}, "description": "checkout copies this session's checkout into /work, or C:\\work on Windows (read the warning above); none, the default, copies nothing. Not for Android."},
 			}, "purpose"),
@@ -275,13 +277,13 @@ func sandboxToolDescriptors(obj func(map[string]interface{}, ...string) map[stri
 				"id":    idProp,
 				"mount": mountModeProperty(), "mountExclude": excludes, "mountLocal": locals,
 				"ttlMinutes": integer("Minutes before this run stops by itself."),
-				"cpu":        num("Cores for this run, in steps of 0.5; its memory follows at 4 GiB per core. Absent, as it was. A sandbox that ran out of memory is woken with more."),
+				"cpu":        num("Cores for this run, in steps of 0.5; its memory follows at 4 GiB per core, and more cpu grows its disk at 8 GiB per core (never shrunk). Absent, as it was. A sandbox that ran out of memory is woken with more."),
 			}, "id"),
 			"outputSchema": sandboxOut,
 		},
 		{
 			"name": "sandbox_list",
-			"description": fmt.Sprintf("List this account's non-purged sandboxes (this session's first, then active/queued, then stopped/wakeable, then failed), "+
+			"description": fmt.Sprintf("List this account's non-purged sandboxes (this session's first, then active/queued, then stopped/wakeable, then failed or cancelled), "+
 				"newest first within each group: each with its purpose, state, disk used, the date its storage is purged and the session it runs for. "+
 				"Its mount shows the mounting session, mode, start time, unwatched directories, memory budget and use, and the reason a mount ended. "+
 				"Filter with query (matches purpose, image, or exact sandbox id), state (active, wakeable, or a specific state), or mine (only this session's sandboxes), "+
@@ -296,7 +298,7 @@ func sandboxToolDescriptors(obj func(map[string]interface{}, ...string) map[stri
 				},
 				"state": map[string]interface{}{
 					"type":        "string",
-					"description": "Filter by state: active, wakeable (stopped or ran-then-failed with disk kept), or a specific state (RUNNING, STOPPED, QUEUED, STARTING, WAKING, SEEDING, STOPPING, FAILED).",
+					"description": "Filter by state: active, wakeable (stopped or ran-then-failed with disk kept), or a specific state (RUNNING, STOPPED, QUEUED, STARTING, WAKING, SEEDING, STOPPING, CANCELLED, FAILED).",
 				},
 				"mine": map[string]interface{}{
 					"type":        "boolean",
@@ -344,7 +346,7 @@ func sandboxToolDescriptors(obj func(map[string]interface{}, ...string) map[stri
 		{
 			"name": "sandbox_stop",
 			"description": "Stopping Android discards its apps and data, and stopping Windows its files and installed programs. Stopping Linux ends every process and service, and its files are kept until the purge date the receipt names " +
-				"(30 days). sandbox_wake brings it back. Stop a sandbox when you are done with it.",
+				"(30 days). sandbox_wake brings it back. Stopping one that has not run yet cancels it: nothing is kept and it cannot be woken. Stop a sandbox when you are done with it.",
 			"inputSchema":  obj(map[string]interface{}{"id": idProp}, "id"),
 			"outputSchema": sandboxOut,
 			"annotations":  map[string]interface{}{"readOnlyHint": false, "idempotentHint": true},
@@ -573,7 +575,8 @@ func runSandboxTool(t *Transport, sessionID, name string, args map[string]interf
 	}
 	if view, ok := data.(map[string]interface{}); ok && seedCheckout {
 		if id, _ := view["id"].(string); id != "" {
-			view["seed"] = requestSandboxSeed(id)
+			kind, _ := view["kind"].(string)
+			view["seed"] = requestSandboxSeed(id, kind)
 		}
 	}
 	if view, ok := data.(map[string]any); ok && (len(config) > 0 || name == "sandbox_wake" && sessionID != "" && os.Getenv(envBgSocket) != "") {
@@ -815,7 +818,7 @@ func sandboxRowBucket(row map[string]any, sessionID string) int {
 	switch getString(row, "state") {
 	case "STOPPED":
 		return 2
-	case "FAILED":
+	case "FAILED", "CANCELLED":
 		return 3
 	default:
 		return 1
@@ -882,7 +885,7 @@ func sandboxSummaryRow(row map[string]any) map[string]any {
 	out := map[string]any{}
 	for _, key := range []string{
 		"id", "state", "purpose", "imageRef", "cpuMillis", "memoryMiB", "diskGiB",
-		"runsForSessionId", "stopsAt", "stopReason", "purgeAt", "diskUsedBytes",
+		"runsForSessionId", "stopsAt", "stopReason", "purgeAt", "purgedAt", "diskUsedBytes",
 		"failure", "seedFailure", "queuePosition", "queuedAt", "message",
 		"mount", "mountNote", "createdAt",
 	} {

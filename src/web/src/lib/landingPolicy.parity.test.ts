@@ -2,7 +2,9 @@ import { existsSync, readFileSync } from 'node:fs';
 import { resolve } from 'node:path';
 import { describe, expect, it } from 'vitest';
 import {
+  COMPACT_LANDING_COPY,
   INLINE_LANDING_COPY,
+  OWNER_REVIEW_LANDING_COPY,
   LANDING_POLICY_CHANGE_COPY,
   LANDING_POLICY_SETTINGS_COPY,
   START_LANDING_POLICY_COPY,
@@ -76,6 +78,39 @@ describe('3-client Agent-First Landing copy parity (Web -> Swift -> Kotlin)', ()
     );
     expect(INLINE_LANDING_COPY.ALL_CHECKS_VERIFIED(3, '8a4f2c1')).toBe('All 3 checks verified on tree 8a4f2c1');
     expect(INLINE_LANDING_COPY.NOTHING_PUSHED('main')).toBe('nothing pushed to main');
+  });
+
+  it('locks the shared no-result and decision literals across Web, OrbitKit, and Android', () => {
+    const shared: Array<keyof typeof OWNER_REVIEW_LANDING_COPY> = [
+      'NO_RESULT',
+      'NO_RESULT_YET',
+      'NO_RESULT_COORDINATOR_HANDLES',
+      'VERIFIER_NOTE',
+      'NEEDS_A_DECISION',
+    ];
+    for (const key of shared) {
+      const value = OWNER_REVIEW_LANDING_COPY[key];
+      expect(swiftSource, `OrbitKit missing OWNER_REVIEW_LANDING_COPY.${key} = "${value}"`).toContain(`"${value}"`);
+      expect(kotlinSource, `Android missing OWNER_REVIEW_LANDING_COPY.${key} = "${value}"`).toContain(`"${value}"`);
+    }
+  });
+
+  it('locks the owner-review card literals across Web, OrbitKit, and Android', () => {
+    for (const [key, value] of [
+      ...collectStringValues(OWNER_REVIEW_LANDING_COPY, 'OWNER_REVIEW_LANDING_COPY'),
+      ...collectStringValues(COMPACT_LANDING_COPY, 'COMPACT_LANDING_COPY'),
+    ]) {
+      expect(swiftSource, `OrbitKit missing ${key} = "${value}"`).toContain(`"${value}"`);
+      expect(kotlinSource, `Android missing ${key} = "${value}"`).toContain(`"${value}"`);
+    }
+    expect(OWNER_REVIEW_LANDING_COPY.SHELL_CHECKS_PASSED(6)).toBe('6 shell checks passed');
+    expect(OWNER_REVIEW_LANDING_COPY.ONE_QUESTION_BEFORE_LANDING('main')).toBe('One question before landing into main');
+    expect(OWNER_REVIEW_LANDING_COPY.APPLIES_TO_TREE('01e76c4')).toBe('Applies to tree 01e76c4 only');
+    expect(OWNER_REVIEW_LANDING_COPY.DECLINE_LEAD('main')).toBe('Nothing is pushed to main. The coordinator is told your reason.');
+    expect(OWNER_REVIEW_LANDING_COPY.TREE_NOTHING_PUSHED('01e76c4', 'main')).toBe('tree 01e76c4 · nothing pushed to main');
+    for (const fn of ['shellChecksPassed', 'oneQuestionBeforeLanding', 'appliesToTree', 'declineLead', 'treeNothingPushed']) {
+      expect(swiftSource, `OrbitKit missing OwnerReviewLandingCopy.${fn}`).toContain(`static func ${fn}(`);
+    }
   });
 
   it('prunes dead v1 landing-check UI files and copy constants across Web, Apple, and Android', () => {

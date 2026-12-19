@@ -49,7 +49,7 @@ import { FakeOpenPlatform, type FakeConnection } from './test-support/fake-open-
 
 const URL = process.env.COORDINATOR_PG_URL;
 process.env.PROVIDER_SECRET_KEY = `feishu-link-${randomUUID()}`;
-// Every clock of the module 50 times faster, in this process and in both apiservers: the backoff starts at 1.2 s.
+// The module's clocks 50 times faster, in this process and in both apiservers: the backoff starts at 1.2 s.
 const SCALE = '50';
 process.env[FEISHU_TEST_TIME_SCALE_ENV] = SCALE;
 const TIMING = feishuTiming();
@@ -306,35 +306,39 @@ test('Feishu long connections: one per app on every apiserver, and each event pr
 
   await t.test('(5) a secret Feishu refuses backs off 1, 2, 4 units on each process, recorded, and recovers once saved again', async () => {
     const w = await account('w');
+    const started = Date.now();
     await connect(w.id, W, W_STORED_WRONG);
-    // Each process's row as first seen at each count of failures: how long after that moment its next attempt is due.
-    // A row is polled every 50 ms, so the wait read is the backoff less at most a poll and a token trade.
-    const seen = new Map<string, Map<number, number>>();
-    await until('three failures on both processes', async () => {
-      const now = Date.now();
-      for (const row of await links(W.appId)) {
-        if (row.state !== 'BACKOFF' || !row.next_attempt_at) continue;
-        const of = seen.get(row.replica_id) ?? new Map<number, number>();
-        if (!of.has(row.failures)) of.set(row.failures, new Date(row.next_attempt_at).getTime() - now);
-        seen.set(row.replica_id, of);
-      }
-      return seen.size === 2 && [...seen.values()].every((m) => m.has(3)) ? true : null;
+    // Nothing here depends on how soon this process sees a row, so a busy host cannot fail it. An attempt that a busy host
+    // times out is a failure like any other; the row then says so until the next attempt reads Feishu's own refusal.
+    const refusal = 'Feishu error 10014: app secret invalid';
+    const { asked, rows, readAt } = await until('three failures on both processes, refused by Feishu', async () => {
+      const asked = endpointRequests(W.appId).length;
+      const rows = await links(W.appId);
+      const readAt = Date.now();
+      const refused = rows.length === 2 && rows.every((r) => r.state === 'BACKOFF' && r.failures >= 3 && r.last_error === refusal);
+      return refused ? { asked, rows, readAt } : null;
     }, 60_000);
-    for (const [replica, waits] of seen) {
-      for (const failures of [2, 3]) {
-        const wait = waits.get(failures);
-        assert.ok(wait !== undefined, `${replica}: failure ${failures} was seen`);
-        const due = backoffMs(failures, TIMING);
-        assert.ok(wait <= due + 20 && wait > due - 400, `${replica}: failure ${failures} waits ${wait}ms, not ${due}ms`);
-      }
+    // What each process says it waits after its first three failures.
+    const waits = (log: string) => [...log.matchAll(new RegExp(`feishu app ${W.appId}: .*Attempt (\\d+) in (\\d+)s`, 'g'))]
+      .slice(0, 3).map((m) => [Number(m[1]), Number(m[2])]);
+    for (const server of servers) {
+      await until('three backoffs in the log', () => waits(server.output()).length === 3);
+      assert.deepEqual(waits(server.output()), [1, 2, 3].map((n) => [n + 1, Math.round(backoffMs(n, TIMING) / 1000)]));
     }
-    const rows = await links(W.appId);
-    for (const row of rows) assert.equal(row.last_error, 'Feishu error 10014: app secret invalid');
-    const app = await db.feishuApp.findUniqueOrThrow({ where: { appId: W.appId } });
-    assert.equal(app.lastError, 'Feishu error 10014: app secret invalid');
+    for (const row of rows) {
+      // The next attempt is due one backoff after the last failure, and every attempt before it waited out its own. A timer
+      // may fire a millisecond or so early.
+      const due = new Date(row.next_attempt_at).getTime();
+      let least = 0;
+      for (let n = 1; n <= row.failures; n++) least += backoffMs(n, TIMING);
+      assert.ok(due <= readAt + backoffMs(row.failures, TIMING), `${row.replica_id}: due later than one backoff`);
+      assert.ok(due >= started + least - 20, `${row.replica_id}: an attempt did not wait out its backoff`);
+    }
+    // One request an attempt: those that failed, and at most the one after them.
+    assert.ok(asked <= rows.reduce((sum, row) => sum + row.failures + 1, 0));
+    await until('the refusal on the app', async () =>
+      (await db.feishuApp.findUniqueOrThrow({ where: { appId: W.appId } })).lastError === refusal);
     assert.equal(fake.openConnections(W.appId).length, 0);
-    // The attempts themselves are spaced as the backoff says: 2 processes × 3 attempts, and a 4th each only after 4 units.
-    assert.ok(endpointRequests(W.appId).length <= 8);
 
     await db.feishuApp.update({ where: { appId: W.appId }, data: { appSecretEnc: encryptSecret(W.appSecret) } });
     await until('W connected on both', () => fake.openConnections(W.appId).length === 2);
@@ -357,8 +361,9 @@ test('Feishu long connections: one per app on every apiserver, and each event pr
       return r.length === 2 && r.every((l) => l.state === 'STOPPED') ? r : null;
     });
     for (const row of rows) assert.equal(row.last_error, 'Feishu error 10003: invalid param');
-    const app = await db.feishuApp.findUniqueOrThrow({ where: { appId: Z.appId } });
-    assert.equal(app.lastError, 'Feishu error 10003: invalid param');
+    // Written after the row, in a statement of its own.
+    await until('the error on the app', async () =>
+      (await db.feishuApp.findUniqueOrThrow({ where: { appId: Z.appId } })).lastError === 'Feishu error 10003: invalid param');
     const asked = endpointRequests(Z.appId).length;
     await sleep(backoffMs(3, TIMING) + TIMING.reconcileMs * 3);
     assert.equal(endpointRequests(Z.appId).length, asked, 'no endpoint request after Feishu said the app is gone');

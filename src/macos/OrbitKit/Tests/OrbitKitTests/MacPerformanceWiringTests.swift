@@ -101,8 +101,12 @@ final class MacPerformanceWiringTests: XCTestCase {
         let mainView = try repoSource("src/macos/OrbitApp/Sources/OrbitApp/Views/MainView.swift")
         XCTAssertTrue(mainView.contains("TaskSidebarSyncObserver(roomy: taskSidebarRoomy)"),
                       "MainView.body must isolate task-sidebar session observation in TaskSidebarSyncObserver")
-        XCTAssertFalse(mainView.contains("@State private var panelWidth: CGFloat"),
-                       "MacPagePanel must derive clamped dockedSidebarWidth inside onGeometryChange instead of storing raw panelWidth")
+        XCTAssertTrue(mainView.contains("@State private var dockedSidebarWidth: Double? = nil")
+                      && mainView.contains(".onGeometryChange(for: TaskSidebarGeometry.self)")
+                      && mainView.contains("if dockedSidebarWidth != geometry.autoWidth {\n            dockedSidebarWidth = geometry.autoWidth"),
+                      "MacPagePanel must derive clamped dockedSidebarWidth inside onGeometryChange and write it only when it changes")
+        XCTAssertFalse(mainView.contains("let availableDetailWidth = Double(panelWidth"),
+                       "MacPagePanel must not derive the docked sidebar from a raw stored panel width")
 
         let appModel = try repoSource("src/macos/OrbitApp/Sources/OrbitApp/AppModel.swift")
         XCTAssertTrue(appModel.contains("@ObservationIgnored private var macProjectColumnDetailWidth: Double?")
@@ -326,9 +330,10 @@ final class MacPerformanceWiringTests: XCTestCase {
                       "macOS SelectableText.append must reuse the cached inlineMarkdownAttributed parser")
 
         let grouping = try repoSource("src/macos/OrbitKit/Sources/OrbitKit/App/SessionProjectGrouping.swift")
-        XCTAssertTrue(grouping.contains("guard session.folderId != targetFolder else { return session }")
+        XCTAssertTrue(grouping.contains("watching: watching, folderOf: filedIn)")
+                      && !grouping.contains("settingFolder(")
                       && grouping.contains("let summaryByID = Dictionary("),
-                      "SessionProjectGrouping must skip no-op settingFolder copies and look up project summaries in O(1)")
+                      "SessionProjectGrouping must file members by their coordinator's folder without copying them, and look up project summaries in O(1)")
 
         let row = try repoSource("src/macos/OrbitApp/Sources/OrbitApp/Views/SessionListRow.swift")
         XCTAssertTrue(row.contains("let sessionStorageKey: String")

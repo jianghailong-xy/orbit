@@ -32,6 +32,7 @@ import {
   type SessionMessageCard,
 } from '@orbit/shared';
 import { parseSessionMessage } from './sessionMessage';
+import { turnTranslationOf } from './translation';
 
 /**
  * A `user` event's text split where the apiserver recorded that the person's words end.
@@ -104,10 +105,26 @@ export function lastTypedUserMessage(
   };
 }
 
+/** Whether the loaded event window holds an echoed user turn with authored words (as opposed to
+ *  `lastTypedUserMessage` falling back to `session.prompt` on a 0-turn run that never echoed,
+ *  where only `GET /sessions/:id/retry-message` knows the seeded turn's attachments and original
+ *  `displayPrompt`). */
+export function hasTypedUserMessageInWindow(
+  events: readonly { type: string; payload?: unknown }[],
+): boolean {
+  for (let i = events.length - 1; i >= 0; i--) {
+    if (typedText(events[i])) return true;
+  }
+  return false;
+}
+
 /** What a person typed into a `user` event, without the note delivery appended; null when the
- *  event is not one, or carries no words of theirs. */
+ *  event is not one, or carries no words of theirs. When the turn was translated for the engine,
+ *  `translation.original` holds what the person wrote while `text` holds the delivered English. */
 function typedText(event: { type: string; payload?: unknown }): string | null {
   if (event.type !== 'user') return null;
+  const translated = turnTranslationOf((event.payload as { translation?: unknown } | undefined)?.translation);
+  if (translated?.original.trim()) return translated.original;
   const echoed = (event.payload as { text?: unknown } | undefined)?.text;
   if (typeof echoed !== 'string') return null;
   const typed = splitRecordedNote(event.payload)?.text ?? echoed;

@@ -801,6 +801,11 @@ func (h *remoteSubagentHost) onHeartbeat(t *Transport, claim, stop []string, dra
 					cancel()
 					close(task.done)
 				}()
+				// As a session does: not before the start's work on the volume — its checkouts, the jobs handed on,
+				// the leftover sign-in copies and expired secrets — has ended (startupVolume).
+				if !awaitStartupVolume(ctx, "remote SubAgent run "+id) {
+					return
+				}
 				runRemoteSubagent(ctx, t, pool, task)
 			}()
 		}
@@ -1232,10 +1237,9 @@ func syncRemoteSubagentChanges(tree, workDir string, claim remoteSubagentClaim) 
 		return "", note, err
 	}
 	if index != "" {
-		args := []string{"-c", "commit.gpgsign=false"}
-		if gitIdentityMissing(tree) {
-			args = append(args, "-c", "user.name=Orbit", "-c", "user.email=orbit@localhost")
-		}
+		// Orbit's own sync commit always carries Orbit's identity; a machine's
+		// configured identity is the owner's, and can be private.
+		args := []string{"-c", "commit.gpgsign=false", "-c", "user.name=Orbit", "-c", "user.email=orbit@local"}
 		if _, err := git(tree, append(args, "commit", "--no-verify", "-m", "Sync remote SubAgent changes")...); err != nil {
 			return "", note, err
 		}

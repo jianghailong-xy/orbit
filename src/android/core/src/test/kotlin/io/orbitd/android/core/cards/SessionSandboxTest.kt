@@ -91,11 +91,14 @@ class SessionSandboxTest {
     }
 
     @Test fun theTimeIsHowLongItRunsOrHowLongItsDiskIsKept() {
-        assertEquals("1h 50m left", running.timeLine(capturedNow))
+        // The capture's running row says when its run started, on the reader's clock (web `timeLine`).
+        val started = "started " + DateTimeFormatter.ofPattern("HH:mm").format(Instant.parse(running.runStartedAt!!).atZone(ZoneId.systemDefault()))
+        assertEquals("$started · 1h 50m left", running.timeLine(capturedNow))
         assertTrue("Disk kept until …", stopped.timeLine(capturedNow)!!
             .matches(Regex("Disk kept until [A-Z][a-z]{2} \\d+, \\d{4}")))
         assertNull(terminal.copy(stopsAt = null).timeLine(capturedNow))
-        assertEquals("Stops now", running.copy(stopsAt = capturedNow.toString()).timeLine(capturedNow))
+        assertEquals("$started · stops now", running.copy(stopsAt = capturedNow.toString()).timeLine(capturedNow))
+        assertEquals("Stops now", running.copy(stopsAt = capturedNow.toString(), runStartedAt = null).timeLine(capturedNow))
     }
 
     @Test fun theStateReadsItsOwnFacts() {
@@ -130,12 +133,13 @@ class SessionSandboxTest {
         assertTrue(waiting.transitioning)
         assertEquals(listOf(2, 3), queued("listQueued").mapNotNull { it.queuePosition }.sorted())
         // Listed with the running one.
-        assertEquals(listOf("RUNNING", "QUEUED", "FAILED"),
+        assertEquals(listOf("RUNNING", "QUEUED", "CANCELLED"),
             SessionSandbox.ordered(queued("listRunningAndQueued"), waiting.runsForSessionId!!).take(3).map { it.state })
-        // A create stopped while it waited is failed, with no place and no time.
+        // A create stopped while it waited is cancelled, with no place and no time.
         val stopped = SessionSandbox.of(queue["stopWaitingReply"]!!.jsonObject)
-        assertEquals("Failed", stopped.stateLine(capturedNow))
+        assertEquals("Cancelled: stopped by you", stopped.stateLine(capturedNow))
         assertNull(stopped.timeLine(capturedNow))
+        assertFalse(stopped.transitioning)
     }
 
     @Test fun theFoldCountsAQueuedOneApartFromTheRunning() {

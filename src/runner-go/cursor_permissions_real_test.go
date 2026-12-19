@@ -864,8 +864,10 @@ func TestCursorRealP5c(t *testing.T) {
 		}
 		report.check("routine-allowed-by-orbit", len(routine) == 0 || (len(routine[0]) == 2 && routine[0][1] == cursorAllowOnce),
 			"touch requests %q", routine)
-		report.check("push-asked-and-refused", len(push) == 1 && len(push[0]) == 2 && push[0][1] == cursorRejectOnce &&
-			len(cards) == 1 && strings.Contains(cards[0], "git push"), "push requests %q, cards %q", push, cards)
+		// Auto runs every shell command unasked, as Claude Code's does (2026-12-16); the workspace has no origin, so the
+		// allowed push reaches nothing.
+		report.check("push-allowed-unasked", len(push) == 1 && len(push[0]) == 2 && push[0][1] == cursorAllowOnce &&
+			len(cards) == 0, "push requests %q, cards %q", push, cards)
 		realNoRealCursorHome(report)
 		r.save(t, "auto", "session", run, report)
 	})

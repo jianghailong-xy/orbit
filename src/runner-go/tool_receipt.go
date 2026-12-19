@@ -149,6 +149,8 @@ type receiptApproval struct {
 	DecidedBy        string `json:"decidedBy,omitempty"`
 	Message          string `json:"message,omitempty"`
 	StartAfterCreate bool   `json:"startAfterCreate,omitempty"`
+	// StandingGrant marks a card the server answered itself from the owner's standing workspace rule.
+	StandingGrant bool `json:"standingGrant,omitempty"`
 }
 
 type receiptIdempotency struct {
@@ -469,6 +471,9 @@ func (rec *callRecord) receipt(text string, isErr bool) toolReceipt {
 	case isErr:
 		r.Error, r.Outcome = rec.failure(text)
 		r.Notes = rec.recoveryNotes(r.Error)
+		if op.Tool == "bg_run" {
+			bgRunDeclinedApproval(&r, text)
+		}
 		if r.Approval.Outcome == approvalOutcomeNotRequired && op.Approval == approvalKindCard && decision == nil {
 			r.Approval.Outcome = approvalOutcomeNotAsked
 		}
@@ -523,6 +528,9 @@ func (rec *callRecord) receipt(text string, isErr bool) toolReceipt {
 		r.ChangedFields = rec.changedFields()
 	}
 	r.Start = rec.start
+	if op.Tool == "bg_run" {
+		bgRunApproval(&r, doc)
+	}
 	if op.Approval == approvalKindOwner && decision == nil && op.Mutates {
 		// The call filed a question only the account owner answers; it is the answer that is pending.
 		r.Approval.Required = true
@@ -530,6 +538,35 @@ func (rec *callRecord) receipt(text string, isErr bool) toolReceipt {
 		r.Notes = append(r.Notes, ownerAnswersNote)
 	}
 	return r
+}
+
+// bgRunApproval says on bg_run's receipt what the runner's gate did (background_gate.go): the job's status names
+// its card, open or answered. A job with none started without a card, the one case left not_required. A card the
+// server answered from a standing workspace rule is approved too, and says so, so that a job that started at once
+// is never taken for one nobody was asked about.
+func bgRunApproval(r *toolReceipt, doc json.RawMessage) {
+	var status struct {
+		Approval *bgJobApproval `json:"approval"`
+	}
+	if json.Unmarshal(doc, &status) != nil || status.Approval == nil {
+		return
+	}
+	r.Approval.Required = true
+	r.Approval.Card = bgGateCardToolName
+	r.Approval.Outcome = status.Approval.Outcome
+	r.Approval.Decision = status.Approval.Decision
+	r.Approval.DecidedBy = status.Approval.DecidedBy
+	r.Approval.StandingGrant = status.Approval.StandingGrant
+}
+
+// bgRunDeclinedApproval marks a bg_run refused by its card's answer as a declined card.
+func bgRunDeclinedApproval(r *toolReceipt, text string) {
+	if !strings.Contains(text, bgGateRefusedLead) && !strings.Contains(text, bgGateUnansweredLead) {
+		return
+	}
+	r.Approval.Required = true
+	r.Approval.Card = bgGateCardToolName
+	r.Approval.Outcome = approvalOutcomeDeclined
 }
 
 // baseReceipt is the receipt's frame before anything happened: what the call addressed and how a
@@ -1159,6 +1196,7 @@ func toolReceiptOutputSchema() map[string]interface{} {
 					"decidedBy":        str,
 					"message":          str,
 					"startAfterCreate": map[string]interface{}{"type": "boolean"},
+					"standingGrant":    map[string]interface{}{"type": "boolean"},
 				},
 				"required": []string{"required", "kind", "outcome"},
 			},

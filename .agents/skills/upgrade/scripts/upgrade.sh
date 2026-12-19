@@ -11,6 +11,7 @@ ALLOW_DIRTY=0
 TWO_STAGE_MODE=""
 TWO_STAGE_COMMIT=""
 STOP_THEN_START=0
+ROLLBACK=0
 
 usage() {
   cat <<'EOF'
@@ -33,8 +34,11 @@ and ORBIT_DEPLOY_HOST (in ORBIT_DEPLOY_DIR, default /root/orbit) pulls them over
 ssh and recreates what changed, building nothing.
   --build-only build, check and push the release of this checkout; deploy nothing
   --deploy <commit>
-               deploy a release already in the registry, building nothing: a
-               rollback is the deploy of an earlier release
+               deploy a release already in the registry, building nothing.
+               Refused when the commit the target runs is not an ancestor of
+               it: that would roll the target back
+  --rollback   let --deploy roll the target back to an earlier or diverged
+               release: the way to mean that
   --plan <commit>
                print what --deploy <commit> would change on the target, and
                change nothing there
@@ -57,6 +61,7 @@ while [ $# -gt 0 ]; do
     --allow-dirty) ALLOW_DIRTY=1 ;;
     --build-only) TWO_STAGE_MODE=build ;;
     --stop-then-start) STOP_THEN_START=1 ;;
+    --rollback) ROLLBACK=1 ;;
     --deploy|--plan)
       if [ $# -lt 2 ]; then echo "$1 needs the commit of the release to deploy" >&2; usage >&2; exit 2; fi
       TWO_STAGE_MODE="${1#--}"; TWO_STAGE_COMMIT="$2"; shift ;;
@@ -650,13 +655,40 @@ pgbackup_up() {
   fi
 }
 
-LOCK_FILE="/tmp/orbit-upgrade.lock"
-exec 9>"$LOCK_FILE"
-if ! flock -n 9; then
-  echo "error: another upgrade is already in progress (lock: $LOCK_FILE)" >&2
-  echo "       wait for it to finish, or check: docker compose ps" >&2
-  exit 1
+# Serialize upgrades — only one upgrade.sh may run against this deployment at a time, so a
+# second invocation fails fast instead of queueing a redundant rebuild.
+#
+# mkdir, not flock: flock ships with util-linux and does not exist on macOS, where `flock -n 9`
+# failed with "command not found". `if ! flock` cannot tell that apart from "someone holds the
+# lock", so the script refused EVERY upgrade on a Mac with a message saying another upgrade was
+# running — a lock that blocked exactly the machine it was supposed to protect. mkdir is atomic
+# on any POSIX filesystem and needs no external command.
+#
+# What flock gave for free was release-on-death: the kernel drops the lock when the holder dies.
+# mkdir cannot, so the holder's pid goes in the directory and a lock whose holder is gone counts
+# as stale and is taken over. Without that, one Ctrl-C during a long build would wedge every
+# future upgrade — a worse failure than the one being fixed.
+LOCK_DIR="${ORBIT_UPGRADE_LOCK:-/tmp/orbit-upgrade.lock}"
+if ! mkdir "$LOCK_DIR" 2>/dev/null; then
+  LOCK_PID="$(cat "$LOCK_DIR/pid" 2>/dev/null || true)"
+  if [ -n "$LOCK_PID" ] && kill -0 "$LOCK_PID" 2>/dev/null; then
+    echo "error: another upgrade is already in progress (pid $LOCK_PID, lock: $LOCK_DIR)" >&2
+    echo "       wait for it to finish, or check: docker compose ps" >&2
+    exit 1
+  fi
+  echo "warning: taking over a stale upgrade lock (holder ${LOCK_PID:-unknown} is gone)" >&2
+  # Re-create rather than just proceeding, so two processes finding the same stale lock still
+  # resolve to one winner.
+  rm -rf "$LOCK_DIR"
+  if ! mkdir "$LOCK_DIR" 2>/dev/null; then
+    echo "error: another upgrade claimed the stale lock first" >&2
+    exit 1
+  fi
 fi
+# Only now that the lock is ours: an early exit above must never delete someone else's. Covers
+# set -e and a Ctrl-C mid-build as well as a normal finish.
+trap 'rm -rf "$LOCK_DIR"' EXIT
+echo "$$" >"$LOCK_DIR/pid"
 
 # The image is built from the WORKING TREE, not from HEAD: `docker compose build` copies whatever
 # is on disk. Uncommitted edits therefore ship into production while existing in no commit — the
@@ -707,7 +739,8 @@ if [ "$GIT_PULL" -eq 1 ]; then
   # new script runs instead, from the start, holding what it needs, and pulls nothing again.
   if [ "$(git hash-object "$SCRIPT_DIR/$(basename "${BASH_SOURCE[0]}")")" != "$SCRIPT_BEFORE_PULL" ]; then
     echo "==> The pull changed this script; running the new one"
-    exec 9>&-
+    rm -rf "$LOCK_DIR"
+    trap - EXIT
     exec "$SCRIPT_DIR/$(basename "${BASH_SOURCE[0]}")" "${ORIGINAL_ARGS[@]+"${ORIGINAL_ARGS[@]}"}" --no-pull
   fi
 fi
@@ -752,6 +785,7 @@ if [ -n "${ORBIT_REGISTRY:-}" ]; then
   if [ "$PULL_BASE" -eq 1 ]; then TWO_STAGE_ARGS+=(--pull-base); fi
   if [ "$PRUNE" -eq 1 ]; then TWO_STAGE_ARGS+=(--prune); fi
   if [ "$STOP_THEN_START" -eq 1 ]; then TWO_STAGE_ARGS+=(--stop-then-start); fi
+  if [ "$ROLLBACK" -eq 1 ]; then TWO_STAGE_ARGS+=(--rollback); fi
   bash "$REPO_ROOT/deploy/two-stage/release.sh" ${TWO_STAGE_ARGS[@]+"${TWO_STAGE_ARGS[@]}"}
   exit 0
 fi

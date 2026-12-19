@@ -21,7 +21,7 @@ export const QUEUE_SECOND = 1000;
 export const QUEUE_MINUTE = 60_000;
 
 /** The states a sandbox rests in until something outside it changes: a step of the worker moves none of them on. */
-const AT_REST: ManagedSandboxState[] = ['RUNNING', 'QUEUED', 'STOPPED', 'FAILED', 'PURGED'];
+const AT_REST: ManagedSandboxState[] = ['RUNNING', 'QUEUED', 'STOPPED', 'CANCELLED', 'FAILED', 'PURGED'];
 
 /** The spec's database: the PostgreSQL `scripts/run-pg-spec.sh` made for it, closed when the spec ends. */
 export async function queueSpecDatabase(t: TestContext, url: string): Promise<PrismaClient> {

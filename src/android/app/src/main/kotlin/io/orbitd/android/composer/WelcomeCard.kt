@@ -157,6 +157,21 @@ internal class ManagedRunnerReader(private val api: ManagementApi) {
         api.post("managed-runner/ensure", buildJsonObject { put("idempotencyKey", UUID.randomUUID().toString()) })
     }
 
+    /** A drawer workspace row's Wake machine: asks the server to wake the asleep runner, then reads its status again. The refusal, if any,
+     * in the server's words (null when the wake was taken). */
+    suspend fun wake(): String? {
+        val refused = try {
+            adopt(ManagedRunner.status(api.post("managed-runner/wake", buildJsonObject { put("idempotencyKey", UUID.randomUUID().toString()) })))
+            null
+        } catch (cancel: CancellationException) { throw cancel }
+        catch (e: Exception) {
+            val why = (e as? ApiError)?.messages?.joinToString("; ")?.takeIf { it.isNotBlank() } ?: e.message
+            listOfNotNull("Couldn't wake the managed runner", why?.takeIf { it.isNotBlank() }).joinToString(": ")
+        }
+        read()
+        return refused
+    }
+
     private suspend fun act(headline: String, call: suspend (ManagedRunner.Status) -> JsonElement) {
         val current = shown?.status ?: return
         busy = true; refusal = null

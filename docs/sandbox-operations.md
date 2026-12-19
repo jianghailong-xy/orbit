@@ -74,7 +74,7 @@ Each of these must hold on every node that may run a sandbox. None is written by
    `clusterDns` only where the cluster DNS service is not `10.43.0.10:53`
    (`$K -n kube-system get svc kube-dns -o jsonpath='{.spec.clusterIP}'`). `sizes` and `deadlines` are optional, and
    `.3` names neither: a sandbox then gets 1 core unless it asks for more, 4 GiB of memory per core
-   (`sizes.memoryGiBPerCore`) and 10 GiB of disk per core (`sizes.diskGiBPerCore`), with the deadlines of
+   (`sizes.memoryGiBPerCore`) and 8 GiB of disk per core (`sizes.diskGiBPerCore`), with the deadlines of
    [the design §6](sandbox-design.md). `sizes` holds no CPU, memory or disk ceiling: the largest sandbox is set in Admin
    ([the largest sandbox](#the-largest-sandbox)), and a profile that still names `sizes.cpuMillis.ceiling`,
    `sizes.memoryMiB` or `sizes.diskGiB` is refused ([upgrading](#upgrading-to-memory-follows-cpu)). The section has **no budget**: the totals are the
@@ -175,7 +175,8 @@ After switching on, and after any change to the node, the policy or the profile:
 
 - **A breach** logs an `error` line starting `NETWORK_UNCONFINED`, with the sandbox and the addresses it reached. The
   sandbox is stopped, its volume kept, and nothing is created or woken until the canary passes again. Treat it as a
-  fault of the NetworkPolicy or the policy controller, and find it before waking that sandbox.
+  fault of the NetworkPolicy or the policy controller, and find it before waking that sandbox. The session it runs for
+  is told, with the addresses ([when a sandbox stops on its own](#when-a-sandbox-stops-on-its-own)).
 - **One sandbox end to end**, from a shell on one of your runners, outside any session (the call is then yours):
 
   ```bash
@@ -258,12 +259,37 @@ shared libraries need to be there because gVisor cannot memory-map FUSE files.
   on the Linux runner host and tune it there. Each mount can use up to 65,536 watches and at most one quarter of
   the limit, and the runner's mounts together can use at most half. Remount to apply the new watch budget.
 
+## When a sandbox stops on its own
+
+These are the stop reasons nobody asked for. For each one, the session the sandbox runs for gets a message with the
+sandbox's id, the reason code, the failure sentence recorded on the row (`failure`), and what to do next. The reason
+also stays readable afterwards.
+
+| Stop reason | What stops it | What the session is told to do |
+| --- | --- | --- |
+| `LOST` | The run Pod ended under a running sandbox, or is gone. A Windows watchdog reason is also `LOST`: `DISK_FULL`, `AGENT_OFFLINE` and the rest. A failed Android or Windows reset is `LOST` too | Linux: its files are kept, and `sandbox_wake` starts it again. Android/Windows: it was discarded, so create a new one. For `DISK_FULL`, the message names the 15 GiB scratch volume and says that a fresh sandbox starts with it empty |
+| `NETWORK_UNCONFINED` | A re-probe reached a blocked address, or the Windows supervisor proved a breach | New sandboxes and wakes are refused until the network check passes again |
+| `SWITCHED_OFF` | The deployment's switch was turned off ([turn off](#turn-off)) | None can start until the switch is on again |
+| `OUT_OF_MEMORY` | The kubelet killed the Pod at its memory limit | Its own message: wake with more CPU (Linux), or create a new one (Android/Windows) |
+
+A Linux `LOST` stop records what the Pod said, for example `The sandbox supervisor ended (exit 1, Error): …`. If the
+Pod is gone, the failure is `Its run Pod is gone: it was deleted, or its node was lost.` TTL and IDLE stops are
+announced five minutes before they happen. `SESSION_ENDED` and `ACCOUNT_DISABLED` have no session left to tell.
+
+**Reading the reason afterwards.** `sandbox_list` and `orbit sandbox list` show each row's `stopReason` and `failure`.
+A Linux sandbox stays `STOPPED`. An Android or Windows sandbox is `PURGED` as soon as it stops. One that stopped for
+one of the reasons above is still listed, `PURGED` with its `purgedAt`, for 24 hours after the stop. A deleted one is
+never listed. A command running under `bg_run {sandbox}` or `orbit sandbox exec` when its sandbox stopped ends with
+the reason and the failure when they are known. For example: `the sandbox stopped while the command ran (LOST: The
+Windows supervisor ended: DISK_FULL: The machine's disk reached 14.0 GiB of its 15 GiB scratch volume)`. The
+operator's log line is `sandbox <id> stopped, <reason>: its run Pod is …`.
+
 ## Turn off
 
 1. Set `ORBIT_MANAGED_RUNNER_SANDBOX_ENABLED=false` in `.env` (or delete the line), and `docker compose up -d
    apiserver`. From then on no session is offered the sandbox tools and every sandbox route answers 404.
 2. The sweep, which runs while managed runners are on, stops every sandbox that is running or on its way (stop reason
-   `SWITCHED_OFF`) within a sweep, refuses wakes, and goes on purging stopped sandboxes on their 30-day clock. Their
+   `SWITCHED_OFF`, which the sandbox's session is told) within a sweep, refuses wakes, and goes on purging stopped sandboxes on their 30-day clock. Their
    volumes are kept until then; switching on again lets their accounts wake them. A session already running keeps its
    tool list, and its sandbox calls answer "This Orbit server has no sandboxes."
    **Keep the profile's `sandbox` section, the manager's kubeconfig and the cluster objects while any sandbox is
@@ -322,7 +348,7 @@ deployment.
 
 A sandbox's size is its CPU, a positive number of cores in steps of 0.5 (1 by default), and its memory follows at
 `sizes.memoryGiBPerCore`, 4 GiB per core unless the profile says otherwise: 1 core has 4 GiB, 4 cores have 16 GiB.
-Its Pod requests `cpuRequestFactor` (0.75) times its CPU and its full memory, with a memory limit equal to the memory
+Its Pod requests `cpuRequestFactor` (0.5) times its CPU and its full memory, with a memory limit equal to the memory
 request and a CPU limit of `cpuLimitFactor` (2) times its CPU. Neither the profile nor the code holds a CPU or memory
 ceiling (owner, 2026-12-04;
 [design S23, S24](sandbox-design.md#owner-decisions-2026-12-04-a-sandboxs-size)).
@@ -344,8 +370,8 @@ ceiling (owner, 2026-12-04;
 
   Each change is logged: `largest sandbox set to 8 cores by administrator <id>`. Only an administrator reads or
   writes it (`GET` and `PUT /admin/sandboxes`); other accounts see it only in the refusal.
-- **Disk** follows CPU too (2026-12-05): 10 GiB per core (`sizes.diskGiBPerCore`), so the largest sandbox's disk is
-  its cores × 10, 160 GiB at the default 16. A wake never resizes it. Size the quota's `__QUOTA_STORAGE__` for that.
+- **Disk** follows CPU too (2026-12-05; 8 GiB per core since 2026-12-18): 8 GiB per core (`sizes.diskGiBPerCore`), so the largest sandbox's disk is
+  its cores × 8, 128 GiB at the default 16. A wake never resizes it. Size the quota's `__QUOTA_STORAGE__` for that.
 
 ### Upgrading to memory-follows-CPU
 
@@ -524,6 +550,9 @@ disables Android alone (`ANDROID_PROFILE_INVALID`) and does not stop Linux gViso
   Expect `api36-phone Android canary is ready` and `api36-tablet Android canary is ready` alongside the three Linux
   checks. When the namespace quota is temporarily full, the apiserver logs `is waiting for room in the namespace` and
   retries on the next sweep without disrupting running devices.
+- **An Android or Windows canary gives way** to any other sandbox that is starting, or is queued and has not been tried
+  against the room there is now; only queued sandboxes of its own profile wait for it (`docs/sandbox-design.md` §16.6).
+  On a busy pool its checks can therefore be more than `intervalSeconds` apart. That is waiting, not a failure.
 - **One Android device end to end** (from any Linux, macOS, or Windows runner with `adb` on `PATH`):
 
   ```bash
@@ -558,6 +587,9 @@ Inside an Android Pod, `emu-init` reports structured watchdog/boot failure reaso
 - `ADB_AUTH_FAILED`: mounted `adbkey` Secret does not match the image's baked `adbkey.pub`, `adbd` skipped auth, or build is not secure `user`.
 - `SNAPSHOT_LOAD_FAILED`: thin AVD scratch preparation or Quick Boot snapshot restore failed.
 - `ADB_OFFLINE`: three consecutive authenticated ADB health checks failed while running (sandbox transitions to `LOST` -> `PURGED`).
+
+A device that stopped `LOST` or `NETWORK_UNCONFINED` is told to its session and stays on `sandbox_list` for 24 hours
+with its `failure` ([when a sandbox stops on its own](#when-a-sandbox-stops-on-its-own)).
 
 ### Turning off Android sandboxes
 
@@ -727,6 +759,30 @@ Before the machine was first ready the row fails with the reason; afterwards it 
 detail. `RESTORE_FAILED` on every create after a node change (QEMU, kernel or CPU) means the image has to be baked
 again on the node.
 
+What to do about the ones an operator meets:
+
+- `DISK_FULL`: the writable overlay reached 14 GiB of the 15 GiB emptyDir. On the first production image this fired
+  on ordinary work. About 1.5 min after a restore, the storage optimizer's overdue `ScheduledDefrag` task
+  defragmented `C:` for five minutes and put ~11 GiB into the overlay. Each moved cluster is new overlay space, and
+  the old ones never came back because the guest's bulk retrim failed with the Windows defragsvc regression against
+  virtio's default discard granularity (guest error 40004 / Defrag event 264). NTFS makes the moves for defragsvc,
+  so no process is charged for the writes. The fix is in the image and supervisor source from 2026-12-16 and in the
+  `win11-dev` image built from it on 2026-12-19: `ScheduledDefrag` and the other burst writers are off at bake and
+  the virtio-blk device reports `discard_granularity=64K`, so `Optimize-Volume -ReTrim` completes and the overlay
+  can shrink. On that image the 129 root runner-go tests peak at about 4.7 GiB of overlay. A guest on it that still
+  grows into the guard is a regression: capture its overlay series and its Defrag events (258 = a pass ran) and
+  report it.
+- `AGENT_OFFLINE`: three consecutive 5 s heartbeats went unanswered. A guest under extreme CPU pressure can stop
+  answering; so can a guest that hangs. Restarting Windows from inside the guest ends in that shape too. The agent
+  stops with Windows, and the supervisor ends the sandbox before Windows is back: on the production image,
+  `shutdown /r /t 5` gave `AGENT_OFFLINE` 28 s later (2026-12-16). So **restarting Windows inside a sandbox ends the
+  sandbox: use `orbit sandbox reset <id>`, which is the supported way to a clean machine.** The `AGENT_OFFLINE` seen
+  during a seed on the first image (2026-12-15) did not recur in four seeded runs on the 2026-12-19 image at the same
+  2 CPU request; its cause was not found.
+- `BOOT_TIMEOUT`, `RESTORE_FAILED`, `GUEST_PANIC`, `QEMU_EXIT`, `HELPER_EXIT`, `RESET_FAILED`,
+  `GUEST_CHECK_FAILED`, `IMAGE_EXPIRED`, `NETWORK_UNCONFINED`: read the message; for a recurring one, the node's
+  KVM, the image's machine/CPU pins and the canary's log are the first places to look.
+
 ### What limits a Windows sandbox in v1
 
 - **The account cap counts every kind.** A Windows or Android create is refused with `SANDBOX_RUNNING_LIMIT` (409)
@@ -734,12 +790,23 @@ again on the node.
   queued. A create that only lacks room in the namespace quota does queue, and its session is told when it starts.
 - **The disk fills before Windows says so.** The supervisor ends a machine with `DISK_FULL` when its overlay, the file
   on the node that holds everything the guest has written since its restore, reaches 14 GiB. Space that Windows has
-  freed or rewritten still counts, so `C:` can show 10 GiB free when it happens. On the first image on `.3`
-  (`sha256:24c57c4c…`), ordinary Go work reached it twice, and a full `Optimize-Volume -ReTrim` failed each time it
-  was tried ([the rollout record](managed-runner-k3s-xfs-deployment.md)).
+  freed still counts until a retrim gives it back, so `C:` can show free space when it happens. The first image on
+  `.3` (`sha256:24c57c4c…`) reached it on ordinary Go work; the cause and the fix are under `DISK_FULL` above.
 - **A lost machine takes its files with it.** `LOST` (`DISK_FULL`, `AGENT_OFFLINE` and the rest) discards the disk.
   Copy results out as they are made.
 - **A Windows machine can make Linux sandboxes wait.** It holds 2 of the namespace's 4 CPUs for as long as it runs.
+
+### Operator checks for Windows
+
+- **The canary.** `sandbox-windows-canary-<uuid>` runs on start, every ten minutes, and after a breach or a pin
+  change; it holds a KVM slot and 2 CPU for about a minute and gives way to any other sandbox that fits.
+- **Disk.** A run Pod's overlay is at `/var/lib/kubelet/pods/<uid>/volumes/kubernetes.io~empty-dir/scratch/disk.qcow2`
+  on the node; `du` of that directory is what the watchdog counts. From inside the guest, `Optimize-Volume
+  -DriveLetter C -ReTrim` must complete without error on the fixed image; the Defrag event log shows each pass.
+- **The guest's clock.** Every restore's `set-time` jumps the clock by the image's age; the task scheduler stamps
+  overdue tasks at the jump without running them, so `LastRunTime` alone does not mean a task ran. The disable list
+  that keeps the burst down is in the image README; the monthly rebuild rechecks it against times clearly later
+  than `set-time` only.
 
 ### The monthly rebuild and the evaluation clock
 

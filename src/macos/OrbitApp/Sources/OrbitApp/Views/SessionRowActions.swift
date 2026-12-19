@@ -96,7 +96,7 @@ struct SessionRow: View {
     var onSessions: (() -> Void)? = nil
     /// What a tap opens; nil opens this session itself.
     var onOpen: (() -> Void)? = nil
-    /// Whether the row may be dragged onto a folder (the Mac only).
+    /// Whether the row may be dragged onto a folder (the Mac and the iPad).
     var draggable = false
     var drag: SessionDragState? = nil
     private var isCompleted: Bool {

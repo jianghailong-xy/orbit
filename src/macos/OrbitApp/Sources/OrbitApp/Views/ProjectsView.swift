@@ -460,7 +460,7 @@ struct ProjectDetailView: View {
     /// The door's refusal of that answer, on the row it was given on.
     @State private var crossingRefusal: ProjectCrossingRefusal?
 
-    /// A phone's width: two columns of lanes, four criteria before "View all" — the web's narrow page.
+    /// A phone's width: four criteria before "View all" — the web's narrow page.
     private var compact: Bool {
         #if os(iOS)
         return hSize == .compact
@@ -543,7 +543,7 @@ struct ProjectDetailView: View {
 
     private func page(_ store: ProjectDetailModel, _ document: ProjectDocument, now: Date) -> some View {
         ScrollViewReader { proxy in
-            pageScroll(store, document, now: now)
+            pageScroll(store, document, now: now, proxy: proxy)
             .sheet(item: $pageSheet) { sheet in
                 switch sheet {
                 case .openItems:
@@ -642,44 +642,47 @@ struct ProjectDetailView: View {
 
     @ViewBuilder
     private func pageBlock(_ row: ProjectPageListRow, _ store: ProjectDetailModel, _ document: ProjectDocument,
-                           now: Date) -> some View {
+                           now: Date, proxy: ScrollViewProxy) -> some View {
         switch row {
         case .header:
             #if os(iOS)
             Section {
                 projectReopenRows(document)
-                header(store, document, now: now)
+                header(store, document)
                     .onAppear { headerOnScreen = true }
                     .onDisappear { headerOnScreen = false }
             }
             .listRowBackground(Color.clear)
             #else
             projectReopenRows(document)
-            macHeader(store, document, now: now)
+            macHeader(store, document)
             #endif
-        case .openItems:      openItemsPageSection(store, document, now: now)
-        case .overview:       overviewSection(store, document)
-        case .coordinator:    coordinatorSection(store, document, now: now)
-        case .runSettings:    runSettingsSection(store, document, now: now)
-        case .goal:           goalSection(document)
-        case .graph:          graphSection(store)
-        case .blockers:       blockersSection(store, document, now: now)
-        case .runQueue:       runQueueSection(store)
-        case .criteria:       criteriaSection(store, document)
-        case .instructions:   instructionsSection(document)
-        case .tasks:          tasksSection(store, document)
-        case .crossings:      crossingsSection(store)
+        case .goal:            goalSection(document)
+        case .overview:        overviewSection(store, document)
+        case .coordinator:     coordinatorSection(store, now: now)
+        case .openItems:       openItemsPageSection(store, document, now: now)
+        case .blockers:        blockersSection(store, document, now: now)
+        case .crossings:       crossingsSection(store)
+        case .criteria:        criteriaSection(store, document)
+        case .graph:           graphSection(store)
+        case .runQueue:        runQueueSection(store)
+        case .details:         detailsSection(store, document, proxy: proxy)
+        case .integrationLine: integrationLineSection(store, document, now: now)
+        case .runSettings:     runSettingsSection(store, document, now: now)
+        case .instructions:    instructionsSection(document)
+        case .tasks:           tasksSection(store, document)
         }
     }
 
     /// The page's blocks in `ProjectPageListLogic`'s order: the phone's inset list, and on the Mac the web page's
     /// column of cards.
     @ViewBuilder
-    private func pageScroll(_ store: ProjectDetailModel, _ document: ProjectDocument, now: Date) -> some View {
+    private func pageScroll(_ store: ProjectDetailModel, _ document: ProjectDocument, now: Date,
+                            proxy: ScrollViewProxy) -> some View {
         #if os(iOS)
         List {
             ForEach(ProjectPageListLogic.rows) { row in
-                pageBlock(row, store, document, now: now)
+                pageBlock(row, store, document, now: now, proxy: proxy)
             }
         }
         .projectPageListStyle()
@@ -687,22 +690,7 @@ struct ProjectDetailView: View {
         ScrollView {
             VStack(alignment: .leading, spacing: 14) {
                 ForEach(ProjectPageListLogic.rows) { row in
-                    switch row {
-                    case .overview:
-                        // The web's command centre: changing work state beside the way to act on it.
-                        HStack(alignment: .top, spacing: 14) {
-                            overviewSection(store, document)
-                                .frame(maxWidth: .infinity)
-                            if store.coordinator != nil {
-                                coordinatorSection(store, document, now: now)
-                                    .frame(width: 352)
-                            }
-                        }
-                    case .coordinator:
-                        EmptyView()
-                    default:
-                        pageBlock(row, store, document, now: now)
-                    }
+                    pageBlock(row, store, document, now: now, proxy: proxy)
                 }
             }
             // `.buttonStyle` here, not on the scroll view, so the page's sheets keep the system's buttons.
@@ -753,10 +741,10 @@ struct ProjectDetailView: View {
     }
 
     #if os(macOS)
-    /// The web's page head (`.project-detail-identity`): `← Back`, the title at 33, then the status, the task count
-    /// and the page's presses on one row, Delete project at its far end, and where the work lands.
+    /// The web's page head (`.project-detail-identity`): `← Back`, the title at 33, then one row — the status, who
+    /// recorded it done, and at its far end Share, Copy link and the ⋯ menu that holds the project's own actions.
     @ViewBuilder
-    private func macHeader(_ store: ProjectDetailModel, _ document: ProjectDocument, now: Date) -> some View {
+    private func macHeader(_ store: ProjectDetailModel, _ document: ProjectDocument) -> some View {
         let extraLeading = MacChromeLayout.centeredRowExtraLeading(
             collapsed: macSidebarCollapsed,
             fullScreen: macWindowFullScreen,
@@ -772,71 +760,50 @@ struct ProjectDetailView: View {
                     .foregroundStyle(OrbitTokens.Palette.brand)
                     .contentShape(Rectangle())
             }
+            // The 44pt band centred on the 17pt Back row, 5 under the web's page top so the whole button sits under
+            // the title bar's band (owner ruling E, 2026-12-03); 14 under it puts the title on the web's line (the
+            // web's grows from 33 to 34px between 1100 and 1600, so it is within 1pt at both).
             .frame(height: MacChromeLayout.panelHeaderHeight, alignment: .leading)
+            .padding(.vertical, -MacChromeLayout.bandOverhang(onRow: 17))
             .padding(.leading, extraLeading)
+            .padding(.top, MacChromeLayout.webPageTop + 5)
+            .padding(.bottom, 14)
             Text(document.title)
                 .font(.orbitProjectTitle)
                 .foregroundStyle(OrbitTokens.Palette.text1)
                 .fixedSize(horizontal: false, vertical: true)
                 .textSelection(.enabled)
-                .padding(.bottom, 8)
+                .padding(.bottom, 6)
             ViewThatFits(in: .horizontal) {
                 HStack(spacing: 9) {
                     macFacts(store, document)
-                    macPresses(store, document)
                     Spacer(minLength: 9)
-                    macDelete(document)
+                    macPresses(store, document)
                 }
-                VStack(alignment: .trailing, spacing: 6) {
+                // Wrapped, the presses keep to the row's far end, as the web's wrapped meta line does.
+                VStack(alignment: .leading, spacing: 9) {
                     HStack(spacing: 9) {
                         macFacts(store, document)
-                        macPresses(store, document)
-                        Spacer(minLength: 0)
                     }
-                    macDelete(document)
+                    HStack(spacing: 9) {
+                        Spacer(minLength: 0)
+                        macPresses(store, document)
+                    }
                 }
-            }
-            if hasHeaderLines(store, document) {
-                VStack(alignment: .leading, spacing: 4) {
-                    headerLines(store, document, now: now)
-                }
-                .padding(.horizontal, 12)
-                .padding(.vertical, 9)
-                .frame(maxWidth: .infinity, alignment: .leading)
-                .background(OrbitTokens.Palette.bgHover, in: RoundedRectangle(cornerRadius: OrbitTokens.Radius.field, style: .continuous))
-                .overlay(RoundedRectangle(cornerRadius: OrbitTokens.Radius.field, style: .continuous)
-                    .strokeBorder(OrbitTokens.Palette.borderSubtle, lineWidth: 1))
-                .padding(.top, 10)
             }
         }
-    }
-
-    private func hasHeaderLines(_ store: ProjectDetailModel, _ document: ProjectDocument) -> Bool {
-        document.status == .done || store.integration != nil
     }
 
     @ViewBuilder
     private func macFacts(_ store: ProjectDetailModel, _ document: ProjectDocument) -> some View {
         statusBadges(store, document)
-        Text("\(document.taskCount) task\(document.taskCount == 1 ? "" : "s")")
-            .font(.orbitSubtext)
-            .foregroundStyle(OrbitTokens.Palette.text2)
-            .fixedSize()
+        doneProvenance(document)
     }
 
+    /// Share, Copy link and the ⋯ menu (web's `ProjectShareControls`): the project's own actions are the
+    /// menu's, under its share items, so the row has one menu and no status presses of its own.
     @ViewBuilder
     private func macPresses(_ store: ProjectDetailModel, _ document: ProjectDocument) -> some View {
-        if document.status == .open {
-            Button("Record as done") {
-                if document.derivedDone?.counts != nil { pageSheet = .done } else { confirmingStatus = .done }
-            }
-            .buttonStyle(MacWebButtonStyle(kind: .text))
-            Button("Record as cancelled") { confirmingStatus = .cancelled }
-                .buttonStyle(MacWebButtonStyle(kind: .text))
-        } else {
-            Button("Reopen project") { confirmingStatus = .open }
-                .buttonStyle(MacWebButtonStyle(kind: .text))
-        }
         Button { sharing = true } label: { Label("Share", systemImage: "globe") }
             .buttonStyle(MacWebButtonStyle(small: true))
         if let url = model.projectWebURL(document.id) {
@@ -853,13 +820,6 @@ struct ProjectDetailView: View {
             .buttonStyle(.plain)
             .menuIndicator(.hidden)
             .fixedSize()
-    }
-
-    private func macDelete(_ document: ProjectDocument) -> some View {
-        Button { confirmingDelete = true } label: { Label("Delete project", systemImage: "trash") }
-            .buttonStyle(MacWebButtonStyle(kind: .danger))
-            .disabled(document.taskCount > 0)
-            .help(document.taskCount > 0 ? "Only a project with no tasks can be deleted." : "Delete project")
     }
 
     /// The web's never-opened coordinator card: what the conversation is for, and where it would open.
@@ -952,8 +912,14 @@ struct ProjectDetailView: View {
                 HStack(alignment: .firstTextBaseline, spacing: 11) {
                     Image(systemName: "folder")
                         .frame(width: 20)
-                    Text(CoordinatorChangeCopy.button)
-                        .lineLimit(1)
+                    VStack(alignment: .leading, spacing: 3) {
+                        Text(CoordinatorChangeCopy.button)
+                            .lineLimit(1)
+                        Text(CoordinatorChangeCopy.foot)
+                            .font(.orbitLabel)
+                            .foregroundStyle(.secondary)
+                            .fixedSize(horizontal: false, vertical: true)
+                    }
                     Spacer(minLength: 0)
                 }
                 .foregroundStyle(Color.primary)
@@ -967,7 +933,9 @@ struct ProjectDetailView: View {
 
             Button {
                 showingCoordinatorMenu = false
-                if finished {
+                if store.coordinator?.coordination.workspaceId != nil {
+                    startNewCoordinator(store, finished: finished)
+                } else if finished {
                     replaceCoordinator(store)
                 } else {
                     DispatchQueue.main.asyncAfter(deadline: .now() + 0.3) {
@@ -1017,7 +985,9 @@ struct ProjectDetailView: View {
         }
     }
 
-    private func header(_ store: ProjectDetailModel, _ document: ProjectDocument, now: Date) -> some View {
+    /// The title, its status and who recorded it done (web's `project-detail-meta`); the project's own actions are
+    /// the bar's ⋯ menu's.
+    private func header(_ store: ProjectDetailModel, _ document: ProjectDocument) -> some View {
         VStack(alignment: .leading, spacing: 8) {
             Text(document.title)
                 .font(.title2.weight(.bold))
@@ -1025,11 +995,8 @@ struct ProjectDetailView: View {
                 .textSelection(.enabled)
             HStack(spacing: 8) {
                 statusBadges(store, document)
-                Text("\(document.taskCount) task\(document.taskCount == 1 ? "" : "s")")
-                    .font(.orbitLabel)
-                    .foregroundStyle(.secondary)
             }
-            headerLines(store, document, now: now)
+            doneProvenance(document)
         }
         .listRowInsets(EdgeInsets(top: 4, leading: 4, bottom: 4, trailing: 4))
     }
@@ -1058,40 +1025,129 @@ struct ProjectDetailView: View {
         }
     }
 
-    /// Who recorded it done, and where its tasks land.
+    /// Who recorded it done — the owner, with the gaps they accepted, or Orbit — beside the status.
     @ViewBuilder
-    private func headerLines(_ store: ProjectDetailModel, _ document: ProjectDocument, now: Date) -> some View {
-        // Who recorded it done — the owner, with the gaps they accepted, or Orbit.
+    private func doneProvenance(_ document: ProjectDocument) -> some View {
         if document.status == .done {
             Text(ProjectDone.provenance(doneBy: document.doneBy,
                                         acceptedGaps: document.acceptedGaps.count))
+                #if os(macOS)
+                .font(.orbitSubtext)
+                .foregroundStyle(OrbitTokens.Palette.text2)
+                #else
                 .font(.orbitLabel)
                 .foregroundStyle(.secondary)
+                #endif
+                .fixedSize(horizontal: false, vertical: true)
         }
-        if let view = store.integration, let facts = ProjectPage.integrationFacts(view, now: now) {
-            Label {
-                Text(facts.joined(separator: " · "))
-            } icon: {
-                Image(systemName: view.line == .projectBranch ? "arrow.triangle.branch" : "arrow.down.to.line")
+    }
+
+    /// Where this project's finished work goes (web's `ProjectIntegrationLine`), under the Details links and over
+    /// the How it runs block that decides it: the line's facts, or — on a project nobody has started — that the
+    /// start decides it. A started project with no line draws nothing here.
+    @ViewBuilder
+    private func integrationLineSection(_ store: ProjectDetailModel, _ document: ProjectDocument,
+                                        now: Date) -> some View {
+        if let line = integrationLine(store, document, now: now) {
+            #if os(iOS)
+            Section {
+                integrationLineLabel(line)
             }
-            .font(.orbitLabel)
-            .foregroundStyle(.secondary)
-            .fixedSize(horizontal: false, vertical: true)
-        } else if let view = store.integration, view.line == nil, document.started == false {
-            // A project nobody has started: the start decides where its tasks land — and, once
-            // its coordinator has asked, which line the coordinator suggests.
-            let suggestion = store.openItems?.startRequest?.startRequest?.settings
-            Label {
-                Text(RunSettings.undecidedLine(
-                    suggested: suggestion?.line,
-                    main: StartProject.mainBranch(suggested: suggestion?.upstreamRef, standing: view)))
-            } icon: {
-                Image(systemName: "arrow.triangle.branch")
-            }
-            .font(.orbitLabel)
-            .foregroundStyle(.secondary)
-            .fixedSize(horizontal: false, vertical: true)
+            #else
+            integrationLineLabel(line)
+                // The web's `.project-integration` box: 35pt tall for one line.
+                .padding(.horizontal, 12)
+                .padding(.top, 10)
+                .padding(.bottom, 11)
+                .frame(maxWidth: .infinity, alignment: .leading)
+                .background(OrbitTokens.Palette.bgHover, in: RoundedRectangle(cornerRadius: OrbitTokens.Radius.field, style: .continuous))
+                .overlay(RoundedRectangle(cornerRadius: OrbitTokens.Radius.field, style: .continuous)
+                    .strokeBorder(OrbitTokens.Palette.borderSubtle, lineWidth: 1))
+            #endif
         }
+    }
+
+    /// The integration line's words and whether they are about a project branch; nil when there is no line to name.
+    private func integrationLine(_ store: ProjectDetailModel, _ document: ProjectDocument,
+                                 now: Date) -> (text: String, branch: Bool)? {
+        guard let view = store.integration else { return nil }
+        if let facts = ProjectPage.integrationFacts(view, now: now) {
+            return (facts.joined(separator: " · "), view.line == .projectBranch)
+        }
+        guard view.line == nil, document.started == false else { return nil }
+        // A project nobody has started: the start decides where its tasks land — and, once its
+        // coordinator has asked, which line the coordinator suggests.
+        let suggestion = store.openItems?.startRequest?.startRequest?.settings
+        let text = RunSettings.undecidedLine(
+            suggested: suggestion?.line,
+            main: StartProject.mainBranch(suggested: suggestion?.upstreamRef, standing: view))
+        return (text, true)
+    }
+
+    private func integrationLineLabel(_ line: (text: String, branch: Bool)) -> some View {
+        Label {
+            Text(line.text)
+        } icon: {
+            Image(systemName: line.branch ? "arrow.triangle.branch" : "arrow.down.to.line")
+        }
+        .font(.orbitLabel)
+        .foregroundStyle(.secondary)
+        .fixedSize(horizontal: false, vertical: true)
+    }
+
+    // MARK: details
+
+    /// Everything below is detail the owner opens when they need it (web's `project-details-nav`): each block stays
+    /// drawn where links into it land, and these jump to them.
+    @ViewBuilder
+    private func detailsSection(_ store: ProjectDetailModel, _ document: ProjectDocument,
+                                proxy: ScrollViewProxy) -> some View {
+        let links = ProjectPage.detailsLinks(started: document.started)
+        #if os(iOS)
+        Section {
+            ForEach(links) { link in
+                Button(link.label) { jump(to: link, store: store, proxy: proxy) }
+            }
+        } header: {
+            sectionHeader(ProjectPage.detailsTitle, detail: nil)
+        }
+        #else
+        VStack(alignment: .leading, spacing: 0) {
+            Rectangle().fill(OrbitTokens.Palette.borderSubtle).frame(height: 1)
+            HStack(spacing: 6) {
+                Text(ProjectPage.detailsTitle)
+                    .fontWeight(.semibold)
+                    .foregroundStyle(OrbitTokens.Palette.text2)
+                    .padding(.trailing, 6)
+                ForEach(links) { link in
+                    Button { jump(to: link, store: store, proxy: proxy) } label: {
+                        Text(link.label)
+                            .foregroundStyle(OrbitTokens.Palette.text2)
+                            .padding(.horizontal, 10)
+                            .padding(.vertical, 3)
+                            .background(OrbitTokens.Palette.bgRaised, in: RoundedRectangle(cornerRadius: 7, style: .continuous))
+                            .overlay(RoundedRectangle(cornerRadius: 7, style: .continuous)
+                                .strokeBorder(OrbitTokens.Palette.borderSubtle, lineWidth: 1))
+                            .contentShape(Rectangle())
+                    }
+                }
+            }
+            .font(.orbitSubtext)
+            .padding(.top, 12)
+        }
+        // The web's 22 over the rule, less the column's 14 between blocks.
+        .padding(.top, 8)
+        #endif
+    }
+
+    private func jump(to link: ProjectPage.DetailsLink, store: ProjectDetailModel, proxy: ScrollViewProxy) {
+        let anchor: String
+        switch link {
+        case .tasks: anchor = Self.tasksAnchor(ProjectPage.taskGroups(store.tasks))
+        case .howItRuns: anchor = Self.howItRunsAnchor
+        case .instructions: anchor = Self.instructionsAnchor
+        }
+        withAnimation { proxy.scrollTo(anchor, anchor: .top) }
     }
 
     // MARK: open items
@@ -1120,20 +1176,44 @@ struct ProjectDetailView: View {
         .accessibilityValue(summary?.subtitle ?? (store.openItemsUnread ? "Couldn't load open items" : "Loading"))
     }
 
-    /// Open items on the page itself, at all times (D3 A), where web's mobile page draws them: after
-    /// the title area, before Work overview — the header's "N need you · oldest first", then the Needs
-    /// you rows (the owner's own Record as done… · not asked yet among them). The toolbar's Open items stays, a way here from anywhere.
+    /// Open items on the page itself (web's `ProjectOpenItems` with `sayWhenEmpty`), under the coordinator row: the
+    /// header's "N need you · oldest first", then the Needs you rows — the coordinator's requests to start and to
+    /// record the project done among them. A read that found nothing says "Nothing needs you."; a read that failed
+    /// says it couldn't check, with Retry, and never that nothing does. The toolbar's Open items stays, a way here
+    /// from anywhere.
     @ViewBuilder
     private func openItemsPageSection(_ store: ProjectDetailModel, _ document: ProjectDocument,
                                       now: Date) -> some View {
-        if let section = ProjectPage.openItemsSection(status: document.status, started: document.started,
-                                                      derivedDone: document.derivedDone, items: store.openItems) {
+        switch ProjectPage.openItemsBlock(status: document.status, started: document.started,
+                                          derivedDone: document.derivedDone, items: store.openItems,
+                                          readFailed: store.openItemsReadFailed) {
+        case .items(let section)?:
             pageSection {
                 if section.drawsNeedsYou {
+                    #if os(macOS)
+                    // The web's rows (`.project-open-item-row`): the group's 10 over the first, a rule between rows
+                    // with 10 over and under it, and the card's 12 under the last, measured by ink.
+                    groupLabel(ProjectPage.needsYouGroup).padding(.top, 5)
+                    VStack(alignment: .leading, spacing: 0) {
+                        if let start = section.start { startItem(start, store: store, now: now) }
+                        if let done = section.done {
+                            if section.start != nil { openItemRule }
+                            doneItem(done, store: store, now: now)
+                        }
+                        ForEach(section.needsYou) { row in
+                            if section.start != nil || section.done != nil || row.id != section.needsYou.first?.id {
+                                openItemRule
+                            }
+                            openItem(row, store: store, now: now)
+                        }
+                    }
+                    .padding(.bottom, 7)
+                    #else
                     groupLabel(ProjectPage.needsYouGroup)
                     if let start = section.start { startItem(start, store: store, now: now) }
                     if let done = section.done { doneItem(done, store: store, now: now) }
                     ForEach(section.needsYou) { row in openItem(row, store: store, now: now) }
+                    #endif
                 }
                 beingFixedGroup(section.beingFixed, store: store, now: now)
             } header: {
@@ -1147,8 +1227,57 @@ struct ProjectDetailView: View {
                 .textCase(nil)
             }
             .id(ProjectPage.openItemsHeading)
+        case .nothingNeedsYou?:
+            openItemsLine {
+                Image(systemName: "checkmark")
+                    #if os(macOS)
+                    .foregroundStyle(OrbitTokens.Palette.successSolid)
+                    #else
+                    .foregroundStyle(Color.green)
+                    #endif
+                Text(ProjectPage.nothingNeedsYou)
+            }
+        case .unreadable?:
+            openItemsLine {
+                Text(ProjectPage.openItemsUnreadable)
+                    #if os(macOS)
+                    .foregroundStyle(OrbitTokens.Palette.error)
+                    #else
+                    .foregroundStyle(Color.red)
+                    #endif
+                Button(ProjectPage.openItemsRetry) { Task { await store.load(refreshGraph: false) } }
+                    .buttonStyle(.borderless)
+                    .disabled(store.loadState.loading)
+            }
+        case nil:
+            EmptyView()
         }
     }
+
+    /// The block's one line when there is no card to draw (web's `project-open-items-calm`).
+    @ViewBuilder
+    private func openItemsLine<Content: View>(@ViewBuilder _ content: () -> Content) -> some View {
+        #if os(iOS)
+        Section {
+            HStack(spacing: 8) { content() }
+                .font(.orbitSubtext)
+                .foregroundStyle(.secondary)
+        }
+        #else
+        HStack(spacing: 8) { content() }
+            .font(.orbitSubtext)
+            .foregroundStyle(OrbitTokens.Palette.text2)
+            .padding(.horizontal, 2)
+        #endif
+    }
+
+    #if os(macOS)
+    /// The 1pt rule between two open items, as the web's row border, with the room around it the web's rows have.
+    private var openItemRule: some View {
+        Rectangle().fill(OrbitTokens.Palette.borderSubtle).frame(height: 1)
+            .padding(.top, 14).padding(.bottom, 11)
+    }
+    #endif
 
     private func openItemsSheet(_ store: ProjectDetailModel) -> some View {
         TimelineView(.periodic(from: .now, by: 30)) { context in
@@ -1181,10 +1310,10 @@ struct ProjectDetailView: View {
                         ForEach(ProjectOpenItemsListLogic.rows(
                             summaryCount: summary.count,
                             hasStartRow: StartProject.pageRow(status: document.status, started: document.started,
-                                                              openItems: store.openItems) != nil,
+                                                              openItems: store.openItems)?.request != nil,
                             hasDoneRow: ProjectDone.pageRow(status: document.status,
                                                             derivedDone: document.derivedDone,
-                                                            openItems: store.openItems) != nil)) { row in
+                                                            openItems: store.openItems)?.request != nil)) { row in
                             switch row {
                             case .openItems:
                                 openItemsSection(store, document, now: context.date)
@@ -1224,9 +1353,9 @@ struct ProjectDetailView: View {
     private func openItemsSection(_ store: ProjectDetailModel, _ document: ProjectDocument,
                                   now: Date) -> some View {
         let start = StartProject.pageRow(status: document.status, started: document.started,
-                                         openItems: store.openItems)
+                                         openItems: store.openItems)?.request
         let done = ProjectDone.pageRow(status: document.status, derivedDone: document.derivedDone,
-                                       openItems: store.openItems)
+                                       openItems: store.openItems)?.request
         let needsYou = store.openItems.map(ProjectPage.needsYouRows) ?? []
         if !needsYou.isEmpty || start != nil || done != nil {
             Section {
@@ -1263,79 +1392,46 @@ struct ProjectDetailView: View {
         }
     }
 
-    /// The start's row. The coordinator's request says "Start this project?" over what it suggests,
-    /// and Review goes to the one place it is answered — the card in the coordinator conversation,
-    /// by Answer's own door — rather than drawing a second copy here. With no request, the owner's
-    /// own Start…, quiet, opens that same card over this page, set by the default rule.
-    @ViewBuilder
-    private func startItem(_ start: StartProject.PageRow, store: ProjectDetailModel,
-                           now: Date) -> some View {
-        switch start {
-        case .asked(let row):
-            VStack(alignment: .leading, spacing: 12) {
-                HStack(spacing: 8) {
-                    Circle().fill(Color.orange).frame(width: 8, height: 8)
-                    Text(StartProject.title).font(.orbitSubtext.weight(.semibold))
-                }
-                VStack(alignment: .leading, spacing: 4) {
-                    // Directly into the main branch the start card opens with.
-                    Text(row.startRequest.map {
-                        StartProject.requestSummary($0.settings, main: StartProject.mainBranch(
-                            suggested: $0.settings.upstreamRef, standing: store.integration))
-                    } ?? row.detailLine)
-                        .font(.orbitLabel).foregroundStyle(.secondary)
-                    Text("\(ProjectPage.who(row)) · \(ProjectPage.waitingLabel(row, now: now))")
-                        .font(.orbitMeta)
-                        .foregroundStyle(.secondary)
-                }
-                .fixedSize(horizontal: false, vertical: true)
-                Button { reviewStart(store) } label: {
-                    Text(ProjectPage.actionLabel(.review) ?? "").frame(maxWidth: .infinity)
-                }
-                .font(.orbitLabel.weight(.semibold))
-                .buttonStyle(.borderedProminent)
-                .tint(Color.accentColor)
-                .buttonBorderShape(.capsule)
-                .controlSize(.large)
-                .disabled(store.busy)
+    /// The coordinator's request to start: "Start this project?" over what it suggests, and Review goes to the one
+    /// place it is answered — the card in the coordinator conversation, by Answer's own door — rather than drawing a
+    /// second copy here. The owner's own Start project… is the header's ⋯ menu's.
+    private func startItem(_ row: ProjectOpenItemRow, store: ProjectDetailModel, now: Date) -> some View {
+        VStack(alignment: .leading, spacing: 12) {
+            HStack(spacing: 8) {
+                Circle().fill(Color.orange).frame(width: 8, height: 8)
+                Text(StartProject.title).font(.orbitSubtext.weight(.semibold))
             }
-            .padding(.vertical, 2)
-            .contentShape(Rectangle())
-            .onTapGesture { reviewStart(store) }
-        case .own:
-            Button { pageSheet = .start } label: {
-                HStack(alignment: .center, spacing: 10) {
-                    Circle().fill(Color.secondary.opacity(0.45)).frame(width: 8, height: 8)
-                    VStack(alignment: .leading, spacing: 2) {
-                        Text(StartProject.rowOwn)
-                            .font(.orbitSubtext.weight(.semibold))
-                            .foregroundStyle(Color.accentColor)
-                        Text(StartProject.rowNotAsked).font(.orbitLabel).foregroundStyle(.secondary)
-                    }
-                    Spacer(minLength: 6)
-                    Image(systemName: "chevron.forward")
-                        .font(.orbitMeta.weight(.semibold))
-                        .foregroundStyle(.tertiary)
-                }
-                .padding(.vertical, 2)
-                .contentShape(Rectangle())
+            VStack(alignment: .leading, spacing: 4) {
+                // Directly into the main branch the start card opens with.
+                Text(row.startRequest.map {
+                    StartProject.requestSummary($0.settings, main: StartProject.mainBranch(
+                        suggested: $0.settings.upstreamRef, standing: store.integration))
+                } ?? row.detailLine)
+                    .font(.orbitLabel).foregroundStyle(.secondary)
+                Text("\(ProjectPage.who(row)) · \(ProjectPage.waitingLabel(row, now: now))")
+                    .font(.orbitMeta)
+                    .foregroundStyle(.secondary)
             }
-            .buttonStyle(.plain)
+            .fixedSize(horizontal: false, vertical: true)
+            Button { reviewStart(store) } label: {
+                Text(ProjectPage.actionLabel(.review) ?? "").frame(maxWidth: .infinity)
+            }
+            .font(.orbitLabel.weight(.semibold))
+            .buttonStyle(.borderedProminent)
+            .tint(Color.accentColor)
+            .buttonBorderShape(.capsule)
+            .controlSize(.large)
             .disabled(store.busy)
         }
+        .padding(.vertical, 2)
+        .contentShape(Rectangle())
+        .onTapGesture { reviewStart(store) }
     }
 
-    /// The closing row: the coordinator's request to record the project done — Ready to close, with
-    /// Review — or, nobody having asked, the owner's own Record as done…. Both open the same card
-    /// over the page (web's `ProjectDoneDialog`).
-    @ViewBuilder
-    private func doneItem(_ done: ProjectDone.PageRow, store: ProjectDetailModel, now: Date) -> some View {
-        switch done {
-        case .asked(let row):
-            ProjectDoneRequestRow(row: row, now: now, busy: store.busy) { pageSheet = .done }
-        case .own:
-            ProjectOwnDoneRow(busy: store.busy) { pageSheet = .done }
-        }
+    /// The coordinator's request to record the project done — Ready to close, with Review, which opens the card
+    /// over the page (web's `ProjectDoneDialog`). The owner's own Record as done… is the header's ⋯ menu's.
+    private func doneItem(_ row: ProjectOpenItemRow, store: ProjectDetailModel, now: Date) -> some View {
+        ProjectDoneRequestRow(row: row, now: now, busy: store.busy) { pageSheet = .done }
     }
 
     /// Review on the coordinator's request to start: into its conversation, onto the start card —
@@ -1358,7 +1454,38 @@ struct ProjectDetailView: View {
             .foregroundStyle(.secondary)
     }
 
+    @ViewBuilder
     private func openItem(_ row: ProjectOpenItemRow, store: ProjectDetailModel, now: Date) -> some View {
+        #if os(iOS)
+        // Work that reached the branch without the owner's confirmation is decided here, on the same
+        // card the conversation draws, rather than only by going there.
+        if ExceptionCards.landedCardHere(row) {
+            landedItem(row, store: store)
+        } else {
+            openItemRow(row, store: store, now: now)
+        }
+        #else
+        openItemRow(row, store: store, now: now)
+        #endif
+    }
+
+    #if os(iOS)
+    private func landedItem(_ row: ProjectOpenItemRow, store: ProjectDetailModel) -> some View {
+        LandedItemCard(row: row,
+                       sessionLink: ExceptionCards.landedSessionLink(row),
+                       canAccept: ExceptionCards.landedAcceptable(row),
+                       sending: store.busy,
+                       accept: {
+                           PlatformHaptics.tap()
+                           Task { notice = await store.acceptOpenItem(row) }
+                       },
+                       chat: { openCoordinator(store, focus: row) })
+            .listRowInsets(EdgeInsets(top: 6, leading: 0, bottom: 6, trailing: 0))
+            .listRowBackground(Color.clear)
+    }
+    #endif
+
+    private func openItemRow(_ row: ProjectOpenItemRow, store: ProjectDetailModel, now: Date) -> some View {
         let owner = row.assignee != .coordinator
         // In the owner's language while a usable translation exists; the card it opens offers Show original.
         let language = OwnerCardTranslations.ownerLanguage(model.user)
@@ -1469,6 +1596,21 @@ struct ProjectDetailView: View {
         }
     }
 
+    /// Start a new coordinator (board coordinator-replace-model ⑦): the New Session draft in the workspace the
+    /// project is coordinated from, where the owner picks what the next one runs on and its first instruction, and
+    /// whose Send replaces it. A project bound to no workspace keeps the replace here, asked first when open.
+    private func startNewCoordinator(_ store: ProjectDetailModel, finished: Bool) {
+        if let workspaceID = store.coordinator?.coordination.workspaceId {
+            model.startNewCoordinatorDraft(projectID: projectID,
+                                           title: store.document?.title ?? model.projects?.project(projectID)?.title ?? "",
+                                           workspaceID: workspaceID)
+        } else if finished {
+            replaceCoordinator(store)
+        } else {
+            confirmingReplace = true
+        }
+    }
+
     /// Start the next coordinator and go to it, empty — where the project is coordinated now, or in
     /// the workspace Change workspace picked.
     private func replaceCoordinator(_ store: ProjectDetailModel, inWorkspace workspaceID: String? = nil) {
@@ -1516,6 +1658,9 @@ struct ProjectDetailView: View {
 
     // MARK: work overview
 
+    /// Where the work stands, as one line (web's `ProjectPanoramaCard`): the task count, then every lane that holds
+    /// something — ready work waiting on the start or a pause says so — over the meter, with the manual-start and
+    /// wrap-up banners under it.
     @ViewBuilder
     private func overviewSection(_ store: ProjectDetailModel, _ document: ProjectDocument) -> some View {
         if let panorama = store.panorama {
@@ -1531,97 +1676,89 @@ struct ProjectDetailView: View {
                                                   paused: document.pausedAt != nil,
                                                   manualReadyCount: manual?.count ?? 0,
                                                   main: RunSettings.mainBranchName(store.integration?.upstreamRef))
-            pageSection {
-                #if os(iOS)
-                LazyVGrid(columns: Array(repeating: GridItem(.flexible(), spacing: 12, alignment: .topLeading),
-                                         count: compact ? 2 : 3),
-                          alignment: .leading, spacing: 16) {
-                    ForEach(cells) { cell in
-                        overviewCell(cell)
-                    }
-                }
-                .padding(.vertical, 6)
-                #else
-                // The web's bordered tiles: four across on the wide card, two on the default window's.
-                LazyVGrid(columns: [GridItem(.adaptive(minimum: 140), spacing: 0, alignment: .topLeading)],
-                          alignment: .leading, spacing: 0) {
-                    ForEach(cells) { cell in
-                        overviewCell(cell)
-                            .padding(14)
-                            .frame(maxWidth: .infinity, minHeight: 118, alignment: .topLeading)
-                            .border(OrbitTokens.Palette.borderSubtle, width: 0.5)
-                    }
-                }
-                .border(OrbitTokens.Palette.borderSubtle, width: 0.5)
-                #endif
-                ProjectMeter(segments: cells.map { (value: $0.value, color: overviewColor($0)) },
-                             height: 8)
-                    .padding(.vertical, 4)
-                if let manual {
-                    HStack(alignment: .top, spacing: 10) {
-                        Image(systemName: "play.circle").foregroundStyle(.secondary).padding(.top, 3)
-                        VStack(alignment: .leading, spacing: 8) {
-                            Text(ProjectPage.manualReadyTitle).font(.orbitSubtext.weight(.semibold))
-                            Text(ProjectPage.manualReadySentence(manual.count))
-                                .font(.orbitLabel).foregroundStyle(.secondary)
-                            Button { openTask(manual.taskId) } label: {
-                                HStack {
-                                    Text(manual.title).font(.orbitMeta).lineLimit(2)
-                                    Spacer(minLength: 8)
-                                    Image(systemName: "chevron.forward").font(.orbitMeta)
-                                }
-                                .foregroundStyle(.secondary)
-                            }
-                            .buttonStyle(.plain)
-                            Button(ProjectPage.manualReadyPress) { openTask(manual.taskId) }
-                                .font(.orbitLabel.weight(.semibold))
-                                .buttonStyle(.bordered)
-                                .buttonBorderShape(.capsule)
-                                .controlSize(.small)
-                        }
-                    }
-                    .padding(.vertical, 4)
-                    .listRowBackground(Color.secondary.opacity(0.04))
-                }
-                if ProjectPage.wrappingUp(status: document.status, buckets, inFlight: store.integration?.inFlight) {
-                    banner(glyph: .check, title: ProjectPage.wrapUpTitle,
-                           text: ProjectPage.wrapUpSentence(settled: buckets.done + buckets.cancelled)) {
-                        EmptyView()
-                    }
-                    .listRowBackground(Color.accentColor.opacity(0.08))
-                }
-            } header: {
-                sectionHeader("Work overview", detail: ProjectPage.overviewSubtitle(panorama.shape))
+            let line = ProjectPage.statusLine(cells, taskCount: panorama.shape.taskCount,
+                                              started: document.started, paused: document.pausedAt != nil)
+            #if os(iOS)
+            Section {
+                overviewBody(store, document, line: line, cells: cells, buckets: buckets, manual: manual)
             }
+            #else
+            // The web's card is padded 12 by 14, lighter than the page's other cards.
+            MacCard(padding: 13) {
+                overviewBody(store, document, line: line, cells: cells, buckets: buckets, manual: manual)
+            }
+            #endif
+        }
+    }
+
+    @ViewBuilder
+    private func overviewBody(_ store: ProjectDetailModel, _ document: ProjectDocument, line: ProjectPage.StatusLine,
+                              cells: [ProjectPage.OverviewCell], buckets: ProjectPanoramaBuckets,
+                              manual: ProjectReadyToRun.ManualReady?) -> some View {
+        VStack(alignment: .leading, spacing: 8) {
+            FlowLayout(spacing: 14, lineSpacing: 4) {
+                Text(line.total)
+                    .fontWeight(.semibold)
+                    #if os(macOS)
+                    .foregroundStyle(OrbitTokens.Palette.text1)
+                    #else
+                    .foregroundStyle(Color.primary)
+                    #endif
+                ForEach(line.counts) { count in
+                    HStack(spacing: 6) {
+                        ProjectGlyphMark(glyph: count.cell.glyph, size: 8, tint: overviewColor(count.cell))
+                        Text(count.text).monospacedDigit()
+                    }
+                }
+            }
+            #if os(macOS)
+            .font(.orbitProse)
+            .foregroundStyle(OrbitTokens.Palette.text2)
+            #else
+            .font(.orbitSubtext)
+            .foregroundStyle(.secondary)
+            #endif
+            ProjectMeter(segments: cells.map { (value: $0.value, color: overviewColor($0)) },
+                         height: 6)
+        }
+        .padding(.vertical, 2)
+        if let manual {
+            HStack(alignment: .top, spacing: 10) {
+                Image(systemName: "play.circle").foregroundStyle(.secondary).padding(.top, 3)
+                VStack(alignment: .leading, spacing: 8) {
+                    Text(ProjectPage.manualReadyTitle).font(.orbitSubtext.weight(.semibold))
+                    Text(ProjectPage.manualReadySentence(manual.count))
+                        .font(.orbitLabel).foregroundStyle(.secondary)
+                    Button { openTask(manual.taskId) } label: {
+                        HStack {
+                            Text(manual.title).font(.orbitMeta).lineLimit(2)
+                            Spacer(minLength: 8)
+                            Image(systemName: "chevron.forward").font(.orbitMeta)
+                        }
+                        .foregroundStyle(.secondary)
+                    }
+                    .buttonStyle(.plain)
+                    Button(ProjectPage.manualReadyPress) { openTask(manual.taskId) }
+                        .font(.orbitLabel.weight(.semibold))
+                        .buttonStyle(.bordered)
+                        .buttonBorderShape(.capsule)
+                        .controlSize(.small)
+                }
+            }
+            .padding(.vertical, 4)
+            .listRowBackground(Color.secondary.opacity(0.04))
+        }
+        if ProjectPage.wrappingUp(status: document.status, buckets, inFlight: store.integration?.inFlight) {
+            banner(glyph: .check, title: ProjectPage.wrapUpTitle,
+                   text: ProjectPage.wrapUpSentence(settled: buckets.done + buckets.cancelled)) {
+                EmptyView()
+            }
+            .listRowBackground(Color.accentColor.opacity(0.08))
         }
     }
 
     private func overviewColor(_ cell: ProjectPage.OverviewCell) -> Color {
         cell.key == "ready" || cell.key == "integrating" ? .secondary : ProjectPalette.color(cell.glyph)
-    }
-
-    /// One task lane; readiness and missing receipts carry no claim about a fault or live activity.
-    private func overviewCell(_ cell: ProjectPage.OverviewCell) -> some View {
-        VStack(alignment: .leading, spacing: 2) {
-            HStack(spacing: 5) {
-                ProjectGlyphMark(glyph: cell.glyph, size: 8, tint: overviewColor(cell))
-                Text(cell.label)
-            }
-            .font(.orbitLabel)
-            .foregroundStyle(Color.primary)
-            Text(cell.value.formatted())
-                #if os(iOS)
-                .font(.title2.weight(.bold))
-                #else
-                .font(.orbitFigure)
-                #endif
-                .monospacedDigit()
-            Text(cell.footnote)
-                .font(.orbitMeta)
-                .foregroundStyle(.secondary)
-                .fixedSize(horizontal: false, vertical: true)
-        }
-        .frame(maxWidth: .infinity, alignment: .leading)
     }
 
     /// A banner under the meter: a shape, what is going on, and — when there is one — the press.
@@ -1641,29 +1778,19 @@ struct ProjectDetailView: View {
 
     // MARK: coordinator
 
+    /// A conversation that exists is one row under the status line (web's `LiveRow`); every other state — never
+    /// opened, in Trash, cannot be opened — keeps the whole card, because each is a fix the owner has to make and the
+    /// card is where its sentence and its button are.
     @ViewBuilder
-    private func coordinatorSection(_ store: ProjectDetailModel, _ document: ProjectDocument,
-                                    now: Date) -> some View {
-        if let status = store.coordinator {
+    private func coordinatorSection(_ store: ProjectDetailModel, now: Date) -> some View {
+        if let status = store.coordinator, ProjectPage.coordinatorRow(status) {
+            coordinatorRow(store, status)
+        } else if let status = store.coordinator {
             let pill = ProjectPage.coordinatorPill(status)
             let coordination = status.coordination
-            let finished = ProjectPage.coordinatorFinished(status)
             pageSection {
                 if let session = coordination.session {
-                    VStack(alignment: .leading, spacing: 2) {
-                        Text(session.title ?? "Coordinator").font(.orbitSubtext.weight(.semibold))
-                        Text([ProjectPage.lastActive(session, readAt: status.readAt),
-                              ProjectPage.coordinatorOrdinal(coordination.coordinatorGeneration)]
-                                .compactMap { $0 }.joined(separator: " · "))
-                            .font(.orbitLabel)
-                            .foregroundStyle(.secondary)
-                        if status.state == .live && finished {
-                            Text(ProjectPage.finishedCoordinatorNote)
-                                .font(.orbitLabel)
-                                .fixedSize(horizontal: false, vertical: true)
-                                .padding(.top, 4)
-                        }
-                    }
+                    Text(session.title ?? "Coordinator").font(.orbitSubtext.weight(.semibold))
                 }
                 #if os(macOS)
                 if status.state == .neverOpened { macNeverOpened(status) }
@@ -1734,100 +1861,7 @@ struct ProjectDetailView: View {
                         }
                     }
                 }
-                if status.state == .live, coordination.session != nil {
-                    let note = ProjectPage.dispatchNote(openTaskCount: document.tasksByStatus.map { $0["OPEN"] ?? 0 },
-                                                        finished: finished)
-                    VStack(alignment: .leading, spacing: 2) {
-                        Text(note.heading).font(.orbitMeta).foregroundStyle(.secondary)
-                        Text(note.text).font(.orbitLabel).fixedSize(horizontal: false, vertical: true)
-                    }
-                    .padding(10)
-                    .frame(maxWidth: .infinity, alignment: .leading)
-                    .background(Color.secondary.opacity(0.1), in: RoundedRectangle(cornerRadius: 10))
-                    // The lead press is the safe one — go to the conversation. Starting the next
-                    // coordinator is a one-way door, so it is held behind the press, where it is
-                    // chosen rather than hit.
-                    Group {
-                        #if os(macOS)
-                        HStack(spacing: 0) {
-                            Button {
-                                openCoordinator(store, focus: nil)
-                            } label: {
-                                Text(ProjectPage.coordinatorPress(finished: finished,
-                                                                  waiting: coordination.session?.pendingApprovals ?? 0))
-                                    .font(.orbitListTitle.weight(.medium))
-                                    .foregroundStyle(Color.white)
-                                    .frame(maxWidth: .infinity, minHeight: 34)
-                                    .contentShape(Rectangle())
-                            }
-                            .buttonStyle(.plain)
-                            Rectangle()
-                                .fill(Color.white.opacity(0.24))
-                                .frame(width: 1, height: 18)
-                            OrbitMenu(align: .trailing, minWidth: 260, wrapLabels: true) {
-                                OrbitMenuAction(CoordinatorChangeCopy.button, systemImage: "folder") {
-                                    pageSheet = .coordinatorChange
-                                }
-                                OrbitMenuAction(
-                                    ProjectPage.startNewCoordinator,
-                                    subtitle: ProjectPage.startNewCoordinatorDetail(finished: finished),
-                                    systemImage: "arrow.triangle.2.circlepath"
-                                ) {
-                                    if finished { replaceCoordinator(store) } else { confirmingReplace = true }
-                                }
-                            } label: { isOpen in
-                                Image(systemName: "chevron.down")
-                                    .font(.orbitChevron)
-                                    .foregroundStyle(Color.white)
-                                    .frame(width: 34, height: 34)
-                                    .background(isOpen ? Color.black.opacity(0.12) : Color.clear)
-                                    .contentShape(Rectangle())
-                            }
-                            .accessibilityLabel("Coordinator options")
-                        }
-                        .background(OrbitTokens.Palette.brand, in: RoundedRectangle(cornerRadius: OrbitTokens.Radius.card, style: .continuous))
-                        .clipShape(RoundedRectangle(cornerRadius: OrbitTokens.Radius.card, style: .continuous))
-                        .opacity((store.busy || changeMoving) ? 0.5 : 1)
-                        .disabled(store.busy || changeMoving)
-                        #else
-                        HStack(spacing: 8) {
-                            Button {
-                                openCoordinator(store, focus: nil)
-                            } label: {
-                                Text(ProjectPage.coordinatorPress(finished: finished,
-                                                                  waiting: coordination.session?.pendingApprovals ?? 0))
-                                    .frame(maxWidth: .infinity)
-                            }
-                            .buttonStyle(.borderedProminent)
-                            .controlSize(.large)
-
-                            Button {
-                                showingCoordinatorMenu = true
-                            } label: {
-                                Image(systemName: "ellipsis")
-                                    .frame(minWidth: 22, minHeight: 22)
-                            }
-                            .buttonStyle(.bordered)
-                            .controlSize(.large)
-                            .popover(isPresented: $showingCoordinatorMenu, arrowEdge: .bottom) {
-                                iosCoordinatorMenuPopover(store, finished: finished)
-                                    .presentationCompactAdaptation(.popover)
-                            }
-                            .accessibilityLabel("Coordinator options")
-                            .accessibilityIdentifier("coordinator-options-menu")
-                        }
-                        .disabled(store.busy || changeMoving)
-                        #endif
-                    }
-                    // On the menu that asks, so the panel opens against it rather than at the top of
-                    // the page.
-                    .orbitConfirmation(ProjectPage.replaceCoordinatorQuestion, isPresented: $confirmingReplace) {
-                        Button(ProjectPage.replaceCoordinatorConfirm, role: .destructive) { replaceCoordinator(store) }
-                        Button(ProjectPage.replaceCoordinatorKeep, role: .cancel) {}
-                    } message: {
-                        Text(ProjectPage.replaceCoordinatorDetail)
-                    }
-                } else if status.openability.canOpen {
+                if status.openability.canOpen {
                     Button { openCoordinator(store, focus: nil) } label: {
                         Text(status.state == .neverOpened ? "Start coordinator" : "Start a new coordinator")
                             .frame(maxWidth: .infinity)
@@ -1861,6 +1895,183 @@ struct ProjectDetailView: View {
                 }
                 .textCase(nil)
             }
+        }
+    }
+
+    /// The coordinator as one row (web's `LiveRow`): "Coordinator", the workspace it runs in, its state, the
+    /// conversation's title, and the split button. On a phone the row wraps where the web's does: the title and the
+    /// button under the rest.
+    @ViewBuilder
+    private func coordinatorRow(_ store: ProjectDetailModel, _ status: ProjectCoordinatorStatus) -> some View {
+        let pill = ProjectPage.coordinatorPill(status)
+        let finished = ProjectPage.coordinatorFinished(status)
+        let waiting = status.coordination.session?.pendingApprovals ?? 0
+        let title = status.coordination.session?.title ?? ""
+        #if os(iOS)
+        Section {
+            VStack(alignment: .leading, spacing: 10) {
+                coordinatorRowFacts(status, pill: pill)
+                HStack(spacing: 10) {
+                    coordinatorRowTitle(title)
+                    coordinatorSplit(store, finished: finished, waiting: waiting)
+                }
+            }
+            .padding(.vertical, 2)
+        }
+        #else
+        ViewThatFits(in: .horizontal) {
+            HStack(spacing: 10) {
+                coordinatorRowFacts(status, pill: pill)
+                coordinatorRowTitle(title)
+                coordinatorSplit(store, finished: finished, waiting: waiting)
+            }
+            VStack(alignment: .leading, spacing: 8) {
+                coordinatorRowFacts(status, pill: pill)
+                HStack(spacing: 10) {
+                    coordinatorRowTitle(title)
+                    coordinatorSplit(store, finished: finished, waiting: waiting)
+                }
+            }
+        }
+        .padding(.vertical, 7)
+        .padding(.leading, 12)
+        .padding(.trailing, 8)
+        .frame(maxWidth: .infinity, alignment: .leading)
+        .background(OrbitTokens.Palette.bgRaised)
+        // While it works or waits on the reader, a slim mark of the pill's colour down its leading edge.
+        .overlay(alignment: .leading) {
+            if pill.tone != .neutral {
+                Rectangle().fill(color(pill.tone)).frame(width: 3)
+            }
+        }
+        .clipShape(RoundedRectangle(cornerRadius: OrbitTokens.Radius.card, style: .continuous))
+        .overlay(RoundedRectangle(cornerRadius: OrbitTokens.Radius.card, style: .continuous)
+            .strokeBorder(OrbitTokens.Palette.borderSubtle, lineWidth: 1))
+        #endif
+    }
+
+    /// "Coordinator", the workspace it runs in, and its state.
+    private func coordinatorRowFacts(_ status: ProjectCoordinatorStatus, pill: ProjectPage.Pill) -> some View {
+        HStack(spacing: 10) {
+            Text(ProjectPage.coordinatorRowLabel)
+                .font(.orbitSubtext)
+                .foregroundStyle(.secondary)
+                .fixedSize()
+            if let workspace = status.coordination.workspaceName {
+                HStack(spacing: 5) {
+                    RoundedRectangle(cornerRadius: 2.5).fill(Color.secondary).frame(width: 9, height: 9)
+                    Text(workspace).fontWeight(.semibold).lineLimit(1).truncationMode(.middle)
+                }
+                .font(.orbitLabel)
+            }
+            Text(pill.label)
+                .font(.orbitLabel.weight(.semibold))
+                .padding(.horizontal, 7)
+                .padding(.vertical, 2)
+                .foregroundStyle(color(pill.tone))
+                .background(color(pill.tone).opacity(0.13), in: Capsule())
+                .fixedSize()
+        }
+    }
+
+    /// The conversation's title, cut short rather than wrapped; it gives way to everything else on the row.
+    private func coordinatorRowTitle(_ title: String) -> some View {
+        Text(title)
+            .font(.orbitSubtext)
+            #if os(macOS)
+            .foregroundStyle(OrbitTokens.Palette.text3)
+            #else
+            .foregroundStyle(.tertiary)
+            #endif
+            .lineLimit(1)
+            .truncationMode(.tail)
+            .frame(minWidth: 0, idealWidth: 120, maxWidth: .infinity, alignment: .leading)
+            .help(title)
+    }
+
+    /// The coordinator's one control (web's `CoordinatorSplit`). The lead press is the safe one — go to the
+    /// conversation, or review what it waits on. Change workspace… and Start a new coordinator sit behind the caret,
+    /// each saying what it does: starting the next coordinator is a one-way door, chosen there rather than hit.
+    private func coordinatorSplit(_ store: ProjectDetailModel, finished: Bool, waiting: Int) -> some View {
+        Group {
+            #if os(macOS)
+            HStack(spacing: 0) {
+                Button {
+                    openCoordinator(store, focus: nil)
+                } label: {
+                    Text(ProjectPage.coordinatorPress(finished: finished, waiting: waiting))
+                        .font(.orbitListTitle.weight(.medium))
+                        .foregroundStyle(Color.white)
+                        .lineLimit(1)
+                        .padding(.horizontal, 14)
+                        .frame(minHeight: 30)
+                        .contentShape(Rectangle())
+                }
+                .buttonStyle(.plain)
+                Rectangle()
+                    .fill(Color.white.opacity(0.24))
+                    .frame(width: 1, height: 18)
+                OrbitMenu(align: .trailing, minWidth: 300, wrapLabels: true) {
+                    OrbitMenuAction(CoordinatorChangeCopy.button, subtitle: CoordinatorChangeCopy.foot,
+                                    systemImage: "folder") {
+                        pageSheet = .coordinatorChange
+                    }
+                    OrbitMenuAction(
+                        ProjectPage.startNewCoordinator,
+                        subtitle: ProjectPage.startNewCoordinatorDetail(finished: finished),
+                        systemImage: "arrow.triangle.2.circlepath"
+                    ) {
+                        startNewCoordinator(store, finished: finished)
+                    }
+                } label: { isOpen in
+                    Image(systemName: "chevron.down")
+                        .font(.orbitChevron)
+                        .foregroundStyle(Color.white)
+                        .frame(width: 30, height: 30)
+                        .background(isOpen ? Color.black.opacity(0.12) : Color.clear)
+                        .contentShape(Rectangle())
+                }
+                .accessibilityLabel("Coordinator options")
+            }
+            .background(OrbitTokens.Palette.brand, in: RoundedRectangle(cornerRadius: OrbitTokens.Radius.field, style: .continuous))
+            .clipShape(RoundedRectangle(cornerRadius: OrbitTokens.Radius.field, style: .continuous))
+            .fixedSize()
+            .opacity((store.busy || changeMoving) ? 0.5 : 1)
+            .disabled(store.busy || changeMoving)
+            #else
+            HStack(spacing: 6) {
+                Button {
+                    openCoordinator(store, focus: nil)
+                } label: {
+                    Text(ProjectPage.coordinatorPress(finished: finished, waiting: waiting))
+                        .lineLimit(1)
+                }
+                .buttonStyle(.borderedProminent)
+
+                Button {
+                    showingCoordinatorMenu = true
+                } label: {
+                    Image(systemName: "ellipsis")
+                        .frame(minWidth: 22, minHeight: 22)
+                }
+                .buttonStyle(.bordered)
+                .popover(isPresented: $showingCoordinatorMenu, arrowEdge: .bottom) {
+                    iosCoordinatorMenuPopover(store, finished: finished)
+                        .presentationCompactAdaptation(.popover)
+                }
+                .accessibilityLabel("Coordinator options")
+                .accessibilityIdentifier("coordinator-options-menu")
+            }
+            .fixedSize()
+            .disabled(store.busy || changeMoving)
+            #endif
+        }
+        // On the menu that asks, so the panel opens against it rather than at the top of the page.
+        .orbitConfirmation(ProjectPage.replaceCoordinatorQuestion, isPresented: $confirmingReplace) {
+            Button(ProjectPage.replaceCoordinatorConfirm, role: .destructive) { replaceCoordinator(store) }
+            Button(ProjectPage.replaceCoordinatorKeep, role: .cancel) {}
+        } message: {
+            Text(ProjectPage.replaceCoordinatorDetail)
         }
     }
 
@@ -1899,10 +2110,13 @@ struct ProjectDetailView: View {
                         onPickTarget: { pageSheet = .mainBranch },
                         onUpdatePolicy: { body in await store.updateLandingPolicy(body) },
                         onNotice: { err in if let err { notice = err } })
+                    .id(Self.howItRunsAnchor)
                 } else if store.landingPolicyUnread && store.integrationUnread {
                     Text(LandingSettingsCopy.policyNotLoaded).font(.orbitLabel).foregroundStyle(.red)
+                        .id(Self.howItRunsAnchor)
                 } else {
                     ProgressView().frame(maxWidth: .infinity)
+                        .id(Self.howItRunsAnchor)
                 }
             } header: {
                 sectionHeader(LandingSettingsCopy.sectionTitle, detail: nil)
@@ -2188,14 +2402,27 @@ struct ProjectDetailView: View {
 
     // MARK: goal
 
-    @ViewBuilder
+    /// The goal the owner handed over leads the page, under the title (web's `ProjectGoalCard` with `folded`): its
+    /// first two lines, the last fading, and Show full goal for the rest — every block below reports on it.
     private func goalSection(_ document: ProjectDocument) -> some View {
-        if let goal = document.goal?.trimmingCharacters(in: .whitespacesAndNewlines), !goal.isEmpty {
-            pageSection {
-                folded(goal, expanded: $goalExpanded, height: 132)
-            } header: {
-                sectionHeader("Goal", detail: nil)
+        let goal = document.goal?.trimmingCharacters(in: .whitespacesAndNewlines) ?? ""
+        return pageSection {
+            if goal.isEmpty {
+                Text(ProjectPage.noGoal).font(.orbitLabel).foregroundStyle(.secondary)
+            } else {
+                ProjectGoalText(source: goal, expanded: $goalExpanded)
             }
+        } header: {
+            HStack(spacing: 9) {
+                Image(systemName: "scope")
+                    #if os(macOS)
+                    .foregroundStyle(OrbitTokens.Palette.brand)
+                    #else
+                    .foregroundStyle(Color.accentColor)
+                    #endif
+                Text(ProjectPage.goalHeading)
+            }
+            .textCase(nil)
         }
     }
 
@@ -2727,8 +2954,10 @@ struct ProjectDetailView: View {
         pageSection {
             if let text = document.instructions?.trimmingCharacters(in: .whitespacesAndNewlines), !text.isEmpty {
                 folded(text, expanded: $instructionsExpanded, height: 180)
+                    .id(Self.instructionsAnchor)
             } else {
                 Text(ProjectPage.noInstructions).font(.orbitLabel).foregroundStyle(.secondary)
+                    .id(Self.instructionsAnchor)
             }
         } header: {
             sectionHeader(ProjectPage.instructionsHeading, detail: nil)
@@ -2830,7 +3059,7 @@ struct ProjectDetailView: View {
     // MARK: crossings
 
     /// Work asked across this project's line, in either direction — the account owner's to answer,
-    /// and nobody else's (web's `ProjectCrossingsCard.tsx`). Last, where the web draws it; drawn once
+    /// and nobody else's (web's `ProjectCrossingsCard.tsx`). After the blockers, where the web draws it; drawn once
     /// the project is an end of a crossing no coordinator conversation answers, or when the read
     /// failed with nothing to show.
     @ViewBuilder
@@ -2888,29 +3117,13 @@ struct ProjectDetailView: View {
 
     // MARK: menu
 
+    /// The header's one menu (web's `ProjectShareControls`): Copy link, Share… and Copy as Markdown, then the
+    /// project's own actions (web's `projectMenuItems`), each listed only while the server would accept it — Delete
+    /// project… only while nothing is filed under the project.
     private func menu(_ store: ProjectDetailModel, _ document: ProjectDocument) -> some View {
         let shareStatus = SharePanel.menuStatus(shareRead)
+        let actions = ProjectPage.menuStatusActions(status: document.status, started: document.started)
         return OrbitMenu(align: .trailing, minWidth: 220) {
-            OrbitMenuSection {
-                if document.status == .open {
-                    // On a server with the owner's done door, the same card the coordinator's request is
-                    // answered on; on an older one, the status door it had (web's `hasDoneGate`).
-                    OrbitMenuAction("Record as done", systemImage: "checkmark.circle") {
-                        if document.derivedDone?.counts != nil {
-                            pageSheet = .done
-                        } else {
-                            confirmingStatus = .done
-                        }
-                    }
-                    OrbitMenuAction("Record as cancelled", systemImage: "xmark.circle") {
-                        confirmingStatus = .cancelled
-                    }
-                } else {
-                    OrbitMenuAction("Reopen project", systemImage: "arrow.uturn.backward.circle") {
-                        confirmingStatus = .open
-                    }
-                }
-            }
             OrbitMenuSection {
                 // Two words for two links (docs/share-links-design.md §8). Copy Link is the signed-in
                 // address, for yourself: copied, not handed to the share sheet. Share… is the public
@@ -2940,9 +3153,35 @@ struct ProjectDetailView: View {
                 }
             }
             OrbitMenuSection {
-                OrbitMenuAction("Delete project", systemImage: "trash", role: .destructive,
-                                disabled: document.taskCount > 0) {
-                    confirmingDelete = true
+                if actions.contains(.start) {
+                    // The owner's own start needs no plan: the start card over the page, set by the default rule.
+                    OrbitMenuAction(ProjectPage.MenuAction.start.label, systemImage: "play.circle") {
+                        pageSheet = .start
+                    }
+                }
+                if actions.contains(.done) {
+                    // On a server with the owner's done door, the same card the coordinator's request is
+                    // answered on; on an older one, the status door it had (web's `hasDoneGate`).
+                    OrbitMenuAction(ProjectPage.MenuAction.done.label, systemImage: "checkmark.circle") {
+                        if document.derivedDone?.counts != nil { pageSheet = .done } else { confirmingStatus = .done }
+                    }
+                }
+                if actions.contains(.cancelled) {
+                    OrbitMenuAction(ProjectPage.MenuAction.cancelled.label, systemImage: "xmark.circle") {
+                        confirmingStatus = .cancelled
+                    }
+                }
+                if actions.contains(.reopen) {
+                    OrbitMenuAction(ProjectPage.MenuAction.reopen.label, systemImage: "arrow.uturn.backward.circle") {
+                        confirmingStatus = .open
+                    }
+                }
+            }
+            if ProjectPage.menuOffersDelete(taskCount: document.taskCount) {
+                OrbitMenuSection {
+                    OrbitMenuAction(ProjectPage.MenuAction.delete.label, systemImage: "trash", role: .destructive) {
+                        confirmingDelete = true
+                    }
                 }
             }
         } label: { isOpen in
@@ -2966,13 +3205,14 @@ struct ProjectDetailView: View {
         } message: {
             Text(confirmMessage(store))
         }
-        .orbitConfirmation("Delete this project?", isPresented: $confirmingDelete) {
-            Button("Delete project", role: .destructive) {
+        // The one press on this page nothing undoes, so the question names the project.
+        .orbitConfirmation(ProjectPage.deleteTitle(document.title), isPresented: $confirmingDelete) {
+            Button(ProjectPage.deleteConfirm, role: .destructive) {
                 Task { notice = await store.delete() }
             }
             Button(SharePanelCopy.cancel, role: .cancel) {}
         } message: {
-            Text("Only a project with no tasks can be deleted.")
+            Text(ProjectPage.deleteMessage)
         }
     }
 
@@ -3026,6 +3266,10 @@ struct ProjectDetailView: View {
         "project-tasks-\(groups.first?.key ?? "none")"
     }
 
+    /// Where the Details links' How it runs and Instructions land (web's `#project-how-it-runs`, `#project-instructions`).
+    static let howItRunsAnchor = "project-how-it-runs"
+    static let instructionsAnchor = "project-instructions"
+
     private func sectionHeader(_ title: String, detail: String?) -> some View {
         HStack(alignment: .firstTextBaseline, spacing: 8) {
             Text(title)
@@ -3038,6 +3282,48 @@ struct ProjectDetailView: View {
             }
         }
         .textCase(nil)
+    }
+}
+
+/// The goal's Markdown held to its first two lines until Show full goal (web's `.project-goal-content.is-folded`):
+/// drawn whole and clipped, so no word is cut short with an ellipsis, and the last line fades.
+private struct ProjectGoalText: View {
+    let source: String
+    @Binding var expanded: Bool
+    /// Two lines of the goal's prose, measured off a two-line probe so the fold follows the reader's text size.
+    @State private var twoLines: CGFloat = 44
+
+    var body: some View {
+        VStack(alignment: .leading, spacing: 4) {
+            MarkdownView(source: source)
+                .font(.orbitProse)
+                .fixedSize(horizontal: false, vertical: true)
+                .frame(maxWidth: .infinity, alignment: .leading)
+                .frame(maxHeight: expanded ? nil : twoLines, alignment: .top)
+                .clipped()
+                .mask {
+                    if expanded {
+                        Rectangle()
+                    } else {
+                        LinearGradient(stops: [.init(color: .black, location: 0.6), .init(color: .clear, location: 1)],
+                                       startPoint: .top, endPoint: .bottom)
+                    }
+                }
+                .background(alignment: .topLeading) {
+                    Text(verbatim: "Goal\nGoal")
+                        .font(.orbitProse)
+                        .lineSpacing(ProseLayout.lineSpacing)
+                        .fixedSize()
+                        .hidden()
+                        .onGeometryChange(for: CGFloat.self) { $0.size.height } action: { twoLines = $0 }
+                }
+            Button(ProjectPage.goalToggle(expanded: expanded)) { expanded.toggle() }
+                .font(.orbitLabel)
+                #if os(macOS)
+                .foregroundStyle(OrbitTokens.Palette.brand)
+                #endif
+                .buttonStyle(.borderless)
+        }
     }
 }
 

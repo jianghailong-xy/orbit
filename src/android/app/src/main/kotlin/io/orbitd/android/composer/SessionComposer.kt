@@ -49,6 +49,7 @@ import androidx.compose.ui.text.TextRange
 import androidx.compose.ui.text.input.ImeAction
 import androidx.compose.ui.text.input.TextFieldValue
 import androidx.compose.ui.text.style.TextAlign
+import androidx.compose.ui.text.style.TextDecoration
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.DpOffset
 import androidx.compose.ui.unit.dp
@@ -121,6 +122,8 @@ internal fun SessionComposer(app: OrbitApplication, handle: SessionHandle, sessi
     var drivePicker by remember { mutableStateOf(false) }
     val driveOffered = io.orbitd.android.drive.driveShown(app, handle)
     var models by remember { mutableStateOf(false) }
+    // Use another provider, under the box: the model menu opens on its Provider list.
+    var modelsOnProvider by remember { mutableStateOf(false) }
     var preview by remember { mutableStateOf<StagedAttachment?>(null) }
     var slashScope by remember { mutableStateOf<String?>(null) }
     var selectionNotice by remember { mutableStateOf<String?>(null) }
@@ -218,6 +221,15 @@ internal fun SessionComposer(app: OrbitApplication, handle: SessionHandle, sessi
     val refMenu = rememberRefMenu(model.api, beforeCaret, refs, sessionId, CoordinatorHandoff.projectId(detail), refDismissed)
     val refScope = rememberCoroutineScope()
     val server = handle.account.server
+    val uri = LocalUriHandler.current
+    // Add a model: the key's page on the web, where its model list is edited (iOS `ConsoleModel.addModelURL`).
+    val addModel: (JsonObject) -> Unit = { key ->
+        val slug = key.text("slug").orEmpty()
+        refScope.launch {
+            val id = try { model.api.ownKeyId(slug) } catch (cancel: kotlinx.coroutines.CancellationException) { throw cancel } catch (_: Exception) { null }
+            runCatching { uri.openUri(server.trimEnd('/') + KeyNoModels.webPath(id, slug)) }
+        }
+    }
     val pickRef: (ComposerRefs.Row) -> Unit = { row ->
         val picked = ComposerRefs.pick(field.text, field.selection.start, row.title, row.ref, refs)
         field = TextFieldValue(picked.text, TextRange(picked.caret))
@@ -278,13 +290,17 @@ internal fun SessionComposer(app: OrbitApplication, handle: SessionHandle, sessi
     val sendCaps = if (target == null) effectiveSendCapabilities(detail, managedAcceptsWork) else null
     val showsCompletedNotice = target == null && showsCompletedResumeNotice(detail, rawCaps)
     val blockedMessage = if (target == null) composerBlockedMessage(detail, sendCaps) else null
+    // A key with no models configured (docs/mocks/provider-key-no-models; iOS `ConsoleModel.noModelsKey`): the chip names none, a note
+    // under the box says why, and nothing is sent on it until one is added.
+    val noModelsKey = KeyNoModels.shown(shownEngine, effective.text("provider"), state.catalog)
+    val noModelsLabel = noModelsKey?.let { it.text("label") ?: it.text("slug").orEmpty() }
     // Board docs/mocks/android-composer-parity (iOS ComposerView's card): what the toolbar shows, worked out before it is drawn.
     val hasDraft = draft.text.isNotBlank() || draft.attachments.isNotEmpty()
     // With nothing typed, Send is Stop wherever there is something to stop — a turn running, one the engine started for
     // itself, or work left running under a parked turn (A07-20, iOS 593920cea). Steer and Queue for next turn still ask for
     // a running turn.
     val stop = hasSomethingToStop(detail) && !hasDraft
-    val sendEnabled = usable && !state.busy && !state.waiting && draft.createdSessionId == null && (if (stop) true else hasDraft && draft.pending == null && blockedMessage == null)
+    val sendEnabled = usable && !state.busy && !state.waiting && draft.createdSessionId == null && (if (stop) true else hasDraft && draft.pending == null && blockedMessage == null && noModelsKey == null)
     // Held while a turn runs, Send offers the other way to send it: queued for the next turn instead of into this one (decided
     // 2026-10-16, docs/mocks/steer-tray; iOS's context menu on Send, the web's ⌥Enter). Only where the engine would otherwise
     // take it into the turn, and never for a `!cmd`, which always waits.
@@ -300,10 +316,10 @@ internal fun SessionComposer(app: OrbitApplication, handle: SessionHandle, sessi
             ?: if (shownEngine == ProviderEngines.CLAUDE) ProviderEngines.claudeModelName(id) else id
     }
     val dshPicks = dsh && effective.text("model").isNullOrBlank()
-    val chipName = cursorModel ?: if (dshPicks) DshRuntime.PICKED_BY else modelName ?: "Model"
+    val chipName = if (noModelsKey != null) "⚠ ${KeyNoModels.CONFIGURED}" else cursorModel ?: if (dshPicks) DshRuntime.PICKED_BY else modelName ?: "Model"
     // The effort after the name (decided 2026-11-19, iOS `chipEffortLabel`): "High", and " · Fast" with the fast lane on. Cursor CLI's
     // name already carries its effort and settings; a model DeepSeek Harness picks has none to name.
-    val chipEffort = if (cursorModel != null || dshPicks) null else effortLabel(effective.text("effort")) +
+    val chipEffort = if (cursorModel != null || dshPicks || noModelsKey != null) null else effortLabel(effective.text("effort")) +
         if (effective.flag("fastMode") == true && state.catalog?.fast(shownEngine, effective.text("provider") ?: shownEngine, effective.text("model").orEmpty()) == true) " · Fast" else ""
     // The permission mode beside `+` (iOS `modeMenu`): the mode the session runs in, as the server recorded it, and any gap from the
     // one asked for (board permission-mode-actual A1); before a run starts, what it starts in (C1). Never a guess made here.
@@ -411,7 +427,7 @@ internal fun SessionComposer(app: OrbitApplication, handle: SessionHandle, sessi
                                     .onPreviewKeyEvent {
                                         if (it.type == KeyEventType.KeyDown && it.key == Key.Escape && refMenu != null) {
                                             refDismissed = refMenu.query; true
-                                        } else if (it.type == KeyEventType.KeyDown && it.key == Key.Enter && (it.isCtrlPressed || it.isMetaPressed) && field.composition == null && usable && blockedMessage == null) {
+                                        } else if (it.type == KeyEventType.KeyDown && it.key == Key.Enter && (it.isCtrlPressed || it.isMetaPressed) && field.composition == null && usable && blockedMessage == null && noModelsKey == null) {
                                             send(false); true
                                         } else false
                                     }, enabled = state.loaded && !handingOver,
@@ -527,16 +543,16 @@ internal fun SessionComposer(app: OrbitApplication, handle: SessionHandle, sessi
                             Box {
                                 ModelChip(chipName, effortLabel(effective.text("effort")), smart != null,
                                     enabled = usable && !state.busy && draft.pending == null && draft.createdSessionId == null,
-                                    shownEffort = chipEffort?.takeIf { fit.showsEffort },
+                                    shownEffort = chipEffort?.takeIf { fit.showsEffort }, warning = noModelsKey != null,
                                     // …and aloud with its effort said once (iOS `chipAccessibilityLabel`): the name above already holds it.
-                                    spokenName = if (cursorModel == null) null else CursorRuntime.spokenName(state.catalog,
+                                    spokenName = if (noModelsKey != null) KeyNoModels.CONFIGURED else if (cursorModel == null) null else CursorRuntime.spokenName(state.catalog,
                                         effective.text("provider") ?: shownEngine, effective.text("model").orEmpty(), effective.text("effort"))) {
                                     models = true; model.loadCatalog()
                                 }
                                 if (session?.accessDenied != true) {
                                     ModelMenu(
                                         expanded = models,
-                                        onDismissRequest = { models = false },
+                                        onDismissRequest = { models = false; modelsOnProvider = false },
                                         model = model,
                                         state = state,
                                         detail = effective,
@@ -546,6 +562,8 @@ internal fun SessionComposer(app: OrbitApplication, handle: SessionHandle, sessi
                                         openTask = openTask,
                                         openRunner = openRunner,
                                         isDriveDraft = target?.chat == "drive",
+                                        openOnProvider = modelsOnProvider,
+                                        addModel = addModel,
                                     )
                                 }
                             }
@@ -558,7 +576,8 @@ internal fun SessionComposer(app: OrbitApplication, handle: SessionHandle, sessi
                         Box {
                             // Uploading is the one wait Send draws; a message on its way is its bubble's, and Send a plain disabled arrow.
                             RoundSend(stop = stop, waiting = state.waiting, enabled = sendEnabled,
-                                label = if (state.waiting) "Uploading…" else if (state.busy) "Sending…" else if (stop) "Stop" else "Send",
+                                label = if (state.waiting) "Uploading…" else if (state.busy) "Sending…" else if (stop) "Stop"
+                                    else noModelsLabel?.let(KeyNoModels::sendHint) ?: "Send",
                                 modifier = Modifier.testTag("composer-send").holdToOffer(queueOffered) { queueMenu = true }.semantics {
                                     if (queueOffered) customActions = listOf(CustomAccessibilityAction(PendingTray.QUEUE_FOR_NEXT_TURN) { send(true); true })
                                 }, press = { if (stop) model.stop() else send(false) })
@@ -577,6 +596,14 @@ internal fun SessionComposer(app: OrbitApplication, handle: SessionHandle, sessi
             // A07-19 (a): what the provider picked here will do, and when — under the box, for as long as the pick stands.
             state.switchNote?.let { Text(it, Modifier.fillMaxWidth().padding(top = 4.dp).testTag("composer-switch-note"),
                 style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant) }
+            // Board provider-key-no-models ③: why nothing is sent on this key, and the two ways out.
+            if (noModelsKey != null && noModelsLabel != null) {
+                val otherProvider = target?.chat != "drive" && state.catalog?.let { catalog ->
+                    catalog.credentials(shownEngine, catalog.antigravityKeyAvailable(effective)).any { it.id != noModelsKey.text("slug") }
+                } == true
+                NoModelsNote(noModelsLabel, addModel = { addModel(noModelsKey) },
+                    useAnother = if (!otherProvider) null else { { modelsOnProvider = true; models = true; model.loadCatalog() } })
+            }
         }
     }
     // Frame 4 on a phone: the suggestion is a bottom sheet over the composer; the box is untouched until Use.
@@ -615,6 +642,27 @@ internal fun SessionComposer(app: OrbitApplication, handle: SessionHandle, sessi
                 }
             }
         }, confirmButton = { TextButton(onClick = { slashScope = null }) { Text("Close") } })
+    }
+}
+
+/** Under the box while its key has no models configured (board provider-key-no-models ③; iOS `noModelsNote`): why nothing is sent, then
+ * Add a model → (the key's page on the web) and, where the menu offers another, Use another provider (its Provider list). */
+@Composable
+private fun NoModelsNote(label: String, addModel: () -> Unit, useAnother: (() -> Unit)?) {
+    val amber = LocalOrbitColors.current.needsYou
+    val style = MaterialTheme.typography.bodySmall
+    val link = style.copy(fontWeight = FontWeight.SemiBold, textDecoration = TextDecoration.Underline)
+    Column(Modifier.fillMaxWidth().padding(top = 4.dp).testTag("composer-no-models-note")) {
+        Text("⚠ " + KeyNoModels.composerNote(label), style = style, color = amber)
+        Row(verticalAlignment = Alignment.CenterVertically) {
+            Text(KeyNoModels.ADD_MODEL, Modifier.clickable(role = Role.Button, onClick = addModel).padding(vertical = 6.dp)
+                .testTag("composer-add-model"), style = link, color = amber)
+            if (useAnother != null) {
+                Text(" · ", style = style, color = amber)
+                Text(KeyNoModels.USE_ANOTHER_PROVIDER, Modifier.clickable(role = Role.Button, onClick = useAnother).padding(vertical = 6.dp)
+                    .testTag("composer-use-another-provider"), style = link, color = amber)
+            }
+        }
     }
 }
 
@@ -731,10 +779,11 @@ internal fun Modifier.holdToOffer(enabled: Boolean, offer: () -> Unit): Modifier
 /** The model chip (iOS `modelChipLabel`): the model's name in semibold, then [shownEffort] in the secondary colour ("Opus 5.5 High"),
  * which the toolbar leaves out where the row has no room for it before the name truncates; on a task run still on the model smart
  * selection picked, a ✦ before it all on a light tint of the accent. Named aloud "Model X, effort Y" — or [spokenName], where the
- * name already says its effort — and ", picked by smart selection" while it carries the ✦. */
+ * name already says its effort — and ", picked by smart selection" while it carries the ✦. [warning] draws the name in amber: the
+ * key it is on has no models configured. */
 @Composable
 internal fun ModelChip(name: String, effort: String, smart: Boolean, enabled: Boolean, modifier: Modifier = Modifier, spokenName: String? = null,
-    shownEffort: String? = null, open: () -> Unit) {
+    shownEffort: String? = null, warning: Boolean = false, open: () -> Unit) {
     val accent = MaterialTheme.colorScheme.primary
     val spoken = (spokenName ?: "Model $name, effort $effort") + if (smart) TaskDetailCopy.chipPickedBySmartSelection else ""
     val alpha = if (enabled) 1f else 0.38f
@@ -745,7 +794,7 @@ internal fun ModelChip(name: String, effort: String, smart: Boolean, enabled: Bo
             // Said by the chip's spoken name rather than read out as a symbol.
             if (smart) Text("✦", Modifier.testTag("composer-model-smart"), color = accent.copy(alpha = alpha), style = toolbarTextStyle())
             Text(name, Modifier.weight(1f, fill = false), maxLines = 1, overflow = TextOverflow.Ellipsis, style = toolbarTextStyle(),
-                fontWeight = FontWeight.SemiBold, color = MaterialTheme.colorScheme.onSurface.copy(alpha = alpha))
+                fontWeight = FontWeight.SemiBold, color = (if (warning) LocalOrbitColors.current.needsYou else MaterialTheme.colorScheme.onSurface).copy(alpha = alpha))
             shownEffort?.let { Text(it, Modifier.testTag("composer-model-effort"), maxLines = 1, softWrap = false, style = toolbarTextStyle(),
                 color = MaterialTheme.colorScheme.onSurfaceVariant.copy(alpha = alpha)) }
         }
@@ -778,7 +827,7 @@ internal fun PermissionModeItems(model: ComposerModel, state: ComposerState, det
     val modes = catalog.permissions(engine, detail.text("provider").orEmpty(), detail.text("model").orEmpty())
     // Bypass on a root runner stays in the list, greyed with why (iOS `permissionModeNote`, web's disabled option): Claude Code
     // refuses it under root, and a session cannot move machines.
-    val rootRefused = engine != ProviderEngines.DSH && modes.isNotEmpty() && catalog.runner.flag("runsAsRoot") == true
+    val rootRefused = engine != ProviderEngines.DSH && engine != ProviderEngines.PI && modes.isNotEmpty() && catalog.runner.flag("runsAsRoot") == true
     val listed = MODE_ORDER.filter { it in modes || it == "default" && engine == CursorRuntime.ENGINE && modes.isNotEmpty() ||
         it == PermissionModes.BYPASS && rootRefused }
     val current = shownPermissionMode(detail, engine)

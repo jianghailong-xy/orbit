@@ -44,6 +44,7 @@ const EXECUTION_FACTS: Record<string, Partial<SessionWorkingRow>> = {
 const WAKE_FACTS: Record<string, Partial<SessionWorkingRow>> = {
   'an ACTIVE RESUME_SESSION watch': { hasResumeWatch: true },
   'a PENDING scheduled wake-up': { hasPendingWakeup: true },
+  'a sandbox not started yet': { hasSandboxOnItsWay: true },
   'an armed retry': { retryAt: new Date() },
 };
 
@@ -81,7 +82,7 @@ test('each wake fact alone wakes a session that is not executing, on any status'
   }
 });
 
-test('every combination of the six facts, on every status', () => {
+test('every combination of the seven facts, on every status', () => {
   const facts = { ...EXECUTION_FACTS, ...WAKE_FACTS };
   const names = Object.keys(facts);
   for (const { status, label, row: base } of ALL_SHAPES) {

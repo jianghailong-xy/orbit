@@ -118,9 +118,9 @@ test('each shape is admitted from the manager while its row expects it, dry runs
     assert.deepEqual(decideSandboxPodAdmission(captured('run'), row(state), policy), { allowed: true, reason: 'AUTHORIZED' }, state);
   }
   assert.deepEqual(decide(captured('canary'), 'canary'), { allowed: true, reason: 'AUTHORIZED' });
-  // With the default cpuRequestFactor (0.75), a 1-core sandbox expects requests.cpu = 750m, not 1.
+  // With the default cpuRequestFactor (0.5), a 1-core sandbox expects requests.cpu = 500m, not 1.
   const defaultPolicy: SandboxAdmissionPolicy = { sandbox: defaultProfile.sandbox!, deploymentId: defaultProfile.environmentId, enabled: true };
-  const overcommitted = changed('run', (pod) => { pod.spec.containers[0].resources.requests.cpu = '750m'; });
+  const overcommitted = changed('run', (pod) => { pod.spec.containers[0].resources.requests.cpu = '500m'; });
   assert.deepEqual(decideSandboxPodAdmission(overcommitted, row('STARTING'), defaultPolicy), { allowed: true, reason: 'AUTHORIZED' });
   assert.match(refusal(decideSandboxPodAdmission(captured('run'), row('STARTING'), defaultPolicy)), /requests\.cpu differs/);
   // The unpack Pod's pinned command: the image's own entrypoint never runs, only Orbit's copier.
@@ -424,7 +424,7 @@ test('the manager\'s Role: Pods, claims and pods/exec get and create, in the san
   assert.equal(role.metadata.namespace, NS);
   assert.deepEqual(role.rules, [
     { apiGroups: [''], resources: ['pods'], verbs: ['get', 'list', 'watch', 'create', 'delete'] },
-    { apiGroups: [''], resources: ['persistentvolumeclaims'], verbs: ['get', 'list', 'create', 'delete'] },
+    { apiGroups: [''], resources: ['persistentvolumeclaims'], verbs: ['get', 'list', 'create', 'patch', 'delete'] },
     { apiGroups: [''], resources: ['pods/exec'], verbs: ['get', 'create'] },
     // §16.12 (S34): a stuck Pod's failure quotes its latest event; list only, no watch, get or create.
     { apiGroups: [''], resources: ['events'], verbs: ['list'] },

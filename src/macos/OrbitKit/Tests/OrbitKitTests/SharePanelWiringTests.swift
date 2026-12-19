@@ -206,10 +206,12 @@ final class SharePanelWiringTests: XCTestCase {
     func testTheProjectMenuOffersCopyLinkShareAndCopyAsMarkdown() throws {
         let view = code(try appSource("Views/ProjectsView.swift"))
         let menu = try slice(view, from: "private func menu(", to: "} label: {")
-        let order = try positions(["OrbitMenuAction(\"Record as done\"", "OrbitMenuAction(SharePanelCopy.copyLink,",
-                                   "OrbitMenuAction(SharePanelCopy.share,", "OrbitMenuAction(SharePanelCopy.copyAsMarkdown,",
-                                   "OrbitMenuAction(\"Delete project\""], in: menu)
-        XCTAssertEqual(order, order.sorted(), "Record… / Copy Link / Share… / Copy as Markdown / Delete")
+        let order = try positions(["OrbitMenuAction(SharePanelCopy.copyLink,", "OrbitMenuAction(SharePanelCopy.share,",
+                                   "OrbitMenuAction(SharePanelCopy.copyAsMarkdown,",
+                                   "OrbitMenuAction(ProjectPage.MenuAction.done.label",
+                                   "OrbitMenuAction(ProjectPage.MenuAction.delete.label"], in: menu)
+        XCTAssertEqual(order, order.sorted(),
+                       "Copy Link / Share… / Copy as Markdown, then the project's own Record… and Delete (web's ProjectShareControls)")
         try assertShareAndMarkdown(in: menu, markdown: "ShareMarkdown.project(document, link: url.absoluteString,",
                                    file: "Views/ProjectsView.swift")
         XCTAssertTrue(view.contains("shareRead = await readShareLink()"), "the status is read when the page opens")
@@ -235,6 +237,10 @@ final class SharePanelWiringTests: XCTestCase {
         XCTAssertFalse(menu.contains("#if"), "one menu for both apps")
         XCTAssertEqual(try branches(of: "private func taskActionsMenu(_ task: TaskItem, icon: String) -> some View {", in: view),
                        [], "iOS and macOS show the same menu")
+        XCTAssertTrue(view.contains("ToolbarItem(placement: .primaryAction) {\n                    taskActionsMenu(task, icon: \"ellipsis.circle\")"),
+                      "the window toolbar's ⋯ is that menu")
+        let panelBar = try slice(view, from: "private func panelTopBar(_ task: TaskItem) -> some View {", to: ".help(\"More actions\")")
+        XCTAssertTrue(panelBar.contains("taskActionsMenu(task, icon: \"ellipsis\")"), "the Mac Tasks panel's ⋮ is that menu")
     }
 
     /// Share… opens the panel and says under itself whether a link is open; Copy as Markdown copies

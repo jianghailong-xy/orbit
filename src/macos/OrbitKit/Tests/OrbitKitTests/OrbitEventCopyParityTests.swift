@@ -31,6 +31,15 @@ final class OrbitEventCopyParityTests: XCTestCase {
                         "the web line no longer opens on \(OrbitEvent.details)")
     }
 
+    /// A sandbox fact's copy button and its way to the session's Sandboxes (board sandbox-running-notice).
+    func testASandboxFactSaysTheWebsWords() throws {
+        let web = try source(Self.webLine)
+        XCTAssertTrue(web.contains("'\(OrbitEvent.copySandboxID)'"), "the web no longer says \(OrbitEvent.copySandboxID)")
+        XCTAssertTrue(web.contains("'\(OrbitEvent.copied)'"), "the web no longer says \(OrbitEvent.copied)")
+        XCTAssertNotNil(web.range(of: ">\\s*\(OrbitEvent.openInSandboxes)\\s*<", options: .regularExpression),
+                        "the web no longer says \(OrbitEvent.openInSandboxes)")
+    }
+
     /// Which turns draw it: nothing typed, a note, nothing attached — the web's rule.
     func testTheWebDrawsItForTheSameTurns() throws {
         let web = try source(Self.webTranscript)

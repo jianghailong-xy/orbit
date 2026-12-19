@@ -98,6 +98,12 @@ export interface ManagedVolume {
   readonly boundTo: string | null;
 }
 
+/** Where a volume's growth stands (`growVolume`): `from` and `to` in bytes, as the volume asked and is to be. */
+export type ManagedVolumeGrowth =
+  | { state: 'ready' }
+  | { state: 'growing'; asked: boolean; from: number; to: number }
+  | { state: 'refused'; from: number; to: number; detail: string };
+
 /** The storage behind a bound volume. */
 export interface ManagedVolumeBacking {
   /** Recorded as `pvUid` (Kubernetes: the PV UID). */
@@ -339,17 +345,39 @@ export interface ManagedRunnerBackend {
   /** The size its runners are built at when they have none of their own: the profile's (managed-runner-size.ts
    *  `profileDefaultSize`). Absent on a backend that builds every runner alike, whose runners are never resized. */
   standardSize?(): ManagedRunnerSizeAmounts;
-  /** What one data volume reserves from the pool, for as long as it exists. */
-  storageShare(): StorageAmounts;
+  /**
+   * What one data volume reserves from the pool, for as long as it exists: one of `mapping`'s size, or with no mapping,
+   * one of the profile's default size (Kubernetes: its cores × `storage.diskGiBPerCore`, managed-runner-size.ts
+   * `runnerVolumeBytes`; Docker: `storage.capacity`, whatever the size).
+   */
+  storageShare(mapping?: ManagedRunnerSized): StorageAmounts;
 
   // ── the data volume: ensured, read, retained ──
   readVolume(mapping: ManagedRunner): Promise<ManagedVolume | null>;
-  /** Create the mapping's volume (create once, see above). */
-  createVolume(mapping: ManagedRunner): Promise<ManagedVolume>;
+  /**
+   * Create the mapping's volume (create once, see above). `volumeName`: the blank pool volume reserved for it
+   * (managed-volume-pool.ts), which the claim names, instead of one provisioned for it; a backend without a pool never
+   * receives one.
+   */
+  createVolume(mapping: ManagedRunner, options?: { volumeName?: string }): Promise<ManagedVolume>;
+  /**
+   * Before an instance mounts it: the verified volume made at least `bytes`, the size its storage share records (a resize
+   * to more cores raised it, managed-runner-capacity.ts `growStorageShare`). `ready` when the storage behind it is that
+   * large already; `growing` once a growth was asked for, or while one is under way; `refused`, with what the backend
+   * was told, when its host will not grow it, and the instance starts on the volume as it is. Never shrinks. Absent
+   * where a volume keeps the size it was made with (Docker: a local volume's limit is set when it is made).
+   */
+  growVolume?(mapping: ManagedRunner, verified: VerifiedVolume, bytes: number): Promise<ManagedVolumeGrowth>;
   /** Why the volume found under the mapping's name is not its data volume, or null when it is. A recorded UID must match. */
   volumeProblem(volume: ManagedVolume, mapping: ManagedRunner): string | null;
   /** The storage a bound volume names, or null when it is not there (yet). */
   readBacking(volume: ManagedVolume): Promise<ManagedVolumeBacking | null>;
+  /**
+   * Whether the mapping's volume is bound and its backing can be read: what a PVC_UNBOUND or PV_UNREADABLE wait waits
+   * for, as a cheap read the worker repeats between passes so the pass that goes on is started as soon as it holds
+   * (managed-runner-worker.ts, "clearance probes"). Reads only; absent where a volume is ready when created.
+   */
+  volumeReady?(mapping: ManagedRunner): Promise<boolean>;
   /** Why that storage is not the recorded one, or null when it is. */
   backingProblem(backing: ManagedVolumeBacking, mapping: ManagedRunner): string | null;
   /** What still holds a verified volume on a machine (Kubernetes: its VolumeAttachments). Empty: released. */
@@ -415,6 +443,14 @@ export interface ManagedRunnerBackend {
    * image): Kubernetes, where those stop by themselves and nothing is forced. Absent: Docker, asked for all.
    */
   readonly ownerStopsOnly?: true;
+
+  /**
+   * Whether `instance`, deleted, is held for a stop report that will never come and may be released at `now`
+   * (Kubernetes: its stop-report finalizer on, its containers unable to report, past its deletion stamp by
+   * MANAGED_STOP_REPORT_RELEASE_GRACE_SECONDS; `stopReportAbandoned`). The manager's backstop for a mapping it does
+   * not otherwise drive (`releaseAbandonedStopReports`). Absent: a backend whose instances nothing holds.
+   */
+  stopReportAbandoned?(instance: ManagedInstance, now: Date): boolean;
 
   // ── stop proof ──
   /** The recorded proof of an instance's own stop. The caller has checked `stopConfirmed`. */

@@ -21,11 +21,13 @@ import (
 	"context"
 	"encoding/json"
 	"fmt"
+	"io"
 	"net"
 	"net/http"
 	"os"
 	"path/filepath"
 	"runtime"
+	"slices"
 	"strings"
 	"sync"
 	"testing"
@@ -246,6 +248,15 @@ type fakeKimiEngine struct {
 	rec string // the fake's own files: script.json, wires.json, prompts.json
 }
 
+// withHeartbeat has the fake (kimi server) ping every ms and drop a connection that stays silent.
+func (f *fakeKimiEngine) withHeartbeat(ms int) *fakeKimiEngine {
+	f.t.Helper()
+	if err := os.WriteFile(filepath.Join(f.rec, "heartbeat.json"), []byte(fmt.Sprintf(`{"ms":%d}`, ms)), 0o644); err != nil {
+		f.t.Fatal(err)
+	}
+	return f
+}
+
 // withWires has the nth prompt append wires[n] to the main agent's wire (the last entry past the end).
 func (f *fakeKimiEngine) withWires(wires ...[]map[string]interface{}) *fakeKimiEngine {
 	f.t.Helper()
@@ -282,6 +293,20 @@ func (f *fakeKimiEngine) withBusyOwnTurn(ms int, streamText string) *fakeKimiEng
 		f.t.Fatal(err)
 	}
 	if err := os.WriteFile(filepath.Join(f.rec, "ownturn.json"), cfg, 0o644); err != nil {
+		f.t.Fatal(err)
+	}
+	return f
+}
+
+// withConflictsOn has the fake (kimi server) answer 40927 to every POST under these prompt ids,
+// whatever their body.
+func (f *fakeKimiEngine) withConflictsOn(promptIDs ...string) *fakeKimiEngine {
+	f.t.Helper()
+	data, err := json.Marshal(promptIDs)
+	if err != nil {
+		f.t.Fatal(err)
+	}
+	if err := os.WriteFile(filepath.Join(f.rec, "conflicts.json"), data, 0o644); err != nil {
 		f.t.Fatal(err)
 	}
 	return f
@@ -357,6 +382,16 @@ func runFakeKimiServer(dir string) int {
 	if data, err := os.ReadFile(filepath.Join(dir, "ownturn.json")); err == nil {
 		_ = json.Unmarshal(data, &ownTurn)
 	}
+	// heartbeat.json ({"ms": N}) has the fake ping every N ms and close the connection with
+	// 1001 "heartbeat timeout" once nothing has come in for two intervals, as kimi server 2.10 does.
+	var heartbeat struct{ Ms int }
+	if data, err := os.ReadFile(filepath.Join(dir, "heartbeat.json")); err == nil {
+		_ = json.Unmarshal(data, &heartbeat)
+	}
+	var conflictIDs []string
+	if data, err := os.ReadFile(filepath.Join(dir, "conflicts.json")); err == nil {
+		_ = json.Unmarshal(data, &conflictIDs)
+	}
 	home := os.Getenv("KIMI_CODE_HOME")
 
 	var mu sync.Mutex
@@ -406,6 +441,38 @@ func runFakeKimiServer(dir string) int {
 			"data":       data,
 			"request_id": "fake-req",
 		})
+	}
+
+	// beginPrompt is kap-server's beginPromptAttempt (kimi 2.10): per prompt_id it keeps the route and body first
+	// sent under it. Another route or body is 40927 PROMPT_ID_CONFLICT; the same request again is answered as the
+	// first was, and runs nothing. True when the request is a new one.
+	attempts := map[string]string{}
+	beginPrompt := func(w http.ResponseWriter, r *http.Request, route string, into interface{}) bool {
+		raw, _ := io.ReadAll(r.Body)
+		_ = json.Unmarshal(raw, into)
+		var body map[string]interface{}
+		_ = json.Unmarshal(raw, &body)
+		canonical, _ := json.Marshal(map[string]interface{}{"route": route, "body": body})
+		id := firstString(body, "prompt_id")
+		mu.Lock()
+		earlier, seen := attempts[id]
+		if !seen {
+			attempts[id] = string(canonical)
+		}
+		mu.Unlock()
+		if slices.Contains(conflictIDs, id) || (seen && earlier != string(canonical)) {
+			w.Header().Set("Content-Type", "application/json")
+			_ = json.NewEncoder(w).Encode(map[string]interface{}{
+				"code": 40927, "msg": "prompt_id '" + id + "' is already used by a different request",
+				"data": nil, "request_id": "fake-req",
+			})
+			return false
+		}
+		if seen {
+			writeOK(w, map[string]interface{}{"prompt_id": id, "status": "running"})
+			return false
+		}
+		return true
 	}
 
 	type fakeSteerEntry struct {
@@ -495,6 +562,28 @@ func runFakeKimiServer(dir string) int {
 					break
 				}
 				continue
+			}
+			if upd["dropWS"] != nil {
+				// The connection ends while the process goes on running.
+				wsMu.Lock()
+				conn := wsConn
+				wsMu.Unlock()
+				if conn != nil {
+					_ = conn.Close(websocket.StatusInternalError, "fake drop")
+				}
+				select {}
+			}
+			if code := upd["exitCode"]; code != nil {
+				// The process writes stderrLines lines to stderr and exits with exitCode.
+				n, _ := upd["stderrLines"].(float64)
+				for i := 1; i <= int(n); i++ {
+					fmt.Fprintf(os.Stderr, "fake stderr line %d\n", i)
+				}
+				os.Exit(int(code.(float64)))
+			}
+			if upd["killSelf"] != nil {
+				killFakeKimiSelf()
+				select {}
 			}
 			if iKind := firstString(upd, "interaction"); iKind != "" {
 				closeOpenReason()
@@ -710,6 +799,30 @@ func runFakeKimiServer(dir string) int {
 			wsMu.Unlock()
 			_ = conn.Close(websocket.StatusNormalClosure, "")
 		}()
+		var inboundMu sync.Mutex
+		lastInbound := time.Now()
+		if heartbeat.Ms > 0 {
+			interval := time.Duration(heartbeat.Ms) * time.Millisecond
+			go func() {
+				tick := time.NewTicker(interval)
+				defer tick.Stop()
+				for {
+					select {
+					case <-r.Context().Done():
+						return
+					case <-tick.C:
+					}
+					inboundMu.Lock()
+					silent := time.Since(lastInbound)
+					inboundMu.Unlock()
+					if silent >= 2*interval {
+						_ = conn.Close(websocket.StatusGoingAway, "heartbeat timeout")
+						return
+					}
+					sendWS(map[string]interface{}{"type": "ping"})
+				}
+			}()
+		}
 		for {
 			_, data, err := conn.Read(r.Context())
 			if err != nil {
@@ -718,6 +831,11 @@ func runFakeKimiServer(dir string) int {
 			var msg map[string]interface{}
 			if json.Unmarshal(data, &msg) != nil {
 				continue
+			}
+			if _, ok := msg["type"].(string); ok {
+				inboundMu.Lock()
+				lastInbound = time.Now()
+				inboundMu.Unlock()
 			}
 			if firstString(msg, "type") == "subscribe" {
 				sendWS(map[string]interface{}{
@@ -806,7 +924,9 @@ func runFakeKimiServer(dir string) int {
 				PromptID string                   `json:"prompt_id"`
 				Content  []map[string]interface{} `json:"content"`
 			}
-			_ = json.NewDecoder(r.Body).Decode(&body)
+			if !beginPrompt(w, r, "steer", &body) {
+				return
+			}
 			text := ""
 			for _, p := range body.Content {
 				if firstString(p, "type") == "text" {
@@ -869,7 +989,9 @@ func runFakeKimiServer(dir string) int {
 			var body struct {
 				PromptID string `json:"prompt_id"`
 			}
-			_ = json.NewDecoder(r.Body).Decode(&body)
+			if !beginPrompt(w, r, "prompts", &body) {
+				return
+			}
 			mu.Lock()
 			idx := countPrompt()
 			if ownOpen {
@@ -918,4 +1040,11 @@ func runFakeKimiServer(dir string) int {
 	srv := &http.Server{Handler: mux}
 	_ = srv.Serve(ln)
 	return 0
+}
+
+// killFakeKimiSelf ends the fake the way an outside kill would: SIGKILL on Unix, no stderr, no exit path.
+func killFakeKimiSelf() {
+	if p, err := os.FindProcess(os.Getpid()); err == nil {
+		_ = p.Kill()
+	}
 }

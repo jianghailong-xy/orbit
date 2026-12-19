@@ -129,4 +129,15 @@ final class QuestionCardWiringTests: XCTestCase {
             XCTAssertFalse(views.contains(literal), "\(literal) is spelled out instead of read from QuestionRecords")
         }
     }
+
+    /// A full-width iPad answers the pending card in the conversation; a narrow window keeps the
+    /// preview and the sheet (`docs/mocks/ipad-question-card/`, ③ and ④).
+    func testAFullWidthIPadAnswersInTheConversation() throws {
+        let card = code(try slice(try source("Views/ApprovalCards.swift"),
+                                  from: "struct QuestionCard: View {", to: "private var questionList"))
+        XCTAssertTrue(card.contains("private var inlineOnPad: Bool { hSize == .regular && !inReview }"),
+                      "the in-conversation card must follow the window's width, and never draw inside the sheet")
+        XCTAssertTrue(card.contains(".transformEnvironment(\\.approvalReviewTarget) { target in if inlineOnPad { target = nil } }"),
+                      "with a review target the card falls back to the preview and the sheet")
+    }
 }

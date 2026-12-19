@@ -6,6 +6,8 @@ import { test } from 'node:test';
 import {
   askWikiSystemModel,
   probeWikiSystemModel,
+  WIKI_MODEL_REPETITION_ERROR,
+  wikiAnswerRepetition,
   WikiModelError,
   type WikiModelCall,
   type WikiModelEndpoint,
@@ -245,7 +247,7 @@ test('a server that keeps the stream open after message_stop still answers, a mo
   assert.ok(Date.now() - started < 5_000, 'the answer waited on a stream that was never going to end');
 });
 
-test('a call that runs past its own budget ends as other/timeout, carrying what had arrived', async (t) => {
+test('a call that runs past its own budget ends as retryable/timeout, carrying what had arrived', async (t) => {
   const model = await fakeModel(async (_request, response) => {
     streamHead(response);
     response.write(START + delta('half an answer'));
@@ -256,11 +258,74 @@ test('a call that runs past its own budget ends as other/timeout, carrying what 
   t.after(() => model.close());
   const started = Date.now();
   const failure = await failureOf(askWikiSystemModel(model.endpoint, { ...CALL, timeoutMs: 300, idleTimeoutMs: 5_000 }));
-  assert.equal(failure.kind, 'other');
+  assert.equal(failure.kind, 'retryable', 'a server too slow to finish the call is the platform\'s');
   assert.equal(failure.failure, 'timeout');
   assert.equal(failure.partial, 'half an answer');
   assert.equal(failure.status, 200);
   assert.ok(Date.now() - started < 3_000, 'the budget did not end the call');
+});
+
+test('an answer that falls into a repetition loop is disconnected within a few hundred tokens, not at its budget, and that is the work\'s', async (t) => {
+  let disconnected!: () => void;
+  const gone = new Promise<void>((resolve) => {
+    disconnected = resolve;
+  });
+  const model = await fakeModel((_request, response) => {
+    streamHead(response);
+    response.write(START + delta('[{"kind":"pitfall","title":"Ceph'));
+    // As production's stuck answers did: one token after another, for as long as anyone listens.
+    const stuck = setInterval(() => response.write(delta(' Rau').repeat(5)), 2);
+    response.on('close', () => {
+      clearInterval(stuck);
+      disconnected();
+    });
+  });
+  t.after(() => model.close());
+  const failure = await failureOf(askWikiSystemModel(model.endpoint, { ...CALL, timeoutMs: 60_000 }));
+  assert.equal(failure.kind, 'other', 'not retried: the same question is not asked again');
+  assert.equal(failure.failure, 'repetition');
+  assert.ok(failure.message.startsWith(WIKI_MODEL_REPETITION_ERROR), failure.message);
+  assert.match(failure.message, /" Rau" over and over|"Rau " over and over|"au R" over and over|"u Ra" over and over/u);
+  assert.ok(failure.partial.startsWith('[{"kind":"pitfall","title":"Ceph Rau Rau'), 'what had arrived is carried, for whoever reads the request');
+  assert.ok(failure.partial.length < 1_400, `stopped at ${failure.partial.length} characters`);
+  // Disconnected for real: the server stops writing, and its slot is free.
+  await gone;
+});
+
+test('what counts as a repetition loop: production\'s stuck answers do, and nothing the longest repeating real answers did', () => {
+  const entry = (i: number) => JSON.stringify({ kind: 'pitfall', title: `Port ${i} is read at import`, summary: 'Set it before the module loads.', fields: {
+    trigger: { paths: [`src/app${i}.go`], commands: [] }, symptom: 'the server listens on 8080', cause: 'a package variable', fix: 'pass it in' },
+  anchors: { paths: [`src/app${i}.go`], commits: [] }, quotes: [{ ref: `t${i}`, text: 'the port was set too late' }] });
+  const entries = `[${Array.from({ length: 40 }, (_, i) => entry(i)).join(',\n')}]`;
+  const claims = `[${Array.from({ length: 60 }, (_, i) => JSON.stringify({ ref: `N${i}`, outcome: 'shown', reason: 'the call it cites shows exactly this' })).join(',')}]`;
+  const staleness = JSON.stringify({ titleNow: 'true', verdict: 'keep', evidence: [{ path: 'src/app.go', quote: 'func main() {\n\tport := os.Getenv("PORT")' }],
+    answersReason: 'The change renamed a variable; the entry names none.', rationale: 'src/app.go still reads PORT in main.' });
+  const row = `| ${'orbit-wiki-worker'.padEnd(40)} | ${'not configured'.padEnd(40)} | ${'see the runbook'.padEnd(48)} |\n`;
+  const real: Record<string, string> = {
+    'an extraction of forty entries': entries,
+    'sixty claims of the same outcome': claims,
+    'a staleness verdict': staleness,
+    // The longest repeats in the answers of 2026-12-05 to 12-18 that were answers: 385 characters, 5 × 65, and 704 (5 × 139).
+    'a quoted run of 385 of one character': `[{"quote":"${'草'.repeat(385)}`,
+    'a line of 65 characters five times': `## Steps\n${`${'- check the gateway log for the request id'.padEnd(64)}\n`.repeat(5)}`,
+    'a table row of 139 characters five times': `| a | b | c |\n${row.repeat(5)}`,
+    'a rule across the page': `Title\n${'='.repeat(400)}`,
+    'deep indentation': `{\n${' '.repeat(600)}`,
+  };
+  assert.equal(row.length, 139);
+  for (const [what, text] of Object.entries(real)) {
+    // However much of it has arrived, as the stream hands it over.
+    for (let end = 50; end < text.length + 50; end += 50) assert.equal(wikiAnswerRepetition(text.slice(0, end)), null, `${what}, at ${end}`);
+  }
+  for (const [what, text] of Object.entries({
+    'one token': ' Rau'.repeat(250),
+    'one token after an answer that began well': `${entries}${'duct'.repeat(250)}`,
+    'one character': '0'.repeat(1_000),
+    'a sentence': 'The pool is degraded and the OSD is down. '.repeat(25),
+    'a paragraph of 200 characters': `${'x'.repeat(99)}${'y'.repeat(101)}`.repeat(20),
+  })) assert.notEqual(wikiAnswerRepetition(text), null, what);
+  assert.equal(wikiAnswerRepetition(' Rau'.repeat(249)), null, 'a character short of the least a loop is');
+  assert.equal(wikiAnswerRepetition(`${' Rau'.repeat(400)}]`), null, 'a loop the answer came out of');
 });
 
 test('a call that hears nothing for the idle time is disconnected, and that is retryable', async (t) => {
@@ -410,6 +475,44 @@ test('an error event in the stream is classed by its type, and carries what had 
     assert.equal(failure.partial, 'until the error');
     assert.match(failure.message, new RegExp(`^stream error ${errorType}`));
     assertNamesNoSecret(failure.message, model.endpoint);
+  }
+});
+
+/**
+ * What the self-hosted vLLM streamed mid-answer on 2026-12-17 (qwen3.8-27b): an internal_error whose message is its own
+ * failure to read the upstream's error object, `{'error': {..., 'code': 500}}`, as a completion chunk.
+ */
+const VLLM_INTERNAL_ERROR = "2 validation errors for ChatCompletionStreamResponse model Field required [type=missing, input_value={'error': "
+  + "{'message': 'EngineCore encountered an issue', 'type': 'InternalServerError', 'param': None, 'code': 500}}, input_type=dict] "
+  + 'choices Field required';
+
+test('a server error the stream carries is retryable: internal_error, a 5xx code, a bare error object; a 4xx stays as it was', async (t) => {
+  let chunk = '';
+  const model = await fakeModel(async (_request, response) => {
+    streamHead(response);
+    await writeSlowly(response, [START, delta('so far'), chunk]);
+    response.end();
+  });
+  t.after(() => model.close());
+  const bare = (error: Record<string, unknown>) => `data: ${JSON.stringify({ error })}\n\n`;
+  for (const [what, written, kind, message] of [
+    ['production\'s vLLM internal_error', sse('error', { error: { type: 'internal_error', message: VLLM_INTERNAL_ERROR } }), 'retryable', /^stream error internal_error: 2 validation errors/],
+    ['an error type nobody classes, with code 500', sse('error', { error: { type: 'server_failure', message: 'boom', code: 500 } }), 'retryable', /^stream error server_failure: boom$/],
+    ['an error type nobody classes, echoing code 503', sse('error', { error: { type: 'server_failure', message: "upstream said {'code': 503}" } }), 'retryable', /^stream error server_failure/],
+    ['a bare {"error"} chunk with code 500', bare({ message: 'Engine dead', code: 500 }), 'retryable', /^stream error error: Engine dead$/],
+    ['a bare {"error"} chunk with status "502"', bare({ message: 'bad gateway', status: '502' }), 'retryable', /^stream error error: bad gateway$/],
+    ['a bare {"error"} chunk with code 429', bare({ message: 'slow down', code: 429 }), 'retryable', /^stream error error: slow down$/],
+    ['an invalid request with code 400', sse('error', { error: { type: 'invalid_request_error', message: 'prompt too long', code: 400 } }), 'other', /^stream error invalid_request_error: prompt too long$/],
+    ['an internal_error that names code 400', sse('error', { error: { type: 'internal_error', message: 'bad input', code: 400 } }), 'other', /^stream error internal_error/],
+    ['a bare {"error"} chunk with code 400', bare({ message: 'invalid', code: 400 }), 'other', /^stream error error: invalid$/],
+    ['a bare {"error"} chunk with code 401', bare({ message: 'no key', code: 401 }), 'unauthorized', /^stream error error: no key$/],
+  ] as const) {
+    chunk = written;
+    const failure = await failureOf(askWikiSystemModel(model.endpoint, CALL));
+    assert.equal(failure.kind, kind, what);
+    assert.equal(failure.failure, 'stream', what);
+    assert.equal(failure.partial, 'so far', what);
+    assert.match(failure.message, message, what);
   }
 });
 

@@ -41,7 +41,7 @@ import { ReferenceLink, referenceUrlTransform } from '../lib/markdownLinks';
 import { formatThinkingDuration, formatThinkingSize } from '../lib/thinkingDraft';
 import { checkDuration } from '../lib/checkDuration';
 import { quotaWindowKind } from '../lib/quotaWindow';
-import { Fragment, createContext, isValidElement, memo, useContext, useEffect, useId, useMemo, useReducer, useRef, useState } from 'react';
+import { Fragment, createContext, isValidElement, memo, useCallback, useContext, useEffect, useId, useMemo, useReducer, useRef, useState } from 'react';
 import type { ComponentProps, ContextType, ReactNode } from 'react';
 import { UNTITLED_FILE, fileKind } from '../lib/fileKind';
 import {
@@ -50,10 +50,13 @@ import {
   askedQuestions,
   CONTINUE_MESSAGE,
   ENGINE_CLI_NAMES,
+  isAntigravityExitedErrorText,
   isApiErrorText,
   isAuthErrorText,
   isBenignEngineStderr,
+  isCheckoutInspectErrorText,
   isDroppedConnectionErrorText,
+  isNetworkIssueErrorText,
   isRetryableApiErrorText,
   isUsageLimitErrorText,
   quotaLimitModel,
@@ -72,6 +75,7 @@ import {
   questionReplyLine,
   ownerChatWords,
   parseToolReceiptError,
+  writtenReceiptLinks,
   workflowLaunchReceipt,
   workflowTitle,
   type AskedQuestion,
@@ -91,7 +95,7 @@ import {
   evidenceExpiryDate,
   evidenceFileExpiredLine,
 } from '../lib/evidenceFiles';
-import { isRasterImage, saveUserFile, userFileUrl } from '../lib/userFile';
+import { isRasterImage, playableVideoUrl, saveUserFile, userFileUrl } from '../lib/userFile';
 import { stripAnsi } from '../lib/ansi';
 import { Diff, ExportCtx, KeyVals, Pre, relPath, safeJson, type ExportMode } from './ToolBlocks';
 import { Tooltip, TEXT_TOOLTIP_DELAY_MS } from './ui/Tooltip';
@@ -104,12 +108,13 @@ import { splitRecordedNote } from '../lib/deliveredMessage';
 import { offersSteerWithdraw, steerDeliveryState, WITHDRAWN_DELIVERY } from '../lib/steerDelivery';
 import { BatchGraph } from './BatchGraph';
 import { buildBatchGraph, describeShape, validBatchTasks, type BatchTaskInput } from '../lib/batchGraph';
-import { RunnerSignIn } from './RunnerSignIn';
+import { ENGINE_NAME, RunnerSignIn } from './RunnerSignIn';
 import { AppLink } from './AppLink';
 import { Button } from './ui/Button';
 import { Dialog } from './ui/Dialog';
 import {
   FilePreviewBody,
+  MissingStylesNote,
   previewFileKind,
   savePreviewFile,
   usePreviewFile,
@@ -143,6 +148,8 @@ import {
 } from './SubagentCardEnd';
 import { OrbitEventLine, orbitWrittenName } from './OrbitEventLine';
 import { orbitWrittenTone, parseOrbitWrittenNotice, type SandboxLiveStatus } from '../lib/orbitWrittenNotice';
+import { SANDBOX_REVEAL_EVENT } from '../lib/sandboxRows';
+import { useNow } from './WatchParts';
 import { routeId } from '../lib/idCodec';
 import { decisionReceiptTime } from './EvidenceDecisionCard';
 import { LandingFixCard } from './LandingFixCard';
@@ -242,13 +249,14 @@ import Markdown from './Markdown';
 import { WikiDiagram } from './WikiDiagram';
 import {
   canonicalId,
+  linkKey,
   loneReference,
   orbitLinkGroupRemarkPlugin,
   orbitLinkRemarkPlugin,
   targetForReference,
   type OrbitLinkRef,
 } from '../lib/orbitLink';
-import { OrbitLinkCardsCtx, orbitLinkCardComponents } from './OrbitLinkCard';
+import { OrbitLinkCardsCtx, OrbitLinkCreated, orbitLinkCardComponents } from './OrbitLinkCard';
 import { remarkHardBreaks } from '../lib/remarkHardBreaks';
 import { dshRepair, type DshRepair } from '../lib/dshRuntime';
 import { claudeRegionErrorLine } from '../lib/claudeRegion';
@@ -387,6 +395,16 @@ export interface AuthErrorHelp {
   /** Open Infrastructure — the other way back in, and the only one when the rejected credential is
    *  a configured key rather than a login on the runner. */
   onUseApiKey?: () => void;
+  /** The provider the failed run actually executed on, when the reader picked another for the next turn. */
+  failedProvider?: string;
+  /** When the session's failed run ended, fallback for an auth error event without its own `ts`. */
+  failedAt?: string | null;
+  /** The non-Default account name to show once that account is signed back in (`accountLabel` clears once `auth` is `yes`). */
+  readyAccountLabel?: string | null;
+  /** Nothing of anybody's waits to be re-sent: the failure landed on a wake or reply turn, so the press sends Continue. */
+  nothingToResend?: boolean;
+  /** Whether this failure's engine/account (or the credential picked to replace it) is now signed in and ready. */
+  isSignedIn?: (ts?: string, message?: string) => boolean;
 }
 export const AuthErrorCtx = createContext<AuthErrorHelp | null>(null);
 
@@ -439,6 +457,13 @@ function OrbitWrittenNoticeLine({
   queued?: ReactNode;
 }) {
   const sandboxes = useContext(SessionSandboxesCtx);
+  const now = useNow(60_000);
+  // A notice names its sandbox by the id the agent was told, the list by its public id.
+  const listedId = (id: string): string | undefined => {
+    if (sandboxes.has(id)) return id;
+    const normalized = routeId(id);
+    return normalized && sandboxes.has(normalized) ? normalized : undefined;
+  };
   const parsed = parseOrbitWrittenNotice(
     text,
     (iso) => {
@@ -447,12 +472,11 @@ function OrbitWrittenNoticeLine({
     },
     sandboxes.size > 0
       ? (id) => {
-          const direct = sandboxes.get(id);
-          if (direct) return direct;
-          const normalized = routeId(id);
-          return normalized && normalized !== id ? sandboxes.get(normalized) : undefined;
+          const listed = listedId(id);
+          return listed ? sandboxes.get(listed) : undefined;
         }
       : undefined,
+    now,
   );
   const fallbackName = parsed ? undefined : orbitWrittenName(text);
   return (
@@ -463,6 +487,11 @@ function OrbitWrittenNoticeLine({
       tone={parsed ? parsed.tone : orbitWrittenTone(fallbackName!)}
       kind={parsed ? parsed.kind : 'orbit'}
       facts={parsed?.facts}
+      badge={parsed?.badge}
+      openSandbox={(id) => {
+        const listed = listedId(id);
+        return listed ? () => window.dispatchEvent(new CustomEvent(SANDBOX_REVEAL_EVENT, { detail: { id: listed } })) : undefined;
+      }}
       seq={seq}
       ts={ts}
       undelivered={undelivered}
@@ -515,6 +544,9 @@ export type AntigravityRepair = 'needsKey' | 'updateRunner' | 'notInstalled';
 export function DshRepairCard({ repair, help, seq }: { repair: DshRepair; help: AuthErrorHelp; seq?: number }) {
   const machine = help.runnerName || 'this runner';
   const keyProblem = repair === 'needsKey' || repair === 'invalidKey';
+  useEffect(() => {
+    if (keyProblem && !help.retryWordsAreTheReaders) help.onNeedRetryText?.();
+  }, [keyProblem, help.retryWordsAreTheReaders, help.onNeedRetryText]);
   return (
     <div className="chat-authfix" data-seq={seq} data-dsh-repair={repair}>
       <div className="chat-authfix-head">
@@ -570,12 +602,62 @@ export function antigravityRepair(message: string): AntigravityRepair | null {
   return null;
 }
 
-export function AntigravityRepairCard({ repair, help, seq }: {
+/**
+ * Whether `Transcript` already draws an unsettled repair or retry card (`AuthErrorCard`, `DshRepairCard`,
+ * `AntigravityRepairCard`, or `AutoRetryCard`) at the tail of `events`, so `WorkspaceView` does not draw
+ * a second `RunNeverStartedCard` underneath it for the same failure.
+ */
+export function hasOpenTranscriptRepairCard(
+  events: readonly { type: string; payload?: unknown }[],
+  runtime?: string,
+): boolean {
+  let openAuth = false;
+  let openRepair = false;
+  let openAutoRetry = false;
+  for (const ev of events) {
+    const p = (ev.payload ?? {}) as Record<string, unknown>;
+    if (p.parentToolUseId) continue;
+    if (ev.type === 'user') {
+      openAuth = false;
+      openRepair = false;
+      openAutoRetry = false;
+    } else if (ev.type === 'assistant') {
+      if (!p.text) continue;
+      const text = String(p.text);
+      if (isAuthErrorText(text)) openAuth = true;
+      else if (isUsageLimitErrorText(text) || isRetryableApiErrorText(text)) openAutoRetry = true;
+      else if (!isApiErrorText(text)) {
+        openAuth = false;
+        openRepair = false;
+      }
+    } else if (ev.type === 'error') {
+      if (p.code === FREE_MODEL_UNAVAILABLE && typeof p.model === 'string') {
+        openAutoRetry = false;
+        continue;
+      }
+      const msg = stripAnsi(String(p.message ?? 'error'));
+      const region = claudeRegionErrorLine(msg);
+      if (region !== undefined) continue;
+      if (isAuthErrorText(msg)) openAuth = true;
+      else if (isUsageLimitErrorText(msg) || isRetryableApiErrorText(msg)) openAutoRetry = true;
+      else if ((runtime === 'dsh' && dshRepair(msg) !== null) || (runtime === 'antigravity' && antigravityRepair(msg) !== null)) {
+        openRepair = true;
+      }
+    }
+  }
+  return openAuth || openRepair || openAutoRetry;
+}
+
+export function AntigravityRepairCard({ repair, help, seq, ts }: {
   repair: AntigravityRepair;
   help: AuthErrorHelp;
   seq?: number;
+  ts?: string;
 }) {
   const machine = help.runnerName || 'this runner';
+  useEffect(() => {
+    if (repair === 'needsKey' && !help.retryWordsAreTheReaders) help.onNeedRetryText?.();
+  }, [repair, help.retryWordsAreTheReaders, help.onNeedRetryText]);
   return (
     <div className="chat-authfix" data-seq={seq}>
       <div className="chat-authfix-head">
@@ -595,7 +677,7 @@ export function AntigravityRepairCard({ repair, help, seq }: {
       </div>
       {repair === 'needsKey' && help.provider === 'antigravity' && (
         help.googleLogin === 'available' && help.runnerId
-          ? <RunnerSignIn runnerId={help.runnerId} engine="antigravity" onDone={help.onRetry} />
+          ? <RunnerSignIn runnerId={help.runnerId} engine="antigravity" since={ts ?? help.failedAt} onDone={help.onRetry} />
           : <div className="chat-authfix-desc">Update this runner to sign in with Google.</div>
       )}
       <div className="chat-authfix-actions">
@@ -659,6 +741,13 @@ export interface SteerWithdrawHandle {
 export const TurnStatusFootCtx = createContext<{ seq: number; tag: ReactNode; running?: boolean } | null>(null);
 
 export const SteerWithdrawCtx = createContext<SteerWithdrawHandle | null>(null);
+
+/**
+ * Take back a message the server accepted as the next turn while its runner's echo has not come: the
+ * bubble stands in the transcript, and its queue row with it, so the bubble offers the queue's Cancel.
+ * Keyed by turn id. The server refuses once a runner has taken the turn. WorkspaceView supplies it.
+ */
+export const AcceptedTurnCancelCtx = createContext<ReadonlyMap<string, () => void> | null>(null);
 
 /** Quote a message from the transcript into the composer (project 3504qZwKVUy7ccEQYo3HR, D1). Null when the host
  *  does not offer message quoting (the owner's view and public links keep their existing transcript unchanged). */
@@ -930,7 +1019,7 @@ type DiagnosticNode = {
 // 'resolved' once the agent did work after it, 'superseded' once a later message or failure came
 // first. Only an unsettled card offers sign-in and Retry: its Retry re-sends the session's latest
 // message, which above a later bubble is no longer the message this failure ate.
-type AuthErrorNode = { kind: 'authError'; seq: number; message: string; settled?: 'resolved' | 'superseded' };
+type AuthErrorNode = { kind: 'authError'; seq: number; message: string; ts?: string; settled?: 'resolved' | 'superseded' };
 /** A runner-side heads-up that isn't a failure: the turn worked, but something about WHERE it
  *  worked needs saying — today, edits it left in the machine's shared checkout instead of this
  *  session's worktree. Rendered as a calm note, not an error: nothing is broken yet. */
@@ -958,6 +1047,8 @@ type AutoRetryNode = {
   afterUserMsg?: boolean;
   /** Event timestamp (ISO), used to anchor relative reset durations like "Resets in 40m27s." */
   ts?: string;
+  /** How many identical failures in a row this card stands for (agy says its network sentence up to three times a turn). */
+  times?: number;
 };
 /** A turn an OpenCode free model could not run (the runner's FREE_MODEL_UNAVAILABLE). `stale` once the
  *  conversation has moved on, as on AutoRetryNode: the line stays, the offer does not. */
@@ -1378,13 +1469,13 @@ function buildTranscript(
   // reports the identical one seconds later. That card is a remedy, not a log line: stacking
   // two says nothing new and puts two live copies of a sign-in there is only one of — with two
   // codes to read and two Cancels for the same relay. A repeat folds into the card above it.
-  const authError = (parentId: string | undefined, seq: number, message: string) => {
+  const authError = (parentId: string | undefined, seq: number, message: string, ts?: string) => {
     armTaskStartRetry(parentId);
     const list = into(parentId);
     const prev = list[list.length - 1];
     if (prev?.kind === 'authError' && prev.message === message) return;
     if (openAuth) openAuth.settled ??= 'superseded';
-    openAuth = { kind: 'authError', seq, message };
+    openAuth = { kind: 'authError', seq, message, ts };
     list.push(openAuth);
   };
   // The latest sign-in card whose outcome is still open. A next message supersedes it (its Retry
@@ -1417,8 +1508,18 @@ function buildTranscript(
     ts?: string,
   ) => {
     armTaskStartRetry(parentId);
-    if (liveRetry) liveRetry.stale = true;
     const list = into(parentId);
+    // The same failure again, straight after the last one, is the same outage: one card, counted
+    // (docs/mocks/agy-network-issue-retry). It takes the newer seq and time, so it is still the live card.
+    const last = list[list.length - 1];
+    if (last?.kind === 'autoRetry' && !last.stale && last.message === message && last.variant === variant) {
+      last.seq = seq;
+      last.times = (last.times ?? 1) + 1;
+      if (ts) last.ts = ts;
+      liveRetry = last;
+      return;
+    }
+    if (liveRetry) liveRetry.stale = true;
     // A quota is usually spent on the message that just went out, which puts that bubble
     // directly above the card — quoting it there is the same sentence twice, and it is the
     // tallest thing in the card. A textless bubble (image-only turn) is not what
@@ -1788,7 +1889,7 @@ function buildTranscript(
           // unmistakable instead of looking like a normal reply. An expired sign-in arrives
           // the same way but gets its own card: the fix is a human action, so a bare error
           // line would leave the user staring at a diagnosis with no remedy.
-          if (isAuthErrorText(text)) authError(parent, ev.seq, text);
+          if (isAuthErrorText(text)) authError(parent, ev.seq, text, ev.ts);
           // A spent account quota arrives the same way again, and so does the provider simply
           // being unable to answer right now. Those two fix themselves: their card carries the
           // pending auto-retry rather than an action for the user. Everything else keeps the
@@ -1971,7 +2072,7 @@ function buildTranscript(
         const region = claudeRegionErrorLine(msg);
         if (region === null) break;
         if (region !== undefined) into(parent).push({ kind: 'error', seq: ev.seq, message: region });
-        else if (isAuthErrorText(msg)) authError(parent, ev.seq, msg);
+        else if (isAuthErrorText(msg)) authError(parent, ev.seq, msg, ev.ts);
         // Codex reports quota failures as `error` events. Give them the same card as quota
         // assistant text so they carry the session's pending retry.
         else if (isUsageLimitErrorText(msg)) autoRetry(parent, ev.seq, msg, 'quota', ev.ts);
@@ -2351,7 +2452,19 @@ export const Transcript = memo(function Transcript({
     }
     return { results, writtenAt };
   }, [events]);
+  // The tasks the create rows draw (CreatedLinksCtx): read off the loaded results, plus whatever a
+  // row adds once it has its whole one.
+  const [lateCreated, setLateCreated] = useState<ReadonlySet<string>>(() => new Set());
+  const addCreated = useCallback((keys: string[]) => {
+    setLateCreated((prev) => (keys.every((key) => prev.has(key)) ? prev : new Set([...prev, ...keys])));
+  }, []);
+  const createdLinksValue = useMemo(() => {
+    const shown = createdKeysOf(nodes);
+    for (const key of lateCreated) shown.add(key);
+    return { shown, add: addCreated };
+  }, [nodes, lateCreated, addCreated]);
   const body = (
+    <CreatedLinksCtx.Provider value={createdLinksValue}>
     <MainCheckoutResultsCtx.Provider value={mainCheckoutResults}>
       <SubagentWakesCtx.Provider value={subagentWakes}>
       <JobWakesCtx.Provider value={jobWakes}>
@@ -2372,6 +2485,7 @@ export const Transcript = memo(function Transcript({
       </JobWakesCtx.Provider>
       </SubagentWakesCtx.Provider>
     </MainCheckoutResultsCtx.Provider>
+    </CreatedLinksCtx.Provider>
   );
   return artifactResolve ? (
     <ArtifactResolverContext.Provider value={artifactResolve}>{body}</ArtifactResolverContext.Provider>
@@ -2807,7 +2921,6 @@ export function QueuedUserTurn({
 // `queued` is the queue's own line for a turn still waiting to be delivered (QueuedUserTurn): the
 // turn is drawn by this same dispatch, with that line in the slot each card keeps for it.
 function NodeView({ node, live, queued }: { node: Node; live?: boolean; queued?: ReactNode }) {
-  const exporting = useContext(ExportCtx);
   const authHelp = useContext(AuthErrorCtx);
   const withdrawal = useContext(SteerWithdrawCtx);
   switch (node.kind) {
@@ -2913,7 +3026,6 @@ function NodeView({ node, live, queued }: { node: Node; live?: boolean; queued?:
             text={node.text}
             seq={seq}
             ts={node.ts}
-            linkable={!exporting}
             undelivered={node.delivery === 'failed' || node.delivery === 'unconfirmed'}
             queued={queued}
           />
@@ -3286,7 +3398,7 @@ function NodeView({ node, live, queued }: { node: Node; live?: boolean; queued?:
     case 'freeModel':
       return <FreeModelCard node={node} />;
     case 'authError':
-      return <AuthErrorCard message={node.message} seq={node.seq} settled={node.settled} />;
+      return <AuthErrorCard message={node.message} seq={node.seq} ts={node.ts} settled={node.settled} />;
     case 'autoRetry':
       return (
         <AutoRetryCard
@@ -3294,6 +3406,7 @@ function NodeView({ node, live, queued }: { node: Node; live?: boolean; queued?:
           message={node.message}
           seq={node.seq}
           stale={node.stale}
+          times={node.times}
           ts={node.ts}
           variant={node.variant}
         />
@@ -3422,8 +3535,19 @@ const RELAY_LOGIN = new Set(['claude', 'codex', 'kimi', 'antigravity']);
  * needs nothing on that box, and the cases it can't cover (a CLI too old to relay, no `script`)
  * report themselves with the command to run — as does the runtime's own message above.
  */
-function AuthErrorCard({ message, seq, settled }: { message: string; seq?: number; settled?: 'resolved' | 'superseded' }) {
+function AuthErrorCard({
+  message,
+  seq,
+  ts,
+  settled,
+}: {
+  message: string;
+  seq?: number;
+  ts?: string;
+  settled?: 'resolved' | 'superseded';
+}) {
   const help = useContext(AuthErrorCtx);
+  const [signedInHere, setSignedInHere] = useState(false);
   // A press that would be the server's own re-send is a promise only the server makes, and the
   // window's last bubble can be somebody else's — so this card asks for the answer rather than
   // quoting the bubble (the same rule, and the same hook, as the quota card's). Above the branches
@@ -3433,12 +3557,17 @@ function AuthErrorCard({ message, seq, settled }: { message: string; seq?: numbe
   useEffect(() => {
     if (retryIsTheServers) onNeedRetryText?.();
   }, [retryIsTheServers, onNeedRetryText]);
-  const provider = help?.provider;
+  const provider = help?.failedProvider ?? help?.provider;
   const local = !!provider && LOCAL_LOGIN.has(provider);
   const relayable = !!provider && RELAY_LOGIN.has(provider);
+  // A session on Pi's own configuration that holds no key (the runner's "Pi has no API key for …"): no key
+  // of Orbit's was rejected, so the remedy is a key to run on, not an update to one.
+  const piKeyless = provider === 'pi' && message.includes('Pi has no API key');
   const title = !help
     ? 'Authentication failed'
-    : local
+    : piKeyless
+      ? `Pi has no API key${help.runnerName ? ` on “${help.runnerName}”` : ''}`
+      : local
         ? `Sign-in expired${help.accountLabel ? ` for ${help.accountLabel}` : ''}${help.runnerName ? ` on “${help.runnerName}”` : ''}`
         : 'Provider authentication failed';
   // The session moved past it: one muted line, the runtime's words a click away, and no actions —
@@ -3455,47 +3584,93 @@ function AuthErrorCard({ message, seq, settled }: { message: string; seq?: numbe
     );
   }
   if (help && (provider === 'antigravity' || (help.runtime === 'antigravity' && antigravityRepair(message) === 'needsKey'))) {
-    return <AntigravityRepairCard repair="needsKey" help={help} seq={seq} />;
+    return <AntigravityRepairCard repair="needsKey" help={help} seq={seq} ts={ts} />;
   }
+  const failureAt = ts ?? help?.failedAt ?? undefined;
+  const signedIn = local && (signedInHere || !!help?.isSignedIn?.(failureAt, message));
+  const engineLabel = provider && provider in ENGINE_NAME ? ENGINE_NAME[provider as LoginEngine] : 'OpenCode';
+  const signedInAccount = help?.accountLabel ?? help?.readyAccountLabel;
+  const signedInTitle = `Signed in to ${engineLabel}${signedInAccount ? ` (${signedInAccount})` : ''}${help?.runnerName ? ` on “${help.runnerName}”` : ''}`;
+  const continues = !help?.retryText && !!help?.nothingToResend;
   return (
-    <div className="chat-authfix" data-seq={seq}>
+    <div className="chat-authfix" data-seq={seq} data-signed-in={signedIn ? 'true' : undefined}>
       <div className="chat-authfix-head">
-        <WarningFilled className="chat-authfix-icon" />
-        <div className="chat-authfix-title">{title}</div>
+        {signedIn ? (
+          <CheckCircleFilled className="chat-authfix-settled-ok" />
+        ) : (
+          <WarningFilled className="chat-authfix-icon" />
+        )}
+        <div className="chat-authfix-title">{signedIn ? signedInTitle : title}</div>
       </div>
-      <div className="chat-authfix-msg">{message}</div>
-      {local ? (
-        relayable ? (
-          help?.runnerId && (
+      {signedIn ? (
+        <>
+          <div className="chat-authfix-desc">
+            {continues
+              ? 'This runner is ready — nothing to re-send, so continue where it left off.'
+              : 'This runner is ready.'}
+          </div>
+          {relayable && help?.runnerId && (
             <RunnerSignIn
               runnerId={help.runnerId}
-              engine={help.provider as LoginEngine}
+              engine={provider as LoginEngine}
               account={help.account}
-              onDone={help.onRetry}
-              onUseApiKey={help.onUseApiKey}
+              since={failureAt}
+              onSignedIn={() => setSignedInHere(true)}
+              hidden
             />
-          )
-        ) : (
-          <div className="chat-authfix-desc">
-            Run <code>opencode auth login</code> on that machine and choose the provider there —
-            OpenCode's sign-in is provider-specific, so it can't be driven from here.
-          </div>
-        )
-      ) : help ? (
-        <>
-          {/* The key by its vendor and its own name — the same key may run on Claude Code, OpenCode and
-              DeepSeek Harness, so the engine is no way to name it, and its slug is nobody's. */}
-          <div className="chat-authfix-desc">
-            {help.keyName ? `${help.keyName.charAt(0).toUpperCase()}${help.keyName.slice(1)}` : 'The API key'} was
-            rejected. Update it on the Machines & models page, then send your message again.
-          </div>
-          {help.onUseApiKey && (
-            <button className="chat-authfix-go" onClick={help.onUseApiKey} type="button">
-              Update the API key
-            </button>
           )}
         </>
-      ) : null}
+      ) : (
+        <>
+          <div className="chat-authfix-msg">{message}</div>
+          {piKeyless ? (
+            <>
+              <div className="chat-authfix-desc">
+                Pi's own configuration there has no key. Pick one of your API keys in this session's Provider menu,
+                or add one to <code>~/.pi/agent</code> on that machine, then send your message again.
+              </div>
+              {help?.onUseApiKey && (
+                <button className="chat-authfix-go" onClick={help.onUseApiKey} type="button">
+                  Use an API key
+                </button>
+              )}
+            </>
+          ) : local ? (
+            relayable ? (
+              help?.runnerId && (
+                <RunnerSignIn
+                  runnerId={help.runnerId}
+                  engine={provider as LoginEngine}
+                  account={help.account}
+                  since={failureAt}
+                  onDone={help.onRetry}
+                  onSignedIn={() => setSignedInHere(true)}
+                  onUseApiKey={help.onUseApiKey}
+                />
+              )
+            ) : (
+              <div className="chat-authfix-desc">
+                Run <code>opencode auth login</code> on that machine and choose the provider there —
+                OpenCode's sign-in is provider-specific, so it can't be driven from here.
+              </div>
+            )
+          ) : help ? (
+            <>
+              {/* The key by its vendor and its own name — the same key may run on Claude Code, OpenCode and
+                  DeepSeek Harness, so the engine is no way to name it, and its slug is nobody's. */}
+              <div className="chat-authfix-desc">
+                {help.keyName ? `${help.keyName.charAt(0).toUpperCase()}${help.keyName.slice(1)}` : 'The API key'} was
+                rejected. Update it on the Machines & models page, then send your message again.
+              </div>
+              {help.onUseApiKey && (
+                <button className="chat-authfix-go" onClick={help.onUseApiKey} type="button">
+                  Update the API key
+                </button>
+              )}
+            </>
+          ) : null}
+        </>
+      )}
       {help?.onRetry && (
         <>
           {/* "my last message" is a promise the reader can't check — by this point it has usually
@@ -3503,14 +3678,17 @@ function AuthErrorCard({ message, seq, settled }: { message: string; seq?: numbe
               (the card is the whole session). Quote it, clamped, so the button is a decision
               rather than a leap of faith. */}
           {help.retryText && <div className="chat-authfix-last">{help.retryText}</div>}
-          <button
-            className="chat-authfix-retry"
-            onClick={help.onRetry}
-            disabled={help.retryDisabled}
-            type="button"
-          >
-            Retry — re-send my last message
-          </button>
+          <div className="chat-authfix-actions">
+            <button
+              className="chat-authfix-retry"
+              onClick={help.onRetry}
+              disabled={help.retryDisabled}
+              type="button"
+            >
+              {continues ? 'Continue' : 'Retry — re-send my last message'}
+            </button>
+            {continues && <span className="chat-authfix-note">Sends “{CONTINUE_MESSAGE}”</span>}
+          </div>
         </>
       )}
     </div>
@@ -3594,6 +3772,13 @@ export interface AutoRetryHelp {
    * the composer lists nothing after the spent model.
    */
   retryOnModel?: (limited: string) => { label: string; run: () => void } | null;
+  /**
+   * A provider that could not answer on the session's model (an overloaded model, Antigravity's
+   * "Output retries exhausted") may answer on another: the composer's next model and the press that
+   * sends the same words as Retry on it, which the session then stays on (docs/mocks/agy-output-retries).
+   * Null when the composer lists no other model. Not offered for a dropped connection, which no model fixes.
+   */
+  retryOnNextModel?: { label: string; run: () => void } | null;
   /** Open the composer's model menu, for a model other than the one `retryOnModel` names. */
   onOtherModel?: () => void;
   /** Turn the pending auto-retry off. */
@@ -3681,6 +3866,7 @@ function AutoRetryCard({
   message,
   seq,
   stale,
+  times,
   ts,
   variant,
 }: {
@@ -3688,6 +3874,7 @@ function AutoRetryCard({
   message: string;
   seq?: number;
   stale?: boolean;
+  times?: number;
   ts?: string;
   variant: AutoRetryVariant;
 }) {
@@ -3750,7 +3937,17 @@ function AutoRetryCard({
   // The runner's own connection broke before the provider answered (Antigravity's `request failed:`): the
   // card names the machine and its network instead of blaming the provider's API.
   const dropped = !quota && isDroppedConnectionErrorText(message);
+  // Antigravity's own "network issue" sentence: Google could not be reached, but unlike a dropped
+  // connection it does not say nothing ran, so the card does not promise that.
+  const unreachable = !quota && isNetworkIssueErrorText(message);
+  // Antigravity (`agy`) exiting abnormally mid-turn or during ACP handshake (host memory/disk pressure or crash).
+  const exited = !quota && isAntigravityExitedErrorText(message);
+  // Runner filesystem error while inspecting the checkout's `.agents` or project MCP config before starting.
+  const checkoutInspect = !quota && isCheckoutInspectErrorText(message);
   const runner = help?.runnerName ? `“${help.runnerName}”` : null;
+  // The next model runs on the same engine and checkout on this runner: no model fixes its network, process or disk.
+  const runnerLocal = dropped || unreachable || exited || checkoutInspect;
+  const onNextModel = !quota && !runnerLocal ? (help?.retryOnNextModel ?? null) : null;
 
   return (
     <div className="chat-quota" data-seq={seq} data-needs-you={needsYou}>
@@ -3761,7 +3958,19 @@ function AutoRetryCard({
           <ClockCircleFilled className="chat-quota-icon" />
         )}
         <div className="chat-quota-title">
-          {gaveUp ? 'Auto-retry gave up' : quota ? window.title : dropped ? 'Connection dropped' : 'Provider unavailable'}
+          {gaveUp
+            ? 'Auto-retry gave up'
+            : quota
+              ? window.title
+              : dropped
+                ? 'Connection dropped'
+                : unreachable
+                  ? 'Can’t reach Google'
+                  : exited
+                    ? 'Antigravity exited unexpectedly'
+                    : checkoutInspect
+                      ? 'Couldn’t read the checkout'
+                      : 'Provider unavailable'}
         </div>
       </div>
       <div className="chat-quota-msg">
@@ -3774,7 +3983,13 @@ function AutoRetryCard({
             ? `Tried ${help?.attempts} times — the quota still reports as spent. Over to you.`
             : dropped
               ? `Tried ${help?.attempts} times — the connection to Google still drops. Check ${runner ? `${runner}’s` : 'the runner’s'} network, then retry.`
-              : `Tried ${help?.attempts} times — the API is still failing. Over to you.`
+              : unreachable
+                ? `Tried ${help?.attempts} times — ${runner ?? 'the runner'} still can’t reach Google. Check its network, then retry.`
+                : exited
+                  ? `Tried ${help?.attempts} times — Antigravity keeps exiting on ${runner ?? 'the runner'}. Check its memory and disk space, then retry.`
+                  : checkoutInspect
+                    ? `Tried ${help?.attempts} times — ${runner ?? 'the runner'} still can’t read the checkout. Check its disk, then retry.`
+                    : `Tried ${help?.attempts} times — the API is still failing. Over to you.`
           : quota
             ? `${window.what} for ${cursor ? `${cursor.account} (${ENGINE_CLI_NAMES[AgentProvider.CURSOR]})` : (help?.provider ?? 'this provider')}${
                 help?.runnerName ? ` on “${help.runnerName}”` : ''
@@ -3783,7 +3998,13 @@ function AutoRetryCard({
                 : needsYou && !window.model ? ' Auto-retry is off.' : ''}`
             : `${dropped
                 ? `The connection from ${runner ?? 'this runner'} to Google broke before the model answered — nothing about your message caused it, and nothing ran. If this keeps happening, check that machine’s proxy or VPN.`
-                : `The ${help?.provider ?? 'provider'} API could not answer — nothing about your message caused it.`}${continues
+                : unreachable
+                  ? `${runner ?? 'This runner'} couldn’t reach Google’s server — nothing about your message caused it. If this keeps happening, check that machine’s proxy or VPN.`
+                  : exited
+                    ? `Antigravity stopped on ${runner ?? 'this runner'} before finishing the turn — nothing about your message caused it. If this keeps happening, check that machine’s memory and disk space.`
+                    : checkoutInspect
+                      ? `${runner ?? 'This runner'} hit a filesystem error while checking the checkout before starting — nothing about your message caused it, and nothing ran. If this keeps happening, check that machine’s disk.`
+                      : `The ${help?.provider ?? 'provider'} API could not answer — nothing about your message caused it.`}${continues
                  ? ` Nothing to re-send — the failure landed on a turn that wasn’t yours.`
                  : needsYou ? ' Auto-retry is off.' : ''}`}
       </div>
@@ -3808,7 +4029,12 @@ function AutoRetryCard({
       )}
       {/* The error verbatim. Which one it was is the only actionable detail if it keeps
           recurring, and unlike a quota's sentence it is not restated by anything above. */}
-      {!quota && <div className="chat-quota-err">{message}</div>}
+      {!quota && (
+        <div className="chat-quota-err">
+          {message}
+          {times && times > 1 ? `  ×${times}` : ''}
+        </div>
+      )}
       {!armed && !firing && !gaveUp && live && window.model && rearmAt() && (
         <div className="chat-quota-when">
           Resets <b>{formatClock(rearmAt()!)}</b>{' '}
@@ -3929,9 +4155,13 @@ function AutoRetryCard({
               <span className="chat-quota-note">
                 {quota
                   ? 'The quota hasn’t reset yet — this will likely fail again.'
-                  : dropped
+                  : dropped || unreachable
                     ? 'The connection may still drop — this could fail again.'
-                    : 'The API may still be failing — this could fail again.'}
+                    : exited
+                      ? 'The runner may still be under load — this could fail again.'
+                      : checkoutInspect
+                        ? 'The disk error may not have cleared — this could fail again.'
+                        : 'The API may still be failing — this could fail again.'}
               </span>
             ) : continues ? (
               // Said here rather than left to the transcript: the sentence is the platform's, and
@@ -3939,6 +4169,24 @@ function AutoRetryCard({
               <span className="chat-quota-note">Sends “{CONTINUE_MESSAGE}”</span>
             ) : null}
           </div>
+          )}
+          {(onNextModel || (!quota && !runnerLocal && help.onOtherModel)) && (
+            // The provider could not answer on this model; another may (docs/mocks/agy-output-retries). The
+            // same words go out on it, and the session stays on that model. A row of its own, so the note
+            // beside Retry ("this could fail again") is not read as said of the other model.
+            <div className="chat-quota-actions">
+              <span className="chat-quota-note">Or another model:</span>
+              {onNextModel && (
+                <button className="chat-quota-retry" onClick={onNextModel.run} disabled={help.retryDisabled} type="button">
+                  {continues ? 'Continue' : 'Retry'} on {onNextModel.label}
+                </button>
+              )}
+              {help.onOtherModel && (
+                <button type="button" className="chat-quota-link" onClick={help.onOtherModel}>
+                  Other model…
+                </button>
+              )}
+            </div>
           )}
         </>
       )}
@@ -4002,6 +4250,7 @@ function UserBubble({ node, queued }: { node: TextNode; queued?: ReactNode }) {
   // A queued turn's held tag, or a running turn's "Running · over limit": both end the bubble's own meta row,
   // so the tag sits right under the message rather than on a second row below its (hover-only) copy and time.
   const held = foot && !queued && foot.seq === node.seq ? foot.tag : null;
+  const acceptedCancels = useContext(AcceptedTurnCancelCtx);
   const onReply = useContext(TranscriptReplyCtx);
   const [copied, setCopied] = useState(false);
   // The "Copied" reset is cancelled when this goes, so it never updates a component that is gone.
@@ -4102,6 +4351,11 @@ function UserBubble({ node, queued }: { node: TextNode; queued?: ReactNode }) {
     ) : node.steer ? (
       <SteerState node={node} typed={typed} />
     ) : null;
+  // Accepted and not echoed yet: shown with copy and time, so a message that lands at once does not flash it.
+  // A failed translation's foot carries its own Cancel.
+  const cancelAccepted = !queued && !held && !status && translation?.state !== 'FAILED' && node.turnId
+    ? acceptedCancels?.get(node.turnId)
+    : undefined;
   return (
     <div className="chat-user-wrap">
       {node.externalSender && <div className="chat-user-from">{externalSenderLabel(node.externalSender)}</div>}
@@ -4129,7 +4383,7 @@ function UserBubble({ node, queued }: { node: TextNode; queued?: ReactNode }) {
             : `Show ${(typed.length - USER_BUBBLE_TRUNCATE).toLocaleString()} more characters`}
         </button>
       )}
-      {(typed || status || held || translationFoot) && (
+      {(typed || status || held || translationFoot || cancelAccepted) && (
         // A failed translation's line says why and can wrap (frame 7): the row then grows below the bubble.
         <div className={translation?.state === 'FAILED' ? 'chat-user-meta has-failure-foot' : 'chat-user-meta'}>
           {/* A delivered translation's flip opens the row; copy and the time stay together at its
@@ -4167,10 +4421,25 @@ function UserBubble({ node, queued }: { node: TextNode; queued?: ReactNode }) {
           {!flipFoot && translationFoot}
           {status}
           {held}
+          {cancelAccepted && (
+            <>
+              {((typed && node.ts) || (!flipFoot && translationFoot)) && <span className="chat-meta-sep">·</span>}
+              <button type="button" className="chat-accepted-cancel" onClick={cancelAccepted}>
+                Cancel
+              </button>
+            </>
+          )}
         </div>
       )}
     </div>
   );
+}
+
+function sentImageGridClass(count: number): string {
+  if (count <= 1) return 'chat-images';
+  return count === 2 || count === 4
+    ? 'chat-images chat-images-grid chat-images-grid-2'
+    : 'chat-images chat-images-grid chat-images-grid-3';
 }
 
 // A user turn's images and files: the instant local previews when present, else the durable refs
@@ -4180,20 +4449,28 @@ function TurnAttachments({ node }: { node: TextNode }) {
   const localImgs = node.images && node.images.length ? node.images : undefined;
   const refs = node.attachmentRefs ?? [];
   const imgRefs = localImgs ? [] : refs.filter((r) => !r.mime || r.mime.startsWith('image/'));
-  const fileRefs = refs.filter((r) => r.mime && !r.mime.startsWith('image/'));
+  const videoRefs = refs.filter((r) => r.mime?.startsWith('video/'));
+  const fileRefs = refs.filter((r) => r.mime && !r.mime.startsWith('image/') && !r.mime.startsWith('video/'));
   return (
     <>
       {localImgs && (
-        <div className="chat-images">
+        <div className={sentImageGridClass(localImgs.length)}>
           {localImgs.map((im, i) => (
             <ChatImage key={i} src={im.url} />
           ))}
         </div>
       )}
       {imgRefs.length > 0 && (
-        <div className="chat-images">
+        <div className={sentImageGridClass(imgRefs.length)}>
           {imgRefs.map((r) => (
             <AttachmentImage key={r.id} id={r.id} />
+          ))}
+        </div>
+      )}
+      {videoRefs.length > 0 && (
+        <div className="chat-images">
+          {videoRefs.map((r) => (
+            <AttachmentVideo key={r.id} id={r.id} mime={r.mime!} name={r.name} />
           ))}
         </div>
       )}
@@ -4431,6 +4708,61 @@ function ResolvedAttachmentImage({
   if (!url) return <span className={loadingClassName} />;
   return <ChatImage src={url} className={className} alt={alt} />;
 }
+
+// A video the user sent, in the browser's own player inside the bubble. Its bytes are fetched like an
+// image's (the endpoint is bearer-guarded). Whatever it cannot play (an export, which embeds no video;
+// bytes that have gone or would not load; a format this browser can't decode) is the download chip.
+export function AttachmentVideo({ id, mime, name }: { id: string; mime: string; name?: string }) {
+  const resolve = useContext(AttachmentResolverContext);
+  const exp = useContext(ExportCtx);
+  const [url, setUrl] = useState<string | null>(null);
+  const [failed, setFailed] = useState(false);
+  useEffect(() => {
+    if (exp) return;
+    let active = true;
+    let made: string | null = null;
+    setUrl(null);
+    setFailed(false);
+    resolveFileObjectUrl(resolve, id)
+      .then(async (inert) => {
+        try {
+          return await playableVideoUrl(inert, mime);
+        } finally {
+          URL.revokeObjectURL(inert);
+        }
+      })
+      .then((u) => {
+        if (!u) throw new Error('not a video');
+        if (active) {
+          made = u;
+          setUrl(u);
+        } else {
+          URL.revokeObjectURL(u);
+        }
+      })
+      .catch(() => {
+        if (active) setFailed(true);
+      });
+    return () => {
+      active = false;
+      if (made) URL.revokeObjectURL(made);
+    };
+  }, [id, mime, resolve, exp]);
+  if (exp || failed) return <AttachmentFile id={id} name={name} mime={mime} card />;
+  if (!url) return <span className="chat-video chat-image-loading" />;
+  return (
+    <video
+      className="chat-video"
+      src={url}
+      controls
+      preload="metadata"
+      playsInline
+      aria-label={name || 'Video sent by user'}
+      onError={() => setFailed(true)}
+    />
+  );
+}
+
 
 const GENERIC_ATTACHMENT_NAMES = new Set(['attached file', 'file', 'untitled file', 'attachment', 'download']);
 
@@ -5239,6 +5571,7 @@ function PreviewFileChip({
           </Button>
         }
       >
+        {data != null && <MissingStylesNote data={data} className="chat-html-preview-styles-note" />}
         {data != null ? (
           <FilePreviewBody
             name={name}
@@ -5407,13 +5740,14 @@ export const MD = memo(function MD({
   // stays the link it is today; nothing here asks the server for card data it could not draw.
   const cards = useContext(OrbitLinkCardsCtx);
   const exporting = useContext(ExportCtx) != null;
+  const shown = useContext(CreatedLinksCtx)?.shown;
   const plugins: RemarkPlugins = breaks
     ? [remarkGfm, remarkHardBreaks, remarkHtmlBlocks]
     : [remarkGfm, remarkHtmlBlocks];
   // The plugin and its options, as unified's own tuple: an entry here is an *attacher*, and a card
   // plugin handed over already called would be installed as one and asked to read a tree it was
   // never given.
-  if (cards && !exporting) plugins.push([orbitLinkRemarkPlugin, { host: cards.host }], orbitLinkGroupRemarkPlugin);
+  if (cards && !exporting) plugins.push([orbitLinkRemarkPlugin, { host: cards.host, shown }], orbitLinkGroupRemarkPlugin);
   if (tail) plugins.push(remarkTail);
   return (
     <div className="md">
@@ -5491,11 +5825,12 @@ function TranslatedReply({ node }: { node: TextNode }) {
   const [shownOriginal, flip] = useShownOriginal(replyTranslationKey(node.seq));
   const translation = node.replyTranslation;
   // "Show both languages": the translation on top, the English the agent wrote under it; no flip.
-  // "Hide original" leaves the translation alone, per message and never persisted.
+  // "Hide original" leaves the translation alone and "Hide translation" (the flip's key) the
+  // original alone, per message and never persisted (docs/mocks/translation-original-only).
   const bilingualOn = useContext(TranslationCtx)?.bilingual === true && translation?.text !== undefined;
   const [originalHidden, toggleHidden] = useShownOriginal(replyOriginalHiddenKey(node.seq));
-  const bilingual = bilingualOn && !originalHidden;
-  const flipped = shownOriginal && !bilingualOn;
+  const bilingual = bilingualOn && !originalHidden && !shownOriginal;
+  const flipped = shownOriginal;
   const translated = translation?.text !== undefined && !flipped ? translation.text : node.text;
   const pending = !translation && node.awaitsTranslation;
   // Block by block when the two texts pair (03-interleaved.png); whole, as before, when they do not.
@@ -5509,7 +5844,7 @@ function TranslatedReply({ node }: { node: TextNode }) {
     <ReplyTranslationFoot
       translation={translation}
       seq={node.seq}
-      flipped={false}
+      flipped={flipped}
       onFlip={flip}
       originalHidden={originalHidden}
       onHideOriginal={toggleHidden}
@@ -5743,6 +6078,34 @@ function batchTasks(node: ToolNode): BatchTaskInput[] | null {
  * big enough to clip is past the ceiling anyway, and refetching it would be the price of a card
  * nobody asked to open.
  */
+/** Orbit's creates, whose row draws what they wrote under it once the receipt says it was written. */
+const ORBIT_CREATE_TOOLS = new Set(['mcp__orbit__task_create', 'mcp__orbit__task_create_batch', 'mcp__orbit__project_create']);
+
+/** What a create call wrote, as the refs its row draws cards for; empty for any other call, or one that wrote nothing. */
+function createdLinks(name: string, content: unknown, isError: boolean | undefined): OrbitLinkRef[] {
+  if (!ORBIT_CREATE_TOOLS.has(name) || isError) return [];
+  return writtenReceiptLinks(resultText(content)).flatMap((ref): OrbitLinkRef[] => {
+    const target = targetForReference(ref);
+    return target ? [{ target, source: { kind: 'ref', ref } }] : [];
+  });
+}
+
+/**
+ * The objects this transcript's create rows already draw as cards (by `linkKey`), so a reply that
+ * names one on a line of its own leaves it a link instead of drawing it twice. Seeded from the loaded
+ * results; a row whose result was clipped adds its own once it has read the whole one.
+ */
+const CreatedLinksCtx = createContext<{ shown: ReadonlySet<string>; add: (keys: string[]) => void } | null>(null);
+
+function createdKeysOf(nodes: Node[], out = new Set<string>()): Set<string> {
+  for (const node of nodes) {
+    if (node.kind !== 'tool') continue;
+    if (node.result) for (const link of createdLinks(node.name, node.result.content, node.result.isError)) out.add(linkKey(link.target));
+    createdKeysOf(node.children, out);
+  }
+  return out;
+}
+
 function isAutoOpenBatch(node: ToolNode): boolean {
   const tasks = batchTasks(node);
   return !!tasks && !node.truncated && tasks.length <= BATCH_AUTO_OPEN_MAX;
@@ -5826,18 +6189,29 @@ function ToolView({ node, live, startOpen }: { node: ToolNode; live?: boolean; s
   // So does the owner's chat reply to a card, whose words are the end of the result.
   const chatReply = ownerChatReplyOf(node) !== null;
   const landingSubmitCall = isLandingSubmitCandidateTool(node.name);
-  const needsWholeResult = node.name === 'mcp__orbit__session_create' || isQuestion || draftCall || chatReply || landingSubmitCall;
+  // A create draws what it wrote under its row (`OrbitLinkCreated`), read off its receipt while folded.
+  const createCall = ORBIT_CREATE_TOOLS.has(node.name);
+  const needsWholeResult =
+    node.name === 'mcp__orbit__session_create' || isQuestion || draftCall || chatReply || landingSubmitCall || createCall;
   const hideResult = resultRepeatsBody(node);
   const fullResult = useFullPayload(
     node.result?.seq ?? 0,
     node.result?.truncated,
-    ((manualOpen ?? usuallyOpen) || needsWholeResult) && !!node.result && !hideResult,
+    ((manualOpen ?? usuallyOpen) || needsWholeResult) && !!node.result && (!hideResult || createCall),
   );
   const input = fullInput?.input ?? node.input;
   const resultContent = fullResult ? fullResult.content : node.result?.content;
   // How a question ended lives only in the result text ("The user answered: …"), so the card reads
   // it back (`questionOutcome`, the same reader the native client is held to).
   const answer = node.result ? resultText(resultContent) : '';
+  const created = useMemo(
+    () => (createCall ? createdLinks(node.name, answer, node.result?.isError) : []),
+    [createCall, node.name, answer, node.result?.isError],
+  );
+  const createdLinksCtx = useContext(CreatedLinksCtx);
+  useEffect(() => {
+    if (created.length) createdLinksCtx?.add(created.map((link) => linkKey(link.target)));
+  }, [createdLinksCtx, created]);
   const ownerWords = chatReply ? ownerChatWords(answer) : null;
   const questions = useMemo(() => (isQuestion ? askedQuestions(input) : []), [isQuestion, input]);
   const outcome = useMemo(
@@ -6020,6 +6394,11 @@ function ToolView({ node, live, startOpen }: { node: ToolNode; live?: boolean; s
             ) : (
               <SubagentLiveLine node={node} live={live} />
             )))}
+        {created.length > 0 && (
+          <div className="chat-tool-created">
+            <OrbitLinkCreated links={created} />
+          </div>
+        )}
         {questions.length > 0 && !(hasDetail && open) && (
           <QuestionFolded
             questions={shown}

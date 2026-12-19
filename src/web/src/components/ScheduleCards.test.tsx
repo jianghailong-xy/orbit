@@ -90,7 +90,17 @@ const click = async (el: Element) => {
   await act(async () => { (el as HTMLElement).click(); });
   await flush();
 };
-const button = (label: string) => [...host.querySelectorAll<HTMLButtonElement>('button')].find((b) => b.textContent === label)!;
+/** The words ON a button, without the key hint the card draws inside it (`CardHotkey.ts`). */
+const words = (b: Element) => {
+  const copy = b.cloneNode(true) as Element;
+  copy.querySelectorAll('.approval-kbd').forEach((k) => k.remove());
+  return copy.textContent;
+};
+const button = (label: string) => [...host.querySelectorAll<HTMLButtonElement>('button')].find((b) => words(b) === label)!;
+const pressEnter = async (init: KeyboardEventInit = {}) => {
+  await act(async () => { window.dispatchEvent(new KeyboardEvent('keydown', { key: 'Enter', bubbles: true, ...init })); });
+  await flush();
+};
 const facts = (card: Element) =>
   Object.fromEntries([...card.querySelectorAll('dt')].map((dt) => [dt.textContent, dt.nextElementSibling!.textContent]));
 
@@ -126,7 +136,7 @@ describe('the create card in a conversation (board 2/2 ①)', () => {
     expect(card.querySelector('[data-fact="may"] b')!.textContent).toBe('Check only');
     expect(card.querySelector('[data-fact="costs"] b')!.textContent).toBe('7 runs a week');
     expect(card.querySelector('.sched-card-note')!.textContent).toBe("You'll hear about new versions and failures only.");
-    expect([...card.querySelectorAll('.sched-card-foot button')].map((b) => b.textContent)).toEqual(['Not now', 'Create']);
+    expect([...card.querySelectorAll('.sched-card-foot button')].map(words)).toEqual(['Not now', 'Create']);
   });
 
   it('ends with the notice the server built from the proposal’s findings, else the generic line', async () => {
@@ -152,6 +162,30 @@ describe('the create card in a conversation (board 2/2 ①)', () => {
     await click(button('Create'));
     expect(calls.find((c) => c.method === 'POST')).toEqual({ path: '/schedule-requests/req-codex-create/allow', method: 'POST', body: {} });
     expect(host.querySelector('.sched-card-foot')).toBeNull();
+  });
+
+  it('Enter creates, and the Create button says so', async () => {
+    serve();
+    await render(<cards.ScheduleCardView card={CREATE_CARD} />);
+    expect(button('Create').querySelector('.approval-kbd')!.textContent).toBe('Enter');
+    expect(button('Not now').querySelector('.approval-kbd')).toBeNull();
+    await pressEnter();
+    expect(calls.filter((c) => c.method === 'POST')).toEqual([{ path: '/schedule-requests/req-codex-create/allow', method: 'POST', body: {} }]);
+    expect(host.querySelector('.sched-card-foot')).toBeNull();
+  });
+
+  it('leaves Enter to a focused button, and the inspector’s copy holds no keys', async () => {
+    serve();
+    await render(<cards.ScheduleCardView card={CREATE_CARD} />);
+    button('Not now').focus();
+    await pressEnter();
+    expect(calls.filter((c) => c.method === 'POST')).toEqual([]);
+    act(() => root?.unmount());
+    host.remove();
+    await render(<cards.ScheduleCreateCardView card={CREATE_CARD} layout="panel" />);
+    expect(host.querySelector('.approval-kbd')).toBeNull();
+    await pressEnter();
+    expect(calls.filter((c) => c.method === 'POST')).toEqual([]);
   });
 
   it('sends the browser’s zone when the card names none', async () => {
@@ -191,7 +225,7 @@ describe('the envelope card (board 2/2 ② ③)', () => {
     });
     expect(card.querySelector('[data-fact="asked"] b')!.textContent).toBe('Daily 10:00');
     expect(card.querySelector('.sched-card-note')!.textContent).toBe('Applies from the next run.');
-    expect([...card.querySelectorAll('.sched-card-foot button')].map((b) => b.textContent)).toEqual(['Keep weekly', 'Allow']);
+    expect([...card.querySelectorAll('.sched-card-foot button')].map(words)).toEqual(['Keep weekly', 'Allow']);
     await click(button('Keep weekly'));
     expect(calls.find((c) => c.method === 'POST')!.path).toBe('/schedule-requests/req-codex-daily/decline');
   });
@@ -217,6 +251,14 @@ describe('the envelope card (board 2/2 ② ③)', () => {
       .toBe('Applies from the next run. Each run checks this again before it starts.');
     await click(button('Allow'));
     expect(calls.find((c) => c.method === 'POST')!.path).toBe('/schedule-requests/req-codex-pr/allow');
+  });
+
+  it('Enter allows, and the Allow button says so', async () => {
+    serve();
+    await render(<cards.ScheduleCardView card={OPEN_PRS_CARD} />);
+    expect(button('Allow').querySelector('.approval-kbd')!.textContent).toBe('Enter');
+    await pressEnter();
+    expect(calls.filter((c) => c.method === 'POST').map((c) => c.path)).toEqual(['/schedule-requests/req-codex-pr/allow']);
   });
 });
 

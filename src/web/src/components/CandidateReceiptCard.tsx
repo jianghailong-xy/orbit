@@ -1,4 +1,4 @@
-import { Fragment, useEffect, useRef, useState, type JSX } from 'react';
+import { Fragment, useEffect, useRef, useState, type JSX, type MouseEvent } from 'react';
 import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query';
 import {
   CheckCircleFilled,
@@ -12,29 +12,41 @@ import type {
   ProjectLandingPlanStepDto,
   ProjectOpenItemRow,
 } from '@orbit/shared';
-import { api, fetchAttachmentObjectUrl } from '../api';
+import { api, fetchAttachment } from '../api';
+import { userFileUrl } from '../lib/userFile';
 import { encodeId } from '../lib/idCodec';
 import {
+  COMPACT_LANDING_COPY as COMPACT,
   INLINE_LANDING_COPY as COPY,
   OWNER_REVIEW_LANDING_COPY as REVIEW,
+  amendedPlanSteps,
   approveLandingCandidate,
   boundLandingQuestion,
   cancelLandingCandidate,
   candidateBranchName,
   candidateDurationLabel,
+  candidateOwnerActions,
+  candidateOwnerBrief,
   candidateStagePills,
+  clearInjectionLandingCandidate,
+  currentPlanSteps,
   declineLandingCandidate,
   formatDurationSeconds,
+  isAgentsFixing,
   isCandidateTerminal,
+  isLandingMovedOn,
   ownerReviewMode,
   ownerReviewStagePills,
   projectLandingsQuery,
   quietLivenessLabel,
+  quietMinutes,
   resolveLineageCandidate,
   shellStepSandboxBadge,
   shortSha,
   stepDurationLabel,
+  stepLeftWithoutResult,
   stepNeedsDecision,
+  stepNeverRan,
   stepWaitsUpstream,
 } from '../lib/landingPolicy';
 import { streamPoll } from '../lib/listBudget';
@@ -49,47 +61,57 @@ import { Textarea } from './ui/Textarea';
 import './LandingPolicy.css';
 
 export interface EvidenceThumbnailItem {
-  fileId: string;
-  fileName?: string | null;
+  /** Every file of one step whose entries carry this same text: they draw as one card. */
+  fileIds: readonly string[];
   caption?: string | null;
   failed?: boolean;
 }
 
+/** What one evidence file turned out to be: a picture with its stored name, or nothing to draw. */
+type LoadedEvidence = { kind: 'image'; url: string; name: string } | { kind: 'none' };
+
 /**
- * Renders authenticated evidence image thumbnails (using `fetchAttachmentObjectUrl`) with a click-to-zoom
- * `ImagePreview` lightbox. Falls back gracefully to a labeled tile while loading or when offline/in jsdom.
+ * Renders authenticated evidence image thumbnails with a click-to-zoom `ImagePreview` lightbox. A card is
+ * drawn only once one of its files has loaded and is an image: a name with no stored file, or a file that
+ * is not a picture, draws nothing (no grey tile with a made-up file name).
  */
 export function EvidenceThumbnailStrip({
   items,
 }: {
   items: readonly EvidenceThumbnailItem[];
 }): JSX.Element | null {
-  const [urls, setUrls] = useState<ReadonlyMap<string, string>>(() => new Map());
+  const [loaded, setLoaded] = useState<ReadonlyMap<string, LoadedEvidence>>(() => new Map());
   const [previewIndex, setPreviewIndex] = useState<number | null>(null);
   const held = useRef<Set<string>>(new Set());
   const asked = useRef<Set<string>>(new Set());
 
   useEffect(() => {
     let active = true;
+    const settle = (fileId: string, value: LoadedEvidence) =>
+      setLoaded((prev) => new Map(prev).set(fileId, value));
     for (const item of items) {
-      if (!item.fileId || asked.current.has(item.fileId)) continue;
-      asked.current.add(item.fileId);
-      fetchAttachmentObjectUrl(item.fileId)
-        .then((url) => {
-          if (!active) {
-            if (typeof URL !== 'undefined' && URL.revokeObjectURL) URL.revokeObjectURL(url);
-            return;
-          }
-          held.current.add(url);
-          setUrls((prev) => {
-            const next = new Map(prev);
-            next.set(item.fileId, url);
-            return next;
+      for (const fileId of item.fileIds) {
+        if (!fileId || asked.current.has(fileId)) continue;
+        asked.current.add(fileId);
+        fetchAttachment(fileId)
+          .then(async ({ blob, mime, fileName }) => {
+            if (!mime.startsWith('image/')) {
+              if (active) settle(fileId, { kind: 'none' });
+              return;
+            }
+            const url = await userFileUrl(blob);
+            if (!active) {
+              if (typeof URL !== 'undefined' && URL.revokeObjectURL) URL.revokeObjectURL(url);
+              return;
+            }
+            held.current.add(url);
+            settle(fileId, { kind: 'image', url, name: fileName?.trim() || '' });
+          })
+          .catch(() => {
+            // No stored file (or offline): nothing is drawn for it.
+            if (active) settle(fileId, { kind: 'none' });
           });
-        })
-        .catch(() => {
-          // Graceful fallback tile stays visible if attachment bytes cannot be loaded.
-        });
+      }
     }
     return () => {
       active = false;
@@ -103,28 +125,36 @@ export function EvidenceThumbnailStrip({
     held.current.clear();
   }, []);
 
-  if (items.length === 0) return null;
+  const cards = items
+    .map((item) => ({
+      item,
+      images: item.fileIds
+        .map((id) => loaded.get(id))
+        .filter((l): l is Extract<LoadedEvidence, { kind: 'image' }> => l?.kind === 'image'),
+    }))
+    .filter((card) => card.images.length > 0);
+  if (cards.length === 0) return null;
+  const pictures = cards.flatMap((card) => card.images.map((image) => ({ image, caption: card.item.caption })));
 
+  let first = 0;
   return (
     <>
       <div className="candidate-evidence-grid" data-evidence-strip="true">
-        {items.map((item, index) => {
-          const url = urls.get(item.fileId);
-          const label = item.fileName?.trim() || `evidence-${index + 1}.png`;
+        {cards.map(({ item, images }) => {
+          const at = first;
+          first += images.length;
+          const cover = images[0]!;
+          const label = images.length > 1 ? `${cover.name || 'Screenshot'} +${images.length - 1}` : cover.name;
           return (
             <button
-              key={`${item.fileId}-${index}`}
+              key={item.fileIds.join(',')}
               type="button"
               className={`candidate-evidence-tile${item.failed ? ' is-failed' : ''}`}
-              data-evidence-file={item.fileId}
-              onClick={() => setPreviewIndex(index)}
+              data-evidence-file={item.fileIds.join(' ')}
+              onClick={() => setPreviewIndex(at)}
             >
-              {url ? (
-                <img className="candidate-evidence-thumb" src={url} alt={label} />
-              ) : (
-                <div className="candidate-evidence-placeholder">{label}</div>
-              )}
-              <span className="candidate-evidence-name">{label}</span>
+              <img className="candidate-evidence-thumb" src={cover.url} alt={cover.name || item.caption || 'Screenshot'} />
+              {label ? <span className="candidate-evidence-name">{label}</span> : null}
               {item.caption ? <span className="candidate-evidence-caption">{item.caption}</span> : null}
             </button>
           );
@@ -136,12 +166,9 @@ export function EvidenceThumbnailStrip({
           onClose={() => setPreviewIndex(null)}
           current={previewIndex}
           onCurrentChange={setPreviewIndex}
-          group={items.length > 1}
-          items={items.map((item, idx) => ({
-            src: urls.get(item.fileId),
-            alt: item.fileName?.trim() || `evidence-${idx + 1}.png`,
-          }))}
-          caption={items[previewIndex]?.caption || items[previewIndex]?.fileName || undefined}
+          group={pictures.length > 1}
+          items={pictures.map(({ image, caption }) => ({ src: image.url, alt: image.name || caption || 'Screenshot' }))}
+          caption={pictures[previewIndex]?.caption || pictures[previewIndex]?.image.name || undefined}
         />
       ) : null}
     </>
@@ -163,6 +190,11 @@ function StepStatusGlyph({ status }: { status: ProjectLandingPlanStepDto['status
       );
     case 'RUNNING':
       return <LoadingOutlined className="candidate-step-glyph is-running" spin aria-label="Running" />;
+    // Fails the same way on main: slate, not red; it does not count against the change (board frame V).
+    case 'PREEXISTING':
+      return (
+        <span className="candidate-step-glyph is-preexisting" role="img" aria-label={REVIEW.ALREADY_FAILING_ON_MAIN}>=</span>
+      );
     default:
       return <ClockCircleOutlined className="candidate-step-glyph is-pending" aria-label="Pending" />;
   }
@@ -191,24 +223,32 @@ function SessionLinkAction({
   );
 }
 
-function candidateEvidenceItems(candidate: ProjectLandingCandidateDto): EvidenceThumbnailItem[] {
+/**
+ * The evidence cards of a candidate's steps: one card per step and text, so two entries of one step that
+ * carry the same text draw once. A step the coordinator handles (`stepLeftToCoordinator`) draws none: its
+ * verifier note is not evidence for the owner.
+ */
+function candidateEvidenceItems(
+  candidate: ProjectLandingCandidateDto,
+  leftToCoordinator: (step: ProjectLandingPlanStepDto) => boolean,
+): EvidenceThumbnailItem[] {
   const out: EvidenceThumbnailItem[] = [];
   for (const step of candidate.plan?.steps ?? []) {
+    if (step.evidenceFileIds.length === 0 || leftToCoordinator(step)) continue;
     const failed = step.status === 'FAILED' || step.status === 'INCONCLUSIVE';
-    for (let idx = 0; idx < step.evidenceFileIds.length; idx += 1) {
-      const fileId = step.evidenceFileIds[idx]!;
-      out.push({
-        fileId,
-        fileName: `${step.name.toLowerCase().replace(/[^a-z0-9]+/g, '-').replace(/^-|-$/g, '') || 'evidence'}-${idx + 1}.png`,
-        caption: step.summary || (failed ? 'Annotated failing element' : 'Verified evidence'),
-        failed,
-      });
-    }
+    const caption = step.summary || (failed ? 'Annotated failing element' : 'Verified evidence');
+    out.push({ fileIds: [...new Set(step.evidenceFileIds)], caption, failed });
   }
   return out;
 }
 
 function stepSummaryLine(step: ProjectLandingPlanStepDto): { text: string; mono: boolean; error: boolean } | null {
+  if (step.status === 'PREEXISTING') {
+    return { text: REVIEW.FAILS_SAME_ON_MAIN(step.baseline?.baseSha7 ?? null, step.baseline?.summary?.trim() || step.summary?.trim() || null), mono: false, error: false };
+  }
+  if (step.baseline?.outcome === 'RUNNING') {
+    return { text: REVIEW.CHECKING_MAIN(step.exitCode), mono: false, error: false };
+  }
   const failed = step.status === 'FAILED';
   if (step.kind === 'SHELL') {
     if ((failed || stepNeedsDecision(step)) && step.summary) return { text: step.summary, mono: false, error: failed };
@@ -238,6 +278,32 @@ function firstSentence(text: string | null | undefined): string | null {
   return (match ? match[1]! : trimmed).replace(/[.!?]$/, '');
 }
 
+/** Opens the landing that took this one's place: its session once read, else its card below in this chat. */
+function NewLandingLink({
+  candidateId,
+  sessionId,
+  label,
+  onOpenSession,
+}: {
+  candidateId: string;
+  sessionId: string | null;
+  label: string;
+  onOpenSession?: (sessionId: string) => void;
+}): JSX.Element {
+  return sessionId ? (
+    <SessionLinkAction sessionId={sessionId} label={`${label} ›`} onOpenSession={onOpenSession} />
+  ) : (
+    <button
+      type="button"
+      className="candidate-link-btn"
+      data-new-landing={candidateId}
+      onClick={() => document.querySelector(`[data-candidate-id="${CSS.escape(candidateId)}"]`)?.scrollIntoView({ block: 'center' })}
+    >
+      {`${label} ›`}
+    </button>
+  );
+}
+
 /** What the coordinator did with a decline (board frame G), from the server's own fields. */
 function DeclinedCoordinatorLine({
   candidate,
@@ -254,18 +320,13 @@ function DeclinedCoordinatorLine({
     body = <><strong>{REVIEW.COORDINATOR_STOPPED}</strong>{` ${REVIEW.COORDINATOR_STOPPED_TAIL}`}</>;
   } else if (candidate.replacedByCandidateId) {
     body = <><strong>{REVIEW.COORDINATOR_REVISING}</strong>{` ${REVIEW.COORDINATOR_REVISING_TAIL}`}</>;
-    const replacement = candidate.replacedByCandidateId;
-    action = newLandingSessionId ? (
-      <SessionLinkAction sessionId={newLandingSessionId} label={`${REVIEW.NEW_LANDING} ›`} onOpenSession={onOpenSession} />
-    ) : (
-      // Until its landing session is read, the new landing is found where it is drawn: below in this chat.
-      <button
-        type="button"
-        className="candidate-link-btn"
-        onClick={() => document.querySelector(`[data-candidate-id="${CSS.escape(replacement)}"]`)?.scrollIntoView({ block: 'center' })}
-      >
-        {`${REVIEW.NEW_LANDING} ›`}
-      </button>
+    action = (
+      <NewLandingLink
+        candidateId={candidate.replacedByCandidateId}
+        sessionId={newLandingSessionId}
+        label={REVIEW.NEW_LANDING}
+        onOpenSession={onOpenSession}
+      />
     );
   } else {
     body = <><strong>{REVIEW.COORDINATOR_NOTIFIED}</strong>{` ${REVIEW.COORDINATOR_NOTIFIED_TAIL}`}</>;
@@ -450,7 +511,7 @@ function BoundQuestionBlock({
 
 /** The part of the project document the coordinator row reads (`GET /projects/:id`). */
 interface CandidateProjectView {
-  name?: string | null;
+  title?: string | null;
   coordinatorSessionId?: string | null;
 }
 
@@ -460,7 +521,7 @@ interface CandidateProjectView {
  *
  * A NEEDS_OWNER candidate is drawn by who holds it (board `docs/mocks/landing-card-needs-owner`):
  * the coordinator (C), the coordinator's question to the owner (D), the owner for untrusted content
- * (E) or for any other reason (E's doors, no banner). A declined one is one line that says who
+ * (E1/E2) or for a mergeable decision (N1, with "What changes for you"). A declined one is one line that says who
  * declined, why, and what the coordinator did next (G).
  */
 export function CandidateReceiptCard({
@@ -471,6 +532,7 @@ export function CandidateReceiptCard({
   onSettled,
   now = Date.now(),
   defaultExpanded,
+  compact = false,
 }: {
   candidate: ProjectLandingCandidateDto;
   projectId: string;
@@ -479,11 +541,16 @@ export function CandidateReceiptCard({
   onSettled?: () => void;
   now?: number;
   defaultExpanded?: boolean;
+  /** The conversation's card: always small, with its details in a popup. */
+  compact?: boolean;
 }): JSX.Element {
   const qc = useQueryClient();
   const [localCandidate, setLocalCandidate] = useState<ProjectLandingCandidateDto | null>(null);
+  // A press on a stale card (CANDIDATE_NOT_AWAITING_OWNER) reads "This landing moved on" until the refetch arrives.
+  const [staleCard, setStaleCard] = useState(false);
   useEffect(() => {
     setLocalCandidate(null);
+    setStaleCard(false);
   }, [initial]);
   const candidate = localCandidate && localCandidate.id === initial.id ? localCandidate : initial;
   const [expanded, setExpanded] = useState<boolean>(() =>
@@ -495,6 +562,7 @@ export function CandidateReceiptCard({
   const [shellFoldOpen, setShellFoldOpen] = useState(false);
   const [reviewerFoldOpen, setReviewerFoldOpen] = useState(false);
   const [declinedChecksOpen, setDeclinedChecksOpen] = useState(false);
+  const [detailsOpen, setDetailsOpen] = useState(false);
 
   const prevStateRef = useRef(candidate.state);
   useEffect(() => {
@@ -506,6 +574,7 @@ export function CandidateReceiptCard({
 
   const isAwaiting = candidate.state === 'AWAITING_OWNER';
   const isDeclined = candidate.state === 'DECLINED';
+  const movedOn = staleCard || isLandingMovedOn(candidate);
   const coordinatorHeld = isAwaiting && candidate.reviewHolder === 'COORDINATOR';
 
   // The coordinator's question bound to this candidate (frame D) is one of the owner's open items.
@@ -517,16 +586,20 @@ export function CandidateReceiptCard({
   const boundQuestion = coordinatorHeld ? boundLandingQuestion(openItems.data?.needsYou, candidate.id) : null;
   const mode = ownerReviewMode(candidate, boundQuestion);
 
-  // Frame C names the coordinator and opens its conversation.
+  // Frame C names the coordinator and opens its conversation. While the candidate verifies, a check left
+  // without a result also reads whether the project has a coordinator to take it over.
+  const verifyingWithoutResult = !isAwaiting && !isCandidateTerminal(candidate.state)
+    && (candidate.plan?.steps ?? []).some(stepLeftWithoutResult);
+  const agentsFixing = isAgentsFixing(candidate);
   const project = useQuery({
     queryKey: ['project', projectId],
     meta: { entities: ['project', 'task'] },
     queryFn: () => api<CandidateProjectView>(`/projects/${encodeURIComponent(projectId)}`),
-    enabled: mode === 'coordinator' && Boolean(projectId),
+    enabled: (mode === 'coordinator' || verifyingWithoutResult || agentsFixing) && Boolean(projectId),
   });
 
-  // Frame G's "New landing ›" opens the resubmission's own landing.
-  const replacementId = isDeclined ? (candidate.replacedByCandidateId ?? null) : null;
+  // Frame G's "New landing ›" and a moved-on card's "Newer landing ›" open the resubmission's own landing.
+  const replacementId = isDeclined || movedOn ? (candidate.replacedByCandidateId ?? null) : null;
   const replacement = useQuery({
     ...projectLandingsQuery(projectId, replacementId),
     enabled: Boolean(replacementId && projectId),
@@ -544,18 +617,34 @@ export function CandidateReceiptCard({
     onSettled?.();
   };
 
+  // The card was stale (superseded, settled, or acted on elsewhere): not a refused decision, so no error.
+  const onOwnerActionError = (err: Error) => {
+    if ((err as { code?: string }).code === 'CANDIDATE_NOT_AWAITING_OWNER') {
+      setActionError(null);
+      setStaleCard(true);
+      invalidate();
+      return;
+    }
+    setActionError(err.message);
+  };
+
   const approve = useMutation({
     mutationFn: () =>
       approveLandingCandidate(projectId, candidate.id, {
         candidateTreeSha: candidate.candidateTreeSha ?? '',
         policyRevision: candidate.policyRevision,
       }),
-    onSuccess: (updated) => {
+    // The door answers with a receipt: LANDING now, or AWAITING_OWNER with the approval queued (J1 busy).
+    onSuccess: (receipt) => {
       setActionError(null);
-      setLocalCandidate(updated);
+      setLocalCandidate({
+        ...candidate,
+        state: receipt.state,
+        approvalQueued: receipt.approvalQueued === true,
+      });
       invalidate();
     },
-    onError: (err: Error) => setActionError(err.message),
+    onError: onOwnerActionError,
   });
 
   const decline = useMutation({
@@ -569,8 +658,18 @@ export function CandidateReceiptCard({
     },
     onError: (err: Error) => {
       setDeclineOpen(false);
-      setActionError(err.message);
+      onOwnerActionError(err);
     },
+  });
+
+  const clearInjection = useMutation({
+    mutationFn: () => clearInjectionLandingCandidate(projectId, candidate.id),
+    onSuccess: (updated) => {
+      setActionError(null);
+      setLocalCandidate(updated);
+      invalidate();
+    },
+    onError: onOwnerActionError,
   });
 
   const cancel = useMutation({
@@ -589,31 +688,64 @@ export function CandidateReceiptCard({
   const baseSha7 = shortSha(candidate.baseSha);
   const landedSha7 = shortSha(candidate.landedSha);
   const duration = candidateDurationLabel(candidate, now);
-  const steps = candidate.plan?.steps ?? [];
+  const steps = currentPlanSteps(candidate);
   const shellCount = steps.filter((s) => s.kind === 'SHELL').length;
   const agentCount = steps.filter((s) => s.kind === 'AGENT_CHECK').length;
-  const evidenceItems = candidateEvidenceItems(candidate);
   const reusedSteps = steps.filter((s) => s.status === 'REUSED');
   const terminal = isCandidateTerminal(candidate.state);
+  // A check the verifier left without a result (it could not run it, or could not decide) is not the
+  // owner's to decide while the candidate still verifies in a project with a coordinator (nobody holds it
+  // yet), or once the coordinator holds it: one line, the note folded, no "Needs a decision" cue. The
+  // owner holding it, or a project with no coordinator, keeps the full note and the cue.
+  const noResultLine = (step: ProjectLandingPlanStepDto): string | null => {
+    if (terminal || !stepLeftWithoutResult(step)) return null;
+    if (isAwaiting) return candidate.reviewHolder === 'COORDINATOR' ? REVIEW.NO_RESULT_COORDINATOR_HANDLES : null;
+    return project.data?.coordinatorSessionId ? REVIEW.NO_RESULT_YET : null;
+  };
+  const leftToCoordinator = (step: ProjectLandingPlanStepDto): boolean => noResultLine(step) !== null;
+  const evidenceItems = candidateEvidenceItems(candidate, leftToCoordinator);
   const isLanded = candidate.state === 'LANDED';
   const isFailed = candidate.state === 'FAILED' || candidate.state === 'CONFLICT' || candidate.state === 'DECLINED';
+  const hasActiveJob = Boolean(candidate.currentJobId && ['QUEUED', 'RUNNING', 'PULL_REQUEST'].includes(candidate.currentJobState ?? ''));
+  const verifierRunning = candidate.state === 'VERIFYING' && steps.some(step => step.kind === 'AGENT_CHECK' && step.status === 'RUNNING');
+  let waitingLabel: string | null = null;
+  if (!hasActiveJob && !verifierRunning && (candidate.state === 'PREPARING' || candidate.state === 'LANDING' || candidate.state === 'VERIFYING')) {
+    if (candidate.currentJobId && candidate.currentJobState) {
+      waitingLabel = COPY.AWAITING_JOB_RESULT;
+    } else if (candidate.state !== 'VERIFYING') {
+      waitingLabel = COPY.NO_ACTIVE_JOB;
+    } else {
+      waitingLabel = COPY.VERIFICATION_PENDING;
+    }
+  }
   const isRunning = !terminal && !isAwaiting;
   const hasAgentFailure = steps.some((s) => s.kind === 'AGENT_CHECK' && (s.status === 'FAILED' || s.status === 'INCONCLUSIVE'));
   const hasShellFailure = steps.some((s) => s.kind === 'SHELL' && (s.status === 'FAILED' || s.status === 'INCONCLUSIVE'));
   const hasVerifiedWiki = Boolean(candidate.plan?.wikiSourcesUsed.some((w) => w.verified));
   const isHighRisk = candidate.plan?.riskLevel === 'HIGH';
   // The board's folds (owner pick Q4) apply to the cards it drew: a NEEDS_OWNER review and a decline.
-  const folded = mode !== null || isDeclined;
+  const folded = mode !== null || isDeclined || agentsFixing;
+  const ownerActions = candidateOwnerActions(candidate);
+  const ownerBrief = candidateOwnerBrief(candidate);
+  const unrunCount = steps.filter(stepNeverRan).length;
+  const preexistingCount = steps.filter((s) => s.status === 'PREEXISTING').length;
+  // The tree seal only when every check is done (design §3.4); an older server sends no verification.
+  const verificationComplete = candidate.verification === undefined || candidate.verification === 'COMPLETE';
+  const treeSeal = !treeSha7 || !verificationComplete
+    ? null
+    : candidate.verification === 'COMPLETE' && steps.length > 0
+      ? `✓ ${REVIEW.CHECKS_DONE(steps.length, treeSha7)}${preexistingCount > 0 ? ` · ${REVIEW.ALREADY_ON_MAIN(preexistingCount)}` : ''}`
+      : `✓ ${COPY.VERIFIED_TREE(treeSha7)}`;
 
   // ── Auto-collapsed compact settled receipt in Coordinator Chat (§11.3) ───────────────────────
-  if (variant === 'inline' && isLanded && !expanded) {
-    const summaryParts = [
-      shellCount > 0 ? `${shellCount} Shell ✓` : null,
-      agentCount > 0
-        ? `${agentCount} Agent ✓${evidenceItems.length > 0 ? ` (${evidenceItems.length} ${evidenceItems.length === 1 ? 'screenshot' : 'screenshots'})` : ''}`
-        : null,
-      candidate.gateVerdict ? `Policy Agent signed ${candidate.gateVerdict}` : null,
-    ].filter(Boolean);
+  const settledSummary = isLanded ? [
+    shellCount > 0 ? `${shellCount} Shell ✓` : null,
+    agentCount > 0
+      ? `${agentCount} Agent ✓${evidenceItems.length > 0 ? ` (${evidenceItems.length} ${evidenceItems.length === 1 ? 'screenshot' : 'screenshots'})` : ''}`
+      : null,
+    candidate.gateVerdict ? `Policy Agent signed ${candidate.gateVerdict}` : null,
+  ].filter(Boolean).join(' · ') : '';
+  if (variant === 'inline' && !compact && isLanded && !expanded) {
 
     return (
       <section
@@ -643,30 +775,42 @@ export function CandidateReceiptCard({
             </button>
           </span>
         </div>
-        {summaryParts.length > 0 ? (
-          <div className="candidate-settled-summary">{summaryParts.join(' · ')}</div>
-        ) : null}
+        {settledSummary ? <div className="candidate-settled-summary">{settledSummary}</div> : null}
       </section>
     );
   }
 
   // ── Shared pieces ─────────────────────────────────────────────────────────────────────────────
   const stepRow = (step: ProjectLandingPlanStepDto): JSX.Element => {
-    const waits = folded && stepWaitsUpstream(step);
-    const sub = waits ? { text: REVIEW.WAITS_FOR_CHECK_ABOVE, mono: false, error: false } : stepSummaryLine(step);
+    const waits = folded && (stepWaitsUpstream(step) || ((agentsFixing || candidate.verification === 'INCOMPLETE') && stepNeverRan(step)));
+    const waitText = agentsFixing
+      ? REVIEW.DIDNT_RUN_YET
+      : candidate.verification === 'INCOMPLETE' ? REVIEW.DIDNT_RUN : REVIEW.WAITS_FOR_CHECK_ABOVE;
+    const noResult = waits ? null : noResultLine(step);
+    const handedOver = noResult !== null;
+    const preexisting = step.status === 'PREEXISTING';
+    const sub = waits
+      ? { text: waitText, mono: false, error: false }
+      : noResult !== null
+        ? { text: noResult, mono: false, error: false }
+        : stepSummaryLine(step);
     const stepDur = waits ? null : stepDurationLabel(step, now);
     const stepFailed = step.status === 'FAILED';
-    const needsDecision = stepNeedsDecision(step);
+    const needsDecision = stepNeedsDecision(step) && !handedOver;
     const sandbox = shellStepSandboxBadge(step);
     return (
       <div
         key={step.id}
-        className={`candidate-step-row${stepFailed ? ' is-failed' : ''}${needsDecision ? ' is-needs-decision' : ''}`}
+        className={`candidate-step-row${stepFailed ? ' is-failed' : ''}${needsDecision ? ' is-needs-decision' : ''}${preexisting ? ' is-preexisting' : ''}`}
         data-step-kind={step.kind}
         data-step-status={step.status}
       >
         {waits ? (
-          <span className="candidate-step-glyph is-waiting" role="img" aria-label={REVIEW.WAITS_FOR_CHECK_ABOVE}>○</span>
+          <span className="candidate-step-glyph is-waiting" role="img" aria-label={waitText}>○</span>
+        ) : handedOver ? (
+          <span className="candidate-step-glyph is-waiting" role="img" aria-label={REVIEW.NO_RESULT}>◇</span>
+        ) : !hasActiveJob && step.kind === 'SHELL' && step.status === 'RUNNING' ? (
+          <span className="candidate-step-glyph" aria-label={COPY.NO_ACTIVE_JOB}>○</span>
         ) : (
           <StepStatusGlyph status={step.status} />
         )}
@@ -690,7 +834,10 @@ export function CandidateReceiptCard({
             {step.status === 'REUSED' ? (
               <span className="candidate-reused-badge">{COPY.REUSED_BADGE}</span>
             ) : null}
-            {step.quiet ? (
+            {preexisting ? (
+              <span className="candidate-on-main-badge" data-on-main="true">{REVIEW.ON_MAIN_BADGE}</span>
+            ) : null}
+            {step.quiet && (step.kind === 'AGENT_CHECK' || hasActiveJob) ? (
               <span className="candidate-quiet-badge" data-quiet="true">
                 {`${COPY.QUIET_BADGE} · ${quietLivenessLabel(step.quietSeconds)}`}
               </span>
@@ -700,6 +847,12 @@ export function CandidateReceiptCard({
             <div className={`candidate-step-sub${sub.mono ? ' is-mono' : ''}${sub.error ? ' is-error' : ''}`}>
               {sub.text}
             </div>
+          ) : null}
+          {handedOver && step.summary ? (
+            <details className="candidate-step-note" data-verifier-note="true">
+              <summary>{REVIEW.VERIFIER_NOTE}</summary>
+              <div className="candidate-step-note-body">{step.summary}</div>
+            </details>
           ) : null}
         </div>
         <div className="candidate-step-right">
@@ -718,9 +871,10 @@ export function CandidateReceiptCard({
 
   // Q4: every passed shell check folds into one row; "Show" lists them again.
   const shellSteps = steps.filter((s) => s.kind === 'SHELL');
-  const foldShell = folded && shellSteps.length >= 2
-    && shellSteps.every((s) => s.status === 'PASSED' || s.status === 'REUSED');
-  const shellSeconds = shellSteps.reduce((sum, s) => {
+  const passedShell = shellSteps.filter((s) => s.status === 'PASSED' || s.status === 'REUSED');
+  const foldShell = folded && passedShell.length >= 2
+    && shellSteps.every((s) => s.status === 'PASSED' || s.status === 'REUSED' || s.status === 'PREEXISTING');
+  const shellSeconds = passedShell.reduce((sum, s) => {
     const start = s.startedAt ? Date.parse(s.startedAt) : NaN;
     const end = s.finishedAt ? Date.parse(s.finishedAt) : NaN;
     return Number.isFinite(start) && Number.isFinite(end) ? sum + (end - start) / 1000 : sum;
@@ -734,8 +888,8 @@ export function CandidateReceiptCard({
             <CheckCircleFilled className="candidate-step-glyph is-ok" aria-label="Passed" />
             <span className="candidate-step-kind is-shell">{COPY.SHELL_BADGE}</span>
             <div className="candidate-step-main">
-              <div className="candidate-step-name"><span>{REVIEW.SHELL_CHECKS_PASSED(shellSteps.length)}</span></div>
-              <div className="candidate-step-sub">{shellSteps.map((s) => s.name).join(', ')}</div>
+              <div className="candidate-step-name"><span>{REVIEW.SHELL_CHECKS_PASSED(passedShell.length)}</span></div>
+              <div className="candidate-step-sub">{passedShell.map((s) => s.name).join(', ')}</div>
             </div>
             <div className="candidate-step-right">
               {shellSeconds > 0 ? <span>{formatDurationSeconds(shellSeconds)}</span> : null}
@@ -744,8 +898,8 @@ export function CandidateReceiptCard({
               </button>
             </div>
           </div>
-          {shellFoldOpen ? shellSteps.map(stepRow) : null}
-          {steps.filter((s) => s.kind !== 'SHELL').map(stepRow)}
+          {shellFoldOpen ? passedShell.map(stepRow) : null}
+          {steps.filter((s) => s.kind !== 'SHELL' || s.status === 'PREEXISTING').map(stepRow)}
         </>
       ) : (
         steps.map(stepRow)
@@ -776,6 +930,7 @@ export function CandidateReceiptCard({
     </div>
   ) : null;
 
+  const amendedSteps = amendedPlanSteps(candidate);
   const policyBoxes = (
     <>
       {candidate.plan ? (
@@ -808,6 +963,16 @@ export function CandidateReceiptCard({
             <ul className="candidate-policy-findings">
               {candidate.plan.staticDiffFindings.map((finding, idx) => (
                 <li key={idx}>{finding}</li>
+              ))}
+            </ul>
+          ) : null}
+          {amendedSteps.length > 0 ? (
+            <ul className="candidate-policy-findings" data-amended-steps="true">
+              {amendedSteps.map(({ step, replacedBy }) => (
+                <li key={step.id} data-amended-step={step.id}>
+                  <s>{step.name}</s>
+                  {` — ${replacedBy ? REVIEW.REPLACED_BY_STEP(replacedBy) : REVIEW.REPLACED_BY_REVIEWER}`}
+                </li>
               ))}
             </ul>
           ) : null}
@@ -888,32 +1053,315 @@ export function CandidateReceiptCard({
     />
   );
 
-  const ownerButtons = (
+  // Only the buttons the server's ownerActions allows (design §2.4): a drawn button is never refused.
+  const ownerBusy = approve.isPending || decline.isPending || clearInjection.isPending;
+  const ownerButtons = ownerActions ? (
     <span className="candidate-actions">
-      <Button
-        size="small"
-        disabled={approve.isPending || decline.isPending}
-        onClick={() => setDeclineOpen(true)}
-      >
-        {REVIEW.DECLINE_ELLIPSIS}
-      </Button>
-      <Button
-        variant="primary"
-        size="small"
-        disabled={!candidate.candidateTreeSha || approve.isPending || decline.isPending}
-        loading={approve.isPending}
-        onClick={() => approve.mutate()}
-      >
-        {COPY.MERGE_INTO(branch)}
-      </Button>
+      {ownerActions.decline ? (
+        <Button size="small" disabled={ownerBusy} onClick={() => setDeclineOpen(true)}>
+          {REVIEW.DECLINE_ELLIPSIS}
+        </Button>
+      ) : null}
+      {ownerActions.clearInjection ? (
+        <Button
+          variant="primary"
+          size="small"
+          data-clear-injection="true"
+          disabled={ownerBusy}
+          loading={clearInjection.isPending}
+          onClick={() => clearInjection.mutate()}
+        >
+          {REVIEW.LET_AGENTS_CONTINUE}
+        </Button>
+      ) : null}
+      {candidate.approvalQueued ? (
+        <span className="candidate-tree-seal" data-approval-queued="true">{`✓ ${REVIEW.APPROVED_WAITS_FOR_LINE}`}</span>
+      ) : null}
+      {ownerActions.merge ? (
+        <Button
+          variant="primary"
+          size="small"
+          disabled={!candidate.candidateTreeSha || ownerBusy}
+          loading={approve.isPending}
+          onClick={() => approve.mutate()}
+        >
+          {COPY.MERGE_INTO(branch)}
+        </Button>
+      ) : null}
     </span>
-  );
+  ) : null;
 
+  const agentsFixingMeta = treeSha7 ? `candidate tree ${treeSha7} · ${COPY.NOTHING_PUSHED(branch)}` : COPY.NOTHING_PUSHED(branch);
   const metaLine = [
     treeSha7 ? `candidate tree ${treeSha7}` : null,
     baseSha7 ? `base ${baseSha7}` : null,
     `${taskCount} ${taskCount === 1 ? 'task' : 'tasks'}`,
   ].filter(Boolean).join(' · ');
+  // The compact card's title already counts the tasks (board docs/mocks/landing-card-compact-popup).
+  const compactMetaLine = [
+    treeSha7 ? `candidate tree ${treeSha7}` : null,
+    baseSha7 ? `base ${baseSha7}` : null,
+  ].filter(Boolean).join(' · ');
+
+  const decisionStep = steps.find(stepNeedsDecision);
+  // A step the coordinator handles gives "Why it stopped" its first sentence only; the rest is in its note.
+  const why = candidate.gateSummary?.trim()
+    || (decisionStep && leftToCoordinator(decisionStep) ? firstSentence(decisionStep.summary) : decisionStep?.summary?.trim())
+    || null;
+  const urgent = mode === 'untrusted';
+  const coordinatorSessionId = project.data?.coordinatorSessionId ?? null;
+  const reviewTitle = mode === 'coordinator'
+    ? REVIEW.COORDINATOR_SORTING
+    : mode === 'question'
+      ? REVIEW.ONE_QUESTION_BEFORE_LANDING(branch)
+      : mode === 'untrusted'
+        ? REVIEW.UNTRUSTED_TITLE
+        : COPY.READY_TO_MERGE(branch, taskCount);
+  // E2: an injection whose checks did not all finish says so, and its foot counts them instead of a seal.
+  const unfinishedInjection = mode === 'untrusted' && candidate.verification === 'INCOMPLETE' && unrunCount > 0;
+  const briefBlock = ownerBrief && (mode === 'decision' || mode === 'untrusted') ? (
+    <div className="candidate-owner-brief" data-owner-brief="true">
+      <div className="candidate-owner-brief-head">{REVIEW.WHAT_CHANGES_FOR_YOU}</div>
+      <div>{ownerBrief}</div>
+    </div>
+  ) : null;
+  const stateClass = isLanded ? 'is-landed' : isAwaiting ? 'is-awaiting' : isFailed ? 'is-failed' : '';
+  const headingTitle = isLanded
+    ? COPY.LANDED_INTO(branch, taskCount)
+    : isAwaiting
+      ? (variant === 'inline' ? COPY.READY_TO_MERGE(branch, taskCount) : COPY.READY_FOR_APPROVAL(branch))
+      : isFailed
+        ? (candidate.state === 'CONFLICT'
+          ? COPY.LANDING_BLOCKED_CONFLICT
+          : candidate.failureCode === 'STEP_SANDBOX_FAILED'
+            ? COPY.LANDING_BLOCKED_SANDBOX
+            : hasAgentFailure
+            ? COPY.LANDING_BLOCKED_AGENT
+            : hasShellFailure
+              ? COPY.LANDING_BLOCKED_SHELL
+              : COPY.LANDING_BLOCKED)
+        : COPY.LANDING_INTO(branch, taskCount, true);
+
+  const pillText = isLanded
+    ? COPY.GATE_PASSED
+    : isAwaiting
+      ? (variant === 'window' && isHighRisk ? COPY.HIGH_RISK_DIFF : COPY.AWAITING_APPROVAL)
+      : isFailed
+        ? (candidate.failureCode ?? candidate.state)
+        : waitingLabel ?? `${candidate.state.charAt(0) + candidate.state.slice(1).toLowerCase().replace(/_/g, ' ')}${duration ? ` · ${duration}` : ''}`;
+
+  const pillClass = isLanded
+    ? 'is-landed'
+    : isAwaiting
+      ? (variant === 'window' && isHighRisk ? 'is-high-risk' : 'is-awaiting')
+      : isFailed
+        ? 'is-failed'
+        : 'is-running';
+
+  // ── A landing a newer one took over (superseded or re-gated): one line and a link, no buttons ──
+  if (movedOn) {
+    return (
+      <section
+        className={`candidate-receipt-card is-moved-on${compact ? ' is-compact-card' : ''}`}
+        data-candidate-id={candidate.id}
+        data-candidate-state={candidate.state}
+        data-moved-on="true"
+        data-collapsed="true"
+      >
+        <div className="candidate-receipt-head">
+          <div className="candidate-receipt-title">
+            <span className="candidate-handling-glyph" aria-hidden="true">↷</span>
+            <span>{REVIEW.MOVED_ON}</span>
+          </div>
+        </div>
+        <div className="candidate-receipt-foot">
+          <span className="candidate-foot-quiet">
+            {`${REVIEW.MOVED_ON_LINE} ${treeSha7 ? REVIEW.TREE_NOTHING_PUSHED(treeSha7, branch) : COPY.NOTHING_PUSHED(branch)}`}
+          </span>
+          {replacementId ? (
+            <span className="candidate-actions">
+              <NewLandingLink
+                candidateId={replacementId}
+                sessionId={newLandingSessionId}
+                label={REVIEW.NEWER_LANDING}
+                onOpenSession={onOpenSession}
+              />
+            </span>
+          ) : null}
+        </div>
+      </section>
+    );
+  }
+
+  if (compact) {
+    // The conversation keeps one small card in every state; its details open in a popup (board
+    // docs/mocks/landing-card-compact-popup). The card keeps where the landing is, one line, and the one action.
+    const runningSteps = steps.filter((st) => st.status === 'RUNNING');
+    const failedStep = steps.find((st) => st.status === 'FAILED' || st.status === 'INCONCLUSIVE');
+    const question = mode === 'question' ? boundQuestion?.question?.question ?? null : null;
+    const pills = isDeclined || isLanded ? null : mode !== null ? ownerReviewStagePills(candidate, mode) : candidateStagePills(candidate);
+    const declinedAt = isDeclined && candidate.settledAt ? decisionReceiptTime(candidate.settledAt, new Date(now)) : null;
+    const title = isDeclined
+      ? (declinedAt ? `${REVIEW.YOU_DECLINED} · ${declinedAt}` : REVIEW.YOU_DECLINED)
+      : agentsFixing ? REVIEW.AGENTS_FIXING_TITLE
+      : mode !== null ? reviewTitle : isLanded ? COPY.LANDED_INTO(branch, taskCount, landedSha7) : headingTitle;
+    const glyph = isDeclined ? (
+      <span className="candidate-declined-mark" aria-hidden="true">✕</span>
+    ) : mode === 'coordinator' || agentsFixing ? (
+      <span className="candidate-handling-glyph" aria-hidden="true">◐</span>
+    ) : mode !== null ? (
+      <span className={`candidate-title-diamond${urgent ? ' is-urgent' : ''}`} aria-hidden="true">◆</span>
+    ) : isLanded ? (
+      <CheckCircleFilled className="candidate-step-glyph is-ok" aria-hidden="true" />
+    ) : isFailed ? (
+      <CloseCircleFilled className="candidate-step-glyph is-failed" aria-hidden="true" />
+    ) : isRunning && !waitingLabel ? (
+      <LoadingOutlined className="candidate-step-glyph is-running" spin aria-hidden="true" />
+    ) : (
+      <span aria-hidden="true">◆</span>
+    );
+    const pill = isDeclined
+      ? { text: REVIEW.DECLINED, cls: 'is-declined' }
+      : agentsFixing ? { text: REVIEW.AGENTS_FIXING, cls: 'is-agents-fixing' }
+      : mode !== null
+        ? { text: mode === 'coordinator' ? REVIEW.COORDINATOR_HANDLING : REVIEW.NEEDS_YOU, cls: urgent ? 'is-review-urgent' : 'is-review' }
+        : isLanded
+          ? { text: duration ? `Automatically · ${duration}` : COPY.GATE_PASSED, cls: 'is-landed' }
+          : { text: pillText, cls: pillClass };
+    const cardClass = isDeclined ? 'is-declined' : agentsFixing ? 'is-agents-fixing' : mode !== null ? (urgent ? 'is-review-urgent' : 'is-review') : stateClass;
+
+    let line: JSX.Element | string | null;
+    if (isDeclined) {
+      line = treeSha7 ? REVIEW.TREE_NOTHING_PUSHED(treeSha7, branch) : COPY.NOTHING_PUSHED(branch);
+    } else if (agentsFixing) {
+      line = REVIEW.NOTHING_FOR_YOU_NOT_IN_NEEDS_YOU;
+    } else if (mode === 'untrusted') {
+      line = <span className="is-error">{REVIEW.UNTRUSTED_LEAD}</span>;
+    } else if (question) {
+      line = <><strong>{REVIEW.COORDINATOR_ASKS}</strong>{` ${question}`}</>;
+    } else if (mode === 'coordinator') {
+      line = why ? <><strong>{REVIEW.WHY_IT_STOPPED}</strong>{` ${why}`}</> : null;
+    } else if (mode === 'decision') {
+      line = ownerBrief
+        ? <><strong>{`${REVIEW.WHAT_CHANGES_FOR_YOU}:`}</strong>{` ${ownerBrief}`}</>
+        : <span className="candidate-tree-seal">{treeSeal}</span>;
+    } else if (isLanded) {
+      line = settledSummary || (treeSha7 ? `✓ ${COPY.VERIFIED_EQUALS_LANDED(treeSha7, treeSha7)}` : null);
+    } else if (isAwaiting) {
+      line = <span className="candidate-tree-seal">{treeSeal ?? COPY.AWAITING_APPROVAL}</span>;
+    } else if (isFailed) {
+      const sub = failedStep ? stepSummaryLine(failedStep) : null;
+      line = failedStep
+        ? <span className="is-error">{`✕ ${failedStep.name}${sub ? ` — ${sub.text}` : ''}`}</span>
+        : (treeSha7 ? `candidate tree ${treeSha7} · ${COPY.NOTHING_PUSHED(branch)}` : COPY.NOTHING_PUSHED(branch));
+    } else if (waitingLabel) {
+      line = waitingLabel;
+    } else if (hasActiveJob && candidate.quiet) {
+      line = (
+        <span className="candidate-quiet-badge" data-quiet="true">
+          {COMPACT.QUIET_NO_OUTPUT(quietMinutes(candidate.quietSeconds))}
+        </span>
+      );
+    } else if (runningSteps.length > 0) {
+      const first = runningSteps[0]!;
+      const dur = stepDurationLabel(first, now);
+      line = (
+        <span className="candidate-compact-now" data-running-step={first.id}>
+          {`${first.name}${dur ? ` · ${dur}` : ''}`}
+          {runningSteps.length > 1 ? <span className="candidate-foot-quiet">{` ${COPY.MORE_RUNNING(runningSteps.length - 1)}`}</span> : null}
+        </span>
+      );
+    } else {
+      line = `${treeSha7 ? `candidate tree ${treeSha7} · ` : ''}${COPY.LIVENESS_HEALTHY}`;
+    }
+
+    const action = isDeclined || isLanded || isFailed
+      ? null
+      : mode === 'coordinator'
+        ? (coordinatorSessionId ? (
+          <SessionLinkAction sessionId={coordinatorSessionId} label={`${REVIEW.OPEN_CONVERSATION} ›`} onOpenSession={onOpenSession} />
+        ) : null)
+        : mode === 'question'
+          ? null
+          : mode !== null || isAwaiting
+            ? ownerButtons
+            : (
+              <button type="button" className="candidate-link-btn" disabled={cancel.isPending} onClick={() => cancel.mutate()}>
+                {COPY.CANCEL}
+              </button>
+            );
+
+    // A click anywhere on the card opens the details, except on its own buttons and links, and except
+    // clicks that bubble up (through React) from the popup or the decline dialog.
+    const openFromCard = (e: MouseEvent<HTMLElement>) => {
+      const target = e.target as HTMLElement;
+      if (!e.currentTarget.contains(target)) return;
+      if (target.closest('button, a, input, label, textarea, select')) return;
+      setDetailsOpen(true);
+    };
+
+    return (
+      <section
+        className={`candidate-receipt-card is-compact-card ${cardClass}`.trim()}
+        data-candidate-id={candidate.id}
+        data-candidate-state={candidate.state}
+        data-review-mode={mode ?? undefined}
+        data-owner-item-id={(mode !== null ? mode !== 'coordinator' : isAwaiting) ? candidate.id : undefined}
+        data-collapsed="true"
+        onClick={openFromCard}
+      >
+        <div className="candidate-receipt-head">
+          <div>
+            <div className="candidate-receipt-title">
+              {glyph}
+              <span>{title}</span>
+            </div>
+            {isDeclined || isLanded || !(agentsFixing || compactMetaLine) ? null : <div className="candidate-receipt-meta">{agentsFixing ? agentsFixingMeta : compactMetaLine}</div>}
+          </div>
+          <span className={`candidate-status-pill ${pill.cls}`}>{pill.text}</span>
+        </div>
+        {pills ? stageStrip(pills) : null}
+        {errorAlert}
+        <div className="candidate-receipt-foot">
+          <span className="candidate-compact-line">
+            {candidate.catchUpAttempt > 0 || candidate.catchUpFromId ? (
+              <span className="candidate-reused-badge" data-smart-catchup="true">
+                {`⚡ ${COPY.SMART_CATCH_UP} · ${Math.max(1, candidate.catchUpAttempt)} of 3`}
+              </span>
+            ) : null}
+            {line}
+          </span>
+          <span className="candidate-actions">
+            {action}
+            {mode === 'question' ? (
+              <Button variant="primary" size="small" onClick={() => setDetailsOpen(true)}>{`${COMPACT.ANSWER} ›`}</Button>
+            ) : (
+              <button type="button" className="candidate-link-btn" data-landing-details="true" onClick={() => setDetailsOpen(true)}>
+                {`${COPY.DETAILS} ›`}
+              </button>
+            )}
+          </span>
+        </div>
+        {declineDialog}
+        <Dialog
+          open={detailsOpen}
+          onClose={() => setDetailsOpen(false)}
+          title={COPY.LANDING_DETAILS}
+          width={760}
+          className="candidate-details-dialog"
+        >
+          <CandidateReceiptCard
+            candidate={candidate}
+            projectId={projectId}
+            variant="window"
+            onOpenSession={onOpenSession ? (id) => { setDetailsOpen(false); onOpenSession(id); } : undefined}
+            onSettled={onSettled}
+            now={now}
+          />
+        </Dialog>
+      </section>
+    );
+  }
 
   // ── G · Declined: one line that says who, when, why and what happens next ────────────────────
   if (isDeclined) {
@@ -960,16 +1408,7 @@ export function CandidateReceiptCard({
 
   // ── C / D / E / owner review of a NEEDS_OWNER verdict ─────────────────────────────────────────
   if (mode !== null) {
-    const decisionStep = steps.find(stepNeedsDecision);
-    const why = candidate.gateSummary?.trim() || decisionStep?.summary?.trim() || null;
-    const urgent = mode === 'untrusted';
-    const coordinatorSessionId = project.data?.coordinatorSessionId ?? null;
-    const projectName = project.data?.name?.trim() || null;
-    const title = mode === 'coordinator'
-      ? REVIEW.COORDINATOR_SORTING
-      : mode === 'question'
-        ? REVIEW.ONE_QUESTION_BEFORE_LANDING(branch)
-        : REVIEW.REVIEW_YOURSELF;
+    const projectName = project.data?.title?.trim() || null;
     return (
       <section
         className={`candidate-receipt-card ${urgent ? 'is-review-urgent' : 'is-review'}`}
@@ -987,7 +1426,7 @@ export function CandidateReceiptCard({
               ) : (
                 <span className={`candidate-title-diamond${urgent ? ' is-urgent' : ''}`} aria-hidden="true">◆</span>
               )}
-              <span>{title}</span>
+              <span>{reviewTitle}</span>
             </div>
             <div className="candidate-receipt-meta">{metaLine}</div>
           </div>
@@ -996,15 +1435,16 @@ export function CandidateReceiptCard({
           </span>
         </div>
 
-        {variant === 'inline' ? stageStrip(ownerReviewStagePills(candidate, mode)) : null}
+        {stageStrip(ownerReviewStagePills(candidate, mode))}
 
         {mode === 'untrusted' ? (
           <div className="candidate-problem is-urgent" data-untrusted-banner="true">
             <strong>{REVIEW.UNTRUSTED_LEAD}</strong>
             {candidate.gateSummary ? ` ${candidate.gateSummary}` : ''}
             {` ${REVIEW.UNTRUSTED_TAIL}`}
+            {unfinishedInjection ? ` ${REVIEW.CHECKS_DIDNT_RUN(unrunCount)}, ${REVIEW.CANT_MERGE_YET}` : ''}
           </div>
-        ) : (mode === 'coordinator' || mode === 'owner-review') && why ? (
+        ) : mode === 'coordinator' && why ? (
           <div className="candidate-problem" data-why-it-stopped="true">
             <strong>{REVIEW.WHY_IT_STOPPED}</strong>
             {` ${why}`}
@@ -1035,6 +1475,8 @@ export function CandidateReceiptCard({
           <BoundQuestionBlock projectId={projectId} row={boundQuestion} onAnswered={invalidate} />
         ) : null}
 
+        {briefBlock}
+
         {stepsList}
         {reviewerFold}
         {evidenceItems.length > 0 ? <EvidenceThumbnailStrip items={evidenceItems} /> : null}
@@ -1044,7 +1486,7 @@ export function CandidateReceiptCard({
           {mode === 'coordinator' ? (
             decideMyself ? (
               <>
-                <span className="candidate-tree-seal">{treeSha7 ? `✓ ${COPY.VERIFIED_TREE(treeSha7)}` : null}</span>
+                <span className="candidate-tree-seal">{treeSeal}</span>
                 {ownerButtons}
               </>
             ) : (
@@ -1062,7 +1504,11 @@ export function CandidateReceiptCard({
             )
           ) : (
             <>
-              <span className="candidate-tree-seal">{treeSha7 ? `✓ ${COPY.VERIFIED_TREE(treeSha7)}` : null}</span>
+              {unfinishedInjection ? (
+                <span className="candidate-foot-quiet">{REVIEW.CHECKS_DIDNT_RUN(unrunCount)}</span>
+              ) : (
+                <span className="candidate-tree-seal">{treeSeal}</span>
+              )}
               {mode === 'question' ? null : ownerButtons}
             </>
           )}
@@ -1072,40 +1518,55 @@ export function CandidateReceiptCard({
     );
   }
 
+  // ── F · Agents are fixing a check (FAILED · VERIFICATION_INCOMPLETE): not an owner card, no buttons ──
+  if (agentsFixing) {
+    const projectName = project.data?.title?.trim() || null;
+    const fixing = steps.find((st) => st.status === 'FAILED' || st.status === 'INCONCLUSIVE') ?? null;
+    return (
+      <section
+        className="candidate-receipt-card is-agents-fixing"
+        data-candidate-id={candidate.id}
+        data-candidate-state={candidate.state}
+        data-agents-fixing="true"
+        data-collapsed="false"
+      >
+        <div className="candidate-receipt-head">
+          <div>
+            <div className="candidate-receipt-title">
+              <span className="candidate-handling-glyph" aria-hidden="true">◐</span>
+              <span>{REVIEW.AGENTS_FIXING_TITLE}</span>
+            </div>
+            <div className="candidate-receipt-meta">{agentsFixingMeta}</div>
+          </div>
+          <span className="candidate-status-pill is-agents-fixing">{REVIEW.AGENTS_FIXING}</span>
+        </div>
+        <div className="candidate-coordinator-row" data-agents-fixing-row="true">
+          <CoordinatorMark />
+          <div className="candidate-coordinator-text">
+            <div>
+              <strong>{coordinatorSessionId ? REVIEW.COORDINATOR : REVIEW.AGENTS}</strong>
+              {projectName ? ` · ${projectName}` : ''}
+            </div>
+            <div className="candidate-coordinator-sub">{REVIEW.AGENTS_FIXING_LINE(fixing?.name ?? null, unrunCount)}</div>
+          </div>
+          {coordinatorSessionId ? (
+            <SessionLinkAction
+              sessionId={coordinatorSessionId}
+              label={`${REVIEW.OPEN_CONVERSATION} ›`}
+              onOpenSession={onOpenSession}
+            />
+          ) : null}
+        </div>
+        {stepsList}
+        {reviewerFold}
+        <div className="candidate-receipt-foot">
+          <span className="candidate-foot-quiet">{REVIEW.NOTHING_FOR_YOU_NOT_IN_NEEDS_YOU}</span>
+        </div>
+      </section>
+    );
+  }
+
   // ── Full card (live in-flight, AWAITING_OWNER, failed, window receipt, or expanded inline) ───
-  const stateClass = isLanded ? 'is-landed' : isAwaiting ? 'is-awaiting' : isFailed ? 'is-failed' : '';
-  const headingTitle = isLanded
-    ? COPY.LANDED_INTO(branch, taskCount)
-    : isAwaiting
-      ? (variant === 'inline' ? COPY.READY_TO_MERGE(branch, taskCount) : COPY.READY_FOR_APPROVAL(branch))
-      : isFailed
-        ? (candidate.state === 'CONFLICT'
-          ? COPY.LANDING_BLOCKED_CONFLICT
-          : candidate.failureCode === 'STEP_SANDBOX_FAILED'
-            ? COPY.LANDING_BLOCKED_SANDBOX
-            : hasAgentFailure
-            ? COPY.LANDING_BLOCKED_AGENT
-            : hasShellFailure
-              ? COPY.LANDING_BLOCKED_SHELL
-              : COPY.LANDING_BLOCKED)
-        : COPY.LANDING_INTO(branch, taskCount, true);
-
-  const pillText = isLanded
-    ? COPY.GATE_PASSED
-    : isAwaiting
-      ? (variant === 'window' && isHighRisk ? COPY.HIGH_RISK_DIFF : COPY.AWAITING_APPROVAL)
-      : isFailed
-        ? (candidate.failureCode ?? candidate.state)
-        : `${candidate.state.charAt(0) + candidate.state.slice(1).toLowerCase().replace(/_/g, ' ')}${duration ? ` · ${duration}` : ''}`;
-
-  const pillClass = isLanded
-    ? 'is-landed'
-    : isAwaiting
-      ? (variant === 'window' && isHighRisk ? 'is-high-risk' : 'is-awaiting')
-      : isFailed
-        ? 'is-failed'
-        : 'is-running';
-
   return (
     <section
       className={`candidate-receipt-card ${stateClass}`.trim()}
@@ -1121,7 +1582,7 @@ export function CandidateReceiptCard({
               <CheckCircleFilled className="candidate-step-glyph is-ok" aria-hidden="true" />
             ) : isFailed ? (
               <CloseCircleFilled className="candidate-step-glyph is-failed" aria-hidden="true" />
-            ) : isRunning ? (
+            ) : isRunning && !waitingLabel ? (
               <LoadingOutlined className="candidate-step-glyph is-running" spin aria-hidden="true" />
             ) : (
               <span aria-hidden="true">◆</span>
@@ -1141,7 +1602,7 @@ export function CandidateReceiptCard({
         <span className={`candidate-status-pill ${pillClass}`}>{pillText}</span>
       </div>
 
-      {variant === 'inline' ? stageStrip(candidateStagePills(candidate)) : null}
+      {stageStrip(candidateStagePills(candidate))}
 
       {candidate.catchUpAttempt > 0 || candidate.catchUpFromId ? (
         <div className="candidate-catchup-banner" data-smart-catchup="true">
@@ -1189,18 +1650,22 @@ export function CandidateReceiptCard({
         ) : isAwaiting ? (
           <>
             <span className="candidate-tree-seal">
-              {treeSha7
-                ? (variant === 'window' && steps.length > 0
-                  ? `✓ ${COPY.ALL_CHECKS_VERIFIED(steps.length, treeSha7)}`
-                  : `✓ ${COPY.VERIFIED_TREE(treeSha7)}`)
-                : COPY.AWAITING_APPROVAL}
+              {!treeSha7
+                ? COPY.AWAITING_APPROVAL
+                : !verificationComplete
+                  ? null
+                  : candidate.verification === undefined
+                    ? (variant === 'window' && steps.length > 0
+                      ? `✓ ${COPY.ALL_CHECKS_VERIFIED(steps.length, treeSha7)}`
+                      : `✓ ${COPY.VERIFIED_TREE(treeSha7)}`)
+                    : treeSeal}
             </span>
             {ownerButtons}
           </>
         ) : isRunning ? (
           <>
             <span>
-              {candidate.quiet ? (
+              {waitingLabel ? null : hasActiveJob && candidate.quiet ? (
                 <span className="candidate-quiet-badge" data-quiet="true">
                   {`${COPY.QUIET_BADGE} · ${quietLivenessLabel(candidate.quietSeconds)}`}
                 </span>

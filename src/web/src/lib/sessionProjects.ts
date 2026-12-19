@@ -45,6 +45,8 @@ export interface SessionProjectRow<T> extends GroupableSession {
   members: T[];
   sessionCount: number;
   coordinator: T | null;
+  /** The sessions here waiting on an approval, oldest first; `target` names the first when it leads the line. */
+  waiting: T[];
   folderId: string | null;
   needsYou: boolean;
   running: boolean;
@@ -596,11 +598,15 @@ export function sessionProjectRow<T extends SessionProjectSession>(
     return a.id.localeCompare(b.id);
   });
   const now = opts.now ?? Date.now();
-  const fuse = summary?.fuse;
+  // The sidebar read also carries a closed project while its landing is still in flight; a pause is an
+  // open project's state, so a closed one reads none.
+  const open = summary?.status === undefined || summary.status === 'OPEN';
+  const fuse = open ? summary?.fuse : undefined;
+  const pausedAt = open ? summary?.pausedAt : null;
   const pause: ProjectRowPause | null = fuse?.paused && fuse.episodeId ? { kind: 'fuse', episodeId: fuse.episodeId }
-    : summary?.pausedAt ? { kind: 'owner' } : null;
+    : pausedAt ? { kind: 'owner' } : null;
   const runningNow = summary?.buckets.running ?? 0;
-  const coordinatorEnded = !!summary?.pausedAt && summary.pausedReason === 'COORDINATOR_ENDED';
+  const coordinatorEnded = !!pausedAt && summary?.pausedReason === 'COORDINATOR_ENDED';
   // Read off `retryAt`, never `waitingOn`: a failed coordinator with only a scheduled wake-up is failed. A
   // server that sends no session facts marks nothing.
   const coordinatorDown = !coordinatorEnded && coordinator?.released === true && !coordinator.endReason
@@ -610,11 +616,11 @@ export function sessionProjectRow<T extends SessionProjectSession>(
     ? { text: SESSION_PROJECT_COPY.pausedAtLimit(fuse.observed, fuse.limit), tone: 'warning', glyph: 'pause' }
     : coordinatorEnded
       ? { text: SESSION_PROJECT_COPY.pausedCoordinatorEnded, tone: 'warning', glyph: 'pause' }
-    : summary?.pausedAt
-      ? { text: runningNow > 0 ? SESSION_PROJECT_COPY.pausedRuns(runningNow) : SESSION_PROJECT_COPY.pausedAgo(elapsedLabel(summary.pausedAt, now)), tone: 'paused', glyph: 'pause' }
+    : pausedAt
+      ? { text: runningNow > 0 ? SESSION_PROJECT_COPY.pausedRuns(runningNow) : SESSION_PROJECT_COPY.pausedAgo(elapsedLabel(pausedAt, now)), tone: 'paused', glyph: 'pause' }
       : null;
   const main = mainBranchName(summary?.mainBranch);
-  const summaryOwnerItems = (summary?.status === undefined || summary.status === 'OPEN')
+  const summaryOwnerItems = open
     ? (summary?.attention?.ownerItems ?? []).filter((item) => item.count !== 0)
     : [];
   const summaryOwnerLine = summaryOwnerItemLine(summaryOwnerItems, main, Boolean(fuse?.paused));
@@ -685,6 +691,7 @@ export function sessionProjectRow<T extends SessionProjectSession>(
       placed?.memberCount ?? 0,
     ),
     coordinator,
+    waiting,
     folderId: coordinator?.folderId ?? null,
     pinnedAt: coordinator?.pinnedAt ?? null,
     lastTurnAt: placed?.spokeAt ?? spoke?.lastTurnAt ?? spoke?.createdAt ?? null,

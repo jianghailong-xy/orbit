@@ -98,7 +98,7 @@ struct ScheduleSmallDoor: View {
     var prominent = false
 
     var body: some View {
-        Text(title).font(.system(size: 14)).lineLimit(1)
+        Text(title).font(.orbitScheduleProse).lineLimit(1)
             .frame(maxWidth: .infinity).frame(height: 24)
             .foregroundStyle(prominent ? Color.white : OrbitTokens.Palette.text1)
             .background(prominent ? OrbitTokens.Palette.brand : OrbitTokens.Palette.bgBase,
@@ -751,13 +751,13 @@ private extension View {
 /// phone the grouped look it had.
 private enum DetailLook {
     #if os(macOS)
-    static let title = Font.system(size: 19, weight: .bold)
+    static let title = Font.orbitScheduleDetailTitle
     static let titleGap: CGFloat = 2
-    static let meta = Font.system(size: 12.5)
+    static let meta = Font.orbitScheduleMeta
     static let quiet = OrbitTokens.Palette.text3
-    static let label = Font.system(size: 12)
-    static let big = Font.system(size: 18, weight: .bold)
-    static let body = Font.system(size: 13.5)
+    static let label = Font.orbitScheduleLabel
+    static let big = Font.orbitScheduleBig
+    static let body = Font.orbitScheduleBody
     static let figureWeight = Font.Weight.semibold
     static let gap: CGFloat = 12
     static let doorGap: CGFloat = 8
@@ -765,12 +765,12 @@ private enum DetailLook {
     /// Clear: the panel under it is already the white one, and a fill would paint over its hairline edge.
     static let ground = Color.clear
     static let lastLine = OrbitTokens.Palette.text1
-    static let lastLineFont = Font.system(size: 13.5)
+    static let lastLineFont = Font.orbitScheduleBody
     static let blockPadding = CGSize(width: 13, height: 11)
     static let blockFill = OrbitTokens.Palette.bgBase
     static let blockEdge = OrbitTokens.Palette.borderSubtle
     static let blockRadius: CGFloat = 10
-    static let section = Font.system(size: 12, weight: .semibold)
+    static let section = Font.orbitScheduleSection
     static let sectionGap: CGFloat = 4
     static let sectionInset: CGFloat = 0
     static let sectionTop: CGFloat = 4
@@ -1007,7 +1007,7 @@ extension ScheduleDetailPanel {
                     } label: { isOpen in
                         // `.sched-more`: a small button 34 wide.
                         Image(systemName: "ellipsis")
-                            .font(.system(size: 13))
+                            .font(.orbitScheduleSmall)
                             .foregroundStyle(OrbitTokens.Palette.text1)
                             .frame(width: 34, height: 24)
                             .background(isOpen ? OrbitTokens.Palette.fillMuted : OrbitTokens.Palette.bgBase,
@@ -1322,7 +1322,7 @@ struct ScheduleDraftPanel: View {
                             .font(.orbitLabel).foregroundStyle(.secondary)
                     }
                     Text("“\(card.intent ?? panel.typed)”").font(.orbitSubtext).foregroundStyle(.secondary)
-                    ScheduleCreateCardView(card: card, decide: { allow in
+                    ScheduleCreateCardView(card: card, returnAllows: false, decide: { allow in
                         guard let scheduled else { return .refused(ScheduledModel.unreachable) }
                         let result = allow ? await scheduled.allow(card) : await scheduled.decline(card)
                         if result == .done { scheduled.draftPanel = nil }

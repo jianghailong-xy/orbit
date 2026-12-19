@@ -36,6 +36,7 @@ function fact(row: ReturnType<typeof combinations>[number]['row']): WatchTargetF
     retryAt: null,
     hasResumeWatch: false,
     hasPendingWakeup: false,
+    hasSandboxOnItsWay: false,
   };
 }
 

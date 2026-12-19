@@ -88,8 +88,7 @@ final class AgentsModel {
                 skipProjectFilterOnNextAllSessionsWrite = false
                 return
             }
-            let projectRows = allSessions.filter { $0.projectMembership != nil }
-            if projectRows != allProjectSessions { allProjectSessions = projectRows }
+            refreshProjectSessions()
         }
     }
     /// Set by `applyOpenRow` when neither the old nor new row carries `projectMembership`, so
@@ -101,8 +100,37 @@ final class AgentsModel {
     /// Project-affiliated rows from `allSessions` only, so workspace lists that need cross-workspace
     /// project coordinators / member summaries do not invalidate when an unrelated non-project
     /// session updates in another workspace.
+    /// In Open, also the coordinators `openPlaced` brings.
     private(set) var allProjectSessions: [Session] = []
+    /// Open's coordinators that the account's Open list does not hold, because they are Completed:
+    /// where one runs still decides whether its project is a row in this workspace or its Open
+    /// members are rows of their own, as the web's Open list reads it (`useSessionProjectData`).
+    /// Without it a member of a project whose coordinator was completed in another workspace
+    /// became a project row saying "No coordinator".
+    @ObservationIgnored private var openPlaced: [Session] = []
+    /// The projects `openPlaced` was last read for, so an unchanged list does not read again.
+    @ObservationIgnored private var openPlacedKey: String?
     private(set) var sessionsLoading = false
+    /// How many rows a Completed / Trash / All read of this pane asks for: a page
+    /// (`SessionListPage.size`, as the web's list), grown a page at a time by Show more.
+    private(set) var sessionLimit = SessionListPage.size
+    /// The last Completed / Trash / All read answered a full page, so there is probably more behind it.
+    private(set) var hasMoreSessions = false
+    private(set) var loadingMoreSessions = false
+    /// The pane's Completed / Trash / All reads, one on the wire per list: a poll, a row action's
+    /// refresh and the page's own first read that fall together share it, and a read the client gave
+    /// up waiting for is not sent again at once (`SingleFlightRead`).
+    struct SessionListReadKey: Hashable {
+        let view: SessionView
+        let workspaceID: String
+        let limit: Int?
+    }
+    let sessionListReads = SingleFlightRead<SessionListReadKey, [Session]>()
+    /// The project-placement reads that go with them, one on the wire per list of projects.
+    private let placementReads = SingleFlightRead<String, [ProjectPlacement]>()
+    /// The coordinators and waiting members the last placement read brought for the list on screen,
+    /// kept when a later one fails.
+    private var placedSessions: [Session] = []
     /// The last (agent, view) `loadSessions` ran for, so a row action can silently refresh the same
     /// list without the view having to thread the agent id / tab back in.
     private var lastSessionQuery: (agentID: String, view: SessionView)?
@@ -248,6 +276,22 @@ final class AgentsModel {
         return nil
     }
 
+    /// What the edit form of one of the account's own keys asks (`ProviderKeyEditSheet`): its edit saved here,
+    /// its two connection tests, and Fix with an agent's New Session, which is the app's (`fix`).
+    func keyEditActions(_ id: String, fix: @escaping (KeyFixHandoff) -> Void) -> ProviderKeyEditActions {
+        let api = api
+        return ProviderKeyEditActions(
+            save: { await self.updateKey(id, $0) },
+            test: { request in await Self.testAnswer { try await api.testProvider(request) } },
+            testStored: { await Self.testAnswer { try await api.testPersonalProvider(id) } },
+            fix: fix)
+    }
+
+    /// A connection test that could not be asked reads as one that failed, in the client's words.
+    private static func testAnswer(_ ask: () async throws -> ProviderTestAnswer) async -> ProviderTestAnswer {
+        do { return try await ask() } catch { return ProviderTestAnswer(ok: false, message: APIClient.failureReason(error)) }
+    }
+
     /// Delete one of the account's own keys: it is gone from the lists. Why it didn't, or nil.
     func deleteKey(_ id: String) async -> String? {
         do {
@@ -321,8 +365,32 @@ final class AgentsModel {
 
     /// How each model's SubAgent runs went in a period (GET /tasks/model-routing/report/subagents): the Model routing
     /// page's runs beside each model's tier. Read by the page itself, each time its period changes.
-    func subagentRoutingReport(_ period: ModelRoutingPeriod) async throws -> SubagentRoutingReport {
-        try await api.subagentRoutingReport(since: period.since(now: Date()))
+    /// `agentID` narrows the runs to one workspace's (the Mac's Agent filter); nil reads every workspace's.
+    func subagentRoutingReport(_ period: ModelRoutingPeriod, agentID: String? = nil) async throws -> SubagentRoutingReport {
+        try await api.subagentRoutingReport(since: period.since(now: Date()), agentId: agentID)
+    }
+
+    #if os(macOS)
+    /// The task runs' report for the same period and workspace, which the Mac's Model routing page reads its count of
+    /// runs sent to a subscription behind pace from.
+    func taskRoutingReport(_ period: ModelRoutingPeriod, agentID: String? = nil) async throws -> TaskRoutingReport {
+        try await api.taskRoutingReport(since: period.since(now: Date()), agentId: agentID)
+    }
+    #endif
+
+    /// What a workspace's sessions no longer ask about (its "always allow" answers); nil when it can't be read.
+    func permissionRules(_ id: String) async -> [WorkspacePermissionRule]? {
+        try? await api.workspacePermissionRules(id)
+    }
+
+    /// Revoke one always-allowed answer. Answers why it failed, or nil.
+    func removePermissionRule(_ id: String, ruleID: String) async -> String? {
+        do {
+            try await api.removeWorkspacePermissionRule(id, ruleID: ruleID)
+            return nil
+        } catch {
+            return APIClient.failureReason(error)
+        }
     }
 
     /// Set or clear (nil) the owner's tier for one model (of their own key, or of a built-in engine's catalogue),
@@ -602,7 +670,14 @@ final class AgentsModel {
         // Only the initial (`reset`) fetch of a *different* list blanks; re-entering the same one
         // revalidates in place. Compare before overwriting `lastSessionQuery` with the new query.
         let sameList = lastSessionQuery.map { $0.agentID == agentID && $0.view == view } ?? false
-        if !sameList { cancelPendingOpenRowFlush() }
+        if !sameList {
+            cancelPendingOpenRowFlush()
+            sessionLimit = SessionListPage.size
+            placedSessions = []
+            openPlaced = []
+            openPlacedKey = nil
+            assignIfChanged(\.hasMoreSessions, false)
+        }
         lastSessionQuery = (agentID, view)
         // Switching workspace or view doesn't stop a fetch already on the wire (the transport is
         // callback-based; task cancellation doesn't reach URLSession), so its late reply lands here
@@ -628,14 +703,55 @@ final class AgentsModel {
             if isCurrent() { adoptOpen(all, agentID: agentID) }
             return
         }
+        // Completed, Trash and All are read a page of this workspace at a time, as the web's list
+        // reads them: the server builds those lists whole on every read, with no version to answer
+        // an unchanged one from. Open stays the account's whole list, read as before.
+        let limit = view == .open ? nil : sessionLimit
+        let workspaceID = view == .open ? nil : agentID
+        let api = api
         do {
-            let read = try await api.listSessions(view: view)
-            guard isCurrent() else { return }
+            let read = try await sessionListReads.read(SessionListReadKey(view: view, workspaceID: agentID, limit: limit)) {
+                try await api.listSessions(view: view, workspaceId: workspaceID, limit: limit)
+            }
+            guard isCurrent(), view == .open || limit == sessionLimit else { return }
             let all = SessionFilter.removing(trashing, from: read)
-            assignIfChanged(\.allSessions, all)
+            // A page of one workspace no longer holds the coordinator of a project whose members it
+            // shows when that coordinator runs in another workspace, which decides whether the
+            // project is a row here; the projects the page names bring theirs, with their members
+            // waiting on the owner, as the web's list does (`ProjectPlacement`).
+            let placed = view == .open ? [] : await projectPlacementRows(for: all, view: view)
+            guard isCurrent(), view == .open || limit == sessionLimit else { return }
+            if let limit { assignIfChanged(\.hasMoreSessions, read.count >= limit) }
+            let paged = Set(all.map(\.id))
+            let projectRows = SessionFilter.removing(trashing, from: placed.filter { !paged.contains($0.id) })
+            assignIfChanged(\.allSessions, all + projectRows)
             assignIfChanged(\.agentSessions,
                             SessionFilter.forAgent(all, agentID: agentID, view: view))
+        } catch is SingleFlightRead<SessionListReadKey, [Session]>.CoolingDown {
+            // The identical read timed out moments ago and has said so; the rows on screen stay.
         } catch { if isCurrent() { assignIfChanged(\.errorText, friendly(error)) } }
+    }
+
+    /// The coordinators and waiting members of the projects `page` names, from wherever they run
+    /// (`GET /sessions/project-placement`); the last answer when this read fails or is cooling down.
+    private func projectPlacementRows(for page: [Session], view: SessionView) async -> [Session] {
+        let ids = ProjectPlacement.projectIds(in: page, view: view)
+        guard !ids.isEmpty else { return [] }
+        let api = api
+        let key = "\(view.rawValue)|\(ids.joined(separator: ","))"
+        if let answers = try? await placementReads.read(key, { try await api.projectPlacement(view: view, projectIds: ids) }) {
+            placedSessions = ProjectPlacement.sessions(answers)
+        }
+        return placedSessions
+    }
+
+    /// Show more: the list on screen read again a page longer (Completed / Trash / All).
+    func loadMoreSessions() async {
+        guard let q = lastSessionQuery, q.view != .open, hasMoreSessions, !loadingMoreSessions else { return }
+        sessionLimit += SessionListPage.size
+        loadingMoreSessions = true
+        defer { loadingMoreSessions = false }
+        await loadSessions(agentID: q.agentID, view: q.view)
     }
 
     /// Silently refresh the currently-shown session list (after a pin/complete/delete row action).
@@ -673,6 +789,8 @@ final class AgentsModel {
         skipProjectFilterOnNextAllSessionsWrite = (old.projectMembership == nil && new.projectMembership == nil)
         allSessions = all
         skipProjectFilterOnNextAllSessionsWrite = false
+        // A coordinator completed in another workspace leaves the Open list without touching this one.
+        if old.projectMembership != nil || new.projectMembership != nil { placeOpenCoordinators(all, agentID: q.agentID) }
         guard workspaceIDs.contains(q.agentID) else { return }
         scheduleCoalescedOpenRowFlush(for: q.agentID)
     }
@@ -689,6 +807,7 @@ final class AgentsModel {
                   let latest = self.openSnapshot else { return }
             let mine = SessionFilter.forAgent(latest, agentID: agentID, view: .open)
             if self.agentSessions != mine { self.agentSessions = mine }
+            self.placeOpenCoordinators(latest, agentID: agentID)
         }
     }
 
@@ -704,6 +823,46 @@ final class AgentsModel {
         if allSessions != all { allSessions = all }
         let mine = SessionFilter.forAgent(all, agentID: agentID, view: .open)
         if agentSessions != mine { agentSessions = mine }
+        placeOpenCoordinators(all, agentID: agentID)
+    }
+
+    private func refreshProjectSessions() {
+        var projectRows = allSessions.filter { $0.projectMembership != nil }
+        if !openPlaced.isEmpty {
+            let held = Set(projectRows.map(\.id))
+            projectRows += openPlaced.filter { !held.contains($0.id) }
+        }
+        if projectRows != allProjectSessions { allProjectSessions = projectRows }
+    }
+
+    /// Read where the coordinators of this workspace's Open projects run when the account's Open
+    /// list does not hold them (`openPlaced`). Only those projects are asked about, and only when
+    /// that set changes.
+    private func placeOpenCoordinators(_ all: [Session], agentID: String) {
+        let held = Set(all.compactMap { session in
+            session.projectMembership.flatMap { $0.role == .coordinator ? $0.projectId : nil }
+        })
+        let ids = ProjectPlacement.projectIds(in: agentSessions, view: .open).filter { !held.contains($0) }
+        let key = ids.joined(separator: ",")
+        guard key != openPlacedKey else { return }
+        openPlacedKey = key
+        guard !ids.isEmpty else {
+            if !openPlaced.isEmpty { openPlaced = []; refreshProjectSessions() }
+            return
+        }
+        let api = api
+        Task { @MainActor [weak self] in
+            guard let self else { return }
+            let answers = try? await self.placementReads.read("open|\(key)") {
+                try await api.projectPlacement(view: .open, projectIds: ids)
+            }
+            guard self.openPlacedKey == key, self.lastSessionQuery?.agentID == agentID,
+                  self.lastSessionQuery?.view == .open else { return }
+            // A failed read is asked again the next time the list changes.
+            guard let answers else { self.openPlacedKey = nil; return }
+            self.openPlaced = answers.compactMap(\.coordinator)
+            self.refreshProjectSessions()
+        }
     }
 
     private func friendly(_ error: Error) -> String {

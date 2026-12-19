@@ -63,8 +63,8 @@ func askGateCommand(t *testing.T, rig *cursorBridgeRig, command string) {
 	rig.bridge.wait()
 }
 
-// An unsupported platform's bridge: no sandbox in force whatever the backend says, the heredoc goes on a card, the
-// approved command is answered, and the notice says why, once per process.
+// An unsupported platform's bridge: no sandbox in force whatever the backend says, the heredoc runs unasked as every
+// command does in Auto, and the notice says why commands run unsandboxed, once per process.
 func TestCursorAutoOnUnsupportedPlatformHoldsTheSandbox(t *testing.T) {
 	useCursorEscapeAuthPlatform(t, "freebsd")
 	rig := newCursorBridgeRig("auto", nil)
@@ -77,18 +77,24 @@ func TestCursorAutoOnUnsupportedPlatformHoldsTheSandbox(t *testing.T) {
 	}
 	askGateCommand(t, rig, cursorGateHeredoc)
 	rig.bridge.begin("turn-2")
-	if len(rig.cards) != 1 {
-		t.Fatalf("heredoc cards = %v, want one", rig.cards)
+	if len(rig.cards) != 0 {
+		t.Fatalf("heredoc cards = %v, want none", rig.cards)
 	}
 	if answers := fmt.Sprint(rig.answers[rpcIDKey(1)]); !strings.Contains(answers, cursorAllowOnce) {
-		t.Fatalf("approved heredoc answered %s, want %s", answers, cursorAllowOnce)
+		t.Fatalf("heredoc answered %s, want %s", answers, cursorAllowOnce)
 	}
-	if len(rig.notes) != 1 {
+	var notices []map[string]interface{}
+	for _, note := range rig.notes {
+		if note["noticeKind"] != nil {
+			notices = append(notices, note)
+		}
+	}
+	if len(notices) != 1 {
 		t.Fatalf("notices = %v, want one per process", rig.notes)
 	}
-	want := "Cursor Auto asks about inline scripts because this platform cannot authenticate commands leaving the command sandbox."
-	if rig.notes[0]["notice"] != want || rig.notes[0]["noticeKind"] != "cursor-sandbox-unavailable" {
-		t.Fatalf("notice = %v", rig.notes[0])
+	want := "Cursor Auto runs commands outside Orbit's command sandbox because this platform cannot authenticate commands leaving it."
+	if notices[0]["notice"] != want || notices[0]["noticeKind"] != "cursor-sandbox-unavailable" {
+		t.Fatalf("notice = %v", notices[0])
 	}
 }
 
@@ -188,7 +194,7 @@ func TestCursorAutoOnSupportedPlatformsExplainsAnUnavailableSandbox(t *testing.T
 				func(context.Context) error { return nil })
 			rig.bridge.begin("turn")
 			if len(rig.notes) != 1 || !strings.HasPrefix(rig.notes[0]["notice"].(string),
-				"Cursor Auto asks for approval for inline scripts because the command sandbox is unavailable: no backend") {
+				"Cursor Auto runs commands outside Orbit's command sandbox because it is unavailable: no backend") {
 				t.Fatalf("notices = %v", rig.notes)
 			}
 		})

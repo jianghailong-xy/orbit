@@ -39,6 +39,7 @@ import io.orbitd.android.core.guests.GuestCopy
 import io.orbitd.android.core.guests.GuestImage
 import io.orbitd.android.core.guests.GuestOwnTurn
 import io.orbitd.android.core.guests.GuestQueuedTurn
+import io.orbitd.android.core.guests.GuestQueuedMessages
 import io.orbitd.android.core.guests.GuestReply
 import io.orbitd.android.core.guests.live
 import io.orbitd.android.composer.GuestSessionComposer
@@ -171,6 +172,12 @@ internal fun GuestConversationView(model: GuestConversation) {
                     val held = view.held[row.event.seq]
                     val quote = guestReplyQuote(row.event)
                     if (held != null) GuestHeldMessage(held, model)
+                    // Someone else's message no runner has taken yet, drawn as its echo will be, with the queue's word under it.
+                    else if (view.queuedFromOthers(row.event.seq)) Column(Modifier.fillMaxWidth().testTag("guest-others-queued"),
+                        horizontalAlignment = Alignment.End) {
+                        TranscriptRowView(row, full, null, {})
+                        io.orbitd.android.cards.QueuedWord(GuestQueuedMessages.TAG)
+                    }
                     else if (queued != null) Column(Modifier.fillMaxWidth(), horizontalAlignment = Alignment.End) {
                         TranscriptRowView(row, full, null, {})
                         GuestQueuedLine(queued, steering = queued.turnId in view.steering,
@@ -216,7 +223,7 @@ private fun GuestHeldMessage(turn: GuestOwnTurn, model: GuestConversation) {
     val state = turn.translation ?: return
     Box(Modifier.testTag("guest-held")) {
         UserTurnColumn {
-            UserTurnAttachments(turn.attachments.map { SentFile("orbit-attachment:${it.id}", null, it.mime) }, {})
+            UserTurnAttachments(turn.attachments.map { SentFile("orbit-attachment:${it.id}", null, it.mime) }, {}, hasFollowingText = turn.content.isNotBlank())
             if (turn.content.isNotBlank()) UserWordsBubble(turn.content, null, {})
             UserTranslationFoot(state, flipped = false, onFlip = {}, retry = { model.retryHeld(turn.turnId) },
                 sendAsWritten = { model.sendHeldAsWritten(turn.turnId) }, cancel = { model.cancelHeld(turn.turnId) }, stacked = true)

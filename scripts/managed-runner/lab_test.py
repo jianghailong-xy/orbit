@@ -48,7 +48,7 @@ class LabTest(unittest.TestCase):
                            "csi.storage.k8s.io/fstype": "ext4"}.items():
             self.assertEqual(sc["parameters"][key], value)
         self.assertEqual((sc["reclaimPolicy"], sc["allowVolumeExpansion"], sc["volumeBindingMode"]),
-                         ("Retain", False, "Immediate"))
+                         ("Retain", True, "Immediate"))
         secrets = {v for k, v in sc["parameters"].items() if k.endswith("-secret-name")}
         self.assertEqual(secrets, {"orbit-mr-csi-rbd"})
 
@@ -196,7 +196,7 @@ class SingleWriterLabTest(unittest.TestCase):
             for rule in item.get("rules", []):
                 for resource in rule["resources"]:
                     granted[resource] = sorted(rule["verbs"])
-        self.assertEqual(granted, {"pods": ["create", "delete", "get", "patch"], "persistentvolumeclaims": ["create", "get"],
+        self.assertEqual(granted, {"pods": ["create", "delete", "get", "patch"], "persistentvolumeclaims": ["create", "get", "patch"],
                                    "secrets": ["create", "delete", "get"], "configmaps": ["get"],
                                    "persistentvolumes": ["get"], "volumeattachments": ["list"]})
 

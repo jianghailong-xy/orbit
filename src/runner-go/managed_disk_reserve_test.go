@@ -2,7 +2,6 @@ package main
 
 import (
 	"context"
-	"os"
 	"strings"
 	"sync/atomic"
 	"testing"
@@ -193,7 +192,7 @@ func TestRunLoopHoldsWorkBelowTheReserve(t *testing.T) {
 
 func runLoopSource(t *testing.T) string {
 	t.Helper()
-	data, err := os.ReadFile("runloop.go")
+	data, err := readGoSource("runloop.go")
 	if err != nil {
 		t.Fatal(err)
 	}

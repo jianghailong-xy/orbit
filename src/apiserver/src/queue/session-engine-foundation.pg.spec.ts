@@ -121,6 +121,8 @@ test('T2 provider-engine foundation on PostgreSQL', { timeout: 600_000 }, async 
       slug, label: slug, runtime: opts.runtime ?? 'claude', presetSlug: opts.presetSlug ?? null,
       baseUrl: opts.baseUrl ?? 'https://api.example.test', apiKeyEnc: encryptSecret(apiKey),
       enabled: opts.enabled ?? true, ownerId,
+      // A key with no model of its own is refused at dispatch (docs/mocks/provider-key-no-models).
+      models: [{ value: 'test-model', label: 'Test model' }],
     } });
     return { id, slug, apiKey };
   }
@@ -309,6 +311,7 @@ test('T2 provider-engine foundation on PostgreSQL', { timeout: 600_000 }, async 
     if (!existing) {
       await db.modelProvider.create({ data: {
         slug: collidingSlug, label: 'colliding', runtime: 'codex', baseUrl: 'https://x.test', apiKeyEnc: encryptSecret('x'), ownerId: other,
+        models: [{ value: 'test-model', label: 'Test model' }],
       } });
       collidingTask = await task(other, collidingSlug);
     }
@@ -424,7 +427,7 @@ test('T2 provider-engine foundation on PostgreSQL', { timeout: 600_000 }, async 
     const plain = await key(owner);
     const wrong = await session(at, plain.slug, { engine: AgentProvider.DSH });
     assert.equal(await queue.claimSessionForRunner({ id: at.id, supportedProviders: ALL }), null);
-    assert.equal((await row(wrong)).error, engineIncompatibleMessage(plain.slug, AgentProvider.DSH, [AgentProvider.CLAUDE, AgentProvider.OPENCODE]));
+    assert.equal((await row(wrong)).error, engineIncompatibleMessage(plain.slug, AgentProvider.DSH, [AgentProvider.CLAUDE, AgentProvider.OPENCODE, AgentProvider.PI]));
     assert.equal(await engineOf(wrong), AgentProvider.DSH);
   });
 
@@ -520,7 +523,7 @@ test('T2 provider-engine foundation on PostgreSQL', { timeout: 600_000 }, async 
     await db.modelProvider.update({ where: { slug: k.slug }, data: { runtime: 'codex' } });
     assert.equal(await queue.claimSessionForRunner({ id: at.id, supportedProviders: ALL }), null, 'not run as Codex');
     assert.equal(wordOf((await row(id))), RunStatus.PENDING);
-    assert.equal((await row(id)).error, engineIncompatibleMessage(k.slug, AgentProvider.CLAUDE, [AgentProvider.CODEX, AgentProvider.OPENCODE]));
+    assert.equal((await row(id)).error, engineIncompatibleMessage(k.slug, AgentProvider.CLAUDE, [AgentProvider.CODEX, AgentProvider.OPENCODE, AgentProvider.PI]));
     assert.equal(await engineOf(id), AgentProvider.CLAUDE);
     await db.modelProvider.update({ where: { slug: k.slug }, data: { runtime: 'claude' } });
     const job = await queue.claimSessionForRunner({ id: at.id, supportedProviders: ALL });
@@ -555,7 +558,7 @@ test('T2 provider-engine foundation on PostgreSQL', { timeout: 600_000 }, async 
     assert.equal(await engineOf(unrecorded), AgentProvider.KIMI, 'the protocol it ran on, not the one it was edited to');
     assert.equal(await queue.claimSessionForRunner({ id: at.id, supportedProviders: ALL }), null);
     assert.equal((await row(unrecorded)).error,
-      engineIncompatibleMessage(edited.slug, AgentProvider.KIMI, [AgentProvider.CODEX, AgentProvider.OPENCODE]));
+      engineIncompatibleMessage(edited.slug, AgentProvider.KIMI, [AgentProvider.CODEX, AgentProvider.OPENCODE, AgentProvider.PI]));
     const deleted = await key(owner, { runtime: 'codex' });
     const orphan = await session(at, deleted.slug, { model: 'gpt-6' });
     await providers.remove(owner, deleted.id);

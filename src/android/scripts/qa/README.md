@@ -50,7 +50,7 @@ python3 src/android/scripts/qa/dataset-server.py /mnt/data/a01-datasets/DS2 --po
 adb reverse tcp:18780 tcp:18780          # on the device the server is http://127.0.0.1:18780
 ```
 
-On the device, set the server in the login page's Server dialog (triple-tap the Orbit logo), then sign in with an
+On the device, set the server in the login page's Server dialog (double-tap the Orbit logo), then sign in with an
 account from the dataset's `accounts.json`. Every account's password is `orbit-a01-fixture`; it opens nothing
 but this loopback fixture.
 

@@ -11,6 +11,7 @@ import org.junit.Assert.assertTrue
 import org.junit.Test
 import java.io.File
 import java.time.Instant
+import java.time.ZoneId
 import java.time.ZoneOffset
 
 /**
@@ -32,10 +33,14 @@ class AccountSandboxesTest {
         assertTrue(AccountSandboxes.sandboxesOn(me["preferences"] as? JsonObject))
 
         val rows = AccountSandboxes.decodeSandboxes(cap["sandboxes"]!!)
-        assertEquals(5, rows.size)
+        assertEquals(6, rows.size)
 
         val ordered = AccountSandboxes.orderedHistory(rows)
-        assertEquals(listOf("RUNNING", "RUNNING", "STOPPED", "FAILED", "PURGED"), ordered.map { it.state })
+        assertEquals(listOf("RUNNING", "RUNNING", "CANCELLED", "STOPPED", "FAILED", "PURGED"), ordered.map { it.state })
+        assertEquals(AccountSandboxes.groupRank("STOPPED"), AccountSandboxes.groupRank("CANCELLED"))
+        assertTrue(AccountSandboxes.groupRank("CANCELLED") < AccountSandboxes.groupRank("FAILED"))
+        assertEquals(AccountSandboxes.DotKind.STOPPED, AccountSandboxes.dotKind("CANCELLED"))
+        assertTrue("CANCELLED" in AccountSandboxes.settledStates)
 
         val usage = AccountSandboxes.decodeUsage(cap["usageOff"]!!)
         val current = usage.months.first()
@@ -46,8 +51,13 @@ class AccountSandboxesTest {
         assertEquals(canary.id, active[0].row.id)
         assertTrue(active[0].coreHours > active[1].coreHours)
         assertEquals(webBuilder.id, active[1].row.id)
+        // A queued one adds nothing while it waits: no share, even when it ran earlier this month.
+        val waiting = canary.copy(state = "QUEUED")
+        assertEquals(0.0, AccountSandboxes.activeRows(listOf(waiting), current).single().coreHours, 1e-9)
 
         assertEquals(2, AccountSandboxes.stoppedByTurningOff(rows).size)
+        val cancelledRow = rows.first { it.state == "CANCELLED" }
+        assertTrue(AccountSandboxes.stoppedByTurningOff(listOf(cancelledRow)).isEmpty())
 
         val emptyUsage = AccountSandboxes.decodeUsage(cap["emptyUsage"]!!)
         assertEquals(0.0, emptyUsage.months.first().coreHours, 1e-9)
@@ -58,6 +68,7 @@ class AccountSandboxesTest {
         val cap = capture()
         val rows = AccountSandboxes.decodeSandboxes(cap["sandboxes"]!!)
         val running = rows.first { it.purpose?.contains("canary") == true }
+        val cancelled = rows.first { it.state == "CANCELLED" }
         val failed = rows.first { it.state == "FAILED" }
         val stopped = rows.first { it.state == "STOPPED" }
         val purged = rows.first { it.state == "PURGED" }
@@ -65,7 +76,9 @@ class AccountSandboxesTest {
         assertEquals("Run the apiserver pg specs for the canary fix", AccountSandboxes.billName(running))
         assertEquals("orbit-sandbox @eeeeeeeeeeee", AccountSandboxes.imageLine(running))
         assertEquals("1.2 GB of 20 GB", AccountSandboxes.accountDiskLine(running))
-        assertEquals("Failed: stopped (AGENT) before it first ran", AccountSandboxes.failureLine(failed))
+        assertEquals("Cancelled: stopped by an agent", AccountSandboxes.stateLine(cancelled))
+        assertEquals("10 GB disk", AccountSandboxes.accountDiskLine(cancelled))
+        assertEquals("Failed: the unpack Pod ended (exit 1, Error). The sandbox's disk is 10 GiB", AccountSandboxes.failureLine(failed))
         assertEquals("Stopped: its time ran out", AccountSandboxes.stateLine(stopped))
         assertEquals("10 GB disk", AccountSandboxes.accountDiskLine(purged))
         assertEquals(
@@ -145,6 +158,39 @@ class AccountSandboxesTest {
         )
     }
 
+    /** The History row's strip (web `runWhen`, `historyResources`) and the running line's start (web `timeLine`), in UTC. */
+    @Test fun historyStripMatchesSandboxRowsTs() {
+        val utc = ZoneOffset.UTC
+        val now = Instant.parse("2026-12-17T15:00:00Z")
+        fun row(state: String, start: String? = null, stop: String? = null, stopsAt: String? = null,
+                requested: String? = "2026-12-17T14:03:00Z", used: String? = null) =
+            AccountSandbox(id = "s", state = state, createdAt = "2026-12-17T11:30:00Z", imageRef = "orbit-sandbox",
+                cpuMillis = 4000, memoryMiB = 16384, diskGiB = 40, diskUsedBytes = used,
+                stopsAt = stopsAt, runStartedAt = start, stoppedAt = stop, requestedAt = requested)
+        fun whenOf(r: AccountSandbox) = AccountSandboxes.runWhen(r, now, utc)?.let { "${it.first} ${it.second}" }
+        assertEquals("Started 12:40", whenOf(row("RUNNING", "2026-12-17T12:40:00Z")))
+        assertEquals("Since 14:03", whenOf(row("STARTING")))
+        assertEquals("Ran 09:12–09:59", whenOf(row("STOPPED", "2026-12-17T09:12:00Z", "2026-12-17T09:59:00Z")))
+        assertEquals("Ran Dec 16, 13:05–21:05", whenOf(row("STOPPED", "2026-12-16T13:05:00Z", "2026-12-16T21:05:00Z")))
+        assertEquals("Ran Dec 16, 22:40 – Dec 17, 01:10", whenOf(row("STOPPED", "2026-12-16T22:40:00Z", "2026-12-17T01:10:00Z")))
+        assertEquals("Last ran Oct 15, 2025, 10:02–10:44", whenOf(row("PURGED", "2025-10-15T10:02:00Z", "2025-10-15T10:44:00Z")))
+        assertEquals("Made 11:30", whenOf(row("FAILED")))
+        assertNull(whenOf(row("QUEUED")))
+        assertNull("an older apiserver sends no times", whenOf(row("FAILED", requested = null)))
+
+        val measured = AccountSandboxes.historyResources(row("STOPPED", used = (6L * 1_073_741_824).toString()))
+        assertEquals(listOf("4 cores", "16 GB", "6 / 40 GB"), listOf(measured.cpu, measured.memory, measured.diskDetail))
+        assertEquals(15, measured.diskPercent)
+        val deleted = AccountSandboxes.historyResources(row("PURGED", used = "1073741824"))
+        assertEquals("40 GB", deleted.diskDetail)
+        assertNull(deleted.diskPercent)
+
+        val running = row("RUNNING", "2026-12-17T12:40:00Z", stopsAt = "2026-12-17T16:17:00Z")
+        assertEquals("started 12:40 · 1h 17m left", AccountSandboxes.timeLine(running, now, utc))
+        assertEquals("1h 17m left", AccountSandboxes.timeLine(running, now, utc, withStart = false))
+        assertEquals("1h 17m left", AccountSandboxes.timeLine(row("RUNNING", stopsAt = "2026-12-17T16:17:00Z"), now, utc))
+    }
+
     @Test fun chartMathAndHomeRowValue() {
         assertEquals(1.0, AccountSandboxes.chartTop(0.0), 1e-9)
         assertEquals(6.0, AccountSandboxes.chartTop(5.7), 1e-9)
@@ -163,7 +209,8 @@ class AccountSandboxesTest {
         assertEquals("2026-11", AccountSandboxes.shiftMonth("2026-12", -1))
         assertEquals("2025-12", AccountSandboxes.shiftMonth("2026-01", -1))
         assertEquals("2027-01", AccountSandboxes.shiftMonth("2026-12", 1))
-        assertEquals(5, AccountSandboxes.utcDayOfMonth("2026-12-05T12:05:54.609Z"))
+        assertEquals(5, AccountSandboxes.dayOfMonth("2026-12-05T12:05:54.609Z", ZoneOffset.UTC))
+        assertEquals(6, AccountSandboxes.dayOfMonth("2026-12-05T20:05:54.609Z", ZoneId.of("Asia/Shanghai")))
 
         val usageWithMonthDays = SandboxUsage(
             asOf = "2026-12-05T12:05:54.609Z",
@@ -183,6 +230,11 @@ class AccountSandboxesTest {
 
         val rows = AccountSandboxes.decodeSandboxes(capture()["sandboxes"]!!)
         assertEquals(AccountSandboxes.HomeRowValue("2 running", true), AccountSandboxes.homeRowValue(true, rows))
+        // Cancelled and stopped rows are settled: only the running one and the queued one count.
+        val mixed = listOf("RUNNING", "QUEUED", "CANCELLED", "CANCELLED", "STOPPED").mapIndexed { i, state ->
+            AccountSandbox(id = "s$i", state = state, createdAt = "2026-12-15T00:00:00Z", imageRef = "orbit")
+        }
+        assertEquals(AccountSandboxes.HomeRowValue("1 running · 1 queued", true), AccountSandboxes.homeRowValue(true, mixed))
     }
 
     /** Windows sandboxes as a real apiserver answered them (sandboxWindowsPayloads.json), read as web `sandboxRows.ts`

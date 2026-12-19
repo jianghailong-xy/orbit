@@ -1,7 +1,7 @@
 import { sessionWorkspaceMachineIdSql } from '../common/session-workspace-machine';
 import { Prisma, TaskStatus } from '@prisma/client';
 import { randomUUID } from 'crypto';
-import { INTEGRATION_CLAIM_STALE_MS, type IntegrationGithubCheck } from '@orbit/shared';
+import { INTEGRATION_CLAIM_STALE_MS, type IntegrationCheckBaselineRun, type IntegrationGithubCheck } from '@orbit/shared';
 import { RELEASE_WORK_SELECT, releaseFinishedTheWork } from '../common/session-release';
 import { LANDING_FIX_TURN_KEY_PREFIX } from '../sessions/landing-fix-turn-key';
 import { notifyRunnerWakeOnCommit } from '../realtime/runner-wake';
@@ -335,6 +335,8 @@ export interface IntegrationCheckResult {
   killed?: boolean;
   durationMs: number;
   outputTail: string;
+  /** LANDING_STEP_SHELL: the failed command run again in the baseline view (landing-baseline.ts). */
+  baseline?: IntegrationCheckBaselineRun;
 }
 
 /** The check the runner is told to run (§2.3 `IntegrationJobCommand`). */

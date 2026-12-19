@@ -185,6 +185,10 @@ public enum WatchWakeCard {
         case .taskTerminal: return "finished"
         case .taskDone: return "done"
         case .taskFailed: return "failed"
+        case .taskProgressAtLeast: return "reached their mark"
+        case .taskNoProgressFor: return "stalled"
+        case .sessionJobNoOutputFor: return "had a quiet job"
+        case .sessionQuiescent: return "finished all their work"
         case .unknown: return nil
         }
     }
@@ -267,8 +271,7 @@ public enum WatchWakeCard {
     /// The runner never confirmed the engine received the turn.
     public static let undelivered = "The session has not confirmed it received this."
 
-    /// The way to the watch itself, and the fold the original text stays behind.
-    public static let viewWatch = "View watch"
+    /// The fold the original text stays behind.
     public static let rawSummary = "What the agent received"
 }
 

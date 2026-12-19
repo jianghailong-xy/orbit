@@ -22,9 +22,12 @@ import okio.Buffer
  * `fetchRunners`): one transient failure, common on a phone, would otherwise leave what it reads missing until the page opens again. */
 /** A send's endpoint that is a page chat's own create door ([ChatDoor]): the prefix, then the path. */
 internal const val CHAT_CREATE = "chat-create:"
+/** A coordinator draft's Send: `POST /projects/:id/coordinator/replace`, the project's id after the prefix. */
+internal const val COORDINATOR_REPLACE = "coordinator-replace:"
 
 /** A send that makes a session — the draft's `POST /sessions` or a page chat's door: never replayed when its answer is lost. */
-internal fun isCreate(endpoint: String): Boolean = endpoint == "create" || endpoint.startsWith(CHAT_CREATE)
+internal fun isCreate(endpoint: String): Boolean =
+    endpoint == "create" || endpoint.startsWith(CHAT_CREATE) || endpoint.startsWith(COORDINATOR_REPLACE)
 /** Whether a send waits as a Sending… / Not sent bubble and may be retried: all but a chat door's create, which cannot be replayed. */
 internal fun bubbled(endpoint: String): Boolean = !endpoint.startsWith(CHAT_CREATE)
 
@@ -71,6 +74,7 @@ class ComposerApi(private val auth: OrbitApi, private val handle: SessionHandle,
         val path = when {
             endpoint == "create" -> listOf("sessions")
             endpoint.startsWith(CHAT_CREATE) -> endpoint.removePrefix(CHAT_CREATE).split('/')
+            endpoint.startsWith(COORDINATOR_REPLACE) -> listOf("projects", endpoint.removePrefix(COORDINATOR_REPLACE), "coordinator", "replace")
             else -> listOf("sessions", sessionId) + endpoint.split('/')
         }
         val response = auth.request(handle, ApiRequest(path, method,
@@ -120,6 +124,9 @@ class ComposerApi(private val auth: OrbitApi, private val handle: SessionHandle,
                 catch (cancel: CancellationException) { throw cancel } catch (_: Exception) { null }
         return ComposerCatalog(runner, rows, own, runners)
     }
+    /** The id of the account's own key [slug] (GET /providers/mine), which GET /providers leaves out: its page on the web is by id. */
+    suspend fun ownKeyId(slug: String): String? =
+        read(listOf("providers", "mine")).jsonArray.filterIsInstance<JsonObject>().firstOrNull { it.text("slug") == slug }?.text("id")
     /** The `@` menu's sessions: `GET /sessions/search`, a blank [q] answering the most recent ones. */
     suspend fun searchSessions(q: String): List<JsonObject> =
         (read(listOf("sessions", "search"), listOf("q" to q, "limit" to "20")).jsonObject["hits"] as? JsonArray).orEmpty().filterIsInstance<JsonObject>()

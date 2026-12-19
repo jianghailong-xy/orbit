@@ -672,6 +672,14 @@ const APPROVED_APISERVER_BLOCKS = [
     '      ORBIT_BASE_BACKUP_INTERVAL: "${ORBIT_BASE_BACKUP_INTERVAL:-86400}"',
     '      ORBIT_BASE_BACKUP_KEEP: "${ORBIT_BASE_BACKUP_KEEP:-2}"',
   ],
+  // Multi-machine workspaces (project 35CjAc5RKiCV02rda8jNh, T7 35Cjbpk6Cgyelk3wW51QX): owner Gate G1 ruling
+  // 35D6Sy6QkfVwt1gUT3ulL (2026-12-11T23:55:51Z). The switch stays false unless the host's .env sets it.
+  // No service, mount, or port is added. Task 35EKyLEBdLnu8lwU94fzC added the second switch, ORBIT_MULTI_MACHINE_ATTACH
+  // (Gate G3), right after it, also false unless the host's .env sets it: without the line, .env never reached the apiserver.
+  [
+    '      ORBIT_MULTI_MACHINE_READS: "${ORBIT_MULTI_MACHINE_READS:-false}"',
+    '      ORBIT_MULTI_MACHINE_ATTACH: "${ORBIT_MULTI_MACHINE_ATTACH:-false}"',
+  ],
   // Managed runners on this host's Docker (2026-10-17, the top of this file): the switch, off unless the
   // host's .env says true; the profile's fixed path; and the directory holding the profile and the Docker
   // channel's token and socket, read-only, with /dev/null standing in where .env names none, so that an
@@ -713,6 +721,11 @@ const APPROVED_WEB_BLOCK = [
   '        ORBIT_RUNNER_SOURCE: "${ORBIT_RUNNER_SOURCE:-.}"',
   '        ORBIT_RUNNER_SOURCE_SHA: "${ORBIT_RUNNER_SOURCE_SHA:-}"',
 ];
+// Google Analytics (2026-12-16, 48ee317cce): web's measurement ID build arg, empty by default, which sends nothing.
+// It sits before ORBIT_SOURCE_SHA, apart from the runner source's two, so it is a block of its own.
+const APPROVED_WEB_ANALYTICS = [
+  '        GA_MEASUREMENT_ID: "${GA_MEASUREMENT_ID:-}"',
+];
 // Drive' off-host copy (2026-11-02, the top of this file): the sidecar reads the files directory and cannot write it.
 // Its bucket settings were amended on 2026-11-24 like the apiserver's: ORBIT_DRIVE_*, falling back to ORBIT_FILES_*.
 const PGBACKUP_FILES_MOUNT = '      - ./data/files:/var/lib/orbit/files:ro';
@@ -746,7 +759,7 @@ const APPROVED_POSTGRES_BLOCKS = [
   ],
 ];
 test('nothing beyond the approved configuration was added to pgbackup, apiserver or web', () => {
-  const approved = { pgbackup: [...PGBACKUP_S3_MIRROR, ...PGBACKUP_S3_ARCHIVE, PGBACKUP_FILES_MOUNT], apiserver: APPROVED_APISERVER_ADDITIONS, web: APPROVED_WEB_BLOCK };
+  const approved = { pgbackup: [...PGBACKUP_S3_MIRROR, ...PGBACKUP_S3_ARCHIVE, PGBACKUP_FILES_MOUNT], apiserver: APPROVED_APISERVER_ADDITIONS, web: [...APPROVED_WEB_ANALYTICS, ...APPROVED_WEB_BLOCK] };
   for (const [name, additions] of Object.entries(approved)) {
     assert.deepEqual(
       directivesNotInBaseline(currentServices.get(name), survivingConfigurationServices.get(name)),
@@ -791,7 +804,7 @@ function withoutService(source, name) {
  */
 function withoutApprovedAdditions(source) {
   let lines = source.split('\n');
-  for (const block of [PGBACKUP_S3_MIRROR, PGBACKUP_S3_ARCHIVE, ...APPROVED_APISERVER_BLOCKS, [PGBACKUP_FILES_MOUNT], APPROVED_WEB_BLOCK]) {
+  for (const block of [PGBACKUP_S3_MIRROR, PGBACKUP_S3_ARCHIVE, ...APPROVED_APISERVER_BLOCKS, [PGBACKUP_FILES_MOUNT], APPROVED_WEB_ANALYTICS, APPROVED_WEB_BLOCK]) {
     const first = lines.indexOf(block[0]);
     assert.ok(first > 0, `docker-compose.yml no longer has the approved ${block[0].trim()}`);
     const last = lines.indexOf(block[block.length - 1], first);

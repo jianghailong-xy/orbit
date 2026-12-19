@@ -553,7 +553,8 @@ func (w *agyACPStderrWriter) line(raw string) {
 	w.client.stderrMu.Lock()
 	w.client.lastStderr = line
 	w.client.stderrMu.Unlock()
-	if strings.HasPrefix(line, "AGY_ERROR: ") || strings.HasPrefix(line, "Error: authentication required") {
+	if strings.HasPrefix(line, "AGY_ERROR: ") || strings.HasPrefix(line, "Error: authentication required") ||
+		strings.Contains(line, agyOutputRetriesExhausted) {
 		logln("antigravity acp:", line)
 		return
 	}
@@ -580,10 +581,11 @@ func (s *agyACPSteer) finishWorker() {
 }
 
 type agyACPToolInfo struct {
-	id      string
-	rawName string
-	name    string
-	input   interface{}
+	rawInput interface{}
+	id       string
+	rawName  string
+	name     string
+	input    interface{}
 }
 
 type agyACPActiveTurn struct {
@@ -603,6 +605,12 @@ type agyACPActiveTurn struct {
 	toolsDone    map[string]bool
 	toolsInfo    map[string]agyACPToolInfo
 	refusedTools map[string]string
+	// unasked is what the mode refused without asking anyone since the turn's last prompt, and saidAt how much
+	// the agent had said when it did: agy ends the turn at such a refusal, saying nothing, so the turn is
+	// carried on by a prompt that tells the agent why (carryOnPastRefusal), at most modeRefusalPromptLimit times.
+	unasked        []string
+	saidAt         int
+	refusalCarries int
 
 	inlineError   string
 	usage         TokenUsage
@@ -732,6 +740,7 @@ type agyACPDriver struct {
 	t            *Transport
 	job          *ClaimedSession
 	execDir      string
+	uploads      string
 	scratchDir   string
 	emit         emitFn
 	emitFor      emitTurnFn
@@ -751,9 +760,8 @@ type agyACPDriver struct {
 
 	// Tracks the last process-level settings so reloads know whether a live config update suffices
 	// or a process restart is required (e.g. permission mode/env/account changes that rewrite settings.json).
-	launchedMode      string
-	launchedGoogle    bool
-	autoFallbackNoted bool
+	launchedMode   string
+	launchedGoogle bool
 }
 
 func (d *agyACPDriver) spawn() error {
@@ -824,7 +832,6 @@ func (d *agyACPDriver) spawn() error {
 	d.google = google
 	d.launchedMode = strings.TrimSpace(d.job.Agent.PermissionMode)
 	d.launchedGoogle = google
-	d.autoFallbackNoted = false
 
 	if err := d.applySessionConfig(initCtx); err != nil {
 		logln("antigravity acp:", d.job.SessionID+":", "applying initial session config:", err)
@@ -893,9 +900,18 @@ func (d *agyACPDriver) openSession(ctx context.Context, client *agyACPClient, go
 	return resp.SessionID, nil
 }
 
+// classifyGoogleACPError is what a failed session/new or session/resume says of the Google sign-in, nil
+// when it is not about it. agy answers a refused sign-in and one it could not check alike; its log tells
+// them apart (agySignInCheckUnanswered). When Google never answers, agy checks twice and gives up on
+// each after 15 s (1.5.31, google-acp-check-ends.json), which outlasts agyACPInitTimeout: no reply by
+// then is the network's doing too, if the log says the first check went unanswered.
 func (d *agyACPDriver) classifyGoogleACPError(err error, client *agyACPClient, google bool) error {
 	if !google {
 		return nil
+	}
+	unanswered := agySignInCheckUnanswered(readAgyLog(client.logFile))
+	if unanswered && errors.Is(err, context.DeadlineExceeded) {
+		return errAgySignInUnchecked
 	}
 	var callErr *agyACPCallError
 	if !errors.As(err, &callErr) {
@@ -904,7 +920,7 @@ func (d *agyACPDriver) classifyGoogleACPError(err error, client *agyACPClient, g
 	if callErr.Code != agyACPAuthRequiredErr && !strings.Contains(strings.ToLower(callErr.Message), "authentication required") {
 		return nil
 	}
-	if bytes.Contains(readAgyLog(client.logFile), []byte("due to network error")) {
+	if unanswered {
 		return errAgySignInUnchecked
 	}
 	return errAgySignInRefused
@@ -933,25 +949,7 @@ func (d *agyACPDriver) applySessionConfig(ctx context.Context) error {
 			"sessionId": d.sessionID,
 			"modeId":    acpMode,
 		}); err != nil {
-			if acpMode == "auto" {
-				// Auto mode requires OS sandbox support and rollout; fall back to default and
-				// surface a notice so approvals do not appear unexplained.
-				logln("antigravity acp: auto mode unavailable, falling back to default:", err)
-				_, _ = d.client.request(ctx, "session/set_mode", map[string]interface{}{
-					"sessionId": d.sessionID,
-					"modeId":    "default",
-				})
-				if !d.autoFallbackNoted {
-					d.autoFallbackNoted = true
-					d.emit(evSystem, map[string]interface{}{
-						"noticeKind": "antigravity-auto-unavailable",
-						"provider":   providerAntigravity,
-						"notice":     "Antigravity Auto mode is unavailable here (" + strings.TrimSpace(err.Error()) + "), so this session fell back to Default mode and will ask before edits and commands.",
-					})
-				}
-			} else {
-				return fmt.Errorf("session/set_mode(%s): %w", acpMode, err)
-			}
+			return fmt.Errorf("session/set_mode(%s): %w", acpMode, err)
 		}
 	}
 
@@ -993,16 +991,32 @@ func agyACPModeID(orbitMode string) string {
 	switch strings.TrimSpace(orbitMode) {
 	case "bypassPermissions":
 		return ""
-	case "acceptEdits":
+	case "acceptEdits", "auto":
 		return "accept-edits"
 	case "plan":
 		return "plan"
-	case "auto":
-		return "auto"
 	default:
 		// default, dontAsk, ""
 		return "default"
 	}
+}
+
+// agyACPModeNeedsRestart says whether a permission mode change needs a new agy acp process. Only two things a
+// mode decides are fixed when agy starts: Bypass's --dangerously-skip-permissions flag (antigravityACPArgs), and
+// the allow rules settings.json carries (antigravityPermissionRules: none in Bypass, Orbit's MCP alone in Plan, the
+// session's rules in every other mode). Between the other modes only session/set_mode differs, which a running agy
+// takes; a new process would have to fetch Google's model list again, and that fetch is what fails when Google is
+// flaky (agyNoModelCatalog).
+func agyACPModeNeedsRestart(launched, want string) bool {
+	class := func(mode string) string {
+		switch mode = strings.TrimSpace(mode); mode {
+		case "bypassPermissions", "plan":
+			return mode
+		default:
+			return "asks"
+		}
+	}
+	return class(launched) != class(want)
 }
 
 func agyACPModelAndEffort(model, effort string) (string, string) {
@@ -1042,7 +1056,6 @@ func (d *agyACPDriver) retire() {
 		d.client = nil
 		d.sessionID = ""
 	}
-	d.autoFallbackNoted = false
 }
 
 func (d *agyACPDriver) updatesCh() <-chan map[string]interface{} {
@@ -1084,6 +1097,9 @@ func (d *agyACPDriver) stopTimerC() <-chan time.Time {
 func (d *agyACPDriver) startTurn(resp *RunInboxResponse, pendingShellCtx []string) {
 	d.setTurn(resp.TurnID)
 	text, refs := prepareTextOnlyPrompt(d.ctx, d.t, d.job, resp, pendingShellCtx)
+	if note := modeRefusalNote(agyACPModeName(strings.TrimSpace(d.job.Agent.PermissionMode)), agyRefusalWords); note != "" {
+		text = note + "\n\n" + text
+	}
 	userEvent := map[string]interface{}{"text": resp.Content}
 	if len(refs) > 0 {
 		userEvent["attachments"] = refs
@@ -1323,10 +1339,45 @@ func (d *agyACPDriver) handlePromptSettled(settled agyACPPromptSettled) {
 		return
 	}
 
-	// Case 3: Current owner prompt settled — the active turn is done.
+	// Case 3: Current owner prompt settled — the active turn is done, unless agy ended it at a call the mode
+	// refused and the agent said nothing since: then it goes on, told why.
 	if settled.reqID == turn.ownerReqID {
+		if d.carryOnPastRefusal(turn, settled) {
+			return
+		}
 		d.finishTurn(&settled, "")
 	}
+}
+
+// carryOnPastRefusal sends the turn's next prompt when its last one ended cleanly after the mode refused a call
+// without asking anyone, and the agent has said nothing since: agy tells the agent only "user denied
+// permission" and ends the turn, so the turn would end with no reply and no word of what refused it.
+func (d *agyACPDriver) carryOnPastRefusal(turn *agyACPActiveTurn, settled agyACPPromptSettled) bool {
+	turn.permMu.Lock()
+	reasons, saidAt := turn.unasked, turn.saidAt
+	turn.unasked = nil
+	turn.permMu.Unlock()
+	if len(reasons) == 0 || settled.err != nil || turn.interrupted || turn.finishing || turn.pendingSteer != nil ||
+		turn.inlineError != "" || turn.refusalCarries >= modeRefusalPromptLimit || d.client == nil {
+		return false
+	}
+	parsed := parseAgyACPPromptResult(settled.result)
+	if parsed.StopReason == "cancelled" || strings.TrimSpace(turn.allText.String()[saidAt:]) != "" {
+		return false
+	}
+	reqID, err := d.client.startPrompt(map[string]interface{}{
+		"sessionId": d.sessionID,
+		"prompt":    []map[string]interface{}{{"type": "text", "text": modeRefusalPrompt("Antigravity", agyRefusalWords, reasons)}},
+	})
+	if err != nil {
+		return false
+	}
+	d.flushThinking(turn)
+	d.flushAssistantText(turn)
+	turn.addUsage(parsed.Usage)
+	turn.refusalCarries++
+	turn.ownerReqID = reqID
+	return true
 }
 
 // handleUpdate maps one ACP `session/update` notification into Orbit transcript events.
@@ -1418,7 +1469,8 @@ func extractAgyACPInlineError(chunk string) (string, bool) {
 			strings.Contains(rest, "Error 400") ||
 			strings.Contains(rest, "Error 401") || strings.Contains(rest, "Error 402") ||
 			strings.Contains(rest, "Error 403") || strings.Contains(rest, "Error 429") ||
-			strings.Contains(rest, "API key not valid") {
+			strings.Contains(rest, "API key not valid") ||
+			agyGoogleStatusError.MatchString(rest) {
 			return rest, true
 		}
 	}
@@ -1453,7 +1505,7 @@ func (d *agyACPDriver) handleToolUpdate(turn *agyACPActiveTurn, upd map[string]i
 		turn.toolsOpen[toolID] = true
 		turn.toolsOrder = append(turn.toolsOrder, toolID)
 		name, input := canonicalAgyTool(rawName, rawInput)
-		turn.toolsInfo[toolID] = agyACPToolInfo{id: toolID, rawName: rawName, name: name, input: input}
+		turn.toolsInfo[toolID] = agyACPToolInfo{id: toolID, rawName: rawName, name: name, input: input, rawInput: rawInput}
 		d.emit(evToolUse, map[string]interface{}{"id": toolID, "name": name, "input": input})
 	}
 	status := strings.ToLower(firstString(upd, "status"))
@@ -1536,28 +1588,68 @@ func (d *agyACPDriver) handlePermissionRequest(req agyACPPermReq) {
 		rawInput = toolCall["args"]
 	}
 	name, input := canonicalAgyTool(rawName, rawInput)
-	if rawName == "" && toolCallID != "" {
+	if toolCallID != "" {
 		if info, ok := turn.toolsInfo[toolCallID]; ok {
-			rawName = info.rawName
-			name = info.name
-			input = info.input
+			if rawName == "" {
+				rawName = info.rawName
+				name = info.name
+				input = info.input
+			} else if rawInput == nil && info.input != nil {
+				input = info.input
+			}
+			if rawInput == nil {
+				rawInput = info.rawInput
+			}
 		}
 	}
+	inputMap := mapValue(input)
 	allowOpt, denyOpt := agyACPPermissionOptions(req.params["options"])
 
-	if agyACPAllowsOrbitMCP(rawName, rawInput, name, mapValue(input), d.job.Agent.DisallowedTools) {
+	if agyACPAllowsOrbitMCP(rawName, rawInput, name, inputMap, d.job.Agent.DisallowedTools) {
 		_ = client.respond(req.id, agyACPSelectedOutcome(allowOpt), nil)
+		return
+	}
+
+	if rule := agyACPDisallowedRule(name, inputMap, d.job.Agent.DisallowedTools); rule != "" {
+		reason := "A permission rule of this workspace denies " + name + " (" + rule + ")."
+		if toolCallID != "" {
+			turn.permMu.Lock()
+			turn.refusedTools[toolCallID] = reason
+			turn.permMu.Unlock()
+		}
+		d.notePermission("permission_denied", toolCallID, name, reason)
+		_ = client.respond(req.id, agyACPSelectedOutcome(denyOpt), nil)
 		return
 	}
 
 	mode := strings.TrimSpace(d.job.Agent.PermissionMode)
 	if mode == "dontAsk" || mode == "plan" {
+		// agy tells the agent "user denied permission" whoever refused; the call's result names the mode, and
+		// so does the note ahead of every prompt in these modes (agyRefusalWords).
+		reason := modeRefusal(agyACPModeName(mode), name)
+		turn.permMu.Lock()
 		if toolCallID != "" {
-			turn.permMu.Lock()
-			turn.refusedTools[toolCallID] = "Not run: " + agyRefusal(rawName)
-			turn.permMu.Unlock()
+			turn.refusedTools[toolCallID] = reason
 		}
+		turn.unasked = append(turn.unasked, name+": "+reason)
+		turn.saidAt = turn.allText.Len()
+		turn.permMu.Unlock()
+		d.notePermission("permission_denied", toolCallID, name, reason)
 		_ = client.respond(req.id, agyACPSelectedOutcome(denyOpt), nil)
+		return
+	}
+
+	uploads := d.uploadsDir()
+	if (mode == "auto" || mode == "acceptEdits") && d.uploadsEdit(name, inputMap, uploads) {
+		d.notePermission("permission_auto_allowed", toolCallID, name, agyACPModeName(mode)+" allows an edit in the session's uploads directory")
+		_ = client.respond(req.id, agyACPSelectedOutcome(allowOpt), nil)
+		return
+	}
+
+	// Auto runs every shell command unasked, as Claude Code's Auto does.
+	if mode == "auto" && name == "Bash" {
+		d.notePermission("permission_auto_allowed", toolCallID, name, "Auto allows a shell command without asking")
+		_ = client.respond(req.id, agyACPSelectedOutcome(allowOpt), nil)
 		return
 	}
 
@@ -1609,12 +1701,68 @@ func agyACPAllowsOrbitMCP(rawName string, rawInput interface{}, canonicalName st
 	if !agyOrbitMCPCall(rawName, mapValue(rawInput)) && !strings.HasPrefix(canonicalName, "mcp__orbit__") {
 		return false
 	}
+	return agyACPDisallowedRule(canonicalName, canonicalInput, disallowed) == ""
+}
+
+func agyACPDisallowedRule(canonicalName string, canonicalInput map[string]interface{}, disallowed []string) string {
 	for _, rule := range disallowed {
 		if agyRuleDenies(rule, canonicalName, canonicalInput) {
-			return false
+			return strings.TrimSpace(rule)
 		}
 	}
-	return true
+	return ""
+}
+
+func (d *agyACPDriver) uploadsDir() string {
+	if d.uploads != "" {
+		return d.uploads
+	}
+	if d.job != nil && strings.TrimSpace(d.job.SessionID) != "" {
+		return uploadsDir(d.job.SessionID)
+	}
+	return ""
+}
+
+func (d *agyACPDriver) uploadsEdit(name string, input map[string]interface{}, uploads string) bool {
+	if name != "Write" && name != "Edit" {
+		return false
+	}
+	path := firstString(input, "file_path")
+	return pathWithin(path, uploads) || pathWithinAny(path, driveGrantRoots())
+}
+
+func (d *agyACPDriver) notePermission(subtype, toolUseID, name, reason string) {
+	if d.emit == nil {
+		return
+	}
+	d.emit(evSystem, map[string]interface{}{
+		"subtype":   subtype,
+		"provider":  providerAntigravity,
+		"toolUseId": toolUseID,
+		"name":      name,
+		"reason":    reason,
+	})
+}
+
+// agyRefusalWords is what agy tells the agent about a call it was refused, whoever refused it: agy has
+// the words built in, and takes no reason with a reject (measured on the 2026-12-16 build).
+const agyRefusalWords = `"user denied permission"`
+
+func agyACPModeName(mode string) string {
+	switch mode {
+	case "plan":
+		return "Plan"
+	case "dontAsk":
+		return "Don't Ask"
+	case "auto":
+		return "Auto"
+	case "bypassPermissions":
+		return "Bypass"
+	case "acceptEdits":
+		return "Accept Edits"
+	default:
+		return "Default"
+	}
 }
 
 func agyACPPermissionOptions(raw interface{}) (allowID, denyID string) {
@@ -1719,9 +1867,15 @@ func (d *agyACPDriver) finishTurn(settled *agyACPPromptSettled, failure string) 
 	for _, toolID := range turn.toolsOrder {
 		if !turn.toolsDone[toolID] {
 			turn.toolsDone[toolID] = true
+			content := unansweredText
+			turn.permMu.Lock()
+			if reason := turn.refusedTools[toolID]; reason != "" {
+				content = reason
+			}
+			turn.permMu.Unlock()
 			d.emit(evToolResult, map[string]interface{}{
 				"toolUseId": toolID,
-				"content":   unansweredText,
+				"content":   content,
 				"isError":   true,
 			})
 		}
@@ -1818,7 +1972,7 @@ func runAntigravityACPSessionProcess(
 	}
 
 	d := &agyACPDriver{
-		ctx: ctx, t: t, job: job, execDir: execDir, scratchDir: scratchDir,
+		ctx: ctx, t: t, job: job, execDir: execDir, uploads: uploadsDir(job.SessionID), scratchDir: scratchDir,
 		emit: emit, emitFor: emitFor, setTurn: setTurn, completeTurn: completeTurn,
 		compaction: newACPUpdateCompactionTracker(emit),
 	}
@@ -1935,7 +2089,7 @@ func runAntigravityACPSessionProcess(
 		pendingReloads = nil
 		wantMode := strings.TrimSpace(job.Agent.PermissionMode)
 		wantGoogle := antigravitySessionAuth(job) == antigravityAuthGoogle
-		if envChanged || wantMode != d.launchedMode || wantGoogle != d.launchedGoogle || d.client == nil {
+		if envChanged || agyACPModeNeedsRestart(d.launchedMode, wantMode) || wantGoogle != d.launchedGoogle || d.client == nil {
 			d.retire()
 		} else {
 			cfgCtx, cancelCfg := context.WithTimeout(ctx, agyACPConfigTimeout)

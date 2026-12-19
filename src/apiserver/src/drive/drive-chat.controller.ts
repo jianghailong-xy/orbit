@@ -1,4 +1,5 @@
 import { BadRequestException, Body, Controller, Get, HttpCode, HttpStatus, Param, Post, Query, Req, UseGuards } from '@nestjs/common';
+import { senderClientOfHeaders } from '../sessions/turn-sender-client';
 import { DRIVE_CHAT_RULES, type DriveChatListPage } from '@orbit/shared';
 import { JwtAuthGuard } from '../auth/jwt-auth.guard';
 import { PatForbidden } from '../auth/pat-scope.decorator';
@@ -61,7 +62,8 @@ export class DriveChatController {
     if (typeof attachmentIds === 'string' && attachmentIds.trim() === '') {
       throw new BadRequestException('attachmentIds is a list of the ids of files the owner uploaded, and a blank one names none');
     }
-    return this.chats.create(user.userId, body, actingSession(request.headers), user.credential);
+    return this.chats.create(user.userId, body, actingSession(request.headers), user.credential, {},
+      senderClientOfHeaders(user.credential, request.headers));
   }
 
   @DRIVE_PAT()

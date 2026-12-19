@@ -670,7 +670,8 @@ func subagentDir(sessionID, runID string) string {
 // off this runner, the same answer that frees their checkouts. Nothing resumes a SubAgent of such a session. A live
 // one, and any session the query cannot answer for, keeps them. The rest of the session's run dir (meta.json, which
 // `orbit resume` reads, and Antigravity conversations) stays.
-func gcSubagentRuns(t *Transport, live map[string]bool) {
+func gcSubagentRuns(t *Transport, pool *sessionPool) {
+	live := pool.ids()
 	entries, err := os.ReadDir(runsDir())
 	if err != nil {
 		return
@@ -694,7 +695,16 @@ func gcSubagentRuns(t *Transport, live map[string]bool) {
 			logln("gc: worktrees-removable query failed, keeping all SubAgent records:", err)
 			return
 		}
-		for _, id := range removable {
+		remove := func(id string) {
+			// As gcWorktrees: the session may have started since the list was made, and starts while this runs.
+			release, ok := pool.holdCheckoutForSweep(id)
+			if !ok {
+				return
+			}
+			defer release()
+			if pool.ids()[id] {
+				return
+			}
 			dir := filepath.Join(runsDir(), id)
 			subDir := filepath.Join(dir, "subagents")
 			if info, err := os.Stat(subDir); err == nil && info.IsDir() {
@@ -707,6 +717,9 @@ func gcSubagentRuns(t *Transport, live map[string]bool) {
 			if pruneAntigravityBrainScratch(dir, nil) {
 				logln("gc: pruned Antigravity brain scratch of ended session", id)
 			}
+		}
+		for _, id := range removable {
+			remove(id)
 		}
 	}
 }
@@ -1330,6 +1343,22 @@ func (s *bgJobService) reportSubagentStarted(runID string) {
 // empties the session's running set on that handshake (runner-api.controller bgReset), and these runs did not end
 // with the replaced engine. A foreground run's call did, though — it was the replaced engine's — so its end is now
 // owed as a wake, recorded on the server as a detach would be.
+// runningSubagentCalls is the launch call id of every delegate run still running in the registry, a remote one
+// followed here included: what the heartbeat states beside the event fold (executingProbeFor), so a run whose launch
+// call came back as an error (its socket exchange timed out while the run started) still reads as running. A
+// workflow's calls are left out, as announceSubagents leaves them.
+func (s *bgJobService) runningSubagentCalls() []string {
+	s.subagents.mu.Lock()
+	defer s.subagents.mu.Unlock()
+	var ids []string
+	for _, r := range s.subagents.runs {
+		if r.status == subagentStatusRunning && r.workflowID == "" && r.toolUseID != "" {
+			ids = append(ids, r.toolUseID)
+		}
+	}
+	return ids
+}
+
 func (s *bgJobService) announceSubagents() {
 	s.subagents.mu.Lock()
 	var running []subagentReport

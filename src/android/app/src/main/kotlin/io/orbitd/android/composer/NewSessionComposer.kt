@@ -1,6 +1,10 @@
 package io.orbitd.android.composer
 
+import androidx.compose.foundation.background
 import androidx.compose.foundation.border
+import androidx.compose.ui.text.SpanStyle
+import androidx.compose.ui.text.buildAnnotatedString
+import androidx.compose.ui.text.withStyle
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.layout.*
 import androidx.compose.foundation.rememberScrollState
@@ -31,11 +35,15 @@ import io.orbitd.android.directory.Folder
 import io.orbitd.android.directory.orderedWorkspaces
 import io.orbitd.android.directory.directoryError
 import io.orbitd.android.directory.WorkspaceMachinesCopy
+import io.orbitd.android.management.KeyFix
+import io.orbitd.android.management.KeyFixHandoffs
 import io.orbitd.android.management.ManagementApi
 import io.orbitd.android.management.RunnerPage
 import io.orbitd.android.management.rememberNow
 import io.orbitd.android.management.rememberResumed
 import io.orbitd.android.navigation.*
+import io.orbitd.android.projects.CoordinatorDraft
+import io.orbitd.android.projects.ProjectApi
 import io.orbitd.android.ui.dismissKeyboardOnTap
 import io.orbitd.android.ui.rememberDismissKeyboard
 import kotlinx.coroutines.CancellationException
@@ -60,9 +68,34 @@ fun NewSessionComposer(
         MachineDraftComposer(app, handle, route, runnerId, data, open, land)
         return
     }
-    val target = remember(workspaceId, route.folderId) { DraftTarget(workspaceId, route.folderId) }
+    val coordinatorFor = route.coordinatorFor
+    val target = remember(workspaceId, route.folderId, coordinatorFor) { DraftTarget(workspaceId, route.folderId, coordinatorFor = coordinatorFor) }
     val model = remember(handle, target) { app.composer(handle, target.key, target) }
     val state by model.state.collectAsState()
+    // Start a new coordinator's draft (board coordinator-replace-model ⑦): it opens ready to send — the project referenced as a `#`
+    // pick puts it, and an instruction to take over — unless something is typed already, so picking the model and Send is enough.
+    var coordinatorTitle by remember(coordinatorFor) { mutableStateOf<String?>(null) }
+    LaunchedEffect(handle, coordinatorFor) {
+        val id = coordinatorFor ?: return@LaunchedEffect
+        coordinatorTitle = try { ProjectApi(app.session, handle).document(id).text("title") }
+            catch (cancel: CancellationException) { throw cancel } catch (_: Exception) { null }
+    }
+    LaunchedEffect(coordinatorTitle, state.loaded) {
+        val id = coordinatorFor ?: return@LaunchedEffect
+        val title = coordinatorTitle ?: return@LaunchedEffect
+        if (!state.loaded || state.draft.text.isNotBlank()) return@LaunchedEffect
+        val text = CoordinatorDraft.takeOverPrompt(title)
+        model.edit(text, text.length, text.length, state.draft.refs + (title to PickedReference(ReferenceKind.PROJECT, id)))
+    }
+    // Fix with an agent (docs/mocks/provider-connect-fix-with-agent ④; iOS NewSessionView `adoptKeyFix`): the message a key's form
+    // prepared fills an empty draft, once; over one already typed it waits above the composer, to be used or dismissed. Nothing is sent.
+    val keyFix = KeyFixHandoffs.pending
+    LaunchedEffect(keyFix, state.loaded) {
+        val fix = keyFix ?: return@LaunchedEffect
+        if (!state.loaded || state.draft.text.isNotBlank()) return@LaunchedEffect
+        model.edit(fix.text, fix.text.length, fix.text.length, emptyMap())
+        KeyFixHandoffs.pending = null
+    }
     var detail by remember(target) { mutableStateOf<JsonObject?>(null) }
     var error by remember { mutableStateOf<String?>(null) }
     var retry by remember { mutableIntStateOf(0) }
@@ -193,6 +226,18 @@ fun NewSessionComposer(
             if (noMachine) {
                 EmptyMachineComposer(addMachine)
             } else {
+                coordinatorFor?.let { projectId ->
+                    CoordinatorIntentBanner(coordinatorTitle) {
+                        // The coordinator stays as it is: the draft goes, and so does the instruction it opened with.
+                        model.edit("", 0, 0, emptyMap())
+                        replace(OrbitRoute(Destination.PROJECT, projectId, origin = route.origin))
+                    }
+                }
+                keyFix?.takeIf { state.loaded && state.draft.text.isNotBlank() }?.let { fix ->
+                    KeyFixReadyBar(fix.label, use = {
+                        model.edit(fix.text, fix.text.length, fix.text.length, emptyMap()); KeyFixHandoffs.pending = null
+                    }, dismiss = { KeyFixHandoffs.pending = null })
+                }
                 // The managed runner asleep is no fault: sending wakes it, and the composer says so (the shared composer line).
                 ManagedRunnerAsleepLine(composerRunnerId, LocalManagedRunnerStatus.current)
                 // The page opens with the box focused and the keyboard up, as iOS's draft does (`focusesComposer`): asked for once the
@@ -202,6 +247,40 @@ fun NewSessionComposer(
                 }
             }
         }
+    }
+}
+
+/** Which project's coordinator this draft's Send replaces (web `.composer-project-intent`), and ✕ to keep the current one. */
+@Composable
+private fun CoordinatorIntentBanner(project: String?, keep: () -> Unit) {
+    Row(Modifier.fillMaxWidth().padding(horizontal = 12.dp, vertical = 6.dp).clip(MaterialTheme.shapes.medium)
+        .background(MaterialTheme.colorScheme.primaryContainer.copy(alpha = 0.45f))
+        .border(1.dp, MaterialTheme.colorScheme.primary.copy(alpha = 0.3f), MaterialTheme.shapes.medium)
+        .padding(start = 12.dp, top = 8.dp, bottom = 8.dp).testTag("coordinator-intent"),
+        verticalAlignment = Alignment.CenterVertically) {
+        Text(buildAnnotatedString {
+            withStyle(SpanStyle(fontWeight = FontWeight.SemiBold)) { append(CoordinatorDraft.banner(project ?: "this project")) }
+            withStyle(SpanStyle(color = MaterialTheme.colorScheme.onSurfaceVariant)) { append(" " + CoordinatorDraft.detail) }
+        }, style = MaterialTheme.typography.bodySmall, modifier = Modifier.weight(1f))
+        IconButton(onClick = keep, modifier = Modifier.testTag("coordinator-intent-keep")) {
+            Icon(painterResource(R.drawable.ic_close), contentDescription = CoordinatorDraft.keep, Modifier.size(14.dp),
+                tint = MaterialTheme.colorScheme.onSurfaceVariant)
+        }
+    }
+}
+
+/** A key's fix message over a draft already typed (board provider-connect-fix-with-agent ④; iOS `keyFixStrip`): Use it puts it in the
+ * box in place of the draft, Dismiss lets it go. */
+@Composable
+private fun KeyFixReadyBar(label: String, use: () -> Unit, dismiss: () -> Unit) {
+    Row(Modifier.fillMaxWidth().padding(horizontal = 12.dp, vertical = 6.dp).clip(MaterialTheme.shapes.medium)
+        .background(MaterialTheme.colorScheme.primaryContainer.copy(alpha = 0.45f))
+        .border(1.dp, MaterialTheme.colorScheme.primary.copy(alpha = 0.3f), MaterialTheme.shapes.medium)
+        .padding(start = 12.dp).testTag("key-fix-ready"), verticalAlignment = Alignment.CenterVertically) {
+        Text(KeyFix.ready(label), Modifier.weight(1f), style = MaterialTheme.typography.bodySmall)
+        TextButton(onClick = use, modifier = Modifier.testTag("key-fix-use")) { Text(KeyFix.USE_IT) }
+        Text("·", color = MaterialTheme.colorScheme.onSurfaceVariant)
+        TextButton(onClick = dismiss, modifier = Modifier.testTag("key-fix-dismiss")) { Text(KeyFix.DISMISS) }
     }
 }
 

@@ -119,6 +119,8 @@ internal class WikiStore(private val auth: AuthSession, val handle: SessionHandl
     private val mutable = MutableStateFlow(WikiState())
     val state: StateFlow<WikiState> = mutable.asStateFlow()
     private var articlesSpaceId: String? = null
+    /** The space `review` was read for. */
+    @Volatile private var reviewSpaceId: String? = null
     private val onScreen = mutableMapOf<String, Int>()
     private fun set(change: (WikiState) -> WikiState) = mutable.update(change)
     private val current get() = mutable.value
@@ -379,11 +381,20 @@ internal class WikiStore(private val auth: AuthSession, val handle: SessionHandl
         }
     }
 
+    /** The current space's queue: each space is reviewed in its own Review (owner, 2026-12-17). Another space's queue
+     * is not drawn while this one is read. */
     suspend fun loadReview() {
         val ticket = ask(REVIEW)
+        if (current.currentSpace == null) loadSpaces()
+        val spaceId = current.currentSpace?.id
+        if (!newest(REVIEW, ticket)) return
+        if (reviewSpaceId != spaceId) {
+            reviewSpaceId = spaceId
+            set { it.copy(review = emptyList()) }
+        }
         set { it.copy(reviewState = it.reviewState.begin()) }
         try {
-            val queue = client.review()
+            val queue = if (spaceId == null) emptyList() else client.review(spaceId)
             if (newest(REVIEW, ticket)) set { it.copy(review = queue, reviewState = it.reviewState.succeed()) }
         } catch (cancel: CancellationException) { throw cancel } catch (_: Exception) {
             if (newest(REVIEW, ticket)) set { it.copy(reviewState = it.reviewState.fail()) }

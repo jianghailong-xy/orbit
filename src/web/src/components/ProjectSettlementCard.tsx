@@ -689,7 +689,14 @@ export function SessionProjectSettlementCard({
   projectId,
   coordinator = true,
   waitingKind = null,
+  placement = 'tail',
 }: {
+  /** Which of the card's two places this one is: `'tail'`, under the conversation, draws the
+   *  question while it is asking (and this press's receipt until the document reads it back, or
+   *  for good when the record carries no readable `doneAt`); `'record'`, drawn into the transcript
+   *  at the project's `doneAt`, draws the owner's recorded DONE. Held at the tail, the receipt sat under every later message for as long as the project
+   *  stayed done (owner, 2026-12-14) — the native clients already place it at `doneAt`. */
+  placement?: 'tail' | 'record';
   /** The project this session coordinates. Ordinary sessions have none and get no card. */
   projectId: string | null | undefined;
   /** WorkspaceView supplies the membership role; omitted keeps the legacy standalone behavior. */
@@ -798,7 +805,7 @@ export function SessionProjectSettlementCard({
   const standing = standingRead.data ?? null;
   // The owner's card claims the keys while it is the thing asking (CardHotkey.ts); the receipt it
   // turns into does not.
-  const asking = doneDelivered && document !== null && !settled;
+  const asking = placement === 'tail' && doneDelivered && document !== null && !settled;
   const anchor = useRef<HTMLDivElement>(null);
   const keys = useCardKeyClaim(asking, anchor);
 
@@ -810,7 +817,18 @@ export function SessionProjectSettlementCard({
   // The owner's DONE is a durable record on the project document, so its receipt is drawn from
   // that read too — a refresh loses the local receipt and the answered request, not the record.
   const ownerRecordedDone = document?.status === 'DONE' && document.doneBy === 'OWNER';
-  if ((doneDelivered || ownerRecordedDone) && document !== null) {
+  // The transcript can place the record only at a `doneAt` it can read. A record without one stays
+  // here at the tail, where the native clients put a receipt with no moment of its own (on arrival).
+  const recordPlaced = ownerRecordedDone && !Number.isNaN(Date.parse(document?.doneAt ?? ''));
+  // Once the document carries a placeable record, the record in the transcript is the receipt: the
+  // tail lets go of this press's own, so a Reopen pressed there does not bring it back down here.
+  useEffect(() => {
+    if (placement === 'tail' && recordPlaced && doneReceipt) setDoneReceipt(null);
+  }, [placement, recordPlaced, doneReceipt]);
+  const drawn = placement === 'record'
+    ? recordPlaced
+    : (doneDelivered && !ownerRecordedDone) || (ownerRecordedDone && !recordPlaced);
+  if (drawn && document !== null) {
     const doneProject = document as unknown as ProjectDoneDocument;
     return (
       <ProjectDoneCard

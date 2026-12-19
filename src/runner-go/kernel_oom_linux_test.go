@@ -3,6 +3,7 @@
 package main
 
 import (
+	"bytes"
 	"context"
 	"fmt"
 	"os"
@@ -114,7 +115,7 @@ func TestManagedToolKernelOOMNotice(t *testing.T) {
 				t.Fatalf("notice subtypes = %v, want %v", notices, tc.want)
 			}
 			if len(tc.want) > 0 && tc.want[0] == "kernel_oom" {
-				want := fmt.Sprintf("The kernel stopped the tool process (PID %d) because the container ran out of memory. The container limit is 4096 MiB.", pid)
+				want := fmt.Sprintf("The kernel stopped the tool process (PID %d) because the container ran out of memory. The container limit is 4096 MiB. %s", pid, memorySandboxHint)
 				if kernelNotice != want {
 					t.Fatalf("kernel notice = %q, want %q", kernelNotice, want)
 				}
@@ -193,7 +194,8 @@ func TestClaudeShellLauncherReportsOnlyAKernelKill(t *testing.T) {
 			mu.Lock()
 			notices = nil
 			mu.Unlock()
-			code := runMemoryToolShellIn(dir, []string{"/bin/sh", "-c", `echo $$ > "` + pidFile + `"; ` + tc.command})
+			var stderr bytes.Buffer
+			code := runMemoryToolShellIn(dir, []string{"/bin/sh", "-c", `echo $$ > "` + pidFile + `"; ` + tc.command}, &stderr)
 			if code != 137 {
 				t.Fatalf("exit code = %d, want 137", code)
 			}
@@ -204,14 +206,54 @@ func TestClaudeShellLauncherReportsOnlyAKernelKill(t *testing.T) {
 			var want []string
 			if tc.want {
 				want = []string{"kernel_oom: The kernel stopped the tool process (PID " + strings.TrimSpace(string(pid)) +
-					") because the container ran out of memory. The container limit is 4096 MiB."}
+					") because the container ran out of memory. The container limit is 4096 MiB. " + memorySandboxHint}
 			}
 			mu.Lock()
 			defer mu.Unlock()
 			if !reflect.DeepEqual(notices, want) {
 				t.Fatalf("notices = %q, want %q", notices, want)
 			}
+			// The agent reads only the tool's output, so the launcher writes the same notice there.
+			wantStderr := ""
+			if tc.want {
+				wantStderr = "\n" + strings.TrimPrefix(want[0], "kernel_oom: ") + "\n"
+			}
+			if stderr.String() != wantStderr {
+				t.Fatalf("shell stderr = %q, want %q", stderr.String(), wantStderr)
+			}
 		})
+	}
+}
+
+// A tool the watchdog stopped gets the watchdog's notice back for its output, not a kernel one,
+// and the person is not told twice.
+func TestReportKernelOOMReturnsTheWatchdogNotice(t *testing.T) {
+	child := exec.Command("sleep", "60")
+	if err := child.Start(); err != nil {
+		t.Fatal(err)
+	}
+	defer child.Wait()
+	pid := child.Process.Pid
+	if err := child.Process.Kill(); err != nil {
+		t.Fatal(err)
+	}
+	awaitChildExit(pid)
+	p, _, _ := readMemoryProcessStat("/proc/"+strconv.Itoa(pid), pid)
+	const notice = "The runner stopped the \"sleep\" tool process group. " + memorySandboxHint
+	w := &memoryWatchdog{
+		readMemory:      func() (uint64, uint64, bool) { return 4 << 30, 0, true },
+		readOOMKills:    func() (uint64, bool) { return 9, true },
+		watchdogVictims: map[memoryProcessID]string{p.memoryProcessID: notice},
+	}
+	var emitted []string
+	defer registerMainCheckoutNotices("watchdog-session", func(_ string, _ string, payload map[string]interface{}) {
+		emitted = append(emitted, payload["notice"].(string))
+	})()
+	if got := w.reportKernelOOM("watchdog-session", pid, os.Getpid(), 0); got != notice {
+		t.Fatalf("reportKernelOOM = %q, want the watchdog's notice %q", got, notice)
+	}
+	if len(emitted) != 0 {
+		t.Fatalf("emitted %q, want nothing: the watchdog already told the person", emitted)
 	}
 }
 

@@ -4,8 +4,10 @@
  * which takes the manager's own stop-report finalizer off once the Pod's stop is recorded; a read of
  * a PV, whose CSI volume handle is part of a data volume's identity; a list of VolumeAttachments,
  * which says whether that volume is still attached to a node; and a read of a ConfigMap, the only
- * way a fencing receipt reaches the manager (it can read one, never write one). Nothing else — no
- * cluster-scoped writes, no exec, no node or storage administration.
+ * way a fencing receipt reaches the manager (it can read one, never write one). With the pool of blank volumes on
+ * (docs/managed-runner-volume-pool.md), one cluster-scoped write besides: a JSON Patch of a pool PV's claimRef, which
+ * reserves it for one mapping's fixed-name claim and which the admission guard admits for nothing else. Nothing more —
+ * no exec, no node or storage administration.
  *
  * Two implementations: `kube-http-client.ts`, constructed only when the feature is enabled and an
  * explicit context and namespace are configured; and the test fake in
@@ -42,7 +44,7 @@ export interface PersistentVolumeClaim {
     resources?: { requests?: { storage?: string } };
     volumeName?: string;
   };
-  status?: { phase?: string };
+  status?: { phase?: string; capacity?: { storage?: string } };
 }
 
 export interface PersistentVolume {
@@ -51,10 +53,12 @@ export interface PersistentVolume {
   metadata: KubeObjectMeta;
   spec: {
     storageClassName?: string;
-    claimRef?: { namespace?: string; name?: string; uid?: string };
+    claimRef?: { kind?: string; apiVersion?: string; namespace?: string; name?: string; uid?: string; resourceVersion?: string };
     /** Ceph-CSI states the RBD `pool` and `imageName` in `volumeAttributes`. */
     csi?: { driver?: string; volumeHandle?: string; volumeAttributes?: Record<string, string> };
     persistentVolumeReclaimPolicy?: string;
+    /** The volume's size: the CSI resizer raises it once it has grown the image behind a claim asking for more. */
+    capacity?: { storage?: string };
   };
   status?: { phase?: string };
 }
@@ -196,6 +200,8 @@ export interface KubeDeleteOptions {
   uid?: string;
   /** How long the kubelet gives the Pod's containers between SIGTERM and SIGKILL. Absent: the object's own. */
   gracePeriodSeconds?: number;
+  /** `dryRun=All`: admission runs and answers, nothing is deleted. */
+  dryRun?: boolean;
 }
 
 export interface KubeCreateOptions {
@@ -217,9 +223,9 @@ export interface KubeResource<T> {
   ): KubeWatch;
 }
 
-/** One JSON Patch operation (RFC 6902), of the two kinds a Pod's patch is made of. */
+/** One JSON Patch operation (RFC 6902): a Pod's patch tests and removes, a pool PV's and a sandbox claim's test and replace. */
 export interface JsonPatchOperation {
-  op: 'test' | 'remove';
+  op: 'test' | 'remove' | 'replace';
   path: string;
   value?: unknown;
 }
@@ -250,6 +256,19 @@ export interface ManagedKubeClient {
   getPersistentVolume(name: string): Promise<PersistentVolume | null>;
   /** Read-only and cluster-scoped: every VolumeAttachment, whatever its node or volume. */
   listVolumeAttachments(): Promise<VolumeAttachment[]>;
+  /**
+   * Cluster-scoped, and only with the pool on: a JSON Patch of the PV `name`, all operations or none. The manager's
+   * only use is reserving a pool PV's claimRef for one mapping's claim (managed-volume-pool.ts); the admission guard
+   * refuses it any other change, and any other PV.
+   */
+  patchPersistentVolume?(name: string, operations: JsonPatchOperation[]): Promise<PersistentVolume>;
+  /**
+   * Raise the claim `name`'s requested storage to `storage` (a JSON Patch that tests the claim's `uid` first, so only
+   * the claim that was read is changed): a runner resized to more cores, before its next Pod mounts the volume. The
+   * CSI resizer grows the RBD image and the PV, and the kubelet the filesystem at the mount. Needs `patch` on
+   * persistentvolumeclaims and a StorageClass with `allowVolumeExpansion: true`; refused 403 without either.
+   */
+  growPersistentVolumeClaim(name: string, uid: string, storage: string): Promise<PersistentVolumeClaim>;
 }
 
 /** One exec in a Pod (`pods/exec`). */
@@ -305,6 +324,13 @@ export interface SandboxKubeClient {
   getNode(name: string): Promise<SandboxNode | null>;
   readonly namespace: string;
   readonly persistentVolumeClaims: Pick<KubeResource<PersistentVolumeClaim>, 'create' | 'get' | 'list' | 'delete'>;
+  /**
+   * Raise the claim `name`'s requested storage to `storage` (a JSON Patch that tests the claim's `uid` first, so only
+   * the claim that was read is changed). The CSI resizer grows the RBD image, and the kubelet grows the filesystem when
+   * a Pod next mounts it (docs/sandbox-design.md S26). The namespace's quota counts the larger request: a refusal is
+   * 403 "exceeded quota". The Role needs `patch` on persistentvolumeclaims.
+   */
+  growPersistentVolumeClaim(name: string, uid: string, storage: string): Promise<PersistentVolumeClaim>;
   readonly pods: Pick<KubeResource<Pod>, 'create' | 'get' | 'list' | 'watch' | 'delete'>;
   /** Resolves once the stream is open. Rejects as `KubeApiError` when the API refuses it (403, 404, a Pod not running). */
   exec(pod: string, options: KubeExecOptions): Promise<KubeExec>;

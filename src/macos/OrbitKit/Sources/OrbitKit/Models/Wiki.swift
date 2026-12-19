@@ -175,10 +175,12 @@ public enum WikiExposureChannel: String, Codable, Sendable, CaseIterable {
 
 /// What the owner does with one pending op in Review (contract `effectPolicy.decide.actions`). The last
 /// three answer a challenge and nothing else (`anchorRules.verify.answers`): Re-confirm the entry as it
-/// stands (a moved anchor's new baseline), Amend it with `edited`, or Retire it.
+/// stands (a moved anchor's new baseline), Amend it with `edited`, or Retire it. `answer` answers the
+/// question maintenance asked about a challenge, and only that (`reviewModes.challenge.question.answer`).
 public enum WikiDecideAction: String, Codable, Sendable, CaseIterable {
     case accept, edit, reject
     case reconfirm, amend, retire
+    case answer
 }
 
 /// Why a proposal was rejected, in the order Review's menu lists them (contract `rejectReasons`).
@@ -873,10 +875,16 @@ public struct WikiRevertPlan: Codable, Equatable, Sendable {
     public let adds: Int
     /// Entries an amend changed that nobody has changed since: each goes back a revision.
     public let amends: Int
+    /// Retired entries this run retired that are still retired: each is restored as unreviewed.
+    public let retires: Int?
+    /// Superseded entries this run superseded that are still superseded: each is restored and its active successor retired.
+    public let supersedes: Int?
 
-    public init(adds: Int, amends: Int) {
+    public init(adds: Int, amends: Int, retires: Int? = nil, supersedes: Int? = nil) {
         self.adds = adds
         self.amends = amends
+        self.retires = retires
+        self.supersedes = supersedes
     }
 }
 

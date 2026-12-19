@@ -796,6 +796,7 @@ export const RUNNER_ISOLATION_CASES: Readonly<Record<string, RunnerCase>> = {
   'DELETE /runner/workspaces/:id': { as: SESSION, request: (of) => ({ params: { id: of.spare.workspaceId } }) },
   'PATCH /runner/providers/:slug': { as: RUNNER, request: (of) => ({ params: { slug: of.runner.providerSlug }, body: { label: 'renamed by the census' } }) },
   'DELETE /runner/providers/:slug': { as: RUNNER, request: (of) => ({ params: { slug: of.runner.spareProviderSlug } }) },
+  'POST /runner/providers/:slug/test': { as: RUNNER, request: (of) => ({ params: { slug: of.runner.providerSlug } }) },
 
   // ── the wiki: a session the space's workspace runs ──────────────────────────────────────────────
   'GET /runner/wiki/spaces/:id/verifications': {
@@ -882,6 +883,8 @@ export const RUNNER_ISOLATION_BY_HAND: Readonly<Record<string, string>> = {
     "verifies X-Orbit-Session-Id is a live POLICY_GATE session of runner.ownerId (projects/policy-gate.service.ts:345) and locks project_landing_candidate strictly by (candidateId, projectId, runner.ownerId) (projects/policy-gate.service.ts:415); another account's project or candidate answers 403/404 with nothing written; policy-gate-orchestration.pg.spec.ts exercises tenant and session boundaries",
   'POST /runner/projects/:id/landings/:candidateId/policy-gate/verdict':
     "verifies X-Orbit-Session-Id is a live POLICY_GATE session of runner.ownerId (projects/policy-gate.service.ts:1098) and locks project_landing_candidate strictly by (candidateId, projectId, runner.ownerId) (projects/policy-gate.service.ts:1121); another account's project or candidate answers 403/404 with nothing written; policy-gate-orchestration.pg.spec.ts exercises tenant and session boundaries",
+  'POST /runner/projects/:id/landings/:candidateId/policy-gate/amend':
+    "verifies X-Orbit-Session-Id is a live POLICY_GATE session of runner.ownerId (projects/policy-gate.service.ts:831) and reads, then locks, project_landing_candidate strictly by (candidateId, projectId, runner.ownerId) (projects/policy-gate.service.ts:843, :960), requiring it to be that session's candidate; another account's project or candidate answers 403/404 with nothing written; policy-gate-amend.pg.spec.ts exercises the session boundary",
   'POST /runner/projects/:id/landings/:candidateId/steps/:stepId/verifier-result':
     "verifies X-Orbit-Session-Id is a live LANDING_VERIFIER session of runner.ownerId (projects/landing-verifier.service.ts:329) and locks project_landing_candidate and project_landing_plan_step strictly by (id, projectId, candidateId, runner.ownerId) (projects/landing-verifier.service.ts:346, :375); another account's ids answer 403/404 with nothing written; landing-verifier-isolation.pg.spec.ts exercises tenant and session boundaries",
   // ── sandboxes (docs/sandbox-design.md §7.1): the census apiserver runs with the sandbox switch off ──────────────
@@ -952,7 +955,7 @@ export const RUNNER_ISOLATION_BY_HAND: Readonly<Record<string, string>> = {
     + 'on the read and on the write (runner-api/subagent-rating.ts:52, runner-api/subagent-rating.ts:60); subagent-rating.pg.spec.ts sends '
     + 'another session of the same runner and another account\'s runner, and finds the rating unchanged',
   'GET /runner/workspaces/:workspaceId/sync-refs/:sessionId/:runId':
-    'a read only: the run is found by (id, the session, the workspace, the runner\'s owner) together '
+    'a read that answers only { eligible }: the run is found by (id, the session, the workspace, the runner\'s owner) and its sync ref together '
     + '(runner-api/runner-subagents.controller.ts:260), so another account\'s workspace, session or run answers '
     + '{ eligible: false }, as for ids that name nothing, and nothing is written',
   'POST /runner/subagent-runs/:runId/claim':
@@ -1291,16 +1294,6 @@ export const RUNNER_ISOLATION_FIELD_CASES: Readonly<Record<string, RunnerFieldCa
     as: RUNNER,
     request: (of) => ({ params: {}, body: { ids: [of.runner.orphanSessionId] } }),
   },
-  // The inventory a machine reports about its own checkouts. Another account's session named in it is
-  // dropped before anything is stored: the machine is told about that session as it is about one that
-  // names nothing, and no row of A's is written.
-  'POST /runner/abandoned-checkouts body checkouts[].sessionId': {
-    as: RUNNER,
-    request: (of) => ({
-      params: {},
-      body: { checkouts: [{ sessionId: of.runner.machineSessionId, files: [], patches: [] }] },
-    }),
-  },
 
   // ── sessions ────────────────────────────────────────────────────────────────────────────────────
   'POST /runner/sessions body workspaceId': {
@@ -1343,6 +1336,10 @@ export const RUNNER_ISOLATION_FIELD_CASES: Readonly<Record<string, RunnerFieldCa
   'GET /runner/sessions query parentSessionId': {
     as: ['runner', 'service', 'session'],
     request: (of) => ({ params: {}, query: { parentSessionId: of.sessionId } }),
+  },
+  'GET /runner/sessions query folderId': {
+    as: ['runner', 'service', 'session'],
+    request: (of) => ({ params: {}, query: { folderId: of.folderId } }),
   },
   // `file_list`: what the owner has under one task, one session or one evidence version. An id of another account's
   // is refused as one that names nothing, not answered as an empty list of it.
@@ -1637,6 +1634,15 @@ export const RUNNER_ISOLATION_FIELD_CASES: Readonly<Record<string, RunnerFieldCa
     request: (of, mine) => ({ params: { id: mine.workspaceId }, body: { runnerId: of.runnerId } }),
   },
   'POST /runner/notify header x-orbit-session-id': fromTheirSession(RUNNER, () => ({ params: {}, body: { message: 'from the census' } })),
+  // A CHANGE names the runner whose Max Concurrent it proposes: another account's is the 404 of a runner that is not
+  // there, and no request is filed (owner-requests/owner-requests.service.ts#changeFiling reads it by (id, the owner)).
+  'POST /runner/owner-requests body change.runnerId': {
+    as: SESSION,
+    request: (of) => ({
+      params: {},
+      body: { kind: 'CHANGE', title: 'census change', why: 'census', change: { runnerId: of.runnerId, maxConcurrent: 7 } },
+    }),
+  },
 
   // ── the wiki ────────────────────────────────────────────────────────────────────────────────────
   // The four help reads answer an Ask session of the runner's own (help/help-ask-reads.ts): another account's Ask in the
@@ -1829,12 +1835,18 @@ export const RUNNER_ISOLATION_FIELDS_BY_HAND: Readonly<Record<string, string>> =
     "looked up strictly under (id, runner.ownerId, deletedAt = null) and required to be the candidate's active POLICY_GATE session (projects/policy-gate.service.ts:345, :429); another account's session answers 403 POLICY_GATE_SESSION_ONLY with nothing written",
   'POST /runner/projects/:id/landings/:candidateId/policy-gate/verdict header x-orbit-session-id':
     "looked up strictly under (id, runner.ownerId, deletedAt = null) and required to be the candidate's active POLICY_GATE session (projects/policy-gate.service.ts:1098, :1137); another account's session answers 403 POLICY_GATE_SESSION_ONLY with nothing written",
+  'POST /runner/projects/:id/landings/:candidateId/policy-gate/amend header x-orbit-session-id':
+    "looked up strictly under (id, runner.ownerId, deletedAt = null) and required to be the candidate's active POLICY_GATE session (projects/policy-gate.service.ts:831, :174); another account's session answers 403 POLICY_GATE_SESSION_ONLY with nothing written",
   'POST /runner/projects/:id/landings/:candidateId/steps/:stepId/verifier-result header x-orbit-session-id':
     "looked up strictly under (id, runner.ownerId, deletedAt = null) and required to be the step's active LANDING_VERIFIER session (projects/landing-verifier.service.ts:329, :383); another account's session answers 403 LANDING_VERIFIER_SESSION_ONLY with nothing written",
   'POST /runner/projects/:id/landings/:candidateId/policy-gate/plan wikiSourcesUsed[].wikiId':
     "queried strictly under ownerId = runner.ownerId (projects/policy-gate.service.ts:361); another account's wiki id matches nothing and is marked unverified with nothing written across accounts",
   'POST /runner/projects/:id/landings/:candidateId/policy-gate/plan stages[].steps[].reusedStepId':
     "queried strictly under ownerId = runner.ownerId and candidate.projectId (projects/policy-gate.service.ts:452); another account's step id matches nothing and is rejected 400 REUSED_STEP_INVALID",
+  'POST /runner/projects/:id/landings/:candidateId/policy-gate/amend replace[].stepId':
+    "matched only among the plan steps of a candidate already read strictly under (candidateId, projectId, runner.ownerId) (projects/policy-gate.service.ts:843, :854); another account's step id matches nothing and is rejected 400 AMEND_STEP_NOT_FOUND",
+  'POST /runner/projects/:id/landings/:candidateId/policy-gate/amend wikiSourcesUsed[].wikiId':
+    "queried strictly under ownerId = runner.ownerId (projects/policy-gate.service.ts:1208); another account's wiki id matches nothing and is marked unverified with nothing written across accounts",
   'POST /runner/projects/:id/landings/:candidateId/steps/:stepId/verifier-result evidenceFileIds[]':
     "stored as opaque evidence receipt ids on the owner's own project_landing_plan_step row after verifying the LANDING_VERIFIER session and step ownership (projects/landing-verifier.service.ts:329, :410); never reads or mutates another account's rows",
   'POST /runner/git-credential body jobId':
@@ -1925,6 +1937,10 @@ export const RUNNER_ISOLATION_FIELDS_BY_HAND: Readonly<Record<string, string>> =
   'POST /runner/owner-requests/:id/withdraw header x-orbit-session-id':
     'must be a session of the runner\'s owner that this runner hosts, else 403 (runner-api/runner-owner-requests.controller.ts:100), and must be the session that filed the request (owner-requests/owner-requests.service.ts:233)',
   // ── the Orbit Cloud browser's agent tools ─────────────────────────────────────────────────────────
+  'POST /runner/browser/sign-in-result body runnerId':
+    'only the caller\'s own managed runner may send it (403 otherwise), and the runner it names is read by (id, the '
+    + 'caller\'s owner) and must not be the caller, else 404 before anything is read or written '
+    + '(runner-api/runner-browser.controller.ts:100); another account\'s runner answers as an id that names nothing',
   'POST /runner/browser/sign-in-requests body clientRequestId':
     'the caller\'s own idempotency key, unique per asking session, and read back only by (the runner\'s owner, the asking session, the key) (owner-requests/owner-requests.service.ts:505, read at :309); it names nothing of anybody else\'s',
   'GET /runner/browser header x-orbit-session-id':
@@ -2102,6 +2118,8 @@ export const RUNNER_ISOLATION_FIELDS_BY_HAND: Readonly<Record<string, string>> =
   // ── projects ────────────────────────────────────────────────────────────────────────────────────
   'POST /runner/projects body coordinatorAgentId':
     'the account owner\'s to set: refused to every machine before anything is read (runner-projects.controller.ts:600)',
+  'POST /runner/projects body approvalId':
+    'used only for a new coordinator without a named workspace: createWithNewCoordinator resolves the calling session under the runner and owner, then verifyProjectSpinoffApproval reads the card by id and session owner (runner.ownerId) and requires the same calling session before any project write (projects/project-spinoff-approval.ts:227)',
   'PATCH /runner/projects/:id body coordinatorAgentId':
     'the account owner\'s to set: refused to every machine before anything is read (runner-projects.controller.ts:600)',
   'POST /runner/projects body acceptanceCriteriaItems[].evidenceTaskId':
@@ -2209,6 +2227,10 @@ export const RUNNER_OPAQUE_BODIES: Readonly<Record<string, { reads: readonly str
   'POST /runner/projects/:id/landings/:candidateId/policy-gate/plan body *': {
     reads: ['wikiSourcesUsed[].wikiId', 'stages[].steps[].reusedStepId'],
     reading: 'validated InspectionPlan JSON (projects/policy-gate.ts:validateSubmittedInspectionPlan): wikiSourcesUsed[].wikiId is queried strictly under ownerId = runner.ownerId (projects/policy-gate.service.ts:361), and reusedStepId is queried strictly under ownerId = runner.ownerId and candidate.projectId (projects/policy-gate.service.ts:452); another account\'s ids match nothing and are rejected as unverified or REUSED_STEP_INVALID',
+  },
+  'POST /runner/projects/:id/landings/:candidateId/policy-gate/amend body *': {
+    reads: ['replace[].stepId', 'wikiSourcesUsed[].wikiId'],
+    reading: 'validated plan amendment { reason, replace[{ stepId, with?, why }], add[], wikiSourcesUsed } (projects/policy-gate.ts:validatePlanAmendmentInput): replace[].stepId is matched only among the steps of a candidate read strictly under (candidateId, projectId, runner.ownerId) (projects/policy-gate.service.ts:843, :854), and wikiSourcesUsed[].wikiId is queried strictly under ownerId = runner.ownerId (projects/policy-gate.service.ts:1208); another account\'s ids match nothing and are rejected as AMEND_STEP_NOT_FOUND or unverified',
   },
   'POST /runner/projects/:id/landings/:candidateId/policy-gate/verdict body *': {
     reads: [],

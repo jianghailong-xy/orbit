@@ -6,13 +6,10 @@ import {
   CheckOutlined,
   ClockCircleOutlined,
   CloudOutlined,
-  DeleteOutlined,
   DesktopOutlined,
-  DisconnectOutlined,
   DownloadOutlined,
   ExclamationCircleFilled,
   FolderAddOutlined,
-  FolderOutlined,
   HolderOutlined,
   LoadingOutlined,
   LogoutOutlined,
@@ -25,6 +22,7 @@ import {
   QuestionCircleOutlined,
   SettingOutlined,
   SunOutlined,
+  ThunderboltOutlined,
   TeamOutlined,
   UserOutlined,
 } from '@ant-design/icons';
@@ -69,7 +67,7 @@ import type {
 } from '@orbit/shared';
 import { managedSetupState, SCHEDULE_COPY } from '@orbit/shared';
 import { api, clearToken, logoutSession } from '../api';
-import { DISK_LOW_TITLE } from '../lib/runnerSlots';
+import { DISK_LOW_TITLE, QUEUED_LABEL } from '../lib/runnerSlots';
 import { waitingMarkHint } from '../lib/queuedCapacity';
 import { unregisterWebPushOnSignOut } from '../lib/webPush';
 import { WebPushOffer } from './WebPushOffer';
@@ -100,6 +98,8 @@ import { MachineOsIcon } from '../lib/machineOs';
 import { setupTitle } from '../lib/machineSetupCopy';
 import { useThemeMode, type ThemeMode } from '../lib/theme';
 import { useToast } from '../lib/toast';
+import { hoveredWorkspaceDrop, registerWorkspaceDropHandler, subscribeWorkspaceDropHover, type DraggedSession } from '../lib/sessionDrag';
+import { useSessionWorkspaceDrop } from './SessionMoveModal';
 import {
   projectIsWorking,
   projectNeedsYouCount,
@@ -107,11 +107,11 @@ import {
   type SidebarProject,
 } from '../lib/projectAttention';
 import { wikiShown, wikiWaitingOnYou } from '../lib/wiki';
-import { useScheduledNeedsCount } from '../lib/schedules';
+import { useScheduledNeedsCount, useScheduledRunning } from '../lib/schedules';
 import { wikiWaiting, writeWikiFromWorkspace } from '../lib/wikiSpace';
 import { SidebarNavIcon } from './SidebarNavIcon';
 import { Avatar } from './ui/Avatar';
-import { useConfirm } from './ui/ConfirmDialog';
+import { compatibleUuid } from '../lib/uuid';
 import { Menu, type MenuItem } from './ui/Menu';
 import { Tooltip, TEXT_TOOLTIP_DELAY_MS } from './ui/Tooltip';
 import { HELP_PATH } from '../lib/helpDrawer';
@@ -174,6 +174,9 @@ interface TopNavItem {
 // Fixed product destinations, the same for every account: Admin is a row of the account menu at the
 // panel's foot, not among these. Individual Workspace rows are primary destinations
 // in their own right, so there is no proxy Workspaces parent here.
+/** The running dot on Scheduled, read aloud. */
+const SCHEDULED_RUNNING_LABEL = 'A scheduled run is running';
+
 const TOP: TopNavItem[] = [
   {
     key: 'projects',
@@ -198,7 +201,7 @@ const TOP: TopNavItem[] = [
   // shortcut: nothing in Files waits on the owner. Its Trash and earlier versions are reached from inside it.
   { key: 'drive', icon: <SidebarNavIcon name="files" />, label: 'Drive' },
   // No Following here: its watches are the waits agents keep for their own sessions, already shown
-  // in each session's header and Watching strip, and those are what link to /following.
+  // in each session's header and Watching strip.
   // No Machines & models either (docs/mocks/machines-and-models, 02): where agents run and whose quota
   // they spend is set up once and fixed when something says so — every card that needs it fixed links
   // there — so it is reached as the phone reaches it, from Settings.
@@ -334,7 +337,7 @@ export interface Runner {
 interface Workspace {
   source?: string;
   recommendedMachineId?: string | null;
-  machines?: { runnerId: string; runner?: { online?: boolean }; schedulingMode?: string; cloneState?: string | null }[];
+  machines?: { runnerId: string; runner?: { id?: string; name?: string; displayName?: string | null; online?: boolean }; schedulingMode?: string; cloneState?: string | null }[];
   id: string;
   name: string;
   // ISO-8601 creation timestamp; the sidebar falls back to it (oldest-first) for
@@ -349,6 +352,14 @@ interface Workspace {
   runner?: { id: string; name?: string; displayName?: string | null } | null;
 }
 
+/** A GitHub workspace's machines by name, in priority order (`runnerLabels`: runner id → name). */
+function workspaceMachineNames(workspace: Workspace, runnerLabels: Map<string, string>, managedRunnerId?: string | null) {
+  if (workspace.source !== 'GITHUB') return [];
+  return (workspace.machines ?? [])
+    .map((m) => runnerLabels.get(m.runnerId) ?? (m.runner ? machineName(m.runner, managedRunnerId) : ''))
+    .filter(Boolean);
+}
+
 function machineBadge(workspace: Workspace, wakeableRunnerId?: string | null) {
   if (workspace.source !== 'GITHUB' || !workspace.machines) return null;
   const count = workspace.machines.length;
@@ -356,6 +367,8 @@ function machineBadge(workspace: Workspace, wakeableRunnerId?: string | null) {
     (m.runner?.online !== false || m.runnerId === wakeableRunnerId));
   const warning = !count ? 'No machines attached' : !viable || workspace.recommendedMachineId === null
     ? 'No machine available for Auto routing' : undefined;
+  // Only a warning is drawn in the row: one machine is said by its name, several by a tooltip naming them.
+  if (!warning) return null;
   return { label: `${count} ${count === 1 ? 'machine' : 'machines'}`, warning };
 }
 
@@ -461,6 +474,8 @@ export function TasksSidePanel({ open = false, onNavigate }: { open?: boolean; o
   // The open projects, which close the rail the way they close the iPhone drawer (below).
   const projects = useQuery(openProjectsQuery());
   const scheduledNeeds = useScheduledNeedsCount();
+  // A scheduled run running now: the workspaces' running dot on Scheduled's icon, beside any needs-you count.
+  const scheduledRunning = useScheduledRunning();
   const openProjects = useMemo(() => sidebarProjects(projects.data ?? []), [projects.data]);
   // A project's own page lights its row in that group rather than the Projects entry, which stands
   // for the index — the drawer's rule. A project the group does not list (a closed one) keeps the
@@ -471,16 +486,18 @@ export function TasksSidePanel({ open = false, onNavigate }: { open?: boolean; o
       ? `project:${openProjectId}`
       : null;
   // A project's sessions page — the console with `?project=` — is that project's row's, over
-  // whichever workspace or member session it shows, and the workspace's row is not lit there. That is
-  // a phone's: wider, `?project=` is a column beside the conversation and the list stays the
-  // workspace's, so the workspace's row stays lit (owner 2026-11-14).
+  // whichever workspace or member session it shows, and the workspace's row is not lit there. On a
+  // phone that is every project page. Wider, it is the page a project row opened (owner 2026-12-16,
+  // docs/mocks/project-row-opens-coordinator): the session list is gone and the project's row is lit;
+  // a column opened any other way stays beside the workspace's list, whose row stays lit.
   // A conversation's address names no project page (owner 2026-11-25): beside one it is the console's.
   const onConsole = !!(workspacesMatch ?? agentsMatch) || !!sessionId;
   const conversationProjectPage = useConversationProjectPage();
   const projectPageId = !onConsole ? null
     : routeId(sessionId ? conversationProjectPage?.project : searchParams.get('project'));
+  const fromProjectRow = !!conversationProjectPage?.drawer && conversationProjectPage.project === projectPageId;
   const projectPageKey =
-    narrow && projectPageId && openProjects.some((p) => encodeId(p.id) === projectPageId)
+    (narrow || fromProjectRow) && projectPageId && openProjects.some((p) => encodeId(p.id) === projectPageId)
       ? `project:${projectPageId}`
       : null;
   const litWorkspaceId = projectPageKey ? null : activeWorkspaceId;
@@ -625,6 +642,12 @@ export function TasksSidePanel({ open = false, onNavigate }: { open?: boolean; o
   // the server's list settles it, and a refusal puts them back.
   const qc = useQueryClient();
   const message = useToast();
+  // A session row dropped on another workspace's row: Move… to that workspace (lib/sessionDrag).
+  const [dropOnWorkspace, workspaceDropConfirmation] = useSessionWorkspaceDrop();
+  const dropSessionOn = (target: Workspace) => (session: DraggedSession): void => {
+    const from = workspaces.data?.find((w) => w.id === session.workspaceId)?.name ?? 'its workspace';
+    void dropOnWorkspace(session, { id: target.id, name: target.name }, from);
+  };
   const reorderWorkspaces = useMutation({
     mutationFn: (ids: string[]) =>
       api<Workspace[]>('/workspaces/reorder', { method: 'POST', body: { ids } }),
@@ -647,46 +670,42 @@ export function TasksSidePanel({ open = false, onNavigate }: { open?: boolean; o
     onSuccess: (data) => qc.setQueryData(['workspaces'], data),
     onSettled: () => void qc.invalidateQueries({ queryKey: ['workspaces'] }),
   });
-  // A row's own actions (its ⋯, or a right-click): Configure opens it in its machine's Workspaces
-  // section, Delete is that section's Delete with the same confirmation. A refusal (a project it
-  // still coordinates) is shown in the dialog, which stays open.
-  const [confirm, confirmation] = useConfirm();
+  // A row's own actions (its ⋯, or a right-click; board docs/mocks/workspace-row-menu): things you
+  // do with the workspace, then Settings last. Deleting and disabling live on the Settings page.
+  const wakeManaged = useMutation({
+    mutationFn: () =>
+      api('/managed-runner/wake', { method: 'POST', body: { idempotencyKey: compatibleUuid() } }),
+    onError: (e: Error) => message.error("Couldn't wake the machine", e.message),
+    onSettled: () => void qc.invalidateQueries({ queryKey: ['managed-runner'] }),
+  });
   const workspaceMenu = (a: Workspace): MenuItem[] => {
+    const runnerId = workspaceRunnerId(a);
+    const asleep =
+      !!managedRowOf(accountManaged, runnerId)?.asleep && !!accountManaged?.status.actions.canWake && !wakeManaged.isPending;
+    const github = a.source === 'GITHUB';
+    const hasMachine = github ? (a.machines?.length ?? 0) > 0 : runnerId !== null;
+    const settings = `/settings/workspaces/${encodeId(a.id)}`;
+    const go = (path: string) => () => {
+      onNavigate?.();
+      navigate(path);
+    };
+    const addMachine: MenuItem = {
+      key: 'add-machine',
+      icon: <DesktopOutlined />,
+      label: 'Add machine…',
+      onSelect: go(`${settings}?addMachine=1`),
+    };
     return [
-      ...(workspaceIsOpenable(a)
-        ? [
-            {
-              key: 'configure',
-              icon: <SettingOutlined />,
-              label: 'Configure',
-              onSelect: () => {
-                onNavigate?.();
-                navigate(`/settings/workspaces/${encodeId(a.id)}`);
-              },
-            },
-            { type: 'separator' as const, key: 'divider' },
-          ]
+      ...(asleep
+        ? [{ key: 'wake', icon: <ThunderboltOutlined />, label: 'Wake machine', onSelect: () => wakeManaged.mutate() }]
         : []),
-      {
-        key: 'delete',
-        icon: <DeleteOutlined />,
-        label: 'Delete workspace…',
-        danger: true,
-        onSelect: () =>
-          void confirm({
-            title: `Delete workspace “${a.name}”?`,
-            description:
-              'The workspace leaves your list but is not erased — its sessions and tasks are kept and stay linked to it. To park one you still use, disable it instead.',
-            confirmText: 'Delete',
-            danger: true,
-            cancelText: 'Cancel',
-            onConfirm: async () => {
-              await api(`/workspaces/${a.id}`, { method: 'DELETE' });
-              if (a.id === litWorkspaceId) navigate('/');
-              await qc.invalidateQueries({ queryKey: ['workspaces'] });
-            },
-          }),
-      },
+      ...(github && !hasMachine ? [addMachine] : []),
+      ...(hasMachine
+        ? [{ key: 'new-session', icon: <PlusOutlined />, label: 'New session', onSelect: go(`/workspaces/${encodeId(a.id)}/new`) }]
+        : []),
+      ...(asleep || hasMachine || github ? [{ type: 'separator' as const, key: 'divider' }] : []),
+      ...(github && hasMachine ? [addMachine] : []),
+      { key: 'settings', icon: <SettingOutlined />, label: 'Settings', onSelect: go(settings) },
     ];
   };
   const hasWorkspaceRows = orderedWorkspaces.length > 0 || bareMachines.length > 0;
@@ -698,12 +717,16 @@ export function TasksSidePanel({ open = false, onNavigate }: { open?: boolean; o
   );
   // While a row is held, every row's ⌘N is the one it will have if the row is dropped here.
   const [dragPreviewIds, setDragPreviewIds] = useState<string[] | null>(null);
+  // While any row is held, needs-you counts step aside so every row shows its ⌘N
+  // (board docs/mocks/workspace-reorder, Web ③).
+  const [workspaceDragging, setWorkspaceDragging] = useState(false);
   const onWorkspaceDragOver = ({ active, over }: DragOverEvent) =>
     setDragPreviewIds(
       over ? reorderedWorkspaceIds(orderedWorkspaces, String(active.id), String(over.id)) : null,
     );
   const onWorkspaceDragEnd = ({ active, over }: DragEndEvent) => {
     setDragPreviewIds(null);
+    setWorkspaceDragging(false);
     if (!over || reorderWorkspaces.isPending) return;
     const ids = reorderedWorkspaceIds(orderedWorkspaces, String(active.id), String(over.id));
     if (ids) reorderWorkspaces.mutate(ids);
@@ -740,6 +763,11 @@ export function TasksSidePanel({ open = false, onNavigate }: { open?: boolean; o
   // (board docs/mocks/queue-on-folder-and-workspace). Absent from a server before the field, so no clock there.
   const workspaceCapacityHeld = useMemo(
     () => new Map((sessionCounts.data ?? []).map((c) => [c.workspaceId, c.capacityHeld ?? 0])),
+    [sessionCounts.data],
+  );
+  // Every queued turn in each workspace: the same grey clock when plain Queued is what waits.
+  const workspaceQueued = useMemo(
+    () => new Map((sessionCounts.data ?? []).map((c) => [c.workspaceId, c.queued ?? 0])),
     [sessionCounts.data],
   );
   const workspaceDiskHeld = useMemo(
@@ -831,31 +859,36 @@ export function TasksSidePanel({ open = false, onNavigate }: { open?: boolean; o
     else if (box.bottom > list.bottom) lists.scrollTop += box.bottom - list.bottom;
   }, [litWorkspaceId, sel]);
 
-  // A project's row opens its coordinator conversation. On a wide screen beside an open conversation
-  // it switches the project column (which opens that project's coordinator); on a phone it navigates
-  // with `projectDrawer: true` so the workspace view lands directly on the coordinator conversation
-  // as that drawer row's root (☰ menu instead of ← back), falling back to the project's sessions
-  // page when no coordinator exists or the project's own page with no workspace. A session shared
-  // with you is drawn as the guest view, which has no project column (its owner's read fails for
-  // you), so from there the page opens too.
+  // A project's row opens its coordinator conversation as that row's root (owner 2026-12-16,
+  // docs/mocks/project-row-opens-coordinator): the page is marked `drawer`, so a phone shows ☰
+  // instead of ← and a wider window drops the workspace's session list and lights the project's row.
+  // Beside an open conversation it switches the project column (which opens that project's
+  // coordinator); elsewhere it navigates with `projectDrawer: true` so the workspace view lands on the
+  // coordinator, or on the project's own page when the project has no sessions or there is no
+  // workspace. A session shared with you is drawn as the guest view, which has no project column (its
+  // owner's read fails for you), so from there the page opens too.
   const openProject = (project: SidebarProject) => {
     onNavigate?.();
     const key = encodeId(project.id);
     const besideConversation = !!sessionId && !narrow && !sessionQ.isError;
-    // Wider than a phone the workspace's row stays lit (above), so the project's is not lit ahead.
-    if (sel === `project:${key}` || (besideConversation && projectPageId === key)) return;
-    if (narrow) setSel(`project:${key}`);
-    if (besideConversation) {
-      setConversationProjectPage({ project: key, completed: false });
+    const membership = sessionQ.data?.projectMembership;
+    const onCoordinator = membership?.role === 'COORDINATOR' && membership.projectId === project.id;
+    if (sel === `project:${key}` && (!besideConversation || onCoordinator)) return;
+    setSel(`project:${key}`);
+    // Beside another project's conversation (or none's) switching the column opens this one's
+    // coordinator; beside its coordinator it only drops the list. From one of the project's other
+    // sessions the address goes through the project's page, which lands on the coordinator.
+    if (besideConversation && (projectPageId !== key || onCoordinator)) {
+      setConversationProjectPage({ project: key, completed: false, drawer: true });
       return;
     }
     const over = activeWorkspaceId ?? orderedWorkspaces.find(workspaceIsOpenable)?.id;
-    if (narrow && over) {
+    if (over) {
       setConversationProjectPage({ project: key, completed: false, drawer: true });
       navigate(`/workspaces/${encodeId(over)}?project=${key}`, { state: { projectDrawer: true } });
       return;
     }
-    navigate(over ? `/workspaces/${encodeId(over)}?project=${key}` : `/projects/${key}`);
+    navigate(`/projects/${key}`);
   };
 
   return (
@@ -910,6 +943,9 @@ export function TasksSidePanel({ open = false, onNavigate }: { open?: boolean; o
               aria-label={(t.key === 'scheduled' && scheduledNeeds > 0) || (t.key === 'wiki' && wikiWaitingCount > 0) ? undefined : `${t.label}${t.shortcut ? `  ${t.shortcut}` : ''}`}
             >
               <span className="tp-ico">{t.icon}</span>
+              {t.key === 'scheduled' && scheduledRunning && (
+                <span className="tp-rail-scheduled-running" role="img" aria-label={SCHEDULED_RUNNING_LABEL} />
+              )}
               {t.key === 'scheduled' && scheduledNeeds > 0 && (
                 <span className="tp-rail-badge needs-you" data-scheduled-count="">
                   {scheduledNeeds}
@@ -936,12 +972,13 @@ export function TasksSidePanel({ open = false, onNavigate }: { open?: boolean; o
           const runnerId = workspaceRunnerId(a);
           const shortcutLabel = workspaceShortcutLabel(i);
           const badge = machineBadge(a, wakeableRunnerId);
+          const machineNames = workspaceMachineNames(a, runnerLabels, managedRunnerId);
           const runnerLabel =
             (runnerId ? runnerLabels.get(runnerId) : null) ??
             (a.runner ? machineName(a.runner, managedRunnerId) || null : null) ??
             'Shared';
           return (
-            <Tooltip key={a.id} content={`${a.name} · ${badge?.label ?? runnerLabel}${badge?.warning ? ' · ' + badge.warning : ''}${shortcutLabel ? `  ${shortcutLabel}` : ''}`} side="right">
+            <Tooltip key={a.id} content={`${a.name} · ${badge?.label ?? (machineNames.length > 1 ? machineNames.join(', ') : runnerLabel)}${badge?.warning ? ' · ' + badge.warning : ''}${shortcutLabel ? `  ${shortcutLabel}` : ''}`} side="right">
               <div
                 className={`tp-rail-item ${a.id === litWorkspaceId ? 'active' : ''}`}
                 onClick={() => openWorkspace(a)}
@@ -977,7 +1014,23 @@ export function TasksSidePanel({ open = false, onNavigate }: { open?: boolean; o
               tabIndex={0}
               aria-current={sel === t.key ? 'page' : undefined}
             >
-              <span className="tp-ico">{t.icon}</span>
+              {t.key === 'scheduled' ? (
+                <span className="tp-ico tp-workspace-icon">
+                  {t.icon}
+                  {scheduledRunning && (
+                    <Tooltip content="Running" delay={TEXT_TOOLTIP_DELAY_MS}>
+                      <span
+                        className="tp-workspace-icon-running"
+                        role="img"
+                        aria-label={SCHEDULED_RUNNING_LABEL}
+                        data-scheduled-running=""
+                      />
+                    </Tooltip>
+                  )}
+                </span>
+              ) : (
+                <span className="tp-ico">{t.icon}</span>
+              )}
               <span className="tp-label">{t.label}</span>
               {t.key === 'scheduled' && scheduledNeeds > 0 ? (
                 <span className="tp-count needs-you" data-scheduled-count="">
@@ -1027,9 +1080,13 @@ export function TasksSidePanel({ open = false, onNavigate }: { open?: boolean; o
             <DndContext
               sensors={workspaceSensors}
               collisionDetection={closestCenter}
+              onDragStart={() => setWorkspaceDragging(true)}
               onDragOver={onWorkspaceDragOver}
               onDragEnd={onWorkspaceDragEnd}
-              onDragCancel={() => setDragPreviewIds(null)}
+              onDragCancel={() => {
+                setDragPreviewIds(null);
+                setWorkspaceDragging(false);
+              }}
             >
               <SortableContext
                 items={orderedWorkspaces.filter(workspaceIsOpenable).map((a) => a.id)}
@@ -1051,6 +1108,7 @@ export function TasksSidePanel({ open = false, onNavigate }: { open?: boolean; o
                         workspace={a}
                         wakeableRunnerId={wakeableRunnerId}
                         runnerLabel={runnerLabel}
+                        machineNames={workspaceMachineNames(a, runnerLabels, managedRunnerId)}
                         cloud={onCloud}
                         active={a.id === litWorkspaceId}
                         managed={managedRowOf(accountManaged, runnerId)}
@@ -1061,10 +1119,12 @@ export function TasksSidePanel({ open = false, onNavigate }: { open?: boolean; o
                         running={(workspaceRunning.get(a.id) ?? 0) > 0}
                         diskHeld={workspaceDiskHeld.has(a.id)}
                         waiting={workspaceCapacityHeld.get(a.id) ?? 0}
-                        needsYou={workspaceNeedsYou.get(a.id) ?? 0}
+                        queued={workspaceQueued.get(a.id) ?? 0}
+                        needsYou={workspaceDragging ? 0 : (workspaceNeedsYou.get(a.id) ?? 0)}
                         shortcutLabel={workspaceShortcutLabel(dragPreviewIds?.indexOf(a.id) ?? index)}
                         onOpen={openWorkspace}
                         menu={workspaceMenu(a)}
+                        onSessionDrop={dropSessionOn(a)}
                       />
                     );
                     return workspaceIsOpenable(a) ? (
@@ -1099,7 +1159,6 @@ export function TasksSidePanel({ open = false, onNavigate }: { open?: boolean; o
                   </span>
                 </div>
               ))}
-            {confirmation}
           </div>
 
           {hasWorkspaceRows && hasProjects && <div className="tp-divider" />}
@@ -1372,6 +1431,7 @@ export function TasksSidePanel({ open = false, onNavigate }: { open?: boolean; o
       </div>
 
       <PanelResizer className="tp-resizer" aria-label="Resize navigation" {...handleProps} />
+      {workspaceDropConfirmation}
     </aside>
   );
 }
@@ -1468,11 +1528,14 @@ export function WorkspaceStateMark({
     const title = runnerLabel ? `${runnerLabel} is offline` : 'Runner offline';
     return (
       <Tooltip content={title}>
-        <DisconnectOutlined
+        <span
           className="tp-rail-offline"
+          role="img"
           aria-label={title}
-          style={{ color: 'var(--text-3)', fontSize: 16 }}
-        />
+          style={{ display: 'flex', color: 'var(--text-3)', fontSize: 16 }}
+        >
+          <SidebarNavIcon name="offline" />
+        </span>
       </Tooltip>
     );
   }
@@ -1539,6 +1602,7 @@ export function WorkspaceRow({
   workspace,
   wakeableRunnerId,
   runnerLabel,
+  machineNames = [],
   cloud = false,
   active,
   offline,
@@ -1546,14 +1610,18 @@ export function WorkspaceRow({
   running,
   diskHeld = false,
   waiting = 0,
+  queued = 0,
   needsYou,
   shortcutLabel,
   onOpen,
   menu = [],
+  onSessionDrop,
 }: {
   workspace: Workspace;
   wakeableRunnerId?: string | null;
   runnerLabel: string;
+  /** A GitHub workspace's machines by name: with more than one, the row names none and a tooltip at its right lists them. */
+  machineNames?: string[];
   /** On Orbit Cloud: its cloud stands in the folder's place. */
   cloud?: boolean;
   active: boolean;
@@ -1565,14 +1633,24 @@ export function WorkspaceRow({
   diskHeld?: boolean;
   /** How many of its sessions a full runner holds: the folder's grey clock while nothing runs there. */
   waiting?: number;
+  /** How many of its sessions have a queued turn (any reason): the same clock when no capacity gate names the wait. */
+  queued?: number;
   needsYou: number;
   shortcutLabel?: string | null;
   onOpen: (a: Workspace) => void;
   /** The row's ⋯ menu, also opened by a right-click on the row. */
   menu?: MenuItem[];
+  /** A session row from another workspace dropped here (lib/sessionDrag): Move… to this workspace. */
+  onSessionDrop?: (session: DraggedSession) => void;
 }) {
   const badge = machineBadge(workspace, wakeableRunnerId);
-  const label = (
+  // Several machines: the row names none, and a tooltip past the row's right edge lists them.
+  const machinesTip = !badge && machineNames.length > 1 ? machineNames.join('\n') : null;
+  const label = machinesTip ? (
+    <span className="tp-label tp-workspace-label">
+      <span className="tp-workspace-name">{workspace.name}</span>
+    </span>
+  ) : (
     <span className="tp-label tp-workspace-label">
       <span className="tp-workspace-name">{workspace.name}</span>
       <span className="tp-workspace-separator" aria-hidden="true">
@@ -1606,13 +1684,31 @@ export function WorkspaceRow({
   // offline or resting runner's own mark still wins (board docs/mocks/workspace-disk-low-mark, B).
   const showDiskBadge = diskHeld && !offline && !managedRest(managed);
   const showRunningDot = running && !offline && !showDiskBadge;
-  // Last in line (board docs/mocks/queue-on-folder-and-workspace): sessions waiting for a free slot with nothing here
-  // running. Any other mark says more, and a running workspace is not stuck.
-  const showWaiting = waiting > 0 && !running && !offline && !showDiskBadge && !managedRest(managed);
-  const waitingTitle = waitingMarkHint(waiting, runnerLabel);
-  return (
+  // Last in line (board docs/mocks/queue-on-folder-and-workspace): sessions waiting for a free slot, or any queued
+  // turn, with nothing here running. Any other mark says more, and a running workspace is not stuck.
+  const showWaiting = (waiting > 0 || queued > 0) && !running && !offline && !showDiskBadge && !managedRest(managed);
+  const waitingTitle = waiting > 0 ? waitingMarkHint(waiting, runnerLabel) : QUEUED_LABEL;
+  const [dropHover, setDropHover] = useState(() => hoveredWorkspaceDrop() === workspace.id);
+  const sessionDropRef = useRef(onSessionDrop);
+  sessionDropRef.current = onSessionDrop;
+  const canDropSession = !!onSessionDrop;
+  useEffect(() => {
+    if (!canDropSession) {
+      setDropHover(false);
+      return;
+    }
+    setDropHover(hoveredWorkspaceDrop() === workspace.id);
+    const unsubHover = subscribeWorkspaceDropHover((id) => setDropHover(id === workspace.id));
+    const unsubDrop = registerWorkspaceDropHandler(workspace.id, (session) => sessionDropRef.current?.(session));
+    return () => {
+      unsubHover();
+      unsubDrop();
+    };
+  }, [canDropSession, workspace.id]);
+  const row = (
     <div
-      className={`tp-item ${active ? 'active' : ''}${menuOpen ? ' menu-open' : ''}`}
+      data-workspace-drop-id={canDropSession ? workspace.id : undefined}
+      className={`tp-item ${active ? 'active' : ''}${menuOpen ? ' menu-open' : ''}${dropHover ? ' drop-target' : ''}`}
       onClick={() => onOpen(workspace)}
       onContextMenu={(e) => {
         e.preventDefault();
@@ -1624,17 +1720,16 @@ export function WorkspaceRow({
         role={offline ? 'img' : undefined}
         aria-label={offline ? offlineTitle : undefined}
       >
-        {cloud ? <CloudOutlined aria-hidden="true" data-machine="cloud" /> : <FolderOutlined aria-hidden="true" />}
+        {cloud ? <CloudOutlined aria-hidden="true" data-machine="cloud" /> : <SidebarNavIcon name="files" />}
         {showDiskBadge && <LowDiskMark className="tp-workspace-icon-disk" />}
         {managedRest(managed) && !showRunningDot && (
           <ManagedRunnerMark row={managed!} className="tp-workspace-icon-managed" />
         )}
         {offline && (
           <Tooltip content={offlineTitle}>
-            <DisconnectOutlined
-              className="tp-workspace-icon-offline"
-              aria-hidden="true"
-            />
+            <span className="tp-workspace-icon-offline" aria-hidden="true">
+              <SidebarNavIcon name="offline" />
+            </span>
           </Tooltip>
         )}
         {showWaiting && (
@@ -1680,6 +1775,7 @@ export function WorkspaceRow({
       </span>
     </div>
   );
+  return machinesTip ? <Tooltip content={machinesTip} side="right">{row}</Tooltip> : row;
 }
 
 /** A Workspace row dragged directly with a pointer, or by its grip with touch or the keyboard

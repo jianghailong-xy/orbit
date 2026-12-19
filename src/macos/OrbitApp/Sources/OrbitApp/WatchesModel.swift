@@ -2,13 +2,13 @@ import Foundation
 import Observation
 import OrbitKit
 
-/// The account's watches, behind the Following page, the console's Watching card and every session's
+/// The account's watches, behind the console's Watching card, a task's Followed by and every session's
 /// header, row and glyph. Owned by `AppModel` and rebuilt per instance, like the other section stores.
 ///
 /// The list is refetched: on `watch.changed`, the server naming a watch that moved (`changed`); on a
 /// short coalesced nudge after an event that can move a target; on the app poll's floor — a minute
 /// after the last read while the control stream is live, 30 s without it (`refreshIfDue`); and after
-/// each control. What the server answered is always what's drawn. While the app cannot be seen an
+/// a Follow. What the server answered is always what's drawn. While the app cannot be seen an
 /// event reads nothing: its read is owed and made once when the app is shown (`ListReads`, §4 R3).
 @MainActor
 @Observable
@@ -36,7 +36,7 @@ final class WatchesModel {
         api = APIClient(baseURL: baseURL, tokenStore: tokenStore)
     }
 
-    /// By either spelling of its id: a push names the UUID.
+    /// By either spelling of its id.
     func watch(_ id: String) -> Watch? { WatchIndex.find(id, in: watches) }
 
     func summary(for sessionID: String) -> WatchSessionSummary? {
@@ -60,12 +60,6 @@ final class WatchesModel {
         }
     }
 
-    /// One watch the list doesn't hold — a deep link or a push for an older one.
-    func fetch(_ id: String) async {
-        guard let fetched = try? await api.watch(id) else { return }
-        adopt(WatchIndex.replacing(fetched, in: watches))
-    }
-
     /// A session or task moved, and a target with it maybe: refetch shortly, once for a burst. Skipped
     /// while nothing is live, when no target can move; a new watch is left to the poll. Hidden, owed.
     func nudge() {
@@ -87,26 +81,6 @@ final class WatchesModel {
         await load()
     }
 
-    /// Pause, resume or stop. Nil when it went through; otherwise the sentence to show by the controls.
-    /// A refusal usually means the watch moved on (it matched, or somebody else stopped it), so the
-    /// list is read again before answering.
-    func perform(_ control: WatchControl, on watch: Watch) async -> String? {
-        do {
-            let updated: Watch
-            switch control {
-            case .pause: updated = try await api.pauseWatch(watch.id)
-            case .resume: updated = try await api.resumeWatch(watch.id)
-            case .stop: updated = try await api.cancelWatch(watch.id)
-            case .view, .edit: return nil
-            }
-            adopt(WatchIndex.replacing(updated, in: watches))
-            return nil
-        } catch {
-            await load()
-            return WatchProjection.failureMessage(error, verb: control.rawValue)
-        }
-    }
-
     /// Follow: create a watch. The watch as it stands — already MATCHED when its condition held — or
     /// the sentence to show in the sheet.
     func create(_ request: CreateWatchRequest) async -> (watch: Watch?, failure: String?) {
@@ -116,17 +90,6 @@ final class WatchesModel {
             return (created, nil)
         } catch {
             return (nil, WatchProjection.failureMessage(error, verb: "follow"))
-        }
-    }
-
-    /// Save an edit. Nil when it went through; otherwise the sentence to show in the sheet.
-    func save(_ request: UpdateWatchRequest, for watch: Watch) async -> String? {
-        do {
-            let updated = try await api.updateWatch(watch.id, request)
-            adopt(WatchIndex.replacing(updated, in: watches))
-            return nil
-        } catch {
-            return WatchProjection.failureMessage(error, verb: "save")
         }
     }
 

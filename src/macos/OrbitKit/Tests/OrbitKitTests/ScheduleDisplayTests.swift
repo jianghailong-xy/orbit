@@ -105,6 +105,24 @@ final class ScheduleDisplayTests: XCTestCase {
         XCTAssertEqual(ScheduleDisplay.needsYouCount([held], runs: [run(held, "RUNNING", sh("2025-11-14T12:00"))]), 1)
     }
 
+    /// Scheduled's running mark in the drawer: a run running now, not one queued or waiting on you.
+    func testRunningIsARunRunningNow() {
+        let sweep = schedule(title: "Nightly pg spec sweep", nextDueAt: sh("2025-11-15T02:00"))
+        XCTAssertFalse(ScheduleDisplay.running([]))
+        for state in ["QUEUED", "AWAITING_APPROVAL", "CHANGED", "FAILED"] {
+            XCTAssertFalse(ScheduleDisplay.running([run(sweep, state, sh("2025-11-14T12:00"))]), state)
+        }
+        XCTAssertTrue(ScheduleDisplay.running([run(sweep, "QUEUED", sh("2025-11-14T13:00")),
+                                               run(sweep, "RUNNING", sh("2025-11-14T12:00"))]))
+        let rows = AgentListLogic.sidebarSections(AppSection.workSections, wiki: false,
+                                                  wikiWaiting: 0, scheduled: true, scheduledNeedsYou: 2,
+                                                  scheduledRunning: true)
+        let scheduled = rows.first { $0.section == .scheduled }
+        XCTAssertEqual(scheduled?.running, true)
+        XCTAssertEqual(scheduled?.waiting, 2)
+        XCTAssertFalse(rows.contains { $0.section != .scheduled && $0.running })
+    }
+
     func testHeldSchedulesLeadPaused() {
         let a = schedule(title: "A paused", state: "PAUSED")
         let z = schedule(title: "Z held", state: "HELD", heldReason: "AGENT_DISABLED")

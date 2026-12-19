@@ -587,4 +587,73 @@ test('a failure that produced nothing enters the auto-retry ladder', {
     assert.equal((await queuedTurns(h, f.sessionId)).length, 1,
       'only now does the message go back out, and once');
   });
+
+  await t.test('(9) a pre-inbox startup failure at finalize on a follow-up turn arms and re-sends that follow-up turn', async () => {
+    const f = await h.fixture('preflight-followup');
+    // Complete turn 1 normally so numTurns > 0 and turn 1 is answered.
+    await h.api.events({ id: f.runnerId }, f.sessionId, {
+      events: [{
+        seq: 2,
+        type: RunEventType.ASSISTANT,
+        ts: new Date().toISOString(),
+        turnId: f.turnId,
+        payload: { text: 'Both screenshots show the same 401.' },
+      }],
+    });
+    await h.api.turnComplete({ id: f.runnerId }, f.sessionId, {
+      turnId: f.turnId,
+      status: SharedRunStatus.SUCCEEDED,
+      subtype: 'success',
+      numTurns: 1,
+      costUsd: 0.01,
+    });
+
+    // Queue turn 2 and simulate the runner claiming the session, then failing in
+    // guardAntigravityProjectConfig before inbox.next is ever called.
+    const followUp = 'Also verify whether the top and bottom borders are needed';
+    await h.db.conversationTurn.create({
+      data: {
+        sessionId: f.sessionId,
+        seq: 2,
+        clientTurnId: `followup-${f.sessionId}`,
+        kind: 'message',
+        content: followUp,
+        status: 'PENDING',
+      },
+    });
+    await claimed(h, f.sessionId);
+    const lease = await leaseOf(h, f.sessionId);
+    const ioErr =
+      'cannot safely inspect the checkout\'s .agents configuration: inspect "/home/orbit/orbit/.git": stat /home/orbit/orbit/.git: input/output error';
+    await h.api.events({ id: f.runnerId }, f.sessionId, {
+      events: [{
+        seq: 3,
+        type: RunEventType.ERROR,
+        ts: new Date().toISOString(),
+        payload: { message: ioErr },
+      }],
+      leaseOwner: lease,
+    } as never);
+    await h.api.finalize({ id: f.runnerId }, f.sessionId, {
+      status: SharedRunStatus.FAILED,
+      error: ioErr,
+      leaseOwner: lease,
+    } as never);
+
+    const armed = await h.armOf(f.sessionId);
+    assert.equal(armed.status, 'FAILED');
+    assert.ok(armed.retryAt instanceof Date, 'finalize must arm a transient retry for pre-inbox checkout I/O failure');
+
+    // Both the retry card's preview and the auto-retry sweep must recover turn 2, not turn 1 or Continue.
+    const offeredCard = await h.autoRetry.retryMessage(f.ownerId, f.sessionId);
+    assert.equal(offeredCard.text, followUp);
+
+    const at = new Date(armed.retryAt!.getTime() + 1_000);
+    await h.heartbeatAt(f.runnerId, at);
+    await h.autoRetry.sweep(at);
+
+    const queued = await queuedTurns(h, f.sessionId);
+    assert.equal(queued.length, 1);
+    assert.equal(queued[0].content, followUp, 'the sweep must re-send the un-echoed follow-up turn');
+  });
 });

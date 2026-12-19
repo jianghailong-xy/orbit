@@ -26,6 +26,7 @@ let client: QueryClient;
 let attached: typeof machines;
 let writes: { path: string; body: Record<string, string> }[];
 let recommendedId: string | null;
+let refusalMessage: string | null;
 
 async function visit() {
   await act(async () => root.render(<QueryClientProvider client={client}>
@@ -70,6 +71,7 @@ beforeEach(() => {
   client = new QueryClient({ defaultOptions: { queries: { retry: false, gcTime: 0 } } });
   attached = machines;
   recommendedId = machines[1].id;
+  refusalMessage = null;
   writes = [];
   vi.stubGlobal('localStorage', { getItem: () => null, setItem: () => {}, removeItem: () => {} });
   vi.stubGlobal('matchMedia', () => ({ matches: false, addEventListener() {}, removeEventListener() {} }));
@@ -84,6 +86,7 @@ beforeEach(() => {
     const workspace = { id: workspaceId, name: 'Orbit Docs', source: 'GITHUB', lastProvider: 'codex',
       runnerId: attached[0]?.runnerId ?? null, recommendedMachineId: recommendedId, machines: attached };
     if (path.endsWith('/resolve-machine')) {
+      if (refusalMessage) return Response.json({ message: refusalMessage, machines: [] }, { status: 409 });
       const machine = (body.model === 'review' || body.provider === 'claude' ? machines[0] : attached.find(m => m.id === recommendedId)) ?? attached[0];
       return Response.json({ machineId: machine.id, runnerId: machine.runnerId, machines: attached.map(m => ({
         machineId: m.id, reason: m === machines[0] ? 'Waiting for the checkout to clone' : 'Ready to start',
@@ -114,11 +117,13 @@ afterEach(async () => {
 it('reads the recommended catalog, previews a model change and lets the server assign an Auto submit', async () => {
   await visit();
   await until(() => expect(modelChip().textContent).toContain('Cloud Host model'));
-  expect(picker().textContent).toContain('Auto · Cloud Host');
+  expect(picker().textContent).toContain('Cloud Host');
+  expect(picker().getAttribute('aria-label')).toBe('Runs on Cloud Host, picked automatically');
   await click(modelChip());
   const review = [...document.querySelectorAll('[role="menuitem"]')].find(el => el.textContent?.includes('Review model'));
   await click(review!);
-  await until(() => expect(picker().textContent).toContain('Auto · Build Box'));
+  await until(() => expect(picker().textContent).toContain('Build Box'));
+  expect(picker().getAttribute('aria-label')).toBe('Runs on Build Box, picked automatically');
   expect(writes).toContainEqual({ path: '/workspaces/workspace1/resolve-machine', body: { engine: 'codex', provider: 'codex', model: 'review' } });
   const body = await send();
   expect(body).toMatchObject({ workspaceId, model: 'review' });
@@ -134,6 +139,7 @@ it('lists availability, switches the catalog and accounts to a manual-only machi
   await click(manual);
   await until(() => expect(modelChip().textContent).toContain('Lab Mac model'));
   expect(picker().textContent).toBe('Lab Mac');
+  expect(picker().getAttribute('aria-label')).toBe('Runs on Lab Mac, pinned');
   await click(modelChip());
   const provider = [...document.querySelectorAll('[role="menuitem"]')].find(el => el.textContent?.startsWith('Provider'));
   await click(provider!);
@@ -155,16 +161,36 @@ it('previews a provider change and clears an explicit pin when the owner returns
   await visit();
   const manual = (await machineChoices()).find(row => row.textContent?.includes('Manual only'))!;
   await click(manual);
-  const auto = (await machineChoices()).find(row => row.textContent?.includes('Auto (priority order)'))!;
+  const auto = (await machineChoices()).find(row => row.textContent?.includes('Pick for me'))!;
+  expect(auto.textContent).toContain('Now: Cloud Host · first ready machine in priority order');
   await click(auto);
   await click(document.querySelector('.np-card:not([disabled])')!);
   const claude = [...document.querySelectorAll('.np-list .np-row')].find(row => row.textContent?.startsWith('Claude Code'));
   await click(claude!);
-  await until(() => expect(picker().textContent).toContain('Auto · Build Box'));
+  await until(() => expect(picker().textContent).toContain('Build Box'));
+  expect(picker().getAttribute('aria-label')).toBe('Runs on Build Box, picked automatically');
   expect(writes).toContainEqual({ path: '/workspaces/workspace1/resolve-machine', body: { engine: 'claude', provider: 'claude' } });
   const body = await send();
   expect(body).toMatchObject({ engine: 'claude', provider: 'claude' });
   expect(body).not.toHaveProperty('assignedRunnerId');
+});
+
+it('warns with No machine ready when placement is refused, and carries the reason in the menu', async () => {
+  refusalMessage = 'No listed machine can take this model yet';
+  await visit();
+  await until(() => expect(picker().textContent).toContain('No machine ready'));
+  const pill = picker().closest('.composer-machine-pill')!;
+  expect(picker().getAttribute('aria-label')).toBe('No machine ready. Choose a machine');
+  expect(pill.classList.contains('is-warning')).toBe(true);
+  expect(pill.getAttribute('data-placement')).toBe('refused');
+  expect(pill.getAttribute('title')).toBe(refusalMessage);
+  const choices = await machineChoices();
+  const auto = choices.find(row => row.textContent?.includes('Pick for me'))!;
+  expect(auto.textContent).toContain(refusalMessage);
+  const manual = choices.find(row => row.textContent?.includes('Lab Mac'))!;
+  await click(manual);
+  await until(() => expect(picker().textContent).toContain('Lab Mac'));
+  expect(picker().getAttribute('aria-label')).toBe('Runs on Lab Mac, pinned');
 });
 
 it('keeps a detached GitHub workspace readable and offers attachment recovery with Send disabled', async () => {

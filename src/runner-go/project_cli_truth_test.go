@@ -1,7 +1,6 @@
 package main
 
 import (
-	"os"
 	"regexp"
 	"sort"
 	"strings"
@@ -39,7 +38,7 @@ func TestProjectUsageHelpDispatcherAndCapabilitiesNameTheSameActions(t *testing.
 		capabilities[spec.Argv[2]] = true
 	}
 
-	source, err := os.ReadFile("project_cli.go")
+	source, err := readGoSource("project_cli.go")
 	if err != nil {
 		t.Fatal(err)
 	}

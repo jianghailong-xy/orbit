@@ -9,8 +9,8 @@ import Foundation
 /// Mirrors web's `lib/sessionProviderChoices.ts`; keep the two in sync.
 public struct ProviderChoice: Equatable, Sendable, Identifiable {
     /// Where a credential comes from: the engine's own sign-in on the runner (`login`), OpenCode's own
-    /// configuration there (`opencode`), an account pool, or one of the user's keys.
-    public enum Kind: Equatable, Sendable { case login, opencode, pool, key }
+    /// configuration there (`opencode`), PI's own runner-local configuration (`pi`), an account pool, or one of the user's keys.
+    public enum Kind: Equatable, Sendable { case login, opencode, pi, pool, key }
 
     /// What a session on it stores as its provider: the engine's name for its own sign-in, `opencode`
     /// for OpenCode's own configuration, the pool's or the key's slug.
@@ -63,13 +63,16 @@ public struct ProviderChoice: Equatable, Sendable, Identifiable {
     /// Anthropic doesn't offer Claude (docs/claude-region-check-contract.md §8). Nothing on the page
     /// fixes that, so the row names no fix — the machine's Claude Code row (`fixEngine`) explains.
     public let regionBlocked: Bool
+    /// A key that offers no model (`KeyNoModels`): still pickable, said so in place of its model, but a
+    /// session on it can't start until one is added on its page — and it is never landed on for anyone.
+    public let noModels: Bool
     public var id: String { slug }
 
     public init(slug: String, label: String, kind: Kind, brandKey: String?, modelLabel: String,
                 unavailable: String? = nil, fixEngine: String? = nil, poolSize: Int? = nil,
                 poolUnit: String? = nil, inPool: Bool = false, note: String? = nil,
                 accounts: [AccountChoice]? = nil, labelDetail: String? = nil, regionBlocked: Bool = false,
-                notice: String? = nil) {
+                notice: String? = nil, noModels: Bool = false) {
         self.slug = slug
         self.label = label
         self.labelDetail = labelDetail
@@ -85,11 +88,12 @@ public struct ProviderChoice: Equatable, Sendable, Identifiable {
         self.note = note
         self.accounts = accounts
         self.regionBlocked = regionBlocked
+        self.noModels = noModels
     }
 
     /// The engine's own credential on the runner — its sign-in, or OpenCode's own configuration —
     /// rather than a pool or a key.
-    public var isOwn: Bool { kind == .login || kind == .opencode }
+    public var isOwn: Bool { kind == .login || kind == .opencode || kind == .pi }
 }
 
 /// One of the runner's accounts of an engine, as a row under that engine in the picker (web
@@ -370,6 +374,23 @@ public enum SessionProviderChoices {
         return engines.first { $0.engine == "opencode" }?.installed != true
     }
 
+    static func piMissing(_ engines: [RunnerEngineHealth]?) -> Bool {
+        guard let engines else { return false }
+        return engines.first { $0.engine == "pi" }?.installed != true
+    }
+
+    /// The runner says its own Pi configuration holds no credential (`piNoKey`): Pi would refuse every
+    /// prompt of a session on it (web `piNoKey`).
+    static func piNoKey(_ engines: [RunnerEngineHealth]?) -> Bool {
+        engines?.first { $0.engine == "pi" }?.piNoKey == true
+    }
+
+    /// The `fixEngine` of "Pi's own config" while it holds no key: fixed by connecting an API key Pi runs on,
+    /// in the web's Machines & models (web `PI_CONNECT_KEY_HREF`), not on any runner.
+    public static let piConnectFix = "pi-connect"
+    /// What "Pi's own config" says while the runner's configuration holds no key (web's same row).
+    public static let piNoKeyReason = "No API key"
+
     /// The arrow that closes a picker row's reason: where tapping the row goes.
     ///
     /// A sign-in this client can drive is a promise the row can keep, so those engines get ", sign
@@ -383,7 +404,7 @@ public enum SessionProviderChoices {
     /// an install, a runner update, a build put back — take the bare arrow (board iOS 1 ④).
     public static func fixSuffix(_ fixEngine: String?, unavailable: String? = nil) -> String {
         if fixEngine == CursorRuntime.engine { return unavailable == "Not signed in" ? ", sign in →" : " →" }
-        return ["antigravity", "dsh", DshRuntime.connectFix, "opencode"].contains(fixEngine ?? "")
+        return ["antigravity", "dsh", DshRuntime.connectFix, "opencode", "pi", piConnectFix].contains(fixEngine ?? "")
             ? " →" : ", sign in →"
     }
 
@@ -501,6 +522,7 @@ public enum SessionProviderChoices {
                 regionBlocked: region))
         }
         if engine == "opencode" { own.append(openCodeOwnChoice(sources)) }
+        if engine == "pi" { own.append(piOwnChoice(sources)) }
 
         // Somebody a pool's owner added runs on the pool's ChatGPT accounts first and on its keys when
         // none can (pool-credential-select.ts, 2026-10-03), so what the pool holds is what they can run
@@ -531,7 +553,8 @@ public enum SessionProviderChoices {
         // same identity; the engine's own sign-in above already covers it.
         let keys = sources.configured
             .filter {
-                !poolSlugs.contains($0.slug) && !ProviderEngines.isLoginProvider($0.slug) && $0.slug != "opencode"
+                !poolSlugs.contains($0.slug) && !ProviderEngines.isLoginProvider($0.slug)
+                    && $0.slug != "opencode" && $0.slug != "pi"
                     && ProviderEngines.engines(ofProvider: $0.slug, configured: sources.configured).contains(engine)
             }
             .map { key -> ProviderChoice in
@@ -545,7 +568,8 @@ public enum SessionProviderChoices {
                     unavailable: region ? ClaudeRegionCopy.CLAUDE_REGION_NOT_SUPPORTED : carried,
                     fixEngine: region || carried != nil ? engine : nil,
                     inPool: pooled.contains(key.slug),
-                    regionBlocked: region)
+                    regionBlocked: region,
+                    noModels: KeyNoModels.applies(to: key))
             }
 
         return own + pools + keys
@@ -563,6 +587,21 @@ public enum SessionProviderChoices {
             unavailable: missing ? "Not installed" : nil,
             fixEngine: missing ? "opencode" : nil,
             labelDetail: "opencode auth")
+    }
+
+    /// PI's own runner-local configuration (`~/.pi/agent` auth.json / models.json).
+    static func piOwnChoice(_ sources: ChoiceSources) -> ProviderChoice {
+        let missing = piMissing(sources.engines)
+        let keyless = !missing && piNoKey(sources.engines)
+        return ProviderChoice(
+            slug: "pi",
+            label: "Pi's own config",
+            kind: .pi,
+            brandKey: nil,
+            modelLabel: modelLabel(engine: "pi", provider: "pi", sources: sources),
+            unavailable: missing ? "Not installed" : keyless ? piNoKeyReason : nil,
+            fixEngine: missing ? "pi" : keyless ? piConnectFix : nil,
+            labelDetail: "~/.pi/agent")
     }
 
     /// The protocol a key's endpoint speaks (its row's `runtime`), as a key's page names it: never an
@@ -627,6 +666,7 @@ public enum SessionProviderChoices {
         if let found = providers.first(where: { $0.slug == provider }) { return found }
         let label = modelLabel(engine: engine, provider: provider, sources: sources)
         if provider == "opencode" { return openCodeOwnChoice(sources) }
+        if provider == "pi" { return piOwnChoice(sources) }
         if ProviderEngines.isLoginProvider(provider) {
             let antigravity = sources.antigravity
             let blocker = provider == "antigravity"
@@ -645,7 +685,8 @@ public enum SessionProviderChoices {
         }
         let row = sources.configured.first { $0.slug == provider }
         return ProviderChoice(slug: provider, label: row?.label ?? provider, kind: .key,
-                              brandKey: row?.presetSlug, modelLabel: label)
+                              brandKey: row?.presetSlug, modelLabel: label,
+                              noModels: row.map(KeyNoModels.applies(to:)) ?? false)
     }
 
     /// `engine` landing on `provider`, carrying its reason when it cannot run.
@@ -665,11 +706,13 @@ public enum SessionProviderChoices {
     private static func landingOf(_ engine: String, providers: [ProviderChoice],
                                   preferred: [EnginePick]) -> ProviderChoice {
         let ready = providers.filter { $0.unavailable == nil }
+        // A key with no model stays where somebody picked it, and is never landed on for them.
+        let offered = ready.filter { !$0.noModels }
         return preferred.filter { $0.engine == engine }
             .lazy.compactMap { pick in ready.first { $0.slug == pick.provider } }.first
-            ?? ready.first(where: \.isOwn)
-            ?? ready.first { !$0.inPool }
-            ?? ready.first
+            ?? offered.first(where: \.isOwn)
+            ?? offered.first { !$0.inPool }
+            ?? offered.first
             ?? providers.first(where: \.isOwn)
             ?? providers[0]
     }
@@ -720,13 +763,18 @@ public enum SessionProviderChoices {
                                      engineHealth: [RunnerEngineHealth]?) -> EnginePick? {
         guard remembered.unavailable != nil else { return nil }
         let openCodeSignedIn = engineHealth?.contains { $0.engine == "opencode" && $0.auth == "yes" } == true
+        let piConfigured = engineHealth?.contains { $0.engine == "pi" && $0.auth == "yes" } == true
         let usableProvider: (EngineChoice?) -> ProviderChoice? = { choice in
             guard let choice else { return nil }
             if let provider = choice.provider, choice.unavailable == nil,
-               provider.kind != .opencode || openCodeSignedIn {
+               (provider.kind != .opencode || openCodeSignedIn) && (provider.kind != .pi || piConfigured) {
                 return provider
             }
-            let ready = choice.providers.filter { $0.unavailable == nil && ($0.kind != .opencode || openCodeSignedIn) }
+            let ready = choice.providers.filter {
+                $0.unavailable == nil && !$0.noModels
+                    && ($0.kind != .opencode || openCodeSignedIn)
+                    && ($0.kind != .pi || piConfigured)
+            }
             return ready.first { !$0.inPool } ?? ready.first
         }
         let installed = { (choice: EngineChoice) in
@@ -806,7 +854,7 @@ public enum SessionProviderChoices {
     /// Mirrors web's `shownKeyGone`.
     public static func keyGone(provider: String, listed: Bool, configured: [ConfiguredProvider],
                                ownKeys: [ConfiguredProvider]?) -> KeyGone? {
-        guard !listed, !ProviderEngines.isLoginProvider(provider), provider != "opencode",
+        guard !listed, !ProviderEngines.isLoginProvider(provider), provider != "opencode", provider != "pi",
               !configured.contains(where: { $0.slug == provider }), let ownKeys else { return nil }
         if let row = ownKeys.first(where: { $0.slug == provider }) {
             return row.enabled == false ? .turnedOff(providerID: row.providerID) : nil
@@ -848,7 +896,7 @@ public enum SessionProviderChoices {
     /// Under OpenCode's Provider menu, why the account's Claude subscription tokens are not in it (board
     /// iOS 4 ⑤): Anthropic serves one to Claude Code alone. Nil on any other engine, or with none.
     public static func subscriptionOnlyNote(engine: String, configured: [ConfiguredProvider]) -> String? {
-        guard engine == "opencode" else { return nil }
+        guard engine == "opencode" || engine == "pi" else { return nil }
         let tokens = configured.filter { $0.runtime == "claude" && $0.engines == ["claude"] }
         guard !tokens.isEmpty else { return nil }
         let names = tokens.map(\.label).joined(separator: ", ")
@@ -864,6 +912,7 @@ public enum SessionProviderChoices {
         switch row.kind {
         case .login: return automatic ? "Automatic" : accountLabel ?? row.label
         case .opencode: return "Own sign-in"
+        case .pi: return "Own config"
         case .pool, .key: return row.label
         }
     }
@@ -873,6 +922,7 @@ public enum SessionProviderChoices {
     /// the option that says so — OpenCode's "Managed by OpenCode", agy's fallback named for Gemini's
     /// default. Mirrors web's `defaultModelLabel`.
     static func modelLabel(engine: String, provider: String, sources: ChoiceSources) -> String {
+        if KeyNoModels.key(provider: provider, configured: sources.configured) != nil { return KeyNoModels.configured }
         let model = AgentDefaults.defaultModel(engine: engine, provider: provider, catalog: sources.catalog,
                                                configured: sources.configured,
                                                runtimeDefaults: sources.runtimeDefaults)

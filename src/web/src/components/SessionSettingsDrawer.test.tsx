@@ -180,6 +180,8 @@ describe('SessionSettingsDrawer', () => {
     const text = body().textContent ?? '';
     expect(text).toContain('Applies when the engine next starts');
     expect(text).toContain('iOS and Android');
+    // The working directory names the machine it is on, as a workspace may run sessions on several.
+    expect(text).toMatch(/(This session's worktree|The workspace's folder) on HPC/);
     expect(text).toContain('Claude Code 2.4.1');
     expect(text).toContain('Claude · Max (account 2)');
     expect(text).toContain('1.82M');

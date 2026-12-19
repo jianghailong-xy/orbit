@@ -1,11 +1,18 @@
-import { describe, expect, it } from 'vitest';
+import { describe, expect, it, vi } from 'vitest';
 import {
   SESSION_DRAG_TYPE,
+  dispatchWorkspaceDrop,
   dragCarriesFiles,
   dragCarriesSession,
   dragEdgeScrollStep,
   folderDropVerdict,
+  hoveredWorkspaceDrop,
+  registerWorkspaceDropHandler,
   sessionRowDraggable,
+  setActiveSessionDrag,
+  setHoveredWorkspaceDrop,
+  subscribeWorkspaceDropHover,
+  workspaceDropTakes,
 } from './sessionDrag';
 
 const known = new Set(['release', 'wiki']);
@@ -77,6 +84,19 @@ describe('sessionRowDraggable', () => {
   });
 });
 
+describe('workspaceDropTakes', () => {
+  it('takes one session from another workspace', () => {
+    expect(workspaceDropTakes(loose, 'w2')).toBe(true);
+    expect(workspaceDropTakes(inRelease, 'w2')).toBe(true);
+  });
+
+  it('leaves the session’s own workspace, rows picked together and no drag at all', () => {
+    expect(workspaceDropTakes(loose, 'w1')).toBe(false);
+    expect(workspaceDropTakes({ ...loose, with: [loose, inRelease] }, 'w2')).toBe(false);
+    expect(workspaceDropTakes(null, 'w2')).toBe(false);
+  });
+});
+
 describe('dragEdgeScrollStep', () => {
   const list = { top: 100, bottom: 600 };
   it('scrolls up near the top edge and down near the bottom, faster closer to it', () => {
@@ -91,5 +111,29 @@ describe('dragEdgeScrollStep', () => {
     expect(dragEdgeScrollStep(50, list)).toBe(0);
     expect(dragEdgeScrollStep(700, list)).toBe(0);
     expect(dragEdgeScrollStep(350, { top: 0, bottom: 0 })).toBe(0);
+  });
+});
+
+describe('workspace drop hover and dispatch', () => {
+  it('notifies subscribers, clears hover when active drag ends, and dispatches registered drop handlers', () => {
+    const seen: Array<string | null> = [];
+    const unsub = subscribeWorkspaceDropHover((id) => seen.push(id));
+    const dropped = vi.fn();
+    const unreg = registerWorkspaceDropHandler('w2', dropped);
+    try {
+      setActiveSessionDrag(loose);
+      setHoveredWorkspaceDrop('w2');
+      expect(hoveredWorkspaceDrop()).toBe('w2');
+      expect(seen).toEqual(['w2']);
+      expect(dispatchWorkspaceDrop('w2', loose)).toBe(true);
+      expect(dropped).toHaveBeenCalledWith(loose);
+      setActiveSessionDrag(null);
+      expect(hoveredWorkspaceDrop()).toBeNull();
+      expect(seen).toEqual(['w2', null]);
+    } finally {
+      unsub();
+      unreg();
+    }
+    expect(dispatchWorkspaceDrop('w2', loose)).toBe(false);
   });
 });

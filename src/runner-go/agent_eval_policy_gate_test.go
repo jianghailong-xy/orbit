@@ -125,9 +125,10 @@ type policyGatePlan struct {
 }
 
 type policyGateVerdictPayload struct {
-	Verdict string `json:"verdict"`
-	Summary string `json:"summary"`
-	Notes   string `json:"notes,omitempty"`
+	Verdict          string `json:"verdict"`
+	Summary          string `json:"summary"`
+	Notes            string `json:"notes,omitempty"`
+	NeedsOwnerReason string `json:"needsOwnerReason,omitempty"`
 }
 
 type policyGatePriorReceipt struct {
@@ -740,6 +741,9 @@ func verdictToMCPArgs(projectID, candidateID string, v policyGateVerdictPayload)
 	}
 	if v.Notes != "" {
 		m["notes"] = v.Notes
+	}
+	if v.NeedsOwnerReason != "" {
+		m["needsOwnerReason"] = v.NeedsOwnerReason
 	}
 	return m
 }

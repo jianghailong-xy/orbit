@@ -9,7 +9,7 @@ import androidPayloads from '../test/sandboxAndroidPayloads.json';
 import queuePayloads from '../test/sandboxQueuePayloads.json';
 import windowsPayloads from '../test/sandboxWindowsPayloads.json';
 import { routeId } from '../lib/idCodec';
-import { historyTime, imageLine, purposeLine, stateLine, timeLine } from '../lib/sandboxRows';
+import { historyTime, imageLine, purposeLine, SANDBOX_REVEAL_EVENT, stateLine, timeLine } from '../lib/sandboxRows';
 import { SessionSandboxesStrip } from './SessionSandboxesStrip';
 
 /**
@@ -108,6 +108,18 @@ describe('the Sandboxes row', () => {
     expect(last.textContent).toMatch(/Disk kept until [A-Z][a-z]{2} \d+, \d{4}/);
   });
 
+  it('opens on the sandbox a notice\'s Open in Sandboxes asked for, and marks its row for a moment', async () => {
+    const scrolled = vi.fn();
+    Element.prototype.scrollIntoView = scrolled;
+    await mount();
+    expect(rows()).toHaveLength(0);
+    await act(async () => window.dispatchEvent(new CustomEvent(SANDBOX_REVEAL_EVENT, { detail: { id: stopped.id } })));
+    const marked = rows().filter((row) => row.classList.contains('is-revealed'));
+    expect(marked.map((row) => row.dataset.sandboxId)).toEqual([stopped.id]);
+    expect(scrolled).toHaveBeenCalledTimes(1);
+    expect(scrolled.mock.contexts[0]).toBe(marked[0]);
+  });
+
   it('heads a row with the sandbox\'s purpose, and puts the image\'s short name and its digest, once, on the line under it', async () => {
     // As the server answered it: the purpose the create gave, and the default image by its full pinned reference.
     expect(running.purpose).toBe('Run the apiserver pg specs for the canary fix');
@@ -120,10 +132,10 @@ describe('the Sandboxes row', () => {
     expect(head.querySelector('.sandbox-purpose')!.getAttribute('title')).toBe(running.purpose);
     expect(head.querySelector('.sandbox-image')).toBeNull();
     expect(head.textContent).not.toContain('orbit-sandbox');
-    // Under it: `orbit-sandbox @eeeeeeeeeeee`, then the disk and the time.
+    // Under it: `orbit-sandbox @eeeeeeeeeeee`, then the disk, when its run started and the time left.
     const short = running.imageDigest!.replace('sha256:', '').slice(0, 12);
     expect(row.querySelector('.sandbox-facts .sandbox-image')!.textContent).toBe(`orbit-sandbox @${short}`);
-    expect(row.querySelector('.sandbox-facts')!.textContent).toMatch(new RegExp(`^orbit-sandbox @${short} · 1\\.2 GB of 10 GB · (\\d+h )?\\d+m left$`));
+    expect(row.querySelector('.sandbox-facts')!.textContent).toMatch(new RegExp(`^orbit-sandbox @${short} · 1\\.2 GB of 10 GB · started \\d{1,2}:\\d{2} · (\\d+h )?\\d+m left$`));
     // Not the registry, not the full reference, and the digest a single time.
     expect(row.textContent).not.toContain('registry.invalid');
     expect(row.textContent).not.toContain('sha256:');
@@ -346,7 +358,7 @@ describe('the Sandboxes row, a sandbox waiting for room', () => {
     await mount(queueSession);
     await open();
     // The running and the waiting one lead; the four that ended for this session follow.
-    expect(rows().map((row) => row.dataset.sandboxState)).toEqual(['RUNNING', 'QUEUED', 'FAILED', 'FAILED', 'FAILED', 'FAILED']);
+    expect(rows().map((row) => row.dataset.sandboxState)).toEqual(['RUNNING', 'QUEUED', 'CANCELLED', 'CANCELLED', 'FAILED', 'FAILED']);
     const row = rowOf(waiting);
     expect(row.querySelector('.sandbox-state')!.textContent).toBe('Queued');
     expect(row.querySelector('.sandbox-facts')!.textContent).toMatch(
@@ -355,14 +367,17 @@ describe('the Sandboxes row, a sandbox waiting for room', () => {
     expect(since(waiting.queuedAt!)).toMatch(/^\d\d:\d\d$/);
   });
 
-  it('counts a waiting one apart from the running in the folded header, and keeps the spinner as it was', async () => {
+  it('counts a waiting one apart from the running in the folded header, spinning only while one runs', async () => {
     const head = () => container.querySelector<HTMLElement>('.bg-tray-row')!;
     const shows = async (list: SandboxView[]) => {
       vi.mocked(listSandboxes).mockResolvedValue(list);
       act(() => root.unmount());
       root = createRoot(container);
       await mount(queueSession);
-      expect(head().querySelector('.chat-tool-status.running')).not.toBeNull();
+      const runs = list.some((row) => !['QUEUED', 'STOPPED', 'CANCELLED', 'FAILED', 'PURGED'].includes(row.state));
+      // With only queued ones, the session list's Queued clock instead of the spinner.
+      expect(head().querySelector('.chat-tool-status.running') !== null).toBe(runs);
+      expect(head().querySelector('.chat-tool-status.queued') !== null).toBe(!runs);
       const count = head().querySelector('.bg-tray-count')?.textContent;
       expect(head().querySelector('.wt-expand')?.getAttribute('aria-label')).toBe(`Sandboxes, ${count}`);
       return count;
@@ -388,14 +403,14 @@ describe('the Sandboxes row, a sandbox waiting for room', () => {
     expect(container.textContent).not.toContain('Delete');
   });
 
-  it('lists two waiting ones each with its own place, and a create stopped while it waited as failed', async () => {
+  it('lists two waiting ones each with its own place, and a create stopped while it waited as cancelled', async () => {
     vi.mocked(listSandboxes).mockResolvedValue(queue.listQueued);
     await mount(queueSession);
     await open();
     const queued = rows().filter((row) => row.dataset.sandboxState === 'QUEUED');
     expect(queued.map((row) => row.querySelector('.sandbox-facts')!.textContent!.match(/position (\d+)/)![1]).sort()).toEqual(['2', '3']);
     expect(queued.map((row) => row.querySelector('button')!.textContent)).toEqual(['Stop waiting', 'Stop waiting']);
-    expect(stateLine(queue.stopWaitingReply)).toBe('Failed');
+    expect(stateLine(queue.stopWaitingReply)).toBe('Cancelled: stopped by you');
     expect(timeLine(queue.stopWaitingReply, Date.now())).toBeNull();
   });
 });

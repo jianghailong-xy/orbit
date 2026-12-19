@@ -1,5 +1,8 @@
 package io.orbitd.android.navigation
 
+import androidx.activity.BackEventCompat
+import androidx.activity.compose.LocalActivity
+import androidx.activity.compose.PredictiveBackHandler
 import androidx.compose.animation.core.FastOutSlowInEasing
 import androidx.compose.animation.core.animate
 import androidx.compose.animation.core.tween
@@ -21,6 +24,7 @@ import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.foundation.systemGestureExclusion
 import androidx.compose.foundation.verticalScroll
 import androidx.compose.material3.Button
+import androidx.compose.material3.DropdownMenuItem
 import androidx.compose.material3.Icon
 import androidx.compose.material3.LocalContentColor
 import androidx.compose.material3.MaterialTheme
@@ -61,7 +65,10 @@ import androidx.compose.ui.unit.min
 import io.orbitd.android.R
 import io.orbitd.android.directory.QueuedDiskLow
 import io.orbitd.android.ui.LocalOrbitColors
+import io.orbitd.android.ui.OrbitDropdownMenu
+import io.orbitd.android.ui.OrbitMenuDivider
 import kotlin.math.abs
+import kotlin.coroutines.cancellation.CancellationException
 import kotlinx.coroutines.launch
 
 /** The drawer's spacing rhythm, iOS `DrawerMetrics`: roomy ~44 dp rows, a hair between them, and a rounded selection pill inset
@@ -110,8 +117,8 @@ fun rememberOrbitDrawerState(): OrbitDrawerState = remember { OrbitDrawerState()
 
 /** iOS `CompactShell`: the drawer stays put at the leading edge and the page slides right off it as a card — corners rounding and
  * its shadow growing in with the peek — kept fully bright, with no scrim. A press on the page's peek, a drag back or Back closes it;
- * when [gesturesEnabled] is true (a destination's root), a horizontal drag opens it past halfway or with a fling, and a 200 dp
- * left-edge strip takes Android's system Back for the drawer. On pushed pages ([gesturesEnabled] = false), both the open drag and
+ * when [gesturesEnabled] is true (a destination's root), a horizontal drag opens it past halfway or with a fling, a 200 dp
+ * left-edge strip takes Android's system Back for the drawer, and a left-edge Back swipe anywhere else opens it too. On pushed pages ([gesturesEnabled] = false), both the open drag and
  * the edge exclusion stay off so the left edge and horizontal drags belong to Back and the page's own content. Closed, the drawer is
  * moved one width off screen, where Material's closed sheet sat, so it is neither on screen nor in reach for anything reading the screen. */
 @Composable
@@ -129,6 +136,24 @@ fun OrbitDrawerShell(state: OrbitDrawerState, gesturesEnabled: Boolean = true, d
     val edgeDragWidthPx = with(density) { max(systemLeft + 18.dp, 24.dp).toPx() }
     // If gestures turn off mid-drag (e.g. a pushed page arrives while pulling the drawer), settle back closed.
     LaunchedEffect(gesturesEnabled) { if (!gesturesEnabled && !state.isOpen && state.offset > 0f) state.close() }
+    // Above and below the 200 dp strip the left edge's swipe is still system Back, and at a destination root Back has nowhere to go
+    // but out of the app. There a left-edge Back swipe pulls the drawer out with the finger instead, as iOS's full-height leading
+    // edge does; Back from the right edge or the button still leaves the app. Composed before the page, so a Back handler the page
+    // itself holds (a menu, a search field) still comes first.
+    val activity = LocalActivity.current
+    PredictiveBackHandler(enabled = gesturesEnabled && !state.isOpen) { events ->
+        var leftEdge = false
+        try {
+            events.collect { event ->
+                if (event.swipeEdge == BackEventCompat.EDGE_LEFT) leftEdge = true
+                if (leftEdge) state.drag.dispatchRawDelta(event.progress * state.width - state.offset)
+            }
+            if (leftEdge) scope.launch { state.open() } else activity?.moveTaskToBack(true)
+        } catch (e: CancellationException) {
+            if (leftEdge) scope.launch { state.close() }
+            throw e
+        }
+    }
     BoxWithConstraints(Modifier.fillMaxSize().background(surface)
         .pointerInput(gesturesEnabled, edgeDragWidthPx) {
             if (!gesturesEnabled) return@pointerInput
@@ -348,22 +373,31 @@ fun DrawerWorkspacesHeading(title: String, trailing: (@Composable () -> Unit)? =
  * name), and one trailing slot for its state — how many wait on you, else the running spinner while the drawer shows, else its
  * runner's state (Offline, or a managed runner's Asleep…). An offline runner's folder is dimmed. While Keep Free holds one of its
  * sessions for low disk ([diskHeld]), the folder wears an amber corner badge (board docs/mocks/workspace-disk-low-mark, B); an
- * offline or asleep runner's state wins, as on Apple. */
+ * offline or asleep runner's state wins, as on Apple. A long press opens the row's [menu] (board docs/mocks/workspace-row-menu). */
 @Composable
 fun DrawerWorkspaceRow(name: String, runner: String?, cloud: Boolean = false, disabled: Boolean, stateLabel: String?, waiting: Int, running: Int, live: Boolean,
     selected: Boolean, onClick: () -> Unit, modifier: Modifier = Modifier, diskHeld: Boolean = false,
-    /** A GitHub workspace's machine count (docs/workspace-machines-design.md §9.2), in the runner's place; amber with its warning. */
-    machines: io.orbitd.android.directory.MachineBadge? = null) {
+    /** A GitHub workspace's machine count (docs/workspace-machines-design.md §9.2), in the runner's place, drawn only with its warning. */
+    machines: io.orbitd.android.directory.MachineBadge? = null,
+    /** A GitHub workspace's machines by name: with more than one, the row names none (they are in its Settings › Machines). */
+    machineNames: List<String> = emptyList(),
+    /** Its long-press menu, top to bottom ([workspaceRowMenu]), and what picking an entry does. No menu without entries. */
+    menu: List<WorkspaceRowItem> = emptyList(), onMenu: (WorkspaceRowItem) -> Unit = {}) {
     val secondary = MaterialTheme.colorScheme.onSurfaceVariant
     val badged = diskHeld && stateLabel == null
+    val namesNone = machines == null && machineNames.size > 1
+    var menuOpen by remember { mutableStateOf(false) }
     // How many run is said whether or not the spinner is drawn: the drawer stays composed while closed.
+    Box {
     DrawerRow(selected, onClick, modifier.semantics {
             listOfNotNull("$running running".takeIf { running > 0 }, QueuedDiskLow.TITLE.takeIf { badged })
                 .takeIf { it.isNotEmpty() }?.let { stateDescription = it.joinToString(", ") }
         },
-        icon = if (cloud) R.drawable.ic_cloud else R.drawable.ic_workspace,
+        icon = if (cloud) R.drawable.ic_cloud else R.drawable.ic_folder,
         iconTint = if (stateLabel != null && !selected) secondary.copy(alpha = 0.6f) else null,
         iconBadge = if (badged) ({ LowDiskBadge(Modifier.align(Alignment.BottomEnd).offset(4.dp, 4.dp)) }) else null,
+        onLongClick = if (menu.isNotEmpty()) ({ menuOpen = true }) else null,
+        longClickLabel = if (menu.isNotEmpty()) WORKSPACE_ROW_ACTIONS else null,
         trailing = when {
             waiting > 0 -> ({ NeedsYouCount(waiting) })
             running > 0 && live -> ({ RunningMark() })
@@ -381,8 +415,19 @@ fun DrawerWorkspaceRow(name: String, runner: String?, cloud: Boolean = false, di
                 Text(machines.label, Modifier.padding(start = 6.dp).background(tone.copy(alpha = 0.12f), CircleShape)
                     .padding(horizontal = 6.dp, vertical = 1.dp).semantics { machines.warning?.let { stateDescription = it } }
                     .testTag("workspace-machines"), color = tone, style = MaterialTheme.typography.labelSmall, maxLines = 1)
-            } else if (!runner.isNullOrEmpty()) Text(" · $runner", Modifier.weight(1f, fill = false), color = secondary, maxLines = 1, overflow = TextOverflow.Ellipsis)
+            } else if (!namesNone && !runner.isNullOrEmpty()) Text(" · $runner", Modifier.weight(1f, fill = false), color = secondary, maxLines = 1, overflow = TextOverflow.Ellipsis)
         }
+    }
+    // Under the row, lined up with its pill rather than the drawer's edge.
+    OrbitDropdownMenu(menuOpen, { menuOpen = false }, Modifier.testTag("workspace-row-menu"),
+        offset = androidx.compose.ui.unit.DpOffset(DrawerMetrics.hInset, 4.dp)) {
+        menu.forEach { item ->
+            val label = item.label
+            if (label == null) OrbitMenuDivider()
+            else DropdownMenuItem(text = { Text(label) }, onClick = { menuOpen = false; onMenu(item) },
+                modifier = Modifier.testTag("workspace-row-menu:${item.name.lowercase()}"))
+        }
+    }
     }
 }
 

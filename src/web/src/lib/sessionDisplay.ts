@@ -50,12 +50,23 @@ export const RUNNER_STOPPED_WORD = 'Runner stopped';
 export const sessionRunnerStopped = (session: SessionStateSource): boolean =>
   phaseOf(session) === 'RUNNING' && session.runnerAway === 'STOPPED';
 
+/** What a parked session whose sandboxes are all waiting for room says, as its row's line and its state word: the
+ *  Sandboxes strip's clock, not the idle bubble (docs/mocks/sandbox-strip-queued-clock, option A). */
+export const SANDBOX_QUEUED_LINE = 'Sandbox waiting for room';
+
+/** Whether the session is parked and its sandboxes are all waiting for room (the server's `sandboxQueued`). Read only
+ *  beside an IDLE phase: a session that runs or is queued itself says so instead. */
+export const sessionSandboxQueued = (session: SessionStateSource): boolean =>
+  phaseOf(session) === 'IDLE' && session.sandboxQueued === true;
+
 /** The state: `phase` alone, except a RUNNING session whose runner stopped cleanly, which is not running and reads
- *  "Runner stopped" with the waiting clock. Null from an older control plane. */
+ *  "Runner stopped" with the waiting clock, and an IDLE one whose sandboxes are all waiting for room, which reads
+ *  "Sandbox waiting for room" with the same clock. Null from an older control plane. */
 export function sessionDisplayState(session: SessionStateSource): SessionDisplayState | null {
   const phase = phaseOf(session);
   if (!phase || !hasFacts(session)) return null;
   if (sessionRunnerStopped(session)) return { phase, word: RUNNER_STOPPED_WORD, icon: 'clock' };
+  if (sessionSandboxQueued(session)) return { phase, word: SANDBOX_QUEUED_LINE, icon: 'clock' };
   return { phase, ...STATES[phase] };
 }
 

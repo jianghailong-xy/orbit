@@ -253,7 +253,7 @@ Three things keep them from filling the runner's disk:
 - **Keep Free.** Set on the runner's page (Capacity), it is the free space below which the runner reclaims
   checkouts: finished sessions' first, then resting sessions' least recently worked in, when nothing in them would
   be lost (their work stays on their branch and the checkout comes back from it). Whatever the floor, a runner
-  keeps no more than the 32 most recent finished sessions' checkouts and the 64 most recent resting sessions'. Set
+  keeps no more than the 128 most recent finished sessions' checkouts and the 64 most recent resting sessions'. Set
   it at least as high as whatever else guards that disk. A managed runner has a default floor
   ([Their storage](#their-storage)).
 - **Cloned checkouts.** Where the filesystem can clone files, on APFS, XFS made with `reflink=1`, btrfs, or
@@ -697,23 +697,26 @@ release with this job, run `docker compose up -d --wait --no-deps --force-recrea
 
 ###### Hosted runner pins
 
-The [registry prune CronJob](../deploy/registry/prune.yaml) reads the hosted runners' live profile before
-pruning `orbit-cloud-runner`. It keeps the manifests reachable from `runner.image`, `runner.previousImage`
-and `runner.stableImage`, including their tags. If the profile cannot be read, it skips that repository
-and still prunes the others.
+The [registry prune CronJob](../deploy/registry/prune.yaml) reads the live hosted-runner profile on the
+production host (10.66.0.4) before pruning. It keeps the manifests reachable from `runner.image`,
+`runner.previousImage` and `runner.stableImage` in `orbit-cloud-runner`, and from `sandbox.baseImage` and
+`sandbox.defaultImage.image` in `orbit-sandbox-base` and `orbit-sandbox`, including their tags. If the profile
+cannot be read, it skips those three repositories and still prunes the others. Besides the profile, it keeps every
+image of the registry that a Pod of the cluster names, by tag or digest: a hosted runner started on an older release
+runs it after the profile has moved on. If it cannot list the cluster's Pods, it prunes nothing that run.
 
-To enable that read, give a dedicated `orbit-registry-prune` SSH account on the production host (10.66.0.4)
-read access to the live `profile.json` under `ORBIT_MANAGED_RUNNERS_DIR`. Keep that access across the
-deploy's atomic profile replacement. Use a dedicated key and restrict its `authorized_keys` entry to a
-forced command, with no interactive shell or forwarding. For example, use
-`restrict,command="/usr/local/bin/orbit-registry-runner-pins" ssh-ed25519 <public-key>`.
-Install the following script at that path, owned by root and not writable by the reader. Replace the example
-profile path with the absolute path on the production host.
+To enable that read, give a dedicated `orbit-registry-prune` SSH account on the production host the image pins
+of `profile.json` and nothing else. The profile is readable only by root, so the account's forced command runs
+[`deploy/registry/profile-pins`](../deploy/registry/profile-pins) as root through one sudoers rule. Install that
+script as `/usr/local/bin/orbit-registry-runner-pins`, owned by root and not writable by the reader, with its
+`PROFILE` set to the live profile's absolute path. Then:
 
-```sh
-#!/bin/sh
-exec jq -ce 'select(.backend == "kubernetes") | .runner | [.image, .previousImage, .stableImage]' \
-  /absolute/path/to/profile.json
+```bash
+useradd --system --create-home --shell /bin/sh orbit-registry-prune
+echo 'orbit-registry-prune ALL=(root) NOPASSWD: /usr/local/bin/orbit-registry-runner-pins' \
+  > /etc/sudoers.d/orbit-registry-prune && chmod 0440 /etc/sudoers.d/orbit-registry-prune && visudo -c
+# ~orbit-registry-prune/.ssh and its authorized_keys owned by root, so the account cannot change them:
+#   restrict,command="sudo -n /usr/local/bin/orbit-registry-runner-pins" ssh-ed25519 <public-key>
 ```
 
 On the registry cluster, create the read-only credential mount from the dedicated private key and a
@@ -725,9 +728,9 @@ kubectl -n orbit-registry create secret generic registry-prune-profile-reader \
   --from-file=known_hosts=/path/to/verified/known_hosts
 ```
 
-The CronJob installs the Alpine SSH client when the key is mounted, so allow access to its signed package
-repository. Use the dry run in `prune.yaml` before relying on pruning, and check that it does not report
-skipping `orbit-cloud-runner`. No credential or profile content belongs in Git.
+The CronJob's image has the SSH client built in ([`prune-image/Dockerfile`](../deploy/registry/prune-image/Dockerfile)).
+Use the dry run in `prune.yaml` before relying on pruning, and check that it logs `profile pins:` and not
+`could not read the live profile pins`. No credential or profile content belongs in Git.
 
 #### The backup metrics
 
@@ -839,7 +842,7 @@ docker compose exec grafana grafana cli admin reset-admin-password "$GRAFANA_ADM
 | Edge | The web gateway: whether it is read, requests per second, answers by status class and the 5xx ratio, and its connections; NATS: connections, messages, slow consumers and memory; the database proxy: healthy servers, sessions, traffic and failures; the [image registry](#the-image-registry): whether it is read, requests by method and status, latency, space used and free, and pushed and pulled manifests. The NATS and proxy panels are empty without the [runner link](#runner-link) or the [database proxy](postgres-standby.md#database-proxy), the registry's without a registry target. |
 | Ceph | Health and the active health checks; OSDs up and in; raw and per-pool usage and what each pool can still take; client throughput and operations; OSD apply and commit latency. Empty without a [ceph target](#ceph). |
 | Kubernetes | Are the cluster's metrics targets up and its nodes Ready; Pods by phase and namespace; container restarts; how full each mounted volume claim is; each ResourceQuota against its limit; node conditions; CPU and memory by namespace. Empty without [Kubernetes targets](#kubernetes). |
-| Orbit capacity | How full each limit is ([the capacity gauges](#capacity-metrics)): the managed runner pool by resource, the runners' storage pool and volumes, sandboxes by state and what they hold, the files and Drive store against its quota, and the Drive accounts near or at their quota. A panel is empty where the deployment has no such limit. |
+| Orbit capacity | How full each limit is ([the capacity gauges](#capacity-metrics)): the managed runner pool by resource, the runners' storage pool and volumes, sandboxes by state and what they hold, the sandbox quota `sandbox-budget` (storage and volume claims used against their hard limits over time) and the sandboxes queued for room, the files and Drive store against its quota, and the Drive accounts near or at their quota. A panel is empty where the deployment has no such limit. |
 
 The runner, session, task and capacity gauges are read from the database by every apiserver, so their panels combine them with
 `max`; counters and histograms that each apiserver keeps for its own requests are combined with `sum`. Query the
@@ -897,6 +900,11 @@ editable from its UI; to change a threshold, edit `rules.yml` and restart `grafa
 | Pod failed | A Pod is in the `Failed` phase. It fires until the Pod is deleted. | 5 min |
 | Volume claim over 85% | A mounted PersistentVolumeClaim is over 85% full and has less than 10 GiB free. | 5 min |
 | ResourceQuota over 90% | More than 90% of a resource of a ResourceQuota is used. One alert for each resource. | 15 min |
+| Sandbox storage quota over 80% | The volumes of Orbit Cloud sandboxes request more than 80% of `requests.storage` in the ResourceQuota `sandbox-budget` (namespace `orbit-cloud-sandboxes`). At 100% every new sandbox queues for room. The volumes are thin Ceph RBD images, so a quota can promise more than Ceph holds: read it beside "Ceph pool over 80%" before raising it. | 15 min |
+| Sandbox storage quota over 95% | The same, over 95%. Critical. | 5 min |
+| Sandbox volume claim quota over 80% | More than 80% of `persistentvolumeclaims` in `sandbox-budget` is used. | 15 min |
+| Sandbox volume claim quota over 95% | The same, over 95%. Critical. | 5 min |
+| Sandboxes queued for room over 10 minutes | `orbit_sandbox_queue_oldest_wait_seconds` is over 600: a sandbox create or wake has waited for room for more than 10 minutes. The capacity dashboard's queue panels say how many wait and why. Critical. | 1 min |
 | Kubernetes node not ready or under pressure | A node is not `Ready`, or reports `MemoryPressure` or `DiskPressure`. | 5 min |
 | Kubernetes metrics unreachable | A configured kube-state-metrics or kubelet target does not answer. | 5 min |
 | Image registry metrics unreachable | A configured [registry target](#the-image-registry) does not answer. | 5 min |
@@ -912,8 +920,10 @@ apiserver's own checks.
 
 The standby, Ceph, registry and capacity rules treat no data as OK, so a deployment with no such target never raises them: with no
 standby, ceph or registry target, managed runners off, or no store quota set, their gauges are not served and the rule stays quiet. No
-rule watches the sandboxes' total, because Orbit does not know it: watch `orbit_sandbox_reserved` against your
-ResourceQuota on the Orbit capacity dashboard.
+rule compares `orbit_sandbox_reserved` with a total, because Orbit does not know it; the sandbox quota rules read the
+ResourceQuota `sandbox-budget` from kube-state-metrics instead, and with no such quota they stay quiet. The sandbox
+storage and volume claim rules overlap "ResourceQuota over 90%", which covers every quota; they add the early warning
+and the page.
 
 A rule that cannot read Prometheus raises a "DatasourceError" alert of its own, so a broken Prometheus is not silent.
 
@@ -2201,7 +2211,8 @@ in their runner. Choose it only where those are firewalled otherwise, or where e
 ### Their storage
 
 A managed runner keeps its sessions' checkouts on its data volume, 20 GiB by default (`storage.capacity` in
-`profile.json`). The channel stops a runner whose volume holds more than its limit (`VOLUME_OVER_LIMIT`), and the
+`profile.json`; on this Docker backend a resize does not change it — on Kubernetes the volume follows the runner's
+CPU, `storage.diskGiBPerCore`). The channel stops a runner whose volume holds more than its limit (`VOLUME_OVER_LIMIT`), and the
 runner reclaims checkouts before that:
 
 - **Against the volume, not the host's disk.** The apiserver relays the channel's latest measurement of the volume

@@ -57,6 +57,8 @@ struct RunnerSignInView: View {
     @State private var model: RunnerSignInModel?
     /// The Cursor CLI sign-in link last copied from this card, so its button says it was.
     @State private var copiedLink: URL?
+    /// The one-time code's own Copy reads Copied for a moment after a press.
+    @State private var copiedCode = false
 
     var body: some View {
         Group {
@@ -165,9 +167,27 @@ struct RunnerSignInView: View {
             Text((model.adding ? site?.enterCodeAdding : site?.enterCode) ?? "Enter this one-time code on the sign-in page:")
                 .font(.orbitLabel).foregroundStyle(.secondary)
             if let code = model.userCode {
-                Text(code)
-                    .font(.title3.monospaced().weight(.semibold))
-                    .textSelection(.enabled)
+                // Its own Copy, for whoever signs in somewhere other than this device (the runner's
+                // browser, another computer) and wants the code without opening a page here.
+                HStack(spacing: 12) {
+                    Text(code)
+                        .font(.title3.monospaced().weight(.semibold))
+                        .textSelection(.enabled)
+                    Button {
+                        PlatformPasteboard.copyString(code)
+                        PlatformHaptics.success()
+                        copiedCode = true
+                        Task {
+                            try? await Task.sleep(for: .seconds(2))
+                            copiedCode = false
+                        }
+                    } label: {
+                        Label(copiedCode ? "Copied" : "Copy", systemImage: copiedCode ? "checkmark" : "doc.on.doc")
+                    }
+                    .buttonStyle(.borderless)
+                    .font(.orbitLabel)
+                    .foregroundStyle(copiedCode ? Color.green : Color.accentColor)
+                }
             }
             if let url = model.url {
                 Button {
@@ -490,9 +510,10 @@ struct AuthErrorCardView: View {
     /// a failure that is over, and its Retry would re-send a later message than the one it ate.
     var settled: TranscriptSettlement.Auth? = nil
     @State private var expanded = false
+    @Environment(\.openURL) private var openURL
 
     private var remedy: EngineAuth.Remedy { EngineAuth.remedy(forProvider: console.provider, googleLogin: console.runnerAntigravity?.googleLogin) }
-    private var retryText: String { console.lastUserMessageText }
+    private var retryText: String { console.retryMessageText }
 
     var body: some View {
         if let settled {
@@ -514,6 +535,7 @@ struct AuthErrorCardView: View {
         }
         .padding(10)
         .background(.orange.opacity(0.08), in: RoundedRectangle(cornerRadius: 10))
+        .task { await console.refreshRetryText() }
     }
 
     private func settledRow(_ settled: TranscriptSettlement.Auth) -> some View {
@@ -551,6 +573,8 @@ struct AuthErrorCardView: View {
             return "Sign-in expired"
         case .connectGemini:
             return EngineAuth.antigravityTitle(.needsKey, runnerName: console.runnerName)
+        case .piOwnConfig:
+            return EngineAuth.piNoKeyTitle(runnerName: console.runnerName)
         case .apiKey:
             return "Provider authentication failed"
         }
@@ -574,6 +598,11 @@ struct AuthErrorCardView: View {
                 .font(.orbitLabel).foregroundStyle(.secondary)
         case .connectGemini:
             EmptyView()
+        case .piOwnConfig:
+            Text(EngineAuth.piNoKeyBody).font(.orbitLabel).foregroundStyle(.secondary)
+            if let url = console.webFixURL(engine: SessionProviderChoices.piConnectFix) {
+                Button("Use an API key") { openURL(url) }.buttonStyle(.bordered)
+            }
         case .apiKey(let slug):
             Text("The API key for \(Text(slug).font(.orbitMono)) was rejected. Update it on the Machines & models page of the Orbit web app, then send your message again.")
                 .font(.orbitLabel).foregroundStyle(.secondary)
@@ -657,7 +686,10 @@ struct AntigravityRepairCardView: View {
         }
         .padding(10)
         .composerBandWash(.orange, opacity: 0.08)
-        .task { await console.refreshAntigravityRepairContext() }
+        .task {
+            await console.refreshAntigravityRepairContext()
+            if repair == .needsKey { await console.refreshRetryText() }
+        }
         .onChange(of: scenePhase) { _, phase in
             if phase == .active { Task { await console.refreshAntigravityRepairContext() } }
         }
@@ -721,5 +753,6 @@ struct DshRepairCardView: View {
         .padding(10)
         .composerBandWash(.orange, opacity: 0.08)
         .accessibilityIdentifier("dsh-repair-\(repair.rawValue)")
+        .task { if repair.isKeyProblem { await console.refreshRetryText() } }
     }
 }

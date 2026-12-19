@@ -21,9 +21,9 @@
   "sizes": {
     "cpuMillis": { "default": 1000 },
     "memoryGiBPerCore": 4,
-    "diskGiBPerCore": 10,
+    "diskGiBPerCore": 8,
     "ephemeralMiB": 1024,
-    "cpuRequestFactor": 0.75,
+    "cpuRequestFactor": 0.5,
     "cpuLimitFactor": 2
   },
   "deadlines": {

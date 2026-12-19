@@ -1,4 +1,6 @@
 import type {
+  GuestQueuedMessage,
+  ApprovalInfo as SharedApprovalInfo,
   ApprovalTranslation,
   GuestPromptOptimizationRequest,
   GuestSessionLimits,
@@ -81,11 +83,13 @@ import type { ProjectDependencyGraphResponse } from './lib/projectDependencyGrap
 import type { CodexLogin } from './lib/codexLogin';
 import { ExpiredAttachmentError, type EvidenceFilePinAnswer } from './lib/evidenceFiles';
 import type { TrashHold } from './lib/trashNote';
+import type { SkippedMachine } from './lib/machinePlacement';
 import { userFileUrl } from './lib/userFile';
 import { clearTranscriptStore, setTranscriptUser } from './lib/transcriptStore';
 import type { Me } from './lib/queries';
 import { compatibleUuid as uuid } from './lib/uuid';
 import type { AgentToolsReport } from './lib/agentTools';
+import { trackApiCall } from './lib/analytics';
 
 const TOKEN_KEY = 'orbit_token';
 const REFRESH_KEY = 'orbit_refresh';
@@ -354,6 +358,7 @@ export async function api<T = unknown>(
     body: options.body !== undefined ? JSON.stringify(options.body) : undefined,
     signal: options.signal,
   });
+  trackApiCall(options.method ?? 'GET', path, res.status);
   if (!res.ok) {
     const msg = (await res.json().catch(() => ({ message: res.statusText }))) as Record<
       string,
@@ -561,8 +566,9 @@ export const listAccountSandboxesPage = (params?: {
 export const sandboxHistory = (id: string): Promise<SandboxEventView[]> =>
   api<SandboxEventView[]>(`/sandboxes/${encodeURIComponent(id)}/history`);
 
-/** The account's core-hours, per calendar month and per sandbox (§9). */
-export const sandboxUsage = (): Promise<SandboxUsageView> => api<SandboxUsageView>('/sandboxes/usage');
+/** The account's core-hours, per calendar month, per day and per sandbox (§9): days and months in this browser's time zone. */
+export const sandboxUsage = (): Promise<SandboxUsageView> =>
+  api<SandboxUsageView>(`/sandboxes/usage?tz=${encodeURIComponent(Intl.DateTimeFormat().resolvedOptions().timeZone)}`);
 
 /** The session's SubAgent runs, oldest first: what each `delegate` block shows beside its call. */
 export const getSessionSubagents = (id: string): Promise<SubagentRunView[]> =>
@@ -771,7 +777,9 @@ export const sendTurn = (
   content: string,
   attachmentIds?: string[],
   kind?: 'message' | 'shell',
-  intent: SessionTurnIntent = 'NEXT_TURN',
+  /** Only "queue for next turn" (⌥Enter, a held Send) names one. Left out, the server places the
+   *  message: into the running turn, behind what waits, or into the turn that is starting. */
+  intent?: SessionTurnIntent,
   clientTurnId: string = uuid(),
   /** Prompt optimizer (D2): the text is still exactly what Use put in the box, so the server sends it
    *  as written or with the optimizer's own translation. Absent for anything else. */
@@ -792,7 +800,7 @@ export const sendTurn = (
     body: {
       clientTurnId,
       content,
-      intent,
+      ...(intent ? { intent } : {}),
       ...(attachmentIds?.length ? { attachmentIds } : {}),
       ...(kind === 'shell' ? { kind } : {}),
       ...optimized,
@@ -1139,7 +1147,7 @@ export const resumeSession = (
     signal,
   });
 
-export interface ApprovalInfo {
+export interface ApprovalInfo extends Pick<SharedApprovalInfo, 'createdProject'> {
   id: string;
   sessionId: string;
   toolName: string;
@@ -1162,8 +1170,8 @@ export interface ApprovalInfo {
 }
 
 /** Pending (default) tool-permission approvals awaiting a human allow/deny. */
-export const listApprovals = (sessionId: string, status = 'PENDING') =>
-  api<ApprovalInfo[]>(`/sessions/${sessionId}/approvals?status=${status}`);
+export const listApprovals = (sessionId: string, status = 'PENDING', toolName?: string) =>
+  api<ApprovalInfo[]>(`/sessions/${sessionId}/approvals?status=${status}${toolName ? `&toolName=${encodeURIComponent(toolName)}` : ''}`);
 
 /** Every AskUserQuestion card of the session, decided or not: an answered question's record shows
  *  the questions as its card did, in the owner's language (`translation`). */
@@ -1428,7 +1436,12 @@ export const unpinSession = (sessionId: string) =>
 // Continue (`CONTINUE_MESSAGE`, @orbit/shared) instead of offering a Retry that has nothing to
 // carry. Empty `text` without it means the sweep re-sends a reply or confirmation turn itself.
 export const getSessionRetryMessage = (sessionId: string) =>
-  api<{ text: string; sessionMessage?: SessionMessageCard; nothingToResend?: boolean }>(
+  api<{
+    text: string;
+    attachments?: Array<{ id: string; mime?: string; name?: string }>;
+    sessionMessage?: SessionMessageCard;
+    nothingToResend?: boolean;
+  }>(
     `/sessions/${sessionId}/retry-message`,
   );
 
@@ -2062,12 +2075,14 @@ export const listGuestSessions = () => api<{ sessions: GuestSessionSummary[] }>(
 export const leaveGuestSession = (id: string) =>
   api<{ ok: true }>(`/guest-sessions/${encodeURIComponent(id)}/leave`, { method: 'POST' });
 
-/** What the guest door adds to the public page's reads: who shared it, and whether its agent waits on them. */
+/** What the guest door adds to the public page's reads: who shared it, whether its agent waits on them, and the
+ *  messages still waiting to be delivered (`queued`; absent from an older server). */
 export interface GuestSession extends SharedSession, GuestSessionLimits {
   ownerName: string;
   waitingOnOwner?: boolean;
+  queued?: GuestQueuedMessage[];
 }
-export type GuestSessionNow = SharedSessionNow & GuestSessionLimits & { waitingOnOwner?: boolean };
+export type GuestSessionNow = SharedSessionNow & GuestSessionLimits & { waitingOnOwner?: boolean; queued?: GuestQueuedMessage[] };
 
 const guestPath = (id: string) => `/guest-sessions/${encodeURIComponent(id)}`;
 /** The guest page's root: the header and the newest `limit` events, as a session link's page reads them. */
@@ -2324,6 +2339,9 @@ export interface SessionDetail {
   endReason?: string | null;
   source?: string | null;
   assignedRunnerId: string | null;
+  /** The workspace machine it was placed on, and the ones it did not start on and why (lib/machinePlacement.ts). */
+  workspaceMachineId?: string | null;
+  skippedMachines?: SkippedMachine[] | null;
   /** The engine the session runs on, fixed for its life; `provider` is the credential it spends,
    *  which can move to another one the engine runs (docs/provider-engine-contract.md §6.1). */
   engine?: string | null;
@@ -2544,39 +2562,6 @@ export interface SessionFilePatch {
   width?: number;
   height?: number;
 }
-
-/** Throw away a finished session's uncommitted checkout work, so its checkout can be reclaimed.
- *  Rides the commit relay: the outcome lands on the session's commitStatus/worktreeDirty. */
-export const discardSessionCheckout = (sessionId: string) =>
-  api<{ ok: true }>(`/sessions/${sessionId}/checkout/discard`, { method: 'POST' });
-
-/** One checkout a finished session left behind holding work no branch has (the runner page's
- *  abandoned-checkout list, GET /runners/:id/abandoned-checkouts). */
-export interface AbandonedCheckout {
-  sessionId: string;
-  /** The base62 spelling, which the session routes take. */
-  sessionPublicId?: string;
-  title: string;
-  branch: string | null;
-  status: string;
-  files: SessionChangedFile[];
-  /** Whether the runner's report carried the diff text (its patch budget can drop it). */
-  hasPatches: boolean;
-  observedAt: string;
-  commitStatus?: 'pending' | 'committed' | 'nochange' | 'discarded' | 'error' | null;
-  commitError?: string | null;
-  commitResultMessage?: string | null;
-}
-
-/** The finished sessions' checkouts this runner reported as still holding uncommitted work. */
-export const getAbandonedCheckouts = (runnerId: string) =>
-  api<{ checkouts: AbandonedCheckout[] }>(`/runners/${runnerId}/abandoned-checkouts`);
-
-/** One abandoned checkout's per-file diffs, fetched when it is opened. */
-export const getAbandonedCheckoutDiff = (runnerId: string, sessionId: string) =>
-  api<{ sessionId: string; files: SessionChangedFile[]; patches: SessionFilePatch[] }>(
-    `/runners/${runnerId}/abandoned-checkouts/${sessionId}`,
-  );
 
 /** The session's per-file diffs, kept off the session payload and fetched on demand when a
  *  file in the worktree status bar is opened (GET /sessions/:id/diff). */

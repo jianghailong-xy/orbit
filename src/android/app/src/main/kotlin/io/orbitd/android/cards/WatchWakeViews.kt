@@ -102,7 +102,7 @@ internal fun WatchWakeLine(wake: JsonObject, ts: String?, open: (String) -> Unit
                     }
                 })
         }
-        if (expanded) WatchWakeFold(wake, watchId, name, open)
+        if (expanded) WatchWakeFold(wake, name, open)
         // The fold lists every target, these among them; closed, the failures stay in view.
         val (failures, more) = WatchWakeCard.failures(wake)
         if (!expanded && failures.isNotEmpty()) Column(Modifier.padding(start = 20.dp).testTag("watch-wake:failures"), verticalArrangement = Arrangement.spacedBy(2.dp)) {
@@ -131,7 +131,7 @@ internal fun WatchWakeLine(wake: JsonObject, ts: String?, open: (String) -> Unit
 /** What the line carried, opened: why it fired, each target that moved, who queued the turn, the way to the watch and what the agent
  * read — hung off a rule. */
 @Composable
-private fun WatchWakeFold(wake: JsonObject, watchId: String, name: (JsonObject) -> String?, open: (String) -> Unit) {
+private fun WatchWakeFold(wake: JsonObject, name: (JsonObject) -> String?, open: (String) -> Unit) {
     var raw by rememberSaveable(wake.toString()) { mutableStateOf(false) }
     val secondary = MaterialTheme.colorScheme.onSurfaceVariant
     Row(Modifier.padding(start = 20.dp).height(IntrinsicSize.Min)) {
@@ -145,8 +145,6 @@ private fun WatchWakeFold(wake: JsonObject, watchId: String, name: (JsonObject) 
                 if (more > 0) Text(WatchWakeCard.moreTargets(more), style = MaterialTheme.typography.labelSmall, color = secondary)
             }
             Text(WatchWakeCard.meta(wake), Modifier.testTag("watch-wake:meta"), style = MaterialTheme.typography.labelSmall, color = secondary)
-            if (watchId.isNotEmpty()) Text(WatchWakeCard.viewWatch, Modifier.clickable(role = Role.Button) { open("orbit://watch/$watchId") }
-                .heightIn(min = 32.dp).testTag("watch-wake:view-watch"), style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.primary)
             Disclosure(WatchWakeCard.rawSummary, raw, "watch-wake:raw") { raw = !raw }
             if (raw) SelectionContainer {
                 Text(wake.text("text").orEmpty(), Modifier.testTag("watch-wake:received"), style = MaterialTheme.typography.bodySmall.copy(fontFamily = FontFamily.Monospace),

@@ -135,13 +135,76 @@ export const WIKI_OP_DECISIONS = [
 export type WikiOpDecision = (typeof WIKI_OP_DECISIONS)[number];
 
 /**
- * What the owner does with one pending op in Review. The last three answer a challenge and nothing
- * else (contract `anchorRules.verify.answers`): Re-confirm, Amend or Retire the entry it names.
+ * What the owner does with one pending op in Review. Re-confirm, Amend and Retire answer a challenge and
+ * nothing else (contract `anchorRules.verify.answers`); `answer` answers the question maintenance asked
+ * about a challenge (contract `reviewModes.challenge.question`).
  */
-export const WIKI_DECIDE_ACTIONS = ['accept', 'edit', 'reject', 'reconfirm', 'amend', 'retire'] as const;
+export const WIKI_DECIDE_ACTIONS = ['accept', 'edit', 'reject', 'reconfirm', 'amend', 'retire', 'answer'] as const;
 export type WikiDecideAction = (typeof WIKI_DECIDE_ACTIONS)[number];
 
-/** The decide actions that answer a challenge op, and only a challenge op. */
+/**
+ * How maintenance investigates a challenge (contract `reviewModes.challenge.triage`): the agent chooses what to read,
+ * round after round within these limits, may stop to ask the owner one question, and concludes in a verdict.
+ */
+export const WIKI_CHALLENGE_TRIAGE = {
+  max: 50,
+  /** What an investigation ends in: keep, amend with the exact new text, or retire. A question is a pause, not an end. */
+  verdicts: ['keep', 'amend', 'retire'],
+  /** How research asks and what it holds an answer to; research of another method is asked once more. Raise it when either changes. */
+  method: 8,
+  /** The agent's rounds of reading before it must conclude from what it has. */
+  roundsMax: 6,
+  /** What one round may ask to look at. */
+  looksPerRound: 4,
+  /** One look's text at most, and all looks' together for one challenge. */
+  lookMaxChars: 12_000,
+  textMaxChars: 40_000,
+  /** The rounds the agent has at least after the owner's answer or its second reader's objection. */
+  roundsAfterReply: 2,
+  /** The questions one investigation may ask the owner. */
+  questionsMax: 2,
+  /** A question's answers, the suggested one first. */
+  answersMin: 2,
+  answersMax: 4,
+  /** The runs in a row that ask again about a challenge whose answer could not be read. */
+  failuresMax: 3,
+  /**
+   * The agent's answer at most, in output tokens. Production, 2026-12-16 (qwen3.8-27b, 1,310 answers at 1,500): the answers
+   * with a verdict ran to 528 at p90 and 1,260 at p99, and 35 stopped at the cap, mid-reasoning, before their JSON. Room for
+   * a reasoned answer to end; one that still runs out is asked again for its JSON (reviewModes.challenge.triage.answers).
+   */
+  answerMaxTokens: 4_000,
+  /** The evidence an investigation starts from. */
+  evidenceMaxChars: 24_000,
+} as const;
+export type WikiChallengeVerdict = (typeof WIKI_CHALLENGE_TRIAGE.verdicts)[number];
+
+/** One answer the agent offers with its question: a few words, and what it means. */
+export interface WikiChallengeAnswerOption {
+  label: string;
+  description: string;
+}
+
+/**
+ * The question an investigation stopped at to ask the owner (contract `reviewModes.challenge.question`), kept on the
+ * challenge op's payload (`payload.question`). Never bare: `found` is what the agent found, `why` why it suggests the
+ * first answer. `revision` is the entry's when it was asked. `reply` is the owner's answer, picked (`picked`, its index)
+ * or typed: information that goes back to the agent, which continues from where it stopped.
+ */
+export interface WikiChallengeQuestion {
+  id: string;
+  text: string;
+  found: string;
+  why: string;
+  answers: WikiChallengeAnswerOption[];
+  revision: number;
+  askedAt: string;
+  reply?: { text: string; picked: number | null; at: string };
+}
+
+/** Bounded proactive staleness sweep for path-modified Machine-Tier entries (contract `maintenance.job.stalenessSweep`). */
+export const WIKI_STALENESS_SWEEP = { maxEntriesPerRun: 25 } as const;
+
 export const WIKI_CHALLENGE_ANSWERS = ['reconfirm', 'amend', 'retire'] as const;
 export type WikiChallengeAnswer = (typeof WIKI_CHALLENGE_ANSWERS)[number];
 
@@ -378,10 +441,12 @@ export const WIKI_REVIEW_RULES = {
   breakerMinActiveEntries: 100,
   /** Automatic, with `automaticSpotChecks` on: one in this many ops a verdict applies is drawn as a spot check. */
   automaticSpotCheckEvery: 200,
-  /** Automatic's fallback: the unsupported rate is read over this many of the latest verdicts … */
+  /** Automatic's fallback: the unsupported rate is read over this many of the latest maintenance add/amend verdicts … */
   verificationWindow: 50,
-  /** … and more than this percent of that window unsupported sends the space back to Tiered. */
-  verificationMaxUnsupportedPercent: 30,
+  /** … and more than this percent of that window unsupported enters a timed extraction cooldown while staying Automatic. */
+  verificationMaxUnsupportedPercent: 40,
+  /** How long a timed extraction cooldown lasts before auto-probing recovery on the next clean maintenance batch. */
+  extractionCooldownHours: 24,
   /** A verdict's reason, redacted, and the id of the model that gave it, at most these many characters. */
   verificationReasonMaxChars: 500,
   verificationModelMaxChars: 200,
@@ -638,6 +703,58 @@ export function wikiVerdictEffect(input: {
   return { trust: capped && trust === 'auto' ? 'unreviewed' : trust, reinforce: false, counted };
 }
 
+/** How many days a retired entry remains in `nearNeighbours` as an anti-reingestion counter-example. */
+export const WIKI_RETIRED_COUNTER_EXAMPLE_DAYS = 90;
+
+/**
+ * POSIX regular expression matching tool names that read the external web or drive a browser
+ * (contract `effectPolicy.taintedRule`): built-in web search/fetch tools across engines plus
+ * MCP web-search, web-fetch, and browser automation tools (excluding Orbit's internal `file_fetch`,
+ * `wiki_search`, `session_search`, and `ToolSearch`).
+ */
+export const WIKI_WEB_TAINT_TOOL_REGEX =
+  '^(?:WebFetch|WebSearch|webSearch|web_search|web_fetch|search_web|fetch_url|read_url_content'
+  + '|(?:mcp__[^_][^ ]*__|orbit__)?(?:browser_open|web_search|web_fetch|search_web|fetch_url|read_url_content)'
+  + '|mcp__(?:playwright|puppeteer|browser|chrome|chromium|firefox|fetch|firecrawl|tavily|exa|brave|perplexity|duckduckgo|kagi|jina|apify|browserbase|browserless|stagehand|context7)[^ ]*__.*'
+  + '|mcp__(?!orbit__)[^ ]*__(?:browser_|web_|fetch$|fetch_|scrape|crawl|navigate|open_url|read_url|search_web).*)$';
+
+const WIKI_WEB_TAINT_TOOL_PATTERN = new RegExp(WIKI_WEB_TAINT_TOOL_REGEX, 'u');
+
+/** Whether calling `toolName` marks a session as web-tainted (`effectPolicy.taintedRule`). */
+export function wikiToolTaintsSession(toolName: string): boolean {
+  return WIKI_WEB_TAINT_TOOL_PATTERN.test(toolName);
+}
+
+/**
+ * Admissible grounding for applying a negative op (`retire` or `supersede`) in Automatic mode:
+ * readable `origin/main` repository evidence, a landed `merge_receipt`, or verified `owner_words`.
+ */
+export type WikiNegativeGrounding = 'origin_main' | 'merge_receipt' | 'owner_words';
+
+/**
+ * Dedicated verdict gate for negative ops (`retire` and `supersede`; contract
+ * `reviewModes.verification.negative`). NEVER reuses {@link wikiVerdictEffect}, which auto-applies
+ * `partial` and `unreadable`/`unsupported` add/amend ops as `unreviewed`.
+ *
+ * Applies ONLY when `verdict === 'supported'`, not `tainted`, `evidence === 'readable'`, and
+ * `grounding` is one of `'origin_main' | 'merge_receipt' | 'owner_words'`. Rejects `partial`,
+ * `duplicate`, `unsupported`, `unreadable`, `second_hand`, and ungrounded/unmerged worktree claims.
+ */
+export function wikiNegativeVerdictApplies(input: {
+  verdict: WikiVerificationVerdict;
+  tainted: boolean;
+  evidence: WikiVerificationEvidence;
+  grounding: WikiNegativeGrounding | null;
+}): { apply: boolean; trust: 'auto' | null; counted: boolean } {
+  const counted = input.evidence !== 'unreadable';
+  const apply =
+    input.verdict === 'supported'
+    && !input.tainted
+    && input.evidence === 'readable'
+    && input.grounding !== null;
+  return { apply, trust: apply ? 'auto' : null, counted };
+}
+
 /** Why tiered applies an op as `auto`. Anything else it applies is `unreviewed`. */
 export type WikiTieredBasis = 'owner_words' | 'machine_verified';
 
@@ -678,14 +795,16 @@ export interface WikiReviewEffect {
  * The effect of an op that passed every check, under the space's review mode.
  *
  * The effect policy decides first, and whatever it applies (the owner's own write, a reinforce, a
- * challenge) is untouched by the mode. What it holds back, a mode other than Manual may take — only
- * an add or an amend, because only those can be undone (a revert retires the add and restores the
- * revision the amend replaced; a supersede or a retire ends a lineage for good), and only an amend
- * of an entry the machine wrote. The floors hold in every mode: a tainted op waits — for the owner in
- * Manual and Tiered, and in Automatic for a verification whose verdict can leave it no more than
- * unreviewed ({@link wikiVerdictEffect}) — and an amend of anything the owner wrote or confirmed waits
- * for the owner. What Automatic takes is not applied here at all: it waits for its verification, and
- * nothing of it is live until a verdict says so.
+ * challenge) is untouched by the mode. What it holds back:
+ * - Tiered takes an add, or an amend of a Machine-Tier entry (never instant-applies retire or supersede).
+ * - Automatic sends an add, an amend of a Machine-Tier entry, or a non-tainted retire/supersede of a
+ *   Machine-Tier entry to its verification (`verifying`), and nothing of it is live until a verdict
+ *   decides it ({@link wikiVerdictEffect} for add/amend; {@link wikiNegativeVerdictApplies} for
+ *   retire/supersede).
+ *
+ * The floors hold in every mode: a tainted op waits for the owner in Manual and Tiered, and in Automatic
+ * waits for the owner for retire/supersede and for a verification capped at unreviewed for add/amend; any
+ * mutation to a Vouched-Tier entry (`ownerVouched || !machineWritten`) always waits for the owner.
  */
 export function wikiReviewEffect(input: {
   mode: WikiReviewMode;
@@ -693,7 +812,7 @@ export function wikiReviewEffect(input: {
   op: WikiOp;
   tainted: boolean;
   autoAcceptReinforce: boolean;
-  /** An amend's entry: the owner wrote or confirmed it, and it is live with machine trust. */
+  /** An amend's, retire's, or supersede's target entry: whether the owner vouched for it and whether it is live with machine trust. */
   target: { ownerVouched: boolean; machineWritten: boolean } | null;
   /** Tiered's classification of what the op leaves ({@link wikiTieredBasis}). */
   basis: WikiTieredBasis | null;
@@ -702,8 +821,13 @@ export function wikiReviewEffect(input: {
   if (effect === 'applied' || input.mode === 'manual') return { effect, byMode: null };
   const held: WikiReviewEffect = { effect: 'pending', byMode: null };
   if (input.tainted && input.mode !== 'automatic') return held;
+  const machineTarget = input.target !== null && !input.target.ownerVouched && input.target.machineWritten;
+  if (input.op === 'retire' || input.op === 'supersede') {
+    if (input.mode !== 'automatic' || input.tainted || !machineTarget) return held;
+    return { effect: 'verifying', byMode: { mode: 'automatic', trust: null } };
+  }
   if (input.op !== 'add' && input.op !== 'amend') return held;
-  if (input.op === 'amend' && (!input.target || input.target.ownerVouched || !input.target.machineWritten)) return held;
+  if (input.op === 'amend' && !machineTarget) return held;
   if (input.mode === 'automatic') return { effect: 'verifying', byMode: { mode: 'automatic', trust: null } };
   return { effect: 'applied', byMode: { mode: 'tiered', trust: input.basis !== null ? 'auto' : 'unreviewed' } };
 }
@@ -1061,7 +1185,7 @@ export interface WikiRefusal {
   errors?: WikiFieldError[];
 }
 
-/** A near neighbour of a proposed entry. A rejected one says why it was rejected. */
+/** A near neighbour of a proposed entry. A rejected or recently retired one says why. */
 export interface WikiSimilar {
   id: string;
   kind: WikiEntryKind;
@@ -1072,6 +1196,8 @@ export interface WikiSimilar {
   rejectedReason?: WikiRejectReason;
   /** A verification rejected it: the verifier's own reason, beside the closed-set one above. */
   rejectedBecause?: string;
+  /** A retired neighbour from the last 90 days: its retirement rationale, as an anti-reingestion counter-example. */
+  retiredReason?: string;
 }
 
 /** One op's answer, by its 0-based position in `ops`. A dry run records nothing, so its ids are null. */
@@ -1152,6 +1278,10 @@ export interface WikiSearchHit {
   /** The commit its anchors were last checked at, and when; both null until a check. */
   anchorCheckedRef: string | null;
   anchorCheckedAt: string | null;
+  /** True when an open challenge exists against this entry. */
+  challenged?: boolean;
+  /** Reason from the open challenge op when challenged is true. */
+  challengeReason?: string;
 }
 
 /**
@@ -1222,6 +1352,10 @@ export interface WikiSpaceSettings {
   /** Server-written: when the mode last changed, and who changed it. Absent until it first does. */
   reviewModeChangedAt?: string;
   reviewModeChangedBy?: 'owner' | 'spot_checks' | 'verification';
+  /** Server-written: timed maintenance extraction cooldown while staying in Automatic (`reviewModes.verification.fallback`). */
+  extractionCooldownUntil?: string | null;
+  extractionCooldownStartedAt?: string | null;
+  extractionCooldownClearedAt?: string | null;
   /** The space's Wiki maintenance run (contract `space.settings.maintenance`): off by default. */
   maintenance: WikiMaintenanceSettings;
   /**
@@ -1649,6 +1783,12 @@ export interface WikiTopic {
   pathPrefixes: string[];
 }
 
+export interface WikiOpenChallenge {
+  opId: string;
+  reason: string;
+  createdAt: string;
+}
+
 /** One lineage, as its current revision says. Its id never changes across revisions: it is what
  *  `orbit-wiki:<id>` names. */
 export interface WikiEntry {
@@ -1683,6 +1823,8 @@ export interface WikiEntry {
   /** System time: when it was recorded, and when it left the live set. */
   recordedAt: string;
   retiredAt: string | null;
+  /** Open pending challenges against this entry, ordered oldest first. */
+  openChallenges?: WikiOpenChallenge[];
 }
 
 export interface WikiEntryRevision {
@@ -1762,6 +1904,17 @@ export interface WikiOpVerificationHistory extends WikiOpVerification {
   reopenedAt: string;
 }
 
+/** The existing entry targeted by a verifying `retire` or `supersede` op, loaded for the verifier. */
+export interface WikiVerificationTarget {
+  id: string;
+  kind: WikiEntryKind;
+  title: string;
+  summary: string;
+  fields: Record<string, unknown>;
+  anchors: WikiAnchor[];
+  anchorCheckedRef: string | null;
+}
+
 /**
  * One op that waits for its verification, as `GET /api/runner/wiki/spaces/:id/verifications`
  * lists it: everything a verifier needs and nothing it does not (contract
@@ -1770,11 +1923,17 @@ export interface WikiOpVerificationHistory extends WikiOpVerification {
 export interface WikiVerificationItem {
   opId: string;
   changesetId: string;
-  op: 'add' | 'amend';
-  /** An amend's entry; null for an add, whose lineage waits proposed. */
+  op: 'add' | 'amend' | 'retire' | 'supersede';
+  /** Target entry for amend, retire, or supersede; null for an add, whose lineage waits proposed. */
   entryId: string | null;
-  /** The entry as it would read once applied: an add's draft, an amend's changes laid over its entry. */
+  /** The entry as it would read once applied: an add's or supersede's draft, an amend's changes laid over its entry, or a retire's target entry. */
   entry: { kind: WikiEntryKind; title: string; summary: string; fields: Record<string, unknown>; topics: string[]; aliases: string[] };
+  /** For retire and supersede: the existing target entry being retired or superseded. */
+  target?: WikiVerificationTarget | null;
+  /** For retire: the proposer's stated retirement reason. */
+  reason?: string | null;
+  /** For retire and supersede: admissible DB grounding present in the op's sources (null when origin/main snapshot verification is required). */
+  negativeGrounding?: Exclude<WikiNegativeGrounding, 'origin_main'> | null;
   /** Each source the op cites, with its record's text read now and redacted. */
   sources: Array<{
     kind: WikiSourceKind;
@@ -1892,7 +2051,8 @@ export interface WikiChangesetCounts {
   unreviewed: number;
   /** Ops an `unsupported` or `duplicate` verdict rejected. */
   rejectedByCheck: number;
-  /** Ops waiting for the owner in Review: its spot checks, and what the floors kept for the owner. */
+  /** Ops waiting for the owner in Review: its spot checks, and what the floors kept for the owner — not a
+   *  challenge that is maintenance's (contract `reviewModes.challenge.ownerQueue`). */
   toReview: number;
 }
 
@@ -1902,6 +2062,10 @@ export interface WikiRevertPlan {
   adds: number;
   /** Entries an amend changed and nobody has changed since: each goes back to its previous revision. */
   amends: number;
+  /** Retired entries this run retired that are still retired: each is atomically restored as unreviewed. Omitted when 0. */
+  retires?: number;
+  /** Superseded entries this run superseded that are still superseded: each is restored and its active successor retired. Omitted when 0. */
+  supersedes?: number;
 }
 
 /**
@@ -1919,6 +2083,10 @@ export interface WikiChangesetView extends WikiChangeset {
   revertible: boolean;
   /** What it would take back; null when it would take back nothing. */
   revert: WikiRevertPlan | null;
+  /** The ops that settled a challenge which can be undone alone now (contract `reviewModes.revert.one`); absent from older servers. */
+  undoableOpIds?: string[];
+  /** The ops that settled a challenge and have been undone alone (`revert:<changeset id>:<op id>`); absent from older servers. */
+  undoneOpIds?: string[];
 }
 
 /**

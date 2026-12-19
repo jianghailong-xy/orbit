@@ -60,7 +60,7 @@ import {
   LOGIN_RELAY_TIMEOUT_MS,
   accountLoginTooOld,
 } from '../runner-api/runner-api.controller';
-import { CURSOR_RUNNER_UPGRADE_ERROR, GROK_RUNNER_UPGRADE_ERROR, runnerKnowsEngine } from '../runner-api/runner-provider-support';
+import { CURSOR_RUNNER_UPGRADE_ERROR, GROK_RUNNER_UPGRADE_ERROR, PI_RUNNER_UPGRADE_ERROR, runnerKnowsEngine } from '../runner-api/runner-provider-support';
 import { RunnerReleaseFeed } from '../runner-api/runner-release-feed';
 import { loginCodeRelay } from './login-code-relay';
 import { engineKeepsAccounts } from '../common/runner-engines';
@@ -70,7 +70,7 @@ import { runnerSettingsData } from './runner-settings';
 import { accountPauseUntil } from '../common/account-pause';
 import { refuseManagedRunnerRotation } from '../managed-runners/managed-runner-delete';
 import { deleteRunnerWithWorkspaces } from './runner-deletion';
-import { clampManagedConcurrency, managedConcurrencyCeiling, managedConcurrencyClampNotice } from '../managed-runners/managed-runner-concurrency';
+import { clampedManagedConcurrency, managedConcurrencyCeiling, managedRunnerConcurrencyCeiling } from '../managed-runners/managed-runner-concurrency';
 import { MANAGED_RUNNER_RUNTIME, type ManagedRunnerRuntime } from '../managed-runners/managed-runner-runtime';
 import { RUNNER_BEATS, RUNNER_PRESENCE, runnerIsOnline, runnerPresentAt } from './runner-presence';
 import { runningSessionCounts } from './runner-background-holders';
@@ -88,7 +88,6 @@ import {
   claudeAccountSwapWaitingOf,
 } from './claude-account-swap';
 import { openCodeKeyRows, runsOnOpenCode } from '../providers/custom-provider';
-import { releasedFilter } from '../common/session-release';
 import { LEGACY_STATUS_SELECT, legacySessionStatus, readLandingSettlements } from '../sessions/session-legacy-words';
 import { turnStateFilter } from '../sessions/session-turn-state';
 
@@ -268,7 +267,7 @@ export class RunnersService {
       }
     }
     const updateTurns = await this.updateTurnsOf(where.ownerId, runners);
-    const drainWaiting = await drainWaitingOf(this.prisma, where.ownerId, runners);
+    const drainWaiting = await drainWaitingOf(this.prisma, where.ownerId, runners, now);
     // Fix with an agent: where a press would start its session on each runner, or why it can't, and the
     // agents already at work there (attention-fix.ts, the same answer the fix endpoint acts on).
     const agentFixes = await agentFixesOf(this.prisma, where.ownerId, runners, now);
@@ -604,16 +603,13 @@ export class RunnersService {
     const data = runnerSettingsData(dto);
     // Cap managed concurrency at the ceiling of this runner's own memory and tell the owner when it was lowered.
     let notice: string | undefined;
-    if (dto.maxConcurrent !== undefined && this.managedRuntime?.available) {
-      const mapping = await this.prisma.managedRunner.findUnique({
-        where: { runnerId: id },
-        select: { id: true, sizeCpuMillis: true, sizeMemoryMiB: true, reservation: true },
-      });
-      const ceiling = mapping ? managedConcurrencyCeiling(this.managedRuntime, mapping) : null;
-      if (ceiling && dto.maxConcurrent > ceiling.ceiling) {
-        data.maxConcurrent = clampManagedConcurrency(dto.maxConcurrent, ceiling);
-        notice = managedConcurrencyClampNotice(dto.maxConcurrent, ceiling);
-      }
+    if (dto.maxConcurrent !== undefined) {
+      const clamped = clampedManagedConcurrency(
+        dto.maxConcurrent,
+        await managedRunnerConcurrencyCeiling(this.prisma, this.managedRuntime, id),
+      );
+      data.maxConcurrent = clamped.maxConcurrent;
+      notice = clamped.notice;
     }
     // Never echo back tokenHash.
     const updated = await this.prisma.runner.update({
@@ -628,81 +624,6 @@ export class RunnersService {
       },
     });
     return notice ? { ...updated, notice } : updated;
-  }
-
-  /**
-   * The checkouts of this machine's finished sessions that still hold work no branch has, as the
-   * runner's last scan reported them (RunnerApiController.abandonedCheckouts). This is the list
-   * the runner page shows, with Commit and Discard beside each one; a row whose session has
-   * since been resumed or deleted is not an abandoned checkout any more and is left out.
-   *
-   * `patches` is deliberately not read here: the diff text lives in the row, can be hundreds of
-   * KB, and is fetched one checkout at a time ({@link abandonedCheckoutDiff}) when somebody opens
-   * it. `hasPatches` says whether there is anything to open.
-   */
-  async abandonedCheckouts(ownerId: string, id: string) {
-    const runner = await this.prisma.runner.findFirst({ where: { id, ownerId }, select: { id: true } });
-    if (!runner) throw new NotFoundException('runner not found');
-    const rows = await this.prisma.abandonedCheckout.findMany({
-      // An abandoned checkout belongs to a session that has stopped running for good: released. A parked one can be
-      // dirty between turns and is not abandoned, so it is not listed.
-      where: { runnerId: id, ownerId, session: releasedFilter() },
-      orderBy: { observedAt: 'asc' },
-      select: {
-        sessionId: true,
-        files: true,
-        hasPatches: true,
-        observedAt: true,
-        session: {
-          select: {
-            title: true,
-            branch: true,
-            // What the session's word is derived from (sessions/session-legacy-words.ts).
-            id: true,
-            ...LEGACY_STATUS_SELECT,
-            commitStatus: true,
-            commitError: true,
-            commitResultMessage: true,
-          },
-        },
-      },
-    });
-    const landings = await readLandingSettlements(this.prisma, rows.map((row) => row.session));
-    return {
-      checkouts: rows.map((row) => ({
-        sessionId: row.sessionId,
-        title: row.session.title,
-        branch: row.session.branch,
-        status: legacySessionStatus(row.session, landings.get(row.session.id)),
-        files: row.files,
-        hasPatches: row.hasPatches,
-        observedAt: row.observedAt,
-        commitStatus: row.session.commitStatus,
-        commitError: row.session.commitError,
-        commitResultMessage: row.session.commitResultMessage,
-      })),
-    };
-  }
-
-  /** One abandoned checkout's per-file diffs, for the drawer that shows them.
-   *
-   *  Both the runner and the session are resolved for this owner first, so another account's
-   *  session is answered as one that names nothing — and a session of the caller's that has no
-   *  entry (committed, discarded, or reclaimed since the list was read) answers with no patches
-   *  rather than an error: there is simply nothing left to show. */
-  async abandonedCheckoutDiff(ownerId: string, id: string, sessionId: string) {
-    const runner = await this.prisma.runner.findFirst({ where: { id, ownerId }, select: { id: true } });
-    if (!runner) throw new NotFoundException('runner not found');
-    const session = await this.prisma.session.findFirst({
-      where: { id: sessionId, ownerId },
-      select: { id: true },
-    });
-    if (!session) throw new NotFoundException('session not found');
-    const row = await this.prisma.abandonedCheckout.findFirst({
-      where: { sessionId, runnerId: id, ownerId },
-      select: { sessionId: true, files: true, patches: true },
-    });
-    return { sessionId, files: row?.files ?? [], patches: row?.patches ?? [] };
   }
 
   /**
@@ -1253,8 +1174,10 @@ export class RunnersService {
     if (engine === 'antigravity' && !antigravityState(runner).supported) {
       throw new BadRequestException('Antigravity needs Orbit runner 0.1.209 or newer — updates itself when idle');
     }
-    if ((engine === 'grok' || engine === 'cursor') && !runnerKnowsEngine(runner, engine)) {
-      throw new BadRequestException(engine === 'grok' ? GROK_RUNNER_UPGRADE_ERROR : CURSOR_RUNNER_UPGRADE_ERROR);
+    if ((engine === 'grok' || engine === 'cursor' || engine === 'pi') && !runnerKnowsEngine(runner, engine)) {
+      throw new BadRequestException(
+        engine === 'grok' ? GROK_RUNNER_UPGRADE_ERROR : engine === 'pi' ? PI_RUNNER_UPGRADE_ERROR : CURSOR_RUNNER_UPGRADE_ERROR,
+      );
     }
     const r = await this.prisma.runner.update({
       where: { id },

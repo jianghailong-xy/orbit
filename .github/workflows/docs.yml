@@ -34,14 +34,15 @@ jobs:
           elif [ -n "$(git diff --name-only "$BASE_SHA" HEAD -- '*.md' '.github/ISSUE_TEMPLATE/**' \
             '.github/workflows/docs.yml' '.github/workflows/ci.yml' '.markdownlint-cli2.jsonc' '.markdown-link-check.json' \
             'scripts/check-docs.mjs' 'scripts/docs-public-files.txt' 'test/check-docs.test.mjs' \
-            'test/configuration-reference.test.mjs' 'scripts/check-help-articles.mjs' 'test/check-help-articles.test.mjs' \
+            'test/configuration-reference.test.mjs' 'test/architecture-reference.test.mjs' 'docker-compose.yml' \
+            'src/shared/src/providerEngines.ts' 'scripts/check-help-articles.mjs' 'test/check-help-articles.test.mjs' \
             'package.json' 'package-lock.json')" ]; then
             echo 'check=true' >> "$GITHUB_OUTPUT"
           else
             echo 'check=false' >> "$GITHUB_OUTPUT"
             echo 'No documentation inputs changed.' >> "$GITHUB_STEP_SUMMARY"
           fi
-      - uses: actions/setup-node@949feb2413d6458794dcd2491c4babbbce0c15c1 # v7.1.0
+      - uses: actions/setup-node@8fccf151e3ba8038c300f83b40c8fd1e94f9c5ce # v7.2.0
         if: steps.changes.outputs.check == 'true'
         with:
           node-version: 26

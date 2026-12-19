@@ -720,8 +720,25 @@ export interface PlanUsageSnapshot {
   /** Antigravity only: the Google account's quota buckets from the runner's `/usage` probe
    *  (docs/antigravity-runtime-contract.md §16.6), flattened across agy's model groups. */
   buckets?: PlanUsageBucket[];
+  /** Antigravity only: why the account's latest `/usage` read gave no buckets — agy ended it without
+   *  Google's answer (PlanUsageReadError). Never beside `buckets`; absent from older runners. */
+  readError?: PlanUsageReadError;
   /** ISO-8601 when the runner fetched this. */
   fetchedAt?: string;
+}
+
+/**
+ * A quota read that ended without an answer, as the runner reports it for an Antigravity account: the
+ * account stays signed in (Google did not refuse it), and the page says why its quota is missing
+ * instead of "No quota reported".
+ */
+export interface PlanUsageReadError {
+  /** agy's own error, its first line, at most 300 characters. */
+  message: string;
+  /** Whether it reads as the machine not reaching Google (connection cut, refused, timed out, a proxy). */
+  network: boolean;
+  /** ISO-8601 when the read was tried. */
+  at: string;
 }
 
 /**
@@ -1870,6 +1887,10 @@ export interface RunnerHeartbeatResponse {
    *  and cleared as it is handed over, like `clearBrowserProfile`; only a runner that declares BROWSER_OPEN_V1 is
    *  asked. */
   openBrowser?: { sessionId: string; url?: string };
+  /** The account's other runners' sign-ins to finish in this runner's browser (§9 of
+   *  docs/runner-browser-engine-sign-in-design.md): the whole list, an empty one included, on every beat of a managed
+   *  runner that declares LOGIN_CLOUD_BROWSER_V1. Absent: this server says nothing, and nothing changes. */
+  cloudBrowserSignIns?: CloudBrowserSignIn[];
   /** This machine's free-space floor in MB (Runner.minFreeDiskMb), the same number the auto-run
    *  disk gate reads. Sent so the runner can apply it to work only it can see — reclaiming the
    *  session checkouts on its own disk — without keeping a second copy of the setting.
@@ -1991,6 +2012,30 @@ export const BROWSER_OPEN_V1 = 'browser-open/v1';
  *  on it in the runner's browser (docs/runner-browser-engine-sign-in-design.md). A runner without it is refused Use the
  *  runner's browser. runner-go asserts the same string. */
 export const LOGIN_RUNNER_BROWSER_V1 = 'login-runner-browser/v1';
+
+/** Declared by a managed runner that finishes the account's other runners' sign-ins in its browser
+ *  (`cloudBrowserSignIns`, docs/runner-browser-engine-sign-in-design.md §9). A runner without it is not offered to them.
+ *  runner-go asserts the same string. */
+export const LOGIN_CLOUD_BROWSER_V1 = 'login-cloud-browser/v1';
+
+/** RunnerHeartbeatResponse.cloudBrowserSignIns: one of the account's other runners' sign-ins the owner chose to finish
+ *  in the Orbit Cloud browser. `url` while its link waits; `done` once that runner is signed in. */
+export interface CloudBrowserSignIn {
+  runnerId: string;
+  attempt: string;
+  engine: LoginEngine;
+  url?: string;
+  done?: boolean;
+}
+
+/** POST /runner/browser/sign-in-result: what the Orbit Cloud runner did with a CloudBrowserSignIn. `code`, with
+ *  `code-taken`, is what the callback page shows, to be handed to that runner as a pasted code is. */
+export interface CloudBrowserSignInResult {
+  runnerId: string;
+  attempt: string;
+  browser: LoginBrowserOutcome;
+  code?: string;
+}
 
 /** Declared by a runner that keeps a remote SubAgent's conversation when the run ends and continues it on a claim's
  *  `resumeOf` (docs/subagent-design.md §10.2). A resume is refused for a target runner without it, which would start
@@ -2445,7 +2490,7 @@ export const KIMI_LOGIN_REGION_V1 = 'kimi-login-region/v1';
  *  OpenCode, which are installed without one — the relay needs an install command, not a way in.
  *  Cursor CLI's (`cursor`, the same request for Install and Reinstall) goes only to a runner that knows
  *  Cursor CLI: it declares `provider:cursor` or reports the engine. */
-export type InstallEngine = LoginEngine | 'opencode' | 'dsh';
+export type InstallEngine = LoginEngine | 'opencode' | 'dsh' | 'pi';
 
 /**
  * Every engine CLI a runner reports on, which is a wider set than the ones it can sign into:
@@ -2453,7 +2498,7 @@ export type InstallEngine = LoginEngine | 'opencode' | 'dsh';
  * is installed on the machine, updated by the same periodic pass, and its version drifts like any
  * other. Which of these a given page offers to sign in is that page's question.
  */
-export type ReportedEngine = LoginEngine | 'opencode' | 'dsh';
+export type ReportedEngine = LoginEngine | 'opencode' | 'dsh' | 'pi';
 
 /** The credential a runner's built-in Antigravity runs on: its Google sign-in, or the
  *  `GEMINI_API_KEY` in its own environment. A Google sign-in wins when both exist. */
@@ -2715,6 +2760,10 @@ export interface RunnerEngineHealth {
    *  its config file is not listed. Absent otherwise, when the owner has Orbit keys that run on OpenCode,
    *  and from an older runner. */
   openCodeNoKey?: true;
+  /** Pi only: the runner's own Pi configuration (`~/.pi/agent` and Pi's provider variables in the
+   *  runner's environment) holds no credential, so a session on "Pi's own config" cannot run there.
+   *  `auth` stays `unknown`. Absent otherwise, and from an older runner. */
+  piNoKey?: true;
   /** OpenCode only: this account has at least one enabled Orbit API key that runs on OpenCode
    *  (set by the server on runner views when local `auth` is not `yes`; never sent by runners or stored). */
   openCodeOrbitKeys?: true;
@@ -3008,6 +3057,9 @@ export interface RunnerLoginState {
   /** The owner's Use the runner's browser for this attempt: `requested` until the runner answers, then its answer
    *  (LoginResult.browser). Present only while a sign-in is waiting on its link and the owner asked for it. */
   browser?: LoginBrowserState;
+  /** When a `done` sign-in attempt started, ISO 8601, as the server recorded it (`Runner.loginAt`).
+   *  Lets a session card tell a sign-in finished after its failure from an older one left on the runner. */
+  at?: string;
 }
 
 /** Why a sign-in failed, when a client answers it differently from any other failure: `expired` is
@@ -3158,10 +3210,6 @@ export interface CommitCommand {
   leaseOwner: string;
   /** The session's worktree branch, e.g. orbit/<slug>-<hash>. */
   branch: string;
-  /** Throw the checkout's uncommitted work away instead of committing it — the owner's Discard
-   *  on an abandoned checkout. Only sent to a runner that declares `abandoned-checkout-v1`: an
-   *  older one would ignore the field and commit the work instead, which is the opposite. */
-  discard?: boolean;
 }
 
 export interface ArtifactCommand {
@@ -3358,6 +3406,9 @@ export interface SubagentRunView {
   resultSummary: string | null;
   /** The workspace a remote SubAgent ran on, which the block names as `on <workspace>`; null on the parent's machine. */
   workspaceName: string | null;
+  /** The machine a remote run went to, by its display name: sent only when that workspace has several
+   *  machines, where it is what the reader needs to tell the runs apart. Absent from older servers. */
+  machineName?: string;
   /** The target of a published cross-machine checkpoint and the commit returned by a completed writer. */
   targetMachineName?: string;
   syncBaseSha?: string;
@@ -4130,6 +4181,8 @@ export type ApprovalStatus = 'PENDING' | 'ALLOWED' | 'DENIED' | 'ABANDONED';
 /** A tool-permission request awaiting a human allow/deny (from claude's
  *  --permission-prompt-tool, served by the orbit MCP server). */
 export interface ApprovalInfo {
+  /** Live destination for a settled project spin-off card. */
+  createdProject?: { id: string; coordinatorSessionId: string | null };
   answeredBy?: 'COORDINATOR' | null;
   coordinatorFallback?: OwnerConfirmationNotReviewedReason | null;
   id: string;
@@ -4180,6 +4233,8 @@ export interface ApprovalCreateRequest {
    *  accepts the choice, only on a card that carries it, so a runner that would ignore the choice is
    *  never sent one. */
   acceptsStartAfterCreate?: boolean;
+  /** The runner understands pre-card ALREADY_COORDINATING and the spin-off recovery. */
+  acceptsNewCoordinator?: boolean;
 }
 
 /** A human's answers to an AskUserQuestion, keyed by question text → the selected
@@ -5027,25 +5082,6 @@ export interface WorktreesRemovableResponse {
   resumable?: { id: string; branch: string }[];
 }
 
-/** One finished session's checkout that still holds work no branch has, as the runner's scan
- *  found it. The control plane keeps only the ones whose session is finished; the rest of what the
- *  runner reports (a parked session's dirty checkout, say) is dropped. */
-export interface AbandonedCheckoutReport {
-  sessionId: string;
-  /** @orbit/shared ChangedFile[] against the session's fork point. */
-  files: ChangedFile[];
-  /** The same files' unified diffs, when the report had room for them. */
-  patches?: FilePatch[];
-}
-
-/**
- * Runner → control plane: the WHOLE inventory of checkouts that hold uncommitted work. A row the
- * control plane holds that is absent from this list is one the runner no longer finds abandoned.
- */
-export interface AbandonedCheckoutsRequest {
-  checkouts: AbandonedCheckoutReport[];
-}
-
 /**
  * Runner → control plane: the outcome of a {@link MergeCommand}. `merged` advanced main
  * (mergedSha is the new HEAD); `conflict` means the merge was aborted cleanly; `error`
@@ -5112,9 +5148,7 @@ export interface SessionCommitResultRequest {
   /** Absent only for an in-flight command issued by a pre-fence control plane. */
   operationId?: string;
   leaseOwner?: string;
-  /** `discarded` answers a CommitCommand that carried `discard`: the checkout's uncommitted
-   *  work is gone, which leaves it as clean as a commit does. */
-  status: 'committed' | 'nochange' | 'discarded' | 'error' | 'released';
+  status: 'committed' | 'nochange' | 'error' | 'released';
   message?: string;
   /** For `error`: the runner's own plain-language sentence about why the commit failed and what
    *  to do about it, beside git's words in `message`. Absent when it has nothing better to say. */
@@ -5347,6 +5381,21 @@ export interface IntegrationCheckResult extends Omit<IntegrationCheckSpec, 'time
   durationMs: number;
   /** The last 16 KB of combined output — what a person reads to know why it is red. */
   outputTail: string;
+  /** LANDING_STEP_SHELL whose command exited wrong: the same command run again in the baseline view. */
+  baseline?: IntegrationCheckBaselineRun;
+}
+
+/**
+ * A failed landing step's command run again with the base commit's files under the candidate HEAD
+ * (docs/landing-agent-first-design.md §3.1). `error` says why no run could be compared, and then nothing else is set.
+ * A runner from before the baseline view sends none, which the server reads as NOT_COMPARABLE.
+ */
+export interface IntegrationCheckBaselineRun {
+  baseSha: string;
+  exitCode?: number;
+  durationMs?: number;
+  outputTail?: string;
+  error?: string;
 }
 
 /** A required check GitHub ran on a landing's pull request, as a GITHUB_CHECK result records it (§4.5). */
@@ -5448,6 +5497,9 @@ export interface IntegrationJobCommand {
   candidateRef?: string;
   /** PREPARE_CANDIDATE: ordered source commits/refs to merge or rebase onto upstreamRef. */
   candidateSourceCommits?: Array<{ taskId?: string; sha: string; ref?: string }>;
+  /** PREPARE_CANDIDATE: holding refs of this codebase's candidates that settled without landing and that no job
+   *  still uses, for the runner to delete (answered as `retiredCandidateRefsDeleted`). */
+  retiredCandidateRefs?: string[];
   /** LANDING_STEP_SHELL / LAND_CANDIDATE: exact candidate commit SHA and tree SHA to verify or land (J2). */
   candidateCommitSha?: string;
   candidateTreeSha?: string;
@@ -5458,12 +5510,16 @@ export interface IntegrationJobCommand {
     command: string;
     cwd?: string;
     expectedExitCode?: number;
+    /** The step's wall-clock ceiling in seconds; omitted, the runner's 3-hour default. */
+    timeoutSeconds?: number;
     /**
      * Run in a fresh sandbox per claim instead of on the host (§6.4.1). Handed only to a runner that declared
      * LANDING_STEP_SANDBOX_CAPABILITY, so an older one never runs such a step on its host.
      */
     sandbox?: ShellStepSandboxSpec;
   };
+  /** LANDING_STEP_SHELL: the candidate's base commit, whose tree a failed step is run again on (§3.1 baseline view). */
+  baselineSha?: string;
   /** LAND_CANDIDATE: require GitHub PR transport when pinned by a project's hard guardrails. */
   requireGithubPr?: boolean;
 }
@@ -5642,6 +5698,9 @@ export interface IntegrationJobResultRequest {
   diffStat?: string | null;
   /** With PREPARE_CANDIDATE READY: bounded redacted git diff --unified=3 excerpt. */
   diffExcerpt?: string | null;
+  /** With PREPARE_CANDIDATE, whatever its state: the command's `retiredCandidateRefs` gone from the remote after
+   *  the job, deleted now or already absent. */
+  retiredCandidateRefsDeleted?: string[];
   checks?: IntegrationCheckResult[];
   conflicts?: string[];
   errorCode?: string | null;
@@ -5715,7 +5774,10 @@ export interface IntegrationJobResultResponse {
 /** A sandbox's state (docs/sandbox-design.md §6), as `GET /sandboxes` answers it. */
 export type SandboxState =
   | 'RESOLVING' | 'PROVISIONING' | 'UNPACKING' | 'STARTING' | 'SEEDING' | 'RUNNING'
-  | 'STOPPING' | 'STOPPED' | 'WAKING' | 'FAILED' | 'PURGED'
+  | 'STOPPING' | 'STOPPED' | 'WAKING'
+  /** Deliberately stopped before its first run (§6): nothing is kept and it cannot be woken. */
+  | 'CANCELLED'
+  | 'FAILED' | 'PURGED'
   /** Waiting for room on Orbit Cloud (§16): it starts when room frees, and waits until then unless it is stopped (S35). */
   | 'QUEUED';
 
@@ -5745,7 +5807,8 @@ export type SandboxPurgeReason =
  * While it is `QUEUED` (§16.5) it carries `queuePosition` (its place in the order of asking, from 1; a smaller request
  * behind may still start first) and `queuedAt` (when it last joined the queue); both are null in any other state and
  * absent from an apiserver that predates the queue. Since S35 a queued sandbox has no time it stops waiting, so no
- * `queueEndsAt`. `message` is on the receipt of a create or a wake that was queued at the call, and says so.
+ * `queueEndsAt`. `message` is on the receipt of a create or a wake that was queued at the call, or of a stop that
+ * cancelled a sandbox before its first run.
  */
 export interface SandboxView {
   /** Absent on apiservers that only knew Linux sandboxes. */
@@ -5774,6 +5837,12 @@ export interface SandboxView {
   createdAt: string;
   queuePosition?: number | null;
   queuedAt?: string | null;
+  /** When its latest run started (a wake starts a new one); null until it has run. Absent on apiservers from before it. */
+  runStartedAt?: string | null;
+  /** When it last stopped; null while it runs or wakes. Absent on apiservers from before it. */
+  stoppedAt?: string | null;
+  /** When it was asked for: the create call, or the latest wake call. Absent on apiservers from before it. */
+  requestedAt?: string;
   message?: string;
 }
 
@@ -5844,6 +5913,17 @@ export interface SandboxUsageView {
   sandboxes: SandboxCoreHours[];
   /** This month's UTC days with any usage, oldest first: the day's core-hours and how many sandboxes ran in it. */
   days: SandboxDayUsage[];
+}
+
+/**
+ * Admin → Users' Sandbox column (`GET /admin/sandboxes/usage`): each account's core-hours in the current UTC month
+ * (`month`, `YYYY-MM`), the largest first. An account not listed used none this month; its earlier months are
+ * `GET /admin/sandboxes/usage/:userId`, a `SandboxUsageView`.
+ */
+export interface SandboxAccountsUsageView {
+  asOf: string;
+  month: string;
+  accounts: Array<{ userId: string; coreHours: number }>;
 }
 
 /** One UTC day of this month in `SandboxUsageView.days`. */
@@ -5959,10 +6039,19 @@ export type HardGuardrailSpec =
       command: string;
       cwd?: string;
       expectedExitCode?: number;
+      /** The step's wall-clock ceiling in seconds (1..LANDING_STEP_MAX_TIMEOUT_SECONDS); omitted, the 3-hour default. */
+      timeoutSeconds?: number;
     }
   | {
       kind: 'REQUIRE_GITHUB_PR';
     };
+
+/**
+ * A landing `SHELL` step's wall-clock ceiling (agent-first-landing.md §7.3): the runner stops the step at its declared
+ * `timeoutSeconds`, or at this default when it declares none, and reports `STEP_WALL_TIMEOUT`. It is also the most a
+ * step may declare.
+ */
+export const LANDING_STEP_MAX_TIMEOUT_SECONDS = 3 * 60 * 60;
 
 /** Policy proposal carried inside `project_request_start` and `POST /projects/:id/start` (§10.3). */
 export interface ProjectLandingPolicyInput {
@@ -6024,10 +6113,23 @@ export interface ShellStepSandboxSpec {
   image?: string;
   /** CPU cores, 0.5 to 4 in steps of 0.5; memory and disk follow (sandbox-sizes.ts). Omitted: the default size. */
   cpu?: number;
+  /**
+   * How the candidate's tree reaches `/work`, chosen by the Policy Agent. `copy` (the default): its bare tree is
+   * copied in before the command runs (at most 4 GiB, and the image needs git). `mount`: the runner serves its own
+   * checkout of the candidate read-write over a FUSE mount, nothing is copied up front and files are read as the
+   * command opens them.
+   */
+  tree?: ShellStepSandboxTree;
 }
+
+export type ShellStepSandboxTree = 'copy' | 'mount';
+export const SHELL_STEP_SANDBOX_TREES: readonly ShellStepSandboxTree[] = ['copy', 'mount'];
 
 /** A runner that runs a sandboxed `SHELL` step in its sandbox declares this (agent-first-landing.md §6.4.1). */
 export const LANDING_STEP_SANDBOX_CAPABILITY = 'landing-step-sandbox/v1';
+
+/** A runner that also serves a sandboxed `SHELL` step's tree over a mount (`tree: "mount"`) declares this. */
+export const LANDING_STEP_SANDBOX_MOUNT_CAPABILITY = 'landing-step-sandbox-mount/v1';
 
 /** What `POST /runner/integration-jobs/:jobId/sandbox` is sent: the claim it is for, and whether to start over. */
 export interface LandingStepSandboxRequest {
@@ -6053,6 +6155,8 @@ export interface ShellInspectionStep {
   command: string;
   cwd?: string;
   expectedExitCode?: number;
+  /** Wall-clock ceiling in seconds (1..LANDING_STEP_MAX_TIMEOUT_SECONDS); omitted, the 3-hour default. */
+  timeoutSeconds?: number;
   /** Omitted: the step runs on the coordinator's runner host, as before. */
   sandbox?: ShellStepSandboxSpec;
   why: string;
@@ -6121,6 +6225,32 @@ export interface ProjectLandingPlanStepDto {
   quietSeconds?: number | null;
   startedAt: string | null;
   finishedAt: string | null;
+  /**
+   * How a failing SHELL step compared in the baseline view (base content, candidate HEAD), 2307:
+   * `SAME` made it PREEXISTING. Null until a failing run reports a comparison, and from an older server.
+   */
+  baseline?: {
+    outcome: 'RUNNING' | import('./enums').BaselineOutcome;
+    /** The candidate's base commit, shortened to 7 characters. */
+    baseSha7: string;
+    exitCode: number | null;
+    /** The problem lines both runs share. */
+    summary: string | null;
+  } | null;
+  /** The plan revision this step was created under (2307); 1 for every step of an unamended plan. */
+  planRevision?: number;
+  /** On an AMENDED step: the step that replaced it, or null when the amendment dropped it. */
+  amendedByStepId?: string | null;
+}
+
+/** One reviewer amendment of a landing plan (`policy_gate_amend_plan`, 2307). */
+export interface ProjectLandingPlanAmendmentDto {
+  round: number;
+  reason: string;
+  replaced: Array<{ stepId: string; byStepId: string | null; why: string }>;
+  /** The steps this round added beside its replacements; absent when it added none. */
+  added?: string[];
+  at: string;
 }
 
 /** Persisted InspectionPlan row (`project_landing_plan`) with its steps. */
@@ -6135,12 +6265,31 @@ export interface ProjectLandingPlanDto {
   wikiSourcesUsed: Array<{ wikiId: string; title: string; verified: boolean }>;
   explicitlySkipped: Array<{ checkName: string; reason: string }>;
   requiresOwnerNote: string | null;
+  /** Raised by one with each reviewer amendment (2307); 1 for an unamended plan. */
+  revision?: number;
+  amendments?: ProjectLandingPlanAmendmentDto[];
   createdAt: string;
   steps: ProjectLandingPlanStepDto[];
 }
 
+/** Whether a landing candidate's checks are done: `COMPLETE` when every current step passed, was reused, already fails on main, or asks the owner. */
+export type LandingCandidateVerification = 'IN_PROGRESS' | 'COMPLETE' | 'INCOMPLETE';
+
+/**
+ * What the owner may do with an `AWAITING_OWNER` landing candidate. The server computes it with the
+ * same check that guards its approve door, so a client draws exactly the buttons it allows.
+ */
+export interface LandingCandidateOwnerActions {
+  merge: boolean;
+  decline: boolean;
+  /** "It's safe · let agents continue": a flagged prompt injection whose checks did not all finish. */
+  clearInjection: boolean;
+}
+
 /** Persisted landing candidate row (`project_landing_candidate`, §10.1). */
 export interface ProjectLandingCandidateDto {
+  currentJobId?: string | null;
+  currentJobState?: string | null;
   id: string;
   projectId: string;
   codebaseId: string;
@@ -6185,9 +6334,9 @@ export interface ProjectLandingCandidateDto {
    */
   declineReasonKind?: LandingDeclineReasonKind | null;
   /**
-   * On a DECLINED candidate: the newest candidate submitted after it for the same project and target
-   * (`upstreamRef`) whose `sourceTaskIds` overlap its own, i.e. the coordinator's resubmission of
-   * that work. Derived at read time. Null when there is none, and in every state but DECLINED.
+   * On a DECLINED or SUPERSEDED candidate: the newest candidate submitted after it for the same project
+   * and target (`upstreamRef`) whose `sourceTaskIds` overlap its own, i.e. the resubmission of that
+   * work. Derived at read time. Null when there is none, and in every other state.
    */
   replacedByCandidateId?: string | null;
   pullRequestId: string | null;
@@ -6200,6 +6349,24 @@ export interface ProjectLandingCandidateDto {
   createdAt: string;
   settledAt: string | null;
   plan?: ProjectLandingPlanDto | null;
+  /**
+   * Whether the plan's current checks are done (AMENDED steps are not counted). `IN_PROGRESS` while a
+   * check is pending or running, and before the candidate has a plan; `INCOMPLETE` when one failed or
+   * never ran. Missing from an older server.
+   */
+  verification?: LandingCandidateVerification;
+  /**
+   * The owner's actions on an `AWAITING_OWNER` candidate, null in every other state. A client draws
+   * Merge only when `merge` is true. Missing from an older server, where it reads as
+   * `{ merge: true, decline: true, clearInjection: false }`.
+   */
+  ownerActions?: LandingCandidateOwnerActions | null;
+  /** What changes for the owner once this lands, written by the reviewer for them (2307); null when none. */
+  ownerBrief?: string | null;
+  /** Reviewer plan amendments used on this candidate (2307). */
+  planAmendCount?: number;
+  /** True while an owner approval waits for the serial line to free (2307). */
+  approvalQueued?: boolean;
 }
 
 /** Body of `POST /projects/:id/landings/:candidateId/approve` (owner-interactive CAS, §9.3, §10.3). */

@@ -106,6 +106,15 @@ func (f *gcFixture) ignoredArtifact(t *testing.T, path string) string {
 	return artifact
 }
 
+// poolSupervising is a pool with a supervisor for each of these sessions.
+func poolSupervising(ids ...string) *sessionPool {
+	pool := newSessionPool(1)
+	for _, id := range ids {
+		pool.register(&ClaimedSession{SessionID: id}, func() {}, false)
+	}
+	return pool
+}
+
 func requireCheckoutOnDisk(t *testing.T, path, why string) {
 	t.Helper()
 	if info, err := os.Stat(path); err != nil || !info.IsDir() {
@@ -128,7 +137,7 @@ func TestSweepKeepsAnEligibleCheckoutWhileTheDiskIsRoomy(t *testing.T) {
 	path := f.checkout(t, "sess-completed")
 	artifact := f.ignoredArtifact(t, path)
 
-	gcWorktrees(f.transport, map[string]bool{}, roomyDisk())
+	gcWorktrees(f.transport, poolSupervising(), roomyDisk())
 
 	if f.queries.Load() != 1 {
 		t.Fatalf("the sweep asked the control plane %d times, want 1 — eligibility must stay a server judgement", f.queries.Load())
@@ -143,7 +152,7 @@ func TestSweepReclaimsAnEligibleCheckoutUnderPressureAndLeavesItsBranchRebuildab
 	f := newGCFixture(t)
 	path := f.checkout(t, "sess-completed")
 
-	gcWorktrees(f.transport, map[string]bool{}, diskUnderTheFloor())
+	gcWorktrees(f.transport, poolSupervising(), diskUnderTheFloor())
 
 	requireCheckoutReclaimed(t, path, "under the free-space floor")
 	// The branch survives, still carrying the work the finalize commit put there...
@@ -174,7 +183,7 @@ func TestSweepNeverReclaimsAResumableCheckoutHoweverTightTheDisk(t *testing.T) {
 			// A terminal neighbour, so the sweep is proved to have run rather than found nothing.
 			doomed := f.checkout(t, "sess-completed")
 
-			gcWorktrees(f.transport, map[string]bool{}, diskUnderTheFloor())
+			gcWorktrees(f.transport, poolSupervising(), diskUnderTheFloor())
 
 			requireCheckoutReclaimed(t, doomed, "under the floor a terminal checkout goes")
 			requireCheckoutOnDisk(t, path, "a "+ending+" session stays resumable under any disk pressure")
@@ -189,7 +198,7 @@ func TestSweepRemovesNothingWhenItCannotConfirmRemovable(t *testing.T) {
 	f.unavailable = true
 	path := f.checkout(t, "sess-completed")
 
-	gcWorktrees(f.transport, map[string]bool{}, diskUnderTheFloor())
+	gcWorktrees(f.transport, poolSupervising(), diskUnderTheFloor())
 
 	if f.queries.Load() == 0 {
 		t.Fatal("the sweep never asked, so its silence proves nothing")
@@ -208,7 +217,7 @@ func TestSweepRemovesNothingWhenFreeSpaceCannotBeMeasured(t *testing.T) {
 	if unmeasurable.belowFloor() {
 		t.Fatal("an unknown reading must not read as a full disk")
 	}
-	gcWorktrees(f.transport, map[string]bool{}, unmeasurable)
+	gcWorktrees(f.transport, poolSupervising(), unmeasurable)
 
 	requireCheckoutOnDisk(t, path, "free space could not be measured")
 }
@@ -255,7 +264,7 @@ func TestSweepReclaimsTheSurplusPastTheRetentionCapEvenOnARoomyDisk(t *testing.T
 		paths = append(paths, path)
 	}
 
-	gcWorktrees(f.transport, map[string]bool{}, roomyDisk())
+	gcWorktrees(f.transport, poolSupervising(), roomyDisk())
 
 	for i, path := range paths {
 		if i < surplus {
@@ -279,7 +288,7 @@ func TestSweepNeverTouchesTheRebaseScratchWorktree(t *testing.T) {
 	mustGit(t, f.repo, "worktree", "add", "-q", "-b", "orbit/"+rebaseScratchPrefix+"sess-merging", scratch)
 	doomed := f.checkout(t, "sess-completed")
 
-	gcWorktrees(f.transport, map[string]bool{}, diskUnderTheFloor())
+	gcWorktrees(f.transport, poolSupervising(), diskUnderTheFloor())
 
 	requireCheckoutOnDisk(t, scratch, "a rebase in flight is not a leftover session checkout")
 	requireCheckoutReclaimed(t, doomed, "its terminal neighbour still goes, so the sweep did run")
@@ -290,7 +299,7 @@ func TestSweepNeverReclaimsMergeRecoveryCheckout(t *testing.T) {
 	repair := filepath.Join(worktreesDir(), mergeRecoveryWorktreePrefix+"reviewed")
 	mustGit(t, f.repo, "worktree", "add", "-q", "-b", "orbit/recovery/reviewed", repair)
 	doomed := f.checkout(t, "sess-completed")
-	gcWorktrees(f.transport, map[string]bool{}, diskUnderTheFloor())
+	gcWorktrees(f.transport, poolSupervising(), diskUnderTheFloor())
 	requireCheckoutOnDisk(t, repair, "a retained reviewed candidate must survive session GC")
 	requireCheckoutReclaimed(t, doomed, "ordinary terminal checkouts remain reclaimable")
 }
@@ -307,7 +316,7 @@ func TestSweepNeverTouchesTheIntegrationScratchWorktree(t *testing.T) {
 	mustGit(t, f.repo, "worktree", "add", "-q", "-b", "orbit/"+integrateScratchPrefix+"job-landing", scratch)
 	doomed := f.checkout(t, "sess-completed")
 
-	gcWorktrees(f.transport, map[string]bool{}, diskUnderTheFloor())
+	gcWorktrees(f.transport, poolSupervising(), diskUnderTheFloor())
 
 	requireCheckoutOnDisk(t, scratch, "a landing's scratch worktree is not a leftover session checkout")
 	requireCheckoutReclaimed(t, doomed, "its terminal neighbour still goes, so the sweep did run")
@@ -338,7 +347,7 @@ func TestTheSweepNeverTouchesTheScratchOfARunningLanding(t *testing.T) {
 	scratch := filepath.Join(worktreesDir(), integrateScratchPrefix+job.JobID)
 	waitForPath(t, scratch)
 
-	gcWorktrees(f.transport, map[string]bool{}, diskUnderTheFloor())
+	gcWorktrees(f.transport, poolSupervising(), diskUnderTheFloor())
 	if _, err := os.Stat(scratch); err != nil {
 		t.Fatalf("the session sweep removed the scratch of a landing that is running: %v", err)
 	}
@@ -364,7 +373,7 @@ func TestSweepNeverTouchesALiveSessionsCheckout(t *testing.T) {
 	live := f.checkout(t, "sess-live")
 	doomed := f.checkout(t, "sess-completed")
 
-	gcWorktrees(f.transport, map[string]bool{"sess-live": true}, diskUnderTheFloor())
+	gcWorktrees(f.transport, poolSupervising("sess-live"), diskUnderTheFloor())
 
 	requireCheckoutOnDisk(t, live, "a live session's checkout is not a GC candidate")
 	requireCheckoutReclaimed(t, doomed, "its terminal neighbour still goes, so the sweep did run")
@@ -385,7 +394,7 @@ func TestACheckoutStrandedByLeaseLossIsReclaimedByALaterSweep(t *testing.T) {
 	if !sweeper.due(now) {
 		t.Fatal("the first sweep of a running runner should be due immediately")
 	}
-	gcWorktrees(f.transport, map[string]bool{}, roomyDisk())
+	gcWorktrees(f.transport, poolSupervising(), roomyDisk())
 	requireCheckoutOnDisk(t, stranded, "a roomy disk keeps it, exactly like any other eligible checkout")
 
 	// One interval later the runner is still running — and now short of disk.
@@ -393,7 +402,7 @@ func TestACheckoutStrandedByLeaseLossIsReclaimedByALaterSweep(t *testing.T) {
 	if !sweeper.due(later) {
 		t.Fatal("the sweep must come round again while the runner runs; that recurrence IS the fix")
 	}
-	gcWorktrees(f.transport, map[string]bool{}, diskUnderTheFloor())
+	gcWorktrees(f.transport, poolSupervising(), diskUnderTheFloor())
 
 	requireCheckoutReclaimed(t, stranded, "the later sweep reclaims what finalization could not")
 	if f.queries.Load() != 2 {
@@ -467,7 +476,7 @@ func TestTerminalFinalizeCommitsToTheBranchAndLeavesTheCheckoutStanding(t *testi
 // breaks silently. Nothing fails, nothing logs — a checkout is simply deleted at the wrong moment,
 // or never deleted at all, and only a disk filling up months later says so.
 func TestGcWorktreesIsTheOnlyDeleterAndTheRunLoopKeepsCallingIt(t *testing.T) {
-	session, err := os.ReadFile("session.go")
+	session, err := readGoSource("session.go")
 	if err != nil {
 		t.Fatalf("read session.go: %v", err)
 	}
@@ -480,7 +489,7 @@ func TestGcWorktreesIsTheOnlyDeleterAndTheRunLoopKeepsCallingIt(t *testing.T) {
 			"lease-loss branch in particular must not carry a second copy of the reclamation")
 	}
 
-	loop, err := os.ReadFile("runloop.go")
+	loop, err := readGoSource("runloop.go")
 	if err != nil {
 		t.Fatalf("read runloop.go: %v", err)
 	}
@@ -489,8 +498,8 @@ func TestGcWorktreesIsTheOnlyDeleterAndTheRunLoopKeepsCallingIt(t *testing.T) {
 	if start < 0 {
 		t.Fatal("the claim loop is gone; re-point this test at whatever replaced it")
 	}
-	if !strings.Contains(body[start:], "if worktreeGC.due(time.Now()) {") {
-		t.Error("the claim loop no longer sweeps: a checkout left behind mid-run would leak until " +
+	if !strings.Contains(body[start:], "if worktreeGC.due(time.Now()) {\n\t\t\tworktreeGC.start(sweepWorktrees)\n\t\t}\n") {
+		t.Error("the claim loop no longer starts the sweep beside itself: a checkout left behind mid-run would leak until " +
 			"the process restarts, which is the leak this change exists to close")
 	}
 	// The gate that protects the first sweep. Without a reclaim list every session this runner is
@@ -538,7 +547,7 @@ func TestGCSubagentRunsRemovesOnlyEndedSessionsRecords(t *testing.T) {
 	exists := func(p string) bool { _, err := os.Stat(p); return err == nil }
 
 	f.unavailable = true
-	gcSubagentRuns(f.transport, map[string]bool{live: true})
+	gcSubagentRuns(f.transport, poolSupervising(live))
 	if !exists(subagentDir(ended, "run1")) {
 		t.Fatal("a failed query removed SubAgent records")
 	}
@@ -548,7 +557,7 @@ func TestGCSubagentRunsRemovesOnlyEndedSessionsRecords(t *testing.T) {
 
 	f.unavailable = false
 	before := f.queries.Load()
-	gcSubagentRuns(f.transport, map[string]bool{live: true})
+	gcSubagentRuns(f.transport, poolSupervising(live))
 	if exists(filepath.Join(runDir(ended), "subagents")) {
 		t.Fatal("an ended session kept its SubAgent records")
 	}
@@ -572,7 +581,7 @@ func TestGCSubagentRunsRemovesOnlyEndedSessionsRecords(t *testing.T) {
 		t.Fatalf("queries = %d, want 1", got)
 	}
 	// Nothing left to ask about but the open one, which is asked about again.
-	gcSubagentRuns(f.transport, map[string]bool{live: true})
+	gcSubagentRuns(f.transport, poolSupervising(live))
 	if !exists(subagentDir(open, "run1")) {
 		t.Fatal("a second sweep removed an open session's records")
 	}

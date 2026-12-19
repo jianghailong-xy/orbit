@@ -184,8 +184,48 @@ func TestAntigravityGoogleProbeNetworkFailureIsUnknown(t *testing.T) {
 			}, lines...)
 			ctx, cancel := context.WithTimeout(context.Background(), 5*time.Second)
 			defer cancel()
-			if result := probeAntigravityGoogle(ctx, bin, nil); result.auth != authUnknown || result.usage != nil {
-				t.Fatalf("network failure probe = %+v, want unknown without quota", result)
+			if result := probeAntigravityGoogle(ctx, bin, nil); result.auth != authUnknown || !unreadQuota(result.usage, true) {
+				t.Fatalf("network failure probe = %+v, want unknown with a network read error and no quota", result)
+			}
+		})
+	}
+}
+
+// Every way agy 1.5.31 was recorded ending its sign-in check: stdout, stderr and exit code are the same
+// in each, and only a refusal, or no token at all, is signed out.
+func TestAntigravityGoogleProbeReadsHowTheCheckEnded(t *testing.T) {
+	t.Setenv("ORBIT_HOME", t.TempDir())
+	body, err := os.ReadFile(filepath.Join("testdata", "antigravity", "google-probe-check-ends.json"))
+	if err != nil {
+		t.Fatal(err)
+	}
+	var measured googleSessionFailures
+	if err := json.Unmarshal(body, &measured); err != nil {
+		t.Fatal(err)
+	}
+	for name, want := range map[string]authState{
+		"refused":                             authNo,
+		"no_token":                            authNo,
+		"network_proxy_refused":               authUnknown,
+		"network_proxy_refused_port_with_407": authUnknown,
+		"network_proxy_answers_407":           authUnknown,
+		"network_proxy_answers_502":           authUnknown,
+		"network_no_answer":                   authUnknown,
+	} {
+		t.Run(name, func(t *testing.T) {
+			lines := measured.Cases[name].LogLines
+			if len(lines) == 0 {
+				t.Fatalf("no log lines recorded for %s", name)
+			}
+			bin := replayGoogleProbe(t, googleProbeRecording{
+				Stdout: measured.Stdout, Stderr: measured.Stderr, ExitCode: measured.ExitCode,
+			}, lines...)
+			ctx, cancel := context.WithTimeout(context.Background(), 5*time.Second)
+			defer cancel()
+			result := probeAntigravityGoogle(ctx, bin, nil)
+			// Signed out carries nothing; a check that ended without Google's answer carries why, and no quota.
+			if result.auth != want || (want == authNo && result.usage != nil) || (want == authUnknown && !unreadQuota(result.usage, true)) {
+				t.Fatalf("probe = %+v, want %s without quota", result, authWord(want))
 			}
 		})
 	}
@@ -193,12 +233,32 @@ func TestAntigravityGoogleProbeNetworkFailureIsUnknown(t *testing.T) {
 
 func TestAntigravityGoogleContractProbeNetworkFailureIsUnknown(t *testing.T) {
 	path := requireRealAgy(t)
+	t.Run("any port", func(t *testing.T) {
+		listener, err := net.Listen("tcp", "127.0.0.1:0")
+		if err != nil {
+			t.Fatal(err)
+		}
+		realAgyProbeBehindClosedPort(t, path, listener)
+	})
+	// agy calls the sign-in invalid, not the network down, when the port's digits contain 407. About one
+	// ephemeral port in 180 does, so the case above meets it only now and then.
+	t.Run("port containing 407", func(t *testing.T) {
+		for port := 40700; port < 40800; port++ {
+			if listener, err := net.Listen("tcp", "127.0.0.1:"+strconv.Itoa(port)); err == nil {
+				realAgyProbeBehindClosedPort(t, path, listener)
+				return
+			}
+		}
+		t.Fatal("no free port from 40700 to 40799")
+	})
+}
+
+// realAgyProbeBehindClosedPort probes a saved sign-in with the real agy behind a proxy that refuses every
+// connection: the port the listener held, closed again.
+func realAgyProbeBehindClosedPort(t *testing.T, path string, listener net.Listener) {
+	t.Helper()
 	t.Setenv("ORBIT_HOME", t.TempDir())
 	saveGoogleSignIn(t)
-	listener, err := net.Listen("tcp", "127.0.0.1:0")
-	if err != nil {
-		t.Fatal(err)
-	}
 	proxy := "http://" + listener.Addr().String()
 	if err := listener.Close(); err != nil {
 		t.Fatal(err)
@@ -213,8 +273,8 @@ func TestAntigravityGoogleContractProbeNetworkFailureIsUnknown(t *testing.T) {
 	if ctx.Err() != nil {
 		t.Fatal("real agy proxy refused probe did not finish:", ctx.Err())
 	}
-	if result.auth != authUnknown || result.usage != nil {
-		t.Fatalf("real agy proxy refused probe = %+v, want unknown without quota", result)
+	if result.auth != authUnknown || !unreadQuota(result.usage, true) {
+		t.Fatalf("real agy proxy refused probe = %+v, want unknown with a network read error and no quota", result)
 	}
 }
 
@@ -259,7 +319,18 @@ func TestAntigravityGoogleProbeTimeout(t *testing.T) {
 	bin := writeFakeBin(t, t.TempDir(), "agy", "sleep 30")
 	ctx, cancel := context.WithTimeout(context.Background(), 100*time.Millisecond)
 	defer cancel()
-	if result := probeAntigravityGoogle(ctx, bin, nil); result.auth != authUnknown || result.usage != nil {
-		t.Fatalf("timeout must stay unknown: %+v", result)
+	result := probeAntigravityGoogle(ctx, bin, nil)
+	if result.auth != authUnknown || !unreadQuota(result.usage, true) || result.usage.ReadError.Message != "agy did not answer /usage in time" {
+		t.Fatalf("timeout must stay unknown, saying agy did not answer: %+v", result)
 	}
+}
+
+// unreadQuota is whether usage is the report of a /usage read that ended without an answer: no
+// buckets, and agy's reason with its network reading and the time it was tried.
+func unreadQuota(usage *PlanUsage, network bool) bool {
+	if usage == nil || len(usage.Buckets) != 0 || usage.ReadError == nil {
+		return false
+	}
+	_, err := time.Parse(time.RFC3339, usage.ReadError.At)
+	return usage.ReadError.Message != "" && usage.ReadError.Network == network && err == nil
 }

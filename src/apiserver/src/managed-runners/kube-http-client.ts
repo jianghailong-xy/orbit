@@ -125,18 +125,37 @@ function query(params: Record<string, string | undefined>): string {
   return text ? `?${text}` : '';
 }
 
-/** The API's answer, refused: its Status object's reason and message when it sent one. */
+/** The most of an answer's body an error carries. */
+const ANSWER_EXCERPT_MAX = 300;
+
+/**
+ * How many times a DELETE with a UID precondition is sent again after a 409 while the object still has that UID. kine,
+ * k3s's datastore for a single server, can answer such a DELETE that raced an update of the object with "Precondition
+ * failed: UID in precondition: <uid>, UID in object meta: " (no UID at all), the object deleted all the same: 5 of 200
+ * races on k3s v1.37.2, none of 200 on its embedded etcd. Sent again, the same precondition can still delete only that
+ * one object; a successor under the name keeps its 409.
+ */
+const UID_CONFLICT_RECHECKS = 2;
+
+/**
+ * The API's answer, refused: its Status object's reason and message when it sent one. Any other body — such as the
+ * HTTP server's own plain-text "400 Bad Request" to a request it could not parse — goes into the message as it came,
+ * on one line and cut short.
+ */
 function apiError(response: KubeTransportResponse, what: string): KubeApiError {
   let reason = '';
-  let message = `${what}: HTTP ${response.status}`;
+  let statusMessage = '';
   try {
     const status = JSON.parse(response.body) as { reason?: string; message?: string };
     reason = status.reason ?? '';
-    if (status.message) message = `${what}: ${status.message}`;
+    statusMessage = status.message ?? '';
   } catch {
-    // Not a Status object; the HTTP code says enough.
+    // Not a Status object.
   }
-  return new KubeApiError(response.status, reason, message);
+  if (statusMessage) return new KubeApiError(response.status, reason, `${what}: ${statusMessage}`);
+  const body = response.body.replace(/\s+/g, ' ').trim();
+  const excerpt = body.length > ANSWER_EXCERPT_MAX ? `${body.slice(0, ANSWER_EXCERPT_MAX)}…` : body;
+  return new KubeApiError(response.status, reason, `${what}: HTTP ${response.status}${excerpt ? `: ${excerpt}` : ''}`);
 }
 
 export class KubeHttpClient implements ManagedKubeClient {
@@ -182,6 +201,26 @@ export class KubeHttpClient implements ManagedKubeClient {
     return this.parse<PersistentVolume>(response, `GET persistentvolume ${name}`);
   }
 
+  /** A JSON Patch of one PV: all its operations, or none when a `test` fails. */
+  async patchPersistentVolume(name: string, operations: JsonPatchOperation[]): Promise<PersistentVolume> {
+    const response = await this.send('PATCH', `/api/v1/persistentvolumes/${objectName(name)}`, JSON.stringify(operations), 'application/json-patch+json');
+    return this.parse<PersistentVolume>(response, `PATCH persistentvolume ${name}`);
+  }
+
+  /** A JSON Patch of one PVC of the namespace: all its operations, or none when a `test` fails. */
+  async patchPersistentVolumeClaim(name: string, operations: JsonPatchOperation[]): Promise<PersistentVolumeClaim> {
+    const response = await this.send('PATCH', `/api/v1/namespaces/${this.namespace}/persistentvolumeclaims/${objectName(name)}`, JSON.stringify(operations), 'application/json-patch+json');
+    return this.parse<PersistentVolumeClaim>(response, `PATCH persistentvolumeclaims ${name}`);
+  }
+
+  /** A claim's requested storage raised to `storage`, only if it is still the claim of `uid`. */
+  growPersistentVolumeClaim(name: string, uid: string, storage: string): Promise<PersistentVolumeClaim> {
+    return this.patchPersistentVolumeClaim(name, [
+      { op: 'test', path: '/metadata/uid', value: uid },
+      { op: 'replace', path: '/spec/resources/requests/storage', value: storage },
+    ]);
+  }
+
   /** Whether a cluster-scoped object exists at `path` (a 404 is no; any other refusal is thrown). */
   async clusterObjectExists(path: string, what: string): Promise<boolean> {
     const response = await this.send('GET', path);
@@ -225,15 +264,26 @@ export class KubeHttpClient implements ManagedKubeClient {
         return this.parse<T>(response, `POST ${plural} ${object.metadata.name}`);
       },
       delete: async (name, options) => {
-        const body = {
+        const path = `${base}/${objectName(name)}`;
+        // The API server takes a DELETE's options from its body alone when it has one, the query's dryRun included:
+        // the dry run is said in both.
+        const body = JSON.stringify({
           apiVersion: 'v1',
           kind: 'DeleteOptions',
           ...(options?.uid ? { preconditions: { uid: options.uid } } : {}),
           ...(options?.gracePeriodSeconds !== undefined ? { gracePeriodSeconds: options.gracePeriodSeconds } : {}),
-        };
-        const response = await this.send('DELETE', `${base}/${objectName(name)}`, JSON.stringify(body));
-        if (response.status === 404) return;
-        if (response.status < 200 || response.status >= 300) throw apiError(response, `DELETE ${plural} ${name}`);
+          ...(options?.dryRun ? { dryRun: ['All'] } : {}),
+        });
+        for (let rechecks = 0; ; rechecks += 1) {
+          const response = await this.send('DELETE', `${path}${query({ dryRun: options?.dryRun ? 'All' : undefined })}`, body);
+          if (response.status === 404 || (response.status >= 200 && response.status < 300)) return;
+          const refused = apiError(response, `DELETE ${plural} ${name}`);
+          if (response.status !== 409 || !options?.uid || rechecks === UID_CONFLICT_RECHECKS) throw refused;
+          // The UID precondition did not hold, the answer says; the object itself tells whether it is gone or a successor.
+          const current = await this.send('GET', path);
+          if (current.status === 404) return;
+          if (this.parse<T>(current, `GET ${plural} ${name}`).metadata.uid !== options.uid) throw refused;
+        }
       },
       list: async (options) => {
         const response = await this.send('GET', `${base}${query({ labelSelector: options?.labelSelector })}`);
@@ -299,66 +349,123 @@ export class KubeHttpClient implements ManagedKubeClient {
 }
 
 /**
+ * One request over `agent` (false: a connection of its own). A body goes with its length, whatever the method:
+ * node:https frames a POST's or a PATCH's body by itself (chunked) but sends a DELETE's with neither a length nor chunks,
+ * so the API server reads that DELETE as one without a body. Its DeleteOptions — the UID precondition, the grace — were
+ * then never applied, and on a kept connection the body stayed there as the start of the next request, which the server
+ * refused whole: HTTP 400, "400 Bad Request" (production, 2026-12-14).
+ */
+function sendOnce(request: KubeTransportRequest, agent: https.Agent | false): Promise<KubeTransportResponse> {
+  return new Promise((resolve, reject) => {
+    let reached = false;
+    const lost = (what: string) => (reached ? new KubeAmbiguousError(what) : new KubeUnreachableError(what));
+    const headers = request.body === undefined ? request.headers : { ...request.headers, 'content-length': String(Buffer.byteLength(request.body)) };
+    const req = https.request(
+      request.url,
+      { method: request.method, headers, ...request.tls, agent },
+      (res) => {
+        const parts: Buffer[] = [];
+        res.on('data', (chunk: Buffer) => parts.push(chunk));
+        res.on('end', () => {
+          clearTimeout(timer);
+          resolve({ status: res.statusCode ?? 0, body: Buffer.concat(parts).toString('utf8') });
+        });
+        res.on('error', (error) => req.destroy(error));
+      },
+    );
+    // A kept connection's TLS session is already up: the request is sent on it at once.
+    req.on('socket', (socket) => {
+      if (req.reusedSocket) reached = true;
+      else socket.once('secureConnect', () => (reached = true));
+    });
+    const timer = setTimeout(() => req.destroy(lost(`${request.method} ${request.url.pathname} timed out`)), request.timeoutMs);
+    req.on('error', (error) => {
+      clearTimeout(timer);
+      if (agent && req.reusedSocket && request.method === 'GET' && !(error instanceof KubeAmbiguousError)) {
+        reject(new KeptConnectionLost(error.message));
+        return;
+      }
+      reject(error instanceof KubeAmbiguousError ? error : lost(`${request.method} ${request.url.pathname} failed: ${error.message}`));
+    });
+    if (request.body !== undefined) req.write(request.body);
+    req.end();
+  });
+}
+
+/**
+ * How long a connection to the API server is kept open with no request on it: short, so a kept connection is seldom one
+ * the server closed while it sat idle (one that is, is handled by `httpsTransport`), and long enough to span a pass.
+ */
+export const KUBE_KEPT_CONNECTION_IDLE_MS = 30_000;
+
+/**
+ * The connections requests go over, kept open between requests to the same API server with the same TLS material (the
+ * agent keys its pool by them), as client-go keeps its own: a request on a kept connection costs one round trip, not
+ * a TCP connect and a TLS handshake first. From the production apiserver host to orbit-ws03's API server, on
+ * 2026-12-14, a GET took 24 ms (median; 85 ms p99) on a new connection and 8 ms (23 ms) on a kept one. Requests carry
+ * their CA, certificate and key (`KubeTls`) and nothing else: node:https keeps no connection a request brought its own
+ * `checkServerIdentity` to.
+ */
+const keptConnections = new https.Agent({ keepAlive: true, timeout: KUBE_KEPT_CONNECTION_IDLE_MS });
+
+/** A GET whose kept connection failed: sent again, on a new connection. */
+class KeptConnectionLost extends Error {}
+
+/**
  * node:https, with the deadline as a timer of its own: the socket timeout alone is an idle timeout.
  * A request goes out only once the TLS session is up, so whatever ends it before then — refused,
- * reset, timed out, a name that does not resolve — never reached the API server.
+ * reset, timed out, a name that does not resolve — never reached the API server. A request on a kept connection
+ * (one an earlier request opened) may have reached it, whatever ends it. A GET that fails there is sent once more on
+ * a new connection — the server may have closed the kept one while it sat idle; any other request is ambiguous, and
+ * the manager reads it back before it tries again. A watch has a connection of its own.
  */
-export const httpsTransport: KubeTransport = {
-  request(request) {
-    return new Promise((resolve, reject) => {
-      let reached = false;
-      const lost = (what: string) => (reached ? new KubeAmbiguousError(what) : new KubeUnreachableError(what));
-      const req = https.request(
-        request.url,
-        { method: request.method, headers: request.headers, ...request.tls, agent: false },
-        (res) => {
-          const parts: Buffer[] = [];
-          res.on('data', (chunk: Buffer) => parts.push(chunk));
-          res.on('end', () => {
-            clearTimeout(timer);
-            resolve({ status: res.statusCode ?? 0, body: Buffer.concat(parts).toString('utf8') });
-          });
-          res.on('error', (error) => req.destroy(error));
-        },
-      );
-      req.on('socket', (socket) => socket.once('secureConnect', () => (reached = true)));
-      const timer = setTimeout(() => req.destroy(lost(`${request.method} ${request.url.pathname} timed out`)), request.timeoutMs);
-      req.on('error', (error) => {
-        clearTimeout(timer);
-        reject(error instanceof KubeAmbiguousError ? error : lost(`${request.method} ${request.url.pathname} failed: ${error.message}`));
-      });
-      if (request.body !== undefined) req.write(request.body);
-      req.end();
+export const httpsTransport: KubeTransport = kubeHttpsTransport(keptConnections);
+
+/** `httpsTransport` over the connections of `agent`: the specs' own keep-alive agent, for servers of their own. */
+export function kubeHttpsTransport(agent: https.Agent): KubeTransport {
+  return {
+    request: (request) =>
+      sendOnce(request, agent).catch((error: unknown) => {
+        if (!(error instanceof KeptConnectionLost)) throw error;
+        // Once more through the agent, which opens a new connection and keeps it; should that find another kept one
+        // lost too, on a connection of its own.
+        return sendOnce(request, agent).catch((again: unknown) => {
+          if (again instanceof KeptConnectionLost) return sendOnce(request, false);
+          throw again;
+        });
+      }),
+    stream: watchStream,
+  };
+}
+
+/** A watch: a long GET on a connection of its own, its 2xx body handed over chunk by chunk. */
+function watchStream(request: KubeTransportRequest, onChunk: (chunk: string) => void): ReturnType<KubeTransport['stream']> {
+  let req: ReturnType<typeof https.request> | undefined;
+  const done = new Promise<KubeTransportResponse>((resolve, reject) => {
+    req = https.request(request.url, { method: request.method, headers: request.headers, ...request.tls, agent: false }, (res) => {
+      const status = res.statusCode ?? 0;
+      const parts: Buffer[] = [];
+      res.setEncoding('utf8');
+      res.on('data', (chunk: string) => (status >= 200 && status < 300 ? onChunk(chunk) : parts.push(Buffer.from(chunk))));
+      res.on('end', () => resolve({ status, body: Buffer.concat(parts).toString('utf8') }));
+      res.on('close', () => resolve({ status, body: '' }));
     });
-  },
-  stream(request, onChunk) {
-    let req: ReturnType<typeof https.request> | undefined;
-    const done = new Promise<KubeTransportResponse>((resolve, reject) => {
-      req = https.request(request.url, { method: request.method, headers: request.headers, ...request.tls, agent: false }, (res) => {
-        const status = res.statusCode ?? 0;
-        const parts: Buffer[] = [];
-        res.setEncoding('utf8');
-        res.on('data', (chunk: string) => (status >= 200 && status < 300 ? onChunk(chunk) : parts.push(Buffer.from(chunk))));
-        res.on('end', () => resolve({ status, body: Buffer.concat(parts).toString('utf8') }));
-        res.on('close', () => resolve({ status, body: '' }));
-      });
-      req.on('error', (error) => {
-        // Stopping a watch is how it normally ends; anything else broke it.
-        if (aborted) resolve({ status: 200, body: '' });
-        else reject(new KubeAmbiguousError(`watch failed: ${error.message}`));
-      });
-      req.end();
+    req.on('error', (error) => {
+      // Stopping a watch is how it normally ends; anything else broke it.
+      if (aborted) resolve({ status: 200, body: '' });
+      else reject(new KubeAmbiguousError(`watch failed: ${error.message}`));
     });
-    let aborted = false;
-    return {
-      abort: () => {
-        aborted = true;
-        req?.destroy();
-      },
-      done,
-    };
-  },
-};
+    req.end();
+  });
+  let aborted = false;
+  return {
+    abort: () => {
+      aborted = true;
+      req?.destroy();
+    },
+    done,
+  };
+}
 
 /** The entry of a kubeconfig list called `name`, exactly; never a default, never the current one. */
 function named(list: unknown, key: 'cluster' | 'user' | 'context', name: string): Record<string, unknown> {
@@ -472,6 +579,7 @@ export function sandboxKubeClient(options: Omit<KubeHttpClientOptions, 'filesNam
   return {
     namespace: base.namespace,
     persistentVolumeClaims: { create: claims.create, get: claims.get, list: claims.list, delete: claims.delete },
+    growPersistentVolumeClaim: (name, uid, storage) => base.growPersistentVolumeClaim(name, uid, storage),
     networkPolicies: { create: policies.create, get: policies.get, list: policies.list, delete: policies.delete },
     pods: { create: pods.create, get: pods.get, list: pods.list, watch: pods.watch, delete: pods.delete },
     exec: (pod, execOptions) => openExec(options, pod, execOptions),

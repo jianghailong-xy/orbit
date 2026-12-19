@@ -2,6 +2,7 @@ import {
   BadRequestException,
   ConflictException,
   ForbiddenException,
+  Inject,
   Injectable,
   Logger,
   NotFoundException,
@@ -35,6 +36,7 @@ import {
   LANDING_POLICY_CHANGE_STALE,
   LANDING_POLICY_OWNER_CHANNEL_ONLY,
   LANDING_POLICY_PROPOSAL_COORDINATOR_ONLY,
+  OWNER_REQUEST_CHANGE_ABOVE_CEILING,
   OWNER_REQUEST_CHANGE_NOOP,
   OWNER_REQUEST_CHANGE_REPLACED_NOTE,
   toUuid,
@@ -80,6 +82,9 @@ import { GIT_IDENTITY_KIND, settingOwnerOnlyBody, settingsChangeTitle } from '@o
 import { normalizeDefaultModels } from '../providers/engine-provider';
 import { applySettingsChanges } from './settings-apply';
 import { SandboxControl } from '../managed-runners/sandbox-control';
+import { clampedManagedConcurrency, managedRunnerConcurrencyCeiling } from '../managed-runners/managed-runner-concurrency';
+import { MANAGED_RUNNER_RUNTIME, type ManagedRunnerRuntime } from '../managed-runners/managed-runner-runtime';
+import { regateWaitingCandidatesInTx, settleRegatedLandings } from '../projects/landing-owner-reach';
 import {
   SettingsProposalInvalid,
   sameSettingsChanges,
@@ -120,6 +125,8 @@ import {
 
 /** The longest reason a BROWSER_SIGN_IN may carry: the card quotes it whole. */
 const MAX_BROWSER_SIGN_IN_REASON = 1_000;
+// The browser supervisor holds its reservation for up to two hours.
+const BROWSER_SIGN_IN_LIFETIME_MS = 90 * 60 * 1000;
 
 /** How often the expiry sweep runs. A deadline is honoured to the minute. */
 const EXPIRY_TICK_MS = 60_000;
@@ -254,6 +261,9 @@ export class OwnerRequestsService implements OnModuleInit, OnModuleDestroy {
     @Optional() private readonly sessions?: SessionsService,
     /** Stops the account's running sandboxes when a settings card turns its sandbox switch off (`applySettings`). */
     @Optional() private readonly sandboxes?: SandboxControl,
+    /** The profile a managed runner's concurrency ceiling is read from (managed-runner-concurrency.ts): a CHANGE above
+     *  it is refused when filed and clamped when applied. Absent or null (managed runners off): no ceiling. */
+    @Optional() @Inject(MANAGED_RUNNER_RUNTIME) private readonly managedRuntime?: ManagedRunnerRuntime | null,
   ) {}
 
   onModuleInit(): void {
@@ -408,7 +418,9 @@ export class OwnerRequestsService implements OnModuleInit, OnModuleDestroy {
   /**
    * What a CHANGE is for, or why it may not be filed (docs/design/owner-request-change.md §2): one of the owner's runners,
    * whose setting does not already have the value asked for. Any runner that is not the owner's is not found, the answer
-   * `GET /runners/:id` gives. `before` is read here, never taken from the caller.
+   * `GET /runners/:id` gives. `before` is read here, never taken from the caller. A managed runner is not asked for more
+   * than its memory's ceiling (OWNER_REQUEST_CHANGE_ABOVE_CEILING): Apply would only lower it, so the card would offer a
+   * number it cannot write. A runner somebody runs themselves has no ceiling.
    */
   private async changeFiling(ownerId: string, change: OwnerRequestChangeFiling): Promise<OwnerRequestChangeSpec> {
     let runnerId: string;
@@ -423,6 +435,16 @@ export class OwnerRequestsService implements OnModuleInit, OnModuleDestroy {
       throw new ConflictException({
         code: OWNER_REQUEST_CHANGE_NOOP,
         message: `This runner's Max Concurrent is already ${runner.maxConcurrent}; nothing was filed.`,
+      });
+    }
+    const limit = await managedRunnerConcurrencyCeiling(this.prisma, this.managedRuntime, runnerId);
+    if (limit && change.maxConcurrent > limit.ceiling) {
+      throw new ConflictException({
+        code: OWNER_REQUEST_CHANGE_ABOVE_CEILING,
+        ceiling: limit.ceiling,
+        message: `This managed runner's memory allows at most ${limit.ceiling} concurrent ` +
+          `${limit.ceiling === 1 ? 'session' : 'sessions'}, so a Max Concurrent of ${change.maxConcurrent} cannot be applied; ` +
+          `nothing was filed. Ask for ${limit.ceiling} or fewer.`,
       });
     }
     return { runnerId, field: 'maxConcurrent', requested: change.maxConcurrent, before: runner.maxConcurrent };
@@ -1044,9 +1066,15 @@ export class OwnerRequestsService implements OnModuleInit, OnModuleDestroy {
       if (updated.count !== 1) {
         throw notPending((await tx.ownerRequest.findUnique({ where: { id }, select: { state: true } }))?.state ?? 'gone');
       }
+      // R4 (docs/landing-agent-first-design.md §3.6): candidates waiting for the owner under the old
+      // revision are re-gated in this same transaction, so no Merge the owner sees is refused.
+      const regated = await regateWaitingCandidatesInTx(tx, { ownerId, projectId, now });
       await enqueueResolutions(tx, [id]);
-      return { askedBySessionId: request.askedBySessionId };
+      return { askedBySessionId: request.askedBySessionId, regated };
     }, loggedRetry(this.logger, 'ownerRequests.applyLandingPolicyChange'));
+
+    await settleRegatedLandings(this.prisma, answered.regated);
+    for (const runnerId of answered.regated.wakeRunnerIds) this.realtime?.notifyRunnerWake(runnerId);
 
     this.delivery?.kick();
     this.realtime?.publishOwnerSignalChanged(ownerId, [answered.askedBySessionId]);
@@ -1149,6 +1177,7 @@ export class OwnerRequestsService implements OnModuleInit, OnModuleDestroy {
         why,
         browserSite: site,
         browserRunnerId: runnerId,
+        expiresAt: new Date(Date.now() + BROWSER_SIGN_IN_LIFETIME_MS),
         clientRequestId,
       }],
       skipDuplicates: true,
@@ -1504,15 +1533,17 @@ export class OwnerRequestsService implements OnModuleInit, OnModuleDestroy {
    * the rules `PATCH /runners/:id` writes it with (runnerSettingsData); the request ended DONE with
    * `answer = { applied, actualBefore }`, and its delivery to the asking session written. The value is the owner's: the
    * requested one or one they typed (decision 1), and it is written even when the runner's value moved since the request
-   * was filed (decision 3) — `actualBefore` says so. The owner's own sign-in only: the door is @PatForbidden('RUNNER_CONTROL').
+   * was filed (decision 3) — `actualBefore` says so. On a managed runner the value is clamped to its ceiling, as
+   * `PATCH /runners/:id` clamps it: `applied` is the value stored, and the answer and the response carry the notice that
+   * says it was lowered. The owner's own sign-in only: the door is @PatForbidden('RUNNER_CONTROL').
    */
   async applyChange(
     ownerId: string,
     id: string,
     maxConcurrent: number,
     client: OwnerRequestClient | null = null,
-  ): Promise<OwnerRequestView> {
-    const askedBySessionId = await withTransactionRetry(this.prisma, async (tx) => {
+  ): Promise<OwnerRequestView & { notice?: string }> {
+    const { askedBySessionId, notice } = await withTransactionRetry(this.prisma, async (tx) => {
       const now = new Date();
       const [request] = await tx.$queryRaw<Array<{
         kind: string; state: string; expiresAt: Date | null; changeSpec: unknown; askedBySessionId: string;
@@ -1546,8 +1577,20 @@ export class OwnerRequestsService implements OnModuleInit, OnModuleDestroy {
       if (!runner) {
         throw new NotFoundException('runner not found: it was removed after this request was filed; decline the request instead');
       }
-      await tx.runner.update({ where: { id: spec.runnerId }, data: runnerSettingsData({ maxConcurrent }), select: { id: true } });
-      const answer: OwnerRequestChangeAnswer = { applied: maxConcurrent, actualBefore: runner.maxConcurrent };
+      const clamped = clampedManagedConcurrency(
+        maxConcurrent,
+        await managedRunnerConcurrencyCeiling(tx, this.managedRuntime, spec.runnerId),
+      );
+      await tx.runner.update({
+        where: { id: spec.runnerId },
+        data: runnerSettingsData({ maxConcurrent: clamped.maxConcurrent }),
+        select: { id: true },
+      });
+      const answer: OwnerRequestChangeAnswer = {
+        applied: clamped.maxConcurrent,
+        actualBefore: runner.maxConcurrent,
+        ...(clamped.notice ? { notice: clamped.notice } : {}),
+      };
       await tx.ownerRequest.update({
         where: { id },
         data: {
@@ -1560,11 +1603,12 @@ export class OwnerRequestsService implements OnModuleInit, OnModuleDestroy {
         select: { id: true },
       });
       await enqueueResolutions(tx, [id]);
-      return request.askedBySessionId;
+      return { askedBySessionId: request.askedBySessionId, notice: clamped.notice };
     }, loggedRetry(this.logger, 'ownerRequests.applyChange'));
     this.delivery?.kick();
     this.realtime?.publishSessionUpdated(askedBySessionId);
-    return this.get(ownerId, id);
+    const view = await this.get(ownerId, id);
+    return notice ? { ...view, notice } : view;
   }
 
   /**
@@ -1659,10 +1703,11 @@ export class OwnerRequestsService implements OnModuleInit, OnModuleDestroy {
       const rows = await tx.ownerRequest.updateManyAndReturn({
         where: { state: 'PENDING', expiresAt: { lte: now } },
         data: { state: 'EXPIRED', resolvedAt: now },
-        select: { id: true, ownerId: true, askedBySessionId: true },
+        select: { id: true, kind: true, ownerId: true, askedBySessionId: true },
       });
       const ids = rows.map((row) => row.id);
-      await enqueueResolutions(tx, ids);
+      // The runner reads the sign-in card's outcome directly.
+      await enqueueResolutions(tx, rows.filter((row) => row.kind !== BROWSER_SIGN_IN_KIND).map((row) => row.id));
       await endUndeliveredGrants(tx, ids, 'EXPIRED');
       return rows;
     }, loggedRetry(this.logger, 'ownerRequests.expireDue'));

@@ -80,8 +80,8 @@ class MainActivityTest {
     @Test
     fun theServerHidesBehindTheLogoAndOnlyAnAddressTheAppSignsInToIsKept() {
         awaitLogin()
-        // Three taps on the logo open the Server dialog, on the page's server.
-        compose.onNodeWithContentDescription("Orbit").performTouchInput { click(); advanceEventTime(100); click(); advanceEventTime(100); click() }
+        // Two taps on the logo open the Server dialog, on the page's server.
+        compose.onNodeWithContentDescription("Orbit").performTouchInput { click(); advanceEventTime(100); click() }
         compose.onNodeWithText("Server").assertIsDisplayed()
         compose.onNodeWithText("Server address").assert(hasText("orbitd.io"))
         compose.onNodeWithText("For self-hosted Orbit. Leave as orbitd.io unless your admin gave you another address.").assertIsDisplayed()

@@ -193,9 +193,10 @@ struct MainCheckoutCardView: View {
                 }
             }
             OrbitMenuAction(MainCheckoutCopy.askAgent, subtitle: MainCheckoutCopy.askAgentHint) {
-                console.composerText = MainCheckoutCopy.askAboutChangesPrompt(root: notice.root,
-                                                                             paths: notice.files.map(\.path))
-                console.focusRequests &+= 1
+                console.startMainCheckoutAsk(
+                    banner: MainCheckoutCopy.askAboutChangesBanner(root: notice.root, fileCount: notice.fileCount,
+                                                                   truncated: notice.truncated),
+                    prompt: MainCheckoutCopy.askAboutChangesPrompt(root: notice.root, paths: notice.files.map(\.path)))
             }
             OrbitMenuAction(MainCheckoutCopy.leaveAsIs) {
                 console.mainCheckout.dismissedCards.insert(item.id)
@@ -232,6 +233,8 @@ struct MainCheckoutResultRow: View {
     @State private var showingDiff = false
     #if os(macOS)
     @Environment(\.openWindow) private var openWindow
+    #else
+    @Environment(\.horizontalSizeClass) private var horizontalSizeClass
     #endif
 
     /// The form shows until a set_identity written after this line saved an identity.
@@ -274,9 +277,20 @@ struct MainCheckoutResultRow: View {
         }
         .frame(maxWidth: .infinity, alignment: .leading)
         #if os(iOS)
-        .sheet(isPresented: $showingDiff) { DiffSheet(console: console, startOnAllChanges: true) }
+        // A wide iPad shows the diff in columns, full screen; the phone and a narrow window, as a sheet.
+        .sheet(isPresented: showingDiff(fullScreen: false)) { DiffSheet(console: console, startOnAllChanges: true) }
+        .fullScreenCover(isPresented: showingDiff(fullScreen: true)) {
+            DiffSheet(console: console, startOnAllChanges: true)
+        }
         #endif
     }
+
+    #if os(iOS)
+    private func showingDiff(fullScreen: Bool) -> Binding<Bool> {
+        Binding(get: { showingDiff && WorktreeChangesColumns.fillsScreen(horizontalSizeClass) == fullScreen },
+                set: { showingDiff = $0 })
+    }
+    #endif
 
     private func attributed(_ line: MainCheckoutCopy.ResultLine) -> AttributedString {
         var lead = AttributedString(line.lead)
@@ -312,13 +326,14 @@ struct MainCheckoutResultRow: View {
             guard let workspaceID else { return }
             model.openReview(workspaceID: workspaceID)
         case .askAgentCombine:
-            console.composerText = MainCheckoutCopy.combinePrompt(root: result.root, paths: paths)
-            console.focusRequests &+= 1
+            console.startMainCheckoutAsk(banner: MainCheckoutCopy.combineBanner(paths: paths),
+                                         prompt: MainCheckoutCopy.combinePrompt(root: result.root, paths: paths))
         case .askAgentRebasePush:
             let branch = result.branch ?? "HEAD"
-            console.composerText = MainCheckoutCopy.rebasePushPrompt(root: result.root, branch: branch,
-                                                                     upstream: result.upstream ?? "origin/\(branch)")
-            console.focusRequests &+= 1
+            let upstream = result.upstream ?? "origin/\(branch)"
+            console.startMainCheckoutAsk(
+                banner: MainCheckoutCopy.rebasePushBanner(branch: branch, upstream: upstream),
+                prompt: MainCheckoutCopy.rebasePushPrompt(root: result.root, branch: branch, upstream: upstream))
         case .cleanUpCheckout:
             guard let workspaceID else { return }
             Task { await model.cleanUp(workspaceID: workspaceID); app.refreshMainCheckoutSoon() }
@@ -825,8 +840,9 @@ struct MainCheckoutReviewSheet: View {
                 }
                 if let console {
                     OrbitMenuAction(MainCheckoutCopy.askAgent, subtitle: MainCheckoutCopy.askAgentHint) {
-                        console.composerText = MainCheckoutCopy.askAboutChangesPrompt(root: read.snapshot.root, paths: chosen)
-                        console.focusRequests &+= 1
+                        console.startMainCheckoutAsk(
+                            banner: MainCheckoutCopy.askAboutChangesBanner(root: read.snapshot.root, fileCount: chosen.count),
+                            prompt: MainCheckoutCopy.askAboutChangesPrompt(root: read.snapshot.root, paths: chosen))
                         dismiss()
                     }
                 }

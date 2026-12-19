@@ -44,8 +44,8 @@ describe('the Tier column and the SubAgents Providers button (docs/subagent-desi
 
   it('counts the providers SubAgents may use', () => {
     const providers = ['claude', 'codex', 'deepseek', 'kimi', 'my-endpoint', 'team'].map((slug) => ({ slug }));
-    expect(providersCountText(providers, [])).toBe('6 of 6 · Edit');
-    expect(providersCountText(providers, ['codex', 'gone'])).toBe('5 of 6 · Edit');
+    expect(providersCountText(providers, [])).toBe('6 of 6');
+    expect(providersCountText(providers, ['codex', 'gone'])).toBe('5 of 6');
   });
 });
 

@@ -198,6 +198,22 @@ class EngineRowsTest {
         assertEquals("the message it would re-send is the line directly above", "true", card.fields.string("afterUserMsg"))
     }
 
+    /** agy says its network sentence up to three times in one turn (2026-12-16): one outage, one counted card. A different
+     * failure after it, or the same one after a user message, gets a card of its own. */
+    @Test fun repeatedFailureIsOneCountedAutoRetryRow() {
+        val issue = JsonPrimitive("There was a network issue connecting to the server, please try again.")
+        val rows = transcriptRows(listOf(event(1, "user", """{"text":"move it"}"""),
+            event(2, "error", """{"message":$issue}"""), event(3, "error", """{"message":$issue}"""), event(4, "error", """{"message":$issue}"""),
+            event(5, "error", """{"message":"Selected model is at capacity. Please try a different model."}"""),
+            event(6, "user", """{"text":"again"}"""), event(7, "error", """{"message":$issue}""")))
+        val cards = rows.filter { it.event.type == "auto_retry" }.map { it.event }
+        assertEquals(3, cards.size)
+        assertEquals("3", cards[0].fields.string("times"))
+        assertEquals("1", cards[1].fields.string("times"))
+        assertEquals("1", cards[2].fields.string("times"))
+        assertEquals(listOf("true", "true", "false"), cards.map { it.fields.string("stale") })
+    }
+
     @Test fun codexCapacityAndUsageLimitErrorEventsBecomeAutoRetryRows() {
         val rows = transcriptRows(listOf(event(1, "user", """{"text":"go"}"""),
             event(2, "error", """{"message":"Selected model is at capacity. Please try a different model."}"""),

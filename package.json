@@ -1,6 +1,6 @@
 {
   "name": "orbit",
-  "version": "0.2.2-beta.11",
+  "version": "0.2.4-beta.9",
   "private": true,
   "description": "Orbit — AI Agent task scheduling platform (control plane + distributed coding-agent runners)",
   "license": "MIT",
@@ -28,7 +28,7 @@
   },
   "scripts": {
     "docs:check": "node scripts/check-docs.mjs && node scripts/check-help-articles.mjs",
-    "test:docs": "node --test test/check-docs.test.mjs test/configuration-reference.test.mjs test/check-help-articles.test.mjs",
+    "test:docs": "node --test test/check-docs.test.mjs test/configuration-reference.test.mjs test/architecture-reference.test.mjs test/check-help-articles.test.mjs",
     "test:release-identity": "node --test test/release-identity.test.mjs test/release-skill.test.mjs test/sparkle-appcast.test.mjs test/clients-manifest.test.mjs test/android-feed.test.mjs",
     "test:supply-chain": "node --test test/supply-chain.test.mjs test/npm-audit-gate.test.mjs",
     "build": "npm run build -w @orbit/shared && npm run build -w @orbit/apiserver && npm run build -w @orbit/web",
@@ -53,6 +53,7 @@
     "test:pg-backup-s3": "node --test test/pg-backup-s3.test.mjs",
     "test:registry-prune": "node --test test/registry-prune.test.mjs",
     "test:macos-runner-signing": "node --test test/macos-runner-signing.test.mjs",
+    "test:local-ci": "node --test test/local-ci-run.test.mjs test/apiserver-test-compile.test.mjs",
     "test:compose-topology": "node --test --test-reporter=tap test/compose-topology.test.mjs",
     "test:sidecar-removal-orphans": "node --test --test-reporter=tap test/sidecar-removal-orphans.test.mjs",
     "api:reference": "npm run build -w @orbit/shared && npm run build -w @orbit/apiserver && node src/apiserver/dist/api-reference/generate-api-reference.js"

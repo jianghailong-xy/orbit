@@ -38,6 +38,8 @@ private sealed interface ModelSubmenu {
  * opens on the session's engine name, then an optional Provider submenu (when another credential or account exists), the
  * current provider's models with "Current" under the active one, and one-level-down submenus for Effort, Cursor CLI model
  * parameters (Context / Speed), and fast-lane Speed so secondary settings stay reachable without scrolling past long model lists.
+ * [openOnProvider] opens it on the Provider list (the composer's Use another provider). On a key with no models configured, the
+ * models give way to a note and Add a model, which [addModel] opens (board provider-key-no-models ④).
  */
 @Composable
 internal fun ModelMenu(
@@ -52,8 +54,10 @@ internal fun ModelMenu(
     openTask: ((String) -> Unit)?,
     openRunner: ((String, String) -> Unit)?,
     isDriveDraft: Boolean,
+    openOnProvider: Boolean = false,
+    addModel: ((JsonObject) -> Unit)? = null,
 ) {
-    var submenu by remember(expanded) { mutableStateOf<ModelSubmenu?>(null) }
+    var submenu by remember(expanded) { mutableStateOf<ModelSubmenu?>(if (expanded && openOnProvider) ModelSubmenu.Provider else null) }
     val catalog = state.catalog
     val provider = detail.text("provider") ?: ""
     val engine = catalog?.engineOf(detail) ?: ProviderEngines.sessionEngine(detail.text("engine") ?: detail.text("lastEngine"), provider, emptyList())
@@ -153,7 +157,17 @@ internal fun ModelMenu(
                 }
 
                 val rows = catalog?.models(engine, provider).orEmpty()
-                if (catalog != null) {
+                val noModelsKey = KeyNoModels.shown(engine, provider, catalog)
+                if (noModelsKey != null) {
+                    ModelMenuNote(KeyNoModels.MENU_NOTE, Modifier.testTag("composer-no-models-menu-note"))
+                    if (addModel != null) ModelMenuChoiceRow(
+                        label = KeyNoModels.MENU_ADD_MODEL,
+                        selected = false,
+                        enabled = true,
+                        modifier = Modifier.testTag("composer-add-model-menu"),
+                        onClick = { onDismissRequest(); addModel(noModelsKey) },
+                    )
+                } else if (catalog != null) {
                     Column(Modifier.fillMaxWidth().testTag("composer-model-list")) {
                         rows.forEach { row ->
                             val id = row.text("value")
@@ -383,10 +397,13 @@ private fun ProviderSubmenuContent(
         } else {
             option.label
         }
-        val subtitle = if (blocked) null else accountSubtitle(option.detail, selected = here)
+        // A key with no models configured says so where a sign-in says its account (board provider-key-no-models ②).
+        val noModels = !blocked && option.noModels
+        val subtitle = if (blocked) null else accountSubtitle(if (noModels) "⚠ ${KeyNoModels.CONFIGURED}" else option.detail, selected = here)
         ModelMenuChoiceRow(
             label = label,
             subtitle = subtitle,
+            subtitleColor = if (noModels) amber else MaterialTheme.colorScheme.onSurfaceVariant,
             selected = here && !blocked,
             enabled = rowEnabled,
             maxTitleLines = 3,
@@ -421,7 +438,7 @@ private fun ProviderSubmenuContent(
         hasGroupAbove = true
     }
 
-    val own = options.filter { it.kind == CredentialKind.LOGIN || it.kind == CredentialKind.OPENCODE }
+    val own = options.filter { it.kind == CredentialKind.LOGIN || it.kind == CredentialKind.OPENCODE || it.kind == CredentialKind.PI }
     if (own.isNotEmpty()) {
         if (hasGroupAbove) OrbitMenuDivider(horizontalPadding = 20.dp, verticalPadding = 4.dp)
         ModelSubmenuSectionHeader(

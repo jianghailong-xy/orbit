@@ -2,6 +2,7 @@ import { sessionWorkspaceMachineIdSql } from '../common/session-workspace-machin
 import { HttpException, Injectable, Logger, Optional } from '@nestjs/common';
 import { CreatorType, Prisma } from '@prisma/client';
 import {
+  IntegrationCheckBaselineRun,
   IntegrationCheckResult,
   IntegrationCheckSpec,
   IntegrationJobCommand,
@@ -22,6 +23,7 @@ import {
   UpstreamMovedCommitsEnriched,
   INTEGRATION_PULL_REQUEST_CAPABILITY,
   LANDING_STEP_SANDBOX_CAPABILITY,
+  LANDING_STEP_SANDBOX_MOUNT_CAPABILITY,
   PUSH_AS_ME_CAPABILITY,
   type ShellStepSandboxSpec,
 } from '@orbit/shared';
@@ -169,6 +171,7 @@ import {
   assertLandTreePreconditions,
   isCandidateJobKind,
 } from '../projects/landing-candidate';
+import { recordRetiredCandidateRefsDeletedInTx, retiredCandidateRefsFor } from '../projects/landing-candidate-ref-cleanup';
 import { writeCandidateLandedReceiptsInTx } from '../projects/landing-candidate-receipts';
 import type { CandidateJobSettledEvent } from '../projects/landing-candidate.service';
 
@@ -471,7 +474,8 @@ export async function dispatchIntegrationJobs(
   let runnerName: string | null | undefined;
   for (let i = 0; i < INTEGRATION_JOBS_PER_HEARTBEAT; i += 1) {
     const row = await claimOne(prisma, heartbeat.runnerId, heartbeat.leaseOwner, taken, landsAutomatically,
-      progressProtocol, heartbeat.capabilities?.includes(LANDING_STEP_SANDBOX_CAPABILITY) === true)
+      progressProtocol, heartbeat.capabilities?.includes(LANDING_STEP_SANDBOX_CAPABILITY) === true,
+      heartbeat.capabilities?.includes(LANDING_STEP_SANDBOX_MOUNT_CAPABILITY) === true)
       .catch((error) => {
         // A lost race against another runner's claim surfaces as the partial unique index. It is
         // the index doing its job, not an incident: the next beat looks again.
@@ -725,8 +729,11 @@ async function readCandidateCommandFields(
     select: {
       id: true,
       projectId: true,
+      ownerId: true,
+      codebaseId: true,
       candidateRef: true,
       sourceCommits: true,
+      baseSha: true,
       candidateCommitSha: true,
       candidateTreeSha: true,
     },
@@ -739,11 +746,22 @@ async function readCandidateCommandFields(
   if (row.kind === 'PREPARE_CANDIDATE' && Array.isArray(candidate.sourceCommits)) {
     out.candidateSourceCommits = candidate.sourceCommits as IntegrationJobCommand['candidateSourceCommits'];
   }
+  if (row.kind === 'PREPARE_CANDIDATE') {
+    // Holding refs of this codebase's candidates that settled without landing (migration 2308).
+    const retired = await retiredCandidateRefsFor(prisma, {
+      ownerId: candidate.ownerId,
+      codebaseId: candidate.codebaseId,
+      excludeCandidateId: candidate.id,
+    });
+    if (retired.length > 0) out.retiredCandidateRefs = retired;
+  }
   if (row.kind === 'LANDING_STEP_SHELL' || row.kind === 'LAND_CANDIDATE') {
     if (candidate.candidateCommitSha) out.candidateCommitSha = candidate.candidateCommitSha;
     if (candidate.candidateTreeSha) out.candidateTreeSha = candidate.candidateTreeSha;
   }
   if (row.kind === 'LANDING_STEP_SHELL') {
+    // §3.1: a step whose command fails is run again on the base's tree under the candidate HEAD.
+    if (candidate.baseSha) out.baselineSha = candidate.baseSha;
     const step = await prisma.projectLandingPlanStep.findFirst({
       where: { integrationJobId: row.id },
       select: { id: true, name: true, spec: true },
@@ -754,6 +772,7 @@ async function readCandidateCommandFields(
         command?: string;
         cwd?: string;
         expectedExitCode?: number;
+        timeoutSeconds?: number;
         sandbox?: ShellStepSandboxSpec | null;
       };
       if (typeof spec.command === 'string') {
@@ -762,6 +781,7 @@ async function readCandidateCommandFields(
           command: spec.command,
           ...(typeof spec.cwd === 'string' ? { cwd: spec.cwd } : {}),
           ...(typeof spec.expectedExitCode === 'number' ? { expectedExitCode: spec.expectedExitCode } : {}),
+          ...(typeof spec.timeoutSeconds === 'number' ? { timeoutSeconds: spec.timeoutSeconds } : {}),
           ...(spec.sandbox && typeof spec.sandbox === 'object' ? { sandbox: spec.sandbox } : {}),
         };
       }
@@ -915,6 +935,8 @@ async function claimOne(
   progressProtocol: string | null,
   /** The process declared LANDING_STEP_SANDBOX_CAPABILITY: it may be handed a sandboxed SHELL step (§6.4.1). */
   runsSandboxSteps = false,
+  /** The process declared LANDING_STEP_SANDBOX_MOUNT_CAPABILITY: it may be handed one whose tree is a mount. */
+  mountsSandboxSteps = false,
 ): Promise<ClaimedRow | null> {
   const staleBefore = new Date(Date.now() - INTEGRATION_CLAIM_STALE_MS);
   const rows = await prisma.$queryRaw<ClaimedRow[]>(Prisma.sql`
@@ -964,6 +986,12 @@ async function claimOne(
               SELECT 1 FROM "project_landing_plan_step" ps
                WHERE ps."integration_job_id" = c."id"
                  AND ps."spec" -> 'sandbox' IS NOT NULL))
+         -- And one whose tree the plan chose to mount (tree "mount") goes only to a process that serves the mount: a
+         -- runner with the first capability alone would copy the tree in, which the plan did not choose.
+         AND (c."kind" <> 'LANDING_STEP_SHELL' OR ${mountsSandboxSteps}::boolean OR NOT EXISTS (
+              SELECT 1 FROM "project_landing_plan_step" ps
+               WHERE ps."integration_job_id" = c."id"
+                 AND ps."spec" -> 'sandbox' ->> 'tree' = 'mount'))
          -- M2: while the item about an unresolved absorb of the upstream is still open, no later
          -- landing on that same repository-and-ref is claimed. The conflict is not one task's — it
          -- is the branch's relationship with the upstream, so the NEXT landing would hit exactly the
@@ -2885,6 +2913,16 @@ export async function applyIntegrationJobResult(
           where: { id: job.id },
           data: terminalCandidateJobData,
           select: { id: true },
+        });
+      }
+
+      if (job.kind === 'PREPARE_CANDIDATE') {
+        await recordRetiredCandidateRefsDeletedInTx(tx, {
+          ownerId: job.ownerId,
+          codebaseId: job.codebaseId,
+          jobId: job.id,
+          refs: body.retiredCandidateRefsDeleted,
+          now,
         });
       }
 
@@ -4923,5 +4961,19 @@ function clipChecks(checks: IntegrationCheckResult[]): IntegrationCheckResult[] 
   return checks.slice(0, 8).map((check) => ({
     ...check,
     outputTail: typeof check.outputTail === 'string' ? clipCheckTail(check.outputTail) : '',
+    ...(check.baseline && typeof check.baseline === 'object'
+      ? { baseline: clipBaselineRun(check.baseline) }
+      : {}),
   }));
+}
+
+/** A baseline run (§3.1) is held to what its check is: the tail clipped and redacted, the error clipped. */
+function clipBaselineRun(run: IntegrationCheckBaselineRun): IntegrationCheckBaselineRun {
+  return {
+    baseSha: typeof run.baseSha === 'string' ? run.baseSha.slice(0, 64) : '',
+    ...(typeof run.exitCode === 'number' && Number.isInteger(run.exitCode) ? { exitCode: run.exitCode } : {}),
+    ...(typeof run.durationMs === 'number' && Number.isFinite(run.durationMs) ? { durationMs: run.durationMs } : {}),
+    ...(typeof run.outputTail === 'string' ? { outputTail: clipCheckTail(run.outputTail) } : {}),
+    ...(typeof run.error === 'string' ? { error: redactCheckOutput(run.error).slice(0, 1_000) } : {}),
+  };
 }

@@ -92,11 +92,13 @@ final class WatchWakeTests: XCTestCase {
         let both = try XCTUnwrap(WatchWakeText.parse(F.matchWake()))
         XCTAssertEqual(WatchWakeCard.why(both), "2 of 3 finished · 1 of 3 failed")
         XCTAssertEqual(WatchWakeCard.describeReason("ALL SESSION_TURN_SETTLED 3/3"), "3 of 3 finished their turn")
+        // A leaf of a later grammar is read in the browser's word for it.
+        XCTAssertEqual(WatchWakeCard.describeReason("ALL SESSION_QUIESCENT 1/1"), "1 of 1 finished all their work")
+        XCTAssertEqual(WatchWakeCard.describeReason("ANY TASK_NO_PROGRESS_FOR 1/3"), "1 of 3 stalled")
         // A reason in any other shape, or naming a leaf this build doesn't have, is shown as it is
         // rather than guessed at.
         XCTAssertEqual(WatchWakeCard.describeReason("because I said so"), "because I said so")
-        XCTAssertEqual(WatchWakeCard.describeReason("ANY TASK_PROGRESS_AT_LEAST 1/1"),
-                       "ANY TASK_PROGRESS_AT_LEAST 1/1")
+        XCTAssertEqual(WatchWakeCard.describeReason("ANY TASK_REOPENED 1/1"), "ANY TASK_REOPENED 1/1")
         // A Match with no reason at all still says something true.
         let bare = WatchWake(watchId: "w", kind: .matched, generation: 1, reason: nil, changedTargets: [])
         XCTAssertEqual(WatchWakeCard.why(bare), "Its condition held.")
@@ -131,7 +133,6 @@ final class WatchWakeTests: XCTestCase {
         let expired = try XCTUnwrap(WatchWakeText.parse(F.expiryWake()))
         XCTAssertEqual(WatchWakeCard.meta(expired), "Queued by a watch, not typed by you")
         XCTAssertEqual(WatchWakeCard.rawSummary, "What the agent received")
-        XCTAssertEqual(WatchWakeCard.viewWatch, "View watch")
         XCTAssertEqual(WatchWakeCard.undelivered, "The session has not confirmed it received this.")
     }
 
@@ -226,6 +227,5 @@ final class WatchWakeTests: XCTestCase {
         XCTAssertEqual(WatchProjection.targetTitle(kind: .session, id: F.wakeTaskID, name: ""),
                        "Session 0195c0de")
         XCTAssertEqual(WatchProjection.targetTitle(kind: .unknown, id: "x", name: nil), "x")
-        XCTAssertEqual(WatchProjection.shownTargets, 3)
     }
 }

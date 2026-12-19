@@ -494,7 +494,7 @@ func TestSourcePinIsInertForLegacySessions(t *testing.T) {
 // silent: a worktree created first would be forked from the workDir's HEAD, and every later step
 // would succeed on the wrong code.
 func TestWorktreeIsNotCreatedBeforeThePin(t *testing.T) {
-	source, err := os.ReadFile("runloop.go")
+	source, err := readGoSource("runloop.go")
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -520,7 +520,7 @@ func TestWorktreeIsNotCreatedBeforeThePin(t *testing.T) {
 func TestSourceRefusedRunFailsBeforeAnyEngine(t *testing.T) {
 	// Asserted in the source first, so a build without the check stops here instead of reaching the
 	// real engine path through the call below.
-	source, err := os.ReadFile("session.go")
+	source, err := readGoSource("session.go")
 	if err != nil {
 		t.Fatal(err)
 	}

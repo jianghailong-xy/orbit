@@ -3978,6 +3978,12 @@ test('the ledger stays append-only, and every later migration is accounted for',
       '2278_subagent_machine_sync',
       // 2279 adds an optional parent receipt to a SubAgent run. All existing rows retain their values.
       '2279_subagent_received_sha',
+      // 2280 (renumbered from the branch's 2275, which main claimed) widens three CHECK constraints on
+      // `wiki_changeset_op` (0311 applied_by_mode_op_chk, 0312 verification_op_chk, 0488
+      // answers_challenge_op_chk) to admit `retire` and `supersede`; catalog-only, idempotent DROP IF
+      // EXISTS + ADD CONSTRAINT, no row written, and no preserved relation, trigger, function, or DONE
+      // fence is named.
+      '2280_wiki_reversible_lifecycle_checks',
       // 2282 adds a managed runner's own size, nullable, with a CHECK that holds all four columns together. All existing rows
       // retain their values.
       '2282_managed_runner_size',
@@ -3988,7 +3994,62 @@ test('the ledger stays append-only, and every later migration is accounted for',
       '2287_landing_candidate_coordinator_first',
       // 2293 adds two nullable columns to `project_landing_candidate` (decline_reason, and decline_reason_kind with
       // its CHECK). No row is written, and no task, preserved relation, trigger, function, or DONE fence is named.
-      '2293_landing_candidate_decline_reason'],
+      '2293_landing_candidate_decline_reason',
+      // 2297 adds three nullable columns to `pool_codex_login` (models, models_plan, models_read_at). No row is
+      // written, and no task, preserved relation, trigger, function, or DONE fence is named.
+      '2297_pool_codex_login_models',
+      // 2298 replaces the workspace runner FK. Existing rows and judgment tables are untouched.
+      '2298_workspace_runner_set_null',
+      // 2299 adds spin-off provenance columns and a unique index to project only, with no foreign keys.
+      // Renumbered from 2280 above origin/main's 2282-2298.
+      '2299_project_spinoff_origin',
+      // 2303 creates the empty `managed_volume_pool` table (the blank data volumes of Tier 5A) with its enum, indexes,
+      // CHECK and its own forward-only BEFORE UPDATE trigger and function. No row is written, and no task, preserved
+      // relation, preserved trigger or function, or DONE fence is named.
+      '2303_managed_volume_pool',
+      // 2304 adds a nullable session placement record. No existing rows, judgment tables, triggers or DONE fence change.
+      '2304_session_skipped_machines',
+      // 2305 adds CANCELLED to the `managed_sandbox_state` enum. No rows or task tables are touched.
+      '2305_managed_sandbox_cancelled_state',
+      // 2306 backfills deliberate pre-run stops from `managed_sandbox` / `managed_sandbox_event` to CANCELLED.
+      '2306_managed_sandbox_cancelled_backfill',
+      // 2307 restates `project_landing_plan_step_status_chk` with PREEXISTING and AMENDED added and every other
+      // spelling kept, and adds nullable or defaulted, CHECK-constrained columns to `project_landing_plan_step`,
+      // `project_landing_plan` and `project_landing_candidate`. No row is written, and no task, preserved relation,
+      // trigger, function, or DONE fence is named. Written as 2294, renumbered above main's 2306 when the project
+      // line synced main in.
+      '2307_landing_agent_first_settle',
+      // 2308 creates `project_landing_candidate_ref_cleanup` (one row per settled, unlanded candidate whose holding
+      // ref a runner reported gone) and a partial index on `project_landing_candidate`. No row is written, and no
+      // task, preserved relation, trigger, function, or DONE fence is named. Written as 2295, renumbered with 2307.
+      '2308_landing_candidate_ref_cleanup',
+      // 2309 reserves the `pi` dispatch slug (moving any colliding key, pool or alias aside), widens
+      // session_engine_check and task_engine_check to admit `pi`, parks the compatibility guard row on
+      // model_provider, and installs session_pi_runner_acquisition_guard. Judgment evidence stays intact.
+      '2309_pi_engine',
+      // 2310 withdraws a Discard still queued on `session` (commit_action = 'discard' with a pending commit) now that
+      // the abandoned-checkout feature is gone, so it is not run as a commit. It writes only `session`'s commit_*
+      // columns, which no preserved trigger reads; `session` is not a preserved relation, and no `task`, ledger table,
+      // trigger, function or DONE fence is named.
+      '2310_abandoned_checkout_discard_unqueue',
+      // 2311 widens `wiki_changeset_op_answered_by_op_chk` (0488) to admit answered_by 'research' on a spot check, which an
+      // Automatic space's maintenance now settles itself. Catalog-only: DROP IF EXISTS + ADD NOT VALID + VALIDATE, no row
+      // written, and no `task`, preserved relation, trigger, function, or DONE fence is named.
+      '2311_wiki_spot_check_answered_by',
+      // 2312 widens `wiki_repo_op_kind_chk` (0530) to admit the `grep` kind, wiki research's content search. Catalog-only:
+      // DROP IF EXISTS + ADD NOT VALID + VALIDATE, no row written, and no `task`, preserved relation, trigger, function,
+      // or DONE fence is named.
+      '2312_wiki_repo_op_grep',
+      // 2313 adds the nullable `session.opening_sender_client` column (no default, backfill, constraint, trigger or
+      // index); 2314 builds the partial index `conversation_turn_person_pending_idx` CONCURRENTLY. Neither names
+      // `task`, a preserved relation, a trigger, a function or the DONE fence.
+      '2313_session_opening_sender_client',
+      '2314_conversation_turn_person_pending_idx',
+      // 2317 drops what the abandoned-checkout feature left behind, unread since c047d3a411: its table, and on `session`
+      // the commit-action column with its CHECK (all three from 0474), once it has checked that nothing else uses them.
+      // Catalog changes only: no row is written, no judgment column is touched, and no `task` object, ledger table or
+      // preserved trigger is named. It creates or replaces no function, so it is not a writer of the DONE fence.
+      '2317_retired_checkout_schema_drop'],
 
     'a later migration exists; re-read it before trusting the assertions above');
   // Stated rather than described: 0230's fence differs from 0228's by exactly one added lane.

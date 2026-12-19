@@ -144,6 +144,7 @@ final class WikiCopyParityTests: XCTestCase {
             ("WIKI_SETTINGS_SAVED", WikiCopy.settingsSaved),
             ("WIKI_ACCEPT_NOTE", WikiCopy.acceptNote),
             ("WIKI_WEB_DERIVED_NOTE", WikiCopy.webDerivedNote),
+            ("WIKI_SPOT_CHECK_LABEL", WikiCopy.spotCheckLabel),
             ("WIKI_REJECT_REASON_FOOT", WikiCopy.rejectReasonFoot),
             ("WIKI_SIMILAR_NONE", WikiCopy.similarNone),
             ("WIKI_SIMILAR_ENTRIES", WikiCopy.similarEntries),
@@ -233,6 +234,9 @@ final class WikiCopyParityTests: XCTestCase {
         XCTAssertEqual(WikiCopy.proposalsFrom(1, sessions: 1), "1 proposal from 1 session")
         assertSays(web, "`${count} proposal${count === 1 ? '' : 's'} from ${sessions} session${sessions === 1 ? '' : 's'}`",
                    in: Self.lib)
+        // A spot check's note: an amend's Reject puts the entry back, any other's takes it out (`wikiSpotCheckNote`).
+        XCTAssertNotEqual(WikiCopy.spotCheckNote(.amend), WikiCopy.spotCheckNote(.add))
+        for op in [WikiOpKind.add, .amend] { assertSays(web, "'\(WikiCopy.spotCheckNote(op))'", in: Self.lib) }
         XCTAssertEqual(WikiCopy.oldest("2h ago"), "oldest 2h ago")
         assertSays(web, "wikiOldest = (when: string): string => `oldest ${when}`", in: Self.lib)
         XCTAssertEqual([WikiCopy.entryNoun(1), WikiCopy.entryNoun(96)], ["entry", "entries"])
@@ -255,8 +259,6 @@ final class WikiCopyParityTests: XCTestCase {
         XCTAssertEqual(WikiCopy.newSinceLastLooked(4), "4 new since you last looked")
         assertSays(web, "wikiNewSinceLastLooked = (count: number): string => `${count} new since you last looked`",
                    in: Self.lib)
-        XCTAssertEqual(WikiCopy.countInSpace(2, "wikova"), "· 2 in wikova")
-        assertSays(web, "wikiCountInSpace = (count: number, space: string): string => `· ${count} in ${space}`", in: Self.lib)
         XCTAssertEqual(WikiCopy.inSpace("wikova"), "· in wikova")
         assertSays(web, "wikiInSpace = (space: string): string => `· in ${space}`", in: Self.lib)
         XCTAssertEqual(WikiCopy.spaceWaiting(2), "· 2 waiting")
@@ -401,7 +403,7 @@ final class WikiCopyParityTests: XCTestCase {
         let page = try source(Self.activity)
         let body = try slice(page, from: "<div className=\"wk-act\">", to: "export function WikiActivityButton")
         assertOrder(body, ["{status}",
-                           "<Link className=\"wk-banner\" to={WIKI_REVIEW_PATH} data-waiting={wikiProposalsWaiting(spaces)}>",
+                           "<Link className=\"wk-banner\" to={`${wikiSpacePath(space.slug)}/review`} data-waiting={here.pendingOps ?? 0}>",
                            "<WikiPlanBanners space={space} />",
                            "<WikiPlanBanners key={row.id} space={row} elsewhere={names.get(row.id) ?? row.title} />",
                            "<WikiPlanCard space={space} />", "<WikiRunsCard space={space} />",
@@ -418,9 +420,9 @@ final class WikiCopyParityTests: XCTestCase {
         }
         // The Runs card is no desktop card: a phone draws it as the native band is drawn.
         XCTAssertFalse(css.contains(".wk-jobs-card { display: none; }"), "a phone keeps the Runs card")
-        // The first banner: every space's proposals, the others' shares on its line; the other spaces' plans
-        // that wait come after the space's own.
-        assertSays(page, "const proposals = wikiProposalsBanner(spaces, space.id, names);", in: Self.activity)
+        // The first banner: this space's proposals alone, into its own Review; the other spaces' plans that
+        // wait come after the space's own.
+        assertSays(page, "const proposals = wikiProposalsBanner(spaces, space.id);", in: Self.activity)
         assertSays(page, "const elsewhere = spaces.filter((row) => row.id !== space.id && (row.planWaiting ?? 0) > 0);",
                    in: Self.activity)
         let card = try source(Self.planCard)
@@ -464,7 +466,7 @@ final class WikiCopyParityTests: XCTestCase {
         // desktop's directory column (board docs/mocks/wiki-rail 02 ③). The status row is Activity's alone.
         assertSays(frame, "<div className=\"wk-search\" role=\"search\">", in: Self.page)
         assertOrder(frame, ["<h1 className=\"page-title\">{WIKI_TITLE}</h1>",
-                            "{space && (home || activity) && <WikiHomeState spaceId={space.id} />}",
+                            "<WikiHomeState spaceId={space.id} action={home ? <WikiHomeRunNow spaceId={space.id} /> : undefined} />",
                             "{space && search}",
                             "<div className={`wk-layout${home ? ' home' : ''}`}>"], "the web's head, line and search")
         XCTAssertFalse(frame.contains("<WikiStatusRow"), "the web's frame draws the status row, which is Activity's alone")

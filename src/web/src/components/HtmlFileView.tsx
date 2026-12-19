@@ -178,6 +178,40 @@ export function HtmlFrame({ html, title, className, style }: { html: string; tit
   return <iframe key={html} ref={frameRef} className={className} style={style} sandbox="allow-scripts" src={HTML_FRAME_URL} title={title} />;
 }
 
+/**
+ * The stylesheets a page links by a path of its own, which an upload of the page alone does not carry: a board's
+ * `<link rel="stylesheet" href="board.css">` resolves against the frame's address, and the page draws unstyled. The
+ * runner puts such stylesheets inside a page it uploads (standalone_html.go), so this names what it could not, and
+ * what pages uploaded before it did still link. A `<base>` naming another site leaves them reachable.
+ */
+export function unattachedStylesheets(html: string): string[] {
+  const doc = new DOMParser().parseFromString(html, 'text/html');
+  const base = doc.querySelector('base[href]')?.getAttribute('href')?.trim() ?? '';
+  if (/^([a-z][a-z0-9+.-]*:|\/\/)/i.test(base)) return [];
+  const names: string[] = [];
+  for (const link of Array.from(doc.querySelectorAll('link[href]'))) {
+    const rel = (link.getAttribute('rel') ?? '').toLowerCase().split(/\s+/);
+    if (!rel.includes('stylesheet') || rel.includes('alternate')) continue;
+    const href = (link.getAttribute('href') ?? '').trim();
+    if (href === '' || /^([a-z][a-z0-9+.-]*:|\/\/|#)/i.test(href)) continue;
+    const name = href.split(/[?#]/)[0].split('/').pop() || href;
+    if (!names.includes(name)) names.push(name);
+  }
+  return names;
+}
+
+/** One line over an HTML preview that links stylesheets it does not carry, so the page reads as missing them, not broken. */
+export function MissingStylesNote({ data, className }: { data: LoadedPreviewFile; className: string }) {
+  const names = useMemo(() => (data.kind === 'html' && data.text ? unattachedStylesheets(data.text) : []), [data]);
+  if (names.length === 0) return null;
+  const list = names.length === 1 ? names[0] : `${names.slice(0, -1).join(', ')} and ${names[names.length - 1]}`;
+  return (
+    <div className={`file-preview-styles-note ${className}`} role="note">
+      This page may be missing styles: {list} {names.length === 1 ? "wasn't" : "weren't"} attached with it.
+    </div>
+  );
+}
+
 export function savePreviewFile(blob: Blob, name: string): void {
   saveUserFile(inertObjectUrl(blob), name);
 }
@@ -386,6 +420,7 @@ export function HtmlFilePanel({
           </button>
         </Tooltip>
       </div>
+      {data != null && <MissingStylesNote data={data} className="html-panel-styles-note" />}
       <div className="html-panel-body" ref={bodyRef} data-kind={kind} data-zoom={kind === 'html' ? zoom : undefined}>
         {data != null ? (
           <FilePreviewBody

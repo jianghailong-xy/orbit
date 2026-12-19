@@ -1,0 +1,373 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<title>Workspace settings — redesign</title>
+<style>
+  :root { --border: #dee0e3; --border-subtle: #eceef1; --text-1: #1f2329; --text-2: #646a73; --text-3: #8f959e;
+    --brand: #3370ff; --brand-tint: #eaf1ff; --success: #2ea121; --success-tint: #e9f7e6; --warn: #d97706; --warn-tint: #fff4e0;
+    --danger: #f54a45; --danger-tint: #fdecec; --fill: #f2f3f5; }
+  * { box-sizing: border-box; }
+  body { margin: 0; background: #eef0f3; font: 15px/1.55 Inter, "Helvetica Neue", Arial, sans-serif; color: var(--text-1); }
+  code, .mono { font-family: "JetBrains Mono", "DejaVu Sans Mono", monospace; }
+
+  /* ---------- board chrome ---------- */
+  .b-part { width: 1500px; padding: 36px 40px 40px; background: #fff; margin: 0 0 24px; }
+  .b-part h2 { font-size: 26px; margin: 0 0 4px; }
+  .b-sub { color: var(--text-2); margin: 0 0 22px; max-width: 1180px; }
+  .b-row { display: flex; gap: 24px; align-items: flex-start; }
+  .b-col { flex: 1; min-width: 0; }
+  .b-tag { display: inline-block; font-size: 13px; font-weight: 600; padding: 2px 10px; border-radius: 999px; margin-bottom: 8px; }
+  .b-tag.today { background: var(--fill); color: var(--text-2); }
+  .b-tag.new { background: var(--brand-tint); color: var(--brand); }
+  .b-frame { position: relative; border: 1px solid var(--border); border-radius: 10px; overflow: hidden; box-shadow: 0 2px 10px rgba(0,0,0,.06); background: #fff; }
+  .b-frame img { display: block; width: 100%; }
+  .b-pin { position: absolute; transform: translate(-50%, -50%); width: 26px; height: 26px; border-radius: 50%; z-index: 5;
+    background: var(--danger); color: #fff; font: 700 14px/26px Inter, sans-serif; text-align: center; box-shadow: 0 0 0 3px #fff; }
+  .b-pin.g { background: var(--brand); }
+  .b-notes { margin: 22px 0 0; padding: 0; list-style: none; display: grid; grid-template-columns: 1fr 1fr; gap: 10px 36px; }
+  .b-notes.one { grid-template-columns: 1fr; }
+  .b-notes li { display: flex; gap: 10px; }
+  .b-n { flex: none; width: 22px; height: 22px; border-radius: 50%; background: var(--danger); color: #fff; font: 700 12px/22px Inter, sans-serif; text-align: center; margin-top: 2px; }
+  .b-n.g { background: var(--brand); }
+  .b-notes code { font-size: 13px; background: var(--fill); padding: 1px 5px; border-radius: 4px; }
+  .b-cap { font-size: 13px; color: var(--text-2); margin: 10px 0 0; }
+
+  /* ---------- the mocked page ---------- */
+  .pg { padding: 40px 56px 48px; }
+  .pg-col { width: 880px; margin: 0 auto; }
+  .hd { display: flex; align-items: flex-start; gap: 16px; margin-bottom: 8px; }
+  .hd h1 { font-size: 28px; line-height: 1.2; margin: 0; }
+  .hd .meta { color: var(--text-2); margin: 6px 0 0; font-size: 14px; }
+  .hd .meta a { color: var(--text-2); text-decoration: none; border-bottom: 1px dotted var(--text-3); }
+  .hd .act { margin-left: auto; display: flex; gap: 8px; }
+  .btn { display: inline-flex; align-items: center; gap: 6px; height: 32px; padding: 0 12px; border: 1px solid var(--border); border-radius: 8px;
+    background: #fff; font: 500 14px Inter, sans-serif; color: var(--text-1); white-space: nowrap; }
+  .btn.icon { width: 32px; padding: 0; justify-content: center; color: var(--text-2); }
+  .btn.sm { height: 28px; font-size: 13px; padding: 0 10px; }
+  .btn.primary { background: var(--brand); border-color: var(--brand); color: #fff; }
+  .btn.danger { color: var(--danger); border-color: #f6b8b6; }
+  .btn.ghost { border-color: transparent; color: var(--brand); padding: 0 6px; }
+  .sec { margin-top: 32px; }
+  .sec-h { display: flex; align-items: center; gap: 12px; margin-bottom: 4px; }
+  .sec-h h2 { font-size: 17px; margin: 0; }
+  .sec-h .r { margin-left: auto; }
+  .sec-d { color: var(--text-2); font-size: 13px; margin: 0 0 10px; }
+  .card { border: 1px solid var(--border); border-radius: 12px; background: #fff; }
+  .row { display: flex; align-items: center; gap: 24px; padding: 14px 20px; min-height: 64px; }
+  .row + .row { border-top: 1px solid var(--border-subtle); }
+  .row .l { flex: 1; min-width: 0; }
+  .row .t { font-weight: 500; }
+  .row .d { color: var(--text-2); font-size: 13px; margin-top: 2px; }
+  .row .d b { color: var(--text-1); font-weight: 500; }
+  .row.nested { padding-left: 44px; }
+  .row.nested .t::before { content: "↳ "; color: var(--text-3); }
+  .row.dim .t, .row.dim .d { color: var(--text-3); }
+  .input { height: 34px; border: 1px solid var(--border); border-radius: 8px; padding: 0 12px; display: flex; align-items: center; width: 340px; font-size: 14px; background: #fff; }
+  .input.mono { font-size: 13px; }
+  .select { height: 32px; border: 1px solid var(--border); border-radius: 8px; padding: 0 10px 0 12px; display: inline-flex; align-items: center; justify-content: space-between;
+    gap: 10px; min-width: 128px; font-size: 14px; background: #fff; }
+  .select::after { content: ""; width: 7px; height: 7px; border-right: 1.5px solid var(--text-2); border-bottom: 1.5px solid var(--text-2); transform: translateY(-2px) rotate(45deg); }
+  .select.w { min-width: 200px; }
+  .sw { width: 40px; height: 22px; border-radius: 11px; background: var(--brand); position: relative; flex: none; }
+  .sw::after { content: ""; position: absolute; top: 2px; right: 2px; width: 18px; height: 18px; border-radius: 50%; background: #fff; box-shadow: 0 1px 2px rgba(0,0,0,.2); }
+  .sw.off { background: #c9cdd4; }
+  .sw.off::after { right: auto; left: 2px; }
+  .sw.dis { opacity: .45; }
+  .val { color: var(--text-2); font-size: 14px; }
+
+  /* machines */
+  .mrow { display: grid; grid-template-columns: 18px 26px 36px 1fr auto auto 32px; align-items: center; gap: 12px; padding: 14px 16px 14px 12px; }
+  .mrow + .mrow { border-top: 1px solid var(--border-subtle); }
+  .grip { color: #b5bac1; font-size: 15px; letter-spacing: -1px; }
+  .rank { width: 24px; height: 24px; border-radius: 50%; background: var(--brand-tint); color: var(--brand); font: 600 12px/24px Inter, sans-serif; text-align: center; }
+  .rank.off { background: var(--fill); color: var(--text-3); }
+  .mi { width: 36px; height: 36px; border-radius: 9px; background: var(--fill); display: flex; align-items: center; justify-content: center; }
+  .mi svg { width: 20px; height: 20px; stroke: var(--text-2); fill: none; stroke-width: 1.6; }
+  .mn { font-weight: 600; }
+  .mn .os { font-weight: 400; color: var(--text-2); font-size: 13px; margin-left: 6px; }
+  .md { color: var(--text-2); font-size: 13px; margin-top: 1px; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+  .md .mono { font-size: 12.5px; color: var(--text-1); }
+  .st { display: inline-flex; align-items: center; gap: 6px; font-size: 13px; color: var(--text-1); min-width: 104px; }
+  .st::before { content: ""; width: 8px; height: 8px; border-radius: 50%; background: var(--success); }
+  .st.off::before { background: #c9cdd4; } .st.off { color: var(--text-2); }
+  .st.warn::before { background: var(--warn); }
+  .st.err::before { background: var(--danger); } .st.err { color: var(--danger); }
+  .mfoot { border-top: 1px solid var(--border-subtle); padding: 10px 16px; font-size: 13px; color: var(--text-2); display: flex; align-items: center; }
+
+  /* landing segmented */
+  .seg { display: inline-flex; border: 1px solid var(--border); border-radius: 8px; padding: 2px; background: var(--fill); }
+  .seg span { padding: 4px 12px; border-radius: 6px; font-size: 13px; font-weight: 500; color: var(--text-2); }
+  .seg span.on { background: #fff; color: var(--text-1); box-shadow: 0 1px 2px rgba(0,0,0,.12); }
+
+  /* popovers for part 3 */
+  .pop { border: 1px solid var(--border); border-radius: 10px; background: #fff; box-shadow: 0 8px 24px rgba(0,0,0,.12); padding: 6px; width: 300px; }
+  .pop .it { padding: 8px 10px; border-radius: 6px; font-size: 14px; }
+  .pop .it.sel { background: var(--brand-tint); }
+  .pop .it .s { color: var(--text-2); font-size: 12.5px; margin-top: 2px; }
+  .pop .it.red { color: var(--danger); }
+  .pop hr { border: 0; border-top: 1px solid var(--border-subtle); margin: 4px 0; }
+  .chips { display: flex; flex-wrap: wrap; gap: 6px; }
+  .chip { font-size: 12.5px; padding: 2px 8px; border-radius: 6px; background: var(--fill); color: var(--text-1); }
+  .panel-t { font-weight: 600; font-size: 15px; margin: 0 0 10px; }
+  .panel { padding: 22px; border: 1px dashed var(--border); border-radius: 12px; background: #fafbfc; }
+  .panel + .panel { margin-top: 20px; }
+</style>
+</head>
+<body>
+
+<!-- ================= Part 1: today ================= -->
+<section class="b-part" id="part-1">
+  <h2>Workspace settings · ① What's wrong today</h2>
+  <p class="b-sub">The real page for <code>orbit-ws01</code> (web, light). It works, but it reads as a dump: the machine cards are mostly raw runner capability strings, statuses repeat without saying what they are, and the bottom half switches style halfway down.</p>
+  <div class="b-row">
+    <div class="b-col">
+      <span class="b-tag today">Today · top</span>
+      <div class="b-frame"><img src="today-1.png" alt="">
+        <span class="b-pin" style="left:26%;top:16.4%">1</span>
+        <span class="b-pin" style="left:74%;top:23.4%">2</span>
+        <span class="b-pin" style="left:27%;top:31.3%">3</span>
+        <span class="b-pin" style="left:5%;top:26%">4</span>
+        <span class="b-pin" style="left:47%;top:48.2%">5</span>
+        <span class="b-pin" style="left:17%;top:52.4%">6</span>
+        <span class="b-pin" style="left:31%;top:77%">7</span>
+      </div>
+    </div>
+    <div class="b-col">
+      <span class="b-tag today">Today · bottom</span>
+      <div class="b-frame"><img src="today-2.png" alt="">
+        <span class="b-pin" style="left:76%;top:13.6%">8</span>
+        <span class="b-pin" style="left:31%;top:19%">9</span>
+        <span class="b-pin" style="left:15%;top:35.5%">10</span>
+        <span class="b-pin" style="left:14%;top:44.6%">11</span>
+        <span class="b-pin" style="left:84%;top:72.3%">12</span>
+      </div>
+    </div>
+  </div>
+  <ul class="b-notes">
+    <li><span class="b-n">1</span><span>"2 attached machines" is said three times: in the header, as a second heading under <b>Machines</b>, and implied by the cards.</span></li>
+    <li><span class="b-n">2</span><span>Each card prints every runner capability as a chip: 8–9 of them, including an internal feature flag (<code>codex-rate-limit-reset-v2</code>) and the <code>provider:</code> prefix. They push the name, folder and status out of sight.</span></li>
+    <li><span class="b-n">3</span><span><b>Ready · Ready</b>: one is the machine's presence, the other the repository clone. Nothing says which; Mac mini shows <b>Online · Ready</b> for the same state.</span></li>
+    <li><span class="b-n">4</span><span>Priority is only marked on the first card ("1st priority"); the second has no rank. The drag handle sits alone in an empty gutter.</span></li>
+    <li><span class="b-n">5</span><span>What <b>Manual only</b> means is a footnote under the list, away from the <b>Auto</b> select it explains. <b>Remove</b> sits as a full button on every card.</span></li>
+    <li><span class="b-n">6</span><span><b>Location</b> holds Name and Repository URL — neither is a location. The URL is cut off in a fixed-width field.</span></li>
+    <li><span class="b-n">7</span><span><b>Landing</b> is two large radio blocks with two-line paragraphs each — the tallest section on the page, for one choice.</span></li>
+    <li><span class="b-n">8</span><span><b>Model</b> is a read-only sentence mixing two facts (task runs vs. your own sessions) with no control and no hint where to change it.</span></li>
+    <li><span class="b-n">9</span><span><b>Compact</b> uses a full-width select with a paragraph under it — the only row that breaks name-left / control-right.</span></li>
+    <li><span class="b-n">10</span><span><b>SUBAGENTS</b> switches style: an uppercase caption, no card, wider than the column every other section uses.</span></li>
+    <li><span class="b-n">11</span><span><b>Workflows</b> needs SubAgents (turning it on turns SubAgents on) but is drawn as an independent peer.</span></li>
+    <li><span class="b-n">12</span><span>Agent environment mixes <b>Edit / View / Manage</b> buttons of different widths; "Agent tools" description wraps to two lines.</span></li>
+  </ul>
+</section>
+
+<!-- ================= Part 2: proposal ================= -->
+<section class="b-part" id="part-2">
+  <h2>② Proposal · the same page, regrouped and quieter</h2>
+  <p class="b-sub">Same settings, same API, nothing added or removed. One 880px column, every section a card of name-left / control-right rows (<code>SettingsSection</code> · <code>SettingsCard</code> · <code>SettingsRow</code>), seven sections in the order people reach for them.</p>
+  <div class="b-frame">
+    <div class="pg"><div class="pg-col" style="position:relative">
+
+      <span class="b-pin g" style="left:-26px;top:20px">1</span>
+      <div class="hd">
+        <div>
+          <h1>orbit-ws01</h1>
+          <p class="meta"><a>jianghailong-xy/orbit</a> · 26 sessions · last used 6h ago</p>
+        </div>
+        <div class="act"><span class="btn">Open console</span><span class="btn icon">⋮</span></div>
+      </div>
+
+      <!-- Machines -->
+      <div class="sec" style="position:relative">
+        <span class="b-pin g" style="left:-26px;top:12px">2</span>
+        <div class="sec-h"><h2>Machines</h2><span class="r"><span class="btn sm">+ Add machine</span></span></div>
+        <p class="sec-d">New sessions go to the first ready machine set to Auto, top to bottom. Drag to reorder.</p>
+        <div class="card">
+          <div class="mrow">
+            <span class="grip">⠿</span><span class="rank">1</span>
+            <span class="mi"><svg viewBox="0 0 24 24"><path d="M7 18h10a4 4 0 0 0 .6-7.95A6 6 0 0 0 6.2 9.1 4.5 4.5 0 0 0 7 18z"/></svg></span>
+            <div><div class="mn">Orbit Cloud<span class="os">Linux</span></div>
+              <div class="md"><span class="mono">~/orbit</span> · Claude, Codex, OpenCode, Antigravity, DSH, Cursor, Grok</div></div>
+            <span class="st">Ready</span>
+            <span class="select">Auto</span>
+            <span class="btn icon">⋯</span>
+          </div>
+          <div class="mrow">
+            <span class="grip">⠿</span><span class="rank">2</span>
+            <span class="mi"><svg viewBox="0 0 24 24"><rect x="4" y="7" width="16" height="10" rx="2"/><path d="M8 20h8"/></svg></span>
+            <div><div class="mn">long's Mac mini<span class="os">macOS</span></div>
+              <div class="md"><span class="mono">~/orbit</span> · Claude, Codex, OpenCode, Antigravity, DSH, Grok</div></div>
+            <span class="st">Ready</span>
+            <span class="select">Auto</span>
+            <span class="btn icon">⋯</span>
+          </div>
+        </div>
+        <span class="b-pin g" style="left:595px;top:66px">3</span>
+        <span class="b-pin g" style="left:700px;top:66px">4</span>
+        <span class="b-pin g" style="left:-26px;top:125px">5</span>
+      </div>
+
+      <!-- General -->
+      <div class="sec" style="position:relative">
+        <span class="b-pin g" style="left:-26px;top:12px">6</span>
+        <div class="sec-h"><h2>General</h2></div>
+        <div class="card">
+          <div class="row"><div class="l"><div class="t">Name</div></div><div class="input">orbit-ws01</div></div>
+          <div class="row"><div class="l"><div class="t">Repository</div><div class="d">Used for project integration. Detected from origin when empty.</div></div>
+            <div class="input mono">github.com/jianghailong-xy/orbit</div></div>
+        </div>
+      </div>
+
+      <!-- Landing -->
+      <div class="sec" style="position:relative">
+        <span class="b-pin g" style="left:-26px;top:12px">7</span>
+        <div class="sec-h"><h2>Landing</h2></div>
+        <div class="card">
+          <div class="row"><div class="l"><div class="t">How finished work reaches main</div>
+            <div class="d">Orbit pushes to main with your GitHub account. If GitHub refuses, it opens a pull request.</div></div>
+            <span class="seg"><span class="on">Push as me</span><span>Pull request</span></span></div>
+        </div>
+      </div>
+
+      <!-- Sessions -->
+      <div class="sec" style="position:relative">
+        <span class="b-pin g" style="left:-26px;top:12px">8</span>
+        <div class="sec-h"><h2>Sessions</h2></div>
+        <div class="card">
+          <div class="row"><div class="l"><div class="t">Worktree isolation</div><div class="d">Each session runs in its own git worktree.</div></div><span class="sw"></span></div>
+          <div class="row"><div class="l"><div class="t">Model</div>
+            <div class="d">Task runs: <b>smart selection</b> · Sessions you open: <b>DeepSeek V4.1 Flash 1214</b>, Claude Code via DeepSeek</div>
+            <div class="d" style="color:var(--text-3)">Pick another for one session in its composer.</div></div></div>
+          <div class="row"><div class="l"><div class="t">Compact Claude Code sessions at</div>
+            <div class="d">Smaller spends less quota but can lose detail. Applies to the next session.</div></div>
+            <span class="select w">Default</span></div>
+          <div class="row"><div class="l"><div class="t">Import Claude Code history</div><div class="d">2 conversations in this folder on Orbit Cloud</div></div><span class="btn">Import</span></div>
+        </div>
+      </div>
+
+      <!-- SubAgents -->
+      <div class="sec" style="position:relative">
+        <span class="b-pin g" style="left:-26px;top:12px">9</span>
+        <div class="sec-h"><h2>SubAgents</h2></div>
+        <div class="card">
+          <div class="row"><div class="l"><div class="t">SubAgents</div><div class="d">Let this agent hand work to other providers in the same folder.</div></div><span class="sw"></span></div>
+          <div class="row nested"><div class="l"><div class="t">Workflows</div><div class="d">Run a script that starts many SubAgents and wakes this agent once.</div></div><span class="sw"></span></div>
+          <div class="row"><div class="l"><div class="t">Providers</div><div class="d">17 of 18 enabled providers. Block one to keep SubAgents off it.</div></div><span class="btn">Edit</span></div>
+        </div>
+      </div>
+
+      <!-- Agent environment -->
+      <div class="sec" style="position:relative">
+        <span class="b-pin g" style="left:-26px;top:12px">10</span>
+        <div class="sec-h"><h2>Agent environment</h2></div>
+        <div class="card">
+          <div class="row"><div class="l"><div class="t">Environment variables</div><div class="d">None</div></div><span class="btn">Edit</span></div>
+          <div class="row"><div class="l"><div class="t">Instructions</div><div class="d">Added to every run's runtime instructions · none yet</div></div><span class="btn">Edit</span></div>
+          <div class="row"><div class="l"><div class="t">Always allowed</div><div class="d">Nothing yet</div></div><span class="btn">Edit</span></div>
+          <div class="row"><div class="l"><div class="t">Agent tools</div><div class="d">Orbit's tools, instructions and playbooks agents here are given.</div></div><span class="btn">View</span></div>
+        </div>
+      </div>
+
+      <!-- Danger -->
+      <div class="sec">
+        <div class="sec-h"><h2 style="color:var(--danger)">Danger zone</h2></div>
+        <div class="card">
+          <div class="row"><div class="l"><div class="t">Disable workspace</div><div class="d">Park it: no new sessions start here until you turn it back on.</div></div><span class="sw off"></span></div>
+          <div class="row"><div class="l"><div class="t">Delete workspace</div><div class="d">Leaves your list; its sessions and tasks are kept and stay linked to it.</div></div><span class="btn danger">Delete</span></div>
+        </div>
+      </div>
+
+    </div></div>
+  </div>
+  <ul class="b-notes">
+    <li><span class="b-n g">1</span><span><b>Header</b>: name, then repository · sessions · last used (the machine count moves to the Machines section, said once). <b>Open console</b> becomes a visible button; <b>Duplicate</b> stays in ⋮.</span></li>
+    <li><span class="b-n g">2</span><span><b>Machines</b> becomes one card of compact rows instead of a card per machine. <b>+ Add machine</b> moves to the section heading as a normal-weight button; the duplicate "2 attached machines" heading goes.</span></li>
+    <li><span class="b-n g">3</span><span><b>One status per machine</b>, merged from presence and clone: <b>Ready</b> (online, repo cloned) · <b>Offline</b> · <b>Cloning…</b> · <b>Clone failed</b>. See ③ for every state.</span></li>
+    <li><span class="b-n g">4</span><span><b>Remove</b> moves into ⋯ (with "Show details"); the Auto / Manual only select explains itself in its menu, so the footnote goes.</span></li>
+    <li><span class="b-n g">5</span><span><b>Every row has a rank</b> (1, 2…); manual-only rows show a grey "–" since Auto never picks them. Providers become one plain-language line; <code>os:</code> becomes the OS name next to the machine; internal flags are hidden.</span></li>
+    <li><span class="b-n g">6</span><span><b>Location → General</b>. Repository shows the full URL without <code>https://</code> in a wider field.</span></li>
+    <li><span class="b-n g">7</span><span><b>Landing</b> becomes one row with a segmented control; the description under it follows the choice (one sentence each). "Default" moves into the segmented hint, not a badge.</span></li>
+    <li><span class="b-n g">8</span><span><b>Model</b> stays read-only (it isn't a workspace field) but shows the two facts as labelled values and says where to change it. <b>Compact</b>, and the per-engine account pickers when shown, become normal rows with a 200px select and a one-line description.</span></li>
+    <li><span class="b-n g">9</span><span><b>SubAgents</b> gets the same section + card as everything else. <b>Workflows</b> is indented under it and greys out when SubAgents is off.</span></li>
+    <li><span class="b-n g">10</span><span><b>Agent environment</b>: editable rows say <b>Edit</b>, the read-only one says <b>View</b> and sits last. Every description fits on one line.</span></li>
+  </ul>
+</section>
+
+<!-- ================= Part 3: states ================= -->
+<section class="b-part" id="part-3">
+  <h2>③ States the new rows need</h2>
+  <p class="b-sub">What changes when a machine isn't ready, when someone opens a menu, picks the other landing mode, or turns SubAgents off.</p>
+  <div class="b-row">
+    <div class="b-col">
+      <div class="panel">
+        <p class="panel-t">Machine row — every status</p>
+        <div class="card">
+          <div class="mrow"><span class="grip">⠿</span><span class="rank">1</span><span class="mi"><svg viewBox="0 0 24 24"><path d="M7 18h10a4 4 0 0 0 .6-7.95A6 6 0 0 0 6.2 9.1 4.5 4.5 0 0 0 7 18z"/></svg></span>
+            <div><div class="mn">Orbit Cloud<span class="os">Linux</span></div><div class="md"><span class="mono">~/orbit</span> · 7 providers</div></div>
+            <span class="st">Ready</span><span class="select">Auto</span><span class="btn icon">⋯</span></div>
+          <div class="mrow"><span class="grip">⠿</span><span class="rank">2</span><span class="mi"><svg viewBox="0 0 24 24"><rect x="4" y="7" width="16" height="10" rx="2"/><path d="M8 20h8"/></svg></span>
+            <div><div class="mn">long's Mac mini<span class="os">macOS</span></div><div class="md">Last seen 2h ago</div></div>
+            <span class="st off">Offline</span><span class="select">Auto</span><span class="btn icon">⋯</span></div>
+          <div class="mrow"><span class="grip">⠿</span><span class="rank">3</span><span class="mi"><svg viewBox="0 0 24 24"><rect x="4" y="7" width="16" height="10" rx="2"/><path d="M8 20h8"/></svg></span>
+            <div><div class="mn">orbit-ws05<span class="os">macOS</span></div><div class="md">Cloning jianghailong-xy/orbit…</div></div>
+            <span class="st warn">Cloning…</span><span class="select">Auto</span><span class="btn icon">⋯</span></div>
+          <div class="mrow"><span class="grip">⠿</span><span class="rank">4</span><span class="mi"><svg viewBox="0 0 24 24"><path d="M7 18h10a4 4 0 0 0 .6-7.95A6 6 0 0 0 6.2 9.1 4.5 4.5 0 0 0 7 18z"/></svg></span>
+            <div><div class="mn">orbit-ws03<span class="os">Linux</span></div><div class="md" style="color:var(--danger)">Couldn't clone: permission denied · <u>Retry</u></div></div>
+            <span class="st err">Clone failed</span><span class="select">Auto</span><span class="btn icon">⋯</span></div>
+          <div class="mrow"><span class="grip">⠿</span><span class="rank off">–</span><span class="mi"><svg viewBox="0 0 24 24"><rect x="4" y="7" width="16" height="10" rx="2"/><path d="M8 20h8"/></svg></span>
+            <div><div class="mn">GPU box<span class="os">Linux</span></div><div class="md"><span class="mono">~/src/orbit</span> · Runs only when picked</div></div>
+            <span class="st">Ready</span><span class="select">Manual only</span><span class="btn icon">⋯</span></div>
+          <div class="mfoot">5 machines · 4 on Auto</div>
+        </div>
+        <p class="b-cap">Manual-only rows sort to the bottom and show "–" for rank. The footer gives the count the header no longer carries.</p>
+      </div>
+      <div class="panel">
+        <p class="panel-t">SubAgents off</p>
+        <div class="card">
+          <div class="row"><div class="l"><div class="t">SubAgents</div><div class="d">Let this agent hand work to other providers in the same folder.</div></div><span class="sw off"></span></div>
+          <div class="row nested dim"><div class="l"><div class="t">Workflows</div><div class="d">Needs SubAgents. Turning it on turns SubAgents on too.</div></div><span class="sw off"></span></div>
+          <div class="row dim"><div class="l"><div class="t">Providers</div><div class="d">17 of 18 enabled providers.</div></div><span class="btn" style="color:var(--text-3)">Edit</span></div>
+        </div>
+      </div>
+    </div>
+    <div class="b-col" style="flex:.8">
+      <div class="panel">
+        <p class="panel-t">Machine ⋯ menu</p>
+        <div style="display:flex;gap:20px;align-items:flex-start">
+          <div class="pop" style="width:220px">
+            <div class="it">Show details</div>
+            <hr><div class="it red">Remove from workspace</div>
+          </div>
+          <div class="card" style="flex:1;padding:14px 16px">
+            <div style="font-weight:600;margin-bottom:8px">Details · Orbit Cloud</div>
+            <div class="d" style="font-size:13px;color:var(--text-2);margin-bottom:6px">Providers</div>
+            <div class="chips"><span class="chip">Claude</span><span class="chip">Codex</span><span class="chip">OpenCode</span><span class="chip">Antigravity</span><span class="chip">DSH</span><span class="chip">Cursor</span><span class="chip">Grok</span></div>
+            <div class="d" style="font-size:13px;color:var(--text-2);margin:10px 0 4px">Folder</div>
+            <div class="mono" style="font-size:13px">~/orbit</div>
+            <div class="d" style="font-size:13px;color:var(--text-2);margin:10px 0 4px">Repository</div>
+            <div style="font-size:13px">Cloned · up to date</div>
+          </div>
+        </div>
+        <p class="b-cap">"Show details" opens a side drawer with the full provider list, folder and clone state. Raw capability strings and internal flags never appear in the list.</p>
+      </div>
+      <div class="panel">
+        <p class="panel-t">Routing select, open</p>
+        <div class="pop">
+          <div class="it sel"><b>Auto</b><div class="s">New sessions can land here, in priority order.</div></div>
+          <div class="it"><b>Manual only</b><div class="s">Runs only when someone picks this machine.</div></div>
+        </div>
+      </div>
+      <div class="panel">
+        <p class="panel-t">Landing → Pull request</p>
+        <div class="card">
+          <div class="row"><div class="l"><div class="t">How finished work reaches main</div>
+            <div class="d">Orbit pushes when GitHub allows it. When main needs a pull request, Orbit opens one and merges it once required checks and reviews pass.</div></div>
+            <span class="seg"><span>Push as me</span><span class="on">Pull request</span></span></div>
+        </div>
+        <p class="b-cap">Hovering "Push as me" says "Default"; the "Needs the right to push to main" caveat moves to its tooltip.</p>
+      </div>
+    </div>
+  </div>
+</section>
+
+</body>
+</html>

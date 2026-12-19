@@ -30,7 +30,7 @@ import { admitRunner, RUNNER_OWNER_STATE } from '../runner-api/runner-auth.guard
 import type { KubeExec } from './kube-client';
 import { authorizeManagedRunnerInstance } from './managed-runner-instance';
 import { SANDBOX_INIT, WINDOWS_CONTAINER } from './managed-sandbox-pods';
-import { SandboxControl } from './sandbox-control';
+import { isLandingShellStepSandbox, SandboxControl } from './sandbox-control';
 import { SANDBOX_QUEUED_NOT_RUNNING } from './sandbox-queue';
 import {
   attachExec,
@@ -100,6 +100,7 @@ import {
   parseExecQuery,
   SANDBOX_COPY_MAX_BYTES,
   SANDBOX_EXEC_BAD_REQUEST,
+  stoppedWhy,
   WINDOWS_RUN_RECORD_MAX,
   windowsRunRecord,
   type ExecRequest,
@@ -452,25 +453,30 @@ export class ExecRelay {
     };
     if (!reattach) return lostIt();
     void this.deps.prisma.managedSandbox
-      .findUnique({ where: { id: this.sandbox.id }, select: { state: true, stopReason: true } })
+      .findUnique({ where: { id: this.sandbox.id }, select: { state: true, stopReason: true, failure: true } })
       .then((row) => {
         if (this.ended) return;
         if (row && (EXEC_SANDBOX_STATES as readonly string[]).includes(row.state)) return lostIt();
-        this.stopped(row?.stopReason ?? null);
+        this.stopped(row?.stopReason ?? null, row?.failure ?? null);
       })
       .catch(lostIt);
   }
 
-  /** The sandbox stopped under the command (§8, "close on stop"). */
-  private stopped(stopReason: string | null): void {
+  /**
+   * The sandbox stopped under the command (§8, "close on stop"), told with its stop reason and the failure its row
+   * records when they are known.
+   */
+  private stopped(stopReason: string | null, failure: string | null = null): void {
+    const why = stoppedWhy(stopReason, failure);
     if (this.android) {
       this.send(controlMessage(this.windows
-        ? { type: 'error', code: stopReason ? 'SANDBOX_STOPPED' : 'SANDBOX_RESET', message: 'The Windows sandbox stopped or reset.' }
-        : { type: 'error', code: stopReason ? 'SANDBOX_STOPPED' : 'ANDROID_DEVICE_RESET', message: 'The Android device stopped or reset.' }));
+        ? { type: 'error', code: stopReason ? 'SANDBOX_STOPPED' : 'SANDBOX_RESET', message: stopReason ? `The Windows sandbox stopped${why}.` : 'The Windows sandbox stopped or reset.' }
+        : { type: 'error', code: stopReason ? 'SANDBOX_STOPPED' : 'ANDROID_DEVICE_RESET', message: stopReason ? `The Android device stopped${why}.` : 'The Android device stopped or reset.' }));
     } else if (this.mounting || this.directing) {
       this.send(controlMessage({ type: 'end', reason: 'SANDBOX_STOPPED', message: 'The sandbox stopped, and its mount with it.', ...(stopReason ? { stopReason } : {}) }));
     } else if (this.request.op === 'run' || this.request.op === 'attach') {
-      this.send(controlMessage({ ...endMessage({ killed: 'SANDBOX_STOPPED' }), ...(stopReason ? { stopReason } : {}) }));
+      const end = endMessage({ killed: 'SANDBOX_STOPPED' });
+      this.send(controlMessage({ ...end, message: `${String(end.message)}${why}`, ...(stopReason ? { stopReason } : {}), ...(stopReason && failure ? { failure } : {}) }));
     } else {
       this.send(controlMessage({ type: 'error', message: 'The sandbox stopped during the copy.' }));
     }
@@ -980,11 +986,11 @@ export class ExecRelay {
     } else if (this.attachment) this.record(() => beatExec(this.deps.prisma, this.attachment!, this.deps.now()));
     if (this.request.op === 'emu-reset') return;
     void this.deps.prisma.managedSandbox
-      .findUnique({ where: { id: this.sandbox.id }, select: { state: true, stopReason: true } })
+      .findUnique({ where: { id: this.sandbox.id }, select: { state: true, stopReason: true, failure: true } })
       .then((row) => {
         if (this.ended || (row && (EXEC_SANDBOX_STATES as readonly string[]).includes(row.state))) return;
         // Close on stop (§8): the supervisor ends every command as its Pod goes.
-        this.stopped(row?.stopReason ?? null);
+        this.stopped(row?.stopReason ?? null, row?.failure ?? null);
       })
       .catch(() => undefined);
   }
@@ -1189,6 +1195,7 @@ export class SandboxExecService implements OnApplicationBootstrap, OnModuleDestr
     });
     if (!sandbox) throw new Refusal(404, 'sandbox not found');
     if (caller.sessionId !== null) await this.control.refuseLandingShellStepSandbox({ id: caller.sessionId }, caller.accountId, sandbox.id);
+    const landingStepMount = caller.sessionId === null && caller.via === 'runner' && isLandingShellStepSandbox(sandbox);
     // The kind/op matrix (docs/windows-sandbox-design.md §7), enforced before anything is dispatched; then the
     // request's paths against the row's kind.
     const refusedKind = execKindRefusal(request.op, sandbox.kind);
@@ -1220,8 +1227,10 @@ export class SandboxExecService implements OnApplicationBootstrap, OnModuleDestr
       } else if (request.op === 'adb') {
         attachment = await attachAdb(this.prisma, sandboxId, caller.accountId, caller.sessionId, request.id, request.resume, deps.now());
       } else if (request.op === 'mount') {
-        // A mount shows the checkout of the session that asks (plan §6.2.3): the owner's own path has none to show.
-        if (caller.sessionId === null) {
+        // A mount shows the checkout of the session that asks (plan §6.2.3): the owner's own path has none to show. The
+        // one mount without a session is a landing SHELL step's (agent-first-landing.md §6.4.1, `tree: "mount"`): the
+        // runner that claimed the step serves the candidate's checkout into the step's own sandbox.
+        if (caller.sessionId === null && !landingStepMount) {
           throw new ExecAttachRefused(403, SANDBOX_MOUNT_NEEDS_SESSION, 'Only a session mounts its worktree in a sandbox, through the runner that hosts it. Your own terminal has no session, so it cannot mount.');
         }
         await this.settleUnheldMount(sandbox);
@@ -1231,7 +1240,11 @@ export class SandboxExecService implements OnApplicationBootstrap, OnModuleDestr
           deps.now(),
         );
       } else if (request.op === 'mount-attach') {
-        attachment = await retakeMount(this.prisma, { accountId: caller.accountId, sandboxId, sessionId: caller.sessionId, mountId: request.mountId }, deps.now());
+        attachment = await retakeMount(
+          this.prisma,
+          { accountId: caller.accountId, sandboxId, sessionId: caller.sessionId, mountId: request.mountId, sessionless: landingStepMount },
+          deps.now(),
+        );
       } else if (request.op === 'mount-direct') {
         // Setup and authorization only (plan §6.13.3): the peer policy is written here, before the daemon is asked.
         const lifecycle = deps.runtime.lifecycle;
@@ -1276,8 +1289,8 @@ export class SandboxExecService implements OnApplicationBootstrap, OnModuleDestr
     const relaying = request.op === 'mount' || request.op === 'mount-attach';
     const mountRow = relaying ? attachment!.execId : direct.grant?.execId ?? null;
     // A mount's `mounted`, and a reattach's `attached`, offer the direct path to a Cloud runner it reaches while the
-    // profile's switch is on (§6.13.7).
-    if (relaying && deps.runtime.lifecycle.sandbox.mountDirect === true) {
+    // profile's switch is on (§6.13.7). Its claim needs a session, so a landing step's mount stays on the relay.
+    if (relaying && caller.sessionId !== null && deps.runtime.lifecycle.sandbox.mountDirect === true) {
       direct = { offer: (await directPeer(this.prisma, caller.managedRunner, deps.runtime.lifecycle.runners)) !== null };
     }
     const relay = new ExecRelay(deps, sandbox, request, attachment, (r) => {

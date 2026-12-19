@@ -11,8 +11,8 @@ import { heldFilter, isHeld, sessionHeldSql } from './session-release';
  * - **executing**: something is running for the session right now — a dispatched turn, a turn the
  *   engine started for itself, a subagent, or a runner-hosted background job;
  * - **willWake**: nothing is executing, but something will give the session a turn without anybody
- *   sending it a message — a RESUME_SESSION watch it observes, a pending scheduled wake-up, an armed
- *   auto-retry;
+ *   sending it a message — a RESUME_SESSION watch it observes, a pending scheduled wake-up, a sandbox
+ *   of its own not started yet, an armed auto-retry;
  * - **holdsSlot**: a dispatched turn, and nothing wider: the turn state IN_FLIGHT, the explicit runner-slot fact
  *   (docs/session-status-retirement-plan.md §1.3). What the claim and the runner slot counts mean; a background job
  *   never blocks dispatch, and `phase` (RUNNING for a background job too) never decides it.
@@ -47,14 +47,16 @@ export interface SessionExecutionRow extends TurnStateFacts {
 }
 
 /**
- * What the wake facts read. The first two live in other tables (`watch`, `session_scheduled_wakeup`),
- * so a reader that asks in TypeScript fetches them beside the row.
+ * What the wake facts read. The first three live in other tables (`watch`, `session_scheduled_wakeup`,
+ * `managed_sandbox`), so a reader that asks in TypeScript fetches them beside the row.
  */
 export interface SessionWakeRow {
   /** An ACTIVE RESUME_SESSION watch has this session as its observer. */
   hasResumeWatch?: boolean | null;
   /** A PENDING scheduled wake-up is queued for this session. */
   hasPendingWakeup?: boolean | null;
+  /** A sandbox that runs for this session is on its way to RUNNING (`SANDBOX_ON_ITS_WAY_STATES`). */
+  hasSandboxOnItsWay?: boolean | null;
   retryAt?: Date | null;
 }
 
@@ -132,6 +134,26 @@ export const PENDING_WAKEUP: SessionFact<Pick<SessionWakeRow, 'hasPendingWakeup'
     )`,
 };
 
+/**
+ * The states of a sandbox on its way to RUNNING: being made, woken, or queued for room on Orbit Cloud. Each one ends
+ * RUNNING, FAILED or stopped, and the sandbox sweep tells the session it runs for of the first two as a turn
+ * (managed-runners/sandbox-sweep.ts `tellEvent`), so a session that ended its turn on one is waiting, not done.
+ */
+export const SANDBOX_ON_ITS_WAY_STATES = [
+  'RESOLVING', 'PROVISIONING', 'UNPACKING', 'STARTING', 'SEEDING', 'WAKING', 'QUEUED',
+] as const;
+
+/** A sandbox `sandbox_create` or `sandbox_wake` asked for this session has not started yet. */
+export const SANDBOX_ON_ITS_WAY: SessionFact<Pick<SessionWakeRow, 'hasSandboxOnItsWay'>> = {
+  holds: (row) => row.hasSandboxOnItsWay === true,
+  where: { runningManagedSandboxes: { some: { state: { in: [...SANDBOX_ON_ITS_WAY_STATES] } } } },
+  sql: (s) => `EXISTS (
+      SELECT 1 FROM "managed_sandbox" ${s}_sandbox
+       WHERE ${s}_sandbox."runs_for_session_id" = ${s}."id"
+         AND ${s}_sandbox."state" IN (${SANDBOX_ON_ITS_WAY_STATES.map((state) => `'${state}'`).join(', ')})
+    )`,
+};
+
 /** A failure the auto-retry sweep re-sends once it is likely to work. */
 export const ARMED_RETRY: SessionFact<Pick<SessionWakeRow, 'retryAt'>> = {
   holds: (row) => row.retryAt != null,
@@ -141,7 +163,7 @@ export const ARMED_RETRY: SessionFact<Pick<SessionWakeRow, 'retryAt'>> = {
 
 /** Work that runs outside a dispatched turn, which leaves the turn state where the last turn left it. */
 const OUTSIDE_TURN_FACTS = [ENGINE_TURN, RUNNING_SUBAGENT, RUNNING_BG_JOB] as const;
-const WAKE_FACTS = [RESUME_WATCH, PENDING_WAKEUP, ARMED_RETRY] as const;
+const WAKE_FACTS = [RESUME_WATCH, PENDING_WAKEUP, SANDBOX_ON_ITS_WAY, ARMED_RETRY] as const;
 
 // "Has not ended" is held, the release column (plan step 4.3). A runner's held rows are read through
 // session_runner_held_idx (migration 1628), which answers `finished_at IS NULL` beside the runner (managed runner sleep).

@@ -78,7 +78,12 @@ internal data class SubagentRun(val toolUseId: String, val type: String, val bac
     val slotWait: SubagentSlotWait? = null,
     /** A cross-machine run in a GitHub workspace (docs/workspace-machines-design.md §7.2, §9.4): the machine it ran on, the checkpoint
      * it was synced from, and the commit it returned once a write-capable run's changes synced back. All null otherwise. */
-    val targetMachineName: String? = null, val syncBaseSha: String? = null, val syncResultSha: String? = null) {
+    val targetMachineName: String? = null, val syncBaseSha: String? = null, val syncResultSha: String? = null,
+    /** The machine a remote run went to, sent only when its workspace has several; null from older servers. */
+    val machineName: String? = null) {
+    /** Where it ran, as the Agents list names it: the machine when its workspace has several, else the workspace;
+     * null on the session's own machine. */
+    val place: String? get() = machineName?.ifEmpty { null } ?: workspaceName?.ifEmpty { null }
     /** The block's sync badges (web `chat-subagent-sync`): `<machine> · synced <sha>`, then `returned <sha>` once changes came back. */
     val syncBadges: List<String> get() = syncBaseSha?.let { base ->
         listOfNotNull(io.orbitd.android.directory.WorkspaceMachinesCopy.synced(targetMachineName ?: io.orbitd.android.directory.WorkspaceMachinesCopy.REMOVED_MACHINE, base),
@@ -111,7 +116,8 @@ internal data class SubagentRun(val toolUseId: String, val type: String, val bac
                 (row["readonly"] as? JsonPrimitive)?.booleanOrNull == true, row.string("effort"),
                 row.string("startedAt"), SubagentSlotWait.from(row["slotWait"] as? JsonObject),
                 targetMachineName = row.string("targetMachineName")?.ifEmpty { null }, syncBaseSha = row.string("syncBaseSha")?.ifEmpty { null },
-                syncResultSha = row.string("syncResultSha")?.ifEmpty { null })
+                syncResultSha = row.string("syncResultSha")?.ifEmpty { null },
+                machineName = row.string("machineName")?.ifEmpty { null })
         }
 
         /** The list by `delegate` call; the later row wins a repeated id, as on iOS. */
@@ -208,6 +214,7 @@ internal data class SubagentBlock(val type: String, val background: Boolean, val
             "dsh" -> "DeepSeek"
             "cursor" -> "Cursor"
             "grok" -> "Grok"
+            "pi" -> "Pi"
             else -> engine.replaceFirstChar { it.uppercase() }
         }
     }
@@ -320,7 +327,7 @@ internal data class SubagentSessionSummary(
         get() = buildList {
             add("Agents: $band")
             if (running > 0 || queued > 0) {
-                current?.workspaceName?.takeIf { it.isNotEmpty() }?.let { add("on $it") }
+                current?.place?.let { add("on $it") }
             } else if (spread) {
                 if (elsewhere) add("${machines.size} machines")
                 models.forEach { m -> add("${m.label} ${if (m.count == 1) "1 run" else "${m.count} runs"}") }
@@ -367,7 +374,7 @@ internal data class SubagentSessionSummary(
                     if (idx >= 0) models[idx] = models[idx].copy(count = models[idx].count + 1)
                     else models.add(ModelCount(label, engine, 1))
                 }
-                val place = nonEmpty(run.workspaceName)
+                val place = run.place
                 val mIdx = machines.indexOfFirst { it.name == place }
                 if (mIdx >= 0) machines[mIdx] = machines[mIdx].copy(count = machines[mIdx].count + 1)
                 else machines.add(MachineCount(place, 1))

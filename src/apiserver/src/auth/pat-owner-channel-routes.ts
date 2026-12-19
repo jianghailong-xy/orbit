@@ -93,6 +93,7 @@ export const OWNER_INTERACTIVE_ROUTES: readonly string[] = [
   // and cancel doors. Each refuses any request carrying X-Orbit-Session-Id (LANDING_CANDIDATE_OWNER_CHANNEL_ONLY).
   'POST /projects/:id/landings/:candidateId/approve',
   'POST /projects/:id/landings/:candidateId/decline',
+  'POST /projects/:id/landings/:candidateId/clear-injection',
   'POST /projects/:id/landings/:candidateId/cancel',
   // The two doors that take work off the integration line without retrying it (§2.2 J-T8, J-T10;
   // §4.7). Each refuses an acting session: a coordinator abandons through `integration_abandon`,

@@ -49,7 +49,9 @@ import io.orbitd.android.core.cards.OrbitEvent
 import io.orbitd.android.core.cards.OwnerRequests
 import io.orbitd.android.cards.OrbitEventLine
 import io.orbitd.android.navigation.ObjectId
+import io.orbitd.android.cards.LocalRevealSandbox
 import io.orbitd.android.cards.LocalSessionSandboxes
+import io.orbitd.android.management.rememberNow
 import io.orbitd.android.cards.LocalSteerDeliveries
 import io.orbitd.android.directory.RunningOverLimit
 import io.orbitd.android.cards.TranscriptCardView
@@ -91,7 +93,7 @@ private val WAKE_LINE_KEYS = listOf(":workflow", ":subagent", ":wake", ":watch")
 
 @Composable
 internal fun TranscriptRowView(row: TranscriptRow, model: FullEvents, live: Transcript?, open: (String) -> Unit, highlighted: Boolean = false,
-    detailOnly: Boolean = false, target: Long? = null, overLimit: RunningOverLimit? = null) {
+    detailOnly: Boolean = false, target: Long? = null, overLimit: RunningOverLimit? = null, acceptedCancel: (() -> Unit)? = null) {
     // The turns Orbit opened, folded with their answers (ExchangeFold): [target] opens the way down to a record a link landed on.
     if (row.exchanges.isNotEmpty()) {
         ExchangeFoldView(row, target) { folded -> TranscriptRowView(folded, model, live, open, folded.contains(target ?: -1), target = target) }
@@ -175,8 +177,11 @@ internal fun TranscriptRowView(row: TranscriptRow, model: FullEvents, live: Tran
                 val delivery = event.turnId?.let { LocalSteerDeliveries.current[it] } ?: shown.fields.string("delivery")
                 val undelivered = delivery == "failed"
                 val sessionSandboxes = LocalSessionSandboxes.current
-                val parsed = remember(echoed, sessionSandboxes) {
-                    OrbitEvent.parseWrittenNotice(echoed!!) { id ->
+                val revealSandbox = LocalRevealSandbox.current
+                // Each minute, so a running sandbox's time left keeps moving (web `useNow(60_000)`).
+                val now = rememberNow(60_000) / 60_000
+                val parsed = remember(echoed, sessionSandboxes, now) {
+                    OrbitEvent.parseWrittenNotice(echoed!!, now = java.time.Instant.ofEpochMilli(now * 60_000)) { id ->
                         sessionSandboxes[ObjectId.toPublic(id)]
                     }
                 }
@@ -192,6 +197,10 @@ internal fun TranscriptRowView(row: TranscriptRow, model: FullEvents, live: Tran
                     tone = parsed?.tone ?: OrbitEvent.writtenTone(fallbackName.orEmpty()),
                     kind = parsed?.kind ?: io.orbitd.android.core.cards.OrbitEventKind.ORBIT,
                     facts = parsed?.facts.orEmpty(),
+                    badge = parsed?.badge,
+                    openSandbox = { id ->
+                        if (revealSandbox != null && sessionSandboxes[ObjectId.toPublic(id)] != null) ({ revealSandbox(id) }) else null
+                    },
                 )
             }
             return
@@ -224,11 +233,12 @@ internal fun TranscriptRowView(row: TranscriptRow, model: FullEvents, live: Tran
     val translationKey = if (event.type == "user") ShownOriginals.user(event.seq, event.turnId) else ShownOriginals.reply(event.seq)
     // "Show both languages" (02-bilingual.png): your language on top, the English under it, no flip.
     val bilingual = LocalTranslation.current.bilingual
-    val flipped = !bilingual && shownOriginals?.has(translationKey) == true
+    // With both languages on, a reply's flip is "Hide translation": its original alone (docs/mocks/translation-original-only).
+    val flipped = (!bilingual || replyTranslation != null) && shownOriginals?.has(translationKey) == true
     // "Hide original" leaves this message's own language alone (docs/mocks/translation-hide-original); per message, never kept.
     val hiddenKey = ShownOriginals.hidden(translationKey)
     val originalHidden = bilingual && shownOriginals?.has(hiddenKey) == true
-    val showsBoth = bilingual && !originalHidden
+    val showsBoth = bilingual && !originalHidden && !flipped
     // Both languages on, a delivered reply's "Translated · Hide original" ends its last line and shows once the reply is tapped
     // (docs/mocks/translation-bilingual-hover); per row, never kept.
     var tailRevealed by remember(row.key) { mutableStateOf(false) }
@@ -371,7 +381,7 @@ internal fun TranscriptRowView(row: TranscriptRow, model: FullEvents, live: Tran
         if (event.type == "auto_retry" && console != null) {
             val eventTsMs = event.ts?.let { runCatching { java.time.Instant.parse(it).toEpochMilli() }.getOrNull() }
             Box(Modifier.conversationCard()) { AutoRetryCard(AutoRetryNotice(shown.body(), shown.fields.string("variant") == "quota", shown.fields["stale"] == JsonPrimitive(true),
-                shown.fields["afterUserMsg"] == JsonPrimitive(true), eventTsMs), console) }
+                shown.fields["afterUserMsg"] == JsonPrimitive(true), eventTsMs, (shown.fields["times"] as? JsonPrimitive)?.intOrNull ?: 1), console) }
             return@Column
         }
         // The main checkout's card (board 01) and an action's outcome line (board 03).
@@ -399,12 +409,14 @@ internal fun TranscriptRowView(row: TranscriptRow, model: FullEvents, live: Tran
             val time = if (row.steer == null) RelativeTime.format(event.ts) else null
             UserTurnColumn {
                 if (title != ExternalSender.you) UserTurnSender(title)
-                UserTurnAttachments(atts, open)
+                UserTurnAttachments(atts, open, hasFollowingText = words.isNotBlank())
                 if (words.isNotBlank()) UserWordsBubble(words, BilingualShown.userEnglish(shown.personWords(), turnTranslation, showsBoth), open)
                 // A Drive chat's message: the folder and selection delivery told its agent of (board drive-chat 02 ⑪).
                 DriveChatLogic.noteLabel(shown.fields.string("controlPlaneNote"))?.let { OrbitAttachedLine(it) }
                 if (shown.truncated) TextButton(enabled = !loading, onClick = { loadFull() }) { Text(if (error) "Couldn't load full message · Retry" else "Read full message") }
-                if (words.isNotBlank() || time != null || row.steer != null || (delivered && foot != null) || overLimit != null) UserTurnMetaLine(lead = {
+                // Accepted and not taken by a runner yet (web `chat-accepted-cancel`); a failed translation's line has its own Cancel.
+                val cancel = acceptedCancel?.takeIf { row.steer == null && turnTranslation?.state != Translation.TurnState.FAILED }
+                if (words.isNotBlank() || time != null || row.steer != null || (delivered && foot != null) || overLimit != null || cancel != null) UserTurnMetaLine(lead = {
                     Row(horizontalArrangement = Arrangement.spacedBy(6.dp), verticalAlignment = Alignment.CenterVertically) {
                         if (words.isNotBlank()) UserTurnCopy { loadFull(copy = true, reveal = false) }
                         if (row.steer != null) {
@@ -420,8 +432,13 @@ internal fun TranscriptRowView(row: TranscriptRow, model: FullEvents, live: Tran
                             if (time != null || row.steer != null) UserTurnMetaText("·")
                             RunningOverLimitFoot(overLimit)
                         }
+                        cancel?.let {
+                            if (time != null || overLimit != null) UserTurnMetaText("·")
+                            Text(ACCEPTED_CANCEL, Modifier.testTag("accepted-cancel").padding(start = 2.dp).clickable(role = Role.Button, onClick = it),
+                                color = MaterialTheme.colorScheme.primary, style = MaterialTheme.typography.labelSmall)
+                        }
                     }
-                }, foot = if (delivered) foot else null, dotted = time != null || row.steer != null)
+                }, foot = if (delivered) foot else null, dotted = time != null || row.steer != null || cancel != null)
                 if (!delivered) foot?.invoke()
             }
             return@Column
@@ -482,8 +499,12 @@ internal fun TranscriptRowView(row: TranscriptRow, model: FullEvents, live: Tran
             // restart's reason), which the body below would print as raw JSON.
         } else Column(Modifier.onTap(hasReplyTail) { tailRevealed = !tailRevealed }, verticalArrangement = Arrangement.spacedBy(6.dp)) {
             val hide = shownOriginals?.let { { it.toggle(hiddenKey) } }
-            val replyTail = if (hasReplyTail && hide != null) replyTail(TranslationCopy.TRANSLATED,
-                if (originalHidden) TranslationCopy.SHOW_BOTH else TranslationCopy.HIDE_ORIGINAL, shown = tailRevealed || originalHidden, onPress = hide) else null
+            val flip = shownOriginals?.let { { it.toggle(translationKey) } }
+            val replyTail = if (!hasReplyTail || hide == null || flip == null) null
+                else if (flipped) replyTail(TranslationCopy.ORIGINAL, TranslationCopy.SHOW_BOTH, shown = true, onPress = flip)
+                else replyTail(TranslationCopy.TRANSLATED, if (originalHidden) TranslationCopy.SHOW_BOTH else TranslationCopy.HIDE_ORIGINAL,
+                    shown = tailRevealed || originalHidden, onPress = hide,
+                    extra = TranslationCopy.HIDE_TRANSLATION.takeIf { !originalHidden }, onExtra = flip)
             val atts = (shown.fields["attachments"] as? JsonArray).orEmpty().filterIsInstance<JsonObject>()
             val attachmentOnly = shown.type == "user" && shown.body().isBlank() && atts.isNotEmpty()
             // Delivery's appended note stays out of the person's words and is never rendered separately.
@@ -552,6 +573,9 @@ internal fun TranscriptRowView(row: TranscriptRow, model: FullEvents, live: Tran
         } }
     }
 }
+
+/** The press on an accepted message no runner has taken yet (web `chat-accepted-cancel`, iOS `HeldCancel.label`). */
+internal const val ACCEPTED_CANCEL = "Cancel"
 
 /**
  * How a steer of the reader's came out, under its words (web `SteerState` and `UserBubble`'s undelivered line, OrbitApp's meta line): its

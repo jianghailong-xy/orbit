@@ -560,6 +560,22 @@
   color: #b91c1c;
 }
 
+.candidate-step-note {
+  font-size: 12px;
+  color: var(--text-2, #6b7280);
+}
+
+.candidate-step-note > summary {
+  cursor: pointer;
+  width: fit-content;
+}
+
+.candidate-step-note-body {
+  margin-top: 4px;
+  white-space: pre-wrap;
+  word-break: break-word;
+}
+
 .candidate-step-right {
   flex: none;
   display: inline-flex;
@@ -683,18 +699,6 @@
   background: var(--surface-2, rgba(15, 23, 42, 0.05));
 }
 
-.candidate-evidence-placeholder {
-  width: 100%;
-  height: 72px;
-  border-radius: 6px;
-  background: var(--surface-2, rgba(15, 23, 42, 0.05));
-  display: flex;
-  align-items: center;
-  justify-content: center;
-  font-size: 11px;
-  color: var(--text-2, #6b7280);
-}
-
 .candidate-evidence-name {
   font-size: 12px;
   font-weight: 600;
@@ -753,6 +757,46 @@
 .candidate-settled-summary {
   font-size: 12px;
   color: var(--text-2, #6b7280);
+}
+
+/* The conversation's compact card: the whole card opens its details popup. */
+.candidate-receipt-card.is-compact-card {
+  cursor: pointer;
+}
+
+.candidate-compact-line {
+  display: block;
+  min-width: 0;
+  flex: 1;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+.candidate-compact-line > .candidate-reused-badge {
+  margin-right: 8px;
+}
+
+.candidate-compact-line .is-error {
+  color: #b91c1c;
+}
+
+/* Details › on the compact card (board landing-card-compact-popup). */
+.candidate-receipt-card.is-compact-card .candidate-link-btn[data-landing-details] {
+  margin-left: 14px;
+  font-size: 13px;
+  font-weight: 600;
+  white-space: nowrap;
+}
+
+.candidate-compact-now {
+  color: var(--accent, #2563eb);
+}
+
+.candidate-details-dialog .candidate-receipt-card {
+  border: none;
+  box-shadow: none;
+  padding: 0;
 }
 
 /* LandingFixCard agent check screenshots */
@@ -1058,3 +1102,64 @@
   text-overflow: ellipsis;
   white-space: nowrap;
 }
+
+/* ── Agent-first landing (board docs/mocks/landing-agent-first): the owner brief, PREEXISTING rows, frame F ── */
+.candidate-owner-brief {
+  padding: 12px 14px;
+  border-radius: 12px;
+  border: 1.5px solid #93c5fd;
+  background: color-mix(in srgb, var(--surface, #fff) 94%, #3b82f6);
+  font-size: 14px;
+  line-height: 1.5;
+}
+
+.candidate-owner-brief-head {
+  margin-bottom: 4px;
+  font-size: 12px;
+  font-weight: 700;
+  letter-spacing: 0.02em;
+  text-transform: uppercase;
+  color: #1d4ed8;
+}
+
+.candidate-step-row.is-preexisting {
+  background: rgba(100, 116, 139, 0.07);
+}
+
+.candidate-step-glyph.is-preexisting {
+  flex: none;
+  width: 14px;
+  height: 14px;
+  border-radius: 50%;
+  background: #64748b;
+  color: #fff;
+  font-size: 11px;
+  font-weight: 700;
+  line-height: 14px;
+  text-align: center;
+}
+
+.candidate-on-main-badge {
+  margin-left: 8px;
+  padding: 0 7px;
+  border-radius: 999px;
+  border: 1px solid #cbd5e1;
+  font-size: 11px;
+  font-weight: 600;
+  color: #475569;
+  background: #f1f5f9;
+}
+
+.candidate-receipt-card.is-agents-fixing {
+  border-color: #cbd5e1;
+  background: var(--surface-2, #fbfcfd);
+}
+
+.candidate-status-pill.is-agents-fixing {
+  color: #334155;
+  background: #e2e8f0;
+}
+
+[data-theme='dark'] .candidate-owner-brief-head { color: #93c5fd; }
+[data-theme='dark'] .candidate-on-main-badge,
+[data-theme='dark'] .candidate-status-pill.is-agents-fixing { color: #cbd5e1; background: rgba(148, 163, 184, 0.18); border-color: rgba(148, 163, 184, 0.35); }

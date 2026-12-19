@@ -7,6 +7,7 @@ import {
   ACCOUNT_ENGINES,
   type AccountEngine,
   type PlanUsageBucket,
+  type PlanUsageReadError,
   type PlanUsageSnapshot,
   type ReportedEngine,
   type RunnerEngineAccount,
@@ -50,7 +51,7 @@ export function isKimiRegion(value: unknown): value is KimiRegion {
 }
 
 export function isInstallEngine(value: unknown): value is InstallEngine {
-  return isLoginEngine(value) || value === 'dsh' || value === 'opencode';
+  return isLoginEngine(value) || value === 'dsh' || value === 'opencode' || value === 'pi';
 }
 
 /**
@@ -71,6 +72,7 @@ export const REPORTED_ENGINES: readonly ReportedEngine[] = [
   'dsh',
   'cursor',
   'grok',
+  'pi',
 ];
 
 export function isReportedEngine(value: unknown): value is ReportedEngine {
@@ -112,18 +114,21 @@ export function sanitizeRunnerEngines(value: unknown): RunnerEngineHealth[] | nu
       : entry.engine === 'cursor' ? cursorInstallationCode(entry.installationError) : undefined;
     // Antigravity alone says which credential `auth` is about, and carries the quota its Google
     // accounts read (docs/antigravity-runtime-contract.md §16.6): Default's while the runner's own
-    // sign-in answers yes, every other account's under `accounts`.
+    // sign-in answers yes, every other account's under `accounts` — and, while it is Google's and not
+    // signed out, why Default's read gave none (readError), which is when `auth` reads unknown.
     const authSource =
       entry.engine === 'antigravity' && (entry.authSource === 'google' || entry.authSource === 'env_key')
         ? entry.authSource
         : undefined;
     const planUsage = entry.engine === 'antigravity'
-      ? sanitizeGooglePlanUsage(entry.planUsage, authSource === 'google' && auth === 'yes')
+      ? sanitizeGooglePlanUsage(entry.planUsage, authSource === 'google' && auth === 'yes', authSource === 'google' && auth !== 'no')
       : undefined;
     // Kimi alone says which of its two sites its login is on (kimi.com or kimi.ai).
     const kimiRegion = entry.engine === 'kimi' && isKimiRegion(entry.kimiRegion) ? entry.kimiRegion : undefined;
     // OpenCode alone says its CLI listed no provider key — beside a yes it would contradict itself.
     const openCodeNoKey = entry.engine === 'opencode' && entry.openCodeNoKey === true && auth !== 'yes';
+    // Pi alone says its own configuration holds no credential — beside a yes it would contradict itself.
+    const piNoKey = entry.engine === 'pi' && entry.piNoKey === true && auth !== 'yes';
     byEngine.set(entry.engine, {
       engine: entry.engine,
       installed: entry.installed === true,
@@ -135,6 +140,7 @@ export function sanitizeRunnerEngines(value: unknown): RunnerEngineHealth[] | nu
       ...(planUsage ? { planUsage } : {}),
       ...(kimiRegion ? { kimiRegion } : {}),
       ...(openCodeNoKey ? { openCodeNoKey } : {}),
+      ...(piNoKey ? { piNoKey } : {}),
       ...(dsh ? { dsh } : {}),
       ...(installationError ? { installationError } : {}),
     });
@@ -219,10 +225,11 @@ const ADDED_ACCOUNT_ID = /^[0-9a-f]{8}$/;
  * rather than repaired; with none left anywhere there is no quota to show, and the engine's row reads
  * as one that has not reported any.
  */
-function sanitizeGooglePlanUsage(value: unknown, own: boolean): PlanUsageSnapshot | undefined {
+function sanitizeGooglePlanUsage(value: unknown, own: boolean, ownReadError: boolean): PlanUsageSnapshot | undefined {
   if (!value || typeof value !== 'object' || Array.isArray(value)) return undefined;
   const raw = value as Record<string, unknown>;
   const buckets = own ? sanitizeBuckets(raw.buckets) : [];
+  const readError = !buckets.length && ownReadError ? sanitizeReadError(raw.readError) : undefined;
   const accounts: Record<string, PlanUsageSnapshot> = {};
   let kept = 0;
   const reported = raw.accounts && typeof raw.accounts === 'object' && !Array.isArray(raw.accounts)
@@ -231,19 +238,49 @@ function sanitizeGooglePlanUsage(value: unknown, own: boolean): PlanUsageSnapsho
     if (kept === ENGINE_ACCOUNTS_MAX) break;
     if (!ADDED_ACCOUNT_ID.test(id) || !entry || typeof entry !== 'object' || Array.isArray(entry)) continue;
     const theirs = sanitizeBuckets((entry as Record<string, unknown>).buckets);
-    if (!theirs.length) continue;
-    const fetchedAt = isoOrUndefined((entry as Record<string, unknown>).fetchedAt);
-    accounts[id] = { provider: AgentProvider.ANTIGRAVITY, ...(fetchedAt ? { fetchedAt } : {}), buckets: theirs };
+    const theirError = theirs.length ? undefined : sanitizeReadError((entry as Record<string, unknown>).readError);
+    if (!theirs.length && !theirError) continue;
+    const fetchedAt = theirs.length ? isoOrUndefined((entry as Record<string, unknown>).fetchedAt) : undefined;
+    accounts[id] = {
+      provider: AgentProvider.ANTIGRAVITY,
+      ...(fetchedAt ? { fetchedAt } : {}),
+      ...(theirs.length ? { buckets: theirs } : { readError: theirError }),
+    };
     kept += 1;
   }
-  if (!buckets.length && !kept) return undefined;
+  if (!buckets.length && !readError && !kept) return undefined;
   const fetchedAt = buckets.length ? isoOrUndefined(raw.fetchedAt) : undefined;
   return {
     provider: AgentProvider.ANTIGRAVITY,
     ...(fetchedAt ? { fetchedAt } : {}),
     ...(buckets.length ? { buckets } : {}),
+    ...(readError ? { readError } : {}),
     ...(kept ? { accounts } : {}),
   };
+}
+
+/** How much of agy's error a read error keeps: the runner sends its first line, at most 300 bytes. */
+const READ_ERROR_MESSAGE_MAX = 300;
+
+/**
+ * A quota read that ended without an answer (PlanUsageReadError), rebuilt from its three fields. agy's
+ * error is free text, so it is kept to one line of printable characters, and anything shaped like an
+ * email address or a Google token is replaced before it is stored: the page needs the reason, never
+ * who or what credential it was about. Undefined when there is no message or no time to show.
+ */
+function sanitizeReadError(value: unknown): PlanUsageReadError | undefined {
+  if (!value || typeof value !== 'object' || Array.isArray(value)) return undefined;
+  const raw = value as Record<string, unknown>;
+  const at = isoOrUndefined(raw.at);
+  if (typeof raw.message !== 'string' || !at) return undefined;
+  let message = raw.message
+    .replace(/[\u0000-\u001f\u007f]+/g, ' ')
+    .replace(/[^\s@"'<>]+@[^\s@"'<>]+\.[a-z]{2,}/gi, '<email>')
+    .replace(/\b(?:ya29\.|1\/\/)[\w./-]+/g, '<token>')
+    .trim();
+  if (!message) return undefined;
+  if (message.length > READ_ERROR_MESSAGE_MAX) message = `${message.slice(0, READ_ERROR_MESSAGE_MAX)}…`;
+  return { message, network: raw.network === true, at };
 }
 
 /** The buckets of one Antigravity snapshot, each rebuilt from the four fields the contract names. */

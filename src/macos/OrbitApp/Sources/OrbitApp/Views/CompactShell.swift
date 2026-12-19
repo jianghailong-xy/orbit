@@ -384,8 +384,6 @@ private struct CompactSections: View {
                             case .taskDetail(let taskID):       TaskDetailPage(taskID: taskID)
                             case .projectDetail(let projectID, _): ProjectDetailView(projectID: projectID)
                             case .createdTasks(let sessionID):  CreatedTasksPage(sessionID: sessionID)
-                            case .watches:                      FollowingListView(rowNavigation: .push)
-                            case .watchDetail(let watchID):     WatchDetailView(watchID: watchID)
                             case .wikiEntry(let entryID):       WikiEntryView(entryID: entryID, rowNavigation: .push)
                             // A drive file or folder a reply links, and what its page pushes in turn.
                             case .driveFile, .driveFolder, .driveVersions: DriveDestination(node: node)
@@ -498,21 +496,6 @@ private struct CompactSections: View {
                         case .providerDetail(let providerID): ProviderDetailSettingsPage(providerID: providerID)
                         case .settingsPage(.modelRouting): ModelRoutingPage()
                         default:                          EmptyView()
-                        }
-                    }
-            }
-
-        // FOLLOWING — watches → one watch's record. Following isn't in the drawer rail: it is entered
-        // from a session's Watching strip, a watch's deep link (`.watch(id)`) or its alert.
-        case .following:
-            NavigationStack(path: $model.nav.path) {
-                FollowingListView(rowNavigation: .push)
-                    .drawerToggle(open: openDrawer)
-                    .refreshable { await model.watches?.load() }
-                    .navigationDestination(for: NavNode.self) { node in
-                        switch node {
-                        case .watchDetail(let watchID): WatchDetailView(watchID: watchID)
-                        default:                        EmptyView()
                         }
                     }
             }
@@ -799,8 +782,8 @@ struct NavigationDrawer: View {
             List {
                 // The work leads the rail — projects and tasks — ABOVE the Workspaces and set apart
                 // from them by a rule; the open projects themselves close it, where the task lists
-                // and Recents used to be. Machines & models lives under Settings, Settings is the action bar's
-                // gear below, and Following has no row (see its section).
+                // and Recents used to be. Machines & models lives under Settings, and Settings is the action
+                // bar's gear below.
                 // The rows are one array (`DrawerWorkLogic`), drawn by one ForEach: an `if` or a
                 // second ForEach under it is the shape the source list's reload aborted on.
                 ForEach(DrawerWorkLogic.rows(
@@ -880,14 +863,14 @@ struct NavigationDrawer: View {
                     actionBar
                 }
                 // The same soft edge under the action bar, from the bottom of the screen up: rows
-                // fade out behind the buttons rather than reading through around them.
+                // fade out behind the buttons rather than reading through around them. The iPad's
+                // column too: its header rides the bar, but the action bar floats over its rows as
+                // the phone's does (docs/mocks/ipad-settings-split).
                 .background {
-                    if !inSidebarColumn {
-                        SoftEdgeLayer(solidAt: .bottom, color: drawerSurface)
-                            .padding(.top, -16)
-                            .ignoresSafeArea(edges: .bottom)
-                            .allowsHitTesting(false)
-                    }
+                    SoftEdgeLayer(solidAt: .bottom, color: drawerSurface)
+                        .padding(.top, -16)
+                        .ignoresSafeArea(edges: .bottom)
+                        .allowsHitTesting(false)
                 }
             }
         }
@@ -1074,12 +1057,10 @@ struct NavigationDrawer: View {
 
     // MARK: Projects
 
-    /// The rail's first row: the Projects index. The amber number is how many projects have something
-    /// waiting on the reader in person — a merge to confirm, a question, an escalation, a pause —
-    /// and nothing at all when none has; a project that merely went quiet is not counted.
+    /// The rail's first row: the Projects index. No count, as the web's Projects row has none: each
+    /// project's own row below carries what waits on the reader there.
     private var projectsRow: some View {
         let selected = model.drawerDestination == .section(.projects)
-        let waiting = model.projects?.needsYouCount ?? 0
         return Button {
             open(.section(.projects))
         } label: {
@@ -1092,12 +1073,6 @@ struct NavigationDrawer: View {
                         .fontWeight(selected ? .semibold : .regular)
                         .foregroundStyle(.primary)
                     Spacer(minLength: 0)
-                    if waiting > 0 {
-                        Text("\(waiting)")
-                            .font(.orbitMeta.weight(.semibold))
-                            .foregroundStyle(.orange)
-                            .accessibilityLabel("\(waiting) waiting on you")
-                    }
                 }
             }
         }
@@ -1109,8 +1084,8 @@ struct NavigationDrawer: View {
 
     /// The Wiki: what the work learned, after the work itself. The amber number is what waits on the
     /// owner across every space — the proposals in Review and what each plan waits for (design
-    /// §12.3.3) — the web sidebar's count and the Wiki bar's Activity badge, written and said the way the
-    /// Projects row writes and says its own, and nothing at all at zero. Opening the Wiki never clears
+    /// §12.3.3) — the web sidebar's count and the Wiki bar's Activity badge, in amber, said as
+    /// "3 waiting on you", and nothing at all at zero. Opening the Wiki never clears
     /// it: only answering what waits does. Selected whenever the Wiki is what is showing, since the
     /// drawer has no rows below it for the Wiki's pages.
     private var wikiRow: some View {
@@ -1142,7 +1117,7 @@ struct NavigationDrawer: View {
     }
 
     /// Scheduled (board 01 ①): under Tasks, with the number of schedules that need the owner — failing or held —
-    /// in red, written and said the way the Projects row writes its own, and nothing at zero.
+    /// in red, written the way the Wiki row writes its own, and nothing at zero.
     private var scheduledRow: some View {
         let selected = model.drawerDestination == .section(.scheduled)
         let needs = model.scheduled?.needsYouCount ?? 0
@@ -1154,6 +1129,18 @@ struct NavigationDrawer: View {
                     Image(systemName: AppSection.scheduled.systemImage)
                         .frame(width: 24)
                         .foregroundStyle(selected ? Color.accentColor : .primary)
+                        // A scheduled run running: a folder row's blue dot in the icon's corner (board
+                        // docs/mocks/ios-folder-row-trailing A, 10pt), beside any count.
+                        .overlay(alignment: .bottomTrailing) {
+                            if model.scheduled?.running == true {
+                                Circle()
+                                    .fill(Color.accentColor)
+                                    .frame(width: 10, height: 10)
+                                    .background(Circle().fill(Color(uiColor: .systemBackground)).frame(width: 14, height: 14))
+                                    .offset(x: 3, y: 3)
+                                    .accessibilityLabel("A scheduled run is running")
+                            }
+                        }
                     Text(AppSection.scheduled.title)
                         .fontWeight(selected ? .semibold : .regular)
                         .foregroundStyle(.primary)
@@ -1332,8 +1319,13 @@ struct NavigationDrawer: View {
     private var agentsRows: some View {
         if let agents = model.agents {
             if agents.loadState.lastLoadFailed { unreachableRow(agents) }
+            // The drawer (and the iPad's sidebar) names a row's machine only where another workspace has the same name:
+            // there it tells them apart; anywhere else it repeated machine names down the whole list.
+            let sharedNames = Set(Dictionary(grouping: agents.orderedItems, by: \.name)
+                .filter { $0.value.count > 1 }.keys)
             ForEach(agents.orderedItems) { agent in
-                agentRow(agent, agents: agents)
+                agentRow(agent, agents: agents,
+                         namesMachine: sharedNames.contains(agent.name))
             }
             ForEach(agents.machinesToSetUp) { machine in
                 setUpRow(machine, separates: machine.isManaged && agents.machinesToSetUp.count > 1)
@@ -1396,9 +1388,10 @@ struct NavigationDrawer: View {
         .drawerRow()
     }
 
-    /// A compact Workspace row: folder/offline state leads; Workspace · Runner carries identity; one
+    /// A compact Workspace row: folder/offline state leads; the workspace's name carries identity; one
     /// trailing slot shows attention or running state. Tapping jumps straight to its sessions.
-    private func agentRow(_ agent: Agent, agents: AgentsModel) -> some View {
+    /// Without `namesMachine` the row is the workspace's name alone: no runner, no machine count.
+    private func agentRow(_ agent: Agent, agents: AgentsModel, namesMachine: Bool) -> some View {
         let selected = model.drawerDestination == .workspace(agentID: agent.id)
         let offline = agents.runnerIsOffline(agent.recommendedRunnerID)
         return Button {
@@ -1413,7 +1406,11 @@ struct NavigationDrawer: View {
                     running: live && model.runningWorkspaceIDs.contains(agent.id),
                     diskHeld: live && model.diskHeldWorkspaceIDs.contains(agent.id),
                     waiting: model.agentNeedsYou[agent.id] ?? 0,
-                    capacityHeld: live ? model.capacityHeldByWorkspace[agent.id] ?? 0 : 0
+                    capacityHeld: live ? model.capacityHeldByWorkspace[agent.id] ?? 0 : 0,
+                    // Nothing hovers on the iPhone or iPad, so an on-hover runner is never drawn; it still
+                    // speaks in the offline and queued hints.
+                    runnerOnHover: !namesMachine,
+                    showsMachineCount: namesMachine
                 )
             }
         }

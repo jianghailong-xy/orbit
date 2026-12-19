@@ -66,7 +66,7 @@ struct AutoRetryCardView: View {
             Text(s.body).font(.orbitLabel).foregroundStyle(.secondary)
             if let answer = s.cursorAnswer { cursorLine(answer, elsewhere: s.cursorElsewhere) }
             if s.showsMessage {
-                Text(notice.message)
+                Text(notice.shownMessage)
                     .font(.orbitLabel).foregroundStyle(.secondary).textSelection(.enabled)
             }
             if let countdown = s.countdown { whenRow(s, countdown: countdown, now: now) }
@@ -76,6 +76,7 @@ struct AutoRetryCardView: View {
                     .font(.orbitLabel).foregroundStyle(.secondary)
             }
             if let title = s.retryNowTitle { retryRow(s, title: title, retryText: retryText) }
+            if s.offersOtherModel, let next = console.nextRetryModel { otherModelRow(s, next) }
             // Where the Retry button was, so the answer arrives where the press did. The card has
             // stopped offering to re-send and says what happened instead.
             if let takenOver = s.takenOver {
@@ -179,6 +180,19 @@ struct AutoRetryCardView: View {
             if let note = s.retryNowNote {
                 Text(note).font(.orbitMeta).foregroundStyle(.secondary)
             }
+        }
+    }
+
+    /// The provider could not answer on this model; another may (docs/mocks/agy-output-retries). A row of
+    /// its own, so the note under Retry ("this could fail again") is not read as said of the other model.
+    private func otherModelRow(_ s: AutoRetryLogic.State, _ next: ModelOption) -> some View {
+        HStack(alignment: .firstTextBaseline, spacing: 8) {
+            Text("Or another model:").font(.orbitMeta).foregroundStyle(.secondary)
+            Button(AutoRetryLogic.retryOnModelTitle(next.name, continues: s.continues)) {
+                Task { await console.retryOnModel(next.id) }
+            }
+            .buttonStyle(.bordered)
+            .disabled(console.sending || console.retryInFlight)
         }
     }
 

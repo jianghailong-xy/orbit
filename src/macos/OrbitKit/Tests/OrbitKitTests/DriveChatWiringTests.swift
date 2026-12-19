@@ -69,22 +69,60 @@ final class DriveChatWiringTests: XCTestCase {
 
     // MARK: where the panel is (frames 1-4, 5-8)
 
-    /// iPad at a regular width and the Mac: the third column, in place of the empty detail (iPad) or the inspector
-    /// (Mac). iPhone and a compact iPad: the two-height sheet the round button opens.
-    func testTheThirdColumnOnIPadAndMacAndASheetOnIPhone() throws {
+    /// The Mac: the third column, in place of the inspector. iPad at a regular width: Drive the page and the chat the
+    /// Wiki's card, as wide as the Wiki's, its own column on the drive's right, opened and folded by the Agents button in
+    /// the page's toolbar, as on the web (board drive-chat 03 ②). iPhone and a compact iPad: the two-height sheet the round button opens.
+    func testTheThirdColumnOnMacTheDockedCardOnIPadAndASheetOnIPhone() throws {
         let main = code(try source("Views/MainView.swift"))
         let detail = try slice(main, from: "struct SectionDetail: View {", to: "case .scheduled:")
-        XCTAssertTrue(detail.contains("case .drive:\n            DriveChatColumn()"))
+        assertOrder(detail, ["case .drive:", "#if os(macOS)", "DriveChatColumn()", "#else",
+                             "if DriveChatDock.docked(model) {", "DriveChatDockedColumn()", "} else {", "DriveStack()"],
+                    "the Mac's column; the iPad's docked chat, or the drive alone")
+        let content = try slice(main, from: "struct SectionContent: View {", to: "struct SectionDetail: View {")
+        let driveContent = try slice(content, from: "case .drive:", to: "case .scheduled:")
+        XCTAssertTrue(driveContent.contains("DriveStack()"), "docked, the iPad's drive is the middle column")
+        let split = try slice(main, from: "if model.selectedSection == .drive && !DriveChatDock.docked(model) {", to: "#else")
+        assertOrder(split, ["get: { columnVisibility == .all ? .all : .detailOnly },",
+                            "iPadSidebarColumn", "} detail: {", "iPadDetailColumn",
+                            "} else if model.selectedSection == .drive {", "} content: {",
+                            ".navigationSplitViewColumnWidth(min: 320, ideal: driveColumnWidth, max: driveColumnWidth)",
+                            ".navigationSplitViewStyle(.balanced)", "} else {",
+                            ".navigationSplitViewColumnWidth(min: 320, ideal: iPadChatCardListWidth ?? 420,"],
+                    "folded, the iPad's Drive has no middle column; docked, its tiled column leaves the Wiki card's width")
+        let width = try slice(main, from: "private var driveColumnWidth: CGFloat {", to: "private var iPadDetailColumn")
+        assertOrder(width, ["let card = CGFloat(WikiChatLogic.Column.ideal(Double(windowWidth))) + 16",
+                            "return max(320, windowWidth - sidebar - card - 1)"], "the docked card as wide as the Wiki's")
         let shell = code(try source("Views/CompactShell.swift"))
         let drive = try slice(shell, from: "case .drive:", to: "case .scheduled:")
         XCTAssertTrue(drive.contains(".driveChatSheetHost()"), "the iPhone's Drive stack hosts the sheet")
 
         let views = code(try source("Views/DriveChatViews.swift"))
         let column = try slice(views, from: "struct DriveChatColumn: View {", to: "private func panel(")
-        assertOrder(column, ["if shown && chat.presented {", "panel(chat)", "} else {", "base",
-                             ".frame(maxWidth: .infinity, maxHeight: .infinity)", ".overlay(alignment: .bottomTrailing) {",
-                             "if shown { DriveChatButton(chat: chat, compact: false) }",
-                             ".driveChatLive(chat, sheet: false, shown: shown)"], "the column, or the button at its bottom right")
+        assertOrder(column, ["if shown && chat.presented {", "panel(chat)",
+                             ".frame(maxWidth: .infinity, maxHeight: .infinity)",
+                             ".driveChatLive(chat, sheet: false, shown: shown)"], "the Mac's column")
+        let host = try slice(views, from: "private struct DriveChatPageHost: ViewModifier {", to: "struct DriveAgentsToolbarButton: View {")
+        XCTAssertTrue(host.contains(".driveChatLive(chat, sheet: false, shown: shown)"), "the drive's stack keeps the chat live")
+        let stack = try slice(views, from: "struct DriveStack: View {", to: "struct DriveChatDockedColumn: View {")
+        assertOrder(stack, ["NavigationStack(path: Bindable(app).driveStack) {", ".modifier(DriveChatPageHost())"], "Drive's own stack")
+        let docked = try slice(views, from: "struct DriveChatDockedColumn: View {", to: "private struct DriveChatPageHost")
+        XCTAssertTrue(docked.contains("WikiChatSideCard(chat: chat, scope: DriveChatLogic.scope)"), "the Wiki's card")
+        XCTAssertFalse(views.contains("DriveChatButton(chat: chat, compact: false)"), "the iPad's Drive has no round button")
+        let agents = try slice(views, from: "struct DriveAgentsToolbarButton: View {", to: "#endif")
+        assertOrder(agents, ["if let chat = app.driveChat, !chat.asSheet, DriveChatDock.shown(app) {",
+                             "if chat.presented { chat.closeByOwner() } else { chat.openFromButton(spaceID: DriveChatLogic.scope) }",
+                             ".badge(look.count)"], "the Agents button")
+        let pages = code(try source("Views/DrivePhoneViews.swift"))
+        XCTAssertEqual(pages.components(separatedBy: "DriveAgentsToolbarButton()").count - 1, 2,
+                       "a folder's toolbar and a file's carry the Agents button")
+        let panel = code(try source("Views/WikiChatViews.swift"))
+        XCTAssertTrue(panel.contains("if chat.origin != .drive || chat.asSheet {\n                headButton(\"xmark\""),
+                      "Drive's docked panel has no ✕")
+        XCTAssertTrue(panel.contains("bare: drive,"), "Drive's composer is + and Send")
+        let composer = code(try source("Views/ComposerView.swift"))
+        let toolbar = try slice(composer, from: "private var toolbar: some View {", to: "private var fullControls: some View {")
+        assertOrder(toolbar, ["addMenu", "if bare {", "Spacer(minLength: 8)", "} else {", "fullControls", "sendControls"],
+                    "the bare toolbar")
         let sheet = try slice(views, from: "private struct DriveChatSheetHost: ViewModifier {", to: "extension View {")
         assertOrder(sheet, [".overlay(alignment: .bottomTrailing) {", "if shown && !chat.presented { DriveChatButton(chat: chat, compact: true) }",
                             ".sheet(isPresented: Binding(get: { chat.presented }, set: { if !$0 { chat.close() } })) {",
@@ -98,9 +136,9 @@ final class DriveChatWiringTests: XCTestCase {
     /// Trash and Storage wear no chat and no button (frame 1 note 6), on every shell.
     func testTrashAndStorageHaveNoChat() throws {
         let views = code(try source("Views/DriveChatViews.swift"))
-        XCTAssertTrue(views.contains("return DriveChatLogic.shown(drive.place)"), "the Mac's sidebar place")
+        XCTAssertTrue(views.contains("let shown = DriveChatLogic.shown(drive.place)"), "the Mac's sidebar place")
         XCTAssertEqual(views.components(separatedBy: "case .driveTrash?, .driveStorage?: return false").count - 1, 2,
-                       "the iPad's column and the iPhone's stack both leave Trash and Storage bare")
+                       "the iPad's docked panel and the iPhone's stack both leave Trash and Storage bare")
         XCTAssertTrue(DriveChatLogic.shown(.drive))
         XCTAssertFalse(DriveChatLogic.shown(.trash))
         XCTAssertFalse(DriveChatLogic.shown(.storage))
@@ -140,7 +178,7 @@ final class DriveChatWiringTests: XCTestCase {
         let panel = code(try source("Views/WikiChatViews.swift"))
         XCTAssertFalse(panel.contains("filesChip"), "Drive's composer has no chips")
         let composer = try slice(panel, from: "struct WikiChatComposer: View {", to: "struct WikiChatNewComposer: View {")
-        assertOrder(composer, ["let drive = chat.origin == .drive", "leadingAttachments: drive ||", "? nil : AnyView(WikiChatChips(chat: chat)))",
+        assertOrder(composer, ["let drive = chat.origin == .drive", "leadingAttachments: drive ||", "? nil : AnyView(WikiChatChips(chat: chat)),", "machinePicker: machinePill)",
                                "if drive, let scope = DriveChatLogic.scopeLine(chat.attachments) {",
                                ".accessibilityIdentifier(\"drive-chat-scope\")"], "the scope line under the session page's composer")
         XCTAssertTrue(panel.contains("if chat.origin != .drive {\n                headButton(\"arrow.right\""),
@@ -190,47 +228,55 @@ final class DriveChatWiringTests: XCTestCase {
         XCTAssertTrue(mac.contains("app.driveChat?.commitShown(in: markScope)"))
     }
 
-    /// On a Mac a video plays over the whole window, as the web's viewer (board drive-mac-video-play, Q2 A): a plain
-    /// click, a double click, Space and the menu's Open all open it, and Esc closes it before anything under it.
-    func testMacVideoPlaysInTheFullWindowViewer() throws {
+    /// On a Mac a file opens over the whole window, as the web's viewer (boards drive-mac-video-play Q2 A,
+    /// drive-file-details 02 C): a plain click, a double click, Space and the menu's Open all open it, and Esc closes it before anything under it.
+    func testMacFilesOpenInTheFullWindowViewer() throws {
         let mac = code(try source("Views/DriveViews.swift"))
         XCTAssertTrue(mac.contains("clickToPlay.armed { model.view(entry) }"), "a plain click")
         let primary = try slice(mac, from: "} primaryAction: { ids in", to: ".onKeyPress(.space) {")
-        assertOrder(primary, ["} else if DriveLogic.isVideo(entry.name) {", "model.view(entry)"], "double click")
+        assertOrder(primary, ["if entry.isFolder {", "} else {", "model.view(entry)"], "double click")
         let space = try slice(mac, from: ".onKeyPress(.space) {", to: ".onKeyPress(.return)")
-        assertOrder(space, ["DriveLogic.isVideo(entry.name)", "model.view(entry)"], "Space")
+        assertOrder(space, ["entry.isFile else", "model.view(entry)"], "Space")
         let open = try slice(mac, from: "private func openFromMenu(", to: "private var header: some View")
         XCTAssertTrue(open.contains("model.view(entry)"), "the menu's Open")
         let viewer = try slice(mac, from: "struct DriveFileViewer: View {", to: "private func step(")
         assertOrder(viewer, ["DriveLogic.viewerFiles(model.rows)", "Button { model.viewing = nil }",
                              ".keyboardShortcut(.cancelAction)",
-                             "DriveVideoBox(model: model, entry: entry, inViewer: true)",
+                             "if !DriveLogic.hasPreview(entry.name) {",
+                             "DriveNoPreviewPage(model: model, entry: entry) { sharing = entry }",
+                             "DriveVideoBox(model: model, entry: entry)",
                              "DriveViewerPage(model: model, entry: entry)",
                              "DriveLogic.viewerCounter(", "pill(entry)"], "the viewer")
         let main = code(try source("Views/MainView.swift"))
         XCTAssertTrue(main.contains("DriveFileViewer(model: drive)"), "over the whole window")
     }
 
-    /// On a Mac, while the chat holds the third column, a file's details overlay the list's right side — 280 wide,
-    /// closed by ✕ or Esc, never for several rows — and stand beside the chat at 1760 or wider (frame 3).
-    func testMacDetailsOverlayTheListWhileTheChatIsOpen() throws {
+    /// On a Mac a plain click on a folder's row opens it, and on a file opens the viewer, as the web's row press
+    /// does; neither just selects the row. The menu's Open does the same.
+    func testMacPlainClickOpensAFolderOrAFile() throws {
         let mac = code(try source("Views/DriveViews.swift"))
-        let overlay = try slice(mac, from: ".overlay(alignment: .trailing) {", to: ".onChange(of: model.selection)")
-        assertOrder(overlay, ["if overlaysDetails {", "MacRightSidebarOverlay(width: 280, onDismiss: { overlayClosedFor = model.selection })",
-                              "DriveInspector(model: model)",
-                              "Button { overlayClosedFor = model.selection }",
-                              ".keyboardShortcut(model.viewing == nil ? .cancelAction : nil)"],
-                    "the overlay")
-        let rule = try slice(mac, from: "private var overlaysDetails: Bool {", to: "private var table: some View {")
-        assertOrder(rule, ["chat.presented, !chat.asSheet, model.selection.count == 1",
-                           "DriveChatLogic.detailsOverlay(chatOpen: true, windowWidth: Double(chat.windowWidth))"], "when it overlays")
+        let change = try slice(mac, from: ".onChange(of: model.selection) { _, selection in",
+                               to: ".onChange(of: visibleMarkKeys, initial: true)")
+        assertOrder(change, ["if entry.isFolder {", "clickToPlay.armed { model.open(folder: entry.id) }",
+                             "} else {", "clickToPlay.armed { model.view(entry) }"],
+                    "a plain click")
+        let open = try slice(mac, from: "private func openFromMenu(", to: "private var header: some View")
+        assertOrder(open, ["if entry.isFolder {", "} else {", "model.view(entry)"], "the menu's Open")
+    }
+
+    /// On a Mac a file has no details column or card (owner, 2026-12-16): its name, size, writer and date are under it in
+    /// the viewer, and a link to a file opens it there (board drive-file-details 02, C).
+    func testMacFilesHaveNoDetails() throws {
+        let mac = code(try source("Views/DriveViews.swift"))
+        let viewer = try slice(mac, from: "struct DriveFileViewer: View {", to: "private func step(")
+        XCTAssertFalse(mac.contains("DriveInspector"), "no details beside the list, or beside or over the file")
+        XCTAssertTrue(viewer.contains(".onChange(of: index == nil && (model.listing != nil || model.loadError != nil), initial: true)"),
+                      "a file a link names waits for its folder to be read")
         let main = code(try source("Views/MainView.swift"))
         let panel = try slice(main, from: "struct MacPagePanel: View {", to: "private var showsDetail: Bool")
-        assertOrder(panel, ["if !DriveChatLogic.detailsOverlay(chatOpen: true, windowWidth: Double(chat.windowWidth)),",
-                            "drive.selection.count == 1 {",
-                            "MacRightSidebarDocked(sizing: .fixed(280), radius: panelRadius)",
-                            "DriveDetailColumn()",
-                            "MacRightSidebarDocked(sizing: .resizable(width: driveChatWidthBinding, range: driveChatRange),"],
-                    "four columns at 1760 in the unified macOS right sidebar shell")
+        XCTAssertFalse(panel.contains("drive.selection"), "a selected row adds no column")
+        let model = code(try source("DriveModel.swift"))
+        let reveal = try slice(model, from: "func reveal(_ entry: DriveEntry) {", to: "private func go(to")
+        assertOrder(reveal, ["open(folder: entry.parentId)", "selection = [entry.id]", "if entry.isFile { viewing = entry.id }"], "a link")
     }
 }

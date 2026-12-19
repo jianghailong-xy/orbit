@@ -2,7 +2,6 @@ package main
 
 import (
 	"context"
-	"os"
 	"strings"
 	"testing"
 	"time"
@@ -105,7 +104,7 @@ func TestAClaimEndsTheIdleSessionsSendAndItsSupervisorTakesOver(t *testing.T) {
 
 // runLoop registers a session the startup reclaim hands back idle through waitActiveSendingHeld, so its spool goes then.
 func TestRunLoopSendsAnIdleSessionsSpoolWhileItWaitsForItsClaim(t *testing.T) {
-	src, err := os.ReadFile("runloop.go")
+	src, err := readGoSource("runloop.go")
 	if err != nil {
 		t.Fatalf("read runloop.go: %v", err)
 	}

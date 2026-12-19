@@ -77,8 +77,8 @@ final class HtmlPreviewPanelTests: XCTestCase {
         XCTAssertTrue(markdown.contains("match.ref.isHTML"))
         XCTAssertTrue(markdown.contains("AttachmentLink.htmlPreviewLinkURL("))
 
-        let console = try appSource("Views/Console/ConsoleView.swift")
-        XCTAssertTrue(console.contains("appModel.openHtmlPreviewLink(url, sessionID: sessionID)"))
+        let host = try appSource("Views/Console/TranscriptHost.swift")
+        XCTAssertTrue(host.contains("appModel.openHtmlPreviewLink(url, sessionID: console.sessionID)"))
 
         let appModel = try appSource("AppModel.swift")
         XCTAssertTrue(appModel.contains("func openHtmlPreviewLink(_ url: URL, sessionID: String) -> Bool"))

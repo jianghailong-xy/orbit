@@ -87,6 +87,30 @@ class WikiReviewRunPagesTest {
         compose.onNodeWithTag("wiki-review-card:op-retire").assertIsDisplayed()
     }
 
+    /** Review lists every space's cards together: each card names its space, and a spot check says it is already applied
+     * and what each answer does — an add's Reject takes it out, an amend's puts the version before back. */
+    @Test fun aSpotCheckSaysWhatItIs() {
+        val spot = """{"id":"op-spot-add","seq":0,"op":"add","payload":{"entry":{"kind":"concept","title":"Users online"}},"decision":"pending","appliedByMode":"automatic","spotCheck":true}"""
+        val spotAmend = """{"id":"op-spot-amend","seq":1,"op":"amend","entryId":"e1","payload":{"changes":{"summary":"Per user"}},"decision":"pending","appliedByMode":"tiered","spotCheck":true}"""
+        val wikova = Wire.json.decodeFromString(WikiChangeset.serializer(), """{"id":"c2","spaceId":"orbit","origin":"maintenance",
+            "createdAt":"2026-10-05T11:00:00Z","ops":[$spot,$spotAmend]}""")
+        val orbit = Wire.json.decodeFromString(WikiChangeset.serializer(), """{"id":"c1","spaceId":"orbit","origin":"session",
+            "createdAt":"2026-10-05T11:00:00Z","ops":[${ops[0]}]}""")
+        compose.activityRule.scenario.onActivity { activity -> activity.setContent { OrbitTheme {
+            WikiReviewPage(WikiLogic.reviewCards(listOf(orbit, wikova)), entry = { id -> entry.takeIf { it.id == id } }, now = now,
+                busy = false, actions = actions)
+        } } }
+        compose.onNodeWithTag("wiki-review-spot-check").assertDoesNotExist()
+        compose.onNodeWithText(WikiCopy.acceptNote).assertExists()
+        compose.onNodeWithTag("wiki-review-next").performClick()
+        compose.onNodeWithTag("wiki-review-spot-check").assertTextEquals("Spot check · already applied · This entry is already live: " +
+            "the wiki applied it on its own and picked it for you to check. Accept confirms it, Reject takes it out, and if you leave it, it stays.")
+        compose.onNodeWithTag("wiki-review-next").performClick()
+        compose.onNodeWithTag("wiki-review-spot-check").assertTextEquals("Spot check · already applied · This change is already live: " +
+            "the wiki applied it on its own and picked it for you to check. Accept confirms it, Reject puts back the version before it, " +
+            "and if you leave it, it stays.")
+    }
+
     @Test fun anAddOffersAcceptEditAndRejectWithItsFourReasons() {
         review(WikiLogic.reviewCards(listOf(changeset(ops[0]))))
         compose.onNodeWithText("ADD").assertIsDisplayed()
@@ -141,8 +165,8 @@ class WikiReviewRunPagesTest {
         assertEquals("all as wide", 1, answers.map { it.boundsInRoot.width }.toSet().size)
         assertTrue("the After row is right above the answers",
             compose.onNodeWithTag("wiki-review-after").fetchSemanticsNode().boundsInRoot.bottom <= answers.first().boundsInRoot.top)
-        assertEquals(listOf("After", "Keep · Agents get this entry again. You can still retire it later.",
-            "Amend · Agents get your version, and its anchors are checked again.", "Retire · Agents stop getting it. This cannot be undone."),
+        assertEquals(listOf("After", "Keep · Clears the challenge and restores normal search visibility. You can still retire it later.",
+            "Amend · Publishes your version, clears the challenge, and re-checks its anchors.", "Retire · Removes it from search and active knowledge. It stays in History, struck through."),
             afterLines())
         compose.onNodeWithTag("wiki-review-reconfirm").assertDoesNotExist()
         compose.onNodeWithTag("wiki-review-keep").performScrollTo().performClick()
@@ -161,8 +185,8 @@ class WikiReviewRunPagesTest {
         compose.onNodeWithTag("wiki-review-amend").assertDoesNotExist()
         compose.onNodeWithTag("wiki-review-keep").performScrollTo().assertTextEquals("Keep")
         compose.onNodeWithTag("wiki-review-challenge-retire").performScrollTo().assertTextEquals("Retire…")
-        assertEquals(listOf("After", "Keep · Agents get this entry again. You can still retire it later.",
-            "Retire · Agents stop getting it. This cannot be undone."), afterLines())
+        assertEquals(listOf("After", "Keep · Clears the challenge and restores normal search visibility. You can still retire it later.",
+            "Retire · Removes it from search and active knowledge. It stays in History, struck through."), afterLines())
     }
 
     /** Until its entry is read, a challenge's kind is not known: Amend… is there, and waits for the entry its form edits. */
@@ -180,7 +204,7 @@ class WikiReviewRunPagesTest {
         val inDialog = hasAnyAncestor(hasTestTag("wiki-review-challenge-retire-dialog"))
         compose.onNode(inDialog and hasText("Retire…")).assertExists()
         compose.onNode(inDialog and hasText("Agents stop getting this entry. It stays in History, struck through, and the reason goes on the " +
-            "record. This cannot be undone.")).assertExists()
+            "record.")).assertExists()
         assertEquals(challengeReason, reasonField())
         compose.onNodeWithTag("wiki-review-challenge-retire-cancel").assertTextEquals("Cancel").performSemanticsAction(SemanticsActions.OnClick)
         compose.onNodeWithTag("wiki-review-challenge-retire-dialog").assertDoesNotExist()

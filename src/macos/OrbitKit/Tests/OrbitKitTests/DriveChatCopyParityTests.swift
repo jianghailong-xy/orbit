@@ -13,7 +13,6 @@ final class DriveChatCopyParityTests: XCTestCase {
     private static let changesLib = "src/web/src/lib/driveChanges.ts"
     private static let cards = "src/web/src/components/drive/DriveChangeCards.tsx"
     private static let shared = "src/shared/src/driveChat.ts"
-    private static let panelLayout = "src/web/src/lib/panelLayout.ts"
 
     private struct Missing: Error, CustomStringConvertible {
         let file: String
@@ -83,7 +82,7 @@ final class DriveChatCopyParityTests: XCTestCase {
         for fragment in ["`Done · ${plural(n, 'change', 'changes')}`", "`${plural(n, 'change', 'changes')} waiting for Apply`",
                          "`and ${n} more`", "`${n} left as ${n === 1 ? 'it is' : 'they are'}`",
                          "plural(names.length, 'file', 'files')", "export const DRIVE_CHANGES_PREVIEW = 4;",
-                         "export const DRIVE_DETAILS_BESIDE_WIDTH = PANEL_BREAKPOINT.driveWithChat;", "'You'", "`Agent in ${sessionTitle}`", "'An agent'",
+                         "'You'", "`Agent in ${sessionTitle}`", "'An agent'",
                          "'Another machine'"] {
             XCTAssertTrue(changes.contains(fragment), "driveChanges.ts no longer says \(fragment)")
         }
@@ -93,8 +92,6 @@ final class DriveChatCopyParityTests: XCTestCase {
         for mark in [DriveChatCopy.markNew, DriveChatCopy.markMoved, DriveChatCopy.markRenamed] {
             XCTAssertTrue(changes.contains("'\(mark)'"), "the mark \(mark) is not the web's")
         }
-        // The width now lives in the web's one table of panel breakpoints.
-        XCTAssertTrue(try read(Self.panelLayout).contains("driveWithChat: 1760,"), "panelLayout.ts no longer docks Drive's chat at 1760")
         let cards = try read(Self.cards)
         for sentence in [DriveChatCopy.alreadyThere, DriveChatCopy.incoming, DriveChatCopy.replaced, DriveChatCopy.staleQuestion] {
             XCTAssertTrue(cards.contains(sentence), "DriveChangeCards.tsx no longer says \(sentence)")
@@ -105,7 +102,6 @@ final class DriveChatCopyParityTests: XCTestCase {
         XCTAssertEqual(DriveChatCopy.more(20), "and 20 more")
         XCTAssertEqual(DriveChatCopy.skipped(2), "2 left as they are")
         XCTAssertEqual(DriveChatLogic.preview, 4)
-        XCTAssertEqual(DriveChatLogic.detailsBesideWidth, 1760)
         XCTAssertEqual(DriveChatLogic.panelWidth, 400)
     }
 }

@@ -15,7 +15,7 @@ iPhone 和 iPad 应用显示与 Web 相同的账户：你的项目、任务、�
 2. 输入 **Email** 和 **Password**，点 **Sign In**，或者如果服务器支持，点 **Continue with Google**。
 
 ::: platform ios
-**自托管服务器。** 除非你需要，服务器地址是隐藏的：在登录界面连按三次应用图标（VoiceOver 用户：使用 **Change server** 操作）。在 **Server** 中输入管理员给你的 **Server address**，然后点 **Save**。**Reset to** 默认值会把它恢复。
+**自托管服务器。** 除非你需要，服务器地址是隐藏的：在登录界面连按两次应用图标（VoiceOver 用户：使用 **Change server** 操作）。在 **Server** 中输入管理员给你的 **Server address**，然后点 **Save**。**Reset to** 默认值会把它恢复。
 :::
 
 ## 各部分在哪里

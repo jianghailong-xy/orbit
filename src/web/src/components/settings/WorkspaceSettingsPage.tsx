@@ -44,7 +44,7 @@ import { useToast } from '../../lib/toast';
 import { useRefreshSessionLists } from '../../lib/useControlPlane';
 import { sessionEngineOf } from '../../lib/workspaceDefaults';
 import { AccountSelect, offersAccount } from '../AccountSelect';
-import { AUTO_COMPACT_VARIABLE, AutoCompactSelect, withAutoCompact } from '../AutoCompactSelect';
+import { AUTO_COMPACT_DETAIL, AUTO_COMPACT_VARIABLE, AutoCompactSelect, withAutoCompact } from '../AutoCompactSelect';
 import { ClaudeHistoryOffer, type ImportMode } from '../ClaudeHistoryOffer';
 import { useMainCheckoutController } from '../MainCheckoutDrawer';
 import { MachineSetupCard, type HistoryChoice } from '../MachineSetupCard';
@@ -168,7 +168,8 @@ export function SettingsWorkspacePage() {
 }
 
 /**
- * A workspace's Settings page (board-5): Location, Sessions, Agent environment and Danger zone, every
+ * A workspace's Settings page (board-5, docs/mocks/workspace-settings-redesign): General, Landing, Machines,
+ * Sessions, SubAgents, Agent environment and Danger zone, every
  * row saved on its own (owner's choice D1) — a toggle or select when it changes, a text field on blur
  * or Enter, a drawer on its Save — each with one PATCH carrying only that field.
  */
@@ -334,7 +335,7 @@ function WorkspaceSettingsPage({ id }: { id: string }) {
   const lastActiveAt = detail.data?.lastActiveAt ?? workspace.lastActiveAt;
   const headline = [
     workspace.source === 'GITHUB' && workspace.machines
-      ? `${workspace.machines.length} attached ${workspace.machines.length === 1 ? 'machine' : 'machines'}`
+      ? repoSlug(workspace.repoUrl)
       : machineName ? `On ${machineName}` : 'On no machine',
     typeof sessionCount === 'number' ? (sessionCount === 1 ? '1 session' : `${sessionCount} sessions`) : null,
     lastActiveAt ? `last used ${ago(lastActiveAt, Date.now())}` : null,
@@ -404,16 +405,14 @@ function WorkspaceSettingsPage({ id }: { id: string }) {
         title={workspace.name}
         description={headline}
         action={
+          <div className="workspace-header-actions">
+          <Button icon={<MessageOutlined />} onClick={() => navigate(`/workspaces/${encodeId(workspace.id)}`)}>
+            Open console
+          </Button>
           <Menu
             align="end"
             tooltip="Actions"
             items={[
-              {
-                key: 'console',
-                icon: <MessageOutlined />,
-                label: 'Open console',
-                onSelect: () => navigate(`/workspaces/${encodeId(workspace.id)}`),
-              },
               {
                 key: 'duplicate',
                 icon: <CopyOutlined />,
@@ -423,14 +422,11 @@ function WorkspaceSettingsPage({ id }: { id: string }) {
             ]}
             trigger={<Button icon={<MoreOutlined />} aria-label="Actions" />}
           />
+          </div>
         }
       />
 
-      {workspace.source && workspace.machines && <WorkspaceMachinesPanel key={workspace.id}
-        id={workspace.id} name={workspace.name} machines={workspace.machines} runners={runners}
-        editable={workspace.source === 'GITHUB'} openAdd={search.get('addMachine') === '1'} />}
-
-      <SettingsSection title="Location" className="workspace-section-location">
+      <SettingsSection title="General" className="workspace-section-location">
         <SettingsCard>
           <SettingsRow
             anchor="name"
@@ -506,6 +502,10 @@ function WorkspaceSettingsPage({ id }: { id: string }) {
         />
       ) : null}
 
+      {workspace.source && workspace.machines && <WorkspaceMachinesPanel key={workspace.id}
+        id={workspace.id} name={workspace.name} machines={workspace.machines} runners={runners}
+        editable={workspace.source === 'GITHUB'} openAdd={search.get('addMachine') === '1'} />}
+
       <SettingsSection title="Sessions" className="workspace-section-sessions">
         <SettingsCard>
           <SettingsRow
@@ -570,8 +570,8 @@ function WorkspaceSettingsPage({ id }: { id: string }) {
               <span className="rd-form-derived">
                 {smartSelection ? (
                   <>
-                    Task runs: model picked per task by smart selection. Sessions you open yourself:{' '}
-                    <b>{model || '—'}</b> · {via} on this runner.
+                    Task runs: smart selection · Sessions you open: <b>{model || '—'}</b> · {via} on this
+                    runner. Pick a different one from the session composer.
                   </>
                 ) : (
                   <>
@@ -594,15 +594,18 @@ function WorkspaceSettingsPage({ id }: { id: string }) {
             </div>
           ))}
           {claudeInstalled && (
-            <div className="settings-row settings-row--block">
-              <AutoCompactSelect
+            <SettingsRow
+              title="Compact Claude Code sessions at"
+              description="Smaller spends less quota on long sessions but can lose detail. Applies from the next session."
+              tooltip={AUTO_COMPACT_DETAIL}
+              control={<AutoCompactSelect
                 value={env[AUTO_COMPACT_VARIABLE]}
                 onChange={(size) => {
                   const rows = Object.entries(env).map(([key, value]) => ({ key, value }));
                   save({ env: Object.fromEntries(withAutoCompact(rows, size).map((r) => [r.key, r.value])) });
                 }}
-              />
-            </div>
+              />}
+            />
           )}
           {history && (
             <SettingsRow
@@ -668,18 +671,19 @@ function WorkspaceSettingsPage({ id }: { id: string }) {
             control={<Button onClick={() => setDrawer('instructions')}>Edit</Button>}
           />
           <SettingsRow
-            title="Agent tools"
-            description="What agents here are given: Orbit's tools, the instructions they read and in what order, and the playbooks."
-            control={<Button onClick={() => setDrawer('agent-tools')}>View</Button>}
-          />
-          <SettingsRow
             title="Always allowed"
             description={
               ruleCount === 0
                 ? 'Nothing yet'
                 : `${ruleCount} ${ruleCount === 1 ? 'tool' : 'tools'} you said “don’t ask again” for`
             }
-            control={<Button onClick={() => setDrawer('rules')}>Manage</Button>}
+            control={<Button onClick={() => setDrawer('rules')}>Edit</Button>}
+          />
+          <SettingsRow
+            title="Agent tools"
+            description="Orbit's tools, instructions and playbooks agents here are given."
+            tooltip="What agents here are given: Orbit's tools, the instructions they read and in what order, and the playbooks."
+            control={<Button onClick={() => setDrawer('agent-tools')}>View</Button>}
           />
         </SettingsCard>
       </SettingsSection>

@@ -93,6 +93,7 @@ import { claimRecordsMode, recordActualPermissionMode } from '../sessions/actual
 import {
   batchActiveTurns,
   overCapacityPassPendingSql,
+  personWaitingSql,
   runnerActiveTurns,
   runnerBackgroundHeldSessions,
   runnerSubagentSlots,
@@ -444,6 +445,7 @@ export class QueueService {
     // heartbeat declares it too (RunnerApiController.claim); the statement below asks the heartbeat again.
     const supportsGrok = runner.supportedProviders?.includes(AgentProvider.GROK) ?? false;
     const supportsCursor = runner.supportedProviders?.includes(AgentProvider.CURSOR) ?? false;
+    const supportsPi = runner.supportedProviders?.includes(AgentProvider.PI) ?? false;
     const paused = await this.pausedPendingSessions(runner.id, runner.dshUnavailable);
     // Atomically claim one PENDING session assigned to this runner. The runner id
     // must be cast to ::uuid: Prisma binds template params as text, and Postgres
@@ -476,7 +478,7 @@ export class QueueService {
         // One more (migration 0414) says this claim reads the session's recorded engine: without it
         // the database refuses to let a transaction claim a session that has one, which is what keeps an
         // older replica — which would derive the engine from the slug — off them (§5.2).
-        await tx.$executeRaw`SELECT set_config('orbit.runner_supports_opencode', ${supportsOpenCode ? '1' : '0'}, true), set_config('orbit.runner_supports_antigravity', ${supportsAntigravity ? '1' : '0'}, true), set_config('orbit.runner_supports_dsh', ${supportsDsh ? '1' : '0'}, true), set_config('orbit.runner_supports_grok', ${supportsGrok ? '1' : '0'}, true), set_config('orbit.runner_supports_cursor', ${supportsCursor ? '1' : '0'}, true), set_config('orbit.claim_reads_session_engine', '1', true)`;
+        await tx.$executeRaw`SELECT set_config('orbit.runner_supports_opencode', ${supportsOpenCode ? '1' : '0'}, true), set_config('orbit.runner_supports_antigravity', ${supportsAntigravity ? '1' : '0'}, true), set_config('orbit.runner_supports_dsh', ${supportsDsh ? '1' : '0'}, true), set_config('orbit.runner_supports_grok', ${supportsGrok ? '1' : '0'}, true), set_config('orbit.runner_supports_cursor', ${supportsCursor ? '1' : '0'}, true), set_config('orbit.runner_supports_pi', ${supportsPi ? '1' : '0'}, true), set_config('orbit.claim_reads_session_engine', '1', true)`;
         // Asked again here, after the waits for a connection and for the lock above (up to 20s
         // under a busy pool): the runner may have hung up during them.
         if (hungUp?.aborted) return [];
@@ -622,7 +624,7 @@ export class QueueService {
             AND (
               (s."engine" IS NOT NULL AND (
                 (s.provider = s."engine" AND (
-                  s.provider IN ('claude', 'codex', 'opencode', 'antigravity', 'cursor', 'grok')
+                  s.provider IN ('claude', 'codex', 'opencode', 'antigravity', 'cursor', 'grok', 'pi')
                   OR (s."provider_builtin" AND s.provider = 'kimi')
                 ))
                 OR (s."engine" = 'dsh' AND s.provider = 'dsh' AND s."provider_builtin")
@@ -641,6 +643,7 @@ export class QueueService {
                         WHEN 'dsh' THEN ARRAY['claude', 'dsh']
                         WHEN 'codex' THEN ARRAY['codex', 'grok']
                         WHEN 'opencode' THEN ARRAY['claude', 'codex', 'kimi', 'antigravity', 'dsh', 'grok']
+                        WHEN 'pi' THEN ARRAY['claude', 'codex', 'kimi', 'antigravity', 'dsh', 'grok']
                         ELSE ARRAY[s."engine"]
                       END)
                       AND ${usableProviderSql('mp', Prisma.raw('s.owner_id'))}
@@ -661,7 +664,7 @@ export class QueueService {
                 ))
               ))
               OR (s."engine" IS NULL AND (
-                COALESCE(s.provider, 'claude') IN ('claude', 'codex', 'opencode', 'antigravity', 'cursor', 'grok')
+                COALESCE(s.provider, 'claude') IN ('claude', 'codex', 'opencode', 'antigravity', 'cursor', 'grok', 'pi')
                 OR (s."provider_builtin" AND s.provider IN ('kimi', 'dsh'))
                 OR (NOT s."provider_builtin" AND (
                   EXISTS (
@@ -716,6 +719,14 @@ export class QueueService {
                 SELECT 1 FROM "runner" r WHERE r.id = ${runnerId}
                   AND r."capabilities_reported_at" IS NOT NULL
                   AND 'provider:grok' = ANY(r.capabilities)
+              ))
+            )
+            AND (
+              COALESCE(s."engine", s.provider, 'claude') <> 'pi'
+              OR (${supportsPi} AND EXISTS (
+                SELECT 1 FROM "runner" r WHERE r.id = ${runnerId}
+                  AND r."capabilities_reported_at" IS NOT NULL
+                  AND 'provider:pi' = ANY(r.capabilities)
               ))
             )
             -- An Ask (migration 0850) only to a runner whose heartbeat declares help-ask/v1: one that does not would
@@ -827,7 +838,11 @@ export class QueueService {
             -- Keep Free (runner-disk-gate.ts): a session that has never run waits while its workspace's disk is below the
             -- runner's floor; one that has run takes its next message. Shared with the session list (disk_below_floor).
             AND NOT ${sessionDiskHoldSql('s')}
-          -- Fair-queue across spawn trees, then oldest first. A hard sub-cap can only make a
+          -- A person first: a session whose queued work is a person's message, or a person's new conversation, takes
+          -- the next free slot before a task's, a schedule's or another session's (personWaitingSql). Someone is
+          -- watching it; the background work behind it is not.
+          --
+          -- Then fair-queue across spawn trees, then oldest first. A hard sub-cap can only make a
           -- runner idle while work waits; ordering gives the same protection without that —
           -- the tree already holding the most active turns is picked last, so one tree may use
           -- the whole machine while nothing else wants it and yields the next slot the moment
@@ -837,7 +852,8 @@ export class QueueService {
           -- This only decides who takes the NEXT free slot; it cannot reclaim one already held,
           -- and turns are long, so convergence is slow by construction. Preemption is the thing
           -- that would fix that, and is deliberately not attempted here.
-          ORDER BY COALESCE(tree_load.active_turns, 0) ASC,
+          ORDER BY ${personWaitingSql('s')} DESC,
+            COALESCE(tree_load.active_turns, 0) ASC,
             s."created_at" ASC
           FOR UPDATE OF s NOWAIT
           LIMIT 1

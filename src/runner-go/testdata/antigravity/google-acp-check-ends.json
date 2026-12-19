@@ -1,0 +1,120 @@
+{
+  "probe": "google-acp-check-ends",
+  "agy_version": "1.5.31",
+  "measured": "2026-12-15, Linux amd64, official agy 1.5.31, the runner's ACP argv and a private HOME, the placeholder token of google-session-auth-failures.json; initialize, then session/new. The reply is the same in every case; only agy's log differs. Log lines are the sign-in check's",
+  "argv": [
+    "<TMP>/agy",
+    "acp",
+    "--stdio",
+    "--gemini-dir",
+    "<TMP>/google",
+    "--disable-telemetry",
+    "--log-file",
+    "<TMP>/google/antigravity-cli/orbit-google.log"
+  ],
+  "reply": {
+    "jsonrpc": "2.0",
+    "error": {
+      "code": -32000,
+      "message": "Authentication required"
+    },
+    "id": 2
+  },
+  "cases": {
+    "refused": {
+      "network": "direct; Google answers the placeholder refresh token",
+      "reply_seconds": 0.27,
+      "log_lines": [
+        "I1215 19:36:46.636088     323 keyring.go:60] keyringAuth: loaded token, expiry=2000-01-01 00:00:00 +0000 UTC expired=true",
+        "W1215 19:36:46.719939     323 browser.go:404] token refresh failed: oauth2: \"invalid_grant\" \"Bad Request\"",
+        "I1215 19:36:46.719993     323 keyring.go:73] keyringAuth: saved token invalid: oauth2: \"invalid_grant\" \"Bad Request\"",
+        "I1215 19:36:46.720008      70 boot.go:103] Silent sign-in failed; session requests fail with auth_required until the client signs in.",
+        "I1215 19:36:46.720486     333 keyring.go:60] keyringAuth: loaded token, expiry=2000-01-01 00:00:00 +0000 UTC expired=true",
+        "W1215 19:36:46.736129     333 browser.go:404] token refresh failed: oauth2: \"invalid_grant\" \"Bad Request\"",
+        "I1215 19:36:46.736173     333 keyring.go:73] keyringAuth: saved token invalid: oauth2: \"invalid_grant\" \"Bad Request\""
+      ]
+    },
+    "no_token": {
+      "network": "direct; no token file at all",
+      "reply_seconds": 0.05,
+      "log_lines": [
+        "I1215 19:36:46.916093      27 boot.go:103] Silent sign-in failed; session requests fail with auth_required until the client signs in."
+      ]
+    },
+    "network_proxy_refused": {
+      "network": "HTTPS_PROXY=http://127.0.0.1:39100 (connection refused)",
+      "reply_seconds": 0.05,
+      "log_lines": [
+        "I1215 19:36:47.080920     356 keyring.go:60] keyringAuth: loaded token, expiry=2000-01-01 00:00:00 +0000 UTC expired=true",
+        "W1215 19:36:47.081082     356 browser.go:402] token refresh failed due to network error: Post \"https://oauth2.googleapis.com/token\": proxyconnect tcp: dial tcp 127.0.0.1:39100: connect: connection refused",
+        "W1215 19:36:47.081099     356 keyring.go:71] keyringAuth: token validation failed due to network error (token may still be valid): Post \"https://oauth2.googleapis.com/token\": proxyconnect tcp: dial tcp 127.0.0.1:39100: connect: connection refused",
+        "I1215 19:36:47.081109      26 boot.go:103] Silent sign-in failed; session requests fail with auth_required until the client signs in.",
+        "I1215 19:36:47.081245     302 keyring.go:60] keyringAuth: loaded token, expiry=2000-01-01 00:00:00 +0000 UTC expired=true",
+        "W1215 19:36:47.081300     302 browser.go:402] token refresh failed due to network error: Post \"https://oauth2.googleapis.com/token\": proxyconnect tcp: dial tcp 127.0.0.1:39100: connect: connection refused",
+        "W1215 19:36:47.081310     302 keyring.go:71] keyringAuth: token validation failed due to network error (token may still be valid): Post \"https://oauth2.googleapis.com/token\": proxyconnect tcp: dial tcp 127.0.0.1:39100: connect: connection refused"
+      ]
+    },
+    "network_proxy_refused_port_with_407": {
+      "network": "HTTPS_PROXY=http://127.0.0.1:40755 (connection refused): the same failure, on a port whose digits contain 407",
+      "reply_seconds": 0.05,
+      "log_lines": [
+        "I1215 19:36:47.254275     268 keyring.go:60] keyringAuth: loaded token, expiry=2000-01-01 00:00:00 +0000 UTC expired=true",
+        "W1215 19:36:47.254456     268 browser.go:404] token refresh failed: Post \"https://oauth2.googleapis.com/token\": proxyconnect tcp: dial tcp 127.0.0.1:40755: connect: connection refused",
+        "I1215 19:36:47.254475     268 keyring.go:73] keyringAuth: saved token invalid: Post \"https://oauth2.googleapis.com/token\": proxyconnect tcp: dial tcp 127.0.0.1:40755: connect: connection refused",
+        "I1215 19:36:47.254482      38 boot.go:103] Silent sign-in failed; session requests fail with auth_required until the client signs in.",
+        "I1215 19:36:47.254630     341 keyring.go:60] keyringAuth: loaded token, expiry=2000-01-01 00:00:00 +0000 UTC expired=true",
+        "W1215 19:36:47.254712     341 browser.go:404] token refresh failed: Post \"https://oauth2.googleapis.com/token\": proxyconnect tcp: dial tcp 127.0.0.1:40755: connect: connection refused",
+        "I1215 19:36:47.254732     341 keyring.go:73] keyringAuth: saved token invalid: Post \"https://oauth2.googleapis.com/token\": proxyconnect tcp: dial tcp 127.0.0.1:40755: connect: connection refused"
+      ]
+    },
+    "network_proxy_answers_407": {
+      "network": "a proxy answering CONNECT with 407 Proxy Authentication Required",
+      "reply_seconds": 0.05,
+      "log_lines": [
+        "I1215 19:36:47.437052     339 keyring.go:60] keyringAuth: loaded token, expiry=2000-01-01 00:00:00 +0000 UTC expired=true",
+        "W1215 19:36:47.441100     339 browser.go:404] token refresh failed: Post \"https://oauth2.googleapis.com/token\": Proxy Authentication Required",
+        "I1215 19:36:47.441121     339 keyring.go:73] keyringAuth: saved token invalid: Post \"https://oauth2.googleapis.com/token\": Proxy Authentication Required",
+        "I1215 19:36:47.441131      54 boot.go:103] Silent sign-in failed; session requests fail with auth_required until the client signs in.",
+        "I1215 19:36:47.441292     281 keyring.go:60] keyringAuth: loaded token, expiry=2000-01-01 00:00:00 +0000 UTC expired=true",
+        "W1215 19:36:47.441600     281 browser.go:404] token refresh failed: Post \"https://oauth2.googleapis.com/token\": Proxy Authentication Required",
+        "I1215 19:36:47.441620     281 keyring.go:73] keyringAuth: saved token invalid: Post \"https://oauth2.googleapis.com/token\": Proxy Authentication Required"
+      ]
+    },
+    "network_proxy_answers_502": {
+      "network": "a proxy answering CONNECT with 502 Bad Gateway",
+      "reply_seconds": 0.05,
+      "log_lines": [
+        "I1215 19:36:47.808152     187 keyring.go:60] keyringAuth: loaded token, expiry=2000-01-01 00:00:00 +0000 UTC expired=true",
+        "W1215 19:36:47.808636     187 browser.go:404] token refresh failed: Post \"https://oauth2.googleapis.com/token\": Bad Gateway",
+        "I1215 19:36:47.808658     187 keyring.go:73] keyringAuth: saved token invalid: Post \"https://oauth2.googleapis.com/token\": Bad Gateway",
+        "I1215 19:36:47.808667     100 boot.go:103] Silent sign-in failed; session requests fail with auth_required until the client signs in.",
+        "I1215 19:36:47.808894     325 keyring.go:60] keyringAuth: loaded token, expiry=2000-01-01 00:00:00 +0000 UTC expired=true",
+        "W1215 19:36:47.809203     325 browser.go:404] token refresh failed: Post \"https://oauth2.googleapis.com/token\": Bad Gateway",
+        "I1215 19:36:47.809221     325 keyring.go:73] keyringAuth: saved token invalid: Post \"https://oauth2.googleapis.com/token\": Bad Gateway"
+      ]
+    },
+    "network_dns": {
+      "network": "HTTPS_PROXY=http://no-such-host.invalid:3128 (name does not resolve)",
+      "reply_seconds": 0.07,
+      "log_lines": [
+        "I1215 19:36:50.122587     265 keyring.go:60] keyringAuth: loaded token, expiry=2000-01-01 00:00:00 +0000 UTC expired=true",
+        "W1215 19:36:50.128525     265 browser.go:402] token refresh failed due to network error: Post \"https://oauth2.googleapis.com/token\": proxyconnect tcp: dial tcp: lookup no-such-host.invalid on <DNS>:53: no such host",
+        "W1215 19:36:50.128547     265 keyring.go:71] keyringAuth: token validation failed due to network error (token may still be valid): Post \"https://oauth2.googleapis.com/token\": proxyconnect tcp: dial tcp: lookup no-such-host.invalid on <DNS>:53: no such host",
+        "I1215 19:36:50.128556      43 boot.go:103] Silent sign-in failed; session requests fail with auth_required until the client signs in.",
+        "I1215 19:36:50.128708     301 keyring.go:60] keyringAuth: loaded token, expiry=2000-01-01 00:00:00 +0000 UTC expired=true",
+        "W1215 19:36:50.137932     301 browser.go:402] token refresh failed due to network error: Post \"https://oauth2.googleapis.com/token\": proxyconnect tcp: dial tcp: lookup no-such-host.invalid on <DNS>:53: no such host",
+        "W1215 19:36:50.137952     301 keyring.go:71] keyringAuth: token validation failed due to network error (token may still be valid): Post \"https://oauth2.googleapis.com/token\": proxyconnect tcp: dial tcp: lookup no-such-host.invalid on <DNS>:53: no such host"
+      ]
+    },
+    "network_no_answer": {
+      "network": "a proxy that accepts the connection and never answers: agy gives up after its own 15 s, checks again, and gives up again. Its reply came after 30.17 s, later than agyACPInitTimeout; the log is as it stood at 30 s",
+      "reply_seconds": 30.17,
+      "log_lines": [
+        "I1215 19:36:52.053912     293 keyring.go:60] keyringAuth: loaded token, expiry=2000-01-01 00:00:00 +0000 UTC expired=true",
+        "W1215 19:37:07.055318      99 keyring.go:117] keyringAuth: timed out after 15s, skipping keyring auth",
+        "I1215 19:37:07.062665      99 boot.go:103] Silent sign-in failed; session requests fail with auth_required until the client signs in.",
+        "I1215 19:37:07.156463     319 keyring.go:60] keyringAuth: loaded token, expiry=2000-01-01 00:00:00 +0000 UTC expired=true"
+      ]
+    }
+  }
+}

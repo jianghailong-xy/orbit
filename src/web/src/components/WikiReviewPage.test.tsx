@@ -1,9 +1,10 @@
+// @vitest-environment jsdom
 import { renderToStaticMarkup } from 'react-dom/server';
 import { MemoryRouter } from 'react-router-dom';
 import { QueryClient, QueryClientProvider } from '@tanstack/react-query';
 import { describe, expect, it, vi } from 'vitest';
 import type { WikiChangeset, WikiChangesetOp } from '@orbit/shared';
-import { wikiProposalsBanner, wikiProposalsWaiting, wikiWaiting } from '../lib/wikiSpace';
+import { wikiProposalsBanner } from '../lib/wikiSpace';
 import { WikiReviewPage } from './WikiReviewPage';
 
 // Nothing in these tests may reach the network: every read is answered from the query cache the
@@ -113,22 +114,16 @@ const THREE: WikiChangeset[] = [
   changeset({ id: 'changeset-three', ops: [RETIRE] }),
 ];
 
-function paint(changesets: WikiChangeset[] = THREE, spaceSlug: string | null = null): string {
+function paint(changesets: WikiChangeset[] = THREE, spaceSlug = 'orbit'): string {
   const client = new QueryClient({ defaultOptions: { queries: { retry: false } } });
-  const spaceId = spaceSlug ? '0196b000-0000-7000-8000-0000000000dd' : null;
+  const spaceId = '0196b000-0000-7000-8000-0000000000dd';
   client.setQueryData(['wiki', 'review', spaceId], changesets);
+  client.setQueryData(['wiki', 'spaces'], [{ id: spaceId, slug: spaceSlug, title: 'Orbit', pendingOps: changesets.length }]);
+  // Ninety-six entries is the corpus the mock's own card says `similar[]` was computed against.
   client.setQueryData(
-    ['wiki', 'spaces'],
-    spaceSlug ? [{ id: spaceId, slug: spaceSlug, title: 'Orbit', pendingOps: changesets.length }] : [],
+    ['wiki', 'space', spaceId, 'entries'],
+    Array.from({ length: 96 }, (_, index) => ({ id: `entry-${index}` })),
   );
-  // Ninety-six entries is the corpus the mock's own card says `similar[]` was computed against. Only
-  // seeded when there IS a space: with none, the same key holds nothing and the card must say so.
-  if (spaceId) {
-    client.setQueryData(
-      ['wiki', 'space', spaceId, 'entries'],
-      Array.from({ length: 96 }, (_, index) => ({ id: `entry-${index}` })),
-    );
-  }
   return renderToStaticMarkup(
     <QueryClientProvider client={client}>
       <MemoryRouter>
@@ -201,15 +196,6 @@ describe('Review — one card per op', () => {
     expect(html).toContain('compared with 96 entries');
   });
 
-  it('leaves the corpus out of it when the queue spans every space', () => {
-    // Review's own route has no space, so there is no one corpus to name — and saying "compared with
-    // 0 entries" there would be a number that means "unknown" wearing the word for "none".
-    const html = paint([changeset({ ops: [ADD] })]);
-    expect(html).toContain('Similar entries');
-    expect(html).toContain('None');
-    expect(html).not.toContain('compared with');
-  });
-
   it('counts the queue by the tab each op falls under', () => {
     const html = paint();
     // All 3, Add 1, Amend 1, Retire 1 — and the amend tab is where a supersede would be counted.
@@ -236,35 +222,66 @@ describe('Review — one card per op', () => {
 });
 
 /**
- * Review's head over every space (design §12.3.3, the owner's call of 2026-10-06): the proposals alone —
- * what Activity's first banner counts, every space's `pendingOps` — and nothing a plan waits on, which the
- * sidebar and the head's Activity badge add to them.
+ * Each space is a wiki of its own, reviewed in its own Review (owner, 2026-12-17): the head counts this
+ * space's proposals alone — what Activity's first banner says — and nothing of another space's.
  */
-describe('Review’s head across spaces', () => {
-  it('counts every space’s proposals, and not what the plans wait on', () => {
+describe('Review’s head, in one space of two', () => {
+  it('counts this space’s proposals, and not another space’s', () => {
     const spaces = [
       { id: 'orbit', slug: 'orbit', title: 'orbit', repoUrlNorm: 'github.com/jianghailong-xy/orbit', pendingOps: 1, planWaiting: 1 },
       { id: 'wikova', slug: 'wikova', title: 'wikova', repoUrlNorm: 'github.com/jianghailong-xy/wikova', pendingOps: 2, planWaiting: 2 },
     ];
-    const queue = [
-      changeset({ id: 'in-orbit', spaceId: 'orbit', ops: [op()] }),
-      changeset({ id: 'in-wikova', spaceId: 'wikova', sessionId: '0196b000-0000-7000-8000-00000000abcd', ops: [op(), op()] }),
-    ];
     const client = new QueryClient({ defaultOptions: { queries: { retry: false } } });
-    client.setQueryData(['wiki', 'review', null], queue);
+    client.setQueryData(['wiki', 'review', 'orbit'], [changeset({ id: 'in-orbit', spaceId: 'orbit', ops: [op()] })]);
+    client.setQueryData(['wiki', 'review', 'wikova'], [changeset({ id: 'in-wikova', spaceId: 'wikova', ops: [op(), op()] })]);
     client.setQueryData(['wiki', 'spaces'], spaces);
     const html = renderToStaticMarkup(
       <QueryClientProvider client={client}>
         <MemoryRouter>
-          <WikiReviewPage spaceSlug={null} />
+          <WikiReviewPage spaceSlug="orbit" />
         </MemoryRouter>
       </QueryClientProvider>,
     );
-    const proposals = wikiProposalsWaiting(spaces);
-    expect(proposals).toBe(3);
-    expect(wikiWaiting(spaces)).toBe(6);
-    expect(html).toContain(`<div class="rv-sub">${proposals} proposals from 2 sessions · oldest`);
-    // The banner that opens this page says the same number first.
-    expect(wikiProposalsBanner(spaces, 'orbit')).toBe(`${proposals} proposals to review · 2 in wikova`);
+    expect(html).toContain('<div class="rv-sub">1 proposal from 1 session · oldest');
+    expect(html).not.toContain('wikova');
+    // The banner that opens this page says the same number.
+    expect(wikiProposalsBanner(spaces, 'orbit')).toBe('1 proposal to review');
+  });
+});
+
+/**
+ * A spot check (contract `reviewModes.spotChecks`) is something the review mode already applied, and its card
+ * says so and what each answer does — an ordinary proposal does not.
+ */
+describe('Review — a spot check', () => {
+  const SPOT_ADD = op({ op: 'add', appliedByMode: 'automatic', spotCheck: true, payload: { entry: { kind: 'concept', title: 'wikova_users_online counts distinct authenticated SSE users' } } } as Partial<WikiChangesetOp>);
+  const SPOT_AMEND = op({ op: 'amend', entryId: '0196b000-0000-7000-8000-00000000eeee', baseRevision: 1, appliedByMode: 'tiered', spotCheck: true, payload: { changes: { summary: 'Counted per user' } } } as Partial<WikiChangesetOp>);
+  const PROPOSAL = op({ op: 'add', spotCheck: false, payload: { entry: { kind: 'pitfall', title: 'An ordinary proposal' } } } as Partial<WikiChangesetOp>);
+
+  function render(): HTMLElement {
+    const root = document.createElement('div');
+    root.innerHTML = paint([
+      changeset({ id: 'a-session', ops: [PROPOSAL] }),
+      changeset({ id: 'maintenance', sessionId: null, origin: 'maintenance', ops: [SPOT_ADD, SPOT_AMEND] }),
+    ]);
+    return root;
+  }
+  const cards = (root: HTMLElement) => [...root.querySelectorAll('.wk-prop')];
+
+  it('says a spot check is already applied, and what Accept, Reject and leaving it do — for an add and an amend', () => {
+    const root = render();
+    const [proposal, spotAdd, spotAmend] = cards(root);
+    expect(spotAdd.querySelector('.wk-spot-check')!.textContent).toBe(
+      'Spot check · already applied · This entry is already live: the wiki applied it on its own and picked it for you to check. '
+        + 'Accept confirms it, Reject takes it out, and if you leave it, it stays.',
+    );
+    expect(spotAmend.querySelector('.wk-spot-check')!.textContent).toBe(
+      'Spot check · already applied · This change is already live: the wiki applied it on its own and picked it for you to check. '
+        + 'Accept confirms it, Reject puts back the version before it, and if you leave it, it stays.',
+    );
+    // An ordinary proposal keeps today's words.
+    expect(proposal.querySelector('.wk-spot-check')).toBeNull();
+    expect(proposal.textContent).not.toContain('Spot check');
+    expect(proposal.querySelector('.card-actions .note')!.textContent).toBe('Accepting makes it Confirmed');
   });
 });

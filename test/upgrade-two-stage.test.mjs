@@ -1,8 +1,9 @@
 // /upgrade's two-stage release (.claude/skills/upgrade/SKILL.md, "Two-stage release"; task 34wyYuIZzkg1g7DfIqdSR): the
 // build host builds, boots and pushes the images, tagged by commit, and the deployment's host pulls them and recreates
-// what changed, building nothing. Each case runs the real scripts in a throwaway Git checkout, with a fake `docker` and a
-// fake `ssh` first on PATH: ssh runs the command it is given here, as the target, in a directory of its own, and docker
-// records every call and answers as each host would. Compose's `config` is the real one, where it is installed, so the
+// what changed, building nothing. Each case runs the real scripts in a throwaway Git checkout, with a fake `docker`, a
+// fake `ssh` and a fake `k3s` first on PATH: ssh runs the command it is given here, as the target, in a directory of its
+// own, k3s is the build host's own crictl to the k3s node the runner images are pre-pulled onto, and docker records
+// every call and answers as each host would. Compose's `config` is the real one, where it is installed, so the
 // files the target is left with are rendered as the target would render them. The real two-stage run is the task's dry run.
 // The target's .env lists the two Compose files 10.66.0.4's does, deploy/postgres-pinned.yml and deploy/db-proxy.yml.
 import assert from 'node:assert/strict';
@@ -44,6 +45,7 @@ const MONITORING_SERVICES = ['prometheus', 'node-exporter', 'postgres-exporter',
 const COPIED = [
   ...UPGRADES, 'deploy/two-stage/release.sh', 'deploy/two-stage/deploy-stage.sh', 'deploy/two-stage/base-images.env',
   'deploy/two-stage/registry.sh', 'deploy/two-stage/publish-managed-runner.sh',
+  'deploy/managed-runner/prepull-runner-image.sh',
   'docker-compose.yml', '.gitignore', 'gateway/nginx.conf', 'gateway/several-apiservers/http/upstreams.conf',
   'gateway/several-apiservers/server/routes.conf', 'scripts/pg-archive-wal.sh', 'scripts/pg-backup.sh',
   'src/link-gateway/nats.conf', 'deploy/runner-link/behind-web-gateway.env', 'deploy/postgres-pinned.yml', 'deploy/db-proxy.yml',
@@ -204,6 +206,21 @@ const FAKE_DF = String.raw`#!/usr/bin/env bash
 kb="$(cat "${'$'}{FAKE_FREE_KB:-/nonexistent}" 2>/dev/null || echo 1073741824)"
 printf 'Filesystem 1024-blocks Used Available Capacity Mounted on\nfake 0 0 %s 0%% /\n' "$kb"
 `;
+// The fake k3s, the build host's own: the k3s node's crictl. An image is on the node while its file exists under
+// FAKE_K3S_STATE; a pull makes it, unless FAKE_K3S_PULL_FAILS is set. Every call is logged as side "node".
+const FAKE_K3S = String.raw`#!/usr/bin/env bash
+printf 'node\t-\t%s\n' "$*" >>"$FAKE_DOCKER_LOG"
+[ "${'$'}{1:-}" = crictl ] || exit 99
+key="$(printf '%s' "${'$'}{3:-}" | tr '/:@' '___')"
+case "${'$'}{2:-}" in
+  inspecti) [ -e "$FAKE_K3S_STATE/image-$key" ] ;;
+  pull)
+    [ -z "${'$'}{FAKE_K3S_PULL_FAILS:-}" ] || { echo "fake k3s: pull failed" >&2; exit 1; }
+    : >"$FAKE_K3S_STATE/image-$key"
+    echo "Image is up to date for $3" ;;
+  *) exit 98 ;;
+esac
+`;
 // The boot check, as CI runs it: what it was asked to boot is all a case needs.
 const FAKE_BOOT_CHECK = '#!/usr/bin/env bash\nprintf "build\\t-\\tboot-check %s %s\\n" "$ORBIT_APISERVER_IMAGE" "$ORBIT_WEB_IMAGE" >>"$FAKE_DOCKER_LOG"\n';
 // mv, which also keeps what each rename onto a profile.json put there, where a case sets FAKE_MV_LOG.
@@ -231,23 +248,26 @@ function makeFixture(t) {
   writeFileSync(path.join(checkout, '.env'), 'JWT_SECRET=build\nPROVIDER_SECRET_KEY=build\nRUNNER_LINK_SIGNING_KEY=build\n');
   const bin = path.join(root, 'bin');
   mkdirSync(bin);
-  for (const [name, body] of [['docker', FAKE_DOCKER], ['ssh', FAKE_SSH], ['curl', FAKE_CURL], ['df', FAKE_DF], ['mv', FAKE_MV]]) {
+  for (const [name, body] of [['docker', FAKE_DOCKER], ['ssh', FAKE_SSH], ['curl', FAKE_CURL], ['df', FAKE_DF], ['mv', FAKE_MV], ['k3s', FAKE_K3S]]) {
     writeFileSync(path.join(bin, name), body);
     chmodSync(path.join(bin, name), 0o755);
   }
+  const k3sState = path.join(root, 'k3s');
+  mkdirSync(k3sState);
   const target = path.join(root, 'target', 'orbit');
   const state = path.join(root, 'target', 'containers');
   mkdirSync(target, { recursive: true });
   mkdirSync(state, { recursive: true });
   writeFileSync(path.join(target, '.env'), TARGET_ENV, { mode: 0o600 });
   const fixture = {
-    root, checkout, target, state,
+    root, checkout, target, state, k3sState,
     dockerLog: path.join(root, 'docker.log'),
     sshLog: path.join(root, 'ssh.log'),
     registry: path.join(root, 'registry'),
   };
   fixture.env = {
     ...Object.fromEntries(Object.entries(process.env).filter(([name]) => !/^(ORBIT_|COMPOSE_|GIT_|RUNNER_LINK_|DOCKER_)/.test(name))),
+    ORBIT_UPGRADE_LOCK: path.join(root, 'upgrade.lock'),
     PATH: `${bin}:${process.env.PATH}`,
     FAKE_DOCKER_LOG: fixture.dockerLog,
     FAKE_SSH_LOG: fixture.sshLog,
@@ -255,6 +275,7 @@ function makeFixture(t) {
     FAKE_REGISTRY_NAME: REGISTRY,
     FAKE_REAL_DOCKER: realDocker,
     FAKE_STATE: state,
+    FAKE_K3S_STATE: k3sState,
     FAKE_TARGET_HOME: path.join(root, 'target'),
     FAKE_TARGET_TMP: path.join(root, 'target', 'tmp'),
     GIT_AUTHOR_NAME: 'fixture', GIT_AUTHOR_EMAIL: 'fixture@example.invalid',
@@ -294,6 +315,7 @@ function makeFixture(t) {
       output: `${result.stdout}\n${result.stderr}`,
       build: calls.filter((call) => call.side === 'build'),
       target: calls.filter((call) => call.side === 'target'),
+      node: calls.filter((call) => call.side === 'node'),
       ssh: readFileSync(fixture.sshLog, 'utf8').split('\n').filter(Boolean),
     };
   };
@@ -541,7 +563,7 @@ for (const upgrade of UPGRADES) {
     assert.ok(readFileSync(path.join(fixture.target, '.env'), 'utf8').startsWith(TARGET_ENV));
 
     // The rollback: the first release again, from the registry, its own files with it, and nothing built anywhere.
-    run = fixture.run(upgrade, ['--deploy', first]);
+    run = fixture.run(upgrade, ['--deploy', first, '--rollback']);
     assert.equal(run.status, 0, run.output);
     assert.deepEqual(run.build.filter((call) => /^(compose build|build|push|tag) /.test(call.args)), [], run.output);
     assert.ok(!run.target.some((call) => /^(build|compose (.* )?build)\b/.test(call.args)), run.output);
@@ -588,7 +610,7 @@ test('a release replaces the apiserver and web without a gap, and a plan says wh
   assert.deepEqual(readdirSync(path.join(fixture.state, 'run')), []);
   assert.deepEqual(readdirSync(path.join(fixture.state, 'handover')), []);
   // A rollback is handed over the same way.
-  run = fixture.run(upgrade, ['--deploy', first]);
+  run = fixture.run(upgrade, ['--deploy', first, '--rollback']);
   assert.equal(run.status, 0, run.output);
   assert.deepEqual(handover(run), WITHOUT_A_GAP);
   assert.equal(releaseLines(readFileSync(path.join(fixture.target, '.env'), 'utf8'))[2], `ORBIT_IMAGE_TAG=${first}`);
@@ -631,7 +653,7 @@ test('a release from before handovers is replaced by stop, then start; going bac
   assert.deepEqual(upped(run), DEPLOY_ORDER.filter((service) => service !== 'postgres'), 'its gateway is recreated where it always was');
   assert.ok(ups(run).includes('compose up -d --wait --no-deps --no-build --force-recreate gateway'), ups(run).join('\n'));
   // Back to the first release: its gateway comes first, and hands the apiserver and web over.
-  run = fixture.run(upgrade, ['--deploy', first]);
+  run = fixture.run(upgrade, ['--deploy', first, '--rollback']);
   assert.equal(run.status, 0, run.output);
   assert.match(run.stdout, /The web gateway is recreated first, ahead of the apiserver/);
   assert.deepEqual(upped(run), GATEWAY_FIRST.filter((service) => service !== 'postgres'));
@@ -687,7 +709,7 @@ test('what a deploy that did not finish left is put back once the apiserver it w
   ]);
   // Without a gap, what was left goes first, and the release is handed over as any other.
   left();
-  run = fixture.run(upgrade, ['--deploy', first]);
+  run = fixture.run(upgrade, ['--deploy', first, '--rollback']);
   assert.equal(run.status, 0, run.output);
   assert.deepEqual(handover(run), ['removed apiserver.conf', 'reload', 'stop orbit-apiserver-next', 'rm orbit-apiserver-next', ...WITHOUT_A_GAP]);
   assert.deepEqual(readdirSync(path.join(fixture.state, 'run')), []);
@@ -766,6 +788,64 @@ test('a deploy that cannot run changes nothing on either host', { skip: !compose
   run = fixture.run(upgrade, ['--deploy', commit, '--pull-base']);
   assert.equal(run.status, 0, run.output);
   assert.equal(upped(run)[0], 'postgres');
+});
+
+test('a deploy that does not contain the commit the target runs is refused, unless --rollback', { skip: !compose && 'needs docker compose' }, (t) => {
+  const fixture = makeFixture(t);
+  const upgrade = UPGRADES[0];
+  const history = () => readFileSync(path.join(fixture.target, '.upgrade/history'), 'utf8').trim().split('\n').map((line) => line.split(' ')[1]);
+
+  // A missing history passes: the first deploy.
+  const first = fixture.commit('the first release');
+  let run = fixture.run(upgrade);
+  assert.equal(run.status, 0, run.output);
+  assert.match(run.stdout, /runs no release yet \(.*\.upgrade\/history is missing or empty\): its first deploy/);
+  assert.deepEqual(history(), [first]);
+
+  // A descendant deploys: the commit the target runs is an ancestor of it.
+  const second = fixture.commit('the second release');
+  run = fixture.run(upgrade);
+  assert.equal(run.status, 0, run.output);
+  assert.match(run.stdout, new RegExp(`runs ${first}, an ancestor of ${second}`));
+  assert.deepEqual(history(), [first, second]);
+
+  // A diverged commit is refused, naming both commits and the ones it would drop, before the deploy stage runs.
+  fixture.git('checkout', '-q', '-b', 'diverged', first);
+  const side = fixture.commit('a diverged change');
+  run = fixture.run(upgrade, ['--build-only']);
+  assert.equal(run.status, 0, run.output);
+  run = fixture.run(upgrade, ['--deploy', side]);
+  assert.notEqual(run.status, 0, run.output);
+  assert.match(run.stderr, new RegExp(`refusing to deploy ${side}: root@target\\.invalid runs ${second}, which is not an ancestor of it`));
+  assert.match(run.stderr, /would roll root@target\.invalid back, dropping:\n {9}[0-9a-f]+ the second release\n/);
+  assert.match(run.stderr, /deploy again with --rollback\. Nothing was changed on root@target\.invalid/);
+  assert.deepEqual(run.ssh.filter((call) => call.includes('deploy-stage.sh')), [], 'the deploy stage never runs');
+  assert.deepEqual(history(), [first, second]);
+  assert.equal(releaseLines(readFileSync(path.join(fixture.target, '.env'), 'utf8'))[2], `ORBIT_IMAGE_TAG=${second}`);
+
+  // With --rollback the same deploy goes ahead.
+  run = fixture.run(upgrade, ['--deploy', side, '--rollback']);
+  assert.equal(run.status, 0, run.output);
+  assert.match(run.stdout, new RegExp(`--rollback: deploying ${side} over ${second}, which root@target\\.invalid runs now`));
+  assert.deepEqual(history(), [first, second, side]);
+
+  // An older commit is refused without --rollback, and allowed with it.
+  run = fixture.run(upgrade, ['--deploy', first]);
+  assert.notEqual(run.status, 0, run.output);
+  assert.match(run.stderr, new RegExp(`refusing to deploy ${first}: root@target\\.invalid runs ${side}, which is not an ancestor of it`));
+  assert.match(run.stderr, / {9}[0-9a-f]+ a diverged change\n/);
+  assert.deepEqual(history(), [first, second, side]);
+  run = fixture.run(upgrade, ['--deploy', first, '--rollback']);
+  assert.equal(run.status, 0, run.output);
+  assert.deepEqual(history(), [first, second, side, first]);
+
+  // A running commit the checkout does not have is fetched once; still unknown, the deploy is refused.
+  appendFileSync(path.join(fixture.target, '.upgrade/history'), `2026-12-17T00:00:00Z ${'f'.repeat(40)} link-gateway=${'e'.repeat(40)}\n`);
+  run = fixture.run(upgrade, ['--deploy', second]);
+  assert.notEqual(run.status, 0, run.output);
+  assert.match(run.stderr, new RegExp(`runs ${'f'.repeat(40)}, which this checkout does not have even after fetching origin`));
+  assert.match(run.stderr, /deploy again with\s+--rollback\. Nothing was changed on root@target\.invalid/);
+  assert.deepEqual(run.ssh.filter((call) => call.includes('deploy-stage.sh')), [], 'the deploy stage never runs');
 });
 
 test('a build short of room removes earlier release images, then prunes, and stops if that is not enough', { skip: !compose && 'needs docker compose' }, (t) => {
@@ -857,7 +937,7 @@ test('a deploy keeps the last 3 releases\' images on the target and removes the 
   writeFileSync(images, `${[...kept, ...removable, ...others].join('\n')}\n`);
   writeFileSync(inUseFile, `${inUse}\n`);
 
-  const run = fixture.run(upgrade, [], { FAKE_TARGET_IMAGES: images, FAKE_TARGET_IN_USE: inUseFile });
+  const run = fixture.run(upgrade, ['--rollback'], { FAKE_TARGET_IMAGES: images, FAKE_TARGET_IN_USE: inUseFile });
   assert.equal(run.status, 0, run.output);
   const rmis = run.target.filter((call) => call.args.startsWith('rmi ')).map((call) => call.args.slice(4));
   assert.deepEqual(rmis.sort(), [...removable].sort(), 'only images outside the last 3 releases are asked to go');
@@ -1116,7 +1196,7 @@ test('the hosted runners\' image is the newest release tag\'s, published from th
   assert.equal(backups().length, 2);
 
   // The rollback to the commit between the releases: the first release's image again, and nothing built.
-  run = fixture.run(upgrade, ['--deploy', c2]);
+  run = fixture.run(upgrade, ['--deploy', c2, '--rollback']);
   assert.equal(run.status, 0, run.output);
   assert.deepEqual(run.build.filter((call) => /^(compose build|build|push) /.test(call.args)), [], run.output);
   assert.equal(profile(), profileText(digestOf(image('0.1.0')), c1, '0.1.0', digestOf(image('0.2.0'))));
@@ -1150,8 +1230,8 @@ test('the hosted runners\' image is the newest release tag\'s, published from th
   // two, though the one it names is the one the deploy is going to.
   const oneLine = `{"backend":"kubernetes","runner":{"image":"${OLD}","maxConcurrent":2}}\n`;
   writeFileSync(profilePath, oneLine);
-  for (const [commit, to, from] of [[c2, '0.1.0', OLD], [c3, '0.2.0', digestOf(image('0.1.0'))], [c2, '0.1.0', digestOf(image('0.2.0'))]]) {
-    run = fixture.run(upgrade, ['--deploy', commit]);
+  for (const [commit, to, from, extra] of [[c2, '0.1.0', OLD, []], [c3, '0.2.0', digestOf(image('0.1.0')), []], [c2, '0.1.0', digestOf(image('0.2.0')), ['--rollback']]]) {
+    run = fixture.run(upgrade, ['--deploy', commit, ...extra]);
     assert.equal(run.status, 0, run.output);
     assert.equal(profile().split('\n').length, 2, profile());
     assert.equal(runnerOf().image, digestOf(image(to)));
@@ -1334,7 +1414,7 @@ test('beside a beta, the hosted runners\' profile pins the newest stable release
   for (const field of ['stableImage', 'stableImageRevision', 'stableImageVersion']) {
     assert.match(run.stdout, new RegExp(` {4}${field} +none: this release pins no stable image beside runner\\.image\\n`));
   }
-  run = deploy(['--deploy', beta1]);
+  run = deploy(['--deploy', beta1, '--rollback']);
   assert.deepEqual(runnerOf(), { imageRevision: beta1, imageVersion: '0.1.0-beta.1', previousImage: pinned('0.3.0-beta.1'), image: pinned('0.1.0-beta.1'), maxConcurrent: 2 });
   assert.deepEqual(renamed(), [profile()], 'in one rename');
   writeFileSync(profilePath, `${JSON.stringify({ backend: 'kubernetes', runner: { stableImage: pinned('0.2.0'), image: pinned('0.3.0-beta.1'), stableImageRevision: stable2, maxConcurrent: 2, stableImageVersion: '0.2.0' } })}\n`);
@@ -1345,6 +1425,108 @@ test('beside a beta, the hosted runners\' profile pins the newest stable release
   // Deployed again, the stable release's image comes back beside the beta.
   run = deploy(['--deploy', beta3]);
   assert.deepEqual(JSON.parse(profile()).runner.stableImage, pinned('0.2.0'));
+});
+
+test('a stable image pinned in the profile survives deploys, is refused when the registry lacks it, and goes with its pin', { skip: !compose && 'needs docker compose' }, (t) => {
+  const fixture = makeFixture(t);
+  const upgrade = UPGRADES[0];
+  const digestOf = (image) => `${image.slice(0, image.lastIndexOf(':'))}@sha256:${execFileSync('sha256sum', { input: image, encoding: 'utf8' }).slice(0, 64)}`;
+  const image = (version) => `${REGISTRY}/orbit-cloud-runner:${version}`;
+  const pinned = (version) => digestOf(image(version));
+  const escaped = (text) => text.replace(/[.*+?^${}()|[\]\\]/g, '\\$&');
+  const write = (relative, text) => {
+    mkdirSync(path.dirname(path.join(fixture.checkout, relative)), { recursive: true });
+    writeFileSync(path.join(fixture.checkout, relative), text);
+  };
+  write('src/runner-go/main.go', 'package main\n');
+  write('src/runner-go/go.mod', 'module orbit\n');
+  write('contracts/runner-write-protocol.json', '{}\n');
+  write('deploy/managed-runner/image/Dockerfile', 'FROM scratch\nARG ORBIT_SOURCE_SHA\nARG ORBIT_RELEASE_VERSION=\n');
+  appendFileSync(path.join(fixture.target, '.env'), 'ORBIT_MANAGED_RUNNERS_ENABLED=true\nORBIT_MANAGED_RUNNERS_DIR=./data/managed-runners\n');
+  const profilePath = path.join(fixture.target, 'data/managed-runners/profile.json');
+  mkdirSync(path.dirname(profilePath), { recursive: true });
+  const profile = () => readFileSync(profilePath, 'utf8');
+  const runnerOf = () => JSON.parse(profile()).runner;
+  const writeRunner = (runner) => writeFileSync(profilePath, `${JSON.stringify({ backend: 'kubernetes', runner }, null, 2)}\n`, { mode: 0o600 });
+  const release = (version) => {
+    write('package.json', `{\n  "name": "orbit",\n  "version": "${version}",\n  "private": true\n}\n`);
+    const commit = fixture.commit(`release ${version}`);
+    fixture.git('tag', `v${version}`);
+    const published = fixture.run('deploy/two-stage/publish-managed-runner.sh', [`v${version}`]);
+    assert.equal(published.status, 0, published.output);
+    return commit;
+  };
+  const deploy = (args = []) => {
+    const run = fixture.run(upgrade, args);
+    assert.equal(run.status, 0, run.output);
+    return run;
+  };
+
+  writeRunner({ image: `docker.io/library/orbit-cloud-runner@sha256:${'a'.repeat(64)}`, maxConcurrent: 2 });
+  const stable1 = release('0.1.0');
+  deploy();
+  const betaPin = release('0.2.0-beta.1');
+  const beta2 = release('0.3.0-beta.1');
+
+  // Without a pin, the deploy writes the newest stable tag's image, as it always has.
+  deploy();
+  const tagDerived = { stableImage: pinned('0.1.0'), stableImageRevision: stable1, stableImageVersion: '0.1.0' };
+  assert.deepEqual(runnerOf(), {
+    image: pinned('0.3.0-beta.1'), imageRevision: beta2, imageVersion: '0.3.0-beta.1', previousImage: pinned('0.1.0'), ...tagDerived, maxConcurrent: 2,
+  });
+
+  // The operator pins a beta's image, with its prerelease version, on the profile the release before left.
+  const pin = { stableImage: pinned('0.2.0-beta.1'), stableImageRevision: betaPin, stableImageVersion: '0.2.0-beta.1', stableImagePinned: true };
+  const runnerBefore = { image: pinned('0.1.0'), imageRevision: stable1, imageVersion: '0.1.0', ...pin, maxConcurrent: 2 };
+
+  // Not in the registry under that digest: a plan and a deploy both refuse it, and nothing changes.
+  writeRunner(runnerBefore);
+  let text = profile();
+  let targetBefore = snapshot(fixture.target);
+  for (const args of [['--plan', beta2], ['--deploy', beta2]]) {
+    const run = fixture.run(upgrade, args);
+    assert.notEqual(run.status, 0, run.output);
+    assert.match(run.output, new RegExp(`pins runner\\.stableImage ${escaped(pinned('0.2.0-beta.1'))} \\(runner\\.stableImagePinned\\),\\n {7}which is not in its registry\\. Publish`));
+    assert.match(run.output, /This host's files are as they were, and nothing was changed\./);
+    assert.equal(profile(), text, `${args[0]}: the profile is as it was`);
+    assert.deepEqual(snapshot(fixture.target), targetBefore, `${args[0]}: nothing changed`);
+    assert.ok(!run.target.some((call) => /^compose (pull|up) /.test(call.args)), `${args[0]}: nothing pulled or brought up`);
+  }
+  // A pin that names no image by digest, or a pin that is not a boolean, is refused the same way.
+  for (const [runner, why] of [
+    [{ ...runnerBefore, stableImage: image('0.2.0-beta.1') }, /says runner\.stableImagePinned, but its runner\.stableImage is \S+:0\.2\.0-beta\.1, not/],
+    [{ ...runnerBefore, stableImagePinned: 'yes' }, /runner\.stableImagePinned is "yes", not true or false/],
+  ]) {
+    writeRunner(runner);
+    const run = fixture.run(upgrade, ['--plan', beta2]);
+    assert.notEqual(run.status, 0, run.output);
+    assert.match(run.output, why);
+  }
+
+  // In the registry: the deploy moves runner.image and keeps the pinned stable image, revision and version.
+  appendFileSync(fixture.registry, `${pinned('0.2.0-beta.1')}\n`);
+  writeRunner(runnerBefore);
+  text = profile();
+  let run = fixture.run(upgrade, ['--plan', beta2]);
+  assert.equal(run.status, 0, run.output);
+  assert.equal(profile(), text, 'a plan changes nothing');
+  assert.match(run.stdout, new RegExp(` {4}stableImage +${escaped(pinned('0.2.0-beta.1'))}: in the registry, kept as the profile has it\\n`));
+  assert.match(run.stdout, new RegExp(`This release's stable image, ${escaped(pinned('0.1.0'))} \\(version 0\\.1\\.0\\), is not written while the pin is there`));
+  run = deploy(['--deploy', beta2]);
+  const kept = { ...runnerBefore, image: pinned('0.3.0-beta.1'), imageRevision: beta2, imageVersion: '0.3.0-beta.1', previousImage: pinned('0.1.0') };
+  assert.deepEqual(runnerOf(), kept);
+  assert.match(run.stdout, new RegExp(`names ${escaped(pinned('0.3.0-beta.1'))} at ${beta2}, version 0\\.3\\.0-beta\\.1 \\(the one before`));
+
+  // A release that pins no stable image of its own (the stable release itself) does not take the pinned one away.
+  run = deploy(['--deploy', stable1, '--rollback']);
+  assert.match(run.stdout, /This release pins no stable image of its own; the pinned one is not taken away while the pin is there/);
+  assert.deepEqual(runnerOf(), { ...kept, image: pinned('0.1.0'), imageRevision: stable1, imageVersion: '0.1.0', previousImage: pinned('0.3.0-beta.1') });
+
+  // Retired: with the pin removed, the next deploy writes the newest stable tag's image again.
+  const { stableImagePinned: _, ...unpinned } = runnerOf();
+  writeRunner(unpinned);
+  deploy(['--deploy', beta2]);
+  assert.deepEqual(runnerOf(), { ...unpinned, image: pinned('0.3.0-beta.1'), imageRevision: beta2, imageVersion: '0.3.0-beta.1', previousImage: pinned('0.1.0'), ...tagDerived });
 });
 
 test('publishing the hosted runners\' image refuses what is no release, and pushes nothing it could not check', { skip: !realDocker && 'needs docker on PATH for the fixture' }, (t) => {
@@ -1424,4 +1606,160 @@ test('publishing the hosted runners\' image refuses what is no release, and push
   assert.match(run.stderr, new RegExp(`holds a mismatched .*orbit-cloud-runner:0\\.3\\.0: its revision label is "${c1}", but v0\\.3\\.0 is ${c2}`));
   assert.doesNotMatch(run.stdout, /already/);
   assert.deepEqual(run.build.filter((call) => /^(build|push) /.test(call.args)), [], run.output);
+});
+
+test('the deploy pulls the hosted runners\' images onto the k3s node before the profile names them', { skip: !compose && 'needs docker compose' }, (t) => {
+  const fixture = makeFixture(t);
+  const upgrade = UPGRADES[0];
+  const PUBLISH = 'deploy/two-stage/publish-managed-runner.sh';
+  const digestOf = (image) => `${image.slice(0, image.lastIndexOf(':'))}@sha256:${execFileSync('sha256sum', { input: image, encoding: 'utf8' }).slice(0, 64)}`;
+  const image = (version) => `${REGISTRY}/orbit-cloud-runner:${version}`;
+  const pinned = (version) => digestOf(image(version));
+  const escaped = (text) => text.replace(/[.*+?^${}()|[\]\\]/g, '\\$&');
+  const OLD = `docker.io/library/orbit-cloud-runner@sha256:${'a'.repeat(64)}`;
+  const write = (relative, text) => {
+    mkdirSync(path.dirname(path.join(fixture.checkout, relative)), { recursive: true });
+    writeFileSync(path.join(fixture.checkout, relative), text);
+  };
+  write('src/runner-go/main.go', 'package main\n');
+  write('src/runner-go/go.mod', 'module orbit\n');
+  write('contracts/runner-write-protocol.json', '{}\n');
+  write('deploy/managed-runner/image/Dockerfile', 'FROM scratch\nARG ORBIT_SOURCE_SHA\nARG ORBIT_RELEASE_VERSION=\n');
+  appendFileSync(path.join(fixture.target, '.env'), 'ORBIT_MANAGED_RUNNERS_ENABLED=true\nORBIT_MANAGED_RUNNERS_DIR=./data/managed-runners\n');
+  const profilePath = path.join(fixture.target, 'data/managed-runners/profile.json');
+  mkdirSync(path.dirname(profilePath), { recursive: true });
+  const profileText = (runner) => `{\n  "backend": "kubernetes",\n  "runner": {\n${
+    Object.entries(runner).filter(([name]) => name !== 'image').map(([name, value]) => `    "${name}": "${value}",\n`).join('')
+  }    "image": "${runner.image}",\n    "maxConcurrent": 2\n  }\n}\n`;
+  writeFileSync(profilePath, profileText({ image: OLD }), { mode: 0o600 });
+  const profile = () => readFileSync(profilePath, 'utf8');
+  const runnerOf = () => JSON.parse(profile()).runner;
+  const release = (version) => {
+    write('package.json', `{\n  "name": "orbit",\n  "version": "${version}",\n  "private": true\n}\n`);
+    const commit = fixture.commit(`release ${version}`);
+    fixture.git('tag', `v${version}`);
+    const published = fixture.run(PUBLISH, [`v${version}`]);
+    assert.equal(published.status, 0, published.output);
+    return commit;
+  };
+  const pulls = (run) => run.node.filter((call) => call.args.startsWith('crictl pull ')).map((call) => call.args.replace('crictl pull ', ''));
+  const checks = (run) => run.node.filter((call) => call.args.startsWith('crictl inspecti ')).map((call) => call.args.replace('crictl inspecti ', ''));
+
+  // The image the node lacks is pulled, and the pull finishes before the profile names the image.
+  const stable1 = release('0.1.0');
+  let run = fixture.run(upgrade);
+  assert.equal(run.status, 0, run.output);
+  assert.deepEqual(pulls(run), [pinned('0.1.0')]);
+  assert.deepEqual(checks(run), [pinned('0.1.0'), pinned('0.1.0')], 'asked before the pull and found after it');
+  assert.ok(run.output.indexOf(`${pinned('0.1.0')} is on this node (pulled in`) >= 0
+    && run.output.indexOf(`${pinned('0.1.0')} is on this node (pulled in`) < run.output.indexOf(`names ${pinned('0.1.0')}`),
+    `the pull finishes before the profile names the image:\n${run.output}`);
+  assert.equal(runnerOf().image, pinned('0.1.0'));
+
+  // The image on the node already is not pulled, and the profile is still updated.
+  writeFileSync(profilePath, profileText({ image: OLD }));
+  run = fixture.run(upgrade, ['--deploy', stable1]);
+  assert.equal(run.status, 0, run.output);
+  assert.deepEqual(pulls(run), []);
+  assert.deepEqual(checks(run), [pinned('0.1.0')]);
+  assert.match(run.output, new RegExp(`${escaped(pinned('0.1.0'))} is on this node already; nothing was pulled`));
+  assert.equal(runnerOf().image, pinned('0.1.0'));
+
+  // A beta beside the stable release: its image is pulled, the stable one is on the node already.
+  const beta1 = release('0.2.0-beta.1');
+  run = fixture.run(upgrade);
+  assert.equal(run.status, 0, run.output);
+  assert.deepEqual(pulls(run), [pinned('0.2.0-beta.1')]);
+  assert.equal(runnerOf().image, pinned('0.2.0-beta.1'));
+  assert.equal(runnerOf().stableImage, pinned('0.1.0'));
+
+  // A plan says what a deploy would pull, and changes nothing: not the node, not the target, not the profile.
+  release('0.2.0');
+  const beta2 = release('0.3.0-beta.1');
+  run = fixture.run(upgrade, ['--build-only']);
+  assert.equal(run.status, 0, run.output);
+  const before = profile();
+  run = fixture.run(upgrade, ['--plan', beta2]);
+  assert.equal(run.status, 0, run.output);
+  assert.deepEqual(run.node.every((call) => call.args.startsWith('crictl inspecti ')), true, run.node.map((call) => call.args).join('\n'));
+  for (const ref of [pinned('0.3.0-beta.1'), pinned('0.2.0')]) {
+    assert.match(run.output, new RegExp(`${escaped(ref)} is not on this node; a deploy would pull it`));
+  }
+  assert.equal(profile(), before, 'a plan changes nothing');
+  assert.deepEqual(readdirSync(fixture.k3sState).sort(), ['image-' + pinned('0.1.0').replace(/[/:@]/g, '_'), 'image-' + pinned('0.2.0-beta.1').replace(/[/:@]/g, '_')].sort());
+
+  // Its deploy pulls the beta's image and the changed stable image, and the profile names both.
+  run = fixture.run(upgrade, ['--deploy', beta2]);
+  assert.equal(run.status, 0, run.output);
+  assert.deepEqual(pulls(run).sort(), [pinned('0.2.0'), pinned('0.3.0-beta.1')].sort());
+  assert.equal(runnerOf().image, pinned('0.3.0-beta.1'));
+  assert.equal(runnerOf().stableImage, pinned('0.2.0'));
+
+  // A pull that fails stops the deploy before anything changes: the profile keeps the image it has, the deploy stage
+  // never runs, and the message names the image and what to do.
+  release('0.4.0-beta.1');
+  const beta3 = fixture.git('rev-parse', 'v0.4.0-beta.1^{commit}');
+  run = fixture.run(upgrade, ['--build-only']);
+  assert.equal(run.status, 0, run.output);
+  run = fixture.run(upgrade, ['--deploy', beta3], { FAKE_K3S_PULL_FAILS: '1' });
+  assert.notEqual(run.status, 0, run.output);
+  assert.match(run.output, new RegExp(`error: ${escaped(pinned('0.4.0-beta.1'))}, the hosted runners' image this deploy puts in their profile, is not on the k3s node`));
+  assert.match(run.output, new RegExp(`deploy/managed-runner/prepull-runner-image\\.sh ${escaped(pinned('0.4.0-beta.1'))}, then deploy again`));
+  assert.match(run.output, /Nothing was changed on root@target\.invalid/);
+  assert.equal(runnerOf().image, pinned('0.3.0-beta.1'), 'the profile is as it was');
+  assert.equal(runnerOf().stableImage, pinned('0.2.0'));
+  assert.deepEqual(run.ssh.filter((call) => call.includes('deploy-stage.sh')), [], 'the deploy stage never runs');
+  assert.deepEqual(pulls(run).length, 1, 'the failed pull is the only one tried: runner.image comes first');
+
+  // The rollback to the first beta: both images are on the node, so nothing is pulled, and the profile moves back.
+  run = fixture.run(upgrade, ['--deploy', beta1, '--rollback']);
+  assert.equal(run.status, 0, run.output);
+  assert.deepEqual(pulls(run), []);
+  assert.equal(runnerOf().image, pinned('0.2.0-beta.1'));
+  assert.equal(runnerOf().stableImage, pinned('0.1.0'));
+
+  // A stable image the profile pins is kept by the deploy, so this release's own stable image is not pulled either.
+  appendFileSync(fixture.registry, `${pinned('0.2.0-beta.1')}\n`);
+  writeFileSync(profilePath, `${JSON.stringify({
+    backend: 'kubernetes',
+    runner: {
+      image: pinned('0.2.0-beta.1'), imageRevision: beta1, imageVersion: '0.2.0-beta.1',
+      stableImage: pinned('0.2.0-beta.1'), stableImageRevision: beta1, stableImageVersion: '0.2.0-beta.1', stableImagePinned: true,
+      maxConcurrent: 2,
+    },
+  }, null, 2)}\n`);
+  run = fixture.run(upgrade, ['--deploy', beta2]);
+  assert.equal(run.status, 0, run.output);
+  assert.deepEqual(pulls(run), [], 'runner.image is on the node, and the pinned stable image is kept: nothing to pull');
+  assert.match(run.output, new RegExp(`The profile pins its stable image \\(runner\\.stableImagePinned\\): ${escaped(pinned('0.2.0'))}, this release's own, is not pulled`));
+  assert.equal(runnerOf().image, pinned('0.3.0-beta.1'));
+  assert.equal(runnerOf().stableImage, pinned('0.2.0-beta.1'), 'the pinned stable image is kept');
+});
+
+test('a deployment without managed runners asks nothing of the k3s node', { skip: !compose && 'needs docker compose' }, (t) => {
+  const fixture = makeFixture(t);
+  const upgrade = UPGRADES[0];
+  const write = (relative, text) => {
+    mkdirSync(path.dirname(path.join(fixture.checkout, relative)), { recursive: true });
+    writeFileSync(path.join(fixture.checkout, relative), text);
+  };
+  write('src/runner-go/main.go', 'package main\n');
+  write('src/runner-go/go.mod', 'module orbit\n');
+  write('contracts/runner-write-protocol.json', '{}\n');
+  write('deploy/managed-runner/image/Dockerfile', 'FROM scratch\nARG ORBIT_SOURCE_SHA\nARG ORBIT_RELEASE_VERSION=\n');
+  write('package.json', '{\n  "name": "orbit",\n  "version": "0.1.0",\n  "private": true\n}\n');
+  const commit = fixture.commit('release 0.1.0');
+  fixture.git('tag', 'v0.1.0');
+  const published = fixture.run('deploy/two-stage/publish-managed-runner.sh', ['v0.1.0']);
+  assert.equal(published.status, 0, published.output);
+
+  // The release names a hosted runners' image, but the target runs none: the deploy works as before, and the k3s
+  // node is never asked anything, on a deploy and on a plan.
+  let run = fixture.run(upgrade);
+  assert.equal(run.status, 0, run.output);
+  assert.deepEqual(run.node, [], 'a deploy asks nothing of the k3s node');
+  assert.ok(!existsSync(path.join(fixture.target, 'data/managed-runners')), 'no profile is made');
+  run = fixture.run(upgrade, ['--plan', commit]);
+  assert.equal(run.status, 0, run.output);
+  assert.deepEqual(run.node, [], 'a plan asks nothing of the k3s node');
 });

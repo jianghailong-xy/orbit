@@ -817,7 +817,8 @@ private struct WikiEntryForm: View {
 
 // MARK: - Review
 
-/// Review: every space's proposals waiting for the owner, one card at a time.
+/// Review: the current space's proposals waiting for the owner, one card at a time. Each space is reviewed in
+/// its own Review (owner, 2026-12-17).
 struct WikiReviewView: View {
     @Environment(AppModel.self) private var model
 
@@ -847,7 +848,7 @@ struct WikiReviewView: View {
                     ProgressView().frame(maxWidth: .infinity, maxHeight: .infinity)
                 }
             }
-            .task { await wiki.loadReview() }
+            .task(id: wiki.currentSpace?.id) { await wiki.loadReview() }
             // The entries the waiting ops name — an amend's "before", a retire's title — read as the
             // queue changes, not only when the page first appears.
             .task(id: wiki.review.map(\.id)) { await wiki.loadEntriesNamed(by: wiki.reviewCards) }

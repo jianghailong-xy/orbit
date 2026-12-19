@@ -48,7 +48,7 @@ import {
 } from './pool-admission';
 import { readLastUsed } from './provider-last-used';
 import { selectPoolMember, spentUntil } from './pool-select';
-import { withPreset } from './preset-overlay';
+import { ownsNoModels, withPreset } from './preset-overlay';
 import { keyCredential, keyRowEngine, usableProviderScope } from './custom-provider';
 import { cursorKeyCheckers, cursorKeyCheckRelay } from './cursor-key-check-relay';
 import { RUNNER_BEATS } from '../runners/runner-presence';
@@ -57,6 +57,7 @@ import { storedCredential } from './engine-provider';
 import { geminiApiModel, isInternalHost } from './held-key';
 import { keyFingerprint } from './provider-engine-resolution';
 import { LANDING_PROVIDER_SLUG, pickFreeSlug, slugBase } from './provider-slug';
+import { ACCOUNT_MODELS_SELECT, keyCanRun, offeredModelsField, poolOfferedModels } from './codex-pool-models';
 import { assertEngineSession } from '../sessions/engine-session';
 
 /**
@@ -71,6 +72,7 @@ export const COMPATIBILITY_GUARD_SLUGS: string[] = [
   AgentProvider.ANTIGRAVITY,
   AgentProvider.CURSOR,
   AgentProvider.GROK,
+  AgentProvider.PI,
   // 0436: the LANDING session's provider, reserved like a built-in engine's name.
   LANDING_PROVIDER_SLUG,
 ];
@@ -101,6 +103,9 @@ export interface UsableProvider {
   label?: string;
   models?: unknown;
   defaultModel?: string | null;
+  /** A Codex pool's: the only models of the runner's Codex catalogue its accounts' plans allow, when that is
+   *  known (codex-pool-models.ts). Absent: the whole catalogue. */
+  offeredModels?: string[];
 }
 
 /** Why a Cursor key check came to NO_RUNNER: no runner of the caller's can check one, those that can are
@@ -485,8 +490,15 @@ export class ProvidersService {
         OR: [{ ownerId, shared: false }, { engine: AgentProvider.CODEX, people: { some: { userId: ownerId } } }],
       },
       orderBy: { createdAt: 'asc' },
-      select: { slug: true, label: true, shared: true, engine: true, ownerId: true },
+      select: { id: true, slug: true, label: true, shared: true, engine: true, ownerId: true },
     });
+    const codexIds = pools.filter((pool) => pool.engine === AgentProvider.CODEX).map((pool) => pool.id);
+    const [accountModelRows, poolKeys] = codexIds.length
+      ? await Promise.all([
+          this.prisma.poolCodexLogin.findMany({ where: { poolId: { in: codexIds } }, select: { poolId: true, ...ACCOUNT_MODELS_SELECT } }),
+          this.prisma.poolApiKey.findMany({ where: { poolId: { in: codexIds } }, select: { poolId: true, enabled: true, state: true } }),
+        ])
+      : [[], []];
     return [
       // A built-in engine carries no label: the slug is the engine's name, and it runs on itself.
       // The built-in `dsh` is DeepSeek Harness on the caller's default DeepSeek key (§3.3).
@@ -497,7 +509,9 @@ export class ProvidersService {
       // provider currently offers rather than the copy stored when it was connected. Which
       // preset backs the row is the picker's business, not the caller's: dropped here, with the
       // endpoint and the key, which were read only to say which engines run it.
-      ...rows.filter((row) => row.enabled !== false).map((row) => {
+      // A key with no model of its own is not one to dispatch with (ownsNoModels): every door refuses it.
+      // The pickers still list it, from listPublic, and say so.
+      ...rows.filter((row) => row.enabled !== false && !ownsNoModels(row)).map((row) => {
         const { presetSlug, followsPreset, enabled, baseUrl, apiKeyEnc, ...view } = withPreset(row);
         return { ...view, engines: keyEngines({ ...row }), builtin: false };
       }),
@@ -508,10 +522,19 @@ export class ProvidersService {
       // is what a session on it spends.
       // With ORBIT_CLAUDE_CODEX_LOGIN_GATEWAY on, a Codex pool of the caller's own also runs Claude Code, after
       // Codex (codex-login-claude.ts); a shared pool, or one somebody else made, never does.
-      ...pools.map(({ shared, engine, ownerId: poolOwnerId, ...pool }) => {
+      ...pools.map(({ id, shared, engine, ownerId: poolOwnerId, ...pool }) => {
         const runtime = shared || engine === AgentProvider.CODEX ? AgentProvider.CODEX : AgentProvider.CLAUDE;
         const ownLogin = runtime === AgentProvider.CODEX && !shared && poolOwnerId === ownerId;
-        return { ...pool, runtime, engines: credentialEngines({ kind: 'pool', engine: runtime, ownLogin }, poolTableOptions()), builtin: false };
+        const offered = engine === AgentProvider.CODEX
+          ? poolOfferedModels(
+              accountModelRows.filter((row) => row.poolId === id),
+              keyCanRun(poolKeys.filter((key) => key.poolId === id)),
+            )
+          : null;
+        return {
+          ...pool, runtime, engines: credentialEngines({ kind: 'pool', engine: runtime, ownLogin }, poolTableOptions()), builtin: false,
+          ...offeredModelsField(offered),
+        };
       }),
     ];
   }
@@ -1148,6 +1171,38 @@ export class ProvidersService {
   }
 
   /**
+   * Test one of the owner's own saved keys with the key it holds — turned off or not — on the model a
+   * session would get (or `model`), exactly as testConnection tests a typed one
+   * (docs/mocks/provider-connect-fix-with-agent). The web's Test and enable asks it before turning a
+   * key back on; an agent fixing a key asks it, by slug, after its change is confirmed. It changes
+   * nothing on the key, and the key never leaves this side: what the endpoint answered is handed back
+   * with every copy of it taken out, since an error body can echo the credential it was sent.
+   */
+  async testStored(ownerId: string, id: string, model?: string) {
+    const row = await this.getScoped(ownerId, id);
+    const view = withPreset(row);
+    const listed = Array.isArray(view.models) ? (view.models as Array<{ value?: unknown }>) : [];
+    const probeModel =
+      model?.trim() ||
+      view.defaultModel ||
+      listed.map((m) => (typeof m?.value === 'string' ? m.value.trim() : '')).find(Boolean) ||
+      '';
+    if (!probeModel && row.runtime !== AgentProvider.CURSOR) {
+      return { ok: false, message: 'this key has no models configured: add one before testing it', enabled: row.enabled };
+    }
+    const apiKey = decryptSecret(row.apiKeyEnc);
+    const scrub = (text: string | undefined) => (text && apiKey ? text.split(apiKey).join('[redacted]') : text);
+    const answer = await this.testConnection({ baseUrl: row.baseUrl, apiKey, model: probeModel, runtime: row.runtime }, ownerId);
+    return {
+      ...answer,
+      message: scrub(answer.message) ?? '',
+      ...(answer.note ? { note: scrub(answer.note) } : {}),
+      ...(probeModel ? { model: probeModel } : {}),
+      enabled: row.enabled,
+    };
+  }
+
+  /**
    * Probe a provider before it's saved: one minimal request on the endpoint the borrowed runtime
    * will actually call, with the same auth that runtime injects — POST {baseUrl}/v1/messages for
    * claude, POST {baseUrl}/responses for codex, POST {baseUrl}/chat/completions for kimi, each with
@@ -1377,6 +1432,13 @@ export class ProvidersService {
         })
       : [];
     const accountsByPool = await loginsByPool(this.prisma, codexIds);
+    // What each account may run, as the backend listed it under its plan (migration 2297).
+    const accountModelRows = codexIds.length
+      ? await this.prisma.poolCodexLogin.findMany({
+          where: { poolId: { in: codexIds } },
+          select: { poolId: true, ...ACCOUNT_MODELS_SELECT },
+        })
+      : [];
     return pools.map(({ members, ...pool }) => {
       const { login, logins } = loginsOf(accountsByPool.get(pool.id) ?? []);
       // A Codex pool of the owner's own runs on its ChatGPT accounts, not on member providers: it holds
@@ -1400,6 +1462,13 @@ export class ProvidersService {
             account?.userId === ownerId,
           ),
           members: [],
+          // The models its accounts' plans allow (codex-pool-models.ts): absent while that is not known — no
+          // account's list read for its plan yet, or one of its API keys can run — and the pickers then
+          // offer the runner's Codex catalogue, as before.
+          ...offeredModelsField(poolOfferedModels(
+            accountModelRows.filter((row) => row.poolId === pool.id),
+            keyCanRun(keys.filter((key) => key.poolId === pool.id)),
+          )),
           // With ORBIT_CLAUDE_CODEX_LOGIN_GATEWAY on, the engines this pool of the owner's own runs, Codex first
           // (codex-login-claude.ts): what the pickers offer Claude Code on. Absent with it off, as before.
           ...(claudeCodexLoginEnabled()

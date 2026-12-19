@@ -543,7 +543,8 @@ func TestSandboxExecLostBeforeTheCommandWasNamed(t *testing.T) {
 }
 
 // T1b: a sandbox stopped OUT_OF_MEMORY is said to have run out of memory, both when the relay says so and when a
-// reattach finds the sandbox stopped; any other stop is said to have stopped the sandbox.
+// reattach finds the sandbox stopped; any other stop is said to have stopped the sandbox, with its reason and the
+// failure its row records when they are known.
 func TestSandboxExecSaysTheSandboxRanOutOfMemory(t *testing.T) {
 	t.Setenv("ORBIT_SESSION_ID", "")
 	t.Run("told on the socket", func(t *testing.T) {
@@ -561,7 +562,28 @@ func TestSandboxExecSaysTheSandboxRanOutOfMemory(t *testing.T) {
 			t.Errorf("stderr = %q", errb.String())
 		}
 	})
-	for reason, want := range map[string]string{"OUT_OF_MEMORY": sandboxExecOutOfMemoryMessage, "IDLE": sandboxExecStoppedMessage} {
+	t.Run("told on the socket with the failure", func(t *testing.T) {
+		relay := newFakeRelay(t, func(n int, w http.ResponseWriter, r *http.Request) {
+			c := relayAccept(t, w, r)
+			relayControl(c, map[string]interface{}{"type": "started", "id": "cmd-4", "offset": 0})
+			relayControl(c, map[string]interface{}{"type": "killed", "reason": "SANDBOX_STOPPED", "code": 255, "message": "the sandbox stopped while the command ran", "stopReason": "LOST",
+				"failure": "The Windows supervisor ended: DISK_FULL: The machine's disk reached 14.0 GiB of its 15 GiB scratch volume."})
+			_ = c.Close(websocket.StatusNormalClosure, "the sandbox stopped")
+		})
+		c, _, errb, _ := newTestExecClient(t, relay, strings.NewReader(""))
+		if code := runTestExec(t, c, "tsc"); code != 255 {
+			t.Fatalf("exit %d", code)
+		}
+		want := "orbit sandbox exec: the sandbox stopped while the command ran (LOST: The Windows supervisor ended: DISK_FULL: The machine's disk reached 14.0 GiB of its 15 GiB scratch volume)"
+		if strings.TrimSpace(errb.String()) != want {
+			t.Errorf("stderr = %q, want %q", errb.String(), want)
+		}
+	})
+	for reason, want := range map[string]string{
+		"OUT_OF_MEMORY":      sandboxExecOutOfMemoryMessage,
+		"IDLE":               sandboxExecStoppedMessage + " (IDLE)",
+		"NETWORK_UNCONFINED": sandboxExecStoppedMessage + " (NETWORK_UNCONFINED: Its supervisor reached 10.0.0.1:6443 at a re-probe)",
+	} {
 		t.Run("found on reattach, "+reason, func(t *testing.T) {
 			relay := newFakeRelay(t, func(n int, w http.ResponseWriter, r *http.Request) {
 				if n == 0 {
@@ -572,7 +594,11 @@ func TestSandboxExecSaysTheSandboxRanOutOfMemory(t *testing.T) {
 				}
 				relayRefuse(w, http.StatusConflict, "SANDBOX_NOT_RUNNING", "The sandbox is STOPPED: only a running sandbox takes commands.")
 			})
-			relay.list = fmt.Sprintf(`[{"id":"other","state":"RUNNING","stopReason":null},{"id":"sbx-1","state":"STOPPED","stopReason":%q}]`, reason)
+			failure := ""
+			if reason == "NETWORK_UNCONFINED" {
+				failure = "Its supervisor reached 10.0.0.1:6443 at a re-probe."
+			}
+			relay.list = fmt.Sprintf(`[{"id":"other","state":"RUNNING","stopReason":null},{"id":"sbx-1","state":"STOPPED","stopReason":%q,"failure":%q}]`, reason, failure)
 			c, _, errb, _ := newTestExecClient(t, relay, strings.NewReader(""))
 			if code := runTestExec(t, c, "tsc"); code != 255 {
 				t.Fatalf("exit %d", code)
@@ -822,8 +848,11 @@ func TestSandboxControlCommandsCallTheSandboxRoutes(t *testing.T) {
 			t.Errorf("orbit sandbox %s --help does not say memory follows --cpu: %s", action, help)
 		}
 	}
-	if help := sandboxActionHelp["create"]; !strings.Contains(help, "disk at 10 GiB") || !strings.Contains(help, "a wake never grows it") {
-		t.Errorf("orbit sandbox create --help does not say disk follows --cpu and is fixed at create: %s", help)
+	if help := sandboxActionHelp["create"]; !strings.Contains(help, "disk at 8 GiB") || !strings.Contains(help, "A wake with more cpu grows the disk; none shrinks it") {
+		t.Errorf("orbit sandbox create --help does not say disk follows --cpu, grown by a larger wake: %s", help)
+	}
+	if help := sandboxActionHelp["wake"]; !strings.Contains(help, "More cpu grows its disk") || !strings.Contains(help, "never shrinks it") {
+		t.Errorf("orbit sandbox wake --help does not say more cpu grows the disk and less never shrinks it: %s", help)
 	}
 	off = true
 	var errb bytes.Buffer
@@ -1006,6 +1035,39 @@ func TestSandboxListCLISummaryPrintsTheToolsPage(t *testing.T) {
 	}
 	if got := out.String(); !strings.Contains(got, "sbx-1") || strings.Contains(got, "sha256:abc") {
 		t.Errorf("list --summary printed %q, want the compact row without imageDigest", got)
+	}
+}
+
+func TestSandboxCLIShowsCancelledReceiptAndAcceptsCancelledStateFilter(t *testing.T) {
+	var gotQuery string
+	srv := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		switch {
+		case r.Method == "POST" && r.URL.Path == "/api/runner/sandboxes/sbx-q/stop":
+			_, _ = io.WriteString(w, `{"id":"sbx-q","state":"CANCELLED","stopReason":"OWNER","message":"This sandbox was cancelled before its first run: nothing is kept and it cannot be woken."}`)
+		case r.Method == "GET" && r.URL.Path == "/api/runner/sandboxes/page":
+			gotQuery = r.URL.RawQuery
+			_, _ = io.WriteString(w, `{"items":[{"id":"sbx-q","state":"CANCELLED","stopReason":"OWNER","purpose":"Run pg specs"}],"total":1}`)
+		default:
+			http.NotFound(w, r)
+		}
+	}))
+	defer srv.Close()
+	configureCLITestRunner(t, srv.URL)
+
+	var stopOut bytes.Buffer
+	if err := runOrbitCLI([]string{"sandbox", "stop", "sbx-q", "--json"}, strings.NewReader(""), &stopOut, io.Discard); err != nil {
+		t.Fatalf("sandbox stop: %v", err)
+	}
+	if !strings.Contains(stopOut.String(), `"state":"CANCELLED"`) || !strings.Contains(stopOut.String(), "nothing is kept") {
+		t.Errorf("sandbox stop receipt = %s, want CANCELLED and cancellation message", stopOut.String())
+	}
+
+	var listOut bytes.Buffer
+	if err := runOrbitCLI([]string{"sandbox", "list", "--state", "CANCELLED", "--json"}, strings.NewReader(""), &listOut, io.Discard); err != nil {
+		t.Fatalf("sandbox list --state CANCELLED: %v", err)
+	}
+	if !strings.Contains(gotQuery, "state=CANCELLED") || !strings.Contains(listOut.String(), `"state":"CANCELLED"`) {
+		t.Errorf("list query=%q out=%s, want state=CANCELLED", gotQuery, listOut.String())
 	}
 }
 

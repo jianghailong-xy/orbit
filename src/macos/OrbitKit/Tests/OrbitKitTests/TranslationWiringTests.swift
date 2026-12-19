@@ -47,7 +47,9 @@ final class TranslationWiringTests: XCTestCase {
         XCTAssertTrue(bubbles.contains("SessionTranslation.replyEnglish(bubble.displayText, bubble.translation,"))
         // "Hide original" (docs/mocks/translation-hide-original): each bubble hides its own original.
         XCTAssertEqual(bubbles.components(separatedBy: "case .hideOriginal: originalHidden.toggle()").count - 1, 2)
-        XCTAssertTrue(bubbles.contains("SessionTranslation.replyPairs(bubble.displayText, bubble.translation, bilingual: bilingual && !originalHidden)"))
+        XCTAssertTrue(bubbles.contains("SessionTranslation.replyPairs(bubble.displayText, bubble.translation, bilingual: bothShown)"))
+        // "Hide translation" (docs/mocks/translation-original-only): the flip, drawing the reply's whole original.
+        XCTAssertTrue(bubbles.contains("private var bothShown: Bool { bilingual && !originalHidden && !flipped }"))
         XCTAssertTrue(bubbles.contains("BilingualEnglishView(english: english, agentLanguage: agentLanguage, collapsible: true, tail: tail)"))
         // A reply whose blocks pair is drawn block by block, its originals under them (03-interleaved.png).
         XCTAssertTrue(bubbles.contains("if bubble.isFinalized, let pairs {"))
@@ -63,7 +65,9 @@ final class TranslationWiringTests: XCTestCase {
         XCTAssertTrue(views.contains("interpretedSyntax: .inlineOnlyPreservingWhitespace"))
         // "Translated · Hide original" ends the reply's last line (docs/mocks/translation-bilingual-hover):
         // shown on hover (macOS) or after a tap (iOS), and always once the original is hidden.
-        XCTAssertTrue(bubbles.contains("url: Self.hideOriginalURL, shown: hovering || revealed || originalHidden)"))
+        XCTAssertTrue(bubbles.contains("url: Self.hideOriginalURL, shown: hovering || revealed || originalHidden,"))
+        XCTAssertTrue(bubbles.contains("extra: originalHidden ? nil : .init(action: TranslationCopy.hideTranslation, url: Self.flipURL))"))
+        XCTAssertTrue(bubbles.contains("return MarkdownTail(lead: TranslationCopy.original, action: TranslationCopy.showBoth,\n                                url: Self.flipURL, shown: true)"))
         XCTAssertTrue(bubbles.contains(".simultaneousGesture(TapGesture().onEnded { if bilingual { revealed.toggle() } })"))
         XCTAssertTrue(bubbles.contains("} else if url == Self.hideOriginalURL {\n                originalHidden.toggle()"))
         XCTAssertTrue(views.contains("(Text(BilingualEnglishView.inline(original)) + (last ? tail?.text ?? Text(\"\") : Text(\"\")))"))
@@ -76,9 +80,9 @@ final class TranslationWiringTests: XCTestCase {
         XCTAssertTrue(views.contains(".tailTint(collapsed ? nil : tail)"))
         let selectable = try source(app + "Views/Console/SelectableText.swift")
         XCTAssertTrue(selectable.contains("if url.scheme == MarkdownTail.scheme {"))
-        let console = try source(app + "Views/Console/ConsoleView.swift")
-        XCTAssertTrue(console.contains("bilingual: SessionTranslation.bilingual(appModel.user?.preferences),"))
-        XCTAssertTrue(console.contains("agentLanguage: SessionTranslation.agentLanguage(appModel.user?.preferences),"))
+        let translation = try source(app + "Views/Console/TranslationViews.swift")
+        XCTAssertTrue(translation.contains("bilingual: SessionTranslation.bilingual(user?.preferences),"))
+        XCTAssertTrue(translation.contains("agentLanguage: SessionTranslation.agentLanguage(user?.preferences),"))
     }
 
     /// A message held for its translation stays in the conversation with its foot and its doors (above),
@@ -92,8 +96,12 @@ final class TranslationWiringTests: XCTestCase {
 
     func testTheConsoleHandsTheBubblesItsDoors() throws {
         let console = try source(app + "Views/Console/ConsoleView.swift")
-        XCTAssertTrue(console.contains(".environment(\\.translationActions, TranslationActions("))
-        XCTAssertTrue(console.contains("on: SessionTranslation.isOn(appModel.user),"))
+        // Every transcript host applies `TranscriptHost`, which hands the bubbles the account's translation.
+        let host = try source(app + "Views/Console/TranscriptHost.swift")
+        XCTAssertTrue(host.contains(".sessionTranslation(console, user: appModel.user)"))
+        let translation = try source(app + "Views/Console/TranslationViews.swift")
+        XCTAssertTrue(translation.contains(".environment(\\.translationActions, TranslationActions("))
+        XCTAssertTrue(translation.contains("on: SessionTranslation.isOn(user),"))
         // The sticky question quotes what the owner wrote, as the bubble under it does.
         XCTAssertTrue(console.contains("let shown = SessionTranslation.shownUserText(bubble.text, bubble.translation, flipped: false)"))
         XCTAssertTrue(console.contains("questionCapsule(shown)") && console.contains("Text(shown)"))
@@ -101,7 +109,7 @@ final class TranslationWiringTests: XCTestCase {
         XCTAssertTrue(model.contains("api.retryTurnTranslation(sessionID: sessionID, turnId: turnId)"))
         XCTAssertTrue(model.contains("api.sendTurnAsWritten(sessionID: sessionID, turnId: turnId)"))
         XCTAssertTrue(model.contains("api.retryReplyTranslation(sessionID: sessionID, seq: seq)"))
-        XCTAssertTrue(console.contains("cancelTurn: { bubble in Task { await console.cancelUntranslated(bubble) } },"))
+        XCTAssertTrue(translation.contains("cancelTurn: { bubble in Task { await console.cancelUntranslated(bubble) } },"))
         let start = try XCTUnwrap(model.range(of: "func cancelUntranslated(_ bubble: UserBubble) async {"))
         let cancel = String(model[start.upperBound...].prefix(1600))
         // Files are read before the DELETE, which deletes them with the turn.
@@ -170,10 +178,13 @@ final class TranslationWiringTests: XCTestCase {
         let mac = try source(app + "Views/SettingsMacCorePages.swift")
         XCTAssertTrue(mac.contains("SettingsMacSection(title: TranslationCopy.title) {"))
         XCTAssertTrue(mac.contains("SettingsMacSwitch(label: TranslationCopy.translateConversations, isOn: $translation)"))
-        XCTAssertTrue(mac.contains("Picker(TranslationCopy.yourLanguage, selection: $translationLanguage)"))
-        XCTAssertTrue(mac.contains("Picker(TranslationCopy.agentsWorkIn, selection: $translationAgentLanguage)"))
-        XCTAssertEqual(mac.components(separatedBy: "ForEach(TranslationLanguage.allCases, id: \\.self) { Text($0.name).tag($0) }").count - 1, 2,
-                       "both pickers over the full list")
+        XCTAssertTrue(mac.contains("MacWebSelect(label: TranslationCopy.yourLanguage,"),
+                      "Your language is the web's select (MacWebSelect), not a system Picker")
+        XCTAssertTrue(mac.contains("MacWebSelect(label: TranslationCopy.agentsWorkIn,"),
+                      "Agents work in is the web's select (MacWebSelect) too")
+        XCTAssertTrue(mac.contains("private static var translationLanguageOptions: [MacWebSelect<TranslationLanguage>.Option]"))
+        XCTAssertTrue(mac.contains("TranslationLanguage.allCases.map { MacWebSelect<TranslationLanguage>.Option(value: $0, label: $0.name) }"),
+                      "both selects are over the full list")
         XCTAssertTrue(mac.contains("UpdatePreferencesRequest(translationAgentLanguage: translationAgentLanguage.rawValue)"))
         XCTAssertTrue(mac.contains("TranslationCopy.translateConversationsHint(translationAgentLanguage)"))
         XCTAssertTrue(mac.contains("translationAgentLanguage = SessionTranslation.agentLanguage(p)"))

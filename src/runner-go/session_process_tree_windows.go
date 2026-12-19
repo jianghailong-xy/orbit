@@ -58,11 +58,12 @@ func terminateSessionProcessTree(cmd *exec.Cmd) error {
 	}
 	// A process already waited for has no handle keeping its pid, which Windows hands to the next process it
 	// starts: a walk from it suspended whatever had it (in the tests, another test binary, frozen for good). What
-	// the process left running went with its job object above. Signal(0) does nothing to a process still there.
-	if errors.Is(cmd.Process.Signal(syscall.Signal(0)), os.ErrProcessDone) {
+	// the process left running went with its job object above. The handle is held for the whole walk, since a Wait
+	// in another goroutine lets go of it the moment the process ends, which ending the job has just made it do.
+	var tree []uint32
+	if cmd.Process.WithHandle(func(uintptr) { tree = freezeWindowsDescendants(uint32(cmd.Process.Pid)) }) != nil {
 		return nil
 	}
-	tree := freezeWindowsDescendants(uint32(cmd.Process.Pid))
 	err := cmd.Process.Kill()
 	for _, pid := range tree {
 		terminateWindowsProcess(pid)
@@ -163,10 +164,15 @@ func interruptSessionProcessGroup(cmd *exec.Cmd) error {
 }
 
 // windowsDescendants lists the processes below root, and below each of known, that are running now and are not
-// among known. A
-// process's parent id outlives its parent and can be reused, so a child counts only if it started after the
-// parent did, when both start times can be read.
+// among known. A process's parent id outlives its parent and is reused, so a process counts only if it started
+// no earlier than root and than its parent: without that, whatever was started long ago by an earlier holder of
+// one of these ids is suspended and killed, a system process included. A root whose start cannot be read has
+// nothing below it that can be told apart from such a process, so nothing is listed.
 func windowsDescendants(root uint32, known []uint32) []uint32 {
+	rootStart, ok := windowsProcessStart(root)
+	if !ok {
+		return nil
+	}
 	snapshot, err := windows.CreateToolhelp32Snapshot(windows.TH32CS_SNAPPROCESS, 0)
 	if err != nil {
 		return nil
@@ -189,17 +195,21 @@ func windowsDescendants(root uint32, known []uint32) []uint32 {
 	for len(queue) > 0 {
 		parent := queue[0]
 		queue = queue[1:]
-		parentStart, parentKnown := windowsProcessStart(parent)
+		parentStart, _ := windowsProcessStart(parent)
 		for _, child := range children[parent] {
 			if seen[child] {
 				continue
 			}
-			if childStart, ok := windowsProcessStart(child); ok && parentKnown && childStart < parentStart {
+			childStart, running := windowsProcessStart(child)
+			if running && childStart < max(rootStart, parentStart) {
 				continue
 			}
 			seen[child] = true
-			out = append(out, child)
 			queue = append(queue, child)
+			// One that ended since the snapshot leads to what it started, and its id may be another's by now.
+			if running {
+				out = append(out, child)
+			}
 		}
 	}
 	return out

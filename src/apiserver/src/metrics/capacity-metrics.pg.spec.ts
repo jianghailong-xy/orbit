@@ -173,11 +173,17 @@ test('the capacity gauges read the pools, the sandboxes, the store and the Drive
     assert.deepEqual(delta(after.accountsAtLimit, before.accountsAtLimit), { kept: 1 });
 
     // A create at the limit recycles (docs/sandbox-design.md §5): the purged sandbox is not kept, even while its
-    // volume is still to delete, so the account is at the limit and not over it.
+    // volume is still to delete, so the account is at the limit and not over it; nor is a CANCELLED one.
+    const cancelledId = await create(a);
+    await inSandboxAccount(prisma, a, async (tx) => {
+      await tx.managedSandbox.update({ where: { id: cancelledId }, data: { state: 'CANCELLED', stopReason: 'AGENT', stoppedAt: new Date() } });
+      await releaseSandboxCompute(tx, cancelledId);
+    });
     await settle(await create(b), 'RUNNING');
     assert.equal(await prisma.managedSandbox.count({ where: { accountId: b, state: 'PURGED', purgeReason: 'RECYCLED', reservedDiskGiB: { gt: 0 } } }), 1);
     assert.equal(await prisma.managedSandbox.count({ where: { accountId: b, reservedDiskGiB: { gt: 0 }, NOT: { state: 'PURGED' } } }), SANDBOX_KEPT_CAP);
     const recycled = (await readCapacityGauges(prisma, sources)).sandboxes!;
+    assert.equal(recycled.states.cancelled - before.states.cancelled, 1);
     assert.deepEqual(delta(recycled.accountsAtLimit, before.accountsAtLimit), { kept: 1 });
   });
 
@@ -193,7 +199,7 @@ test('the capacity gauges read the pools, the sandboxes, the store and the Drive
     assert.deepEqual([before.queue.length, before.queue.oldestWaitSeconds], [{ create: none, wake: none }, 0], 'nothing is queued yet');
 
     // One core of room, held. Three creates and a wake are queued behind it, a second apart.
-    w.quota({ 'requests.cpu': '1' });
+    w.quota({ 'requests.cpu': '666m' });
     const holder = await w.made(x);
     const large = await w.made(a, { cpuMillis: 2000 });
     w.later(SECOND);
@@ -253,7 +259,7 @@ test('the capacity gauges read the pools, the sandboxes, the store and the Drive
     assert.equal((await w.settle(last.id)).state, 'RUNNING');
     // Cannot fit: on another deployment, alone in its namespace, a request the quota refuses twice 30 seconds apart.
     const other = await queueWorld(prisma);
-    other.quota({ 'requests.cpu': '2' });
+    other.quota({ 'requests.cpu': '1333m' });
     const tooLarge = await other.made(await other.account(), { cpuMillis: 4000 });
     other.later(30 * SECOND);
     await other.lifecycle.queuePass();

@@ -9,8 +9,9 @@ import { TURN_STATE_SELECT } from '../sessions/session-turn-state';
 import { KubeApiError, type KubeObjectMeta, type Pod } from './kube-client';
 import { isEphemeralSandbox } from './managed-sandbox-capacity';
 import type { SandboxKubeClient } from './kube-client';
-import { SANDBOX_DEPLOYMENT_LABEL, SANDBOX_TERMINATION_GRACE_SECONDS, sandboxPodOfName } from './managed-sandbox-pods';
-import { SANDBOX_TTL_MAX_MINUTES, type SandboxEvent, type SandboxLifecycle } from './sandbox-lifecycle';
+import { SANDBOX_DEPLOYMENT_LABEL, SANDBOX_TERMINATION_GRACE_SECONDS, WINDOWS_SCRATCH_SIZE_LIMIT, sandboxPodOfName } from './managed-sandbox-pods';
+import { SANDBOX_TTL_MAX_MINUTES, UNREQUESTED_STOPS, type SandboxEvent, type SandboxLifecycle } from './sandbox-lifecycle';
+import { isLandingShellStepSandbox } from './sandbox-control';
 import { ctlUnmount, endMount, noteMountMemory } from './sandbox-mount-records';
 import { sandboxSizes } from './sandbox-sizes';
 import { queuedNotice, spokenWait } from './sandbox-queue';
@@ -116,10 +117,11 @@ export class SandboxSweep {
   async sweep(): Promise<SandboxSweepReport> {
     const report: SandboxSweepReport = { stopped: [], unmounted: [], orphanPodsDeleted: [], orphanPvcsReported: [] };
     if (this.lifecycle.enabled && this.readiness) {
-      void this.readiness.refreshAndroid();
-      void this.readiness.refreshWindows();
       await this.readiness.checkClasses();
       if (this.readiness.canaryIsDue()) void this.readiness.startCanary();
+      // After the Linux checks: a KVM canary gives way to queued Linux sandboxes only while they may start (§16.6).
+      void this.readiness.refreshAndroid();
+      void this.readiness.refreshWindows();
     } else if (!(await this.prisma.managedSandbox.findFirst({ where: { deploymentId: this.deploymentId, OR: [{ state: { not: 'PURGED' } }, { reservedDiskGiB: { gt: 0 } }] }, select: { id: true } }))) {
       // Switched off, and nothing of this deployment's is kept: nothing to stop, no object to look for.
       return report;
@@ -246,7 +248,9 @@ export class SandboxSweep {
   /**
    * The mounts of sandboxes still running whose mounting session has ended, or is deleted (plan §6.6.4): unmounted in
    * the sandbox, and the row ended EXITED, as an unmount ends it. One `ctl unmount` could not end stays for the next
-   * sweep; the settle pass ends it LOST once its daemon is gone (sandbox-exec.ts).
+   * sweep; the settle pass ends it LOST once its daemon is gone (sandbox-exec.ts). A landing SHELL step's mount has no
+   * session by design (agent-first-landing.md §6.4.1): its runner holds it for the step and the step's sandbox is
+   * deleted after it, so it is not a deleted session's and is left alone.
    */
   private async endedSessionMounts(report: SandboxSweepReport): Promise<void> {
     const rows = await this.prisma.managedSandboxExec.findMany({
@@ -254,11 +258,12 @@ export class SandboxSweep {
       select: {
         id: true, sandboxId: true, commandId: true, sessionId: true,
         session: { select: { ...TURN_STATE_SELECT, endReason: true, completedAt: true, archivedAt: true, deletedAt: true } },
-        sandbox: { select: { podName: true } },
+        sandbox: { select: { podName: true, purpose: true, createdBySessionId: true } },
       },
     });
     for (const row of rows) {
       if (row.commandId === null || (row.session !== null && !sessionHasEnded(row.session))) continue;
+      if (row.sessionId === null && isLandingShellStepSandbox(row.sandbox)) continue;
       try {
         if (!(await ctlUnmount(this.kube, row.sandbox.podName!, row.commandId))) {
           this.log.warn(`sandbox ${row.sandboxId}: mount ${row.commandId} of an ended session could not be unmounted; tried again next minute`);
@@ -280,7 +285,7 @@ export class SandboxSweep {
    */
   private async breach(row: ManagedSandbox, targets: string[], report: SandboxSweepReport): Promise<void> {
     const now = this.now();
-    await this.lifecycle.note(row, { networkBreachAt: now });
+    await this.lifecycle.note(row, { networkBreachAt: now, failure: `Its supervisor reached ${targets.join(', ')} at a re-probe; the sandbox network must block these addresses.` });
     if (row.kind === 'ANDROID') this.readiness?.androidBreached(row.id, targets);
     else if (row.kind === 'WINDOWS') this.readiness?.windowsBreached(row.windowsProfile, row.id, targets);
     else this.readiness?.breached(row.id, targets);
@@ -296,8 +301,9 @@ export class SandboxSweep {
     const after = await this.lifecycle.stop(row.accountId, row.id, reason);
     if (after.stopReason === reason || after.state === 'FAILED') {
       report.stopped.push({ id: row.id, reason });
-      this.log.log(`sandbox ${row.id} is stopping (${reason})`);
+      this.log.log(after.state === 'CANCELLED' ? `sandbox ${row.id} was cancelled (${reason})` : `sandbox ${row.id} is stopping (${reason})`);
     }
+    if (after.stopReason === reason && UNREQUESTED_STOPS.includes(reason)) await this.tellEvent(after, 'STOPPED');
   }
 
   /** §6: five minutes before a TTL or an idle stop, the session it runs for is told, once for each stop time. */
@@ -335,7 +341,7 @@ export class SandboxSweep {
       const seed = row.seedFailure ? ` Its checkout was not copied in: ${row.seedFailure}` : row.seedRequested ? ' Its checkout is in /work.' : '';
       const waited = row.queuedMs > 0 ? ` It waited ${spokenWait(row.queuedMs)} for room.` : '';
       await this.tell(row, `running:${row.runStartedAt?.getTime() ?? 0}`,
-        `Sandbox ${uuidToBase62(row.id)} is running, ${row.imageRef}${row.imageDigest ? ` (${row.imageDigest})` : ''}, until ${row.stopsAt?.toISOString() ?? 'its TTL'}.${seed}${waited}`);
+        `Sandbox ${uuidToBase62(row.id)} is running, ${runningImage(row.imageRef, row.imageDigest)}, until ${row.stopsAt?.toISOString() ?? 'its TTL'}.${seed}${waited}`);
     } else if (event === 'QUEUED') {
       if (row.state !== 'QUEUED') return;
       await this.tell(row, `queued:${row.requestedAt.getTime()}`, queuedNotice(uuidToBase62(row.id), await this.lifecycle.queuePosition(row)));
@@ -346,6 +352,8 @@ export class SandboxSweep {
       // nothing ends one for its wait, so the notices of a request that reached the limit are gone (§16.5).
       const why = row.failure ?? 'Orbit Cloud has no room for it, and nothing was stopped to make room. It is still stopped with its files kept.';
       await this.tell(row, `no-capacity:${row.stoppedAt?.getTime() ?? 0}`, `Sandbox ${uuidToBase62(row.id)} was not woken: ${why}`);
+    } else if (event === 'STOPPED') {
+      await this.tell(row, `stopped:${row.runStartedAt?.getTime() ?? 0}`, stoppedNotice(row));
     } else if (isEphemeralSandbox(row.kind)) {
       await this.tell(row, `oom:${row.runStartedAt?.getTime() ?? 0}`, `${row.kind === 'ANDROID' ? 'Android' : 'Windows'} sandbox ${uuidToBase62(row.id)} ran out of memory and was discarded.`);
     } else {
@@ -420,9 +428,41 @@ export class SandboxSweep {
     if (!named) return false;
     if (named.kind === 'canary') return false;
     const row = rows.get(named.id);
-    // A stopped sandbox has no Pod; a failed or purged one's Pods are the worker's to delete (settle).
+    // A stopped sandbox has no Pod; a cancelled, failed or purged one's Pods are the worker's to delete (settle).
     return row !== undefined && row.state !== 'STOPPED';
   }
+}
+
+/**
+ * What a session is told when its sandbox stopped for a reason no one asked for (UNREQUESTED_STOPS): the sandbox, the
+ * reason code, the failure sentence recorded on its row, and what to do next.
+ */
+export function stoppedNotice(row: Pick<ManagedSandbox, 'id' | 'kind' | 'stopReason' | 'failure'>): string {
+  const ephemeral = isEphemeralSandbox(row.kind);
+  const name = `${row.kind === 'ANDROID' ? 'Android sandbox' : row.kind === 'WINDOWS' ? 'Windows sandbox' : 'Sandbox'} ${uuidToBase62(row.id)}`;
+  const why = row.failure ? ` ${row.failure.trim().replace(/([^.!?])$/, '$1.')}` : '';
+  const kept = ephemeral ? 'It was discarded with everything on it.' : 'Its files are kept.';
+  let next: string;
+  if (row.stopReason === 'NETWORK_UNCONFINED') {
+    next = `${kept} Orbit stopped it because its network was not confined, and refuses new sandboxes and wakes until its network check passes again; try again later.`;
+  } else if (row.stopReason === 'SWITCHED_OFF') {
+    next = `${kept} Sandboxes were switched off on this Orbit server; none can start until they are switched on again.`;
+  } else if (row.failure?.includes('DISK_FULL')) {
+    const scratch = row.kind === 'WINDOWS' ? `its ${WINDOWS_SCRATCH_SIZE_LIMIT.replace('Gi', ' GiB')} scratch volume` : 'its disk';
+    next = `${kept} It stopped because it filled ${scratch}. A fresh sandbox starts with that volume empty: create one, and keep what a run writes well under that size.`;
+  } else {
+    next = ephemeral ? `${kept} Create a new one to continue; it starts from a clean image.` : `${kept} sandbox_wake starts it again.`;
+  }
+  return `${name} stopped unexpectedly (${row.stopReason ?? 'LOST'}).${why} ${next}`;
+}
+
+/**
+ * The image a running notice names: its reference, and the digest it resolved to when the reference does not
+ * already pin it. A reference by tag needs the digest to say which build ran; one by digest says it once.
+ */
+export function runningImage(imageRef: string, imageDigest: string | null): string {
+  if (!imageDigest || imageRef.endsWith(`@${imageDigest}`)) return imageRef;
+  return `${imageRef} (${imageDigest})`;
 }
 
 function minutesUntil(at: Date, now: Date): string {

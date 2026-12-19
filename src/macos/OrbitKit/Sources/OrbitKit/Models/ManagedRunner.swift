@@ -120,6 +120,9 @@ public struct ManagedRunnerStatus: Decodable, Equatable, Sendable {
     /// The runner runs an older build than the current image's (docs/managed-runner-update-now-design.md).
     /// Nil when it runs the current one, is not running, or the server cannot tell or predates the field.
     public let update: ManagedRunnerUpdate?
+    /// The newer beta the account's Beta updates holds this runner back from (docs/runner-beta-updates-design.md §3).
+    /// Nil when nothing is held back, and from a server that predates the field.
+    public let betaHeld: RunnerBetaHeld?
     public let actions: ManagedRunnerActions
 }
 

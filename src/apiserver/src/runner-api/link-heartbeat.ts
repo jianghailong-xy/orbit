@@ -174,7 +174,7 @@ export const HEARTBEAT_DELIVERIES = {
   attachSessionIds: {
     how: 'MARKED',
     writers: [
-      'sessions/sessions.service.ts#mergeToMain', 'sessions/sessions.service.ts#queueCheckoutAction',
+      'sessions/sessions.service.ts#mergeToMain', 'sessions/sessions.service.ts#commitWorktree',
       'sessions/sessions.service.ts#publishEndIntent',
     ],
     pending: 'a session P holds for that the process does not supervise: every full answer lists it until a beat names it supervised',
@@ -199,10 +199,8 @@ export const HEARTBEAT_DELIVERIES = {
   },
   commitRequests: {
     how: 'MARKED',
-    // Both press doors — Commit and the abandoned-checkout Discard — go through the one queued
-    // attempt, and that is where the runner is woken.
-    writers: ['sessions/sessions.service.ts#queueCheckoutAction'],
-    pending: 'a commit or discard pending on any session of the runner, whichever process holds it',
+    writers: ['sessions/sessions.service.ts#commitWorktree'],
+    pending: 'a commit pending on any session of the runner, whichever process holds it',
   },
   artifactRequests: {
     how: 'MARKED',
@@ -301,6 +299,10 @@ export const HEARTBEAT_DELIVERIES = {
     pending: "an owner's stop of a bg_run job still in its session's running set: every full answer lists it (backgroundJobStopsFor)",
   },
   managedSleep: { how: 'FULL_ONLY', reads: 'a managed runner is admitted by RunnerAuthGuard and reconciles in full on every beat' },
+  cloudBrowserSignIns: {
+    how: 'FULL_ONLY',
+    reads: "the account's other runners' sign-ins with login_browser set, sent only to its managed runner, which is admitted by RunnerAuthGuard and reconciles in full on every beat",
+  },
   cursorKeyChecks: {
     how: 'IN_PROCESS',
     reads: 'cursorKeyCheckRelay.takeAnywhere, asked on every beat, here and of the process holding one (providers.service.ts#checkCursorKey also marks)',

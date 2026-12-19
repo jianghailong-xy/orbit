@@ -42,7 +42,7 @@ public enum SessionTimeGrouping {
         // Fixed bucket order; titles double as the rendered section headers.
         var buckets: [[Session]] = Array(repeating: [], count: 5)
         let titles = bucketTitles
-        let today = calendar.startOfDay(for: now)
+        let cuts = DayCuts(now: now, calendar: calendar)
 
         for s in sessions {
             // Only Open honours pins; elsewhere a (possibly stale) pinnedAt just buckets
@@ -52,7 +52,7 @@ public enum SessionTimeGrouping {
                 if needsOwner(s) { needsYou.append(s); continue }
                 if isWorking(s) { working.append(s); continue }
             }
-            buckets[bucketIndex(for: s, today: today, calendar: calendar)].append(s)
+            buckets[bucketIndex(at: s.listedAt ?? s.createdAt, cuts: cuts)].append(s)
         }
 
         let ordered: ([Session]) -> [Session] = { keepOrder ? $0 : SessionFilter.listedOrder($0) }
@@ -80,10 +80,14 @@ public enum SessionTimeGrouping {
         return failed && s.retryAt == nil
     }
 
-    /// Running or queued, or failed with a retry armed (the server is retrying it). With the session
-    /// facts, `phase` decides: RUNNING covers work outside a turn (a background job, a SubAgent).
+    /// Running or queued, parked with all sandboxes waiting for room (`sandboxQueued`), or failed
+    /// with a retry armed (the server is retrying it). With the session facts, `phase` decides:
+    /// RUNNING covers work outside a turn (a background job, a SubAgent), and IDLE with
+    /// `sandboxQueued` counts as Working alongside Queued.
     private static func isWorking(_ s: Session) -> Bool {
-        if let phase = s.phase, phase == .running || phase == .pending { return true }
+        if let phase = s.phase, phase == .running || phase == .pending || (phase == .idle && s.sandboxQueued == true) {
+            return true
+        }
         switch s.effectiveRunState {
         case .running, .queued: return true
         case .failed: return s.retryAt != nil
@@ -101,22 +105,36 @@ public enum SessionTimeGrouping {
     /// The bucket titles, in order — `bucketIndex` indexes into these.
     static let bucketTitles = ["Today", "Yesterday", "2–7 days ago", "8–30 days ago", "Older"]
 
-    /// 0 Today · 1 Yesterday · 2 2–7 days ago · 3 8–30 days ago · 4 Older. A future timestamp
-    /// (clock skew) reads as Today; a missing/unparseable one falls to Older.
-    private static func bucketIndex(for s: Session, today: Date, calendar: Calendar) -> Int {
-        bucketIndex(at: s.listedAt ?? s.createdAt, today: today, calendar: calendar)
+    /// The start-of-day instants that separate the buckets, computed once per grouping pass so
+    /// bucketing a session is a few `Date` comparisons rather than `Calendar` calls per session.
+    struct DayCuts {
+        let today: Date
+        let yesterday: Date
+        let week: Date
+        let month: Date
+
+        init(now: Date, calendar: Calendar) {
+            let start = calendar.startOfDay(for: now)
+            func cut(_ days: Int) -> Date {
+                guard let d = calendar.date(byAdding: .day, value: -days, to: start) else { return start }
+                return calendar.startOfDay(for: d)
+            }
+            today = start
+            yesterday = cut(1)
+            week = cut(7)
+            month = cut(30)
+        }
     }
 
-    /// The same buckets for any instant, so a row that is not a session (a landing in the project's
-    /// Landings window) lands in the section its time says.
-    static func bucketIndex(at iso: String?, today: Date, calendar: Calendar) -> Int {
+    /// 0 Today · 1 Yesterday · 2 2–7 days ago · 3 8–30 days ago · 4 Older, for any instant, so a row
+    /// that is not a session (a landing in the project's Landings window) lands in the section its
+    /// time says. A future timestamp (clock skew) reads as Today; a missing/unparseable one falls to Older.
+    static func bucketIndex(at iso: String?, cuts: DayCuts) -> Int {
         guard let iso, let date = RelativeTime.parse(iso) else { return 4 }
-        let day = calendar.startOfDay(for: date)
-        let days = calendar.dateComponents([.day], from: day, to: today).day ?? 0
-        if days <= 0 { return 0 }
-        if days == 1 { return 1 }
-        if days <= 7 { return 2 }
-        if days <= 30 { return 3 }
+        if date >= cuts.today { return 0 }
+        if date >= cuts.yesterday { return 1 }
+        if date >= cuts.week { return 2 }
+        if date >= cuts.month { return 3 }
         return 4
     }
 }

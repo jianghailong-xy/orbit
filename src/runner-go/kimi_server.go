@@ -101,7 +101,34 @@ type kimiServerClient struct {
 	done     chan struct{}
 	doneOnce sync.Once
 	wg       sync.WaitGroup
+
+	// readErr is why the WebSocket read loop ended; it is set before done closes.
+	readErr error
+
+	// The process is reaped by watchExit alone: exit says how it ended once exited closes.
+	// stdoutDone and stderrDone close when each pipe reads to its end; reapNow is close
+	// telling watchExit to stop waiting for them.
+	stdoutDone chan struct{}
+	stderrDone chan struct{}
+	reapNow    chan struct{}
+	reapOnce   sync.Once
+	exited     chan struct{}
+	exit       string
+
+	stderrMu    sync.Mutex
+	stderrFirst []string // the first lines: what a failed start is explained by
+	stderrLast  []string // the last lines: what a process that died mid-turn last said
 }
+
+// kimiServerStderrLines is how many stderr lines are kept from each end of the stream.
+const kimiServerStderrLines = 20
+
+// kimiServerStderrTailMax caps, in bytes, the stderr lines a lost server's turn error carries.
+const kimiServerStderrTailMax = 2000
+
+// kimiServerExitGrace is how long the turn loop waits, once the WebSocket has ended, for the process
+// to be found exited before calling it a connection that ended while the process kept running.
+const kimiServerExitGrace = 2 * time.Second
 
 func startKimiServer(ctx context.Context, job *ClaimedSession, execDir, kimiHome string, emit emitFn) (*kimiServerClient, error) {
 	procCtx, cancel := context.WithCancel(ctx)
@@ -152,29 +179,29 @@ func startKimiServer(ctx context.Context, job *ClaimedSession, execDir, kimiHome
 	}
 
 	c := &kimiServerClient{
-		cmd:     cmd,
-		cancel:  cancel,
-		http:    &http.Client{},
-		events:  make(chan map[string]interface{}, 512),
-		subResp: make(chan map[string]interface{}, 8),
-		done:    make(chan struct{}),
+		cmd:        cmd,
+		cancel:     cancel,
+		http:       &http.Client{},
+		events:     make(chan map[string]interface{}, 512),
+		subResp:    make(chan map[string]interface{}, 8),
+		done:       make(chan struct{}),
+		stdoutDone: make(chan struct{}),
+		stderrDone: make(chan struct{}),
+		reapNow:    make(chan struct{}),
+		exited:     make(chan struct{}),
 	}
+	go c.watchExit()
 
 	// Capture stderr for diagnostics and transcript visibility.
-	var stderrTailMu sync.Mutex
-	var stderrTail []string
 	c.wg.Add(1)
 	go func() {
 		defer c.wg.Done()
+		defer close(c.stderrDone)
 		sc := bufio.NewScanner(stderr)
 		sc.Buffer(make([]byte, 0, 64*1024), 4*1024*1024)
 		for sc.Scan() {
 			line := stripANSI(sc.Text())
-			stderrTailMu.Lock()
-			if len(stderrTail) < 20 {
-				stderrTail = append(stderrTail, line)
-			}
-			stderrTailMu.Unlock()
+			c.noteStderr(line)
 			emit(evSystem, map[string]interface{}{"stderr": line + "\n"})
 		}
 	}()
@@ -184,6 +211,7 @@ func startKimiServer(ctx context.Context, job *ClaimedSession, execDir, kimiHome
 	c.wg.Add(1)
 	go func() {
 		defer c.wg.Done()
+		defer close(c.stdoutDone)
 		sc := bufio.NewScanner(stdout)
 		sc.Buffer(make([]byte, 0, 64*1024), 1024*1024)
 		sent := false
@@ -219,10 +247,7 @@ func startKimiServer(ctx context.Context, job *ClaimedSession, execDir, kimiHome
 		c.token = info.Token
 	case err := <-readyErrCh:
 		c.close()
-		stderrTailMu.Lock()
-		tail := strings.TrimSpace(strings.Join(stderrTail, "\n"))
-		stderrTailMu.Unlock()
-		if tail != "" {
+		if tail := c.stderrHead(); tail != "" {
 			return nil, fmt.Errorf("%w: %s", err, clip(tail, kimiRPCErrorDataMax))
 		}
 		return nil, err
@@ -254,35 +279,43 @@ func startKimiServer(ctx context.Context, job *ClaimedSession, execDir, kimiHome
 	c.wg.Add(1)
 	go func() {
 		defer c.wg.Done()
-		defer c.closeDone()
-		c.readWSLoop(procCtx, conn)
+		c.closeDoneWith(c.readWSLoop(procCtx, conn))
 	}()
 
 	return c, nil
 }
 
-func (c *kimiServerClient) readWSLoop(ctx context.Context, conn *websocket.Conn) {
+// readWSLoop reads the server's frames until the connection ends, and returns why it did.
+func (c *kimiServerClient) readWSLoop(ctx context.Context, conn *websocket.Conn) error {
 	for {
 		_, data, err := conn.Read(ctx)
 		if err != nil {
-			return
+			return err
 		}
 		var msg map[string]interface{}
 		if json.Unmarshal(data, &msg) != nil || msg == nil {
 			continue
 		}
-		if firstString(msg, "type") == "response" {
+		switch firstString(msg, "type") {
+		case "ping":
+			// kimi server pings every 10 s and closes the connection (1001 "heartbeat timeout") once
+			// nothing has come in for two intervals; pong is the client's reply and needs no request_id.
+			if err := conn.Write(ctx, websocket.MessageText, []byte(`{"type":"pong"}`)); err != nil {
+				return fmt.Errorf("answer kimi server's ping: %w", err)
+			}
+			continue
+		case "response":
 			select {
 			case c.subResp <- msg:
 			case <-ctx.Done():
-				return
+				return ctx.Err()
 			}
 			continue
 		}
 		select {
 		case c.events <- msg:
 		case <-ctx.Done():
-			return
+			return ctx.Err()
 		}
 	}
 }
@@ -388,10 +421,95 @@ func (c *kimiServerClient) doJSON(ctx context.Context, method, path string, body
 	return env.Data, nil
 }
 
-func (c *kimiServerClient) closeDone() {
+func (c *kimiServerClient) closeDone() { c.closeDoneWith(nil) }
+
+// closeDoneWith closes done, recording readErr first when it is the first to close it.
+func (c *kimiServerClient) closeDoneWith(readErr error) {
 	c.doneOnce.Do(func() {
+		c.readErr = readErr
 		close(c.done)
 	})
+}
+
+// watchExit reaps the process once both of its pipes have read to their end, or once close stops
+// waiting for that, and records how it ended. It is the only caller of Wait.
+func (c *kimiServerClient) watchExit() {
+	for _, pipe := range []chan struct{}{c.stdoutDone, c.stderrDone} {
+		select {
+		case <-pipe:
+		case <-c.reapNow:
+		}
+	}
+	err := waitSessionProcessTree(c.cmd)
+	if state := c.cmd.ProcessState; state != nil {
+		c.exit = state.String()
+	} else if err != nil {
+		c.exit = err.Error()
+	}
+	close(c.exited)
+}
+
+// awaitExit is how the process ended, waiting up to wait for it to; "" while it is still running.
+func (c *kimiServerClient) awaitExit(wait time.Duration) string {
+	select {
+	case <-c.exited:
+		return c.exit
+	case <-time.After(wait):
+		return ""
+	}
+}
+
+func (c *kimiServerClient) noteStderr(line string) {
+	c.stderrMu.Lock()
+	defer c.stderrMu.Unlock()
+	if len(c.stderrFirst) < kimiServerStderrLines {
+		c.stderrFirst = append(c.stderrFirst, line)
+	}
+	c.stderrLast = append(c.stderrLast, line)
+	if len(c.stderrLast) > kimiServerStderrLines {
+		c.stderrLast = c.stderrLast[len(c.stderrLast)-kimiServerStderrLines:]
+	}
+}
+
+// stderrHead is the first stderr lines, for a server that failed to start.
+func (c *kimiServerClient) stderrHead() string {
+	c.stderrMu.Lock()
+	defer c.stderrMu.Unlock()
+	return strings.TrimSpace(strings.Join(c.stderrFirst, "\n"))
+}
+
+// stderrTail is the last stderr lines, for a server that went away mid-turn.
+func (c *kimiServerClient) stderrTail() string {
+	c.stderrMu.Lock()
+	defer c.stderrMu.Unlock()
+	return strings.TrimSpace(strings.Join(c.stderrLast, "\n"))
+}
+
+// lostMessage says why the turn lost kimi server: the process exited, with how, or the WebSocket
+// ended while the process kept running, with the close status the read loop got.
+func (c *kimiServerClient) lostMessage() string {
+	var msg string
+	if exit := c.awaitExit(kimiServerExitGrace); exit != "" {
+		msg = "kimi server exited during this turn (" + exit + ")"
+	} else {
+		why := "no reason given"
+		if c.readErr != nil {
+			why = c.readErr.Error()
+		}
+		msg = "kimi server's connection ended during this turn while the process kept running (" + why + ")"
+	}
+	if tail := c.stderrTail(); tail != "" {
+		if len(tail) > kimiServerStderrTailMax {
+			// Keep the end: the newest lines are the ones that say why it went away.
+			tail = tail[len(tail)-kimiServerStderrTailMax:]
+			if i := strings.IndexByte(tail, '\n'); i >= 0 {
+				tail = tail[i+1:]
+			}
+			tail = "…\n" + tail
+		}
+		msg += "; its last stderr lines:\n" + tail
+	}
+	return msg
 }
 
 func (c *kimiServerClient) close() {
@@ -405,8 +523,9 @@ func (c *kimiServerClient) close() {
 	if c.cancel != nil {
 		c.cancel()
 	}
-	if c.cmd != nil {
-		_ = waitSessionProcessTree(c.cmd)
+	c.reapOnce.Do(func() { close(c.reapNow) })
+	if c.exited != nil {
+		<-c.exited
 	}
 	c.closeDone()
 	c.wg.Wait()
@@ -505,6 +624,12 @@ func kimiServerRejectedThinking(err error) bool {
 	}
 	low := strings.ToLower(apiErr.Error())
 	return strings.Contains(low, "thinking") || strings.Contains(low, "effort") || apiErr.Code == 40001 || apiErr.Status == http.StatusBadRequest
+}
+
+// isKimiPromptConflict is kap-server's PROMPT_ID_CONFLICT (promptIDFor).
+func isKimiPromptConflict(err error) bool {
+	var apiErr *kimiServerAPIError
+	return errors.As(err, &apiErr) && apiErr.Code == 40927
 }
 
 type kimiServerPreparedPrompt struct {
@@ -631,12 +756,12 @@ type kimiServerPromptPost struct {
 
 type kimiServerActiveTurn struct {
 	orbitTurnID string
-	promptID    string
 	promptBody  map[string]interface{}
 	post        *kimiServerPromptPost // the latest prompt sent for this turn
 	wirePath    string
 	wireFrom    int64
 	attempts    int
+	conflicted  bool // its prompt was sent again after a 40927 (handlePromptConflict)
 
 	kimiTurnID     string
 	kimiTurnNumber int
@@ -679,7 +804,6 @@ func newKimiServerActiveTurn(parentCtx context.Context, orbitTurnID string) *kim
 	ictx, icancel := context.WithCancel(parentCtx)
 	return &kimiServerActiveTurn{
 		orbitTurnID:  orbitTurnID,
-		promptID:     orbitTurnID,
 		itemKinds:    map[string]string{},
 		itemStream:   map[string]int{},
 		tools:        map[string]*kimiServerToolTrack{},
@@ -1069,6 +1193,8 @@ type kimiServerDriver struct {
 	client    *kimiServerClient
 	sessionID string
 
+	// promptsSent counts the prompts and steers sent for each Orbit turn (promptIDFor).
+	promptsSent   map[string]int
 	turn          *kimiServerActiveTurn
 	cut           turnCommands
 	stopTimer     *time.Timer
@@ -1161,6 +1287,38 @@ func (d *kimiServerDriver) startOrResumeSession(ctx context.Context) (string, er
 	return sid, nil
 }
 
+// promptIDFor is the prompt_id the next prompt or steer of an Orbit turn goes under: the turn's own id, and for one sent
+// again the turn's id with a number. kap-server binds a prompt_id to the route and body first sent under it, for the
+// session and as long as its process runs (beginPromptAttempt): another request under it is 40927
+// PROMPT_ID_CONFLICT, and the same request again is answered without running anything.
+func (d *kimiServerDriver) promptIDFor(orbitTurnID string) string {
+	sent := d.promptsSent[orbitTurnID]
+	d.promptsSent[orbitTurnID]++
+	if sent == 0 {
+		return orbitTurnID
+	}
+	return fmt.Sprintf("%s-retry-%d", orbitTurnID, sent)
+}
+
+// handlePromptConflict is a 40927 for the running turn: Kimi has seen the prompt's id with another request and ran
+// nothing for this one. The prompt goes again once under an id of its own. Refused again, the turn ends interrupted
+// with Kimi's words, not failed: a failed turn ends the session.
+func (d *kimiServerDriver) handlePromptConflict(conflict error) {
+	turn := d.turn
+	logln("kimi PROMPT_ID_CONFLICT for", d.job.SessionID+", turn", turn.orbitTurnID+":", conflict.Error())
+	if !turn.conflicted && !turn.interrupted {
+		turn.conflicted = true
+		d.sendPromptAsync(turn, turn.orbitTurnID, map[string]interface{}{
+			"content":   turn.promptBody["content"],
+			"prompt_id": d.promptIDFor(turn.orbitTurnID),
+		})
+		return
+	}
+	d.emit(evError, map[string]interface{}{"message": conflict.Error()})
+	turn.interrupted = true
+	d.finishTurn(nil, "")
+}
+
 func (d *kimiServerDriver) startMessageTurn(resp *RunInboxResponse) {
 	if !d.waitTurnPermit(d.ctx) {
 		return
@@ -1186,7 +1344,7 @@ func (d *kimiServerDriver) startMessageTurn(resp *RunInboxResponse) {
 	turn := newKimiServerActiveTurn(d.ctx, resp.TurnID)
 	turn.promptBody = map[string]interface{}{
 		"content":   prepared.content,
-		"prompt_id": resp.TurnID,
+		"prompt_id": d.promptIDFor(resp.TurnID),
 	}
 	d.turn = turn
 	d.emit(evUserDelivery, map[string]interface{}{
@@ -1287,7 +1445,7 @@ func (d *kimiServerDriver) handleSteerSubmit(sub kimiServerSteerReq) {
 	client := d.client
 	body := map[string]interface{}{
 		"content":   sub.prepared.content,
-		"prompt_id": resp.TurnID,
+		"prompt_id": d.promptIDFor(resp.TurnID),
 	}
 	client.wg.Add(1)
 	go func() {
@@ -1947,7 +2105,7 @@ func (d *kimiServerDriver) handleTurnEnded(turn *kimiServerActiveTurn, ev map[st
 			turn.wireFrom = wireFrom
 			retryBody := map[string]interface{}{
 				"content":   turn.promptBody["content"],
-				"prompt_id": fmt.Sprintf("%s-retry-%d", turn.promptID, turn.attempts),
+				"prompt_id": d.promptIDFor(turn.orbitTurnID),
 			}
 			d.sendPromptAsync(turn, turn.orbitTurnID, retryBody)
 			return
@@ -2184,6 +2342,7 @@ func runKimiServerSessionProcess(ctx context.Context, shutdownCtx context.Contex
 		gauge:          &kimiUsageGauge{},
 		compaction:     newACPUpdateCompactionTracker(emit),
 		client:         client,
+		promptsSent:    map[string]int{},
 		promptErrCh:    make(chan kimiServerPromptErr, 4),
 		steerSubmitCh:  make(chan kimiServerSteerReq, 8),
 		steerDoneCh:    make(chan kimiServerSteerOutcome, 8),
@@ -2317,7 +2476,9 @@ func runKimiServerSessionProcess(ctx context.Context, shutdownCtx context.Contex
 				if d.turn.interrupted {
 					d.finishTurn(nil, "")
 				} else {
-					d.finishTurn(nil, "kimi server exited unexpectedly")
+					msg := client.lostMessage()
+					logln("kimi:", d.job.SessionID, "—", msg)
+					d.finishTurn(nil, msg)
 				}
 			}
 			return stFailed, false, false
@@ -2333,9 +2494,13 @@ func runKimiServerSessionProcess(ctx context.Context, shutdownCtx context.Contex
 				if perr.cancelled {
 					d.turn.interrupted = true
 					d.finishTurn(nil, "")
+				} else if isKimiPromptConflict(perr.err) {
+					d.handlePromptConflict(perr.err)
 				} else if perr.err != nil {
 					d.finishTurn(nil, kimiServerAuthMessage(perr.err))
 				}
+			} else if perr.err != nil {
+				logln("kimi prompt error for turn", perr.orbitTurnID, "of", job.SessionID, "after it ended, ignored:", perr.err)
 			}
 			if d.draining && d.turn == nil {
 				return stCancelled, true, false
@@ -2351,7 +2516,7 @@ func runKimiServerSessionProcess(ctx context.Context, shutdownCtx context.Contex
 			}
 
 		case resp := <-inboxCh:
-			if d.draining || resp == nil {
+			if d.draining || resp == nil || inbox.stale(resp) {
 				continue
 			}
 			switch resp.Kind {

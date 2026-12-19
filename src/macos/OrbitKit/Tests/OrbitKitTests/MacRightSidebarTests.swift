@@ -96,11 +96,12 @@ final class MacRightSidebarTests: XCTestCase {
         // Task right sidebar: drag-resizable docked + floating overlay fallback
         XCTAssertTrue(panel.contains("MacRightSidebarDocked(sizing: .resizable(width: taskSidebarWidthBinding, range: taskSidebarRange)"))
         XCTAssertTrue(panel.contains("TaskOverPagePanel(docked: true, hereSessionID: model.selectedAgentSessionID)"))
-        XCTAssertTrue(panel.contains("TaskOverPagePanel(docked: true, hereSessionID: hereSessionID)"))
+        // The overlay is the web's full task panel, not the compact card (owner ruling 2026-12-04 H, J).
+        XCTAssertTrue(panel.contains("MacRightSidebarOverlay(width: taskPanelWidth, radius: panelRadius,"))
 
         // Project Sessions right sidebar: drag-resizable docked + floating overlay fallback
         XCTAssertTrue(panel.contains("MacRightSidebarDocked(sizing: .resizable(width: projectColWidthBinding, range: projectColRange)"))
-        XCTAssertTrue(panel.contains("SessionProjectPage(address: address, rowNavigation: .selection,"))
+        XCTAssertTrue(panel.contains("SessionProjectPage(address: address, rowNavigation: .selection)"))
 
         // Wiki Chat right sidebar: drag-resizable docked + floating overlay fallback
         XCTAssertTrue(panel.contains("MacRightSidebarDocked(sizing: .resizable(width: wikiChatWidthBinding, range: wikiChatRange)"))
@@ -110,9 +111,9 @@ final class MacRightSidebarTests: XCTestCase {
         XCTAssertTrue(panel.contains("MacRightSidebarDocked(sizing: .resizable(width: scheduledChatWidthBinding, range: 400...480)"))
         XCTAssertTrue(panel.contains("WikiChatPanel(chat: chat, scope: ScheduledChatLogic.scope, compact: false)"))
 
-        // Drive Chat & File Details right sidebars: docked + floating overlay fallback
+        // Drive Chat right sidebar (a file's details are in the viewer, never a column): docked + floating overlay fallback
         XCTAssertTrue(panel.contains("MacRightSidebarDocked(sizing: .resizable(width: driveChatWidthBinding, range: driveChatRange)"))
-        XCTAssertTrue(panel.contains("MacRightSidebarDocked(sizing: .fixed(280), radius: panelRadius)"))
+        XCTAssertFalse(panel.contains("MacRightSidebarDocked(sizing: .fixed("))
         XCTAssertTrue(panel.contains("WikiChatPanel(chat: chat, scope: DriveChatLogic.scope, compact: false)"))
 
         // Neither WikiChatHost (macOS branch) nor ScheduledChatColumn (macOS) uses SwiftUI .inspector anymore.

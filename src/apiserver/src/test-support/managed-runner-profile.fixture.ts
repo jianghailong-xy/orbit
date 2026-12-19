@@ -21,6 +21,8 @@ export function testManagedRunnerProfile(overrides: {
   files?: boolean;
   /** Orbit Cloud sandboxes (docs/sandbox-design.md): the profile carries the sandbox section. */
   sandbox?: boolean;
+  /** A runner's volume per core. Default 10, so the profile's 2 cores are its 20 GiB floor, as before volumes followed CPU. */
+  diskGiBPerCore?: number;
 } = {}): ManagedRunnerProfile {
   return {
     schemaVersion: 1,
@@ -34,7 +36,7 @@ export function testManagedRunnerProfile(overrides: {
       apiServer: 'https://kube.invalid:6443',
       namespace: 'orbit-cloud-test',
     },
-    storage: { className: 'runner-data', capacity: '20Gi' },
+    storage: { className: 'runner-data', capacity: '20Gi', diskGiBPerCore: overrides.diskGiBPerCore ?? 10 },
     ...(overrides.files ? { files: { namespace: 'orbit-drive-test' } } : {}),
     ...(overrides.sandbox ? { sandbox: testSandboxProfile() } : {}),
     runner: {
@@ -115,7 +117,7 @@ export function testSandboxProfile(): ManagedRunnerSandboxProfile {
       memoryGiBPerCore: 4,
       diskGiBPerCore: 10,
       ephemeralMiB: 1024,
-      cpuRequestFactor: 0.75,
+      cpuRequestFactor: 0.5,
       cpuLimitFactor: 2,
     },
   };

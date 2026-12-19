@@ -18,6 +18,14 @@ private struct WikiChatBannerKey: EnvironmentKey {
     static let defaultValue: String? = nil
 }
 
+private struct WikiChatWideKey: EnvironmentKey {
+    static let defaultValue = false
+}
+
+private struct WikiChatBesideShellKey: EnvironmentKey {
+    static let defaultValue = false
+}
+
 extension EnvironmentValues {
     /// Whether the view is inside a wiki chat's panel: a card's way to another page folds a phone's sheet first.
     var inWikiChatPanel: Bool {
@@ -30,7 +38,46 @@ extension EnvironmentValues {
         get { self[WikiChatBannerKey.self] }
         set { self[WikiChatBannerKey.self] = newValue }
     }
+
+    /// Whether the panel is a column beside the page — a Mac's or an iPad's — drawn as the web's `.wk-chat-panel`,
+    /// rather than a phone's sheet.
+    var wikiChatWide: Bool {
+        get { self[WikiChatWideKey.self] }
+        set { self[WikiChatWideKey.self] = newValue }
+    }
+
+    /// Set by the iPad's wide shell, which draws the chat as a card beside its split view (`WikiChatSideCard`):
+    /// there the chat is never a sheet, whatever size class the narrowed page column reports.
+    var wikiChatBesideShell: Bool {
+        get { self[WikiChatBesideShellKey.self] }
+        set { self[WikiChatBesideShellKey.self] = newValue }
+    }
 }
+
+// The web's colours the panel draws with as a column beside the page, a Mac's or an iPad's. `OrbitTokens` is the
+// Mac's alone, so iOS carries the same values (index.css `:root` and `[data-theme='dark']`) for the few it needs.
+#if os(macOS)
+private typealias WikiChatInk = OrbitTokens.Palette
+#else
+private enum WikiChatInk {
+    static let bgRaised = ink(0xFFFFFF, 0x2B2B2E)
+    static let bgHover = ink(0xF5F6F7, 0x343437)
+    static let fillMuted = ink(0xF1F1F4, 0x38383C)
+    static let border = ink(0xDEE0E3, 0x424246)
+    static let borderSubtle = ink(0xECEEF1, 0x343437)
+    static let text1 = ink(0x1F2329, 0xC9CED5)
+    static let text2 = ink(0x646A73, 0xA7ADB6)
+    static let text3 = ink(0x8F959E, 0x9A9FA8)
+    static let text4 = ink(0xA8ACB3, 0x858A93)
+
+    private static func ink(_ light: UInt32, _ dark: UInt32) -> Color {
+        func rgb(_ v: UInt32) -> Color {
+            Color(red: Double((v >> 16) & 0xFF) / 255, green: Double((v >> 8) & 0xFF) / 255, blue: Double(v & 0xFF) / 255)
+        }
+        return Color(light: rgb(light), dark: rgb(dark))
+    }
+}
+#endif
 
 // MARK: - the round button (design §3)
 
@@ -112,14 +159,13 @@ struct WikiChatHost: ViewModifier {
     @Environment(AppModel.self) private var model
     #if os(iOS)
     @Environment(\.horizontalSizeClass) private var hSize
+    @Environment(\.wikiChatBesideShell) private var besideShell
     #endif
     @State private var detent: PresentationDetent = .medium
-    /// The width the Wiki has, the column included: what the column's width is a share of (owner 11-11).
-    @State private var available: CGFloat = 1440
 
     private var compact: Bool {
         #if os(iOS)
-        return hSize == .compact
+        return hSize == .compact && !besideShell
         #else
         return false
         #endif
@@ -174,7 +220,6 @@ struct WikiChatHost: ViewModifier {
                 }
             }
             .animation(.snappy(duration: 0.25), value: chat.presented)
-            .onGeometryChange(for: CGFloat.self, of: { $0.size.width }) { width in available = width }
             .task(id: space.id) {
                 await chat.load(spaceID: space.id)
                 // Board 45: where the panel is the third column, a Wiki page opens with it shown.
@@ -241,12 +286,9 @@ struct WikiChatHost: ViewModifier {
                         .presentationDragIndicator(.visible)
                 }
         } else {
-            let panel = WikiChatPanel(chat: chat, scope: space.id, compact: false)
+            // The iPad's shell draws the panel as its own card beside the split view (`WikiChatSideCard`), as the
+            // Mac's does beside its page panel, so the page's toolbar stays over the page.
             content
-                .inspector(isPresented: Binding(get: { chat.presented }, set: { if !$0 { chat.closeByOwner() } })) {
-                    panel.inspectorColumnWidth(min: CGFloat(WikiChatLogic.Column.min), ideal: CGFloat(WikiChatLogic.Column.ideal(Double(available))),
-                                           max: CGFloat(WikiChatLogic.Column.max(Double(available))))
-                }
         }
         #else
         // macOS renders the Wiki chat in MacPagePanel's unified MacRightSidebar shell
@@ -255,6 +297,40 @@ struct WikiChatHost: ViewModifier {
         #endif
     }
 }
+
+#if os(iOS)
+/// An iPad's page chat — the Wiki's beside the whole split view, Drive's and Scheduled's as the detail column — drawn
+/// as the web and the Mac draw their right sidebar: a rounded `--bg-raised` card on the canvas, its head at the top of
+/// the window, its type at the web's smaller sizes — three Dynamic Type steps under the reader's own (Large's 17pt
+/// body becomes 14), so a larger choice still grows it.
+struct WikiChatSideCard: View {
+    let chat: WikiChatModel
+    /// The space whose chats it shows, or Drive's or Scheduled's one scope.
+    let scope: String
+    /// The card's width, or nil to fill the column it is in.
+    var width: CGFloat? = nil
+    @Environment(\.dynamicTypeSize) private var typeSize
+
+    private var smaller: DynamicTypeSize {
+        let sizes = DynamicTypeSize.allCases
+        let index = sizes.firstIndex(of: typeSize) ?? 0
+        return sizes[max(0, index - 3)]
+    }
+
+    var body: some View {
+        let shape = RoundedRectangle(cornerRadius: 12, style: .continuous)
+        WikiChatPanel(chat: chat, scope: scope, compact: false)
+            .dynamicTypeSize(smaller)
+            .clipShape(shape)
+            .overlay(shape.strokeBorder(WikiChatInk.borderSubtle))
+            .frame(width: width)
+            .padding(8)
+            .background(Color(uiColor: .systemGroupedBackground))
+            // The card's head is the column's top: the column's own (empty) bar would stand over it.
+            .toolbar(.hidden, for: .navigationBar)
+    }
+}
+#endif
 
 extension View {
     /// The wiki chat on this page: its button, its panel, and the line a rewrite floats (`WikiChatHost`).
@@ -326,16 +402,25 @@ struct WikiChatPanel: View {
 
     private var showsHeader: Bool { !compact || expanded }
 
+    /// A column beside the page (a Mac's, an iPad's) draws the web's panel; a phone's sheet keeps its own look.
+    private var wide: Bool {
+        #if os(macOS)
+        return true
+        #else
+        return !compact
+        #endif
+    }
+
     var body: some View {
         VStack(spacing: 0) {
             if showsHeader {
                 head
-                #if os(macOS)
-                // The web's `.wk-chat-head` border: `--border-subtle`, not the system's darker divider.
-                OrbitTokens.Palette.borderSubtle.frame(height: 1)
-                #else
-                Divider()
-                #endif
+                if wide {
+                    // The web's `.wk-chat-head` border: `--border-subtle`, not the system's darker divider.
+                    WikiChatInk.borderSubtle.frame(height: 1)
+                } else {
+                    Divider()
+                }
             } else {
                 collapsedGrabberBar
             }
@@ -356,10 +441,9 @@ struct WikiChatPanel: View {
         }
         .animation(.snappy(duration: 0.22), value: showsHeader)
         .environment(\.inWikiChatPanel, true)
-        #if os(macOS)
+        .environment(\.wikiChatWide, wide)
         // The web's `.wk-chat-panel` is `--bg-raised` (white in light), not the inspector's grey.
-        .background(OrbitTokens.Palette.bgRaised)
-        #endif
+        .background(wide ? WikiChatInk.bgRaised : Color.clear)
         .sheet(item: Binding(get: { chat.presented ? chat.seeChanges : nil }, set: { chat.seeChanges = $0 })) { target in
             WikiSeeChangesSheet(target: target, chat: chat)
         }
@@ -421,24 +505,19 @@ struct WikiChatPanel: View {
                 }
             }
             // ✕ is the owner saying no: the page no longer opens with the panel until the button opens it (board 45).
-            headButton("xmark", WikiChatCopy.close) { chat.closeByOwner() }
+            // Drive's docked panel has none: the page's Agents button opens and folds it (board drive-chat 03 ② ①).
+            if chat.origin != .drive || chat.asSheet {
+                headButton("xmark", WikiChatCopy.close) { chat.closeByOwner() }
+            }
         }
-        #if os(macOS)
-        .padding(.leading, 14)
-        .padding(.trailing, 10)
-        .padding(.vertical, 9)
-        #else
-        .padding(.horizontal, 16)
-        .padding(.top, compact ? 18 : 12)
-        .padding(.bottom, 10)
-        #endif
+        // The web's `.wk-chat-head`: 9 above and below, 14 in on the left, 10 on the right.
+        .padding(.leading, wide ? 14 : 16)
+        .padding(.trailing, wide ? 10 : 16)
+        .padding(.top, wide ? 9 : 18)
+        .padding(.bottom, wide ? 9 : 10)
     }
 
-    #if os(macOS)
-    private var headGap: CGFloat { 4 }
-    #else
-    private var headGap: CGFloat { 10 }
-    #endif
+    private var headGap: CGFloat { wide ? 4 : 10 }
 
     /// The third column's title (board 45 ④, Q3 A): pressed, the space's chats over the whole panel, and back.
     private var historyTitle: some View {
@@ -462,18 +541,11 @@ struct WikiChatPanel: View {
         .accessibilityHint(chat.copy.history)
     }
 
-    #if os(macOS)
     // The web's `.wk-chat-title`: 14 semibold, its caret 10 in `--text-3`, 7 apart.
-    private var titleGap: CGFloat { 7 }
-    private var titleFont: Font { .orbitProse.weight(.semibold) }
-    private var caretFont: Font { .orbitMicroLabel.weight(.semibold) }
-    private var caretColor: Color { OrbitTokens.Palette.text3 }
-    #else
-    private var titleGap: CGFloat { 4 }
-    private var titleFont: Font { .headline }
-    private var caretFont: Font { .orbitMeta.weight(.semibold) }
-    private var caretColor: Color { Color.secondary }
-    #endif
+    private var titleGap: CGFloat { wide ? 7 : 4 }
+    private var titleFont: Font { wide ? .orbitProse.weight(.semibold) : .headline }
+    private var caretFont: Font { wide ? .orbitMicroLabel.weight(.semibold) : .orbitMeta.weight(.semibold) }
+    private var caretColor: Color { wide ? WikiChatInk.text3 : Color.secondary }
 
     /// A phone's sheet keeps the title's menu of chats.
     private var historyMenu: some View {
@@ -519,23 +591,41 @@ struct WikiChatPanel: View {
     private func headButton(_ symbol: String, _ label: String, disabled: Bool = false,
                             action: @escaping () -> Void) -> some View {
         Button(action: action) {
-            #if os(macOS)
-            // The web's `.wk-chat-ib`: 28 square, `--text-2`, no fill until the pointer is over it.
-            MacMenuIconTrigger(systemImage: symbol, isOpen: false, size: 28, cornerRadius: 6,
-                               font: .orbitProse,
-                               foreground: disabled ? OrbitTokens.Palette.text4 : OrbitTokens.Palette.text2)
-            #else
-            Image(systemName: symbol)
-                .font(.orbitBarGlyph)
-                .foregroundStyle(disabled ? Color.secondary.opacity(0.5) : Color.secondary)
-                .frame(width: 30, height: 30)
-                .background(Color.secondary.opacity(0.12), in: Circle())
-            #endif
+            if wide {
+                // The web's `.wk-chat-ib`: 28 square, `--text-2`, no fill until the pointer is over it.
+                WikiChatHeadIcon(systemImage: symbol,
+                                 foreground: disabled ? WikiChatInk.text4 : WikiChatInk.text2)
+            } else {
+                Image(systemName: symbol)
+                    .font(.orbitBarGlyph)
+                    .foregroundStyle(disabled ? Color.secondary.opacity(0.5) : Color.secondary)
+                    .frame(width: 30, height: 30)
+                    .background(Color.secondary.opacity(0.12), in: Circle())
+            }
         }
         .buttonStyle(.plain)
         .disabled(disabled)
         .accessibilityLabel(label)
         .help(label)
+    }
+}
+
+/// The web's `.wk-chat-ib` (macOS's `MacMenuIconTrigger`, which iOS does not build): a 28 square glyph in
+/// `--text-2`, `--bg-hover` under the pointer.
+private struct WikiChatHeadIcon: View {
+    let systemImage: String
+    let foreground: Color
+    @State private var hovering = false
+
+    var body: some View {
+        Image(systemName: systemImage)
+            .font(.orbitProse)
+            .foregroundStyle(foreground)
+            .frame(width: 28, height: 28)
+            .background(RoundedRectangle(cornerRadius: 6, style: .continuous)
+                .fill(hovering ? WikiChatInk.bgHover : Color.clear))
+            .contentShape(RoundedRectangle(cornerRadius: 6, style: .continuous))
+            .onHover { hovering = $0 }
     }
 }
 
@@ -787,11 +877,15 @@ private struct WikiChatNewBody: View {
     let scope: String
 
     var body: some View {
-        let runsIn = chat.runsIn(scope)
+        // The account's default workspace: the first of the owner's with a machine, in their own order. Held until
+        // the workspaces are read, so Runs in does not open on the remembered one and then move.
+        let runsIn = chat.origin == .wiki && app.agents == nil
+            ? nil : chat.runsIn(scope, defaultID: app.orderedAgents.first { $0.runnerId != nil }?.id)
         VStack(spacing: 0) {
             switch runsIn {
             case .chosen(let workspace, _, let choices)?:
-                runsInLine(workspace, choices: choices)
+                // A Wiki chat draws no Runs in line: it runs in the account's default workspace (owner 12-18).
+                if chat.origin != .wiki { runsInLine(workspace, choices: choices) }
                 if !workspace.online, let machine = workspace.runner {
                     note(WikiChatCopy.offline(machine))
                 }
@@ -1008,7 +1102,7 @@ private struct WikiChatRunningBody: View {
                 WikiChatOfflineNote(text: WikiChatCopy.offline(machine))
             }
             if let console {
-                WikiChatConversation(console: console, registry: model.consoleRegistry)
+                WikiChatConversation(console: console)
                     // The Scheduled chat's Run now buttons, each after the answer that offered it (design §4.6): set
                     // nearest the transcript, so it stands over the line below for a Scheduled chat alone.
                     .scheduledChatTranscript(chat.origin == .scheduled ? runNowCards(console) : nil)
@@ -1088,96 +1182,81 @@ private struct WikiChatRunningBody: View {
 
 /// The composer's place once its chat takes no more messages: why, and a new chat.
 private struct WikiChatEndedLine: View {
+    @Environment(\.wikiChatWide) private var wide
     let text: String
     let newChat: () -> Void
 
+    #if os(macOS)
+    private static var noteFont: Font { .orbitNote }
+    #else
+    private static var noteFont: Font { .orbitLabel }
+    #endif
+
     var body: some View {
-        #if os(macOS)
-        // The web's `.wk-chat-ended`: a muted box where the composer stood, its New chat a small outlined button.
-        HStack(spacing: 10) {
-            Text(text)
-                .font(.orbitNote)
-                .foregroundStyle(OrbitTokens.Palette.text2)
-                .fixedSize(horizontal: false, vertical: true)
-            Spacer(minLength: 0)
-            Button(action: newChat) {
-                HStack(spacing: 5) {
-                    Image(systemName: "plus")
-                    Text(WikiChatCopy.newChat)
+        if wide {
+            // The web's `.wk-chat-ended`: a muted box where the composer stood, its New chat a small outlined button.
+            HStack(spacing: 10) {
+                Text(text)
+                    .font(Self.noteFont)
+                    .foregroundStyle(WikiChatInk.text2)
+                    .fixedSize(horizontal: false, vertical: true)
+                Spacer(minLength: 0)
+                Button(action: newChat) {
+                    HStack(spacing: 5) {
+                        Image(systemName: "plus")
+                        Text(WikiChatCopy.newChat)
+                    }
+                    .font(Self.noteFont)
+                    .foregroundStyle(WikiChatInk.text1)
+                    .padding(.horizontal, 10)
+                    .frame(height: 26)
+                    .background(WikiChatInk.bgRaised, in: RoundedRectangle(cornerRadius: 6, style: .continuous))
+                    .overlay(RoundedRectangle(cornerRadius: 6, style: .continuous).strokeBorder(WikiChatInk.border))
+                    .contentShape(Rectangle())
                 }
-                .font(.orbitNote)
-                .foregroundStyle(OrbitTokens.Palette.text1)
-                .padding(.horizontal, 10)
-                .frame(height: 26)
-                .background(OrbitTokens.Palette.bgRaised, in: RoundedRectangle(cornerRadius: 6, style: .continuous))
-                .overlay(RoundedRectangle(cornerRadius: 6, style: .continuous).strokeBorder(OrbitTokens.Palette.border))
-                .contentShape(Rectangle())
+                .buttonStyle(.plain)
+                .fixedSize()
             }
-            .buttonStyle(.plain)
-            .fixedSize()
-        }
-        .padding(.leading, 12)
-        .padding(.trailing, 10)
-        .padding(.vertical, 9)
-        .background(OrbitTokens.Palette.fillMuted, in: RoundedRectangle(cornerRadius: 12, style: .continuous))
-        .overlay(RoundedRectangle(cornerRadius: 12, style: .continuous).strokeBorder(OrbitTokens.Palette.border))
-        .padding(.horizontal, 12)
-        .padding(.top, 2)
-        .padding(.bottom, 12)
-        .accessibilityElement(children: .contain)
-        .accessibilityIdentifier("wiki-chat-ended")
-        #else
-        HStack(alignment: .firstTextBaseline, spacing: 10) {
-            Text(text)
-                .font(.orbitLabel)
-                .foregroundStyle(.secondary)
-                .fixedSize(horizontal: false, vertical: true)
-            Spacer(minLength: 0)
-            Button(action: newChat) {
-                Label(WikiChatCopy.newChat, systemImage: "plus")
+            .padding(.leading, 12)
+            .padding(.trailing, 10)
+            .padding(.vertical, 9)
+            .background(WikiChatInk.fillMuted, in: RoundedRectangle(cornerRadius: 12, style: .continuous))
+            .overlay(RoundedRectangle(cornerRadius: 12, style: .continuous).strokeBorder(WikiChatInk.border))
+            .padding(.horizontal, 12)
+            .padding(.top, 2)
+            .padding(.bottom, 12)
+            .accessibilityElement(children: .contain)
+            .accessibilityIdentifier("wiki-chat-ended")
+        } else {
+            HStack(alignment: .firstTextBaseline, spacing: 10) {
+                Text(text)
+                    .font(.orbitLabel)
+                    .foregroundStyle(.secondary)
+                    .fixedSize(horizontal: false, vertical: true)
+                Spacer(minLength: 0)
+                Button(action: newChat) {
+                    Label(WikiChatCopy.newChat, systemImage: "plus")
+                }
+                .buttonStyle(.bordered)
+                .controlSize(.small)
+                .fixedSize()
             }
-            .buttonStyle(.bordered)
-            .controlSize(.small)
-            .fixedSize()
+            .padding(.horizontal, 16)
+            .padding(.vertical, 12)
+            .accessibilityElement(children: .contain)
+            .accessibilityIdentifier("wiki-chat-ended")
         }
-        .padding(.horizontal, 16)
-        .padding(.vertical, 12)
-        .accessibilityElement(children: .contain)
-        .accessibilityIdentifier("wiki-chat-ended")
-        #endif
     }
 }
 
 /// The chat's conversation: the session page's own transcript, with what its rows ask the page around them for — the
-/// attachment images, the tasks the session made, and the approval sheet its cards open.
+/// same `TranscriptHost` the session page gives it.
 struct WikiChatConversation: View {
     let console: ConsoleModel
-    let registry: ConsoleRegistry?
-    @State private var approvalReview: ApprovalReviewTarget?
-    @State private var approvalReviewDrafts = ApprovalReviewDrafts()
-    /// macOS: the "state · lifecycle" band over the transcript. A column with its own head (the Scheduled page's run
-    /// pane, whose facts line already says the run's state) turns it off, as a session's console does.
-    var showsStatusBar = true
-
-    private var transcript: TranscriptView {
-        var view = TranscriptView(wikiChat: console)
-        view.showsStatusBar = showsStatusBar
-        return view
-    }
 
     var body: some View {
-        if let registry {
-            transcript
-                .environment(registry.attachments)
-                .environment(console.createdTasks)
-                .environment(approvalReviewDrafts)
-                .environment(\.openApprovalReview, EquatableAction(id: ObjectIdentifier(console)) { target in approvalReview = target })
-                .sheet(item: $approvalReview) { target in
-                    ApprovalReviewSheet(console: console, target: target)
-                        .environment(approvalReviewDrafts)
-                        .environment(registry.attachments)
-                }
-        }
+        TranscriptView(wikiChat: console)
+            .transcriptHost(console)
     }
 }
 
@@ -1190,6 +1269,7 @@ struct WikiChatConversation: View {
 /// beside the words (`ConsoleModel.wikiChat`), and they go once the server took it.
 struct WikiChatComposer: View {
     @Environment(AppModel.self) private var model
+    @Environment(\.wikiChatWide) private var wide
     let chat: WikiChatModel
     let console: ConsoleModel
     /// A new chat's: the space and the workspace its first message makes the chat in (contract `chat.create`).
@@ -1197,7 +1277,8 @@ struct WikiChatComposer: View {
 
     var body: some View {
         let shown = WikiChatLogic.shown(chat.attachments)
-        ComposerBand(side: Self.side, foot: Self.foot) {
+        // The web's `.wk-chat-composer`: 12 in from the panel's sides and foot; a phone's sheet keeps the page's.
+        ComposerBand(side: wide ? 12 : 16, foot: wide ? 12 : .composerBandFoot) {
             if let message = console.statusMessage {
                 HStack {
                     Text(message).font(.orbitLabel).foregroundStyle(.secondary).lineLimit(2)
@@ -1216,8 +1297,11 @@ struct WikiChatComposer: View {
             }
             ComposerView(console: console,
                          emptyPlaceholder: creates == nil ? chat.placeholder : chat.copy.placeholder,
+                         // Drive's composer is + and Send (board drive-chat 03 ② ③, the web's `bare`).
+                         bare: drive,
                          leadingAttachments: drive || (shown.page == nil && shown.quote == nil && WikiChatLogic.shownFiles(chat.attachments) == nil)
-                             ? nil : AnyView(WikiChatChips(chat: chat)))
+                             ? nil : AnyView(WikiChatChips(chat: chat)),
+                         machinePicker: machinePill)
             if drive, let scope = DriveChatLogic.scopeLine(chat.attachments) {
                 Label(scope, systemImage: "folder")
                     .font(.orbitMeta)
@@ -1234,14 +1318,17 @@ struct WikiChatComposer: View {
         .onDisappear { console.wikiChat = nil }
     }
 
-    // The web's `.wk-chat-composer`: 12 in from the panel's sides and foot.
-    #if os(macOS)
-    private static let side: CGFloat = 12
-    private static let foot: CGFloat = 12
-    #else
-    private static let side: CGFloat = 16
-    private static let foot: CGFloat = .composerBandFoot
-    #endif
+    /// The Mac draws the machine pill in the toolbar after the mode, as the web's wiki chat does; the iPhone keeps it above.
+    private var machinePill: AnyView? {
+        #if os(macOS)
+        guard chat.origin == .wiki, let id = creates?.workspaceID, let agents = model.agents,
+              let workspace = agents.agent(id) else { return nil }
+        return AnyView(ComposerMachinePill(console: console, workspace: workspace, agents: agents))
+        #else
+        return nil
+        #endif
+    }
+
 
     private var composing: WikiChatComposing {
         let chat = chat

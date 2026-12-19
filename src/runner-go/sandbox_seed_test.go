@@ -137,6 +137,7 @@ type fakeSandbox struct {
 	progress int
 	ends     []map[string]interface{}
 	sessions []string
+	state    string // state returned to the job service's seed watch
 	// runTakes is how long each run takes before its command starts: a slow clone of the bundle.
 	runTakes time.Duration
 	// progressDuringRun is how many progress reports arrived while a run was under way.
@@ -154,8 +155,11 @@ func newFakeSandbox(t *testing.T) *fakeSandbox {
 	f.srv = httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
 		f.mu.Lock()
 		f.sessions = append(f.sessions, r.Header.Get("X-Orbit-Session-Id"))
+		state := f.state
 		f.mu.Unlock()
 		switch {
+		case r.URL.Path == "/api/runner/sandboxes/page":
+			_, _ = io.WriteString(w, `{"items":[{"id":"sbx-9","state":"`+state+`"}]}`)
 		case r.URL.Path == "/api/runner/sandboxes/sbx-9/seed/progress" && r.Method == http.MethodPost:
 			f.mu.Lock()
 			f.progress++
@@ -353,6 +357,51 @@ func TestSandboxSeederWaitsThroughTheQueue(t *testing.T) {
 	}
 }
 
+// The engine has gone cold while its sandbox waits for room. Retiring its supervisor cancels the seed watch.
+func TestSandboxSeedSurvivesColdSupervisorRetirement(t *testing.T) {
+	shortSeedPoll(t)
+	checkout, head := seedTestRepo(t)
+	f := newFakeSandbox(t)
+	f.state = "QUEUED"
+	r, live := newRetireRig(t, retireA)
+	ctx, cancel := context.WithCancel(t.Context())
+	defer cancel()
+	r.pool.installDetach(live[retireA], cancel)
+	svc := &bgJobService{
+		sessionID: retireA, pool: r.pool, leaseCtx: ctx, t: NewTransport(f.srv.URL, "runner-token"),
+		execDir: checkout, scratchDir: t.TempDir(),
+	}
+	if resp := svc.startSandboxSeed(map[string]interface{}{"sandbox": "sbx-9"}); !resp.OK {
+		t.Fatal(resp.Error)
+	}
+	waitFor(t, "the first sandbox read", func() bool {
+		f.mu.Lock()
+		defer f.mu.Unlock()
+		return len(f.sessions) > 0
+	})
+	r.clock.Advance(57 * time.Minute)
+	retired := r.retire(nil)
+	if r.pool.backgroundJobTotal() != 1 || len(r.pool.backgroundJobCounts()) != 0 {
+		t.Error("the queued seed should prevent idle sleep without taking a runner slot")
+	}
+	f.mu.Lock()
+	f.state = "SEEDING"
+	f.mu.Unlock()
+	waitFor(t, "the seed watch to finish", func() bool {
+		_, busy := sandboxSeeds.Load("sbx-9")
+		return !busy
+	})
+	f.mu.Lock()
+	defer f.mu.Unlock()
+	if len(retired) != 0 || f.progress == 0 || len(f.ends) != 1 || f.ends[0]["failure"] != nil {
+		t.Fatalf("after 57 min queued: retired %v, seed context %v, progress %d, ends %v", retired, ctx.Err(), f.progress, f.ends)
+	}
+	if !strings.Contains(seedTestGit(t, f.inside("/work"), "log", "-1", "--format=%s"), head) {
+		t.Fatal("the queued checkout did not reach /work")
+	}
+	assertRetired(t, r.retire(nil), retireA)
+}
+
 // The seed waits through STARTING, then sends the bundle, clones it into /work, applies the deletions and the overlay,
 // and tells the server it moved and that it ended with no failure: /work's git status reads as the checkout's does.
 func TestSandboxSeederSeedsTheCheckoutIntoWork(t *testing.T) {
@@ -444,7 +493,8 @@ func TestSandboxSeederReportsItsFailure(t *testing.T) {
 	t.Run("not a repository", func(t *testing.T) {
 		f := newFakeSandbox(t)
 		newTestSeeder(t, f, t.TempDir(), "SEEDING").run(context.Background())
-		if len(f.ends) != 1 || !strings.Contains(f.ends[0]["failure"].(string), "not a git repository") {
+		if len(f.ends) != 1 || !strings.Contains(f.ends[0]["failure"].(string), "not a git repository") ||
+			!strings.Contains(f.ends[0]["failure"].(string), "sandbox_mount") {
 			t.Fatalf("ends = %+v", f.ends)
 		}
 		if len(f.ops) != 0 {
@@ -608,7 +658,7 @@ func TestSandboxCreateWithSeedCheckout(t *testing.T) {
 		t.Fatal(err)
 	}
 	seed, _ := data.(map[string]interface{})["seed"].(string)
-	if !strings.HasPrefix(seed, "not started: ") || !strings.Contains(seed, "orbit sandbox cp") {
+	if !strings.HasPrefix(seed, "not started: ") || !strings.Contains(seed, "orbit sandbox cp") || !strings.Contains(seed, "sandbox_mount") {
 		t.Errorf("seed = %q", seed)
 	}
 	data, _ = runSandboxTool(tr, "sess-1", "sandbox_create", map[string]interface{}{"purpose": "Seed nothing", "seed": "none"})

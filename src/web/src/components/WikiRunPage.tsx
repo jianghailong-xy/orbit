@@ -31,6 +31,10 @@ import {
   WIKI_RUN_ADDED,
   WIKI_RUN_AMENDED,
   WIKI_RUN_REINFORCED,
+  WIKI_RUN_SETTLED,
+  WIKI_SETTLED_BEFORE,
+  WIKI_SETTLED_UNDO,
+  WIKI_SETTLED_UNDONE,
   WIKI_VIEW_RUN,
   wikiAppliedChanges,
   wikiEntryAnswerable,
@@ -42,6 +46,7 @@ import {
   wikiRunWhen,
   type WikiRunRow,
   type WikiRunSummary,
+  type WikiSettledRow,
 } from '../lib/wikiReviewMode';
 import { useToast } from '../lib/toast';
 import { rejectWikiEntry, revertWikiChangeset, useWikiWrite } from '../lib/wikiWrites';
@@ -113,14 +118,18 @@ export function WikiRunDrawer({
           </Button>
         )}
       </div>
-      <div className="wk-run-counts">
-        {wikiRunCounts(summary).map((part) => (
-          <span key={part}>{part}</span>
-        ))}
-      </div>
+      {/* A run that only settled challenges has none of these counts: no empty strip. */}
+      {wikiRunCounts(summary).length > 0 && (
+        <div className="wk-run-counts">
+          {wikiRunCounts(summary).map((part) => (
+            <span key={part}>{part}</span>
+          ))}
+        </div>
+      )}
       <RunGroup title={WIKI_RUN_ADDED} rows={summary.added} spaceSlug={spaceSlug} entries={byId} />
       <RunGroup title={WIKI_RUN_AMENDED} rows={summary.amended} spaceSlug={spaceSlug} entries={byId} />
       <RunGroup title={WIKI_RUN_REINFORCED} rows={summary.reinforced} spaceSlug={spaceSlug} entries={byId} />
+      <SettledGroup rows={summary.settled} changesetId={changeset.id} spaceSlug={spaceSlug} />
       {revertConfirmation}
     </aside>
   );
@@ -160,6 +169,54 @@ function RunGroup({
           {all ? WIKI_SHOW_LESS : wikiShowMore(rows.length - RUN_GROUP_SHOWN)}
         </button>
       )}
+    </section>
+  );
+}
+
+/**
+ * What the run settled about challenged entries, the owner's own among them: each with what was done and why, what it
+ * said or pointed at before, and Undo while the server says it can be undone alone — Undone once it was.
+ */
+function SettledGroup({ rows, changesetId, spaceSlug }: { rows: WikiSettledRow[]; changesetId: string; spaceSlug: string }) {
+  const toast = useToast();
+  const write = useWikiWrite((opId: string) => revertWikiChangeset(changesetId, opId));
+  if (rows.length === 0) return null;
+  const undo = async (row: WikiSettledRow) => {
+    try {
+      await write.mutateAsync(row.op.id);
+      toast.success(WIKI_SETTLED_UNDONE, row.title);
+    } catch (error) {
+      toast.error(WIKI_SETTLED_UNDO, error instanceof Error ? error.message : undefined);
+    }
+  };
+  return (
+    <section className="tdp-section">
+      <div className="tdp-section-title">
+        {WIKI_RUN_SETTLED}
+        <span className="c">{rows.length}</span>
+      </div>
+      <div className="wk-run-rows">
+        {rows.map((row) => (
+          <div className="wk-run-row wk-run-settled" key={row.op.id}>
+            <div className="main">
+              <div className="t">
+                {row.entryId ? <Link to={wikiEntryPath(spaceSlug, row.entryId)}>{row.title}</Link> : row.title}
+              </div>
+              <div className="d"><b>{row.did}</b>{row.reason && <> · {row.reason}</>}</div>
+              {row.before.map((line, i) => (
+                <div className="d wk-run-before" key={i}><b>{WIKI_SETTLED_BEFORE}</b> · {line}</div>
+              ))}
+            </div>
+            {row.trust && <WikiTrustBadge trust={row.trust} />}
+            {row.undoable && (
+              <button type="button" className="wk-run-undo" disabled={write.isPending} onClick={() => void undo(row)}>
+                {WIKI_SETTLED_UNDO}
+              </button>
+            )}
+            {row.undone && <span className="wk-run-undone">{WIKI_SETTLED_UNDONE}</span>}
+          </div>
+        ))}
+      </div>
     </section>
   );
 }
@@ -237,7 +294,10 @@ export function useRevertRun(spaceSlug: string) {
   const toast = useToast();
   const navigate = useNavigate();
   const write = useWikiWrite((changesetId: string) => revertWikiChangeset(changesetId));
-  const revert = (changesetId: string, summary: Pick<WikiRunSummary, 'revertAdds' | 'revertAmends'>) => {
+  const revert = (
+    changesetId: string,
+    summary: Pick<WikiRunSummary, 'revertAdds' | 'revertAmends' | 'revertRetires' | 'revertSupersedes'>,
+  ) => {
     void confirm({
       title: WIKI_REVERT_TITLE,
       description: (

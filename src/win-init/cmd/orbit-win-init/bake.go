@@ -61,6 +61,15 @@ const decryptedScript = `$v = Get-CimInstance -Namespace root/cimv2/Security/Mic
 if ($v -and ($v.ConversionStatus -ne 0 -or $v.ProtectionStatus -ne 0)) { "C: is not fully decrypted: conversion $($v.ConversionStatus), protection $($v.ProtectionStatus)."; exit 1 }
 'C: is fully decrypted.'`
 
+// tasksOffScript fails unless every scheduled task the provisioning disabled (orbit-provision.ps1 lists them in
+// C:\orbit\tasks-off.txt) is still Disabled. The provisioning checks them too, but a guest restored from the
+// 2026-12-19 image had three of them enabled again, so the capture checks as late as it can, before the snapshot.
+const tasksOffScript = `$ErrorActionPreference = 'Stop'
+$off = @(Get-Content -LiteralPath 'C:\orbit\tasks-off.txt' -Encoding UTF8)
+$on = @(Get-ScheduledTask | Where-Object { ($_.TaskPath + $_.TaskName) -in $off -and $_.State -ne 'Disabled' })
+if ($on) { "Not disabled: $(($on | ForEach-Object { "$($_.TaskPath)$($_.TaskName) ($($_.State))" }) -join ', ')."; exit 1 }
+"The $($off.Count) tasks in C:\orbit\tasks-off.txt are disabled."`
+
 type baker struct {
 	img    image
 	prof   profile
@@ -247,6 +256,9 @@ func (b *baker) capture(ctx context.Context) error {
 		return fmt.Errorf("reading C: free space: %s", checkDetail(r, err))
 	}
 	b.img.BakedFreeBytes = r.Df.FreeBytes
+	if code, err := guestRun(cctx, m.link, powershell(tasksOffScript), b.out, b.out, time.Minute); err != nil || code != 0 {
+		return fmt.Errorf("checking that the provisioning's scheduled tasks are still disabled: exit %d, %v", code, err)
+	}
 	time.Sleep(2 * time.Second) // nothing in flight on the channel: a restore must start from a quiet one
 	start := time.Now()
 	if err := m.capture(cctx, p.baseState()); err != nil {

@@ -1,7 +1,7 @@
 import { LANDING_CHECK_COPY, baselineTitle } from '../lib/landingCheck';
 import { useCallback, useId, useState, useSyncExternalStore, type JSX, type ReactNode } from 'react';
 import { Link, useNavigate } from 'react-router-dom';
-import { UserOutlined } from '@ant-design/icons';
+import { ArrowRightOutlined, CheckOutlined, MergeOutlined, MessageOutlined, UserOutlined } from '@ant-design/icons';
 import { useMutation, useQuery, useQueryClient, type QueryClient } from '@tanstack/react-query';
 import type {
   CoordinatorFuseUsage,
@@ -44,7 +44,8 @@ import {
   workspacesQuery,
 } from '../lib/queries';
 import { CHANGE_COPY, COORDINATOR_FIX_LABEL } from '../lib/coordinatorWorkspace';
-import { CoordinatorChangeDialog, replaceProjectCoordinator } from './CoordinatorChange';
+import { CoordinatorChangeDialog, newCoordinatorPath } from './CoordinatorChange';
+import { ReplaceCoordinatorDialog } from './ReplaceCoordinatorDialog';
 import type { CoordinatorStatus } from './ProjectCoordinatorCard';
 import { pollWhileInFlight, promotionInFlight, streamPoll } from '../lib/listBudget';
 import { newRunRequestToken, runRequestResend } from '../lib/runRequestToken';
@@ -877,12 +878,14 @@ function PressButton({
   tier,
   danger,
   pending,
+  size = 'small',
   onClick,
 }: {
   label: string;
   tier: PressTier;
   danger?: boolean;
   pending?: boolean;
+  size?: 'small' | 'middle';
   onClick: () => void;
 }): JSX.Element {
   if (tier === 'link') {
@@ -900,7 +903,7 @@ function PressButton({
   }
   return (
     <Button
-      size="small"
+      size={size}
       variant={tier === 'primary' ? 'primary' : 'default'}
       danger={danger}
       loading={pending}
@@ -1193,10 +1196,12 @@ function AcceptPress({
   row,
   projectId,
   tier,
+  size,
 }: {
   row: ProjectOpenItemRow;
   projectId: string;
   tier: PressTier;
+  size?: 'small' | 'middle';
 }): JSX.Element {
   const qc = useQueryClient();
   const accept = useMutation(acceptItemMutationOptions(qc, projectId, row.itemId));
@@ -1205,6 +1210,7 @@ function AcceptPress({
       <PressButton
         label={ACTION_LABEL.ACCEPT!}
         tier={tier}
+        size={size}
         pending={accept.isPending}
         onClick={() => accept.mutate()}
       />
@@ -2100,9 +2106,13 @@ function settledLine(row: ProjectOpenItemRow, now: number): string {
 function ItemChatRow({
   row,
   onChat,
+  size = 'small',
+  icon,
 }: {
   row: ProjectOpenItemRow;
   onChat?: (subject: CoordinatorChatSubject) => void;
+  size?: 'small' | 'middle';
+  icon?: ReactNode;
 }): JSX.Element {
   const navigate = useNavigate();
   const chat = itemChat(row);
@@ -2113,7 +2123,8 @@ function ItemChatRow({
   return (
     <div className="project-open-item-chat">
       <Button
-        size="small"
+        size={size}
+        icon={icon}
         disabled={refusal != null}
         onClick={() => {
           if (refusal != null) return;
@@ -2616,11 +2627,7 @@ function CoordinatorRepairPress({
   const qc = useQueryClient();
   const project = useQuery({ ...projectDetailsQuery(projectId), enabled: false });
   const [changing, setChanging] = useState(false);
-  const replace = useMutation({
-    mutationKey: ['project', projectId, 'coordinator', 'replace'],
-    mutationFn: () => replaceProjectCoordinator(projectId),
-    onSuccess: () => qc.invalidateQueries({ queryKey: ['project', projectId] }),
-  });
+  const [replacing, setReplacing] = useState(false);
   switch (press.kind) {
     case 'FIX':
       return reading.workspaceId ? (
@@ -2636,11 +2643,34 @@ function CoordinatorRepairPress({
           <PressButton
             label={START_NEW_COORDINATOR}
             tier="primary"
-            pending={replace.isPending}
-            onClick={() => replace.mutate()}
+            onClick={() => {
+              // The New Session page, as this project's next coordinator; the dialog only where no workspace is known.
+              const workspaceId = status?.coordination.workspaceId ?? reading.workspaceId ?? null;
+              if (workspaceId) navigate(newCoordinatorPath(workspaceId, projectId));
+              else setReplacing(true);
+            }}
           />
-          {replace.isError ? (
-            <PressError headline="No new coordinator was started" error={replace.error as Error} />
+          {replacing ? (
+            // What the new one runs on is asked first: the last one may have stopped on its model.
+            <ReplaceCoordinatorDialog
+              projectId={projectId}
+              workspaceId={status?.coordination.workspaceId ?? reading.workspaceId ?? null}
+              sessionId={
+                status?.coordination.session && !status.coordination.session.deletedAt
+                  ? status.coordination.session.id
+                  : null
+              }
+              outgoingOpen={
+                !!status?.coordination.session
+                && !status.coordination.session.deletedAt
+                && status.coordination.session.lifecycleState !== SessionLifecycleState.COMPLETED
+              }
+              onClose={() => setReplacing(false)}
+              onReplaced={() => {
+                setReplacing(false);
+                qc.invalidateQueries({ queryKey: ['project', projectId] });
+              }}
+            />
           ) : null}
         </>
       );
@@ -2898,6 +2928,81 @@ export function WhoFixesItCard({
   );
 }
 
+/** The status line of a work-landed card when its title does not read as the server writes it. */
+export const LANDED_STATUS_FALLBACK = 'Landed without your confirmation';
+
+/** A `LANDED_WITHOUT_CONFIRMATION` title — `Reached <branch> without your confirmation: <work>` —
+ *  as the card's two lines: the status, and the work it is about. */
+export function landedTitleParts(title: string): { status: string; subject: string } {
+  const match = /^(Reached .+? without your confirmation): (.+)$/su.exec(title);
+  return match
+    ? { status: match[1]!, subject: match[2]! }
+    : { status: LANDED_STATUS_FALLBACK, subject: title };
+}
+
+/**
+ * Work that reached the branch without the owner's confirmation (§10.7), while it waits on them:
+ * a neutral card rather than the exception chrome, because nothing failed. What landed comes
+ * first — the status, the work's name, the commit and a way into its session — and after one
+ * hairline the decision: Accept beside Chat about this, which is how a revert is asked for.
+ */
+function LandedItemCard({
+  projectId,
+  row,
+  now,
+  onChat,
+}: {
+  projectId: string;
+  row: ProjectOpenItemRow;
+  now: number;
+  onChat?: (subject: CoordinatorChatSubject) => void;
+}): JSX.Element {
+  const { status, subject } = landedTitleParts(row.title);
+  const actions = cardActions(row);
+  const sessionHref = actions.includes('OPEN_TASK_SESSION') ? actionHref(row, 'OPEN_TASK_SESSION') : null;
+  const requiredAction = row.requiredAction?.trim() || row.detailLine?.trim() || REQUIRED_ACTION_FALLBACK;
+  return (
+    <div
+      className="landed-card"
+      id={`open-item-${row.itemId}`}
+      data-kind={row.kind}
+      data-open-item={row.itemId}
+    >
+      <div className="landed-card-head">
+        <span className="landed-card-status">
+          <MergeOutlined aria-hidden="true" />
+          {status}
+        </span>
+        <Tooltip content={FROM_ORBIT_TITLE} align="end" delay={TEXT_TOOLTIP_DELAY_MS}>
+          <span className="landed-card-provenance">{FROM_ORBIT}</span>
+        </Tooltip>
+      </div>
+      <h3 className="landed-card-title">{subject}</h3>
+      {row.detailLine || sessionHref ? (
+        <div className="landed-card-facts">
+          {row.detailLine ? <p className="project-open-item-detail">{row.detailLine}</p> : null}
+          {sessionHref ? (
+            <Link className="landed-card-session" to={sessionHref}>
+              {ACTION_LABEL.OPEN_TASK_SESSION}
+              <ArrowRightOutlined aria-hidden="true" />
+            </Link>
+          ) : null}
+        </div>
+      ) : null}
+      <p className="landed-card-decision project-open-item-required-action">{requiredAction}</p>
+      <div className="landed-card-foot">
+        <div className="landed-card-actions">
+          {actions.includes('ACCEPT')
+            ? <AcceptPress row={row} projectId={projectId} tier="primary" size="middle" />
+            : null}
+          <ItemChatRow row={row} onChat={onChat} size="middle" icon={<MessageOutlined />} />
+        </div>
+        <span className="project-open-item-foot">{ownerLine(row, now)}</span>
+      </div>
+    </div>
+  );
+}
+
 /** Which card an item is drawn as. The pause is its own because it writes; an item that became the
  *  owner's is its own because its heading is the story of how; everything else is the plain one.
  *  Exported for the conversation's host, which draws one per row it inserts (`exceptionCardRows`). */
@@ -2930,6 +3035,9 @@ export function ItemAsCard({
   // the same: `ProjectPromotionCard` draws it from the candidate itself, which is where what would
   // land and what the checks came to actually live.
   if (hasCardOfItsOwn(row)) return null;
+  if (row.kind === 'LANDED_WITHOUT_CONFIRMATION' && row.assignee === 'OWNER' && liveRepairs(row).length === 0) {
+    return <LandedItemCard projectId={projectId} row={row} now={now} onChat={onChat} />;
+  }
   return escalationHeading(row, now) != null ? (
     <EscalatedItemCard
       projectId={projectId}
@@ -3323,6 +3431,7 @@ export function ProjectOpenItems({
   onReviewDone,
   reviewingDone,
   onRecordDone,
+  sayWhenEmpty = false,
 }: {
   projectId: string | null | undefined;
   now?: number;
@@ -3337,6 +3446,9 @@ export function ProjectOpenItems({
   onReviewDone?: () => void;
   reviewingDone?: boolean;
   onRecordDone?: () => void;
+  /** The project page's “Nothing needs you”: said only after a read that succeeded and found nothing,
+   *  and replaced by a retry when the read failed — never claimed while the page cannot know. */
+  sayWhenEmpty?: boolean;
 }): JSX.Element | null {
   const items = useQuery({
     ...projectOpenItemsQuery(projectId ?? ''),
@@ -3376,10 +3488,24 @@ export function ProjectOpenItems({
   const fixing = (items.data?.withWorkSession ?? []).filter(heldByItsSession);
   const ownStart = start?.kind === 'own' && onStartProject ? onStartProject : null;
   const ownDone = items.data !== undefined && !doneRequest && onRecordDone ? onRecordDone : null;
-  if (
-    !projectId
-    || (paused.length + needsYou.length + signIns.length + (accountWait ? 1 : 0) + fixing.length === 0 && !ownStart && !ownDone)
-  ) return null;
+  const empty = paused.length + needsYou.length + signIns.length + (accountWait ? 1 : 0) + fixing.length === 0 && !ownStart && !ownDone;
+  if (!projectId) return null;
+  if (sayWhenEmpty && items.isError) {
+    return (
+      <section className="project-open-items-calm is-error" aria-label={OPEN_ITEMS_HEADING} role="status">
+        <span>Couldn't check what needs you.</span>
+        <Button size="small" variant="link" onClick={() => items.refetch()}>Retry</Button>
+      </section>
+    );
+  }
+  if (empty) {
+    return sayWhenEmpty && items.isSuccess ? (
+      <section className="project-open-items-calm" aria-label={OPEN_ITEMS_HEADING} role="status">
+        <CheckOutlined aria-hidden="true" />
+        <span>Nothing needs you.</span>
+      </section>
+    ) : null;
+  }
 
   return (
     <section className="project-open-items" aria-label={OPEN_ITEMS_HEADING}>

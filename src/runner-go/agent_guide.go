@@ -26,7 +26,7 @@ import (
 
 // agentGuideVersion is the version of the guide's content and shape. A topic added, removed or rewritten
 // is a new version.
-const agentGuideVersion = "1.2.2"
+const agentGuideVersion = "1.3.0"
 
 // guideObject is one of the contract's five objects (§1.1) and the question it answers.
 type guideObject struct {
@@ -68,6 +68,7 @@ var guideRoutes = []guideRoute{
 	{"R1.12", "This class of work needs its own dispatch policy", "task_list", "task-list", []string{"tasklist_create", "tasklist_update"}},
 	{"R1.13", "Which agent should run this, or change an agent's defaults", "agent", "agent", []string{"agent_list", "agent_create", "agent_update"}},
 	{"R1.14", "Answer, explain, or edit code", "none", "", nil},
+	{"R1.15", "Change a runner's capacity (its Max Concurrent)", "owner_request", "owner-request", []string{"runner_list", "request_owner_action"}},
 }
 
 // guideRules are the contract's routing rules R2–R5, as contracts/orbit-agent.contract.json states them.
@@ -207,6 +208,7 @@ var guideTopics = []guideTopic{
 		},
 		Rules: []string{
 			"The landing policy replaces the retired v1 landing check: there is no landingCheckCommand to set. Say what must be verified in policyText, and put a check that must always pass in hardGuardrails.",
+			"A long check declares its own limit: give the SHELL hard guardrail (or planned step) timeoutSeconds, up to the 3-hour default, rather than a timeout flag inside its command. A step stopped at its limit is reported as STEP_WALL_TIMEOUT, an infrastructure item for the coordinator, not a failed check.",
 			"Only the account owner edits the policy or approves, declines or cancels a candidate, in the Orbit app; no tool or command does it for them.",
 			"Under authority ASK_OWNER a candidate that passes waits in AWAITING_OWNER; under AUTOMATIC it lands. Wait for it with task_await or watch_create rather than polling project_landing_get.",
 		},
@@ -369,7 +371,7 @@ var guideTopics = []guideTopic{
 	{
 		ID:     "sandbox",
 		Asks:   []string{"Run the database tests as root on a clean Linux machine.", "Check this on a machine with Postgres."},
-		Intent: "Run a check that needs root, another OS or a service such as Postgres in an Orbit Cloud sandbox, and cite the job.",
+		Intent: "Run a check on cloud computing resources in an isolated Orbit Cloud sandbox, apart from this machine: untrusted code, root, another OS, a service such as Postgres, or a heavy check such as a full test suite. Cite the job.",
 		Steps: []guideStep{
 			{Op: "sandbox_list", Optional: true, Why: "A sandbox you already made may be running, or stopped and wakeable: read before creating another."},
 			{Op: "sandbox_create", Why: "A new sandbox. purpose is required: one short sentence saying what you will do in it, which the owner sees as its title. It answers at once with state RESOLVING; this session is woken when it is RUNNING or FAILED. seed checkout copies this session's checkout into /work (C:\\work on Windows)."},
@@ -378,7 +380,7 @@ var guideTopics = []guideTopic{
 			{Op: "bg_run", Why: "Run the check in it with the sandbox argument; the job is recorded like any other and is what evidence cites as a TOOL_CALL."},
 			{Op: "sandbox_extend", Optional: true, Why: "A long run needs more time than its TTL (default 120 minutes), up to 8 hours per run."},
 			{Op: "sandbox_unmount", Optional: true, Why: "End the mount while the sandbox keeps running."},
-			{Op: "sandbox_stop", Why: "Stop it when you are done. Linux files are kept until the purge date. Android apps and data are discarded."},
+			{Op: "sandbox_stop", Why: "Stop it when you are done. Linux files are kept until the purge date. Stopping one that has not run yet cancels it: nothing is kept and it cannot be woken. Android apps and data are discarded."},
 			{Op: "sandbox_delete", Optional: true, Why: "Delete it and its storage when nothing in it is worth keeping."},
 		},
 		Rules: append([]string{
@@ -386,7 +388,7 @@ var guideTopics = []guideTopic{
 			"seed checkout copies whatever the checkout holds, a .env included, into the sandbox, and it stays there for up to 30 days after the sandbox stops. Seed only a checkout you would put there.",
 			"A wake does not reseed: /work is as the sandbox left it, so copy newer changes in with `orbit sandbox cp`, and start its services again (Postgres included).",
 			sandboxMemoryAdvice,
-			"Run services as root or on high ports: file capabilities are not kept. On your own machine, its Docker is usually faster when it has one.",
+			"Run services as root or on high ports: file capabilities are not kept.",
 			"sandbox_create and sandbox_wake are refused in Plan and Don't Ask modes. Where the tools are absent, this server has no sandboxes.",
 			"The account's owner can turn sandboxes off in Settings. Then sandbox_create and sandbox_wake are refused SANDBOXES_TURNED_OFF, and a sandbox that was running stopped with the reason TURNED_OFF_IN_SETTINGS, its files kept as after any stop. Only the owner turns them on again, at orbit-settings:sandboxesEnabled: say so and do not retry. settings_propose can ask to turn them off, never on.",
 			sandboxQueueAdvice + " A receipt that says QUEUED gives its position; it waits until room frees unless it is stopped, and nothing is stopped to make room. One too large for Orbit Cloud even with nothing else running says SANDBOX_NO_CAPACITY: a create ends FAILED with nothing kept, and a wake leaves it STOPPED with its files. Ask for less cpu.",
@@ -397,8 +399,8 @@ var guideTopics = []guideTopic{
 	},
 	{
 		ID:     "owner-request",
-		Asks:   []string{"I need the R2 access key ID and its secret from the owner.", "Ask the owner for the API token."},
-		Intent: "Ask the account owner for something only they can provide or do, such as a credential, and get the outcome back as a turn.",
+		Asks:   []string{"I need the R2 access key ID and its secret from the owner.", "Ask the owner for the API token.", "Let this runner run 6 sessions at once."},
+		Intent: "Ask the account owner for something only they can provide or do, such as a credential or a change to a runner's capacity, and get the outcome back as a turn.",
 		Steps: []guideStep{
 			{Op: "request_owner_action", Why: "File the request. kind SECRET for any credential: it says what is needed and where it goes, never the value, which the owner enters on the card.",
 				Example: map[string]interface{}{"kind": "SECRET", "title": "Cloudflare R2 keys for the backup bucket", "why": "The nightly backup uploads to R2.",
@@ -406,6 +408,10 @@ var guideTopics = []guideTopic{
 						map[string]interface{}{"name": "Access key ID", "envVar": "R2_ACCESS_KEY_ID"},
 						map[string]interface{}{"name": "Secret access key", "envVar": "R2_SECRET_ACCESS_KEY"},
 					}}},
+			{Op: "runner_list", Optional: true, Why: "To change a runner's capacity, read its id and current maxConcurrent first."},
+			{Op: "request_owner_action", Optional: true, Why: "kind CHANGE proposes a runner's Max Concurrent: the owner applies it with one press. No tool writes a runner's settings, and settings_propose does not cover them.",
+				Example: map[string]interface{}{"kind": "CHANGE", "title": "Let wikova run 6 sessions at once", "why": "Its queue has waited 40 minutes at 2.",
+					"change": map[string]interface{}{"runnerId": "<runnerId>", "maxConcurrent": 6}}},
 			{Op: "withdraw_owner_request", Optional: true, Why: "Withdraw it once you no longer need it, or release a delivered key."},
 		},
 		Rules: []string{
@@ -413,8 +419,9 @@ var guideTopics = []guideTopic{
 			"Each key in secretSpecs has its own name and its own envVar or filePath. They go to this session's runner, are delivered together or not at all, and are removed together when the task or session ends or after 7 days.",
 			"An env-var key is never in your own environment. Once the outcome arrives, run the command that needs the keys as `orbit secret exec NAME1 NAME2 -- <command>` (or that line with bg_run).",
 			"Never ask for a secret in chat, in notify or in a task comment.",
+			"A runner's Max Concurrent is never yours to write, and it is never impossible: file kind CHANGE. A managed (Orbit Cloud) runner allows at most its memory's ceiling, one session per GiB; a number above it is refused OWNER_REQUEST_CHANGE_ABOVE_CEILING with the ceiling, and nothing is filed. When the outcome arrives, read applied, not requested: the owner may choose another number, and a managed runner stores at most its ceiling.",
 		},
-		Done:    "The outcome arrives as a turn in this conversation: DONE names each key and how to use it, DECLINED carries the owner's reason.",
+		Done:    "The outcome arrives as a turn in this conversation: DONE names each key and how to use it, or the applied value of a CHANGE; DECLINED carries the owner's reason.",
 		Related: []string{"finish-task"},
 	},
 	{

@@ -94,6 +94,7 @@ var engineFailureRules = map[string][]failureRule{
 	providerAntigravity: antigravityFailureRules,
 	providerCursor:      cursorFailureRules,
 	providerGrok:        grokFailureRules,
+	providerPi:          piFailureRules,
 	// Nothing recorded yet for these: every failure stays unclassified.
 	providerOpenCode: {},
 	providerDsh:      {},

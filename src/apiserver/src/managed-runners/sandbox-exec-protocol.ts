@@ -123,7 +123,7 @@ export function execKindRefusal(op: ExecRequest['op'], kind: SandboxKind): { cod
 }
 
 /** The most a copy moves, either way (§8). */
-export const SANDBOX_COPY_MAX_BYTES = 2 * 1024 ** 3;
+export const SANDBOX_COPY_MAX_BYTES = 4 * 1024 ** 3;
 
 export const KIND_STDIN = 0;
 export const KIND_STDOUT = 1;
@@ -419,6 +419,16 @@ export function message(kind: number, payload: Buffer | string): Buffer {
 
 export function controlMessage(value: Record<string, unknown>): Buffer {
   return message(KIND_CONTROL, JSON.stringify(value));
+}
+
+/**
+ * Why a sandbox stopped under a command, for the end its client is told: ` (LOST: <failure>)`, ` (IDLE)` with no
+ * failure recorded, or nothing when the stop reason is not known.
+ */
+export function stoppedWhy(stopReason: string | null, failure: string | null): string {
+  if (!stopReason) return '';
+  const said = failure?.trim().replace(/[.]$/, '');
+  return ` (${stopReason}${said ? `: ${said}` : ''})`;
 }
 
 /** What a client is told of a command's end, from the supervisor's `exit` (src/sandbox-init/ctl.go, exitCode). */

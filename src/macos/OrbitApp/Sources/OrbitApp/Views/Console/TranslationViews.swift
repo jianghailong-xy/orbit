@@ -44,6 +44,24 @@ extension EnvironmentValues {
     }
 }
 
+extension View {
+    /// Settings › Translation for everything drawn off `console`: an answered question keeps the language its card was
+    /// in, and a translated message's foot can do what frames 4–6 say. Every view that hosts a console's transcript
+    /// gives it — the session page and the panels (a schedule's run, a wiki or Drive chat) alike.
+    func sessionTranslation(_ console: ConsoleModel, user: User?) -> some View {
+        environment(\.questionTranslations, console.questionTranslations)
+            .environment(\.translationActions, TranslationActions(
+                on: SessionTranslation.isOn(user),
+                bilingual: SessionTranslation.bilingual(user?.preferences),
+                agentLanguage: SessionTranslation.agentLanguage(user?.preferences),
+                retryTurn: { id in Task { await console.retryTurnTranslation(id) } },
+                sendAsWritten: { id in Task { await console.sendTurnAsWritten(id) } },
+                cancelTurn: { bubble in Task { await console.cancelUntranslated(bubble) } },
+                retryReply: { seq in Task { await console.retryReplyTranslation(seq) } },
+                consoleID: ObjectIdentifier(console)))
+    }
+}
+
 /// One line of foot parts: words, a grey chip, or link-styled presses, separated by "·".
 struct TranslationFootView: View {
     let parts: [SessionTranslation.FootPart]
@@ -137,11 +155,13 @@ struct InterleavedReplyView: View {
 
     /// Cards are drawn only where the app's card store is; elsewhere a reference stays its link.
     @Environment(AppModel.self) private var app: AppModel?
+    /// The tasks this conversation's create rows already draw: a lone link to one stays a link.
+    @Environment(\.createdLinkKeys) private var createdLinkKeys
 
     var body: some View {
         let runs = OrbitLinkPlacement.taskRuns(pairs) { pair -> OrbitLinkRef? in
             guard app?.linkCards != nil, pair.kind == .item || pair.kind == .paragraph else { return nil }
-            return OrbitLinkPlacement.loneTaskReference(pair.text)
+            return OrbitLinkPlacement.loneTaskReference(pair.text, shown: createdLinkKeys)
         }
         #if os(macOS)
         let groups = interleavedGroups(runs)
@@ -261,10 +281,10 @@ struct InterleavedReplyView: View {
         guard pair.kind == .heading || pair.kind == .paragraph || pair.kind == .item || pair.kind == .quote else {
             return nil
         }
-        if pair.kind == .item, app?.linkCards != nil, OrbitLinkPlacement.loneTaskReference(pair.text) != nil {
+        if pair.kind == .item, app?.linkCards != nil, OrbitLinkPlacement.loneTaskReference(pair.text, shown: createdLinkKeys) != nil {
             return nil
         }
-        let blocks = orbitRenderBlocks(pair.text, cards: app?.linkCards)
+        let blocks = orbitRenderBlocks(pair.text, cards: app?.linkCards, shown: createdLinkKeys)
         guard !blocks.isEmpty else { return nil }
 
         let pairGap: CGFloat
@@ -367,15 +387,15 @@ struct InterleavedReplyView: View {
     private static let headingBottomTighten: CGFloat = 0
     #else
     private static let indentStep: CGFloat = 16
-    private static let pairSpacing: CGFloat = 8
-    private static let withinPairSpacing: CGFloat = 2
-    private static let headingExtraTop: CGFloat = 4
-    private static let headingBottomTighten: CGFloat = 0
+    private static let pairSpacing: CGFloat = 14
+    private static let withinPairSpacing: CGFloat = 5
+    private static let headingExtraTop: CGFloat = 6
+    private static let headingBottomTighten: CGFloat = -6
     #endif
 
     @ViewBuilder private func pairView(_ pair: BilingualPairs.Pair, last: Bool) -> some View {
         switch pair.kind {
-        case .item where app?.linkCards != nil && OrbitLinkPlacement.loneTaskReference(pair.text) != nil:
+        case .item where app?.linkCards != nil && OrbitLinkPlacement.loneTaskReference(pair.text, shown: createdLinkKeys) != nil:
             // An item that is only a task card: the card, with no bullet floating beside it.
             words(pair, last: last)
         case .item:
@@ -385,7 +405,7 @@ struct InterleavedReplyView: View {
                 #if os(macOS)
                 Text(pair.number.map { "\($0)." } ?? "•").monospacedDigit()
                 #else
-                Text(pair.number.map { "\($0)." } ?? "•").monospacedDigit().foregroundStyle(.secondary)
+                Text(pair.number.map { "\($0)." } ?? "•").monospacedDigit().foregroundStyle(Color.transcriptInk.opacity(0.72))
                 #endif
                 words(pair, last: last)
             }
@@ -415,7 +435,8 @@ struct InterleavedReplyView: View {
                 #else
                 (Text(BilingualEnglishView.inline(original)) + (last ? tail?.text ?? Text("") : Text("")))
                     .font(.orbitLabel)
-                    .foregroundStyle(.secondary)
+                    .lineSpacing(ProseLayout.bilingualLineSpacing)
+                    .foregroundStyle(Color.bilingualOriginalInk)
                     .fixedSize(horizontal: false, vertical: true)
                     .frame(maxWidth: .infinity, alignment: .leading)
                     .textSelection(.enabled)
@@ -479,7 +500,8 @@ struct BilingualEnglishView: View {
             #else
             (Text(Self.inline(english)) + (collapsed ? Text("") : tail?.text ?? Text("")))
                 .font(.orbitLabel)
-                .foregroundStyle(.secondary)
+                .lineSpacing(ProseLayout.bilingualLineSpacing)
+                .foregroundStyle(Color.bilingualOriginalInk)
                 .lineLimit(collapsed ? 2 : nil)
                 .fixedSize(horizontal: false, vertical: true)
                 .mask {
@@ -524,6 +546,26 @@ extension BilingualEnglishView {
             }
             .map(\.range)
         for range in deadRanges { attributed[range].link = nil }
+        #if os(iOS)
+        let strongRuns: [(range: Range<AttributedString.Index>, italic: Bool)] = attributed.runs.compactMap { run in
+            guard let intent = run.inlinePresentationIntent,
+                  intent.contains(.stronglyEmphasized),
+                  !intent.contains(.code) else { return nil }
+            return (run.range, intent.contains(.emphasized))
+        }
+        for item in strongRuns {
+            attributed[item.range].inlinePresentationIntent?.remove(.stronglyEmphasized)
+            attributed[item.range].swiftUI.font = item.italic ? Font.orbitBilingualStrong.italic() : .orbitBilingualStrong
+        }
+        let codeRanges = attributed.runs
+            .filter { $0.inlinePresentationIntent?.contains(.code) == true }
+            .map(\.range)
+        for range in codeRanges {
+            attributed[range].inlinePresentationIntent?.remove(.stronglyEmphasized)
+            attributed[range].swiftUI.font = .orbitBilingualInlineCode
+            attributed[range].backgroundColor = Color.secondary.opacity(0.07)
+        }
+        #endif
         return attributed
     }
 }

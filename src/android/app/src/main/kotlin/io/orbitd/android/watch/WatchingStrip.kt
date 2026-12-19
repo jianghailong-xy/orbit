@@ -24,7 +24,9 @@ import androidx.compose.ui.text.withStyle
 import androidx.compose.ui.unit.dp
 import io.orbitd.android.OrbitApplication
 import io.orbitd.android.core.auth.SessionHandle
+import io.orbitd.android.navigation.Destination
 import io.orbitd.android.navigation.OrbitRoute
+import io.orbitd.android.navigation.Origin
 import java.time.Instant
 
 /** What this session is waiting on, above the composer: the live watches that will resume it (iOS
@@ -128,7 +130,9 @@ private fun WatchBlock(watch: Watch, now: Instant, sessionTitle: (String?) -> St
 /** One target: where it stands in a column of its own, and its name. A tap opens its page. */
 @Composable
 private fun StripTargetRow(watch: Watch, target: WatchTarget, sessionTitle: (String?) -> String?, open: (OrbitRoute) -> Unit) {
-    val route = watchTargetRoute(target)
+    // A landing has no page of its own any more: it is followed in its project's coordinator.
+    val route = target.targetLanding?.coordinatorSessionId?.takeIf { target.state != WatchTargetState.GONE }
+        ?.let { OrbitRoute(Destination.SESSION, it, origin = Origin.LINK) } ?: watchTargetRoute(target)
     Row(Modifier.fillMaxWidth()
         .clickable(enabled = route != null, role = Role.Button, onClickLabel = "Opens it") { route?.let(open) }
         .alpha(if (route == null) 0.5f else 1f)
@@ -146,3 +150,13 @@ private fun StripTargetRow(watch: Watch, target: WatchTarget, sessionTitle: (Str
 private fun stripName(target: WatchTarget, sessionTitle: (String?) -> String?): String =
     WatchProjection.targetTitle(target.targetKind, target.targetResourceId,
         target.targetTitle ?: if (target.targetKind == WatchTargetKind.SESSION) sessionTitle(target.targetResourceId) else null)
+
+/** Where a target opens: its session or its task — nothing once it was deleted, or for a kind this build can't name. */
+internal fun watchTargetRoute(target: WatchTarget): OrbitRoute? {
+    if (target.state == WatchTargetState.GONE || target.targetResourceId.isEmpty()) return null
+    return when (target.targetKind) {
+        WatchTargetKind.SESSION -> OrbitRoute(Destination.SESSION, target.targetResourceId, origin = Origin.LINK)
+        WatchTargetKind.TASK -> OrbitRoute(Destination.TASK, target.targetResourceId, origin = Origin.LINK)
+        WatchTargetKind.UNKNOWN -> null
+    }
+}

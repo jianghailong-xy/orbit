@@ -21,7 +21,11 @@ import {
   historyLine,
   machineLabel,
   monthLabel,
+  orderSandboxes,
+  queuedCountLine,
   queuedLine,
+  historyResources,
+  runWhen,
   runningNowLine,
   sandboxResourceStrip,
   sandboxSizeLine,
@@ -99,6 +103,8 @@ describe('a sandbox of the account, in words', () => {
     expect(stoppedByTurningOff(captured.sandboxesStopping)).toEqual([]);
     expect(stoppedByTurningOff(captured.sandboxesOff)).toEqual([]);
     expect(stoppedByTurningOff([{ state: 'WAKING' }, { state: 'RESOLVING' }, { state: 'SEEDING' }] as AccountSandboxView[])).toHaveLength(3);
+    expect(stoppedByTurningOff([{ state: 'CANCELLED' }] as AccountSandboxView[])).toEqual([]);
+    expect(queuedCountLine([{ state: 'QUEUED' }, { state: 'CANCELLED' }])).toBe('1 queued');
   });
 });
 
@@ -154,20 +160,30 @@ describe('the bill\'s words', () => {
 });
 
 describe('All sandboxes\' order and failures', () => {
-  it('puts running ones first, then stopped, then failed, deleted last, keeping the list\'s order within each', () => {
+  it('puts running ones first, then stopped and cancelled, then failed, deleted last, keeping the list\'s order within each', () => {
     const ordered = captured.sandboxes
       .map((row, index) => ({ row, index }))
       .sort((a, b) => groupRank(a.row) - groupRank(b.row) || a.index - b.index)
       .map(({ row }) => row.state);
-    expect(ordered).toEqual(['RUNNING', 'RUNNING', 'STOPPED', 'FAILED', 'PURGED']);
+    expect(ordered).toEqual(['RUNNING', 'RUNNING', 'CANCELLED', 'STOPPED', 'FAILED', 'PURGED']);
+    expect(groupRank({ state: 'CANCELLED' })).toBe(groupRank({ state: 'STOPPED' }));
+    expect(groupRank({ state: 'CANCELLED' })).toBeLessThan(groupRank({ state: 'FAILED' }));
     expect(groupRank({ state: 'STOPPING' })).toBe(groupRank({ state: 'RUNNING' }));
     expect(groupRank({ state: 'WAKING' })).toBe(groupRank({ state: 'RUNNING' }));
+    const panelOrder = orderSandboxes(captured.sandboxes).map((row) => row.state);
+    expect(panelOrder.slice(0, 2)).toEqual(['RUNNING', 'RUNNING']);
+    expect(panelOrder[5]).toBe('PURGED');
   });
 
-  it('says a failure in the server\'s words, without the state or code it starts with', () => {
+  it('shows cancelled sandboxes with their stop reason, and failures in the server\'s words', () => {
+    const cancelled = captured.sandboxes.find((row) => row.state === 'CANCELLED')!;
+    expect(stateLine(cancelled)).toBe('Cancelled: stopped by an agent');
+    expect(stateLine({ ...cancelled, stopReason: 'SESSION_ENDED' })).toBe('Cancelled: its session ended');
+    expect(timeLine(cancelled, Date.now())).toBeNull();
+
     const failed = captured.sandboxes.find((row) => row.state === 'FAILED')!;
-    expect(failed.failure).toMatch(/^RESOLVING: /);
-    expect(failureLine(failed)).toBe('Failed: stopped (AGENT) before it first ran');
+    expect(failed.failure).toMatch(/^UNPACKING: /);
+    expect(failureLine(failed)).toBe("Failed: the unpack Pod ended (exit 1, Error). The sandbox's disk is 10 GiB");
     expect(failureLine({ ...failed, failure: 'SANDBOX_NO_CAPACITY: Orbit Cloud has no room for this sandbox right now.' })).toBe(
       'Failed: Orbit Cloud has no room for this sandbox right now',
     );
@@ -234,6 +250,70 @@ describe('requested resources and persisted disk strip', () => {
       memory: '4 GB',
       disk: { detail: '10 GB', percent: null, warn: false },
     });
+  });
+});
+
+describe('a running sandbox: when its run started and how long it has left', () => {
+  const runStartedAt = '2026-12-05T12:40:00.000Z';
+  const hhmm = new Date(runStartedAt).toLocaleTimeString('en-GB', { hour: '2-digit', minute: '2-digit' });
+  const row = { state: 'RUNNING', runStartedAt, stopsAt: '2026-12-05T14:40:00.000Z' } as unknown as SandboxView;
+
+  it('says its start before its time left', () => {
+    expect(timeLine(row, Date.parse('2026-12-05T13:22:30.000Z'))).toBe(`started ${hhmm} · 1h 18m left`);
+    expect(timeLine(row, Date.parse('2026-12-05T14:40:00.000Z'))).toBe(`started ${hhmm} · stops now`);
+  });
+
+  it('says only its time left from an apiserver that does not send its start', () => {
+    const old = { ...row, runStartedAt: undefined } as unknown as SandboxView;
+    expect(timeLine(old, Date.parse('2026-12-05T14:30:00.000Z'))).toBe('10m left');
+    expect(timeLine(old, Date.parse('2026-12-05T14:40:00.000Z'))).toBe('Stops now');
+  });
+});
+
+describe('a History row\'s strip: when it ran, and what it holds', () => {
+  const at = (day: number, h: number, m: number) => new Date(2026, 11, day, h, m).toISOString();
+  const now = Date.parse(at(17, 15, 0));
+  const of = (state: string, more: Partial<SandboxView>) =>
+    ({ state, createdAt: at(17, 11, 30), requestedAt: at(17, 14, 3), runStartedAt: null, stoppedAt: null,
+      cpuMillis: 4000, memoryMiB: 16384, diskGiB: 40, diskUsedBytes: null, ...more }) as unknown as SandboxView;
+
+  it('says when it started, or since when one starting was asked for', () => {
+    expect(runWhen(of('RUNNING', { runStartedAt: at(17, 12, 40) }), now)).toEqual({ label: 'Started', value: '12:40' });
+    expect(runWhen(of('STARTING', {}), now)).toEqual({ label: 'Since', value: '14:03' });
+    expect(runWhen(of('WAKING', { runStartedAt: at(16, 9, 0) }), now)).toEqual({ label: 'Since', value: '14:03' });
+  });
+
+  it('says its last run, start to stop, with the day when it was not today', () => {
+    expect(runWhen(of('STOPPED', { runStartedAt: at(17, 9, 12), stoppedAt: at(17, 9, 59) }), now)).toEqual({ label: 'Ran', value: '09:12–09:59' });
+    expect(runWhen(of('STOPPED', { runStartedAt: at(16, 13, 5), stoppedAt: at(16, 21, 5) }), now)?.value).toBe('Dec 16, 13:05–21:05');
+    expect(runWhen(of('STOPPED', { runStartedAt: at(16, 22, 40), stoppedAt: at(17, 1, 10) }), now)?.value).toBe('Dec 16, 22:40 – Dec 17, 01:10');
+    expect(runWhen(of('PURGED', { runStartedAt: new Date(2025, 9, 15, 10, 2).toISOString(), stoppedAt: new Date(2025, 9, 15, 10, 44).toISOString() }), now))
+      .toEqual({ label: 'Last ran', value: 'Oct 15, 2025, 10:02–10:44' });
+  });
+
+  it('says when one that never ran was made', () => {
+    expect(runWhen(of('FAILED', {}), now)).toEqual({ label: 'Made', value: '11:30' });
+    expect(runWhen(of('CANCELLED', {}), now)).toEqual({ label: 'Made', value: '11:30' });
+  });
+
+  it('says nothing while it waits or stops, nor from an apiserver that does not send the times', () => {
+    expect(runWhen(of('QUEUED', {}), now)).toBeNull();
+    expect(runWhen(of('STOPPING', { runStartedAt: at(17, 12, 40) }), now)).toBeNull();
+    expect(runWhen({ state: 'FAILED', createdAt: at(17, 11, 30) } as unknown as SandboxView, now)).toBeNull();
+    expect(runWhen({ state: 'RUNNING', createdAt: at(17, 11, 30) } as unknown as SandboxView, now)).toBeNull();
+  });
+
+  it('holds its cores, memory and disk: used of size once measured, its size once deleted, none for Windows', () => {
+    const measured = historyResources(of('STOPPED', { diskUsedBytes: String(6 * 1024 ** 3) }));
+    expect([measured.cpu, measured.memory, measured.disk?.detail, measured.disk?.percent]).toEqual(['4 cores', '16 GB', '6 / 40 GB', 15]);
+    expect(historyResources(of('PURGED', { diskUsedBytes: String(1024 ** 3) })).disk).toEqual({ detail: '40 GB', percent: null, warn: false });
+    expect(historyResources(of('STOPPED', { kind: 'WINDOWS' })).disk).toBeNull();
+  });
+
+  it('leaves the start off the first line, which keeps the time left', () => {
+    const running = of('RUNNING', { runStartedAt: at(17, 12, 40), stopsAt: at(17, 16, 17) });
+    expect(timeLine(running, now, false)).toBe('1h 17m left');
+    expect(timeLine(running, now)).toBe(`started 12:40 · 1h 17m left`);
   });
 });
 

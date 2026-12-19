@@ -25,6 +25,13 @@ test('the transcript names the sync target and only exposes a returned commit ve
   assert.equal(subagentRunView({ ...row, syncReceivedSha: row.syncResultSha, decision: { readonly: true } }).syncResultSha, undefined);
 });
 
+test('a run names its machine only when the server says its workspace has several', () => {
+  const row = { ...base, decision: {}, workspace: { name: 'orbit-ws01' } };
+  assert.equal(subagentRunView(row).machineName, undefined);
+  assert.equal(subagentRunView({ ...row, machineName: 'mac-studio' }).machineName, 'mac-studio');
+  assert.equal(subagentRunView({ ...row, machineName: 'mac-studio' }).workspaceName, 'orbit-ws01');
+});
+
 test('a shadow decision names the model the SubAgent runs on, labelled by the runner catalogue', () => {
   const view = subagentRunView(
     {

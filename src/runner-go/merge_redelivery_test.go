@@ -1,7 +1,6 @@
 package main
 
 import (
-	"os"
 	"strings"
 	"testing"
 )
@@ -45,7 +44,7 @@ func TestAnAnsweredMergeOperationIsNotRunAgain(t *testing.T) {
 // runLoop is tested by its source in this tree: the merge loop asks before taking a command on, and
 // records the operation once the control plane took its result.
 func TestTheRunLoopSkipsAnsweredMergeOperations(t *testing.T) {
-	src, err := os.ReadFile("runloop.go")
+	src, err := readGoSource("runloop.go")
 	if err != nil {
 		t.Fatal(err)
 	}

@@ -402,6 +402,7 @@ beforeEach(() => {
       if (path.includes('/created-tasks')) return reply({ total: 0, running: 0, failed: 0, done: 0, items: [], projects: [] });
       return reply([]);
     }
+    if (path.includes('/owner-confirmation')) return reply({ task: null, waiting: null, decisions: [], criteria: [] });
     if (path.startsWith('/tasks/evidence-decisions/pending')) return reply({ decidingSessionId: null, count: 0, pending: [], waitingOnYou: [] });
     if (path.endsWith('/acceptance/criteria-decisions/pending')) return reply({
       projectId: PROJECT_ID, readAt: new Date().toISOString(), count: 0,
@@ -761,15 +762,14 @@ describe('the project sessions column beside the conversation', { timeout: 60_00
     expect(projectRow().classList.contains('active')).toBe(true);
   });
 
-  it('folds with its ✕, which keeps ?project= on the address so the title bar’s button brings it back', async () => {
+  it('has no ✕ while docked; the title bar’s button folds it and keeps ?project= on the address', async () => {
     await mount();
     await click(projectRow(), 'the project row');
     await until(() => expect(column()).not.toBeNull());
-    const close = column()!.querySelector('.session-project-page-header .session-folder-back')!;
-    expect(close.getAttribute('aria-label')).toBe('Hide project sessions');
-    // The ✕ ends the bar, top-right, as every other panel's does (owner 2026-11-27).
-    expect(close.closest('.session-project-page-header')!.lastElementChild).toBe(close);
-    await click(close, 'the column ✕');
+    const head = column()!.querySelector('.session-project-page-header')!;
+    expect(head.querySelector('.session-folder-back')).toBeNull();
+    expect(head.lastElementChild?.classList.contains('session-project-page-open')).toBe(true);
+    await click(projectSessionsButton(), 'the Project sessions button');
     await until(() => expect(column()).toBeNull());
     expect(shown()).toBe(`/sessions/${COORDINATOR.id}?project=${PROJECT_ID}`);
     expect(projectSessionsButton()?.getAttribute('aria-pressed')).toBe('false');
@@ -819,6 +819,23 @@ describe('the project sessions column beside the conversation', { timeout: 60_00
     expect(columnTitles()).toEqual([COORDINATOR.title, TASK.title]);
     expect([...column()!.querySelectorAll('.session-row.active .session-title')].map((el) => el.textContent)).toEqual([TASK.title]);
     expect(column()!.innerHTML.replace(/ active/g, '')).toBe(columnBefore);
+  });
+
+  it('keeps the column, not the run’s task, when a task’s run is clicked in it on a wide window', async () => {
+    taskRoom = true;
+    rows = rows.map((r) => (r.id === TASK.id ? { ...r, taskId: pid(899) } : r));
+    await mount();
+    await click(projectRow(), 'the project row');
+    await until(() => expect(columnTitles()).toEqual([COORDINATOR.title, TASK.title]));
+    await click([...column()!.querySelectorAll('.session-row')].find((el) => el.querySelector('.session-title')?.textContent === TASK.title),
+      'the task run row in the column');
+    await until(() => expect(shown()).toBe(`/sessions/${TASK.id}?project=${PROJECT_ID}`));
+    await settle();
+    // The title bar's Task badge reads pressed while the run's task is open beside it.
+    const taskBadge = mounted().querySelector('.workspace-title-line button.coordinator-badge-link');
+    expect(taskBadge).not.toBeNull();
+    expect(taskBadge!.getAttribute('aria-pressed')).toBe('false');
+    expect(columnTitles()).toEqual([COORDINATOR.title, TASK.title]);
   });
 
   it('switches the column to another project and opens its coordinator when that project’s row is clicked', async () => {
@@ -884,6 +901,30 @@ describe('the project sessions column beside the conversation', { timeout: 60_00
     for (let i = 0; i < 5; i += 1) await settle();
     expect(shown()).toBe(`/sessions/${OTHER.id}`);
     expect(column()).toBeNull();
+  });
+
+  // The sidebar's project row marks the page as that row's (`drawer`): wider than a phone the session list
+  // goes, the column being the project's list (owner 2026-12-16, docs/mocks/project-row-opens-coordinator).
+  it('drops the session list for a page the sidebar’s project row opened, until the workspace is opened', async () => {
+    const sessionList = () => mounted().querySelector('aside.session-col:not(.session-project-column)');
+    await mount();
+    expect(sessionList()).not.toBeNull();
+    await act(async () => setConversationProjectPage({ project: PROJECT_ID, completed: false, drawer: true }));
+    await settle();
+    await until(() => expect(shown()).toBe(`/sessions/${COORDINATOR.id}?project=${PROJECT_ID}`));
+    await until(() => expect(columnTitles()).toEqual([COORDINATOR.title, TASK.title]));
+    expect(sessionList()).toBeNull();
+    expect(mounted().querySelector('[aria-label="Resize list column"]')).toBeNull();
+    // A member opened from the column keeps the page as the row's.
+    await click([...column()!.querySelectorAll('.session-row')].find((el) => el.querySelector('.session-title')?.textContent === TASK.title),
+      'the member row in the column');
+    await until(() => expect(shown()).toBe(`/sessions/${TASK.id}?project=${PROJECT_ID}`));
+    expect(sessionList()).toBeNull();
+    expect(conversationProjectPage()?.drawer).toBe(true);
+    // The workspace's own address brings its list back.
+    await act(async () => routerNavigate(`/workspaces/${WORKSPACE_ID}`));
+    await settle();
+    await until(() => expect(sessionList()).not.toBeNull());
   });
 
   it('stays on a conversation in no project when the page reloads with a project page kept for the tab', async () => {
@@ -1163,7 +1204,7 @@ describe('the title bar’s Project sessions button', { timeout: 60_000 }, () =>
     await mount();
     await click(projectRow(), 'the project row');
     await until(() => expect(column()).not.toBeNull());
-    await click(column()!.querySelector('.session-project-page-header .session-folder-back'), 'the column ✕');
+    await click(button(), 'the Project sessions button');
     await until(() => expect(column()).toBeNull());
     expect(stored.get('orbit.projectColumnFolded')).toBe('1');
     // A fresh page (a reload) keeps it folded, the address still naming the project.

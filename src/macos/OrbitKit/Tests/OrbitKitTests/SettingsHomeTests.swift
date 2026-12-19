@@ -34,6 +34,21 @@ final class SettingsHomeTests: XCTestCase {
         XCTAssertEqual(SettingsHome.rows(.providers), [.providers])
     }
 
+    /// The iPad's sheet (docs/mocks/ipad-settings-split): 1000 × 764 where the window has room, kept
+    /// clear of its edges where it hasn't, and no size of its own once two columns would not fit.
+    func testTheIPadSheetHoldsTwoColumnsWhereTheyFit() {
+        // An 11-inch iPad, landscape and upright; a 13-inch one, landscape.
+        XCTAssertEqual(SettingsHome.sheetSize(windowWidth: 1194, windowHeight: 834), CGSize(width: 1000, height: 762))
+        XCTAssertEqual(SettingsHome.sheetSize(windowWidth: 834, windowHeight: 1194), CGSize(width: 738, height: 764))
+        XCTAssertEqual(SettingsHome.sheetSize(windowWidth: 1376, windowHeight: 1032), CGSize(width: 1000, height: 764))
+        // Half of a landscape iPad, Slide Over: the system's sheet and one column.
+        XCTAssertNil(SettingsHome.sheetSize(windowWidth: 694, windowHeight: 834))
+        XCTAssertNil(SettingsHome.sheetSize(windowWidth: 375, windowHeight: 834))
+        XCTAssertGreaterThanOrEqual(738, SettingsHome.twoColumnsFrom, "an upright 11-inch iPad still gets two columns")
+        XCTAssertGreaterThanOrEqual(SettingsHome.twoColumnsFrom - SettingsHome.listColumnWidth, 400,
+                                    "the narrowest two-column sheet still leaves the page 400 pt")
+    }
+
     /// Every row is in exactly one group, so the list can't drop one or draw one twice.
     func testEveryRowIsInExactlyOneGroup() {
         let listed = SettingsHome.Group.allCases.flatMap { SettingsHome.rows($0) }
@@ -93,7 +108,7 @@ final class SettingsHomeTests: XCTestCase {
     func testTheSessionsPagePutsTranslationAfterDefaultPermission() {
         XCTAssertEqual(SessionSettings.groups,
                        [.row(.defaultPermission), .translation, .row(.orchestration),
-                        .row(.promptSuggestions), .promptOptimizer, .row(.recaps)])
+                        .row(.promptSuggestions), .promptOptimizer, .row(.recaps), .updates])
     }
 
     // MARK: - What a row says

@@ -3,11 +3,15 @@
 package main
 
 import (
+	"context"
 	"encoding/json"
 	"fmt"
+	"net/http"
+	"net/http/httptest"
 	"os"
 	"path/filepath"
 	"strings"
+	"sync"
 	"testing"
 )
 
@@ -89,6 +93,294 @@ var (
 	ownCardOutsidePlan = [6]string{cellRefused, cellOrbitCard, cellOrbitCard, cellOrbitCard, cellOrbitCard, cellOrbitCard}
 	backgroundGate     = [6]string{cellRefused, cellOrbitCard, cellOrbitCard, cellRefused, cellRuns, cellRuns}
 )
+
+// ── Auto across all nine engines ───────────────────────────────────────────────────────────────
+
+// autoMatrixEngines are the engines Orbit runs sessions on, in the order the Auto table lists them.
+var autoMatrixEngines = []struct{ Engine, Name string }{
+	{providerClaude, "Claude Code"},
+	{providerCodex, "Codex"},
+	{providerKimi, "Kimi Code"},
+	{providerOpenCode, "OpenCode"},
+	{providerDsh, "DeepSeek Harness"},
+	{providerCursor, "Cursor CLI"},
+	{providerGrok, "Grok Build"},
+	{providerAntigravity, "Antigravity"},
+	{providerPi, "Pi"},
+}
+
+// autoMatrixWorkspace is the absolute workspace both rows are judged in: the routine classifier refuses an
+// empty or relative workspace, as it does inside a session.
+const autoMatrixWorkspace = "/work/repo"
+
+// autoShellCell is what one engine's own shell tool does with a command in Auto. Codex sends the call to
+// its own reviewer; Claude Code, Kimi Code and OpenCode run their Auto shell tool unasked; and on the engines
+// whose asks Orbit answers (DeepSeek Harness, Cursor, Grok, Antigravity, Pi) the cell is what that engine's
+// permission bridge does with the ask.
+func autoShellCell(t *testing.T, engine, command string) string {
+	switch engine {
+	case providerClaude, providerKimi, providerOpenCode:
+		return cellRuns
+	case providerCodex:
+		return cellAutoReview
+	}
+	return reviewedShellCell(t, engine, "auto", command)
+}
+
+// reviewedShellCell drives one shell command's permission ask through the bridge Orbit answers it with on DeepSeek
+// Harness, Cursor, Grok, Antigravity or Pi, in mode, and says what came of it: run unasked, put on Orbit's card, or
+// refused unasked. A card is answered no, so nothing waits on it. "" for a mode the engine cannot be held to.
+func reviewedShellCell(t *testing.T, engine, mode, command string) string {
+	t.Helper()
+	switch engine {
+	case providerDsh:
+		policy, err := dshPermissionPolicyFor(mode)
+		if err != nil {
+			return ""
+		}
+		// Both of dsh's asks about a command: the escalation out of its file sandbox, and Orbit's tool gate's.
+		var cells []string
+		for _, input := range []map[string]interface{}{
+			{"command": command, "sandbox_permissions": "require_escalated", "justification": "matrix"},
+			{"command": command},
+		} {
+			p, b := newDshBridgeProbe(policy)
+			p.calls["call"] = dshPermissionAsk{TurnID: "t1", ToolCallID: "call", Name: "bash", Input: input}
+			b.workspace = autoMatrixWorkspace
+			b.begin()
+			b.request("perm", dshPermissionParams("call"))
+			p.mu.Lock()
+			replies := append([]map[string]interface{}(nil), p.replies...)
+			p.mu.Unlock()
+			cell := ""
+			switch {
+			case len(replies) == 1 && outcomeOf(replies[0]) == dshAllowOnce:
+				cell = cellRuns
+			case len(replies) == 1 && outcomeOf(replies[0]) == dshRejectOnce:
+				cell = cellRefused
+			case len(replies) == 0:
+				<-p.asked
+				p.answer <- dshRejectOnce
+				b.wait()
+				cell = cellOrbitCard
+			default:
+				t.Fatalf("dsh, %s, %q: replies %+v", mode, command, replies)
+			}
+			cells = append(cells, cell)
+		}
+		if cells[0] != cells[1] {
+			t.Fatalf("dsh, %s, %q: the escalation is %s and the tool gate's ask is %s; they must agree", mode, command, cells[0], cells[1])
+		}
+		return cells[0]
+	case providerCursor:
+		if _, err := cursorPermissionPolicyFor(mode); err != nil || mode == "" {
+			return ""
+		}
+		rig := newCursorBridgeRig(mode, func(context.Context, string, interface{}, string) (*ApprovalDecisionResponse, error) {
+			return &ApprovalDecisionResponse{Status: "DENIED"}, nil
+		})
+		rig.bridge.workspace = autoMatrixWorkspace
+		askGateCommand(t, rig, command)
+		return matrixBridgeCell(len(rig.cards), fmt.Sprint(rig.answers[rpcIDKey(1)]), cursorAllowOnce, cursorRejectOnce)
+	case providerGrok:
+		policy, err := grokPermissionPolicyFor(mode)
+		if err != nil {
+			return ""
+		}
+		emitFor, _ := collectGrokEvents()
+		mapper := newGrokEventMapper(emitFor, nil)
+		mapper.bind("s1")
+		_ = mapper.begin("t1", false)
+		var mu sync.Mutex
+		cards := 0
+		var answer map[string]interface{}
+		bridge := newGrokPermissionBridge(policy, mapper.permissionAsk, mapper.refuse, mapper.withdraw,
+			func(grokPermissionAsk) bool { return false },
+			func(context.Context, string, interface{}, string) (*ApprovalDecisionResponse, error) {
+				mu.Lock()
+				cards++
+				mu.Unlock()
+				return &ApprovalDecisionResponse{Status: "DENIED"}, nil
+			}, emitFor, autoMatrixWorkspace)
+		bridge.reply = func(_ interface{}, res map[string]interface{}) {
+			mu.Lock()
+			answer = res
+			mu.Unlock()
+		}
+		bridge.begin("t1")
+		bridge.permission(0, map[string]interface{}{"sessionId": "s1", "toolCall": map[string]interface{}{
+			"toolCallId": "call", "kind": "execute", "title": command,
+			"rawInput": map[string]interface{}{"variant": "bash", "command": command},
+		}, "options": []interface{}{
+			map[string]interface{}{"optionId": "allow-once", "kind": "allow_once"},
+			map[string]interface{}{"optionId": "reject-once", "kind": "reject_once"},
+		}})
+		bridge.wait()
+		mu.Lock()
+		defer mu.Unlock()
+		return matrixBridgeCell(cards, fmt.Sprint(answer), "allow-once", "reject-once")
+	case providerAntigravity:
+		client, seen := newMockAgyACPClient(t, nil)
+		var mu sync.Mutex
+		cards := 0
+		srv := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+			switch {
+			case strings.HasSuffix(r.URL.Path, "/approvals") && r.Method == http.MethodPost:
+				mu.Lock()
+				cards++
+				mu.Unlock()
+				_ = json.NewEncoder(w).Encode(map[string]interface{}{"id": "appr-1"})
+			case strings.Contains(r.URL.Path, "/approvals/") && r.Method == http.MethodGet:
+				_ = json.NewEncoder(w).Encode(ApprovalDecisionResponse{ID: "appr-1", Status: "DENIED"})
+			default:
+				_, _ = w.Write([]byte(`{}`))
+			}
+		}))
+		defer srv.Close()
+		d := &agyACPDriver{ctx: context.Background(), t: NewTransport(srv.URL, "tok"), execDir: autoMatrixWorkspace,
+			uploads: filepath.Join(t.TempDir(), "uploads"), client: client,
+			job:  &ClaimedSession{SessionID: "s-matrix", Agent: AgentExecConfig{PermissionMode: mode}},
+			turn: newAgyACPActiveTurn(context.Background(), "t1", "req-1"),
+			emit: func(string, map[string]interface{}) {}}
+		d.handlePermissionRequest(agyACPPermReq{id: 1, params: map[string]interface{}{
+			"toolCall": map[string]interface{}{"toolCallId": "call", "name": "run_command",
+				"rawInput": map[string]interface{}{"CommandLine": command}},
+			"options": []interface{}{
+				map[string]interface{}{"optionId": "allow-1", "kind": "allow_once"},
+				map[string]interface{}{"optionId": "deny-1", "kind": "reject_once"},
+			},
+		}})
+		_, option := agyACPReadPermOutcome(t, seen)
+		mu.Lock()
+		defer mu.Unlock()
+		return matrixBridgeCell(cards, option, "allow-1", "deny-1")
+	case providerPi:
+		cards := 0
+		answer := ""
+		bridge := newPiPermissionBridge(&ClaimedSession{SessionID: "s-matrix"}, autoMatrixWorkspace, func() string { return mode }, nil)
+		bridge.card = func(context.Context, string, interface{}, string) (*ApprovalDecisionResponse, error) {
+			cards++
+			return &ApprovalDecisionResponse{Status: "DENIED"}, nil
+		}
+		bridge.answer = func(_, value string) error { answer = value; return nil }
+		bridge.begin("t1")
+		bridge.request(piTestDialog("call", "bash", map[string]interface{}{"command": command}))
+		bridge.wait()
+		return matrixBridgeCell(cards, answer, piAllowOnce, piDenyPrefix)
+	}
+	t.Fatalf("no permission bridge for %s", engine)
+	return ""
+}
+
+// matrixBridgeCell reads a bridge's answer to one ask: a card filed (and answered no) is Orbit's card; otherwise the
+// option it chose unasked.
+func matrixBridgeCell(cards int, answer, allow, reject string) string {
+	switch {
+	case cards > 0:
+		return cellOrbitCard
+	case strings.Contains(answer, allow):
+		return cellRuns
+	case strings.Contains(answer, reject):
+		return cellRefused
+	}
+	return "unanswered (" + answer + ")"
+}
+
+// autoJobCell is what Orbit's bg_run does with the same command in Auto. Codex asks its own reviewer about
+// the Orbit MCP tool first; everywhere else the engine lets the tool through and the runner's gate decides.
+func autoJobCell(engine, command string) string {
+	if engine == providerCodex {
+		return cellAutoReview
+	}
+	verdict := (&bgJobService{engine: engine, execDir: autoMatrixWorkspace, mode: func() string { return "auto" }}).
+		admit(bgJobSpec{Command: command, Kind: bgKindJob})
+	switch {
+	case verdict.refusal != "":
+		return cellRefused
+	case verdict.ask:
+		return cellOrbitCard
+	}
+	return cellRuns
+}
+
+// autoMatrixRow is one engine's shell tool or bg_run, for a routine command and for one Auto does not treat
+// as routine.
+type autoMatrixRow struct {
+	Engine  string
+	Call    string
+	Routine string
+	Other   string
+}
+
+// autoMatrixRows is the Auto table: two rows per engine, the engine's own shell tool and Orbit's bg_run.
+func autoMatrixRows(t *testing.T) []autoMatrixRow {
+	const routine, other = "echo ok", "git push"
+	rows := make([]autoMatrixRow, 0, 2*len(autoMatrixEngines))
+	for _, e := range autoMatrixEngines {
+		rows = append(rows,
+			autoMatrixRow{e.Name, "shell tool", autoShellCell(t, e.Engine, routine), autoShellCell(t, e.Engine, other)},
+			autoMatrixRow{e.Name, "`bg_run`", autoJobCell(e.Engine, routine), autoJobCell(e.Engine, other)},
+		)
+	}
+	return rows
+}
+
+// The promise this table exists to keep: in Auto, Orbit's bg_run makes the same decision as the engine's own
+// shell tool, on all nine engines; and on every engine but Codex, whose reviewer judges both, that decision is to
+// run the command unasked — a push, a container, a remote shell and an HTTP write included — as Claude Code does.
+func TestAutoBgRunMatchesEachEngineShell(t *testing.T) {
+	for _, e := range autoMatrixEngines {
+		for _, command := range append([]string{"echo ok"}, autoUnaskedCommands...) {
+			shell, job := autoShellCell(t, e.Engine, command), autoJobCell(e.Engine, command)
+			if shell != job {
+				t.Errorf("%s, Auto, %q: the shell tool is %s and bg_run is %s; they must agree", e.Name, command, shell, job)
+			}
+			if want := cellRuns; e.Engine != providerCodex && (shell != want || job != want) {
+				t.Errorf("%s, Auto, %q: the shell tool is %s and bg_run is %s; want both to run unasked", e.Name, command, shell, job)
+			}
+		}
+	}
+}
+
+// Outside Auto nothing widens on the engines whose asks Orbit answers: the same commands go on Orbit's card in
+// Default and Accept Edits and are refused unasked in Plan and Don't Ask, in the shell tool as in bg_run. A mode an
+// engine cannot be held to (DeepSeek Harness has no Accept Edits or Plan; Cursor no Default) is left out.
+func TestReviewedEnginesStillAskOutsideAuto(t *testing.T) {
+	want := map[string]string{"default": cellOrbitCard, "acceptEdits": cellOrbitCard, "plan": cellRefused, "dontAsk": cellRefused}
+	// The modes each engine can be held to, of these four: the cells read below must cover exactly these.
+	held := map[string]int{providerDsh: 2, providerCursor: 3, providerGrok: 4, providerAntigravity: 4, providerPi: 4}
+	for _, engine := range []string{providerDsh, providerCursor, providerGrok, providerAntigravity, providerPi} {
+		modes := 0
+		for _, mode := range []string{"default", "acceptEdits", "plan", "dontAsk"} {
+			read := false
+			for _, command := range append([]string{"echo ok"}, autoUnaskedCommands...) {
+				shell := reviewedShellCell(t, engine, mode, command)
+				if shell != "" && shell != want[mode] {
+					t.Errorf("%s, %s, %q: the shell tool is %s, want %s", engine, matrixModeTitles[mode], command, shell, want[mode])
+				}
+				read = read || shell != ""
+				verdict := (&bgJobService{engine: engine, execDir: autoMatrixWorkspace, mode: func() string { return mode }}).
+					admit(bgJobSpec{Command: command, Kind: bgKindJob})
+				job := cellRuns
+				switch {
+				case verdict.refusal != "":
+					job = cellRefused
+				case verdict.ask:
+					job = cellOrbitCard
+				}
+				if job != want[mode] {
+					t.Errorf("%s, %s, %q: bg_run is %s, want %s", engine, matrixModeTitles[mode], command, job, want[mode])
+				}
+			}
+			if read {
+				modes++
+			}
+		}
+		if modes != held[engine] {
+			t.Errorf("%s: the shell tool was read in %d of these modes, want %d", engine, modes, held[engine])
+		}
+	}
+}
 
 // permissionMatrix is the authority: what each engine, surface and mode does with each kind of Orbit call.
 var permissionMatrix = []struct {
@@ -366,9 +658,9 @@ func codexAsksMCPConsent(mode string, annotations map[string]interface{}) bool {
 }
 
 // renderPermissionMatrixMarkdown is docs/permission-matrix.md: the matrix, rendered from the table the code is held to.
-func renderPermissionMatrixMarkdown() string {
+func renderPermissionMatrixMarkdown(t *testing.T) string {
 	var b strings.Builder
-	b.WriteString("# Claude/Codex permission matrix for Orbit's own calls\n\n")
+	b.WriteString("# Permission matrix for Orbit's own calls\n\n")
 	b.WriteString("> Generated from `src/runner-go/permission_matrix_test.go` — do not edit by hand. The test that renders it ")
 	b.WriteString("derives every cell from the code that decides it, so this is what the runner does, not what it is meant to do.\n\n")
 	b.WriteString("What happens to each kind of Orbit call, per engine, surface and permission mode ")
@@ -414,6 +706,7 @@ func renderPermissionMatrixMarkdown() string {
 			b.WriteString("\n")
 		}
 	}
+	renderAutoMatrixMarkdown(t, &b)
 	b.WriteString("\n## Notes\n\n")
 	for _, note := range []string{
 		"**How the engines are modelled.** Everything in a cell is Orbit's code except the engine's own first decision. " +
@@ -447,9 +740,22 @@ func renderPermissionMatrixMarkdown() string {
 	return b.String()
 }
 
+// renderAutoMatrixMarkdown is the Auto table across all nine engines, appended to docs/permission-matrix.md.
+func renderAutoMatrixMarkdown(t *testing.T, b *strings.Builder) {
+	b.WriteString("\n## Auto across the nine engines\n\n")
+	b.WriteString("In Auto, Orbit's `bg_run` makes the same decision as the engine's own shell tool, for a routine ")
+	b.WriteString("command and for one Auto's routine rule would leave to a person: every engine but Codex runs both ")
+	b.WriteString("unasked, as Claude Code does, and Codex sends both to its own reviewer. On DeepSeek Harness, ")
+	b.WriteString("Cursor, Grok, Antigravity and Pi the shell tool's cell is what Orbit's permission bridge answers the engine's ask with.\n\n")
+	b.WriteString("| Engine | Call | Routine command | Non-routine command |\n| --- | --- | --- | --- |\n")
+	for _, row := range autoMatrixRows(t) {
+		fmt.Fprintf(b, "| %s | %s | %s | %s |\n", row.Engine, row.Call, row.Routine, row.Other)
+	}
+}
+
 func TestPermissionMatrixDocIsGenerated(t *testing.T) {
 	path := filepath.Join("..", "..", "docs", "permission-matrix.md")
-	want := renderPermissionMatrixMarkdown()
+	want := renderPermissionMatrixMarkdown(t)
 	if os.Getenv("ORBIT_UPDATE_PERMISSION_MATRIX_DOC") == "1" {
 		if err := os.WriteFile(path, []byte(want), 0o644); err != nil {
 			t.Fatal(err)

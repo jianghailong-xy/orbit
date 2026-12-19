@@ -1,4 +1,4 @@
-# Claude/Codex permission matrix for Orbit's own calls
+# Permission matrix for Orbit's own calls
 
 > Generated from `src/runner-go/permission_matrix_test.go` — do not edit by hand. The test that renders it derives every cell from the code that decides it, so this is what the runner does, not what it is meant to do.
 
@@ -70,6 +70,31 @@ The in-session `orbit` CLI through Codex's shell. Codex is handed no allowlist, 
 | read | `orbit task get T1` | declined | engine card | engine card | runs | auto review | runs |
 | write: a schedule (`runAt`) | `orbit task update T1 --run-at 2026-11-15T09:00:00Z` | declined | engine card | engine card | runs | auto review | runs |
 | write that files its own card | `orbit task create --title x` | declined | engine card | engine card | Orbit card | auto review | Orbit card |
+
+## Auto across the nine engines
+
+In Auto, Orbit's `bg_run` makes the same decision as the engine's own shell tool, for a routine command and for one Auto's routine rule would leave to a person: every engine but Codex runs both unasked, as Claude Code does, and Codex sends both to its own reviewer. On DeepSeek Harness, Cursor, Grok, Antigravity and Pi the shell tool's cell is what Orbit's permission bridge answers the engine's ask with.
+
+| Engine | Call | Routine command | Non-routine command |
+| --- | --- | --- | --- |
+| Claude Code | shell tool | runs | runs |
+| Claude Code | `bg_run` | runs | runs |
+| Codex | shell tool | auto review | auto review |
+| Codex | `bg_run` | auto review | auto review |
+| Kimi Code | shell tool | runs | runs |
+| Kimi Code | `bg_run` | runs | runs |
+| OpenCode | shell tool | runs | runs |
+| OpenCode | `bg_run` | runs | runs |
+| DeepSeek Harness | shell tool | runs | runs |
+| DeepSeek Harness | `bg_run` | runs | runs |
+| Cursor CLI | shell tool | runs | runs |
+| Cursor CLI | `bg_run` | runs | runs |
+| Grok Build | shell tool | runs | runs |
+| Grok Build | `bg_run` | runs | runs |
+| Antigravity | shell tool | runs | runs |
+| Antigravity | `bg_run` | runs | runs |
+| Pi | shell tool | runs | runs |
+| Pi | `bg_run` | runs | runs |
 
 ## Notes
 

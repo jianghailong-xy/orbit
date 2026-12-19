@@ -232,6 +232,7 @@ public enum RunnerAttention {
         // Only ever reported by a runner that knows it, which is when the web draws it too.
         (CursorRuntime.engine, CursorRuntime.name),
         ("grok", LoginEngine.grok.displayName),
+        ("pi", ProviderEngines.cliName("pi")),
     ]
 
     /// The login a built-in engine runs on, as a sign-in or a quota sentence names it.

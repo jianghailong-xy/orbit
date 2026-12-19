@@ -72,7 +72,11 @@ func qemuArgs(m machineSpec) []string {
 		"-device", "virtio-serial-pci,id=vser0",
 		"-device", "virtserialport,bus=vser0.0,chardev=agent,name=org.orbit.agent.0",
 		"-drive", "file=" + m.disk + ",if=none,id=disk0,format=qcow2,discard=unmap,detect-zeroes=unmap",
-		"-device", "virtio-blk-pci,drive=disk0,bootindex=0",
+		// discard_granularity 64K: the overlay's qcow2 cluster size. Windows' defragsvc since the 2026-05
+		// updates builds its retrim bitmap cluster by cluster and its multi-range TRIMs fail at the device
+		// (event 264, 0x80070017) when the device reports the default 512-byte granularity; at or above the
+		// NTFS cluster size the ranges go through (virtio-win #1574).
+		"-device", "virtio-blk-pci,drive=disk0,bootindex=0,discard_granularity=64K",
 		"-netdev", "stream,id=n0,server=off,addr.type=unix,addr.path=" + m.p.passt(),
 		"-device", "virtio-net-pci,netdev=n0,romfile=,mac=" + guestMAC,
 		"-drive", "if=pflash,format=raw,unit=0,readonly=on,file=" + m.prof.ovmfCode,

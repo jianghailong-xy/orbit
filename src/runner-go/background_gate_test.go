@@ -23,6 +23,9 @@ type gateCards struct {
 	filed  []map[string]interface{}
 	answer map[string]ApprovalDecisionResponse
 	srv    *httptest.Server
+	// answers, when set, is the server answering a card itself as it is filed (a standing workspace rule): nil
+	// leaves it PENDING for the test.
+	answers func(command string) *ApprovalDecisionResponse
 }
 
 func newGateCards(t *testing.T) *gateCards {
@@ -38,6 +41,12 @@ func newGateCards(t *testing.T) *gateCards {
 			c.filed = append(c.filed, body)
 			id := fmt.Sprintf("card-%d", len(c.filed))
 			c.answer[id] = ApprovalDecisionResponse{ID: id, Status: "PENDING"}
+			if input, _ := body["input"].(map[string]interface{}); c.answers != nil {
+				if answer := c.answers(getString(input, "command")); answer != nil {
+					answer.ID = id
+					c.answer[id] = *answer
+				}
+			}
 			_, _ = fmt.Fprintf(w, `{"id":%q,"status":"PENDING"}`, id)
 		case strings.Contains(r.URL.Path, "/approvals/"):
 			_ = json.NewEncoder(w).Encode(c.answer[r.URL.Path[strings.LastIndex(r.URL.Path, "/")+1:]])
@@ -316,6 +325,10 @@ func TestBgGateOwnerRefusalInTheCall(t *testing.T) {
 		t.Fatal("a refused job ran")
 	}
 	jobID := fmt.Sprint(f.cards.cards()[0]["backgroundJobId"])
+	// The call is answered before the job's end is reported, so wait for the report.
+	awaitCondition(t, 10*time.Second, "the refused job's end was never reported", func() bool {
+		return len(f.events.withStatus(bgStatusKilled)) > 0
+	})
 	status, _ := f.bg.jobStatus(jobID)
 	if status.Status != bgStatusKilled || status.ExitCode != nil || status.PID != 0 {
 		t.Fatalf("a job that never started reads %+v", status)
@@ -340,6 +353,8 @@ func TestBgGateAnswerAfterTheCallStartsTheJobAndWakes(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
+	// Ended before the fixture's stopAll, which would otherwise wait out its 30 s drain cap for the sleep.
+	t.Cleanup(func() { _, _ = f.bg.killJob(status.JobID, bgKillTeardownGrace) })
 	if took := time.Since(started); took > 10*time.Second {
 		t.Fatalf("the call stayed open %s", took)
 	}
@@ -558,6 +573,8 @@ func TestBgGateWaitIsNotNewOutput(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
+	// Ended before the fixture's stopAll, which would otherwise wait out its 30 s drain cap for the sleep.
+	t.Cleanup(func() { _, _ = f.bg.killJob(status.JobID, bgKillTeardownGrace) })
 	awaitCondition(t, 10*time.Second, "no card was filed", func() bool { return len(f.cards.cards()) == 1 })
 	f.cards.decide(1, "ALLOWED", "")
 	awaitCondition(t, 10*time.Second, "the answer never woke the session", func() bool { return len(f.wakesOf(status.JobID)) == 1 })
@@ -570,57 +587,62 @@ func TestBgGateWaitIsNotNewOutput(t *testing.T) {
 	}
 }
 
-// DeepSeek Harness's Auto keeps its file sandbox, so a job outside it is an escalation, judged by Auto's rule.
-func TestBgGateDshAutoAsksUnlessRoutine(t *testing.T) {
-	shortGateWait(t)
-	f := newGateFixture(t, "auto")
-	f.svc.engine = providerDsh
+// autoUnaskedCommands are commands Auto's routine rule leaves to a person (it reads them as reaching another
+// system), and which Auto starts unasked all the same, as Claude Code's Auto does.
+var autoUnaskedCommands = []string{
+	"git push",
+	"git push origin HEAD",
+	"docker pull alpine:latest",
+	"docker run --rm alpine:latest true",
+	"ssh host",
+	"curl -X POST -d x https://example.com/hook",
+}
 
-	routine, err := f.run(map[string]interface{}{"command": "go test ./...", "kind": bgKindJob})
-	if err != nil {
-		t.Fatal(err)
+// The gate's verdict on each of those commands, as a background job, on every engine and in every mode: Auto starts
+// it unasked on every engine; Bypass starts it; Default and Accept Edits ask; Plan and Don't Ask refuse. Run on the gate itself, so nothing starts; the socket test beside it
+// (TestBgGateAutoStartsEveryJobOverTheSocket) starts them.
+func TestBgGateAutoStartsEveryCommandOnEveryEngine(t *testing.T) {
+	for _, command := range autoUnaskedCommands {
+		if autoRoutineCommand(command, "/work/repo", false) {
+			t.Fatalf("%q is routine; these must be commands Auto's routine rule leaves to a person", command)
+		}
 	}
-	if routine.Status == bgStatusWaitingForOwner || len(f.cards.cards()) != 0 {
-		t.Fatalf("a routine command asked: %+v, %v", routine, f.cards.cards())
+	engines := []string{providerDsh, providerCursor, providerGrok, providerAntigravity, providerClaude, providerCodex,
+		providerKimi, providerOpenCode, providerPi}
+	for _, engine := range engines {
+		for _, mode := range []string{"auto", "", "bypassPermissions", "default", "acceptEdits", "plan", "dontAsk"} {
+			for _, command := range autoUnaskedCommands {
+				svc := &bgJobService{engine: engine, execDir: "/work/repo", mode: func() string { return mode }}
+				verdict := svc.admit(bgJobSpec{Command: command, Kind: bgKindJob, Dir: "/work/repo"})
+				switch mode {
+				case "plan", "dontAsk":
+					if verdict.refusal == "" {
+						t.Errorf("%s, %q, %q: %+v, want a refusal", engine, mode, command, verdict)
+					}
+				case "default", "acceptEdits":
+					if verdict.refusal != "" || !verdict.ask {
+						t.Errorf("%s, %q, %q: %+v, want a card", engine, mode, command, verdict)
+					}
+				case "bypassPermissions":
+					if verdict.refusal != "" || verdict.ask {
+						t.Errorf("%s, %q, %q: %+v, want it started", engine, mode, command, verdict)
+					}
+				default: // Auto, and an unset mode, which is Auto
+					if verdict != (bgGateVerdict{}) {
+						t.Errorf("%s, Auto (%q), %q: %+v, want it started", engine, mode, command, verdict)
+					}
+				}
+			}
+		}
 	}
-
-	outside, err := f.run(map[string]interface{}{"command": "touch /etc/orbit-gate-probe", "kind": bgKindJob})
-	if err != nil {
-		t.Fatal(err)
-	}
-	if outside.Status != bgStatusWaitingForOwner {
-		t.Fatalf("a command naming a path outside the workspace = %+v", outside)
-	}
-
-	// The session's uploads directory counts as the workspace does (a path outside the temp areas, which are
-	// writable already): a job writing there asks without it and starts with it.
-	upload := map[string]interface{}{"command": "printf x > /srv/orbit-gate-uploads-probe/a.txt", "kind": bgKindJob}
-	f.svc.extraDirs = nil
-	if asked, err := f.run(upload); err != nil || asked.Status != bgStatusWaitingForOwner {
-		t.Fatalf("a job writing a directory that is not the session's = %+v, %v", asked, err)
-	}
-	f.svc.extraDirs = []string{"/srv/orbit-gate-uploads-probe"}
-	if started, err := f.run(upload); err != nil || started.Status == bgStatusWaitingForOwner {
-		t.Fatalf("a job writing the session's uploads directory asked: %+v, %v", started, err)
-	}
-
-	// The rule reads a command line, and these change what the line does.
-	withEnv, err := f.run(map[string]interface{}{"command": "go test ./...", "kind": bgKindJob, "env": map[string]interface{}{"BASH_ENV": "./x"}})
-	if err != nil {
-		t.Fatal(err)
-	}
-	if withEnv.Status != bgStatusWaitingForOwner {
-		t.Fatalf("a routine line with variables of the request's own = %+v", withEnv)
-	}
-
-	// Every other engine's Auto starts it.
-	f.svc.engine = providerClaude
-	other, err := f.run(map[string]interface{}{"command": "touch /tmp/orbit-gate-probe-other-engine-$$", "kind": bgKindJob})
-	if err != nil {
-		t.Fatal(err)
-	}
-	if other.Status == bgStatusWaitingForOwner {
-		t.Fatalf("Claude's Auto asked: %+v", other)
+	// A request that sets variables of its own starts unasked in Auto too, as on Claude Code: the card it used to
+	// raise on these engines was the routine rule's, which reads a command line.
+	for _, engine := range []string{providerDsh, providerCursor, providerGrok, providerAntigravity, providerPi} {
+		svc := &bgJobService{engine: engine, execDir: "/work/repo", mode: func() string { return "auto" }}
+		spec := bgJobSpec{Command: "go test ./...", Kind: bgKindJob, Env: map[string]string{"BASH_ENV": "./x"}}
+		if verdict := svc.admit(spec); verdict != (bgGateVerdict{}) {
+			t.Errorf("%s, Auto, a job with variables of its own: %+v, want it started", engine, verdict)
+		}
 	}
 }
 

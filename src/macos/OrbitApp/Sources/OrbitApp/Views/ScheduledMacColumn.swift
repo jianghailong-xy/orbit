@@ -43,7 +43,7 @@ private struct ScheduleColumnHead: View {
         // The web's `.sched-run-pane-head`: 16 20 12, the title 17 bold, the links 13, on `--bg-subtle` over a hairline.
         VStack(alignment: .leading, spacing: 2) {
             HStack(alignment: .firstTextBaseline, spacing: 14) {
-                Text(title).font(.system(size: 17, weight: .bold)).foregroundStyle(OrbitTokens.Palette.text1)
+                Text(title).font(.orbitScheduleColumnTitle).foregroundStyle(OrbitTokens.Palette.text1)
                     .lineLimit(1).truncationMode(.tail)
                 Spacer(minLength: 0)
                 Button(SC.RunPane.schedule, action: onSchedule)
@@ -55,7 +55,7 @@ private struct ScheduleColumnHead: View {
                         .accessibilityIdentifier("schedule-column-open")
                 }
             }
-            .font(.system(size: 13, weight: .medium))
+            .font(.orbitScheduleColumnLink)
             factsLine
         }
         // The web's lines are 24 and 18 tall; the system's are shorter, so the padding takes the difference.
@@ -71,7 +71,7 @@ private struct ScheduleColumnHead: View {
         let after = facts.dropFirst().map { "\(SC.separator)\($0)" }.joined()
         return (Text(before) + Text(state).fontWeight(.semibold).foregroundColor(stateTone ?? OrbitTokens.Palette.text3)
                 + Text(after))
-            .font(.system(size: 12.5)).foregroundStyle(OrbitTokens.Palette.text3).lineLimit(1)
+            .font(.orbitScheduleMeta).foregroundStyle(OrbitTokens.Palette.text3).lineLimit(1)
             .accessibilityIdentifier("schedule-column-facts")
     }
 }
@@ -86,7 +86,7 @@ private struct ScheduleColumnSession: View {
     var body: some View {
         VStack(spacing: 0) {
             if let console = model.consoleRegistry?.peek(sessionID) {
-                WikiChatConversation(console: console, registry: model.consoleRegistry, showsStatusBar: false)
+                WikiChatConversation(console: console)
                     .environment(\.scheduleHeadCard, headCard)
                 ComposerBand {
                     ComposerView(console: console, emptyPlaceholder: placeholder)
@@ -231,7 +231,7 @@ private struct ScheduleChangeStart: View {
                     card
                     // `.sched-not-started-tail`: 13.5 on 21, the second colour, 10 under the card.
                     Text(SC.ChangeConversation.tail)
-                        .font(.system(size: 13.5)).lineSpacing(4).foregroundStyle(OrbitTokens.Palette.text2)
+                        .font(.orbitScheduleBody).lineSpacing(4).foregroundStyle(OrbitTokens.Palette.text2)
                         .fixedSize(horizontal: false, vertical: true)
                         .padding(.top, 10).padding(.horizontal, 4)
                 }
@@ -309,12 +309,12 @@ struct ScheduleNotStartedCard: View {
                 Circle()
                     .fill(condition != nil && run == nil ? OrbitTokens.Palette.warningSolid : OrbitTokens.Palette.text4)
                     .frame(width: 8, height: 8)
-                Text(title(s, now: now, zone: zone)).font(.system(size: 15, weight: .semibold))
+                Text(title(s, now: now, zone: zone)).font(.orbitScheduleRunTitle)
                     .foregroundStyle(OrbitTokens.Palette.text1).lineSpacing(3)
                     .fixedSize(horizontal: false, vertical: true)
             }
             if let why, let run, why != SC.runStates[run.state] {
-                Text(why).font(.system(size: 14)).lineSpacing(5).foregroundStyle(OrbitTokens.Palette.text1)
+                Text(why).font(.orbitScheduleProse).lineSpacing(5).foregroundStyle(OrbitTokens.Palette.text1)
                     .fixedSize(horizontal: false, vertical: true).padding(.top, 6)
             }
             if reading != nil || end != nil {
@@ -336,7 +336,7 @@ struct ScheduleNotStartedCard: View {
                 if let note = s.note, !note.isEmpty { fact(SC.NotStarted.notes, note, clip: true) }
                 if let lastRun, lastRun.id != run?.id { last(lastRun, now: now, zone: zone) }
             }
-            .font(.system(size: 13.5)).lineSpacing(3)
+            .font(.orbitScheduleBody).lineSpacing(3)
             .padding(.top, 10)
             HStack(spacing: 10) {
                 door(SC.Actions.runNow, prominent: true) {
@@ -356,7 +356,7 @@ struct ScheduleNotStartedCard: View {
             .disabled(busy)
             .padding(.top, 14)
             if let error = scheduled?.errorText {
-                Text(error).font(.system(size: 13)).foregroundStyle(OrbitTokens.Palette.errorSolid)
+                Text(error).font(.orbitScheduleSmall).foregroundStyle(OrbitTokens.Palette.errorSolid)
                     .fixedSize(horizontal: false, vertical: true).padding(.top, 8)
             }
         }

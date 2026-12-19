@@ -1,0 +1,13 @@
+diff --git a/src/shared/src/events.ts b/src/shared/src/events.ts
+index 16c4174230..b7592d0280 100644
+--- a/src/shared/src/events.ts
++++ b/src/shared/src/events.ts
+@@ -217,6 +217,8 @@ export const RETRYABLE_ENGINE_ERROR_PREFIXES = [
+   // on 2026-12-09 one such list briefly showed gemini-4-neon without thinking levels, and the same
+   // flags started 12 seconds later. agy stops before any model request, so nothing ran.
+   'invalid model selection (',
++  // PROTOTYPE A (board agy-network-issue-retry): agy's own sentence for a request to Google that failed.
++  'there was a network issue connecting to the server',
+ ];
+ 
+ /**

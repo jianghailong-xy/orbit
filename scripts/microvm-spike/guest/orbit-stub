@@ -1,0 +1,15 @@
+#!/bin/sh
+# /usr/local/bin/orbit in the disk probes' guest root (flush-root.Dockerfile), where there is no runner: the two calls
+# orbit-spike-init makes, and nothing else. The probes (write-cache.sh, fsync-kill.sh, flush-count.sh) need only the
+# guest's init, its volume and the control agent.
+case "$*" in
+"container init-volume")
+  # What the real init-volume leaves that init relies on: a .orbit directory uid 10001 can write.
+  install -d -o 10001 -g 10001 -m 0700 /home/orbit/.orbit ;;
+"container run")
+  # fsync-kill.sh and window.sh wait for this line on the VM's console.
+  echo "orbit-stub: online -> no runner in this guest root"
+  exec sleep infinity ;;
+*)
+  echo "orbit-stub: '$*' is not here" >&2; exit 64 ;;
+esac

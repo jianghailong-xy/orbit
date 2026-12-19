@@ -4,8 +4,9 @@ import path from 'node:path';
 import { test } from 'node:test';
 
 import {
-  buildSessionListing, compareListingKeys, decodeListingCursor, encodeListingCursor, listingPage, listingRowIsRunning,
-  listingRowIsWorking, listingRowNeedsOwner, type ListingCoordinator, type ListingRowFacts, type ListingSession,
+  buildSessionListing, compareListingKeys, decodeListingCursor, encodeListingCursor, listingPage, listingRowIsQueued,
+  listingRowIsRunning, listingRowIsWorking, listingRowNeedsOwner, type ListingCoordinator, type ListingRowFacts,
+  type ListingSession,
 } from './session-listing';
 
 /**
@@ -141,6 +142,10 @@ test('the attention sections read a row as sessionGrouping.ts does', () => {
   assert.deepEqual(row({ phase: 'IDLE', released: true, lastTurnOutcome: 'FAILED', endReason: 'user', status: 'CANCELLED' }),
     { needs: false, working: false, running: false });
   assert.deepEqual(row({ phase: 'PENDING', released: false, status: 'QUEUED' }), { needs: false, working: true, running: false });
+  assert.deepEqual(row({ phase: 'IDLE', released: false, status: 'AWAITING_INPUT', sandboxQueued: true }),
+    { needs: false, working: true, running: false });
+  assert.deepEqual(row({ phase: 'IDLE', released: false, status: 'AWAITING_INPUT', sandboxQueued: false }),
+    { needs: false, working: false, running: false });
   // Without them (an unknown phase reads as none), the status word decides.
   assert.deepEqual(row({ phase: 'LATER', status: 'PENDING' }), { needs: false, working: true, running: false });
   assert.deepEqual(row({ phase: 'LATER', status: 'RUNNING' }), { needs: false, working: true, running: true });
@@ -163,6 +168,33 @@ test('a folder lights for a session in it running a task it created, though the 
   assert.deepEqual(build(new Set(['idle-with-task', 'loose-with-task'])), [['runner', true], ['quiet', false]]);
   // Without the set (an older caller), only the sessions' own activity counts.
   assert.deepEqual(build(), [['runner', false], ['quiet', false]]);
+});
+
+test('a folder shows the queued clock when a session in it has a queued turn, plain or gated', () => {
+  const at = new Date('2026-12-15T00:00:00Z');
+  const session = (id: string, folderId: string | null, row: ListingRowFacts): ListingSession => ({
+    id, folderId, pinnedAt: null, listedAt: at, createdAt: at, lastTurnAt: at, projectId: null, completedAt: null, row,
+  });
+  const build = (rows: ListingSession[]) => buildSessionListing({
+    view: 'open', workspaceId: 'here', folderId: null,
+    sessions: rows,
+    coordinators: new Map(), folders: [{ id: 'release', name: 'Release' }, { id: 'quiet', name: 'Quiet' }],
+    activity: { needsYou: new Set(), running: new Set(), jobs: new Set() },
+  }).folders.map((f) => [f.folderId, f.queued]);
+  const plain = { status: 'PENDING', phase: 'PENDING', released: false };
+  assert.deepEqual(build([session('queued', 'release', plain), session('idle', 'quiet', { status: 'AWAITING_INPUT', phase: 'IDLE', released: false })]),
+    [['quiet', false], ['release', true]]);
+  // An armed retry is PENDING in phase but its word is not a queued turn.
+  assert.deepEqual(build([session('retry', 'release', { status: 'AWAITING_INPUT', phase: 'PENDING', released: false })]),
+    [['quiet', false], ['release', false]]);
+  assert.deepEqual(build([session('legacy', 'release', { status: 'QUEUED' })]), [['quiet', false], ['release', true]]);
+});
+
+test('listingRowIsQueued reads a queued turn the way the session row does', () => {
+  assert.equal(listingRowIsQueued({ status: 'PENDING', phase: 'PENDING' }), true);
+  assert.equal(listingRowIsQueued({ status: 'QUEUED' }), true);
+  assert.equal(listingRowIsQueued({ status: 'AWAITING_INPUT', phase: 'PENDING' }), false);
+  assert.equal(listingRowIsQueued({ status: 'RUNNING', phase: 'RUNNING' }), false);
 });
 
 test('a folder waits when a session in it is held by a full runner (board queue-on-folder-and-workspace)', () => {

@@ -36,7 +36,7 @@ import { JwtAuthGuard } from '../auth/jwt-auth.guard';
 import { PatForbidden, PatScope, workspaceConfinement } from '../auth/pat-scope.decorator';
 import { AuthUser, CurrentUser } from '../common/current-user.decorator';
 import { untilStopping } from '../common/graceful-stop';
-import { senderClientOfRequest } from './turn-sender-client';
+import { personSenderClient, senderClientOfRequest } from './turn-sender-client';
 import { actingSession } from '../wiki/wiki.controller';
 import { PrismaService } from '../prisma/prisma.service';
 import { RealtimeService } from '../realtime/realtime.service';
@@ -132,14 +132,23 @@ export class SessionsController {
     @CurrentUser() user: AuthUser,
     @Body(PublicIdPipe.forFields('workspaceId', 'agentId', 'assignedRunnerId', 'machineId', 'taskId', 'attachmentIds', 'folderId'))
     dto: CreateSessionDto,
+    @Req() request: { headers: Record<string, string | string[] | undefined> },
+    @Headers('x-orbit-client') client?: string,
+    @Headers('x-orbit-device') device?: string,
   ) {
     // `agentId` is the pre-rename name every shipped client still sends.
     return this.sessions.create(
       user.userId,
       { ...dto, workspaceId: dto.workspaceId ?? dto.agentId },
       // The owner's own words: Settings › Translation applies (sessions/turn-translation.ts), and the opening is
-      // their send (session-owner-last-sent.ts).
-      { credential: user.credential, translate: true, ownerSent: true },
+      // their send (session-owner-last-sent.ts). A person in the app, not a token or a session on their behalf, goes
+      // first in the runner's queue, and over a full runner's limit, as Run now would (run-now.ts).
+      {
+        credential: user.credential,
+        translate: true,
+        ownerSent: true,
+        openingSenderClient: personSenderClient(user.credential, actingSession(request.headers), client, device),
+      },
     );
   }
 
@@ -432,7 +441,7 @@ export class SessionsController {
    * The compact rows `orbit session list` prints when it acts as the person
    * (docs/personal-access-token-design.md §7.3): SessionsService.listForOrchestration, the answer the
    * runner door gives the same command, so a script reads one shape whichever credential runs it.
-   * `status` and `parentSessionId` narrow it as they do there — every session but Trash, latest turn
+   * `status`, `parentSessionId` and `folderId` narrow it as they do there — every session but Trash, latest turn
    * first, at most 100 — where the list above is the browser's, one view at a time and with previews.
    * Above `:id` for the reason `search` is.
    */
@@ -442,11 +451,12 @@ export class SessionsController {
     @CurrentUser() user: AuthUser,
     @Query('status') status?: string,
     @Query('parentSessionId', PublicIdPipe) parentSessionId?: string,
+    @Query('folderId', PublicIdPipe) folderId?: string,
   ) {
     // An unknown status is ignored, as on the runner door, rather than handed to Prisma as an enum value
     // it would answer with a 500.
     const known = status && (Object.values(RunStatus) as string[]).includes(status) ? (status as RunStatus) : undefined;
-    return this.sessions.listForOrchestration(user.userId, { status: known, parentSessionId });
+    return this.sessions.listForOrchestration(user.userId, { status: known, parentSessionId, folderId });
   }
 
   @PatScope('sessions:read', { workspaceConfinable: { params: { id: 'session' } } })
@@ -831,14 +841,6 @@ export class SessionsController {
   @Post(':id/commit')
   commitWorktree(@CurrentUser() user: AuthUser, @Param('id', PublicIdPipe) id: string) {
     return this.sessions.commitWorktree(user.userId, id);
-  }
-
-  /** Throw away a finished session's uncommitted checkout work, so its checkout can be
-   *  reclaimed (the Discard beside the runner page's abandoned-checkout list). */
-  @PatScope('sessions:write', { workspaceConfinable: { params: { id: 'session' } } })
-  @Post(':id/checkout/discard')
-  discardCheckout(@CurrentUser() user: AuthUser, @Param('id', PublicIdPipe) id: string) {
-    return this.sessions.discardCheckout(user.userId, id);
   }
 
   /** Adopt the worktree's actual HEAD branch (after an in-worktree `git checkout -b`) as the

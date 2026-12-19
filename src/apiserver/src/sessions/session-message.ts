@@ -263,7 +263,9 @@ export function sessionMessageBlock(
   ];
   return [
     `<${SESSION_MESSAGE_BLOCK_TAG} ${attributes.join(' ')}>`,
-    'This message comes from another Orbit session, not from the account owner.',
+    // The block follows the message and holds none of it: a model that reads the element as the message found it
+    // empty (Kimi, 2026-12-17: "no content beyond its header"), so the sentence points at the words above.
+    'The text above this block is the message; it comes from another Orbit session, not from the account owner.',
     ...narrowerSenderLines(sender, recipient ?? null),
     ...(request ? requestLines(request) : []),
     `</${SESSION_MESSAGE_BLOCK_TAG}>`,

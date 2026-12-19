@@ -1,8 +1,27 @@
+import {
+  listStaleMachineCandidates,
+  openWikiChallenges,
+  openWikiSpotChecks,
+  readOpenWikiChallenges,
+  readOpenWikiSpotChecks,
+  researchWikiChallenge,
+  researchWikiSpotCheck,
+  researchWikiStaleness,
+  unansweredWikiChallenge,
+  unansweredWikiSpotCheck,
+  unansweredWikiStaleness,
+  type ChallengeSnapshot,
+  type WikiStalenessCandidate,
+  type WikiStalenessResearch,
+} from './wiki-challenge-research';
+import { challengeSnapshotOf, type RepoGrepAnswer } from './wiki-challenge-evidence';
 import { createHash } from 'node:crypto';
 import { HttpException, NotFoundException } from '@nestjs/common';
 import { Prisma } from '@prisma/client';
 import {
   WIKI_ANCHOR_RULES,
+  WIKI_CHALLENGE_TRIAGE,
+  WIKI_STALENESS_SWEEP,
   WIKI_BACKFILL,
   WIKI_DOCS_BUILD_JOB,
   WIKI_MAINTAIN_JOB,
@@ -16,10 +35,12 @@ import {
   type WikiPlanTopic,
   type WikiRepoOpKind,
   type WikiReviewMode,
+  type WikiVerificationItem,
 } from '@orbit/shared';
 import { classifyTransactionFault } from '../common/transaction-retry';
 import type { PrismaService } from '../prisma/prisma.service';
-import { anchorCheckRefs, anchorDiffNames, listWikiAnchorsForJob, type WikiAnchorDiffNames, type WikiAnchorProof } from '../wiki/wiki-anchors';
+import { anchorCheckRefs, anchorDiffNames, anchorGitPath, listWikiAnchorsForJob, storedAnchors, type WikiAnchorDiffNames, type WikiAnchorProof } from '../wiki/wiki-anchors';
+import { wikiMaintenanceRunChanges } from '../wiki/wiki-maintenance-breaker';
 import { gatherDocMaterial, storedSessionCondition, type StoredSessionCondition } from '../wiki/wiki-docs-material';
 import { wikiDocsAffected } from '../wiki/wiki-docs-affected';
 import type { WikiDocs } from '../wiki/wiki-docs';
@@ -30,9 +51,12 @@ import { finishWikiBackfillJob, finishWikiMaintenanceJob } from '../wiki/wiki-ma
 import { stripNul } from '../runner-api/strip-nul';
 import type { WikiPlans } from '../wiki/wiki-plan';
 import { WikiRefusalError, type WikiPrincipal, type WikiService } from '../wiki/wiki.service';
-import { isWikiJobCancellation, WikiJobContentError, WikiJobInfraError, type WikiJobContext, type WikiJobRunner } from './wiki-job-executor';
-import { readWikiJobCarry, wikiJobCarryWriter } from './wiki-jobs';
+import {
+  isWikiJobCancellation, WikiJobContentError, WikiJobInfraError, WikiModelAnswerLooped, WikiModelRequestServerFailed, type WikiJobContext, type WikiJobRunner,
+} from './wiki-job-executor';
+import { readWikiJobCarry, wikiJobCarryWriter, writeWikiJobCarry } from './wiki-jobs';
 import { wikiJobModelCalls, wikiModelRequestsAsked, type WikiModelRequestCall } from './wiki-model-queue';
+import { WikiModelWaitCancelled } from './wiki-model-queue.service';
 import {
   buildWikiMaintainOps,
   mergeWikiMaintainBuilt,
@@ -117,6 +141,7 @@ import {
 import { WikiDocsSnapshotRepo } from './wiki-docs-build-job';
 import { wikiPlanDocPaths, wikiDocCleanPath, wikiDocRepoPieces, type WikiDocShown, type WikiDocPiece, type WikiDocsPlanDoc } from './wiki-docs-writer';
 import { verifyWikiOps } from './wiki-verify-job';
+import type { WikiVerifyRepoEvidence } from './wiki-verify';
 
 /**
  * The `maintain` job (contracts/wiki.contract.json `jobs.kindRuns.maintain`, `maintenance.job.server`;
@@ -188,6 +213,8 @@ export interface WikiMaintainJobDeps {
   repoWake?: WikiRepoOpWake;
   /** The specs' handle on how long one repository operation is waited for. */
   repoWaitMs?: number;
+  triageChallengesMax?: number;
+  stalenessSweepMax?: number;
 }
 
 /** The principal the run writes as: the space's maintenance, with no session and no user (the docs job's own). */
@@ -209,6 +236,8 @@ export interface WikiMaintainReport {
   unchanged: number;
   offTopic: number;
   entries: { extracted: number; kept: number; dropped: number; foreign: number; principles: number; platform?: number };
+  /** The sessions whose extraction answer fell into a repetition loop, with nothing taken from them (`maintenance.job.server.loops`). */
+  looped?: string[];
   /**
    * The pass that only checks the agent's notes (contract `maintenance.job.report`), apart from `entries`, which stays the
    * extraction's. Its ops go through the same steps as the extraction's, and count in `ops` with them.
@@ -236,6 +265,12 @@ export interface WikiMaintainReport {
    * held at the run's commit (`anchorRules.verify.skip`), which were neither sent nor written.
    */
   anchors?: { entries: number; changed: number; missing: number; skipped: number };
+  staleness?: { checked: number; kept: number; amended: number; retired: number; unsettled: number };
+  /**
+   * The spot checks this attempt settled (contract `reviewModes.spotChecks.settled`): researched, and of them kept, amended,
+   * retired, left with no answer, waiting for room, and found changed since their op applied (`conflict`).
+   */
+  spotChecks?: { checked: number; kept: number; amended: number; retired: number; unsettled: number; deferred: number; conflict: number };
   docs?: WikiMaintainDocsReport;
   /** The repository tier the run read, and why it read less than git (contract `repoOps.tiers`); null on git. */
   repo?: { tier: WikiRepoTier; reason: WikiRepoTierReason | null };
@@ -273,7 +308,7 @@ export interface WikiMaintainDocsReport {
 // ── What a run carries to its replay (contract `jobs.carry.kinds.maintain`) ─────────────────────
 
 /** The pipeline up to the cursor's advance: what the attempts whose advance was written read, took and recorded. */
-type WikiMaintainPipelineCarry = Pick<WikiMaintainReport, 'sessions' | 'dossiers' | 'unchanged' | 'offTopic' | 'entries' | 'ops'> & {
+type WikiMaintainPipelineCarry = Pick<WikiMaintainReport, 'sessions' | 'dossiers' | 'unchanged' | 'offTopic' | 'entries' | 'looped' | 'ops'> & {
   /** Absent from what an attempt from before the pass was wired in carried. */
   claims?: WikiMaintenanceClaimsReport;
   refused: string[];
@@ -296,6 +331,10 @@ interface WikiMaintainCarry {
   /** The verdicts recorded: the run's own ops', and the adopted ones'. */
   verification?: { verified: number; adopted: number };
   docs?: WikiMaintainDocsCarry;
+  /** The remainder of the single ordered triage selection for this run. */
+  triage?: string[];
+  /** The remainder of the run's spot-check selection (`reviewModes.spotChecks.settled`), in its order. */
+  spotChecks?: string[];
 }
 
 /** The carry as the job's row holds it, a copy: a job nothing was carried for reads as one with nothing in it. */
@@ -328,6 +367,7 @@ interface WikiMaintainContext {
   expect: string;
   runSessions: number;
   catchUp: string | null;
+  extractionCooldownUntil: string | null;
 }
 
 /** One page the run read, as the server's tokens name it: where it starts and where it ends. */
@@ -336,13 +376,29 @@ interface WikiMaintainPageRead {
   cursor: string;
 }
 
+/** A content search's answer as the runner settled it (`result.grep`), or null when it is none. */
+function grepAnswerOf(result: Record<string, unknown> | null): RepoGrepAnswer | null {
+  const answer = result?.grep as Record<string, unknown> | undefined;
+  if (!answer || typeof answer !== 'object' || typeof answer.sha !== 'string' || !Array.isArray(answer.hits)) return null;
+  const hits = answer.hits.flatMap((hit: unknown) => {
+    const one = hit as { path?: unknown; line?: unknown; text?: unknown } | null;
+    return typeof one?.path === 'string' && typeof one.line === 'number' && typeof one.text === 'string'
+      ? [{ path: one.path, line: one.line, text: one.text }] : [];
+  });
+  return {
+    sha: answer.sha, hits, files: Number(answer.files) || 0, matches: Number(answer.matches) || 0, complete: answer.complete === true,
+    ...(typeof answer.invalid === 'string' && answer.invalid !== '' ? { invalid: answer.invalid } : {}),
+  };
+}
+
 /** The repository at one commit, as this run reads it. */
 interface WikiMaintainSnapshot {
   /** The commit — or, read from a folder, its tree hash (docs/wiki-repo-tiers-design.md §4.2). */
   sha: string;
   /** What it was read from: on a folder there are no commits, and no diffs between them. */
   source: WikiRepoSnapshotSource;
-  index: WikiPlanSnapshotIndex & { readme?: string; commits?: string[] | null; noOrigin?: boolean };
+  /** testSymbols: what test files declare (index version 2), which research searches by name and nothing else reads. */
+  index: WikiPlanSnapshotIndex & { readme?: string; commits?: string[] | null; noOrigin?: boolean; testSymbols?: Record<string, string[] | null> | null };
   files: string[];
   sizes: Map<string, number>;
   about: string;
@@ -387,7 +443,8 @@ class WikiMaintainStop extends Error {
 /** Run one `maintain` job: its run row, the whole pipeline, and what its end leaves. */
 export async function runWikiMaintainJob(context: WikiJobContext, deps: WikiMaintainJobDeps): Promise<Record<string, unknown>> {
   const runId = readRunId(context.job.input);
-  return new WikiMaintainRun(context, deps, runId, readBackfill(context.job.input), context.job.input?.acceptFolder === true).execute();
+  return new WikiMaintainRun(context, deps, runId, readBackfill(context.job.input), context.job.input?.acceptFolder === true,
+    context.job.input?.answers === true).execute();
 }
 
 /** The job's input as its row holds it: the run it executes (`maintenance.job.server`). */
@@ -461,6 +518,8 @@ class WikiMaintainRun {
   private wholeFile = false;
   /** Whether the space's runner reads a working directory that is not git as a folder (`wiki-repo-op-folder/v1`). */
   private readsFolders = false;
+  /** Whether the space's runner searches what files say (`wiki-repo-op-grep/v1`): research's grep look, method 8. */
+  private searchesContents = false;
   /** A folder's snapshot was taken again this run, after a read found it moved: it is taken again once at most. */
   private snapshotRetaken = false;
   /** The tree hash a folder's reads were asked at before its snapshot was taken again: read at the new one instead. */
@@ -487,6 +546,11 @@ class WikiMaintainRun {
     private readonly backfill: WikiMaintainBackfill | null = null,
     /** `Use this folder` (contract `maintenance.run`): this run's folder snapshot is kept whatever it shares with the last. */
     private readonly acceptFolder = false,
+    /**
+     * A run an owner's answer made (contract `reviewModes.challenge.question.resume`): it reads the repository and continues the
+     * investigations whose questions were answered, and nothing else.
+     */
+    private readonly answers = false,
   ) {
     if (backfill) this.report.backfill = { reason: backfill.reason, unread: [], heldBack: [] };
   }
@@ -561,9 +625,9 @@ class WikiMaintainRun {
     };
     let position = this.position;
     let advanced = false;
-    if (this.backfill) {
+    if (this.backfill || this.answers) {
       await finishWikiBackfillJob(this.deps.prisma, job.ownerId, job.spaceId, job.id, end);
-      if (stop === null) this.jobContext.log('every step succeeded: the backfill leaves the cursor where it was');
+      if (stop === null) this.jobContext.log(`every step succeeded: the ${this.answers ? 'answers run' : 'backfill'} leaves the cursor where it was`);
     } else {
       const answer = await finishWikiMaintenanceJob(this.deps.prisma, this.deps.maintenance, job.ownerId, job.spaceId, job.id, { ...end, to: stop === null ? this.cursor : null });
       position = answer.state.position ?? this.position;
@@ -608,9 +672,18 @@ class WikiMaintainRun {
       report.unchanged += pipeline.unchanged;
       report.offTopic += pipeline.offTopic;
       report.entries = addCounts(report.entries, pipeline.entries);
+      if (pipeline.looped || report.looped) report.looped = [...(pipeline.looped ?? []), ...(report.looped ?? [])];
       if (pipeline.claims) report.claims = addCounts(report.claims, pipeline.claims);
       report.ops = addCounts(report.ops, pipeline.ops);
       report.cursorAdvanced = true;
+    }
+    if (!this.backfill) {
+      const applied = await this.deps.prisma.wikiChangesetOp.count({ where: {
+        ownerId: job.ownerId, changeset: { jobId: job.id, spaceId: job.spaceId, origin: 'maintenance' },
+        answersChallenge: { not: null }, appliedByMode: 'automatic',
+      } });
+      report.ops = { ...report.ops, recorded: report.ops.recorded + applied, proposed: report.ops.proposed + applied,
+        applied: report.ops.applied + applied };
     }
     // Off the rows, so that a verdict any attempt recorded is counted once, an adopted op's among them.
     report.claims = {
@@ -685,7 +758,7 @@ class WikiMaintainRun {
   private pipelineCarry(): WikiMaintainPipelineCarry {
     const now: WikiMaintainPipelineCarry = {
       sessions: this.report.sessions, dossiers: this.report.dossiers, unchanged: this.report.unchanged, offTopic: this.report.offTopic,
-      entries: { ...this.report.entries }, claims: { ...this.report.claims }, ops: { ...this.report.ops }, refused: [...this.refused], advanced: this.advanced,
+      entries: { ...this.report.entries }, ...(this.report.looped ? { looped: [...this.report.looped] } : {}), claims: { ...this.report.claims }, ops: { ...this.report.ops }, refused: [...this.refused], advanced: this.advanced,
     };
     const before = this.earlier.pipeline;
     if (!before) return now;
@@ -695,6 +768,7 @@ class WikiMaintainRun {
       unchanged: before.unchanged + now.unchanged,
       offTopic: before.offTopic + now.offTopic,
       entries: addCounts(before.entries, now.entries),
+      ...(before.looped || now.looped ? { looped: [...(before.looped ?? []), ...(now.looped ?? [])] } : {}),
       claims: before.claims ? addCounts(before.claims, now.claims!) : now.claims,
       ops: addCounts(before.ops, now.ops),
       refused: [...before.refused, ...now.refused],
@@ -726,6 +800,22 @@ class WikiMaintainRun {
     await this.keep();
   }
 
+  private canTriage(): boolean {
+    return this.context.reviewMode === 'automatic' && !this.backfill && this.snapshot !== null;
+  }
+
+  private canStalenessSweep(): boolean {
+    return this.context.reviewMode === 'automatic' && !this.backfill && this.snapshot !== null && this.snapshot.source === 'git';
+  }
+
+  private extractionCooldownActive(now: Date = new Date()): boolean {
+    if (this.backfill || this.context.reviewMode !== 'automatic') return false;
+    const until = this.context.extractionCooldownUntil;
+    if (!until) return false;
+    const ms = new Date(until).getTime();
+    return !Number.isNaN(ms) && now.getTime() < ms;
+  }
+
   /**
    * The pipeline in order (`wikiMaintainRun.steps`), answering where it stopped, or null.
    *
@@ -738,33 +828,67 @@ class WikiMaintainRun {
     let step = 'repo';
     try {
       await this.probe();
-      step = 'dossiers';
-      const dossiers = await this.dossiers();
-      let ops: WikiMaintainOp[] = [];
-      let noted: WikiMaintainOp[] = [];
-      if (dossiers.length > 0) {
-        if (!this.backfill) {
-          step = 'extract';
-          ops = await this.extractAll(dossiers);
+      if (this.answers) {
+        if (this.canTriage()) {
+          step = 'triageChallenges';
+          await this.triageChallenges();
         }
-        step = 'claims';
-        noted = await this.checkClaimsAll(dossiers);
+        return null;
       }
-      step = 'self-check';
-      // The extraction's batches first: recorded after them, an op of the notes has what they wrote among its neighbours.
-      let batches = [...await this.selfCheck(ops), ...await this.selfCheck(noted)];
-      step = 'breaker';
-      batches = this.breaker(batches);
-      step = 'propose';
-      await this.propose(batches);
-      if (!this.backfill) {
-        step = 'advance';
-        await this.advance();
+      if (this.extractionCooldownActive()) {
+        // Leave the cursor at its current watermark so unread sessions wait until cooldown elapses
+        // and finishWikiMaintenanceJob records a clean succeeded run without moving the cursor.
+        const cursorRow = await this.deps.prisma.wikiCursor.findUnique({
+          where: { spaceId_source: { spaceId: this.jobContext.job.spaceId, source: 'facts' } },
+          select: { positionAt: true, positionKind: true, positionRef: true },
+        });
+        const watermark = cursorRow?.positionAt && cursorRow.positionKind && cursorRow.positionRef
+          ? { at: cursorRow.positionAt, kind: cursorRow.positionKind as never, ref: cursorRow.positionRef }
+          : null;
+        this.cursor = encodeCursorToken(this.jobContext.job.spaceId, watermark);
+        this.jobContext.log(`maintenance extraction is in cooldown until ${this.context.extractionCooldownUntil}: `
+          + 'skipping session extraction while keeping verification, anchors, challenge triage, staleness sweep, and docs active');
+      } else {
+        step = 'dossiers';
+        const dossiers = await this.dossiers();
+        let ops: WikiMaintainOp[] = [];
+        let noted: WikiMaintainOp[] = [];
+        if (dossiers.length > 0) {
+          if (!this.backfill) {
+            step = 'extract';
+            ops = await this.extractAll(dossiers);
+          }
+          step = 'claims';
+          noted = await this.checkClaimsAll(dossiers);
+        }
+        step = 'self-check';
+        // The extraction's batches first: recorded after them, an op of the notes has what they wrote among its neighbours.
+        let batches = [...await this.selfCheck(ops), ...await this.selfCheck(noted)];
+        step = 'breaker';
+        batches = await this.breaker(batches);
+        step = 'propose';
+        await this.propose(batches);
+        if (!this.backfill) {
+          step = 'advance';
+          await this.advance();
+        }
       }
       step = 'verify';
       await this.verify();
+      // Snapshot pre-anchors anchorCheckedRef for Machine-Tier entries before anchors() refreshes path checks.
+      const stalenessPre = this.canStalenessSweep() ? await this.collectStalenessPreAnchors() : null;
       step = 'anchors';
       await this.anchors();
+      if (this.canTriage()) {
+        step = 'triageChallenges';
+        await this.triageChallenges();
+        step = 'settleSpotChecks';
+        await this.settleSpotChecks();
+      }
+      if (this.canStalenessSweep() && stalenessPre && stalenessPre.length > 0) {
+        step = 'stalenessSweep';
+        await this.stalenessSweep(stalenessPre);
+      }
       if (!this.backfill) {
         step = 'docs';
         await this.docs();
@@ -792,7 +916,7 @@ class WikiMaintainRun {
     const reviewMode = ((settings?.reviewMode as WikiReviewMode | undefined) ?? 'tiered');
     const activeEntries = await prisma.wikiEntry.count({ where: { ownerId: job.ownerId, spaceId: job.spaceId, status: 'active' } });
     const pendingInSpace = reviewMode === 'manual'
-      ? await prisma.wikiChangesetOp.count({ where: { ownerId: job.ownerId, decision: 'pending', spotCheck: false, changeset: { spaceId: job.spaceId } } })
+      ? await prisma.wikiChangesetOp.count({ where: { ownerId: job.ownerId, decision: 'pending', spotCheck: false, op: { not: 'challenge' }, changeset: { spaceId: job.spaceId } } })
       : 0;
     const topics = await prisma.wikiTopic.findMany({
       where: { ownerId: job.ownerId, spaceId: job.spaceId },
@@ -815,6 +939,7 @@ class WikiMaintainRun {
       // covers it, and a run that expects none reads this many sessions.
       runSessions: wikiMaintenanceRunSessions({ mode: reviewMode, activeEntries, pendingInSpace }),
       catchUp,
+      extractionCooldownUntil: typeof settings?.extractionCooldownUntil === 'string' ? settings.extractionCooldownUntil : null,
     };
   }
 
@@ -845,6 +970,8 @@ class WikiMaintainRun {
     this.wholeFile = readiness.runner?.wholeFile === true;
     // Whether it reads a working directory that is not git as a folder (design §4.3): the enqueue allows it then.
     this.readsFolders = readiness.runner?.folder === true;
+    // Whether research may search what files say: a runner without it is handed no grep, and research offers none.
+    this.searchesContents = readiness.runner?.grep === true;
     let settled: WikiRepoOpWait;
     try {
       settled = await this.askSnapshot();
@@ -884,7 +1011,9 @@ class WikiMaintainRun {
     if (!snapshot || snapshot.sha !== sha) {
       throw new WikiJobInfraError(`REPO_OP_FAILED: the space holds no snapshot of ${sha.slice(0, 12)}, the commit the snapshot named`);
     }
-    const raw = JSON.parse(snapshot.index) as WikiPlanSnapshotIndex & { readme?: string; commits?: string[] | null; source?: string; noOrigin?: boolean };
+    const raw = JSON.parse(snapshot.index) as WikiPlanSnapshotIndex & {
+      readme?: string; commits?: string[] | null; source?: string; noOrigin?: boolean; testSymbols?: Record<string, string[] | null> | null;
+    };
     const files = (raw.files ?? []).map((file) => file.path);
     const sizes = new Map((raw.files ?? []).map((file) => [file.path, Number(file.size) || 0]));
     const source: WikiRepoSnapshotSource = snapshot.source === 'folder' || raw.source === 'folder' ? 'folder' : 'git';
@@ -1111,7 +1240,12 @@ class WikiMaintainRun {
 
   // ── Extraction ────────────────────────────────────────────────────────────────────────────────
 
-  /** Ask the model about every dossier, a few at a time, and stop the run at the first failure. */
+  /**
+   * Ask the model about every dossier, a few at a time, and stop the run at the first failure. An answer that fell into a
+   * repetition loop is not one: that session yields nothing and the run goes on. But the cursor moves past a session whether or
+   * not it yielded, and one with no later record is never read again, so a few such sessions in one run are read as the model
+   * server's fault and stop the run here, before anything is recorded: the next run reads all of them again.
+   */
   private async extractAll(dossiers: readonly WikiDossier[]): Promise<WikiMaintainOp[]> {
     const results = new Array<WikiMaintainOp[]>(dossiers.length).fill([]);
     const failures = new Array<Error | null>(dossiers.length).fill(null);
@@ -1124,6 +1258,11 @@ class WikiMaintainRun {
       }
     });
     if (failure !== null) throw failure;
+    const looped = this.report.looped ?? [];
+    if (looped.length >= WIKI_MAINTENANCE_JOB.loopedSessionsMax) {
+      throw new WikiJobContentError(`the answers for ${looped.length} of ${dossiers.length} session(s) fell into a repetition loop, which points at the `
+        + 'model server and not at the sessions: nothing was taken, and the next run reads them again');
+    }
     const ops: WikiMaintainOp[] = [];
     const seen = new Set<string>();
     results.forEach((list, i) => {
@@ -1166,7 +1305,15 @@ class WikiMaintainRun {
       prompt: wikiMaintainPrompt(this.context, this.about(), dossier.text),
       maxTokens: WIKI_MAINTAIN_JOB.extractMaxTokens,
     };
-    const answer = await this.ask(step, dossier.sessionId, call.system, call.prompt, call.maxTokens, extractionMaterial(dossier));
+    let answer: { text: string };
+    try {
+      answer = await this.ask(step, dossier.sessionId, call.system, call.prompt, call.maxTokens, extractionMaterial(dossier));
+    } catch (error) {
+      if (!(error instanceof WikiModelAnswerLooped)) throw error;
+      (this.report.looped ??= []).push(dossier.sessionId);
+      this.jobContext.log(`  ${JSON.stringify(cutRunes(dossier.title, 60))} (session ${dossier.sessionId}): nothing taken from it — ${error.message}`);
+      return [];
+    }
     if (wikiMaintainOffTopic(answer.text)) {
       this.report.offTopic += 1;
       this.jobContext.log(`  ${JSON.stringify(cutRunes(dossier.title, 60))}: not about this repository — nothing taken from it`);
@@ -1403,9 +1550,15 @@ class WikiMaintainRun {
    * while what their ops would change fits, and from the first page that does not fit every op is held back
    * and the cursor stops where that page starts.
    */
-  private breaker(batches: WikiMaintainBatch[]): WikiMaintainBatch[] {
-    const { remaining, bounded } = wikiMaintainRemaining(this.breakerRead, this.context);
-    if (!bounded) return batches;
+  private async breaker(batches: WikiMaintainBatch[]): Promise<WikiMaintainBatch[]> {
+    const { remaining: available, bounded } = wikiMaintainRemaining(this.breakerRead, this.context);
+    if (!bounded || !batches.length) return batches;
+    const { ownerId, spaceId } = this.jobContext.job;
+    // What the run's research may change keeps its room: the open challenges, and the spot checks it settles.
+    const challenges = this.canTriage() ? await this.deps.prisma.wikiChangesetOp.count({
+      where: { ownerId, decision: 'pending', changeset: { spaceId }, OR: [{ op: 'challenge' }, { spotCheck: true }] },
+    }) : 0;
+    const remaining = available - Math.min(Math.ceil(available / 2), challenges, this.deps.triageChallengesMax ?? WIKI_CHALLENGE_TRIAGE.max);
     const named = this.backfill?.sessions ?? null;
     const held = wikiMaintainBreakerHold(batches, this.pageOf, named ? named.length : Math.max(this.pages.length, 1), remaining);
     if (held.stop === null) return batches;
@@ -1522,8 +1675,65 @@ class WikiMaintainRun {
    */
   private async verify(): Promise<void> {
     if (this.context.reviewMode !== 'automatic') return;
-    await this.verifyOwn();
-    await this.adopt();
+    const repoVerify = this.negativeRepoVerifier();
+    await this.verifyOwn(repoVerify);
+    await this.adopt(repoVerify);
+  }
+
+  /**
+   * Build the `origin/main` repository evidence reader for verifying negative ops (`retire`/`supersede`)
+   * once `this.snapshot !== null` and `this.snapshot.source === 'git'`. Returns `undefined` when the
+   * runner is offline (`this.snapshot === null`) or the space is a non-git folder so repo-backed negative
+   * ops remain `decision = 'verifying'` rather than being falsely rejected.
+   */
+  private negativeRepoVerifier():
+    | ((item: WikiVerificationItem) => Promise<{ evidence: WikiVerifyRepoEvidence; grounded: boolean }>)
+    | undefined {
+    const snapshot = this.snapshot;
+    if (snapshot === null || snapshot.source !== 'git') return undefined;
+    const snapshotCommits = new Set((snapshot.index.commits ?? []).map((sha) => sha.toLowerCase()));
+    const diffs = new Map<string, Array<{ path: string; from: string | null; status: string }>>();
+    let literalsPromise: Promise<string[]> | null = null;
+    const getLiterals = () => (literalsPromise ??= ownerEnvLiterals(this.deps.prisma, this.jobContext.job.ownerId));
+    return async (item: WikiVerificationItem) => {
+      const literals = await getLiterals();
+      const clean = (value: string) => redactSecrets(stripNul(value), { literals }).text;
+      const anchors = item.target?.anchors ?? [];
+      const targetPaths = [...new Set(anchors.flatMap((a) => ('path' in a ? [a.path] : [])))];
+      const citedCommits = [...new Set(item.sources.filter((s) => s.kind === 'commit' && s.ref).map((s) => s.ref))];
+      const commits = citedCommits.map((sha) => ({ sha, onOriginMain: snapshotCommits.has(sha.toLowerCase()) }));
+      const base = [
+        item.target?.anchorCheckedRef ?? null,
+        ...anchors.flatMap((a) => (a.type === 'commit' ? [a.sha] : [])),
+      ].find((ref): ref is string => Boolean(ref) && ref !== snapshot.sha && snapshotCommits.has(ref!.toLowerCase()));
+      let diff: Array<{ path: string; from: string | null; status: string }> = [];
+      if (base && targetPaths.length > 0) {
+        if (!diffs.has(base)) diffs.set(base, (await this.diffOf(base, snapshot.sha)).files);
+        diff = diffs.get(base)!.filter((f) => targetPaths.includes(f.path) || (f.from !== null && targetPaths.includes(f.from)));
+      }
+      const relevant = [...new Set([...targetPaths, ...diff.map((f) => f.path)])].slice(0, 8);
+      const present = relevant.filter((p) => snapshot.sizes.has(p));
+      const reads = present.length > 0 ? await this.readFiles(snapshot.sha, present, snapshot.sizes) : null;
+      const files: Record<string, string | null> = {};
+      let readAnyFile = false;
+      let confirmedMissingPath = false;
+      for (const filePath of relevant) {
+        if (!snapshot.sizes.has(filePath)) {
+          files[filePath] = null;
+          if (targetPaths.includes(filePath)) confirmedMissingPath = true;
+          continue;
+        }
+        const text = wikiRepoFileText(reads?.get(filePath));
+        const cleaned = text ? clean(text).slice(0, 8000) : '';
+        files[filePath] = cleaned || null;
+        if (cleaned !== '') readAnyFile = true;
+      }
+      const grounded = readAnyFile || confirmedMissingPath || diff.length > 0 || commits.some((c) => c.onOriginMain);
+      return {
+        evidence: { sha: snapshot.sha, files, diff, commits },
+        grounded,
+      };
+    };
   }
 
   /**
@@ -1531,7 +1741,9 @@ class WikiMaintainRun {
    * retry unit (`verifyWikiOps`); what still has no verdict fails nothing, and once this job has ended the space's next
    * run adopts it ({@link adopt}).
    */
-  private async verifyOwn(): Promise<void> {
+  private async verifyOwn(
+    repoVerify?: (item: WikiVerificationItem) => Promise<{ evidence: WikiVerifyRepoEvidence; grounded: boolean }>,
+  ): Promise<void> {
     const result = { verified: 0, failed: 0, waitingForNextRun: 0 };
     this.report.verification = result;
     // The extraction's ops first and whole: only then is what they wrote live, for a note's op read after them to be a
@@ -1547,6 +1759,7 @@ class WikiMaintainRun {
           promptedBy,
           refused,
           recorded: () => this.verdictRecorded(false),
+          repoVerify,
         });
         result.verified += summary.verified;
         failed = summary.failed;
@@ -1569,16 +1782,21 @@ class WikiMaintainRun {
   /**
    * Verify what ended sessions and the space's ended runs — their jobs, never this one — left waiting for their
    * verification in the space (`reviewModes.verification.adoption`): at most `rules.adoptOpsMax` of them, oldest first,
-   * after the run's own. One left without a verdict waits for the next run.
+   * after the run's own. Once `this.snapshot !== null` on git, also verifies repo-backed negative ops from active
+   * sessions so they do not wait for session end. One left without a verdict waits for the next run.
    */
-  private async adopt(): Promise<void> {
+  private async adopt(
+    repoVerify?: (item: WikiVerificationItem) => Promise<{ evidence: WikiVerifyRepoEvidence; grounded: boolean }>,
+  ): Promise<void> {
     const { job } = this.jobContext;
     const summary = await verifyWikiOps(this.jobContext, this.deps.wiki, this.deps.model, {
       sessionId: null,
       jobId: job.id,
       adopt: true,
+      includeActiveNegativeOps: repoVerify !== undefined,
       max: WIKI_MAINTENANCE_JOB.adoptOpsMax,
       recorded: () => this.verdictRecorded(true),
+      repoVerify,
     });
     this.report.verification ??= { verified: 0, failed: 0, waitingForNextRun: 0 };
     this.report.verification.adopted = { ops: summary.looked, verified: summary.verified, failed: summary.failed };
@@ -1756,6 +1974,282 @@ class WikiMaintainRun {
       + `left ${skipped} entr(ies) alone: every anchor of theirs still held at this commit`);
   }
 
+  private readonly diffCache = new Map<string, Array<{ path: string; from: string | null; status: string }>>();
+  private researchSnapshot: ChallengeSnapshot | null = null;
+
+  private async cachedDiff(base: string, head: string): Promise<Array<{ path: string; from: string | null; status: string }>> {
+    const key = `${base}..${head}`;
+    if (!this.diffCache.has(key)) this.diffCache.set(key, (await this.diffOf(base, head)).files);
+    return this.diffCache.get(key)!;
+  }
+
+  private async collectStalenessPreAnchors(): Promise<Array<{ id: string; anchorCheckedRef: string; anchors: Prisma.JsonValue }>> {
+    const snapshot = this.snapshot;
+    if (!snapshot || snapshot.source !== 'git') return [];
+    const { ownerId, spaceId } = this.jobContext.job;
+    const reaches = new Set((snapshot.index.commits ?? []).map((sha) => sha.toLowerCase()));
+    const limit = this.deps.stalenessSweepMax ?? WIKI_STALENESS_SWEEP.maxEntriesPerRun;
+    const rows = await listStaleMachineCandidates(this.deps.prisma, ownerId, spaceId, snapshot.sha, Math.max(limit * 8, 200));
+    return rows.filter((row) => reaches.has(row.anchorCheckedRef.toLowerCase()));
+  }
+
+  /**
+   * Bounded proactive staleness sweep (contract `maintenance.job.stalenessSweep`): selects up to
+   * `stalenessSweepMax` (default 25) Machine-Tier entries whose anchored file paths were modified on
+   * origin/main since `anchorCheckedRef` (even when the file still exists), researches them against
+   * origin/main via the Phase 2 triage pipeline, and applies verdicts within the 10% circuit breaker.
+   */
+  private async stalenessSweep(
+    preCandidates: ReadonlyArray<{ id: string; anchorCheckedRef: string; anchors: Prisma.JsonValue }>,
+  ): Promise<void> {
+    const snapshot = this.snapshot;
+    if (!snapshot || snapshot.source !== 'git') return;
+    const { ownerId, spaceId, id: jobId } = this.jobContext.job;
+    const automatic = await this.deps.prisma.wikiSpace.findFirst({
+      where: { id: spaceId, ownerId, settings: { path: ['reviewMode'], equals: 'automatic' } },
+      select: { id: true },
+    });
+    if (!automatic) return;
+
+    // Strictly respect the 10% run circuit breaker before spending model calls.
+    const run = await wikiMaintenanceRunChanges(this.deps.prisma, ownerId, spaceId, { jobId, sessionId: null });
+    const active = await this.deps.prisma.wikiEntry.count({ where: { ownerId, spaceId, status: 'active' } }) - run.activeDelta;
+    if (active >= WIKI_REVIEW_RULES.breakerMinActiveEntries) {
+      const limit = Math.floor((active * WIKI_REVIEW_RULES.breakerMaxChangedPercent) / 100);
+      if (run.changed.length >= limit) {
+        this.jobContext.log(`staleness sweep skipped: run circuit breaker already at ${run.changed.length}/${limit}`);
+        return;
+      }
+    }
+
+    const maxEntries = this.deps.stalenessSweepMax ?? WIKI_STALENESS_SWEEP.maxEntriesPerRun;
+    const picked: Array<{ id: string; baseRef: string; modifiedPaths: string[] }> = [];
+    const diffNames = new Map<string, WikiAnchorDiffNames>();
+    let extraDiffs = 0;
+    const maxExtraDiffs = WIKI_MAINTAIN_JOB.anchorDiffsMax;
+
+    for (const candidate of preCandidates) {
+      if (picked.length >= maxEntries) break;
+      const base = candidate.anchorCheckedRef;
+      let names = diffNames.get(base);
+      if (!names) {
+        const key = `${base}..${snapshot.sha}`;
+        if (!this.diffCache.has(key)) {
+          if (extraDiffs >= maxExtraDiffs) continue;
+          extraDiffs += 1;
+        }
+        try {
+          const files = await this.cachedDiff(base, snapshot.sha);
+          names = anchorDiffNames(files);
+          diffNames.set(base, names);
+        } catch {
+          continue;
+        }
+      }
+      const anchors = storedAnchors(candidate.anchors);
+      const modifiedPaths = [...new Set(
+        anchors.flatMap((anchor) => {
+          if (anchor.type !== 'path' && anchor.type !== 'symbol') return [];
+          const normalized = anchorGitPath(anchor.path);
+          return normalized !== null && names!.any.has(normalized) ? [anchor.path] : [];
+        }),
+      )];
+      if (modifiedPaths.length > 0) picked.push({ id: candidate.id, baseRef: base, modifiedPaths });
+    }
+    if (!picked.length) return;
+
+    // Re-read current entry state after anchors() and triageChallenges() so entries that just became
+    // challenged or inactive are skipped and current revisions/anchors match.
+    const currentEntries = await this.deps.prisma.wikiEntry.findMany({
+      where: {
+        ownerId,
+        spaceId,
+        id: { in: picked.map((item) => item.id) },
+        status: 'active',
+        challenged: false,
+        trust: { in: ['auto', 'unreviewed'] },
+        kind: { not: 'principle' },
+      },
+      select: { id: true, kind: true, title: true, summary: true, fields: true, anchors: true, currentRevision: true },
+    });
+    const byId = new Map(currentEntries.map((entry) => [entry.id, entry]));
+    const candidates: WikiStalenessCandidate[] = [];
+    for (const item of picked) {
+      const entry = byId.get(item.id);
+      if (!entry) continue;
+      candidates.push({
+        id: entry.id,
+        kind: entry.kind,
+        title: entry.title,
+        summary: entry.summary,
+        fields: entry.fields,
+        anchors: entry.anchors,
+        currentRevision: entry.currentRevision,
+        baseRef: item.baseRef,
+        modifiedPaths: item.modifiedPaths,
+      });
+    }
+    if (!candidates.length) return;
+
+    const literals = await ownerEnvLiterals(this.deps.prisma, ownerId);
+    const repo = this.challengeSnapshot(snapshot);
+    const research: WikiStalenessResearch[] = [];
+    for (const candidate of candidates) {
+      research.push(await researchWikiStaleness(candidate, repo, literals, (id, system, prompt, maxTokens) =>
+        this.askResearch('stalenessSweep', id, system, prompt, maxTokens)).catch((error: unknown) => {
+        // One answer stuck in a loop ends this entry's investigation, not the sweep (2026-12-18: 79 of them).
+        if (!(error instanceof WikiModelAnswerLooped)) throw error;
+        this.jobContext.log(`entry ${candidate.id}: no answer could be taken (${error.message})`);
+        return unansweredWikiStaleness(candidate, repo, error.message);
+      }));
+      if (this.snapshot?.sha !== snapshot.sha) return;
+    }
+    const result = await this.deps.wiki.applyStalenessResearch(ownerId, spaceId, jobId, research);
+    this.report.staleness = result;
+    this.jobContext.log(`staleness sweep checked ${result.checked} path-modified Machine-Tier entr(ies): `
+      + `${result.kept} kept, ${result.amended} amended, ${result.retired} retired, ${result.unsettled} unsettled`);
+  }
+
+  private async triageChallenges(): Promise<void> {
+    const snapshot = this.snapshot!;
+    const { ownerId, spaceId, id: jobId } = this.jobContext.job;
+    // Verification can trip the space back to Tiered in this same run.
+    const automatic = await this.deps.prisma.wikiSpace.findFirst({
+      where: { id: spaceId, ownerId, settings: { path: ['reviewMode'], equals: 'automatic' } }, select: { id: true },
+    });
+    if (!automatic) return;
+    const { prisma } = this.deps;
+    const generation = this.jobContext.job.leaseGeneration;
+    const repo = this.challengeSnapshot(snapshot);
+    let pending = this.carry.triage;
+    let challenges: Awaited<ReturnType<typeof openWikiChallenges>>;
+    if (pending === undefined) {
+      // A job handed back by an older worker may already have saved a batch, even without a changeset.
+      const recorded = await prisma.wikiChangesetOp.findMany({
+        where: { ownerId, op: 'challenge', changeset: { spaceId }, OR: [
+          { payload: { path: ['research', 'jobId'], equals: jobId } },
+          { payload: { path: ['researchFailure', 'jobId'], equals: jobId } },
+        ] },
+        select: { id: true },
+      });
+      const max = this.deps.triageChallengesMax ?? WIKI_CHALLENGE_TRIAGE.max;
+      challenges = await openWikiChallenges(prisma, ownerId, spaceId, repo, max - recorded.length, recorded.map(({ id }) => id), this.answers);
+      pending = challenges.map(({ id }) => id);
+      if (!await writeWikiJobCarry(prisma, { id: jobId, generation, carry: { ...this.carry, triage: pending } })) {
+        throw new WikiModelWaitCancelled();
+      }
+      this.carry.triage = pending;
+    } else {
+      challenges = await readOpenWikiChallenges(prisma, ownerId, spaceId, pending);
+    }
+    if (!challenges.length) return;
+    const literals = await ownerEnvLiterals(prisma, ownerId);
+    for (const challenge of challenges) {
+      // A request the model server kept failing ends this challenge's investigation, not the run (2026-12-17: one
+      // mid-stream 500 ended an 85-minute run): the challenge keeps the failure, and a later run asks again. So does an
+      // answer that fell into a repetition loop.
+      const finding = await researchWikiChallenge(challenge, repo, literals, (id, system, prompt, maxTokens) =>
+        this.askResearch('triageChallenges', id, system, prompt, maxTokens)).catch((error: unknown) => {
+        return unansweredWikiChallenge(challenge, repo, whyUnanswered(error));
+      });
+      if (this.snapshot?.sha !== snapshot.sha) return;
+      this.jobContext.log(`challenge ${challenge.id}: ${finding.failed ? `no answer could be taken (${finding.rationale})`
+        : finding.question ? 'asked the owner a question' : finding.verdict}${finding.answered ? ', continuing from the owner\'s answer' : ''}`
+        + ` after ${finding.rounds} round(s)${finding.objection ? ', and an objection' : ''}`);
+      const remaining = pending.slice(pending.indexOf(challenge.id) + 1);
+      if (!await this.deps.wiki.applyChallengeResearch(ownerId, spaceId, jobId, finding, {
+        generation, carry: { ...this.carry, triage: remaining },
+      })) throw new WikiModelWaitCancelled();
+      this.carry.triage = remaining;
+    }
+  }
+
+  /**
+   * Settle the space's pending spot checks itself (contract `reviewModes.spotChecks.settled`): an Automatic space's agent
+   * researches what its review mode applied and drew, with the challenges' investigation, and maintenance applies the
+   * conclusion as its own decision. Each finding is recorded with the advance of the remaining selection, as triage's are.
+   */
+  private async settleSpotChecks(): Promise<void> {
+    const snapshot = this.snapshot!;
+    const { ownerId, spaceId, id: jobId } = this.jobContext.job;
+    const automatic = await this.deps.prisma.wikiSpace.findFirst({
+      where: { id: spaceId, ownerId, settings: { path: ['reviewMode'], equals: 'automatic' } }, select: { id: true },
+    });
+    if (!automatic) return;
+    const { prisma } = this.deps;
+    const generation = this.jobContext.job.leaseGeneration;
+    const repo = this.challengeSnapshot(snapshot);
+    let pending = this.carry.spotChecks;
+    if (pending === undefined) {
+      pending = await openWikiSpotChecks(prisma, ownerId, spaceId, repo, this.runStarted, this.deps.triageChallengesMax ?? WIKI_CHALLENGE_TRIAGE.max);
+      if (!await writeWikiJobCarry(prisma, { id: jobId, generation, carry: { ...this.carry, spotChecks: pending } })) {
+        throw new WikiModelWaitCancelled();
+      }
+      this.carry.spotChecks = pending;
+    }
+    const candidates = await readOpenWikiSpotChecks(prisma, ownerId, spaceId, pending);
+    if (!candidates.length) return;
+    const report = this.report.spotChecks ??= { checked: 0, kept: 0, amended: 0, retired: 0, unsettled: 0, deferred: 0, conflict: 0 };
+    const literals = await ownerEnvLiterals(prisma, ownerId);
+    for (const candidate of candidates) {
+      const finding = await researchWikiSpotCheck(candidate, repo, literals, (id, system, prompt, maxTokens) =>
+        this.askResearch('settleSpotChecks', id, system, prompt, maxTokens)).catch((error: unknown) => {
+        return unansweredWikiSpotCheck(candidate, repo, whyUnanswered(error));
+      });
+      if (this.snapshot?.sha !== snapshot.sha) return;
+      const remaining = pending.slice(pending.indexOf(candidate.id) + 1);
+      const outcome = await this.deps.wiki.applySpotCheckResearch(ownerId, spaceId, jobId, finding, {
+        generation, carry: { ...this.carry, spotChecks: remaining },
+      });
+      if (outcome === null) throw new WikiModelWaitCancelled();
+      this.carry.spotChecks = remaining;
+      this.jobContext.log(`spot check ${candidate.id}: ${finding.failed ? `no answer could be taken (${finding.rationale})` : finding.verdict}`
+        + ` after ${finding.rounds} round(s)${finding.objection ? ', and an objection' : ''}: ${outcome}`);
+      if (outcome === 'skipped') continue;
+      report.checked += 1;
+      report[outcome] += 1;
+    }
+  }
+
+  /** The snapshot as the challenge and staleness research reads it, the same one for both steps. */
+  private challengeSnapshot(snapshot: WikiMaintainSnapshot): ChallengeSnapshot {
+    if (this.researchSnapshot?.sha === snapshot.sha) return this.researchSnapshot;
+    this.researchSnapshot = challengeSnapshotOf(snapshot.sha, snapshot.source, snapshot.index, {
+      diff: async (from, to = snapshot.sha) => {
+        try {
+          return await this.cachedDiff(from, to);
+        } catch (error) {
+          // A diff git could not make leaves that much less evidence; one that did not settle is the platform's, as ever.
+          if (!(error instanceof WikiJobInfraError) || !error.message.startsWith('REPO_OP_FAILED')) throw error;
+          this.jobContext.log(error.message);
+          return [];
+        }
+      },
+      files: async (paths, sha = snapshot.sha) => {
+        const available = sha === snapshot.sha ? paths.filter((path) => snapshot.sizes.has(path)) : paths;
+        const reads = available.length ? await this.readFiles(sha, available, snapshot.sizes) : null;
+        return Object.fromEntries(paths.map((path) => [path, wikiRepoFileText(reads?.get(path)) || null]));
+      },
+      // What files say, at the snapshot's commit (a folder: as it is now), through the runner (repoOps.kindRuns.grep).
+      ...(this.searchesContents ? { grep: async ({ pattern, regex, path }) => {
+        const what = `the content search for "${pattern}"`;
+        const settled = await this.operation('grep', { sha: snapshot.sha, pattern, ...(regex ? { regex: true } : {}), ...(path ? { path } : {}) }, what);
+        // A search the runner could not make leaves that much less evidence, and the look says so.
+        if (settled.state !== 'succeeded') {
+          this.jobContext.log(`${what} ${settled.state}: ${settled.error ?? 'no reason given'}`);
+          return null;
+        }
+        return grepAnswerOf(settled.result);
+      } } : {}),
+    });
+    return this.researchSnapshot;
+  }
+
+  private async askResearch(step: string, id: string, system: string, prompt: string, maxTokens: number): Promise<string> {
+    const unit = id + '#' + createHash('sha256').update(system + prompt).digest('hex').slice(0, 16);
+    return (await this.ask(step, unit, system, prompt, maxTokens)).text;
+  }
+
   /**
    * What lets the anchors step leave a check standing (`anchorRules.verify.skip`): the snapshot's commit, the commits
    * it reaches, and the names of one diff to it from each commit the space's anchors were last checked at — the
@@ -1777,7 +2271,9 @@ class WikiMaintainRun {
         this.jobContext.log(`${what} ${settled.state}: the anchors last checked at ${ref.slice(0, 12)} are checked again`);
         continue;
       }
-      changed.set(ref, anchorDiffNames(diffAnswerOf(settled).files));
+      const files = diffAnswerOf(settled).files;
+      this.diffCache.set(`${ref}..${head}`, files);
+      changed.set(ref, anchorDiffNames(files));
     }
     const left = refs.slice(WIKI_MAINTAIN_JOB.anchorDiffsMax);
     this.jobContext.log(`anchors were last checked at ${refs.length} other commit(s) the snapshot reaches: ${changed.size} diffed`
@@ -2019,7 +2515,7 @@ class WikiMaintainRun {
           throw error;
         }
       },
-      write: (slug, request) => this.writeDocument(slug, request),
+      write: (slug, request, options) => this.writeDocument(slug, request, options),
       ask: async (call) => {
         try {
           const settled = await this.ask(call.step, call.unit, call.system, call.prompt, WIKI_MAINTAIN_JOB.extractMaxTokens);
@@ -2102,7 +2598,11 @@ class WikiMaintainRun {
   }
 
   /** One document's write through the shared writer (`WikiDocs.write`); a refusal is the section's, said as the runner said it. */
-  private async writeDocument(slug: string, request: WikiDocsWriteRequest): Promise<WikiDocsWriteAnswer> {
+  private async writeDocument(
+    slug: string,
+    request: WikiDocsWriteRequest,
+    options?: { forceRewrite?: boolean },
+  ): Promise<WikiDocsWriteAnswer> {
     const { job } = this.jobContext;
     try {
       // What the model wrote goes to the shared writer without any U+0000 (contract `jobs.serverWrites`): Postgres keeps
@@ -2111,6 +2611,7 @@ class WikiMaintainRun {
       const answer = await this.deps.docs.write(this.jobPrincipal(), job.spaceId, slug, stripNul(request) as unknown as Record<string, unknown>, {
         reason: 'maintenance',
         jobId: job.id,
+        ...(options?.forceRewrite ? { forceRewrite: true } : {}),
       });
       return { status: answer.status, sections: answer.sections, counts: answer.counts };
     } catch (error) {
@@ -2592,6 +3093,13 @@ export function wikiMaintainEndpointIsLocal(baseUrl: string): boolean {
     return false;
   }
   return host.endsWith('.local') || host.endsWith('.internal') || host.endsWith('.lan');
+}
+
+/** Why one investigation got no answer, for a model failure that ends it alone; any other error is thrown on, the run's. */
+function whyUnanswered(error: unknown): string {
+  if (error instanceof WikiModelAnswerLooped) return error.message;
+  if (error instanceof WikiModelRequestServerFailed) return `the model server kept failing (${error.message})`;
+  throw error;
 }
 
 /**

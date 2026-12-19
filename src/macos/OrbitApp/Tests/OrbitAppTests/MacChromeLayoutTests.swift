@@ -143,7 +143,16 @@ final class MacChromeLayoutTests: XCTestCase {
         window.isReleasedWhenClosed = false
         window.contentView = host
         window.makeKeyAndOrderFront(nil)
-        defer { window.orderOut(nil) }
+        defer {
+            // AppKit hears the posted `willEnterFullScreen` too, and one that never gets its
+            // `didEnterFullScreen` leaves the test process mid-transition: from then on AppKit drops
+            // the key events later tests send (MacComposerHistoryTests' arrow keys reached no text
+            // view). Close that transition once the chrome hook has left the window, so the hook's
+            // callbacks this test checks see only the sequence above.
+            window.contentView = nil
+            NotificationCenter.default.post(name: NSWindow.didEnterFullScreenNotification, object: window)
+            window.orderOut(nil)
+        }
 
         host.layoutSubtreeIfNeeded()
         RunLoop.main.run(until: Date().addingTimeInterval(0.2))
@@ -193,6 +202,49 @@ final class MacChromeLayoutTests: XCTestCase {
         } else {
             XCTFail("Expected close button with titlebar superview after exiting fullscreen")
         }
+    }
+
+    /// A page's own toolbar item keeps the NSToolbar attached after the chrome drops its spacer; in fullscreen
+    /// AppKit would pin that toolbar as an opaque white strip, so the whole window toolbar must be hidden.
+    func testWebWindowChromeHidesChildToolbarInFullScreen() {
+        let size = NSSize(width: 1100, height: 720)
+        let host = NSHostingView(rootView: Color.clear
+            .frame(width: size.width, height: size.height)
+            .toolbar { ToolbarItem(placement: .primaryAction) { Button("Chat") {} } }
+            .orbitWebWindowChrome())
+        host.frame = NSRect(origin: .zero, size: size)
+
+        let window = NSWindow(
+            contentRect: NSRect(origin: .zero, size: size),
+            styleMask: [.titled, .closable, .miniaturizable, .resizable],
+            backing: .buffered,
+            defer: false
+        )
+        window.isReleasedWhenClosed = false
+        window.contentView = host
+        window.makeKeyAndOrderFront(nil)
+        defer {
+            // Close the posted transition (see the test above) so later tests still receive key events.
+            window.contentView = nil
+            NotificationCenter.default.post(name: NSWindow.didEnterFullScreenNotification, object: window)
+            window.orderOut(nil)
+        }
+
+        host.layoutSubtreeIfNeeded()
+        RunLoop.main.run(until: Date().addingTimeInterval(0.2))
+        XCTAssertEqual(window.toolbar?.isVisible, true)
+
+        NotificationCenter.default.post(name: NSWindow.willEnterFullScreenNotification, object: window)
+        host.layoutSubtreeIfNeeded()
+        RunLoop.main.run(until: Date().addingTimeInterval(0.2))
+        XCTAssertNotEqual(window.toolbar?.isVisible, true,
+                          "A page's toolbar item must not leave a visible toolbar (white strip) in fullscreen")
+
+        NotificationCenter.default.post(name: NSWindow.willExitFullScreenNotification, object: window)
+        NotificationCenter.default.post(name: NSWindow.didExitFullScreenNotification, object: window)
+        host.layoutSubtreeIfNeeded()
+        RunLoop.main.run(until: Date().addingTimeInterval(0.2))
+        XCTAssertEqual(window.toolbar?.isVisible, true)
     }
 
     func testWebWindowChromeSupportsChildToolbarTogglesWithoutCrashing() {

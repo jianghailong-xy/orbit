@@ -1,7 +1,7 @@
-import { memo, useRef, useState, type DragEvent as ReactDragEvent, type FocusEvent as ReactFocusEvent, type ReactNode, type TouchEvent as ReactTouchEvent } from 'react';
+import { memo, useRef, useState, type CSSProperties, type FocusEvent as ReactFocusEvent, type PointerEvent as ReactPointerEvent, type ReactNode, type TouchEvent as ReactTouchEvent } from 'react';
 import { EllipsisOutlined } from '@ant-design/icons';
 import { Menu, type MenuItem } from './ui/Menu';
-import { actionWidths, restingOffset, swipeActionsOnScreen, type SwipeSide } from '../lib/sessionSwipe';
+import { actionWidths, restingOffset, swipeActionsOnScreen, swipeReveal, type SwipeSide } from '../lib/sessionSwipe';
 
 // One row of the session list, for a plain session and a project alike: a project's row is its
 // coordinator's session row with the project's content and actions passed in
@@ -77,8 +77,7 @@ export interface SessionRowController {
   /** Each row's ⋯ by row id, where focus goes back to when a confirmation its menu opened closes. */
   kebabRef: (id: string) => (node: HTMLButtonElement | null) => void;
   kebab: (id: string) => HTMLElement | null;
-  startDrag: (e: ReactDragEvent, subject: any) => void;
-  endDrag: () => void;
+  pointerDownDrag: (e: ReactPointerEvent, subject: any, title: string) => void;
 }
 
 /** The menu a row offers, from its ⋯, a right-click or a held press. `close` closes the menu the item
@@ -189,14 +188,9 @@ export const SessionListRow = memo(function SessionListRow({
       tabIndex={0}
       onFocus={keyFocus.onFocus}
       onBlur={keyFocus.onBlur}
-      draggable={canDrag || undefined}
-      onDragStart={canDrag ? (e) => {
-        // Nothing in the list stays selected under the drag, and the image is the title alone.
-        window.getSelection()?.removeAllRanges();
-        setTitleDragImage(e.dataTransfer, title);
-        rows.startDrag(e, subject);
-      } : undefined}
-      onDragEnd={canDrag ? rows.endDrag : undefined}
+      data-session-draggable={canDrag ? 'true' : undefined}
+      onPointerDown={canDrag ? (e) => rows.pointerDownDrag(e, subject, title) : undefined}
+      onDragStart={canDrag ? (e) => e.preventDefault() : undefined}
       // While a field is open, a press anywhere else on the row keeps the field's focus (leaving the
       // field saves).
       onMouseDown={(e) => {
@@ -248,11 +242,16 @@ export const SessionListRow = memo(function SessionListRow({
             className={`session-swipe-actions ${side}${swiping ? ' dragging' : ''}${side === 'leading' && armed ? ' armed' : ''}`}
             style={{ width: Math.max(0, side === 'leading' ? offset : -offset) }}
           >
-            {swipeActionsOnScreen(side, swipe[side]).map((button) => (
+            {swipeActionsOnScreen(side, swipe[side]).map((button) => {
+              // Grown in as far as the slide allows: a whole button at a smaller size, as on iOS,
+              // not one squeezed into a share of the gap and clipped.
+              const reveal = swipeReveal(swipe[side].indexOf(button), offset);
+              return (
               <button
                 key={button.action}
                 type="button"
                 className={`session-swipe-action ${button.action}`}
+                style={{ '--swipe-reveal': reveal } as CSSProperties}
                 aria-label={button.label}
                 aria-disabled={button.disabled}
                 tabIndex={-1}
@@ -264,11 +263,12 @@ export const SessionListRow = memo(function SessionListRow({
                 <span className="session-swipe-glyph">{button.icon}</span>
                 <span className="session-swipe-title" aria-hidden="true">{button.label}</span>
               </button>
-            ))}
+              );
+            })}
           </div>
         ))}
       <div
-        className={`session-swipe${swiping ? ' dragging' : ''}`}
+        className={`session-swipe${swiping ? ' dragging' : ''}${offset ? ' slid' : ''}`}
         style={offset ? { transform: `translateX(${offset}px)` } : undefined}
       >
         {children}

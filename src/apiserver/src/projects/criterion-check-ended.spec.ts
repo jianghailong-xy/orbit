@@ -93,6 +93,7 @@ function world() {
     // hasPendingWakeSource's reads.
     watch: { findFirst: async ({ where }: any) => (watchedSessions.has(where.observerSessionId) ? { id: 'w' } : null) },
     sessionScheduledWakeup: { findFirst: async () => null },
+    managedSandbox: { findFirst: async () => null },
     sessionRequest: { findMany: async () => [], findFirst: async () => null },
     projectOpenItem: { findFirst: async () => null },
   };

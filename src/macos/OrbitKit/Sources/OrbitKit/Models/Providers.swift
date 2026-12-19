@@ -73,6 +73,9 @@ public struct ConfiguredProvider: Codable, Equatable, Sendable, Identifiable {
     /// `CursorKeyCheckState`) — and when. Both nil until a runner has checked it, and on every other key.
     public var keyCheckState: String? = nil
     public var keyCheckedAt: String? = nil
+    /// A Codex pool read as a provider (`ProviderPools.asProviders`): the only models of the runner's
+    /// catalogue its accounts' plans allow. Nil: the whole catalogue (web's `ConfiguredProvider.offeredModels`).
+    public var offeredModels: [String]? = nil
     public var id: String { slug }
 
     private enum CodingKeys: String, CodingKey {
@@ -82,6 +85,7 @@ public struct ConfiguredProvider: Codable, Equatable, Sendable, Identifiable {
         case baseUrl, hasApiKey
         case enabled
         case keyCheckState, keyCheckedAt
+        case offeredModels
     }
 
     public init(slug: String, label: String, runtime: String? = nil,
@@ -103,6 +107,43 @@ public struct ConfiguredProvider: Codable, Equatable, Sendable, Identifiable {
         self.hasApiKey = hasApiKey
         self.enabled = enabled
         self.engines = engines
+    }
+}
+
+/// A connection test of a key being saved (POST /providers/test): one tiny request to its endpoint with the
+/// key typed, on the model a session would get. Nothing is saved by it.
+public struct ProviderTestRequest: Encodable, Equatable, Sendable {
+    public let baseUrl: String
+    public let apiKey: String
+    public let model: String?
+    public let runtime: String?
+
+    public init(baseUrl: String, apiKey: String, model: String?, runtime: String?) {
+        self.baseUrl = baseUrl
+        self.apiKey = apiKey
+        self.model = model
+        self.runtime = runtime
+    }
+}
+
+/// What a connection test came to (POST /providers/test, and POST /providers/mine/:id/test on a saved key's
+/// own stored key): passed or not, in the endpoint's words — with every copy of the key taken out by the
+/// server on a saved key. A saved key's test also names the model it asked with and whether the key is on;
+/// it changes nothing on the key.
+public struct ProviderTestAnswer: Codable, Equatable, Sendable {
+    public let ok: Bool
+    public let message: String
+    /// Set when the key works but its model could not answer (a busy model): the key is accepted.
+    public let note: String?
+    public let model: String?
+    public let enabled: Bool?
+
+    public init(ok: Bool, message: String, note: String? = nil, model: String? = nil, enabled: Bool? = nil) {
+        self.ok = ok
+        self.message = message
+        self.note = note
+        self.model = model
+        self.enabled = enabled
     }
 }
 

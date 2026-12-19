@@ -10,6 +10,7 @@ import {
 import type { SubagentRunView } from "@orbit/shared";
 import {
   agentModelLabel,
+  agentPlace,
   agentRunIsOwn,
   agentShortName,
   subagentDuration,
@@ -172,7 +173,7 @@ function Spread({
     const label = agentModelLabel(current);
     return (
       <>
-        {current.workspaceName && <MachineFact text={current.workspaceName} />}
+        <PlaceFact run={current} />
         {label && !agentRunIsOwn(current, parent) && (
           <AgentChip engine={current.engine ?? parent?.engine ?? null} label={label} />
         )}
@@ -254,6 +255,14 @@ function MachineFact({
   );
 }
 
+/** A run's machine, or its workspace when that has one machine; hovering a machine adds its workspace. */
+function PlaceFact({ run }: { run: SubagentRunView }) {
+  const place = agentPlace(run);
+  if (!place) return null;
+  const title = run.machineName && run.workspaceName ? `${run.machineName} · in ${run.workspaceName}` : undefined;
+  return <MachineFact text={place} title={title} />;
+}
+
 /** What hovering the machine count lists: every place, with how many runs ran there. */
 const machinesTitle = (machines: AgentMachineCount[]): string =>
   [
@@ -279,7 +288,7 @@ function RowFacts({ run }: { run: SubagentRunView }) {
   return (
     <span className="bg-shell-age ag-facts">
       {queuedPos && <span className="chat-subagent-end-chip is-queued">{queuedPos}</span>}
-      {run.workspaceName && <MachineFact text={run.workspaceName} />}
+      <PlaceFact run={run} />
       {label && <AgentChip engine={run.engine} label={label} />}
       {run.readonly && <span className="ag-fact">Read-only</span>}
       {files && <span>{files}</span>}
@@ -293,7 +302,8 @@ function spokenLine(summary: SubagentSessionSummary): string {
   const parts = [`Agents: ${summary.band}`];
   const current = summary.current;
   if (summary.running > 0 || summary.queued > 0) {
-    if (current?.workspaceName) parts.push(`on ${current.workspaceName}`);
+    const place = current && agentPlace(current);
+    if (place) parts.push(`on ${place}`);
   } else {
     if (summary.spread) {
       if (summary.elsewhere) parts.push(`${summary.machines.length} machines`);

@@ -445,9 +445,9 @@ extension View {
     /// they pass under the bar, with no frosted strip and no hairline. Left alone, iOS 26 picks the
     /// hard style for a plain list whose section headers pin. The app's one rule (the owner,
     /// 2026-11-12, docs/mocks/ios-header-soft-edge 01, 04 and 05): every plain list asks for this,
-    /// except the transcript, which has no effect at all (`ConsoleView.noTopEdgeEffect`), and the
-    /// phone drawer, which draws its own (`SoftEdgeLayer`). `ListHeaderEdgeWiringTests` holds every
-    /// list to it.
+    /// the transcript too since 2026-12-16 (`ConsoleView.transcriptTopEdge`), except the phone
+    /// drawer, which draws its own (`SoftEdgeLayer`). `ListHeaderEdgeWiringTests` holds every list
+    /// to it.
     @ViewBuilder func softTopEdgeEffect() -> some View {
         #if os(iOS)
         if #available(iOS 26.0, *) { scrollEdgeEffectStyle(.soft, for: .top) } else { self }

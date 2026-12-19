@@ -5,10 +5,13 @@
  *       (PROMPT_INJECTION or OWNER_JUDGMENT), and null for every other verdict.
  *   (b) `declineCandidate` keeps the owner's reason and its kind on the candidate row (2293), in the
  *       decline's own transaction; the DTO carries them as `declineReason` / `declineReasonKind`.
- *   (c) A DECLINED candidate's `replacedByCandidateId` is null until a later candidate for the same
- *       target overlapping its source tasks is submitted, and then names it.
+ *   (c) A DECLINED or SUPERSEDED candidate's `replacedByCandidateId` is null until a later candidate
+ *       for the same target overlapping its source tasks is submitted, and then names it.
  *   (d) The open-item row of a question bound to a candidate carries `landingCandidateId` and
  *       `landingApproval` as stored; an unbound question carries neither.
+ *   (e) The DTO carries `ownerActions` and `verification` (docs/landing-agent-first-design.md §2.3, 2307):
+ *       a drawn Merge is accepted by the approve door, an undrawn one is refused by it, and the 2307
+ *       columns read back with their defaults and CHECKs.
  *
  *   bash scripts/run-pg-spec.sh src/apiserver/src/projects/landing-candidate-review-fields.pg.spec.ts
  */
@@ -405,11 +408,11 @@ test('Landing review fields: needsOwnerReason, decline reason, replacement, boun
     assert.equal(injectedDto.needsOwnerReason, 'PROMPT_INJECTION');
     assert.equal(injectedDto.reviewHolder, 'OWNER');
 
-    // A NEEDS_OWNER that named no kind.
+    // A NEEDS_OWNER that named no kind is read as OWNER_JUDGMENT (docs/landing-agent-first-design.md §3.3).
     const r = await makeProject('reason-none');
     const unnamed = await judgingCandidate(r);
     await recordNeedsOwner(r, unnamed);
-    assert.equal((await dtoOf(r.projectId, unnamed.candidateId)).needsOwnerReason, null);
+    assert.equal((await dtoOf(r.projectId, unnamed.candidateId)).needsOwnerReason, 'OWNER_JUDGMENT');
 
     // Other verdicts: PASS and FAIL. A stray column value under another verdict is not served either.
     const s2 = await makeProject('reason-other');
@@ -512,8 +515,20 @@ test('Landing review fields: needsOwnerReason, decline reason, replacement, boun
     assert.notEqual(resubmitted.candidateId, c.candidateId);
     const dto = await dtoOf(p.projectId, c.candidateId);
     assert.equal(dto.replacedByCandidateId, resubmitted.candidateId, 'names the resubmission');
-    // Only a DECLINED candidate carries it.
+    // A live candidate carries none.
     assert.equal((await dtoOf(p.projectId, resubmitted.candidateId)).replacedByCandidateId, null);
+
+    // A newer submission supersedes the live one, which then names it ("This landing moved on").
+    const newer = await candidates.submitCandidate({
+      ownerId,
+      projectId: p.projectId,
+      caller: { kind: 'COORDINATOR', sessionId: p.coordinatorSessionId },
+      taskIds: [taskB!.id],
+    });
+    const superseded = await dtoOf(p.projectId, resubmitted.candidateId);
+    assert.equal(superseded.state, 'SUPERSEDED');
+    assert.equal(superseded.replacedByCandidateId, newer.candidateId, 'a superseded candidate names its successor');
+    assert.equal((await dtoOf(p.projectId, newer.candidateId)).replacedByCandidateId, null);
     assert.ok(taskA, 'fixture has two tasks');
   });
 
@@ -554,5 +569,96 @@ test('Landing review fields: needsOwnerReason, decline reason, replacement, boun
     assert.equal(unboundRow.kind, 'COORDINATOR_QUESTION');
     assert.equal('landingCandidateId' in unboundRow, false, 'an unbound question carries no landingCandidateId');
     assert.equal('landingApproval' in unboundRow, false, 'an unbound question carries no landingApproval');
+  });
+
+  // ── (e) ownerActions and verification ────────────────────────────────────────────────────────
+  await t.test('(e) the DTO carries ownerActions and verification, and Merge is drawn exactly when the door accepts it', async () => {
+    const addStep = async (candidateId: string, status: string, name: string) => {
+      const plan = await prisma.projectLandingPlan.findUniqueOrThrow({ where: { candidateId } });
+      await prisma.projectLandingPlanStep.create({
+        data: {
+          planId: plan.id, candidateId, ownerId, stageIndex: 0, kind: 'SHELL', name, why: name,
+          spec: { command: 'true' }, status, finishedAt: new Date(),
+        },
+      });
+    };
+    const approve = (projectId: string, candidateId: string, dto: { candidateTreeSha: string | null; policyRevision: number }) =>
+      candidates.approveCandidate({
+        ownerId, projectId, candidateId, actingSessionId: undefined,
+        candidateTreeSha: dto.candidateTreeSha!, policyRevision: dto.policyRevision,
+      });
+
+    // Landable: a NEEDS_OWNER judgment, a check that already fails on main, and a step the reviewer replaced.
+    const p = await makeProject('actions-landable');
+    const landable = await seedCandidate(p, {
+      state: 'AWAITING_OWNER', gateVerdict: 'NEEDS_OWNER', gateSummary: GATE_SUMMARY, ownerReviewHolder: 'OWNER',
+      needsOwnerReason: 'OWNER_JUDGMENT', stepStatus: 'NEEDS_OWNER',
+    });
+    await addStep(landable.candidateId, 'PREEXISTING', 'gofmt on changed files');
+    await addStep(landable.candidateId, 'AMENDED', 'gofmt on whole files');
+    const landableDto = await dtoOf(p.projectId, landable.candidateId);
+    assert.equal(landableDto.verification, 'COMPLETE');
+    assert.deepEqual(landableDto.ownerActions, { merge: true, decline: true, clearInjection: false });
+    assert.equal(landableDto.ownerBrief, null);
+    assert.equal(landableDto.planAmendCount, 0, 'the 2307 default');
+    assert.equal(landableDto.approvalQueued, false);
+    assert.equal(landableDto.plan?.revision, 1, 'the 2307 default');
+    assert.deepEqual(landableDto.plan?.amendments, [], 'the 2307 default');
+    for (const step of landableDto.plan?.steps ?? []) {
+      assert.equal(step.planRevision, 1, 'the 2307 default');
+      assert.equal(step.baseline, null);
+      assert.equal(step.amendedByStepId, null);
+    }
+    const landed = await approve(p.projectId, landable.candidateId, landableDto);
+    assert.equal(landed.state, 'LANDING', 'the drawn Merge is accepted by the approve door');
+    assert.equal((await dtoOf(p.projectId, landable.candidateId)).ownerActions, null, 'null outside AWAITING_OWNER');
+
+    // A flagged injection whose checks did not all run: no Merge, but "let agents continue".
+    const q = await makeProject('actions-injection');
+    const injected = await seedCandidate(q, {
+      state: 'AWAITING_OWNER', gateVerdict: 'NEEDS_OWNER', gateSummary: GATE_SUMMARY, ownerReviewHolder: 'OWNER',
+      needsOwnerReason: 'PROMPT_INJECTION', stepStatus: 'SKIPPED_UPSTREAM_FAIL',
+    });
+    await addStep(injected.candidateId, 'FAILED', 'runner-go tests');
+    const injectedDto = await dtoOf(q.projectId, injected.candidateId);
+    assert.equal(injectedDto.verification, 'INCOMPLETE');
+    assert.deepEqual(injectedDto.ownerActions, { merge: false, decline: true, clearInjection: true });
+    await rejectsWithCode(approve(q.projectId, injected.candidateId, injectedDto), 'CANDIDATE_STEPS_NOT_PASSED');
+
+    // The policy moved under a waiting PASS: Merge is not drawn, and the door refuses it.
+    const r = await makeProject('actions-revision');
+    const moved = await seedCandidate(r, {
+      state: 'AWAITING_OWNER', gateVerdict: 'PASS', ownerReviewHolder: 'OWNER', stepStatus: 'PASSED',
+    });
+    assert.deepEqual((await dtoOf(r.projectId, moved.candidateId)).ownerActions,
+      { merge: true, decline: true, clearInjection: false }, 'mergeable before the policy moves');
+    await prisma.projectLandingPolicy.update({ where: { projectId: r.projectId }, data: { policyRevision: 2 } });
+    const movedDto = await dtoOf(r.projectId, moved.candidateId);
+    assert.deepEqual(movedDto.ownerActions, { merge: false, decline: true, clearInjection: false });
+    await rejectsWithCode(approve(r.projectId, moved.candidateId, movedDto), 'LANDING_POLICY_REVISION_MISMATCH');
+
+    // A candidate still being judged: no owner actions; its checks are done.
+    const s = await makeProject('actions-judging');
+    const judging = await seedCandidate(s, { state: 'JUDGING', stepStatus: 'PASSED' });
+    await addStep(judging.candidateId, 'RUNNING', 'still running');
+    const judgingDto = await dtoOf(s.projectId, judging.candidateId);
+    assert.equal(judgingDto.ownerActions, null);
+    assert.equal(judgingDto.verification, 'IN_PROGRESS');
+
+    // The 2307 CHECKs refuse what no client knows.
+    await assert.rejects(sql.query(
+      `UPDATE "project_landing_plan_step" SET "status" = 'MAYBE' WHERE "candidate_id" = $1`, [judging.candidateId]));
+    await assert.rejects(sql.query(
+      `UPDATE "project_landing_plan_step" SET "baseline_outcome" = 'MAYBE' WHERE "candidate_id" = $1`, [judging.candidateId]));
+    await assert.rejects(sql.query(
+      `UPDATE "project_landing_candidate" SET "owner_brief" = repeat('x', 601) WHERE "id" = $1`, [judging.candidateId]));
+    await sql.query(
+      `UPDATE "project_landing_candidate" SET "owner_brief" = repeat('x', 600) WHERE "id" = $1`, [judging.candidateId]);
+    await sql.query(
+      `UPDATE "project_landing_plan_step" SET "baseline_outcome" = 'SAME', "baseline_exit_code" = 1 WHERE "candidate_id" = $1`,
+      [judging.candidateId]);
+    const withBaseline = await dtoOf(s.projectId, judging.candidateId);
+    assert.equal(withBaseline.ownerBrief, 'x'.repeat(600));
+    assert.deepEqual(withBaseline.plan?.steps[0]?.baseline, { outcome: 'SAME', baseSha7: 'aaaaaaa', exitCode: 1, summary: null });
   });
 });

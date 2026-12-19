@@ -31,15 +31,13 @@ public enum WikiCopy {
     /// The Activity page and the number waiting on the owner (design §12.3.2–§12.3.4, §12.3.7). The
     /// number is every space's proposals and the things each plan waits on the owner for
     /// (`WikiSpaceLogic.waiting`); the drawer's Wiki row and the bar's Activity badge show it, and say it
-    /// the way the Projects row says its own.
+    /// as "3 waiting on you".
     public static let activity = "Activity"                                             // WIKI_ACTIVITY
     public static func waitingOnYou(_ count: Int) -> String { "\(count) waiting on you" }   // wikiWaitingOnYou
     /// Beside Recently changed: how many of its rows came after the reader last looked.
     public static func newSinceLastLooked(_ count: Int) -> String {                     // wikiNewSinceLastLooked
         "\(count) new since you last looked"
     }
-    /// The share of Activity's first banner that is another space's: `3 proposals to review · 2 in wikova`.
-    public static func countInSpace(_ count: Int, _ space: String) -> String { "· \(count) in \(space)" }   // wikiCountInSpace
     /// After another space's plan banner, which space it is: `Plan draft ready to confirm · in wikova`.
     public static func inSpace(_ space: String) -> String { "· in \(space)" }           // wikiInSpace
     /// After a space's name in the picker, what waits on the owner in it: `wikova · 2 waiting`.
@@ -106,7 +104,7 @@ public enum WikiCopy {
     public static let supersedeNote = "The replacement keeps this entry’s kind, fields and anchor, and this entry points at it."
     /// Retire…'s dialog, on an entry's page and on a challenge's card: what retiring does, and that it is final
     /// (contract `reviewModes.effect.rule`: no revert or Reject brings a retired lineage back).
-    public static let retireNote = "Agents stop getting this entry. It stays in History, struck through, and the reason goes on the record. This cannot be undone."   // WIKI_RETIRE_NOTE
+    public static let retireNote = "Agents stop getting this entry. It stays in History, struck through, and the reason goes on the record."   // WIKI_RETIRE_NOTE
     public static let titlePlaceholder = "Title"
     public static let summaryPlaceholder = "One line"
     public static let reasonPlaceholder = "Why it no longer holds"          // WIKI_RETIRE_REASON_PLACEHOLDER
@@ -173,6 +171,8 @@ public enum WikiCopy {
     public static let rejected = "Rejected"                                 // WIKI_DECIDED_REJECTED
     public static let decidedKept = "Kept"                                  // WIKI_DECIDED_KEPT
     public static let decidedAmended = "Amended"                            // WIKI_DECIDED_AMENDED
+    /// A challenge's question answered: the answer goes back to maintenance, which continues from what it found.
+    public static let decidedAnswered = "Answer sent to maintenance"        // WIKI_DECIDED_ANSWERED
     /// A Review answer the server refused: what failed, with its reason under it.
     public static let decideFailed = "Couldn't record your answer"          // WIKI_DECIDE_FAILED
     /// A Review answer the server recorded without applying it (`WikiLogic.decisionRefusal`): the reason
@@ -187,6 +187,17 @@ public enum WikiCopy {
     public static let reviewRetire = "Retire"                               // WIKI_REVIEW_RETIRE
     public static let acceptNote = "Accepting makes it Confirmed"           // WIKI_ACCEPT_NOTE
     public static let webDerivedNote = "Web-derived is never auto-accepted" // WIKI_WEB_DERIVED_NOTE
+    /// A spot check: an add or an amend the review mode already applied, drawn into Review to be checked.
+    public static let spotCheckLabel = "Spot check · already applied"       // WIKI_SPOT_CHECK_LABEL
+    /// What each answer does to a spot check (`wikiSpotCheckNote`): Reject takes an add's entry out and puts
+    /// an amend's entry back as it was.
+    public static func spotCheckNote(_ op: WikiOpKind?) -> String {
+        op == .amend
+            ? "This change is already live: the wiki applied it on its own and picked it for you to check. "
+                + "Accept confirms it, Reject puts back the version before it, and if you leave it, it stays."
+            : "This entry is already live: the wiki applied it on its own and picked it for you to check. "
+                + "Accept confirms it, Reject takes it out, and if you leave it, it stays."
+    }
     public static let rejectReasonFoot = "The reason goes back to the session that proposed it."
     public static let similarNone = "None"                                  // WIKI_SIMILAR_NONE
     public static let similarEntries = "Similar entries"                    // WIKI_SIMILAR_ENTRIES
@@ -819,6 +830,7 @@ public enum WikiLogic {
         case .retire:    return WikiCopy.retired
         case .reject:    return op == .retire ? WikiCopy.decidedKept : WikiCopy.rejected
         case .accept:    return op == .retire ? WikiCopy.retired : WikiCopy.decidedAccepted
+        case .answer:    return WikiCopy.decidedAnswered
         }
     }
 

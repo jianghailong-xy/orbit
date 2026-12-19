@@ -13,6 +13,8 @@ export const WIKI_MAINTENANCE_JOB = {
   entriesPerSessionMax: 6,
   /** The model calls one run has in flight at once while it extracts. */
   extractConcurrency: 4,
+  /** This many of a run's sessions answered with a repetition loop stop it before its cursor moves (`maintenance.job.server.loops`). */
+  loopedSessionsMax: 3,
   /**
    * The most ops ended sessions — and, for a server run, the space's ended runs — left waiting that one
    * run of an automatic space adopts and verifies (contract `reviewModes.verification.adoption`): the rest
@@ -116,7 +118,20 @@ export type WikiMaintenanceDue = (typeof WIKI_MAINTENANCE_DUE)[number];
 export const WIKI_MAINTENANCE_CATCH_UP = {
   behindHours: 24,
   pauseAfterFailures: 3,
+  /** Exponential-backoff recovery probe for infra-induced catch-up pauses: base wait after pauseAfterFailures, doubling up to max. */
+  infraProbeBaseMinutes: 15,
+  infraProbeMaxMinutes: 360,
 } as const;
+
+/** Backoff delay (ms) before auto-probing recovery on an infra-induced catch-up pause. */
+export function wikiMaintenanceInfraProbeDelayMs(failures: number): number {
+  const extra = Math.max(0, failures - WIKI_MAINTENANCE_CATCH_UP.pauseAfterFailures);
+  const minutes = Math.min(
+    WIKI_MAINTENANCE_CATCH_UP.infraProbeMaxMinutes,
+    WIKI_MAINTENANCE_CATCH_UP.infraProbeBaseMinutes * (2 ** Math.min(extra, 16)),
+  );
+  return minutes * 60_000;
+}
 
 /**
  * How a run was made, kept on its row (`wiki_maintenance_run.catch_up`): `active` — the space behind and
@@ -203,6 +218,11 @@ export interface WikiMaintenanceReport {
   unchanged: number;
   offTopic: number;
   entries: { extracted: number; kept: number; dropped: number; foreign: number; principles: number; platform?: number };
+  /**
+   * The sessions whose extraction answer fell into a repetition loop: nothing was taken from them, and the run went on
+   * (`maintenance.job.server.loops`). Absent when there was none.
+   */
+  looped?: string[];
   /** The pass that only checks the agent's notes (`maintenance.job.report`); absent from a run before it was wired in. */
   claims?: WikiMaintenanceClaimsReport;
   /**
@@ -240,6 +260,11 @@ export interface WikiMaintenanceReport {
    * reported no `skipped`.
    */
   anchors?: { entries: number; changed: number; missing: number; skipped?: number };
+  /**
+   * Bounded proactive staleness sweep on path-modified Machine-Tier entries (contract `maintenance.job.stalenessSweep`):
+   * `unsettled` the investigations that gave no conclusion that could be applied; a run before 2026-12-16 said `escalated`.
+   */
+  staleness?: { checked: number; kept: number; amended: number; retired: number; unsettled?: number; escalated?: number };
   /** The topic articles a run before criterion 3's revision 3 rewrote; a run now writes the plan's sections (docs). */
   articles?: { written: number; unchanged: number; failed: number };
   docs?: WikiMaintenanceDocsReport;

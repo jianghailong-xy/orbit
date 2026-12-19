@@ -782,7 +782,7 @@ func TestATurnEndingAnswersEveryMessageItWasStillHolding(t *testing.T) {
 // every test above, and strands each mid-turn message at "Delivering…" forever — so it is asked
 // of the source directly, the way the missing `case "steer"` it descends from is.
 func TestTheSessionLoopsFinalizerAnswersTheSteersItsSnapshotHandsIt(t *testing.T) {
-	src, err := os.ReadFile("codex_appserver.go")
+	src, err := readGoSource("codex_appserver.go")
 	if err != nil {
 		t.Fatalf("read codex_appserver.go: %v", err)
 	}

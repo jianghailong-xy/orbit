@@ -20,7 +20,7 @@
             "runs": [
               {
                 "op": "=",
-                "text": "(2) @orbit/shared build & tests, @orbit/web build & tests (including English-only copyLanguage.test.ts), docs/api-reference.md parity (api-reference.spec.ts), and all PI/provider/runner/queue/session/migration-ledger apiserver unit specs pass (excluding pre-existing origin/main baseline failures common/public-id-body-coverage.spec.ts on untouched wiki-chat.controller.ts, "
+                "text": "(2) … specs pass (excluding pre-existing origin/main baseline failures common/public-id-body-coverage.spec.ts on untouched wiki-chat.controller.ts, "
               },
               {
                 "op": "+",
@@ -228,6 +228,130 @@
               {
                 "op": "=",
                 "text": "before merging."
+              }
+            ]
+          }
+        ]
+      }
+    },
+    {
+      "name": "A list numbered 1. 2. 3.: each numbered line is a clause, and a number ending a sentence is not",
+      "previous": "Verify before landing. Every step must exit 0.\n1. Lint passes.\n2. Unit tests pass.\n3. e2e passes on Linux.\n",
+      "proposed": "Verify before landing. Every step must exit 0.\n1. Lint passes.\n2. Unit tests pass.\n3. e2e passes on Linux and macOS.\n",
+      "expected": {
+        "state": "changed",
+        "summary": "1 insertion in clause 3",
+        "clauses": [
+          {
+            "label": "3",
+            "runs": [
+              {
+                "op": "=",
+                "text": "3. e2e passes on Linux "
+              },
+              {
+                "op": "+",
+                "text": "and macOS"
+              },
+              {
+                "op": "=",
+                "text": "."
+              }
+            ]
+          }
+        ]
+      }
+    },
+    {
+      "name": "A list numbered 1) 2): the same",
+      "previous": "Checks:\n1) lint, then exit 0.\n2) unit tests pass with 0 skips.",
+      "proposed": "Checks:\n1) lint, then exit 0.\n2) unit tests pass.",
+      "expected": {
+        "state": "changed",
+        "summary": "1 removal in clause 2",
+        "clauses": [
+          {
+            "label": "2",
+            "runs": [
+              {
+                "op": "=",
+                "text": "2) unit tests pass "
+              },
+              {
+                "op": "-",
+                "text": "with 0 skips"
+              },
+              {
+                "op": "=",
+                "text": "."
+              }
+            ]
+          }
+        ]
+      }
+    },
+    {
+      "name": "No markers in either text: every line is a clause of its own",
+      "previous": "Run lint.\nRun the unit tests.\nRun e2e on Linux.",
+      "proposed": "Run lint.\nRun the unit tests twice.\nRun e2e on Linux.",
+      "expected": {
+        "state": "changed",
+        "summary": "1 insertion",
+        "clauses": [
+          {
+            "label": null,
+            "runs": [
+              {
+                "op": "=",
+                "text": "Run the unit tests "
+              },
+              {
+                "op": "+",
+                "text": "twice"
+              },
+              {
+                "op": "=",
+                "text": "."
+              }
+            ]
+          }
+        ]
+      }
+    },
+    {
+      "name": "A long clause keeps 12 tokens beside each change and folds the rest",
+      "previous": "Verify:\n1. a1 a2 a3 a4 a5 a6 a7 a8 a9 a10 a11 a12 a13 a14 a15 a16 a17 a18 a19 a20 a21 a22 a23 a24 a25 a26 a27 a28 a29 a30 old b1 b2 b3 b4 b5 b6 b7 b8 b9 b10 b11 b12 b13 b14 b15 b16 b17 b18 b19 b20 b21 b22 b23 b24 b25 b26 b27 b28 b29 b30 b31 b32 b33 b34 b35 b36 b37 b38 b39 b40 c1 c2 c3 c4 c5 c6 c7 c8 c9 c10 c11 c12 c13 c14 c15 c16 c17 c18 c19 c20 c21 c22 c23 c24 c25 c26 c27 c28 c29 c30.",
+      "proposed": "Verify:\n1. a1 a2 a3 a4 a5 a6 a7 a8 a9 a10 a11 a12 a13 a14 a15 a16 a17 a18 a19 a20 a21 a22 a23 a24 a25 a26 a27 a28 a29 a30 new b1 b2 b3 b4 b5 b6 b7 b8 b9 b10 b11 b12 b13 b14 b15 b16 b17 b18 b19 b20 b21 b22 b23 b24 b25 b26 b27 b28 b29 b30 b31 b32 b33 b34 b35 b36 b37 b38 b39 b40 added c1 c2 c3 c4 c5 c6 c7 c8 c9 c10 c11 c12 c13 c14 c15 c16 c17 c18 c19 c20 c21 c22 c23 c24 c25 c26 c27 c28 c29 c30.",
+      "expected": {
+        "state": "changed",
+        "summary": "2 changes in clause 1",
+        "clauses": [
+          {
+            "label": "1",
+            "runs": [
+              {
+                "op": "=",
+                "text": "1. … a19 a20 a21 a22 a23 a24 a25 a26 a27 a28 a29 a30 "
+              },
+              {
+                "op": "-",
+                "text": "old "
+              },
+              {
+                "op": "+",
+                "text": "new "
+              },
+              {
+                "op": "=",
+                "text": "b1 b2 b3 b4 b5 b6 b7 b8 b9 b10 b11 b12 … b29 b30 b31 b32 b33 b34 b35 b36 b37 b38 b39 b40 "
+              },
+              {
+                "op": "+",
+                "text": "added "
+              },
+              {
+                "op": "=",
+                "text": "c1 c2 c3 c4 c5 c6 c7 c8 c9 c10 c11 c12 …"
               }
             ]
           }

@@ -64,8 +64,6 @@ type resumableFixture struct {
 	atRequest func(ids []string)
 	// alsoAnswer is what the reply calls resumable besides, asked or not.
 	alsoAnswer []string
-	// reports is every abandoned-checkout inventory this runner POSTed, newest last.
-	reports []AbandonedCheckoutsRequest
 }
 
 func newResumableFixture(t *testing.T) *resumableFixture {
@@ -90,16 +88,6 @@ func newResumableFixture(t *testing.T) *resumableFixture {
 }
 
 func (f *resumableFixture) answer(w http.ResponseWriter, r *http.Request) {
-	if r.URL.Path == "/api/runner/abandoned-checkouts" {
-		var body AbandonedCheckoutsRequest
-		_ = json.NewDecoder(r.Body).Decode(&body)
-		f.mu.Lock()
-		f.reports = append(f.reports, body)
-		f.mu.Unlock()
-		w.Header().Set("content-type", "application/json")
-		_, _ = w.Write([]byte(`{"ok":true}`))
-		return
-	}
 	if r.URL.Path != "/api/runner/sessions/worktrees-removable" {
 		http.Error(w, "unexpected", http.StatusNotFound)
 		return
@@ -172,17 +160,6 @@ func (f *resumableFixture) queryCount() int {
 	f.mu.Lock()
 	defer f.mu.Unlock()
 	return f.queries
-}
-
-// lastReport is the abandoned-checkout inventory the runner sent most recently.
-func (f *resumableFixture) lastReport(t *testing.T) AbandonedCheckoutsRequest {
-	t.Helper()
-	f.mu.Lock()
-	defer f.mu.Unlock()
-	if len(f.reports) == 0 {
-		t.Fatal("the runner sent no abandoned-checkout inventory")
-	}
-	return f.reports[len(f.reports)-1]
 }
 
 // checkout adds a session's checkout the way a session that committed and pushed its work leaves it,
@@ -387,7 +364,7 @@ func TestResumableSweepTakesNothingOnceTheFirstHalfRecoveredTheDisk(t *testing.T
 		}
 		return diskUnderTheFloor()
 	}
-	gcWorktrees(f.transport, f.pool.ids(), pressure)
+	gcWorktrees(f.transport, f.pool, pressure)
 	requireCheckoutReclaimed(t, finished, "a finished session's checkout goes first, as it always has")
 	asked := f.queryCount()
 
@@ -926,7 +903,7 @@ func TestAnOlderRunnerReadsOnlyRemovableFromTheNewAnswer(t *testing.T) {
 	if len(removable) != 1 || removable[0] != "sess-finished" {
 		t.Fatalf("removable = %v, want only the finished session", removable)
 	}
-	gcWorktrees(f.transport, map[string]bool{}, diskUnderTheFloor())
+	gcWorktrees(f.transport, poolSupervising(), diskUnderTheFloor())
 
 	requireCheckoutReclaimed(t, finished, "the old rule still takes a finished session's checkout")
 	requireCheckoutOnDisk(t, resumable, "the old rule never takes a resumable one, whatever the reply adds")
@@ -1173,7 +1150,7 @@ func TestASweepRemovesWhatAStoppedSweepLeftBehind(t *testing.T) {
 	leftover := filepath.Join(worktreesDir(), reclaimingCheckoutPrefix+"sess-stopped")
 	writeUnder(t, leftover, "half/deleted.txt", "x\n")
 
-	gcWorktrees(f.transport, map[string]bool{}, roomyDisk())
+	gcWorktrees(f.transport, poolSupervising(), roomyDisk())
 
 	requireCheckoutReclaimed(t, leftover, "a checkout renamed for removal is removed")
 }
@@ -2492,7 +2469,7 @@ func TestResumableSweepWaitLeavesTheFirstHalfItsFiveMinutes(t *testing.T) {
 	for s.clock.Now().Before(start.Add(time.Hour)) {
 		if s.sweeper.due(s.clock.Now()) {
 			laps++
-			gcWorktrees(s.transport, s.pool.ids(), diskUnderTheFloor())
+			gcWorktrees(s.transport, s.pool, diskUnderTheFloor())
 			if _, looked := s.sweepAfter(0, diskUnderTheFloor()); looked {
 				looks++
 			}
@@ -3039,19 +3016,19 @@ func TestResumableSweepBudgetIsReadAfterACheckoutTheSecondLookKept(t *testing.T)
 // Asked of the source, as the file beside this one asks it: a later edit breaks these silently, and all
 // anyone sees is a session that fails to start, or a disk that stays full, months on.
 func TestTheRunLoopCallsEverySideOfTheResumableSweep(t *testing.T) {
-	source, err := os.ReadFile("runloop.go")
+	source, err := readGoSource("runloop.go")
 	if err != nil {
 		t.Fatal(err)
 	}
 	body := string(source)
 	// The first half first and on nothing but the sweeper's schedule, then remote SubAgent conversations, and the second behind it, both times.
-	if !strings.Contains(body, "if worktreeGC.due(time.Now()) {\n\t\tliveSet := pool.ids()\n\t\tpressure := measureWorktreePressure(diskFloorMb.Load(), &storage)\n\t\tgcWorktrees(t, liveSet, pressure)\n\t\tgcRemoteSubagentConversations(time.Now(), pressure)\n\t\tworktreeGC.sweepResumable(t, pool, pressure, false)\n") {
-		t.Error("the startup sweep must run gcWorktrees, gcRemoteSubagentConversations, then sweepResumable whenever a sweep is due")
+	if !strings.Contains(body, "\tsweepWorktrees := func() {\n\t\tpressure := measureWorktreePressure(diskFloorMb.Load(), &storage)\n\t\tgcWorktrees(t, pool, pressure)\n\t\tgcRemoteSubagentConversations(time.Now(), pressure)\n\t\tworktreeGC.sweepResumable(t, pool, pressure, false)\n") {
+		t.Error("the sweep must run gcWorktrees, gcRemoteSubagentConversations, then sweepResumable")
 	}
-	if !strings.Contains(body, "if worktreeGC.due(time.Now()) {\n\t\t\tpressure := measureWorktreePressure(diskFloorMb.Load(), &storage)\n\t\t\tgcWorktrees(t, pool.ids(), pressure)\n\t\t\tgcRemoteSubagentConversations(time.Now(), pressure)\n\t\t\tworktreeGC.sweepResumable(t, pool, pressure, false)\n") {
-		t.Error("the claim loop's sweep must run gcWorktrees, gcRemoteSubagentConversations, then sweepResumable whenever a sweep is due")
+	if due, started := strings.Count(body, "if worktreeGC.due(time.Now()) {"), strings.Count(body, "worktreeGC.start(sweepWorktrees)"); due != 2 || started != 2 {
+		t.Errorf("startup and the claim loop must both start that sweep when one is due: due %d times, started %d", due, started)
 	}
-	if !strings.Contains(body, "gcWorktrees(t, pool.ids(), pressure)\n\tgcRemoteSubagentConversations(pool.clock.Now(), pressure)\n\ts.sweepResumable(t, pool, pressure, true)\n") {
+	if !strings.Contains(body, "gcWorktrees(t, pool, pressure)\n\tgcRemoteSubagentConversations(pool.clock.Now(), pressure)\n\ts.sweepResumable(t, pool, pressure, true)\n") {
 		t.Error("makeRoom must run gcWorktrees, gcRemoteSubagentConversations, then sweepResumable")
 	}
 	if got := strings.Count(body, "gcResumableCheckouts(t, pool, pressure)"); got != 1 {

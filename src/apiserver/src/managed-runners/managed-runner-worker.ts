@@ -1,6 +1,6 @@
 import { Logger } from '@nestjs/common';
 
-import type { ManagedRunnerManager, TransientWaitKind } from './managed-runner-manager';
+import type { ManagedRunnerManager, TransientWaitClearance, TransientWaitKind } from './managed-runner-manager';
 
 /** Mappings visited per pass. */
 export const MANAGED_RUNNER_PASS_BATCH = 50;
@@ -11,6 +11,15 @@ export const MANAGED_RUNNER_FAST_REKICK_BASE_MS = 500;
 /** Maximum elapsed window of fast re-kicks for a single transient wait before falling back to steady-state polling. */
 export const MANAGED_RUNNER_FAST_REKICK_MAX_WINDOW_MS = 10_000;
 
+/** How often a wait that can say when it is over (a volume wait: `volumeReady`) is asked. */
+export const MANAGED_RUNNER_CLEARANCE_PROBE_MS = 250;
+
+/** How long one such wait is asked before it is left to the fast re-kick and the poll. */
+export const MANAGED_RUNNER_CLEARANCE_WINDOW_MS = 60_000;
+
+/** At most this many waits are asked at once; another is left to the fast re-kick and the poll. */
+export const MANAGED_RUNNER_CLEARANCE_MAX = 16;
+
 export interface ManagedRunnerWorkerOptions {
   /** Initial fast re-kick delay (default 500 ms). */
   fastRekickBaseMs?: number;
@@ -18,12 +27,24 @@ export interface ManagedRunnerWorkerOptions {
   fastRekickMaxWindowMs?: number;
   /** Clock used for fast re-kick windows and timer ordering (default `Date.now`). */
   now?: () => number;
+  /** How often a clearance is asked (default 250 ms). */
+  clearanceProbeMs?: number;
+  /** How long one wait's clearance is asked (default 60 000 ms). */
+  clearanceWindowMs?: number;
 }
 
 interface FastWaitState {
   kind: TransientWaitKind;
   startedAt: number;
   attempts: number;
+}
+
+/** A wait whose clearance is being asked: until `until`, then kept unasked until the mapping reports another wait. */
+interface ClearanceWatch {
+  manager: ManagedRunnerManager;
+  kind: TransientWaitKind;
+  cleared: TransientWaitClearance;
+  until: number;
 }
 
 /**
@@ -35,6 +56,13 @@ interface FastWaitState {
  * or STARTING awaiting Pod Running/first heartbeat) schedules a short bounded fast re-kick with
  * exponential backoff capped after ~10 s; steady-state READY/SLEEPING/FAILED passes run every poll
  * interval.
+ *
+ * Clearance probes (the PVC-Bound re-kick): a wait that comes with a cheap read of whether it is over — an unbound
+ * PVC or an unreadable PV, read by `volumeReady` — is asked every `clearanceProbeMs` for up to `clearanceWindowMs`,
+ * whatever the passes do. The moment it holds, its mapping is expedited: reconciled before anything else, by the pass
+ * in flight between two of its mappings or by one started at once, never after a backoff delay or a whole pass over
+ * every READY runner. Measured before this (cold-start-after-phases-1-4.md), the Pod came 4.4-7.3 s after its PV
+ * was ready.
  *
  * With several Docker channel hosts there is one manager per host, each driving only its own
  * location's mappings, and a pass visits each in turn: a host whose channel cannot be reached (or
@@ -55,10 +83,18 @@ export class ManagedRunnerWorker {
   private activePassWaits?: Map<string, TransientWaitKind>;
   /** Per-mapping bounded fast re-kick state across consecutive transient waits. */
   private readonly fastWaits = new Map<string, FastWaitState>();
+  /** The waits whose clearance is asked, by mapping. */
+  private readonly clearances = new Map<string, ClearanceWatch>();
+  private probeTimer?: ReturnType<typeof setTimeout>;
+  private probing = false;
+  /** Mappings whose wait has cleared: driven first, by the pass in flight or the next one, started at once. */
+  private readonly expedited = new Map<string, ManagedRunnerManager>();
 
   private readonly managers: readonly ManagedRunnerManager[];
   private readonly fastRekickBaseMs: number;
   private readonly fastRekickMaxWindowMs: number;
+  private readonly clearanceProbeMs: number;
+  private readonly clearanceWindowMs: number;
   private readonly now: () => number;
 
   constructor(
@@ -70,13 +106,16 @@ export class ManagedRunnerWorker {
     this.managers = Array.isArray(manager) ? manager : [manager as ManagedRunnerManager];
     this.fastRekickBaseMs = options.fastRekickBaseMs ?? MANAGED_RUNNER_FAST_REKICK_BASE_MS;
     this.fastRekickMaxWindowMs = options.fastRekickMaxWindowMs ?? MANAGED_RUNNER_FAST_REKICK_MAX_WINDOW_MS;
+    this.clearanceProbeMs = options.clearanceProbeMs ?? MANAGED_RUNNER_CLEARANCE_PROBE_MS;
+    this.clearanceWindowMs = options.clearanceWindowMs ?? MANAGED_RUNNER_CLEARANCE_WINDOW_MS;
     this.now = options.now ?? (() => Date.now());
     for (const m of this.managers) {
       if (!Object.isExtensible(m)) continue;
       const previous = m.onTransientWait;
-      m.onTransientWait = (id, kind) => {
-        previous?.(id, kind);
+      m.onTransientWait = (id, kind, cleared) => {
+        previous?.(id, kind, cleared);
         this.activePassWaits?.set(id, kind);
+        if (cleared) this.watchClearance(m, id, kind, cleared);
       };
     }
   }
@@ -94,6 +133,10 @@ export class ManagedRunnerWorker {
     this.timerDueAt = undefined;
     this.pendingDelayMs = undefined;
     this.fastWaits.clear();
+    if (this.probeTimer) clearTimeout(this.probeTimer);
+    this.probeTimer = undefined;
+    this.clearances.clear();
+    this.expedited.clear();
     await this.pass;
   }
 
@@ -132,6 +175,7 @@ export class ManagedRunnerWorker {
     const passWaits = new Map<string, TransientWaitKind>();
     this.activePassWaits = passWaits;
     try {
+      await this.drainExpedited();
       // The sweep reads every sleeping runner, whatever its host: once a pass is enough.
       try {
         await this.managers[0].sweepDemand();
@@ -140,6 +184,7 @@ export class ManagedRunnerWorker {
       }
       if (this.managers.length === 1) {
         await this.drainOne(this.managers[0]);
+        await this.drainExpedited();
         return;
       }
       for (const manager of this.managers) {
@@ -156,6 +201,7 @@ export class ManagedRunnerWorker {
           this.log.error(`managed runner pass failed on ${clusterKey}/${namespace}: ${(error as Error).message}`);
         }
       }
+      await this.drainExpedited();
     } finally {
       this.activePassWaits = undefined;
       this.applyTransientWaits(passWaits);
@@ -164,17 +210,102 @@ export class ManagedRunnerWorker {
 
   private async drainOne(manager: ManagedRunnerManager): Promise<void> {
     for (const id of await manager.dueMappings(MANAGED_RUNNER_PASS_BATCH)) {
-      try {
-        await manager.reconcile(id);
-      } catch (error) {
-        this.log.error(`managed runner ${id}: pass failed: ${(error as Error).message}`);
-      }
+      // A wait that cleared while this pass went round goes before the rest of it.
+      await this.drainExpedited();
+      await this.reconcileOne(manager, id);
     }
+    // A deleted instance of a mapping no pass drives, held for a stop report that will never come.
+    try {
+      await manager.releaseAbandonedStopReports();
+    } catch (error) {
+      this.log.error(`managed runner abandoned stop reports: ${(error as Error).message}`);
+    }
+    // The pool of blank volumes, where the profile keeps one, after the mappings: a fill never delays a runner.
+    await this.drainExpedited();
+    try {
+      await manager.replenishVolumePool?.();
+    } catch (error) {
+      this.log.error(`managed runner volume pool: ${(error as Error).message}`);
+    }
+  }
+
+  /** The expedited mappings, each once, until none is left. */
+  private async drainExpedited(): Promise<void> {
+    for (let next = this.expedited.entries().next(); !next.done; next = this.expedited.entries().next()) {
+      const [id, manager] = next.value;
+      this.expedited.delete(id);
+      await this.reconcileOne(manager, id);
+    }
+  }
+
+  private async reconcileOne(manager: ManagedRunnerManager, id: string): Promise<void> {
+    try {
+      await manager.reconcile(id);
+    } catch (error) {
+      this.log.error(`managed runner ${id}: pass failed: ${(error as Error).message}`);
+    }
+  }
+
+  /** Ask whether `id`'s wait is over, from now for `clearanceWindowMs`, or on with its window if it is the same wait. */
+  private watchClearance(manager: ManagedRunnerManager, id: string, kind: TransientWaitKind, cleared: TransientWaitClearance): void {
+    if (!this.running) return;
+    const current = this.clearances.get(id);
+    if (current?.kind === kind) {
+      current.cleared = cleared;
+    } else {
+      if (!current && this.clearances.size >= MANAGED_RUNNER_CLEARANCE_MAX) return;
+      this.clearances.set(id, { manager, kind, cleared, until: this.now() + this.clearanceWindowMs });
+    }
+    this.scheduleProbe();
+  }
+
+  private scheduleProbe(): void {
+    if (!this.running || this.probeTimer || this.probing) return;
+    const now = this.now();
+    if (![...this.clearances.values()].some((watch) => watch.until > now)) return;
+    this.probeTimer = setTimeout(() => {
+      this.probeTimer = undefined;
+      void this.probe();
+    }, this.clearanceProbeMs);
+    this.probeTimer.unref(); // never what keeps a process alive
+  }
+
+  /** One round of asking: each wait still in its window, at once; a cleared one is expedited. */
+  private async probe(): Promise<void> {
+    this.probing = true;
+    try {
+      const now = this.now();
+      await Promise.all([...this.clearances].filter(([, watch]) => watch.until > now).map(async ([id, watch]) => {
+        let clear = false;
+        try {
+          clear = await watch.cleared();
+        } catch {
+          // No answer is not an answer: asked again next round, and the passes go on as ever.
+        }
+        if (!clear || this.clearances.get(id) !== watch) return;
+        this.clearances.delete(id);
+        this.expedite(watch.manager, id);
+      }));
+    } finally {
+      this.probing = false;
+      this.scheduleProbe();
+    }
+  }
+
+  /** Drive `id` before anything else: in the pass in flight between two of its mappings, or in one started now. */
+  private expedite(manager: ManagedRunnerManager, id: string): void {
+    if (!this.running) return;
+    this.expedited.set(id, manager);
+    if (!this.pass) this.kick();
   }
 
   private applyTransientWaits(waits: Map<string, TransientWaitKind>): void {
     for (const id of [...this.fastWaits.keys()]) {
       if (!waits.has(id)) this.fastWaits.delete(id);
+    }
+    // A mapping that went on, or now waits on something else, is asked no more.
+    for (const [id, watch] of [...this.clearances]) {
+      if (waits.get(id) !== watch.kind) this.clearances.delete(id);
     }
     if (waits.size === 0) return;
     const now = this.now();
@@ -212,7 +343,8 @@ export class ManagedRunnerWorker {
       .finally(() => {
         this.pass = undefined;
         if (!this.running) return;
-        const delay = this.pendingDelayMs !== undefined ? Math.min(this.pendingDelayMs, this.intervalMs) : this.intervalMs;
+        const delay = this.expedited.size > 0 ? 0
+          : this.pendingDelayMs !== undefined ? Math.min(this.pendingDelayMs, this.intervalMs) : this.intervalMs;
         this.pendingDelayMs = undefined;
         this.schedule(delay);
       });

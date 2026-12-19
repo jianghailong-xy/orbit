@@ -102,7 +102,9 @@ public enum SessionProjectPause: Equatable, Sendable {
     case owner(since: String)
 
     public init?(_ summary: ProjectSummary?) {
-        guard let summary else { return nil }
+        // `GET /projects/sidebar` also lists a closed project while its landing is in flight; a closed
+        // project is not paused, whatever pause it closed with.
+        guard let summary, summary.status == .open else { return nil }
         if summary.fuse.paused {
             self = .fuse(episodeId: summary.fuse.episodeId, observed: summary.fuse.observed,
                          limit: summary.fuse.limit, alsoOwner: summary.pausedAt != nil)
@@ -255,27 +257,26 @@ public enum SessionProjectGrouping {
             groups[id, default: []].append(session)
         }
         // Folder rows hold all local members under the coordinator's folder, ignoring member moves.
-        // Skip copying `Session` structs when no project holds sessions here or the member already
-        // carries its coordinator's folder id (the common nil == nil case).
-        let assigned: [Session] = projectIDs.isEmpty ? sessions : sessions.map { session in
-            guard let id = heldBy(session) else { return session }
-            let targetFolder = coordinatorByProject[id]?.folderId
-            guard session.folderId != targetFolder else { return session }
-            return session.settingFolder(targetFolder)
+        // The members are filed by that folder, not copied into it: a `settingFolder` copy rebuilt
+        // every field of every moved member on each regroup.
+        func filedIn(_ session: Session) -> String? {
+            guard let id = heldBy(session) else { return session.folderId }
+            return coordinatorByProject[id]?.folderId
         }
-        let grouped = SessionFolderGrouping.listing(assigned, folders: folders, view: view,
+        let grouped = SessionFolderGrouping.listing(sessions, folders: folders, view: view,
                                                     byTag: byTag, runnerOffline: runnerOffline,
-                                                    watching: watching)
+                                                    watching: watching, folderOf: filedIn)
         // A folder's count is the rows its page lists: a project is one row, however many members it holds.
         var rowsByFolder: [String: Set<String>] = [:]
-        for session in assigned {
-            guard let id = session.folderId else { continue }
+        for session in sessions {
+            guard let id = filedIn(session) else { continue }
             rowsByFolder[id, default: []].insert(heldBy(session).map { "project:\($0)" } ?? session.id)
         }
         let folderListing = SessionFolderListing(
             folders: grouped.folders.map {
                 SessionFolderRow(folder: $0.folder, sessionCount: rowsByFolder[$0.folder.id]?.count ?? 0,
-                                 status: $0.status, preview: $0.preview, waiting: $0.waiting)
+                                 status: $0.status, preview: $0.preview, waiting: $0.waiting,
+                                 queued: $0.queued)
             },
             sessions: grouped.sessions)
         let knownFolders = Set(folders.map(\.id))
@@ -340,7 +341,8 @@ public enum SessionProjectGrouping {
             }
             let landing = SessionProjectCopy.landingLine(summary?.integration, now: now,
                                                          main: RunSettings.mainBranchName(summary?.mainBranch))
-            let coordinatorEnded = summary?.pausedAt != nil && summary?.pausedReason == "COORDINATOR_ENDED"
+            let coordinatorEnded = summary?.status == .open && summary?.pausedAt != nil
+                && summary?.pausedReason == "COORDINATOR_ENDED"
             // Read off `retryAt`, never `waitingOn`: a failed coordinator with only a scheduled wake-up
             // is failed. A server that sends no session facts marks nothing.
             let coordinatorDown: SessionRowIcon? = coordinator.flatMap {

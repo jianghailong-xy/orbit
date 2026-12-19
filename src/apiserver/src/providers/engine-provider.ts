@@ -7,8 +7,9 @@
  *
  *   engine + provider  the pair, when the credential can run on that engine (shared providerEngines.ts);
  *   provider only      the engine the credential ran on before the split — the one every old caller got;
- *   engine only        that engine's own sign-in on the runner, OpenCode's own configuration, or for
- *                      DeepSeek Harness the owner's first enabled DeepSeek key;
+ *   engine only        that engine's own sign-in on the runner, OpenCode's own configuration, for
+ *                      DeepSeek Harness the owner's first enabled DeepSeek key, and for Pi the owner's
+ *                      first enabled key it runs (its own config when there is none);
  *   neither            what the workspace last ran a session on (workspace-provider.ts).
  *
  * Two old spellings are read here and written in the new one: an OpenCode model naming a key
@@ -41,6 +42,7 @@ import {
 import { engineTableOptions } from './key-gateway';
 import { isOwnCodexLoginPool, poolTableOptions } from './codex-login-claude';
 import { LANDING_PROVIDER_SLUG } from './provider-slug';
+import { codexPoolModelRefusal } from './codex-pool-models';
 import { SESSION_ENGINE_UNKNOWN_MESSAGE, sessionEngine, type SessionEngineFacts } from './session-engine';
 
 /** A configured key's row. */
@@ -52,6 +54,8 @@ export type ResolvedCredential =
   | { kind: 'login'; engine: LoginEngine }
   /** OpenCode's own provider configuration on the runner. */
   | { kind: 'opencode' }
+  /** PI's own runner-local provider configuration (`~/.pi/agent`). */
+  | { kind: 'pi' }
   /** A configured key — named by its own slug, or by a retired name (`alias`) that resolves to it.
    *  `slug` is the key's own, which is what a session or a task stores. */
   | { kind: 'key'; row: KeyRow; slug: string; alias: { slug: string; engine: AgentProvider } | null }
@@ -69,6 +73,8 @@ export function resolvedCredentialEngines(credential: ResolvedCredential): Agent
       return [credential.engine as AgentProvider];
     case 'opencode':
       return [AgentProvider.OPENCODE];
+    case 'pi':
+      return [AgentProvider.PI];
     case 'pool':
       return credentialEngines({ kind: 'pool', engine: credential.engine, ownLogin: credential.ownLogin }, poolTableOptions());
     case 'legacy-dsh':
@@ -85,6 +91,8 @@ export function storedSlug(credential: ResolvedCredential): { provider: string; 
       return { provider: credential.engine, providerBuiltin: true };
     case 'opencode':
       return { provider: AgentProvider.OPENCODE, providerBuiltin: true };
+    case 'pi':
+      return { provider: AgentProvider.PI, providerBuiltin: true };
     case 'legacy-dsh':
       return { provider: AgentProvider.DSH, providerBuiltin: true };
     case 'pool':
@@ -231,6 +239,7 @@ export async function classifyProvider(
   }
   if (slug === AgentProvider.KIMI && builtin !== false) return { kind: 'login', engine: AgentProvider.KIMI };
   if (slug === AgentProvider.OPENCODE) return { kind: 'opencode' };
+  if (slug === AgentProvider.PI) return { kind: 'pi' };
   if (slug === AgentProvider.DSH && builtin === true) return { kind: 'legacy-dsh' };
   // An enabled row is what a slug names; under the `dsh` keyword a disabled one is looked for too, so a
   // configured `dsh` that is turned off is refused rather than read as the built-in engine (0377).
@@ -272,6 +281,15 @@ export async function defaultDeepSeekKey(db: Prisma.TransactionClient, ownerId: 
     orderBy: [{ position: { sort: 'asc', nulls: 'last' } }, { createdAt: 'asc' }, { id: 'asc' }],
   });
   return rows.find((row) => isEngineCompatible(AgentProvider.DSH, keyCredential(row))) ?? null;
+}
+
+/** The owner's first enabled key Pi can run, in the order /providers lists them, or null. */
+async function defaultPiKey(db: Prisma.TransactionClient, ownerId: string): Promise<KeyRow | null> {
+  const rows = await db.modelProvider.findMany({
+    where: { enabled: true, ...(await usableProviderScope(db, ownerId)) },
+    orderBy: [{ position: { sort: 'asc', nulls: 'last' } }, { createdAt: 'asc' }, { id: 'asc' }],
+  });
+  return rows.find((row) => resolvedCredentialEngines({ kind: 'key', row, slug: row.slug, alias: null }).includes(AgentProvider.PI)) ?? null;
 }
 
 // ---------------------------------------------------------------------------------------------------
@@ -375,6 +393,33 @@ export async function resolveEngineProvider(
   deps: EngineProviderDeps,
   request: EngineProviderRequest,
 ): Promise<EngineProviderResolution> {
+  const resolved = await resolveEngineProviderPair(deps, request);
+  if (resolved.credential.kind === 'pool' && resolved.engine === AgentProvider.CODEX) {
+    await assertPoolOffersModel(deps.db, request.ownerId, resolved.provider, resolved.model);
+  }
+  return resolved;
+}
+
+/**
+ * A model a Codex pool does not offer — none of its ChatGPT accounts' plans includes it, as the backend
+ * listed them (codex-pool-models.ts) — refused at the door that would start or pin it, rather than started
+ * for the backend to refuse or silently swapped for another. Nothing is refused while what the pool offers
+ * is not known.
+ */
+async function assertPoolOffersModel(
+  db: Prisma.TransactionClient,
+  ownerId: string,
+  slug: string,
+  model: string | null | undefined,
+): Promise<void> {
+  const refusal = await codexPoolModelRefusal(db, ownerId, slug, model);
+  if (refusal) throw new BadRequestException({ code: 'POOL_MODEL_NOT_IN_PLAN', message: refusal });
+}
+
+async function resolveEngineProviderPair(
+  deps: EngineProviderDeps,
+  request: EngineProviderRequest,
+): Promise<EngineProviderResolution> {
   const { ownerId, door } = request;
   const named = requestedEngine(request.engine);
   let model = request.model;
@@ -408,8 +453,9 @@ export async function resolveEngineProvider(
   return fromSeed(deps, ownerId, seed, model);
 }
 
-/** Only an engine was named (§3.2): its own sign-in, OpenCode's own configuration, or for DeepSeek
- *  Harness the default DeepSeek key. */
+/** Only an engine was named (§3.2): its own sign-in, OpenCode's own configuration, for DeepSeek
+ *  Harness the default DeepSeek key, and for Pi the first key it runs — its own config (`~/.pi/agent`),
+ *  rarely set up on a runner, only when there is none. */
 async function engineOnly(
   db: Prisma.TransactionClient,
   ownerId: string,
@@ -417,8 +463,19 @@ async function engineOnly(
   model: string | null | undefined,
 ): Promise<EngineProviderResolution> {
   if (engine === AgentProvider.DSH) return dshOnDefaultKey(db, ownerId, model);
+  if (engine === AgentProvider.PI) {
+    const row = await defaultPiKey(db, ownerId);
+    if (row) {
+      const credential: ResolvedCredential = { kind: 'key', row, slug: row.slug, alias: null };
+      return { engine, ...storedSlug(credential), credential, model };
+    }
+  }
   const credential: ResolvedCredential =
-    engine === AgentProvider.OPENCODE ? { kind: 'opencode' } : { kind: 'login', engine: engine as LoginEngine };
+    engine === AgentProvider.OPENCODE
+      ? { kind: 'opencode' }
+      : engine === AgentProvider.PI
+        ? { kind: 'pi' }
+        : { kind: 'login', engine: engine as LoginEngine };
   return { engine, ...storedSlug(credential), credential, model };
 }
 
@@ -626,6 +683,7 @@ export async function storedCredential(
     return { kind: 'login', engine: slug };
   }
   if (slug === AgentProvider.OPENCODE) return { kind: 'opencode' };
+  if (slug === AgentProvider.PI) return { kind: 'pi' };
   if (slug === AgentProvider.KIMI && builtin) return { kind: 'login', engine: AgentProvider.KIMI };
   if (slug === AgentProvider.DSH && builtin) return { kind: 'legacy-dsh' };
   const row = await db.modelProvider.findFirst({ where: { slug, ...(await usableProviderScope(db, session.ownerId)) } });
@@ -687,6 +745,7 @@ export async function taskPinCredential(
     return { kind: 'login', engine: slug };
   }
   if (slug === AgentProvider.OPENCODE) return { kind: 'opencode' };
+  if (slug === AgentProvider.PI) return { kind: 'pi' };
   const row = await db.modelProvider.findFirst({ where: { slug, ...(await usableProviderScope(db, ownerId)) } });
   if (row) return { kind: 'key', row, slug, alias: null };
   const poolEngine = await accountPoolRuntime(db, ownerId, slug);
@@ -759,9 +818,17 @@ export async function resolveTaskPin(
     }
     const resolved = engine ?? (engine === null ? null : defaultEngine(credential, provider));
     if (resolved) assertCompatible(resolved, credential, provider);
+    if (credential.kind === 'pool' && credential.engine === AgentProvider.CODEX && resolved !== AgentProvider.CLAUDE) {
+      await assertPoolOffersModel(deps.db, ownerId, provider, model);
+    }
     return { ...out, engine: resolved, provider: storedSlug(credential).provider };
   }
   if (provider === null) out.provider = null;
+  // A model alone, on a task pinned to a Codex pool: the pool has to offer it.
+  if (provider === undefined && typeof model === 'string' && current?.provider && engine !== AgentProvider.CLAUDE
+    && current.engine !== AgentProvider.CLAUDE) {
+    await assertPoolOffersModel(deps.db, ownerId, current.provider, model);
+  }
   if (engine === undefined) return out;
   out.engine = engine;
   // An engine alone keeps the provider pin, which has to run on it.

@@ -91,7 +91,7 @@ final class SettingsStackWiringTests: XCTestCase {
         XCTAssertFalse(arm.contains("NavigationStack"), "no second stack for a section that is never shown")
 
         let main = code(try appSource("Views/MainView.swift"))
-        XCTAssertTrue(main.contains("NavigationDrawer(close: {}, live: true, inSidebarColumn: true)"),
+        XCTAssertTrue(main.contains("NavigationDrawer(close: closeSidebarOverPortrait, live: true, inSidebarColumn: true)"),
                       "the iPad's sidebar is the drawer, gear and all")
         XCTAssertFalse(main.contains("model.settingsPresented = true"),
                        "no second way in beside the gear: the macOS source list has none to intercept")
@@ -126,9 +126,12 @@ final class SettingsStackWiringTests: XCTestCase {
                       "SettingsMacShell owns Machines & models on macOS")
         XCTAssertTrue(shell.contains("RunnersListView()"))
         for pageView in ["SettingsMacGeneralPage()", "SettingsMacProfilePage()", "SettingsMacGithubPage()",
-                         "SettingsMacAccessTokensPage()", "SettingsMacUpdatesPage()"] {
+                         "SettingsMacAccessTokensPage()"] {
             XCTAssertTrue(shell.contains(pageView), "SettingsMacShell routes to \(pageView)")
         }
+        // The Mac's own Updates page held only its Receive beta updates switch; the account's Beta updates in
+        // General decides the app's channel now (docs/runner-beta-updates-design.md, D2).
+        XCTAssertFalse(shell.contains("SettingsMacUpdatesPage"), "the Mac's own Updates page is gone")
         XCTAssertFalse(shell.contains("SettingsView("), "SettingsMacShell no longer falls back to SettingsView")
     }
 
@@ -175,6 +178,46 @@ final class SettingsStackWiringTests: XCTestCase {
         XCTAssertFalse(sheet.contains("settingsRunners"), "the runners list's own frame went with the Providers page")
     }
 
+    /// On an iPad the sheet opens at `SettingsHome.sheetSize` and, measured wide enough, stands the list
+    /// beside the page (docs/mocks/ipad-settings-split, owner 2026-12-15: the selection in blue). It is
+    /// the same stack: its first frame is the page the list has selected, the rest what that page pushed,
+    /// so `NavState.push` and `openSettings(at:)` land in the page column. A row there selects rather
+    /// than pushes, and the account is one row.
+    func testTheIPadSheetStandsTheListBesideThePage() throws {
+        let source = try appSource("Views/SettingsSheet.swift")
+        let sizing = code(try slice(source, from: "private struct SettingsSheetSizing: ViewModifier {", to: "private struct SettingsSelectionKey"))
+        XCTAssertTrue(code(source).contains("SettingsSheet().modifier(SettingsSheetSizing())"))
+        for piece in ["UIDevice.current.userInterfaceIdiom == .pad, room.regular",
+                      "SettingsHome.sheetSize(windowWidth: Double(room.size.width), windowHeight: Double(room.size.height))",
+                      ".frame(idealWidth: size.width, idealHeight: size.height)", ".presentationSizing(.fitted)"] {
+            XCTAssertTrue(sizing.contains(piece), "the sheet's size lost `\(piece)`")
+        }
+        let sheet = code(try slice(source, from: "struct SettingsSheet: View {", to: "/// The page a `SettingsPage` frame names."))
+        XCTAssertTrue(sheet.contains("if UIDevice.current.userInterfaceIdiom == .pad, width >= SettingsHome.twoColumnsFrom {"),
+                      "measured: a sheet on an iPad says compact whatever its size")
+        for piece in ["let shown = model.nav.settingsPath.first ?? .settingsPage(.general)",
+                      "set: { if let node = $0 { model.nav.settingsPath = [node] } })",
+                      "get: { Array(model.nav.settingsPath.dropFirst()) },",
+                      "set: { model.nav.settingsPath = [shown] + $0 })",
+                      ".environment(\\.settingsSelection, selection)",
+                      ".frame(width: SettingsHome.listColumnWidth)",
+                      "NavigationStack(path: pushed) {", "destination(shown)",
+                      "if model.nav.settingsPath.isEmpty { model.nav.settingsPath = [.settingsPage(.general)] }"] {
+            XCTAssertTrue(sheet.contains(piece), "the two columns lost `\(piece)`")
+        }
+        let list = code(try slice(source, from: "struct SettingsHomeView: View {", to: "private struct SettingsLink<Content: View>: View {"))
+        XCTAssertTrue(list.contains("if selection == nil { header } else { accountRow }"))
+        XCTAssertTrue(list.contains("AccountAvatar(name: displayName, diameter: 44,"))
+        XCTAssertFalse(list.contains("NavigationLink(value:"), "every row goes through SettingsLink")
+        let link = code(try slice(source, from: "private struct SettingsLink<Content: View>: View {", to: "private struct SettingsRowLabel: View {"))
+        for piece in ["Button { selection.wrappedValue = node } label: {",
+                      ".listRowBackground(selected ? Color.accentColor : nil)",
+                      ".environment(\\.colorScheme, selected ? .dark : colorScheme)",
+                      "NavigationLink(value: node) { content }"] {
+            XCTAssertTrue(link.contains(piece), "the row lost `\(piece)`")
+        }
+    }
+
     /// Every page the list can open has a view. Adding a `SettingsPage` without one would push a
     /// frame onto a blank screen, and nothing but this would say so.
     func testEveryPageHasItsView() throws {
@@ -205,8 +248,9 @@ final class SettingsStackWiringTests: XCTestCase {
             XCTAssertTrue(rows.contains(".\(row.rawValue)"), "the list has no drawing for .\(row.rawValue)")
         }
         // A form row that opens a page is a link, and draws the platform's arrow — the settings
-        // shape, where every row that goes somewhere says so.
-        XCTAssertTrue(rows.contains("NavigationLink(value: NavNode.settingsPage(.providers))"))
+        // shape, where every row that goes somewhere says so; beside the page it selects it instead
+        // (`testTheIPadSheetStandsTheListBesideThePage`).
+        XCTAssertTrue(rows.contains("SettingsLink(NavNode.settingsPage(.providers))"))
         // The Machines group lists the machines themselves (owner, 2026-11-25): in the page's order, drawn
         // as its rows, each opening its record on Settings' stack — then Add machine, the page's Add sheet.
         XCTAssertTrue(list.contains("if group == .machines {"))
@@ -214,13 +258,13 @@ final class SettingsStackWiringTests: XCTestCase {
         let machines = try slice(list, from: "private struct SettingsMachinesSection: View {", to: "private var machinesValue:")
         for piece in ["ManagedRunnerBanner(display: onboarding",
                       "ForEach(RunnerPageFormat.managedFirst(runners?.runners ?? [], managedRunnerID: managedID))",
-                      "NavigationLink(value: NavNode.runnerDetail(runnerID: r.id))", "RunnerRow(runner: r",
+                      "SettingsLink(NavNode.runnerDetail(runnerID: r.id))", "RunnerRow(runner: r",
                       "Label(MachinesAndModels.addMachine, systemImage: \"plus\")",
                       ".sheet(isPresented: $addingRunner) { AddRunnerSheet() }",
                       "SettingsHeader(MachinesAndModels.machines)"] {
             XCTAssertTrue(machines.contains(piece), "the Machines group draws \(piece)")
         }
-        XCTAssertTrue(rows.contains("NavigationLink(value: NavNode.settingsPage(page))"))
+        XCTAssertTrue(rows.contains("SettingsLink(NavNode.settingsPage(page))"))
         // Machines' and Providers' values are their pages' Needs you, counted the page's own way and split
         // between them, in amber while they hold anything — over lists the list reads for them, pools
         // and their people included.
@@ -303,7 +347,8 @@ final class SettingsStackWiringTests: XCTestCase {
             XCTAssertTrue(page.contains(write), "the page no longer writes \(write)")
             XCTAssertTrue(page.contains(seed), "the page no longer seeds \(seed)")
         }
-        XCTAssertEqual(page.components(separatedBy: "guard (model.user?.preferences?.").count - 1, 5,
+        // Beta updates (docs/runner-beta-updates-design.md) is the sixth, absent reading as off.
+        XCTAssertEqual(page.components(separatedBy: "guard (model.user?.preferences?.").count - 1, 6,
                        "every switch's write is guarded against the account's own value")
         XCTAssertTrue(page.contains("PromptOptimizer.switchedOn(model.user?.preferences) != value else { return }"),
                       "the prompt optimizer's write is guarded against the account's own value (absent = on)")
@@ -493,7 +538,7 @@ final class SettingsStackWiringTests: XCTestCase {
                       "a pool's row pushes its page the same way")
 
         let shell = code(try slice(try appSource("Views/CompactShell.swift"), from: "case .runners:",
-                                   to: "// FOLLOWING"))
+                                   to: "// SKILLS"))
         for frame in ["case .runnerDetail(let runnerID): RunnerDetailView(runnerID: runnerID)",
                       "RunnerEnginePage(runnerID: runnerID, engine: engine)", "RunnerNamePage(runnerID: runnerID)",
                       "case .accountPool(let poolID):    AccountPoolSettingsPage(poolID: poolID)",
@@ -506,9 +551,13 @@ final class SettingsStackWiringTests: XCTestCase {
     /// on iOS), and the legacy grouped `SettingsView` is gone.
     func testMacOSKeepsTheWholeForm() throws {
         let pages = code(try appSource("Views/SettingsMacCorePages.swift"))
-        for section in ["New sessions", "Orchestration", "Basic information", "Security", "Release channel"] {
+        for section in ["New sessions", "Orchestration", "Basic information", "Sign-in methods"] {
             XCTAssertTrue(pages.contains("SettingsMacSection(title: \"\(section)\")"), "SettingsMacCorePages lost its \(section) section")
         }
+        // The Mac's own Release channel went with its switch (docs/runner-beta-updates-design.md, D2): General's
+        // Updates section, the account's Beta updates, decides the app's channel.
+        XCTAssertFalse(pages.contains("Release channel"), "the Mac's own Release channel is gone")
+        XCTAssertTrue(pages.contains("SettingsMacSection(title: SettingsCopy.updates)"), "General ends in Updates")
         XCTAssertTrue(pages.contains("#if os(macOS)") && pages.contains("#endif"), "the whole file is macOS's")
         XCTAssertFalse(pages.contains("var category:"), "no categories: nothing splits the pages")
     }
@@ -534,7 +583,7 @@ final class SettingsStackWiringTests: XCTestCase {
 
         let app = try appSource("AppModel.swift")
         let root = code(try slice(app, from: "var sectionAtRoot: Bool {", to: "/// ⌘D: complete the open"))
-        XCTAssertTrue(root.contains("case .skills, .runners, .following, .settings: return nav.sectionAtRoot"),
+        XCTAssertTrue(root.contains("case .skills, .runners, .settings: return nav.sectionAtRoot"),
                       "at root is an empty stack for Settings too")
         XCTAssertFalse(root.contains("case .settings:"),
                        "Settings no longer answers from a flag of its own")

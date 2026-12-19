@@ -101,11 +101,11 @@ internal object RunnerCopy {
     const val WORKSPACES = "Workspaces"
     const val ABOUT = "About This Runner"
     const val MAX_CONCURRENT = "Max Concurrent"
-    const val MAX_CONCURRENT_HINT = "How many sessions this machine runs at once. A change applies to the next session it picks up — no restart."
+    const val MAX_CONCURRENT_HINT = "How many sessions this machine runs at once."
     const val EDIT = "Edit"
     const val DISK = "Disk"
     const val KEEP_FREE = "Keep Free"
-    const val CAPACITY_FOOTER = "Max Concurrent applies to the next session it picks up — no restart. Below Keep Free, new sessions and " +
+    const val CAPACITY_FOOTER = "Below Keep Free, new sessions and " +
         "task runs wait until space frees up, and finished worktrees are cleaned up sooner."
     fun gb(amount: String) = "$amount GB"
     fun diskUsed(used: String, total: String) = "$used of $total GB used"
@@ -283,6 +283,9 @@ internal object AccountCopy {
     const val CLOSE = "Close"
     const val ENTER_CODE = "Enter this one-time code on the sign-in page:"
     const val COPY_CODE_AND_OPEN = "Copy Code & Open Sign-In Page"
+    /** The one-time code's own copy button, and what it says for a moment after a press. */
+    const val COPY = "Copy"
+    const val COPIED = "Copied"
     const val OPEN_PAGE = "Open the sign-in page"
     const val PASTE_THE_CODE = "Paste the code"
     const val APPROVE_THEN_PASTE = "Approve it there, then paste the code the page gives you:"
@@ -663,7 +666,7 @@ internal object RunnerPage {
     val KEEP_FREE_TIERS = listOf<Pair<Int?, String>>(null to "Off", 10_240 to "10 GB", 20_480 to "20 GB", 51_200 to "50 GB")
     /** The engines a runner reports on, in the page's order, with each CLI's own name. Cursor CLI's row comes after them all
      * ([engines]), where a machine draws it at all. */
-    val engineOrder = listOf("claude", "codex", "kimi", "opencode", "antigravity", "dsh", ProviderEngines.GROK)
+    val engineOrder = listOf("claude", "codex", "kimi", "opencode", "antigravity", "dsh", ProviderEngines.GROK, ProviderEngines.PI)
     /** The engines Orbit signs in on a runner (LoginEngine), in the Engines list's order. */
     val loginEngines = listOf("claude", "codex", "kimi", "antigravity", ProviderEngines.CURSOR, ProviderEngines.GROK)
     private val loginNames = mapOf("claude" to "Claude", "codex" to "Codex", "kimi" to "Kimi", "antigravity" to "Antigravity",
@@ -1398,6 +1401,12 @@ internal object RunnerPage {
             health.bool("openCodeOrbitKeys") == true -> RunnerCopy.USES_API_KEYS to "muted"
             health.bool("openCodeNoKey") == true -> RunnerCopy.NO_PROVIDER_KEY to "muted"
             else -> RunnerCopy.COULDNT_CHECK to "muted"
+        }
+        if (health.text("engine") == ProviderEngines.PI) return when {
+            health.str("auth") == "yes" -> RunnerCopy.SIGNED_IN to "ok"
+            // Its own ~/.pi/agent holds no credential: "Pi's own config" can't run here (web `piNoKey`).
+            health.bool("piNoKey") == true -> RunnerCopy.NO_PROVIDER_KEY to "muted"
+            else -> RunnerCopy.USES_API_KEYS to "muted"
         }
         if (!isLoginEngine(health.text("engine"))) return null
         val accounts = health.list("accounts")

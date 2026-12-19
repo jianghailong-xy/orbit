@@ -195,4 +195,7 @@ iOS 会话详情右上角使用 `⋯` 菜单：Share… / Copy Link；Rename… 
 - **Move 的入口。** Open 行鼠标悬停时，Pin、Complete 前面多一个 Move；会话页 ⋯ 菜单里，Move… 在 Complete 或 Move to Open 下面；Completed 行的 ⋯ 菜单里，Move… 在 Move to Open 下面；Trash 没有。手机左滑是 Share · Move · Delete，Share 打开会话页 ⋯ 里的同一个 Share… 对话框。
 - **Move 对话框。** 内容同第 4 节。第一组的会话数取 `move-targets` 返回的 `folders[].sessionCount`。搬到其他 Workspace 失败时，弹 web 的错误提示，内容是服务端给的原因。搬走的如果是右边正开着的会话，对话不关，控制台跟着它到新 Workspace 的列表：web 的会话栏本来就显示打开着的会话所在的 Workspace。
 - **实时。** `folder.changed` 刷新文件夹和会话列表；会话换文件夹是 `session.updated`，只刷新列表。
-- **不做。** 把会话拖到文件夹上（iOS 也没有）。
+- **拖动（web 独有，iOS 没有）。** 桌面上，Workspace 的会话列表里，会话行和项目行（按它的协调会话算）都能拖；触屏不能拖，按住是菜单，横滑是左滑操作。Trash 里的行、跟着协调会话走的项目成员不能拖。规则在 `src/web/src/lib/sessionDrag.ts`。
+  - 拖到本 Workspace 的文件夹行上，或文件夹页的标题上（表示 No Folder）：等同 Move 对话框第一组，立即归档，请求和提示与对话框相同。多选的行一起拖，一起归档。
+  - 拖到侧栏里另一个 Workspace 的行上：等同 Move 对话框第二组选了这个 Workspace。先读 `move-targets`，服务端说不能去就弹错误提示，内容是它给的原因；能去就弹和对话框相同的确认框，确认后搬到那个 Workspace，不进文件夹（No Folder），提示 `Moved to <Workspace>`。会话自己所在的 Workspace 不接收；多选的行不接收（每个都要单独确认，走 Move…）。
+  - 能接收的目标在拖过时用 Move 的靛蓝色高亮，不接收的不亮。

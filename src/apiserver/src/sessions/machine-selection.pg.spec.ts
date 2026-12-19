@@ -258,6 +258,71 @@ test('workspace selection at POST /sessions on PostgreSQL', { skip: !url, timeou
       assert.equal((await db.session.findUniqueOrThrow({ where: { id: parent.id } })).rootSessionId, parent.rootSessionId);
     }
   });
+  await t.test('an online first machine with 16 GiB free loses to a ready machine only while below Keep Free', async () => {
+    await reset({ minFreeDiskMb: 20 * 1024 });
+    await db.workspaceMachine.update({ where: { id: first.id }, data: {
+      cloneState: 'READY', workDirFreeBytes: 16n * 1024n ** 3n,
+    } });
+    const lowDisk = await preview({ engine: 'codex' });
+    assert.equal(lowDisk.status, 200, lowDisk.text);
+    assert.equal(toUuid(lowDisk.json.machineId), second.id);
+    assert.deepEqual(lowDisk.json.machines.map((m: { pass: number }) => m.pass), [3, 1]);
+    const session = await placed({ engine: 'codex' }, second);
+    const reason = "The checkout has less free disk space than the runner's Keep Free setting (20480 MiB).";
+    assert.equal(lowDisk.json.machines[0].reason, reason);
+    assert.deepEqual(session.skippedMachines, [
+      { machineId: first.id, runnerId: a.id, name: 'First', reason },
+    ]);
+
+    await reset({ minFreeDiskMb: 10 * 1024 });
+    assert.equal((await placed({ engine: 'codex' }, first)).skippedMachines, null);
+    const detail = await call(selected, 'GET', '/api/sessions/' + uuidToBase62(session.id), login);
+    assert.equal(detail.status, 200, detail.text);
+    assert.equal(detail.json.skippedMachines[0].machineId, uuidToBase62(first.id));
+    assert.equal(detail.json.skippedMachines[0].reason, reason, 'the record survives the change in readiness');
+    await db.workspaceMachine.update({ where: { id: first.id }, data: {
+      cloneState: null, workDirFreeBytes: null,
+    } });
+  });
+  await t.test('runner session creation pins an AUTO machine and refuses low disk or MANUAL without falling back', async () => {
+    await reset({ minFreeDiskMb: 20 * 1024 });
+    await db.runner.update({ where: { id: b.id }, data: { lastHeartbeatAt: new Date() } });
+    await db.workspaceMachine.update({ where: { id: first.id }, data: { workDirFreeBytes: 16n * 1024n ** 3n } });
+    const parent = await placed({ machineId: second.id, engine: 'codex' }, second);
+    const authorizer = new RunnerOrchestrationAuthorizer(prisma,
+      createRunnerOrchestrationJwt(new ConfigService({ JWT_SECRET: secret })));
+    const headers = { 'x-orbit-session-id': parent.id, 'x-orbit-session-token': await authorizer.issue(b.id, parent.id) };
+    const request = (machineId?: string) => call(selected, 'POST', '/api/runner/sessions', secret + b.name,
+      body({ machineId, engine: 'codex' }), headers);
+
+    const lowDisk = await request(uuidToBase62(first.id));
+    assert.equal(lowDisk.status, 409, lowDisk.text);
+    assert.equal(lowDisk.json.code, 'RUNNER_DISK_BELOW_FLOOR');
+    assert.match(lowDisk.json.message, /runner "First".*Keep Free/);
+    assert.equal(await db.session.count({ where: { parentSessionId: parent.id } }), 0);
+
+    const auto = await request();
+    assert.equal(auto.status, 201, auto.text);
+    assert.equal(auto.json.workspaceMachineId, uuidToBase62(second.id));
+    assert.equal(auto.json.skippedMachines[0].machineId, uuidToBase62(first.id));
+    assert.match(auto.json.skippedMachines[0].reason, /runner "First".*Keep Free/);
+
+    await reset({ minFreeDiskMb: 10 * 1024 });
+    await db.workspaceMachine.update({ where: { id: first.id }, data: { workDirFreeBytes: null } });
+    const picked = await request(uuidToBase62(second.id));
+    assert.equal(picked.status, 201, picked.text);
+    assert.equal(picked.json.workspaceMachineId, uuidToBase62(second.id));
+    assert.equal(picked.json.skippedMachines, undefined);
+    assert.equal((await db.session.findUniqueOrThrow({ where: { id: toUuid(picked.json.id) } })).assignedRunnerId, b.id);
+
+    await db.workspaceMachine.update({ where: { id: second.id }, data: { schedulingMode: 'MANUAL' } });
+    const manual = await request(uuidToBase62(second.id));
+    assert.equal(manual.status, 409, manual.text);
+    assert.equal(manual.json.code, 'MACHINE_MANUAL_ONLY');
+    assert.match(manual.json.message, /Second is set to manual-only/);
+    assert.equal(await db.session.count({ where: { parentSessionId: parent.id } }), 2);
+    await db.workspaceMachine.update({ where: { id: second.id }, data: { schedulingMode: 'AUTO' } });
+  });
   await t.test('live presence picks B when A is offline, and uses B’s environment for signed-out Claude', async () => {
     await reset({ status: 'OFFLINE' });
     await db.runner.update({ where: { id: b.id }, data: { lastHeartbeatAt: null, engines: signedOut('claude') } });
@@ -403,5 +468,62 @@ test('workspace selection at POST /sessions on PostgreSQL', { skip: !url, timeou
     }
     await db.workspaceMachine.update({ where: { id: second.id }, data: { deletedAt: new Date() } });
     assert.equal((await post(selected, { machineId: second.id })).json.code, 'RUNNER_NOT_ATTACHED');
+  });
+  await t.test('a full first machine sends a new session to the next machine only when it runs the same model', async () => {
+    const online = (name: string) => db.runner.create({ data: {
+      ownerId, name, tokenHash: sha256(secret + name), status: 'ONLINE', lastHeartbeatAt: new Date(),
+      maxConcurrent: 1, runtimeDefaultModels: { codex: 'model-x' },
+    } });
+    const c = await online('Third');
+    const d = await online('Fourth');
+    const pair = await db.workspace.create({ data: { ownerId, runnerId: c.id, name: 'Overflow' } });
+    const third = await attach(pair.id, c.id, 0);
+    const fourth = await attach(pair.id, d.id, 1);
+    const dto = { workspaceId: pair.id, engine: 'codex' };
+    const full = { machineId: third.id, runnerId: c.id, name: 'Third', reason: 'All of its slots are busy.', fullSlots: 1 };
+    const waits = (reason: string) => [full, { machineId: fourth.id, runnerId: d.id, name: 'Fourth', reason }];
+    const lands = async (expected: typeof third, skipped: object[] | null) => {
+      const resolved = await call(selected, 'POST', '/api/workspaces/' + uuidToBase62(pair.id) + '/resolve-machine', login, dto);
+      assert.equal(resolved.status, 200, resolved.text);
+      assert.equal(toUuid(resolved.json.machineId), expected.id);
+      // The preview says the first machine is full only when the session would wait behind it.
+      const waiting = expected.id === third.id && skipped !== null;
+      assert.equal(resolved.json.full?.total ?? null, waiting ? 1 : null, resolved.text);
+      if (waiting) assert.ok(resolved.json.full.busy + resolved.json.full.waiting >= 1, resolved.text);
+      assert.deepEqual((await placed(dto, expected)).skippedMachines, skipped);
+    };
+    await lands(third, null);
+    // Third's one slot is now taken by the session queued on it: the next one starts on Fourth instead.
+    await lands(fourth, [full]);
+    // Both full: wait on the first machine, as before, and record why Fourth could not take it.
+    await lands(third, waits('All of its slots are busy.'));
+    await db.runner.update({ where: { id: d.id }, data: { maxConcurrent: 5, runtimeDefaultModels: { codex: 'model-y' } } });
+    await lands(third, waits('It would run a different model than the first machine.'));
+    await db.runner.update({ where: { id: d.id }, data: { runtimeDefaultModels: { codex: 'model-x' } } });
+    await lands(fourth, [full]);
+    await db.runner.update({ where: { id: d.id }, data: { status: 'OFFLINE', lastHeartbeatAt: null } });
+    await lands(third, waits('The runner is offline.'));
+    await db.runner.update({ where: { id: d.id }, data: { status: 'ONLINE', lastHeartbeatAt: new Date() } });
+    // An owner's explicit pick of the full machine stays there.
+    await placed({ ...dto, machineId: third.id }, third);
+
+    // A task's run is placed the same way, and its session keeps the placement's record: the run's plan names the
+    // machine, so the create alone would read as an explicit pick and record nothing.
+    const runTask = async (expected: typeof third, skipped: object[]) => {
+      const task = await db.task.create({ data: {
+        ownerId, assigneeId: pair.id, title: 'Overflow task ' + randomUUID(), creatorType: 'USER', creatorId: ownerId, engine: 'codex',
+        completionCriterion: 'EVIDENCE_JUDGMENT',
+      } });
+      const ran = await call(selected, 'POST', '/api/tasks/' + uuidToBase62(task.id) + '/execute', login, {});
+      assert.ok(ran.status === 200 || ran.status === 201, ran.text);
+      const run = await db.session.findFirstOrThrow({ where: { taskId: task.id } });
+      assert.equal(run.workspaceMachineId, expected.id);
+      assert.deepEqual(run.skippedMachines, skipped);
+    };
+    // Fourth (5 slots, 2 queued) has room: the run starts there and says Third was full.
+    await runTask(fourth, [full]);
+    // Fourth full too: the run waits on Third and records why Fourth could not take it.
+    await db.runner.update({ where: { id: d.id }, data: { maxConcurrent: 3 } });
+    await runTask(third, waits('All of its slots are busy.'));
   });
 });

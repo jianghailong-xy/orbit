@@ -37,7 +37,8 @@ struct ScheduledMacPage: View {
         let groups = scheduled.timeline(now: now)
         let empty = scheduled.loaded && scheduled.shownSchedules.isEmpty && scheduled.drafts.isEmpty
             && scheduled.shownWaitingTasks.isEmpty && scheduled.workspaceFilter == nil
-        return ScrollView {
+        return ScrollViewReader { proxy in
+        ScrollView {
             LazyVStack(alignment: .leading, spacing: 0) {
                 header(scheduled)
                 // A condition's items and a scheduled task's, whole, under the head: each answers at its own door. There is
@@ -49,7 +50,8 @@ struct ScheduledMacPage: View {
                     ScheduleWaitingCardView(item: item).padding(.vertical, 6)
                 }
                 if empty {
-                    // Empty (board ⑤): the lead, the line, and three examples a click puts on the line.
+                    // Empty (board ⑤): the tools row holds the Chat button alone, then the lead, the line, and three
+                    // examples a click puts on the line.
                     HStack { Spacer(); chatButton }.padding(.top, 6)
                     Text(SC.Empty.lead)
                         .font(.orbitSubtext).foregroundStyle(.secondary)
@@ -68,17 +70,15 @@ struct ScheduledMacPage: View {
                 } else {
                     tools(scheduled)
                     ForEach(groups) { group in
-                        groupHeader(group)
+                        groupHeader(group, first: group.id == groups.first?.id)
                         ForEach(ScheduleTimelineRows.rows(group, scheduled: scheduled, now: now, wide: true,
                                                           openTask: { id in model.route(to: .task(id)) })) { row in
                             // A clicked past run is the tinted row, not its schedule's row further down.
-                            rowView(row, scheduled, selected: row.runID.map { $0 == scheduled.inspectedRunID }
-                                ?? (scheduled.inspectedRunID == nil && row.scheduleID.map {
-                                    PublicID.storageKey($0) == scheduled.inspectedID.map(PublicID.storageKey)
-                                } ?? false))
+                            rowView(row, scheduled, selected: isSelected(row, scheduled))
+                                .id(row.id)
                         }
                     }
-                    quickAdd(scheduled).padding(.top, 18)
+                    quickAdd(scheduled).padding(.top, 23)
                 }
                 if let error = scheduled.errorText {
                     Text(error).font(.orbitLabel).foregroundStyle(.red).padding(.top, 6)
@@ -86,6 +86,16 @@ struct ScheduledMacPage: View {
             }
             .padding(.horizontal, 44)
             .padding(.bottom, 28)
+        }
+        // ↑ / ↓ move the selection to the row above or below, as a click on it would, and stop at the ends (the web's
+        // ScheduledPage keyboard). Typing, sheets and other tables keep the keys (`MacArrowKeyHandling`).
+        .onMacSessionListArrowStep(
+            isEnabled: {
+                model.selectedSection == .scheduled && !model.searchOpen && !model.settingsPresented
+                    && deleting == nil && stopping == nil
+            },
+            onStep: { step($0, scheduled, proxy: proxy) }
+        )
         }
         .task {
             await scheduled.load()
@@ -121,6 +131,42 @@ struct ScheduledMacPage: View {
         .accessibilityIdentifier("scheduled-mac-page")
     }
 
+    /// The row the open panel is for: a clicked run's row, else the schedule's own row, or a draft's.
+    private func isSelected(_ row: ScheduleRowModel, _ scheduled: ScheduledModel) -> Bool {
+        if case .draft(let card) = row.kind {
+            return scheduled.inspectedID == nil
+                && scheduled.draftPanel?.sessionID == (card.askedBySessionId ?? card.id)
+        }
+        return row.runID.map { $0 == scheduled.inspectedRunID }
+            ?? (scheduled.inspectedRunID == nil && row.scheduleID.map {
+                PublicID.storageKey($0) == scheduled.inspectedID.map(PublicID.storageKey)
+            } ?? false)
+    }
+
+    /// One ↑ / ↓ press: opens the row above or below the selected one, top to bottom as drawn. A waiting task's row
+    /// opens the task page instead of selecting, so the cursor steps over it. A selected run whose row is no longer
+    /// drawn steps on from its schedule's row; nothing selected starts at the first (↓) or the last (↑) row.
+    private func step(_ direction: StepDirection, _ scheduled: ScheduledModel, proxy: ScrollViewProxy) -> Bool {
+        let now = Date()
+        let rows = scheduled.timeline(now: now)
+            .flatMap { ScheduleTimelineRows.rows($0, scheduled: scheduled, now: now, wide: true) }
+            .filter { if case .task = $0.kind { return false } else { return true } }
+        guard !rows.isEmpty else { return false }
+        let inspected = scheduled.inspectedID.map(PublicID.storageKey)
+        let at = rows.firstIndex { isSelected($0, scheduled) }
+            ?? rows.firstIndex { row in
+                scheduled.inspectedRunID != nil && inspected != nil
+                    && row.scheduleID.map(PublicID.storageKey) == inspected
+            }
+        let down = direction == .next
+        let next = at.map { $0 + (down ? 1 : -1) } ?? (down ? 0 : rows.count - 1)
+        // At an end the key is still ours: nothing else on the page should move.
+        guard rows.indices.contains(next) else { return true }
+        rows[next].open()
+        proxy.scrollTo(rows[next].id)
+        return true
+    }
+
     /// "Scheduled" in the boards' blue and the count at the right (Reminders' head).
     private func header(_ scheduled: ScheduledModel) -> some View {
         let extraLeading = max(
@@ -141,8 +187,13 @@ struct ScheduledMacPage: View {
                 .foregroundStyle(OrbitTokens.Palette.text3)
                 .accessibilityIdentifier("scheduled-count")
         }
+        // The 44pt band centred on the 34pt title line, whose ink is 48 down the window as the web's (its `h1` starts
+        // at 35, in a 47pt line): 8 under the web's page top. The 11 under it keeps the filter on the web's place.
         .frame(height: MacChromeLayout.panelHeaderHeight)
+        .padding(.vertical, -MacChromeLayout.bandOverhang(onRow: 34))
         .padding(.leading, extraLeading)
+        .padding(.top, MacChromeLayout.webPageTop + 8)
+        .padding(.bottom, 11)
     }
 
     /// The workspace filter (web board ① ④).
@@ -176,19 +227,27 @@ struct ScheduledMacPage: View {
         .padding(.top, 6)
     }
 
-    /// The chat's button at the tools' end, as the web's `.sched-tools` holds it (board scheduled-chat 01 ①): in the
-    /// page, not the window toolbar, whose band covered the panel's top in full screen.
+    /// The chat's button at the tools row's far right, as the web's (board scheduled-chat 01 ①, 4): it opens the third
+    /// column beside the panel. In the page, not the window's toolbar, because the web draws it there. (A toolbar item
+    /// once trapped the app beside the unified-titlebar hook's own NSToolbar; main 973c69d913 lets SwiftUI own the
+    /// toolbar, so that trap is gone either way.)
     private var chatButton: some View {
         ScheduledChatButton()
             .buttonStyle(.plain)
             .font(.orbitLabel)
-            .padding(.horizontal, 8).padding(.vertical, 4)
-            .overlay(RoundedRectangle(cornerRadius: 6, style: .continuous).strokeBorder(OrbitTokens.Palette.border))
+            .padding(.horizontal, 7).padding(.vertical, 3)
+            .background(RoundedRectangle(cornerRadius: 8, style: .continuous)
+                .fill(chatOpen ? OrbitTokens.Palette.brandTint : OrbitTokens.Palette.bgRaised))
+            .overlay(RoundedRectangle(cornerRadius: 8, style: .continuous)
+                .strokeBorder(chatOpen ? OrbitTokens.Palette.brandBorder : OrbitTokens.Palette.border))
             .contentShape(Rectangle())
+            .fixedSize()
     }
 
+    private var chatOpen: Bool { model.scheduledChat.map { $0.presented && !$0.asSheet } ?? false }
+
     /// "Today  Fri, Nov 14"; Paused grey (web board ① 2–3).
-    private func groupHeader(_ group: ScheduleDisplay.TimelineGroup) -> some View {
+    private func groupHeader(_ group: ScheduleDisplay.TimelineGroup, first: Bool) -> some View {
         HStack(alignment: .firstTextBaseline, spacing: 8) {
             Text(group.title)
                 .font(.orbitHeader)
@@ -198,8 +257,11 @@ struct ScheduledMacPage: View {
             }
             Spacer()
         }
-        .padding(.top, 20).padding(.bottom, 6)
+        // The web's `.sched-group > h2`: 20 over the group, its rule 25pt under the heading's ink, 2 under the rule. Under
+        // the tools row the first takes 7 more, the Mac's chips making that row 7 shorter than the web's 28.
+        .padding(.top, first ? 27 : 20).padding(.bottom, 11)
         .overlay(alignment: .bottom) { Rectangle().fill(OrbitTokens.Palette.borderSubtle).frame(height: 1) }
+        .padding(.bottom, 2)
     }
 
     /// One row: the state circle, the title with its tag and time at the end, and the long line under it. The row a
@@ -220,7 +282,9 @@ struct ScheduledMacPage: View {
         return Button(action: row.open) {
             HStack(alignment: .top, spacing: 10) {
                 ScheduleCircleGlyph(view: row.circle, size: 18).padding(.top, 1)
-                VStack(alignment: .leading, spacing: 2) {
+                // The web's row (`.sched-row`): a 21pt title line, 1 under it the 18pt line, 9 over and 9 under, and
+                // the rule: 59pt from row to row.
+                VStack(alignment: .leading, spacing: 1) {
                     HStack(alignment: .firstTextBaseline, spacing: 8) {
                         Text(row.title)
                             .font(.orbitControl)
@@ -246,6 +310,7 @@ struct ScheduledMacPage: View {
                                 .fixedSize()
                         }
                     }
+                    .frame(minHeight: 21)
                     HStack(alignment: .firstTextBaseline, spacing: 4) {
                         if row.repeats { Text("↻").accessibilityHidden(true) }
                         Text(row.line).truncationMode(.tail)
@@ -253,6 +318,7 @@ struct ScheduledMacPage: View {
                     .font(.orbitLabel)
                     .foregroundStyle(.secondary)
                     .lineLimit(1)
+                    .frame(minHeight: 18)
                     // The planned end on its own line, so the 400 pt column never cuts it off.
                     if let end = row.end {
                         Text(end).font(.orbitLabel).foregroundStyle(.secondary).accessibilityIdentifier("schedule-row-end")
@@ -260,7 +326,7 @@ struct ScheduledMacPage: View {
                     if let last = row.last { ScheduleLastRunText(line: last) }
                 }
             }
-            .padding(.vertical, 7).padding(.horizontal, 8)
+            .padding(.top, 9).padding(.bottom, 10).padding(.horizontal, 8)
             .background(selected ? OrbitTokens.Palette.brandTint : Color.clear,
                         in: RoundedRectangle(cornerRadius: 6, style: .continuous))
             .overlay(alignment: .bottom) {

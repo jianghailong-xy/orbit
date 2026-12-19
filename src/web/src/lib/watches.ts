@@ -7,7 +7,6 @@ import {
   watchDeadLetterNeedsAttention,
   type CreateWatchRequest,
   type SessionWatchedTask,
-  type UpdateWatchRequest,
   type WatchAction,
   type WatchDeliveryView,
   type WatchLeaf,
@@ -27,14 +26,11 @@ import { routeId } from './idCodec';
  * A Watch is the control plane waiting on a frozen set of sessions or tasks
  * (docs/watch-contract.md). Nothing runs while it waits, so none of this reads — or borrows the
  * words of — the Background processes tray: contract §9.2 keeps the two apart on screen as well as
- * in the data. Everything here is a pure reading of `GET /api/watches` rows, so the Following page,
- * the cards and the session/task relations say the same thing about one watch.
+ * in the data. Everything here is a pure reading of `GET /api/watches` rows, so the session/task
+ * relations and the transcript say the same thing about one watch.
  */
 
 export type { WatchView };
-
-/** Where the Following page files a watch. Exactly one per watch; a problem outranks the rest. */
-export type WatchBucket = 'active' | 'attention' | 'history';
 
 /** The two states a watch can still be paused, resumed, edited or stopped from. */
 export const isLiveWatch = (w: Pick<WatchView, 'state'>): boolean =>
@@ -71,10 +67,6 @@ export const sameResourceId = (a: string, b: string): boolean => normId(a) === n
 
 /** An id as the app's links spell it — base62 — or as it came when it is no id at all. */
 export const linkId = (id: string): string => routeId(id) ?? id;
-
-/** Where one watch is shown whole: its card on the Following page, opened. */
-export const watchHref = (watchId: string): string =>
-  `/following?watch=${encodeURIComponent(linkId(watchId))}`;
 
 /** A watch target's own page. */
 export const targetHref = (kind: string, id: string): string =>
@@ -297,9 +289,9 @@ export const SHOWN_TARGETS = 3;
  * one set of sentences, `src/shared/src/watch-strip.fixture.json`.
  */
 export const STRIP_LABEL = 'Watching';
-export const STRIP_MANAGE = 'Manage in Watches ›';
 export const STRIP_OPEN_TASK = 'Open task ›';
 export const STRIP_OPEN_SESSION = 'Open session ›';
+export const STRIP_OPEN_COORDINATOR = 'Open coordinator ›';
 export const STRIP_RESUMES = 'Resumes this session when';
 export const STRIP_PAUSED = 'Paused · resumes this session when';
 export const STRIP_UNREAD = 'its condition is met';
@@ -420,6 +412,41 @@ export const SESSION_TARGET_WORDS: Record<string, string> = {
 };
 
 /**
+ * A landing session target's word, by how its landing settled (`targetLanding.settledAs`), `OPEN`
+ * while it has not: its run state is AWAITING_INPUT all that time, and "Waiting for your reply" over
+ * a landing checking or merging by itself is a reply nobody owes (board
+ * docs/mocks/watch-target-landing-word, option A). Held to `watch-strip.fixture.json`.
+ */
+export const LANDING_TARGET_WORDS: Record<string, string> = {
+  OPEN: 'Landing',
+  LANDED: 'Landed',
+  ALREADY_LANDED: 'Already landed',
+  MERGED: 'Merged',
+  NOTHING_TO_LAND: 'Nothing to land',
+  HANDLED: 'Handled',
+  DECLINED: 'Declined',
+  CANCELLED: 'Landing cancelled',
+  DELETED: 'Deleted',
+};
+
+/** The landing outcomes drawn green; every other one, and an open landing, is neutral. */
+export const LANDING_TARGET_SUCCESS: readonly string[] = ['LANDED', 'ALREADY_LANDED', 'MERGED'];
+
+/** A landing target's word: its outcome's, or `Landing` while open; an outcome this build doesn't know, by its name. */
+export const landingTargetWord = (settledAs: string | null): string =>
+  LANDING_TARGET_WORDS[settledAs ?? 'OPEN'] ?? settledAs ?? LANDING_TARGET_WORDS.OPEN;
+
+/**
+ * Where a strip target opens: its own page, except a landing, which has no page of its own any more
+ * (retired 2026-12-10) and opens its project's coordinator, where the landing is followed. A landing
+ * whose project has no coordinator opens its own address, as before.
+ */
+export function stripTargetHref(t: WatchTargetView): string {
+  const coordinator = t.targetLanding?.coordinatorSessionId;
+  return coordinator ? targetHref('SESSION', coordinator) : targetHref(t.targetKind, t.targetResourceId);
+}
+
+/**
  * The words the console header says a session parked on watches in. macOS says the same four from
  * `WatchSessionSummary.word`, and its `WatchStripCopyParityTests` compares them against these.
  */
@@ -490,8 +517,7 @@ export const targetName = (t: WatchTargetView): string => t.targetTitle ?? linkI
  * A target as the cards above the composer and the session's watching words count it: a session that
  * runs a task (`targetTask`) is a target on that task — its id, its title, where it stands — so a task
  * and its run session are one target, drawn on the task's row. Any other target is itself, and so is
- * every target from a server older than the field. The Following page, a watch's detail and the
- * Followed by relations say the watch as it was made, and read targets as they are.
+ * every target from a server older than the field. The Followed by relations say the watch as it was made, and read targets as they are.
  */
 export const waitedOn = (t: WatchTargetView): WatchTargetView =>
   t.targetTask
@@ -707,28 +733,6 @@ export function describeProgress(
   return parts.join(' · ');
 }
 
-/**
- * When what this watch sees last changed. The evaluator writes a target's `lastEvaluatedAt` only when
- * that target's observed state moves (`land` in watch-evaluator.service.ts updates the changed
- * targets alone) and at create, and a Match is the last change a one-shot watch records — so the
- * latest of those is the last change. The watch's own `lastEvaluatedAt` is the other half: when it
- * last looked, whether or not anything had moved.
- */
-export function lastChangedAt(w: Pick<WatchView, 'createdAt' | 'targets' | 'matches'>): string {
-  let iso = w.createdAt;
-  let best = Date.parse(iso);
-  const consider = (candidate: string | null | undefined) => {
-    const at = candidate ? Date.parse(candidate) : Number.NaN;
-    if (Number.isFinite(at) && !(at <= best)) {
-      best = at;
-      iso = candidate!;
-    }
-  };
-  for (const t of w.targets) consider(t.lastEvaluatedAt);
-  for (const m of w.matches) consider(m.matchedAt);
-  return iso;
-}
-
 /** Every delivery the watch caused: its Matches', then the one its unmatched end owed. */
 export const deliveriesOf = (w: Pick<WatchView, 'matches' | 'expiryDeliveries'>): WatchDeliveryView[] => [
   ...w.matches.flatMap((m) => m.deliveries ?? []),
@@ -748,16 +752,11 @@ const errorProse = (lastError: string | null): string | undefined => {
   return text ? text.charAt(0).toUpperCase() + text.slice(1) : undefined;
 };
 
-/** A dead letter nobody has to act on: the wake was withdrawn before it ran (contract `deliveryGuards.attention`). */
-export const wakeWithdrawn = (d: WatchDeliveryView): boolean =>
-  d.state === 'DEAD_LETTER' && !watchDeadLetterNeedsAttention(d);
-
 /**
  * Why a watch needs somebody to look at it, or null. These are the ends nobody would otherwise
  * hear about: a watch that stopped because it lost access or every target (contract §3 — "stopping
  * quietly is the failure mode being designed out"), a delivery that dead-lettered or keeps failing
- * (§3: dead letters must be visible — all but a wake withdrawn before it ran, which the card names
- * instead), a notify watch that expired with nobody told (§3 delivers an end only to a waiting
+ * (§3: dead letters must be visible — all but a wake withdrawn before it ran), a notify watch that expired with nobody told (§3 delivers an end only to a waiting
  * session), and a live watch that is losing its targets.
  */
 export function watchProblem(w: WatchView): WatchProblem | null {
@@ -815,24 +814,6 @@ export function watchProblem(w: WatchView): WatchProblem | null {
   return null;
 }
 
-export function watchBucket(w: WatchView): WatchBucket {
-  if (watchProblem(w)) return 'attention';
-  return isLiveWatch(w) ? 'active' : 'history';
-}
-
-/** When a watch stopped being live, for ordering its history. */
-export function endedAt(w: WatchView): string {
-  if (w.state === 'MATCHED' && w.matches.length > 0) return w.matches[w.matches.length - 1].matchedAt;
-  if (w.state === 'EXPIRED') return w.expiresAt;
-  return w.updatedAt;
-}
-
-export function groupWatches(watches: readonly WatchView[]): Record<WatchBucket, WatchView[]> {
-  const groups: Record<WatchBucket, WatchView[]> = { active: [], attention: [], history: [] };
-  for (const w of watches) groups[watchBucket(w)].push(w);
-  groups.history.sort((a, b) => Date.parse(endedAt(b)) - Date.parse(endedAt(a)));
-  return groups;
-}
 
 export type WatchTone = 'live' | 'paused' | 'met' | 'ended' | 'failed';
 
@@ -878,27 +859,6 @@ export function predicateFor(choice: ConditionChoice): WatchPredicate {
   const base: WatchPredicate = { kind: choice.aggregation, over: 'ALL_TARGETS', leaf: choice.leaf };
   if (!choice.orAnyFails) return base;
   return { kind: 'ANY_OF', operands: [base, { kind: 'ANY', over: 'ALL_TARGETS', leaf: 'TASK_FAILED' }] };
-}
-
-/** The editor's reading of a stored condition, or null when it says more than the editor can. */
-export function choiceOf(p: WatchPredicate): ConditionChoice | null {
-  if (!p || typeof p !== 'object') return null;
-  // A quorum, or a leaf of a later grammar and its parameters, says more than the editor can.
-  if ('leaf' in p) return p.kind !== 'AT_LEAST' && editorLeaf(p.leaf) ? { leaf: p.leaf, aggregation: p.kind } : null;
-  if (p.kind !== 'ANY_OF' || p.operands?.length !== 2) return null;
-  const [first, second] = p.operands;
-  if (
-    'leaf' in first &&
-    first.kind === 'ALL' &&
-    WATCH_LEAVES[first.leaf] === 'TASK' &&
-    editorLeaf(first.leaf) &&
-    'leaf' in second &&
-    second.kind === 'ANY' &&
-    second.leaf === 'TASK_FAILED'
-  ) {
-    return { leaf: first.leaf, aggregation: 'ALL', orAnyFails: true };
-  }
-  return null;
 }
 
 export const TTL_CHOICES: readonly { seconds: number; label: string }[] = [
@@ -966,18 +926,6 @@ export function watchErrorMessage(err: unknown): string {
 
 export const createWatch = (body: CreateWatchRequest) =>
   api<WatchView>('/watches', { method: 'POST', body });
-
-export const updateWatch = (id: string, body: UpdateWatchRequest) =>
-  api<WatchView>(`/watches/${encodeURIComponent(id)}`, { method: 'PATCH', body });
-
-export const pauseWatch = (id: string) =>
-  api<WatchView>(`/watches/${encodeURIComponent(id)}/pause`, { method: 'POST' });
-
-export const resumeWatch = (id: string) =>
-  api<WatchView>(`/watches/${encodeURIComponent(id)}/resume`, { method: 'POST' });
-
-export const cancelWatch = (id: string) =>
-  api<WatchView>(`/watches/${encodeURIComponent(id)}/cancel`, { method: 'POST' });
 
 // ── The turn a watch queues ───────────────────────────────────────────────────────────────────
 

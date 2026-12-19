@@ -62,9 +62,13 @@ data class DraftTarget(val workspaceId: String, val folderId: String? = null, va
     /** A page's chat whose first message opens it through the page's own door ([ChatDoor]): "drive". Its draft is its own. */
     val chat: String? = null,
     /** What the draft reads in place of a workspace row, for a chat whose workspace is hidden or not made yet (the Drive chat's `cloud.seed`). */
-    val detail: JsonObject? = null) {
+    val detail: JsonObject? = null,
+    /** The project whose next coordinator this draft starts ([OrbitRoute.coordinatorFor]). Its draft is its own, so what it opens with
+     *  never reaches a plain draft of the workspace. */
+    val coordinatorFor: String? = null) {
     val isMachineDraft get() = runnerId != null && workspaceId.isEmpty()
     val key get() = if (isMachineDraft) "new-session:runner:${ObjectId.canonical(runnerId!!) ?: runnerId}"
+        else if (coordinatorFor != null) "new-coordinator:${ObjectId.canonical(coordinatorFor) ?: coordinatorFor}:${ObjectId.canonical(workspaceId) ?: workspaceId}"
         else if (chat != null) "new-chat:$chat:${ObjectId.canonical(workspaceId) ?: workspaceId}"
         else "new-session:${ObjectId.canonical(workspaceId) ?: workspaceId}:${folderId?.let(ObjectId::canonical) ?: folderId.orEmpty()}"
 }
@@ -110,7 +114,7 @@ data class ComposerState(val draft: ComposerDraft = ComposerDraft(), val loaded:
 
 /** Where a credential comes from, as the Provider menu groups it (docs/provider-engine-contract.md §1.3): the engine's own
  * sign-in on the runner, OpenCode's own configuration there, an account pool, or one of the user's keys. */
-enum class CredentialKind { LOGIN, OPENCODE, POOL, KEY }
+enum class CredentialKind { LOGIN, OPENCODE, PI, POOL, KEY }
 
 /** One credential an engine can run on, as the Provider menu lists it under that engine (web `ProviderChoice`). A key is a
  * choice under every engine that runs it; picking one never changes the engine. [detail] is what a sign-in is, in small type
@@ -118,10 +122,11 @@ enum class CredentialKind { LOGIN, OPENCODE, POOL, KEY }
  * [unavailable] (OrbitKit `ProviderChoice.fixEngine`), null when none can. [regionBlocked]: [unavailable] is the runner's Claude region
  * (docs/claude-region-check-contract.md §8), which nothing on the page fixes, so the row names no fix — the machine's Claude Code page
  * ([fixEngine]) explains (OrbitKit `ProviderChoice.regionBlocked`). [notice] is what picking it risks, said under it: a Codex pool
- * under Claude Code ([EngineCopy.CODEX_POOL_ON_CLAUDE_NOTICE]; OrbitKit `ProviderChoice.notice`). */
+ * under Claude Code ([EngineCopy.CODEX_POOL_ON_CLAUDE_NOTICE]; OrbitKit `ProviderChoice.notice`). [noModels]: a key with no models
+ * configured ([KeyNoModels]), listed and marked, never landed on for anyone (OrbitKit `ProviderChoice.noModels`). */
 data class ProviderOption(val id: String, val label: String, val kind: CredentialKind,
     val models: List<JsonObject>, val unavailable: String? = null, val detail: String? = null, val fixEngine: String? = null,
-    val regionBlocked: Boolean = false, val notice: String? = null)
+    val regionBlocked: Boolean = false, val notice: String? = null, val noModels: Boolean = false)
 
 /** An engine as the new session's Engine list shows it (web `EngineChoice`): every credential it runs on here, and the one a pick
  * of it lands on — none for DeepSeek Harness before a DeepSeek key is connected, whose row offers the connection instead. */
@@ -156,6 +161,10 @@ object EngineCopy {
     const val DEFAULT = "Default"
     const val OPENCODE_OWN = "OpenCode's own sign-in"
     const val OPENCODE_OWN_DETAIL = "opencode auth"
+    const val PI_OWN = "Pi's own config"
+    const val PI_OWN_DETAIL = "~/.pi/agent"
+    /** Why "Pi's own config" can't run: the runner's own Pi configuration holds no credential (web's same row). */
+    const val PI_NO_KEY = "No API key"
     /** The Provider row's value for OpenCode's own configuration (OrbitKit `SessionProviderChoices.providerValue`). */
     const val OWN_SIGN_IN_VALUE = "Own sign-in"
     const val WORKSPACE_KEY = "Workspace key"
@@ -292,7 +301,7 @@ data class ComposerCatalog(val runner: JsonObject, val providers: List<JsonObjec
     fun slashItems(engine: String, agentId: String?): List<JsonObject> =
         (runner.objects("commands") + runner.objects("skills")).filter { item ->
             (item.text("agentId").isNullOrEmpty() || item.text("agentId") == agentId) && when (engine) {
-                ProviderEngines.CODEX, ProviderEngines.OPENCODE, ProviderEngines.ANTIGRAVITY, ProviderEngines.DSH, ProviderEngines.GROK -> false
+                ProviderEngines.CODEX, ProviderEngines.OPENCODE, ProviderEngines.ANTIGRAVITY, ProviderEngines.DSH, ProviderEngines.GROK, ProviderEngines.PI -> false
                 ProviderEngines.KIMI, ProviderEngines.CURSOR -> item.text("provider") == engine
                 else -> item.text("provider") in listOf(null, "claude")
             }
@@ -312,10 +321,20 @@ data class ComposerCatalog(val runner: JsonObject, val providers: List<JsonObjec
         val row = row(provider)
         if (row != null) {
             val live = if (row.flag("modelsFromRuntime") == true && row.text("runtime") != ProviderEngines.DSH)
-                catalogRows(ProviderEngines.nativeEngine(row.text("runtime"))) else null
+                offeredOf(row, catalogRows(ProviderEngines.nativeEngine(row.text("runtime")))) else null
             return live ?: row.objects("models")
         }
         return catalogRows(engine).orEmpty()
+    }
+
+    /** The models a Codex pool's ChatGPT accounts' plans allow (`offeredModels` on GET /providers/pools, carried onto its row by
+     * [ProviderEngines.poolRow]), or null when the server names none and the whole catalogue is offered (web `offeredOf`). */
+    private fun offeredModels(row: JsonObject): List<String>? = (row["offeredModels"] as? JsonArray)?.let { row.strings("offeredModels") }
+
+    /** [live] kept to what [row] offers; a catalogue none of whose models it offers is none, and the row's own list follows. */
+    private fun offeredOf(row: JsonObject, live: List<JsonObject>?): List<JsonObject>? {
+        val offered = offeredModels(row) ?: return live
+        return live?.filter { it.text("value") in offered }?.takeIf { it.isNotEmpty() }
     }
 
     /** The model a session on [engine] with [provider] runs when nothing names one — the same pair-wise space as [models]; "" lets
@@ -331,7 +350,7 @@ data class ComposerCatalog(val runner: JsonObject, val providers: List<JsonObjec
             engine == ProviderEngines.CURSOR -> reported(ProviderEngines.CURSOR)
                 ?: models(engine, provider).firstOrNull { it.text("value") == CursorRuntime.AUTO_MODEL }?.text("value") ?: first
             row != null -> if (row.flag("modelsFromRuntime") == true && row.text("runtime") != ProviderEngines.DSH)
-                reported(ProviderEngines.nativeEngine(row.text("runtime"))) ?: first
+                reported(ProviderEngines.nativeEngine(row.text("runtime")))?.takeIf { offeredModels(row)?.contains(it) ?: true } ?: first
                 else row.text("defaultModel")?.takeIf { it.isNotEmpty() } ?: first
             engine == ProviderEngines.OPENCODE -> reported(ProviderEngines.OPENCODE)
             engine == ProviderEngines.GROK -> reported(ProviderEngines.GROK) ?: first ?: "default"
@@ -351,10 +370,12 @@ data class ComposerCatalog(val runner: JsonObject, val providers: List<JsonObjec
      * the CLI that runs it — DeepSeek Harness's own, whichever key it spends. */
     fun liveLastModel(engine: String, provider: String, workspace: JsonObject?): String? {
         val model = lastModel(engine, provider, workspace) ?: return null
-        if (engine == ProviderEngines.OPENCODE) return model
+        if (engine == ProviderEngines.OPENCODE || (engine == ProviderEngines.PI && row(provider) == null)) return model
         val row = row(provider)
         if (model.isEmpty()) return if (row == null && engine == ProviderEngines.ANTIGRAVITY) null else model
         if (engine != ProviderEngines.DSH && row != null && row.flag("modelsFromRuntime") != true) return model
+        // A model a Codex pool's accounts' plans no longer allow is not one a draft starts on: the server would refuse it.
+        if (row != null && offeredModels(row)?.contains(model) == false) return null
         val judge = if (engine == ProviderEngines.DSH) engine else row?.let { ProviderEngines.nativeEngine(it.text("runtime")) } ?: engine
         val offered = catalogRows(judge).orEmpty()
         if (offered.isEmpty() || (runner["runtimeDefaultModels"] as? JsonObject)?.text(judge) == model) return model
@@ -415,7 +436,7 @@ data class ComposerCatalog(val runner: JsonObject, val providers: List<JsonObjec
      * `shownProviderValue`): an engine's own sign-in by the account in use — Automatic while Orbit picks it — OpenCode's own
      * configuration as its own sign-in, anything else by its own name. */
     fun providerValue(option: ProviderOption, engine: String, detail: JsonObject, held: JsonObject, draft: Boolean): String = when (option.kind) {
-        CredentialKind.OPENCODE -> EngineCopy.OWN_SIGN_IN_VALUE
+        CredentialKind.OPENCODE, CredentialKind.PI -> EngineCopy.OWN_SIGN_IN_VALUE
         CredentialKind.LOGIN -> {
             val accounts = accounts(engine)
             // No account is offered under a sign-in the runner's Claude region blocks: the row's own name (web parity).
@@ -441,13 +462,20 @@ data class ComposerCatalog(val runner: JsonObject, val providers: List<JsonObjec
     }
 
     /** A model as its row names it, else a Claude id as Claude Code names it, else the id itself; an empty one is the runtime's
-     *  own pick. */
+     *  own pick. A key with no models configured has none to name, nor one for the runtime to pick ([KeyNoModels]). */
     fun modelLabel(engine: String, provider: String, model: String): String =
-        modelRow(engine, provider, model)?.let { it.text("label") ?: model }
+        if (KeyNoModels.shown(engine, provider, this) != null) KeyNoModels.CONFIGURED
+        else modelRow(engine, provider, model)?.let { it.text("label") ?: model }
             // Cursor CLI's Auto, which its catalogue names `default` and no model named runs too.
             ?: if (CursorRuntime.onAuto(engine, model)) CursorRuntime.AUTO
             else if (engine == ProviderEngines.CLAUDE && model.isNotEmpty()) ProviderEngines.claudeModelName(model)
-            else model.ifEmpty { if (engine == ProviderEngines.OPENCODE) "Managed by OpenCode" else "Runtime default" }
+            else model.ifEmpty {
+                when (engine) {
+                    ProviderEngines.OPENCODE -> "Managed by OpenCode"
+                    ProviderEngines.PI -> "Managed by Pi"
+                    else -> "Runtime default"
+                }
+            }
 
     /** Whether this runner can start a Cursor CLI session, as the server admits one (web `cursorRunnerState`): null when it can, else why
      * not, most fundamental first — whichever credential it spends, a key as much as its own sign-in. */
@@ -497,10 +525,17 @@ data class ComposerCatalog(val runner: JsonObject, val providers: List<JsonObjec
             if (engine in ProviderEngines.LOGIN_ENGINES) signIn(engine, antigravityKey)?.let(::add)
             if (engine == ProviderEngines.OPENCODE) add(ProviderOption(ProviderEngines.OPENCODE,
                 EngineCopy.OPENCODE_OWN, CredentialKind.OPENCODE, models(engine, ProviderEngines.OPENCODE), carried, EngineCopy.OPENCODE_OWN_DETAIL, fix))
+            // Pi's own ~/.pi/agent with no credential (`piNoKey`) can't run, though the keys Pi spends can: the row alone says so, and
+            // its fix is Pi's page on the runner, which says the same (web `piOwnChoice`).
+            if (engine == ProviderEngines.PI) {
+                val keyless = carried == null && health?.flag("piNoKey") == true
+                add(ProviderOption(ProviderEngines.PI, EngineCopy.PI_OWN, CredentialKind.PI, models(engine, ProviderEngines.PI),
+                    carried ?: EngineCopy.PI_NO_KEY.takeIf { keyless }, EngineCopy.PI_OWN_DETAIL, fix ?: engine.takeIf { keyless }))
+            }
         }
         val runs = providers.filter { row ->
             val slug = row.text("slug") ?: return@filter false
-            slug !in ProviderEngines.LOGIN_ENGINES && slug != ProviderEngines.OPENCODE && engine in providerEngines(slug)
+            slug !in ProviderEngines.LOGIN_ENGINES && slug != ProviderEngines.OPENCODE && slug != ProviderEngines.PI && engine in providerEngines(slug)
         }
         fun option(row: JsonObject, kind: CredentialKind): ProviderOption {
             // A pool by the engine it runs on, a key by its preset: GET /providers leaves a key's endpoint out.
@@ -511,7 +546,7 @@ data class ComposerCatalog(val runner: JsonObject, val providers: List<JsonObjec
                 fixEngine = if (region) engine else fix, regionBlocked = region,
                 notice = EngineCopy.CODEX_POOL_ON_CLAUDE_NOTICE.takeIf {
                     kind == CredentialKind.POOL && engine == ProviderEngines.CLAUDE && row.text("runtime") == ProviderEngines.CODEX
-                })
+                }, noModels = kind == CredentialKind.KEY && KeyNoModels.applies(row))
         }
         return own + runs.filter(::isPool).map { option(it, CredentialKind.POOL) } + runs.filterNot(::isPool).map { option(it, CredentialKind.KEY) }
     }
@@ -561,11 +596,14 @@ data class ComposerCatalog(val runner: JsonObject, val providers: List<JsonObjec
         credentials(engine, antigravityKey).firstOrNull { it.id == provider } ?: when {
             provider == ProviderEngines.OPENCODE -> ProviderOption(provider, EngineCopy.OPENCODE_OWN, CredentialKind.OPENCODE, models(engine, provider),
                 detail = EngineCopy.OPENCODE_OWN_DETAIL)
+            provider == ProviderEngines.PI -> ProviderOption(provider, EngineCopy.PI_OWN, CredentialKind.PI, models(engine, provider),
+                detail = EngineCopy.PI_OWN_DETAIL)
             provider in ProviderEngines.LOGIN_ENGINES -> signIn(provider, antigravityKey, always = true)!!
             provider == ProviderEngines.DSH && row(provider) == null -> ProviderOption(provider, EngineCopy.WORKSPACE_KEY, CredentialKind.KEY,
                 models(engine, provider), detail = "ORBIT_DSH_API_KEY")
             else -> (row(provider) ?: own?.firstOrNull { it.text("slug") == provider }).let { row ->
-                ProviderOption(provider, row?.text("label") ?: provider, CredentialKind.KEY, models(engine, provider))
+                ProviderOption(provider, row?.text("label") ?: provider, CredentialKind.KEY, models(engine, provider),
+                    noModels = row?.let(KeyNoModels::applies) == true)
             }
         }
 
@@ -573,7 +611,7 @@ data class ComposerCatalog(val runner: JsonObject, val providers: List<JsonObjec
      * is turned back on — or deleted. Null for anything listed, a sign-in, OpenCode's own config, the legacy built-in `dsh`, and
      * while the account's own keys are unread. */
     fun gone(engine: String, provider: String): String? {
-        if (provider in ProviderEngines.LOGIN_ENGINES || provider == ProviderEngines.OPENCODE) return null
+        if (provider in ProviderEngines.LOGIN_ENGINES || provider == ProviderEngines.OPENCODE || provider == ProviderEngines.PI) return null
         if (credentials(engine).any { it.id == provider } || row(provider) != null) return null
         val mine = own ?: return null
         val row = mine.firstOrNull { it.text("slug") == provider }
@@ -584,7 +622,8 @@ data class ComposerCatalog(val runner: JsonObject, val providers: List<JsonObjec
     /**
      * The New Session's engines, in ALL_ENGINES order (Claude Code, Codex, Kimi Code, Antigravity CLI, OpenCode, DeepSeek Harness, Cursor
      * CLI), each with its credentials and the one a pick of it lands on: the first of [preferred] it holds that can run (the draft's pick,
-     * then what the workspace last ran), else its own sign-in, else the first credential that can run. An engine with nothing to run
+     * then what the workspace last ran), else its own sign-in, else the first credential that can run — never a key with no models,
+     * which stays where somebody picked it and is never landed on for them. An engine with nothing to run
      * on here is left out — except DeepSeek Harness on a runner that could run it: with no DeepSeek key yet it offers the connection.
      * Cursor CLI always has its own sign-in to list, so a runner that can't run it lists it greyed with why; and it is listed at all only
      * once a runner of the account knows it (ProviderEngines.androidShowsEngine, over [fleet]).
@@ -597,9 +636,12 @@ data class ComposerCatalog(val runner: JsonObject, val providers: List<JsonObjec
                     EngineOption(engine, emptyList(), null, EngineCopy.CONNECT_DEEPSEEK_KEY) else null
             }
             val ready = options.filter { it.unavailable == null }
-            val own = { option: ProviderOption -> option.kind == CredentialKind.LOGIN || option.kind == CredentialKind.OPENCODE }
+            val own = { option: ProviderOption ->
+                option.kind == CredentialKind.LOGIN || option.kind == CredentialKind.OPENCODE || option.kind == CredentialKind.PI
+            }
+            val offered = ready.filterNot { it.noModels }
             val landing = preferred.filter { it.first == engine }.firstNotNullOfOrNull { pick -> ready.firstOrNull { it.id == pick.second } }
-                ?: ready.firstOrNull(own) ?: ready.firstOrNull() ?: options.firstOrNull(own) ?: options.first()
+                ?: offered.firstOrNull(own) ?: offered.firstOrNull() ?: options.firstOrNull(own) ?: options.first()
             EngineOption(engine, options, landing, landing.unavailable)
         }
 
@@ -648,6 +690,7 @@ data class ComposerCatalog(val runner: JsonObject, val providers: List<JsonObjec
     fun permissions(engine: String, provider: String, model: String): List<String> {
         val modes = MODE_ORDER
         if (engine == ProviderEngines.DSH) return modes.filter { it in ProviderEngines.DSH_PERMISSION_MODES }
+        if (engine == ProviderEngines.PI) return modes.filter { it in ProviderEngines.PI_PERMISSION_MODES }
         // Cursor CLI keeps every mode but Default, which can't ask before an edit (the owner's choice D6; the server refuses it). Auto is
         // the runner's own review of each request, on any model; Bypass goes on a root runner, as everywhere.
         if (engine == ProviderEngines.CURSOR) return modes.filter { it in CursorRuntime.PERMISSION_MODES &&

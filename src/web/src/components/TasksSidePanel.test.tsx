@@ -216,8 +216,34 @@ describe('TasksSidePanel workspace navigation', () => {
       wakeableRunnerId={wakeableRunnerId} runnerLabel="Cloud" active={false} offline={false} running={false}
       needsYou={0} onOpen={() => undefined} />);
     expect(badge()).toContain('No machine available for Auto routing');
-    expect(badge('cloud')).toContain('2 machines');
     expect(badge('cloud')).not.toContain('No machine available for Auto routing');
+    expect(badge('cloud')).not.toContain('orbit-badge');
+  });
+
+  it('lists several machines by name in a tooltip, not in the row', () => {
+    const w = { ...workspace, source: 'GITHUB', machines: [
+      { runnerId: 'r1', schedulingMode: 'AUTO', runner: { online: true } },
+      { runnerId: 'r2', schedulingMode: 'AUTO', runner: { online: true } },
+    ] };
+    const html = renderToStaticMarkup(<WorkspaceRow workspace={w} runnerLabel="orbit-ws01"
+      machineNames={['orbit-ws01', 'Mac mini']} active={false} offline={false} running={false}
+      needsYou={0} onOpen={() => undefined} />);
+    expect(html).toContain('data-tip="orbit-ws01\nMac mini"');
+    expect(html).not.toContain('tp-workspace-runner');
+    expect(html).not.toContain('2 machines');
+    expect(html).toMatch(/^<div[^>]*class="tp-item[^"]*"[^>]*data-tip="orbit-ws01\nMac mini"/);
+    expect(source).toContain('<Tooltip content={machinesTip} side="right">{row}</Tooltip>');
+  });
+
+  it('names a single healthy machine instead of counting it', () => {
+    const row = (online: boolean) => renderToStaticMarkup(<WorkspaceRow workspace={{ ...workspace, source: 'GITHUB',
+      machines: [{ runnerId: 'cloud', schedulingMode: 'AUTO', runner: { online } }] }}
+      runnerLabel="Orbit Cloud" active={false} offline={false} running={false} needsYou={0} onOpen={() => undefined} />);
+    expect(row(true)).not.toContain('1 machine');
+    expect(row(true)).toContain('Orbit Cloud');
+    // Its warning still needs the badge.
+    expect(row(false)).toContain('1 machine');
+    expect(row(false)).toContain('No machine available for Auto routing');
   });
 
   it('only calls a Runner offline after an explicit resolved false', () => {
@@ -309,8 +335,8 @@ describe('TasksSidePanel workspace rows', () => {
         />,
       );
     expect(render(true)).toContain('anticon-cloud');
-    expect(render(true)).not.toContain('anticon-folder');
-    expect(render(false)).toContain('anticon-folder');
+    expect(render(true)).not.toContain('sidebar-nav-icon-files');
+    expect(render(false)).toContain('sidebar-nav-icon-files');
     expect(render(false)).not.toContain('anticon-cloud');
     expect(source).toContain('cloud={onCloud}');
   });
@@ -329,7 +355,7 @@ describe('TasksSidePanel workspace rows', () => {
     );
     expect(html).toContain('class="tp-item active"');
     expect(html).toContain('class="tp-ico tp-workspace-icon"');
-    expect(html).toContain('anticon-folder');
+    expect(html).toContain('sidebar-nav-icon-files');
     expect(html).toContain('aria-hidden="true"');
     expect(html).not.toContain('tp-workspace-icon-offline');
     expect(html).not.toContain('online');
@@ -420,7 +446,7 @@ describe('TasksSidePanel workspace rows', () => {
   });
 
   it('puts a grey clock in the corner while a full runner holds its sessions and nothing runs (board queue-on-folder-and-workspace)', () => {
-    const row = (props: { waiting: number; running?: boolean; offline?: boolean; diskHeld?: boolean }) =>
+    const row = (props: { waiting: number; queued?: number; running?: boolean; offline?: boolean; diskHeld?: boolean }) =>
       renderToStaticMarkup(
         <WorkspaceRow
           workspace={workspace}
@@ -430,6 +456,7 @@ describe('TasksSidePanel workspace rows', () => {
           running={props.running ?? false}
           diskHeld={props.diskHeld ?? false}
           waiting={props.waiting}
+          queued={props.queued ?? 0}
           needsYou={0}
           onOpen={() => undefined}
         />,
@@ -443,6 +470,33 @@ describe('TasksSidePanel workspace rows', () => {
     expect(row({ waiting: 2, diskHeld: true })).not.toContain('tp-workspace-icon-waiting');
     expect(row({ waiting: 2, offline: true })).not.toContain('tp-workspace-icon-waiting');
     expect(source).toContain('waiting={workspaceCapacityHeld.get(a.id) ?? 0}');
+  });
+
+  it('puts the same clock in the corner while a workspace has a queued turn with no capacity gate', () => {
+    const row = (props: { waiting?: number; queued: number; running?: boolean; offline?: boolean; diskHeld?: boolean }) =>
+      renderToStaticMarkup(
+        <WorkspaceRow
+          workspace={workspace}
+          runnerLabel="orbit-ws01"
+          active={false}
+          offline={props.offline ?? false}
+          running={props.running ?? false}
+          diskHeld={props.diskHeld ?? false}
+          waiting={props.waiting ?? 0}
+          queued={props.queued}
+          needsYou={0}
+          onOpen={() => undefined}
+        />,
+      );
+    expect(row({ queued: 2 })).toContain('tp-workspace-icon-waiting');
+    expect(row({ queued: 2 })).toContain('aria-label="Queued"');
+    expect(row({ queued: 0 })).not.toContain('tp-workspace-icon-waiting');
+    // A full runner's free-slot wait keeps its own words when both are present; a running workspace keeps its dot.
+    expect(row({ waiting: 1, queued: 2 })).toContain('aria-label="1 session waiting for a free slot · orbit-ws01 is full"');
+    expect(row({ queued: 2, running: true })).not.toContain('tp-workspace-icon-waiting');
+    expect(row({ queued: 2, diskHeld: true })).not.toContain('tp-workspace-icon-waiting');
+    expect(row({ queued: 2, offline: true })).not.toContain('tp-workspace-icon-waiting');
+    expect(source).toContain('queued={workspaceQueued.get(a.id) ?? 0}');
   });
 
   it('gives the drawer the folder dot rather than a trailing spinner of its own', () => {
@@ -580,7 +634,7 @@ describe('TasksSidePanel workspace rows', () => {
       <WorkspaceStateMark compact offline running needsYou={0} runnerLabel="wikova" />,
     );
     expect(expanded).toContain('tp-workspace-icon-offline');
-    expect(expanded).toContain('anticon-disconnect');
+    expect(expanded).toContain('sidebar-nav-icon-offline');
     expect(expanded).toContain('role="img"');
     expect(expanded).toContain('aria-label="wikova is offline"');
     expect(expanded).toContain('wikova is offline');
@@ -588,7 +642,7 @@ describe('TasksSidePanel workspace rows', () => {
     expect(expanded).not.toContain('>Offline<');
     expect(expanded).not.toContain('anticon-loading');
     expect(compact).toContain('tp-rail-offline');
-    expect(compact).toContain('anticon-disconnect');
+    expect(compact).toContain('sidebar-nav-icon-offline');
     expect(compact).not.toContain('anticon-loading');
   });
 
@@ -614,8 +668,8 @@ describe('TasksSidePanel workspace rows', () => {
     expect(compact).toContain('aria-label="2 sessions need your reply"');
     expect(expanded).not.toContain('anticon-loading');
     expect(compact).not.toContain('anticon-loading');
-    expect(expanded).toContain('anticon-disconnect');
-    expect(compact).not.toContain('anticon-disconnect');
+    expect(expanded).toContain('sidebar-nav-icon-offline');
+    expect(compact).not.toContain('sidebar-nav-icon-offline');
 
     const compactRunning = renderToStaticMarkup(
       <WorkspaceStateMark compact offline={false} running needsYou={0} />,
@@ -651,7 +705,7 @@ describe('TasksSidePanel Workspaces header and default drag reorder', () => {
     expect(withMachine).not.toContain('Edit');
   });
 
-  it('hides + until the header is hovered, focused via keyboard, or open, and keeps the drag grip hidden until hover/focus', () => {
+  it('hides + until the header is hovered, focused via keyboard, or open, and keeps the drag grip hidden until keyboard focus, and swaps it in for the icon while dragging', () => {
     expect(styles).toMatch(/\.tp-group-add\s*\{[\s\S]*?color:\s*var\(--brand\);/);
     expect(styles).toMatch(/\.tp-group-add\s*\{[^}]*opacity:\s*0;/);
     expect(styles).toMatch(
@@ -661,8 +715,19 @@ describe('TasksSidePanel Workspaces header and default drag reorder', () => {
     expect(styles).not.toContain('.tp-group-action');
     expect(styles).toMatch(/\.tp-workspace-handle\s*\{[\s\S]*?opacity:\s*0;/);
     expect(styles).toMatch(
-      /\.tp-workspace-sortable:hover \.tp-workspace-handle,\s*\.tp-workspace-sortable\.dragging \.tp-workspace-handle,\s*\.tp-workspace-handle:focus-visible\s*\{\s*opacity:\s*1;/,
+      /\.tp-workspace-handle:focus-visible\s*\{\s*opacity:\s*1;/,
     );
+    expect(styles).not.toContain('.tp-workspace-sortable:hover .tp-workspace-handle');
+    expect(styles).not.toMatch(/\.tp-workspace-handle:disabled\s*\{[^}]*opacity/);
+    expect(styles).toMatch(/\.tp-workspace-sortable\.dragging \.tp-workspace-icon\s*\{\s*visibility:\s*hidden;/);
+    expect(styles).toMatch(/\.tp-workspace-sortable\.dragging \.tp-workspace-handle\s*\{\s*left:\s*9px;\s*opacity:\s*1;/);
+  });
+
+  it('collapses needs-you counts into ⌘N and drops the selected blue while a workspace is dragged', () => {
+    expect(source).toContain('onDragStart={() => setWorkspaceDragging(true)}');
+    expect(source).toContain('needsYou={workspaceDragging ? 0 : (workspaceNeedsYou.get(a.id) ?? 0)}');
+    expect(styles).toMatch(/\.tp-workspace-sortable\.dragging \.tp-item\s*\{[^}]*color:\s*var\(--text-1\);/);
+    expect(styles).toMatch(/\.tp-workspace-sortable\.dragging \.tp-item \.tp-count\s*\{\s*color:\s*var\(--text-3\);/);
   });
 
   it('makes every openable row draggable by default and saves drops through the reorder endpoint', () => {

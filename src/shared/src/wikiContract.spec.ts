@@ -15,6 +15,8 @@ import {
   WIKI_ANSWERED_BY,
   WIKI_AUTHOR_KINDS,
   WIKI_CHALLENGE_ANSWERS,
+  WIKI_CHALLENGE_TRIAGE,
+  WIKI_STALENESS_SWEEP,
   WIKI_CHANGESET_ORIGINS,
   WIKI_CHANGESET_STATUSES,
   WIKI_CONTRACT_VERSION,
@@ -76,9 +78,13 @@ import {
   wikiCallWritesNote,
   wikiEvidenceClass,
   WIKI_NOTE_REPEAT_MIN_CHARS,
+  WIKI_RETIRED_COUNTER_EXAMPLE_DAYS,
+  WIKI_WEB_TAINT_TOOL_REGEX,
   wikiFirstHandForNote,
+  wikiNegativeVerdictApplies,
   wikiRepeatsNote,
   wikiStrongestEvidenceClass,
+  wikiToolTaintsSession,
   wikiVerdictEffect,
   wikiVerificationEvidence,
   wikiVerdictTrust,
@@ -120,6 +126,8 @@ import {
   WIKI_REPO_PROBE,
   WIKI_REPO_PROBE_COPY,
   WIKI_REPO_OP_PROBE_CAPABILITY,
+  WIKI_REPO_OP_GREP_CAPABILITY,
+  WIKI_REPO_GREP,
   wikiRepoFailureReason,
   wikiRepoReasonIsPremise,
   WIKI_REPO_OP_CAPABILITY,
@@ -393,6 +401,25 @@ describe('wiki contract', () => {
     expect(job.report).toMatch(/repo \{tier, reason\}/u);
   });
 
+  it('searches what the files at the snapshot say, bounded, for wiki research (grep, method 8)', () => {
+    const repoOps = CONTRACT.repoOps;
+    expect(repoOps.grepCapability).toBe(WIKI_REPO_OP_GREP_CAPABILITY);
+    expect(WIKI_REPO_OP_KINDS).toContain('grep');
+    const { rule, ...numbers } = repoOps.grep;
+    expect(numbers).toEqual({ ...WIKI_REPO_GREP });
+    expect(rule).toMatch(/at most maxHits lines answered and fileHits of any one file/u);
+    const runner = readFileSync(path.join(ROOT, 'src/runner-go/wiki_repo_grep.go'), 'utf8');
+    expect(runner).toContain(`const wikiRepoOpGrepCapabilityV1 = "${WIKI_REPO_OP_GREP_CAPABILITY}"`);
+    const rows = runner.replace(/\s+/gu, ' ');
+    for (const [key, name] of [['maxHits', 'MaxHits'], ['fileHits', 'FileHits'], ['maxFiles', 'MaxFiles'], ['lineChars', 'LineChars'], ['patternChars', 'PatternChars']] as const) {
+      expect(rows, key).toContain(`wikiRepoGrep${name} = ${WIKI_REPO_GREP[key]}`);
+    }
+    expect(readFileSync(path.join(ROOT, 'src/runner-go/transport.go'), 'utf8')).toContain('wikiRepoOpGrepCapabilityV1,');
+    expect(repoOps.kindRuns.grep).toMatch(/git grep -n -I.*on a folder it reads the folder as it is now/u);
+    const sql = readFileSync(path.join(ROOT, repoOps.grepMigration), 'utf8');
+    expect(sql).toContain(`'anchors', 'probe', 'grep'`);
+  });
+
   it('probes a workspace for the settings and runs maintenance at the owner\'s ask (repo tiers P3)', () => {
     const repoOps = CONTRACT.repoOps;
     expect(repoOps.probeCapability).toBe(WIKI_REPO_OP_PROBE_CAPABILITY);
@@ -555,7 +582,7 @@ describe('wiki contract', () => {
   it('says what the spaces list adds to a row, and holds its plan count to the vectors the clients count by', () => {
     const list = CONTRACT.space.list;
     expect(CONTRACT.agentSurface.doors.user.routes).toContain(list.route);
-    for (const field of ['pendingOps', 'planWaiting', 'workspaceIds', 'docs']) expect(list.row).toContain(field);
+    for (const field of ['pendingOps', 'maintenanceChallenges', 'planWaiting', 'workspaceIds', 'docs']) expect(list.row).toContain(field);
     expect(list.planWaiting).toMatch(/web wikiPlanPending and OrbitKit WikiPlanLogic\.pending/u);
     expect(list.planWaiting).toMatch(/src\/shared\/src\/wiki-docs\.fixture\.json plan\.states/u);
     expect(existsSync(path.join(ROOT, 'src/shared/src/wiki-docs.fixture.json'))).toBe(true);
@@ -683,11 +710,13 @@ describe('wiki contract', () => {
       spotCheckMaxRejectPercent: 30,
       breakerMaxChangedPercent: 10,
       breakerMinActiveEntries: 100,
-      // Revision 3: Automatic verifies first, draws a spot check only when the owner asks, one in 200,
-      // and goes back to Tiered once more than 30% of its latest 50 verdicts are unsupported.
+      // Automatic verifies first, draws a spot check only when the owner asks, one in 200,
+      // and enters a 24h extraction cooldown (staying Automatic) once more than 40% of its latest 50
+      // maintenance add/amend verdicts are unsupported.
       automaticSpotCheckEvery: 200,
       verificationWindow: 50,
-      verificationMaxUnsupportedPercent: 30,
+      verificationMaxUnsupportedPercent: 40,
+      extractionCooldownHours: 24,
       verificationReasonMaxChars: 500,
       verificationModelMaxChars: 200,
       verificationListMax: 50,
@@ -740,9 +769,16 @@ describe('wiki contract', () => {
         for (const op of ['supersede', 'retire'] as const) expect(effect({ origin, mode, tainted: true, op, target: machine }).effect).toBe('pending');
         expect(effect({ origin, mode, op: 'amend', target: { ownerVouched: true, machineWritten: false } }).effect).toBe('pending');
         expect(effect({ origin, mode, op: 'amend', target: { ownerVouched: true, machineWritten: true } }).effect).toBe('pending');
-        // A lineage-ender can be undone by nothing, so it always waits.
+        // Negative ops (retire/supersede): Tiered NEVER instant-applies them; Automatic routes non-tainted
+        // Machine-Tier targets to verifying while Vouched-Tier targets always stay pending.
         for (const op of ['supersede', 'retire'] as const) {
-          expect(effect({ origin, mode, op, target: machine }).effect, `${mode}: ${op}`).toBe('pending');
+          const expectedNegative = mode === 'automatic'
+            ? { effect: 'verifying', byMode: { mode: 'automatic', trust: null } }
+            : { effect: 'pending', byMode: null };
+          expect(effect({ origin, mode, op, target: machine }), `${mode}: ${op} on Machine-Tier`).toEqual(expectedNegative);
+          expect(effect({ origin, mode, op, target: { ownerVouched: true, machineWritten: false } }).effect, `${mode}: ${op} owner`).toBe('pending');
+          expect(effect({ origin, mode, op, target: { ownerVouched: true, machineWritten: true } }).effect, `${mode}: ${op} vouched`).toBe('pending');
+          expect(effect({ origin, mode, op, target: null }).effect, `${mode}: ${op} null target`).toBe('pending');
         }
         // And what the effect policy already applies, it applies as before: no mode is recorded against it.
         expect(effect({ origin, mode, op: 'reinforce', target: machine })).toEqual({ effect: 'applied', byMode: null });
@@ -1013,6 +1049,52 @@ describe('wiki contract', () => {
     const reopen = CONTRACT.reviewModes.verification.reopen;
     expect(reopen.rejected).toMatch(/verification_history/u);
     expect(reopen.tainted).toMatch(/automatic/u);
+
+    // Phase 3: dedicated wikiNegativeVerdictApplies — supported-only with readable admissible grounding;
+    // rejects partial, duplicate, unsupported, unreadable, second_hand, tainted, and ungrounded claims.
+    const negative = CONTRACT.reviewModes.verification.negative;
+    expect(negative.function).toMatch(/wikiNegativeVerdictApplies/u);
+    expect(WIKI_RETIRED_COUNTER_EXAMPLE_DAYS).toBe(90);
+    for (const grounding of ['origin_main', 'merge_receipt', 'owner_words'] as const) {
+      expect(wikiNegativeVerdictApplies({ verdict: 'supported', tainted: false, evidence: 'readable', grounding }))
+        .toEqual({ apply: true, trust: 'auto', counted: true });
+      // Non-supported verdicts are ALWAYS rejected even with admissible grounding.
+      for (const verdict of ['partial', 'unsupported', 'duplicate'] as const) {
+        expect(wikiNegativeVerdictApplies({ verdict, tainted: false, evidence: 'readable', grounding }), `${verdict} ${grounding}`)
+          .toEqual({ apply: false, trust: null, counted: true });
+      }
+      // Unreadable, second_hand, and tainted are ALWAYS rejected even on supported.
+      expect(wikiNegativeVerdictApplies({ verdict: 'supported', tainted: false, evidence: 'unreadable', grounding }))
+        .toEqual({ apply: false, trust: null, counted: false });
+      expect(wikiNegativeVerdictApplies({ verdict: 'supported', tainted: false, evidence: 'second_hand', grounding }))
+        .toEqual({ apply: false, trust: null, counted: true });
+      expect(wikiNegativeVerdictApplies({ verdict: 'supported', tainted: true, evidence: 'readable', grounding }))
+        .toEqual({ apply: false, trust: null, counted: true });
+    }
+    // Ungrounded (e.g. unmerged worktree tool_call or non-landed merge_receipt) is ALWAYS rejected.
+    expect(wikiNegativeVerdictApplies({ verdict: 'supported', tainted: false, evidence: 'readable', grounding: null }))
+      .toEqual({ apply: false, trust: null, counted: true });
+
+    // Expanded web/browser taint coverage (MCP web/browser tools included, internal Orbit tools excluded).
+    expect(CONTRACT.effectPolicy.taintedRule).toMatch(/wikiToolTaintsSession/u);
+    expect(WIKI_WEB_TAINT_TOOL_REGEX.length).toBeGreaterThan(0);
+    for (const webTool of [
+      'WebFetch', 'WebSearch', 'webSearch', 'web_search', 'web_fetch', 'search_web', 'fetch_url', 'read_url_content',
+      'browser_open', 'mcp__orbit__browser_open', 'orbit__browser_open',
+      'mcp__playwright__browser_navigate', 'mcp__playwright__browser_snapshot',
+      'mcp__puppeteer__puppeteer_navigate', 'mcp__chrome-devtools__navigate_page',
+      'mcp__fetch__fetch', 'mcp__firecrawl__scrape', 'mcp__tavily__search', 'mcp__exa__web_search_exa',
+      'mcp__brave-search__brave_web_search', 'mcp__custom__web_fetch', 'mcp__custom__browser_click', 'mcp__custom__fetch',
+    ]) {
+      expect(wikiToolTaintsSession(webTool), `should taint: ${webTool}`).toBe(true);
+    }
+    for (const safeTool of [
+      'Bash', 'Read', 'Edit', 'Write', 'Grep', 'Glob', 'ToolSearch',
+      'mcp__orbit__file_fetch', 'mcp__orbit__wiki_search', 'mcp__orbit__session_search',
+      'mcp__orbit__task_list', 'mcp__orbit__browser_status', 'git_fetch',
+    ]) {
+      expect(wikiToolTaintsSession(safeTool), `should NOT taint: ${safeTool}`).toBe(false);
+    }
   });
 
   it('verifies before Automatic applies: four verdicts, a trail, a fallback, and no clock', () => {
@@ -1040,6 +1122,28 @@ describe('wiki contract', () => {
     // Spot-check cards and verifying ops leave the 30-op queue to what the owner has to decide.
     expect(CONTRACT.limitNotes.quota).toMatch(/a spot-check card does not count/u);
     expect(CONTRACT.reviewModes.spotChecks.card).toMatch(/does NOT count toward pendingOpsPerSpace/u);
+    // Owner, 2026-12-17 (Agent First): an Automatic space's maintenance settles its spot checks itself, as its own decisions.
+    const settled = CONTRACT.reviewModes.spotChecks.settled;
+    expect(Object.keys(settled)).toEqual(['who', 'research', 'keep', 'amend', 'retire', 'conflict', 'noAnswer', 'room', 'record', 'rate']);
+    expect(settled.who).toMatch(/In an Automatic space, maintenance — never the owner — settles every pending spot check/u);
+    expect(settled.who).toMatch(/A Tiered space's spot checks are never taken up/u);
+    expect(settled.research).toMatch(/the same evidence, looks, checks, answers and second reading, on the same System model/u);
+    expect(settled.keep).toMatch(/auto_applied with answered_by research.*keeps the trust its verdict gave it.*not the owner's Accept/u);
+    expect(settled.amend).toMatch(/Maintenance's own revision.*spot-check-triage:<job id>/u);
+    expect(settled.retire).toMatch(/an add's entry is retired, an amend's entry put back to the revision the amend replaced.*rejected \(not_true\) with answered_by research/u);
+    expect(settled.noAnswer).toMatch(/leaves the card pending.*failuresMax runs in a row/u);
+    expect(settled.room).toMatch(/circuit breaker and opsPerChangeset/u);
+    expect(settled.record).toMatch(/Undo alone \(undoableOpIds\)/u);
+    expect(settled.rate).toMatch(/out of the reject rate's window, and nothing it rejects trips the space to manual/u);
+    expect(CONTRACT.reviewModes.spotChecks.window).toMatch(/answered_by NULL/u);
+    expect(CONTRACT.trust.onApply.spotCheckSettledByMaintenance).toMatch(/^unchanged/u);
+    expect(CONTRACT.trust.onApply.spotCheckAccepted).toBe('confirmed');
+    // automaticSpotChecks is only an opt-in to also be shown them: the owner is never the one who has to check them.
+    expect(CONTRACT.space.settings.automaticSpotChecks.means).toMatch(/only an opt-in to see them/u);
+    const fromPending = (CONTRACT.states.op.transitions as Array<{ from: string; to: string; trigger: string }>)
+      .filter((t) => t.from === 'pending');
+    expect(fromPending.find((t) => t.to === 'auto_applied')?.trigger).toMatch(/maintenance settled a spot check itself/u);
+    expect(existsSync(path.join(ROOT, CONTRACT.storage.spotCheckAnsweredByMigration.split(':')[0]))).toBe(true);
     // The session that proposed asks for its ops' verification over the runner door, and reports no verdict.
     const runner = CONTRACT.agentSurface.doors.runner;
     expect(runner.verificationRoutes).toEqual([verification.routes.list, verification.routes.request]);
@@ -1321,7 +1425,17 @@ describe('wiki contract', () => {
     const docsStep = steps.find((step) => step.startsWith('docs:'));
     expect(docsStep).toMatch(/only the sections the run's facts touched/u);
     expect(docsStep).toMatch(/no_confirmed_plan/u);
-    expect(steps.indexOf(docsStep!)).toBe(steps.findIndex((step) => step.startsWith('anchors:')) + 1);
+    const triage = steps.findIndex(step => step.startsWith('triageChallenges:'));
+    expect(triage).toBe(steps.findIndex(step => step.startsWith('anchors:')) + 1);
+    // An Automatic space's spot checks are settled by its run right after the challenges, with the same investigation.
+    const spotChecks = steps.findIndex(step => step.startsWith('settleSpotChecks:'));
+    expect(spotChecks).toBe(triage + 1);
+    expect(steps[spotChecks]).toMatch(/reviewModes\.spotChecks\.settled.*researchWikiSpotCheck calling investigate.*A Tiered space's spot checks are never taken up/u);
+    const staleness = steps.findIndex(step => step.startsWith('stalenessSweep:'));
+    expect(staleness).toBe(spotChecks + 1);
+    expect(steps[staleness]).toMatch(/the second reading of reviewModes\.challenge\.triage \(the same investigation, researchWikiStaleness calling investigate\)/u);
+    expect(steps.indexOf(docsStep!)).toBe(staleness + 1);
+    expect(job.stalenessSweep.maxEntriesPerRun).toBe(WIKI_STALENESS_SWEEP.maxEntriesPerRun);
     expect(job.docs.rules).toEqual(WIKI_MAINTENANCE_DOCS_RULES);
     expect(job.docs.skipped).toEqual([...WIKI_MAINTENANCE_DOCS_SKIPPED]);
     expect(job.docs.byRepo).toMatch(/never the whole repository/u);
@@ -1385,6 +1499,8 @@ describe('wiki contract', () => {
     expect(catchUp.states).toEqual([...WIKI_MAINTENANCE_CATCH_UP_STATES]);
     expect(WIKI_MAINTENANCE_CATCH_UP.behindHours).toBe(24);
     expect(WIKI_MAINTENANCE_CATCH_UP.pauseAfterFailures).toBe(3);
+    expect(WIKI_MAINTENANCE_CATCH_UP.infraProbeBaseMinutes).toBe(15);
+    expect(WIKI_MAINTENANCE_CATCH_UP.infraProbeMaxMinutes).toBe(360);
     expect(catchUp.migration).toMatch(/0357_wiki_maintenance_catch_up/u);
     expect(existsSync(path.join(__dirname, '../../..', catchUp.migration))).toBe(true);
     expect(catchUp.behind).toMatch(/no clock starts anything/u);
@@ -1482,18 +1598,79 @@ describe('wiki contract', () => {
     expect(CONTRACT.effectPolicy.decide.challengeAnswers).toMatch(/anchorRules\.verify\.answers/u);
     // A challenge has a second answer since P1: an amend that names it, and only then (reviewModes.challenge).
     const challenge = CONTRACT.reviewModes.challenge;
-    expect(keysOf(challenge)).toEqual(['answeredBy', 'answer', 'answersChallenge', 'readAsOwner']);
+    expect(keysOf(challenge)).toEqual(['answeredBy', 'answer', 'answersChallenge', 'readAsOwner', 'ownerQueue', 'triage', 'question']);
+    // Whose to-do a challenge is, and the one read that answers those that are not the owner's: in a space whose runs take
+    // challenges up, the owner's only while a question of it waits (owner, 2026-12-16).
+    expect(challenge.ownerQueue.maintenances).toMatch(/maintenance on in Automatic.*while no question of it waits for the owner.*Machine-Tier/u);
+    expect(challenge.ownerQueue.owners).toMatch(/question waits for the owner.*never the owner's without a question/u);
+    expect(challenge.ownerQueue.leftOut).toMatch(/pendingOps, run\.counts\.toReview/u);
+    expect(challenge.ownerQueue.read).toMatch(/GET \/api\/wiki\/review\?handled=true/u);
+    expect(challenge.triage.max).toBe(WIKI_CHALLENGE_TRIAGE.max);
+    expect(challenge.triage.selection).toMatch(/across all attempts.*replay on a newer snapshot resumes the same selection/u);
+    expect(challenge.triage.apply).toMatch(/Each finding is recorded atomically.*one automatic maintenance changeset.*run's circuit breaker/u);
+    // A keep repairs a file reference, and nothing the entry says (owner, 2026-12-16).
+    expect(challenge.triage.repair).toMatch(/moved or gone.*file reference itself.*principle too/u);
+    // The agent settles a challenge whoever wrote the entry, keeping its trust; every other write to a vouched entry waits.
+    expect(challenge.triage.apply).toMatch(/whoever\s+wrote, confirmed or filed the entry.*keeps its trust.*before/u);
+    expect(CONTRACT.reviewModes.floors.ownerVouchedWaits).toMatch(/settling a challenge.*keeping its trust.*undone alone or with the run\. Every other write/u);
+    expect(CONTRACT.reviewModes.floors.principleOwnerOnly).toMatch(/only after the owner answered the question/u);
+    // The agent's judgment ends in one of three, nothing escalates, and the code holds facts alone.
+    expect(challenge.triage.verdicts).toEqual(WIKI_CHALLENGE_TRIAGE.verdicts);
+    expect(challenge.triage.ends).toMatch(/Nothing ends as an escalation\. A question is a pause/u);
+    expect(challenge.triage.checks).toMatch(/^Facts and safety alone, never the judgment/u);
+    expect(challenge.triage.secondReading).toMatch(/can object, never overrule/u);
+    expect(challenge.triage.secondReading).toMatch(/objects to a retire whose only grounds are that its files, its example or a function or name it mentions are gone/u);
+    // Method 7: a retire no live file backs is re-asked whatever its anchors, and a general rule is looked up where it is enforced.
+    expect(challenge.triage.method).toBe(8);
+    expect(challenge.triage.answers).toMatch(/A retire whose quotes are in what it was shown but none of them in a file that is there now or in the owner's answer \(one with no quote that was shown is refused as any answer first\) — whatever its anchors are/u);
+    expect(challenge.triage.answers).toMatch(/finds where that rule is enforced or followed today \(a census or spec asserting it\) before retiring/u);
+    expect(challenge.triage.secondReading).toMatch(/looked up where that rule is enforced or followed today/u);
+    // Method 7: only part gone is an amend, never a retire.
+    expect(challenge.triage.answers).toMatch(/a retire needs all of what the entry says to be gone: when only part of it is — one of several things it lists, one case of its rule — the agent amends it/u);
+    expect(challenge.triage.secondReading).toMatch(/it objects to a retire when only part of it is/u);
+    // Method 8: research searches what files say (grep), the agent is told it is how to find where a rule is enforced, a retire
+    // with no grep is re-asked once, and the second reader objects to a retire resting on "no search found it" without one.
+    expect(challenge.triage.looks).toMatch(/grep \(method 8, repoOps\.kindRuns\.grep\) — the lines of the files that hold a text/u);
+    expect(challenge.triage.looks).toMatch(/how the agent is told to find where a rule is enforced or followed/u);
+    expect(challenge.triage.looks).toMatch(/the names of test files included \(repoOps\.source\.testSymbols\)/u);
+    expect(challenge.triage.answers).toMatch(/a retire concluded with no grep look in the investigation is shown back once in an investigation/u);
+    expect(challenge.triage.answers).toMatch(/a look that is none of the five/u);
+    expect(challenge.triage.secondReading).toMatch(/objects to a retire that rests on a search, a read or a history finding nothing .* when no grep look searched what the files say for the rule's key text \(method 8; production, method 7, 2026-12-17/u);
+    for (const production of ['TestEverySessionLoopThatCannotSteerRefusesOne', 'src/android/app/src/test', 'src/android/build/evidence/']) {
+      expect(challenge.triage.secondReading, production).toContain(production);
+    }
+    expect(CONTRACT.repoOps.kinds).toContain('grep');
+    expect(CONTRACT.repoOps.source.testSymbols).toMatch(/indexVersion 2/u);
+    expect(CONTRACT.repoOps.indexVersion.current).toBe(2);
+    for (const key of ['max', 'method', 'roundsMax', 'looksPerRound', 'lookMaxChars', 'textMaxChars', 'roundsAfterReply', 'questionsMax',
+      'answersMin', 'answersMax', 'failuresMax', 'answerMaxTokens', 'evidenceMaxChars'] as const) {
+      expect(challenge.triage[key], key).toBe(WIKI_CHALLENGE_TRIAGE[key]);
+    }
+    // Asking is a step inside the investigation: never bare, answered by the owner's pick or words, continued at once.
+    expect(keysOf(challenge.question)).toEqual(['why', 'ask', 'kept', 'answer', 'resume', 'stale', 'clients']);
+    expect(challenge.question.ask).toMatch(/what it\s+found.*the one it suggests first, and why/u);
+    expect(challenge.question.answer).toMatch(/action answer.*information for the agent, not carried out as an action/u);
+    expect(challenge.question.resume).toMatch(/at once.*not at the next scheduled one.*without starting over/u);
+    expect(CONTRACT.effectPolicy.decide.answer).toMatch(/reviewModes\.challenge\.question\.answer/u);
+    expect(CONTRACT.reviewModes.revert.one).toMatch(/revert:<changeset id>:<op id>/u);
     expect(challenge.answeredBy).toEqual([...WIKI_ANSWERED_BY]);
     expect(challenge.answersChallenge).toMatch(/refused WIKI_SCHEMA/u);
     expect(challenge.answer).toMatch(/an amend that names none leaves it pending/u);
-    // The field is an amend's alone, and it answers one challenge rather than any op.
-    expect(keysOf(CONTRACT.ops.amend.keys)).toContain('answersChallenge');
-    for (const op of WIKI_OPS.filter((one) => one !== 'amend')) {
+    // The field belongs to amend, retire, and supersede (2280), and answers one pending challenge of the same entry.
+    for (const op of ['amend', 'retire', 'supersede'] as const) {
+      expect(keysOf(CONTRACT.ops[op].keys), `${op} carries answersChallenge`).toContain('answersChallenge');
+    }
+    for (const op of WIKI_OPS.filter((one) => one !== 'amend' && one !== 'retire' && one !== 'supersede')) {
       expect(keysOf(CONTRACT.ops[op].keys), `${op} carries answersChallenge`).not.toContain('answersChallenge');
     }
     // And it is part of the op's row, with the same no-foreign-key rule as a verdict's trail.
     expect(CONTRACT.storage.answersChallenge).toMatch(/no foreign key/u);
     expect(existsSync(path.join(ROOT, CONTRACT.storage.answersChallengeMigration))).toBe(true);
+    expect(existsSync(path.join(ROOT, CONTRACT.storage.reversibleLifecycleMigration))).toBe(true);
+    const reversibleSql = readFileSync(path.join(ROOT, CONTRACT.storage.reversibleLifecycleMigration), 'utf8');
+    expect(reversibleSql).toContain('wiki_changeset_op_applied_by_mode_op_chk');
+    expect(reversibleSql).toContain('wiki_changeset_op_verification_op_chk');
+    expect(reversibleSql).toContain('wiki_changeset_op_answers_challenge_op_chk');
     // Tiered's pitfall reads what a check writes.
     expect(CONTRACT.reviewModes.tiered.auto.machineVerified.pitfall).toMatch(/anchor_state verified/u);
     expect(verify.tiered).toMatch(/pitfallMinSessions/u);
@@ -1990,11 +2167,14 @@ describe('wiki contract', () => {
     expect(search.hit).toEqual([
       'id', 'kind', 'title', 'summary', 'trust', 'anchorState', 'match', 'score',
       'recordedAt', 'changedAt', 'anchorCheckedRef', 'anchorCheckedAt',
+      'challenged', 'challengeReason',
     ]);
     const age = keysOf(search.age).filter((key) => key !== 'why');
     expect(age).toEqual(['recordedAt', 'changedAt', 'anchorCheckedRef', 'anchorCheckedAt']);
-    expect(search.hit.slice(-age.length)).toEqual(age);
-    expect(search.returns).toMatch(/how old each one is \(age\)$/u);
+    expect(search.hit.slice(8, 8 + age.length)).toEqual(age);
+    expect(keysOf(search.params)).toContain('includeChallenged');
+    expect(CONTRACT.agentSurface.toolSpecs.wiki_get.returns).toMatch(/open pending challenges/u);
+    expect(search.returns).toMatch(/how old each one is \(age\)/u);
     // What each one is read from, and why it is there: a check finds anchors, it does not re-read the claim.
     expect(search.age.why).toMatch(/never that what the entry says still holds/u);
     expect(search.age.why).toMatch(/on the runner door and on the owner's GET \/api\/wiki\/search alike/u);
@@ -2564,6 +2744,24 @@ describe('wiki contract', () => {
     expect(queue.lease.renewSeconds).toBe(WIKI_MODEL_QUEUE.renewSeconds);
     expect(queue.lease.partialSeconds).toBe(WIKI_MODEL_QUEUE.partialSeconds);
     expect(queue.retry.backoffSeconds).toEqual([...WIKI_MODEL_QUEUE.retryBackoffSeconds]);
+    expect(queue.retry.streamServerErrorMaxAttempts).toBe(WIKI_MODEL_QUEUE.streamServerErrorMaxAttempts);
+    // A call out of its budget is the platform's and made once, its job's attempts bounded by it (2026-12-18); an answer that
+    // fell into a repetition loop is the work's, caught as it streams, and ends its own piece of work; and a wait counts only when the
+    // model makes it, never for the time in line behind other calls.
+    expect(CONTRACT.systemModel.request.errors.retryable).toMatch(/the call's own budget running out/u);
+    expect(CONTRACT.systemModel.request.errors.other).not.toMatch(/budget/u);
+    expect(CONTRACT.systemModel.request.errors.other).toMatch(/fell into a repetition loop \(repetition\)/u);
+    const { rule: repetitionRule, ...repetition } = CONTRACT.systemModel.request.repetition;
+    expect(repetition).toEqual(WIKI_SYSTEM_MODEL.repetition);
+    expect(repetitionRule).toMatch(/disconnected at once, not at its budget/u);
+    expect(queue.retry.rule).toMatch(/Nothing else is retried: [^.]*fell into a repetition loop/u);
+    expect(queue.retry.timedOut).toMatch(/is made once[^]*error_kind retryable[^]*jobs\.retry\.timedOutMaxAttempts/u);
+    expect(CONTRACT.jobs.retry.timedOutMaxAttempts).toBe(WIKI_JOB.timedOutMaxAttempts);
+    expect(CONTRACT.jobs.retry.limit).toMatch(/ran out of its budget, at the attempt that makes timedOutMaxAttempts/u);
+    expect(CONTRACT.maintenance.job.server.loops.rule).toMatch(/Extraction: the session yields nothing[^]*stalenessSweep: the entry is counted unsettled[^]*The run goes on\.$/u);
+    expect(CONTRACT.maintenance.job.server.loops.guard).toMatch(/rules\.loopedSessionsMax or more[^]*before the cursor moves, and ends failed \/ content/u);
+    expect(queue.waitLimit.rule).toMatch(/Time in line behind other calls never counts/u);
+    expect(CONTRACT.maintenance.job.server.failureKinds).toMatch(/^infra: [^]*a call the model server kept failing[^]*a call that ran out of its budget[^]*content: [^]*answered with a repetition loop/u);
     expect(queue.waitLimit.defaultSeconds).toBe(WIKI_MODEL_QUEUE.defaultWaitLimitSeconds);
     expect(queue.waitLimit.byStep).toEqual({ ...WIKI_MODEL_QUEUE.waitLimitSeconds });
     expect(queue.callBudget.defaultSeconds).toBe(WIKI_MODEL_QUEUE.defaultCallBudgetSeconds);

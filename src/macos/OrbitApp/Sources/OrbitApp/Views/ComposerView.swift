@@ -383,8 +383,13 @@ struct ComposerView: View {
     var autoFocus = false
     /// What the empty box says when no reply or machine has its own words: a wiki chat's panel says what to ask.
     var emptyPlaceholder: String? = nil
+    /// The toolbar is `+` and Send alone, with no mode, model, account, gauges or Optimize, and no translation tag
+    /// unless the translator fails: Drive's chat panel (board drive-chat 03 ② ③, the web's SessionComposer `bare`).
+    var bare = false
     /// Chips that lead the attachment row, before the staged files: a wiki chat's page and selection (board 43).
     var leadingAttachments: AnyView? = nil
+    /// Where a new session runs, drawn after the mode (the web's `machinePicker`): the Mac's `ComposerMachinePill`.
+    var machinePicker: AnyView? = nil
     @State private var slashIndex = 0
     @State private var slashDismissed: String?
     /// Measured height of the `/` menu's rows — the floating card is sized from this (see slashMenu).
@@ -543,7 +548,7 @@ struct ComposerView: View {
     /// words typed, and the guess needs the width. Its "unavailable" warning still shows over a guess.
     private var showsTranslationTag: Bool {
         guard SessionTranslation.isOn(app.user), console.composerText.isEmpty else { return false }
-        if offeredSuggestion == nil { return true }
+        if offeredSuggestion == nil && !bare { return true }
         return (SessionTranslation.temporarilyUnavailableUntil(app.user) ?? .distantPast) > Date()
     }
 
@@ -887,8 +892,8 @@ struct ComposerView: View {
                 if showSlash {
                     slashMenu.offset(y: -(slashCardHeight + 6))
                 }
-                if showMention, let token = mentionToken {
-                    let rows = mentionRows
+                if let menu = openMention {
+                    let token = menu.token, rows = menu.rows
                     ComposerRefMenuView(
                         heading: ComposerReferences.mentionHeading(query: token, rows: rows),
                         query: token,
@@ -902,7 +907,7 @@ struct ComposerView: View {
                         onHeightChange: { height in
                             mentionCardHeight = height
                         },
-                        highlightedID: highlightedMentionID,
+                        highlightedID: highlightedMentionID(in: rows),
                         onHover: { row in
                             if let i = rows.firstIndex(of: row) { mentionIndex = i }
                         }
@@ -938,6 +943,10 @@ struct ComposerView: View {
             // Raise the card (and with it the floating `/` card) above the notices stacked over it,
             // so nothing in this stack paints across the menu.
             .zIndex(1)
+
+            if let key = console.noModelsKey {
+                noModelsNote(key)
+            }
 
             // Frame 5: after Use, Undo puts the owner's own draft back, for as long as the box still
             // holds what Use put there, and for a few seconds.
@@ -976,6 +985,8 @@ struct ComposerView: View {
             // from a session opened a draft whose box never took the caret): ask on the next turn.
             if autoFocus { DispatchQueue.main.async { requestFocus() } }
             guard pasteMonitor == nil else { return }
+            // The box alone, not this view: a closure over `self` holds its focus and state storage.
+            let pasteState = pasteState
             pasteMonitor = NSEvent.addLocalMonitorForEvents(matching: .keyDown) { event in
                 guard pasteState.focused,
                       event.modifierFlags.intersection(.deviceIndependentFlagsMask) == .command,
@@ -1012,7 +1023,12 @@ struct ComposerView: View {
         // switch; `initial` seeds it on first appearance.
         .onChange(of: console.sessionID, initial: true) { _, _ in
             console.resetComposerHistoryNavigation()
-            pasteState.attach = { png in Task { @MainActor in await console.attachPastedImage(pngData: png) } }
+            // Weakly, and the console alone: capturing `self` made the box and this view's state
+            // storage hold each other, and `leaks` found the pair alive after the composer closed.
+            let console = console
+            pasteState.attach = { [weak console] png in
+                Task { @MainActor in await console?.attachPastedImage(pngData: png) }
+            }
             mentionDismissed = nil
         }
         #else
@@ -1125,67 +1141,10 @@ struct ComposerView: View {
     private var toolbar: some View {
         HStack(spacing: 8) {
             addMenu
-            modeMenu
-            // Lowest priority, so it is the first thing to give way when the row is full: an
-            // HStack offers every child an equal share of what is left, and a Spacer at the
-            // default priority took one of those shares while the labels beside it truncated.
-            // With room to spare it still takes everything left over.
-            Spacer(minLength: 8).layoutPriority(-1)
-            // No model to show where a first session cannot start yet: the managed default workspace
-            // before its runner was ever ready (`ConsoleModel.managed`), as on the web.
-            modelMenu
-            // A session on an account pool spends one of its accounts at a time: name that account
-            // beside the quota, which is that account's own (web parity — the pool's name is the
-            // model control's provider row, and says nothing about whose quota this is). Beside
-            // the gauge rather than inside the model control's menu: the two read as one pair.
-            if let pool = console.currentPool, let account = console.poolAccount {
-                let help = ProviderPools.accountHelp(pool: pool, account: account)
-                Text(account.member.label)
-                    .foregroundStyle(.secondary)
-                    .lineLimit(1)
-                    .frame(maxWidth: 140)
-                    .help(help)
-                    .accessibilityLabel(help)
-            }
-            // Which of the runner's Codex or Claude accounts this quota is, named in the gauge's
-            // detail rather than beside it, where a phone's footer has no room for an email (web
-            // parity).
-            let plan = console.planUsage.map { usage in
-                FooterPlanUsage(usage: usage, model: console.modelID,
-                                account: (console.accountLabel ?? console.poolAccountLabel).map {
-                                    PlanUsageAccount(label: $0, note: console.accountNote)
-                                }, resetConsole: console,
-                                onSignIn: {
-                                    if let rid = console.runnerID { app.route(to: .runner(rid)) }
-                                })
-            }
-            let showsContext = !(console.engine == "opencode" && console.modelID.isEmpty)
-            if let plan {
-                // On a phone the context gauge carries this bar in its own button (below).
-                PlanUsageIndicator(plan: plan, foldsIntoContext: showsContext)
-            }
-            // Context stays visible even before the first turn reports tokens — a New Session
-            // reads 0%. Rightmost gauge, next to Send.
-            if showsContext {
-                ContextWindowIndicator(tokens: console.state.contextTokens ?? 0,
-                                       reportedWindow: console.state.contextWindow,
-                                       model: console.modelID, provider: console.provider,
-                                       modelCatalog: console.modelCatalog,
-                                       configured: console.configuredProviders,
-                                       unavailable: console.engine == CursorRuntime.engine
-                                           ? CursorRuntime.contextUnavailable : nil,
-                                       modelLine: console.engine == CursorRuntime.engine ? cursorModelLine : nil,
-                                       actions: contextActions, plan: plan)
-            }
-            // Frame 2: ✦ Optimize beside Send once there is a draft; frame 3: busy, it cancels.
-            if showsOptimize {
-                PromptOptimizeButton(busy: console.promptOptimizer.isOptimizing) { console.optimizePrompt() }
-                    #if os(macOS)
-                    .keyboardShortcut("o", modifiers: [.command, .shift])
-                    #endif
-                    // Below the model control's 1: the model is offered its room first, so on a full
-                    // phone footer Optimize folds to ✦ before the model gives up its effort or name.
-                    .layoutPriority(0.5)
+            if bare {
+                Spacer(minLength: 8)
+            } else {
+                fullControls
             }
             sendControls
         }
@@ -1198,11 +1157,89 @@ struct ComposerView: View {
         #else
         .padding(.horizontal, 8)
         .padding(.top, 6)
-        .padding(.bottom, 8)
+        // 5, not 8: the row sits 3pt lower so the 32pt Send disc does not leave it floating (owner, 12-17).
+        .padding(.bottom, 5)
         #endif
         // The toolbar's words are tappable controls, not metadata — list-subtitle size on iOS (15pt)
         // for comfortable targets; macOS keeps the dense web-parity caption.
         .font(.orbitListSubtitle)
+    }
+
+    /// Everything between `+` and Send: the mode, the model, the account, the gauges and Optimize.
+    @ViewBuilder
+    private var fullControls: some View {
+        modeMenu
+        if let machinePicker { machinePicker }
+        // Lowest priority, so it is the first thing to give way when the row is full: an
+        // HStack offers every child an equal share of what is left, and a Spacer at the
+        // default priority took one of those shares while the labels beside it truncated.
+        // With room to spare it still takes everything left over.
+        Spacer(minLength: 8).layoutPriority(-1)
+        // No model to show where a first session cannot start yet: the managed default workspace
+        // before its runner was ever ready (`ConsoleModel.managed`), as on the web.
+        modelMenu
+        // A session on an account pool spends one of its accounts at a time: name that account
+        // beside the quota, which is that account's own (web parity — the pool's name is the
+        // model control's provider row, and says nothing about whose quota this is). Beside
+        // the gauge rather than inside the model control's menu: the two read as one pair.
+        if let pool = console.currentPool, let account = console.poolAccount {
+            let help = ProviderPools.accountHelp(pool: pool, account: account)
+            Text(account.member.label)
+                .foregroundStyle(.secondary)
+                .lineLimit(1)
+                .frame(maxWidth: 140)
+                .help(help)
+                .accessibilityLabel(help)
+        }
+        // Which of the runner's Codex or Claude accounts this quota is, named in the gauge's
+        // detail rather than beside it, where a phone's footer has no room for an email (web
+        // parity).
+        let plan = console.planUsage.map { usage in
+            FooterPlanUsage(usage: usage, model: console.modelID,
+                            account: (console.accountLabel ?? console.poolAccountLabel).map {
+                                PlanUsageAccount(label: $0, note: console.accountNote)
+                            }, resetConsole: console,
+                            onSignIn: {
+                                if let rid = console.runnerID { app.route(to: .runner(rid)) }
+                            })
+        }
+        let showsContext = !((console.engine == "opencode" || console.engine == "pi") && console.modelID.isEmpty)
+        if let plan {
+            // On a phone the context gauge carries this bar in its own button (below).
+            PlanUsageIndicator(plan: plan, foldsIntoContext: showsContext)
+        }
+        // Context stays visible even before the first turn reports tokens — a New Session
+        // reads 0%. Rightmost gauge, next to Send.
+        if showsContext {
+            ContextWindowIndicator(tokens: console.state.contextTokens ?? 0,
+                                   reportedWindow: console.state.contextWindow,
+                                   model: console.modelID, provider: console.provider,
+                                   modelCatalog: console.modelCatalog,
+                                   configured: console.configuredProviders,
+                                   unavailable: console.engine == CursorRuntime.engine
+                                       ? CursorRuntime.contextUnavailable : nil,
+                                   modelLine: console.engine == CursorRuntime.engine ? cursorModelLine : nil,
+                                   actions: contextActions, plan: plan)
+            #if os(macOS)
+            // The Mac gauge carries the web's own 6pt chip padding, so the toolbar's 8pt
+            // spacing would leave it 4pt further from Send than the web's 4px gap.
+            .padding(.trailing, -4)
+            // The web's model chip keeps 8px of its own padding after the effort, then the 4px
+            // gap and the gauge's 6: 18pt from "Default" to the ring. The Mac's chip draws no
+            // padding, so the toolbar's 8 and the gauge's 6 left 13; the 5 it lacks go here.
+            .padding(.leading, 5)
+            #endif
+        }
+        // Frame 2: ✦ Optimize beside Send once there is a draft; frame 3: busy, it cancels.
+        if showsOptimize {
+            PromptOptimizeButton(busy: console.promptOptimizer.isOptimizing) { console.optimizePrompt() }
+                #if os(macOS)
+                .keyboardShortcut("o", modifiers: [.command, .shift])
+                #endif
+                // Below the model control's 1: the model is offered its room first, so on a full
+                // phone footer Optimize folds to ✦ before the model gives up its effort or name.
+                .layoutPriority(0.5)
+        }
     }
 
     /// What the context panel offers this session (boards 01 and 03): Compact where the engine has
@@ -1232,8 +1269,9 @@ struct ComposerView: View {
             })
     }
 
-    /// Send's mark. On the Mac the web's 32pt disc (`.composer-send`): `--border` grey until there is something to send,
-    /// then the brand, with a white arrow. On iOS the filled arrow glyph.
+    /// Send's mark: a 32pt disc with a white arrow, grey until there is something to send. On the Mac the web's
+    /// (`.composer-send`, `--border` then the brand); on iOS the card board's (docs/mocks/composer-card-ios.html,
+    /// systemGray4 then the tint; board docs/mocks/composer-send-size B), not the ~28pt arrow.up.circle.fill symbol.
     @ViewBuilder private var sendGlyph: some View {
         #if os(macOS)
         Image(systemName: "arrow.up")
@@ -1242,15 +1280,16 @@ struct ComposerView: View {
             .frame(width: 32, height: 32)
             .background(Circle().fill(console.canSend ? OrbitTokens.Palette.brand : OrbitTokens.Palette.border))
         #else
-        Image(systemName: "arrow.up.circle.fill")
-            .font(sendGlyphFont)
-            .foregroundStyle(console.canSend ? Color.accentColor : Color.secondary)
+        Image(systemName: "arrow.up")
+            .font(.orbitSendGlyph)
+            .foregroundStyle(.white)
+            .frame(width: 32, height: 32)
+            .background(Circle().fill(console.canSend ? Color.accentColor : Color(uiColor: .systemGray4)))
         #endif
     }
 
-    /// Stop's mark — what Send turns into while a turn runs. On the Mac the same 32pt brand disc as
-    /// Send (web `.composer-send` with `StopSquareIcon`), with a white rounded square; on iOS the
-    /// filled stop-circle glyph.
+    /// Stop's mark — what Send turns into while a turn runs: the same 32pt disc as Send with a white
+    /// rounded square (web `.composer-send` with `StopSquareIcon`), in the brand on the Mac, the tint on iOS.
     @ViewBuilder private var stopGlyph: some View {
         #if os(macOS)
         RoundedRectangle(cornerRadius: 2.4, style: .continuous)
@@ -1259,14 +1298,16 @@ struct ComposerView: View {
             .frame(width: 32, height: 32)
             .background(Circle().fill(OrbitTokens.Palette.brand))
         #else
-        Image(systemName: "stop.circle.fill")
-            .font(sendGlyphFont)
-            .foregroundStyle(Color.accentColor)
+        RoundedRectangle(cornerRadius: 2.4, style: .continuous)
+            .fill(.white)
+            .frame(width: 10, height: 10)
+            .frame(width: 32, height: 32)
+            .background(Circle().fill(Color.accentColor))
         #endif
     }
 
-    /// Send, or Stop while a turn runs — the toolbar's right end, in a 32pt frame so its centre sits
-    /// on the card's corner centre whatever size the glyph is on this platform.
+    /// Send, or Stop while a turn runs — the toolbar's right end, a 32pt disc whose centre sits on the
+    /// card's corner centre. On iOS its tap area reaches 44pt around that disc without moving it.
     @ViewBuilder
     private var sendControls: some View {
         // One primary button that morphs between Send and Stop, mirroring the web composer
@@ -1281,9 +1322,15 @@ struct ComposerView: View {
             Button { Task { await console.interrupt() } } label: {
                 stopGlyph
                     .frame(width: 32, height: 32)
+                    #if !os(macOS)
+                    .frame(width: 44, height: 44)
+                    #endif
                     .contentShape(Rectangle())
             }
             .buttonStyle(.plain)
+            #if !os(macOS)
+            .padding(-6)   // a 44pt target that lays out at the disc's 32pt, so the row does not move
+            #endif
             .help("Stop the current turn")
             .accessibilityLabel("Stop")
         } else {
@@ -1348,11 +1395,16 @@ struct ComposerView: View {
                     .overlay {
                         if console.waitingForUploads { ProgressView().controlSize(.small) }
                     }
-                    .frame(width: 32, height: 32)
+                    .frame(width: 44, height: 44)
                     .contentShape(Rectangle())
                 #endif
             }
             .buttonStyle(.plain)
+            #if !os(macOS)
+            // A 44pt target (HIG minimum) that lays out at the disc's 32pt, so nothing in the row moves; Send is
+            // the toolbar's last view, so it is hit-tested above ✦ Optimize where the two meet.
+            .padding(-6)
+            #endif
             .disabled(!console.canSend)
             // Held on a phone, right-clicked on a Mac: the other way to send it while a turn runs —
             // queued for the next turn instead of into this one (decided 2026-10-16,
@@ -1367,7 +1419,9 @@ struct ComposerView: View {
                     }
                 }
             }
-            .help(queueOffered ? "Send into the current turn — right-click to queue it for the next turn" : "Send")
+            .help(console.noModelsKey.map { KeyNoModels.sendHint($0.label) }
+                  ?? (queueOffered ? "Send into the current turn — right-click to queue it for the next turn" : "Send"))
+            .accessibilityLabel("Send")
         }
     }
 
@@ -1605,22 +1659,29 @@ struct ComposerView: View {
                 }
             }
             OrbitMenuSection {
-                for m in modelMenuItems {
-                    OrbitMenuAction(
-                        m.name,
-                        disabled: !console.providerCapabilitiesResolved,
-                        selected: m.id == menuModelID
-                    ) {
-                        let nextEffort = AgentDefaults.normalizedEffort(
-                            console.effort, for: console.engine, provider: console.provider, model: m.id,
-                            catalog: console.modelCatalog, configured: console.configuredProviders)
-                        let resetEffort = nextEffort != console.effort
-                        console.selectModel(m.id)
-                        if resetEffort { console.effort = nextEffort }
-                        Task {
-                            await console.applyConfig(
-                                model: m.id,
-                                effort: resetEffort ? nextEffort.rawValue : nil)
+                // A key with no model lists none to pick (docs/mocks/provider-key-no-models ④): a line saying
+                // so, and the way to add one.
+                if console.noModelsKey != nil {
+                    OrbitMenuAction(KeyNoModels.menuNote, disabled: true) {}
+                    OrbitMenuAction(KeyNoModels.menuAddModel) { addModel() }
+                } else {
+                    for m in modelMenuItems {
+                        OrbitMenuAction(
+                            m.name,
+                            disabled: !console.providerCapabilitiesResolved,
+                            selected: m.id == menuModelID
+                        ) {
+                            let nextEffort = AgentDefaults.normalizedEffort(
+                                console.effort, for: console.engine, provider: console.provider, model: m.id,
+                                catalog: console.modelCatalog, configured: console.configuredProviders)
+                            let resetEffort = nextEffort != console.effort
+                            console.selectModel(m.id)
+                            if resetEffort { console.effort = nextEffort }
+                            Task {
+                                await console.applyConfig(
+                                    model: m.id,
+                                    effort: resetEffort ? nextEffort.rawValue : nil)
+                            }
                         }
                     }
                 }
@@ -1708,70 +1769,45 @@ struct ComposerView: View {
             // runner's own sign-in, the account pools, the keys — only what the session's engine runs.
             if !console.isDriveDraft && (console.providerSwitchChoices.count > 1 || console.accountRowsOffered) {
                 Menu {
-                    let choices = console.providerSwitchChoices
-                    ForEach(SessionProviderChoices.menuGroups(choices, listed: console.providerListed,
-                                                              runnerName: console.runnerName)) { group in
-                        Section(group.title) {
-                            ForEach(group.choices) { choice in
-                                if group.id == "session" {
-                                    sessionKeyItem(choice)
-                                } else {
-                                    providerItems(choice)
-                                }
-                            }
-                            // What a pool's row risks (`ProviderChoice.notice`), said once under the
-                            // pools (web parity).
-                            if group.id == "pools" {
-                                ForEach(SessionProviderChoices.notices(group.choices), id: \.self) { notice in
-                                    ForEach(ComposerLogic.sentences(notice), id: \.self) { Text($0) }
-                                }
-                            }
-                        }
-                    }
-                    // A Claude subscription token is the one key on Anthropic's protocol OpenCode does
-                    // not run, so its absence under OpenCode is said rather than left to be wondered
-                    // about (board iOS 4 ⑤).
-                    if let note = SessionProviderChoices.subscriptionOnlyNote(engine: console.engine,
-                                                                               configured: console.configuredProviders) {
-                        Section {
-                            Text(note)
-                        }
-                    }
-                    // A Cursor CLI session that has talked: why its other accounts and keys are listed
-                    // but greyed (board iOS 6 ⑤, D5).
-                    if console.cursorMoveBlocked {
-                        Section {
-                            ForEach(ComposerLogic.sentences(CursorRuntime.moveBlockedNote), id: \.self) { Text($0) }
-                        }
-                    }
+                    providerMenuItems
                 } label: {
                     menuSubmenuLabel("Provider", value: providerValue)
                 }
                 Divider()
             }
-            ForEach(modelMenuItems) { m in
-                Button {
-                    // An OpenCode variant is model-defined: a model switch can strip it. A model
-                    // that declares its levels moves the effort onto them instead (web parity).
-                    let nextEffort = AgentDefaults.normalizedEffort(
-                        console.effort, for: console.engine, provider: console.provider, model: m.id,
-                        catalog: console.modelCatalog, configured: console.configuredProviders)
-                    let resetEffort = nextEffort != console.effort
-                    console.selectModel(m.id)
-                    // The pick is this session's alone: no account-wide model memory is written
-                    // (docs/workspace-default-model-design.md).
-                    if resetEffort { console.effort = nextEffort }
-                    Task {
-                        await console.applyConfig(
-                            model: m.id,
-                            effort: resetEffort ? nextEffort.rawValue : nil)
-                    }
-                } label: {
-                    menuItemLabel(m.name, selected: m.id == menuModelID)
+            // A key with no model lists none to pick (docs/mocks/provider-key-no-models ④): a line saying so,
+            // and the way to add one.
+            if console.noModelsKey != nil {
+                Section {
+                    // An iOS menu item ends at its third line: the note's two sentences are two items.
+                    ForEach(ComposerLogic.sentences(KeyNoModels.menuNote), id: \.self) { Text($0) }
                 }
-                // No model space until the provider identity resolves: the row shows the value it
-                // will run with, and cannot be switched yet.
-                .disabled(!console.providerCapabilitiesResolved)
+                Button(KeyNoModels.menuAddModel) { addModel() }
+            } else {
+                ForEach(modelMenuItems) { m in
+                    Button {
+                        // An OpenCode variant is model-defined: a model switch can strip it. A model
+                        // that declares its levels moves the effort onto them instead (web parity).
+                        let nextEffort = AgentDefaults.normalizedEffort(
+                            console.effort, for: console.engine, provider: console.provider, model: m.id,
+                            catalog: console.modelCatalog, configured: console.configuredProviders)
+                        let resetEffort = nextEffort != console.effort
+                        console.selectModel(m.id)
+                        // The pick is this session's alone: no account-wide model memory is written
+                        // (docs/workspace-default-model-design.md).
+                        if resetEffort { console.effort = nextEffort }
+                        Task {
+                            await console.applyConfig(
+                                model: m.id,
+                                effort: resetEffort ? nextEffort.rawValue : nil)
+                        }
+                    } label: {
+                        menuItemLabel(m.name, selected: m.id == menuModelID)
+                    }
+                    // No model space until the provider identity resolves: the row shows the value it
+                    // will run with, and cannot be switched yet.
+                    .disabled(!console.providerCapabilitiesResolved)
+                }
             }
             Divider()
             // Cursor CLI's Auto takes no parameters: a line on what it does instead of an Effort row.
@@ -1837,6 +1873,90 @@ struct ComposerView: View {
         .keepsKeyboardOpen()
         .accessibilityLabel(chipAccessibilityLabel)
         #endif
+    }
+
+    #if os(iOS)
+    /// The Provider submenu's rows on iOS: in the model menu, and behind Use another provider under the
+    /// composer on a key with no model.
+    @ViewBuilder
+    private var providerMenuItems: some View {
+        let choices = console.providerSwitchChoices
+        ForEach(SessionProviderChoices.menuGroups(choices, listed: console.providerListed,
+                                                  runnerName: console.runnerName)) { group in
+            Section(group.title) {
+                ForEach(group.choices) { choice in
+                    if group.id == "session" {
+                        sessionKeyItem(choice)
+                    } else {
+                        providerItems(choice)
+                    }
+                }
+                // What a pool's row risks (`ProviderChoice.notice`), said once under the
+                // pools (web parity).
+                if group.id == "pools" {
+                    ForEach(SessionProviderChoices.notices(group.choices), id: \.self) { notice in
+                        ForEach(ComposerLogic.sentences(notice), id: \.self) { Text($0) }
+                    }
+                }
+            }
+        }
+        // A Claude subscription token is the one key on Anthropic's protocol OpenCode does
+        // not run, so its absence under OpenCode is said rather than left to be wondered
+        // about (board iOS 4 ⑤).
+        if let note = SessionProviderChoices.subscriptionOnlyNote(engine: console.engine,
+                                                                   configured: console.configuredProviders) {
+            Section {
+                Text(note)
+            }
+        }
+        // A Cursor CLI session that has talked: why its other accounts and keys are listed
+        // but greyed (board iOS 6 ⑤, D5).
+        if console.cursorMoveBlocked {
+            Section {
+                ForEach(ComposerLogic.sentences(CursorRuntime.moveBlockedNote), id: \.self) { Text($0) }
+            }
+        }
+    }
+    #endif
+
+    /// Under the composer on a key with no model (docs/mocks/provider-key-no-models ③): why nothing starts on
+    /// it, Add a model →, and Use another provider — the Provider menu's own rows, as a menu here since a
+    /// menu can't be opened from a link. In the composer's stack, so on a phone it rides above the keyboard.
+    private func noModelsNote(_ key: ConfiguredProvider) -> some View {
+        VStack(alignment: .leading, spacing: 2) {
+            Text("⚠ " + KeyNoModels.composerNote(key.label))
+                .fixedSize(horizontal: false, vertical: true)
+            HStack(spacing: 4) {
+                Button(KeyNoModels.addModel) { addModel() }
+                    .buttonStyle(.plain)
+                    .underline()
+                if console.providerSwitchChoices.count > 1 || console.accountRowsOffered {
+                    Text("·")
+                    #if os(macOS)
+                    OrbitMenu(side: .top, align: .leading, minWidth: 230, maxWidth: 340, wrapLabels: true) {
+                        macProviderSubmenuNodes()
+                    } label: { _ in
+                        Text(KeyNoModels.useAnotherProvider).underline()
+                    }
+                    #else
+                    Menu {
+                        providerMenuItems
+                    } label: {
+                        Text(KeyNoModels.useAnotherProvider).underline()
+                    }
+                    .menuOrder(.fixed)
+                    #endif
+                }
+            }
+        }
+        .font(.orbitMeta)
+        #if os(macOS)
+        .foregroundStyle(OrbitTokens.Palette.warning)
+        #else
+        .foregroundStyle(Color.orange)
+        #endif
+        .frame(maxWidth: .infinity, alignment: .leading)
+        .accessibilityIdentifier("composer-no-models-note")
     }
 
     #if os(macOS)
@@ -1956,9 +2076,12 @@ struct ComposerView: View {
             let icon: OrbitMenuIcon? = (choice.kind == .pool || choice.kind == .key)
                 ? .image(ProviderMenuIcon.tileImage(provider: choice.slug, brandKey: choice.brandKey, label: choice.label))
                 : nil
+            // A key with no model is still a pick, saying so under its name (docs/mocks/provider-key-no-models ②).
+            let noModels = !blocked && choice.noModels
             OrbitMenuAction(
                 blocked ? SessionProviderChoices.providerName(on: console.engine, choice) : choice.label,
-                subtitle: blocked ? "\(choice.unavailable ?? "")\(fix)" : nil,
+                subtitle: blocked ? "\(choice.unavailable ?? "")\(fix)" : noModels ? "⚠ \(KeyNoModels.configured)" : nil,
+                subtitleTone: noModels ? .warning : .quiet,
                 icon: icon,
                 disabled: (blocked && !fixable) || (console.cursorMoveBlocked && choice.slug != console.provider),
                 selected: !blocked && selected,
@@ -1993,14 +2116,28 @@ struct ComposerView: View {
     }
 
     /// The model's name as the chip shows it: "Runtime default" for a draft whose provider has not
-    /// resolved yet, else the catalog's friendly name.
+    /// resolved yet, "No models configured" on a key that offers none — not an engine default its endpoint
+    /// does not serve (docs/mocks/provider-key-no-models ③) — else the catalog's friendly name.
     private var modelDisplayName: String {
-        !console.providerCapabilitiesResolved && console.isDraft
+        if console.noModelsKey != nil { return KeyNoModels.configured }
+        return !console.providerCapabilitiesResolved && console.isDraft
             ? "Runtime default"
             : AgentDefaults.friendlyName(
                 console.modelID, engine: console.engine, provider: console.provider,
                 catalog: console.modelCatalog,
                 configured: console.configuredProviders)
+    }
+
+    /// The chip's model, with the warning a key with no model carries in front of it (in the warning colour).
+    private var chipModelName: String {
+        console.noModelsKey != nil ? "⚠ \(modelDisplayName)" : modelDisplayName
+    }
+
+    /// Add a model → (docs/mocks/provider-key-no-models ③④): the key's page in the web app, where its models
+    /// are kept — these clients edit no model list.
+    private func addModel() {
+        guard let key = console.noModelsKey else { return }
+        Task { openURL(await console.addModelURL(key)) }
     }
 
     /// "Opus 5.5 Max": the model in the label colour, the effort after it in the secondary one.
@@ -2023,8 +2160,9 @@ struct ComposerView: View {
         .background(smart ? Color.accentColor.opacity(0.12) : Color.clear, in: Capsule())
         .contentShape(Rectangle())
         #else
+        let nameInk = console.noModelsKey != nil ? OrbitTokens.Palette.warning : OrbitTokens.Palette.text1
         (Text(smart ? "✦ " : "").foregroundStyle(Color.accentColor)
-            + Text(modelDisplayName).fontWeight(.semibold).foregroundStyle(OrbitTokens.Palette.text1)
+            + Text(chipModelName).fontWeight(.semibold).foregroundStyle(nameInk)
             + Text(chipEffortLabel.isEmpty ? "" : " ")
             + Text(chipEffortLabel).foregroundStyle(OrbitTokens.Palette.text2))
             .lineLimit(1)
@@ -2041,9 +2179,9 @@ struct ComposerView: View {
                     .foregroundStyle(Color.accentColor)
                     .accessibilityHidden(true)
             }
-            Text(modelDisplayName)
+            Text(chipModelName)
                 .fontWeight(.semibold)
-                .foregroundStyle(Color.primary)
+                .foregroundStyle(console.noModelsKey != nil ? Color.orange : Color.primary)
                 .lineLimit(1)
                 .truncationMode(.tail)
             if effort {
@@ -2191,7 +2329,7 @@ struct ComposerView: View {
         .help("Add a command, skill, shell command, or attachment")
         .accessibilityLabel("Add attachment")
         .photosPicker(isPresented: $showPhotoPicker, selection: $pickedPhotos,
-                      maxSelectionCount: 5, matching: .images)
+                      maxSelectionCount: 5, matching: .any(of: [.images, .videos]))
         .onChange(of: pickedPhotos) { _, items in
             guard !items.isEmpty else { return }
             Task { await attachPhotos(items); pickedPhotos = [] }
@@ -2387,6 +2525,9 @@ struct ComposerView: View {
             let fix = fixable && !choice.regionBlocked ? SessionProviderChoices.fixSuffix(choice.fixEngine) : ""
             menuItemLabel("\(SessionProviderChoices.providerName(on: console.engine, choice)) — \(choice.unavailable ?? "")\(fix)",
                           selected: false)
+        } else if choice.noModels {
+            // Still a pick, saying so in its model's place (docs/mocks/provider-key-no-models ②).
+            accountRowLabel(choice.label, detail: "⚠ \(KeyNoModels.configured)", selected: selected)
         } else {
             accountRowLabel(choice.label, detail: choice.labelDetail, selected: selected)
         }
@@ -2633,9 +2774,8 @@ struct ComposerView: View {
         return rows.isEmpty ? (app.runners?.runners ?? []) : rows
     }
 
-    private var mentionRows: [ComposerRefMenuRow] {
-        guard let token = mentionToken else { return [] }
-        return ComposerReferences.mentionRows(
+    private func mentionRows(for token: String) -> [ComposerRefMenuRow] {
+        ComposerReferences.mentionRows(
             query: token,
             workspaces: app.orderedAgents,
             runners: mentionRunners,
@@ -2650,18 +2790,25 @@ struct ComposerView: View {
         return console.isMentionSessionsLoading(for: token)
     }
 
-    private var showMention: Bool {
+    private var showMention: Bool { openMention != nil }
+
+    /// The `@` menu's query and rows while it shows, nil while it doesn't. One read builds the rows
+    /// once: they filter every workspace, machine and session hit, and the body asked for them four
+    /// times over (open check, rows, highlight, search task) on every keystroke.
+    private var openMention: (token: String, rows: [ComposerRefMenuRow])? {
         guard boxFocused,
               let token = mentionToken,
-              token != mentionDismissed else { return false }
-        let rows = mentionRows
-        return !rows.isEmpty || mentionSessionsLoading || ComposerReferences.showsEmpty(query: token)
+              token != mentionDismissed else { return nil }
+        let rows = mentionRows(for: token)
+        guard !rows.isEmpty || console.isMentionSessionsLoading(for: token)
+                || ComposerReferences.showsEmpty(query: token) else { return nil }
+        return (token, rows)
     }
 
     /// Drives the debounced `/sessions/search` task while the `@` popup is open and no CJK / Pinyin
     /// IME composition is in flight.
     private var mentionSearchTaskID: String? {
-        guard showMention, !mentionComposingIME, let token = mentionToken else { return nil }
+        guard !mentionComposingIME, let token = openMention?.token else { return nil }
         return token.trimmingCharacters(in: .whitespacesAndNewlines)
     }
 
@@ -2680,9 +2827,8 @@ struct ComposerView: View {
 
     /// The row Return and Tab pick on the Mac. iOS has no hardware-key path through its editor, so
     /// it draws no highlight.
-    private var highlightedMentionID: String? {
+    private func highlightedMentionID(in rows: [ComposerRefMenuRow]) -> String? {
         #if os(macOS)
-        let rows = mentionRows
         return rows.isEmpty ? nil : rows[min(mentionIndex, rows.count - 1)].id
         #else
         return nil
@@ -2704,8 +2850,7 @@ struct ComposerView: View {
 
     /// ↑/↓ while the `@` menu shows rows: move the highlight, wrapping, as the web's menu does.
     private func moveMention(_ delta: Int) -> KeyPress.Result {
-        guard showMention else { return .ignored }
-        let count = mentionRows.count
+        guard let count = openMention?.rows.count else { return .ignored }
         guard count > 0 else { return .ignored }
         mentionIndex = (min(mentionIndex, count - 1) + delta + count) % count
         return .handled
@@ -2713,8 +2858,7 @@ struct ComposerView: View {
 
     /// Return or Tab while the `@` menu shows rows: pick the highlighted one.
     private func pickHighlightedMention() -> Bool {
-        guard showMention else { return false }
-        let rows = mentionRows
+        guard let rows = openMention?.rows else { return false }
         guard !rows.isEmpty else { return false }
         pickMention(rows[min(mentionIndex, rows.count - 1)])
         return true
@@ -2814,8 +2958,13 @@ struct ComposerView: View {
     #if os(iOS)
     /// Photos-library picks: PhotosUI hands back the original bytes (often HEIC/JPEG);
     /// `orbitPhotoUpload` turns them into an inline image under the cap before the shared attach path.
+    /// A video is too big to go inline, so it goes up to Drive instead (`attachVideo`).
     private func attachPhotos(_ items: [PhotosPickerItem]) async {
         for item in items {
+            if item.supportedContentTypes.contains(where: { $0.conforms(to: .movie) }) {
+                Task { await attachVideo(item) }
+                continue
+            }
             guard let data = try? await item.loadTransferable(type: Data.self) else { continue }
             guard let photo = orbitPhotoUpload(data) else {
                 console.statusMessage = "Couldn\u{2019}t read that photo"
@@ -2827,6 +2976,26 @@ struct ComposerView: View {
             }
             console.attach(filename: photo.filename, mimeType: photo.mimeType, data: photo.data)
         }
+    }
+
+    /// A video from Photos: uploaded to the drive's root through Drive's resumable queue (it shows in
+    /// Drive's Uploads), then its path on the agent's mount goes into the draft, as Drive's picker puts it.
+    private func attachVideo(_ item: PhotosPickerItem) async {
+        guard let drive = app.drive, drive.shown else {
+            console.statusMessage = "Videos are sent through Drive, which this server doesn\u{2019}t have"
+            return
+        }
+        guard let media = try? await item.loadTransferable(type: DriveStagedMedia.self) else {
+            console.statusMessage = "Couldn\u{2019}t read that video"
+            return
+        }
+        let name = media.url.lastPathComponent
+        console.showTransientStatus("Uploading \(name) to Drive\u{2026}")
+        guard let entry = await drive.uploadToRoot(media.url) else {
+            console.statusMessage = "Couldn\u{2019}t upload \(name) to Drive"
+            return
+        }
+        insertDrivePaths([DriveLogic.agentPath(entryPath: entry.path, name: entry.name)])
     }
 
     /// Document-picker files: the URLs are security-scoped, so hold access across the read that
@@ -2919,6 +3088,8 @@ struct ComposerAttachmentsView: View {
     @Namespace private var previewNS
     /// Clicked/tapped staged image → image viewer (full-screen pager on iOS, dark preview sheet on macOS).
     @State private var previewTarget: ImagePreviewTarget?
+    /// Tapped staged video → its player (full screen on iOS, a sheet on macOS).
+    @State private var playingVideo: StagedVideo?
 
     /// The staged images, in chip order, at the best resolution on hand: the full-size bytes from
     /// the in-flight upload or the shared attachment store, falling back to a store fetch if evicted
@@ -2958,6 +3129,7 @@ struct ComposerAttachmentsView: View {
             // The staged images are one group: clicking/tapping any of them opens a viewer over all
             // of them, the same way this turn's attachments will page together once the message lands.
             .imagePreview($previewTarget, images: previews, ns: previewNS, store: console.attachments)
+            .stagedVideoPlayer($playingVideo)
         }
     }
 
@@ -2969,6 +3141,13 @@ struct ComposerAttachmentsView: View {
                 image: image,
                 previewNS: previewNS,
                 onPreview: tapAction(att, in: previews),
+                onRemove: { console.removeAttachment(att) }
+            )
+        } else if let data = att.videoPosterData, let poster = PlatformImage(data: data) {
+            ComposerVideoChip(
+                att: att,
+                poster: poster,
+                onPlay: { if let url = att.localVideoURL { playingVideo = StagedVideo(id: att.id, url: url, title: att.filename) } },
                 onRemove: { console.removeAttachment(att) }
             )
         } else {
@@ -3086,6 +3265,65 @@ private struct ComposerImageChip: View {
     }
 }
 
+/// One staged video in the composer: its first frame as a 48×48 thumbnail like an image's, with a
+/// play badge so it doesn't read as a photo, the upload spinner and the same corner remove button.
+/// Tapping it plays the video, as tapping an image opens it.
+private struct ComposerVideoChip: View {
+    let att: PendingAttachment
+    let poster: PlatformImage
+    let onPlay: () -> Void
+    let onRemove: () -> Void
+
+    var body: some View {
+        Image(platformImage: poster)
+            .resizable()
+            .scaledToFill()
+            .frame(width: 48, height: 48)
+            .clipShape(RoundedRectangle(cornerRadius: 8))
+            .overlay { RoundedRectangle(cornerRadius: 8).strokeBorder(.primary.opacity(0.08)) }
+            .overlay {
+                if att.isUploading {
+                    RoundedRectangle(cornerRadius: 8).fill(.black.opacity(0.35))
+                    ProgressView().controlSize(.small).tint(.white)
+                } else {
+                    Image(systemName: "play.fill")
+                        .font(.orbitMeta)
+                        .foregroundStyle(.white)
+                        .padding(5)
+                        .background(.black.opacity(0.45), in: Circle())
+                }
+            }
+            // The remove button is overlaid after this, so its taps aren't taken by the play.
+            .contentShape(Rectangle())
+            .onTapGesture(perform: onPlay)
+            #if os(macOS)
+            .help("Play video")
+            #endif
+            .accessibilityElement()
+            .accessibilityLabel("Play \(att.filename)")
+            .accessibilityAddTraits(.isButton)
+            .overlay(alignment: .topTrailing) {
+                Button(action: onRemove) {
+                    Image(systemName: "xmark.circle.fill")
+                        .font(removeGlyphFont)
+                        .foregroundStyle(.white, .black.opacity(0.55))
+                        #if os(iOS)
+                        // The image chip's enlarged touch target (see `ComposerImageChip`).
+                        .frame(width: 30, height: 30)
+                        .contentShape(Rectangle())
+                        .offset(x: 7, y: -7)
+                        #endif
+                }
+                .buttonStyle(.plain)
+                #if os(macOS)
+                .padding(2)
+                #endif
+                .help("Remove video")
+                .accessibilityLabel("Remove \(att.filename)")
+            }
+    }
+}
+
 #if os(iOS)
 private extension NSAttributedString.Key {
     static let orbitComposerRef = NSAttributedString.Key("io.orbitd.composerRef")
@@ -3192,6 +3430,9 @@ private struct GrowingTextEditor: UIViewRepresentable {
         // scrolls within that cap once it's exceeded rather than clipping.
         view.isScrollEnabled = true
         view.placeholderLabel.font = view.font
+        // Follows the text size as the field does, so a smaller `.dynamicTypeSize` around the composer (the iPad's
+        // wiki chat card) shrinks the placeholder with the typed text.
+        view.placeholderLabel.adjustsFontForContentSizeCategory = true
         view.onPasteText = { [weak coordinator = context.coordinator] pasted in
             coordinator?.parent.onPasteText(pasted)
         }
@@ -3292,7 +3533,7 @@ private struct GrowingTextEditor: UIViewRepresentable {
             isApplyingStyling = true
             defer { isApplyingStyling = false }
 
-            let baseFont = UIFont.preferredFont(forTextStyle: .body)
+            let baseFont = UIFont.preferredFont(forTextStyle: .body, compatibleWith: view.traitCollection)
             let chipColor = view.tintColor ?? .systemBlue
             view.chipLayoutManager?.chipColor = chipColor
 
@@ -3404,7 +3645,7 @@ private struct GrowingTextEditor: UIViewRepresentable {
             isApplyingStyling = true
             view.text = updated
             if let placeholderView {
-                let baseFont = UIFont.preferredFont(forTextStyle: .body)
+                let baseFont = UIFont.preferredFont(forTextStyle: .body, compatibleWith: view.traitCollection)
                 let chipColor = placeholderView.tintColor ?? .systemBlue
                 placeholderView.chipLayoutManager?.chipColor = chipColor
                 applyChipAttributes(to: placeholderView, text: updated, refs: parent.refs, font: baseFont, chipColor: chipColor)
@@ -3413,7 +3654,7 @@ private struct GrowingTextEditor: UIViewRepresentable {
             }
             view.selectedRange = NSRange(location: delRange.location, length: 0)
             view.typingAttributes = [
-                .font: UIFont.preferredFont(forTextStyle: .body),
+                .font: UIFont.preferredFont(forTextStyle: .body, compatibleWith: view.traitCollection),
                 .foregroundColor: UIColor.label,
             ]
             isApplyingStyling = false
@@ -3433,7 +3674,7 @@ private struct GrowingTextEditor: UIViewRepresentable {
             if !composing, let placeholderView = view as? PlaceholderTextView, !parent.refs.isEmpty {
                 isApplyingStyling = true
                 let sel = view.selectedRange
-                let baseFont = UIFont.preferredFont(forTextStyle: .body)
+                let baseFont = UIFont.preferredFont(forTextStyle: .body, compatibleWith: view.traitCollection)
                 let chipColor = placeholderView.tintColor ?? .systemBlue
                 placeholderView.chipLayoutManager?.chipColor = chipColor
                 applyChipAttributes(to: placeholderView, text: current, refs: parent.refs, font: baseFont, chipColor: chipColor)
@@ -4477,15 +4718,9 @@ private struct UsageRing: View {
     }
 }
 
-#if !os(macOS)
-// The send/stop glyph is the composer's primary action, so on iOS it's sized up to read as the CTA
-// against the smaller, secondary `+`. On macOS both states draw the web's 32pt disc directly.
-private let sendGlyphFont: Font = .title
-#endif
-
 // The `+` add-menu glyph. On iOS it's bumped up from the 15pt row-scale `.orbitGlyph` to `.title3`
 // (20pt) so it reads as a clearly tappable control rather than a faint hairline — but kept a clear step
-// below the 28pt send CTA so the primary-action hierarchy holds, and stays a semantic style so it tracks
+// below the 32pt send disc so the primary-action hierarchy holds, and stays a semantic style so it tracks
 // Dynamic Type (a bare fixed-size font would also fail the font-tokens CI audit). macOS keeps the tight
 // `.orbitGlyph` for its pointer-precise bar.
 #if os(iOS)

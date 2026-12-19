@@ -113,6 +113,8 @@ export const ORBIT_LINK_OPEN_LABEL = 'Open';
 export const ORBIT_LINK_RUNNING_LABEL = 'Running';
 export const ORBIT_LINK_QUEUED_LABEL = 'Queued';
 export const ORBIT_LINK_FAILED_LABEL = 'Failed';
+/** A project with no tasks in it, in place of a progress line of zeros. */
+export const ORBIT_LINK_NO_TASKS = 'No tasks yet';
 
 /** The type name on the card's first row. */
 export const ORBIT_LINK_TYPE_NAMES: Record<OrbitLinkKind, string> = {
@@ -356,11 +358,15 @@ export function OrbitLinkCard({
   preview,
   host,
   stateWord,
+  compact = false,
 }: {
   link: OrbitLinkRef;
   /** The server's answer for this link; undefined while it is still being read. */
   preview?: LinkPreview;
   host: string;
+  /** A project in the task card's two lines, as under a "Create project" row
+   *  (docs/mocks/task-create-card, A). Tasks are always two lines. */
+  compact?: boolean;
   /** The conversation page's own word for a row's state (`WorkspaceView.statusLabel`). */
   stateWord: (row: SessionStateSource) => string;
 }) {
@@ -469,12 +475,45 @@ export function OrbitLinkCard({
     // Every lane that is not an outcome — the tasks page's Open, which is the sum of the four it
     // keeps apart and the reason the lanes and the total agree.
     const open = running + ready + (buckets?.blocked ?? 0) + (buckets?.awaitingVerification ?? 0);
+    const stalled = ready > 0 && running === 0;
+    if (compact) {
+      // The task card's two lines: the coordinator's state where a task's is, the counts and the
+      // time under the title, and a project with no tasks yet says so rather than `Done 0 / 0`.
+      const coordinator = project.coordinator;
+      const tone = coordinator ? stateTone(sessionRunStateOf(coordinator)) : 'idle';
+      const word = coordinator ? stateWord(coordinator) : null;
+      const at = coordinator ? lastActivity([coordinator.lastTurnAt, coordinator.updatedAt]) : null;
+      const facts = [
+        project.total > 0
+          ? orbitLinkProgressLine({ done, total: project.total, open, running, failed })
+          : ORBIT_LINK_NO_TASKS,
+        coordinator ? ORBIT_LINK_COORDINATOR : null,
+        at ? relTime(at) : null,
+      ].filter(Boolean);
+      return (
+        <div className="orbit-link-card is-ready is-compact" data-kind={kind} data-state={state}>
+          <div className="olc-row">
+            <span className={`olc-glyph is-${tone}`} aria-hidden="true">
+              <ProjectOutlined />
+            </span>
+            <RowTitle title={cardTitle(project.title, link)} href={href} />
+            {word && (
+              <Tooltip content={word} truncatedOnly>
+                <span className={`olc-word is-${tone}`}>{word}</span>
+              </Tooltip>
+            )}
+          </div>
+          <div className="olc-meta">{facts.join(ORBIT_LINK_SEPARATOR)}</div>
+          {stalled && <div className="olc-meta is-warning">{orbitLinkStalled(ready)}</div>}
+        </div>
+      );
+    }
     title = cardTitle(project.title, link);
     meter = meterSegments(done, ready, failed, project.total);
     lines.push({
       text: orbitLinkProgressLine({ done, total: project.total, open, running, failed }),
     });
-    if (ready > 0 && running === 0) {
+    if (stalled) {
       lines.push({ text: orbitLinkStalled(ready), glyph: <WarningOutlined />, isWarning: true });
     }
     if (project.coordinator) {
@@ -739,6 +778,35 @@ export function OrbitLinkCardNode(props: {
       host={cards.host}
       stateWord={cards.stateWord}
     />
+  );
+}
+
+/**
+ * What an Orbit create wrote, under its "Create task" row (docs/mocks/task-create-card, A): one card,
+ * or one list for several tasks, a project in the same two lines, read through the conversation's cards like a link in a reply.
+ */
+export function OrbitLinkCreated({ links }: { links: OrbitLinkRef[] }) {
+  const cards = useContext(OrbitLinkCardsCtx);
+  useEffect(() => {
+    for (const link of links) cards?.register(link);
+  }, [cards, links]);
+  if (!cards || links.length === 0) return null;
+  if (links.length > 1 && links.every((link) => link.target.kind === 'task')) {
+    return <OrbitLinkGroup links={links} previewFor={cards.previewFor} stateWord={cards.stateWord} />;
+  }
+  return (
+    <>
+      {links.map((link) => (
+        <OrbitLinkCard
+          key={linkKey(link.target)}
+          link={link}
+          preview={cards.previewFor(link)}
+          host={cards.host}
+          stateWord={cards.stateWord}
+          compact
+        />
+      ))}
+    </>
   );
 }
 

@@ -25,11 +25,17 @@ export type OrbitEventFact = {
   label: string;
   value: string;
   mono?: boolean;
+  /** Quieter words after the value (an image's short digest). */
+  detail?: string;
+  /** The value names this sandbox: the line offers to copy its id and to open it in the session's Sandboxes. */
+  sandboxId?: string;
 };
 
 export type OrbitWrittenNotice = {
   title: string;
   summary: string;
+  /** A short tag on the line after the summary (`waited 27 s`), when there is one. */
+  badge?: string;
   tone: OrbitEventTone;
   kind: OrbitEventKind;
   facts: OrbitEventFact[];
@@ -68,6 +74,23 @@ export function shortSandboxImage(raw: string): string {
   return withoutAtDigest;
 }
 
+/** An image reference's digest, short (`sha256:68ecb629…`), from `@sha256:…` or a trailing `(sha256:…)`. */
+export function shortSandboxDigest(raw: string): string | null {
+  const hex = raw.match(/sha256:([0-9a-f]{12,})/i)?.[1];
+  return hex ? `sha256:${hex.slice(0, 8)}…` : null;
+}
+
+/** How long until `iso` from `now`, as a running sandbox's time left reads (`in 7 h 59 min`); null once it has passed. */
+export function timeLeft(iso: string, now: number): string | null {
+  const at = Date.parse(iso);
+  if (!ISO_RE.test(iso) || !Number.isFinite(at) || at <= now) return null;
+  const minutes = Math.floor((at - now) / 60_000);
+  if (minutes < 1) return 'in less than a minute';
+  if (minutes < 60) return `in ${minutes} min`;
+  const rest = minutes % 60;
+  return `in ${Math.floor(minutes / 60)} h${rest ? ` ${rest} min` : ''}`;
+}
+
 function formatMaybeIso(value: string, formatTime?: (iso: string) => string): string {
   const trimmed = value.trim().replace(/[.,;]+$/, '');
   if (formatTime && ISO_RE.test(trimmed)) {
@@ -88,6 +111,7 @@ export function parseSandboxNotice(
   text: string,
   formatTime?: (iso: string) => string,
   lookupSandbox?: (id: string) => SandboxLiveStatus | undefined,
+  now?: number,
 ): OrbitWrittenNotice | null {
   const trimmed = text.trim();
   const head = trimmed.match(/^Sandbox\s+([A-Za-z0-9-]+)\s+([\s\S]+)$/);
@@ -102,7 +126,9 @@ export function parseSandboxNotice(
   if (running) {
     const rawImage = running[1]!.trim();
     const image = shortSandboxImage(rawImage);
+    const digest = shortSandboxDigest(rawImage);
     const until = formatMaybeIso(running[2]!, formatTime);
+    const left = now === undefined ? null : timeLeft(running[2]!.trim(), now);
     const tail = running[3] ?? '';
     const checkoutIn = tail.match(/Its checkout is in ([^.\n]+)\./)?.[1]?.trim();
     const seedFailure = tail.match(/Its checkout was not copied in:\s*([^.\n]+?)(?:\s+It waited |\s*$)/)?.[1]?.trim();
@@ -124,6 +150,10 @@ export function parseSandboxNotice(
       } else if (live.state === 'STOPPING') {
         title = 'Sandbox stopping';
         statusFact = 'Stopping';
+      } else if (live.state === 'CANCELLED') {
+        title = 'Sandbox cancelled';
+        summaryParts.push(stopWord ?? 'cancelled');
+        statusFact = stopWord ? `Cancelled: ${stopWord}` : 'Cancelled';
       } else if (live.state === 'FAILED') {
         title = 'Sandbox failed';
         tone = 'error';
@@ -153,8 +183,8 @@ export function parseSandboxNotice(
       ];
       if (checkoutIn) facts.push({ label: 'Checkout', value: checkoutIn, mono: true });
       if (seedFailure) facts.push({ label: 'Checkout', value: `Not copied: ${seedFailure}` });
-      if (waited) facts.push({ label: 'Waited', value: `${waited} for room` });
-      facts.push({ label: 'Sandbox', value: id, mono: true });
+      if (waited) facts.push({ label: 'Waited', value: `${waited} for room on Orbit Cloud` });
+      facts.push({ label: 'Sandbox', value: id, mono: true, sandboxId: id });
 
       return {
         title,
@@ -169,16 +199,18 @@ export function parseSandboxNotice(
     if (until) summaryParts.push(`until ${until}`);
     if (seedFailure) summaryParts.push('checkout not copied');
 
-    const facts: OrbitEventFact[] = [{ label: 'Image', value: image, mono: true }];
-    if (until) facts.push({ label: 'Runs until', value: until });
+    const facts: OrbitEventFact[] = [];
+    if (until) facts.push({ label: 'Runs until', value: left ? `${until}, ${left}` : until });
     if (checkoutIn) facts.push({ label: 'Checkout', value: checkoutIn, mono: true });
     if (seedFailure) facts.push({ label: 'Checkout', value: `Not copied: ${seedFailure}` });
-    if (waited) facts.push({ label: 'Waited', value: `${waited} for room` });
-    facts.push({ label: 'Sandbox', value: id, mono: true });
+    if (waited) facts.push({ label: 'Waited', value: `${waited} for room on Orbit Cloud` });
+    facts.push({ label: 'Image', value: image, mono: true, ...(digest ? { detail: digest } : {}) });
+    facts.push({ label: 'Sandbox', value: id, mono: true, sandboxId: id });
 
     return {
       title: 'Sandbox running',
       summary: summaryParts.join(' · '),
+      ...(waited ? { badge: `waited ${waited}` } : {}),
       tone: seedFailure ? 'warn' : 'ok',
       kind: 'sandbox',
       facts,
@@ -218,6 +250,10 @@ export function parseSandboxNotice(
         title = 'Sandbox stopping';
         summary = 'Left queue · stopping';
         statusFact = 'Stopping';
+      } else if (live.state === 'CANCELLED') {
+        title = 'Sandbox cancelled';
+        summary = stopWord ? `Left queue · ${stopWord}` : 'Left queue · cancelled';
+        statusFact = stopWord ? `Cancelled: ${stopWord}` : 'Cancelled';
       } else if (live.state === 'FAILED') {
         title = 'Sandbox failed';
         summary = failureReason ? firstSentence(failureReason) : 'Left queue · failed';
@@ -244,7 +280,7 @@ export function parseSandboxNotice(
         kind: 'sandbox',
         facts: [
           { label: 'Status', value: statusFact },
-          { label: 'Sandbox', value: id, mono: true },
+          { label: 'Sandbox', value: id, mono: true, sandboxId: id },
         ],
       };
     }
@@ -258,7 +294,7 @@ export function parseSandboxNotice(
     if (pos) facts.push({ label: 'Queue position', value: `#${pos}` });
     facts.push({ label: 'Status', value: 'Waiting for room on Orbit Cloud' });
     if (deadline) facts.push({ label: 'Timeout', value: deadline });
-    facts.push({ label: 'Sandbox', value: id, mono: true });
+    facts.push({ label: 'Sandbox', value: id, mono: true, sandboxId: id });
 
     return {
       title: 'Sandbox queued',
@@ -282,7 +318,7 @@ export function parseSandboxNotice(
       facts: [
         { label: 'Stops at', value: `${stopsAt} (in ${duration})` },
         { label: 'Files', value: 'Kept' },
-        { label: 'Sandbox', value: id, mono: true },
+        { label: 'Sandbox', value: id, mono: true, sandboxId: id },
       ],
     };
   }
@@ -302,7 +338,7 @@ export function parseSandboxNotice(
         { label: 'Idle since', value: since },
         { label: 'Stops at', value: `${stopsAt} (in ${duration})` },
         { label: 'Files', value: 'Kept' },
-        { label: 'Sandbox', value: id, mono: true },
+        { label: 'Sandbox', value: id, mono: true, sandboxId: id },
       ],
     };
   }
@@ -319,7 +355,7 @@ export function parseSandboxNotice(
       facts: [
         { label: 'Memory limit', value: mem },
         { label: 'Files', value: 'Kept — wake with more CPU' },
-        { label: 'Sandbox', value: id, mono: true },
+        { label: 'Sandbox', value: id, mono: true, sandboxId: id },
       ],
     };
   }
@@ -335,7 +371,7 @@ export function parseSandboxNotice(
       kind: 'sandbox',
       facts: [
         { label: 'Reason', value: reason },
-        { label: 'Sandbox', value: id, mono: true },
+        { label: 'Sandbox', value: id, mono: true, sandboxId: id },
       ],
     };
   }
@@ -351,7 +387,7 @@ export function parseSandboxNotice(
       kind: 'sandbox',
       facts: [
         { label: 'Reason', value: reason },
-        { label: 'Sandbox', value: id, mono: true },
+        { label: 'Sandbox', value: id, mono: true, sandboxId: id },
       ],
     };
   }
@@ -435,8 +471,9 @@ export function parseOrbitWrittenNotice(
   text: string,
   formatTime?: (iso: string) => string,
   lookupSandbox?: (id: string) => SandboxLiveStatus | undefined,
+  now?: number,
 ): OrbitWrittenNotice | null {
-  return parseSandboxNotice(text, formatTime, lookupSandbox) ?? parseReplyFileWakeNotice(text);
+  return parseSandboxNotice(text, formatTime, lookupSandbox, now) ?? parseReplyFileWakeNotice(text);
 }
 
 /** Whether a generic (unparsed) Orbit-written line carries an attention-worthy heading. */

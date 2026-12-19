@@ -39,14 +39,14 @@ final class DriveLogicTests: XCTestCase {
 
     /// Documents sits right under the Wiki in the Mac's source list, with no count, and only when shown.
     func testDriveRowSitsUnderTheWikiWithNoCount() {
-        let rows = AgentListLogic.sidebarSections(AppSection.workSections, wiki: true, projectsWaiting: 2,
+        let rows = AgentListLogic.sidebarSections(AppSection.workSections, wiki: true,
                                                   wikiWaiting: 3, drive: true)
         XCTAssertEqual(rows.map(\.section), [.projects, .tasks, .wiki, .drive])
         XCTAssertEqual(rows.last?.waiting, 0)
-        let noWiki = AgentListLogic.sidebarSections(AppSection.workSections, wiki: false, projectsWaiting: 0,
+        let noWiki = AgentListLogic.sidebarSections(AppSection.workSections, wiki: false,
                                                     wikiWaiting: 0, drive: true)
         XCTAssertEqual(noWiki.map(\.section), [.projects, .tasks, .drive])
-        let off = AgentListLogic.sidebarSections(AppSection.workSections, wiki: true, projectsWaiting: 0,
+        let off = AgentListLogic.sidebarSections(AppSection.workSections, wiki: true,
                                                  wikiWaiting: 0, drive: false)
         XCTAssertFalse(off.map(\.section).contains(.drive))
         XCTAssertEqual(AppSection.drive.title, "Drive")
@@ -122,7 +122,6 @@ final class DriveLogicTests: XCTestCase {
     func testFolderNamesAndPaths() {
         XCTAssertEqual(DriveLogic.folderLabel("/"), "Drive")
         XCTAssertEqual(DriveLogic.folderLabel("/Projects/Orbit UI migration"), "Orbit UI migration")
-        XCTAssertEqual(DriveLogic.displayPath("/a/b.png"), "/Drive/a/b.png")
         XCTAssertEqual(DriveLogic.searchFolder("/"), "Drive")
         XCTAssertEqual(DriveLogic.searchFolder("/a/b"), "Drive/a/b")
         let root = DriveEntry(id: "r", parentId: nil, kind: "FOLDER", name: "")
@@ -220,7 +219,6 @@ final class DriveLogicTests: XCTestCase {
         XCTAssertNil(DriveLogic.previewBytes(.markdown, size: 5_000))
         XCTAssertNil(DriveLogic.previewBytes(.picture, size: 5_000_000))
         let png = DriveEntry(id: "1", parentId: "r", kind: "FILE", name: "a.png", sizeBytes: 1_200_000)
-        XCTAssertEqual(DriveLogic.kindLine(png), "PNG · 1.2 MB")
         XCTAssertEqual(DriveLogic.systemImage(png), "photo")
         XCTAssertTrue(DriveLogic.thumbnailed(png))
         XCTAssertFalse(DriveLogic.thumbnailed(png, size: 7 * 1024 * 1024))
@@ -229,8 +227,6 @@ final class DriveLogicTests: XCTestCase {
         XCTAssertFalse(DriveLogic.thumbnailed(DriveEntry(id: "4", parentId: "r", kind: "FILE", name: "c.pdf", sizeBytes: 10)))
         XCTAssertFalse(DriveLogic.thumbnailed(DriveEntry(id: "5", parentId: "r", kind: "FOLDER", name: "d.png")))
         XCTAssertEqual(DriveLogic.systemImage(DriveEntry(id: "2", parentId: "r", kind: "FOLDER", name: "x")), "folder.fill")
-        XCTAssertEqual(DriveLogic.earlierVersions(0), "None")
-        XCTAssertEqual(DriveLogic.earlierVersions(2), "2 versions in Trash")
     }
 
     // MARK: decoding the server's answers
@@ -581,15 +577,18 @@ final class DriveLogicTests: XCTestCase {
         XCTAssertFalse(cloud.agentGlyph)
     }
 
-    /// The counter counts every file the viewer can show, as the web's: not only the videos.
-    func testViewerStepsThroughTheFoldersViewableFiles() {
+    /// The counter counts every file of the folder, as the web's, with a preview or not.
+    func testViewerStepsThroughTheFoldersFiles() {
         func entry(_ id: String, _ name: String, kind: String = "FILE", size: Int = 0) -> DriveEntry {
             DriveEntry(id: id, parentId: "r", kind: kind, name: name, sizeBytes: size, mtime: "2026-12-04T10:00:00.000Z")
         }
         let rows = [entry("f", "Extras", kind: "FOLDER"), entry("1", "a.mkv"), entry("2", "notes.txt"),
                     entry("3", "b.MP4"), entry("4", "c.png", size: 90 * 1024 * 1024), entry("5", "d.pdf"),
                     entry("6", "README.md"), entry("7", "e.zip"), entry("8", "f.mp3")]
-        XCTAssertEqual(DriveLogic.viewerFiles(rows).map(\.id), ["1", "2", "3", "4", "5", "6"])
+        XCTAssertEqual(DriveLogic.viewerFiles(rows).map(\.id), ["1", "2", "3", "4", "5", "6", "7", "8"])
+        XCTAssertEqual(rows.filter { $0.isFile && !DriveLogic.hasPreview($0.name) }.map(\.id), ["7", "8"],
+                       "a picture too large to draw is still a picture")
+        XCTAssertEqual(DriveLogic.noPreviewLine(entry("7", "e.zip", size: 240_000)), "240 KB · No preview for this kind of file")
         XCTAssertTrue(DriveLogic.isVideo("x.webm"))
         XCTAssertFalse(DriveLogic.isVideo("x.mp3"))
         XCTAssertEqual(DriveLogic.viewerCounter(index: 2, total: 6), "3 / 6")
@@ -603,10 +602,9 @@ final class DriveLogicTests: XCTestCase {
     }
 
     func testWriterColumnGivesWayAsOnTheWeb() {
-        XCTAssertTrue(DriveLogic.showsWriterColumn(listWidth: 780, detailsShown: false, searching: false))
-        XCTAssertFalse(DriveLogic.showsWriterColumn(listWidth: 779, detailsShown: false, searching: false))
-        XCTAssertFalse(DriveLogic.showsWriterColumn(listWidth: 1200, detailsShown: true, searching: false))
-        XCTAssertFalse(DriveLogic.showsWriterColumn(listWidth: 1200, detailsShown: false, searching: true))
+        XCTAssertTrue(DriveLogic.showsWriterColumn(listWidth: 780, searching: false))
+        XCTAssertFalse(DriveLogic.showsWriterColumn(listWidth: 779, searching: false))
+        XCTAssertFalse(DriveLogic.showsWriterColumn(listWidth: 1200, searching: true))
     }
 
     func testModifiedReadsWhenItWasLastWritten() {

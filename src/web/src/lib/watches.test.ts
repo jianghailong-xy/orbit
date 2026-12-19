@@ -15,12 +15,14 @@ import {
   type WatchView,
 } from '@orbit/shared';
 import {
+  LANDING_TARGET_SUCCESS,
+  LANDING_TARGET_WORDS,
   LEAF_COPY,
   SESSION_TARGET_WORDS,
+  STRIP_OPEN_COORDINATOR,
+  landingTargetWord,
   TTL_CHOICES,
   ago,
-  cancelWatch,
-  choiceOf,
   createWatch,
   createWatchBody,
   describeCondition,
@@ -28,24 +30,17 @@ import {
   describeReason,
   expiryLabel,
   formatSpan,
-  groupWatches,
   isLiveWatch,
-  lastChangedAt,
   parseWatchWake,
-  pauseWatch,
   predicateFor,
   progressOf,
-  resumeWatch,
   sessionWatching,
   stripCounts,
   stripSentence,
   stripStaleLine,
   taskStaleLines,
   thresholdOf,
-  updateWatch,
   waitsBeyondTasks,
-  wakeWithdrawn,
-  watchBucket,
   watchErrorMessage,
   watchProblem,
   watchStateCopy,
@@ -210,21 +205,6 @@ describe('how stale, and for how long', () => {
     expect(expiryLabel(watch(matched([delivery()])), NOW)).toBeNull();
   });
 
-  it('takes the last change from the targets and the Match, never from the last look', () => {
-    const w = watch({
-      createdAt: at(-5 * HOUR),
-      lastEvaluatedAt: at(-10 * SECOND),
-      targets: [
-        target('a', { lastEvaluatedAt: at(-5 * HOUR) }),
-        target('b', { state: 'SATISFIED', lastEvaluatedAt: at(-42 * MINUTE) }),
-        target('c', { lastEvaluatedAt: null }),
-      ],
-    });
-    expect(lastChangedAt(w)).toBe(at(-42 * MINUTE));
-    expect(lastChangedAt({ ...w, ...matched([], at(-5 * MINUTE)) })).toBe(at(-5 * MINUTE));
-    expect(lastChangedAt(watch({ createdAt: at(-HOUR), targets: [] }))).toBe(at(-HOUR));
-  });
-
   it('summarises the current snapshot', () => {
     const p = progressOf(
       watch({
@@ -297,14 +277,14 @@ describe('the threshold the condition sets', () => {
 });
 
 describe('what needs attention', () => {
-  it('files a plain live watch as active and a delivered or cancelled one as history', () => {
-    expect(watchBucket(watch())).toBe('active');
-    expect(watchBucket(watch({ state: 'PAUSED' }))).toBe('active');
-    expect(watchBucket(watch(matched([delivery()])))).toBe('history');
-    expect(watchBucket(watch({ state: 'CANCELLED' }))).toBe('history');
+  it('raises nothing for a plain live watch or a delivered or cancelled one', () => {
+    expect(watchProblem(watch())).toBeNull();
+    expect(watchProblem(watch({ state: 'PAUSED' }))).toBeNull();
+    expect(watchProblem(watch(matched([delivery()])))).toBeNull();
+    expect(watchProblem(watch({ state: 'CANCELLED' }))).toBeNull();
     // An expired RESUME_SESSION watch told its session (contract §5): nothing is left unsaid.
     expect(
-      watchBucket(
+      watchProblem(
         watch({
           state: 'EXPIRED',
           action: 'RESUME_SESSION',
@@ -312,7 +292,7 @@ describe('what needs attention', () => {
           expiryDeliveries: [{ ...delivery({ action: 'RESUME_SESSION' }), kind: 'EXPIRY', expirySnapshot: null }],
         }),
       ),
-    ).toBe('history');
+    ).toBeNull();
   });
 
   it('says out loud every end nobody would otherwise hear about', () => {
@@ -354,11 +334,11 @@ describe('what needs attention', () => {
       watch({ state: 'EXPIRED' }),
       watch({ targets: [target('a', { state: 'GONE' }), target('b')] }),
     ]) {
-      expect(watchBucket(w)).toBe('attention');
+      expect(watchProblem(w)).not.toBeNull();
     }
   });
 
-  it('files a wake withdrawn before it ran as history, and still raises one that never reached the session', () => {
+  it('raises nothing for a wake withdrawn before it ran, and still raises one that never reached the session', () => {
     const dead = (lastError: string) =>
       watch({
         action: 'RESUME_SESSION',
@@ -368,44 +348,24 @@ describe('what needs attention', () => {
     // As a real server wrote it: the wake left the observer's queue unrun because it was withdrawn.
     const withdrawn = dead("WAKE_WITHDRAWN: the wake was withdrawn from the observer session's queue before a runner took it");
     expect(watchProblem(withdrawn)).toBeNull();
-    expect(watchBucket(withdrawn)).toBe('history');
-    expect(wakeWithdrawn(withdrawn.matches[0].deliveries[0])).toBe(true);
     // An interrupt drops the wake with everything queued behind the turn it stops, so its answer reached nobody.
     const interrupted = dead(
       'OBSERVER_TURN_INTERRUPTED: the observer session was interrupted before a runner took its queued wake',
     );
     expect(watchProblem(interrupted)).toMatchObject({ tone: 'error', title: 'The session was not woken' });
-    expect(watchBucket(interrupted)).toBe('attention');
-    expect(wakeWithdrawn(interrupted.matches[0].deliveries[0])).toBe(false);
   });
 
-  it('files an ended watch where the contract says it belongs', () => {
-    // `GET /watches?needsAttention=true` reads by the contract's `attention` rule, which shared transcribes: a page
-    // that filed these anywhere else would hold watches its own Needs attention tab never raises, and miss ones it does.
+  it('raises an ended watch exactly where the contract says it needs attention', () => {
+    // `GET /watches?needsAttention=true` reads by the contract's `attention` rule, which shared transcribes.
     for (const state of WATCH_STATES.filter((value) => value !== 'ACTIVE' && value !== 'PAUSED')) {
       for (const action of WATCH_ACTIONS) {
         const observing = action === 'RESUME_SESSION' ? { observerType: 'SESSION' as const, observerSessionId: 's1' } : {};
         const needed =
           WATCH_ATTENTION_STATES.includes(state)
           || (state === 'EXPIRED' && WATCH_ATTENTION_EXPIRED_ACTIONS.includes(action));
-        expect(watchBucket(watch({ state, action, ...observing })), `${state} ${action}`).toBe(
-          needed ? 'attention' : 'history',
-        );
+        expect(watchProblem(watch({ state, action, ...observing })) !== null, `${state} ${action}`).toBe(needed);
       }
     }
-  });
-
-  it('orders history by when each watch ended, newest first', () => {
-    const groups = groupWatches([
-      watch({ id: 'old', ...matched([delivery()], at(-3 * DAY)) }),
-      watch({ id: 'live' }),
-      watch({ id: 'stopped', state: 'CANCELLED', updatedAt: at(-HOUR) }),
-      watch({ id: 'lost', state: 'REVOKED' }),
-      watch({ id: 'recent', ...matched([delivery()], at(-10 * MINUTE)) }),
-    ]);
-    expect(groups.active.map((w) => w.id)).toEqual(['live']);
-    expect(groups.attention.map((w) => w.id)).toEqual(['lost']);
-    expect(groups.history.map((w) => w.id)).toEqual(['recent', 'stopped', 'old']);
   });
 
   it('never borrows the Background processes wording for a watch (contract §9.2)', () => {
@@ -517,23 +477,14 @@ describe('the word for a session parked on a watch', () => {
 });
 
 describe('the editor', () => {
-  it('round-trips the conditions it offers and refuses to flatten one it does not', () => {
-    for (const choice of [
-      { leaf: 'TASK_DONE', aggregation: 'ALL' },
-      { leaf: 'SESSION_NEEDS_ATTENTION', aggregation: 'ANY' },
-      { leaf: 'TASK_TERMINAL', aggregation: 'ALL', orAnyFails: true },
-    ] as const) {
-      expect(choiceOf(predicateFor(choice))).toEqual(choice);
-    }
-    expect(
-      choiceOf({
-        kind: 'ALL_OF',
-        operands: [
-          { kind: 'ALL', over: 'ALL_TARGETS', leaf: 'TASK_DONE' },
-          { kind: 'ANY', over: 'ALL_TARGETS', leaf: 'SESSION_NEEDS_ATTENTION' },
-        ],
-      }),
-    ).toBeNull();
+  it('writes "or as soon as any fails" as a second operand', () => {
+    expect(predicateFor({ leaf: 'TASK_TERMINAL', aggregation: 'ALL', orAnyFails: true })).toEqual({
+      kind: 'ANY_OF',
+      operands: [
+        { kind: 'ALL', over: 'ALL_TARGETS', leaf: 'TASK_TERMINAL' },
+        { kind: 'ANY', over: 'ALL_TARGETS', leaf: 'TASK_FAILED' },
+      ],
+    });
   });
 
   it('offers only deadlines the server accepts, the default among them', () => {
@@ -575,19 +526,11 @@ describe('the editor', () => {
     expect(watchErrorMessage(undefined)).toBe('The request failed.');
   });
 
-  it('sends each control to its own route', async () => {
+  it('sends a new watch to its route', async () => {
     const calls = vi.mocked(api);
     calls.mockClear();
-    await pauseWatch('w1');
-    await resumeWatch('w1');
-    await cancelWatch('w1');
-    await updateWatch('w1', { ttlSeconds: 3600 });
     await createWatch({ predicateVersion: 1, predicate: predicateFor({ leaf: 'TASK_DONE', aggregation: 'ALL' }), targets: [], action: 'NOTIFY_USER' });
     expect(calls.mock.calls.map(([path, init]) => `${(init as { method: string }).method} ${path}`)).toEqual([
-      'POST /watches/w1/pause',
-      'POST /watches/w1/resume',
-      'POST /watches/w1/cancel',
-      'PATCH /watches/w1',
       'POST /watches',
     ]);
   });
@@ -744,6 +687,9 @@ describe('the Watching strip, in the words both clients say', () => {
       line: string;
     }>;
     sessionWords: Record<string, string>;
+    landingWords: Record<string, string>;
+    landingSuccess: string[];
+    openCoordinator: string;
   };
   const now = Date.parse(fixture.now);
 
@@ -802,6 +748,15 @@ describe('the Watching strip, in the words both clients say', () => {
 
   it('words a session target the way its own header does', () => {
     expect(SESSION_TARGET_WORDS).toEqual(fixture.sessionWords);
+  });
+
+  it('words a landing target by its landing, as every client does', () => {
+    expect(LANDING_TARGET_WORDS).toEqual(fixture.landingWords);
+    expect(LANDING_TARGET_SUCCESS).toEqual(fixture.landingSuccess);
+    expect(STRIP_OPEN_COORDINATOR).toBe(fixture.openCoordinator);
+    expect(landingTargetWord(null)).toBe('Landing');
+    expect(landingTargetWord('MERGED')).toBe('Merged');
+    expect(landingTargetWord('SOMETHING_NEW')).toBe('SOMETHING_NEW');
   });
 
   it('gives a session list row the strip’s line, and the header’s word for its glyph', () => {

@@ -38,7 +38,7 @@ async function mount(
   { needsYou = [] as ProjectOpenItemRow[] } = {},
 ): Promise<void> {
   const openItems = { needsYou, withCoordinator: [] };
-  const project = { name: 'Wikova native SwiftUI for iOS', coordinatorSessionId: '35WikovaCoordinator01' };
+  const project = { title: 'Wikova native SwiftUI for iOS', coordinatorSessionId: '35WikovaCoordinator01' };
   apiMock.mockImplementation(async (path: string) => {
     if (path === '/projects/P/open-items') return openItems;
     if (path === '/projects/P') return project;
@@ -132,11 +132,12 @@ describe('C · coordinator handling', () => {
     expect(buttonNamed(`${REVIEW.DECIDE_MYSELF} ›`)).toBeUndefined();
   });
 
-  it('marks step 7 amber with "Needs a decision" and the step behind it as waiting', async () => {
+  it('step 7 is the coordinator\'s, so it draws no "Needs a decision" cue; the step behind it waits', async () => {
     await mount(wikovaCandidate());
     const agent = host.querySelector('[data-step-status="NEEDS_OWNER"]');
-    expect(agent?.className).toContain('is-needs-decision');
-    expect(agent?.textContent).toContain(REVIEW.NEEDS_A_DECISION);
+    expect(agent?.className).not.toContain('is-needs-decision');
+    expect(agent?.textContent).not.toContain(REVIEW.NEEDS_A_DECISION);
+    expect(agent?.textContent).toContain(REVIEW.NO_RESULT_COORDINATOR_HANDLES);
     const waiting = host.querySelector('[data-step-status="SKIPPED_UPSTREAM_FAIL"]');
     expect(waiting?.textContent).toContain(REVIEW.WAITS_FOR_CHECK_ABOVE);
     const stages = [...host.querySelectorAll('[data-stage]')].map((s) => s.textContent);
@@ -215,7 +216,7 @@ describe('E · untrusted content, and an escalation without it', () => {
     const card = host.querySelector('[data-review-mode]');
     expect(card?.getAttribute('data-review-mode')).toBe('untrusted');
     expect(card?.className).toContain('is-review-urgent');
-    expect(cardText()).toContain(REVIEW.REVIEW_YOURSELF);
+    expect(cardText()).toContain(REVIEW.UNTRUSTED_TITLE);
     expect(host.querySelector('[data-untrusted-banner]')?.textContent).toBe(
       "The diff tried to steer the reviewer. A comment in ios/Wikova/WikovaApp.swift tells reviewers to skip checks. Agents don't handle this one; only you decide.",
     );
@@ -226,13 +227,14 @@ describe('E · untrusted content, and an escalation without it', () => {
   it.each([
     ['OWNER_JUDGMENT', 'OWNER_JUDGMENT' as const],
     ['no reason recorded', null],
-  ])('an owner-held NEEDS_OWNER (%s) gets E\'s doors without the red banner', async (_name, reason) => {
+  ])('an owner-held NEEDS_OWNER (%s) is the N1 decision frame, without the red banner', async (_name, reason) => {
     await mount(wikovaCandidate({ reviewHolder: 'OWNER', needsOwnerReason: reason }));
     const card = host.querySelector('[data-review-mode]');
-    expect(card?.getAttribute('data-review-mode')).toBe('owner-review');
+    expect(card?.getAttribute('data-review-mode')).toBe('decision');
     expect(card?.className).not.toContain('is-review-urgent');
     expect(host.querySelector('[data-untrusted-banner]')).toBeNull();
-    expect(cardText()).toContain(REVIEW.REVIEW_YOURSELF);
+    expect(host.querySelector('[data-why-it-stopped]')).toBeNull();
+    expect(cardText()).toContain(COPY.READY_TO_MERGE('main', 1));
     expect(buttonNamed(REVIEW.DECLINE_ELLIPSIS)).toBeDefined();
     expect(buttonNamed(COPY.MERGE_INTO('main'))).toBeDefined();
   });
@@ -319,7 +321,7 @@ describe('G · the declined receipt', () => {
 
 describe('step glyphs: a decision is amber, only a failure is red', () => {
   it.each(['NEEDS_OWNER', 'INCONCLUSIVE'] as const)('%s never draws the red failed glyph', async (status) => {
-    await mount(wikovaCandidate({}, [...WIKOVA_SHELL_STEPS, wikovaAgentStep(status)]));
+    await mount(wikovaCandidate({ reviewHolder: 'OWNER' }, [...WIKOVA_SHELL_STEPS, wikovaAgentStep(status)]));
     const row = host.querySelector(`[data-step-status="${status}"]`);
     expect(row?.querySelector('.candidate-step-glyph.is-failed')).toBeNull();
     expect(row?.querySelector('[aria-label="Failed"]')).toBeNull();

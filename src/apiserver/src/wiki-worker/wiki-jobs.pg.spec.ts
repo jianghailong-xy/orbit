@@ -8,8 +8,11 @@
  *      already obtained instead of calling the model again;
  *   3. the smoke job runs end to end: a job claimed, one request enqueued, the call made, the answer written into the
  *      job's report — and the wake-up that ends the job's wait comes over pg_notify, with the poll as the fallback;
- *   4. a request that waited past its step's limit fails, and the job that made it fails as infra: back to queued with
- *      the lost attempt counted, not the space's failure to carry;
+ *   4. a request a model that is away kept waiting past its step's limit fails, and the job that made it fails as infra:
+ *      back to queued with the lost attempt counted, not the space's failure to carry; so does the job of a call that
+ *      ran out of its budget, whose next attempt asks again and whose third such attempt is its last; a call whose answer
+ *      fell into a repetition loop is the work's, and the runner can tell; a job whose request only waits
+ *      behind another job's call is left waiting, and succeeds (both 2026-12-18);
  *   5. a job of a kind this build runs no pipeline for stays queued;
  *   6. the retry limit (`jobs.retry.limit`, 2026-10-09): an error the build did not expect ends the job at its third
  *      attempt and its plan job with it; an infra failure ends it at its tenth, and its maintenance run with it; and a
@@ -37,6 +40,7 @@ import type { AddressInfo, Socket } from 'node:net';
 import { setTimeout as delay } from 'node:timers/promises';
 import { after, afterEach, test } from 'node:test';
 
+import { WIKI_JOB } from '@orbit/shared';
 import type { PrismaClient } from '@prisma/client';
 import { Client } from 'pg';
 
@@ -44,7 +48,7 @@ import { prismaClientFor } from '../prisma/prisma-client';
 import { PrismaService } from '../prisma/prisma.service';
 import { assertCoordinatorPgUrlIsIsolated, verifyCoordinatorPgIdentity } from '../projects/coordinator-pg-test-safety';
 import { WikiJobReads } from '../wiki/wiki-job-reads';
-import { WikiJobExecutor, WikiJobInfraError, type WikiJobRunner } from './wiki-job-executor';
+import { WikiJobContentError, WikiJobExecutor, WikiJobInfraError, WikiModelAnswerLooped, type WikiJobRunner } from './wiki-job-executor';
 import {
   claimWikiJobs,
   enqueueWikiJob,
@@ -230,11 +234,11 @@ afterEach(async () => {
 });
 
 /** The executor under test, with its own queue: fast timings, so a pass is milliseconds of work. */
-function worker(h: Harness, options: { channel?: WikiModelRequestChannel; pollMs?: number; concurrency?: number; runners?: Record<string, WikiJobRunner> } = {}): {
+function worker(h: Harness, options: { channel?: WikiModelRequestChannel; pollMs?: number; concurrency?: number; callBudgetMs?: number; runners?: Record<string, WikiJobRunner> } = {}): {
   queue: WikiModelRequestQueue;
   executor: WikiJobExecutor;
 } {
-  const options_ = { leaseMs: 400, renewMs: 100, partialMs: 40, pollMs: options.pollMs ?? 30 };
+  const options_ = { leaseMs: 400, renewMs: 100, partialMs: 40, pollMs: options.pollMs ?? 30, callBudgetMs: options.callBudgetMs };
   const queue = new WikiModelRequestQueue(
     h.prisma as unknown as PrismaService, config(h, options.concurrency ?? 2),
     new WikiModelStatusProbe(h.prisma as unknown as PrismaService, config(h, options.concurrency ?? 2)),
@@ -427,7 +431,7 @@ test('the smoke job runs end to end, and the wake-up that ends its wait comes ov
   channel.onModuleDestroy();
 });
 
-test('a request that waited past its step\'s limit fails, and the job that made it fails as infra', { skip, timeout: 60_000 }, async () => {
+test('a request a model that is away kept waiting past its step\'s limit fails, and the job that made it fails as infra', { skip, timeout: 60_000 }, async () => {
   const h = await boot();
   await reset(h);
   await modelUp(h);
@@ -438,6 +442,7 @@ test('a request that waited past its step\'s limit fails, and the job that made 
   // The request has been waiting past the smoke step's limit (its step is not one of the design's shorter ones).
   assert.match(WAIT_LIMIT, /waited past/u);
   await h.sql.query(`UPDATE "wiki_model_request" SET "enqueued_at" = now() - interval '901 seconds' WHERE "job_id" = $1`, [id]);
+  await h.sql.query(`UPDATE "wiki_model_status" SET "state" = 'down', "last_error" = 'HTTP 503', "since" = now() - interval '901 seconds'`);
   await queue.runOnce();
   await queue.whenIdle();
   await executor.whenIdle();
@@ -450,6 +455,130 @@ test('a request that waited past its step\'s limit fails, and the job that made 
   assert.equal(h.model.hits.length, 0, 'the model was never called');
   await queue.onModuleDestroy();
   await executor.onModuleDestroy();
+});
+
+test('a job whose call runs out of its budget is tried again as infra, never content, and its next attempt asks again', { skip, timeout: 60_000 }, async () => {
+  const h = await boot();
+  await reset(h);
+  await modelUp(h);
+  // The model is too busy to finish: every answer starts, and none ends inside the call's budget.
+  h.model.behaviour.answer = () => ({ kind: 'stream', chunks: ['half'], holdAfter: 1 });
+  const { queue, executor } = worker(h, { callBudgetMs: 1_000 });
+  const id = await job(h);
+  await executor.runOnce();
+  await waitFor('the job\'s attempt to end', async () => {
+    await h.sql.query(`UPDATE "wiki_model_request" SET "not_before" = now() WHERE "job_id" = $1 AND "state" = 'queued'`, [id]);
+    await queue.runOnce();
+    await queue.whenIdle();
+    return (await jobRow(h, id)).state !== 'running';
+  }, 30);
+  await executor.whenIdle();
+  const row = await jobRow(h, id);
+  assert.deepEqual([row.state, row.failure_kind, row.attempts, row.error], ['queued', 'infra', 1, 'the call ran out of its 1 s']);
+  // The model has room again: the retried job asks the same question anew, and finishes.
+  h.model.behaviour.answer = () => ({ kind: 'stream', chunks: ['pong'] });
+  await h.sql.query(`UPDATE "wiki_job" SET "next_attempt_at" = now() WHERE "id" = $1`, [id]);
+  await pass(executor, queue, 4);
+  await executor.whenIdle();
+  assert.equal((await jobRow(h, id)).state, 'succeeded');
+  const asked = await h.prisma.wikiModelRequest.findMany({ where: { jobId: id }, orderBy: { attempt: 'asc' }, select: { attempt: true, state: true } });
+  assert.deepEqual(asked, [{ attempt: 1, state: 'failed' }, { attempt: 2, state: 'succeeded' }]);
+});
+
+test('a job whose calls keep running out of their budget ends at its third such attempt, infra, its budget spent once in each', { skip, timeout: 60_000 }, async () => {
+  const h = await boot();
+  await reset(h);
+  await modelUp(h);
+  h.model.behaviour.answer = () => ({ kind: 'stream', chunks: ['half'], holdAfter: 1 });
+  const { queue, executor } = worker(h, {
+    callBudgetMs: 1_000,
+    runners: {
+      // As the articles step does, it goes on with its other units after one has failed, and then ends with the failure.
+      smoke: async (context) => {
+        let failed: unknown;
+        for (const unit of ['one', 'two', 'three']) {
+          await context.ask('smoke', unit, { system: 's', prompt: unit, maxTokens: 16 }).catch((error: unknown) => {
+            failed ??= error;
+          });
+        }
+        if (failed) throw failed;
+      },
+    },
+  });
+  const id = await job(h);
+  for (let i = 1; i <= WIKI_JOB.timedOutMaxAttempts; i += 1) {
+    await h.sql.query(`UPDATE "wiki_job" SET "next_attempt_at" = now() WHERE "id" = $1`, [id]);
+    await executor.runOnce();
+    await waitFor(`attempt ${i} to end`, async () => {
+      await h.sql.query(`UPDATE "wiki_model_request" SET "not_before" = now() WHERE "job_id" = $1 AND "state" = 'queued'`, [id]);
+      await queue.runOnce();
+      await queue.whenIdle();
+      return (await jobRow(h, id)).state !== 'running';
+    }, 30);
+    await executor.whenIdle();
+    const row = await jobRow(h, id);
+    assert.deepEqual([row.state, row.failure_kind, row.attempts], [i < WIKI_JOB.timedOutMaxAttempts ? 'queued' : 'failed', 'infra', i]);
+  }
+  assert.equal((await jobRow(h, id)).error, 'Ended after 3 attempts: the call ran out of its 1 s');
+  assert.equal(h.model.hits.length, WIKI_JOB.timedOutMaxAttempts, 'one budget an attempt, whatever else it had to ask, and three in all');
+});
+
+test('a call whose answer falls into a repetition loop is the work\'s: its runner can end that unit alone, and a job that does not ends as content', { skip, timeout: 60_000 }, async () => {
+  const h = await boot();
+  await reset(h);
+  await modelUp(h);
+  h.model.behaviour.answer = () => ({ kind: 'stream', chunks: [' Rau'.repeat(500)], holdAfter: 1 });
+  let caught: unknown;
+  const { queue, executor } = worker(h, {
+    runners: {
+      smoke: async (context) => {
+        await context.ask('smoke', 'one', { system: 's', prompt: 'p', maxTokens: 16 }).catch((error: unknown) => {
+          caught = error;
+        });
+        await context.ask('smoke', 'two', { system: 's', prompt: 'q', maxTokens: 16 });
+      },
+    },
+  });
+  const id = await job(h);
+  await executor.runOnce();
+  await waitFor('the job to end', async () => {
+    await queue.runOnce();
+    await queue.whenIdle();
+    return (await jobRow(h, id)).state !== 'running';
+  }, 30);
+  await executor.whenIdle();
+  assert.ok(caught instanceof WikiModelAnswerLooped && caught instanceof WikiJobContentError, String(caught));
+  const row = await jobRow(h, id);
+  assert.deepEqual([row.state, row.failure_kind], ['failed', 'content'], 'never retried as the platform\'s');
+  assert.match(row.error ?? '', /^the answer fell into a repetition loop/u);
+  assert.equal(h.model.hits.length, 2, 'each unit asked once');
+});
+
+test('a job whose request waits behind another space\'s call past the old limit is left waiting, and succeeds on its first attempt', { skip, timeout: 60_000 }, async () => {
+  const h = await boot();
+  await reset(h);
+  await modelUp(h);
+  h.model.behaviour.answer = () => ({ kind: 'stream', chunks: ['pong'], holdAfter: 1 });
+  const { queue, executor } = worker(h, { concurrency: 1 });
+  // The other space's job has the model's one place.
+  const busy = await job(h, { spaceId: h.owner.otherSpaceId });
+  await executor.runOnce();
+  await waitFor('the other space\'s request', async () => (await h.prisma.wikiModelRequest.count({ where: { jobId: busy } })) === 1);
+  assert.equal(await queue.runOnce(), 1);
+  const id = await job(h);
+  await executor.runOnce();
+  await waitFor('the job\'s request', async () => (await h.prisma.wikiModelRequest.count({ where: { jobId: id } })) === 1);
+  await h.sql.query(`UPDATE "wiki_model_request" SET "enqueued_at" = now() - interval '8 hours' WHERE "job_id" = $1`, [id]);
+  assert.equal(await queue.runOnce(), 0, 'the model has no room');
+  assert.equal((await h.prisma.wikiModelRequest.findFirst({ where: { jobId: id } }))?.state, 'queued');
+  h.model.release();
+  await queue.whenIdle();
+  assert.equal(await queue.runOnce(), 1, 'its turn');
+  await queue.whenIdle();
+  await executor.whenIdle();
+  const row = await jobRow(h, id);
+  assert.deepEqual([row.state, row.attempts, row.failure_kind], ['succeeded', 0, null]);
+  assert.equal((await jobRow(h, busy)).state, 'succeeded');
 });
 
 test('a job of a kind this build runs no pipeline for stays queued', { skip, timeout: 60_000 }, async () => {

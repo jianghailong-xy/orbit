@@ -28,6 +28,8 @@ struct SessionFolderRowView: View {
     private let preview: SessionFolderPreview?
     /// How many sessions a full runner holds in it while nothing in it runs (0: no clock).
     private let waiting: Int
+    /// A session in it has a queued turn (any reason) while nothing in it runs: the same clock, saying Queued.
+    private let queued: Bool
 
     init(row: SessionFolderRow) {
         name = row.folder.name
@@ -36,6 +38,7 @@ struct SessionFolderRowView: View {
         isPinned = row.folder.isPinned
         preview = row.preview
         waiting = row.waiting
+        queued = row.queued
     }
 
     var body: some View {
@@ -66,9 +69,9 @@ struct SessionFolderRowView: View {
                         .frame(width: 6, height: 6)
                         .background(Circle().fill(ring).frame(width: 9, height: 9))
                         .offset(x: 7, y: 6)
-                } else if waiting > 0 {
-                    // A full runner holds a session here and nothing runs: web's `.session-folder-waiting`
-                    // clock, in the running dot's corner (board queue-on-folder-and-workspace).
+                } else if waiting > 0 || queued {
+                    // A full runner holds a session here, or any other turn is queued, and nothing runs: web's
+                    // `.session-folder-waiting` clock, in the running dot's corner (board queue-on-folder-and-workspace).
                     let ring = folderRowHovered ? OrbitTokens.Palette.bgHover : OrbitTokens.Palette.bgBase
                     Image(systemName: "clock")
                         .font(.orbitMicroLabel.weight(.semibold))
@@ -77,7 +80,7 @@ struct SessionFolderRowView: View {
                         .frame(width: 11, height: 11)
                         .background(Circle().fill(ring))
                         .offset(x: 8, y: 7)
-                        .help(QueuedCapacity.waitingMarkHint(waiting, machine: nil))
+                        .help(clockHint)
                 }
             }
             .frame(width: 16, height: 16)
@@ -126,8 +129,8 @@ struct SessionFolderRowView: View {
             }
             // A session runs here: the blue dot in the icon's corner, as on the web and the Mac (board
             // docs/mocks/ios-folder-row-trailing, 10pt on the 30pt glyph). Else a full runner holds a
-            // session here and nothing runs: the grey clock in the same corner (board
-            // docs/mocks/queue-on-folder-and-workspace ③).
+            // session here, or any other turn is queued, and nothing runs: the grey clock in the same corner
+            // (board docs/mocks/queue-on-folder-and-workspace ③).
             .overlay(alignment: .bottomTrailing) {
                 if status == .running {
                     Circle()
@@ -135,7 +138,7 @@ struct SessionFolderRowView: View {
                         .frame(width: 10, height: 10)
                         .background(Circle().fill(Color(uiColor: .systemBackground)).frame(width: 14, height: 14))
                         .offset(x: 3, y: 3)
-                } else if waiting > 0 {
+                } else if waiting > 0 || queued {
                     Image(systemName: "clock")
                         .font(.orbitMeta.weight(.bold))
                         .foregroundStyle(.secondary)
@@ -231,8 +234,13 @@ struct SessionFolderRowView: View {
     }
     #endif
 
+    /// What the clock says: the full-runner wait when that gate names it, else plain Queued (web's tip).
+    private var clockHint: String {
+        waiting > 0 ? QueuedCapacity.waitingMarkHint(waiting, machine: nil) : SessionDisplayState.queued.word
+    }
+
     private var waitingWords: String {
-        waiting > 0 ? ", \(QueuedCapacity.waitingMarkHint(waiting, machine: nil))" : ""
+        waiting > 0 || queued ? ", \(clockHint)" : ""
     }
 
     /// What VoiceOver reads for the state the trailing slot draws — the same words the session rows
@@ -398,6 +406,55 @@ struct SessionFolderPage: View {
     @AppStorage("sessionList.needsYouCollapsed") private var needsYouCollapsed = false
     /// The last grouping drawn and its inputs (see `list(agent:)`).
     @State private var listingMemo = SessionListingMemo<SessionListGrouping>()
+    #if os(iOS)
+    /// A page pushed over this one (a conversation opened from it) leaves it mounted under the push,
+    /// and Settings' sheet does too: `liveRowCues` is false then (`AgentsStackPage`).
+    @Environment(\.liveRowCues) private var liveRowCues
+    /// Set while the page shows through a cover being pulled away: an interactive swipe back brings
+    /// it on screen (`onAppear`) before the stack pops, while `liveRowCues` still says covered.
+    @State private var uncovering = false
+    /// Everything else the body reads off the models, held with the grouping while covered (see the
+    /// workspace list's `Readings`).
+    @State private var heldReadings = SessionListReadings<Readings>()
+
+    /// What the body reads off the models besides the grouping. Any one read left in a covered body
+    /// keeps it subscribed, and every session event would then re-diff the hidden page.
+    private struct Readings {
+        var agent: Agent?
+        var view: SessionView
+        var folder: SessionFolder?
+        var tags: [SessionTag]
+        var sessionsLoading: Bool
+    }
+
+    private var freshReadings: Readings {
+        Readings(agent: app.agents?.agent(address.agentID),
+                 view: seededView ? app.sessionListView(for: address.agentID) : address.view,
+                 folder: app.sessionFolders.first { $0.id == address.folderID },
+                 tags: app.sessionTags, sessionsLoading: app.agents?.sessionsLoading ?? false)
+    }
+
+    /// Whether the page is on screen. Only the phone's stack covers it: a wide shell's column never
+    /// sets `liveRowCues`, and the Mac's version of it follows the window, so the Mac holds nothing.
+    private var listShowing: Bool { liveRowCues || uncovering }
+
+    /// The readings a covered page draws from. Nil while it shows: the body reads the models then.
+    private var covered: Readings? { listShowing ? nil : heldReadings.current }
+    #else
+    private var listShowing: Bool { true }
+    #endif
+    private var sessionTags: [SessionTag] {
+        #if os(iOS)
+        if let covered { return covered.tags }
+        #endif
+        return app.sessionTags
+    }
+    private var sessionsLoading: Bool {
+        #if os(iOS)
+        if let covered { return covered.sessionsLoading }
+        #endif
+        return app.agents?.sessionsLoading ?? false
+    }
     /// A row being dragged onto the page's head, out of the folder (the Mac's shortcut for Move, see
     /// `SessionFolderDrop`).
     @State private var drag = SessionDragState()
@@ -406,7 +463,12 @@ struct SessionFolderPage: View {
     /// as web's folder head does). The page's frame carries the view it was opened in, which the
     /// shared one is set to once, when the page first shows (a folder opened by a completed
     /// session's id opens in Completed, and the list behind it follows).
-    private var view: SessionView { seededView ? app.sessionListView(for: address.agentID) : address.view }
+    private var view: SessionView {
+        #if os(iOS)
+        if let covered { return covered.view }
+        #endif
+        return seededView ? app.sessionListView(for: address.agentID) : address.view
+    }
     @State private var seededView = false
     /// Filter by Tag / Group by Tag on this page: the folder's own, dropped on Back, so the folder
     /// rows outside are never hidden by a filter set in here (board Q4, web's rule).
@@ -417,8 +479,18 @@ struct SessionFolderPage: View {
         SessionFolderAddress(folderID: address.folderID, agentID: address.agentID, view: view)
     }
 
-    private var agent: Agent? { app.agents?.agent(address.agentID) }
-    private var folder: SessionFolder? { app.sessionFolders.first { $0.id == address.folderID } }
+    private var agent: Agent? {
+        #if os(iOS)
+        if let covered { return covered.agent }
+        #endif
+        return app.agents?.agent(address.agentID)
+    }
+    private var folder: SessionFolder? {
+        #if os(iOS)
+        if let covered { return covered.folder }
+        #endif
+        return app.sessionFolders.first { $0.id == address.folderID }
+    }
     /// What the page's grouping is computed from, read off the models each pass (see the
     /// workspace list's `listInputs`).
     private var listInputs: SessionListInputs {
@@ -478,6 +550,13 @@ struct SessionFolderPage: View {
     private var isSearching: Bool { !query.isEmpty }
 
     var body: some View {
+        // While a page covers this one (`listShowing`), nothing is read off the models: the grouping
+        // and the rest of the readings hand back what they held, and the hidden page stops
+        // regrouping and re-diffing on every session event. The pass that shows it again reads and
+        // regroups once. Before anything below asks for `covered`:
+        #if os(iOS)
+        let _ = heldReadings.value(showing: listShowing) { freshReadings }
+        #endif
         Group {
             if let agent {
                 list(agent: agent)
@@ -534,6 +613,15 @@ struct SessionFolderPage: View {
         // Completed keeps its poll; Open is served by the app's shared snapshot, so one read is
         // enough there. The poll follows the control stream, as the workspace's own Completed list
         // does (`ViewPoll`, docs/list-freshness-design.md §4 R6).
+        #if os(iOS)
+        // A covered page starts showing before `liveRowCues` says so: an interactive swipe back
+        // brings it on screen while the page above is still on the stack. It reads the models again
+        // from then on, so the rows sliding in are current ones. A swipe abandoned halfway covers it
+        // again (`onDisappear`), and the stack moving either way starts over from `liveRowCues`.
+        .onAppear { if !liveRowCues { uncovering = true } }
+        .onDisappear { uncovering = false }
+        .onChange(of: liveRowCues) { _, _ in uncovering = false }
+        #endif
         .onAppear {
             guard !seededView else { return }
             app.setSessionListView(address.view, for: address.agentID)
@@ -543,7 +631,7 @@ struct SessionFolderPage: View {
             await app.agents?.loadSessions(agentID: address.agentID, view: view)
             await app.projects?.load()
             guard view != .open else { return }
-            await ViewPoll.run(app, every: 4, hints: { app.lifecycleHints }) {
+            await ViewPoll.run(app, every: 4, streamDown: SessionListPage.streamDown, hints: { app.lifecycleHints }) {
                 await app.agents?.loadSessions(agentID: address.agentID, view: view)
             }
         }
@@ -575,7 +663,7 @@ struct SessionFolderPage: View {
         @Bindable var app = app
         // One grouping, regrouped only when its inputs change, which the list's closures and its
         // empty state share (see the workspace list's `body`).
-        let grouping = listingMemo.value(for: listInputs, compute: Self.grouping)
+        let grouping = listingMemo.value(for: listInputs, showing: listShowing, compute: Self.grouping)
         let sessions = grouping.folderListing.sessions
         let timeSections = grouping.timeSections
         let projectRows = grouping.projectRows
@@ -594,6 +682,9 @@ struct SessionFolderPage: View {
                 ForEach(Array(timeSections.enumerated()), id: \.element.id) { index, section in
                     folderSection(index: index, section: section, projects: projectRows, marks: projectMarks)
                 }
+            }
+            if view != .open && !isSearching, let agents = app.agents, agents.hasMoreSessions {
+                SessionListShowMoreRow(agents: agents)
             }
         }
         .listStyle(.plain)
@@ -632,7 +723,7 @@ struct SessionFolderPage: View {
                     ContentUnavailableView("No matches", systemImage: "magnifyingglass",
                                            description: Text("Nothing matches \u{201C}\(hitsQuery)\u{201D}."))
                 }
-            } else if sessions.isEmpty && !(app.agents?.sessionsLoading ?? false) {
+            } else if sessions.isEmpty && !sessionsLoading {
                 ContentUnavailableView(emptyTitle, systemImage: "folder")
             }
         }
@@ -707,7 +798,7 @@ struct SessionFolderPage: View {
                     .accessibilityAddTraits(v == view ? .isSelected : [])
                 }
             }
-            if !app.sessionTags.isEmpty {
+            if !sessionTags.isEmpty {
                 if !showsPersistentScope { Divider() }
                 tagMenu
             }
@@ -775,7 +866,7 @@ struct SessionFolderPage: View {
     /// What an empty page says: the folder, and the view or tag that emptied it.
     private var emptyTitle: String {
         let kind = view.isDrawnAsOpen ? "" : "\(view.title.lowercased()) "
-        if let tag = app.sessionTags.first(where: { $0.id == tagFilter }) {
+        if let tag = sessionTags.first(where: { $0.id == tagFilter }) {
             return "No \(kind)sessions tagged \u{201C}\(tag.name)\u{201D} in this folder"
         }
         return view.isDrawnAsOpen ? "Nothing in this folder" : "No \(kind)sessions in this folder"
@@ -789,7 +880,7 @@ struct SessionFolderPage: View {
             Toggle(isOn: Binding(get: { tagFilter == nil }, set: { if $0 { tagFilter = nil } })) {
                 Text("All")
             }
-            ForEach(app.sessionTags) { tag in
+            ForEach(sessionTags) { tag in
                 Toggle(isOn: Binding(get: { tagFilter == tag.id },
                                      set: { tagFilter = $0 ? tag.id : nil })) {
                     Text(tag.name)
@@ -797,7 +888,7 @@ struct SessionFolderPage: View {
             }
         } label: {
             Label("Filter by Tag", systemImage: "tag")
-            if let active = app.sessionTags.first(where: { $0.id == tagFilter }) {
+            if let active = sessionTags.first(where: { $0.id == tagFilter }) {
                 Text(active.name)
             }
         }

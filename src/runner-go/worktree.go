@@ -1075,6 +1075,14 @@ func (p *sessionPool) setupSupervisorCheckout(job *ClaimedSession, baseDir strin
 // session's branch exists and nothing stands at its checkout's path, so that every refusal, fallback and
 // re-attachment before that place goes on as it does for any other session.
 func setupCheckout(job *ClaimedSession, baseDir string, atRest bool) string {
+	// Not while a managed runner's startup volume check may still repair the session's repository or its
+	// own checkout (managed_repo_recovery.go): the session would be refused for a branch about to be
+	// restored, or run Git beside a stale lock. Only that part of the check is waited for, and made now if
+	// the scan has not come to it; the rest of the volume is checked behind the session. The rest of the
+	// startup volume work is not this checkout's: the handed-on jobs are adopted before the startup reclaim
+	// and every claim (startStartupReads), and the emptying of /tmp only removes what it moved aside at
+	// start.
+	awaitVolumeCheck("session "+job.SessionID+"'s checkout", baseDir, filepath.Join(worktreesDir(), job.SessionID))
 	// A managed runner does not work in a repository its volume brought back broken from an unclean
 	// stop. The fallbacks below would run the session in the workDir without a checkout, or start a
 	// new repository over the broken one, and say nothing (managed_repo_recovery.go).
@@ -3834,17 +3842,17 @@ func measureWorktreePressure(floorMb int64, storage *checkoutStorage) worktreeGC
 // cap alone still admits any number of directories inside its window, since nothing limits how
 // fast sessions finish, and it is the directory and inode count — not the age — that runs away.
 //
-// 32 is two per concurrent slot at the control plane's default max-concurrent of 16. That is
-// deliberately generous: what these checkouts are being kept FOR is their .gitignored contents
-// (node_modules, generated clients), which the finalize commit does not preserve because `add -A`
-// honours .gitignore, and which the next session on the same repository would otherwise rebuild.
-// A cap this size keeps that reuse available across a normal working day while leaving the worst
-// case a bounded, inspectable number of directories.
+// What these checkouts are kept FOR is their .gitignored contents (node_modules, generated clients),
+// which the finalize commit does not preserve because `add -A` honours .gitignore, and which a
+// completed session that is reopened would otherwise rebuild. 128 is the owner's choice (2026-12-15,
+// up from 32): about a day of sessions on the busiest runner, 136 a day that week. It knows nothing
+// of their size, commonly 1 to 4 GB each, so on most disks it is the machine's free-space floor that
+// stops them first, and a machine with no floor set keeps all 128.
 //
 // It is a bound on RECLAIMABLE checkouts, not on directories outright: one still holding work no
 // branch has is refused by removeWorktree whatever this says, because that work has nowhere else
 // to exist. Such a checkout is carried past the cap and retried every sweep.
-const maxRetainedEligibleCheckouts = 32
+const maxRetainedEligibleCheckouts = 128
 
 // gcWorktrees is the ONLY thing that removes a session checkout, with gcResumableCheckouts behind it
 // under disk pressure. Finalization no longer does:
@@ -3855,7 +3863,7 @@ const maxRetainedEligibleCheckouts = 32
 //
 // What it removes, and when:
 //
-//   - `live` (every session this runner has a supervisor or a job for) is never a candidate, and
+//   - A session this runner has a supervisor or a job for (sessionPool.ids) is never a candidate, and
 //     neither is a session the control plane still reports as resumable — merely parked, failed, or
 //     awaiting input. Those are this sweep's to keep whatever the disk looks like; only
 //     gcResumableCheckouts, by rules of its own, takes one.
@@ -3874,7 +3882,11 @@ const maxRetainedEligibleCheckouts = 32
 // Merge recovery's repair checkouts (recovery-*) are no session's, so the control plane is not asked
 // about them and none of the above applies: one that is clean and has not changed for two weeks goes,
 // its branch kept, whatever the disk looks like, and any other stays (gcRecoveryCheckouts).
-func gcWorktrees(t *Transport, live map[string]bool, pressure worktreeGCPressure) {
+//
+// Sessions start while this runs, so each removal holds its checkout and asks the pool again first
+// (checkout_hold.go).
+func gcWorktrees(t *Transport, pool *sessionPool, pressure worktreeGCPressure) {
+	live := pool.ids()
 	root := worktreesDir()
 	entries, err := os.ReadDir(root)
 	if err != nil {
@@ -3938,7 +3950,15 @@ func gcWorktrees(t *Transport, live map[string]bool, pressure worktreeGCPressure
 		return
 	}
 
-	for _, c := range eligible {
+	remove := func(c candidate) {
+		release, ok := pool.holdCheckoutForSweep(c.name)
+		if !ok {
+			return
+		}
+		defer release()
+		if pool.ids()[c.name] {
+			return // it has started since the candidates were listed
+		}
 		path := filepath.Join(root, c.name)
 		// Resolve the main repo via the checkout's common git dir (<repo>/.git), so the checkout
 		// can be unregistered with `git worktree remove` and its base ref dropped with it.
@@ -3953,7 +3973,7 @@ func gcWorktrees(t *Transport, live map[string]bool, pressure worktreeGCPressure
 			if _, err := os.Stat(path); os.IsNotExist(err) {
 				logln("gc: reclaimed checkout", c.name, "—", reason)
 			}
-			continue
+			return
 		}
 		// Not a worktree of anything we can find: there is no repo to unregister it from and no
 		// base ref we could name, so the directory itself is all there is to remove.
@@ -3963,6 +3983,9 @@ func gcWorktrees(t *Transport, live map[string]bool, pressure worktreeGCPressure
 			removal.done()
 		}
 		logln("gc: removed orphan worktree dir", c.name, "—", reason)
+	}
+	for _, c := range eligible {
+		remove(c)
 	}
 }
 
@@ -3995,14 +4018,14 @@ func (p worktreeGCPressure) measuredAfter(at time.Time) bool {
 	return ok && measured.After(at)
 }
 
-// checkoutProbeTimeout bounds the git probes on one checkout. The sweep runs on the claim loop, so a git
-// that hangs must cost it a checkout it could not judge, never the loop.
+// checkoutProbeTimeout bounds the git probes on one checkout: a git that hangs must cost the sweep a checkout it could
+// not judge, never the sweep.
 const checkoutProbeTimeout = 30 * time.Second
 
 // resumableSweepWait is how long gcResumableCheckouts is left alone after a look that found nothing it could
-// take (worktreeSweeper.sweepResumable). A look runs on the claim loop, about 28 seconds over 149 checkouts at a
+// take (worktreeSweeper.sweepResumable). A look takes about 28 seconds over 149 checkouts at a
 // load of about 21, and on a host that stays under its floor with nothing to take, every five minutes would be
-// one message in eleven waiting behind it. A look that found nothing has kept every resting checkout for what it
+// a tenth of the time spent reading its disk for nothing. A look that found nothing has kept every resting checkout for what it
 // holds, which changes only as sessions go cold. Under a storage budget's floor the wait is resumableBudgetSweepWait,
 // and a sweep run to make room for a new checkout (worktreeSweeper.makeRoom) does not wait at all: that checkout is
 // the change the wait assumes has not happened.
@@ -4015,10 +4038,10 @@ const resumableSweepWait = time.Hour
 // minutes, and a measurement keeps its time for as long as the figures stay the same, so a newer one says the volume's
 // usage has moved. Half as long again as worktreeGCInterval: the schedule's next sweep does not look unless such a
 // measurement has come, and the one after it looks either way, with half an interval to spare on both sides for a
-// claim loop that comes round late and a sweep that took a while.
+// schedule that comes round late and a sweep that took a while.
 const resumableBudgetSweepWait = worktreeGCInterval + worktreeGCInterval/2
 
-// resumableSweepBudget is how long one gcResumableCheckouts may go on taking checkouts, on the claim loop. It is
+// resumableSweepBudget is how long one gcResumableCheckouts may go on taking checkouts. It is
 // read between checkouts and never during one, so a sweep can pass it by as much as the checkout it is on takes.
 const resumableSweepBudget = 60 * time.Second
 
@@ -4138,7 +4161,7 @@ func holdsRepository(dir string) bool {
 //
 // inDependencies also looks for a repository nested in an ignored dependency directory, whose commits
 // nothing else sees. That lists by far the most files in a checkout, which took a first look over 69 idle
-// checkouts from about 28 seconds to between 33 and 88, on the claim loop. So only the look at a checkout
+// checkouts from about 28 seconds to between 33 and 88. So only the look at a checkout
 // about to go asks it.
 //
 // branchKeeps, under a storage budget's floor (underBudgetFloor), counts a commit on branch as kept whether or
@@ -4176,7 +4199,7 @@ func checkoutHasNothingToLose(path, branch string, inDependencies, branchKeeps b
 	// status.showUntrackedFiles=no reads a checkout full of new files as clean.
 	//
 	// --ignored=matching and not plain --ignored, which walks every ignored directory to see what is in it
-	// (over 159 checkouts here 55 seconds against 7, and 12 for the slowest, on the claim loop), and calls a
+	// (over 159 checkouts here 55 seconds against 7, and 12 for the slowest), and calls a
 	// directory holding nothing but ignored files by that directory's name, which may be one on the lists.
 	status, err := gitCtx(ctx, path, "status", "--porcelain", "--ignored=matching", "--untracked-files=normal")
 	if err != nil {
@@ -4341,24 +4364,40 @@ func gcResumableCheckouts(t *Transport, pool *sessionPool, pressure worktreeGCPr
 	// spending is when the first checkout began that went, or that could not be judged or taken. It stays zero for
 	// as long as the rule has kept every one.
 	var spending time.Time
-	for i, c := range candidates {
+	// look takes the checkout if the rule lets it go, holding it throughout (checkout_hold.go). stop is the budget spent.
+	look := func(i int, c candidate) (taken, stop bool) {
+		release, ok := pool.holdCheckoutForSweep(c.name)
+		if !ok {
+			return false, false
+		}
+		defer release()
+		if pool.checkoutDriven(c.name) {
+			return false, false // it has started since the candidates were listed
+		}
 		// The first look, git's questions before the walk, which reads the whole checkout.
 		path := filepath.Join(root, c.name)
 		if !checkoutHasNothingToLose(path, c.branch, false, true) {
-			continue
+			return false, false
 		}
 		if _, idle := checkoutIdleSince(path, 0); !idle {
-			continue
+			return false, false
 		}
 		now := pool.clock.Now()
 		if !spending.IsZero() && now.Sub(spending) >= resumableSweepBudget {
 			logln(fmt.Sprintf("gc: stopping this sweep of resumable checkouts after %s, its budget is %s; the next sweep goes on with the oldest of the %d left",
 				now.Sub(spending).Round(time.Second), resumableSweepBudget, len(candidates)-i))
-			return false, pressure
+			return false, true
 		}
 		taken, err := reclaimResumableCheckout(t, pool, root, c.name, pressure.storage, resumableReclaimReason(pressure))
 		if (taken || err != nil) && spending.IsZero() {
 			spending = now
+		}
+		return taken, false
+	}
+	for i, c := range candidates {
+		taken, stop := look(i, c)
+		if stop || pool.sweepingStopped() {
+			return false, pressure
 		}
 		if !taken {
 			continue
@@ -4418,8 +4457,8 @@ func checkoutLastActivity(path string) time.Time {
 // the merge-base a resume would otherwise heal it from is wrong for a branch forked from anything but
 // the shared checkout's HEAD (resolveBaseSha).
 //
-// A merge or commit is kept out by the fence for as long as this takes. A claim cannot arrive: the sweep
-// runs on the claim loop.
+// A merge or commit is kept out by the fence for as long as this takes, and a claim's start by the hold on the
+// checkout, which the caller has (checkout_hold.go).
 //
 // False with no error is the rule keeping it. An error says this checkout could not be judged or taken at all,
 // which is no answer about it and starts no wait: on a disk too full to write the mark, the next sweep may be able to.
@@ -4573,8 +4612,8 @@ func (p *sessionPool) recordCheckoutCreation(id, how string) {
 }
 
 // restoreAbsentCheckout puts back the checkout of a session whose claim is about to wake its supervisor,
-// whatever took it. Everything else that supervisor knows about the checkout still stands, and it is the
-// claim loop that calls this, so no sweep runs beside it. A checkout that cannot come back ends the run with
+// whatever took it. Everything else that supervisor knows about the checkout still stands, and the caller
+// holds the checkout (checkout_hold.go), so no sweep takes it meanwhile. A checkout that cannot come back ends the run with
 // the reason (the run's next message tries again), and never runs it anywhere else.
 func restoreAbsentCheckout(pool *sessionPool, job *ClaimedSession) {
 	wt := pool.absentCheckout(job.SessionID)

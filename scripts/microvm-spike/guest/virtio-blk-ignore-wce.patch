@@ -1,0 +1,67 @@
+virtio_blk: ignore_wce=1 assumes a write cache whenever the device offers flushes
+
+The guest kernel's one patch (docs/cloud-runner-microvm-flush.md; finding 14 of docs/cloud-runner-microvm-spike.md).
+Applied by build-kernel.sh to the pinned 6.12 LTS. It changes nothing unless the kernel command line carries
+virtio_blk.ignore_wce=1, which the launcher must pass for the volume to be durable.
+
+Why: qemu-storage-daemon's vhost-user-blk export caches writes (librbd's cache) and honours VIRTIO_BLK_T_FLUSH, but its
+config space says wce=0 (QEMU 7.2 to 10.0 and master). So virtio_blk gives the disk no write cache, and the block layer
+drops every flush and FUA before it reaches the device: fsync() completes without the data being on the OSDs, and only
+librbd's rbd_cache_writethrough_until_flush stands between a daemon crash and lost data.
+- The guest's own switch, /sys/block/vda/cache_type, writes wce through the VMM. Cloud Hypervisor up to v54.2 sends
+  that SET_CONFIG with flags=1, which the daemon refuses as a migration's write, and drops the connection: the VM dies.
+  (Fixed upstream in 7d40055aa6b4, in no release .3's 6.1 host kernel can run.)
+- /sys/block/vda/queue/write_cache cannot help: since 6.11 "write back" there only undoes a user's own "write through".
+
+What it does, with ignore_wce=1:
+- virtblk_get_cache_mode() answers "write back" whenever VIRTIO_BLK_F_FLUSH is offered and never reads wce, so the
+  queue gets BLK_FEAT_WRITE_CACHE at probe time and fsync()/O_DSYNC/journal commits send VIRTIO_BLK_T_FLUSH.
+- cache_type becomes read-only (0444), as it already is on a device without VIRTIO_BLK_F_CONFIG_WCE: a guest write to
+  it would reach the VMM's broken SET_CONFIG path, and could not change the answer above anyway.
+A device that does not offer flushes is still treated as write-through, so nothing is promised that it cannot keep.
+
+Tested by test-guest-flush.sh (20 O_DSYNC writes: 0 flushes without the parameter, 20 or more with it, counted in the
+guest and at the daemon) and on .3 by probes/write-cache.sh and probes/fsync-kill.sh.
+
+--- a/drivers/block/virtio_blk.c
++++ b/drivers/block/virtio_blk.c
+@@ -42,6 +42,20 @@
+ module_param(poll_queues, uint, 0644);
+ MODULE_PARM_DESC(poll_queues, "The number of dedicated virtqueues for polling I/O");
+ 
++/*
++ * Some vhost-user-blk backends (qemu-storage-daemon) cache writes and honour
++ * VIRTIO_BLK_T_FLUSH, but report wce=0 in their config space and only accept
++ * the guest's config write that would change it when the VMM forwards it
++ * correctly. With ignore_wce=1 the disk has a volatile write cache whenever
++ * the device offers flushes, whatever wce says, so fsync() and REQ_FUA reach
++ * the backend as flushes. The cache mode then cannot be changed from the guest.
++ */
++static bool ignore_wce;
++module_param(ignore_wce, bool, 0444);
++MODULE_PARM_DESC(ignore_wce,
++		 "Assume a write cache, and send flushes, whenever the device "
++		 "offers VIRTIO_BLK_F_FLUSH, whatever its wce config field says.");
++
+ static int major;
+ static DEFINE_IDA(vd_index_ida);
+ 
+@@ -1109,6 +1123,9 @@
+ 	u8 writeback;
+ 	int err;
+ 
++	if (ignore_wce)
++		return virtio_has_feature(vdev, VIRTIO_BLK_F_FLUSH);
++
+ 	err = virtio_cread_feature(vdev, VIRTIO_BLK_F_CONFIG_WCE,
+ 				   struct virtio_blk_config, wce,
+ 				   &writeback);
+@@ -1183,7 +1200,7 @@
+ 	struct virtio_device *vdev = vblk->vdev;
+ 
+ 	if (a == &dev_attr_cache_type.attr &&
+-	    !virtio_has_feature(vdev, VIRTIO_BLK_F_CONFIG_WCE))
++	    (ignore_wce || !virtio_has_feature(vdev, VIRTIO_BLK_F_CONFIG_WCE)))
+ 		return S_IRUGO;
+ 
+ 	return a->mode;

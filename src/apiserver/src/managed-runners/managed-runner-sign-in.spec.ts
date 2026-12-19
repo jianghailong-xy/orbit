@@ -35,6 +35,7 @@ import { ManagedRunnerService } from './managed-runner.service';
 // The enabled flow over a real PostgreSQL is managed-runner-sign-in.pg.spec.ts.
 
 const OWNER = '0199a1b2-0000-7000-8000-0000000000c5';
+const VISITOR = '203.0.113.7';
 const quiet = { warn: () => undefined, error: () => undefined, log: () => undefined };
 
 /** AuthService over an in-memory account store, recording each database call and the sign-in step in order. */
@@ -105,7 +106,7 @@ test('password login, first-user bootstrap and a Google ticket each take the sig
 
   w.calls.length = 0;
   const member = w.addUser('member@example.invalid', 'another long password');
-  const login = await w.auth.login('member@example.invalid', 'another long password');
+  const login = await w.auth.login('member@example.invalid', 'another long password', VISITOR);
   assert.deepEqual(Object.keys(login).sort(), ['accessToken', 'refreshToken', 'user']);
   assert.deepEqual(login.user, { id: member.id, email: member.email, name: member.name });
   assert.deepEqual(w.calls, ['user.findUnique', 'refreshToken.create', 'managedRunners.signedIn']);
@@ -118,14 +119,14 @@ test('password login, first-user bootstrap and a Google ticket each take the sig
 
   // A refused login is not a sign-in.
   w.calls.length = 0;
-  await assert.rejects(w.auth.login('member@example.invalid', 'wrong'), (e: { status?: number }) => e.status === 401);
+  await assert.rejects(w.auth.login('member@example.invalid', 'wrong', VISITOR), (e: { status?: number }) => e.status === 401);
   assert.deepEqual(w.calls, ['user.findUnique']);
 });
 
 test('refresh, logout and a password change never take the sign-in step', async () => {
   const w = authWorld();
   const member = w.addUser('member@example.invalid', 'another long password');
-  const { refreshToken } = await w.auth.login(member.email, 'another long password');
+  const { refreshToken } = await w.auth.login(member.email, 'another long password', VISITOR);
   w.signedIn.length = 0;
   w.calls.length = 0;
 
@@ -148,7 +149,7 @@ test('the capability read never takes the sign-in step', () => {
 test('a module graph without managed runners signs in exactly as before', async () => {
   const w = authWorld({ hook: false });
   const member = w.addUser('member@example.invalid', 'another long password');
-  await w.auth.login(member.email, 'another long password');
+  await w.auth.login(member.email, 'another long password', VISITOR);
   assert.deepEqual(w.calls, ['user.findUnique', 'refreshToken.create']);
 });
 

@@ -6,6 +6,7 @@ import {
   decodeCursorModel,
   DSH_PERMISSION_MODES,
   GROK_PERMISSION_MODES,
+  PI_PERMISSION_MODES,
   isEngine,
   isOpenCodeFreeModelId,
   isRetiredModel,
@@ -71,6 +72,9 @@ export interface ConfiguredProvider {
    *  key, can tell a Claude subscription token, which runs on Claude Code alone. Absent on a pool
    *  read as a provider, which runs on its own engine (`runtime`) and nowhere else. */
   engines?: string[];
+  /** A Codex pool read as a provider (poolsAsProviders): the only models of the runner's catalogue its
+   *  accounts' plans allow. Absent: the whole catalogue. */
+  offeredModels?: string[];
 }
 
 /** The engines whose own sign-in on the runner is a credential: the provider slug is the engine's
@@ -94,7 +98,7 @@ const configuredRow = (
   provider?: string | null,
   configured?: ConfiguredProvider[] | null,
 ): ConfiguredProvider | undefined =>
-  provider && !isLoginProvider(provider) && provider !== AgentProvider.OPENCODE
+  provider && !isLoginProvider(provider) && provider !== AgentProvider.OPENCODE && provider !== AgentProvider.PI
     ? (configured ?? []).find((p) => p.slug === provider)
     : undefined;
 
@@ -128,6 +132,7 @@ export function providerEngines(
   if (!provider) return [];
   if (isLoginProvider(provider)) return [provider as AgentProvider];
   if (provider === AgentProvider.OPENCODE) return [AgentProvider.OPENCODE];
+  if (provider === AgentProvider.PI) return [AgentProvider.PI];
   const row = configuredRow(provider, configured);
   if (row) {
     if (row.engines) return row.engines.filter(isEngine);
@@ -180,6 +185,7 @@ export const providerIdentityResolved = (
   !provider ||
   isLoginProvider(provider) ||
   provider === AgentProvider.OPENCODE ||
+  provider === AgentProvider.PI ||
   configuredProvidersLoaded;
 
 // Model options are sourced exclusively from the runner's live model catalog (Codex:
@@ -350,6 +356,7 @@ export const DEFAULT_MODEL_BY_PROVIDER: Record<string, string> = {
   // Cursor CLI's are its catalogue's too; naming none runs Auto.
   cursor: '',
   grok: 'default',
+  pi: '',
 };
 
 /** A key's (or pool's) own model table, the same on every engine that runs it: what the runner's CLI
@@ -360,10 +367,20 @@ export const DEFAULT_MODEL_BY_PROVIDER: Record<string, string> = {
  *  DeepSeek Harness. */
 const rowModelOptions = (row: ConfiguredProvider, modelCatalog?: RunnerModelCatalog | null): ModelOption[] => {
   if (row.modelsFromRuntime && row.runtime !== AgentProvider.DSH) {
-    const live = catalogOptions(nativeEngine(row.runtime), modelCatalog);
+    const live = offeredOf(row, catalogOptions(nativeEngine(row.runtime), modelCatalog));
     if (live) return live;
   }
   return row.models.filter((m) => m.value && m.label).map((m) => ({ value: m.value, label: m.label }));
+};
+
+/** The runner catalogue `live` kept to what a Codex pool's accounts can run (`offeredModels`); as it is
+ *  otherwise. A catalogue none of whose models the pool offers is no catalogue: the row's own list
+ *  follows, as it does with no catalogue at all. */
+const offeredOf = (row: ConfiguredProvider, live: ModelOption[] | null | undefined): ModelOption[] | null | undefined => {
+  const offered = row.offeredModels;
+  if (!offered || !live) return live;
+  const kept = live.filter((option) => offered.includes(option.value));
+  return kept.length > 0 ? kept : null;
 };
 
 /**
@@ -398,6 +415,28 @@ export const modelOptionsFor = (
   );
 };
 
+/**
+ * Whether a key offers no model at all: its list is its own (no runner catalogue behind it, which a
+ * pool read as a provider always has) and holds nothing, with no default model named either. The
+ * server refuses to run a session on one (preset-overlay.ts ownsNoModels); the pickers list it with
+ * that said, instead of showing the engine's default as if the key served it
+ * (docs/mocks/provider-key-no-models).
+ */
+export const keyHasNoModels = (row: ConfiguredProvider): boolean =>
+  !row.modelsFromRuntime &&
+  row.runtime !== AgentProvider.DSH &&
+  !row.defaultModel?.trim() &&
+  !row.models.some((m) => m.value?.trim());
+
+/** The configured key `provider` names, when it is one that offers no model (keyHasNoModels). */
+export const noModelsKey = (
+  provider?: string | null,
+  configured?: ConfiguredProvider[] | null,
+): ConfiguredProvider | undefined => {
+  const row = configuredRow(provider, configured);
+  return row && keyHasNoModels(row) ? row : undefined;
+};
+
 /** A key's (or pool's) default on any engine that runs it: what the CLI of its own endpoint reports
  *  for a vendor it speaks to natively, beating the id shipped in the preset, else the row's own. Never
  *  the Claude default for a key on Codex's protocol: a key owns its model space. */
@@ -408,9 +447,14 @@ const rowDefaultModel = (
 ): string => {
   // A row on the retired `dsh` runtime names no model outside DeepSeek Harness; the runtime picks.
   if (row.runtime === AgentProvider.DSH) return '';
+  // A key with no model has no default either: not the engine's, which its endpoint does not serve.
+  if (keyHasNoModels(row)) return '';
   const native = nativeEngine(row.runtime);
   if (row.modelsFromRuntime) {
-    const live = runtimeDefaultModels?.[native] || catalogOptions(native, modelCatalog)?.[0]?.value;
+    const runtimeDefault = runtimeDefaultModels?.[native];
+    const offered = row.offeredModels;
+    const live = (runtimeDefault && (!offered || offered.includes(runtimeDefault)) ? runtimeDefault : '') ||
+      offeredOf(row, catalogOptions(native, modelCatalog))?.[0]?.value;
     if (live) return live;
   }
   return (
@@ -448,6 +492,13 @@ export const defaultModelFor = (
   const row = configuredRow(provider, configured);
   if (row) return rowDefaultModel(row, modelCatalog, runtimeDefaultModels);
   if (engine === AgentProvider.OPENCODE) return openCodeDefaultModel(modelCatalog, runtimeDefaultModels);
+  if (engine === AgentProvider.PI) {
+    return (
+      runtimeDefaultModels?.[AgentProvider.PI] ||
+      catalogOptions(AgentProvider.PI, modelCatalog)?.[0]?.value ||
+      ''
+    );
+  }
   // Antigravity resolves like the other engines — the runner's reported default, then its
   // catalogue's first row — except that with neither the answer is agy's own pick (''), which is
   // what dispatch sends too. The generic chain below would read '' as missing and land on Claude.
@@ -486,7 +537,7 @@ export const livePinnedModel = (
 ): string | null | undefined => {
   const row = configuredRow(provider, configured);
   // OpenCode's own models: a session saved with no model shows the one dispatch runs it on, which the picker names.
-  if (engine === AgentProvider.OPENCODE) return !row && !model ? undefined : model;
+  if (engine === AgentProvider.OPENCODE || (engine === AgentProvider.PI && !row)) return !row && !model ? undefined : model;
   // Antigravity's '' is the stand-in for a catalogue not reported yet, not a pick that outlives
   // one: dispatch runs a model-less session on the reported default, so that is what to show.
   if (!model) return !row && engine === AgentProvider.ANTIGRAVITY ? undefined : model;
@@ -514,8 +565,13 @@ export const newSessionModelFor = (
   runtimeDefaultModels?: RuntimeDefaultModels,
 ): string => {
   const remembered = last && last.engine === engine && last.provider === provider ? (last.model ?? undefined) : undefined;
-  // A free model no picker offers is not one a new session starts on either.
-  const offered = engine === AgentProvider.OPENCODE && remembered && unofferedFreeModel(remembered) ? undefined : remembered;
+  // A free model no picker offers is not one a new session starts on either; nor is one a Codex pool's
+  // accounts' plans no longer allow (offeredModels), which the server would refuse.
+  const poolOffers = configuredRow(provider, configured)?.offeredModels;
+  const offered = (engine === AgentProvider.OPENCODE && remembered && unofferedFreeModel(remembered)) ||
+    (remembered && poolOffers && !poolOffers.includes(remembered))
+    ? undefined
+    : remembered;
   return (
     livePinnedModel(offered, engine, provider, modelCatalog, configured, runtimeDefaultModels) ??
     defaultModelFor(engine, provider, modelCatalog, configured, runtimeDefaultModels)
@@ -606,6 +662,16 @@ export const OPENCODE_EFFORT_OPTIONS = [
   { value: 'high', label: 'High' },
   { value: 'xhigh', label: 'xHigh' },
   { value: 'max', label: 'Max' },
+];
+
+// PI's thinking levels (docs/pi-runtime-contract.md §6.1 get_available_thinking_levels).
+export const PI_EFFORT_OPTIONS = [
+  { value: '', label: 'Default' },
+  { value: 'off', label: 'Off' },
+  { value: 'minimal', label: 'Minimal' },
+  { value: 'low', label: 'Low' },
+  { value: 'medium', label: 'Medium' },
+  { value: 'high', label: 'High' },
 ];
 
 const effortLabel = (level: string): string =>
@@ -721,6 +787,7 @@ export const effortOptionsFor = (
   if (!exactModel) {
     if (engine === AgentProvider.CODEX) return CODEX_EFFORT_OPTIONS;
     if (engine === AgentProvider.ANTIGRAVITY) return ANTIGRAVITY_EFFORT_OPTIONS;
+    if (engine === AgentProvider.PI) return PI_EFFORT_OPTIONS;
     return engine === AgentProvider.KIMI ? KIMI_EFFORT_OPTIONS : OPENCODE_EFFORT_OPTIONS;
   }
   const unique = [...new Set((exactModel.reasoningLevels ?? []).filter(Boolean))];
@@ -829,7 +896,9 @@ export const permissionModeSupported = (mode: string, engine: AgentProvider): bo
     ? (DSH_PERMISSION_MODES as readonly string[]).includes(mode)
     : engine === AgentProvider.CURSOR
       ? (CURSOR_PERMISSION_MODES as readonly string[]).includes(mode)
-      : engine !== AgentProvider.GROK || (GROK_PERMISSION_MODES as readonly string[]).includes(mode);
+      : engine === AgentProvider.PI
+        ? (PI_PERMISSION_MODES as readonly string[]).includes(mode)
+        : engine !== AgentProvider.GROK || (GROK_PERMISSION_MODES as readonly string[]).includes(mode);
 
 /** The mode a session falls back to when its own can't run on `engine`: Default, except on Cursor CLI,
  *  which has none and starts a session in Accept Edits (CURSOR_DEFAULT_PERMISSION_MODE, as the server

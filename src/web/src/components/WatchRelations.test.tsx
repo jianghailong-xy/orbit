@@ -172,7 +172,7 @@ afterEach(async () => {
 });
 
 describe('a task’s Followed by', () => {
-  it('lists the live watches that name the task, counts the ended ones, and follows it', async () => {
+  it('lists the live watches that name the task, leaves out the ended ones, and follows it', async () => {
     serve([
       watch('LIVE', { targets: [target('TASK', 'T_X'), target('TASK', 'T_Y')], ...resumes('S_COORD') }),
       watch('ELSEWHERE', { targets: [target('TASK', 'T_OTHER')] }),
@@ -188,10 +188,7 @@ describe('a task’s Followed by', () => {
     expect(rows[0].querySelector('.watch-row-sub')?.textContent).toBe(
       'Then resume Session S_COORD · 0 of 2 met · checked 5m ago · expires in 20h',
     );
-    expect(rows[0].querySelector('a.watch-row-open')?.getAttribute('href')).toBe('/following?watch=LIVE');
-    const ended = section.querySelector('a.watch-relations-more');
-    expect(ended?.textContent).toBe('1 ended watch');
-    expect(ended?.getAttribute('href')).toBe('/following?tab=history');
+    expect(section.querySelector('a[href^="/following"]')).toBeNull();
 
     await click(
       [...section.querySelectorAll('button')].find((b) => b.textContent?.includes('Follow task')),
@@ -315,7 +312,7 @@ describe('a session’s Followed by', () => {
     );
   });
 
-  it('opens a lone target into its sentence and the ways to it and to the Following page', async () => {
+  it('opens a lone target into its sentence and the way to it', async () => {
     serve([
       watch('W1', {
         lastEvaluatedAt: at(-MINUTE),
@@ -335,7 +332,6 @@ describe('a session’s Followed by', () => {
     const links = [...strip.querySelectorAll<HTMLAnchorElement>('.ct-foot a')];
     expect(links.map((a) => [a.textContent, a.getAttribute('href')])).toEqual([
       ['Open session ›', '/sessions/S1'],
-      ['Manage in Watches ›', '/following'],
     ]);
     // Read-only: no View/Edit/Pause/Stop anywhere, and no button but the caret.
     expect(buttons(strip)).toEqual(['▾']);
@@ -382,8 +378,8 @@ describe('a session’s Followed by', () => {
       ['Running', 'First', '/sessions/S1'],
     ]);
     expect(rows(watches[1])).toEqual([['Queued', 'Third', '/sessions/S3']]);
-    // Several targets: the foot is the way to the Following page alone.
-    expect([...strip.querySelectorAll('.ct-foot a')].map((a) => a.textContent)).toEqual(['Manage in Watches ›']);
+    // Several targets: no one target to lead to, so no foot.
+    expect(strip.querySelector('.ct-foot')).toBeNull();
     expect(buttons(strip.querySelector('.ct-list')!)).toEqual([]);
   });
 
@@ -425,6 +421,71 @@ describe('a session’s Followed by', () => {
     expect([...strip.querySelectorAll('a.ct-row')].map((a) => [a.querySelector('.status-pill')?.textContent, a.getAttribute('href')])).toEqual([
       ['Running', '/sessions/S_A'],
       ['Waiting for your reply', '/sessions/S_B'],
+    ]);
+  });
+
+  it('says a landing target by its landing, not "Waiting for your reply", and opens its coordinator', async () => {
+    const awaiting = { status: 'AWAITING_INPUT', running: false, queued: false };
+    serve([
+      watch('W', {
+        predicate: { kind: 'ALL', over: 'ALL_TARGETS', leaf: 'SESSION_TURN_SETTLED' },
+        targets: [
+          target('SESSION', 'S_OPEN', {
+            targetTitle: 'Land into main · #25',
+            targetStatus: awaiting,
+            targetLanding: { settledAs: null, coordinatorSessionId: 'S_COORD' },
+          }),
+          target('SESSION', 'S_MERGED', {
+            targetTitle: 'Land into main · #24',
+            targetStatus: { status: 'SUCCEEDED', running: false, queued: false },
+            targetLanding: { settledAs: 'MERGED', coordinatorSessionId: 'S_COORD' },
+          }),
+          target('SESSION', 'S_ALONE', {
+            targetTitle: 'Land a task',
+            targetStatus: awaiting,
+            targetLanding: { settledAs: null, coordinatorSessionId: null },
+          }),
+        ],
+        ...resumes('S_ME'),
+      }),
+    ]);
+    await mount(<SessionWatchStrip sessionId="S_ME" />);
+    const strip = container!.querySelector('.watch-strip')!;
+    await click(strip.querySelector('.bg-tray-row'), 'the strip');
+    const rows = [...strip.querySelectorAll('a.ct-row')].map((a) => [
+      a.querySelector('.status-pill')?.textContent,
+      a.querySelector('.status-pill')?.className,
+      a.getAttribute('href'),
+    ]);
+    expect(rows).toEqual([
+      ['Landing', 'status-pill todo', '/sessions/S_COORD'],
+      ['Merged', 'status-pill done', '/sessions/S_COORD'],
+      // A landing whose project has no coordinator keeps its own address.
+      ['Landing', 'status-pill todo', '/sessions/S_ALONE'],
+    ]);
+    expect(strip.textContent).not.toContain('Waiting for your reply');
+  });
+
+  it('names a lone landing target by its landing and leads the foot to its coordinator', async () => {
+    serve([
+      watch('W1', {
+        lastEvaluatedAt: at(-MINUTE),
+        predicate: { kind: 'ANY', over: 'ALL_TARGETS', leaf: 'SESSION_TURN_SETTLED' },
+        targets: [target('SESSION', 'S1', {
+          targetTitle: 'Land into main · #25',
+          ...run('AWAITING_INPUT'),
+          targetLanding: { settledAs: null, coordinatorSessionId: 'S_COORD' },
+        })],
+        ...resumes('S_ME'),
+      }),
+    ]);
+    await mount(<SessionWatchStrip sessionId="S_ME" />);
+    const strip = container!.querySelector('.watch-strip')!;
+    expect(strip.querySelector('.bg-tray-row .status-pill')?.textContent).toBe('Landing');
+    await click(strip.querySelector('.bg-tray-row'), 'the strip');
+    const links = [...strip.querySelectorAll<HTMLAnchorElement>('.ct-foot a')];
+    expect(links.map((a) => [a.textContent, a.getAttribute('href')])).toEqual([
+      ['Open coordinator ›', '/sessions/S_COORD'],
     ]);
   });
 

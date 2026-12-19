@@ -337,7 +337,11 @@ func TestMergeRecoveryLocalOnlyLandingIsNotReportedAsRemoteMerged(t *testing.T) 
 
 func TestMergeRecoveryDoesNotMoveTargetInAnotherWorktree(t *testing.T) {
 	repo, bare, req := recoveryFixture(t)
-	r := mergeToMain(req).Recovery
+	preview := mergeToMain(req)
+	r := preview.Recovery
+	if r == nil || r.Code != "READY" {
+		t.Fatalf("preview: %+v (recovery %+v)", preview, r)
+	}
 	mustGit(t, repo, "checkout", req.Branch)
 	other := filepath.Join(t.TempDir(), "target")
 	mustGit(t, repo, "worktree", "add", other, "main")

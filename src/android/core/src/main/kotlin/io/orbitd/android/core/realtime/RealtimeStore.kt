@@ -118,6 +118,15 @@ class RealtimeStore(
             else Selection(id, it.revision + 1, handle)
         }
     }
+    /** Clears the selected session only if [id] is still selected, so an exiting session's dispose during a page
+     *  transition does not clear a newly opened session's subscription. */
+    fun deselectSession(id: String?) {
+        if (id == null) return
+        val handle = (auth.state.value as? AuthState.SignedIn)?.handle
+        selection.update {
+            if (it.id == id && it.handle === handle) Selection(null, it.revision + 1, handle) else it
+        }
+    }
     /** The Open rows by one `since=` read on the store's cursor, connected or not (the first read has none, and is answered whole with
      * a cursor the next builds on). For a reconcile that must not wait for the stream, which a stopped Activity has closed. */
     suspend fun readOpen(handle: SessionHandle): List<JsonObject> = rest.open(handle, state.value.directory?.sessions?.get("open"))
@@ -415,6 +424,10 @@ class RealtimeStore(
                             hinted = true
                             hints.trySend(Unit)
                         } else {
+                            if (event.type == "session.updated" || event.type == "session.created") {
+                                val open = state.value.directory?.sessions?.get("open")
+                                if (rest.resetOpenForSandboxQueue(handle, event.data, open)) want(setOf(DirectoryList.OPEN))
+                            }
                             if (event.concerns(state.value.session)) touched.value = true
                             held.update { it + event.type }
                             window.trySend(Unit)

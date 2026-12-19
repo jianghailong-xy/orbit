@@ -158,6 +158,17 @@ internal data class WatchTargetStatus(val status: String, val running: Boolean, 
 
 /** The task a session target's session runs (`sessions.task_id`, OrbitKit `WatchTargetTask`): its id, title and standing, as a
  * task target on it reads. */
+/** A landing target's own standing (`targetLanding`): its `settledAs`, null while open, and its project's coordinator. A
+ * landing's run state reads AWAITING_INPUT for as long as it is open, so the strip words it by this instead. */
+internal data class WatchTargetLanding(val settledAs: String?, val coordinatorSessionId: String?) {
+    companion object {
+        fun decode(element: JsonElement?): WatchTargetLanding? {
+            val c = element as? JsonObject ?: return null
+            return WatchTargetLanding(c["settledAs"].watchText(), c["coordinatorSessionId"].watchText()?.takeIf(String::isNotEmpty))
+        }
+    }
+}
+
 internal data class WatchTargetTask(val id: String, val title: String, val status: WatchTargetStatus) {
     companion object {
         /** Null for a session that runs no task, for every task target, from a server older than the field, and for anything that
@@ -184,11 +195,14 @@ internal data class WatchTarget(
     val targetStatus: WatchTargetStatus? = null,
     /** The task a session target's session runs; null on a session that runs none and on every task target. */
     val targetTask: WatchTargetTask? = null,
+    /** A session target that is a landing: how it settled and its project's coordinator; null on every other target. */
+    val targetLanding: WatchTargetLanding? = null,
 ) {
     companion object {
         fun decode(c: JsonObject) = WatchTarget(WatchTargetKind.of(c["targetKind"].watchText()), c["targetResourceId"].watchText().orEmpty(),
             WatchTargetState.of(c["state"].watchText()), c["targetEpoch"].int() ?: 0, c["lastEvaluatedAt"].watchText(),
-            c["targetTitle"].watchText(), WatchTargetStatus.decode(c["targetStatus"]), WatchTargetTask.decode(c["targetTask"]))
+            c["targetTitle"].watchText(), WatchTargetStatus.decode(c["targetStatus"]), WatchTargetTask.decode(c["targetTask"]),
+            WatchTargetLanding.decode(c["targetLanding"]))
     }
 }
 

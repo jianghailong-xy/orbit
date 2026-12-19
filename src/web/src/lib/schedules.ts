@@ -2,6 +2,7 @@ import { useMemo } from 'react';
 import { queryOptions, useQuery, type QueryClient } from '@tanstack/react-query';
 import {
   scheduleNeedsCount,
+  scheduleRunning,
   type ScheduleCard,
   type ScheduleChangeConversationResponse,
   type ScheduleChangeRecord,
@@ -133,6 +134,12 @@ export const sessionScheduleCardsQuery = (sessionId: string) =>
 export function useScheduledNeedsCount(): number {
   const list = useQuery(schedulesQuery());
   return useMemo(() => scheduleNeedsCount(list.data), [list.data]);
+}
+
+/** Whether a scheduled run is running now: the dot on Scheduled in the drawer (scheduleRunning). */
+export function useScheduledRunning(): boolean {
+  const list = useQuery(schedulesQuery());
+  return scheduleRunning(list.data);
 }
 
 /**

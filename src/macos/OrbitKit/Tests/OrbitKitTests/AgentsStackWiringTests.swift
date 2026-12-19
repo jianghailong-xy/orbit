@@ -106,6 +106,38 @@ final class AgentsStackWiringTests: XCTestCase {
                       "still, like reduced motion already drew it")
     }
 
+    /// A covered list holds more than its cues. Its body would otherwise go on reading the session
+    /// models under the pushed page, and every session event would regroup and re-diff a list nobody
+    /// can see. The workspace's list and a folder's page both read the same switch, draw what they
+    /// held while it is off, and thaw as soon as they come on screen again: `onAppear` covers the
+    /// interactive swipe back, which shows the list before the stack pops. The Mac never holds,
+    /// because its `liveRowCues` follows the window.
+    func testACoveredListReadsNoModelsAndThawsWhenShown() throws {
+        let panes = code(try slice(try appSource("Views/AgentsView.swift"),
+                                   from: "struct AgentPanes: View {", to: "struct TitledListSection<"))
+        let folder = code(try slice(try appSource("Views/SessionFolderPage.swift"),
+                                    from: "struct SessionFolderPage: View {",
+                                    to: "private struct SessionFolderManagement: ViewModifier {"))
+        for (name, view) in [("AgentPanes", panes), ("SessionFolderPage", folder)] {
+            XCTAssertTrue(view.contains("private var listShowing: Bool { liveRowCues || uncovering }"),
+                          "\(name): showing is the stack's switch, or a swipe back already showing it")
+            XCTAssertTrue(view.contains("private var listShowing: Bool { true }"),
+                          "\(name): the Mac never holds")
+            XCTAssertTrue(view.contains("listingMemo.value(for: listInputs, showing: listShowing, compute: Self.grouping)"),
+                          "\(name): the grouping is held while covered")
+            XCTAssertTrue(view.contains("let _ = heldReadings.value(showing: listShowing) { freshReadings }"),
+                          "\(name): the body's other model reads are held with it")
+            XCTAssertTrue(view.contains("private var covered: Readings? { listShowing ? nil : heldReadings.current }"),
+                          "\(name): a covered body reads the held readings")
+            XCTAssertTrue(view.contains(".onAppear { if !liveRowCues { uncovering = true } }"),
+                          "\(name): a swipe back thaws the list as it comes on screen")
+            XCTAssertTrue(view.contains(".onDisappear { uncovering = false }"),
+                          "\(name): an abandoned swipe covers it again")
+            XCTAssertTrue(view.contains(".onChange(of: liveRowCues) { _, _ in uncovering = false }"),
+                          "\(name): the stack moving starts over from the switch")
+        }
+    }
+
     /// One row, two containers. The row view is built once — what differs is who moves the screen:
     /// the three-column `List`'s selection, or the compact row's own destination value. Neither
     /// shape draws a highlight it cannot open, because both read the same stack. The wrapper is the
@@ -252,14 +284,11 @@ final class AgentsStackWiringTests: XCTestCase {
     func testTheWideDetailOpensTheStacksRootOnAnUnfocusedDraft() throws {
         let views = try appSource("Views/AgentsView.swift")
         let shows = code(try slice(views, from: "private var showsDraft: Bool {", to: "\n    }"))
-        let ios = try slice(shows, from: "#if os(iOS)", to: "#else")
-        let mac = try slice(shows, from: "#else", to: "#endif")
-        XCTAssertTrue(ios.contains("return app.composingAgentSession || app.sectionAtRoot || app.folderPage != nil"),
-                      "on iOS the pane's root is the draft too — an empty stack, or only the column's folder")
-        XCTAssertTrue(mac.contains("return app.composingAgentSession || app.sectionAtRoot || app.folderPage != nil"),
-                      "on macOS the pane's root and open folder with no session selected show the draft too, matching web")
-        XCTAssertTrue(mac.contains("app.selectedAgentSessionID == nil && app.macProjectColumnAddress == nil"),
-                      "on macOS folding a project column with no session open also falls back to the draft")
+        XCTAssertTrue(shows.contains("app.composingAgentSession || app.selectedAgentSessionID == nil"),
+                      "with no session open the pane is the draft, whatever page the column beside it shows")
+        XCTAssertFalse(views.contains("ContentUnavailableView(\"Select a session\"")
+                           || views.contains("Label(\"Select a session\""),
+                       "there is no placeholder page to pass through on the way to it")
 
         let main = code(try appSource("Views/MainView.swift"))
         let panelDetail = try slice(main, from: "private var showsDetail: Bool {", to: "case .projects:")

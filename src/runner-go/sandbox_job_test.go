@@ -3,6 +3,7 @@
 package main
 
 import (
+	"context"
 	"encoding/json"
 	"fmt"
 	"net/http"
@@ -255,4 +256,47 @@ func TestSandboxJobRecordCarriesTheSandbox(t *testing.T) {
 func mustRead(path string) []byte {
 	data, _ := os.ReadFile(path)
 	return data
+}
+
+// A bg_run {sandbox} job runs its command in the sandbox: on this machine there is only the `orbit sandbox exec` that
+// waits for it, which costs no more than a watch. It holds the checkout like any job the runner hosts, and takes no
+// admission slot: on 2026-12-16 three sessions' sandbox checks held three of Orbit Cloud's eight slots while new
+// sessions queued behind them.
+func TestSandboxJobHoldsTheCheckoutWithoutTakingAnAdmissionSlot(t *testing.T) {
+	fake := filepath.Join(t.TempDir(), "fake-orbit")
+	if err := os.WriteFile(fake, []byte("#!/bin/sh\nexec sleep 300\n"), 0o755); err != nil {
+		t.Fatal(err)
+	}
+	old := sandboxJobExecutable
+	sandboxJobExecutable = func() string { return fake }
+	t.Cleanup(func() { sandboxJobExecutable = old })
+
+	pool := newSessionPool(1)
+	events := &bgJobEvents{}
+	ctx, cancel := context.WithCancel(context.Background())
+	bg := newBgTailer(ctx, events.emit, pool.worktreeHoldsFor("checker"))
+	dir, scratch := t.TempDir(), t.TempDir()
+	t.Cleanup(func() {
+		for _, job := range bg.listJobs(false) {
+			bg.killJob(job.JobID, bgKillTeardownGrace)
+		}
+		bg.stopAll()
+		cancel()
+	})
+
+	job, err := bg.startJob(bgJobSpec{
+		Command: "make test", Kind: bgKindJob, Sandbox: "sbx-12", Dir: dir, ScratchDir: scratch,
+	})
+	if err != nil {
+		t.Fatalf("a sandbox job was refused: %v", err)
+	}
+	if !job.HoldsWorktree {
+		t.Error("a sandbox job does not hold the checkout")
+	}
+	if holders := pool.worktreeHolders("checker"); len(holders) != 1 || holders[0].kind != worktreeHeldByBackgroundJob {
+		t.Errorf("holders of the checkout = %v, want the sandbox job", holders)
+	}
+	if idle := pool.admissionIdleCapacity(); idle != 1 {
+		t.Fatalf("idle capacity beside a sandbox job = %d, want 1: a sandbox job takes no admission slot", idle)
+	}
 }

@@ -16,10 +16,9 @@ import (
 // one place that says it: bgJobService.handle's `run`, which every engine's bg_run and a shell that reaches
 // the socket by itself all come through.
 //
-//	Plan, Don't Ask      refused, with what to do instead
-//	Default, Accept Edits a card, showing what would run
-//	Auto, Bypass         started
-//	DeepSeek Harness Auto started if it is routine (dshAutoRoutineEscalation), otherwise a card
+//	Plan, Don't Ask                             refused, with what to do instead
+//	Default, Accept Edits                       a card, showing what would run
+//	Bypass, Auto                                started
 //
 // A card can take longer than this door or an engine's tool call can stay open (bgSocketTimeout, and the
 // call deadlines of envMCPCallTimeout), so a job in front of a person does not hold the call. It is
@@ -59,6 +58,10 @@ const (
 		" allow it, it starts as this same job; if they refuse, it never runs. bg_output reads where it stands, and" +
 		" bg_kill withdraws it."
 
+	// How a refusal that answers a card begins, which bg_run's receipt reads as a declined card (tool_receipt.go).
+	bgGateRefusedLead    = "Not started. The owner refused this job"
+	bgGateUnansweredLead = "Not started. Nobody answered the card for this job"
+
 	// What the job's own output says about the wait, which a wake quotes: the note is for the call that returns it.
 	bgGateWaitingLine = "[orbit] Waiting for the owner's approval. This command has not started."
 	bgGateAllowedLine = "[orbit] The owner allowed this job. It is starting now."
@@ -90,23 +93,11 @@ func (s *bgJobService) admit(spec bgJobSpec) bgGateVerdict {
 	case "bypassPermissions":
 		return bgGateVerdict{}
 	case "auto", "":
-		// An unset mode is the server's floor, Auto (apiserver common/permission-mode.ts). DeepSeek Harness
-		// keeps a file sandbox in Auto, and a job outside it is an escalation, judged by Auto's own rule.
-		return bgGateVerdict{ask: s.engine == providerDsh && !s.routineOnDsh(spec)}
+		// An unset mode is the server's floor, Auto (apiserver common/permission-mode.ts). Auto starts a job
+		// unasked, as it runs any shell command unasked, on every engine.
+		return bgGateVerdict{}
 	}
 	return bgGateVerdict{ask: true}
-}
-
-// routineOnDsh applies Auto's rule for one sandbox escalation to a job. The rule reads a command line, so a
-// request that also sets variables is not routine: LD_PRELOAD or BASH_ENV change what that line does. The
-// session's other directories (its uploads) count as the workspace does, as they do inside the session.
-func (s *bgJobService) routineOnDsh(spec bgJobSpec) bool {
-	if s.requestSetsEnv(spec) {
-		return false
-	}
-	return dshAutoRoutineEscalation(dshPermissionAsk{Name: "bash", Input: map[string]interface{}{
-		"command": spec.Command, "workdir": spec.Dir, "sandbox_permissions": "require_escalated",
-	}}, s.execDir, s.extraDirs...)
 }
 
 // requestSetsEnv reports whether a job's environment holds anything beyond the agent's own.
@@ -169,9 +160,9 @@ func (s *bgJobService) cardInput(spec bgJobSpec) map[string]interface{} {
 // askOwner files the card for a job and waits for its answer: "" for a yes, and otherwise what to tell the
 // agent. The card is the job's, under the job's own id, so a retried filing finds the same card, and it asks
 // nobody twice. Nothing but ALLOWED lets the job start.
-func (s *bgJobService) askOwner(ctx context.Context, jobID string, input map[string]interface{}) string {
+func (s *bgJobService) askOwner(ctx context.Context, jobID string, input map[string]interface{}) (string, *ApprovalDecisionResponse) {
 	if s.t == nil {
-		return "Not started. Orbit could not ask the owner: this runner has no control plane to file a card on."
+		return "Not started. Orbit could not ask the owner: this runner has no control plane to file a card on.", nil
 	}
 	approvalID, err := s.t.createApproval(ctx, s.sessionID, map[string]interface{}{
 		"toolName": bgGateCardToolName, "input": input, "toolUseId": jobID, "backgroundJobId": jobID,
@@ -179,14 +170,38 @@ func (s *bgJobService) askOwner(ctx context.Context, jobID string, input map[str
 	if err == nil {
 		var decision *ApprovalDecisionResponse
 		if decision, err = awaitApprovalDecision(ctx, s.t, s.sessionID, approvalID); err == nil {
-			return bgGateRefusalFrom(decision)
+			return bgGateRefusalFrom(decision), decision
 		}
 	}
 	if ctx.Err() != nil {
-		return "Not started. It was withdrawn before the owner answered."
+		return "Not started. It was withdrawn before the owner answered.", nil
 	}
 	return fmt.Sprintf("Not started. Orbit could not get the owner's answer (%v). Try bg_run again in a moment;"+
-		" do not use Bash with run_in_background instead.", err)
+		" do not use Bash with run_in_background instead.", err), nil
+}
+
+// bgJobApproval is what became of a gated job's card, as its status reports it and bg_run's receipt reads it
+// (tool_receipt.go): pending while the card is open, then the server's answer. A job the gate started at once has
+// none, which is the one case its receipt calls not_required. The server answers some cards itself: an owner's
+// standing workspace rule (standingGrant) starts a job as fast as no card at all, and only this tells them apart.
+type bgJobApproval struct {
+	Outcome       string `json:"outcome"`
+	Decision      string `json:"decision,omitempty"`
+	DecidedBy     string `json:"decidedBy,omitempty"`
+	StandingGrant bool   `json:"standingGrant,omitempty"`
+}
+
+// bgJobApprovalFrom records the server's answer to a job's card; nil when none came (withdrawn, unreachable).
+func bgJobApprovalFrom(decision *ApprovalDecisionResponse) *bgJobApproval {
+	if decision == nil {
+		return nil
+	}
+	outcome := approvalOutcomeDeclined
+	if decision.Status == "ALLOWED" {
+		outcome = approvalOutcomeApproved
+	}
+	return &bgJobApproval{Outcome: outcome, Decision: decision.Status, DecidedBy: decision.DecidedByID,
+		StandingGrant: decision.StandingGrant}
 }
 
 // bgGateRefusalFrom says what became of a card that was answered: "" for a yes.
@@ -196,16 +211,16 @@ func bgGateRefusalFrom(decision *ApprovalDecisionResponse) string {
 	case "ALLOWED":
 		return ""
 	case "DENIED":
-		refusal := "Not started. The owner refused this job, so it did not run."
+		refusal := bgGateRefusedLead + ", so it did not run."
 		if message != "" {
-			refusal = "Not started. The owner refused this job, so it did not run: " + message + "."
+			refusal = bgGateRefusedLead + ", so it did not run: " + message + "."
 		}
 		return refusal + " Do not retry it with bg_run or Bash: ask the owner what they want instead."
 	}
 	// Nobody answered: the card was collected because nothing was left to read it (ABANDONED).
-	refusal := "Not started. Nobody answered the card for this job before it was withdrawn."
+	refusal := bgGateUnansweredLead + " before it was withdrawn."
 	if message != "" {
-		refusal = "Not started. Nobody answered the card for this job before it was withdrawn: " + message + "."
+		refusal = bgGateUnansweredLead + " before it was withdrawn: " + message + "."
 	}
 	return refusal + " Run bg_run again if it is still needed."
 }
@@ -213,8 +228,9 @@ func bgGateRefusalFrom(decision *ApprovalDecisionResponse) string {
 // bgGatedJob is a job waiting for its card, as startGatedJob and its goroutine share it.
 type bgGatedJob struct {
 	*bgPreparedJob
-	// ask files the card and waits for the answer: "" for a yes, and otherwise why it did not start.
-	ask func(ctx context.Context, jobID string) string
+	// ask files the card and waits for the answer: "" for a yes, and otherwise why it did not start, with the
+	// server's answer when one came.
+	ask func(ctx context.Context, jobID string) (string, *ApprovalDecisionResponse)
 	// answered closes when the card's answer has been acted on, whichever it was.
 	answered chan struct{}
 	// refusal is why the job did not start, read after answered closes.
@@ -225,7 +241,7 @@ type bgGatedJob struct {
 // the answer for at most bgGateInlineWait.
 func (s *bgJobService) startGatedJob(spec bgJobSpec) (bgJobStatus, error) {
 	input := s.cardInput(spec)
-	gated, err := s.bg.holdJobForOwner(spec, func(ctx context.Context, jobID string) string {
+	gated, err := s.bg.holdJobForOwner(spec, func(ctx context.Context, jobID string) (string, *ApprovalDecisionResponse) {
 		return s.askOwner(ctx, jobID, input)
 	})
 	if err != nil {
@@ -240,7 +256,7 @@ func (s *bgJobService) startGatedJob(spec bgJobSpec) (bgJobStatus, error) {
 
 // holdJobForOwner is startJob for a job that waits for its card first. Its goroutine holds the place prepareJob
 // reserved for the job's waiter, and hands it on when the process starts.
-func (b *bgTailer) holdJobForOwner(spec bgJobSpec, ask func(ctx context.Context, jobID string) string) (*bgGatedJob, error) {
+func (b *bgTailer) holdJobForOwner(spec bgJobSpec, ask func(ctx context.Context, jobID string) (string, *ApprovalDecisionResponse)) (*bgGatedJob, error) {
 	prepared, err := b.prepareJob(spec)
 	if err != nil {
 		return nil, err
@@ -257,6 +273,7 @@ func (b *bgTailer) holdJobForOwner(spec bgJobSpec, ask func(ctx context.Context,
 		return nil, errRunnerShuttingDown
 	}
 	job.awaitingOwner = true
+	job.approval = &bgJobApproval{Outcome: approvalOutcomePending}
 	job.startedAt, job.lastOutputAt = now, now
 	if b.jobs == nil {
 		b.jobs = map[string]*bgJob{}
@@ -280,10 +297,11 @@ func (b *bgTailer) holdJobForOwner(spec bgJobSpec, ask func(ctx context.Context,
 // wait and an answer arriving at the same moment cannot each leave the telling to the other.
 func (b *bgTailer) awaitOwnerThenStart(g *bgGatedJob) {
 	job := g.job
-	refusal := g.ask(g.ctx, job.id)
+	refusal, decision := g.ask(g.ctx, job.id)
 
 	b.mu.Lock()
 	job.awaitingOwner = false
+	job.approval = bgJobApprovalFrom(decision)
 	told := job.ownerWaitAnnounced
 	killed := job.killReason != "" || g.ctx.Err() != nil
 	stopping := b.stopping || b.runnerStoppingLocked()

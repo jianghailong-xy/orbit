@@ -129,8 +129,9 @@ class WikiIncrementShellTest {
     // MARK: A12-2 — one number waiting on the owner, and Activity
 
     /** What waits on the owner is one number — every space's proposals and the things each plan waits for: the drawer's
-     * Wiki row and the bar's Activity say it "5 waiting on you", and Activity's amber banners add up to it — the proposals
-     * with the other space's share on the line, then one banner per kind of thing the plan waits for. */
+     * Wiki row and the bar's Activity say it "5 waiting on you". Activity's amber banners say this space's part of it — its
+     * own proposals, then one banner per kind of thing the plan waits for — as wikova's are reviewed in wikova
+     * (owner, 2026-12-17). */
     @Test fun theDrawerTheBarAndActivitySayOneNumber() {
         shell.spaces = spaces(orbit = mapOf("pendingOps" to 1, "planWaiting" to 2), wikova = mapOf("pendingOps" to 2, "planWaiting" to 0))
         shell.plans = mapOf(WikiShell.SPACE to planWithDraftAndOneChange())
@@ -146,7 +147,7 @@ class WikiIncrementShellTest {
         press("wiki-bar-activity")
         awaitTag("wiki-status-line")
         awaitText("Plan draft ready to confirm")
-        val banners = listOf("3 proposals to review · 2 in wikova", "Plan draft ready to confirm", "1 plan change to review")
+        val banners = listOf("1 proposal to review", "Plan draft ready to confirm", "1 plan change to review")
         banners.forEach { awaitText(it) }
         // The bar names the page and the space, by its repository's last segment.
         assertEquals("orbit", barSubtitle())

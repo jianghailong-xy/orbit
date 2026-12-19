@@ -529,10 +529,40 @@ describe('a challenge', () => {
       shared.challenge.after.retire,
     ]);
     expect(shared.challenge.after.label).toBe('After');
-    expect(shared.challenge.after.retire).toContain('This cannot be undone.');
+    expect(shared.challenge.after.retire).not.toContain('This cannot be undone.');
     expect(WIKI_RETIRE_NOTE).toBe(shared.challenge.retireNote);
+    expect(WIKI_RETIRE_NOTE).not.toContain('This cannot be undone.');
+    expect(wikiRevertBody({ revertAdds: 0, revertAmends: 0, revertRetires: 2, revertSupersedes: 1 })).toBe(
+      'The 3 changes it applied are undone: 2 retired entries are restored and 1 superseded entry is restored. Restored entries return as unreviewed.',
+    );
     expect(WIKI_CHALLENGE_WAITS).toBe(shared.challenge.waits);
     expect(WIKI_CHALLENGED).toBe(shared.challenge.challenged);
     expect(WIKI_AMEND_NOTE).toBe(shared.challenge.amendNote);
+  });
+});
+
+describe('what a run settled about spot checks (reviewModes.spotChecks.settled)', () => {
+  it('groups them with what it settled about challenges, each undoable alone while the server lists it', () => {
+    const op = (id: string, seq: number, kind: 'amend' | 'retire', payload: Record<string, unknown>) => ({
+      id, changesetId: 'run', seq, op: kind, entryId: `entry-${seq}`, baseRevision: 2, similar: [], tainted: false, decision: 'auto_applied',
+      decisionReason: null, decisionNote: null, resultEntryId: `entry-${seq}`, resultRevision: kind === 'retire' ? null : 3, decidedAt: null,
+      appliedByMode: 'automatic', spotCheck: false, verification: null,
+      payload: { op: kind, entryId: `entry-${seq}`, baseRevision: 2, settlesSpotCheck: `card-${seq}`, trust: 'auto', ...payload },
+    });
+    const view = {
+      id: 'run', spaceId: 'space-1', origin: 'maintenance', status: 'settled', appliedByMode: 'automatic', entries: [],
+      counts: { applied: 2, auto: 0, unreviewed: 0, rejectedByCheck: 0, toReview: 0 }, revertible: true, revert: { adds: 0, amends: 1, retires: 1 },
+      undoableOpIds: ['op-retire'], undoneOpIds: ['op-amend'],
+      ops: [
+        op('op-retire', 0, 'retire', { reason: 'Nothing in src/app.go says so.', before: { title: 'A', summary: 'what it said' } }),
+        op('op-amend', 1, 'amend', { reason: 'It starts in main.', changes: { summary: 'new' }, before: { title: 'B', summary: 'old' } }),
+      ],
+    } as unknown as Parameters<typeof wikiRunSummary>[0];
+    const summary = wikiRunSummary(view);
+    expect(summary.amended).toEqual([]);
+    expect(summary.settled.map((row) => [row.op.id, row.reason, row.before, row.undoable, row.undone])).toEqual([
+      ['op-retire', 'Nothing in src/app.go says so.', ['what it said'], true, false],
+      ['op-amend', 'It starts in main.', ['old'], false, true],
+    ]);
   });
 });

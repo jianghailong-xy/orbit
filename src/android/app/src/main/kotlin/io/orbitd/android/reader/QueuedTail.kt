@@ -187,11 +187,20 @@ internal data class HeldCancel(val turnId: String, val words: String)
  * The message under the held tag when it is the accepted head — the last one, no runner's echo yet (web `cancellableHeldTurn`): Cancel
  * beside `Queued · runner full` withdraws it. Never the session's opening prompt (the listing's `opening`), which the server keeps.
  */
-internal fun cancellableHeldTurn(rows: List<JsonObject>, events: List<RunEvent>): HeldCancel? {
-    val turnId = acceptedHeads(rows, events).lastOrNull()?.turnId ?: return null
+internal fun cancellableHeldTurn(rows: List<JsonObject>, events: List<RunEvent>): HeldCancel? =
+    acceptedHeads(rows, events).lastOrNull()?.turnId?.let { heldCancelOf(rows, it) }
+
+/**
+ * Every accepted head with nothing holding it is as much the reader's to take back (web `AcceptedTurnCancelCtx`): the server withdraws
+ * one no runner has leased yet and refuses once one has, so its bubble offers Cancel until its echo lands. By turn id; never the opening.
+ */
+internal fun cancellableAcceptedTurns(rows: List<JsonObject>, events: List<RunEvent>): Map<String, HeldCancel> =
+    acceptedHeads(rows, events).mapNotNull { head -> head.turnId?.let { heldCancelOf(rows, it) } }.associateBy { it.turnId }
+
+private fun heldCancelOf(rows: List<JsonObject>, turnId: String): HeldCancel? {
     val row = rows.firstOrNull { it.text("placement") == "accepted" && it.text("turnId")?.let { id -> ObjectId.same(id, turnId) } == true }
         ?: return null
-    if (row["opening"] == JsonPrimitive(true)) return null
+    if (row["opening"] == JsonPrimitive(true) || row.text("kind") == "steer") return null
     return HeldCancel(turnId, Translation.turn(row["translation"])?.original ?: row.text("content").orEmpty())
 }
 
@@ -290,7 +299,7 @@ internal fun QueuedTurnRow(turn: QueuedTurn, open: (String) -> Unit, cancelEnabl
             turn.translation?.held == true && turn.turnId != null -> {
                 val doors = LocalSessionConsole.current?.composer
                 UserTurnColumn {
-                    QueuedAttachments(turn, open)
+                    QueuedAttachments(turn, open, hasFollowingText = turn.translation.original.isNotBlank())
                     turn.translation.original.takeIf { it.isNotBlank() }?.let { UserWordsBubble(it, null, open) }
                     UserTranslationFoot(turn.translation, flipped = false, onFlip = {},
                         retry = doors?.let { { it.translationAction("turns/${turn.turnId}/translation/retry") } },
@@ -300,8 +309,9 @@ internal fun QueuedTurnRow(turn: QueuedTurn, open: (String) -> Unit, cancelEnabl
             }
             // The reader's own message, drawn as its sent turn will be (iOS `UserBubbleView`), the queue's line under it.
             else -> UserTurnColumn {
-                QueuedAttachments(turn, open)
-                turn.event.fields.text("text")?.takeIf { it.isNotBlank() }?.let { UserWordsBubble(it, null, open) }
+                val queuedText = turn.event.fields.text("text")
+                QueuedAttachments(turn, open, hasFollowingText = !queuedText.isNullOrBlank())
+                queuedText?.takeIf { it.isNotBlank() }?.let { UserWordsBubble(it, null, open) }
                 foot()
             }
         }
@@ -313,8 +323,8 @@ private fun SteerLine() = Text("Sending…", Modifier.testTag("queued-steer"), s
     color = MaterialTheme.colorScheme.onSurfaceVariant)
 
 @Composable
-private fun QueuedAttachments(turn: QueuedTurn, open: (String) -> Unit) {
+private fun QueuedAttachments(turn: QueuedTurn, open: (String) -> Unit, hasFollowingText: Boolean = false) {
     UserTurnAttachments(turn.event.fields.objects("attachments").mapNotNull { a ->
         a.text("id")?.let { id -> SentFile("orbit-attachment:$id", a.text("name"), a.text("mime")) }
-    }, open)
+    }, open, hasFollowingText = hasFollowingText)
 }

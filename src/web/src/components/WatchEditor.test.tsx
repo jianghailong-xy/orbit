@@ -4,8 +4,8 @@ import { createRoot, type Root } from 'react-dom/client';
 import { QueryClient, QueryClientProvider } from '@tanstack/react-query';
 import { MemoryRouter } from 'react-router-dom';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
-import type { WatchView } from '@orbit/shared';
-import { WatchEditorModal, type WatchEditorMode } from './WatchEditor';
+import type { WatchTargetKind, WatchView } from '@orbit/shared';
+import { WatchEditorModal } from './WatchEditor';
 
 /**
  * Following and editing a watch, pressed in a real document. What is asserted is the request the
@@ -76,7 +76,7 @@ async function settle(): Promise<void> {
   }
 }
 
-async function open(mode: WatchEditorMode): Promise<void> {
+async function open(targets: readonly { kind: WatchTargetKind; id: string }[]): Promise<void> {
   const client = new QueryClient({
     defaultOptions: { queries: { retry: false, gcTime: 0 }, mutations: { retry: false } },
   });
@@ -84,7 +84,7 @@ async function open(mode: WatchEditorMode): Promise<void> {
   document.body.appendChild(container);
   const next = createRoot(container);
   root = next;
-  const node: ReactElement = <WatchEditorModal mode={mode} onClose={onClose} />;
+  const node: ReactElement = <WatchEditorModal targets={targets} onClose={onClose} />;
   await act(async () => {
     next.render(
       <MemoryRouter>
@@ -177,7 +177,7 @@ afterEach(async () => {
 describe('following a target', () => {
   it('sends a one-shot notify watch with the default condition and deadline', async () => {
     serve({ 'POST /watches': () => watch() });
-    await open({ kind: 'create', targets: [{ kind: 'TASK', id: 'T1' }] });
+    await open([{ kind: 'TASK', id: 'T1' }]);
 
     expect(dialogTitle()).toBe('Follow task');
     expect(dialog()?.textContent).toContain('Web Watch cards');
@@ -205,7 +205,7 @@ describe('following a target', () => {
 
   it('sends the condition and the deadline that were chosen', async () => {
     serve({ 'POST /watches': () => watch() });
-    await open({ kind: 'create', targets: [{ kind: 'TASK', id: 'T1' }] });
+    await open([{ kind: 'TASK', id: 'T1' }]);
     await choose('Is done');
     await choose('7 days');
     await click(button('Follow'), 'Follow');
@@ -219,7 +219,7 @@ describe('following a target', () => {
 
   it('offers a session only the conditions a session can meet', async () => {
     serve({});
-    await open({ kind: 'create', targets: [{ kind: 'SESSION', id: 'S1' }] });
+    await open([{ kind: 'SESSION', id: 'S1' }]);
     const options = [...document.body.querySelectorAll('.watch-editor-option')].map((o) => o.textContent);
     expect(options).toEqual([
       'Finishes its turn',
@@ -240,7 +240,7 @@ describe('following a target', () => {
         });
       },
     });
-    await open({ kind: 'create', targets: [{ kind: 'TASK', id: 'T1' }] });
+    await open([{ kind: 'TASK', id: 'T1' }]);
     await click(button('Follow'), 'Follow');
 
     expect(dialog()?.querySelector('[role="alert"]')?.textContent).toBe(
@@ -262,7 +262,7 @@ describe('following a target', () => {
       }),
       'POST /watches': () => watch(),
     });
-    await open({ kind: 'create', targets: [{ kind: 'SESSION', id: 'S_TARGET' }] });
+    await open([{ kind: 'SESSION', id: 'S_TARGET' }]);
     await choose('Resume a session');
     expect(button('Follow')?.disabled, 'nothing to resume yet').toBe(true);
 
@@ -295,7 +295,7 @@ describe('following a target', () => {
         ]),
       ),
     );
-    await open({ kind: 'create', targets: [{ kind: 'SESSION', id: 'S_TARGET' }] });
+    await open([{ kind: 'SESSION', id: 'S_TARGET' }]);
     await choose('Resume a session');
     const input = dialog()!.querySelector<HTMLInputElement>('[role="combobox"]')!;
     await press(input, 'the session picker');
@@ -318,65 +318,5 @@ describe('following a target', () => {
     await settle();
     expect(offered()).toEqual(['Hit for coo']);
     expect(searched).toEqual(['', 'coo']);
-  });
-});
-
-describe('editing a watch', () => {
-  it('keeps the deadline unless asked, and sends only what changed', async () => {
-    serve({ 'PATCH /watches/W1': (init) => ({ ...watch(), ...(init?.body as object) }) });
-    await open({ kind: 'edit', watch: watch() });
-
-    expect(dialogTitle()).toBe('Edit watch');
-    expect(button('Save')?.disabled, 'nothing changed yet').toBe(true);
-    await choose('Fails');
-    await click(button('Save'), 'Save');
-
-    expect(writes).toEqual([
-      [
-        '/watches/W1',
-        {
-          method: 'PATCH',
-          body: { predicateVersion: 1, predicate: { kind: 'ALL', over: 'ALL_TARGETS', leaf: 'TASK_FAILED' } },
-        },
-      ],
-    ]);
-    expect(onClose).toHaveBeenCalled();
-  });
-
-  it('moves the deadline alone, counted from now', async () => {
-    serve({ 'PATCH /watches/W1': () => watch() });
-    await open({ kind: 'edit', watch: watch() });
-    expect(dialog()?.textContent).toContain('Keep (in 21h)');
-    await choose('1 hour');
-    await click(button('Save'), 'Save');
-
-    expect(writes).toEqual([['/watches/W1', { method: 'PATCH', body: { ttlSeconds: 3_600 } }]]);
-  });
-
-  it('shows a condition it cannot say rather than flattening it, and still moves its deadline', async () => {
-    serve({ 'PATCH /watches/W1': () => watch() });
-    await open({
-      kind: 'edit',
-      watch: watch({
-        predicate: {
-          kind: 'ALL_OF',
-          operands: [
-            { kind: 'ALL', over: 'ALL_TARGETS', leaf: 'TASK_DONE' },
-            { kind: 'ANY', over: 'ALL_TARGETS', leaf: 'SESSION_NEEDS_ATTENTION' },
-          ],
-        },
-        targets: [
-          { targetKind: 'TASK', targetResourceId: 'T1', state: 'OBSERVED', targetEpoch: 0, lastEvaluatedAt: null },
-          { targetKind: 'SESSION', targetResourceId: 'S1', state: 'OBSERVED', targetEpoch: 0, lastEvaluatedAt: null },
-        ],
-      }),
-    });
-    const fixed = document.body.querySelector('.watch-editor-fixed')?.textContent ?? '';
-    expect(fixed).toContain('When the task is done, and the session asks for an approval');
-    expect(document.body.querySelectorAll('.watch-editor-options [role="radio"]')).toHaveLength(0);
-
-    await choose('3 days');
-    await click(button('Save'), 'Save');
-    expect(writes).toEqual([['/watches/W1', { method: 'PATCH', body: { ttlSeconds: 3 * 86_400 } }]]);
   });
 });

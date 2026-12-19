@@ -106,9 +106,6 @@ export function runnerDiskFree(free: string): string {
 // MARK: Capacity
 
 export const RUNNER_MAX_CONCURRENT = 'Max Concurrent';
-/** Max Concurrent's dialog, opened from its `3/16`: when a change takes effect. The unit after the field says
- *  what the number is. */
-export const RUNNER_MAX_CONCURRENT_HINT = 'Applies to the next session it picks up — no restart.';
 /** After the dialog's field: what the number counts. */
 export const RUNNER_MAX_CONCURRENT_UNIT = 'sessions at once';
 /** The dialog's − and + beside its field. */
@@ -131,7 +128,7 @@ export const RUNNER_KEEP_FREE_10_GB = '10 GB';
 export const RUNNER_KEEP_FREE_20_GB = '20 GB';
 export const RUNNER_KEEP_FREE_50_GB = '50 GB';
 export const RUNNER_CAPACITY_FOOTER =
-  'Max Concurrent applies to the next session it picks up — no restart. Below Keep Free, new sessions and ' +
+  'Below Keep Free, new sessions and ' +
   'task runs wait until space frees up, and finished worktrees are cleaned up sooner.';
 
 /** An amount of disk, already formatted by runnerAttention's formatDiskGb (`9.4`, `197`). */
@@ -158,6 +155,12 @@ export const RUNNER_ENGINE_NO_QUOTA_LIMIT = 'No quota limit';
 export const RUNNER_ENGINE_COULDNT_CHECK = 'Couldn’t check';
 /** The quota column when the sign-in check gave no answer — no reading at all, rather than a zero. */
 export const RUNNER_ENGINE_NO_READING = 'No reading';
+/** An Antigravity account whose quota read ended without an answer (board 08), in place of its
+ *  buckets; RUNNER_ENGINE_QUOTA_NO_ANSWER when agy's error reads as the network. */
+export const RUNNER_ENGINE_QUOTA_UNREAD = 'Couldn’t read quota';
+export const RUNNER_ENGINE_QUOTA_NO_ANSWER = 'Couldn’t read quota — Google didn’t answer';
+/** Under agy's own error when it reads as the network, before when the read was tried. */
+export const RUNNER_ENGINE_QUOTA_CHECK_NETWORK = 'Check this machine’s network or proxy for googleapis.com';
 /** An engine running on configured Orbit API keys rather than a runner sign-in (DeepSeek Harness, OpenCode). */
 export const RUNNER_ENGINE_USES_API_KEYS = 'Uses API keys';
 /** OpenCode's status when neither its CLI nor Orbit has a provider key configured. */
@@ -215,6 +218,10 @@ export function runnerEngineAccountsSignedIn(count: number): string {
  *  "0 of N accounts available", which reads as "nothing is logged in". */
 export function runnerEngineCouldntCheckAccounts(count: number): string {
   return `couldn’t check ${count} accounts`;
+}
+
+export function runnerEngineQuotaTried(when: string): string {
+  return `Tried ${when}`;
 }
 
 /** The tail of that count when the check answered for some of the accounts only. */

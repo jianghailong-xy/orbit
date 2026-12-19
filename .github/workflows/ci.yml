@@ -36,7 +36,7 @@ jobs:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
           fetch-depth: 0
-      - uses: actions/setup-node@949feb2413d6458794dcd2491c4babbbce0c15c1 # v7.1.0
+      - uses: actions/setup-node@8fccf151e3ba8038c300f83b40c8fd1e94f9c5ce # v7.2.0
         with:
           node-version: 26
           cache: npm
@@ -107,6 +107,10 @@ jobs:
         run: npm run test:registry-prune
       - name: Test macOS runner signing
         run: npm run test:macos-runner-signing
+      # scripts/local-ci.sh's run helper: progress lines from a job's own output, so a slow job is not killed as stalled.
+      # scripts/apiserver-test-compile.sh: one apiserver test compile at a time on a host.
+      - name: Test local-ci's progress lines and the apiserver compile lock
+        run: npm run test:local-ci
 
   # The dependency audit, as a job of its own. As a step of the JavaScript job it ran ahead of
   # Prisma generation, the build and the workspace tests, so a high advisory published against an
@@ -121,7 +125,7 @@ jobs:
     timeout-minutes: 10
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
-      - uses: actions/setup-node@949feb2413d6458794dcd2491c4babbbce0c15c1 # v7.1.0
+      - uses: actions/setup-node@8fccf151e3ba8038c300f83b40c8fd1e94f9c5ce # v7.2.0
         with:
           node-version: 26
       # `npm audit --audit-level=high`, except for the advisories scripts/npm-audit-allowlist.json names, each
@@ -258,7 +262,7 @@ jobs:
       # repository's history are plain specs, and the only pg specs that run `git` at all build
       # their own throwaway repositories.
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
-      - uses: actions/setup-node@949feb2413d6458794dcd2491c4babbbce0c15c1 # v7.1.0
+      - uses: actions/setup-node@8fccf151e3ba8038c300f83b40c8fd1e94f9c5ce # v7.2.0
         with:
           node-version: 26
           cache: npm
@@ -460,7 +464,7 @@ jobs:
         with:
           go-version: '1.27.x'
           cache-dependency-path: src/sandbox-init/go.sum
-      - uses: actions/setup-node@949feb2413d6458794dcd2491c4babbbce0c15c1 # v7.1.0
+      - uses: actions/setup-node@8fccf151e3ba8038c300f83b40c8fd1e94f9c5ce # v7.2.0
         with:
           node-version: 26
           cache: npm

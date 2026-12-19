@@ -65,7 +65,6 @@ public enum NavNode: Hashable, Sendable {
     /// A runner's name, pushed from its record's About › Name row: a page of its own, the way a
     /// device's name is, instead of a text field and a Rename button on the record.
     case runnerName(runnerID: String)
-    case watchDetail(watchID: String)
     /// A page Settings' list opens — Machines & models, Notifications, Shared links, Access tokens, Change
     /// password — each a frame of Settings' own stack. A machine's record pushed from
     /// Machines & models is the *same* ``runnerDetail(runnerID:)`` frame the Machines & models section pushes —
@@ -85,9 +84,6 @@ public enum NavNode: Hashable, Sendable {
     /// over that console — with the card's task and project pages — so the back swipe returns to the
     /// conversation instead of to another section's list.
     case createdTasks(sessionID: String)
-    /// The Following page's list of watches: a console's Watching card's `Manage in Watches ›` on a
-    /// phone, pushed over that console for the same reason — a row opens its watch on this stack.
-    case watches
     /// One wiki entry's page, pushed from the Wiki home's rows — or over a phone's conversation, from
     /// an `orbit-wiki:` link in it, so the back swipe returns to the conversation.
     case wikiEntry(entryID: String)
@@ -312,19 +308,10 @@ public struct NavState: Equatable, Sendable {
         return nil
     }
 
-    // The two sections whose list opens one kind of record — Following, Machines & models (a machine's) —
-    // say "which record is showing" with the id on top of their own stack. Each one is a total function
-    // of that stack like every other fact here: the list's highlight and the detail pane are the
-    // same read, which is what stops a row drawing as selected while the page under it says
-    // something else.
-
-    /// `AppModel.selectedWatchID` — the watch record the Following pane shows. Whatever the frame
-    /// carries is what is shown: a push may name a watch by its UUID until the list's spelling
-    /// replaces it in place.
-    public var selectedWatchID: String? {
-        guard case .watchDetail(let id) = path.last else { return nil }
-        return id
-    }
+    // Machines & models, whose list opens one kind of record (a machine's), says "which record is
+    // showing" with the id on top of its own stack. It is a total function of that stack like every
+    // other fact here: the list's highlight and the detail pane are the same read, which is what stops
+    // a row drawing as selected while the page under it says something else.
 
     /// `AppModel.selectedRunnerID` — the machine's record the Machines & models pane shows. A page the record
     /// pushed over itself (an engine's, its name's) is still that runner's, so the list's highlight
@@ -584,11 +571,12 @@ public struct NavState: Equatable, Sendable {
 
     /// The new-session draft's frame, opened from a list or from a folder's page. A draft over a
     /// folder's page is pushed *over* it — the back swipe returns to the folder, and the session it
-    /// creates is filed in it — while one opened from a list replaces the page the detail pane is
+    /// creates is filed in it — and so is one over a project's sessions page, which stays the iPad
+    /// column's page, while one opened from a list replaces the page the detail pane is
     /// showing, as it always did.
     public mutating func openDraft(agentID: String, folderID: String?) {
         let node = NavNode.compose(agentID: agentID, folderID: folderID)
-        if folderPage != nil {
+        if folderPage != nil || projectSessionsPage != nil {
             withPath { $0.append(node) }
         } else {
             replaceTop(with: node)

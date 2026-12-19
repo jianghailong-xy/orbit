@@ -50,6 +50,7 @@ import { deriveSessionCapabilities, type SessionCapabilityFields } from '../sess
 import { readWorktreeArtifactRequest, worktreeFileAnswerKey } from '../sessions/worktree-artifact';
 import { importForkSessionId } from '../sessions/import-fork';
 import { reloadCarriesEnv } from '../sessions/session-settings';
+import { joinStartingTurn } from '../sessions/join-starting-turn';
 import {
   attributeEngineConfirmation,
   causeOfConfigTurn,
@@ -70,7 +71,7 @@ import {
   reportedLandingAuthority,
 } from '../projects/task-checkpoint.service';
 import { FileInterceptor } from '@nestjs/platform-express';
-import { CreatorType, Prisma, TaskStatus, type Runner } from '@prisma/client';
+import { CreatorType, Prisma, TaskStatus, type Approval, type Runner } from '@prisma/client';
 import { randomUUID } from 'crypto';
 import { PLAN_USAGE_CAS_ATTEMPTS, storeHeartbeatPlanUsage } from './codex-reset-plan-usage';
 import { latestAgentToolsReport } from './agent-tools-report';
@@ -153,7 +154,9 @@ import {
   InstallResult,
   LOGIN_BROWSER_OUTCOMES,
   LOGIN_FAILURE_REASONS,
+  LOGIN_CLOUD_BROWSER_V1,
   LOGIN_RUNNER_BROWSER_V1,
+  CloudBrowserSignIn,
   LoginCommand,
   LoginEngine,
   LoginResult,
@@ -166,7 +169,6 @@ import {
   RunnerRegisterRequest,
   RunnerRegisterResponse,
   RunnerRepoCleanupResult,
-  AbandonedCheckoutsRequest,
   SessionCommitResultRequest,
   RunFinalizeRequest,
   RunFinalizeResponse,
@@ -208,6 +210,7 @@ import {
   type AccountEngine,
   type NormalizedRunEvent,
   toUuid,
+  uuidToBase62,
   CLAUDE_REGION_V1,
   TASK_FORK_V1,
   CLAUDE_REGION_REFUSED_SUBTYPE,
@@ -241,7 +244,6 @@ import {
   heldFilter,
   isHeld,
   isReleased,
-  releasedFilter,
 } from '../common/session-release';
 import { assertValidUpload, MAX_UPLOAD_BYTES } from '../attachments/attachments.media';
 import { FileUploadCleanupInterceptor } from '../files/file-upload-cleanup.interceptor';
@@ -602,6 +604,7 @@ import {
   ADVERTISED_RUNTIMES,
   GROK_RUNNER_UPGRADE_ERROR,
   CURSOR_RUNNER_UPGRADE_ERROR,
+  PI_RUNNER_UPGRADE_ERROR,
   DSH_RUNNER_UPGRADE_ERROR,
   PROVIDER_UNAVAILABLE_ERROR,
   advertisedRunnerProviders,
@@ -611,6 +614,8 @@ import {
   runnerKnowsEngine,
   withProviderDeclarations,
 } from './runner-provider-support';
+import { CreateRequestReceipts } from './create-request-receipts';
+import { cardCoversProjectCreate, PROJECT_CREATE_APPROVAL_TOOL_NAME, projectCreatePayload } from '../projects/project-spinoff-approval';
 import { coordinatorCreateAllowedBy } from './unstarted-project-create';
 import { sessionCreateAllowedBy } from './session-create-allowance';
 import {
@@ -1214,10 +1219,6 @@ const RUNNER_CAPABILITIES_HEADER = 'x-orbit-runner-capabilities';
 // Distinct from the named-capability header above: this one advertises which built-in
 // runtimes the runner binary can actually drive (runner 0.1.82+).
 const RUNNER_PROVIDERS_HEADER = 'x-orbit-supported-providers';
-/** The commit relay can also carry `discard`, and the runner scans its checkouts for work no
- *  branch has. A runner that does not declare it is never handed a discard: it would read the
- *  command as a plain commit and put the work on the branch instead of throwing it away. */
-export const ABANDONED_CHECKOUT_V1 = 'abandoned-checkout-v1';
 /** Runner removes a Codex account slot the control plane names — its CODEX_HOME and the record
  *  beside it, and nothing else. One that does not would ignore the request and leave the account
  *  the page has already said goodbye to. */
@@ -1402,7 +1403,8 @@ async function assertDeclaredLeaseSupport(
   const upgradeError = engine === AgentProvider.DSH
     ? DSH_RUNNER_UPGRADE_ERROR
     : engine === AgentProvider.GROK ? GROK_RUNNER_UPGRADE_ERROR
-    : engine === AgentProvider.CURSOR ? CURSOR_RUNNER_UPGRADE_ERROR : null;
+    : engine === AgentProvider.CURSOR ? CURSOR_RUNNER_UPGRADE_ERROR
+    : engine === AgentProvider.PI ? PI_RUNNER_UPGRADE_ERROR : null;
   if (!engine || !upgradeError) return null;
   if (!runnerAdvertisesProvider(providerHeader, engine) || !await persistedProviderSupport(tx, runnerId, engine)) {
     throw new ConflictException(upgradeError);
@@ -1411,6 +1413,8 @@ async function assertDeclaredLeaseSupport(
     await tx.$executeRaw`SELECT set_config('orbit.runner_supports_dsh', '1', true)`;
   } else if (engine === AgentProvider.GROK) {
     await tx.$executeRaw`SELECT set_config('orbit.runner_supports_grok', '1', true)`;
+  } else if (engine === AgentProvider.PI) {
+    await tx.$executeRaw`SELECT set_config('orbit.runner_supports_pi', '1', true)`;
   } else {
     await tx.$executeRaw`SELECT set_config('orbit.runner_supports_cursor', '1', true)`;
   }
@@ -1420,8 +1424,7 @@ async function assertDeclaredLeaseSupport(
 /**
  * Whether a capabilities header (X-Orbit-Runner-Capabilities, comma-separated, any case) declares `capability`. Read
  * by the gates that still guard a runner that works over the link: claude-region/v1, which 0.1.237 to 0.1.241 do not
- * declare (drainRegionCheckRequest), and abandoned-checkout-v1, which no runner up to 0.1.246 declares (the commit
- * drain's discard).
+ * declare (drainRegionCheckRequest).
  */
 export function runnerSupportsCapability(
   header: string | string[] | undefined,
@@ -1862,6 +1865,10 @@ export class RunnerApiController {
   @Optional()
   @Inject(LandingCandidateService)
   private readonly landingCandidates?: LandingCandidateService;
+
+  @Optional()
+  @Inject(CreateRequestReceipts)
+  private readonly createReceipts?: CreateRequestReceipts;
 
   /** Agent-First Landing §6.4.1: a sandboxed SHELL step's sandbox, per claim. Property-injected for the same reason. */
   @Optional()
@@ -3001,6 +3008,7 @@ export class RunnerApiController {
     let selfUpdateNow: RunnerHeartbeatResponse['selfUpdateNow'];
     let clearBrowserProfile: RunnerHeartbeatResponse['clearBrowserProfile'];
     let openBrowser: RunnerHeartbeatResponse['openBrowser'];
+    let cloudBrowserSignIns: RunnerHeartbeatResponse['cloudBrowserSignIns'];
     let regionCheckRequest: RunnerHeartbeatResponse['regionCheckRequest'];
     let forkSnapshotsOpen: RunnerHeartbeatResponse['forkSnapshotsOpen'];
     try {
@@ -3032,11 +3040,7 @@ export class RunnerApiController {
                 return drained;
               });
           }
-          commitRequests = await this.realtime.drainCommitRequests(
-            runner.id,
-            heartbeatLeaseOwner,
-            runnerSupportsCapability(capabilities, ABANDONED_CHECKOUT_V1),
-          );
+          commitRequests = await this.realtime.drainCommitRequests(runner.id, heartbeatLeaseOwner);
         }
       }
       artifactRequests = await this.realtime.drainArtifactRequests(runner.id);
@@ -3102,6 +3106,11 @@ export class RunnerApiController {
       // declares browser-open/v1 only.
       if (runnerSupportsCapability(capabilities, BROWSER_OPEN_V1)) {
         openBrowser = await this.drainBrowserOpenRequest(runner.id);
+      }
+      // The account's other runners' sign-ins the owner chose to finish in this runner's browser
+      // (docs/runner-browser-engine-sign-in-design.md §9): the whole list, to a runner that declares it.
+      if (runnerSupportsCapability(capabilities, LOGIN_CLOUD_BROWSER_V1)) {
+        cloudBrowserSignIns = await this.cloudBrowserSignIns(runner.id, updated.ownerId);
       }
       // The owner's Check again, redelivered rather than claimed: a beat that skips it costs nothing, so it is last.
       regionCheckRequest = await this.drainRegionCheckRequest(runner.id, capabilities);
@@ -3218,6 +3227,7 @@ export class RunnerApiController {
       selfUpdateNow,
       ...(clearBrowserProfile ? { clearBrowserProfile } : {}),
       ...(openBrowser ? { openBrowser } : {}),
+      ...(cloudBrowserSignIns ? { cloudBrowserSignIns } : {}),
       // Only when a claim holds a command for this process: an older runner's response stays the shape
       // it always was, and a direct caller comparing responses sees no new key.
       ...(codexRateLimitResetRequest ? { codexRateLimitResetRequest } : {}),
@@ -3609,6 +3619,34 @@ export class RunnerApiController {
     return typeof asked.url === 'string' && asked.url !== '' ? { sessionId, url: asked.url } : { sessionId };
   }
 
+  /**
+   * The sign-ins of the account's other runners that the owner chose to finish in this runner's browser (§9 of
+   * docs/runner-browser-engine-sign-in-design.md): each runner whose `login_browser` is set, with its link while it
+   * waits, or `done` once it is signed in, within its relay's timeout. Only for the account's own managed runner; any
+   * other is told nothing.
+   */
+  private async cloudBrowserSignIns(runnerId: string, ownerId: string): Promise<CloudBrowserSignIn[] | undefined> {
+    const managed = await this.prisma.managedRunner.findFirst({ where: { runnerId, ownerId }, select: { runnerId: true } });
+    if (!managed) return undefined;
+    const now = Date.now();
+    const rows = await this.prisma.runner.findMany({
+      where: {
+        ownerId,
+        id: { not: runnerId },
+        loginBrowser: { not: null },
+        loginStatus: { in: ['awaiting_code', 'awaiting_approval', 'done'] },
+        loginAt: { gte: new Date(now - CURSOR_LOGIN_RELAY_TIMEOUT_MS) },
+      },
+      select: { id: true, loginStatus: true, loginEngine: true, loginUrl: true, loginAt: true },
+    });
+    return rows.flatMap((r): CloudBrowserSignIn[] => {
+      if (!r.loginAt || now - r.loginAt.getTime() > loginRelayTimeoutMs(r.loginEngine)) return [];
+      const head = { runnerId: r.id, attempt: r.loginAt.toISOString(), engine: (r.loginEngine as LoginEngine) ?? 'claude' };
+      if (r.loginStatus === 'done') return [{ ...head, done: true }];
+      return r.loginUrl ? [{ ...head, url: r.loginUrl }] : [];
+    });
+  }
+
   private async drainBrowserClearRequest(runnerId: string): Promise<true | undefined> {
     const row = await this.prisma.runner.findUnique({ where: { id: runnerId }, select: { browserClearRequestedAt: true } });
     const at = row?.browserClearRequestedAt;
@@ -3982,11 +4020,14 @@ export class RunnerApiController {
     // An update names no engine — it does every CLI already on the machine, like the engine-update loop.
     if (update) return { attempt: r.installAt?.toISOString() ?? '', mode: 'update' };
     if (!isInstallEngine(r.installEngine)) return undefined;
-    if ((r.installEngine === 'grok' || r.installEngine === 'cursor') && !runnerKnowsEngine(r, r.installEngine)) {
+    if ((r.installEngine === 'grok' || r.installEngine === 'cursor' || r.installEngine === 'pi') && !runnerKnowsEngine(r, r.installEngine)) {
       // On the install this read, so one started since is never the one settled.
       await this.prisma.runner.updateMany({
         where: { id: runnerId, installStatus: 'pending', installEngine: r.installEngine, installAt: r.installAt },
-        data: { installStatus: 'failed', installMessage: r.installEngine === 'grok' ? GROK_RUNNER_UPGRADE_ERROR : CURSOR_RUNNER_UPGRADE_ERROR },
+        data: {
+          installStatus: 'failed',
+          installMessage: r.installEngine === 'grok' ? GROK_RUNNER_UPGRADE_ERROR : r.installEngine === 'pi' ? PI_RUNNER_UPGRADE_ERROR : CURSOR_RUNNER_UPGRADE_ERROR,
+        },
       });
       return undefined;
     }
@@ -4548,7 +4589,9 @@ export class RunnerApiController {
         // How long the link at loginUrl lasts, kept while it waits and dropped with it.
         loginExpiresAt: waiting && expiresAt && !Number.isNaN(expiresAt.getTime()) ? expiresAt : null,
         loginReason: status === 'failed' ? reason : null,
-        ...(waiting ? (browser ? { loginBrowser: browser } : {}) : { loginBrowser: null }),
+        // Kept with `done` too: the Orbit Cloud runner closes the tab of another runner's sign-in once it reads that
+        // runner signed in (cloudBrowserSignIns). Every reader shows it only while a link waits (loginStateOf).
+        ...(waiting ? (browser ? { loginBrowser: browser } : {}) : status === 'done' && !refused ? {} : { loginBrowser: null }),
         // Which account is signing in. For a new one this is the first the control plane hears of
         // the slot the runner added for it.
         ...(body.account ? { loginAccount: body.account } : {}),
@@ -4691,6 +4734,12 @@ export class RunnerApiController {
       !(await persistedProviderSupport(this.prisma, runner.id, AgentProvider.GROK))
     ) {
       supportedProviders.splice(supportedProviders.indexOf(AgentProvider.GROK), 1);
+    }
+    if (
+      supportedProviders.includes(AgentProvider.PI) &&
+      !(await persistedProviderSupport(this.prisma, runner.id, AgentProvider.PI))
+    ) {
+      supportedProviders.splice(supportedProviders.indexOf(AgentProvider.PI), 1);
     }
     // Declared but not startable on this machine (not installed, or a platform or version the
     // runner rejects). The declaration stays as sent; the queue holds the dsh rows instead, and
@@ -4862,6 +4911,8 @@ export class RunnerApiController {
       && await persistedProviderSupport(this.prisma, runner.id, AgentProvider.GROK);
     const supportsCursor = runnerAdvertisesProvider(providerHeader, AgentProvider.CURSOR)
       && await persistedProviderSupport(this.prisma, runner.id, AgentProvider.CURSOR);
+    const supportsPi = runnerAdvertisesProvider(providerHeader, AgentProvider.PI)
+      && await persistedProviderSupport(this.prisma, runner.id, AgentProvider.PI);
     // The engine each session runs on: its own, else — for a row an older replica wrote — the old
     // rules'. Everything below that asks which CLI rebuilds a session asks this, never its slug.
     // Asked once per credential for a page, not once per row (sessionEnginesOf).
@@ -4872,6 +4923,7 @@ export class RunnerApiController {
         provider === AgentProvider.DSH ? supportsDsh
           : provider === AgentProvider.GROK ? supportsGrok
           : provider === AgentProvider.CURSOR ? supportsCursor
+          : provider === AgentProvider.PI ? supportsPi
             : runnerAdvertisesProvider(providerHeader, provider)
       ) continue;
       // Every session on the runtime, whatever credential it spends: this runner would rebuild a
@@ -5779,6 +5831,7 @@ export class RunnerApiController {
       preflightEngine !== AgentProvider.DSH &&
       preflightEngine !== AgentProvider.CURSOR &&
       preflightEngine !== AgentProvider.GROK &&
+      preflightEngine !== AgentProvider.PI &&
       isHeld(preflight) &&
       preflight.inboxLeaseOwner === leaseOwner &&
       preflight.inboxLeaseGeneration === generation
@@ -6304,6 +6357,8 @@ export class RunnerApiController {
     let reloadRefused = false;
     // A turn a runner stop cut before its engine spoke, handed out again: its run's wait restarts here.
     let restartRedelivered = false;
+    // Messages queued behind the turn this fetch started went into it (joinStartingTurn).
+    let joinedStartingTurn = false;
     // A reload handed out recorded the mode it carries as the one running: the clients read it off the session.
     let reloadModeRecorded = false;
     // Retried whole. This is the inbox claim: it selects a queued turn under the Session row lock
@@ -6717,6 +6772,11 @@ export class RunnerApiController {
       `;
       if (rows.length === 0) return null;
       const t = rows[0];
+      // A message that starts a turn takes in the messages sent while it was starting: they become
+      // steers aimed at it, handed over on the next fetch as any steer is. Only where an exact-target
+      // steer can be delivered; elsewhere they stay queued, each its own next turn, as before.
+      joinedStartingTurn = resent.length === 0 && t.kind === 'message' && deliverCurrentWorkSteer
+        && (await joinStartingTurn(tx, sessionId, t)) > 0;
       // M4: taking a notice up is its terminal outcome, in the turn delivery transaction.
       if (isRunNotifyTurn(t.clientTurnId)) {
         await tx.sessionRequest.updateMany({
@@ -7147,6 +7207,11 @@ export class RunnerApiController {
     // The run's wait moved (restartRedelivered), or the mode it runs in (reloadModeRecorded): the clients read it off
     // the session.
     if (restartRedelivered || reloadModeRecorded) this.realtime.publishSessionUpdated(sessionId);
+    // The queue changed under the readers (its messages are steers now), and the steers wait to be handed over.
+    if (joinedStartingTurn) {
+      this.realtime.publishQueuedTurnsChanged(sessionId);
+      this.realtime.notifyInbox(sessionId);
+    }
     return outcome ?? null;
   }
 
@@ -7224,7 +7289,7 @@ export class RunnerApiController {
     @CurrentRunner() runner: { id: string },
     @Param('id', PublicIdPipe) sessionId: string,
     @Body(PublicIdPipe.forFields('subagentRunId')) dto: ApprovalCreateRequest,
-  ): Promise<{ id: string; status: ApprovalStatus }> {
+  ): Promise<{ id: string; status: ApprovalStatus; supportsNewCoordinator: true }> {
     const session = await this.assertSessionOrSubagentTarget(sessionId, runner, dto.subagentRunId);
     // Stripped before the lookup, not only before the write, so a retry finds the row the first
     // call created: the idempotency key and the column it was stored in have to agree.
@@ -7236,7 +7301,7 @@ export class RunnerApiController {
           },
         })
       : null;
-    if (existing) return { id: existing.id, status: existing.status as ApprovalStatus };
+    if (existing) return { id: existing.id, status: existing.status as ApprovalStatus, supportsNewCoordinator: true };
     // A scheduled CHECK_ONLY run on Claude Code may ask only about a shell command (schedule-access.ts): anything
     // else it asks about is answered DENY here and never becomes a card, a Waiting on you item or a push.
     const { accessLevel, conditionRun } = await this.scheduledRunFacts(session);
@@ -7252,6 +7317,37 @@ export class RunnerApiController {
       ? conditionRunApproval(conditionRun.commands, stripNul(dto.toolName), dto.input, stripNul(dto.backgroundJobId ?? ''))
       : null;
     const refused = levelRefused || conditionAnswer?.status === 'DENIED';
+    const projectCard = stripNul(dto.toolName) === PROJECT_CREATE_APPROVAL_TOOL_NAME;
+    const projectInput = projectCard ? stripNul(dto.input) as Record<string, unknown> | null : null;
+    const context = projectCard
+      ? await this.prisma.session.findUniqueOrThrow({
+          where: { id: sessionId },
+          select: { workspace: { select: { id: true, name: true } },
+            coordinatorForProject: { select: { id: true, title: true, status: true } } },
+        })
+      : null;
+    let replayMessage: string | null = null;
+    if (context && !refused && !conditionRun) {
+      const current = context.coordinatorForProject;
+      if (dto.acceptsNewCoordinator === true && current?.id && !projectInput?.workspaceId && projectInput?.newCoordinator !== true) {
+        const replay = await this.createReceipts?.completedAnswerFor(session.ownerId, 'PROJECT_CREATE',
+          { sessionId, dto: projectCreatePayload(projectInput) }, uuidToBase62(current.id));
+        if (!replay) throw new ConflictException({
+          code: 'ALREADY_COORDINATING', coordinatingProject: { ...current, id: uuidToBase62(current.id) },
+          message: 'This session already coordinates a project. Retry with newCoordinator: true to open a separate coordinator.',
+          recovery: { effect: 'NONE', retryPolicy: 'NEVER', actionCode: 'RETRY_WITH_NEW_COORDINATOR',
+            actor: 'CALLER', userConfirmation: 'REQUIRED', resources: [{ type: 'PROJECT', id: uuidToBase62(current.id) }] },
+        });
+        replayMessage = 'A matching request already created this project.';
+      }
+      const allowed = await this.prisma.approval.findMany({
+        where: { sessionId, toolName: PROJECT_CREATE_APPROVAL_TOOL_NAME, status: 'ALLOWED', decidedById: { not: null } },
+        select: { id: true, input: true },
+        orderBy: { createdAt: 'desc' },
+      });
+      const match = allowed.find(card => cardCoversProjectCreate(card.input, projectInput));
+      if (match) return { id: match.id, status: 'ALLOWED', supportsNewCoordinator: true };
+    }
     // A call this workspace has permanently allowed is answered here instead of waking a human
     // to re-answer a settled question. Recorded as a decided approval with no decider, which is
     // what makes an automatic allow tellable from a human one afterwards.
@@ -7259,7 +7355,7 @@ export class RunnerApiController {
     // The same shape for a coordinator's task creates in its own project when nobody has started it
     // (the start card reviews them) or once it has started (the coordinator decides them): none of
     // them is a question on its own (`unstarted-project-create.ts`).
-    const allowedMessage = conditionAnswer?.status === 'ALLOWED'
+    const allowedMessage = replayMessage ?? (conditionAnswer?.status === 'ALLOWED'
       ? conditionAnswer.message
       : autoAllowed
       ? AUTO_ALLOWED_MESSAGE
@@ -7267,7 +7363,7 @@ export class RunnerApiController {
         ? null
         : (await coordinatorCreateAllowedBy(this.prisma, session, dto.toolName, dto.input)) ??
           // And any session's first few creates (`session-create-allowance.ts`).
-          (await sessionCreateAllowedBy(this.prisma, session, dto.toolName, dto.input));
+          (await sessionCreateAllowedBy(this.prisma, session, dto.toolName, dto.input)));
     // Which turn is asking. Derived here rather than sent by the runner: the MCP server knows only
     // its session, and the server already knows which turn it leased to that session — the runner
     // has been polling inside it since the dequeue. It is what makes an abandoned call provable
@@ -7300,7 +7396,13 @@ export class RunnerApiController {
       toolName: stripNul(dto.toolName),
       input: await this.cardInput(session.ownerId, stripNul(dto.toolName),
         checkOnly ? { ...(dto.input as object), orbitScheduleCheckOnly: true } : dto.input, { runnerId: runner.id, sessionId },
-        dto.acceptsStartAfterCreate === true),
+        dto.acceptsStartAfterCreate === true, context && {
+          mode: projectInput?.newCoordinator === true ? 'new' : 'bind',
+          currentProject: context.coordinatorForProject?.id
+            ? { ...context.coordinatorForProject, id: uuidToBase62(context.coordinatorForProject.id) } : null,
+          workspace: context.workspace?.id ? { ...context.workspace, id: uuidToBase62(context.workspace.id) } : null,
+          engine: await sessionEngine(this.prisma, session),
+        }),
       // Empty is no id at all, as the lookup above reads it. Stored as '', the session's second such
       // card would fail on approval_session_id_tool_use_id_key, and the runner answers a card it
       // could not file with a refusal nobody gave.
@@ -7319,7 +7421,7 @@ export class RunnerApiController {
     };
     let held = false;
     let fallback: string | null = null;
-    let routed: Awaited<ReturnType<typeof this.prisma.approval.create>> | null = null;
+    let routed: Approval | null = null;
     if (!existing && !allowedMessage && !refused && dto.toolName === 'AskUserQuestion') {
       const recipient = await questionRecipient(this.prisma, sessionId);
       if (recipient) {
@@ -7389,7 +7491,7 @@ export class RunnerApiController {
         translateApprovalCard(this.translationDeps(), sessionId, approval.id, approval.input, langs, approval.toolName);
       }
     }
-    return { id: approval.id, status: approval.status as ApprovalStatus };
+    return { id: approval.id, status: approval.status as ApprovalStatus, supportsNewCoordinator: true };
   }
 
   /**
@@ -7428,8 +7530,10 @@ export class RunnerApiController {
     raw: unknown,
     asker: { runnerId: string; sessionId: string },
     acceptsStartAfterCreate = false,
+    coordinator?: Prisma.InputJsonObject | null,
   ): Promise<Prisma.InputJsonValue> {
     const input = stripNul(raw ?? {}) as Record<string, unknown>;
+    if (coordinator) return { ...input, coordinator } as Prisma.InputJsonObject;
     // A delete card says what the server reads, not what the asker sent: the runner or workspace its
     // id names, under this session's owner (runner-delete-approval.ts). Not best-effort, unlike the
     // preview below: a card about something that is not the account's, or that is the asking
@@ -11247,16 +11351,41 @@ export class RunnerApiController {
             retryAt: signInRetryAt,
           }
         : {};
+      // A transient startup failure that ended the run before any turn was taken from the inbox
+      // (e.g. a filesystem I/O error inspecting `.agents` or an ACP startup exit): its error event
+      // arrived with no turnId, so `retryPlanFor` did not arm at ingestion. Arm the transient
+      // backoff ladder from the terminal message unless a non-retryable failure kind says otherwise.
+      const transientRetryAt =
+        failedRun
+        && !filed
+        && !current.cancelRequestedAt
+        && current.retryAt == null
+        && !quotaRetryAt
+        && !signInRetryAt
+        && !runFailureIs(failure, [
+          RunFailureKind.ACCOUNT_ACTION_REQUIRED,
+          RunFailureKind.ACCESS_DENIED,
+          RunFailureKind.REQUEST_REFUSED,
+          RunFailureKind.CREDENTIAL_REFUSED,
+        ])
+        && isRetryableApiErrorText(dto.error)
+          ? apiErrorRetryAt(current.retryAttempts ?? 0, new Date())
+          : null;
 
       // The runner failed the session with no end asked: released by the engine's failure (design §12.1 W6).
       const engineFailed = !current.cancelRequestedAt && failedRun;
       // Released with no end asked and no failure (the runner's word SUCCEEDED or CANCELLED): the turn the release cuts
       // off ends CANCELLED, as the one an end nobody honoured cut off does (design §12.1 W7), so the session's copy of
       // the last outcome is this run's, not one a revive kept from the run before (R3/R4, the coordinator's option A,
-      // 2026-11-21). R2's rule without its last resort: the work turn in flight, else the oldest queued one; read here,
-      // under the Session lock lockSessionLeaseOwner took, so the copy below is written only when there is one.
-      const cutOffTurn = !current.cancelRequestedAt && !failedRun
-        ? await carryingTurnOf(tx, sessionId, { orLatest: false })
+      // 2026-11-21). An end that was asked for and honoured cuts its turn off the same way, whatever word the runner
+      // finalizes with: the engine's own report of that turn is sent under the session's context, which the end
+      // cancels, so this release is the only record of it (design §12.2 N1). Only the turn in flight was cut off by an
+      // end; a turn still queued never ran. Not the hold a failed turn left (FAILED_TURN): its turn already carries the
+      // FAILED, and nothing queued behind it may overwrite the session's copy. R2's rule without its last resort: the
+      // work turn in flight, else (no end asked) the oldest queued one; read here, under the Session lock
+      // lockSessionLeaseOwner took, so the copy below is written only when there is one.
+      const cutOffTurn = !engineFailed && !failureReported
+        ? await carryingTurnOf(tx, sessionId, { orLatest: false, inFlightOnly: current.cancelRequestedAt != null })
         : null;
       // Only a LIVE session is finalized (updateMany count); duplicate/late completion
       // is a safe no-op but still returns the result derived from this locked snapshot.
@@ -11275,8 +11404,8 @@ export class RunnerApiController {
           runtimeSessionId: dto.runtimeSessionId ?? dto.claudeSessionId ?? undefined,
           finishedAt: new Date(),
           // The engine failed with no end asked (design §12.1 W6): the failure is the carrying turn's, recorded below,
-          // and copied here in the release's own write. A release with no end asked and no failure: the CANCELLED of the
-          // turn it cut off, recorded below, when there is one.
+          // and copied here in the release's own write. Any other release: the CANCELLED of the turn it cut off, recorded
+          // below, when there is one.
           ...(engineFailed ? { lastTurnOutcome: 'FAILED' } : cutOffTurn ? { lastTurnOutcome: 'CANCELLED' } : {}),
           // Worktree isolation outcome reported by the runner: the branch it committed
           // the work to, the base it forked from, what it did (worktree/shared-nogit),
@@ -11327,11 +11456,11 @@ export class RunnerApiController {
           // its own terminal signal (e.g. an async workspace killed with the session), so the list
           // can't stay stuck on "Running Workspace…".
           ...CLEARED_RUNNING_WORK,
-          ...(quotaRetryAt ? { retryAt: quotaRetryAt } : {}),
+          ...((quotaRetryAt ?? transientRetryAt) ? { retryAt: quotaRetryAt ?? transientRetryAt } : {}),
           ...signInColumns,
         },
       });
-      const retryAt = quotaRetryAt ?? signInRetryAt ?? current.retryAt;
+      const retryAt = quotaRetryAt ?? signInRetryAt ?? transientRetryAt ?? current.retryAt;
       if (res.count === 0) return { finalized: false, effectiveStatus, keepCheckout, retryAt };
       // The turn that carries the engine's failure, under the Session lock taken above and before the drain below
       // answers it: the one in flight, else the one the claim was for, else, with nothing queued (the events the
@@ -11340,7 +11469,7 @@ export class RunnerApiController {
         const carrying = await carryingTurnOf(tx, sessionId, { orLatest: true });
         if (carrying) await recordCarryingTurnOutcome(tx, carrying, 'FAILED', dto.error ?? null);
       }
-      // The turn a release with no end asked and no failure cut off, read above, before the drain below answers it.
+      // The turn a release that is not the engine's failure cut off, read above, before the drain below answers it.
       if (cutOffTurn) await recordCarryingTurnOutcome(tx, cutOffTurn, 'CANCELLED', dto.error ?? null);
       // A runner that reports success on a finalize nobody asked for: released engine_exited, which no reader takes for
       // finished work (common/session-release.ts releaseFinishedTheWork: no end reason). No current runner sends it;
@@ -11865,90 +11994,6 @@ export class RunnerApiController {
     };
   }
 
-  /** The runner's whole inventory of finished sessions' checkouts that still hold work no
-   *  branch has (docs: the abandoned-checkout half of worktree GC). `checkouts` REPLACES this
-   *  runner's set: one absent here is one the runner no longer finds abandoned. The runner does
-   *  not know a session's status — it reports what `git status` says and which sessions the
-   *  control plane no longer wants a checkout for — so the finished-session test is made here.
-   *
-   *  Only a TERMINAL session is kept. A parked one at rest can be dirty between turns and is not
-   *  abandoned; committing or discarding it would be acting on somebody's live work. The diff
-   *  arrives with the entry (the scan computed it); a body past the runner's patch budget lacks
-   *  `patches`, which the view reports as hasPatches:false rather than as an empty diff. */
-  @UseGuards(RunnerAuthGuard)
-  @Post('abandoned-checkouts')
-  async abandonedCheckouts(
-    @CurrentRunner() runner: { id: string; ownerId?: string },
-    @Body() dto: AbandonedCheckoutsRequest,
-  ): Promise<{ ok: true; kept: number }> {
-    const ownerId = runner.ownerId;
-    if (!ownerId) return { ok: true, kept: 0 };
-    const UUID = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i;
-    const reported = (Array.isArray(dto?.checkouts) ? dto.checkouts : [])
-      .slice(0, 2000)
-      .filter((entry) => entry && UUID.test(String(entry.sessionId)));
-    const ids = [...new Set(reported.map((entry) => entry.sessionId))];
-    const finished = ids.length
-      ? new Set(
-          (
-            await this.prisma.session.findMany({
-              where: {
-                id: { in: ids },
-                ownerId,
-                assignedRunnerId: runner.id,
-                ...releasedFilter(),
-              },
-              select: { id: true },
-            })
-          ).map((row) => row.id),
-        )
-      : new Set<string>();
-    const kept = reported.filter((entry) => finished.has(entry.sessionId));
-    const observedAt = new Date();
-    await withTransactionRetry(this.prisma, async (tx) => {
-      // Session rows FIRST, then the checkout rows. commitResult locks a session and then deletes
-      // its abandoned_checkout; a sweep that took them the other way round would be the same two
-      // rows in opposite orders, which is the one deadlock shape this repo has actually taken.
-      if (kept.length > 0) {
-        // What the runner SAW is the same fact this column means (its own `git status
-        // --porcelain`), and the commit door admits a finished session on it alone. Recorded
-        // here so an entry can be committed without waiting for another heartbeat.
-        await tx.session.updateMany({
-          where: { id: { in: kept.map((entry) => entry.sessionId) }, worktreeDirty: { not: true } },
-          data: { worktreeDirty: true },
-        });
-      }
-      await tx.abandonedCheckout.deleteMany({
-        where: { runnerId: runner.id, sessionId: { notIn: kept.map((entry) => entry.sessionId) } },
-      });
-      for (const entry of kept) {
-        const files = (Array.isArray(entry.files) ? entry.files : []).slice(0, 2000);
-        const patches = Array.isArray(entry.patches) && entry.patches.length > 0 ? entry.patches : null;
-        await tx.abandonedCheckout.upsert({
-          where: { sessionId: entry.sessionId },
-          create: {
-            ownerId,
-            runnerId: runner.id,
-            sessionId: entry.sessionId,
-            files: files as unknown as Prisma.InputJsonValue,
-            patches: patches === null ? Prisma.DbNull : (patches as unknown as Prisma.InputJsonValue),
-            hasPatches: patches !== null,
-            observedAt,
-          },
-          update: {
-            ownerId,
-            runnerId: runner.id,
-            files: files as unknown as Prisma.InputJsonValue,
-            patches: patches === null ? Prisma.DbNull : (patches as unknown as Prisma.InputJsonValue),
-            hasPatches: patches !== null,
-            observedAt,
-          },
-        });
-      }
-    }, loggedRetry(this.logger, 'runnerApi.abandonedCheckouts'));
-    return { ok: true, kept: kept.length };
-  }
-
   /** Outcome of a heartbeat-delivered MergeCommand — persist it so the worktree status bar
    *  can show merged ✓ / conflict / error. mergedAt + cleared error on success; the message
    *  (git stderr / failed precondition) is kept for conflict/error. `released` is not an
@@ -12359,7 +12404,6 @@ export class RunnerApiController {
       dto?.status !== 'committed' &&
       dto?.status !== 'nochange' &&
       dto?.status !== 'error' &&
-      dto?.status !== 'discarded' &&
       dto?.status !== 'released'
     ) {
       throw new BadRequestException('invalid commit result status');
@@ -12373,10 +12417,7 @@ export class RunnerApiController {
     if (released && !operationId) {
       throw new BadRequestException('released requires the claimed operation');
     }
-    // A discarded checkout is as clean as a committed one: nothing uncommitted is left in it, so
-    // the entry that listed it is done and gcWorktrees may now reclaim it.
-    const clean =
-      dto.status === 'committed' || dto.status === 'nochange' || dto.status === 'discarded';
+    const clean = dto.status === 'committed' || dto.status === 'nochange';
     // A commit git had no name or email for wrote nothing: it is paused, and the owner asked for one, not failed.
     const identity = dto.status === 'error' ? gitIdentityRefusal(dto.code, dto.root) : null;
     const paused: { request: PausedForGitIdentity | null } = { request: null };
@@ -12394,14 +12435,13 @@ export class RunnerApiController {
           commitOperationOwner: string | null;
           ownerId: string;
           taskId: string | null;
-          commitAction: string | null;
         }>
       >`
         SELECT ${legacySessionStatusSql('"session"')} AS "status", ${sessionTurnStateSql('"session"')} AS "turnState", "finished_at" AS "finishedAt", "inbox_lease_owner" AS "inboxLeaseOwner",
                "commit_status" AS "commitStatus",
                "commit_operation_id" AS "commitOperationId",
                "commit_operation_owner" AS "commitOperationOwner",
-               "owner_id" AS "ownerId", "task_id" AS "taskId", "commit_action" AS "commitAction"
+               "owner_id" AS "ownerId", "task_id" AS "taskId"
         FROM "session"
         WHERE id = ${sessionId}::uuid AND "assigned_runner_id" = ${runner.id}::uuid
         FOR UPDATE
@@ -12440,9 +12480,7 @@ export class RunnerApiController {
         });
         return;
       }
-      // A Discard saves a copy of the work first, and is paused the same way: what it was asked to do is the owner's
-      // press, which is not run again unasked. Only a commit is.
-      if (identity && current.commitAction !== 'discard') {
+      if (identity) {
         const projectId = await taskProjectId(tx, current.taskId);
         paused.request = await pauseForGitIdentity(tx, {
           ownerId: current.ownerId,
@@ -12469,14 +12507,8 @@ export class RunnerApiController {
               ? dto.summary?.trim().slice(0, 1000) || null
               : null,
           ...(clean ? { worktreeDirty: false } : {}),
-          // The work is on the branch (or gone): this checkout is no longer abandoned. The next
-          // scan will say the same; dropping it here is what makes the page answer at once.
-          ...(clean ? { commitAction: null } : {}),
         },
       });
-      if (clean) {
-        await tx.abandonedCheckout.deleteMany({ where: { sessionId } });
-      }
     }, loggedRetry(this.logger, 'runnerApi.commitResult'));
     if (paused.request) await this.announceGitIdentityRequest(paused.request);
     // Mirror mergeResult: release a message queued behind this commit now that the

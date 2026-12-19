@@ -1230,9 +1230,6 @@ model Runner {
   managedWorkload     Json?    @map("managed_workload")
 
   sessions Session[]
-  // Checkouts of this machine's finished sessions that still hold work no branch has, as its
-  // last scan reported them (migration 0474).
-  abandonedCheckouts AbandonedCheckout[]
   // Workspaces `orbit register` minted for this machine (one per project dir + tool).
   workspaces Workspace[]
   // Workspace machine attachments on this runner (migration 2276, docs/workspace-machines-design.md §3.1).
@@ -1578,7 +1575,7 @@ model Workspace {
   // The machine (Runner) this workspace lives on, set when `orbit register` mints it;
   // null for hand-made config workspaces. Cascade so unregistering a machine drops them.
   runnerId            String?   @map("runner_id") @db.Uuid
-  runner              Runner?   @relation(fields: [runnerId], references: [id], onDelete: Cascade)
+  runner              Runner?   @relation(fields: [runnerId], references: [id], onDelete: SetNull)
   // The project directory the runtime runs in for this workspace, and its coding-tool key.
   workDir             String?   @map("work_dir")
   // The workspace's repository, used to bootstrap a project's ProjectCodebase binding. The
@@ -1971,6 +1968,60 @@ model ManagedRunner {
   @@map("managed_runner")
 }
 
+/// One blank data volume made ahead of any signup (Tier 5A, migration 2303, docs/managed-runner-volume-pool.md):
+/// created under its own claim `mr-pool-<id>`, formatted and initialized by an init Pod (`mr-pool-init-<id>`, the
+/// runner image's `init-volume`) with no user data, its claim deleted so the Retained PV is Released, then claimed
+/// once — by one mapping, for good — and reserved for that mapping's fixed-name claim `mr-data-<runner uuid>`, which
+/// binds to it through `spec.volumeName`. A trigger keeps a volume's identity and its mapping, once recorded, and lets
+/// the state only go forward (PREPARING → READY → CLAIMED → BOUND, or FAILED), so no volume a mapping was given ever
+/// returns to the pool. Written only by the manager (managed-volume-pool.ts); never exposed.
+model ManagedVolumePool {
+  id             String                 @id @default(uuid(7)) @db.Uuid
+  /// The environment and the volume shape it was made for: a claim takes only a volume of the profile's current
+  /// storage class and capacity, which the PV controller would otherwise refuse to bind.
+  clusterKey     String                 @map("cluster_key")
+  namespace      String
+  storageClass   String                 @map("storage_class")
+  capacity       String
+  state          ManagedVolumePoolState @default(PREPARING)
+  /// The pool claim `mr-pool-<id>` and the PV it was provisioned, as first observed.
+  claimUid       String?                @unique @map("claim_uid")
+  pvName         String?                @unique @map("pv_name")
+  pvUid          String?                @unique @map("pv_uid")
+  volumeHandle   String?                @unique @map("volume_handle")
+  /// The init Pod, and when it ended Succeeded: the volume is formatted and holds the runner's empty home.
+  initPodUid     String?                @map("init_pod_uid")
+  initializedAt  DateTime?              @map("initialized_at") @db.Timestamptz(3)
+  /// When its claim was gone and its PV Released: ready to be claimed.
+  readyAt        DateTime?              @map("ready_at") @db.Timestamptz(3)
+  /// The one mapping that claimed it, and that mapping's runner, whose claim name the PV is reserved for.
+  mappingId      String?                @unique @map("mapping_id") @db.Uuid
+  runnerId       String?                @map("runner_id") @db.Uuid
+  claimedAt      DateTime?              @map("claimed_at") @db.Timestamptz(3)
+  /// When the mapping recorded the PV as its own: the PVC was bound to exactly this PV.
+  boundAt        DateTime?              @map("bound_at") @db.Timestamptz(3)
+  lastError      String?                @map("last_error")
+  /// The manager replica filling it until `leaseExpiresAt` (PREPARING only).
+  leaseHolder    String?                @map("lease_holder")
+  leaseExpiresAt DateTime?              @map("lease_expires_at") @db.Timestamptz(3)
+  stateEnteredAt DateTime               @default(now()) @map("state_entered_at") @db.Timestamptz(3)
+  createdAt      DateTime               @default(now()) @map("created_at") @db.Timestamptz(3)
+  updatedAt      DateTime               @updatedAt @map("updated_at") @db.Timestamptz(3)
+
+  @@index([clusterKey, namespace, state, readyAt], map: "managed_volume_pool_location_state_idx")
+  @@map("managed_volume_pool")
+}
+
+enum ManagedVolumePoolState {
+  PREPARING
+  READY
+  CLAIMED
+  BOUND
+  FAILED
+
+  @@map("managed_volume_pool_state")
+}
+
 /// The fixed capacity budget of one managed runner environment and what is reserved from it now
 /// (migration 0413, docs/managed-runner-design.md "Resource admission model supply and isolation";
 /// managed-runner-capacity.ts). One row per cluster key and namespace. The totals are the profile's,
@@ -2148,6 +2199,8 @@ model Session {
   /// sessions and backfilled for all non-ended sessions; nulled if the attachment row is deleted.
   workspaceMachineId   String?           @map("workspace_machine_id") @db.Uuid
   workspaceMachine     WorkspaceMachine? @relation(fields: [workspaceMachineId], references: [id], onDelete: SetNull)
+  /// Higher-priority attachments passed over when this session was placed, with their reasons at the time.
+  skippedMachines      Json?             @map("skipped_machines")
   // Optional parent work item; deleting the Task detaches but keeps the session.
   taskId               String?   @map("task_id") @db.Uuid
   task                 Task?     @relation("SessionTask", fields: [taskId], references: [id], onDelete: SetNull)
@@ -2390,6 +2443,11 @@ model Session {
   // sender's and the platform's own messages leave it alone. Null when the owner never has. The share sheet
   // orders a workspace's sessions by it.
   ownerLastSentAt      DateTime? @map("owner_last_sent_at")
+  // Which client a person opened this conversation from (migration 2313, sessions/turn-sender-client.ts): web, ios,
+  // macos or android for the app (with no acting session), feishu for Feishu; null for a token, a session on the
+  // owner's behalf and every door Orbit opens on its own. Until the session first runs, it puts the session first in
+  // its runner's queue (personWaitingSql); an app's opening on a full runner starts over the limit.
+  openingSenderClient  String?   @map("opening_sender_client")
   // A free-model trial session (migration 2144, POST /sessions `freeTrial`): OpenCode's built-in provider on a pinned
   // free model (OPENCODE_FREE_MODELS), opened by an owner with no real model. Clients label it "<model> · Free trial".
   freeTrial            Boolean   @default(false) @map("free_trial")
@@ -2759,10 +2817,6 @@ model Session {
   // Same ABA fence as mergeOperationId, for heartbeat-delivered commits.
   commitOperationId    String?   @map("commit_operation_id") @db.Uuid
   commitOperationOwner String?   @map("commit_operation_owner") @db.Uuid
-  // What the queued relay does when it runs (migration 0474): NULL commits the checkout's
-  // uncommitted work onto the branch, 'discard' throws that work away. Only ever 'discard' for a
-  // runner that declares abandoned-checkout-v1 — an older one ignores the flag and commits.
-  commitAction         String?   @map("commit_action")
   // Product lifecycle: completedAt moves an Open session to Completed; deletedAt moves
   // it to Trash. Both retain all data and restore clears them. archivedAt is a temporary
   // rolling-deploy compatibility mirror maintained by migration 0076's database trigger.
@@ -2868,10 +2922,6 @@ model Session {
   coordinatorWakes      ProjectCoordinatorWake[] @relation("CoordinatorJudgmentSession")
   attachments           Attachment[]
   diff                  SessionDiff?
-  /// The checkout this session left behind holding uncommitted work, as the runner last reported
-  /// it (migration 0474). Removed when the work is committed or discarded, or by the next report
-  /// that no longer names it.
-  abandonedCheckout     AbandonedCheckout?
   // Personal colored labels applied to this session (many-to-many via the join table).
   tagLinks              SessionTagLink[]
   // Append-only record of every merge attempted for this session's branch, however it was made.
@@ -3131,39 +3181,6 @@ model SessionDiff {
   session   Session  @relation(fields: [sessionId], references: [id], onDelete: Cascade)
 
   @@map("session_diff")
-}
-
-/// A finished session's checkout that still holds work no branch has (migration 0474).
-///
-/// It exists because removeWorktree refuses such a checkout and nothing else could act on it:
-/// gcWorktrees carried it past every cap forever, and the only copy of the work sat on one
-/// machine's disk with no way to see it, commit it or throw it away. The runner scans its
-/// checkouts and POSTs the whole set (`/runner/abandoned-checkouts`); this table is that set, so
-/// the runner page can show it and offer the two exits. `files` and `patches` are the diff as the
-/// scan computed it (@orbit/shared ChangedFile[] and FilePatch[]). The row goes when the work is
-/// committed or discarded, and on the next report that no longer names the checkout.
-model AbandonedCheckout {
-  id        String   @id @default(uuid(7)) @db.Uuid
-  /// Tenant scope, denormalized for the list query (every read filters by it).
-  ownerId   String   @map("owner_id") @db.Uuid
-  runnerId  String   @map("runner_id") @db.Uuid
-  runner    Runner   @relation(fields: [runnerId], references: [id], onDelete: Cascade)
-  sessionId String   @unique @map("session_id") @db.Uuid
-  session   Session  @relation(fields: [sessionId], references: [id], onDelete: Cascade)
-  /// @orbit/shared ChangedFile[]: what the checkout holds against the session's fork point.
-  files     Json
-  /// @orbit/shared FilePatch[]: the same files' unified diffs, when the report had room. Null
-  /// when it did not (the report's patch budget) — the file list is still true.
-  patches   Json?
-  /// Whether `patches` holds anything, so the list query can say so without reading the diff.
-  hasPatches Boolean @default(false) @map("has_patches")
-  /// When the runner's scan found it in this state.
-  observedAt DateTime @map("observed_at") @db.Timestamptz(3)
-  createdAt DateTime @default(now()) @map("created_at") @db.Timestamptz(3)
-  updatedAt DateTime @updatedAt @map("updated_at") @db.Timestamptz(3)
-
-  @@index([ownerId, runnerId])
-  @@map("abandoned_checkout")
 }
 
 // A personal, colored label the owner can apply to their sessions (Files.app-style Tags).
@@ -4481,6 +4498,17 @@ model Project {
   coordinatorWorkspaceId String?    @map("coordinator_workspace_id") @db.Uuid
   coordinatorWorkspace   Workspace? @relation("ProjectCoordinatorWorkspace", fields: [coordinatorWorkspaceId], references: [id], onDelete: SetNull)
 
+  /// The human-decided `orbit_project_create` approval card that authorised spinning off this
+  /// project with `newCoordinator: true` (migration 2299). Unique across projects so retries with
+  /// the same card never create a duplicate project and settled cards can resolve this project's
+  /// current coordinator dynamically. Provenance only — no FK, so session/approval retention never
+  /// blocks or erases it.
+  createdByApprovalId    String?    @unique @map("created_by_approval_id") @db.Uuid
+  /// The calling session that spun off this project with `newCoordinator: true` (migration 2299).
+  /// Recorded here instead of setting `parentSessionId` on the new coordinator session so long-lived
+  /// coordinators stay outside spawn-tree depth/outstanding caps. Provenance only — no FK.
+  originSessionId        String?    @map("origin_session_id") @db.Uuid
+
   /// How many of this project's tasks may be in flight at once — the user's own number, and an
   /// ADMISSION limit rather than a statement about the present: lowering it is always allowed,
   /// never cancels anything already running, and applies to the next start. (Killing sessions to
@@ -5150,6 +5178,15 @@ model ProjectLandingCandidate {
   declineReason      String?   @map("decline_reason")
   /// What the decline means (2293): DO_NOT_LAND | NEEDS_CHANGES; null unless DECLINED.
   declineReasonKind  String?   @map("decline_reason_kind")
+  /// Reviewer plan amendments used on this candidate (2307); at most MAX_PLAN_AMENDMENTS.
+  planAmendCount     Int       @default(0) @map("plan_amend_count")
+  /// What changes for the owner once this lands, written by the reviewer (2307); at most 600 characters.
+  ownerBrief         String?   @map("owner_brief")
+  /// When and by whom the owner cleared a flagged prompt injection (2307).
+  injectionClearedAt DateTime? @map("injection_cleared_at") @db.Timestamptz(3)
+  injectionClearedByUserId String? @map("injection_cleared_by_user_id") @db.Uuid
+  /// An owner approval recorded while the J1 serial line was busy (2307); lands when the line frees.
+  ownerApprovalQueuedAt DateTime? @map("owner_approval_queued_at") @db.Timestamptz(3)
   /// Optional link to GithubPullRequest when state = PULL_REQUEST (FK-free).
   pullRequestId      String?   @map("pull_request_id") @db.Uuid
   landedSha          String?   @map("landed_sha") @db.Char(40)
@@ -5158,6 +5195,19 @@ model ProjectLandingCandidate {
 
   @@index([projectId, createdAt], map: "project_landing_candidate_project_idx")
   @@map("project_landing_candidate")
+}
+
+/// A settled, unlanded ProjectLandingCandidate whose holding ref `refs/heads/orbit/candidate/<id>` a
+/// PREPARE_CANDIDATE runner reported gone from the upstream (migration 2308). One row per candidate; the
+/// candidate row itself is immutable once settled (J4). `jobId` is the reporting job (FK-free history ref).
+model ProjectLandingCandidateRefCleanup {
+  candidateId  String   @id @map("candidate_id") @db.Uuid
+  ownerId      String   @map("owner_id") @db.Uuid
+  candidateRef String   @map("candidate_ref")
+  jobId        String?  @map("job_id") @db.Uuid
+  cleanedAt    DateTime @default(now()) @map("cleaned_at") @db.Timestamptz(3)
+
+  @@map("project_landing_candidate_ref_cleanup")
 }
 
 /// Immutable InspectionPlan emitted by Policy Agent Turn 1 for one ProjectLandingCandidate
@@ -5175,6 +5225,10 @@ model ProjectLandingPlan {
   wikiSourcesUsed    Json     @default("[]") @map("wiki_sources_used")
   explicitlySkipped  Json     @default("[]") @map("explicitly_skipped")
   requiresOwnerNote  String?  @map("requires_owner_note")
+  /// Raised by one with each reviewer amendment (2307).
+  revision           Int      @default(1)
+  /// One entry per amendment: { round, reason, replaced[{ stepId, byStepId, why }], at } (2307).
+  amendments         Json     @default("[]")
   createdAt          DateTime @default(now()) @map("created_at") @db.Timestamptz(3)
 
   @@map("project_landing_plan")
@@ -5197,6 +5251,7 @@ model ProjectLandingPlanStep {
   spec                   Json
   fromHardGuardrail      Boolean   @default(false) @map("from_hard_guardrail")
   /// PENDING | RUNNING | PASSED | FAILED | INCONCLUSIVE | NEEDS_OWNER | REUSED | SKIPPED_UPSTREAM_FAIL | CANCELLED
+  /// | PREEXISTING | AMENDED (2307)
   status                 String    @default("PENDING")
   /// Backing ProjectIntegrationJob (for SHELL) or VERIFIER Session (for AGENT_CHECK); FK-free.
   integrationJobId       String?   @map("integration_job_id") @db.Uuid
@@ -5210,6 +5265,17 @@ model ProjectLandingPlanStep {
   outputMovedAt          DateTime? @map("output_moved_at") @db.Timestamptz(3)
   startedAt              DateTime? @map("started_at") @db.Timestamptz(3)
   finishedAt             DateTime? @map("finished_at") @db.Timestamptz(3)
+  /// SAME | BASE_PASSED | DIFFERENT | NOT_COMPARABLE: how a failing run compared in the baseline view (2307).
+  baselineOutcome        String?   @map("baseline_outcome")
+  baselineExitCode       Int?      @map("baseline_exit_code")
+  /// The problem lines both runs share, at most 2 KB (2307).
+  baselineSummary        String?   @map("baseline_summary")
+  /// { exitCode, problemLines[] } of the candidate's failing run (2307).
+  failureFingerprint     Json?     @map("failure_fingerprint")
+  /// The plan revision this step was created under (2307).
+  planRevision           Int       @default(1) @map("plan_revision")
+  /// The step that replaced this AMENDED one; FK-free (2307).
+  amendedByStepId        String?   @map("amended_by_step_id") @db.Uuid
 
   @@index([planId, stageIndex], map: "project_landing_plan_step_plan_idx")
   @@map("project_landing_plan_step")
@@ -9029,6 +9095,12 @@ model PoolCodexLogin {
   throttledUntil  DateTime?    @map("throttled_until")
   usage           Json?
   usageReadAt     DateTime?    @map("usage_read_at")
+  // Migration 2297, written by the pool gateway: the model slugs the Codex backend's `GET /codex/models`
+  // listed for this account, and the `plan` it was read under — a list read under another plan than the
+  // account's current one counts as unread (codex-pool-models.ts).
+  models          Json?
+  modelsPlan      String?      @map("models_plan")
+  modelsReadAt    DateTime?    @map("models_read_at")
   createdAt       DateTime     @default(now()) @map("created_at")
   updatedAt       DateTime     @updatedAt @map("updated_at")
 
@@ -9919,7 +9991,8 @@ model WikiChangesetOp {
   /// `verification_duplicate_of` is: it outlives the op it names. Set exactly on an amend.
   answersChallenge String? @map("answers_challenge") @db.Uuid
   /// Who closed a challenge: `owner` | `agent` | `research` (0488). NULL on every row recorded before it and on
-  /// every answer given in Review, which read as the owner's. Set exactly on a challenge.
+  /// every answer given in Review, which read as the owner's. Set on a challenge, and `research` on a spot check an
+  /// automatic space's maintenance settled (contract `reviewModes.spotChecks.settled`).
   answeredBy       String? @map("answered_by")
 
   @@unique([changesetId, seq], map: "wiki_changeset_op_changeset_seq_key")
@@ -10661,7 +10734,7 @@ model WikiRepoOp {
   workspaceId String     @map("workspace_id") @db.Uuid
   workspace   Workspace  @relation(fields: [workspaceId, ownerId], references: [id, ownerId], onDelete: Cascade, map: "wiki_repo_op_workspace_fkey")
   runnerId    String?    @map("runner_id") @db.Uuid
-  /// `snapshot` | `read` | `diff` | `anchors` | `probe`.
+  /// `snapshot` | `read` | `diff` | `anchors` | `probe` | `grep` (migration 2312).
   kind String
   /// What the kind reads — a read's paths and limits, a diff's two commits, a snapshot's skip sha.
   input Json   @default("{}")
@@ -11909,6 +11982,9 @@ enum ManagedSandboxState {
   STOPPING
   STOPPED
   WAKING
+  /// Deliberately stopped before its first run (AGENT, OWNER, ADMIN, SESSION_ENDED, ACCOUNT_DISABLED,
+  /// SWITCHED_OFF, TURNED_OFF_IN_SETTINGS): storage is deleted at once, not counted toward kept, and cannot be woken.
+  CANCELLED
   FAILED
   PURGED
   /// Waiting for room: the namespace's ResourceQuota refused its volume or a Pod, or an earlier request it may not pass
@@ -11953,7 +12029,9 @@ enum ManagedSandboxPurgeReason {
   OWNER
   ACCOUNT_DELETED
   /// A create found its account at the limit of kept sandboxes and made room: this one was the account's oldest
-  /// stopped sandbox, purged in the create's transaction (docs/sandbox-design.md §5; migration 2201).
+  /// stopped sandbox, purged in the create's transaction (docs/sandbox-design.md §5; migration 2201). Since
+  /// 2026-12-15 also one of the deployment's oldest stopped sandboxes, deleted because the namespace's quota refused a
+  /// new sandbox's volume (§16.13).
   RECYCLED
 
   @@map("managed_sandbox_purge_reason")

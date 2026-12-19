@@ -4,7 +4,14 @@ import path from 'node:path';
 import { test } from 'node:test';
 
 import { testManagedRunnerProfile } from '../test-support/managed-runner-profile.fixture';
-import { loadManagedRunnerProfile, parseManagedRunnerProfile } from './managed-runner-profile';
+import { storageShare } from './managed-runner-capacity';
+import {
+  MANAGED_RUNNER_DISK_GIB_PER_CORE,
+  MANAGED_VOLUME_POOL_MAX,
+  loadManagedRunnerProfile,
+  parseManagedRunnerProfile,
+  type ManagedRunnerProfile,
+} from './managed-runner-profile';
 
 // The environment profile is the only door to an enabled manager: one explicit file naming the
 // kubeconfig, context, API server and namespace, and every budget. Anything placeholder-shaped,
@@ -48,6 +55,33 @@ test('every field a manager acts on is required and checked', () => {
     assert.equal(result.ok, false, what);
     assert.ok(!result.ok && result.problems.some((p) => expected.test(p)), `${what}: ${JSON.stringify(!result.ok && result.problems)}`);
   }
+});
+
+test('a runner\'s volume follows its cores at storage.diskGiBPerCore, 128 unless the profile says, and never under storage.capacity', () => {
+  const GiB = 2 ** 30;
+  const absent = withChange((p) => delete p.storage.diskGiBPerCore);
+  assert.ok(absent.ok);
+  assert.equal(absent.ok && (absent.profile as ManagedRunnerProfile).storage.diskGiBPerCore, MANAGED_RUNNER_DISK_GIB_PER_CORE);
+  assert.equal(MANAGED_RUNNER_DISK_GIB_PER_CORE, 128);
+  const profile = testManagedRunnerProfile({ diskGiBPerCore: 128 });
+  assert.equal(storageShare(profile, 1000).durableBytes, 128 * GiB, '1 core: 128 GiB');
+  assert.equal(storageShare(profile, 2000).durableBytes, 256 * GiB, '2 cores: 256 GiB');
+  assert.equal(storageShare(profile).durableBytes, 256 * GiB, 'by default, the profile\'s size: its 2-core limit');
+  assert.equal(storageShare(profile, 8000).durableBytes, 1024 * GiB, '8 cores: 1 TiB');
+  assert.equal(storageShare(profile, 10).durableBytes, 20 * GiB, '0.01 core: storage.capacity, the floor');
+  assert.equal(storageShare(testManagedRunnerProfile({ diskGiBPerCore: 3 }), 1500).durableBytes, 20 * GiB, 'below the floor: the floor');
+  assert.equal(storageShare(testManagedRunnerProfile({ diskGiBPerCore: 15 }), 1500).durableBytes, 23 * GiB, '22.5 GiB rounds up to a whole GiB');
+
+  for (const bad of [0, 1.5, -1, '128', 1025]) {
+    const result = withChange((p) => (p.storage.diskGiBPerCore = bad));
+    assert.ok(!result.ok && result.problems.some((p) => /storage\.diskGiBPerCore must be an integer from 1 to 1024/.test(p)), `${String(bad)}: ${JSON.stringify(!result.ok && result.problems)}`);
+  }
+  // The pool must hold one volume of the default size: 2 cores × 128 GiB is more than 200 GiB less 10.
+  const small = withChange((p) => {
+    p.storage.diskGiBPerCore = 128;
+    p.capacity.storage = { usable: '200Gi', headroom: '10Gi' };
+  });
+  assert.ok(!small.ok && small.problems.some((p) => /below one data volume \(the default size's cores × storage\.diskGiBPerCore/.test(p)), JSON.stringify(!small.ok && small.problems));
 });
 
 test('the drive is optional, and its Secrets never share the runner namespace', () => {
@@ -112,6 +146,32 @@ test('the stable image is optional, pinned by digest when given, and its revisio
     ['no commit', (p) => Object.assign(p.runner, { stableImage, stableImageRevision: 'v0.2.0' }), /runner\.stableImageRevision must be a git commit SHA/],
     ['a version without the image', (p) => (p.runner.stableImageVersion = '0.2.0'), /runner\.stableImageVersion is given without runner\.stableImage/],
     ['a revision without the image', (p) => (p.runner.stableImageRevision = 'a800ca3973'), /runner\.stableImageRevision is given without runner\.stableImage/],
+  ];
+  for (const [what, change, expected] of refused) {
+    const result = withChange(change);
+    assert.ok(!result.ok && result.problems.some((problem) => expected.test(problem)), `${what}: ${JSON.stringify(result)}`);
+  }
+});
+
+test('a pinned stable image may carry a prerelease version, and malformed versions are still refused', () => {
+  const stableImage = `registry.invalid/orbit-cloud-runner@sha256:${'d'.repeat(64)}`;
+  const pin = { stableImage, stableImageRevision: '731de09bfb', stableImagePinned: true };
+  for (const version of ['0.2.2-beta.17', '0.2.2']) {
+    const given = withChange((p) => Object.assign(p.runner, pin, { stableImageVersion: version }));
+    assert.equal(given.ok, true, `${version}: ${JSON.stringify(given)}`);
+    const runner = (given.ok ? given.profile.runner : {}) as { stableImagePinned?: boolean; stableImageVersion?: string };
+    assert.deepEqual([runner.stableImagePinned, runner.stableImageVersion], [true, version]);
+  }
+  const unpinned = withChange((p) => Object.assign(p.runner, pin, { stableImagePinned: false, stableImageVersion: '0.2.0' }));
+  assert.equal(unpinned.ok && 'stableImagePinned' in unpinned.profile.runner, false, 'false is the same as absent');
+  const refused: Array<[string, (p: Record<string, any>) => void, RegExp]> = [
+    ['a prerelease unpinned', (p) => Object.assign(p.runner, pin, { stableImagePinned: false, stableImageVersion: '0.2.2-beta.17' }), /runner\.stableImageVersion must be a stable release version, such as 0\.2\.0 \(a prerelease only with runner\.stableImagePinned\)/],
+    ['a tag for a version', (p) => Object.assign(p.runner, pin, { stableImageVersion: 'v0.2.2-beta.17' }), /runner\.stableImageVersion must be a release version/],
+    ['an empty prerelease', (p) => Object.assign(p.runner, pin, { stableImageVersion: '0.2.2-' }), /runner\.stableImageVersion must be a release version/],
+    ['two parts', (p) => Object.assign(p.runner, pin, { stableImageVersion: '0.2-beta.17' }), /runner\.stableImageVersion must be a release version/],
+    ['a space', (p) => Object.assign(p.runner, pin, { stableImageVersion: '0.2.2 beta' }), /runner\.stableImageVersion must be a release version/],
+    ['a string for the pin', (p) => Object.assign(p.runner, pin, { stableImagePinned: 'true' }), /runner\.stableImagePinned must be true or false/],
+    ['a pin without the image', (p) => (p.runner.stableImagePinned = true), /runner\.stableImagePinned is given without runner\.stableImage/],
   ];
   for (const [what, change, expected] of refused) {
     const result = withChange(change);
@@ -308,4 +368,22 @@ test('the optional sandbox example is the section\'s shape, and is refused as it
   const refused = withChange((p) => (p.sandbox = example));
   assert.equal(refused.ok, false);
   assert.ok(!refused.ok && refused.problems.some((p) => /sandbox\.runtimeClass is still a placeholder/.test(p)));
+});
+
+test('the volume pool is optional and off unless sized: absent or 0 keeps every volume on demand, and a size is bounded', () => {
+  const parsed = parseManagedRunnerProfile(structuredClone(testManagedRunnerProfile()));
+  assert.ok(parsed.ok);
+  assert.equal((parsed.profile as ManagedRunnerProfile).volumePool, undefined, 'absent: no pool');
+  for (const size of [0, 1, MANAGED_VOLUME_POOL_MAX]) {
+    const result = withChange((p) => (p.volumePool = { size }));
+    assert.ok(result.ok, `size ${size}: ${JSON.stringify(result)}`);
+    assert.deepEqual((result.profile as ManagedRunnerProfile).volumePool, { size });
+  }
+  for (const size of [-1, 1.5, MANAGED_VOLUME_POOL_MAX + 1, '2', null]) {
+    const result = withChange((p) => (p.volumePool = { size }));
+    assert.equal(result.ok, false, `size ${JSON.stringify(size)} accepted`);
+    assert.ok(!result.ok && result.problems.some((problem) => /volumePool\.size must be an integer from 0 to \d+/.test(problem)), JSON.stringify(result));
+  }
+  const missing = withChange((p) => (p.volumePool = {}));
+  assert.equal(missing.ok, false, 'a section without a size is a mistake, not a pool of 0');
 });

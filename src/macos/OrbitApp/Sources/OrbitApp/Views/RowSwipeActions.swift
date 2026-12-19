@@ -98,8 +98,10 @@ private struct CircleSwipeRow: ViewModifier {
     @State private var dragStart: CGFloat?
     /// The row, unslid, in the window.
     @State private var frame: CGRect = .zero
-    /// Each button's slot width (wider than `slot` for a long title), by action.
-    @State private var slotWidths: [String: CGFloat] = [:]
+    /// What a button's title measures at: see `SlotWidths`.
+    @Environment(\.dynamicTypeSize) private var dynamicTypeSize
+    @Environment(\.legibilityWeight) private var legibilityWeight
+    @Environment(\.displayScale) private var displayScale
     /// The side whose buttons are drawn: the one the row is slid toward, kept until it has shut so
     /// the buttons can shrink away with it.
     @State private var shownSide: HorizontalEdge?
@@ -122,7 +124,10 @@ private struct CircleSwipeRow: ViewModifier {
     private static let shutting = Animation.smooth(duration: 0.35)
 
     private func slots(of actions: [RowSwipeAction]) -> [Double] {
-        actions.map { Double(slotWidths[$0.id] ?? Self.slot) }
+        actions.map {
+            Double(SlotWidths.width(of: $0.title, size: dynamicTypeSize,
+                                    bold: legibilityWeight == .bold, scale: displayScale))
+        }
     }
 
     private var geometry: RowSwipeGeometry {
@@ -168,7 +173,9 @@ private struct CircleSwipeRow: ViewModifier {
                     Rectangle().fill(Color(uiColor: .separator)).frame(height: Self.separator)
                 }
             }
-            .background { buttons }
+            // Built only while the row is held or slid, so a shut row costs the list nothing as it
+            // scrolls.
+            .background { if offset != 0 || shownSide != nil || dragStart != nil { buttons } }
             .onGeometryChange(for: CGRect.self) { $0.frame(in: .global) } action: { now in
                 // The list moved under an open row — it scrolled — so the row shuts, as the system's does.
                 if now.minY != frame.minY, offset != 0, dragStart == nil { settle(.closed) }
@@ -180,7 +187,10 @@ private struct CircleSwipeRow: ViewModifier {
             // taken up only some of the time and not always given back when it shut (iOS 26.5
             // simulator).
             .listRowSeparator(.hidden)
-            .gesture(SidewaysPan(began: began, moved: moved, ended: ended))
+            .gesture(SidewaysPan(hasLeading: !leading.isEmpty,
+                                 hasTrailing: !trailing.isEmpty,
+                                 isOpen: offset != 0,
+                                 began: began, moved: moved, ended: ended))
             .onChange(of: shared?.openID) { _, open in
                 if open != id, offset != 0, dragStart == nil { settle(.closed) }
             }
@@ -224,28 +234,20 @@ private struct CircleSwipeRow: ViewModifier {
     }
 
     /// One side's buttons, left to right, with the gap at either end that `RowSwipeGeometry.openWidth`
-    /// counts. Its slots are laid out, hidden, even while the row is shut, so each slot's width is
-    /// known before the first swipe; the buttons themselves exist only while the side is shown, so a
-    /// shut row offers no stray buttons to VoiceOver or to a tap. `actions` run from the screen edge
-    /// inward, so the trailing side lays them out reversed.
+    /// counts. They exist only while the side is shown, so a shut row offers no stray buttons to
+    /// VoiceOver or to a tap; each slot's width is known before the first swipe from `SlotWidths`.
+    /// `actions` run from the screen edge inward, so the trailing side lays them out reversed.
+    @ViewBuilder
     private func side(_ actions: [RowSwipeAction], edge: HorizontalEdge) -> some View {
-        let laidOut: [RowSwipeAction] = edge == .leading ? actions : actions.reversed()
-        let widths = slots(of: actions)
-        return slotRow(laidOut) { action in
-            circleFace(action)
-                .onGeometryChange(for: CGFloat.self) { $0.size.width } action: { slotWidths[action.id] = $0 }
-        }
-        .hidden()
-        .accessibilityHidden(true)
-        .overlay {
-            if shownSide == edge {
-                slotRow(laidOut) { action in
-                    let index = actions.firstIndex { $0.id == action.id } ?? 0
-                    circle(action, reveal: RowSwipeGeometry.reveal(of: index, slots: widths,
-                                                                   revealed: Double(abs(offset))))
-                }
-                .allowsHitTesting(dragStart == nil)
+        if shownSide == edge {
+            let laidOut: [RowSwipeAction] = edge == .leading ? actions : actions.reversed()
+            let widths = slots(of: actions)
+            slotRow(laidOut) { action in
+                let index = actions.firstIndex { $0.id == action.id } ?? 0
+                circle(action, reveal: RowSwipeGeometry.reveal(of: index, slots: widths,
+                                                               revealed: Double(abs(offset))))
             }
+            .allowsHitTesting(dragStart == nil)
         }
     }
 
@@ -364,6 +366,36 @@ private struct CircleSwipeRow: ViewModifier {
     }
 }
 
+/// A button's slot width: as wide as `circleFace` lays it out — its title (`orbitLabel`, which is
+/// `.footnote` here) rounded up to the pixel, as SwiftUI sizes a `Text`, and never narrower than the
+/// 60pt slot. Measured as text, once per title and Dynamic Type size (the titles are a few fixed
+/// words), instead of laying out a hidden face in every row.
+private enum SlotWidths {
+    private struct Key: Hashable {
+        let title: String
+        let size: DynamicTypeSize
+        let bold: Bool
+        let scale: CGFloat
+    }
+
+    private static var cache: [Key: CGFloat] = [:]
+
+    static func width(of title: String, size: DynamicTypeSize, bold: Bool, scale: CGFloat) -> CGFloat {
+        let key = Key(title: title, size: size, bold: bold, scale: scale)
+        if let width = cache[key] { return width }
+        let traits = UITraitCollection { traits in
+            traits.preferredContentSizeCategory = UIContentSizeCategory(size)
+            traits.legibilityWeight = bold ? .bold : .regular
+        }
+        let font = UIFont.preferredFont(forTextStyle: .footnote, compatibleWith: traits)
+        let text = (title as NSString).size(withAttributes: [.font: font]).width
+        let pixel = max(scale, 1)
+        let width = max(CGFloat(RowSwipeGeometry.slot), (text * pixel).rounded(.up) / pixel)
+        cache[key] = width
+        return width
+    }
+}
+
 /// A circle that dims and shrinks a touch under the finger, and fades when its action is off.
 private struct CirclePress: ButtonStyle {
     @Environment(\.isEnabled) private var isEnabled
@@ -378,19 +410,33 @@ private struct CirclePress: ButtonStyle {
 
 /// A sideways drag on a row, as a UIKit pan so it can decline to start on anything that moves more
 /// up or down than across: the list keeps every vertical scroll, and a swipe that does start takes
-/// the touch from the row's tap and the list's scroll, the way the system's swipe does.
+/// the touch from the row's tap and the list's scroll, the way the system's swipe does. On a pushed
+/// page, rightward drags near the leading screen edge (and `interactivePopGestureRecognizer` itself)
+/// yield to the enclosing `UINavigationController` so back-swiping from the left side never gets
+/// intercepted by a row's leading swipe actions.
 @available(iOS 18.0, *)
 private struct SidewaysPan: UIGestureRecognizerRepresentable {
+    let hasLeading: Bool
+    let hasTrailing: Bool
+    let isOpen: Bool
     let began: () -> Void
     let moved: (CGFloat) -> Void
     let ended: (_ translation: CGFloat, _ velocity: CGFloat) -> Void
 
-    func makeCoordinator(converter: CoordinateSpaceConverter) -> Coordinator { Coordinator() }
+    func makeCoordinator(converter: CoordinateSpaceConverter) -> Coordinator {
+        Coordinator(hasLeading: hasLeading, hasTrailing: hasTrailing, isOpen: isOpen)
+    }
 
     func makeUIGestureRecognizer(context: Context) -> UIPanGestureRecognizer {
         let pan = UIPanGestureRecognizer()
         pan.delegate = context.coordinator
         return pan
+    }
+
+    func updateUIGestureRecognizer(_ recognizer: UIPanGestureRecognizer, context: Context) {
+        context.coordinator.hasLeading = hasLeading
+        context.coordinator.hasTrailing = hasTrailing
+        context.coordinator.isOpen = isOpen
     }
 
     func handleUIGestureRecognizerAction(_ pan: UIPanGestureRecognizer, context: Context) {
@@ -402,6 +448,7 @@ private struct SidewaysPan: UIGestureRecognizerRepresentable {
         case .changed:
             moved(dx)
         case .ended, .cancelled:
+            context.coordinator.startLeadingDistance = nil
             ended(dx, pan.velocity(in: nil).x)
         default:
             break
@@ -409,10 +456,86 @@ private struct SidewaysPan: UIGestureRecognizerRepresentable {
     }
 
     final class Coordinator: NSObject, UIGestureRecognizerDelegate {
+        var hasLeading: Bool
+        var hasTrailing: Bool
+        var isOpen: Bool
+        /// Distance from the window's leading edge where the finger first touched down, captured
+        /// before the pan moves far enough to ask `gestureRecognizerShouldBegin`.
+        var startLeadingDistance: CGFloat?
+
+        init(hasLeading: Bool, hasTrailing: Bool, isOpen: Bool) {
+            self.hasLeading = hasLeading
+            self.hasTrailing = hasTrailing
+            self.isOpen = isOpen
+        }
+
+        func gestureRecognizer(_ recognizer: UIGestureRecognizer, shouldReceive touch: UITouch) -> Bool {
+            if recognizer.state == .possible, recognizer.numberOfTouches == 0 {
+                let window = touch.window
+                let x = touch.location(in: window).x
+                let width = window?.bounds.width ?? 0
+                let isRTL = recognizer.view?.effectiveUserInterfaceLayoutDirection == .rightToLeft
+                startLeadingDistance = isRTL && width > 0 ? width - x : x
+            }
+            return true
+        }
+
+        /// Wait for the enclosing navigation controller's edge-pop recognizer to fail before claiming
+        /// a touch. Matched by identity rather than `is UIScreenEdgePanGestureRecognizer`: on iOS 26+
+        /// `interactiveContentPopGestureRecognizer` also matches that class, and requiring its
+        /// failure would give content pop priority over mid-row leading swipes.
+        func gestureRecognizer(_ gestureRecognizer: UIGestureRecognizer,
+                               shouldRequireFailureOf other: UIGestureRecognizer) -> Bool {
+            guard let nav = Self.nearestNav(from: gestureRecognizer.view),
+                  Self.canPop(nav),
+                  let edgePop = nav.interactivePopGestureRecognizer else { return false }
+            return other === edgePop
+        }
+
         func gestureRecognizerShouldBegin(_ recognizer: UIGestureRecognizer) -> Bool {
             guard let pan = recognizer as? UIPanGestureRecognizer else { return false }
-            let velocity = pan.velocity(in: nil)
-            return abs(velocity.x) > abs(velocity.y)
+            let window = pan.view?.window
+            let isRTL = pan.view?.effectiveUserInterfaceLayoutDirection == .rightToLeft
+            let velocity = pan.velocity(in: window)
+            let velocityX = isRTL ? -velocity.x : velocity.x
+            let leadingDistance: Double
+            if let start = startLeadingDistance {
+                leadingDistance = Double(start)
+            } else {
+                let originX = pan.location(in: window).x - pan.translation(in: window).x
+                let width = window?.bounds.width ?? 0
+                leadingDistance = Double(isRTL && width > 0 ? width - originX : originX)
+            }
+            return RowSwipeGeometry.shouldBeginPan(
+                velocityX: Double(velocityX),
+                velocityY: Double(velocity.y),
+                leadingDistance: leadingDistance,
+                canPopNavigation: Self.canPop(Self.nearestNav(from: pan.view)),
+                hasLeading: hasLeading,
+                hasTrailing: hasTrailing,
+                isOpen: isOpen
+            )
+        }
+
+        private static func nearestNav(from view: UIView?) -> UINavigationController? {
+            var responder: UIResponder? = view
+            while let r = responder {
+                if let nav = r as? UINavigationController { return nav }
+                if let vc = r as? UIViewController, let nav = vc.navigationController { return nav }
+                responder = r.next
+            }
+            return nil
+        }
+
+        /// True only when the stack actually has a page to pop and its interactive pop gesture has
+        /// not been disabled (e.g. a drawer destination page managed by `SwipeBackGestureToggle`).
+        private static func canPop(_ nav: UINavigationController?) -> Bool {
+            guard let nav, nav.viewControllers.count > 1 else { return false }
+            if nav.interactivePopGestureRecognizer?.isEnabled == true { return true }
+            if #available(iOS 26.0, *), nav.interactiveContentPopGestureRecognizer?.isEnabled == true {
+                return true
+            }
+            return false
         }
     }
 }

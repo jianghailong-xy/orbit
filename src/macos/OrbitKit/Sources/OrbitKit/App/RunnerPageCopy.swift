@@ -55,8 +55,6 @@ public enum RunnerPageCopy {
     public static func runnerDiskFree(free: String) -> String { "\(free) GB free" }
 
     public static let RUNNER_MAX_CONCURRENT = "Max Concurrent"
-    /// Max Concurrent's dialog: when a change takes effect. The unit after the number says what it counts.
-    public static let RUNNER_MAX_CONCURRENT_HINT = "Applies to the next session it picks up — no restart."
     /// After the dialog's number: what it counts.
     public static let RUNNER_MAX_CONCURRENT_UNIT = "sessions at once"
     /// The web dialog's − and + beside its field.
@@ -76,7 +74,7 @@ public enum RunnerPageCopy {
     public static let RUNNER_KEEP_FREE_20_GB = "20 GB"
     public static let RUNNER_KEEP_FREE_50_GB = "50 GB"
     public static let RUNNER_CAPACITY_FOOTER =
-        "Max Concurrent applies to the next session it picks up — no restart. Below Keep Free, new sessions and "
+        "Below Keep Free, new sessions and "
         + "task runs wait until space frees up, and finished worktrees are cleaned up sooner."
 
     public static func runnerGb(amount: String) -> String { "\(amount) GB" }
@@ -97,12 +95,29 @@ public enum RunnerPageCopy {
     public static let RUNNER_ENGINE_COULDNT_CHECK = "Couldn’t check"
     /// The quota line when the sign-in check gave no answer — no reading at all, rather than a zero.
     public static let RUNNER_ENGINE_NO_READING = "No reading"
+    /// An Antigravity account whose quota read ended without an answer (board 08), in place of its
+    /// buckets; `RUNNER_ENGINE_QUOTA_NO_ANSWER` when agy's error reads as the network.
+    public static let RUNNER_ENGINE_QUOTA_UNREAD = "Couldn’t read quota"
+    public static let RUNNER_ENGINE_QUOTA_NO_ANSWER = "Couldn’t read quota — Google didn’t answer"
+    /// Under agy's own error when it reads as the network, before when the read was tried.
+    public static let RUNNER_ENGINE_QUOTA_CHECK_NETWORK = "Check this machine’s network or proxy for googleapis.com"
+    public static func runnerEngineQuotaTried(when: String) -> String { "Tried \(when)" }
     public static let RUNNER_SIGN_IN = "Sign In"
     public static let RUNNER_UPDATE_ENGINES_NOW = "Update Engines Now"
     public static let RUNNER_REFRESH_MODEL_LISTS = "Refresh Model Lists"
     public static let RUNNER_ENGINES_FOOTER =
         "Orbit keeps these CLIs updated every 30 min. Sign-ins live on this machine — a session spends "
         + "that subscription, nothing to paste."
+    /// The foot of a machine's Engines card (web's EngineKeysFooter): with no key on the account, the other way
+    /// to run the engines above.
+    public static let ENGINE_KEYS_OR = "Or"
+    public static let ENGINE_KEYS_LEAD = "Run any engine above on an API key"
+    public static let ENGINE_KEYS_REST =
+        "instead of a sign-in: keys are on your account, work on every machine, and are billed per token."
+    public static let ENGINE_KEYS_CONNECT = "Connect a provider"
+    /// With keys on the account: how many, whose, and which engines installed here they run.
+    public static let ENGINE_KEYS_TAG = "Keys"
+    public static let ENGINE_KEYS_MANAGE = "Manage"
     /// A hosted runner's: its CLIs are fixed in Orbit's image, which moves with each Orbit release, not every 30 min.
     public static let RUNNER_ENGINES_MANAGED_FOOTER =
         "Orbit updates these CLIs with each Orbit release. Sign-ins live on this runner — a session spends "

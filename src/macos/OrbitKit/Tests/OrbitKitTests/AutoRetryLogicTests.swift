@@ -105,6 +105,50 @@ final class AutoRetryLogicTests: XCTestCase {
         XCTAssertEqual(state(notice(.apiError), retryAt: now.addingTimeInterval(30)).title, "Provider unavailable")
     }
 
+    /// Antigravity's network-issue sentence (a user's session, 2026-12-16): the card names the runner
+    /// reaching Google but, unlike a dropped connection, does not promise that nothing ran (web parity).
+    func testNetworkIssueNamesTheRunnerReachingGoogle() {
+        let issue = AutoRetryNotice(
+            id: "i3", message: "There was a network issue connecting to the server, please try again.",
+            variant: .apiError, seq: 7, stale: false, afterUserMsg: false)
+        let armed = state(issue, retryAt: now.addingTimeInterval(30))
+        XCTAssertEqual(armed.title, "Can’t reach Google")
+        XCTAssertEqual(armed.body, "“wikova” couldn’t reach Google’s server — nothing about your message caused it. "
+            + "If this keeps happening, check that machine’s proxy or VPN.")
+        XCTAssertTrue(armed.showsMessage)
+        XCTAssertEqual(armed.retryNowNote, "The connection may still drop — this could fail again.")
+        XCTAssertFalse(armed.offersOtherModel, "no model fixes the network")
+        let gaveUp = state(issue, retryAt: nil, attempts: 3)
+        XCTAssertEqual(gaveUp.title, "Auto-retry gave up")
+        XCTAssertEqual(gaveUp.body, "Tried 3 times — “wikova” still can’t reach Google. Check its network, then retry.")
+    }
+
+    func testAntigravityAbnormalExitAndCheckoutInspectNameTheRunner() {
+        let exited = AutoRetryNotice(
+            id: "i4", message: "Antigravity exited with code 2 before finishing the turn",
+            variant: .apiError, seq: 8, stale: false, afterUserMsg: false)
+        let exitedArmed = state(exited, retryAt: now.addingTimeInterval(30))
+        XCTAssertEqual(exitedArmed.title, "Antigravity exited unexpectedly")
+        XCTAssertEqual(exitedArmed.body, "Antigravity stopped on “wikova” before finishing the turn — nothing about your message caused it. "
+            + "If this keeps happening, check that machine’s memory and disk space.")
+        XCTAssertEqual(exitedArmed.retryNowNote, "The runner may still be under load — this could fail again.")
+        XCTAssertFalse(exitedArmed.offersOtherModel)
+        let exitedGaveUp = state(exited, retryAt: nil, attempts: 3)
+        XCTAssertEqual(exitedGaveUp.body, "Tried 3 times — Antigravity keeps exiting on “wikova”. Check its memory and disk space, then retry.")
+
+        let inspect = AutoRetryNotice(
+            id: "i5", message: "cannot safely inspect the checkout's .agents configuration: inspect \"/home/orbit/orbit/.git\": stat /home/orbit/orbit/.git: input/output error",
+            variant: .apiError, seq: 9, stale: false, afterUserMsg: false)
+        let inspectArmed = state(inspect, retryAt: now.addingTimeInterval(30))
+        XCTAssertEqual(inspectArmed.title, "Couldn’t read the checkout")
+        XCTAssertEqual(inspectArmed.body, "“wikova” hit a filesystem error while checking the checkout before starting — "
+            + "nothing about your message caused it, and nothing ran. If this keeps happening, check that machine’s disk.")
+        XCTAssertEqual(inspectArmed.retryNowNote, "The disk error may not have cleared — this could fail again.")
+        XCTAssertFalse(inspectArmed.offersOtherModel)
+        let inspectGaveUp = state(inspect, retryAt: nil, attempts: 3)
+        XCTAssertEqual(inspectGaveUp.body, "Tried 3 times — “wikova” still can’t read the checkout. Check its disk, then retry.")
+    }
+
     /// Switched off by the user: still open, still theirs to move, but flippable — and the re-armed
     /// instant is re-derived from the same reply the server read it off.
     func testSwitchedOffCanBePutBack() {
@@ -324,5 +368,33 @@ final class AutoRetryLogicTests: XCTestCase {
         )
         XCTAssertFalse(expired.canArm)
         XCTAssertNil(expired.rearmAt)
+    }
+    /// A provider that could not answer on this model may answer on another (docs/mocks/agy-output-retries):
+    /// the card offers the composer's next model wherever it offers Retry — never on a quota card or a
+    /// dropped connection, and never once the re-send is on its way.
+    func testProviderErrorOffersAnotherModel() {
+        XCTAssertTrue(state(notice(.apiError), retryAt: now.addingTimeInterval(30)).offersOtherModel)
+        XCTAssertTrue(state(notice(.apiError), retryAt: nil, attempts: 3).offersOtherModel, "gave up: still offered")
+        XCTAssertTrue(state(notice(.apiError), hasRetryText: false, nothingToResend: true).offersOtherModel)
+        XCTAssertFalse(state(notice(.quota), retryAt: now.addingTimeInterval(660)).offersOtherModel)
+        XCTAssertFalse(state(notice(.apiError), retryAt: now.addingTimeInterval(-1)).offersOtherModel, "firing")
+        XCTAssertFalse(state(notice(.apiError), hasRetryText: false).offersOtherModel, "nothing to re-send")
+        XCTAssertFalse(state(notice(.apiError), live: false).offersOtherModel, "a stale card is history")
+        XCTAssertFalse(state(notice(.apiError), takenOver: handedOver).offersOtherModel)
+        let dropped = AutoRetryNotice(id: "i2", message: "agent executor error: generating and executing: request failed: write: broken pipe",
+                                      variant: .apiError, seq: 7, stale: false, afterUserMsg: false)
+        XCTAssertFalse(state(dropped, retryAt: now.addingTimeInterval(30)).offersOtherModel, "no model fixes the network")
+        XCTAssertEqual(AutoRetryLogic.retryOnModelTitle("Gemini 3.1 Pro", continues: false), "Retry on Gemini 3.1 Pro")
+        XCTAssertEqual(AutoRetryLogic.retryOnModelTitle("Gemini 3.1 Pro", continues: true), "Continue on Gemini 3.1 Pro")
+    }
+
+    /// The next model after the current one, wrapping round; never `default` or the current one.
+    func testModelAfterCurrent() {
+        let options = [ModelOption(id: "default", name: "Default"), ModelOption(id: "a", name: "A"),
+                       ModelOption(id: "b", name: "B"), ModelOption(id: "c", name: "C")]
+        XCTAssertEqual(AutoRetryLogic.modelAfterCurrent("a", in: options)?.id, "b")
+        XCTAssertEqual(AutoRetryLogic.modelAfterCurrent("c", in: options)?.id, "a", "wraps round past default")
+        XCTAssertNil(AutoRetryLogic.modelAfterCurrent("z", in: options), "not listed")
+        XCTAssertNil(AutoRetryLogic.modelAfterCurrent("a", in: [ModelOption(id: "a", name: "A")]), "nothing else")
     }
 }

@@ -387,6 +387,36 @@ test('the sandbox sweep, readiness and runner sleep', { skip: !URL, concurrency:
     assert.equal(w.told.length, toldBefore, 'no session to tell');
   });
 
+  await t.test('(4b) a woken sandbox counts its idle time from the start of its new run', async () => {
+    const w = await readyWorld();
+    const accountId = await w.account();
+    const sessionId = await w.session(accountId);
+    const first = await w.running(accountId, sessionId);
+    // The first run is active once, so its last activity is written; then it goes idle and stops.
+    w.supervisors.set(sandboxRunPodName(first.id), { commandsRunning: 1 });
+    w.later(MINUTE);
+    await w.sweepNow();
+    assert.ok((await w.row(first.id)).lastActiveAt, 'active in its first run');
+    w.supervisors.delete(sandboxRunPodName(first.id));
+    w.later(15 * MINUTE);
+    assert.deepEqual((await w.sweepNow()).stopped, [{ id: first.id, reason: 'IDLE' }]);
+    await stoppedKeepingStorage(w, first.id, 'IDLE');
+
+    // Woken long after its last activity, with no turn, command or client.
+    w.later(30 * MINUTE);
+    await w.lifecycle.wake({ accountId, sandboxId: first.id, runsForSessionId: sessionId });
+    const woken = await w.drive(first.id, 'RUNNING');
+    const startedAt = woken.runStartedAt!;
+    assert.deepEqual((await w.sweepNow()).stopped, [], 'not stopped at the first sweep of the new run');
+    w.later(10 * MINUTE);
+    await w.sweepNow();
+    const notice = w.told.find((n) => n.key === `sandbox:${first.id}:idle:${startedAt.getTime()}`);
+    assert.ok(notice, 'told at 10 idle minutes of this run');
+    assert.ok(notice.text.includes(`has been idle since ${startedAt.toISOString()}`), 'counted from this run');
+    w.later(5 * MINUTE);
+    assert.deepEqual((await w.sweepNow()).stopped, [{ id: first.id, reason: 'IDLE' }], 'stopped 15 minutes after this run started');
+  });
+
   await t.test('(5) the session is told when its sandbox runs, fails or runs out of memory', async () => {
     const w = await readyWorld();
     const accountId = await w.account();
@@ -498,8 +528,8 @@ test('the sandbox sweep, readiness and runner sleep', { skip: !URL, concurrency:
     assert.equal(on.cluster.calls.slice(callsBefore).filter((c) => c.op === 'getClusterClass').length, 0, 'no readiness read while off');
     assert.equal(on.canary.pods.length, canariesBefore, 'no canary while off');
     await stoppedKeepingStorage(off, running.id, 'SWITCHED_OFF');
-    const failed = await off.drive(starting.id, 'FAILED');
-    assert.match(failed.failure ?? '', /stopped \(SWITCHED_OFF\) before it first ran/);
+    const cancelled = await off.drive(starting.id, 'CANCELLED');
+    assert.deepEqual([cancelled.stopReason, cancelled.failure], ['SWITCHED_OFF', null]);
     for (let i = 0; i < 3; i += 1) await off.lifecycle.advance(starting.id);
     assert.equal(off.cluster.object('persistentvolumeclaims', `sandbox-${starting.id}`), undefined, 'one that never ran keeps no volume');
     off.later(SANDBOX_KEEP_DAYS * DAY + MINUTE);

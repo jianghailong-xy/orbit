@@ -579,7 +579,7 @@ final class ProjectAttentionTests: XCTestCase {
         XCTAssertEqual(ProjectAttention.drawerProjects([recent, both, merge, start]).map(\.title),
                        ["Start", "Merge", "Both", "Recent"],
                        "longest wait first, the start request's wait counted as the four's are")
-        XCTAssertEqual(ProjectAttention.needsYouCount([recent, both, merge, start]), 3)
+        XCTAssertEqual([recent, both, merge, start].filter(ProjectAttention.needsYou).count, 3)
         XCTAssertEqual(ProjectAttention.needsYouItemCount(project(status: .done, attention: asking(Self.hour))), 0,
                        "a closed project asks nothing, whatever it still carries")
     }
@@ -663,7 +663,7 @@ final class ProjectAttentionTests: XCTestCase {
             ownerItem(.escalated, 2, waited: Self.minute)]))), .needsYou(3))
         XCTAssertEqual(ProjectAttention.drawerProjects([recent, merge, close]).map(\.title),
                        ["Close", "Merge", "Recent"])
-        XCTAssertEqual(ProjectAttention.needsYouCount([recent, merge, close]), 2)
+        XCTAssertEqual([recent, merge, close].filter(ProjectAttention.needsYou).count, 2)
         XCTAssertEqual(ProjectAttention.needsYouItemCount(project(status: .done, attention: closing(Self.hour))), 0)
     }
 
@@ -706,7 +706,7 @@ final class ProjectAttentionTests: XCTestCase {
 
         let drawer = ProjectAttention.drawerProjects([stale, closed, recent, quietNeedsYou, olderNeedsYou])
         XCTAssertEqual(drawer.map(\.title), ["Merge", "Question", "Recent", "Stale"])
-        XCTAssertEqual(ProjectAttention.needsYouCount([stale, closed, recent, quietNeedsYou, olderNeedsYou]), 2)
+        XCTAssertEqual([stale, closed, recent, quietNeedsYou, olderNeedsYou].filter(ProjectAttention.needsYou).count, 2)
         XCTAssertEqual(ProjectAttention.drawerMark(olderNeedsYou), .needsYou(1))
         XCTAssertEqual(ProjectAttention.drawerMark(recent), .running)
         XCTAssertEqual(ProjectAttention.drawerMark(stale), .idle)
@@ -726,7 +726,7 @@ final class ProjectAttentionTests: XCTestCase {
         let quiet = project(ready: 1, lastActivityAt: .some(at(5 * Self.quiet)))
         let unknown = project(attention: ProjectListAttention(
             ownerItems: [ProjectListOwnerItem(kind: .unknown, count: 1, oldestWaitingSince: at(Self.hour))]))
-        XCTAssertEqual(ProjectAttention.needsYouCount([quiet, unknown]), 0)
+        XCTAssertEqual([quiet, unknown].filter(ProjectAttention.needsYou).count, 0)
     }
 
     // MARK: the drawer, beside the live session list

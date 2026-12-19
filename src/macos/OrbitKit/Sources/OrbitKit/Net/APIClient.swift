@@ -202,12 +202,19 @@ public final class APIClient: @unchecked Sendable {
     /// an answer: a project with nothing completed is common, and asking again under the old
     /// spelling only doubled that read, on every poll. (A pre-Completed server with nothing Open
     /// answers an empty list for Completed too, and keeps it.)
+    ///
+    /// Completed, Trash and All always carry a `limit` — `limit`, or a workspace page
+    /// (``SessionListPage/size``) when none is given: the server builds those lists whole on every
+    /// read, and the whole history of a large account took a minute to build. Open sends one only
+    /// when asked; its whole read is versioned.
     public func listSessions(view: SessionView = .open,
-                             runnerId: String? = nil, projectId: String? = nil,
-                             includeLanding: Bool = false) async throws -> [Session] {
+                             runnerId: String? = nil, workspaceId: String? = nil, projectId: String? = nil,
+                             includeLanding: Bool = false, limit: Int? = nil) async throws -> [Session] {
+        let limit = view == .open ? limit : (limit ?? SessionListPage.size)
         do {
             let sessions = try await listSessions(queryValue: view.queryValue, runnerId: runnerId,
-                                                  projectId: projectId, includeLanding: includeLanding)
+                                                  workspaceId: workspaceId, projectId: projectId,
+                                                  includeLanding: includeLanding, limit: limit)
             let matchesScope: Bool
             if view == .open {
                 matchesScope = true
@@ -225,7 +232,21 @@ public final class APIClient: @unchecked Sendable {
             // Fall through to the compatibility request.
         }
         return try await listSessions(queryValue: view.legacyQueryValue, runnerId: runnerId,
-                                      projectId: projectId, includeLanding: includeLanding)
+                                      workspaceId: workspaceId, projectId: projectId,
+                                      includeLanding: includeLanding, limit: limit)
+    }
+
+    /// Where a workspace list's project rows go (`GET /sessions/project-placement`), for the projects
+    /// `projectIds` names, in `view` (Trash is read as Open, as the web reads it). See
+    /// ``ProjectPlacement``. An empty list asks nothing.
+    public func projectPlacement(view: SessionView, projectIds: [String]) async throws -> [ProjectPlacement] {
+        guard !projectIds.isEmpty else { return [] }
+        let scope = view == .trash ? SessionView.open : view
+        struct Answer: Decodable { let projects: [ProjectPlacement] }
+        let answer: Answer = try await get("sessions/project-placement",
+                                           query: [URLQueryItem(name: "view", value: scope.queryValue),
+                                                   URLQueryItem(name: "projectIds", value: projectIds.joined(separator: ","))])
+        return answer.projects
     }
 
     /// How many rows `GET /sessions?view=<view>&limit=1` answers: 0 or 1. The welcome card's read of
@@ -242,11 +263,13 @@ public final class APIClient: @unchecked Sendable {
         init(from decoder: Decoder) throws {}
     }
 
-    private func listSessions(queryValue: String, runnerId: String?, projectId: String?,
-                              includeLanding: Bool = false) async throws -> [Session] {
+    private func listSessions(queryValue: String, runnerId: String?, workspaceId: String?, projectId: String?,
+                              includeLanding: Bool, limit: Int?) async throws -> [Session] {
         var q = [URLQueryItem(name: "view", value: queryValue)]
         if let runnerId { q.append(URLQueryItem(name: "runnerId", value: runnerId)) }
+        if let workspaceId { q.append(URLQueryItem(name: "workspaceId", value: workspaceId)) }
         if let projectId { q.append(URLQueryItem(name: "projectId", value: projectId)) }
+        if let limit { q.append(URLQueryItem(name: "limit", value: String(limit))) }
         // The project sessions page's own widening (§2.9 LS6): LANDING rows ride along, with the
         // subject summary their Landings group is folded from. Only ever with a project.
         if includeLanding, projectId != nil {
@@ -571,9 +594,10 @@ public final class APIClient: @unchecked Sendable {
         return try await get("sandboxes/account/page", query: query)
     }
 
-    /// This account's core-hours, per calendar month, per UTC day and per sandbox (Settings → Sandboxes, §9).
+    /// This account's core-hours, per calendar month, per day and per sandbox (Settings → Sandboxes, §9): days and
+    /// months in this device's time zone.
     public func sandboxUsage() async throws -> SandboxUsage {
-        try await get("sandboxes/usage")
+        try await get("sandboxes/usage", query: [URLQueryItem(name: "tz", value: TimeZone.current.identifier)])
     }
 
     /// One sandbox's history, oldest first: created, each stop and wake, a failure, its delete (Settings → Sandboxes, §9).
@@ -641,9 +665,9 @@ public final class APIClient: @unchecked Sendable {
     /// derives one from the failed message, so a second press — a double tap, a response lost and sent
     /// again — is the turn already queued (criterion 19). Web parity: `resendSessionRetryMessage`.
     public func resendRetryMessage(sessionID: String, provider: String? = nil,
-                                   account: String? = nil) async throws -> TurnAccepted {
+                                   account: String? = nil, model: String? = nil) async throws -> TurnAccepted {
         try await post("sessions/\(sessionID)/retry-message",
-                       body: RetryResendRequest(provider: provider, account: account))
+                       body: RetryResendRequest(provider: provider, account: account, model: model))
     }
 
     /// Turn off / put back the retry a spent quota or a transient provider error armed on this
@@ -1623,12 +1647,19 @@ public final class APIClient: @unchecked Sendable {
         try await post("projects/\(projectID)/landings/\(candidateID)/approve", body: body)
     }
 
-    /// Owner interactive decline of an `AWAITING_OWNER` landing candidate.
+    /// Owner interactive decline of an `AWAITING_OWNER` landing candidate, with what it means for the work.
     public func declineLandingCandidate(projectID: String,
                                         candidateID: String,
-                                        reason: String? = nil) async throws -> DeclineLandingCandidateResponse {
+                                        reason: String? = nil,
+                                        reasonKind: LandingDeclineReasonKind? = nil) async throws -> DeclineLandingCandidateResponse {
         try await post("projects/\(projectID)/landings/\(candidateID)/decline",
-                       body: DeclineOrCancelLandingCandidateBody(reason: reason))
+                       body: DeclineOrCancelLandingCandidateBody(reason: reason, reasonKind: reasonKind))
+    }
+
+    /// E2's "It's safe · let agents continue" (design §3.4): clears a prompt-injection flag on a candidate whose checks did
+    /// not all finish and hands the work back to agents. Owner-only; answers the candidate as it now stands.
+    public func clearInjectionLandingCandidate(projectID: String, candidateID: String) async throws -> ProjectLandingCandidate {
+        try await postEmpty("projects/\(projectID)/landings/\(candidateID)/clear-injection")
     }
 
     /// Owner interactive cancel of a non-terminal landing candidate before the synchronous `PUSH` boundary.
@@ -1684,11 +1715,18 @@ public final class APIClient: @unchecked Sendable {
     /// still open the server completes it first — the caller asks before pressing this. A workspace
     /// named opens the new one there, and the project is coordinated from it afterwards; none keeps
     /// the one the project is coordinated in, with no body, as before.
+    /// The New Session draft's Send also names what the new one runs on (`successor`) and the owner's first
+    /// instruction (`message`), queued after the coordinator's opening.
     public func replaceProjectCoordinator(_ projectID: String,
-                                          workspaceID: String? = nil) async throws -> ProjectCoordinatorOpened {
-        guard let workspaceID else { return try await postEmpty("projects/\(projectID)/coordinator/replace") }
+                                          workspaceID: String? = nil,
+                                          successor: ReplaceCoordinatorSuccessor? = nil,
+                                          message: String? = nil) async throws -> ProjectCoordinatorOpened {
+        guard workspaceID != nil || successor != nil || message != nil else {
+            return try await postEmpty("projects/\(projectID)/coordinator/replace")
+        }
         return try await post("projects/\(projectID)/coordinator/replace",
-                              body: ReplaceProjectCoordinatorRequest(workspaceId: workspaceID))
+                              body: ReplaceProjectCoordinatorRequest(workspaceId: workspaceID, successor: successor,
+                                                                     message: message))
     }
 
     /// The waits the project's coordinator would hand over — the confirm's "N pending waits move
@@ -1720,6 +1758,15 @@ public final class APIClient: @unchecked Sendable {
     public func createAgent(_ req: CreateAgentRequest) async throws -> Agent { try await post("agents", body: req) }
     public func updateAgent(_ id: String, _ req: UpdateAgentRequest) async throws -> Agent { try await patch("agents/\(id)", body: req) }
     public func deleteAgent(_ id: String) async throws { try await deleteRaw("agents/\(id)") }
+    /// What a workspace's sessions no longer ask about: the "always allow" answers that outlived the session they
+    /// were given in (GET /agents/:id/permission-rules).
+    public func workspacePermissionRules(_ id: String) async throws -> [WorkspacePermissionRule] {
+        try await get("agents/\(id)/permission-rules")
+    }
+    /// Revoke one standing grant: the workspace's sessions ask about that call again.
+    public func removeWorkspacePermissionRule(_ id: String, ruleID: String) async throws {
+        try await deleteRaw("agents/\(id)/permission-rules/\(ruleID)")
+    }
     public func reorderAgents(_ ids: [String]) async throws { try await postRaw("agents/reorder", body: ReorderAgentsRequest(ids: ids)) }
 
     public func previewMachine(in workspaceID: String, parameters: [String: String]) async throws -> WorkspaceMachinePreview {
@@ -1903,7 +1950,7 @@ public final class APIClient: @unchecked Sendable {
     public func watchesNeedingAttention() async throws -> [Watch] {
         try await get("watches", query: [URLQueryItem(name: "needsAttention", value: "true")])
     }
-    /// Everything the Following page, the Watching card and the session rows draw from, as one list. Each read
+    /// Everything a task's Followed by, the Watching card and the session rows draw from, as one list. Each read
     /// answers with at most 100 watches, so the live states and the ones that need attention are read on their own
     /// beside the newest of every state: neither a live watch nor a failure waiting to be seen is pushed out by
     /// however many watches ended after it. `WatchIndex.merge` keeps each watch once, newest first.
@@ -1914,13 +1961,6 @@ public final class APIClient: @unchecked Sendable {
         let attention = try await watchesNeedingAttention()
         return WatchIndex.merge([active, paused, recent, attention])
     }
-    public func watch(_ id: String) async throws -> Watch { try await get("watches/\(id)") }
-    /// Edit the condition and/or the deadline of a live watch; answers with the watch as it now stands.
-    public func updateWatch(_ id: String, _ req: UpdateWatchRequest) async throws -> Watch { try await patch("watches/\(id)", body: req) }
-    public func pauseWatch(_ id: String) async throws -> Watch { try await postEmpty("watches/\(id)/pause") }
-    public func resumeWatch(_ id: String) async throws -> Watch { try await postEmpty("watches/\(id)/resume") }
-    /// Stop: the contract's CANCELLED.
-    public func cancelWatch(_ id: String) async throws -> Watch { try await postEmpty("watches/\(id)/cancel") }
     /// Follow: create a watch; answers with it as it stands (already MATCHED when the condition held).
     public func createWatch(_ req: CreateWatchRequest) async throws -> Watch { try await post("watches", body: req) }
 
@@ -1978,9 +2018,27 @@ public final class APIClient: @unchecked Sendable {
         try await get("wiki/spaces/\(spaceID)/topics/\(slug)")
     }
     /// `GET /wiki/review`: the changesets with an op still waiting for the owner, across every space,
-    /// or one space's when `spaceID` is given. Their decided ops ride along; Review keeps the pending.
-    public func wikiReview(spaceID: String? = nil) async throws -> [WikiChangeset] {
-        try await get("wiki/review", query: spaceID.map { [URLQueryItem(name: "space", value: $0)] } ?? [])
+    /// or one space's when `spaceID` is given. Pages through with `cursor` so large queues never truncate
+    /// behind `pendingOps`. Their decided ops ride along; Review keeps the pending.
+    public func wikiReview(spaceID: String? = nil, pageSize: Int = 100) async throws -> [WikiChangeset] {
+        var items: [WikiChangeset] = []
+        var seen = Set<String>()
+        var cursor: String?
+        repeat {
+            var query: [URLQueryItem] = []
+            if let spaceID { query.append(URLQueryItem(name: "space", value: spaceID)) }
+            if pageSize != 100 { query.append(URLQueryItem(name: "limit", value: String(pageSize))) }
+            if let cursor { query.append(URLQueryItem(name: "cursor", value: cursor)) }
+            let page: [WikiChangeset] = try await get("wiki/review", query: query)
+            var added = 0
+            for row in page where seen.insert(row.id).inserted {
+                items.append(row)
+                added += 1
+            }
+            if page.count < pageSize || added == 0 { break }
+            cursor = page.last?.id
+        } while cursor != nil
+        return items
     }
     /// `GET /wiki/changesets/:id`: one run as its page reads it — its ops, the entries they name, what it
     /// did counted, and whether Revert run… would take anything back — whatever of it waits in Review.
@@ -2212,9 +2270,20 @@ public final class APIClient: @unchecked Sendable {
     public func subagentTiers() async throws -> SubagentTiersResponse { try await get("providers/subagent-tiers") }
     /// How each model's SubAgent runs went since `since` (GET /tasks/model-routing/report/subagents): the Model routing
     /// page's runs beside each model's tier. Nil `since` is All time.
-    public func subagentRoutingReport(since: String?) async throws -> SubagentRoutingReport {
-        try await get("tasks/model-routing/report/subagents",
-                      query: since.map { [URLQueryItem(name: "since", value: $0)] } ?? [])
+    /// `agentId` narrows the runs to one workspace's (the web's Agent filter); nil reads every workspace's.
+    public func subagentRoutingReport(since: String?, agentId: String? = nil) async throws -> SubagentRoutingReport {
+        var query: [URLQueryItem] = []
+        if let since { query.append(URLQueryItem(name: "since", value: since)) }
+        if let agentId { query.append(URLQueryItem(name: "agentId", value: agentId)) }
+        return try await get("tasks/model-routing/report/subagents", query: query)
+    }
+    /// The task runs' report for the same period and workspace (GET /tasks/model-routing/report): the Model routing
+    /// page's count of runs sent to a subscription behind pace.
+    public func taskRoutingReport(since: String?, agentId: String? = nil) async throws -> TaskRoutingReport {
+        var query: [URLQueryItem] = []
+        if let since { query.append(URLQueryItem(name: "since", value: since)) }
+        if let agentId { query.append(URLQueryItem(name: "agentId", value: agentId)) }
+        return try await get("tasks/model-routing/report", query: query)
     }
     /// Set or clear (nil) the owner's tier for one model, at the path SubagentSettings.tierPath names: a key of
     /// their own, or a built-in engine's catalogue.
@@ -2237,6 +2306,18 @@ public final class APIClient: @unchecked Sendable {
 
     /// Delete one of the account's own keys (DELETE /api/providers/mine/:id).
     public func deletePersonalProvider(_ id: String) async throws { try await deleteRaw("providers/mine/\(id)") }
+
+    /// Test a key before it is saved (POST /api/providers/test): one tiny request to its endpoint with the key
+    /// typed. Saves nothing (docs/mocks/provider-connect-fix-with-agent).
+    public func testProvider(_ request: ProviderTestRequest) async throws -> ProviderTestAnswer {
+        try await post("providers/test", body: request)
+    }
+
+    /// Test one of the account's own saved keys with the key it holds, turned off or not (POST
+    /// /api/providers/mine/:id/test): Test and enable asks it before turning a key back on. Changes nothing.
+    public func testPersonalProvider(_ id: String) async throws -> ProviderTestAnswer {
+        try await post("providers/mine/\(id)/test", body: Empty())
+    }
 
     /// Check Again on one of the account's own Cursor keys (POST /api/providers/mine/:id/key-check): one
     /// of its runners asks Cursor CLI's `agent models` with the key, which never comes here, and the
@@ -2405,6 +2486,10 @@ public final class APIClient: @unchecked Sendable {
                                    idempotencyKey: String = UUID().uuidString) async throws -> ManagedRunnerStatus {
         try await post("managed-runner/retry",
                        body: ManagedRunnerWriteRequest(idempotencyKey: idempotencyKey, revision: revision))
+    }
+    /// Wake the owner's managed runner where the server offers it (`actions.canWake`).
+    public func wakeManagedRunner(idempotencyKey: String = UUID().uuidString) async throws -> ManagedRunnerStatus {
+        try await post("managed-runner/wake", body: ManagedRunnerWriteRequest(idempotencyKey: idempotencyKey))
     }
     /// Update Now for the owner's Orbit Cloud runner. A busy runner answers 409 `MANAGED_RUNNER_BUSY` (see
     /// `ManagedRunnerUpdateNow.busy`) unless `interruptTurns` is true.
@@ -3332,6 +3417,10 @@ public final class APIClient: @unchecked Sendable {
         while true {
             let (data, response) = try await rawResponse(req, cancellationAware: cancellationAware)
             let status = response.statusCode
+            // A 401 about to be retried after a refresh is not reported; its retry's answer is.
+            if status != 401 || didRefresh {
+                UsageAnalytics.apiCall(method: req.httpMethod ?? "GET", url: req.url, status: status)
+            }
             switch status {
             case 200..<300:
                 return (data, response)

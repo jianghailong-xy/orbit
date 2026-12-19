@@ -23,7 +23,7 @@ const sessionHelp = `orbit session — orchestrate Orbit sessions
 Usage:
   orbit session create (--prompt TEXT | --prompt-file -) [options]
   orbit session import CLAUDE_SESSION_ID [--workspace ID] [--json]
-  orbit session list [--status STATUS] [--parent-session-id ID] [--json]
+  orbit session list [--status STATUS] [--parent-session-id ID] [--folder-id ID] [--json]
   orbit session search --query TEXT [--limit N] [--json]
   orbit session get SESSION_ID [--json]
   orbit session await --session-id ID[,ID...] [--until PRESET] [--ttl-seconds N] [--idempotency-key KEY] [--json]
@@ -106,6 +106,7 @@ Options:
   --prompt-file -          Read the prompt from stdin; filesystem paths are rejected
   --agent-id ID            Agent to run the session; defaults to ORBIT_AGENT_ID
   --agent-name NAME        Resolve an agent by name
+  --machine-id ID          Run on this machine attached to the agent's workspace
   --title TITLE
   --model MODEL
   --engine ENGINE          The CLI that runs the session, and the session's for life: claude
@@ -154,7 +155,7 @@ session starts the agent that token is pinned to, and --agent-id may only name t
 	"list": `orbit session list — list sessions
 
 Usage:
-  orbit session list [--status PENDING|RUNNING|AWAITING_INPUT|SUCCEEDED|FAILED|CANCELLED|INTERRUPTED] [--parent-session-id ID] [--json]
+  orbit session list [--status PENDING|RUNNING|AWAITING_INPUT|SUCCEEDED|FAILED|CANCELLED|INTERRUPTED] [--parent-session-id ID] [--folder-id ID] [--json]
 `,
 	"search": `orbit session search — search sessions
 
@@ -595,6 +596,7 @@ func cliSessionCreate(args []string, in io.Reader, out io.Writer, ctx cliOrchest
 	promptFile := fs.String("prompt-file", "", "read prompt from stdin (-)")
 	agentID := fs.String("agent-id", "", "target agent id")
 	agentName := fs.String("agent-name", "", "target agent name")
+	machineID := fs.String("machine-id", "", "attached machine id")
 	title := fs.String("title", "", "session title")
 	model := fs.String("model", "", "session model")
 	engine := fs.String("engine", "", "the CLI that runs the session")
@@ -641,6 +643,12 @@ func cliSessionCreate(args []string, in io.Reader, out io.Writer, ctx cliOrchest
 		body["agentName"] = *agentName
 	} else if currentAgentID := strings.TrimSpace(os.Getenv("ORBIT_AGENT_ID")); currentAgentID != "" {
 		body["agentId"] = currentAgentID
+	}
+	if flagWasSet(fs, "machine-id") {
+		if strings.TrimSpace(*machineID) == "" {
+			return fmt.Errorf("--machine-id cannot be empty")
+		}
+		body["machineId"] = strings.TrimSpace(*machineID)
 	}
 	if flagWasSet(fs, "title") {
 		if strings.TrimSpace(*title) == "" {
@@ -844,6 +852,7 @@ func cliSessionList(args []string, out io.Writer, ctx cliOrchestrationContext) e
 	fs := newCLIFlagSet("orbit session list")
 	status := fs.String("status", "", "session status")
 	parentSessionID := fs.String("parent-session-id", "", "parent session id")
+	folderID := fs.String("folder-id", "", "only the sessions filed in this folder")
 	jsonOut := fs.Bool("json", false, "emit compact JSON")
 	if err := fs.Parse(args); err != nil {
 		return err
@@ -862,12 +871,20 @@ func cliSessionList(args []string, out io.Writer, ctx cliOrchestrationContext) e
 			return fmt.Errorf("parent session %w", err)
 		}
 	}
+	if flagWasSet(fs, "folder-id") {
+		if err := validatePathSegmentID(*folderID); err != nil {
+			return fmt.Errorf("folder %w", err)
+		}
+	}
 	queryArgs := map[string]interface{}{}
 	if *status != "" {
 		queryArgs["status"] = *status
 	}
 	if *parentSessionID != "" {
 		queryArgs["parentSessionId"] = *parentSessionID
+	}
+	if *folderID != "" {
+		queryArgs["folderId"] = *folderID
 	}
 	t, err := sessionCommandTransport(ctx)
 	if err != nil {

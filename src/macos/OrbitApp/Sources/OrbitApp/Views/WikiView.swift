@@ -145,9 +145,6 @@ struct WikiHomePage: View {
             }
         }
         .wikiHomeListStyle()
-        #if os(macOS)
-        .padding(.top, besideContents ? 12 : 0)
-        #endif
         // The line sits right under the title and the search under it (mock 30 ③): no 44 pt floor under a row.
         .environment(\.defaultMinListRowHeight, 0)
         .navigationTitle(besideContents || headerOnScreen ? "" : spaceName)
@@ -1719,6 +1716,7 @@ struct WikiReviewCard: View {
         VStack(alignment: .leading, spacing: 12) {
             head
             if isChallenge { challengeLine }
+            if op.spotCheck == true { spotCheckLine }
             if tainted { webDerivedWarning }
             Text(isRetire ? "Retire “\(WikiLogic.cardTitle(card, entry: entry))”"
                           : WikiLogic.cardTitle(card, entry: entry))
@@ -1873,6 +1871,15 @@ struct WikiReviewCard: View {
         .padding(10)
         .frame(maxWidth: .infinity, alignment: .leading)
         .background(wikiAmberWash, in: RoundedRectangle(cornerRadius: 10))
+    }
+
+    /// A spot check: already applied, and what each answer does to it.
+    private var spotCheckLine: some View {
+        (Text(WikiCopy.spotCheckLabel).bold() + Text(" · " + WikiCopy.spotCheckNote(op.op)))
+            .font(.orbitLabel)
+            .padding(10)
+            .frame(maxWidth: .infinity, alignment: .leading)
+            .background(Color.accentColor.opacity(0.10), in: RoundedRectangle(cornerRadius: 10))
     }
 
     private var webDerivedWarning: some View {

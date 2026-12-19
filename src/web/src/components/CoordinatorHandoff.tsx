@@ -6,6 +6,10 @@ import {
   COORDINATOR_HANDOFF_SECTIONS,
   coordinatorHandoffFailureSentence,
   coordinatorPendingWaitLine,
+  ENGINE_CLI_NAMES,
+  isAuthErrorText,
+  isEngine,
+  isUsageLimitErrorText,
   type CoordinatorHandoffRequest,
   type CoordinatorHandoffSuccessor,
   type CoordinatorHandoffView,
@@ -130,10 +134,32 @@ function confirmBody(projectTitle: string, running: boolean): ReactNode {
   return <>{before}<b>{projectTitle}</b>{after}</>;
 }
 
-function SuccessorPicker({ engines, successor, stored, onChange, disabled }: {
+/** The model this coordinator failed on, and why it can't run: the picker then preselects nothing and greys it. */
+export interface FailedSuccessorModel {
+  engine: string;
+  provider?: string | null;
+  reason: string;
+}
+
+/** The model a failed coordinator ran out on or lost its sign-in for, read off its error the way the transcript's
+ *  usage-limit card reads it; null when it failed for another reason (board coordinator-replace-model, decided A). */
+export function failedSuccessorModelOf(
+  session: { engine?: string | null; provider?: string | null; error?: string | null } | null | undefined,
+): FailedSuccessorModel | null {
+  if (!session?.engine) return null;
+  const reason = isUsageLimitErrorText(session.error)
+    ? COPY.successorQuotaUsedUp
+    : isAuthErrorText(session.error)
+      ? COPY.successorSignedOut
+      : null;
+  return reason ? { engine: session.engine, provider: session.provider ?? null, reason } : null;
+}
+
+export function SuccessorPicker({ engines, successor, stored, failed, onChange, disabled }: {
   engines: readonly EngineChoice[];
   successor: CoordinatorHandoffSuccessor | undefined;
   stored?: CoordinatorHandoffSuccessor | null;
+  failed?: FailedSuccessorModel | null;
   onChange: (successor?: CoordinatorHandoffSuccessor) => void;
   disabled?: boolean;
 }) {
@@ -147,10 +173,11 @@ function SuccessorPicker({ engines, successor, stored, onChange, disabled }: {
   }>((engine) => {
     const credential = engine.provider;
     const label = credential && credential.slug !== engine.slug ? `${engine.label} via ${credential.label}` : engine.label;
+    const isFailed = !!failed && failed.engine === engine.slug && (!failed.provider || failed.provider === credential?.slug);
     return {
       value: engine.slug,
-      label: engine.unavailable ? `${label} · ${engine.unavailable}` : label,
-      disabled: !!engine.unavailable || !credential,
+      label: isFailed ? COPY.successorFailed(label, failed!.reason) : engine.unavailable ? `${label} · ${engine.unavailable}` : label,
+      disabled: isFailed || !!engine.unavailable || !credential,
       engine,
       pick: credential ? { engine: engine.slug, provider: credential.slug } : undefined,
     };
@@ -169,6 +196,12 @@ function SuccessorPicker({ engines, successor, stored, onChange, disabled }: {
     ].filter(Boolean).join(' · ');
     choices.push({ value: 'stored', label, disabled: !!unavailable, engine, pick: stored });
   }
+  // The failed model is listed even when this runner offers it no landing, so the reader sees why it's out.
+  if (failed && !choices.some((choice) => choice.engine?.slug === failed.engine)) {
+    const engine = engines.find((choice) => choice.slug === failed.engine);
+    const label = engine?.label ?? (isEngine(failed.engine) ? ENGINE_CLI_NAMES[failed.engine] : failed.engine);
+    choices.unshift({ value: 'failed', label: COPY.successorFailed(label, failed.reason), disabled: true, engine });
+  }
   const renderChoice = (key: string, label: string) => {
     const engine = choices.find((choice) => choice.value === key)?.engine;
     return engine ? <span className="handoff-successor-choice"><BrandMark choice={engine} size={16} />{label}</span> : label;
@@ -182,8 +215,9 @@ function SuccessorPicker({ engines, successor, stored, onChange, disabled }: {
         aria-describedby={`${id}-detail`}
         size="small"
         disabled={disabled}
-        options={[{ value: 'keep', label: COPY.successorKeep }, ...choices]}
-        value={valueOf(successor) ?? 'keep'}
+        options={failed ? choices : [{ value: 'keep', label: COPY.successorKeep }, ...choices]}
+        value={valueOf(successor) ?? (failed ? null : 'keep')}
+        placeholder={failed ? COPY.successorPick : undefined}
         onValueChange={(key) => {
           const pick = choices.find((choice) => choice.value === key)?.pick;
           if (key === 'keep' || pick) onChange(pick);

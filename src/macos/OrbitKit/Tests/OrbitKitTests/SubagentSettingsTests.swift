@@ -162,10 +162,14 @@ final class SubagentSettingsTests: XCTestCase {
         XCTAssertEqual(SubagentSettings.priceText(ProviderModelTier(model: "a", levels: []), billing: "key"), "—")
     }
 
-    func testProvidersButtonCountsEveryProviderListed() throws {
+    func testProvidersLineCountsEveryProviderListed() throws {
         let providers = try tiers().providers
-        XCTAssertEqual(SubagentSettings.providersButton(providers, blocked: []), "5 of 5 · Edit")
-        XCTAssertEqual(SubagentSettings.providersButton(providers, blocked: ["codex"]), "4 of 5 · Edit")
+        XCTAssertEqual(SubagentSettings.providersLine(providers, blocked: []),
+                       "5 of 5 enabled providers. Block one to keep SubAgents off it.")
+        XCTAssertEqual(SubagentSettings.providersLine(providers, blocked: ["codex"]),
+                       "4 of 5 enabled providers. Block one to keep SubAgents off it.")
+        // Until the providers are read, the general line.
+        XCTAssertEqual(SubagentSettings.providersLine(nil, blocked: []), SubagentSettings.providersDetail)
         // A slug no longer listed blocks nothing that is counted.
         XCTAssertEqual(SubagentSettings.allowedCount(providers, blocked: ["codex", "gone"]), 4)
     }
@@ -216,7 +220,7 @@ final class SubagentSettingsTests: XCTestCase {
     /// Board docs/mocks/subagent-workflow part 5: the Workflows row's words, and the switch following SubAgents.
     func testWorkflowsRowFollowsSubAgents() {
         XCTAssertEqual(SubagentSettings.workflowsTitle, "Workflows")
-        XCTAssertEqual(SubagentSettings.workflowsDetail, "Let this agent run a script that starts many SubAgents and wakes it once")
+        XCTAssertEqual(SubagentSettings.workflowsDetail, "Let this agent run a script that starts many SubAgents and wakes it once.")
         XCTAssertTrue(SubagentSettings.workflowsOn(subagentsEnabled: true, workflowsEnabled: true))
         XCTAssertFalse(SubagentSettings.workflowsOn(subagentsEnabled: true, workflowsEnabled: false))
         XCTAssertFalse(SubagentSettings.workflowsOn(subagentsEnabled: false, workflowsEnabled: true), "off with SubAgents")

@@ -75,7 +75,7 @@ describe('P1 Cursor CLI in the shared engine tables', () => {
   it('P1 cursor is the seventh engine under its CLI name, with an opaque model space defaulting to Auto', () => {
     expect(AgentProvider.CURSOR).toBe('cursor');
     // Appended: the six keep their order, which every picker lists them in.
-    expect(ALL_ENGINES).toEqual([...SIX, AgentProvider.CURSOR, AgentProvider.GROK]);
+    expect(ALL_ENGINES).toEqual([...SIX, AgentProvider.CURSOR, AgentProvider.GROK, AgentProvider.PI]);
     expect(ENGINE_CLI_NAMES[AgentProvider.CURSOR]).toBe('Cursor CLI');
     expect(isEngine('cursor')).toBe(true);
     for (const near of ['Cursor', 'cursor-cli', 'cursor-agent', 'agent', ' cursor']) expect(isEngine(near)).toBe(false);
@@ -154,7 +154,7 @@ describe('P1 Cursor CLI in the shared engine tables', () => {
     expect(of(PermissionMode.PLAN)).toMatchObject({ unapproved: 'deny', honored: true });
     const auto = of(PermissionMode.AUTO);
     expect(auto).toMatchObject({ mode: 'auto', unapproved: 'allow', honored: true });
-    expect(auto.note).toMatch(/^Edits inside the workspace and in temporary directories run without asking and are not reviewed\. Orbit allows a routine command itself/);
+    expect(auto.note).toMatch(/^Edits inside the workspace and in temporary directories run without asking and are not reviewed\. Orbit runs every command itself without asking/);
     // Plan: Cursor's plan mode, every request refused but Orbit's own tools, and the turn stopped when the
     // model switches out of it (measured: an edit after the switch is written otherwise).
     expect(of(PermissionMode.PLAN).note).toMatch(/If it switches itself out of Plan, Orbit stops the turn\.$/);
@@ -207,7 +207,7 @@ describe('P1 Cursor CLI in the shared engine tables', () => {
       expect(credentialEngines({ kind: 'login', engine })).toEqual([engine]);
     }
     expect(credentialEngines(key('claude', 'deepseek', 'https://api.deepseek.com/anthropic'))).toEqual([
-      'claude', 'opencode', 'dsh',
+      'claude', 'opencode', 'dsh', 'pi',
     ]);
   });
 });

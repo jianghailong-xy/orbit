@@ -252,7 +252,8 @@ export function subagentMeta(run: SubagentRunView | undefined): string | null {
   if (run.level) parts.push(run.level);
   if (run.modelLabel ?? run.model) parts.push((run.modelLabel ?? run.model)!);
   if (run.effort) parts.push(run.effort);
-  if (run.workspaceName) parts.push(`on ${run.workspaceName}`);
+  const place = agentPlace(run);
+  if (place) parts.push(`on ${place}`);
   if (run.status !== 'RUNNING' && run.endedAt) {
     parts.push(wikiDuration((Date.parse(run.endedAt) - Date.parse(run.startedAt ?? run.createdAt)) / 1000));
   }
@@ -447,6 +448,14 @@ export interface SubagentSessionSummary {
   current: SubagentRunView | null;
 }
 
+/**
+ * Where a run ran, as its chip names it: the machine when its workspace has several (the server sends
+ * `machineName` only then), else the workspace; null on the session's own machine.
+ */
+export function agentPlace(run: SubagentRunView): string | null {
+  return run.machineName ?? run.workspaceName ?? null;
+}
+
 /** The model a run took, as its chip names it: the catalogue's label, the id, else its engine's name. */
 export function agentModelLabel(run: SubagentRunView): string | null {
   return run.modelLabel ?? run.model ?? (run.engine ? agentShortName(run.engine) : null);
@@ -511,7 +520,7 @@ export function subagentSessionSummary(
       if (seen) seen.count++;
       else models.set(key, { label, engine, count: 1 });
     }
-    const name = run.workspaceName ?? null;
+    const name = agentPlace(run);
     const place = machines.get(name);
     if (place) place.count++;
     else machines.set(name, { name, count: 1 });

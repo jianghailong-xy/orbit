@@ -235,6 +235,9 @@ describe('a turn Orbit wrote in words of its own', () => {
       parseOrbitWrittenNotice(SANDBOX_RUNNING, fmt, () => ({ state: 'STOPPING', kind: 'LINUX', stopReason: 'AGENT' })),
     ).toMatchObject({ title: 'Sandbox stopping', summary: 'orbit-sandbox', tone: 'neutral' });
     expect(
+      parseOrbitWrittenNotice(SANDBOX_RUNNING, fmt, () => ({ state: 'CANCELLED', kind: 'LINUX', stopReason: 'AGENT' })),
+    ).toMatchObject({ title: 'Sandbox cancelled', summary: 'orbit-sandbox · stopped by an agent', tone: 'neutral' });
+    expect(
       parseOrbitWrittenNotice(SANDBOX_RUNNING, fmt, () => ({ state: 'FAILED', kind: 'LINUX', failure: 'STARTING: pod evicted.' })),
     ).toMatchObject({ title: 'Sandbox failed', summary: 'orbit-sandbox · pod evicted', tone: 'error' });
   });
@@ -286,6 +289,9 @@ describe('a turn Orbit wrote in words of its own', () => {
       parseOrbitWrittenNotice(SANDBOX_QUEUED, fmt, () => ({ state: 'STOPPED', kind: 'LINUX', stopReason: 'OWNER' })),
     ).toMatchObject({ title: 'Sandbox stopped', summary: 'Left queue · stopped by you', tone: 'neutral' });
     expect(
+      parseOrbitWrittenNotice(SANDBOX_QUEUED, fmt, () => ({ state: 'CANCELLED', kind: 'LINUX', stopReason: 'OWNER' })),
+    ).toMatchObject({ title: 'Sandbox cancelled', summary: 'Left queue · stopped by you', tone: 'neutral' });
+    expect(
       parseOrbitWrittenNotice(SANDBOX_QUEUED, fmt, () => ({ state: 'FAILED', kind: 'LINUX', failure: 'SANDBOX_NO_CAPACITY: too large.' })),
     ).toMatchObject({ title: 'Sandbox failed', summary: 'too large', tone: 'error' });
   });
@@ -295,5 +301,59 @@ describe('a turn Orbit wrote in words of its own', () => {
     expect(orbitWrittenName('From Orbit · handoff note\n\nThe owner is handing this project over.')).toBe('handoff note');
     expect(orbitWrittenName(RUNNER_UPDATE)).toBe('The runner update interrupted this turn; continue.');
     expect(orbitWrittenName(SANDBOX_RUNNING)).toBe(SANDBOX_RUNNING);
+  });
+});
+
+describe('a Sandbox running notice, opened (board sandbox-running-notice)', () => {
+  const PINNED = 'Sandbox 5NGGsKsrfBiukDGWGjLTcY is running, 10.66.0.3:30500/orbit-sandbox@sha256:'
+    + '68ecb629791cf3df178edeb8b9dd4b5254b988b6aacaaeb24f615e850eec8577, until 2026-12-16T10:35:15.415Z. It waited 27 s for room.';
+  const fmt = () => '6:35 PM';
+  const now = Date.parse('2026-12-16T02:36:00.000Z');
+
+  it('puts the wait on the line, and the time left, the short digest and the wait on Orbit Cloud in its fields', () => {
+    const parsed = parseOrbitWrittenNotice(PINNED, fmt, undefined, now)!;
+    expect(parsed).toMatchObject({ title: 'Sandbox running', summary: 'orbit-sandbox · until 6:35 PM', badge: 'waited 27 s' });
+    expect(parsed.facts).toEqual([
+      { label: 'Runs until', value: '6:35 PM, in 7 h 59 min' },
+      { label: 'Waited', value: '27 s for room on Orbit Cloud' },
+      { label: 'Image', value: 'orbit-sandbox', mono: true, detail: 'sha256:68ecb629…' },
+      { label: 'Sandbox', value: '5NGGsKsrfBiukDGWGjLTcY', mono: true, sandboxId: '5NGGsKsrfBiukDGWGjLTcY' },
+    ]);
+  });
+
+  it('has no tag when it did not wait, and no time left once its stop time has passed', () => {
+    const noWait = PINNED.replace(' It waited 27 s for room.', '');
+    const parsed = parseOrbitWrittenNotice(noWait, fmt, undefined, Date.parse('2026-12-16T11:00:00.000Z'))!;
+    expect(parsed.badge).toBeUndefined();
+    expect(parsed.facts?.[0]).toEqual({ label: 'Runs until', value: '6:35 PM' });
+  });
+
+  it('reads the digest of the older text, which named it twice', () => {
+    const hex = '68ecb629791cf3df178edeb8b9dd4b5254b988b6aacaaeb24f615e850eec8577';
+    const older = PINNED.replace(`@sha256:${hex},`, `@sha256:${hex} (sha256:${hex}),`);
+    expect(parseOrbitWrittenNotice(older, fmt)?.facts?.find((f) => f.label === 'Image'))
+      .toEqual({ label: 'Image', value: 'orbit-sandbox', mono: true, detail: 'sha256:68ecb629…' });
+  });
+
+  it('draws the tag and a copy button, and the way to the sandbox only when the session lists it', () => {
+    const alone = renderToStaticMarkup(<Transcript events={[event(PINNED, true)]} />);
+    expect(alone).toContain('<span class="bgwake-status orbitwake-badge">waited 27 s</span>');
+    expect(alone).toContain('aria-label="Copy sandbox ID"');
+    expect(alone).not.toContain('Open in Sandboxes');
+
+    const listed = new Map<string, SandboxLiveStatus>([['5NGGsKsrfBiukDGWGjLTcY', { state: 'RUNNING', kind: 'LINUX' }]]);
+    const html = renderToStaticMarkup(
+      <SessionSandboxesCtx.Provider value={listed}>
+        <Transcript events={[event(PINNED, true)]} />
+      </SessionSandboxesCtx.Provider>,
+    );
+    expect(html).toContain('Open in Sandboxes ›');
+
+    const other = new Map<string, SandboxLiveStatus>([['someOtherSandbox', { state: 'RUNNING', kind: 'LINUX' }]]);
+    expect(renderToStaticMarkup(
+      <SessionSandboxesCtx.Provider value={other}>
+        <Transcript events={[event(PINNED, true)]} />
+      </SessionSandboxesCtx.Provider>,
+    )).not.toContain('Open in Sandboxes');
   });
 });

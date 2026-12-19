@@ -13,10 +13,11 @@ from that same tag, so one command ships all three clients together:
 | `identity` | Refuses the tag unless it is `v` + the root `package.json` version and carries a filled-in `release-notes/<version>.md`; every build job waits for it |
 | `dmg` | macOS: signed + notarized DMG and its Sparkle auto-update appcast entry; publishes nothing itself |
 | `testflight` | iOS: signed `.ipa` archived and uploaded to TestFlight |
-| `android-build` | Android: signed release APK (signing key from the `android-internal` environment) |
+| `android-build` | Android: signed release APK and Google Play bundle (signing key from the `android-internal` environment) |
 | `supply-chain` | Waits for `dmg` and `android-build`; builds the runner binaries and service images from the tag, writes `SHA256SUMS`, a CycloneDX SBOM, provenance and the release manifest, verifies them and attests the bundle. A disagreement stops the release before anything is published |
 | `publish` | Creates the GitHub Release (body = those release notes) with the DMG, the runner binaries, checksums, SBOM, provenance and manifest, and merges the appcast entry into the Sparkle feed on gh-pages. The only job that creates a Release |
 | `android-publish` | Android: attaches `orbit-android-<version>.apk`, its `.sha256` and `android-update.json` to the **same GitHub Release** `publish` created; installed Android apps update themselves from it |
+| `play-publish` | Android: uploads the bundle to Google Play, after `publish` and `android-build`: a `-beta` tag to internal testing, a stable tag to production (`google-play` environment) |
 
 **The root `package.json` version is the version of record**, and the tag is that version with `v`. Every
 surface derives from it: the GitHub Release, the DMG/`.zip` names and `CFBundleShortVersionString`, the
@@ -56,8 +57,8 @@ Then:
    `origin/main` with nothing uncommitted. Read the notes, then merge the release commit into `main`.
 2. **Tag and watch**, in the background: `delegate({ description: "Tag and watch release <version>", size: "S",
    background: true, prompt: <the tag brief> })`. End the turn: Orbit wakes this session with the result.
-3. **Publish the Orbit Cloud runner image** on orbit-ws03, in the background, once the tag is pushed, then pull it
-   onto the k3s node through orbit-ws03 (see [Orbit Cloud runner image](#orbit-cloud-runner-image)).
+3. **Publish the Orbit Cloud runner image** on orbit-ws03, in the background, once the tag is pushed (see
+   [Orbit Cloud runner image](#orbit-cloud-runner-image)).
 4. **Report** the tag, the run's link, each job's outcome, the TestFlight and Android state, the Orbit Cloud runner
    image, and any job that failed with its log lines. A failed job is reported, not retried: re-running or deleting a tag is the
    session's decision (see Notes).
@@ -127,7 +128,19 @@ Publish the Orbit Cloud runner image of release tag v<version> on this host. Ans
 the first step that fails; do not improvise around a guard. Never push to git, never tag, never deploy.
 
 1. The tag is on origin: `git -C /root/orbit fetch --quiet origin "refs/tags/v<version>:refs/tags/v<version>"`.
-2. W=/dev/shm/wkdir-publish-cloud-runner-<version>; `git -C /root/orbit worktree add --detach "$W" "v<version>"`.
+2. First clear stale worktrees: of the /dev/shm/wkdir-* older than a day, remove those that no process holds open
+   (`lsof` names nothing under them), and no others. Take one `lsof -b` listing, not `lsof +D`, which stats every
+   mount and hangs on a dead FUSE one. If lsof is missing or fails, remove none.
+     if open="$(timeout 120 lsof -b -w -nP -Fn)"; then
+       find /dev/shm -maxdepth 1 -type d -name 'wkdir-*' -mmin +1440 | while read -r d; do
+         if grep -qxF "n$d" <<<"$open" || grep -qF "n$d/" <<<"$open"; then echo "in use: $d"
+         else echo "removing $d"; git -C /root/orbit worktree remove --force "$d"; fi
+       done
+     else
+       echo "lsof failed: removing none"
+     fi
+     git -C /root/orbit worktree prune
+   Then W=/dev/shm/wkdir-publish-cloud-runner-<version>; `git -C /root/orbit worktree add --detach "$W" "v<version>"`.
    Do not check out or change anything in /root/orbit itself.
 3. `cd "$W" && ORBIT_REGISTRY=10.66.0.3:30500 deploy/two-stage/publish-managed-runner.sh v<version>`. It builds from
    the tag's commit (several minutes, about 4.4 GiB) and pushes, or says the image is in the registry already. It
@@ -135,35 +148,21 @@ the first step that fails; do not improvise around a guard. Never push to git, n
    Then, in the same checkout, `ORBIT_REGISTRY=10.66.0.3:30500 deploy/two-stage/publish-sandbox-images.sh v<version>`:
    it publishes `orbit-sandbox` and `orbit-sandbox-base` (sandboxes' default and run-Pod images) and must end with
    a `✓` line for each, naming its digest.
-4. `git -C /root/orbit worktree remove --force "$W"`.
+4. Always, whether step 3 succeeded or stopped (once step 2 has made $W): `git -C /root/orbit worktree remove --force
+   "$W"`, then `git -C /root/orbit worktree prune`. Do this before handing back a failure too.
 5. Hand back: whether each image was built or already there, the digests it printed (runner, orbit-sandbox, orbit-sandbox-base), and on failure the last 40 lines.
 ```
 
-**Then pull it onto the node.** Once the publish brief hands back its `✓` line, take the reference by digest from it
-(`10.66.0.3:30500/orbit-cloud-runner@sha256:<64 hex>`, the one a deploy writes into the profile) and pull it onto
-production's k3s node, workspace **orbit-ws03** (`workstation`), in the background:
-`delegate({ description: "Pull Orbit Cloud runner <version> onto the node", size: "S", workspace: "orbit-ws03",
-background: true, prompt: <the pre-pull brief> })`. A runner's Pod pulls its image only as it starts, so without this
-the first runner to start after the deploy waits for the 1.5 GB pull first: 116 s on 2026-11-25, against about 9 s for
-the ones after it. The pull is bounded by the registry link, not by the image: on 2026-11-26 it took 1773 s (~30 min
-at 0.2–1 MB/s) and outlasted a 30-minute job limit. It is idempotent, and containerd keeps a partial ingest, so a
-same-command re-run resumes where the first stopped; a failed or killed pull costs nothing but that wait: report it
-with the release's result, and do not hold the release for it.
-
-The pre-pull brief: fill in `<version>` and `<ref>`.
-
-```text
-Pull the Orbit Cloud runner image of release v<version> onto this k3s node, so that the first runner to start on it
-does not wait for the pull. Answer in English. Run as root. Change nothing else on the node: no Pod, no other image,
-no k3s setting. Stop and report at the first step that fails.
-
-1. `git -C /root/orbit fetch --quiet origin "refs/tags/v<version>:refs/tags/v<version>"`.
-2. `git -C /root/orbit show "v<version>:deploy/managed-runner/prepull-runner-image.sh" | bash -s -- <ref>`. It usually
-   takes a minute or two, but a slow registry link can make it far longer (1773 s on 2026-11-26). containerd keeps a
-   partial ingest, so if the command is interrupted or a host limit kills it, run the same command again to resume —
-   that is not a failure. It must end with a line starting `✓ <ref> is on this node`.
-3. Hand back its last lines.
-```
+**The pull onto the node is the deploy's own step.** A two-stage deploy that writes this image into the hosted
+runners' profile pulls it onto production's k3s node first, before the profile changes: release.sh runs
+`deploy/managed-runner/prepull-runner-image.sh` on the build host, which is that node, for the image and for the
+stable image when the deploy changes it. A runner's Pod pulls its image only as it starts (IfNotPresent), so without
+this the first runner to start after the deploy waits for the 1.5 GB pull: 116 s on 2026-11-25, against about 9 s for
+the ones after it. A pull that fails stops the deploy before anything changes, saying so and naming the image, so no
+deploy moves runners to an image the node lacks; the deploy's plan only says whether each image is on the node, and
+changes nothing. The pull is bounded by the registry link, not by the image: on 2026-11-26 it took 1773 s (~30 min at
+0.2–1 MB/s). It is idempotent, and containerd keeps a partial ingest, so an interrupted deploy's re-run resumes where
+the first stopped.
 
 ## How to use
 

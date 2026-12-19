@@ -137,6 +137,15 @@ describe('why a queued session has not started', () => {
     expect(queuedLabel(gate)).toBe('Low disk space');
   });
 
+  it('names a Cloud Runner short of memory, which no slot coming free would change', () => {
+    const gate = { queuedReason: 'runner_memory_low' };
+    expect(pendingSlotDescription(0, 8, gate)).toBe(
+      'This Cloud Runner has less than 1 GB of memory free for another session. This session starts once memory frees up.',
+    );
+    expect(queuedTitle(gate)).toBe('Runner low on memory');
+    expect(queuedLabel(gate)).toBe('Runner low on memory');
+  });
+
   // A null and an absent value are different claims and must not collapse into one another:
   // one is "no gate", the other is "nobody asked". Only the first may be reported as a plain
   // queue — reporting the second that way would state, on an old server, something it never said.
@@ -153,6 +162,9 @@ describe('why a queued session has not started', () => {
     expect(queuedTitle({ queuedReason: 'tree_at_capacity' })).toBe('Run full');
     expect(queuedTitle({ queuedReason: 'batch_at_capacity' })).toBe('Batch full');
     expect(queuedTitle({ queuedReason: 'runner_offline' })).toBe('Runner offline');
+    expect(queuedTitle({ queuedReason: 'runner_offline' }, 'Waking up…')).toBe('Waking up…');
+    expect(queuedLabel({ queuedReason: 'runner_offline' }, 'Waking up…')).toBe('Waking up…');
+    expect(queuedLabel({ queuedReason: 'runner_at_capacity' }, 'Waking up…')).toBe('Runner full');
     expect(queuedTitle({ queuedReason: 'worktree_op_pending' })).toBe(
       'Waiting for a git operation',
     );

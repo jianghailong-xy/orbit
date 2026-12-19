@@ -526,9 +526,10 @@ export function openItemRequiredAction(row: OpenItemDecisionRow): string {
     return 'The coordinator has not decided this evidence — review it, then confirm it or send it back.';
   }
   if (row.kind === 'LANDED_WITHOUT_CONFIRMATION') {
-    const target = filled((row.payload as { targetBranch?: unknown } | null | undefined)?.targetBranch);
-    return `This work reached ${target ?? main} without your confirmation — accept it, or use Chat about this `
-      + 'to have the coordinator file a task that reverts it.';
+    // The card's title already says where the work went and that nobody confirmed it: this line is
+    // only the decision.
+    return 'Accept to keep the change and close this item. To undo the change, use Chat about this to '
+      + 'have the coordinator file a revert task.';
   }
   // §10.6 O-J4 · §10.8: the project's observations failing — about its line, not a task — and the door
   // both holders' cells have is the observation itself.
@@ -837,6 +838,10 @@ function landingAnswerInWords(landing: LandingApprovalOutcome | undefined): stri
   if (landing.outcome === 'LANDING') {
     return ` That is the owner's approval of landing candidate ${candidate}: Orbit is landing it now (job `
       + `${uuidToBase62(landing.landJobId)}).`;
+  }
+  if (landing.outcome === 'QUEUED') {
+    return ` That is the owner's approval of landing candidate ${candidate}. Another landing holds the line to the `
+      + 'same branch, so Orbit recorded the approval and lands this candidate as soon as that landing finishes.';
   }
   if (landing.outcome === 'STALE') {
     return ` The owner picked the option that approves landing candidate ${candidate}, but the candidate's tree or `
@@ -3475,6 +3480,11 @@ function openItemBody(item: OpenItemMessageSource): string {
       + tasksLine
       + conflictLine
       + (receiptLines.length > 0 ? `\nStep receipts:\n${receiptLines.join('\n')}\n` : '')
+      + (candidatePayload.failureCode === 'VERIFICATION_INCOMPLETE'
+        ? '\nThe owner was not asked: Orbit puts a landing in front of the owner only once every check has finished. '
+          + 'Fix the check that failed (or the red already on the target branch), then submit the work again with '
+          + 'landing_submit_candidate; the checks that never ran run on the new candidate.\n'
+        : '')
       + `\nThis item is yours. Spawn a fix task, adjust the batch, or close it with ${doorNames.resolveMcp} once handled.\n\n${notice}`;
   }
   if ((INTEGRATION_ITEM_KINDS as readonly string[]).includes(item.kind)) {

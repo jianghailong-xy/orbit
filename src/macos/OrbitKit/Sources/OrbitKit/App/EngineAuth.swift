@@ -60,6 +60,10 @@ public enum EngineAuth {
         /// can't express (the runner refuses such a request outright — `loginFlowFor` in login.go),
         /// so the card names the command to run on that machine instead of a button that can't work.
         case runCommand(String)
+        /// Pi on its own configuration (`~/.pi/agent`): there is no sign-in to drive and no key of Orbit's
+        /// to fix — the runner says the configuration holds none — so the card says to pick an API key in
+        /// the session's Provider menu, or to add one there (web's `piKeyless` card).
+        case piOwnConfig
         /// A runner that cannot relay Google sign-in can use a Gemini API key in Machines & models.
         case connectGemini
         /// Any other slug is a control-plane–configured provider, i.e. an API key to fix. These
@@ -73,8 +77,19 @@ public enum EngineAuth {
         if provider == "antigravity" { return googleLogin == .available ? .signIn(.antigravity) : .connectGemini }
         if let engine = LoginEngine(rawValue: provider) { return .signIn(engine) }
         if provider == "opencode" { return .runCommand("opencode auth login") }
+        if provider == "pi" { return .piOwnConfig }
         return .apiKey(slug: provider)
     }
+
+    /// The card's title for a session on Pi's own configuration that holds no key (web's same card).
+    public static func piNoKeyTitle(runnerName: String?) -> String {
+        guard let name = runnerName, !name.isEmpty else { return "Pi has no API key" }
+        return "Pi has no API key on “\(name)”"
+    }
+
+    /// What that card says to do.
+    public static let piNoKeyBody =
+        "Pi's own configuration there has no key. Pick one of your API keys in this session's Provider menu, or add one to ~/.pi/agent on that machine, then send your message again."
 
     public enum AntigravityRepair: String, Equatable, Sendable {
         case needsKey, updateRunner, notInstalled

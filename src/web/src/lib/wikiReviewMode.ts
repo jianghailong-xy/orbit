@@ -33,7 +33,8 @@ import { machineName } from './machineSetup';
 
 // ── Routes ──────────────────────────────────────────────────────────────────────────────────────
 
-export const wikiSettingsPath = (spaceSlug: string): string => `/wiki/${spaceSlug}/settings`;
+/** A wiki's settings: its page in Settings' Wikis group (docs/mocks/wiki-settings-to-settings). */
+export const wikiSettingsPath = (spaceSlug: string): string => `/settings/wikis/${spaceSlug}`;
 export const wikiRunPath = (spaceSlug: string, changesetId: string): string =>
   `/wiki/${spaceSlug}/run/${encodeId(changesetId)}`;
 
@@ -347,6 +348,17 @@ export const WIKI_OPEN_SESSION = 'Open session';
 export const WIKI_RUN_ADDED = 'Added';
 export const WIKI_RUN_AMENDED = 'Amended';
 export const WIKI_RUN_REINFORCED = 'Reinforced';
+/**
+ * What a run settled about challenged entries (contract `reviewModes.challenge.triage.apply`), whoever wrote or confirmed
+ * them: each with what was done, why, and what it said before; Undo takes one back alone (`reviewModes.revert.one`).
+ */
+export const WIKI_RUN_SETTLED = 'Settled challenges';
+export const WIKI_SETTLED_RETIRED = 'Retired';
+export const WIKI_SETTLED_AMENDED = 'Amended';
+export const WIKI_SETTLED_REPAIRED = 'File reference updated';
+export const WIKI_SETTLED_BEFORE = 'Before';
+export const WIKI_SETTLED_UNDO = 'Undo';
+export const WIKI_SETTLED_UNDONE = 'Undone';
 
 /** Who a run was, as its page's kicker and its Recently changed row name it. */
 export const WIKI_ORIGIN_WORDS: Record<string, string> = {
@@ -394,11 +406,15 @@ export interface WikiRunSummary {
   added: WikiRunRow[];
   amended: WikiRunRow[];
   reinforced: WikiRunRow[];
+  /** What it settled about challenged entries and spot checks, in their own group rather than Amended. */
+  settled: WikiSettledRow[];
   /** Whether the server says Revert run… would take anything back now. */
   revertible: boolean;
   /** What it would undo, as the server counts it by the revert's own rules. */
   revertAdds: number;
   revertAmends: number;
+  revertRetires: number;
+  revertSupersedes: number;
 }
 
 /** Whether an op's effect stands from the run itself — the mode applied it, or it needed nobody. */
@@ -428,18 +444,64 @@ export function wikiRunSummary(changeset: WikiChangesetView): WikiRunSummary {
     added: [],
     amended: [],
     reinforced: [],
+    settled: [],
     revertible: changeset.revertible,
     revertAdds: changeset.revert?.adds ?? 0,
     revertAmends: changeset.revert?.amends ?? 0,
+    revertRetires: changeset.revert?.retires ?? 0,
+    revertSupersedes: changeset.revert?.supersedes ?? 0,
   };
   for (const op of [...changeset.ops].sort((a, b) => a.seq - b.seq)) {
     if (!wikiOpApplied(op)) continue;
+    const settles = (op.payload ?? {}) as { answersChallenge?: unknown; settlesSpotCheck?: unknown };
+    // What maintenance settled about a challenged entry, or about a spot check (`reviewModes.spotChecks.settled`).
+    if ((typeof settles.answersChallenge === 'string' || typeof settles.settlesSpotCheck === 'string') && (op.op === 'amend' || op.op === 'retire')) {
+      summary.settled.push(settledRow(op, entries, changeset.undoableOpIds ?? [], changeset.undoneOpIds ?? []));
+      continue;
+    }
     const row = runRow(op, entries);
     if (op.op === 'add') summary.added.push(row);
     else if (op.op === 'amend') summary.amended.push(row);
     else if (op.op === 'reinforce') summary.reinforced.push(row);
   }
   return summary;
+}
+
+/** One challenged entry a run settled: what was done, why, what it said or pointed at before, and whether it can be undone alone or was. */
+export interface WikiSettledRow extends WikiRunRow {
+  did: string;
+  reason: string;
+  before: string[];
+  undoable: boolean;
+  undone: boolean;
+}
+
+function settledRow(
+  op: WikiChangesetOp, entries: ReadonlyMap<string, WikiEntry>, undoable: readonly string[], undone: readonly string[],
+): WikiSettledRow {
+  const payload = (op.payload ?? {}) as {
+    reason?: unknown; changes?: Record<string, unknown>;
+    before?: { title?: unknown; summary?: unknown; fields?: Record<string, unknown>; anchors?: Array<{ path?: unknown }> };
+  };
+  const before = payload.before ?? {};
+  const changes = payload.changes ?? {};
+  const said: string[] = [];
+  if (op.op === 'retire' || changes.summary !== undefined) said.push(String(before.summary ?? ''));
+  if (changes.title !== undefined) said.push(String(before.title ?? ''));
+  for (const key of Object.keys((changes.fields ?? {}) as Record<string, unknown>)) {
+    const was = before.fields?.[key];
+    if (JSON.stringify(was) !== JSON.stringify((changes.fields as Record<string, unknown>)[key])) said.push(`${key}: ${typeof was === 'string' ? was : JSON.stringify(was ?? null)}`);
+  }
+  const wording = op.op === 'retire' || ['title', 'summary', 'fields'].some((key) => changes[key] !== undefined);
+  if (!wording && Array.isArray(before.anchors)) said.push(before.anchors.map((anchor) => String(anchor.path ?? '')).filter(Boolean).join(', '));
+  return {
+    ...runRow(op, entries),
+    did: op.op === 'retire' ? WIKI_SETTLED_RETIRED : wording ? WIKI_SETTLED_AMENDED : WIKI_SETTLED_REPAIRED,
+    reason: typeof payload.reason === 'string' ? payload.reason : '',
+    before: said.filter((line) => line !== ''),
+    undoable: undoable.includes(op.id),
+    undone: undone.includes(op.id),
+  };
 }
 
 function runRow(op: WikiChangesetOp, entries: ReadonlyMap<string, WikiEntry>): WikiRunRow {
@@ -476,8 +538,12 @@ export function wikiRunCounts(summary: Pick<WikiRunSummary, 'auto' | 'unreviewed
  * back, and that agents stop getting them. The count is what Revert undoes — the adds and amends the
  * mode applied that nobody answered — so the sentence and the outcome agree.
  */
-export function wikiRevertBody(summary: Pick<WikiRunSummary, 'revertAdds' | 'revertAmends'>): string {
-  const total = summary.revertAdds + summary.revertAmends;
+export function wikiRevertBody(
+  summary: Pick<WikiRunSummary, 'revertAdds' | 'revertAmends'> & Partial<Pick<WikiRunSummary, 'revertRetires' | 'revertSupersedes'>>,
+): string {
+  const retires = summary.revertRetires ?? 0;
+  const supersedes = summary.revertSupersedes ?? 0;
+  const total = summary.revertAdds + summary.revertAmends + retires + supersedes;
   const clauses: string[] = [];
   if (summary.revertAdds > 0) {
     clauses.push(`${summary.revertAdds} added ${summary.revertAdds === 1 ? 'entry is' : 'entries are'} withdrawn`);
@@ -487,8 +553,21 @@ export function wikiRevertBody(summary: Pick<WikiRunSummary, 'revertAdds' | 'rev
       `${summary.revertAmends} amended ${summary.revertAmends === 1 ? 'one goes back to its' : 'ones go back to their'} previous revision`,
     );
   }
+  if (retires > 0) {
+    clauses.push(`${retires} retired ${retires === 1 ? 'entry is' : 'entries are'} restored`);
+  }
+  if (supersedes > 0) {
+    clauses.push(`${supersedes} superseded ${supersedes === 1 ? 'entry is' : 'entries are'} restored`);
+  }
   const head = `The ${total} change${total === 1 ? '' : 's'} it applied ${total === 1 ? 'is' : 'are'} undone`;
-  return `${clauses.length > 0 ? `${head}: ${clauses.join(' and ')}` : head}. Agents stop getting ${total === 1 ? 'it' : 'them'}.`;
+  const joined = clauses.length <= 2
+    ? clauses.join(' and ')
+    : `${clauses.slice(0, -1).join(', ')} and ${clauses[clauses.length - 1]}`;
+  const body = clauses.length > 0 ? `${head}: ${joined}` : head;
+  if ((retires > 0 || supersedes > 0) && summary.revertAdds === 0 && summary.revertAmends === 0) {
+    return `${body}. Restored ${total === 1 ? 'entry returns' : 'entries return'} as unreviewed.`;
+  }
+  return `${body}. Agents stop getting ${total === 1 ? 'it' : 'them'}.`;
 }
 
 // ── Recently changed: one run is one row ────────────────────────────────────────────────────────
@@ -549,10 +628,10 @@ export const WIKI_AMEND_ANSWER = 'Amend…';
 export const WIKI_RETIRE = 'Retire';
 export const WIKI_RETIRE_ANSWER = 'Retire…';
 /** The After row above the answers: what each one does to the entry, and that Retire cannot be undone. */
-export const WIKI_CHALLENGE_AFTER_KEEP = 'Agents get this entry again. You can still retire it later.';
-export const WIKI_CHALLENGE_AFTER_AMEND = 'Agents get your version, and its anchors are checked again.';
-export const WIKI_CHALLENGE_AFTER_RETIRE = 'Agents stop getting it. This cannot be undone.';
-export const WIKI_CHALLENGE_WAITS = 'Agents stop getting this entry until you answer.';
+export const WIKI_CHALLENGE_AFTER_KEEP = 'Clears the challenge and restores normal search visibility. You can still retire it later.';
+export const WIKI_CHALLENGE_AFTER_AMEND = 'Publishes your version, clears the challenge, and re-checks its anchors.';
+export const WIKI_CHALLENGE_AFTER_RETIRE = 'Removes it from search and active knowledge. It stays in History, struck through.';
+export const WIKI_CHALLENGE_WAITS = 'Quarantined in default search until you answer (confirmed entries remain visible with a warning).';
 export const WIKI_CHALLENGED = 'Challenged';
 export const WIKI_AMEND_NOTE = 'Your version replaces the entry, and its anchors are checked again.';
 export const wikiCheckedOnMain = (ref: string): string => `checked on main at ${shortSha(ref)}`;

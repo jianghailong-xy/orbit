@@ -819,7 +819,7 @@ test('a session reaches a wider session only as the table says', {
   });
 
   await t.test('a mode that runs as Bypass on its engine counts as Bypass, by the same comparison as the ceiling', async () => {
-    for (const engine of ['kimi', 'opencode', 'antigravity']) {
+    for (const engine of ['kimi', 'opencode']) {
       assertRefusedAs(
         await send('POST', `${path(await sessionIn('auto', { engine }))}/turns`, { message: 'hello', clientTurnId: randomUUID() }, await asSession(await sessionIn('dontAsk'))),
         WIDER,
@@ -837,9 +837,11 @@ test('a session reaches a wider session only as the table says', {
       await asSession(await sessionIn('dontAsk', { engine: 'codex' })),
     );
     assert.ok(same.status < 300, same.text);
-    // Claude's Auto is not Bypass, so Don't Ask reaches it.
-    const claude = await send('POST', `${path(await sessionIn('auto'))}/turns`, { message: 'hello', clientTurnId: randomUUID() }, await asSession(await sessionIn('dontAsk')));
-    assert.ok(claude.status < 300, claude.text);
+    // Claude's Auto is not Bypass, so Don't Ask reaches it; nor is Antigravity's, whose requests Orbit reviews.
+    for (const engine of ['claude', 'antigravity']) {
+      const auto = await send('POST', `${path(await sessionIn('auto', { engine }))}/turns`, { message: 'hello', clientTurnId: randomUUID() }, await asSession(await sessionIn('dontAsk')));
+      assert.ok(auto.status < 300, `Don't Ask to ${engine} Auto: ${auto.text}`);
+    }
   });
 
   // ── the words of a refusal ───────────────────────────────────────────────────────────────────

@@ -1,7 +1,7 @@
 /**
  * What one sandbox is made with (docs/sandbox-design.md §4.3, §5). CPU is the one size an agent chooses; memory
  * follows it at `memoryGiBPerCore` (the owner's decision of 2026-12-04), so a sandbox of 4 cores has 16 GiB, and so
- * does its disk at `diskGiBPerCore` (the owner's decision of 2026-12-05), so the same sandbox's volume is 40 GiB. Every
+ * does its disk at `diskGiBPerCore` (the owner's decision of 2026-12-18), so the same sandbox's volume is 32 GiB. Every
  * figure is a profile value (`sandbox.sizes`, every field optional); where the profile names none, today's value
  * applies. Neither the profile nor this file holds a CPU, memory or disk ceiling: the largest sandbox is an administrator's
  * setting (sandbox-admin-setting.ts), and how much all sandboxes may hold together is the namespace's ResourceQuota,
@@ -47,12 +47,12 @@ export const SANDBOX_CPU_STEP_MILLIS = 500;
 export const SANDBOX_DEFAULT_CPU_MILLIS = 1000;
 /** The owner's ratio (2026-12-04): 4 GiB of memory for each core. */
 export const SANDBOX_MEMORY_GIB_PER_CORE = 4;
-/** The owner's ratio (2026-12-05): 10 GiB of disk for each core. */
-export const SANDBOX_DISK_GIB_PER_CORE = 10;
+/** The owner's ratio (2026-12-18): 8 GiB of disk for each core. */
+export const SANDBOX_DISK_GIB_PER_CORE = 8;
 /** The ephemeral storage a sandbox Pod requests for its base root (§4.3). */
 export const SANDBOX_EPHEMERAL_MIB = 1024;
 /** The CPU request as a fraction of the sandbox's CPU, allowing CPU overcommitment on the node. */
-export const SANDBOX_CPU_REQUEST_FACTOR = 0.75;
+export const SANDBOX_CPU_REQUEST_FACTOR = 0.5;
 /** The CPU limit above the request keeps the Pod out of the Guaranteed class. */
 export const SANDBOX_CPU_LIMIT_FACTOR = 2;
 

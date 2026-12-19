@@ -3,7 +3,6 @@ package main
 import (
 	"encoding/json"
 	"net/http"
-	"os"
 	"strings"
 	"testing"
 	"time"
@@ -107,6 +106,10 @@ func TestManagedSleepWireShapeMatchesTheSharedContract(t *testing.T) {
 	}
 	if !strings.Contains(string(body), `"managedWorkload":{"activeTurns":0,"backgroundJobs":0,"operations":2,"unflushedEvents":0,"idleSeconds":0}`) {
 		t.Fatalf("heartbeat body %s", body)
+	}
+	upkeep, _ := json.Marshal(ManagedWorkload{Maintenance: 1, IdleSeconds: 40})
+	if string(upkeep) != `{"activeTurns":0,"backgroundJobs":0,"operations":0,"unflushedEvents":0,"maintenance":1,"idleSeconds":40}` {
+		t.Fatalf("a dedupe pass is sent as %s", upkeep)
 	}
 	plain, _ := json.Marshal(HeartbeatRequest{Status: "ONLINE"})
 	if strings.Contains(string(plain), "managedWorkload") {
@@ -214,7 +217,7 @@ func TestManagedRunnerDeclaresSleepWithItsInstance(t *testing.T) {
 // stops — cancelling the loop, which is the ordinary drain and an ordinary exit — only when the
 // handshake says so. A revocation is the only managed stop that exits non-zero.
 func TestRunLoopWiresManagedSleep(t *testing.T) {
-	src, err := os.ReadFile("runloop.go")
+	src, err := readGoSource("runloop.go")
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -230,7 +233,7 @@ func TestRunLoopWiresManagedSleep(t *testing.T) {
 	}
 	report := body[strings.Index(body, "var workload *ManagedWorkload"):]
 	report = report[:strings.Index(report, "resp, supervisors, err := sendHeartbeatCycle")]
-	if !strings.Contains(report, "if currentManagedInstance() != nil {") || !strings.Contains(report, "sleeper.report(managedWorkload())") {
+	if !strings.Contains(report, "if currentManagedInstance() != nil {") || !strings.Contains(report, "managedBeatWorkload(sleeper, dedupe.Load(), ") {
 		t.Errorf("the workload is reported, and only by a managed instance:\n%s", report)
 	}
 	answer := body[strings.Index(body, "stop, beat := sleeper.answer("):]

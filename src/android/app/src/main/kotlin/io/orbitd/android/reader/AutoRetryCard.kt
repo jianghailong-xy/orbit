@@ -19,6 +19,7 @@ import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.text.withStyle
 import androidx.compose.ui.unit.dp
 import io.orbitd.android.composer.CursorRuntime
+import io.orbitd.android.composer.text
 import io.orbitd.android.tasks.TaskRunConflictCard
 import io.orbitd.android.ui.LocalOrbitColors
 import kotlinx.coroutines.delay
@@ -36,7 +37,7 @@ import java.time.format.FormatStyle
 internal fun AutoRetryCard(notice: AutoRetryNotice, console: SessionConsole) {
     // The armed retry is a fact about the session, not the transcript: asked for once as the card appears — and, when this window
     // holds no message of the reader's to re-send, what the server would re-send, or that it has nothing to.
-    LaunchedEffect(notice.stale) { if (!notice.stale) { console.reloadRetryState(); console.loadRetryText() } }
+    LaunchedEffect(notice.stale, console.retryWordsAreTheReaders) { if (!notice.stale) { console.reloadRetryState(); console.loadRetryText() } }
     // A Cursor CLI card names the account and its plan, read off the runner (iOS 5 ⑧) — once the session says it is Cursor CLI's.
     val onCursor = console.engine == CursorRuntime.ENGINE
     LaunchedEffect(notice.stale, onCursor) { if (!notice.stale && onCursor) console.reload() }
@@ -74,7 +75,7 @@ internal fun AutoRetryCard(notice: AutoRetryNotice, console: SessionConsole) {
             }
         }
         if (s.showsMessage) SelectionContainer {
-            Text(notice.message, style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
+            Text(notice.shownMessage, style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
         }
         // A quota leads with the moment its window resets, the countdown beside it; a provider error's minutes are the whole story.
         s.countdown?.let { countdown ->
@@ -116,6 +117,20 @@ internal fun AutoRetryCard(notice: AutoRetryNotice, console: SessionConsole) {
                 OutlinedButton(enabled = !console.retryInFlight && !composer.busy && !composer.waiting && composer.draft.pending == null,
                     onClick = console::retryLastMessage) { Text(title) }
                 s.retryNowNote?.let { Text(it, style = MaterialTheme.typography.labelSmall, color = MaterialTheme.colorScheme.onSurfaceVariant) }
+            }
+        }
+        // The provider could not answer on this model; another may (docs/mocks/agy-output-retries). A row of its own, so the note
+        // under Retry ("this could fail again") is not read as said of the other model.
+        val next = if (s.offersOtherModel) composer.catalog?.models(console.engine, console.provider)?.let { rows ->
+            AutoRetryLogic.modelAfterCurrent(console.detail?.text("model").orEmpty(), rows) { it.text("value") }
+        } else null
+        next?.text("value")?.let { value ->
+            Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                Text("Or another model:", style = MaterialTheme.typography.labelSmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
+                OutlinedButton(enabled = !console.retryInFlight && !composer.busy && !composer.waiting && composer.draft.pending == null,
+                    onClick = { console.retryOnModel(value) }, modifier = Modifier.testTag("auto-retry-other-model")) {
+                    Text(AutoRetryLogic.retryOnModelTitle(next.text("label") ?: value, s.continues))
+                }
             }
         }
         // Where the Retry was, so the answer arrives where the press did: another run has the task.

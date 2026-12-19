@@ -36,7 +36,6 @@ import { BetaHeldCard } from '../BetaHeldCard';
 import { managedVersionLine, readUpdateOutcome } from '../../lib/managedRunnerUpdate';
 import { machineEmpty, START_A_SESSION } from '../../lib/machineSetupCopy';
 import { publishedRunnerVersionQuery, workspaceSessionCountsQuery } from '../../lib/queries';
-import { AbandonedCheckouts } from '../AbandonedCheckouts';
 import {
   MachineEngines,
   accountsGroup,
@@ -96,7 +95,6 @@ import {
   RUNNER_KEEP_FREE,
   RUNNER_LINE_SEPARATOR,
   RUNNER_MAX_CONCURRENT,
-  RUNNER_MAX_CONCURRENT_HINT,
   RUNNER_MAX_CONCURRENT_UNIT,
   RUNNER_MAX_CONCURRENT_DECREASE,
   RUNNER_MAX_CONCURRENT_INCREASE,
@@ -457,7 +455,7 @@ export function MachineSettingsPage() {
       : null;
   // A managed runner's memory ceiling: the stepper stops there, as the server would lower anything above it.
   const maxCeiling = runner.maxConcurrentCeiling ?? undefined;
-  // Below what runs now: the numeral and the hint card turn amber.
+  // Below what runs now: the numeral turns amber and a warning card says the running ones carry on.
   const maxWarn = running !== null && maxDraft !== null && maxDraft < running.active;
   const openMaxConcurrent = () => {
     const start = Math.min(maxCeiling ?? Infinity, runner.maxConcurrent ?? 1);
@@ -602,7 +600,7 @@ export function MachineSettingsPage() {
         // Signed in where the engine is listed, below: its row's sign-in opens — under Default, in
         // its group of accounts opened for it — and the row comes into view.
         const engine = action.engine;
-        return engine && engine !== 'opencode' && engine !== 'dsh' ? (
+        return engine && engine !== 'opencode' && engine !== 'dsh' && engine !== 'pi' ? (
           <Button
             size="small"
             onClick={() => {
@@ -1142,10 +1140,6 @@ export function MachineSettingsPage() {
       {/* Copies of the owner's secrets on this machine (Settings → Secrets, filtered). Renders nothing while there are none. */}
       <MachineSecrets runnerId={runner.id} />
 
-      {/* What worktree GC may never remove: finished sessions' checkouts that still hold uncommitted
-          work. Renders nothing while there are none. */}
-      <AbandonedCheckouts runnerId={runner.id} canDiscard={runner.capabilities?.includes('abandoned-checkout-v1') === true} />
-
       <SettingsSection title={RUNNER_ABOUT} className="machine-section-about">
         <SettingsCard>
           <SettingsRow
@@ -1216,7 +1210,7 @@ export function MachineSettingsPage() {
         onClose={closeMaxConcurrent}
         returnFocus={maxButton}
       >
-        {/* (−)  8  (+), centred, as the iOS sheet; then `sessions at once · 3 running` and the hint card. */}
+        {/* (−)  8  (+), centred, as the iOS sheet; then `sessions at once · 3 running` and, below what runs now, the warning card. */}
         <div className="machine-max-stepper">
           <Button
             aria-label={RUNNER_MAX_CONCURRENT_DECREASE}
@@ -1254,10 +1248,8 @@ export function MachineSettingsPage() {
             </>
           )}
         </div>
-        {maxWarn && running && maxDraft !== null ? (
+        {maxWarn && running && maxDraft !== null && (
           <div className="machine-max-concurrent-hint warn">{runnerMaxBelowRunning(running.active, maxDraft)}</div>
-        ) : (
-          <div className="machine-max-concurrent-hint">{RUNNER_MAX_CONCURRENT_HINT}</div>
         )}
       </Dialog>
       <Dialog

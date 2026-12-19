@@ -31,12 +31,13 @@ import {
 import {
   fetchRunnerSandboxPage,
   parseRunnerSandboxPageQuery,
+  recentlyEndedWhere,
   runnerSandboxBucketWhere,
   runnerSandboxQueryWhere,
   runnerSandboxStateWhere,
 } from './sandbox-runner-page';
 import { queuedReceiptMessage } from './sandbox-queue';
-import { sandboxUsage, type SandboxUsage } from './sandbox-usage';
+import { sandboxMonthUsageByAccount, sandboxUsage, type SandboxUsage } from './sandbox-usage';
 import { SANDBOX_RUNTIME, type SandboxRuntime } from './sandbox-worker';
 
 /**
@@ -181,7 +182,13 @@ export interface SandboxView {
   /** While QUEUED (§16.5): its place in the order of asking, and when it last joined the queue. */
   queuePosition: number | null;
   queuedAt: string | null;
-  /** On the receipt of a create or a wake that was queued at the call: the sentence that says so. */
+  /** When its latest run started (a wake starts a new one); null until it has run. */
+  runStartedAt: string | null;
+  /** When it last stopped; null while it runs or wakes, and on one that never stopped. */
+  stoppedAt: string | null;
+  /** When it was asked for: the create call, or the latest wake call. */
+  requestedAt: string;
+  /** On a create or a wake queued at the call, or a stop that cancelled a pre-run sandbox: the sentence that says so. */
   message?: string;
   /** Present when tagged for a `SANDBOX_SMOKE` `ProjectLandingPlanStep` (Agent-First Landing §6.4). */
   landingStepId?: string;
@@ -212,6 +219,9 @@ export function sandboxView(row: ManagedSandbox, queuePosition: number | null = 
     createdAt: row.createdAt.toISOString(),
     queuePosition: queued ? queuePosition : null,
     queuedAt: queued ? row.queuedAt?.toISOString() ?? null : null,
+    runStartedAt: row.runStartedAt?.toISOString() ?? null,
+    stoppedAt: row.stoppedAt?.toISOString() ?? null,
+    requestedAt: row.requestedAt.toISOString(),
     ...(landingStepId ? { landingStepId } : {}),
   };
 }
@@ -547,7 +557,7 @@ export class SandboxControl {
         accountId: caller.accountId,
         deploymentId: lifecycle.deploymentId,
         runsForSessionId,
-        ...(scoped ? {} : { state: { not: 'PURGED' } }),
+        ...(scoped ? {} : { OR: [{ state: { not: 'PURGED' } }, recentlyEndedWhere(new Date())] }),
       },
       orderBy: { createdAt: 'desc' },
     });
@@ -557,7 +567,7 @@ export class SandboxControl {
     const views = await Promise.all(rows.map((row) => this.view(row)));
     return rows.map((row, index) => ({ row, index })).sort((a, b) => mine(a.row) - mine(b.row) || a.index - b.index).map(({ row, index }) => ({
       ...views[index],
-      ...(scoped && row.state === 'PURGED' ? { purgedAt: row.purgedAt?.toISOString() ?? null } : {}),
+      ...(row.state === 'PURGED' ? { purgedAt: row.purgedAt?.toISOString() ?? null } : {}),
       ...(mounts.has(row.id) ? { mount: mounts.get(row.id) } : {}),
     }));
   }
@@ -633,6 +643,7 @@ export class SandboxControl {
     return {
       items: rows.map((row, index) => ({
         ...views[index],
+        ...(row.state === 'PURGED' ? { purgedAt: row.purgedAt?.toISOString() ?? null } : {}),
         ...(mounts.has(row.id) ? { mount: mounts.get(row.id) } : {}),
       })),
       nextCursor: page.nextCursor,
@@ -779,14 +790,28 @@ export class SandboxControl {
     }));
   }
 
-  /** The account's core-hours, per month and per sandbox, from its sandboxes' recorded runs (§9, sandbox-usage.ts). */
-  async usage(caller: SandboxCaller, now = new Date()): Promise<SandboxUsage> {
+  /**
+   * The account's core-hours, per month and per sandbox, from its sandboxes' recorded runs (§9, sandbox-usage.ts), its
+   * days and months those of `timeZone`.
+   */
+  async usage(caller: SandboxCaller, now = new Date(), timeZone = 'UTC'): Promise<SandboxUsage> {
     const lifecycle = this.lifecycle();
     const runs = await this.prisma.managedSandboxRun.findMany({
       where: { sandbox: { accountId: caller.accountId, deploymentId: lifecycle.deploymentId } },
       select: { sandboxId: true, cpu: true, startedAt: true, endedAt: true },
     });
-    return sandboxUsage(runs, now);
+    return sandboxUsage(runs, now, timeZone);
+  }
+
+  /** Admin → Users: every account's core-hours this UTC month, from the runs that overlap it (§9, sandbox-usage.ts). */
+  async monthUsageByAccount(now = new Date()) {
+    const lifecycle = this.lifecycle();
+    const monthStart = new Date(Date.UTC(now.getUTCFullYear(), now.getUTCMonth(), 1));
+    const runs = await this.prisma.managedSandboxRun.findMany({
+      where: { sandbox: { deploymentId: lifecycle.deploymentId }, OR: [{ endedAt: null }, { endedAt: { gt: monthStart } }] },
+      select: { sandboxId: true, cpu: true, startedAt: true, endedAt: true, sandbox: { select: { accountId: true } } },
+    });
+    return sandboxMonthUsageByAccount(runs.map(({ sandbox, ...run }) => ({ ...run, accountId: sandbox.accountId })), now);
   }
 
   /**
@@ -827,7 +852,15 @@ export class SandboxControl {
     const lifecycle = this.lifecycle();
     const session = await this.callingSession(caller);
     await this.refuseLandingShellStepSandbox(session, caller.accountId, sandboxId);
-    return this.view(await lifecycle.stop(caller.accountId, sandboxId, session ? 'AGENT' : 'OWNER'));
+    const row = await lifecycle.stop(caller.accountId, sandboxId, session ? 'AGENT' : 'OWNER');
+    const view = await this.view(row);
+    if (row.state === 'CANCELLED') {
+      return {
+        ...view,
+        message: 'This sandbox was cancelled before its first run: nothing is kept and it cannot be woken.',
+      };
+    }
+    return view;
   }
 
   async delete(caller: SandboxCaller, sandboxId: string): Promise<SandboxView> {

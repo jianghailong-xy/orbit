@@ -41,6 +41,8 @@ struct MarkdownView: View, Equatable {
     /// signed-in screens (a preview, a test), where a link stays the link it is.
     @Environment(AppModel.self) private var app: AppModel?
     private var cards: OrbitLinkCards? { app?.linkCards }
+    /// The tasks this conversation's create rows already draw: a lone link to one stays a link.
+    @Environment(\.createdLinkKeys) private var createdLinkKeys
 
     var body: some View {
         // No length cap (capping only dropped formatting on long messages — the historic freezes
@@ -52,7 +54,7 @@ struct MarkdownView: View, Equatable {
         // A streaming row reaches here only with its *completed-block* prefix (StreamingProse feeds
         // the growing tail to a plain Text), and that prefix changes only when a block completes — a
         // few times a second, not every publish — so the cache still holds a handful of entries.
-        let blocks = orbitRenderBlocks(source, cards: cards)
+        let blocks = orbitRenderBlocks(source, cards: cards, shown: createdLinkKeys)
         let hasCards = blocks.hasOrbitCard
         // A card is the width of the column, so a bubble holding one hands the extra width back to
         // the words: their own inset (below) plus this gap is the block gap the rest of the renderer
@@ -60,7 +62,7 @@ struct MarkdownView: View, Equatable {
         #if os(macOS)
         let spacing: CGFloat = inBubble && hasCards ? 5 : 12
         #else
-        let spacing: CGFloat = inBubble && hasCards ? 5 : 8
+        let spacing: CGFloat = inBubble && hasCards ? 5 : 10
         #endif
         // The inset the words take back in that bubble, and nothing at all outside one.
         let inset = inBubble && hasCards
@@ -134,6 +136,7 @@ enum MarkdownRenderBlock: Equatable {
 private struct OrbitRenderCacheKey: Hashable {
     let source: String
     let host: String?
+    let shown: Set<String>
 }
 
 @MainActor private var orbitRenderBlockCache: [OrbitRenderCacheKey: [MarkdownRenderBlock]] = [:]
@@ -143,8 +146,9 @@ private struct OrbitRenderCacheKey: Hashable {
 /// its place (`OrbitLinkPlacement`), and source-file links replaced by a file card. Shared by the two
 /// things that have to agree about it: this renderer, and the person's bubble, which stretches to
 /// the row when it contains an object card or a file card.
-@MainActor func orbitRenderBlocks(_ source: String, cards: OrbitLinkCards?) -> [MarkdownRenderBlock] {
-    let key = OrbitRenderCacheKey(source: source, host: cards?.host)
+/// `shown`: the objects a create row above already draws (`OrbitLinkPlacement.place`).
+@MainActor func orbitRenderBlocks(_ source: String, cards: OrbitLinkCards?, shown: Set<String> = []) -> [MarkdownRenderBlock] {
+    let key = OrbitRenderCacheKey(source: source, host: cards?.host, shown: shown)
     if let hit = orbitRenderBlockCache[key] { return hit }
     if let hit = orbitRenderBlockPreviousCache[key] {
         if orbitRenderBlockCache.count >= 512 {
@@ -161,7 +165,7 @@ private struct OrbitRenderCacheKey: Hashable {
     let blocks = cachedMarkdownBlocks(source)
     let placed: [OrbitRenderBlock]
     if let cards {
-        placed = OrbitLinkPlacement.place(blocks, host: cards.host)
+        placed = OrbitLinkPlacement.place(blocks, host: cards.host, shown: shown)
     } else {
         placed = blocks.map { .markdown($0) }
     }
@@ -314,16 +318,24 @@ private enum ProseGroup {
 /// selection domain), while code/table/image/rule and cards/files stay standalone islands.
 private func proseGroups(_ blocks: [MarkdownRenderBlock], base: ProseRole) -> [ProseGroup] {
     #if os(macOS)
-    let blockGap: CGFloat = 12
-    let itemGap: CGFloat = 9
-    let headingExtraTop: CGFloat = 10
-    let headingBottomTighten: CGFloat = -4
+    // The web's `.md` gaps on its 1.6 line: 6 between blocks (`p`/`ul` margins) and 2 between list items, which
+    // on SelectableText's line box (about 1 pt taller than the web's) are 6 and 1 — measured on the transcript
+    // and the run card, parity run 48499033717 (task 35BppJGi); main's 12 and 9 drew them 6–8 pt apart.
+    // The heading gaps keep main's totals: 22 above a heading, 8 under it.
+    let blockGap: CGFloat = 6
+    let itemGap: CGFloat = 1
+    let headingExtraTop: CGFloat = 16
+    let headingBottomTighten: CGFloat = 2
+    // A heading right after another heading: the web's 12 px heading `margin-top` (main cf46f47995), which main
+    // drew as its blockGap of 12; the 6 above is the paragraph gap only.
+    let headingAfterHeadingGap: CGFloat = 12
     let headingCodeBackground = true
     #else
-    let blockGap: CGFloat = 8
-    let itemGap: CGFloat = 6
-    let headingExtraTop: CGFloat = 0
-    let headingBottomTighten: CGFloat = 0
+    let blockGap: CGFloat = 10
+    let itemGap: CGFloat = 7
+    let headingExtraTop: CGFloat = 6
+    let headingBottomTighten: CGFloat = -4
+    let headingAfterHeadingGap: CGFloat = blockGap
     let headingCodeBackground = false
     #endif
 
@@ -371,8 +383,8 @@ private func proseGroups(_ blocks: [MarkdownRenderBlock], base: ProseRole) -> [P
         switch block {
         case .heading(let level, let text):
             // A heading immediately after another heading (e.g. `##` then `###`) collapses to web's
-            // 12px `margin-top` (`blockGap`) rather than stacking `headingExtraTop` on top of it.
-            let gap: CGFloat = pending.isEmpty ? 0 : (previousWasHeading ? blockGap : blockGap + headingExtraTop)
+            // 12px `margin-top` (`headingAfterHeadingGap`) rather than stacking `headingExtraTop` on top of it.
+            let gap: CGFloat = pending.isEmpty ? 0 : (previousWasHeading ? headingAfterHeadingGap : blockGap + headingExtraTop)
             pending.append(ProseSegment(text: text, role: .heading(level), markdown: true,
                                         codeBackground: headingCodeBackground, spacingBefore: gap))
             previousWasHeading = true
@@ -1738,19 +1750,34 @@ struct MarkdownTail: Hashable {
     var action: String
     var url: URL
     var shown: Bool
+    /// A second press after " · ": with both languages on, "Hide translation" beside "Hide original"
+    /// (docs/mocks/translation-original-only).
+    var extra: Extra? = nil
+
+    struct Extra: Hashable {
+        var action: String
+        var url: URL
+    }
 
     var text: Text {
         var lead = AttributedString("  \(self.lead) · ")
         var action = AttributedString(self.action)
         action.swiftUI.underlineStyle = .single
+        var sep = AttributedString(extra == nil ? "" : " · ")
+        var second = AttributedString(extra?.action ?? "")
+        second.swiftUI.underlineStyle = .single
         if shown {
             lead.swiftUI.foregroundColor = .secondary
+            sep.swiftUI.foregroundColor = .secondary
             action.link = url
+            second.link = extra?.url
         } else {
             lead.swiftUI.foregroundColor = .clear
+            sep.swiftUI.foregroundColor = .clear
             action.swiftUI.foregroundColor = .clear
+            second.swiftUI.foregroundColor = .clear
         }
-        return Text(lead + action).font(.orbitMeta)
+        return Text(lead + action + sep + second).font(.orbitMeta)
     }
 }
 
@@ -1797,5 +1824,12 @@ extension Color {
     static let transcriptInk = Color(
         light: Color(red: 0x1F / 255, green: 0x23 / 255, blue: 0x29 / 255),
         dark:  Color(red: 0xC9 / 255, green: 0xCE / 255, blue: 0xD5 / 255)
+    )
+
+    /// Secondary ink for bilingual originals, matching web/macOS `--text-3` (#8F959E light / #9A9FA8 dark)
+    /// so English reference lines stay calm beneath primary prose.
+    static let bilingualOriginalInk = Color(
+        light: Color(red: 0x8F / 255, green: 0x95 / 255, blue: 0x9E / 255),
+        dark:  Color(red: 0x9A / 255, green: 0x9F / 255, blue: 0xA8 / 255)
     )
 }

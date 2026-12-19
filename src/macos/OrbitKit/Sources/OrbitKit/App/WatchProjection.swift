@@ -85,28 +85,8 @@ public enum WatchAttention: Equatable, Sendable {
     }
 }
 
-/// The Following page's sections, in display order.
-public enum WatchGroup: String, CaseIterable, Sendable {
-    case needsAttention, active, history
-
-    public var title: String {
-        switch self {
-        case .needsAttention: return "Needs attention"
-        case .active: return "Active"
-        case .history: return "History"
-        }
-    }
-}
-
-/// One non-empty section of the Following page.
-public struct WatchSection: Equatable, Sendable, Identifiable {
-    public let group: WatchGroup
-    public let watches: [Watch]
-    public var id: WatchGroup { group }
-}
-
 public enum WatchProjection {
-    // MARK: grouping
+    // MARK: attention
 
     /// Every delivery the watch caused: its Matches', then its end's.
     public static func deliveries(of watch: Watch) -> [WatchDelivery] {
@@ -116,7 +96,7 @@ public enum WatchProjection {
     /// Why this watch is somebody's to look at, in the order the card says it. An ended watch is filed by the
     /// contract's `attention` rule (`WatchAttentionRule`, `WatchDeadLetter.needsAttention`) — the same rule
     /// `GET /watches?needsAttention=true` reads by, so a watch the server hands back under that read is one this
-    /// puts under Needs attention. `.stale` is this client's own reading of a watch that is still live.
+    /// needs attention. `.stale` is this client's own reading of a watch that is still live.
     public static func attention(for watch: Watch, now: Date = Date()) -> [WatchAttention] {
         let all = deliveries(of: watch)
         var reasons: [WatchAttention] = []
@@ -133,20 +113,6 @@ public enum WatchProjection {
         }
         if WatchFreshness.of(watch, now: now) == .stale { reasons.append(.stale) }
         return reasons
-    }
-
-    public static func group(of watch: Watch, now: Date = Date()) -> WatchGroup {
-        if !attention(for: watch, now: now).isEmpty { return .needsAttention }
-        return WatchStateMachine.isLive(watch.state) ? .active : .history
-    }
-
-    /// The non-empty sections in display order, each keeping the order `watches` came in.
-    public static func sections(_ watches: [Watch], now: Date = Date()) -> [WatchSection] {
-        let grouped = Dictionary(grouping: watches) { group(of: $0, now: now) }
-        return WatchGroup.allCases.compactMap { g in
-            guard let members = grouped[g], !members.isEmpty else { return nil }
-            return WatchSection(group: g, watches: members)
-        }
     }
 
     // MARK: copy
@@ -177,19 +143,16 @@ public enum WatchProjection {
     /// The browser's `thresholdLine` over `thresholdOf` reads the same, and the two agree on every
     /// condition both of them can read.
     ///
-    /// A condition this build cannot read states no threshold: the line counts the targets it can
-    /// see instead ("4 tasks"). `AT_LEAST` is a predicateVersion 2 quorum — grammar 1 is ALL, ANY,
-    /// ALL_OF and ANY_OF, and `WatchContractTests` holds a quorum to being a term this client reads
-    /// without knowing — so on the AT_LEAST watch the browser states "2 of 4 tasks" and this line
-    /// can only count the four. It does **not** fall back to "all 4 tasks": that is a requirement of
-    /// the line's own, said about a condition the card right beside it refuses to show, and the
-    /// watch matches at two. A composite, which this build does read, keeps asking for the whole
-    /// set — the browser's rule for it too.
+    /// A quorum states its own count, "2 of 4 tasks", as the browser does. A condition this build
+    /// cannot read states no threshold: the line counts the targets it can see instead ("4 tasks").
+    /// It does **not** fall back to "all 4 tasks": that is a requirement of the line's own, said
+    /// about a condition the card right beside it refuses to show. A composite, which this build
+    /// does read, keeps asking for the whole set — the browser's rule for it too.
     public static func thresholdLabel(_ predicate: WatchPredicate, targets: [WatchTarget],
                                       watches: [Watch]) -> String {
         let kind: WatchTargetKind?
         switch predicate {
-        case .all(let leaf), .any(let leaf): kind = leaf.targetKind
+        case .all(let leaf), .any(let leaf), .atLeast(_, let leaf): kind = leaf.targetKind
         case .allOf, .anyOf, .unknown: kind = nil
         }
         let of = kind.map { k in targets.filter { $0.targetKind == k }.count } ?? targets.count
@@ -198,6 +161,7 @@ public enum WatchProjection {
         guard predicate.isKnown else { return "\(of) \(noun)" }
         var needed = of
         if case .any = predicate, of > 0 { needed = 1 }
+        if case .atLeast(let count, _) = predicate { needed = min(count, of) }
         if needed == of { return "all \(of) \(noun)" }
         if needed == 1 { return "any 1 of \(of) \(noun)" }
         return "\(needed) of \(of) \(noun)"
@@ -233,19 +197,20 @@ public enum WatchProjection {
 
     /// The threshold the condition itself sets, over the targets it can read: how many of them have to
     /// meet the leaf (`needed`) and how many it reads at all (`of`). One target settles an ANY watch,
-    /// so it is done after the first — whatever the set it covers. A composite names no one leaf, and a
-    /// term this build can't read (v1's model is `.all/.any/.allOf/.anyOf/.unknown`) has no leaf to read
-    /// a kind from, so both ask for the whole set: the reading a caller had before it looked at the
-    /// predicate. Nothing here throws, the way `condition` says a sentence rather than failing on a
-    /// condition it cannot parse. The browser's `thresholdOf` is the same two numbers.
+    /// so it is done after the first — whatever the set it covers — and a quorum after its count. A
+    /// composite names no one leaf, and a term this build can't read has no leaf to read a kind from, so
+    /// both ask for the whole set: the reading a caller had before it looked at the predicate. Nothing
+    /// here throws, the way `condition` says a sentence rather than failing on a condition it cannot
+    /// parse. The browser's `thresholdOf` is the same two numbers.
     static func threshold(_ predicate: WatchPredicate, targets: [WatchTarget]) -> (needed: Int, of: Int) {
         let kind: WatchTargetKind?
         switch predicate {
-        case .all(let leaf), .any(let leaf): kind = leaf.targetKind
+        case .all(let leaf), .any(let leaf), .atLeast(_, let leaf): kind = leaf.targetKind
         case .allOf, .anyOf, .unknown: kind = nil
         }
         let of = kind.map { k in targets.filter { $0.targetKind == k }.count } ?? targets.count
         if case .any = predicate, of > 0 { return (needed: 1, of: of) }
+        if case .atLeast(let count, _) = predicate { return (needed: min(count, of), of: of) }
         return (needed: of, of: of)
     }
 
@@ -266,12 +231,16 @@ public enum WatchProjection {
         case .taskTerminal: return "finished"
         case .taskFailed: return "failed"
         case .taskDone: return "done"
+        case .taskProgressAtLeast: return "reached their mark"
+        case .taskNoProgressFor: return "stalled"
+        case .sessionJobNoOutputFor: return "had a quiet job"
+        case .sessionQuiescent: return "finished all their work"
         case .unknown: return "met"
         }
     }
 
-    /// The condition as a sentence: "All tasks finish, or any task fails". A watch over one target
-    /// says "The task finishes" instead.
+    /// The condition as a sentence: "All tasks finish, or any task fails", "At least 2 tasks are done".
+    /// A watch over one target says "The task finishes" instead.
     public static func condition(_ predicate: WatchPredicate, targetCount: Int) -> String {
         let text = sentence(predicate, single: targetCount == 1, nested: false)
         return text.prefix(1).uppercased() + text.dropFirst()
@@ -283,6 +252,8 @@ public enum WatchProjection {
             return clause("all", leaf, single: single)
         case .any(let leaf):
             return clause("any", leaf, single: single)
+        case .atLeast(let count, let leaf):
+            return clause("at least", leaf, single: single, count: count)
         case .allOf(let operands):
             let text = operands.map { sentence($0, single: single, nested: true) }.joined(separator: " and ")
             return nested ? "(\(text))" : text
@@ -296,17 +267,22 @@ public enum WatchProjection {
 
     private static let unknownCondition = "a condition this version of Orbit can't show"
 
-    private static func clause(_ quantifier: String, _ leaf: WatchLeaf, single: Bool) -> String {
+    private static func clause(_ quantifier: String, _ leaf: WatchLeaf, single: Bool, count: Int = 0) -> String {
         let noun: String
         switch leaf.targetKind {
         case .task: noun = "task"
         case .session: noun = "session"
         case .unknown, nil: return unknownCondition
         }
-        // One target: ALL and ANY say the same thing about it.
+        // One target: ALL, ANY and a quorum say the same thing about it.
         if single { return "the \(noun) \(verb(leaf, singular: true))" }
-        return quantifier == "all" ? "all \(noun)s \(verb(leaf, singular: false))"
-                                   : "any \(noun) \(verb(leaf, singular: true))"
+        switch quantifier {
+        case "all": return "all \(noun)s \(verb(leaf, singular: false))"
+        case "any": return "any \(noun) \(verb(leaf, singular: true))"
+        default:
+            return count == 1 ? "at least 1 \(noun) \(verb(leaf, singular: true))"
+                              : "at least \(count) \(noun)s \(verb(leaf, singular: false))"
+        }
     }
 
     private static func verb(_ leaf: WatchLeaf, singular: Bool) -> String {
@@ -318,6 +294,9 @@ public enum WatchProjection {
         case .taskTerminal: return singular ? "finishes" : "finish"
         case .taskFailed: return singular ? "fails" : "fail"
         case .taskDone: return singular ? "is done" : "are done"
+        // The leaves of the later grammars, in the browser's words for them (`LEAF_COPY`).
+        case .taskProgressAtLeast, .taskNoProgressFor, .sessionJobNoOutputFor, .sessionQuiescent:
+            return stripVerb(leaf, many: !singular) ?? unknownCondition
         case .unknown: return unknownCondition
         }
     }
@@ -418,36 +397,33 @@ public enum WatchProjection {
         }
     }
 
-    /// How a RESUME_SESSION watch that never matched ended, as its history names it.
-    public static func endTitle(_ kind: WatchEndDelivery.Kind) -> String {
-        switch kind {
-        case .expiry: return "Expired before it matched"
-        case .revoked: return "Stopped: access to its targets was revoked"
-        case .unresolvable: return "Stopped: every target was deleted"
-        case .unknown: return "Ended"
-        }
-    }
-
-    /// What Stop costs, said before it happens: CANCELLED is the one end nobody is told about (§3).
-    public static func stopWarning(for watch: Watch) -> String {
-        switch watch.action {
-        case .resumeSession: return "The waiting session won't be resumed, and it isn't told the watch stopped."
-        case .notifyUser, .unknown: return "You won't be notified when the condition holds."
-        }
-    }
-
     /// The console strip's words, in the web's (`STRIP_*` in lib/watches.ts, held to these by
     /// `WatchStripCopyParityTests`; the sentences both ends build from them are proved against
     /// `src/shared/src/watch-strip.fixture.json`). "Watching" alone is the line's fixed label — what
     /// is watched is named beside it, where the header's word counts it.
     public static let stripLabel = "Watching"
 
-    /// The strip's way to the Following page, where Pause and Stop live.
-    public static let stripManage = "Manage in Watches ›"
-
     /// The opened strip's way to the one target its line names.
     public static let stripOpenTask = "Open task ›"
     public static let stripOpenSession = "Open session ›"
+    /// …and to a lone landing's project's coordinator, where the landing is followed.
+    public static let stripOpenCoordinator = "Open coordinator ›"
+
+    /// A landing target's word, by how its landing settled, `OPEN` while it has not (web
+    /// `LANDING_TARGET_WORDS`, held to `watch-strip.fixture.json`'s `landingWords`).
+    public static let landingWords: [String: String] = [
+        "OPEN": "Landing",
+        "LANDED": "Landed",
+        "ALREADY_LANDED": "Already landed",
+        "MERGED": "Merged",
+        "NOTHING_TO_LAND": "Nothing to land",
+        "HANDLED": "Handled",
+        "DECLINED": "Declined",
+        "CANCELLED": "Landing cancelled",
+        "DELETED": "Deleted",
+    ]
+    /// The landing outcomes drawn green; every other one, and an open landing, is neutral.
+    public static let landingSuccess: Set<String> = ["LANDED", "ALREADY_LANDED", "MERGED"]
 
     static let stripResumes = "Resumes this session when"
     static let stripPaused = "Paused · resumes this session when"
@@ -498,6 +474,10 @@ public enum WatchProjection {
         case .taskTerminal: return many ? "finish" : "finishes"
         case .taskDone: return many ? "are done" : "is done"
         case .taskFailed: return many ? "fail" : "fails"
+        case .taskProgressAtLeast: return many ? "reach their progress mark" : "reaches its progress mark"
+        case .taskNoProgressFor: return many ? "stall" : "stalls"
+        case .sessionJobNoOutputFor: return many ? "have a job that goes quiet" : "has a job that goes quiet"
+        case .sessionQuiescent: return many ? "finish all their work" : "finishes all its work"
         case .unknown: return nil
         }
     }
@@ -507,7 +487,7 @@ public enum WatchProjection {
     /// of finishing — so an ANY_OF naming both says the one.
     private static func oneTargetVerbs(_ predicate: WatchPredicate) -> String? {
         switch predicate {
-        case .all(let leaf), .any(let leaf):
+        case .all(let leaf), .any(let leaf), .atLeast(_, let leaf):
             return stripVerb(leaf, many: false)
         case .allOf(let operands), .anyOf(let operands):
             let parts = operands.map(oneTargetVerbs)
@@ -531,6 +511,8 @@ public enum WatchProjection {
             return stripVerb(leaf, many: true).map { "all of them \($0)" }
         case .any(let leaf):
             return stripVerb(leaf, many: false).map { "any of them \($0)" }
+        case .atLeast(let count, let leaf):
+            return stripVerb(leaf, many: true).map { "\(count) of them \($0)" }
         case .allOf(let operands), .anyOf(let operands):
             let parts = operands.map(manyTargetsClause)
             guard !parts.isEmpty, !parts.contains(where: { $0 == nil }) else { return nil }
@@ -551,9 +533,21 @@ public enum WatchProjection {
             ?? ReferencedTaskNote.pill(status: standing.status)
     }
 
-    /// A session target's standing: the glyph its own header draws for its run state.
+    /// A session target's standing: the glyph its own header draws for its run state — except a
+    /// landing, whose run state reads AWAITING_INPUT for as long as it is open, and which says how
+    /// its landing stands instead (board docs/mocks/watch-target-landing-word, option A).
     public static func stripGlyph(_ target: WatchTarget) -> SessionStatusGlyph? {
-        guard target.targetKind == .session, let standing = target.targetStatus else { return nil }
+        guard target.targetKind == .session else { return nil }
+        if let landing = target.targetLanding {
+            guard let settled = landing.settledAs else {
+                return .init(shape: .symbol("clock"), tone: .neutral, label: landingWords["OPEN"]!)
+            }
+            let word = landingWords[settled] ?? settled
+            return landingSuccess.contains(settled)
+                ? .init(shape: .symbol("checkmark.circle.fill"), tone: .success, label: word)
+                : .init(shape: .symbol("checkmark.circle"), tone: .neutral, label: word)
+        }
+        guard let standing = target.targetStatus else { return nil }
         let state = SessionRunState(rawValue: standing.status) ?? .unknown
         return SessionStatusGlyph.make(runState: state, successLabel: "Finished")
     }
@@ -588,10 +582,6 @@ public enum WatchProjection {
         return (running, failed, done, targets.count)
     }
 
-    /// How many targets a card names before it stops counting them out, and that line. Web's
-    /// `SHOWN_TARGETS` and the `+N more` beside it; the wake card counts its own changes the same way.
-    public static let shownTargets = 3
-
     public static func moreTargets(_ hidden: Int) -> String { "+\(hidden) more" }
 
     /// A target by the name this client holds for it, and by kind and short id when it holds none.
@@ -606,18 +596,7 @@ public enum WatchProjection {
         }
     }
 
-    /// A target's own state word.
-    public static func targetStateWord(_ state: WatchTargetState) -> String {
-        switch state {
-        case .observed: return "Waiting"
-        case .satisfied: return "Met"
-        case .gone: return "Deleted"
-        case .unknown: return "Unknown"
-        }
-    }
-
-    /// A control or an edit that didn't go through, as one sentence. `verb` is the control's own
-    /// ("pause", "stop", "save").
+    /// A write that didn't go through, as one sentence. `verb` is the write's own ("follow").
     public static func failureMessage(_ error: Error, verb: String) -> String {
         // A 404 is this surface's own reading of a refusal — a watch that is gone is gone, whatever
         // the body says. Everything else is the shared prose.
@@ -629,18 +608,6 @@ public enum WatchProjection {
         }
         return "Couldn't \(verb) the watch — \(reason)."
     }
-}
-
-/// One labelled row on a watch's card, in the words the browser labels the same row with
-/// (`WatchCard.tsx`'s `<dl>`, and the strip's rows in `WatchRelations.tsx`). Only the live spellings
-/// are here: the console's strip holds nothing else, so a watch never reads "Result" or "Expired"
-/// there.
-public enum WatchRowLabel {
-    public static let watching = "Watching"
-    public static let progress = "Progress"
-    public static let updated = "Updated"
-    public static let then = "Then"
-    public static let expires = "Expires"
 }
 
 /// A session as an observer: the live watches that resume it when they match. What its header,

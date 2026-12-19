@@ -159,10 +159,21 @@ public struct GuestSessionState: Equatable, Sendable {
 private enum GuestHeadKeys: String, CodingKey {
     case title, ownerName, status, runStatus, sessionState, runState, lifecycleState, filingState,
          waitingOnOwner, events, hasMore, after, phase, released, lastTurnOutcome, waitingOn,
-         holdReason, endReason, workFinished, activity, pendingApprovals, runningBgCount, permissionMode
+         holdReason, endReason, workFinished, activity, pendingApprovals, runningBgCount, permissionMode, queued
+}
+
+/// One row of the head's `queued`, or nil when it does not decode (no turn), so one bad row is not a failed read.
+private struct LenientQueued: Decodable {
+    let value: GuestQueuedMessage?
+    init(from decoder: Decoder) throws { value = try? GuestQueuedMessage(from: decoder) }
 }
 
 private extension KeyedDecodingContainer where K == GuestHeadKeys {
+    /// The head's `queued`: none from an older server, and a row that does not decode is skipped.
+    func guestQueued() -> [GuestQueuedMessage] {
+        ((try? decodeIfPresent([LenientQueued].self, forKey: .queued)) ?? nil)?.compactMap(\.value) ?? []
+    }
+
     func guestState() -> GuestSessionState {
         let runStatus = (try? decodeIfPresent(String.self, forKey: .runStatus))
             ?? (try? decodeIfPresent(String.self, forKey: .status))
@@ -195,13 +206,17 @@ public struct GuestSession: Decodable, Equatable, Sendable {
     public let state: GuestSessionState
     public let events: [RunEvent]
     public let hasMore: Bool
+    /// Messages still waiting to be delivered (`queued`); none from an older server.
+    public let queued: [GuestQueuedMessage]
 
-    public init(title: String, ownerName: String, state: GuestSessionState, events: [RunEvent], hasMore: Bool) {
+    public init(title: String, ownerName: String, state: GuestSessionState, events: [RunEvent], hasMore: Bool,
+                queued: [GuestQueuedMessage] = []) {
         self.title = title
         self.ownerName = ownerName
         self.state = state
         self.events = events
         self.hasMore = hasMore
+        self.queued = queued
     }
 
     public init(from decoder: Decoder) throws {
@@ -211,6 +226,7 @@ public struct GuestSession: Decodable, Equatable, Sendable {
         state = c.guestState()
         events = (try? c.decode([RunEvent].self, forKey: .events)) ?? []
         hasMore = ((try? c.decodeIfPresent(Bool.self, forKey: .hasMore)) ?? nil) ?? false
+        queued = c.guestQueued()
     }
 }
 
@@ -221,12 +237,16 @@ public struct GuestSessionNow: Decodable, Equatable, Sendable {
     public let state: GuestSessionState
     public let events: [RunEvent]
     public let after: Int?
+    /// Messages still waiting to be delivered, as they stand now.
+    public let queued: [GuestQueuedMessage]
 
-    public init(title: String?, state: GuestSessionState, events: [RunEvent], after: Int?) {
+    public init(title: String?, state: GuestSessionState, events: [RunEvent], after: Int?,
+                queued: [GuestQueuedMessage] = []) {
         self.title = title
         self.state = state
         self.events = events
         self.after = after
+        self.queued = queued
     }
 
     public init(from decoder: Decoder) throws {
@@ -235,6 +255,7 @@ public struct GuestSessionNow: Decodable, Equatable, Sendable {
         state = c.guestState()
         events = (try? c.decode([RunEvent].self, forKey: .events)) ?? []
         after = (try? c.decodeIfPresent(Int.self, forKey: .after)) ?? nil
+        queued = c.guestQueued()
     }
 }
 
@@ -244,17 +265,56 @@ public struct GuestSessionNow: Decodable, Equatable, Sendable {
 public struct GuestSessionHead: Decodable, Equatable, Sendable {
     public let title: String?
     public let state: GuestSessionState
+    /// Messages still waiting to be delivered: the stream sends the head again when they change.
+    public let queued: [GuestQueuedMessage]
 
-    public init(title: String?, state: GuestSessionState) {
+    public init(title: String?, state: GuestSessionState, queued: [GuestQueuedMessage] = []) {
         self.title = title
         self.state = state
+        self.queued = queued
     }
 
     public init(from decoder: Decoder) throws {
         let c = try decoder.container(keyedBy: GuestHeadKeys.self)
         title = (try? c.decodeIfPresent(String.self, forKey: .title)) ?? nil
         state = c.guestState()
+        queued = c.guestQueued()
     }
+}
+
+/// A message the runner has not taken yet, as the guest door's head lists it (`queued`; `@orbit/shared`'s
+/// `GuestQueuedMessage`): the owner's, or an outsider's other than a guest (`externalSender`). Until a
+/// runner takes it there is no transcript event, and a session whose opening is still queued would
+/// otherwise open blank. `translation` is held raw, as the echo will carry it.
+public struct GuestQueuedMessage: Decodable, Equatable, Sendable {
+    public let turnId: String
+    public let content: String
+    public let createdAt: String
+    public let attachments: [GuestQueuedTurn.Attachment]
+    public let externalSender: ExternalMessageFrom?
+    public let translation: JSONValue?
+
+    public init(turnId: String, content: String, createdAt: String = "", attachments: [GuestQueuedTurn.Attachment] = [],
+                externalSender: ExternalMessageFrom? = nil, translation: JSONValue? = nil) {
+        self.turnId = turnId
+        self.content = content
+        self.createdAt = createdAt
+        self.attachments = attachments
+        self.externalSender = externalSender
+        self.translation = translation
+    }
+
+    public init(from decoder: Decoder) throws {
+        let c = try decoder.container(keyedBy: CodingKeys.self)
+        turnId = try c.decode(String.self, forKey: .turnId)
+        content = ((try? c.decodeIfPresent(String.self, forKey: .content)) ?? nil) ?? ""
+        createdAt = ((try? c.decodeIfPresent(String.self, forKey: .createdAt)) ?? nil) ?? ""
+        attachments = ((try? c.decodeIfPresent([GuestQueuedTurn.Attachment].self, forKey: .attachments)) ?? nil) ?? []
+        externalSender = ExternalSender.parse((try? c.decodeIfPresent(JSONValue.self, forKey: .externalSender)) ?? nil)
+        translation = (try? c.decodeIfPresent(JSONValue.self, forKey: .translation)) ?? nil
+    }
+
+    private enum CodingKeys: String, CodingKey { case turnId, content, createdAt, attachments, externalSender, translation }
 }
 
 /// An older page of the guest's transcript (`events?before=`).

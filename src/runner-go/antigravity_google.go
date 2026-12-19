@@ -10,6 +10,7 @@ import (
 	"os/exec"
 	"path/filepath"
 	"runtime"
+	"strconv"
 	"strings"
 	"time"
 )
@@ -169,20 +170,79 @@ func probeAntigravityGoogle(ctx context.Context, binPath string, env []string) a
 	// agy treats /dev/null stdin as an interactive OAuth wait. A real pipe (including EOF)
 	// selects the recorded headless authentication-required path instead.
 	cmd.Stdin = strings.NewReader("")
+	tried := time.Now()
 	_ = cmd.Run()
 	if ctx.Err() != nil {
-		return antigravityGoogleProbe{auth: authUnknown}
+		problem := "agy did not answer /usage in time"
+		return antigravityGoogleProbe{auth: authUnknown, problem: problem, usage: antigravityUsageReadError(problem, true, tried)}
 	}
 	exitCode := -1
 	if cmd.ProcessState != nil {
 		exitCode = cmd.ProcessState.ExitCode()
 	}
 	probe := parseAntigravityGoogleProbe(stdout.Bytes(), stderr.String(), exitCode)
-	if probe.auth == authNo && classifyAgyAuthEnd(exitCode, false, stderr.String(),
-		readAgyLog(filepath.Join(filepath.Dir(cmd.Dir), "probe.log"))) == agyAuthEndNetwork {
-		return antigravityGoogleProbe{auth: authUnknown}
+	unanswered := probe.auth != authYes && agySignInCheckUnanswered(readAgyLog(filepath.Join(filepath.Dir(cmd.Dir), "probe.log")))
+	if probe.auth == authNo && unanswered {
+		probe = antigravityGoogleProbe{auth: authUnknown, problem: probe.problem}
+	}
+	if probe.auth == authUnknown {
+		problem := probe.problem
+		if problem == "" {
+			problem = "agy ended /usage without an answer (exit " + strconv.Itoa(exitCode) + ")"
+		}
+		probe.usage = antigravityUsageReadError(problem, unanswered || agyProblemLooksNetwork(problem), tried)
 	}
 	return probe
+}
+
+// planUsageReadErrorMax is how much of agy's error a report carries: its first line is one sentence and
+// a URL, well under this; anything longer is cut rather than sent whole.
+const planUsageReadErrorMax = 300
+
+// antigravityUsageReadError is the quota report of a /usage read that ended without an answer: no
+// buckets — a failed read is not a plan, nor a quota — and why, so the owner sees agy's own words
+// instead of "No quota reported".
+func antigravityUsageReadError(problem string, network bool, tried time.Time) *PlanUsage {
+	problem = firstLine(strings.TrimSpace(problem))
+	if len(problem) > planUsageReadErrorMax {
+		problem = strings.ToValidUTF8(problem[:planUsageReadErrorMax], "") + "…"
+	}
+	return &PlanUsage{Provider: providerAntigravity, ReadError: &PlanUsageReadError{
+		Message: problem, Network: network, At: tried.UTC().Format(time.RFC3339),
+	}}
+}
+
+// agyProblemLooksNetwork is whether agy's error reads as the machine not reaching Google — a connection
+// cut (EOF), refused or reset, a name that did not resolve, a timeout, a proxy or TLS failure — rather
+// than Google answering no. Measured 2026-12-16 on a MacBook that could not reach Google: "Eligibility
+// check failed: Post \"https://daily-cloudcode-pa.googleapis.com/v1internal:loadCodeAssist\": EOF".
+func agyProblemLooksNetwork(problem string) bool {
+	lower := strings.ToLower(problem)
+	if strings.HasSuffix(lower, ": eof") || strings.HasSuffix(lower, " eof") {
+		return true
+	}
+	for _, marker := range []string{"connection refused", "connection reset", "no such host", "i/o timeout",
+		"timed out", "deadline exceeded", "network is unreachable", "tls handshake", "proxyconnect", "dial tcp"} {
+		if strings.Contains(lower, marker) {
+			return true
+		}
+	}
+	return false
+}
+
+// agySignInCheckUnanswered is whether agy's log shows its sign-in check ending without an answer from
+// Google. "due to network error" alone does not say it (agy 1.5.31, google-probe-check-ends.json): agy
+// calls the saved token invalid instead when a proxy answers with an HTTP error, or when the error's
+// text merely contains 407, a refused proxy's port number included; and it names neither when it gives
+// up on its own 15 s limit. A refresh that never got through is logged as the failed request
+// (`Post "https://…": …`); one Google refused as Google's answer (`oauth2: "invalid_grant" …`).
+func agySignInCheckUnanswered(agyLog []byte) bool {
+	for _, line := range []string{"due to network error", "token refresh failed: Post ", "keyringAuth: timed out after"} {
+		if bytes.Contains(agyLog, []byte(line)) {
+			return true
+		}
+	}
+	return false
 }
 
 // parseAntigravityGoogleProbe only retains the usage command's four public bucket fields.
@@ -256,6 +316,29 @@ type antigravityGoogleUsageCommand struct {
 			} `json:"buckets"`
 		} `json:"groups"`
 	} `json:"data"`
+}
+
+// antigravityStoredAuth is probeAntigravityAuth's answer from what is stored alone, without asking agy: a saved
+// Google sign-in reads signed in until agy's /usage says otherwise, as a Claude login with a refresh token does
+// (claudeStoredSignedIn). An empty token file is not a sign-in to vouch for, nor one that cannot be read: unknown.
+// The engine probe's first answer, which must not wait the 4–6 s a signed-in agy takes to answer /usage; the full
+// answer follows it.
+func antigravityStoredAuth(env []string) (authState, string) {
+	if info, err := os.Stat(antigravityTokenFile(antigravityGoogleDirIn(env))); err == nil && !info.IsDir() {
+		if info.Size() == 0 {
+			return authUnknown, "google"
+		}
+		return authYes, "google"
+	} else if err != nil && !errors.Is(err, os.ErrNotExist) {
+		return authUnknown, "google"
+	}
+	if env == nil {
+		env = os.Environ()
+	}
+	if strings.TrimSpace(envValue(env, "GEMINI_API_KEY")) != "" {
+		return authYes, "env_key"
+	}
+	return authNo, ""
 }
 
 func probeAntigravityAuth(ctx context.Context, binPath string, env []string) (authState, string, *PlanUsage) {

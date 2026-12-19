@@ -862,7 +862,7 @@ export class RunnerSubagentsController {
       if (!dto.readonly && dto.permissionMode
         && isWiderThanParent({ mode: parentMode, engine: parentEngine }, dto.permissionMode, childEngine)) {
         throw widerModeRefusal(parentMode, dto.permissionMode, childEngine,
-          "Remove permissionMode from the SubAgent's definition to run it in this session's mode.");
+          "Remove permissionMode from the SubAgent's definition to run it in this session's mode.", 'subagent');
       }
       const { note: _note, level: _level, ...target } = chosen;
       const row = await tx.subagentRun.create({
@@ -1372,6 +1372,7 @@ export class RunnerSubagentsController {
         provider,
         `Remove permissionMode from the SubAgent's definition to run it in this session's mode, or name one it may ` +
           `run in (${modesASubagentMayRunIn({ mode: parentMode, engine: provider }, provider).join(', ')}).`,
+        'subagent',
       );
     }
     // The parent's mode on every engine, read-only or not: the runner keeps a read-only child read-only and answers

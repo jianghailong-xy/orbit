@@ -49,7 +49,7 @@ internal class WikiReviewActions(
     val retire: (WikiLogic.ReviewCard, String) -> Unit = { _, _ -> },
 )
 
-/** Review: every space's proposals waiting for the owner, one card at a time (iOS `WikiReviewView`). */
+/** Review: the current space's proposals waiting for the owner, one card at a time (iOS `WikiReviewView`). */
 @OptIn(ExperimentalMaterial3Api::class)
 @Composable
 internal fun WikiReviewScreen(store: WikiStore, route: OrbitRoute, data: DirectoryData, nav: WikiNav) {
@@ -61,7 +61,7 @@ internal fun WikiReviewScreen(store: WikiStore, route: OrbitRoute, data: Directo
     var amending by rememberSaveable { mutableStateOf<String?>(null) }
     var notice by rememberSaveable { mutableStateOf<String?>(null) }
     var refreshing by remember { mutableStateOf(false) }
-    LaunchedEffect(store) { store.loadReview() }
+    LaunchedEffect(store, state.currentSpace?.id) { store.loadReview() }
     // The entries the waiting ops name — an amend's "before", a retire's title — read as the queue changes.
     val queue = state.review.map { it.id }
     LaunchedEffect(queue) { store.loadEntriesNamed(store.state.value.reviewCards) }
@@ -297,6 +297,12 @@ internal fun WikiReviewCard(card: WikiLogic.ReviewCard, entry: WikiEntry?, now: 
         .padding(14.dp).testTag("wiki-review-card:${op.id}"), verticalArrangement = Arrangement.spacedBy(12.dp)) {
         CardHead(card, entry, now, actions)
         if (isChallenge) ChallengeLine(op, entry)
+        // A spot check: already applied, and what each answer does to it.
+        if (op.spotCheck == true) Text(buildAnnotatedString {
+            withStyle(SpanStyle(fontWeight = FontWeight.Bold)) { append(WikiCopy.spotCheckLabel) }
+            append(" · " + WikiCopy.spotCheckNote(op.op))
+        }, Modifier.fillMaxWidth().background(MaterialTheme.colorScheme.primary.copy(alpha = 0.10f), RoundedCornerShape(10.dp))
+            .padding(10.dp).testTag("wiki-review-spot-check"), style = WikiType.label)
         if (tainted) Text(buildAnnotatedString {
             withStyle(SpanStyle(fontWeight = FontWeight.Bold)) { append(WikiCopy.webDerived) }
             append(" · " + WikiCopy.webDerivedWarning)

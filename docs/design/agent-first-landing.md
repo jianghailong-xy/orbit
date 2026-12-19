@@ -249,7 +249,7 @@ interface ShellInspectionStep {
   command: string;           // Executed via ProjectIntegrationJob on candidateCommitSha
   cwd?: string;              // Relative to repo root
   expectedExitCode?: number; // Default 0
-  sandbox?: { image?: string; cpu?: number }; // §6.4.1; omitted: the runner host
+  sandbox?: { image?: string; cpu?: number; tree?: 'copy' | 'mount' }; // §6.4.1; omitted: the runner host
   why: string;
   fromHardGuardrail?: boolean;
 }
@@ -261,15 +261,16 @@ interface ShellInspectionStep {
 
 `sandbox` runs the same deterministic command in a Linux Orbit Sandbox instead of on the runner host: for a check the host cannot run (a toolchain, a service or root it lacks). It keeps everything a `SHELL` step is — exit code, live log, idle kill and wall-clock ceiling, `CHECK_MUTATED_TREE`, no extra LLM turn. `ANDROID` emulators stay with `AGENT_CHECK (SANDBOX_SMOKE)`.
 
-- **Plan (Turn 1).** `{}` is the default image and size; `image` must parse as a reference and `cpu` is 0.5–4 in steps of 0.5; nothing else is accepted. A plan with a sandboxed step is refused `SHELL_STEP_SANDBOX_UNAVAILABLE` when the account cannot have a sandbox now (server without sandboxes, not eligible for managed compute, or the owner's Settings switch off). The planning prompt says which in a short `Where SHELL Steps Run` section.
-- **Trust.** A custom `image` adds a `requiresOwnerNote` (the diff is untrusted text the planner reads). A hard guardrail is satisfied only by a host step. A `REUSED` receipt stands only for a step that ran in the same place (host, or a sandbox of the same image and size), Smart Catch-Up included.
-- **Dispatch.** A sandboxed step is claimed only by a runner that declared `landing-step-sandbox/v1`: an older runner would run the command on its host.
+- **Plan (Turn 1).** `{}` is the default image and size; `image` must parse as a reference, `cpu` is 0.5–4 in steps of 0.5, and `tree` is `copy` (the default, not stored) or `mount`; nothing else is accepted. The Policy Agent chooses `tree` per step from the prompt's account of both (below). A plan with a sandboxed step is refused `SHELL_STEP_SANDBOX_UNAVAILABLE` when the account cannot have a sandbox now (server without sandboxes, not eligible for managed compute, or the owner's Settings switch off). The planning prompt says which in a short `Where SHELL Steps Run` section.
+- **Trust.** A custom `image` adds a `requiresOwnerNote` (the diff is untrusted text the planner reads). A hard guardrail is satisfied only by a host step. A `REUSED` receipt stands only for a step that ran in the same place (host, or a sandbox of the same image, size and `tree`), Smart Catch-Up included.
+- **Dispatch.** A sandboxed step is claimed only by a runner that declared `landing-step-sandbox/v1`: an older runner would run the command on its host. A `tree: "mount"` step also needs `landing-step-sandbox-mount/v1`: a runner without it would copy the tree in.
 - **Provision, per claim.** The runner asks `POST /runner/integration-jobs/:jobId/sandbox`, fenced on (leaseOwner, claimGeneration) like a progress report; the server reads image and size from the step row and creates a sandbox made by no session and running for none, tagged `[landingStep:<id>]` and with the claim generation in its purpose, TTL 210 min. Its first call deletes any earlier claim's sandbox (takeover, re-hand-out, drain release), so an attempt never meets a dirty `/work` or a still-running command. Not created in the stage launch transaction (lock order with the account's sandbox lock). The runner waits up to 25 min for `RUNNING`; a sandbox that `FAILED` to start gets one `fresh` retry.
-- **Bare tree.** The seed is `git archive <candidateCommitSha>` copied into `/work` (tar-in), then committed there. No host overlay, no installed dependencies, no caches: the command installs what it needs. `export-ignore` paths and submodule contents are not in an archive. The image needs `git` and `sh`; the command runs under `bash -lc` (or `sh -c` without bash) in `/work[/cwd]`.
+- **Tree, `copy` (default).** The seed is `git archive <candidateCommitSha>` copied into `/work` (tar-in), then committed there. No host overlay, no installed dependencies, no caches: the command installs what it needs. `export-ignore` paths and submodule contents are not in an archive. The image needs `git` and `sh`; the command runs under `bash -lc` (or `sh -c` without bash) in `/work[/cwd]`. The copy is capped at 4 GiB (`SANDBOX_COPY_MAX_BYTES`; 2 GiB until 2026-12-13).
+- **Tree, `mount`.** Nothing is copied. The runner checks `candidateCommitSha` out in the job's scratch worktree and serves it read-write at `/mnt/worktree` over the sandbox's worktree mount (mountfs, the relay's `op=mount` with the runner's credential and no session, allowed only on a landing step's sandbox; never the direct path, whose claim needs a session). The command runs in `/mnt/worktree[/cwd]`. For: a tree over the copy cap, or a check that reads little of a large tree. Against: first reads wait on the link, and gVisor refuses mmap on FUSE files, so binaries, caches and build outputs belong off the mount. `.git` is the mount's read-only view.
 - **Limits.** The same 30 min idle kill and 3 h ceiling; every early end kills the command in the sandbox by its id.
-- **`CHECK_MUTATED_TREE`.** After the command, `/work`'s HEAD must still be the seed commit and `git status --porcelain --untracked-files=no` empty.
+- **`CHECK_MUTATED_TREE`.** After the command, `/work`'s HEAD must still be the seed commit and `git status --porcelain --untracked-files=no` empty. With `mount`, the runner first drains every change the command made back to its checkout (a drain that cannot finish is `SANDBOX_SEED_FAILED`), then reads the same with its own git there.
 - **Teardown.** The sandbox is **deleted** (not stopped, so it never counts toward the account's kept limit) when the step's result is written, and on candidate cancel/supersede.
-- **Failure routing.** `SANDBOX_PROVISION_FAILED` / `SANDBOX_SEED_FAILED` mean the command never ran: the candidate fails `STEP_SANDBOX_FAILED` with an `INTEGRATION_ERROR` item for the Coordinator, never routed to a task author.
+- **Failure routing.** `SANDBOX_PROVISION_FAILED` / `SANDBOX_SEED_FAILED` mean the command never ran (or, for a mount, that its changes could not be brought back to be checked): the candidate fails `STEP_SANDBOX_FAILED` with an `INTEGRATION_ERROR` item for the Coordinator, never routed to a task author. The step's summary is the runner's `errorDetail.detail`, which says why.
 - **Reach.** A session (any `X-Orbit-Session-Id`) is refused `SANDBOX_LANDING_STEP_LOCKED` on exec, stop, wake, extend and delete of a step's sandbox; the claim's runner and the owner reach it without a session. The sandbox's network is open, as on the host: it is not an isolation boundary.
 
 #### 2. `AGENT_CHECK` — Runtime Agentic Verification
@@ -339,6 +340,7 @@ Layer 3 reuses `ProjectIntegrationJob` + `ProjectIntegrationJobLog` for all git 
   VERIFYING ──(any step FAILED)────────► FAILED     ──► [route to author / coordinator]
       │     ──(step INCONCLUSIVE ×2)───► JUDGING (for NEEDS_OWNER / FAIL call)
       │     ──(idle-output kill 30m)───► FAILED (STEP_OUTPUT_STALLED)
+      │     ──(wall-clock ceiling)─────► FAILED (STEP_WALL_TIMEOUT)
       ▼ (all planned steps finished)
   JUDGING   ──(Policy Agent turn 2 — ALWAYS runs, D2)
       │     ──(GateVerdict = FAIL)─────► FAILED     ──► [route to author / coordinator]
@@ -366,7 +368,7 @@ Layer 3 reuses `ProjectIntegrationJob` + `ProjectIntegrationJobLog` for all git 
 
 To eliminate manual `5400s` timeouts **without** violating Contract G3 (no timer-woken triage agents):
 - **Read-derived `QUIET` signal:** While a `SHELL` step runs, the runner streams 30s `outputMovedAt` heartbeats. If output is silent for >15 minutes, the UI renders a read-only `QUIET` badge (*"No output for 15m"*) — zero DB state transitions, zero LLM wakes.
-- **Deterministic runner ceilings:** If a `SHELL` step produces zero stdout/stderr bytes for **30 minutes** (configurable only as a server/runner operational constant, never a project form field), the runner kills the process group and reports `FAILED (STEP_OUTPUT_STALLED)` with the tail log. A 3-hour absolute wall-clock ceiling acts as the outer leak stop.
+- **Deterministic runner ceilings:** If a `SHELL` step produces zero stdout/stderr bytes for **30 minutes** (configurable only as a server/runner operational constant, never a project form field), the runner kills the process group and reports `FAILED (STEP_OUTPUT_STALLED)` with the tail log. A 3-hour absolute wall-clock ceiling acts as the outer leak stop. A hard guardrail or a planned `SHELL` step may declare its own, shorter wall-clock ceiling as `timeoutSeconds` (1-10800); the plan step's `spec` carries it, the relay hands it to the runner as `shellStep.timeoutSeconds`, and the runner stops the step there (a step satisfying a guardrail must carry the guardrail's value verbatim). A step stopped at its ceiling reports `STEP_WALL_TIMEOUT`, which, like `STEP_OUTPUT_STALLED`, fails the candidate on the infrastructure with an `INTEGRATION_ERROR` item for the Coordinator naming the step, the ceiling and how long it ran, never a gate `VERDICT_FAIL`. A timeout flag inside the command (`go test -timeout 30m`) is only a non-zero exit, indistinguishable from a failing check, so a long check declares its limit here instead.
 
 ### 7.4 Smart Catch-Up When `main` Advances (D3 — Child Candidate + Transitive Delta)
 

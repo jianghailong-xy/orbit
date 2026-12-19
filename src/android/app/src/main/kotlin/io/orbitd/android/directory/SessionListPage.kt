@@ -18,20 +18,27 @@ import androidx.compose.foundation.clickable
 import androidx.compose.foundation.combinedClickable
 import androidx.compose.foundation.layout.*
 import androidx.compose.foundation.lazy.LazyListState
+import androidx.compose.foundation.border
 import androidx.compose.foundation.shape.CircleShape
+import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.foundation.text.BasicTextField
 import androidx.compose.material3.*
 import androidx.compose.runtime.*
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.draw.drawWithContent
 import androidx.compose.ui.draw.rotate
+import androidx.compose.ui.graphics.BlendMode
 import androidx.compose.ui.graphics.Brush
 import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.graphics.CompositingStrategy
 import androidx.compose.ui.graphics.SolidColor
+import androidx.compose.ui.graphics.graphicsLayer
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.platform.testTag
 import androidx.compose.ui.res.painterResource
 import androidx.compose.ui.semantics.*
+import androidx.compose.ui.text.font.FontStyle
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.DpOffset
@@ -40,6 +47,8 @@ import androidx.core.content.edit
 import io.orbitd.android.OrbitApplication
 import io.orbitd.android.composer.CloneHeard
 import io.orbitd.android.composer.CloneState
+import io.orbitd.android.composer.SessionDraftIndex
+import io.orbitd.android.composer.SessionDraftPreview
 import io.orbitd.android.composer.WorkspaceClone
 import io.orbitd.android.core.realtime.OpenListFreshness
 import kotlinx.coroutines.flow.MutableStateFlow
@@ -106,6 +115,8 @@ internal object SessionListCopy {
     fun startSessionIn(folder: String) = "Start a new session in $folder"
     fun noSessions(view: SessionView) = "No ${view.label.lowercase()} sessions"
     fun folderSessions(count: Int) = "$count sessions"
+    /** The folder clock's words for sessions a full runner holds (OrbitKit `QueuedCapacity.waitingMarkHint`, no machine named). */
+    fun heldByFullRunner(count: Int) = "$count ${if (count == 1) "session" else "sessions"} waiting for a free slot"
     /** A folder page's ≡ (iOS `SessionFolderPage.folderMenu`). */
     fun folderMenu(view: SessionView) = "Folder view, filters and actions, ${view.label}"
     /** What an empty folder page says: the folder, and the view or tag that emptied it (iOS `SessionFolderPage.emptyTitle`). */
@@ -148,19 +159,24 @@ internal object SessionListTime {
 @OptIn(ExperimentalFoundationApi::class)
 @Composable
 internal fun SessionRow(session: DirectorySession, machine: String?, onOpen: () -> Unit,
-    deleted: Boolean = false, watching: WatchSessionSummary? = null, mark: SessionProjectMark? = null, onOptions: () -> Unit) {
+    deleted: Boolean = false, watching: WatchSessionSummary? = null, mark: SessionProjectMark? = null,
+    draft: SessionDraftPreview? = null, onOptions: () -> Unit) {
     val muted = MaterialTheme.colorScheme.onSurfaceVariant
     val recaps = LocalSessionRecaps.current
+    val app = LocalContext.current.applicationContext as? OrbitApplication
     // A session held by its clone says git's percentage once the stream has relayed one.
-    val clones = (LocalContext.current.applicationContext as? OrbitApplication)?.clones
+    val clones = app?.clones
     val heard by (clones?.all ?: remember { MutableStateFlow(emptyMap<String, CloneHeard>()) }).collectAsState()
+    val allDrafts by (app?.sessionDrafts?.all ?: remember { MutableStateFlow(emptyMap<String, SessionDraftPreview>()) }).collectAsState()
+    val draftPreview = if (deleted) null else draft ?: allDrafts[SessionDraftIndex.keyOf(session.id)]
     val cloneProgress = session.takeIf { QueuedClone.isCloning(it.queuedGate) }?.workspace?.let { heard[WorkspaceClone.keyOf(it)] }
         ?.takeIf { it.state == CloneState.CLONING }?.progress
     val line = remember(session, deleted, watching, recaps, machine, cloneProgress) {
         SessionLine.make(session, live = !deleted, watching = watching, recaps = recaps, machine = machine, cloneProgress = cloneProgress)
     }
     // With the session facts, the row's value is the state and its marks ("Idle, Needs you"); from an older server, today's word.
-    val word = remember(session, watching) { SessionDisplay.text(session.displayFacts, ", ") ?: SessionHeader.statusWord(session, watching) }
+    val baseWord = remember(session, watching) { SessionDisplay.text(session.displayFacts, ", ") ?: SessionHeader.statusWord(session, watching) }
+    val word = if (draftPreview != null) "$baseWord, ${draftPreview.hint}" else baseWord
     // The chips after the line: Needs you alone, the rest being title-line icons.
     val marks = remember(session) { SessionDisplay.rowMarks(session.displayFacts) }
     val rowIcons = remember(session) { SessionDisplay.rowIcons(session.displayFacts) }
@@ -185,11 +201,44 @@ internal fun SessionRow(session: DirectorySession, machine: String?, onOpen: () 
                 Text(tag, Modifier.background(muted.copy(alpha = 0.14f), CircleShape).padding(horizontal = 6.dp, vertical = 1.dp).testTag("session-origin-tag"),
                     style = MaterialTheme.typography.labelSmall, fontWeight = FontWeight.SemiBold, maxLines = 1, softWrap = false)
             }
-            Text(line.text, (if (marks.isNullOrEmpty()) Modifier else Modifier.weight(1f)).testTag("session-state:${session.id}"), maxLines = 1,
-                overflow = TextOverflow.Ellipsis, style = MaterialTheme.typography.bodyMedium, color = lineColor(line.tone))
+            if (draftPreview != null) {
+                SessionDraftPill(session.id)
+                Text(
+                    draftPreview.text,
+                    (if (marks.isNullOrEmpty()) Modifier else Modifier.weight(1f)).testTag("session-draft:${session.id}"),
+                    maxLines = 1,
+                    overflow = TextOverflow.Ellipsis,
+                    style = MaterialTheme.typography.bodyMedium,
+                    fontStyle = if (draftPreview.attachmentOnly) FontStyle.Italic else FontStyle.Normal,
+                    color = if (draftPreview.attachmentOnly) muted else MaterialTheme.colorScheme.onSurface.copy(alpha = 0.88f),
+                )
+            } else {
+                Text(line.text, (if (marks.isNullOrEmpty()) Modifier else Modifier.weight(1f)).testTag("session-state:${session.id}"), maxLines = 1,
+                    overflow = TextOverflow.Ellipsis, style = MaterialTheme.typography.bodyMedium, color = lineColor(line.tone))
+            }
             // The marks at the line's right end, two at most (the board's phone rows).
             SessionMarkChips(marks, max = 2)
         }
+    }
+}
+
+/** Neutral `Draft` pill with pencil icon for a session row whose Composer holds unsent content (Option B + P1). */
+@Composable
+private fun SessionDraftPill(sessionId: String) {
+    val muted = MaterialTheme.colorScheme.onSurfaceVariant
+    val shape = RoundedCornerShape(4.dp)
+    Row(
+        Modifier
+            .background(muted.copy(alpha = 0.10f), shape)
+            .border(0.5.dp, muted.copy(alpha = 0.24f), shape)
+            .padding(horizontal = 5.dp, vertical = 1.dp)
+            .testTag("session-draft-pill:$sessionId")
+            .clearAndSetSemantics {},
+        verticalAlignment = Alignment.CenterVertically,
+        horizontalArrangement = Arrangement.spacedBy(3.dp),
+    ) {
+        Icon(painterResource(R.drawable.ic_edit), null, Modifier.size(11.dp), tint = muted)
+        Text("Draft", style = MaterialTheme.typography.labelSmall, fontWeight = FontWeight.SemiBold, color = muted, maxLines = 1, softWrap = false)
     }
 }
 
@@ -201,8 +250,14 @@ internal fun SessionRow(session: DirectorySession, machine: String?, onOpen: () 
 internal fun SessionLiveMark(session: DirectorySession, watching: WatchSessionSummary?) {
     // With the session facts, the state icon from `phase` alone (the board); the facts are the marks on the line. Idle draws nothing
     // (owner, 2026-11-27, as on iOS): a settled row is said by its line and its TalkBack value, and the circle read as a control.
-    SessionDisplay.state(session.displayFacts)?.let { if (it != SessionDisplayState.IDLE) SessionStateGlyph(it); return }
     val muted = MaterialTheme.colorScheme.onSurfaceVariant
+    SessionDisplay.state(session.displayFacts)?.let { state ->
+        if (state != SessionDisplayState.IDLE) SessionStateGlyph(state)
+        if (state == SessionDisplayState.SANDBOX_QUEUED && watching != null && session.waitingOn != "WAKE") {
+            Icon(painterResource(R.drawable.ic_eye), null, Modifier.size(14.dp).testTag("session-mark-watching"), tint = muted)
+        }
+        return
+    }
     val parked = session.effectiveRunState == RunState.AWAITING_INPUT
     when {
         session.pendingApprovals > 0 -> Box(Modifier.size(7.dp).background(LocalOrbitColors.current.needsYou, CircleShape).testTag("session-mark-needs-you"))
@@ -241,34 +296,49 @@ internal fun FolderRow(folder: Folder, sessions: List<DirectorySession>, count: 
         previewTitle = picked?.name,
         previewTimestamp = if (waiting.isNotEmpty()) null else picked?.let { it.listedAt ?: it.lastTurnAt ?: it.createdAt },
         previewNeedsYou = waiting.isNotEmpty(),
+        heldByFullRunner = if (runnerOffline || running.isNotEmpty()) 0
+            else sessions.count { it.effectiveRunState == RunState.QUEUED && it.queuedReason == "runner_at_capacity" },
+        queued = !runnerOffline && sessions.any { it.isQueuedTurn() },
     ), onOpen, onOptions, isPinned = folder.isPinned)
 }
+
+/** iOS's accent (src/ios AccentColor.colorset) and the grey its `.secondary` clock reads as, in light and dark alike. */
+private val IOS_ACCENT = Color(0xFF2E6BFF)
+private val IOS_SECONDARY = Color(0xFF8E8E93)
 
 @OptIn(ExperimentalFoundationApi::class)
 @Composable
 internal fun FolderRow(id: String, name: String, summary: FolderRowSummary, onOpen: () -> Unit, onOptions: (() -> Unit)? = null, isPinned: Boolean = false) {
     val muted = MaterialTheme.colorScheme.onSurfaceVariant
-    val (count, waiting, running, previewTitle, previewTimestamp, previewNeedsYou) = summary
+    val (count, waiting, running, previewTitle, previewTimestamp, previewNeedsYou, held, queued) = summary
+    // The grey clock in the running dot's corner while nothing runs (iOS `SessionFolderRowView`, board queue-on-folder-and-workspace ③).
+    val clock = !running && (held > 0 || queued)
+    val clockWords = if (!clock) "" else ". " + (if (held > 0) SessionListCopy.heldByFullRunner(held) else SessionLineCopy.queued)
     val statusWords = when {
-        waiting > 0 -> "${DrawerCopy.waitingForYou(waiting)}. ${SessionListCopy.folderSessions(count)}"
+        waiting > 0 -> "${DrawerCopy.waitingForYou(waiting)}. ${SessionListCopy.folderSessions(count)}$clockWords"
         running -> SessionListCopy.FOLDER_RUNNING
-        else -> SessionListCopy.folderSessions(count)
+        else -> SessionListCopy.folderSessions(count) + clockWords
     }
     val words = if (isPinned) "Pinned. $statusWords" else statusWords
     val openFolder = if (onOptions == null) Modifier.clickable(role = Role.Button, onClick = onOpen)
         else Modifier.combinedClickable(role = Role.Button, onLongClickLabel = "Options for $name",
             onLongClick = onOptions, onClick = onOpen)
-    val folderTint = when {
-        waiting > 0 -> SwipePalette.orange()
-        count == 0 -> muted.copy(alpha = 0.7f)
-        else -> MaterialTheme.colorScheme.primary
-    }
+    // iOS's Files-style folder: a top-to-bottom gradient, amber while it waits on you, grey while empty, else blue down to iOS's
+    // accent (AccentColor.colorset, one value in light and dark), which the running dot wears too.
+    val folderFill = Brush.verticalGradient(when {
+        waiting > 0 -> listOf(Color(0xFFFFB340), Color(0xFFF59E0A))
+        count == 0 -> listOf(Color(0xFFADADB3), Color(0xFF8F8F94))
+        else -> listOf(Color(0xFF3DA1FF), IOS_ACCENT)
+    })
     Row(Modifier.fillMaxWidth().heightIn(min = 68.dp)
         .then(openFolder).semantics { stateDescription = words }.testTag("folder-row:$id")
         .padding(horizontal = 16.dp, vertical = 12.dp), verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(13.dp)) {
-        Box(Modifier.size(30.dp), contentAlignment = Alignment.Center) {
+        Box(Modifier.size(30.dp, 26.dp), contentAlignment = Alignment.Center) {
+            // The vector's folder spans 20 × 16.2 of its 24 units: at 36dp it is iOS's 30 × 24.3 glyph, centred in its 30 × 26 frame.
             Icon(painterResource(R.drawable.ic_folder_filled), null,
-                Modifier.size(28.dp), tint = folderTint)
+                Modifier.requiredSize(36.dp).graphicsLayer(compositingStrategy = CompositingStrategy.Offscreen)
+                    .drawWithContent { drawContent(); drawRect(folderFill, blendMode = BlendMode.SrcIn) }
+                    .testTag("folder-icon"))
             if (isPinned) {
                 Box(Modifier.align(Alignment.TopEnd).size(14.dp).background(SwipePalette.indigo(), CircleShape),
                     contentAlignment = Alignment.Center) {
@@ -276,9 +346,15 @@ internal fun FolderRow(id: String, name: String, summary: FolderRowSummary, onOp
                 }
             }
             if (running && waiting == 0) {
-                Box(Modifier.align(Alignment.BottomEnd).size(14.dp).background(MaterialTheme.colorScheme.surface, CircleShape),
+                // iOS offsets the 10pt dot itself 3pt past the frame's corner, its 14pt ring centred on it.
+                Box(Modifier.align(Alignment.BottomEnd).offset(5.dp, 5.dp).size(14.dp).background(MaterialTheme.colorScheme.surface, CircleShape),
                     contentAlignment = Alignment.Center) {
-                    Box(Modifier.size(10.dp).background(MaterialTheme.colorScheme.primary, CircleShape).testTag("folder-running-dot"))
+                    Box(Modifier.size(10.dp).background(IOS_ACCENT, CircleShape).testTag("folder-running-dot"))
+                }
+            } else if (clock) {
+                Box(Modifier.align(Alignment.BottomEnd).offset(2.dp, 2.dp).size(14.dp).background(MaterialTheme.colorScheme.surface, CircleShape),
+                    contentAlignment = Alignment.Center) {
+                    Icon(painterResource(R.drawable.ic_folder_clock), null, Modifier.size(14.dp).testTag("folder-waiting-clock"), tint = IOS_SECONDARY)
                 }
             }
         }

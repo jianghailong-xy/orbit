@@ -89,6 +89,8 @@ export interface Tenant {
   fuseEpisodeId: string;
   handoffId: string;
   promotionId: string;
+  /** A PENDING owner request CHANGE of the account's, for its runner's Max Concurrent: what an Apply names. */
+  changeRequestId: string;
   /** A queued landing of `projectTaskId`. */
   integrationJobId: string;
   criteriaIntentId: string;
@@ -605,6 +607,7 @@ export const TENANT_ISOLATION_CASES: Readonly<Record<string, TenantCase>> = {
   'GET /providers/mine/:id/usage': { request: (of) => ({ params: { id: of.providerId } }) },
   // The account's own key is no Cursor key: it is answered that, which no key of anybody else's is.
   'POST /providers/mine/:id/key-check': { request: (of) => ({ params: { id: of.providerId } }) },
+  'POST /providers/mine/:id/test': { request: (of) => ({ params: { id: of.providerId } }) },
   'PATCH /providers/mine/:id': { request: (of) => ({ params: { id: of.providerId }, body: { label: 'renamed by the census' } }) },
   'PATCH /providers/mine/:id/model-tier': {
     request: (of) => ({ params: { id: of.providerId }, body: { model: 'tiered-by-the-census', tier: 'M' } }),
@@ -666,15 +669,12 @@ export const TENANT_ISOLATION_CASES: Readonly<Record<string, TenantCase>> = {
   'POST /runners/device/:userCode/deny': { request: (of) => ({ params: { userCode: of.deviceUserCode } }) },
   'GET /runners/:id': { request: (of) => ({ params: { id: of.runnerId } }) },
   'PATCH /runners/:id': { request: (of) => ({ params: { id: of.runnerId }, body: { displayName: 'renamed by the census' } }) },
+  // The owner's Apply on a CHANGE card: another account's request is the 404 of one that is not there, and neither the
+  // request nor the runner its change_spec names is written (owner-requests/owner-requests.service.ts#applyChange).
+  'POST /owner-requests/:id/apply': { request: (of) => ({ params: { id: of.changeRequestId }, body: { maxConcurrent: 3 } }) },
   'DELETE /runners/:id': { request: (of) => ({ params: { id: of.spare.runnerId } }) },
   // A machine's CPU, memory and disk: A's runner is not B's to read.
   'GET /runners/:id/resources': { request: (of) => ({ params: { id: of.runnerId } }) },
-  // What a machine's finished sessions left behind holding uncommitted work. A's runner is not
-  // B's to read, and one of A's sessions is not a checkout B may ask the diff of.
-  'GET /runners/:id/abandoned-checkouts': { request: (of) => ({ params: { id: of.runnerId } }) },
-  'GET /runners/:id/abandoned-checkouts/:sessionId': {
-    request: (of) => ({ params: { id: of.runnerId, sessionId: of.sessionId } }),
-  },
   'GET /runners/:id/login': { request: (of) => ({ params: { id: of.runnerId } }) },
   'POST /runners/:id/login': { request: (of) => ({ params: { id: of.runnerId }, body: { engine: 'claude' } }) },
   'POST /runners/:id/login/code': { request: (of) => ({ params: { id: of.runnerId }, body: { code: 'census-code' } }) },
@@ -814,8 +814,6 @@ export const TENANT_ISOLATION_CASES: Readonly<Record<string, TenantCase>> = {
     }),
   },
   'POST /sessions/:id/commit': { request: (of) => ({ params: { id: of.sessionId } }) },
-  // Another account's session is not B's to throw work away from, whatever B knows of it.
-  'POST /sessions/:id/checkout/discard': { request: (of) => ({ params: { id: of.sessionId } }) },
   'POST /sessions/:id/adopt-branch': { request: (of) => ({ params: { id: of.sessionId } }) },
   'POST /sessions/:id/merge-failure/dismiss': { request: (of) => ({ params: { id: of.sessionId } }) },
   'GET /sessions/:id/retry-message': { request: (of) => ({ params: { id: of.sessionId } }) },
@@ -1060,6 +1058,8 @@ export const TENANT_ISOLATION_CASES: Readonly<Record<string, TenantCase>> = {
  */
 export const TENANT_ISOLATION_BY_HAND: Readonly<Record<string, string>> = {
   // ── sandboxes (docs/sandbox-design.md §7.1): the census apiserver runs with the sandbox switch off ──────────────
+  'GET /admin/sandboxes/usage/:userId':
+    "an administrator reading another account is the route's purpose, and only an ADMIN reaches it: SandboxAdminController is behind SandboxesAvailableGuard, JwtAuthGuard and AdminRoleGuard (managed-runners/sandbox-admin.controller.ts:25), so a member is refused 403 before the handler; it only reads that account's usage and writes nothing",
   'POST /sandboxes/:id/wake':
     "read by (id, the caller's account) and nothing else, so another account's id answers 404 'sandbox not found' before anything is written (managed-runners/managed-sandbox-capacity.ts:282 (wakeSandbox)); sandbox-control.pg.spec.ts sends another account's sandbox to every route, at the owner's web login, and reads the rows unchanged",
   'POST /sandboxes/:id/extend':
@@ -1094,8 +1094,9 @@ export const TENANT_ISOLATION_BY_HAND: Readonly<Record<string, string>> = {
     + 'a self-managed one or a guest\'s view is 404 with no row written (managed-runners/browser-state.ts:122); '
     + 'browser-state.pg.spec.ts section 2 sends it as each and checks browser_clear_requested_at stayed NULL',
   'POST /runners/:id/browser/sign-in':
-    "behind the browser switch, which the census server leaves off. The owner's managed runner is read by (runnerId, ownerId) "
-    + 'before its sign-in is read or updated (managed-runners/browser-state.ts:177); login-runner-browser.pg.spec.ts sends it as another account.',
+    "behind the browser switch, which the census server leaves off. The runner is read by (runnerId, ownerId) before its "
+    + "sign-in is read or updated, another account's answering 404 (managed-runners/browser-state.ts:198); "
+    + 'login-runner-browser.pg.spec.ts sends it as another account.',
   // ── The help center's Ask (board 02): the id is an Ask, which the census's fixture account has none of ──
   'GET /help/ask/:id':
     'the Ask is read by (id, the caller) before anything else, so another account\'s Ask answers 404 (help/help-ask.ts:158, :260); help-ask.pg.spec.ts "another account" sends it with the owner\'s Ask',
@@ -1217,8 +1218,6 @@ export const TENANT_ISOLATION_BY_HAND: Readonly<Record<string, string>> = {
     'the grant is read by (id, the caller) only, 404 for another account\'s, and its request is then revoked by (request id, the caller) (owner-requests/owner-secrets.service.ts:828); owner-secrets.pg.spec.ts (k) sends another account\'s',
   'POST /owner-requests/:id/create-wiki':
     'read by (id, the caller) first, 404 for another account\'s id (owner-requests/owner-requests.service.ts:306); the wiki is made under the caller\'s account through wiki.createSpace from that row\'s repository and workspace, never from the body, and the card is settled by a compare-and-set on (id, the caller, PENDING) (owner-requests/owner-requests.service.ts:521)',
-  'POST /owner-requests/:id/apply':
-    'the request is read FOR UPDATE by (id, the caller) and nothing else, 404 for another account\'s id, and its runner is then read FOR UPDATE by (the id its change_spec names, the caller), 404 when that finds nothing, before anything is written; the body carries only the value, never a runner (owner-requests/owner-requests.service.ts:897, owner-requests/owner-requests.service.ts:931); owner-request-change.pg.spec.ts (11) sends another account\'s',
   'POST /owner-requests/:id/apply-settings':
     'read by (id, the caller) first, 404 for another account\'s id (owner-requests/owner-requests.service.ts:509); the preferences read FOR NO KEY UPDATE and written are the caller\'s own user row, never one the body names (owner-requests/settings-apply.ts:21, owner-requests/settings-apply.ts:39), and the card is settled by a compare-and-set on (id, the caller, PENDING) (owner-requests/owner-requests.service.ts:820)',
   'POST /owner-requests/:id/git-identity':
@@ -1233,6 +1232,8 @@ export const TENANT_ISOLATION_BY_HAND: Readonly<Record<string, string>> = {
     'refuses any acting session first, then locks project_landing_candidate strictly by (candidateId, projectId, caller) FOR UPDATE (projects/landing-candidate.service.ts:543); another account\'s project or candidate answers 404 with nothing written; landing-candidate-lifecycle.pg.spec.ts exercises cross-tenant and X-Orbit-Session-Id refusals',
   'POST /projects/:id/landings/:candidateId/decline':
     'refuses any acting session first, then locks project_landing_candidate strictly by (candidateId, projectId, caller) FOR UPDATE (projects/landing-candidate.service.ts:708); another account\'s project or candidate answers 404 with nothing written; landing-candidate-lifecycle.pg.spec.ts exercises cross-tenant and X-Orbit-Session-Id refusals',
+  'POST /projects/:id/landings/:candidateId/clear-injection':
+    'refuses any acting session first, then locks project_landing_candidate strictly by (candidateId, projectId, caller) FOR UPDATE (projects/landing-candidate.service.ts:137); another account\'s project or candidate answers 404 with nothing written; landing-candidate-routing.pg.spec.ts exercises the X-Orbit-Session-Id refusal and the door\'s condition',
   'POST /projects/:id/landings/:candidateId/cancel':
     'refuses any acting session first, then locks project_landing_candidate strictly by (candidateId, projectId, caller) FOR UPDATE (projects/landing-candidate.service.ts:1134); another account\'s project or candidate answers 404 with nothing written; landing-candidate-lifecycle.pg.spec.ts exercises cross-tenant and X-Orbit-Session-Id refusals',
   'POST /owner-requests/:id/decline':
@@ -1617,6 +1618,7 @@ export const TENANT_ISOLATION_FIELD_CASES: Readonly<Record<string, TenantFieldCa
   },
   'GET /sessions/imported query workspaceId': { request: (of) => ({ params: {}, query: { workspaceId: of.workspaceId } }) },
   'GET /sessions/compact query parentSessionId': { request: (of) => ({ params: {}, query: { parentSessionId: of.sessionId } }) },
+  'GET /sessions/compact query folderId': { request: (of) => ({ params: {}, query: { folderId: of.folderId } }) },
   'POST /sessions/remove-imported body workspaceId': { request: (of) => ({ params: {}, body: { workspaceId: of.workspaceId } }) },
   'DELETE /sessions/trash query workspaceId': { request: (of) => ({ params: {}, query: { workspaceId: of.workspaceId } }) },
   'POST /share-links/turn-off body shareLinkIds[]': { request: (of) => ({ params: {}, body: { shareLinkIds: [of.spare.shareLinkId] } }) },
@@ -1820,6 +1822,10 @@ export const TENANT_ISOLATION_FIELD_CASES: Readonly<Record<string, TenantFieldCa
 
 /** Ids a request carries that name nothing of an account's to reach, each with why and where that is so. */
 export const TENANT_ISOLATION_FIELDS_BY_HAND: Readonly<Record<string, string>> = {
+  'POST /wiki/changesets/:id/revert body opId':
+    'looked for only among the ops of the changeset the path names, which is read by id and owner first; any other id is the 404 with nothing written (wiki/wiki.service.ts:2651)',
+  'POST /projects body approvalId':
+    'ignored by ProjectsController.create: both create paths use ProjectsService.create without spin-off provenance or an approval lookup (projects/projects.service.ts:2380)',
   'GET /workspaces/:id/main-checkout query machineId':
     'the active machine is looked up only within the already owner-scoped workspace (workspaces/main-checkout.service.ts:594)',
   'POST /workspaces/:id/main-checkout/actions query machineId':

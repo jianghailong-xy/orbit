@@ -85,6 +85,10 @@ supplied by its own owners does the same with that owner's tooling.
    | PersistentVolumes (cluster) | get |
    | VolumeAttachments (cluster) | list |
 
+   With the pool of blank volumes (the profile's `volumePool`, [its page](managed-runner-volume-pool.md)), also
+   PersistentVolumeClaims `delete` and PersistentVolumes `patch`, each guarded by the second admission configuration
+   (`volume-pool-admission-webhook.template.json`); without it, neither.
+
    Give the manager a JSON kubeconfig with one context, the API server's address and CA, and that ServiceAccount's
    token, mode 0600 on the apiserver host. `kubectl auth can-i --as=system:serviceaccount:NS:NAME …` must answer `no`
    for everything else (in the lab `single-writer.py identity` prints the table: no `update` or `list` of Pods, no
@@ -156,6 +160,36 @@ runner is wanted, starts the next generation on the same volume. In the lab an o
 running runner left the object held by the finalizer, and the next generation started by itself: READY again 14.7 s
 after the delete, a new Pod of the next generation on the same claim. Without the finalizer the kubelet's final delete
 would remove the report within a second, and a routine deletion would end in `FENCING` (T02a saw exactly that).
+
+**A deleted Pod of a runner the manager has stopped driving.** A mapping the manager's pass leaves alone is never
+driven, so it never removed the finalizer: one `FAILED` and not to be retried, or one not wanted running. On 2026-12-14 one
+runner's mapping failed (`KUBERNETES_REJECTED`) while its owner wanted it asleep. Its container then ended at .3's
+reboot on 2026-12-16 (exit 255, reason `Unknown`, phase `Failed`). After a deletion at 00:17Z on 2026-12-17 its Pod stayed
+`Terminating` for about 9 h, counted as a runner that is not Ready, until an operator removed the finalizer by hand. The
+manager now releases such a Pod by itself (`releaseAbandonedStopReports` in `managed-runner-manager.ts`). Once a minute
+it reads the recorded Pod of every mapping it does not drive, by name. It releases a Pod only when all of these hold:
+
+- the Pod has been deleted;
+- the Pod's containers can no longer report (`podCannotReport`): no container is running, and the Pod is `Succeeded` or
+  `Failed`, or one of its containers is `terminated`. A node that rebooted under the Pod reports its containers this
+  way;
+- `MANAGED_STOP_REPORT_RELEASE_GRACE_SECONDS` (300 s) have passed since its `deletionTimestamp`. The kubelet sets that
+  stamp to the delete plus the Pod's 240 s termination grace, so the runner has had its whole grace before the stamp.
+
+A runner that is still running keeps the finalizer until its kubelet reports the stop, however long ago it was
+deleted. So does a Pod that the control plane marked terminal for a node it cannot reach (`DeletionByPodGC`,
+`DeletionByTaintManager`). Before releasing a Pod, the manager records what its kubelet reported. It never makes a
+report up:
+
+- **Every container reported.** The kubelet's report is recorded as the mapping's stop proof (`OBSERVED_STOP`), as the
+  ordinary pass records it, and the runner is marked offline. A later retry or wake starts the next generation on the
+  same volume.
+- **Some containers did not report.** The mapping goes to `FENCING` (`PREDECESSOR_STOP_UNPROVEN`), with
+  `STOP_REPORT_MISSING` in its detail. The next generation waits for a fencing receipt, as for any instance that is
+  gone without a proof.
+
+The Pod is then deleted by UID and its finalizer removed with the same patch as below. A mapping the pass drives is
+left to the pass, which records the stop itself. The backstop only gets Pods, so the manager's Role is unchanged.
 
 **When a Pod stays `Terminating`.** `$K get pod mr-$R` shows `Terminating` for minutes, `metadata.finalizers` lists
 `orbit.dev/managed-runner-stop-report`, and deleting the namespace hangs. Find out why:
@@ -326,7 +360,7 @@ for, and its refusal would have to be read back from somewhere else; the call an
    {"apiVersion": "v1", "kind": "PersistentVolumeClaim",
     "metadata": {"name": "mr-data-$R", "annotations": {"orbit.dev/owner-id": "$OWNER", "orbit.dev/runner-id": "$R"}},
     "spec": {"storageClassName": "runner-data", "accessModes": ["ReadWriteOnce"], "volumeMode": "Filesystem",
-             "resources": {"requests": {"storage": "<the profile's storage.capacity>"}}}}
+             "resources": {"requests": {"storage": "<its storage share, reservation->'storage'->>'durableBytes'>"}}}}
    EOF
    ```
 
@@ -633,8 +667,8 @@ checkouts below its floor as any runner does
 ([the rule](runner-troubleshooting.md#d-the-disk-is-short-or-a-sessions-checkout-has-gone)):
 
 - **The floor** is the owner's **Keep Free** (the runner's page, Capacity) whenever one is set. Otherwise it is a
-  quarter of the claim's size, the size admission reserved for it (the profile's `storage.capacity` when the claim
-  was made): 512 MiB of the lab's 2 GiB. The default is worked out for each heartbeat answer and never stored, so
+  quarter of the claim's size, the size admission reserved for it (its cores × the profile's
+  `storage.diskGiBPerCore`, at least `storage.capacity`, raised when a resize grows it): 512 MiB of the lab's 2 GiB. The default is worked out for each heartbeat answer and never stored, so
   the runner's page shows Keep Free only as its owner set it, and auto-run, which holds ready tasks while a runner's
   disk is under its floor, applies only that. With managed runners switched off, a runner gets no default floor.
 - **No storage budget.** A storage budget is the Docker backend's, where `statfs` cannot see a volume's limit

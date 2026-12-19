@@ -48,6 +48,8 @@ open class OrbitApplication : Application() {
     /** What the realtime stream said about GitHub workspaces' clones (docs/github-workspace-design.md §5.4): git's percentage is
      *  heard here and stored nowhere else. */
     val clones = io.orbitd.android.composer.CloneLedger()
+    /** Account-scoped live + persisted index of unsent Composer drafts for existing sessions. */
+    val sessionDrafts = io.orbitd.android.composer.SessionDraftIndex()
     val push: io.orbitd.android.push.PushController by lazy { createPush() }
     val updates: io.orbitd.android.update.AppUpdater by lazy { createUpdates() }
     private var composerHandle: SessionHandle? = null
@@ -102,12 +104,19 @@ open class OrbitApplication : Application() {
                         }
                     }
                 },
+                onDraftChanged = { sid, text, mimes ->
+                    if ((session.state.value as? AuthState.SignedIn)?.handle === handle &&
+                        sessionDrafts.update(sid, text, mimes)) {
+                        processScope.launch { runCatching { sessionDrafts.save(session, handle) } }
+                    }
+                },
             ) { realtime.refreshSession(); realtime.refreshDirectory() }
         }
     }
     override fun onCreate() {
         super.onCreate()
         p06ProcessStart()
+        startUsageAnalytics()
         realtime // Register lifecycle/network callbacks before the first Activity starts.
         // D09 P03: each window's frames, while `log.tag.OrbitPerf` is D; otherwise one property read per Activity callback.
         registerActivityLifecycleCallbacks(io.orbitd.android.perf.WindowFrames)
@@ -125,7 +134,10 @@ open class OrbitApplication : Application() {
         processScope.launch { session.state.collect { state ->
             // Another account's outcomes never show under this one (A05-4).
             val signedIn = (state as? AuthState.SignedIn)?.handle
-            if (state is AuthState.SignedOut || signedIn != null && signedIn !== toastsFor) { OrbitToasts.clear(); clones.clear(); toastsFor = signedIn }
+            if (state is AuthState.SignedOut || signedIn != null && signedIn !== toastsFor) {
+                OrbitToasts.clear(); clones.clear(); sessionDrafts.clear(); toastsFor = signedIn
+                if (signedIn != null) processScope.launch { runCatching { sessionDrafts.load(session, signedIn) } }
+            }
             if (state is AuthState.SignedOut || composerHandle != null && state is AuthState.SignedIn && state.handle !== composerHandle) {
                 clearAttachmentImports(this@OrbitApplication)
             }
@@ -142,6 +154,17 @@ open class OrbitApplication : Application() {
             }
         } }
     }
+    /** Google Analytics, when the build carries a measurement ID and an API secret; otherwise nothing is sent. */
+    private fun startUsageAnalytics() {
+        if (BuildConfig.GA_MEASUREMENT_ID.isEmpty() || BuildConfig.GA_API_SECRET.isEmpty()) return
+        val prefs = getSharedPreferences("orbit_analytics", MODE_PRIVATE)
+        val clientId = prefs.getString("client_id", null)
+            ?: java.util.UUID.randomUUID().toString().also { prefs.edit().putString("client_id", it).apply() }
+        io.orbitd.android.core.analytics.UsageAnalytics.sink = io.orbitd.android.core.analytics.MeasurementProtocolSender(
+            BuildConfig.GA_MEASUREMENT_ID, BuildConfig.GA_API_SECRET, clientId, "android", BuildConfig.VERSION_NAME,
+        )
+    }
+
     protected open fun createSession() = AuthSession(
         OkHttpTransport(), AndroidCredentialStore(this), AndroidInstanceStore(this),
         AndroidSessionDataStore(this), BuildConfig.VERSION_NAME,

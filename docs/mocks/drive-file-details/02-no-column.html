@@ -1,0 +1,63 @@
+<!doctype html>
+<html lang="en"><head><meta charset="utf-8"><title>Drive · file details without a column</title>
+<style>
+:root{--border:#dee0e3;--sub:#eceef1;--t1:#1f2329;--t2:#646a73;--t3:#8f959e;--brand:#3370ff;--tint:#ebf1ff}
+*{box-sizing:border-box}
+body{margin:0;font-family:-apple-system,BlinkMacSystemFont,Inter,'PingFang SC','Noto Sans SC',sans-serif;color:var(--t1);font-size:14px}
+.board{width:1860px;padding:40px;background:#fff}
+h1{font-size:26px;margin:0 0 6px}.lede{font-size:15px;color:var(--t2);margin:0 0 8px;line-height:1.5;max-width:1400px}
+h2{font-size:17px;margin:34px 0 4px}h2 i{font-style:normal;background:var(--t1);color:#fff;font-size:12px;font-weight:500;border-radius:10px;padding:2px 9px;margin-left:8px;vertical-align:2px}
+.cap{margin:0 0 12px;color:var(--t2);line-height:1.5}
+.frame{display:flex;gap:10px;background:#f0f1f3;padding:10px;border-radius:14px;height:450px;position:relative;overflow:hidden}
+.card{background:#fff;border-radius:10px;position:relative;overflow:hidden}
+.drive{flex:1;min-width:0;padding:22px 24px}.pane{width:336px;padding:20px 16px;border:2px dashed #e8590c}.chat{width:560px}
+.hd{display:flex;align-items:center;gap:8px}.hd b{font-size:20px;white-space:nowrap}.hd b span{color:var(--t3);font-weight:500}.sp{flex:1}
+.btn{height:32px;border:1px solid var(--border);border-radius:7px;padding:0 12px;display:inline-flex;align-items:center;gap:6px;white-space:nowrap;background:#fff}
+.btn.p{background:var(--brand);border-color:var(--brand);color:#fff}.search{width:200px;color:var(--t3)}
+.body{display:flex;margin-top:16px}.tree{width:196px;flex:none;border-right:1px solid var(--sub);padding-right:8px}
+.tree div{height:34px;display:flex;align-items:center;gap:8px;padding-left:24px;border-radius:6px;white-space:nowrap}.tree div:first-child{padding-left:6px}.tree .on{background:var(--tint);color:#245bdb}
+.list{flex:1;margin-left:20px;min-width:0}
+.r{display:grid;align-items:center;height:48px;border-bottom:1px solid var(--sub);padding:0 10px;column-gap:16px;grid-template-columns:minmax(0,1fr) 270px 70px 80px 64px}
+.nw .r{grid-template-columns:minmax(0,1fr) 70px 70px 64px}.nw .w{display:none}
+.r>*{white-space:nowrap;overflow:hidden;text-overflow:ellipsis}.r.h{height:36px;color:var(--t3);font-size:13px}
+.r .n{display:flex;gap:10px;align-items:center}.r .s{text-align:right;color:var(--t3)}.r .w{color:var(--t2)}.r.h .w{color:var(--t3)}.r .a{display:flex;gap:14px;justify-content:flex-end;color:var(--t2)}
+.sel{background:var(--tint)}
+svg{width:16px;height:16px;flex:none;fill:none;stroke:currentColor;stroke-width:1.4}
+.chat .ch{height:48px;border-bottom:1px solid var(--sub);padding:0 16px;display:flex;align-items:center;font-weight:600}
+.bar{height:10px;border-radius:5px;background:#eef0f2;margin:14px 16px}.me{position:absolute;right:16px;top:150px;background:var(--tint);border-radius:10px;padding:10px 14px}
+.comp{position:absolute;left:14px;right:14px;bottom:34px;height:74px;border:1px solid var(--border);border-radius:16px;padding:14px;color:var(--t3)}.chip{position:absolute;left:18px;bottom:10px;font-size:12px;color:var(--t2)}
+.l{color:var(--brand)}.g{color:var(--t3)}
+.facts{display:grid;grid-template-columns:max-content minmax(0,1fr);gap:9px 18px;font-size:13.5px;margin:0}.facts dt{color:var(--t3)}.facts dd{margin:0}
+.pop,.menu{position:absolute;background:#fff;border:1px solid var(--border);border-radius:12px;box-shadow:0 8px 28px rgba(0,0,0,.14);z-index:3}
+.pop{width:380px;padding:16px}.pop h4{margin:0 0 12px;font-size:14px}
+.menu{width:176px;padding:6px}.menu div{height:32px;padding:0 10px;display:flex;align-items:center;border-radius:7px}.menu hr{border:0;border-top:1px solid var(--sub);margin:5px 4px}.menu .on{background:#f0f1f3}.red{color:#d83931}
+.exp{background:#f7f9ff;border-bottom:1px solid var(--sub);padding:14px 16px 14px 36px;display:flex;gap:24px;align-items:center}
+.viewer{position:absolute;inset:0;background:#1c1c1f;color:#fff;display:grid;place-items:center;text-align:center;z-index:4}.viewer svg{width:52px;height:52px;stroke-width:.8}.viewer .btn svg{width:16px;height:16px;stroke-width:1.4}
+.viewer .btn:not(.p){background:transparent;border-color:#68686d;color:#fff}.viewer p{color:#b5b8be;margin:6px 0 18px}
+.cols{display:flex;gap:32px;margin-top:34px}.cols>div{flex:1}.cols h3{font-size:16px;margin:0 0 8px}.cols li{margin-bottom:7px;line-height:1.5}.cols ul{margin:0;padding-left:20px}
+</style></head><body><div class="board" id="b"></div>
+<script>
+const I={f:'<svg viewBox="0 0 16 16"><path d="M1.5 3.5H6L7.5 5h7v8h-13z"/></svg>',z:'<svg viewBox="0 0 16 16"><path d="M3.5 1.5H10L12.5 4v10.5h-9zM10 1.5V4h2.5"/></svg>',d:'<svg viewBox="0 0 16 16"><path d="M8 2v8M4.5 7 8 10.5 11.5 7M3 13.5h10"/></svg>'};
+const W='Agent in 海量Trace问题挖掘方案', act=`<span class="a">${I.d}<b>⋯</b></span>`;
+const row=(n,w,s,t,sel)=>`<div class="r ${sel?'sel':''}"><span class="n">${I.z}${n}</span><span class="w">${w}</span><span class="s">${s}</span><span class="s">${t}</span>${sel?act:'<span></span>'}</div>`;
+const drive=(o={})=>`<div class="card drive"><div class="hd"><b><span>Drive / </span>Trace Issue Mining</b><span class="sp"></span><span class="btn search">Search Drive</span><span class="btn">New folder</span><span class="btn">Upload</span><span class="btn p">Agents</span></div>
+<div class="body"><div class="tree">${['Drive','App Store','Books','Previews','Trace Issue Mining','Video'].map(x=>`<div class="${x[0]=='T'?'on':''}">${I.f}${x}</div>`).join('')}</div>
+<div class="list ${o.nw?'nw':''}"><div class="r h"><span>Name</span><span class="w">Last written by</span><span class="s">Size</span><span class="s">Modified</span><span></span></div>
+${row('trace-issue-mining.zip',W,'240 KB','14:18',1)}${o.exp||''}${row('sample-traces.tar.gz','You','18.4 MB','Dec 12')}${row('embeddings.parquet',W,'6.1 MB','Dec 11')}</div></div>${o.over||''}</div>`;
+const chat=`<div class="card chat"><div class="ch">Drive chat</div><div class="bar" style="width:70%"></div><div class="bar" style="width:52%"></div><div class="me">Put mp4 and mkv into different folders</div><div class="comp">Message</div><div class="chip">In Trace Issue Mining · 1 file selected</div></div>`;
+const frame=x=>`<div class="frame">${x}</div>`;
+const btns=`<span class="btn">${I.d}Download</span><span class="btn p">Share link…</span>`;
+const loc='<span class="l">Drive</span> › <span class="l">Trace Issue Mining</span>';
+const pane=`<div class="card pane"><b style="font-size:16px">trace-issue-mining.zip</b><p class="g" style="margin:3px 0 14px">240 KB</p><dl class="facts"><dt>Last written</dt><dd>14:18</dd><dt>By</dt><dd class="l">${W}</dd><dt>Path</dt><dd>/Drive/Trace Issue Mining/trace-issue-mining.zip</dd><dt>Earlier versions</dt><dd>None</dd></dl><div style="display:flex;gap:8px;margin-top:16px">${btns}</div></div>`;
+const menu=`<div class="menu" style="right:24px;top:158px"><div>Download</div><div>Share link…</div><div class="on">Details</div><hr><div>Rename</div><div>Move to…</div><div>New folder here</div><hr><div class="red">Move to Trash</div></div>`;
+const pop=`<div class="pop" style="right:212px;top:158px"><h4>trace-issue-mining.zip</h4><dl class="facts"><dt>Last written</dt><dd>Today at 14:18<br>by <span class="l">${W}</span></dd><dt>Location</dt><dd>${loc}<br><span class="l">Copy path</span></dd><dt>Earlier versions</dt><dd class="g">None</dd></dl></div>`;
+const exp=`<div class="exp"><dl class="facts"><dt>Last written</dt><dd>Today at 14:18</dd><dt>Earlier versions</dt><dd class="g">None</dd></dl><span class="sp"></span><span class="btn">Copy path</span>${btns}</div>`;
+const view=`<div class="viewer"><div>${I.z}<h3 style="margin:10px 0 0;font-size:18px">trace-issue-mining.zip</h3><p>240 KB · No preview for this kind of file</p><div style="display:flex;gap:8px;justify-content:center">${btns}<span class="btn">Details</span></div></div></div>`;
+b.innerHTML=`<h1>Drive · file details without a column</h1>
+<p class="lede">Name, size, time, Download and ⋯ are already on the selected row. The column repeats them, and it also pushes out the list's "Last written by". Only three things are new in it: the exact time, earlier versions and the path.</p>
+<h2>① Today</h2><p class="cap">Clicking a file that has no preview adds a 336 px column (dashed) between the list and the chat.</p>${frame(drive({nw:1})+pane+chat)}
+<h2>② A · The row is the details; the rest is on demand<i>Recommended</i></h2><p class="cap">A click only selects. The list takes the column's width and keeps "Last written by". ⋯ › Details opens a small popover for the rest; Esc or a click outside closes it. (Menu and popover are drawn together to show the path; the menu closes when the popover opens.)</p>${frame(drive({over:menu+pop})+chat)}
+<h2>③ B · The row expands</h2><p class="cap">A click opens a strip under the row. Everything is one click away, but the rows below jump on every click.</p>${frame(drive({exp})+chat)}
+<h2>④ C · Full window, like files with a preview</h2><p class="cap">One rule for every file: a click opens the viewer. But it covers the list and the chat only to say there is nothing to preview.</p>${frame(drive()+chat+view)}
+<div class="cols"><div><h3>How A behaves</h3><ul><li>Click, ⌘-click and Shift-click select; nothing moves. The chat still says "1 file selected".</li><li>A file linked from the chat is selected in its folder; no panel opens.</li><li>For files with no preview, "Details" replaces "Open" in the ⋯ and right-click menus. Folders keep "Open" and gain "Details".</li></ul></div><div><h3>What else is affected</h3><ul><li>Earlier versions keep their restore and download actions, inside the popover. So does "Share this version" when the link points to an older one.</li><li>The overlay version of the pane, used in narrower windows, goes too.</li><li>Files with a preview still open in the viewer, with its own Details panel.</li></ul></div></div>`;
+</script></body></html>

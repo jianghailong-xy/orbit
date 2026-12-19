@@ -29,6 +29,7 @@ import {
   PROJECT_RULING_LIMITS,
   ProjectStatus,
   type AcceptedGap,
+  type CoordinatorHandoffSuccessor,
   type DeliveryMode,
   type DoneRequestGap,
   type HardGuardrailSpec,
@@ -74,6 +75,7 @@ const PROJECT_STATUSES = Object.values(ProjectStatus);
  * because a goal that needs four thousand characters is not a goal — it is the project.
  */
 export const MAX_PROJECT_INSTRUCTIONS_CHARS = 10_000;
+export const MAX_PROJECT_BRIEF_CHARS = 10_000;
 export const MAX_PROJECT_GOAL_CHARS = 4_000;
 export const MAX_PROJECT_ACCEPTANCE_CRITERIA_CHARS = 4_000;
 export const MAX_PROJECT_ACCEPTANCE_CRITERIA_ITEMS = 100;
@@ -314,6 +316,19 @@ export class CreateProjectDto {
    */
   @IsSent() @IsBoolean() automatic?: boolean;
   @IsOptional() @IsPublicId() coordinatorAgentId?: string | null;
+
+  /**
+   * Spin off a new project with a fresh coordinator session instead of promoting the calling
+   * session (`project_create` new-coordinator mode). Requires a live acting session on the runner
+   * door and a server-verified, human-decided `orbit_project_create` confirmation card (`approvalId`).
+   */
+  @IsOptional() @IsBoolean() newCoordinator?: boolean;
+  /** Optional context handed to the new coordinator's opening prompt (up to 10,000 chars). Not
+   *  stored on the `project` table. */
+  @IsOptional() @IsString() @MaxLength(MAX_PROJECT_BRIEF_CHARS) brief?: string;
+  /** The human-decided `orbit_project_create` approval card authorising a `newCoordinator: true`
+   *  spin-off. Normalized from public base62 or raw UUID. */
+  @IsOptional() @IsPublicId() approvalId?: string;
 }
 
 export class UpdateProjectDto {
@@ -450,6 +465,13 @@ export class ReplaceProjectCoordinatorDto {
   /** Where the replacement opens. Optional: without it, where the last coordinator ran. Naming
    *  another workspace moves the project's coordination there with the new conversation. */
   @IsOptional() @IsPublicId() workspaceId?: string;
+  /** What the replacement runs on: engine, provider and model, as a handoff's successor is named.
+   *  Left out (or null), it starts on what the last coordinator ran on. Checked before the outgoing
+   *  conversation is completed, so a pick that cannot start refuses without ending anything. */
+  @IsOptional() @IsObject() successor?: CoordinatorHandoffSuccessor | null;
+  /** The owner's first instruction, from the New Session page's draft (board coordinator-replace-model ⑦): queued in
+   *  the new coordinator as the owner's own next turn, after the opening. */
+  @IsOptional() @IsString() @MaxLength(100_000) message?: string;
 }
 
 export class RebindProjectCoordinatorDto {

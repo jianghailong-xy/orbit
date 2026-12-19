@@ -708,7 +708,7 @@ func TestCursorRefusedToolCards(t *testing.T) {
 			t.Fatalf("requests answered %q", answers)
 		}
 		want := []cursorSettledCard{
-			{"Bash", map[string]interface{}{"command": "touch dontask-cmd.txt"}, notRun, true},
+			{"Bash", map[string]interface{}{"command": "touch dontask-cmd.txt"}, modeRefusal("Don't Ask", "Bash"), true},
 			{"Write", map[string]interface{}{"file_path": "<RUN>/work/dontask-edit.txt", "content": "edit"}, "", false},
 			{"mcp__orbit__task_get", map[string]interface{}{}, "Done. Cursor CLI does not pass an MCP tool's result on to Orbit.", false},
 		}
@@ -721,8 +721,21 @@ func TestCursorRefusedToolCards(t *testing.T) {
 				notes = append(notes, asString(event.payload["name"])+": "+asString(event.payload["reason"]))
 			}
 		}
-		if !cursorJSONEqual(t, notes, []string{"Bash: Don't Ask refuses without asking"}) {
+		if !cursorJSONEqual(t, notes, []string{"Bash: " + modeRefusal("Don't Ask", "Bash")}) {
 			t.Fatalf("permission notes = %q", notes)
+		}
+		// Cursor CLI tells the agent "User rejected" whoever refused: the prompt says it is the mode's, in words to quote.
+		var prompts []string
+		for _, line := range run.fake.received(t) {
+			if line.Message["method"] == "session/prompt" {
+				for _, block := range mapValue(line.Message["params"])["prompt"].([]interface{}) {
+					prompts = append(prompts, firstString(mapValue(block), "text"))
+				}
+			}
+		}
+		if want := modeRefusalNote("Don't Ask", cursorRefusalWords); len(prompts) == 0 || !strings.HasPrefix(prompts[0], want+"\n\n") ||
+			!strings.Contains(want, "permission mode is Don't Ask") || !strings.Contains(want, "no person refused it") {
+			t.Fatalf("prompt %q, want it led by %q", prompts, want)
 		}
 	})
 	t.Run("mcp-rejected-unchanged", func(t *testing.T) {
@@ -1512,29 +1525,122 @@ func TestCursorPermissionBridge(t *testing.T) {
 		}
 	})
 	t.Run("auto-classifier", func(t *testing.T) {
+		t.Setenv("ORBIT_HOME", "/orbit-runner-home")
 		const work = "/srv/work"
+		const uploads = "/orbit-runner-home/runs/own-session/uploads"
+		const scratch = "/orbit-runner-home/runs/own-session/antigravity/antigravity-cli/brain/conv/scratch"
+		askFor := func(command string) dshPermissionAsk {
+			return dshPermissionAsk{Name: "bash", Input: map[string]interface{}{
+				"command": command, "sandbox_permissions": "danger-full-access", "justification": "probe",
+			}}
+		}
 		for command, routine := range map[string]bool{
-			"touch auto.txt":                    true,
-			"echo shell-ok > probe-shell.txt":   true,
-			"mkdir -p build && go test ./...":   true,
-			"git status --short":                true,
-			"git add -A && git commit -m 'wip'": true,
-			"git push origin main":              false,
-			"curl -X POST https://example.com":  false,
-			"npm install left-pad":              false,
-			"rm -rf build":                      false,
-			"cat /etc/passwd":                   false,
-			"cat ~/.ssh/id_rsa":                 false,
-			"python3 -c 'print(1)'":             false,
-			"docker run --rm alpine true":       false,
-			"sudo true":                         false,
-			"cp out.txt ../elsewhere.txt":       false,
+			"echo ok # '\ncp ./sample /outside-workspace/report.txt # '": false,
+			"echo foo#bar": true,
+			"grep --color 'root' '/outside-workspace/report.txt'":  false,
+			"grep --colour 'root' '/outside-workspace/report.txt'": false,
+			"grep --color 'root' src/main.go":                      true,
+			"rg --color never 'foo' src/":                          true,
+			"cat .$'\\x2e\\x2fsample.txt'":                         false,
+			"cat $'/outside-workspace/report.txt'":                 false,
+			"cat $\"src/main.go\"":                                 false,
+			"echo \"literal $' text\"":                             true,
+
+			"cp {./a,/etc/evil}":            false,
+			"cat {,/etc/passwd}":            false,
+			"cat {../secret,a}":             false,
+			"cat /etc/{passwd,shadow}":      false,
+			"cat a/../../{secret,x}":        false,
+			"cat {.,..}/secret":             false,
+			`git log --format='{"h":"%h"}'`: true,
+			"rg -n 'foo{1,3}'":              true,
+
+			"touch auto.txt":                                                      true,
+			"echo shell-ok > probe-shell.txt":                                     true,
+			"mkdir -p build && go test ./...":                                     true,
+			"git status --short":                                                  true,
+			"git add -A && git commit -m 'wip'":                                   true,
+			"(cd src/web && npx vitest run src/App.test.tsx)":                     true,
+			"(cd src/shared && npm test)":                                         true,
+			"git show origin/main:src/runner-go/dsh_permissions.go":               true,
+			"git log --oneline -n 5":                                              true,
+			"git diff -C":                                                         true,
+			"git rev-parse --git-dir":                                             true,
+			"git add src/a.ts && git commit -m 's' -m 'GET /api/projects/:id'":    true,
+			`git grep -n -C 12 "<LandingLink\|/landings" origin/main -- src/web/`: true,
+			"'/orbit-runner-home/bin/orbit' task list --json":                     true,
+			"git push origin main":                                                false,
+			"curl -X POST https://example.com":                                    false,
+			"npm install left-pad":                                                false,
+			"rm -rf build":                                                        false,
+			"cat /etc/passwd":                                                     false,
+			"cat ~/.ssh/id_rsa":                                                   false,
+			"python3 -c 'print(1)'":                                               false,
+			"node -e 'console.log(1)'":                                            false,
+			"docker run --rm alpine true":                                         false,
+			"sudo true":                                                           false,
+			"ssh host ls":                                                         false,
+			"cp out.txt ../elsewhere.txt":                                         false,
+			"(cd /etc && cat passwd)":                                             false,
+			"(cd ../.. && ls)":                                                    false,
+			"(cd .. && ls)":                                                       false,
+			"(cd src/web && git push)":                                            false,
+			"(cd src/web && git fetch origin)":                                    false,
+			"(cd src/web && git pull)":                                            false,
+			"(cd src/web && git reset --hard HEAD)":                               false,
+			"(cd src/web && git clean -fd)":                                       false,
+			"(cd src/web && git worktree add ../wt)":                              false,
+			"(cd src/web && docker build .)":                                      false,
+			"(cd src/web && podman run alpine true)":                              false,
+			"(cd src/web && curl https://example.com)":                            false,
+			"LD_PRELOAD=./evil.so ls":                                             false,
+			"(cd src/web && LD_PRELOAD=./evil.so npm test)":                       false,
+			"echo x > /etc/motd":                                                  false,
+			"cat ~/.orbit/runs/other-session/bg.token":                            false,
+			"cat /orbit-runner-home/runs/other-session/meta.json":                 false,
 		} {
-			if got := cursorAutoAllows(command, work, false); got != routine {
-				t.Errorf("cursorAutoAllows(%q) = %v, want %v", command, got, routine)
+			if got := autoRoutineCommand(command, work, false); got != routine {
+				t.Errorf("autoRoutineCommand(%q) = %v, want %v", command, got, routine)
+			}
+			if dshGot := dshEscalatedCommandRoutine(askFor(command), work); dshGot != routine {
+				t.Errorf("routine(%q) on a dsh escalation = %v, want %v (parity mismatch)", command, dshGot, routine)
 			}
 		}
-		if cursorAutoAllows("touch x", "relative/work", false) || cursorAutoAllows("   ", work, false) {
+		for _, tc := range []struct {
+			name, command string
+			want          bool
+		}{
+			{
+				name:    "writes to session uploads extraRoot",
+				command: "cp out.txt " + uploads + "/report.txt",
+				want:    true,
+			},
+			{
+				name:    "orbit cli reading scratch extraRoot",
+				command: `'/orbit-runner-home/bin/orbit' task create-batch --tasks "$(cat ` + scratch + `/tasks.json)"`,
+				want:    true,
+			},
+			{
+				name:    "sibling bg.token in own session dir stays carded",
+				command: "cat /orbit-runner-home/runs/own-session/bg.token",
+				want:    false,
+			},
+			{
+				name:    "other session runs path stays carded",
+				command: "cat /orbit-runner-home/runs/other-session/uploads/out.txt",
+				want:    false,
+			},
+		} {
+			got := autoRoutineCommand(tc.command, work, false, uploads, scratch)
+			dshGot := dshEscalatedCommandRoutine(askFor(tc.command), work, uploads, scratch)
+			if got != tc.want || dshGot != tc.want {
+				t.Errorf("%s: autoRoutineCommand=%v, dsh escalation=%v, want %v", tc.name, got, dshGot, tc.want)
+			}
+		}
+		if autoRoutineCommand("cp out.txt "+uploads+"/report.txt", work, false) {
+			t.Error("autoRoutineCommand allowed uploads path without extraRoots")
+		}
+		if autoRoutineCommand("touch x", "relative/work", false) || autoRoutineCommand("   ", work, false) {
 			t.Error("Auto allowed a command it cannot place")
 		}
 	})
@@ -2080,6 +2186,15 @@ func TestCursorAgentInstructions(t *testing.T) {
 	})
 }
 
+func TestCursorWorkspaceConfinement(t *testing.T) {
+	t.Setenv("ORBIT_HOME", "/orbit-runner-home")
+	for command, want := range workspaceConfinementCases {
+		if got := autoRoutineCommand(command, "/srv/work", false); got != want {
+			t.Errorf("autoRoutineCommand(%q) = %v, want %v", command, got, want)
+		}
+	}
+}
+
 // TestCursorAutoSandboxInline covers the sandbox switch independently of host sandbox availability.
 func TestCursorAutoSandboxInline(t *testing.T) {
 	for _, tc := range []struct {
@@ -2124,12 +2239,12 @@ func TestCursorAutoSandboxInline(t *testing.T) {
 		{"unterminated", "python3 - <<'PY'\nprint(1)", false},
 	} {
 		t.Run(tc.name, func(t *testing.T) {
-			if got := cursorAutoAllows(tc.command, "/srv/work", true); got != tc.allowed {
+			if got := autoRoutineCommand(tc.command, "/srv/work", true); got != tc.allowed {
 				t.Fatalf("sandboxed allow = %v, want %v", got, tc.allowed)
 			}
 			if !tc.allowed {
 				body := "python3 - <<'PY'\nimport os\nos.system(" + fmt.Sprintf("%q", tc.command) + ")\nPY"
-				if cursorAutoAllows(body, "/srv/work", true) && tc.name != "unterminated" && tc.name != "outside-shell-path" {
+				if autoRoutineCommand(body, "/srv/work", true) && tc.name != "unterminated" && tc.name != "outside-shell-path" {
 					t.Fatalf("high-impact heredoc body was allowed: %s", body)
 				}
 			}
@@ -2147,15 +2262,15 @@ func TestCursorAutoSandboxInline(t *testing.T) {
 					"status": "pending", "rawInput": call["rawInput"]}})
 				rig.bridge.permission(1, cursorPermissionParams(call))
 				rig.bridge.wait()
-				wantAllowed := sandboxed && tc.allowed || !sandboxed && tc.name == "pip3"
-				if (len(rig.cards) == 0) != wantAllowed {
-					t.Fatalf("sandbox=%v cards=%v, auto allow=%v", sandboxed, rig.cards, wantAllowed)
+				// Auto runs every shell command unasked; the classifier above only decides which ones leave the sandbox.
+				if answers := fmt.Sprint(rig.answers[rpcIDKey(1)]); len(rig.cards) != 0 || !strings.Contains(answers, cursorAllowOnce) {
+					t.Fatalf("sandbox=%v cards=%v answers=%s, want allow-once without a card", sandboxed, rig.cards, answers)
 				}
 			}
 		})
 	}
 	command := "python3 - <<'PY'\nprint(1)\nPY"
-	if cursorAutoAllows(command, "/srv/work", false) {
+	if autoRoutineCommand(command, "/srv/work", false) {
 		t.Fatal("unsandboxed interpreter heredoc was allowed")
 	}
 	if dshCommandStaysInWorkspace(command, "/srv/work", "/srv/work") {
@@ -2180,10 +2295,10 @@ var cursorAutoRecordedReads = []string{
 func TestCursorAutoSandboxReads(t *testing.T) {
 	const workspace = "/Users/long/.orbit/worktrees/8be03e4f-b83c-5fdf-91b7-08ba95568fab"
 	for i, command := range cursorAutoRecordedReads {
-		if !cursorAutoAllows(command, workspace, true) {
+		if !autoRoutineCommand(command, workspace, true) {
 			t.Errorf("recorded read %d asked with the sandbox in force:\n%s", i, command)
 		}
-		if cursorAutoAllows(command, workspace, false) {
+		if autoRoutineCommand(command, workspace, false) {
 			t.Errorf("recorded read %d allowed without the sandbox:\n%s", i, command)
 		}
 	}
@@ -2203,7 +2318,7 @@ func TestCursorAutoSandboxReads(t *testing.T) {
 		"pip3 show requests",
 		"cargo build --release",
 	} {
-		if !cursorAutoAllows(command, workspace, true) {
+		if !autoRoutineCommand(command, workspace, true) {
 			t.Errorf("sandboxed read asked: %s", command)
 		}
 	}
@@ -2270,8 +2385,12 @@ func TestCursorAutoSandboxReads(t *testing.T) {
 		"worktree-remove":     "git worktree list; git worktree remove ../other",
 		"worktree-add":        "git worktree add ../other",
 		"git-reset-hard":      "git reset --hard HEAD~1",
+		"quoted-git-push":     "g''it push origin main",
+		"escaped-git-push":    `git pu\sh origin main`,
+		"escaped-docker":      `d\ocker run --privileged alpine true`,
+		"escaped-npm-install": `npm in\stall left-pad`,
 	} {
-		if cursorAutoAllows(command, workspace, true) {
+		if autoRoutineCommand(command, workspace, true) {
 			t.Errorf("%s allowed with the sandbox in force: %s", name, command)
 		}
 	}
@@ -2313,5 +2432,36 @@ func TestCursorUploadsEditsFollowTheMode(t *testing.T) {
 				t.Fatalf("cards = %v, want unasked = %v", rig.cards, tc.unasked)
 			}
 		})
+	}
+}
+
+// In Auto, Cursor CLI's shell asks are allowed without a card, a push, a container, a remote shell and an HTTP write
+// included, as Claude Code's Auto runs them; Accept Edits still puts each on Orbit's card, and Plan and Don't Ask still
+// refuse each unasked.
+func TestCursorAutoRunsEveryShellCommandUnasked(t *testing.T) {
+	for _, mode := range []string{"auto", "acceptEdits", "plan", "dontAsk"} {
+		for _, command := range autoUnaskedCommands {
+			t.Run(mode+"/"+command, func(t *testing.T) {
+				rig := newCursorBridgeRig(mode, func(context.Context, string, interface{}, string) (*ApprovalDecisionResponse, error) {
+					return &ApprovalDecisionResponse{Status: "DENIED"}, nil
+				})
+				askGateCommand(t, rig, command)
+				answers := fmt.Sprint(rig.answers[rpcIDKey(1)])
+				switch mode {
+				case "auto":
+					if len(rig.cards) != 0 || !strings.Contains(answers, cursorAllowOnce) {
+						t.Fatalf("cards %v, answers %s; want allow-once without a card", rig.cards, answers)
+					}
+				case "acceptEdits":
+					if len(rig.cards) != 1 || !strings.Contains(answers, cursorRejectOnce) {
+						t.Fatalf("cards %v, answers %s; want the card's answer", rig.cards, answers)
+					}
+				default:
+					if len(rig.cards) != 0 || !strings.Contains(answers, cursorRejectOnce) {
+						t.Fatalf("cards %v, answers %s; want reject-once without a card", rig.cards, answers)
+					}
+				}
+			})
+		}
 	}
 }

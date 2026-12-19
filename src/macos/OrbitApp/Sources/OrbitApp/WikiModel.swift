@@ -30,8 +30,10 @@ final class WikiModel {
     /// What Activity draws of the space on screen (design §12.3.2), once all five of its reads are in.
     private(set) var activity: WikiHomeContent?
     private(set) var activityState = ListLoadState()
-    /// Every changeset with an op still waiting, across the spaces — the queue Review pages through.
+    /// Every changeset with an op still waiting in the current space — the queue Review pages through.
     private(set) var review: [WikiChangeset] = []
+    /// The space `review` was read for.
+    @ObservationIgnored private var reviewSpaceID: String?
     private(set) var reviewState = ListLoadState()
     /// Ops answered here whose answer has landed but whose queue has not been read back yet: Review
     /// leaves them out at once, so the pager moves on while the reads that follow a write run.
@@ -421,11 +423,21 @@ final class WikiModel {
         systemModel?.executor?.serverExecutes == true ? systemModel : nil
     }
 
-    /// Every space's queue, which is what the drawer's number and the banner count.
+    /// The current space's queue: each space is reviewed in its own Review (owner, 2026-12-17). Another space's
+    /// queue is not drawn while this one is read, and an answer for a space no longer on screen is dropped.
     func loadReview() async {
+        if currentSpace == nil { await loadSpaces() }
+        let spaceID = currentSpace?.id
+        if reviewSpaceID != spaceID {
+            reviewSpaceID = spaceID
+            assignIfChanged(\.review, [])
+        }
         assignIfChanged(\.reviewState, reviewState.startingRead())
         do {
-            assignIfChanged(\.review, try await api.wikiReview())
+            var rows: [WikiChangeset] = []
+            if let spaceID { rows = try await api.wikiReview(spaceID: spaceID) }
+            guard reviewSpaceID == spaceID else { return }
+            assignIfChanged(\.review, rows)
             assignIfChanged(\.reviewState, reviewState.afterSuccess())
         } catch {
             assignIfChanged(\.reviewState, reviewState.afterFailure())
@@ -546,13 +558,6 @@ final class WikiModel {
         let trimmed = query.trimmingCharacters(in: .whitespacesAndNewlines)
         guard !trimmed.isEmpty else { return [] }
         return (try? await api.wikiSearch(trimmed, spaceID: currentSpace?.id))?.hits ?? []
-    }
-
-    /// The entries a query finds across every space of the account, for the ⌘K search palette.
-    func searchAllSpaces(_ query: String) async -> [WikiGlobalSearchHit] {
-        let trimmed = query.trimmingCharacters(in: .whitespacesAndNewlines)
-        guard !trimmed.isEmpty else { return [] }
-        return (try? await api.wikiGlobalSearch(trimmed))?.hits ?? []
     }
 
     /// Health of the space on screen, for the macOS directory column's Activity alarm dot.

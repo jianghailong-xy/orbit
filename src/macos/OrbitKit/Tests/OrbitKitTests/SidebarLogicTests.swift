@@ -148,7 +148,7 @@ final class SidebarLogicTests: XCTestCase {
         let rail = try String(contentsOf: root.appendingPathComponent("CollapsedSidebarRail.swift"), encoding: .utf8)
 
         XCTAssertTrue(main.contains("let railShown = !sidebarOpen && !inSettings"))
-        XCTAssertTrue(main.contains("let sidebarContainerWidth: CGFloat = sidebarOpen ? macSidebarWidth : railShown ? railWidth : 0"))
+        XCTAssertTrue(main.contains("let sidebarContainerWidth: CGFloat = sidebarOpen ? macSidebarDrawnWidth : railShown ? railWidth : 0"))
         XCTAssertTrue(main.contains("CollapsedSidebarRail(width: railWidth, onToggleSidebar: toggleMacSidebar)"))
         XCTAssertTrue(main.contains("sidebarVisible: sidebarOpen || railShown,"))
         XCTAssertTrue(main.contains(".environment(\\.macSidebarCollapsed, !sidebarOpen && !railShown)"))

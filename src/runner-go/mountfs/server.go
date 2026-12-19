@@ -84,10 +84,13 @@ type Config struct {
 	// Runner holds the bounds every mount of this runner process shares (§4).
 	Runner *RunnerLimits
 	Logf   func(format string, args ...any)
+	// Space reads the size and the free bytes of the worktree's file system for the free-space floor
+	// (§4). nil, which is every production mount, reads the worktree's own file system; tests set it
+	// so a mount does not depend on the free space of the host they run on.
+	Space func() (total, free uint64, err error)
 
 	now   func() time.Time
 	sleep func(ctx context.Context, d time.Duration) error
-	space func() (total, free uint64, err error)
 	tune  tuning
 }
 
@@ -201,6 +204,7 @@ type Server struct {
 	outCond *sync.Cond
 
 	cur       *stream
+	lossWhy   string // why the last stream was lost, for whoever reports a lost mount
 	accepted  uint64 // the last attach epoch accepted
 	badProofs int
 	ended     bool
@@ -306,7 +310,7 @@ func New(cfg Config) (*Server, error) {
 		r.close()
 		return nil, fmt.Errorf("The worktree's watcher could not be started: %v.", err)
 	}
-	space := cfg.space
+	space := cfg.Space
 	if space == nil {
 		space = r.fsSpace
 	}
@@ -855,6 +859,7 @@ func (s *Server) writer(st *stream) {
 func (s *Server) reader(st *stream) {
 	live := time.AfterFunc(s.tune.liveness, func() {
 		s.logf("[mount] %x: nothing from the daemon for %s; the stream is taken as lost", s.cfg.MountID, s.tune.liveness)
+		s.lost(st, fmt.Sprintf("nothing came from the sandbox for %s", s.tune.liveness))
 		s.detach(st)
 	})
 	defer live.Stop()
@@ -883,10 +888,27 @@ func (s *Server) reader(st *stream) {
 				s.protocolError(err) // the reader reads on, so END goes out before the stream is closed
 			}
 		default:
+			s.lost(st, "the link to the sandbox closed ("+err.Error()+")")
 			s.detach(st)
 			return
 		}
 	}
+}
+
+// lost records why the stream st went, unless st was already replaced: a detached stream says nothing more.
+func (s *Server) lost(st *stream, why string) {
+	s.mu.Lock()
+	if s.cur == st {
+		s.lossWhy = why
+	}
+	s.mu.Unlock()
+}
+
+// LossReason says why the mount's last stream was lost, or "" if none was.
+func (s *Server) LossReason() string {
+	s.mu.Lock()
+	defer s.mu.Unlock()
+	return s.lossWhy
 }
 
 func mutating(m *Message) bool {

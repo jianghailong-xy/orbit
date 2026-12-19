@@ -8,7 +8,8 @@ import UniformTypeIdentifiers
 import OrbitKit
 
 // Drive on the Mac (board docs/mocks/drive/03-mac.png; 01-ios.png for what it does not draw): a Finder-like
-// list with an inspector, the Share Link sheet with the secret warning, and the toolbar's uploads ring and popover
+// list whose files open in the full-window viewer (docs/mocks/drive-file-details 02, C), the Share Link sheet with the
+// secret warning, and the toolbar's uploads ring and popover
 // with the agents' directory syncs. Storage and Trash are Settings → Storage's (docs/mocks/drive-mac-android-files-native
 // ③): the web's pill beside the title opens it from 90% full. The words are OrbitKit's `DriveLogic`; the reads and
 // writes are `DriveModel`'s.
@@ -29,19 +30,6 @@ struct DriveContentColumn: View {
     }
 }
 
-/// The right column: the inspector.
-struct DriveDetailColumn: View {
-    @Environment(AppModel.self) private var app
-
-    var body: some View {
-        if let model = app.drive {
-            DriveInspector(model: model)
-        } else {
-            Color.clear
-        }
-    }
-}
-
 // MARK: - the list
 
 private struct DriveListColumn: View {
@@ -49,8 +37,6 @@ private struct DriveListColumn: View {
     @Environment(\.macSidebarCollapsed) private var macSidebarCollapsed
     @Environment(\.macWindowFullScreen) private var macWindowFullScreen
     @Bindable var model: DriveModel
-    /// The details overlaid on the list were closed (✕ or Esc) for this selection; the selection stays.
-    @State private var overlayClosedFor: Set<String>?
     @State private var renaming: String?
     @State private var renameText = ""
     @State private var moving: [String]?
@@ -68,11 +54,15 @@ private struct DriveListColumn: View {
     @State private var listWidth: CGFloat = 0
     /// The whole pane's width (tree and list), for the tree's.
     @State private var paneWidth: CGFloat = 0
+    /// The pane's right edge in the window: the window's width while no chat column stands beside it.
+    @State private var paneMaxX: CGFloat = 0
     /// The row under the pointer: its Download and ⋯ show (board ①②).
     @State private var hoveredRow: String?
     /// The rows whose Download is under way: their button turns to a spinner.
     @State private var downloading: Set<String> = []
     @FocusState private var renameFocused: Bool
+    /// The head's search field: a press anywhere in its box puts the caret in it, as the web's input does.
+    @FocusState private var searchFocused: Bool
     @State private var clickToPlay = DriveClickToPlay()
 
     var body: some View {
@@ -81,12 +71,13 @@ private struct DriveListColumn: View {
             HStack(spacing: 0) {
                 // The tree gives way as the web's does (≤ 1500 narrower, ≤ 960 gone): a narrow pane keeps the list.
                 if treeWidth > 0 {
-                    DriveTreeColumn(model: model, drag: rowDrag)
+                    DriveTreeColumn(model: model, leading: webNarrowTree ? 16 : 24, drag: rowDrag)
                         .frame(width: treeWidth)
                     Rectangle().fill(OrbitTokens.Palette.borderSubtle).frame(width: 1)
                 }
                 VStack(spacing: 0) {
-                    table
+                    // 3 under the head, so the rows land on the web's lines (its column head is taller than the table's).
+                    table.padding(.top, 3)
                     if dropTargeted { dropBand }
                 }
             }
@@ -94,38 +85,19 @@ private struct DriveListColumn: View {
         // The pane's width as offered, not as its content would make it: what the tree's width follows.
         .frame(minWidth: 0, maxWidth: .infinity)
         .onGeometryChange(for: CGFloat.self, of: { $0.size.width }) { paneWidth = $0 }
-        // While the Drive chat holds the third column, a file's details overlay the list's right side (board
-        // drive-chat 02 ③): 280 wide, with a shadow, closed by ✕ or Esc with the selection kept; never for a
-        // multiple selection, and at 1760 or wider they stand beside the chat instead (`DriveChatColumn`).
-        .overlay(alignment: .trailing) {
-            if overlaysDetails {
-                MacRightSidebarOverlay(width: 280, onDismiss: { overlayClosedFor = model.selection }) {
-                    DriveInspector(model: model)
-                        .overlay(alignment: .topTrailing) {
-                            Button { overlayClosedFor = model.selection } label: {
-                                Image(systemName: "xmark").font(.orbitLabel.weight(.semibold)).foregroundStyle(.secondary)
-                                    .frame(width: 22, height: 22)
-                            }
-                            .buttonStyle(.plain)
-                            // Esc closes the video viewer first while it is open over this.
-                            .keyboardShortcut(model.viewing == nil ? .cancelAction : nil)
-                            .help("Close")
-                            .padding(6)
-                        }
-                }
-                .padding(OrbitTokens.Space.panelGap)
-                .transition(.move(edge: .trailing).combined(with: .opacity))
-                .accessibilityIdentifier("drive-details-overlay")
-            }
-        }
+        .onGeometryChange(for: CGFloat.self, of: { $0.frame(in: .global).maxX }) { paneMaxX = $0 }
         .onChange(of: model.selection) { _, selection in
-            if overlayClosedFor != selection { overlayClosedFor = nil }
-            // A plain click on a video plays it, as the web's; a drag, a ⇧ or ⌘ click, or the arrow keys only select.
+            // A plain click opens a folder, or a file in the viewer, as the web's; a drag, a ⇧ or ⌘
+            // click, or the arrow keys only select.
             if selection.count == 1, let id = selection.first,
-               let entry = model.rows.first(where: { $0.id == id }), entry.isFile, DriveLogic.isVideo(entry.name) {
-                clickToPlay.armed { model.view(entry) }
+               let entry = model.rows.first(where: { $0.id == id }) {
+                if entry.isFolder {
+                    clickToPlay.armed { model.open(folder: entry.id) }
+                } else {
+                    clickToPlay.armed { model.view(entry) }
+                }
             }
-            // A row's details open: its mark is seen.
+            // A row picked: its mark is seen.
             if selection.count == 1, let id = selection.first { app.driveChat?.opened(id) }
         }
         .onChange(of: visibleMarkKeys, initial: true) { _, keys in
@@ -158,7 +130,7 @@ private struct DriveListColumn: View {
             DriveMoveSheet(model: model, ids: request.ids)
         }
         .sheet(item: $sharing) { entry in
-            DriveShareSheet(model: model, entry: entry, moveToCurrent: false)
+            DriveShareSheet(model: model, entry: entry)
         }
         .sheet(item: $syncDetails) { sync in DriveSyncDetailsSheet(model: model, sync: sync) }
         .task { await model.loadUsage() }
@@ -183,21 +155,21 @@ private struct DriveListColumn: View {
         app.driveChat?.mark(entry.id) != nil && !model.selection.contains(entry.id)
     }
 
-    /// A file's details are on screen: the inspector column beside the list, or the details beside or over it while the
-    /// chat is open. The list then leaves Last written by to them, as the web's `no-writer`.
-    private var detailsShown: Bool {
-        guard model.inspected != nil else { return false }
-        guard let chat = app.driveChat, chat.presented else { return true }
-        if chat.asSheet { return false }
-        return overlaysDetails || !DriveChatLogic.detailsOverlay(chatOpen: true, windowWidth: Double(chat.windowWidth))
+    private var treeWidth: CGFloat {
+        let width = paneWidth > 0 ? CGFloat(DriveLogic.treeWidth(paneWidth: Double(paneWidth))) : 220
+        return width == 220 && webNarrowTree ? 196 : width
     }
 
-    private var treeWidth: CGFloat {
-        paneWidth > 0 ? CGFloat(DriveLogic.treeWidth(paneWidth: Double(paneWidth))) : 220
+    /// The web's tree in a window up to 1500 wide (DrivePage.css `@media (max-width: 1500px)`): 196 wide with 16 at
+    /// its left, where a wider window's is 220 with 24. The window's width is the Drive chat column's right edge
+    /// (`WikiChatModel.windowWidth`), or this pane's while no such column is laid out.
+    private var webNarrowTree: Bool {
+        let window = max(app.driveChat?.windowWidth ?? 0, paneMaxX)
+        return window > 0 && window <= 1500
     }
 
     private var showsWriter: Bool {
-        DriveLogic.showsWriterColumn(listWidth: Double(listWidth), detailsShown: detailsShown, searching: model.searching)
+        DriveLogic.showsWriterColumn(listWidth: Double(listWidth), searching: model.searching)
     }
 
     /// The pointer's row, kept by every cell of it: a table row has no hover of its own.
@@ -205,12 +177,6 @@ private struct DriveListColumn: View {
         Color.clear.contentShape(Rectangle()).onHover { inside in
             if inside { hoveredRow = entry.id } else if hoveredRow == entry.id { hoveredRow = nil }
         }
-    }
-
-    private var overlaysDetails: Bool {
-        guard let chat = app.driveChat, chat.presented, !chat.asSheet, model.selection.count == 1,
-              overlayClosedFor != model.selection else { return false }
-        return DriveChatLogic.detailsOverlay(chatOpen: true, windowWidth: Double(chat.windowWidth))
     }
 
     /// The web's file row is 48 tall; the table adds its own padding around the cell.
@@ -275,7 +241,7 @@ private struct DriveListColumn: View {
             .customizationID("folder")
             .disabledCustomizationBehavior(.all)
             // Size and Modified keep the web's widths (96, 120) with their values to the right; Name takes the rest. Their
-            // minimums stay low: the table's minimum is the window's, and a narrow pane with details must still fit.
+            // minimums stay low: the table's minimum is the window's, and a narrow pane must still fit.
             TableColumn("Size") { entry in
                 Text(DriveLogic.sizeColumn(entry, folderCount: model.folderCounts[entry.id]))
                     .font(.orbitListTitle)
@@ -335,16 +301,13 @@ private struct DriveListColumn: View {
             app.driveChat?.opened(entry.id)
             if entry.isFolder {
                 model.open(folder: entry.id)
-            } else if DriveLogic.isVideo(entry.name) {
+            } else {
                 model.view(entry)
-            } else if model.searching {
-                model.reveal(entry)
             }
         }
-        // Space plays the selected video, as Quick Look would show it.
+        // Space opens the selected file, as the web's and Quick Look do.
         .onKeyPress(.space) {
-            guard renaming == nil, selectedEntries.count == 1, let entry = selectedEntries.first, entry.isFile,
-                  DriveLogic.isVideo(entry.name) else { return .ignored }
+            guard renaming == nil, selectedEntries.count == 1, let entry = selectedEntries.first, entry.isFile else { return .ignored }
             model.view(entry)
             return .handled
         }
@@ -552,18 +515,13 @@ private struct DriveListColumn: View {
         }
     }
 
-    /// The menu's Open: a folder opens; a video plays in the viewer; another file shows its details (the preview is there), or, from a search, where it lives.
+    /// The menu's Open: a folder opens, a file opens in the viewer.
     private func openFromMenu(_ entry: DriveEntry) {
         app.driveChat?.opened(entry.id)
         if entry.isFolder {
             model.open(folder: entry.id)
-        } else if DriveLogic.isVideo(entry.name) {
-            model.view(entry)
-        } else if model.searching {
-            model.reveal(entry)
         } else {
-            overlayClosedFor = nil
-            model.selection = [entry.id]
+            model.view(entry)
         }
     }
 
@@ -581,10 +539,20 @@ private struct DriveListColumn: View {
                 TextField("Search Drive", text: $model.searchText)
                     .textFieldStyle(.plain)
                     .font(.orbitListTitle)
+                    .focused($searchFocused)
             }
             .padding(.horizontal, 10)
             .frame(minWidth: 120, maxWidth: 280)
             .frame(height: 32)
+            // The text field is one line tall in a 32pt box; a plain button behind it puts the caret in it from the
+            // box's left end (the magnifier) too. Over the field's own width, the box's top and bottom rows (y 38.25 and
+            // 69.5 in the press probe, runs 47229670410 and 47245376517) still take no press: the field's AppKit host
+            // drops it, and buttons in front, SwiftUI or AppKit, did not change that (owner ruling E, 2026-12-03).
+            .background(
+                Button { searchFocused = true } label: { Color.clear.contentShape(Rectangle()) }
+                    .buttonStyle(.plain)
+                    .accessibilityHidden(true)
+            )
             .overlay(RoundedRectangle(cornerRadius: OrbitTokens.Radius.row, style: .continuous)
                 .strokeBorder(OrbitTokens.Palette.border, lineWidth: 1))
             if model.trayShown {
@@ -600,17 +568,24 @@ private struct DriveListColumn: View {
                     DriveUploadsPopover(model: model)
                 }
             }
-            // A narrow column (the chat open) keeps the buttons' glyphs and drops their words.
+            // A narrow column (the chat open) keeps the buttons' glyphs and drops their words. Measured before the
+            // search field, which gives way first, as the web's does: beside the storage pill the words still fit.
             ViewThatFits(in: .horizontal) {
                 headButtons(compact: false)
                 headButtons(compact: true)
             }
+            .layoutPriority(1)
         }
+        // The 44pt band centred on this 32pt head row, which starts 5 under the web's page top
+        // (`MacChromeLayout.webPageTop`): 4 lower than the web's 34pt row, as owner ruling E (2026-12-03) accepted.
+        // The 12 under it keeps the list on the web's line.
         .frame(height: MacChromeLayout.panelHeaderHeight)
+        .padding(.vertical, -MacChromeLayout.bandOverhang(onRow: 32))
         .padding(.leading, MacChromeLayout.headerLeading(collapsed: macSidebarCollapsed,
                                                          fullScreen: macWindowFullScreen))
         .padding(.trailing, OrbitTokens.Space.paneGutter)
-        .padding(.bottom, 8)
+        .padding(.top, MacChromeLayout.webPageTop + 5)
+        .padding(.bottom, 12)
         // The selection's trash shortcut, without a toolbar button to carry it.
         .background {
             Button("") { Task { await model.moveToTrash(Array(model.selection)) } }
@@ -808,12 +783,17 @@ private struct DriveListColumn: View {
 /// changes something.
 private struct DriveTreeColumn: View {
     let model: DriveModel
+    /// `.files-tree`'s left padding: 16 in a window up to 1500 wide, else 24.
+    let leading: CGFloat
     let drag: DriveDragState
 
     var body: some View {
         ScrollView {
+            // Its first row level with the web's (`.files-tree`), right under the head; 6 at its right, as the web's.
             DriveTreeNode(model: model, id: nil, name: DriveLogic.title, depth: 0, startsOpen: true, drag: drag)
-                .padding(8)
+                .padding(.leading, leading)
+                .padding(.trailing, 6)
+                .padding(.bottom, 8)
         }
         .accessibilityIdentifier("drive-tree")
     }
@@ -835,8 +815,10 @@ private struct DriveTreeNode: View {
     private var lit: Bool { model.folderID == id }
 
     var body: some View {
-        VStack(alignment: .leading, spacing: 2) {
-            HStack(spacing: 6) {
+        // The web's 34pt rows, touching: 6 + 14 a level, the chevron's 16 (kept, unseen, on a folder without subfolders,
+        // as the web's `.files-tree-toggle[hidden]` keeps it), 8, the 16 pt icon, 8, the name.
+        VStack(alignment: .leading, spacing: 0) {
+            HStack(spacing: 8) {
                 Button { open = !isOpen } label: {
                     Image(systemName: isOpen ? "chevron.down" : "chevron.right")
                         .font(.orbitChevronFine)
@@ -852,6 +834,7 @@ private struct DriveTreeNode: View {
                         Image(systemName: "folder")
                             .font(.orbitSidebarIcon)
                             .foregroundStyle(lit ? OrbitTokens.Palette.brand : OrbitTokens.Palette.text2)
+                            .frame(width: 16)
                         Text(name)
                             .font(.orbitListTitle)
                             .foregroundStyle(lit ? OrbitTokens.Palette.brand : OrbitTokens.Palette.text1)
@@ -864,7 +847,7 @@ private struct DriveTreeNode: View {
                 }
                 .buttonStyle(.plain)
             }
-            .padding(.leading, CGFloat(depth) * 14 + 2)
+            .padding(.leading, CGFloat(depth) * 14 + 6)
             .background(lit ? OrbitTokens.Palette.brandTint : Color.clear,
                         in: RoundedRectangle(cornerRadius: OrbitTokens.Radius.row, style: .continuous))
             // The root is the drive itself and never moves; every other folder can be dragged onto another.
@@ -1106,24 +1089,6 @@ extension View {
     }
 }
 
-/// "You", "An agent on Orbit Cloud", or "Agent in <session>" as a link to that session (rule 6).
-struct DriveWriterLabel: View {
-    let model: DriveModel
-    let writer: DriveWriter
-
-    var body: some View {
-        let name = model.writerName(writer)
-        if let session = DriveLogic.writerSession(writer) {
-            Button(name) { model.openSession?(session) }
-                .buttonStyle(.link)
-                .lineLimit(1)
-                .help("Open the session")
-        } else {
-            Text(name).foregroundStyle(.secondary).lineLimit(1)
-        }
-    }
-}
-
 /// A pie filled to `fraction`, from twelve o'clock: a folder row's sync or upload (docs/mocks/drive-mac-android-files-native ⑤).
 struct DrivePie: Shape {
     var fraction: Double
@@ -1159,249 +1124,19 @@ struct DriveProgressRing: View {
     }
 }
 
-// MARK: - the inspector
+// MARK: - the viewer
 
-private struct DriveInspector: View {
-    let model: DriveModel
-    /// Off in the video viewer's details, where the video plays beside them.
-    var showsPreview = true
-    @State private var sharing: (entry: DriveEntry, moveToCurrent: Bool)?
-
-    var body: some View {
-        Group {
-            if let entry = model.inspected {
-                ScrollView {
-                    VStack(alignment: .leading, spacing: 12) {
-                        if entry.isFile && showsPreview { DrivePreviewBox(model: model, entry: entry) }
-                        VStack(alignment: .leading, spacing: 2) {
-                            Text(entry.name).font(.headline).textSelection(.enabled)
-                            Text(kindLine(entry)).font(.orbitLabel).foregroundStyle(.secondary)
-                        }
-                        facts(entry)
-                        actions(entry)
-                    }
-                    .padding(16)
-                    .frame(maxWidth: .infinity, alignment: .leading)
-                }
-                .task(id: "\(entry.id):\(entry.currentVersionId ?? ""):\(entry.seq)") { await model.inspect(entry) }
-            } else {
-                ContentUnavailableView(model.selection.count > 1 ? DriveLogic.items(model.selection.count) : "No selection",
-                                       systemImage: "doc.text.magnifyingglass",
-                                       description: Text(model.selection.count > 1 ? "" : "Select a file to see it here."))
-            }
-        }
-        .sheet(item: Binding(get: { sharing.map { ShareRequest(entry: $0.entry, moveToCurrent: $0.moveToCurrent) } },
-                             set: { sharing = $0.map { ($0.entry, $0.moveToCurrent) } })) { request in
-            DriveShareSheet(model: model, entry: request.entry, moveToCurrent: request.moveToCurrent)
-        }
-        .accessibilityIdentifier("drive-inspector")
-    }
-
-    private struct ShareRequest: Identifiable {
-        let entry: DriveEntry
-        let moveToCurrent: Bool
-        var id: String { entry.id }
-    }
-
-    private func kindLine(_ entry: DriveEntry) -> String {
-        var line = DriveLogic.kindLine(entry)
-        if case .data(let data)? = model.preview(for: entry),
-           DriveLogic.preview(name: entry.name, size: entry.sizeBytes) == .picture,
-           let rep = NSBitmapImageRep(data: data) {
-            line += " · \(rep.pixelsWide) × \(rep.pixelsHigh)"
-        }
-        return line
-    }
-
-    @ViewBuilder
-    private func facts(_ entry: DriveEntry) -> some View {
-        Grid(alignment: .leadingFirstTextBaseline, horizontalSpacing: 10, verticalSpacing: 6) {
-            GridRow {
-                label("Last written")
-                Text(DriveLogic.formatWhenLong(entry.lastWriter.at ?? entry.mtime))
-            }
-            GridRow {
-                label("By")
-                DriveWriterLabel(model: model, writer: entry.lastWriter)
-            }
-            GridRow {
-                label("Path")
-                Text(DriveLogic.displayPath(model.entryDetails[entry.id]?.path) ?? "…")
-                    .textSelection(.enabled)
-                    .foregroundStyle(.secondary)
-            }
-            if entry.isFile {
-                GridRow {
-                    label("Earlier")
-                    earlier(entry)
-                }
-            }
-            if let link = model.link(of: entry) {
-                GridRow {
-                    label("Shared")
-                    HStack(spacing: 6) {
-                        Text(DriveLogic.sharedLine(link))
-                        if !link.root.pinnedIsCurrent {
-                            Button("Share This Version") { sharing = (entry, true) }.buttonStyle(.link)
-                        }
-                    }
-                }
-            }
-        }
-        .font(.orbitLabel)
-    }
-
-    private func label(_ text: String) -> some View {
-        Text(text).foregroundStyle(.secondary).gridColumnAlignment(.leading)
-    }
-
-    @ViewBuilder
-    private func earlier(_ entry: DriveEntry) -> some View {
-        let versions = model.earlierVersions(of: entry)
-        if versions.isEmpty {
-            Text(DriveLogic.earlierVersions(0))
-        } else {
-            Menu(DriveLogic.earlierVersions(versions.count)) {
-                ForEach(versions) { version in
-                    Menu("\(DriveLogic.formatWhenLong(version.createdAt)) · \(DriveLogic.formatSize(version.sizeBytes)) · \(model.writerName(version.writer))") {
-                        Button("Restore as Current") { Task { await model.restoreVersion(version, asCopy: false) } }
-                        Button("Restore as Copy") { Task { await model.restoreVersion(version, asCopy: true) } }
-                        Button("Download") { Task { await model.download(entry, version: version) } }
-                    }
-                }
-            }
-            .menuStyle(.borderlessButton)
-            .fixedSize()
-        }
-    }
-
-    @ViewBuilder
-    private func actions(_ entry: DriveEntry) -> some View {
-        HStack {
-            if entry.isFile {
-                Button("Download") { Task { await model.download(entry) } }
-                Button("Share Link…") { sharing = (entry, false) }
-                    .buttonStyle(.borderedProminent)
-            } else {
-                Button("Open") { model.open(folder: entry.id) }
-            }
-        }
-        .controlSize(.small)
-    }
-}
-
-/// A picture drawn, a Markdown file rendered as the phone renders it (01-ios frame 5), text as it is written.
-private struct DrivePreviewBox: View {
-    let model: DriveModel
-    let entry: DriveEntry
-
-    var body: some View {
-        let kind = DriveLogic.preview(name: entry.name, size: entry.sizeBytes)
-        Group {
-            if kind == .video, DriveLogic.playsHere(entry.name) {
-                // The video plays in the full-window viewer; here, the button that opens it.
-                Button { model.view(entry) } label: {
-                    Image(systemName: "play.circle.fill")
-                        .font(.system(size: 44))
-                        .foregroundStyle(.white.opacity(0.9))
-                        .frame(maxWidth: .infinity)
-                        .frame(height: 140)
-                        .background(Color.black, in: RoundedRectangle(cornerRadius: 8))
-                        .contentShape(Rectangle())
-                }
-                .buttonStyle(.plain)
-                .help("Play")
-                .accessibilityLabel("Play")
-                .accessibilityIdentifier("drive-video-play")
-            } else if kind == .video {
-                DriveVideoBox(model: model, entry: entry).id("\(entry.id):\(entry.currentVersionId ?? "")")
-            } else {
-            switch model.preview(for: entry) {
-            case .data(let data)?:
-                content(kind, data)
-            case .failed?:
-                placeholder("Couldn't load the preview.")
-            case .loading?:
-                ProgressView().frame(maxWidth: .infinity, minHeight: 120)
-            case nil:
-                if kind == .none { icon } else { ProgressView().frame(maxWidth: .infinity, minHeight: 120) }
-            }
-            }
-        }
-        .accessibilityIdentifier("drive-preview")
-    }
-
-    @ViewBuilder
-    private func content(_ kind: DriveLogic.Preview, _ data: Data) -> some View {
-        switch kind {
-        case .picture:
-            if let image = NSImage(data: data) {
-                Image(nsImage: image)
-                    .resizable()
-                    .scaledToFit()
-                    .frame(maxWidth: .infinity, maxHeight: 240)
-                    .background(Color.black.opacity(0.85), in: RoundedRectangle(cornerRadius: 8))
-                    .clipShape(RoundedRectangle(cornerRadius: 8))
-            } else {
-                placeholder("Couldn't load the preview.")
-            }
-        case .markdown:
-            ScrollView {
-                MarkdownView(source: String(decoding: data, as: UTF8.self))
-                    .padding(12)
-                    .frame(maxWidth: .infinity, alignment: .leading)
-            }
-            .frame(maxHeight: 420)
-            .background(.background, in: RoundedRectangle(cornerRadius: 8))
-            .overlay(RoundedRectangle(cornerRadius: 8).strokeBorder(.separator))
-        case .html:
-            HTMLPreviewWebView(html: String(decoding: data, as: UTF8.self), allowsScripts: false)
-                .frame(maxWidth: .infinity, minHeight: 280, maxHeight: 360)
-                .clipShape(RoundedRectangle(cornerRadius: 8))
-                .overlay(RoundedRectangle(cornerRadius: 8).strokeBorder(.separator))
-        case .text:
-            ScrollView {
-                Text(model.previewText(for: entry, data: data))
-                    .font(.orbitMono)
-                    .textSelection(.enabled)
-                    .multilineTextAlignment(.leading)
-                    .padding(10)
-                    .frame(maxWidth: .infinity, alignment: .topLeading)
-            }
-            .frame(maxHeight: 320)
-            .background(.background, in: RoundedRectangle(cornerRadius: 8))
-            .overlay(RoundedRectangle(cornerRadius: 8).strokeBorder(.separator))
-        case .pdf, .video, .none:
-            icon
-        }
-    }
-
-    private var icon: some View {
-        Image(systemName: DriveLogic.systemImage(entry))
-            .font(.orbitHeroGlyph)
-            .foregroundStyle(.secondary)
-            .frame(maxWidth: .infinity, minHeight: 120)
-            .background(.quaternary.opacity(0.4), in: RoundedRectangle(cornerRadius: 8))
-    }
-
-    private func placeholder(_ text: String) -> some View {
-        Text(text).font(.orbitLabel).foregroundStyle(.secondary).frame(maxWidth: .infinity, minHeight: 80)
-    }
-}
-
-/// A video where the inspector draws a picture (board drive-video-player 02 ③, Q3 A): AVKit's own player, streamed
+/// A video in the viewer (boards drive-video-player 02 ③, drive-mac-video-play Q2 A): AVKit's own player, streamed
 /// from a play URL in ranges, with its button to fill the screen. One AVPlayer can't open (an .mkv or .webm) says so,
-/// with Open in… listing the apps that open it (IINA, VLC), which stream the same URL, and Download.
+/// with Open in… listing the apps that open it (IINA, VLC), which stream the same URL, and Download. It plays at once and
+/// fills the stage, and its card sits light on the dark.
 private struct DriveVideoBox: View {
     let model: DriveModel
     let entry: DriveEntry
-    /// In the full-window viewer: it plays at once, fills the stage, and its card sits light on the dark.
-    var inViewer = false
     @State private var url: URL?
     @State private var player: AVPlayer?
     @State private var failed = false
     @State private var attempt = 0
-    @Environment(\.colorScheme) private var colorScheme
 
     var body: some View {
         Group {
@@ -1410,13 +1145,13 @@ private struct DriveVideoBox: View {
             } else if failed {
                 card(DriveLogic.videoFailed, DriveLogic.videoFailedNote, retry: true)
             } else if let player {
-                DrivePlayerView(player: player, focused: inViewer)
+                DrivePlayerView(player: player, focused: true)
                     .aspectRatio(16 / 9, contentMode: .fit)
-                    .frame(maxWidth: .infinity, maxHeight: inViewer ? .infinity : nil)
+                    .frame(maxWidth: .infinity, maxHeight: .infinity)
                     .background(Color.black, in: RoundedRectangle(cornerRadius: 8))
                     .clipShape(RoundedRectangle(cornerRadius: 8))
             } else {
-                ProgressView().controlSize(inViewer ? .large : .regular)
+                ProgressView().controlSize(.large)
                     .frame(maxWidth: .infinity, minHeight: 120)
             }
         }
@@ -1432,8 +1167,8 @@ private struct DriveVideoBox: View {
         guard let url else { failed = true; return }
         let item = AVPlayerItem(url: url)
         player = AVPlayer(playerItem: item)
-        if inViewer { player?.play() }
-        // Nothing plays until asked; a file AVPlayer can't decode, or bytes that never came, end the item as failed.
+        player?.play()
+        // A file AVPlayer can't decode, or bytes that never came, end the item as failed.
         for await status in item.publisher(for: \.status).values where status == .failed {
             failed = true
             player = nil
@@ -1453,13 +1188,12 @@ private struct DriveVideoBox: View {
             }
             .controlSize(.small)
         }
-        // The viewer's words are white on the dark; the card's own are the page's, light or dark.
-        .foregroundStyle(inViewer ? AnyShapeStyle(Color.black) : AnyShapeStyle(.primary))
-        .padding(inViewer ? 20 : 12)
-        .frame(maxWidth: inViewer ? 460 : .infinity, alignment: .leading)
-        .background(inViewer ? AnyShapeStyle(Color.white) : AnyShapeStyle(.quaternary.opacity(0.4)),
-                    in: RoundedRectangle(cornerRadius: inViewer ? 12 : 8))
-        .environment(\.colorScheme, inViewer ? .light : colorScheme)
+        // The viewer's words are white on the dark; the card's own are black on white.
+        .foregroundStyle(Color.black)
+        .padding(20)
+        .frame(maxWidth: 460, alignment: .leading)
+        .background(Color.white, in: RoundedRectangle(cornerRadius: 12))
+        .environment(\.colorScheme, .light)
         .accessibilityIdentifier("drive-video-card")
     }
 
@@ -1480,8 +1214,9 @@ private struct DriveVideoBox: View {
     }
 }
 
-/// Tells a plain click on a video's row from a drag or a ⇧ or ⌘ click. The table selects on the press, so the video
-/// opens when that press lets go without moving; a selection by the keyboard or a modified click opens nothing.
+/// Tells a plain click on a row from a drag or a ⇧ or ⌘ click. The table selects on
+/// the press, so the row opens when that press lets go without moving; a selection by the keyboard or a modified click
+/// opens nothing.
 @MainActor
 final class DriveClickToPlay {
     private var monitor: Any?
@@ -1513,93 +1248,111 @@ final class DriveClickToPlay {
     }
 }
 
-/// A video opened from the list (board drive-mac-video-play, Q2 A): the whole window, as the web's `DriveViewer`. The
-/// player plays at once; ‹ › (and ← →) step through every file of the folder the viewer can show, as the web's do, and
-/// the counter counts them all; under it, the name and who wrote it; the pill holds Download, Share Link… and the
-/// details. Esc or ✕ closes it and the row stays selected. A video this Mac's player can't open (.mkv, .webm) shows its
+/// A file opened from the list (boards drive-mac-video-play Q2 A, drive-file-details 02 C): the whole window, as the web's `DriveViewer`.
+/// A video plays at once; ‹ › (and ← →) step through every file of the folder, as the web's do, and
+/// the counter counts them all; under it, the name and who wrote it; the pill holds Download and Share Link….
+/// Esc or ✕ closes it and the row stays selected. A video this Mac's player can't open (.mkv, .webm) shows its
 /// card here: the owner's 12-12 ruling keeps the Mac to the formats it plays itself.
 struct DriveFileViewer: View {
     let model: DriveModel
-    @State private var details = false
     @State private var sharing: DriveEntry?
+    @State private var window = DriveViewerWindowBox()
+    @State private var keyMonitor: Any?
 
     var body: some View {
         let files = DriveLogic.viewerFiles(model.rows)
         let index = files.firstIndex { $0.id == model.viewing }
-        HStack(spacing: 0) {
-            VStack(spacing: 0) {
-                HStack {
-                    Spacer()
-                    Button { model.viewing = nil } label: {
-                        Image(systemName: "xmark")
-                            .font(.system(size: 15, weight: .semibold))
-                            .frame(width: 34, height: 34)
-                            .overlay(Circle().strokeBorder(.white.opacity(0.85), lineWidth: 2))
-                            .contentShape(Circle())
-                    }
-                    .buttonStyle(.plain)
-                    .keyboardShortcut(.cancelAction)
-                    .help("Close")
-                    .accessibilityLabel("Close")
-                    .accessibilityIdentifier("drive-viewer-close")
+        VStack(spacing: 0) {
+            HStack {
+                Spacer()
+                Button { model.viewing = nil } label: {
+                    Image(systemName: "xmark")
+                        .font(.orbitViewerCloseGlyph)
+                        .frame(width: 34, height: 34)
+                        .overlay(Circle().strokeBorder(.white.opacity(0.85), lineWidth: 2))
+                        .contentShape(Circle())
                 }
-                .padding(.horizontal, 16)
-                .padding(.top, 14)
-                if let index {
-                    let entry = files[index]
-                    ZStack {
-                        Group {
-                            if DriveLogic.isVideo(entry.name) {
-                                DriveVideoBox(model: model, entry: entry, inViewer: true)
-                            } else {
-                                DriveViewerPage(model: model, entry: entry)
-                            }
-                        }
-                        .id("\(entry.id):\(entry.currentVersionId ?? "")")
-                        .padding(.horizontal, 72)
-                        .frame(maxWidth: .infinity, maxHeight: .infinity)
-                        HStack {
-                            step(-1, from: index, in: files)
-                            Spacer()
-                            step(1, from: index, in: files)
-                        }
-                        .padding(.horizontal, 16)
-                    }
-                    .padding(.top, 8)
-                    VStack(spacing: 4) {
-                        Text(DriveLogic.viewerCounter(index: index, total: files.count))
-                            .font(.orbitLabel)
-                            .foregroundStyle(.white.opacity(0.7))
-                        Text(entry.name)
-                            .font(.orbitListTitle.weight(.semibold))
-                            .lineLimit(1)
-                            .truncationMode(.middle)
-                        Text(DriveLogic.viewerMeta(entry, writer: model.writerName(entry.lastWriter)))
-                            .font(.orbitLabel)
-                            .foregroundStyle(.white.opacity(0.75))
-                    }
-                    .padding(.horizontal, 40)
-                    .padding(.top, 14)
-                    pill(entry)
-                        .padding(.top, 12)
-                        .padding(.bottom, 24)
-                }
+                .buttonStyle(.plain)
+                .keyboardShortcut(.cancelAction)
+                .help("Close")
+                .accessibilityLabel("Close")
+                .accessibilityIdentifier("drive-viewer-close")
             }
-            .frame(maxWidth: .infinity, maxHeight: .infinity)
-            .foregroundStyle(.white)
-            if details, index != nil {
-                DriveInspector(model: model, showsPreview: false)
-                    .frame(width: 300)
-                    .frame(maxHeight: .infinity)
-                    .background(Color.white)
-                    .environment(\.colorScheme, .light)
+            .padding(.horizontal, 16)
+            .padding(.top, 14)
+            if let index {
+                let entry = files[index]
+                ZStack {
+                    Group {
+                        if !DriveLogic.hasPreview(entry.name) {
+                            DriveNoPreviewPage(model: model, entry: entry) { sharing = entry }
+                        } else if DriveLogic.isVideo(entry.name) {
+                            DriveVideoBox(model: model, entry: entry)
+                        } else {
+                            DriveViewerPage(model: model, entry: entry)
+                        }
+                    }
+                    .id("\(entry.id):\(entry.currentVersionId ?? "")")
+                    .padding(.horizontal, 72)
+                    .frame(maxWidth: .infinity, maxHeight: .infinity)
+                    HStack {
+                        step(-1, from: index, in: files)
+                        Spacer()
+                        step(1, from: index, in: files)
+                    }
+                    .padding(.horizontal, 16)
+                }
+                .padding(.top, 8)
+                VStack(spacing: 4) {
+                    Text(DriveLogic.viewerCounter(index: index, total: files.count))
+                        .font(.orbitLabel)
+                        .foregroundStyle(.white.opacity(0.7))
+                    Text(entry.name)
+                        .font(.orbitListTitle.weight(.semibold))
+                        .lineLimit(1)
+                        .truncationMode(.middle)
+                    Text(DriveLogic.viewerMeta(entry, writer: model.writerName(entry.lastWriter)))
+                        .font(.orbitLabel)
+                        .foregroundStyle(.white.opacity(0.75))
+                }
+                .padding(.horizontal, 40)
+                .padding(.top, 14)
+                pill(entry)
+                    .padding(.top, 12)
+                    .padding(.bottom, 24)
+            } else {
+                ProgressView().controlSize(.large).tint(.white).frame(maxWidth: .infinity, maxHeight: .infinity)
             }
         }
+        .frame(maxWidth: .infinity, maxHeight: .infinity)
+        .foregroundStyle(.white)
         .background(Color(red: 17 / 255, green: 17 / 255, blue: 20 / 255).opacity(0.96))
         .contentShape(Rectangle())
-        // The file left the list (moved, deleted, another folder opened): the viewer closes.
-        .onChange(of: index == nil, initial: true) { _, gone in if gone { model.viewing = nil } }
-        .sheet(item: $sharing) { entry in DriveShareSheet(model: model, entry: entry, moveToCurrent: false) }
+        // The file left the list (moved, deleted, another folder opened): the viewer closes. One a link named waits for
+        // its folder to be read.
+        .onChange(of: index == nil && (model.listing != nil || model.loadError != nil), initial: true) { _, gone in if gone { model.viewing = nil } }
+        .sheet(item: $sharing) { entry in
+            DriveShareSheet(model: model, entry: entry)
+        }
+        .background(DriveViewerWindowProbe(box: window))
+        // Esc closes the viewer whatever holds focus: the Close button's `.cancelAction` loses Esc to a PDF page or
+        // the list behind, which keep the first responder.
+        .onAppear {
+            guard keyMonitor == nil else { return }
+            keyMonitor = NSEvent.addLocalMonitorForEvents(matching: .keyDown) { event in
+                guard event.keyCode == 53, let viewerWindow = window.window, event.window === viewerWindow,
+                      viewerWindow.attachedSheet == nil, sharing == nil,
+                      RunLoop.current.currentMode != .eventTracking,
+                      event.modifierFlags.intersection([.command, .control, .option, .shift]).isEmpty
+                else { return event }
+                model.viewing = nil
+                return nil
+            }
+        }
+        .onDisappear {
+            if let keyMonitor { NSEvent.removeMonitor(keyMonitor) }
+            keyMonitor = nil
+        }
         .accessibilityIdentifier("drive-viewer")
     }
 
@@ -1608,7 +1361,7 @@ struct DriveFileViewer: View {
         let possible = files.indices.contains(target)
         return Button { if possible { model.view(files[target]) } } label: {
             Image(systemName: by < 0 ? "chevron.left" : "chevron.right")
-                .font(.system(size: 16, weight: .semibold))
+                .font(.orbitViewerStepGlyph)
                 .frame(width: 36, height: 36)
                 .background(.white.opacity(0.14), in: Circle())
                 .contentShape(Circle())
@@ -1625,7 +1378,6 @@ struct DriveFileViewer: View {
         HStack(spacing: 4) {
             pillButton("arrow.down.to.line", "Download") { Task { await model.download(entry) } }
             pillButton("link", "Share Link…") { sharing = entry }
-            pillButton("info.circle", details ? "Hide Details" : "Details") { details.toggle() }
         }
         .padding(.horizontal, 8)
         .padding(.vertical, 4)
@@ -1635,13 +1387,71 @@ struct DriveFileViewer: View {
     private func pillButton(_ icon: String, _ label: String, _ action: @escaping () -> Void) -> some View {
         Button(action: action) {
             Image(systemName: icon)
-                .font(.system(size: 15))
+                .font(.orbitViewerPillGlyph)
                 .frame(width: 36, height: 30)
                 .contentShape(Rectangle())
         }
         .buttonStyle(.plain)
         .help(label)
         .accessibilityLabel(label)
+    }
+}
+
+private final class DriveViewerWindowBox {
+    weak var window: NSWindow?
+}
+
+/// Captures the window the viewer draws in, so its Esc monitor ignores keys meant for Orbit's other windows.
+private struct DriveViewerWindowProbe: NSViewRepresentable {
+    let box: DriveViewerWindowBox
+
+    final class Probe: NSView {
+        var box: DriveViewerWindowBox?
+        override func viewDidMoveToWindow() {
+            super.viewDidMoveToWindow()
+            box?.window = window
+        }
+    }
+
+    func makeNSView(context: Context) -> Probe {
+        let view = Probe()
+        view.box = box
+        return view
+    }
+
+    func updateNSView(_ view: Probe, context: Context) {
+        view.box = box
+        if let window = view.window { box.window = window }
+    }
+}
+
+/// A file of a kind Drive can't show, as the web's `NoPreviewPage`: its name, and what can be done with it.
+private struct DriveNoPreviewPage: View {
+    let model: DriveModel
+    let entry: DriveEntry
+    let share: () -> Void
+
+    var body: some View {
+        VStack(spacing: 6) {
+            Image(systemName: DriveLogic.systemImage(entry)).font(.orbitHeroGlyph)
+                .padding(.bottom, 8)
+                .accessibilityHidden(true)
+            Text(entry.name).font(.orbitPageTitle).multilineTextAlignment(.center).textSelection(.enabled)
+            Text(DriveLogic.noPreviewLine(entry)).font(.orbitListTitle).foregroundStyle(.white.opacity(0.65))
+            HStack(spacing: 8) {
+                Button("Download") { Task { await model.download(entry) } }
+                    .buttonStyle(.bordered)
+                Button("Share Link…", action: share)
+                    .buttonStyle(.borderedProminent)
+            }
+            .controlSize(.large)
+            .padding(.top, 12)
+        }
+        .frame(maxWidth: 560)
+        // The controls draw for the dark they sit on.
+        .environment(\.colorScheme, .dark)
+        .accessibilityElement(children: .contain)
+        .accessibilityIdentifier("drive-no-preview")
     }
 }
 
@@ -1696,7 +1506,7 @@ private struct DriveViewerPage: View {
                     if kind == .markdown {
                         MarkdownView(source: String(decoding: data, as: UTF8.self))
                     } else {
-                        Text(String(decoding: data, as: UTF8.self))
+                        Text(model.previewText(for: entry, data: data))
                             .font(.orbitMono)
                             .textSelection(.enabled)
                             .multilineTextAlignment(.leading)
@@ -1821,7 +1631,6 @@ struct DriveMoveSheet: View {
 struct DriveShareSheet: View {
     let model: DriveModel
     let entry: DriveEntry
-    let moveToCurrent: Bool
     @Environment(\.dismiss) private var dismiss
     @State private var phase: Phase = .checking
 
@@ -1835,7 +1644,7 @@ struct DriveShareSheet: View {
 
     var body: some View {
         VStack(alignment: .leading, spacing: 12) {
-            Text(moveToCurrent ? DriveLogic.shareThisVersionTitle(entry.name) : DriveLogic.shareTitle(entry.name))
+            Text(DriveLogic.shareTitle(entry.name))
                 .font(.headline)
             Text(DriveLogic.shareDescription).font(.orbitLabel).foregroundStyle(.secondary)
                 .fixedSize(horizontal: false, vertical: true)
@@ -1933,7 +1742,7 @@ struct DriveShareSheet: View {
     }
 
     private func start() async {
-        if !moveToCurrent, let link = model.link(of: entry), link.root.pinnedIsCurrent {
+        if let link = model.link(of: entry), link.root.pinnedIsCurrent {
             phase = .shared(link, partialBytes: nil)
             return
         }
@@ -2120,260 +1929,739 @@ private struct DriveSyncDetailsSheet: View {
     }
 }
 
-// MARK: - Trash (D6, D11, D17, rule 3)
+// MARK: - Trash (inside Settings → Storage)
 
-/// Trash, inside Settings → Storage (docs/mocks/drive-mac-android-files-native ③ ⑨): "‹ Storage" back, what it holds
-/// and Empty Trash… over its groups.
+/// Trash as the web's `/drive/trash` draws it (docs/mocks/trash-redesign 01): "Storage / Trash" and Empty Trash, a line
+/// under them, then the list under day headings (Name, Was in, By, Size, Deleted), one row per deletion, with the picked
+/// row's facts beside it. The Mac opens it inside Settings → Storage (owner ruling 2026-12-04,
+/// docs/mocks/drive-mac-android-files-native ⑨).
 struct DriveTrashPane: View {
     let model: DriveModel
     let back: () -> Void
     @State private var deleting: DriveTrashGroup?
     @State private var emptying = false
+    @State private var picked: Pick?
+    @State private var open: Set<String> = []
+    @State private var hovered: String?
+
+    /// Which row is picked: a group, or one top item of a group of several.
+    private struct Pick: Equatable {
+        let groupID: String
+        var itemID: String?
+        var key: String { itemID.map { "\(groupID)/\($0)" } ?? groupID }
+    }
+
+    /// The Storage page's side padding, so going a step in and back keeps one left edge, as the web's two pages do.
+    private static let inset = SettingsMacColumn.inset
+
+    private var groups: [DriveTrashGroup] { model.trash ?? [] }
+    private var pickedGroup: DriveTrashGroup? { groups.first { $0.id == picked?.groupID } }
 
     var body: some View {
-        ScrollView {
-            VStack(alignment: .leading, spacing: 12) {
-                HStack(spacing: 10) {
-                    Button(action: back) { Label(DriveLogic.storage, systemImage: "chevron.left") }
-                        .buttonStyle(.plain)
-                        .foregroundStyle(OrbitTokens.Palette.brand)
-                        .accessibilityIdentifier("drive-trash-back")
-                    Text(DriveLogic.trash).font(.headline)
-                    if let groups = model.trash {
-                        Text(DriveLogic.trashSummary(groups)).font(.orbitLabel).foregroundStyle(.secondary)
+        VStack(alignment: .leading, spacing: 0) {
+            head
+            if let error = model.trashError, model.trash == nil {
+                Text("Couldn't read Trash: \(error)")
+                    .font(.orbitListSubtitle)
+                    .foregroundStyle(OrbitTokens.Palette.error)
+                    .frame(maxWidth: .infinity)
+                    .padding(.top, 72)
+                Spacer(minLength: 0)
+            } else if model.trash?.isEmpty == true {
+                emptyState
+                Spacer(minLength: 0)
+            } else if model.trash != nil {
+                HStack(spacing: 0) {
+                    list
+                    if let group = pickedGroup {
+                        detail(group, item: group.items.first { $0.id == picked?.itemID })
                     }
-                    Spacer()
-                    Button("Empty Trash…", role: .destructive) { emptying = true }
-                        .foregroundStyle(.red)
-                        .disabled(model.trash?.isEmpty ?? true)
                 }
-                Text(DriveLogic.trashFoot + " Right-click an item to restore it alone, or as a copy for an earlier version.")
-                    .font(.orbitLabel).foregroundStyle(.secondary)
-                if let error = model.trashError, model.trash == nil {
-                    Text("Couldn't read Trash: \(error)").foregroundStyle(.red)
-                } else if let groups = model.trash, groups.isEmpty {
-                    Text(DriveLogic.trashEmpty).foregroundStyle(.secondary).frame(maxWidth: .infinity, minHeight: 120)
-                }
-                ForEach(model.trash ?? []) { group in
-                    groupCard(group)
-                }
+            } else {
+                ProgressView().frame(maxWidth: .infinity, maxHeight: .infinity)
             }
-            .padding(12)
         }
-        .overlay { if model.trash == nil && model.trashError == nil { ProgressView() } }
         .task { await model.loadTrash() }
         .orbitConfirmation({ _ in "Delete for good?" }, isPresented: Binding(get: { deleting != nil }, set: { if !$0 { deleting = nil } }),
                            presenting: deleting) { group in
-            Button("Delete Immediately", role: .destructive) { Task { await model.deleteForGood(group) } }
+            Button("Delete for good", role: .destructive) {
+                if picked?.groupID == group.id { picked = nil }
+                Task { await model.deleteForGood(group) }
+            }
             Button("Cancel", role: .cancel) {}
         } message: { group in
             Text(DriveLogic.deleteForGoodMessage(group) + (model.endsALink(group) ? " " + DriveLogic.endsAShareLink : ""))
         }
         .orbitConfirmation("Empty Trash?", isPresented: $emptying) {
-            Button("Empty Trash", role: .destructive) { Task { await model.emptyTrash() } }
+            Button("Empty Trash", role: .destructive) {
+                picked = nil
+                Task { await model.emptyTrash() }
+            }
             Button("Cancel", role: .cancel) {}
         } message: {
-            let groups = model.trash ?? []
             Text(DriveLogic.emptyTrashMessage(groups)
                  + (groups.contains(where: model.endsALink) ? " " + DriveLogic.endsAShareLink : ""))
         }
         .accessibilityIdentifier("drive-trash")
     }
 
-    private func groupCard(_ group: DriveTrashGroup) -> some View {
-        VStack(alignment: .leading, spacing: 0) {
-            HStack(alignment: .top, spacing: 8) {
-                Image(systemName: group.version == nil ? "folder.fill" : "clock.arrow.circlepath")
-                    .foregroundStyle(group.version == nil ? Color.accentColor : .secondary)
-                VStack(alignment: .leading, spacing: 2) {
-                    Text(DriveLogic.groupTitle(group)).font(.orbitSubtext.weight(.semibold))
-                    Text(DriveLogic.groupSubtitle(group, writer: model.writerName(group.actor)))
-                        .font(.orbitMeta).foregroundStyle(.secondary)
+    /// As the Drive's head: 32 tall from the page's top, so its buttons sit under the title bar's band.
+    private var head: some View {
+        HStack(spacing: 12) {
+            HStack(spacing: 0) {
+                Button(action: back) { Text(DriveLogic.storage).foregroundStyle(OrbitTokens.Palette.text3) }
+                    .buttonStyle(.plain)
+                    .accessibilityIdentifier("drive-trash-back")
+                Text(" / ").foregroundStyle(OrbitTokens.Palette.text3)
+                Text(DriveLogic.trash).foregroundStyle(OrbitTokens.Palette.text1).accessibilityAddTraits(.isHeader)
+                if !groups.isEmpty {
+                    Text(DriveLogic.trashSummary(groups))
+                        .font(.orbitListSubtitle)
+                        .foregroundStyle(OrbitTokens.Palette.text3)
+                        .padding(.leading, 11)
                 }
-                Spacer()
-                Button("Restore All") {
-                    Task {
-                        if group.version != nil { await model.restoreVersion(of: group, asCopy: false) } else { await model.restore(group) }
+            }
+            .font(.orbitPageTitle)
+            .lineLimit(1)
+            Spacer(minLength: 0)
+            Button { emptying = true } label: {
+                HStack(spacing: 6) {
+                    Image(systemName: "trash").font(.orbitSubtext)
+                    Text("Empty Trash…").font(.orbitListTitle)
+                }
+                .foregroundStyle(groups.isEmpty ? OrbitTokens.Palette.text4 : OrbitTokens.Palette.text1)
+                .padding(.horizontal, 12)
+                .frame(height: 32)
+                .contentShape(Rectangle())
+            }
+            .buttonStyle(.plain)
+            .disabled(groups.isEmpty)
+        }
+        .frame(height: 32)
+        .padding(.horizontal, Self.inset)
+        .padding(.bottom, 12)
+    }
+
+    private var emptyState: some View {
+        VStack(spacing: 4) {
+            Image(systemName: "trash").font(.orbitEmptyGlyph).foregroundStyle(OrbitTokens.Palette.text3)
+            Text("Trash is empty").font(.orbitCardTitle).foregroundStyle(OrbitTokens.Palette.text1).padding(.top, 8)
+            Text("Deleted and overwritten Drive files land here.")
+                .font(.orbitListSubtitle).foregroundStyle(OrbitTokens.Palette.text2)
+        }
+        .frame(maxWidth: .infinity)
+        .padding(.vertical, 72)
+    }
+
+    // MARK: the list
+
+    private struct Columns {
+        let was: CGFloat
+        /// nil while the details pane is open, which says who.
+        let by: CGFloat?
+        static let size: CGFloat = 96
+        static let last: CGFloat = 168
+
+        init(width: CGFloat, paneOpen: Bool) {
+            was = (width * 0.18).rounded()
+            by = paneOpen ? nil : min(240, max(140, width - 680))
+        }
+    }
+
+    private struct Day: Identifiable {
+        let label: String
+        var groups: [DriveTrashGroup]
+        var id: String { label }
+    }
+
+    /// A day's groups, newest first, under "Today", "Yesterday" or the date.
+    private var days: [Day] {
+        var days: [Day] = []
+        for group in groups {
+            let when = DriveLogic.formatWhen(group.createdAt)
+            let label = when.contains(":") ? "Today" : when
+            if days.last?.label == label {
+                days[days.count - 1].groups.append(group)
+            } else {
+                days.append(Day(label: label, groups: [group]))
+            }
+        }
+        return days
+    }
+
+    private var list: some View {
+        GeometryReader { proxy in
+            let columns = Columns(width: proxy.size.width - 2 * Self.inset, paneOpen: pickedGroup != nil)
+            ScrollView {
+                LazyVStack(alignment: .leading, spacing: 0) {
+                    Text("Only you see Trash; agents can't. It counts toward Storage until you empty it.")
+                        .font(.orbitNote)
+                        .foregroundStyle(OrbitTokens.Palette.text3)
+                        .frame(minHeight: 20, alignment: .leading)
+                        .padding(.bottom, 8)
+                    columnHeads(columns)
+                    ForEach(days) { day in
+                        Text(day.label)
+                            .font(.orbitNote.weight(.semibold))
+                            .foregroundStyle(OrbitTokens.Palette.text2)
+                            .padding(.horizontal, 10)
+                            .frame(maxWidth: .infinity, minHeight: 34, alignment: .leading)
+                            .background(OrbitTokens.Palette.bgSubtle)
+                            .modifier(BottomRule())
+                        ForEach(day.groups) { group in
+                            groupRow(group, columns)
+                            if open.contains(group.id), group.version == nil, group.items.count > 1 {
+                                ForEach(group.items) { item in itemRow(item, of: group, columns) }
+                                // The list carries a group's first 20 top items; Restore on the row above brings back all.
+                                if group.items.count >= 20 {
+                                    Text("Only the first \(group.items.count) are listed. Restore on the row above brings back all \(DriveLogic.items(group.itemCount)).")
+                                        .font(.orbitNote)
+                                        .foregroundStyle(OrbitTokens.Palette.text3)
+                                        .padding(.leading, 46)
+                                        .frame(maxWidth: .infinity, minHeight: 40, alignment: .leading)
+                                        .modifier(BottomRule())
+                                }
+                            }
+                        }
+                    }
+                }
+                .padding(.horizontal, Self.inset)
+                .padding(.bottom, 48)
+            }
+        }
+    }
+
+    private func columnHeads(_ columns: Columns) -> some View {
+        HStack(spacing: 0) {
+            cell("Name", width: nil)
+            cell("Was in", width: columns.was)
+            if let by = columns.by { cell("By", width: by) }
+            cell("Size", width: Columns.size, alignment: .trailing)
+            cell("Deleted", width: Columns.last, alignment: .trailing)
+        }
+        .font(.orbitListSubtitle.weight(.medium))
+        .foregroundStyle(OrbitTokens.Palette.text3)
+        .frame(height: 36)
+        .modifier(BottomRule())
+    }
+
+    private func cell(_ text: String, width: CGFloat?, alignment: Alignment = .leading) -> some View {
+        Text(text).lineLimit(1).truncationMode(.middle).modifier(Cell(width: width, alignment: alignment))
+    }
+
+    private struct Cell: ViewModifier {
+        let width: CGFloat?
+        var alignment: Alignment = .leading
+
+        func body(content: Content) -> some View {
+            if let width {
+                content.padding(.horizontal, 10).frame(width: width, alignment: alignment)
+            } else {
+                content.padding(.horizontal, 10).frame(maxWidth: .infinity, alignment: alignment)
+            }
+        }
+    }
+
+    private struct BottomRule: ViewModifier {
+        func body(content: Content) -> some View {
+            content.overlay(alignment: .bottom) { Rectangle().fill(OrbitTokens.Palette.borderSubtle).frame(height: 1) }
+        }
+    }
+
+    /// What a group's row is called: its replaced file, its one item, or "N items".
+    private func name(_ group: DriveTrashGroup) -> String {
+        group.version?.entry.name ?? (group.items.count == 1 ? group.items[0].name : DriveLogic.items(group.itemCount))
+    }
+
+    private func groupRow(_ group: DriveTrashGroup, _ columns: Columns) -> some View {
+        let one = group.items.count == 1 ? group.items.first : nil
+        let several = group.version == nil && group.items.count > 1
+        let folder = group.version == nil && one?.isFolder == true
+        let pick = Pick(groupID: group.id)
+        return row(pick, height: 48, columns) {
+            HStack(spacing: 10) {
+                Group {
+                    if several {
+                        Button {
+                            if open.contains(group.id) { open.remove(group.id) } else { open.insert(group.id) }
+                        } label: {
+                            Image(systemName: open.contains(group.id) ? "chevron.down" : "chevron.right")
+                                .font(.orbitDisclosure).foregroundStyle(OrbitTokens.Palette.text3)
+                                .frame(width: 16, height: 16).contentShape(Rectangle())
+                        }
+                        .buttonStyle(.plain)
+                        .accessibilityLabel(open.contains(group.id) ? "Hide the items" : "Show the items")
+                    } else {
+                        Color.clear.frame(width: 16, height: 16)
+                    }
+                }
+                .padding(.trailing, -4)
+                glyph(folder: folder)
+                Text(name(group)).font(.orbitListTitle).foregroundStyle(OrbitTokens.Palette.text1)
+                    .lineLimit(1).truncationMode(.tail).layoutPriority(1)
+                if group.version != nil { tag("Earlier version") }
+                if folder, group.itemCount > 1 { tag(DriveLogic.items(group.itemCount - 1)) }
+            }
+        } was: {
+            DriveLogic.folderLabel(group.folderPath)
+        } writer: {
+            group.actor
+        } size: {
+            DriveLogic.formatSize(group.version?.sizeBytes ?? group.sizeBytes)
+        } last: {
+            let shown = hovered == pick.key || picked == pick
+            if shown {
+                HStack(spacing: 4) {
+                    if group.version != nil {
+                        Menu { versionChoices(group) } label: { restoreLabel }
+                            .menuStyle(.button).buttonStyle(.plain).menuIndicator(.hidden).fixedSize()
+                    } else {
+                        Button { Task { await model.restore(group) } } label: { restoreLabel }.buttonStyle(.plain)
+                    }
+                    Menu { groupMenu(group) } label: {
+                        Image(systemName: "ellipsis").foregroundStyle(OrbitTokens.Palette.text3)
+                            .frame(width: 24, height: 22).contentShape(Rectangle())
+                    }
+                    .menuStyle(.button).buttonStyle(.plain).menuIndicator(.hidden).fixedSize()
+                    .accessibilityLabel("More for \(name(group))")
+                }
+            } else {
+                Text(DriveLogic.formatWhen(group.createdAt))
+            }
+        }
+        .contextMenu { groupMenu(group) }
+    }
+
+    private func itemRow(_ item: DriveEntry, of group: DriveTrashGroup, _ columns: Columns) -> some View {
+        let pick = Pick(groupID: group.id, itemID: item.id)
+        return row(pick, height: 40, columns) {
+            HStack(spacing: 10) {
+                glyph(folder: item.isFolder)
+                Text(item.name).font(.orbitListTitle).foregroundStyle(OrbitTokens.Palette.text1).lineLimit(1)
+            }
+            .padding(.leading, 36)
+        } was: {
+            ""
+        } writer: {
+            nil
+        } size: {
+            item.isFile ? DriveLogic.formatSize(item.sizeBytes) : ""
+        } last: {
+            if hovered == pick.key || picked == pick {
+                Button { Task { await model.restore(item, of: group) } } label: { restoreLabel }.buttonStyle(.plain)
+            } else {
+                Text("")
+            }
+        }
+        .contextMenu {
+            Button("Restore") { Task { await model.restore(item, of: group) } }
+        }
+    }
+
+    private func row<Name: View, Last: View>(_ pick: Pick, height: CGFloat, _ columns: Columns,
+                                             @ViewBuilder name: () -> Name, was: () -> String,
+                                             writer: () -> DriveWriter?, size: () -> String,
+                                             @ViewBuilder last: () -> Last) -> some View {
+        HStack(spacing: 0) {
+            name().modifier(Cell(width: nil))
+            cell(was(), width: columns.was).font(.orbitSubtext).foregroundStyle(OrbitTokens.Palette.text2)
+            if let by = columns.by {
+                Group {
+                    if let writer = writer() { who(writer) } else { Text("") }
+                }
+                .modifier(Cell(width: by))
+                .font(.orbitSubtext).foregroundStyle(OrbitTokens.Palette.text2)
+            }
+            cell(size(), width: Columns.size, alignment: .trailing)
+                .font(.orbitSubtext).foregroundStyle(OrbitTokens.Palette.text3).monospacedDigit()
+            last().modifier(Cell(width: Columns.last, alignment: .trailing))
+                .font(.orbitSubtext).foregroundStyle(OrbitTokens.Palette.text3).monospacedDigit()
+        }
+        .frame(height: height)
+        .background(picked == pick ? OrbitTokens.Palette.brandTint : hovered == pick.key ? OrbitTokens.Palette.bgHover : .clear)
+        .modifier(BottomRule())
+        .contentShape(Rectangle())
+        .onHover { inside in
+            if inside { hovered = pick.key } else if hovered == pick.key { hovered = nil }
+        }
+        .onTapGesture { picked = picked == pick ? nil : pick }
+    }
+
+    private func glyph(folder: Bool) -> some View {
+        Image(systemName: folder ? "folder.fill" : "doc")
+            .font(.orbitFileGlyph)
+            .foregroundStyle(folder ? OrbitTokens.Palette.brand : OrbitTokens.Palette.text3)
+            .frame(width: 18)
+    }
+
+    /// A tag gives way before the name does, down to a letter and its ellipsis, as the web's does.
+    private func tag(_ text: String) -> some View {
+        Text(text)
+            .font(.orbitFine.weight(.medium))
+            .foregroundStyle(OrbitTokens.Palette.text2)
+            .lineLimit(1)
+            .frame(minWidth: 18)
+            .padding(.horizontal, 6).padding(.vertical, 2)
+            .background(OrbitTokens.Palette.bgSubtle, in: RoundedRectangle(cornerRadius: 4))
+    }
+
+    /// "You", "An agent on Orbit Cloud", or the agent's session by its title behind a small agent glyph.
+    @ViewBuilder private func who(_ writer: DriveWriter) -> some View {
+        if let session = DriveLogic.writerSession(writer), let title = model.sessionTitles[session] {
+            HStack(spacing: 6) {
+                Image(systemName: "bubble.left").font(.orbitLabel)
+                Text(title).lineLimit(1).truncationMode(.tail)
+            }
+        } else {
+            Text(model.writerName(writer)).lineLimit(1).truncationMode(.tail)
+        }
+    }
+
+    private var restoreLabel: some View {
+        Text("Restore")
+            .font(.orbitNote)
+            .foregroundStyle(OrbitTokens.Palette.text1)
+            .padding(.horizontal, 10)
+            .frame(height: 26)
+            .background(OrbitTokens.Palette.bgBase, in: RoundedRectangle(cornerRadius: 6))
+            .overlay(RoundedRectangle(cornerRadius: 6).strokeBorder(OrbitTokens.Palette.border, lineWidth: 1))
+            .contentShape(Rectangle())
+    }
+
+    /// An earlier version's two ways back: its Restore asks rather than overwriting on one click.
+    @ViewBuilder private func versionChoices(_ group: DriveTrashGroup) -> some View {
+        Button("Make it the current version") { Task { await model.restoreVersion(of: group, asCopy: false) } }
+            .disabled(group.version?.entry.trashedAt != nil)
+        Button("Restore as a copy") { Task { await model.restoreVersion(of: group, asCopy: true) } }
+    }
+
+    @ViewBuilder private func groupMenu(_ group: DriveTrashGroup) -> some View {
+        if group.version != nil {
+            versionChoices(group)
+        } else {
+            Button("Restore") { Task { await model.restore(group) } }
+        }
+        Divider()
+        Button("Delete for good…", role: .destructive) { deleting = group }
+    }
+
+    // MARK: the picked row's facts
+
+    private func detail(_ group: DriveTrashGroup, item: DriveEntry?) -> some View {
+        let one = item ?? (group.items.count == 1 ? group.items.first : nil)
+        let title = group.version?.entry.name ?? one?.name ?? DriveLogic.items(group.itemCount)
+        let kind: String
+        if let version = group.version {
+            kind = "Earlier version · \(DriveLogic.formatSize(version.sizeBytes))"
+        } else if let item {
+            kind = item.isFolder ? "Folder" : DriveLogic.formatSize(item.sizeBytes)
+        } else if one?.isFolder == true {
+            kind = "Folder · \(DriveLogic.items(group.itemCount - 1)) · \(DriveLogic.formatSize(group.sizeBytes))"
+        } else if one != nil {
+            kind = DriveLogic.formatSize(group.sizeBytes)
+        } else {
+            kind = "\(DriveLogic.items(group.itemCount)) · \(DriveLogic.formatSize(group.sizeBytes))"
+        }
+        let folder = DriveLogic.folderLabel(group.folderPath)
+        let fullFolder = folder == DriveLogic.drive ? folder : "\(DriveLogic.drive)/\(folder)"
+        return ScrollView {
+            VStack(alignment: .leading, spacing: 0) {
+                HStack(alignment: .top) {
+                    Text(title).font(.orbitProjectCardTitle).foregroundStyle(OrbitTokens.Palette.text1)
+                    Spacer(minLength: 8)
+                    Button { picked = nil } label: { Image(systemName: "xmark").foregroundStyle(OrbitTokens.Palette.text3) }
+                        .buttonStyle(.plain)
+                        .accessibilityLabel("Close details")
+                }
+                Text(kind).font(.orbitLabel).foregroundStyle(OrbitTokens.Palette.text3).padding(.top, 2).padding(.bottom, 12)
+                HStack(spacing: 8) {
+                    if let version = group.version {
+                        Button("Make it current") { Task { await model.restoreVersion(of: group, asCopy: false) } }
+                            .buttonStyle(.borderedProminent)
+                            .disabled(version.entry.trashedAt != nil)
+                        Button("Restore as a copy") { Task { await model.restoreVersion(of: group, asCopy: true) } }
+                    } else {
+                        Button(one != nil ? "Restore" : "Restore all") {
+                            Task {
+                                if let item { await model.restore(item, of: group) } else { await model.restore(group) }
+                            }
+                        }
+                        .buttonStyle(.borderedProminent)
                     }
                 }
                 .controlSize(.small)
-                OrbitMenu(align: .trailing, minWidth: 200) {
-                    OrbitMenuAction("Delete Immediately…", systemImage: "trash", role: .destructive) {
-                        deleting = group
+                .padding(.bottom, 16)
+                Grid(alignment: .topLeading, horizontalSpacing: 8, verticalSpacing: 6) {
+                    fact("Was in", fullFolder)
+                    if let version = group.version {
+                        fact("Written", "\(Self.fullWhen(version.createdAt)) by \(model.writerName(version.writer))")
+                        fact("Replaced", "\(Self.fullWhen(group.createdAt)) by \(model.writerName(group.actor))")
+                        fact("The file now", version.entry.trashedAt == nil
+                             ? "\(DriveLogic.formatSize(version.entry.sizeBytes)), still in \(folder)" : "In Trash too")
+                    } else {
+                        fact("Deleted", "\(Self.fullWhen(group.createdAt)) by \(model.writerName(group.actor))")
                     }
-                } label: { isOpen in
-                    MacMenuIconTrigger(systemImage: "ellipsis", isOpen: isOpen, size: 26, cornerRadius: 8)
                 }
-                .fixedSize()
-                .accessibilityLabel("More for the group from \(DriveLogic.groupTitle(group))")
+                .padding(.bottom, 14)
+                Button(item != nil ? "Delete all \(DriveLogic.items(group.itemCount)) for good…" : "Delete for good…") { deleting = group }
+                    .buttonStyle(.plain)
+                    .font(.orbitSubtext)
+                    .foregroundStyle(OrbitTokens.Palette.error)
             }
-            .padding(10)
-            Divider()
-            if let version = group.version {
-                itemRow(icon: DriveLogic.systemImage(version.entry), name: version.entry.name, note: "earlier version",
-                        size: DriveLogic.formatSize(version.sizeBytes))
-                    .contextMenu {
-                        Button("Restore") { Task { await model.restoreVersion(of: group, asCopy: false) } }
-                        Button("Restore as Copy") { Task { await model.restoreVersion(of: group, asCopy: true) } }
-                        Divider()
-                        Button("Delete Immediately…", role: .destructive) { deleting = group }
-                    }
-            }
-            ForEach(group.items) { item in
-                itemRow(icon: DriveLogic.systemImage(item), name: item.name, note: nil,
-                        size: item.isFile ? DriveLogic.formatSize(item.sizeBytes) : "")
-                    .contextMenu {
-                        Button("Restore") { Task { await model.restore(item, of: group) } }
-                        Divider()
-                        Button("Delete Immediately…", role: .destructive) { deleting = group }
-                    }
-            }
+            .padding(16)
         }
-        .background(.background, in: RoundedRectangle(cornerRadius: 8))
-        .overlay(RoundedRectangle(cornerRadius: 8).strokeBorder(.separator))
+        .frame(width: 336)
+        .overlay(alignment: .leading) { Rectangle().fill(OrbitTokens.Palette.borderSubtle).frame(width: 1) }
+        .accessibilityIdentifier("drive-trash-details")
     }
 
-    private func itemRow(icon: String, name: String, note: String?, size: String) -> some View {
-        HStack(spacing: 8) {
-            Image(systemName: icon).foregroundStyle(.secondary).frame(width: 16)
-            Text(name).lineLimit(1).truncationMode(.middle)
-            if let note { Text("· \(note)").foregroundStyle(.secondary) }
-            Spacer()
-            Text(size).foregroundStyle(.secondary).monospacedDigit()
+    private func fact(_ label: String, _ value: String) -> some View {
+        GridRow {
+            Text(label).foregroundStyle(OrbitTokens.Palette.text3).frame(width: 96, alignment: .leading)
+            Text(value).foregroundStyle(OrbitTokens.Palette.text1).fixedSize(horizontal: false, vertical: true)
         }
-        .font(.orbitLabel)
-        .padding(.horizontal, 10)
-        .padding(.vertical, 7)
-        .contentShape(Rectangle())
+        .font(.orbitSubtext)
+    }
+
+    /// "Dec 2, 10:52".
+    private static func fullWhen(_ iso: String) -> String {
+        guard let at = DriveLogic.date(iso) else { return "" }
+        let formatter = DateFormatter()
+        formatter.locale = Locale(identifier: "en_US_POSIX")
+        formatter.dateFormat = "MMM d, HH:mm"
+        return formatter.string(from: at)
     }
 }
 
 // MARK: - Storage (D13, D19)
 
-/// Settings → Storage on the Mac (docs/mocks/drive-mac-android-files-native ③): the account's total and its bar, the
-/// Drive's quota, everything else, and "Open Trash ›" (⑨).
+/// Settings → Storage on the Mac, drawn as the web's page (`StoragePage.tsx`, docs/mocks/storage-page-rethink): one
+/// total, each file once, split in a bar into the Drive's files, its Trash and everything else; then a card for the Drive,
+/// with Open Trash in it (docs/mocks/drive-mac-android-files-native ⑨), and one for everything else.
 struct DriveStoragePane: View {
     let model: DriveModel
     let openTrash: () -> Void
 
     var body: some View {
-        ScrollView {
-            VStack(alignment: .leading, spacing: 14) {
-                if let usage = model.usage {
-                    total(usage)
-                    if let quota = DriveLogic.driveQuota(usage) {
-                        card { DriveQuotaBlock(quota: quota).padding(12) }
+        SettingsMacPageBody(head: AnyView(SettingsMacHead(title: DriveLogic.storage, subtitle: ""))) {
+            VStack(alignment: .leading, spacing: 0) {
+                if let usage = model.usage { total(usage).padding(.bottom, 20) }
+                SettingsMacCard {
+                    if let usage = model.usage {
+                        driveBlock(usage)
+                        if let warning = DriveLogic.storeWarning(usage) { storeRow(warning) }
+                    } else {
+                        unread
                     }
-                    HStack {
-                        Spacer()
-                        Button(action: openTrash) {
-                            HStack(spacing: 4) {
-                                Text("Open Trash")
-                                Image(systemName: "chevron.right").font(.orbitMeta)
-                            }
-                        }
-                        .buttonStyle(.plain)
-                        .foregroundStyle(OrbitTokens.Palette.brand)
-                        .accessibilityIdentifier("drive-open-trash")
-                    }
-                } else if model.usageError != nil {
-                    card { readFailed }
-                } else {
-                    ProgressView().frame(maxWidth: .infinity, minHeight: 120)
                 }
-                if let storage = model.storage {
-                    card {
-                        if model.usage != nil || model.usageError == nil {
-                            row(DriveLogic.everythingElse, detail: DriveLogic.everythingElseDetail(model.usage),
-                                value: model.usage.map { DriveLogic.storageSize($0.otherBytes) } ?? "")
-                            Divider()
-                        }
-                        row("Stored files", detail: nil, value: DriveLogic.storedValue(storage))
-                    }
-                } else if let error = model.storageError {
-                    Text("Couldn't read this: \(error)").font(.orbitLabel).foregroundStyle(.red)
+                if let other = model.usage?.otherBytes ?? model.storage?.totalBytes {
+                    SettingsMacCard { everythingElse(other) }.padding(.top, 12)
+                }
+                if model.storage == nil, let error = model.storageError {
+                    Text("Couldn't read this: \(error)").font(.orbitNote).foregroundStyle(OrbitTokens.Palette.error)
+                        .padding(.top, 12)
                 }
             }
-            .padding(16)
+            // The web's header leaves 28 under its title; the head and the page body leave 19.
+            .padding(.top, 9)
         }
         .task { await model.loadStorage() }
         .task(id: model.usage?.stale) { await model.refreshStaleUsage() }
         .accessibilityIdentifier("drive-storage")
     }
 
-    private var readFailed: some View {
-        VStack(alignment: .leading, spacing: 8) {
-            DriveStorageReadFailed()
-            Button(DriveLogic.retry) { Task { await model.loadStorage() } }
-        }
-        .padding(12)
-        .frame(maxWidth: .infinity, alignment: .leading)
+    /// One of the total's parts.
+    private struct Part: Identifiable {
+        let label: String
+        let bytes: Int
+        let color: Color
+        var id: String { label }
     }
 
     private func total(_ usage: DriveUsage) -> some View {
-        let bar = DriveLogic.storageBar(usage)
-        let legend = DriveLogic.storageLegend(usage)
-        return card {
-            VStack(alignment: .leading, spacing: 10) {
-                HStack(alignment: .firstTextBaseline, spacing: 6) {
-                    Text(DriveLogic.storageSize(usage.totalBytes)).font(.orbitFigure)
-                    Text("in this account").font(.orbitLabel).foregroundStyle(.secondary)
-                    Spacer(minLength: 8)
-                    // Redrawn by the minute: a figure turns 10 minutes old while the page is open.
-                    TimelineView(.everyMinute) { _ in
-                        if let note = DriveLogic.storageFreshness(usage, now: Date(), refreshFailed: model.usageError != nil) {
-                            DriveStorageFreshness(note: note, updating: usage.stale == true)
+        let files = max(0, usage.driveBytes - usage.trashBytes)
+        let whole = Double(max(usage.totalBytes, 1))
+        let parts = [Part(label: "Drive files", bytes: files, color: OrbitTokens.Palette.brand),
+                     Part(label: "Trash", bytes: usage.trashBytes, color: OrbitTokens.Palette.text3),
+                     Part(label: DriveLogic.everythingElse, bytes: usage.otherBytes, color: OrbitTokens.Palette.successSolid)]
+        return VStack(alignment: .leading, spacing: 0) {
+            HStack(alignment: .firstTextBaseline, spacing: 8) {
+                Text(DriveLogic.storageSize(usage.totalBytes))
+                    .font(.orbitFigure).foregroundStyle(OrbitTokens.Palette.text1).monospacedDigit()
+                Text("kept in this account, each file once")
+                    .font(.orbitListTitle).foregroundStyle(OrbitTokens.Palette.text2)
+            }
+            .frame(minHeight: 44)
+            if usage.totalBytes > 0 {
+                bar(parts.map { (Double($0.bytes) / whole, $0.color) }, height: 8)
+                    .padding(.top, 13).padding(.bottom, 8)
+                HStack(spacing: 18) {
+                    ForEach(parts) { part in
+                        HStack(spacing: 6) {
+                            Circle().fill(part.color).frame(width: 8, height: 8)
+                            Text("\(part.label) \(DriveLogic.storageSize(part.bytes))")
+                                .font(.orbitListSubtitle).foregroundStyle(OrbitTokens.Palette.text2)
                         }
                     }
-                    .fixedSize()
                 }
-                GeometryReader { proxy in
-                    HStack(spacing: 0) {
-                        Rectangle().fill(Color.accentColor).frame(width: proxy.size.width * bar.drive)
-                        Rectangle().fill(Color.accentColor.opacity(0.45)).frame(width: proxy.size.width * bar.trash)
-                        Rectangle().fill(Color.secondary.opacity(0.45)).frame(width: proxy.size.width * bar.other)
-                        Spacer(minLength: 0)
+                .frame(minHeight: 20)
+            }
+        }
+    }
+
+    /// A bar of parts, 2 apart, each a share of the whole width; what they leave is the muted track.
+    private func bar(_ parts: [(share: Double, color: Color)], height: CGFloat, rounded: Bool = false) -> some View {
+        let shown = parts.filter { $0.share > 0 }
+        return GeometryReader { proxy in
+            let room = max(0, proxy.size.width - CGFloat(max(shown.count - 1, 0)) * 2)
+            HStack(spacing: 2) {
+                ForEach(Array(shown.enumerated()), id: \.offset) { _, part in
+                    RoundedRectangle(cornerRadius: rounded ? height / 2 : 0)
+                        .fill(part.color)
+                        .frame(width: room * min(1, part.share))
+                }
+            }
+            .frame(width: proxy.size.width, alignment: .leading)
+            .background(OrbitTokens.Palette.fillMuted)
+            .clipShape(RoundedRectangle(cornerRadius: height / 2))
+        }
+        .frame(height: height)
+    }
+
+    /// The web's `DriveBlock`: what the Drive keeps, against its quota where it has one, over a bar blue below 90%,
+    /// amber with the percent from 90% and red with Full at or past it, then what it is made of and, from 90%, what
+    /// happens; Open Trash at its end.
+    private func driveBlock(_ usage: DriveUsage) -> some View {
+        let quota = DriveLogic.driveQuota(usage)
+        let files = max(0, usage.driveBytes - usage.trashBytes)
+        let tint: Color = quota?.level == .full ? OrbitTokens.Palette.error : OrbitTokens.Palette.warning
+        return VStack(alignment: .leading, spacing: 0) {
+            HStack(spacing: 16) {
+                Text(DriveLogic.drive).font(.orbitListTitle).foregroundStyle(OrbitTokens.Palette.text1)
+                Spacer(minLength: 0)
+                // Redrawn by the minute: a figure turns 10 minutes old while the page is open.
+                TimelineView(.everyMinute) { _ in
+                    if let note = DriveLogic.storageFreshness(usage, now: Date(), refreshFailed: model.usageError != nil) {
+                        DriveStorageFreshness(note: note, updating: usage.stale == true)
                     }
-                    .background(Color.secondary.opacity(0.15))
-                    .clipShape(Capsule())
                 }
-                .frame(height: 10)
-                HStack(spacing: 14) {
-                    legendItem(legend[0], Color.accentColor)
-                    legendItem(legend[1], Color.accentColor.opacity(0.45))
-                    legendItem(legend[2], Color.secondary.opacity(0.45))
-                }
-                if let warning = DriveLogic.storeWarning(usage) {
-                    Text(warning).font(.orbitLabel).foregroundStyle(.orange)
+                .fixedSize()
+                HStack(spacing: 6) {
+                    (Text(DriveLogic.storageSize(usage.driveBytes))
+                        .font(.orbitListSubtitle.weight(.medium))
+                        .foregroundColor(quota?.level == .full ? OrbitTokens.Palette.error : OrbitTokens.Palette.text1)
+                     + Text(usage.quotaBytes.map { " of \(DriveLogic.storageSize($0))" } ?? "")
+                        .font(.orbitListSubtitle)
+                        .foregroundColor(OrbitTokens.Palette.text2))
+                        .monospacedDigit()
+                    if let tag = quota?.tag { badge(tag, full: quota?.level == .full) }
                 }
             }
-            .padding(12)
+            .frame(minHeight: 22)
+            if let quota, let limit = usage.quotaBytes {
+                let filled = min(files, limit)
+                bar([(Double(filled) / Double(limit), quotaColor(quota.level)),
+                     (files < limit ? Double(min(usage.trashBytes, limit - files)) / Double(limit) : 0, OrbitTokens.Palette.text3)],
+                    height: 6, rounded: true)
+                    .padding(.top, 8).padding(.bottom, 6)
+            }
+            Text("Files \(DriveLogic.storageSize(files)) · Trash \(DriveLogic.storageSize(usage.trashBytes)), older versions included. Stays until you delete it.")
+                .font(.orbitNote)
+                .foregroundStyle(OrbitTokens.Palette.text2)
+                .fixedSize(horizontal: false, vertical: true)
+                .frame(minHeight: 20)
+                .padding(.top, quota == nil ? 2 : 0)
+            if let note = quota?.note {
+                Text(note)
+                    .font(.orbitNote)
+                    .foregroundStyle(tint)
+                    .fixedSize(horizontal: false, vertical: true)
+                    .frame(minHeight: 18)
+                    .padding(.top, 4)
+            }
+            Button(action: openTrash) {
+                HStack(spacing: 4) {
+                    Text("Open Trash").font(.orbitListSubtitle)
+                    Image(systemName: "chevron.right").font(.orbitDisclosure)
+                }
+                .foregroundStyle(OrbitTokens.Palette.brand)
+                .frame(minHeight: 20)
+                .contentShape(Rectangle())
+            }
+            .buttonStyle(.plain)
+            .frame(maxWidth: .infinity, alignment: .trailing)
+            .padding(.top, 8)
+            .accessibilityIdentifier("drive-open-trash")
+        }
+        .padding(.vertical, 12)
+        .accessibilityIdentifier("drive-quota")
+    }
+
+    private func quotaColor(_ level: DriveLogic.DriveQuotaState.Level) -> Color {
+        switch level {
+        case .under: return OrbitTokens.Palette.brand
+        case .near: return OrbitTokens.Palette.warningSolid
+        case .full: return OrbitTokens.Palette.error
         }
     }
 
-    private func legendItem(_ text: String, _ color: Color) -> some View {
-        HStack(spacing: 4) {
-            RoundedRectangle(cornerRadius: 2).fill(color).frame(width: 8, height: 8)
-            Text(text).font(.orbitMeta).foregroundStyle(.secondary)
-        }
+    /// The web's `Badge`, warning or error (components/ui/foundation.css).
+    private func badge(_ text: String, full: Bool) -> some View {
+        Text(text)
+            .font(.orbitLabel)
+            .foregroundStyle(full ? OrbitTokens.Palette.error : OrbitTokens.Palette.badgeWarning)
+            .padding(.horizontal, 7)
+            .frame(height: 20)
+            .background(full ? OrbitTokens.Palette.error.opacity(0.1) : OrbitTokens.Palette.badgeWarningBg,
+                        in: RoundedRectangle(cornerRadius: 4))
     }
 
-    private func row(_ title: String, detail: String?, value: String) -> some View {
-        HStack(alignment: .firstTextBaseline) {
+    private func storeRow(_ warning: String) -> some View {
+        VStack(alignment: .leading, spacing: 2) {
+            Text("Drive storage").font(.orbitListTitle).foregroundStyle(OrbitTokens.Palette.text1)
+            Text(warning).font(.orbitNote).foregroundStyle(OrbitTokens.Palette.warning)
+                .fixedSize(horizontal: false, vertical: true)
+        }
+        .frame(maxWidth: .infinity, alignment: .leading)
+        .padding(.vertical, 12)
+        .overlay(alignment: .top) { Rectangle().fill(OrbitTokens.Palette.borderSubtle).frame(height: 1) }
+    }
+
+    /// The Drive's card while there is no figure to show: the first read on its way, or failed.
+    private var unread: some View {
+        VStack(alignment: .leading, spacing: 8) {
+            Text(DriveLogic.drive).font(.orbitListTitle).foregroundStyle(OrbitTokens.Palette.text1)
+            if model.usageError != nil {
+                DriveStorageReadFailed()
+                Button(DriveLogic.retry) { Task { await model.loadStorage() } }.controlSize(.small)
+            } else {
+                Text("Reading storage…").font(.orbitNote).foregroundStyle(OrbitTokens.Palette.text2)
+            }
+        }
+        .frame(maxWidth: .infinity, alignment: .leading)
+        .padding(.vertical, 12)
+    }
+
+    private func everythingElse(_ bytes: Int) -> some View {
+        let limited = model.usage?.quotaBytes != nil ? " Not counted against the Drive's quota." : ""
+        let count = model.storage.map { " · \($0.fileCount.formatted()) \($0.fileCount == 1 ? "file" : "files")" } ?? ""
+        return HStack(spacing: 16) {
             VStack(alignment: .leading, spacing: 2) {
-                Text(title).font(.orbitLabel)
-                if let detail { Text(detail).font(.orbitMeta).foregroundStyle(.secondary) }
+                Text(DriveLogic.everythingElse).font(.orbitListTitle).foregroundStyle(OrbitTokens.Palette.text1)
+                    .frame(minHeight: 22)
+                Text("Conversation pictures, attachments, evidence files and earlier uploads.\(limited) Files agents upload expire after 14 days unless evidence keeps them or they are pinned.")
+                    .font(.orbitNote)
+                    .lineSpacing(4.5)
+                    .foregroundStyle(OrbitTokens.Palette.text2)
+                    .frame(maxWidth: 600, alignment: .leading)
+                    .fixedSize(horizontal: false, vertical: true)
+                    .padding(.vertical, 3)
             }
-            Spacer()
-            Text(value).font(.orbitLabel).foregroundStyle(.secondary).monospacedDigit()
+            .frame(maxWidth: .infinity, alignment: .leading)
+            Text("\(DriveLogic.storageSize(bytes))\(count)")
+                .font(.orbitListSubtitle).foregroundStyle(OrbitTokens.Palette.text2).monospacedDigit()
         }
-        .padding(10)
-    }
-
-    private func card<Content: View>(@ViewBuilder _ content: () -> Content) -> some View {
-        VStack(alignment: .leading, spacing: 0) { content() }
-            .background(.background, in: RoundedRectangle(cornerRadius: 8))
-            .overlay(RoundedRectangle(cornerRadius: 8).strokeBorder(.separator))
+        .padding(.vertical, 12)
     }
 }
 

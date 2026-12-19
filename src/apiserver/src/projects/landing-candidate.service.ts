@@ -38,9 +38,27 @@ import {
   isActiveCandidateSerialKeyConflict,
   isLandingJ1Conflict,
   isTerminalCandidateState,
+  landTreePreconditionFailure,
+  ownerActionsFor,
   refuseLandingCandidateActingSession,
+  shellStepResultSummary,
+  stepWallTimeoutSummary,
   type CandidateFailureCode,
 } from './landing-candidate';
+import {
+  baselineSentence,
+  baselineSummaryOf,
+  compareWithBaseline,
+  FAILURE_FINGERPRINT_MAX_LINES,
+  settledShellStepStatus,
+} from './landing-baseline';
+import {
+  failAsVerificationIncompleteInTx,
+  readOwnerReach,
+  regateWaitingCandidatesInTx,
+  settleRegatedLandings,
+  unfinishedStepNames,
+} from './landing-owner-reach';
 import {
   LandingCandidateCoordinatorProducer,
   declineReasonForWake,
@@ -66,7 +84,7 @@ import { describePolicyGateSpawnFailure, type PolicyGateDiffMetadata } from './p
 import { PolicyGateService } from './policy-gate.service';
 import { storeDerivedProjectStatus } from './project-done-derived';
 import { readProjectLandingPolicySummary } from './project-landing-policy';
-import { IN_FLIGHT_JOB_STATES, LIVE_CANDIDATE_STATES } from './in-flight-job-states';
+import { IN_FLIGHT_JOB_STATES, LIVE_CANDIDATE_STATES, RUNNER_JOB_STATES_SQL } from './in-flight-job-states';
 import { PROJECT_FUSE_PAUSED, openFuseEpisodeId } from './project-fuse';
 import { ProjectFuseService } from './project-fuse.service';
 import { branchName } from './project-criterion-landing';
@@ -76,9 +94,90 @@ import { ProjectOpenItemService } from './project-open-item.service';
 
 /**
  * Injectable holding-ref teardown callback for `refs/heads/orbit/candidate/<candidateId>`
- * (§7.1, §7.2). Defaults to a logged no-op until a runner git-cleanup dispatcher is wired.
+ * (§7.1, §7.2). Defaults to a no-op: no runner job carries it. A candidate that settles without
+ * landing has its ref deleted by the codebase's next PREPARE_CANDIDATE instead
+ * (`landing-candidate-ref-cleanup.ts`, migration 2308); a LANDED one's by its LAND_CANDIDATE.
  */
 export const CANDIDATE_HOLDING_REF_CLEANER = Symbol('CANDIDATE_HOLDING_REF_CLEANER');
+
+/** Another candidate took the J1 serial line between the busy check and the `LANDING` write. */
+class J1TakenDuringApproval extends Error {
+  constructor(readonly serialKey: string) {
+    super(`Another landing candidate is already LANDING on ${serialKey} (J1).`);
+  }
+}
+
+/** A candidate row as the landing doors lock it. */
+interface LockedLandingCandidate {
+  id: string;
+  projectId: string;
+  ownerId: string;
+  codebaseId: string;
+  landingId: string;
+  serialKey: string;
+  policyRevision: number;
+  upstreamRef: string;
+  baseSha: string | null;
+  candidateCommitSha: string | null;
+  candidateTreeSha: string | null;
+  candidateRef: string | null;
+  state: string;
+  gateVerdict: string | null;
+  needsOwnerReason: string | null;
+  ownerApprovalQueuedAt: Date | null;
+}
+
+/** Lock one candidate `FOR UPDATE` by (id, project, owner), rank 60. */
+async function lockCandidateForLandingInTx(
+  tx: Prisma.TransactionClient,
+  key: { candidateId?: string; id?: string; projectId: string; ownerId: string },
+): Promise<LockedLandingCandidate | null> {
+  const id = key.candidateId ?? key.id!;
+  const [candidate] = await tx.$queryRaw<LockedLandingCandidate[]>`
+    SELECT "id", "project_id" AS "projectId", "owner_id" AS "ownerId", "codebase_id" AS "codebaseId",
+           "landing_id" AS "landingId", "serial_key" AS "serialKey", "policy_revision" AS "policyRevision",
+           "upstream_ref" AS "upstreamRef", "base_sha" AS "baseSha",
+           "candidate_commit_sha" AS "candidateCommitSha", "candidate_tree_sha" AS "candidateTreeSha",
+           "candidate_ref" AS "candidateRef", "state", "gate_verdict" AS "gateVerdict",
+           "needs_owner_reason" AS "needsOwnerReason", "owner_approval_queued_at" AS "ownerApprovalQueuedAt"
+      FROM "project_landing_candidate"
+     WHERE "id" = ${id}::uuid
+       AND "project_id" = ${key.projectId}::uuid
+       AND "owner_id" = ${key.ownerId}::uuid
+       FOR UPDATE`;
+  return candidate ?? null;
+}
+
+/** What `landTreePreconditionFailure` reads besides the candidate. */
+async function readLandTreeInputsInTx(tx: Prisma.TransactionClient, candidate: { id: string; projectId: string }) {
+  const [policy, plan, steps] = await Promise.all([
+    tx.projectLandingPolicy.findUnique({
+      where: { projectId: candidate.projectId },
+      select: { confirmedAt: true, policyRevision: true, authority: true },
+    }),
+    tx.projectLandingPlan.findUnique({
+      where: { candidateId: candidate.id },
+      select: { candidateTreeSha: true, requiresOwnerNote: true },
+    }),
+    tx.projectLandingPlanStep.findMany({
+      where: { candidateId: candidate.id },
+      select: { id: true, name: true, status: true, finishedAt: true },
+    }),
+  ]);
+  return { policy, plan, steps };
+}
+
+/** Whether another candidate holds the J1 serial line (`LANDING` on the same `repo#branch`, any project). */
+async function serialLineBusyInTx(
+  tx: Prisma.TransactionClient,
+  candidate: { id: string; serialKey: string },
+): Promise<boolean> {
+  const holder = await tx.projectLandingCandidate.findFirst({
+    where: { serialKey: candidate.serialKey, state: 'LANDING', id: { not: candidate.id } },
+    select: { id: true },
+  });
+  return holder !== null;
+}
 export interface CandidateHoldingRefCleaner {
   cleanupHoldingRef(input: {
     ownerId: string;
@@ -158,6 +257,19 @@ export interface CandidateJobSettledEvent {
   diffExcerpt?: string | null;
 }
 
+type StrandedCandidateJob = {
+  candidateId: string;
+  candidateState: 'PREPARING' | 'VERIFYING' | 'LANDING';
+  stepId: string | null;
+  stepStatus: string | null;
+  stepSummary: string | null;
+  stageIndex: number;
+} & (CandidateJobSettledEvent | {
+  jobId: null;
+  state: null;
+  ownerId: string;
+});
+
 /**
  * Candidate State Machine & Lifecycle Orchestrator
  * (docs/design/agent-first-landing.md §7.1–7.2, §10.1–10.2).
@@ -200,14 +312,20 @@ export class LandingCandidateService implements OnModuleInit, OnModuleDestroy {
 
   onModuleInit(): void {
     if (process.env.ORBIT_DISABLE_LANDING_REAPER === '1') return;
+    // The deploy-time reconcile (docs/landing-agent-first-design.md §9.2): once per boot, idempotent.
+    void this.reconcileOwnerReviews().catch((error) => {
+      this.logger.warn(`landing owner-review reconcile failed: ${(error as Error)?.message ?? error}`);
+    });
     this.reaperTimer = setInterval(() => {
       if (this.reapingOrphans) return;
       this.reapingOrphans = true;
-      void this.reapOrphanedPolicyGateCandidates()
+      void this.reconcileCandidateJobs()
+        .then(() => this.reapOrphanedPolicyGateCandidates())
         .then(() => this.surfaceOwnerReviewsDue())
+        .then(() => this.promoteQueuedApprovals())
         .catch((error) => {
           this.logger.warn(
-            `orphaned Policy Gate candidate reaper failed: ${(error as Error)?.message ?? error}`,
+            `landing candidate reaper failed: ${(error as Error)?.message ?? error}`,
           );
         })
         .finally(() => {
@@ -972,7 +1090,7 @@ export class LandingCandidateService implements OnModuleInit, OnModuleDestroy {
            AND "owner_id" = ${input.ownerId}::uuid
            FOR UPDATE`;
       if (!candidate) throw new NotFoundException('landing candidate not found');
-      if (isTerminalCandidateState(candidate.state)) {
+      if (candidate.state !== 'PREPARING') {
         return {
           alreadyTerminal: true,
           candidate,
@@ -1155,15 +1273,33 @@ export class LandingCandidateService implements OnModuleInit, OnModuleDestroy {
     exitCode?: number | null;
     errorCode?: string | null;
     summary?: string | null;
+    /** The command's exit code the step expects (the check's `expectedExitCode`); 0 when absent. */
+    expectedExitCode?: number;
+    /** The check's whole reported tail, which the baseline comparison reads (`summary` is only its end). */
+    outputTail?: string | null;
+    /** The runner's `checks[0].baseline` (§3.1); absent from a runner that predates the baseline view. */
+    baseline?: unknown;
+    /** STEP_WALL_TIMEOUT: the ceiling the runner enforced, from its errorDetail. */
+    wallCeilingSeconds?: number | null;
+    /** How long the step's command ran, from the runner's check; falls back to the step's own start. */
+    durationMs?: number | null;
   }): Promise<{
     stepId: string | null;
     candidateId: string | null;
     stepStatus: string | null;
   }> {
     const committed = await withTransactionRetry(this.prisma, async (tx) => {
+      const [candidate] = await tx.$queryRaw<Array<{ state: string }>>`
+        SELECT c.state FROM project_landing_candidate c
+        JOIN project_landing_plan_step s ON s.candidate_id = c.id
+        WHERE s.integration_job_id = ${input.integrationJobId}::uuid AND c.owner_id = ${input.ownerId}::uuid
+        FOR UPDATE OF c`;
+      if (candidate?.state !== 'VERIFYING') return null;
       const step = await tx.projectLandingPlanStep.findFirst({
         where: { integrationJobId: input.integrationJobId, ownerId: input.ownerId },
-        select: { id: true, candidateId: true, planId: true, stageIndex: true, status: true, name: true },
+        select: {
+          id: true, candidateId: true, planId: true, stageIndex: true, status: true, name: true, fromHardGuardrail: true, startedAt: true,
+        },
       });
       if (!step) return null;
       if (step.status !== 'RUNNING' && step.status !== 'PENDING') {
@@ -1174,6 +1310,7 @@ export class LandingCandidateService implements OnModuleInit, OnModuleDestroy {
           stepStatus: step.status,
           alreadySettled: true,
           stalled: false,
+          wallTimeout: false,
           sandboxFailed: false,
           summary: null as string | null,
         };
@@ -1181,22 +1318,46 @@ export class LandingCandidateService implements OnModuleInit, OnModuleDestroy {
 
       const now = new Date();
       const stalled = input.errorCode === 'STEP_OUTPUT_STALLED';
+      // §7.3: the runner stopped the step at its wall-clock ceiling. Infrastructure, like a stall: no check failed.
+      const wallTimeout = input.errorCode === 'STEP_WALL_TIMEOUT';
       const mutated = input.errorCode === 'CHECK_MUTATED_TREE';
       // §6.4.1: the step's sandbox could not be provisioned or seeded, so its command never ran.
       const sandboxFailed = input.errorCode === 'SANDBOX_PROVISION_FAILED' || input.errorCode === 'SANDBOX_SEED_FAILED';
-      const nextStatus =
+      const ranStatus =
         input.jobState === 'READY' || input.jobState === 'LANDED'
           ? 'PASSED'
           : input.jobState === 'CANCELLED'
             ? 'CANCELLED'
             : 'FAILED';
-      const summary = mutated
+      // §3.1: a command that exited wrong is compared with its run in the baseline view, before anything is skipped.
+      // A timeout, a stall, a lost sandbox or a mutated tree keeps today's handling and is never compared.
+      const comparison = ranStatus === 'FAILED' && input.jobState === 'CHECK_FAILED' && !input.errorCode
+        && typeof input.exitCode === 'number'
+        ? compareWithBaseline({
+            expectedExitCode: input.expectedExitCode ?? 0,
+            candidate: { exitCode: input.exitCode, outputTail: input.outputTail ?? '' },
+            baseline: input.baseline,
+          })
+        : null;
+      // Choice 2A: a hard guardrail is never PREEXISTING. Failing the same way on the base, it stays FAILED, and
+      // its receipt says baselineFailure so the gate sends it to the coordinator, who fixes the base first.
+      const nextStatus = settledShellStepStatus(ranStatus, comparison, step.fromHardGuardrail);
+      const ranSummary = mutated
         ? `CHECK_MUTATED_TREE: ${input.summary ?? 'shell step modified tracked files'}`
         : stalled
           ? `STEP_OUTPUT_STALLED: ${input.summary ?? 'shell step produced no output past idle ceiling'}`
+          : wallTimeout
+            ? stepWallTimeoutSummary({
+                stepName: step.name,
+                wallCeilingSeconds: input.wallCeilingSeconds ?? null,
+                ranMs: input.durationMs ?? (step.startedAt ? now.getTime() - step.startedAt.getTime() : null),
+              })
           : sandboxFailed
             ? `${input.errorCode}: ${input.summary ?? 'the step\'s sandbox could not run it'}`
             : (input.summary ?? (nextStatus === 'PASSED' ? 'Shell step passed.' : `Shell step ended ${input.jobState}.`));
+      const summary = comparison
+        ? `${baselineSentence(comparison, step.fromHardGuardrail)}\n${ranSummary}`
+        : ranSummary;
 
       await tx.projectLandingPlanStep.update({
         where: { id: step.id },
@@ -1205,6 +1366,17 @@ export class LandingCandidateService implements OnModuleInit, OnModuleDestroy {
           exitCode: input.exitCode ?? (nextStatus === 'PASSED' ? 0 : null),
           summary,
           finishedAt: now,
+          ...(comparison
+            ? {
+                baselineOutcome: comparison.outcome,
+                baselineExitCode: comparison.baseExitCode,
+                baselineSummary: baselineSummaryOf(comparison.sharedLines),
+                failureFingerprint: {
+                  exitCode: input.exitCode ?? null,
+                  problemLines: comparison.problemLines.slice(0, FAILURE_FINGERPRINT_MAX_LINES),
+                },
+              }
+            : {}),
         },
         select: { id: true },
       });
@@ -1227,6 +1399,7 @@ export class LandingCandidateService implements OnModuleInit, OnModuleDestroy {
         stepStatus: nextStatus,
         alreadySettled: false,
         stalled,
+        wallTimeout,
         sandboxFailed,
         summary,
       };
@@ -1242,6 +1415,7 @@ export class LandingCandidateService implements OnModuleInit, OnModuleDestroy {
         committed.stageIndex,
         {
           stalled: committed.stalled,
+          wallTimeout: committed.wallTimeout,
           sandboxFailed: committed.sandboxFailed,
           stallSummary: committed.summary ?? undefined,
         },
@@ -1298,10 +1472,12 @@ export class LandingCandidateService implements OnModuleInit, OnModuleDestroy {
     policyRevision: number;
   }): Promise<{
     candidateId: string;
-    state: 'LANDING';
-    landJobId: string;
+    /** `AWAITING_OWNER` with `approvalQueued` when J1 was busy: it lands when the line frees (§3.6, choice 8). */
+    state: 'LANDING' | 'AWAITING_OWNER';
+    landJobId: string | null;
     candidateTreeSha: string;
     policyRevision: number;
+    approvalQueued?: true;
   }> {
     refuseLandingCandidateActingSession(input.actingSessionId);
     if (typeof input.candidateTreeSha !== 'string' || typeof input.policyRevision !== 'number') {
@@ -1311,33 +1487,60 @@ export class LandingCandidateService implements OnModuleInit, OnModuleDestroy {
       });
     }
 
-    const committed = await withTransactionRetry(this.prisma, async (tx) => {
-      const [candidate] = await tx.$queryRaw<Array<{
-        id: string;
-        projectId: string;
-        ownerId: string;
-        codebaseId: string;
-        landingId: string;
-        serialKey: string;
-        policyRevision: number;
-        upstreamRef: string;
-        baseSha: string | null;
-        candidateCommitSha: string | null;
-        candidateTreeSha: string | null;
-        candidateRef: string | null;
-        state: string;
-        gateVerdict: string | null;
-      }>>`
-        SELECT "id", "project_id" AS "projectId", "owner_id" AS "ownerId", "codebase_id" AS "codebaseId",
-               "landing_id" AS "landingId", "serial_key" AS "serialKey", "policy_revision" AS "policyRevision",
-               "upstream_ref" AS "upstreamRef", "base_sha" AS "baseSha",
-               "candidate_commit_sha" AS "candidateCommitSha", "candidate_tree_sha" AS "candidateTreeSha",
-               "candidate_ref" AS "candidateRef", "state", "gate_verdict" AS "gateVerdict"
-          FROM "project_landing_candidate"
-         WHERE "id" = ${input.candidateId}::uuid
-           AND "project_id" = ${input.projectId}::uuid
-           AND "owner_id" = ${input.ownerId}::uuid
-           FOR UPDATE`;
+    // A J1 unique violation aborts the transaction, so a line taken between the busy check and the
+    // write is answered by running the unit once more: that run sees the line busy and queues.
+    let committed: Awaited<ReturnType<LandingCandidateService['approveOnce']>> | undefined;
+    for (let attempt = 0; committed === undefined; attempt += 1) {
+      try {
+        committed = await this.approveOnce(input);
+      } catch (error) {
+        if (!(error instanceof J1TakenDuringApproval) || attempt > 0) {
+          if (error instanceof J1TakenDuringApproval) {
+            throw new ConflictException({
+              code: 'LANDING_J1_SERIAL_CONFLICT',
+              message: `Another landing candidate is already LANDING on ${error.serialKey} (J1).`,
+            });
+          }
+          throw error;
+        }
+      }
+    }
+
+    if (committed.wakeRunnerId) {
+      this.realtime?.notifyRunnerWake(committed.wakeRunnerId);
+    }
+    this.push?.scheduleBadgeSync(input.ownerId);
+
+    return {
+      candidateId: committed.candidateId,
+      state: committed.landJobId ? 'LANDING' : 'AWAITING_OWNER',
+      landJobId: committed.landJobId,
+      candidateTreeSha: committed.candidateTreeSha,
+      policyRevision: committed.policyRevision,
+      ...(committed.landJobId ? {} : { approvalQueued: true as const }),
+    };
+  }
+
+  /** One transaction of `approveCandidate`: land now, or record the approval while J1 is busy. */
+  private async approveOnce(input: {
+    ownerId: string;
+    projectId: string;
+    candidateId: string;
+    candidateTreeSha: string;
+    policyRevision: number;
+  }): Promise<{
+    candidateId: string;
+    landJobId: string | null;
+    candidateTreeSha: string;
+    policyRevision: number;
+    wakeRunnerId: string | null;
+  }> {
+    return withTransactionRetry(this.prisma, async (tx) => {
+      const candidate = await lockCandidateForLandingInTx(tx, {
+        candidateId: input.candidateId,
+        projectId: input.projectId,
+        ownerId: input.ownerId,
+      });
       if (!candidate) throw new NotFoundException('landing candidate not found');
       if (candidate.state !== 'AWAITING_OWNER') {
         throw new ConflictException({
@@ -1347,27 +1550,7 @@ export class LandingCandidateService implements OnModuleInit, OnModuleDestroy {
         });
       }
 
-      const [policy, plan, steps, project] = await Promise.all([
-        tx.projectLandingPolicy.findUnique({
-          where: { projectId: candidate.projectId },
-          select: { confirmedAt: true, policyRevision: true, authority: true },
-        }),
-        tx.projectLandingPlan.findUnique({
-          where: { candidateId: candidate.id },
-          select: { candidateTreeSha: true, requiresOwnerNote: true },
-        }),
-        tx.projectLandingPlanStep.findMany({
-          where: { candidateId: candidate.id },
-          select: { id: true, name: true, status: true },
-        }),
-        tx.project.findFirst({
-          where: { id: candidate.projectId, ownerId: candidate.ownerId },
-          select: {
-            coordinatorSessionId: true,
-          },
-        }),
-      ]);
-
+      const { policy, plan, steps } = await readLandTreeInputsInTx(tx, candidate);
       assertLandTreePreconditions({
         candidate,
         policy,
@@ -1380,52 +1563,7 @@ export class LandingCandidateService implements OnModuleInit, OnModuleDestroy {
         },
       });
 
-      try {
-        await tx.projectLandingCandidate.update({
-          where: { id: candidate.id },
-          data: { state: 'LANDING' },
-          select: { id: true },
-        });
-      } catch (error) {
-        if (isLandingJ1Conflict(error)) {
-          throw new ConflictException({
-            code: 'LANDING_J1_SERIAL_CONFLICT',
-            message: `Another landing candidate is already LANDING on ${candidate.serialKey} (J1).`,
-          });
-        }
-        throw error;
-      }
-
-      const existingJobs = await tx.projectIntegrationJob.count({
-        where: { landingId: candidate.landingId, kind: 'LAND_CANDIDATE' },
-      });
-      const generation = existingJobs + 1;
-      const landJobId = randomUUID();
-      await tx.projectIntegrationJob.create({
-        data: {
-          id: landJobId,
-          projectId: candidate.projectId,
-          ownerId: candidate.ownerId,
-          codebaseId: candidate.codebaseId,
-          kind: 'LAND_CANDIDATE',
-          generation,
-          sessionId: project?.coordinatorSessionId ?? null,
-          landingId: candidate.landingId,
-          serialKey: candidate.serialKey,
-          targetRef: candidate.upstreamRef,
-          upstreamRef: candidate.upstreamRef,
-          sourceRef: candidate.candidateRef ?? candidateHoldingRef(candidate.id),
-          sourceSha: candidate.candidateCommitSha,
-          upstreamSha: candidate.baseSha,
-          testedSha: candidate.candidateCommitSha,
-          testedTreeSha: candidate.candidateTreeSha,
-          confirmedAutomatically: false,
-          state: 'QUEUED',
-          idempotencyKey: `ij:v1:LAND_CANDIDATE:${candidate.id}:${generation}`,
-        },
-        select: { id: true },
-      });
-
+      const now = new Date();
       await settleOwnerReviewItemsInTx(tx, {
         projectId: candidate.projectId,
         candidateId: candidate.id,
@@ -1433,43 +1571,230 @@ export class LandingCandidateService implements OnModuleInit, OnModuleDestroy {
         resolvedBy: 'USER',
         resolvedByUserId: input.ownerId,
         note: 'The account owner approved this landing candidate.',
-        now: new Date(),
+        now,
       });
 
-      await appendIntegrationJobEvent(tx, {
-        jobId: landJobId,
-        key: 'owner-approved',
-        kind: 'ENQUEUED',
-        actor: { type: 'OWNER', userId: input.ownerId },
-        data: {
-          cause: 'DECISION',
-          approvalSource: 'OWNER_APPROVED',
+      if (await serialLineBusyInTx(tx, candidate)) {
+        // The owner decided; only the line is taken. Record the approval (the CAS is the candidate's
+        // own tree and revision, which R4 keeps fixed while it waits) and land it when the line frees.
+        await tx.projectLandingCandidate.update({
+          where: { id: candidate.id },
+          data: { ownerApprovalQueuedAt: candidate.ownerApprovalQueuedAt ?? now },
+          select: { id: true },
+        });
+        return {
           candidateId: candidate.id,
+          landJobId: null,
+          candidateTreeSha: candidate.candidateTreeSha!,
           policyRevision: candidate.policyRevision,
-        },
-        text: 'Owner approved landing candidate.',
-      });
+          wakeRunnerId: null,
+        };
+      }
 
+      const entered = await this.enterLandingOnOwnerApprovalInTx(tx, candidate, input.ownerId, 'OWNER_APPROVED');
       return {
         candidateId: candidate.id,
-        landJobId,
+        landJobId: entered.landJobId,
         candidateTreeSha: candidate.candidateTreeSha!,
         policyRevision: candidate.policyRevision,
-        wakeRunnerId: (await sessionMachineCheckout(tx, project?.coordinatorSessionId))?.runnerId ?? null,
+        wakeRunnerId: entered.wakeRunnerId,
       };
     }, loggedRetry(this.logger, 'landingCandidate.approve'));
+  }
 
-    if (committed.wakeRunnerId) {
-      this.realtime?.notifyRunnerWake(committed.wakeRunnerId);
+  /**
+   * `AWAITING_OWNER -> LANDING` on the owner's approval, and its `LAND_CANDIDATE` job, in the caller's
+   * transaction (the candidate row held `FOR UPDATE`, its land-tree preconditions checked). A J1 unique
+   * violation surfaces as `J1TakenDuringApproval`.
+   */
+  private async enterLandingOnOwnerApprovalInTx(
+    tx: Prisma.TransactionClient,
+    candidate: LockedLandingCandidate,
+    ownerId: string,
+    approvalSource: 'OWNER_APPROVED' | 'QUEUED_OWNER_APPROVAL',
+  ): Promise<{ landJobId: string; wakeRunnerId: string | null }> {
+    try {
+      await tx.projectLandingCandidate.update({
+        where: { id: candidate.id },
+        data: { state: 'LANDING', ownerApprovalQueuedAt: null },
+        select: { id: true },
+      });
+    } catch (error) {
+      if (isLandingJ1Conflict(error)) throw new J1TakenDuringApproval(candidate.serialKey);
+      throw error;
     }
-    this.push?.scheduleBadgeSync(input.ownerId);
+
+    const project = await tx.project.findFirst({
+      where: { id: candidate.projectId, ownerId: candidate.ownerId },
+      select: { coordinatorSessionId: true },
+    });
+    const existingJobs = await tx.projectIntegrationJob.count({
+      where: { landingId: candidate.landingId, kind: 'LAND_CANDIDATE' },
+    });
+    const generation = existingJobs + 1;
+    const landJobId = randomUUID();
+    await tx.projectIntegrationJob.create({
+      data: {
+        id: landJobId,
+        projectId: candidate.projectId,
+        ownerId: candidate.ownerId,
+        codebaseId: candidate.codebaseId,
+        kind: 'LAND_CANDIDATE',
+        generation,
+        sessionId: project?.coordinatorSessionId ?? null,
+        landingId: candidate.landingId,
+        serialKey: candidate.serialKey,
+        targetRef: candidate.upstreamRef,
+        upstreamRef: candidate.upstreamRef,
+        sourceRef: candidate.candidateRef ?? candidateHoldingRef(candidate.id),
+        sourceSha: candidate.candidateCommitSha,
+        upstreamSha: candidate.baseSha,
+        testedSha: candidate.candidateCommitSha,
+        testedTreeSha: candidate.candidateTreeSha,
+        confirmedAutomatically: false,
+        state: 'QUEUED',
+        idempotencyKey: `ij:v1:LAND_CANDIDATE:${candidate.id}:${generation}`,
+      },
+      select: { id: true },
+    });
+
+    await appendIntegrationJobEvent(tx, {
+      jobId: landJobId,
+      key: 'owner-approved',
+      kind: 'ENQUEUED',
+      actor: { type: 'OWNER', userId: ownerId },
+      data: {
+        cause: 'DECISION',
+        approvalSource,
+        candidateId: candidate.id,
+        policyRevision: candidate.policyRevision,
+        ...(candidate.ownerApprovalQueuedAt ? { approvalQueuedAt: candidate.ownerApprovalQueuedAt.toISOString() } : {}),
+      },
+      text: approvalSource === 'OWNER_APPROVED'
+        ? 'Owner approved landing candidate.'
+        : 'Owner approval, queued while another landing held the line, is landing now.',
+    });
 
     return {
-      candidateId: committed.candidateId,
-      state: 'LANDING',
-      landJobId: committed.landJobId,
-      candidateTreeSha: committed.candidateTreeSha,
-      policyRevision: committed.policyRevision,
+      landJobId,
+      wakeRunnerId: (await sessionMachineCheckout(tx, project?.coordinatorSessionId))?.runnerId ?? null,
+    };
+  }
+
+  /**
+   * Land the owner approvals queued while J1 was busy (§3.6, choice 8), oldest first, once their line
+   * is free. Each one is checked again by the merge door's own preconditions for its own tree and
+   * revision; one that no longer passes keeps no approval and is left to the reconcile pass. Called
+   * after a LAND_CANDIDATE job settles and on the reaper's tick. Returns the candidate ids it landed.
+   */
+  async promoteQueuedApprovals(): Promise<string[]> {
+    const queued = await this.prisma.projectLandingCandidate.findMany({
+      where: { state: 'AWAITING_OWNER', ownerApprovalQueuedAt: { not: null } },
+      orderBy: [{ ownerApprovalQueuedAt: 'asc' }, { id: 'asc' }],
+      select: { id: true, ownerId: true, projectId: true },
+      take: 100,
+    });
+    const landed: string[] = [];
+    for (const row of queued) {
+      let outcome: { landJobId: string | null; wakeRunnerId: string | null };
+      try {
+        outcome = await withTransactionRetry(this.prisma, async (tx) => {
+          const candidate = await lockCandidateForLandingInTx(tx, row);
+          if (!candidate || candidate.state !== 'AWAITING_OWNER' || candidate.ownerApprovalQueuedAt === null) {
+            return { landJobId: null, wakeRunnerId: null };
+          }
+          if (await serialLineBusyInTx(tx, candidate)) return { landJobId: null, wakeRunnerId: null };
+          const { policy, plan, steps } = await readLandTreeInputsInTx(tx, candidate);
+          const refusal = landTreePreconditionFailure({
+            candidate,
+            policy,
+            plan,
+            steps,
+            mode: {
+              kind: 'OWNER_APPROVE',
+              candidateTreeSha: candidate.candidateTreeSha ?? '',
+              policyRevision: candidate.policyRevision,
+            },
+          });
+          if (refusal) {
+            await tx.projectLandingCandidate.update({
+              where: { id: candidate.id },
+              data: { ownerApprovalQueuedAt: null },
+              select: { id: true },
+            });
+            return { landJobId: null, wakeRunnerId: null };
+          }
+          return this.enterLandingOnOwnerApprovalInTx(tx, candidate, row.ownerId, 'QUEUED_OWNER_APPROVAL');
+        }, loggedRetry(this.logger, 'landingCandidate.promoteQueuedApproval'));
+      } catch (error) {
+        if (error instanceof J1TakenDuringApproval) continue;
+        throw error;
+      }
+      if (!outcome.landJobId) continue;
+      landed.push(row.id);
+      if (outcome.wakeRunnerId) this.realtime?.notifyRunnerWake(outcome.wakeRunnerId);
+      this.push?.scheduleBadgeSync(row.ownerId);
+    }
+    return landed;
+  }
+
+  /**
+   * "It's safe · let agents continue" (`POST /projects/:id/landings/:candidateId/clear-injection`,
+   * docs/landing-agent-first-design.md §3.4, R3, choice 10A). The owner read the content the gate flagged
+   * as a prompt injection on a candidate whose checks did not all finish, and hands it back to agents:
+   * the candidate goes `AWAITING_OWNER -> FAILED` (`VERIFICATION_INCOMPLETE`) with who cleared it and
+   * when, and its landing-fix item opens. Accepts exactly what sets `ownerActions.clearInjection`; any
+   * request carrying `X-Orbit-Session-Id` is refused first.
+   */
+  async clearInjection(input: {
+    ownerId: string;
+    projectId: string;
+    candidateId: string;
+    actingSessionId: string | undefined;
+  }): Promise<{ candidateId: string; state: 'FAILED'; failureCode: 'VERIFICATION_INCOMPLETE'; openItemId: string }> {
+    refuseLandingCandidateActingSession(input.actingSessionId);
+    const committed = await withTransactionRetry(this.prisma, async (tx) => {
+      const candidate = await lockCandidateForLandingInTx(tx, input);
+      if (!candidate) throw new NotFoundException('landing candidate not found');
+      if (candidate.state !== 'AWAITING_OWNER') {
+        throw new ConflictException({
+          code: 'CANDIDATE_NOT_AWAITING_OWNER',
+          message: `Cannot clear a flagged injection on a landing candidate in state ${candidate.state}.`,
+          state: candidate.state,
+        });
+      }
+      const { policy, plan, steps } = await readLandTreeInputsInTx(tx, candidate);
+      const actions = ownerActionsFor(candidate, policy, plan, steps);
+      if (!actions?.clearInjection) {
+        throw new ConflictException({
+          code: 'CANDIDATE_INJECTION_NOT_CLEARABLE',
+          message: 'Only a candidate the Policy Gate flagged as a prompt injection, with checks that did not all '
+            + 'finish, can be handed back to agents this way.',
+        });
+      }
+      const now = new Date();
+      const unfinished = unfinishedStepNames(steps);
+      const opened = await failAsVerificationIncompleteInTx(tx, {
+        ownerId: candidate.ownerId,
+        projectId: candidate.projectId,
+        candidateId: candidate.id,
+        detail: `The owner reviewed the content the Policy Gate flagged on tree ${candidate.candidateTreeSha?.slice(0, 7) ?? 'unknown'} `
+          + `and cleared it at ${now.toISOString()}. ${unfinished.length} check(s) had not finished: ${unfinished.join(', ')}. `
+          + 'Agents fix them and resubmit.',
+        data: { injectionClearedAt: now, injectionClearedByUserId: input.ownerId },
+        now,
+      });
+      return { candidate, openItemId: opened.itemId };
+    }, loggedRetry(this.logger, 'landingCandidate.clearInjection'));
+
+    await settleCandidateLanding(this.prisma, committed.candidate.landingId);
+    await this.openItems?.deliverForItems([committed.openItemId]).catch(() => undefined);
+    this.push?.scheduleBadgeSync(input.ownerId);
+    return {
+      candidateId: committed.candidate.id,
+      state: 'FAILED',
+      failureCode: 'VERIFICATION_INCOMPLETE',
+      openItemId: committed.openItemId,
     };
   }
 
@@ -1782,6 +2107,9 @@ export class LandingCandidateService implements OnModuleInit, OnModuleDestroy {
            AND "owner_id" = ${input.ownerId}::uuid
            FOR UPDATE`;
       if (!candidate) throw new NotFoundException('landing candidate not found');
+      if (candidate.state === input.to) {
+        return { candidate, from: input.to, to: input.to, terminal: false, receiptIds: [], alreadyApplied: true };
+      }
       assertValidCandidateTransition(candidate.state, input.to);
 
       const terminal = isTerminalCandidateState(input.to);
@@ -1830,7 +2158,7 @@ export class LandingCandidateService implements OnModuleInit, OnModuleDestroy {
     if (committed.terminal) {
       await this.settleAndCleanHoldingRefPostCommit(committed.candidate, `transition:${committed.to}`);
     }
-    if (committed.to === 'LANDED') {
+    if (!committed.alreadyApplied && committed.to === 'LANDED') {
       await this.deliverLandedPostCommit(committed.candidate.ownerId, committed.candidate.projectId, committed.candidate.id);
     }
 
@@ -2307,14 +2635,100 @@ export class LandingCandidateService implements OnModuleInit, OnModuleDestroy {
     };
   }
 
+  /** Select the stage's job, including each parallel shell step. Agent checks run in sessions. */
+  private strandedJobs(db: Pick<PrismaService, '$queryRaw'>, cutoff: Date, candidateId?: string) {
+    return db.$queryRaw<StrandedCandidateJob[]>`
+      SELECT c.id AS "candidateId", c.state AS "candidateState", c.owner_id AS "ownerId",
+             c.project_id AS "projectId", c.landing_id AS "landingId", s.id AS "stepId",
+             s.status AS "stepStatus", s.summary AS "stepSummary", s.stage_index AS "stageIndex",
+             j.id AS "jobId", j.kind, j.state, j.upstream_sha AS "upstreamSha", j.tested_sha AS "testedSha",
+             j.tested_tree_sha AS "testedTreeSha", j.landed_sha AS "landedSha", j.pull_request_id AS "pullRequestId",
+             j.error_code AS "errorCode", j.error_detail AS "errorDetail", j.checks, j.conflicts
+        FROM project_landing_candidate c
+        LEFT JOIN project_landing_plan_step s ON c.state = 'VERIFYING' AND s.candidate_id = c.id
+          AND (s.status = 'RUNNING' OR (s.status = 'INCONCLUSIVE' AND s.finished_at IS NULL)
+               OR (s.id = (SELECT last.id FROM project_landing_plan_step last WHERE last.candidate_id = c.id
+                            AND last.finished_at IS NOT NULL ORDER BY last.stage_index DESC, last.finished_at DESC LIMIT 1)
+                   AND NOT EXISTS (SELECT 1 FROM project_landing_plan_step live WHERE live.candidate_id = c.id
+                                    AND (live.status = 'RUNNING' OR (live.status = 'INCONCLUSIVE' AND live.finished_at IS NULL)))))
+        LEFT JOIN LATERAL (
+          SELECT j.* FROM project_integration_job j
+           WHERE j.landing_id = c.landing_id AND j.owner_id = c.owner_id
+             AND j.kind = CASE c.state WHEN 'PREPARING' THEN 'PREPARE_CANDIDATE'
+                                       WHEN 'VERIFYING' THEN 'LANDING_STEP_SHELL' ELSE 'LAND_CANDIDATE' END
+             AND (c.state <> 'VERIFYING' OR j.id = s.integration_job_id)
+           ORDER BY j.created_at DESC, j.id DESC LIMIT 1
+        ) j ON true
+       WHERE c.state IN ('PREPARING', 'VERIFYING', 'LANDING')
+         AND (s.kind IS NULL OR s.kind = 'SHELL')
+         AND GREATEST(s.finished_at, COALESCE(j.finished_at, j.updated_at, s.started_at, c.created_at)) <= ${cutoff}
+         AND (j.id IS NULL OR j.state NOT IN ${RUNNER_JOB_STATES_SQL})
+         ${candidateId ? Prisma.sql`AND c.id = ${candidateId}::uuid` : Prisma.empty}`;
+  }
+
+  async reconcileCandidateJobs(now = new Date()): Promise<void> {
+    const cutoff = new Date(now.getTime() - 60_000);
+    for (const job of await this.strandedJobs(this.prisma, cutoff)) {
+      try {
+        let detail = `No job exists for the candidate in ${job.candidateState}.`;
+        if (job.jobId !== null) {
+          try {
+            await this.replayCandidateJob(job);
+            continue;
+          } catch (error) {
+            if (!(error instanceof ConflictException || error instanceof BadRequestException)) throw error;
+            detail = `Cannot apply ${job.kind} result from job ${job.jobId}. ${error.message}`;
+          }
+        }
+        await this.failCandidateWithRouting({
+          candidateId: job.candidateId, ownerId: job.ownerId,
+          onlyIf: { state: job.candidateState }, kind: 'INTEGRATION_ERROR',
+          failureCode: job.jobId ? 'CANDIDATE_JOB_RESULT_INVALID' : 'CANDIDATE_JOB_MISSING',
+          title: 'Landing candidate cannot progress',
+          detail,
+          confirmInTx: async tx => (await this.strandedJobs(tx, cutoff, job.candidateId))
+            .some(row => row.stepId === job.stepId && row.jobId === job.jobId && row.state === job.state && row.stepStatus === job.stepStatus),
+        });
+      } catch (error) {
+        this.logger.warn(`Candidate ${job.candidateId} reconciliation failed: ${error}`);
+      }
+    }
+  }
+
+  private async replayCandidateJob(job: StrandedCandidateJob & CandidateJobSettledEvent): Promise<void> {
+    if (job.kind === 'LAND_CANDIDATE' && !['PULL_REQUEST', 'LANDED', 'ALREADY_LANDED',
+      'CANCELLED', 'ERROR', 'CHECK_FAILED', 'CONFLICT'].includes(job.state)) {
+      throw new ConflictException(`Unsupported land result ${job.state}.`);
+    }
+    if (job.state === 'PULL_REQUEST' && !job.pullRequestId) {
+      throw new ConflictException('Pull request result is missing the pull request ID.');
+    }
+    if (job.kind === 'LANDING_STEP_SHELL' && job.state === 'CANCELLED') {
+      // A cancelled candidate is excluded by the scan. A still-verifying candidate
+      // cannot accept a cancelled check as a pass.
+      throw new ConflictException('The verification job was cancelled.');
+    }
+    if (job.kind === 'LANDING_STEP_SHELL' && job.stepStatus !== 'RUNNING') {
+      // A crash can also fall between the step commit and advancing its stage.
+      await this.policyGate.advanceAfterStepFinished(job.ownerId, job.candidateId, job.stageIndex, {
+        stalled: job.errorCode === 'STEP_OUTPUT_STALLED',
+        wallTimeout: job.errorCode === 'STEP_WALL_TIMEOUT',
+        sandboxFailed: job.errorCode === 'SANDBOX_PROVISION_FAILED' || job.errorCode === 'SANDBOX_SEED_FAILED',
+        stallSummary: job.stepSummary ?? undefined,
+      });
+    } else {
+      await this.onIntegrationJobSettled(job, job.candidateId);
+    }
+  }
+
   /**
    * Post-commit hook invoked by `IntegrationJobRelay` / `deliverIntegrationAftermath` whenever
    * a `PREPARE_CANDIDATE`, `LANDING_STEP_SHELL`, or `LAND_CANDIDATE` job commits a result.
    */
-  async onIntegrationJobSettled(event: CandidateJobSettledEvent): Promise<void> {
+  async onIntegrationJobSettled(event: CandidateJobSettledEvent, replayCandidateId?: string): Promise<void> {
     if (!event.landingId) return;
     const candidate = await this.prisma.projectLandingCandidate.findFirst({
-      where: { landingId: event.landingId, ownerId: event.ownerId },
+      where: { id: replayCandidateId, landingId: event.landingId, ownerId: event.ownerId },
       orderBy: { createdAt: 'desc' },
       select: { id: true, state: true },
     });
@@ -2362,12 +2776,15 @@ export class LandingCandidateService implements OnModuleInit, OnModuleDestroy {
     }
 
     if (event.kind === 'LANDING_STEP_SHELL') {
-      const checks = Array.isArray(event.checks) ? (event.checks as Array<{ exitCode?: unknown; outputTail?: unknown }>) : [];
+      const checks = Array.isArray(event.checks)
+        ? (event.checks as Array<{ exitCode?: unknown; outputTail?: unknown; expectedExitCode?: unknown; baseline?: unknown; durationMs?: unknown }>)
+        : [];
       const firstCheck = checks[0];
       const exitCode = typeof firstCheck?.exitCode === 'number' ? firstCheck.exitCode : null;
-      const summary = typeof firstCheck?.outputTail === 'string' && firstCheck.outputTail.trim()
-        ? firstCheck.outputTail.trim().slice(-500)
-        : null;
+      const summary = shellStepResultSummary(firstCheck?.outputTail, event.errorDetail);
+      const detail = event.errorDetail && typeof event.errorDetail === 'object' && !Array.isArray(event.errorDetail)
+        ? (event.errorDetail as { wallCeilingSeconds?: unknown })
+        : {};
       await this.onShellStepCompleted({
         ownerId: event.ownerId,
         integrationJobId: event.jobId,
@@ -2375,123 +2792,142 @@ export class LandingCandidateService implements OnModuleInit, OnModuleDestroy {
         exitCode,
         errorCode: event.errorCode ?? null,
         summary,
+        ...(typeof firstCheck?.expectedExitCode === 'number' ? { expectedExitCode: firstCheck.expectedExitCode } : {}),
+        outputTail: typeof firstCheck?.outputTail === 'string' ? firstCheck.outputTail : null,
+        baseline: firstCheck?.baseline,
+        wallCeilingSeconds: typeof detail.wallCeilingSeconds === 'number' ? detail.wallCeilingSeconds : null,
+        durationMs: typeof firstCheck?.durationMs === 'number' ? firstCheck.durationMs : null,
       });
       return;
     }
 
     if (event.kind === 'LAND_CANDIDATE') {
-      const fullCandidate = await this.prisma.projectLandingCandidate.findFirst({
-        where: { id: candidate.id, ownerId: event.ownerId },
-        select: {
-          id: true,
-          ownerId: true,
-          projectId: true,
-          codebaseId: true,
-          landingId: true,
-          baseSha: true,
-          candidateRef: true,
-          state: true,
-        },
-      });
-      if (!fullCandidate) return;
-
-      if (event.state === 'PULL_REQUEST') {
-        if (fullCandidate.state === 'LANDING') {
-          await this.transitionCandidateState({
-            ownerId: event.ownerId,
-            candidateId: fullCandidate.id,
-            to: 'PULL_REQUEST',
-            pullRequestId: event.pullRequestId ?? null,
-          });
-        }
-        return;
-      }
-
-      if (event.state === 'LANDED' || event.state === 'ALREADY_LANDED') {
-        if (!isTerminalCandidateState(fullCandidate.state)) {
-          await this.transitionCandidateState({
-            ownerId: event.ownerId,
-            candidateId: fullCandidate.id,
-            to: 'LANDED',
-            landedSha: event.landedSha ?? null,
-            integrationJobId: event.jobId,
-          });
-        } else if (fullCandidate.state === 'LANDED') {
-          // When `applyIntegrationJobResult` already moved the candidate to LANDED atomically in the
-          // job result transaction (with M9 receipts), still run post-commit cleanup, status
-          // derivation, and rev 47 PROJECT_MERGED_INTO_UPSTREAM wake idempotently.
-          await this.settleAndCleanHoldingRefPostCommit(fullCandidate, 'job:LANDED');
-          await this.deliverLandedPostCommit(fullCandidate.ownerId, fullCandidate.projectId, fullCandidate.id);
-        }
-        return;
-      }
-
-      if (isTerminalCandidateState(fullCandidate.state)) return;
-
-      if (event.state === 'CANCELLED') {
-        await this.cancelOrSupersedeCandidate({
-          ownerId: event.ownerId,
-          candidateId: fullCandidate.id,
-          targetState: 'CANCELLED',
-          reason: 'LAND_CANDIDATE job cancelled',
+      try {
+        await this.onLandCandidateJobSettled(event, candidate, replayCandidateId);
+      } finally {
+        // Whatever this job did, the serial line may be free now: land a queued owner approval (§3.6).
+        await this.promoteQueuedApprovals().catch((error) => {
+          this.logger.warn(`promoting queued landing approvals failed: ${(error as Error)?.message ?? error}`);
         });
-      } else if (event.errorCode === 'TARGET_MOVED') {
-        // Smart Catch-Up (D3, §7.4) triggered from either direct LANDING or PULL_REQUEST (J-T17).
-        const detailObj = event.errorDetail && typeof event.errorDetail === 'object' && !Array.isArray(event.errorDetail)
-          ? (event.errorDetail as { newBaseSha?: unknown; message?: unknown })
-          : null;
-        const explicitNewBase = typeof detailObj?.newBaseSha === 'string' && SHA40_RE.test(detailObj.newBaseSha.trim())
-          ? detailObj.newBaseSha.trim().toLowerCase()
-          : null;
-        const reportedUpstream = event.upstreamSha && SHA40_RE.test(event.upstreamSha.trim())
-          ? event.upstreamSha.trim().toLowerCase()
-          : null;
-        const newBaseSha = explicitNewBase
-          ?? (reportedUpstream && reportedUpstream !== fullCandidate.baseSha?.toLowerCase() ? reportedUpstream : null);
-        await this.handleUpstreamMoved({
+      }
+    }
+  }
+
+  private async onLandCandidateJobSettled(event: CandidateJobSettledEvent, candidate: { id: string }, replayCandidateId?: string): Promise<void> {
+    const fullCandidate = await this.prisma.projectLandingCandidate.findFirst({
+      where: { id: candidate.id, ownerId: event.ownerId },
+      select: {
+        id: true,
+        ownerId: true,
+        projectId: true,
+        codebaseId: true,
+        landingId: true,
+        baseSha: true,
+        candidateCommitSha: true,
+        candidateRef: true,
+        state: true,
+      },
+    });
+    if (!fullCandidate) return;
+
+    if (event.state === 'PULL_REQUEST') {
+      if (fullCandidate.state === 'LANDING') {
+        await this.transitionCandidateState({
           ownerId: event.ownerId,
           candidateId: fullCandidate.id,
-          oldBaseSha: fullCandidate.baseSha,
-          newBaseSha,
+          to: 'PULL_REQUEST',
           pullRequestId: event.pullRequestId ?? null,
-          reason: typeof detailObj?.message === 'string' ? detailObj.message : undefined,
-        });
-      } else if (event.state === 'ERROR' || event.state === 'CHECK_FAILED' || event.state === 'CONFLICT') {
-        const failureCode: CandidateFailureCode = event.errorCode === 'PULL_REQUEST_CLOSED'
-          ? 'PULL_REQUEST_CLOSED'
-          : event.errorCode === 'PULL_REQUEST_HEAD_CHANGED'
-            ? 'PULL_REQUEST_HEAD_CHANGED'
-            : event.errorCode === 'CHECK_FAILED' || event.state === 'CHECK_FAILED'
-              ? 'CHECK_FAILED'
-              : 'LAND_ERROR';
-        const checks = Array.isArray(event.checks)
-          ? (event.checks as Array<{ command?: unknown; outputTail?: unknown }>)
-          : [];
-        const checkTail = checks
-          .map((c) => (typeof c?.outputTail === 'string' ? c.outputTail : ''))
-          .filter(Boolean)
-          .join('\n')
-          .slice(-2_000) || null;
-        const detailObj = event.errorDetail && typeof event.errorDetail === 'object' && !Array.isArray(event.errorDetail)
-          ? (event.errorDetail as { message?: unknown })
-          : null;
-        const detail = typeof detailObj?.message === 'string' && detailObj.message.trim()
-          ? detailObj.message.trim()
-          : `LAND_CANDIDATE failed (${failureCode}).`;
-        await this.failCandidateWithRouting({
-          ownerId: event.ownerId,
-          candidateId: fullCandidate.id,
-          failureCode,
-          kind: failureCode === 'CHECK_FAILED' ? 'INTEGRATION_CHECK_FAILED' : 'INTEGRATION_ERROR',
-          title: failureCode === 'CHECK_FAILED'
-            ? 'Landing candidate check failed on target'
-            : `Landing candidate failed (${failureCode})`,
-          detail,
-          conflicts: event.conflicts ?? [],
-          retryAnchorJobId: event.jobId,
-          extraCheckOutputTail: checkTail,
         });
       }
+      return;
+    }
+
+    if (event.state === 'LANDED' || event.state === 'ALREADY_LANDED') {
+      if (!isTerminalCandidateState(fullCandidate.state)) {
+        const landedSha = event.landedSha ?? fullCandidate.candidateCommitSha;
+        if (!landedSha) throw new ConflictException('Land result has no landed or candidate commit SHA.');
+        await this.transitionCandidateState({
+          ownerId: event.ownerId,
+          candidateId: fullCandidate.id,
+          to: 'LANDED',
+          landedSha,
+          integrationJobId: event.jobId,
+        });
+      } else if (!replayCandidateId && fullCandidate.state === 'LANDED') {
+        // When `applyIntegrationJobResult` already moved the candidate to LANDED atomically in the
+        // job result transaction (with M9 receipts), still run post-commit cleanup, status
+        // derivation, and rev 47 PROJECT_MERGED_INTO_UPSTREAM wake idempotently.
+        await this.settleAndCleanHoldingRefPostCommit(fullCandidate, 'job:LANDED');
+        await this.deliverLandedPostCommit(fullCandidate.ownerId, fullCandidate.projectId, fullCandidate.id);
+      }
+      return;
+    }
+
+    if (isTerminalCandidateState(fullCandidate.state)) return;
+
+    if (event.state === 'CANCELLED') {
+      await this.cancelOrSupersedeCandidate({
+        ownerId: event.ownerId,
+        candidateId: fullCandidate.id,
+        targetState: 'CANCELLED',
+        reason: 'LAND_CANDIDATE job cancelled',
+      });
+    } else if (event.errorCode === 'TARGET_MOVED') {
+      // Smart Catch-Up (D3, §7.4) triggered from either direct LANDING or PULL_REQUEST (J-T17).
+      const detailObj = event.errorDetail && typeof event.errorDetail === 'object' && !Array.isArray(event.errorDetail)
+        ? (event.errorDetail as { newBaseSha?: unknown; message?: unknown })
+        : null;
+      const explicitNewBase = typeof detailObj?.newBaseSha === 'string' && SHA40_RE.test(detailObj.newBaseSha.trim())
+        ? detailObj.newBaseSha.trim().toLowerCase()
+        : null;
+      const reportedUpstream = event.upstreamSha && SHA40_RE.test(event.upstreamSha.trim())
+        ? event.upstreamSha.trim().toLowerCase()
+        : null;
+      const newBaseSha = explicitNewBase
+        ?? (reportedUpstream && reportedUpstream !== fullCandidate.baseSha?.toLowerCase() ? reportedUpstream : null);
+      await this.handleUpstreamMoved({
+        ownerId: event.ownerId,
+        candidateId: fullCandidate.id,
+        oldBaseSha: fullCandidate.baseSha,
+        newBaseSha,
+        pullRequestId: event.pullRequestId ?? null,
+        reason: typeof detailObj?.message === 'string' ? detailObj.message : undefined,
+      });
+    } else if (event.state === 'ERROR' || event.state === 'CHECK_FAILED' || event.state === 'CONFLICT') {
+      const failureCode: CandidateFailureCode = event.errorCode === 'PULL_REQUEST_CLOSED'
+        ? 'PULL_REQUEST_CLOSED'
+        : event.errorCode === 'PULL_REQUEST_HEAD_CHANGED'
+          ? 'PULL_REQUEST_HEAD_CHANGED'
+          : event.errorCode === 'CHECK_FAILED' || event.state === 'CHECK_FAILED'
+            ? 'CHECK_FAILED'
+            : 'LAND_ERROR';
+      const checks = Array.isArray(event.checks)
+        ? (event.checks as Array<{ command?: unknown; outputTail?: unknown }>)
+        : [];
+      const checkTail = checks
+        .map((c) => (typeof c?.outputTail === 'string' ? c.outputTail : ''))
+        .filter(Boolean)
+        .join('\n')
+        .slice(-2_000) || null;
+      const detailObj = event.errorDetail && typeof event.errorDetail === 'object' && !Array.isArray(event.errorDetail)
+        ? (event.errorDetail as { message?: unknown })
+        : null;
+      const detail = typeof detailObj?.message === 'string' && detailObj.message.trim()
+        ? detailObj.message.trim()
+        : `LAND_CANDIDATE failed (${failureCode}).`;
+      await this.failCandidateWithRouting({
+        ownerId: event.ownerId,
+        candidateId: fullCandidate.id,
+        failureCode,
+        kind: failureCode === 'CHECK_FAILED' ? 'INTEGRATION_CHECK_FAILED' : 'INTEGRATION_ERROR',
+        title: failureCode === 'CHECK_FAILED'
+          ? 'Landing candidate check failed on target'
+          : `Landing candidate failed (${failureCode})`,
+        detail,
+        conflicts: event.conflicts ?? [],
+        retryAnchorJobId: event.jobId,
+        extraCheckOutputTail: checkTail,
+      });
     }
   }
 
@@ -2534,6 +2970,7 @@ export class LandingCandidateService implements OnModuleInit, OnModuleDestroy {
     conflicts?: readonly string[];
     retryAnchorJobId?: string | null;
     extraCheckOutputTail?: string | null;
+    confirmInTx?: (tx: Prisma.TransactionClient) => Promise<boolean>;
     /** Fail the candidate only while it is still in this state (and on this POLICY_GATE session). */
     onlyIf?: { state: ProjectLandingCandidateState; policySessionId?: string };
   }): Promise<{ openItemId: string } | null> {
@@ -2562,6 +2999,7 @@ export class LandingCandidateService implements OnModuleInit, OnModuleDestroy {
       )) {
         return null;
       }
+      if (input.confirmInTx && !await input.confirmInTx(tx)) return null;
       assertValidCandidateTransition(candidate.state, 'FAILED');
       const now = new Date();
       await tx.projectLandingCandidate.update({
@@ -2886,7 +3324,9 @@ export class LandingCandidateService implements OnModuleInit, OnModuleDestroy {
         candidateTreeSha: input.binding.candidateTreeSha,
         policyRevision: input.binding.policyRevision,
       });
-      return { outcome: 'LANDING', candidateId: approved.candidateId, landJobId: approved.landJobId };
+      return approved.landJobId
+        ? { outcome: 'LANDING', candidateId: approved.candidateId, landJobId: approved.landJobId }
+        : { outcome: 'QUEUED', candidateId: approved.candidateId };
     } catch (error) {
       if (error instanceof ConflictException || error instanceof NotFoundException
         || error instanceof BadRequestException || error instanceof ForbiddenException) {
@@ -2903,11 +3343,14 @@ export class LandingCandidateService implements OnModuleInit, OnModuleDestroy {
    * its `owner_review_escalate_at` has passed, or its coordinator item is no longer open in the
    * coordinator's hands (closed or handed over) — and in either case no owner question bound to it is
    * still open, because then the owner already has it in front of them. Run on the reaper's tick.
+   * Only a candidate the owner could merge surfaces (docs/landing-agent-first-design.md R1, §2.3): one
+   * that is no longer landable goes to agents instead (`reconcileOwnerReview`), and one whose owner
+   * approval is queued behind the serial line (J1) stays where it is until it lands.
    * Returns the candidate ids it surfaced.
    */
   async surfaceOwnerReviewsDue(now: Date = new Date()): Promise<string[]> {
     const held = await this.prisma.projectLandingCandidate.findMany({
-      where: { state: 'AWAITING_OWNER', ownerReviewHolder: 'COORDINATOR' },
+      where: { state: 'AWAITING_OWNER', ownerReviewHolder: 'COORDINATOR', ownerApprovalQueuedAt: null },
       select: { id: true, ownerId: true, projectId: true, ownerReviewEscalateAt: true },
       take: 200,
     });
@@ -2932,6 +3375,11 @@ export class LandingCandidateService implements OnModuleInit, OnModuleDestroy {
       const due = candidate.ownerReviewEscalateAt !== null && candidate.ownerReviewEscalateAt.getTime() <= now.getTime();
       const letGo = !item || item.assignee !== 'COORDINATOR';
       if (!due && !letGo) continue;
+      const reach = await readOwnerReach(this.prisma, candidate.id);
+      if (!reach?.mayReachOwner) {
+        await this.reconcileOwnerReview(candidate);
+        continue;
+      }
       const moved = await this.prisma.$transaction(async (tx) => {
         const updated = await tx.projectLandingCandidate.updateMany({
           where: { id: candidate.id, state: 'AWAITING_OWNER', ownerReviewHolder: 'COORDINATOR' },
@@ -2957,6 +3405,86 @@ export class LandingCandidateService implements OnModuleInit, OnModuleDestroy {
       this.push?.scheduleBadgeSync(candidate.ownerId);
     }
     return surfaced;
+  }
+
+  /**
+   * The deploy-time reconcile (docs/landing-agent-first-design.md §9.2): every `AWAITING_OWNER` candidate
+   * the owner could not merge and that does not flag a prompt injection leaves the owner — re-gated when
+   * only its policy revision moved (R4), otherwise `FAILED` with `VERIFICATION_INCOMPLETE` and its
+   * landing-fix item opened (R2). Idempotent: a landable or injection candidate is left alone, and a
+   * second pass finds nothing. Run once at boot. Returns what it moved.
+   */
+  async reconcileOwnerReviews(): Promise<{ failed: string[]; regated: string[] }> {
+    const moved = { failed: [] as string[], regated: [] as string[] };
+    let cursor: string | undefined;
+    for (;;) {
+      const page = await this.prisma.projectLandingCandidate.findMany({
+        where: { state: 'AWAITING_OWNER', ...(cursor ? { id: { gt: cursor } } : {}) },
+        orderBy: { id: 'asc' },
+        select: { id: true, ownerId: true, projectId: true },
+        take: 200,
+      });
+      if (page.length === 0) break;
+      for (const row of page) {
+        const outcome = await this.reconcileOwnerReview(row).catch((error) => {
+          this.logger.warn(`reconciling landing candidate ${row.id} failed: ${(error as Error)?.message ?? error}`);
+          return null;
+        });
+        if (outcome === 'FAILED') moved.failed.push(row.id);
+        if (outcome === 'REGATED') moved.regated.push(row.id);
+      }
+      cursor = page[page.length - 1]!.id;
+    }
+    return moved;
+  }
+
+  /** One candidate of `reconcileOwnerReviews`; null when it may stay in front of the owner. */
+  private async reconcileOwnerReview(row: { id: string; ownerId: string; projectId: string }): Promise<'FAILED' | 'REGATED' | null> {
+    const reach = await readOwnerReach(this.prisma, row.id);
+    if (!reach || reach.candidate.state !== 'AWAITING_OWNER' || reach.mayReachOwner) return null;
+
+    const policyMovedOnly = reach.refusal?.body.code === 'LANDING_POLICY_REVISION_MISMATCH'
+      && reach.policyConfirmed
+      && reach.currentPolicyRevision !== null
+      && reach.candidate.policyRevision < reach.currentPolicyRevision;
+    if (policyMovedOnly) {
+      const regated = await withTransactionRetry(this.prisma, async (tx) => {
+        // Project first (rank 40), as the policy doors that move the revision lock it.
+        await tx.$queryRaw`
+          SELECT "id" FROM "project"
+           WHERE "id" = ${row.projectId}::uuid AND "owner_id" = ${row.ownerId}::uuid
+             FOR NO KEY UPDATE`;
+        return regateWaitingCandidatesInTx(tx, { ownerId: row.ownerId, projectId: row.projectId, now: new Date() });
+      }, loggedRetry(this.logger, 'landingCandidate.reconcileRegate'));
+      await settleRegatedLandings(this.prisma, regated);
+      for (const runnerId of regated.wakeRunnerIds) this.realtime?.notifyRunnerWake(runnerId);
+      this.push?.scheduleBadgeSync(row.ownerId);
+      return regated.superseded.some((old) => old.candidateId === row.id) ? 'REGATED' : null;
+    }
+
+    const failed = await withTransactionRetry(this.prisma, async (tx) => {
+      const candidate = await lockCandidateForLandingInTx(tx, row);
+      if (!candidate || candidate.state !== 'AWAITING_OWNER') return null;
+      const locked = await readOwnerReach(tx, row.id);
+      if (!locked || locked.mayReachOwner) return null;
+      const { steps } = await readLandTreeInputsInTx(tx, candidate);
+      const unfinished = unfinishedStepNames(steps);
+      const opened = await failAsVerificationIncompleteInTx(tx, {
+        ownerId: candidate.ownerId,
+        projectId: candidate.projectId,
+        candidateId: candidate.id,
+        detail: 'This candidate was waiting for the owner, but the owner could not merge it '
+          + `(${locked.refusal?.body.code ?? 'not landable'}${unfinished.length > 0 ? `: ${unfinished.join(', ')}` : ''}). `
+          + 'Orbit puts only a landing the owner can merge in front of them, so agents fix it and resubmit.',
+        now: new Date(),
+      });
+      return { landingId: candidate.landingId, itemId: opened.itemId };
+    }, loggedRetry(this.logger, 'landingCandidate.reconcileFail'));
+    if (!failed) return null;
+    await settleCandidateLanding(this.prisma, failed.landingId);
+    await this.openItems?.deliverForItems([failed.itemId]).catch(() => undefined);
+    this.push?.scheduleBadgeSync(row.ownerId);
+    return 'FAILED';
   }
 
   /**
