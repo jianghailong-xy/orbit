@@ -18,12 +18,23 @@ type testLink struct {
 	once    *sync.Once
 	latency time.Duration
 	gate    *sync.Mutex // held by a test to stall the writer
+	host    bool
 }
 
 func relayPair() (*testLink, *testLink) {
 	a, b := make(chan []byte, 64), make(chan []byte, 64)
 	done, once := make(chan struct{}), new(sync.Once)
-	return &testLink{in: a, out: b, done: done, once: once}, &testLink{in: b, out: a, done: done, once: once}
+	return &testLink{in: a, out: b, done: done, once: once, host: true}, &testLink{in: b, out: a, done: done, once: once}
+}
+
+// Bound the test's waits for the server. In the other direction the server
+// already enforces handshake and liveness, and closes the link on loss.
+// The test may be busy on disk, neither sending nor draining changes.
+func (l *testLink) timeout() <-chan time.Time {
+	if l.host {
+		return nil
+	}
+	return time.After(8 * time.Second)
 }
 func (l *testLink) ReadFragment() ([]byte, error) {
 	select {
@@ -31,7 +42,7 @@ func (l *testLink) ReadFragment() ([]byte, error) {
 		return p, nil
 	case <-l.done:
 		return nil, io.EOF
-	case <-time.After(8 * time.Second):
+	case <-l.timeout():
 		return nil, errors.New("timed out reading test relay")
 	}
 }
@@ -48,7 +59,7 @@ func (l *testLink) WriteFragment(p []byte) error {
 		return nil
 	case <-l.done:
 		return io.EOF
-	case <-time.After(8 * time.Second):
+	case <-l.timeout():
 		return errors.New("timed out writing test relay")
 	}
 }
@@ -118,11 +129,20 @@ func daemonOnLink(t *testing.T, cfg Config, latency time.Duration) *fakeDaemon {
 	d.until(MsgTypeMode)
 	return d
 }
-func (d *fakeDaemon) send(m *Message) { d.t.Helper(); mustOK(d.t, writeMessage(d.link, m)) }
+func (d *fakeDaemon) checkLink(err error) {
+	d.t.Helper()
+	if err != nil {
+		if why := d.s.LossReason(); why != "" {
+			d.t.Fatalf("%v: %s", err, why)
+		}
+		d.t.Fatal(err)
+	}
+}
+func (d *fakeDaemon) send(m *Message) { d.t.Helper(); d.checkLink(writeMessage(d.link, m)) }
 func (d *fakeDaemon) receive() *Message {
 	d.t.Helper()
 	w, err := readWire(d.link)
-	mustOK(d.t, err)
+	d.checkLink(err)
 	m, err := DecodeMessage(w)
 	mustOK(d.t, err)
 	if m.Type == MsgTypeChange || m.Type == MsgTypeTrust {
