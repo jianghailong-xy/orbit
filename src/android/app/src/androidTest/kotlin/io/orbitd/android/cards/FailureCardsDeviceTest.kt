@@ -17,7 +17,6 @@ import io.orbitd.android.core.protocol.Wire
 import kotlinx.coroutines.runBlocking
 import kotlinx.serialization.json.JsonObject
 import kotlinx.serialization.json.jsonObject
-import org.junit.Assert.assertFalse
 import org.junit.Rule
 import org.junit.Test
 import org.junit.runner.RunWith
@@ -26,10 +25,13 @@ import java.net.HttpURLConnection
 import java.net.URL
 
 /**
- * The failure cards and marks (docs/mocks/session-failure-cards), one journey per board row against the controlled
+ * The failure cards and marks (docs/mocks/session-failure-cards), one pass over every board row against the controlled
  * fixture: the session-list row says the class's mark as a chip at the right end of its second line, and the card under
  * the conversation says the class's title and sentence, in its tone. Captures land in files/a08-cards for the run's
  * evidence directory. Real Activity -> AuthSession -> HTTP -> the fixture; not a deployed account.
+ *
+ * One sign-in, one walk: the login page's remembered-email focus has crashed a second sign-in under the test's frame
+ * clock, so each case after the first is switched on the fixture and re-read, never signed in again.
  */
 @RunWith(AndroidJUnit4::class)
 class FailureCardsDeviceTest {
@@ -44,77 +46,77 @@ class FailureCardsDeviceTest {
         try { check(responseCode == 200); Wire.json.parseToJsonElement(inputStream.bufferedReader().use { it.readText() }).jsonObject } finally { disconnect() }
     }
     private fun await(text: String) { compose.waitUntil(15_000) { compose.onAllNodesWithText(text, substring = true).fetchSemanticsNodes().isNotEmpty() } }
+    /** A mark's chip, on the unmerged tree: the clickable row merges its descendants' text away from the merged one. */
+    private fun awaitTag(tag: String) { compose.waitUntil(15_000) { compose.onAllNodesWithTag(tag, useUnmergedTree = true).fetchSemanticsNodes().isNotEmpty() } }
     private fun capture(name: String) {
         instrument.uiAutomation.takeScreenshot().let { bitmap -> File(output, "$name.png").outputStream().use { bitmap.compress(Bitmap.CompressFormat.PNG, 100, it) }; bitmap.recycle() }
     }
+    /** Back to the directory, as the device's back button does it (the project's device tests). */
+    private fun EspressolessBack() = compose.runOnUiThread { compose.activity.onBackPressedDispatcher.onBackPressed() }
 
-    /** Signed in on the fixture's failure case [name], the session's row in view with the class's mark on it. */
-    private fun login(name: String) {
-        instrument.sendStatus(0, Bundle().apply { putString("a08_pid", Process.myPid().toString()) })
-        File(output, "identity.txt").writeText("sha=${BuildConfig.SOURCE_SHA}\ndirty=${BuildConfig.SOURCE_DIRTY}\n")
-        http("/__control", """{"reset":true,"case":"failure-$name"}""")
-        compose.waitUntil(10_000) { app.session.state.value !is AuthState.Restoring }
-        compose.chooseServer(server)
-        compose.onNodeWithText("Email").performTextReplacement("a08@example.test")
-        compose.onNodeWithText("Password").performTextReplacement("a08-fixture-password")
-        compose.pressSignIn()
-        compose.waitUntil(15_000) { app.session.state.value is AuthState.SignedIn && app.realtime.state.value.directoryFresh }
-        await("Card verification")
-    }
+    /** The board's rows: the fixture case, the row's mark, and the card's title and sentence. */
+    private data class BoardRow(val name: String, val mark: String, val title: String, val body: String)
+    private val rows = listOf(
+        BoardRow("harness-empty", "ORBIT_ERROR", "Orbit hit a problem",
+            "This wasn't caused by your message or your task. Nothing had run yet, so it's safe to try again."),
+        BoardRow("harness-work", "ORBIT_ERROR", "Orbit hit a problem",
+            "Some steps had already run. Continue picks up from there."),
+        BoardRow("harness-armed", "RETRYING", "Orbit hit a problem", "Trying again in"),
+        BoardRow("limit", "LIMIT_REACHED", "5-hour limit reached", "studio-mac's limit on Claude is used up."),
+        BoardRow("unavailable", "PROVIDER_UNAVAILABLE", "Provider unavailable", "Claude couldn't answer. Your message didn't cause this."),
+        BoardRow("auth-refused", "SIGN_IN_NEEDED", "Sign in to Claude Code",
+            "studio-mac's Claude Code sign-in was refused. Sign in again, then retry."),
+        BoardRow("auth-account", "SIGN_IN_NEEDED", "Claude account needs attention",
+            "Claude said: \"Credit balance is too low\". Fix it in your Claude account, then retry."),
+        BoardRow("setup", "SETUP_NEEDED", "studio-mac isn't ready for this run", "Claude Code isn’t installed on studio-mac"),
+        BoardRow("request", "MESSAGE_REFUSED", "Claude refused this message",
+            "Sending it again will get the same answer. Change the message and send it."),
+        BoardRow("task-check", "CHECK_FAILED", "The task's check failed", "The command exited with 1. The task expects 0."),
+        BoardRow("policy-gate", "WAITING_FOR_PREREQUISITE", "Waiting for a prerequisite",
+            "doesn't have the work this task depends on yet. Orbit stopped the run before it started."),
+        // Last: its card opens Show details for the raw error, the code and the session id.
+        BoardRow("none", "FAILED", "This run failed", "The engine exited unexpectedly."),
+    )
 
-    /** The board row [name]: its mark chip on the session's row, then the card's title and sentence under the conversation. */
-    private fun board(name: String, mark: String?, title: String, body: String) {
+    @Test fun theBoardsCardsAndMarks() {
         try {
-            login(name)
-            if (mark != null) { await(mark); capture("failure-$name-row") }
-            compose.onNodeWithText("Card verification").performClick()
-            await(title); await(body)
-            capture("failure-$name-card")
-            File(output, "failure-$name-result.txt").writeText("PASS\n")
+            instrument.sendStatus(0, Bundle().apply { putString("a08_pid", Process.myPid().toString()) })
+            File(output, "identity.txt").writeText("sha=${BuildConfig.SOURCE_SHA}\ndirty=${BuildConfig.SOURCE_DIRTY}\n")
+            // No remembered email: the login page's focus-on-prefill has crashed a sign-in under the test's frame clock.
+            File(app.noBackupFilesDir, "orbit/emails.bin").delete()
+            http("/__control", """{"reset":true,"case":"failure-${rows.first().name}"}""")
+            compose.waitUntil(10_000) { app.session.state.value !is AuthState.Restoring }
+            compose.chooseServer(server)
+            compose.onNodeWithText("Email").performTextReplacement("a08@example.test")
+            compose.onNodeWithText("Password").performTextReplacement("a08-fixture-password")
+            compose.pressSignIn()
+            compose.waitUntil(15_000) { app.session.state.value is AuthState.SignedIn && app.realtime.state.value.directoryFresh }
+            await("Card verification")
+            for ((i, row) in rows.withIndex()) {
+                if (i > 0) {
+                    http("/__control", """{"reset":true,"case":"failure-${row.name}"}""")
+                    runBlocking { app.realtime.refreshDirectory() }
+                }
+                // The row's chip says the class's mark before the page opens (the board's list row).
+                awaitTag("session-mark:${row.mark}")
+                capture("failure-${row.name}-row")
+                compose.onNodeWithText("Card verification").performClick()
+                await(row.title); await(row.body)
+                capture("failure-${row.name}-card")
+                if (row.name == "none") {
+                    compose.onNodeWithTag("session-failure-card:details-toggle").performClick()
+                    await("Code: UNCLASSIFIED")
+                    await("Session id:")
+                    capture("failure-none-details")
+                }
+                EspressolessBack()
+                await("Card verification")
+            }
+            File(output, "failure-cards-result.txt").writeText("PASS\n")
         } catch (error: Throwable) {
-            capture("failure-$name-failed"); throw error
+            capture("failure-cards-failed"); throw error
         } finally {
-            File(output, "failure-$name-journal.json").writeText(http("/__stats").toString())
-            runBlocking { app.session.logout() }
-        }
-    }
-
-    @Test fun harnessNothingRan() = board("harness-empty", "Orbit error", "Orbit hit a problem",
-        "This wasn't caused by your message or your task. Nothing had run yet, so it's safe to try again.")
-    @Test fun harnessWorkHadRun() = board("harness-work", "Orbit error", "Orbit hit a problem",
-        "Some steps had already run. Continue picks up from there.")
-    @Test fun harnessRetryArmed() = board("harness-armed", "Retrying", "Orbit hit a problem", "Trying again in")
-    @Test fun limitReached() = board("limit", "Limit reached", "5-hour limit reached", "studio-mac's limit on Claude is used up.")
-    @Test fun providerUnavailable() = board("unavailable", "Provider unavailable", "Provider unavailable",
-        "Claude couldn't answer. Your message didn't cause this.")
-    @Test fun signInRefused() = board("auth-refused", "Sign-in needed", "Sign in to Claude Code",
-        "studio-mac's Claude Code sign-in was refused. Sign in again, then retry.")
-    @Test fun accountNeedsAttention() = board("auth-account", "Sign-in needed", "Claude account needs attention",
-        "Claude said: \"Credit balance is too low\". Fix it in your Claude account, then retry.")
-    @Test fun setupNeeded() = board("setup", "Setup needed", "studio-mac isn't ready for this run", "Claude Code isn’t installed on studio-mac")
-    @Test fun messageRefused() = board("request", "Message refused", "Claude refused this message",
-        "Sending it again will get the same answer. Change the message and send it.")
-    @Test fun checkFailed() = board("task-check", "Check failed", "The task's check failed",
-        "The command exited with 1. The task expects 0.")
-    @Test fun waitingForPrerequisite() = board("policy-gate", "Waiting for prerequisite", "Waiting for a prerequisite",
-        "doesn't have the work this task depends on yet. Orbit stopped the run before it started.")
-    @Test fun unclassifiedFailure() = board("none", "Failed", "This run failed", "The engine exited unexpectedly.")
-
-    /** Show details, on every card: the raw error, the code and the session id, with Copy. */
-    @Test fun detailsHoldTheRawErrorTheCodeAndTheSessionId() {
-        try {
-            login("none")
-            compose.onNodeWithText("Card verification").performClick()
-            await("This run failed")
-            compose.onNodeWithTag("session-failure-card:details-toggle").performClick()
-            await("Code: UNCLASSIFIED")
-            await("Session id:")
-            capture("failure-none-details")
-            File(output, "failure-none-details-result.txt").writeText("PASS\n")
-        } catch (error: Throwable) {
-            capture("failure-none-details-failed"); throw error
-        } finally {
-            File(output, "failure-none-details-journal.json").writeText(http("/__stats").toString())
+            File(output, "failure-cards-journal.json").writeText(http("/__stats").toString())
             runBlocking { app.session.logout() }
         }
     }
