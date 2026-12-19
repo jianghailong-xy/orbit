@@ -3382,6 +3382,8 @@ final class ConsoleModel {
         // A row that names no task says nothing (a session's task never changes over its life),
         // so a payload that leaves it out is not taken as its end.
         if let task = session.taskId, taskID != task { taskID = task }
+        // The runner the failure card's presses open (`Open the runner`, `Open Machines & models`).
+        if let runner = session.assignedRunnerId, runnerID != runner { runnerID = runner }
         if !conversationStarted, CursorRuntime.conversationStarted(session) { conversationStarted = true }
         if sessionSourceState != session.sourceState { sessionSourceState = session.sourceState }
         if sessionSourceRefusalCode != session.sourceRefusalCode {
