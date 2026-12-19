@@ -20,8 +20,8 @@ import (
 )
 
 // bakeHarness is a bake against the fakes: a work directory, install media, and a guest whose powershell.exe is a
-// script answering the bake's three commands. Files in the guest's root change its answers: provision-fails and
-// encrypted.
+// script answering the bake's four commands. Files in the guest's root change its answers: provision-fails,
+// encrypted and task-enabled.
 type bakeHarness struct {
 	b    *baker
 	work string
@@ -46,6 +46,9 @@ case "$*" in
 *Win32_EncryptableVolume*)
 	[ -e %[1]s/encrypted ] && { echo "C: is not fully decrypted"; exit 1; }
 	echo "C: is fully decrypted." ;;
+*tasks-off.txt*)
+	[ -e %[1]s/task-enabled ] && { echo "Not disabled: PcaPatchDbTask (Ready)."; exit 1; }
+	echo "The 65 tasks are disabled." ;;
 *)
 	exit 9 ;;
 esac
@@ -179,6 +182,22 @@ func TestBakeRefusals(t *testing.T) {
 		t.Fatalf("an encrypted C: was captured: %v", err)
 	}
 	if err := os.Remove(filepath.Join(h.root, "encrypted")); err != nil {
+		t.Fatal(err)
+	}
+	// A task Windows turned back on after the provisioning disabled it.
+	if err := os.WriteFile(filepath.Join(h.root, "task-enabled"), nil, 0o600); err != nil {
+		t.Fatal(err)
+	}
+	if err := h.b.capture(ctx); err == nil || !strings.Contains(err.Error(), "scheduled tasks are still disabled") {
+		t.Fatalf("a capture with a task turned back on: %v", err)
+	}
+	if !strings.Contains(h.out.String(), `PcaPatchDbTask (Ready)`) {
+		t.Errorf("the check's answer did not reach stdout: %q", h.out.String())
+	}
+	if exists(h.b.p.imageConfig()) {
+		t.Error("a capture with a task turned back on wrote vm.json")
+	}
+	if err := os.Remove(filepath.Join(h.root, "task-enabled")); err != nil {
 		t.Fatal(err)
 	}
 

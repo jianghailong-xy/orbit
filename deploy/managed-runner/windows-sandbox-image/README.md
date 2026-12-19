@@ -91,7 +91,10 @@ Kept on purpose, although some fire at a restore too: licensing (`SoftwareProtec
 clock and `IMAGE_EXPIRED` read), `OrbitAgent`, Defender (real-time protection on; none of its tasks fired),
 `PI\Secure-Boot-Update`, the certificate tasks (`CertificateServicesClient\*`, `AppID\VerifiedPublisherCertStoreCheck`)
 and Windows Update's `UpdateOrchestrator\*`, which end at once because its service is off. A task missing from a new
-Windows build is logged and skipped; one that stays enabled fails the bake. **At each monthly rebuild, recheck the
+Windows build is logged and skipped; one that stays enabled fails the bake. The provisioning lists the tasks it
+disabled in `C:\orbit\tasks-off.txt`, and the capture checks them again just before its snapshot, failing if one is
+back on: in the 2026-12-19 bake, `PcaPatchDbTask`, `RegisterDeviceAccountChange` and `RegisterUserDevice` passed the
+provisioning's check and were enabled in a guest restored from the image. **At each monthly rebuild, recheck the
 list**: list the tasks that ran for real in a fresh Pod — only times clearly later than `set-time` count, because
 the scheduler stamps every overdue task at the jump — and add any new one that nothing needs.
 
@@ -111,7 +114,7 @@ so the guest's downloads reach the public internet and nothing private. Each Pod
 | Step | What happens |
 | --- | --- |
 | `install` | Windows Setup from the evaluation ISO, unattended from the cfg ISO that bake.sh builds: the answer file, both scripts, this commit's agent and the toolchain with its SHA-256 sums. At the first logon `orbit-setup.ps1` starts the agent. The bake then runs `orbit-provision.ps1` through the agent, saves `toolchain.json` and powers the guest off. |
-| `capture` | A timed cold boot to the agent's hello, three minutes to settle, then checks that `C:` is decrypted and the evaluation has at least 60 days left. Then the free space, the `clean` checkpoint, and the disk converted to compressed qcow2 beside the firmware variables and TPM state. |
+| `capture` | A timed cold boot to the agent's hello, three minutes to settle, then checks that `C:` is decrypted and the evaluation has at least 60 days left. Then the free space, a check that the provisioning's scheduled tasks are still disabled, the `clean` checkpoint, and the disk converted to compressed qcow2 beside the firmware variables and TPM state. |
 
 Each step's log is saved in the work directory as `install.log` or `capture.log`. QEMU's own logs are under `run/`, and
 a screenshot every two minutes is under `shots/`. Delete the profile's work directory to start it over.
