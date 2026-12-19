@@ -52,11 +52,21 @@ FAILURES = {
     'policy-gate': ('POLICY_GATE', 'DEPENDENCY_BASE_NOT_LANDED', 'DEPENDENCY_BASE_NOT_LANDED: missing', None, False),
     'none': (None, 'UNCLASSIFIED', 'The engine exited unexpectedly.', None, True),
 }
+# The failure cases' machine and accounts: the runner the session is assigned to, with both engines signed in and two Claude
+# models, and a configured key that also runs Claude — so the limit card's Switch account or model and the provider card's
+# Retry on <model> have somewhere to go, as they do on the board.
+FAILURE_RUNNER = {'id': 'a08-runner', 'name': 'studio-mac', 'displayName': 'studio-mac', 'online': True, 'status': 'ONLINE',
+    'version': '0.1.230', 'engines': [{'engine': 'claude', 'installed': True, 'auth': 'yes'},
+        {'engine': 'codex', 'installed': True, 'auth': 'yes'}],
+    'modelCatalog': {'claude': [{'value': 'claude-opus-5-5', 'label': 'Opus 5.5'},
+        {'value': 'claude-sonnet-5-5', 'label': 'Sonnet 5.5'}]}}
+FAILURE_PROVIDER = {'slug': 'youdao-1', 'label': 'Youdao', 'engines': ['claude']}
 def failure(name):
     cls, code, error, said, can_retry = FAILURES[name]
     detail = {'status': 'FAILED', 'runState': 'FAILED', 'runStatus': 'FAILED', 'phase': 'IDLE', 'released': True,
         'lastTurnOutcome': 'FAILED', 'provider': 'claude', 'engine': 'claude', 'model': 'claude-opus-5-5',
-        'assignedRunnerId': 'a08-runner', 'assignedRunner': {'id': 'a08-runner', 'name': 'studio-mac'},
+        'assignedRunnerId': 'a08-runner', 'runnerId': 'a08-runner',
+        'assignedRunner': {'id': 'a08-runner', 'name': 'studio-mac'},
         'lastTurnAt': time.strftime('%Y-%m-%dT%H:%M:%SZ', time.gmtime()),
         'error': error, 'failureReason': {'class': cls, 'code': code, 'said': said, 'canRetry': can_retry}, 'taskId': TID}
     if name == 'harness-armed':
@@ -193,6 +203,9 @@ class Handler(BaseHTTPRequestHandler):
         value = snapshot(); stand = value['standing']
         if path == '/api/users/me': return self.reply({'id':'a08-user','email':'a08@example.test','name':'A08'})
         if path == '/api/workspaces': return self.reply([{'id':WS,'name':'Card fixture','enabled':True}])
+        if state['case'].startswith('failure-'):
+            if path == '/api/runners': return self.reply([FAILURE_RUNNER])
+            if path == '/api/providers': return self.reply([FAILURE_PROVIDER])
         if path == '/api/sessions':
             if query.get('view',['open'])[0] != 'open': return self.reply([])
             return self.reply([value['detail']] + ([SECOND] if state['mode'] == 'elsewhere' else []))

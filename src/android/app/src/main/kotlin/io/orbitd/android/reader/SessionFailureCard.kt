@@ -84,21 +84,29 @@ internal fun SessionFailureCard(app: OrbitApplication, handle: SessionHandle, co
         now = System.currentTimeMillis()
         if (retryAt != null) while (true) { delay(1_000); now = System.currentTimeMillis() }
     }
-    // What a re-send would carry, where the window holds no message of the reader's (AutoRetryCard's read).
-    LaunchedEffect(detail.text("id")) { console.reloadRetryState(); console.loadRetryText() }
+    // What a re-send would carry, where the window holds no message of the reader's (AutoRetryCard's read); and the runner,
+    // the providers and the catalog, which the machine's name, a configured key's label, Switch account or model and
+    // Retry on <model> read — asked for once as the card appears.
+    LaunchedEffect(detail.text("id")) {
+        console.reloadRetryState(); console.loadRetryText()
+        console.reload(); console.composer.refreshCatalog()
+    }
     val failedAtMs = detail.text("lastTurnAt")?.let { runCatching { Instant.parse(it).toEpochMilli() }.getOrNull() }
     val retrying = retryAt?.let { if (it > now) AutoRetryLogic.countdownText((it - now) / 1000.0) else "now" }
     val resetAtMs = if (cls == "PROVIDER_LIMIT") EngineErrors.parseQuotaResetAt(error, failedAtMs ?: now) ?: retryAt else null
     // The session runs on a configured key or pool, fixed in the provider's account, rather than on the engine's own sign-in.
     val apiKey = console.provider !in ProviderEngines.ALL_ENGINES
-    val copy = remember(detail, reason, retrying, now) {
+    // Read at composition, so the card recomputes when the runner and providers land: they name the machine, the account and
+    // a configured key on the card.
+    val runnerName = console.runnerName
+    val providerLabel = console.providers.firstOrNull { it.string("slug") == console.provider }?.string("label")
+    val copy = remember(detail, reason, retrying, now, runnerName, providerLabel) {
         SessionFailureCopy.card(SessionFailureCopy.Input(
             reason = reason, error = error,
-            provider = SessionFailureCopy.providerName(console.provider,
-                console.providers.firstOrNull { it.string("slug") == console.provider }?.string("label")),
+            provider = SessionFailureCopy.providerName(console.provider, providerLabel),
             engine = ProviderEngines.cliName(console.engine),
-            machine = console.runnerName,
-            account = if (apiKey) null else console.runnerName,
+            machine = runnerName,
+            account = if (apiKey) null else runnerName,
             apiKey = apiKey,
             retrying = retrying,
             workRan = SessionFailure.workRan(events, error, detail.text("engineStartedAt")),
