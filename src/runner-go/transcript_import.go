@@ -2,7 +2,7 @@ package main
 
 // Importing a local Claude Code transcript (`orbit session import`).
 //
-// The inverse of transcript_rebuild.go's replayMessagesFromEvents: where a rebuild turns
+// The inverse of transcript_rebuild.go's verbatimMessagesFromEvents: where a rebuild turns
 // Orbit's stored events back into transcript records, an import turns Claude's transcript
 // records back into the events Orbit stores for the transcript UI and search. The two are
 // pinned together by a round-trip self-check inside parseImportTranscript, so the inverse
@@ -49,7 +49,7 @@ type importRecord struct {
 // stores, in transcript order. It returns the recorded cwd, the title Claude gave the session
 // ("" if it never did) and the event list. The conversion is refused — with a sentence the CLI
 // and the failed-session record both show — when the file holds no real conversation or when
-// replaying the events through replayMessagesFromEvents would not reproduce the transcript.
+// replaying the events through verbatimMessagesFromEvents would not reproduce the transcript.
 // Images in tool results are left out of the events and an oversized record is clipped, so the
 // replay can be stored however long the conversation ran.
 //
@@ -71,7 +71,7 @@ func parseImportTranscript(path string, skipped func(line int)) (cwd, title stri
 		lastTs  time.Time
 	)
 
-	// The direct side mirrors replayMessagesFromEvents' open-tool flush, so the round-trip
+	// The direct side mirrors verbatimMessagesFromEvents' open-tool flush, so the round-trip
 	// check passes for a transcript that ended mid-tool: both sides synthesize the same
 	// "no result recorded" answer. Events describe what happened and never invent results.
 	flushPending := func(ts time.Time) {
@@ -246,7 +246,7 @@ func parseImportTranscript(path string, skipped func(line int)) (cwd, title stri
 		}
 		return "", "", nil, fmt.Errorf("transcript %s holds no conversation (%s)", path, why)
 	}
-	replayed, _, _ := replayMessagesFromEvents(out)
+	replayed := verbatimMessagesFromEvents(out)
 	if len(replayed) != len(direct) {
 		return "", "", nil, fmt.Errorf("transcript replay self-check failed: %d messages replayed, %d read", len(replayed), len(direct))
 	}
