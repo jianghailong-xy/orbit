@@ -6,6 +6,8 @@ import { test } from 'node:test';
 import {
   askWikiSystemModel,
   probeWikiSystemModel,
+  WIKI_MODEL_REPETITION_ERROR,
+  wikiAnswerRepetition,
   WikiModelError,
   type WikiModelCall,
   type WikiModelEndpoint,
@@ -245,7 +247,7 @@ test('a server that keeps the stream open after message_stop still answers, a mo
   assert.ok(Date.now() - started < 5_000, 'the answer waited on a stream that was never going to end');
 });
 
-test('a call that runs past its own budget ends as other/timeout, carrying what had arrived', async (t) => {
+test('a call that runs past its own budget ends as retryable/timeout, carrying what had arrived', async (t) => {
   const model = await fakeModel(async (_request, response) => {
     streamHead(response);
     response.write(START + delta('half an answer'));
@@ -261,6 +263,69 @@ test('a call that runs past its own budget ends as other/timeout, carrying what 
   assert.equal(failure.partial, 'half an answer');
   assert.equal(failure.status, 200);
   assert.ok(Date.now() - started < 3_000, 'the budget did not end the call');
+});
+
+test('an answer that falls into a repetition loop is disconnected within a few hundred tokens, not at its budget, and that is the work\'s', async (t) => {
+  let disconnected!: () => void;
+  const gone = new Promise<void>((resolve) => {
+    disconnected = resolve;
+  });
+  const model = await fakeModel((_request, response) => {
+    streamHead(response);
+    response.write(START + delta('[{"kind":"pitfall","title":"Ceph'));
+    // As production's stuck answers did: one token after another, for as long as anyone listens.
+    const stuck = setInterval(() => response.write(delta(' Rau').repeat(5)), 2);
+    response.on('close', () => {
+      clearInterval(stuck);
+      disconnected();
+    });
+  });
+  t.after(() => model.close());
+  const failure = await failureOf(askWikiSystemModel(model.endpoint, { ...CALL, timeoutMs: 60_000 }));
+  assert.equal(failure.kind, 'other', 'not retried: the same question is not asked again');
+  assert.equal(failure.failure, 'repetition');
+  assert.ok(failure.message.startsWith(WIKI_MODEL_REPETITION_ERROR), failure.message);
+  assert.match(failure.message, /" Rau" over and over|"Rau " over and over|"au R" over and over|"u Ra" over and over/u);
+  assert.ok(failure.partial.startsWith('[{"kind":"pitfall","title":"Ceph Rau Rau'), 'what had arrived is carried, for whoever reads the request');
+  assert.ok(failure.partial.length < 1_400, `stopped at ${failure.partial.length} characters`);
+  // Disconnected for real: the server stops writing, and its slot is free.
+  await gone;
+});
+
+test('what counts as a repetition loop: production\'s stuck answers do, and nothing the longest repeating real answers did', () => {
+  const entry = (i: number) => JSON.stringify({ kind: 'pitfall', title: `Port ${i} is read at import`, summary: 'Set it before the module loads.', fields: {
+    trigger: { paths: [`src/app${i}.go`], commands: [] }, symptom: 'the server listens on 8080', cause: 'a package variable', fix: 'pass it in' },
+  anchors: { paths: [`src/app${i}.go`], commits: [] }, quotes: [{ ref: `t${i}`, text: 'the port was set too late' }] });
+  const entries = `[${Array.from({ length: 40 }, (_, i) => entry(i)).join(',\n')}]`;
+  const claims = `[${Array.from({ length: 60 }, (_, i) => JSON.stringify({ ref: `N${i}`, outcome: 'shown', reason: 'the call it cites shows exactly this' })).join(',')}]`;
+  const staleness = JSON.stringify({ titleNow: 'true', verdict: 'keep', evidence: [{ path: 'src/app.go', quote: 'func main() {\n\tport := os.Getenv("PORT")' }],
+    answersReason: 'The change renamed a variable; the entry names none.', rationale: 'src/app.go still reads PORT in main.' });
+  const row = `| ${'orbit-wiki-worker'.padEnd(40)} | ${'not configured'.padEnd(40)} | ${'see the runbook'.padEnd(48)} |\n`;
+  const real: Record<string, string> = {
+    'an extraction of forty entries': entries,
+    'sixty claims of the same outcome': claims,
+    'a staleness verdict': staleness,
+    // The longest repeats in the answers of 2026-12-05 to 12-18 that were answers: 385 characters, 5 × 65, and 704 (5 × 139).
+    'a quoted run of 385 of one character': `[{"quote":"${'草'.repeat(385)}`,
+    'a line of 65 characters five times': `## Steps\n${`${'- check the gateway log for the request id'.padEnd(64)}\n`.repeat(5)}`,
+    'a table row of 139 characters five times': `| a | b | c |\n${row.repeat(5)}`,
+    'a rule across the page': `Title\n${'='.repeat(400)}`,
+    'deep indentation': `{\n${' '.repeat(600)}`,
+  };
+  assert.equal(row.length, 139);
+  for (const [what, text] of Object.entries(real)) {
+    // However much of it has arrived, as the stream hands it over.
+    for (let end = 50; end < text.length + 50; end += 50) assert.equal(wikiAnswerRepetition(text.slice(0, end)), null, `${what}, at ${end}`);
+  }
+  for (const [what, text] of Object.entries({
+    'one token': ' Rau'.repeat(250),
+    'one token after an answer that began well': `${entries}${'duct'.repeat(250)}`,
+    'one character': '0'.repeat(1_000),
+    'a sentence': 'The pool is degraded and the OSD is down. '.repeat(25),
+    'a paragraph of 200 characters': `${'x'.repeat(99)}${'y'.repeat(101)}`.repeat(20),
+  })) assert.notEqual(wikiAnswerRepetition(text), null, what);
+  assert.equal(wikiAnswerRepetition(' Rau'.repeat(249)), null, 'a character short of the least a loop is');
+  assert.equal(wikiAnswerRepetition(`${' Rau'.repeat(400)}]`), null, 'a loop the answer came out of');
 });
 
 test('a call that hears nothing for the idle time is disconnected, and that is retryable', async (t) => {

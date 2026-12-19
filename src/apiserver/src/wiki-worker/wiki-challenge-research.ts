@@ -836,8 +836,8 @@ export async function researchWikiChallenge(
 }
 
 /**
- * A challenge whose investigation the model server could not carry, its requests' bounded tries spent: failed, for `why`, as an
- * investigation that got no answer is, so it is kept as that challenge's research failure and a later run asks again.
+ * A challenge whose investigation the model server could not carry, its requests' bounded tries spent, or whose answer fell into
+ * a repetition loop: failed, for `why`, as an investigation that got no answer is, so it is kept as that challenge's research failure and a later run asks again.
  */
 export function unansweredWikiChallenge(
   challenge: Awaited<ReturnType<typeof openWikiChallenges>>[number],
@@ -941,12 +941,19 @@ export async function researchWikiSpotCheck(
     ref: snapshot.sha, paths, ...finding, method: WIKI_CHALLENGE_TRIAGE.method, state: challengeState(entry.anchors, snapshot) };
 }
 
-/** A spot check whose investigation the model server could not carry: no answer, kept so, and a later run asks again. */
+/** A spot check whose investigation got no answer, as {@link unansweredWikiChallenge}'s: none, kept so, and a later run asks again. */
 export function unansweredWikiSpotCheck(candidate: WikiSpotCheckCandidate, snapshot: ChallengeSnapshot, why: string): WikiSpotCheckResearch {
   return { spotCheckId: candidate.id, entryId: candidate.entry.id, revision: candidate.entry.currentRevision,
     anchorFingerprint: JSON.stringify(candidate.entry.anchors), ref: snapshot.sha, paths: [],
     rationale: `The investigation gave no answer that could be taken: ${why}.`, evidence: [], read: [], rounds: 0, failed: true,
     method: WIKI_CHALLENGE_TRIAGE.method, state: challengeState(candidate.entry.anchors, snapshot) };
+}
+
+/** A path-modified entry whose investigation got no answer: failed, for `why`, so the sweep counts it unsettled and leaves it as it is. */
+export function unansweredWikiStaleness(candidate: WikiStalenessCandidate, snapshot: ChallengeSnapshot, why: string): WikiStalenessResearch {
+  return { entryId: candidate.id, revision: candidate.currentRevision, anchorFingerprint: JSON.stringify(candidate.anchors),
+    ref: snapshot.sha, paths: [], rationale: `The investigation gave no answer that could be taken: ${why}.`, evidence: [], read: [],
+    rounds: 0, failed: true };
 }
 
 /**

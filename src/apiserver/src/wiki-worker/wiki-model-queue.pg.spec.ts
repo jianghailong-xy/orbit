@@ -19,7 +19,8 @@
  *   7. a server error the stream carries mid-answer (`{"error": {..., "code": 500}}`, 2026-12-17) is retried on the
  *      backoff and the call then answers; one that keeps coming ends the request after its bounded tries, classed
  *      retryable, and a replay asks under the next attempt; a 4xx error in the stream ends the request at once, `other`;
- *      a call that runs out of its budget is tried and ended as the mid-stream error is (2026-12-18).
+ *      a call that runs out of its budget ends after that one call, retryable, and an answer that falls into a repetition
+ *      loop ends its request at once, `other` (both 2026-12-18).
  *
  *     bash scripts/run-pg-spec.sh src/apiserver/src/wiki-worker/wiki-model-queue.pg.spec.ts
  *
@@ -724,25 +725,38 @@ test('a 500 the stream keeps carrying ends the request after its bounded tries, 
   assert.equal(await wikiModelRequestAttempt(h.prisma as unknown as PrismaService, { jobId: h.owner.jobId, step: 'triageChallenges', unit: 'always' }), 2);
 });
 
-test('a call that runs out of its budget is retried, and one that always does ends retryable, as a mid-stream 500 does', { skip, timeout: 60_000 }, async () => {
+test('a call that runs out of its budget ends at once, retryable: its budget is not spent again here, and a replay asks again', { skip, timeout: 60_000 }, async () => {
   const h = await boot();
   await reset(h);
   const queue = scheduler(h, await modelUp(h), 2, {}, 1_000);
   // Every answer starts and never ends: the gate is not released.
   h.model.behaviour.answer = () => ({ kind: 'stream', chunks: ['half'], holdAfter: 1 });
   const id = await enqueue(h, 'extract', 'slow', { prompt: 'too slow' });
-  for (let tries = 1; tries < WIKI_MODEL_QUEUE.streamServerErrorMaxAttempts; tries += 1) {
-    await passNow(h, queue);
-    const row = await request(h, id);
-    assert.deepEqual([row.state, row.error_kind, row.attempts], ['queued', 'retryable', tries]);
-  }
+  await passNow(h, queue);
   await passNow(h, queue);
   await queue.onModuleDestroy();
   const ended = await request(h, id);
   assert.deepEqual([ended.state, ended.error_kind, ended.error], ['failed', 'retryable', 'the call ran out of its 1 s']);
-  assert.equal(hitsOf(h, 'too slow'), WIKI_MODEL_QUEUE.streamServerErrorMaxAttempts);
+  assert.equal(hitsOf(h, 'too slow'), 1);
   assert.equal(await wikiModelRequestAttempt(h.prisma as unknown as PrismaService, { jobId: h.owner.jobId, step: 'extract', unit: 'slow' }), 2,
     'a replay asks again');
+});
+
+test('an answer that falls into a repetition loop ends its request at once, classed other, long before its budget, and a replay does not ask again', { skip, timeout: 60_000 }, async () => {
+  const h = await boot();
+  await reset(h);
+  const queue = scheduler(h, await modelUp(h));
+  // The stream stays open after it, as a stuck model's does: nothing but the loop itself can end the call.
+  h.model.behaviour.answer = () => ({ kind: 'stream', chunks: Array.from({ length: 60 }, () => ' Rau'.repeat(10)), holdAfter: 60 });
+  const id = await enqueue(h, 'extract', 'stuck', { prompt: 'a loop' });
+  await queue.runOnce();
+  await queue.whenIdle();
+  await queue.onModuleDestroy();
+  const ended = await request(h, id);
+  assert.deepEqual([ended.state, ended.error_kind, ended.attempts], ['failed', 'other', 0]);
+  assert.match(ended.error ?? '', /^the answer fell into a repetition loop: .* over and over, stopped at 1\d{3} characters$/u);
+  assert.equal(hitsOf(h, 'a loop'), 1);
+  assert.equal(await wikiModelRequestAttempt(h.prisma as unknown as PrismaService, { jobId: h.owner.jobId, step: 'extract', unit: 'stuck' }), 1);
 });
 
 test('a 4xx the stream carries ends the request at once, classed other, as before', { skip, timeout: 60_000 }, async () => {

@@ -455,7 +455,7 @@ export async function wikiModelRequestAttempt(
  * — a replay meets the rows its earlier attempts made and makes no new ones for them, so a call it reuses is not
  * counted again, and one an attempt made that its replay never asked again is still counted — with the tokens they
  * reported. A call is a request that answered; with `failed`, also one that ended in a failure of its own (a refusal, its
- * budget every time it was tried), but never one failed on its step's wait limit: that was the platform's, and the replay asks it again
+ * budget, a repetition loop), but never one failed on its step's wait limit: that was the platform's, and the replay asks it again
  * under the next attempt. `steps` narrows it to those of the job's steps.
  */
 export async function wikiJobModelCalls(

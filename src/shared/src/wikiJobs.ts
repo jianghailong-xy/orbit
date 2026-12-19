@@ -50,6 +50,11 @@ export const WIKI_JOB = {
    * many ends the job, because another attempt would only run into it again.
    */
   unexpectedMaxAttempts: 3,
+  /**
+   * The same limit for an attempt in which a model call ran out of its whole budget. Such a call held a slot of the shared
+   * model for that long and gave nothing, so the job may spend that in this many attempts at most.
+   */
+  timedOutMaxAttempts: 3,
   /** How often the loop looks for due work when nothing has nudged it. */
   pollSeconds: 5,
 } as const;
@@ -81,10 +86,10 @@ export const WIKI_MODEL_QUEUE = {
   /** The retryable-failure backoff, in seconds, by attempts already made (see wikiModelRetryDelaySeconds). */
   retryBackoffSeconds: [0, 10, 30],
   /**
-   * How many times in all a call is made while the server fails it mid-stream (an error event it classes retryable) or does
-   * not finish it inside its budget: on the backoff above. The last such failure ends the request (failed, error_kind retryable): the job
-   * reads it as the platform's, and a challenge's investigation ends with that challenge alone failed (contract
-   * `modelQueue.retry.streamServerError`).
+   * How many times in all a call is made while the server fails it mid-stream (an error event it classes retryable), on the
+   * backoff above. The last such failure ends the request (failed, error_kind retryable): the job reads it as the platform's,
+   * and a challenge's investigation ends with that challenge alone failed (contract `modelQueue.retry.streamServerError`).
+   * A call that runs out of its budget is made once (`modelQueue.retry.timedOut`).
    */
   streamServerErrorMaxAttempts: 3,
   /** How often a worker's loop looks for due work, and how often a job polls while it waits on a request. */
