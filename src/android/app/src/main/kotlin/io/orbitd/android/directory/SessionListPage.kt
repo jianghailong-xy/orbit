@@ -68,6 +68,9 @@ import kotlinx.coroutines.sync.Mutex
 import kotlinx.coroutines.sync.withLock
 import kotlinx.coroutines.withContext
 import kotlinx.serialization.builtins.ListSerializer
+import kotlinx.serialization.json.JsonPrimitive
+import kotlinx.serialization.json.contentOrNull
+import io.orbitd.android.core.cards.SessionFailureCopy
 
 /* A workspace's session list as iOS draws it on a phone (AgentsView `compactRow`, `sessionOptionsMenu`, the bottom search), and what
  * stands in for it before it has rows: the owner's pick of 2026-11-04, docs/mocks/android-cold-start-landing. */
@@ -224,8 +227,20 @@ internal fun SessionLiveMark(session: DirectorySession, watching: WatchSessionSu
         parked && (watching != null || session.resumesOnItsOwn) -> Icon(painterResource(R.drawable.ic_eye), null, Modifier.size(14.dp).testTag("session-mark-watching"), tint = muted)
         session.isRunningJob(watching) -> BreathingTerminal(Modifier.testTag("session-mark-jobs"))
         session.hasBackgroundProcess(watching) -> Icon(painterResource(R.drawable.ic_terminal), null, Modifier.size(14.dp).testTag("session-mark-services"), tint = muted)
-        session.displayRunState == RunState.FAILED && !session.retryPending(Instant.now()) && !session.error.orEmpty().lowercase().contains("offline") ->
-            Box(Modifier.size(7.dp).background(MaterialTheme.colorScheme.error, CircleShape).testTag("session-mark-failed"))
+        session.displayRunState == RunState.FAILED && !session.retryPending(Instant.now()) -> {
+            // "Disconnected" is read out of the error's words only from a server too old to send failureReason (web
+            // sessionFailedOffline); with it, the failure's class says what happened.
+            val offline = session.failureReason == null && session.error.orEmpty().lowercase().contains("offline")
+            if (!offline) {
+                // The dot's colour is the failure class's tone (docs/mocks/session-failure-cards); an older server's is red.
+                val dot = when (SessionFailureCopy.markOf((session.failureReason?.get("class") as? JsonPrimitive)?.contentOrNull)?.tone) {
+                    SessionFailureCopy.Tone.AMBER -> LocalOrbitColors.current.needsYou
+                    SessionFailureCopy.Tone.GREY -> muted
+                    else -> MaterialTheme.colorScheme.error
+                }
+                Box(Modifier.size(7.dp).background(dot, CircleShape).testTag("session-mark-failed"))
+            }
+        }
     }
 }
 
