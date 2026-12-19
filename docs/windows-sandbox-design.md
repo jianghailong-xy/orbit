@@ -166,7 +166,9 @@ production (W9, 2026-12-15), and the image and supervisor answer one each:
    seeded runs (runner-go's tree as the seed, `go mod download`, then the 129 root runner-go tests in one `go test`)
    peaked at 4.67, 4.74 and 4.71 GiB, at least 9.26 GiB under the guard. A delete's own TRIM reaches the overlay
    within seconds (4.74 → 4.39 GiB as `go test` exited and removed its files), so the overlay follows what the guest
-   keeps, and after ordinary work a full retrim has little left to return.
+   keeps, and after ordinary work a full retrim has little left to return. Space freed without a TRIM stays
+   allocated until a retrim: 2 GiB of random data deleted with NTFS delete notifications off left the overlay at
+   2.33 GiB, and `Optimize-Volume -ReTrim` (Defrag event 258, 28 s) brought it back to 0.40 GiB.
 
 **Shared identity.** Every clone shares the machine SID and the hostname `ORBIT-WIN`. This is acceptable for
 non-domain-joined ephemeral machines. The guest clock wakes at capture time, so PID 1 sets UTC through the agent right after every restore.
