@@ -208,3 +208,74 @@ scenario('a message whose own turn failed is still re-sent after a background tu
   const answer = await autoRetry.retryMessage(OWNER_ID, UNANSWERED_SESSION);
   assert.equal(answer.text, BURIED_MESSAGE);
 });
+
+const PRE_INBOX_REFUSED_SESSION = '01a0b1c1-0000-7000-8000-00000000e009';
+const DELEGATE_REPLY_REFUSED_SESSION = '01a0b1c1-0000-7000-8000-00000000e00a';
+const PRE_INBOX_MESSAGE = 'check why the second job failed and rerun it';
+const SIGNED_OUT_ERROR =
+  'Failed to authenticate: Claude Code is installed on this runner but not signed in — sign in from here, or run `claude auth login` on that machine.';
+
+scenario('a follow-up turn refused before /inbox (delivered_at NULL, outcome FAILED) is found for retry', async () => {
+  await seedSession(PRE_INBOX_REFUSED_SESSION, OWNER_ID);
+  await admin.query(
+    `UPDATE "session" SET last_turn_outcome = 'FAILED', error = $2 WHERE id = $1::uuid`,
+    [PRE_INBOX_REFUSED_SESSION, SIGNED_OUT_ERROR],
+  );
+  // Turn 1 was a background job wake that ran and was answered; Turn 2 is the owner's follow-up,
+  // refused in engineAuthPreflight before dequeueTurn could stamp delivered_at or echo a user event.
+  const wake = await admin.query<{ id: string }>(
+    `INSERT INTO "conversation_turn"("id","session_id","seq","client_turn_id","kind","content","status","delivered_at","answered_at","outcome")
+     VALUES (gen_random_uuid(),$1::uuid,1,'bg-wake:job-1','message','','ANSWERED',clock_timestamp(),clock_timestamp(),'ANSWERED')
+     RETURNING id`,
+    [PRE_INBOX_REFUSED_SESSION],
+  );
+  await admin.query(
+    `INSERT INTO "conversation_turn"("id","session_id","seq","client_turn_id","kind","content","status","delivered_at","answered_at","outcome","error")
+     VALUES (gen_random_uuid(),$1::uuid,2,'owner-followup-2','message',$2::text,'ANSWERED',NULL,clock_timestamp(),'FAILED',$3::text)`,
+    [PRE_INBOX_REFUSED_SESSION, PRE_INBOX_MESSAGE, SIGNED_OUT_ERROR],
+  );
+  await admin.query(
+    `INSERT INTO "run_event"("id","session_id","seq","type","payload","turn_id") VALUES
+       (gen_random_uuid(),$1::uuid,1,'user','{"text":"<background-job-wake>job-1</background-job-wake>"}'::jsonb,$2::uuid),
+       (gen_random_uuid(),$1::uuid,2,'assistant','{"text":"Android CI failed in both unit-test jobs."}'::jsonb,$2::uuid),
+       (gen_random_uuid(),$1::uuid,3,'turn_end','{"subtype":"success"}'::jsonb,$2::uuid),
+       (gen_random_uuid(),$1::uuid,4,'error',jsonb_build_object('message',$3::text),NULL)`,
+    [PRE_INBOX_REFUSED_SESSION, wake.rows[0].id, SIGNED_OUT_ERROR],
+  );
+
+  const answer = await autoRetry.retryMessage(OWNER_ID, PRE_INBOX_REFUSED_SESSION);
+  assert.equal(answer.text, PRE_INBOX_MESSAGE);
+  assert.equal(answer.nothingToResend, undefined);
+});
+
+scenario('an unarmed sign-in refusal on a delegate reply turn offers Continue rather than hiding Retry', async () => {
+  await seedSession(DELEGATE_REPLY_REFUSED_SESSION, OWNER_ID);
+  await admin.query(
+    `UPDATE "session" SET last_turn_outcome = 'FAILED', error = $2, retry_at = NULL WHERE id = $1::uuid`,
+    [DELEGATE_REPLY_REFUSED_SESSION, SIGNED_OUT_ERROR],
+  );
+  const first = await admin.query<{ id: string }>(
+    `INSERT INTO "conversation_turn"("id","session_id","seq","client_turn_id","kind","content","status","delivered_at","answered_at","outcome")
+     VALUES (gen_random_uuid(),$1::uuid,1,'owner-1','message',$2::text,'ANSWERED',clock_timestamp(),clock_timestamp(),'ANSWERED')
+     RETURNING id`,
+    [DELEGATE_REPLY_REFUSED_SESSION, BURIED_MESSAGE],
+  );
+  await admin.query(
+    `INSERT INTO "conversation_turn"("id","session_id","seq","client_turn_id","kind","content","status","delivered_at","answered_at","outcome","error")
+     VALUES (gen_random_uuid(),$1::uuid,2,'session-reply:subagent-1','message','','ANSWERED',NULL,clock_timestamp(),'FAILED',$2::text)`,
+    [DELEGATE_REPLY_REFUSED_SESSION, SIGNED_OUT_ERROR],
+  );
+  await admin.query(
+    `INSERT INTO "run_event"("id","session_id","seq","type","payload","turn_id") VALUES
+       (gen_random_uuid(),$1::uuid,1,'user',jsonb_build_object('text',$2::text),$3::uuid),
+       (gen_random_uuid(),$1::uuid,2,'assistant','{"text":"Delegating to orbit-ws05..."}'::jsonb,$3::uuid),
+       (gen_random_uuid(),$1::uuid,3,'turn_end','{"subtype":"success"}'::jsonb,$3::uuid),
+       (gen_random_uuid(),$1::uuid,4,'error',jsonb_build_object('message',$4::text),NULL)`,
+    [DELEGATE_REPLY_REFUSED_SESSION, BURIED_MESSAGE, first.rows[0].id, SIGNED_OUT_ERROR],
+  );
+
+  const answer = await autoRetry.retryMessage(OWNER_ID, DELEGATE_REPLY_REFUSED_SESSION);
+  assert.equal(answer.text, '');
+  assert.equal(answer.nothingToResend, true,
+    'with no auto-retry armed, the sign-in card must offer Continue instead of hiding Retry');
+});

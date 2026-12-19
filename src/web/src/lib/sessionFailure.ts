@@ -2,7 +2,7 @@ import { isAuthErrorText, isRetryableApiErrorText, isUsageLimitErrorText } from 
 import { sessionRunStateOf, type SessionStateSource } from './sessionState';
 
 /** A transcript event as these readings need it. */
-type FailureEvent = { seq?: number; type: string; payload?: unknown; turnId?: string | null };
+type FailureEvent = { seq?: number; type: string; payload?: unknown; turnId?: string | null; ts?: string };
 
 /**
  * Whether the failure card (docs/mocks/session-failure-cards) stands under the conversation: the session was released
@@ -34,6 +34,20 @@ export function failureWorkRan(events: readonly FailureEvent[], session: Session
 export function lastMessageSeq(events: readonly FailureEvent[]): number {
   for (let i = events.length - 1; i >= 0; i--) if (events[i].type === 'user') return events[i].seq ?? 0;
   return 0;
+}
+
+/** When the transcript recorded this failure: what a later sign-in is measured against. Null when no event since the last
+ *  message says the session's error. */
+export function failureEventTs(events: readonly FailureEvent[], error: string | null | undefined): string | null {
+  const said = error?.trim();
+  if (!said) return null;
+  for (let i = events.length - 1; i >= 0; i--) {
+    const { type, payload, ts } = events[i];
+    if (type === 'user') return null;
+    const p = payload as { message?: unknown; text?: unknown } | undefined;
+    if (String((type === 'error' ? p?.message : type === 'assistant' ? p?.text : null) ?? '').trim() === said) return ts ?? null;
+  }
+  return null;
 }
 
 /** The task check's own turn (a shell turn), whose bubble and output View check output scrolls to. */

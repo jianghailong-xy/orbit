@@ -12789,6 +12789,10 @@ button.chat-jump-start:focus-visible {
   background: var(--warning-bg);
   font-size: 13px;
 }
+.chat-authfix[data-signed-in='true'] {
+  border-color: var(--border);
+  background: var(--bg-raised);
+}
 .chat-authfix-head {
   display: flex;
   align-items: center;
@@ -13183,6 +13187,21 @@ button.chat-jump-start:focus-visible {
   border-color: var(--brand-border);
   color: var(--brand);
 }
+.chat-authfix[data-signed-in='true'] .chat-authfix-retry {
+  border-color: var(--brand-border);
+  background: var(--brand);
+  color: #fff;
+}
+.chat-authfix[data-signed-in='true'] .chat-authfix-retry:hover {
+  background: var(--brand-strong);
+  color: #fff;
+}
+.chat-authfix-note {
+  margin-top: 10px;
+  align-self: center;
+  color: var(--text-3);
+  font-size: 11.5px;
+}
 
 /* The refusal card over a conversation whose run never started (RunNeverStartedCard). Same
    skeleton as the remedy cards above — that is the point, one fact one card — plus the three
@@ -13232,6 +13251,9 @@ button.chat-jump-start:focus-visible {
 }
 [data-tone='amber'] > .chat-quota-head > .failure-icon {
   color: var(--warning);
+}
+.failure-card[data-signed-in='true'] > .chat-quota-head > .failure-icon {
+  color: var(--success);
 }
 .failure-details {
   margin-top: 12px;

@@ -1,4 +1,4 @@
-import { ClockCircleFilled, CloseCircleFilled, WarningFilled } from '@ant-design/icons';
+import { CheckCircleFilled, ClockCircleFilled, CloseCircleFilled, WarningFilled } from '@ant-design/icons';
 import {
   SESSION_FAILURE_ACTION_LABELS,
   SESSION_FAILURE_DETAILS,
@@ -20,6 +20,8 @@ export interface FailureCardFacts {
   error: string | null;
   code: string | null;
   sessionId: string;
+  /** A refused sign-in that is signed in again: the card is ready to send, and draws a check for its icon. */
+  signedIn?: boolean;
 }
 
 /** What each press does. One with no handler is not drawn: a press that goes nowhere is worse than none. */
@@ -77,7 +79,7 @@ export function FailureCardFrame({
   instead?: ReactNode;
 }) {
   const { copy } = facts;
-  const Icon = ICON[copy.tone];
+  const Icon = facts.signedIn ? CheckCircleFilled : ICON[copy.tone];
   const drawn = copy.actions.filter((id) => id === 'SHOW_DETAILS' || (id !== 'AUTO_RETRY' && presses[id]));
   const detailsInline = drawn.includes('SHOW_DETAILS');
   const primary = autoRetry ? undefined : drawn[0];
@@ -86,6 +88,7 @@ export function FailureCardFrame({
       className={neverStarted ? 'chat-authfix failure-card' : 'chat-quota failure-card'}
       data-tone={copy.tone}
       data-failure-code={facts.code ?? undefined}
+      data-signed-in={facts.signedIn ? 'true' : undefined}
     >
       <div className="chat-quota-head">
         <Icon className="failure-icon" />

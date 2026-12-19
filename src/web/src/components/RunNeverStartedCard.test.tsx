@@ -371,4 +371,20 @@ describe('the card as it is drawn', () => {
     expect(html).toContain('Disconnected — runner went offline');
     expect(html).toContain('Send it again');
   });
+
+  it('flips a signed-out run to ready and promotes Send it again once signed back in', () => {
+    const refused =
+      'Failed to authenticate: Claude Code is installed on this runner but not signed in — sign in from here, or run `claude auth login` on that machine.';
+    const before = facts({ status: 'FAILED', numTurns: 0, engineStartedAt: null, error: refused });
+    expect(before.why).toBe('Claude Code needs authentication');
+    expect(before.actions).toEqual(['open-providers', 'send-again']);
+
+    const after = facts(
+      { status: 'FAILED', numTurns: 0, engineStartedAt: null, error: refused },
+      { runnerName: 'Orbit Cloud', signedIn: true },
+    );
+    expect(after.why).toBe('Claude Code is signed in on “Orbit Cloud”');
+    expect(after.body).toBe('This runner is ready. Send your message again to continue.');
+    expect(after.actions).toEqual(['send-again', 'open-providers']);
+  });
 });

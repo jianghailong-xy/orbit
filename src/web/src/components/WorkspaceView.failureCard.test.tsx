@@ -83,6 +83,7 @@ describe('the failure card on the session page', { timeout: 60_000 }, () => {
   let client: QueryClient | null = null;
   let events: ReturnType<typeof event>[] = [];
   let session: ReturnType<typeof failed>;
+  let login: Record<string, unknown> = { status: 'idle' };
 
   const page = (): HTMLDivElement => container!;
   const cards = () => [...page().querySelectorAll<HTMLElement>('.failure-card')];
@@ -128,6 +129,7 @@ describe('the failure card on the session page', { timeout: 60_000 }, () => {
     (globalThis as { IS_REACT_ACT_ENVIRONMENT?: boolean }).IS_REACT_ACT_ENVIRONMENT = true;
     vi.stubGlobal('localStorage', { getItem: () => null, setItem: () => {}, removeItem: () => {} });
     vi.stubGlobal('EventSource', FakeEventSource);
+    login = { status: 'idle' };
     apiMock.mockReset();
     vi.mocked(getSession).mockReset();
     vi.mocked(getSessionEventPage).mockReset();
@@ -148,6 +150,7 @@ describe('the failure card on the session page', { timeout: 60_000 }, () => {
           lastProvider: 'claude', lastEngine: 'claude', runner: { id: RUNNER_ID, name: 'studio-mac', displayName: 'studio-mac' } }]);
       }
       if (path === '/providers') return reply([]);
+      if (path === `/runners/${RUNNER_ID}/login`) return reply(login);
       if (path.startsWith(`/sessions/${SESSION_PUBLIC}`)) {
         if (path.includes('/events/page')) return reply({ events, hasMore: false });
         if (path.includes('/diff')) return reply({ files: [] });
@@ -230,6 +233,69 @@ describe('the failure card on the session page', { timeout: 60_000 }, () => {
     await waitFor(() => expect(cards()).toHaveLength(1));
     expect(cards()[0].textContent).toContain('5-hour limit reached');
     expect(page().querySelectorAll('.chat-quota')).toHaveLength(1);
+  });
+
+  describe('a refused sign-in', () => {
+    const REFUSED =
+      'Failed to authenticate: Claude Code is installed on this runner but not signed in — sign in from here, or run `claude auth login` on that machine.';
+    const refused = () => failed(REFUSED, { ...reason('AUTH', 'CREDENTIAL_REFUSED'), finishedAt: '2026-12-18T11:21:00Z' });
+    const signedInAt = (at: string) => {
+      login = { status: 'done', engine: 'claude', account: null, url: null, userCode: null, message: null, at };
+    };
+    /** No second card for it: neither the transcript's own sign-in card nor the never-started one. */
+    const onlyTheFailureCard = () => {
+      expect(cards()).toHaveLength(1);
+      expect(page().querySelectorAll('.chat-authfix')).toHaveLength(0);
+      expect(page().querySelector('[data-run-never-started]')).toBeNull();
+      expect(said(REFUSED)).toBe(0);
+    };
+
+    it('draws one card, which an older sign-in does not settle', async () => {
+      signedInAt('2026-12-18T11:00:00Z');
+      await mount(refused(), [asked, failedWith(REFUSED)]);
+      await waitFor(() => expect(button('Try again')).not.toBeNull());
+      onlyTheFailureCard();
+      expect(cards()[0].textContent).toContain('Sign in to Claude Code');
+      expect(cards()[0].dataset.signedIn).toBeUndefined();
+      expect(button('Open Machines & models')!.dataset.primary).toBe('true');
+    });
+
+    it('says it is signed in once it is, and Try again sends the message', async () => {
+      signedInAt('2026-12-18T11:25:00Z');
+      await mount(refused(), [asked, failedWith(REFUSED)]);
+      await waitFor(() => expect(cards()[0]?.dataset.signedIn).toBe('true'));
+      onlyTheFailureCard();
+      expect(cards()[0].textContent).toContain('Signed in to Claude Code on “studio-mac”');
+      expect(cards()[0].textContent).not.toContain('was refused');
+      await waitFor(() => expect(button('Try again')?.dataset.primary).toBe('true'));
+      await act(async () => button('Try again')!.click());
+      await waitFor(() => expect(vi.mocked(resumeSession)).toHaveBeenCalledTimes(1));
+      expect(vi.mocked(resumeSession).mock.calls[0][1]).toBe(MESSAGE);
+    });
+
+    it('offers Continue when the refused turn had nothing of the reader’s to send again', async () => {
+      vi.mocked(getSessionRetryMessage).mockResolvedValue({ text: '', nothingToResend: true });
+      signedInAt('2026-12-18T11:25:00Z');
+      await mount(refused(), [
+        asked, event(2, 'assistant', { text: 'Done.' }), event(3, 'turn_end', { subtype: 'success' }), failedWith(REFUSED),
+      ]);
+      await waitFor(() => expect(button('Continue')?.dataset.primary).toBe('true'));
+      onlyTheFailureCard();
+      expect(button('Try again')).toBeNull();
+      await act(async () => button('Continue')!.click());
+      await waitFor(() => expect(vi.mocked(resumeSession)).toHaveBeenCalledTimes(1));
+      expect(vi.mocked(resumeSession).mock.calls[0][1]).toBe(CONTINUE_MESSAGE);
+    });
+
+    it('is not settled by a sign-in when the account itself needs attention', async () => {
+      const error = 'Credit balance is too low';
+      signedInAt('2026-12-18T11:25:00Z');
+      await mount(failed(error, reason('AUTH', 'ACCOUNT_ACTION_REQUIRED')), [asked, failedWith(error)]);
+      await waitFor(() => expect(button('Try again')).not.toBeNull());
+      expect(cards()).toHaveLength(1);
+      expect(cards()[0].textContent).toContain('Claude account needs attention');
+      expect(cards()[0].dataset.signedIn).toBeUndefined();
+    });
   });
 
   it('opens the prerequisite of a run a project rule stopped before it started', async () => {
