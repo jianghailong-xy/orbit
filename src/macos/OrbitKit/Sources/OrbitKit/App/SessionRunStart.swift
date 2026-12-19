@@ -312,6 +312,15 @@ public enum SessionRunStart {
                         footer: "No engine ran — your message is still here.")
         }
 
+        if isRuntimeNotInitialized(error) {
+            return Card(why: "The engine died before it could read your message",
+                        body: "\(machine) started the engine, and it stopped before reporting ready — nothing about your message caused it.",
+                        lines: [error],
+                        actions: [Action(kind: .sendItAgain, label: "Send it again"),
+                                  Action(kind: .openRunner, label: "Open the runner")],
+                        footer: endedFoot)
+        }
+
         if let upgrade = runnerUpgrade(error) {
             return Card(why: EngineAuth.antigravityTitle(.updateRunner, runnerName: runnerName),
                         body: "\(machine) runs Orbit runner \(runnerVersion?.isEmpty == false ? runnerVersion! : "an unknown version")"
@@ -406,6 +415,12 @@ public enum SessionRunStart {
     /// the server's bare `runner offline`.
     static func isRunnerOffline(_ error: String) -> Bool {
         error.lowercased().contains("offline")
+    }
+
+    /// Reaper startup watchdog (`<engine> runtime not initialized`, e.g. `antigravity runtime not initialized`):
+    /// the engine process never reported its initial conversation id within the startup budget (web's `ENGINE_DIED`).
+    static func isRuntimeNotInitialized(_ error: String) -> Bool {
+        error.lowercased().hasSuffix(" runtime not initialized")
     }
 
     /// The same advice every not-installed card in the app gives, character for character

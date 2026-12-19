@@ -1767,6 +1767,9 @@ public struct ArmAutoRetryRequest: Codable, Sendable {
 /// `ConsoleModel.retryMessageText`.
 public struct RetryMessage: Codable, Sendable {
     public let text: String
+    /// Attachments carried by the failed turn on the server (`{id, mime, name}`), so a manual retry
+    /// from a window holding no echoed `user` bubble still re-sends the images/files of that turn.
+    public let attachments: [TurnAttachment]?
     /// The card the words' echo carries when they are another Orbit session's (`sessionMessage`,
     /// apiserver session-message.ts): the Retry then asks the server to re-send them
     /// (`APIClient.resendRetryMessage`, `RetryRoute`). Nil for the owner's own words.
@@ -1776,8 +1779,10 @@ public struct RetryMessage: Codable, Sendable {
     /// swaps its verb for the platform's continue (`AutoRetryLogic.continueMessage`): sent by hand
     /// now, or by the server at the reset through the switch, which is the arm that owns it.
     public let nothingToResend: Bool?
-    public init(text: String, sessionMessage: SessionMessage? = nil, nothingToResend: Bool? = nil) {
+    public init(text: String, attachments: [TurnAttachment]? = nil,
+                sessionMessage: SessionMessage? = nil, nothingToResend: Bool? = nil) {
         self.text = text
+        self.attachments = attachments
         self.sessionMessage = sessionMessage
         self.nothingToResend = nothingToResend
     }

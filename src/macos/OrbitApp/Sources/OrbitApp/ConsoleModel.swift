@@ -1,3 +1,4 @@
+import AVFoundation
 import Foundation
 import Observation
 import UniformTypeIdentifiers
@@ -31,6 +32,12 @@ struct PendingAttachment: Identifiable, Equatable, Sendable {
     /// A small PNG thumbnail for an inline image, downsampled once at attach time so SwiftUI
     /// isn't re-decoding the full-resolution source on every body pass; nil for a non-image file.
     let previewImageData: Data?
+    /// A small PNG of a staged video's first frame, filled in shortly after attach time so the chip
+    /// draws like an image's (with a play badge); nil for anything else, or until the frame is read.
+    var videoPosterData: Data? = nil
+    /// Where a staged video's bytes sit on this device, so its thumbnail can play it before the upload
+    /// lands; nil for anything else, or until they're written.
+    var localVideoURL: URL? = nil
 
     /// True until the background upload resolves — drives the chip's spinner and makes a send that
     /// lands in this window wait for the bytes (mirrors the web composer's `status === 'uploading'`).
@@ -646,7 +653,15 @@ final class ConsoleModel {
     private var serverCapabilities: SessionCapabilities?
 
     // composer
-    var composerText = ""
+    var composerText = "" {
+        didSet {
+            guard composerText != oldValue else { return }
+            onDraftChanged?(composerText, pendingAttachments.map(\.mimeType))
+        }
+    }
+    /// Notifies `ConsoleRegistry` whenever unsent text or staged attachments change so the session
+    /// list row updates and text drafts persist across launches.
+    @ObservationIgnored var onDraftChanged: ((String, [String]) -> Void)?
     /// Picked inline `@` / `#` references keyed by their visible title after the sigil.
     /// Materialised into canonical `[title](orbit-<kind>:<id>)` links on send (web `composerRefs.ts`).
     var composerRefs: [String: ComposerPickedReference] = [:]
@@ -754,7 +769,12 @@ final class ConsoleModel {
     /// (web parity — `fastModeUsable`), and the value travels the way effort does: onto a live
     /// session's config, or into the payload of the create/resume that builds the process.
     var fastMode = false
-    private(set) var pendingAttachments: [PendingAttachment] = []
+    private(set) var pendingAttachments: [PendingAttachment] = [] {
+        didSet {
+            guard pendingAttachments != oldValue else { return }
+            onDraftChanged?(composerText, pendingAttachments.map(\.mimeType))
+        }
+    }
     /// The in-flight `attach` uploads, keyed by their chip's local id, so a send that lands while
     /// the bytes are still going up can wait for them instead of leaving them behind. Each upload
     /// clears its own entry when it resolves.
@@ -4024,7 +4044,8 @@ final class ConsoleModel {
         // Empty text still sends when something is staged to carry the message (see
         // `canSendAttachmentsAlone`) — but never as a shell turn: a bare `!` is a no-op that only
         // clears itself, and attachments mean nothing to a raw command (web ignores them there too).
-        guard !text.isEmpty || (!shell && (canSendAttachmentsAlone || replyContext?.target.sendsAlone == true)) else {
+        let carriesOverrideAttachments = overrideAttachments?.isEmpty == false && replyContext == nil && wikiChat?.create == nil
+        guard !text.isEmpty || (!shell && (canSendAttachmentsAlone || carriesOverrideAttachments || replyContext?.target.sendsAlone == true)) else {
             if shell, fromComposer { clearComposerDraft() }
             return
         }
@@ -4469,8 +4490,11 @@ final class ConsoleModel {
     /// are — the sending session's card, when they are another Orbit session's (`RetryRoute`).
     var lastUserMessage: (text: String, attachments: [TurnAttachment], sessionMessage: SessionMessage?) {
         for item in state.items.reversed() {
-            if case .user(let b) = item, !b.text.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty {
-                return (b.text, b.attachments, b.sessionMessage)
+            if case .user(let b) = item {
+                let words = (b.translation?.original ?? b.text)
+                if !words.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty {
+                    return (words, b.attachments, b.sessionMessage)
+                }
             }
         }
         return ("", [], nil)
@@ -4487,11 +4511,10 @@ final class ConsoleModel {
     /// alone hid the Retry button entirely on exactly the sessions a provider outage kills.
     /// Fetched by `refreshRetryText`, from the same chooser the automatic retry re-sends with
     /// (auto-retry.service `messageToResend`). Web parity: `AutoRetryHelp.onNeedRetryText`.
-    ///
-    /// Words only. The files a message went out with are read off its bubble, and a session with no
-    /// bubble to read has none to offer — so this stands in for `lastUserMessage.text` alone and
-    /// never for its attachments.
     private(set) var serverRetryText = ""
+    /// Attachments carried by the failed turn when the loaded window holds no echoed `user` bubble
+    /// (for example a first-turn startup failure, a pre-inbox follow-up failure, or a buried turn).
+    private(set) var serverRetryAttachments: [TurnAttachment] = []
     /// Whose those words are, when the server's answer says they are another Orbit session's
     /// (`RetryMessage.sessionMessage`): what routes the Retry to the server (`RetryRoute`).
     private(set) var serverRetrySender: SessionMessage?
@@ -4510,6 +4533,7 @@ final class ConsoleModel {
     /// the answer the asking produces.
     var retryWordsAreTheReaders: Bool {
         !lastUserMessageText.isEmpty && lastUserMessage.sessionMessage == nil
+            && !state.failureFollowsAnsweredMessage
     }
 
     /// What a retry sends: what is on screen when the reader sent it, and the server's answer when
@@ -4531,9 +4555,10 @@ final class ConsoleModel {
     /// on 2026-10-07 a card quoting the window's bubble (another session's, with the failure on a
     /// turn nobody sent) had its press answered with 'no message for a retry to re-send'.
     func refreshRetryText() async {
-        guard !retryWordsAreTheReaders, serverRetryText.isEmpty, serverRetrySender == nil else { return }
+        guard !retryWordsAreTheReaders, serverRetryText.isEmpty, serverRetryAttachments.isEmpty, serverRetrySender == nil else { return }
         let answer = try? await api.retryMessage(sessionID: sessionID)
         serverRetryText = answer?.text ?? ""
+        serverRetryAttachments = answer?.attachments ?? []
         serverRetrySender = answer?.sessionMessage
         serverNothingToResend = answer?.nothingToResend ?? false
     }
@@ -4578,9 +4603,9 @@ final class ConsoleModel {
             defer { retryInFlight = false }
             sendingAutoRetry = true
             defer { sendingAutoRetry = false }
-            // The files of the bubble THOSE words came from — and none at all when they came from
-            // the server's answer, which this client holds no bubble for.
-            await send(overrideText: text, overrideAttachments: readers ? last.attachments : [])
+            // The files of the bubble THOSE words came from — or the attachments the server's
+            // chooser found on the turn when this window holds no echoed bubble for it.
+            await send(overrideText: text, overrideAttachments: readers ? last.attachments : serverRetryAttachments)
         }
     }
 
@@ -5714,6 +5739,20 @@ final class ConsoleModel {
         pendingAttachments.append(PendingAttachment(id: uid, remoteID: nil, filename: filename,
                                                     mimeType: mimeType, byteCount: data.count,
                                                     previewImageData: preview))
+        if mimeType.lowercased().hasPrefix("video/") {
+            Task {
+                guard let url = await writeStagedVideo(data, id: uid, mimeType: mimeType, filename: filename) else { return }
+                // Removed (or failed) while the bytes were being written: nothing will play them.
+                guard let idx = pendingAttachments.firstIndex(where: { $0.id == uid }) else {
+                    try? FileManager.default.removeItem(at: url)
+                    return
+                }
+                pendingAttachments[idx].localVideoURL = url
+                guard let poster = await composerVideoPoster(url: url),
+                      let idx = pendingAttachments.firstIndex(where: { $0.id == uid }) else { return }
+                pendingAttachments[idx].videoPosterData = poster
+            }
+        }
         uploadTasks[uid] = Task {
             defer {
                 uploadTasks[uid] = nil
@@ -5728,6 +5767,9 @@ final class ConsoleModel {
                 if isImage { attachments.seed(id, data: data) }
                 pendingAttachments[idx].remoteID = id
             } catch {
+                if let url = pendingAttachments.first(where: { $0.id == uid })?.localVideoURL {
+                    try? FileManager.default.removeItem(at: url)
+                }
                 pendingAttachments.removeAll { $0.id == uid }
                 statusMessage = "Upload failed — \(filename): \(APIClient.failureReason(error))"
             }
@@ -5746,6 +5788,9 @@ final class ConsoleModel {
     }
 
     func removeAttachment(_ att: PendingAttachment) {
+        if let url = pendingAttachments.first(where: { $0.id == att.id })?.localVideoURL {
+            try? FileManager.default.removeItem(at: url)
+        }
         pendingAttachments.removeAll { $0.id == att.id }
         stagedUploadingImages[att.id] = nil
     }
@@ -5980,6 +6025,10 @@ final class ConsoleModel {
     /// read has not come back. Nil is `unread` here too, for the reason the two above give: a card
     /// that quietly claimed its question went away would be indistinguishable from a broken read.
     private(set) var openItems: ProjectOpenItemsView?
+    /// The newest Agent-First Landing candidate waiting on the owner's merge decision, read off
+    /// `openItems.awaitingLandingCandidate` so the nav-bar waiting capsule works even while the
+    /// `landing_submit_candidate` row is off-screen.
+    private(set) var awaitingLandingCandidate: ProjectLandingCandidate?
     /// The merge this project is asking its owner to confirm (§3.6). Two nils, and they mean
     /// different things: the property is nil while unread, and the read answers nil when this
     /// project is asking nothing — which is the ordinary case and draws no card.
@@ -6299,7 +6348,7 @@ final class ConsoleModel {
         guard let top = topVisibleItemID,
               let item = state.items.firstIndex(where: { $0.id == top }) else { return nil }
         // A landing card is its call's own row, so it lies where that item does.
-        if waitingLandingIDs.contains(rowID) {
+        if waitingLandingRowIDs.contains(rowID) {
             return state.items.firstIndex { $0.id == rowID }.map { $0 < item ? .above : .below }
         }
         guard let card = decisionCards.first(where: { $0.id == rowID }) else { return nil }
@@ -6312,17 +6361,42 @@ final class ConsoleModel {
     /// while it is drawn; one recycled off screen keeps its last answer until it is drawn again.
     private(set) var waitingLandingIDs: Set<String> = []
 
+    /// The mounted `landing_submit_candidate` item in `state.items` for `awaitingLandingCandidate`,
+    /// when one is waiting on the owner and its call is inside the loaded transcript window.
+    private var mountedAwaitingLandingItemID: String? {
+        guard let awaiting = awaitingLandingCandidate, OwnerReviewLanding.waitsOnOwner(awaiting) else { return nil }
+        return LandingCandidateCall.mountedItemID(for: awaiting, in: state.items)
+    }
+
+    /// All mounted `landing_submit_candidate` item IDs currently waiting on the owner: reported by
+    /// rendered cards (`waitingLandingIDs`) plus the server-hydrated `awaitingLandingCandidate`
+    /// matched against `state.items` even when that row has not been scrolled into view.
+    private var waitingLandingRowIDs: Set<String> {
+        var ids = waitingLandingIDs
+        if let mounted = mountedAwaitingLandingItemID { ids.insert(mounted) }
+        return ids
+    }
+
     /// What one landing card read of its candidate (`InlineLandingCandidateCardView`).
     func noteLandingCard(_ rowID: String, waitsOnOwner: Bool) {
-        guard waitingLandingIDs.contains(rowID) != waitsOnOwner else { return }
-        if waitsOnOwner { waitingLandingIDs.insert(rowID) } else { waitingLandingIDs.remove(rowID) }
+        if waitingLandingIDs.contains(rowID) != waitsOnOwner {
+            if waitsOnOwner { waitingLandingIDs.insert(rowID) } else { waitingLandingIDs.remove(rowID) }
+        }
+        // When a rendered landing card transitions out of waiting (e.g. after pressing Merge or
+        // Decline), clear the cached awaiting candidate immediately so the nav-bar capsule updates
+        // without waiting for the next poll, and refresh openItems from the server.
+        if !waitsOnOwner, rowID == mountedAwaitingLandingItemID {
+            awaitingLandingCandidate = nil
+            Task { await refreshRulerQuestions(force: true) }
+        }
     }
 
     /// Those landing cards in the conversation's order, leaving out one whose call has been trimmed
     /// out of the window: a press must scroll to a row that is there.
     private var waitingLandingRows: [BelowRow] {
-        guard !waitingLandingIDs.isEmpty else { return [] }
-        return state.items.filter { waitingLandingIDs.contains($0.id) }
+        let ids = waitingLandingRowIDs
+        guard !ids.isEmpty else { return [] }
+        return state.items.filter { ids.contains($0.id) }
             .map { BelowRow(rowID: $0.id, isQuestion: false, glyph: .merge) }
     }
 
@@ -6402,6 +6476,15 @@ final class ConsoleModel {
         // that fails leaves the last answer standing, and neither may close a card.
         if let items = try? await api.projectOpenItems(projectID: projectID) {
             openItems = items
+            let nextAwaiting = items.awaitingLandingCandidate.flatMap {
+                OwnerReviewLanding.waitsOnOwner($0) ? $0 : nil
+            }
+            awaitingLandingCandidate = nextAwaiting
+            if nextAwaiting == nil {
+                // Server reports no owner-awaiting candidate: clear any stale off-screen reports
+                // left from a card that was recycled before the merge settled elsewhere.
+                waitingLandingIDs.removeAll()
+            }
             // The questions that have ended first, each as the record it became where it ended,
             // with its question card let go of (`adoptQuestionRecords`). Then the open ones — but
             // not one this console already holds a record of: a read that left before an answer
@@ -7847,10 +7930,14 @@ final class ConsoleModel {
             let id = DeliveredDecisionCard(kind: .coordinatorQuestion(itemID: item.itemId)).id
             return decisionCards.contains { $0.id == id } ? id : nil
         case .promotionApproval:
-            return decisionCards.first {
+            if let legacy = decisionCards.first(where: {
                 if case .promotionApproval = $0.kind { return true }
                 return false
-            }?.id
+            })?.id {
+                return legacy
+            }
+            return LandingCandidateCall.mountedItemID(candidateID: item.itemId, in: state.items)
+                ?? mountedAwaitingLandingItemID
         // The exception that became the owner's, and the pause they lift: both by their own item's
         // id, which is the address the card was delivered under (`ExceptionCards.cards`). A pause
         // is drawn as the pause card because that is the card it is; every other item the owner's
@@ -8408,6 +8495,30 @@ func composerThumbnail(from data: Data, maxDimension: CGFloat = 96) -> Data? {
     #elseif os(iOS)
     let renderer = UIGraphicsImageRenderer(size: target)
     return renderer.pngData { _ in source.draw(in: CGRect(origin: .zero, size: target)) }
+    #endif
+}
+
+/// Writes a staged video's bytes to a temporary file, named with the extension its type names because
+/// AVFoundation tells a container by it, for its thumbnail to read the first frame from and to play.
+/// Off the main actor: a video can be tens of MB.
+func writeStagedVideo(_ data: Data, id: String, mimeType: String, filename: String) async -> URL? {
+    let url = FileManager.default.temporaryDirectory
+        .appendingPathComponent("orbit-staged-video-\(id)")
+        .appendingPathExtension(ChatAttachmentVideo.fileExtension(mime: mimeType, name: filename))
+    return (try? data.write(to: url, options: .atomic)) != nil ? url : nil
+}
+
+/// A staged video's first frame as a small PNG for the composer chip. Best-effort: nil leaves the
+/// name + size chip.
+func composerVideoPoster(url: URL, maxDimension: CGFloat = 96) async -> Data? {
+    let generator = AVAssetImageGenerator(asset: AVURLAsset(url: url))
+    generator.appliesPreferredTrackTransform = true
+    generator.maximumSize = CGSize(width: maxDimension, height: maxDimension)
+    guard let frame = try? await generator.image(at: .zero).image else { return nil }
+    #if os(macOS)
+    return NSBitmapImageRep(cgImage: frame).representation(using: .png, properties: [:])
+    #elseif os(iOS)
+    return UIImage(cgImage: frame).pngData()
     #endif
 }
 

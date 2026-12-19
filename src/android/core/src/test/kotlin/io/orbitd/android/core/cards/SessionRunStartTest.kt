@@ -86,6 +86,13 @@ class SessionRunStartTest {
         assertEquals(listOf(SessionRunStart.Kind.SEND_IT_AGAIN, SessionRunStart.Kind.CHAT_ABOUT_THIS), card.actions.map { it.kind })
     }
 
+    @Test fun aRuntimeThatNeverInitializedOffersAResend() {
+        val card = SessionRunStart.card(session(error = "antigravity runtime not initialized"), runnerName = "Orbit Cloud")!!
+        assertEquals("The engine died before it could read your message", card.why)
+        assertEquals(listOf("antigravity runtime not initialized"), card.lines)
+        assertEquals(listOf(SessionRunStart.Kind.SEND_IT_AGAIN, SessionRunStart.Kind.OPEN_RUNNER), card.actions.map { it.kind })
+    }
+
     @Test fun anEngineThatNeedsANewerRunnerWaitsForTheRunnersOwnUpdate() {
         val card = SessionRunStart.card(session(error = "OpenCode requires Orbit runner 0.1.82 or newer; update this runner first"),
             runnerName = "longdeMac-mini.local", runnerVersion = "0.1.120")!!

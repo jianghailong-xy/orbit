@@ -445,6 +445,11 @@ describe('the root of Orbit\'s hosted service, signed out', () => {
     expect(pricing!.textContent).toContain('Pay for cloud hardware, not for agents.');
     expect(pricing!.textContent).toContain('Own logins · $0 markup');
     expect(pricing!.textContent).toContain('Team runners, pools & secrets');
+    expect(pricing!.textContent).toContain('Cloud Machine');
+    expect(pricing!.textContent).toContain('2 cores · 4 GiB · 256 GiB disk');
+    expect(pricing!.textContent).toContain('4 cores · 8 GiB · 512 GiB disk');
+    expect(pricing!.textContent).toContain('4c · 8 GiB · 512 GiB disk / seat');
+    expect(pricing!.textContent).not.toContain('Cloud Runner');
     expect(pricing!.textContent).toContain('50 GiB');
     expect(pricing!.textContent).toContain('500 GiB');
     expect(pricing!.textContent).toContain('1 TiB / seat · shared pool');
@@ -505,6 +510,15 @@ describe('the root of Orbit\'s hosted service, signed out', () => {
 
     await openTab('Orbit Cloud');
     expect(drawing().textContent).toContain('sandbox_create');
+    expect(drawing().textContent).toContain('sandbox_stop');
+
+    const cloudSection = container.querySelector('#cloud');
+    expect(cloudSection?.querySelector('h2')?.textContent).toContain('A cloud development environment ready when you sign up');
+    expect(cloudSection?.querySelector('h2')?.textContent).toContain('elastic compute your agents use on demand and return at any time');
+    expect(cloudSection?.querySelector('.home-cloud-stage')?.textContent).toContain('Elastic Sandboxes');
+    expect(cloudSection?.querySelector('.home-cloud-stage')?.textContent).toContain('0 CPU · returned');
+    expect(cloudSection?.textContent).toContain('A cloud-based development environment for your agents');
+    expect(cloudSection?.textContent).toContain('Elastic compute available at any time');
 
     await openTab('What needs you');
     expect(drawing().textContent).toContain('Confirm this task is done?');
@@ -624,6 +638,48 @@ describe('the root of Orbit\'s hosted service, signed out', () => {
     tab.focus();
     const buttonEvent = await press({ key: ' ', code: 'Space' }, tab);
     expect(buttonEvent.defaultPrevented).toBe(false);
+  });
+
+  it('switches scenes in place without scroll-jacking when the hero is unpinned on mobile', async () => {
+    await visit('/');
+    const page = container.querySelector('.home-page') as HTMLDivElement;
+    const pin = container.querySelector('.home-pin') as HTMLDivElement;
+    const stage = pin.firstElementChild as HTMLDivElement;
+    const win = container.querySelector('.home-window') as HTMLDivElement;
+
+    // On mobile/tablet (<= 1020px), CSS removes the sticky pin travel so pin and stage match height.
+    Object.defineProperty(pin, 'offsetHeight', { value: 980, configurable: true });
+    Object.defineProperty(stage, 'offsetHeight', { value: 980, configurable: true });
+    win.scrollTop = 120;
+
+    const scrollToSpy = vi.fn();
+    page.scrollTo = scrollToSpy as typeof page.scrollTo;
+
+    await openTab('Orbit Cloud');
+    expect(scrollToSpy).not.toHaveBeenCalled();
+    expect(container.querySelector('[role="tabpanel"]')?.textContent).toContain('sandbox_create');
+    expect(pin.dataset.heroShrink).toBeUndefined();
+    expect((container.querySelector('.home-window') as HTMLDivElement).scrollTop).toBe(0);
+
+    await openTab('Your machines');
+    expect(scrollToSpy).not.toHaveBeenCalled();
+    expect(container.querySelector('[role="tabpanel"]')?.textContent).toContain('Add a machine');
+
+    // Resizing from a panned state into the unpinned layout resets any leftover inner scrollTop.
+    const activeWin = container.querySelector('.home-window') as HTMLDivElement;
+    activeWin.scrollTop = 90;
+    await act(async () => {
+      window.dispatchEvent(new Event('resize'));
+      await new Promise((resolve) => requestAnimationFrame(resolve));
+    });
+    expect(activeWin.scrollTop).toBe(0);
+
+    // Space stays native when the hero is not pinned.
+    const space = new KeyboardEvent('keydown', { key: ' ', code: 'Space', bubbles: true, cancelable: true });
+    await act(async () => {
+      window.dispatchEvent(space);
+    });
+    expect(space.defaultPrevented).toBe(false);
   });
 
   it('is only the root: any other address of the app still asks for a sign-in and comes back', async () => {

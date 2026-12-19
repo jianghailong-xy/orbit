@@ -1439,7 +1439,12 @@ export const unpinSession = (sessionId: string) =>
 // Continue (`CONTINUE_MESSAGE`, @orbit/shared) instead of offering a Retry that has nothing to
 // carry. Empty `text` without it means the sweep re-sends a reply or confirmation turn itself.
 export const getSessionRetryMessage = (sessionId: string) =>
-  api<{ text: string; sessionMessage?: SessionMessageCard; nothingToResend?: boolean }>(
+  api<{
+    text: string;
+    attachments?: Array<{ id: string; mime?: string; name?: string }>;
+    sessionMessage?: SessionMessageCard;
+    nothingToResend?: boolean;
+  }>(
     `/sessions/${sessionId}/retry-message`,
   );
 

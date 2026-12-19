@@ -18,6 +18,7 @@ import { isReleased, releaseWasFailure, type ReleaseFailureFacts } from '../comm
 import { SANDBOX_ON_ITS_WAY_STATES } from '../common/session-working';
 import { LEGACY_STATUS_SELECT, legacySessionStatus } from './session-legacy-words';
 import { isParked, type TurnStateFacts } from './session-turn-state';
+import { RUNNER_UNREACHABLE_BOUNCE_ERROR } from '../realtime/unreachable-conversation';
 
 /**
  * One Orbit session asking another for a reply, and the one outcome every such request comes to
@@ -875,25 +876,51 @@ export async function retryRecords(
  *
  * "Last" is by turn: message and shell turns are taken one at a time and in order, so a shell the owner
  * revived the session with after it is newer, and so is a message put back in the queue with a record of
- * its own. "The run ended under it": answered unrun, or — inside the very transaction that ends the run
- * and drains it, after the end is written — still out on its delivery.
+ * its own. "The run ended under it": answered unrun (`delivered_at` stamped by the inbox claim, or
+ * `outcome = 'FAILED'` recorded on the carrying turn when a pre-inbox startup check ended the run via
+ * `/finalize` before `inbox.next`, where `cancel_requested_at` stays null — distinct from `turnComplete`'s
+ * cancel-drain of an un-echoed turn in §8 criterion 23 and from a queued turn bounced behind an unreachable
+ * runner), or — inside the very transaction that ends the run and drains it, after the end is written —
+ * still out on its delivery.
  */
 async function lostDelivery(
   db: Pick<Prisma.TransactionClient, 'runEvent' | 'conversationTurn' | 'session'>,
   sessionId: string,
   records: readonly RetryRecord[],
 ): Promise<string | null> {
+  // A run refused before its engine polled /inbox (engineAuthPreflight, ensureEngine, a source or
+  // runtime-init refusal) never stamped `delivered_at`, yet its release recorded `outcome = 'FAILED'`
+  // on the queued turn the claim was for (`carryingTurnOf`). Include that carrying turn alongside a
+  // leased one so retry finds the turn that actually failed rather than an answered turn above it.
   const taken = await db.conversationTurn.findFirst({
-    where: { sessionId, kind: { in: ['message', 'shell'] }, deliveredAt: { not: null } },
+    where: {
+      sessionId,
+      kind: { in: ['message', 'shell'] },
+      OR: [
+        { deliveredAt: { not: null } },
+        {
+          outcome: 'FAILED',
+          OR: [{ error: null }, { error: { not: RUNNER_UNREACHABLE_BOUNCE_ERROR } }],
+        },
+      ],
+    },
     orderBy: { seq: 'desc' },
-    select: { id: true, seq: true, kind: true, status: true },
+    select: { id: true, seq: true, kind: true, status: true, deliveredAt: true, error: true },
   });
   const recorded = new Set(records.flatMap((record) => (record.turnId ? [record.turnId] : [])));
   if (!taken || taken.kind !== 'message' || recorded.has(taken.id)) return null;
-  if (taken.status !== 'ANSWERED') {
-    // The run is over: a reap or a finalize released it before draining its turns.
-    const session = await db.session.findUnique({ where: { id: sessionId }, select: { finishedAt: true } });
+  if (taken.status !== 'ANSWERED' || taken.deliveredAt == null) {
+    // The run is over: a reap or a finalize released it before draining its turns, or finalized a
+    // pre-inbox startup failure before any turn was leased (`cancelRequestedAt == null`, or reaped as
+    // `runner offline` / `<engine> runtime not initialized` where `forceFinalize` stamps `cancelRequestedAt`).
+    const session = await db.session.findUnique({
+      where: { id: sessionId },
+      select: { finishedAt: true, cancelRequestedAt: true },
+    });
     if (!session || !isReleased(session)) return null;
+    const reapedBeforeInbox =
+      taken.error === 'runner offline' || Boolean(taken.error?.endsWith(' runtime not initialized'));
+    if (taken.deliveredAt == null && session.cancelRequestedAt != null && !reapedBeforeInbox) return null;
   }
   // Looked for under the turn itself, not in the window of records.
   const reached = await db.runEvent.findFirst({

@@ -208,3 +208,148 @@ scenario('a message whose own turn failed is still re-sent after a background tu
   const answer = await autoRetry.retryMessage(OWNER_ID, UNANSWERED_SESSION);
   assert.equal(answer.text, BURIED_MESSAGE);
 });
+
+const PRE_INBOX_REFUSED_SESSION = '01a0b1c1-0000-7000-8000-00000000e009';
+const DELEGATE_REPLY_REFUSED_SESSION = '01a0b1c1-0000-7000-8000-00000000e00a';
+const PRE_INBOX_MESSAGE = 'check why the second job failed and rerun it';
+const SIGNED_OUT_ERROR =
+  'Failed to authenticate: Claude Code is installed on this runner but not signed in — sign in from here, or run `claude auth login` on that machine.';
+
+scenario('a follow-up turn refused before /inbox (delivered_at NULL, outcome FAILED) is found for retry', async () => {
+  await seedSession(PRE_INBOX_REFUSED_SESSION, OWNER_ID);
+  await admin.query(
+    `UPDATE "session" SET last_turn_outcome = 'FAILED', error = $2 WHERE id = $1::uuid`,
+    [PRE_INBOX_REFUSED_SESSION, SIGNED_OUT_ERROR],
+  );
+  // Turn 1 was a background job wake that ran and was answered; Turn 2 is the owner's follow-up,
+  // refused in engineAuthPreflight before dequeueTurn could stamp delivered_at or echo a user event.
+  const wake = await admin.query<{ id: string }>(
+    `INSERT INTO "conversation_turn"("id","session_id","seq","client_turn_id","kind","content","status","delivered_at","answered_at","outcome")
+     VALUES (gen_random_uuid(),$1::uuid,1,'bg-wake:job-1','message','','ANSWERED',clock_timestamp(),clock_timestamp(),'ANSWERED')
+     RETURNING id`,
+    [PRE_INBOX_REFUSED_SESSION],
+  );
+  await admin.query(
+    `INSERT INTO "conversation_turn"("id","session_id","seq","client_turn_id","kind","content","status","delivered_at","answered_at","outcome","error")
+     VALUES (gen_random_uuid(),$1::uuid,2,'owner-followup-2','message',$2::text,'ANSWERED',NULL,clock_timestamp(),'FAILED',$3::text)`,
+    [PRE_INBOX_REFUSED_SESSION, PRE_INBOX_MESSAGE, SIGNED_OUT_ERROR],
+  );
+  await admin.query(
+    `INSERT INTO "run_event"("id","session_id","seq","type","payload","turn_id") VALUES
+       (gen_random_uuid(),$1::uuid,1,'user','{"text":"<background-job-wake>job-1</background-job-wake>"}'::jsonb,$2::uuid),
+       (gen_random_uuid(),$1::uuid,2,'assistant','{"text":"Android CI failed in both unit-test jobs."}'::jsonb,$2::uuid),
+       (gen_random_uuid(),$1::uuid,3,'turn_end','{"subtype":"success"}'::jsonb,$2::uuid),
+       (gen_random_uuid(),$1::uuid,4,'error',jsonb_build_object('message',$3::text),NULL)`,
+    [PRE_INBOX_REFUSED_SESSION, wake.rows[0].id, SIGNED_OUT_ERROR],
+  );
+
+  const answer = await autoRetry.retryMessage(OWNER_ID, PRE_INBOX_REFUSED_SESSION);
+  assert.equal(answer.text, PRE_INBOX_MESSAGE);
+  assert.equal(answer.nothingToResend, undefined);
+});
+
+scenario('an unarmed sign-in refusal on a delegate reply turn offers Continue rather than hiding Retry', async () => {
+  await seedSession(DELEGATE_REPLY_REFUSED_SESSION, OWNER_ID);
+  await admin.query(
+    `UPDATE "session" SET last_turn_outcome = 'FAILED', error = $2, retry_at = NULL WHERE id = $1::uuid`,
+    [DELEGATE_REPLY_REFUSED_SESSION, SIGNED_OUT_ERROR],
+  );
+  const first = await admin.query<{ id: string }>(
+    `INSERT INTO "conversation_turn"("id","session_id","seq","client_turn_id","kind","content","status","delivered_at","answered_at","outcome")
+     VALUES (gen_random_uuid(),$1::uuid,1,'owner-1','message',$2::text,'ANSWERED',clock_timestamp(),clock_timestamp(),'ANSWERED')
+     RETURNING id`,
+    [DELEGATE_REPLY_REFUSED_SESSION, BURIED_MESSAGE],
+  );
+  await admin.query(
+    `INSERT INTO "conversation_turn"("id","session_id","seq","client_turn_id","kind","content","status","delivered_at","answered_at","outcome","error")
+     VALUES (gen_random_uuid(),$1::uuid,2,'session-reply:subagent-1','message','','ANSWERED',NULL,clock_timestamp(),'FAILED',$2::text)`,
+    [DELEGATE_REPLY_REFUSED_SESSION, SIGNED_OUT_ERROR],
+  );
+  await admin.query(
+    `INSERT INTO "run_event"("id","session_id","seq","type","payload","turn_id") VALUES
+       (gen_random_uuid(),$1::uuid,1,'user',jsonb_build_object('text',$2::text),$3::uuid),
+       (gen_random_uuid(),$1::uuid,2,'assistant','{"text":"Delegating to orbit-ws05..."}'::jsonb,$3::uuid),
+       (gen_random_uuid(),$1::uuid,3,'turn_end','{"subtype":"success"}'::jsonb,$3::uuid),
+       (gen_random_uuid(),$1::uuid,4,'error',jsonb_build_object('message',$4::text),NULL)`,
+    [DELEGATE_REPLY_REFUSED_SESSION, BURIED_MESSAGE, first.rows[0].id, SIGNED_OUT_ERROR],
+  );
+
+  const answer = await autoRetry.retryMessage(OWNER_ID, DELEGATE_REPLY_REFUSED_SESSION);
+  assert.equal(answer.text, '');
+  assert.equal(answer.nothingToResend, true,
+    'with no auto-retry armed, the sign-in card must offer Continue instead of hiding Retry');
+});
+
+const FIRST_TURN_IMAGE_SESSION = '01a0b1c1-0000-7000-8000-00000000e00b';
+const REAPED_FOLLOWUP_IMAGE_SESSION = '01a0b1c1-0000-7000-8000-00000000e00c';
+
+scenario('a first turn that failed before echoing returns its original displayPrompt and uploaded attachments', async () => {
+  const originalChinese = '1. 这个帮助页和首页风格一致。\n2. 图里面的内容移到帮助页里。';
+  const translatedEnglish = '1. Match the help page style to the home page.\n2. Move the content in the image into the help page.';
+  await admin.query(
+    `INSERT INTO "session"("id","owner_id","creator_id","workspace_id","assigned_runner_id",
+                           "title","prompt","provider","turn_state","num_turns","started_at",
+                           "retry_attempts","updated_at","finished_at","last_turn_outcome","error")
+     VALUES ($1::uuid,$2::uuid,$2::uuid,$3::uuid,$4::uuid,'help-page',$5::text,
+             'antigravity',NULL,0,clock_timestamp(),0,clock_timestamp(),clock_timestamp(),'FAILED',
+             'cannot safely inspect the checkout''s .agents configuration: input/output error')`,
+    [FIRST_TURN_IMAGE_SESSION, OWNER_ID, WORKSPACE_ID, RUNNER_ID, translatedEnglish],
+  );
+  const seeded = await admin.query<{ id: string }>(
+    `INSERT INTO "conversation_turn"("id","session_id","seq","client_turn_id","kind","content","display_prompt","translation_state","translation_lang","status","delivered_at","answered_at","outcome","error")
+     VALUES (gen_random_uuid(),$1::uuid,1,$2::text,'message',$3::text,$4::text,'DONE','zh-Hans','ANSWERED',NULL,clock_timestamp(),'FAILED','cannot safely inspect the checkout''s .agents configuration: input/output error')
+     RETURNING id`,
+    [FIRST_TURN_IMAGE_SESSION, SessionsService.initialTurnClientId(FIRST_TURN_IMAGE_SESSION), translatedEnglish, originalChinese],
+  );
+  const att = await admin.query<{ id: string }>(
+    `INSERT INTO "attachment"("id","owner_id","session_id","turn_id","mime_type","size_bytes","file_name","data")
+     VALUES (gen_random_uuid(),$1::uuid,$2::uuid,$3::uuid,'image/png',4,'mockup.png','\\x89504e47'::bytea)
+     RETURNING id`,
+    [OWNER_ID, FIRST_TURN_IMAGE_SESSION, seeded.rows[0].id],
+  );
+
+  const answer = await autoRetry.retryMessage(OWNER_ID, FIRST_TURN_IMAGE_SESSION);
+  assert.equal(answer.text, originalChinese, 'returns what the person typed, not the translated English');
+  assert.deepEqual(answer.attachments, [{ id: att.rows[0].id, mime: 'image/png', name: 'mockup.png' }]);
+});
+
+scenario('a follow-up turn reaped as runtime not initialized before /inbox returns its attachments and displayPrompt', async () => {
+  const followupChinese = '把这张截图里的横线也去掉。';
+  const followupEnglish = 'Remove the horizontal lines in this screenshot too.';
+  await seedSession(REAPED_FOLLOWUP_IMAGE_SESSION, OWNER_ID);
+  await admin.query(
+    `UPDATE "session" SET last_turn_outcome = 'FAILED', error = 'antigravity runtime not initialized',
+                          cancel_requested_at = clock_timestamp()
+      WHERE id = $1::uuid`,
+    [REAPED_FOLLOWUP_IMAGE_SESSION],
+  );
+  const turn1 = await admin.query<{ id: string }>(
+    `INSERT INTO "conversation_turn"("id","session_id","seq","client_turn_id","kind","content","status","delivered_at","answered_at","outcome")
+     VALUES (gen_random_uuid(),$1::uuid,1,'owner-1','message',$2::text,'ANSWERED',clock_timestamp(),clock_timestamp(),'ANSWERED')
+     RETURNING id`,
+    [REAPED_FOLLOWUP_IMAGE_SESSION, BURIED_MESSAGE],
+  );
+  const turn2 = await admin.query<{ id: string }>(
+    `INSERT INTO "conversation_turn"("id","session_id","seq","client_turn_id","kind","content","display_prompt","translation_state","translation_lang","status","delivered_at","answered_at","outcome","error")
+     VALUES (gen_random_uuid(),$1::uuid,2,'owner-2','message',$2::text,$3::text,'DONE','zh-Hans','ANSWERED',NULL,clock_timestamp(),'FAILED','antigravity runtime not initialized')
+     RETURNING id`,
+    [REAPED_FOLLOWUP_IMAGE_SESSION, followupEnglish, followupChinese],
+  );
+  const att2 = await admin.query<{ id: string }>(
+    `INSERT INTO "attachment"("id","owner_id","session_id","turn_id","mime_type","size_bytes","file_name","data")
+     VALUES (gen_random_uuid(),$1::uuid,$2::uuid,$3::uuid,'image/png',4,'followup.png','\\x89504e47'::bytea)
+     RETURNING id`,
+    [OWNER_ID, REAPED_FOLLOWUP_IMAGE_SESSION, turn2.rows[0].id],
+  );
+  await admin.query(
+    `INSERT INTO "run_event"("id","session_id","seq","type","payload","turn_id") VALUES
+       (gen_random_uuid(),$1::uuid,1,'user',jsonb_build_object('text',$2::text),$3::uuid),
+       (gen_random_uuid(),$1::uuid,2,'assistant','{"text":"Done with part 1."}'::jsonb,$3::uuid),
+       (gen_random_uuid(),$1::uuid,3,'turn_end','{"subtype":"success"}'::jsonb,$3::uuid)`,
+    [REAPED_FOLLOWUP_IMAGE_SESSION, BURIED_MESSAGE, turn1.rows[0].id],
+  );
+
+  const answer = await autoRetry.retryMessage(OWNER_ID, REAPED_FOLLOWUP_IMAGE_SESSION);
+  assert.equal(answer.text, followupChinese);
+  assert.deepEqual(answer.attachments, [{ id: att2.rows[0].id, mime: 'image/png', name: 'followup.png' }]);
+});

@@ -91,6 +91,30 @@ class AutoRetryLogicTest {
         assertEquals("Tried 3 times — “wikova” still can’t reach Google. Check its network, then retry.", gaveUp.body)
     }
 
+    @Test fun antigravityAbnormalExitAndCheckoutInspectNameTheRunner() {
+        val exited = AutoRetryNotice("Antigravity exited with code 2 before finishing the turn", false, false, false)
+        val exitedArmed = state(exited, retryAt = now + 30_000)
+        assertEquals("Antigravity exited unexpectedly", exitedArmed.title)
+        assertEquals("Antigravity stopped on “wikova” before finishing the turn — nothing about your message caused it. " +
+            "If this keeps happening, check that machine’s memory and disk space.", exitedArmed.body)
+        assertEquals("The runner may still be under load — this could fail again.", exitedArmed.retryNowNote)
+        assertFalse(exitedArmed.offersOtherModel)
+        val exitedGaveUp = state(exited, attempts = 3)
+        assertEquals("Tried 3 times — Antigravity keeps exiting on “wikova”. Check its memory and disk space, then retry.", exitedGaveUp.body)
+
+        val inspect = AutoRetryNotice(
+            "cannot safely inspect the checkout's .agents configuration: inspect \"/home/orbit/orbit/.git\": stat /home/orbit/orbit/.git: input/output error",
+            false, false, false)
+        val inspectArmed = state(inspect, retryAt = now + 30_000)
+        assertEquals("Couldn’t read the checkout", inspectArmed.title)
+        assertEquals("“wikova” hit a filesystem error while checking the checkout before starting — " +
+            "nothing about your message caused it, and nothing ran. If this keeps happening, check that machine’s disk.", inspectArmed.body)
+        assertEquals("The disk error may not have cleared — this could fail again.", inspectArmed.retryNowNote)
+        assertFalse(inspectArmed.offersOtherModel)
+        val inspectGaveUp = state(inspect, attempts = 3)
+        assertEquals("Tried 3 times — “wikova” still can’t read the checkout. Check its disk, then retry.", inspectGaveUp.body)
+    }
+
     @Test fun switchedOffCanBePutBack() {
         val s = state(notice(true), attempts = 1)
         assertFalse(s.armed); assertTrue(s.needsYou); assertTrue(s.canArm); assertTrue(s.showsAutoRow)

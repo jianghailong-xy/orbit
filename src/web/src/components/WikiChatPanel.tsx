@@ -256,7 +256,8 @@ const noHistory = (q: string): ChatHistoryOptions => ({
  * The panel the round button opens (design §4.1, board 42 ①): docked on the right of the page, or over it, or a
  * sheet, by the window's width (`wikiChatLayout`). Its head is the chat's title — pressed, the space's chats —
  * then `+` a new chat, `↗` the full session page, `✕` hide it (the chat goes on). A new chat's one line under the
- * head is Runs in, the workspace alone (board 43 ②); once the chat runs no workspace is shown, as on the session page.
+ * head is Runs in, the workspace alone (board 43 ②), but not a Wiki chat's, which runs in the account's default workspace
+ * (owner 12-18); once the chat runs no workspace is shown, as on the session page.
  * The conversation is the session page's own (`SessionConversation`, with the approval cards answerable here), and
  * so is the composer (`SessionComposer`, board 43 ② ④ ⑤): the page and the selection are the first chips of its
  * attachment row, and everything else in it — pictures and files, the slash menu, the mode, the model with its effort
@@ -1264,7 +1265,8 @@ function WikiChatNew({
 
   return (
     <>
-      {runsIn?.kind === 'chosen' && !lead && (
+      {/* A Wiki chat draws no Runs in line: it runs in the account's default workspace (owner 12-18). */}
+      {runsIn?.kind === 'chosen' && !lead && !origin.space && (
         <div className="wk-chat-run">
           <span className="k">{WIKI_CHAT_RUNS_IN}</span>
           <WikiChatPick

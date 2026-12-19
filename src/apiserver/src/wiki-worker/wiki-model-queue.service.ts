@@ -30,6 +30,8 @@ export interface WikiModelQueueOptions {
   renewMs?: number;
   partialMs?: number;
   pollMs?: number;
+  /** One call's budget, whatever its step. */
+  callBudgetMs?: number;
   /** How many requests this scheduler takes per pass; the room the count leaves is the hard bound. */
   claimLimit?: number;
 }
@@ -51,8 +53,9 @@ export class WikiModelWaitCancelled extends Error {
  *
  * ONE PASS: reclaim, expire, claim, run.
  *   - reclaim: running rows whose lease ran out go back to queued, partial kept (a process that died).
- *   - expire: queued rows that waited past their step's limit fail — the job that made one reads that and
- *     fails as infra, so a model that is away for an hour ends a run rather than hanging it forever.
+ *   - expire: queued rows the model has kept waiting past their step's limit fail — away, or failing their call again
+ *     and again — and the job that made one reads that and fails as infra, so a model that is away for an hour ends a
+ *     run rather than hanging it forever. A row that only waits its turn behind other calls is never expired.
  *   - claim: `claimWikiModelRequests` — the advisory-locked transaction that takes at most the concurrency
  *     minus the live running rows (wiki-model-queue.ts).
  *   - run: each claimed row is one call, concurrently; the lease is renewed while it runs and the text so
@@ -285,9 +288,11 @@ export class WikiModelRequestQueue implements OnApplicationBootstrap, OnModuleDe
       await this.announce(claim.id);
       return;
     }
-    if (error.kind === 'retryable' && error.failure === 'stream' && claim.attempts + 1 >= WIKI_MODEL_QUEUE.streamServerErrorMaxAttempts) {
-      // The server kept failing the call mid-stream: tried its bounded number of times, the request ends here, still classed
-      // retryable — the platform's, not the work's — so its job ends just this request's piece of work, or fails as infra.
+    if (error.kind === 'retryable' && (error.failure === 'timeout'
+      || (error.failure === 'stream' && claim.attempts + 1 >= WIKI_MODEL_QUEUE.streamServerErrorMaxAttempts))) {
+      // The server kept failing the call mid-stream, its bounded number of times, or the call held its slot for its whole budget,
+      // which is not spent again here: the request ends, still classed retryable — the platform's, not the work's — so its job
+      // ends just this request's piece of work, or fails as infra.
       await failWikiModelRequest(this.prisma, {
         id: claim.id, generation: claim.leaseGeneration, error: error.message, errorKind: 'retryable', httpStatus: error.status,
       });
@@ -301,8 +306,7 @@ export class WikiModelRequestQueue implements OnApplicationBootstrap, OnModuleDe
       await this.announce(claim.id);
       return;
     }
-    // `other`: the call's own budget ran out, the answer was not an event stream, an error event nobody
-    // classes — the work itself cannot go on with it (§5.5 content), and the job decides from the row.
+    // `other`: the answer was not an event stream, it fell into a repetition loop, an error event nobody classes — the work itself cannot go on with it (§5.5 content), and the job decides from the row.
     if (partial !== null) {
       await writeWikiModelRequestPartial(this.prisma, { id: claim.id, generation: claim.leaseGeneration, partial, leaseMs: this.leaseMs })
         .catch(() => undefined);
@@ -329,7 +333,7 @@ export class WikiModelRequestQueue implements OnApplicationBootstrap, OnModuleDe
   }
 
   private callBudgetMs(step: string): number {
-    return wikiModelCallBudgetSeconds(step) * 1000;
+    return this.options.callBudgetMs ?? wikiModelCallBudgetSeconds(step) * 1000;
   }
 
   /**

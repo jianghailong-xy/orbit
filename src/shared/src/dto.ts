@@ -3058,6 +3058,9 @@ export interface RunnerLoginState {
   /** The owner's Use the runner's browser for this attempt: `requested` until the runner answers, then its answer
    *  (LoginResult.browser). Present only while a sign-in is waiting on its link and the owner asked for it. */
   browser?: LoginBrowserState;
+  /** When a `done` sign-in attempt started, ISO 8601, as the server recorded it (`Runner.loginAt`).
+   *  Lets a session card tell a sign-in finished after its failure from an older one left on the runner. */
+  at?: string;
 }
 
 /** Why a sign-in failed, when a client answers it differently from any other failure: `expired` is

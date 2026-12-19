@@ -398,8 +398,8 @@ class WikiImportRun {
   }
 
   /**
-   * One read through the queue. A call the queue ended for a reason of its own (the call's budget, a refusal
-   * that is no outage) is the note's failure — the runner's "about the file" — and null; one the platform could
+   * One read through the queue. A call the queue ended for a reason of its own (a refusal that is no
+   * outage, an answer that is not a stream) is the note's failure — the runner's "about the file" — and null; one the platform could
    * not finish throws, and the job is retried.
    */
   private async ask(step: string, unit: string, prompt: string, result: Extraction): Promise<string | null> {

@@ -204,6 +204,40 @@ export const DROPPED_CONNECTION_ERROR_PREFIX =
  */
 export const NETWORK_ISSUE_ERROR_PREFIX = 'there was a network issue connecting to the server';
 
+/**
+ * Antigravity (`agy`) exiting abnormally mid-turn (`exitDetail()` in runner-go `antigravity.go` and
+ * `antigravity_acp.go`: `"Antigravity exited with code 2 before finishing the turn"`, `"Antigravity exited
+ * before finishing the turn"`, `"Antigravity signal: killed before finishing the turn"`) or dying during ACP
+ * startup handshake (`initialize agy acp`, `session/new`, `session/resume`). Seen on production on
+ * 2026-12-18 when host memory/disk pressure terminated `agy` with exit code 2. A re-send resumes the
+ * conversation (`--conversation <id>` / `session/resume`) on a fresh `agy` process. Spelled out again in the
+ * list below for the reason RATE_LIMIT_ENGINE_ERROR_PREFIX gives.
+ */
+export const ANTIGRAVITY_EXITED_ERROR_PREFIXES = [
+  'antigravity exited ',
+  'antigravity signal: ',
+  'failed to start antigravity: initialize agy acp: ',
+  'failed to start antigravity: authenticate agy acp: ',
+  'failed to start antigravity: session/new: ',
+  'failed to start antigravity: session/resume: ',
+  'failed to start antigravity: agy acp returned no sessionid',
+  'failed to start antigravity: prepare the private gemini directory: ',
+  'failed to start antigravity: remove legacy approval hook: ',
+  'failed to start antigravity: remove the approval hook a mode that asked left behind: ',
+  'send prompt to antigravity: ',
+];
+
+/**
+ * The runner failing with a filesystem / I/O error while inspecting the checkout's `.agents` or project MCP
+ * configuration before starting the engine (`guardAntigravityProjectConfig` in `antigravity_home.go` and
+ * `guardKimiProjectMCP` in `kimi_mcp_guard.go`, e.g. `"cannot safely inspect the checkout's .agents
+ * configuration: inspect \"/home/orbit/orbit/.git\": stat /home/orbit/orbit/.git: input/output error"` on
+ * 2026-12-18). Distinct from `"refusing to start …"`, which is a deliberate policy refusal on a checkout
+ * manifest. Nothing ran, so a re-send once the filesystem error clears is safe. Spelled out again in the list
+ * below for the reason RATE_LIMIT_ENGINE_ERROR_PREFIX gives.
+ */
+export const CHECKOUT_INSPECT_ERROR_PREFIX = 'cannot safely inspect ';
+
 export const RETRYABLE_ENGINE_ERROR_PREFIXES = [
   // Codex's `serverOverloaded`: "Selected model is at capacity. Please try a different model."
   // OpenAI shedding load on one model. Codex does not retry it, but the same model answers again
@@ -230,6 +264,20 @@ export const RETRYABLE_ENGINE_ERROR_PREFIXES = [
   'invalid model selection (',
   // Antigravity's own sentence for a request to Google that failed: NETWORK_ISSUE_ERROR_PREFIX.
   'there was a network issue connecting to the server',
+  // Antigravity exiting abnormally mid-turn or during ACP handshake: ANTIGRAVITY_EXITED_ERROR_PREFIXES.
+  'antigravity exited ',
+  'antigravity signal: ',
+  'failed to start antigravity: initialize agy acp: ',
+  'failed to start antigravity: authenticate agy acp: ',
+  'failed to start antigravity: session/new: ',
+  'failed to start antigravity: session/resume: ',
+  'failed to start antigravity: agy acp returned no sessionid',
+  'failed to start antigravity: prepare the private gemini directory: ',
+  'failed to start antigravity: remove legacy approval hook: ',
+  'failed to start antigravity: remove the approval hook a mode that asked left behind: ',
+  'send prompt to antigravity: ',
+  // Runner filesystem error while inspecting the checkout before starting: CHECKOUT_INSPECT_ERROR_PREFIX.
+  'cannot safely inspect ',
 ];
 
 /**
@@ -248,6 +296,26 @@ export function isDroppedConnectionErrorText(text: string | null | undefined): b
 export function isNetworkIssueErrorText(text: string | null | undefined): boolean {
   if (!text) return false;
   return text.trimStart().toLowerCase().startsWith(NETWORK_ISSUE_ERROR_PREFIX);
+}
+
+/**
+ * Is this Antigravity (`agy`) exiting abnormally mid-turn or during ACP startup handshake? Retryable like
+ * the rest of the list; the auto-retry card names Antigravity and the runner rather than blaming the API.
+ */
+export function isAntigravityExitedErrorText(text: string | null | undefined): boolean {
+  if (!text) return false;
+  const opening = text.trimStart().toLowerCase();
+  return ANTIGRAVITY_EXITED_ERROR_PREFIXES.some((prefix) => opening.startsWith(prefix));
+}
+
+/**
+ * Is this the runner failing to read the checkout's `.agents` or project MCP configuration due to a
+ * filesystem error before starting the engine? Retryable like the rest of the list; the auto-retry card
+ * names the runner's checkout/disk rather than blaming the provider's API.
+ */
+export function isCheckoutInspectErrorText(text: string | null | undefined): boolean {
+  if (!text) return false;
+  return text.trimStart().toLowerCase().startsWith(CHECKOUT_INSPECT_ERROR_PREFIX);
 }
 
 /**

@@ -47,6 +47,28 @@ struct SessionMarkPill: View {
     }
 }
 
+/// Neutral `Draft` pill with pencil glyph for a session row whose Composer holds unsent text or
+/// staged attachments (Option B + P1: keeps red = Failed, amber = Needs you, blue = Running).
+struct SessionDraftPillView: View {
+    var body: some View {
+        HStack(spacing: 3) {
+            Image(systemName: "pencil").imageScale(.small).fontWeight(.semibold)
+            Text("Draft").lineLimit(1)
+        }
+        .font(.orbitMeta.weight(.semibold))
+        .padding(.horizontal, 5)
+        .padding(.vertical, 1)
+        .foregroundStyle(Color.secondary)
+        .background(Color.secondary.opacity(0.12), in: RoundedRectangle(cornerRadius: 4, style: .continuous))
+        .overlay(
+            RoundedRectangle(cornerRadius: 4, style: .continuous)
+                .strokeBorder(Color.secondary.opacity(0.24), lineWidth: 0.5)
+        )
+        .fixedSize()
+        .accessibilityHidden(true)
+    }
+}
+
 /// A list row's title-line icons (`SessionDisplay.rowIcons`): glyphs at the end of the first line,
 /// red for Failed and grey otherwise, each with its tip as tooltip and VoiceOver label.
 struct SessionRowIconsView: View {
