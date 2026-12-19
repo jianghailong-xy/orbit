@@ -153,6 +153,7 @@ func init() {
 		kimiAccountRemoveCapabilityV1,
 		kimiAccountMoveCapabilityV1,
 		sessionMoveCapabilityV1,
+		sessionMachineMoveCapabilityV1,
 		wikiRepoOpCapabilityV1,
 		wikiRepoOpReadCapabilityV1,
 		wikiRepoOpFolderCapabilityV1,
@@ -978,9 +979,15 @@ func retryIdempotentWhile(
 	}
 }
 
+type takeoverResponse struct {
+	Status string `json:"status"`
+	// Only a same-workspace machine switch asks the releasing runner to publish code.
+	MoveSyncID string `json:"moveSyncId,omitempty"`
+}
+
 // takeoverTurnLeases revokes the process identity observed in a claim/reclaim snapshot.
 // expectedLeaseOwner is a CAS predecessor; empty means the session has never had a modern owner.
-func (t *Transport) takeoverTurnLeases(ctx context.Context, sessionID, expectedLeaseOwner string) (string, error) {
+func (t *Transport) takeoverTurnLeases(ctx context.Context, sessionID, expectedLeaseOwner string) (takeoverResponse, error) {
 	body := map[string]interface{}{
 		"leaseOwner":         t.leaseOwner,
 		"expectedLeaseOwner": nil,
@@ -988,11 +995,9 @@ func (t *Transport) takeoverTurnLeases(ctx context.Context, sessionID, expectedL
 	if expectedLeaseOwner != "" {
 		body["expectedLeaseOwner"] = expectedLeaseOwner
 	}
-	var response struct {
-		Status string `json:"status"`
-	}
+	var response takeoverResponse
 	err := t.do(ctx, "POST", "/runner/sessions/"+sessionID+"/takeover-leases", body, &response, 15*time.Second)
-	return response.Status, err
+	return response, err
 }
 
 func retryTakeoverTurnLeases(ctx context.Context, takeover func(context.Context) error) error {
@@ -1140,16 +1145,16 @@ func takeoverChunk(ctx context.Context, t *Transport, jobs []*ClaimedSession) ([
 // A claim/reclaim response can be stale by the time this process handles it, so a local
 // equality check cannot substitute for the Session row lock in takeover-leases.
 func takeoverClaimedSession(ctx context.Context, t *Transport, job *ClaimedSession) (string, error) {
-	var status string
+	var response takeoverResponse
 	err := retryTakeoverTurnLeases(ctx, func(attemptCtx context.Context) error {
 		var err error
-		status, err = t.takeoverTurnLeases(attemptCtx, job.SessionID, job.LeaseOwner)
+		response, err = t.takeoverTurnLeases(attemptCtx, job.SessionID, job.LeaseOwner)
 		return err
 	})
 	if err == nil {
 		job.LeaseOwner = t.leaseOwner
 	}
-	return status, err
+	return response.Status, err
 }
 
 func (t *Transport) turnComplete(ctx context.Context, sessionID string, b TurnCompleteRequest) (string, error) {

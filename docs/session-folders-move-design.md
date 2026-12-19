@@ -175,8 +175,24 @@ iOS 会话详情右上角使用 `⋯` 菜单：Share… / Copy Link；Rename… 
 
 ### 5.7 这一期不做
 
-- 代码跟着搬（推送分支、跨机器传改动）。
+- Moving code between different workspaces. Switching machines within one workspace is covered by §5.8.
 - Codex 跨 runner、Kimi、OpenCode 的搬家。
+
+### 5.8 Switching machines in the same workspace
+
+The conversation keeps its session ID, workspace and branch name. Both machines must be online, advertise `session-machine-move/v1` and share a Git origin. The runner declares the capability in `X-Orbit-Runner-Capabilities` and the link Hello. The server keeps the old assignment until the new machine confirms the checkout.
+
+1. **Release and push.** Give each attempt a fresh `moveSyncId`. End a held session with `MOVED` and include that ID in the response to the source runner's final `POST /runner/sessions/:id/takeover-leases`. This check runs whether the end arrived through the inbox or a heartbeat. Omit the ID for a cross-workspace move, which also uses `MOVED` but leaves the code behind.
+   The runner checkpoints pending work and pushes the actual tip to `refs/orbit/session-move/<publicSessionId>` on origin with an explicit lease. The `/release` (or legacy `/finalize`) body echoes `moveSyncId` and reports `moveSyncRef` and `moveSyncSha` on success or `moveSyncError` on failure. Require the matching successful report. The ordinary `branchSha` can exclude the checkpoint.
+2. **Confirm the target.** Send a `fetch` command in the target's heartbeat response. The target fetches into a private ref, verifies the full commit SHA and checks out the branch. A returning session can fast-forward its old checkout. Conflicting commits or pending changes block the switch. The runner records the received tip locally, syncs managed storage and tries to delete the remote ref with a lease on that SHA. A failed cleanup is logged and a later push can replace the leftover ref.
+3. **Reassign.** Only accept `fetched` from the selected target for the same attempt, session, ref and SHA. Recheck the session is still released and unchanged under lock before writing the new machine and runner. Pass `moveSyncRef` and `moveSyncSha` on claim/reclaim until the new checkout is recorded. A matching local receipt allows reuse after remote cleanup and keeps the transferred checkpoint in history. Without that receipt the runner must fetch and verify again. It refuses a failed checkout with `SESSION_MOVE_SYNC_FAILED`.
+
+#### Heartbeat fields
+
+- Server to runner, `sessionMoveRequests[]` with `{moveSyncId, leaseOwner, action, sessionId, workDir, branch, moveSyncRef?, moveSyncSha?}`. Use the heartbeat's process owner, the same session ID spelling as the claim and that machine's workspace path. Action `fetch` requires both sync fields. For an already released source, including a retry after failed confirmation, use action `push` without the pair. The runner checks for remaining edits and checkpoints them before pushing.
+- Runner to server, `sessionMoveResults[]` with `{moveSyncId, sessionId, status, moveSyncRef?, moveSyncSha?, moveSyncError?}`. Success is `pushed` or `fetched` with the pair. Failure is `failed` with a reason. Repeat requests until the matching result is accepted, then omit them. Ignore late results for expired attempts.
+
+A missing origin, failed capture, push or fetch, SHA mismatch, or missing confirmation leaves the assignment on the old machine. Its branch remains available. A failed verification leaves the remote ref in place. Return the failure reason to the person switching machines.
 
 ## 6. 分两期做
 
