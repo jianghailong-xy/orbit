@@ -28,7 +28,8 @@ func TestARunnerStopThatKillsAnAcceptanceCommandLeavesItForTheNextProcess(t *tes
 
 	// The first run outlasts the drain; any later run of the same command ends at once with the code it has.
 	ranOnce := filepath.Join(t.TempDir(), "ran-once")
-	command := "if [ -e " + ranOnce + " ]; then echo the-real-run; exit 3; fi; touch " + ranOnce + "; sleep 60; exit 0"
+	marker := shellQuote(filepath.ToSlash(ranOnce)) // bash drops a Windows path's unquoted backslashes
+	command := "if [ -e " + marker + " ]; then echo the-real-run; exit 3; fi; touch " + marker + "; sleep 60; exit 0"
 	acceptance := RunInboxResponse{TurnID: "accept-1", Kind: "shell", TaskAcceptance: true, Content: command}
 	claim := *s.job
 	if _, ok := pool.activate(&claim); !ok {
