@@ -196,7 +196,9 @@ type mountDaemon struct {
 	heardSincePing                         bool // a runner message arrived after the last PING went
 	ready, end                             chan struct{}
 	statfs                                 *statfsBody
-	statfsAt                               time.Time
+	statfsAt, statfsRequestedAt            time.Time
+	statfsAsked                            bool // a refresh of statfs is on the wire (mount_journal.go)
+	noSpace                                bool // the runner answered ENOSPC since statfs was read: no room until the next reading
 	proofs                                 chan struct{}
 	stats                                  mountStats
 	down                                   downRate
@@ -448,6 +450,9 @@ func (d *mountDaemon) tick() {
 	case d.stream != nil && d.heardSincePing:
 		d.heardSincePing = false
 		d.send(mountMessage{Type: msgTypeBarrier, Body: &struct{}{}})
+	}
+	if len(d.journal) != 0 {
+		d.refreshStatfs(now)
 	}
 }
 
@@ -712,6 +717,7 @@ func (d *mountDaemon) receive(st *mountStream, m *mountMessage) error {
 			return fmt.Errorf("Reply %d has the wrong operation.", m.ID)
 		}
 		b := m.Body.(*replyBody)
+		d.noteNoSpace(b)
 		d.invalidateCreateReply(r, b)
 		if b.Errno == errnoStale && b.Entry != nil {
 			req := r.msg.Body.(*requestBody)

@@ -694,18 +694,77 @@ func (d *mountDaemon) predictReadOnly() unix.Errno {
 	return 0
 }
 
+// statfsMargin is room the daemon leaves unused below the runner's last STATFS: other sessions
+// share the runner's disk, and the reading is up to a second old.
+const statfsMargin = 1 << 20
+
+// checkStatfsRoom refuses at the call what would not fit in the room the runner last reported,
+// less what the journal already holds and statfsMargin. After the runner answered ENOSPC there
+// is no room until the next reading.
 func (d *mountDaemon) checkStatfsRoom(growBytes, newEntries int64) unix.Errno {
+	if growBytes <= 0 && newEntries <= 0 {
+		return 0
+	}
+	if d.noSpace {
+		d.refreshStatfs(d.now())
+		return unix.ENOSPC
+	}
 	if d.statfs == nil {
 		return 0
 	}
-	if newEntries > 0 && uint64(d.journalNewEntries+newEntries) > d.statfs.Ffree {
+	entries := uint64(d.journalNewEntries + newEntries)
+	if newEntries > 0 && entries > d.statfs.Ffree {
 		return unix.EDQUOT
 	}
-	totalGrow := d.journalGrowBytes + growBytes + (d.journalNewEntries+newEntries)*4096
-	if totalGrow > 0 && uint64(totalGrow) > d.statfs.Bfree*4096 {
+	totalGrow := uint64(d.journalGrowBytes) + uint64(growBytes) + entries*4096
+	if (totalGrow+statfsMargin+4095)/4096 > d.statfs.Bfree {
+		d.refreshStatfs(d.now())
 		return unix.ENOSPC
 	}
 	return 0
+}
+
+// readStatfs keeps a STATFS reading, which ends a no-room spell an ENOSPC began.
+func (d *mountDaemon) readStatfs(r *replyBody) {
+	if r.Statfs != nil {
+		d.statfs, d.statfsAt, d.noSpace = r.Statfs, d.now(), false
+	}
+}
+
+// refreshStatfs asks for STATFS at most once a second. The journal tick keeps the reading fresh
+// during writes, and a refused allocation can refresh it even after the journal has drained.
+func (d *mountDaemon) refreshStatfs(now time.Time) {
+	if !d.writeBehind || d.ended || d.statfsAsked || d.stream == nil ||
+		now.Sub(d.statfsAt) < time.Second || now.Sub(d.statfsRequestedAt) < time.Second {
+		return
+	}
+	r := &mountRPC{msg: mountMessage{Type: msgTypeRequest, Op: opStatfs, Body: &requestBody{}}, rpcOptions: rpcOptions{
+		chunk:  d.readStatfs,
+		finish: func(*replyBody) { d.statfsAsked = false },
+	}}
+	if !d.roomFor(r) {
+		return
+	}
+	r.msg.ID, r.at = d.nextID, time.Now()
+	d.nextID++
+	d.reqs[r.msg.ID] = r
+	d.statfsAsked, d.statfsRequestedAt = true, now
+	d.send(r.msg)
+}
+
+// noteNoSpace takes an ENOSPC from the runner, for a request or any change of a batch, as no room
+// left until the next STATFS reading.
+func (d *mountDaemon) noteNoSpace(b *replyBody) {
+	if b.Errno == uint32(unix.ENOSPC) {
+		d.noSpace = true
+		return
+	}
+	for _, res := range b.Results {
+		if res.Errno == uint32(unix.ENOSPC) {
+			d.noSpace = true
+			return
+		}
+	}
 }
 
 func (d *mountDaemon) dirComplete(dir *mountNode) bool {
@@ -734,6 +793,13 @@ func (d *mountDaemon) writeBehindWrite(k *fuseCall, h *mountHandle, b *requestBo
 	if b.Offset > math.MaxInt64-uint64(len(b.Data)) {
 		return nil, unix.EFBIG
 	}
+	charge := int64(len(b.Data)) + 512
+	if e := d.waitJournalRoom(k, charge); e != 0 {
+		return nil, e
+	}
+	if n.gone {
+		return nil, unix.ESTALE
+	}
 	var grow int64
 	if b.Append {
 		grow = int64(len(b.Data))
@@ -742,13 +808,6 @@ func (d *mountDaemon) writeBehindWrite(k *fuseCall, h *mountHandle, b *requestBo
 	}
 	if e := d.checkStatfsRoom(grow, 0); e != 0 {
 		return nil, e
-	}
-	charge := int64(len(b.Data)) + 512
-	if e := d.waitJournalRoom(k, charge); e != 0 {
-		return nil, e
-	}
-	if n.gone {
-		return nil, unix.ESTALE
 	}
 
 	// Copy data so the FUSE buffer cannot alias journal memory.
@@ -1082,10 +1141,6 @@ func (d *mountDaemon) writeBehindNamed(k *fuseCall, parent *mountNode, op uint16
 			if b.Truncate && existing.Attrs.Nlink > 1 {
 				return nil, unix.EPERM
 			}
-		} else {
-			if e := d.checkStatfsRoom(0, 1); e != 0 {
-				return nil, e
-			}
 		}
 
 		const charge = 512
@@ -1104,6 +1159,11 @@ func (d *mountDaemon) writeBehindNamed(k *fuseCall, parent *mountNode, op uint16
 		var child *mountNode
 		var newEntries int64
 		created := existing == nil
+		if created {
+			if e := d.checkStatfsRoom(0, 1); e != 0 {
+				return nil, e
+			}
+		}
 		if existing != nil {
 			child = existing
 			child.revision++
