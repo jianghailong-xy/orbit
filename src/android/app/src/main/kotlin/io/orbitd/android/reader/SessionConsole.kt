@@ -291,8 +291,11 @@ internal class SessionConsole(val app: OrbitApplication, val handle: SessionHand
     val retryAttempts get() = (detail?.get("retryAttempts") as? JsonPrimitive)?.intOrNull ?: 0
     /** Whether the window holds words of the reader's own to re-send: theirs, not another Orbit session's, and not already answered. */
     val retryWordsAreTheReaders get() = !failureAfterAnswer && lastUser?.let { it.personWords().isNotBlank() && it.fields["sessionMessage"] !is JsonObject } == true
-    /** What a Retry re-sends: the reader's words on screen, else the server's answer. */
-    val retryText get() = if (retryWordsAreTheReaders) lastUser!!.personWords().trim() else serverRetryText
+    /** What a Retry re-sends: the reader's words on screen (original untranslated text when present), else the server's answer. */
+    val retryText get() = if (retryWordsAreTheReaders) {
+        (lastUser!!.fields["translation"] as? JsonObject)?.string("original")?.trim()?.takeIf { it.isNotEmpty() }
+            ?: lastUser!!.personWords().trim()
+    } else serverRetryText
     /** The card's continue state: nothing of anybody's to re-send, and no words of the reader's here that their own send would carry. */
     val retryContinues get() = serverNothingToResend && !retryWordsAreTheReaders
 
