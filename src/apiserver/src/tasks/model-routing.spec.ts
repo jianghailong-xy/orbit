@@ -284,7 +284,7 @@ test('escalation takes the higher of previous tier plus one and the current sugg
 test('a killed_memory check keeps the tier, an exit 1 mismatch escalates it', () => {
   const value = input();
   value.task.modelHint = 'M';
-  const facts = { failureKind: null, error: null, accountHealthEffect: null };
+  const facts = { failureKind: null, failureCode: null, error: null, accountHealthEffect: null };
   value.history = [{
     ordinal: 1, level: 'M', status: 'AWAITING_INPUT', outcome: 'OK',
     notCounted: runNotCounted({ ...facts, checkUnavailable: true }),
