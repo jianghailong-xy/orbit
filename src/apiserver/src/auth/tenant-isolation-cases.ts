@@ -1594,6 +1594,9 @@ export const TENANT_ISOLATION_FIELD_CASES: Readonly<Record<string, TenantFieldCa
     request: (of, mine) => ({ params: { id: mine.sessionId }, body: { workspaceId: of.workspaceId } }),
   },
   'POST /sessions/:id/move body folderId': { request: (of, mine) => ({ params: { id: mine.sessionId }, body: { folderId: of.folderId } }) },
+  // A machine switch picks only among the machines of B's own session's workspace (sessions.service.ts switchMachine):
+  // A's machine is not one of them, which is the 409 of a machine id that names nothing, and no attempt is written.
+  'POST /sessions/:id/move body machineId': { request: (of, mine) => ({ params: { id: mine.sessionId }, body: { machineId: of.machineId } }) },
   'POST /sessions/:id/resume body attachmentIds': {
     request: (of, mine) => ({ params: { id: mine.sessionId }, body: { ...turn('resume-attached'), attachmentIds: [of.attachmentId] } }),
   },
