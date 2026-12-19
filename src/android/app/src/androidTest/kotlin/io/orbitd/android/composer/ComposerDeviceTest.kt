@@ -984,6 +984,29 @@ class ComposerDeviceTest {
         assertEquals("no engine's name is cut with Harness ticked: $report", emptyList<String>(), ticked.filterValues { it }.keys.toList())
     }
 
+    @Test fun sessionMachinePickerAndConfirmation() = journey("session-machine") {
+        login("""{
+          "status":"ENDED",
+          "extraDetail":{"engine":"claude","provider":"claude","branch":"orbit/runner-link-cut-over","workspace":{"name":"orbit"}},
+          "machineTargets":{"branch":"orbit/runner-link-cut-over","machines":[
+            {"machineId":"source","runnerName":"orbit-ws05","runnerOnline":true,"current":true},
+            {"machineId":"cloud","runnerName":"Orbit Cloud","runnerOnline":true,"available":true},
+            {"machineId":"offline","runnerName":"orbit-macos","runnerOnline":false,"reason":"orbit-macos is offline."}
+          ]}
+        }""")
+        appClick("Session actions")
+        compose.onNode(hasText("Settings") and hasClickAction()).performClick()
+        compose.waitUntil(15000) {
+            compose.onAllNodes(hasTestTag("session-machine") and hasClickAction()).fetchSemanticsNodes().isNotEmpty()
+        }
+        compose.onNodeWithTag("session-machine").performClick()
+        awaitText("orbit-macos is offline.")
+        capture("session-machine-picker")
+        compose.onNodeWithText("Orbit Cloud").performClick()
+        awaitText("Move to Orbit Cloud?")
+        capture("session-machine-confirmation")
+    }
+
     /** The session page with one finished exchange, to set beside iOS's (compare-android-ios: the iOS probe's S2, same words). */
     @Test fun sessionPageWithOneFinishedExchange() = journey("session-page") {
         login("""{"rows":[{"seq":1,"type":"user","turnId":"t1","payload":{"text":"Highlight the matches in wiki search results."}},

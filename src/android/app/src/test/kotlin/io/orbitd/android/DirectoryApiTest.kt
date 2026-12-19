@@ -3,6 +3,8 @@ package io.orbitd.android
 import io.orbitd.android.core.auth.*
 import io.orbitd.android.core.net.*
 import io.orbitd.android.directory.*
+import io.orbitd.android.reader.machineMoveError
+import io.orbitd.android.reader.machineMoveMessage
 import kotlinx.coroutines.test.runTest
 import kotlinx.serialization.json.*
 import org.junit.Assert.*
@@ -35,6 +37,84 @@ class DirectoryApiTest {
         assertEquals("#3B82F6", Json.parseToJsonElement(mutations[13].api.body!!.decodeToString()).jsonObject["color"]!!.jsonPrimitive.content)
         session.logout()
         try { api.rename("s", "stale"); fail("Old account handle must fail") } catch (_: SessionChanged) { }
+    }
+
+    @Test fun machinePickerUsesServerOrderCurrentMachineAndRefusals() = runTest {
+        var targets = """{"machines":[
+            {"machineId":"current","runnerName":"orbit-ws05","runnerOnline":true,"current":true},
+            {"machineId":"cloud","runnerName":"Orbit Cloud","runnerOnline":true,"available":true},
+            {"machineId":"off","runnerName":"orbit-macos","runnerOnline":false,"reason":"orbit-macos is offline."}
+        ]}"""
+        val session = fixtureSession(HttpTransport { request ->
+            val body = when (request.api.path) {
+                listOf("auth", "login") -> login
+                listOf("sessions", "s", "move-targets") -> targets.also { assertEquals(HttpMethod.GET, request.api.method) }
+                else -> error("Unexpected request: ${request.api.path}")
+            }
+            ApiResponse(200, body.encodeToByteArray())
+        })
+        session.login(ServerAddress.parse("https://one.example"), "fixture@example.test", "fixture-password")
+        val api = DirectoryApi(session, (session.state.value as AuthState.SignedIn).handle)
+        val choices = api.moveTargets("s")
+        assertEquals(listOf("current", "cloud", "off"), choices.machines.map { it.machineId })
+        val (current, cloud, offline) = choices.machines
+        assertEquals(current, choices.currentMachine)
+        assertEquals("Online · this session", current.status)
+        assertTrue(choices.offersMachinePicker)
+        assertFalse(choices.canMoveTo(current))
+        assertTrue(choices.canMoveTo(cloud))
+        assertFalse(choices.canMoveTo(offline))
+        assertEquals("Offline", offline.status)
+        assertEquals("orbit-macos is offline.", offline.reason)
+        val blocked = choices.copy(machineReason = "Stop the session first.")
+        assertTrue(blocked.offersMachinePicker)
+        assertFalse(blocked.canMoveTo(cloud))
+        val single = choices.copy(machines = listOf(current))
+        assertEquals(current, single.currentMachine)
+        assertFalse(single.offersMachinePicker)
+        targets = "{}"
+        assertFalse(api.moveTargets("s").offersMachinePicker)
+        session.logout()
+    }
+
+    @Test fun machineMovePostsOnlyMachineIdAndPreservesConflictReason() = runTest {
+        val calls = mutableListOf<ApiRequest>()
+        var status = 200
+        val reason = "Stop the session first."
+        val session = fixtureSession(HttpTransport { request ->
+            if (request.api.path == listOf("auth", "login")) ApiResponse(200, login.encodeToByteArray())
+            else {
+                calls += request.api
+                ApiResponse(status, """{"message":"$reason"}""".encodeToByteArray())
+            }
+        })
+        session.login(ServerAddress.parse("https://one.example"), "fixture@example.test", "fixture-password")
+        val api = DirectoryApi(session, (session.state.value as AuthState.SignedIn).handle)
+        api.moveToMachine("s", "cloud")
+        status = 409
+        val refusal = runCatching { api.moveToMachine("s", "cloud") }.exceptionOrNull()
+        assertTrue(refusal is ApiError)
+        assertEquals(reason, machineMoveError(requireNotNull(refusal)))
+        assertEquals(2, calls.size)
+        calls.forEach { request ->
+            assertEquals(listOf("sessions", "s", "move"), request.path)
+            assertEquals(HttpMethod.POST, request.method)
+            assertEquals(buildJsonObject { put("machineId", "cloud") }, Json.parseToJsonElement(request.body!!.decodeToString()))
+        }
+        session.logout()
+    }
+
+    @Test fun machineConfirmationUsesSharedCopyAndShowsSummaryOnlyForClaude() {
+        val cache = "The next reply starts without the engine's cache, so it uses more tokens."
+        assertEquals(
+            listOf(
+                "The conversation and the code on branch orbit/test go with it. orbit-ws05 pushes the branch and Orbit Cloud checks it out.",
+                "Earlier parts of the conversation are summarized for the agent.",
+                cache,
+            ).joinToString("\n\n"),
+            machineMoveMessage("orbit-ws05", "Orbit Cloud", "orbit/test", claude = true),
+        )
+        assertEquals("The conversation goes with it.\n\n$cache", machineMoveMessage("orbit-ws05", "Orbit Cloud", null, claude = false))
     }
 
     @Test fun searchKeepsServerSnippetsCountAndNamesOnlyNoticeAndPermissionFailure() = runTest {

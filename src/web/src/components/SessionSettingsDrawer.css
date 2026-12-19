@@ -59,3 +59,40 @@
 @media (max-width: 767px) {
   .orbit-drawer.ss-drawer { width: 100vw !important; max-width: 100vw; }
 }
+
+.ss-machine-value,
+.ss-machine-value.orbit-button > span,
+.ss-machine-option {
+  display: inline-flex;
+  align-items: center;
+  gap: 6px;
+}
+
+.ss-machine-menu { width: min(320px, calc(100vw - 24px)); }
+
+.ss-machine-menu .orbit-menu-header { padding: 12px 18px 0; overflow-wrap: anywhere; }
+.ss-machine-option { align-items: baseline; width: 100%; }
+.ss-machine-option-text { flex: 1; }
+
+.ss-machine-menu .orbit-menu-item[data-disabled] { color: var(--text-3); }
+.ss-machine-menu .orbit-menu-item[aria-checked='true'] { color: var(--text-1); }
+.ss-machine-menu .orbit-menu-item[aria-checked='true'] .anticon { color: var(--brand); }
+
+.ss-machine-dot {
+  flex: none;
+  width: 7px;
+  height: 7px;
+  border-radius: 50%;
+  background: var(--orbit-control-disabled-text);
+}
+
+.ss-machine-dot[data-online='true'] { background: var(--orbit-badge-success); }
+
+.ss-machine-option-text {
+  display: grid;
+  white-space: normal;
+  overflow-wrap: anywhere;
+}
+
+.ss-machine-confirm p:first-child { margin-top: 0; }
+.ss-machine-confirm p:last-child { margin-bottom: 0; }

@@ -1414,6 +1414,13 @@ export const moveSession = (sessionId: string, body: { folderId: string | null; 
     body: { folderId: body.folderId, ...(body.workspaceId ? { workspaceId: body.workspaceId } : {}) },
   });
 
+/** Switch machines within the session's workspace, keeping its folder. */
+export const moveSessionMachine = (sessionId: string, machineId: string) =>
+  api<{ id: string; workspaceId: string | null; folderId: string | null }>(`/sessions/${sessionId}/move`, {
+    method: 'POST',
+    body: { machineId },
+  });
+
 /** What the Move dialog's Move to Another Workspace group and its confirmation need. */
 export const getSessionMoveTargets = (sessionId: string) =>
   api<SessionMoveTargets>(`/sessions/${sessionId}/move-targets`);

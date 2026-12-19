@@ -40,6 +40,7 @@ class State:
         self.driveUsage={'totalBytes':0,'driveBytes':0,'trashBytes':0,'otherBytes':0}; self.storageUsage={'totalBytes':0,'fileCount':0,'projects':[],'tasks':[],'weeks':[]}
         # The task card's state (task_card_states.STATES): the task the conversation runs, and the reads beside it, by path.
         self.taskReads={}
+        self.machineTargets=None
         # The main checkout (docs/mocks/main-checkout-unpushed-commits): `{'files':N}` makes the workspace report it, 4 commits not pushed.
         self.mainCheckout=None
         # The project's landing candidates (GET /projects/:id/landings), which a scenario sets.
@@ -95,7 +96,7 @@ class Handler(BaseHTTPRequestHandler):
                 if body.get('reset'): state.reset()
                 for k in ['losses','uploadFailures','uploadDelay','denial','status','expired','discussion','rejectTurnOnce','rejectTurnStatus','postDelay','createDelay',
                           'extraDetail','runnerExtra','providers','pools','retryMessage','rows','me','queuedTurns',
-                          'driveChats','driveFab','driveCloud','driveHidden','driveGroups','driveQuestions','mainCheckout','driveUsage','storageUsage','landings']:
+                          'driveChats','driveFab','driveCloud','driveHidden','driveGroups','driveQuestions','mainCheckout','driveUsage','storageUsage','landings','machineTargets']:
                     if k in body: setattr(state,k,body[k])
                 # The task card: this conversation becomes a run of a task in that state, on a branch of its own.
                 if body.get('taskCard'):
@@ -251,6 +252,7 @@ class Handler(BaseHTTPRequestHandler):
         if path==f'/api/workspaces/{WORKSPACE}': return self.reply({'id':WORKSPACE,'name':'Composer fixture','runnerId':RUNNER,'provider':'codex','model':'fixture-model',
             **({'mainCheckoutActions':True,'repoHealth':{k:v for k,v in main_checkout_snapshot().items() if k in ('root','branch','head','state','upstream','ahead','behind','fileCount','fingerprint')}} if state.mainCheckout is not None else {})})
         if path=='/api/sessions': return self.reply([state.detail()] if parse_qs(url.query).get('view',['open'])[0]=='open' else [])
+        if path==f'/api/sessions/{SESSION}/move-targets' and state.machineTargets is not None: return self.reply(state.machineTargets)
         if path==f'/api/sessions/{SESSION}': return self.reply(state.detail())
         if path==f'/api/sessions/{CREATED}': return self.reply({**state.detail(),'id':CREATED,'title':'Created conversation'})
         if path.endswith('/events/page'): return self.reply({'events':state.rows[-200:],'hasMore':False})
