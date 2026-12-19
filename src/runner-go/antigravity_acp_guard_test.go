@@ -1,3 +1,5 @@
+//go:build linux || darwin
+
 package main
 
 // The .agents guard on every agy an ACP session starts, against a scripted `agy acp`: TestMain re-enters this
