@@ -86,6 +86,9 @@ const workspace = (id: string, runnerId: string, createdAt: string, position: nu
 });
 
 interface Server {
+  priorSession?: "open" | "completed";
+  /** GET /api/free-model-trial's answer; day one on Orbit Cloud by default. */
+  trial?: { eligible: boolean; reason: string | null };
   capabilities: { httpStatus: number; body: unknown };
   status?: ManagedRunnerStatus | 'error';
   runners: unknown[];
@@ -112,7 +115,22 @@ beforeEach(() => {
     }
     if (path === '/managed-runner/ensure') return state('preparing: requested');
     if (path === '/runners') return server.runners;
-    if (path === '/workspaces') return server.workspaces;
+    if (path === '/workspaces' && options?.method === 'POST') {
+      const made = workspace(MANAGED_WORKSPACE, MANAGED_RUNNER, '2026-10-09T00:00:00Z');
+      server.workspaces.push(made);
+      return made;
+    }
+    if (path === '/workspaces') return [...server.workspaces];
+    if (path === '/users/me') return { id: 'user-1', name: 'Mia Chen', email: 'mia@example.com', preferences: {} };
+    if (path.startsWith('/free-model-trial')) {
+      return {
+        ...(server.trial ?? { eligible: false, reason: 'MANAGED_RUNNER' }),
+        consented: false,
+        models: [{ id: 'opencode/deepseek-v4.1-flash-free', label: 'DeepSeek V4.1 Flash', dataPolicy: 'NONE', isDefault: true }],
+        defaultModel: 'opencode/deepseek-v4.1-flash-free',
+      };
+    }
+    if (path.startsWith('/sessions?view=')) return path.includes(`view=${server.priorSession}&`) ? [{ id: SESSION }] : [];
     throw new Error(`unexpected ${path}`);
   }) as typeof api);
   vi.mocked(getSession).mockImplementation((async (id: string) => {
@@ -171,6 +189,7 @@ async function visit(path: string): Promise<void> {
 const { App } = await import('./App');
 const addressBar = () => window.location.pathname + window.location.search;
 const asked = (path: string) => apiMock.mock.calls.some(([called]) => called === path);
+const buttonNamed = (label: string) => [...container.querySelectorAll('button')].find(button => button.textContent === label);
 const consoleShows = () => container.querySelector('[data-testid="console"]')?.textContent ?? null;
 
 /** Where an account lands, for each runner/workspace shape the default landing knows. */
@@ -341,5 +360,212 @@ describe('with the capability switched on', () => {
     await visit(`/sessions/${SESSION}`);
     expect(addressBar()).toBe(`/sessions/${SESSION}`);
     expect(consoleShows()).toBe('Mac|no managed state');
+  });
+});
+
+describe('first run in the guide (board 05)', () => {
+  const setupPath = `/runners/${MANAGED_RUNNER}/new`;
+  beforeEach(() => {
+    server = {
+      capabilities: { httpStatus: 200, body: { ...capability('switched on').body as object, helpAsk: { enabled: true } } },
+      status: state('preparing: starting'),
+      runners: [runner(MANAGED_RUNNER, 'Managed runner', false)],
+      workspaces: [],
+    };
+  });
+
+  it('opens /guide for a new account and Skip setup opens its existing card', async () => {
+    await visit('/');
+    expect(addressBar()).toBe('/guide');
+    expect(container.textContent).toContain('Getting started');
+    await act(async () => container.querySelector<HTMLAnchorElement>('a[href="/"]')!.click());
+    expect(addressBar()).toBe(setupPath);
+  });
+
+  it('not new: an open session keeps the prior landing', async () => {
+    server.priorSession = 'open';
+    await visit('/');
+    expect(addressBar()).toBe(setupPath);
+  });
+
+  it('deleted last workspace: a completed session keeps the prior landing', async () => {
+    server.priorSession = 'completed';
+    await visit('/');
+    expect(addressBar()).toBe(setupPath);
+  });
+
+  it('config-only workspace keeps the prior landing even with no sessions', async () => {
+    server.workspaces = [{ id: MAC_WORKSPACE, runnerId: null }];
+    await visit('/');
+    expect(addressBar()).toBe(setupPath);
+  });
+
+  it('an invited member opens their shared workspace', async () => {
+    server.workspaces = [workspace(MAC_WORKSPACE, MANAGED_RUNNER, '2026-10-09T00:00:00Z')];
+    await visit('/');
+    expect(addressBar()).toBe(`/workspaces/${MAC_WORKSPACE}`);
+  });
+
+  it.each(['/', '/guide'])('no DeepSeek key: %s opens the prior setup card', async path => {
+    server.capabilities.body = { ...capability('switched on').body as object, helpAsk: { enabled: false } };
+    await visit(path);
+    expect(addressBar()).toBe(setupPath);
+  });
+
+  it('managed runners off: opens registration', async () => {
+    server.capabilities.body = { ...capability('switched off').body as object, helpAsk: { enabled: true } };
+    server.runners = [];
+    await visit('/');
+    expect(addressBar()).toBe('/runners/register');
+  });
+
+  it('failed Orbit Cloud shows Retry and withholds workspace creation', async () => {
+    server.status = state('failed: retryable');
+    localStorage.setItem('orbit.firstRun.modelStep.user-1', 'skipped');
+    await visit('/guide');
+    expect(container.querySelector('.managed-runner-notice')?.textContent).toContain('Retry');
+    expect(container.querySelector('.msc')).toBeNull();
+  });
+
+  it('only Create workspace writes, opens the workspace, and ends first run on subsequent visits', async () => {
+    await visit('/');
+    await act(async () => buttonNamed('Skip for now')!.click());
+    const folder = container.querySelector<HTMLInputElement>('[data-field="folder"] input')!;
+    await act(async () => {
+      Object.getOwnPropertyDescriptor(HTMLInputElement.prototype, 'value')!.set!.call(folder, 'weather-site');
+      folder.dispatchEvent(new Event('input', { bubbles: true }));
+    });
+    const writes = () => apiMock.mock.calls.filter(([, options]) => options?.method && options.method !== 'GET');
+    expect(writes()).toEqual([]);
+    const create = [...container.querySelectorAll('button')].find(button => button.textContent === 'Create workspace')!;
+    expect(create.disabled).toBe(false);
+    await act(async () => create.click());
+    expect(writes()).toEqual([['/workspaces', expect.objectContaining({
+      method: 'POST', body: expect.objectContaining({ name: 'weather-site', runnerId: MANAGED_RUNNER }),
+    })]]);
+    await vi.waitFor(() => expect(addressBar()).toBe(`/workspaces/${MANAGED_WORKSPACE}`));
+    await act(async () => root!.unmount());
+    container.remove();
+    await visit('/');
+    expect(addressBar()).toBe(`/workspaces/${MANAGED_WORKSPACE}`);
+  });
+});
+
+describe('first run, step 1: a model (board 05 parts 1, 2 and 4)', () => {
+  const KEY = 'orbit.firstRun.modelStep.user-1';
+  beforeEach(() => {
+    server = {
+      capabilities: { httpStatus: 200, body: { ...capability('switched on').body as object, helpAsk: { enabled: true } } },
+      status: state('preparing: starting'),
+      runners: [runner(MANAGED_RUNNER, 'Managed runner', false)],
+      workspaces: [],
+    };
+  });
+  const step = () => container.querySelector<HTMLElement>('[data-step="model"]');
+  const writes = () => apiMock.mock.calls.filter(([, options]) => options?.method && options.method !== 'GET');
+
+  it('day one: Connect a model inline, a key only before Orbit Cloud reports, free models coming, and Skip for now', async () => {
+    await visit('/guide');
+    expect(asked(`/free-model-trial?runnerId=${MANAGED_RUNNER}`)).toBe(true);
+    const text = step()!.textContent!;
+    expect(text).toContain('A model to think with');
+    expect(text).toContain('Orbit Cloud is starting. Sign-ins for the engines it has appear here once it reports them.');
+    expect(text).not.toContain('Sign in on this machine');
+    expect(step()!.querySelector('a[href="/settings/providers/new"]')?.textContent).toContain('Add an API key');
+    expect(text).toContain('Free models are coming to Orbit Cloud.');
+    expect(buttonNamed('Skip for now')).toBeTruthy();
+    expect(buttonNamed('Use a free model for now')).toBeUndefined();
+    expect(container.querySelector('.msc')).toBeNull();
+  });
+
+  it('offers sign-ins for the engines Orbit Cloud has reported', async () => {
+    server.runners = [{ ...runner(MANAGED_RUNNER, 'Managed runner', true),
+      engines: [{ engine: 'claude', installed: true, auth: 'no' }, { engine: 'codex', installed: true, auth: 'no' }, { engine: 'kimi', installed: false }] }];
+    await visit('/guide');
+    const text = step()!.textContent!;
+    expect(text).toContain('Sign in on this machine');
+    expect(text).toContain('Claude Code');
+    expect(text).toContain('Codex');
+    expect(text).not.toContain('Kimi Code');
+    expect(text).not.toContain('Orbit Cloud is starting.');
+  });
+
+  it.each(['ENGINE_SIGNED_IN', 'MODEL_KEY', 'ACCOUNT_POOL'])('done by the trial read (%s): starts at step 2', async reason => {
+    server.trial = { eligible: false, reason };
+    await visit('/guide');
+    expect(step()).toBeNull();
+    expect(container.querySelector('[data-step="model-done"]')?.textContent).toContain('Connected');
+    expect(container.querySelector('li[aria-current="step"]')?.textContent).toBe('A workspace');
+    expect(container.querySelector('.msc')).not.toBeNull();
+  });
+
+  it.each(['MANAGED_RUNNER', 'OPENCODE_NOT_INSTALLED'])('not done for any other answer (%s)', async reason => {
+    server.trial = { eligible: false, reason };
+    await visit('/guide');
+    expect(step()).not.toBeNull();
+    expect(container.querySelector('.msc')).toBeNull();
+  });
+
+  it('eligible: Use a free model for now, with the default model and its policy line, replaces Skip for now', async () => {
+    server.trial = { eligible: true, reason: null };
+    await visit('/guide');
+    const text = step()!.textContent!;
+    expect(text).toContain('Start on a free one: DeepSeek V4.1 Flash, through OpenCode.');
+    expect(text).toContain("Your messages and code go to OpenCode and DeepSeek. They keep nothing and don't train on it.");
+    expect(buttonNamed('Use a free model for now')).toBeTruthy();
+    expect(buttonNamed('Skip for now')).toBeUndefined();
+    expect(text).not.toContain('Free models are coming');
+  });
+
+  it('Skip for now: step 2 with nothing sent to the server, kept in this browser, gone once its state is cleared', async () => {
+    await visit('/guide');
+    await act(async () => buttonNamed('Skip for now')!.click());
+    expect(writes()).toEqual([]);
+    expect(localStorage.getItem(KEY)).toBe('skipped');
+    expect(container.querySelector('[data-step="model-done"]')?.textContent).toContain('Skipped');
+    expect(container.textContent).toContain('Your workspace will ask for a model before its first task.');
+    expect(container.querySelector('.msc')).not.toBeNull();
+
+    await act(async () => root!.unmount());
+    container.remove();
+    await visit('/guide');
+    expect(step()).toBeNull();
+    expect(container.querySelector('.msc')).not.toBeNull();
+
+    await act(async () => root!.unmount());
+    container.remove();
+    localStorage.clear();
+    localStorage.setItem('orbit_token', 'access-token');
+    await visit('/guide');
+    expect(step()).not.toBeNull();
+    expect(container.querySelector('.msc')).toBeNull();
+  });
+
+  it('Use a free model for now: step 2 with nothing sent, kept in this browser, gone once its state is cleared', async () => {
+    server.trial = { eligible: true, reason: null };
+    await visit('/guide');
+    await act(async () => buttonNamed('Use a free model for now')!.click());
+    expect(writes()).toEqual([]);
+    expect(localStorage.getItem(KEY)).toBe('free');
+    expect(container.querySelector('[data-step="model-done"]')?.textContent).toContain('Free model for now');
+    expect(container.textContent).toContain('first message will start on DeepSeek V4.1 Flash');
+
+    await act(async () => root!.unmount());
+    container.remove();
+    await visit('/guide');
+    expect(step()).toBeNull();
+
+    await act(async () => root!.unmount());
+    container.remove();
+    localStorage.clear();
+    localStorage.setItem('orbit_token', 'access-token');
+    await visit('/guide');
+    expect(step()).not.toBeNull();
+  });
+
+  it("another account's choice in this browser is not this one's", async () => {
+    localStorage.setItem('orbit.firstRun.modelStep.someone-else', 'skipped');
+    await visit('/guide');
+    expect(step()).not.toBeNull();
   });
 });

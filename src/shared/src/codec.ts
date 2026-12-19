@@ -130,6 +130,8 @@ export const PUBLIC_ID_FIELDS: ReadonlySet<string> = new Set([
   // back: the item in `GET /projects/:id/open-items`, and the job, promotion or pause behind it.
   'itemId',
   'askedBySessionId',
+  // The Ask a card of the guide's was filed from (migration 2321): the id `GET /help/ask/:id` is read by.
+  'askedByHelpAskId',
   'resolvedBySessionId',
   'supersededByItemId',
   'integrationJobId',
@@ -570,6 +572,8 @@ export const PUBLIC_ID_FIELDS: ReadonlySet<string> = new Set([
   'adminId',
   // The admin's task an Ask was sent as (`help_ask_conversation`, migration 1668).
   'adminTaskId',
+  // The Ask a collection of machine checks is for (`help_ask_probe`, migration 2320): the address /help/ask/:id takes.
+  'askId',
   'mentions',
   // Wire-only aggregates: no column of their own, but they carry the same ids in request and
   // response bodies, so they follow the same rule (see the `@IsPublicId({ each: true })` DTOs).

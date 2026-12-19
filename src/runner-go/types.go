@@ -605,6 +605,9 @@ type HeartbeatResponse struct {
 	// Handed over once, as ClaudeHistoryRequest is. Nil on older control planes and whenever nobody
 	// is asking.
 	DirProbeRequest *DirProbeCommand `json:"dirProbeRequest,omitempty"`
+	// The guide's checks to collect, answered by POSTing /runner/guide-probe-result (guide_probe.go). Handed
+	// over once, as DirProbeRequest is, and only to a runner that declares guide-probe/v1.
+	GuideProbeRequest *GuideProbeCommand `json:"guideProbeRequest,omitempty"`
 	// This machine's free-space floor in MB (Runner.minFreeDiskMb), which the worktree sweep
 	// reclaims checkouts against. A POINTER because absence is a value, not silence: a machine
 	// with no floor configured sends null, an older control plane sends nothing, and both mean

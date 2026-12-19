@@ -6,15 +6,18 @@ import { MemoryRouter, Route, Routes, useLocation } from 'react-router-dom';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import type { HelpArticle, HelpArticleMeta, HelpIndex, HelpSearchResult } from '@orbit/shared';
 import { HelpDrawerProvider, useHelpDrawer } from '../../lib/helpDrawer';
+import { GuideProvider } from '../../lib/guide';
 import { HELP_ERROR_ATTR } from '../../lib/help/drawerArticles';
 import { HelpDrawer } from '../HelpDrawer';
+import { GuidePanel } from '../GuidePanel';
 import { HelpLearnMore } from './HelpLearnMore';
 import { HELP_SEARCH_DEBOUNCE_MS } from './HelpArticlesPane';
 
 /**
- * The help drawer's Articles tab (docs/mocks/help-center/01-web.png ①–②): For this page by route, the article for a
- * visible error first, Learn more opening it in place, reading an article, and search as you type with its Ask row.
- * The real drawer and its provider over a stand-in server answering the help doors and the account reads.
+ * The help drawer's Articles pane (docs/mocks/help-center/01-web.png ①–②): For this page by route, the article for a
+ * visible error first, Learn more opening it in place, reading an article, and search as you type — which offers the
+ * guide its words when nothing matches (board docs/mocks/guide-in-ask/04 ⑤), as an article ends with "Ask the guide
+ * about this" (④ ④). The real drawer and both providers over a stand-in server.
  */
 
 const meta = (slug: string, over: Partial<HelpArticleMeta> = {}): HelpArticleMeta => ({
@@ -91,6 +94,8 @@ let runners: unknown[] = [];
 let requests: string[] = [];
 /** Every POST /api/help/feedback body, in order. */
 let votes: unknown[] = [];
+/** Whether the server holds a DeepSeek key, as `GET /auth/capabilities` says (`helpAsk`). */
+let guideKey = true;
 let container: HTMLDivElement;
 let root: Root | null = null;
 
@@ -100,6 +105,7 @@ beforeEach(() => {
   requests = [];
   votes = [];
   runners = [];
+  guideKey = true;
   vi.stubGlobal(
     'fetch',
     vi.fn(async (url: string, init?: RequestInit) => {
@@ -115,6 +121,8 @@ beforeEach(() => {
             ? [200, OFFLINE]
             : url.startsWith('/api/help/search?q=')
               ? [200, decodeURIComponent(url.split('q=')[1]) === 'offline' ? SEARCH : { query: 'zzz', hits: [] }]
+              : url === '/api/auth/capabilities'
+                ? [200, { managedRunners: { enabled: false, contractVersion: 1 }, helpAsk: { enabled: guideKey } }]
               : url === '/api/users/me'
                 ? [200, { id: 'u1', email: 'ada@example.com', name: 'Ada', createdAt: '', role: 'MEMBER', preferences: {} }]
                 : url === '/api/runners'
@@ -153,7 +161,7 @@ async function settle(): Promise<void> {
 function Where() {
   const location = useLocation();
   const help = useHelpDrawer();
-  return <div data-testid="where" data-path={location.pathname} data-tab={help.tab} data-open={String(help.open)} />;
+  return <div data-testid="where" data-path={location.pathname} data-slug={help.slug ?? ''} data-open={String(help.open)} />;
 }
 
 /** The page under the drawer: optionally an error card naming runner.offline with its Learn more. */
@@ -186,12 +194,15 @@ async function mount(path: string, { errorCard = false, open = true }: { errorCa
       <QueryClientProvider client={client}>
         <MemoryRouter initialEntries={[path]}>
           <HelpDrawerProvider>
-            <Routes>
-              <Route path="*" element={<Page errorCard={errorCard} />} />
-            </Routes>
-            <Where />
-            <Opener open={open} />
-            <HelpDrawer />
+            <GuideProvider>
+              <Routes>
+                <Route path="*" element={<Page errorCard={errorCard} />} />
+              </Routes>
+              <Where />
+              <Opener open={open} />
+              <HelpDrawer />
+              <GuidePanel />
+            </GuideProvider>
           </HelpDrawerProvider>
         </MemoryRouter>
       </QueryClientProvider>,
@@ -270,7 +281,7 @@ describe('an error on the page', () => {
     const learn = container.querySelector<HTMLElement>('main .help-learn-more')!;
     expect(learn.textContent).toBe('Learn more →');
     await click(learn);
-    expect(where()).toMatchObject({ path: '/settings/machines/r1', open: 'true', tab: 'articles' });
+    expect(where()).toMatchObject({ path: '/settings/machines/r1', open: 'true', slug: 'machine-offline' });
     const reading = drawer().querySelector<HTMLElement>('[data-help-pane="article"]')!;
     expect(reading.dataset.helpSlug).toBe('machine-offline');
     expect(reading.querySelector('.help-reading-title')!.textContent).toBe('A machine shows Offline');
@@ -296,7 +307,10 @@ describe('reading an article in the drawer', () => {
     // Signed out: the in-app link's target does not exist for the reader, so no button.
     expect(reading.querySelector('a.help-md-action')).toBeNull();
     const helpful = reading.querySelector<HTMLElement>('[aria-label="Did this help?"]')!;
-    expect([...helpful.querySelectorAll('button')].map((b) => b.textContent)).toEqual(['Yes', 'No', 'Ask instead']);
+    expect([...helpful.querySelectorAll('button')].map((b) => b.textContent)).toEqual(['Yes', 'No']);
+    // The article ends by handing the reader to the guide (board guide-in-ask 04 ④ ④).
+    expect(reading.lastElementChild!.className).toBe('guide-handoff');
+    expect(reading.lastElementChild!.textContent).toBe('Still not sure what to do?✦ Ask the guide about this');
   });
 
   it('Did this help? sends the article\'s Yes / No, and only that; the last press is the one pressed', async () => {
@@ -332,12 +346,19 @@ describe('reading an article in the drawer', () => {
     expect(action.textContent).toBe('Open the machine ›');
   });
 
-  it('Ask instead switches to Ask with the article attached', async () => {
+  it('Ask the guide about this opens the guide holding the article, over the drawer it comes back to', async () => {
     await readOffline('/tasks');
-    await click(buttonNamed('Ask instead'));
-    const ask = drawer().querySelector<HTMLElement>('[data-help-pane="ask"]')!;
+    await click(buttonNamed('✦ Ask the guide about this'));
+    // The guide opens over the drawer, holding the article the reader was on as its chip.
+    const guide = () => container.querySelector<HTMLElement>('aside.guide-panel');
+    const ask = guide()!.querySelector<HTMLElement>('[data-help-pane="ask"]')!;
     expect(ask.dataset.helpArticle).toBe('machine-offline');
-    expect(where().tab).toBe('ask');
+    expect(ask.querySelector('[data-help-ask-chip]')!.textContent).toContain('Article: A machine shows Offline');
+    expect(container.querySelector('aside.help-drawer')).toBeNull();
+
+    await click(guide()!.querySelector<HTMLElement>('[aria-label="Back to Help center"]')!);
+    expect(guide()).toBeNull();
+    expect(drawer().querySelector<HTMLElement>('[data-help-pane="article"]')!.dataset.helpSlug).toBe('machine-offline');
   });
 });
 
@@ -348,7 +369,7 @@ async function readOffline(path: string) {
 }
 
 describe('search', () => {
-  it('searches as you type, once typing pauses, with the matches highlighted and Ask last', async () => {
+  it('searches as you type, once typing pauses, with the matches highlighted and the guide last', async () => {
     await mount('/settings/machines/r1');
     await type('off');
     await type('offline');
@@ -365,19 +386,20 @@ describe('search', () => {
     expect(first.querySelector('.help-res-category')!.textContent).toBe('Machines & engines');
     const rows = [...results.querySelectorAll<HTMLElement>('button')];
     expect(rows.at(-1)!.hasAttribute('data-help-ask')).toBe(true);
-    expect(rows.at(-1)!.querySelector('.help-art-title')!.textContent).toBe('Ask “offline”');
+    expect(rows.at(-1)!.querySelector('.help-art-title')!.textContent).toBe('Ask the guide “offline”');
   });
 
-  it('keeps the Ask row when nothing matches, and it opens Ask with the query', async () => {
+  it('offers the guide the same words when nothing matches, and it opens the guide with them', async () => {
     await mount('/tasks');
     await type('zzz');
     await waitDebounce();
     const results = group('Search results')!;
-    expect(results.querySelector('h3')!.textContent).toBe('0 articles');
+    expect(results.querySelector('h3')!.textContent).toBe('No articles match');
     const ask = results.querySelector<HTMLElement>('[data-help-ask]')!;
-    expect(ask.textContent).toContain('Ask “zzz”');
+    expect(ask.textContent).toContain('Ask the guide “zzz”');
+    expect(ask.textContent).toContain('It reads the articles and your account, and answers.');
     await click(ask);
-    expect(drawer().querySelector<HTMLElement>('[data-help-pane="ask"]')!.dataset.helpQuery).toBe('zzz');
+    expect(container.querySelector<HTMLElement>('aside.guide-panel [data-help-pane="ask"]')!.dataset.helpQuery).toBe('zzz');
   });
 
   it('a hit opens its article in the drawer; ‹ comes back to the same results', async () => {
@@ -389,6 +411,27 @@ describe('search', () => {
     await click(drawer().querySelector<HTMLElement>('[aria-label="All articles"]')!);
     expect(drawer().querySelector<HTMLInputElement>('input[type="search"]')!.value).toBe('offline');
     expect(slugs(group('Search results'))).toEqual(['machine-offline', 'runner-troubleshooting']);
+  });
+});
+
+describe('on a server with no DeepSeek key (§8 Q1 = A)', () => {
+  it('an article ends without Ask the guide about this, and a search offers no guide', async () => {
+    guideKey = false;
+    await readOffline('/tasks');
+    const reading = drawer().querySelector<HTMLElement>('.help-reading')!;
+    expect(reading.querySelector('[aria-label="Did this help?"]')).not.toBeNull();
+    expect(reading.querySelector('.guide-handoff')).toBeNull();
+    expect(reading.textContent).not.toContain('Ask the guide');
+    await unmountNow();
+
+    await mount('/tasks');
+    await type('zzz');
+    await waitDebounce();
+    const results = group('Search results')!;
+    expect(results.querySelector('h3')!.textContent).toBe('No articles match');
+    expect(results.querySelector('[data-help-ask]')).toBeNull();
+    expect(drawer().textContent).not.toContain('Ask the guide');
+    expect(requests).toContain('/api/auth/capabilities');
   });
 });
 

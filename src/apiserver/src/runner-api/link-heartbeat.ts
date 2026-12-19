@@ -270,6 +270,7 @@ export const HEARTBEAT_DELIVERIES = {
   },
   claudeHistoryRequest: { how: 'MARKED', writers: ['runners/runners.service.ts#requestClaudeHistory'], pending: 'a scan pending or running' },
   dirProbeRequest: { how: 'MARKED', writers: ['runners/runners.service.ts#requestDirProbe'], pending: 'a probe pending or under way' },
+  guideProbeRequest: { how: 'MARKED', writers: ['help/help-ask-probes.ts#collect'], pending: 'a collection of the guide not yet handed over' },
   integrationJobs: {
     how: 'MARKED',
     writers: [
@@ -1055,6 +1056,10 @@ export async function readLinkReconcilePending(prisma: Pick<PrismaService, '$que
          WHERE m."runner_id" = ${runnerId}::uuid AND m."state" = 'pending'
       )
       OR EXISTS (
+        SELECT 1 FROM "help_ask_probe" p
+         WHERE p."runner_id" = ${runnerId}::uuid AND p."state" = 'PENDING'
+      )
+      OR EXISTS (
         SELECT 1 FROM "workspace_machine" m
           JOIN "workspace" w ON w."id" = m."workspace_id"
          WHERE m."runner_id" = ${runnerId}::uuid AND m."deleted_at" IS NULL
@@ -1112,6 +1117,7 @@ export function heartbeatAnswerHandsOut(answer: RunnerHeartbeatResponse): boolea
     || answer.repoCleanupRequest !== undefined
     || answer.claudeHistoryRequest !== undefined
     || answer.dirProbeRequest !== undefined
+    || answer.guideProbeRequest !== undefined
     || answer.codexRateLimitResetRequest !== undefined
     || answer.regionCheckRequest !== undefined
     || answer.managedSleep !== undefined

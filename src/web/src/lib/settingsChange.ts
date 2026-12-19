@@ -35,6 +35,7 @@ export const SETTINGS_CHANGE_COPY = {
   turnedOff: 'Turned off from',
   setFrom: 'Set from',
   aConversation: 'a conversation',
+  theGuide: 'the guide',
 } as const;
 
 /** One change on a card, as the request's payload holds it (apiserver owner-requests/settings-change.ts). */
@@ -151,6 +152,13 @@ export interface SettingChangedBy {
   at: string;
   from: unknown;
   sessionTitle: string | null;
+}
+
+/** A setting's mark when it was changed from one of the guide's cards (`changedByGuide`): the Ask, when, and what it was. */
+export interface SettingChangedByGuide {
+  askId: string;
+  at: string;
+  from: unknown;
 }
 
 /** The first words of a changed row's line: a switch was turned on or off; any other value was set. */

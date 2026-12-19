@@ -5,6 +5,7 @@ import { HELP_ADMIN_CATEGORY, HELP_CATEGORIES, HELP_LANGUAGES, type HelpCategory
 import { MenuOutlined } from '@ant-design/icons';
 import { getToken } from '../../api';
 import { HelpDrawer } from '../../components/HelpDrawer';
+import { GuidePanel } from '../../components/GuidePanel';
 import { useHelpLanguage } from '../../lib/help/helpLanguage';
 import { helpArticlePath, helpIndexQuery } from '../../lib/help/helpQueries';
 import { settingsReturnPath } from '../../lib/settingsReturn';
@@ -128,6 +129,7 @@ export function HelpLayout() {
         </div>
       </div>
       <HelpDrawer />
+      <GuidePanel />
     </div>
   );
 }

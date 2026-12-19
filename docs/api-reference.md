@@ -87,12 +87,12 @@ answers one page of the list as top-level entries, with an ETag answered `304` w
 | Caller | Routes |
 | --- | --- |
 | `public` | 48 |
-| `user` | 628 |
+| `user` | 634 |
 | `admin` | 50 |
-| `runner` | 290 |
+| `runner` | 291 |
 | `channel` | 1 |
 | `link gateway` | 3 |
-| **Total** | **1020** |
+| **Total** | **1027** |
 
 ## Public routes
 
@@ -293,9 +293,15 @@ answers one page of the list as top-level entries, with an ETag answered `304` w
 | `POST` | `/api/guest-sessions/:id/turns/:turnId/translation/send-as-written` | path `id`, `turnId` | `GuestSessionsController.sendTurnAsWritten` |
 | `POST` | `/api/help/ask` | body `Object` | `HelpAskController.create` |
 | `GET` | `/api/help/ask/:id` | path `id` | `HelpAskController.get` |
+| `POST` | `/api/help/ask/:id/actions/:actionId/approve` | path `actionId`, `id` | `HelpAskController.approveAction` |
+| `POST` | `/api/help/ask/:id/actions/:actionId/dismiss` | path `actionId`, `id` | `HelpAskController.dismissAction` |
 | `POST` | `/api/help/ask/:id/admin` | path `id` | `HelpAskController.askAdmin` |
+| `POST` | `/api/help/ask/:id/checks` | body `Object`; path `id` | `HelpAskController.collectChecks` |
+| `POST` | `/api/help/ask/:id/checks/:checkId/discard` | path `checkId`, `id` | `HelpAskController.discardChecks` |
+| `POST` | `/api/help/ask/:id/checks/:checkId/send` | path `checkId`, `id` | `HelpAskController.sendChecks` |
 | `POST` | `/api/help/ask/:id/messages` | body `Object`; path `id` | `HelpAskController.followUp` |
 | `GET` | `/api/help/ask/:id/stuck` | path `id` | `HelpAskController.stuck` |
+| `POST` | `/api/help/ask/:id/stuck` | body `Object`; path `id` | `HelpAskController.recordStuck` |
 | `GET` | `/api/help/ask/conversations` | — | `HelpAskController.list` |
 | `POST` | `/api/help/feedback` | body `HelpFeedbackDto` | `HelpFeedbackController.record` |
 | `DELETE` | `/api/integrations/feishu` | — | `FeishuController.remove` |
@@ -905,6 +911,7 @@ answers one page of the list as top-level entries, with an ETag answered `304` w
 | `POST` | `/api/runner/drive/utimens` | body `RunnerDriveUtimensDto` | `RunnerDriveController.utimens` |
 | `GET` | `/api/runner/files` | query `evidenceId`, `sessionId`, `taskId` | `RunnerFilesController.list` |
 | `POST` | `/api/runner/git-credential` | body `RunnerGitCredentialDto` | `RunnerGitCredentialController.credential` |
+| `POST` | `/api/runner/guide-probe-result` | body `Object` | `RunnerApiController.guideProbeResult` |
 | `POST` | `/api/runner/heartbeat` | body `Object` | `RunnerApiController.heartbeat` |
 | `GET` | `/api/runner/help-ask/:read` | path `read` | `RunnerHelpAskController.read` |
 | `POST` | `/api/runner/install-result` | body `Object` | `RunnerApiController.installResult` |

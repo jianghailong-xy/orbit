@@ -1,6 +1,5 @@
 import { AgentFixButton, AgentFixLine } from '../AgentFix';
-import { HelpLearnMore } from '../help/HelpLearnMore';
-import { HELP_ERROR_ATTR } from '../../lib/help/drawerArticles';
+import { HelpForError } from '../help/HelpLearnMore';
 import { ENGINE_UPDATE_FIX_TARGET, agentFixView, attentionFixTarget } from '../../lib/agentFix';
 import {
   BranchesOutlined,
@@ -837,12 +836,13 @@ export function MachineSettingsPage() {
 
       {/* The Update card (board 4): a release this runner is behind, in the phase it reports. */}
       {updateCard && !betaHeld && (
-        <section className={`rd-update-card ${updateCard.tone}`} aria-label={updateCard.title} data-phase={updateCard.phase}>
+        <section className={`rd-update-card ${updateCard.tone}`} aria-label={updateCard.title} data-phase={updateCard.phase} data-help-error="runner.outdated">
           <div className="rd-update-head">
             <div className="rd-update-title">{updateCard.title}</div>
             <div className="rd-update-tag">{updateCard.tag}</div>
           </div>
           <div className="rd-update-body">{updateCard.body}</div>
+          <div className="rd-attention-learn"><HelpForError object={{ objectKind: 'machine', objectId: runner.id }} error="runner.outdated" /></div>
           {updateCard.progress && (
             <>
               <div className="rd-update-progress-label">{updateCard.progress.label}</div>
@@ -908,22 +908,24 @@ export function MachineSettingsPage() {
               ? <AgentFixButton view={fixView} target={fixTarget} runnerId={runner.id} />
               : null;
             const action = attentionAction(item, fixButton);
-            // The offline card names its error, so the help drawer puts the article about it first, and opens it.
-            const offline = item.kind === 'offline';
+            const error = item.kind === 'offline' ? 'runner.offline'
+              : item.kind === 'engineSignedOut' || item.kind === 'noCliSignedIn' ? 'engine.signed-out'
+              : item.kind === 'quotaNearLimit' && Number(item.params.percent) >= 100 ? 'account.quota-exhausted'
+              : item.kind === 'cannotSelfUpdate' ? 'runner.outdated' : undefined;
             return (
               <div
                 key={`${item.kind}:${index}`}
                 className={`rd-attention-card ${item.tone}`}
-                {...(offline ? { [HELP_ERROR_ATTR]: 'runner.offline' } : {})}
+                data-help-error={error}
               >
                 <span className="rd-attention-icon">{ATTENTION_ICON[item.kind]}</span>
                 <div className="rd-attention-main">
                   <div className="rd-attention-title">{item.title}</div>
                   <div className="rd-attention-detail">{attentionDetail(item)}</div>
                   {action && <div className="rd-attention-action">{action}</div>}
-                  {offline && (
+                  {error && (
                     <div className="rd-attention-learn">
-                      <HelpLearnMore slug="machine-offline" />
+                      <HelpForError object={{ objectKind: 'machine', objectId: runner.id }} error={error} />
                     </div>
                   )}
                   <AgentFixLine view={fixView} />

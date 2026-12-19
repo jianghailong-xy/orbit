@@ -1,16 +1,21 @@
-import { ConflictException, ForbiddenException, Injectable, Logger, NotFoundException, ServiceUnavailableException, BadRequestException } from '@nestjs/common';
+import { HttpException, HttpStatus, ConflictException, ForbiddenException, Injectable, Logger, NotFoundException, Optional, ServiceUnavailableException, BadRequestException } from '@nestjs/common';
 import { CreatorType, Prisma } from '@prisma/client';
 import {
+  guideObjectLabel, runFailureKind, toUuid,
   ORBIT_RELEASE_REPOSITORY_DEFAULT,
   uuidToBase62,
+  type GuideCard,
   type HelpAskAdminResult,
   type HelpAskConversation,
   type HelpAskList,
   type HelpAskMessage,
+  type HelpAskPage,
   type HelpAskRow,
   type HelpAskStatus,
   type HelpAskStuck,
 } from '@orbit/shared';
+import { loggedRetry, withTransactionRetry } from '../common/transaction-retry';
+import { settingsView } from '../owner-requests/settings-change';
 import { PrismaService } from '../prisma/prisma.service';
 import type { CreateTaskDto } from '../tasks/dto';
 import { TasksService } from '../tasks/tasks.service';
@@ -22,8 +27,12 @@ import {
   helpAskContextPrompt,
   helpAskLibraryPrompt,
 } from './help-ask-answer';
+import { HelpAskActions } from './help-ask-actions';
+import { HelpAskProbes } from './help-ask-probes';
+import { proposalRules, splitProposal, type GuideProposal } from './help-ask-proposals';
 import { readMachines, readQuota, readSessions, readTasks } from './help-ask-reads';
 import { helpAskTitle, readHelpAskPage } from './help-ask-marker';
+import { fixedFailureAnswer, isFailureOrigin, readGuideFailure } from './help-failure-answer';
 import { HelpLibrary } from './help-library';
 
 /**
@@ -36,6 +45,12 @@ import { HelpLibrary } from './help-library';
  * appends the answer — or the reason there is none — setting the Ask `answered` or `failed`. The clients read the Ask
  * again until it is not working. An answer the process did not live to write reads as failed once
  * HELP_ASK_STALE_MS has passed, and the person can ask again.
+ *
+ * An answer may propose one action (docs/guide-in-ask-design.md §4.3, help-ask-proposals.ts): the model names a kind
+ * and an object, and the server checks both and writes the card onto the answer. A question asked with an access
+ * token, or on a session's behalf, gets no card. A card that changes something is carried out only by the owner's
+ * approval (help-ask-actions.ts). Machine checks (§4.4, help-ask-probes.ts) reach the model only once the person has
+ * read them and pressed Send (`sendCheck`).
  *
  * Asks made before 1668 are sessions (`session.help_ask`); they are not listed here.
  */
@@ -53,6 +68,7 @@ const STALE_ERROR = 'The answer did not arrive. Ask again.';
 const CONVERSATION_SELECT = {
   id: true,
   title: true,
+  origin: true,
   page: true,
   messages: true,
   status: true,
@@ -86,6 +102,25 @@ function readQuestion(body: unknown): string {
   return content.trim();
 }
 
+// The page is optional. A removed chip must leave no object id or failure behind.
+function askOrigin(surface: unknown, page: HelpAskPage | null) {
+  if (surface !== undefined && surface !== 'drawer' && surface !== 'article' && surface !== 'help-center') {
+    throw new BadRequestException('Unknown Ask surface.');
+  }
+  const path = page?.route.split(/[?#]/)[0] ?? '';
+  const object = /^\/(?:settings\/)?(machine|session|task|project|workspace)s\/([a-zA-Z0-9_-]+)(?:\/|$)/.exec(path);
+  const article = /^\/help\/[^/]+\/([a-z0-9-]+)$/.exec(path);
+  const identified = object && object[2] !== 'new';
+  return {
+    surface: surface ?? (article ? 'article' : page ? 'page' : 'api'),
+    objectKind: identified ? object[1] : article ? 'article' : null,
+    objectId: identified ? object[2] : article?.[1] ?? null,
+    failureKind: page?.errors.find((error) => /^[a-z]+\.[a-z-]+$/.test(error)) ?? null,
+  };
+}
+
+export const HELP_ASK_PER_HOUR = 30;
+
 function noKey(): ServiceUnavailableException {
   return new ServiceUnavailableException({
     code: 'HELP_ASK_NO_KEY',
@@ -103,25 +138,76 @@ export class HelpAsk {
     private readonly prisma: PrismaService,
     private readonly tasks: TasksService,
     private readonly library: HelpLibrary,
+    /** Optional so the specs that build an Ask by hand need not build what collects machine checks: it then has none. */
+    @Optional() private readonly probes?: HelpAskProbes,
+    /** Optional for the same reason: an Ask built without it proposes and lists no action card. */
+    @Optional() private readonly actions?: HelpAskActions,
   ) {}
 
-  /** POST /api/help/ask: `{ content, page? }`. Writes the Ask working, starts its answer, and returns its id. */
-  async create(ownerId: string, body: unknown): Promise<{ id: string }> {
-    const content = readQuestion(body);
-    const page = readHelpAskPage((body as { page?: unknown }).page);
-    if (!helpAskCanAnswer()) throw noKey();
-    const message: HelpAskMessage = { role: 'user', text: content, at: new Date().toISOString() };
-    const row = await this.prisma.helpAskConversation.create({
-      data: {
-        ownerId,
-        title: helpAskTitle(content),
-        page: page ? (page as unknown as Prisma.InputJsonValue) : Prisma.DbNull,
-        messages: [message] as unknown as Prisma.InputJsonValue,
-        status: 'working',
-      },
-      select: { id: true },
-    });
-    this.answerLater(row.id, ownerId);
+  // Serialize admission and the question write across replicas. Only user messages consume
+  // budget, including failed attempts. A refused write spends nothing. Never wait for the model here.
+  private async checkLimit(tx: Prisma.TransactionClient, ownerId: string): Promise<void> {
+    await tx.$queryRaw`SELECT pg_advisory_xact_lock(hashtextextended(${'help-ask:' + ownerId}, 0))::text`;
+    const since = new Date(Date.now() - 3_600_000);
+    const [usage] = await tx.$queryRaw<{ count: number }[]>`
+      SELECT count(*)::int AS count
+        FROM "help_ask_conversation" c, jsonb_array_elements(c.messages) m
+       WHERE c.owner_id = ${ownerId}::uuid AND c.updated_at >= ${since}
+         AND m->>'role' = 'user' AND m->>'fixed' IS DISTINCT FROM 'true' AND m->>'at' >= ${since.toISOString()}`;
+    if (usage.count >= HELP_ASK_PER_HOUR) {
+      throw new HttpException({
+        code: 'HELP_ASK_RATE_LIMITED',
+        message: `Ask allows ${HELP_ASK_PER_HOUR} questions per account per hour, including follow-ups. Please try again later.`,
+      }, HttpStatus.TOO_MANY_REQUESTS);
+    }
+  }
+
+  /**
+   * POST /api/help/ask: `{ content, page? }`. Writes the Ask working, starts its answer, and returns its id.
+   * `cards` is false for a question asked with an access token or on a session's behalf: its answer proposes nothing.
+   */
+  async create(ownerId: string, body: unknown, cards = true): Promise<{ id: string }> {
+    const input = body as { surface?: unknown; failure?: unknown; page?: unknown } | null;
+    const failure = input?.surface === 'failure-card' ? readGuideFailure(input.failure) : null;
+    let retryAt: Date | null = null;
+    if (failure?.objectKind === 'session' && failure.objectId && !failure.failureKind) {
+      let id: string;
+      try { id = toUuid(failure.objectId); }
+      catch { throw new BadRequestException('Invalid session id.'); }
+      const session = await this.prisma.session.findFirst({
+        where: { id, ownerId, deletedAt: null }, select: { failureKind: true, error: true, retryAt: true },
+      });
+      failure.failureKind = session && runFailureKind(session);
+      retryAt = session?.retryAt ?? null;
+    }
+    const content = failure ? `Why did this ${failure.objectKind} fail?` : readQuestion(body);
+    const page = failure ? null : readHelpAskPage(input?.page);
+    const origin = failure ? { surface: 'failure-card', ...failure } : askOrigin(input?.surface, page);
+    const at = new Date().toISOString();
+    const messages: (HelpAskMessage & { fixed?: true })[] = [
+      { role: 'user', text: content, at, ...(failure ? { fixed: true } : {}), ...(cards ? {} : { noCards: true }) },
+    ];
+    if (failure) {
+      const text = fixedFailureAnswer(this.library, failure.failureKind, retryAt);
+      messages.push({ role: 'assistant', text, at, classifiedContext: true });
+    } else if (!helpAskCanAnswer()) {
+      throw noKey();
+    }
+    const row = await withTransactionRetry(this.prisma, async (tx) => {
+      if (!failure) await this.checkLimit(tx, ownerId);
+      return tx.helpAskConversation.create({
+        data: {
+          ownerId,
+          origin,
+          title: helpAskTitle(content),
+          page: page ? (page as unknown as Prisma.InputJsonValue) : Prisma.DbNull,
+          messages: messages as unknown as Prisma.InputJsonValue,
+          status: failure ? 'answered' : 'working',
+        },
+        select: { id: true },
+      });
+    }, loggedRetry(this.logger, 'helpAsk.create'));
+    if (!failure) this.answerLater(row.id, ownerId);
     return { id: row.id };
   }
 
@@ -129,12 +215,48 @@ export class HelpAsk {
    * POST /api/help/ask/:id/messages: a follow-up. Appended in one statement that also sets the Ask working, and only
    * while it is not already waiting on an answer (or the wait went stale) and has room.
    */
-  async followUp(ownerId: string, id: string, body: unknown): Promise<HelpAskConversation> {
+  async followUp(ownerId: string, id: string, body: unknown, cards = true): Promise<HelpAskConversation> {
     const content = readQuestion(body);
     if (!helpAskCanAnswer()) throw noKey();
-    const message: HelpAskMessage = { role: 'user', text: content, at: new Date().toISOString() };
+    const message: HelpAskMessage = { role: 'user', text: content, at: new Date().toISOString(), ...(cards ? {} : { noCards: true }) };
+    const written = await withTransactionRetry(this.prisma, async (tx) => {
+      await this.checkLimit(tx, ownerId);
+      return this.appendQuestion(tx, ownerId, id, message);
+    }, loggedRetry(this.logger, 'helpAsk.followUp'));
+    if (written === 0) throw await this.notTaken(ownerId, id);
+    this.answerLater(id, ownerId);
+    return this.get(ownerId, id);
+  }
+
+  /**
+   * POST /api/help/ask/:id/checks/:checkId/send: the person read what their machine collected and sends it to the
+   * guide (docs/guide-in-ask-design.md §4.4, §6). The collection becomes SENT and the question that carries it is
+   * written in one transaction, so a collection is never sent without being asked about, nor asked about unsent. From
+   * here on the model reads it, in this answer and in every follow-up of this Ask.
+   */
+  async sendCheck(ownerId: string, id: string, checkId: string): Promise<HelpAskConversation> {
+    await this.own(ownerId, id);
+    const probes = this.probes;
+    if (!probes) throw new NotFoundException('no such collection');
+    if (!helpAskCanAnswer()) throw noKey();
+    await withTransactionRetry(this.prisma, async (tx) => {
+      await this.checkLimit(tx, ownerId);
+      const machine = await probes.markSent(tx, ownerId, id, checkId);
+      const message: HelpAskMessage = { role: 'user', text: `Here are the checks ${machine} collected. What do they show?`, at: new Date().toISOString() };
+      // Thrown inside the transaction, so the collection stays unsent with the question that was not taken.
+      if ((await this.appendQuestion(tx, ownerId, id, message)) === 0) throw await this.notTaken(ownerId, id);
+    }, loggedRetry(this.logger, 'helpAsk.sendCheck'));
+    this.answerLater(id, ownerId);
+    return this.get(ownerId, id);
+  }
+
+  /**
+   * The next question of an Ask, appended in one statement that also sets it working: only while it is not already
+   * waiting on an answer (or the wait went stale) and has room. Answers how many rows it wrote, 1 or 0.
+   */
+  private appendQuestion(tx: Prisma.TransactionClient, ownerId: string, id: string, message: HelpAskMessage): Promise<number> {
     const stale = new Date(Date.now() - HELP_ASK_STALE_MS);
-    const written = await this.prisma.$executeRaw`
+    return tx.$executeRaw`
       UPDATE "help_ask_conversation"
          SET "messages" = "messages" || jsonb_build_array(${JSON.stringify(message)}::jsonb),
              "status" = 'working',
@@ -142,15 +264,15 @@ export class HelpAsk {
        WHERE "id" = ${id}::uuid AND "owner_id" = ${ownerId}::uuid
          AND ("status" <> 'working' OR "updated_at" < ${stale})
          AND jsonb_array_length("messages") < ${HELP_ASK_MAX_MESSAGES - 1}`;
-    if (written === 0) {
-      const row = await this.own(ownerId, id);
-      if (messagesOf(row.messages).length >= HELP_ASK_MAX_MESSAGES - 1) {
-        throw new ConflictException({ code: 'HELP_ASK_FULL', message: 'This Ask is as long as one can be. Start a new question.' });
-      }
-      throw new ConflictException({ code: 'HELP_ASK_WORKING', message: 'The last question is still being answered.' });
+  }
+
+  /** Why an Ask took no question: it is not the caller's (404), it is full, or it is still answering the last one. */
+  private async notTaken(ownerId: string, id: string): Promise<ConflictException> {
+    const row = await this.own(ownerId, id);
+    if (messagesOf(row.messages).length >= HELP_ASK_MAX_MESSAGES - 1) {
+      return new ConflictException({ code: 'HELP_ASK_FULL', message: 'This Ask is as long as one can be. Start a new question.' });
     }
-    this.answerLater(id, ownerId);
-    return this.get(ownerId, id);
+    return new ConflictException({ code: 'HELP_ASK_WORKING', message: 'The last question is still being answered.' });
   }
 
   /** GET /api/help/ask/:id: one of the caller's Asks. */
@@ -165,10 +287,13 @@ export class HelpAsk {
     return {
       id: row.id,
       title: row.title,
+      ...(isFailureOrigin(row.origin) ? { failure: readGuideFailure(row.origin) } : {}),
       page: readPageOrNull(row.page),
       status,
       messages,
       createdAt: row.createdAt.toISOString(),
+      checks: (await this.probes?.list(row.id)) ?? [],
+      actions: (await this.actions?.list(row.id)) ?? [],
     };
   }
 
@@ -187,7 +312,7 @@ export class HelpAsk {
         return {
           id: row.id,
           title: row.title,
-          origin: readPageOrNull(row.page)?.label ?? null,
+          origin: isFailureOrigin(row.origin) ? guideObjectLabel(readGuideFailure(row.origin)) : readPageOrNull(row.page)?.label ?? null,
           // Sent to an admin, it is with them — unless a follow-up is being answered right now.
           outcome: row.sentToAdminAt && status !== 'working' ? 'with-admin' : status,
           sentTo: row.sentToAdminAt ? row.admin?.name ?? null : null,
@@ -213,8 +338,8 @@ export class HelpAsk {
   /** Answer the Ask's last question, and append the answer or why there is none. */
   private async answer(id: string, ownerId: string): Promise<void> {
     const [row, user] = await Promise.all([
-      this.prisma.helpAskConversation.findFirst({ where: { id, ownerId }, select: { page: true, messages: true } }),
-      this.prisma.user.findUnique({ where: { id: ownerId }, select: { role: true } }),
+      this.prisma.helpAskConversation.findFirst({ where: { id, ownerId }, select: { page: true, messages: true, origin: true } }),
+      this.prisma.user.findUnique({ where: { id: ownerId }, select: { role: true, preferences: true } }),
     ]);
     if (!row) return;
     let reply: HelpAskMessage;
@@ -224,22 +349,32 @@ export class HelpAsk {
         .index(admin)
         .articles.map((meta) => this.library.article(meta.slug, admin))
         .filter((a): a is NonNullable<typeof a> => a !== null);
-      const [machines, sessions, tasks, quota] = await Promise.all([
+      const [machines, sessions, tasks, quota, checks] = await Promise.all([
         readMachines(this.prisma, ownerId),
         readSessions(this.prisma, ownerId),
         readTasks(this.prisma, ownerId),
         readQuota(this.prisma, ownerId),
+        this.probes?.sent(id) ?? [],
       ]);
-      const text = await askDeepSeek({
+      // The question being answered says whether its answer may carry a card (Q3: never for an access token).
+      const asked = messagesOf(row.messages).filter((m) => m.role === 'user').pop();
+      const cards = !asked?.noCards;
+      const settings = settingsView((user?.preferences ?? {}) as Record<string, unknown>).map(({ key, title, value }) => ({ key, title, value }));
+      const answered = await askDeepSeek({
         library: helpAskLibraryPrompt(articles),
         context: helpAskContextPrompt({
-          account: { machines: machines.machines, sessions: sessions.sessions, tasks: tasks.tasks, quota: quota.machines },
+          account: { ...(isFailureOrigin(row.origin) ? { failedObject: readGuideFailure(row.origin) } : {}), machines: machines.machines, sessions: sessions.sessions, tasks: tasks.tasks, quota: quota.machines },
           page: readPageOrNull(row.page),
           now: new Date(),
+          checks,
+          ...(cards ? { proposals: proposalRules(settings) } : {}),
         }),
         messages: messagesOf(row.messages),
       });
-      reply = { role: 'assistant', text, at: new Date().toISOString() };
+      // A proposal line is taken out of every answer; it becomes a card only where cards are allowed.
+      const { text, proposal } = splitProposal(answered);
+      const card = cards && proposal ? await this.cardFor(ownerId, id, proposal) : null;
+      reply = { role: 'assistant', text, classifiedContext: true, at: new Date().toISOString(), ...(card ? { card } : {}) };
     } catch (error) {
       if (!(error instanceof HelpAskAnswerFailed)) this.logger.error(`Ask ${id}: ${(error as Error).message}`);
       const words = error instanceof HelpAskAnswerFailed ? error.message : 'Orbit could not answer this one. Ask again.';
@@ -251,6 +386,23 @@ export class HelpAsk {
              "status" = ${reply.error ? 'failed' : 'answered'},
              "updated_at" = CURRENT_TIMESTAMP
        WHERE "id" = ${id}::uuid AND "status" = 'working'`;
+  }
+
+  /**
+   * The card a proposal becomes, written by the server from the object it names, or null when the object is not the
+   * person's or the action does not apply: the answer then stands without a card. A failure here never costs the answer.
+   */
+  private async cardFor(ownerId: string, askId: string, proposal: GuideProposal): Promise<GuideCard | null> {
+    try {
+      if (proposal.kind === 'check-machine') {
+        const offer = typeof proposal.fields.machineId === 'string' ? await this.probes?.offer(ownerId, proposal.fields.machineId) : null;
+        return offer ? { kind: 'check-machine', offer } : null;
+      }
+      return (await this.actions?.propose(ownerId, askId, proposal)) ?? null;
+    } catch (error) {
+      this.logger.warn(`a ${proposal.kind} proposal made no card: ${(error as Error).message}`);
+      return null;
+    }
   }
 
   // ── Still stuck (board 02 ② right frame, side note 5) ─────────────────────────────────────────────────────────
@@ -276,6 +428,17 @@ export class HelpAsk {
     });
   }
 
+  /** Count choices, never reads of the Still stuck panel. Leave updated_at (the answer clock) alone. */
+  async recordStuck(ownerId: string, id: string, choice: 'retry' | 'github' | 'admin'): Promise<void> {
+    const written = await this.prisma.$executeRaw`
+      UPDATE help_ask_conversation
+         SET stuck_retry = stuck_retry + (${choice} = 'retry')::int,
+             stuck_github = stuck_github + (${choice} = 'github')::int,
+             stuck_admin = stuck_admin + (${choice} = 'admin')::int
+       WHERE id = ${id}::uuid AND owner_id = ${ownerId}::uuid`;
+    if (!written) throw new NotFoundException('no such question');
+  }
+
   /** GET /api/help/ask/:id/stuck: who Ask your admin sends to, whether it was sent, and what a report carries. */
   async stuck(ownerId: string, id: string): Promise<HelpAskStuck> {
     const [row, admin, workspaces] = await Promise.all([
@@ -297,6 +460,7 @@ export class HelpAsk {
    * with the task already sent. Refused to an administrator, and when the instance has no other.
    */
   async askAdmin(ownerId: string, id: string): Promise<HelpAskAdminResult> {
+    await this.recordStuck(ownerId, id, 'admin');
     const row = await this.own(ownerId, id);
     if (row.sentToAdminAt) {
       return { taskId: row.adminTaskId ?? '', adminName: row.admin?.name ?? 'your admin', at: row.sentToAdminAt.toISOString() };

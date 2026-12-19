@@ -1,3 +1,4 @@
+import { HelpForError } from './help/HelpLearnMore';
 import { WarningFilled } from '@ant-design/icons';
 import {
   dispatchRefusalNextStep,
@@ -146,6 +147,9 @@ export interface NeverStartedSession extends SessionStateSource {
 
 export interface NeverStartedFacts {
   cause: NeverStartedCause;
+  providerKey?: boolean;
+  /** The engine is signed back in, so nothing is left to explain: the card offers no help for it. */
+  signedIn?: boolean;
   /** What the run was pinned to, as `<code> · <ref>` — null when the refusal named neither. */
   subject: string | null;
   /** The machine's own words (git's stderr, the engine's startup line), when there are any. */
@@ -395,6 +399,7 @@ function machineCause(input: NeverStartedInput, error: string): NeverStartedFact
     const bad = dsh === 'invalidKey';
     return {
       cause: 'ENGINE_SIGNED_OUT',
+      providerKey: true,
       subject: null,
       detail: null,
       why: bad ? MACHINE_COPY.dshBadKeyWhy : MACHINE_COPY.dshKeyWhy,
@@ -408,6 +413,7 @@ function machineCause(input: NeverStartedInput, error: string): NeverStartedFact
     const ready = !!input.signedIn && sessionRunStateOf(session) !== 'QUEUED';
     return {
       cause: 'ENGINE_SIGNED_OUT',
+      signedIn: ready,
       subject: null,
       detail: null,
       why: ready
@@ -576,8 +582,13 @@ export function RunNeverStartedCard({
   };
   const drawable = never.actions.filter((id) => handlers[id]);
   const primary = drawable[0];
+  const helpError = never.cause === 'RUNNER_UPGRADE' ? 'runner.outdated'
+    : never.cause === 'RUNNER_OFFLINE' ? 'runner.offline'
+    : never.cause === 'ENGINE_NOT_INSTALLED' ? 'engine.not-installed'
+    : never.providerKey ? 'provider.key-invalid'
+    : never.cause === 'ENGINE_SIGNED_OUT' && !never.signedIn ? 'engine.signed-out' : undefined;
   return (
-    <div className="chat-authfix" data-run-never-started={never.cause}>
+    <div className="chat-authfix" data-run-never-started={never.cause} data-help-error={helpError}>
       <div className="chat-authfix-head">
         <WarningFilled className="chat-authfix-icon" />
         <div className="chat-authfix-title">{NEVER_STARTED_TITLE}</div>
@@ -618,6 +629,7 @@ export function RunNeverStartedCard({
         </div>
       ) : null}
       <div className="chat-authfix-msg run-never-started-foot">{never.foot}</div>
+      <HelpForError error={helpError} />
     </div>
   );
 }

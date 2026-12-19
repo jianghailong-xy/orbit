@@ -3,6 +3,24 @@
 **Status:** **proposed** (2026-12-17), nothing built. Boards: [`docs/mocks/guide-in-ask`](mocks/guide-in-ask/README.md)
 (01 stages 0–1 and setup, 02 stages 2–3 and the decisions, 03 entrances, 04 the guide's own entrance: three options, 05 a new account's first run in the guide). §8 lists the owner's decisions and the one still open (Q7, Q10). Being built as an Orbit project (2026-12-17).
 
+**Stages 3 and 2 are built, on the web (2026-12-18)**, in the order Q5 set.
+
+- **Stage 3, machine checks (§4.4).** The named checks are `runner-log`, `engine` and `workspace`
+  (`@orbit/shared` `GUIDE_PROBES`). The server reads a request for them strictly and refuses anything else
+  (`help/help-ask-probes.ts`, migration 2320); the runner refuses the same, collects, and redacts before the result
+  leaves the machine (`runner-go/guide_probe.go`, `guide_redact.go`). The person reads the result in the guide's
+  panel, and only their **Send to the guide** puts it in a prompt. Specs: `help-ask-probes.pg.spec.ts`,
+  `runner-go/guide_probe_test.go`, `guide_redact_test.go`.
+- **Stage 2, action cards (§4.3).** A card that changes something is an owner request with an Ask origin
+  (`asked_by_help_ask_id`, migration 2321; Q6), filed by `help/help-ask-actions.ts` with no session started. It is
+  carried out only by `POST /help/ask/:id/actions/:actionId/approve`, which refuses an access token and an acting
+  session (Q2); the session cards' doors do not find it. An Ask made with a token is told of no actions (Q3). The
+  actions are a setting change, a re-send of a failed session's last message, and a command to copy. A setting
+  changed from a card is marked with its Ask (`changedByGuide` on `GET /users/me`), and its Settings row reads
+  "Set from the guide". Spec: `help-ask-actions.pg.spec.ts`.
+- **Not built:** the cards on the native clients (they have no guide panel; Q7), and "make the first workspace",
+  which §4.3 says is not an action.
+
 **Revision 3 (2026-12-18).** The owner's direction: the Help center is for reading docs; the guide is there to guide
 you; they work together. The guide is no longer a tab inside the Help drawer: it gets its own panel and
 its own always-visible entrance (§4.6, board 04). The read-only Ask underneath, its stages and its safeguards are

@@ -129,10 +129,41 @@ export interface HelpAskMarker {
   page: HelpAskPage | null;
 }
 
+// Use articles available to members even when an admin article also matches.
+export const ERROR_ARTICLE = {
+  'runner.offline': 'machine-offline',
+  'runner.enrollment-failed': 'add-a-machine',
+  'runner.outdated': 'add-a-machine',
+  'engine.not-installed': 'install-or-update-an-engine',
+  'engine.signed-out': 'install-or-update-an-engine',
+  'provider.key-invalid': 'api-keys',
+  'token.invalid': 'access-tokens',
+  'account.quota-exhausted': 'account-out-of-quota',
+  'session.waiting-to-resume': 'sessions-that-pause-and-resume',
+  'landing.conflict': 'when-a-merge-fails',
+  'landing.checks-failed': 'when-a-merge-fails',
+  'landing.error': 'when-a-merge-fails',
+} as const;
+
+export const GUIDE_OBJECT_KINDS = ['session', 'machine', 'engine', 'account', 'candidate', 'token', 'enrollment'] as const;
+export interface GuideFailure {
+  objectKind: (typeof GUIDE_OBJECT_KINDS)[number];
+  objectId: string | null;
+  failureKind: keyof typeof ERROR_ARTICLE | import('./runFailureKind').RunFailureKind | null;
+}
+
+export function guideObjectLabel(failure: GuideFailure): string {
+  const kind = failure.objectKind;
+  return kind[0].toUpperCase() + kind.slice(1) + (failure.objectId ? ' · ' + failure.objectId : '');
+}
+
 /** POST /api/help/ask: the first question, and the page it was asked from. */
 export interface HelpAskCreateBody {
   content: string;
   page?: HelpAskPage | null;
+  /** A tagged card supplies its own object. Other entrances derive their origin from the attached page. */
+  surface?: 'drawer' | 'article' | 'help-center' | 'failure-card';
+  failure?: GuideFailure;
 }
 
 /** POST /api/help/ask/:id/messages: a follow-up. */
@@ -146,13 +177,23 @@ export type HelpAskStatus = 'working' | 'answered' | 'failed';
 /** One message of an Ask, in the order said. An assistant message with `error` is a question that got no answer. */
 export interface HelpAskMessage {
   role: 'user' | 'assistant';
+  /** Set on answers written after Ask stopped including upstream diagnostics in its context. */
+  classifiedContext?: true;
   text: string;
   at: string;
   error?: string;
+  /** The one action this answer proposes, written by the server (GuideCard). */
+  card?: GuideCard;
+  /**
+   * On a question: it was asked with an access token or on a session's behalf, so its answer proposes no card and
+   * carries links and explanations only.
+   */
+  noCards?: true;
 }
 
 /** GET /api/help/ask/:id: one Ask, as the drawer and /help/questions/:id draw it. */
 export interface HelpAskConversation {
+  failure?: GuideFailure;
   id: string;
   /** The first question. */
   title: string;
@@ -160,6 +201,10 @@ export interface HelpAskConversation {
   status: HelpAskStatus;
   messages: HelpAskMessage[];
   createdAt: string;
+  /** The machine checks collected in this Ask, oldest first; a discarded one keeps no output. */
+  checks: GuideCheck[];
+  /** The action cards this Ask filed for the owner's approval, oldest first. */
+  actions: GuideActionCard[];
 }
 
 /** `with-admin`: the person pressed Still stuck → Ask your admin, and an admin has the question as a task. */
@@ -187,6 +232,11 @@ export interface HelpAskList {
 
 /** Where the release this instance runs came from, when the server is not told otherwise (ORBIT_RELEASE_REPOSITORY). */
 export const ORBIT_RELEASE_REPOSITORY_DEFAULT = 'jianghailong-xy/orbit';
+
+/** POST /api/help/ask/:id/stuck: which way out of Still stuck the person took. */
+export interface HelpAskStuckBody {
+  choice: 'github' | 'retry';
+}
 
 /** GET /api/help/ask/:id/stuck: what the Still stuck card offers for this Ask. */
 export interface HelpAskStuck {
@@ -244,4 +294,153 @@ export interface HelpFeedbackArticle {
 export interface HelpFeedbackSummary {
   articles: HelpFeedbackArticle[];
   answers: { yes: number; no: number };
+}
+
+// ── The guide's machine checks (docs/guide-in-ask-design.md §4.4, board docs/mocks/guide-in-ask 02 ③) ───────────
+// A machine collects a few named, read-only checks, redacts them itself and hands them to the server, which shows them
+// to the person; they reach the guide's model only once the person sends them. No check takes a path, and no model
+// runs on the machine.
+
+/** What a runner declares when it collects the guide's checks (runner-go guide_probe.go). One that does not is never asked. */
+export const GUIDE_PROBE_CAPABILITY = 'guide-probe/v1';
+
+/** The checks, by name. This is the whole list: a runner and the server each refuse any other name. */
+export const GUIDE_PROBES = ['runner-log', 'engine', 'workspace'] as const;
+export type GuideProbeName = (typeof GUIDE_PROBES)[number];
+
+/** The redaction a runner applies before a check's output leaves it, named in its answer. */
+export const GUIDE_PROBE_REDACTION = 'guide-redact/v1';
+
+/** The most checks one collection asks for, the most lines a log check answers with, and the longest line. */
+export const GUIDE_PROBE_MAX_ITEMS = 8;
+export const GUIDE_PROBE_LOG_LINES = 200;
+export const GUIDE_PROBE_LINE_CHARS = 300;
+
+/** One check: its name and, for an engine or a workspace folder, which one. Never a path, a file or a command. */
+export interface GuideProbeItem {
+  name: GuideProbeName;
+  /** `engine`: the engine's id, such as `claude`. */
+  engine?: string;
+  /** `workspace`: the workspace whose folder on this machine is looked at. */
+  workspaceId?: string;
+}
+
+/** Control plane → runner, on one heartbeat: the checks one collection asks for. Handed over once. */
+export interface GuideProbeCommand {
+  /** The collection, echoed back as RunnerGuideProbeResult.id. */
+  id: string;
+  probes: GuideProbeItem[];
+  requestedAt?: string;
+}
+
+/** A check's facts: words, numbers and flags, never a file's contents. */
+export type GuideProbeFacts = Record<string, string | number | boolean | null>;
+
+/** One check's answer, already redacted on the runner. */
+export interface GuideProbeOutput extends GuideProbeItem {
+  /** Why the runner did not run it. */
+  refused?: string;
+  /** `runner-log`: the runner's newest log lines, oldest first. */
+  lines?: string[];
+  /** `engine` and `workspace`: what the runner found. */
+  facts?: GuideProbeFacts;
+}
+
+/** Runner → control plane: POST /runner/guide-probe-result. */
+export interface RunnerGuideProbeResult {
+  id: string;
+  outputs: GuideProbeOutput[];
+  /** GUIDE_PROBE_REDACTION. An answer that does not name it is not stored. */
+  redaction: string;
+}
+
+/** One check as the guide's panel lists it: what it is called and what it reads, in the server's words. */
+export interface GuideCheckItem extends GuideProbeItem {
+  label: string;
+  note: string;
+  /** Ticked when the offer opens. */
+  selected: boolean;
+}
+
+/** Why a machine cannot collect checks right now. */
+export type GuideCheckUnavailable = 'offline' | 'outdated';
+
+/** The checks the guide offers to collect on one machine. Nothing is collected until the person presses Collect. */
+export interface GuideCheckOffer {
+  machineId: string;
+  machine: string;
+  items: GuideCheckItem[];
+  unavailable: GuideCheckUnavailable | null;
+}
+
+/** POST /api/help/ask/:id/checks: the checks the person chose to collect on one machine. */
+export interface GuideCheckCollectBody {
+  machineId: string;
+  probes: GuideProbeItem[];
+}
+
+/**
+ * Where a collection stands. `collecting`: the machine has not answered yet. `collected`: the person can read it, and
+ * nothing was sent. `sent`: the person sent it to the guide. `discarded`: dropped, its output deleted.
+ */
+export type GuideCheckState = 'collecting' | 'collected' | 'sent' | 'discarded';
+
+/** One collected check, as the person reads it before sending. */
+export interface GuideCheckResult extends GuideProbeOutput {
+  label: string;
+}
+
+/** One collection of an Ask. */
+export interface GuideCheck {
+  id: string;
+  machineId: string;
+  machine: string;
+  state: GuideCheckState;
+  askedAt: string;
+  collectedAt: string | null;
+  /** Empty until collected, and again once discarded. */
+  results: GuideCheckResult[];
+}
+
+// ── The guide's action cards (docs/guide-in-ask-design.md §4.3, board docs/mocks/guide-in-ask 02 ①) ─────────────
+// An answer may propose one named action. The model names a kind and an object; the server checks both and writes the
+// card. A card that changes anything is an owner request with an Ask origin, carried out only when the owner approves
+// it signed in: never by an access token, and never by a request acting for a session.
+
+/** The actions the guide may propose. This is the whole list. */
+export const GUIDE_ACTION_KINDS = ['check-machine', 'copy-command', 'change-setting', 'resend-message'] as const;
+export type GuideActionKind = (typeof GUIDE_ACTION_KINDS)[number];
+
+/** The actions that change something, and so wait for the owner's approval. */
+export const GUIDE_APPROVED_ACTION_KINDS = ['change-setting', 'resend-message'] as const;
+export type GuideApprovedActionKind = (typeof GUIDE_APPROVED_ACTION_KINDS)[number];
+
+/** The commands the guide can show, each built by the server from a fixed template. */
+export const GUIDE_COMMANDS = ['engine-sign-in', 'engine-install'] as const;
+export type GuideCommand = (typeof GUIDE_COMMANDS)[number];
+
+/** A card that writes nothing, kept on the answer that proposed it. */
+export type GuideCard =
+  | { kind: 'check-machine'; offer: GuideCheckOffer }
+  | { kind: 'copy-command'; title: string; command: string; note: string }
+  /** A card that waits for approval. Its words and its state are read from HelpAskConversation.actions, by this id. */
+  | { kind: GuideApprovedActionKind; actionId: string };
+
+/** `pending` until the owner decides; `stale` when what it would change moved before they did. */
+export type GuideActionState = 'pending' | 'approved' | 'dismissed' | 'stale';
+
+/** An action card that waits for, or had, the owner's decision. Every word but `reason` is the server's. */
+export interface GuideActionCard {
+  id: string;
+  kind: GuideApprovedActionKind;
+  state: GuideActionState;
+  /** The server's title: "Change a setting" or "Re-send the last message". */
+  title: string;
+  /** The model's reason, shown apart and labelled as the guide's. */
+  reason: string;
+  /** `change-setting`: the setting, its value when proposed and the proposed one. */
+  setting?: { key: string; title: string; path: string | null; link: string; from: unknown; to: unknown };
+  /** `resend-message`: the session and the message a re-send sends again. */
+  resend?: { sessionId: string; sessionTitle: string; text: string };
+  decidedAt: string | null;
 }

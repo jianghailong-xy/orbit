@@ -13,6 +13,7 @@ import {
 import { Prisma } from '@prisma/client';
 import { loggedRetry, withTransactionRetry } from '../common/transaction-retry';
 import { PrismaService } from '../prisma/prisma.service';
+import { FILED_BY_A_SESSION, filedBySession } from './owner-request-origin';
 import { PushService } from '../push/push.service';
 import { RealtimeService } from '../realtime/realtime.service';
 import { returnSessionsToOpen } from '../sessions/return-to-open';
@@ -209,6 +210,8 @@ function json(value: object | null | undefined): Prisma.InputJsonValue | typeof 
 }
 
 export type OwnerRequestView = Prisma.OwnerRequestGetPayload<{ select: typeof VIEW }> & {
+  /** The session that filed it: these doors read no request the guide filed (owner-request-origin.ts). */
+  askedBySessionId: string;
   /** SECRET: the latest grant of the owner's key (design §2), or null before one was entered. Never the value. */
   secretGrant?: OwnerSecretGrantView | null;
   /** SECRET: what ends the key (§6.1) — its task (TASK_ENDED) or, for a session with no task, the session. */
@@ -364,11 +367,11 @@ export class OwnerRequestsService implements OnModuleInit, OnModuleDestroy {
     } satisfies Prisma.OwnerRequestCreateManyInput;
     const [created] = changeSpec
       ? await this.insertChange(data, changeSpec)
-      : await this.prisma.ownerRequest.createManyAndReturn({ data: [data], skipDuplicates: true, select: VIEW });
+      : (await this.prisma.ownerRequest.createManyAndReturn({ data: [data], skipDuplicates: true, select: VIEW })).filter(filedBySession);
     if (created) {
       // The asking session is now waiting on its owner: its row moves to the top of their list (session.listed_at,
       // sessions/session-listed-at.ts), before the summary below is published.
-      await this.prisma.session.updateMany({ where: { id: created.askedBySessionId }, data: { listedAt: new Date() } });
+      await this.prisma.session.updateMany({ where: { id: askingSessionId }, data: { listedAt: new Date() } });
       // The request's card is drawn in the session that asked, and only an Open row lights: one the
       // owner had filed in Completed comes back (a Trash one cannot file, above). After the commit,
       // and never a reason for the filing to fail.
@@ -393,7 +396,7 @@ export class OwnerRequestsService implements OnModuleInit, OnModuleDestroy {
         where: { ownerId, kind: 'WIKI_CREATE', state: 'PENDING', repoUrlNorm: wikiCreate.repoUrlNorm },
         select: VIEW,
       });
-      if (open) return { ...open, created: false };
+      if (open && filedBySession(open)) return { ...open, created: false };
     }
     // Otherwise only a duplicate key reaches here: this session already filed under this clientRequestId.
     return this.filedBefore(ownerId, askingSessionId, request.clientRequestId);
@@ -499,10 +502,10 @@ export class OwnerRequestsService implements OnModuleInit, OnModuleDestroy {
       try {
         const { created, replaced } = await fileOnce();
         if (replaced.length > 0) this.delivery?.kick();
-        for (const sessionId of new Set(replaced.map((row) => row.askedBySessionId))) {
+        for (const sessionId of new Set(replaced.filter(filedBySession).map((row) => row.askedBySessionId))) {
           this.realtime?.publishSessionUpdated(sessionId);
         }
-        return created;
+        return created.filter(filedBySession);
       } catch (error) {
         const pendingTaken = error instanceof Prisma.PrismaClientKnownRequestError && error.code === 'P2002';
         if (!pendingTaken || attempt >= 3) throw error;
@@ -611,9 +614,10 @@ export class OwnerRequestsService implements OnModuleInit, OnModuleDestroy {
         if (!pendingTaken || attempt >= 3) throw error;
       }
     }
-    const { created, withdrawn } = filed;
+    const { withdrawn } = filed;
+    const created = { ...filed.created, askedBySessionId: askingSessionId };
     void this.push?.notifyOwnerRequest(created.id);
-    this.realtime?.publishSessionUpdated(created.askedBySessionId);
+    this.realtime?.publishSessionUpdated(askingSessionId);
     void translationLanguages(this.prisma, ownerId)
       .then((langs) => { if (langs) this.queueTranslation(ownerId, created, langs); })
       .catch((error: Error) => this.logger.warn(`translating request ${created.id} failed to queue: ${error.message}`));
@@ -1167,7 +1171,7 @@ export class OwnerRequestsService implements OnModuleInit, OnModuleDestroy {
       throw new BadRequestException(`reason is at most ${MAX_BROWSER_SIGN_IN_REASON} characters`);
     }
     const clientRequestId = filing.clientRequestId?.trim() || null;
-    const [created] = await this.prisma.ownerRequest.createManyAndReturn({
+    const [created] = (await this.prisma.ownerRequest.createManyAndReturn({
       data: [{
         ownerId,
         askedBySessionId: askingSessionId,
@@ -1182,7 +1186,7 @@ export class OwnerRequestsService implements OnModuleInit, OnModuleDestroy {
       }],
       skipDuplicates: true,
       select: VIEW,
-    });
+    })).filter(filedBySession);
     if (created) {
       void this.push?.notifyOwnerRequest(created.id);
       this.realtime?.publishSessionUpdated(created.askedBySessionId);
@@ -1224,12 +1228,12 @@ export class OwnerRequestsService implements OnModuleInit, OnModuleDestroy {
     }
     const state = OWNER_REQUEST_LIST_FILTERS[key];
     await this.settleMadeWikis(ownerId);
-    const requests = await this.prisma.ownerRequest.findMany({
-      where: { ownerId, ...(state ? { state } : {}) },
+    const requests = (await this.prisma.ownerRequest.findMany({
+      where: { ownerId, ...FILED_BY_A_SESSION, ...(state ? { state } : {}) },
       orderBy: [{ createdAt: 'desc' }, { id: 'desc' }],
       take: LIST_LIMIT,
       select: VIEW,
-    });
+    })).filter(filedBySession);
     await this.translateUntranslated(ownerId, requests).catch((error: Error) =>
       this.logger.warn(`queueing request translations failed: ${error.message}`));
     return { requests: await this.withSessionTitles(ownerId, await this.withGrants(ownerId, requests)) };
@@ -1303,10 +1307,15 @@ export class OwnerRequestsService implements OnModuleInit, OnModuleDestroy {
   }
 
   async get(ownerId: string, id: string): Promise<OwnerRequestView> {
-    let request = await this.prisma.ownerRequest.findFirst({ where: { id, ownerId }, select: VIEW });
+    // A card the guide filed is not found here: it is read and decided through its Ask (owner-request-origin.ts).
+    const read = async () => {
+      const row = await this.prisma.ownerRequest.findFirst({ where: { id, ownerId, ...FILED_BY_A_SESSION }, select: VIEW });
+      return row && filedBySession(row) ? row : null;
+    };
+    let request = await read();
     if (!request) throw new NotFoundException('owner request not found');
     if (request.kind === 'WIKI_CREATE' && request.state === 'PENDING' && (await this.settleMadeWikis(ownerId)).includes(id)) {
-      request = (await this.prisma.ownerRequest.findFirst({ where: { id, ownerId }, select: VIEW }))!;
+      request = (await read())!;
     }
     const [view] = await this.withSessionTitles(ownerId, await this.withGrants(ownerId, [request]));
     return view;
@@ -1551,7 +1560,7 @@ export class OwnerRequestsService implements OnModuleInit, OnModuleDestroy {
         SELECT "kind", "state", "expires_at" AS "expiresAt", "change_spec" AS "changeSpec",
                "asked_by_session_id" AS "askedBySessionId"
           FROM "owner_request"
-         WHERE "id" = ${id}::uuid AND "owner_id" = ${ownerId}::uuid
+         WHERE "id" = ${id}::uuid AND "owner_id" = ${ownerId}::uuid AND "asked_by_help_ask_id" IS NULL
            FOR UPDATE`;
       if (!request) throw new NotFoundException('owner request not found');
       if (request.kind !== 'CHANGE') throw new BadRequestException('only a CHANGE request is applied');
@@ -1713,7 +1722,7 @@ export class OwnerRequestsService implements OnModuleInit, OnModuleDestroy {
     }, loggedRetry(this.logger, 'ownerRequests.expireDue'));
     if (expired.length > 0) this.delivery?.kick();
     const byOwner = new Map<string, string[]>();
-    for (const row of expired) byOwner.set(row.ownerId, [...(byOwner.get(row.ownerId) ?? []), row.askedBySessionId]);
+    for (const row of expired.filter(filedBySession)) byOwner.set(row.ownerId, [...(byOwner.get(row.ownerId) ?? []), row.askedBySessionId]);
     for (const [owner, sessions] of byOwner) this.realtime?.publishOwnerSignalChanged(owner, sessions);
     return expired.map((row) => row.id);
   }

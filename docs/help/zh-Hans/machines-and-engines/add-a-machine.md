@@ -33,6 +33,8 @@ summary: 在 Mac、Linux 主机或服务器上安装 Runner，并把它注册到
 iPhone App 在 **Settings → Machines & models** 下列出你的机器。注册新机器需要它的终端；在那里运行命令，并在任意设备上批准浏览器页面。
 :::
 
+如果注册链接已过期，重新运行 `orbit register`，并在 10 分钟内打开新链接。
+
 ## 检查
 
 在机器上：
@@ -45,6 +47,8 @@ orbit doctor    # 找到的引擎、登录状态，以及服务的 PATH
 ## 在机器页面上
 
 设置中每台机器的页面显示它是否 **Online**、当前运行多少个会话（相对于允许的数量）、它的引擎，以及 **Actions** 菜单：**Rename**、**Update Runner Now**、**Update engines**、**Refresh models**、**Rotate token** 和 **Delete**。
+
+如果 Runner 版本落后，让进行中的会话先结束，它就能更新；或者选择 **Update Runner Now**。
 
 ## 一台 Linux 服务器上的多个用户
 

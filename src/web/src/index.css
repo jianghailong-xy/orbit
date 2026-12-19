@@ -53,6 +53,12 @@
   --fixing: #5b4bd6;
   --fixing-bg: #f1effd;
   --fixing-border: #d7d1f7;
+  /* the guide's ✦ (docs/mocks/guide-in-ask 04): its own purple beside the brand's blue */
+  --guide: #7b61ff;
+  --guide-strong: #5b43d6;
+  --guide-tint: #f1edff;
+  --guide-tint-hover: #e7e1ff;
+  --guide-border: #d9d0ff;
   /* high-contrast inverted button (dark CTA on light, light CTA on dark) */
   --invert-surface: #1f2329;
   --invert-surface-hover: #000000;
@@ -101,6 +107,11 @@
   --fixing: #a99bf5;
   --fixing-bg: rgba(124, 108, 240, 0.16);
   --fixing-border: rgba(124, 108, 240, 0.36);
+  --guide: #a594ff;
+  --guide-strong: #b9abff;
+  --guide-tint: rgba(123, 97, 255, 0.18);
+  --guide-tint-hover: rgba(123, 97, 255, 0.28);
+  --guide-border: rgba(123, 97, 255, 0.4);
   --invert-surface: #e6e8eb;
   --invert-surface-hover: #ffffff;
   --invert-text: #16171a;
@@ -1426,14 +1437,43 @@ button.toast--pill:focus-visible {
 }
 .tp-user {
   flex: none;
+  display: flex;
+  align-items: center;
+  gap: 6px;
   border-top: 1px solid var(--border-subtle);
   padding: 8px;
+}
+/* The guide's entrance beside the avatar (board docs/mocks/guide-in-ask/04 B): the ✦ mark, lit while its panel is open. */
+.tp-guide {
+  display: inline-grid;
+  flex: none;
+  place-items: center;
+  width: 28px;
+  height: 28px;
+  border: 0;
+  border-radius: 7px;
+  background: var(--guide-tint);
+  color: var(--guide);
+  font-size: 14px;
+  cursor: pointer;
+}
+.tp-guide:hover,
+.tp-guide.active {
+  background: var(--guide-tint-hover);
+}
+.tp-guide.active {
+  box-shadow: inset 0 0 0 1px var(--guide-border);
+}
+.tp-guide:focus-visible {
+  outline: 2px solid var(--guide);
+  outline-offset: -2px;
 }
 .tp-user-trigger {
   display: flex;
   align-items: center;
   gap: 10px;
-  width: 100%;
+  flex: 1;
+  min-width: 0;
   height: 44px;
   padding: 0 8px;
   border: 0;
@@ -1798,7 +1838,14 @@ button.toast--pill:focus-visible {
     margin-left: 0;
   }
   .app-nav.collapsed .tp-user-trigger {
+    flex: none;
+    width: 100%;
     justify-content: center;
+  }
+  /* The rail keeps the footer narrow: the avatar over the guide's ✦, both centred. */
+  .app-nav.collapsed .tp-user {
+    flex-direction: column;
+    align-items: center;
   }
 }
 
@@ -33837,16 +33884,16 @@ td > .routing-report-tier + .model-routing-flag {
   /* Shell-level columns beside the main view sit directly on the canvas. */
   .app-shell > .task-detail-panel.panel,
   .settings-shell:not(.settings-shell--narrow) > .settings-main,
-  :is(.app-shell, .settings-shell:not(.settings-shell--narrow)) > .help-drawer,
+  :is(.app-shell, .settings-shell:not(.settings-shell--narrow)) > :is(.help-drawer, .guide-panel),
   .app-shell > .app-html-column {
     margin: var(--panel-gap) var(--panel-gap) var(--panel-gap) 0;
   }
   .app-shell > .task-detail-panel.panel,
-  :is(.app-shell, .settings-shell:not(.settings-shell--narrow)) > .help-drawer,
+  :is(.app-shell, .settings-shell:not(.settings-shell--narrow)) > :is(.help-drawer, .guide-panel),
   .app-shell > .app-html-column {
     height: auto;
   }
-  :is(.app-shell, .settings-shell:not(.settings-shell--narrow)) > .help-drawer,
+  :is(.app-shell, .settings-shell:not(.settings-shell--narrow)) > :is(.help-drawer, .guide-panel),
   .app-shell > .app-html-column {
     overflow: hidden;
   }

@@ -377,11 +377,24 @@ describe('the card as it is drawn', () => {
     expect(node.textContent).toContain(NEVER_STARTED_TITLE);
   });
 
-  it('renders a static card for the machine half too', () => {
+  it.each([
+    ['runner.outdated', 'opencode', 'OpenCode requires Orbit runner 0.1.82 or newer; update this runner first', 'add-a-machine'],
+    ['engine.not-installed', 'dsh', 'DSH_NOT_INSTALLED: DeepSeek Harness is not installed on this runner', 'install-or-update-an-engine'],
+    ['provider.key-invalid', 'dsh', 'DSH_CREDENTIAL_INVALID: DeepSeek rejected the key', 'api-keys'],
+  ] as const)('renders %s on the start failure card', (slug, runtime, error, article) => {
+    const never = facts({ status: 'QUEUED', numTurns: 0, engineStartedAt: null, error }, { runtime });
+    const card = paint(never).querySelector('.chat-authfix')!;
+    expect(card.getAttribute('data-help-error')).toBe(slug);
+    expect(card.querySelector('.help-learn-more')?.getAttribute('data-help-article')).toBe(article);
+  });
+
+  it('renders runner.offline on the machine failure card', () => {
     const machine = facts({ status: 'FAILED', numTurns: 0, engineStartedAt: null, error: 'runner offline' });
     const html = renderToStaticMarkup(
       <RunNeverStartedCard never={machine} actions={{ sendAgain: () => {}, openRunner: () => {} }} />,
     );
+    expect(html).toContain('data-help-error="runner.offline"');
+    expect(html).toContain('data-help-article="machine-offline"');
     expect(html).toContain('The runner holding this session went offline');
     expect(html).toContain('Disconnected — runner went offline');
     expect(html).toContain('Send it again');
@@ -401,5 +414,10 @@ describe('the card as it is drawn', () => {
     expect(after.why).toBe('Claude Code is signed in on “Orbit Cloud”');
     expect(after.body).toBe('This runner is ready. Send your message again to continue.');
     expect(after.actions).toEqual(['send-again', 'open-providers']);
+
+    // The guide explains the failure while there is one, and not on the ready card.
+    const html = (never: typeof after) => renderToStaticMarkup(<RunNeverStartedCard never={never} actions={{}} />);
+    expect(html(before)).toContain('data-help-error="engine.signed-out"');
+    expect(html(after)).not.toContain('data-help-');
   });
 });

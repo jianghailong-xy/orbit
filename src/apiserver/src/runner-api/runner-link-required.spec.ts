@@ -48,6 +48,7 @@ const REFUSED_OVER_HTTPS = [
   'POST /runner/repo-cleanup-result',
   'POST /runner/claude-history-result',
   'POST /runner/dir-probe-result',
+  'POST /runner/guide-probe-result',
   'POST /runner/install-result',
   'POST /runner/codex-account-remove-result',
   'POST /runner/account-remove-result',
@@ -169,9 +170,9 @@ async function through(interceptor: RunnerLinkRequiredInterceptor, context: Exec
 
 const door = () => new RunnerLinkRequiredInterceptor();
 
-test('RunnerApiController has 62 routes: 55 refused over HTTPS, 7 kept on HTTPS (D14); a new one fails here', () => {
+test('RunnerApiController has 63 routes: 56 refused over HTTPS, 7 kept on HTTPS (D14); a new one fails here', () => {
   const routes = routesOf(RunnerApiController);
-  assert.equal(REFUSED_OVER_HTTPS.length, 55);
+  assert.equal(REFUSED_OVER_HTTPS.length, 56);
   assert.deepEqual(
     sorted(routes.map((r) => r.route)),
     sorted([...REFUSED_OVER_HTTPS, ...STAYS_ON_HTTPS]),
@@ -179,7 +180,7 @@ test('RunnerApiController has 62 routes: 55 refused over HTTPS, 7 kept on HTTPS 
       + 'over HTTPS (REFUSED_OVER_HTTPS; and src/runner-go/link_mode.go linkDaemonRoutes), or not part of it and marked '
       + '@StaysOnHttps() (STAYS_ON_HTTPS, docs/runner-link-design.md D14)',
   );
-  assert.equal(routes.length, 62, 'the 49 counted on 2026-10-25, the three that moved here on 2026-10-28, the directory probe\'s answer, the Claude region check, the file upload of 2026-11-02, the two main checkout answers of 2026-11-12, the batch takeover of 2026-11-13 and the Claude account swap\'s answer of 2026-11-17 and the release report of 2026-11-22 (plan step 6.1) and the slot return of 2026-11-25 (runner-update-drain-design.md §7.3) and the reply-file wake of 2026-12-01 (reply-file-wake.ts) and a sandboxed landing step\'s sandbox of 2026-12-12 (landing-step-sandbox.ts), less /complete');
+  assert.equal(routes.length, 63, 'the 49 counted on 2026-10-25, the three that moved here on 2026-10-28, the directory probe\'s answer, the Claude region check, the file upload of 2026-11-02, the two main checkout answers of 2026-11-12, the batch takeover of 2026-11-13 and the Claude account swap\'s answer of 2026-11-17 and the release report of 2026-11-22 (plan step 6.1) and the slot return of 2026-11-25 (runner-update-drain-design.md §7.3) and the reply-file wake of 2026-12-01 (reply-file-wake.ts) and a sandboxed landing step\'s sandbox of 2026-12-12 (landing-step-sandbox.ts) and the answer to the guide\'s machine checks of 2026-12-18 (help/help-ask-probes.ts), less /complete');
   assert.deepEqual(sorted(routes.filter((r) => staysOnHttps(r.handler)).map((r) => r.route)), sorted(STAYS_ON_HTTPS));
   for (const route of [...RETIRED, ...CALLED_BY_NAMED_CALLERS]) {
     assert.ok(REFUSED_OVER_HTTPS.includes(route), `${route} is not one of the daemon's routes`);

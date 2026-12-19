@@ -176,10 +176,18 @@ export interface DocumentsCapability {
   enabled: boolean;
 }
 
+/** `GET /api/auth/capabilities` → `helpAsk`: whether this server can answer the guide (Ask), which it does only on
+ *  its own DEEPSEEK_API_KEY (docs/guide-in-ask-design.md §8 Q1 = A). A server that predates the field says nothing:
+ *  read that as no guide. */
+export interface HelpAskCapability {
+  enabled: boolean;
+}
+
 export interface ServerCapabilities {
   managedRunners: ManagedRunnerCapability;
   /** Absent on a server that predates the switch: read that as on. */
   documents?: DocumentsCapability;
+  helpAsk?: HelpAskCapability;
 }
 
 /** A safe, structured cause. Never a raw infrastructure error, endpoint or credential. */
