@@ -55,7 +55,7 @@ export const HOME_FAQ: ReadonlyArray<HomeFaqItem> = [
   {
     question: 'What is Orbit Cloud, and do I need my own machines to start?',
     answer:
-      'No—every account includes a managed Cloud Runner that wakes on messages, tasks, or schedules, plus on-demand Linux and Android sandboxes and a shared Drive, so your first session needs no local setup. You can connect your own Mac, Linux, and Windows machines anytime with zero markup on your existing AI logins; Orbit is currently pre-1.0 and run on a best-effort basis with no SLA.',
+      'No—every account includes a managed Cloud Machine that wakes on messages, tasks, or schedules, plus on-demand Linux and Android sandboxes and a shared Drive, so your first session needs no local setup. You can connect your own Mac, Linux, and Windows machines anytime with zero markup on your existing AI logins; Orbit is currently pre-1.0 and run on a best-effort basis with no SLA.',
   },
   {
     question: 'How do multiple agents work on one project without colliding?',
@@ -93,7 +93,7 @@ export function buildHomeJsonLd(appVersion?: string): Record<string, unknown> {
       'Outbound-only local runners for macOS, Linux, and Windows with no open ports',
       'Parallel agent sessions with isolated git worktrees and cross-machine delegation',
       'Project task dependency graphs with coordinator and evidence-verified completion',
-      'Orbit Cloud with managed Cloud Runner, Linux and Android sandboxes, and shared Drive',
+      'Orbit Cloud with managed Cloud Machine, Linux and Android sandboxes, and shared Drive',
       'Human-in-the-loop approval cards for decisions, keys, and confirmations across Web, Mac, iOS, and Android',
     ],
     publisher: { '@id': `${HOME_ORIGIN}/#organization` },
