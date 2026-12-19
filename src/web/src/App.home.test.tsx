@@ -515,6 +515,8 @@ describe('the root of Orbit\'s hosted service, signed out', () => {
     const cloudSection = container.querySelector('#cloud');
     expect(cloudSection?.querySelector('h2')?.textContent).toContain('A cloud development environment ready when you sign up');
     expect(cloudSection?.querySelector('h2')?.textContent).toContain('elastic compute your agents use on demand and return at any time');
+    expect(cloudSection?.querySelector('.home-cloud-stage')?.textContent).toContain('Elastic Sandboxes');
+    expect(cloudSection?.querySelector('.home-cloud-stage')?.textContent).toContain('0 CPU · returned');
     expect(cloudSection?.textContent).toContain('A cloud-based development environment for your agents');
     expect(cloudSection?.textContent).toContain('Elastic compute available at any time');
 
