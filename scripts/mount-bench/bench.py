@@ -176,6 +176,7 @@ class Bench:
     def row(self, name, side, fn, rep=0, note=None):
         base = self.scratch[side]
         before = daemon_stats() if side == "mount" else None
+        wall = time.time()  # to line the row up with traces taken beside it (rig.sh)
         start = time.monotonic()
         rc, extra = 0, None
         try:
@@ -195,7 +196,7 @@ class Bench:
                                           "is when its workload returned.")
         after = daemon_stats() if side == "mount" else None
         sample = {"row": name, "side": side, "rep": rep, "seconds": round(seconds, 4), "rc": rc,
-                  "stats": stats_delta(before, after)}
+                  "stats": stats_delta(before, after), "t0": round(wall, 3), "t1": round(wall + seconds, 3)}
         if exited is not None:
             sample["exited"] = round(exited, 4)
         if extra:

@@ -1,6 +1,7 @@
 package main
 
 import (
+	"bufio"
 	"encoding/binary"
 	"encoding/json"
 	"fmt"
@@ -29,6 +30,7 @@ import (
 //	ORBIT_MOUNT_RIG_RTT_MS  the relay's round trip, in ms (default 12)
 //	ORBIT_MOUNT_RIG_READY   a file written once the tree is loaded
 //	ORBIT_MOUNT_RIG_STATS   where the daemon's totals go when it is told to stop (SIGTERM)
+//	ORBIT_MOUNT_RIG_TRACE   where to trace the relay toward the daemon (rigTrace), if anywhere
 func TestBenchRigDaemon(t *testing.T) {
 	sock := os.Getenv("ORBIT_MOUNT_RIG_SOCKET")
 	if sock == "" {
@@ -103,13 +105,20 @@ func TestBenchRigDaemon(t *testing.T) {
 			}
 		}
 	}()
+	tr := newRigTrace(t, os.Getenv("ORBIT_MOUNT_RIG_TRACE"))
+	defer tr.close()
 	var whole []byte
+	var first time.Time
 	go down.run(func(f []byte) error { // reassembled, down to the daemon
+		if len(whole) == 0 {
+			first = down.taken
+		}
 		whole = append(whole, f[1:]...)
 		if f[0] != 0 {
 			return nil
 		}
 		err := writeMountWire(relayEnd, whole)
+		tr.message(first, time.Now(), whole)
 		whole = nil
 		return err
 	})
@@ -126,6 +135,7 @@ func TestBenchRigDaemon(t *testing.T) {
 
 	d.start(daemonEnd, time.Now())
 	go d.serveFuse(dev)
+	go tr.sample(d, down)
 	if ln := listenStats(); ln != nil {
 		go d.serveStats(ln)
 		defer ln.Close()
@@ -197,10 +207,19 @@ type rigShaper struct {
 	queue  []rigItem
 	bytes  int
 	closed bool
+
+	// What it delivered, and the time it was busy delivering it: each fragment from the moment it
+	// could have arrived (taken, plus the delay) or the previous one was delivered, whichever is
+	// later, to its own delivery. Their ratio is the relay's real rate while it has data to carry.
+	carried   int64
+	busy      time.Duration
+	delivered time.Time
+	taken     time.Time // when the relay took the fragment being delivered (run's goroutine only)
 }
 
 type rigItem struct {
 	b   []byte
+	at  time.Time // when the relay took it
 	due time.Time
 }
 
@@ -221,7 +240,7 @@ func (s *rigShaper) push(b []byte) {
 		s.free = now
 	}
 	s.free = s.free.Add(time.Duration(float64(len(b)) / s.rate * float64(time.Second)))
-	s.queue = append(s.queue, rigItem{b, s.free.Add(s.delay)})
+	s.queue = append(s.queue, rigItem{b, now, s.free.Add(s.delay)})
 	s.bytes += len(b)
 	s.cond.Broadcast()
 }
@@ -253,8 +272,103 @@ func (s *rigShaper) run(deliver func([]byte) error) {
 		s.bytes -= len(it.b)
 		s.cond.Broadcast()
 		s.mu.Unlock()
-		if deliver(it.b) != nil {
+		s.taken = it.at
+		err := deliver(it.b)
+		end := time.Now()
+		s.mu.Lock()
+		s.busy += end.Sub(maxTime(it.at.Add(s.delay), s.delivered))
+		s.carried += int64(len(it.b))
+		s.delivered = end
+		s.mu.Unlock()
+		if err != nil {
 			return
 		}
 	}
+}
+
+func maxTime(a, b time.Time) time.Time {
+	if a.After(b) {
+		return a
+	}
+	return b
+}
+
+// rigTrace writes a line per message the relay delivers to the daemon, and every 100 ms the
+// daemon's measured rate beside the relay's counters, all times in Unix nanoseconds:
+//
+//	m TAKEN DELIVERED BYTES TYPE OP FLAGS SENT RTT
+//	r TIME DOWNRATEBPS BYTESDOWN CARRIED BUSYNS QUEUED
+//
+// TAKEN is when the relay took the message's first fragment, DELIVERED when the daemon had read it
+// all. SENT is the runner's send clock, if the message carries one (contract v1, amendment
+// 2026-12-18); RTT is a PONG's round trip, from its PING's clock to its delivery.
+type rigTrace struct {
+	mu sync.Mutex
+	f  *os.File
+	w  *bufio.Writer
+}
+
+func newRigTrace(t *testing.T, path string) *rigTrace {
+	if path == "" {
+		return nil
+	}
+	f, err := os.Create(path)
+	if err != nil {
+		t.Fatal(err)
+	}
+	return &rigTrace{f: f, w: bufio.NewWriterSize(f, 1<<20)}
+}
+
+func (tr *rigTrace) message(taken, delivered time.Time, wire []byte) {
+	if tr == nil || len(wire) < mountHeaderSize {
+		return
+	}
+	flags := binary.BigEndian.Uint32(wire[4:8])
+	var sent, rtt int64
+	if flags&0x04 != 0 {
+		sent = int64(binary.BigEndian.Uint64(wire[32:40]))
+	}
+	if wire[0] == msgTypePong && len(wire) >= mountHeaderSize+8 {
+		rtt = delivered.UnixNano() - int64(binary.BigEndian.Uint64(wire[40:48]))
+	}
+	tr.mu.Lock()
+	fmt.Fprintf(tr.w, "m %d %d %d %d %d %d %d %d\n", taken.UnixNano(), delivered.UnixNano(), len(wire), wire[0],
+		binary.BigEndian.Uint16(wire[2:4]), flags, sent, rtt)
+	tr.mu.Unlock()
+}
+
+func (tr *rigTrace) sample(d *mountDaemon, down *rigShaper) {
+	if tr == nil {
+		return
+	}
+	for n := 1; ; n++ {
+		time.Sleep(100 * time.Millisecond)
+		d.mu.Lock()
+		bps, bytesDown := d.down.bps, d.stats.bytesDown
+		d.mu.Unlock()
+		down.mu.Lock()
+		carried, busy, queued := down.carried, down.busy, down.bytes
+		down.mu.Unlock()
+		tr.mu.Lock()
+		if tr.w == nil {
+			tr.mu.Unlock()
+			return
+		}
+		fmt.Fprintf(tr.w, "r %d %.0f %d %d %d %d\n", time.Now().UnixNano(), bps, bytesDown, carried, int64(busy), queued)
+		if n%10 == 0 {
+			tr.w.Flush()
+		}
+		tr.mu.Unlock()
+	}
+}
+
+func (tr *rigTrace) close() {
+	if tr == nil {
+		return
+	}
+	tr.mu.Lock()
+	defer tr.mu.Unlock()
+	tr.w.Flush()
+	tr.f.Close()
+	tr.w = nil
 }

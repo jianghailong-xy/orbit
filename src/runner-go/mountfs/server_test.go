@@ -158,14 +158,14 @@ func (d *fakeDaemon) reply(m *Message) *ReplyBody {
 			d.t.Fatalf("wrong reply %d/%d to %d/%d", r.ID, r.Op, m.ID, m.Op)
 		}
 		b := r.Body.(*ReplyBody)
-		if r.Flags == 0 && len(result.Tree)+len(result.Bulk)+len(result.Entries) == 0 {
+		if r.Flags&FlagMore == 0 && len(result.Tree)+len(result.Bulk)+len(result.Entries) == 0 {
 			return b
 		}
 		result.Tree = append(result.Tree, b.Tree...)
 		result.Bulk = append(result.Bulk, b.Bulk...)
 		result.Entries = append(result.Entries, b.Entries...)
 		result.Errno = b.Errno
-		if r.Flags == 0 {
+		if r.Flags&FlagMore == 0 { // SENT may be set too (amendment 2026-12-18)
 			return &result
 		}
 	}

@@ -163,6 +163,8 @@ type mutJob struct {
 type Server struct {
 	mkdirGen    atomic.Bool // the daemon named FeatureMkdirGeneration (PeerFeatures)
 	writeBehind atomic.Bool // the daemon named FeatureWriteBehind (PeerFeatures) on a rw mount
+	sendClock   atomic.Bool // the daemon named FeatureSendClock (PeerFeatures)
+	clockBase   time.Time   // the origin of the send clock
 
 	cfg     Config
 	clk     *clock
@@ -317,7 +319,7 @@ func New(cfg Config) (*Server, error) {
 	}
 	ctx, cancel := context.WithCancel(context.Background())
 	s := &Server{
-		cfg: cfg, clk: clk, root: r, git: git, gitView: gv, w: w,
+		cfg: cfg, clk: clk, root: r, git: git, gitView: gv, w: w, clockBase: time.Now(),
 		pol:    pol,
 		lim:    newLimits(clk, cfg.Runner, r.dev, space),
 		tune:   cfg.tune.withDefaults(),
@@ -408,6 +410,8 @@ func (s *Server) PeerFeatures(features []string) {
 		switch f {
 		case FeatureMkdirGeneration:
 			s.mkdirGen.Store(true)
+		case FeatureSendClock:
+			s.sendClock.Store(true)
 		case FeatureWriteBehind:
 			if !s.cfg.ReadOnly {
 				s.enableWriteBehind()
@@ -849,7 +853,12 @@ func (s *Server) writer(st *stream) {
 			s.outCond.Broadcast()
 			s.kick()
 		}
-		for _, f := range SplitMessage(wire) {
+		frags := SplitMessage(wire)
+		if s.sendClock.Load() {
+			// What the daemon times the link by: the moment this message's bytes begin to go.
+			stampSent(frags[0], int64(time.Since(s.clockBase)))
+		}
+		for _, f := range frags {
 			if err := st.link.WriteFragment(f); err != nil {
 				s.detach(st)
 				return

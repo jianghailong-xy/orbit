@@ -69,7 +69,22 @@ const (
 const (
 	FlagMore     = 0x01 // on a REPLY with chunks still to come
 	FlagPrefetch = 0x02 // on a READ or BULKREAD no process waits on
+	FlagSent     = 0x04 // the reserved bytes hold the runner's send clock (amendment 2026-12-18)
 )
+
+// FeatureSendClock is the daemon's word that it reads SENT and the send clock on the runner's
+// messages (contract v1, amendment 2026-12-18). A daemon that has not named it gets neither.
+const FeatureSendClock = "send-clock"
+
+// sentAllowed says whether a message of this type may carry SENT: the types the runner's stream
+// sends (contract §2, amendment 2026-12-18).
+func sentAllowed(typ uint8) bool {
+	switch typ {
+	case MsgTypeReply, MsgTypeChange, MsgTypeTrust, MsgTypeMode, MsgTypeBarrier, MsgTypePong, MsgTypeEnd, MsgTypeDrain:
+		return true
+	}
+	return false
+}
 
 // Protocol version (contract §2).
 const MountProtoVersion = 1
@@ -198,6 +213,7 @@ type Message struct {
 	ID    uint64
 	Floor uint64
 	Seq   uint64
+	Sent  int64 // the runner's send clock in nanoseconds, under FlagSent
 	Body  any
 }
 
@@ -658,7 +674,7 @@ func DecodeMessage(wire []byte) (*Message, error) {
 	if err != nil {
 		return nil, err
 	}
-	if flags&^(uint32(FlagMore)|uint32(FlagPrefetch)) != 0 {
+	if flags&^(uint32(FlagMore)|uint32(FlagPrefetch)|uint32(FlagSent)) != 0 {
 		return nil, newProtocolError(ProtoMalformed, "unknown flag bits %#x", flags)
 	}
 	if flags&FlagMore != 0 && typ != MsgTypeReply {
@@ -666,6 +682,9 @@ func DecodeMessage(wire []byte) (*Message, error) {
 	}
 	if flags&FlagPrefetch != 0 && !(typ == MsgTypeRequest && (op == OpRead || op == OpBulkread)) {
 		return nil, newProtocolError(ProtoMalformed, "PREFETCH on a message that is not a read or bulkread request")
+	}
+	if flags&FlagSent != 0 && !sentAllowed(typ) {
+		return nil, newProtocolError(ProtoMalformed, "SENT on a message of type %d, which the runner does not send", typ)
 	}
 	m := &Message{Type: typ, Op: op, Flags: flags}
 	if m.ID, err = c.u64("id"); err != nil {
@@ -677,13 +696,19 @@ func DecodeMessage(wire []byte) (*Message, error) {
 	if m.Seq, err = c.u64("seq"); err != nil {
 		return nil, err
 	}
-	res, err := c.take(8, "reserved bytes")
-	if err != nil {
-		return nil, err
-	}
-	for _, v := range res {
-		if v != 0 {
-			return nil, newProtocolError(ProtoMalformed, "the reserved bytes are not zero")
+	if flags&FlagSent != 0 {
+		if m.Sent, err = c.i64("send clock"); err != nil {
+			return nil, err
+		}
+	} else {
+		var res []byte
+		if res, err = c.take(8, "reserved bytes"); err != nil {
+			return nil, err
+		}
+		for _, v := range res {
+			if v != 0 {
+				return nil, newProtocolError(ProtoMalformed, "the reserved bytes are not zero")
+			}
 		}
 	}
 
@@ -1518,7 +1543,11 @@ func EncodeMessage(m *Message) ([]byte, error) {
 	w.u64(m.ID)
 	w.u64(m.Floor)
 	w.u64(m.Seq)
-	w.raw(make([]byte, 8))
+	if m.Flags&FlagSent != 0 {
+		w.i64(m.Sent)
+	} else {
+		w.raw(make([]byte, 8))
+	}
 	switch b := m.Body.(type) {
 	case *OpenBody:
 		w.raw(b.K[:])
@@ -1814,6 +1843,17 @@ func SplitMessage(wire []byte) [][]byte {
 		off += n
 	}
 	return out
+}
+
+// stampSent sets SENT and the send clock in the header of a message's first fragment, unless its
+// type may not carry them (contract §2, amendment 2026-12-18).
+func stampSent(first []byte, clock int64) {
+	h := first[1:] // the fragment's flag byte comes first
+	if len(h) < MountHeaderSize || !sentAllowed(h[0]) {
+		return
+	}
+	binary.BigEndian.PutUint32(h[4:8], binary.BigEndian.Uint32(h[4:8])|FlagSent)
+	binary.BigEndian.PutUint64(h[32:40], uint64(clock))
 }
 
 // JoinFragments reassembles a message from its fragments (contract §1).
