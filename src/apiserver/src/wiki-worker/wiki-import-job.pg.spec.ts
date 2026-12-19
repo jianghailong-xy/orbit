@@ -764,6 +764,7 @@ test('a model that is away is waited for, and a read that waited past its limit 
   assert.equal(h.model.hits.length, 0, 'nothing is asked of a model that is down');
   // It waits past its step's limit: the request fails, and the job goes back to the queue as the platform's failure.
   await h.sql.query(`UPDATE "wiki_model_request" SET "enqueued_at" = now() - interval '601 seconds' WHERE "job_id" = $1`, [id]);
+  await h.sql.query(`UPDATE "wiki_model_status" SET "since" = now() - interval '601 seconds'`);
   await w.queue.runOnce();
   await waitFor(async () => (await h.sql.query('SELECT "state" FROM "wiki_job" WHERE "id" = $1', [id])).rows[0].state === 'queued', 'the job is requeued');
   await w.executor.whenIdle();
