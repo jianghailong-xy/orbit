@@ -81,15 +81,18 @@ export const WIKI_MODEL_QUEUE = {
   /** The retryable-failure backoff, in seconds, by attempts already made (see wikiModelRetryDelaySeconds). */
   retryBackoffSeconds: [0, 10, 30],
   /**
-   * How many times in all a call is made while the server fails it mid-stream (an error event it classes retryable): on the
-   * backoff above, about ten seconds of tries. The last such failure ends the request (failed, error_kind retryable): the job
+   * How many times in all a call is made while the server fails it mid-stream (an error event it classes retryable) or does
+   * not finish it inside its budget: on the backoff above. The last such failure ends the request (failed, error_kind retryable): the job
    * reads it as the platform's, and a challenge's investigation ends with that challenge alone failed (contract
    * `modelQueue.retry.streamServerError`).
    */
   streamServerErrorMaxAttempts: 3,
   /** How often a worker's loop looks for due work, and how often a job polls while it waits on a request. */
   pollSeconds: 2,
-  /** How long a request may wait before it fails and its job fails as infra, by step (design §5.3). */
+  /**
+   * How long the model may keep a request waiting — away, or failing its call again and again — before it fails and its job
+   * fails as infra, by step (design §5.3). Time in line behind other calls does not count (contract `modelQueue.waitLimit`).
+   */
   defaultWaitLimitSeconds: 900,
   waitLimitSeconds: {
     extract: 180,
@@ -106,7 +109,7 @@ export const WIKI_MODEL_QUEUE = {
   },
 } as const;
 
-/** How long a request of `step` may wait, in seconds: the step's own limit, or the default. */
+/** How long the model may keep a request of `step` waiting, in seconds: the step's own limit, or the default. */
 export function wikiModelWaitLimitSeconds(step: string): number {
   // A step's own name or one of its stages: `plan_draft` and `plan_revise` are the plan's, `docs_build` the docs'.
   const limits: Record<string, number> = WIKI_MODEL_QUEUE.waitLimitSeconds;

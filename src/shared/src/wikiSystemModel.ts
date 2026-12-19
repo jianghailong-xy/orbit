@@ -60,8 +60,8 @@ export type WikiSystemModelReadState = (typeof WIKI_SYSTEM_MODEL_READ_STATES)[nu
 
 /**
  * How a failed call is classed (contract `systemModel.request.errors`): `retryable` — 5xx, 429, a
- * connection that failed or went idle, an SSE overloaded/api/rate-limit error; `unauthorized` — 401, the
- * key was refused; `other` — everything else, the call's own budget running out and a cancel among them.
+ * connection that failed or went idle, an SSE overloaded/api/rate-limit error, the call's own budget running
+ * out; `unauthorized` — 401, the key was refused; `other` — everything else, a cancel among them.
  */
 export const WIKI_SYSTEM_MODEL_ERROR_KINDS = ['retryable', 'unauthorized', 'other'] as const;
 export type WikiSystemModelErrorKind = (typeof WIKI_SYSTEM_MODEL_ERROR_KINDS)[number];

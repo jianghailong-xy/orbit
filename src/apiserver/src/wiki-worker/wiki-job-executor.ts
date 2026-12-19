@@ -47,7 +47,8 @@ export class WikiJobInfraError extends Error {
 }
 
 /**
- * A model request the server kept failing (it ended failed with error_kind `retryable`, its bounded tries spent): the
+ * A model request the server kept failing, or kept too slow to finish inside the call's budget (it ended failed with
+ * error_kind `retryable`, its bounded tries spent): the
  * platform's, so it stops a job as infra, unless the job can end just that request's piece of work — the maintain run's
  * challenge triage marks that challenge's research failed and goes on.
  */
@@ -338,8 +339,9 @@ export class WikiJobExecutor implements OnApplicationBootstrap, OnModuleDestroy 
 
   /**
    * One call: enqueue it (the row is the breakpoint, so the same unit of a re-run meets its own row), wait
-   * for it, and hand back what it settled as. A wait-limit failure is the platform's — the job is tried
-   * again later — and every other way a call can end is the work's.
+   * for it, and hand back what it settled as. A wait-limit failure, and a call the server kept failing or kept
+   * too slow to finish (error_kind `retryable`), are the platform's — the job is tried again later — and every
+   * other way a call can end is the work's.
    */
   private async ask(
     job: ClaimedWikiJob,

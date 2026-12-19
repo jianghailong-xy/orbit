@@ -2745,6 +2745,14 @@ describe('wiki contract', () => {
     expect(queue.lease.partialSeconds).toBe(WIKI_MODEL_QUEUE.partialSeconds);
     expect(queue.retry.backoffSeconds).toEqual([...WIKI_MODEL_QUEUE.retryBackoffSeconds]);
     expect(queue.retry.streamServerErrorMaxAttempts).toBe(WIKI_MODEL_QUEUE.streamServerErrorMaxAttempts);
+    // A call out of its budget is the platform's, tried as a mid-stream error is (2026-12-18); and a wait counts only when the
+    // model makes it, never for the time in line behind other calls.
+    expect(CONTRACT.systemModel.request.errors.retryable).toMatch(/the call's own budget running out/u);
+    expect(CONTRACT.systemModel.request.errors.other).not.toMatch(/budget/u);
+    expect(queue.retry.rule).toMatch(/the call's own budget running out class retryable/u);
+    expect(queue.retry.streamServerError).toMatch(/runs out of its budget \(callBudget\) is tried and ended the same way/u);
+    expect(queue.waitLimit.rule).toMatch(/Time in line behind other calls never counts/u);
+    expect(CONTRACT.maintenance.job.server.failureKinds).toMatch(/^infra: [^]*a call the model server kept failing or kept too slow to finish[^]*content: /u);
     expect(queue.waitLimit.defaultSeconds).toBe(WIKI_MODEL_QUEUE.defaultWaitLimitSeconds);
     expect(queue.waitLimit.byStep).toEqual({ ...WIKI_MODEL_QUEUE.waitLimitSeconds });
     expect(queue.callBudget.defaultSeconds).toBe(WIKI_MODEL_QUEUE.defaultCallBudgetSeconds);

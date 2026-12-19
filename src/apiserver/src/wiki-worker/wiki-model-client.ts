@@ -330,7 +330,8 @@ export async function askWikiSystemModel(endpoint: WikiModelEndpoint, call: Wiki
       throw new WikiModelError('retryable', 'idle', `no byte arrived for ${Math.round(idleMs / 1000)} s: disconnected`, status, text);
     }
     if (controller.signal.aborted && reason === ENDED_BY.timeout) {
-      throw new WikiModelError('other', 'timeout', `the call ran out of its ${Math.round(call.timeoutMs / 1000)} s`, status, text);
+      // A server too slow to finish a call in its budget is the platform's (contract `systemModel.request.errors.retryable`).
+      throw new WikiModelError('retryable', 'timeout', `the call ran out of its ${Math.round(call.timeoutMs / 1000)} s`, status, text);
     }
     if (controller.signal.aborted && reason === ENDED_BY.cancelled) {
       throw new WikiModelError('other', 'cancelled', 'the call was cancelled', status, text);

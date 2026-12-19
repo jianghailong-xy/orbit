@@ -2508,9 +2508,9 @@ worker 在 `src/apiserver/src/wiki-worker/`（入口 `main.ts`、配置 `wiki-sy
 
 | 类 | 包括 |
 |---|---|
-| `retryable` | HTTP 5xx、429；连接被拒、被重置、中途断开、域名解析失败；流在 `message_stop` 之前结束；空闲断开；SSE `error` 的 `overloaded_error`、`api_error`、`rate_limit_error` |
+| `retryable` | HTTP 5xx、429；连接被拒、被重置、中途断开、域名解析失败；流在 `message_stop` 之前结束；空闲断开；单次调用的预算用完；SSE `error` 的 `overloaded_error`、`api_error`、`rate_limit_error` |
 | `unauthorized` | HTTP 401，或 SSE `error` 的 `authentication_error` |
-| `other` | 其余状态码和 SSE 错误、不是事件流的回答、预算用完、调用方取消 |
+| `other` | 其余状态码和 SSE 错误、不是事件流的回答、调用方取消 |
 
 - 错误消息里去掉 key、地址和主机名，可以原样存、原样显示。连接错误只写错误码（如 `ECONNREFUSED`），不写 Node 带地址的原文。
 - 连接用 fetch 自带的连接池：keep-alive 复用，每个 origin 不限连接数，所以不会低于并发上限。收到 `message_stop` 之后仍把流读到结束
@@ -2901,12 +2901,15 @@ JSON 里是 `modelQueue` 一节；设计见 `docs/wiki-server-execution-design.m
 
 | 情况 | 处理 |
 | --- | --- |
-| `retryable`（5xx、429、连接失败、空闲断开、流提前结束）| 回到 `queued`，`attempts + 1`，`not_before = now + backoffSeconds[attempts]`（0 / 10 / 30 秒；`attempts` 是这次失败之前已有的次数）|
+| `retryable`（5xx、429、连接失败、空闲断开、流提前结束、预算用完）| 回到 `queued`，`attempts + 1`，`not_before = now + backoffSeconds[attempts]`（0 / 10 / 30 秒；`attempts` 是这次失败之前已有的次数）。流中途报错和预算用完一共试 `streamServerErrorMaxAttempts`（3）次，最后一次以 `failed` / `retryable` 结束；作业读到后按 infra 处理 |
 | `unauthorized`（401、authentication_error）| 回到 `queued`（等部署方改 key，不是这条请求的错），并把拒绝报给状态探测：状态转 `auth_failed`，队列停领（§25.6）|
-| `other`（预算用完、不是事件流、其它错误）| 结束：`state = 'failed'`、`error_kind = 'other'`；作业读到后按 content 处理 |
+| `other`（不是事件流、其它错误）| 结束：`state = 'failed'`、`error_kind = 'other'`；作业读到后按 content 处理 |
 
-- 等待上限（`waitLimit`，从 `enqueued_at` 起算，重试不重新计时）：`extract*` / `claims*` / `docs*` 180 秒、`import*` 600 秒、`plan*` 1200 秒，
-  其余 900 秒。排队超过它的请求以 `other` 失败，错误文案以「the request waited past its step's limit」开头；作业读到这个前缀就按
+- 等待上限（`waitLimit`，模型让请求等多久）：`extract*` / `claims*` / `docs*` 180 秒、`import*` 600 秒、`plan*` 1200 秒，
+  其余 900 秒。只算两种等待：模型状态不是 `up`（从这个状态开始时算，请求入队更晚就从 `enqueued_at` 算）；状态是 `up` 但调用一再失败
+  （`retryable` 失败满 3 次后，从第一次调用 `started_at` 算到最后一次失败后的 `not_before`）。排在别的调用后面的时间不算：模型在答时每次调用都有预算，
+  队伍总会往前走，所以模型忙只让作业变慢，不让它失败（2026-12-18 四个空间同时跑，三个作业只因排队用完了 10 次尝试）。
+  超过它的请求以 `other` 失败，错误文案以「the request waited past its step's limit」开头；作业读到这个前缀就按
   infra 失败处理（稍后重试），所以模型长时间不在时是以一次失败的作业收场，而不是永远挂着。
 - 单次调用的预算（`callBudget`，设计 §6）：`docs*` 20 分钟、`plan*` 60 分钟，其余 15 分钟；另加合同里的空闲断开。
 

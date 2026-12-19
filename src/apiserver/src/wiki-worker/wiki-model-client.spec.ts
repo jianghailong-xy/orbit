@@ -256,7 +256,7 @@ test('a call that runs past its own budget ends as other/timeout, carrying what 
   t.after(() => model.close());
   const started = Date.now();
   const failure = await failureOf(askWikiSystemModel(model.endpoint, { ...CALL, timeoutMs: 300, idleTimeoutMs: 5_000 }));
-  assert.equal(failure.kind, 'other');
+  assert.equal(failure.kind, 'retryable', 'a server too slow to finish the call is the platform\'s');
   assert.equal(failure.failure, 'timeout');
   assert.equal(failure.partial, 'half an answer');
   assert.equal(failure.status, 200);

@@ -40,8 +40,9 @@ import { wikiJsonIsStorable, wikiStoredModelText, wikiTextBase64, wikiTextFromSt
  *
  * WHAT PAUSES THE QUEUE
  * Nothing here reads the model's state — the executor does, before it claims (wiki-model-queue.service.ts):
- * while the state is down or auth_failed, requests stay queued, and a request that waits past its step's
- * limit (`failWikiModelRequestsPastWaitLimit`) fails, which is the job's to read as an infra failure.
+ * while the state is down or auth_failed, requests stay queued, and a request the model keeps waiting past its
+ * step's limit (`failWikiModelRequestsPastWaitLimit`) fails, which is the job's to read as an infra failure. A
+ * request waiting behind other calls while the model answers has no limit: its turn comes.
  */
 
 /**
@@ -271,7 +272,8 @@ export async function succeedWikiModelRequest(
  * Put a retryable failure back in the queue: the row is queued again, its attempts one higher and its next
  * attempt on the backoff (WIKI_MODEL_QUEUE.retryBackoffSeconds — 0, 10, 30 seconds — spelled in the CASE
  * below against the attempts the row already made), with the error kept so the reason is readable while it
- * waits. A retry is never the answer's last word — the wait limit is what ends a request that keeps failing.
+ * waits. A retry is never the answer's last word — the wait limit is what ends a request that keeps failing, and the
+ * executor one the server keeps failing mid-stream or past its budget (`streamServerErrorMaxAttempts`).
  */
 export async function retryWikiModelRequest(
   prisma: PrismaService,
@@ -360,9 +362,14 @@ function wikiModelWaitLimitSql(column: string): Prisma.Sql {
 }
 
 /**
- * A queued request that has waited past its step's limit fails here (design §5.3): it has been waiting —
- * the model is down, or outages keep sending it back — for longer than the pipeline ever offered it. The
- * job that made it reads the failure (wikiModelRequestFailedOnWaitLimit) and fails as infra.
+ * A queued request the MODEL has kept waiting past its step's limit fails here (design §5.3). The job that made it
+ * reads the failure (wikiModelRequestFailedOnWaitLimit) and fails as infra. Two waits count:
+ *   - the model is not up (`wiki_model_status`): from when it went away, or from the enqueue if that came later;
+ *   - outages keep sending the call back though the model reads up: from its first call to its last failure's retry, once
+ *     it has failed as often as a call is tried mid-stream.
+ * Time in line behind other calls is neither (contract `modelQueue.waitLimit`): while the model is up every call has a
+ * budget and the line moves, so a busy model slows a job down. Counted from `enqueued_at` alone, it killed one: on
+ * 2026-12-18 four spaces shared the model, calls took 160–1,100 s, and jobs spent all ten attempts waiting their turn.
  */
 export async function failWikiModelRequestsPastWaitLimit(
   prisma: PrismaService,
@@ -382,12 +389,16 @@ export async function failWikiModelRequestsPastWaitLimit(
     FROM (
       SELECT c."id", ${wikiModelWaitLimitSql('c."step"')} AS "wait_limit"
       FROM "wiki_model_request" c
+      LEFT JOIN "wiki_model_status" m ON m."id" = 1
       WHERE c."state" = 'queued'
         AND (${owners}::uuid[] IS NULL OR c."owner_id" = ANY(${owners}::uuid[]))
-        AND c."enqueued_at" <= now() - ${wikiModelWaitLimitSql('c."step"')}::int * interval '1 second'
+        AND ((m."state" <> 'up'
+            AND GREATEST(c."enqueued_at", m."since") <= now() - ${wikiModelWaitLimitSql('c."step"')}::int * interval '1 second')
+          OR (c."error_kind" = 'retryable' AND c."attempts" >= ${WIKI_MODEL_QUEUE.streamServerErrorMaxAttempts}
+            AND c."not_before" - c."started_at" >= ${wikiModelWaitLimitSql('c."step"')}::int * interval '1 second'))
       ORDER BY c."enqueued_at", c."id"
       LIMIT ${input.limit ?? 50}
-      FOR UPDATE SKIP LOCKED
+      FOR UPDATE OF c SKIP LOCKED
     ) AS late
     WHERE r."id" = late."id"
     RETURNING r."id"`;
@@ -443,8 +454,8 @@ export async function wikiModelRequestAttempt(
  * What a job's model calls came to over every attempt of it (contract `jobs.carry`): its own requests, each counted once
  * — a replay meets the rows its earlier attempts made and makes no new ones for them, so a call it reuses is not
  * counted again, and one an attempt made that its replay never asked again is still counted — with the tokens they
- * reported. A call is a request that answered; with `failed`, also one that ended in a failure of its own (a refusal,
- * its budget), but never one failed on its step's wait limit: that was the platform's, and the replay asks it again
+ * reported. A call is a request that answered; with `failed`, also one that ended in a failure of its own (a refusal, its
+ * budget every time it was tried), but never one failed on its step's wait limit: that was the platform's, and the replay asks it again
  * under the next attempt. `steps` narrows it to those of the job's steps.
  */
 export async function wikiJobModelCalls(
