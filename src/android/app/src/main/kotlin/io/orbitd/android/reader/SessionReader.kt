@@ -152,6 +152,7 @@ import io.orbitd.android.core.cards.AntigravityRepair
 import io.orbitd.android.core.cards.ClaudeRegion
 import io.orbitd.android.core.cards.DshRuntime
 import io.orbitd.android.core.cards.SessionRunStart
+import io.orbitd.android.core.cards.SessionFailure
 import io.orbitd.android.core.net.HttpMethod
 import io.orbitd.android.core.protocol.ModeChangeHistory
 import io.orbitd.android.core.protocol.PermissionModes
@@ -1068,6 +1069,21 @@ fun SessionReader(app: OrbitApplication, handle: SessionHandle, route: OrbitRout
         workflowCalls[toolUseId]?.takeIf { seq -> currentRows.any { it.contains(seq) } }?.let { seq -> { model.show(seq) } }
     }
     var sessionSandboxes by remember(route.id) { mutableStateOf<Map<String, io.orbitd.android.core.cards.SessionSandbox>>(emptyMap()) }
+    // The card of a session its last turn failed (docs/mocks/session-failure-cards): one card per failure, so the
+    // never-started card and the transcript's own error line or retry card for the same failure give way to it.
+    val failureDetail = console.detail ?: state.session?.snapshot?.detail
+    val failureStands = failureDetail?.let { d ->
+        val r = d.obj("assignedRunner")
+        SessionFailure.showsCard(d,
+            earlierCard = SessionRunStart.card(d, r?.let {
+                RunnerPage.nameOf(d.text("assignedRunnerId") ?: it.text("id"), it.text("name"), it.text("displayName")).takeIf { n -> n.isNotEmpty() } },
+                r?.text("version"), console.region) != null,
+            isQuota = EngineErrors.isUsageLimitErrorText(d.text("error")),
+            isApiError = EngineErrors.isRetryableApiErrorText(d.text("error")),
+            isAuthError = EngineAuth.isAuthErrorText(d.text("error")))
+    } == true
+    val failureShown = if (failureStands) failureDetail?.text("error")?.takeIf { it.isNotBlank() }?.let {
+        FailureCardShown(it, SessionFailure.lastMessageSeq(state.window.events)) } else null
     // A notice's `Open in Sandboxes ›`: the tray opens on that sandbox and marks it for a moment.
     var sandboxReveal by remember(route.id) { mutableStateOf<SandboxReveal?>(null) }
     val revealSandbox: (String) -> Unit = { id -> sessionSandboxes[ObjectId.toPublic(id)]?.let { sandboxReveal = SandboxReveal(it.id) } }
@@ -1085,6 +1101,7 @@ fun SessionReader(app: OrbitApplication, handle: SessionHandle, route: OrbitRout
         LocalSubagentStopAction provides stopSubagentAction,
         LocalSubagentWakes provides subagentWakes, LocalSubagentQueuedWakes provides subagentQueued, LocalResolutionTurns provides resolutionProgress,
         LocalWorkflowRuns provides workflowRuns, LocalWorkflowCardJump provides workflowJump, LocalJobCards provides jobCards,
+        LocalFailureCardShown provides failureShown,
         LocalLandingCandidates provides landingCandidateHost.copy(review = landingReview)) {
         SessionCardsReads(cards)
         val cardsEnv = rememberSessionCardsEnv(cards, orderedVisibleCards)
@@ -1675,8 +1692,21 @@ fun SessionReader(app: OrbitApplication, handle: SessionHandle, route: OrbitRout
                         )
                     }
                 }
+                // The failure card, first of the band's cards under the tray (docs/mocks/session-failure-cards): the one card for
+                // this failure — the never-started card and the transcript's own line or retry card for it give way.
+                if (failureStands && failureDetail != null && route.id != null) Box(Modifier.conversationCard()) {
+                    SessionFailureCard(app, handle, console, failureDetail, state.window.events, state.session?.fresh == true,
+                        chat = {
+                            composer.edit(SessionRunStart.chatPrefix, SessionRunStart.chatPrefix.length, SessionRunStart.chatPrefix.length)
+                            composerFocused = true; composeFocus++
+                        },
+                        openMachines = { open(OrbitRoute(Destination.SETTINGS, "machines")) },
+                        openRunner = { runner -> open(OrbitRoute(Destination.RUNNER, runner)) },
+                        openTask = { taskId -> open(OrbitRoute(Destination.TASK, taskId)) },
+                        jumpToTurn = { turnId -> state.window.events.lastOrNull { it.turnId == turnId }?.let { model.show(it.seq) } })
+                }
                 // A08-5: a run that never started says why, first of the band's cards under the tray — and stays while a phone types.
-                Box(Modifier.conversationCard()) { SessionRunStartCard(app, handle, state.session?.snapshot?.detail, state.session?.fresh == true, console,
+                if (!failureStands) Box(Modifier.conversationCard()) { SessionRunStartCard(app, handle, state.session?.snapshot?.detail, state.session?.fresh == true, console,
                     chat = {
                         // The composer is handed a reply about this run, in place of whatever was in it (iOS `chatAboutRefusedRun`).
                         composer.edit(SessionRunStart.chatPrefix, SessionRunStart.chatPrefix.length, SessionRunStart.chatPrefix.length)
