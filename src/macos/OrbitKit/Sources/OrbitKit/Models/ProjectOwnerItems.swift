@@ -16,6 +16,9 @@ public enum ProjectOpenItemKind: String, Codable, Sendable {
     case integrationCheckFailed = "INTEGRATION_CHECK_FAILED"
     case integrationError = "INTEGRATION_ERROR"
     case taskFailed = "TASK_FAILED"
+    /// The task's check could not run at all (the check-only recovery's kind): the command or the
+    /// machine gave out before anything was compared.
+    case checkUnavailable = "CHECK_UNAVAILABLE"
     case promotionApproval = "PROMOTION_APPROVAL"
     case coordinatorQuestion = "COORDINATOR_QUESTION"
     case fusePaused = "FUSE_PAUSED"

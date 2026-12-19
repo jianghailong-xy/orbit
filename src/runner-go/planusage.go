@@ -259,8 +259,15 @@ func (p *planUsageProbe) runWithIntervals(ctx context.Context, activeCount func(
 	var lastFetch time.Time
 	var lastUsage *PlanUsage
 	refresh := func() {
+		prevFetch := lastFetch
 		lastFetch = time.Now()
 		u, err := p.fetch(ctx, p.client)
+		if errors.Is(err, errPlanUsageDeferred) {
+			// Not a failure: the machine is busy starting sessions. Keep the last reading and
+			// try again on the next check rather than a full interval later.
+			lastFetch = prevFetch
+			return
+		}
 		if err != nil {
 			if msg := planUsageErrorText(err); msg != lastErr {
 				logln(p.name+" unavailable:", msg)
@@ -723,6 +730,9 @@ func parsePlanUsage(body []byte) (*PlanUsage, error) {
 }
 
 func fetchCodexPlanUsage(ctx context.Context, reader *codexResetReader) (*PlanUsage, error) {
+	if err := deferCodexProbe(); err != nil {
+		return nil, err
+	}
 	var usage *PlanUsage
 	err := withDefaultCodexAppServer(ctx, 30*time.Second, func(cctx context.Context, app *codexAppServer) error {
 		var err error
@@ -739,6 +749,9 @@ func fetchCodexPlanUsage(ctx context.Context, reader *codexResetReader) (*PlanUs
 // fingerprint comes from, and it is turned into one by the caller — never stored, reported or logged,
 // so the provider's own id for the account stays on this machine (§3).
 func fetchCodexAccountPlanUsage(ctx context.Context, codexHome string, reader *codexResetReader) (*PlanUsage, string, error) {
+	if err := deferCodexProbe(); err != nil {
+		return nil, "", err
+	}
 	var usage *PlanUsage
 	var accountID string
 	err := withCodexAccountAppServer(ctx, codexHome, 30*time.Second, func(cctx context.Context, app *codexAppServer) error {
@@ -795,7 +808,9 @@ func withCodexAppServer(ctx context.Context, env []string, budget time.Duration,
 
 func startBareCodexAppServer(ctx context.Context, stateDir string, env []string, cwd string) (*codexAppServer, error) {
 	procCtx, cancel := context.WithCancel(ctx)
-	args := []string{"app-server", "--stdio", "-c", fmt.Sprintf("sqlite_home=%q", stateDir)}
+	// Plugins are off: a bare app-server reads an account, not a project, and syncing the
+	// account's plugins is start-up work on the same disk a session start is waiting on.
+	args := []string{"app-server", "--stdio", "-c", fmt.Sprintf("sqlite_home=%q", stateDir), "-c", codexPluginsOffConfig}
 	cmd := engineCommandContext(procCtx, "codex", args...)
 	cmd.Env = env
 	if cwd != "" {

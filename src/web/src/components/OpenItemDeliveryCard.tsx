@@ -32,6 +32,7 @@ const KIND_LABEL: Partial<Record<OpenItemKind, string>> = {
   INTEGRATION_CHECK_FAILED: 'Checks failed',
   INTEGRATION_ERROR: 'Integration error',
   TASK_FAILED: 'Task failed',
+  CHECK_UNAVAILABLE: 'The check could not run',
   PROMOTION_APPROVAL: 'Merge approval',
   COORDINATOR_QUESTION: 'Question',
   FUSE_PAUSED: 'Project paused',
@@ -58,6 +59,8 @@ function howInEnglish(how: string | null): string {
       return 'Its runner went offline and the attempt was taken back';
     case 'ATTEMPT_LOST_RUNTIME_NOT_INITIALIZED':
       return 'Its runtime never started and the attempt was taken back';
+    case 'ATTEMPT_LOST_CHECKOUT_NOT_PREPARED':
+      return 'Its checkout was not ready in time, so the engine never started and the attempt was taken back';
     case 'REPORTED_FAILED':
       return 'Somebody filed it as failed';
     default:

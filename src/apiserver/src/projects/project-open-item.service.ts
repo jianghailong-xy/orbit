@@ -16,6 +16,7 @@ import { Prisma } from '@prisma/client';
 import {
   COORDINATOR_LEAD_KINDS,
   type DoneRequest,
+  type OpenItemAction,
   type OpenItemChat,
   type ProjectOpenItemRow,
   type OpenItemFacts,
@@ -385,36 +386,11 @@ export interface OpenItemRow {
     at: Date | null;
   };
   /** Doors that exist today. An action nobody can perform is not offered. */
-  actions: Array<
-    | 'REVIEW'
-    | 'OPEN_COORDINATOR'
-    | 'OPEN_TASK_SESSION'
-    | 'RETRY'
-    | 'CANCEL_TASK'
-    | 'ASK_COORDINATOR_AGAIN'
-    | 'RESUME'
-    | 'ANSWER'
-    | 'OPEN_LANDING'
-    | 'ABANDON'
-    | 'ACCEPT'
-    | 'OBSERVE'
-  >;
+  actions: OpenItemAction[];
   /** The server's one-sentence next step, optional for rolling-version readers. */
   requiredAction?: string;
   /** The first compact door for this row, when one exists. */
-  primaryAction?:
-    | 'REVIEW'
-    | 'OPEN_COORDINATOR'
-    | 'OPEN_TASK_SESSION'
-    | 'RETRY'
-    | 'CANCEL_TASK'
-    | 'ASK_COORDINATOR_AGAIN'
-    | 'RESUME'
-    | 'ANSWER'
-    | 'OPEN_LANDING'
-    | 'ABANDON'
-    | 'ACCEPT'
-    | 'OBSERVE';
+  primaryAction?: OpenItemAction;
   /** What was asked, for a `COORDINATOR_QUESTION`; null for every other kind (§5.2, §4.8). */
   question: CoordinatorQuestion | null;
   /** The card's words in the owner's language (Settings › Translation); absent until translated. */
@@ -3998,10 +3974,11 @@ export class ProjectOpenItemService {
                "updated_at" = now()
           FROM "task" t
          WHERE i."task_id" = t."id"
-           AND i."kind" = 'TASK_FAILED'
+           AND i."kind" IN ('TASK_FAILED', 'CHECK_UNAVAILABLE')
            AND i."state" = 'OPEN'
            AND t."id" IN (${Prisma.join(ids.map((id) => Prisma.sql`${id}::uuid`))})
            AND (t."status" IN ('DONE', 'CANCELLED')
+                OR (i."kind" = 'CHECK_UNAVAILABLE' AND (t."status" = 'FAILED' OR t."completion_criterion" <> 'EXECUTABLE'))
                 OR t."superseded_by_task_id" IS NOT NULL
                 OR EXISTS (
                   SELECT 1 FROM "session" s
@@ -5039,6 +5016,7 @@ function detailLine(kind: string, payload: unknown): string {
   if (kind === 'INTEGRATION_ERROR' && outdatedRunner) {
     return `Runner ${outdatedRunner} is out of date: update it, then run this check again.`;
   }
+  if (kind === 'CHECK_UNAVAILABLE') return (payload as { message?: string })?.message ?? '';
   if (kind !== 'TASK_FAILED') return '';
   const failure = (payload ?? {}) as {
     how?: string;
@@ -5113,6 +5091,8 @@ function howInEnglish(how: string | undefined): string {
       return 'Its runner went offline and the attempt was taken back';
     case 'ATTEMPT_LOST_RUNTIME_NOT_INITIALIZED':
       return 'Its runtime never started and the attempt was taken back';
+    case 'ATTEMPT_LOST_CHECKOUT_NOT_PREPARED':
+      return 'Its checkout was not ready in time, so the engine never started and the attempt was taken back';
     case 'REPORTED_FAILED':
       return 'Somebody filed it as failed';
     default:

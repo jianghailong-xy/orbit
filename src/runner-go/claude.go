@@ -344,6 +344,26 @@ func claudeTurnFailureOf(texts ...string) engineFailure {
 	return engineFailure{}
 }
 
+// claudeTurnError is what a failed Claude turn failed with, for /turn-complete's `error`. Claude reports an API
+// error, an expired sign-in or a dropped connection as the turn's reply, so that reply is sent as the error
+// explicitly instead of being left for the control plane to take from `result`, which for every other engine is the
+// agent's last reply. failure is the turn's classification and result its result frame.
+func claudeTurnError(failure engineFailure, result ExecResult, lastAssistantText string) string {
+	if failure.Text != "" {
+		return failure.Text
+	}
+	for _, text := range []string{result.Result, lastAssistantText} {
+		if isAPIError(text) || isAuthError(text) || isConnectionFailure(text) {
+			return strings.TrimSpace(text)
+		}
+	}
+	// A result frame marked as an error: its own words, else the subtype it ended with, never the agent's last reply.
+	if text := strings.TrimSpace(result.Result); text != "" {
+		return text
+	}
+	return "Claude Code ended the turn with " + firstNonEmpty(result.Subtype, "an error")
+}
+
 // asAuthError puts a rejected-credentials error into the shape the clients recognise.
 //
 // Claude Code says "Failed to authenticate" itself; codex reports the same condition as a

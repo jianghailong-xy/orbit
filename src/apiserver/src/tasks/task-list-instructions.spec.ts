@@ -314,7 +314,7 @@ test('an EXECUTABLE task delegates its terminal status to the one declared comma
   assert.match(step3, /read this session with session_get; its id is in the environment variable ORBIT_SESSION_ID/);
   assert.match(step3, /TASK_FAILED exception/);
   assert.ok(step3.includes(`writes a task comment only when the command could not return a result to compare (${EXECUTABLE_ACCEPTANCE_UNAVAILABLE_SIGNAL_CODE})`), step3);
-  assert.match(step3, /a matching exit code derives DONE, anything else derives FAILED/);
+  assert.match(step3, /a matching exit code derives DONE and only a real mismatch derives FAILED/);
   assert.match(step3, /Do not write status yourself/);
   assert.match(step3, /do not ask the coordinator to approve/);
   assert.equal(/set (?:this task's|the) status to DONE/.test(step3), false, step3);
@@ -371,8 +371,13 @@ test('a task declaring EXECUTABLE keeps its step 3 word for word', async () => {
   assert.equal(
     step3,
     "3. Once this reply ends, Orbit automatically runs the task's one declared EXECUTABLE acceptance command " +
-      "in this run session's workspace (expected exit code 0): a matching exit code derives DONE, anything " +
-      'else derives FAILED. The raw output and the actual exit code are not written to a task comment; the ' +
+      "in this run session's workspace (expected exit code 0): a matching exit code derives DONE and only a real mismatch derives FAILED. " +
+      'Orbit retries kills and failed starts after 30 seconds, 2 minutes and 5 minutes. ' +
+      'Exhausted retries, a missing tool or an expired budget leave the task pending. ' +
+      'While a bg_run job, watch or wake-up of this run is still pending, Orbit waits, and ' +
+      'runs the command once the last one ends. It cannot see a background shell your engine runs itself (such ' +
+      'as a shell started in the background with your own Bash tool): do not end a reply while you are waiting ' +
+      'on one; wait for it to finish within the reply, or run it with bg_run instead. The raw output and the actual exit code are not written to a task comment; the ' +
       'result is recorded in these places: the derived status is on the task (task_get shows it); the command ' +
       "and its raw output are in this session's record, as one of its Bash calls (to see the output again, " +
       'rerun the same command in the workspace); on FAILED this session ends failed, its error reading ' +

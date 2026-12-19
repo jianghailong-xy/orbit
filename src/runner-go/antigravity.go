@@ -1087,7 +1087,7 @@ func (d *agyDriver) handleInit(event map[string]interface{}) {
 func (d *agyDriver) startTurn(resp *RunInboxResponse, pendingShellCtx []string) {
 	d.setTurn(resp.TurnID)
 	d.turn = newAgyTurn(resp.TurnID)
-	text, refs := prepareTextOnlyPrompt(d.ctx, d.t, d.job, resp, pendingShellCtx)
+	text, refs := prepareTextOnlyPrompt(d.ctx, d.t, d.job, resp, pendingShellCtx, d.emit)
 	userEvent := map[string]interface{}{"text": resp.Content}
 	if len(refs) > 0 {
 		userEvent["attachments"] = refs
@@ -1120,18 +1120,20 @@ func (d *agyDriver) startTurn(resp *RunInboxResponse, pendingShellCtx []string) 
 // prepareTextOnlyPrompt is a turn's text for an engine whose input takes text only — agy's stream-json
 // (§1.1), dsh's ACP composition — so every attachment, images included, is saved beside the session
 // and named in the prompt for the engine's own tools to open.
-func prepareTextOnlyPrompt(ctx context.Context, t *Transport, job *ClaimedSession, resp *RunInboxResponse, pendingShellCtx []string) (string, []map[string]interface{}) {
+func prepareTextOnlyPrompt(ctx context.Context, t *Transport, job *ClaimedSession, resp *RunInboxResponse, pendingShellCtx []string, emit emitFn) (string, []map[string]interface{}) {
 	var refs []map[string]interface{}
-	var paths []string
+	var paths, failed []string
 	for _, att := range resp.Attachments {
 		data, err := t.fetchAttachment(ctx, job.SessionID, att.ID)
 		if err != nil {
 			logln("attachment fetch failed for", job.SessionID, att.ID+":", err)
+			failed = append(failed, attachmentFailureName(att))
 			continue
 		}
 		path, err := writeUpload(job.SessionID, att.FileName, att.ID, data)
 		if err != nil {
 			logln("attachment write failed for", job.SessionID, att.ID+":", err)
+			failed = append(failed, attachmentFailureName(att))
 			continue
 		}
 		paths = append(paths, path)
@@ -1145,11 +1147,11 @@ func prepareTextOnlyPrompt(ctx context.Context, t *Transport, job *ClaimedSessio
 	if len(paths) > 0 {
 		note := fmt.Sprintf("[The user uploaded %d file(s), saved at: %s - read or process them with your tools as needed.]",
 			len(paths), strings.Join(paths, ", "))
-		if strings.TrimSpace(text) != "" {
-			text = note + "\n\n" + text
-		} else {
-			text = note
-		}
+		text = prependPromptNote(note, text)
+	}
+	if note := attachmentFailurePromptNote(failed); note != "" {
+		text = prependPromptNote(note, text)
+		emitAttachmentFailureNotice(emit, failed)
 	}
 	return text, refs
 }

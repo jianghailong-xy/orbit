@@ -1,5 +1,9 @@
 import { Prisma } from '@prisma/client';
 import type { RunnerResources, RunnerResourceSample, RunnerResourcesAnswer } from '@orbit/shared';
+import {
+  diskPressureGateConfig,
+  RUNNER_DISK_PRESSURE_READING_FRESH_MS,
+} from '../common/runner-disk-pressure-gate';
 import type { PrismaService } from '../prisma/prisma.service';
 
 /**
@@ -15,10 +19,20 @@ import type { PrismaService } from '../prisma/prisma.service';
 /** How far back the samples go. */
 export const RUNNER_RESOURCES_WINDOW_MS = 60 * 60_000;
 
-const FIELDS = ['cpuPercent', 'cpuCores', 'load1', 'memTotalBytes', 'memAvailableBytes', 'diskTotalBytes', 'diskFreeBytes'] as const;
+const FIELDS = [
+  'cpuPercent',
+  'cpuCores',
+  'load1',
+  'memTotalBytes',
+  'memAvailableBytes',
+  'diskTotalBytes',
+  'diskFreeBytes',
+  'ioPressureSomeAvg60',
+  'ioPressureFullAvg60',
+] as const;
 const BYTES = new Set<string>(['memTotalBytes', 'memAvailableBytes', 'diskTotalBytes', 'diskFreeBytes']);
 
-/** The reading as it may be stored: finite non-negative numbers only, bytes whole, CPU at most 100. Null for none. */
+/** The reading as it may be stored: finite non-negative numbers only, bytes whole, percentages at most 100. Null for none. */
 export function sanitizeRunnerResources(value: unknown): RunnerResources | null {
   if (!value || typeof value !== 'object' || Array.isArray(value)) return null;
   const out: RunnerResources = {};
@@ -28,6 +42,8 @@ export function sanitizeRunnerResources(value: unknown): RunnerResources | null 
     out[key] = BYTES.has(key) || key === 'cpuCores' ? Math.floor(v) : v;
   }
   if (out.cpuPercent !== undefined) out.cpuPercent = Math.min(100, out.cpuPercent);
+  if (out.ioPressureSomeAvg60 !== undefined) out.ioPressureSomeAvg60 = Math.min(100, out.ioPressureSomeAvg60);
+  if (out.ioPressureFullAvg60 !== undefined) out.ioPressureFullAvg60 = Math.min(100, out.ioPressureFullAvg60);
   if (out.memAvailableBytes !== undefined && out.memTotalBytes !== undefined && out.memAvailableBytes > out.memTotalBytes) {
     delete out.memAvailableBytes;
   }
@@ -59,9 +75,25 @@ export function resourceSampleOf(r: RunnerResources): [number | null, number | n
 export function resourcesAfterBeatSql(existing: Prisma.Sql, reading: RunnerResources | null): Prisma.Sql {
   const [cpu, mem, disk] = reading ? resourceSampleOf(reading) : [null, null, null];
   const latest = reading ? JSON.stringify(reading) : null;
+  const { holdPercent, releasePercent } = diskPressureGateConfig();
+  const ioFull = reading?.ioPressureFullAvg60 ?? null;
   const nowMs = Prisma.sql`(extract(epoch FROM now()) * 1000)::float8`;
+  const diskPressureHeld = Prisma.sql`CASE
+    WHEN ${ioFull}::float8 IS NULL THEN false
+    WHEN ${ioFull}::float8 > ${holdPercent}::float8 THEN true
+    WHEN ${ioFull}::float8 < ${releasePercent}::float8 THEN false
+    ELSE COALESCE(
+      (${existing}->>'diskPressureHeld') = 'true'
+      AND CASE
+        WHEN jsonb_typeof(${existing}->'at') = 'number'
+        THEN (${existing}->>'at')::float8 > ${nowMs} - ${RUNNER_DISK_PRESSURE_READING_FRESH_MS}::float8
+        ELSE false
+      END,
+      false
+    )
+  END`;
   return Prisma.sql`CASE WHEN ${latest}::jsonb IS NULL THEN ${existing}
-    ELSE jsonb_build_object('at', ${nowMs}, 'latest', ${latest}::jsonb, 'samples', COALESCE((
+    ELSE jsonb_build_object('at', ${nowMs}, 'latest', ${latest}::jsonb, 'diskPressureHeld', ${diskPressureHeld}, 'samples', COALESCE((
       SELECT jsonb_agg(s.value ORDER BY (s.value->>0)::float8)
         FROM jsonb_array_elements(
                COALESCE(${existing}->'samples', '[]'::jsonb)

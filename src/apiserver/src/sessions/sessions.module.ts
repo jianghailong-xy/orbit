@@ -2,6 +2,7 @@ import { GithubModule } from '../github/github.module';
 import { Module, forwardRef } from '@nestjs/common';
 import { CoordinatorJudgmentModule } from '../projects/coordinator-judgment.module';
 import { SessionTagsModule } from '../session-tags/session-tags.module';
+import { AcceptanceAfterWaitSweep } from '../tasks/acceptance-after-wait';
 import { AutoRetryService } from './auto-retry.service';
 import { MergeReceiptService } from './merge-receipt.service';
 import { SessionOwnerGuard } from './session-owner.guard';
@@ -44,7 +45,9 @@ import { ViewerStreamService } from './viewer-stream.service';
   // that (capability checks, the row lock, inbox fencing) is how the two would drift.
   // SessionRequestService hands a session request's outcome back to the session that asked, which is
   // a turn of that session: SessionsService again, so it lives beside it.
-  providers: [SessionsService, AutoRetryService, MergeReceiptService, SessionRequestService, SessionOwnerGuard, ViewerStreamService,
+  // AcceptanceAfterWaitSweep queues the EXECUTABLE acceptance round a completion held back while the run waited,
+  // once the last wait ended without opening a turn (tasks/acceptance-after-wait.ts): a turn of the session again.
+  providers: [SessionsService, AutoRetryService, AcceptanceAfterWaitSweep, MergeReceiptService, SessionRequestService, SessionOwnerGuard, ViewerStreamService,
     { provide: ViewerStreamCaps, useValue: new ViewerStreamCaps() }],
   // Exported so the runner door and the user door write receipts through ONE instance — a second
   // provider entry would be a second object, which is how the auto-run sweep once ran twice. The

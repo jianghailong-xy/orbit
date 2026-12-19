@@ -277,6 +277,15 @@ export const DISK_LOW_START_ANYWAY_FAILED = "Couldn't start it";
 export function isDiskLowHeld(gate?: QueuedGate | null): boolean {
   return gate?.queuedReason === 'disk_below_floor';
 }
+/** A new session held while its machine's disk is saturated (queuedReason runner_disk_busy). */
+export const DISK_BUSY_TITLE = 'Runner disk busy';
+export const DISK_BUSY_WAIT = "This machine's disk is overloaded. This session starts when it recovers, or within 15 minutes.";
+export function isDiskBusyHeld(gate?: QueuedGate | null): boolean {
+  return gate?.queuedReason === 'runner_disk_busy';
+}
+export function isStartAnywayHeld(gate?: QueuedGate | null): boolean {
+  return isDiskLowHeld(gate) || isDiskBusyHeld(gate);
+}
 /** The foot-row tag under a message the drain holds: `Queued · ` then this, underlined, to open why. */
 export const RUNNER_UPDATING_TAG = 'runner updating';
 
@@ -463,6 +472,8 @@ export function pendingSlotDescription(
       return DISK_LOW_WAIT;
     case 'runner_memory_low':
       return MEMORY_LOW_WAIT;
+    case 'runner_disk_busy':
+      return DISK_BUSY_WAIT;
     // The server checked every gate and found none: nothing is contended, it simply has not been
     // picked up yet — normally one long-poll round trip. See queuedTitle for why this may not
     // collapse into the `undefined` case below.
@@ -501,6 +512,8 @@ export function queuedTitle(gate?: QueuedGate | null, managedOfflineLabel?: stri
       return DISK_LOW_TITLE;
     case 'runner_memory_low':
       return MEMORY_LOW_TITLE;
+    case 'runner_disk_busy':
+      return DISK_BUSY_TITLE;
     case null:
       return QUEUED_LABEL;
     default:
@@ -525,6 +538,8 @@ export function queuedLabel(gate?: QueuedGate | null, managedOfflineLabel?: stri
       return DISK_LOW_TITLE;
     case 'runner_memory_low':
       return MEMORY_LOW_TITLE;
+    case 'runner_disk_busy':
+      return DISK_BUSY_TITLE;
     case null:
       return QUEUED_LABEL;
     default:

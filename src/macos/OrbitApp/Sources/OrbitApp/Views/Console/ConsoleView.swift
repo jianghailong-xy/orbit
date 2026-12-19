@@ -582,6 +582,12 @@ struct ConsoleView: View {
             // transcript (board scheduled-run-not-started): none of these notes about this session, no composer.
             if console.scheduleRunCard != nil {
                 EmptyView()
+            } else if console.failureCardStands {
+                // The failed run's one card (docs/mocks/session-failure-cards), drawn first
+                // because it is about the run itself: the run-start card and the transcript's own
+                // line or retry card for the same failure give way to it (oneCard).
+                SessionFailureCardView(console: console)
+                    .padding(.bottom, .composerBandGap)
             } else if let runStart = console.runStart {
                 SessionRunStartCardView(console: console, card: runStart, onMove: moveFromCard)
                     .padding(.bottom, .composerBandGap)
@@ -3403,7 +3409,13 @@ struct TranscriptItemView: View {
                     .font(.orbitLabel).foregroundStyle(.secondary)
             }
         case .error(_, let message):
-            if let console, console.executesDsh, let repair = DshRuntime.repair(message) {
+            if let console, console.failureCardStands,
+               message.trimmingCharacters(in: .whitespacesAndNewlines)
+                   == console.sessionError?.trimmingCharacters(in: .whitespacesAndNewlines) {
+                // One card per failure: the failure card under the conversation says this failure;
+                // the transcript's own line for it is not drawn a second time (web `oneCard`).
+                EmptyView()
+            } else if let console, console.executesDsh, let repair = DshRuntime.repair(message) {
                 DshRepairCardView(console: console, repair: repair).orbitCardWidth()
             } else if let repair = EngineAuth.antigravityRepair(message), let console, console.executesAntigravity {
                 AntigravityRepairCardView(console: console, repair: repair).orbitCardWidth()
@@ -3414,7 +3426,11 @@ struct TranscriptItemView: View {
                     .foregroundStyle(.red).textSelection(.enabled)
             }
         case .authError(let id, let message):
-            if let console {
+            if let console, console.failureCardStands,
+               message.trimmingCharacters(in: .whitespacesAndNewlines)
+                   == console.sessionError?.trimmingCharacters(in: .whitespacesAndNewlines) {
+                EmptyView()
+            } else if let console {
                 AuthErrorCardView(console: console, message: message, settled: console.settlement.auth[id]).orbitCardWidth()
             } else {
                 // No console to act through (a preview / detached render): the diagnosis alone,
@@ -3423,7 +3439,11 @@ struct TranscriptItemView: View {
                     .foregroundStyle(.orange).textSelection(.enabled)
             }
         case .autoRetry(let notice):
-            if let console {
+            if let console, console.failureCardStands, !notice.stale {
+                // The failure card draws the provider classes with its own switch, in place of
+                // this card (the golden table's autoRetrySwitch rule).
+                EmptyView()
+            } else if let console {
                 AutoRetryCardView(console: console, notice: notice).orbitCardWidth()
             } else {
                 // Same as above: with no session to read the armed retry off, or to retry through,

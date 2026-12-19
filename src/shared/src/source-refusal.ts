@@ -55,8 +55,53 @@ export function dispatchRefusalNextStep(
         + 'and work through the `git worktree add` error in '
         + `the runner's own words above, then start it. ${again}`
       );
+    case 'RETRY_OR_FIX_CREDENTIALS':
+      return (
+        'The runner could not reach the repository or its credentials were refused. Check the network '
+        + `connection and the runner's git credentials for this repository, then start it. ${again}`
+      );
+    case 'FIX_WORKSPACE_REMOTE':
+      return (
+        'The checkout on this machine does not have the git remote this project reads from. Add the '
+        + `missing remote in that checkout, choose another machine, or mark the task as not needing code, then start it. ${again}`
+      );
+    case 'BIND_CODEBASE':
+      return (
+        'This project has no repository bound to it yet. Bind a repository to the project, or mark the '
+        + `task as not needing code, then start it. ${again}`
+      );
+    case 'FIX_WORKSPACE_REPO':
+      return (
+        'The checkout on this machine is a different repository from the one bound to this project. '
+        + `Point the workspace to the project's repository or choose another machine, then start it. ${again}`
+      );
+    case 'UPGRADE_RUNNER':
+      return (
+        'This runner is too old to resolve a pinned project baseline. Upgrade the runner or choose an '
+        + `up-to-date machine, then start it. ${again}`
+      );
+    case 'START_NEW_RUN':
+      return (
+        'This session baseline is already finalized and cannot be resolved again. Start a new run '
+        + 'for the task.'
+      );
+    case 'FIX_CODEBASE_CONFIG':
+      return (
+        'This project\'s repository binding has an invalid ref, commit, or authority setting. Fix the '
+        + `project's codebase configuration, then start it. ${again}`
+      );
+    case 'ASSIGN_ON_FORK_RUNNER':
+      return (
+        'This forked task starts from a session snapshot that exists only on the original session\'s '
+        + `machine. Assign it to a workspace on that machine, then start it. ${again}`
+      );
+    case 'FORK_OUTSIDE_PROJECT':
+      return (
+        'A project with a repository binding starts every task from its own integration line rather '
+        + `than a session snapshot. Move the task outside this project or land the forking session first, then start it. ${again}`
+      );
     default:
-      return `Fix it as ${refusal.fixAction} says, then start it. ${again}`;
+      return `Check the refusal details above, fix the repository or workspace setup, then start it. ${again}`;
   }
 }
 

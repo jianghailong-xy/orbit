@@ -13,6 +13,7 @@ import { diskBelowFloor } from '../common/runner-disk-gate';
 import { projectTaskRunAnchor, taskRunAnchor, taskRunAnchors, taskRunSeed, type TaskRunsWith } from '../workspaces/start-anchor';
 import { VISIBLE_WORKSPACE } from '../workspaces/visible-workspace';
 import { PushService } from '../push/push.service';
+import { orbitUrl } from '../push/feishu-transport';
 import { ProjectOrphanSweepService } from '../projects/project-orphan-sweep.service';
 import {
   CreatorType,
@@ -59,6 +60,7 @@ import {
 } from '../common/transaction-retry';
 import { codedRefusal } from '../common/refusal-recovery';
 import { SingleFlight } from '../common/single-flight';
+import { lostRunnerStillSilent } from '../sessions/machine-selection';
 import { resolveWorkspaceMachineStart, type SkippedMachineRecord } from '../sessions/session-machine-start';
 import { multiMachineReads } from '../workspaces/workspace-machine';
 import type { SeedMachine } from '../workspaces/workspace-provider';
@@ -147,7 +149,7 @@ import {
   isEngineSignedOut,
   signedOutEngineRefusal,
 } from '../sessions/engine-signin-preflight';
-import { RUNNER_BEATS, runnerOfflineSql } from '../runners/runner-presence';
+import { RUNNER_BEATS, runnerIsOnline, runnerOfflineSql } from '../runners/runner-presence';
 import { readSessionPhaseFields } from '../sessions/session-phase';
 import {
   LEGACY_STATUS_SELECT,
@@ -279,6 +281,7 @@ import {
 } from './task-retry-policy';
 import { failureKindIs } from '../common/run-failure-kind-filter';
 import { countedFilter } from '../common/run-not-counted';
+import { HARNESS_FAULTS_IN_A_ROW, harnessFaultHolds, recordHarnessFaultHold, type HarnessFaultHold } from './harness-fault-hold';
 import {
   heldFilter,
   isHeld,
@@ -1638,6 +1641,11 @@ const AUTO_RUN_SKIPPED_REQUIRED_ACTION = {
   RETRY_LIMIT_REACHED:
     `find out why its runs fail, then start it by hand (Run Now / task_start): they have failed ` +
     `${MAX_AUTO_RUN_FAILURES} times, and the sweep does not retry it again`,
+  ORBIT_FAULTS_HELD:
+    `start the task by hand (Run Now / task_start) once the cause is fixed: its last ${HARNESS_FAULTS_IN_A_ROW} runs ` +
+    "each stopped on a fault of Orbit's own, its runner's or the engine process's, on a machine or workspace that " +
+    'cannot run it, or on a project rule that refused the start. Those runs do not count toward the retry limit or ' +
+    'against its model, so the sweep holds the task instead of starting it again',
   QUOTA_EXHAUSTED:
     'nothing: the provider quota resets at retryAt, and the sweep retries the task then. Runs the ' +
     'quota killed do not count toward the retry limit',
@@ -12329,12 +12337,41 @@ export class TasksService implements OnModuleInit, OnModuleDestroy {
     if (moments.length === 0) return;
     const decisions = await this.autoRunRetryDecisions(moments);
     for (const moment of moments) {
+      // Held for failures that are not the task's (Orbit's, the machine's, a project rule's): said on the task and to
+      // its owner, once (harness-fault-hold.ts).
+      if (decisions.get(moment.id)?.code === 'ORBIT_FAULTS_HELD') await this.tellHarnessFaultHold(moment.id);
       if (decisions.get(moment.id)?.code !== 'RETRY') continue;
       if (!(await this.rearmAutoRunMoment(moment.id, moment.dispatchEpoch))) continue;
       this.logger.log(
         `re-armed auto-run task ${moment.id} past dispatch moment ${moment.dispatchEpoch}: its run ` +
           `${moment.sessionId} ended ${moment.sessionStatus}`,
       );
+    }
+  }
+
+  /**
+   * A task the retry policy holds for failures that are not its own (ORBIT_FAULTS_HELD: HARNESS, SETUP or POLICY_GATE
+   * codes) is recorded on its timeline and its owner
+   * alerted, once for each row of faults (recordHarnessFaultHold): the sweep reads a held task every minute, and the
+   * comment is what says the alert was already sent. The push follows the commit and is best effort, as every alert
+   * is; a failure here is logged and the hold stands.
+   */
+  private async tellHarnessFaultHold(taskId: string): Promise<void> {
+    try {
+      const alert = await recordHarnessFaultHold(this.prisma, taskId);
+      if (!alert) return;
+      this.logger.warn(`auto-run task ${taskId} held: its last ${HARNESS_FAULTS_IN_A_ROW} runs each failed for a reason not its own`);
+      this.publishKnownTaskRows(alert.ownerId, [taskId]);
+      await this.push?.notifyOwner(alert.ownerId, {
+        title: `Task held after ${HARNESS_FAULTS_IN_A_ROW} failures that were not its own`,
+        message: `"${alert.title}" stopped ${HARNESS_FAULTS_IN_A_ROW} times in a row before its work could be judged `
+          + "(a fault of Orbit's own, a machine or workspace that cannot run it, or a project rule). "
+          + 'Orbit will not start it again by itself.',
+        priority: 'normal',
+        url: orbitUrl({ taskId }),
+      });
+    } catch (e) {
+      this.logger.warn(`hold of task ${taskId} for Orbit's faults not recorded: ${e instanceof Error ? e.message : e}`);
     }
   }
 
@@ -12346,8 +12383,8 @@ export class TasksService implements OnModuleInit, OnModuleDestroy {
    * claim and every scan above stands aside: each asks that nothing hold the task. That is the stand-aside the retry
    * policy names RUN_RETRY_ARMED, and it holds for as long as the retry is armed or a claim of it is in flight — a run
    * whose `retry_at` or `retry_claimed_at` is set is not selected here. The auto-retry resumes the same session if its
-   * runner comes back; once it has given up (the runner silent for its 30-minute wait), or somebody turned it off,
-   * this starts the task again: an automatic run at the task's current moment, under a request named after the held run
+   * runner comes back; once it has given up (the runner silent for 30 minutes, an Orbit Cloud one for 60), or somebody turned it
+   * off, this starts the task again: an automatic run at the task's current moment, under a request named after the held run
    * (TASK_RUN_TRIGGER.lostRunner), so every pass that finds that run is one request and it is replaced once. The plan
    * that request makes is a CREATE that names the held run (planWorkspaceRun), and the run is released in the
    * transaction that inserts the replacement's session (SessionsService.create `releasesLostRun`): the task has one live
@@ -12356,7 +12393,10 @@ export class TasksService implements OnModuleInit, OnModuleDestroy {
    * Every stand-down an automatic door takes applies to it (execute), and the scan below asks the standing ones first,
    * as the candidate scans do: a held list, a cancelled or paused project, a retired task. The quota gate, the failure
    * backoff and the project's budget are not asked: the replacement takes the held run's place rather than adding one,
-   * and the 30 minutes the run waited for its runner bound it to one start per lost run.
+   * and the time the run waited for its runner bounds it to one start per lost run.
+   *
+   * Never on an Orbit Cloud runner that is still silent (runPlacement): with no other machine able to start it now, the
+   * run stays held, and each later pass looks again until a machine can or the runner is back.
    *
    * The runner coming back first still wins after the retry gave up: a held run whose runner is present again when this
    * pass reaches it (runnerOfflineSql's negation, presence read as every reader reads it) is not replaced. Its retry is
@@ -12386,6 +12426,15 @@ export class TasksService implements OnModuleInit, OnModuleDestroy {
          AND ${Prisma.raw(projectNotCancelledSql('t'))}
          AND ${Prisma.raw(projectMovesForTaskSql('t'))}
          AND ${Prisma.raw(taskNotObsoleteSql('t'))}
+         -- Its Orbit Cloud runner still silent and no other machine online: nowhere to start it, so it takes no place in
+         -- this pass from a run that has one.
+         AND NOT (
+           ${runnerOfflineSql('r')}
+           AND EXISTS (SELECT 1 FROM "managed_runner" mr WHERE mr."runner_id" = r."id" AND mr."management_state" = 'READY')
+           AND NOT EXISTS (
+             SELECT 1 FROM "workspace_machine" m JOIN "runner" other ON other."id" = m."runner_id"
+              WHERE m."workspace_id" = t."assignee_id" AND m."deleted_at" IS NULL AND m."scheduling_mode" = 'AUTO'
+                AND other."id" <> r."id" AND NOT ${runnerOfflineSql('other')}))
        ORDER BY s."runner_lost_at"
        LIMIT ${LOST_RUN_REPLACEMENTS_PER_PASS}`);
     for (const run of lost) {
@@ -12440,7 +12489,8 @@ export class TasksService implements OnModuleInit, OnModuleDestroy {
       where: { id: sessionId },
       select: {
         id: true, ownerId: true, taskId: true, ...LEGACY_STATUS_SELECT, startsTaskWork: true, runSource: true,
-        failureKind: true, error: true, accountHealthEffect: true, admissionFailure: true, retryAt: true, createdAt: true,
+        failureKind: true, failureCode: true, error: true, accountHealthEffect: true, admissionFailure: true, retryAt: true,
+        createdAt: true,
       },
     });
     // Not until it is released: a failed turn's report can precede its release, and the run still holds the task until
@@ -13819,21 +13869,34 @@ export class TasksService implements OnModuleInit, OnModuleDestroy {
   private async autoRunHoldOff(
     taskIds: string[],
     quotaBlindTaskIds: ReadonlySet<string>,
-    { countUnrequestedEnds = false }: { countUnrequestedEnds?: boolean } = {},
+    { countUnrequestedEnds = false, orbitFaults }: {
+      countUnrequestedEnds?: boolean;
+      /** Filled with the tasks held for failures not their own (harness-fault-hold.ts), for a caller that names the hold. */
+      orbitFaults?: Map<string, HarnessFaultHold>;
+    } = {},
   ): Promise<Map<string, Date | null>> {
     const held = new Map<string, Date | null>();
     const uniqueIds = [...new Set(taskIds)];
     const now = this.now().getTime();
     for (let offset = 0; offset < uniqueIds.length; offset += TASK_ID_QUERY_CHUNK) {
       const ids = uniqueIds.slice(offset, offset + TASK_ID_QUERY_CHUNK);
+      // Orbit's own faults, a machine that cannot run the task and a project rule's refusal are not counted below, so
+      // they have a brake of their own: three in a row hold the task (harness-fault-hold.ts), with no end to wait for,
+      // as the failure limit holds it.
+      for (const [taskId, fault] of await harnessFaultHolds(this.prisma, ids)) {
+        held.set(taskId, null);
+        orbitFaults?.set(taskId, fault);
+      }
       const failures = await this.prisma.session.groupBy({
         by: ['taskId'],
         where: {
           taskId: { in: ids },
           // Released by a failure (common/session-release.ts) that counts against the task: the one definition tier
           // escalation reads too (common/run-not-counted.ts, routing-account-health-design §7.4). A spent quota, a model
-          // at capacity, an account's refusal or a failure account health acted on is not the task's. A run that failed
-          // with no kind and no error text is an ordinary failure and counts (countedFilter keeps those NULLs).
+          // at capacity, an account's refusal, a failure account health acted on, or a failure code classed HARNESS (a
+          // fault of Orbit's own), SETUP (the machine or workspace cannot run it) or POLICY_GATE (a project rule refused
+          // the start) is not the task's. A run that failed with no kind and no error text is an ordinary failure and
+          // counts (countedFilter keeps those NULLs).
           AND: [releaseWasFailureFilter(), countedFilter()],
         },
         _count: { _all: true },
@@ -14025,10 +14088,11 @@ export class TasksService implements OnModuleInit, OnModuleDestroy {
       },
     }));
     const { blocked, blind } = await this.quotaGate(assigned);
+    const orbitFaults = new Map<string, HarnessFaultHold>();
     const heldOff = await this.autoRunHoldOff(
       assigned.map((t) => t.id),
       blind,
-      { countUnrequestedEnds: true },
+      { countUnrequestedEnds: true, orbitFaults },
     );
     // A task whose runs its accounts keep refusing has spent its replacements for the hour (§7.3): those failures
     // are not counted against it, so without this the policy would start it again every pass. It waits until the
@@ -14046,6 +14110,8 @@ export class TasksService implements OnModuleInit, OnModuleDestroy {
       const quotaResetsAt = blocked.get(t.id);
       if (quotaResetsAt) {
         decisions.set(t.id, { code: 'QUOTA_EXHAUSTED', retryAt: quotaResetsAt });
+      } else if (orbitFaults.has(t.id)) {
+        decisions.set(t.id, { code: 'ORBIT_FAULTS_HELD', retryAt: null });
       } else if (replacedUntil.has(t.id) && !heldOff.has(t.id)) {
         decisions.set(t.id, { code: 'RETRY_BACKOFF', retryAt: replacedUntil.get(t.id)! });
       } else if (heldOff.has(t.id)) {
@@ -17318,9 +17384,13 @@ export class TasksService implements OnModuleInit, OnModuleDestroy {
     reads: TaskRouteReads, task: TaskRouteSubject & { forkRunnerId: string | null },
     workspace: NonNullable<BatchRunTask['assignee']>, plan: TaskRunPlan, prompt: string,
   ) {
+    const silentRunnerId = plan.kind === 'CREATE' && plan.releasesLostRunId
+      ? await this.silentManagedRunnerOf(plan.releasesLostRunId) : undefined;
     if (multiMachineReads()) {
       if (plan.kind === 'CREATE') {
-        const start = await this.machineForFreshRun(reads, task, workspace.id, prompt);
+        const start = await this.machineForFreshRun(reads, task, workspace.id, prompt, silentRunnerId);
+        // Nor is the held run given up for a machine that could not start it now: it waits, and the next pass asks again.
+        if (silentRunnerId && start.pass === 3) throw lostRunnerStillSilent();
         return { id: workspace.id, runnerId: start.runnerId, machineId: start.machineId, machine: start.seedMachine,
           skippedMachines: start.skippedMachines, runner: autoRunnerFrom(await reads.runner(start.runnerId)) };
       }
@@ -17334,12 +17404,30 @@ export class TasksService implements OnModuleInit, OnModuleDestroy {
     }
     const runnerId = taskBindingRunner(workspace);
     if (!runnerId) throw new ConflictException({ code: 'WORKSPACE_NO_MACHINE', message: 'This workspace has no automatic machine.' });
+    if (runnerId === silentRunnerId) throw lostRunnerStillSilent();
     return { id: workspace.id, runnerId, runner: autoRunnerFrom(workspace.runner) };
+  }
+
+  /**
+   * The Orbit Cloud runner a lost run was held for, while it is still silent with no stop recorded (its manager calls it
+   * READY): its replacement never starts there (owner decision, 2026-12-17).
+   */
+  private async silentManagedRunnerOf(lostRunId: string): Promise<string | undefined> {
+    const run = await this.prisma.session.findUnique({
+      where: { id: lostRunId },
+      select: {
+        assignedRunnerId: true,
+        assignedRunner: { select: { status: true, ...RUNNER_BEATS, managedRunner: { select: { managementState: true } } } },
+      },
+    });
+    const runner = run?.assignedRunner;
+    return runner?.managedRunner?.managementState === 'READY' && !runnerIsOnline(runner) ? run!.assignedRunnerId! : undefined;
   }
 
   /** Choose placement before freezing a route. Only the winning machine can spend a trial claim or a batch allowance. */
   private async machineForFreshRun(
     reads: TaskRouteReads, task: TaskRouteSubject & { forkRunnerId?: string | null }, workspaceId: string, prompt: string,
+    silentRunnerId?: string,
   ) {
     const workspace = await reads.workspace(workspaceId);
     if (!workspace) throw new NotFoundException('workspace not found');
@@ -17349,7 +17437,7 @@ export class TasksService implements OnModuleInit, OnModuleDestroy {
         model: task.model ?? undefined, permissionMode: PermissionMode.AUTO },
       anchor: () => taskRunAnchor(this.prisma, task.id),
       taskRoute: machine => this.routeFreshRun(reads, task, { id: workspaceId, runnerId: machine.runnerId, machine }, prompt, undefined, true),
-    }, { forkRunnerId: task.forkRunnerId ?? undefined, taskId: task.id, ownerPick: false });
+    }, { forkRunnerId: task.forkRunnerId ?? undefined, taskId: task.id, silentRunnerId, ownerPick: false });
   }
 
   /**

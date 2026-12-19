@@ -20,7 +20,7 @@ func TestWindowsEngineInstallCommands(t *testing.T) {
 		providerClaude:      "irm https://claude.ai/install.ps1 | iex",
 		providerCodex:       "npm install -g @openai/codex@latest --include=optional",
 		providerKimi:        "irm https://code.kimi.com/kimi-code/install.ps1 | iex",
-		providerOpenCode:    "npm install -g opencode-ai@latest --include=optional",
+		providerOpenCode:    "npm install -g @opencode/cli@latest --include=optional --allow-scripts=@opencode/cli --force",
 		providerAntigravity: "irm https://antigravity.google/cli/install.ps1 | iex",
 		providerDsh:         dshInstallDescription,
 		providerCursor:      cursorInstallDescription,
@@ -54,6 +54,9 @@ func TestWindowsEngineInstallCommands(t *testing.T) {
 	if got := others[providerOpenCode].installCmd; got != "curl -fsSL https://opencode.ai/install | bash" {
 		t.Errorf("Linux OpenCode install = %q", got)
 	}
+	if got := others[providerOpenCode].installAlt; got != "npm install -g @opencode/cli" {
+		t.Errorf("Linux OpenCode fallback = %q", got)
+	}
 }
 
 // agy's updater directory is quoted for PowerShell on Windows, where a POSIX '"'"' would be four characters of a
@@ -81,7 +84,9 @@ func TestWindowsNpmUpdate(t *testing.T) {
 		bin, path, want string
 	}{
 		{providerCodex, `C:\Users\u\AppData\Roaming\npm\codex.cmd`, "npm install -g @openai/codex@latest --include=optional"},
-		{providerOpenCode, `C:\Users\u\AppData\Roaming\npm\opencode.CMD`, "npm install -g opencode-ai@latest --include=optional"},
+		// Whichever OpenCode the shim belongs to: --force takes it over from OpenCode 1's package.
+		{providerOpenCode, `C:\Users\u\AppData\Roaming\npm\opencode.CMD`,
+			"npm install -g @opencode/cli@latest --include=optional --allow-scripts=@opencode/cli --force"},
 		{providerCodex, `C:\Users\u\AppData\Local\Programs\OpenAI\Codex\bin\codex.exe`, ""},
 		{providerClaude, `C:\Users\u\AppData\Roaming\npm\claude.cmd`, ""},
 		{providerKimi, `C:\Users\u\.kimi-code\bin\kimi.exe`, ""},

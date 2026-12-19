@@ -128,6 +128,10 @@
   只算一次：`outcome` 先取运行自己的结局（验收失败 / 失败），再取验证 FAIL，最后取退回。
 - **上次运行** = 该任务最近一次工作运行（`starts_task_work` 的会话，按创建时间），**跳过额度失败的运行**。额度失败与这次
   的活无关，不计入：它既不升档，也不打断此前的升档（M 失败 → L 撞额度 → 下一次仍是 L，见 §3.4）。
+- **Also skipped (2026-12-19):** every other run `common/run-not-counted.ts` does not count, as
+  [`routing-account-health-design.md`](./routing-account-health-design.md) §7.4 lists them. That includes a failure
+  whose recorded code is classed HARNESS (a fault of Orbit's own), SETUP (the machine or workspace cannot run the task)
+  or POLICY_GATE (a project rule refused the start). A failed task check (`CHECK_MISMATCH`) still counts.
 - **上次档位 = 上次运行实际跑在的档**（owner，2026-12-03，策略版本 5）：那条决策的 `pick_level`（按 `session_id` 取），
   也就是选中的那一行自己的档。它和决策的 `level`（**要的**档）不一定相同：要的档里没有能跑的，路由器会从别的贴合度里选
   （高一档，或低一档，见 §3.6）。以前升档按要的档算，有两种错：

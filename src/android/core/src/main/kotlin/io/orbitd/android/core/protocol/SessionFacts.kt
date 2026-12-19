@@ -26,6 +26,10 @@ object SessionFacts {
     /** Why a HOLD is held (ACCOUNT_PAUSED: its account was paused by hand); null for the generic On hold or a word this build does not know. */
     fun holdReason(o: JsonObject): String? = word(o, "holdReason", HOLD_REASONS)
     fun endReason(o: JsonObject): String? = word(o, "endReason", null)
+    /** The class of the payload's `failureReason` (contracts/session-state.contract.json), whatever word it carries: a class this
+     * build does not know reads as itself and draws the plain Failed mark — never absent, which an older server's payload is. */
+    fun failureReasonClass(o: JsonObject): String? =
+        (o["failureReason"] as? JsonObject)?.let { (it["class"] as? JsonPrimitive)?.takeIf { p -> p.isString }?.contentOrNull }
     fun released(o: JsonObject): Boolean? = (o["released"] as? JsonPrimitive)?.takeIf { !it.isString }?.booleanOrNull
     fun workFinished(o: JsonObject): Boolean? = (o["workFinished"] as? JsonPrimitive)?.takeIf { !it.isString }?.booleanOrNull
 

@@ -543,6 +543,7 @@ object ExceptionCards {
         "REAPED_API_ERROR" to "the run stopped on an API or sign-in error and was reaped",
         "ATTEMPT_LOST_RUNNER_OFFLINE" to "its runner went offline and the attempt was taken back",
         "ATTEMPT_LOST_RUNTIME_NOT_INITIALIZED" to "its runtime never started and the attempt was taken back",
+        "ATTEMPT_LOST_CHECKOUT_NOT_PREPARED" to "its checkout was not ready in time, so the engine never started and the attempt was taken back",
         "REPORTED_FAILED" to "somebody filed it as failed")
 
     /** Why an attempt failed, in the browser's words, the same sentence whether or not it knows the reason. */

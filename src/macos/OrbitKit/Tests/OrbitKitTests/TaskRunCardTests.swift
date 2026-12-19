@@ -246,7 +246,7 @@ final class TaskRunCardCopyParityTests: XCTestCase {
         for words in ["'Failed'", "`Needs you · evidence r${latestEvidence.revision}`", "'Needs you'",
                       "const compactMeta = compactState === 'RUNNING' ? null : (currentRun ? shortDay(currentRun.createdAt) : null);",
                       "const sub = shortDay(s.createdAt);", "`Evidence r${latestEvidence.revision} accepted · ",
-                      "`Check exited ${newestRound.exitCode} · ", "`Acceptance check · exit ${round.exitCode ?? 'none'}, expected ${round.expectedExitCode} · ",
+                      "`Check exited ${newestRound.exitCode} · ", "{problem ?? `Acceptance check · exit ${round.exitCode ?? 'none'}, expected ${round.expectedExitCode}`} · {clock(round.finishedAt)}",
                       "'It printed nothing.'", "`Latest note (${newestComment.authorName ?? 'Unknown'}, ",
                       "'Show less' : 'Read'", "'Hide' : 'Show'", "`In ${mainBranch}`", "`${branchCommits.length} ahead`",
                       "{branchCommits.length - 3} more", "`Merged into ${", "'Not landed'", "'After you accept'",

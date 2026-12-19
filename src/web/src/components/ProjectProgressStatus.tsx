@@ -155,6 +155,7 @@ const ITEM_HEADING: Partial<Record<OpenItemKind, string>> = {
   INTEGRATION_CHECK_FAILED: 'Checks failed on the combined tree',
   INTEGRATION_ERROR: 'Integration error',
   TASK_FAILED: 'Task failed',
+  CHECK_UNAVAILABLE: 'The check could not run',
 };
 
 const REVIEW_HEADING: Readonly<Record<string, string>> = {
@@ -294,6 +295,8 @@ export function ownerLine(row: ProjectOpenItemRow, now: number): string {
  *  An action this map has no label for is not drawn at all, which is what stops a name the server
  *  has not listed from becoming a press nobody can answer. */
 export const ACTION_LABEL: Partial<Record<OpenItemAction, string>> = {
+  RERUN_CHECK: 'Run check again',
+  EDIT_CHECK: 'Edit check',
   REVIEW: 'Review',
   ANSWER: 'Answer',
   RESUME: 'Resume',
@@ -327,6 +330,8 @@ export const TASK_RUN_AGAIN_ERROR = 'The task was not run again';
 /** Shared action copy. Swift parity tests read this source, so keep every user-facing action
  * consequence in one exported map rather than scattering variants through card branches. */
 export const ACTION_CONSEQUENCES: Readonly<Record<string, string>> = {
+  RERUN_CHECK: 'Only the check runs again in the same session.',
+  EDIT_CHECK: 'Change the command or its time limit.',
   REVIEW: 'Open the current merge card.',
   ANSWER: 'Record your answer on the coordinator question.',
   RESUME: 'The coordinator resumes and held work can continue.',
@@ -392,6 +397,7 @@ function pushIsImpossible(lease: ProjectOpenItemRow['lease']): boolean {
  *  It is NOT what decides a card's weights any more (mock 7): a card leads with the next step for its
  *  KIND, and for a conflict that step is `Open task session` — a door that writes nothing. */
 const WRITE_ACTIONS: ReadonlySet<OpenItemAction> = new Set<OpenItemAction>([
+  'RERUN_CHECK',
   'RETRY',
   'CANCEL_TASK',
   'ASK_COORDINATOR_AGAIN',
@@ -423,6 +429,8 @@ function actionHref(
   currentPromotionId?: string | null,
 ): string | null {
   switch (action) {
+    case 'EDIT_CHECK':
+      return row.taskId ? `/tasks/${encodeURIComponent(encodeId(row.taskId))}#edit-check` : null;
     case 'REVIEW':
       // 1110: undecided evidence is reviewed on its task, whose Evidence section shows the revision.
       if (row.kind === 'EVIDENCE_UNDECIDED') {
@@ -485,6 +493,7 @@ function cardActions(row: ProjectOpenItemRow, currentPromotionId?: string | null
  *  the mock demotes to text links — both are still there, they just no longer compete with the press
  *  the card is asking for (mock 7's rule 2). */
 const LEADING_ACTIONS: ReadonlySet<OpenItemAction> = new Set<OpenItemAction>([
+  'RERUN_CHECK',
   'OPEN_TASK_SESSION',
   'RETRY',
   'ASK_COORDINATOR_AGAIN',
@@ -926,6 +935,20 @@ function PressError({ headline, error }: { headline: string; error: Error }): JS
   );
 }
 
+function RerunCheckPress({ taskId, projectId, tier }: { taskId: string; projectId: string; tier: PressTier }) {
+  const qc = useQueryClient();
+  const rerun = useMutation({
+    mutationFn: () => api(`/tasks/${encodeURIComponent(taskId)}/rerun-check`, { method: 'POST' }),
+    onSuccess: () => refreshItemWriteViews(qc, projectId, taskId),
+  });
+  return (
+    <>
+      <PressButton label={ACTION_LABEL.RERUN_CHECK!} tier={tier} pending={rerun.isPending} onClick={() => rerun.mutate()} />
+      {rerun.error instanceof Error && <PressError headline="Could not run the check" error={rerun.error} />}
+    </>
+  );
+}
+
 function RetryPress({
   row,
   projectId,
@@ -1313,6 +1336,8 @@ function ItemPress({
   tier: PressTier;
 }): JSX.Element | null {
   switch (action) {
+    case 'RERUN_CHECK':
+      return row.taskId ? <RerunCheckPress taskId={row.taskId} projectId={projectId} tier={tier} /> : null;
     case 'RETRY':
       return <RetryPress row={row} projectId={projectId} tier={tier} />;
     case 'OPEN_TASK_SESSION':
@@ -1507,6 +1532,7 @@ function howFailed(failure: NonNullable<OpenItemFacts['failure']>): string {
     REAPED_API_ERROR: 'the run stopped on an API or sign-in error and was reaped',
     ATTEMPT_LOST_RUNNER_OFFLINE: 'its runner went offline and the attempt was taken back',
     ATTEMPT_LOST_RUNTIME_NOT_INITIALIZED: 'its runtime never started and the attempt was taken back',
+    ATTEMPT_LOST_CHECKOUT_NOT_PREPARED: 'its checkout was not ready in time, so the engine never started and the attempt was taken back',
     REPORTED_FAILED: 'somebody filed it as failed',
   };
   const said = how[failure.how ?? ''] ?? 'the task failed';
@@ -2292,6 +2318,7 @@ export const WHO_FIXES_KIND: Readonly<Record<string, string>> = {
   INTEGRATION_CHECK_FAILED: 'Checks failed',
   INTEGRATION_ERROR: 'Integration error',
   TASK_FAILED: 'Task failed',
+  CHECK_UNAVAILABLE: 'The check could not run',
   DELIVERY_REVIEW: 'Delivery review',
 };
 

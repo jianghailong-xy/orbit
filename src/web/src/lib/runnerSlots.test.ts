@@ -6,6 +6,8 @@ import {
   STARTING_NOTICE_DELAY_MS,
   STARTING_TITLE,
   activeSlotCount,
+  isDiskBusyHeld,
+  isStartAnywayHeld,
   pendingSlotDescription,
   queuedLabel,
   queuedNoticeVisible,
@@ -144,6 +146,19 @@ describe('why a queued session has not started', () => {
     );
     expect(queuedTitle(gate)).toBe('Runner low on memory');
     expect(queuedLabel(gate)).toBe('Runner low on memory');
+  });
+
+  it('names a runner whose disk is saturated, which Start anyway can bypass', () => {
+    const gate = { queuedReason: 'runner_disk_busy' };
+    expect(pendingSlotDescription(1, 8, gate)).toBe(
+      "This machine's disk is overloaded. This session starts when it recovers, or within 15 minutes.",
+    );
+    expect(queuedTitle(gate)).toBe('Runner disk busy');
+    expect(queuedLabel(gate)).toBe('Runner disk busy');
+    expect(isDiskBusyHeld(gate)).toBe(true);
+    expect(isStartAnywayHeld(gate)).toBe(true);
+    expect(isStartAnywayHeld({ queuedReason: 'disk_below_floor' })).toBe(true);
+    expect(isStartAnywayHeld({ queuedReason: 'runner_at_capacity' })).toBe(false);
   });
 
   // A null and an absent value are different claims and must not collapse into one another:

@@ -679,6 +679,18 @@ describe('isOwnerExceptionCard — the cards the pinned line points at', () => {
 });
 
 describe('ExceptionCards — the same items in the coordinator’s conversation', () => {
+  it('offers a check-only rerun and a link to edit an unavailable check', () => {
+    const row = item({
+      kind: 'CHECK_UNAVAILABLE', title: 'The check could not run', detailLine: 'The machine ran out of memory.',
+      actions: ['RERUN_CHECK', 'EDIT_CHECK'], primaryAction: 'RERUN_CHECK', facts: facts(),
+    });
+    const html = paint({ needsYou: [], withCoordinator: [row] },
+      () => <ItemAsCard projectId={PROJECT_ID} row={row} now={NOW} />);
+    expect(html).toContain('Run check again');
+    expect(html).toContain('Edit check');
+    expect(html).toContain('#edit-check');
+  });
+
   it('draws a card for each exception with its owner, waiting time and escalation', () => {
     const html = paint(
       { needsYou: [], withCoordinator: [CONFLICT, CHECK_FAILED, item()] },

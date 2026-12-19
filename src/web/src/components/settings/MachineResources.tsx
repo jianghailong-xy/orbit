@@ -32,7 +32,17 @@ const GAP_MS = 90_000;
 export const MACHINE_RESOURCES_POLL_MS = 30_000;
 /** Memory and disk from here on are drawn amber. CPU is not: an agent at work fills it. */
 const FULL_PERCENT = 90;
+/** Linux PSI I/O full avg60 above this threshold warns on the Disk tile and holds new sessions. */
+const DISK_PRESSURE_WARN_PERCENT = 60;
 const MIB = 1024 * 1024;
+
+/** `I/O pressure 22% full · 27% some`, omitting either absent average. */
+function ioPressureDetail(full: number | null, some: number | null): string {
+  if (full === null && some === null) return '';
+  if (full !== null && some !== null) return `I/O pressure ${Math.round(full)}% full · ${Math.round(some)}% some`;
+  if (full !== null) return `I/O pressure ${Math.round(full)}% full`;
+  return `I/O pressure ${Math.round(some!)}% some`;
+}
 
 /** `8 cores · load 3.0`, either part left out when the machine gave none. */
 function cpuDetail(cores: number | null, load1: number | null): string {
@@ -147,6 +157,13 @@ export function MachineResources({
         }
       : workspaceDisk;
   const diskWarn = !!disk && (disk.usedPercent >= FULL_PERCENT || (reserveMb !== null && disk.freeBytes < reserveMb * MIB));
+  const ioFull = latest?.ioPressureFullAvg60 ?? null;
+  const ioSome = latest?.ioPressureSomeAvg60 ?? null;
+  const ioText = ioPressureDetail(ioFull, ioSome);
+  const ioWarn = ioFull !== null && ioFull > DISK_PRESSURE_WARN_PERCENT;
+  const diskBaseDetail = disk
+    ? `${runnerDiskUsed(formatDiskGb(disk.totalBytes - disk.freeBytes), formatDiskGb(disk.totalBytes))} · ${runnerDiskFree(formatDiskGb(disk.freeBytes))}`
+    : '';
 
   const noReading = reports ? RUNNER_RESOURCES_NO_READING : '';
   const tiles: Tile[] = [
@@ -174,10 +191,9 @@ export function MachineResources({
       key: 'disk',
       label: RUNNER_DISK,
       percent: disk?.usedPercent ?? null,
-      detail: disk
-        ? `${runnerDiskUsed(formatDiskGb(disk.totalBytes - disk.freeBytes), formatDiskGb(disk.totalBytes))} · ${runnerDiskFree(formatDiskGb(disk.freeBytes))}`
-        : noReading,
-      warn: diskWarn,
+      detail: [diskBaseDetail, ioText].filter(Boolean).join(' · ') || noReading,
+      warn: diskWarn || ioWarn,
+      note: ioWarn && online ? 'Disk I/O is heavily loaded — starts may be slow.' : undefined,
       pick: (s) => s.disk,
     },
   ];

@@ -11,11 +11,14 @@ import {
   isApiErrorText,
   isAuthErrorText,
   isConnectionFailureText,
+  type RecordedFailureCode,
+  UNCLASSIFIED_FAILURE,
 } from '@orbit/shared';
 import { initializesRuntimeDynamically } from '../common/runtime-provider';
 import { flagDriveUsage } from '../drive/drive-usage-sql';
 import { sessionEngine } from '../providers/session-engine';
 import { carryingTurnOf, recordCarryingTurnOutcome } from '../common/carrying-turn';
+import { harnessRetryAt } from '../sessions/harness-retry';
 import { heldFilter } from '../common/session-release';
 import { isSessionExecuting } from '../common/session-working';
 import { LEGACY_STATUS_SELECT, legacySessionStatus } from '../sessions/session-legacy-words';
@@ -38,7 +41,8 @@ import { postRunFailureComment, reclaimStalledTask } from '../tasks/reclaim-stal
 import { deliverRunFailureToCreator } from '../tasks/task-failure-to-creator';
 import { RealtimeService } from './realtime.service';
 import { announceParkedSessionEnd, claimParkedSessionEnd, fixingLandingWithWakeSource } from './parked-session-end';
-import { readRuntimeStartupFacts, runtimeStartupClock, runtimeStartupOverdue } from './runtime-startup-clock';
+import { readRuntimeStartupFacts, runtimeStartupStage } from './runtime-startup-clock';
+import { engineDisplayName, machineName } from '../runners/attention-fix';
 import {
   classifyTransactionFault,
   loggedRetry,
@@ -220,6 +224,12 @@ const DYNAMIC_RUNTIME_STARTUP_GRACE_MS = 2 * 60_000;
 // before it can report a runtime id. The runner owns a shorter, bounded startup
 // timeout; this is only the control-plane backstop for a live-but-wedged runner.
 const CODEX_SHARED_STATE_STARTUP_GRACE_MS = 25 * 60_000;
+// OpenCode's safety net, from the turn's delivery: the runner owns a 5-minute first-output deadline that says
+// why OpenCode was silent, so the server's verdict must come after it.
+const OPENCODE_STARTUP_GRACE_MS = 6 * 60_000;
+// From the claim, while the runner has not fetched the turn: it is still preparing the checkout and no engine
+// has been started. 90% of measured checkouts finished within 19 minutes.
+export const CHECKOUT_PREPARATION_LIMIT_MS = 30 * 60_000;
 
 // Held by a runner past its claim: every turn state of a held session but QUEUED, null being parked. One sweep reads
 // every held session, queued ones included, and only so the cancel-grace branch can reach a queued one: claim requires
@@ -289,22 +299,24 @@ function signedOff(runner: RunnerLiveness): boolean {
 
 /**
  * Whether the run of an auto-run task whose runner has gone silent is HELD for that runner rather than released
- * (sessions/lost-runner-run.ts): a task that auto-runs, and a runner that is there, has not signed off and is not
- * Orbit-managed — the runner facts `keptThroughRunnerSilence` keeps a plain conversation for. A managed runner's silence
- * is its manager's record of a stop, and the next instance reclaims on the same volume (§15.6); a runner that signed off
- * went away on purpose. Both are released as before.
+ * (sessions/lost-runner-run.ts): a task that auto-runs, and a runner that is there and has not signed off. An
+ * Orbit-managed runner is one (owner decision, 2026-12-17), whether or not its manager has recorded a stop: with none
+ * recorded it may be partitioned and alive, and is waited for up to 60 minutes; with one recorded its next generation
+ * comes up on the same volume, and resumes this session. A runner that signed off went away on purpose, and its run is
+ * released as before. Field case 2026-12-16: a managed runner silent for 40 minutes had not stopped, and its run,
+ * released at five, was done twice.
  */
 function heldForItsRunner(s: {
   taskId: string | null;
   task: { autoRunWhenReady: boolean } | null;
   assignedRunner: RunnerLiveness | null | undefined;
 }): boolean {
-  return s.taskId != null && s.task?.autoRunWhenReady === true && runnerOnlySilent(s.assignedRunner);
+  return s.taskId != null && s.task?.autoRunWhenReady === true && runnerNotSignedOff(s.assignedRunner);
 }
 
-/** The runner half of `heldForItsRunner`: there, not managed, not signed off. Re-asked of the row the hold writes. */
-function runnerOnlySilent(runner: RunnerLiveness | null | undefined): boolean {
-  return !!runner && !runner.managedRunner && runner.status !== 'OFFLINE';
+/** The runner half of `heldForItsRunner`: there, and not signed off. Re-asked of the row the hold writes. */
+function runnerNotSignedOff(runner: RunnerLiveness | null | undefined): boolean {
+  return !!runner && !signedOff(runner);
 }
 
 /** `runnerLooksOffline`'s claim clause as the finalizing write's WHERE: not claimed inside the window. */
@@ -856,9 +868,9 @@ export class ReaperService implements OnModuleInit, OnModuleDestroy {
               //    inserts its own session (releaseLostRun). A resume of this run after that is a revive,
               //    and it loses at the index: a 23505 the transaction classifier calls permanent, refused
               //    as the task already running, so auto-retry takes its ordinary backoff rather than
-              //    spinning (realtime/lost-runner-replacement.pg.spec.ts). On a managed runner, or one
-              //    that signed off, the run is released and its task reclaimed as before, with nothing
-              //    armed: the scheduler's re-dispatch is its one retry.
+              //    spinning (realtime/lost-runner-replacement.pg.spec.ts). On a runner that signed off the
+              //    run is released and its task reclaimed as before, with nothing armed: the scheduler's
+              //    re-dispatch is its one retry.
               //  - A task that does not auto-run is retried by nobody else, so its run is released with
               //    the retry armed on it. It used to be left to a scheduler that would never select it:
               //    two of the four sessions reaped on 2026-09-15 were, one of them holding 88 uncommitted
@@ -866,15 +878,16 @@ export class ReaperService implements OnModuleInit, OnModuleDestroy {
               //    the scheduler finds a released run with its retry armed or claimed and stands aside
               //    (RUN_RETRY_ARMED, autoRunRetryDecisions); a dispatch that raced past that read meets
               //    the revive at the same index, where whichever writes second loses.
-              //  - A plain conversation here is on a managed runner or one that signed off (the others
-              //    are kept through the silence above), and nothing else retries it either.
+              //  - A plain conversation here is on a runner that signed off — a managed one's OFFLINE is
+              //    its manager's record of a stop (the others are kept through the silence above) — and
+              //    nothing else retries it either.
               //
               // Neither §13.6 SU6 nor §13.1 AG6 answers any of this; they are about supersession and
               // aggregate parents, and neither looks at who else is running.
               armRetry: !s.taskId || !s.task?.autoRunWhenReady || holdForRunner,
               holdForRunner,
               taskFailure: 'ATTEMPT_LOST_RUNNER_OFFLINE',
-              carryingTurn: { outcome: 'FAILED', orLatest: false },
+              carryingTurn: { outcome: 'FAILED', orLatest: false, failureCode: 'RUNNER_LOST' },
             });
           } else if (isSessionExecuting(s)) {
             // Not a dispatched turn, so not failed — but something was executing on the lost machine: an engine turn of
@@ -911,20 +924,44 @@ export class ReaperService implements OnModuleInit, OnModuleDestroy {
         const runtimeStartupGrace =
           provider === AgentProvider.CODEX
             ? CODEX_SHARED_STATE_STARTUP_GRACE_MS
-            : DYNAMIC_RUNTIME_STARTUP_GRACE_MS;
-        if (
+            : provider === AgentProvider.OPENCODE
+              ? OPENCODE_STARTUP_GRACE_MS
+              : DYNAMIC_RUNTIME_STARTUP_GRACE_MS;
+        // Both clocks start no earlier than lastTurnAt and the checkout limit is the longer, so nothing is read before this.
+        const startup =
           provider &&
           initializesRuntimeDynamically(provider) &&
           turn === 'IN_FLIGHT' &&
           !s.runtimeSessionId &&
-          now - lastTurn > runtimeStartupGrace &&
-          // Not the time a runner restart or Update Now kept the turn waiting (runtime-startup-clock.ts).
-          runtimeStartupOverdue(
-            runtimeStartupClock(await readRuntimeStartupFacts(this.prisma, s.id, s.lastTurnAt)),
-            now,
-            runtimeStartupGrace,
-          )
-        ) {
+          now - lastTurn > runtimeStartupGrace
+            // Not the time a runner restart or Update Now kept the turn waiting, nor the checkout (runtime-startup-clock.ts).
+            ? runtimeStartupStage(await readRuntimeStartupFacts(this.prisma, s.id, s.lastTurnAt))
+            : null;
+        if (provider && startup?.stage === 'checkout' && now - startup.from > CHECKOUT_PREPARATION_LIMIT_MS) {
+          const runner = s.assignedRunnerId
+            ? await this.prisma.runner.findUnique({
+                where: { id: s.assignedRunnerId },
+                select: { displayName: true, name: true, hostname: true },
+              })
+            : null;
+          await this.forceFinalize(
+            s.id,
+            s.assignedRunnerId,
+            s.taskId,
+            `${machineName(runner ?? {})} did not finish preparing the checkout within 30 minutes, so `
+              + `${engineDisplayName(provider)} was never started. Nothing ran.`,
+            {
+              expectedTurnStates: ['IN_FLIGHT'],
+              onlyIfNotCancelling: true,
+              taskFailure: 'ATTEMPT_LOST_CHECKOUT_NOT_PREPARED',
+              // The run did not come up in time: Orbit's, not the task's (HARNESS).
+              carryingTurn: { outcome: 'FAILED', orLatest: false, failureCode: 'ENGINE_START_TIMEOUT' },
+              harnessRetry: true,
+            },
+          );
+          continue;
+        }
+        if (provider && startup?.stage === 'engine' && now - startup.from > runtimeStartupGrace) {
           await this.forceFinalize(
             s.id,
             s.assignedRunnerId,
@@ -934,7 +971,8 @@ export class ReaperService implements OnModuleInit, OnModuleDestroy {
               expectedTurnStates: ['IN_FLIGHT'],
               onlyIfNotCancelling: true,
               taskFailure: 'ATTEMPT_LOST_RUNTIME_NOT_INITIALIZED',
-              carryingTurn: { outcome: 'FAILED', orLatest: false },
+              carryingTurn: { outcome: 'FAILED', orLatest: false, failureCode: 'RUNTIME_NOT_INITIALIZED' },
+              harnessRetry: true,
             },
           );
           continue;
@@ -962,7 +1000,9 @@ export class ReaperService implements OnModuleInit, OnModuleDestroy {
               onlyIfNotCancelling: true,
               taskFailure: 'REAPED_API_ERROR',
               // Nothing is in flight: the turn the error answered is the latest, and it fails with the reply as its error.
-              carryingTurn: { outcome: 'FAILED', orLatest: true },
+              // An older runner's backstop read from the reply's words, which no code names: recorded unclassified, and
+              // read by the exact sentence it is written with (sessionFailureReason).
+              carryingTurn: { outcome: 'FAILED', orLatest: true, failureCode: UNCLASSIFIED_FAILURE },
             });
             continue;
           }
@@ -1092,7 +1132,11 @@ export class ReaperService implements OnModuleInit, OnModuleDestroy {
       const now = new Date();
       await tx.conversationTurn.updateMany({
         where: { sessionId, id: { in: ids.filter((id) => !steers.includes(id)) }, status: 'PENDING' },
-        data: { status: 'ANSWERED', answeredAt: now, outcome: 'FAILED', error: RUNNER_UNREACHABLE_BOUNCE_ERROR },
+        data: {
+          status: 'ANSWERED', answeredAt: now, outcome: 'FAILED', error: RUNNER_UNREACHABLE_BOUNCE_ERROR,
+          // The turn's failure, never the session's: it was never handed to the runner that went quiet.
+          failureCode: 'RUNNER_LOST',
+        },
       });
       return ids;
     }, loggedRetry(this.log, 'reaper.bounceQueuedTurns'));
@@ -1272,10 +1316,10 @@ export class ReaperService implements OnModuleInit, OnModuleDestroy {
       armRetry?: boolean;
       /**
        * Keep the session HELD for its runner instead of releasing it (sessions/lost-runner-run.ts): an auto-run task's
-       * run whose runner has only gone quiet. The same write otherwise — its turn failed, its retry armed (with
+       * run whose runner has not signed off. The same write otherwise — its turn failed, its retry armed (with
        * `armRetry`), the queue drained — but no `finished_at` and no `cancel_requested_at`, so it keeps its task's
        * execution claim and parks for the retry; its inbox lease reserved for a claim, and `runner_lost_at` written.
-       * Its task is left as it is. Re-asked of the runner read under the lock (`runnerOnlySilent`); a session the hold
+       * Its task is left as it is. Re-asked of the runner read under the lock (`runnerNotSignedOff`); a session the hold
        * cannot be written on (filed away) is released as before.
        */
       holdForRunner?: boolean;
@@ -1290,10 +1334,20 @@ export class ReaperService implements OnModuleInit, OnModuleDestroy {
       /**
        * How the turn that carries this release ends (design §12.1, `common/carrying-turn.ts`), recorded in this
        * transaction with its error (`failureDetail`, else `reason`), and copied to `last_turn_outcome` in the release's
-       * own write. FAILED for a failure; CANCELLED for the turn an end nobody honoured cut off, asked only of a session
-       * with a turn in flight, the one that has such a turn. Absent, no turn outcome is written.
+       * own write. FAILED for a failure, with the code this decision records it with (migration 2316), written on the
+       * turn and copied to the session beside the outcome; CANCELLED for the turn an end nobody honoured cut off, asked
+       * only of a session with a turn in flight, the one that has such a turn. Absent, no turn outcome is written.
        */
-      carryingTurn?: { outcome: 'FAILED' | 'CANCELLED'; orLatest: boolean };
+      carryingTurn?:
+        | { outcome: 'FAILED'; orLatest: boolean; failureCode: RecordedFailureCode }
+        | { outcome: 'CANCELLED'; orLatest: boolean };
+      /**
+       * The failure is Orbit's own and the server is what ended the run (a HARNESS code on `carryingTurn`): it is re-sent
+       * once, 30 seconds later, when no engine event is under the turn it cut off (sessions/harness-retry.ts). The
+       * server's measurement of "nothing ran", for a run whose runner reported no end; with no turn to read, nothing is
+       * armed.
+       */
+      harnessRetry?: boolean;
       /** Leave the task as it is: a retry armed for the run's failure goes on with it (the new runner protocol's held
        *  failed turn, released by the cancel grace). */
       keepTask?: boolean;
@@ -1346,8 +1400,8 @@ export class ReaperService implements OnModuleInit, OnModuleDestroy {
           return { ok: false, taskReclaimed: false, currentWorkTerminalized: 0 };
         }
         // The hold is for a runner that has only gone quiet, asked again of the row read here: one that signed off
-        // since (or a row that says managed) is left for the next sweep, which releases it as before.
-        if (opts.holdForRunner && !runnerOnlySilent(runner)) {
+        // since is left for the next sweep, which releases it as before.
+        if (opts.holdForRunner && !runnerNotSignedOff(runner)) {
           return { ok: false, taskReclaimed: false, currentWorkTerminalized: 0 };
         }
       }
@@ -1375,6 +1429,7 @@ export class ReaperService implements OnModuleInit, OnModuleDestroy {
           retryAt: arm,
           runnerLostAt: arm,
           ...(carrying ? { lastTurnOutcome: carrying.outcome } : {}),
+          ...(carrying?.outcome === 'FAILED' ? { failureCode: carrying.failureCode } : {}),
           inboxLeaseOwner: newTerminalResumeHandoffOwner(),
           engineTurnActive: false,
           ...CLEARED_RUNNING_WORK,
@@ -1408,6 +1463,8 @@ export class ReaperService implements OnModuleInit, OnModuleDestroy {
           finishedAt: new Date(),
           // The carrying turn's outcome, copied in the release's own write (design §12.1).
           ...(carrying ? { lastTurnOutcome: carrying.outcome } : {}),
+          // And the code a failure was recorded with, beside it (migration 2316).
+          ...(carrying?.outcome === 'FAILED' ? { failureCode: carrying.failureCode } : {}),
           cancelRequestedAt: new Date(),
           // Every status this writes is terminal, so the run this reaps stops being live here and
           // what it had running goes with it (CLEARED_RUNNING_WORK). A runner that is merely
@@ -1418,14 +1475,21 @@ export class ReaperService implements OnModuleInit, OnModuleDestroy {
         },
       });
       const arm = new Date();
+      // The one retry of a failure of Orbit's own that this sweep ended (`harnessRetry`), or null. Read before the
+      // write below, which expects the turn state the sweep saw (`expectedTurnStates`): a completion that moved the
+      // turn since makes that write match nothing, and nothing is armed.
+      const harnessArm = opts.harnessRetry && carrying?.outcome === 'FAILED' && !opts.armRetry
+        ? await harnessRetryOfReapedRun(tx, sessionId, carrying.failureCode, arm)
+        : null;
       // The reserved lease is written on a held row, which the engine acquisition guard (migration 0414,
       // common/session-scheduling.ts) exempts only on a revive: this replica reads session engines, and says so first.
       if (opts.holdForRunner === true && opts.armRetry === true) {
         await tx.$executeRaw`SELECT set_config('orbit.claim_reads_session_engine', '1', true)`;
       }
       const held = opts.holdForRunner === true && opts.armRetry === true && (await holdSession(arm)).count > 0;
-      let res = held ? { count: 1 } : opts.armRetry ? await endSession(arm) : { count: 0 };
-      retryAt = res.count > 0 ? arm : null;
+      const armAt = opts.armRetry ? arm : harnessArm;
+      let res = held ? { count: 1 } : armAt ? await endSession(armAt) : { count: 0 };
+      retryAt = res.count > 0 ? armAt : null;
       if (res.count === 0) res = await endSession(null);
       if (res.count === 0) return { ok: false, taskReclaimed: false, currentWorkTerminalized: 0 };
       // What the drain below says the run came to: released, in the word its status is; or held for its runner.
@@ -1438,7 +1502,11 @@ export class ReaperService implements OnModuleInit, OnModuleDestroy {
       // answers it.
       const carryingTurnId = carrying ? await carryingTurnOf(tx, sessionId, { orLatest: carrying.orLatest }) : null;
       if (carrying && carryingTurnId) {
-        await recordCarryingTurnOutcome(tx, carryingTurnId, carrying.outcome, opts.failureDetail ?? reason);
+        if (carrying.outcome === 'FAILED') {
+          await recordCarryingTurnOutcome(tx, carryingTurnId, 'FAILED', opts.failureDetail ?? reason, carrying.failureCode);
+        } else {
+          await recordCarryingTurnOutcome(tx, carryingTurnId, carrying.outcome, opts.failureDetail ?? reason);
+        }
       }
       // This finish may be the one a DONE task's identity was waiting for (§10.5 O-L4 3). A hold is no finish.
       const delivered = taskId && !held
@@ -1491,8 +1559,10 @@ export class ReaperService implements OnModuleInit, OnModuleDestroy {
         { sessionId, taskId },
         `its run was reaped as ${status} (${reason})`,
       );
-      // Reclaim a now-stalled IN_PROGRESS task so it stops showing as running. A held run still holds it.
-      const taskReclaimed = taskId && status !== RunStatus.SUCCEEDED && !opts.keepTask && !held
+      // Reclaim a now-stalled IN_PROGRESS task so it stops showing as running. A held run still holds it, and a run
+      // with the one retry of an Orbit fault armed goes on in 30 seconds: its task is told nothing yet (`keepTask`).
+      const harnessRetryArmed = harnessArm != null && retryAt === harnessArm;
+      const taskReclaimed = taskId && status !== RunStatus.SUCCEEDED && !opts.keepTask && !held && !harnessRetryArmed
         ? await reclaimStalledTask(
             tx,
             taskId,
@@ -1505,9 +1575,9 @@ export class ReaperService implements OnModuleInit, OnModuleDestroy {
       // For a genuine failure, record it on the task timeline (independent of whether
       // the task was IN_PROGRESS, so a run that never reached IN_PROGRESS is covered).
       if (taskId && failed && resetTaskTo === TaskStatus.FAILED && !held) {
-        await postRunFailureComment(tx, taskId, opts.failureDetail ?? reason);
+        await postRunFailureComment(tx, taskId, sessionId, opts.failureDetail ?? reason);
       }
-      // Unretried genuine reaper failures (e.g. REAPED_API_ERROR, ATTEMPT_LOST_RUNTIME_NOT_INITIALIZED)
+      // Unretried genuine reaper failures (e.g. REAPED_API_ERROR, ATTEMPT_LOST_RUNTIME_NOT_INITIALIZED, ATTEMPT_LOST_CHECKOUT_NOT_PREPARED)
       // notify the standalone task's creating session after commit, independent of task status.
       const runFailed = Boolean(
         taskId && failed && !held && retryAt == null
@@ -1641,4 +1711,36 @@ export class ReaperService implements OnModuleInit, OnModuleDestroy {
     }
     this.log.log(`recycling parked session ${sessionId}`);
   }
+}
+
+/**
+ * What a reaped run's engine wrote under a turn says nothing ran in it: the delivery itself, the runner's and the
+ * server's own notes, and the failure. Any other event under the turn (a reply, thinking, a tool call or its result,
+ * one this server does not know) is the engine having run, and such a turn is never sent again.
+ */
+const WRITTEN_WITHOUT_THE_ENGINE: RunEventType[] = [
+  RunEventType.USER, RunEventType.USER_DELIVERY, RunEventType.SYSTEM, RunEventType.STATUS, RunEventType.ERROR,
+];
+
+/**
+ * When a run the reaper ends on a failure of Orbit's own is re-sent (sessions/harness-retry.ts), or null: the server's
+ * measurement of "nothing ran" is that no engine event is under the turn the run was on. No such turn is nothing
+ * measured, which arms nothing; so does a retry already armed.
+ */
+async function harnessRetryOfReapedRun(
+  tx: Prisma.TransactionClient,
+  sessionId: string,
+  code: RecordedFailureCode,
+  now: Date,
+): Promise<Date | null> {
+  const session = await tx.session.findUnique({ where: { id: sessionId }, select: { retryAt: true, retryAttempts: true } });
+  if (!session || session.retryAt != null) return null;
+  // The turn the run was on: in flight, else the queued one its claim was for, which no engine was handed.
+  const turnId = await carryingTurnOf(tx, sessionId, { orLatest: false });
+  if (!turnId) return null;
+  const ran = await tx.runEvent.findFirst({
+    where: { sessionId, turnId, type: { notIn: WRITTEN_WITHOUT_THE_ENGINE } },
+    select: { id: true },
+  });
+  return harnessRetryAt({ code, nothingRan: ran === null, attempts: session.retryAttempts }, now);
 }

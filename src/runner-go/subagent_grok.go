@@ -119,7 +119,7 @@ func runGrokChild(ctx context.Context, c subagentChild) (ExecResult, string, err
 		return fail(err)
 	}
 	blocks, _ := prepareGrokPrompt(ctx, c.t, child, &RunInboxResponse{TurnID: grokChildTurnID, Content: c.prompt},
-		app.images, nil, instructions, false)
+		app.images, nil, instructions, false, nil)
 	bridge.begin(grokChildTurnID)
 	promptDone := make(chan grokPromptResult, 1)
 	stopped := false

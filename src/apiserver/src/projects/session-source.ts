@@ -737,6 +737,9 @@ export async function freezeSessionSourcePin(
           // The run never started (design §4.2).
           // The failure is the turn's that the dispatch was for, recorded below (design §12.1 W4), and copied here.
           lastTurnOutcome: 'FAILED',
+          // And the code it failed with (migration 2316): the refusal's own, which sessionFailureReason classes as
+          // SETUP or, for a project rule, POLICY_GATE.
+          failureCode: refusal.code,
           // The claim's own markers. `run_claimed_at` is what a waiting notice counts from and the
           // owner of the inbox lease is a process that is not coming back for this run.
           runClaimedAt: null,
@@ -748,7 +751,7 @@ export async function freezeSessionSourcePin(
       // session is terminal, and this is the statement that made it one.
       if (closed.count > 0) {
         await retireSessionInboxGeneration(tx, actor.sessionId);
-        droppedWakeups = await failAndDrainRefusedRunTurns(tx, actor.sessionId, error);
+        droppedWakeups = await failAndDrainRefusedRunTurns(tx, actor.sessionId, error, refusal.code as SourceRefusalCode);
       }
     }
     // What the caller records on the task, for the winner only: a loser changed nothing, and the
@@ -798,9 +801,10 @@ async function failAndDrainRefusedRunTurns(
   tx: Prisma.TransactionClient,
   sessionId: string,
   error: string,
+  code: SourceRefusalCode,
 ): Promise<DrainedWakeupDrop[]> {
   const carrying = await carryingTurnOf(tx, sessionId, { orLatest: false });
-  if (carrying) await recordCarryingTurnOutcome(tx, carrying, 'FAILED', error);
+  if (carrying) await recordCarryingTurnOutcome(tx, carrying, 'FAILED', error, code);
   await terminalizePendingCurrentWorkSteers(tx, sessionId, {
     includeInFlight: true,
     code: CURRENT_WORK_SESSION_FINALIZED,

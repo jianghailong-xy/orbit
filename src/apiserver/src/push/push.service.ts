@@ -2,6 +2,7 @@ import { readByLiveBackgroundJob, runningSubagentCards } from '../sessions/aband
 import { isSessionGenerating } from '../common/session-generating';
 import { ENGINE_TURN } from '../common/session-working';
 import { RELEASE_FACTS_SELECT } from '../common/session-release';
+import { SESSION_FAILURE_COPY_SELECT, sessionFailureCopyInput } from '../common/session-failure-copy';
 import { visibleQuestions, questionHolds } from '../sessions/run-question';
 import http2 from 'node:http2';
 import { randomUUID } from 'node:crypto';
@@ -687,7 +688,7 @@ export class PushService {
           retryAt: true,
           completedAt: true,
           deletedAt: true,
-          error: true,
+          ...SESSION_FAILURE_COPY_SELECT,
           // The rolling recap, when one has been written: `settleAlert` prefers it over the
           // rules line, and falls back to that line when it is null.
           recapText: true,
@@ -704,7 +705,8 @@ export class PushService {
       // A scheduled task's run is not a conversation anybody waits on: what it found or how it failed is told by
       // §7.3's rules (notifySchedule), and a run with nothing new rings nobody.
       if (session.runSource === 'SCHEDULE') return;
-      const alert = settleAlert(session);
+      const failure = session.lastTurnOutcome === 'FAILED' ? await sessionFailureCopyInput(this.prisma, session) : null;
+      const alert = settleAlert({ ...session, failure });
       if (!alert) return;
       // Muted silences the session; its own 'on' or 'off' wins over the account's switch; inherit (null) reads that.
       if (session.notificationsMuted || session.notifyTurnFinished === 'off') return;

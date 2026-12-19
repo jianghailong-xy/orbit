@@ -54,7 +54,7 @@ export const FIXTURE_CASES: readonly FixtureCase[] = [
   { label: 'AWAITING_INPUT', status: RunStatus.AWAITING_INPUT, row: { lastTurnOutcome: 'ANSWERED' } },
   { label: 'INTERRUPTED', status: RunStatus.INTERRUPTED, row: { lastTurnOutcome: 'INTERRUPTED' } },
   { label: 'SUCCEEDED', status: RunStatus.SUCCEEDED, row: { endReason: 'task_done', lastTurnOutcome: 'ANSWERED' } },
-  { label: 'FAILED', status: RunStatus.FAILED, row: { lastTurnOutcome: 'FAILED', error: 'engine exited' } },
+  { label: 'FAILED', status: RunStatus.FAILED, row: { lastTurnOutcome: 'FAILED', error: 'engine exited', failureCode: 'ENGINE_EXITED' } },
   { label: 'CANCELLED', status: RunStatus.CANCELLED, row: { endReason: 'ended', lastTurnOutcome: 'ANSWERED' } },
   { label: 'released by a move', status: RunStatus.CANCELLED, row: { endReason: 'moved', lastTurnOutcome: 'ANSWERED' } },
   {

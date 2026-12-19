@@ -208,8 +208,8 @@ final class OpenItemDeliveryCopyParityTests: XCTestCase {
         let table = try section(web, from: "const KIND_LABEL", to: "\n};", Self.webCard)
         let pairs = try zip(captures(table, "(?m)^  (\\w+):"),
                             captures(table, "(?m)^  \\w+: '([^']*)',")).map { ($0, $1) }
-        guard pairs.count == 7 else {
-            throw ParityError.notDeclared(what: "the seven kind labels", file: Self.webCard)
+        guard pairs.count == 8 else {
+            throw ParityError.notDeclared(what: "the eight kind labels", file: Self.webCard)
         }
         for (kind, label) in pairs {
             let mine = ProjectOpenItemKind(rawValue: kind)
@@ -264,7 +264,8 @@ final class OpenItemDeliveryCopyParityTests: XCTestCase {
         }
         for how in ["ACCEPTANCE_EXIT_MISMATCH", "RUN_FAILED", "RUNNER_FINALIZED_FAILED",
                     "REAPED_API_ERROR", "ATTEMPT_LOST_RUNNER_OFFLINE",
-                    "ATTEMPT_LOST_RUNTIME_NOT_INITIALIZED", "REPORTED_FAILED", nil] as [String?] {
+                    "ATTEMPT_LOST_RUNTIME_NOT_INITIALIZED", "ATTEMPT_LOST_CHECKOUT_NOT_PREPARED",
+                    "REPORTED_FAILED", nil] as [String?] {
             assertBuilt(web, OpenItemDeliveryCard.how(how),
                         "what \(how ?? "an unrecorded failure") is called", Self.webCard)
         }

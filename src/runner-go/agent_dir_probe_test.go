@@ -238,3 +238,32 @@ func TestScanAgentDirsReportsFilesystemHeadroom(t *testing.T) {
 		t.Errorf("missing dir reported disk figures: %+v", missing)
 	}
 }
+
+func TestScanAgentDirsReportsGitRemotes(t *testing.T) {
+	withRemote := initRepo(t)
+	mustGit(t, withRemote, "remote", "add", "origin", "https://user:secret@example.com/acme/repo.git")
+	noRemote := initRepo(t)
+	plainDir := t.TempDir()
+
+	got := scanAgentDirs(context.Background(), []AgentDirTarget{
+		{AgentID: "present", WorkDir: withRemote},
+		{AgentID: "missing", WorkDir: noRemote},
+		{AgentID: "nongit", WorkDir: plainDir},
+	})
+	if len(got) != 3 {
+		t.Fatalf("want 3 probes, got %d", len(got))
+	}
+
+	if got[0].GitRemotes == nil {
+		t.Fatalf("present repo GitRemotes = nil, want map")
+	}
+	if (*got[0].GitRemotes)["origin"] != "https://example.com/acme/repo.git" {
+		t.Errorf("origin URL = %q, want stripped URL", (*got[0].GitRemotes)["origin"])
+	}
+	if got[1].GitRemotes == nil || len(*got[1].GitRemotes) != 0 {
+		t.Errorf("no-remote repo GitRemotes = %#v, want non-nil empty map", got[1].GitRemotes)
+	}
+	if got[2].GitRemotes != nil {
+		t.Errorf("non-git dir GitRemotes = %#v, want nil (unknown)", got[2].GitRemotes)
+	}
+}

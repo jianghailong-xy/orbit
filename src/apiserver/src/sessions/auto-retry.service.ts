@@ -103,6 +103,12 @@ const HELD_RETRY_INTERVAL_MS = 5 * 60_000;
 // is not coming back on its own, and a session silently waiting on it forever is worse than
 // one that says so: it disarms and the transcript's own note becomes the honest state again.
 const MAX_OFFLINE_WAIT_MS = 30 * 60_000;
+/**
+ * The same wait for an Orbit Cloud (managed) runner that is silent while its manager calls it READY: 60 minutes (owner
+ * decision, 2026-12-17). Its manager replaces it only on a proven stop, and one that was only overloaded came back about
+ * 33 minutes after its run was given up (2026-12-16). One that is not READY is waited for without a limit, below.
+ */
+export const MANAGED_RUNNER_OFFLINE_WAIT_MS = 60 * 60_000;
 // How long to wait after each *dispatch* failure — the resume itself not going through, which
 // is about this deployment (runner gone, session raced elsewhere) rather than about the
 // provider. The provider-side waits are decided when the retry is armed: a quota's own reset
@@ -518,7 +524,7 @@ export class AutoRetryService implements OnModuleInit, OnModuleDestroy {
         assignedRunner: {
           select: {
             planUsage: true, engines: true, status: true, ...RUNNER_BEATS, capabilities: true, accountPauses: true,
-            defaultRemoved: true,
+            defaultRemoved: true, managedRunner: { select: { id: true } },
           },
         },
         // Which of the runner's Codex, Claude, Antigravity, Kimi or Cursor CLI accounts the run spends:
@@ -648,8 +654,8 @@ export class AutoRetryService implements OnModuleInit, OnModuleDestroy {
         // asked to wake, and waited for with nothing spent: no attempt (the run did not fail again),
         // and no give-up clock (it comes back by itself; the mapping's own state and reason say what it
         // waits for). Asked of the mapping rather than read off the heartbeat, which still looks fresh
-        // for a while after the runner went to sleep; and before the offline branch below, whose 30
-        // minutes are for a machine that may never return. A parked session too, which would otherwise
+        // for a while after the runner went to sleep; and before the offline branch below, whose wait
+        // is for a machine that may never return. A parked session too, which would otherwise
         // spend an attempt on a re-send that only waits in the queue. With the switch off, or for any
         // other runner, the answer is `managed: false` and nothing here changes.
         if (this.managedDemand) {
@@ -671,7 +677,9 @@ export class AutoRetryService implements OnModuleInit, OnModuleDestroy {
         if (runnerAway) {
           const lostAt = heldForRunner ? session.runnerLostAt : session.finishedAt;
           const waited = lostAt ? now.getTime() - lostAt.getTime() : 0;
-          if (waited > MAX_OFFLINE_WAIT_MS) {
+          // Read off the runner, not the demand answer above, which says `managed: false` when it could not be recorded.
+          const longest = session.assignedRunner?.managedRunner ? MANAGED_RUNNER_OFFLINE_WAIT_MS : MAX_OFFLINE_WAIT_MS;
+          if (waited > longest) {
             await this.disarm(session.id, session, session.retryAt, heldForRunner
               ? 'runner never came back; the task\'s scheduler starts a replacement'
               : 'runner never came back');

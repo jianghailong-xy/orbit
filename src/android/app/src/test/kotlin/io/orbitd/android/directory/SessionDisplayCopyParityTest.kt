@@ -29,13 +29,20 @@ class SessionDisplayCopyParityTest {
     }
 
     @Test fun theMarksAreTheWebsInTheWebsOrder() {
-        SessionMark.entries.forEach { mark ->
+        // The six literals web's SESSION_MARKS declares, then the failure marks it spreads in from sessionFailureCopy —
+        // read from the golden table both spread from, so a drift between the two files is caught here too.
+        val golden = File(root, "src/shared/src/sessionFailureCopy.golden.json").also {
+            assertTrue("the golden failure-copy table is missing", it.isFile) }.readText()
+        val failureMarks = Regex("^    \"([A-Z_]+)\": \\{", RegexOption.MULTILINE)
+            .findAll(golden.substringAfter("\"marks\"").substringBefore("\"classMarks\"")).map { it.groupValues[1] }.toList()
+        assertEquals("the golden table's marks changed", 8, failureMarks.size)
+        SessionMark.entries.take(6).forEach { mark ->
             val line = "  ${mark.name}: { word: '${mark.word}', tone: '${mark.tone.name.lowercase()}' },"
             assertTrue("sessionDisplay.ts no longer says \"$line\"", web.contains(line))
         }
         val declared = Regex("^  ([A-Z_]+): \\{ word: '", RegexOption.MULTILINE).findAll(web.substringAfter("export const SESSION_MARKS"))
             .map { it.groupValues[1] }.toList()
-        assertEquals(SessionMark.entries.map { it.name }, declared)
+        assertEquals(declared + failureMarks, SessionMark.entries.map { it.name })
     }
 
     @Test fun theRowIconTipsAreTheWebs() {

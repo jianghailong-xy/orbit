@@ -470,19 +470,28 @@ func TestCodexStderrStateInitFailureIsLimitedToCodexOwnLine(t *testing.T) {
 }
 
 func TestCodexHandshakeRetriesOnlyBoundedStateInitFailures(t *testing.T) {
-	if !shouldRetryCodexHandshake(0, true, nil) {
-		t.Fatal("first state init failure was not retried")
-	}
-	if shouldRetryCodexHandshake(codexStateHandshakeRetries, true, nil) {
-		t.Fatal("state init failure retried past its attempt budget")
-	}
-	// A process that died for any other reason, or a handshake budget already spent, is the
-	// caller's failure to report rather than something another attempt can fix.
-	if shouldRetryCodexHandshake(0, false, nil) {
-		t.Fatal("unrelated start failure was retried")
-	}
-	if shouldRetryCodexHandshake(0, true, context.DeadlineExceeded) {
-		t.Fatal("state init failure retried after the handshake budget expired")
+	closed := errors.New("codex app-server closed")
+	for _, tc := range []struct {
+		name        string
+		retriesLeft int
+		stateFailed bool
+		handshake   error
+		session     error
+		want        bool
+	}{
+		{"SQLite collision", 1, true, closed, nil, true},
+		{"SQLite retries spent", 0, true, closed, nil, false},
+		{"unrelated process exit", 1, false, closed, nil, false},
+		{"attempt timed out", 1, false, context.DeadlineExceeded, nil, true},
+		{"timeout retry spent", 0, false, context.DeadlineExceeded, nil, false},
+		{"session deadline", 1, false, context.DeadlineExceeded, context.DeadlineExceeded, false},
+		{"session cancelled", 1, true, closed, context.Canceled, false},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			if got := shouldRetryCodexHandshake(tc.retriesLeft, tc.stateFailed, tc.handshake, tc.session); got != tc.want {
+				t.Errorf("retry = %t, want %t", got, tc.want)
+			}
+		})
 	}
 }
 

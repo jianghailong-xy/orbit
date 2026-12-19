@@ -104,7 +104,18 @@ var engineSpecs = engineSpecsFor(runtime.GOOS)
 // by name: an npm that skipped them left Codex without its platform binary ("Missing optional dependency"), which
 // is an engine that is installed and cannot start.
 func windowsNpmInstall(pkg string) string {
-	return "npm install -g " + pkg + "@latest --include=optional"
+	return strings.Join(append([]string{"npm install -g " + pkg + "@latest --include=optional"}, openCodeNpmFlags(pkg)...), " ")
+}
+
+// openCodeNpmFlags is what npm must be told besides to install either OpenCode package, and nothing for any other.
+// OpenCode's install script is what puts its binary in place, and npm 12 runs the install scripts it is told to allow
+// and no others. And opencode-ai (OpenCode 1) and @opencode/cli (OpenCode 2) both install the command `opencode`,
+// which npm does not take from one package for another without --force. OpenCode's own updater passes both.
+func openCodeNpmFlags(pkg string) []string {
+	if pkg != "opencode-ai" && pkg != "@opencode/cli" {
+		return nil
+	}
+	return []string{"--allow-scripts=" + pkg, "--force"}
 }
 
 // engineSpecsFor is the engine table for one operating system. On Windows every install and update command line
@@ -172,11 +183,14 @@ func engineSpecsFor(goos string) []engineSpec {
 			name: "OpenCode",
 			bin:  providerOpenCode,
 			// OpenCode has no PowerShell installer; on Windows its documented installs are npm, Scoop and Chocolatey.
-			installCmd:    pick("curl -fsSL https://opencode.ai/install | bash", windowsNpmInstall("opencode-ai")),
-			updateCmd:     "opencode upgrade",
-			installAlt:    pick("npm install -g opencode-ai", "scoop install opencode"),
-			npmPackage:    "opencode-ai",
-			latestURL:     "https://registry.npmjs.org/opencode-ai/latest",
+			installCmd: pick("curl -fsSL https://opencode.ai/install | bash", windowsNpmInstall("@opencode/cli")),
+			// With --major for the step from OpenCode 1 to OpenCode 2 (openCodeNeedsMajorFlag).
+			updateCmd:  "opencode upgrade",
+			installAlt: pick("npm install -g @opencode/cli", "scoop install opencode"),
+			// OpenCode 2's package. opencode-ai is OpenCode 1 alone and stopped at 1.19.6, so a runner that
+			// asked it for the newest version never left OpenCode 1, nor updated an OpenCode 2 it had.
+			npmPackage:    "@opencode/cli",
+			latestURL:     "https://registry.npmjs.org/@opencode/cli/latest",
 			latestField:   "version",
 			loginArgs:     []string{"auth", "login"},
 			loginHeadless: "opencode auth login",

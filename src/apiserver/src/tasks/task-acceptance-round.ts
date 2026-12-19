@@ -1,5 +1,5 @@
 import type { Prisma, PrismaClient } from '@prisma/client';
-import type { TaskAcceptanceRound } from '@orbit/shared';
+import type { AcceptanceEndReason, TaskAcceptanceRound } from '@orbit/shared';
 
 import { clipCheckTail } from '../runner-api/check-output-redaction';
 import { storableBranchSha } from './owner-confirmation-review';
@@ -8,10 +8,8 @@ import { storableBranchSha } from './owner-confirmation-review';
  * The record one EXECUTABLE acceptance round leaves (migration 1672, docs/task-run-sidebar-design.md, "Data that does
  * not exist yet"): what the runner's `/turn-complete` reported for a server-queued acceptance shell turn.
  *
- * Written beside the exit-code comparison, never inside it: that block stays one status write and no other database
- * touch (executable-exit-code-judgment.spec.ts, by the account owner's direction). This row is a record of what ran,
- * for a reader — the task's run column — and nothing derives a status, an attempt or a judgment from it. What an exit
- * code means is still `deriveTaskCompletionStatus`.
+ * Ordinary exits supply the comparison. An environment ending can instead arm a shell-only retry
+ * or identify the open item requiring a change to the command or its machine.
  */
 
 /** INTEGER's range. A code outside it is not one the runner can have meant, and is kept as "none reported". */
@@ -29,6 +27,12 @@ export interface TaskAcceptanceRoundInput {
   shellExitCode: unknown;
   shellOutput: unknown;
   branchSha: unknown;
+  endReason: AcceptanceEndReason | null;
+  durationMs: unknown;
+  runnerId: string;
+  finishedAt: Date;
+  retryAt: Date | null;
+  needsAction: boolean;
 }
 
 /** The round as its row stores it: the exit code or null, a SHA or null, and the clipped, redacted tail. */
@@ -39,6 +43,13 @@ export function taskAcceptanceRoundRow(input: TaskAcceptanceRoundInput) {
     taskId: input.taskId,
     sessionId: input.sessionId,
     turnId: input.turnId,
+    endReason: input.endReason,
+    runnerId: input.runnerId,
+    durationMs: typeof input.durationMs === 'number' && Number.isInteger(input.durationMs)
+      && input.durationMs >= 0 && input.durationMs <= INT4_MAX ? input.durationMs : null,
+    finishedAt: input.finishedAt,
+    retryAt: input.retryAt,
+    needsAction: input.needsAction,
     exitCode: Number.isInteger(code) && (code as number) >= INT4_MIN && (code as number) <= INT4_MAX
       ? (code as number)
       : null,
@@ -75,6 +86,11 @@ export async function readTaskAcceptanceRounds(
       id: true,
       sessionId: true,
       turnId: true,
+      runnerId: true,
+      endReason: true,
+      durationMs: true,
+      retryAt: true,
+      needsAction: true,
       exitCode: true,
       expectedExitCode: true,
       branchSha: true,
@@ -88,6 +104,11 @@ export async function readTaskAcceptanceRounds(
     rounds.push({
       id: row.id,
       turnId: row.turnId,
+      runnerId: row.runnerId,
+      endReason: row.endReason as AcceptanceEndReason | null,
+      durationMs: row.durationMs,
+      retryAt: row.retryAt?.toISOString() ?? null,
+      needsAction: row.needsAction,
       exitCode: row.exitCode,
       expectedExitCode: row.expectedExitCode,
       branchSha: row.branchSha,

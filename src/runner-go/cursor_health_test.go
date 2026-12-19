@@ -322,9 +322,11 @@ func TestCursorSessionWithoutDriverStartsNothing(t *testing.T) {
 	allowCursorInstall(t, true)
 	registerCursorDriverForTest(t, false)
 	var events []string
+	var code interface{}
 	emit := func(eventType string, payload map[string]interface{}) {
 		msg, _ := payload["message"].(string)
 		events = append(events, eventType+": "+msg)
+		code = payload[failureCodeKey]
 	}
 	job := &ClaimedSession{SessionID: "s-cursor-no-driver", Provider: providerCursor}
 	st, ended, reload := runSessionProcess(context.Background(), context.Background(), nil, job, "", "", t.TempDir(),
@@ -334,6 +336,10 @@ func TestCursorSessionWithoutDriverStartsNothing(t *testing.T) {
 	}
 	if len(events) != 1 || !strings.HasPrefix(events[0], evError+": Cursor CLI sessions cannot run on this Orbit runner yet") {
 		t.Fatalf("events = %q", events)
+	}
+	// The runner must be updated: RUNNER_TOO_OLD (failure_code.go), which finalize sends beside the message.
+	if code != failureCodeRunnerTooOld {
+		t.Fatalf("failure code = %v, want %s", code, failureCodeRunnerTooOld)
 	}
 	if len(r.requestPaths()) != 0 || len(r.calls(t)) != 0 {
 		t.Fatalf("something was installed or started: downloads %v, calls %v", r.requestPaths(), r.calls(t))

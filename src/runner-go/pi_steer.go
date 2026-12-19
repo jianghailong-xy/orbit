@@ -96,7 +96,7 @@ func (c *piSteerCoordinator) deliver(resp *RunInboxResponse) {
 	}
 	c.seen[resp.TurnID] = true
 	c.mu.Unlock()
-	text, refs := prepareTextOnlyPrompt(c.ctx, c.t, c.job, resp, nil)
+	text, refs := prepareTextOnlyPrompt(c.ctx, c.t, c.job, resp, nil, nil)
 	// Registered before it is sent: the receipt can come before the answer does.
 	c.mu.Lock()
 	c.pending = append(c.pending, piPendingSteer{turnID: resp.TurnID, text: strings.TrimSpace(text)})

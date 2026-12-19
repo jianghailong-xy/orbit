@@ -34,6 +34,7 @@ import type { ApprovalTranslation } from './translation';
 import type { ManagedRunnerSleepRequest, ManagedRunnerWorkload } from './managedRunner';
 import type { ExternalMessageFrom } from './session-message';
 import type { SessionBackgroundFields, SessionPhaseFields } from './session-phase';
+import type { SessionFailureFields } from './sessionFailureReason';
 import type { OpenCodeFreeModel } from './openCodeFreeModels';
 
 /** Why an ended session cannot currently be resumed on its original runner. */
@@ -1276,6 +1277,10 @@ export interface AgentDirProbe {
   /** Local origin clone URL with credentials removed. Omitted if origin is absent or cannot
    *  be read; the server may use it to fill an empty repo_url, never overwrite one. */
   repoUrl?: string;
+  /** Configured git remotes on this checkout, keyed by remote name with credential-stripped URL.
+   *  Omitted when unknown (older runner, missing/non-git dir, or failed probe); `{}` when probed
+   *  with no remotes configured. */
+  gitRemotes?: Record<string, string>;
   /** Free bytes on the filesystem holding this directory, as available to an unprivileged
    *  writer. Reported per working directory rather than per machine because one runner's
    *  agents can sit on different mounts, and the only number that can gate a run is the one
@@ -1472,6 +1477,10 @@ export interface RunnerResources {
    *  runner on Docker reports its volume instead: the volume's limit, and what is left of it. */
   diskTotalBytes?: number;
   diskFreeBytes?: number;
+  /** Linux PSI I/O pressure (60 s average, 0–100): share of time at least one task stalled on I/O. Absent where unavailable. */
+  ioPressureSomeAvg60?: number;
+  /** Linux PSI I/O pressure (60 s average, 0–100): share of time every task stalled on I/O. Absent where unavailable. */
+  ioPressureFullAvg60?: number;
 }
 
 /** One point of a machine's last hour: percentages in use, null where that reading had no figure. */
@@ -3714,7 +3723,8 @@ export interface ModelSubagentQuality {
 /**
  * Tasks whose first run was on this model in the last MODEL_QUALITY_WINDOW_DAYS days and that are done, and how
  * many of them passed first time: one run, never failed, sent back or failed by a verifier. A run that failed for a
- * reason outside the model (a usage limit, a model at capacity, the account, the connection) is not counted at all.
+ * reason outside the model (a usage limit, a model at capacity, the account, the connection, a fault of Orbit's own, a
+ * machine or workspace that cannot run it, a project rule that refused the start) is not counted at all.
  * The rate is null below MODEL_QUALITY_MIN_TASKS.
  */
 export interface ModelTaskQuality {
@@ -4100,6 +4110,10 @@ export interface ClaimedSession {
   agentId?: string;
   /** DB id of the parent Task this session runs under, if any (ORBIT_TASK_ID). */
   taskId?: string;
+  /** The task's EXECUTABLE acceptance command, on the claim that starts a task run's first turn only: the runner
+   *  looks up the programs it calls in its login shell before the work starts and reports the missing ones to
+   *  POST /runner/sessions/:id/acceptance-preflight (runner-go/acceptance_preflight.go). Absent on every other claim. */
+  acceptanceCommand?: string;
   /** Whether this session may orchestrate other sessions (the owner's Session orchestration switch).
    *  Injected as ORBIT_ALLOW_ORCHESTRATION so `orbit mcp` conditionally exposes session_* tools. */
   allowOrchestration?: boolean;
@@ -4723,13 +4737,31 @@ export const SESSION_ATTACH_V1 = 'session-attach/v1';
  */
 export const SESSION_RELEASED_V1 = 'session-released-v1';
 
+export const ACCEPTANCE_END_REASONS = [
+  'exited', 'runner_stopped', 'killed_memory', 'killed_signal', 'budget', 'tool_missing', 'start_failed',
+] as const;
+export type AcceptanceEndReason = (typeof ACCEPTANCE_END_REASONS)[number];
+
+export const ACCEPTANCE_END_MESSAGES: Record<Exclude<AcceptanceEndReason, 'exited'>, string> = {
+  runner_stopped: 'A runner update interrupted the check.',
+  killed_memory: 'The machine ran out of memory during the check.',
+  killed_signal: 'The check was killed before it finished.',
+  start_failed: 'The shell could not start on this machine.',
+  budget: 'The check reached its time limit. Raise the limit or shorten the command.',
+  tool_missing: 'The shell could not find a required program. Install it or edit the command.',
+};
+
 /**
  * One EXECUTABLE acceptance round: what the runner's turn-complete reported for a server-queued acceptance shell turn
  * (migration 1672). GET /tasks/:id lists them on each of its runs, as `sessions[].acceptanceRounds`, newest first; a
- * run that ran none has an empty list. A record for a reader: the task's status is still decided by the exit-code
- * comparison alone.
+ * run that ran none has an empty list. Only an ordinary exit or a legacy report supplies a verdict.
  */
 export interface TaskAcceptanceRound {
+  endReason?: AcceptanceEndReason | null;
+  durationMs?: number | null;
+  runnerId?: string | null;
+  retryAt?: string | null;
+  needsAction?: boolean;
   id: string;
   /** The acceptance shell turn of the run's conversation that this round was. */
   turnId: string;
@@ -4768,9 +4800,16 @@ export interface TurnCompleteRequest {
   /** On a FAILED turn: true when it ended before the engine produced any reply, tool call or billed token (§5.2).
    *  Absent on other turns and from older runners. */
   admission?: boolean;
+  /** On a FAILED turn: the code the runner decided the failure with (RUNNER_FAILURE_CODES, e.g. ENGINE_EXITED), when
+   *  it decided one. A code this server does not know, or one only the server decides, is ignored: the failure is then
+   *  recorded as the server decides it, else UNCLASSIFIED. Absent from older runners. */
+  failureCode?: string;
   /** Present for a completed shell turn. The control plane consults it only for a
    *  server-generated taskAcceptance delivery. */
   shellExitCode?: number;
+  /** Reserved acceptance turns only. Older runners omit both. A runner stop normally sends no completion. */
+  acceptanceEndReason?: AcceptanceEndReason;
+  acceptanceDurationMs?: number;
   /** The shell's combined stdout/stderr, untrimmed. An empty string is a real raw output and is
    *  therefore distinct from omission by older runners. */
   shellOutput?: string;
@@ -4974,6 +5013,9 @@ export interface RunFinalizeRequest {
   failure?: RunFailure;
   /** On a FAILED run: its last failed turn's admission flag (§5.2). Absent on other ends and from older runners. */
   admission?: boolean;
+  /** On a FAILED run: the code the runner decided its end with (RUNNER_FAILURE_CODES, e.g. ENGINE_START_TIMEOUT,
+   *  ENGINE_NOT_INSTALLED), as TurnCompleteRequest.failureCode. Absent from older runners. */
+  failureCode?: string;
   /** @deprecated Legacy alias for runtimeSessionId, still sent by older runners. Accepted only
    *  as a fallback when runtimeSessionId is absent; never stored separately. */
   claudeSessionId?: string;
@@ -5205,9 +5247,11 @@ export type SessionSearchMatchField =
 
 /** One row of GET /sessions/search. Deliberately thinner than a session-list row — the palette
  *  renders a title, a status glyph, an agent name and a snippet, and nothing else. */
-/** A search hit carries the six session facts and the Background mark's inputs (SessionPhaseFields,
- *  SessionBackgroundFields) as the list row does; all absent from an older control plane. */
-export interface SessionSearchHit extends Partial<SessionPhaseFields>, Partial<SessionBackgroundFields> {
+/** A search hit carries the six session facts, the Background mark's inputs and the failure reason
+ *  (SessionPhaseFields, SessionBackgroundFields, SessionFailureFields) as the list row does; all absent from an older
+ *  control plane. */
+export interface SessionSearchHit
+  extends Partial<SessionPhaseFields>, Partial<SessionBackgroundFields>, Partial<SessionFailureFields> {
   id: string;
   title: string;
   /** @deprecated Raw runner status; retained as a wire-compatible alias of `runStatus`. */
