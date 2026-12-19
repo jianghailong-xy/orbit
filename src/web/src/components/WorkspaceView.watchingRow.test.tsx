@@ -278,16 +278,17 @@ describe('the session list row with three marks', { timeout: 60_000 }, () => {
     expect(chips.map((chip) => chip.textContent)).toEqual(['Needs you']);
   });
 
-  it('lets the chips wrap under a readable line, in a row that grows with them', () => {
+  it('keeps the chips on the second line, where the line of text gives way to them', () => {
     const css = readFileSync(resolve(__dirname, '../index.css'), 'utf8');
     const rule = (selector: string) => {
       const start = css.indexOf(`\n${selector} {`);
       expect(start, selector).toBeGreaterThan(-1);
       return css.slice(start, css.indexOf('}', start));
     };
-    expect(rule('.session-sub:has(> .session-marks)')).toContain('flex-wrap: wrap');
-    expect(rule('.session-sub:has(> .session-marks) > .session-preview')).toContain('flex-basis: 10em');
-    expect(rule('.session-sub > .session-marks')).toContain('flex-wrap: wrap');
+    expect(css).not.toContain('.session-sub:has(> .session-marks)');
+    expect(rule('.session-sub')).not.toContain('flex-wrap');
+    expect(rule('.session-sub > .session-marks')).not.toContain('flex-wrap');
+    expect(rule('.session-mark')).toContain('white-space: nowrap');
     expect(rule('.session-row')).toContain('min-height: 64px');
     expect(rule('.session-row')).not.toMatch(/\n  height:/);
     expect(rule('.session-title')).not.toMatch(/\n  font-weight:/);

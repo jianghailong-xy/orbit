@@ -1,0 +1,137 @@
+import { ClockCircleFilled, CloseCircleFilled, WarningFilled } from '@ant-design/icons';
+import {
+  SESSION_FAILURE_ACTION_LABELS,
+  SESSION_FAILURE_DETAILS,
+  type SessionFailureAction,
+  type SessionFailureCard as FailureCardCopy,
+} from '@orbit/shared';
+import { createContext, type ReactNode } from 'react';
+import { copyText } from '../lib/clipboard';
+
+/**
+ * The chrome every failure card shares (docs/mocks/session-failure-cards): the icon and title in the class's colour,
+ * one sentence, the presses, and Show details. AutoRetryCard draws it for the provider classes, RunNeverStartedCard
+ * for a run that never started, and SessionFailureCard for the rest. The words are @orbit/shared's sessionFailureCopy.
+ */
+
+export interface FailureCardFacts {
+  copy: FailureCardCopy;
+  /** The raw error, whole; what the card's own sentence replaces. */
+  error: string | null;
+  code: string | null;
+  sessionId: string;
+}
+
+/** What each press does. One with no handler is not drawn: a press that goes nowhere is worse than none. */
+export interface FailureCardPresses extends Partial<Record<SessionFailureAction, () => void>> {
+  /** The model RETRY_ON_MODEL names. */
+  modelLabel?: string;
+  /** A press is already in flight, so none is offered twice. */
+  busy?: boolean;
+}
+
+/** The failure the card under the transcript says, so the transcript does not draw it a second time: its error, and
+ *  the seq of the last message before it. Null where no failure card is drawn. */
+export const FailureCardShownCtx = createContext<{ error: string; after: number } | null>(null);
+
+const ICON = { red: CloseCircleFilled, amber: WarningFilled, grey: ClockCircleFilled } as const;
+
+function Details({ facts }: { facts: FailureCardFacts }) {
+  const { error, code, sessionId } = facts;
+  return (
+    <details className="failure-details">
+      <summary>{SESSION_FAILURE_DETAILS.summary}</summary>
+      {error && <div className="failure-raw">{error}</div>}
+      {code && (
+        <div>
+          {SESSION_FAILURE_DETAILS.code} <code>{code}</code>
+        </div>
+      )}
+      <div>
+        {SESSION_FAILURE_DETAILS.sessionId} <code>{sessionId}</code>
+      </div>
+      <button
+        type="button"
+        className="chat-quota-retry"
+        onClick={() => void copyText([error, code, sessionId].filter(Boolean).join('\n'))}
+      >
+        {SESSION_FAILURE_DETAILS.copy}
+      </button>
+    </details>
+  );
+}
+
+export function FailureCardFrame({
+  facts,
+  presses,
+  neverStarted = false,
+  autoRetry = null,
+  instead = null,
+}: {
+  facts: FailureCardFacts;
+  presses: FailureCardPresses;
+  neverStarted?: boolean;
+  /** The provider classes' switch: drawn in place of the AUTO_RETRY action. */
+  autoRetry?: { on: boolean; onToggle?: () => void } | null;
+  /** Said in place of the presses (the task has moved on to another run). */
+  instead?: ReactNode;
+}) {
+  const { copy } = facts;
+  const Icon = ICON[copy.tone];
+  const drawn = copy.actions.filter((id) => id === 'SHOW_DETAILS' || (id !== 'AUTO_RETRY' && presses[id]));
+  const detailsInline = drawn.includes('SHOW_DETAILS');
+  const primary = autoRetry ? undefined : drawn[0];
+  return (
+    <div
+      className={neverStarted ? 'chat-authfix failure-card' : 'chat-quota failure-card'}
+      data-tone={copy.tone}
+      data-failure-code={facts.code ?? undefined}
+    >
+      <div className="chat-quota-head">
+        <Icon className="failure-icon" />
+        <div className="chat-quota-title">{copy.title}</div>
+      </div>
+      <div className={neverStarted ? 'chat-authfix-desc' : 'chat-quota-msg'}>{copy.body}</div>
+      {autoRetry && !instead && (
+        <div className="chat-quota-auto">
+          <div className="chat-quota-auto-txt">
+            <div className="chat-quota-auto-l">{SESSION_FAILURE_ACTION_LABELS.AUTO_RETRY}</div>
+            {copy.autoRetryNote && <div className="chat-quota-auto-d">{copy.autoRetryNote}</div>}
+          </div>
+          <button
+            type="button"
+            className="sw"
+            role="switch"
+            aria-label={SESSION_FAILURE_ACTION_LABELS.AUTO_RETRY}
+            aria-checked={autoRetry.on}
+            data-on={autoRetry.on}
+            disabled={!autoRetry.onToggle}
+            onClick={autoRetry.onToggle}
+          />
+        </div>
+      )}
+      {instead ?? (drawn.length > 0 && (
+        <div className="chat-quota-actions">
+          {drawn.map((id) =>
+            id === 'SHOW_DETAILS' ? (
+              <Details key={id} facts={facts} />
+            ) : (
+              <button
+                key={id}
+                type="button"
+                className="chat-quota-retry"
+                data-action={id}
+                data-primary={id === primary}
+                disabled={!!presses.busy}
+                onClick={presses[id]}
+              >
+                {SESSION_FAILURE_ACTION_LABELS[id].replace('{model}', presses.modelLabel ?? '')}
+              </button>
+            ),
+          )}
+        </div>
+      ))}
+      {!detailsInline || instead ? <Details facts={facts} /> : null}
+    </div>
+  );
+}

@@ -1575,7 +1575,7 @@ export class ReaperService implements OnModuleInit, OnModuleDestroy {
       // For a genuine failure, record it on the task timeline (independent of whether
       // the task was IN_PROGRESS, so a run that never reached IN_PROGRESS is covered).
       if (taskId && failed && resetTaskTo === TaskStatus.FAILED && !held) {
-        await postRunFailureComment(tx, taskId, opts.failureDetail ?? reason);
+        await postRunFailureComment(tx, taskId, sessionId, opts.failureDetail ?? reason);
       }
       // Unretried genuine reaper failures (e.g. REAPED_API_ERROR, ATTEMPT_LOST_RUNTIME_NOT_INITIALIZED, ATTEMPT_LOST_CHECKOUT_NOT_PREPARED)
       // notify the standalone task's creating session after commit, independent of task status.

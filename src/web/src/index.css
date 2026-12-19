@@ -6614,19 +6614,15 @@ button.toast--pill:focus-visible {
 .status-pill.queued .session-state-glyph .anticon {
   color: inherit !important;
 }
-/* A list row's marks sit after its line while that line keeps a readable width; otherwise they take the lines below,
-   wrapping among themselves, and the row grows: every mark is drawn whole. */
-.session-sub:has(> .session-marks) {
-  flex-wrap: wrap;
-  row-gap: 4px;
-}
-.session-sub:has(> .session-marks) > .session-preview {
-  flex-basis: 10em;
-}
+/* A list row's marks stay on its second line, at the end under the time, and never wrap (the owner, 2026-12-18,
+   docs/mocks/session-failure-cards): the line of text gives way first, and only a row too narrow for the marks alone
+   shortens a mark's word. */
 .session-sub > .session-marks {
   flex: 0 1 auto;
-  flex-wrap: wrap;
-  max-width: 100%;
+  min-width: 0;
+}
+.session-sub > .session-marks > .session-mark {
+  min-width: 0;
 }
 .session-marks {
   display: inline-flex;
@@ -6651,6 +6647,11 @@ button.toast--pill:focus-visible {
 }
 .session-mark-svg {
   flex: none;
+}
+.session-mark-word {
+  min-width: 0;
+  overflow: hidden;
+  text-overflow: ellipsis;
 }
 .session-mark.tone-amber {
   border-color: var(--warning-border);
@@ -13205,6 +13206,71 @@ button.chat-jump-start:focus-visible {
 }
 .run-never-started-foot {
   margin-top: 9px;
+}
+
+/* A failed session's card, by its failure's class (FailureCardFrame, docs/mocks/session-failure-cards). The two cards it
+   borrows its box from keep their own colours; here the class picks it: red is a failure, amber asks the reader to act,
+   grey is only a wait. */
+.failure-card[data-tone='red'] {
+  border-color: var(--error-border);
+  background: var(--error-bg);
+}
+.failure-card[data-tone='amber'] {
+  border-color: var(--warning-border);
+  background: var(--warning-bg);
+}
+.failure-card[data-tone='grey'] {
+  border-color: var(--border);
+  background: var(--bg-raised);
+}
+.failure-icon {
+  flex: none;
+  color: var(--text-3);
+}
+[data-tone='red'] > .chat-quota-head > .failure-icon {
+  color: var(--error);
+}
+[data-tone='amber'] > .chat-quota-head > .failure-icon {
+  color: var(--warning);
+}
+.failure-details {
+  margin-top: 12px;
+  color: var(--text-2);
+  font-size: 12px;
+  line-height: 1.6;
+}
+.failure-details summary {
+  width: max-content;
+  cursor: pointer;
+}
+.failure-raw {
+  max-height: 20em;
+  overflow-y: auto;
+  margin: 8px 0;
+  padding: 8px;
+  border-radius: 6px;
+  background: var(--fill-inset);
+  white-space: pre-wrap;
+  overflow-wrap: anywhere;
+}
+.failure-details button {
+  margin-top: 8px;
+}
+/* A refused message has nothing to press again, so its details take the second press's place. */
+.chat-quota-actions > .failure-details {
+  margin: 0;
+}
+.chat-quota-actions > .failure-details summary {
+  padding: 5px 12px;
+  border: 1px solid var(--border);
+  border-radius: 6px;
+  background: var(--bg-raised);
+  color: var(--text-1);
+  font-size: 12.5px;
+  line-height: normal;
+}
+.failure-card .sw[data-on='false'] {
+  background: var(--scrollbar-hover);
 }
 
 /* Provider quota exhausted. Not an error — a pause — and the card's weight follows one
