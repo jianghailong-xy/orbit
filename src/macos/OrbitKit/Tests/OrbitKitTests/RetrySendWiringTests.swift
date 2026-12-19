@@ -120,6 +120,8 @@ final class RetrySendWiringTests: XCTestCase {
                                    to: "/// What a retry sends")
         XCTAssertTrue(accessor.contains("!lastUserMessageText.isEmpty && lastUserMessage.sessionMessage == nil"),
                       "whose words the window holds is not read off the window alone")
+        XCTAssertTrue(accessor.contains("!state.failureFollowsAnsweredMessage"),
+                      "a failure after the latest bubble's turn_end must defer to the server's chooser")
         let text = try section(console, from: "var retryMessageText: String {",
                                to: "func refreshRetryText")
         XCTAssertTrue(text.contains("retryWordsAreTheReaders ? lastUserMessageText : serverRetryText"),

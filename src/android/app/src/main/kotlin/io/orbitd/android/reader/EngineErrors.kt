@@ -1,5 +1,6 @@
 package io.orbitd.android.reader
 
+import io.orbitd.android.core.realtime.RunEvent
 import kotlinx.serialization.json.*
 import java.time.Instant
 import java.time.ZoneId
@@ -242,6 +243,34 @@ internal object EngineErrors {
             m.contains("hit your weekly limit") -> "weekly limit"
             else -> "usage limit"
         }
+    }
+
+    /**
+     * Whether a retryable or sign-in failure arrived after the latest typed user message had already
+     * finished its turn — a `turn_end` lies between them (web `failureFollowsAnsweredMessage` in
+     * `deliveredMessage.ts`, OrbitKit `TranscriptState.failureFollowsAnsweredMessage`). Then the
+     * failure belongs to a message this window never saw echoed (such as a pre-inbox checkout or
+     * startup failure), and only `GET /sessions/:id/retry-message` knows what a retry re-sends.
+     */
+    fun failureFollowsAnsweredMessage(events: List<RunEvent>): Boolean {
+        val typed = events.indexOfLast { it.type == "user" && it.personWords().isNotBlank() }
+        var ended = false
+        for (i in (typed + 1) until events.size) {
+            val e = events[i]
+            if (e.type == "turn_end") {
+                ended = true
+            } else if (ended && e.parent().isNullOrEmpty()) {
+                val text = when (e.type) {
+                    "assistant" -> e.fields.string("text")
+                    "error" -> e.fields.string("message") ?: e.fields.string("error") ?: e.fields.string("text")
+                    else -> null
+                }
+                if (text != null && (EngineAuth.isAuthErrorText(text) || isUsageLimitErrorText(text) || isRetryableApiErrorText(text))) {
+                    return true
+                }
+            }
+        }
+        return false
     }
 }
 

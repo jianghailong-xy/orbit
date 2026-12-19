@@ -4514,6 +4514,7 @@ final class ConsoleModel {
     /// the answer the asking produces.
     var retryWordsAreTheReaders: Bool {
         !lastUserMessageText.isEmpty && lastUserMessage.sessionMessage == nil
+            && !state.failureFollowsAnsweredMessage
     }
 
     /// What a retry sends: what is on screen when the reader sent it, and the server's answer when

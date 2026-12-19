@@ -862,8 +862,13 @@ fun SessionReader(app: OrbitApplication, handle: SessionHandle, route: OrbitRout
     }
     val workspaceOfSession = (sessionDetail?.get("workspace") as? JsonObject)?.string("id") ?: sessionDetail?.string("workspaceId")
     LaunchedEffect(workspaceOfSession) { mainCheckout.bind(workspaceOfSession) }
-    // What a Retry re-sends when it is the reader's: the newest message of a person the window holds.
-    LaunchedEffect(rows) { console.lastUser = rows.lastOrNull { it.event.type == "user" && it.event.personWords().isNotBlank() }?.event }
+    // What a Retry re-sends when it is the reader's: the newest message of a person the window holds, unless a failure landed after its turn_end.
+    LaunchedEffect(rows, state.window.events) {
+        console.lastUser = rows.lastOrNull { it.event.type == "user" && it.event.personWords().isNotBlank() }?.event
+        console.failureAfterAnswer = EngineErrors.failureFollowsAnsweredMessage(
+            state.window.events.filterNot { it.type == "user" && CoordinatorHandoff.isNotePrompt(it.fields.string("text")) }
+        )
+    }
     // An Antigravity failure said here is read against the runner and the providers, once, when it first appears.
     val antigravityFailure = remember(rows, snapshotDetail) {
         rows.any { it.event.type in setOf("error", "assistant") && AntigravityRepair.of(it.event.body().trim()) != null } ||
