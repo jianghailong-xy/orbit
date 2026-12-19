@@ -186,6 +186,21 @@ test('T3 resolution: an engine alone runs on its own credential, DeepSeek Harnes
   );
 });
 
+test('T3 resolution: Pi alone runs on the first enabled key it runs, its own config only with none', async () => {
+  const resolve = (keys: Key[]) =>
+    resolveEngineProvider(world({ keys }).deps, { ownerId: OWNER, engine: 'pi', door: 'session' });
+  // Position before age, and a disabled key is skipped.
+  const keyed = await resolve([
+    gemini(),
+    deepSeek('ds-later', { position: 2 }),
+    deepSeek('ds-off', { position: 0, enabled: false }),
+    deepSeek('ds-first', { position: 1 }),
+  ]);
+  assert.deepEqual([keyed.engine, keyed.provider, keyed.providerBuiltin, keyed.credential.kind], [AgentProvider.PI, 'ds-first', false, 'key']);
+  const own = await resolve([]);
+  assert.deepEqual([own.engine, own.provider, own.providerBuiltin, own.credential.kind], [AgentProvider.PI, 'pi', true, 'pi']);
+});
+
 test('T3 resolution: an engine and a provider named together are checked against each other', async () => {
   const keys = [deepSeek('deepseek'), subscription(), responses()];
   const { deps } = world({ keys });
@@ -436,7 +451,8 @@ test('T3 quota gate: a run on a key is neither held by the runner report nor bli
 });
 
 test('T3 providers: /providers, /providers/mine and /runner/providers carry the engines each key runs on', async () => {
-  const rows = [deepSeek('deepseek'), subscription(), gemini()];
+  // A key that offers no model is no provider to dispatch with (ownsNoModels): this one names one.
+  const rows = [deepSeek('deepseek', { models: [{ value: 'deepseek-v4-pro', label: 'DeepSeek V4 Pro' }] }), subscription(), gemini()];
   const prisma = {
     user: { findUnique: async () => ({ role: 'USER' }) },
     modelProvider: { findMany: async () => rows },

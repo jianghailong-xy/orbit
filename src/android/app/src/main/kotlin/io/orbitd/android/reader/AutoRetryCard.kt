@@ -37,7 +37,7 @@ import java.time.format.FormatStyle
 internal fun AutoRetryCard(notice: AutoRetryNotice, console: SessionConsole) {
     // The armed retry is a fact about the session, not the transcript: asked for once as the card appears — and, when this window
     // holds no message of the reader's to re-send, what the server would re-send, or that it has nothing to.
-    LaunchedEffect(notice.stale) { if (!notice.stale) { console.reloadRetryState(); console.loadRetryText() } }
+    LaunchedEffect(notice.stale, console.retryWordsAreTheReaders) { if (!notice.stale) { console.reloadRetryState(); console.loadRetryText() } }
     // A Cursor CLI card names the account and its plan, read off the runner (iOS 5 ⑧) — once the session says it is Cursor CLI's.
     val onCursor = console.engine == CursorRuntime.ENGINE
     LaunchedEffect(notice.stale, onCursor) { if (!notice.stale && onCursor) console.reload() }
@@ -75,7 +75,7 @@ internal fun AutoRetryCard(notice: AutoRetryNotice, console: SessionConsole) {
             }
         }
         if (s.showsMessage) SelectionContainer {
-            Text(notice.message, style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
+            Text(notice.shownMessage, style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
         }
         // A quota leads with the moment its window resets, the countdown beside it; a provider error's minutes are the whole story.
         s.countdown?.let { countdown ->

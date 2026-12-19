@@ -41,7 +41,9 @@ type wikiPlanRepo struct {
 	// headings of every Markdown file; symbols and text of every source file; the text of every doc.
 	headings map[string][]wikiPlanHeading
 	symbols  map[string][]string
-	blobs    map[string]string
+	// What each test file declares (wikiPlanIsTestCode), for the index's testSymbols alone: no plan reads them.
+	testSymbols map[string][]string
+	blobs       map[string]string
 	// A folder's tree (wiki_repo_folder.go): every text there is was read with the rest, and there is no git to ask.
 	folder bool
 }
@@ -137,6 +139,17 @@ func wikiPlanIsSource(file string) bool {
 	return !wikiPlanVendored.MatchString(file)
 }
 
+// wikiPlanIsTestCode is what a path says of itself as a test of a language the index reads: a file of one of its
+// extensions that wikiPlanIsSource calls no source because it is a test (a _test.go, a .spec.ts, a JVM build's src/test/),
+// and is not vendored or under node_modules/. Its declarations go to the index's testSymbols, which wiki research
+// searches by name (contract `repoOps.source.testSymbols`); what a build wrote takes the tree to tell (wikiPlanRepo.isTestCode).
+func wikiPlanIsTestCode(file string) bool {
+	if wikiPlanLanguages[path.Ext(file)] == nil || strings.Contains(file, "node_modules/") || wikiPlanVendored.MatchString(file) {
+		return false
+	}
+	return !wikiPlanIsSource(file)
+}
+
 // wikiPlanBuilt says whether a file sits in a build's output directory of a tree: has answers for a path of it.
 func wikiPlanBuilt(file string, has func(string) bool) bool {
 	if lang := wikiPlanLanguages[path.Ext(file)]; lang == nil || lang.tests == nil {
@@ -157,6 +170,15 @@ func wikiPlanBuilt(file string, has func(string) bool) bool {
 // folder's walk has left every such directory out already (wikiRepoFolderExclude), so its files are asked by path.
 func (r *wikiPlanRepo) isSource(file string) bool {
 	return wikiPlanIsSource(file) && !wikiPlanBuilt(file, func(build string) bool {
+		_, ok := r.sizes[build]
+		return ok
+	})
+}
+
+// isTestCode is whether a file of this tree is a test whose declarations are indexed: what its path says, less what a
+// build of the tree wrote, and within the size a source file's text is read at.
+func (r *wikiPlanRepo) isTestCode(file string) bool {
+	return wikiPlanIsTestCode(file) && r.sizes[file] <= wikiPlanSourceFileBytes && !wikiPlanBuilt(file, func(build string) bool {
 		_, ok := r.sizes[build]
 		return ok
 	})
@@ -193,7 +215,7 @@ func loadWikiPlanRepo(root, ref string) (*wikiPlanRepo, error) {
 	}
 	repo := &wikiPlanRepo{
 		root: root, sha: sha, date: date, sizes: map[string]int64{},
-		headings: map[string][]wikiPlanHeading{}, symbols: map[string][]string{}, blobs: map[string]string{},
+		headings: map[string][]wikiPlanHeading{}, symbols: map[string][]string{}, testSymbols: map[string][]string{}, blobs: map[string]string{},
 	}
 	var wanted []string
 	oids := map[string]string{}
@@ -219,7 +241,7 @@ func loadWikiPlanRepo(root, ref string) (*wikiPlanRepo, error) {
 		if repo.overSourceCap(file) {
 			continue
 		}
-		if wikiPlanIsDoc(file) || repo.isSource(file) || strings.HasPrefix(file, "contracts/") {
+		if wikiPlanIsDoc(file) || repo.isSource(file) || strings.HasPrefix(file, "contracts/") || repo.isTestCode(file) {
 			wanted = append(wanted, file)
 		}
 	}
@@ -236,6 +258,11 @@ func loadWikiPlanRepo(root, ref string) (*wikiPlanRepo, error) {
 			repo.blobs[file] = text
 			if symbols := wikiPlanSymbols(file, text); len(symbols) > 0 {
 				repo.symbols[file] = symbols
+			}
+		case repo.isTestCode(file):
+			// Not kept among the blobs: only its declarations are indexed, and nothing of a plan reads a test's text.
+			if symbols := wikiPlanSymbols(file, text); len(symbols) > 0 {
+				repo.testSymbols[file] = symbols
 			}
 		default:
 			repo.blobs[file] = text

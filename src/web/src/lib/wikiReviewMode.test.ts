@@ -540,3 +540,29 @@ describe('a challenge', () => {
     expect(WIKI_AMEND_NOTE).toBe(shared.challenge.amendNote);
   });
 });
+
+describe('what a run settled about spot checks (reviewModes.spotChecks.settled)', () => {
+  it('groups them with what it settled about challenges, each undoable alone while the server lists it', () => {
+    const op = (id: string, seq: number, kind: 'amend' | 'retire', payload: Record<string, unknown>) => ({
+      id, changesetId: 'run', seq, op: kind, entryId: `entry-${seq}`, baseRevision: 2, similar: [], tainted: false, decision: 'auto_applied',
+      decisionReason: null, decisionNote: null, resultEntryId: `entry-${seq}`, resultRevision: kind === 'retire' ? null : 3, decidedAt: null,
+      appliedByMode: 'automatic', spotCheck: false, verification: null,
+      payload: { op: kind, entryId: `entry-${seq}`, baseRevision: 2, settlesSpotCheck: `card-${seq}`, trust: 'auto', ...payload },
+    });
+    const view = {
+      id: 'run', spaceId: 'space-1', origin: 'maintenance', status: 'settled', appliedByMode: 'automatic', entries: [],
+      counts: { applied: 2, auto: 0, unreviewed: 0, rejectedByCheck: 0, toReview: 0 }, revertible: true, revert: { adds: 0, amends: 1, retires: 1 },
+      undoableOpIds: ['op-retire'], undoneOpIds: ['op-amend'],
+      ops: [
+        op('op-retire', 0, 'retire', { reason: 'Nothing in src/app.go says so.', before: { title: 'A', summary: 'what it said' } }),
+        op('op-amend', 1, 'amend', { reason: 'It starts in main.', changes: { summary: 'new' }, before: { title: 'B', summary: 'old' } }),
+      ],
+    } as unknown as Parameters<typeof wikiRunSummary>[0];
+    const summary = wikiRunSummary(view);
+    expect(summary.amended).toEqual([]);
+    expect(summary.settled.map((row) => [row.op.id, row.reason, row.before, row.undoable, row.undone])).toEqual([
+      ['op-retire', 'Nothing in src/app.go says so.', ['what it said'], true, false],
+      ['op-amend', 'It starts in main.', ['old'], false, true],
+    ]);
+  });
+});

@@ -4,9 +4,11 @@ import androidx.compose.runtime.Immutable
 import io.orbitd.android.core.cards.BgJob
 import io.orbitd.android.core.cards.ClaudeRegion
 import io.orbitd.android.core.cards.OwnerChatReply
+import io.orbitd.android.core.cards.ToolReceiptLinks
 import io.orbitd.android.core.realtime.RunEvent
 import io.orbitd.android.core.translation.Translation
 import io.orbitd.android.navigation.ObjectId
+import io.orbitd.android.text.TaskLinkPlacement
 import kotlinx.serialization.json.*
 
 internal fun JsonObject.string(key: String) = (get(key) as? JsonPrimitive)?.contentOrNull
@@ -20,6 +22,19 @@ internal fun ownerChatWords(row: TranscriptRow): String? {
     val isError = result.fields.string("isError") == "true" || result.fields.string("is_error") == "true"
     return OwnerChatReply.words(row.event.fields.string("name") ?: row.event.fields.string("toolName"),
         contentText(result.fields["content"]) ?: result.fields.string("result"), isError)
+}
+
+/** The tasks the loaded create calls wrote (canonical ids): what their rows draw as cards, and what a reply's own lone link to one is
+ *  not drawn as a second card for ([io.orbitd.android.text.CreatedTasks]). */
+internal fun createdTaskIds(events: List<RunEvent>): Set<String> {
+    val creates = events.filter { it.type == "tool_use" && (it.fields.string("name") ?: it.fields.string("toolName")) in ToolReceiptLinks.createTools }
+        .mapNotNull { it.toolId() }.toSet()
+    if (creates.isEmpty()) return emptySet()
+    return events.asSequence()
+        .filter { it.type == "tool_result" && it.toolId() in creates }
+        .filterNot { it.fields.string("isError") == "true" || it.fields.string("is_error") == "true" }
+        .flatMap { TaskLinkPlacement.created(ToolReceiptLinks.written(contentText(it.fields["content"]) ?: it.fields.string("result"))) }
+        .map { it.id }.toSet()
 }
 
 internal fun contentText(value: JsonElement?): String? = when (value) {
@@ -209,7 +224,12 @@ internal class EngineReading(events: List<RunEvent>) {
     private class Stderr(val event: RunEvent, var message: String)
     private class Diagnostic(val event: RunEvent, val diagnostic: EngineStderr.Diagnostic) { var repeats = 1 }
     private class Failure(val seq: Long, val toolId: String, var message: String)
-    private class Retry(val event: RunEvent, val message: String, val quota: Boolean, val afterUserMsg: Boolean) { var stale = false }
+    private class Retry(val event: RunEvent, val message: String, val quota: Boolean, val afterUserMsg: Boolean) {
+        var stale = false
+        /** Identical failures in a row this card stands for, and the newest of them (web `times`). */
+        var times = 1
+        var lastSeq = event.seq
+    }
 
     init {
         val stderrRows = mutableListOf<Stderr>()
@@ -236,7 +256,14 @@ internal class EngineReading(events: List<RunEvent>) {
         fun authFailed(e: RunEvent) { supersede(); openAuth = e }
         fun agentWorked() { openAuth?.let { settledAuth[it.seq] = it to true }; openAuth = null; settleSwitches() }
         fun retry(e: RunEvent, message: String, quota: Boolean) {
-            retries.lastOrNull()?.stale = true
+            // The same failure again, straight after the last one, is the same outage: one card, counted
+            // (docs/mocks/agy-network-issue-retry). The repeat draws no row of its own.
+            val last = retries.lastOrNull()
+            if (last != null && !last.stale && lastRow?.seq == last.lastSeq && last.message == message && last.quota == quota) {
+                last.times++; last.lastSeq = e.seq; rows[e.seq] = null; lastRow = e
+                return
+            }
+            last?.stale = true
             val afterUserMsg = lastRow?.let { it.type == "user" && it.personWords().isNotBlank() } == true
             retries += Retry(e, message, quota, afterUserMsg); lastRow = e
         }
@@ -386,7 +413,7 @@ internal class EngineReading(events: List<RunEvent>) {
         } }
         retries.forEach { r -> rows[r.event.seq] = r.event.row("auto_retry") {
             put("text", r.message); put("variant", if (r.quota) "quota" else "apiError")
-            put("stale", r.stale); put("afterUserMsg", r.afterUserMsg)
+            put("stale", r.stale); put("afterUserMsg", r.afterUserMsg); put("times", r.times)
         } }
     }
 

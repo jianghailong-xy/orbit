@@ -4031,7 +4031,25 @@ test('the ledger stays append-only, and every later migration is accounted for',
       // the abandoned-checkout feature is gone, so it is not run as a commit. It writes only `session`'s commit_*
       // columns, which no preserved trigger reads; `session` is not a preserved relation, and no `task`, ledger table,
       // trigger, function or DONE fence is named.
-      '2310_abandoned_checkout_discard_unqueue'],
+      '2310_abandoned_checkout_discard_unqueue',
+      // 2311 widens `wiki_changeset_op_answered_by_op_chk` (0488) to admit answered_by 'research' on a spot check, which an
+      // Automatic space's maintenance now settles itself. Catalog-only: DROP IF EXISTS + ADD NOT VALID + VALIDATE, no row
+      // written, and no `task`, preserved relation, trigger, function, or DONE fence is named.
+      '2311_wiki_spot_check_answered_by',
+      // 2312 widens `wiki_repo_op_kind_chk` (0530) to admit the `grep` kind, wiki research's content search. Catalog-only:
+      // DROP IF EXISTS + ADD NOT VALID + VALIDATE, no row written, and no `task`, preserved relation, trigger, function,
+      // or DONE fence is named.
+      '2312_wiki_repo_op_grep',
+      // 2313 adds the nullable `session.opening_sender_client` column (no default, backfill, constraint, trigger or
+      // index); 2314 builds the partial index `conversation_turn_person_pending_idx` CONCURRENTLY. Neither names
+      // `task`, a preserved relation, a trigger, a function or the DONE fence.
+      '2313_session_opening_sender_client',
+      '2314_conversation_turn_person_pending_idx',
+      // 2317 drops what the abandoned-checkout feature left behind, unread since c047d3a411: its table, and on `session`
+      // the commit-action column with its CHECK (all three from 0474), once it has checked that nothing else uses them.
+      // Catalog changes only: no row is written, no judgment column is touched, and no `task` object, ledger table or
+      // preserved trigger is named. It creates or replaces no function, so it is not a writer of the DONE fence.
+      '2317_retired_checkout_schema_drop'],
 
     'a later migration exists; re-read it before trusting the assertions above');
   // Stated rather than described: 0230's fence differs from 0228's by exactly one added lane.

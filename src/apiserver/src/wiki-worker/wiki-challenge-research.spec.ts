@@ -1,9 +1,11 @@
 import assert from 'node:assert/strict';
+import { readFileSync } from 'node:fs';
+import path from 'node:path';
 import { test } from 'node:test';
 import { WIKI_CHALLENGE_TRIAGE, type WikiChallengeQuestion } from '@orbit/shared';
 import type { Prisma } from '@prisma/client';
 import {
-  ChallengeRepo, challengeSnapshotOf, excerpt, lookAt, termsOf, type ChallengeSnapshot, type RepoChange, type ShownText,
+  ChallengeRepo, challengeSnapshotOf, excerpt, lookAt, lookOf, termsOf, type ChallengeSnapshot, type RepoChange, type ShownText,
 } from './wiki-challenge-evidence';
 import {
   lookAnswerable, researchWikiChallenge, researchWikiStaleness, wikiQuestionRetaken, type openWikiChallenges, type WikiInvestigation,
@@ -321,8 +323,9 @@ test('when the second reader objects, the agent reads the objection, looks furth
   assert.equal(found.verdict, 'keep', 'the agent decided otherwise after looking further');
   assert.match(found.objection!, /what does the hero call the provider/u);
   assert.ok(model.prompts.filter(isSecond).length === 1, 'one second reading: it can object, not overrule');
-  assert.match(model.prompts[2]!, /"objection":"The page is gone/u, 'the objection went back to the agent');
-  assert.match(String((partsOf(model.prompts[3]!).state.looks as Array<{ result: string }>)[0]!.result), /providerNameOn\(\) in src\/web\/src\/lib\/sessionProviderChoices\.ts/u);
+  assert.equal(model.prompts.filter((prompt) => prompt.includes(GROUNDS)).length, 1, 'its quote is from a gone file: re-asked once, held to');
+  assert.match(model.prompts[3]!, /"objection":"The page is gone/u, 'the objection went back to the agent');
+  assert.match(String((partsOf(model.prompts[4]!).state.looks as Array<{ result: string }>)[0]!.result), /providerNameOn\(\) in src\/web\/src\/lib\/sessionProviderChoices\.ts/u);
 
   // It may also hold to its conclusion after the objection: its decision stands.
   const firm = agent((prompt) => (isSecond(prompt) ? { agree: false, objection: 'Not shown.' } : {
@@ -579,7 +582,7 @@ const LIBRARY = {
 const LEGACY_LINE = 'export function LegacyPanel() { return waitForSlowServer(30); }';
 const GONE_RETIRE = { verdict: 'retire', reason: 'The file this pitfall was anchored to, src/pages/LegacyPanel.tsx, was removed.',
   evidence: [{ path: 'src/pages/LegacyPanel.tsx', quote: LEGACY_LINE }] };
-const GROUNDS = 'A missing file is not grounds by itself.';
+const GROUNDS = 'A missing file is not grounds by itself, nor is a function, a name or an example it mentions that is gone.';
 
 test('a retire whose only grounds are that its anchored file is gone is asked once more in the same round, and ends as keep or amend (the TanStack case)', async () => {
   for (const mended of [
@@ -596,7 +599,7 @@ test('a retire whose only grounds are that its anchored file is gone is asked on
     assert.equal(model.prompts.length, 3, 'the retire, the one re-ask, the second reading');
     const reask = model.prompts[1]!;
     assert.deepEqual(partsOf(reask), partsOf(model.prompts[0]!), 'the round\'s own prompt, with the answer after it');
-    assert.match(reask, /Your answer was:\n<<<\n[^]*"verdict":"retire"[^]*\n>>>\nIt retires the entry, but every file the entry is anchored to is gone and nothing you quoted shows that what it says is no longer so\. A missing file is not grounds by itself\. Without that file, is what the entry says about a library, a tool, a language, a data shape or a convention of the code still true\? If so, keep it \(its stale reference is repaired\) or amend it/u);
+    assert.match(reask, /Your answer was:\n<<<\n[^]*"verdict":"retire"[^]*\n>>>\nIt retires the entry, but every file the entry is anchored to is gone and nothing you quoted from a file that is there now shows that what it says is no longer so\. A missing file is not grounds by itself, nor is a function, a name or an example it mentions that is gone\. Without them, is what the entry says about a library, a tool, a language, a data shape or a convention of the code still true\? When the entry states a general rule [^]* If it still holds, keep it \(its stale reference is repaired\) or amend it/u);
     assert.match(reask, /Reply now with only the JSON object, nothing before or after it: a look/u, 'not the last round: it may still look');
     assert.ok(!model.prompts.some((prompt) => prompt.includes('Your last answer was not taken')), 'not counted as an answer not taken');
   }
@@ -672,7 +675,7 @@ test('on the last round the re-ask about a retire\'s grounds takes no look and f
   const reasks = model.prompts.filter((prompt) => prompt.includes(GROUNDS));
   assert.equal(reasks.length, 1);
   assert.match(reasks[0]!, /This is your last round: decide now from what you have\./u, 'it is the last round\'s own prompt');
-  assert.match(reasks[0]!, /show it: quote the file that replaced it, or search for it and find no remaining use\. This is your last round and no look is taken: decide now from what you have\. Reply now with only the JSON object, nothing before or after it: a question \(\{"ask": \{\.\.\.\}\}\) or a verdict/u);
+  assert.match(reasks[0]!, /show it: quote the file that replaced it, or search for it and find no remaining use\. A retire needs all of what the entry says to be gone: when only part of it is \(one of several things it lists, one case of its rule\), amend it to drop that part and keep the rest\. This is your last round and no look is taken: decide now from what you have\. Reply now with only the JSON object, nothing before or after it: a question \(\{"ask": \{\.\.\.\}\}\) or a verdict/u);
   assert.doesNotMatch(reasks[0]!, /a look \(\{"look"/u, 'a look is not among what it may answer with');
   assert.ok(!model.prompts.some((prompt) => prompt.includes('Your last answer was not taken')));
 });
@@ -689,7 +692,7 @@ const FIXTURES = {
 };
 const FIXTURES_RETIRE = { verdict: 'retire', reason: 'The sole anchor, src/pages/LegacyPanel.tsx, was deleted. With no surviving file '
   + 'demonstrating the failure, the entry no longer describes something in the repository.', evidence: [{ path: 'src/pages/LegacyPanel.tsx', quote: LEGACY_LINE }] };
-const READER_RULE = 'So object to a retire whose only grounds are that its files or example are gone, unless it shows the thing itself is gone or replaced';
+const READER_RULE = 'So object to a retire whose only grounds are that its files, its example or a name it mentions are gone, unless it shows the thing itself is gone or replaced';
 
 /** A second reader that follows what it is told: it objects to a retire whose reason shows only files gone, when told to. */
 function reader(prompt: string): unknown {
@@ -713,7 +716,8 @@ test('the second reader is told a missing file is no grounds to retire, objects 
     const seconds = model.prompts.filter(isSecond);
     assert.equal(seconds.length, 1, 'one second reading: it can object, not overrule');
     assert.ok(seconds[0]!.endsWith('Answer with one JSON object and nothing else: {"agree": true} or {"agree": false, "objection": "<what is wrong or not shown, in one or two sentences>"}.'));
-    assert.match(seconds[0]!, /That the entry's files, its example or the bug it came from are gone does not make it untrue: a convention the code still follows, or a lesson about how a language, a tool, a library, the data or the tests behave, is worth keeping without them\. So object to a retire whose only grounds are that its files or example are gone, unless it shows the thing itself is gone or replaced, such as a removed feature with no remaining use or the file that replaced it\./u);
+    assert.match(seconds[0]!, /That the entry's files, its example, a function or name it mentions, or the bug it came from are gone does not make it untrue: a convention the code still follows, or a lesson about how a language, a tool, a library, the data or the tests behave, is worth keeping without them\. When the entry states a general rule [^]* So object to a retire whose only grounds are that its files, its example or a name it mentions are gone, unless it shows the thing itself is gone or replaced, such as a removed feature with no remaining use or the file that replaced it\./u);
+    assert.ok(seconds[0]!.includes(GENERAL_RULE), 'the second reader is told what to do with a general rule');
     assert.match(seconds[0]!, /"conclusion":\{"verdict":"retire"/u, 'it read the retire the agent held to');
     assert.equal(found.verdict, mended.verdict, found.rationale);
     assert.equal(found.failed, undefined);
@@ -738,4 +742,387 @@ test('the second reader agrees to a retire that shows the feature itself is gone
   assert.equal(found.verdict, 'retire', found.rationale);
   assert.equal(found.objection, undefined, 'the second reader agreed');
   assert.equal(found.failed, undefined);
+});
+
+/**
+ * The writePause case (production, 2026-12-17, the staleness sweep on method 6): a pitfall that a ternary retry label fails the
+ * operation-label census, anchored to a file that is still there and was modified; only the function it names (writePause) is
+ * gone. The retire quoted nothing from a file that is there now, yet no re-ask came, since its anchor was not gone; the census
+ * spec still asserted the rule.
+ */
+const GENERAL_RULE = 'When the entry states a general rule (a convention, a test or a census that enforces something, how a tool, a '
+  + 'library or a language behaves), find where that rule is enforced or followed today before retiring it: search for and read the '
+  + 'census, spec or check that asserts it, or code that follows it. A retire stands only when the rule itself no longer holds or nothing '
+  + 'enforces or follows it anymore, shown by a quote or a search; that the function, file or example it mentions is gone is not enough.';
+const PAUSE_BEFORE = [
+  'export class SessionPause {',
+  '  async writePause(id: string, retry: boolean) {',
+  "    return this.db.transaction(retry ? 'pause.retry' : 'pause.write', () => this.write(id));",
+  '  }',
+  '}',
+].join('\n');
+const PAUSE_NOW = [
+  'export class SessionPause {',
+  '  async pause(id: string) {',
+  "    return this.db.transaction('pause.write', () => this.write(id));",
+  '  }',
+  '}',
+].join('\n');
+const CENSUS_LINE = "test('every operation label in the tree is a constant, so none can carry an id', () => {";
+const CENSUS = [
+  // Split so watchdog-coordinator-removal.spec's scan for dangling relative imports does not read this fixture as one.
+  "import { operationLabels } from " + "'./db-conflict-metrics';",
+  '',
+  CENSUS_LINE,
+  '  for (const label of operationLabels()) assert.match(label.source, /^\'[a-z.]+\'$/u);',
+  '});',
+].join('\n');
+const PAUSE_TREES: Record<string, Record<string, string>> = {
+  [HEAD]: { 'src/sessions/session-pause.ts': PAUSE_NOW, 'src/common/db-conflict-metrics.spec.ts': CENSUS },
+  [PARENT]: { 'src/sessions/session-pause.ts': PAUSE_BEFORE, 'src/common/db-conflict-metrics.spec.ts': CENSUS },
+};
+
+/** A repository of two commits, HEAD and PARENT, with the files of each and the names HEAD declares. */
+function treeSnapshot(trees: Record<string, Record<string, string>>, symbols: Record<string, string[]>): ChallengeSnapshot {
+  const diff = async (from: string, to = HEAD): Promise<RepoChange[]> => {
+    const [a, b] = [trees[from]!, trees[to]!];
+    return [...new Set([...Object.keys(a), ...Object.keys(b)])].filter((path) => a[path] !== b[path])
+      .map((path) => ({ path, from: null, status: a[path] === undefined ? 'A' : b[path] === undefined ? 'D' : 'M' }));
+  };
+  const files = async (paths: string[], sha = HEAD) => Object.fromEntries(paths.map((path) => [path, trees[sha]?.[path] ?? null]));
+  return challengeSnapshotOf(HEAD, 'git', { files: Object.keys(trees[HEAD]!).map((path) => ({ path })), commits: [HEAD, PARENT], symbols },
+    { diff, files });
+}
+
+const pauseSnapshot = () => treeSnapshot(PAUSE_TREES,
+  { 'src/sessions/session-pause.ts': ['SessionPause', 'pause()'], 'src/common/db-conflict-metrics.spec.ts': [] });
+
+const LABEL_ENTRY = {
+  id: 'entry-pause', kind: 'pitfall', title: '重试标签须为字面量，三元表达式会挂操作标签普查',
+  summary: 'writePause 里用三元表达式当重试标签会挂掉操作标签普查单测，需拆成带字面标签的独立事务。',
+  fields: { trigger: { paths: ['src/sessions/session-pause.ts'], commands: [] }, symptom: 'The operation label census fails.',
+    cause: 'A ternary is not a literal label.', fix: 'Split it into transactions with literal labels.' },
+  anchors: [{ type: 'path', path: 'src/sessions/session-pause.ts' }], currentRevision: 2, baseRef: PARENT,
+  modifiedPaths: ['src/sessions/session-pause.ts'],
+};
+/** The production retire: the function is gone, a search finds nothing, and its one quote is a line the change took out. */
+const PAUSE_RETIRE = { verdict: 'retire', reason: 'The writePause method the entry is built around no longer exists anywhere in the repository '
+  + '(a search for "writePause" returns no paths or declared names at the current ref), so the specific pitfall it records has no live code.',
+  evidence: [{ path: 'src/sessions/session-pause.ts', quote: "return this.db.transaction(retry ? 'pause.retry' : 'pause.write', () => this.write(id));" }] };
+
+test('a retire no file that is there now backs is re-asked though its anchor is there, and with the census spec read it ends keep or amend (the writePause case)', async () => {
+  for (const mended of [
+    { verdict: 'keep', reason: 'The census in src/common/db-conflict-metrics.spec.ts still asserts every operation label is a literal; only writePause went.',
+      evidence: [{ path: 'src/common/db-conflict-metrics.spec.ts', quote: CENSUS_LINE }] },
+    { verdict: 'amend', reason: 'The census still asserts literal labels; the summary no longer names writePause, which is gone.',
+      summary: '用三元表达式当重试标签会挂掉操作标签普查单测（db-conflict-metrics.spec.ts），需拆成带字面标签的独立事务。',
+      evidence: [{ path: 'src/common/db-conflict-metrics.spec.ts', quote: CENSUS_LINE }] },
+  ]) {
+    const model = agent((prompt) => {
+      if (isSecond(prompt)) return reader(prompt);
+      if (prompt.includes(GROUNDS)) return { look: [{ read: 'src/common/db-conflict-metrics.spec.ts' }], why: 'Where is the label rule enforced today?' };
+      const looks = (partsOf(prompt).state.looks ?? []) as Array<{ look: Record<string, string> }>;
+      if (looks.some(({ look }) => look.read === 'src/common/db-conflict-metrics.spec.ts')) return mended;
+      if (looks.length > 0) return PAUSE_RETIRE;
+      return { look: [{ search: 'writePause' }], why: 'Is writePause still there?' };
+    });
+    const found = await researchWikiStaleness(LABEL_ENTRY, pauseSnapshot(), [], model.ask);
+    assert.match(String((partsOf(model.prompts[1]!).state.looks as Array<{ result: string }>)[0]!.result),
+      /^Paths with "writePause": none\nDeclared names with "writePause": none\n/u, 'the search found nothing');
+    const reasks = model.prompts.filter((prompt) => prompt.includes(GROUNDS));
+    assert.equal(reasks.length, 1, 'the retire was re-asked though its anchored file is there');
+    assert.match(reasks[0]!, /It retires the entry, but nothing you quoted from a file that is there now shows that what it says is no longer so\./u,
+      'not told every anchored file is gone: one is there');
+    assert.ok(reasks[0]!.includes(GENERAL_RULE), 'told to look for where the rule is enforced today');
+    assert.equal(found.verdict, mended.verdict, found.rationale);
+    assert.equal(found.failed, undefined);
+    assert.deepEqual(found.evidence.map(({ path }) => path), ['src/common/db-conflict-metrics.spec.ts']);
+    assert.ok(found.read.includes('src/common/db-conflict-metrics.spec.ts'), 'the census spec was read as a look');
+    const seconds = model.prompts.filter(isSecond);
+    assert.equal(seconds.length, 1);
+    assert.ok(seconds[0]!.includes(GENERAL_RULE), 'the second reader is told the same');
+  }
+});
+
+test('a feature-gone retire still ends retire under the wider guard, with its anchor gone or with one that is there (the terminal credential case)', async () => {
+  const FEATURE = { ...LIBRARY, title: 'The legacy panel waits 30 seconds for a slow server',
+    summary: 'LegacyPanel calls waitForSlowServer(30), so the terminal credential page hangs for half a minute.' };
+  for (const anchors of [LIBRARY.anchors, [{ path: 'src/queue.ts', state: 'verified' as const }, ...LIBRARY.anchors]]) {
+    const model = agent((prompt) => {
+      if (isSecond(prompt)) return reader(prompt);
+      if (!partsOf(prompt).state.looks) return { look: [{ search: 'LegacyPanel' }, { search: 'waitForSlowServer' }], why: 'Is anything of it left?' };
+      return { verdict: 'retire', reason: 'The terminal credential feature was removed with src/pages/LegacyPanel.tsx; no references remain: '
+        + 'neither LegacyPanel nor waitForSlowServer is a path or a declared name now.', evidence: [{ path: 'src/pages/LegacyPanel.tsx', quote: LEGACY_LINE }] };
+    });
+    const found = await researchWikiChallenge(challenge({ ...FEATURE, anchors }), snapshot(), [], model.ask);
+    assert.equal(model.prompts.filter((prompt) => prompt.includes(GROUNDS)).length, 1, 'one re-ask, held to');
+    assert.equal(found.verdict, 'retire', found.rationale);
+    assert.equal(found.objection, undefined, 'the second reader agreed');
+    assert.equal(found.failed, undefined);
+  }
+});
+
+test('a staleness-sweep candidate goes through the same guard: an unbacked retire is re-asked once and held to, a backed one is not', async () => {
+  const held = agent((prompt) => (isSecond(prompt) ? AGREE : PAUSE_RETIRE));
+  const swept = await researchWikiStaleness(LABEL_ENTRY, pauseSnapshot(), [], held.ask);
+  assert.equal(held.prompts.filter((prompt) => prompt.includes(GROUNDS)).length, 1, 'the staleness sweep re-asks as triage does');
+  assert.match(held.prompts[1]!, /Your answer was:\n<<<\n[^]*"verdict":"retire"[^]*\n>>>\nIt retires the entry, but nothing you quoted/u);
+  assert.ok(!held.prompts.some((prompt) => prompt.includes('Your last answer was not taken')), 'not counted as an answer not taken');
+  assert.equal(swept.verdict, 'retire', 'a retire held to after the one re-ask is taken');
+  assert.ok(held.prompts.filter(isSecond)[0]!.includes(GENERAL_RULE));
+
+  const backed = agent((prompt) => (isSecond(prompt) ? AGREE : { verdict: 'retire', reason: 'pause() uses a literal label now.',
+    evidence: [{ path: 'src/sessions/session-pause.ts', quote: "return this.db.transaction('pause.write', () => this.write(id));" }] }));
+  await researchWikiStaleness(LABEL_ENTRY, pauseSnapshot(), [], backed.ask);
+  assert.ok(!backed.prompts.some((prompt) => prompt.includes(GROUNDS)), 'a quote from a file that is there now needs no re-ask');
+});
+
+/**
+ * The six registries case (production, method 6, 2026-12-17): a convention that a new API route or DB write is classified in six
+ * registries, retired because one of them (terminal credentials) was removed, while the other five still apply. Only part of it
+ * was gone: the right verdict was an amend that drops the one and says five.
+ */
+const REGISTRIES = ['apiReferenceGuard', 'tenantIsolation', 'runnerIsolationFields', 'dbWriteInventory', 'migrationPins'];
+const REGISTRY_TREES: Record<string, Record<string, string>> = {
+  [HEAD]: { 'src/common/registries.ts': `/** Where a new route or DB write is classified. */\nexport const REGISTRIES = [${REGISTRIES.map((one) => `'${one}'`).join(', ')}];\n` },
+  [PARENT]: { 'src/common/registries.ts': `/** Where a new route or DB write is classified. */\nexport const REGISTRIES = [${[...REGISTRIES.slice(0, 3), 'terminalCredentials', ...REGISTRIES.slice(3)].map((one) => `'${one}'`).join(', ')}];\n` },
+};
+const FIVE_LINE = `export const REGISTRIES = [${REGISTRIES.map((one) => `'${one}'`).join(', ')}];`;
+const SIX_ENTRY = {
+  id: 'entry-registries', kind: 'convention', title: 'New API routes and DB writes must be added to six registries',
+  summary: 'A new API route or DB write is classified in the API-reference guard, tenant isolation, runner isolation fields, terminal '
+    + 'credentials, the DB write inventory and the migration-pin test.',
+  fields: { rule: 'Classify a new API route or DB write in all six registries.', scope: ['src/common/registries.ts'] },
+  anchors: [{ type: 'path', path: 'src/common/registries.ts' }], currentRevision: 4, baseRef: PARENT, modifiedPaths: ['src/common/registries.ts'],
+};
+const FIVE = { verdict: 'amend', reason: 'Only the terminal-credentials registry was removed; src/common/registries.ts still lists the other five.',
+  title: 'New API routes and DB writes must be added to five registries',
+  summary: 'A new API route or DB write is classified in the API-reference guard, tenant isolation, runner isolation fields, the DB write '
+    + 'inventory and the migration-pin test.',
+  fields: { rule: 'Classify a new API route or DB write in all five registries.' },
+  evidence: [{ path: 'src/common/registries.ts', quote: FIVE_LINE }] };
+const PART_RULE = 'A retire needs all of what the entry says to be gone';
+
+test('a rule of six things with one of them gone ends as an amend that drops it, after a re-ask or the second reader\'s objection (the six registries case)', async () => {
+  // The retire quotes only the line the change took out: it is re-asked, told a retire needs all of it gone, and amends.
+  const reasked = agent((prompt) => (isSecond(prompt) ? AGREE : prompt.includes(GROUNDS) ? FIVE
+    : { verdict: 'retire', reason: 'The terminal-credentials registry was removed, so the six-registry rule no longer holds.',
+      evidence: [{ path: 'src/common/registries.ts', quote: "'runnerIsolationFields', 'terminalCredentials', 'dbWriteInventory'" }] }));
+  const amended = await researchWikiStaleness(SIX_ENTRY, treeSnapshot(REGISTRY_TREES, { 'src/common/registries.ts': ['REGISTRIES'] }), [], reasked.ask);
+  assert.ok(reasked.prompts[0]!.includes(`Retire: what it says is no longer so or no longer exists, and no amend would leave something worth keeping. ${PART_RULE}: when only part of it is (one of several things it lists, one case of its rule), amend it to drop that part and keep the rest.`),
+    'the task says up front that a retire needs all of it gone');
+  const reasks = reasked.prompts.filter((prompt) => prompt.includes(GROUNDS));
+  assert.equal(reasks.length, 1);
+  assert.match(reasks[0]!, /A retire needs all of what the entry says to be gone: when only part of it is \(one of several things it lists, one case of its rule\), amend it to drop that part and keep the rest\. Reply now/u);
+  assert.equal(amended.verdict, 'amend', amended.rationale);
+  assert.deepEqual(amended.changes, { title: FIVE.title, summary: FIVE.summary, fields: FIVE.fields });
+
+  // The retire quotes a file that is there now, so it is not re-asked: the second reader objects, and the agent amends.
+  const objected = agent((prompt) => {
+    if (isSecond(prompt)) {
+      const { conclusion } = JSON.parse(prompt.split('\n\n')[2]!) as { conclusion: { verdict: string } };
+      return prompt.includes(`${PART_RULE}: object to a retire when only part of it is`) && conclusion.verdict === 'retire'
+        ? { agree: false, objection: 'Only the terminal-credentials registry is gone; the other five still apply: drop it and say five.' } : AGREE;
+    }
+    return partsOf(prompt).state.objection ? FIVE : { verdict: 'retire', reason: 'src/common/registries.ts lists five registries now, not six.',
+      evidence: [{ path: 'src/common/registries.ts', quote: FIVE_LINE }] };
+  });
+  const found = await researchWikiStaleness(SIX_ENTRY, treeSnapshot(REGISTRY_TREES, { 'src/common/registries.ts': ['REGISTRIES'] }), [], objected.ask);
+  assert.ok(!objected.prompts.some((prompt) => prompt.includes(GROUNDS)), 'a quote from a file that is there now: no re-ask');
+  assert.equal(objected.prompts.filter(isSecond).length, 1);
+  assert.equal(found.verdict, 'amend', found.rationale);
+  assert.match(found.objection!, /the other five still apply/u);
+  assert.equal(found.changes?.title, FIVE.title);
+});
+
+/**
+ * Method 8: research reads what files say. Production (method 7, 2026-12-17) retired three entries whose rule still held,
+ * each on a search for paths and declared names that could not see inside a file: the steer refusal's session-loop test
+ * (TestEverySessionLoopThatCannotSteerRefusesOne, declared in a _test.go the index left out), the Android source-pin tests
+ * ("no Android test file was found that asserts on source code text"), and the screenshot tests that write under build/evidence.
+ */
+const STEER_TEST = 'src/runner-go/provider_steer_refusal_test.go';
+const MENU = 'src/android/app/src/main/kotlin/Menu.kt';
+const MENU_TEST = 'src/android/app/src/test/kotlin/MenuStyleConsistencyTest.kt';
+const SHOTS_TEST = 'src/android/app/src/test/kotlin/DrawerShotsTest.kt';
+const MENU_LINE = 'fun menuStyle() = MenuStyle.Shared';
+const PIN_LINE = 'val source = File("src/main/kotlin/Menu.kt").readText()';
+const SHOTS_LINE = 'private val out = File(System.getProperty("orbit.evidence") ?: "build/evidence/drawer")';
+const CONTENT_TREE: Record<string, string> = {
+  [MENU]: `package io.orbitd.android\n\n${MENU_LINE}\n`,
+  [MENU_TEST]: ['class MenuStyleConsistencyTest {', '    @Test fun everyMenuUsesTheSharedStyle() {', `        ${PIN_LINE}`,
+    '        assertTrue(source.contains("MenuStyle.Shared"))', '    }', '}'].join('\n'),
+  [SHOTS_TEST]: ['class DrawerShotsTest {', `    ${SHOTS_LINE}`, '}'].join('\n'),
+  [STEER_TEST]: ['package main', '', 'func TestEverySessionLoopThatCannotSteerRefusesOne(t *testing.T) {', '}'].join('\n'),
+};
+const CONTENT_TREES = { [HEAD]: CONTENT_TREE, [PARENT]: CONTENT_TREE };
+
+/** The runner's grep over a tree, as repoOps.grep bounds it: case ignored, under a path, at most four lines of a file. */
+function grepOf(tree: Record<string, string>, calls: Array<{ pattern: string; regex?: boolean; path?: string }> = []) {
+  return async (query: { pattern: string; regex?: boolean; path?: string }) => {
+    calls.push(query);
+    const match = query.regex ? (line: string) => new RegExp(query.pattern, 'iu').test(line)
+      : (line: string) => line.toLowerCase().includes(query.pattern.toLowerCase());
+    const hits: Array<{ path: string; line: number; text: string }> = [];
+    let files = 0;
+    let matches = 0;
+    for (const [path, text] of Object.entries(tree).sort(([a], [b]) => a.localeCompare(b))) {
+      if (query.path && path !== query.path && !path.startsWith(`${query.path}/`)) continue;
+      const found = text.split('\n').flatMap((line, at) => (match(line) ? [{ path, line: at + 1, text: line.trim() }] : []));
+      if (found.length === 0) continue;
+      files += 1;
+      matches += found.length;
+      hits.push(...found.slice(0, 4));
+    }
+    return { sha: HEAD, hits: hits.slice(0, 40), files, matches, complete: true };
+  };
+}
+
+/** The production index's shape: source files' symbols, and test files' as testSymbols (index version 2). */
+function contentSnapshot(grep?: ReturnType<typeof grepOf>): ChallengeSnapshot {
+  const base = treeSnapshot(CONTENT_TREES, {});
+  return challengeSnapshotOf(HEAD, 'git', {
+    files: Object.keys(CONTENT_TREE).map((path) => ({ path })), commits: [HEAD, PARENT],
+    symbols: { [MENU]: ['menuStyle()'] },
+    testSymbols: { [STEER_TEST]: ['TestEverySessionLoopThatCannotSteerRefusesOne()'], [MENU_TEST]: ['MenuStyleConsistencyTest', 'MenuStyleConsistencyTest.everyMenuUsesTheSharedStyle'] },
+  }, { diff: base.diff, files: base.files, ...(grep ? { grep } : {}) });
+}
+
+const UNSEARCHED = 'It retires the entry, but no look of yours searched what the files say.';
+const SECOND_GREP_RULE = 'Object as well to a retire that rests on a search, a read or a history finding nothing';
+
+test('(a) a search by name finds a Go test function a _test.go declares, from the index\'s testSymbols (the steer refusal case)', async () => {
+  const repo = new ChallengeRepo(contentSnapshot());
+  const about = { terms: termsOf('steer'), base: PARENT, missingAt: null, anchored: [] };
+  for (const word of ['TestEverySessionLoopThatCannotSteerRefusesOne', 'TestEverySessionLoop', 'CannotSteer', 'session-loop']) {
+    const found = await lookAt(repo, { search: word }, about, 4_000, []);
+    assert.match(found.text, new RegExp(`Declared names with "${word}": TestEverySessionLoopThatCannotSteerRefusesOne\\(\\) in src/runner-go/provider_steer_refusal_test\\.go`, 'u'), word);
+  }
+  assert.ok(repo.knows('TestEverySessionLoopThatCannotSteerRefusesOne()'.replace(/\(.*$/u, '')), 'the snapshot knows the name');
+  // End to end with the runner: the index it writes for the eight languages' fixture lists its Go test, and a search finds it.
+  const fixture = JSON.parse(readFileSync(path.join(__dirname, '../../../shared/src/wiki-plan-languages.fixture.json'), 'utf8')) as {
+    index: { files: Array<{ path: string }>; commits: string[]; symbols: Record<string, string[]>; testSymbols: Record<string, string[]> };
+  };
+  const runnerRepo = new ChallengeRepo(challengeSnapshotOf(fixture.index.commits[0]!, 'git', fixture.index, { diff: async () => [], files: async () => ({}) }));
+  assert.match((await lookAt(runnerRepo, { search: 'TestNewServer' }, about, 4_000, [])).text, /Declared names with "TestNewServer": TestNewServer\(\) in gateway\/main_test\.go/u);
+  assert.match((await lookAt(runnerRepo, { search: 'NewServer' }, about, 4_000, [])).text, /NewServer\(\) in gateway\/main\.go/u, 'source names still found');
+});
+
+test('(b) a grep look finds a text inside a file, as path:line and the line, within its bounds, and only what it shows can be quoted', async () => {
+  const calls: Array<{ pattern: string; regex?: boolean; path?: string }> = [];
+  const repo = new ChallengeRepo(contentSnapshot(grepOf(CONTENT_TREE, calls)));
+  const about = { terms: termsOf('evidence'), base: PARENT, missingAt: null, anchored: [] };
+  const shown: ShownText[] = [];
+  const found = await lookAt(repo, { grep: 'BUILD/EVIDENCE', in: 'src/android' }, about, 12_000, shown);
+  assert.equal(found.text, `Lines that hold "BUILD/EVIDENCE" under src/android: 1 in 1 file(s); 1 shown, at most 4 of a file (read a file for the rest).\n${SHOTS_TEST}:2: ${SHOTS_LINE}`);
+  assert.deepEqual(calls, [{ pattern: 'BUILD/EVIDENCE', path: 'src/android' }], 'asked of the runner with its path');
+  assert.deepEqual(shown, [{ path: SHOTS_TEST, kind: 'current', text: SHOTS_LINE }], 'the line can be quoted, at its file');
+  // A regular expression, and the look as the model writes it.
+  assert.deepEqual(lookOf({ grep: 'readText\\(\\)', regex: true, path: './src/android/' }), { grep: 'readText\\(\\)', regex: true, in: 'src/android' });
+  assert.match((await lookAt(repo, { grep: 'readText\\(\\)', regex: true }, about, 12_000, [])).text, new RegExp(`\n${MENU_TEST}:3: ${PIN_LINE.replace(/[().]/gu, '\\$&')}$`, 'u'));
+  // Nothing found, and an invalid pattern, are answers.
+  assert.equal((await lookAt(repo, { grep: 'docs/evidence' }, about, 12_000, [])).text, 'No line of any file holds "docs/evidence".');
+  const invalid = new ChallengeRepo(contentSnapshot(async () => ({ sha: HEAD, hits: [], files: 0, matches: 0, complete: true, invalid: 'Unmatched ( or \\(' })));
+  assert.match((await lookAt(invalid, { grep: 'a(b', regex: true }, about, 12_000, [])).text, /is not a regular expression the search reads \(Unmatched/u);
+  // Bounded: the look's room cuts it, and a line that did not fit was not shown and cannot be quoted.
+  const many = Object.fromEntries(Array.from({ length: 60 }, (_, i) => [`src/f${String(i).padStart(2, '0')}.kt`, `val evidence = "build/evidence/${i}"`]));
+  const wide = new ChallengeRepo(contentSnapshot(grepOf(many)));
+  const cutShown: ShownText[] = [];
+  const cut = await lookAt(wide, { grep: 'build/evidence' }, about, 600, cutShown);
+  assert.ok(cut.text.length <= 600, `${cut.text.length} characters`);
+  assert.match(cut.text, /^Lines that hold "build\/evidence": 60 in 60 file\(s\); 40 shown/u);
+  assert.equal(cutShown.length, cut.text.split('\n').length - 1, 'only the lines in the text were shown');
+  // A folder that moved since its snapshot says so; and where the runner cannot search, the look says that plainly.
+  const folder = challengeSnapshotOf(HEAD, 'folder', { files: [] }, { diff: async () => [], files: async () => ({}),
+    grep: async () => ({ sha: FIX, hits: [{ path: SHOTS_TEST, line: 2, text: SHOTS_LINE }], files: 1, matches: 1, complete: true }) });
+  assert.match((await lookAt(new ChallengeRepo(folder), { grep: 'build/evidence' }, about, 12_000, [])).text, /The folder has changed since its snapshot: these are its files as they are now\./u);
+  assert.match((await lookAt(new ChallengeRepo(contentSnapshot()), { grep: 'build/evidence' }, about, 12_000, [])).text, /^A content search is not available here/u);
+});
+
+/** The source-pin convention (production, method 7): anchored to a file that is there, retired on a name search that found nothing. */
+const SOURCE_PIN = {
+  kind: 'convention', title: 'Source-pin tests quote the calls you change',
+  summary: 'Android unit tests read .kt source text and assert on its calls: changing such a call means updating the test that quotes it.',
+  reason: 'Check whether Android tests still assert on source text.',
+  anchors: [{ path: MENU, state: 'verified' as const }],
+};
+const NOTHING_ENFORCES = { verdict: 'retire', reason: 'No Android test file was found that asserts on source code text: a search for SourcePin finds no path or declared name, so nothing enforces it.',
+  evidence: [{ path: MENU, quote: MENU_LINE }] };
+const PIN_KEEP = { verdict: 'keep', reason: `${MENU_TEST} still reads Menu.kt and asserts on its call.`, evidence: [{ path: MENU_TEST, quote: PIN_LINE }] };
+
+test('(c) a retire that says nothing enforces the rule, with no grep made, is re-asked; with the grep showing the enforcing test it ends keep (the source-pin case)', async () => {
+  const model = agent((prompt) => {
+    if (isSecond(prompt)) return AGREE;
+    const looks = (partsOf(prompt).state.looks ?? []) as Array<{ look: Record<string, unknown> }>;
+    if (looks.some(({ look }) => 'grep' in look)) return PIN_KEEP;
+    if (prompt.includes(UNSEARCHED)) return { look: [{ grep: 'readText()', in: 'src/android/app/src/test' }], why: 'Which tests read source text?' };
+    if (looks.length > 0) return NOTHING_ENFORCES;
+    return { look: [{ search: 'SourcePin' }], why: 'Is there a source-pin test?' };
+  });
+  const found = await researchWikiChallenge(challenge({ ...SOURCE_PIN, payload: {} }), contentSnapshot(grepOf(CONTENT_TREE)), [], model.ask);
+  assert.ok(model.prompts[0]!.includes('{"grep": "<text>"} for the lines of the files that hold a text'), 'the task offers the grep look');
+  assert.ok(model.prompts[0]!.includes('which is how to find where a rule is enforced or followed'), 'and says what it is for');
+  const reasks = model.prompts.filter((prompt) => prompt.includes(UNSEARCHED));
+  assert.equal(reasks.length, 1, 'the retire was re-asked once');
+  assert.match(reasks[0]!, /Your answer was:\n<<<\n[^]*"verdict":"retire"[^]*\n>>>\nIt retires the entry, but no look of yours searched what the files say\. A search finds paths and declared names only[^]*make a grep look for the entry's key text/u);
+  assert.match(reasks[0]!, /Reply now with only the JSON object, nothing before or after it: a look/u, 'it may look now');
+  assert.ok(!model.prompts.some((prompt) => prompt.includes('Your last answer was not taken')), 'not counted as an answer not taken');
+  assert.equal(found.verdict, 'keep', found.rationale);
+  assert.deepEqual(found.evidence, [{ path: MENU_TEST, quote: PIN_LINE }], 'the grep\'s line is the evidence');
+  assert.ok(found.read.includes('grep "readText()" in src/android/app/src/test'), found.read.join(', '));
+  const seconds = model.prompts.filter(isSecond);
+  assert.equal(seconds.length, 1);
+  assert.ok(seconds[0]!.includes(SECOND_GREP_RULE), 'the second reader is told to object to a retire without a grep');
+  assert.ok(seconds[0]!.includes('A search finds paths and declared names only, never what a file says'), 'and the general rule says how to find it');
+
+  // The re-ask is made once: a retire held to after it, with the grep found empty, stands.
+  const gone = agent((prompt) => {
+    if (isSecond(prompt)) return AGREE;
+    if (prompt.includes(UNSEARCHED)) return { look: [{ grep: 'LegacyPanel' }], why: 'Is anything of it left?' };
+    return NOTHING_ENFORCES;
+  });
+  const retired = await researchWikiChallenge(challenge({ ...SOURCE_PIN, payload: {} }), contentSnapshot(grepOf(CONTENT_TREE)), [], gone.ask);
+  assert.equal(gone.prompts.filter((prompt) => prompt.includes(UNSEARCHED)).length, 1);
+  assert.equal(retired.verdict, 'retire', retired.rationale);
+
+  // Where the runner cannot search what files say, nothing is offered or asked about it.
+  const old = agent((prompt) => (isSecond(prompt) ? AGREE : NOTHING_ENFORCES));
+  const kept = await researchWikiChallenge(challenge({ ...SOURCE_PIN, payload: {} }), contentSnapshot(), [], old.ask);
+  assert.equal(kept.verdict, 'retire');
+  assert.ok(!old.prompts.some((prompt) => prompt.includes('"grep"') || prompt.includes(UNSEARCHED) || prompt.includes(SECOND_GREP_RULE)));
+});
+
+test('(c) on the last round the second reader objects to a retire with no grep, and the agent greps and ends keep (the screenshot case, staleness sweep)', async () => {
+  const SHOTS_ENTRY = {
+    id: 'entry-shots', kind: 'convention', title: 'Android screenshot tests write under build/evidence, never into committed docs/evidence',
+    summary: 'Robolectric screenshot tests write their PNGs under src/android/build/evidence/ by default, so a run never overwrites committed docs/evidence.',
+    fields: { rule: 'Screenshot tests write under build/evidence by default.', scope: [SHOTS_TEST] },
+    anchors: [{ type: 'path', path: SHOTS_TEST }], currentRevision: 2, baseRef: PARENT, modifiedPaths: [SHOTS_TEST],
+  };
+  const RETIRE = { verdict: 'retire', reason: 'The screenshot test this was about was removed; no search finds a test writing screenshots, so nothing enforces it.',
+    evidence: [{ path: SHOTS_TEST, quote: 'class DrawerShotsTest {' }] };
+  const model = agent((prompt) => {
+    if (isSecond(prompt)) {
+      const state = JSON.parse(prompt.split('\n\n')[1]!) as { looks?: Array<{ look: Record<string, unknown> }> };
+      const { conclusion } = JSON.parse(prompt.split('\n\n')[2]!) as { conclusion: { verdict: string } };
+      return prompt.includes(SECOND_GREP_RULE) && conclusion.verdict === 'retire' && !(state.looks ?? []).some(({ look }) => 'grep' in look)
+        ? { agree: false, objection: 'It rests on no search finding a screenshot test, and no grep for build/evidence was made.' } : AGREE;
+    }
+    const { state } = partsOf(prompt);
+    const looks = (state.looks ?? []) as Array<{ look: Record<string, unknown> }>;
+    if (looks.some(({ look }) => 'grep' in look)) {
+      return { verdict: 'keep', reason: `${SHOTS_TEST} still writes under build/evidence by default.`, evidence: [{ path: SHOTS_TEST, quote: SHOTS_LINE }] };
+    }
+    if (state.objection) return { look: [{ grep: 'build/evidence' }], why: 'Which tests write under build/evidence?' };
+    return state.roundsLeft === 1 ? RETIRE : { look: [{ search: 'ShotsTest' }] };
+  });
+  const found = await researchWikiStaleness(SHOTS_ENTRY, contentSnapshot(grepOf(CONTENT_TREE)), [], model.ask);
+  assert.ok(!model.prompts.some((prompt) => prompt.includes(UNSEARCHED)), 'on the last round no look can be taken: no re-ask');
+  const seconds = model.prompts.filter(isSecond);
+  assert.equal(seconds.length, 1, 'one second reading');
+  assert.ok(seconds[0]!.includes(SECOND_GREP_RULE));
+  assert.match(found.objection!, /no grep for build\/evidence was made/u);
+  assert.equal(found.verdict, 'keep', found.rationale);
+  assert.deepEqual(found.evidence, [{ path: SHOTS_TEST, quote: SHOTS_LINE }]);
+  assert.ok(found.read.includes('grep "build/evidence"'));
 });

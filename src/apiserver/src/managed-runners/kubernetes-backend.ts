@@ -26,9 +26,19 @@ import {
   type ManagedRunnerBackendTerms,
   type ManagedVolume,
   type ManagedVolumeBacking,
+  type ManagedVolumeGrowth,
   type VerifiedVolume,
 } from './managed-runner-backend';
-import { capacityBudget, computeShare, storageShare, type CapacityBudget, type ComputeAmounts, type StorageAmounts } from './managed-runner-capacity';
+import {
+  capacityBudget,
+  computeShare,
+  quantityUnits,
+  readReservation,
+  storageQuantity,
+  type CapacityBudget,
+  type ComputeAmounts,
+  type StorageAmounts,
+} from './managed-runner-capacity';
 import { observedStop, readFencingReceipt, type ManagedRunnerPredecessor, type ObservedStopProof } from './managed-runner-fencing';
 import type { ManagedRunnerProfile } from './managed-runner-profile';
 import {
@@ -58,7 +68,7 @@ import {
   secretIdentityProblem,
   type ManagedRunnerIdentity,
 } from './managed-runner-resources';
-import { profileDefaultSize, sizedProfile, type ManagedRunnerSized, type ManagedRunnerSizeAmounts } from './managed-runner-size';
+import { profileDefaultSize, runnerVolumeBytes, sizedProfile, type ManagedRunnerSized, type ManagedRunnerSizeAmounts } from './managed-runner-size';
 import { schedulerMessage, unschedulableSince } from './sandbox-queue';
 
 /**
@@ -284,8 +294,8 @@ export class KubernetesBackend implements ManagedRunnerBackend {
     return profileDefaultSize(this.profile);
   }
 
-  storageShare(): StorageAmounts {
-    return storageShare(this.profile);
+  storageShare(mapping?: ManagedRunnerSized): StorageAmounts {
+    return { durableBytes: runnerVolumeBytes(this.profile, mapping) };
   }
 
   // ── the data volume ────────────────────────────────────────────────────────────────────────
@@ -295,9 +305,38 @@ export class KubernetesBackend implements ManagedRunnerBackend {
     return pvc ? volumeOf(pvc) : null;
   }
 
+  /** The claim asks for the size its storage share was taken at (admission takes it first), or its size's share. */
   async createVolume(mapping: ManagedRunner, options: { volumeName?: string } = {}): Promise<KubeVolume> {
-    const pvc = buildManagedPvc(this.identity(mapping), this.profile, options.volumeName);
+    const bytes = readReservation(mapping.reservation)?.storage?.durableBytes ?? this.storageShare(mapping).durableBytes;
+    const pvc = buildManagedPvc(this.identity(mapping), this.profile, options.volumeName, storageQuantity(bytes));
     return volumeOf(await this.createOrReadBack(this.kube.persistentVolumeClaims, pvc));
+  }
+
+  /**
+   * A claim asking for less than `bytes` is raised to it by a JSON Patch that tests its UID first, so only the claim
+   * verified this pass is changed (`growing`, asked). The CSI resizer (Ceph-CSI's `csi-resizer`) grows the RBD image and
+   * the PV; the kubelet grows the XFS filesystem when the next Pod mounts it. Until the PV is that large the volume is
+   * `growing`, so no Pod mounts it before the image has grown. Refused by the API server (403: no `patch` on claims, a
+   * StorageClass without `allowVolumeExpansion`, a quota; 422: the claim is not the one read), it is `refused` and the
+   * Pod starts on the volume as it is. Never shrinks: a claim asking for as much or more is left as it is.
+   */
+  async growVolume(mapping: ManagedRunner, verified: VerifiedVolume, bytes: number): Promise<ManagedVolumeGrowth> {
+    const { pvc } = verified.volume as KubeVolume;
+    const asked = quantityUnits(pvc.spec.resources?.requests?.storage ?? '');
+    if (asked === null) return { state: 'ready' };
+    if (asked < bytes) {
+      try {
+        await this.kube.growPersistentVolumeClaim(mapping.pvcName, pvc.metadata.uid!, storageQuantity(bytes));
+      } catch (error) {
+        if (error instanceof KubeApiError && (error.status === 403 || error.status === 422)) {
+          return { state: 'refused', from: asked, to: bytes, detail: error.message };
+        }
+        throw error;
+      }
+      return { state: 'growing', asked: true, from: asked, to: bytes };
+    }
+    const grown = quantityUnits((verified.backing as KubeBacking).pv.spec.capacity?.storage ?? '');
+    return grown !== null && grown < bytes ? { state: 'growing', asked: false, from: grown, to: bytes } : { state: 'ready' };
   }
 
   volumeProblem(volume: KubeVolume, mapping: ManagedRunner): string | null {

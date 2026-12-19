@@ -123,6 +123,14 @@
  *      be refused as asked before with a different call, and fail the round (extraction) or leave the notes unanswered — and
  *      the round succeeds with no question asked of the model again, no op written twice, and the session's record naming the
  *      case file the extraction read.
+ *  33. a server error the model streams mid-answer in a challenge's investigation (2026-12-17, job 4589d4ec: one triage
+ *      request's `{"error": {..., "code": 500}}` failed an 85-minute run as content): once, the request is retried and the run
+ *      goes on to its verdict; every time, the run still succeeds and that challenge alone keeps the failure; a 4xx error in the
+ *      stream fails the run as content, as before.
+ *  34. an answer that falls into a repetition loop (2026-12-18, `maintenance.job.server.loops`) ends its own piece of work and
+ *      is not asked again: one session of fourteen yields nothing, is named in the report, and the run goes on and moves the
+ *      cursor; three stop the run before anything is recorded, and the next run reads every one again; one challenge, one
+ *      spot check and one swept entry end unanswered beside the ones that were answered.
  *
  *     bash scripts/run-pg-spec.sh src/apiserver/src/wiki-worker/wiki-maintain-job.pg.spec.ts
  *
@@ -159,9 +167,10 @@ import { WikiDocs } from '../wiki/wiki-docs';
 import { WikiHealth } from '../wiki/wiki-health';
 import { WikiPlans } from '../wiki/wiki-plan';
 import { WikiRefusalError, WikiService, type WikiPrincipal } from '../wiki/wiki.service';
+import { WikiRunReads } from '../wiki/wiki-run-reads';
 import { WikiRepoOps, type WikiRepoOpWake } from './wiki-repo-ops';
 import { ORBIT_SPACE_TOPICS } from '../test-support/wiki-orbit-space-topics';
-import { toUuid, WIKI_ANCHOR_RULES, WIKI_CHALLENGE_TRIAGE, WIKI_DOCS_BUILD_JOB, WIKI_JOB, WIKI_LIMITS, WIKI_MAINTAIN_JOB, WIKI_MAINTENANCE_JOB, WIKI_REPO_OP_CAPABILITY, WIKI_REPO_OP_FOLDER_CAPABILITY, WIKI_REPO_OP_READ_CAPABILITY, WIKI_REPO_OPS, WIKI_REPO_PROBE } from '@orbit/shared';
+import { toUuid, WIKI_ANCHOR_RULES, WIKI_CHALLENGE_TRIAGE, WIKI_DOCS_BUILD_JOB, WIKI_JOB, WIKI_LIMITS, WIKI_MAINTAIN_JOB, WIKI_MAINTENANCE_JOB, WIKI_MODEL_QUEUE, WIKI_REPO_OP_CAPABILITY, WIKI_REPO_OP_FOLDER_CAPABILITY, WIKI_REPO_OP_READ_CAPABILITY, WIKI_REPO_OPS, WIKI_REPO_PROBE } from '@orbit/shared';
 import { WikiJobExecutor, WikiJobInfraError, WIKI_JOB_RUNNERS, type WikiJobRunner } from './wiki-job-executor';
 import { claimWikiJobs, reclaimExpiredWikiJobs, WIKI_JOB_HANDED_BACK } from './wiki-jobs';
 import { WikiModelRequestQueue } from './wiki-model-queue.service';
@@ -178,6 +187,8 @@ const URL_ = process.env.COORDINATOR_PG_URL;
 const skip = !URL_;
 
 const KEY = `sk-spec-${randomUUID()}`;
+/** An answer the fake model gives as a stuck model does: the loop of 2026-12-18, and a stream that never ends after it. */
+const STUCK = ' Rau'.repeat(500);
 const MODEL = 'qwen3-coder-spec';
 
 interface Hit {
@@ -187,6 +198,8 @@ interface Hit {
 interface FakeModel {
   base: string;
   answer: (hit: Hit) => string;
+  /** An error object to stream in place of the answer (`data: {"error": ...}`), or null to answer. */
+  fail: (hit: Hit) => Record<string, unknown> | null;
   hits: Hit[];
   /** Waited for before a call is answered: a case holds a call here while it stops the worker. */
   hold: (hit: Hit) => Promise<void>;
@@ -199,6 +212,7 @@ async function fakeModel(): Promise<FakeModel> {
   const state = {
     base: '',
     answer: (): string => '[]',
+    fail: () => null,
     hits,
     hold: async () => undefined,
     close: async () => undefined,
@@ -233,7 +247,19 @@ async function fakeModel(): Promise<FakeModel> {
       };
       response.writeHead(200, { 'content-type': 'text/event-stream' });
       write(event('message_start', { type: 'message_start', message: { model: MODEL, usage: { input_tokens: 3, output_tokens: 1 } } }));
-      write(event('content_block_delta', { type: 'content_block_delta', index: 0, delta: { type: 'text_delta', text: state.answer({ prompt }) } }));
+      const error = state.fail({ prompt });
+      if (error) {
+        write(`data: ${JSON.stringify({ error })}\n\n`);
+        try {
+          response.end();
+        } catch {
+          /* the call was abandoned */
+        }
+        return;
+      }
+      const text = state.answer({ prompt });
+      write(event('content_block_delta', { type: 'content_block_delta', index: 0, delta: { type: 'text_delta', text } }));
+      if (text === STUCK) return;
       write(event('message_delta', { type: 'message_delta', delta: { stop_reason: 'end_turn' }, usage: { output_tokens: 12 } }));
       write(event('message_stop', { type: 'message_stop' }));
       try {
@@ -586,6 +612,7 @@ async function clearWork(h: Harness): Promise<void> {
   runLog.length = 0;
   h.model.hits.length = 0;
   h.model.answer = () => '[]';
+  h.model.fail = () => null;
   h.model.hold = async () => undefined;
   await modelUp(h);
 }
@@ -2755,7 +2782,9 @@ test('every entry of a page keeps its own check across the page and the report b
     return { ...anchor, state: 'verified', regionSha256: ANCHOR_REPO.regionOf(String(anchor.symbol ?? '')) };
   };
 
-  const which = worker(h);
+  // Each changed or missing verdict files a challenge (28 here); this case is about where the verdicts land, so the
+  // run triages none of them: investigating 28 against a model that answers `[]` outlasts the passes below.
+  const which = worker(h, { triageChallengesMax: 0 });
   await pass(h, which, async () => (await jobOf(h, fx.jobId)).state === 'succeeded', { checkAnchor: checkAnchorOf });
 
   const job = await jobOf(h, fx.jobId);
@@ -5226,6 +5255,57 @@ test('a record that arrives between two page reads is extracted with its session
     'what the session recorded mid-run is still ahead of the cursor, for the next run');
 });
 
+// ── An answer that falls into a repetition loop (2026-12-18) ─────────────────────────────────────
+
+/** The session a case file is of, by its title's number (`crossingSessions`). */
+const sessionNumber = (hit: Hit): number => Number(/SESSION: spec page session (\d+)\n/u.exec(hit.prompt)?.[1] ?? -1);
+
+test('one session whose answer falls into a repetition loop yields nothing and is named, and the run goes on with the rest', { skip, timeout: 120_000 }, async () => {
+  const h = await boot();
+  await clearWork(h);
+  const fx = await fixture(h);
+  const ids = await crossingSessions(h, fx, 14);
+  h.model.answer = (hit) => (sessionNumber(hit) === 3 ? STUCK : onePrinciple(hit));
+  h.maintenance.dossierPage = recordingReader(h).reader;
+  await pass(h, worker(h), async () => ['succeeded', 'failed'].includes((await jobOf(h, fx.jobId)).state));
+
+  assert.deepEqual(await crossingReport(h, fx), { state: 'succeeded', sessions: 14, dossiers: 14, extracted: 13, principles: 13, calls: 14 });
+  assert.deepEqual(((await runRow(h, fx.runId)).report as { looped?: string[] }).looped, [ids[2]], 'the session nothing was taken from is named');
+  assert.ok(runLog.some((line) => line.includes(ids[2]!) && line.includes('repetition loop')), 'and logged');
+  const { rows } = await h.sql.query<{ unit: string; state: string; error_kind: string; attempts: number }>(
+    `SELECT "unit", "state", "error_kind", "attempts" FROM "wiki_model_request" WHERE "job_id" = $1 AND "state" <> 'succeeded'`, [fx.jobId]);
+  assert.deepEqual(rows, [{ unit: ids[2], state: 'failed', error_kind: 'other', attempts: 0 }], 'asked once, and not again');
+  const cursor = await h.prisma.wikiCursor.findFirstOrThrow({ where: { spaceId: fx.spaceId, source: 'facts' } });
+  assert.equal(cursor.positionAt?.toISOString(), restedAt(14, 30).toISOString(), 'the cursor moved');
+});
+
+test('three sessions whose answers fall into a loop stop the run as content before anything is recorded, and the next run reads every session again', { skip, timeout: 120_000 }, async () => {
+  const h = await boot();
+  await clearWork(h);
+  const fx = await fixture(h);
+  const ids = await crossingSessions(h, fx, 14);
+  h.model.answer = (hit) => ([3, 7, 12].includes(sessionNumber(hit)) ? STUCK : onePrinciple(hit));
+  h.maintenance.dossierPage = recordingReader(h).reader;
+  const positionOf = async () => (await h.prisma.wikiCursor.findFirst({ where: { spaceId: fx.spaceId, source: 'facts' } }))?.positionAt?.toISOString() ?? null;
+  const before = await positionOf();
+  const which = worker(h);
+  await pass(h, which, async () => ['succeeded', 'failed'].includes((await jobOf(h, fx.jobId)).state));
+  const job = await jobOf(h, fx.jobId);
+  assert.deepEqual([job.state, job.failure_kind], ['failed', 'content'], 'not retried: the next run is the retry');
+  assert.match(job.error ?? '', /^extract: the answers for 3 of 14 session\(s\) fell into a repetition loop/u);
+  const report = (await runRow(h, fx.runId)).report as { looped: string[]; stoppedAt: string; cursorAdvanced?: boolean; ops: { recorded: number } };
+  assert.deepEqual([...report.looped].sort(), [ids[2], ids[6], ids[11]].sort());
+  assert.deepEqual([report.stoppedAt, report.cursorAdvanced, report.ops.recorded], ['extract', undefined, 0]);
+  assert.equal(await positionOf(), before, 'the cursor did not move');
+
+  // The model server is well again: the next run takes every session of the window in, the three among them.
+  h.model.answer = onePrinciple;
+  const next = await runAgain(h, fx);
+  await pass(h, which, async () => ['succeeded', 'failed'].includes((await jobOf(h, next.jobId)).state));
+  const again = await crossingReport(h, { ...fx, ...next });
+  assert.deepEqual([again.state, again.dossiers, again.extracted], ['succeeded', 14, 14]);
+});
+
 // ── A replay after the lease ran out (2026-11-06) ────────────────────────────────────────────────
 
 /**
@@ -5649,6 +5729,133 @@ test('challenge triage resumes at a newer snapshot within the same cap, breaker 
   assert.ok(after.slice(11, max).every((op) => (op.payload as { research: { deferred?: boolean } }).research.deferred));
   await h.service.revertChangeset(h.ownerId, h.ownerId, sets[0]!.id, null);
   assert.equal(await h.prisma.wikiEntry.count({ where: { id: { in: entries }, status: 'active', summary: 'a live entry' } }), entries.length);
+});
+
+/** The error object vLLM streamed in place of a chunk on 2026-12-17, its message shortened. */
+const SERVER_ERROR = { message: 'EngineCore encountered an issue. See stack trace for the root cause.', type: 'InternalServerError', param: null, code: 500 };
+/** The entry title that marks the challenge whose investigation meets the server error. */
+const FLAKY = 'main starts the app (flaky)';
+
+for (const { name, times } of [
+  { name: 'once: the request is retried and the run goes on to its verdict', times: 1 },
+  { name: 'every time: the run still succeeds, and that challenge alone keeps the failure', times: Infinity },
+] as const) {
+  test(`a 500 the model streams mid-answer in a challenge's investigation, ${name}`, { skip, timeout: 120_000 }, async () => {
+    const h = await boot();
+    await clearWork(h);
+    const fx = await fixture(h, { wholeFile: true });
+    noDossiers(h, fx);
+    const [flaky, steady] = await pendingChallenges(h, fx, 2);
+    await h.prisma.wikiEntry.update({ where: { id: flaky }, data: { title: FLAKY } });
+    let failures = 0;
+    h.model.fail = (hit) => {
+      if (!investigating(hit) || materialOf(hit).entry.title !== FLAKY || failures >= times) return null;
+      failures += 1;
+      return SERVER_ERROR;
+    };
+    h.model.answer = (hit) => (secondReading(hit) ? confirmed(hit) : researched('retire'));
+    // A persistent one spends its tries on the queue's backoff (0, then 10 s): more rounds than a run of answers needs.
+    await pass(h, worker(h, { wake: true }), async () => ['succeeded', 'failed'].includes((await jobOf(h, fx.jobId)).state),
+      { filesAt: { [REPO.sha]: { 'src/app.go': FOLDER_APP } }, checkAnchor: runnerAt([]) }, 2_000);
+    const job = await jobOf(h, fx.jobId);
+    assert.equal(job.state, 'succeeded', `the run is not ended by the model server: ${job.error ?? ''}`);
+    const rows = await h.sql.query<{ unit: string; state: string; attempts: number; error_kind: string | null; error: string | null }>(
+      `SELECT "unit", "state", "attempts", "error_kind", "error" FROM "wiki_model_request" WHERE "job_id" = $1 AND "step" = 'triageChallenges'`, [fx.jobId]);
+    const ops = await h.prisma.wikiChangesetOp.findMany({ where: { op: 'challenge', changeset: { spaceId: fx.spaceId } } });
+    const opOf = (entryId: string) => ops.find((op) => op.entryId === entryId)!;
+    const flakyOp = opOf(flaky!);
+    const flakyRows = rows.rows.filter((row) => row.unit.startsWith(`${flakyOp.id}#`));
+    // The challenge that met no error is researched to its verdict either way.
+    assert.equal((opOf(steady!).payload as { research?: { verdict: string } }).research?.verdict, 'retire');
+    assert.equal((await h.prisma.wikiEntry.findUniqueOrThrow({ where: { id: steady! } })).status, 'retired');
+    if (times === 1) {
+      assert.equal(failures, 1);
+      const first = flakyRows.find((row) => row.attempts > 0);
+      assert.ok(first, `the first question was retried: ${JSON.stringify(flakyRows)}`);
+      assert.equal(first.state, 'succeeded');
+      assert.equal((flakyOp.payload as { research?: { verdict: string } }).research?.verdict, 'retire');
+      assert.equal((flakyOp.payload as Prisma.JsonObject).researchFailure, undefined);
+      assert.equal((await h.prisma.wikiEntry.findUniqueOrThrow({ where: { id: flaky! } })).status, 'retired');
+    } else {
+      assert.equal(failures, WIKI_MODEL_QUEUE.streamServerErrorMaxAttempts, 'tried its bounded number of times, no more');
+      assert.equal(flakyRows.length, 1, 'the investigation asked no more after the request ended');
+      assert.deepEqual([flakyRows[0]!.state, flakyRows[0]!.error_kind], ['failed', 'retryable']);
+      const failure = (flakyOp.payload as { researchFailure?: { jobId: string; count: number; why: string } }).researchFailure;
+      assert.ok(failure, 'the challenge carries its failure');
+      assert.equal(failure.jobId, fx.jobId);
+      assert.equal(failure.count, 1);
+      assert.match(failure.why, /the model server kept failing \(stream error InternalServerError: EngineCore encountered an issue/);
+      assert.equal((flakyOp.payload as Prisma.JsonObject).research, undefined);
+      assert.equal(flakyOp.decision, 'pending', 'left open for a later run to ask again');
+      assert.equal((await h.prisma.wikiEntry.findUniqueOrThrow({ where: { id: flaky! } })).status, 'active');
+    }
+  });
+}
+
+test('a challenge, a spot check and a swept entry whose answers fall into a loop each end unanswered alone, and the run goes on', { skip, timeout: 180_000 }, async () => {
+  const h = await boot();
+  await clearWork(h);
+  const OLD_SHA = '1'.repeat(40);
+  const fx = await fixture(h, { wholeFile: true, snapshot: { files: { 'src/app.go': FOLDER_APP }, commits: [REPO.sha, OLD_SHA] } });
+  noDossiers(h, fx);
+  const challenged = await pendingChallenges(h, fx, 2);
+  await h.prisma.wikiEntry.update({ where: { id: challenged[0] }, data: { title: FLAKY } });
+  const cards = await pendingSpotChecks(h, fx, ['add', 'add']);
+  const swept = await anchoredEntries(h, fx.spaceId, randomUUID().slice(0, 8), [0, 1].map(() => [{ type: 'path', path: 'src/app.go' }]));
+  for (const [i, id] of swept.entries()) {
+    await h.prisma.wikiEntry.update({ where: { id }, data: { title: i === 0 ? FLAKY : 'the app starts in main', anchorCheckedRef: OLD_SHA } });
+  }
+  h.model.answer = (hit) => {
+    if (secondReading(hit)) return confirmed(hit);
+    const spot = spotCheckOf(hit);
+    if (spot !== null) return spot === 0 ? STUCK : researched('keep');
+    if (hit.prompt.includes('anchored_path_modified') || investigating(hit)) return materialOf(hit).entry.title === FLAKY ? STUCK : researched('keep');
+    return '{"verdict": "supported", "reason": "ok"}';
+  };
+  await pass(h, worker(h, { wake: true, stalenessSweepMax: 25 }), async () => ['succeeded', 'failed'].includes((await jobOf(h, fx.jobId)).state), {
+    diff: { files: [{ status: 'M', path: 'src/app.go' }], docs: [] },
+    filesAt: { [REPO.sha]: { 'src/app.go': FOLDER_APP }, [OLD_SHA]: { 'src/app.go': `${FOLDER_APP}// before\n` } },
+    checkAnchor: runnerAt([]),
+  }, 2_000);
+  const job = await jobOf(h, fx.jobId);
+  assert.equal(job.state, 'succeeded', job.error ?? '');
+  assert.equal((await runRow(h, fx.runId)).attempts, 1, 'in one attempt');
+
+  const ops = await h.prisma.wikiChangesetOp.findMany({ where: { op: 'challenge', changeset: { spaceId: fx.spaceId } } });
+  const payloadOf = (entryId: string) => ops.find((op) => op.entryId === entryId)!.payload as { research?: { verdict: string }; researchFailure?: { count: number; why: string } };
+  assert.equal(payloadOf(challenged[0]!).researchFailure?.count, 1);
+  assert.match(payloadOf(challenged[0]!).researchFailure!.why, /the answer fell into a repetition loop/u);
+  assert.equal(payloadOf(challenged[1]!).research?.verdict, 'keep', 'the other challenge is settled');
+
+  const card = (i: number) => h.prisma.wikiChangesetOp.findUniqueOrThrow({ where: { id: cards[i]!.opId } });
+  assert.deepEqual([(await card(0)).decision, (await card(1)).decision], ['pending', 'auto_applied']);
+
+  const report = (await runRow(h, fx.runId)).report as unknown as { spotChecks: Record<string, number>; staleness: Record<string, number> };
+  assert.deepEqual([report.spotChecks.checked, report.spotChecks.kept, report.spotChecks.unsettled], [2, 1, 1]);
+  assert.ok(report.staleness.unsettled >= 1 && report.staleness.kept >= 1, JSON.stringify(report.staleness));
+  assert.equal((await h.prisma.wikiEntry.findUniqueOrThrow({ where: { id: swept[0] } })).status, 'active', 'left as it was');
+
+  const { rows } = await h.sql.query<{ step: string; state: string; error_kind: string; attempts: number }>(
+    `SELECT DISTINCT "step", "state", "error_kind", "attempts" FROM "wiki_model_request" WHERE "job_id" = $1 AND "state" <> 'succeeded' ORDER BY "step"`, [fx.jobId]);
+  assert.deepEqual(rows, ['settleSpotChecks', 'stalenessSweep', 'triageChallenges'].map((step) => ({ step, state: 'failed', error_kind: 'other', attempts: 0 })));
+});
+
+test('a 4xx the model streams mid-answer in a challenge\'s investigation still fails the run as content', { skip, timeout: 120_000 }, async () => {
+  const h = await boot();
+  await clearWork(h);
+  const fx = await fixture(h, { wholeFile: true });
+  noDossiers(h, fx);
+  await pendingChallenges(h, fx, 1);
+  h.model.fail = (hit) => (investigating(hit) ? { message: 'the prompt is too long', type: 'BadRequestError', param: null, code: 400 } : null);
+  await pass(h, worker(h, { wake: true }), async () => ['succeeded', 'failed'].includes((await jobOf(h, fx.jobId)).state),
+    { filesAt: { [REPO.sha]: { 'src/app.go': FOLDER_APP } }, checkAnchor: runnerAt([]) });
+  const job = await jobOf(h, fx.jobId);
+  assert.equal(job.state, 'failed');
+  assert.equal(job.failure_kind, 'content');
+  assert.match(job.error ?? '', /^triageChallenges: stream error BadRequestError: the prompt is too long/);
+  const rows = await h.sql.query<{ state: string; attempts: number; error_kind: string }>(
+    `SELECT "state", "attempts", "error_kind" FROM "wiki_model_request" WHERE "job_id" = $1 AND "step" = 'triageChallenges'`, [fx.jobId]);
+  assert.deepEqual(rows.rows.map((row) => [row.state, row.attempts, row.error_kind]), [['failed', 0, 'other']], 'not retried');
 });
 
 test('a second run takes up the challenges never researched, not those whose question waits for the owner', { skip, timeout: 240_000 }, async () => {
@@ -6231,7 +6438,12 @@ test('phase 4 · bounded proactive staleness sweep catches path-modified Machine
 
   const doneJob = await jobOf(h, fx.jobId);
   assert.equal(doneJob.state, 'succeeded', doneJob.error ?? '');
-  assert.equal(stalenessPrompts.length, 2, 'swept both path-modified Machine-Tier entries (excluding confirmed and principle)');
+  const reasked = stalenessPrompts.filter((prompt) => prompt.includes('\n\nYour answer was:\n<<<\n'));
+  assert.equal(stalenessPrompts.length - reasked.length, 2, 'swept both path-modified Machine-Tier entries (excluding confirmed and principle)');
+  // Method 7: the retire quotes only the line the change took out, no file that is there now, so it is re-asked once in the
+  // same round about its grounds (reviewModes.challenge.triage.answers); the retire it holds to is taken.
+  assert.equal(reasked.length, 1, 'the retire no file that is there now backs was re-asked once');
+  assert.match(reasked[0]!, /Client workflow runs macOS Swift tests[^]*It retires the entry, but nothing you quoted from a file that is there now/u);
 
   // Obsolete entry retired via automatic maintenance changeset, and reversible via Revert run!
   const obsoleteAfter = await h.prisma.wikiEntry.findUniqueOrThrow({ where: { id: obsoleteId } });
@@ -6372,4 +6584,176 @@ test('phase 4 · staleness sweep strictly respects 10% breaker and active extrac
   assert.equal(reqs.filter((r) => r.step === 'stalenessSweep').length, 30, 'staleness sweep still runs during extraction cooldown: each of the 15 entries is asked about, and its verdict read a second time');
   const retiredCount = await h.prisma.wikiEntry.count({ where: { id: { in: staleIds }, status: 'retired' } });
   assert.equal(retiredCount, 10, '10% circuit breaker strictly caps staleness sweep retirements at 10 of 100 active entries');
+});
+
+// ── An Automatic space's spot checks, settled by its maintenance (2026-12-17, `reviewModes.spotChecks.settled`) ──
+
+/**
+ * Pending spot checks as a review mode left them, drawn an hour ago: an add's entry at its one revision, or an amend's entry at
+ * revision 2 over a revision 1 that said something else. Each entry is anchored to src/app.go and titled `spot <i> …`.
+ */
+async function pendingSpotChecks(h: Harness, fx: Fixture, cases: ReadonlyArray<'add' | 'amend'>, mode: 'automatic' | 'tiered' = 'automatic'):
+  Promise<Array<{ entryId: string; opId: string }>> {
+  const ownerId = h.ownerId;
+  const ids = await anchoredEntries(h, fx.spaceId, randomUUID().slice(0, 8), cases.map(() => [{ type: 'path', path: 'src/app.go' }]));
+  const drawn = new Date(Date.now() - 3_600_000);
+  const group = await h.prisma.wikiChangeset.create({ data: { ownerId, spaceId: fx.spaceId, origin: 'maintenance', status: 'pending',
+    createdAt: drawn, expiresAt: new Date(Date.now() + 14 * 86_400_000) } });
+  const made: Array<{ entryId: string; opId: string }> = [];
+  for (const [seq, op] of cases.entries()) {
+    const entryId = ids[seq]!;
+    const title = `spot ${seq} main starts the app`;
+    const revision = (n: number, summary: string) => ({ ownerId, entryId, revision: n, title, summary, fields: { definition: 'x', boundaries: 'y' },
+      topics: [], aliases: [], anchors: [{ type: 'path', path: 'src/app.go' }], contentSha256: String(n).repeat(64), authorKind: 'system' });
+    if (op === 'add') {
+      await h.prisma.wikiEntryRevision.create({ data: revision(1, 'a live entry') });
+    } else {
+      await h.prisma.wikiEntryRevision.createMany({ data: [revision(1, 'the app used to start elsewhere'), revision(2, 'a live entry')] });
+    }
+    await h.prisma.wikiEntry.update({ where: { id: entryId }, data: { title, currentRevision: op === 'add' ? 1 : 2, trust: 'auto' } });
+    const row = await h.prisma.wikiChangesetOp.create({ data: {
+      ownerId, changesetId: group.id, seq, op, decision: 'pending', appliedByMode: mode, spotCheck: true, resultRevision: op === 'add' ? 1 : 2,
+      ...(op === 'add' ? { resultEntryId: entryId, payload: { entry: { kind: 'concept', title, summary: 'a live entry' } } }
+        : { entryId, baseRevision: 1, payload: { changes: { summary: 'a live entry' } } }),
+      ...(mode === 'automatic' ? { verificationVerdict: 'supported', verificationReason: 'src/app.go says so.', verificationModel: 'qwen',
+        verifiedAt: drawn } : {}),
+    } });
+    made.push({ entryId, opId: row.id });
+  }
+  return made;
+}
+
+/** Whether a prompt is one of a spot check's investigation, and the place of its entry among `pendingSpotChecks`. */
+const spotCheckOf = (hit: Hit): number | null => {
+  if (!hit.prompt.startsWith('{"trigger":"spot_check"')) return null;
+  return Number(/spot (\d+) main starts the app/u.exec(String(materialOf(hit).entry.title))?.[1] ?? -1);
+};
+
+/** The owner's rejected spot checks of the space: an earlier sample, two of the ten the window reads, answered in Review. */
+async function ownerRejectedSpotChecks(h: Harness, fx: Fixture, count: number): Promise<void> {
+  const seeded = await pendingSpotChecks(h, fx, Array.from({ length: count }, () => 'add' as const));
+  // Only the answers matter to the rate; the entries are left as they were.
+  for (const { opId } of seeded) {
+    await h.prisma.wikiChangesetOp.update({ where: { id: opId }, data: { decision: 'rejected', decisionReason: 'not_true', decidedAt: new Date() } });
+  }
+}
+
+test('an Automatic space\'s next maintenance run researches its pending spot checks and settles them as its own decisions, with Undo, never counted toward the owner\'s reject rate nor tripping the mode', { skip, timeout: 240_000 }, async () => {
+  const h = await boot();
+  await clearWork(h);
+  const ownerId = h.ownerId;
+  const fx = await fixture(h, { wholeFile: true });
+  noDossiers(h, fx);
+  // Two of the ten answers the reject rate reads were the owner's rejections already: two more counted would trip it.
+  await ownerRejectedSpotChecks(h, fx, 2);
+  const cards = await pendingSpotChecks(h, fx, ['add', 'add', 'amend', 'amend']);
+  const verdicts = ['keep', 'retire', 'retire', 'amend'] as const;
+  const asked: number[] = [];
+  h.model.answer = (hit) => {
+    const which = spotCheckOf(hit);
+    if (which === null) return '{"verdict": "supported", "reason": "ok"}';
+    if (secondReading(hit)) return confirmed(hit);
+    asked.push(which);
+    const material = materialOf(hit);
+    assert.equal(material.evidence.files['src/app.go'], FOLDER_APP, 'the same evidence a challenge starts from');
+    if (which >= 2) assert.equal(material.applied.before.summary, 'the app used to start elsewhere', 'an amend\'s question says what it replaced');
+    return researched(verdicts[which]!);
+  };
+  await pass(h, worker(h, { wake: true }), async () => ['succeeded', 'failed'].includes((await jobOf(h, fx.jobId)).state),
+    { filesAt: { [REPO.sha]: { 'src/app.go': FOLDER_APP } }, checkAnchor: runnerAt([]) });
+  const job = await jobOf(h, fx.jobId);
+  assert.equal(job.state, 'succeeded', job.error ?? '');
+  assert.deepEqual([...new Set(asked)].sort(), [0, 1, 2, 3], 'every pending spot check was researched');
+  assert.ok((await requestsOf(h, fx.jobId)).some((row) => row.step === 'settleSpotChecks'), 'on the run\'s own step');
+
+  const ops = await Promise.all(cards.map(({ opId }) => h.prisma.wikiChangesetOp.findUniqueOrThrow({ where: { id: opId } })));
+  const entries = await Promise.all(cards.map(({ entryId }) => h.prisma.wikiEntry.findUniqueOrThrow({ where: { id: entryId } })));
+  // Keep: the card settled by research, the op standing as any its verdict applied, the entry untouched and NOT confirmed.
+  assert.deepEqual([ops[0]!.decision, ops[0]!.answeredBy], ['auto_applied', 'research']);
+  assert.deepEqual([entries[0]!.status, entries[0]!.trust, entries[0]!.currentRevision], ['active', 'auto', 1]);
+  assert.equal((ops[0]!.payload as { spotCheckResearch: { verdict: string } }).spotCheckResearch.verdict, 'keep');
+  // Retire of an add: undone, as Reject would, but retired by maintenance; the card rejected by research.
+  assert.deepEqual([ops[1]!.decision, ops[1]!.decisionReason, ops[1]!.answeredBy], ['rejected', 'not_true', 'research']);
+  assert.equal(entries[1]!.status, 'retired');
+  // Retire of an amend: the revision it replaced put back, unreviewed.
+  assert.deepEqual([ops[2]!.decision, ops[2]!.answeredBy], ['rejected', 'research']);
+  assert.deepEqual([entries[2]!.status, entries[2]!.summary, entries[2]!.trust, entries[2]!.currentRevision],
+    ['active', 'the app used to start elsewhere', 'unreviewed', 3]);
+  // Amend: maintenance's revision with the new text, the entry keeping its trust.
+  assert.deepEqual([ops[3]!.decision, ops[3]!.answeredBy], ['auto_applied', 'research']);
+  assert.deepEqual([entries[3]!.summary, entries[3]!.trust, entries[3]!.currentRevision], ['The app starts here.', 'auto', 3]);
+  const authors = await h.prisma.wikiEntryRevision.findMany({ where: { entryId: { in: [cards[2]!.entryId, cards[3]!.entryId] }, revision: 3 } });
+  assert.deepEqual(authors.map((row) => row.authorKind), ['system', 'system'], 'maintenance\'s own revisions, never the owner\'s');
+
+  // The run's record: one changeset of maintenance's own ops, each naming the card it settled, each undoable alone.
+  const record = await h.prisma.wikiChangeset.findFirstOrThrow({ where: { ownerId, idempotencyKey: `spot-check-triage:${fx.jobId}` },
+    include: { ops: { orderBy: { seq: 'asc' } } } });
+  assert.equal(record.origin, 'maintenance');
+  assert.deepEqual(record.ops.map((op) => [op.op, (op.payload as { settlesSpotCheck: string }).settlesSpotCheck, op.appliedByMode]),
+    [['retire', cards[1]!.opId, 'automatic'], ['amend', cards[2]!.opId, 'automatic'], ['amend', cards[3]!.opId, 'automatic']]);
+  const read = await new WikiRunReads(h.prisma as unknown as PrismaService).changeset(ownerId, record.id, null);
+  assert.deepEqual([...(read.undoableOpIds as string[])].sort(), record.ops.map((op) => op.id).sort());
+  const keptRun = await new WikiRunReads(h.prisma as unknown as PrismaService).changeset(ownerId, ops[0]!.changesetId, null);
+  assert.ok((keptRun.undoableOpIds as string[]).includes(cards[0]!.opId), 'a kept card\'s op is undoable alone in its own run');
+  const report = (await runRow(h, fx.runId)).report as unknown as { spotChecks: Record<string, number> };
+  assert.deepEqual(report.spotChecks, { checked: 4, kept: 1, amended: 1, retired: 2, unsettled: 0, deferred: 0, conflict: 0 });
+
+  // Not the owner's answers: the mode stands, and an owner's rejection now reads three of ten, not five — no trip.
+  const settings = async () => (await h.prisma.wikiSpace.findUniqueOrThrow({ where: { id: fx.spaceId } })).settings as Record<string, unknown>;
+  assert.equal((await settings()).reviewMode, 'automatic');
+  const [fresh] = await pendingSpotChecks(h, fx, ['add']);
+  await h.service.rejectEntry(ownerId, ownerId, fresh!.entryId, { reason: 'not_true' }, null);
+  assert.equal((await settings()).reviewMode, 'automatic', 'maintenance\'s rejections are out of the reject rate\'s window');
+
+  // Undo takes maintenance's retire back alone.
+  const retireOp = record.ops[0]!;
+  await h.service.revertChangeset(ownerId, ownerId, record.id, null, retireOp.id);
+  assert.equal((await h.prisma.wikiEntry.findUniqueOrThrow({ where: { id: cards[1]!.entryId } })).status, 'active', 'Undo restores the entry');
+});
+
+test('a Tiered space\'s spot checks stay the owner\'s: its maintenance run leaves them alone', { skip, timeout: 240_000 }, async () => {
+  const h = await boot();
+  await clearWork(h);
+  const fx = await fixture(h, { wholeFile: true, reviewMode: 'tiered' });
+  noDossiers(h, fx);
+  const [card] = await pendingSpotChecks(h, fx, ['add'], 'tiered');
+  h.model.answer = (hit) => (spotCheckOf(hit) === null ? '{"verdict": "supported", "reason": "ok"}' : researched('retire'));
+  await pass(h, worker(h, { wake: true }), async () => ['succeeded', 'failed'].includes((await jobOf(h, fx.jobId)).state),
+    { filesAt: { [REPO.sha]: { 'src/app.go': FOLDER_APP } }, checkAnchor: runnerAt([]) });
+  const job = await jobOf(h, fx.jobId);
+  assert.equal(job.state, 'succeeded', job.error ?? '');
+  assert.equal((await requestsOf(h, fx.jobId)).filter((row) => row.step === 'settleSpotChecks').length, 0, 'nothing researched');
+  const op = await h.prisma.wikiChangesetOp.findUniqueOrThrow({ where: { id: card!.opId } });
+  assert.deepEqual([op.decision, op.answeredBy], ['pending', null]);
+  assert.equal((op.payload as Record<string, unknown>).spotCheckResearch, undefined);
+  assert.equal((await h.prisma.wikiEntry.findUniqueOrThrow({ where: { id: card!.entryId } })).status, 'active');
+  assert.equal(await h.prisma.wikiChangeset.count({ where: { idempotencyKey: `spot-check-triage:${fx.jobId}` } }), 0);
+});
+
+test('a spot check whose investigation gives no answer stays pending as it was, and a later run asks again within failuresMax', { skip, timeout: 240_000 }, async () => {
+  const h = await boot();
+  await clearWork(h);
+  const fx = await fixture(h, { wholeFile: true });
+  noDossiers(h, fx);
+  const [card] = await pendingSpotChecks(h, fx, ['add']);
+  h.model.answer = (hit) => (spotCheckOf(hit) === null ? '{"verdict": "supported", "reason": "ok"}' : UNREADABLE);
+  const run = async (which: { jobId: string }) => {
+    await pass(h, worker(h, { wake: true }), async () => ['succeeded', 'failed'].includes((await jobOf(h, which.jobId)).state),
+      { filesAt: { [REPO.sha]: { 'src/app.go': FOLDER_APP } }, checkAnchor: runnerAt([]) });
+    const job = await jobOf(h, which.jobId);
+    assert.equal(job.state, 'succeeded', job.error ?? '');
+    const op = await h.prisma.wikiChangesetOp.findUniqueOrThrow({ where: { id: card!.opId } });
+    assert.deepEqual([op.decision, op.answeredBy, op.decidedAt], ['pending', null, null], 'the card is left as it is');
+    return { asked: (await requestsOf(h, which.jobId)).filter((row) => row.step === 'settleSpotChecks').length,
+      payload: op.payload as { spotCheckResearch?: unknown; spotCheckResearchFailure?: { count: number } } };
+  };
+  for (let round = 1; round <= WIKI_CHALLENGE_TRIAGE.failuresMax; round += 1) {
+    const { asked, payload } = await run(round === 1 ? fx : await runAgain(h, fx));
+    assert.ok(asked > 0, `run ${round} asked`);
+    assert.equal(payload.spotCheckResearch, undefined);
+    assert.equal(payload.spotCheckResearchFailure?.count, round);
+  }
+  assert.equal((await run(await runAgain(h, fx))).asked, 0, 'and not for ever');
+  const entry = await h.prisma.wikiEntry.findUniqueOrThrow({ where: { id: card!.entryId } });
+  assert.deepEqual([entry.status, entry.trust, entry.currentRevision], ['active', 'auto', 1]);
 });

@@ -640,6 +640,7 @@ struct ConsoleView: View {
                                                               sessionLive: console.isLive),
                                    paused: foldsChrome(console) || foldsBand(console),
                                    revealJob: { console.revealJob($0) },
+                                   hasJobCard: { console.hasJobCard($0) },
                                    stopJob: { try await console.stopJob($0) })
                 // The tasks this session's agent created, beside the code the bar below
                 // carries — the session's two kinds of output, together.
@@ -1757,6 +1758,9 @@ struct TranscriptView: View {
         .environment(\.subagentWakes, console.subagentWakes)
         .environment(\.subagentQueuedWakes, console.subagentQueuedWakes)
         .environment(\.subagentStopAction, { console.stopSubagentRun(runID: $0) })
+        // The tasks the create rows draw, so a reply's own link to one is not a second card.
+        .environment(\.createdLinkKeys, console.createdLinkKeys)
+        .environment(\.noteCreatedLinks, { console.noteCreatedLinks($0) })
         // Each owner request's ending turn, for the request's card to say where it stands, with Send now.
         .environment(\.resolutionTurns, console.resolutionTurns(
             turnRunning: (app.session(id: console.sessionID)?.effectiveRunStatus ?? console.state.status) == .running))
@@ -3424,7 +3428,7 @@ struct TranscriptItemView: View {
             } else {
                 // Same as above: with no session to read the armed retry off, or to retry through,
                 // what's left is the runtime's own sentence.
-                Label(notice.message, systemImage: "clock.fill")
+                Label(notice.shownMessage, systemImage: "clock.fill")
                     .foregroundStyle(.secondary).textSelection(.enabled)
             }
         case .notice(let id, let message, _):

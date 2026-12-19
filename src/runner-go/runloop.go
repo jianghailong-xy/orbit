@@ -2000,6 +2000,13 @@ func runLoop(cfg *RunnerConfig) (bool, func()) {
 	// The sign-in relay reclaims the slot an add-account attempt leaves empty; a slot one of this
 	// runner's live sessions is stuck to is not one it may take away.
 	login := &loginRelay{liveSessionIDs: pool.sessionIDs}
+	// The account's other runners' sign-ins the owner finishes in this runner's browser (login_cloud_browser.go).
+	cloudSignIns := newCloudSignIns(func() loginBrowser {
+		if b := runnerBrowser(); b != nil {
+			return b
+		}
+		return nil
+	}, t.cloudBrowserSignInResult)
 	install := &installRelay{}
 	// What the stop waits for besides the sessions (shutdownSequence), and what a self-update waits
 	// out first: the heartbeat's operations and an engine install.
@@ -2406,7 +2413,8 @@ func runLoop(cfg *RunnerConfig) (bool, func()) {
 			sent := time.Now()
 			var workload *ManagedWorkload
 			if currentManagedInstance() != nil {
-				report := managedBeatWorkload(sleeper, dedupe.Load(), managedWorkloadCounts(pool, &heartbeatOps, login, install), draining)
+				report := managedBeatWorkload(sleeper, dedupe.Load(), managedWorkloadCounts(pool, &heartbeatOps, login, install), draining,
+					func() bool { return !managedWorkloadCounts(pool, &heartbeatOps, login, install).idle() })
 				workload = &report
 			}
 			probes := agentDirs.snapshot()
@@ -2913,6 +2921,10 @@ func runLoop(cfg *RunnerConfig) (bool, func()) {
 					default:
 					}
 				}
+			}
+			// Other runners' sign-ins to finish in this runner's browser: the whole list, each beat that carries one.
+			if list := resp.CloudBrowserSignIns; list != nil {
+				cloudSignIns.apply(*list)
 			}
 			// The owner's Clear saved logins: stop the browser and delete its profile. On its own goroutine, since
 			// stopping Chrome waits for it to exit; the beat it asks for right after reports profileClearedAt.

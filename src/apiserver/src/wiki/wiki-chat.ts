@@ -1,3 +1,4 @@
+import type { TurnSenderClient } from '../sessions/turn-sender-client';
 import { BadRequestException, ConflictException, Injectable, NotFoundException, Optional } from '@nestjs/common';
 import { Prisma } from '@prisma/client';
 import {
@@ -109,6 +110,8 @@ export class WikiChat {
     body: unknown,
     actingSessionId: string | null,
     credential?: AuthCredential,
+    /** The app the person opened it from (Session.openingSenderClient): first in the runner's queue. */
+    senderClient?: TurnSenderClient,
   ): Promise<WikiChatCreateAnswer> {
     refuseActingSession(actingSessionId, 'making a wiki chat');
     const input = (body !== null && typeof body === 'object' && !Array.isArray(body) ? body : {}) as Record<string, unknown>;
@@ -161,6 +164,7 @@ export class WikiChat {
     const session = await this.sessions.create(ownerId, dto, {
       credential,
       openedBy: 'WIKI_CHAT',
+      openingSenderClient: senderClient,
       wikiChat: {
         spaceId: space.id,
         clientTurnId: input.clientTurnId,

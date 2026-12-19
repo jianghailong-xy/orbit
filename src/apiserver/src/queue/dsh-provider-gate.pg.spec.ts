@@ -83,6 +83,8 @@ test('P1b DeepSeek Harness provider gate on PostgreSQL', { timeout: 300_000 }, a
       await db.modelProvider.create({ data: {
         slug, label: 'Harness', runtime, enabled, ownerId: shared ? null : ownerId,
         baseUrl: 'https://api.deepseek.com', apiKeyEnc: encryptSecret(key),
+        // A key with no model of its own is refused at dispatch (docs/mocks/provider-key-no-models).
+        models: [{ value: 'deepseek-v4-pro', label: 'DeepSeek V4 Pro' }],
       } });
       return { slug, key };
     };

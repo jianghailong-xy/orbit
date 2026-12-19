@@ -452,3 +452,24 @@ test('a report naming something that is not an account is refused', async () => 
   await assert.rejects(() => h.report({ status: 'done', attempt: 'not a start' }), BadRequestException);
   assert.equal(h.writes.length, writes);
 });
+
+test('loginState carries when a completed sign-in started until that account is signed out or removed', async () => {
+  const h = harness();
+  const started = await h.post({ engine: 'claude', account: SLOT });
+  assert.equal(started.at, undefined);
+
+  await h.report({ status: 'done', attempt: attemptOf(h.row), account: SLOT });
+  const done = await h.state();
+  assert.equal(done.status, 'done');
+  assert.equal(done.at, attemptOf(h.row));
+
+  // A removal/sign-out of ANOTHER account leaves this login's timestamp intact.
+  h.row.accountRemoveEngine = 'claude';
+  h.row.codexAccountRemoveAccount = 'default';
+  h.row.codexAccountRemoveAt = new Date((h.row.loginAt as Date).getTime() + 1_000);
+  assert.equal((await h.state()).at, attemptOf(h.row));
+
+  // A removal/sign-out of THIS account after the login drops `at` so no session card reads it as still signed in.
+  h.row.codexAccountRemoveAccount = SLOT;
+  assert.equal((await h.state()).at, undefined);
+});

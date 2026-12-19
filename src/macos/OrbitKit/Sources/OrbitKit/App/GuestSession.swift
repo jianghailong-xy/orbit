@@ -338,6 +338,58 @@ public enum GuestHeldTurns {
     }
 }
 
+/// The head's messages still waiting to be delivered (`queued`), as the guest view draws them (web
+/// GuestSessionPage `othersQueued`, `queuedMessageEvent`): after the transcript, each as the `user`
+/// event its echo will be — so it is headed the same before and after a runner takes it: the owner's a
+/// plain bubble, an outsider's `From <name>` — with "Queued" under it, until its echo is read.
+public enum GuestQueuedMessages {
+    /// The tag under each one.
+    public static let tag = "Queued"
+    /// The seqs they take: below the guest's held and sent messages, after every real event.
+    static let firstSeq = RunEvent.sentinelSeq - GuestSentTurns.drawnSeqs - 2_000
+
+    /// The ones to draw, in the head's order: not one whose echo — a `user` event of its turn — is
+    /// `echoed`, not one of `own` (the guest's own turns, sent from this view or on their own list,
+    /// which draw it themselves), and not one a guest named `myName` sent. Ids compare in either spelling.
+    public static func others(_ listed: [GuestQueuedMessage], echoed: [String], own: [String],
+                              myName: String?) -> [GuestQueuedMessage] {
+        guard !listed.isEmpty else { return [] }
+        let drawn = Set((echoed + own).map(PublicID.storageKey))
+        let me = myName?.trimmingCharacters(in: .whitespacesAndNewlines)
+        return listed.filter { q in
+            if let me, !me.isEmpty, q.externalSender?.source == ExternalSender.guestSource,
+               q.externalSender?.name == me { return false }
+            return !drawn.contains(PublicID.storageKey(q.turnId))
+        }
+    }
+
+    /// The `user` turn ids an event list holds: what `others` reads as echoed.
+    public static func echoed(_ events: [RunEvent]) -> [String] {
+        events.compactMap { $0.type == .user ? $0.turnId : nil }
+    }
+
+    /// Each as the `user` event its echo will be: its words, its images (read through the guest door,
+    /// as the echo's are), its translation and who sent it when the owner did not.
+    public static func events(_ shown: [GuestQueuedMessage]) -> [RunEvent] {
+        shown.enumerated().map { i, q in
+            var payload: [String: JSONValue] = ["text": .string(q.content)]
+            if !q.attachments.isEmpty {
+                payload["attachments"] = .array(q.attachments.map {
+                    .object(["id": .string($0.id), "mime": .string($0.mimeType)])
+                })
+            }
+            if let translation = q.translation { payload["translation"] = translation }
+            if let from = q.externalSender {
+                var sender: [String: JSONValue] = ["source": .string(from.source)]
+                if let name = from.name { sender["name"] = .string(name) }
+                payload["externalSender"] = .object(sender)
+            }
+            return RunEvent(seq: firstSeq + i, type: .user, ts: q.createdAt.isEmpty ? nil : q.createdAt,
+                            turnId: q.turnId, payload: .object(payload))
+        }
+    }
+}
+
 /// Shared with me: the rows, and whether the group is drawn at all.
 public enum SharedWithMe {
     /// How often the list is read again: a session can be shared with you, or stop being, at any time.

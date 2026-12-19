@@ -333,6 +333,10 @@ public struct RunnerEngineHealth: Codable, Equatable, Sendable, Identifiable {
     /// unknown — OpenCode's free models need none. Absent otherwise, when Orbit keys run on OpenCode,
     /// and from an older runner.
     public let openCodeNoKey: Bool?
+    /// Pi only: the runner's own Pi configuration (`~/.pi/agent` and Pi's provider variables there) holds
+    /// no credential, so a session on "Pi's own config" cannot run. `auth` stays unknown. Absent otherwise,
+    /// and from an older runner (shared `RunnerEngineHealth.piNoKey`).
+    public let piNoKey: Bool?
     /// OpenCode only: this account has at least one enabled Orbit API key that runs on OpenCode
     /// (set by the server on runner views when local `auth` is not `yes`).
     public let openCodeOrbitKeys: Bool?
@@ -352,9 +356,10 @@ public struct RunnerEngineHealth: Codable, Equatable, Sendable, Identifiable {
                 authSource: String? = nil, planUsage: PlanUsageSnapshot? = nil,
                 installationError: String? = nil, dsh: DshRuntimeHealth? = nil, kimiRegion: String? = nil,
                 removedDefault: RunnerRemovedDefault? = nil, openCodeNoKey: Bool? = nil,
-                openCodeOrbitKeys: Bool? = nil) {
+                openCodeOrbitKeys: Bool? = nil, piNoKey: Bool? = nil) {
         self.engine = engine
         self.openCodeNoKey = openCodeNoKey
+        self.piNoKey = piNoKey
         self.openCodeOrbitKeys = openCodeOrbitKeys
         self.installationError = installationError
         self.dsh = dsh
@@ -1023,6 +1028,20 @@ public struct PlanUsageRateLimitReset: Codable, Equatable, Sendable {
     public var isSupported: Bool { support == "SUPPORTED" }
 }
 
+/// An Antigravity quota read that ended without an answer (shared `PlanUsageReadError`): agy's own
+/// error, whether it reads as the machine not reaching Google, and when it was tried.
+public struct PlanUsageReadError: Codable, Equatable, Sendable {
+    public let message: String
+    public let network: Bool
+    public let at: String
+
+    public init(message: String, network: Bool, at: String) {
+        self.message = message
+        self.network = network
+        self.at = at
+    }
+}
+
 /// Antigravity's remaining quota for one weekly or 5-hour bucket.
 public struct PlanUsageBucket: Codable, Equatable, Sendable {
     public let id: String
@@ -1129,6 +1148,9 @@ public struct PlanUsageSnapshot: Codable, Equatable, Sendable {
     /// `codexAccountSnapshot`).
     public var accounts: [String: PlanUsageSnapshot]? = nil
     public let buckets: [PlanUsageBucket]?
+    /// Antigravity only: why the account's latest `/usage` read gave no buckets (shared
+    /// `PlanUsageReadError`). Never beside `buckets`; nil from older runners.
+    public var readError: PlanUsageReadError? = nil
 
     public init(provider: String? = nil, fiveHour: PlanUsageWindow? = nil,
                 sevenDay: PlanUsageWindow? = nil, sevenDayOpus: PlanUsageWindow? = nil,

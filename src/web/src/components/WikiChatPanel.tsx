@@ -185,6 +185,7 @@ import { useScheduleRunOfSession, useSessionScheduleCards, useSessionScheduleIns
 import { wikiDocSectionPath } from '../lib/wikiDocs';
 import { wikiPlanDocPath, wikiPlanPath } from '../lib/wikiPlan';
 import { wikiSettingsPath } from '../lib/wikiReviewMode';
+import { firstOpenableWorkspace } from '../lib/workspaceOrder';
 
 /**
  * What a page that docks the chat makes it (board drive-chat 01, owner Q1 A): its words, where its chats are read and
@@ -255,7 +256,8 @@ const noHistory = (q: string): ChatHistoryOptions => ({
  * The panel the round button opens (design §4.1, board 42 ①): docked on the right of the page, or over it, or a
  * sheet, by the window's width (`wikiChatLayout`). Its head is the chat's title — pressed, the space's chats —
  * then `+` a new chat, `↗` the full session page, `✕` hide it (the chat goes on). A new chat's one line under the
- * head is Runs in, the workspace alone (board 43 ②); once the chat runs no workspace is shown, as on the session page.
+ * head is Runs in, the workspace alone (board 43 ②), but not a Wiki chat's, which runs in the account's default workspace
+ * (owner 12-18); once the chat runs no workspace is shown, as on the session page.
  * The conversation is the session page's own (`SessionConversation`, with the approval cards answerable here), and
  * so is the composer (`SessionComposer`, board 43 ② ④ ⑤): the page and the selection are the first chips of its
  * attachment row, and everything else in it — pictures and files, the slash menu, the mode, the model with its effort
@@ -1126,8 +1128,12 @@ function WikiChatNew({
   // A new Drive chat runs on Claude Code only (S7c): a seed naming another engine is read as Claude Code's, so the
   // composer never offers another engine's models (the server would refuse the create DRIVE_CHAT_ENGINE_UNSUPPORTED).
   const seed = cloud?.seed ? (driveChatEngineSupported(cloud.seed.engine) ? cloud.seed : { ...cloud.seed, engine: 'claude', provider: 'claude', model: null }) : null;
-  const runsIn = list && !cloud
-    ? wikiChatRunsIn(origin.choices ? { workspace: list.workspace, choices: origin.choices } : list, picked)
+  const workspaces = useQuery(workspacesQuery());
+  // A Wiki chat starts on the account's default workspace when it may run there (owner 12-18); held until the
+  // workspaces are read, so Runs in does not open on the remembered one and then move.
+  const defaultId = origin.space ? firstOpenableWorkspace(workspaces.data ?? [])?.id ?? null : null;
+  const runsIn = list && !cloud && !(origin.space && workspaces.isPending)
+    ? wikiChatRunsIn(origin.choices ? { workspace: list.workspace, choices: origin.choices } : list, picked, defaultId)
     : null;
   const workspace = runsIn?.kind === 'chosen' ? runsIn.workspace : null;
   // Where a message may be typed and sent: a chosen workspace, or Orbit Cloud awake or asleep (the first message wakes it).
@@ -1135,7 +1141,6 @@ function WikiChatNew({
   // The model, mode, effort and speed a chat on `workspace` starts with unless the owner picks others, read as a new
   // session of that workspace reads them: the workspace's provider and model, the runner's catalogue, the account's
   // mode and effort.
-  const workspaces = useQuery(workspacesQuery());
   const me = useQuery(meQuery());
   const workspaceRow = cloud ? undefined : workspaces.data?.find(w => w.id === workspace?.id);
   const row = cloud ? seed : workspaceRow;
@@ -1260,7 +1265,8 @@ function WikiChatNew({
 
   return (
     <>
-      {runsIn?.kind === 'chosen' && !lead && (
+      {/* A Wiki chat draws no Runs in line: it runs in the account's default workspace (owner 12-18). */}
+      {runsIn?.kind === 'chosen' && !lead && !origin.space && (
         <div className="wk-chat-run">
           <span className="k">{WIKI_CHAT_RUNS_IN}</span>
           <WikiChatPick

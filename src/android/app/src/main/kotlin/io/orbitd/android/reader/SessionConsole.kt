@@ -271,6 +271,8 @@ internal class SessionConsole(val app: OrbitApplication, val handle: SessionHand
 
     /** The newest message of a person the window holds, set by the reader as the window moves. */
     var lastUser by mutableStateOf<io.orbitd.android.core.realtime.RunEvent?>(null)
+    /** True when a retryable/auth failure landed after [lastUser]'s `turn_end`, so only the server knows which turn failed. */
+    var failureAfterAnswer by mutableStateOf(false)
     /** What the server would re-send, asked for when the window holds no words of the reader's (`GET …/retry-message`): a run's
      * message sits thousands of events behind the window. */
     var serverRetryText by mutableStateOf(""); private set
@@ -287,10 +289,13 @@ internal class SessionConsole(val app: OrbitApplication, val handle: SessionHand
     val retryAtMs get() = detail?.string("retryAt")?.let { runCatching { java.time.Instant.parse(it).toEpochMilli() }.getOrNull() }
     /** Attempts spent on the current outage — what separates "never armed" from "gave up". */
     val retryAttempts get() = (detail?.get("retryAttempts") as? JsonPrimitive)?.intOrNull ?: 0
-    /** Whether the window holds words of the reader's own to re-send: theirs, not another Orbit session's. */
-    val retryWordsAreTheReaders get() = lastUser?.let { it.personWords().isNotBlank() && it.fields["sessionMessage"] !is JsonObject } == true
-    /** What a Retry re-sends: the reader's words on screen, else the server's answer. */
-    val retryText get() = if (retryWordsAreTheReaders) lastUser!!.personWords().trim() else serverRetryText
+    /** Whether the window holds words of the reader's own to re-send: theirs, not another Orbit session's, and not already answered. */
+    val retryWordsAreTheReaders get() = !failureAfterAnswer && lastUser?.let { it.personWords().isNotBlank() && it.fields["sessionMessage"] !is JsonObject } == true
+    /** What a Retry re-sends: the reader's words on screen (original untranslated text when present), else the server's answer. */
+    val retryText get() = if (retryWordsAreTheReaders) {
+        (lastUser!!.fields["translation"] as? JsonObject)?.string("original")?.trim()?.takeIf { it.isNotEmpty() }
+            ?: lastUser!!.personWords().trim()
+    } else serverRetryText
     /** The card's continue state: nothing of anybody's to re-send, and no words of the reader's here that their own send would carry. */
     val retryContinues get() = serverNothingToResend && !retryWordsAreTheReaders
 

@@ -10,7 +10,12 @@ import kotlin.math.ceil
 
 /** One auto-retry row of the transcript (OrbitKit `AutoRetryNotice`, projected by [EngineReading]): the runtime's own sentence,
  * which failure it is, whether the session went on past it, and whether the bubble it would re-send is the line right above. */
-internal data class AutoRetryNotice(val message: String, val quota: Boolean, val stale: Boolean, val afterUserMsg: Boolean, val tsMs: Long? = null)
+internal data class AutoRetryNotice(val message: String, val quota: Boolean, val stale: Boolean, val afterUserMsg: Boolean, val tsMs: Long? = null,
+    /** How many identical failures in a row this card stands for (web `times`): one outage, one card. */
+    val times: Int = 1) {
+    /** The runtime's sentence as the card quotes it: with its count when it came more than once. */
+    val shownMessage: String get() = if (times > 1) "$message  ×$times" else message
+}
 
 /**
  * What the auto-retry card shows (OrbitKit `AutoRetryLogic`, web `AutoRetryCard`): the transcript supplies the failure, the
@@ -63,7 +68,7 @@ internal object AutoRetryLogic {
         val takenOver: TaskRunHandoff.Conflict?,
         /** The provider could not answer on the session's model, and another may: the card's "Or another model:" row, whose press
          * re-sends on the composer's next model ([modelAfterCurrent]), which the session then stays on (docs/mocks/agy-output-retries,
-         * web and iOS parity). Wherever Retry is, except a quota (its window is the account's) and a dropped connection. */
+         * web and iOS parity). Wherever Retry is, except a quota (its window is the account's) and a dropped connection or unreachable Google. */
         val offersOtherModel: Boolean = false,
     )
 
@@ -107,9 +112,19 @@ internal object AutoRetryLogic {
         // The runner's own connection broke before the provider answered (Antigravity's `request failed:`):
         // the card names the machine and its network instead of the provider's API (web parity).
         val dropped = !quota && EngineErrors.isDroppedConnectionErrorText(notice.message)
+        // Antigravity's own "network issue" sentence: Google could not be reached, but unlike a dropped connection it does not
+        // say nothing ran, so the card does not promise that (web parity).
+        val unreachable = !quota && EngineErrors.isNetworkIssueErrorText(notice.message)
+        // Antigravity exiting abnormally mid-turn or during ACP handshake (web parity).
+        val exited = !quota && EngineErrors.isAntigravityExitedErrorText(notice.message)
+        // Runner filesystem error while inspecting the checkout before starting (web parity).
+        val checkoutInspect = !quota && EngineErrors.isCheckoutInspectErrorText(notice.message)
+        val runnerLocal = dropped || unreachable || exited || checkoutInspect
         val runner = runnerName?.takeIf { it.isNotEmpty() }?.let { "“$it”" }
 
-        val title = when { gaveUp -> "Auto-retry gave up"; quota -> window.first; dropped -> "Connection dropped"; else -> "Provider unavailable" }
+        val title = when { gaveUp -> "Auto-retry gave up"; quota -> window.first; dropped -> "Connection dropped"
+            unreachable -> "Can’t reach Google"; exited -> "Antigravity exited unexpectedly"
+            checkoutInspect -> "Couldn’t read the checkout"; else -> "Provider unavailable" }
         // Why there is no Retry, said where it would have been: the failure landed on a turn nobody sent.
         val nothingToSend = if (quota) "Nothing to re-send — the limit landed on a turn that wasn’t yours."
             else "Nothing to re-send — the failure landed on a turn that wasn’t yours."
@@ -117,6 +132,9 @@ internal object AutoRetryLogic {
             gaveUp -> if (quota) "Tried $attempts times — the quota still reports as spent. Over to you."
                 else if (dropped) "Tried $attempts times — the connection to Google still drops. Check " +
                     (runner?.let { "$it’s" } ?: "the runner’s") + " network, then retry."
+                else if (unreachable) "Tried $attempts times — ${runner ?: "the runner"} still can’t reach Google. Check its network, then retry."
+                else if (exited) "Tried $attempts times — Antigravity keeps exiting on ${runner ?: "the runner"}. Check its memory and disk space, then retry."
+                else if (checkoutInspect) "Tried $attempts times — ${runner ?: "the runner"} still can’t read the checkout. Check its disk, then retry."
                 else "Tried $attempts times — the API is still failing. Over to you."
             quota -> {
                 val on = runnerName?.let { if (it.isEmpty()) "" else " on “$it”" }.orEmpty()
@@ -129,6 +147,12 @@ internal object AutoRetryLogic {
             }
             else -> (if (dropped) "The connection from ${runner ?: "this runner"} to Google broke before the model answered — " +
                 "nothing about your message caused it, and nothing ran. If this keeps happening, check that machine’s proxy or VPN."
+                else if (unreachable) "${runner ?: "This runner"} couldn’t reach Google’s server — nothing about your message caused it. " +
+                    "If this keeps happening, check that machine’s proxy or VPN."
+                else if (exited) "Antigravity stopped on ${runner ?: "this runner"} before finishing the turn — nothing about your message caused it. " +
+                    "If this keeps happening, check that machine’s memory and disk space."
+                else if (checkoutInspect) "${runner ?: "This runner"} hit a filesystem error while checking the checkout before starting — " +
+                    "nothing about your message caused it, and nothing ran. If this keeps happening, check that machine’s disk."
                 else "The $provider API could not answer — nothing about your message caused it.") +
                 when { continues -> " $nothingToSend"; needsYou -> " Auto-retry is off."; else -> "" }
         }
@@ -147,11 +171,13 @@ internal object AutoRetryLogic {
             retryNowTitle = if (!offered) null else if (armed) (if (continues) "Continue now anyway" else "Retry now anyway")
                 else (if (continues) "Continue" else "Retry now"),
             retryNowNote = if (!offered) null else if (armed) (if (quota) "The quota hasn’t reset yet — this will likely fail again."
-                else if (dropped) "The connection may still drop — this could fail again."
+                else if (dropped || unreachable) "The connection may still drop — this could fail again."
+                else if (exited) "The runner may still be under load — this could fail again."
+                else if (checkoutInspect) "The disk error may not have cleared — this could fail again."
                 else "The API may still be failing — this could fail again.") else if (continues) "Sends “$continueMessage”" else null,
             quotesRetryText = live && !firing && hasRetryText && !notice.afterUserMsg && taken == null,
             takenOver = taken,
-            offersOtherModel = offered && !quota && !dropped,
+            offersOtherModel = offered && !quota && !runnerLocal,
         )
     }
 

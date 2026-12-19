@@ -131,15 +131,12 @@ export function BackgroundShellsTray({
               shell={s}
               progress={liveProgress.get(s.toolUseId) ?? s.progress}
               expanded={expandedId === s.shellId}
-              onToggle={() => {
-                // A bg_run job's row goes to its Job card, as the Agents list goes to a run's block (R1).
-                const card = s.kind === 'job' ? jobCardOf(s.shellId) : null;
-                if (card) {
-                  setOpen(false);
-                  card.scrollIntoView({ block: 'center', behavior: 'smooth' });
-                  return;
-                }
-                setExpandedId((id) => (id === s.shellId ? null : s.shellId));
+              onToggle={() => setExpandedId((id) => (id === s.shellId ? null : s.shellId))}
+              // An opened job row offers its Job card, when the card is on the page; the click itself
+              // opens the row in place (2026-12-17, replacing R1's click-to-scroll).
+              onGoToCard={(card) => {
+                setOpen(false);
+                card.scrollIntoView({ block: 'center', behavior: 'smooth' });
               }}
               onStop={
                 sessionId && s.kind === 'job' && s.status === 'running' && s.stoppable
@@ -299,12 +296,14 @@ function BgShellRow({
   progress,
   expanded,
   onToggle,
+  onGoToCard,
   onStop,
 }: {
   shell: BgShell;
   progress?: TaskProgress;
   expanded: boolean;
   onToggle: () => void;
+  onGoToCard: (card: HTMLElement) => void;
   /** A running bg_run job its runner can stop (R3); unset for anything else. */
   onStop?: () => Promise<unknown>;
 }) {
@@ -312,6 +311,7 @@ function BgShellRow({
   const task = shell.kind === 'agent' || shell.kind === 'workflow';
   // Where a running workflow is, or what a running agent is on — the second line of its row.
   const line = task && shell.status === 'running' && progress ? progressTrayLine(progress) : null;
+  const card = expanded && shell.kind === 'job' ? jobCardOf(shell.shellId) : null;
   return (
     <div className={`bg-shell bg-shell-${shell.status}${expanded ? ' bg-shell-open' : ''}`}>
       <div className="bg-shell-head" onClick={onToggle}>
@@ -370,6 +370,11 @@ function BgShellRow({
               {shell.latestOutputTs ? ` · updated ${relAge(shell.latestOutputTs)}` : ''}
             </div>
           </Tooltip>
+          {card && (
+            <button type="button" className="chat-subagent-link bg-shell-goto" onClick={() => onGoToCard(card)}>
+              Go to card
+            </button>
+          )}
         </div>
       )}
     </div>

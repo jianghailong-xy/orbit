@@ -318,6 +318,47 @@ test('a source or quota Antigravity cannot mean is dropped, and no other engine 
   }
 });
 
+test('a Google quota read that ended without an answer says why, without the account or its token', () => {
+  const read = (entry: Record<string, unknown>) => sanitizeRunnerEngines([entry])![0];
+  // A MacBook that could not reach Google (2026-12-16): agy's first line, as the runner sends it.
+  const failed = {
+    message: 'Eligibility check failed: Post "https://daily-cloudcode-pa.googleapis.com/v1internal:loadCodeAssist": EOF',
+    network: true,
+    at: '2026-12-16T12:30:00Z',
+  };
+  const usage = { provider: 'antigravity', readError: failed };
+  // The read fails while the sign-in is kept (yes) or not yet answered (unknown): both say why.
+  for (const auth of ['yes', 'unknown']) {
+    assert.deepEqual(read({ engine: 'antigravity', installed: true, auth, authSource: 'google', planUsage: usage }).planUsage, {
+      provider: 'antigravity',
+      readError: { ...failed, at: '2026-12-16T12:30:00.000Z' },
+    }, auth);
+  }
+  // A sign-out or a key has no Google read of Default's to explain.
+  for (const [auth, authSource] of [['no', 'google'], ['yes', 'env_key']]) {
+    assert.equal(read({ engine: 'antigravity', installed: true, auth, authSource, planUsage: usage }).planUsage, undefined, `${auth}/${authSource}`);
+  }
+  // Buckets are the answer: an error beside them is not kept.
+  assert.equal(read({ engine: 'antigravity', installed: true, auth: 'yes', authSource: 'google',
+    planUsage: { ...GOOGLE_USAGE, readError: failed } }).planUsage?.readError, undefined);
+  // An added account's own failed read is kept under its id.
+  const accounts = read({ engine: 'antigravity', installed: true, auth: 'yes', authSource: 'google',
+    planUsage: { provider: 'antigravity', accounts: { '5c2e91a0': { provider: 'antigravity', readError: { ...failed, network: false } } } } }).planUsage?.accounts;
+  assert.deepEqual(accounts, { '5c2e91a0': { provider: 'antigravity', readError: { ...failed, network: false, at: '2026-12-16T12:30:00.000Z' } } });
+  // agy's words are one line, with no address or token, at most 300 characters.
+  const scrubbed = read({ engine: 'antigravity', installed: true, auth: 'yes', authSource: 'google', planUsage: { readError: {
+    message: 'account owner@example.com refused\ntoken ya29.a0AfB_not-real and 1//0gRefresh-not-real', network: 'yes', at: '2026-12-16T12:30:00Z',
+  } } }).planUsage?.readError;
+  assert.deepEqual(scrubbed, { message: 'account <email> refused token <token> and <token>', network: false, at: '2026-12-16T12:30:00.000Z' });
+  const long = read({ engine: 'antigravity', installed: true, auth: 'yes', authSource: 'google',
+    planUsage: { readError: { ...failed, message: 'x'.repeat(500) } } }).planUsage?.readError?.message;
+  assert.equal(long?.length, 301);
+  // No message or no time is nothing to show.
+  for (const readError of [{ network: true, at: failed.at }, { message: '  ', at: failed.at }, { message: 'x' }, { message: 'x', at: 'soon' }, 'EOF']) {
+    assert.equal(read({ engine: 'antigravity', installed: true, auth: 'yes', authSource: 'google', planUsage: { readError } }).planUsage, undefined);
+  }
+});
+
 test('the Google quota keeps the four bucket fields and nothing that could name the account', () => {
   const [entry] = sanitizeRunnerEngines([
     {
@@ -400,6 +441,22 @@ test("OpenCode's no-key answer is carried for OpenCode alone, and never beside a
   );
   for (const [auth, openCodeNoKey] of [['yes', true], ['unknown', 'true'], ['unknown', 1], ['unknown', false]] as const) {
     assert.equal('openCodeNoKey' in sanitizeRunnerEngines([{ engine: 'opencode', installed: true, auth, openCodeNoKey }])![0], false);
+  }
+});
+
+test("Pi's no-key answer is carried for Pi alone, and never beside a yes", () => {
+  assert.deepEqual(
+    sanitizeRunnerEngines([
+      { engine: 'pi', installed: true, auth: 'unknown', piNoKey: true },
+      { engine: 'opencode', installed: true, auth: 'unknown', piNoKey: true },
+    ]),
+    [
+      { engine: 'opencode', installed: true, auth: 'unknown' },
+      { engine: 'pi', installed: true, auth: 'unknown', piNoKey: true },
+    ],
+  );
+  for (const [auth, piNoKey] of [['yes', true], ['unknown', 'true'], ['unknown', 1], ['unknown', false]] as const) {
+    assert.equal('piNoKey' in sanitizeRunnerEngines([{ engine: 'pi', installed: true, auth, piNoKey }])![0], false);
   }
 });
 

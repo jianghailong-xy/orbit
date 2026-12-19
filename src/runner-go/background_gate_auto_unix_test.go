@@ -11,7 +11,7 @@ import (
 	"time"
 )
 
-// bg_run over the socket, as every engine reaches it, on DeepSeek Harness, Cursor, Grok and Antigravity: in Auto each of
+// bg_run over the socket, as every engine reaches it, on DeepSeek Harness, Cursor, Grok, Antigravity and Pi: in Auto each of
 // autoUnaskedCommands starts at once, files no card and runs, as on Claude Code; in Default and Accept Edits the same
 // command waits on a card showing it and does not run; in Plan and Don't Ask it is refused, files nothing and does not
 // run. git, docker, ssh and curl are stubs first on the session's own PATH that only note that they ran, so nothing here
@@ -37,7 +37,7 @@ func TestBgGateAutoStartsEveryJobOverTheSocket(t *testing.T) {
 		data, _ := os.ReadFile(ran)
 		return string(data)
 	}
-	for _, engine := range []string{providerDsh, providerCursor, providerGrok, providerAntigravity} {
+	for _, engine := range []string{providerDsh, providerCursor, providerGrok, providerAntigravity, providerPi} {
 		for _, mode := range []string{"auto", "default", "acceptEdits", "plan", "dontAsk"} {
 			for _, command := range autoUnaskedCommands {
 				t.Run(engine+"/"+mode+"/"+command, func(t *testing.T) {

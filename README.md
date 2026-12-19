@@ -59,7 +59,7 @@ per session. Agents work concurrently; you review the diffs and choose what to m
 collisions, but it is not a security boundary.
 
 **3. Access to private infrastructure.** Put a runner on a machine that already has the repository, internal CLI,
-VPN, or cluster access. Runners poll outward, and a risky command can appear as an approval card before it
+VPN, or cluster access. Runners connect outward, and a risky command can appear as an approval card before it
 proceeds. The runner account still has the OS access you grant it.
 
 ## A tour
@@ -117,10 +117,10 @@ show the same pages. The narrated walkthrough is the [90-second demo](docs/90-se
    subagent on another, from your machine to Orbit Cloud or back, with the server relaying the request and the
    result ([more below](#many-machines-on-one-piece-of-work)).
 3. **The runner starts a harness** (Claude Code, Codex, OpenCode, Kimi and others), optionally in a git worktree of
-   its own. The harness calls its model directly, and uses Orbit's tools through `orbit mcp` to file tasks, update
-   the wiki, read and write Drive, and ask you for a decision. On an Orbit Cloud runner, with Drive turned on, the
-   Drive is also mounted as a local folder, `~/Drive`: the agent reads and writes your files there as it would any
-   other file, with no upload or download step.
+   its own. The harness calls its model directly (or, on some account pools, through the server's model gateway),
+   and uses Orbit's tools through `orbit mcp` to file tasks, update the wiki, read and write Drive, and ask you for a
+   decision. On an Orbit Cloud runner, with Drive turned on, the Drive is also mounted as a local folder, `~/Drive`:
+   the agent reads and writes your files there as it would any other file, with no upload or download step.
 4. **You watch and decide.** The transcript streams to every screen as it happens. A command the permission mode
    holds back waits as an approval card until you allow or deny it, and you can interrupt or redirect a run.
 5. **The record stays.** Sessions, task results and comments stay on the server, so the next session, on any
@@ -217,7 +217,7 @@ machine; the UI shows **Runner online** after the first heartbeat. Then check th
 
 ```bash
 orbit status
-orbit doctor   # is Claude Code, Codex, Kimi Code, or OpenCode installed and signed in?
+orbit doctor   # which engines are installed and signed in?
 ```
 
 Install and authenticate at least one supported runtime on the runner; Orbit does not move engine credentials to
@@ -250,9 +250,9 @@ exact commit, tool versions, elapsed time, and where provider availability block
 | --- | --- |
 | Work that outlives a chat | Durable projects, task lists, dependencies, comments, resumable sessions, and searchable history |
 | Parallel work | Optional per-session git worktrees, diff review, and an explicit human merge decision |
-| Private infrastructure | Outbound-polling runners beside the repositories, CLIs, credentials, VPNs, and internal networks you choose to expose |
+| Private infrastructure | Runners that connect outward, beside the repositories, CLIs, credentials, VPNs, and internal networks you choose to expose |
 | Human control | Permission modes, live approval cards, status, usage, and the ability to interrupt or redirect a run |
-| Several runtimes | Claude Code, Codex, Kimi Code, and OpenCode, plus configured compatible providers |
+| Several runtimes | Claude Code, Codex, Kimi Code, Antigravity CLI, OpenCode, DeepSeek Harness, Cursor CLI, Grok Build, and Pi, plus configured compatible providers |
 | Several screens | Responsive web UI plus native macOS, iPhone/iPad, and Android clients ([orbitd.io/download](https://orbitd.io/download)) |
 
 Orbit coordinates and supervises agents; it does not guarantee that an agent finishes correctly without review,
@@ -267,13 +267,13 @@ The diagram is under [How Orbit works](#how-orbit-works).
 - **Runner:** a small static Go CLI registers a machine, claims work, drives the selected local runtime, and
   reports heartbeats, transcripts, approvals, and outcomes.
 - **Harness:** the coding agent a runner starts for each session (Claude Code, Codex, OpenCode, Kimi and others).
-  It calls its model directly from the runner, and reaches Orbit's tools (tasks, wiki, Drive, approvals) through
-  `orbit mcp`, which the runner gives it over stdio.
+  It calls its model from the runner, directly or, on some account pools, through the server's model gateway, and
+  reaches Orbit's tools (tasks, wiki, Drive, approvals) through `orbit mcp`, which the runner gives it over stdio.
 - **Orbit Cloud:** optional [managed runners](docs/self-hosting.md#managed-runners), off by default: a container
   per account (Docker on the server's host, or Kubernetes) that sleeps when idle and reaches the server like any
   other runner.
-- **Clients and gateway:** Vite/React web plus shared SwiftUI clients; nginx serves the web and `/api` from one
-  origin in the Compose deployment.
+- **Clients and gateway:** Vite/React web, shared SwiftUI clients for macOS and iPhone/iPad, and an Android client;
+  nginx serves the web, `/api` and the runner link from one origin in the Compose deployment.
 
 Runners connect outward; the control plane needs no inbound access to a runner. That is a network topology, not a
 sandbox: agent processes inherit the runner OS account's permissions. Use least-privilege accounts, unique
@@ -329,8 +329,9 @@ by engine and provider, so verify the behavior you need before relying on it.
 <details>
 <summary><strong>Which agent runtimes are supported?</strong></summary>
 
-Claude Code, Codex, Kimi Code, and OpenCode. The runtime must be installed and authenticated on the runner;
-`orbit doctor` is the first diagnostic. Feature parity across engines is not promised.
+Claude Code, Codex, Kimi Code, Antigravity CLI, OpenCode, DeepSeek Harness, Cursor CLI, Grok Build, and Pi. The
+runtime must be installed and authenticated on the runner; `orbit doctor` is the first diagnostic. Feature parity
+across engines is not promised.
 
 </details>
 

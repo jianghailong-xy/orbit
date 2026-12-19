@@ -1,8 +1,8 @@
 import XCTest
 @testable import OrbitKit
 
-/// The project page's remaining web sections — the overview's banners, the coordinator's dispatch
-/// box, Blockers, the Run queue, the criteria card's framing and the task rows' tags — case by case.
+/// The project page's remaining web sections — the overview's banners, the coordinator's press,
+/// Blockers, the Run queue, the criteria card's framing and the task rows' tags — case by case.
 final class ProjectPageSectionsTests: XCTestCase {
 
     // MARK: overview
@@ -36,20 +36,6 @@ final class ProjectPageSectionsTests: XCTestCase {
     }
 
     // MARK: coordinator
-
-    func testTheDispatchBoxCountsTheOpenWorkBehindTheConversation() {
-        XCTAssertEqual(ProjectPage.dispatchNote(openTaskCount: 7, finished: false).heading, "Manual dispatch")
-        XCTAssertEqual(ProjectPage.dispatchNote(openTaskCount: 7, finished: false).text,
-                       "7 open tasks are coordinated from this conversation.")
-        XCTAssertEqual(ProjectPage.dispatchNote(openTaskCount: 1, finished: false).text,
-                       "1 open task is coordinated from this conversation.")
-        XCTAssertEqual(ProjectPage.dispatchNote(openTaskCount: nil, finished: false).text,
-                       "Open tasks are coordinated from this conversation.")
-        XCTAssertEqual(ProjectPage.dispatchNote(openTaskCount: 0, finished: false).text, "No open tasks remain.")
-        let finished = ProjectPage.dispatchNote(openTaskCount: 2, finished: true)
-        XCTAssertEqual(finished.heading, "Open work")
-        XCTAssertEqual(finished.text, "A completed conversation is told nothing new — and 2 open tasks still point at it.")
-    }
 
     func testTheCoordinatorsPressSaysWhatWaitsOnTheReader() {
         XCTAssertEqual(ProjectPage.coordinatorPress(finished: false, waiting: 1), "Review 1 request")

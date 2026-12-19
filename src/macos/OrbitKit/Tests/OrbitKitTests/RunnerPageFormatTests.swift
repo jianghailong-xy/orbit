@@ -504,6 +504,46 @@ final class RunnerPageFormatTests: XCTestCase {
         XCTAssertFalse(RunnerPageFormat.accountNoQuotaLimit(claude, engine: "codex", account: "default"))
     }
 
+    /// An Antigravity read that ended without an answer says so in place of the buckets (board 08): the
+    /// verdict, agy's own words and what to check — Default's on the engine's own snapshot, an added
+    /// account's under its id. Not for a signed-out account, not once buckets are back, and not for a
+    /// runner that never said why (still "No quota reported").
+    func testAnAntigravityQuotaReadThatFailedSaysWhy() throws {
+        let eof = "Eligibility check failed: Post \"https://daily-cloudcode-pa.googleapis.com/v1internal:loadCodeAssist\": EOF"
+        let accounts: [[String: Any]] = [["id": "default", "auth": "yes", "home": "/Users/derien/.orbit/antigravity/google"],
+                                         ["id": "5c2e91a0", "name": "Work", "auth": "unknown",
+                                          "home": "/Users/derien/.orbit/antigravity-accounts/5c2e91a0"]]
+        func machine(_ planUsage: [String: Any]) throws -> Runner {
+            try runner(Self.wikovaJSON, ["engines": [["engine": "antigravity", "installed": true, "version": "1.5.32",
+                                                      "auth": "yes", "authSource": "google", "accounts": accounts,
+                                                      "planUsage": planUsage]]])
+        }
+        let now = try XCTUnwrap(ISO8601DateFormatter().date(from: "2026-12-16T12:32:00Z"))
+        let failed = try machine(["provider": "antigravity",
+                                  "readError": ["message": eof, "network": true, "at": "2026-12-16T12:30:00Z"],
+                                  "accounts": ["5c2e91a0": ["provider": "antigravity",
+                                                            "readError": ["message": "Antigravity is not available in your region",
+                                                                          "network": false, "at": "2026-12-16T11:32:00Z"]]]])
+        XCTAssertEqual(RunnerPageFormat.accountQuotaReadFailure(failed, engine: "antigravity", account: "default", auth: "yes", now: now),
+                       .init(title: "Couldn’t read quota — Google didn’t answer", message: eof,
+                             hint: "Check this machine’s network or proxy for googleapis.com · Tried 2m ago"))
+        XCTAssertEqual(RunnerPageFormat.accountQuotaReadFailure(failed, engine: "antigravity", account: "5c2e91a0", auth: "unknown", now: now),
+                       .init(title: "Couldn’t read quota", message: "Antigravity is not available in your region", hint: "Tried 1h ago"))
+        // A signed-out account says Sign In, not why its quota is missing.
+        XCTAssertNil(RunnerPageFormat.accountQuotaReadFailure(failed, engine: "antigravity", account: "default", auth: "no", now: now))
+        // Buckets are the answer.
+        let read = try machine(["provider": "antigravity", "fetchedAt": "2026-12-16T12:30:00Z",
+                                "buckets": [["id": "gemini-weekly", "window": "weekly", "remainingFraction": 0.93]],
+                                "readError": ["message": eof, "network": true, "at": "2026-12-16T12:30:00Z"]])
+        XCTAssertNil(RunnerPageFormat.accountQuotaReadFailure(read, engine: "antigravity", account: "default", auth: "yes", now: now))
+        // A runner that never said why: nothing to say beyond "No quota reported".
+        let silent = try runner(Self.wikovaJSON, ["engines": [["engine": "antigravity", "installed": true, "auth": "yes",
+                                                               "authSource": "google", "accounts": accounts]]])
+        XCTAssertNil(RunnerPageFormat.accountQuotaReadFailure(silent, engine: "antigravity", account: "default", auth: "yes", now: now))
+        // Only Antigravity reads its quota this way.
+        XCTAssertNil(RunnerPageFormat.accountQuotaReadFailure(failed, engine: "codex", account: "default", auth: "yes", now: now))
+    }
+
     /// A machine that reports one provider at a time sends Claude flat, its added accounts' snapshots
     /// at the payload's top level: rebuilding the snapshot without them left every added account
     /// "No quota reported" while Default — whose windows a flat payload's own are — read fine.

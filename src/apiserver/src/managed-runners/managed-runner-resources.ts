@@ -1,4 +1,5 @@
 import type { PersistentVolume, PersistentVolumeClaim, Pod, Secret } from './kube-client';
+import { storageQuantity, storageShare } from './managed-runner-capacity';
 import type { ManagedRunnerProfile } from './managed-runner-profile';
 
 /**
@@ -248,10 +249,17 @@ export interface ManagedRunnerIdentity {
 }
 
 /**
- * The data volume's claim. `volumeName`, a pool volume's PV reserved for this claim (`reservedClaimRef`), makes it bind
- * to that PV instead of a new one: the claim is the same fixed-name claim either way, with the same marks.
+ * The data volume's claim, asking for `storage`: the runner's storage share (managed-runner-size.ts `runnerVolumeBytes`),
+ * by default a runner's of the profile's size. `volumeName`, a pool volume's PV reserved for this claim
+ * (`reservedClaimRef`), makes it bind to that PV instead of a new one: the claim is the same fixed-name claim either way,
+ * with the same marks.
  */
-export function buildManagedPvc(identity: ManagedRunnerIdentity, profile: ManagedRunnerProfile, volumeName?: string): PersistentVolumeClaim {
+export function buildManagedPvc(
+  identity: ManagedRunnerIdentity,
+  profile: ManagedRunnerProfile,
+  volumeName?: string,
+  storage = storageQuantity(storageShare(profile).durableBytes),
+): PersistentVolumeClaim {
   return {
     apiVersion: 'v1',
     kind: 'PersistentVolumeClaim',
@@ -267,7 +275,7 @@ export function buildManagedPvc(identity: ManagedRunnerIdentity, profile: Manage
       storageClassName: profile.storage.className,
       accessModes: ['ReadWriteOnce'],
       volumeMode: 'Filesystem',
-      resources: { requests: { storage: profile.storage.capacity } },
+      resources: { requests: { storage } },
       ...(volumeName ? { volumeName } : {}),
     },
   };

@@ -6,6 +6,7 @@ import {
   ENGINE_CLI_NAMES,
   KIMI_LOGIN_REGION_V1,
   KIMI_REGIONS,
+  LOGIN_CLOUD_BROWSER_V1,
   LOGIN_RUNNER_BROWSER_V1,
   type KimiRegion,
   type LoginEngine,
@@ -76,7 +77,7 @@ export const inFlight = (s: RunnerLoginState['status'] | null | undefined) =>
 
 /** The slice of GET /runners this card reads back: whether that machine's probe has caught up, and
  *  for Kimi whether it can be told a site and which one its login is on. */
-type ProbedRunner = { id: string; engines?: RunnerEngineHealth[] | null; capabilities?: string[] | null };
+type ProbedRunner = { id: string; engines?: RunnerEngineHealth[] | null; capabilities?: string[] | null; managed?: boolean };
 
 /** Does the runner's own probe now say this engine is signed in? "unknown" is not a yes — the
  *  wait below is bounded precisely because a CLI that won't answer never becomes one. Given an
@@ -120,7 +121,7 @@ export function probeReportsSignedIn(
  *  older one only reports on its next heartbeat, so this is a check-in (30s) plus the probe, with
  *  room for one missed heartbeat. */
 const PROBE_POLL_MS = 4000;
-const PROBE_WAIT_MS = 90_000;
+export const PROBE_WAIT_MS = 90_000;
 
 /** What the parked tab shows until the CLI prints its URL, so it doesn't read as a dead popup. */
 const WAITING_PAGE = `<!doctype html><meta charset="utf-8"><title>Signing in…</title>
@@ -154,6 +155,8 @@ export function RunnerSignIn({
   engine = 'claude',
   account,
   accountName,
+  since,
+  hidden,
   onDone,
   onSignedIn,
   onUseApiKey,
@@ -168,6 +171,13 @@ export function RunnerSignIn({
   /** Sign in a NEW account, which the runner adds under this name. The button waits for one: a
    *  blank name would read as no account at all, which is the runner's own login. */
   accountName?: string;
+  /** When the failure this card answers happened (ISO 8601). A finished sign-in on this runner,
+   *  engine and account started at or after `since` is this failure's recovery — even when it was
+   *  completed on Machines & models or before this page remounted. */
+  since?: string | null;
+  /** Hide the relay controls once the parent card itself draws the signed-in state, while keeping
+   *  this component mounted so its probe catch-up poll and viewer cleanup finish. */
+  hidden?: boolean;
   onDone?: () => void;
   /** Told once this card reports the sign-in it watched as done, so the row it opened under can say so
    *  before the runner list catches up. */
@@ -319,7 +329,11 @@ export function RunnerSignIn({
   // The same goes for the other accounts of this engine: a card for one says nothing about
   // another's sign-in. A card adding an account owns only the sign-in it started, because until the runner
   // names the slot it added, that sign-in names no account at all.
-  const ownAccount = adding ? startedHere : account === undefined || s?.account === account;
+  const ownAccount = adding
+    ? startedHere
+    : account === undefined
+      ? !s?.account || s.account === 'default'
+      : (s?.account ?? 'default') === account;
   const mine = !s?.engine || (s.engine === engine && ownAccount);
   const reported = mine ? (s?.status ?? null) : null;
   const page = signInPage(s?.url);
@@ -330,10 +344,20 @@ export function RunnerSignIn({
   // attempt rather than whether that machine's credentials are good now. A card raised by a later
   // failure would open on "Signed in — this runner is ready" left over from a sign-in that has
   // since expired or been logged out — the one thing it must never claim while the engine is
-  // signed out. So an outcome is only reported if this card watched the sign-in that produced it;
-  // one already finished when the card arrives is history, and the card opens on its button, the
-  // same as for a runner that has never signed in from the browser.
-  const status = refused ? 'failed' : watched || inFlight(reported) ? reported : null;
+  // signed out. So an outcome is only reported if this card watched the sign-in that produced it,
+  // or if `since` proves the sign-in started at or after the failure (and the probe agrees or is
+  // still inside its catch-up window); an older outcome is history, and the card opens on its button.
+  const sinceMs = since ? Date.parse(since) : Number.NaN;
+  const loginAtMs = s?.at ? Date.parse(s.at) : Number.NaN;
+  const checkSinceProbe = !adding && reported === 'done' && !watched && Number.isFinite(sinceMs) && Number.isFinite(loginAtMs) && loginAtMs >= sinceMs;
+  const sinceRunners = useQuery({
+    ...runnersQuery(),
+    enabled: checkSinceProbe,
+  }).data as ProbedRunner[] | undefined;
+  const completedSince =
+    checkSinceProbe
+    && (probeReportsSignedIn(sinceRunners, runnerId, engine, account) || Date.now() - loginAtMs < PROBE_WAIT_MS);
+  const status = refused ? 'failed' : watched || completedSince || inFlight(reported) ? reported : null;
   const failure = refused ? SIGN_IN_LINK_REFUSED : s?.message;
   const err = (start.error ?? submit.error) as Error | undefined;
 
@@ -343,15 +367,23 @@ export function RunnerSignIn({
 
   // Use the runner's browser (docs/runner-browser-engine-sign-in-design.md): offered while a link waits, on the
   // account's own Orbit Cloud runner when its browser is on (the browser's state answers) and the runner can open a
-  // sign-in there. Its tab opens on the press, in control, and the runner opens the link in it.
+  // sign-in there. Its tab opens on the press, in control, and the runner opens the link in it. On any other runner
+  // (§9), the same with the account's Orbit Cloud browser, when the Orbit Cloud runner can sign another runner in.
   const linkWaiting = (status === 'awaiting_code' || status === 'awaiting_approval') && !!page;
-  const declaresRunnerBrowser = useQuery({
+  const browserRunnerId = useQuery({
     ...runnersQuery(),
     enabled: linkWaiting,
-    select: (list) => !!(list as ProbedRunner[]).find((r) => r.id === runnerId)?.capabilities?.includes(LOGIN_RUNNER_BROWSER_V1),
-  }).data === true;
-  const runnerBrowser = useQuery({ ...runnerBrowserQuery(runnerId), enabled: linkWaiting && declaresRunnerBrowser });
-  const canUseRunnerBrowser = linkWaiting && declaresRunnerBrowser && !!runnerBrowser.data;
+    select: (list): string | null => {
+      const runners = list as ProbedRunner[];
+      if (runners.find((r) => r.id === runnerId)?.capabilities?.includes(LOGIN_RUNNER_BROWSER_V1)) return runnerId;
+      const cloud = runners.find((r) => r.managed && r.id !== runnerId);
+      return cloud?.capabilities?.includes(LOGIN_CLOUD_BROWSER_V1) ? cloud.id : null;
+    },
+  }).data ?? null;
+  const viaCloud = browserRunnerId !== null && browserRunnerId !== runnerId;
+  const browserName = viaCloud ? 'the Orbit Cloud browser' : "the runner's browser";
+  const runnerBrowser = useQuery({ ...runnerBrowserQuery(browserRunnerId ?? runnerId), enabled: linkWaiting && !!browserRunnerId });
+  const canUseRunnerBrowser = linkWaiting && !!browserRunnerId && !!runnerBrowser.data;
   const runnerBrowserSignIn = useMutation({
     mutationFn: () => api<RunnerLoginState>(`/runners/${runnerId}/browser/sign-in`, { method: 'POST' }),
     onSuccess: put,
@@ -360,7 +392,7 @@ export function RunnerSignIn({
   // left to show (the runner closes the sign-in's own tab too). Only one this card opened can be closed from here.
   const viewer = useRef<Window | null>(null);
   const showRunnerBrowser = () => {
-    viewer.current = openRunnerBrowserTab(runnerId, true) ?? viewer.current;
+    viewer.current = openRunnerBrowserTab(browserRunnerId ?? runnerId, true) ?? viewer.current;
   };
   const pressRunnerBrowser = () => {
     showRunnerBrowser();
@@ -378,17 +410,19 @@ export function RunnerSignIn({
   const offersRunnerBrowser = canUseRunnerBrowser && !runnerBrowserGoing;
   const runnerBrowserButton = (
     <button className="rsi-open-alt" onClick={pressRunnerBrowser} disabled={runnerBrowserSignIn.isPending} type="button">
-      <DesktopOutlined /> In the runner's browser
+      <DesktopOutlined /> {viaCloud ? 'In the Orbit Cloud browser' : "In the runner's browser"}
     </button>
   );
   const runnerBrowserNote = (copyLink?: ReactNode) => (
     <div className="rsi-runner-browser">
       {s?.browser === 'failed' && (
-        <div className="rsi-warn">Couldn't open the sign-in page in the runner's browser. Open it in this browser instead.</div>
+        <div className="rsi-warn">Couldn't open the sign-in page in {browserName}. Open it in this browser instead.</div>
       )}
       {runnerBrowserSignIn.error && <div className="rsi-warn">{(runnerBrowserSignIn.error as Error).message}</div>}
       <div className="rsi-hint">
-        The runner's browser keeps you signed in there; agents on this runner can use it.
+        {viaCloud
+          ? 'The Orbit Cloud browser keeps you signed in there; agents on Orbit Cloud can use it.'
+          : "The runner's browser keeps you signed in there; agents on this runner can use it."}
         {copyLink && <> {copyLink}</>}
       </div>
     </div>
@@ -400,10 +434,10 @@ export function RunnerSignIn({
       <div className="rsi-row">
         <LoadingOutlined />{' '}
         {s?.browser === 'requested'
-          ? "Opening the sign-in page in the runner's browser…"
+          ? `Opening the sign-in page in ${browserName}…`
           : codeFromBrowser
-            ? "Finish signing in in the runner's browser. Orbit takes the code from there."
-            : "Finish signing in in the runner's browser."}
+            ? `Finish signing in in ${browserName}. Orbit takes the code from there.`
+            : `Finish signing in in ${browserName}.`}
       </div>
       <div className="rsi-links">
         <button className="rsi-link" onClick={showRunnerBrowser} type="button">
@@ -535,6 +569,8 @@ export function RunnerSignIn({
     const tick = setInterval(() => setClock(Date.now()), 30_000);
     return () => clearInterval(tick);
   }, [cursorLink]);
+
+  if (hidden) return null;
 
   if (status === 'done') {
     return (

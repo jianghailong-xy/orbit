@@ -409,7 +409,7 @@ public enum RunnerPageFormat {
         if health.engine == "opencode" || health.engine == "pi" {
             if health.auth == "yes" { return Status(text: RunnerPageCopy.RUNNER_ENGINE_SIGNED_IN, tone: .ok) }
             if health.openCodeOrbitKeys == true { return Status(text: RunnerPageCopy.RUNNER_ENGINE_USES_API_KEYS, tone: .muted) }
-            if health.openCodeNoKey == true { return Status(text: RunnerPageCopy.RUNNER_ENGINE_NO_PROVIDER_KEY, tone: .muted) }
+            if health.openCodeNoKey == true || health.piNoKey == true { return Status(text: RunnerPageCopy.RUNNER_ENGINE_NO_PROVIDER_KEY, tone: .muted) }
             return Status(text: RunnerPageCopy.RUNNER_ENGINE_COULDNT_CHECK, tone: .muted)
         }
         guard loginEngine(health.engine) != nil else { return nil }
@@ -653,6 +653,33 @@ public enum RunnerPageFormat {
         guard let snapshot = CodexAccounts.reportedSnapshot(usage, account: account) else { return false }
         return snapshot.provider == "kimi" && snapshot.fiveHour == nil && snapshot.sevenDay == nil
             && snapshot.month == nil && snapshot.monthCode == nil
+    }
+
+    /// Why an account's quota is missing, when the runner tried to read it and the read ended without an
+    /// answer (board 08) — Antigravity only, for an account not signed out and with no window to draw.
+    /// Nil when it was read, never tried, or the runner is too old to say.
+    public struct QuotaReadFailure: Equatable, Sendable {
+        /// "Couldn’t read quota — Google didn’t answer", or without its second half when not the network.
+        public let title: String
+        /// agy's own error, as the runner reported it.
+        public let message: String
+        /// What to check, and when the read was tried.
+        public let hint: String
+    }
+
+    public static func accountQuotaReadFailure(_ runner: Runner, engine: String, account: String, auth: String,
+                                               now: Date = Date()) -> QuotaReadFailure? {
+        guard engine == "antigravity", auth != "no",
+              accountWindows(runner, engine: engine, account: account).isEmpty else { return nil }
+        let usage = CodexAccounts.usage(engine, planUsage: runner.planUsage, engines: runner.engines)
+        guard let failed = CodexAccounts.reportedSnapshot(usage, account: account)?.readError,
+              !failed.message.isEmpty else { return nil }
+        let tried = RunnerPageCopy.runnerEngineQuotaTried(when: RunnerAttention.ago(failed.at, nowMs: nowMs(now)))
+        return QuotaReadFailure(
+            title: failed.network ? RunnerPageCopy.RUNNER_ENGINE_QUOTA_NO_ANSWER : RunnerPageCopy.RUNNER_ENGINE_QUOTA_UNREAD,
+            message: failed.message,
+            hint: failed.network
+                ? RunnerPageCopy.RUNNER_ENGINE_QUOTA_CHECK_NETWORK + RunnerPageCopy.RUNNER_LINE_SEPARATOR + tried : tried)
     }
 
     /// The engines whose quota a runner reads: the ones Orbit signs in.

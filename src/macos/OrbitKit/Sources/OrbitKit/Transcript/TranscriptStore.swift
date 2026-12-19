@@ -17,7 +17,7 @@ public protocol TranscriptPersisting: Sendable {
 public struct FileTranscriptStore: TranscriptPersisting {
     public let directory: URL
     private let maxFiles: Int
-    private static let schemaVersion = 12
+    private static let schemaVersion = 13
 
     public init(directory: URL, maxFiles: Int = 200) {
         self.directory = directory
@@ -57,6 +57,10 @@ public struct FileTranscriptStore: TranscriptPersisting {
     /// steer whose read receipt lay past a dropped window stayed "Waiting to be read" in the snapshot,
     /// and a warm reopen only pages forward, so it never cleared. The damage is on disk, as in v4: drop
     /// those snapshots, and the tail page rebuilds the tray from its events.
+    /// v13: Antigravity abnormal-exit / ACP-startup and checkout-inspection `error` events now fold into
+    /// `.autoRetry` cards instead of plain `.error` rows (as v6 did for quota `error` events). Snapshots
+    /// saved under v12 keep those failures on disk as `.error` rows and never re-reduce them on reopen,
+    /// so drop them once and rebuild from the tail page.
     private struct Envelope: Codable { var version: Int; var reducer: TranscriptReducer }
 
     public func load(sessionID: String) -> TranscriptReducer? {

@@ -605,6 +605,12 @@ type agyACPActiveTurn struct {
 	toolsDone    map[string]bool
 	toolsInfo    map[string]agyACPToolInfo
 	refusedTools map[string]string
+	// unasked is what the mode refused without asking anyone since the turn's last prompt, and saidAt how much
+	// the agent had said when it did: agy ends the turn at such a refusal, saying nothing, so the turn is
+	// carried on by a prompt that tells the agent why (carryOnPastRefusal), at most modeRefusalPromptLimit times.
+	unasked        []string
+	saidAt         int
+	refusalCarries int
 
 	inlineError   string
 	usage         TokenUsage
@@ -1091,6 +1097,9 @@ func (d *agyACPDriver) stopTimerC() <-chan time.Time {
 func (d *agyACPDriver) startTurn(resp *RunInboxResponse, pendingShellCtx []string) {
 	d.setTurn(resp.TurnID)
 	text, refs := prepareTextOnlyPrompt(d.ctx, d.t, d.job, resp, pendingShellCtx)
+	if note := modeRefusalNote(agyACPModeName(strings.TrimSpace(d.job.Agent.PermissionMode)), agyRefusalWords); note != "" {
+		text = note + "\n\n" + text
+	}
 	userEvent := map[string]interface{}{"text": resp.Content}
 	if len(refs) > 0 {
 		userEvent["attachments"] = refs
@@ -1330,10 +1339,45 @@ func (d *agyACPDriver) handlePromptSettled(settled agyACPPromptSettled) {
 		return
 	}
 
-	// Case 3: Current owner prompt settled — the active turn is done.
+	// Case 3: Current owner prompt settled — the active turn is done, unless agy ended it at a call the mode
+	// refused and the agent said nothing since: then it goes on, told why.
 	if settled.reqID == turn.ownerReqID {
+		if d.carryOnPastRefusal(turn, settled) {
+			return
+		}
 		d.finishTurn(&settled, "")
 	}
+}
+
+// carryOnPastRefusal sends the turn's next prompt when its last one ended cleanly after the mode refused a call
+// without asking anyone, and the agent has said nothing since: agy tells the agent only "user denied
+// permission" and ends the turn, so the turn would end with no reply and no word of what refused it.
+func (d *agyACPDriver) carryOnPastRefusal(turn *agyACPActiveTurn, settled agyACPPromptSettled) bool {
+	turn.permMu.Lock()
+	reasons, saidAt := turn.unasked, turn.saidAt
+	turn.unasked = nil
+	turn.permMu.Unlock()
+	if len(reasons) == 0 || settled.err != nil || turn.interrupted || turn.finishing || turn.pendingSteer != nil ||
+		turn.inlineError != "" || turn.refusalCarries >= modeRefusalPromptLimit || d.client == nil {
+		return false
+	}
+	parsed := parseAgyACPPromptResult(settled.result)
+	if parsed.StopReason == "cancelled" || strings.TrimSpace(turn.allText.String()[saidAt:]) != "" {
+		return false
+	}
+	reqID, err := d.client.startPrompt(map[string]interface{}{
+		"sessionId": d.sessionID,
+		"prompt":    []map[string]interface{}{{"type": "text", "text": modeRefusalPrompt("Antigravity", agyRefusalWords, reasons)}},
+	})
+	if err != nil {
+		return false
+	}
+	d.flushThinking(turn)
+	d.flushAssistantText(turn)
+	turn.addUsage(parsed.Usage)
+	turn.refusalCarries++
+	turn.ownerReqID = reqID
+	return true
 }
 
 // handleUpdate maps one ACP `session/update` notification into Orbit transcript events.
@@ -1425,7 +1469,8 @@ func extractAgyACPInlineError(chunk string) (string, bool) {
 			strings.Contains(rest, "Error 400") ||
 			strings.Contains(rest, "Error 401") || strings.Contains(rest, "Error 402") ||
 			strings.Contains(rest, "Error 403") || strings.Contains(rest, "Error 429") ||
-			strings.Contains(rest, "API key not valid") {
+			strings.Contains(rest, "API key not valid") ||
+			agyGoogleStatusError.MatchString(rest) {
 			return rest, true
 		}
 	}
@@ -1579,11 +1624,17 @@ func (d *agyACPDriver) handlePermissionRequest(req agyACPPermReq) {
 
 	mode := strings.TrimSpace(d.job.Agent.PermissionMode)
 	if mode == "dontAsk" || mode == "plan" {
+		// agy tells the agent "user denied permission" whoever refused; the call's result names the mode, and
+		// so does the note ahead of every prompt in these modes (agyRefusalWords).
+		reason := modeRefusal(agyACPModeName(mode), name)
+		turn.permMu.Lock()
 		if toolCallID != "" {
-			turn.permMu.Lock()
-			turn.refusedTools[toolCallID] = "Not run: " + agyRefusal(rawName)
-			turn.permMu.Unlock()
+			turn.refusedTools[toolCallID] = reason
 		}
+		turn.unasked = append(turn.unasked, name+": "+reason)
+		turn.saidAt = turn.allText.Len()
+		turn.permMu.Unlock()
+		d.notePermission("permission_denied", toolCallID, name, reason)
 		_ = client.respond(req.id, agyACPSelectedOutcome(denyOpt), nil)
 		return
 	}
@@ -1692,6 +1743,10 @@ func (d *agyACPDriver) notePermission(subtype, toolUseID, name, reason string) {
 		"reason":    reason,
 	})
 }
+
+// agyRefusalWords is what agy tells the agent about a call it was refused, whoever refused it: agy has
+// the words built in, and takes no reason with a reject (measured on the 2026-12-16 build).
+const agyRefusalWords = `"user denied permission"`
 
 func agyACPModeName(mode string) string {
 	switch mode {
@@ -1812,9 +1867,15 @@ func (d *agyACPDriver) finishTurn(settled *agyACPPromptSettled, failure string) 
 	for _, toolID := range turn.toolsOrder {
 		if !turn.toolsDone[toolID] {
 			turn.toolsDone[toolID] = true
+			content := unansweredText
+			turn.permMu.Lock()
+			if reason := turn.refusedTools[toolID]; reason != "" {
+				content = reason
+			}
+			turn.permMu.Unlock()
 			d.emit(evToolResult, map[string]interface{}{
 				"toolUseId": toolID,
-				"content":   unansweredText,
+				"content":   content,
 				"isError":   true,
 			})
 		}

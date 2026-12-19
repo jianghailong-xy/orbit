@@ -1,4 +1,4 @@
-import { useEffect, useMemo, useState } from 'react';
+import { useEffect, useMemo, useState, type ReactNode } from 'react';
 import { Link, useNavigate } from 'react-router-dom';
 import { useQuery } from '@tanstack/react-query';
 import { AppstoreOutlined, PushpinOutlined, RightOutlined, SortAscendingOutlined } from '@ant-design/icons';
@@ -149,11 +149,13 @@ export function WikiHome({ space }: { space: WikiSpaceRow }) {
  * The line under the head on the home (design §12.3.1): the documents and how many are written, the
  * topic articles before a plan, `No documents yet` — or a grey bar while the first read is out.
  */
-export function WikiHomeState({ spaceId }: { spaceId: string }) {
+export function WikiHomeState({ spaceId, action }: { spaceId: string; action?: ReactNode }) {
   const home = useWikiHomeContent(spaceId);
   return (
     <div className="wk-home-state">
       {home.loading ? <span className="wk-sk" aria-hidden="true" /> : wikiHomeLine(home.directory, home.topics)}
+      {/* Something to press at the line's end (the home's Run now), which keeps the right edge. */}
+      {action}
     </div>
   );
 }

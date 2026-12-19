@@ -110,10 +110,11 @@ describe('sessionTimeSections', () => {
     ).toEqual(['2–7 days ago', '8–30 days ago', 'Older']);
   });
 
-  it('orders queued sessions below running ones inside Working', () => {
+  it('orders queued and sandbox-queued sessions below running ones inside Working', () => {
     const out = sessionTimeSections(
       [
         { id: 'q-newer', status: 'PENDING', phase: 'PENDING', listedAt: at(2026, 7, 8, 11) },
+        { id: 'sb-mid', status: 'AWAITING_INPUT', phase: 'IDLE', sandboxQueued: true, listedAt: at(2026, 7, 8, 10) },
         { id: 'r-older', status: 'RUNNING', phase: 'RUNNING', listedAt: at(2026, 7, 8, 8) },
         { id: 'bg-older', status: 'AWAITING_INPUT', phase: 'RUNNING', listedAt: at(2026, 7, 8, 7) },
         { id: 'q-older', status: 'PENDING', phase: 'PENDING', listedAt: at(2026, 7, 8, 9) },
@@ -122,7 +123,7 @@ describe('sessionTimeSections', () => {
       { attention: true, now: NOW },
     );
     expect(out.map((s) => s.title)).toEqual(['Working']);
-    expect(out[0].sessions.map((s) => s.id)).toEqual(['r-newer', 'r-older', 'bg-older', 'q-newer', 'q-older']);
+    expect(out[0].sessions.map((s) => s.id)).toEqual(['r-newer', 'r-older', 'bg-older', 'q-newer', 'sb-mid', 'q-older']);
   });
 });
 

@@ -3,6 +3,7 @@
 package main
 
 import (
+	"bytes"
 	"context"
 	"encoding/json"
 	"fmt"
@@ -39,6 +40,9 @@ type realClaudeToolResult struct {
 // the turn ends. Every tool_result Claude sends back is kept, by the call's position in the script.
 type realClaudeScript struct {
 	calls []realClaudeOrbitCall
+	// side, when set, is handed every request that is not the session's own conversation, and answers it DONE:
+	// Auto's classifier asking about a call (it offers no tools), or a turn of an agent the session started.
+	side func(classifier bool, body []byte)
 
 	mu      sync.Mutex
 	results []realClaudeToolResult
@@ -54,6 +58,9 @@ func (s *realClaudeScript) ServeHTTP(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 	var req struct {
+		Model        string                 `json:"model"`
+		Stream       bool                   `json:"stream"`
+		Tools        []json.RawMessage      `json:"tools"`
 		OutputConfig map[string]interface{} `json:"output_config"`
 		Messages     []struct {
 			Role    string          `json:"role"`
@@ -63,6 +70,21 @@ func (s *realClaudeScript) ServeHTTP(w http.ResponseWriter, r *http.Request) {
 	_ = json.Unmarshal(body, &req)
 	if _, title := req.OutputConfig["format"]; title {
 		writeCannedStream(w, textReply(`{"title":"orbit plan probe","isNewTopic":false}`))
+		return
+	}
+	if s.side != nil && (len(req.Tools) == 0 || !bytes.Contains(body, []byte(realClaudeTurnPrompt))) {
+		s.side(len(req.Tools) == 0, body)
+		if req.Stream {
+			writeCannedStream(w, textReply("DONE"))
+			return
+		}
+		w.Header().Set("Content-Type", "application/json")
+		_ = json.NewEncoder(w).Encode(map[string]interface{}{
+			"id": "msg_probe", "type": "message", "role": "assistant", "model": req.Model,
+			"content":     []interface{}{map[string]interface{}{"type": "text", "text": "DONE"}},
+			"stop_reason": "end_turn", "stop_sequence": nil,
+			"usage": map[string]interface{}{"input_tokens": 1, "output_tokens": 1},
+		})
 		return
 	}
 	var results []realClaudeToolResult
@@ -150,7 +172,15 @@ type realClaudeDrive struct {
 	// (CLAUDE_CONFIG_DIR), both empty temporary directories.
 	prepare func(work, claudeConfigDir string)
 	calls   func(exe string) []realClaudeOrbitCall
+	// side is realClaudeScript's: the requests beside the session's own conversation.
+	side func(classifier bool, body []byte)
+	// spawnArgs runs on the arguments a session is spawned with, once the files they name are written.
+	spawnArgs func(args []string)
 }
+
+// realClaudeTurnPrompt is the one message driveRealClaude sends: what tells the session's own conversation from the
+// others a scripted API is asked to answer.
+const realClaudeTurnPrompt = "Make the scripted Orbit calls."
 
 // driveRealClaude runs one turn of the installed Claude Code as the runner spawns a session (claudeCommandArgs, the
 // session's job socket, this test binary as `orbit mcp` and the `orbit` CLI), against a scripted Anthropic API that
@@ -183,7 +213,7 @@ func driveRealClaude(t *testing.T, drive realClaudeDrive) []realClaudeToolResult
 		t.Fatal(err)
 	}
 
-	script := &realClaudeScript{calls: drive.calls(exe), done: make(chan struct{})}
+	script := &realClaudeScript{calls: drive.calls(exe), side: drive.side, done: make(chan struct{})}
 	api := httptest.NewServer(script)
 	t.Cleanup(api.Close)
 
@@ -219,7 +249,11 @@ func driveRealClaude(t *testing.T, drive realClaudeDrive) []realClaudeToolResult
 	}
 	defer stopJobs()
 
-	proc, err := spawnClaude(ctx, job, work, claudeCommandArgs(job, scratch, true))
+	args := claudeCommandArgs(job, scratch, true)
+	if drive.spawnArgs != nil {
+		drive.spawnArgs(args)
+	}
+	proc, err := spawnClaude(ctx, job, work, args)
 	if err != nil {
 		t.Fatalf("spawning claude: %v", err)
 	}
@@ -242,7 +276,7 @@ func driveRealClaude(t *testing.T, drive realClaudeDrive) []realClaudeToolResult
 		<-read
 		_ = rt.wait()
 	}()
-	if err := rt.send(userFrame(job.SessionUUID, []map[string]interface{}{{"type": "text", "text": "Make the scripted Orbit calls."}})); err != nil {
+	if err := rt.send(userFrame(job.SessionUUID, []map[string]interface{}{{"type": "text", "text": realClaudeTurnPrompt}})); err != nil {
 		t.Fatalf("feeding the turn: %v", err)
 	}
 	select {

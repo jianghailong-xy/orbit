@@ -79,6 +79,13 @@ import { eventClause, quoteKubernetes, readStuckPod, type StuckReasonContext } f
 
 export { quotaRefused };
 
+/** A claim's storage quantity in whole GiB (`50Gi`, `1Ti`), or null when it is in another unit. */
+export function gibOf(quantity: string | undefined): number | null {
+  const match = /^(\d+)(Gi|Ti)$/.exec(quantity ?? '');
+  if (!match) return null;
+  return Number(match[1]) * (match[2] === 'Ti' ? 1024 : 1);
+}
+
 /**
  * A sandbox's lifecycle (docs/sandbox-design.md §4.2, §4.3, §4.5, §6), as the manager drives it:
  *
@@ -887,6 +894,7 @@ export class SandboxLifecycle {
           this.waiting.set(row.id, `waiting for its volume's previous attachment to go (${held.join(', ')})`);
           return true;
         }
+        if ((await this.growVolume(row)) === 'refused') return false;
         if (row.podName !== runName && !(await this.transition(row, { podName: runName }))) return true;
       }
       pod = await this.createPod(row, expected);
@@ -1660,6 +1668,7 @@ export class SandboxLifecycle {
         // Its volume is gone: WAKING is where that is said.
         if (held === null) return (await this.dequeue(row)) ? 'room' : 'none';
         if (held.length > 0) return 'none';
+        if ((await this.growVolume(row, true)) !== 'ready') return 'none';
         if (row.podName !== name && !(await this.transition(row, { podName: name }))) return 'none';
       }
     }
@@ -1890,6 +1899,36 @@ export class SandboxLifecycle {
     const volume = claim.spec.volumeName;
     if (!volume) return [];
     return (await this.kube.listVolumeAttachments()).filter((va) => va.spec.source.persistentVolumeName === volume).map((va) => va.metadata.name);
+  }
+
+  /**
+   * A wake that grew the sandbox's disk (S26, managed-sandbox-capacity.ts `grownDisk`): its claim's requested storage is
+   * raised to `diskGiB` before the run Pod mounts it. The CSI resizer grows the RBD image, and the kubelet grows the XFS
+   * filesystem when the Pod mounts the volume. A claim already as large is `ready` with nothing asked; one smaller is
+   * patched, and `ready` once the API server has taken the patch. Refused by the namespace's quota (no room for the extra disk), the wake
+   * is queued for room as a refused Pod would be (QUOTA, §16.1), its volume kept at the size it had: a queue pass asks
+   * again before it makes the Pod (`tryQueued`), and no stopped sandbox is deleted to make room for a growth. From the
+   * queue, `queued`, the refusal only marks why it waits. Any other refusal is thrown, and the step is tried again.
+   */
+  private async growVolume(row: ManagedSandbox, queued = false): Promise<'ready' | 'refused'> {
+    if (!row.pvcName || row.diskGiB <= 0) return 'ready';
+    const claim = await this.kube.persistentVolumeClaims.get(row.pvcName);
+    if (!claim || !this.ours(claim.metadata, row)) return 'ready';
+    const asked = gibOf(claim.spec.resources?.requests?.storage);
+    if (asked === null || asked >= row.diskGiB) return 'ready';
+    try {
+      await this.kube.growPersistentVolumeClaim(row.pvcName, claim.metadata.uid!, `${row.diskGiB}Gi`);
+    } catch (error) {
+      if (!quotaRefused(error)) throw error;
+      if (queued) {
+        if (row.queueCause !== 'QUOTA') await this.transition(row, { queueCause: 'QUOTA', queueEmptyRefusedAt: null });
+      } else {
+        await this.refusedRoom(row, `its volume's growth from ${asked} GiB to ${row.diskGiB} GiB`, error, false);
+      }
+      return 'refused';
+    }
+    this.log.log(`sandbox ${row.id}: its volume ${row.pvcName} asked to grow from ${asked} GiB to ${row.diskGiB} GiB for its wake`);
+    return 'ready';
   }
 
   /** The supervisor's own state, from `ctl status` (T4): `confined` once it accepts commands. */

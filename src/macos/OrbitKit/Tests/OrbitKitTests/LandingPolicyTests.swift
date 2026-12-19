@@ -827,9 +827,11 @@ final class LandingPolicyTests: XCTestCase {
     /// draws the coordinator's options and no Merge of its own.
     func testEveryAppleMergeButtonIsGatedByOwnerActions() throws {
         let receipt = try appSource("Views/LandingCandidateReceiptView.swift")
-        let merges = receipt.components(separatedBy: "Button(InlineLandingCopy.mergeInto(branch)").count - 1
+        let merges = receipt.components(separatedBy: "InlineLandingCopy.mergeInto(branch)").count - 1
+        // The owner bar's Merge wraps its title (`ownerButtonTitle`) so it can stack at large text sizes (b5b42f7188).
         let gated = receipt.components(separatedBy: "if buttons.contains(.merge), let onApprove {\n"
-            + "            Button(InlineLandingCopy.mergeInto(branch)").count - 1
+            + "            Button(action: onApprove) {\n"
+            + "                ownerButtonTitle(InlineLandingCopy.mergeInto(branch)").count - 1
             + receipt.components(separatedBy: "if buttons.contains(.merge), let onApprove {\n"
             + "                        Button(InlineLandingCopy.mergeInto(branch)").count - 1
         XCTAssertEqual(merges, 2, "The receipt view draws Merge in its owner bar and its audit sheet's footer")
@@ -962,5 +964,84 @@ final class LandingPolicyTests: XCTestCase {
         XCTAssertTrue(receiptView.contains("LandingCandidateAuditSheet"))
         XCTAssertTrue(receiptView.contains("InlineLandingCompact.groupSteps"))
         XCTAssertTrue(receiptView.contains("horizontalSizeClass"))
+    }
+
+    func testOpenItemsDecodesAwaitingLandingCandidate() throws {
+        let json = """
+        {
+          "needsYou": [],
+          "withCoordinator": [],
+          "awaitingLandingCandidate": {
+            "id": "2E6k4sZfYl718ArW5fscyV",
+            "projectId": "35F5EfhhLGeHdRAoIvSYE",
+            "codebaseId": "cb-1",
+            "landingId": "land-1",
+            "serialKey": "sk-1",
+            "policyRevision": 6,
+            "upstreamRef": "refs/heads/main",
+            "sourceTaskIds": ["t1", "t2"],
+            "sourceCommits": [],
+            "state": "AWAITING_OWNER",
+            "catchUpAttempt": 0,
+            "policyRetryCount": 0,
+            "quiet": false,
+            "createdAt": "2026-12-19T11:35:00.000Z",
+            "ownerActions": { "merge": true, "decline": true }
+          }
+        }
+        """
+        let view = try JSONDecoder().decode(ProjectOpenItemsView.self, from: Data(json.utf8))
+        let cand = try XCTUnwrap(view.awaitingLandingCandidate)
+        XCTAssertEqual(cand.id, "2E6k4sZfYl718ArW5fscyV")
+        XCTAssertEqual(cand.state, .awaitingOwner)
+        XCTAssertTrue(OwnerReviewLanding.waitsOnOwner(cand))
+
+        let older = try JSONDecoder().decode(ProjectOpenItemsView.self,
+                                             from: Data(#"{"needsYou":[],"withCoordinator":[]}"#.utf8))
+        XCTAssertNil(older.awaitingLandingCandidate)
+    }
+
+    func testMountedItemIDMatchesExactUUIDBase62AndCatchUpLineage() throws {
+        let uuid = "0196b800-0000-7000-8000-00000000aaaa"
+        let publicID = PublicID.toPublic(uuid)
+        let originUUID = "0196b800-0000-7000-8000-00000000bbbb"
+        let submitCard = ToolCard(
+            id: "toolu_submit_1",
+            name: "mcp__orbit__landing_submit_candidate",
+            input: .object(["projectId": .string("p1"), "taskIds": .array([.string("t1")])]),
+            result: #"{"candidateId":"\#(publicID)","projectId":"p1","state":"PREPARING"}"#,
+            status: .ok, inputSeq: 10, resultSeq: 11)
+        let originCard = ToolCard(
+            id: "toolu_submit_origin",
+            name: "mcp__orbit__landing_submit_candidate",
+            input: .object(["projectId": .string("p1")]),
+            result: #"{"candidateId":"\#(originUUID)","projectId":"p1","state":"PREPARING"}"#,
+            status: .ok, inputSeq: 5, resultSeq: 6)
+        let items: [TranscriptItem] = [.toolCall(originCard), .toolCall(submitCard)]
+
+        XCTAssertEqual(LandingCandidateCall.mountedItemID(candidateID: uuid, in: items), "toolu_submit_1")
+        XCTAssertEqual(LandingCandidateCall.mountedItemID(candidateID: publicID, in: items), "toolu_submit_1")
+        XCTAssertNil(LandingCandidateCall.mountedItemID(candidateID: "missing", in: items))
+
+        let caughtUp = ProjectLandingCandidate(
+            id: "0196b800-0000-7000-8000-00000000cccc",
+            projectId: "p1",
+            upstreamRef: "refs/heads/main",
+            state: .awaitingOwner,
+            catchUpFromId: PublicID.toPublic(originUUID))
+        XCTAssertEqual(LandingCandidateCall.mountedItemID(for: caughtUp, in: items), "toolu_submit_origin")
+
+        let unanchored = ProjectLandingCandidate(id: "0196b800-0000-7000-8000-00000000dddd",
+                                                 projectId: "p1",
+                                                 upstreamRef: "refs/heads/main",
+                                                 state: .awaitingOwner)
+        XCTAssertNil(LandingCandidateCall.mountedItemID(for: unanchored, in: items))
+    }
+
+    func testConsoleModelWiresAwaitingLandingCandidateForNavCapsuleReminder() throws {
+        let console = try appSource("ConsoleModel.swift")
+        XCTAssertTrue(console.contains("items.awaitingLandingCandidate"))
+        XCTAssertTrue(console.contains("waitingLandingRowIDs.contains(rowID)"))
+        XCTAssertTrue(console.contains("LandingCandidateCall.mountedItemID(candidateID: item.itemId, in: state.items)"))
     }
 }

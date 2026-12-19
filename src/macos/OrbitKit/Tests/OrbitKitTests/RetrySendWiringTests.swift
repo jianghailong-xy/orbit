@@ -120,6 +120,8 @@ final class RetrySendWiringTests: XCTestCase {
                                    to: "/// What a retry sends")
         XCTAssertTrue(accessor.contains("!lastUserMessageText.isEmpty && lastUserMessage.sessionMessage == nil"),
                       "whose words the window holds is not read off the window alone")
+        XCTAssertTrue(accessor.contains("!state.failureFollowsAnsweredMessage"),
+                      "a failure after the latest bubble's turn_end must defer to the server's chooser")
         let text = try section(console, from: "var retryMessageText: String {",
                                to: "func refreshRetryText")
         XCTAssertTrue(text.contains("retryWordsAreTheReaders ? lastUserMessageText : serverRetryText"),
@@ -307,11 +309,11 @@ final class RetrySendWiringTests: XCTestCase {
         XCTAssertFalse(web.contains("sendMutate({ content: retryText, images: [] })"),
                        "\(Self.workspacePath)'s card retry still sends an empty array, which is the "
                            + "behaviour this end was aligned to and the one both are leaving")
-        XCTAssertTrue(web.contains("attachmentIds: retryIsTheReaders ? retry.attachmentIds : []"),
-                      "\(Self.workspacePath)'s retry carries the ids of the turn it re-sends — and "
-                          + "none when the words came from the server's answer, which has no bubble here")
-        XCTAssertTrue(console.contains("overrideAttachments:"),
-                      "\(Self.consolePath)'s retry hands the send path the same thing")
+        XCTAssertTrue(web.contains("attachmentIds: retryIsTheReaders ? retry.attachmentIds : serverRetryAttachmentIds"),
+                      "\(Self.workspacePath)'s retry carries the ids of the turn it re-sends — from "
+                          + "the echoed bubble when in window, and from GET /retry-message otherwise")
+        XCTAssertTrue(console.contains("overrideAttachments: readers ? last.attachments : serverRetryAttachments"),
+                      "\(Self.consolePath)'s retry hands the send path the turn's attachments on both routes")
     }
 
     private static let workspacePath = "src/web/src/components/WorkspaceView.tsx"
@@ -351,10 +353,14 @@ final class RetrySendWiringTests: XCTestCase {
         XCTAssertFalse(resend.contains("composerText ="), "the re-send went through the composer")
 
         let fetch = try section(console, from: "func refreshRetryText() async {", to: "func retryLastMessage")
+        XCTAssertTrue(fetch.contains("serverRetryAttachments = answer?.attachments ?? []"),
+                      "the server's answer about which files rode with the failed turn was dropped")
         XCTAssertTrue(fetch.contains("serverRetrySender = answer?.sessionMessage"),
                       "the server's answer about whose the words are was dropped")
         let bubble = try section(console, from: "var lastUserMessage:", to: "var lastUserMessageText")
-        XCTAssertTrue(bubble.contains("return (b.text, b.attachments, b.sessionMessage)"),
+        XCTAssertTrue(bubble.contains("b.translation?.original ?? b.text"),
+                      "an echoed translated bubble must re-send what the person typed, not the delivered English")
+        XCTAssertTrue(bubble.contains("return (words, b.attachments, b.sessionMessage)"),
                       "whose the words are is not read off the bubble the words are")
     }
 

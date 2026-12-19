@@ -1,7 +1,7 @@
 import { describe, expect, it } from 'vitest';
 import { AgentProvider, ENGINE_CLI_NAMES, PI_PERMISSION_MODES, PermissionMode, derivePermissionSemantics } from '@orbit/shared';
 import { ENGINE_CLI_NAME } from './runnerEngines';
-import { engineChoices, engineProviders } from './sessionProviderChoices';
+import { PI_CONNECT_KEY_HREF, engineChoices, engineProviders } from './sessionProviderChoices';
 import {
   clampPermissionModeForEngine,
   defaultModelFor,
@@ -71,7 +71,32 @@ describe('Pi engine in Web UI helpers', () => {
     expect(piEngine?.label).toBe('Pi');
     // Pi's own mark (providerGlyphs.ts `pi`), not the neutral letter tile.
     expect(piEngine?.glyphKey).toBe('pi');
-    expect(piEngine?.provider?.slug).toBe('pi');
+    // Pi lands on an API key before its own config, which a runner rarely has set up.
+    expect(piEngine?.provider?.slug).toBe('deepseek');
+
+    // With no key that runs Pi, it lands on its own config.
+    const keyless = engineChoices({ configured: [cursorKey], modelCatalog: {} }).find((e) => e.slug === AgentProvider.PI);
+    expect(keyless?.provider?.slug).toBe('pi');
+    // A pick made earlier still wins.
+    const picked = engineChoices({ configured: [deepseekKey], modelCatalog: {} }, [{ engine: 'pi', provider: 'pi' }]);
+    expect(picked.find((e) => e.slug === AgentProvider.PI)?.provider?.slug).toBe('pi');
+  });
+
+  it("marks Pi's own config as having no API key when the runner says so, and lands on a key instead", () => {
+    const engineHealth = [{ engine: 'pi', installed: true, auth: 'unknown' as const, piNoKey: true as const }];
+    const choices = engineProviders(AgentProvider.PI, { configured: [deepseekKey], engineHealth });
+    expect(choices[0]).toMatchObject({ slug: 'pi', unavailable: 'No API key', fixHref: PI_CONNECT_KEY_HREF });
+    expect(choices[0].fixEngine).toBeUndefined();
+
+    const piEngine = engineChoices({ configured: [deepseekKey], engineHealth }).find((e) => e.slug === AgentProvider.PI);
+    expect(piEngine?.provider?.slug).toBe('deepseek');
+
+    // Not installed outranks it: that is the first thing to fix.
+    const missing = engineProviders(AgentProvider.PI, {
+      configured: [],
+      engineHealth: [{ engine: 'pi', installed: false, auth: 'unknown' as const, piNoKey: true as const }],
+    });
+    expect(missing[0]).toMatchObject({ unavailable: 'Not installed', fixEngine: AgentProvider.PI });
   });
 
   it('uses runner-reported Pi catalog for built-in pi and key vendor catalog for BYOK keys', () => {

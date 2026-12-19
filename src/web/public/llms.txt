@@ -1,0 +1,42 @@
+# Orbit
+
+> Orbit is an open-source (MIT) control plane for running and coordinating AI coding agents across your own Mac, Linux, and Windows machines and Orbit Cloud. It turns a goal into a task dependency graph that agents execute in parallel, while keeping plans, history, and human approvals in one place.
+
+Orbit is available as a hosted service at https://orbitd.io (open registration, pre-1.0, best effort with no SLA) and as a self-hosted Docker Compose + PostgreSQL stack under the MIT license.
+
+## Supported Coding Agent Engines
+
+Orbit runs nine coding agent engines, chosen per session, using your existing subscriptions, API keys, or account pools:
+
+- Claude Code
+- Codex
+- Kimi Code
+- Antigravity CLI
+- OpenCode
+- DeepSeek Harness
+- Cursor CLI
+- Grok Build
+- Pi
+
+## Key Capabilities
+
+- **Every machine, outbound-only runners**: Install a lightweight runner service on macOS, Linux (`curl -fsSL https://orbitd.io/install.sh | bash`), or Windows PowerShell (`irm https://orbitd.io/install.ps1 | iex`). Runners connect outward to Orbit with no open inbound ports. Engine sign-ins stay on each machine, and agents use the repositories, VPN, and local tools already there.
+- **Parallel agents without collisions**: Run multiple sessions across different engines and machines simultaneously, with optional isolated git worktrees per session and cross-machine subagent delegation (for example, delegating a macOS/Xcode build from Linux via `needs: ["os:darwin"]`).
+- **Projects, task graphs, and verified landing**: Define a goal and acceptance criteria; a coordinator splits the work into a task dependency graph, schedules tasks in order, checks attached evidence (command output, commits, screenshots), and runs a separate landing policy to verify staged candidates before merging to `main`.
+- **Orbit Cloud**: Hosted accounts include a cloud-based development environment (Cloud Machine: repositories, tools, and agent sign-ins kept on a persistent volume; sleeps when idle and wakes on messages, tasks, or schedules), elastic Sandboxes (isolated Linux, Windows, and Android machines that agents on the cloud or on your own machines spin up on demand for heavy builds, parallel test suites, databases, or untrusted code and return at any time), and a shared Drive (`~/Drive`) accessible to both you and your agents. On self-hosted deployments, these are optional server features.
+- **Human-in-the-loop approvals**: Agents work autonomously until they need a decision, a secret/key, an owner-only action, or task confirmation, then surface a single request card in the session and via push notifications on Web, macOS, iPhone/iPad, and Android.
+
+## Public Pages
+
+- [Orbit Homepage](https://orbitd.io/): Product overview, supported engines, Orbit Cloud, and FAQ.
+- [Download Native Apps](https://orbitd.io/download): macOS (Apple Silicon DMG), iPhone & iPad (Apple App Store), and Android (signed APK + SHA-256).
+- [Help Center](https://orbitd.io/help): Guides for getting started, workspaces, projects, tasks, machines, engines, account pools, apps, and API.
+- [Runner Setup Runbook (Markdown)](https://orbitd.io/runner-setup.md): Agent-readable instructions for installing and enrolling a machine runner.
+- [Privacy Policy](https://orbitd.io/privacy): Data collection, storage, and sharing policy for orbitd.io.
+
+## Source & Documentation
+
+- [GitHub Repository](https://github.com/jianghailong-xy/orbit): Source code (MIT license).
+- [Releases & Changelog](https://github.com/jianghailong-xy/orbit/releases): Tagged releases, checksums, and release notes.
+- [Self-Hosting Guide](https://github.com/jianghailong-xy/orbit/blob/main/docs/self-hosting.md): Deploying Orbit with Docker Compose, PostgreSQL, HTTPS, and backups.
+- [Security Policy](https://github.com/jianghailong-xy/orbit/blob/main/SECURITY.md): Security boundaries and private vulnerability reporting.

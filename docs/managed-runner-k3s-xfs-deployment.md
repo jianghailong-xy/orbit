@@ -20,7 +20,7 @@ What that gives each account, and what the environment admits together:
 
 | | Per runner | Environment budget |
 | --- | --- | --- |
-| Data volume | 100 GiB, thin XFS PVC | 9 TiB usable, 1 TiB headroom |
+| Data volume | 128 GiB per core of its size, at least 100 GiB (256 GiB at the default 2 CPU); thin XFS PVC; 100 GiB until 2026-12-18 ([below](#cloud-runner-volumes-follow-cpu-2026-12-18)) | 9 TiB usable, 1 TiB headroom |
 | Waking compute | requests 250m CPU / 1 GiB, limits 2 CPU / 4 GiB; 1 GiB `/tmp` | 4 CPU / 16 GiB / 24 GiB ephemeral, 24 Pods, 24 attachments |
 | Users awake at once | 1 | `maxActiveUsers` 32 |
 
@@ -588,6 +588,73 @@ runner or Linux gVisor sandbox was disrupted.
     serial and reverse mapping intact.
   - Linux gVisor non-regression check passed (egress isolation intact, Android-only `screenshot`/`reset` refused,
     clean delete to `PURGED`).
+
+### Volume expansion (2026-12-17, with the owner's approval)
+
+A wake with more CPU grows a sandbox's volume (docs/sandbox-design.md S26). Checked and applied from workspace
+`orbit-ws03`, by `kubectl` only (SSH to the node is refused):
+
+- **Read first (read-only):** the provisioner Deployment `ceph-csi-rbd/ceph-csi-rbd-provisioner` runs the
+  `csi-resizer` sidecar (`registry.k8s.io/sig-storage/csi-resizer:v2.2.1`, `--handle-volume-inuse-error=false`,
+  holding the lease `external-resizer-rbd-csi-ceph-com`); controller and node plugin both run the patched
+  `quay.io/cephcsi/cephcsi:xfs-reflink-v3.18.2` (one local image, no registry digest). The StorageClass already named
+  the controller-expand secret (`csi-rbd-secret` in `ceph-csi-rbd`); no node-expand secret is needed. k3s
+  v1.37.2+k3s1, no feature gates (expansion and `RecoverVolumeExpansionFailure` are GA). No webhook intercepts a PVC
+  UPDATE in `orbit-cloud-sandboxes`. The two blockers: `allowVolumeExpansion: false` on `sandbox-data-xfs`, and no
+  `patch` on PVCs in the Role `orbit-sandbox-manager`. The quota `sandbox-budget` was 10Ti of storage with 3365Gi
+  used; its `last-applied` annotation still says 1Ti, so it must not be re-applied from that annotation.
+- **Applied:** `kubectl patch storageclass sandbox-data-xfs --type=merge -p '{"allowVolumeExpansion":true}'`, and
+  `patch` added to the Role's `persistentvolumeclaims` rule (a JSON Patch that tests the rule first). `kubectl auth
+  can-i` for the manager, 15 verb/resource pairs before and after: only `patch persistentvolumeclaims` changed.
+  Backups on `orbit-ws03`: `~/sc-sandbox-data-xfs.before-expansion-20261217.yaml`,
+  `~/role-orbit-sandbox-manager.before-pvc-patch-20261217.yaml`.
+- **Offline resize test** in a scratch namespace (deleted after): a 1Gi claim of `sandbox-data-xfs`, 200 MiB
+  written with its sha256 by a busybox Pod (`df`: `/dev/nbd11 960.0M`), the Pod deleted and its attachment gone;
+  the claim patched to 3Gi with no Pod. Within 4 s the PV was 3Gi and the claim `FileSystemResizePending`
+  (csi-rbdplugin `ControllerExpandVolume … resizing to 3221225472`, `node_expansion_required: true`). A new Pod on
+  it: NodeStage grew the filesystem (`FileSystemResizeSuccessful … NodeExpandVolume succeeded`), `df` showed
+  `/dev/nbd11 2.9G`, and `sha256sum -c` passed. The first mount of the grown volume took about 31 s, within
+  WAKING's 10 minutes. The claim, its PV and RBD image, and the namespace were deleted.
+- **Seen in passing:** a node-wide `sync(2)` (busybox `sync`) in the test Pod took about 17 minutes on `workstation`
+  while other sandbox volumes were busy, and held the Pod in Terminating that long. The run Pods do not call it.
+
+## Cloud Runner volumes follow CPU (2026-12-18)
+
+The owner's decision of 2026-12-18: a Cloud Runner's data volume is **128 GiB per core** of its size (the profile's
+`storage.diskGiBPerCore`, 128 when absent), at least `storage.capacity` (100 GiB here), and grows when the runner is
+resized to more cores ([the README](../deploy/managed-runner/README.md#the-data-volumes-size)). With this profile's
+default of 2 CPU, a new runner's volume is 256 GiB; one sized 1 core, 128 GiB. Volumes made before keep 100 GiB until
+a resize grows them, and none shrinks. The 9 TiB less 1 TiB of `capacity.storage` holds about 32 default-size volumes.
+
+The cluster needs, as the sandboxes' class did (above): `allowVolumeExpansion: true` on `runner-data-xfs`, and `patch`
+on PVCs for the manager's ServiceAccount `orbit-mr-manager` in `orbit-cloud`. Without them a resize's growth is refused
+by the API server, logged, and the runner starts on the volume it has.
+
+**Applied 2026-12-18, with the owner's approval**, from .3 with `kubectl`, after backing both objects up to
+`/root/backups/runner-volume-expansion-2026-12-18/` there:
+- `kubectl patch storageclass runner-data-xfs --type=merge -p '{"allowVolumeExpansion":true}'`: false before, true
+  after. `csi-resizer` already ran in the `ceph-csi-rbd-provisioner` Pod.
+- Role `orbit-cloud/orbit-mr-manager`, rule 1 (`persistentvolumeclaims`): verbs `get, create, delete` became `get,
+  create, delete, patch`, by a JSON Patch that tests the rule's resource first. `kubectl auth can-i patch
+  persistentvolumeclaims --as=system:serviceaccount:orbit-cloud:orbit-mr-manager` answers yes in `orbit-cloud` and no
+  in `default`.
+
+Both objects' `kubectl.kubernetes.io/last-applied-configuration` annotations still describe them as they were, so a
+`kubectl apply` of an older copy of either would undo the change: apply this repository's
+`deploy/managed-runner/storage/storageclass.template.json`, which has `allowVolumeExpansion: true`.
+
+**Checked live 2026-12-18** on a test account's runner (claim `mr-data-01a1e2e5-df3f-…`, one PV throughout), its size set
+by the owner in Admin → Users:
+
+| Size | When it took effect | Claim and PV | `df -h /home/orbit` |
+| --- | --- | --- | --- |
+| 1 core, set while asleep | its next wake, 13:04Z: the claim raised to 128Gi before the Pod was made, ceph-csi grew the image, the node plugin grew XFS at mount | 128Gi | `128G` |
+| 2 cores, set while idle | drained and woken at once as the next generation, 14:15Z | 256Gi | `256G`, a file written at 1 core intact |
+| 1 core again | the next generation, 14:23Z, with 1 CPU; no patch, the reservation's `grownAt` unchanged | 256Gi | `256G` |
+
+The first start after the wake at 1 core exited 1. That was not the growth (the filesystem had been grown 3 s before the
+container started), but a home moved aside on 12-14 that took `.orbit-tmp` with it, on a start without `init-volume`;
+the manager's own fallback cleared `volumeInitializedAt`, and the next generation came up 40 s later.
 
 ## Incident 2026-12-02: a k3s restart under a new host name
 

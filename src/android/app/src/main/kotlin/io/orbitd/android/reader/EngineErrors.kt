@@ -1,5 +1,6 @@
 package io.orbitd.android.reader
 
+import io.orbitd.android.core.realtime.RunEvent
 import kotlinx.serialization.json.*
 import java.time.Instant
 import java.time.ZoneId
@@ -37,7 +38,23 @@ internal object EngineErrors {
         // Antigravity giving up a turn after the model's reply failed to generate on every attempt.
         "agent executor error: generating and executing: a response attempt was discarded due to a generation error",
         // Antigravity refusing to start on a model and effort Google's model list briefly did not offer.
-        "invalid model selection (")
+        "invalid model selection (",
+        // Antigravity's own sentence for a request to Google that failed (networkIssueErrorPrefix).
+        "there was a network issue connecting to the server",
+        // Antigravity exiting abnormally mid-turn or during ACP startup handshake (antigravityExitedErrorPrefixes).
+        "antigravity exited ",
+        "antigravity signal: ",
+        "failed to start antigravity: initialize agy acp: ",
+        "failed to start antigravity: authenticate agy acp: ",
+        "failed to start antigravity: session/new: ",
+        "failed to start antigravity: session/resume: ",
+        "failed to start antigravity: agy acp returned no sessionid",
+        "failed to start antigravity: prepare the private gemini directory: ",
+        "failed to start antigravity: remove legacy approval hook: ",
+        "failed to start antigravity: remove the approval hook a mode that asked left behind: ",
+        "send prompt to antigravity: ",
+        // Runner filesystem error while inspecting the checkout before starting (checkoutInspectErrorPrefix).
+        "cannot safely inspect ")
 
     /** Antigravity's wrapper around a model request whose connection broke before Google answered (web
      * `DROPPED_CONNECTION_ERROR_PREFIX`): nothing ran, so it is retried, and the card says the connection dropped. */
@@ -46,6 +63,43 @@ internal object EngineErrors {
     /** Is this a request the runner's own connection dropped before the provider answered? */
     fun isDroppedConnectionErrorText(text: String?): Boolean =
         text != null && text.trimStart().lowercase().startsWith(droppedConnectionErrorPrefix)
+
+    /** Antigravity's other sentence for a request to Google that failed (web `NETWORK_ISSUE_ERROR_PREFIX`): retried, and the
+     * card names the runner reaching Google — without the dropped connection's promise that nothing ran, which it doesn't make. */
+    internal const val networkIssueErrorPrefix = "there was a network issue connecting to the server"
+
+    /** Is this Antigravity saying it could not reach Google's server? */
+    fun isNetworkIssueErrorText(text: String?): Boolean =
+        text != null && text.trimStart().lowercase().startsWith(networkIssueErrorPrefix)
+
+    /** Antigravity (`agy`) exiting abnormally mid-turn or during ACP startup handshake (web `ANTIGRAVITY_EXITED_ERROR_PREFIXES`). */
+    internal val antigravityExitedErrorPrefixes = listOf(
+        "antigravity exited ",
+        "antigravity signal: ",
+        "failed to start antigravity: initialize agy acp: ",
+        "failed to start antigravity: authenticate agy acp: ",
+        "failed to start antigravity: session/new: ",
+        "failed to start antigravity: session/resume: ",
+        "failed to start antigravity: agy acp returned no sessionid",
+        "failed to start antigravity: prepare the private gemini directory: ",
+        "failed to start antigravity: remove legacy approval hook: ",
+        "failed to start antigravity: remove the approval hook a mode that asked left behind: ",
+        "send prompt to antigravity: ",
+    )
+
+    /** Is this Antigravity exiting abnormally mid-turn or during ACP startup handshake? */
+    fun isAntigravityExitedErrorText(text: String?): Boolean {
+        if (text == null) return false
+        val opening = text.trimStart().lowercase()
+        return antigravityExitedErrorPrefixes.any { opening.startsWith(it) }
+    }
+
+    /** Runner filesystem error while inspecting the checkout before starting (web `CHECKOUT_INSPECT_ERROR_PREFIX`). */
+    internal const val checkoutInspectErrorPrefix = "cannot safely inspect "
+
+    /** Is this the runner failing to read the checkout's `.agents` or project MCP configuration? */
+    fun isCheckoutInspectErrorText(text: String?): Boolean =
+        text != null && text.trimStart().lowercase().startsWith(checkoutInspectErrorPrefix)
 
     /** Wording of a failure in the *connection* to the API rather than a credential it rejected: Cloudflare's
      * block page at the edge, and a socket the request died on. Claude Code wraps both in "Failed to authenticate",
@@ -184,7 +238,13 @@ internal object EngineErrors {
 
     /** The auto-retry card's own title for a failure that fixes itself (OrbitKit `AutoRetryLogic`). */
     fun autoRetryTitle(quota: Boolean, message: String): String =
-        if (!quota) (if (isDroppedConnectionErrorText(message)) "Connection dropped" else "Provider unavailable") else "${quotaWindow(message).replaceFirstChar(Char::uppercase)} reached"
+        if (!quota) when {
+            isDroppedConnectionErrorText(message) -> "Connection dropped"
+            isNetworkIssueErrorText(message) -> "Can’t reach Google"
+            isAntigravityExitedErrorText(message) -> "Antigravity exited unexpectedly"
+            isCheckoutInspectErrorText(message) -> "Couldn’t read the checkout"
+            else -> "Provider unavailable"
+        } else "${quotaWindow(message).replaceFirstChar(Char::uppercase)} reached"
 
     /** Which quota window a usage-limit message says ran out (web `quotaWindow`): the runtime's "session limit" is its 5-hour one. */
     fun quotaWindow(message: String): String {
@@ -195,6 +255,34 @@ internal object EngineErrors {
             m.contains("hit your weekly limit") -> "weekly limit"
             else -> "usage limit"
         }
+    }
+
+    /**
+     * Whether a retryable or sign-in failure arrived after the latest typed user message had already
+     * finished its turn — a `turn_end` lies between them (web `failureFollowsAnsweredMessage` in
+     * `deliveredMessage.ts`, OrbitKit `TranscriptState.failureFollowsAnsweredMessage`). Then the
+     * failure belongs to a message this window never saw echoed (such as a pre-inbox checkout or
+     * startup failure), and only `GET /sessions/:id/retry-message` knows what a retry re-sends.
+     */
+    fun failureFollowsAnsweredMessage(events: List<RunEvent>): Boolean {
+        val typed = events.indexOfLast { it.type == "user" && it.personWords().isNotBlank() }
+        var ended = false
+        for (i in (typed + 1) until events.size) {
+            val e = events[i]
+            if (e.type == "turn_end") {
+                ended = true
+            } else if (ended && e.parent().isNullOrEmpty()) {
+                val text = when (e.type) {
+                    "assistant" -> e.fields.string("text")
+                    "error" -> e.fields.string("message") ?: e.fields.string("error") ?: e.fields.string("text")
+                    else -> null
+                }
+                if (text != null && (EngineAuth.isAuthErrorText(text) || isUsageLimitErrorText(text) || isRetryableApiErrorText(text))) {
+                    return true
+                }
+            }
+        }
+        return false
     }
 }
 

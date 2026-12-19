@@ -1,0 +1,276 @@
+<!doctype html>
+<html><head><meta charset="utf-8">
+<title>Session folders that expand in place, v2: a disclosure control beside the row</title>
+<style>
+  * { box-sizing: border-box; }
+  body { margin: 0; background: #eef0f3; font: 14px/1.45 -apple-system, "SF Pro Text", "Inter", "Segoe UI", system-ui, sans-serif; color: #1d1d1f; }
+  .board { width: 1600px; padding: 36px 36px 40px; background: #f5f6f8; }
+  h1 { font-size: 28px; margin: 0 0 6px; }
+  .lede { color: #555; margin: 0 0 26px; max-width: 1450px; }
+  .row { display: flex; gap: 28px; align-items: flex-start; }
+  .col h2 { font-size: 16px; margin: 0 0 10px; display: flex; gap: 8px; align-items: center; }
+  .num { display: inline-flex; width: 22px; height: 22px; border-radius: 11px; border: 1.5px solid #1d1d1f; align-items: center; justify-content: center; font-size: 12px; font-weight: 700; }
+  .cap { color: #666; font-size: 12.5px; margin: 8px 2px 0; max-width: 340px; }
+
+  /* ---------- web sidebar ---------- */
+  .web { width: 340px; background: #fff; border-radius: 14px; box-shadow: 0 1px 3px rgba(0,0,0,.08); padding: 18px 14px 10px; }
+  .ws { display: flex; align-items: center; gap: 8px; font-weight: 700; font-size: 16px; margin: 0 4px 12px; }
+  .ws .g { width: 9px; height: 9px; border-radius: 5px; background: #3c9a3c; }
+  .ws .open { margin-left: auto; font-weight: 400; color: #999; font-size: 13px; }
+  .newbtn { border: 1px solid #b9cdf8; background: #eef3ff; color: #2f6bf0; border-radius: 9px; padding: 7px 12px; font-size: 14px; margin-bottom: 8px; }
+  .search { border: 1px solid #e6e7ea; background: #f6f7f8; color: #999; border-radius: 9px; padding: 7px 12px; font-size: 14px; margin-bottom: 6px; display: flex; }
+  .search span { margin-left: auto; font-size: 11px; border: 1px solid #ddd; border-radius: 5px; padding: 0 5px; }
+  .f { display: flex; align-items: center; height: 40px; padding: 0 6px 0 0; border-bottom: 1px solid #f0f0f2; gap: 8px; font-size: 14.5px; position: relative; background: #fff; }
+  .f.open { border-bottom: none; }
+  .f .tri { width: 22px; height: 22px; flex: none; display: flex; align-items: center; justify-content: center; color: #8a8a8e; font-size: 9px; border-radius: 5px; }
+  .f .tri.none { visibility: hidden; }
+  .f.open .tri span { transform: rotate(90deg); display: inline-block; }
+  .f .tri.hover { background: #eef0f4; color: #333; }
+  .f .ic { width: 18px; height: 14px; border: 1.6px solid #5b5bd6; border-radius: 2px 2px 3px 3px; position: relative; flex: none; }
+  .f .ic::before { content: ""; position: absolute; left: -1.6px; top: -4px; width: 7px; height: 3px; border: 1.6px solid #5b5bd6; border-bottom: none; border-radius: 2px 2px 0 0; }
+  .f .dot { position: absolute; left: 42px; top: 24px; width: 7px; height: 7px; border-radius: 4px; background: #2f6bf0; border: 1.5px solid #fff; box-sizing: content-box; }
+  .f .nm { flex: 1; }
+  .f .cap2 { background: #fff3e0; color: #c26a00; font-size: 11.5px; padding: 0 7px; border-radius: 9px; font-weight: 600; }
+  .f .chev { color: #b5b5b8; font-size: 13px; }
+  .f.selin { background: #f4f7ff; }
+  .f.selin::before { content: ""; position: absolute; left: -6px; top: 9px; bottom: 9px; width: 3px; border-radius: 2px; background: #2f6bf0; }
+  .f.drop { background: #eaf1ff; outline: 2px solid #2f6bf0; outline-offset: -2px; border-radius: 8px; }
+  .kid { display: flex; align-items: center; min-height: 32px; padding: 0 6px 0 56px; font-size: 13.5px; gap: 8px; color: #333; position: relative; }
+  .kid .st { position: absolute; left: 44px; top: 13px; width: 7px; height: 7px; border-radius: 4px; }
+  .kid .t { overflow: hidden; white-space: nowrap; text-overflow: ellipsis; flex: 1; }
+  .kid .tm { color: #aaa; font-size: 12px; }
+  .kid .tm.you { color: #d97706; font-weight: 600; }
+  .st.run { background: #2f6bf0; } .st.you { background: #f59e0b; }
+  .kid.sel { background: #e8efff; border-radius: 7px; }
+  .kid.grey { color: #999; }
+  .kid.err { color: #b42318; }
+  .kid.err a { color: #2f6bf0; margin-left: 6px; }
+  .skel { height: 9px; border-radius: 5px; background: #eceef1; flex: 1; margin-right: 40px; }
+  .more { height: 32px; padding: 0 6px 0 56px; font-size: 13px; color: #2f6bf0; display: flex; align-items: center; border-bottom: 1px solid #f0f0f2; }
+  .ghost { opacity: .5; }
+
+  /* ---------- iPhone ---------- */
+  .phone { width: 350px; background: #fff; border-radius: 34px; box-shadow: 0 1px 3px rgba(0,0,0,.08), 0 0 0 8px #e3e4e8; padding: 14px 16px 12px; overflow: hidden; }
+  .nav { display: flex; align-items: center; gap: 10px; margin: 2px 0 6px; }
+  .circ { width: 34px; height: 34px; border-radius: 17px; border: 1px solid #e5e5ea; display: flex; align-items: center; justify-content: center; font-size: 15px; }
+  .nav .ttl { font-weight: 700; font-size: 18px; }
+  .pill { margin-left: auto; border: 1px solid #e5e5ea; border-radius: 17px; padding: 6px 12px; font-size: 13px; }
+  .pf { display: flex; align-items: center; gap: 12px; height: 58px; border-bottom: .5px solid #e2e2e6; position: relative; }
+  .pf.open { border-bottom: none; }
+  .pf .fi { width: 30px; height: 23px; background: #1e90ff; border-radius: 3px 3px 4px 4px; position: relative; flex: none; }
+  .pf .fi::before { content: ""; position: absolute; left: 0; top: -4px; width: 12px; height: 5px; background: #1e90ff; border-radius: 3px 3px 0 0; }
+  .pf .fi.gray, .pf .fi.gray::before { background: #a1a1a6; }
+  .pf .fi.orange, .pf .fi.orange::before { background: #ffb020; }
+  .pf .pd { position: absolute; left: 24px; top: 34px; width: 9px; height: 9px; border-radius: 5px; background: #0a84ff; border: 2px solid #fff; box-sizing: content-box; }
+  .pf .tx { flex: 1; min-width: 0; }
+  .pf .n { font-size: 16px; }
+  .pf .s { font-size: 13px; color: #8e8e93; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+  .pf .s b { font-weight: 400; color: #ff9500; }
+  .pf .badge { background: #ff9500; color: #fff; font-size: 12px; border-radius: 10px; padding: 0 7px; font-weight: 600; }
+  .pf .dis { width: 30px; height: 30px; border-radius: 15px; background: #f0f0f3; color: #6e6e73; display: flex; align-items: center; justify-content: center; font-size: 17px; font-weight: 600; flex: none; margin-right: -2px; }
+  .pf .dis span { display: inline-block; transform: rotate(90deg); }
+  .pf.open .dis { background: #e3edff; color: #0a84ff; }
+  .pf.open .dis span { transform: rotate(-90deg); }
+  .pf .dis.none { visibility: hidden; }
+  .pk { display: flex; align-items: flex-start; gap: 10px; min-height: 46px; padding: 12px 0; margin-left: 42px; border-bottom: .5px solid #ececf0; font-size: 15px; position: relative; }
+  .pk .st { position: absolute; left: -14px; top: 19px; width: 8px; height: 8px; border-radius: 4px; }
+  .pk .st.run { background: #0a84ff; } .pk .st.you { background: #ff9500; }
+  .pk .t { flex: 1; display: -webkit-box; -webkit-line-clamp: 2; -webkit-box-orient: vertical; overflow: hidden; line-height: 1.35; }
+  .pk .tm { color: #8e8e93; font-size: 13px; padding-top: 1px; white-space: nowrap; }
+  .pk .tm.you { color: #ff9500; font-weight: 600; }
+  .pk.sel { background: #f2f6ff; margin-left: 30px; padding-left: 12px; border-radius: 8px; }
+  .pk.sel .st { left: -2px; }
+  .pmore { height: 44px; margin-left: 42px; color: #0a84ff; font-size: 15px; display: flex; align-items: center; border-bottom: .5px solid #e2e2e6; }
+
+  /* hit-area overlay */
+  .hit { position: absolute; border: 1.5px dashed; border-radius: 8px; pointer-events: none; }
+  .hit.body { border-color: #7c3aed; background: rgba(124,58,237,.06); left: -6px; top: 3px; bottom: 3px; right: 46px; }
+  .hit.btn { border-color: #16a34a; background: rgba(22,163,74,.08); right: -9px; top: 7px; width: 44px; height: 44px; }
+  .legend { display: flex; gap: 14px; font-size: 12px; color: #444; margin: 8px 2px 0; }
+  .legend i { display: inline-block; width: 14px; height: 10px; border: 1.5px dashed; border-radius: 3px; margin-right: 5px; vertical-align: -1px; }
+
+  /* states column */
+  .stack { width: 360px; display: flex; flex-direction: column; gap: 14px; }
+  .mini { background: #fff; border-radius: 12px; box-shadow: 0 1px 3px rgba(0,0,0,.08); padding: 10px 14px 6px; }
+  .mini h4 { margin: 0 0 4px; font-size: 13px; }
+  .mini p { margin: 4px 0 6px; font-size: 12px; color: #666; }
+  .mini .f:last-of-type { border-bottom: none; }
+
+  /* ---------- notes ---------- */
+  .cards { display: grid; grid-template-columns: 1.15fr 1fr; gap: 24px; margin-top: 30px; }
+  .card { background: #fff; border-radius: 14px; padding: 18px 22px; box-shadow: 0 1px 3px rgba(0,0,0,.06); }
+  .card h3 { margin: 0 0 10px; font-size: 16px; }
+  .card ol, .card ul { margin: 0; padding-left: 20px; } .card li { margin: 4px 0; }
+  table { border-collapse: collapse; width: 100%; font-size: 13.5px; }
+  th, td { text-align: left; padding: 6px 8px; border-bottom: 1px solid #eee; vertical-align: top; }
+  th { color: #666; font-weight: 600; white-space: nowrap; }
+  .ask { background: #fff8e6; border: 1px solid #f5d48a; }
+  code { font: 12px ui-monospace, Menlo, monospace; background: #f2f3f5; padding: 1px 5px; border-radius: 4px; }
+  s { color: #999; }
+</style></head>
+<body><div class="board">
+<h1>Session folders that expand in place, v2: a separate disclosure control</h1>
+<p class="lede">v1 made the whole folder row toggle, which broke the folder page: small folders lost every visible way to reach it. v2 keeps today's behaviour, so <b>tapping a folder opens its page</b>, and adds a separate <b>disclosure control</b> that expands the folder in place. On web and in the iPad sidebar the control is a small triangle before the icon, as in Finder. On iPhone it is a round button at the end of the row with a 44&nbsp;pt tap area. The preview puts <b>what needs you first</b>, then the session you have open, then the newest: 3 rows on iPhone, 5 on web and iPad. Session titles are sample data.</p>
+
+<div class="row">
+  <div class="col">
+    <h2><span class="num">1</span> Web sidebar (iPad sidebar the same)</h2>
+    <div class="web" id="web"></div>
+    <p class="cap">The triangle toggles; the rest of the row opens the folder page as today, with its trailing › kept. iOS is open: its waiting session comes first even though it's older. Workspace holds 4 sessions, all shown, so it has no Show all. Its page is still a click on its name.</p>
+  </div>
+  <div class="col">
+    <h2><span class="num">2</span> iPhone, collapsed: two tap areas</h2>
+    <div class="phone" id="ph-hit"></div>
+    <div class="legend"><span><i style="border-color:#7c3aed"></i>Opens the folder page (today's push)</span><span><i style="border-color:#16a34a"></i>Expands, 44 × 44 pt</span></div>
+    <p class="cap">The round button replaces the ›. Drive is empty, so it has no button. Its row still opens its page, which shows the empty state.</p>
+  </div>
+  <div class="col">
+    <h2><span class="num">3</span> iPhone, iOS expanded</h2>
+    <div class="phone" id="ph-open"></div>
+    <p class="cap">3 rows, then Show all 41. Titles wrap to two lines, with no message preview. A waiting session shows the words <b>Needs you</b> in place of its time, so the state isn't shown by colour alone. The folder keeps its dot and capsule while open.</p>
+  </div>
+  <div class="col">
+    <h2><span class="num">4</span> Edge states (web shown; iPhone the same)</h2>
+    <div class="stack" id="states"></div>
+  </div>
+</div>
+
+<div class="cards">
+  <div class="card">
+    <h3>Interaction rules</h3>
+    <table>
+      <tr><th>Action</th><th>Web and iPad sidebar</th><th>iPhone and compact iPad</th></tr>
+      <tr><td>Folder row body</td><td colspan="2">Opens the folder page, as today (search, filter, paging).</td></tr>
+      <tr><td>Disclosure control</td><td>Leading ▸ triangle, 22 px box, rotates to ▾</td><td>Trailing round button, 44 pt tap area, chevron turns up</td></tr>
+      <tr><td>Preview</td><td>Up to 5</td><td>Up to 3</td></tr>
+      <tr><td>Preview order</td><td colspan="2">Waiting on you, then the session you have open, then newest. Rows don't reorder under a pointer or keyboard focus; the order settles once it moves away.</td></tr>
+      <tr><td>Show all N</td><td colspan="2">Only when the folder holds more sessions than the preview shows.</td></tr>
+      <tr><td>Empty folder</td><td colspan="2">No disclosure control. Its subtitle stays <i>No sessions</i>.</td></tr>
+      <tr><td>Open chat inside a collapsed folder</td><td colspan="2">The chat stays open. The folder row gets a faint selected tint (and a bar on web).</td></tr>
+      <tr><td>Start state and memory</td><td colspan="2">All collapsed on a fresh device. Several can be open at once. Kept per account and workspace on this device, not synced. Never opened automatically because work started or something waits on you.</td></tr>
+      <tr><td>Loading</td><td colspan="2">A folder's sessions load the first time it opens, and are reused until a move or a status change. Remembered folders load as they scroll into view, not all at once. Loading, failure and empty states are drawn separately (④).</td></tr>
+      <tr><td>Drag to file</td><td colspan="2">The whole folder row highlights as the drop target. <s>Spring-loaded opening</s> is dropped: filing has no deeper level, and rows opening mid-drag would move the other targets.</td></tr>
+      <tr><td>Search, tag and Trash views</td><td colspan="2">Unchanged and flat. When you leave search, the open folders and the scroll position come back.</td></tr>
+      <tr><td>Keyboard (web)</td><td>→ expands, ← collapses, Enter opens the page</td><td>—</td></tr>
+      <tr><td>VoiceOver</td><td colspan="2">The row reads “iOS folder, 1 needs you, 1 running, collapsed”. Default action: open. Second action: <b>Expand</b> / <b>Collapse</b>. When a folder collapses, focus goes back to its row.</td></tr>
+    </table>
+  </div>
+  <div class="card">
+    <h3>What changed from v1, and why</h3>
+    <ul>
+      <li><b>Whole-row toggle → a separate disclosure control.</b> With a whole-row toggle, a folder of 5 or fewer sessions had no visible way to its page. A separate control also leaves today's tap untouched, so nobody's habit breaks.</li>
+      <li><b>One cap → 3 on iPhone, 5 wider.</b> v1's 5 rows plus Show all took about 274 pt on iPhone, close to half the screen.</li>
+      <li><b>Newest first → waiting on you first.</b> The 5 newest could leave out the one session that needs you.</li>
+      <li><b>Single-line titles → up to two lines</b>, so similar titles can be told apart.</li>
+      <li><b>Spring-loaded drag dropped</b>, and edge states added (④).</li>
+    </ul>
+    <h3 style="margin-top:16px">Where it would change</h3>
+    <ul>
+      <li>Web: the folder rows in <code>src/web/src/components/WorkspaceView.tsx</code>. The preview is the listing read with the folder named and a limit.</li>
+      <li>iOS and iPad: the folder row in OrbitApp's session list. The <code>NavigationLink</code> stays, and a disclosure button and its child rows are added beside it.</li>
+      <li>macOS and Android follow afterwards, on their own boards.</li>
+    </ul>
+    <p style="font-size:12.5px;color:#666;margin:14px 0 0">v2 takes in the independent review by GPT-6.3-Astra of the v1 board (<code>01-board.png</code>).</p>
+  </div>
+</div>
+
+<div class="card ask" style="margin-top:24px">
+  <h3>For you to decide</h3>
+  <ol>
+    <li>On iPhone, is a glance at the list mostly for <b>getting into a folder</b> (v2: the row opens the page) or <b>jumping between sessions</b>? If it's jumping, the whole-row toggle could still be right on iPhone alone.</li>
+    <li>Preview order: waiting on you, then open, then newest (drawn), or should pinned sessions come first?</li>
+    <li>Caps of 3 on iPhone and 5 wider: keep them, or change?</li>
+  </ol>
+</div>
+</div>
+
+<script>
+const kids = {
+  iOS: { total: 41, rows: [
+    ['TestFlight build 0.2.2-beta.36','18m','you'],
+    ['Folder rows expand in place','2m','run',1],
+    ['Share extension App Group check','1h',''],
+    ['Session list first header spacing','3h',''],
+    ['Composer keyboard inset on iPad','5h',''],
+  ]},
+  Workspace: { total: 4, rows: [
+    ['Move sessions to another workspace','14m','run'],
+    ['Disk low mark on the machine row','2h',''],
+    ['Default model per workspace','1d',''],
+    ['Workspace settings redesign','2d',''],
+  ]},
+};
+const tm = (t, st) => st === 'you' ? '<span class="tm you">Needs you</span>' : `<span class="tm">${t}</span>`;
+function frow(name, o = {}) {
+  return `<div class="f${o.open ? ' open' : ''}${o.cls ? ' ' + o.cls : ''}">
+    <span class="tri${o.empty ? ' none' : ''}${o.hover ? ' hover' : ''}"><span>▶</span></span>
+    <span class="ic"></span>${o.dot ? '<span class="dot"></span>' : ''}<span class="nm">${name}</span>
+    ${o.cap ? `<span class="cap2">${o.cap}</span>` : ''}<span class="chev">›</span></div>`;
+}
+function kidRows(name, cap) {
+  let h = '';
+  for (const [t, time, st, sel] of kids[name].rows.slice(0, cap))
+    h += `<div class="kid${sel ? ' sel' : ''}">${st ? `<span class="st ${st}"></span>` : ''}<span class="t">${t}</span>${tm(time, st)}</div>`;
+  if (kids[name].total > cap) h += `<div class="more">Show all ${kids[name].total} ›</div>`;
+  else h = h.replace(/(<div class="kid[^"]*")(?![\s\S]*<div class="kid)/, '$1 style="border-bottom:1px solid #f0f0f2"');
+  return h;
+}
+(function web() {
+  const F = [['Android',{dot:1}],['Cloud'],['Drive',{empty:1}],['Infrastructure'],['iOS',{open:1,dot:1,cap:'1'}],['Product'],['Project'],['Runner'],['Task'],['Workspace',{open:1,dot:1}],['Wiki',{cls:'ghost'}]];
+  let h = `<div class="ws"><span class="g"></span>orbit-ws01<span class="open">Open ⌄</span></div>
+    <div class="newbtn">＋ New session</div><div class="search">⌕&nbsp; Search sessions<span>⌘K</span></div>`;
+  for (const [n, o = {}] of F) { h += frow(n, o); if (o.open) h += kidRows(n, 5); }
+  document.getElementById('web').innerHTML = h;
+})();
+
+const PF = [
+  ['Android','Android page transition missing · 1d ago','blue',1],
+  ['Cloud','Task: Store a per-account Cloud… · 12m ago','blue'],
+  ['Drive','No sessions','gray'],
+  ['Infrastructure','Cloudflare environment setup · 2d ago','blue'],
+  ['iOS','<b>Needs you</b> · TestFlight build 0.2.2-beta.36','blue',1,1],
+  ['Lark','<b>Needs you</b> · Agent capability design','orange',0,2],
+  ['Project','Smooth project spin-off from an… · 54m ago','blue'],
+  ['Runner','NATS stability checks · 22m ago','blue'],
+  ['Workspace','Move sessions to another… · 14m ago','blue',1],
+];
+const phKids = [
+  ['TestFlight build 0.2.2-beta.36 waits on the export compliance answer','18m','you'],
+  ['Folder rows expand in place','2m','run',1],
+  ['Share extension App Group check','1h',''],
+];
+function phone(id, mode) {
+  let h = `<div class="nav"><span class="circ">≡</span><span class="ttl">orbit-ws01</span><span class="pill">⚟ ✎</span></div>`;
+  for (const [name, sub, color, dot, badge] of PF) {
+    const open = mode === 'open' && name === 'iOS';
+    const empty = color === 'gray';
+    const hit = mode === 'hit' && (name === 'iOS' || name === 'Lark' || name === 'Drive');
+    h += `<div class="pf${open ? ' open' : ''}"><span class="fi ${color}"></span>${dot ? '<span class="pd"></span>' : ''}
+      <div class="tx"><div class="n">${name}</div>${open ? '' : `<div class="s">${sub}</div>`}</div>
+      ${badge ? `<span class="badge">${badge}</span>` : ''}<span class="dis${empty ? ' none' : ''}"><span>›</span></span>
+      ${hit ? `<span class="hit body"${empty ? ' style="right:-6px"' : ''}></span>${empty ? '' : '<span class="hit btn"></span>'}` : ''}</div>`;
+    if (open) {
+      for (const [t, time, st, sel] of phKids)
+        h += `<div class="pk${sel ? ' sel' : ''}">${st ? `<span class="st ${st}"></span>` : ''}<span class="t">${t}</span>${tm(time, st)}</div>`;
+      h += `<div class="pmore">Show all 41</div>`;
+    }
+  }
+  document.getElementById(id).innerHTML = h;
+}
+phone('ph-hit', 'hit'); phone('ph-open', 'open');
+
+(function states() {
+  const S = [
+    ['Your open chat is inside a collapsed folder', 'The chat stays open; Runner gets a faint tint and a bar.', frow('Project') + frow('Runner', { cls: 'selin' }) + frow('Task')],
+    ['Hovering the triangle', "Only the triangle highlights, so it's clear the click won't open the page.", frow('Cloud', { hover: 1 })],
+    ['Opening: loading', 'Placeholder rows while the first read is in flight.', frow('Infrastructure', { open: 1 }) +
+      '<div class="kid"><span class="skel"></span></div><div class="kid"><span class="skel" style="margin-right:90px"></span></div><div class="kid" style="border-bottom:1px solid #f0f0f2"><span class="skel" style="margin-right:60px"></span></div>'],
+    ['Opening: the read failed', 'One row with a retry; the folder stays open.', frow('Product', { open: 1 }) +
+      '<div class="kid err" style="border-bottom:1px solid #f0f0f2"><span class="t">Couldn&rsquo;t load sessions.<a>Try again</a></span></div>'],
+    ['Empty folder', 'No triangle. Clicking it opens its page, which shows the empty state.', frow('Drive', { empty: 1 })],
+    ['Dragging a session to file it', "The whole row is the target. It doesn't open while you hold.", frow('Task') + frow('Team', { cls: 'drop' }) + frow('Web')],
+  ];
+  document.getElementById('states').innerHTML = S.map(([t, p, body]) => `<div class="mini"><h4>${t}</h4><p>${p}</p>${body}</div>`).join('');
+})();
+</script>
+</body></html>

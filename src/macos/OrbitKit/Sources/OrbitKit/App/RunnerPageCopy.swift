@@ -95,6 +95,13 @@ public enum RunnerPageCopy {
     public static let RUNNER_ENGINE_COULDNT_CHECK = "Couldn’t check"
     /// The quota line when the sign-in check gave no answer — no reading at all, rather than a zero.
     public static let RUNNER_ENGINE_NO_READING = "No reading"
+    /// An Antigravity account whose quota read ended without an answer (board 08), in place of its
+    /// buckets; `RUNNER_ENGINE_QUOTA_NO_ANSWER` when agy's error reads as the network.
+    public static let RUNNER_ENGINE_QUOTA_UNREAD = "Couldn’t read quota"
+    public static let RUNNER_ENGINE_QUOTA_NO_ANSWER = "Couldn’t read quota — Google didn’t answer"
+    /// Under agy's own error when it reads as the network, before when the read was tried.
+    public static let RUNNER_ENGINE_QUOTA_CHECK_NETWORK = "Check this machine’s network or proxy for googleapis.com"
+    public static func runnerEngineQuotaTried(when: String) -> String { "Tried \(when)" }
     public static let RUNNER_SIGN_IN = "Sign In"
     public static let RUNNER_UPDATE_ENGINES_NOW = "Update Engines Now"
     public static let RUNNER_REFRESH_MODEL_LISTS = "Refresh Model Lists"

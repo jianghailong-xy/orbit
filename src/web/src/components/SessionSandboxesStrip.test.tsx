@@ -132,10 +132,10 @@ describe('the Sandboxes row', () => {
     expect(head.querySelector('.sandbox-purpose')!.getAttribute('title')).toBe(running.purpose);
     expect(head.querySelector('.sandbox-image')).toBeNull();
     expect(head.textContent).not.toContain('orbit-sandbox');
-    // Under it: `orbit-sandbox @eeeeeeeeeeee`, then the disk and the time.
+    // Under it: `orbit-sandbox @eeeeeeeeeeee`, then the disk, when its run started and the time left.
     const short = running.imageDigest!.replace('sha256:', '').slice(0, 12);
     expect(row.querySelector('.sandbox-facts .sandbox-image')!.textContent).toBe(`orbit-sandbox @${short}`);
-    expect(row.querySelector('.sandbox-facts')!.textContent).toMatch(new RegExp(`^orbit-sandbox @${short} · 1\\.2 GB of 10 GB · (\\d+h )?\\d+m left$`));
+    expect(row.querySelector('.sandbox-facts')!.textContent).toMatch(new RegExp(`^orbit-sandbox @${short} · 1\\.2 GB of 10 GB · started \\d{1,2}:\\d{2} · (\\d+h )?\\d+m left$`));
     // Not the registry, not the full reference, and the digest a single time.
     expect(row.textContent).not.toContain('registry.invalid');
     expect(row.textContent).not.toContain('sha256:');

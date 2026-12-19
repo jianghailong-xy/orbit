@@ -40,7 +40,16 @@ import { useToast } from '../lib/toast';
 import { workspacesQuery } from '../lib/queries';
 import { useManagedRunnerId } from '../lib/managedRunner';
 import { FEISHU_GROUP_MODES, feishuChatsQuery, modeLabel, runnerName, type WorkspaceRow } from './FeishuConnectGroupPage';
-import { FeishuAgentSetupHero, FeishuSetupApprovalCard, FeishuSetupStepper, feishuSetupCodeOf } from './FeishuAgentSetup';
+import {
+  FeishuAgentManageCard,
+  FeishuAgentSetupHero,
+  FeishuSetupApprovalCard,
+  FeishuSetupStepper,
+  feishuGroupRemovedFixPrompt,
+  feishuOrigin,
+  feishuOwnerNameFixPrompt,
+  feishuSetupCodeOf,
+} from './FeishuAgentSetup';
 import { Tooltip } from '../components/ui/Tooltip';
 
 /** `GET /integrations/feishu` (docs/feishu-bot-design.md §4.1, §10): never the App Secret, only whether one is saved and readable. */
@@ -371,6 +380,21 @@ function OwnerSection({ app }: { app: FeishuAppSettings }) {
             'No Feishu account is connected yet, so Orbit has nobody to send alerts to.'
           )}
         </p>
+        {owner && !app.ownerName && (
+          <Alert
+            type="warning"
+            title="Orbit could not read your name from Feishu"
+            description="Grant contact:user.base:readonly in your app's Permissions & Scopes and publish a new version, then reconnect your account."
+            action={
+              <Button
+                size="small"
+                onClick={() => void copy(feishuOwnerNameFixPrompt(feishuOrigin(), app))}
+              >
+                Copy fix prompt
+              </Button>
+            }
+          />
+        )}
         <p className="feishu-hint">{OWNER_HINT}</p>
         {shown && (
           <div className="feishu-code" aria-label="Your code">
@@ -714,7 +738,27 @@ function GroupRow({ route, workspaceName }: { route: FeishuChatRoute; workspaceN
             {workspaceName} · {modeLabel(route.permissionMode)} mode · {who} · up to {route.maxConcurrentSessions} at a time,{' '}
             {route.sessionsPerDay} a day
           </div>
-          {!route.enabled && route.disabledReason && <div className="admin-signin-hint">{OFF_REASON[route.disabledReason]}</div>}
+          {!route.enabled && route.disabledReason && (
+            <div className="admin-signin-hint">
+              {OFF_REASON[route.disabledReason]}
+              {route.disabledReason === 'BOT_REMOVED' && (
+                <>
+                  {' '}
+                  <button
+                    type="button"
+                    className="runner-link feishu-inline-fix"
+                    onClick={() => {
+                      void copyText(feishuGroupRemovedFixPrompt(feishuOrigin(), name)).then((ok) => {
+                        if (ok) message.success('Copied fix prompt');
+                      });
+                    }}
+                  >
+                    Copy fix prompt
+                  </button>
+                </>
+              )}
+            </div>
+          )}
         </div>
         <div className="feishu-group-actions">
           <Switch
@@ -1066,6 +1110,14 @@ export function FeishuIntegrationPage() {
         />
       )}
       {allowed && !app && <FeishuAgentSetupHero agentSetupReady={Boolean(agentSetupReady)} />}
+      {allowed && app && (
+        <FeishuAgentManageCard
+          app={app}
+          agentSetupReady={Boolean(agentSetupReady)}
+          activeCode={activeSetupCode}
+          onSelectCode={setActiveSetupCode}
+        />
+      )}
       {app && <AppSummary app={app} allowed={allowed} onReplace={() => setReplacing(true)} />}
       {app && allowed && <OwnerSection app={app} />}
       {app && allowed && <AccessSection key={`access:${app.platform}:${app.appId}`} app={app} />}

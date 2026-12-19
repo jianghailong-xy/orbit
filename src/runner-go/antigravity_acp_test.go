@@ -112,6 +112,35 @@ func TestAntigravityACPExtractInlineError(t *testing.T) {
 	}
 }
 
+// Google's "<STATUS> (code <n>): <message>" wording, as agy 1.6.0 printed it in production (2026-12-18), fails the
+// turn instead of passing as the reply.
+func TestAntigravityACPExtractInlineGoogleStatusError(t *testing.T) {
+	invalid := "INVALID_ARGUMENT (code 400): Request contains an invalid argument."
+	for _, chunk := range []string{"\n⚠ " + invalid + "\n", "⚠\ufe0f " + invalid} {
+		if got, ok := extractAgyACPInlineError(chunk); !ok || got != invalid {
+			t.Fatalf("extractAgyACPInlineError(%q) = (%q, %v)", chunk, got, ok)
+		}
+	}
+	if got, ok := extractAgyACPInlineError("⚠ " + agyEntityNotFound); !ok || got != agyEntityNotFound {
+		t.Fatalf("extractAgyACPInlineError(404) = (%q, %v)", got, ok)
+	}
+	if got := antigravityTurnFailureOf(nil, agyEntityNotFound, time.Now()).Text; got != agyEntityNotFoundText {
+		t.Fatalf("404 turn failure text = %q", got)
+	}
+	if got := antigravityTurnFailureOf(nil, invalid, time.Now()).Text; got != invalid {
+		t.Fatalf("400 turn failure text = %q", got)
+	}
+	for _, text := range []string{
+		"⚠ Note: INVALID_ARGUMENT (code 400): is what Google answers a bad request with.",
+		"⚠ invalid_argument (code 400): lowercase is not Google's status.",
+		"INVALID_ARGUMENT (code 400): Request contains an invalid argument.",
+	} {
+		if _, ok := extractAgyACPInlineError(text); ok {
+			t.Fatalf("%q was misclassified as an inline error", text)
+		}
+	}
+}
+
 func TestAntigravityACPPermissionOptions(t *testing.T) {
 	allow, deny := agyACPPermissionOptions([]interface{}{
 		map[string]interface{}{"optionId": "permit", "kind": "allow_once"},
@@ -518,6 +547,32 @@ func TestAntigravityACPHandlePermissionRequestAuto(t *testing.T) {
 				if mode == "plan" || mode == "dontAsk" {
 					if outcome, opt := agyACPReadPermOutcome(t, seen); outcome != "selected" || opt != "deny-1" || len(asked) != 0 {
 						t.Fatalf("outcome = (%q, %q), cards = %d, want deny-1 without a card", outcome, opt, len(asked))
+					}
+					// agy tells the agent "user denied permission"; the call's result and the note name the mode.
+					want := modeRefusal(agyACPModeName(mode), "Bash")
+					d.turn.permMu.Lock()
+					recorded := d.turn.refusedTools["tc-"+mode]
+					d.turn.permMu.Unlock()
+					if recorded != want {
+						t.Fatalf("refusal recorded %q, want %q", recorded, want)
+					}
+					d.handleToolUpdate(d.turn, map[string]interface{}{"toolCallId": "tc-" + mode, "name": "run_command",
+						"rawInput": map[string]interface{}{"CommandLine": command}, "status": "failed",
+						"content": []interface{}{map[string]interface{}{"type": "content", "content": map[string]interface{}{
+							"type": "text", "text": "permission check failed: user denied permission to run command"}}}})
+					evMu.Lock()
+					defer evMu.Unlock()
+					var results, notes []string
+					for _, ev := range *events {
+						switch {
+						case ev.kind == evToolResult:
+							results = append(results, asString(ev.payload["content"]))
+						case ev.payload["subtype"] == "permission_denied":
+							notes = append(notes, asString(ev.payload["reason"]))
+						}
+					}
+					if len(results) != 1 || results[0] != want || len(notes) != 1 || notes[0] != want {
+						t.Fatalf("results %q, notes %q; want each to be %q", results, notes, want)
 					}
 					return
 				}
@@ -1907,5 +1962,162 @@ func TestAntigravityACPHandlePromptSettledBaseErrorRetiresWithPendingSteer(t *te
 	}
 	if completed[1].TurnID != "t1" || completed[1].Status != stFailed {
 		t.Fatalf("second completion = %+v, want failed base turn t1", completed[1])
+	}
+}
+
+// agy tells the agent "user denied permission" whoever refused a call, and takes no reason with a reject: in
+// Plan and Don't Ask every prompt is led by a note that names the mode as what refuses, in words to quote.
+func TestAntigravityACPPromptNamesTheRefusingMode(t *testing.T) {
+	for mode, label := range map[string]string{"plan": "Plan", "dontAsk": "Don't Ask", "default": "", "auto": ""} {
+		t.Run(mode, func(t *testing.T) {
+			client, seen := newMockAgyACPClient(t, nil)
+			srv := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) { _, _ = w.Write([]byte(`{}`)) }))
+			t.Cleanup(srv.Close)
+			d := &agyACPDriver{
+				ctx:       context.Background(),
+				t:         NewTransport(srv.URL, "tok"),
+				job:       &ClaimedSession{SessionID: "s-acp-note", Agent: AgentExecConfig{PermissionMode: mode}},
+				client:    client,
+				sessionID: "agy-sess",
+				emit:      func(string, map[string]interface{}) {},
+				setTurn:   func(string) {},
+			}
+			d.startTurn(&RunInboxResponse{Kind: "message", TurnID: "t1", Content: "run docker pull alpine:latest"}, nil)
+			var text string
+			select {
+			case msg := <-seen:
+				var params map[string]interface{}
+				_ = json.Unmarshal(msg.Params, &params)
+				if msg.Method != "session/prompt" {
+					t.Fatalf("sent %s, want session/prompt", msg.Method)
+				}
+				text = firstString(mapValue(params["prompt"].([]interface{})[0]), "text")
+			case <-time.After(2 * time.Second):
+				t.Fatal("no prompt was sent")
+			}
+			if label == "" {
+				if strings.Contains(text, "<orbit-permission-mode>") {
+					t.Fatalf("%s prompt carries the refusal note: %q", mode, text)
+				}
+				return
+			}
+			want := modeRefusalNote(label, agyRefusalWords)
+			if !strings.HasPrefix(text, want+"\n\n") || !strings.HasSuffix(text, "run docker pull alpine:latest") {
+				t.Fatalf("prompt %q, want it led by %q", text, want)
+			}
+			for _, says := range []string{"permission mode is " + label, "no person refused it", `"user denied permission"`, modeRefusalWhy(label, "the call")} {
+				if !strings.Contains(want, says) {
+					t.Fatalf("note %q does not say %q", want, says)
+				}
+			}
+		})
+	}
+}
+
+// agy ends a turn at a call it was refused and says nothing (acceptance 35G1i087ddD4DGh8neG5x, F5: Antigravity's
+// Plan and Don't Ask shell turns ended with an empty reply). When the mode refused it, the turn goes on: the next
+// prompt tells the agent which mode refused and why, the turn settles on the agent's reply to it with both
+// prompts' usage, and a turn the agent already answered, or one that was stopped, is not carried on.
+func TestAntigravityACPModeRefusalCarriesTheTurnOn(t *testing.T) {
+	options := []interface{}{
+		map[string]interface{}{"optionId": "allow-1", "kind": "allow_once"},
+		map[string]interface{}{"optionId": "deny-1", "kind": "reject_once"},
+	}
+	endTurn := func(in, out int) json.RawMessage {
+		raw, _ := json.Marshal(map[string]interface{}{"stopReason": "end_turn", "usage": map[string]interface{}{"inputTokens": in, "outputTokens": out}})
+		return raw
+	}
+	for _, tc := range []struct {
+		name, mode string
+		saidAfter  string // what the agent says after the refusal, before the prompt ends
+		stopped    bool
+		carried    bool
+	}{
+		{name: "plan", mode: "plan", carried: true},
+		{name: "dontAsk", mode: "dontAsk", carried: true},
+		{name: "answered", mode: "plan", saidAfter: "Plan mode refused it."},
+		{name: "stopped", mode: "dontAsk", stopped: true},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			client, seen := newMockAgyACPClient(t, nil)
+			var completed []TurnCompleteRequest
+			d := &agyACPDriver{
+				ctx:       context.Background(),
+				job:       &ClaimedSession{SessionID: "s-carry", Provider: providerAntigravity, Agent: AgentExecConfig{PermissionMode: tc.mode}},
+				client:    client,
+				inbox:     newInboxPoller(NewTransport("http://127.0.0.1:0", "tok"), "s-carry", ""),
+				sessionID: "acp-s1",
+				emit:      func(string, map[string]interface{}) {},
+				emitFor:   func(string, string, map[string]interface{}) {},
+				setTurn:   func(string) {},
+				completeTurn: func(req TurnCompleteRequest, _ ...context.Context) error {
+					completed = append(completed, req)
+					return nil
+				},
+				turn: newAgyACPActiveTurn(context.Background(), "t1", "1"),
+			}
+			d.handleUpdate(map[string]interface{}{"update": map[string]interface{}{"sessionUpdate": "agent_message_chunk",
+				"content": map[string]interface{}{"type": "text", "text": "I'll run it."}}})
+			d.handlePermissionRequest(agyACPPermReq{id: 5, params: map[string]interface{}{
+				"toolCall": map[string]interface{}{"toolCallId": "tc-1", "name": "run_command",
+					"rawInput": map[string]interface{}{"CommandLine": "docker pull alpine:latest"}},
+				"options": options,
+			}})
+			if outcome, opt := agyACPReadPermOutcome(t, seen); outcome != "selected" || opt != "deny-1" {
+				t.Fatalf("permission answered (%q, %q), want deny-1", outcome, opt)
+			}
+			if tc.saidAfter != "" {
+				d.handleUpdate(map[string]interface{}{"update": map[string]interface{}{"sessionUpdate": "agent_message_chunk",
+					"content": map[string]interface{}{"type": "text", "text": tc.saidAfter}}})
+			}
+			if tc.stopped {
+				d.turn.interrupted = true
+			}
+			d.handlePromptSettled(agyACPPromptSettled{reqID: "1", result: endTurn(10, 2)})
+			if !tc.carried {
+				if len(completed) != 1 {
+					t.Fatalf("completions = %+v, want the turn settled without carrying it on", completed)
+				}
+				select {
+				case msg := <-seen:
+					t.Fatalf("sent %s %s, want nothing more", msg.Method, msg.Params)
+				default:
+				}
+				return
+			}
+			if len(completed) != 0 || d.turn == nil {
+				t.Fatalf("the turn settled (%+v) instead of going on", completed)
+			}
+			var prompt string
+			select {
+			case msg := <-seen:
+				var params map[string]interface{}
+				_ = json.Unmarshal(msg.Params, &params)
+				if msg.Method != "session/prompt" {
+					t.Fatalf("sent %s, want session/prompt", msg.Method)
+				}
+				prompt = firstString(mapValue(params["prompt"].([]interface{})[0]), "text")
+			case <-time.After(2 * time.Second):
+				t.Fatal("no prompt carried the turn on")
+			}
+			want := modeRefusal(agyACPModeName(tc.mode), "Bash")
+			if !strings.HasPrefix(prompt, "<orbit-refusal>") || !strings.Contains(prompt, "- Bash: "+want) || !strings.Contains(prompt, agyRefusalWords) {
+				t.Fatalf("carry-on prompt %q, want Orbit's refusal %q", prompt, want)
+			}
+			next := d.turn.ownerReqID
+			d.handleUpdate(map[string]interface{}{"update": map[string]interface{}{"sessionUpdate": "agent_message_chunk",
+				"content": map[string]interface{}{"type": "text", "text": " Refused: " + want}}})
+			d.handlePromptSettled(agyACPPromptSettled{reqID: next, result: endTurn(30, 5)})
+			if len(completed) != 1 {
+				t.Fatalf("completions = %+v, want one", completed)
+			}
+			req := completed[0]
+			if req.Status != stSucceeded || !strings.Contains(req.Result, "Refused: "+want) {
+				t.Fatalf("turn settled %s with %q, want SUCCEEDED quoting %q", req.Status, req.Result, want)
+			}
+			if req.Usage == nil || req.Usage.InputTokens != 40 || req.Usage.OutputTokens != 7 {
+				t.Fatalf("usage %+v, want both prompts' (40 in, 7 out)", req.Usage)
+			}
+		})
 	}
 }

@@ -480,26 +480,50 @@ test('workspace selection at POST /sessions on PostgreSQL', { skip: !url, timeou
     const third = await attach(pair.id, c.id, 0);
     const fourth = await attach(pair.id, d.id, 1);
     const dto = { workspaceId: pair.id, engine: 'codex' };
-    const busy = [{ machineId: third.id, runnerId: c.id, name: 'Third', reason: 'All of its slots are busy.' }];
-    const lands = async (expected: typeof third, skipped: typeof busy | null) => {
+    const full = { machineId: third.id, runnerId: c.id, name: 'Third', reason: 'All of its slots are busy.', fullSlots: 1 };
+    const waits = (reason: string) => [full, { machineId: fourth.id, runnerId: d.id, name: 'Fourth', reason }];
+    const lands = async (expected: typeof third, skipped: object[] | null) => {
       const resolved = await call(selected, 'POST', '/api/workspaces/' + uuidToBase62(pair.id) + '/resolve-machine', login, dto);
       assert.equal(resolved.status, 200, resolved.text);
       assert.equal(toUuid(resolved.json.machineId), expected.id);
+      // The preview says the first machine is full only when the session would wait behind it.
+      const waiting = expected.id === third.id && skipped !== null;
+      assert.equal(resolved.json.full?.total ?? null, waiting ? 1 : null, resolved.text);
+      if (waiting) assert.ok(resolved.json.full.busy + resolved.json.full.waiting >= 1, resolved.text);
       assert.deepEqual((await placed(dto, expected)).skippedMachines, skipped);
     };
     await lands(third, null);
     // Third's one slot is now taken by the session queued on it: the next one starts on Fourth instead.
-    await lands(fourth, busy);
-    // Both full: wait on the first machine, as before.
-    await lands(third, null);
+    await lands(fourth, [full]);
+    // Both full: wait on the first machine, as before, and record why Fourth could not take it.
+    await lands(third, waits('All of its slots are busy.'));
     await db.runner.update({ where: { id: d.id }, data: { maxConcurrent: 5, runtimeDefaultModels: { codex: 'model-y' } } });
-    await lands(third, null);
+    await lands(third, waits('It would run a different model than the first machine.'));
     await db.runner.update({ where: { id: d.id }, data: { runtimeDefaultModels: { codex: 'model-x' } } });
-    await lands(fourth, busy);
+    await lands(fourth, [full]);
     await db.runner.update({ where: { id: d.id }, data: { status: 'OFFLINE', lastHeartbeatAt: null } });
-    await lands(third, null);
+    await lands(third, waits('The runner is offline.'));
     await db.runner.update({ where: { id: d.id }, data: { status: 'ONLINE', lastHeartbeatAt: new Date() } });
     // An owner's explicit pick of the full machine stays there.
     await placed({ ...dto, machineId: third.id }, third);
+
+    // A task's run is placed the same way, and its session keeps the placement's record: the run's plan names the
+    // machine, so the create alone would read as an explicit pick and record nothing.
+    const runTask = async (expected: typeof third, skipped: object[]) => {
+      const task = await db.task.create({ data: {
+        ownerId, assigneeId: pair.id, title: 'Overflow task ' + randomUUID(), creatorType: 'USER', creatorId: ownerId, engine: 'codex',
+        completionCriterion: 'EVIDENCE_JUDGMENT',
+      } });
+      const ran = await call(selected, 'POST', '/api/tasks/' + uuidToBase62(task.id) + '/execute', login, {});
+      assert.ok(ran.status === 200 || ran.status === 201, ran.text);
+      const run = await db.session.findFirstOrThrow({ where: { taskId: task.id } });
+      assert.equal(run.workspaceMachineId, expected.id);
+      assert.deepEqual(run.skippedMachines, skipped);
+    };
+    // Fourth (5 slots, 2 queued) has room: the run starts there and says Third was full.
+    await runTask(fourth, [full]);
+    // Fourth full too: the run waits on Third and records why Fourth could not take it.
+    await db.runner.update({ where: { id: d.id }, data: { maxConcurrent: 3 } });
+    await runTask(third, waits('All of its slots are busy.'));
   });
 });

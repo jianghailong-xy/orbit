@@ -154,7 +154,7 @@ export const CHECK_ONLY_CLAUDE_DENIED_ORBIT_TOOLS: readonly string[] = [
   'mcp__orbit__project_request_start',
   'mcp__orbit__project_ruling_record',
   'mcp__orbit__project_send', 'mcp__orbit__project_update', 'mcp__orbit__provider_create',
-  'mcp__orbit__provider_delete', 'mcp__orbit__provider_list', 'mcp__orbit__provider_update',
+  'mcp__orbit__provider_delete', 'mcp__orbit__provider_list', 'mcp__orbit__provider_test', 'mcp__orbit__provider_update',
   'mcp__orbit__request_owner_action', 'mcp__orbit__runner_delete', 'mcp__orbit__runner_engine_install',
   'mcp__orbit__runner_engine_install_status', 'mcp__orbit__runner_list', 'mcp__orbit__schedule_create',
   'mcp__orbit__schedule_delete', 'mcp__orbit__schedule_pause', 'mcp__orbit__schedule_resume',

@@ -81,7 +81,8 @@ class WorkspaceMachinesTest {
         // Ranks: the Auto machines 1 and 2, the Manual only one none.
         compose.onNodeWithContentDescription(Copy.priority(2), useUnmergedTree = true).assertExists()
         compose.onNodeWithContentDescription(Copy.MANUAL_RANK, useUnmergedTree = true).assertExists()
-        await(Copy.MANUAL_NOTE)
+        // The routing menu says what Manual only means; the card carries no note about it (web, iOS).
+        compose.onAllNodesWithText("Manual-only machines", substring = true).assertCountEquals(0)
         // A path of their own each: the workspace's single Working directory is not offered beside them.
         compose.onAllNodesWithText("Working directory", useUnmergedTree = true).assertCountEquals(0)
         compose.onNodeWithTag("machine-more:m1").performScrollTo().performClick()
@@ -228,6 +229,35 @@ class WorkspaceMachinesTest {
         assertEquals(listOf("c", "a", "b"), WorkspaceMachinesLogic.unattached(runners, emptyList()).map { it.text("id") })
         assertEquals(buildJsonObject { put("runnerId", "r") }, WorkspaceMachinesLogic.attachBody("r", "  "))
         assertEquals(buildJsonObject { put("runnerId", "r"); put("workDir", "/x") }, WorkspaceMachinesLogic.attachBody("r", " /x "))
+    }
+
+    /** The whole form as iOS draws it (board docs/mocks/workspace-settings-redesign): Worktree isolation under Sessions, saved at once
+     *  like the runner page's switch, a text routing menu and a ringed ⋯ on each row, and Delete workspace in Danger zone. */
+    @Test fun theFormHasIosSectionsAndControls() {
+        fun ready(id: String, runner: String, name: String, os: String, dir: String) = """{"id":"$id","runnerId":"$runner","position":0,""" +
+            """"schedulingMode":"AUTO","workDir":"$dir","cloneState":"READY","cloneError":null,"runner":{"id":"$runner","name":"$name",""" +
+            """"displayName":"$name","online":true,"capabilities":["os:$os","provider:claude","provider:codex"]}}"""
+        fixture.workspaceExtra = ""","source":"GITHUB","enableWorktree":true,"repoUrl":"https://github.com/acme/orbit.git",""" +
+            """"landing":{"mode":"PUSH_AS_ME","pushAsMe":{"available":true},"lastRefusal":null},"machines":[""" +
+            ready("m1", ManagementFixture.RUNNER, "Orbit Cloud", "linux", "/home/orbit/orbit") + "," +
+            ready("m2", "r-mac", "Studio Mac mini", "darwin", "/Users/me/orbit") + "]"
+        val api = api()
+        settings(api)
+        await("Studio Mac mini"); await("Claude, Codex")
+        compose.onNodeWithContentDescription(Copy.routing("Orbit Cloud")).assertHasClickAction()
+        compose.onNodeWithTag("machine-more:m2").assertHasClickAction()
+        compose.onNodeWithTag("worktree-isolation:$w").performScrollTo().assertIsOn()
+        compose.onNodeWithText("Each session runs in its own git worktree.").assertExists()
+        compose.onNodeWithText("Delete workspace").performScrollTo().assertHasClickAction()
+        // Landing's header sits above its card, not under it.
+        compose.onNodeWithText(io.orbitd.android.core.cards.WorkspaceLandingWords.SECTION).performScrollTo().assertIsDisplayed()
+        compose.onAllNodesWithText("Delete agent").assertCountEquals(0)
+        // The sections' order, as the web's: General, Landing, Machines, Sessions.
+        val tops = listOf("General", io.orbitd.android.core.cards.WorkspaceLandingWords.SECTION, Copy.MACHINES, "Sessions")
+            .map { compose.onAllNodesWithText(it)[0].fetchSemanticsNode().positionInRoot.y }
+        assertEquals(tops.sorted(), tops)
+        compose.onNodeWithTag("workspace-machines").performScrollTo()
+        compose.ghShot("wm-07-form")
     }
 
     /** The rows say what the web's panel says (board docs/mocks/workspace-settings-redesign). */
