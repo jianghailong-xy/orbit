@@ -50,9 +50,11 @@ import {
   askedQuestions,
   CONTINUE_MESSAGE,
   ENGINE_CLI_NAMES,
+  isAntigravityExitedErrorText,
   isApiErrorText,
   isAuthErrorText,
   isBenignEngineStderr,
+  isCheckoutInspectErrorText,
   isDroppedConnectionErrorText,
   isNetworkIssueErrorText,
   isRetryableApiErrorText,
@@ -3932,9 +3934,14 @@ function AutoRetryCard({
   // Antigravity's own "network issue" sentence: Google could not be reached, but unlike a dropped
   // connection it does not say nothing ran, so the card does not promise that.
   const unreachable = !quota && isNetworkIssueErrorText(message);
+  // Antigravity (`agy`) exiting abnormally mid-turn or during ACP handshake (host memory/disk pressure or crash).
+  const exited = !quota && isAntigravityExitedErrorText(message);
+  // Runner filesystem error while inspecting the checkout's `.agents` or project MCP config before starting.
+  const checkoutInspect = !quota && isCheckoutInspectErrorText(message);
   const runner = help?.runnerName ? `“${help.runnerName}”` : null;
-  // The next model is the same engine's, behind the same network: no model fixes the runner's connection.
-  const onNextModel = !quota && !dropped && !unreachable ? (help?.retryOnNextModel ?? null) : null;
+  // The next model runs on the same engine and checkout on this runner: no model fixes its network, process or disk.
+  const runnerLocal = dropped || unreachable || exited || checkoutInspect;
+  const onNextModel = !quota && !runnerLocal ? (help?.retryOnNextModel ?? null) : null;
 
   return (
     <div className="chat-quota" data-seq={seq} data-needs-you={needsYou}>
@@ -3953,7 +3960,11 @@ function AutoRetryCard({
                 ? 'Connection dropped'
                 : unreachable
                   ? 'Can’t reach Google'
-                  : 'Provider unavailable'}
+                  : exited
+                    ? 'Antigravity exited unexpectedly'
+                    : checkoutInspect
+                      ? 'Couldn’t read the checkout'
+                      : 'Provider unavailable'}
         </div>
       </div>
       <div className="chat-quota-msg">
@@ -3968,7 +3979,11 @@ function AutoRetryCard({
               ? `Tried ${help?.attempts} times — the connection to Google still drops. Check ${runner ? `${runner}’s` : 'the runner’s'} network, then retry.`
               : unreachable
                 ? `Tried ${help?.attempts} times — ${runner ?? 'the runner'} still can’t reach Google. Check its network, then retry.`
-                : `Tried ${help?.attempts} times — the API is still failing. Over to you.`
+                : exited
+                  ? `Tried ${help?.attempts} times — Antigravity keeps exiting on ${runner ?? 'the runner'}. Check its memory and disk space, then retry.`
+                  : checkoutInspect
+                    ? `Tried ${help?.attempts} times — ${runner ?? 'the runner'} still can’t read the checkout. Check its disk, then retry.`
+                    : `Tried ${help?.attempts} times — the API is still failing. Over to you.`
           : quota
             ? `${window.what} for ${cursor ? `${cursor.account} (${ENGINE_CLI_NAMES[AgentProvider.CURSOR]})` : (help?.provider ?? 'this provider')}${
                 help?.runnerName ? ` on “${help.runnerName}”` : ''
@@ -3979,7 +3994,11 @@ function AutoRetryCard({
                 ? `The connection from ${runner ?? 'this runner'} to Google broke before the model answered — nothing about your message caused it, and nothing ran. If this keeps happening, check that machine’s proxy or VPN.`
                 : unreachable
                   ? `${runner ?? 'This runner'} couldn’t reach Google’s server — nothing about your message caused it. If this keeps happening, check that machine’s proxy or VPN.`
-                  : `The ${help?.provider ?? 'provider'} API could not answer — nothing about your message caused it.`}${continues
+                  : exited
+                    ? `Antigravity stopped on ${runner ?? 'this runner'} before finishing the turn — nothing about your message caused it. If this keeps happening, check that machine’s memory and disk space.`
+                    : checkoutInspect
+                      ? `${runner ?? 'This runner'} hit a filesystem error while checking the checkout before starting — nothing about your message caused it, and nothing ran. If this keeps happening, check that machine’s disk.`
+                      : `The ${help?.provider ?? 'provider'} API could not answer — nothing about your message caused it.`}${continues
                  ? ` Nothing to re-send — the failure landed on a turn that wasn’t yours.`
                  : needsYou ? ' Auto-retry is off.' : ''}`}
       </div>
@@ -4132,7 +4151,11 @@ function AutoRetryCard({
                   ? 'The quota hasn’t reset yet — this will likely fail again.'
                   : dropped || unreachable
                     ? 'The connection may still drop — this could fail again.'
-                    : 'The API may still be failing — this could fail again.'}
+                    : exited
+                      ? 'The runner may still be under load — this could fail again.'
+                      : checkoutInspect
+                        ? 'The disk error may not have cleared — this could fail again.'
+                        : 'The API may still be failing — this could fail again.'}
               </span>
             ) : continues ? (
               // Said here rather than left to the transcript: the sentence is the platform's, and
@@ -4141,7 +4164,7 @@ function AutoRetryCard({
             ) : null}
           </div>
           )}
-          {(onNextModel || (!quota && !dropped && !unreachable && help.onOtherModel)) && (
+          {(onNextModel || (!quota && !runnerLocal && help.onOtherModel)) && (
             // The provider could not answer on this model; another may (docs/mocks/agy-output-retries). The
             // same words go out on it, and the session stays on that model. A row of its own, so the note
             // beside Retry ("this could fail again") is not read as said of the other model.

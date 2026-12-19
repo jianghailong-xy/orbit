@@ -242,6 +242,21 @@ describe('a session with no SOURCE refusal', () => {
     ).toBeNull();
   });
 
+  it('leaves a retryable startup or checkout inspection error to Transcript’s AutoRetryCard even when retryAt is null', () => {
+    expect(
+      runNeverStarted(
+        input({
+          status: 'FAILED',
+          numTurns: 0,
+          engineStartedAt: null,
+          retryAt: null,
+          error:
+            'cannot safely inspect the checkout\'s .agents configuration: inspect "/home/orbit/orbit/.git": stat /home/orbit/orbit/.git: input/output error',
+        }),
+      ),
+    ).toBeNull();
+  });
+
   it('says nothing at all about a session that is merely waiting to be claimed', () => {
     expect(runNeverStarted(input({ status: 'QUEUED', numTurns: 0, engineStartedAt: null }))).toBeNull();
   });
