@@ -399,5 +399,10 @@ describe('the card as it is drawn', () => {
     expect(after.why).toBe('Claude Code is signed in on “Orbit Cloud”');
     expect(after.body).toBe('This runner is ready. Send your message again to continue.');
     expect(after.actions).toEqual(['send-again', 'open-providers']);
+
+    // The guide explains the failure while there is one, and not on the ready card.
+    const html = (never: typeof after) => renderToStaticMarkup(<RunNeverStartedCard never={never} actions={{}} />);
+    expect(html(before)).toContain('data-help-error="engine.signed-out"');
+    expect(html(after)).not.toContain('data-help-');
   });
 });
