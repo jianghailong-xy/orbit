@@ -884,7 +884,8 @@ private struct WikiChatNewBody: View {
         VStack(spacing: 0) {
             switch runsIn {
             case .chosen(let workspace, _, let choices)?:
-                runsInLine(workspace, choices: choices)
+                // A Wiki chat draws no Runs in line: it runs in the account's default workspace (owner 12-18).
+                if chat.origin != .wiki { runsInLine(workspace, choices: choices) }
                 if !workspace.online, let machine = workspace.runner {
                     note(WikiChatCopy.offline(machine))
                 }
