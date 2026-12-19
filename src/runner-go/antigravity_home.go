@@ -387,7 +387,7 @@ func guardAntigravityProjectConfig(cwd, mode string) error {
 			_, err := os.Lstat(path)
 			switch {
 			case err == nil:
-				return fmt.Errorf("refusing to start Antigravity: the checkout's %s may run commands outside Orbit's permission policy (agy runs it in every mode). Switch this session to Bypass permissions, or remove it if you don't need it", path)
+				return fmt.Errorf("Antigravity didn't start. %s defines %s that run outside this session's permission checks. Remove %s, or use Bypass, which turns off permission checks for the whole session.", path, agyConfigNoun(name), agyConfigRemoval(name))
 			case !errors.Is(err, os.ErrNotExist):
 				return fmt.Errorf("cannot safely inspect %s: %w", path, err)
 			}
@@ -398,4 +398,41 @@ func guardAntigravityProjectConfig(cwd, mode string) error {
 		}
 		dir = parent
 	}
+}
+
+// agyConfigNoun says what a guarded .agents entry defines, for the refusal's sentence.
+func agyConfigNoun(name string) string {
+	switch name {
+	case "hooks.json":
+		return "hooks"
+	case "mcp_config.json":
+		return "MCP servers"
+	}
+	return "plugins"
+}
+
+// agyConfigRemoval names what to remove: the file, or the plugins directory.
+func agyConfigRemoval(name string) string {
+	if name == "plugins" {
+		return "the directory"
+	}
+	return "the file"
+}
+
+// agyProjectConfigRefusal is guardAntigravityProjectConfig's answer as a spawn returns it. Both drivers
+// guard every agy they start — the first, the one after a reload retired the last, the one after agy
+// exited — for the mode it starts in, so a session started in Bypass and switched to a mode that asks
+// is refused as soon as it would load the checkout's config.
+type agyProjectConfigRefusal struct{ error }
+
+func (r agyProjectConfigRefusal) Unwrap() error { return r.error }
+
+// agySpawnFailure is what a turn or a session says when agy did not start: the guard's refusal in
+// its own words, anything else as a failure to start.
+func agySpawnFailure(err error) string {
+	var refusal agyProjectConfigRefusal
+	if errors.As(err, &refusal) {
+		return err.Error()
+	}
+	return "failed to start Antigravity: " + err.Error()
 }

@@ -131,6 +131,10 @@ func TestMain(m *testing.M) {
 	if dir := os.Getenv(fakeCodexResetProviderEnv); dir != "" {
 		os.Exit(runFakeCodexResetProvider(dir))
 	}
+	// The scripted `agy acp` (antigravity_acp_guard_test.go).
+	if dir := os.Getenv(fakeAgyACPDirEnv); dir != "" {
+		os.Exit(runFakeAgyACP(dir))
+	}
 	// The scripted `kimi acp` (fake_kimi_acp_test.go).
 	if dir := os.Getenv(fakeKimiACPDirEnv); dir != "" {
 		os.Exit(runFakeKimiACP(dir))
