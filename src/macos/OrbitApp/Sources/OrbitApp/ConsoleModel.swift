@@ -651,7 +651,15 @@ final class ConsoleModel {
     private var serverCapabilities: SessionCapabilities?
 
     // composer
-    var composerText = ""
+    var composerText = "" {
+        didSet {
+            guard composerText != oldValue else { return }
+            onDraftChanged?(composerText, pendingAttachments.map(\.mimeType))
+        }
+    }
+    /// Notifies `ConsoleRegistry` whenever unsent text or staged attachments change so the session
+    /// list row updates and text drafts persist across launches.
+    @ObservationIgnored var onDraftChanged: ((String, [String]) -> Void)?
     /// Picked inline `@` / `#` references keyed by their visible title after the sigil.
     /// Materialised into canonical `[title](orbit-<kind>:<id>)` links on send (web `composerRefs.ts`).
     var composerRefs: [String: ComposerPickedReference] = [:]
@@ -759,7 +767,12 @@ final class ConsoleModel {
     /// (web parity — `fastModeUsable`), and the value travels the way effort does: onto a live
     /// session's config, or into the payload of the create/resume that builds the process.
     var fastMode = false
-    private(set) var pendingAttachments: [PendingAttachment] = []
+    private(set) var pendingAttachments: [PendingAttachment] = [] {
+        didSet {
+            guard pendingAttachments != oldValue else { return }
+            onDraftChanged?(composerText, pendingAttachments.map(\.mimeType))
+        }
+    }
     /// The in-flight `attach` uploads, keyed by their chip's local id, so a send that lands while
     /// the bytes are still going up can wait for them instead of leaving them behind. Each upload
     /// clears its own entry when it resolves.

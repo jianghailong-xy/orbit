@@ -3207,6 +3207,10 @@ struct AgentSessionRow: View {
     @Environment(AppModel.self) private var app
     /// The live watches that will resume this session: what a parked row says it's doing instead.
     private var watching: WatchSessionSummary? { app.watches?.summary(for: session.id) }
+    /// Unsent Composer draft for this session (nil for Trash rows or empty composers).
+    private var draftPreview: SessionDraftPreview? {
+        deleted ? nil : app.consoleRegistry?.draftPreview(for: session.id)
+    }
     // Second line: the recap / last-reply / live-state preview (mirrors the web Agent console).
     // `live` mirrors web's `openable` — false on the Trash tab (a deleted session isn't live), true
     // elsewhere — and `recaps` is the account's Session recaps switch, read from the same `me` every
@@ -3230,8 +3234,11 @@ struct AgentSessionRow: View {
     private var rowIcons: [SessionRowIcon] { SessionDisplay.rowIcons(session.displayFacts) }
     /// The row's VoiceOver value: "Idle, Interrupted", else, from an older server, `statusWord`.
     private var statusValue: String {
-        if let displayState { return SessionDisplay.spoken(displayState, marks) }
-        return SessionHeader.statusWord(for: session, watching: watching, machine: machine)
+        let base: String
+        if let displayState { base = SessionDisplay.spoken(displayState, marks) }
+        else { base = SessionHeader.statusWord(for: session, watching: watching, machine: machine) }
+        if let draftPreview { return "\(base), \(draftPreview.hint)" }
+        return base
     }
 
     var body: some View {
@@ -3279,11 +3286,20 @@ struct AgentSessionRow: View {
                         // The project's abbreviation, as on iOS and the web (owner 2026-11-29); its
                         // hover says the title and progress, and the context menu's Sessions opens it.
                         if let projectMark { SessionProjectMarkChip(mark: projectMark) }
-                        Text(line.text).font(.orbitListSubtitle)
-                            .foregroundStyle(lineColor(line.tone)).lineLimit(1)
-                            // A full runner, run or batch: which one, and how its slots are taken.
-                            .orbitTooltip(QueuedCapacity.rowHint(session, machine: machine, now: Date()) ?? "",
-                                          delay: OrbitTooltipDefaults.textDelay)
+                        if let draft = draftPreview {
+                            SessionDraftPillView()
+                            Text(draft.text).font(.orbitListSubtitle)
+                                .italic(draft.attachmentOnly)
+                                .foregroundStyle(draft.attachmentOnly ? OrbitTokens.Palette.text3 : OrbitTokens.Palette.text1)
+                                .lineLimit(1)
+                                .orbitTooltip(draft.hint, delay: OrbitTooltipDefaults.textDelay)
+                        } else {
+                            Text(line.text).font(.orbitListSubtitle)
+                                .foregroundStyle(lineColor(line.tone)).lineLimit(1)
+                                // A full runner, run or batch: which one, and how its slots are taken.
+                                .orbitTooltip(QueuedCapacity.rowHint(session, machine: machine, now: Date()) ?? "",
+                                              delay: OrbitTooltipDefaults.textDelay)
+                        }
                         if !rowMarks.isEmpty {
                             Spacer(minLength: 4)
                             SessionMarkPills(marks: rowMarks)
@@ -3308,9 +3324,18 @@ struct AgentSessionRow: View {
     #if os(iOS)
     /// Keep the waiting line until the card below the row can speak for it.
     @ViewBuilder private var preview: some View {
-        let line = line
-        if !(showsLandedCard && line.tone == .approval && line.text == NeedsYouLogic.kindWord(.landedWithoutConfirmation)) {
-            Text(line.text).font(.orbitListSubtitle).foregroundStyle(lineColor(line.tone)).lineLimit(1)
+        if let draft = draftPreview {
+            SessionDraftPillView()
+            Text(draft.text)
+                .font(.orbitListSubtitle)
+                .italic(draft.attachmentOnly)
+                .foregroundStyle(draft.attachmentOnly ? Color.secondary : Color.primary.opacity(0.88))
+                .lineLimit(1)
+        } else {
+            let line = line
+            if !(showsLandedCard && line.tone == .approval && line.text == NeedsYouLogic.kindWord(.landedWithoutConfirmation)) {
+                Text(line.text).font(.orbitListSubtitle).foregroundStyle(lineColor(line.tone)).lineLimit(1)
+            }
         }
     }
 
