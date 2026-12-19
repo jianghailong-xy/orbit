@@ -1,170 +1,373 @@
-<!doctype html><html lang="en"><head><meta charset="utf-8"><title>Session settings: which machine — board 01</title>
+<!doctype html><html lang="en"><head><meta charset="utf-8"><title>Session settings: Machine row with a picker — board 02</title>
+<!-- Styles borrowed from docs/mocks/session-settings-column/01-board.html. Board 01 (Today / A / B) is in git history (f81c1789db). -->
 <style>
   * { box-sizing: border-box; }
-  body { margin: 0; background: #e9eaee; font-family: -apple-system, BlinkMacSystemFont, Inter, 'PingFang SC', 'Noto Sans SC', sans-serif; color: #1d1f24; }
+  body { margin: 0; background: #e9eaee; font-family: -apple-system, BlinkMacSystemFont, Inter, 'Noto Sans', sans-serif; color: #1d1f24; }
   .board { width: 2200px; padding: 48px 56px 64px; background: #f4f5f7; }
   h1 { font-size: 34px; margin: 0 0 6px; }
-  .lede { font-size: 17px; color: #5b6070; margin: 0 0 36px; line-height: 1.6; }
-  h2 { font-size: 22px; margin: 0 0 14px; display: flex; align-items: center; gap: 10px; }
-  h2 .no { display: inline-flex; width: 30px; height: 30px; border-radius: 50%; background: #1d1f24; color: #fff; font-size: 16px; align-items: center; justify-content: center; }
-  h2.new .no { background: #2f6fec; }
-  .row { display: flex; gap: 40px; align-items: flex-start; margin-bottom: 48px; }
+  .lede { font-size: 17px; color: #5b6070; margin: 0 0 36px; line-height: 1.6; max-width: 1700px; }
+  h2 { font-size: 22px; margin: 0 0 16px; display: flex; align-items: center; gap: 10px; }
+  h2 .no { display: inline-flex; width: 30px; height: 30px; border-radius: 50%; background: #2f6fec; color: #fff; font-size: 16px; align-items: center; justify-content: center; }
+  section { padding: 24px 0 8px; margin-bottom: 28px; background: #f4f5f7; }
+  .row { display: flex; gap: 40px; align-items: flex-start; }
   .card { background: #fff; border-radius: 16px; box-shadow: 0 1px 3px rgba(0,0,0,.08); padding: 24px 28px; }
   .cap { font-size: 14px; color: #6b7080; margin: 10px 0 0; line-height: 1.6; }
   .note { font-size: 15px; line-height: 1.65; color: #343844; }
   .note b { color: #1d1f24; }
   .note li { margin-bottom: 8px; }
-  .bad { color: #c93a2f; font-weight: 600; }
   code { font-family: 'JetBrains Mono', monospace; font-size: 13px; background: #f1f2f5; padding: 1px 5px; border-radius: 4px; }
-  table { border-collapse: collapse; width: 100%; font-size: 14.5px; }
-  th, td { text-align: left; padding: 9px 12px; border-bottom: 1px solid #eceef2; vertical-align: top; line-height: 1.5; }
-  th { color: #6b7080; font-weight: 600; font-size: 13.5px; background: #fafbfc; }
+  h3 { font-size: 16px; margin: 0 0 10px; }
+  h3 .t { font-size: 12px; font-weight: 600; border-radius: 10px; padding: 2px 8px; margin-left: 6px; vertical-align: 2px; background: #f1f2f5; color: #4d5260; }
   .decide { border: 2px solid #f0b429; background: #fffbea; }
-  .decide h2 .no { background: #d69e0b; }
-  .opt { display: flex; gap: 10px; margin: 8px 0; }
-  .opt .tag { flex: none; font-weight: 700; color: #2f6fec; }
-  .mark { position: absolute; width: 26px; height: 26px; border-radius: 50%; background: #2f6fec; color: #fff; font-size: 14px; font-weight: 700; display: flex; align-items: center; justify-content: center; box-shadow: 0 0 0 3px #fff; z-index: 5; }
-  .mark.r { background: #e5484d; }
+  .mark { position: absolute; width: 24px; height: 24px; border-radius: 50%; background: #2f6fec; color: #fff; font-size: 13px; font-weight: 700; display: flex; align-items: center; justify-content: center; box-shadow: 0 0 0 3px #fff; z-index: 9; }
 
   /* ---- app pieces ---- */
-  .app { position: relative; display: flex; background: #fff; border: 1px solid #dcdfe5; border-radius: 12px; overflow: hidden; font-size: 14px; }
-  .side { width: 240px; flex: none; background: #f7f8fa; border-right: 1px solid #e6e8ec; padding: 14px 10px; }
+  .app { position: relative; display: flex; background: #fff; border: 1px solid #dcdfe5; border-radius: 12px; overflow: hidden; font-size: 14px; height: 640px; }
+  .side { width: 220px; flex: none; background: #f7f8fa; border-right: 1px solid #e6e8ec; padding: 14px 10px; }
   .side .ws { font-weight: 650; font-size: 14px; padding: 4px 8px 12px; }
   .side .srow { padding: 8px 10px; border-radius: 8px; margin-bottom: 2px; }
   .side .srow .t { font-size: 13.5px; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
   .side .srow .s { font-size: 12px; color: #8a8f9c; margin-top: 2px; }
   .side .srow.on { background: #e8efff; }
   .conv { flex: 1; min-width: 0; display: flex; flex-direction: column; }
-  .head { display: flex; align-items: flex-start; gap: 10px; padding: 16px 22px 14px; border-bottom: 1px solid #eceef2; }
-  .head-main { flex: 1; min-width: 0; }
-  .title-line { display: flex; align-items: center; gap: 8px; }
-  .title { font-size: 20px; font-weight: 650; padding: 2px 8px; margin-left: -8px; border-radius: 8px; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; display: inline-flex; align-items: center; gap: 6px; }
-  .title .chev { font-size: 13px; color: #9aa0ad; font-weight: 500; }
-  .title.hover { background: #f1f2f5; cursor: pointer; }
-  .title.open { background: #e8efff; color: #1d4fd8; }
-  .title.open .chev { color: #2f6fec; }
-  .follow { font-size: 12px; font-weight: 600; border: 1px solid #d9dce3; border-radius: 11px; padding: 2px 9px; color: #4d5260; }
-  .sub { font-size: 13px; color: #7b808d; margin-top: 4px; display: flex; gap: 6px; align-items: center; }
-  .chip { display: inline-flex; align-items: center; gap: 5px; height: 19px; padding: 0 7px; border-radius: 10px; background: #f1f2f5; color: #4d5260; font-size: 12px; }
-  .chip i { width: 6px; height: 6px; border-radius: 50%; display: inline-block; }
-  .ib { width: 30px; height: 30px; border-radius: 8px; display: inline-flex; align-items: center; justify-content: center; color: #555b68; font-size: 18px; font-weight: 700; }
-  .ib.on { background: #e8efff; color: #2f6fec; }
+  .head { padding: 16px 22px 14px; border-bottom: 1px solid #eceef2; }
+  .title { font-size: 20px; font-weight: 650; padding: 2px 8px; margin-left: -8px; border-radius: 8px; display: inline-flex; gap: 6px; background: #e8efff; color: #1d4fd8; }
+  .title .chev { font-size: 13px; color: #2f6fec; }
+  .sub { font-size: 13px; color: #7b808d; margin-top: 4px; }
   .body { flex: 1; padding: 18px 22px; }
-  .bubble { margin-left: auto; width: 55%; background: #eaf2ff; border-radius: 12px; padding: 10px 14px; color: #2b3a55; font-size: 13.5px; }
+  .bubble { margin-left: auto; width: 60%; background: #eaf2ff; border-radius: 12px; padding: 10px 14px; color: #2b3a55; font-size: 13.5px; }
   .ln { height: 10px; border-radius: 5px; background: #eef0f3; margin: 12px 0; }
-  .composer { margin: 0 22px 18px; height: 70px; border: 1px solid #dcdfe5; border-radius: 18px; color: #a0a5b1; padding: 14px 18px; font-size: 14px; }
-  .tip { position: absolute; background: #1d1f24; color: #fff; font-size: 12px; padding: 5px 9px; border-radius: 6px; white-space: nowrap; z-index: 6; }
+  .event { display: flex; align-items: center; gap: 8px; color: #6b7080; font-size: 12.5px; margin: 16px 0; }
+  .event::before, .event::after { content: ''; flex: 1; height: 1px; background: #eceef2; }
+  .composer { margin: 0 22px 18px; height: 66px; border: 1px solid #dcdfe5; border-radius: 18px; color: #a0a5b1; padding: 14px 18px; font-size: 14px; }
 
   /* settings column */
-  .resizer { width: 1px; background: #e3e5ea; flex: none; }
-  .col { width: 380px; flex: none; background: #fbfbfc; display: flex; flex-direction: column; }
+  .col { width: 380px; flex: none; background: #fbfbfc; display: flex; flex-direction: column; border-left: 1px solid #e3e5ea; position: relative; }
+  .col.solo { border: 1px solid #dcdfe5; border-radius: 12px; overflow: visible; }
   .col-head { display: flex; align-items: center; gap: 10px; padding: 16px 16px 14px 20px; border-bottom: 1px solid #eceef2; }
   .col-head .h { font-size: 16px; font-weight: 650; flex: 1; }
-  .col-head .x { color: #7b808d; font-size: 16px; width: 28px; height: 28px; display: inline-flex; align-items: center; justify-content: center; border-radius: 6px; }
-  .col-body { padding: 4px 16px 16px; overflow: hidden; }
+  .col-head .x { color: #7b808d; font-size: 16px; }
+  .col-body { padding: 4px 16px 16px; position: relative; }
   .sec { font-size: 11.5px; font-weight: 650; letter-spacing: .06em; color: #8a8f9c; margin: 16px 4px 8px; display: flex; justify-content: space-between; }
-  .sec span { font-weight: 500; letter-spacing: 0; text-transform: none; }
+  .sec span { font-weight: 500; letter-spacing: 0; }
   .grp { background: #fff; border: 1px solid #e6e8ec; border-radius: 10px; }
-  .it { display: flex; align-items: center; gap: 10px; padding: 11px 14px; border-top: 1px solid #f0f1f4; font-size: 13.5px; }
+  .it { display: flex; align-items: center; gap: 10px; padding: 11px 14px; border-top: 1px solid #f0f1f4; font-size: 13.5px; position: relative; }
   .it:first-child { border-top: 0; }
   .it .k { flex: 1; min-width: 0; }
-  .it .k small { display: block; color: #8a8f9c; font-size: 12px; margin-top: 2px; }
+  .it .k small { display: block; color: #8a8f9c; font-size: 12px; margin-top: 2px; line-height: 1.4; }
+  .it .k small.err { color: #c93a2f; }
   .it .v { color: #4d5260; font-size: 13px; text-align: right; }
-  .it .sel { border: 1px solid #dcdfe5; border-radius: 7px; padding: 5px 10px; font-size: 12.5px; color: #1d1f24; }
-  .sw { width: 34px; height: 20px; border-radius: 10px; background: #dfe1e6; position: relative; flex: none; }
-  .sw::after { content: ''; position: absolute; left: 2px; top: 2px; width: 16px; height: 16px; border-radius: 50%; background: #fff; box-shadow: 0 1px 2px rgba(0,0,0,.2); }
-  .lbl { display: flex; flex-wrap: wrap; gap: 6px; }
-  .lbl .c { display: inline-flex; align-items: center; gap: 5px; height: 24px; padding: 0 9px; border-radius: 12px; border: 1px solid #e3e5ea; font-size: 12.5px; }
-  .lbl .c i { width: 7px; height: 7px; border-radius: 50%; }
-  .lbl .add { color: #7b808d; border-style: dashed; }
-  .name { width: 100%; border: 1px solid #dcdfe5; border-radius: 8px; padding: 7px 10px; font-size: 14px; font-weight: 600; background: #fff; }
-  .name.focus { border-color: #2f6fec; box-shadow: 0 0 0 3px rgba(47,111,236,.15); }
-  .name .caret { display: inline-block; width: 1px; height: 15px; background: #1d1f24; vertical-align: -2px; margin-left: 1px; }
+  .it .sel { border: 1px solid #dcdfe5; border-radius: 7px; padding: 5px 10px; font-size: 12.5px; color: #1d1f24; background: #fff; display: inline-flex; align-items: center; gap: 6px; white-space: nowrap; }
+  .it .sel.open { border-color: #2f6fec; box-shadow: 0 0 0 3px rgba(47,111,236,.15); }
+  .it .sel.busy { color: #6b7080; background: #f7f8fa; }
+  .it.hl { background: #f3f7ff; }
   .mono { font-family: 'JetBrains Mono', monospace; font-size: 12px; }
-  .proj { width: 300px; flex: none; background: #fbfbfc; }
-  .proj .col-head .h { font-size: 15px; }
-  .proj .srow { padding: 8px 14px; font-size: 13px; border-bottom: 1px solid #f0f1f4; }
-  .over { position: absolute; top: 0; right: 0; bottom: 0; box-shadow: -10px 0 30px rgba(20,25,40,.14); border-left: 1px solid #e3e5ea; }
+  .dot { width: 7px; height: 7px; border-radius: 50%; display: inline-block; flex: none; background: #2fb45a; }
+  .dot.off { background: #b8bcc6; }
+  .spin { width: 12px; height: 12px; border-radius: 50%; border: 2px solid #d5dbe8; border-top-color: #2f6fec; display: inline-block; flex: none; }
+  .link { color: #2f6fec; font-size: 12.5px; font-weight: 600; }
 
-  .phone { width: 393px; height: 760px; border-radius: 40px; border: 10px solid #1d1f24; overflow: hidden; background: #fff; position: relative; font-size: 14px; }
-  .phone .bar { height: 44px; }
-  .phone .ph-head { display: flex; align-items: center; gap: 10px; padding: 8px 16px 12px; border-bottom: 1px solid #eceef2; }
-  .phone .ph-head .h { flex: 1; text-align: center; font-weight: 650; font-size: 16px; }
+  /* picker */
+  .menu { position: absolute; z-index: 8; width: 320px; background: #fff; border: 1px solid #dcdfe5; border-radius: 10px; box-shadow: 0 10px 30px rgba(20,25,40,.16); padding: 6px; font-size: 13.5px; }
+  .menu .mh { font-size: 11.5px; font-weight: 650; color: #8a8f9c; letter-spacing: .04em; padding: 6px 10px 6px; }
+  .menu .why { margin: 2px 4px 6px; padding: 8px 10px; background: #f5f6f8; border-radius: 7px; color: #4d5260; font-size: 12.5px; line-height: 1.45; }
+  .mi { display: flex; align-items: center; gap: 10px; padding: 8px 10px; border-radius: 7px; }
+  .mi .mn { flex: 1; min-width: 0; }
+  .mi .mn small { display: block; color: #8a8f9c; font-size: 12px; margin-top: 1px; line-height: 1.4; }
+  .mi .tick { color: #2f6fec; font-weight: 700; }
+  .mi.hover { background: #eef3ff; }
+  .mi.dis .nm, .mi.dis .dot { opacity: .45; }
+  .mi.dis .nm { color: #1d1f24; }
+  .mi.dis small.r { color: #6b7080; }
 
-.trio { display:flex; gap:36px; align-items:flex-start; }
-.trio > div { width:380px; }
-.trio h3 { font-size:17px; margin:0 0 10px; }
-.trio h3 .t { font-size:12px; font-weight:600; border-radius:10px; padding:2px 8px; margin-left:6px; vertical-align:2px; }
-</style></head><body><div class="board" style="width:1400px">
-<h1>Session settings: which machine the session is on</h1>
-<p class="lede">Workspace <b>orbit</b> has two machines: <b>Orbit Cloud</b> (first) and <b>orbit-ws05</b>. This session runs on <b>orbit-ws05</b>; the session page is set to Orbit Cloud.</p>
-<div class="trio">
-  <div><h3>Today <span class="t" style="background:#fde8e7;color:#c93a2f">wrong</span></h3><aside class="col" style="width:380px;border:1px solid #dcdfe5;border-radius:12px;overflow:hidden">
-  <div class="col-head"><span class="h">Session settings</span><span class="x">✕</span></div>
-  <div class="col-body">
-    <div class="sec">ENVIRONMENT <span>Applies when the engine next starts</span></div>
-    <div class="grp">
-      
-      <div class="it"><div class="k">Working directory<small>This session's worktree</small></div><span class="v mono">~/.orbit/worktrees/01a2…</span></div>
-      <div class="it"><div class="k">Compact at</div><span class="sel">Default ⌄</span></div>
-      <div class="it"><div class="k" style="color:#2f6fec">+ Add variable</div></div>
-    </div>
-    <div class="sec">INFO</div>
-    <div class="grp">
-      <div class="it"><div class="k" style="color:#8a8f9c">Engine</div><span class="v">Claude Code 2.1.347</span></div>
-      <div class="it"><div class="k" style="color:#8a8f9c">Runner</div><span class="v"><span class="bad">Orbit Cloud</span></span></div>
-      <div class="it"><div class="k" style="color:#8a8f9c">Account</div><span class="v">Claude Code · Default</span></div>
-      <div class="it"><div class="k" style="color:#8a8f9c">Branch</div><span class="v mono">orbit/orbit-session-0b0af5</span></div>
-    </div>
-  </div>
-</aside>
-    <p class="cap">Runner shows the page's machine, not the session's. Working directory names no machine, so the path could be on either one.</p></div>
-  <div><h3>A · Machine in the folder's line <span class="t" style="background:#e8efff;color:#2f6fec">built</span></h3><aside class="col" style="width:380px;border:1px solid #dcdfe5;border-radius:12px;overflow:hidden">
-  <div class="col-head"><span class="h">Session settings</span><span class="x">✕</span></div>
-  <div class="col-body">
-    <div class="sec">ENVIRONMENT <span>Applies when the engine next starts</span></div>
-    <div class="grp">
-      
-      <div class="it"><div class="k">Working directory<small>This session's worktree on <span style="background:#fff7e0;color:#8a5a00;border-radius:4px;padding:0 3px">orbit-ws05</span></small></div><span class="v mono">~/.orbit/worktrees/01a2…</span></div>
-      <div class="it"><div class="k">Compact at</div><span class="sel">Default ⌄</span></div>
-      <div class="it"><div class="k" style="color:#2f6fec">+ Add variable</div></div>
-    </div>
-    <div class="sec">INFO</div>
-    <div class="grp">
-      <div class="it"><div class="k" style="color:#8a8f9c">Engine</div><span class="v">Claude Code 2.1.347</span></div>
-      <div class="it" style="background:#fff7e0"><div class="k" style="color:#8a8f9c">Runner</div><span class="v">orbit-ws05</span></div>
-      <div class="it"><div class="k" style="color:#8a8f9c">Account</div><span class="v">Claude Code · Default</span></div>
-      <div class="it"><div class="k" style="color:#8a8f9c">Branch</div><span class="v mono">orbit/orbit-session-0b0af5</span></div>
-    </div>
-  </div>
-</aside>
-    <p class="cap">The line under Working directory names the machine. Runner reads the session's own machine. No new row; a one-machine workspace reads the same way.</p></div>
-  <div><h3>B · A Machine row of its own <span class="t" style="background:#f1f2f5;color:#4d5260">alternative</span></h3><aside class="col" style="width:380px;border:1px solid #dcdfe5;border-radius:12px;overflow:hidden">
-  <div class="col-head"><span class="h">Session settings</span><span class="x">✕</span></div>
-  <div class="col-body">
-    <div class="sec">ENVIRONMENT <span>Applies when the engine next starts</span></div>
-    <div class="grp">
-      <div class="it" style="background:#fff7e0"><div class="k">Machine<small>One of 2 in this workspace</small></div><span class="v">orbit-ws05</span></div>
-      <div class="it"><div class="k">Working directory<small>This session's worktree</small></div><span class="v mono">~/.orbit/worktrees/01a2…</span></div>
-      <div class="it"><div class="k">Compact at</div><span class="sel">Default ⌄</span></div>
-      <div class="it"><div class="k" style="color:#2f6fec">+ Add variable</div></div>
-    </div>
-    <div class="sec">INFO</div>
-    <div class="grp">
-      <div class="it"><div class="k" style="color:#8a8f9c">Engine</div><span class="v">Claude Code 2.1.347</span></div>
-      <div class="it" style="background:#fff7e0"><div class="k" style="color:#8a8f9c">Runner</div><span class="v">orbit-ws05</span></div>
-      <div class="it"><div class="k" style="color:#8a8f9c">Account</div><span class="v">Claude Code · Default</span></div>
-      <div class="it"><div class="k" style="color:#8a8f9c">Branch</div><span class="v mono">orbit/orbit-session-0b0af5</span></div>
-    </div>
-  </div>
-</aside>
-    <p class="cap">Its own row, above the folder, says how many machines the workspace has. It repeats Runner under Info, so Runner could move up here and leave Info.</p></div>
+  /* dialog */
+  .dim { position: absolute; inset: 0; background: rgba(20,25,40,.32); z-index: 7; }
+  .dlg { position: absolute; z-index: 8; width: 460px; left: 50%; top: 120px; transform: translateX(-50%); background: #fff; border-radius: 14px; box-shadow: 0 20px 60px rgba(20,25,40,.3); padding: 22px 24px 18px; }
+  .dlg .dt { font-size: 18px; font-weight: 650; margin-bottom: 10px; }
+  .dlg p { margin: 0 0 10px; font-size: 14px; line-height: 1.55; color: #343844; position: relative; }
+  .dlg .btns { display: flex; justify-content: flex-end; gap: 10px; margin-top: 18px; }
+  .btn { padding: 7px 16px; border-radius: 8px; font-size: 14px; font-weight: 600; border: 1px solid #dcdfe5; background: #fff; color: #1d1f24; }
+  .btn.pri { background: #2f6fec; border-color: #2f6fec; color: #fff; }
+  .tagc { position: absolute; left: -96px; top: 1px; font-size: 11px; font-weight: 600; color: #fff; background: #8a5cf6; border-radius: 8px; padding: 1px 7px; white-space: nowrap; }
+
+  /* phone (sheet) */
+  .phone { width: 393px; height: 760px; border-radius: 40px; border: 10px solid #1d1f24; overflow: hidden; background: #d9dbe0; position: relative; font-size: 15px; flex: none; }
+  .phone .behind { height: 54px; background: #c9ccd3; }
+  .sheet { position: absolute; left: 0; right: 0; top: 54px; bottom: 0; background: #f2f2f7; border-radius: 12px 12px 0 0; }
+  .sheet .grab { width: 36px; height: 5px; border-radius: 3px; background: #c5c7cc; margin: 6px auto 0; }
+  .sheet .sh { display: flex; align-items: center; padding: 10px 16px 6px; font-size: 16px; }
+  .sheet .sh .h { flex: 1; text-align: center; font-weight: 650; }
+  .sheet .sh .a { width: 70px; color: #2f6fec; }
+  .sheet .sh .a.r { text-align: right; font-weight: 600; }
+  .ios-sec { font-size: 12.5px; color: #6d6d72; margin: 18px 32px 6px; letter-spacing: .02em; }
+  .ios-foot { font-size: 12.5px; color: #6d6d72; margin: 6px 32px 0; line-height: 1.4; }
+  .ios-grp { background: #fff; border-radius: 10px; margin: 0 16px; }
+  .ir { display: flex; align-items: center; gap: 10px; padding: 11px 16px; border-top: 0.5px solid #dcdce0; margin-left: 0; }
+  .ir:first-child { border-top: 0; }
+  .ir .k { flex: 1; min-width: 0; }
+  .ir .k small { display: block; color: #8a8f9c; font-size: 12.5px; margin-top: 1px; line-height: 1.35; }
+  .ir .v { color: #8a8f9c; font-size: 15px; display: inline-flex; align-items: center; gap: 6px; }
+  .ir .v .c { color: #c4c4c8; font-weight: 600; }
+  .ir.dis .nm, .ir.dis .dot { opacity: .45; }
+  .ir .tick { color: #2f6fec; font-weight: 700; font-size: 16px; }
+  .alert { position: absolute; z-index: 8; left: 50%; top: 200px; transform: translateX(-50%); width: 290px; background: rgba(248,248,250,.98); border-radius: 14px; text-align: center; overflow: hidden; }
+  .alert .at { font-weight: 650; font-size: 16px; padding: 18px 16px 4px; }
+  .alert p { font-size: 13px; line-height: 1.4; margin: 6px 16px; color: #1d1f24; }
+  .alert .ab { display: flex; border-top: 0.5px solid #c9c9ce; margin-top: 14px; }
+  .alert .ab div { flex: 1; padding: 11px; color: #2f6fec; font-size: 16px; }
+  .alert .ab div + div { border-left: 0.5px solid #c9c9ce; font-weight: 650; }
+</style></head><body><div class="board" id="board">
+<h1>Session settings: a Machine row with a picker <span style="font-size:16px;font-weight:600;color:#2f6fec;vertical-align:6px;margin-left:10px">layout B, chosen</span></h1>
+<p class="lede">Board 02. Board 01 compared layout A (the machine named under Working directory, shipped on web in <code>d862978a22</code>) with layout B (a Machine row of its own). The owner wants the machine editable, so B is chosen: in <b>Session settings → Environment</b>, a <b>Machine</b> row sits above Working directory and opens a picker of the workspace's machines. Workspace <b>orbit</b> has four machines: <b>orbit-ws05</b> (this session's), <b>Orbit Cloud</b>, <b>orbit-ws01</b>, and <b>orbit-macos</b> (offline). Session: <b>Runner link cut-over</b>, a Claude session on branch <code>orbit/orbit-session-0b0af5</code>.</p>
+
+<!-- ① -->
+<section id="s1">
+<h2><span class="no">1</span>The Machine row: desktop column and phone sheet</h2>
+<div class="row">
+  <div><div class="app" style="width:1180px" id="d1"></div>
+    <p class="cap" style="width:1180px"><b>A</b> Machine: the session's machine with its status dot and a picker button. The hint under it reads "Where this session runs". <b>B</b> Working directory drops A's "on orbit-ws05": the row above already says it. <b>C</b> Info's Runner row is removed (struck through here only to show where it was; see Notes).</p></div>
+  <div><div class="phone" id="p1"></div>
+    <p class="cap" style="width:393px">Phone: the same sheet the app opens today. Machine is a navigation row; tapping it pushes the machine list (②).</p></div>
 </div>
-<div class="card note" style="margin-top:40px;width:1180px">
+</section>
+
+<!-- ② -->
+<section id="s2">
+<h2><span class="no">2</span>The picker open</h2>
+<div class="row">
+  <div><div class="app" style="width:1180px" id="d2"></div>
+    <p class="cap" style="width:1180px">A menu under the button lists every machine of the workspace in the workspace's machine order: status dot, name, Online / Offline, and a tick on the session's own machine. Choosing another machine opens the confirmation (③); nothing moves from the menu alone. An offline machine is greyed: its "Offline" is the reason.</p></div>
+  <div><div class="phone" id="p2"></div>
+    <p class="cap" style="width:393px">Phone: a pushed list inside the sheet, with a tick on the current machine. "‹ Settings" goes back without moving.</p></div>
+</div>
+</section>
+
+<!-- ③ -->
+<section id="s3">
+<h2><span class="no">3</span>The confirmation</h2>
+<div class="row">
+  <div><div class="app" style="width:1180px" id="d3"></div>
+    <p class="cap" style="width:1180px">Title "Move to &lt;machine&gt;?". The body says what goes with the session (the conversation and the code on its branch) and how (the old machine pushes the branch, the new one checks it out). <b style="color:#8a5cf6">Claude only</b>: the line about the summary appears only when a Claude session changes runners. The token line is always there: a move starts without the engine's prompt cache. Cancel / Move; Move is the default button.</p></div>
+  <div><div class="phone" id="p3"></div>
+    <p class="cap" style="width:393px">Phone: the same copy in a system alert over the machine list.</p></div>
+</div>
+</section>
+
+<!-- ④ -->
+<section id="s4">
+<h2><span class="no">4</span>Moving… and the result</h2>
+<div class="row" id="d4"></div>
+</section>
+
+<!-- ⑤ -->
+<section id="s5">
+<h2><span class="no">5</span>Greyed rows and their reasons</h2>
+<p class="cap" style="margin:-6px 0 16px;font-size:14.5px;max-width:1900px">A reason that holds for the whole session (Codex, session running, its machine offline) is said once at the top of the menu, and every other machine is greyed. A reason that holds for one machine (no shared remote, runner too old) is said under that machine. Greyed rows cannot be chosen; the menu still opens, so the reason can be read.</p>
+<div class="row" id="d5" style="gap:28px"></div>
+</section>
+
+<!-- ⑥ -->
+<section id="s6">
+<h2><span class="no">6</span>A one-machine workspace</h2>
+<div class="row" id="d6"></div>
+</section>
+
+<section id="s7" style="margin-bottom:0">
+<div class="row">
+<div class="card note" style="width:1240px">
 <h2 style="font-size:19px">Notes</h2>
 <ul style="margin:0;padding-left:20px">
-<li><b>Source.</b> The session detail's <code>assignedRunner</code> (name, displayName), named as the rest of the app names a machine (<code>machineName</code>: Orbit Cloud for the managed one). Falls back to the page's machine when the session has none yet.</li>
-<li><b>Known gap.</b> A session without its own worktree shows <code>Workspace.workDir</code>, but each machine has its own <code>WorkspaceMachine.workDir</code>. On a two-machine workspace that path can belong to the other machine. Fixing it needs the server to send the machine's folder.</li>
-<li><b>Clients.</b> Web only so far. macOS/iOS (<code>SessionSettingsPanel.swift</code>) and Android (<code>SessionSettingsPage.kt</code>) have the same rows.</li>
+<li><b>Info → Runner: removed.</b> The Machine row is always shown, on one machine as on four (⑥), so a Runner row under Info would repeat it. Before d862978a22 Runner also named the page's machine rather than the session's; one row avoids that disagreeing again.</li>
+<li><b>Working directory.</b> Its hint goes back to "This session's worktree"; layout A's "on &lt;machine&gt;" goes, since Machine sits right above it. After a move the path is the new machine's worktree.</li>
+<li><b>Nothing moves a session by itself.</b> Per the owner's decision of 2026-12-16, a move happens only when a person picks a machine and confirms. No suggestions, no automatic rebalancing, no move when a machine goes offline. A move loses the engine's prompt cache, which is why the confirmation says the next reply uses more tokens.</li>
+<li><b>Picker contents.</b> The workspace's machines in their workspace order, each with its online state; the current one ticked. The reasons in ⑤ come from the server for each machine, so web, macOS/iOS and Android show the same copy.</li>
+<li><b>Order when more than one reason holds.</b> Session-wide first: Codex, then the session's machine offline, then running. Then per machine: offline, runner too old, no shared remote. Only the first is shown.</li>
+<li><b>Moving.</b> The Machine button is disabled while a move runs and reads "Moving…"; its hint names the step. The conversation records the move as an event line, so the history says where the session ran.</li>
+<li><b>Copy.</b> Every label on this board is English and is the copy to ship.</li>
 </ul></div>
-</div></body></html>
+<div class="card note decide" style="width:760px">
+<h2 style="font-size:19px"><span class="no" style="background:#d69e0b">?</span>For the owner</h2>
+<p style="margin:0 0 10px"><b>Q1 · Uncommitted edits on the old machine.</b> The body says "the code on branch … goes with it". <b style="color:#2f6fec">A (proposed)</b> the old machine commits them as a checkpoint before it pushes, as the turn-end commit does. <b>B</b> refuse the move while the worktree has uncommitted edits.</p>
+<p style="margin:0 0 10px"><b>Q2 · The failed move (④, right).</b> The copy there is a proposal: the session stays where it was and the row offers "Try again".</p>
+<p style="margin:0"><b>Q3 · Approve.</b> ① to ⑥ as drawn, with Info → Runner removed.</p>
+</div>
+</div>
+</section>
+</div>
+
+<script>
+const BR = 'orbit/orbit-session-0b0af5';
+const MACHINES = [
+  { n: 'orbit-ws05', on: true },
+  { n: 'Orbit Cloud', on: true },
+  { n: 'orbit-ws01', on: true },
+  { n: 'orbit-macos', on: false },
+];
+const mark = (t, x, y) => `<span class="mark" style="left:${x}px;top:${y}px">${t}</span>`;
+
+// Machine row: opts.value, opts.hint, opts.state ('', 'open', 'busy', 'plain'), opts.hl
+function machineRow(o) {
+  const v = o.value || 'orbit-ws05';
+  const dot = o.off ? '<i class="dot off"></i>' : '<i class="dot"></i>';
+  let right;
+  if (o.state === 'plain') right = `<span class="v" style="display:inline-flex;align-items:center;gap:6px">${dot}${v}</span>`;
+  else if (o.state === 'busy') right = `<span class="sel busy"><i class="spin"></i>Moving…</span>`;
+  else right = `<span class="sel ${o.state || ''}">${dot}${v}<span style="color:#8a8f9c">⌄</span></span>`;
+  return `<div class="it ${o.hl ? 'hl' : ''}"><div class="k">Machine<small class="${o.err ? 'err' : ''}">${o.hint || 'Where this session runs'}</small>${o.extra || ''}</div>${right}${o.marks || ''}</div>`;
+}
+
+function column(o = {}) {
+  return `<aside class="col ${o.solo ? 'solo' : ''}" style="${o.solo ? 'width:380px' : ''}">
+  <div class="col-head"><span class="h">Session settings</span><span class="x">✕</span></div>
+  <div class="col-body">
+    <div class="sec">SESSION</div>
+    <div class="grp"><div class="it"><div class="k">Name<div style="border:1px solid #dcdfe5;border-radius:8px;padding:6px 10px;margin-top:6px;font-weight:600">${o.title || 'Runner link cut-over'}</div></div></div></div>
+    <div class="sec">ENVIRONMENT <span>Applies when the engine next starts</span></div>
+    <div class="grp">
+      ${machineRow(o.m || {})}
+      <div class="it"><div class="k">Working directory<small style="white-space:nowrap">This session's worktree</small></div><span class="v mono">${o.wd || '~/.orbit/worktrees/01a2…'}</span>${o.wdMark || ''}</div>
+      <div class="it"><div class="k">Compact at</div><span class="sel">Default ⌄</span></div>
+      <div class="it"><div class="k" style="color:#2f6fec">+ Add variable</div></div>
+    </div>
+    <div class="sec">INFO</div>
+    <div class="grp" style="position:relative">
+      <div class="it"><div class="k" style="color:#8a8f9c">Engine</div><span class="v">${o.engine || 'Claude Code 2.1.347'}</span></div>
+      ${o.ghostRunner ? '<div class="it" style="border:1px dashed #e5484d;border-radius:6px;margin:2px 4px;padding:6px 10px;background:#fff5f5"><div class="k" style="color:#c93a2f;text-decoration:line-through">Runner</div><span class="v" style="color:#c93a2f;text-decoration:line-through">orbit-ws05</span></div>' : ''}
+      <div class="it"><div class="k" style="color:#8a8f9c">Account</div><span class="v">Claude Code · Default</span></div>
+      <div class="it"><div class="k" style="color:#8a8f9c">Branch</div><span class="v mono">${BR}</span></div>
+      ${o.infoMark || ''}
+    </div>
+    ${o.menu || ''}
+  </div>
+</aside>`;
+}
+
+function menu(o = {}) {
+  const cur = o.cur || 'orbit-ws05';
+  const rows = (o.machines || MACHINES).map(m => {
+    const isCur = m.n === cur;
+    const dis = !isCur && (o.allDis || !m.on || m.r);
+    const status = isCur ? (o.curStatus || (m.on ? 'Online · this session' : 'Offline · this session')) : (m.on ? 'Online' : 'Offline');
+    const reason = !isCur && m.r ? `<small class="r">${m.r}</small>` : '';
+    return `<div class="mi ${dis ? 'dis' : ''} ${o.hover === m.n ? 'hover' : ''}"><i class="dot ${m.on ? '' : 'off'}"></i><div class="mn"><span class="nm">${m.n}</span><small>${status}</small>${reason}</div>${isCur ? '<span class="tick">✓</span>' : ''}</div>`;
+  }).join('');
+  return `<div class="menu" style="left:${o.x ?? 44}px;top:${o.y ?? 222}px">
+    <div class="mh">MACHINES IN ORBIT</div>
+    ${o.why ? `<div class="why">${o.why}</div>` : ''}
+    ${rows}</div>`;
+}
+
+function app(o = {}) {
+  return `<div class="side"><div class="ws">orbit</div>
+    <div class="srow on"><div class="t">Runner link cut-over</div><div class="s">Waiting for your reply</div></div>
+    <div class="srow"><div class="t">Fix login redirect</div><div class="s">Completed · 2h</div></div>
+    <div class="srow"><div class="t">Wiki chat follow-ups</div><div class="s">Open · 1d</div></div></div>
+  <div class="conv"><div class="head"><span class="title">Runner link cut-over <span class="chev">›</span></span><div class="sub">Waiting for your reply · Open · 14h ago</div></div>
+    <div class="body"><div class="bubble">Check the runner link after the cut-over</div><div class="ln" style="width:80%"></div><div class="ln" style="width:64%"></div><div class="ln" style="width:72%"></div>${o.event || ''}</div>
+    <div class="composer">Reply…</div></div>
+  ${column(o.col || {})}
+  ${o.overlay || ''}`;
+}
+
+function sheet(o = {}) {
+  return `<div class="behind"></div><div class="sheet"><div class="grab"></div>
+  <div class="sh"><span class="a">${o.left || ''}</span><span class="h">${o.title || 'Session settings'}</span><span class="a r">${o.right ?? 'Done'}</span></div>
+  ${o.body}</div>${o.overlay || ''}`;
+}
+
+function phoneSettings(o = {}) {
+  const m = o.plain
+    ? `<div class="ir"><div class="k">Machine<small>The only machine in this workspace</small></div><span class="v"><i class="dot"></i>orbit-ws05</span></div>`
+    : `<div class="ir"><div class="k">Machine<small>Where this session runs</small></div><span class="v"><i class="dot"></i>orbit-ws05 <span class="c">›</span></span></div>`;
+  return sheet({ body: `
+    <div class="ios-sec">SESSION</div>
+    <div class="ios-grp"><div class="ir"><div class="k">Name</div><span class="v">Runner link cut-over</span></div>
+      <div class="ir"><div class="k">Public link</div><span class="v">Off <span class="c">›</span></span></div></div>
+    <div class="ios-sec">ENVIRONMENT</div>
+    <div class="ios-grp">${m}
+      <div class="ir"><div class="k">Working directory<small>This session's worktree</small></div><span class="v mono" style="font-size:12px">~/.orbit/worktrees/01a2…</span></div>
+      <div class="ir"><div class="k">Compact at</div><span class="v">Default <span class="c">›</span></span></div></div>
+    <div class="ios-foot">Applies when the engine next starts.</div>
+    <div class="ios-sec">INFO</div>
+    <div class="ios-grp"><div class="ir"><div class="k">Engine</div><span class="v">Claude Code 2.1.347</span></div>
+      <div class="ir"><div class="k">Account</div><span class="v">Claude Code · Default</span></div>
+      <div class="ir"><div class="k">Branch</div><span class="v mono" style="font-size:12px">${BR}</span></div></div>` });
+}
+
+function phonePicker(o = {}) {
+  const rows = MACHINES.map(m => {
+    const cur = m.n === 'orbit-ws05';
+    return `<div class="ir ${!cur && !m.on ? 'dis' : ''}"><i class="dot ${m.on ? '' : 'off'}"></i><div class="k"><span class="nm">${m.n}</span><small>${cur ? 'Online · this session' : (m.on ? 'Online' : 'Offline')}</small></div>${cur ? '<span class="tick">✓</span>' : ''}</div>`;
+  }).join('');
+  return sheet({ left: '‹ Settings', title: 'Machine', right: '', body: `
+    <div class="ios-sec">MACHINES IN ORBIT</div><div class="ios-grp">${rows}</div>
+    <div class="ios-foot">Moving takes the conversation and the code on this session's branch to the machine you pick.</div>`, overlay: o.overlay });
+}
+
+const confirmLines = (m) => [
+  `The conversation and the code on branch <span class="mono">${BR}</span> go with it. orbit-ws05 pushes the branch and ${m} checks it out.`,
+  `Earlier parts of the conversation are summarized for the agent.`,
+  `The next reply starts without the engine's cache, so it uses more tokens.`,
+];
+
+// ① desktop + phone
+document.getElementById('d1').innerHTML = app({ col: { m: { hl: true, marks: mark('A', -14, 14) }, wdMark: mark('B', -14, 14), infoMark: mark('C', -14, 52), ghostRunner: true } });
+document.getElementById('p1').innerHTML = phoneSettings();
+
+// ② picker open
+document.getElementById('d2').innerHTML = app({ col: { m: { state: 'open' }, menu: menu({ hover: 'Orbit Cloud' }) } });
+document.getElementById('p2').innerHTML = phonePicker();
+
+// ③ confirmation
+const L = confirmLines('Orbit Cloud');
+document.getElementById('d3').innerHTML = app({ col: { m: { state: 'open' } }, overlay: `<div class="dim"></div>
+  <div class="dlg"><div class="dt">Move to Orbit Cloud?</div>
+    <p>${L[0]}</p>
+    <p><span class="tagc">Claude only</span>${L[1]}</p>
+    <p>${L[2]}</p>
+    <div class="btns"><span class="btn">Cancel</span><span class="btn pri">Move</span></div></div>` });
+document.getElementById('p3').innerHTML = phonePicker({ overlay: `<div class="dim" style="border-radius:0"></div>
+  <div class="alert"><div class="at">Move to Orbit Cloud?</div><p>${L[0]}</p><p>${L[1]}</p><p>${L[2]}</p>
+  <div class="ab"><div>Cancel</div><div>Move</div></div></div>` });
+
+// ④ moving / moved / failed
+const conv = (ev) => `<div class="card" style="width:380px;padding:14px 18px;margin-top:12px;font-size:13px">
+  <div style="color:#8a8f9c;font-size:12px;font-weight:600;margin-bottom:2px">In the conversation</div><div class="event" style="margin:8px 0">${ev}</div></div>`;
+document.getElementById('d4').innerHTML = [
+  `<div><h3>Moving <span class="t">step 1 of 2</span></h3>${column({ solo: true, m: { state: 'busy', hint: 'orbit-ws05 is pushing the branch', hl: true } })}${conv('Moving to Orbit Cloud…')}
+    <p class="cap" style="width:380px">The button is disabled and reads "Moving…". The hint names the step.</p></div>`,
+  `<div><h3>Moving <span class="t">step 2 of 2</span></h3>${column({ solo: true, m: { state: 'busy', hint: 'Orbit Cloud is checking out the branch', hl: true } })}${conv('Moving to Orbit Cloud…')}
+    <p class="cap" style="width:380px">Once Orbit Cloud has the branch, the session continues there.</p></div>`,
+  `<div><h3>Moved <span class="t" style="background:#e3f6ea;color:#1e7a3e">result</span></h3>${column({ solo: true, m: { value: 'Orbit Cloud', hint: 'Moved from orbit-ws05 just now', hl: true }, wd: '/work/worktrees/01a2…' })}${conv('Moved from orbit-ws05 to Orbit Cloud')}
+    <p class="cap" style="width:380px">The row reads the new machine; Working directory is the new machine's worktree. The next reply runs on Orbit Cloud.</p></div>`,
+  `<div><h3>Couldn't move <span class="t" style="background:#fde8e7;color:#c93a2f">result · proposed copy</span></h3>${column({ solo: true, m: { hint: "Couldn't move: Orbit Cloud couldn't fetch the branch. The session stays on orbit-ws05.", err: true, extra: '<span class="link" style="display:inline-block;margin-top:6px">Try again</span>', hl: true } })}${conv("Couldn't move to Orbit Cloud")}
+    <p class="cap" style="width:380px">Nothing changed: the session stays on orbit-ws05 with its branch. See Q2.</p></div>`,
+].join('');
+
+// ⑤ refusals: each is the Machine row with its menu open
+const refusal = (head, tag, mOpts, mn, cap) => `<div style="width:340px"><h3>${head} <span class="t">${tag}</span></h3>
+  <div style="position:relative;height:420px"><div class="grp" style="width:340px">${machineRow(Object.assign({ state: 'open' }, mOpts))}</div>${mn}</div>
+  <p class="cap">${cap}</p></div>`;
+document.getElementById('d5').innerHTML = [
+  refusal('Codex', 'whole session', {}, menu({ x: 10, y: 64, allDis: true, why: 'Codex keeps this conversation on orbit-ws05.' }),
+    'Codex stores its conversation on the machine it ran on, so a Codex session cannot move at all.'),
+  refusal('No shared remote', 'one machine', {}, menu({ x: 10, y: 64, machines: [MACHINES[0], { n: 'Orbit Cloud', on: true, r: "The two machines don't share a remote for this repository." }, MACHINES[2], MACHINES[3]] }),
+    "Orbit Cloud's checkout has no remote in common with orbit-ws05's, so it could not fetch the branch. orbit-ws01 can still be chosen."),
+  refusal('Session running', 'whole session', {}, menu({ x: 10, y: 64, allDis: true, curStatus: 'Online · this session · running', why: 'Stop the session first.' }),
+    'A turn is in progress. Once it stops, the machines can be chosen again.'),
+  refusal('Runner too old', 'one machine', {}, menu({ x: 10, y: 64, machines: [MACHINES[0], MACHINES[1], { n: 'orbit-ws01', on: true, r: 'Update orbit-ws01 to move sessions here.' }, MACHINES[3]] }),
+    "orbit-ws01's runner predates moving sessions. Orbit Cloud can still be chosen."),
+  refusal("Session's machine offline", 'whole session', { off: true }, menu({ x: 10, y: 64, allDis: true, machines: [{ n: 'orbit-ws05', on: false }, MACHINES[1], MACHINES[2], MACHINES[3]], why: 'orbit-ws05 has to be online to move this session.' }),
+    'The old machine pushes the branch, so it has to be online. The row shows it offline with a grey dot.'),
+].join('');
+
+// ⑥ one machine
+document.getElementById('d6').innerHTML = `<div><h3>Desktop</h3>${column({ solo: true, m: { state: 'plain', hint: 'The only machine in this workspace', hl: true } })}
+  <p class="cap" style="width:380px">A plain value: no button, no chevron, no picker. The row stays so the session's machine is always named.</p></div>
+  <div><h3>Phone</h3><div class="phone">${phoneSettings({ plain: true })}</div>
+  <p class="cap" style="width:393px">Not a navigation row: no ›, and tapping does nothing.</p></div>
+  <div style="width:520px"><h3>When does the picker appear?</h3><div class="card note" style="font-size:14.5px">
+  <p style="margin:0 0 8px">The workspace has <b>two or more</b> machines: the button and menu, even if every other machine is greyed (⑤).</p>
+  <p style="margin:0">It has <b>one</b>: the plain value. Adding a second machine turns it into the button with no other change.</p></div></div>`;
+</script>
+</body></html>
