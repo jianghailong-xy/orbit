@@ -462,6 +462,16 @@ final class ConsoleModel {
         composerText = words
     }
 
+    /// The task check's own turn (a shell turn), whose bubble and output the card's View check
+    /// output scrolls to (web `checkOutputTurnId`). Nil when the failure's last message wasn't a
+    /// shell turn.
+    var failureCheckRowID: String? {
+        for item in state.items.reversed() {
+            if case .user(let bubble) = item { return bubble.shell ? bubble.id : nil }
+        }
+        return nil
+    }
+
     /// The POLICY_GATE card's prerequisite: the task whose work the line this run starts from
     /// lacks — the task's own first prerequisite (web `prerequisiteId`). Nil when the run names no
     /// task or the task names none.

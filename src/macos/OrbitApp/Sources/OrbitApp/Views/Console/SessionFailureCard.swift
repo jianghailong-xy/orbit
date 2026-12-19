@@ -199,7 +199,10 @@ struct SessionFailureCardView: View {
                     app.route(to: .task(id))
                 }
             }
-        case .viewCheckOutput, .autoRetry, .showDetails:
+        case .viewCheckOutput:
+            guard let row = console.failureCheckRowID else { return nil }
+            return { console.requestScroll(to: row) }
+        case .autoRetry, .showDetails:
             return nil
         }
     }
