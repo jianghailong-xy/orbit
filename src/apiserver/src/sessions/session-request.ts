@@ -883,8 +883,16 @@ async function lostDelivery(
   sessionId: string,
   records: readonly RetryRecord[],
 ): Promise<string | null> {
+  // A run refused before its engine polled /inbox (engineAuthPreflight, ensureEngine, a source or
+  // runtime-init refusal) never stamped `delivered_at`, yet its release recorded `outcome = 'FAILED'`
+  // on the queued turn the claim was for (`carryingTurnOf`). Include that carrying turn alongside a
+  // leased one so retry finds the turn that actually failed rather than an answered turn above it.
   const taken = await db.conversationTurn.findFirst({
-    where: { sessionId, kind: { in: ['message', 'shell'] }, deliveredAt: { not: null } },
+    where: {
+      sessionId,
+      kind: { in: ['message', 'shell'] },
+      OR: [{ deliveredAt: { not: null } }, { outcome: 'FAILED' }],
+    },
     orderBy: { seq: 'desc' },
     select: { id: true, seq: true, kind: true, status: true },
   });
