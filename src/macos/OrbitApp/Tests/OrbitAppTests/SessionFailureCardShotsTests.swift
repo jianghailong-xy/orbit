@@ -136,6 +136,11 @@ final class SessionFailureCardShotsTests: XCTestCase {
     }
 }
 
+/// A borderless window that can be key, so the accent draws as it does in the app (an inactive window greys it).
+private final class KeyWindow: NSWindow {
+    override var canBecomeKey: Bool { true }
+}
+
 /// Every request 404s: the card renders from the adopted snapshot alone, and the retry-state read
 /// its `.task` fires must not reach a network.
 private final class FailureCardURLProtocol: URLProtocol {
