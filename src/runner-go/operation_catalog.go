@@ -845,8 +845,10 @@ func buildOperationCatalog() []*operation {
 		"Omit for the one-hour default, which holds an ordinary test suite — declare a number to " +
 		"bound the command more tightly than that, or to buy a suite that needs longer than an hour. " +
 		"Applies only to this task's acceptance command; an interactive `!`-shell " +
-		"is unaffected. Exceeding it kills the command and reports -1, which derives FAILED like any " +
-		"other disagreeing exit code — a budget is not a second chance, so size it above a passing run."
+		"is unaffected. An expired budget leaves the task pending and asks for a longer limit or a faster command."
+	acceptanceExitDescription := "Only a command that exits normally is compared. A match derives DONE and a mismatch derives FAILED. " +
+		"Orbit retries a killed check or a failed start after 30 seconds, 2 minutes and 5 minutes. " +
+		"Exhausted retries, an expired budget or a missing tool leave the task pending for attention. "
 	acceptanceTimeoutSecondsProp := map[string]interface{}{
 		"type": "integer", "minimum": 1, "maximum": 86400,
 		"description": acceptanceTimeoutSecondsDescription,
@@ -991,13 +993,11 @@ func buildOperationCatalog() []*operation {
 			"acceptanceCommand": map[string]interface{}{
 				"type":        "string",
 				"minLength":   1,
-				"description": "The one EXECUTABLE shell acceptance command. Set it together with acceptanceExpectedExitCode; after the execution turn, the existing task session runs it and the server derives DONE/FAILED from the exit code without an LLM judgement. If one command is not enough, split the task.",
+				"description": "The one EXECUTABLE shell acceptance command. Set it together with acceptanceExpectedExitCode; after the execution turn, the existing task session runs it and the server compares the code if the command finishes. A machine interruption leaves the task pending. If one command is not enough, split the task.",
 			},
 			"acceptanceExpectedExitCode": map[string]interface{}{
-				"type": "integer",
-				"description": "The exit code that derives DONE for acceptanceCommand. The command runs once and its exit code is compared with this one: equal derives DONE, anything else derives FAILED. " +
-					"The comparison is literal and covers every way the command can end: a command killed at its budget, cancelled, signalled, or that failed to start is reported as -1 and derives FAILED too, indistinguishably from a run that returned the wrong code. " +
-					"Size acceptanceTimeoutSeconds so a passing suite fits inside it. Set both fields together.",
+				"type":        "integer",
+				"description": acceptanceExitDescription + "Set both fields together.",
 			},
 			"acceptanceTimeoutSeconds": acceptanceTimeoutSecondsProp,
 			"dueDate":                  str,
@@ -2589,10 +2589,8 @@ func buildOperationCatalog() []*operation {
 					"description": "The one EXECUTABLE shell acceptance command. Set it together with acceptanceExpectedExitCode; null/null clears executable acceptance. Omit both to preserve them. One command only — split the task if that is insufficient.",
 				},
 				"acceptanceExpectedExitCode": map[string]interface{}{
-					"type": []string{"integer", "null"},
-					"description": "The exit code that mechanically derives DONE. The recorded exit code is compared with this one; anything else derives FAILED. " +
-						"The comparison is literal and covers every way the command can end: killed at its budget, cancelled, signalled, or failed to start is reported as -1 and derives FAILED too. " +
-						"Set or clear it together with acceptanceCommand.",
+					"type":        []string{"integer", "null"},
+					"description": acceptanceExitDescription + "Set or clear it together with acceptanceCommand.",
 				},
 				"acceptanceTimeoutSeconds": map[string]interface{}{
 					"type":        []string{"integer", "null"},

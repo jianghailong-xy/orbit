@@ -72,7 +72,7 @@ export function acceptancePreflightComment(sessionId: string, missing: readonly 
     '**Acceptance check may not run (recorded by Orbit)**',
     '',
     `${sentence(missing, runner)} The run has started anyway: unless the work installs it, or the command is changed, ` +
-      'the check will exit 127 and the task will be marked FAILED.',
+      'a missing tool will leave the check pending.',
     '',
     `Command: \`${command}\``,
   ].join('\n');
@@ -95,7 +95,7 @@ function coordinatorMessage(taskId: string, taskTitle: string, missing: readonly
     `Task "${taskTitle}" (${taskId}) has started a run. ${sentence(missing, runner)}`,
     `Command: ${command}`,
     'The run was not stopped. If the tool will not be installed by the work, correct the command or move the task to a ' +
-      'machine that has it before the check runs; otherwise it will exit 127 and the task will be marked FAILED.',
+      'machine that has it before the check runs; otherwise a missing tool will leave the check pending.',
     '</orbit-acceptance-preflight>',
   ].join('\n');
 }

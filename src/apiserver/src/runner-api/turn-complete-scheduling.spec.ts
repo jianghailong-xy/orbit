@@ -3,10 +3,11 @@ import { test } from 'node:test';
 import { RunStatus } from '@orbit/shared';
 import { RunStatus as SharedRunStatus } from '@orbit/shared';
 import { buildCoordinatorDeliveryContextKey } from '../projects/coordinator-opening';
-import { currentWorkTerminalizationDouble, noSessionRequests } from '../test-support/prisma-transaction-double';
+import { currentWorkTerminalizationDouble, noSessionRequests, renderRawQuery } from '../test-support/prisma-transaction-double';
 import { RunnerApiController } from './runner-api.controller';
 import { turnStateOfWord } from '../sessions/session-turn-state';
 import { wordOfWrite } from '../test-support/session-word';
+import { TASK_ACCEPTANCE_CLIENT_TURN_PREFIX } from '../tasks/executable-acceptance-round';
 
 const PROJECT_ID = '33333333-3333-4333-8333-333333333333';
 const LEASE_GENERATION = '44444444-4444-4444-8444-444444444444';
@@ -17,6 +18,7 @@ function makeController(
   coordinatorContextKey: string | null = null,
   turnLeaseGeneration = LEASE_GENERATION,
   coordinatorContextEpoch = 0,
+  acceptanceKey?: string,
 ) {
   const sessionId = '11111111-1111-4111-8111-111111111111';
   const runnerId = '22222222-2222-4222-8222-222222222222';
@@ -35,6 +37,8 @@ function makeController(
   };
   const statusWrites: RunStatus[] = [];
   const sessionWrites: Record<string, unknown>[] = [];
+  const rounds: Array<{ finishedAt: Date; retryAt: Date | null; needsAction: boolean }> = [];
+  const items: Array<{ kind: string }> = [];
   let inboxWakes = 0;
   let queueWakes = 0;
   let retireCalls = 0;
@@ -46,7 +50,10 @@ function makeController(
   const tx = {
     // No Agent check is waiting on these runs (projects/criterion-check-ended.ts).
     projectCriterionConfirmation: { findMany: async () => [] },
-    $queryRaw: async () => [{ id: sessionId, leaseOwnerMatches: true }],
+    $queryRaw: async (...args: unknown[]) => acceptanceKey && renderRawQuery(args).text.includes('FROM "task"')
+      ? [{ id: taskId, status: 'OPEN', projectId: PROJECT_ID, title: 'Test', ownerId: 'owner',
+          completionCriterion: 'EXECUTABLE', acceptanceCommand: 'true', acceptanceExpectedExitCode: 0 }]
+      : [{ id: sessionId, leaseOwnerMatches: true }],
     $executeRaw: async () => {
       retireCalls++;
       return 1;
@@ -69,15 +76,16 @@ function makeController(
           ? null
           : {
               id: 'turn-1',
-              kind: 'message',
-              clientTurnId: 'client-turn-1',
-              content: 'hello',
+              kind: acceptanceKey ? 'shell' : 'message',
+              clientTurnId: acceptanceKey ?? 'client-turn-1',
+              content: acceptanceKey ? 'true' : 'hello',
               leaseGeneration: turnLeaseGeneration,
               coordinatorContextKey,
           },
     },
     session: {
       findUniqueOrThrow: async () => ({
+        ownerId: 'owner',
         status: session.status,
         turnState: turnStateOfWord(session.status),
         finishedAt: null,
@@ -98,9 +106,18 @@ function makeController(
       count: async () => 0,
     },
     task: {
-      updateMany: async () => ({ count: 1 }),
-      findUnique: async () => null,
+      updateMany: async () => {
+        assert.equal(acceptanceKey, undefined, 'an unavailable check wrote a task verdict');
+        return { count: 1 };
+      },
+      findUnique: async () => acceptanceKey ? { projectId: PROJECT_ID } : null,
     },
+    taskAcceptanceRound: {
+      updateMany: async () => ({ count: 0 }),
+      create: async ({ data }: { data: typeof rounds[number] }) => rounds.push(data),
+    },
+    taskComment: { create: async () => ({}) },
+    projectOpenItem: { createMany: async ({ data }: { data: typeof items }) => items.push(...data) },
     runEvent: {
       // The reply the completion boundary looks for before it settles a message turn as
       // ANSWERED. This file is about where the session parks and who is woken, over ordinary
@@ -133,6 +150,8 @@ function makeController(
     sessionId,
     statusWrites,
     sessionWrites,
+    rounds,
+    items,
     inboxWakes: () => inboxWakes,
     queueWakes: () => queueWakes,
     retireCalls: () => retireCalls,
@@ -141,6 +160,27 @@ function makeController(
     marked,
   };
 }
+
+test('an unavailable acceptance check parks even on a failed shell report and never queues a model turn', async () => {
+  for (const reason of ['killed_memory', 'killed_signal', 'start_failed', 'budget', 'tool_missing'] as const) {
+    const delays = reason === 'budget' || reason === 'tool_missing' ? [] : [30_000, 120_000, 300_000];
+    for (let i = 0; i <= delays.length; i++) {
+      const key = TASK_ACCEPTANCE_CLIENT_TURN_PREFIX + (i ? `retry:${i}:previous:0` : 'message:0');
+      const h = makeController(0, 'task', null, LEASE_GENERATION, 0, key);
+      await h.controller.turnComplete({ id: h.runnerId }, h.sessionId, {
+        turnId: 'turn-1', status: RunStatus.FAILED, shellExitCode: -1, acceptanceEndReason: reason,
+      });
+      assert.deepEqual(h.statusWrites, [RunStatus.AWAITING_INPUT]);
+      assert.equal(h.sessionWrites[0].checkUnavailable, true);
+      assert.equal(h.sessionWrites[0].lastTurnOutcome, 'ANSWERED');
+      assert.equal(h.rounds.length, 1);
+      const [round] = h.rounds;
+      assert.equal(round.retryAt && round.retryAt.getTime() - round.finishedAt.getTime(), delays[i] ?? null);
+      assert.equal(round.needsAction, i === delays.length);
+      assert.deepEqual(h.items.map((item) => item.kind), round.needsAction ? ['CHECK_UNAVAILABLE'] : []);
+    }
+  }
+});
 
 test('turn completion releases the slot when no executable follow-up is pending', async () => {
   const h = makeController(0);

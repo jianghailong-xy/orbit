@@ -263,7 +263,7 @@ func runOpenCodeSessionProcess(ctx context.Context, shutdownCtx context.Context,
 				}
 			} else {
 				// A runner stop leaves the command the drain budget an active turn gets, not an
-				// immediate kill that reports it as exit -1 (a FAILED task, for an acceptance command).
+				// immediate kill that would force an acceptance check to start over.
 				shellCtx, stopShell := contextWithStopGrace(ctx, shutdownCtx, shutdownDrainTimeout)
 				req, shellErr := runSynchronousShellTurn(shellCtx, t, job, execDir, resp, emit, inbox)
 				stopShell()

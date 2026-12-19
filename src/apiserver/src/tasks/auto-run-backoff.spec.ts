@@ -20,7 +20,7 @@ interface FailureHistory {
   failed?: number;
   /** `session.error` of each failed run, when it does (usage-limit filtering); null records none. A run whose
    *  runner classified its failure gives its stored kind beside it. */
-  errors?: Array<string | null | { error: string | null; failureKind: string | null; failureCode?: string | null }>;
+  errors?: Array<string | null | { error: string | null; failureKind: string | null; failureCode?: string | null; checkUnavailable?: boolean }>;
   lastFailedAt: Date;
 }
 
@@ -435,6 +435,23 @@ test('quota-killed runs do not spend a task’s failure budget', async () => {
   );
   await sweep(service);
   assert.deepEqual(executed, ['task-only-quota-failures']);
+});
+
+test('runs whose acceptance check could not run do not spend a task’s failure budget', async () => {
+  // Past the cap and long past every window, yet each run ended on a check its machine could not run: those runs say
+  // nothing about the task's work, so they are filtered out of the count (common/run-not-counted.ts countedFilter).
+  const { service, executed } = makeService(
+    [],
+    [
+      {
+        taskId: 'task-check-unavailable',
+        errors: Array.from({ length: MAX_AUTO_RUN_FAILURES + 1 }, () => ({ error: null, failureKind: null, checkUnavailable: true })),
+        lastFailedAt: agoMs(24 * 60 * 60_000),
+      },
+    ],
+  );
+  await sweep(service);
+  assert.deepEqual(executed, ['task-check-unavailable']);
 });
 
 test('a genuine failure still counts when quota failures are mixed in', async () => {
