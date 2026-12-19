@@ -15,7 +15,12 @@ struct SessionFailureCardView: View {
     @Environment(AppModel.self) private var app
     let console: ConsoleModel
     /// Show details, opened from its action on a REQUEST card or by its own row on every other.
-    @State private var detailsOpen = false
+    @State private var detailsOpen: Bool
+
+    init(console: ConsoleModel, detailsExpanded: Bool = false) {
+        self.console = console
+        _detailsOpen = State(initialValue: detailsExpanded)
+    }
 
     var body: some View {
         content

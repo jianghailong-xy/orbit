@@ -3041,7 +3041,7 @@ final class ConsoleModel {
     private var syncedConfig: (model: String, permissionMode: String, effort: String,
                                fastMode: Bool)?
 
-    private func adoptRunnerSnapshot(_ runner: Runner) {
+    func adoptRunnerSnapshot(_ runner: Runner) {
         runnerName = RunnerPageFormat.displayName(runner)
         runnerActiveSessions = runner.activeSessions
         runnerMaxConcurrent = runner.maxConcurrent
