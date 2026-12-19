@@ -89,10 +89,10 @@ answers one page of the list as top-level entries, with an ETag answered `304` w
 | `public` | 48 |
 | `user` | 628 |
 | `admin` | 50 |
-| `runner` | 290 |
+| `runner` | 291 |
 | `channel` | 1 |
 | `link gateway` | 3 |
-| **Total** | **1020** |
+| **Total** | **1021** |
 
 ## Public routes
 
