@@ -1,5 +1,12 @@
 import { Prisma } from '@prisma/client';
-import { MODEL_AT_CAPACITY_ERROR_MARKER, parseRunFailureKind, RunFailureKind, USAGE_LIMIT_ERROR_MARKERS } from '@orbit/shared';
+import {
+  HARNESS_FAILURE_CODES,
+  isHarnessFailureCode,
+  MODEL_AT_CAPACITY_ERROR_MARKER,
+  parseRunFailureKind,
+  RunFailureKind,
+  USAGE_LIMIT_ERROR_MARKERS,
+} from '@orbit/shared';
 import type { ModelRoutingNotCounted } from '../tasks/model-routing';
 import { failureKindIsSql } from './run-failure-kind-filter';
 import { releaseWasFailureSql } from './session-release';
@@ -18,12 +25,17 @@ import { releaseWasFailureSql } from './session-release';
  *   capacity anywhere in its error (the SQL `contains` reading);
  * - with neither, account health acted on it (session.account_health_effect): the breaker struck or blocked the
  *   account, or the run was a refused trial. An unclassified admission failure counts again once health no longer
- *   acts on it, because then the evidence points at the task.
+ *   acts on it, because then the evidence points at the task;
+ * - with none of those, the code the failure was recorded with is one of Orbit's HARNESS codes (`failure_code`,
+ *   HARNESS_FAILURE_CODES in @orbit/shared): Orbit, its runner or the engine process broke, which says nothing of the
+ *   task or its model (owner decision, 2026-12-17). Read off the code alone, never off the error's words. What keeps
+ *   such a task from being started forever is its own brake, three in a row (tasks/harness-fault-hold.ts).
  * A kind health has no word for (REQUEST_REFUSED) and an ordinary failure count.
  */
 export function runNotCounted(run: {
   checkUnavailable?: boolean;
   failureKind: string | null;
+  failureCode: string | null;
   error: string | null;
   accountHealthEffect: string | null;
 }): ModelRoutingNotCounted | null {
@@ -38,6 +50,7 @@ export function runNotCounted(run: {
     if (LEGACY_CAPACITY.some((marker) => error.includes(marker))) return 'capacity';
   }
   if (run.accountHealthEffect) return kind ? 'account' : 'admission';
+  if (isHarnessFailureCode(run.failureCode)) return 'harness';
   return null;
 }
 
@@ -69,14 +82,17 @@ export function countedFilter(): Prisma.SessionWhereInput {
     .map((marker) => ({ error: { contains: marker, mode: Prisma.QueryMode.insensitive } }));
   return {
     AND: [
-      { checkUnavailable: false },
       { accountHealthEffect: null },
+      // Not one of Orbit's HARNESS codes. A run with no code is kept: `notIn` alone is not true of a NULL.
+      { OR: [{ failureCode: null }, { failureCode: { notIn: [...HARNESS_FAILURE_CODES] } }] },
       {
         OR: [
           { AND: [{ NOT: { failureKind: null } }, { failureKind: { notIn: [...NOT_COUNTED_KINDS] } }] },
           { failureKind: null, OR: [{ error: null }, { NOT: { OR: markers } }] },
         ],
       },
+      // Not a run whose acceptance check could not run (check_unavailable is NOT NULL).
+      { checkUnavailable: false },
     ],
   };
 }
@@ -90,5 +106,14 @@ export function countedFilter(): Prisma.SessionWhereInput {
 export function notCountedSql(alias: string): Prisma.Sql {
   const s = Prisma.raw(alias);
   const unmarked = NOT_COUNTED_KINDS.filter((kind) => !(MARKED_KINDS as readonly RunFailureKind[]).includes(kind));
-  return Prisma.sql`(${s}.check_unavailable OR (${releaseWasFailureSql(alias)} AND (${failureKindIsSql(alias, MARKED_KINDS)} OR (${s}.failure_kind IS NOT NULL AND ${s}.failure_kind IN (${Prisma.join(unmarked)})) OR ${s}.account_health_effect IS NOT NULL)))`;
+  return Prisma.sql`(${s}.check_unavailable OR (${releaseWasFailureSql(alias)} AND (${failureKindIsSql(alias, MARKED_KINDS)} OR (${s}.failure_kind IS NOT NULL AND ${s}.failure_kind IN (${Prisma.join(unmarked)})) OR ${s}.account_health_effect IS NOT NULL OR ${harnessFailureSql(alias)})))`;
+}
+
+/**
+ * Raw SQL over the session row aliased `alias` (a constant, never input): its failure was recorded with one of Orbit's
+ * HARNESS codes (isHarnessFailureCode). Never NULL, so a NOT of it keeps the runs with no code.
+ */
+export function harnessFailureSql(alias: string): Prisma.Sql {
+  const s = Prisma.raw(alias);
+  return Prisma.sql`(${s}.failure_code IS NOT NULL AND ${s}.failure_code IN (${Prisma.join([...HARNESS_FAILURE_CODES])}))`;
 }

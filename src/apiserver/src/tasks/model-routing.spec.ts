@@ -401,6 +401,25 @@ test('quota failures neither add escalation nor interrupt the preceding failure 
   assertDecision(route(value), { ...value.baseline, level: null });
 });
 
+test('a fault of Orbit\'s own keeps the tier and the failure chain behind it; a failed check raises it', () => {
+  const value = input();
+  value.task.modelHint = 'M';
+  // Three runs lost to Orbit's own faults: the next run is the one the task asked for.
+  value.history = [3, 2, 1].map((ordinal) => (
+    { ordinal, status: 'FAILED', outcome: 'FAILED', notCounted: 'harness', level: 'M' } as ModelRoutingRun
+  ));
+  const kept = route(value);
+  assert.equal(kept.level, 'M');
+  assert.equal(kept.reasons.filter((reason) => /failed on a fault of Orbit's own — not counted/.test(reason)).length, 3);
+
+  // The same run counted (a task check that disagreed): one tier up.
+  value.history = [{ ordinal: 1, status: 'FAILED', outcome: 'FAILED', level: 'M' }];
+  assert.equal(route(value).level, 'L');
+  // And a fault after it neither adds a tier nor hides it.
+  value.history = [{ ordinal: 2, status: 'FAILED', outcome: 'FAILED', notCounted: 'harness', level: 'L' }, ...value.history];
+  assert.equal(route(value).level, 'L');
+});
+
 test('a Codex run that found the model at capacity keeps the tier; a genuine failure still raises it', () => {
   const value = codexInput();
   const prior: ModelRoutingRun = {

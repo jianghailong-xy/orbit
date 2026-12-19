@@ -38,3 +38,26 @@ func (req TurnCompleteRequest) withFailureCode(code string) TurnCompleteRequest 
 	}
 	return req
 }
+
+// engineProduced reports an event that is the engine having run: a reply, thinking, a tool call, its output or its
+// result. The delivery of a message, the runner's own notes and an error are not.
+func engineProduced(eventType string) bool {
+	switch eventType {
+	case evAssistant, evTextDelta, evThinking, evThinkingDelta, evToolUse, evToolOutput, evToolResult:
+		return true
+	}
+	return false
+}
+
+// runStartAdmission is the admission a run reports when it ends FAILED on a failed engine start with no failed turn
+// reported (finalize's `admission`): true when the engine had produced nothing since the last turn ended, so the
+// message the start was for never ran and the control plane may send it once more (the session failure reasons plan,
+// T6). Only for the start timeout, the one failed start this runner decides as Orbit's own; any other end sends none,
+// and the control plane re-sends nothing without it.
+func runStartAdmission(failureCode string, producedSinceTurnEnd bool) *bool {
+	if failureCode != failureCodeEngineStartTimeout {
+		return nil
+	}
+	admission := !producedSinceTurnEnd
+	return &admission
+}

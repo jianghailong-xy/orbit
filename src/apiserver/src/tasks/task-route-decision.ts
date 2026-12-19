@@ -613,7 +613,7 @@ export async function readRunHistory(
     where: { ownerId, taskId, startsTaskWork: true },
     orderBy: [{ createdAt: 'asc' }, { id: 'asc' }],
     select: {
-      id: true, createdAt: true, ...RELEASE_FAILURE_SELECT, ...LEGACY_STATUS_SELECT, error: true, failureKind: true, accountHealthEffect: true, checkUnavailable: true,
+      id: true, createdAt: true, ...RELEASE_FAILURE_SELECT, ...LEGACY_STATUS_SELECT, error: true, failureKind: true, failureCode: true, accountHealthEffect: true, checkUnavailable: true,
       engine: true, provider: true, providerBuiltin: true, ownerId: true, model: true, effort: true,
     },
   });
@@ -646,7 +646,8 @@ export async function readRunHistory(
       ordinal: index + 1,
       // The word derived from the facts (plan §3.1); a task's run is never a LANDING container.
       status: legacySessionStatus(run),
-      // An unavailable check is parked, so it need not be a failed release.
+      // Skipped for escalation when its failure was the account's, the provider's or Orbit's own (common/run-not-counted.ts,
+      // §7.4). An unavailable check is parked, so it need not be a failed release.
       ...(notCounted ? { notCounted } : {}),
       ...(failed && run.accountHealthEffect === 'TRIAL' ? { trialOf: run.provider } : {}),
       level: MODEL_ROUTING_LEVELS.find((level) => level === levels.get(run.id)) ?? null,
