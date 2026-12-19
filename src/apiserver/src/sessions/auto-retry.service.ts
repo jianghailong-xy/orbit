@@ -1102,15 +1102,20 @@ export class AutoRetryService implements OnModuleInit, OnModuleDestroy {
   ): Promise<{ text: string; sessionMessage?: SessionMessageCard; nothingToResend?: true }> {
     const session = await this.prisma.session.findFirst({
       where: { id, ownerId },
-      select: { id: true, prompt: true, numTurns: true },
+      select: { id: true, prompt: true, numTurns: true, retryAt: true },
     });
     if (!session) throw new NotFoundException('session not found');
     const message = await this.messageToResend(session.id, session.prompt, session.numTurns);
-    // Said here rather than left for the card to infer from empty words: an empty text with a reply
-    // or confirmation turn behind it IS re-sent by the sweep, and a card that read the two alike
-    // would put Continue over a session that is about to say something of its own.
+    // Said here rather than left for the card to infer from empty words: while a retry is armed, an
+    // empty text with a reply or confirmation turn behind it IS re-sent by the sweep, and a card that
+    // read the two alike would put Continue over a session that is about to say something of its own.
+    // With nothing armed (a sign-in failure, or a retry that is off or spent), nothing will speak
+    // unless the reader presses Continue — which wakes the session with whatever held replies wait.
     const nothingToResend =
-      !message.content && !message.sessionReplies && !message.confirmationReviewTurn && !message.runNotifyTurn;
+      !message.content && (
+        session.retryAt == null
+        || (!message.sessionReplies && !message.confirmationReviewTurn && !message.runNotifyTurn)
+      );
     if (!message.content || !message.senderSessionId) {
       return { text: message.content, ...(nothingToResend ? { nothingToResend: true as const } : {}) };
     }

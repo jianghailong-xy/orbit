@@ -456,19 +456,21 @@ import {
 } from '../lib/translation';
 import { QuestionTranslationsCtx, RefusedSendBack, TranslationCtx, type TranslationActions } from './TranslationParts';
 import { useQuestionTranslations } from '../lib/questionTranslations';
+import type { RunnerLoginState } from '@orbit/shared';
 import {
   RunNeverStartedCard,
   runNeverStarted,
   type NeverStartedActions,
   type NeverStartedSession,
 } from './RunNeverStartedCard';
+import { loginKey, PROBE_WAIT_MS, probeReportsSignedIn } from './RunnerSignIn';
 import { claudeRegionHeld, claudeRegionHeldWords, useClaudeRegionCheckAgain } from '../lib/claudeRegion';
 import { approvalRememberOffered, DSH_RUNNER_CAPABILITY, dshRepair } from '../lib/dshRuntime';
 import { DriveFilePicker } from './drive/DriveFilePicker';
 import { FailureCardShownCtx, type FailureCardPresses } from './FailureCardFrame';
 import { SessionFailureCard } from './SessionFailureCard';
 import { checkOutputTurnId, failureWorkRan, lastMessageSeq, showsFailureCard } from '../lib/sessionFailure';
-import { AcceptedTurnCancelCtx, AntigravityRepairCard, PendingSendCtx, Transcript, antigravityRepair, AttachmentImage, TurnStatusFootCtx, type AuthErrorHelp, type AutoRetryHelp, type CursorQuotaHelp, type FreeModelHelp, QueuedUserTurn, type SandboxFixHelp, type SteerWithdrawHandle, type TurnAttachmentRef, type TurnImage, type UnreadSteer, unreadSteersOf } from './Transcript';
+import { AcceptedTurnCancelCtx, AntigravityRepairCard, hasOpenTranscriptRepairCard, PendingSendCtx, Transcript, antigravityRepair, AttachmentImage, TurnStatusFootCtx, type AuthErrorHelp, type AutoRetryHelp, type CursorQuotaHelp, type FreeModelHelp, QueuedUserTurn, type SandboxFixHelp, type SteerWithdrawHandle, type TurnAttachmentRef, type TurnImage, type UnreadSteer, unreadSteersOf } from './Transcript';
 import { PendingTray, type PendingTrayRow } from './PendingTray';
 import { PROVIDERS_BASE, PROVIDERS_LIST_KEY, type ProviderRow } from '../lib/providerAdmin';
 import { ApprovalPanel, DECLINE_PLACEHOLDER, decliningPrefix } from './ApprovalPanel';
@@ -10849,12 +10851,14 @@ export function WorkspaceView({
   //
   // Words only: `retry.attachmentIds` are read off the bubble this page holds, and a page holding
   // no bubble has no files to name — so the fallback re-sends the message's text and nothing else.
+  const failureAfterAnswer = useMemo(() => failureFollowsAnsweredMessage(events), [events]);
+  const retryIsTheReaders = !!retryText && !retry.sessionMessage && !failureAfterAnswer;
   const [retryMessageAskedFor, setRetryMessageAskedFor] = useState<string | null>(null);
   const serverRetry = useQuery({
     queryKey: ['session', selectedId, 'retry-message'],
     meta: { entities: ['session'] },
     queryFn: () => getSessionRetryMessage(selectedId!),
-    enabled: !!selectedId && retryMessageAskedFor === selectedId,
+    enabled: !!selectedId && (retryMessageAskedFor === selectedId || (!!neverStarted && !retryIsTheReaders)),
   }).data;
   const serverRetryText = serverRetry?.text ?? '';
   // Whose words the window's answer is an answer for. Another Orbit session's are not the reader's
@@ -10870,8 +10874,6 @@ export function WorkspaceView({
   // been answered: then it is about a message the window never saw (failureFollowsAnsweredMessage),
   // and only the server can say which. On 2026-10-31 the sign-in card quoted the answered Watch notice
   // above a message the runner had refused before echoing it.
-  const failureAfterAnswer = useMemo(() => failureFollowsAnsweredMessage(events), [events]);
-  const retryIsTheReaders = !!retryText && !retry.sessionMessage && !failureAfterAnswer;
   // The words a re-send would carry: the reader's own when they are the reader's to send, and the
   // server's answer whenever the press would be the server's own re-send — including when it
   // answers with nothing, which is the one thing the window cannot rule out.
@@ -12129,14 +12131,134 @@ export function WorkspaceView({
   // session is on a signed-in account (Orbit moves one on Automatic), the card is as it was before.
   const signedOutAccount =
     shownAccountRow && 'auth' in shownAccountRow && shownAccountRow.auth === 'no' ? shownAccountRow : null;
+  const failedProvider = selectedPick.provider;
+  const openTranscriptRepair = useMemo(
+    () => hasOpenTranscriptRepairCard(transcriptEvents, selectedRuntime),
+    [transcriptEvents, selectedRuntime],
+  );
+  const hasOpenSignInFailure =
+    !!selected && !selectedTrashed && !selectedMissing && !live
+    && (openTranscriptRepair || neverStarted?.cause === 'ENGINE_SIGNED_OUT');
+  const cachedRunners = useQuery({ ...runnersQuery(), enabled: false }).data as Runner[] | undefined;
+  const liveRunner = useMemo(
+    () => cachedRunners?.find((r) => r.id === runner.id) ?? runner,
+    [cachedRunners, runner],
+  );
+  const targetLoginEngine: LoginEngine | null = isLoginProvider(shownProvider) ? (shownProvider as LoginEngine) : null;
+  const targetLoginAccount: string | undefined = shownAccountEngine ? shownAccount : undefined;
+  const probeSignedInNow = useMemo(
+    () => (targetLoginEngine ? probeReportsSignedIn([liveRunner], liveRunner.id, targetLoginEngine, targetLoginAccount) : false),
+    [liveRunner, targetLoginEngine, targetLoginAccount],
+  );
+  const probeSignedOutNow = useMemo(() => {
+    if (!targetLoginEngine) return false;
+    const health = liveRunner.engines?.find((e) => e.engine === targetLoginEngine);
+    if (!health) return false;
+    if (targetLoginAccount && health.accounts) {
+      const row = health.accounts.find((a) => a.id === targetLoginAccount);
+      if (row) return row.auth === 'no';
+      if (targetLoginAccount !== 'default') return false;
+    }
+    return health.auth === 'no';
+  }, [liveRunner.engines, targetLoginEngine, targetLoginAccount]);
+  const sawSignedOutRef = useRef<Set<string>>(new Set());
+  const signInScope =
+    selectedId && targetLoginEngine
+      ? `${selectedId}:${liveRunner.id}:${targetLoginEngine}:${targetLoginAccount ?? 'default'}`
+      : null;
+  if (hasOpenSignInFailure && signInScope && probeSignedOutNow) {
+    sawSignedOutRef.current.add(signInScope);
+  }
+  if (!hasOpenSignInFailure && selectedId) {
+    for (const key of sawSignedOutRef.current) {
+      if (key.startsWith(`${selectedId}:`)) sawSignedOutRef.current.delete(key);
+    }
+  }
+  const flippedToSignedIn = !!signInScope && sawSignedOutRef.current.has(signInScope) && probeSignedInNow;
+  const runnerLoginState = useQuery({
+    queryKey: loginKey(runner.id),
+    queryFn: () => api<RunnerLoginState>(`/runners/${runner.id}/login`),
+    enabled: hasOpenSignInFailure && !!targetLoginEngine,
+  }).data;
+  useEffect(() => {
+    if (!hasOpenSignInFailure) return;
+    void qc.invalidateQueries({ queryKey: runnersQuery().queryKey });
+    const refresh = () => {
+      if (document.visibilityState === 'hidden') return;
+      void qc.invalidateQueries({ queryKey: runnersQuery().queryKey });
+      if (targetLoginEngine) void qc.invalidateQueries({ queryKey: loginKey(runner.id) });
+    };
+    window.addEventListener('focus', refresh);
+    document.addEventListener('visibilitychange', refresh);
+    return () => {
+      window.removeEventListener('focus', refresh);
+      document.removeEventListener('visibilitychange', refresh);
+    };
+  }, [hasOpenSignInFailure, qc, runner.id, targetLoginEngine]);
+  const sessionFailedAt = detailForSelected?.finishedAt ?? selectedSession?.updatedAt ?? null;
+  const readyAccountLabel = shownAccount !== 'default' ? shownAccountLabel : null;
+  const checkSignedIn = useCallback(
+    (ts?: string, errText?: string): boolean => {
+      if (isLoginProvider(failedProvider) && !isLoginProvider(shownProvider) && shownProviderListed) {
+        return true;
+      }
+      if (!targetLoginEngine) return false;
+      if (flippedToSignedIn) return true;
+      if (endedProviderPick && selected && endedProviderPick.sessionId === selected.id && endedProviderPick.account !== undefined && probeSignedInNow) {
+        return true;
+      }
+      const anchor = ts ?? sessionFailedAt;
+      const anchorMs = anchor ? Date.parse(anchor) : Number.NaN;
+      const loginAtMs = runnerLoginState?.at ? Date.parse(runnerLoginState.at) : Number.NaN;
+      if (
+        runnerLoginState?.status === 'done'
+        && (runnerLoginState.engine ?? 'claude') === targetLoginEngine
+        && (runnerLoginState.account ?? 'default') === (targetLoginAccount ?? 'default')
+        && Number.isFinite(anchorMs)
+        && Number.isFinite(loginAtMs)
+        && loginAtMs >= anchorMs
+        && (probeSignedInNow || Date.now() - loginAtMs < PROBE_WAIT_MS)
+      ) {
+        return true;
+      }
+      const beatMs = liveRunner.lastHeartbeatAt ? Date.parse(String(liveRunner.lastHeartbeatAt)) : Number.NaN;
+      if (
+        /\bnot signed in\b/i.test(errText ?? '')
+        && probeSignedInNow
+        && Number.isFinite(anchorMs)
+        && Number.isFinite(beatMs)
+        && beatMs > anchorMs + 5_000
+      ) {
+        return true;
+      }
+      return false;
+    },
+    [
+      failedProvider,
+      shownProvider,
+      shownProviderListed,
+      targetLoginEngine,
+      targetLoginAccount,
+      flippedToSignedIn,
+      endedProviderPick,
+      selected?.id,
+      probeSignedInNow,
+      sessionFailedAt,
+      runnerLoginState,
+      liveRunner.lastHeartbeatAt,
+    ],
+  );
   const authErrorHelp: AuthErrorHelp = useMemo(
     () => ({
       provider: shownProvider,
+      failedProvider,
+      failedAt: sessionFailedAt,
       keyName: selectedKeyName,
       runnerName: runnerShownName,
       runnerId: runner.id,
       account: signedOutAccount?.id,
       accountLabel: signedOutAccount ? accountNameOf(signedOutAccount) : null,
+      readyAccountLabel,
       runnerVersion: runner.version,
       googleLogin: runner.antigravity?.googleLogin,
       runtime: shownEngine,
@@ -12150,25 +12272,36 @@ export function WorkspaceView({
       onEditDshKey: () => navigate(dshProviderRow ? `/settings/providers/keys/${encodeId(dshProviderRow.id)}` : '/settings/providers'),
       onInstallDsh: runner.online && runner.capabilities?.includes(DSH_RUNNER_CAPABILITY) ? () => installDsh.mutate() : undefined,
       onRetry:
-        authRetryText && !selectedTrashed && !selectedMissing
-          ? authRetryFromSession && selectedId
+        !selectedTrashed && !selectedMissing && (authRetryText || nothingToResend)
+          ? nothingToResend
             ? () => {
                 if (retryInFlight) return;
-                resendFromSessionMutate(selectedId);
-              }
-            : () => {
-                if (retryInFlight) return;
                 sendMutate({
-                  content: authRetryText,
+                  content: CONTINUE_MESSAGE,
                   images: [],
-                  // As the quota card's: only the words the reader's own bubble carries bring its
-                  // files; the server's answer comes without any this page could name.
-                  attachmentIds: retryIsTheReaders ? retry.attachmentIds : [],
+                  attachmentIds: [],
                 });
               }
+            : authRetryFromSession && selectedId
+              ? () => {
+                  if (retryInFlight) return;
+                  resendFromSessionMutate(selectedId);
+                }
+              : () => {
+                  if (retryInFlight) return;
+                  sendMutate({
+                    content: authRetryText,
+                    images: [],
+                    // As the quota card's: only the words the reader's own bubble carries bring its
+                    // files; the server's answer comes without any this page could name.
+                    attachmentIds: retryIsTheReaders ? retry.attachmentIds : [],
+                  });
+                }
           : undefined,
       retryDisabled: retryInFlight,
-      retryText: authRetryText,
+      retryText: nothingToResend ? '' : authRetryText,
+      nothingToResend,
+      isSignedIn: checkSignedIn,
       // The card asks for the words when the window holds somebody else's (or none), for the same
       // reason the quota card does: that press is the server's own re-send.
       retryWordsAreTheReaders: retryIsTheReaders,
@@ -12181,11 +12314,14 @@ export function WorkspaceView({
     // rebuild this every render and re-render the card through the context.
     [
       shownProvider,
+      failedProvider,
+      sessionFailedAt,
       shownEngine,
       selectedKeyName,
       runnerShownName,
       runner.id,
       signedOutAccount,
+      readyAccountLabel,
       runner.version,
       runner.online,
       runner.antigravity,
@@ -12209,6 +12345,8 @@ export function WorkspaceView({
       retry,
       authRetryText,
       authRetryFromSession,
+      nothingToResend,
+      checkSignedIn,
       retryIsTheReaders,
       retryInFlight,
       selectedId,
@@ -12265,7 +12403,7 @@ export function WorkspaceView({
     openProviders:
       selectedRuntime === AgentProvider.DSH
         ? authErrorHelp.onEditDshKey
-        : authErrorHelp.onOpenProviders,
+        : () => navigate(`/settings/machines/${encodeId(runner.id)}?engine=${encodeURIComponent(selectedRuntime)}`),
     openRunner: () => navigate(`/settings/machines/${encodeId(runner.id)}`),
     // The conversation is the other way to answer a refusal, so this only arms it:
     // the reader's own words are the point, and nothing is sent for them.
@@ -12363,6 +12501,50 @@ export function WorkspaceView({
     () => (failed?.error ? { error: failed.error as string, after: lastMessageSeq(transcriptEvents) } : null),
     [failed?.error, transcriptEvents],
   );
+  const authSignedInForNeverStarted =
+    neverStarted?.cause === 'ENGINE_SIGNED_OUT'
+      ? checkSignedIn(
+          sessionFailedAt ?? undefined,
+          typeof selectedSession?.error === 'string' ? selectedSession.error : undefined,
+        )
+      : false;
+  const neverStartedForView = useMemo(
+    () =>
+      neverStarted && authSignedInForNeverStarted && selected && !selectedTrashed && !selectedMissing
+        ? runNeverStarted({
+            session: selectedSession as NeverStartedSession,
+            runtime: selectedRuntime,
+            keyName: selectedKeyName,
+            runnerName: runnerShownName,
+            region: runner.region ?? null,
+            signedIn: true,
+            clone: detailForSelected?.workspace?.cloneState
+              ? {
+                  repository: githubRepositoryOf(detailForSelected.workspace.repoUrl),
+                  error: detailForSelected.workspace.cloneError ?? null,
+                }
+              : null,
+          })
+        : neverStarted,
+    [
+      neverStarted,
+      authSignedInForNeverStarted,
+      selected,
+      selectedTrashed,
+      selectedMissing,
+      selectedSession,
+      selectedRuntime,
+      selectedKeyName,
+      runnerShownName,
+      runner.region,
+      detailForSelected?.workspace,
+    ],
+  );
+  // One fact, one card: when a failed run's refusal already has an unsettled repair or retry card in
+  // the transcript (`AuthErrorCard`, `DshRepairCard`, `AntigravityRepairCard`, `AutoRetryCard`), do
+  // not stack a second `RunNeverStartedCard` underneath it for the same failure.
+  const transcriptCoversNeverStarted =
+    !!selectedSession && sessionRunStateOf(selectedSession) !== 'QUEUED' && openTranscriptRepair;
   const pickModel = (v: string): void => {
     // A pick applies to this session (or draft) only: the next draft's model is the workspace's
     // `lastModel`, not an account-wide memory. A re-selection still marks the picker touched.
@@ -14333,8 +14515,8 @@ export function WorkspaceView({
                   is on its way and a start that was refused. Under a transcript that already has
                   content it stands where their one-line forms do, below the last turn. */}
               {transcriptEvents.length === 0 && failureCard}
-              {selected && !selectedTrashed && !scheduleRunCard && !failed && neverStarted && transcriptEvents.length === 0 && (
-                <RunNeverStartedCard never={neverStarted} actions={neverStartedActions} />
+              {selected && !selectedTrashed && !scheduleRunCard && !failed && neverStartedForView && transcriptEvents.length === 0 && (
+                <RunNeverStartedCard never={neverStartedForView} actions={neverStartedActions} />
               )}
               {placeholder === 'queued' && showQueuedNotice && !neverStarted && !scheduleRunCard && !accountPausedHold && !managedOfflineHold && (
                 dshQueueRepair ? <DshRepairCard repair={dshQueueRepair} help={authErrorHelp} /> : antigravityQueueRepair ? <AntigravityRepairCard repair={antigravityQueueRepair} help={authErrorHelp} /> : <div className="chat-queued-state">
@@ -14583,8 +14765,8 @@ export function WorkspaceView({
                   reader or the machine can change (P9 §8.1): the card, in place of the queued
                   note, which would read as an ordinary wait for a slot. */}
               {transcriptEvents.length > 0 && failureCard}
-              {selected && !selectedTrashed && !scheduleRunCard && !failed && neverStarted && transcriptEvents.length > 0 && (
-                <RunNeverStartedCard never={neverStarted} actions={neverStartedActions} />
+              {selected && !selectedTrashed && !scheduleRunCard && !failed && neverStartedForView && !transcriptCoversNeverStarted && transcriptEvents.length > 0 && (
+                <RunNeverStartedCard never={neverStartedForView} actions={neverStartedActions} />
               )}
               {selected &&
                 !selectedTrashed &&

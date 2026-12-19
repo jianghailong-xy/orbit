@@ -279,4 +279,64 @@ describe('the sign-in card, for a run one of the runner’s accounts refused', {
     await press(signInButton);
     await waitFor(() => expect(signInsStarted()).toEqual([{ engine: 'claude' }]));
   });
+
+  it('draws only the sign-in card — not a second This run never started card underneath — when finalize leaves error on the row', async () => {
+    session = { ...sessionOn(ACCOUNT_3), engineStartedAt: null, error: REFUSED } as never;
+    await mount(AFTER_ANSWERED);
+
+    expect(mounted().querySelectorAll('.chat-authfix')).toHaveLength(1);
+    expect(mounted().querySelector('[data-run-never-started]')).toBeNull();
+  });
+
+  it('updates the card to signed-in and keeps Retry working after signing in on Machines & models', async () => {
+    const failedAt = '2026-10-31T06:54:20.000Z';
+    const signedInAt = new Date(Date.now() - 5_000).toISOString();
+    session = { ...sessionOn(ACCOUNT_3), finishedAt: failedAt, updatedAt: failedAt, engineStartedAt: null, error: REFUSED } as never;
+    apiMock.mockImplementation((path: string) => {
+      const reply = (value: unknown) => Promise.resolve(value) as Promise<never>;
+      if (path === '/users/me') {
+        return reply({ id: 'user-1', email: 'reader@example.com', name: 'Reader', createdAt: '2026-01-01T00:00:00Z', preferences: {} });
+      }
+      if (path === '/workspaces') {
+        return reply([{ id: WORKSPACE_PUBLIC, name: 'orbit-develop', runnerId: RUNNER_ID, createdAt: '2026-01-01T00:00:00Z', lastProvider: 'claude' }]);
+      }
+      if (path === `/runners/${RUNNER_ID}/login`) {
+        return reply({ status: 'done', engine: 'claude', account: ACCOUNT_3, url: null, userCode: null, message: null, at: signedInAt });
+      }
+      if (path.startsWith(`/sessions/${SESSION_PUBLIC}`)) {
+        if (path.includes('/diff')) return reply({ files: [] });
+        if (path.includes('/turns') || path.includes('/approvals') || path.includes('/background')) return reply([]);
+        if (path.includes('/created-tasks')) return reply({ total: 0, running: 0, failed: 0, done: 0, items: [], projects: [] });
+        return reply(session);
+      }
+      if (path.startsWith('/sessions')) return reply([session]);
+      if (path.startsWith('/tasks/evidence-decisions/pending')) {
+        return reply({ decidingSessionId: null, count: 0, oldestAgeSeconds: null, pending: [], waitingOnYou: [] });
+      }
+      if (path.startsWith('/tasks/page')) return reply({ items: [], nextCursor: null });
+      if (path.startsWith('/tasks')) return reply({ items: [], total: 0, counts: {} });
+      return reply([]);
+    });
+
+    await mount(AFTER_ANSWERED);
+    await waitFor(() => expect(mounted().querySelector('.chat-authfix')?.getAttribute('data-signed-in')).toBe('true'));
+    expect(title()).toBe('Signed in to Claude Code (Account 3) on “HPC”');
+    expect(signInButton()).toBeUndefined();
+    expect(mounted().querySelector('[data-run-never-started]')).toBeNull();
+
+    await waitFor(() => expect(mounted().querySelector('.chat-authfix-last')?.textContent).toBe(LOST));
+    await press(() => mounted().querySelector<HTMLElement>('.chat-authfix-retry'));
+    await waitFor(() => expect(ownersSends().length).toBeGreaterThan(0));
+    expect(JSON.stringify(ownersSends())).toContain(LOST);
+  });
+
+  it('offers Continue when the sign-in refusal landed on a wake or delegate reply turn with nothing to re-send', async () => {
+    vi.mocked(getSessionRetryMessage).mockResolvedValue({ text: '', nothingToResend: true });
+    await mount(AFTER_ANSWERED);
+    await waitFor(() => expect(mounted().querySelector('.chat-authfix-retry')?.textContent).toBe('Continue'));
+
+    await press(() => mounted().querySelector<HTMLElement>('.chat-authfix-retry'));
+    await waitFor(() => expect(ownersSends().length).toBeGreaterThan(0));
+    expect(JSON.stringify(ownersSends())).toContain('Continue where you left off.');
+  });
 });
