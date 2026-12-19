@@ -85,11 +85,12 @@ class FailureCardsDeviceTest {
     /** One row of the board: its mark chip on the session's list row, then the card's title, sentence and press under the
      * conversation. [suffix] tells the dark pass's captures apart. */
     private fun walk(row: BoardRow, suffix: String) {
-        // The row's chip says the class's mark before the page opens (the board's list row); the search bar marks the list
-        // fully drawn before the capture.
+        // The row's chip says the class's mark before the page opens (the board's list row); the row's title in the tree
+        // and a settled, idle frame mark the list fully drawn before the capture.
         awaitTag("session-mark:${row.mark}")
-        compose.waitUntil(15_000) { compose.onAllNodesWithText("Search sessions").fetchSemanticsNodes().isNotEmpty() }
+        await("Card verification")
         compose.waitForIdle()
+        Thread.sleep(600)
         capture("failure-${row.name}-row$suffix")
         compose.onNodeWithText("Card verification").performClick()
         await(row.title); await(row.body)
