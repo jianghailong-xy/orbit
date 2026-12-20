@@ -3,7 +3,7 @@
 // contracts/session-list-order.fixtures.json. The time sections order each section by listedAt
 // themselves, except where the caller keeps the server's order (Completed, the landings window).
 
-import { drawnAsOpen, sessionPhaseOf, sessionRunStateOf } from './sessionState';
+import { drawnAsOpen, sessionPhaseOf } from './sessionState';
 
 /** A tag as the session list payload carries it (server-ordered: system first, then position). */
 export interface SessionTagRef {
@@ -80,16 +80,9 @@ export const sessionElapsed = (iso: string, now: number = Date.now()): string =>
   return `${Math.floor(diff / 86_400)}d`;
 };
 
-/** A failure by the state word's own rule when the session facts are present (a release is a failure only when the
- *  last turn failed and nobody asked for an end); by the legacy status from an older control plane. */
-const sessionFailed = (s: GroupableSession): boolean =>
-  sessionPhaseOf(s) && typeof s.released === 'boolean'
-    ? sessionRunStateOf(s) === 'FAILED'
-    : (s.status ?? s.runStatus) === 'FAILED';
-
-/** Needs you: an approval, question or owner decision is waiting, or a failure no retry is armed for. */
+/** Needs you: an approval, question or owner decision is waiting on this row. */
 export const sessionNeedsOwner = (s: GroupableSession): boolean =>
-  (s.pendingApprovals ?? 0) > 0 || s.needsYou === true || (sessionFailed(s) && !s.retryAt);
+  (s.pendingApprovals ?? 0) > 0 || s.needsYou === true;
 
 /** Working: running or queued, parked with all sandboxes waiting for room (`sandboxQueued`), or a failure the server is
  *  retrying. With the session facts, phase RUNNING (a turn or work outside one, such as a background job), PENDING, or

@@ -1559,13 +1559,21 @@
   height: 276px;
 }
 
-.home-cloud-bridge svg,
-.home-cloud-out svg {
+.home-cloud-svg--h {
   position: absolute;
   inset: 0;
   width: 100%;
   height: 100%;
   overflow: visible;
+}
+
+.home-cloud-lane {
+  display: contents;
+}
+
+.home-cloud-vstem,
+.home-cloud-arr-v {
+  display: none;
 }
 
 .home-cloud-pill {
@@ -1592,6 +1600,12 @@
   top: 240px;
   border: 1px solid color-mix(in srgb, var(--success-solid) 45%, var(--border));
   color: var(--success);
+}
+
+.home-cloud-pill--out {
+  display: none;
+  border: 1px solid var(--border);
+  color: var(--text-2);
 }
 
 .home-cloud-pool {
@@ -2379,28 +2393,83 @@
 
   .home-cloud-stage {
     grid-template-columns: minmax(0, 1fr);
-    gap: 12px;
-    padding: 16px;
+    gap: 0;
+    padding: 14px;
+  }
+
+  .home-cloud-left {
+    gap: 0;
+    border: 1px solid var(--border);
+    border-radius: 11px;
+    box-shadow: 0 1px 2px rgba(15, 23, 42, 0.04);
+    overflow: hidden;
+  }
+
+  .home-cloud-left > .home-cloud-card {
+    border: 0;
+    border-radius: 0;
+    box-shadow: none;
+  }
+
+  .home-cloud-left > .home-cloud-card--local {
+    border-top: 1px dashed var(--border);
+    background: color-mix(in srgb, var(--bg-subtle) 92%, var(--brand-tint));
   }
 
   .home-cloud-bridge {
-    display: flex;
-    flex-wrap: wrap;
-    align-items: center;
-    justify-content: center;
-    gap: 8px;
-    height: auto;
-    padding: 2px 0;
+    display: grid;
+    grid-template-columns: repeat(2, minmax(0, 1fr));
+    width: 100%;
+    max-width: 420px;
+    height: 58px;
+    margin: 0 auto;
   }
 
-  .home-cloud-bridge svg,
+  .home-cloud-lane {
+    position: relative;
+    display: flex;
+    align-items: center;
+    justify-content: center;
+    height: 100%;
+  }
+
   .home-cloud-out {
+    display: flex;
+    align-items: center;
+    justify-content: center;
+    height: 48px;
+  }
+
+  .home-cloud-svg--h,
+  .home-cloud-arr-h {
     display: none;
   }
 
+  .home-cloud-arr-v {
+    display: inline;
+  }
+
+  .home-cloud-vstem {
+    position: absolute;
+    left: 50%;
+    top: 0;
+    display: block;
+    width: 12px;
+    height: 100%;
+    transform: translateX(-50%);
+    overflow: visible;
+    pointer-events: none;
+  }
+
   .home-cloud-pill {
-    position: static;
+    position: relative;
+    left: auto;
+    top: auto;
     transform: none;
+  }
+
+  .home-cloud-pill--out {
+    display: inline-flex;
   }
 
   .home-plan-desc {
@@ -2563,6 +2632,10 @@
     display: none;
   }
 
+  .home-cloud-drive .home-panel-head-right {
+    display: inline;
+  }
+
   .home-row {
     white-space: normal;
   }
@@ -2577,6 +2650,30 @@
 
   .home-plan-rows .home-row {
     padding: 7px 14px;
+  }
+
+  .home-cloud-stage {
+    padding: 12px;
+  }
+
+  .home-cloud-body {
+    padding: 10px 13px;
+  }
+
+  .home-cloud-local {
+    padding: 9px 13px;
+  }
+
+  .home-cloud-seg {
+    height: 8px;
+  }
+
+  .home-cloud-file {
+    padding: 7px 13px;
+  }
+
+  .home-cloud-sub-extra {
+    display: none;
   }
 
   .home-cloud-kv {

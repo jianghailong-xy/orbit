@@ -3207,9 +3207,14 @@ struct AgentSessionRow: View {
     @Environment(AppModel.self) private var app
     /// The live watches that will resume this session: what a parked row says it's doing instead.
     private var watching: WatchSessionSummary? { app.watches?.summary(for: session.id) }
-    /// Unsent Composer draft for this session (nil for Trash rows or empty composers).
+    /// Unsent Composer draft for this session (nil for Trash rows, the session currently being
+    /// edited, or empty composers). Reading `isHighlightedRow` first also avoids subscribing the
+    /// active row to `ObservedDraftCell` while the user types in its Composer.
     private var draftPreview: SessionDraftPreview? {
-        deleted ? nil : app.consoleRegistry?.draftPreview(for: session.id)
+        if deleted || app.isHighlightedRow(storageKey: PublicID.storageKey(session.id)) {
+            return nil
+        }
+        return app.consoleRegistry?.draftPreview(for: session.id)
     }
     // Second line: the recap / last-reply / live-state preview (mirrors the web Agent console).
     // `live` mirrors web's `openable` — false on the Trash tab (a deleted session isn't live), true

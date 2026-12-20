@@ -42,20 +42,14 @@ test('workspace counts separate queued activity from Session-list spinner work',
   ];
   const rawCalls: any[] = [];
   const prisma = {
-    // The fold read: which failures the list folds into a project row. `s-failed-member` is a task run
-    // in a project whose coordinator shares its workspace.
     $queryRaw: async (...args: unknown[]) => {
       const sql = args[0] as any;
       // The full-runner read: of the queued candidates, those the list's CASE names runner_at_capacity.
       if (renderRawQuery(args).text.includes("END = 'runner_at_capacity'")) return [{ id: 's-capacity-held', workspaceId: 'w-queued' }];
       // The disk-hold read: of the queued candidates, those the list's CASE names disk_below_floor.
       if (renderRawQuery(args).text.includes('LEFT JOIN runner')) return [{ workspaceId: 'w-disk-held' }];
-      // The COORDINATOR_ENDED paused projects read: one paused project in `w-coord-ended`.
-      if (renderRawQuery(args).text.includes("paused_reason = 'COORDINATOR_ENDED'")) {
-        return [{ projectId: 'p-ended', workspaceId: 'w-coord-ended', coordinatorId: 'c-ended' }];
-      }
       rawCalls.push(sql);
-      return [{ id: 's-failed-member' }];
+      return [];
     },
     session: {
       groupBy: async (args: any) => {
@@ -88,23 +82,10 @@ test('workspace counts separate queued activity from Session-list spinner work',
           return [{ id: 's-sandbox-queued', workspaceId: 'w-sandbox-queued' }, { id: 's-sandbox-busy', workspaceId: 'w-sandbox-busy' }];
         }
         findManyCalls.push(args);
-        // Five different questions reach this method, told apart by what they ask for rather than
-        // by call order. The first is the jobs-only set — work in flight with nobody generating,
-        // which is neither of the others: a workspace whose only live session is parked with a
-        // `bg_run` job and no turn in it. The second is the blocked-on-a-tool-call population; the
-        // third is the cards a runner-hosted JOB is still reading — the one population a turn rule
-        // cannot see, since there need not be a live turn at all — the fourth is the spinner
-        // population, and the fifth resolves the conversations an owner DECISION is waiting on
-        // (`projects/owner-decision-signal.ts`) to the workspaces they run in.
-        if (args?.where?.lastTurnOutcome) {
-          // Failures nobody is retrying: one alone in its workspace, and one beside a blocked turn
-          // in `w-needs-you` — still one place to go, so it adds nothing there.
-          return [
-            { id: 's-failed', workspaceId: 'w-failed' },
-            { id: 's-needs-you', workspaceId: 'w-needs-you' },
-            { id: 's-failed-member', workspaceId: 'w-failed-member' },
-          ];
-        }
+        // Four different questions reach this method, told apart by what they ask for rather than
+        // by call order: jobs-only work in flight, blocked-on-a-tool-call, cards a runner-hosted
+        // job is reading, spinner population, and owner decisions. Failed sessions are NOT queried
+        // or counted in needsYou (matching iOS `NeedsYouLogic.isCounted`).
         if (args?.where?.runningBgJobs && !args?.where?.OR) {
           return sessionsWithJobs;
         }
@@ -355,45 +336,10 @@ test('workspace counts separate queued activity from Session-list spinner work',
     queued: 0,
     sandboxQueued: 0,
   });
-  // A failed session with no retry armed sits in the Session list's Needs you section, so the rail
-  // counts it there too, by the failure facts (common/session-release.ts) over the same Open scope.
-  assert.deepEqual(byWorkspace.get('w-failed'), {
-    workspaceId: 'w-failed',
-    active: 0,
-    running: 0,
-    jobs: 0,
-    stalledJobs: 0,
-    needsYou: 1,
-    diskHeld: 0,
-    capacityHeld: 0,
-    queued: 0,
-    sandboxQueued: 0,
-  });
-  // A failed non-coordinator member of a project is folded into its project's row, while a failed
-  // coordinator is excluded from the fold so it lights Needs you. A project paused for COORDINATOR_ENDED
-  // lights its workspace's Needs you too.
-  assert.equal(byWorkspace.get('w-failed-member'), undefined);
-  assert.deepEqual(byWorkspace.get('w-coord-ended'), {
-    workspaceId: 'w-coord-ended',
-    active: 0,
-    running: 0,
-    jobs: 0,
-    stalledJobs: 0,
-    needsYou: 1,
-    diskHeld: 0,
-    capacityHeld: 0,
-    queued: 0,
-    sandboxQueued: 0,
-  });
-  assert.equal(rawCalls.length, 1);
-  assert.ok(renderRawQuery([rawCalls[0]]).text.includes('m.id <> p.coordinator_session_id'));
-  assert.deepEqual(rawCalls[0].values.find(Array.isArray), ['s-failed', 's-needs-you', 's-failed-member']);
-  const failedQuery = findManyCalls.find((call) => call?.where?.lastTurnOutcome);
-  assert.deepEqual(failedQuery.where.finishedAt, { not: null });
-  assert.equal(failedQuery.where.endReason, null);
-  assert.equal(failedQuery.where.retryAt, null);
-  assert.equal(failedQuery.where.completedAt, null);
-  assert.equal(failedQuery.where.deletedAt, null);
+  // Failed sessions and COORDINATOR_ENDED paused projects do not count in workspace needsYou
+  // (matching iOS `NeedsYouLogic.isCounted`, which counts only pending approvals / owner decisions).
+  assert.equal(rawCalls.length, 0);
+  assert.equal(findManyCalls.find((call) => call?.where?.lastTurnOutcome), undefined);
   // And it is scoped to the Open list the same way the blocked query is, so a decision waiting on
   // a conversation the owner filed away does not light a workspace they are not looking at.
   const decisionQuery = findManyCalls.find(
