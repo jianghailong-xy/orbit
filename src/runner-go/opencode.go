@@ -1088,9 +1088,12 @@ func failedOpenCodeSpawn(stage string, err error, emit emitFn) openCodeTurnResul
 // handed out again (RUNTIME_STARTED_SYSTEM_SUBTYPE, resume-continuation.ts). A crash before the event is sent or
 // spooled leaves the turn replayable. One row a turn: the later steps stay pings, and so does every step of a turn
 // handed out again with its start already recorded.
+//
+// The stderr reader emits through this too, from a goroutine of its own. Only the stdout loop emits step_start, so
+// `recorded` is read and written on that goroutine alone: the subtype is tested first.
 func openCodeTurnStartEmit(emit emitFn, recorded bool) emitFn {
 	return func(eventType string, payload map[string]interface{}) {
-		if !recorded && eventType == evSystem && payload["subtype"] == "step_start" {
+		if eventType == evSystem && payload["subtype"] == "step_start" && !recorded {
 			recorded = true
 			payload = linkWithProvider(payload, providerOpenCode)
 		}

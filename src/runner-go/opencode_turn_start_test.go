@@ -7,6 +7,7 @@ import (
 	"net/http/httptest"
 	"os"
 	"reflect"
+	"strings"
 	"sync"
 	"testing"
 	"time"
@@ -22,16 +23,23 @@ type openCodeTurnStartEvent struct {
 	Payload map[string]interface{} `json:"payload"`
 }
 
-// openCodeLinkEvents has the session loop run one delivery on a fake OpenCode, its events numbered for the link as a
-// session's are, and returns the durable ones. With diesAtStart the runner is gone the moment OpenCode has reported its
-// first step: nothing emitted after it counts.
-func openCodeLinkEvents(t *testing.T, script string, delivery RunInboxResponse, diesAtStart bool) []RunEvent {
+// fakeOpenCode1 is an OpenCode 1 on PATH that reads its prompt and then runs script.
+func fakeOpenCode1(t *testing.T, script string) string {
 	t.Helper()
 	dir := t.TempDir()
 	writeFakeBin(t, dir, providerOpenCode, `if [ "$1" = "--version" ]; then echo 1.19.6; exit 0; fi
 cat > /dev/null
 `+script)
 	t.Setenv("PATH", dir+":"+os.Getenv("PATH"))
+	return dir
+}
+
+// openCodeLinkEvents has the session loop run one delivery on the OpenCode on PATH, its events numbered for the link as
+// a session's are, and returns the durable ones. With diesAtStart the runner is gone the moment OpenCode has reported
+// its first step: nothing emitted after it counts.
+func openCodeLinkEvents(t *testing.T, env map[string]string, delivery RunInboxResponse, diesAtStart bool) []RunEvent {
+	t.Helper()
+	dir := t.TempDir()
 	completed := make(chan struct{})
 	var handed sync.Once
 	srv := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
@@ -71,7 +79,7 @@ cat > /dev/null
 		}
 	}
 	runOpenCodeSessionProcess(ctx, context.Background(), NewTransport(srv.URL, "token"),
-		&ClaimedSession{SessionID: "s1", RuntimeSessionID: "ses_1", Agent: AgentExecConfig{Env: map[string]string{}}},
+		&ClaimedSession{SessionID: "s1", RuntimeSessionID: "ses_1", Agent: AgentExecConfig{Env: env}},
 		"", dir, dir, emit, func(_, typ string, payload map[string]interface{}) { emit(typ, payload) }, func(string) {}, false, nil,
 		func(TurnCompleteRequest, ...context.Context) error { close(completed); return nil },
 		func(context.Context) bool { return true }, func(error) {})
@@ -85,8 +93,9 @@ cat > /dev/null
 
 // Regenerate with ORBIT_UPDATE_OPENCODE_TURN_START=1 go test -run TestOpenCodeTurnStartOverTheLink .
 func TestOpenCodeTurnStartOverTheLink(t *testing.T) {
-	taken := openCodeLinkEvents(t, `printf '%s\n' '{"type":"step_start","timestamp":1,"sessionID":"ses_1","part":{"type":"step-start"}}'
-exec tail -f /dev/null`, RunInboxResponse{TurnID: "turn-1", Kind: "message", Content: "deploy it"}, true)
+	fakeOpenCode1(t, `printf '%s\n' '{"type":"step_start","timestamp":1,"sessionID":"ses_1","part":{"type":"step-start"}}'
+exec tail -f /dev/null`)
+	taken := openCodeLinkEvents(t, map[string]string{}, RunInboxResponse{TurnID: "turn-1", Kind: "message", Content: "deploy it"}, true)
 	events := []openCodeTurnStartEvent{}
 	for _, ev := range taken {
 		events = append(events, openCodeTurnStartEvent{Type: ev.Type, Payload: ev.Payload})
@@ -136,8 +145,9 @@ printf '%s\n' '{"type":"text","sessionID":"ses_1","part":{"type":"text","text":"
 		{"handed out again", true, []string{evUser, evToolUse, evToolResult, evAssistant, evTurnEnd}},
 	} {
 		t.Run(c.name, func(t *testing.T) {
+			fakeOpenCode1(t, twoSteps)
 			var got []string
-			for i, ev := range openCodeLinkEvents(t, twoSteps, RunInboxResponse{TurnID: "turn-1", Kind: "message",
+			for i, ev := range openCodeLinkEvents(t, map[string]string{}, RunInboxResponse{TurnID: "turn-1", Kind: "message",
 				Content: "deploy it", RuntimeStarted: c.runtimeStarted}, false) {
 				if ev.Seq != i+1 {
 					t.Errorf("event %d (%s) took seq %d", i+1, ev.Type, ev.Seq)
@@ -152,5 +162,63 @@ printf '%s\n' '{"type":"text","sessionID":"ses_1","part":{"type":"text","text":"
 				t.Errorf("durable events %v, want %v", got, c.want)
 			}
 		})
+	}
+}
+
+// The engine's stderr is emitted from a goroutine of its own, through the same emit as the turn's step_start: with
+// stderr written around each step, the turn still records its start once, and every stderr line is kept. Run it with
+// -race: the start's flag must be touched by the stdout loop alone.
+func TestOpenCodeRecordsATurnsStartOnceBesideItsStderr(t *testing.T) {
+	fakeOpenCode1(t, `for i in 1 2 3 4 5 6 7 8; do echo "warming $i" >&2; done
+printf '%s\n' '{"type":"step_start","sessionID":"ses_1","part":{"type":"step-start"}}'
+for i in 1 2 3 4 5 6 7 8; do echo "step $i" >&2; done
+printf '%s\n' '{"type":"step_start","sessionID":"ses_1","part":{"type":"step-start"}}'
+for i in 1 2 3 4 5 6 7 8; do echo "done $i" >&2; done
+printf '%s\n' '{"type":"text","sessionID":"ses_1","part":{"type":"text","text":"done"}}'`)
+	starts, stderr := 0, 0
+	for _, ev := range openCodeLinkEvents(t, map[string]string{}, RunInboxResponse{TurnID: "turn-1", Kind: "message", Content: "deploy it"}, false) {
+		if ev.Type != evSystem {
+			continue
+		}
+		if ev.Payload["subtype"] == "step_start" {
+			starts++
+			if ev.Payload["provider"] != providerOpenCode {
+				t.Errorf("the start goes as %v", ev.Payload)
+			}
+		}
+		if _, ok := ev.Payload["stderr"]; ok {
+			stderr++
+		}
+	}
+	if starts != 1 || stderr != 24 {
+		t.Errorf("%d starts and %d stderr lines stored, want 1 and 24", starts, stderr)
+	}
+}
+
+// OpenCode 2, the version the runner installs, takes the attach branch: each turn's run attaches to the session's own
+// loopback server. Its first step is recorded the same way. (The context gauge is the fake reporting its tokens.)
+func TestOpenCode2RecordsATurnsStartOnTheAttachBranch(t *testing.T) {
+	binDir := t.TempDir()
+	writeFakeOpenCode2Bin(t, binDir)
+	t.Setenv("PATH", binDir+string(os.PathListSeparator)+os.Getenv("PATH"))
+	stateDir := t.TempDir()
+	var got []string
+	for _, ev := range openCodeLinkEvents(t, map[string]string{"FAKE_STATE_DIR": stateDir},
+		RunInboxResponse{TurnID: "turn-1", Kind: "message", Content: "deploy it"}, false) {
+		name := ev.Type
+		if name == evSystem {
+			name = stringField(ev.Payload, "subtype") + "/" + stringField(ev.Payload, "provider")
+		}
+		if name == evAssistant && !strings.HasPrefix(stringField(ev.Payload, "text"), "attach:") {
+			t.Errorf("the reply did not come through the server: %v", ev.Payload)
+		}
+		got = append(got, name)
+	}
+	if want := []string{evUser, "step_start/opencode", evAssistant, "context/", evTurnEnd}; !reflect.DeepEqual(got, want) {
+		t.Errorf("durable events %v, want %v", got, want)
+	}
+	runs := readFakeRunRecords(t, stateDir)
+	if len(runs) != 1 || runs[0].Mode != "attach" {
+		t.Fatalf("the turn ran as %+v, want one attached run", runs)
 	}
 }
