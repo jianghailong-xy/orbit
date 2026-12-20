@@ -725,10 +725,6 @@ struct ConsoleView: View {
                 // whole band's view type, and resolving and sizing that nested type at launch ran the
                 // iPhone's 1 MB main-thread stack out (TestFlight 0.1.261 (13668), 2026-11-21).
                 AnyView(transcriptAndBand(console, navTitleWidth: navTitleWidth))
-                // The owner requests this conversation filed, each drawn where it was asked.
-                .onChange(of: appModel.ownerRequests?.forSession(sessionID), initial: true) { _, requests in
-                    console.adoptOwnerRequests(requests ?? [])
-                }
                 // What the transcript's rows ask the view around them for, as the panels give it.
                 .transcriptHost(console)
             } else {
@@ -743,7 +739,6 @@ struct ConsoleView: View {
             await registry.preloadOffMain(sessionID)
             guard !Task.isCancelled else { return }
             _ = registry.model(for: sessionID, agentID: agentID)
-            await appModel.ensureOwnerRequestsLoaded(for: sessionID)
         }
         .onChange(of: sessionID) { _, _ in
             readingBack = false
