@@ -238,6 +238,9 @@ final class ConsoleModel {
     private(set) var workspaceEnv: [String: String]?
     private var workspaceAntigravityKeys: [String: Bool]?
     private(set) var runnerAntigravity: RunnerAntigravityState?
+    private(set) var runnerLastHeartbeatAt: String?
+    private(set) var runnerLoginState: RunnerLoginState?
+    private var sawSignedOutScopes: Set<String> = []
     private(set) var runnerVersion: String?
     private(set) var sessionError: String?
     /// The SOURCE refusal this session's row carries, adopted by name like `sessionError` — the
@@ -503,6 +506,85 @@ final class ConsoleModel {
         await refreshAntigravityRunner()
     }
 
+    /// Refresh runner, providers, session detail, and relay login state for an open `AuthErrorCardView`.
+    func refreshAuthErrorContext() async {
+        if let providers = try? await api.providers() { adoptProviders(providers, pools: providerPools) }
+        _ = await refreshServerStatus()
+        await refreshRetryState()
+        await refreshAntigravityRunner()
+        if let runnerID {
+            runnerLoginState = try? await api.runnerLoginState(runnerID)
+            recordSignedOutScopeIfNeeded()
+        }
+    }
+
+    /// Account slot of the current login engine for `AuthErrorCardView`'s sign-in relay.
+    var authRepairAccount: String? {
+        guard let login = LoginEngine(rawValue: provider), accountEngine != nil else { return nil }
+        return account(for: login.rawValue)
+    }
+
+    /// Display label of a non-default account once signed back in, or nil for the default slot.
+    var authReadyAccountLabel: String? {
+        guard let label = accountLabel, let engine = accountEngine, account(for: engine) != "default" else {
+            return nil
+        }
+        return label
+    }
+
+    /// Friendly name of the currently picked provider (for `AuthErrorCardView` after a key switch).
+    var currentProviderDisplayName: String {
+        SessionProviderChoices.providerName(
+            on: engine,
+            SessionProviderChoices.current(engine: engine, provider: provider,
+                                           in: engineProviders, sources: choiceSources)
+        )
+    }
+
+    /// Effective timestamp of a sign-in failure (`ts` from the transcript event, else the session's `updatedAt`).
+    func authFailureDate(at ts: String?) -> Date? {
+        (ts ?? sessionUpdatedAt).flatMap(RelativeTime.parse)
+    }
+
+    private func recordSignedOutScopeIfNeeded() {
+        guard let runnerID, let login = LoginEngine(rawValue: provider) else { return }
+        let slot = EngineAuth.normalizedAccountSlot(authRepairAccount)
+        if EngineAuth.probeAuth(engines: runnerEngines, engine: login, account: slot) == "no" {
+            sawSignedOutScopes.insert("\(runnerID):\(login.rawValue):\(slot)")
+        }
+    }
+
+    /// Whether an open `AuthErrorCardView` has been satisfied by re-authentication or a credential switch.
+    func isSignInFailureResolved(at ts: String?, message: String, signedInHere: Bool) -> Bool {
+        let login = LoginEngine(rawValue: provider)
+        let acct = authRepairAccount
+        let slot = EngineAuth.normalizedAccountSlot(acct)
+        let probe = login.flatMap { EngineAuth.probeAuth(engines: runnerEngines, engine: $0, account: acct) }
+        if probe == "no", let runnerID, let login {
+            sawSignedOutScopes.insert("\(runnerID):\(login.rawValue):\(slot)")
+        }
+        let flipped: Bool = {
+            guard let runnerID, let login else { return false }
+            return sawSignedOutScopes.contains("\(runnerID):\(login.rawValue):\(slot)") && probe == "yes"
+        }()
+        let available = providerSwitchChoices.contains { $0.slug == provider && $0.unavailable == nil }
+        let switchedAccount = !isLive && pendingResumeProvider == provider && pendingResumeAccount != nil
+        return EngineAuth.isReauthenticated(
+            failedProvider: outageProvider,
+            currentProvider: provider,
+            currentProviderAvailable: available,
+            targetAccount: acct,
+            signedInHere: signedInHere,
+            flippedToSignedIn: flipped,
+            switchedAccount: switchedAccount,
+            probeAuthState: probe,
+            failureAt: authFailureDate(at: ts),
+            errorMessage: message,
+            loginState: runnerLoginState,
+            heartbeatAt: runnerLastHeartbeatAt.flatMap(RelativeTime.parse)
+        )
+    }
+
     func refreshAntigravityRunner() async {
         guard let runnerID, let runners = try? await api.runners() else { return }
         if let runner = runners.first(where: { $0.id == runnerID }) { adoptRunnerSnapshot(runner) }
@@ -651,7 +733,15 @@ final class ConsoleModel {
     private var serverCapabilities: SessionCapabilities?
 
     // composer
-    var composerText = ""
+    var composerText = "" {
+        didSet {
+            guard composerText != oldValue else { return }
+            onDraftChanged?(composerText, pendingAttachments.map(\.mimeType))
+        }
+    }
+    /// Notifies `ConsoleRegistry` whenever unsent text or staged attachments change so the session
+    /// list row updates and text drafts persist across launches.
+    @ObservationIgnored var onDraftChanged: ((String, [String]) -> Void)?
     /// Picked inline `@` / `#` references keyed by their visible title after the sigil.
     /// Materialised into canonical `[title](orbit-<kind>:<id>)` links on send (web `composerRefs.ts`).
     var composerRefs: [String: ComposerPickedReference] = [:]
@@ -759,7 +849,12 @@ final class ConsoleModel {
     /// (web parity — `fastModeUsable`), and the value travels the way effort does: onto a live
     /// session's config, or into the payload of the create/resume that builds the process.
     var fastMode = false
-    private(set) var pendingAttachments: [PendingAttachment] = []
+    private(set) var pendingAttachments: [PendingAttachment] = [] {
+        didSet {
+            guard pendingAttachments != oldValue else { return }
+            onDraftChanged?(composerText, pendingAttachments.map(\.mimeType))
+        }
+    }
     /// The in-flight `attach` uploads, keyed by their chip's local id, so a send that lands while
     /// the bytes are still going up can wait for them instead of leaving them behind. Each upload
     /// clears its own entry when it resolves.
@@ -2954,6 +3049,7 @@ final class ConsoleModel {
         runtimeDefaultModels = runner.runtimeDefaultModels
         runnerEngines = runner.engines
         runnerAntigravity = runner.antigravity
+        runnerLastHeartbeatAt = runner.lastHeartbeatAt
         runnerVersion = runner.version
         runnerInstall = runner.install
         runnerAgentFix = runner.agentFix
@@ -2973,6 +3069,7 @@ final class ConsoleModel {
         runtimeDefaultModels = nil
         runnerEngines = nil
         runnerAntigravity = nil
+        runnerLastHeartbeatAt = nil
         runnerVersion = nil
         runnerInstall = nil
         runnerAgentFix = nil
@@ -3257,6 +3354,7 @@ final class ConsoleModel {
         guard let session, session.id == sessionID else { return }
         adoptPermissionMode(session)
         if conversationCreatedAt != session.createdAt { conversationCreatedAt = session.createdAt }
+        if sessionUpdatedAt != session.updatedAt { sessionUpdatedAt = session.updatedAt }
         // A list row carries no flag, so only the detail moves this; it never goes back to false.
         if let agent = session.agent, agent.cloneState != nil {
             cloneWorkspace = agent
@@ -6006,12 +6104,18 @@ final class ConsoleModel {
     /// read has not come back. Nil is `unread` here too, for the reason the two above give: a card
     /// that quietly claimed its question went away would be indistinguishable from a broken read.
     private(set) var openItems: ProjectOpenItemsView?
+    /// The newest Agent-First Landing candidate waiting on the owner's merge decision, read off
+    /// `openItems.awaitingLandingCandidate` so the nav-bar waiting capsule works even while the
+    /// `landing_submit_candidate` row is off-screen.
+    private(set) var awaitingLandingCandidate: ProjectLandingCandidate?
     /// The merge this project is asking its owner to confirm (§3.6). Two nils, and they mean
     /// different things: the property is nil while unread, and the read answers nil when this
     /// project is asking nothing — which is the ordinary case and draws no card.
     private(set) var promotion: ProjectPromotionView?
     private var mergedPromotions: [ProjectPromotionView] = []
     private(set) var conversationCreatedAt: String?
+    /// The session's last `updatedAt` from a server snapshot; the fallback time of a sign-in failure.
+    private(set) var sessionUpdatedAt: String?
 
     func coordinatorHistoryCounts(createdAt: String?) -> CoordinatorCleanStart.Counts {
         var decisions = openItems?.closedQuestions.map(\.resolvedAt) ?? []
@@ -6325,7 +6429,7 @@ final class ConsoleModel {
         guard let top = topVisibleItemID,
               let item = state.items.firstIndex(where: { $0.id == top }) else { return nil }
         // A landing card is its call's own row, so it lies where that item does.
-        if waitingLandingIDs.contains(rowID) {
+        if waitingLandingRowIDs.contains(rowID) {
             return state.items.firstIndex { $0.id == rowID }.map { $0 < item ? .above : .below }
         }
         guard let card = decisionCards.first(where: { $0.id == rowID }) else { return nil }
@@ -6338,17 +6442,42 @@ final class ConsoleModel {
     /// while it is drawn; one recycled off screen keeps its last answer until it is drawn again.
     private(set) var waitingLandingIDs: Set<String> = []
 
+    /// The mounted `landing_submit_candidate` item in `state.items` for `awaitingLandingCandidate`,
+    /// when one is waiting on the owner and its call is inside the loaded transcript window.
+    private var mountedAwaitingLandingItemID: String? {
+        guard let awaiting = awaitingLandingCandidate, OwnerReviewLanding.waitsOnOwner(awaiting) else { return nil }
+        return LandingCandidateCall.mountedItemID(for: awaiting, in: state.items)
+    }
+
+    /// All mounted `landing_submit_candidate` item IDs currently waiting on the owner: reported by
+    /// rendered cards (`waitingLandingIDs`) plus the server-hydrated `awaitingLandingCandidate`
+    /// matched against `state.items` even when that row has not been scrolled into view.
+    private var waitingLandingRowIDs: Set<String> {
+        var ids = waitingLandingIDs
+        if let mounted = mountedAwaitingLandingItemID { ids.insert(mounted) }
+        return ids
+    }
+
     /// What one landing card read of its candidate (`InlineLandingCandidateCardView`).
     func noteLandingCard(_ rowID: String, waitsOnOwner: Bool) {
-        guard waitingLandingIDs.contains(rowID) != waitsOnOwner else { return }
-        if waitsOnOwner { waitingLandingIDs.insert(rowID) } else { waitingLandingIDs.remove(rowID) }
+        if waitingLandingIDs.contains(rowID) != waitsOnOwner {
+            if waitsOnOwner { waitingLandingIDs.insert(rowID) } else { waitingLandingIDs.remove(rowID) }
+        }
+        // When a rendered landing card transitions out of waiting (e.g. after pressing Merge or
+        // Decline), clear the cached awaiting candidate immediately so the nav-bar capsule updates
+        // without waiting for the next poll, and refresh openItems from the server.
+        if !waitsOnOwner, rowID == mountedAwaitingLandingItemID {
+            awaitingLandingCandidate = nil
+            Task { await refreshRulerQuestions(force: true) }
+        }
     }
 
     /// Those landing cards in the conversation's order, leaving out one whose call has been trimmed
     /// out of the window: a press must scroll to a row that is there.
     private var waitingLandingRows: [BelowRow] {
-        guard !waitingLandingIDs.isEmpty else { return [] }
-        return state.items.filter { waitingLandingIDs.contains($0.id) }
+        let ids = waitingLandingRowIDs
+        guard !ids.isEmpty else { return [] }
+        return state.items.filter { ids.contains($0.id) }
             .map { BelowRow(rowID: $0.id, isQuestion: false, glyph: .merge) }
     }
 
@@ -6428,6 +6557,15 @@ final class ConsoleModel {
         // that fails leaves the last answer standing, and neither may close a card.
         if let items = try? await api.projectOpenItems(projectID: projectID) {
             openItems = items
+            let nextAwaiting = items.awaitingLandingCandidate.flatMap {
+                OwnerReviewLanding.waitsOnOwner($0) ? $0 : nil
+            }
+            awaitingLandingCandidate = nextAwaiting
+            if nextAwaiting == nil {
+                // Server reports no owner-awaiting candidate: clear any stale off-screen reports
+                // left from a card that was recycled before the merge settled elsewhere.
+                waitingLandingIDs.removeAll()
+            }
             // The questions that have ended first, each as the record it became where it ended,
             // with its question card let go of (`adoptQuestionRecords`). Then the open ones — but
             // not one this console already holds a record of: a read that left before an answer
@@ -7873,10 +8011,14 @@ final class ConsoleModel {
             let id = DeliveredDecisionCard(kind: .coordinatorQuestion(itemID: item.itemId)).id
             return decisionCards.contains { $0.id == id } ? id : nil
         case .promotionApproval:
-            return decisionCards.first {
+            if let legacy = decisionCards.first(where: {
                 if case .promotionApproval = $0.kind { return true }
                 return false
-            }?.id
+            })?.id {
+                return legacy
+            }
+            return LandingCandidateCall.mountedItemID(candidateID: item.itemId, in: state.items)
+                ?? mountedAwaitingLandingItemID
         // The exception that became the owner's, and the pause they lift: both by their own item's
         // id, which is the address the card was delivered under (`ExceptionCards.cards`). A pause
         // is drawn as the pause card because that is the card it is; every other item the owner's

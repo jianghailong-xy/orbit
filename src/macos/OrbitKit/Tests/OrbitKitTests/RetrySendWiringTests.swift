@@ -461,6 +461,25 @@ final class RetrySendWiringTests: XCTestCase {
         }
     }
 
+    /// The sign-in card asks the server for pre-inbox failed messages / wake continues and flips to
+    /// its neutral ready state once re-authentication lands.
+    func testSignInCardReadsServerRetryAndUpdatesAfterReauthentication() throws {
+        let raw = try section(try source(Self.signInPath),
+                              from: "struct AuthErrorCardView: View {",
+                              to: "struct AntigravityRepairCardView: View {")
+        let uncommented = raw
+            .split(separator: "\n", omittingEmptySubsequences: false)
+            .filter { !$0.trimmingCharacters(in: .whitespaces).hasPrefix("//") }
+            .joined(separator: "\n")
+        XCTAssertFalse(uncommented.contains("console.lastUserMessageText"),
+                       "AuthErrorCardView must read retryMessageText rather than the window alone")
+        XCTAssertTrue(uncommented.contains("console.retryMessageText"))
+        XCTAssertTrue(uncommented.contains("console.retryContinues"))
+        XCTAssertTrue(uncommented.contains("await console.refreshRetryText()"))
+        XCTAssertTrue(uncommented.contains("await console.refreshAuthErrorContext()"))
+        XCTAssertTrue(uncommented.contains("console.isSignInFailureResolved("))
+    }
+
     /// `send`'s body, from its signature to the accessor below it. Read through one helper because
     /// the signature is what this work changes, and three copies of it would each have to be
     /// rewritten to say the same thing.

@@ -1,5 +1,15 @@
 import Foundation
 
+/// Sequence number and timestamp recorded for one `.authError` card in `TranscriptState`.
+public struct AuthErrorMeta: Codable, Equatable, Sendable {
+    public var seq: Int
+    public var ts: String?
+    public init(seq: Int, ts: String? = nil) {
+        self.seq = seq
+        self.ts = ts
+    }
+}
+
 /// The folded transcript state a view renders.
 public struct TranscriptState: Equatable, Sendable, Codable {
     public var items: [TranscriptItem] = []
@@ -93,6 +103,9 @@ public struct TranscriptState: Equatable, Sendable, Codable {
     /// Every `turn_end` in the window: where the turns the window's messages opened stopped working
     /// (`TurnHead.lines`).
     public var turnEnds: [TurnEndMark] = []
+    /// Sequence number and timestamp of each `.authError` card by item id, kept beside `items` so
+    /// older disk snapshots of `TranscriptItem.authError` rehydrate unchanged.
+    public var authErrorMeta: [String: AuthErrorMeta] = [:]
     public init() {}
 
     /// Every server turn the tail draws — accepted, queued or steering — which is what a listing of
@@ -128,8 +141,12 @@ public struct TranscriptState: Equatable, Sendable, Codable {
             switch items[idx] {
             case .autoRetry(let n):
                 if n.seq > firstEndAfterUser { return true }
-            case .authError:
-                if idx > typedIndex + 1 || turnEnds.filter({ $0.seq > floor }).count >= 2 { return true }
+            case .authError(let id, _):
+                if let seq = authErrorMeta[id]?.seq, seq > 0 {
+                    if seq > firstEndAfterUser { return true }
+                } else if idx > typedIndex + 1 || turnEnds.filter({ $0.seq > floor }).count >= 2 {
+                    return true
+                }
             default:
                 break
             }
@@ -140,7 +157,7 @@ public struct TranscriptState: Equatable, Sendable, Codable {
     // Tolerant decode so snapshots written before `queued` (or the history-window cursor) existed
     // still rehydrate (the keys just default) instead of discarding the whole cached session; the
     // other fields keep their prior strictness. `encode(to:)` stays synthesized from these keys.
-    enum CodingKeys: String, CodingKey { case items, pendingApprovals, background, queued, accepted, unreadSteers, status, maxSeq, oldestSeq, hasMoreOlder, contextTokens, contextWindow, agentTurnId, agentTurnStartedAt, subagentItems, taskProgress, promptSuggestion, turnEnds }
+    enum CodingKeys: String, CodingKey { case items, pendingApprovals, background, queued, accepted, unreadSteers, status, maxSeq, oldestSeq, hasMoreOlder, contextTokens, contextWindow, agentTurnId, agentTurnStartedAt, subagentItems, taskProgress, promptSuggestion, turnEnds, authErrorMeta }
     public init(from decoder: Decoder) throws {
         let c = try decoder.container(keyedBy: CodingKeys.self)
         items = try c.decode([TranscriptItem].self, forKey: .items)
@@ -161,6 +178,7 @@ public struct TranscriptState: Equatable, Sendable, Codable {
         agentTurnId = (try? c.decodeIfPresent(String.self, forKey: .agentTurnId)) ?? nil
         agentTurnStartedAt = (try? c.decodeIfPresent(String.self, forKey: .agentTurnStartedAt)) ?? nil
         turnEnds = (try? c.decodeIfPresent([TurnEndMark].self, forKey: .turnEnds)) ?? []
+        authErrorMeta = (try? c.decodeIfPresent([String: AuthErrorMeta].self, forKey: .authErrorMeta)) ?? [:]
     }
 }
 
@@ -1374,7 +1392,7 @@ public struct TranscriptReducer: Sendable, Codable {
         let settled = full.isEmpty ? streamed : full
         if EngineAuth.isAuthErrorText(settled) {
             dropOpenAssistant()
-            appendAuthError(settled)
+            appendAuthError(settled, seq: seq, ts: ts)
             return
         }
         if EngineErrors.isUsageLimitErrorText(settled) {
@@ -2138,7 +2156,7 @@ public struct TranscriptReducer: Sendable, Codable {
         // A signed-out engine is reported as an error event rather than assistant text (there is no
         // model in the loop yet — it never got to spawn), but the remedy is the same human action,
         // so it earns the same card instead of a bare error line (web parity).
-        if EngineAuth.isAuthErrorText(msg) { appendAuthError(msg); return }
+        if EngineAuth.isAuthErrorText(msg) { appendAuthError(msg, seq: ev.seq, ts: ev.ts); return }
         // Codex reports quota failures as `error` events. Give them the same card as quota
         // assistant text so they carry the session's pending retry (web parity).
         if EngineErrors.isUsageLimitErrorText(msg) {
@@ -2291,9 +2309,14 @@ public struct TranscriptReducer: Sendable, Codable {
     /// identical one seconds later. That card is a remedy, not a log line: two of them say nothing
     /// new and put two live copies of a sign-in there is only one of on screen — with two codes to
     /// read and two Cancels for the same relay. A repeat folds into the card above it (web parity).
-    private mutating func appendAuthError(_ message: String) {
-        if case .authError(_, let previous)? = state.items.last, previous == message { return }
-        state.items.append(.authError(id: nextID(), message: message))
+    private mutating func appendAuthError(_ message: String, seq: Int = 0, ts: String? = nil) {
+        if case .authError(let existingID, let previous)? = state.items.last, previous == message {
+            state.authErrorMeta[existingID] = AuthErrorMeta(seq: seq, ts: ts ?? state.authErrorMeta[existingID]?.ts)
+            return
+        }
+        let id = nextID()
+        state.items.append(.authError(id: id, message: message))
+        state.authErrorMeta[id] = AuthErrorMeta(seq: seq, ts: ts)
     }
 
     // MARK: - approvals (live-only; durable truth is GET /approvals)

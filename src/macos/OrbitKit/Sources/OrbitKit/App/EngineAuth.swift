@@ -91,6 +91,104 @@ public enum EngineAuth {
     public static let piNoKeyBody =
         "Pi's own configuration there has no key. Pick one of your API keys in this session's Provider menu, or add one to ~/.pi/agent on that machine, then send your message again."
 
+    /// Grace window while the runner's next heartbeat probe catches up with a `done` login relay
+    /// (web `PROBE_WAIT_MS` = 45_000).
+    public static let probeWaitSeconds: TimeInterval = 45
+
+    /// Heading of `AuthErrorCard` once the runner has signed back in (web `Transcript.tsx` `signedInTitle`).
+    public static func signedInTitle(engine: String, accountLabel: String? = nil, runnerName: String? = nil) -> String {
+        let name = LoginEngine(rawValue: engine)?.displayName ?? "OpenCode"
+        let acct = accountLabel.flatMap { $0.isEmpty ? nil : " (\($0))" } ?? ""
+        let machine = runnerName.flatMap { $0.isEmpty ? nil : " on “\($0)”" } ?? ""
+        return "Signed in to \(name)\(acct)\(machine)"
+    }
+
+    /// Body line of `AuthErrorCard` once the runner has signed back in (web `Transcript.tsx`).
+    public static func signedInBody(continues: Bool) -> String {
+        continues
+            ? "This runner is ready — nothing to re-send, so continue where it left off."
+            : "This runner is ready."
+    }
+
+    /// Normalized account slot so `nil` and `"default"` address the same default login without
+    /// matching across distinct named slots.
+    public static func normalizedAccountSlot(_ account: String?) -> String {
+        guard let trimmed = account?.trimmingCharacters(in: .whitespacesAndNewlines), !trimmed.isEmpty else {
+            return "default"
+        }
+        return trimmed
+    }
+
+    /// The runner probe's `"yes"` / `"no"` / `"unknown"` answer for one login engine and account slot.
+    public static func probeAuth(engines: [RunnerEngineHealth]?, engine: LoginEngine, account: String? = nil) -> String? {
+        guard let health = engines?.first(where: { $0.engine == engine.rawValue }) else { return nil }
+        let slot = normalizedAccountSlot(account)
+        if let accounts = health.accounts, !accounts.isEmpty {
+            if let entry = accounts.first(where: { normalizedAccountSlot($0.id) == slot }) {
+                return entry.auth
+            }
+            if slot != "default" { return nil }
+        }
+        return health.auth
+    }
+
+    /// Whether an open sign-in failure card is now ready to retry (web `WorkspaceView.tsx` `checkSignedIn`):
+    /// - moving from a local sign-in provider onto an available API key / pool provider;
+    /// - watching a sign-in complete on this card (`signedInHere`), or seeing the runner probe flip
+    ///   from `"no"` to `"yes"` (`flippedToSignedIn`), or switching to another signed-in account;
+    /// - a `done` relay for the target engine and account whose `at` postdates the failure (while the
+    ///   probe already says `"yes"` or is still inside the 45 s heartbeat window);
+    /// - a `"not signed in"` failure followed (> 5 s later) by a runner heartbeat reporting `"yes"`
+    ///   (e.g. the owner ran `<cli> auth login` directly in a terminal on that machine).
+    public static func isReauthenticated(
+        failedProvider: String,
+        currentProvider: String,
+        currentProviderAvailable: Bool,
+        targetAccount: String? = nil,
+        signedInHere: Bool = false,
+        flippedToSignedIn: Bool = false,
+        switchedAccount: Bool = false,
+        probeAuthState: String? = nil,
+        failureAt: Date? = nil,
+        errorMessage: String? = nil,
+        loginState: RunnerLoginState? = nil,
+        heartbeatAt: Date? = nil,
+        now: Date = Date()
+    ) -> Bool {
+        if LoginEngine(rawValue: failedProvider) != nil,
+           LoginEngine(rawValue: currentProvider) == nil,
+           currentProviderAvailable {
+            return true
+        }
+        guard let targetEngine = LoginEngine(rawValue: currentProvider) else { return false }
+        if signedInHere || flippedToSignedIn { return true }
+        let probeSignedInNow = probeAuthState == "yes"
+        if switchedAccount && probeSignedInNow { return true }
+
+        let targetSlot = normalizedAccountSlot(targetAccount)
+        let relayEngine = loginState?.engine ?? "claude"
+        let relaySlot = normalizedAccountSlot(loginState?.account)
+        if loginState?.status == .done,
+           relayEngine == targetEngine.rawValue,
+           relaySlot == targetSlot,
+           let failureAt,
+           let loginAt = loginState?.at.flatMap(RelativeTime.parse),
+           loginAt >= failureAt,
+           (probeSignedInNow || now.timeIntervalSince(loginAt) < probeWaitSeconds) {
+            return true
+        }
+
+        if let errorMessage,
+           errorMessage.range(of: "\\bnot signed in\\b", options: [.regularExpression, .caseInsensitive]) != nil,
+           probeSignedInNow,
+           let failureAt,
+           let heartbeatAt,
+           heartbeatAt.timeIntervalSince(failureAt) > 5 {
+            return true
+        }
+        return false
+    }
+
     public enum AntigravityRepair: String, Equatable, Sendable {
         case needsKey, updateRunner, notInstalled
     }

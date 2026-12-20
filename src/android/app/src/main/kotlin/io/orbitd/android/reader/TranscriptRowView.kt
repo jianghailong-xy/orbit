@@ -330,7 +330,7 @@ internal fun TranscriptRowView(row: TranscriptRow, model: FullEvents, live: Tran
     val progress = if (taskKind != null) activity?.progress(event.toolId()) else null
     // A07-4: an Antigravity failure on a session Antigravity runs is its repair card, in place of the line (iOS d2737d665).
     val console = LocalSessionConsole.current
-    val repair = if (event.type == "error" || event.type == "assistant") AntigravityRepair.of(shown.body().trim())?.takeIf { console?.executesAntigravity == true } else null
+    val repair = if (event.type in setOf("error", "assistant", "auth_error")) AntigravityRepair.of(shown.body().trim())?.takeIf { console?.executesAntigravity == true } else null
     // A07-5: so is a DeepSeek Harness failure on a session Harness runs (iOS e789ce3dc).
     val dshRepair = if (event.type == "error") DshRuntime.repair(shown.body().trim())?.takeIf { console?.executesDsh == true } else null
     // A reply is the page's own text (iOS `AssistantBubbleView`): no heading, copied by selecting it, or by TalkBack's Copy message.
@@ -378,6 +378,11 @@ internal fun TranscriptRowView(row: TranscriptRow, model: FullEvents, live: Tran
         }
         if (dshRepair != null && console != null) { Box(Modifier.conversationCard()) { DshRepairCard(dshRepair, console) }; return@Column }
         if (repair != null && console != null) { Box(Modifier.conversationCard()) { AntigravityRepairCard(repair, console) }; return@Column }
+        if (event.type == "auth_error" && console != null) {
+            val eventTsMs = event.ts?.let { runCatching { java.time.Instant.parse(it).toEpochMilli() }.getOrNull() }
+            Box(Modifier.conversationCard()) { AuthErrorCard(shown.body(), eventTsMs, console) }
+            return@Column
+        }
         if (event.type == "auto_retry" && console != null) {
             val eventTsMs = event.ts?.let { runCatching { java.time.Instant.parse(it).toEpochMilli() }.getOrNull() }
             Box(Modifier.conversationCard()) { AutoRetryCard(AutoRetryNotice(shown.body(), shown.fields.string("variant") == "quota", shown.fields["stale"] == JsonPrimitive(true),

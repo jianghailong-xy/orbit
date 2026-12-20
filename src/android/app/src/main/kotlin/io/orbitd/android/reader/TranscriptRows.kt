@@ -247,14 +247,25 @@ internal class EngineReading(events: List<RunEvent>) {
         // Sign-in failures the conversation moved past (web `settled`, OrbitKit `TranscriptSettlement`): superseded by a later
         // message or failure, resolved once the agent worked again. The account switches beside them mute once anything follows.
         var openAuth: RunEvent? = null
+        var openAuthText = ""
         val settledAuth = LinkedHashMap<Long, Pair<RunEvent, Boolean>>()
         val switches = mutableListOf<Pair<RunEvent, String>>()
         val settledSwitches = mutableSetOf<Long>()
         val openSwitches = mutableListOf<Long>()
         fun settleSwitches() { settledSwitches += openSwitches; openSwitches.clear() }
         fun supersede() { openAuth?.let { settledAuth.putIfAbsent(it.seq, it to false) } }
-        fun authFailed(e: RunEvent) { supersede(); openAuth = e }
-        fun agentWorked() { openAuth?.let { settledAuth[it.seq] = it to true }; openAuth = null; settleSwitches() }
+        fun authFailed(e: RunEvent, text: String) {
+            val prev = openAuth
+            if (prev != null && prev.seq !in settledAuth && lastRow?.seq == prev.seq && openAuthText == text) {
+                rows[prev.seq] = null
+                openAuth = e
+                return
+            }
+            supersede()
+            openAuth = e
+            openAuthText = text
+        }
+        fun agentWorked() { openAuth?.let { settledAuth[it.seq] = it to true }; openAuth = null; openAuthText = ""; settleSwitches() }
         fun retry(e: RunEvent, message: String, quota: Boolean) {
             // The same failure again, straight after the last one, is the same outage: one card, counted
             // (docs/mocks/agy-network-issue-retry). The repeat draws no row of its own.
@@ -297,7 +308,7 @@ internal class EngineReading(events: List<RunEvent>) {
                 "assistant" -> {
                     val text = e.fields.string("text") ?: e.fields.string("content") ?: ""
                     if (!selfHealing(e, text)) {
-                        if (EngineAuth.isAuthErrorText(text)) authFailed(e)
+                        if (EngineAuth.isAuthErrorText(text)) authFailed(e, text)
                         else if (EngineErrors.isApiErrorText(text)) rows[e.seq] = e.row("error") { put("text", text) }
                         else if (text.isNotBlank()) agentWorked()
                         lastRow = e
@@ -309,7 +320,7 @@ internal class EngineReading(events: List<RunEvent>) {
                         ClaudeRegion.ErrorLine.Refusal -> rows[e.seq] = null
                         is ClaudeRegion.ErrorLine.Stopped -> { rows[e.seq] = e.row("error") { put("text", region.sentence) }; lastRow = e }
                         ClaudeRegion.ErrorLine.NotRegion -> if (!selfHealing(e, message)) {
-                            if (EngineAuth.isAuthErrorText(message)) authFailed(e)
+                            if (EngineAuth.isAuthErrorText(message)) authFailed(e, message)
                             lastRow = e
                         }
                     }
@@ -404,6 +415,7 @@ internal class EngineReading(events: List<RunEvent>) {
         failures.forEach { f -> toolFailures[f.toolId] = RunEvent("tool_result", f.seq, buildJsonObject {
             put("toolUseId", f.toolId); put("content", f.message); put("isError", true)
         }) }
+        openAuth?.takeIf { it.seq !in settledAuth }?.let { e -> rows[e.seq] = e.row("auth_error") { put("text", openAuthText) } }
         settledAuth.values.forEach { (e, resolved) -> rows[e.seq] = e.row("auth_settled") {
             put("text", e.fields.string("text") ?: e.fields.string("content") ?: e.fields.string("message") ?: e.fields.string("error").orEmpty())
             put("resolved", resolved)
@@ -426,8 +438,82 @@ internal class EngineReading(events: List<RunEvent>) {
  * A failure of the connection — Cloudflare's block page, a dropped socket — carries the same prefix but is not
  * one: the credentials are intact and it clears on its own, so it is excluded here and retried instead. */
 internal object EngineAuth {
+    const val PROBE_WAIT_MS = 45_000L
+    private val NOT_SIGNED_IN = Regex("\\bnot signed in\\b", RegexOption.IGNORE_CASE)
+
     fun isAuthErrorText(text: String?): Boolean =
         text != null && !EngineErrors.isConnectionFailureText(text) && text.trimStart().startsWith("Failed to authenticate")
+
+    fun normalizedAccountSlot(account: String?): String =
+        account?.trim()?.takeIf { it.isNotEmpty() } ?: "default"
+
+    fun probeAuth(runner: JsonObject?, engine: String, account: String? = null): String? {
+        val health = (runner?.get("engines") as? JsonArray)?.filterIsInstance<JsonObject>()
+            ?.firstOrNull { it.string("engine") == engine } ?: return null
+        val slot = normalizedAccountSlot(account)
+        val accounts = (health["accounts"] as? JsonArray)?.filterIsInstance<JsonObject>().orEmpty()
+        if (accounts.isNotEmpty()) {
+            accounts.firstOrNull { normalizedAccountSlot(it.string("id")) == slot }?.let { return it.string("auth") }
+            if (slot != "default") return null
+        }
+        return health.string("auth")
+    }
+
+    fun signedInTitle(engineDisplayName: String, accountLabel: String? = null, runnerName: String? = null): String {
+        val acct = accountLabel?.takeIf { it.isNotEmpty() }?.let { " ($it)" }.orEmpty()
+        val machine = runnerName?.takeIf { it.isNotEmpty() }?.let { " on “$it”" }.orEmpty()
+        return "Signed in to $engineDisplayName$acct$machine"
+    }
+
+    fun signedInBody(continues: Boolean): String =
+        if (continues) "This runner is ready — nothing to re-send, so continue where it left off."
+        else "This runner is ready."
+
+    fun isReauthenticated(
+        failedIsLoginEngine: Boolean,
+        currentIsLoginEngine: Boolean,
+        currentEngine: String,
+        currentProviderAvailable: Boolean,
+        targetAccount: String? = null,
+        signedInHere: Boolean = false,
+        flippedToSignedIn: Boolean = false,
+        switchedAccount: Boolean = false,
+        probeAuthState: String? = null,
+        failureAtMs: Long? = null,
+        errorMessage: String? = null,
+        loginState: JsonObject? = null,
+        heartbeatAtMs: Long? = null,
+        nowMs: Long = System.currentTimeMillis(),
+    ): Boolean {
+        if (failedIsLoginEngine && !currentIsLoginEngine && currentProviderAvailable) return true
+        if (!currentIsLoginEngine) return false
+        if (signedInHere || flippedToSignedIn) return true
+        val probeSignedInNow = probeAuthState == "yes"
+        if (switchedAccount && probeSignedInNow) return true
+
+        val targetSlot = normalizedAccountSlot(targetAccount)
+        val relayEngine = loginState?.string("engine") ?: "claude"
+        val relaySlot = normalizedAccountSlot(loginState?.string("account"))
+        val loginAtMs = loginState?.string("at")?.let { runCatching { java.time.Instant.parse(it).toEpochMilli() }.getOrNull() }
+        if (loginState?.string("status") == "done" &&
+            relayEngine == currentEngine &&
+            relaySlot == targetSlot &&
+            failureAtMs != null &&
+            loginAtMs != null &&
+            loginAtMs >= failureAtMs &&
+            (probeSignedInNow || nowMs - loginAtMs < PROBE_WAIT_MS)) {
+            return true
+        }
+        if (errorMessage != null &&
+            NOT_SIGNED_IN.containsMatchIn(errorMessage) &&
+            probeSignedInNow &&
+            failureAtMs != null &&
+            heartbeatAtMs != null &&
+            heartbeatAtMs > failureAtMs + 5_000L) {
+            return true
+        }
+        return false
+    }
 }
 
 /**
