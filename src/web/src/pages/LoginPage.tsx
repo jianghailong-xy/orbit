@@ -352,7 +352,7 @@ export function LoginPage() {
 
       <div className="login-wrap">
         <footer className="login-footer">
-          <span>Orbit is open source under the MIT licence.</span>
+          <span>Orbit</span>
           <div className="login-footer-links">
             <a href="/download">Download apps</a>
             {showHostedLinks && <a href="/privacy">Privacy</a>}

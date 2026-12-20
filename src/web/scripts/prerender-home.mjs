@@ -63,8 +63,8 @@ async function main() {
     const { renderHomeDocument } = await import(entryUrl);
     const { headHtml, bodyHtml } = renderHomeDocument(appVersion);
 
-    if (!bodyHtml || !bodyHtml.includes('<h1') || !bodyHtml.includes('id="faq"')) {
-      throw new Error('Prerendered HomePage HTML is missing expected hero or FAQ content');
+    if (!bodyHtml || !bodyHtml.includes('<h1') || !bodyHtml.includes('id="pricing"')) {
+      throw new Error('Prerendered HomePage HTML is missing expected hero or pricing content');
     }
 
     let homeHtml = indexHtml

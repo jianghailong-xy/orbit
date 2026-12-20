@@ -77,6 +77,9 @@ public enum NavNode: Hashable, Sendable {
     /// One of the account's own API keys, read-only, pushed from Machines & models' API keys: a DeepSeek
     /// key's page, its account balance first (`DeepSeekBalance`). Changing a key happens on the web.
     case providerDetail(providerID: String)
+    /// One workspace's Settings page, pushed from Settings' Workspaces group (or selected in the iPad
+    /// two-column Settings sheet; docs/mocks/mobile-workspace-settings).
+    case workspaceSettings(workspaceID: String, opensAddMachine: Bool = false)
     /// One project's page, pushed from the Projects list — or over a phone's conversation or a
     /// project's sessions page, so the back swipe returns there.
     case projectDetail(projectID: String, origin: NavOrigin = .list)
@@ -195,6 +198,12 @@ public struct NavState: Equatable, Sendable {
     public mutating func openSettings(at page: SettingsPage) {
         settingsPresented = true
         settingsPath = [.settingsPage(page)]
+    }
+
+    /// Put Settings up open on a workspace's settings page (docs/mocks/mobile-workspace-settings).
+    public mutating func openWorkspaceSettings(_ workspaceID: String, opensAddMachine: Bool = false) {
+        settingsPresented = true
+        settingsPath = [.workspaceSettings(workspaceID: workspaceID, opensAddMachine: opensAddMachine)]
     }
 
     // MARK: - Derived facts

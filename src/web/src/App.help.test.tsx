@@ -9,6 +9,7 @@ import { App } from './App';
 import { BootGate } from './components/BootGate';
 import { ThemeProvider } from './lib/theme';
 import { HELP_DRAWER_EVENT } from './lib/helpDrawer';
+import { HELP_FAQ } from './lib/homeSeo';
 
 /**
  * The help center at /help and /help/:category/:slug (docs/mocks/help-center board 01 §3–4), mounted as main.tsx
@@ -472,6 +473,21 @@ describe('the /help home', () => {
       ['Download', '/download'],
       ['Docs', '/help'],
     ]);
+
+    expect(container.querySelector('#faq-heading')?.textContent).toBe(
+      'Questions, answered plainly. How Orbit connects to your machines, runs agents, and works with Orbit Cloud.',
+    );
+    const faqItems = [...container.querySelectorAll('#faq .help-faq-item')];
+    expect(faqItems).toHaveLength(HELP_FAQ.length);
+    expect(
+      faqItems.map((el) => ({
+        question: el.querySelector('h3')?.textContent,
+        answer: el.querySelector('p')?.textContent,
+      })),
+    ).toEqual(HELP_FAQ);
+    const jsonLd = JSON.parse(container.querySelector('script[type="application/ld+json"]')?.textContent ?? '{}');
+    expect(jsonLd['@type']).toBe('FAQPage');
+    expect(jsonLd.url).toBe('https://orbitd.io/help');
   });
 
   it('shows Pricing and Privacy links in the help header and footer on orbitd.io', async () => {

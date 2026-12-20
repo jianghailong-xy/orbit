@@ -90,6 +90,62 @@ interface SessionLogin {
   /** The account's own directory, when it is not the runner's: a sign-in typed on the machine has
    *  to run in it — a CODEX_HOME, a CLAUDE_CONFIG_DIR — or it signs in Default instead. */
   dir?: string;
+  /** The runner's reported account the session runs on, when it is not Default (accountOnRunner). */
+  slot?: RunnerEngineAccount;
+}
+
+/** The sign-in a run of one engine on one runner would use (engineLogin), with the report it was read from. */
+export interface EngineLogin extends SessionLogin {
+  /** The runner's engines as Orbit uses them (usedRunnerEngines), named as Infrastructure names them. */
+  engines: RunnerEngineHealth[];
+  /** That engine's entry among them. */
+  health: RunnerEngineHealth;
+}
+
+/**
+ * Which account a run of `runtime` on this runner would use, and what the runner last reported of its sign-in: the
+ * one answer to "which account, and is it signed in" that the create-time preflight (signedOutEngineRefusal) and
+ * routing (engineState) both read, so that what routing calls usable is what creation lets through.
+ *
+ * `accounts` is the choice the run is made with, Automatic's pick laid over the workspace's where it has one
+ * (automaticAccount): the caller decides that, as sessions.create does. Null when the report cannot say: a credential
+ * the workspace's env brings, an engine the runner never reported, a login engine reported as not installed
+ * (Antigravity aside), a picked account the runner does not report, or a config directory typed into the env
+ * (sessionAccountLogin). Unlike the preflight it judges every login engine, Cursor CLI included, and an offline
+ * runner by its last report: the preflight lets those through for reasons of its own.
+ */
+export function engineLogin(args: {
+  runtime: LoginEngine;
+  workspaceEnv?: unknown;
+  accounts?: WorkspaceAccountChoices | null;
+  runner: EnginePreflightRunner;
+  now: Date;
+}): EngineLogin | null {
+  const { runtime, runner, now } = args;
+  if (bringsOwnEnvCredential(runtime, args.workspaceEnv)) return null;
+  // Named as Infrastructure names them: with what each account was called in Orbit, and as Orbit uses
+  // them — without a Default its owner removed from Orbit.
+  const engines = usedRunnerEngines({ engines: runner.engines, accountNames: runner.accountNames, defaultRemoved: runner.defaultRemoved });
+  const health = engines?.find((e) => e.engine === runtime);
+  if (!engines || !health) return null;
+  if (runtime === 'antigravity') {
+    // A session on an added Google account runs on that account's sign-in or not at all (the runner
+    // never falls back to a key for it). Default is judged as the engine always was: its own sign-in,
+    // else the runner's GEMINI_API_KEY. A session on a Default its owner removed from Orbit runs on the
+    // account Automatic picks among those that remain, and is judged on that.
+    const slot = accountOnRunner(runtime, args.accounts?.antigravityAccount, runner, args.workspaceEnv, now);
+    return slot
+      ? { auth: slot.auth, name: accountName(runtime, slot, engines), slot, engines, health }
+      : { auth: health.auth, engines, health };
+  }
+  if (!health.installed) return null;
+  // An engine that keeps one sign-in per account is judged on the account this session runs on;
+  // one that keeps a single login is judged on that.
+  const account = isAccountEngine(runtime) ? args.accounts?.[ACCOUNT_CHOICE[runtime]] : undefined;
+  const login = accountEnvVar(runtime)
+    ? sessionAccountLogin(runtime, health, account, args.workspaceEnv, runner, engines, now)
+    : { auth: health.auth };
+  return login && { ...login, engines, health };
 }
 
 /**
@@ -122,7 +178,7 @@ function sessionAccountLogin(
   const slot = accountOnRunner(engine, account, runner, workspaceEnv, now);
   // Named the way Infrastructure names its row, which is never who the account is: its
   // email and id stay on the machine, and the runner reports neither.
-  if (slot) return { auth: slot.auth, name: accountName(engine, slot, runnerEngines), dir: accountDir(slot) };
+  if (slot) return { auth: slot.auth, name: accountName(engine, slot, runnerEngines), dir: accountDir(slot), slot };
   const pick = account?.trim();
   if (pick && pick !== DEFAULT_ACCOUNT) return null;
   const env = (workspaceEnv && typeof workspaceEnv === 'object' ? workspaceEnv : {}) as Record<string, unknown>;
@@ -246,41 +302,21 @@ export function signedOutEngineRefusal(args: {
   const runtime = args.runtime;
   // Cursor CLI's sign-in is not one a runner reports yet, so nothing here can judge it.
   if (!isLoginEngine(runtime) || runtime === 'cursor') return null;
-  if (bringsOwnEnvCredential(runtime, args.workspaceEnv)) return null;
 
   const now = new Date(args.nowMs ?? Date.now());
   if (!runnerIsOnline(args.runner, now.getTime())) return null;
 
-  // Named as Infrastructure names them: with what each account was called in Orbit, and as Orbit uses
-  // them — without a Default its owner removed from Orbit.
-  const engines = usedRunnerEngines({
-    engines: args.runner.engines, accountNames: args.runner.accountNames, defaultRemoved: args.runner.defaultRemoved,
-  });
-  const health = engines?.find((e) => e.engine === runtime);
-  if (!engines || !health) return null;
+  // The account the session runs on and its sign-in, resolved as routing resolves it (engineLogin).
+  const login = engineLogin({ runtime, workspaceEnv: args.workspaceEnv, accounts: args.accounts, runner: args.runner, now });
+  if (login?.auth !== 'no') return null;
+  const { health } = login;
   const machine = args.runner.displayName || args.runner.name || 'this runner';
   if (runtime === 'antigravity') {
-    // A session on an added Google account runs on that account's sign-in or not at all (the runner
-    // never falls back to a key for it). Default is judged as the engine always was: its own sign-in,
-    // else the runner's GEMINI_API_KEY. A session on a Default its owner removed from Orbit runs on the
-    // account Automatic picks among those that remain, and is judged on that.
-    const slot = accountOnRunner(runtime, args.accounts?.antigravityAccount, args.runner, args.workspaceEnv, now);
-    if (slot) {
-      return slot.auth === 'no'
-        ? `Antigravity account ${accountName(runtime, slot, engines)} is signed out on runner "${machine}" — every session run on that account fails immediately. ` +
-          'Sign it in from the Machines & models page, then start this session again.'
-        : null;
-    }
-    return health.auth === 'no' ? antigravityRefusal(health, args.runner, machine) : null;
+    return login.slot
+      ? `Antigravity account ${login.name} is signed out on runner "${machine}" — every session run on that account fails immediately. ` +
+        'Sign it in from the Machines & models page, then start this session again.'
+      : antigravityRefusal(health, args.runner, machine);
   }
-  if (!health.installed) return null;
-  // An engine that keeps one sign-in per account is judged on the account this session runs on;
-  // one that keeps a single login is judged on that.
-  const account = isAccountEngine(runtime) ? args.accounts?.[ACCOUNT_CHOICE[runtime]] : undefined;
-  const login: SessionLogin | null = accountEnvVar(runtime)
-    ? sessionAccountLogin(runtime, health, account, args.workspaceEnv, args.runner, engines, now)
-    : { auth: health.auth };
-  if (login?.auth !== 'no') return null;
 
   const label = ENGINE_LABELS[runtime];
   if (login.name) {

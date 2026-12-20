@@ -23,6 +23,7 @@ import {
   scheduleRunCircle,
   scheduleRunLine,
   scheduleRunOfText,
+  scheduleRunRowLine,
   scheduleRuleRepeats,
   scheduleRuleText,
   scheduleRunStripText,
@@ -210,14 +211,14 @@ describe('scheduleTimeline', () => {
     const s = schedule({ title: 'Ceph guard', nextDueAt: null });
     const runOf = (rs: ScheduleRunView[]) => scheduleTimeline({ schedules: [s], runs: rs, now: NOW, timezone: TZ })
       .flatMap((g) => g.items).map((i) => (i.kind === 'RUN' ? i.run.state : i.kind));
-    // Under way: the started run, not the queued one behind it, the skipped ones or today's ended one.
+    // Under way: the started run and the queued one waiting behind it, not the skipped ones or today's ended one.
     expect(runOf([
       run(s, 'NO_CHANGE', sh('2025-11-14T08:00')),
       run(s, 'RUNNING', sh('2025-11-14T10:00')),
       run(s, 'SKIPPED', sh('2025-11-14T10:05')),
       run(s, 'SKIPPED', sh('2025-11-14T10:06')),
       run(s, 'QUEUED', sh('2025-11-14T10:07')),
-    ])).toEqual(['RUNNING']);
+    ])).toEqual(['RUNNING', 'QUEUED']);
     expect(runOf([run(s, 'SKIPPED', sh('2025-11-14T10:05')), run(s, 'QUEUED', sh('2025-11-14T10:07'))])).toEqual(['QUEUED']);
     // Ended: the latest of today's runs that did not give its place away.
     expect(runOf([
@@ -234,6 +235,18 @@ describe('scheduleTimeline', () => {
       run(s, 'MISSED', sh('2025-11-14T09:00')),
       run(s, 'MISSED', sh('2025-11-14T10:00')),
     ]).sort()).toEqual(['MISSED', 'MISSED']);
+  });
+
+  it('shows a slot waiting behind a run under way with that run, unless a Run now covers it (§8.4)', () => {
+    const s = schedule({ title: 'Dependabot', rule: { kind: 'DAILY', time: '10:00' }, nextDueAt: sh('2025-11-15T10:00') });
+    const extra = run(s, 'RUNNING', sh('2025-11-14T08:30'), { trigger: 'MANUAL', coversSlotAt: null });
+    const slot = run(s, 'QUEUED', sh('2025-11-14T10:00'), { startedAt: null });
+    const items = scheduleTimeline({ schedules: [s], runs: [extra, slot], now: NOW, timezone: TZ })[0]!.items;
+    const waiting = items.find((i) => i.kind === 'RUN' && i.run.state === 'QUEUED');
+    expect(waiting?.kind === 'RUN' && waiting.ahead?.id).toBe(extra.id);
+    const covering = run(s, 'RUNNING', sh('2025-11-14T09:53'), { trigger: 'MANUAL', coversSlotAt: sh('2025-11-14T10:00') });
+    const shown = scheduleTimeline({ schedules: [s], runs: [covering, slot], now: NOW, timezone: TZ })[0]!.items;
+    expect(shown.filter((i) => i.kind === 'RUN').map((i) => i.kind === 'RUN' && i.run.state)).toEqual(['RUNNING']);
   });
 
   it('places a draft on the day of its first run', () => {
@@ -564,5 +577,38 @@ describe('the Scheduled page chat opening (docs/scheduled-chat-design.md §4.1)'
     expect(sessionOriginTag('SCHEDULE_CHAT')).toBe('From Scheduled');
     expect(sessionOriginTag('WIKI_CHAT')).toBe('From Wiki');
     expect(sessionOriginTag(null)).toBeNull();
+  });
+});
+
+describe('scheduleRunRowLine (docs/mocks/schedule-run-now-covers-slot)', () => {
+  const s = schedule({ rule: { kind: 'DAILY', time: '10:00' }, workspaceName: 'orbit-ws02', accessLevel: 'LAND' });
+  const opts = { timezone: TZ, runningMinutes: 3 };
+
+  it('a Run now under way says which slot it runs in place of, or that it is an extra run', () => {
+    const covering = run(s, 'RUNNING', sh('2025-11-14T09:53'), { trigger: 'MANUAL', coversSlotAt: sh('2025-11-14T10:00') });
+    expect(scheduleRunRowLine(s, covering, opts)).toBe('Run now, in place of 10:00 · orbit-ws02 · running for 3 min');
+    expect(scheduleRunRowLine(s, covering, { ...opts, phone: true })).toBe('In place of 10:00 · running 3 min');
+    const extra = run(s, 'RUNNING', sh('2025-11-14T08:30'), { trigger: 'MANUAL' });
+    expect(scheduleRunRowLine(s, extra, opts)).toBe('Extra run · orbit-ws02 · running for 3 min');
+  });
+
+  it('a covering run that ended well says it ran early; a failed one reads as any failure', () => {
+    const done = run(s, 'CHANGED', sh('2025-11-14T09:53'), {
+      trigger: 'MANUAL', coversSlotAt: sh('2025-11-14T10:00'), summary: 'Two bumps landed',
+    });
+    expect(scheduleRunRowLine(s, done, { timezone: TZ })).toBe('Ran early, in place of 10:00 · Two bumps landed · not notified');
+    const failed = run(s, 'FAILED', sh('2025-11-14T09:53'), {
+      trigger: 'MANUAL', coversSlotAt: sh('2025-11-14T10:00'), failureReason: 'NO_REPORT',
+    });
+    expect(scheduleRunRowLine(s, failed, { timezone: TZ })).toBe('Ended without a report');
+  });
+
+  it('a scheduled run waiting behind another names it, and is tagged Waiting', () => {
+    const slot = run(s, 'QUEUED', sh('2025-11-14T10:00'), { startedAt: null });
+    const ahead = run(s, 'RUNNING', sh('2025-11-14T08:30'), { trigger: 'MANUAL' });
+    expect(scheduleRunRowLine(s, slot, { timezone: TZ, ahead }))
+      .toBe('Every day at 10:00 · orbit-ws02 · Edit and land on main · waiting for the 08:30 run to end');
+    expect(scheduleRunCircle(slot, { behind: true }).tag).toEqual({ tone: 'mute', text: 'Waiting' });
+    expect(scheduleRunCircle(slot).tag).toBeNull();
   });
 });

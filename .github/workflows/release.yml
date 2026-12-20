@@ -26,8 +26,8 @@
 #                       a Release.
 #   • android-publish → attaches the APK, its .sha256 and android-update.json (what installed apps
 #                       read to update themselves) to the Release publish created.
-#   • play-publish    → uploads the Play bundle to Google Play: a prerelease tag to the internal testing
-#                       track, a stable tag to production. Holds only the google-play environment's
+#   • play-publish    → uploads the Play bundle to Google Play: a prerelease tag to the closed testing
+#                       track (alpha), a stable tag to production. Holds only the google-play environment's
 #                       service account (GOOGLE_PLAY_SERVICE_ACCOUNT_JSON).
 #
 # Trigger: pushing a `v*` tag runs ALL of them. `workflow_dispatch` builds macOS and/or iOS only, with a
@@ -469,8 +469,8 @@ jobs:
           trap 'rm -f "$ORBIT_ANDROID_KEYSTORE_PATH"' EXIT
           printf '%s' "$ANDROID_KEYSTORE_BASE64" | base64 --decode > "$ORBIT_ANDROID_KEYSTORE_PATH"
           bash src/android/scripts/build-release.sh "$RUNNER_TEMP/android-internal-apk"
-          # The same key signs the Play bundle: Play App Signing holds it as the app signing key and accepts it
-          # as the upload key. The bundle has no self-updater (Play policy).
+          # The same key signs the Play bundle as its upload key; Play re-signs installs with its own app
+          # signing key. The bundle has no self-updater (Play policy).
           bash src/android/scripts/build-play-bundle.sh "$RUNNER_TEMP/android-play-aab"
       - name: Remove signing material
         if: always()
@@ -899,10 +899,9 @@ jobs:
       - uses: actions/setup-node@8fccf151e3ba8038c300f83b40c8fd1e94f9c5ce # v7.2.0
         with:
           node-version: 26
-      # The feed is merged now, at publish time, from gh-pages as it stands — not from the Pages site, which
-      # trails the branch while a Pages build waits — so a release published meanwhile stays in it. A push that
-      # loses to another release's reads the branch again and merges again. Only appcast.xml is touched; the
-      # public entrance pages.yml deploys stays as it is.
+      # The feed is merged now, at publish time, from gh-pages as it stands so a release published meanwhile
+      # stays in it. A push that loses to another release's reads the branch again and merges again. Only
+      # appcast.xml is touched on gh-pages.
       - name: Merge the appcast into GitHub Pages
         env:
           GH_TOKEN: ${{ github.token }}
@@ -978,7 +977,8 @@ jobs:
 
   # ---- Android: Google Play ----------------------------------------------------------------------
   # After the GitHub Release is published, as android-publish is. A prerelease tag (vX.Y.Z-…) goes to the
-  # internal testing track, a stable tag to production. The google-play environment (v* tags only) holds
+  # closed testing track (Play's alpha: Play admits a new personal account to production only after a
+  # closed test), a stable tag to production. The google-play environment (v* tags only) holds
   # secret GOOGLE_PLAY_SERVICE_ACCOUNT_JSON, a service account with release rights on this app only; only
   # this job reads it, and it holds no signing key. A tag whose commit an earlier tag already built (a stable
   # after its last beta) has no bundle of its own: Play already holds that versionCode, and the job only
@@ -1011,7 +1011,7 @@ jobs:
           set -euo pipefail
           version="${GITHUB_REF_NAME#v}"
           code="$(git rev-list --count HEAD)"
-          track=production; case "$GITHUB_REF_NAME" in *-*) track=internal;; esac
+          track=production; case "$GITHUB_REF_NAME" in *-*) track=alpha;; esac
           bundle=()
           if [ "$BUILT" = true ]; then
             identity="$RUNNER_TEMP/android-play/identity.json"

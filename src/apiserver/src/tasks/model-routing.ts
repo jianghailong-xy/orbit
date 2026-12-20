@@ -386,6 +386,12 @@ export interface ModelRoutingEngineState {
    *  account they are, as account health keys it (subjectKey): what a task run's pace reads (docs/model-routing-design.md §6.1). Absent: none read. */
   paceBuckets?: readonly PlanUsageLongBucket[];
   paceSubject?: string;
+  /** Where the runner's accounts of the engine disagree and the run there is not on Default: why it can run although
+   *  Default is signed out, in one sentence. Absent otherwise. Only provider_list's workspace view reads it. */
+  signInNote?: string;
+  /** The workspace pins the engine to an account that is signed out while another of the runner's accounts is
+   *  signed in: both, as the reason names them (quoted Orbit labels, never an email). */
+  pinnedSignedOut?: { account: string; alternative: string };
 }
 
 export interface ModelRoutingSelection {
@@ -2612,7 +2618,13 @@ function engineVerdict(input: SubagentRoutingInput, provider: SubagentProvider, 
   const standing = healthStanding(provider.account?.health);
   if (provider.billing === 'subscription') {
     // The runner reports on its own sign-in: a subscription key runs on its own token, whatever that says.
-    if (report?.signedOut && provider.credential.kind === 'login') return { reason: `${engine} is signed out on ${where}` };
+    if (report?.signedOut && provider.credential.kind === 'login') {
+      // A workspace pinned to a signed-out account is refused, never moved: it names the account that would run.
+      const pin = report.pinnedSignedOut;
+      return pin
+        ? { reason: `This workspace is pinned to ${pin.account}, which is signed out on ${where}. ${pin.alternative} is signed in there; choose it for the workspace.` }
+        : { reason: `${engine} is signed out on ${where}` };
+    }
     if (quota && quota.utilization >= ENGINE_QUOTA_LIMIT) {
       return { reason: `The account is at ${quota.utilization}% of its ${quota.window} quota` };
     }
