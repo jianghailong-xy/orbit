@@ -38,6 +38,13 @@ class SettingsCopyParityTest {
         assertTrue("\"$SETTINGS_SIGN_OUT_TITLE\" is not in SettingsHome.swift", source.contains("\"$SETTINGS_SIGN_OUT_TITLE\""))
     }
 
+    @Test fun deleteAccountSaysWhatIosSays() {
+        val source = swift("SettingsHome.swift")
+        val words = constants(DeleteAccountCopy)
+        assertEquals(6, words.size)
+        assertEquals("DeleteAccountCopy strings not in SettingsHome.swift", emptyMap<String, String>(), missing(words, source))
+    }
+
     /** Route by tier and Optimize For are on the web's Model routing page (ModelRoutingPage.tsx), their titles and one-line words
      * in the shared settings index it draws them from: each Android word is a literal there. */
     @Test fun theRoutingSwitchesSayWhatTheWebsModelRoutingPageSays() {

@@ -34,8 +34,6 @@ struct DriveContentColumn: View {
 
 private struct DriveListColumn: View {
     @Environment(AppModel.self) private var app
-    @Environment(\.macSidebarCollapsed) private var macSidebarCollapsed
-    @Environment(\.macWindowFullScreen) private var macWindowFullScreen
     @Bindable var model: DriveModel
     @State private var renaming: String?
     @State private var renameText = ""
@@ -576,15 +574,11 @@ private struct DriveListColumn: View {
             }
             .layoutPriority(1)
         }
-        // The 44pt band centred on this 32pt head row, which starts 5 under the web's page top
-        // (`MacChromeLayout.webPageTop`): 4 lower than the web's 34pt row, as owner ruling E (2026-12-03) accepted.
-        // The 12 under it keeps the list on the web's line.
-        .frame(height: MacChromeLayout.panelHeaderHeight)
-        .padding(.vertical, -MacChromeLayout.bandOverhang(onRow: 32))
-        .padding(.leading, MacChromeLayout.headerLeading(collapsed: macSidebarCollapsed,
-                                                         fullScreen: macWindowFullScreen))
+        // On the window bar above the list's card (project "macOS one window bar", layout A): the list is the leftmost
+        // column, so the row clears the traffic lights and the sidebar toggle where they share its stretch of the bar.
+        // The 12 under it keeps the list that far under the card's top edge.
         .padding(.trailing, OrbitTokens.Space.paneGutter)
-        .padding(.top, MacChromeLayout.webPageTop + 5)
+        .macWindowBarHead(leading: OrbitTokens.Space.paneGutter, leftmost: true)
         .padding(.bottom, 12)
         // The selection's trash shortcut, without a toolbar button to carry it.
         .background {
@@ -1943,6 +1937,7 @@ struct DriveTrashPane: View {
     @State private var picked: Pick?
     @State private var open: Set<String> = []
     @State private var hovered: String?
+    @Environment(\.settingsMacHeadOnBar) private var onBar
 
     /// Which row is picked: a group, or one top item of a group of several.
     private struct Pick: Equatable {
@@ -2006,40 +2001,56 @@ struct DriveTrashPane: View {
     }
 
     /// As the Drive's head: 32 tall from the page's top, so its buttons sit under the title bar's band.
-    private var head: some View {
-        HStack(spacing: 12) {
-            HStack(spacing: 0) {
-                Button(action: back) { Text(DriveLogic.storage).foregroundStyle(OrbitTokens.Palette.text3) }
-                    .buttonStyle(.plain)
-                    .accessibilityIdentifier("drive-trash-back")
-                Text(" / ").foregroundStyle(OrbitTokens.Palette.text3)
-                Text(DriveLogic.trash).foregroundStyle(OrbitTokens.Palette.text1).accessibilityAddTraits(.isHeader)
-                if !groups.isEmpty {
-                    Text(DriveLogic.trashSummary(groups))
-                        .font(.orbitListSubtitle)
-                        .foregroundStyle(OrbitTokens.Palette.text3)
-                        .padding(.leading, 11)
-                }
+    /// The web's head: `Storage / Trash` with the summary, and Empty Trash… at its end. Inside Settings
+    /// (`settingsMacHeadOnBar`) it stands on the window bar above the card, and the list starts the card.
+    @ViewBuilder private var head: some View {
+        if onBar {
+            Color.clear.frame(height: 12)
+                .preference(key: SettingsMacBarHeadKey.self,
+                            value: SettingsMacBarHead(leading: AnyView(path), trailing: AnyView(emptyButton)))
+        } else {
+            HStack(spacing: 12) {
+                path
+                Spacer(minLength: 0)
+                emptyButton
             }
-            .font(.orbitPageTitle)
-            .lineLimit(1)
-            Spacer(minLength: 0)
-            Button { emptying = true } label: {
-                HStack(spacing: 6) {
-                    Image(systemName: "trash").font(.orbitSubtext)
-                    Text("Empty Trash…").font(.orbitListTitle)
-                }
-                .foregroundStyle(groups.isEmpty ? OrbitTokens.Palette.text4 : OrbitTokens.Palette.text1)
-                .padding(.horizontal, 12)
-                .frame(height: 32)
-                .contentShape(Rectangle())
-            }
-            .buttonStyle(.plain)
-            .disabled(groups.isEmpty)
+            .frame(height: 32)
+            .padding(.horizontal, Self.inset)
+            .padding(.bottom, 12)
         }
-        .frame(height: 32)
-        .padding(.horizontal, Self.inset)
-        .padding(.bottom, 12)
+    }
+
+    private var path: some View {
+        HStack(spacing: 0) {
+            Button(action: back) { Text(DriveLogic.storage).foregroundStyle(OrbitTokens.Palette.text3) }
+                .buttonStyle(.plain)
+                .accessibilityIdentifier("drive-trash-back")
+            Text(" / ").foregroundStyle(OrbitTokens.Palette.text3)
+            Text(DriveLogic.trash).foregroundStyle(OrbitTokens.Palette.text1).accessibilityAddTraits(.isHeader)
+            if !groups.isEmpty {
+                Text(DriveLogic.trashSummary(groups))
+                    .font(.orbitListSubtitle)
+                    .foregroundStyle(OrbitTokens.Palette.text3)
+                    .padding(.leading, 11)
+            }
+        }
+        .font(.orbitPageTitle)
+        .lineLimit(1)
+    }
+
+    private var emptyButton: some View {
+        Button { emptying = true } label: {
+            HStack(spacing: 6) {
+                Image(systemName: "trash").font(.orbitSubtext)
+                Text("Empty Trash…").font(.orbitListTitle)
+            }
+            .foregroundStyle(groups.isEmpty ? OrbitTokens.Palette.text4 : OrbitTokens.Palette.text1)
+            .padding(.horizontal, 12)
+            .frame(height: 32)
+            .contentShape(Rectangle())
+        }
+        .buttonStyle(.plain)
+        .disabled(groups.isEmpty)
     }
 
     private var emptyState: some View {

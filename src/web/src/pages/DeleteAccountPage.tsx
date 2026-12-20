@@ -20,11 +20,12 @@ export function DeleteAccountPage() {
       <h2>How to delete it</h2>
       <ul>
         <li>
-          <strong>In the iPhone, iPad or Mac app:</strong> open Settings and choose Delete Account, then confirm.
+          <strong>In the Android, iPhone, iPad or Mac app:</strong> open Settings and choose Delete Account, then
+          confirm.
         </li>
         <li>
-          <strong>From anywhere else, including Android:</strong> write to {email} from the email address you sign in
-          with, asking us to delete your account. We confirm by replying to that address, then delete the account.
+          <strong>Without the app:</strong> write to {email} from the email address you sign in with, asking us to
+          delete your account. We confirm by replying to that address, then delete the account.
         </li>
       </ul>
 
@@ -48,7 +49,8 @@ export function DeleteAccountPage() {
       </p>
 
       <p>
-        Our <Link to="/privacy">Privacy Policy</Link> explains what we collect and why.
+        To delete some of your data and keep your account, see <Link to="/delete-data">Delete your data</Link>. Our{' '}
+        <Link to="/privacy">Privacy Policy</Link> explains what we collect and why.
       </p>
     </PublicDocument>
   );
