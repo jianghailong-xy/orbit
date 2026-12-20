@@ -14,6 +14,7 @@ import {
 import { CodexSignInModal } from '../components/CodexSignIn';
 import { ProviderTile } from '../components/ProviderGallery';
 import { AddKeyModal, ReplaceKeyModal, WhoCanUseItCard } from '../components/SharedPool';
+import { DANGER_ZONE, SettingsCard, SettingsRow, SettingsSection } from '../components/settings';
 import { Button } from '../components/ui/Button';
 import { Dialog } from '../components/ui/Dialog';
 import { Popconfirm } from '../components/ui/Popconfirm';
@@ -142,18 +143,28 @@ export function ProviderPoolPage() {
         <PoolMembers pool={pool} refusals={refusals} onRemove={(member) => removeMember.mutate(member)} />
       </div>
 
-      <div className="pool-danger">
-        <Popconfirm
-          title={`Delete ${pool.label}?`}
-          description="Its accounts stay as they are — only the pool goes."
-          onConfirm={() => removePool.mutate()}
-          trigger={
-            <Button danger loading={removePool.isPending}>
-              Delete pool
-            </Button>
-          }
-        />
-      </div>
+      <SettingsSection title={DANGER_ZONE} danger className="pool-danger">
+        <SettingsCard>
+          <SettingsRow
+            title="Delete pool"
+            description="Its accounts stay as they are — only the pool goes."
+            control={
+              <Popconfirm
+                title={`Delete ${pool.label}?`}
+                description="Its accounts stay as they are — only the pool goes."
+                confirmText="Delete"
+                danger
+                onConfirm={() => removePool.mutate()}
+                trigger={
+                  <Button danger loading={removePool.isPending}>
+                    Delete pool
+                  </Button>
+                }
+              />
+            }
+          />
+        </SettingsCard>
+      </SettingsSection>
 
       {adding && <PoolAccountsModal rows={keys.data ?? []} pool={pool} onClose={() => setAdding(false)} />}
     </div>
@@ -359,21 +370,28 @@ function CodexPoolPage({
         />
       )}
 
-      <div className="pool-danger pool-danger-row">
-        <Popconfirm
-          title={mine ? `Delete ${pool.label}?` : `Leave ${pool.label}?`}
-          description={outNote}
-          confirmText={mine ? 'Delete' : 'Leave'}
-          danger
-          onConfirm={() => goOut.mutate()}
-          trigger={
-            <Button danger loading={goOut.isPending}>
-              {mine ? 'Delete pool' : 'Leave pool'}
-            </Button>
-          }
-        />
-        <span className="pool-danger-note">{outNote}</span>
-      </div>
+      <SettingsSection title={DANGER_ZONE} danger className="pool-danger">
+        <SettingsCard>
+          <SettingsRow
+            title={mine ? 'Delete pool' : 'Leave pool'}
+            description={<span className="pool-danger-note">{outNote}</span>}
+            control={
+              <Popconfirm
+                title={mine ? `Delete ${pool.label}?` : `Leave ${pool.label}?`}
+                description={outNote}
+                confirmText={mine ? 'Delete' : 'Leave'}
+                danger
+                onConfirm={() => goOut.mutate()}
+                trigger={
+                  <Button danger loading={goOut.isPending}>
+                    {mine ? 'Delete pool' : 'Leave pool'}
+                  </Button>
+                }
+              />
+            }
+          />
+        </SettingsCard>
+      </SettingsSection>
 
       {dialog?.kind === 'choose' && (
         <AddAccountModal

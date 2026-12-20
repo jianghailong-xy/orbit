@@ -3368,48 +3368,63 @@ private extension NSAttributedString.Key {
     static let orbitComposerRef = NSAttributedString.Key("io.orbitd.composerRef")
 }
 
-/// TextKit 1 layout manager that draws soft rounded brand-tinted pills behind picked `@` / `#`
-/// references inside `GrowingTextEditor` without altering glyph widths or caret alignment.
+/// TextKit 1 layout manager that draws each picked `@` / `#` reference's kind icon over its
+/// unpainted sigil inside `GrowingTextEditor` — blue text after its kind's icon, with no pill
+/// (web `.composer-chip` parity) — without altering caret alignment or IME composition.
 private final class ComposerChipLayoutManager: NSLayoutManager {
     var chipColor: UIColor = .systemBlue
+    /// Gap between the kind's icon and the first letter of the reference's title (web: 2–3px).
+    static let iconGap: CGFloat = 3
+
+    static func symbolImage(for kind: ComposerReferenceKind, font: UIFont, color: UIColor) -> UIImage? {
+        let symbolFont = UIFont.systemFont(ofSize: max(11, round(font.pointSize * 0.85)), weight: .regular)
+        let config = UIImage.SymbolConfiguration(font: symbolFont)
+        return UIImage(systemName: kind.symbolName, withConfiguration: config)?
+            .withTintColor(color, renderingMode: .alwaysOriginal)
+    }
+
+    static func iconWidth(for kind: ComposerReferenceKind, font: UIFont) -> CGFloat {
+        let symbolFont = UIFont.systemFont(ofSize: max(11, round(font.pointSize * 0.85)), weight: .regular)
+        let config = UIImage.SymbolConfiguration(font: symbolFont)
+        return UIImage(systemName: kind.symbolName, withConfiguration: config)?.size.width ?? symbolFont.pointSize
+    }
 
     override func drawBackground(forGlyphRange glyphsToShow: NSRange, at origin: CGPoint) {
         super.drawBackground(forGlyphRange: glyphsToShow, at: origin)
-        guard let storage = textStorage, let ctx = UIGraphicsGetCurrentContext() else { return }
+        guard let storage = textStorage, UIGraphicsGetCurrentContext() != nil else { return }
         let charRange = characterRange(forGlyphRange: glyphsToShow, actualGlyphRange: nil)
         guard charRange.length > 0 else { return }
 
-        ctx.saveGState()
-        defer { ctx.restoreGState() }
-
-        let fillColor = chipColor.withAlphaComponent(0.10)
-        let strokeColor = chipColor.withAlphaComponent(0.35)
-
         storage.enumerateAttribute(.orbitComposerRef, in: charRange, options: []) { value, attrRange, _ in
-            guard value != nil else { return }
-            let chipGlyphs = glyphRange(forCharacterRange: attrRange, actualCharacterRange: nil)
-            guard chipGlyphs.length > 0 else { return }
-            for container in textContainers {
-                enumerateEnclosingRects(
-                    forGlyphRange: chipGlyphs,
-                    withinSelectedGlyphRange: NSRange(location: NSNotFound, length: 0),
-                    in: container
-                ) { rect, _ in
-                    var pill = rect.offsetBy(dx: origin.x, dy: origin.y).insetBy(dx: -2, dy: 0.5)
-                    if pill.origin.x < origin.x {
-                        let shift = origin.x - pill.origin.x
-                        pill.origin.x = origin.x
-                        pill.size.width = max(0, pill.size.width - shift)
-                    }
-                    guard pill.width > 1, pill.height > 1 else { return }
-                    let path = UIBezierPath(roundedRect: pill, cornerRadius: 6)
-                    fillColor.setFill()
-                    path.fill()
-                    strokeColor.setStroke()
-                    path.lineWidth = 1
-                    path.stroke()
+            guard let raw = value as? String,
+                  let kind = ComposerReferenceKind(rawValue: raw),
+                  attrRange.length > 0 else { return }
+            let sigilGlyph = glyphIndexForCharacter(at: attrRange.location)
+            guard sigilGlyph < numberOfGlyphs,
+                  let container = textContainer(forGlyphAt: sigilGlyph, effectiveRange: nil) else { return }
+            let font = (storage.attribute(.font, at: attrRange.location, effectiveRange: nil) as? UIFont)
+                ?? UIFont.preferredFont(forTextStyle: .body)
+            guard let icon = Self.symbolImage(for: kind, font: font, color: chipColor) else { return }
+
+            let lineFrag = lineFragmentRect(forGlyphAt: sigilGlyph, effectiveRange: nil)
+            let sigilLoc = location(forGlyphAt: sigilGlyph)
+            let sigilStartX = lineFrag.origin.x + sigilLoc.x
+            let slotRightX: CGFloat
+            if sigilGlyph + 1 < numberOfGlyphs {
+                let nextLine = lineFragmentRect(forGlyphAt: sigilGlyph + 1, effectiveRange: nil)
+                if abs(nextLine.origin.y - lineFrag.origin.y) < 1 {
+                    slotRightX = nextLine.origin.x + location(forGlyphAt: sigilGlyph + 1).x
+                } else {
+                    slotRightX = boundingRect(forGlyphRange: NSRange(location: sigilGlyph, length: 1), in: container).maxX
                 }
+            } else {
+                slotRightX = boundingRect(forGlyphRange: NSRange(location: sigilGlyph, length: 1), in: container).maxX
             }
+
+            let iconX = max(origin.x + sigilStartX, origin.x + slotRightX - Self.iconGap - icon.size.width)
+            let baselineY = origin.y + lineFrag.origin.y + sigilLoc.y
+            let iconY = baselineY - (font.capHeight + icon.size.height) / 2
+            icon.draw(in: CGRect(origin: CGPoint(x: iconX, y: iconY), size: icon.size))
         }
     }
 }
@@ -3623,11 +3638,26 @@ private struct GrowingTextEditor: UIViewRepresentable {
             storage.setAttributes([.font: font, .foregroundColor: UIColor.label], range: fullRange)
             if !refs.isEmpty {
                 for seg in ComposerReferences.segments(in: text, refs: refs) {
-                    guard case .ref(_, _, let r) = seg, NSMaxRange(r) <= storage.length else { continue }
-                    storage.addAttributes(
-                        [.foregroundColor: chipColor, .orbitComposerRef: true],
-                        range: r
-                    )
+                    guard case .ref(_, let kind, let r) = seg,
+                          r.length >= 2,
+                          NSMaxRange(r) <= storage.length else { continue }
+                    // Hide the `@`/`#` sigil and reserve room for the kind's icon via kerning on
+                    // that single character; the title renders in the link colour with no pill.
+                    let sigilRange = NSRange(location: r.location, length: 1)
+                    let titleRange = NSRange(location: r.location + 1, length: r.length - 1)
+                    let sigilWidth = (String(kind.sigil) as NSString).size(withAttributes: [.font: font]).width
+                    let desiredSlot = ComposerChipLayoutManager.iconWidth(for: kind, font: font)
+                        + ComposerChipLayoutManager.iconGap
+                    let extraKern = max(0, ceil(desiredSlot - sigilWidth))
+                    var sigilAttrs: [NSAttributedString.Key: Any] = [
+                        .foregroundColor: UIColor.clear,
+                        .orbitComposerRef: kind.rawValue,
+                    ]
+                    if extraKern > 0 {
+                        sigilAttrs[.kern] = extraKern
+                    }
+                    storage.addAttributes(sigilAttrs, range: sigilRange)
+                    storage.addAttributes([.foregroundColor: chipColor], range: titleRange)
                 }
             }
             storage.endEditing()

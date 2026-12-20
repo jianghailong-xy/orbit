@@ -15,6 +15,7 @@ import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.draw.rotate
 import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.graphics.takeOrElse
 import androidx.compose.ui.platform.LocalDensity
 import androidx.compose.ui.platform.testTag
 import androidx.compose.ui.res.painterResource
@@ -316,10 +317,10 @@ internal fun WikiDocDivider(numbered: Boolean = true) {
 
 /** An inset-grouped section's header: its title, and the count beside it. */
 @Composable
-internal fun WikiPlanSectionHead(title: String, count: String? = null) {
+internal fun WikiPlanSectionHead(title: String, count: String? = null, color: Color = Color.Unspecified) {
     Row(Modifier.fillMaxWidth().padding(start = 32.dp, end = 32.dp, top = 18.dp, bottom = 4.dp).semantics(mergeDescendants = true) { heading() },
         horizontalArrangement = Arrangement.spacedBy(6.dp)) {
-        Text(title, style = WikiType.label.copy(fontWeight = FontWeight.SemiBold), color = WikiPalette.secondary)
+        Text(title, style = WikiType.label.copy(fontWeight = FontWeight.SemiBold), color = color.takeOrElse { WikiPalette.secondary })
         if (count != null) Text(count, style = WikiType.label, color = WikiPalette.secondary)
     }
 }

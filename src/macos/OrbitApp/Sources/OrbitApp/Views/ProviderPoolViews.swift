@@ -415,6 +415,8 @@ struct CodexPoolPageView: View {
             } message: {
                 Text(page.outNote)
             }
+        } header: {
+            Text(SettingsCopy.dangerZone).foregroundStyle(.red)
         } footer: {
             Text(page.outNote)
         }
@@ -1792,6 +1794,8 @@ struct DeepSeekKeyPageView: View {
                         }
                     }
                     .disabled(deleting)
+                } header: {
+                    Text(SettingsCopy.dangerZone).foregroundStyle(.red)
                 } footer: {
                     if let deleteFailure {
                         Text(deleteFailure).foregroundStyle(.red)

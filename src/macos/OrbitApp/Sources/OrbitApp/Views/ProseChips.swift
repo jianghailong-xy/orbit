@@ -6,8 +6,8 @@ import OrbitKit
 /// The chips a message's prose draws behind some of its words, as the web does (board docs/mocks/macos-web-alignment,
 /// session rows "Inline code" and "Orbit links"):
 /// - inline `code` on a `--bg-sunken` (light) / 6% white (dark) chip with a 1pt border and 4pt corners (`.md code`);
-/// - a link to an Orbit object (`orbit-task:`, `orbit-project:`, …) as brand text on a 10% brand chip with a 30% brand
-///   ring and 6pt corners (`.md-reference`);
+/// - a link to an Orbit object (`orbit-task:`, `orbit-project:`, …) as brand text after its kind's icon, with no pill
+///   (`.md-reference`);
 /// - an inline source-file reference (`[release.yml](...)`) as a compact paperclip chip on the baseline (`.chat-file`).
 ///
 /// SwiftUI can neither pad nor round a run's background, so the runs are marked (`ProseChip`) and a text renderer
@@ -22,10 +22,10 @@ enum ProseChips {
     ]
 
     static func isReference(_ url: URL) -> Bool {
-        url.scheme.map { referenceSchemes.contains($0.lowercased()) } ?? false
+        ComposerReferenceKind.from(url: url) != nil
     }
 
-    /// The prose as one `Text`, its code (when `codeChips`) and its Orbit links marked as chips.
+    /// The prose as one `Text`, its code (when `codeChips`) marked as chips and its Orbit links prefixed by their kind's icon.
     static func text(_ source: AttributedString, codeChips: Bool) -> Text {
         render(source, codeChips: codeChips).text
     }
@@ -41,78 +41,124 @@ enum ProseChips {
         fileRanges: [Range<AttributedString.Index>] = [],
         muted: Bool = false
     ) -> (text: Text, hasChips: Bool) {
-        guard #available(macOS 15, *) else { return (Text(tinted(source, codeChips: codeChips)), false) }
+        enum ItemKind {
+            case chip(ProseChipKind)
+            case reference(ComposerReferenceKind)
+        }
         var attributed = source
-        var chips: [(range: Range<AttributedString.Index>, kind: ProseChipKind)] = []
+        var items: [(range: Range<AttributedString.Index>, kind: ItemKind)] = []
         for range in fileRanges where !range.isEmpty {
-            chips.append((range, .file))
+            items.append((range, .chip(.file)))
         }
+        var lastRefURL: URL?
         for run in attributed.runs {
-            if fileRanges.contains(where: { $0.overlaps(run.range) }) { continue }
+            if fileRanges.contains(where: { $0.overlaps(run.range) }) {
+                lastRefURL = nil
+                continue
+            }
             if codeChips, run.inlinePresentationIntent?.contains(.code) == true {
-                chips.append((run.range, .code))
-            } else if let url = run.link, isReference(url) {
-                chips.append((run.range, .reference))
+                lastRefURL = nil
+                items.append((run.range, .chip(.code)))
+            } else if let url = run.link, let refKind = ComposerReferenceKind.from(url: url) {
+                if lastRefURL == url, let lastIdx = items.indices.last,
+                   case .reference = items[lastIdx].kind,
+                   items[lastIdx].range.upperBound == run.range.lowerBound {
+                    items[lastIdx].range = items[lastIdx].range.lowerBound..<run.range.upperBound
+                } else {
+                    items.append((run.range, .reference(refKind)))
+                    lastRefURL = url
+                }
+            } else {
+                lastRefURL = nil
             }
         }
-        guard !chips.isEmpty else { return (Text(attributed), false) }
-        chips.sort { $0.range.lowerBound < $1.range.lowerBound }
-        for chip in chips {
-            let pad = chip.kind.padding
-            let gap = ProseChipKind.outerGap
-            if chip.kind == .code {
-                let wasBold = attributed[chip.range].inlinePresentationIntent?.contains(.stronglyEmphasized) == true
-                if wasBold {
-                    attributed[chip.range].inlinePresentationIntent?.remove(.stronglyEmphasized)
-                    attributed[chip.range].swiftUI.font = boldCodeFont
-                } else {
-                    attributed[chip.range].swiftUI.font = codeFont
+        guard !items.isEmpty else { return (Text(attributed), false) }
+        let hasChips: Bool
+        if #available(macOS 15, *) {
+            hasChips = items.contains { if case .chip = $0.kind { return true }; return false }
+        } else {
+            hasChips = false
+        }
+        items.sort { $0.range.lowerBound < $1.range.lowerBound }
+        if hasChips {
+            for item in items {
+                guard case .chip(let chipKind) = item.kind else { continue }
+                let pad = chipKind.padding
+                let gap = ProseChipKind.outerGap
+                if chipKind == .code {
+                    let wasBold = attributed[item.range].inlinePresentationIntent?.contains(.stronglyEmphasized) == true
+                    if wasBold {
+                        attributed[item.range].inlinePresentationIntent?.remove(.stronglyEmphasized)
+                        attributed[item.range].swiftUI.font = boldCodeFont
+                    } else {
+                        attributed[item.range].swiftUI.font = codeFont
+                    }
                 }
+                // Room for the chip's padding plus a small outer breathing gap so chip borders never
+                // touch adjacent punctuation like `(` or `)`. A chip at `startIndex` gets an inline
+                // leading spacer below instead of overhanging past `x = 0`.
+                if item.range.lowerBound > attributed.startIndex {
+                    let before = attributed.characters.index(before: item.range.lowerBound)
+                    let existing = attributed[before..<item.range.lowerBound].swiftUI.kern ?? 0
+                    attributed[before..<item.range.lowerBound].swiftUI.kern = existing + pad + gap
+                }
+                let last = attributed.characters.index(before: item.range.upperBound)
+                let existingLast = attributed[last..<item.range.upperBound].swiftUI.kern ?? 0
+                attributed[last..<item.range.upperBound].swiftUI.kern = existingLast + pad + gap
             }
-            // Room for the chip's padding plus a small outer breathing gap so chip borders never
-            // touch adjacent punctuation like `(` or `)`. A chip at `startIndex` gets an inline
-            // leading spacer below instead of overhanging past `x = 0`.
-            if chip.range.lowerBound > attributed.startIndex {
-                let before = attributed.characters.index(before: chip.range.lowerBound)
-                let existing = attributed[before..<chip.range.lowerBound].swiftUI.kern ?? 0
-                attributed[before..<chip.range.lowerBound].swiftUI.kern = existing + pad + gap
-            }
-            let last = attributed.characters.index(before: chip.range.upperBound)
-            let existingLast = attributed[last..<chip.range.upperBound].swiftUI.kern ?? 0
-            attributed[last..<chip.range.upperBound].swiftUI.kern = existingLast + pad + gap
+        } else if codeChips {
+            attributed = tinted(attributed, codeChips: true)
         }
         var text = Text(verbatim: "")
         var cursor = attributed.startIndex
-        for (index, chip) in chips.enumerated() {
-            if cursor < chip.range.lowerBound {
-                text = text + Text(AttributedString(attributed[cursor..<chip.range.lowerBound]))
+        var chipID = 0
+        for item in items {
+            if cursor < item.range.lowerBound {
+                text = text + Text(AttributedString(attributed[cursor..<item.range.lowerBound]))
             }
-            if chip.range.lowerBound == attributed.startIndex {
-                // Reserve leading room inside the text frame so the chip's left border starts at x = 0.
-                let pad = chip.kind.padding
-                text = text + Text(Image(size: CGSize(width: pad, height: 1)) { _ in })
-            }
-            switch chip.kind {
-            case .file:
-                var label = AttributedString(attributed[chip.range])
-                label.inlinePresentationIntent = nil
-                label.swiftUI.font = fileFont
-                let fileText = Text(Image(systemName: "paperclip"))
-                    .font(fileFont)
-                    .foregroundStyle(OrbitTokens.Palette.text3)
+            switch item.kind {
+            case .reference(let refKind):
+                var label = AttributedString(attributed[item.range])
+                label.swiftUI.foregroundColor = OrbitTokens.Palette.brand
+                let refText = Text(Image(systemName: refKind.symbolName))
+                    .font(.orbitLabel)
+                    .foregroundStyle(OrbitTokens.Palette.brand)
                     + Text(verbatim: "\u{2009}")
                     + Text(label)
-                text = text + fileText.customAttribute(ProseChip(id: index, kind: .file, muted: muted))
-            case .code, .reference:
-                text = text + Text(AttributedString(attributed[chip.range]))
-                    .customAttribute(ProseChip(id: index, kind: chip.kind, muted: muted))
+                text = text + refText
+            case .chip(let chipKind):
+                if #available(macOS 15, *) {
+                    if item.range.lowerBound == attributed.startIndex {
+                        // Reserve leading room inside the text frame so the chip's left border starts at x = 0.
+                        let pad = chipKind.padding
+                        text = text + Text(Image(size: CGSize(width: pad, height: 1)) { _ in })
+                    }
+                    switch chipKind {
+                    case .file:
+                        var label = AttributedString(attributed[item.range])
+                        label.inlinePresentationIntent = nil
+                        label.swiftUI.font = fileFont
+                        let fileText = Text(Image(systemName: "paperclip"))
+                            .font(fileFont)
+                            .foregroundStyle(OrbitTokens.Palette.text3)
+                            + Text(verbatim: "\u{2009}")
+                            + Text(label)
+                        text = text + fileText.customAttribute(ProseChip(id: chipID, kind: .file, muted: muted))
+                    case .code:
+                        text = text + Text(AttributedString(attributed[item.range]))
+                            .customAttribute(ProseChip(id: chipID, kind: .code, muted: muted))
+                    }
+                    chipID += 1
+                } else {
+                    text = text + Text(AttributedString(attributed[item.range]))
+                }
             }
-            cursor = chip.range.upperBound
+            cursor = item.range.upperBound
         }
         if cursor < attributed.endIndex {
             text = text + Text(AttributedString(attributed[cursor..<attributed.endIndex]))
         }
-        return (text, true)
+        return (text, hasChips)
     }
 
     /// Before macOS 15: code keeps a flat tint, the most a run's background can be.
@@ -126,7 +172,7 @@ enum ProseChips {
 }
 
 enum ProseChipKind: Hashable {
-    case code, reference, file
+    case code, file
 
     /// Web's dark-mode `.md code` override (`index.css`): a faint light wash + subtle border rather than dark sunken.
     private static let codeFill = Color(
@@ -149,11 +195,10 @@ enum ProseChipKind: Hashable {
     /// Breathing room outside each side of the chip border so borders never touch `(` or `)`.
     static let outerGap: CGFloat = 1.5
 
-    /// Horizontal space each side of the chip's words: web `.md code` uses 5px padding, `.md-reference` 4px, `.chat-file` 5px.
+    /// Horizontal space each side of the chip's words: web `.md code` uses 5px padding, `.chat-file` 5px.
     var padding: CGFloat {
         switch self {
         case .code: return 5
-        case .reference: return 4
         case .file: return 5
         }
     }
@@ -161,7 +206,7 @@ enum ProseChipKind: Hashable {
     var radius: CGFloat {
         switch self {
         case .code: return OrbitTokens.Radius.inlineCode
-        case .reference, .file: return OrbitTokens.Radius.row
+        case .file: return OrbitTokens.Radius.row
         }
     }
 
@@ -181,7 +226,6 @@ enum ProseChipKind: Hashable {
     func fill(muted: Bool) -> Color {
         switch self {
         case .code: return muted ? Self.mutedCodeFill : Self.codeFill
-        case .reference: return OrbitTokens.Palette.brand.opacity(0.10)
         case .file: return Self.fileFill
         }
     }
@@ -189,7 +233,6 @@ enum ProseChipKind: Hashable {
     func ring(muted: Bool) -> Color {
         switch self {
         case .code: return muted ? Self.mutedCodeRing : Self.codeRing
-        case .reference: return OrbitTokens.Palette.brand.opacity(0.30)
         case .file: return muted ? Self.mutedFileRing : Self.fileRing
         }
     }
@@ -199,7 +242,6 @@ enum ProseChipKind: Hashable {
     func nsFill(muted: Bool) -> NSColor {
         switch self {
         case .code: return muted ? Self.nsMutedCodeFill : Self.nsCodeFill
-        case .reference: return Self.nsReferenceFill
         case .file: return Self.nsFileFill
         }
     }
@@ -207,7 +249,6 @@ enum ProseChipKind: Hashable {
     func nsRing(muted: Bool) -> NSColor {
         switch self {
         case .code: return muted ? Self.nsMutedCodeRing : Self.nsCodeRing
-        case .reference: return Self.nsReferenceRing
         case .file: return muted ? Self.nsMutedFileRing : Self.nsFileRing
         }
     }
@@ -239,14 +280,6 @@ enum ProseChipKind: Hashable {
     private static let nsMutedFileRing = NSColor.orbitDynamic(
         light: NSColor(srgbRed: 0xDE / 255, green: 0xE0 / 255, blue: 0xE3 / 255, alpha: 0.65),
         dark: NSColor(srgbRed: 0x3C / 255, green: 0x3C / 255, blue: 0x40 / 255, alpha: 0.75)
-    )
-    private static let nsReferenceFill = NSColor.orbitDynamic(
-        light: NSColor(srgbRed: 0x33 / 255, green: 0x70 / 255, blue: 0xFF / 255, alpha: 0.10),
-        dark: NSColor(srgbRed: 0x5B / 255, green: 0x8C / 255, blue: 0xFF / 255, alpha: 0.10)
-    )
-    private static let nsReferenceRing = NSColor.orbitDynamic(
-        light: NSColor(srgbRed: 0x33 / 255, green: 0x70 / 255, blue: 0xFF / 255, alpha: 0.30),
-        dark: NSColor(srgbRed: 0x5B / 255, green: 0x8C / 255, blue: 0xFF / 255, alpha: 0.30)
     )
 }
 
