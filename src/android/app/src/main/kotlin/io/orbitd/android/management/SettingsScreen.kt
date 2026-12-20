@@ -36,6 +36,7 @@ import io.orbitd.android.BuildConfig
 import io.orbitd.android.R
 import io.orbitd.android.core.cards.AccountSandbox
 import io.orbitd.android.core.cards.AccountSandboxes
+import io.orbitd.android.core.net.ApiError
 import io.orbitd.android.core.promptoptimizer.PromptOptimizer
 import io.orbitd.android.core.promptoptimizer.PromptOptimizerCopy
 import io.orbitd.android.core.translation.Translation
@@ -61,17 +62,17 @@ import io.orbitd.android.ui.OrbitDropdownMenu
 fun SettingsScreen(api: ManagementApi, route: OrbitRoute, revision: Long, open: (OrbitRoute) -> Unit, back: () -> Unit,
     logout: () -> Unit, changed: () -> Unit, workspaceDeleted: () -> Unit, deviceAlerts: () -> Boolean?,
     notifications: @Composable () -> Unit, about: @Composable () -> Unit, driveStorage: String? = null, newSession: () -> Unit = {},
-    fromSettings: Boolean = false, openWorkspace: (String) -> Unit = {}) {
+    fromSettings: Boolean = false, openWorkspace: (String) -> Unit = {}, deleteAccount: (suspend () -> Unit)? = null) {
     // An `orbit-settings:` link names the row it opened Settings for (route.recordId): its page scrolls to it and flashes it.
     CompositionLocalProvider(LocalSettingsAnchor provides route.recordId) { SettingsPages(api, route, revision, open, back, logout, changed,
-        workspaceDeleted, deviceAlerts, notifications, about, driveStorage, newSession, fromSettings, openWorkspace) }
+        workspaceDeleted, deviceAlerts, notifications, about, driveStorage, newSession, fromSettings, openWorkspace, deleteAccount) }
 }
 
 @Composable
 private fun SettingsPages(api: ManagementApi, route: OrbitRoute, revision: Long, open: (OrbitRoute) -> Unit, back: () -> Unit,
     logout: () -> Unit, changed: () -> Unit, workspaceDeleted: () -> Unit, deviceAlerts: () -> Boolean?,
     notifications: @Composable () -> Unit, about: @Composable () -> Unit, driveStorage: String?, newSession: () -> Unit,
-    fromSettings: Boolean, openWorkspace: (String) -> Unit) {
+    fromSettings: Boolean, openWorkspace: (String) -> Unit, deleteAccount: (suspend () -> Unit)?) {
     when (route.id) {
         "profile" -> EditProfile(api, revision, back)
         "account" -> ProfileSettingsPage(api, revision, open)
@@ -113,7 +114,7 @@ private fun SettingsPages(api: ManagementApi, route: OrbitRoute, revision: Long,
             }
             Spacer(Modifier.height(24.dp))
         }
-        else -> SettingsHome(api, revision, open, logout, deviceAlerts, driveStorage)
+        else -> SettingsHome(api, revision, open, logout, deviceAlerts, driveStorage, deleteAccount)
     }
 }
 
@@ -241,6 +242,17 @@ internal fun sessionRecapsEnabled(preferences: JsonObject?): Boolean =
 /** SettingsHome.signOutTitle: no server name — the instance is the app's business, and the account is on the screen behind it. */
 internal const val SETTINGS_SIGN_OUT_TITLE = "Sign out?"
 
+/** Settings → Delete Account, in iOS's words (SettingsCopy in SettingsHome.swift), which say what deleting does before it is done. */
+internal object DeleteAccountCopy {
+    const val ROW = "Delete Account"
+    const val TITLE = "Delete your account?"
+    const val MESSAGE = "You'll be signed out on every device, and your sign-in methods, keys and devices are removed now. " +
+        "Your sessions, tasks, projects and files are erased within 30 days. This can't be undone."
+    const val CONFIRM = "Delete Account"
+    const val DELETING = "Deleting account…"
+    const val FAILED = "Couldn't delete your account"
+}
+
 /** One preference key written alone, as Settings and its Sessions page write theirs. What the server then has, read back after the
  * write, is what the whole app follows: the theme, smart model selection and session recaps each have a page-wide answer. */
 @Composable
@@ -271,7 +283,7 @@ internal fun rememberPreferenceWrite(api: ManagementApi, record: PersonalRecord)
  * iOS's Settings list. */
 @Composable
 private fun SettingsHome(api: ManagementApi, revision: Long, open: (OrbitRoute) -> Unit, logout: () -> Unit,
-    deviceAlerts: () -> Boolean?, driveStorage: String?) {
+    deviceAlerts: () -> Boolean?, driveStorage: String?, deleteAccount: (suspend () -> Unit)? = null) {
     val record = remember(api) { PersonalRecord { api.get("users/me") } }
     PersonalRecordLifecycle(record, revision)
     val preference = rememberPreferenceWrite(api, record)
@@ -308,6 +320,9 @@ private fun SettingsHome(api: ManagementApi, revision: Long, open: (OrbitRoute) 
     var sandboxes by remember(api) { mutableStateOf<List<AccountSandbox>?>(null) }
     var alerts by remember { mutableStateOf(deviceAlerts()) }
     var signingOut by remember { mutableStateOf(false) }
+    var confirmingDelete by remember { mutableStateOf(false) }
+    var deletingAccount by remember { mutableStateOf(false) }
+    var deleteFailure by remember { mutableStateOf<String?>(null) }
     var resumedCount by remember { mutableIntStateOf(0) }
     val owner = LocalLifecycleOwner.current
     DisposableEffect(owner) {
@@ -500,6 +515,19 @@ private fun SettingsHome(api: ManagementApi, revision: Long, open: (OrbitRoute) 
                 leadingContent = { SettingsIcon(R.drawable.ic_sign_out, MaterialTheme.colorScheme.error) },
                 modifier = Modifier.clickable(role = Role.Button) { signingOut = true })
         }
+        if (deleteAccount != null) {
+            Spacer(Modifier.height(20.dp))
+            Surface(shape = RoundedCornerShape(12.dp), color = MaterialTheme.colorScheme.surfaceVariant, modifier = Modifier.fillMaxWidth()) {
+                ListItem(headlineContent = {
+                        Text(if (deletingAccount) DeleteAccountCopy.DELETING else DeleteAccountCopy.ROW, color = MaterialTheme.colorScheme.error)
+                    }, colors = settingsRowColors(),
+                    leadingContent = {
+                        if (deletingAccount) CircularProgressIndicator(Modifier.size(20.dp), strokeWidth = 2.dp)
+                        else SettingsIcon(R.drawable.ic_trash, MaterialTheme.colorScheme.error)
+                    },
+                    modifier = Modifier.clickable(enabled = !deletingAccount, role = Role.Button) { confirmingDelete = true })
+            }
+        }
     }
     notice.Host(Modifier.align(Alignment.BottomCenter))
     }
@@ -512,6 +540,27 @@ private fun SettingsHome(api: ManagementApi, revision: Long, open: (OrbitRoute) 
     if (signingOut) AlertDialog(onDismissRequest = { signingOut = false }, title = { Text(SETTINGS_SIGN_OUT_TITLE) },
         confirmButton = { TextButton(onClick = { signingOut = false; logout() }) { Text("Sign out", color = MaterialTheme.colorScheme.error) } },
         dismissButton = { TextButton(onClick = { signingOut = false }) { Text("Cancel") } })
+    if (confirmingDelete && deleteAccount != null) AlertDialog(onDismissRequest = { confirmingDelete = false },
+        title = { Text(DeleteAccountCopy.TITLE) }, text = { Text(DeleteAccountCopy.MESSAGE) },
+        confirmButton = {
+            TextButton(onClick = {
+                confirmingDelete = false
+                deletingAccount = true
+                scope.launch {
+                    // Once it is deleted the session ends and Settings leaves the screen; only a refusal comes back here.
+                    deleteFailure = try { deleteAccount(); null }
+                        catch (e: CancellationException) { throw e }
+                        catch (e: ApiError) { e.messages.joinToString("; ").ifBlank { e.message.orEmpty() } }
+                        catch (e: Exception) { e.message ?: "Could not reach the server" }
+                    deletingAccount = false
+                }
+            }) { Text(DeleteAccountCopy.CONFIRM, color = MaterialTheme.colorScheme.error) }
+        },
+        dismissButton = { TextButton(onClick = { confirmingDelete = false }) { Text("Cancel") } })
+    deleteFailure?.let { reason ->
+        AlertDialog(onDismissRequest = { deleteFailure = null }, title = { Text(DeleteAccountCopy.FAILED) }, text = { Text(reason) },
+            confirmButton = { TextButton(onClick = { deleteFailure = null }) { Text("OK") } })
+    }
 }
 
 /** iOS's Profile page (ProfileSettingsPage): the email the account signs in with, read-only, and Change password, which opens its page.

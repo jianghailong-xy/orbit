@@ -517,6 +517,21 @@ export function usedRunnerEngines(runner: {
 }
 
 /**
+ * Whether an engine is signed in on its runner at all: `yes` while any of its accounts is, else `unknown` while any
+ * may be, else `no` — every account signed out. Default's own answer (the top-level `auth`, which the heartbeat and
+ * the web API keep as Default's) is one of them. An engine that reports no accounts is its `auth`, as before accounts.
+ *
+ * What runner_list, a machine reference in a prompt and the sign-out push say of the engine. Read it off the engines
+ * as Orbit uses them (usedRunnerEngines), so a Default the owner removed from Orbit is not one of them. Whether one
+ * run can start is a question of the account it runs on instead (engineLogin).
+ */
+export function engineSignIn(entry: Pick<RunnerEngineHealth, 'auth' | 'accounts'>): RunnerEngineHealth['auth'] {
+  const answers = [entry.auth, ...(entry.accounts ?? []).map((account) => account.auth)];
+  if (answers.includes('yes')) return 'yes';
+  return answers.includes('unknown') ? 'unknown' : 'no';
+}
+
+/**
  * One engine with its Default left out, or as reported while it lists no other account (or no Default
  * to leave out).
  *

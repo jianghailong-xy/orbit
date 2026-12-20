@@ -290,10 +290,12 @@ describe('nginx: the app link files', () => {
     expect(order.indexOf('/settings/machines/new')).toBeLessThan(order.indexOf('/settings/machines/*'));
   });
 
-  it('names the Android release app by its signing certificate', () => {
+  it('names the Android release app by its signing certificates: the GitHub APK and Google Play', () => {
     const [link] = read('assetlinks.json');
     expect(link.target.package_name).toBe('io.orbitd.android');
+    // Google Play re-signs its installs with Play App Signing's key, so the two channels carry different certificates.
     expect(link.target.sha256_cert_fingerprints.map((f: string) => f.replace(/:/g, '').toLowerCase()))
-      .toEqual(['1535cc478f09a4209585518569428c9a0f12bd14add7309fba3547609ca82310']);
+      .toEqual(['1535cc478f09a4209585518569428c9a0f12bd14add7309fba3547609ca82310',
+        '01dd5f791b473b7ad18de7472df430d01fd8f45b3b4e2dd6fd3b6dcd53192ecd']);
   });
 });

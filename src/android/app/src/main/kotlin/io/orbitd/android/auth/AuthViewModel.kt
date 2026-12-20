@@ -7,6 +7,7 @@ import io.orbitd.android.OrbitApplication
 import io.orbitd.android.core.auth.AuthState
 import io.orbitd.android.core.auth.GoogleCallback
 import io.orbitd.android.core.auth.SecureStorageException
+import io.orbitd.android.core.auth.SessionHandle
 import io.orbitd.android.core.net.ApiError
 import io.orbitd.android.core.net.InvalidServerAddress
 import io.orbitd.android.core.net.NetworkException
@@ -14,6 +15,7 @@ import io.orbitd.android.core.net.ServerAddress
 import io.orbitd.android.core.net.me
 import io.orbitd.android.core.protocol.SignInMethods
 import kotlinx.coroutines.CancellationException
+import kotlinx.coroutines.async
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.asStateFlow
 import kotlinx.coroutines.launch
@@ -61,6 +63,16 @@ class AuthViewModel(application: Application) : AndroidViewModel(application) {
         val server = ServerAddress.parse(address)
         session.login(server, email.trim(), password)
     }
+
+    /**
+     * Settings → Delete Account: deletes the account, which signs out here, then lets push go of this device's notifications (the
+     * server dropped its registration with the account). Run in the view model's scope, so that Settings leaving the screen as the
+     * session ends cuts nothing short. Throws what the server answered, still signed in.
+     */
+    suspend fun deleteAccount(handle: SessionHandle) = viewModelScope.async {
+        session.deleteAccount(handle)
+        app.push.beforeSignOut()
+    }.await()
 
     fun logout() {
         val mine = ++attempt

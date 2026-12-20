@@ -688,6 +688,7 @@ private fun OrbitShell(auth: AuthViewModel, app: OrbitApplication, incoming: Pai
                                                         },
                                                         deviceAlerts = { if (app.push.configured) app.push.notifications.allowed() else null },
                                                         notifications = { NotificationSettings(app.push) }, about = { AboutSection(app.updates) },
+                                                        deleteAccount = { auth.deleteAccount(management.handle) },
                                                         driveStorage = driveStorageValue(app, signedIn.handle), newSession = { openNewSession() },
                                                         fromSettings = fromSettingsHome,
                                                         openWorkspace = { id -> land(id, OrbitRoute(Destination.WORKSPACE, id, id)) })

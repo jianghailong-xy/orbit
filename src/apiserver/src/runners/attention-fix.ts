@@ -2,6 +2,7 @@ import { Prisma } from '@prisma/client';
 import {
   ENGINE_CLI_NAMES,
   engineUpdateFailedLines,
+  isAccountEngine,
   isEngine,
   type ReportedEngine,
   type RunnerAgentFix,
@@ -15,6 +16,9 @@ import {
 import { isReportedEngine, sanitizeRunnerEngines } from '../common/runner-engines';
 import { runnerOs } from '../common/runner-platform';
 import { signedOutEngineRefusal, type EnginePreflightRunner } from '../sessions/engine-signin-preflight';
+import { ACCOUNT_CHOICE } from '../providers/account';
+import { withAccountHealth } from '../providers/account-health-blocked';
+import { automaticAccount } from '../providers/plan-usage-accounts';
 import { lastProviderByWorkspace, DEFAULT_AGENT_PROVIDER } from '../workspaces/workspace-provider';
 import { RUNNER_PRESENCE, runnerIsOnline } from './runner-presence';
 import { visibleWorkspaceSql } from '../workspaces/visible-workspace';
@@ -221,12 +225,18 @@ export async function agentFixesOf(
     if (!runnerIsOnline(runner, nowMs)) verdict = blocked('offline', AGENT_FIX_OFFLINE);
     else if (!workspace) verdict = blocked('noWorkspace', AGENT_FIX_NO_WORKSPACE);
     else if (engine && seed) {
+      // The account the session would start on, picked as sessions.create and the auto-run hold pick it: Automatic's
+      // pick where the workspace leaves the account to Orbit (it skips a signed-out account, and one account health set
+      // aside), so a signed-out Default with another account signed in does not block the press.
+      const now = new Date(nowMs);
+      const healthy = isAccountEngine(engine) ? await withAccountHealth(prisma, ownerId, runner.id, runner, now) : runner;
+      const automatic = isAccountEngine(engine) ? automaticAccount(engine, workspace, healthy, now) : null;
       const refusal = signedOutEngineRefusal({
         runtime: engine,
         bringsOwnCredentials: !seed.providerBuiltin,
         workspaceEnv: workspace.env,
-        accounts: workspace,
-        runner: runner as unknown as EnginePreflightRunner,
+        accounts: automatic && isAccountEngine(engine) ? { ...workspace, [ACCOUNT_CHOICE[engine]]: automatic } : workspace,
+        runner: healthy as unknown as EnginePreflightRunner,
         nowMs,
       });
       if (refusal) verdict = blocked('engineSignedOut', agentFixSignedOut(workspace.name, engineName ?? engine));

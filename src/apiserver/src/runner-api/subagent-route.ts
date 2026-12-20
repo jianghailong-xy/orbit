@@ -19,7 +19,7 @@ import {
 } from '@orbit/shared';
 import { Prisma } from '@prisma/client';
 import { modelRoutingEnabled, optimizeForOf } from '../common/model-routing-switch';
-import { ACCOUNT_ENGINES, isLoginEngine, sanitizeRunnerEngines } from '../common/runner-engines';
+import { ACCOUNT_ENGINES, isLoginEngine, usedRunnerEngines } from '../common/runner-engines';
 import { sanitizeRuntimeDefaultModels } from '../common/runtime-model';
 import type { PrismaService } from '../prisma/prisma.service';
 import { keyCredential, usableProviderScope } from '../providers/custom-provider';
@@ -56,7 +56,7 @@ import {
 } from '../tasks/model-routing';
 import { subjectKey } from '../providers/account-health';
 import { modelTierTableOf, type ModelTierDb, type ModelTierRow } from '../tasks/model-tier-table';
-import { claudeAccountStates, engineState, fullestWindow, quotaTiming, taskRouteReads } from '../tasks/task-route-decision';
+import { claudeAccountStates, engineAuth, engineState, fullestWindow, quotaTiming, taskRouteReads } from '../tasks/task-route-decision';
 import { readModelIdentities, modelRuleKey, type ModelSighting } from './model-identity';
 import { addTally, emptyTally, qualityOf, readModelQuality, type QualityTally } from './model-quality';
 import { RUNNER_BEATS, runnerIsOnline, type RunnerBeats } from '../runners/runner-presence';
@@ -279,9 +279,9 @@ export async function subagentRouteInput(
   // What account health learned of every account the owner has, read once (docs/routing-account-health-design.md §7.1).
   const healthIndex = args.health ?? await reads.health();
 
-  // The runner's word on each engine; for every engine that keeps accounts, the account a run there would use, as a
-  // task run reads it: its sign-in and its quota.
-  const health = sanitizeRunnerEngines(runner?.engines);
+  // The runner's word on each engine, as Orbit uses it (without a Default its owner removed); for every engine that
+  // keeps accounts, the account a run there would use, as a task run reads it: its sign-in and its quota.
+  const health = runner ? usedRunnerEngines(runner) : null;
   const states: Record<string, ModelRoutingEngineState> = {};
   // A SubAgent's Claude accounts (§4.2): the pinned one alone, else every one the runner reports.
   let claudeAccounts: SubagentAccount[] | null = null;
@@ -308,15 +308,23 @@ export async function subagentRouteInput(
   const engines: Record<string, SubagentEngineReport> | null = health
     ? Object.fromEntries(health.map((entry) => {
       const state = states[entry.engine];
-      const signedOut = state?.signedOut === true || entry.auth === 'no';
-      const authUnknown = isLoginEngine(entry.engine) && !signedOut
-        && (state ? state.authUnknown === true : entry.auth === 'unknown');
+      // The sign-in a run there would use (engineAuth): the routed account's for an engine that keeps accounts, the
+      // one login's for one that does not. Only with no workspace to judge it for is it the runner's top-level word,
+      // which is Default's: never in place of the routed account's, which may be signed in while Default is not.
+      const auth = state ? (state.signedOut ? 'no' : state.authUnknown ? 'unknown' : 'yes')
+        : agent && runner ? engineAuth(entry.engine, agent.env, agent, runner, reads.now)
+          : entry.auth;
+      const signedOut = auth === 'no';
+      const authUnknown = isLoginEngine(entry.engine) && auth === 'unknown';
       return [entry.engine, {
         installed: entry.installed,
-        // The account a run there would use, or the CLI's own answer when that is plainly no.
         signedOut,
         ...(authUnknown ? { authUnknown: true } : {}),
         ...(state?.regionBlocked ? { regionBlocked: true } : {}),
+        // Why the runner's accounts read as they do, where they disagree (engineState): provider_list's note on a usable
+        // pair, and the reason a workspace pinned to a signed-out account is refused.
+        ...(state?.signInNote && !signedOut ? { signInNote: state.signInNote } : {}),
+        ...(state?.pinnedSignedOut && signedOut ? { pinnedSignedOut: state.pinnedSignedOut } : {}),
       }];
     }))
     : null;

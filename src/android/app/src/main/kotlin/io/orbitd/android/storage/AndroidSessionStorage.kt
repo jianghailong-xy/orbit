@@ -78,6 +78,13 @@ class AndroidEmailStore(context: Context, name: String = "emails") : EmailStore 
         }
     }
 
+    override suspend fun forget(server: String) = storageIO {
+        synchronized(emailLock) {
+            val emails = try { read() } catch (_: Exception) { emptyMap() }
+            if (server in emails) record.write(Wire.json.encodeToString(serializer, emails - server).encodeToByteArray())
+        }
+    }
+
     private fun read(): Map<String, String> = record.read { Wire.decode(it, serializer) } ?: emptyMap()
 
     companion object { private val emailLock = Any() }

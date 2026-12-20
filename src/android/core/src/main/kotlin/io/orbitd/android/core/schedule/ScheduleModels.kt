@@ -128,6 +128,9 @@ data class ScheduleRunView(
     val notified: Boolean? = null,
     /** What a run its condition started asked to run that its door refused, with no card (§7); empty for none. */
     val refusedCommands: List<String> = emptyList(),
+    /** The slot an owner's Run now runs early (§8.4): its row reads "Run now, in place of 10:00". Null for any other run, and
+     * from a server that predates it. */
+    val coversSlotAt: String? = null,
 ) {
     companion object {
         fun parse(json: JsonElement?): ScheduleRunView? {
@@ -152,6 +155,7 @@ data class ScheduleRunView(
                 newFinding = o.scheduleBool("newFinding"),
                 notified = o.scheduleBool("notified"),
                 refusedCommands = o.scheduleStrings("refusedCommands") ?: emptyList(),
+                coversSlotAt = o.scheduleText("coversSlotAt"),
             )
         }
     }

@@ -83,8 +83,9 @@ public struct ClaimedShareEntry: Equatable, Sendable {
 /// - `<id>/` — a complete, unclaimed entry (`entry.json` plus the item copies).
 /// - `<id>.writing/` — an entry still being written; renamed to `<id>/` once whole, so a reader
 ///   never sees half of one.
-/// - `<id>.claimed/` — an entry a caller has claimed; renaming `<id>/` to it is the claim, and a
-///   rename succeeds for one caller only.
+/// - `<id>.claiming/` — the claim gate: creating it is the claim, and `mkdir` fails with EEXIST
+///   for every caller but one. It is removed once the claim finishes.
+/// - `<id>.claimed/` — an entry a caller has claimed.
 public struct ShareInbox: Sendable {
     /// Entries older than this are swept, claimed or not.
     public static let maxAge: TimeInterval = 24 * 60 * 60
@@ -111,6 +112,7 @@ public struct ShareInbox: Sendable {
 
     private static let entryFile = "entry.json"
     private static let writingSuffix = ".writing"
+    private static let claimingSuffix = ".claiming"
     private static let claimedSuffix = ".claimed"
 
     private static var encoder: JSONEncoder {
@@ -180,12 +182,19 @@ public struct ShareInbox: Sendable {
         return now.timeIntervalSince(newest.createdAt) < openWindow ? newest : nil
     }
 
-    /// Claims one entry by renaming its directory. The rename succeeds for one caller only, so two
-    /// claimers can never both get it; the loser, or a caller naming a missing entry, gets nil.
+    /// Claims one entry. Creating the `<id>.claiming/` marker is the gate: `mkdir` fails with
+    /// EEXIST for every caller but one, and only that caller renames `<id>/` to `<id>.claimed/`.
+    /// The rename alone cannot be the gate: concurrent renames of one source directory can all
+    /// report success on macOS (measured in ShareInboxTests), so two claimers could both get the
+    /// entry. The loser, or a caller naming a missing entry, gets nil. If the winner dies before
+    /// removing its marker, the entry stays unclaimable until `sweep` removes the stale marker.
     public func claim(id: String) -> ClaimedShareEntry? {
         guard !id.isEmpty, !id.contains("/"), !id.contains(".") else { return nil }
         let source = directory.appendingPathComponent(id, isDirectory: true)
         let claimed = directory.appendingPathComponent(id + Self.claimedSuffix, isDirectory: true)
+        let marker = directory.appendingPathComponent(id + Self.claimingSuffix, isDirectory: true)
+        guard mkdir(marker.path, 0o700) == 0 else { return nil }
+        defer { try? FileManager.default.removeItem(at: marker) }
         guard rename(source.path, claimed.path) == 0 else { return nil }
         guard let entry = readEntry(in: claimed) else {
             try? FileManager.default.removeItem(at: claimed)
@@ -199,9 +208,10 @@ public struct ShareInbox: Sendable {
         try? FileManager.default.removeItem(at: claimed.directory)
     }
 
-    /// Removes every entry — unclaimed, claimed or half-written — older than `maxAge`. An entry's
-    /// age is its `createdAt`; one whose JSON cannot be read goes by its directory's modification
-    /// date. Returns the number removed.
+    /// Removes every entry — unclaimed, claimed or half-written — and every stale claim marker
+    /// older than `maxAge`. An entry's age is its `createdAt`; one whose JSON cannot be read (and
+    /// a marker, which has none) goes by its directory's modification date. Returns the number
+    /// removed.
     @discardableResult
     public func sweep(now: Date = Date()) -> Int {
         var removed = 0
