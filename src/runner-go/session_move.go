@@ -64,10 +64,19 @@ func checkoutBelongsTo(wtPath, repoRoot, branch string) bool {
 	return branchExists(repoRoot, branch)
 }
 
+func checkoutIsLocked(wtPath string) bool {
+	gitDir, err := gitPathOut(git(wtPath, "rev-parse", "--absolute-git-dir"))
+	if err != nil || gitDir == "" {
+		return false
+	}
+	_, err = os.Lstat(filepath.Join(gitDir, "locked"))
+	return err == nil
+}
+
 // retireCheckout takes the checkout at wtPath out of the way of a new one, in the repository it
-// belongs to. A checkout whose work is all on its branch is unregistered with `git worktree remove`,
-// and the branch stays with the session's work on it. One still holding work nothing else has —
-// uncommitted changes, or commits only a detached HEAD reaches — is moved aside whole, to a
+// belongs to. A checkout whose work is all on its branch is vacated atomically, pruned, and drained
+// asynchronously, and the branch stays with the session's work on it. One still holding work nothing else has —
+// uncommitted changes, or commits only a detached HEAD reaches — or locked is moved aside whole, to a
 // retiredCheckoutPrefix directory beside it, where it is still a worktree of its repository, and
 // its HEAD is detached there: git lets a branch be checked out in one worktree only, and a session
 // moved back to this repository checks its branch out again.
@@ -77,15 +86,21 @@ func retireCheckout(sessionID, wtPath string) error {
 	if common == "" {
 		return fmt.Errorf("git cannot name the repository %s belongs to", wtPath)
 	}
-	if _, err := git(wtPath, "symbolic-ref", "--quiet", "HEAD"); err == nil && checkoutWorkIsCaptured(&Worktree{Path: wtPath}) {
-		teardownWorktreeProcesses(wtPath)
-		_, err := git(common, "worktree", "remove", wtPath)
-		if err == nil {
-			_, _ = git(common, "update-ref", "-d", baseRefName(sessionID))
+	if _, err := git(wtPath, "symbolic-ref", "--quiet", "HEAD"); err == nil && checkoutWorkIsCaptured(&Worktree{Path: wtPath}) && !checkoutIsLocked(wtPath) {
+		baseRef := ""
+		if sessionID != "" {
+			baseRef = baseRefName(sessionID)
+		}
+		if _, err := vacateWorktreeForDeletion(wtPath, worktreeDeleteOptions{
+			repoDir:           common,
+			baseRef:           baseRef,
+			teardownProcesses: true,
+		}); err == nil {
 			logln(fmt.Sprintf("session %s — retired checkout %s of %s (its branch is kept)", sessionID, wtPath, common))
 			return nil
+		} else {
+			logln(fmt.Sprintf("session %s — retiring checkout %s failed (%v); moving it aside", sessionID, wtPath, err))
 		}
-		logln(fmt.Sprintf("session %s — `git worktree remove` of %s failed (%v); moving it aside", sessionID, wtPath, err))
 	}
 	aside := filepath.Join(worktreesDir(), retiredCheckoutPrefix+filepath.Base(wtPath)+"-"+time.Now().UTC().Format("20060102-150405.000000000"))
 	if _, err := git(common, "worktree", "move", wtPath, aside); err != nil {

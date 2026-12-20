@@ -134,7 +134,7 @@ func removeAllForce(path string) error {
 		if err == nil || errors.Is(err, os.ErrNotExist) {
 			return nil
 		}
-		logln("remote SubAgent cleanup: could not remove", path+":", err)
+		logln("cleanup: could not remove", path+":", err)
 		return err
 	}
 	err = os.RemoveAll(path)
@@ -164,7 +164,7 @@ func removeAllForce(path string) error {
 			return nil
 		}
 	}
-	logln("remote SubAgent cleanup: could not remove", path+":", err)
+	logln("cleanup: could not remove", path+":", err)
 	return err
 }
 
@@ -270,6 +270,9 @@ func pruneRemoteSubagentDir(dir string, rec remoteSubagentRecord, storage *check
 		name := entry.Name()
 		p := filepath.Join(dir, name)
 		if name == "run.json" {
+			continue
+		}
+		if strings.HasPrefix(name, reclaimingCheckoutPrefix) && worktreeAsyncDeleter.tracks(p) {
 			continue
 		}
 		if name == "scratch" && ownsState && lstatRealDir(p) {

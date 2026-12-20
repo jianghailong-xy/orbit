@@ -30,6 +30,9 @@ type checkoutStorage struct {
 	mu sync.Mutex
 	// removed is every removal the sweep counted that began after the last budget read was measured.
 	removed []removedCheckout
+	// pending holds removals moved aside whose async background delete has not finished yet.
+	pending     map[uint64]removedCheckout
+	nextPending uint64
 	// added is every session checkout this runner counted that was finished after the last budget
 	// read was measured.
 	added []addedCheckout
@@ -117,6 +120,11 @@ func (s *checkoutStorage) removedSince(at time.Time) uint64 {
 		}
 	}
 	s.removed = kept
+	for _, r := range s.pending {
+		if r.began.After(at) {
+			sum += r.bytes
+		}
+	}
 	return sum
 }
 
@@ -163,7 +171,8 @@ func (s *checkoutStorage) made(path string) {
 
 // checkoutRemoval is a checkout about to be removed, measured (checkoutStorage.removing).
 type checkoutRemoval struct {
-	storage *checkoutStorage
+	storage   *checkoutStorage
+	pendingID uint64
 	removedCheckout
 }
 
@@ -178,6 +187,34 @@ func (s *checkoutStorage) removing(path string) checkoutRemoval {
 	return checkoutRemoval{storage: s, removedCheckout: removedCheckout{began: time.Now(), bytes: bytes}}
 }
 
+// markPending registers this removal while an async background deleter removes the renamed
+// directory, so reread() counts the vacated bytes without waiting for the delete to finish.
+func (r checkoutRemoval) markPending() checkoutRemoval {
+	if r.storage == nil {
+		return r
+	}
+	r.storage.mu.Lock()
+	defer r.storage.mu.Unlock()
+	r.storage.nextPending++
+	id := r.storage.nextPending
+	if r.storage.pending == nil {
+		r.storage.pending = map[uint64]removedCheckout{}
+	}
+	r.storage.pending[id] = r.removedCheckout
+	r.pendingID = id
+	return r
+}
+
+// abort drops a pending removal whose async delete failed or could not be enqueued.
+func (r checkoutRemoval) abort() {
+	if r.storage == nil || r.pendingID == 0 {
+		return
+	}
+	r.storage.mu.Lock()
+	defer r.storage.mu.Unlock()
+	delete(r.storage.pending, r.pendingID)
+}
+
 // done counts a removal that has taken the whole checkout. One that was refused or stopped partway
 // is not counted: whatever it did take, the next measurement reads.
 func (r checkoutRemoval) done() {
@@ -186,6 +223,9 @@ func (r checkoutRemoval) done() {
 	}
 	r.storage.mu.Lock()
 	defer r.storage.mu.Unlock()
+	if r.pendingID != 0 {
+		delete(r.storage.pending, r.pendingID)
+	}
 	r.storage.removed = append(r.storage.removed, r.removedCheckout)
 }
 

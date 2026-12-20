@@ -2038,17 +2038,18 @@ func removeWorktree(wt *Worktree, storage *checkoutStorage) {
 		logln("worktree remove refused for", wt.Session+": work is not captured; keeping the checkout", wt.Path)
 		return
 	}
-	teardownWorktreeProcesses(wt.Path)
-	removal := storage.removing(wt.Path)
-	if _, err := git(wt.RepoDir, "worktree", "remove", "--force", wt.Path); err != nil {
+	baseRef := ""
+	if wt.Session != "" {
+		baseRef = baseRefName(wt.Session)
+	}
+	if _, err := vacateWorktreeForDeletion(wt.Path, worktreeDeleteOptions{
+		repoDir:           wt.RepoDir,
+		baseRef:           baseRef,
+		storage:           storage,
+		teardownProcesses: true,
+	}); err != nil {
 		logln("worktree remove failed for", wt.Session+":", err)
-		_ = os.RemoveAll(wt.Path)
-		_, _ = git(wt.RepoDir, "worktree", "prune")
 	}
-	if checkoutAbsent(wt.Path) {
-		removal.done()
-	}
-	_, _ = git(wt.RepoDir, "update-ref", "-d", baseRefName(wt.Session))
 }
 
 // checkoutWorkIsCaptured reports whether the checkout has no pending file changes:
@@ -3906,8 +3907,11 @@ func gcWorktrees(t *Transport, pool *sessionPool, pressure worktreeGCPressure) {
 	for _, e := range entries {
 		// What a sweep stopped halfway through left behind (gcResumableCheckouts).
 		if e.IsDir() && strings.HasPrefix(e.Name(), reclaimingCheckoutPrefix) {
-			if err := os.RemoveAll(filepath.Join(root, e.Name())); err != nil {
-				logln("gc: removing", e.Name(), "failed:", err)
+			leftover := filepath.Join(root, e.Name())
+			if !worktreeAsyncDeleter.tracks(leftover) {
+				if err := removeAllAsideFn(leftover); err != nil {
+					logln("gc: removing", e.Name(), "failed:", err)
+				}
 			}
 			continue
 		}
@@ -3956,32 +3960,44 @@ func gcWorktrees(t *Transport, pool *sessionPool, pressure worktreeGCPressure) {
 			return
 		}
 		defer release()
-		if pool.ids()[c.name] {
+		if pool.ids()[c.name] || pool.checkoutDriven(c.name) {
 			return // it has started since the candidates were listed
+		}
+		operation, endFence := pool.beginWorktreeTakeover(c.name)
+		defer endFence()
+		if operation != nil {
+			return
 		}
 		path := filepath.Join(root, c.name)
 		// Resolve the main repo via the checkout's common git dir (<repo>/.git), so the checkout
-		// can be unregistered with `git worktree remove` and its base ref dropped with it.
+		// can be unregistered with `git worktree prune` and its base ref dropped after move-aside.
 		if common, err := gitPathOut(git(path, "rev-parse", "--git-common-dir")); err == nil && common != "" {
 			if !filepath.IsAbs(common) {
 				common = filepath.Join(path, common)
 			}
 			removeWorktree(&Worktree{Path: path, RepoDir: filepath.Dir(common), Session: c.name}, pressure.storage)
+			vacated := checkoutAbsent(path)
+			endFence()
+			release()
 			// removeWorktree refuses a checkout still holding work no branch has, and logs its
 			// own reason for doing so. Only claim the reclamation that actually happened —
 			// "reclaimed" beside a directory still on disk is what makes a leak hard to read.
-			if _, err := os.Stat(path); os.IsNotExist(err) {
+			if vacated {
 				logln("gc: reclaimed checkout", c.name, "—", reason)
 			}
 			return
 		}
 		// Not a worktree of anything we can find: there is no repo to unregister it from and no
-		// base ref we could name, so the directory itself is all there is to remove.
-		teardownWorktreeProcesses(path)
-		removal := pressure.storage.removing(path)
-		if os.RemoveAll(path) == nil {
-			removal.done()
+		// base ref we could name, so the directory itself is all there is to move aside and drain.
+		if _, err := vacateWorktreeForDeletion(path, worktreeDeleteOptions{
+			storage:           pressure.storage,
+			teardownProcesses: true,
+		}); err != nil {
+			logln("gc: removing orphan worktree dir", c.name, "failed:", err)
+			return
 		}
+		endFence()
+		release()
 		logln("gc: removed orphan worktree dir", c.name, "—", reason)
 	}
 	for _, c := range eligible {
@@ -4389,6 +4405,7 @@ func gcResumableCheckouts(t *Transport, pool *sessionPool, pressure worktreeGCPr
 			return false, true
 		}
 		taken, err := reclaimResumableCheckout(t, pool, root, c.name, pressure.storage, resumableReclaimReason(pressure))
+		release()
 		if (taken || err != nil) && spending.IsZero() {
 			spending = now
 		}
@@ -4500,21 +4517,15 @@ func reclaimResumableCheckout(t *Transport, pool *sessionPool, root, name string
 		return false, err
 	}
 	repo := gitCommonDir(path)
-	aside := filepath.Join(root, reclaimingCheckoutPrefix+name)
-	removal := storage.removing(path)
-	if err := moveCheckoutAside(path, aside); err != nil {
+	if _, err := vacateWorktreeForDeletion(path, worktreeDeleteOptions{
+		repoDir: repo,
+		storage: storage,
+	}); err != nil {
 		_, _ = git(path, "update-ref", "-d", absentRefName(name))
 		logln("gc: keeping checkout", name+": moving it aside failed:", err)
 		return false, err
 	}
-	if err := os.RemoveAll(aside); err != nil {
-		logln("gc: removing checkout", name, "failed, the next sweep tries again:", err)
-	} else {
-		removal.done()
-	}
-	if repo != "" {
-		_, _ = git(repo, "worktree", "prune")
-	}
+	endFence()
 	logln(fmt.Sprintf("gc: reclaimed checkout %s — resumable session, clean, its work on its branch, last written %s ago, no process or job in it; %s; its branch and base ref are kept",
 		name, humanDuration(time.Since(lastWrite)), reason))
 	return true, nil
