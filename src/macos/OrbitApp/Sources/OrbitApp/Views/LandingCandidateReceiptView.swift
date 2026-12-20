@@ -2426,7 +2426,7 @@ extension LandingCandidateReceiptView {
         } else if let seal = OwnerReviewLanding.treeSeal(candidate) {
             if compact {
                 // A wrapped Label puts its continuation line under the icon; the HStack keeps a hanging indent.
-                HStack(alignment: .firstTextBaseline, spacing: 6) {
+                HStack(alignment: .firstTextBaseline, spacing: 25.67) {
                     Image(systemName: "checkmark")
                     Text(seal).fixedSize(horizontal: false, vertical: true)
                 }
