@@ -49,7 +49,8 @@ export function DeleteAccountPage() {
       </p>
 
       <p>
-        Our <Link to="/privacy">Privacy Policy</Link> explains what we collect and why.
+        To delete some of your data and keep your account, see <Link to="/delete-data">Delete your data</Link>. Our{' '}
+        <Link to="/privacy">Privacy Policy</Link> explains what we collect and why.
       </p>
     </PublicDocument>
   );
