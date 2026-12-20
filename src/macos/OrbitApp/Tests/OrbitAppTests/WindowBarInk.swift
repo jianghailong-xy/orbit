@@ -44,8 +44,10 @@ struct WindowBarPicture {
     /// Groups of columns holding text-coloured ink (contrast to `background` over `threshold`, not the machine's green
     /// dot) in the rows `top..<bottom` (points, top-down), split where `gap` points pass without ink, as point rects.
     func inkRuns(top: CGFloat, bottom: CGFloat, background: RGB, threshold: CGFloat = 0.55,
-                 gap gapPoints: CGFloat = 12) -> [CGRect] {
+                 gap gapPoints: CGFloat = 12, xRange: ClosedRange<CGFloat>? = nil) -> [CGRect] {
         let y0 = max(0, Int(top * scale)), y1 = min(rep.pixelsHigh, Int(bottom * scale))
+        let x0 = max(0, Int((xRange?.lowerBound ?? 0) * scale))
+        let x1 = min(rep.pixelsWide, Int((xRange?.upperBound ?? CGFloat(rep.pixelsWide) / scale) * scale))
         var runs: [CGRect] = []
         var current: (minX: Int, maxX: Int, minY: Int, maxY: Int)?
         var lastInk = Int.min
@@ -58,8 +60,8 @@ struct WindowBarPicture {
             }
             current = nil
         }
-        guard y0 < y1 else { return [] }
-        for x in 0..<rep.pixelsWide {
+        guard y0 < y1, x0 < x1 else { return [] }
+        for x in x0..<x1 {
             var colMin = Int.max, colMax = Int.min
             for y in y0..<y1 where isInk(rgb(x, y), background: background, threshold: threshold) {
                 colMin = min(colMin, y); colMax = max(colMax, y)
@@ -81,9 +83,11 @@ struct WindowBarPicture {
     /// Splits the region into horizontal text lines before grouping columns. A panel has aligned title, subtitle,
     /// search and row text; one vertical ink run across all of them cannot match an individual title reference.
     func inkLineRuns(top: CGFloat, bottom: CGFloat, background: RGB, threshold: CGFloat = 0.55,
-                     gap gapPoints: CGFloat = 12) -> [CGRect] {
+                     gap gapPoints: CGFloat = 12, xRange: ClosedRange<CGFloat>? = nil) -> [CGRect] {
         let y0 = max(0, Int(top * scale)), y1 = min(rep.pixelsHigh, Int(bottom * scale))
-        guard y0 < y1 else { return [] }
+        let x0 = max(0, Int((xRange?.lowerBound ?? 0) * scale))
+        let x1 = min(rep.pixelsWide, Int((xRange?.upperBound ?? CGFloat(rep.pixelsWide) / scale) * scale))
+        guard y0 < y1, x0 < x1 else { return [] }
         let blankGap = max(1, Int(scale))
         var lines: [ClosedRange<Int>] = []
         var start: Int?
@@ -95,7 +99,7 @@ struct WindowBarPicture {
             start = nil
         }
         for y in y0..<y1 {
-            let hasInk = (0..<rep.pixelsWide).contains { isInk(rgb($0, y), background: background, threshold: threshold) }
+            let hasInk = (x0..<x1).contains { isInk(rgb($0, y), background: background, threshold: threshold) }
             if hasInk {
                 if start == nil { start = y }
                 lastInk = y
@@ -106,7 +110,7 @@ struct WindowBarPicture {
         closeLine()
         return lines.flatMap { line in
             inkRuns(top: CGFloat(line.lowerBound) / scale, bottom: CGFloat(line.upperBound + 1) / scale,
-                    background: background, threshold: threshold, gap: gapPoints)
+                    background: background, threshold: threshold, gap: gapPoints, xRange: xRange)
         }
     }
 
@@ -206,9 +210,11 @@ struct WindowBarHead {
 func windowBarHead(_ ref: WindowBarReference, in picture: WindowBarPicture, windowWidth: CGFloat,
                    icon: WindowBarIcon = .none, iconRoom: CGFloat = 0, threshold: CGFloat = 0.55, gap: CGFloat = 12,
                    top: CGFloat = 8, bottom: CGFloat = MacChromeLayout.panelTop,
-                   background: WindowBarPicture.RGB? = nil, rightmost: Bool = false) -> WindowBarHead? {
+                   background: WindowBarPicture.RGB? = nil, xRange: ClosedRange<CGFloat>? = nil,
+                   rightmost: Bool = false) -> WindowBarHead? {
     let bar = background ?? picture.rgb(Int(windowWidth / 2 * picture.scale), Int(10 * picture.scale))
-    let runs = picture.inkLineRuns(top: top, bottom: bottom, background: bar, threshold: threshold, gap: gap)
+    let runs = picture.inkLineRuns(top: top, bottom: bottom, background: bar, threshold: threshold, gap: gap,
+                                   xRange: xRange)
     var found: [(head: WindowBarHead, miss: CGFloat)] = []
     for run in runs {
         let extra = run.width - ref.ink.width

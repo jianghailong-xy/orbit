@@ -34,9 +34,11 @@ final class MacWindowBarPagesShotsTests: XCTestCase {
         /// The page's leftmost head: it clears the traffic lights windowed with the rail.
         var leftmost = true
         var rightmost = false
+        var trailingColumn = false
 
         init(_ text: String, _ font: @autoclosure @escaping () -> Font, _ color: Color = OrbitTokens.Palette.text1,
-             icon: WindowBarIcon = .none, iconRoom: CGFloat = 0, leftmost: Bool = true, rightmost: Bool = false) {
+             icon: WindowBarIcon = .none, iconRoom: CGFloat = 0, leftmost: Bool = true, rightmost: Bool = false,
+             trailingColumn: Bool = false) {
             label = text
             // Built when measured, so the font is read at the text size then in force.
             content = AnyView(TextReference(text: text, font: font, color: color))
@@ -44,6 +46,7 @@ final class MacWindowBarPagesShotsTests: XCTestCase {
             self.iconRoom = iconRoom
             self.leftmost = leftmost
             self.rightmost = rightmost
+            self.trailingColumn = trailingColumn
         }
 
         init(label: String, content: some View, threshold: CGFloat, gap: CGFloat) {
@@ -226,7 +229,7 @@ final class MacWindowBarPagesShotsTests: XCTestCase {
         Head(label: "Session prep time on orbit-ws02",
              content: TextReference(text: "Session prep time on orbit-ws02", font: { .orbitHeader },
                                     color: OrbitTokens.Palette.text1), threshold: 0.55, gap: 8),
-        Head("macOS one window bar", .orbitCardTitle, leftmost: false, rightmost: true),
+        Head("macOS one window bar", .orbitCardTitle, leftmost: false, rightmost: true, trailingColumn: true),
     ]) { app in
         app.selectedSection = .agents
         app.selectedAgentID = "ws1"
@@ -440,15 +443,16 @@ final class MacWindowBarPagesShotsTests: XCTestCase {
         var found: [String: WindowBarHead] = [:]
         var checks: [() -> Void] = []
         for head in page.heads {
+            let xRange: ClosedRange<CGFloat>? = head.trailingColumn ? (width - 400)...width : nil
             let ref = try windowBarReference(head.content, dark: dark, threshold: head.threshold, gap: head.gap)
             let barHit = windowBarHead(ref, in: picture, windowWidth: width, icon: head.icon, iconRoom: head.iconRoom,
-                                       threshold: head.threshold, gap: head.gap, rightmost: head.rightmost)
+                                       threshold: head.threshold, gap: head.gap, xRange: xRange, rightmost: head.rightmost)
             checks.append { XCTAssertNil(barHit, "\(name): \"\(head.label)\" must not appear on the grey window bar") }
             guard let hit = windowBarHead(ref, in: picture, windowWidth: width, icon: head.icon, iconRoom: head.iconRoom,
                                           threshold: head.threshold, gap: head.gap, top: MacChromeLayout.panelTop,
-                                          bottom: 240, background: cardBackground, rightmost: head.rightmost) else {
+                                          bottom: 240, background: cardBackground, xRange: xRange, rightmost: head.rightmost) else {
                 let runs = picture.inkLineRuns(top: MacChromeLayout.panelTop, bottom: 240, background: cardBackground,
-                                           threshold: head.threshold, gap: head.gap)
+                                               threshold: head.threshold, gap: head.gap, xRange: xRange)
                 report.append("  \"\(head.label)\": NOT FOUND in the panel (reference ink \(rectString(ref.ink)); "
                               + "panel runs: \(runs.map(rectString)))")
                 checks.append { XCTFail("\(name): \"\(head.label)\" not found inside its panel") }
@@ -531,6 +535,14 @@ final class MacWindowBarPagesShotsTests: XCTestCase {
         for page in [Self.sessions, Self.folder, Self.chatWithRightPanel, Self.tasks, Self.projects,
                      Self.projectDetail, Self.scheduled, Self.drive, Self.wiki, Self.settings] {
             try await shootLayouts(page)
+        }
+    }
+
+    func testDarkSidebarChatAndRightPanelHeadsStayInsidePanels() async throws {
+        try await keepingDefaults {
+            for layout in [Layout.sidebar, .fullScreenSidebar] {
+                try await shoot(Self.chatWithRightPanel, layout, dark: true)
+            }
         }
     }
 
