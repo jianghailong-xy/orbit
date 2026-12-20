@@ -435,4 +435,78 @@ final class RunnerPageAPIClientTests: XCTestCase {
             XCTAssertNil(version, "\(status) \(body)")
         }
     }
+
+    /// A multi-machine workspace mirrors only its primary machine's disk probe, path and checkout
+    /// health at top level; each attached machine carries its own disk probe and path in `machines[]`.
+    /// Viewing a secondary machine (e.g. Orbit Cloud with 389 GB free of 512 GB) must use that
+    /// machine's attachment rather than attributing the primary machine's full 228 GB disk or stuck
+    /// checkout to it.
+    func testMultiMachineWorkspaceUsesEachRunnersOwnDiskAndPath() throws {
+        let macID = "01a26046-b126-7536-9cbd-53caab41a8db"
+        let cloudID = "01a1e190-373f-76ce-8a14-4a43c4ce5f4a"
+        let nowMs: Int64 = 1_790_640_900_000
+        let mac = try JSONDecoder().decode(Runner.self, from: Data("""
+            {"id":"\(macID)","name":"long’s Mac mini","status":"ONLINE","online":true,
+             "version":"0.2.4-beta.13","lastHeartbeatAt":"2026-09-29T00:14:40.000Z",
+             "maxConcurrent":2,"minFreeDiskMb":10240,
+             "engines":[{"engine":"claude","installed":true,"auth":"yes"}]}
+            """.utf8))
+        let cloud = try JSONDecoder().decode(Runner.self, from: Data("""
+            {"id":"\(cloudID)","name":"Orbit Cloud","status":"ONLINE","online":true,
+             "version":"0.2.4-beta.13","lastHeartbeatAt":"2026-09-29T00:14:40.000Z",
+             "maxConcurrent":8,"minFreeDiskMb":10240,"managed":true,
+             "engines":[{"engine":"claude","installed":true,"auth":"yes"}]}
+            """.utf8))
+        let workspace = try JSONDecoder().decode(Agent.self, from: Data("""
+            {"id":"0199b111-0000-7000-8000-000000000099","name":"wikova","source":"GITHUB",
+             "runnerId":"\(macID)","workDir":"/Users/long/wikova","enableWorktree":true,
+             "workDirFreeBytes":"5583457484","workDirTotalBytes":"245107195904",
+             "lastProvider":"claude","provider":"claude",
+             "repoHealth":{"root":"/Users/long/wikova","branch":"main","state":"merge"},
+             "machines":[
+               {"id":"m-mac","runnerId":"\(macID)","schedulingMode":"AUTO",
+                "workDir":"/Users/long/wikova","cloneState":"READY",
+                "workDirFreeBytes":"5583457484","workDirTotalBytes":"245107195904"},
+               {"id":"m-cloud","runnerId":"\(cloudID)","schedulingMode":"AUTO",
+                "workDir":"/home/orbit/orbit-repos/wikova","cloneState":"READY",
+                "workDirFreeBytes":"417685569536","workDirTotalBytes":549755813888}
+             ]}
+            """.utf8))
+
+        XCTAssertEqual(workspace.attachedMachine(forRunner: cloudID)?.workDirFreeBytes, 417_685_569_536)
+        XCTAssertEqual(workspace.attachedMachine(forRunner: cloudID)?.workDirTotalBytes, 549_755_813_888)
+
+        // Orbit Cloud sees its own 512 GB disk (24% used) and no primary-only checkout warning.
+        XCTAssertEqual(RunnerAttention.runnerDisk([workspace], forRunner: cloudID),
+                       RunnerDisk(freeBytes: 417_685_569_536, totalBytes: 549_755_813_888, usedPercent: 24))
+        XCTAssertEqual(RunnerAttention.runnerAttention(runner: cloud, workspaces: [workspace],
+                                                       nowMs: nowMs, latestVersion: "0.2.4-beta.13",
+                                                       managed: true), [])
+        XCTAssertEqual(RunnerPageFormat.workspaceLine(workspace, runnerID: cloudID),
+                       "~/orbit-repos/wikova · Worktrees")
+
+        // The primary Mac mini still sees its own 228 GB disk (98% full) and stuck checkout.
+        XCTAssertEqual(RunnerAttention.runnerDisk([workspace], forRunner: macID),
+                       RunnerDisk(freeBytes: 5_583_457_484, totalBytes: 245_107_195_904, usedPercent: 98))
+        let macItems = RunnerAttention.runnerAttention(runner: mac, workspaces: [workspace],
+                                                       nowMs: nowMs, latestVersion: "0.2.4-beta.13")
+        XCTAssertEqual(macItems.map(\.kind), [.checkoutStuck, .diskLow])
+        XCTAssertEqual(RunnerPageFormat.workspaceLine(workspace, runnerID: macID),
+                       "~/wikova · Worktrees")
+
+        // An older server omitting disk counts on `machines[]` still falls back on the primary
+        // runner, and never leaks the primary machine's disk onto a secondary attachment.
+        let olderServer = try JSONDecoder().decode(Agent.self, from: Data("""
+            {"id":"0199b111-0000-7000-8000-000000000098","name":"wikova","source":"GITHUB",
+             "runnerId":"\(macID)","workDir":"/Users/long/wikova",
+             "workDirFreeBytes":"5583457484","workDirTotalBytes":"245107195904",
+             "machines":[
+               {"id":"m-mac","runnerId":"\(macID)","schedulingMode":"AUTO","workDir":"/Users/long/wikova"},
+               {"id":"m-cloud","runnerId":"\(cloudID)","schedulingMode":"AUTO","workDir":"/home/orbit/wikova"}
+             ]}
+            """.utf8))
+        XCTAssertNil(RunnerAttention.runnerDisk([olderServer], forRunner: cloudID))
+        XCTAssertEqual(RunnerAttention.runnerDisk([olderServer], forRunner: macID),
+                       RunnerDisk(freeBytes: 5_583_457_484, totalBytes: 245_107_195_904, usedPercent: 98))
+    }
 }
