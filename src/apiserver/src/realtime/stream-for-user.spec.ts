@@ -10,7 +10,7 @@ import {
 import { PrismaService } from '../prisma/prisma.service';
 import { PushService } from '../push/push.service';
 import { RealtimeService } from './realtime.service';
-import { noSessionRequests } from '../test-support/prisma-transaction-double';
+import { noSessionRequests, renderRawQuery } from '../test-support/prisma-transaction-double';
 import { isSessionPhaseFactsQuery, sessionPhaseFactsAnswer } from '../test-support/session-phase-facts';
 
 const delay = (ms: number): Promise<void> => new Promise((r) => setTimeout(r, ms));
@@ -83,12 +83,12 @@ function fakePrisma(
 ): PrismaService {
   return {
     $executeRawUnsafe: async () => 0,
-    $queryRaw: async (query: { strings?: string[]; values: unknown[] }) => {
+    $queryRaw: async (query: { values: unknown[] }) => {
       // phase, released, lastTurnOutcome, waitingOn (sessions/session-phase.ts), from these rows.
       if (isSessionPhaseFactsQuery(query)) return sessionPhaseFactsAnswer(query, rows);
       const { values } = query;
       const row = rows[values[0] as string];
-      const text = query.strings?.join('') ?? '';
+      const text = renderRawQuery([query]).text;
       if (text.includes('s.id::text AS id,') && text.includes('AS reason')) {
         const queued = Object.values(rows).find((candidate) => values.includes(candidate.id));
         return [{ id: queued?.id, reason: queued?.queuedReason ?? null }];
