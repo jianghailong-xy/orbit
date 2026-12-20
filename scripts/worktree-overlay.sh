@@ -76,7 +76,7 @@
 # ========================
 # When the main checkout lags this tree's lockfile, the packages come from
 #
-#   ${ORBIT_NPM_OVERLAY_CACHE:-${ORBIT_HOME:-$HOME/.orbit}/cache/npm-overlays}/<lock-hash>
+#   ${ORBIT_NPM_OVERLAY_CACHE:-${ORBIT_HOME:-$HOME/.orbit}/caches/npm-overlays}/<lock-hash>
 #
 # so that N worktrees on one lockfile cost one ~2GB install and not N. Beside each <lock-hash>:
 #
@@ -220,7 +220,7 @@ if [ "$MAIN" != "$REPO" ]; then
     DEPENDENCIES="$REPO"
     echo "==> reusing this worktree's lockfile-compatible installation"
   elif ! satisfied_by "$MAIN"; then
-    CACHE="${ORBIT_NPM_OVERLAY_CACHE:-${ORBIT_HOME:-$HOME/.orbit}/cache/npm-overlays}"
+    CACHE="${ORBIT_NPM_OVERLAY_CACHE:-${ORBIT_HOME:-$HOME/.orbit}/caches/npm-overlays}"
     if mkdir -p "$CACHE" 2>/dev/null && CACHE="$(cd "$CACHE" && pwd -P)" &&
        { : >>"$CACHE/$LOCK_HASH.lock"; } 2>/dev/null; then
       ENTRY="$CACHE/$LOCK_HASH"
